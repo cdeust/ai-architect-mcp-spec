@@ -20,7 +20,8 @@
 
 import { describe, expect, it } from "vitest";
 import { execFileSync } from "node:child_process";
-import { readFileSync } from "node:fs";
+import { lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { resolve } from "node:path";
 
 // source: TEST_TIMEOUT_MS - 5 s of vitest.shared.mts, which this package's tsc cannot import; the guard in scripts/release/test-timeouts.test.mjs checks the two are equal.
@@ -99,10 +100,26 @@ const LEGACY_MARKER = "mcp-prefix-allow-legacy";
 
 const PREFIX_RE = /mcp__plugin_[a-zA-Z0-9_.-]+?__/g;
 
-/** Repo files git tracks, so build output and node_modules are excluded by construction. */
-function trackedFiles(): string[] {
+/**
+ * The delivery gate materializes the committed blobs without a Git index.
+ * Only the installed dependency directories are carried into that snapshot.
+ */
+function* snapshotFiles(root: string, prefix = ""): Generator<string> {
+  for (const entry of readdirSync(resolve(root, prefix), { withFileTypes: true })) {
+    if (entry.name === "node_modules" && entry.isDirectory()) continue;
+    const path = prefix ? `${prefix}/${entry.name}` : entry.name;
+    if (entry.isDirectory()) yield* snapshotFiles(root, path);
+    else if (entry.isFile()) yield path;
+    else throw new Error(`Cannot audit non-regular path in Git-free snapshot: ${path}`);
+  }
+}
+
+function repoFiles(root: string): Iterable<string> {
+  // A linked worktree has a .git file. An ancestor's .git is not this index.
+  if (!lstatSync(resolve(root, ".git"), { throwIfNoEntry: false })) return snapshotFiles(root);
+
   return execFileSync("git", ["ls-files", "-z"], {
-    cwd: REPO_ROOT,
+    cwd: root,
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
     timeout: CHILD_TIMEOUT_MS,
@@ -123,18 +140,14 @@ interface Offence {
   readonly text: string;
 }
 
-function scanRepo(): { offences: Offence[]; seen: Set<string>; scanned: number } {
+function scanRepo(root = REPO_ROOT): { offences: Offence[]; seen: Set<string>; scanned: number } {
   const offences: Offence[] = [];
   const seen = new Set<string>();
   let scanned = 0;
 
-  for (const file of trackedFiles().filter(isScannable)) {
-    let content: string;
-    try {
-      content = readFileSync(resolve(REPO_ROOT, file), "utf8");
-    } catch {
-      continue; // unreadable or deleted-but-tracked; not this gate's concern
-    }
+  for (const file of repoFiles(root)) {
+    if (!isScannable(file)) continue;
+    const content = readFileSync(resolve(root, file), "utf8");
     scanned += 1;
     if (!content.includes("mcp__plugin_")) continue;
 
@@ -186,6 +199,24 @@ describe("plugin-scoped MCP tool prefixes", () => {
     expect(scanned).toBeGreaterThan(50);
     expect(seen.size).toBeGreaterThan(0);
     expect(seen.has("mcp__plugin_hypermnesia-mcp_cortex__")).toBe(true);
+  });
+
+  it("scans a Git-free snapshot, including hidden source directories but not installed dependencies", () => {
+    const root = mkdtempSync(resolve(tmpdir(), "mcp-prefix-snapshot-"));
+    const revoked = "mcp__plugin_cortex_cortex__"; // mcp-prefix-allow-legacy
+    try {
+      mkdirSync(resolve(root, ".claude"));
+      mkdirSync(resolve(root, "packages/a/node_modules"), { recursive: true });
+      writeFileSync(resolve(root, ".claude/skill.md"), `tool: ${revoked}recall\n`);
+      writeFileSync(resolve(root, "packages/a/node_modules/ignored.md"), revoked);
+      expect(scanRepo(root)).toEqual({
+        offences: [{ file: ".claude/skill.md", line: 1, prefix: revoked, text: `tool: ${revoked}recall` }],
+        seen: new Set([revoked]),
+        scanned: 1,
+      });
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
   });
 
   it("would reject the dead pre-rename Cortex prefix", () => {

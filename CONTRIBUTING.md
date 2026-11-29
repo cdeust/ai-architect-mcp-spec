@@ -133,6 +133,12 @@ for the tree, and removes the directory. The worktree is never written: what
 a check leaves behind is in the copy, so the verdict is for the tree the
 checks ran on, and nothing a check wrote stays to be run later.
 
+The repository-wide MCP prefix check uses the Git index in an ordinary
+checkout. In a delivery snapshot there is no index: it audits the materialized
+tree, including hidden directories, without scanning installed dependencies
+or following filesystem links. The same allowlist and non-empty scan checks
+apply in both environments.
+
 Three layers, and what each one holds against:
 
 - **The sandbox, against what a check executes** (dependencies, build
