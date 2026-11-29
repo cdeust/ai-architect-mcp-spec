@@ -9,8 +9,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-// source: 30 s test timeout minus the 5 s margin left to Vitest to report (PR #407, vitest.shared.mts).
-const CHILD_TIMEOUT_MS = 25_000;
+import { CHILD_TIMEOUT_MS } from "../../vitest.shared.mts";
 
 const SOURCE = fileURLToPath(new URL("../check-dist-in-sync.mjs", import.meta.url));
 const temporary = [];
