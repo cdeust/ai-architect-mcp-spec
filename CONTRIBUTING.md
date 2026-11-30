@@ -268,7 +268,10 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   the live `main`. On Linux the job installs bubblewrap, socat and ripgrep
   from the Ubuntu archive (what the sandbox runtime needs there) and allows
   unprivileged user namespaces, as architect-os does; PyYAML comes from a
-  place outside the home on both systems, for the `ci-contract` check.
+  place outside the home on both systems, for the `ci-contract` check. Both
+  jobs copy the checkout to `/tmp/gate-work` and run there: the sandbox
+  denies the home, where a runner's workspace lies, and a check that reads
+  above its copy (vitest does) then fails on EPERM.
   These two jobs are the required checks of `main`
   ([`docs/design/ruleset-main.json`](docs/design/ruleset-main.json),
   architect-os's ruleset with no approving review and no bypass).
@@ -301,10 +304,9 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   does not read it. On a push to `main` it runs the five categories and
   publishes the release tags, as before.
 
-What is only proven on hosted runners: that the sandbox of the gate holds
-on a runner whose workspace lies under the home (`/home/runner`,
-`/Users/runner`), that the packages and PyYAML resolve where the steps say,
-and the run time of the gate there.
+What is only proven on hosted runners: the sandbox runtime on Ubuntu 24.04
+(bubblewrap, the AppArmor setting), that the packages and PyYAML resolve
+where the steps say, and the run time of the gate there.
 
 ---
 
