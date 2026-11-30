@@ -86,7 +86,7 @@ export function pluginManifest(root) {
  */
 export function serverCommand(manifest, root) {
   const server = manifest?.mcpServers?.["prd-gen"];
-  if (!server) throw new Error(".mcp.json declares no prd-gen server");
+  if (!server) throw new Error("the MCP manifest declares no prd-gen server");
   const expand = (value) => String(value).replaceAll("${CLAUDE_PLUGIN_ROOT}", root);
   return {
     command: expand(server.command),

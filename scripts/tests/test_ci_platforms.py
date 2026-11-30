@@ -17,7 +17,6 @@ Standard library only.
 """
 
 import json
-import os
 from pathlib import Path
 import re
 import unittest
@@ -88,17 +87,11 @@ class PlatformJobsTest(unittest.TestCase):
 
 
 def plugin_manifest():
-    """The MCP manifest `.claude-plugin/plugin.json` names, found as
-    `pluginManifest` in scripts/check-health-stdio.mjs finds it: `mcpServers`
-    is a relative path, resolved against the root, that stays below it."""
+    """The MCP manifest `.claude-plugin/plugin.json` names. Which paths are
+    acceptable is decided and tested once, by `pluginManifest` in
+    scripts/check-health-stdio.mjs; this reads this repository's own file."""
     plugin = json.loads((ROOT / ".claude-plugin/plugin.json").read_text(encoding="utf-8"))
-    named = plugin.get("mcpServers")
-    if not isinstance(named, str):
-        raise ValueError(".claude-plugin/plugin.json: mcpServers must be the path of the MCP manifest")
-    path = Path(os.path.normpath(ROOT / named))
-    if Path(named).is_absolute() or path == ROOT or ROOT not in path.parents:
-        raise ValueError(f".claude-plugin/plugin.json: mcpServers leaves the plugin root: {named}")
-    return json.loads(path.read_text(encoding="utf-8"))
+    return json.loads((ROOT / plugin["mcpServers"]).read_text(encoding="utf-8"))
 
 
 class PlatformCommandsTest(unittest.TestCase):

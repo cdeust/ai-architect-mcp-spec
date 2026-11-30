@@ -4,8 +4,9 @@
  * `PRD_GEN_EVIDENCE_DB` is a user override documented in PRIVACY.md. Until
  * this module nothing read it: both composition-root call sites called
  * `tryCreateEvidenceRepository()` with no path (issue #121, audit
- * 2026-10-10). The shipped `.mcp.json` and `manifest.json` deliberately do
- * not set it, so the database stays at `~/.prd-gen/evidence.db` (beside
+ * 2026-10-10). The shipped plugin manifest (`.claude-plugin/mcp.json`) and
+ * `manifest.json` deliberately do not set it, so the database stays at
+ * `~/.prd-gen/evidence.db` (beside
  * `reliability.db`) instead of the install directory an update replaces.
  *
  * The composition root reads the environment, not `@prd-gen/core`: the

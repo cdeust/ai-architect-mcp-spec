@@ -161,6 +161,8 @@ test("the manifest resolver returns the manifest plugin.json names", () => {
   });
   assert.deepEqual(pluginManifest(root), declared);
   assert.deepEqual(pluginManifest(fakeManifestRoot("conf/servers.json", { "conf/servers.json": "{\"a\":1}" })), { a: 1 });
+  // A name that starts with two dots is not the parent directory.
+  assert.deepEqual(pluginManifest(fakeManifestRoot("..foo/in.json", { "..foo/in.json": "{\"b\":2}" })), { b: 2 });
   assert.deepEqual(manifest(), JSON.parse(readFileSync(join(ROOT, ".claude-plugin", "mcp.json"), "utf8")));
 });
 
@@ -189,6 +191,12 @@ test("the manifest resolver refuses an mcpServers that is not a path below the p
   assert.throws(() => pluginManifest(root), leaves);
   assert.throws(() => pluginManifest(fakeManifestRoot("./.claude-plugin/../..")), leaves);
   assert.throws(() => pluginManifest(fakeManifestRoot(".")), leaves);
+  if (process.platform === "win32") {
+    // A drive-relative path on another drive resolves outside the root and
+    // relative() answers it with an absolute path: only Windows has the form.
+    const other = /^[cC]:/.test(root) ? "D:x.json" : "C:x.json";
+    assert.throws(() => pluginManifest(fakeManifestRoot(other)), leaves);
+  }
 });
 
 test("the health check program reads the manifest through plugin.json, and stops on one it refuses", () => {
