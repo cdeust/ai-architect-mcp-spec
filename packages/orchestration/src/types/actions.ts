@@ -19,6 +19,7 @@
  */
 
 import { z } from "zod";
+import { PlanModelSchema, type PlanModel } from "./plan-review.js";
 // PRDContextSchema / SectionTypeSchema are deliberately NOT imported here.
 // The action envelope is transport-generic (opaque `arguments` records +
 // correlation ids); PRD context and section type are typed where they are
@@ -96,6 +97,12 @@ export const SpawnSubagentsActionSchema = z.object({
        * types/state/verify-budget.ts).
        */
       model: z.string().optional(),
+      /**
+       * Provider and model a planning run requires to answer this
+       * invocation (types/plan-review.ts). Absent outside a planning run.
+       * The reply carries the host's `model_receipt`, which must match it.
+       */
+      model_route: PlanModelSchema.optional(),
       /**
        * Extended-thinking effort the host SHOULD dispatch this invocation
        * under. Optional and additive for the same reason as `model`.
@@ -359,11 +366,25 @@ export const FileWrittenSchema = z.object({
 });
 export type FileWritten = z.infer<typeof FileWrittenSchema>;
 
+/**
+ * The host's results as `submit_action_result` accepts them. Its schema is
+ * the tool's published input schema, so a field added here changes the tool.
+ */
 export const ActionResultSchema = z.discriminatedUnion("kind", [
   UserAnswerSchema,
   ToolResultSchema,
   SubagentBatchResultSchema,
   FileWrittenSchema,
 ]);
-export type ActionResult = z.infer<typeof ActionResultSchema>;
+
+/**
+ * A reply as the reducer reads it: the host's reply, with the receipt of the
+ * model route that answered it in a planning run. The receipt is not in the
+ * published schema above yet, so `submit_action_result` does not carry it;
+ * until it does, a planning run is driven through `step()` directly.
+ */
+export type SubagentReply = SubagentBatchResult["responses"][number] & { readonly model_receipt?: PlanModel };
+export type ActionResult =
+  | Exclude<z.infer<typeof ActionResultSchema>, { kind: "subagent_batch_result" }>
+  | (Omit<SubagentBatchResult, "responses"> & { responses: SubagentReply[] });
 

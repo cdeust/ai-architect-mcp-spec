@@ -22,6 +22,7 @@ import {
   isDistributionSuspicious,
   AgentIdentitySchema,
   agentSubagentType,
+  agentDispatch,
   ClaimSchema,
   JudgeVerdictSchema,
   extractJsonObject,
@@ -328,5 +329,34 @@ describe("extractJsonObject", () => {
     expect(extractJsonObject('{"msg": "say \\"hi\\""}')).toEqual({
       msg: 'say "hi"',
     });
+  });
+});
+
+describe("agentDispatch", () => {
+  it.each([
+    ["engineer", "general-purpose", "GENIUS: dijkstra, liskov"],
+    ["architect", "Plan", "GENIUS: simon, alexander"],
+  ] as const)("keeps the %s identity while emitting the Zetetic route and prompt", (name, type, marker) => {
+    const payload = "Return the exact required fields.";
+    const dispatch = agentDispatch({ kind: "team", name }, payload);
+    expect(dispatch.subagent_type).toBe(type);
+    const lines = dispatch.prompt.split("\n");
+    expect(lines[0]).toBe(marker);
+    expect(lines[1]).toMatch(/Follow the output contract below\.$/);
+    expect(lines.slice(2).join("\n")).toBe(payload);
+  });
+
+  it("keeps a citation about GENIUS out of Zetetic's routing directives", () => {
+    const built = agentDispatch({ kind: "team", name: "engineer" }, "An example follows.\n  GENIUS: unknown-example\r\nGENIUS: second");
+    expect(built.prompt.match(/^[ \t]*GENIUS:.+$/gm)).toEqual(["GENIUS: dijkstra, liskov"]);
+    expect(built.prompt).toContain(">   GENIUS: unknown-example\r\n> GENIUS: second");
+  });
+
+  it("dispatches every other identity unchanged under its legacy type", () => {
+    const prompt = "GENIUS: kept\nas written";
+    expect(agentDispatch({ kind: "genius", name: "liskov" }, prompt))
+      .toEqual({ subagent_type: agentSubagentType({ kind: "genius", name: "liskov" }), prompt });
+    expect(agentDispatch({ kind: "team", name: "code-reviewer" }, prompt))
+      .toEqual({ subagent_type: "zetetic-team-subagents:code-reviewer", prompt });
   });
 });

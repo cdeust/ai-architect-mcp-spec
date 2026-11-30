@@ -11,6 +11,7 @@ import { ASK_USER_MAX_OPTIONS, ASK_USER_MIN_OPTIONS, DoneOutcomeSchema, Verifica
 import { PipelineStepSchema } from "./pipeline-step.js";
 import { SectionStatusSchema } from "./section-status.js";
 import { SemanticReviewStateFields, VerificationPlanSnapshotSchema } from "./verification-plan.js";
+import { PlanningStateFields } from "../plan-review.js";
 import {
   CLARIFICATION_TURN_CHARS,
   MAX_CLARIFICATION_TURNS,
@@ -35,6 +36,7 @@ export type ClarificationTurn = z.infer<typeof ClarificationTurnSchema>;
 
 export const PipelineStateSchema = z.object({
   ...SemanticReviewStateFields,
+  ...PlanningStateFields,
   /** Unmatched decision answers by question ID, persisted across host round trips. */
   unmatched_answers: z.record(z.string(), z.number().int().nonnegative()).default({}),
   run_id: z.string(),

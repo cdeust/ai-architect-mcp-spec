@@ -2,6 +2,7 @@ import { permitsDefineHandoff } from "./architect-os-boundary.js";
 import { findDefineDecisionConflicts } from "./define-decisions.js";
 import { semanticReviewFindings } from "./semantic-review.js";
 import { jiraTicketsRefusal } from "./jira-refusal.js";
+import { withPlanReview } from "./plan-outcome.js";
 import { z } from "zod";
 import { isDeepStrictEqual } from "node:util";
 import { DefineHandoffV1Schema, isBlockingViolation, toHandoffTickets, type DefineHandoffV1 } from "@prd-gen/core";
@@ -47,11 +48,16 @@ export function withPassedDefine(state: PipelineState): PipelineState {
 /**
  * The terminal action must report a passed outcome and the verification the
  * checkpoint retains. A legacy run clears that evidence when it finishes.
+ * A planning run reports its Define outcome with the Plan review's reasons
+ * after it (plan-outcome.ts): Define passed when that is all the action reports.
  */
 function completionAgrees(state: PipelineState, action: Extract<NextAction, { kind: "done" }>): boolean {
   const retained = state.pending_completion;
-  return action.outcome?.status === "passed" &&
-    (!retained || isDeepStrictEqual(action.verification, retained.verification));
+  const passed = state.planning_request
+    ? retained?.outcome?.status === "passed" &&
+      isDeepStrictEqual(action.outcome, withPlanReview(retained.outcome, state.planning))
+    : action.outcome?.status === "passed";
+  return passed && (!retained || isDeepStrictEqual(action.verification, retained.verification));
 }
 
 function disagreement(): Refusal {

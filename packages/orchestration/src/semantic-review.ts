@@ -4,6 +4,7 @@ import { isNormativeDefineQuote } from "@prd-gen/validation";
 import { documentSections, prdSections } from "./section-plan.js";
 import { MAX_RESPONSE_CHARS } from "./types/state/bounded-io.js";
 import { SemanticReviewAxesSchema, SemanticReviewAxisNameSchema } from "./types/state/verification-plan.js";
+import { matchesPlanModel } from "./types/plan-review.js";
 import type { ActionResult, NextAction } from "./types/actions.js";
 import type { PipelineState } from "./types/state.js";
 import { resolveVerifyBudget } from "./handlers/self-check-verify-budget.js";
@@ -11,6 +12,11 @@ import { resolveVerifyBudget } from "./handlers/self-check-verify-budget.js";
 function reviewSources(state: PipelineState) {
   return [
     { source_id: "request", kind: "operator", text: state.feature_description },
+    ...(state.plan_revision && state.plan_revision_context ? [
+      { source_id: "plan-revision-question", kind: "clarification_question",
+        text: state.plan_revision_context.acceptance.text + "\n" + state.plan_revision_context.question },
+      { source_id: "plan-revision-answer", kind: "operator", text: state.plan_revision.clarification },
+    ] : []),
     ...state.clarifications.flatMap((turn, index) => turn.answer?.trim()
       ? [
         { source_id: "question-" + index, kind: "clarification_question", text: turn.question },
@@ -25,12 +31,16 @@ function reviewSources(state: PipelineState) {
 
 function snapshot(state: PipelineState) {
   const sources = reviewSources(state);
-  const serialized = JSON.stringify({ run_id: state.run_id, review_model: state.semantic_review_model, sources });
+  // A planning run's routes are part of what was reviewed; other runs serialize as before.
+  const plan = state.planning_request;
+  const planModels = plan && { drafter: plan.drafter, reviewer: plan.reviewer };
+  const serialized = JSON.stringify({ run_id: state.run_id, review_model: state.semantic_review_model, planModels, sources });
   const digest = createHash("sha256").update(serialized).digest("hex");
   const planned = prdSections(state.sections);
   const types = new Set(planned.map(section => section.section_type));
   const complete = types.has("requirements") && types.has("acceptance_criteria") &&
-    planned.every(s => s.status === "passed" && Boolean(s.content?.trim()));
+    planned.every(s => s.status === "passed" && Boolean(s.content?.trim()) &&
+      (!plan || matchesPlanModel(s.draft_model, plan.drafter)));
   return { sources, serialized, digest, complete };
 }
 
@@ -133,16 +143,21 @@ export function reviewSemanticCoverage(state: PipelineState, result: ActionResul
   if (result?.kind !== "subagent_batch_result" ||
       result.batch_id !== action.batch_id) return { state, action };
   const reply = result.responses[0]!;
-  const axes = result.responses.length === 1 && reply.invocation_id === action.batch_id && !reply.error
+  // A planning run reads only axes that the configured reviewing route answered.
+  const reviewer = state.planning_request?.reviewer;
+  const axes = result.responses.length === 1 && reply.invocation_id === action.batch_id && !reply.error &&
+    (!reviewer || matchesPlanModel(reply.model_receipt, reviewer))
     ? parseAxes(reply.raw_text, current.sources) : undefined;
-  return { state: { ...state, semantic_review: { digest: current.digest, axes } } };
+  return { state: { ...state, semantic_review: { digest: current.digest, axes, ...(axes && reviewer ? { reviewer } : {}) } } };
 }
 
 export function semanticReviewFindings(state: PipelineState): readonly { message: string }[] {
   if (!state.semantic_review_requested) return [];
   const result = state.semantic_review;
   const current = snapshot(state);
-  if (!result?.axes || !current.complete || result.digest !== current.digest) {
+  const reviewer = state.planning_request?.reviewer;
+  if (!result?.axes || !current.complete || result.digest !== current.digest ||
+      (reviewer && !matchesPlanModel(result.reviewer, reviewer))) {
     return [{ message: "semantic_review: current, complete scope and edge-case evidence is required" }];
   }
   const axes = result.axes;

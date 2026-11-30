@@ -31,6 +31,14 @@ export function newPipelineState(input: {
   request_size?: RequestSize;
   semantic_review?: boolean;
   semantic_review_model?: string;
+  /**
+   * Draft and independently review a plan for the named Step (reviewed-plan.ts).
+   * A planning run always requests the scope and edge-case review.
+   */
+  planning_request?: PipelineState["planning_request"];
+  /** An operator's answer to a finding of a prior planning run, with the context it answers. */
+  plan_revision?: PipelineState["plan_revision"];
+  plan_revision_context?: PipelineState["plan_revision_context"];
 }): PipelineState {
   const now = new Date().toISOString();
   return PipelineStateSchema.parse({
@@ -39,7 +47,11 @@ export function newPipelineState(input: {
     prd_context: input.prd_context ?? null,
     request_size: input.request_size ?? REQUEST_SIZE_DEFAULT,
     feature_description: input.feature_description,
-    ...(input.semantic_review ? { semantic_review_requested: true, semantic_review_model: input.semantic_review_model } : {}),
+    ...(input.semantic_review || input.planning_request
+      ? { semantic_review_requested: true, semantic_review_model: input.semantic_review_model } : {}),
+    ...(input.planning_request ? { planning_request: input.planning_request } : {}),
+    ...(input.plan_revision ? { plan_revision: input.plan_revision } : {}),
+    ...(input.plan_revision_context ? { plan_revision_context: input.plan_revision_context } : {}),
     codebase_path: input.codebase_path ?? null,
     codebase_graph_path: null,
     codebase_output_dir: null,

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PlanModelSchema } from "../plan-review.js";
 
 const SemanticReviewAxisSchema = z.strictObject({
   status: z.enum(["clear", "finding", "inconclusive"]),
@@ -15,6 +16,8 @@ export const SemanticReviewStateFields = {
   semantic_review: z.strictObject({
     digest: z.string().regex(/^[a-f0-9]{64}$/),
     axes: SemanticReviewAxesSchema.optional(),
+    /** In a planning run, the reviewing route whose receipt came with the axes. */
+    reviewer: PlanModelSchema.optional(),
     operator_decisions: z.partialRecord(SemanticReviewAxisNameSchema, z.enum(["confirmed", "unresolved"])).optional(),
   }).optional(),
 };

@@ -26,6 +26,8 @@
 
 import { renderDefineDecisions } from "../define-decisions.js";
 import type { StepHandler } from "../runner.js";
+import { renderPlanClarification } from "../reviewed-plan.js";
+import { matchesPlanModel } from "../types/plan-review.js";
 import type { ActionResult, HandlerAction } from "../types/actions.js";
 import {
   appendError,
@@ -202,7 +204,7 @@ function draftAction(
         invocation_id: correlationFor(GENERATE_PREFIX, section.section_type),
         subagent_type: "zetetic-team-subagents:engineer",
         description: `Draft section: ${display}`,
-        prompt,
+        prompt: prompt + renderPlanClarification(state),
         isolation: "none",
       },
     ],
@@ -315,13 +317,19 @@ function processDraft(
   active: SectionStatus,
   result: Extract<ActionResult, { kind: "subagent_batch_result" }>,
 ) {
-  const draft = collectDraftText(result, active.section_type);
+  const response = draftReply(result, active.section_type);
+  // A planning run keeps only a draft that the configured drafting route answered.
+  const drafter = init.planning_request?.drafter;
+  if (drafter && (result.responses.length !== 1 || !matchesPlanModel(response?.model_receipt, drafter))) {
+    return failSection(init, active, "The section lacks a receipt from the configured drafting model");
+  }
+  const draft = response?.error ? null : response?.raw_text?.trim();
   if (!draft) {
     return failSection(init, active, "Subagent returned empty draft");
   }
   // Pass draftAction as a callback so validateAndAdvance can emit retries
   // without importing this file (avoids circular dependency).
-  return validateAndAdvance(init, active, draft, draftAction);
+  return validateAndAdvance(init, drafter ? { ...active, draft_model: drafter } : active, draft, draftAction);
 }
 
 /**
@@ -379,13 +387,10 @@ export const handleSectionGeneration: StepHandler = ({ state, result }) => {
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
-function collectDraftText(
+function draftReply(
   result: Extract<ActionResult, { kind: "subagent_batch_result" }>,
   sectionType: SectionType,
-): string | null {
+) {
   const expectedId = correlationFor(GENERATE_PREFIX, sectionType);
-  const response = result.responses.find((r) => r.invocation_id === expectedId);
-  if (!response) return null;
-  if (response.error) return null;
-  return response.raw_text?.trim() ?? null;
+  return result.responses.find((r) => r.invocation_id === expectedId);
 }

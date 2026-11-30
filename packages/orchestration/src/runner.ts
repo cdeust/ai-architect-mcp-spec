@@ -46,10 +46,17 @@ import { handleFileExport } from "./handlers/file-export.js";
 import { handleSelfCheck } from "./handlers/self-check.js";
 import { handleImplementationGate } from "./handlers/implementation-gate.js";
 import { handleFinalize } from "./handlers/finalize.js";
+import { refusedPlanRoute, refuseRoute, routePlanAction } from "./plan-routing.js";
 
 export interface StepInput {
   readonly state: PipelineState;
   readonly result?: ActionResult;
+  /**
+   * The action the caller saved and `result` answers, when it keeps one
+   * (null when it has none). A planning run refuses a reply to a routed
+   * batch whose receipts do not match the dispatched routes (plan-routing.ts).
+   */
+  readonly dispatched?: NextAction | null;
 }
 
 export interface StepOutput {
@@ -128,6 +135,9 @@ export function step(input: StepInput): StepOutput {
       (input.result && isRetiredImplementationAnswer(input.state, input.result))) {
     return { ...refuseImplementation(input), messages: [] };
   }
+  if (input.state.planning_request && refusedPlanRoute(input.dispatched, input.result)) {
+    return { ...refuseRoute(input.state), messages: [] };
+  }
   const messages: Array<{ text: string; level: "info" | "warn" | "error" }> =
     [];
   let currentState = input.state;
@@ -136,7 +146,7 @@ export function step(input: StepInput): StepOutput {
   let pendingResult: ActionResult | undefined = input.result;
 
   for (let i = 0; i < COALESCE_CAP; i++) {
-    const out = invoke(currentState, pendingResult);
+    const out = invoke(currentState, pendingResult, i === 0 ? input.dispatched : undefined);
     if (out.warning) messages.push({ text: out.warning, level: "warn" });
     currentState = out.state;
     pendingResult = undefined; // result is consumed on the first iteration only
@@ -165,9 +175,11 @@ export function step(input: StepInput): StepOutput {
       continue;
     }
 
+    const action = out.action as NextAction; // narrowed: kind !== "emit_message"
+    const request = currentState.planning_request;
     return {
       state: touch(currentState),
-      action: out.action as NextAction, // narrowed: kind !== "emit_message"
+      action: request ? routePlanAction(action, request) : action,
       messages,
     };
   }
@@ -227,6 +239,7 @@ function refuseImplementation({ state }: StepInput) {
 function invoke(
   state: PipelineState,
   result: ActionResult | undefined,
+  dispatched: NextAction | null | undefined,
 ): ReturnType<StepHandler> {
   const handler = HANDLERS[state.current_step];
   if (!handler) {
@@ -241,7 +254,7 @@ function invoke(
   }
 
   try {
-    return handler({ state, result });
+    return handler({ state, result, dispatched });
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return {

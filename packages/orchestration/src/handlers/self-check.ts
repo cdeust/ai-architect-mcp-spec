@@ -58,7 +58,10 @@ import {
   truncateJudgeVerdictRationale,
 } from "./self-check-verdicts.js";
 
-import { dispatchVerify, VERIFY_BATCH_ID } from "./self-check-dispatch.js";
+import {
+  buildVerifyAction, dispatchVerify, missingPanelRoute, planPanelBudget, VERIFY_BATCH_ID,
+} from "./self-check-dispatch.js";
+import { refusedPlanRoute, refuseRoute } from "../plan-routing.js";
 
 /**
  * postcondition: the sections whose claims self-check judges — every section
@@ -263,10 +266,17 @@ function handleSelfCheckPhaseA(
     return finalize(state, mechanicalVerdicts, totalSubjectiveClaims);
   }
 
-  const config = resolveVerifyBudget(state.verify_budget);
+  const config = planPanelBudget(state, resolveVerifyBudget(state.verify_budget));
   const reduced = reduceJudgeRequests(plan.judge_requests, config);
   if (reduced.length === 0) {
     return finalize(state, mechanicalVerdicts, totalSubjectiveClaims);
+  }
+  const unrouted = missingPanelRoute(state, reduced);
+  if (unrouted) {
+    return {
+      state: { ...state, current_step: "complete" as const },
+      action: { kind: "failed" as const, step: "self_check" as const, reason: unrouted },
+    };
   }
 
   if (reduced.length > config.invocation_cap) {
@@ -315,6 +325,12 @@ function handleSelfCheckPhaseB(
   const snapshot = state.verification_plan;
   if (!snapshot || snapshot.batch_id !== VERIFY_BATCH_ID) {
     return finalize(state, computeMechanicalVerdicts(sections), totalSubjectiveClaims);
+  }
+  if (state.planning_request) {
+    // A planning run reads judge replies only from the routes Phase A dispatched,
+    // whether or not the caller kept that action (plan-routing.ts).
+    const { config, rederived } = rederiveRequests(state, snapshot);
+    if (refusedPlanRoute(buildVerifyAction(rederived, config, state.planning_request), result)) return refuseRoute(state);
   }
   const verdicts = parseVerdictsFromSnapshot(snapshot, state, result);
   // Mechanical-tier claims (claim-tier.ts) were excluded from the dispatched
@@ -398,20 +414,19 @@ export const handleSelfCheck: StepHandler = ({ state, result }) => {
  * The snapshot now also carries judges[], so attribution survives the
  * fallback path without needing to invent a synthetic identity.
  */
+/** The final request set Phase A dispatched, rederived under the same config (see below). */
+function rederiveRequests(state: PipelineState, snapshot: NonNullable<PipelineState["verification_plan"]>) {
+  const config = planPanelBudget(state, resolveVerifyBudget(state.verify_budget));
+  const reduced = reduceJudgeRequests(planDocumentVerification(gatherSections(state)).judge_requests, config);
+  return { config, rederived: snapshot.sampled ? sampleWithinCap(reduced, config.invocation_cap) : reduced };
+}
+
 function parseVerdictsFromSnapshot(
   snapshot: NonNullable<PipelineState["verification_plan"]>,
   state: PipelineState,
   batchResult: Extract<ActionResult, { kind: "subagent_batch_result" }>,
 ): JudgeVerdict[] {
-  const sections = gatherSections(state);
-  const config = resolveVerifyBudget(state.verify_budget);
-  const reduced = reduceJudgeRequests(
-    planDocumentVerification(sections).judge_requests,
-    config,
-  );
-  const rederived = snapshot.sampled
-    ? sampleWithinCap(reduced, config.invocation_cap)
-    : reduced;
+  const { config, rederived } = rederiveRequests(state, snapshot);
 
   const sameLength = rederived.length === snapshot.claim_ids.length;
   const sameOrder =

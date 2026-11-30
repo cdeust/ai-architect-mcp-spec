@@ -30,6 +30,7 @@
  * C). source: design-phases-3-5.md §2.2, §5 PR 3b — relocation.
  */
 
+import { withPlanReview } from "../plan-outcome.js";
 import { appendError, type PipelineState } from "../types/state.js";
 import type { HandlerAction, NextAction } from "../types/actions.js";
 import type { StepHandler } from "../runner.js";
@@ -179,12 +180,13 @@ function completionSummary(state: PipelineState, pending: PendingCompletion): st
 }
 
 function doneAction(state: PipelineState, pending: PendingCompletion): NextAction {
+  const outcome = withPlanReview(pending.outcome, state.planning);
   return {
     kind: "done",
     summary: completionSummary(state, pending),
     artifacts: pending.artifacts,
     verification: pending.verification,
-    ...(pending.outcome ? { outcome: pending.outcome } : {}),
+    ...(outcome ? { outcome } : {}),
   };
 }
 
