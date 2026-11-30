@@ -53,7 +53,22 @@ import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
-import { Refusal, canaryPlan, guardDecision, guardHook, prePush, resolveProfile, runGate, safePath, validateConfig } from "./gate-lib.mjs";
+import {
+  Refusal,
+  canaryBreaches,
+  canaryPlan,
+  collectHosted,
+  guardDecision,
+  guardHook,
+  hostedPlan,
+  prePush,
+  resolveProfile,
+  runCheck,
+  runGate,
+  runLane,
+  safePath,
+  validateConfig,
+} from "./gate-lib.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** The checkout this gate belongs to: its files judge, they are not judged. */
@@ -363,7 +378,7 @@ function makeRun({ git, root, common }, config, commit) {
     const outside = realpathSync(mkdtempSync(join(tmpdir(), "gate-canary-")));
     const server = createServer((socket) => socket.destroy());
     await new Promise((done) => server.listen(0, "127.0.0.1", done));
-    let created = [];
+    let left = [];
     try {
       const srt = resolveProfile(loadProfile(profileName), vars, hostEnv).srt;
       const plan = canaryPlan(srt, {
@@ -372,19 +387,21 @@ function makeRun({ git, root, common }, config, commit) {
         hostPort: server.address().port,
         mark: `gate-canary-${randomBytes(8).toString("hex")}`,
       });
-      created = plan.created;
+      left = [...plan.created, ...plan.planted];
+      // What a read that leaves the sandbox would return: content no mask has.
+      for (const file of plan.planted) writeFileSync(file, randomBytes(16).toString("hex"), { flag: "wx", mode: 0o600 });
       const { out } = start(profileName, [process.execPath, join(HERE, "canary.mjs"), ...plan.args], ["ignore", "pipe", "pipe"]);
-      const said = (out.stdout ?? "").trim();
-      if (out.status !== 0 || said !== plan.expected) {
-        throw new Refusal(
-          `the sandbox does not hold under profile ${profileName}: ${said || (out.stderr ?? "").trim() || "the canary could not run"}`,
-        );
+      // Looked at on the host, after the canary ended, without following a link.
+      const breaches = canaryBreaches(plan, out.stdout ?? "", (path) => lstatSync(path, { throwIfNoEntry: false }) !== undefined);
+      if (breaches.length > 0) {
+        const said = (out.stderr ?? "").trim();
+        throw new Refusal(`the sandbox does not hold under profile ${profileName}: ${breaches.join("; ")}${said ? ` (${said})` : ""}`);
       }
       const { writes, reads, port } = plan.proves;
       return `${writes} write(s) and ${reads} read(s) that must be refused were refused${port ? ", and the host's port was out of reach" : ""}`;
     } finally {
       server.close();
-      for (const file of created) rmSync(file, { force: true });
+      for (const file of left) rmSync(file, { force: true });
       rmSync(outside, { recursive: true, force: true });
     }
   };
@@ -441,34 +458,50 @@ function gateAt(git, ref) {
   return dir;
 }
 
+/**
+ * The gate that judges is the one of the base revision. This one, which may
+ * be the change that is judged, only finds it and hands the command over
+ * (`argv`): null when this one judges (it is that gate already, or the base
+ * has none yet), else the status of the gate that judged.
+ */
+function handOver({ git, root, common }, config, argv) {
+  if (process.env.GATE_JUDGE === "1") return null;
+  const judge = gateAt(git, config.base);
+  if (judge === null) {
+    log(`[gate] ${config.base} has no gate yet: this one judges`);
+    return null;
+  }
+  // The runtime of the main checkout when it is installed there, else this one's.
+  const installed = [join(common, ".."), LAUNCHER]
+    .map((checkout) => join(checkout, "node_modules", "@anthropic-ai", "sandbox-runtime"))
+    .find((dir) => existsSync(join(dir, "package.json")));
+  try {
+    log(`[gate] judged by the gate of ${config.base}`);
+    const env = { ...process.env, GATE_JUDGE: "1", ...(installed ? { GATE_RUNTIME: installed } : {}) };
+    return spawnSync(process.execPath, [join(judge, "scripts", "gate", "gate.mjs"), ...argv], { cwd: root, stdio: "inherit", env }).status ?? 2;
+  } finally {
+    rmSync(judge, { recursive: true, force: true });
+  }
+}
+
+/**
+ * The commit that is judged and the base it is compared with, read once:
+ * the copy, the diff and the verdict are of these two, whatever is
+ * committed or fetched while the gate runs.
+ */
+function revisions(git, config) {
+  return {
+    commit: git(["rev-parse", "--verify", "HEAD^{commit}"]).trim(),
+    base: git(["rev-parse", "--verify", `${config.base}^{commit}`]).trim(),
+  };
+}
+
 async function run() {
   const repo = repository(process.cwd());
-  const { git, root, common } = repo;
   const config = loadConfig();
-  // The gate that judges is the one of the base revision. This one, which
-  // may be the change that is judged, only finds it and hands the run over.
-  if (process.env.GATE_JUDGE !== "1") {
-    const judge = gateAt(git, config.base);
-    if (judge !== null) {
-      // The runtime of the main checkout when it is installed there, else this one's.
-      const installed = [join(common, ".."), LAUNCHER]
-        .map((checkout) => join(checkout, "node_modules", "@anthropic-ai", "sandbox-runtime"))
-        .find((dir) => existsSync(join(dir, "package.json")));
-      try {
-        log(`[gate] judged by the gate of ${config.base}`);
-        const env = { ...process.env, GATE_JUDGE: "1", ...(installed ? { GATE_RUNTIME: installed } : {}) };
-        return spawnSync(process.execPath, [join(judge, "scripts", "gate", "gate.mjs"), "run"], { cwd: root, stdio: "inherit", env }).status ?? 2;
-      } finally {
-        rmSync(judge, { recursive: true, force: true });
-      }
-    }
-    log(`[gate] ${config.base} has no gate yet: this one judges`);
-  }
-  // The commit that is judged and the base it is compared with, read once:
-  // the copy, the diff and the verdict are of these two, whatever is
-  // committed or fetched while the gate runs.
-  const commit = git(["rev-parse", "--verify", "HEAD^{commit}"]).trim();
-  const base = git(["rev-parse", "--verify", `${config.base}^{commit}`]).trim();
+  const handed = handOver(repo, config, ["run"]);
+  if (handed !== null) return handed;
+  const { commit, base } = revisions(repo.git, config);
   const made = makeRun(repo, config, commit);
   try {
     return await runGate(config, ports(config, repo, made, commit, base));
@@ -477,7 +510,8 @@ async function run() {
   }
 }
 
-function ports(config, { git, common }, { prepare, dispose, sandboxed, proveIsolation, inCopy }, commit, base) {
+/** What git says of the commit that is judged and its change: the ports every command shares. */
+function gitPorts(git, commit, base) {
   // The change: the commits since the point where the work left the base.
   // `--text` and `--no-textconv`: an attribute of the tree cannot turn a
   // file's diff into "binary files differ". Names come NUL-separated, so git
@@ -489,6 +523,15 @@ function ports(config, { git, common }, { prepare, dispose, sandboxed, proveIsol
     status: () => git(["status", "--porcelain", "--untracked-files=all"]).trimEnd(),
     changedFiles: () => diff("--name-only", "--diff-filter=d", "-z").split("\0").filter((name) => name !== ""),
     fileDiff: (_, file) => diff("-U0", "--", file),
+    sizeOf: (file) => Number(git(["cat-file", "-s", `${commit}:${file}`]).trim()),
+    head: commit,
+    base,
+  };
+}
+
+function ports(config, { git, common }, { prepare, dispose, sandboxed, proveIsolation, inCopy }, commit, base) {
+  return {
+    ...gitPorts(git, commit, base),
     prepare,
     dispose,
     proveIsolation,
@@ -508,6 +551,78 @@ function ports(config, { git, common }, { prepare, dispose, sandboxed, proveIsol
     now: () => new Date().toISOString(),
     vars: { launcher: LAUNCHER },
   };
+}
+
+// ─── The hosted commands (CONTRIBUTING.md, "Continuous integration") ────────
+
+/** The arguments of a hosted command: exactly `count`, none empty; else a Refusal with its usage. */
+function argsOf(usage, count) {
+  const args = process.argv.slice(3);
+  if (args.length !== count || args.some((arg) => arg === "")) throw new Refusal(`usage: gate.mjs ${usage}`);
+  return args;
+}
+
+/** A directory the producers' receipts go into, by absolute path, made here when it is not there. */
+function receipts(dir) {
+  if (!isAbsolute(dir)) throw new Refusal(`the directory of the receipts must be an absolute path (${dir})`);
+  return {
+    writeProducer: (name, files) => {
+      const place = join(dir, name);
+      mkdirSync(place, { recursive: true });
+      for (const [file, text] of Object.entries(files)) writeFileSync(join(place, file), text, { flag: "wx" });
+    },
+  };
+}
+
+/** The plan job: prints the plan, the one line on standard output. */
+async function plan() {
+  argsOf("plan", 0);
+  const repo = repository(process.cwd());
+  const config = loadConfig();
+  const handed = handOver(repo, config, ["plan"]);
+  if (handed !== null) return handed;
+  const { commit, base } = revisions(repo.git, config);
+  console.log(hostedPlan(config, gitPorts(repo.git, commit, base)));
+  return 0;
+}
+
+/** The job of one check, then of one lane: in the copy, in the sandbox, as `run`. */
+async function producer(mode, usage, decide) {
+  const [part, out] = argsOf(usage, 2);
+  const repo = repository(process.cwd());
+  const config = loadConfig();
+  const handed = handOver(repo, config, [mode, part, out]);
+  if (handed !== null) return handed;
+  const { commit, base } = revisions(repo.git, config);
+  const made = makeRun(repo, config, commit);
+  try {
+    return await decide(config, part, { ...ports(config, repo, made, commit, base), ...receipts(out) });
+  } finally {
+    made.dispose();
+  }
+}
+
+/**
+ * The judge: the receipts the producers left, one directory each in `dir`,
+ * read without following a link; the committed files read from git.
+ */
+async function collect() {
+  const [announced, dir] = argsOf("collect <announced plan> <receipts directory>", 2);
+  const repo = repository(process.cwd());
+  const config = loadConfig();
+  const handed = handOver(repo, config, ["collect", announced, dir]);
+  if (handed !== null) return handed;
+  const { commit, base } = revisions(repo.git, config);
+  const readProducer = (name, file) => {
+    const path = join(dir, name, file);
+    return lstatSync(path, { throwIfNoEntry: false })?.isFile() === true ? readFileSync(path, "utf8") : null;
+  };
+  return collectHosted(config, announced, {
+    ...gitPorts(repo.git, commit, base),
+    readSource: (file) => repo.git(["show", `${commit}:${file}`]),
+    producers: () => (existsSync(dir) ? readdirSync(dir) : []),
+    readProducer,
+  });
 }
 
 function runPrePush() {
@@ -672,13 +787,23 @@ function runHook() {
   return guardHook(call, guard, { hookProblem: () => hookProblem(here, hookRef(here.git, config)), env: process.env, log });
 }
 
-const COMMANDS = { run, "pre-push": runPrePush, hook: runHook, install, hash: () => (console.log(gateHash()), 0) };
+const COMMANDS = {
+  run,
+  "pre-push": runPrePush,
+  hook: runHook,
+  install,
+  hash: () => (console.log(gateHash()), 0),
+  plan,
+  check: () => producer("check", "check <name> <receipts directory>", runCheck),
+  lane: () => producer("lane", "lane <number> <receipts directory>", runLane),
+  collect,
+};
 // What a failure of the command itself exits with: a hook blocks on it.
-const ON_ERROR = { run: 2, "pre-push": 1, hook: 2, install: 2, hash: 2 };
+const ON_ERROR = { run: 2, "pre-push": 1, hook: 2, install: 2, hash: 2, plan: 2, check: 2, lane: 2, collect: 2 };
 
 const mode = process.argv[2];
 if (!Object.hasOwn(COMMANDS, mode)) {
-  log("usage: gate.mjs run | pre-push | hook | install | hash");
+  log("usage: gate.mjs run | pre-push | hook | install | hash | plan | check | lane | collect");
   process.exitCode = 2;
 } else {
   try {

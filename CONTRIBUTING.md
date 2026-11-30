@@ -148,9 +148,15 @@ Three layers, and what each one holds against:
   program a check starts. Before it runs anything, the gate tries
   under each profile, with a canary, a write in the worktree, the git
   directory, the files of the gate, the home and a directory outside, each
-  write and read the profile denies, and, for `offline`, a port of the host;
-  it refuses to run when one succeeds, or when the canary does not say that
-  every attempt was refused. What this process reads back from the copy (a
+  write the profile denies, a read of a file the gate plants with content in
+  each directory the profile denies to reading (and of each such file), and,
+  for `offline`, a port of the host. A write is judged on the host, after
+  the canary ended: on Linux the sandbox runtime covers a directory denied
+  to reading with an empty, writable tmpfs (srt 0.0.83), so a write there
+  succeeds inside and reaches nothing, and a listing shows an empty
+  directory; a read is a breach when it returns content. The gate refuses
+  to run on a breach, or when the canary does not say it made every
+  attempt. What this process reads back from the copy (a
   source, the mutation report) is refused when a link leads it outside the
   copy, a link put in place of the copy itself included. There is no unsandboxed fallback. The sandbox
   runtime and the operation get a PATH without any entry of the judged tree
@@ -202,7 +208,8 @@ What the gate does not hold against, and what does:
   on purpose: the session can write what the gate writes. A command written
   to escape the guard's expressions: they are a list of known ways, not a
   proof. A tool that pushes without running git's hooks. The hosted gate
-  is what holds there: it runs the same gate, mutation testing included.
+  is what holds there: it runs the gate of the first parent, mutation
+  testing included ("Continuous integration").
 - The truth of the results: they come from the tree that is judged. A test
   suite that lies passes.
 - Dependencies that are not the ones of the lockfile: the copy takes
@@ -258,20 +265,54 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
 `claude-review.yml`, `claude-security-review.yml` and the ruleset of its
 `main`).
 
-- **The gate** (`.github/workflows/gate.yml`, on every pull request): two
-  jobs, `gate-linux` (Ubuntu 24.04) and `gate-macos` (macOS 26), each runs
-  `pnpm gate` on the merge commit GitHub built for the event, after
-  `pnpm install --frozen-lockfile`. The base of the gate,
-  `refs/remotes/origin/main`, is set to the first parent of that commit, so
-  the changed lines Stryker mutates are those of the pull request and the
-  gate that judges is the one of the commit it merges into, never a fetch of
-  the live `main`. On Linux the job installs bubblewrap, socat and ripgrep
-  from the Ubuntu archive (what the sandbox runtime needs there) and allows
-  unprivileged user namespaces, as architect-os does; PyYAML comes from a
-  place outside the home on both systems, for the `ci-contract` check. Both
-  jobs copy the checkout to `/tmp/gate-work` and run there: the sandbox
-  denies the home, where a runner's workspace lies, and a check that reads
-  above its copy (vitest does) then fails on EPERM.
+- **The gate** (`.github/workflows/gate.yml`, on every pull request) runs
+  the delivery gate on the merge commit GitHub built for the event. The base
+  of the gate, `refs/remotes/origin/main`, is set to the first parent of
+  that commit, so the changed lines Stryker mutates are those of the pull
+  request. Every job writes the gate that judges out of that first parent
+  with `.github/gate/judge.sh` (`scripts/gate`, `delivery-gate.json`,
+  `stryker.config.json`, each blob by `git show`) into a directory outside
+  the checkout, and runs it directly: a pull request that edits its gate,
+  its configuration or its base is judged by the gate it replaces
+  (`scripts/tests/test_ci_gate_lanes.py`). One exception, said in the log:
+  a first parent whose gate has no hosted lanes lets the commit's own gate
+  run the jobs; that is the pull request that brings them (#419), which the
+  owner merges by hand, and no later one. What a pull request still
+  controls, and the review must keep honest: `gate.yml`, `gate-lane.yml`,
+  `.github/gate/`, the lockfile and the install scripts it lets run
+  (better-sqlite3's build, the only one `pnpm-workspace.yaml` allows; the
+  unit tests load its native binding, so the install is not
+  `--ignore-scripts`), and the tests the gate runs.
+  `gate-linux` (Ubuntu 24.04) is split as architect-os splits its own
+  (docs/design/platform-v3-srt.md §7 there): `gate-linux-plan` derives the
+  plan from the commit, `{"checks":[…],"lanes":[1,…,n]}`: the checks of
+  `delivery-gate.json`, and the changed production files in lanes, one per
+  file up to `hosted.maxLanes` (15: GitHub's 20 concurrent jobs less the
+  four checks and `gate-macos`), the largest first to the lightest lane past
+  it, and one lane with no file when there are none. Then, at the same time,
+  `gate-linux-check-<name>` runs one check in its sandbox and leaves a
+  receipt bound to the head and the base, and `gate-linux-lane-<n>`
+  (`gate-lane.yml`, reported as `gate-linux-lane-<n> / mutation`) derives
+  the plan again, refuses a number outside it, runs Stryker on its files
+  and leaves its manifest (lane, head, base, files) and the report. The
+  judge `gate-linux` requires the success of every producer (any other
+  result is red), derives the plan from its own checkout, refuses an
+  announced plan that differs from it text for text, a receipt missing,
+  outside the plan or not byte for byte the one of its part, a lane report
+  that names a file outside its slice, and then judges the merged reports
+  as the local gate judges its one (`collectHosted` in
+  `scripts/gate/gate-lib.mjs`). The unit suite is not sharded: it took
+  146 s on macOS in run 46535340162 (build 6.6 s, perf 10.7 s, ci-contract
+  8.5 s), and every lane with files runs that whole suite as Stryker's dry
+  run, so a lane is the longest path of a change to production code.
+  `gate-macos` (macOS 26) stays one job that runs the whole gate, as
+  architect-os keeps its own. On Linux the jobs that run a sandbox install
+  bubblewrap, socat and ripgrep from the Ubuntu archive and allow
+  unprivileged user namespaces (`.github/gate/linux-host`), as architect-os
+  does; PyYAML comes from a place outside the home on both systems, for the
+  `ci-contract` check. Every job copies the checkout to `/tmp/gate-work` and
+  runs there: the sandbox denies the home, where a runner's workspace lies,
+  and a check that reads above its copy (vitest does) then fails on EPERM.
   These two jobs become the required checks of `main` when the ruleset of
   [`docs/design/ruleset-main.json`](docs/design/ruleset-main.json)
   (architect-os's, with no approving review and no bypass) is applied. It

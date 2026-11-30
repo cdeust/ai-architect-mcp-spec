@@ -75,8 +75,11 @@ the prompt was written before the contract, and the repository's own standards a
    commands of `ci.json` on a clean copy of the commit, a worktree under
    `.claude/worktrees/`, plus what the change needs beyond them, and put each command
    with its passed, failed and skipped counts in the pull request body. A command the
-   session cannot run is named there with the reason. The hosted gate (`gate.yml`) stays the gate;
-   it is not the place to find out whether a change works. After a conflict merge under
+   session cannot run is named there with the reason. The hosted gate (`gate.yml`) stays the gate:
+   `gate-linux` judges the receipts of producers that run at the same time (a plan, one job per check,
+   one Stryker lane per part of the changed production files) with the gate of the first parent, and
+   `gate-macos` runs that gate whole (CONTRIBUTING.md, "Continuous integration"). It is not the place
+   to find out whether a change works. After a conflict merge under
    rule 4, the touched tests are enough. A changelog or documentation entry is pushed
    with the change it records; documentation is pushed alone only to fix a blocker.
 9. **A pull request that changes the `ci.json` validator leaves a tree the earlier

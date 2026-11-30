@@ -17,6 +17,8 @@ import re
 import textwrap
 import unittest
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github/workflows"
 REPO = "cdeust/ai-architect-mcp-spec"
@@ -246,9 +248,15 @@ class MergeRuleTests(unittest.TestCase):
 
 
 def gate_job_names():
-    text = (WORKFLOWS / "gate.yml").read_text()
-    jobs = text.split("\njobs:\n", 1)[1]
-    return re.findall(r"^    name: (\S+)$", jobs, re.M), re.findall(r"^  ([\w-]+):$", jobs, re.M)
+    """The required checks among the jobs of gate.yml: every job but the producers of gate-linux.
+
+    The producers (its plan, one job per check, one lane per part of the mutation plan) are named
+    `gate-linux-<…>`, never a required name, and are jobs of the same run; none is required
+    (test_ci_gate_lanes.py checks that gate-linux requires each of them).
+    """
+    jobs = yaml.safe_load((WORKFLOWS / "gate.yml").read_text())["jobs"]
+    required = {key: job for key, job in jobs.items() if not job["name"].startswith("gate-linux-")}
+    return [job["name"] for job in required.values()], list(required)
 
 
 class RequiredChecksTests(unittest.TestCase):
@@ -279,15 +287,21 @@ class RequiredChecksTests(unittest.TestCase):
         self.assertIs(rules["required_status_checks"]["strict_required_status_checks_policy"], False)
         self.assertEqual(rules["pull_request"]["required_approving_review_count"], 0)
 
-    def test_a_gate_job_is_no_matrix_and_runs_the_delivery_gate(self):
+    def test_the_required_jobs_run_the_gate_of_the_base_and_are_no_matrix(self):
+        jobs = yaml.safe_load((WORKFLOWS / "gate.yml").read_text())["jobs"]
         text = (WORKFLOWS / "gate.yml").read_text()
-        self.assertNotIn("matrix", text)
-        self.assertEqual(text.count("run: pnpm gate\n"), 2)
-        self.assertEqual(text.count("fetch-depth: 2"), 2)
-        self.assertEqual(text.count('run: git update-ref "$GATE_BASE" HEAD^1'), 2)
         self.assertIn("\non:\n  pull_request:\n", text)
-        self.assertIn("runs-on: ubuntu-24.04", text)
-        self.assertIn("runs-on: macos-26", text)
+        self.assertEqual(jobs["gate-linux"]["runs-on"], "ubuntu-24.04")
+        self.assertEqual(jobs["gate-macos"]["runs-on"], "macos-26")
+        for key in ("gate-linux", "gate-macos"):
+            self.assertNotIn("strategy", jobs[key])
+            runs = [step.get("run", "") for step in jobs[key]["steps"]]
+            self.assertIn('git update-ref "$GATE_BASE" HEAD^1', runs)
+            self.assertIn('.github/gate/judge.sh "$GATE_JUDGE_DIR"', runs)
+            self.assertEqual(jobs[key]["env"]["GATE_JUDGE"], "1")
+            self.assertNotIn("pnpm gate", "\n".join(runs))
+        macos = [step.get("run", "") for step in jobs["gate-macos"]["steps"]]
+        self.assertEqual(macos[-1], 'node "$GATE_JUDGE_DIR/scripts/gate/gate.mjs" run')
 
     def test_the_resolver_is_woken_by_the_gate_the_review_and_the_pipeline_only(self):
         # The Pipeline wakes it until the ruleset replaces the branch protection that

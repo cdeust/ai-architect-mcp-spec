@@ -57,6 +57,10 @@
     "report": "reports/mutation/mutation.json",
     "profile": "loopback"
   },
+  "hosted": {
+    "maxLanes": 15,
+    "source": "GitHub Actions limits: 20 concurrent jobs for the smallest plan (docs.github.com, Actions limits; architect-os docs/design/platform-v3-srt.md §7 names the same ceiling). gate-linux's lanes run beside the four check jobs and gate-macos: 20 - 5 = 15. A run with more changed production files puts several in a lane (planLanes)."
+  },
   "guard": {
     "start": "^(?:[^\\s=]+=\\S*\\s+)*(?:(?:env|command|exec|eval|sudo|time|nohup|xargs)\\s+(?:[^\\s=]+=\\S*\\s+)*)?",
     "git": "${start}git(?:\\s+(?:-[cC]\\s+\\S+|--(?:git-dir|work-tree|namespace|config-env|attr-source|super-prefix)\\s+\\S+|-(?![cC](?:\\s|$))(?!-(?:git-dir|work-tree|namespace|config-env|attr-source|super-prefix)(?:\\s|$))\\S+))*",
