@@ -11,6 +11,11 @@ import { loadArms } from "../real-run/plan-file.js";
 
 const handlers = fileURLToPath(new URL("../../../orchestration/src/handlers/", import.meta.url));
 const orchestration = join(handlers, "../..");
+// The reducer this file runs is the built package (`@prd-gen/orchestration` resolves to dist/), so the
+// questions it can emit are read from that build. The sources are the wrong witness under mutation
+// testing: Stryker rewrites every literal of a mutated file in place, `"id"` becoming
+// `stryMutAct(n) ? "" : (stryCov(n), "id")`, whose type is no longer one string literal.
+const built = join(orchestration, "dist");
 const unreachable = new Map([
   ["prd_context", "Both plans declare the PRD kind."],
   ["feasibility_focus", "The OAuth feature description does not trigger the epic gate."],
@@ -24,23 +29,43 @@ function assignedQuestion(node: Node) {
       isPropertyAccessExpression(node.left) && node.left.name.getText() === "question_id") return node.right;
 }
 
-function emittedQuestionIds(root = orchestration) {
+/** A project over the JavaScript of `sources`, written beside nothing it reads. */
+async function compiledProject(sources: string) {
+  const root = await tempDirectory("bench-question-ids-js-");
   const config = join(root, "tsconfig.json");
+  await writeFile(config, JSON.stringify({
+    compilerOptions: { allowJs: true, noEmit: true, module: "Node16", moduleResolution: "Node16", target: "ES2022" },
+    include: [join(sources, "**/*.js")],
+  }));
+  return { root, config, sources };
+}
+
+async function builtQuestionIds() {
+  const project = await compiledProject(built);
+  try {
+    return emittedQuestionIds(project);
+  } finally {
+    await rm(project.root, { recursive: true, force: true });
+  }
+}
+
+function emittedQuestionIds({ root, config, sources }: { root: string; config: string; sources: string }) {
   const api = new API({ cwd: root });
   const ids = new Set<string>();
   try {
     const project = api.updateSnapshot({ openProjects: [config] }).getProject(config)!;
     for (const file of project.rootFiles) {
-      const sourcePath = relative(root, file).split(sep).join("/");
-      if (!sourcePath.startsWith("src/") || /(?:\/__tests__\/|\.(?:test|spec)\.[^.]+$)/.test(sourcePath)) continue;
+      const sourcePath = relative(sources, file).split(sep).join("/");
+      if (sourcePath.startsWith("../") || /(?:^|\/)__tests__\/|\.(?:test|spec)\.[^.]+$/.test(sourcePath)) continue;
+      const module = sourcePath.replace(/\.[jt]s$/, "");
       const source = project.program.getSourceFile(file)!;
       function visit(node: Node) {
         const value = assignedQuestion(node);
         if (value) {
           // These are schema declarations and echoes of the question in a canned answer.
           const spelling = value.getText();
-          const schema = sourcePath === "src/types/actions.ts" && spelling === "z.string()";
-          const echo = sourcePath === "src/canned-dispatcher.ts" && spelling === "action.question_id";
+          const schema = module === "types/actions" && spelling === "z.string()";
+          const echo = module === "canned-dispatcher" && spelling === "action.question_id";
           if (!schema && !echo) {
             const binding = isShorthandPropertyAssignment(node) && project.checker.getShorthandAssignmentValueSymbol(node);
             const type = binding ? project.checker.getTypeOfSymbol(binding) : project.checker.getTypeAtLocation(value);
@@ -60,7 +85,7 @@ function emittedQuestionIds(root = orchestration) {
 
 it.each(["pilot", "smoke"])("%s arms register all reachable handler questions", async name => {
   const arms = await loadArms(fileURLToPath(new URL(`../../real-run/plans/${name}.json`, import.meta.url)));
-  const emitted = emittedQuestionIds();
+  const emitted = await builtQuestionIds();
   const question_id = "self_check_verify_budget";
   expect(emitted).toContain(question_id);
   const pending = step({ state: selfCheckState(28, true) });
@@ -77,16 +102,22 @@ it.each(["pilot", "smoke"])("%s arms register all reachable handler questions", 
     expect(next.state.verification_plan?.sampled).toBe(true);
   }
 });
-it("finds literal, local, imported, shorthand and assigned question IDs across the source tree", async () => {
+it.each([
+  ["source tree", ".ts", handlers],
+  ["built package", ".js", join(built, "handlers")],
+])("finds literal, local, imported, shorthand and assigned question IDs across the %s", async (_, extension, from) => {
   const root = await tempDirectory("bench-question-ids-");
   try {
     const src = join(root, "src");
     await mkdir(join(src, "nested"), { recursive: true });
-    await writeFile(join(root, "tsconfig.json"), JSON.stringify({ include: ["src/**/*"] }));
-    const handler = await readFile(join(handlers, "context-detection.ts"), "utf8");
+    const project = extension === ".ts"
+      ? { root, config: join(root, "tsconfig.json"), sources: src }
+      : await compiledProject(src);
+    if (extension === ".ts") await writeFile(project.config, JSON.stringify({ include: ["src/**/*"] }));
+    const handler = await readFile(join(from, "context-detection" + extension), "utf8");
     const property = "question_id: QUESTION_ID,";
     expect(handler).toContain(property);
-    await writeFile(join(src, "shared.ts"), 'export const ID = "imported";');
+    await writeFile(join(src, "shared" + extension), 'export const ID = "imported";');
     for (const [name, declaration, field] of [
       ["literal", "", 'question_id: "literal",'],
       ["local", 'const id = "local";', "question_id: id,"],
@@ -94,9 +125,13 @@ it("finds literal, local, imported, shorthand and assigned question IDs across t
       ["shorthand", 'const question_id = "shorthand";', "question_id,"],
       ["assigned", 'const x = { question_id: "initial" }; x.question_id = "assigned";', ""],
     ]) {
-      await writeFile(join(src, "nested", name + ".ts"), declaration + "\n" + handler.replace(property, field));
+      await writeFile(join(src, "nested", name + extension), declaration + "\n" + handler.replace(property, field));
     }
-    expect(emittedQuestionIds(root)).toEqual(new Set(["literal", "local", "imported", "shorthand", "initial", "assigned"]));
+    try {
+      expect(emittedQuestionIds(project)).toEqual(new Set(["literal", "local", "imported", "shorthand", "initial", "assigned"]));
+    } finally {
+      if (project.root !== root) await rm(project.root, { recursive: true, force: true });
+    }
   } finally {
     await rm(root, { recursive: true, force: true });
   }
