@@ -146,6 +146,8 @@ export function step(input: StepInput): StepOutput {
   let pendingResult: ActionResult | undefined = input.result;
 
   for (let i = 0; i < COALESCE_CAP; i++) {
+    // The saved dispatch pairs with the result, which only the first iteration reads.
+    // Stryker disable next-line ConditionalExpression: equivalent: later iterations have no result, and dispatched is read only with one
     const out = invoke(currentState, pendingResult, i === 0 ? input.dispatched : undefined);
     if (out.warning) messages.push({ text: out.warning, level: "warn" });
     currentState = out.state;

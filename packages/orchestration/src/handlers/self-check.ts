@@ -326,11 +326,11 @@ function handleSelfCheckPhaseB(
   if (!snapshot || snapshot.batch_id !== VERIFY_BATCH_ID) {
     return finalize(state, computeMechanicalVerdicts(sections), totalSubjectiveClaims);
   }
-  if (state.planning_request) {
-    // A planning run reads judge replies only from the routes Phase A dispatched,
-    // whether or not the caller kept that action (plan-routing.ts).
-    const { config, rederived } = rederiveRequests(state, snapshot);
-    if (refusedPlanRoute(buildVerifyAction(rederived, config, state.planning_request), result)) return refuseRoute(state);
+  // A planning run reads judge replies only from the routes Phase A dispatched,
+  // whether or not the caller kept that action; an unrouted panel is not judged (plan-routing.ts).
+  const dispatched = rederiveRequests(state, snapshot);
+  if (refusedPlanRoute(buildVerifyAction(dispatched.rederived, dispatched.config, state.planning_request), result)) {
+    return refuseRoute(state);
   }
   const verdicts = parseVerdictsFromSnapshot(snapshot, state, result);
   // Mechanical-tier claims (claim-tier.ts) were excluded from the dispatched

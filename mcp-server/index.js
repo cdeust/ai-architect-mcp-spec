@@ -58356,7 +58356,10 @@ function dispatchVerify(state, requests, config6, sampled) {
 }
 function planPanelBudget(state, config6) {
   const route = state.planning_request;
-  return route ? { ...config6, diversity_models: [route.reviewer.model, ...route.panel_reviewer ? [route.panel_reviewer.model] : []] } : config6;
+  if (!route)
+    return config6;
+  const panel = route.panel_reviewer;
+  return { ...config6, diversity_models: panel ? [route.reviewer.model, panel.model] : [route.reviewer.model] };
 }
 function missingPanelRoute(state, requests) {
   const route = state.planning_request;
@@ -58548,10 +58551,9 @@ function handleSelfCheckPhaseB(state, result) {
   if (!snapshot2 || snapshot2.batch_id !== VERIFY_BATCH_ID) {
     return finalize2(state, computeMechanicalVerdicts(sections), totalSubjectiveClaims);
   }
-  if (state.planning_request) {
-    const { config: config6, rederived } = rederiveRequests(state, snapshot2);
-    if (refusedPlanRoute(buildVerifyAction(rederived, config6, state.planning_request), result))
-      return refuseRoute(state);
+  const dispatched = rederiveRequests(state, snapshot2);
+  if (refusedPlanRoute(buildVerifyAction(dispatched.rederived, dispatched.config, state.planning_request), result)) {
+    return refuseRoute(state);
   }
   const verdicts = parseVerdictsFromSnapshot(snapshot2, state, result);
   const mechanicalVerdicts = computeMechanicalVerdicts(gatherSections(state));

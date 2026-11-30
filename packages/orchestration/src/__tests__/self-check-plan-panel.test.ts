@@ -98,4 +98,18 @@ describe("the judge panel of a planning run", () => {
     const next = step({ state: out.state, result: verdicts(out.action, () => undefined) });
     expect(next.action.kind).not.toBe("failed");
   });
+
+  it("requires a panel reviewer only for an architecture claim judged twice", () => {
+    const budget = { judges_per_claim: 2, architecture_judges_per_claim: 1, invocation_cap: 20,
+      judge_model: "haiku", judge_effort: "low" as const, diversity_models: ["haiku", "sonnet"] };
+    const twice = step({ state: selfCheckState(2, false, { planning_request: plan, verify_budget: budget }) });
+    expect(twice.action.kind).toBe("spawn_subagents");
+    const base = selfCheckState(1, true, { planning_request: plan, verify_budget: budget });
+    const twoArchitectureClaims = { ...base, sections: base.sections.map(section => section.section_type === "technical_specification"
+      ? { ...section, content: section.content + "\nThe adapters follow ports and adapters." } : section) };
+    const out = step({ state: twoArchitectureClaims });
+    if (out.action.kind !== "spawn_subagents") throw new Error(`Expected the judge panel, got ${JSON.stringify(out.action)}`);
+    const claims = out.action.invocations.flatMap(item => claimIdsInJudgePrompt(item.prompt)).filter(id => id.startsWith("ARCH-"));
+    expect(new Set(claims).size).toBe(2);
+  });
 });

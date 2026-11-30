@@ -84,9 +84,9 @@ export function dispatchVerify(
  */
 export function planPanelBudget(state: PipelineState, config: VerifyBudgetConfig): VerifyBudgetConfig {
   const route = state.planning_request;
-  return route
-    ? { ...config, diversity_models: [route.reviewer.model, ...(route.panel_reviewer ? [route.panel_reviewer.model] : [])] }
-    : config;
+  if (!route) return config;
+  const panel = route.panel_reviewer;
+  return { ...config, diversity_models: panel ? [route.reviewer.model, panel.model] : [route.reviewer.model] };
 }
 
 /**
