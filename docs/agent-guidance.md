@@ -89,8 +89,8 @@ the prompt was written before the contract, and the repository's own standards a
 10. **Work in small batches, in a draft.** Open a draft pull request as soon as the first
     gated commit exists, and push each gated batch to it. Routines leave drafts alone
     (rule 7), and draft pushes spend none of rule 2's three reviews because the review
-    jobs skip drafts ([budget job](../.github/workflows/claude-review.yml#L28),
-    [review job](../.github/workflows/claude-review.yml#L67)). In
+    jobs skip drafts ([budget job](../.github/workflows/claude-review.yml#L31),
+    [review job](../.github/workflows/claude-review.yml#L70)). In
     [PR #374](https://github.com/cdeust/ai-architect-mcp-spec/pull/374) (2026-11-19),
     the autopilot pushed its own fix (`42423f2`) while the session's commits were still
     local, so the branch diverged. Owner decision of 19 November 2026: sessions
@@ -100,7 +100,7 @@ the prompt was written before the contract, and the repository's own standards a
     machine, require a passed delivery-gate verdict on that head's tree. For a hosted
     session with no local verdict, require a successful run of `gate.yml` on the current
     head, with `gate-linux` and `gate-macos` passing. Marking it ready starts the review
-    ([`ready_for_review`](../.github/workflows/claude-review.yml#L7)).
+    ([`ready_for_review`](../.github/workflows/claude-review.yml#L10)).
     For every push from a local machine, the delivery gate's pre-push hook requires a
     passed verdict on the tip. Make each batch worth a gate run, such as one pass or one slice,
     and keep commits local between gate runs only for the length of that work.
@@ -140,14 +140,22 @@ API. An agent whose machine cannot run the sandbox does not go around
 the gate: it holds under rule 3 of the next section (an access it does not
 have), naming the sandbox.
 
-### Installing trusted review actions
+### Installing trusted review files
 
-A PR that introduces a composite action cannot use it from a checkout of
-`main` until the action has landed there. Install the action, its locked
-dependencies, and its read-only workflow before activating the PR job that
-consumes it. The owner-branch diagnostic exercises the candidate on GitHub
-Actions. The credential-bearing production workflow always reads the default
-branch. [Installation failure on #391](https://github.com/cdeust/ai-architect-mcp-spec/actions/runs/45016524062)
+A job that checks out `main` to read a trusted file (the budget script of the
+review, a composite action) cannot use one a pull request introduces until it
+has landed there. Land the file and its locked dependencies before the pull
+request that makes a job read it. The credential-bearing jobs read the default
+branch, or the files of the commit GitHub runs the workflow from (the review
+files of `.github/claude-review/` and `.github/claude-security-review/`).
+[Installation failure on #391](https://github.com/cdeust/ai-architect-mcp-spec/actions/runs/45016524062)
+
+`.github/actions/claude-subscription-quota/` no longer measures a quota (owner
+decision of 30 November 2026): it only locks the Claude CLI that the
+owner-mention workflow (`claude.yml`) and the regression job of the two
+Pipelines install. It moves in two pull requests, under rule 9: the first
+makes both workflows install from the new place while the old one stays, the
+second removes the old one once a Pipeline after merge has run the first.
 
 ## Issues: no issue waits for the owner
 

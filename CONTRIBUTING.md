@@ -289,6 +289,16 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   (ADR-1126; architect-os keeps the same path, with its own file list). The
   tests after the merge, the release tags and the SEC-009 receipt are
   unchanged.
+- **The Claude review** (`claude-review.yml`, architect-os's): on every
+  same-repository pull request that is not a draft and not Dependabot's, at
+  most three times (`scripts/ci_review_budget.py`, ADR-1119). It runs with no
+  shell: the managed settings it installs as root deny Bash, writes and the
+  web, and the pull request reaches the reviewer as its diff, written by a
+  trusted step. The hook `.github/claude-review/comment-guard.py` refuses,
+  before it is posted, a comment that holds a mention, the shape of a
+  credential, or a line `Verdict:` anywhere but at the end of the tracking
+  comment, right after the link of the run. There is no quota measurement,
+  no routing between reviewers and no Codex review any more.
 - **The security review** (`claude-security-review.yml`, architect-os's
   design): advisory. The reviewer returns findings as JSON and posts
   nothing; the job `publish` validates them with
