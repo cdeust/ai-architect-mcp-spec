@@ -294,7 +294,12 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   receipt bound to the head and the base, and `gate-linux-lane-<n>`
   (`gate-lane.yml`, reported as `gate-linux-lane-<n> / mutation`) derives
   the plan again, refuses a number outside it, runs Stryker on its files
-  and leaves its manifest (lane, head, base, files) and the report. The
+  and leaves its manifest (lane, head, base, files) and the report. Each
+  producer first runs, in its own copy, the checks of `hosted.before`
+  (`build`), as the whole gate runs them first in its one: the `dist/` of
+  the packages is not committed, and unit, perf and Stryker resolve
+  `@prd-gen/core` to it (in an Ubuntu 24.04 container, `check perf` alone
+  failed on "Failed to resolve entry for package"). The
   judge `gate-linux` requires the success of every producer (any other
   result is red), derives the plan from its own checkout, refuses an
   announced plan that differs from it text for text, a receipt missing,

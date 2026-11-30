@@ -786,10 +786,14 @@ const REPORT = "report.json";
 
 /**
  * precondition:  `config` is delivery-gate.json.
- * postcondition: { maxLanes } of its `hosted` object; a Refusal when there is
- *                none, when maxLanes is not a whole number from 1 to the
- *                matrix limit, or when a check's name cannot name a job and
- *                its receipt (letters, digits, `_`, `-`) or is not unique.
+ * postcondition: { maxLanes, before } of its `hosted` object; a Refusal when
+ *                there is none, when maxLanes is not a whole number from 1 to
+ *                the matrix limit, when `before` is not a list of distinct
+ *                names of checks, or when a check's name cannot name a job
+ *                and its receipt (letters, digits, `_`, `-`) or is not unique.
+ *                `before` names the checks every other producer runs first in
+ *                its own copy, as the whole gate runs them first in its one:
+ *                what they leave (a build) is what the others read.
  */
 export function hostedConfig(config) {
   const hosted = config.hosted;
@@ -805,7 +809,27 @@ export function hostedConfig(config) {
   if (unfit.length > 0) {
     throw new Refusal(`delivery-gate.json: a hosted check needs a unique name of letters, digits, _ and -: ${unfit.join(", ")}`);
   }
-  return { maxLanes: max };
+  const before = hosted.before;
+  if (!Array.isArray(before) || before.some((name, index) => !names.includes(name) || before.indexOf(name) !== index)) {
+    throw new Refusal("delivery-gate.json: hosted.before must list distinct checks of the configuration");
+  }
+  return { maxLanes: max, before };
+}
+
+/**
+ * In the copy of a producer: proves the sandbox of every profile it uses,
+ * then runs the checks of `hosted.before` but `own`, in order, as the whole
+ * gate runs them before the rest. postcondition: true when they passed;
+ * false, the failure said, otherwise.
+ */
+async function prepareProducer(config, own, ownProfiles, ports) {
+  const before = hostedConfig(config)
+    .before.filter((name) => name !== own)
+    .map((name) => config.checks.find((check) => check.name === name));
+  for (const profile of new Set([...before.map((check) => check.profile), ...ownProfiles])) {
+    ports.log(`[gate] sandbox ${profile}: ${await ports.proveIsolation(profile)}`);
+  }
+  return before.every((check) => checkPasses(check, ports));
 }
 
 /**
@@ -865,8 +889,9 @@ export function hostedPlan(config, ports) {
 /**
  * The job of one check. ports: those of runGate it uses, and head, base,
  * writeProducer(name, files).
- * postcondition: 0 when the check `name` of the configuration passed in its
- *                sandbox, after the sandbox was proved, and its receipt
+ * postcondition: 0 when the checks of `hosted.before`, then the check `name`
+ *                of the configuration, passed in their sandboxes, after each
+ *                sandbox was proved, and its receipt
  *                (check, head, base) is written; 1 when it failed. A Refusal
  *                for a name the configuration does not hold, or work that is
  *                not committed.
@@ -874,10 +899,11 @@ export function hostedPlan(config, ports) {
 export async function runCheck(config, name, ports) {
   const check = config.checks.find((one) => one.name === name);
   if (check === undefined) throw new Refusal(`delivery-gate.json has no check named ${name}`);
+  hostedConfig(config);
   refuseUncommitted(ports);
   ports.prepare();
   try {
-    ports.log(`[gate] sandbox ${check.profile}: ${await ports.proveIsolation(check.profile)}`);
+    if (!(await prepareProducer(config, name, [check.profile], ports))) return 1;
     if (!checkPasses(check, ports)) return 1;
     ports.writeProducer(checkName(name), { [MANIFEST]: checkReceipt(name, ports.head, ports.base) });
     ports.log(`[gate] ${name}: passed`);
@@ -893,9 +919,10 @@ export async function runCheck(config, name, ports) {
  * postcondition: the lane is one of the plan this gate derives from its own
  *                checkout (a Refusal otherwise); its manifest (lane, head,
  *                base, files) is written, with the report of the mutation
- *                tool run on its files when it has any, and 0 is returned;
- *                1, with nothing written, when the tool did not run to its
- *                report. The lane does not judge: the judge does.
+ *                tool run on its files (after the checks of `hosted.before`)
+ *                when it has any, and 0 is returned; 1, with nothing written,
+ *                when a check of `hosted.before` failed or the tool did not
+ *                run to its report. The lane does not judge: the judge does.
  */
 export async function runLane(config, number, ports) {
   refuseUncommitted(ports);
@@ -912,7 +939,7 @@ export async function runLane(config, number, ports) {
   }
   ports.prepare();
   try {
-    ports.log(`[gate] sandbox ${config.mutation.profile}: ${await ports.proveIsolation(config.mutation.profile)}`);
+    if (!(await prepareProducer(config, null, [config.mutation.profile], ports))) return 1;
     const report = runMutation(config, lane.files, `lane ${lane.lane}`, ports);
     if (report === null) return 1;
     ports.writeProducer(laneName(lane.lane), { [MANIFEST]: manifest, [REPORT]: JSON.stringify(report) });

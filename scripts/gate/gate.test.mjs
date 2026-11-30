@@ -125,8 +125,13 @@ describe("validateConfig", () => {
     }
   });
 
-  it("accepts a configuration with no check", () => {
-    expect(() => validateConfig(withValue("checks", []))).not.toThrow();
+  it("accepts a configuration with no check, when no hosted lane runs one first", () => {
+    expect(() => validateConfig(withValue("checks", []))).toThrow(
+      new Refusal("delivery-gate.json: hosted.before must list distinct checks of the configuration"),
+    );
+    const none = withValue("checks", []);
+    delete none.hosted;
+    expect(() => validateConfig(none)).not.toThrow();
   });
 });
 
@@ -1399,7 +1404,8 @@ process.exit(out.status ?? 1);
 `;
     const setRuntime = (canary) => writeFileSync(join(repo, "node_modules/@anthropic-ai/sandbox-runtime/cli.mjs"), stub(canary));
     const FIXTURE = readJson(ROOT, "delivery-gate.json");
-    const gateConfig = (over) => JSON.stringify({ ...FIXTURE, base: "origin/base", carry: ["carried"], checks: [], ...over });
+    // No hosted lanes: `run` is what is tested here, and hosted.before would name a check these fixtures do not have.
+    const gateConfig = (over) => JSON.stringify({ ...FIXTURE, hosted: undefined, base: "origin/base", carry: ["carried"], checks: [], ...over });
     const setGate = (over) => {
       writeFileSync(join(repo, "delivery-gate.json"), gateConfig(over));
       git(repo, "add", "delivery-gate.json");
@@ -1900,11 +1906,19 @@ describe.skipIf(process.env.STRYKER_MUTATOR_WORKER !== undefined)(".claude/setti
 describe("hostedConfig", () => {
   const config = (hosted, checks = [{ name: "build" }, { name: "ci-contract" }]) => ({ checks, hosted });
 
-  it("gives the bound of the lanes and nothing else, the bound included from 1 to 256", () => {
-    expect(hostedConfig(config({ maxLanes: 15, source: "why" }))).toEqual({ maxLanes: 15 });
-    expect(hostedConfig(config({ maxLanes: 1 }))).toEqual({ maxLanes: 1 });
-    expect(hostedConfig(config({ maxLanes: 256 }))).toEqual({ maxLanes: 256 });
-    expect(hostedConfig(CONFIG)).toEqual({ maxLanes: CONFIG.hosted.maxLanes });
+  it("gives the bound of the lanes and the checks run first, and nothing else, the bound included from 1 to 256", () => {
+    expect(hostedConfig(config({ maxLanes: 15, before: ["build"], source: "why" }))).toEqual({ maxLanes: 15, before: ["build"] });
+    expect(hostedConfig(config({ maxLanes: 1, before: [] }))).toEqual({ maxLanes: 1, before: [] });
+    expect(hostedConfig(config({ maxLanes: 256, before: ["ci-contract", "build"] }))).toEqual({ maxLanes: 256, before: ["ci-contract", "build"] });
+    expect(hostedConfig(CONFIG)).toEqual({ maxLanes: CONFIG.hosted.maxLanes, before: ["build"] });
+  });
+
+  it("refuses checks to run first that are not distinct checks of the configuration", () => {
+    for (const before of [undefined, "build", [""], ["lint"], ["build", "build"], [1]]) {
+      expect(() => hostedConfig(config({ maxLanes: 1, before })), String(before)).toThrow(
+        new Refusal("delivery-gate.json: hosted.before must list distinct checks of the configuration"),
+      );
+    }
   });
 
   it("refuses a gate with no hosted lanes", () => {
@@ -1917,15 +1931,15 @@ describe("hostedConfig", () => {
 
   it("refuses a bound that is not a whole number from 1 to the 256 jobs of a matrix", () => {
     for (const maxLanes of [undefined, 0, -1, 257, 1.5, "2", null]) {
-      expect(() => hostedConfig(config({ maxLanes })), String(maxLanes)).toThrow(
+      expect(() => hostedConfig(config({ maxLanes, before: [] })), String(maxLanes)).toThrow(
         new Refusal("delivery-gate.json: hosted.maxLanes must be a whole number from 1 to 256"),
       );
     }
   });
 
   it("refuses a check whose name cannot name a job and its receipt, or that two checks share", () => {
-    const named = (...names) => config({ maxLanes: 1 }, names.map((name) => ({ name })));
-    expect(hostedConfig(named("x_1", "ci-contract", "Unit2"))).toEqual({ maxLanes: 1 });
+    const named = (...names) => config({ maxLanes: 1, before: [] }, names.map((name) => ({ name })));
+    expect(hostedConfig(named("x_1", "ci-contract", "Unit2"))).toEqual({ maxLanes: 1, before: [] });
     expect(() => hostedConfig(named("build", "a b", "a/b", "build"))).toThrow(
       new Refusal("delivery-gate.json: a hosted check needs a unique name of letters, digits, _ and -: a b, a/b, build"),
     );
@@ -1998,7 +2012,7 @@ describe("the producers and the judge of the hosted gate", () => {
       { name: "unit", profile: "loopback", command: ["pnpm", "test", "${launcher}/x"] },
     ],
     mutation: { production: "^src/.*\\.ts$", command: ["stryker", "run", "${launcher}/s.json"], report: "r.json", profile: "loopback" },
-    hosted: { maxLanes: 2 },
+    hosted: { maxLanes: 2, before: ["build"] },
   };
   const at = (line, status = "Killed") => ({
     location: { start: { line, column: 1 }, end: { line, column: 9 } },
@@ -2023,6 +2037,7 @@ describe("the producers and the judge of the hosted gate", () => {
       sources: {},
       report: { files: { "src/a.ts": { mutants: [at(2)] } } },
       ran: true,
+      failing: [],
       producers: {
         "gate-check-build": { "manifest.json": receipt("build") },
         "gate-check-unit": { "manifest.json": receipt("unit") },
@@ -2049,7 +2064,7 @@ describe("the producers and the judge of the hosted gate", () => {
       prepare: () => w.calls.push("prepare"),
       dispose: () => w.calls.push("dispose"),
       proveIsolation: async (profile) => (w.calls.push(`prove ${profile}`), `proof of ${profile}`),
-      sandboxed: (argv, profile) => (w.calls.push(`run[${profile}] ${argv.join(" ")}`), w.ran),
+      sandboxed: (argv, profile) => (w.calls.push(`run[${profile}] ${argv.join(" ")}`), w.failing.includes(argv[1]) ? false : w.ran),
       removeReport: (path) => w.calls.push(`remove ${path}`),
       readReport: (path) => (w.calls.push(`read ${path}`), w.report),
       writeProducer: (name, files) => {
@@ -2073,16 +2088,45 @@ describe("the producers and the judge of the hosted gate", () => {
   });
 
   describe("runCheck", () => {
-    it("proves the sandbox of the check, runs it in the copy, writes its receipt and removes the copy", async () => {
+    it("proves each sandbox it uses, runs the checks to run first then its own in the copy, writes its receipt and removes the copy", async () => {
       const w = world();
       expect(await runCheck(config, "unit", w.ports)).toBe(0);
-      expect(w.calls).toEqual(["status", "prepare", "prove loopback", "run[loopback] pnpm test /l/x", "write gate-check-unit", "dispose"]);
+      expect(w.calls).toEqual([
+        "status",
+        "prepare",
+        "prove offline",
+        "prove loopback",
+        "run[offline] pnpm build",
+        "run[loopback] pnpm test /l/x",
+        "write gate-check-unit",
+        "dispose",
+      ]);
       expect(w.written).toEqual({ "gate-check-unit": { "manifest.json": '{"check":"unit","head":"H","base":"B"}\n' } });
       expect(w.lines).toEqual([
+        "[gate] sandbox offline: proof of offline",
         "[gate] sandbox loopback: proof of loopback",
+        "[gate] build: pnpm build  (sandbox: offline)",
         "[gate] unit: pnpm test ${launcher}/x  (sandbox: loopback)",
         "[gate] unit: passed",
       ]);
+    });
+
+    it("runs a check to run first once, as its own, and proves a sandbox once", async () => {
+      const w = world();
+      expect(await runCheck(config, "build", w.ports)).toBe(0);
+      expect(w.calls).toEqual(["status", "prepare", "prove offline", "run[offline] pnpm build", "write gate-check-build", "dispose"]);
+      const both = world();
+      const shared = { ...config, checks: [config.checks[0], { ...config.checks[1], profile: "offline" }] };
+      expect(await runCheck(shared, "unit", both.ports)).toBe(0);
+      expect(both.calls.filter((call) => call.startsWith("prove"))).toEqual(["prove offline"]);
+    });
+
+    it("does not run its check, and writes no receipt, when a check to run first failed", async () => {
+      const w = world({ failing: ["build"] });
+      expect(await runCheck(config, "unit", w.ports)).toBe(1);
+      expect(w.calls).toEqual(["status", "prepare", "prove offline", "prove loopback", "run[offline] pnpm build", "dispose"]);
+      expect(w.written).toEqual({});
+      expect(w.lines.at(-1)).toBe("[gate] FAILED: build");
     });
 
     it("writes no receipt for a check that failed", async () => {
@@ -2110,6 +2154,12 @@ describe("the producers and the judge of the hosted gate", () => {
       await expect(runCheck(config, "build", w.ports)).rejects.toThrow(new Refusal("no"));
       expect(w.calls).toEqual(["status", "prepare", "dispose"]);
     });
+
+    it("refuses a gate with no hosted lanes before it copies anything", async () => {
+      const w = world();
+      await expect(runCheck({ ...config, hosted: undefined }, "build", w.ports)).rejects.toThrow(/this gate has no hosted lanes/);
+      expect(w.calls).toEqual([]);
+    });
   });
 
   describe("runLane", () => {
@@ -2120,7 +2170,9 @@ describe("the producers and the judge of the hosted gate", () => {
         "status",
         "changed origin/main",
         "prepare",
+        "prove offline",
         "prove loopback",
+        "run[offline] pnpm build",
         "remove r.json",
         "run[loopback] stryker run /l/s.json --mutate src/b.ts,src/c.ts",
         "read r.json",
@@ -2134,7 +2186,9 @@ describe("the producers and the judge of the hosted gate", () => {
         },
       });
       expect(w.lines).toEqual([
+        "[gate] sandbox offline: proof of offline",
         "[gate] sandbox loopback: proof of loopback",
+        "[gate] build: pnpm build  (sandbox: offline)",
         "[gate] lane 2: stryker run /l/s.json --mutate src/b.ts,src/c.ts  (sandbox: loopback)",
         "[gate] lane 2: the report of src/b.ts, src/c.ts is written",
       ]);
@@ -2162,8 +2216,17 @@ describe("the producers and the judge of the hosted gate", () => {
       expect(w.calls).toEqual(["status"]);
     });
 
+    it("does not run the mutation tool, and writes nothing, when a check to run first failed", async () => {
+      const w = world({ failing: ["build"] });
+      expect(await runLane(config, "1", w.ports)).toBe(1);
+      expect(w.calls.some((call) => call.startsWith("run[loopback]"))).toBe(false);
+      expect(w.written).toEqual({});
+      expect(w.calls.at(-1)).toBe("dispose");
+    });
+
     it("writes nothing and fails when the mutation tool did not run to its report", async () => {
-      for (const over of [{ ran: false }, { report: null }]) {
+      // `run` is the first argument of the mutation command (stryker run …): it alone fails.
+      for (const over of [{ failing: ["run"] }, { report: null }]) {
         const w = world(over);
         expect(await runLane(config, "1", w.ports)).toBe(1);
         expect(w.written).toEqual({});
