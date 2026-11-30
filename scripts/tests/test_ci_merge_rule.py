@@ -289,9 +289,11 @@ class RequiredChecksTests(unittest.TestCase):
         self.assertIn("runs-on: ubuntu-24.04", text)
         self.assertIn("runs-on: macos-26", text)
 
-    def test_the_resolver_is_woken_by_the_gate_and_the_review_only(self):
+    def test_the_resolver_is_woken_by_the_gate_the_review_and_the_pipeline_only(self):
+        # The Pipeline wakes it until the ruleset replaces the branch protection that
+        # requires its `merge` check; it never decides the merge (REQUIRED_JOBS above).
         caller = (WORKFLOWS / "pipeline-after-merge.yml").read_text()
-        self.assertIn("workflows: [gate, PR Review]\n", caller)
+        self.assertIn("workflows: [gate, PR Review, Pipeline]\n", caller)
         self.assertNotIn("security", caller.lower())
 
 

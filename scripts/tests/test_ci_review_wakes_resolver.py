@@ -93,13 +93,53 @@ class ReviewWakesResolverTests(unittest.TestCase):
             body.index('"run_tests": "true"'),
         )
 
-    def test_both_workflows_wake_the_resolver(self):
+    def test_the_gate_the_review_and_the_pipeline_wake_the_resolver(self):
         caller = (WORKFLOWS / "pipeline-after-merge.yml").read_text()
-        self.assertIn("workflows: [gate, PR Review]", caller)
+        self.assertIn("workflows: [gate, PR Review, Pipeline]\n", caller)
         review_name = (WORKFLOWS / "claude-review.yml").read_text().splitlines()[0]
         self.assertEqual(review_name, "name: PR Review")
         gate = (WORKFLOWS / "gate.yml").read_text()
         self.assertIn("\nname: gate\n", gate)
+        pipeline = (WORKFLOWS / "pipeline.yml").read_text()
+        self.assertIn("\nname: Pipeline\n", pipeline)
+
+    def test_a_pipeline_completion_is_mapped_to_the_gate_of_its_head(self):
+        # Until the ruleset is applied, main requires the Pipeline's `merge` check: its
+        # completion is the one event left after a PUT refused for it.
+        wake = review(name="Pipeline", path=".github/workflows/pipeline.yml")
+        found, _ = self.pipeline_of(wake, [{"id": 9, "head_sha": HEAD}])
+        self.assertEqual(found["id"], 9)
+        self.held(wake, [], "gate has not succeeded on this head")
+        # A name that does not go with its path is neither.
+        for name, path in (("Pipeline", ".github/workflows/claude-review.yml"),
+                           ("PR Review", ".github/workflows/pipeline.yml"),
+                           ("Other", ".github/workflows/pipeline.yml")):
+            with self.subTest(name=name, path=path):
+                self.held(review(name=name, path=path), [], "did not complete successfully")
+
+    def test_a_merge_refused_for_a_pending_required_check_is_held(self):
+        ns = resolver()
+        error = ns["PostMergeError"]
+
+        class Refusing:
+            def __init__(self, code):
+                self.code = code
+
+            def request(self, method, path, body=None):
+                assert method == "PUT"
+                raise error(f"GitHub PUT {path}: HTTP {self.code}")
+
+        pr = {"state": "open", "draft": False, "title": "t", "labels": [], "number": 7,
+              "user": {"login": "someone", "type": "User"}}
+        ns["_review_approves"] = lambda *_: None
+        with self.assertRaises(error) as caught:
+            ns["_merge_open_pr"](pr, "/repos/o/r/pulls/7/merge", HEAD, Refusing(405), "o/r")
+        self.assertTrue(str(caught.exception).startswith(ns["WAITING"]), caught.exception)
+        for code in (403, 409, 422, 500):
+            with self.subTest(code=code):
+                with self.assertRaises(error) as other:
+                    ns["_merge_open_pr"](pr, "/repos/o/r/pulls/7/merge", HEAD, Refusing(code), "o/r")
+                self.assertFalse(str(other.exception).startswith(ns["WAITING"]), other.exception)
 
 
 if __name__ == "__main__":

@@ -102,6 +102,15 @@ class ReviewWorkflowTests(unittest.TestCase):
         hook = settings["hooks"]["PreToolUse"][0]
         self.assertEqual(hook["hooks"][0]["command"], "python3 -I /etc/claude-code/comment-guard.py")
 
+    def test_the_settings_and_the_guard_come_from_main_not_from_the_pull_request(self):
+        files = self.steps["Checkout the review files of main"]["with"]
+        self.assertEqual(files["ref"], "main")
+        self.assertEqual(files["sparse-checkout"], ".github/claude-review")
+        self.assertNotIn("github.sha", REVIEW.read_text())
+
+    def test_only_claude_bot_may_trigger_the_review(self):
+        self.assertEqual(self.steps["PR Review"]["with"]["allowed_bots"], "claude[bot]")
+
     def test_the_review_reads_main_and_takes_the_pull_request_as_a_diff(self):
         checkout = self.steps["Checkout repository"]["with"]
         self.assertEqual((checkout["ref"], checkout["persist-credentials"]), ("main", False))

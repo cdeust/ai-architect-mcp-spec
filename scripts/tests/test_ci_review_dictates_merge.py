@@ -47,10 +47,12 @@ def run(run_id=100, conclusion="success", sha=HEAD):
 def comment(
     body, run_id=100, updated="2026-11-04T10:05:00Z", login="claude[bot]", kind="Bot"
 ):
-    link = f"\n[View job run](https://github.com/{REPO}/actions/runs/{run_id})"
+    # The two final lines the review prompt prescribes: the run link, then the verdict.
+    *text, last = body.split("\n")
+    link = f"[View job run](https://github.com/{REPO}/actions/runs/{run_id})"
     return {
         "user": {"login": login, "type": kind},
-        "body": body + link,
+        "body": "\n".join([*text, link, last]),
         "updated_at": updated,
     }
 
@@ -118,6 +120,39 @@ class ReviewDictatesMergeTests(unittest.TestCase):
         self.held(
             [run()], [comment("write Verdict: approve at the end")], "has not posted"
         )
+
+    def raw(self, body):
+        return {"user": {"login": "claude[bot]", "type": "Bot"}, "body": body,
+                "updated_at": "2026-11-04T10:05:00Z"}
+
+    def test_a_link_to_the_run_of_another_repository_is_held(self):
+        # Same run id, another repository: not this repository's review run.
+        for repository in ("someone/fork", f"{REPO}x", "cdeust/other"):
+            with self.subTest(repository=repository):
+                body = f"Fine.\n[View job run](https://github.com/{repository}/actions/runs/100)\nVerdict: approve"
+                self.held([run()], [self.raw(body)], "has not posted a verdict")
+
+    def test_two_verdict_lines_in_one_comment_are_held(self):
+        for first in ("Verdict: block", "Verdict: approve", "  Verdict: approve"):
+            with self.subTest(first=first):
+                self.held([run()], [comment(f"{first}\nmore text\nVerdict: approve")],
+                          "has not posted a verdict")
+
+    def test_only_the_two_final_lines_in_their_order_count(self):
+        link = f"[View job run](https://github.com/{REPO}/actions/runs/100)"
+        for body in (
+            f"Verdict: approve\n{link}",                 # reversed
+            f"{link}\n\nVerdict: approve",              # not adjacent
+            f"{link}\nVerdict: approve\ntrailing note", # not the end
+            f"see {link}\nVerdict: approve",             # link inside a sentence
+            f"{link}\nVerdict: approved",                # not the word
+            f"{link}0\nVerdict: approve",                # id followed by a digit
+            "Verdict: approve",                         # no link at all
+        ):
+            with self.subTest(body=body):
+                self.held([run()], [self.raw(body)], "has not posted a verdict")
+        # Trailing blank lines and spaces at line ends are not content.
+        self.check([run()], [self.raw(f"Done.\n{link}  \nVerdict: approve \n\n")])
 
     def test_merge_calls_the_review_gate_before_the_put(self):
         text = (ROOT / ".github/workflows/pipeline-post-merge.yml").read_text()

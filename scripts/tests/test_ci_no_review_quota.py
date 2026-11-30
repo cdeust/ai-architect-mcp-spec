@@ -13,7 +13,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github/workflows"
 # Any mention of Codex, of a quota or of the removed scripts and workflows is refused in a
-# workflow, with the two exceptions below.
+# workflow, with the one exception below.
 FORBIDDEN = re.compile(
     r"codex|quota|review-subscription|subscription decision"
     r"|ci_review_(?:route|subscription|codex|verdict)|ci_native_verdict",
@@ -26,9 +26,6 @@ FORBIDDEN = re.compile(
 CLI_INSTALL = re.compile(
     r"^\s*npm ci --prefix (?:control/)?\.github/actions/claude-subscription-quota --no-fund$"
 )
-# 2. The actors whose events may start the Claude Code action, architect-os's list word for
-#    word: a bot allowed to trigger the action is not a reviewer the resolver reads.
-ALLOWED_BOTS = re.compile(r"^\s*allowed_bots: [\"']claude\[bot\],chatgpt-codex-connector\[bot\],dependabot\[bot\][\"']$")
 # What the removed machinery was called, so that its return is named in the failure.
 REMOVED = ("review-subscription", "ci_review_route", "ci_review_subscription", "ci_review_codex",
            "ci_review_verdict", "ci_native_verdict", "Subscription decision", "@codex review",
@@ -39,7 +36,7 @@ def offending(directory=WORKFLOWS):
     found = []
     for path in sorted(Path(directory).glob("*.yml")):
         for number, line in enumerate(path.read_text().splitlines(), 1):
-            if CLI_INSTALL.match(line) or ALLOWED_BOTS.match(line):
+            if CLI_INSTALL.match(line):
                 continue
             if FORBIDDEN.search(line):
                 named = [token for token in REMOVED if token.lower() in line.lower()]
@@ -61,22 +58,30 @@ class NoQuotaNorCodexTests(unittest.TestCase):
                      "docs/review-subscriptions.md"):
             self.assertFalse((ROOT / path).exists(), path)
 
-    def test_the_guard_finds_each_removed_name_and_spares_only_the_two_exceptions(self):
+    def test_the_reviews_allow_no_bot_but_claude(self):
+        # architect-os allows the connector app of OpenAI and Dependabot too; neither opens
+        # or updates pull requests here (claude-review.yml gives the reason).
+        for name in ("claude-review.yml", "claude-security-review.yml"):
+            lines = [line.strip() for line in (WORKFLOWS / name).read_text().splitlines()
+                     if line.strip().startswith("allowed_bots:")]
+            self.assertIn(lines, (["allowed_bots: \"claude[bot]\""], ["allowed_bots: 'claude[bot]'"]), name)
+
+    def test_the_guard_finds_each_removed_name_and_spares_only_the_exception(self):
         with tempfile.TemporaryDirectory() as directory:
             lines = [f"      run: {token}" for token in REMOVED]
             lines += [
                 "          npm ci --prefix .github/actions/claude-subscription-quota --no-fund",
                 "          npm ci --prefix control/.github/actions/claude-subscription-quota --no-fund",
                 "          allowed_bots: \"claude[bot],chatgpt-codex-connector[bot],dependabot[bot]\"",
-                "          allowed_bots: \"claude[bot],chatgpt-codex-connector[bot],evil[bot]\"",
                 "          npm ci --prefix .github/actions/claude-subscription-quota --no-fund && read.py",
                 "      - name: Measure the Claude Quota",
             ]
             Path(directory, "x.yml").write_text("\n".join(lines) + "\n")
             found = offending(directory)
         self.assertEqual(len(found), len(REMOVED) + 3)
-        self.assertNotIn("x.yml:13:", " ".join(found))
-        self.assertIn(f"x.yml:{len(REMOVED) + 4}:", " ".join(found))
+        self.assertNotIn(f"x.yml:{len(REMOVED) + 1}:", " ".join(found))
+        self.assertNotIn(f"x.yml:{len(REMOVED) + 2}:", " ".join(found))
+        self.assertIn(f"x.yml:{len(REMOVED) + 3}:", " ".join(found))
 
 
 if __name__ == "__main__":

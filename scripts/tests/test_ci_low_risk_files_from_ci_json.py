@@ -116,11 +116,15 @@ class ResolverReadsCiJsonTests(unittest.TestCase):
             self.ns["_low_risk_files"](REPO, api)
         self.assertIn("not valid JSON", str(caught.exception))
 
-    def test_a_file_is_matched_by_its_name_in_any_directory(self):
+    def test_a_file_is_matched_by_its_whole_path_from_the_root(self):
+        # As architect-os (LOW_RISK_FILES): the root's manifest, never a package's.
         listed = ["package.json", "pnpm-lock.yaml"]
-        self.assertTrue(self.low(listed, ("packages/core/package.json",)))
-        self.assertTrue(self.low(listed, ("pnpm-lock.yaml", "a/b/package.json")))
-        self.assertFalse(self.low(listed, ("packages/core/package.json.bak",)))
+        self.assertTrue(self.low(listed, ("package.json",)))
+        self.assertTrue(self.low(listed, ("pnpm-lock.yaml", "package.json")))
+        self.assertFalse(self.low(listed, ("packages/core/package.json",)))
+        self.assertFalse(self.low(listed, ("pnpm-lock.yaml", "packages/x/package.json")))
+        self.assertFalse(self.low(listed, ("a/b/package.json",)))
+        self.assertFalse(self.low(listed, ("package.json.bak",)))
         self.assertFalse(self.low(listed, ("package.json/index.js",)))
 
     def test_a_path_under_dot_github_is_never_low_risk(self):
@@ -129,7 +133,6 @@ class ResolverReadsCiJsonTests(unittest.TestCase):
         self.assertFalse(
             self.low(listed, ("package.json", ".github/x/package-lock.json"))
         )
-        self.assertTrue(self.low(listed, ("docs/.github/package.json",)))
 
     def test_a_person_s_pull_request_does_not_read_ci_json(self):
         api = FakeApi({})

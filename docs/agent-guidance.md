@@ -22,6 +22,12 @@ PRD generation and verification MCP (prd-gen). Node.js host-driven pipeline runn
 
 Conventional commits, staged file-by-file. One PR per concern. A pull request merges when
 CI is green and a review verdict is posted on it; the owner does not gate merges by hand.
+What the resolver cannot merge, the owner merges by hand, as architect-os documents
+(docs/infrastructure.md there, "Denial of service: a pull request that nothing merges"): a
+pull request that edits `claude-review.yml` (the action refuses to review a workflow file
+that differs from main's, so no verdict comes), a pull request from a fork (no review job
+runs for it), and a Dependabot update that is not low-risk (Dependabot's runs get no
+review secret). No agent merges, by hand or otherwise.
 CI is the authority: it exists to catch regressions and enforce the engineering standards.
 
 ## CI contract for agents and routines

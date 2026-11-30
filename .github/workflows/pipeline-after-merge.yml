@@ -11,10 +11,13 @@ name: Pipeline after merge
 # The review and the gate finish in either order: each completion wakes the
 # resolver, which merges once both are there (ADR-1127). The gate (gate.yml) is
 # the one test workflow the resolver reads, as in architect-os; the Pipeline of
-# pull requests is not a source of the merge decision.
+# pull requests is not a source of the merge decision. It still wakes the resolver:
+# until the ruleset of docs/design/ruleset-main.json is applied, main's branch
+# protection requires the Pipeline's `merge` check, a merge PUT made before it
+# completes is refused and held, and only that completion comes after it.
 on:
   workflow_run:
-    workflows: [gate, PR Review]
+    workflows: [gate, PR Review, Pipeline]
     types: [completed]
     branches-ignore: [main]
 

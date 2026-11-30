@@ -235,10 +235,20 @@ jobs:
 
           # source: .github/workflows/claude-review.yml, `name: PR Review`.
           REVIEW_WORKFLOW_NAME = "PR Review"
+          # source: .github/workflows/pipeline.yml, `name: Pipeline`. Until the ruleset of
+          # docs/design/ruleset-main.json is applied, main's branch protection still
+          # requires the Pipeline's `merge` check: a merge PUT made before it completes is
+          # refused (HTTP 405) and held, and the Pipeline's completion wakes the resolver
+          # again. Once the ruleset is live this trigger only wakes it once more.
+          PIPELINE_WORKFLOW_NAME = "Pipeline"
+          WAKERS = {
+              REVIEW_WORKFLOW_NAME: ".github/workflows/claude-review.yml",
+              PIPELINE_WORKFLOW_NAME: ".github/workflows/pipeline.yml",
+          }
 
 
           def _pipeline_of_review(review, repository, api):
-              """The successful gate run of the head a completed review ran on.
+              """The successful gate run of the head a completed review (or Pipeline) ran on.
 
               The review and the gate finish in either order (ADR-1127). When the
               review ends last, its completion wakes the resolver, which then needs the
@@ -246,7 +256,7 @@ jobs:
               the merge is held, and the gate's own completion will wake the resolver.
               """
               require(
-                  review.get("path") == ".github/workflows/claude-review.yml"
+                  review.get("path") == WAKERS.get(review.get("name"))
                   and review.get("event") == "pull_request"
                   and review.get("status") == "completed"
                   and review.get("conclusion") == "success",
@@ -282,7 +292,7 @@ jobs:
               source = event.get("workflow_run")
               require(isinstance(source, dict), "missing workflow_run")
               prefix = f"/repos/{repository}"
-              woken_by_review = source.get("name") == REVIEW_WORKFLOW_NAME
+              woken_by_review = source.get("name") in WAKERS
               if woken_by_review:
                   source = _pipeline_of_review(source, repository, api)
               _validate_run(source, repository)
@@ -387,20 +397,45 @@ jobs:
               ]
               reviewed = [run for run in runs if _ran_the_review(run, prefix, api)]
               require(reviewed, "merge held: no Claude review ran on this head")
-              links = [f"/actions/runs/{run['id']}" for run in reviewed]
+              ids = {str(run["id"]) for run in reviewed}
               verdicts = []
               for comment in api.records(f"{prefix}/issues/{number}/comments"):
                   user = comment.get("user") or {}
                   body = comment.get("body") or ""
                   if user.get("login") != "claude[bot]" or user.get("type") != "Bot":
                       continue
-                  if not any(re.search(re.escape(link) + r"(?!\d)", body) for link in links):
-                      continue
-                  found = re.findall(r"^Verdict: (approve|block)\s*$", body, re.M)
-                  if found:
-                      verdicts.append((comment["updated_at"], found[-1]))
+                  verdict = _final_verdict(body, repository, ids)
+                  if verdict is not None:
+                      verdicts.append((comment["updated_at"], verdict))
               require(verdicts, "merge held: Claude has not posted a verdict on this head")
               require(max(verdicts)[1] == "approve", "merge held: Claude review verdict is block")
+
+
+          def _final_verdict(body, repository, ids):
+              """The verdict of a review comment, or None.
+
+              claude-review.yml's prompt ends the tracking comment with exactly two
+              lines: the link of its own run, `[View job run](https://github.com/
+              <repository>/actions/runs/<id>)`, then `Verdict: approve` or `Verdict:
+              block` (as architect-os's prompt prescribes). Only that form counts: the
+              link names this repository and a review run of this head, its id not
+              followed by another digit, and the comment holds no other `Verdict:` line.
+              """
+              lines = [line.rstrip() for line in body.rstrip().splitlines()]
+              if len(lines) < 2:
+                  return None
+              link = re.fullmatch(
+                  r"\[View job run\]\(https://github\.com/"
+                  + re.escape(repository)
+                  + r"/actions/runs/([0-9]+)\)",
+                  lines[-2],
+              )
+              verdict = re.fullmatch(r"Verdict: (approve|block)", lines[-1])
+              if link is None or verdict is None or link.group(1) not in ids:
+                  return None
+              if sum(1 for line in lines if re.match(r"\s*Verdict:", line)) != 1:
+                  return None
+              return verdict.group(1)
 
 
           # The ci.json key that names the files a low-risk dependency update may touch
@@ -442,7 +477,7 @@ jobs:
               require(
                   isinstance(names, list)
                   and all(isinstance(name, str) and name and "/" not in name for name in names),
-                  f"ci.json: {LOW_RISK_KEY}: must be a list of file names",
+                  f"ci.json: {LOW_RISK_KEY}: must be a list of file names of the root",
               )
               return frozenset(names)
 
@@ -497,9 +532,10 @@ jobs:
               # A workflow or action directory never holds a dependency manifest.
               if any(name.startswith(".github/") for name in files):
                   return False
-              # By file name: a workspace carries one manifest per package.
-              names = {name.rsplit("/", 1)[-1] for name in files}
-              return bool(files) and names <= allowed
+              # By whole path from the root, as architect-os (LOW_RISK_FILES): the
+              # manifest of a workspace package is not the root's, and an update that
+              # touches one is reviewed.
+              return bool(files) and files <= allowed
 
 
 
@@ -520,11 +556,21 @@ jobs:
                   print("post-merge: low-risk dependency update, no review required")
               else:
                   _review_approves(pr["number"], head, repository, api)
-              result = api.request(
-                  "PUT",
-                  merge_path,
-                  {"sha": head, "merge_method": "squash"},
-              )
+              try:
+                  result = api.request(
+                      "PUT",
+                      merge_path,
+                      {"sha": head, "merge_method": "squash"},
+                  )
+              except PostMergeError as exc:
+                  # 405: GitHub refuses the merge while a required status check of main
+                  # is pending or missing (the Pipeline's `merge` until the ruleset is
+                  # applied). Held: the completion of that check wakes the resolver again.
+                  # source: https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request
+                  # ("405 Method not allowed if merge cannot be performed")
+                  if str(exc).endswith(": HTTP 405"):
+                      raise PostMergeError(f"merge held: GitHub refused the merge ({exc})") from exc
+                  raise
               require(result.get("merged") is True, "GitHub did not confirm a completed merge")
               return full_sha(result.get("sha"))
 

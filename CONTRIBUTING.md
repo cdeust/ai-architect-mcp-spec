@@ -272,21 +272,45 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   jobs copy the checkout to `/tmp/gate-work` and run there: the sandbox
   denies the home, where a runner's workspace lies, and a check that reads
   above its copy (vitest does) then fails on EPERM.
-  These two jobs are the required checks of `main`
-  ([`docs/design/ruleset-main.json`](docs/design/ruleset-main.json),
-  architect-os's ruleset with no approving review and no bypass).
+  These two jobs become the required checks of `main` when the ruleset of
+  [`docs/design/ruleset-main.json`](docs/design/ruleset-main.json)
+  (architect-os's, with no approving review and no bypass) is applied. It
+  is not applied yet: on 1 December 2026 `main`'s branch protection still
+  requires the Pipeline's `merge` check and nothing else. The session
+  applies the ruleset after the pull request that brings this gate (#419)
+  is green and merged; until then the resolver itself requires
+  `gate-linux` and `gate-macos` before it merges.
 - **The merge** (`pipeline-after-merge.yml`, resolver in
   `pipeline-post-merge.yml`): woken by the completion of the gate or of the
   Claude review, in either order, it merges a pull request when `gate-linux`
   and `gate-macos` succeeded on its head and the latest Claude verdict that
   links a `claude-review.yml` run of that same head, whose `PR Review` step
-  ran, is `Verdict: approve`, posted by `claude[bot]` (type Bot). A block,
+  ran, is `Verdict: approve`, posted by `claude[bot]` (type Bot). The
+  verdict counts only in the form the review's prompt prescribes: the two
+  final lines of the comment, exactly the link
+  `[View job run](https://github.com/<this repository>/actions/runs/<id>)`
+  of a review run of the head, then `Verdict: approve` or `Verdict: block`,
+  and no other `Verdict:` line in the comment. A block,
   a missing or failed review, a verdict of another head or one that links
   no review run of the head holds the merge; a red gate refuses it; a
   `hold` or `do-not-merge` label, or "do not merge" in the title, holds it.
+  The Pipeline of pull requests wakes it too, and a merge GitHub refuses
+  with HTTP 405 (a required check of `main` pending: the Pipeline's `merge`
+  while the branch protection requires it) is held, not failed: the
+  Pipeline's completion wakes the resolver again.
   A Dependabot minor or patch update that touches only the files ci.json
   lists under `low_risk_files` merges on a green gate without a review
-  (ADR-1126; architect-os keeps the same path, with its own file list). The
+  (ADR-1126; architect-os keeps the same path, with its own file list).
+  The files are matched by their whole path from the root, as architect-os
+  does: the root's `package.json` and `pnpm-lock.yaml`, never the manifest
+  of a workspace package, which is reviewed. The owner mention
+  (`scripts/ci-mention/request.py`) posts as `claude[bot]`, so it turns every
+  run link of its answer into plain text and every line that starts with
+  `Verdict:` into a code span before it posts. What the resolver cannot
+  merge the owner merges by hand, as in architect-os: a pull request that
+  edits `claude-review.yml` (the action does not review a workflow that
+  differs from main's), a pull request from a fork, and a Dependabot
+  update that is not low-risk. No agent merges. The
   tests after the merge, the release tags and the SEC-009 receipt are
   unchanged.
 - **The Claude review** (`claude-review.yml`, architect-os's): on every
@@ -297,8 +321,13 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   trusted step. The hook `.github/claude-review/comment-guard.py` refuses,
   before it is posted, a comment that holds a mention, the shape of a
   credential, or a line `Verdict:` anywhere but at the end of the tracking
-  comment, right after the link of the run. There is no quota measurement,
-  no routing between reviewers and no Codex review any more.
+  comment, right after the link of the run. The managed settings and the
+  hook are checked out from `main`, never from the pull request, so a pull
+  request cannot loosen what its own review runs under; the OAuth secret is
+  a repository secret, since an environment limited to `main` would refuse
+  every `pull_request` run (its ref is `refs/pull/<n>/merge`). Only
+  `claude[bot]` may trigger the action (`allowed_bots`). There is no quota
+  measurement, no routing between reviewers and no Codex review any more.
 - **The security review** (`claude-security-review.yml`, architect-os's
   design): advisory. The reviewer returns findings as JSON and posts
   nothing; the job `publish` validates them with

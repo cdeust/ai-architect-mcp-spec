@@ -156,7 +156,8 @@ jobs:
           # The job's own token, not the OIDC exchange of the Claude app: no identity token, and comments by
           # github-actions[bot], which the merge resolver never reads as a verdict.
           github_token: ${{ github.token }}
-          allowed_bots: 'claude[bot],chatgpt-codex-connector[bot],dependabot[bot]'
+          # claude[bot] only, as the review (claude-review.yml gives the reason).
+          allowed_bots: 'claude[bot]'
           prompt: |
             You are the security reviewer of pull request #${{ github.event.pull_request.number }} of ${{ github.repository }}.
             With the Read tool, read in this order:
