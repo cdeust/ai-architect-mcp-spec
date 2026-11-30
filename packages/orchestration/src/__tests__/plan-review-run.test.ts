@@ -225,8 +225,8 @@ describe("routes of a planning run's model actions", () => {
   });
 
   it("refuses a routed batch with an unrouted invocation, and judges nothing else", () => {
-    const partial: Batch = { ...routed, invocations: [routed.invocations[0]!, invocation] };
-    expect(refusedPlanRoute(partial, answers(good[0]!, { invocation_id: "a" }))).toBe(true);
+    const partial: Batch = { ...routed, invocations: [routed.invocations[0]!, { ...invocation, invocation_id: "u" }] };
+    expect(refusedPlanRoute(partial, answers(good[0]!))).toBe(true);
     const unrouted: Batch = { ...routed, invocations: [invocation] };
     expect(refusedPlanRoute(unrouted, answers({ invocation_id: "a" }))).toBe(false);
     expect(refusedPlanRoute(routed, { ...answers(), batch_id: "other" })).toBe(false);

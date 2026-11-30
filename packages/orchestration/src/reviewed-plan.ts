@@ -68,6 +68,7 @@ function parseReply(result: BatchResult, action: ReviewBatch, expected: PlanMode
       reply!.raw_text.length > ACTION_BUDGET_CHARS) return undefined;
   try {
     return JSON.parse(reply!.raw_text) as unknown;
+  // Stryker disable next-line BlockStatement: equivalent: an empty catch block also returns undefined from this function
   } catch {
     return undefined;
   }

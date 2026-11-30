@@ -39686,21 +39686,21 @@ function agentSubagentType(identity3) {
   }
 }
 function agentDispatch(identity3, prompt) {
-  const data = prompt.replace(/^([ \t]*GENIUS:[^\r\n]*)/gm, "> $1");
-  if (identity3.kind === "team" && identity3.name === "engineer") {
-    return {
-      subagent_type: "general-purpose",
-      prompt: "GENIUS: dijkstra, liskov\nReason locally from invariants and preserve the behavior guaranteed to callers at every interface. Use counterexamples to test those guarantees. Follow the output contract below.\n" + data
-    };
-  }
-  if (identity3.kind === "team" && identity3.name === "architect") {
-    return {
-      subagent_type: "Plan",
-      prompt: "GENIUS: simon, alexander\nDecompose the system into parts whose interactions can be explained. Preserve the forces and relationships that constrain the design. Follow the output contract below.\n" + data
-    };
-  }
-  return { subagent_type: agentSubagentType(identity3), prompt };
+  const route = ZETETIC_ROUTES[`${identity3.kind}:${identity3.name}`];
+  if (!route)
+    return { subagent_type: agentSubagentType(identity3), prompt };
+  return { subagent_type: route.subagent_type, prompt: route.header + prompt.replace(/^(?=[ \t]*GENIUS:)/gm, "> ") };
 }
+var ZETETIC_ROUTES = {
+  "team:engineer": {
+    subagent_type: "general-purpose",
+    header: "GENIUS: dijkstra, liskov\nReason locally from invariants and preserve the behavior guaranteed to callers at every interface. Use counterexamples to test those guarantees. Follow the output contract below.\n"
+  },
+  "team:architect": {
+    subagent_type: "Plan",
+    header: "GENIUS: simon, alexander\nDecompose the system into parts whose interactions can be explained. Preserve the forces and relationships that constrain the design. Follow the output contract below.\n"
+  }
+};
 var ExternalGroundingTypeSchema = external_exports.enum([
   "schema",
   "math",
@@ -56132,12 +56132,13 @@ var handleBudget = ({ state }) => {
 };
 
 // packages/orchestration/dist/review-dispatch.js
+import { isDeepStrictEqual } from "node:util";
 function persistedReview(dispatched, current) {
   if (dispatched?.kind !== "spawn_subagents" || dispatched.batch_id !== current.batch_id || dispatched.purpose !== current.purpose || dispatched.invocations.length !== 1)
     return void 0;
   const sent = dispatched.invocations[0];
   const expected = current.invocations[0];
-  if (sent.invocation_id !== expected.invocation_id || sent.model !== expected.model || sent.model_route?.provider !== expected.model_route?.provider || sent.model_route?.model !== expected.model_route?.model)
+  if (sent.invocation_id !== expected.invocation_id || sent.model !== expected.model || !isDeepStrictEqual(sent.model_route, expected.model_route))
     return void 0;
   return dispatched;
 }
@@ -56160,7 +56161,7 @@ function withPlanReview(define2, planning) {
 import { createHash as createHash2 } from "node:crypto";
 
 // packages/orchestration/dist/define-handoff.js
-import { isDeepStrictEqual } from "node:util";
+import { isDeepStrictEqual as isDeepStrictEqual2 } from "node:util";
 function refusal(code2, message) {
   return { error: { code: code2, message } };
 }
@@ -56177,8 +56178,8 @@ function withPassedDefine(state) {
 }
 function completionAgrees(state, action) {
   const retained = state.pending_completion;
-  const passed = state.planning_request ? retained?.outcome?.status === "passed" && isDeepStrictEqual(action.outcome, withPlanReview(retained.outcome, state.planning)) : action.outcome?.status === "passed";
-  return passed && (!retained || isDeepStrictEqual(action.verification, retained.verification));
+  const passed = state.planning_request ? retained?.outcome?.status === "passed" && isDeepStrictEqual2(action.outcome, withPlanReview(retained.outcome, state.planning)) : action.outcome?.status === "passed";
+  return passed && (!retained || isDeepStrictEqual2(action.verification, retained.verification));
 }
 function disagreement() {
   return refusal("define_not_ready", "The completed verification action and retained evidence disagree.");
@@ -56189,7 +56190,7 @@ function readPassedDefine(state, passed, action) {
   const current = projectDefineState(state);
   if ("error" in current)
     return current;
-  if (!isDeepStrictEqual({ handoff: current.handoff, intent: state.feature_description }, passed)) {
+  if (!isDeepStrictEqual2({ handoff: current.handoff, intent: state.feature_description }, passed)) {
     return refusal("define_not_ready", "The checkpoint no longer projects the Define kept when the run finished.");
   }
   return passed;

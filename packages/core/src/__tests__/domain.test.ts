@@ -334,22 +334,21 @@ describe("extractJsonObject", () => {
 
 describe("agentDispatch", () => {
   it.each([
-    ["engineer", "general-purpose", "GENIUS: dijkstra, liskov"],
-    ["architect", "Plan", "GENIUS: simon, alexander"],
-  ] as const)("keeps the %s identity while emitting the Zetetic route and prompt", (name, type, marker) => {
-    const payload = "Return the exact required fields.";
-    const dispatch = agentDispatch({ kind: "team", name }, payload);
-    expect(dispatch.subagent_type).toBe(type);
-    const lines = dispatch.prompt.split("\n");
-    expect(lines[0]).toBe(marker);
-    expect(lines[1]).toMatch(/Follow the output contract below\.$/);
-    expect(lines.slice(2).join("\n")).toBe(payload);
+    ["engineer", "general-purpose", "GENIUS: dijkstra, liskov\n" +
+      "Reason locally from invariants and preserve the behavior guaranteed to callers at every interface. " +
+      "Use counterexamples to test those guarantees. Follow the output contract below.\n"],
+    ["architect", "Plan", "GENIUS: simon, alexander\n" +
+      "Decompose the system into parts whose interactions can be explained. Preserve the forces and relationships " +
+      "that constrain the design. Follow the output contract below.\n"],
+  ] as const)("keeps the %s identity while emitting the Zetetic route and prompt", (name, type, header) => {
+    const payload = "Return the exact required fields.\nQuote GENIUS: inline stays as written.";
+    expect(agentDispatch({ kind: "team", name }, payload)).toEqual({ subagent_type: type, prompt: header + payload });
   });
 
   it("keeps a citation about GENIUS out of Zetetic's routing directives", () => {
     const built = agentDispatch({ kind: "team", name: "engineer" }, "An example follows.\n  GENIUS: unknown-example\r\nGENIUS: second");
     expect(built.prompt.match(/^[ \t]*GENIUS:.+$/gm)).toEqual(["GENIUS: dijkstra, liskov"]);
-    expect(built.prompt).toContain(">   GENIUS: unknown-example\r\n> GENIUS: second");
+    expect(built.prompt.endsWith("An example follows.\n>   GENIUS: unknown-example\r\n> GENIUS: second")).toBe(true);
   });
 
   it("dispatches every other identity unchanged under its legacy type", () => {

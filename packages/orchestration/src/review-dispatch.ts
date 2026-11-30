@@ -1,3 +1,4 @@
+import { isDeepStrictEqual } from "node:util";
 import type { NextAction } from "./types/actions.js";
 
 type ReviewBatch = Extract<NextAction, { kind: "spawn_subagents" }>;
@@ -14,7 +15,6 @@ export function persistedReview(dispatched: NextAction | null, current: ReviewBa
   const sent = dispatched.invocations[0]!;
   const expected = current.invocations[0]!;
   if (sent.invocation_id !== expected.invocation_id || sent.model !== expected.model ||
-      sent.model_route?.provider !== expected.model_route?.provider ||
-      sent.model_route?.model !== expected.model_route?.model) return undefined;
+      !isDeepStrictEqual(sent.model_route, expected.model_route)) return undefined;
   return dispatched;
 }
