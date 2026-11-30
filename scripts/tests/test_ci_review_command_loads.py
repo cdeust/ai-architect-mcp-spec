@@ -14,6 +14,7 @@ would give the same symptom. Its effect was not measured here. Other
 frontmatter keys were not measured either and are not constrained.
 """
 
+import json
 import re
 import shlex
 import unittest
@@ -22,7 +23,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 COMMAND = ROOT / ".claude/commands/review-pr.md"
 REVIEW = ROOT / ".github/workflows/claude-review.yml"
-# The three commands the header allowed, which the review still needs.
+# The three commands the header allowed, which the review no longer has.
 GH_COMMANDS = ("Bash(gh pr comment:*)", "Bash(gh pr diff:*)", "Bash(gh pr view:*)")
 
 
@@ -44,13 +45,21 @@ class ReviewCommandLoads(unittest.TestCase):
     def test_the_command_file_still_describes_itself(self):
         self.assertIn("description", frontmatter_keys(COMMAND.read_text()))
 
-    def test_the_workflow_allows_what_the_header_allowed(self):
+    def test_the_review_runs_no_shell_and_the_command_asks_for_none(self):
+        # Owner decision 2026-11-30: the review is architect-os's. The managed settings it
+        # installs deny Bash; the diff reaches the reviewer as files (review-input/), so the
+        # command must not send it to gh.
         workflow = REVIEW.read_text()
         match = re.search(r'--allowedTools\s+("[^"]*")', workflow)
         self.assertIsNotNone(match, "claude-review.yml passes no --allowedTools")
         allowed = shlex.split(match.group(1))[0].split(",")
-        for command in GH_COMMANDS:
-            self.assertIn(command, allowed)
+        self.assertEqual(allowed, ["mcp__github_inline_comment__create_inline_comment"])
+        settings = json.loads((ROOT / ".github/claude-review/managed-settings.json").read_text())
+        self.assertIn("Bash", settings["permissions"]["deny"])
+        command = COMMAND.read_text()
+        for tool in GH_COMMANDS:
+            self.assertNotIn(tool, command)
+        self.assertNotIn("gh pr", command)
 
     def test_the_reader_of_the_frontmatter_sees_a_header(self):
         keys = frontmatter_keys("---\nallowed-tools: Bash(gh pr view:*)\ndescription: x\n---\nbody\n")
