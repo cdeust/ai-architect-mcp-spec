@@ -31,12 +31,13 @@ a scheduled routine, the local manager. It follows the contract of `cdeust/Corte
 source of truth for CI. Where the prompt of a routine says otherwise, this section wins:
 the prompt was written before the contract, and the repository's own standards apply.
 
-1. **The selected review decides the merge.** The default-branch quota workflow identifies
-   the provider for this review run and attempt. Claude posts a run-linked verdict. Codex
-   publishes an authenticated GitHub App receipt on the current head. A separate read-only
-   CI job verifies the selected provider's verdict. The protected resolver checks the
-   admission, successful run, and verdict again before merging. See the
-   [subscription review contract](review-subscriptions.md).
+1. **The gate and the Claude review of the head decide the merge** (owner decision of
+   30 November 2026: this CI mirrors the one of `cdeust/architect-os`). The resolver merges
+   a pull request when the jobs `gate-linux` and `gate-macos` of `gate.yml`, the required
+   checks of `main`, succeeded on its head, and the latest verdict `claude[bot]` posted
+   with the link of a `claude-review.yml` run of that same head is `Verdict: approve`. A
+   block, a missing review or a verdict of another head holds the merge; the advisory
+   security review never does. See CONTRIBUTING.md, "Continuous integration".
 2. **Three reviews per branch.** A push to a pull request ready for review triggers review
    admission. The budget counts successful workflow runs for that pull request and branch
    whose review action step succeeded. Push once per verdict, with every blocker of that
@@ -68,7 +69,7 @@ the prompt was written before the contract, and the repository's own standards a
    commands of `ci.json` on a clean copy of the commit, a worktree under
    `.claude/worktrees/`, plus what the change needs beyond them, and put each command
    with its passed, failed and skipped counts in the pull request body. A command the
-   session cannot run is named there with the reason. The hosted Pipeline stays the gate;
+   session cannot run is named there with the reason. The hosted gate (`gate.yml`) stays the gate;
    it is not the place to find out whether a change works. After a conflict merge under
    rule 4, the touched tests are enough. A changelog or documentation entry is pushed
    with the change it records; documentation is pushed alone only to fix a blocker.
@@ -97,8 +98,8 @@ the prompt was written before the contract, and the repository's own standards a
     Mark the pull request ready only after a reviewer other than its author has read its
     current head and its body carries the counts of rule 8. For a batch pushed from a local
     machine, require a passed delivery-gate verdict on that head's tree. For a hosted
-    session with no local verdict, require a successful Pipeline run on the current head
-    with the contract, unit and regression jobs passing. Marking it ready starts the review
+    session with no local verdict, require a successful run of `gate.yml` on the current
+    head, with `gate-linux` and `gate-macos` passing. Marking it ready starts the review
     ([`ready_for_review`](../.github/workflows/claude-review.yml#L7)).
     For every push from a local machine, the delivery gate's pre-push hook requires a
     passed verdict on the tip. Make each batch worth a gate run, such as one pass or one slice,
@@ -132,7 +133,7 @@ and skipped counts, read from the gate's output.
 
 A session on a hosted runner or in a cloud session has no hook and no
 verdict, and cannot be asked for them: its push is let through, and the
-Pipeline judges it. The refusals of the guard apply there too, in the ways
+hosted gate (`gate.yml`) judges it, mutation testing included. The refusals of the guard apply there too, in the ways
 it knows (`CONTRIBUTING.md` lists what it does not read): no forced push, no
 `--no-verify`, no merge by hand, no write to the repository through the
 API. An agent whose machine cannot run the sandbox does not go around
