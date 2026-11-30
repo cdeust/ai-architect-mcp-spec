@@ -4,6 +4,8 @@ import test from "node:test";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
 
+import { pluginManifest } from "./check-health-stdio.mjs";
+
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const json = (path) => JSON.parse(readFileSync(join(ROOT, path), "utf8"));
 const text = (path) => readFileSync(join(ROOT, path), "utf8");
@@ -67,7 +69,7 @@ test("portable skill manifests contain only supported frontmatter", () => {
 
 test("Claude remains on its existing full-profile launch path", () => {
   const pkg = json("package.json");
-  const claude = json(".mcp.json");
+  const claude = pluginManifest(ROOT);
   const claudePlugin = json(".claude-plugin/plugin.json");
   const manifest = json("manifest.json");
   const server = claude.mcpServers["prd-gen"];
@@ -222,7 +224,7 @@ test("README claims about the environment command match ci.json", () => {
   assert.match(offLinux, /pnpm run test:portable && pnpm run test:portable:runtime/);
   assert.ok(environment.startsWith('node scripts/check-health-stdio.mjs "$PWD" && '));
   assert.match(section, /`node bin\/ensure-deps\.mjs`/);
-  assert.equal(json(".mcp.json").mcpServers["prd-gen"].command, "node");
+  assert.equal(pluginManifest(ROOT).mcpServers["prd-gen"].command, "node");
   for (const row of ["macOS", "Windows"]) {
     assert.match(section, new RegExp(`\\| ${row} \\|[^\\n]*environment \\(plugin launch[^)]*the test suite[^)]*\\.mcpb\` smoke\\), install \\|`));
   }

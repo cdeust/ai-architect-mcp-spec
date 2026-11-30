@@ -79,7 +79,8 @@ const KNOWN_MCP_PREFIXES: ReadonlySet<string> = new Set([
   // three dead spellings in mcp-contract.json as revoked_claude_tool_prefixes,
   // and .github/workflows/upstream-identity.yml checks this row against it.
   "mcp__plugin_ai-architect-mcp-codebase_ai-architect__",
-  // This package, derived from plugin.json name × the sole .mcp.json server key.
+  // This package, derived from plugin.json name × the sole server key of the
+  // MCP manifest plugin.json names.
   // Both halves are load-bearing and a publication rename changes the prefix.
   PROJECT_MCP_IDENTITY.prefix,
 ]);
@@ -148,7 +149,7 @@ function scanRepo(): { offences: Offence[]; seen: Set<string>; scanned: number }
 }
 
 describe("plugin-scoped MCP tool prefixes", () => {
-  it("derives this package prefix from plugin.json name and .mcp.json server key", () => {
+  it("derives this package prefix from plugin.json name and its MCP manifest server key", () => {
     expect(PROJECT_MCP_IDENTITY).toEqual({
       pluginName: "ai-architect-mcp-spec",
       serverKey: "prd-gen",

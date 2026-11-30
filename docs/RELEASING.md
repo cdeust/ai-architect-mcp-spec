@@ -29,7 +29,7 @@ therefore already hold on the release branch: run it locally first (below).
 
 | Surface | What the user runs | Built when |
 |---|---|---|
-| Claude Code / Codex / Gemini plugin | the **committed** `mcp-server/index.js`, started by `bin/ensure-deps.mjs` from the cloned repository (`.mcp.json`) | by whoever last ran `pnpm bundle` and committed it |
+| Claude Code / Codex / Gemini plugin | the **committed** `mcp-server/index.js`, started by `bin/ensure-deps.mjs` from the cloned repository (`.claude-plugin/mcp.json`) | by whoever last ran `pnpm bundle` and committed it |
 | `.mcpb` (GitHub Release, MCP Registry) | `mcp-server/index.js` rebuilt by `release.yml` (`pnpm build`, `pnpm bundle`, `scripts/release/stage-mcpb.sh`) | at release time |
 
 Two consequences:

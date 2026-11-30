@@ -29,8 +29,9 @@
 #     prior, which the server announces on stderr at startup.
 #
 # bin/ensure-deps.mjs is NOT staged. It provisions the PLUGIN install path
-# (.mcp.json, a git clone with no node_modules) and has no caller inside the
-# .mcpb now that the deps ship with it; copying it in would be dead weight (§9).
+# (.claude-plugin/mcp.json, a git clone with no node_modules) and has no
+# caller inside the .mcpb now that the deps ship with it; copying it in would
+# be dead weight (§9).
 set -euo pipefail
 
 STAGE_DIR="${1:?usage: stage-mcpb.sh <stage-dir>}"

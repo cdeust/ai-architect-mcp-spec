@@ -34,7 +34,7 @@ Read the handoff while the implementation question is pending, or after the run 
 
 An oversized response returns `define_response_too_large`. The read preserves the saved decision and action order. Hosts keep command arguments and executor policy in their own trusted configuration.
 
-The original delivery fixture fails the Define v1 read. A second deterministic replay adds the three acceptance references to its testing draft and produces the handoff before and after restart. The stdio suite can also run against a reconstructed plugin by setting `PRD_GEN_TEST_PLUGIN_ROOT` to the staged plugin root containing `.mcp.json`.
+The original delivery fixture fails the Define v1 read. A second deterministic replay adds the three acceptance references to its testing draft and produces the handoff before and after restart. The stdio suite can also run against a reconstructed plugin by setting `PRD_GEN_TEST_PLUGIN_ROOT` to the staged plugin root containing `.claude-plugin/mcp.json`.
 
 ## Sourced decisions
 

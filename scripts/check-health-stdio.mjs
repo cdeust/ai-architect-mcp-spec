@@ -3,17 +3,22 @@
  * check-health-stdio.mjs <plugin-root>: the environment test of ci.json, and
  * the last step of its install test.
  *
- * Starts the server with the command `<plugin-root>/.mcp.json` declares, as
- * Claude Code does for the plugin (the launcher provisions
- * mcp-server/node_modules on first launch), speaks MCP over stdio and calls
- * `check_health`. Passes only when initialize answers and the tool returns a
- * result, not an error. Bare runner: node and npm only.
+ * Starts the server with the command declared by the MCP manifest that
+ * `<plugin-root>/.claude-plugin/plugin.json` names (`mcpServers`), as Claude
+ * Code does for the plugin (the launcher provisions mcp-server/node_modules
+ * on first launch), speaks MCP over stdio and calls `check_health`. Passes
+ * only when initialize answers and the tool returns a result, not an error.
+ * Bare runner: node and npm only.
  *
  * The command is read from the manifest, not restated here, so a manifest
- * that names a program the host does not have fails this check.
+ * that names a program the host does not have fails this check. The manifest
+ * is found through plugin.json, as the host finds it, and not at a fixed
+ * path: it lives in `.claude-plugin/`, because Claude Code also reads a
+ * `.mcp.json` at the root of a checkout as the configuration of the project
+ * opened there, where `${CLAUDE_PLUGIN_ROOT}` is not set.
  *
  * On Windows the server is started with every directory that holds a bash
- * removed from PATH: `.mcp.json` named `bash` as the launcher until #126, and
+ * removed from PATH: the manifest named `bash` as the launcher until #126, and
  * the CI's own shell is Git Bash, so a launcher that needed a bash would pass
  * there unnoticed. Cortex makes the same check on its Windows leg
  * (scripts/ci_windows_bash.ps1, Cortex issue #689).
@@ -21,7 +26,7 @@
 
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
-import { delimiter, join, resolve } from "node:path";
+import { delimiter, isAbsolute, join, relative, resolve, sep, win32 } from "node:path";
 
 import { isEntry } from "../bin/is-entry.mjs";
 
@@ -44,8 +49,37 @@ const REQUESTS = [
 ];
 
 /**
- * precondition:  `manifest` is a parsed `.mcp.json`; `root` is the plugin
- *                root Claude Code substitutes for `${CLAUDE_PLUGIN_ROOT}`.
+ * precondition:  `root` is a plugin root directory.
+ * postcondition: the parsed MCP manifest that `root/.claude-plugin/plugin.json`
+ *                names in `mcpServers`. Throws when `mcpServers` is not a
+ *                string (missing, an inline object, an array), when it is an
+ *                absolute path, or when the path it names, resolved against
+ *                `root`, is not below `root`. The check is of the path, as
+ *                the host resolves it; whoever can place a link in the plugin
+ *                root can already change the launcher it starts.
+ */
+export function pluginManifest(root) {
+  const plugin = JSON.parse(readFileSync(join(root, ".claude-plugin", "plugin.json"), "utf8"));
+  const named = plugin?.mcpServers;
+  if (typeof named !== "string") {
+    throw new Error(".claude-plugin/plugin.json: mcpServers must be the path of the MCP manifest");
+  }
+  if (isAbsolute(named) || win32.isAbsolute(named)) {
+    throw new Error(`.claude-plugin/plugin.json: mcpServers is an absolute path: ${named}`);
+  }
+  const base = resolve(root);
+  const path = resolve(base, named);
+  const below = relative(base, path);
+  if (below === "" || below === ".." || below.startsWith(`..${sep}`) || isAbsolute(below)) {
+    throw new Error(`.claude-plugin/plugin.json: mcpServers leaves the plugin root: ${named}`);
+  }
+  return JSON.parse(readFileSync(path, "utf8"));
+}
+
+/**
+ * precondition:  `manifest` is the parsed MCP manifest (`pluginManifest`);
+ *                `root` is the plugin root Claude Code substitutes for
+ *                `${CLAUDE_PLUGIN_ROOT}`.
  * postcondition: the command, arguments and environment of its `prd-gen`
  *                server with every `${CLAUDE_PLUGIN_ROOT}` replaced by
  *                `root`. Throws when the server is not declared.
@@ -143,7 +177,7 @@ function main(argv) {
     return 2;
   }
   const root = resolve(argv[2]);
-  const manifest = JSON.parse(readFileSync(join(root, ".mcp.json"), "utf8"));
+  const manifest = pluginManifest(root);
   const { command, args, env } = serverCommand(manifest, root);
   const launchEnv = { ...launchEnvironment(process.env), ...env };
   if (process.platform === "win32") {

@@ -20,7 +20,7 @@ import {
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
-import { delimiter, dirname, join, win32 } from "node:path";
+import { delimiter, dirname, join, relative, win32 } from "node:path";
 import test from "node:test";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
@@ -37,13 +37,14 @@ import {
   holdsNativeBash,
   launchEnvironment,
   pathWithoutBash,
+  pluginManifest,
   serverCommand,
   verdict,
 } from "./check-health-stdio.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const LAUNCHER = join(ROOT, "bin", "ensure-deps.mjs");
-const manifest = () => JSON.parse(readFileSync(join(ROOT, ".mcp.json"), "utf8"));
+const manifest = () => pluginManifest(ROOT);
 
 const temporary = [];
 test.afterEach(() => {
@@ -109,7 +110,7 @@ function launch(root, extraArgs = [], env = {}) {
   });
 }
 
-test(".mcp.json starts the plugin with node, and with nothing a shell must interpret", () => {
+test("the plugin's MCP manifest starts it with node, and with nothing a shell must interpret", () => {
   const server = manifest().mcpServers["prd-gen"];
   assert.equal(server.command, "node");
   assert.deepEqual(server.args, ["${CLAUDE_PLUGIN_ROOT}/bin/ensure-deps.mjs", "${CLAUDE_PLUGIN_ROOT}"]);
@@ -118,10 +119,88 @@ test(".mcp.json starts the plugin with node, and with nothing a shell must inter
     assert.doesNotMatch(word, /\b(bash|sh|cmd|powershell|pwsh)\b/i, word);
     assert.doesNotMatch(word, /\.(sh|bat|cmd|ps1)$/i, word);
     // No shell syntax: the only `$` is the host's own ${CLAUDE_PLUGIN_ROOT}.
+    // Claude Code substitutes only that exact token in plugin scope and
+    // expands `${VAR:-default}` against its own environment, so a default
+    // form launches from the session directory (observed on 2026-11-30 with
+    // `claude --plugin-dir`).
     assert.doesNotMatch(word.replaceAll("${CLAUDE_PLUGIN_ROOT}", ""), /[$`|&;<>*?~]/, word);
   }
-  assert.ok(existsSync(LAUNCHER), "the launcher .mcp.json names exists");
+  assert.ok(existsSync(LAUNCHER), "the launcher the manifest names exists");
   assert.equal(existsSync(join(ROOT, "bin", "ensure-deps.sh")), false, "no second, bash launcher");
+});
+
+// Claude Code reads a `.mcp.json` at the root of a checkout as the MCP
+// configuration of the project opened there, where `${CLAUDE_PLUGIN_ROOT}` is
+// not set: the plugin's manifest at that path made every session opened in a
+// checkout report prd-gen as failed. The manifest lives in `.claude-plugin/`.
+test("a project opened in a checkout declares no plugin server: the root has no .mcp.json", () => {
+  assert.equal(existsSync(join(ROOT, ".mcp.json")), false);
+  const plugin = JSON.parse(readFileSync(join(ROOT, ".claude-plugin", "plugin.json"), "utf8"));
+  assert.equal(plugin.mcpServers, "./.claude-plugin/mcp.json");
+});
+
+/** A plugin root whose plugin.json names `mcpServers`, with `files` written in it. */
+function fakeManifestRoot(mcpServers, files = {}) {
+  const root = mkdtempSync(join(tmpdir(), "prd-manifest-"));
+  temporary.push(root);
+  mkdirSync(join(root, ".claude-plugin"));
+  const plugin = mcpServers === undefined ? { name: "fake" } : { name: "fake", mcpServers };
+  writeFileSync(join(root, ".claude-plugin", "plugin.json"), JSON.stringify(plugin));
+  for (const [path, content] of Object.entries(files)) {
+    mkdirSync(dirname(join(root, path)), { recursive: true });
+    writeFileSync(join(root, path), content);
+  }
+  return root;
+}
+
+test("the manifest resolver returns the manifest plugin.json names", () => {
+  const declared = { mcpServers: { "prd-gen": { command: "node", args: ["x"] } } };
+  const root = fakeManifestRoot("./.claude-plugin/mcp.json", {
+    ".claude-plugin/mcp.json": JSON.stringify(declared),
+    ".mcp.json": JSON.stringify({ mcpServers: { other: { command: "not-this-one" } } }),
+  });
+  assert.deepEqual(pluginManifest(root), declared);
+  assert.deepEqual(pluginManifest(fakeManifestRoot("conf/servers.json", { "conf/servers.json": "{\"a\":1}" })), { a: 1 });
+  assert.deepEqual(manifest(), JSON.parse(readFileSync(join(ROOT, ".claude-plugin", "mcp.json"), "utf8")));
+});
+
+test("the manifest resolver refuses an mcpServers that is not a path below the plugin root", () => {
+  const notPath = /mcpServers must be the path of the MCP manifest/;
+  assert.throws(() => pluginManifest(fakeManifestRoot(undefined)), notPath);
+  assert.throws(() => pluginManifest(fakeManifestRoot({ "prd-gen": { command: "node" } })), notPath);
+  assert.throws(() => pluginManifest(fakeManifestRoot(["./.claude-plugin/mcp.json"])), notPath);
+  assert.throws(() => pluginManifest(fakeManifestRoot(null)), notPath);
+
+  const outside = mkdtempSync(join(tmpdir(), "prd-outside-"));
+  temporary.push(outside);
+  writeFileSync(join(outside, "mcp.json"), "{}");
+  const absolute = /mcpServers is an absolute path/;
+  assert.throws(() => pluginManifest(fakeManifestRoot(join(outside, "mcp.json"))), absolute);
+  assert.throws(() => pluginManifest(fakeManifestRoot("C:\\plugins\\mcp.json")), absolute);
+  assert.throws(() => pluginManifest(fakeManifestRoot("/etc/mcp.json")), absolute);
+
+  const leaves = /mcpServers leaves the plugin root/;
+  // A file that exists beside the root, named relative to it.
+  const root = fakeManifestRoot(undefined);
+  writeFileSync(
+    join(root, ".claude-plugin", "plugin.json"),
+    JSON.stringify({ mcpServers: relative(root, join(outside, "mcp.json")) }),
+  );
+  assert.throws(() => pluginManifest(root), leaves);
+  assert.throws(() => pluginManifest(fakeManifestRoot("./.claude-plugin/../..")), leaves);
+  assert.throws(() => pluginManifest(fakeManifestRoot(".")), leaves);
+});
+
+test("the health check program reads the manifest through plugin.json, and stops on one it refuses", () => {
+  const root = fakeManifestRoot({ "prd-gen": { command: "node" } }, {
+    ".claude-plugin/mcp.json": JSON.stringify({ mcpServers: { "prd-gen": { command: "node", args: [] } } }),
+  });
+  const run = spawnSync(process.execPath, [join(ROOT, "scripts", "check-health-stdio.mjs"), root], {
+    encoding: "utf8",
+    input: "",
+  });
+  assert.notEqual(run.status, 0);
+  assert.match(run.stderr, /mcpServers must be the path of the MCP manifest/);
 });
 
 test("the launcher hands the server its arguments and a stdout that carries only the server's output", () => {
@@ -446,7 +525,7 @@ test("one entry-point check serves every script, and holds through a linked dire
   assert.equal(JSON.parse(run.stdout.trim()).ajv, true);
 });
 
-test("the health check starts exactly what .mcp.json declares, with the plugin root substituted", () => {
+test("the health check starts exactly what the manifest declares, with the plugin root substituted", () => {
   const root = win32.join("C:\\Users\\dev", "plugin");
   const { command, args, env } = serverCommand(manifest(), root);
   assert.equal(command, "node");

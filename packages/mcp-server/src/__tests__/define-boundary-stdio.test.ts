@@ -188,17 +188,28 @@ interface Envelope {
   readonly action: unknown;
 }
 
-function startDefineServer(options: StdioServerOptions) {
+interface HealthCheck {
+  readonly pluginManifest: (root: string) => unknown;
+  readonly serverCommand: (manifest: unknown, root: string) => {
+    readonly command: string;
+    readonly args: readonly string[];
+    readonly env: Readonly<Record<string, string>>;
+  };
+}
+
+/**
+ * The server as the plugin starts it when `PRD_GEN_TEST_PLUGIN_ROOT` names a
+ * staged plugin root: the manifest is the one its plugin.json names, read and
+ * expanded by the health check, so this suite and the CI read it one way.
+ */
+async function startDefineServer(options: StdioServerOptions) {
   const root = process.env.PRD_GEN_TEST_PLUGIN_ROOT;
   if (!root) return startStdioServer(undefined, options);
-  const { mcpServers } = JSON.parse(readFileSync(join(root, ".mcp.json"), "utf8")) as {
-    mcpServers: Record<string, { command: string; args: string[]; env: Record<string, string> }>;
-  };
-  const launcher = mcpServers["prd-gen"]!;
-  expect(launcher.command).toBe("node");
-  const resolveRoot = (value: string) => value.replaceAll("${CLAUDE_PLUGIN_ROOT}", root);
-  const [entry, ...args] = launcher.args.map(resolveRoot);
-  const env = Object.fromEntries(Object.entries(launcher.env).map(([name, value]) => [name, resolveRoot(value)]));
+  const healthCheck = new URL("../../../../scripts/check-health-stdio.mjs", import.meta.url).href;
+  const { pluginManifest, serverCommand } = (await import(healthCheck)) as HealthCheck;
+  const { command, args: launch, env } = serverCommand(pluginManifest(root), root);
+  expect(command).toBe("node");
+  const [entry, ...args] = launch;
   return startStdioServer(undefined, { ...options, entry, args, env: { ...options.env, ...env } });
 }
 

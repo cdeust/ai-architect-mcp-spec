@@ -91,7 +91,7 @@ claude plugin marketplace add cdeust/ai-architect-mcp-spec
 claude plugin install ai-architect-mcp-spec@ai-architect-mcp-spec-marketplace
 ```
 
-Start a fresh session, configure the companions required by the [host skill](packages/skill/SKILL.md), then run `/generate-prd` with a feature description. The plugin uses Node and npm to start its bundled server. The host supplies the model and companion tools. [Plugin launcher](.mcp.json) · [Generate PRD command](packages/skill/commands/generate-prd.md)
+Start a fresh session, configure the companions required by the [host skill](packages/skill/SKILL.md), then run `/generate-prd` with a feature description. The plugin uses Node and npm to start its bundled server. The host supplies the model and companion tools. [Plugin launcher](.claude-plugin/mcp.json) · [Generate PRD command](packages/skill/commands/generate-prd.md)
 
 #### Supported platforms
 
