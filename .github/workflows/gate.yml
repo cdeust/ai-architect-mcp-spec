@@ -65,7 +65,9 @@ jobs:
           "${apt[@]}" install -y --no-install-recommends bubblewrap socat ripgrep python3-yaml
           bwrap --version
           rg --version | head -1
-          python3 -I -c 'import sys, yaml; print(sys.executable, yaml.__file__)'
+          where="$(python3 -I -c 'import yaml; print(yaml.__file__)')"
+          echo "python3: $(command -v python3); yaml: $where"
+          case "$where" in "$HOME"/*) echo "::error::PyYAML is under the home, which the sandbox denies"; exit 1 ;; esac
 
       # By default Ubuntu 24.04 gives an unprivileged program no user namespace; this is the way architect-os and
       # the Claude Code action allow it. Then a namespace is created, since a version printed proves none.
@@ -76,6 +78,9 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           bwrap --unshare-user --unshare-pid --ro-bind / / --proc /proc true
 
+      # Install scripts: pnpm 10 runs the build script of the dependencies pnpm-workspace.yaml lists under
+      # onlyBuiltDependencies (better-sqlite3) and of none other, outside the sandbox; the job holds no secret and
+      # a read-only token. The checks themselves run in the sandbox, in a copy of the commit.
       - name: Install (lockfile)
         run: |
           set -euo pipefail
@@ -118,7 +123,8 @@ jobs:
       - name: Host dependencies
         run: |
           set -euo pipefail
-          # source: the PyYAML the ci-contract suite is run with on the workstations of this repository.
+          # source: the PyYAML (6.0.3) the gate's ci-contract check ran with on 2026-11-30, on the workstation that
+          # judged this workflow.
           python3 -m pip install --disable-pip-version-check --break-system-packages 'pyyaml==6.0.3'
           where="$(python3 -I -c 'import yaml; print(yaml.__file__)')"
           echo "python3: $(command -v python3); yaml: $where"
