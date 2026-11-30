@@ -1,0 +1,135 @@
+# The CI gate: the delivery gate (`pnpm gate`, CONTRIBUTING.md "The delivery gate") run on hosted runners, as
+# architect-os runs its own (cdeust/architect-os .github/workflows/gate.yml, jobs gate-linux and gate-macos). It
+# plays what delivery-gate.json lists (build, unit, perf, ci-contract) and Stryker on the changed lines, inside the
+# sandbox of @anthropic-ai/sandbox-runtime, with the gate of the base revision, as on a workstation. The two jobs are
+# the required checks of main (docs/design/ruleset-main.json), and the resolver of pipeline-after-merge.yml merges a
+# pull request only when both succeeded on its head and the Claude review of that head approves.
+# No secret, no cache, no artifact. The token is the automatic one, restricted to contents: read.
+# Not taken from architect-os, with the reason: its lanes, plan and replay jobs (Spec's mutation perimeter is the
+# changed lines of one package set, run in one job), its runtime root and admission scripts (Spec's gate has its own
+# sandbox and canary), its Postgres (Spec has no database), and the base artifact of the count (Spec's gate keeps no
+# count across runs).
+name: gate
+
+on:
+  pull_request:
+
+# One group per pull request, and a new commit cancels the run of the commit it supersedes.
+concurrency:
+  group: gate-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  gate-linux:
+    name: gate-linux
+    runs-on: ubuntu-24.04
+    # source: operational cap; a gate of a change that touches production code runs Stryker on its lines.
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      # The changed lines are those of the pull request: the gate diffs the commit it judges against the merge base
+      # of `base` in delivery-gate.json (refs/remotes/origin/main). In CI the commit is the merge commit GitHub
+      # built for this event, so the base is its first parent, the commit the pull request merges into, never a
+      # fetch of the live branch, which may have moved since. The gate that judges is taken from that same commit.
+      # The reference comes from env, never written into the command.
+      - name: Point the base of the gate at the first parent of the commit this event judges
+        env:
+          GATE_BASE: refs/remotes/origin/main
+        run: git update-ref "$GATE_BASE" HEAD^1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          # source: the Node of the other workflows of this repository (claude.yml, pipeline.yml).
+          node-version: 26.11.1
+          package-manager-cache: false
+
+      # The sandbox runtime needs bubblewrap, socat and ripgrep on Linux (its checkDependencies). Only the Ubuntu
+      # archive supplies them, as architect-os installs them. PyYAML comes from the same archive, outside the home
+      # the sandbox denies: the ci-contract check imports it (CONTRIBUTING.md, "The delivery gate").
+      - name: Host dependencies
+        run: |
+          set -euo pipefail
+          ubuntu=/etc/apt/sources.list.d/ubuntu.sources
+          test -s "$ubuntu"
+          apt=(sudo apt-get -o "Dir::Etc::sourcelist=$ubuntu" -o Dir::Etc::sourceparts=/dev/null)
+          "${apt[@]}" update --error-on=any
+          "${apt[@]}" install -y --no-install-recommends bubblewrap socat ripgrep python3-yaml
+          bwrap --version
+          rg --version | head -1
+          python3 -I -c 'import sys, yaml; print(sys.executable, yaml.__file__)'
+
+      # By default Ubuntu 24.04 gives an unprivileged program no user namespace; this is the way architect-os and
+      # the Claude Code action allow it. Then a namespace is created, since a version printed proves none.
+      - name: Host requirement - allow unprivileged user namespaces
+        run: |
+          set -euo pipefail
+          echo "before: $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)"
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          bwrap --unshare-user --unshare-pid --ro-bind / / --proc /proc true
+
+      - name: Install (lockfile)
+        run: |
+          set -euo pipefail
+          # source: the pnpm of ci.json's commands.
+          npm install -g pnpm@10.34.9
+          pnpm install --frozen-lockfile
+          # The gate judges the committed tree and refuses anything else.
+          test -z "$(git status --porcelain --untracked-files=all)"
+
+      - name: Gate
+        run: pnpm gate
+
+  gate-macos:
+    name: gate-macos
+    # Pinned image, as architect-os: macos-latest moves without notice.
+    runs-on: macos-26
+    # source: operational cap, the one of gate-linux.
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      - name: Point the base of the gate at the first parent of the commit this event judges
+        env:
+          GATE_BASE: refs/remotes/origin/main
+        run: git update-ref "$GATE_BASE" HEAD^1
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.11.1
+          package-manager-cache: false
+
+      # macOS needs no package for the sandbox (Seatbelt is part of the system). PyYAML must lie outside the home
+      # the sandbox denies: it goes into the site-packages of the python3 of PATH, and the step fails when that is
+      # under the home, rather than letting ci-contract fail inside the sandbox.
+      - name: Host dependencies
+        run: |
+          set -euo pipefail
+          # source: the PyYAML the ci-contract suite is run with on the workstations of this repository.
+          python3 -m pip install --disable-pip-version-check --break-system-packages 'pyyaml==6.0.3'
+          where="$(python3 -I -c 'import yaml; print(yaml.__file__)')"
+          echo "python3: $(command -v python3); yaml: $where"
+          case "$where" in "$HOME"/*) echo "::error::PyYAML is under the home, which the sandbox denies"; exit 1 ;; esac
+
+      - name: Install (lockfile)
+        run: |
+          set -euo pipefail
+          npm install -g pnpm@10.34.9
+          pnpm install --frozen-lockfile
+          test -z "$(git status --porcelain --untracked-files=all)"
+
+      - name: Gate
+        run: pnpm gate

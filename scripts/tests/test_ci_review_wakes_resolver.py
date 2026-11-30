@@ -1,5 +1,5 @@
 """The review's completion wakes the resolver too, so the merge does not depend on
-which of the review and the Pipeline finishes first (ADR-1127)."""
+which of the review and the gate finishes first (ADR-1127)."""
 
 from pathlib import Path
 import textwrap
@@ -54,23 +54,23 @@ class ReviewWakesResolverTests(unittest.TestCase):
             ns["_pipeline_of_review"](source, REPO, FakeApi(pipelines))
         self.assertIn(message, str(caught.exception))
 
-    def test_the_newest_successful_pipeline_of_the_head_is_the_source(self):
+    def test_the_newest_successful_gate_of_the_head_is_the_source(self):
         runs = [{"id": 5, "head_sha": HEAD}, {"id": 9, "head_sha": HEAD}]
         found, api = self.pipeline_of(review(), runs)
         self.assertEqual(found["id"], 9)
         self.assertEqual(
             api.paths,
             [
-                f"/repos/{REPO}/actions/workflows/pipeline.yml/runs"
+                f"/repos/{REPO}/actions/workflows/gate.yml/runs"
                 f"?head_sha={HEAD}&event=pull_request&status=success"
             ],
         )
 
-    def test_a_pipeline_of_another_head_does_not_count(self):
+    def test_a_gate_of_another_head_does_not_count(self):
         self.held(review(), [{"id": 9, "head_sha": "b" * 40}], "has not succeeded")
 
-    def test_no_successful_pipeline_holds_the_merge(self):
-        self.held(review(), [], "Pipeline has not succeeded on this head")
+    def test_no_successful_gate_holds_the_merge(self):
+        self.held(review(), [], "gate has not succeeded on this head")
 
     def test_a_review_that_failed_or_ran_elsewhere_is_refused(self):
         for change in (
@@ -95,9 +95,11 @@ class ReviewWakesResolverTests(unittest.TestCase):
 
     def test_both_workflows_wake_the_resolver(self):
         caller = (WORKFLOWS / "pipeline-after-merge.yml").read_text()
-        self.assertIn("workflows: [Pipeline, PR Review]", caller)
+        self.assertIn("workflows: [gate, PR Review]", caller)
         review_name = (WORKFLOWS / "claude-review.yml").read_text().splitlines()[0]
         self.assertEqual(review_name, "name: PR Review")
+        gate = (WORKFLOWS / "gate.yml").read_text()
+        self.assertIn("\nname: gate\n", gate)
 
 
 if __name__ == "__main__":
