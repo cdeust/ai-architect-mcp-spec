@@ -44,17 +44,26 @@ import { DEFINE_REQUIREMENT_OPTIONS, requirementDefinitions } from "../hard-outp
 /**
  * Runs of each size before the samples, and back-to-back pairs sampled.
  *
- * source: measured 2026-12-01 on the case that failed gate-linux-check-perf
- * at 3.21 (headingTable of measurable_requirements, 32000/64000), on an
- * Apple M4, 20 ratios on freshly built inputs each: with one warm-up and the
- * fastest of 7 pairs, 1.93 to 3.28 (median 2.03, 2 of 20 over 3.0); with 3
- * warm-ups and the fastest of 15 pairs, 1.97 to 2.07 (0 of 20). Across sizes
- * the same case is not quadratic: 64k to 256k grew 4.8 to 5.1 times, 1M to
- * 2M 1.65 times (CPU time, fastest of 3 after 2 warm-ups). What reached the
- * ceiling was a sample that met the JIT or the collector, not the pattern.
+ * source: measured 2026-12-01 on an Apple M4, CPU time, on the case that read
+ * 3.21 on gate-linux-check-perf (headingTable of measurable_requirements,
+ * 32000/64000), 40 ratios on freshly built inputs per estimator, each after
+ * the one run of each size the cases make themselves:
+ *
+ *     1 warm-up, fastest of 10 pairs   max 3.14   1 of 40 over 3.0
+ *     1 warm-up, fastest of 12 pairs   max 2.13   0 of 40
+ *     0 warm-ups, fastest of 15 pairs  max 2.13   0 of 40
+ *     1 warm-up, fastest of 15 pairs   max 2.13   0 of 40
+ *
+ * (20 ratios with one warm-up and the fastest of 7 pairs: max 3.49, 4 of 20.)
+ * 1 and 12 is the cheapest that held. 3 and 15 held too, and pushed the
+ * contradictory_requirements case past vitest's 5 s on gate-macos (run
+ * 46600529087, where this file took 18.5 s and symbol-existence.perf.ts
+ * 2.2 s, about three times this machine). Across sizes the headingTable case
+ * is not quadratic: 64k to 256k grew 4.8 to 5.1 times, 1M to 2M 1.65 times.
+ * What reached the ceiling was a sample that met the JIT or the collector.
  */
-const WARM_UPS = 3;
-const PAIRS = 15;
+const WARM_UPS = 1;
+const PAIRS = 12;
 
 /**
  * Floor for a single sample, in milliseconds. Below this, two timings are
@@ -439,8 +448,13 @@ describe("polynomial-ReDoS patterns stay sub-quadratic", () => {
     ];
     for (const [name, build] of builders) {
       const rows = name === "rows" || name === "measured" || name === "distinct";
-      const small = build(rows ? 2000 : 32000);
-      const large = build(rows ? 4000 : 64000);
+      // source: measured 2026-12-01 on an Apple M4, 40 ratios per builder with
+      // the estimator above: at 16000/32000 every builder read 1.84 to 2.15,
+      // none over 3.0, as at 32000/64000 (1.90 to 2.15), for 782 ms of CPU
+      // against 1479 ms. The rows stay 2000/4000: "measured" needs rows from
+      // 1024 on to meet the first of their set.
+      const small = build(rows ? 2000 : 16000);
+      const large = build(rows ? 4000 : 32000);
       run(small);
       run(large);
       expect(growthRatio(run, small, large), name).toBeLessThan(QUADRATIC_GROWTH_CEILING);

@@ -34,8 +34,8 @@ function workload(n: number): [string, string[]] {
 }
 
 /** Warm-ups and pairs as in regex-hardening.perf.ts (WARM_UPS, PAIRS), with their source there. */
-const WARM_UPS = 3;
-const PAIRS = 15;
+const WARM_UPS = 1;
+const PAIRS = 12;
 
 function growthRatio(small: number, large: number, pairs = PAIRS): number {
   const [ps, gs] = workload(small);
