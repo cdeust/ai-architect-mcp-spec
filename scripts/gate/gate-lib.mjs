@@ -1019,11 +1019,12 @@ export function collectHosted(config, announced, ports) {
 
 /** The `files` of the text of a mutation report when it is an object; else undefined (no text, not JSON, no such object). */
 function reportedFiles(text) {
-  let files;
+  let report;
   try {
-    files = JSON.parse(text)?.files;
+    report = JSON.parse(text);
   } catch {
     return undefined;
   }
+  const files = report?.files;
   return files !== null && typeof files === "object" && !Array.isArray(files) ? files : undefined;
 }
