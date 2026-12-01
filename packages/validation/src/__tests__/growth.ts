@@ -12,16 +12,24 @@
  * with; what changed is the statistic (owner decision on #419, 2026-12-01).
  *
  * k is one count for the four sizes: the smallest whose k runs of the size/4
- * input cost 2 × MIN_SAMPLE_MS. A fastest size/4 batch under MIN_SAMPLE_MS is
- * refused ("input too small to measure"), never clamped: a clamped quotient of
- * a 0.011 ms sample read a quadratic case as 0.09 (review of #419 at 9c64532).
+ * input cost 2 × MIN_SAMPLE_MS. When the fastest size/4 batch of the passes is
+ * still under MIN_SAMPLE_MS, k is doubled and the passes run again, at most
+ * DOUBLINGS times; then the case is refused ("input too small to measure"),
+ * never clamped: a clamped quotient of a 0.011 ms sample read a quadratic case
+ * as 0.09 (review of #419 at 9c64532). The clock is cpu-clock.ts's, chosen by
+ * its measured step.
  * Each exponent prints n, k, the four times and itself, so a run on any
  * machine, a hosted one included, reports its numbers.
  */
-import { cpuMillis } from "./cpu-clock.js";
+import { CLOCK, CLOCK_LINE, MIN_SAMPLE_MS, cpuMillis } from "./cpu-clock.js";
 
-/** Below this a sample is mostly clock granularity, and a quotient of two carries no information. */
-export const MIN_SAMPLE_MS = 0.5;
+export { MIN_SAMPLE_MS };
+
+// Once per perf file (each file loads this module once): which clock measures, and how fine it is.
+console.log(CLOCK_LINE);
+
+/** Times the passes are run again, each with k doubled, while the size/4 batch stays under the floor (k x 8 at most). */
+const DOUBLINGS = 3;
 
 /**
  * The exponent a case must stay under.
@@ -58,8 +66,8 @@ function batch<T>(run: (input: T) => void, input: T, times: number): number {
  * instance): size/4 must not be under it, or the case is refused, and the
  * case raises its `size`. `label` names the input in the report.
  * postcondition: the exponent; an Error when size/4 is under `minimum`, or
- * ("input too small to measure") when the fastest size/4 batch is under
- * MIN_SAMPLE_MS.
+ * ("input too small to measure") when the fastest size/4 batch is still under
+ * MIN_SAMPLE_MS after DOUBLINGS doublings of k, or when a batch read no time.
  */
 export function growthExponent<T>(run: (input: T) => void, build: (n: number) => T, size: number, label = "", minimum = 1): number {
   const sizes = [Math.floor(size / 4), Math.floor(size / 2), size, 2 * size];
@@ -86,23 +94,38 @@ export function growthExponent<T>(run: (input: T) => void, build: (n: number) =>
     if (costs(middle) >= target) high = middle;
     else low = middle;
   }
-  const k = high;
-  const fastest = sizes.map(() => Infinity);
-  for (let pass = 0; pass < WARM_UP_PASSES + PASSES; pass++) {
-    inputs.forEach((input, i) => {
-      const took = batch(run, input, k);
-      if (pass >= WARM_UP_PASSES) fastest[i] = Math.min(fastest[i]!, took);
-    });
+  let k = high;
+  let fastest = sizes.map(() => Infinity);
+  const timeOf = (t: number): string => t.toFixed(3);
+  for (let doubling = 0; ; doubling++) {
+    fastest = sizes.map(() => Infinity);
+    for (let pass = 0; pass < WARM_UP_PASSES + PASSES; pass++) {
+      inputs.forEach((input, i) => {
+        const took = batch(run, input, k);
+        if (pass >= WARM_UP_PASSES) fastest[i] = Math.min(fastest[i]!, took);
+      });
+    }
+    if (fastest[0]! >= MIN_SAMPLE_MS) break;
+    // A discarded set of passes: its exponent is never computed nor compared.
+    if (doubling === DOUBLINGS) {
+      throw new Error(
+        `input too small to measure: at k=${k} the fastest batch of size ${sizes[0]} took ${timeOf(fastest[0]!)} ms, under ${MIN_SAMPLE_MS} ms ` +
+          `(T=${fastest.map(timeOf).join("/")} ms)`,
+      );
+    }
+    console.log(`growth${label ? ` ${label}` : ""}: k=${k} size/4 batch ${timeOf(fastest[0]!)} ms under the floor, k doubled`);
+    k *= 2;
+  }
+  // A zero time is a refusal, never a divisor: the four batches are each at least the floor's size/4 batch, and a
+  // larger input that read zero would be a broken clock.
+  if (fastest.some((t) => !(t > 0))) {
+    throw new Error(`input too small to measure: a batch read no time (T=${fastest.map(timeOf).join("/")} ms)`);
   }
   const exponent = Math.log(fastest[3]! / fastest[0]!) / Math.log(sizes[3]! / sizes[0]!);
   console.log(
     `growth${label ? ` ${label}` : ""}: n=${sizes.join("/")} k=${k} ` +
-      `T=${fastest.map((t) => t.toFixed(3)).join("/")} ms exponent=${exponent.toFixed(2)}`,
+      `T=${fastest.map(timeOf).join("/")} ms exponent=${exponent.toFixed(2)} ` +
+      `(size/4 batch ${Math.round(fastest[0]! / CLOCK.stepMs)} steps of the ${CLOCK.name} clock)`,
   );
-  if (fastest[0]! < MIN_SAMPLE_MS) {
-    throw new Error(
-      `input too small to measure: the fastest batch of ${k} run(s) of size ${sizes[0]} took ${fastest[0]!.toFixed(3)} ms, under ${MIN_SAMPLE_MS} ms`,
-    );
-  }
   return exponent;
 }
