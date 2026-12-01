@@ -2496,6 +2496,8 @@ describe("onlyBuiltDependencies", () => {
     ].join("\n");
     expect(onlyBuiltDependencies(workspace)).toEqual(["better-sqlite3", "esbuild", "sharp"]);
     expect(onlyBuiltDependencies("packages:\n  - a\n")).toEqual([]);
+    // An item before any top-level key is under none: not one of the list.
+    expect(onlyBuiltDependencies("  - stray\nonlyBuiltDependencies:\n  - a\n")).toEqual(["a"]);
     expect(onlyBuiltDependencies("")).toEqual([]);
     expect(onlyBuiltDependencies(readFileSync(join(ROOT, "pnpm-workspace.yaml"), "utf8"))).toEqual(["better-sqlite3"]);
   });
