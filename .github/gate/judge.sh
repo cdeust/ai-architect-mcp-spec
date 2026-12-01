@@ -45,4 +45,6 @@ while IFS= read -r -d '' file; do
   count=$((count + 1))
 done < <(git ls-tree -r -z --name-only "$commit" -- scripts/gate delivery-gate.json stryker.config.json)
 test -f "$dest/scripts/gate/gate.mjs"
+# Read-only from here: the jobs run it, and nothing they run as their user may rewrite it (gate.yml then gives it to root).
+chmod -R a-w "$dest"
 echo "the gate that judges: $count file(s) of $commit"

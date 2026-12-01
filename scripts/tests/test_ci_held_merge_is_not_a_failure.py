@@ -61,6 +61,7 @@ WAITS = (
     "merge held: Claude has not posted a verdict on this head",
     "merge held: Claude review verdict is block",
     "merge held: the PR changes what judges it, and the owner merges it by hand: ",
+    "merge held: GitHub lists the PR's files only in part, and the owner merges it by hand",
     "PR head advanced after testing",
 )
 

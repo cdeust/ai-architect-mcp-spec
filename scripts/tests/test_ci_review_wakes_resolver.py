@@ -134,7 +134,7 @@ class ReviewWakesResolverTests(unittest.TestCase):
                 return [{"filename": "README.md"}]
 
         pr = {"state": "open", "draft": False, "title": "t", "labels": [], "number": 7,
-              "user": {"login": "someone", "type": "User"}}
+              "user": {"login": "someone", "type": "User"}, "changed_files": 1}
         ns["_review_approves"] = lambda *_: None
         with self.assertRaises(error) as caught:
             ns["_merge_open_pr"](pr, "/repos/o/r/pulls/7/merge", HEAD, Refusing(405), "o/r")

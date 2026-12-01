@@ -1204,11 +1204,14 @@ shared runner asserts it; `pipeline-kpis.perf.ts` says so, and a pass of that
 test proves nothing about latency. `cpu_time_ms` is the code-layer cost KPI:
 the CPU time the process ran during the run (`process.cpuUsage`, user +
 system), which the wait does not change. It is judged on the shared hosted
-runners by `pipeline-kpis.perf.ts` against `cpu_time_ms_max`, 718 ms: ten
-times the slowest of 10 cold-process runs measured on an Apple M4 (51.7 to
-71.8 ms, median 64.8; source comment in `pipeline-kpis.ts`). It is calibrated
-like the other numeric gates (p95), and replaced by the measured P95 per
-machine class of the hosted runners once measured there.
+runners by `pipeline-kpis.perf.ts` against `cpu_time_ms_max`, 718 ms: a
+measured baseline with a provisional ×10 margin until the hosted-runner P95
+replaces it. The baseline is the slowest of 10 cold-process runs measured on
+an Apple M4 (51.7 to 71.8 ms, median 64.8); the factor of ten is a
+provisional heuristic, not a measurement (source comment in
+`pipeline-kpis.ts`). It is calibrated like the other numeric gates (p95), and
+replaced by the measured P95 per machine class of the hosted runners once
+measured there.
 
 **Synthetic +20% regression test.**
 - POSITIVE arm: take canned baseline; apply synthetic +20% perturbation to

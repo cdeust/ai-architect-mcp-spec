@@ -363,6 +363,9 @@ class JudgeOfTheEventTests(unittest.TestCase):
                      "scripts/gate/canary.mjs", "scripts/gate/profiles/offline.json"):
             self.assertEqual((dest / name).read_bytes(), (ROOT / name).read_bytes(), name)
         self.assertFalse((dest / "README.md").exists())
+        # Review L2 of #419: read-only once written out (gate.yml then gives it to root).
+        for path in [dest, *dest.rglob("*")]:
+            self.assertFalse(os.access(path, os.W_OK), path)
 
     def test_a_first_parent_with_no_hosted_lanes_fails_closed_unless_it_is_the_main_of_before_them(self):
         config = json.loads((ROOT / "delivery-gate.json").read_text())

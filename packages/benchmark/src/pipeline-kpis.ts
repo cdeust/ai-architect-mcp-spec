@@ -390,14 +390,16 @@ export const KPI_GATES = {
    */
   wall_time_ms_max: 500,
   /**
-   * source: measured 2026-12-01 on an Apple M4 (macOS, Node 26.11.1), the
+   * source: measured baseline, provisional heuristic margin. The baseline is
+   * measured: 2026-12-01 on an Apple M4 (macOS, Node 26.11.1), the
    * trial+codebase canned run of pipeline-kpis.perf.ts, one run per cold
    * process, 10 processes: 51.7 to 71.8 ms of CPU time (median 64.8; nine
-   * warm runs in the same process, 10.0 to 15.7 ms). The gate is ten times
-   * the slowest cold run, 718 ms: a run ten times costlier fails, and a
-   * runner up to ten times slower than that machine passes. Not yet measured
-   * on the hosted Linux and macOS runners, where pipeline-kpis.perf.ts checks
-   * it; replace with their measured P95 per machine class when it is.
+   * warm runs in the same process, 10.0 to 15.7 ms). The factor of ten over
+   * the slowest cold run (718 ms) is a provisional heuristic with no source:
+   * it fails a run ten times costlier and passes a runner up to ten times
+   * slower than that machine. Replace it with the measured P95 of the hosted
+   * Linux and macOS runners, per machine class, where pipeline-kpis.perf.ts
+   * checks it, once measured there.
    */
   cpu_time_ms_max: 718,
   /**

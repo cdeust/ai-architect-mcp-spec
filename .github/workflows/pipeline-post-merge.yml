@@ -537,11 +537,27 @@ jobs:
 
 
 
+          # source: GitHub REST "List pull requests files": "Responses include a maximum of
+          # 3000 files."
+          PR_FILES_LISTED_AT_MOST = 3000
+
+
           def _pr_files(pr, repository, api):
-              """The paths a PR touches; a rename counts under both of its names."""
+              """The paths a PR touches; a rename counts under both of its names.
+
+              Held when the listing may be partial: GitHub lists 3000 files at most, and
+              a file beyond them (a gate workflow) would go unseen. The listing must hold
+              exactly the PR's `changed_files`, fewer than that bound.
+              """
               files = set()
+              rows = 0
               for row in api.records(f"/repos/{repository}/pulls/{pr['number']}/files"):
+                  rows += 1
                   files |= {row.get("filename"), row.get("previous_filename")} - {None}
+              require(
+                  rows < PR_FILES_LISTED_AT_MOST and rows == pr.get("changed_files"),
+                  "merge held: GitHub lists the PR's files only in part, and the owner merges it by hand",
+              )
               return files
 
 
@@ -549,7 +565,8 @@ jobs:
               """The paths of `files` that change what judges a pull request, in order.
 
               A pull request runs its own gate workflows (.github/workflows/gate*.yml) and
-              its own .github/gate/, and pnpm-workspace.yaml says which dependencies build:
+              its own .github/gate/; pnpm-workspace.yaml says which dependencies build, and
+              an .npmrc (at the root or below) sets how the install lays them out:
               a green gate of such a pull request is the gate it wrote. Its own
               claude-review.yml runs its review, with the review's secret. The owner merges
               it by hand (CONTRIBUTING.md, "Continuous integration").
@@ -561,6 +578,8 @@ jobs:
                   or name.startswith(".github/gate/")
                   or name == ".github/workflows/claude-review.yml"
                   or name == "pnpm-workspace.yaml"
+                  or name == ".npmrc"
+                  or name.endswith("/.npmrc")
               )
 
 

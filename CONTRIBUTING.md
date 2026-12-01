@@ -280,7 +280,8 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   that is the pull request that brings them (#419), which the owner merges
   by hand. Any other first parent with no hosted gate fails the job, and
   the gate refuses a commit that removes them. The gate is written out
-  before the install, and every install runs with `--ignore-scripts
+  before the install, made read-only and given to root (`sudo chown`), and
+  every install runs with `--ignore-scripts
   --ignore-pnpmfile`: pnpm 10.34.9 runs the repository's own postinstall
   scripts otherwise, outside the sandbox, even when `onlyBuiltDependencies`
   lists another package. better-sqlite3, whose native binding
@@ -369,8 +370,11 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   differs from main's), a pull request from a fork, a Dependabot update that
   is not low-risk, and a pull request that changes what judges it: the
   gate workflows (`.github/workflows/gate*.yml`), `.github/gate/`,
-  `claude-review.yml` or `pnpm-workspace.yaml`, which the resolver holds
-  with "the PR changes what judges it, and the owner merges it by hand", and
+  `claude-review.yml`, `pnpm-workspace.yaml` or an `.npmrc` (at the root or
+  below, which sets how the install lays packages out), which the resolver
+  holds with "the PR changes what judges it, and the owner merges it by
+  hand"; one whose file listing may be partial (GitHub lists 3000 files at
+  most; the listing must hold exactly the PR's `changed_files`); and
   one the gate refuses for a change to `onlyBuiltDependencies`, to the
   lockfile entries of a dependency it lists (a Dependabot update of
   better-sqlite3 included) or to the hosted lanes. No agent merges. The

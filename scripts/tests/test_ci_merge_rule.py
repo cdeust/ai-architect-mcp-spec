@@ -106,6 +106,7 @@ class FakeGitHub:
             "user": {"login": "cdeust", "type": "User"},
             "head": {"sha": HEAD, "repo": {"full_name": REPO}},
             "base": {"ref": "main", "repo": {"full_name": REPO}},
+            "changed_files": len(files),
         }
         self.files = list(files)
         self.writes = []
@@ -185,9 +186,32 @@ class MergeRuleTests(unittest.TestCase):
                                        "merge held: the PR changes what judges it, and the owner merges it by hand: ")
                 self.assertTrue(message.endswith(named), message)
 
+    def test_an_npmrc_anywhere_is_held_for_the_owner_s_hand(self):
+        # Review L2 of #419: the install reads the PR's .npmrc (modules-dir, virtual-store-dir).
+        for files in ((".npmrc",), ("packages/core/.npmrc",)):
+            with self.subTest(files=files):
+                message, _ = self.held(FakeGitHub(comments=[comment("approve")], files=files),
+                                       "merge held: the PR changes what judges it")
+                self.assertTrue(message.endswith(files[0]), message)
+
+    def test_a_listing_that_may_be_partial_is_held(self):
+        # Review L1 of #419: GitHub lists 3000 files at most; a gate workflow beyond them would go unseen.
+        many = [f"docs/f{i}.md" for i in range(3000)]
+        api = FakeGitHub(comments=[comment("approve")], files=many)
+        self.held(api, "merge held: GitHub lists the PR's files only in part, and the owner merges it by hand")
+        api = FakeGitHub(comments=[comment("approve")], files=many[:2999])
+        self.resolve(api)
+        self.assertEqual(len(api.writes), 1)
+        for listed, declared in ((1, 2), (2, 1), (1, None)):
+            with self.subTest(listed=listed, declared=declared):
+                api = FakeGitHub(comments=[comment("approve")], files=many[:listed])
+                api.pr["changed_files"] = declared
+                self.held(api, "merge held: GitHub lists the PR's files only in part")
+
     def test_a_pr_that_does_not_touch_what_judges_it_merges_on_its_review(self):
         for files in ((".github/workflows/pipeline.yml",), (".github/workflows/agate.yml",),
-                      ("docs/gate.yml",), ("scripts/gate/gate-lib.mjs",), ("packages/x/pnpm-workspace.yaml",)):
+                      ("docs/gate.yml",), ("scripts/gate/gate-lib.mjs",), ("packages/x/pnpm-workspace.yaml",),
+                      ("docs/npmrc.md",), ("x.npmrc",)):
             with self.subTest(files=files):
                 api = FakeGitHub(comments=[comment("approve")], files=files)
                 self.resolve(api)
@@ -324,7 +348,9 @@ class RequiredChecksTests(unittest.TestCase):
             self.assertNotIn("strategy", jobs[key])
             runs = [step.get("run", "") for step in jobs[key]["steps"]]
             self.assertIn('git update-ref "$GATE_BASE" HEAD^1', runs)
-            self.assertIn('.github/gate/judge.sh "$GATE_JUDGE_DIR"', runs)
+            self.assertIn('.github/gate/judge.sh "$GATE_JUDGE_DIR"\n'
+                          '# Read-only, and the root\'s: nothing the job runs later as its user rewrites the gate that judges.\n'
+                          'sudo chown -R root "$GATE_JUDGE_DIR"\n', runs)
             self.assertEqual(jobs[key]["env"]["GATE_JUDGE"], "1")
             self.assertNotIn("pnpm gate", "\n".join(runs))
         macos = [step.get("run", "") for step in jobs["gate-macos"]["steps"]]

@@ -97,7 +97,10 @@ jobs:
 
       - name: Write out the gate that judges
         working-directory: ${{ env.GATE_WORK }}
-        run: .github/gate/judge.sh "$GATE_JUDGE_DIR"
+        run: |
+          .github/gate/judge.sh "$GATE_JUDGE_DIR"
+          # Read-only, and the root's: nothing the job runs later as its user rewrites the gate that judges.
+          sudo chown -R root "$GATE_JUDGE_DIR"
 
       # The plan is one line: {"checks":[names],"lanes":[1..n]}. Its shape is checked before a matrix reads it.
       - name: Plan the checks and the mutation lanes
@@ -162,7 +165,10 @@ jobs:
 
       - name: Write out the gate that judges
         working-directory: ${{ env.GATE_WORK }}
-        run: .github/gate/judge.sh "$GATE_JUDGE_DIR"
+        run: |
+          .github/gate/judge.sh "$GATE_JUDGE_DIR"
+          # Read-only, and the root's: nothing the job runs later as its user rewrites the gate that judges.
+          sudo chown -R root "$GATE_JUDGE_DIR"
 
       # No script and no pnpmfile runs at the install, which is outside the sandbox: pnpm 10.34.9 runs the
       # repository's own root and package postinstall scripts even when onlyBuiltDependencies lists another package
@@ -252,7 +258,10 @@ jobs:
 
       - name: Write out the gate that judges
         working-directory: ${{ env.GATE_WORK }}
-        run: .github/gate/judge.sh "$GATE_JUDGE_DIR"
+        run: |
+          .github/gate/judge.sh "$GATE_JUDGE_DIR"
+          # Read-only, and the root's: nothing the job runs later as its user rewrites the gate that judges.
+          sudo chown -R root "$GATE_JUDGE_DIR"
 
       # Every receipt of this run, each artifact's files under the one directory, so the layout is the same for one
       # artifact or many: <receipts>/gate-check-<name>/ and <receipts>/gate-lane-<n>/.
@@ -321,7 +330,10 @@ jobs:
 
       - name: Write out the gate that judges
         working-directory: ${{ env.GATE_WORK }}
-        run: .github/gate/judge.sh "$GATE_JUDGE_DIR"
+        run: |
+          .github/gate/judge.sh "$GATE_JUDGE_DIR"
+          # Read-only, and the root's: nothing the job runs later as its user rewrites the gate that judges.
+          sudo chown -R root "$GATE_JUDGE_DIR"
 
       # No script and no pnpmfile at the install, as in gate-linux-check; the check `native` builds better-sqlite3.
       - name: Install (lockfile)

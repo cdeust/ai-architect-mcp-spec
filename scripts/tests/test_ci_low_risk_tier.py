@@ -49,6 +49,8 @@ def pull(login="dependabot[bot]", kind="Bot"):
         "title": "deps: bump x",
         "labels": [],
         "user": {"login": login, "type": kind},
+        # GitHub's count of the PR's files; the resolver holds a listing that differs from it.
+        "changed_files": 1,
     }
 
 
@@ -77,7 +79,7 @@ class FakeApi:
 class LowRiskTierTests(unittest.TestCase):
     def low(self, commits=None, files=("pnpm-lock.yaml",), pr=None):
         api = FakeApi([commit()] if commits is None else commits, files)
-        return resolver()["_is_low_risk"](pr or pull(), REPO, api)
+        return resolver()["_is_low_risk"]({**(pr or pull()), "changed_files": len(files)}, REPO, api)
 
     def test_a_dependabot_patch_of_the_lock_is_low_risk(self):
         self.assertTrue(self.low())

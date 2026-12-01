@@ -66,7 +66,7 @@ class ResolverReadsCiJsonTests(unittest.TestCase):
 
     def low(self, listed, files):
         api = FakeApi({"low_risk_files": listed}, files)
-        return self.ns["_is_low_risk"](self.pr, REPO, api)
+        return self.ns["_is_low_risk"]({**self.pr, "changed_files": len(files)}, REPO, api)
 
     def test_the_names_come_from_the_default_branch_ci_json(self):
         api = FakeApi({"low_risk_files": ["Cargo.lock"]})
