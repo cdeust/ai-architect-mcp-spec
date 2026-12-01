@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Security
+
+- cross-spawn 7.0.6, reached through `@modelcontextprotocol/sdk` (packages/ecosystem-adapters), is raised to 7.1.2 by an override in `pnpm-workspace.yaml`: GHSA-ghv9-86vm-4v8m (critical, published 2026-12-01; command injection on Windows when a batch file is spawned; first patched release 7.1.0) failed `pnpm audit --prod --audit-level high`, the `unit` command of ci.json. The bundle `mcp-server/index.js` is rebuilt with it.
+
 ### Changed
 
 - `gate-linux` runs in parallel, as architect-os's (owner request 2026-12-01). `gate-linux-plan` derives `{"checks","lanes"}` from the commit; one `gate-linux-check-<name>` job per check of `delivery-gate.json` and one `gate-linux-lane-<n>` per lane of the changed production files (`.github/workflows/gate-lane.yml`, Stryker on the lane's files; one lane per file up to `hosted.maxLanes`, 15; one lane with no file when there are none) run at the same time, each after the checks of `hosted.before` (`build`, whose `dist/` the others resolve) in its own copy, and leave receipts bound to the head and the base; the judge `gate-linux` requires every producer's success, derives the plan again, refuses an announced plan or a receipt that is not the one of its own plan, and judges the merged reports on the changed lines (`hostedPlan`, `runCheck`, `runLane`, `collectHosted` and `planLanes` in `scripts/gate/gate-lib.mjs`; commands `plan`, `check`, `lane`, `collect` of `gate.mjs`). `gate-macos` stays one job. The required checks stay `gate-linux` and `gate-macos`. `pnpm gate` runs as before (its `runGate` test is unchanged). Tests: `scripts/gate/gate.test.mjs`, `scripts/tests/test_ci_gate_lanes.py`.
