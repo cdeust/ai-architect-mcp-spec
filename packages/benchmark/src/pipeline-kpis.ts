@@ -7,9 +7,18 @@
  *
  * KPIs surfaced:
  *   - iteration_count:        host-visible step() calls per full run
- *   - wall_time_ms:           elapsed time for the run (canned-only; production
- *                             wall time is dominated by LLM latency, not the
- *                             reducer; treat this as a code-layer cost gate)
+ *   - wall_time_ms:           elapsed time for the run: the latency KPI
+ *                             (canned-only; production wall time is dominated
+ *                             by LLM latency, not the reducer). It counts the
+ *                             wait for a core, so it is judged only on a
+ *                             controlled, otherwise idle machine of a known
+ *                             class (docs/PHASE_4_PLAN.md, "Per-machine-class
+ *                             wall_time_ms gate"), never by a test on a shared
+ *                             runner.
+ *   - cpu_time_ms:            CPU time the process ran during the run (user +
+ *                             system, process.cpuUsage): the code-layer cost
+ *                             KPI. The wait for a core does not count, so it is
+ *                             judged on shared runners (pipeline-kpis.perf.ts).
  *   - section_pass_rate:      passed sections / planned sections (DERIVED;
  *                             redundant with section_fail_count + planned)
  *   - section_fail_count:     absolute failed sections (catches silent drift)
@@ -30,6 +39,12 @@
  */
 
 import { performance } from "node:perf_hooks";
+
+/** CPU time this process has run, user and system, in ms (process.cpuUsage). */
+export function cpuMillis(): number {
+  const { user, system } = process.cpuUsage();
+  return (user + system) / 1000;
+}
 import {
   makeCannedDispatcher,
   newPipelineState,
@@ -64,6 +79,7 @@ export interface PipelineKpis {
   readonly current_step: PipelineState["current_step"];
   readonly iteration_count: number;
   readonly wall_time_ms: number;
+  readonly cpu_time_ms: number;
   readonly section_pass_rate: number;
   readonly section_fail_count: number;
   readonly section_fail_ids: ReadonlyArray<SectionType>;
@@ -120,9 +136,11 @@ export function measurePipeline(input: PipelineKpiInput): PipelineKpis {
     codebase_path: input.codebase_path,
   });
 
+  const c0 = cpuMillis();
   const t0 = performance.now();
   const loop = runPipelineLoop(seed, dispatch, cap);
   const wall_time_ms = performance.now() - t0;
+  const cpu_time_ms = cpuMillis() - c0;
 
   const sectionKpis = extractSectionKpis(loop.state);
   const summaryKpis = parseSummaryKpis(loop.lastOutput?.action);
@@ -146,6 +164,7 @@ export function measurePipeline(input: PipelineKpiInput): PipelineKpis {
     loop,
     cap,
     wall_time_ms,
+    cpu_time_ms,
     sectionKpis,
     summaryKpis,
     structural_error_count,
@@ -158,6 +177,7 @@ interface KpiAssemblyInput {
   readonly loop: LoopOutcome;
   readonly cap: number;
   readonly wall_time_ms: number;
+  readonly cpu_time_ms: number;
   readonly sectionKpis: ReturnType<typeof extractSectionKpis>;
   readonly summaryKpis: ReturnType<typeof parseSummaryKpis>;
   readonly structural_error_count: number;
@@ -176,6 +196,7 @@ function buildKpis(args: KpiAssemblyInput): PipelineKpis {
     loop,
     cap,
     wall_time_ms,
+    cpu_time_ms,
     sectionKpis,
     summaryKpis,
     structural_error_count,
@@ -192,6 +213,7 @@ function buildKpis(args: KpiAssemblyInput): PipelineKpis {
     // (which the new code reports as a distinct exit reason).
     iteration_count: loop.safety_cap_hit ? cap : loop.iterations,
     wall_time_ms,
+    cpu_time_ms,
     section_pass_rate: sectionKpis.pass_rate,
     section_fail_count: sectionKpis.fail_count,
     section_fail_ids: sectionKpis.fail_ids,
@@ -368,6 +390,17 @@ export const KPI_GATES = {
    */
   wall_time_ms_max: 500,
   /**
+   * source: measured 2026-12-01 on an Apple M4 (macOS, Node 26.11.1), the
+   * trial+codebase canned run of pipeline-kpis.perf.ts, one run per cold
+   * process, 10 processes: 51.7 to 71.8 ms of CPU time (median 64.8; nine
+   * warm runs in the same process, 10.0 to 15.7 ms). The gate is ten times
+   * the slowest cold run, 718 ms: a run ten times costlier fails, and a
+   * runner up to ten times slower than that machine passes. Not yet measured
+   * on the hosted Linux and macOS runners, where pipeline-kpis.perf.ts checks
+   * it; replace with their measured P95 per machine class when it is.
+   */
+  cpu_time_ms_max: 718,
+  /**
    * source: provisional heuristic. Smoke baseline (canned content) shows 5
    * specific sections fail because canned drafts cannot satisfy stricter
    * validators. Gate is set at the baseline so any *increase* surfaces; the
@@ -466,6 +499,7 @@ export function evaluateGates(
   }> = [
     { metric: "iteration_count_max", actual: kpis.iteration_count, enabled: true },
     { metric: "wall_time_ms_max", actual: kpis.wall_time_ms, enabled: true },
+    { metric: "cpu_time_ms_max", actual: kpis.cpu_time_ms, enabled: true },
     { metric: "section_fail_count_max", actual: kpis.section_fail_count, enabled: true },
     { metric: "distribution_pass_rate_max", actual: kpis.distribution_pass_rate, enabled: !is_canned_dispatcher },
     { metric: "error_count_max", actual: kpis.error_count, enabled: true },

@@ -1,7 +1,8 @@
 /**
  * Growth assertion for the symbol-existence resolution (PR #174 review
- * r4501819785). Timing-sensitive, so it runs alone under `pnpm test:perf`;
- * see `regex-hardening.perf.ts` for why timing stays out of `pnpm test`.
+ * r4501819785). It measures algorithmic growth in the process's CPU time
+ * (cpu-clock.ts), not latency, and runs alone under `pnpm test:perf`; see
+ * `regex-hardening.perf.ts` for why timing stays out of `pnpm test`.
  *
  * Worst case for a per-bucket scan: every graph entry shares the reference's
  * last segment, and every reference is unresolved, so doubling both the graph
@@ -90,7 +91,7 @@ describe("checkSymbolExistence — resolution growth", () => {
     expect(normalizationRatio(250, 500)).toBeLessThan(QUADRATIC_GROWTH_CEILING);
   });
 
-  it("doubling a shared-last-segment graph and the references does not quadruple the time", () => {
+  it("doubling a shared-last-segment graph and the references does not quadruple the CPU time", () => {
     // The workload must exercise resolution, not collapse to nothing.
     const [prd, graph] = workload(2_000);
     expect(checkSymbolExistence(prd, graph).unresolvedSymbols).toHaveLength(2_000);

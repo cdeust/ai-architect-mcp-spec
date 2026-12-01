@@ -342,9 +342,9 @@ describe("runner end-to-end + reproducibility — D3.6", () => {
 
   it("re-run with the same seed produces byte-identical KPI series + gate values (reproducibility pin)", () => {
     // Two runs against fresh output dirs — identical seed, identical inputs.
-    // The wall_time_ms field is excluded from the byte-equality check
-    // because performance.now() jitter is the natural variance source for
-    // the wall-time gate. Every other KPI (and therefore every other gate's
+    // The wall_time_ms and cpu_time_ms fields are excluded from the
+    // byte-equality check: both are measured times, whose jitter is the
+    // natural variance source for their gates. Every other KPI (and therefore every other gate's
     // calibrated value) MUST be identical. The seed pin is on the
     // determinism of run-id permutation + the canned dispatcher.
     const dirA = freshTmpDir();
@@ -369,13 +369,13 @@ describe("runner end-to-end + reproducibility — D3.6", () => {
       codebasePath: "/tmp/test",
       inMemoryOnly: false,
     });
-    // For every gate other than wall_time_ms_max, the calibrated value
-    // must match exactly across runs.
+    // For every gate other than the two measured times, the calibrated
+    // value must match exactly across runs.
     for (let i = 0; i < a.gateCalibration.gates.length; i++) {
       const ga = a.gateCalibration.gates[i];
       const gb = b.gateCalibration.gates[i];
       expect(ga.gate_name).toBe(gb.gate_name);
-      if (ga.gate_name === "wall_time_ms_max") continue;
+      if (ga.gate_name === "wall_time_ms_max" || ga.gate_name === "cpu_time_ms_max") continue;
       expect(ga.calibrated).toBe(gb.calibrated);
       expect(ga.k_observed).toBe(gb.k_observed);
     }

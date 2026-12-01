@@ -1195,6 +1195,21 @@ For a P95-type gate with binomial false-positive rate α=0.05:
   bucket; before calibration, callers MUST keep using
   `KPI_GATES.wall_time_ms_max` so behaviour is unchanged.
 
+**Latency and cost are two KPIs (2026-12-01).** `wall_time_ms` is the
+latency KPI: elapsed time, which on a shared runner also counts the wait for
+a core. It is judged against `wall_time_ms_max` only where that wait is
+controlled: a calibration run (`calibrate-gates`) on an otherwise idle
+machine whose class `detectMachineClass()` names, as above. No test on a
+shared runner asserts it; `pipeline-kpis.perf.ts` says so, and a pass of that
+test proves nothing about latency. `cpu_time_ms` is the code-layer cost KPI:
+the CPU time the process ran during the run (`process.cpuUsage`, user +
+system), which the wait does not change. It is judged on the shared hosted
+runners by `pipeline-kpis.perf.ts` against `cpu_time_ms_max`, 718 ms: ten
+times the slowest of 10 cold-process runs measured on an Apple M4 (51.7 to
+71.8 ms, median 64.8; source comment in `pipeline-kpis.ts`). It is calibrated
+like the other numeric gates (p95), and replaced by the measured P95 per
+machine class of the hosted runners once measured there.
+
 **Synthetic +20% regression test.**
 - POSITIVE arm: take canned baseline; apply synthetic +20% perturbation to
   one KPI at a time (`wall_time_ms`, `iteration_count`,

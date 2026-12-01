@@ -1,45 +1,42 @@
 /**
- * Cost gate of the canned pipeline run, measured alone, in CPU time.
+ * Code-layer cost of the canned pipeline run, measured alone, in CPU time.
  *
- * `wall_time_ms` is elapsed time: inside the parallel `pnpm test` run it
- * measured the scheduler (39 to 67 ms in an idle process, up to 932 ms with
- * 12 busy loops on 4 cores, against a 500 ms gate; measured 2026-11-11, 10
- * and 30 cold processes), and on a shared hosted runner the wait for a core
- * still lands in it. The gate is a code-layer cost gate (pipeline-kpis.ts,
- * KPI_GATES.wall_time_ms_max: "treat this as a code-layer cost gate"), so
- * this file holds the run to it in the CPU time the process ran during the
- * run (process.cpuUsage, user and system), which the wait does not count:
- * the same 500 ms bound, with its source, on a measure the load does not
- * move. It runs under `pnpm test:perf` (one worker, no file parallelism; see
- * vitest.perf.config.ts), and `pipeline-kpis.test.ts` judges every other
- * KPI of the same run. The wall time is still measured and reported by
- * measurePipeline; it is not asserted here.
+ * Two KPIs come out of the same run (pipeline-kpis.ts):
+ *
+ *   - cpu_time_ms, the CPU time the process ran during the run (user and
+ *     system, process.cpuUsage): the cost of the code. The wait for a core is
+ *     not in it, so it is judged here, on the shared hosted runners, against
+ *     its own gate, KPI_GATES.cpu_time_ms_max, whose source is its measured
+ *     baseline on this run.
+ *   - wall_time_ms, the elapsed time: the latency KPI. On a shared runner the
+ *     wait for a core lands in it (39 to 67 ms in an idle process, up to 932
+ *     ms with 12 busy loops on 4 cores, against its 500 ms gate; measured
+ *     2026-11-11), so it is NOT asserted here and this test proves nothing
+ *     about latency. It is judged only on a controlled, otherwise idle
+ *     machine of a known class, by the per-machine-class calibration run
+ *     (docs/PHASE_4_PLAN.md, "Per-machine-class wall_time_ms gate").
+ *
+ * It runs under `pnpm test:perf` (one worker, no file parallelism; see
+ * vitest.perf.config.ts), and `pipeline-kpis.test.ts` judges the gates'
+ * logic on fixed values.
  */
 
 import { describe, expect, it } from "vitest";
 import { KPI_GATES, evaluateGates, measurePipeline } from "../pipeline-kpis.js";
 
-/** CPU time of this process, user and system, in ms (packages/validation/src/__tests__/cpu-clock.ts). */
-function cpuMillis(): number {
-  const { user, system } = process.cpuUsage();
-  return (user + system) / 1000;
-}
-
-describe("pipeline KPIs: code-layer cost", () => {
-  it("the trial+codebase canned run meets every gate, its cost in CPU time included", () => {
-    const started = cpuMillis();
+describe("pipeline KPIs: code-layer cost in CPU time", () => {
+  it("the trial+codebase canned run meets the CPU-time gate and every gate but latency", () => {
     const kpis = measurePipeline({
-      run_id: "kpi_trial_codebase_wall_time",
+      run_id: "kpi_trial_codebase_cpu_time",
       feature_description: "build a feature for OAuth login",
       codebase_path: "/tmp/benchmark",
     });
-    const cpu_ms = cpuMillis() - started;
 
     expect(kpis.final_action_kind).toBe("done");
-    expect(cpu_ms).toBeGreaterThan(0);
-    expect(cpu_ms).toBeLessThan(KPI_GATES.wall_time_ms_max);
-    const gates = evaluateGates({ ...kpis, wall_time_ms: cpu_ms }, true);
-    expect(gates.violations).toEqual([]);
-    expect(gates.passed).toBe(true);
+    expect(kpis.cpu_time_ms).toBeGreaterThan(0);
+    expect(kpis.cpu_time_ms).toBeLessThanOrEqual(KPI_GATES.cpu_time_ms_max);
+    // Every gate but wall_time_ms_max, the latency gate this runner cannot judge.
+    const gates = evaluateGates(kpis, true);
+    expect(gates.violations.filter((violation) => violation.metric !== "wall_time_ms_max")).toEqual([]);
   });
 });

@@ -77,6 +77,7 @@ export const PRODUCTION_OUTPUT_BASENAME = "gate-calibration-K100-production.json
 const GATE_ESTIMAND: Readonly<Record<string, "p95" | "xmr_3sigma_ucl">> = {
   iteration_count_max: "p95",
   wall_time_ms_max: "p95",
+  cpu_time_ms_max: "p95",
   section_fail_count_max: "p95",
   error_count_max: "p95",
   mean_section_attempts_max: "p95",
@@ -88,6 +89,7 @@ const GATE_EXTRACTORS: Readonly<
 > = {
   iteration_count_max: (k) => k.iteration_count,
   wall_time_ms_max: (k) => k.wall_time_ms,
+  cpu_time_ms_max: (k) => k.cpu_time_ms,
   section_fail_count_max: (k) => k.section_fail_count,
   error_count_max: (k) => k.error_count,
   mean_section_attempts_max: (k) => k.mean_section_attempts,

@@ -3,12 +3,15 @@
  *
  * SEPARATE FILE, AND RUN SEPARATELY — that is the point of it.
  *
- * These assert that doubling the input does not quadruple the time, which is
- * the honest way to pin "no quadratic pattern was reintroduced": a wall-clock
- * budget ("under N ms") is a flake generator on a shared runner, a growth
- * ratio is not.
+ * These assert that doubling the input does not quadruple the CPU time the
+ * process spends on it, which is the honest way to pin "no quadratic pattern
+ * was reintroduced": a budget ("under N ms") is a flake generator on a shared
+ * runner, a growth ratio is not. They measure algorithmic growth, never
+ * latency: each sample is the process's CPU time (cpu-clock.ts), not the
+ * wall clock, since 2026-12-01 (gate-macos, run 46556596148, read 3.08 and
+ * 3.14 against the 3.0 ceiling on linear workloads with the wall clock).
  *
- * But a growth ratio is still a wall-clock measurement, and while the vitest
+ * Before that, a growth ratio was a wall-clock measurement, and while the vitest
  * workspace runs ~97 files in parallel it is measuring the scheduler as much as
  * the code. That showed: with the assertions inside the parallel suite, the
  * `typeStartPattern` case failed roughly one full-suite run in six — on an
@@ -93,7 +96,7 @@ function growthRatio(run: (input: string) => void, small: string, large: string,
 }
 
 /**
- * Assert that doubling the input length does not multiply the time by ~4.
+ * Assert that doubling the input length does not multiply the CPU time by ~4.
  *
  * A quadratic pattern lands near 4.0. What these cases measure is NOT a single
  * pattern, though — `validateSection` runs 44 rules over the input, so the
