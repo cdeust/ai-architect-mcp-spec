@@ -28,6 +28,7 @@
  */
 
 import { describe, expect, it } from "vitest";
+import { cpuMillis } from "./cpu-clock.js";
 import { validateSection } from "../index.js";
 import { checkProseSPTotal, checkSPArithmetic } from "../hard-output-rules/rules/sp-rules.js";
 import { checkDocumentDependencyTargetsDefined } from "../hard-output-rules/rules/dependency-target-rules.js";
@@ -79,13 +80,13 @@ function growthRatio(run: (input: string) => void, small: string, large: string,
   let fastestLarge = Infinity;
 
   for (let i = 0; i < pairs; i++) {
-    const startedSmall = performance.now();
+    const startedSmall = cpuMillis();
     run(small);
-    fastestSmall = Math.min(fastestSmall, performance.now() - startedSmall);
+    fastestSmall = Math.min(fastestSmall, cpuMillis() - startedSmall);
 
-    const startedLarge = performance.now();
+    const startedLarge = cpuMillis();
     run(large);
-    fastestLarge = Math.min(fastestLarge, performance.now() - startedLarge);
+    fastestLarge = Math.min(fastestLarge, cpuMillis() - startedLarge);
   }
 
   return fastestLarge / Math.max(fastestSmall, MIN_SAMPLE_MS);
