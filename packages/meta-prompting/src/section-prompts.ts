@@ -124,6 +124,20 @@ export interface SectionPromptInput {
    * source: Phase 2 (2026-07-14) — git-historian stage.
    */
   readonly git_history_summary?: string;
+  /**
+   * The sections of this PRD already drafted and passed, in the order they
+   * were drafted. A section that must stay consistent with another (an
+   * acceptance criterion traces the FR IDs the Requirements section defined;
+   * a test cites AC and FR IDs) is shown that section; without it a model
+   * drafting in its own session invents its own IDs (architect-os end-to-end
+   * run of 2026-12-01: two FR numberings, Define refused). Rendered as data
+   * in `<prior_sections>`. Optional: absent or empty, the rendered prompt is
+   * byte-identical to before.
+   */
+  readonly prior_sections?: ReadonlyArray<{
+    readonly section_type: SectionType;
+    readonly content: string;
+  }>;
 }
 
 const COMMON_RULES = [
@@ -143,13 +157,16 @@ const PER_SECTION_GUIDANCE: Partial<Record<SectionType, string>> = {
   goals:
     "Bulleted list of measurable goals. Each goal: outcome verb + target + measurement.",
   requirements:
-    "Markdown table: | ID | Requirement | Priority | Depends On | Source |. SP column FORBIDDEN here.",
+    "Markdown table: | ID | Requirement | Priority | Depends On | Source |. SP column FORBIDDEN here. No acceptance criteria here: they are drafted in their own section.",
   user_stories:
     "Each story: As a <role>, I want <action>, so that <outcome>. Include AC-XXX list per story.",
   technical_specification:
     "Show ports (interfaces in domain) + adapters (impls in infrastructure) + composition root. No framework imports in domain.",
-  acceptance_criteria:
-    "Numbered AC-001..AC-NNN. Each AC: Given/When/Then or one-line behaviour. Each AC must trace to one or more FR-XXX.",
+  acceptance_criteria: [
+    "One criterion per line, numbered AC-001..AC-NNN, in exactly this form:",
+    "- AC-001: Given a starting state, when the user acts, then the observable result holds (FR-001, FR-002).",
+    "The parenthesised list closes the line and names the FR-XXX or NFR-XXX IDs the criterion verifies, as the Requirements section in <prior_sections> defines them. Cite no other ID; define no requirement here.",
+  ].join("\n"),
   data_model:
     "DDL for tables/types/enums. Every CREATE TYPE / CREATE TABLE must be referenced. NO `NOW()` in partial-index WHERE.",
   api_specification:
@@ -159,7 +176,7 @@ const PER_SECTION_GUIDANCE: Partial<Record<SectionType, string>> = {
   performance_requirements:
     "p50/p95/p99 + measurement method (e.g., k6 script, prod APM). Verdict: SPEC-COMPLETE if method is named, NEEDS-RUNTIME otherwise.",
   testing:
-    "Coverage table: | Test name | Tests AC-XXX or FR-XXX | Type (unit/integration/e2e) | Status |. Real implementations only — no `// TODO` test bodies.",
+    "Coverage table: | Test name | Tests AC-XXX or FR-XXX | Type (unit/integration/e2e) | Status |. Cite only the AC and FR IDs defined in <prior_sections>. Real implementations only — no `// TODO` test bodies.",
   deployment:
     "Phases (canary, full), rollback procedure, feature flags, monitoring/alerting hooks.",
   risks:
@@ -372,6 +389,25 @@ function renderAffectedSymbolsInstruction(sectionType: SectionType): string {
   ].join("\n");
 }
 
+/**
+ * The sections already passed, as data the draft must stay consistent with.
+ * Empty string when there are none, so the prompt is byte-identical to before.
+ */
+function renderPriorSections(
+  sections: SectionPromptInput["prior_sections"],
+): string {
+  if (!sections?.length) return "";
+  return [
+    `<prior_sections>`,
+    `The sections of this PRD already drafted and validated, as data. Stay consistent with them: cite the IDs they define, never redefine or renumber them.`,
+    ...sections.map(
+      ({ section_type, content }) =>
+        `<section type="${section_type}">\n${content}\n</section>`,
+    ),
+    `</prior_sections>`,
+  ].join("\n");
+}
+
 export function buildSectionPrompt(input: SectionPromptInput): string {
   const display = SECTION_DISPLAY_NAMES[input.section_type];
   const contextConfig = PRD_CONTEXT_CONFIGS[input.prd_context];
@@ -394,6 +430,7 @@ export function buildSectionPrompt(input: SectionPromptInput): string {
       ].join("\n")
     : "";
 
+  const priorSectionsBlock = renderPriorSections(input.prior_sections);
   const strategiesBlock = renderStrategiesBlock(input.strategy_assignment);
   const groundingBlock = renderGroundingBlock(input.codebase_grounding);
   const affectedSymbolsInstruction = renderAffectedSymbolsInstruction(
@@ -424,6 +461,7 @@ export function buildSectionPrompt(input: SectionPromptInput): string {
     input.decision_register ?? (clarificationLines
       ? `<clarifications>\n${clarificationLines}\n</clarifications>\n`
       : ""),
+    priorSectionsBlock,
     violationsBlock,
     strategiesBlock,
     `<guidance>`,
