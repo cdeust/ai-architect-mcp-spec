@@ -8,10 +8,11 @@
  *   gate.mjs pre-push   the pre-push hook of git, for who installs it: refuse
  *                       a push of a commit whose tree has no passed verdict
  *   gate.mjs hook       the PreToolUse hook of Claude Code: refuse a forced
- *                       push, a merge by hand and a write through the API
- *                       (exit 2 blocks the call)
+ *                       push, a push outside git push, a merge by hand and a
+ *                       write through the API (exit 2 blocks the call)
  *   gate.mjs install    put the pre-push hook in the git directory (optional:
- *                       the hosted gate, gate.yml, is the gate of a push)
+ *                       the hosted gate, gate.yml, judges the head of every
+ *                       pull request)
  *   gate.mjs hash       print the hash of this gate (code, configuration,
  *                       profiles)
  *

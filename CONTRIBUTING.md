@@ -112,10 +112,12 @@ sent back rather than merged with a follow-up promise.
 Use [CI contract rule 10](docs/agent-guidance.md#ci-contract-for-agents-and-routines)
 for the draft pull request, batch pushes and the move to ready for review.
 
-The hosted gate (`gate.yml`, "Continuous integration" below) is the gate of
-every push (owner decision, 1 December 2026): nothing is required to pass on a
-machine before a push. `pnpm gate` runs the same gate on a machine, to diagnose a
-hosted failure. It runs the checks listed
+The hosted gate (`gate.yml`, "Continuous integration" below) judges the head
+of every pull request, and the resolver merges only the exact head it passed
+(owner decision, 1 December 2026): nothing is required to pass on a machine
+before a push, except the replay of rule 9 of the CI contract for a change of
+the `ci.json` validator. `pnpm gate` runs the same gate on a machine, as a
+tool. It runs the checks listed
 in `delivery-gate.json` (build, which also bundles and fails when the committed
 `dist` or `mcp-server/index.js` differ from a clean rebuild, including files no longer emitted by the compiler
 (`scripts/check-dist-in-sync.mjs --rebuild`), the unit suite with coverage,
@@ -172,10 +174,12 @@ Three layers, and what each one holds against:
   git directory a hook that refuses a push whose tip has no passed verdict of
   the gate of the base revision (`base` in `delivery-gate.json`), read from
   git, never from a checkout. Nothing requires it: the hosted gate judges
-  every pushed head.
+  the head of every pull request.
 - **The guard of the session.** The `PreToolUse` hook of
   `.claude/settings.json` refuses what the rules of `guard.refuse` name: a
-  forced push, a merge by hand, a write to the repository through the API;
+  forced push, a push outside `git push` (`send-pack`, `http-push`, whose
+  forced forms the first rule does not read), a merge by hand, a write to the
+  repository through the API;
   and the GitHub tools that send content from their input. It asks for no
   local verdict. `.claude/settings.json` is the one permission file of the
   repository.
@@ -185,9 +189,14 @@ What the gate does not hold against, and what does:
 - A session that writes a verdict file by hand, or moves the base revision,
   on purpose: the session can write what the gate writes. A command written
   to escape the guard's expressions: they are a list of known ways, not a
-  proof. A tool that pushes without running git's hooks. The hosted gate
-  is what holds there: it runs the gate of the first parent, mutation
-  testing included ("Continuous integration").
+  proof. The hosted gate is what holds there: it runs the gate of the first
+  parent, mutation testing included, on the head of every pull request, and
+  the resolver merges no other head ("Continuous integration").
+- A release tag (`v*.*.*`) pushed by a session on a commit no gate judged:
+  `release.yml` starts on the tag push, and no pre-push hook is required any
+  more to stop it on the machine. The `tag` job of the Pipeline is the one
+  writer of release tags; what makes it the only one is a rule of GitHub on
+  tags, which this repository does not hold yet.
 - The truth of the results: they come from the tree that is judged. A test
   suite that lies passes.
 - Dependencies that are not the ones of the lockfile: the copy takes
@@ -207,8 +216,8 @@ What the gate does not hold against, and what does:
   worktree when the main checkout has none; the hash of the gate does not
   cover it, so a change of its version is judged with the new one.
 - The guard of the session reads its rules from the checkout, and is off in
-  a checkout whose commit has no gate. Git's hook is not: it has its own
-  revision.
+  a checkout whose commit has no gate. Git's optional hook, where it is
+  installed, is not: it has its own revision.
 - The `ci-contract` check needs PyYAML where the Python of PATH finds it
   without the user's home (a system or Homebrew install): a user-site or
   virtual-environment install under the home is not readable in the sandbox.
@@ -223,9 +232,10 @@ What the gate does not hold against, and what does:
   quoted payload for the API), a push through an alias, and a command that
   follows a word of the shell's grammar (`then`, `do`, `{`, `!`) or a
   comment with an apostrophe. Its rules are a list of known ways, not a
-  proof; a push it does not see is still judged by git's hook, and
-  `--no-verify` written in one of those ways is stopped by nothing on the
-  machine.
+  proof: a forced push written in one of those ways is stopped by nothing on
+  the machine. What such a push sends to a pull request is judged by the
+  hosted gate before it can merge; the rewrite of a branch itself is not
+  undone by it.
 
 What the gate runs, what counts as production code, what an operation may
 reach and what the guard refuses are in `delivery-gate.json` and

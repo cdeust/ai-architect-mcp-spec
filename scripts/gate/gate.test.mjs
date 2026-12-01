@@ -639,7 +639,7 @@ describe("guardDecision", () => {
   const decide = (command) => guardDecision(bash(command), guard);
   const why = (index) => guard.refuse[index].why;
 
-  it("refuses a forced push, a merge by hand and a write through the API, with the reason of its rule", () => {
+  it("refuses a forced push, a merge by hand, a write through the API and a push outside git push, with the reason of its rule", () => {
     const cases = [
       ["git push --force origin x", 0],
       ["git -C . push --force-with-lease", 0],
@@ -658,13 +658,21 @@ describe("guardDecision", () => {
       ["gh api repos/o/r/pulls -f title=x -f head=y -f base=main", 3],
       ["gh api repos/o/r/merges --field base=main --field head=x", 3],
       ['curl -H "Authorization: Bearer $(gh auth token)" https://api.github.com/repos/o/r/git/refs', 4],
+      // The forced forms of git's plumbing, which the rule of git push does not read.
+      ["git send-pack --force git@github.com:o/r.git HEAD:refs/heads/x", 5],
+      ["git send-pack git@github.com:o/r.git +HEAD:refs/heads/x", 5],
+      ["git send-pack git@github.com:o/r.git :refs/heads/x", 5],
+      ["git send-pack --mirror git@github.com:o/r.git", 5],
+      ["git -C . http-push --force https://example.com/r.git/ HEAD:refs/heads/x", 5],
+      ["git send-pack git@github.com:o/r.git HEAD:refs/heads/x", 5],
     ];
     for (const [command, rule] of cases) {
       expect(decide(command), command).toEqual({ kind: "refuse", reason: why(rule) });
     }
-    expect(guard.refuse).toHaveLength(5);
+    expect(guard.refuse).toHaveLength(6);
     expect(why(0)).toContain("forced push");
     expect(why(1)).toContain("merges by hand");
+    expect(why(5)).toContain("outside git push");
   });
 
   it("does not read the text a command carries: a comment, a message or a script that names a refused command", () => {
@@ -1757,6 +1765,9 @@ describe.skipIf(process.env.STRYKER_MUTATOR_WORKER !== undefined)(".claude/setti
       "Bash(git push * --force*)",
       "Bash(git push -f*)",
       "Bash(git push * -f*)",
+      // Pushes outside git push, whose forced forms the rule of a forced push does not read.
+      "Bash(git send-pack*)",
+      "Bash(git http-push*)",
       "Read(./.env)",
       "Read(**/*.key)",
       ...CONFIG.guard.refusedTools,

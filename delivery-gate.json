@@ -102,6 +102,10 @@
       {
         "pattern": "${start}curl\\b.*\\s(?:https?://)?api\\.github\\.com(?:[/:\\s]|$)",
         "why": "the command reaches the GitHub API outside the tools the guard reads."
+      },
+      {
+        "pattern": "${git}\\s+(?:send-pack|http-push)\\b",
+        "why": "the command sends refs outside git push, where the refusal of a forced push does not read its forms (--force, +ref, :ref, --mirror, --all). Push with git push."
       }
     ],
     "refusedTools": [

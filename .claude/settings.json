@@ -17,6 +17,8 @@
       "Bash(git push -f*)",
       "Bash(git push * --force*)",
       "Bash(git push * -f*)",
+      "Bash(git send-pack*)",
+      "Bash(git http-push*)",
       "mcp__github__push_files",
       "mcp__github__create_or_update_file",
       "mcp__github__delete_file",

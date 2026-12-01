@@ -13,11 +13,11 @@
  *   - what a check executes (dependencies, build scripts, tests) is not
  *     trusted: it runs in a sandbox, on a copy of the committed tree, and
  *     can write that copy and nothing else, nor read the user's files;
- *   - a session that forgets the gate is stopped at the push, by git itself,
- *     and a commit that changes the gate is judged by the gate of the base
- *     revision, never by its own;
- *   - a session that forges a verdict on purpose is not stopped here: the
- *     hosted pipeline is what holds against it.
+ *   - a commit is judged by the gate of the base revision, never by its own;
+ *   - nothing on the machine requires a verdict before a push (owner decision,
+ *     1 December 2026): the hosted gate (gate.yml) judges the head of every
+ *     pull request, and the resolver merges no other head; git's pre-push
+ *     hook is an optional tool, and a forged verdict is not stopped here.
  */
 
 /** A refusal to run or to judge: configuration, repository state, sandbox. */
