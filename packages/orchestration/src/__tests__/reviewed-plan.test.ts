@@ -195,6 +195,8 @@ describe("attacks on the review evidence", () => {
     expect(result.action).toBeUndefined();
     expect(result.reasons).toEqual([PLAN_REVIEW_REFUSED]);
     expect(result.state.planning?.error).toBe(PLAN_REVIEW_REFUSED);
+    // The reason is what the host and the run notes read.
+    expect(PLAN_REVIEW_REFUSED).toBe("plan_review: valid independent review evidence is required for the drafted plan");
     expect(readReviewedPlan(result.state, define, "delivery")).toHaveProperty("error.code", "plan_review_required");
     // The refusal is final for these inputs: a correct reply afterwards does not reopen it.
     expect(run(result.state, reply(review.action, verdict, reviewReceipt)).reasons).toEqual([PLAN_REVIEW_REFUSED]);
@@ -400,6 +402,8 @@ describe("attacks on the review evidence", () => {
       expect(rejected.reasons).toEqual([PLAN_DRAFT_REFUSED]);
       expect(rejected.state.planning).toEqual({ ...draft.state.planning, error: PLAN_DRAFT_REFUSED });
     }
+    // The reason is what the host and the run notes read.
+    expect(PLAN_DRAFT_REFUSED).toBe("plan_review: the draft did not provide a complete proposal from the configured model");
   });
 
   it("does not read a reply to another batch, and reads one only for the dispatch the caller saved", () => {
