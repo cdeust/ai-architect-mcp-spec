@@ -2111,6 +2111,21 @@ describe("the producers and the judge of the hosted gate", () => {
       ]);
     });
 
+    it("runs first the checks hosted.before names, whichever place they have in the configuration", async () => {
+      const w = world();
+      expect(await runCheck({ ...config, hosted: { maxLanes: 2, before: ["unit"] } }, "build", w.ports)).toBe(0);
+      expect(w.calls).toEqual([
+        "status",
+        "prepare",
+        "prove loopback",
+        "prove offline",
+        "run[loopback] pnpm test /l/x",
+        "run[offline] pnpm build",
+        "write gate-check-build",
+        "dispose",
+      ]);
+    });
+
     it("runs a check to run first once, as its own, and proves a sandbox once", async () => {
       const w = world();
       expect(await runCheck(config, "build", w.ports)).toBe(0);
@@ -2297,11 +2312,14 @@ describe("the producers and the judge of the hosted gate", () => {
     });
 
     it("refuses a lane with files and no readable report, or one that reports a file outside its slice", () => {
-      for (const text of [null, "not json", "null", '{"files":null}', '{"files":[]}', '{"files":"x"}', "{}"]) {
+      for (const text of [null, "null", '{"files":null}', '{"files":[]}', '{"files":"x"}', "{}"]) {
         const w = world();
         w.producers["gate-lane-1"]["report.json"] = text;
         expect(() => collectHosted(config, PLAN, w.ports), String(text)).toThrow(new Refusal("lane 1 has no readable mutation report"));
       }
+      const broken = world();
+      broken.producers["gate-lane-2"]["report.json"] = "not json";
+      expect(() => collectHosted(config, PLAN, broken.ports)).toThrow(new Refusal("lane 2 has a mutation report that is not JSON"));
       const w = world();
       w.producers["gate-lane-2"]["report.json"] = JSON.stringify({ files: { "src/b.ts": { mutants: [] }, "src/a.ts": { mutants: [] }, "src/x.ts": { mutants: [] } } });
       expect(() => collectHosted(config, PLAN, w.ports)).toThrow(new Refusal("lane 2 reports files outside its slice: src/a.ts, src/x.ts"));

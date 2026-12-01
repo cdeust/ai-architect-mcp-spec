@@ -999,7 +999,7 @@ export function collectHosted(config, announced, ports) {
       if (text !== null) throw new Refusal(`lane ${lane.lane} has a report and no file to mutate`);
       continue;
     }
-    const reported = reportedFiles(text);
+    const reported = reportedFiles(text, lane.lane);
     if (reported === undefined) throw new Refusal(`lane ${lane.lane} has no readable mutation report`);
     const strays = Object.keys(reported).filter((file) => !lane.files.includes(file));
     if (strays.length > 0) throw new Refusal(`lane ${lane.lane} reports files outside its slice: ${strays.join(", ")}`);
@@ -1017,13 +1017,17 @@ export function collectHosted(config, announced, ports) {
   return 0;
 }
 
-/** The `files` of the text of a mutation report when it is an object; else undefined (no text, not JSON, no such object). */
-function reportedFiles(text) {
+/**
+ * The `files` of the text of lane `lane`'s mutation report when it is an
+ * object; else undefined (no text, no such object). A Refusal of its own
+ * when the text is not JSON.
+ */
+function reportedFiles(text, lane) {
   let report;
   try {
     report = JSON.parse(text);
   } catch {
-    return undefined;
+    throw new Refusal(`lane ${lane} has a mutation report that is not JSON`);
   }
   const files = report?.files;
   return files !== null && typeof files === "object" && !Array.isArray(files) ? files : undefined;
