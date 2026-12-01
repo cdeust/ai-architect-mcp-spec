@@ -79,14 +79,16 @@ export function dispatchVerify(
 }
 
 /**
- * The judge models of a planning run: its reviewer, and its panel reviewer
- * for the second judge of an architecture claim. Other runs keep `config`.
+ * The judge budget of a planning run: its reviewer, and its panel reviewer
+ * for the second judge of an architecture claim, as the judge models, and the
+ * operator's `verdict_cap` as the cap on verdicts. Other runs keep `config`.
  */
 export function planPanelBudget(state: PipelineState, config: VerifyBudgetConfig): VerifyBudgetConfig {
   const route = state.planning_request;
   if (!route) return config;
   const panel = route.panel_reviewer;
-  return { ...config, diversity_models: panel ? [route.reviewer.model, panel.model] : [route.reviewer.model] };
+  return { ...config, invocation_cap: route.verdict_cap,
+    diversity_models: panel ? [route.reviewer.model, panel.model] : [route.reviewer.model] };
 }
 
 /**

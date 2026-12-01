@@ -70,6 +70,16 @@ export const PlanningRequestSchema = z.strictObject({
   drafter: PlanModelSchema,
   reviewer: PlanModelSchema,
   panel_reviewer: PlanModelSchema.optional(),
+  /**
+   * How many judge verdicts the run's self-check may ask for, the operator's
+   * bound: a positive whole number, required, with no default. An automatic
+   * review judges every claim, so it never samples: more claims than this
+   * stop the run (review_budget_exceeded). Without it the run had the
+   * pipeline's default of 20, which no host could change, and a correct
+   * Define of a small feature already has 30 claims (architect-os
+   * end-to-end run of 2026-12-01).
+   */
+  verdict_cap: z.number().int().positive().safe(),
 }).refine(({ drafter, reviewer, panel_reviewer }) =>
   drafter.model !== reviewer.model &&
   (!panel_reviewer || (panel_reviewer.model !== drafter.model && panel_reviewer.model !== reviewer.model)));
