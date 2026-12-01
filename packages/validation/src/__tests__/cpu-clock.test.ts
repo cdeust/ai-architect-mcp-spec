@@ -86,8 +86,8 @@ describe("the clocks and their step", () => {
 
 // cpu-clock.ts measures its clocks once at load: on a machine whose clocks tick coarsely that is seconds of CPU time
 // (Windows: in hosted run 46704252560 the test that loaded the module and measured the process clock took 1255 ms).
-// Each form of the runtime is loaded once, here, while the file is collected, and the clocks are measured once more
-// by this file, independently of the module; the tests read the outcomes and measure nothing.
+// Each form of the runtime is loaded once, here, while the file is collected; the tests read the outcomes and measure
+// nothing.
 type Loaded = { module: typeof import("./cpu-clock.js") } | { error: unknown };
 const load = (): Promise<Loaded> => {
   vi.resetModules();
@@ -108,19 +108,18 @@ const withoutThreadClock = await (async () => {
 })();
 const withRuntime = typeof process.threadCpuUsage === "function" ? await load() : undefined;
 vi.resetModules();
-const independent = {
-  process: stepOf(processMillis),
-  thread: typeof process.threadCpuUsage === "function" ? stepOf(threadMillis) : undefined,
-};
-
 /**
- * A step the module measured, against the same clock measured here: within a factor of 4. The median of a clock's
- * changes is its tick, read again at most one tick apart (macOS: thread 1.0 or 2.0 µs from one measure to the next);
- * a step taken from the other clock (Linux: process 1 µs, thread 1 ms) or in the wrong unit (× 1000) is not.
+ * A step the module measured: a positive whole number of microseconds, which is what process.cpuUsage and
+ * process.threadCpuUsage count in. A step under 1 ms in the wrong unit (/ 1000) is not. The step is not compared with
+ * the same clock measured again: the Linux thread clock gave medians of 0.223 ms at the module's load and 0.977 ms
+ * just after (hosted unit job on #422, Pipeline run 46728895132), and 0.119 ms against 1 ms on #420 (job 142935758728).
  */
-function expectSameClock(measured: number, again: number) {
-  expect(measured / again, `${measured} ms measured by the module, ${again} ms here`).toBeGreaterThanOrEqual(1 / 4);
-  expect(measured / again, `${measured} ms measured by the module, ${again} ms here`).toBeLessThanOrEqual(4);
+function expectWholeMicroseconds(step: number) {
+  // A step is the difference of two readings in ms (300.001 - 300 = 0.0009999999999763531): rounded to whole µs
+  // first, then compared with the step.
+  const micros = Math.round(step * 1000);
+  expect(micros, `${step} ms`).toBeGreaterThanOrEqual(1);
+  expect(Math.abs(step * 1000 - micros), `${step} ms`).toBeLessThan(1e-6);
 }
 
 /** The module is the perf clock of the steps it measured. */
@@ -137,7 +136,7 @@ it("without a thread clock, chooses the process clock within the bound or refuse
   if ("module" in withoutThreadClock) {
     const { CLOCK, STEPS } = withoutThreadClock.module;
     expect(STEPS.thread).toBeUndefined();
-    expectSameClock(STEPS.process, independent.process);
+    expectWholeMicroseconds(STEPS.process);
     expect(CLOCK.name).toBe("process");
     expect(CLOCK.stepMs).toBeLessThanOrEqual(BOUND_MS);
     expectPerfClockOfItsSteps(withoutThreadClock.module);
@@ -145,7 +144,7 @@ it("without a thread clock, chooses the process clock within the bound or refuse
     const refused = /^no CPU clock fine enough: process (\d+\.\d) µs, thread unavailable$/.exec(message(withoutThreadClock));
     expect(refused, message(withoutThreadClock)).not.toBeNull();
     expect(Number(refused![1]) / 1000).toBeGreaterThan(BOUND_MS);
-    expectSameClock(Number(refused![1]) / 1000, independent.process);
+    expectWholeMicroseconds(Number(refused![1]) / 1000);
   }
 });
 
@@ -153,14 +152,14 @@ it("without a thread clock, chooses the process clock within the bound or refuse
 it.skipIf(withRuntime === undefined)("with the runtime's thread clock, chooses from both measured steps or refuses with both", () => {
   const loaded = withRuntime!;
   if ("module" in loaded) {
-    expectSameClock(loaded.module.STEPS.process, independent.process);
-    expectSameClock(loaded.module.STEPS.thread!, independent.thread!);
+    expectWholeMicroseconds(loaded.module.STEPS.process);
+    expectWholeMicroseconds(loaded.module.STEPS.thread!);
     expectPerfClockOfItsSteps(loaded.module);
   } else {
     const refused = /^no CPU clock fine enough: process (\d+\.\d) µs, thread (\d+\.\d) µs$/.exec(message(loaded));
     expect(refused, message(loaded)).not.toBeNull();
     expect(Math.min(Number(refused![1]), Number(refused![2])) / 1000).toBeGreaterThan(BOUND_MS);
-    expectSameClock(Number(refused![1]) / 1000, independent.process);
-    expectSameClock(Number(refused![2]) / 1000, independent.thread!);
+    expectWholeMicroseconds(Number(refused![1]) / 1000);
+    expectWholeMicroseconds(Number(refused![2]) / 1000);
   }
 });
