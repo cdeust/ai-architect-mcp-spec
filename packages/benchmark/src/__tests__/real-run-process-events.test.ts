@@ -45,8 +45,18 @@ it("bounds and trims stderr on timeout, then clears the watchdog after a success
   try {
     const timed = streams();
     timed.child.stderr.emit("data", "  detail  ");
+    let outcome = "pending";
+    timed.result.then(() => (outcome = "resolved"), () => (outcome = "rejected"));
     const rejection = expect(timed.result).rejects.toThrow(/^Claude CLI timed out after 1000 ms: detail$/);
     await vi.advanceTimersByTimeAsync(1000);
+    // The group is signalled at the deadline, and the call settles only once the leader has exited:
+    // output that arrives in between does not settle it either.
+    expect(timed.kill).toHaveBeenCalledTimes(1);
+    timed.child.stdout.emit("data", fixture);
+    timed.child.emit("close");
+    await vi.advanceTimersByTimeAsync(0);
+    expect(outcome).toBe("pending");
+    timed.child.emit("exit", null, "SIGKILL");
     await rejection;
     expect(timed.kill).toHaveBeenCalledTimes(1);
     const success = streams();
@@ -84,4 +94,19 @@ it("allows late output to complete an incomplete envelope before close", async (
   expect(kill).not.toHaveBeenCalled();
   child.stdout.emit("data", fixture.slice(2));
   expect(await result).toMatchObject({ text: "ok" });
+});
+
+it("settles a timeout at once when the leader has already exited and only a descendant holds the pipes", async () => {
+  vi.useFakeTimers();
+  try {
+    const { child, kill, result } = streams();
+    child.stdout.emit("data", fixture.slice(0, 4));
+    child.emit("exit", 0, null);
+    const rejection = expect(result).rejects.toThrow(/^Claude CLI timed out after 1000 ms$/);
+    await vi.advanceTimersByTimeAsync(1000);
+    await rejection;
+    expect(kill).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.useRealTimers();
+  }
 });

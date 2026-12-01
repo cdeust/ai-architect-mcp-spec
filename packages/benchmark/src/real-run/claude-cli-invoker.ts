@@ -44,21 +44,33 @@ export function collectOutput(child: ChildProcessWithoutNullStreams, timeoutMs: 
     let failure: string | undefined;
     let settled = false;
     let exited = false;
+    // Set when the call ran out of time: the group is signalled at once, and the
+    // call settles when the leader has exited, so a caller never sees a timed-out
+    // call whose process is still there (real-run-timeout.test.ts read the leader
+    // alive right after the call had returned).
+    let timedOut: Error | undefined;
     function finish(result: ReturnType<typeof readResult> | Error) {
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      kill();
+      // A timed-out call signalled the group already, once.
+      if (timedOut === undefined) kill();
       if (result instanceof Error) reject(result);
       else resolve(result);
     }
     function read(final: boolean) {
-      if (settled) return;
+      if (settled || timedOut !== undefined) return;
       const result = settleOutput(stdout, stderr, failure, final);
       if (result) finish(result);
     }
     const timer = setTimeout(() => {
-      finish(new Error([`Claude CLI timed out after ${timeoutMs} ms`, stderr.trim()].filter(Boolean).join(": ")));
+      const error = new Error([`Claude CLI timed out after ${timeoutMs} ms`, stderr.trim()].filter(Boolean).join(": "));
+      if (exited) {
+        finish(error);
+        return;
+      }
+      timedOut = error;
+      kill();
     }, timeoutMs);
     child.stdout.setEncoding("utf8").on("data", chunk => {
       stdout += chunk;
@@ -73,6 +85,10 @@ export function collectOutput(child: ChildProcessWithoutNullStreams, timeoutMs: 
     });
     child.once("exit", (code, signal) => {
       exited = true;
+      if (timedOut !== undefined) {
+        finish(timedOut);
+        return;
+      }
       if (code !== 0) failure = [`Claude CLI exited with ${signal ?? code}`, failure].filter(Boolean).join(": ");
       read(false);
     });
