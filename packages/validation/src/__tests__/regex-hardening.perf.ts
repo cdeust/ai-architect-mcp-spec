@@ -31,7 +31,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { cpuMillis } from "./cpu-clock.js";
+import { GROWTH_EXPONENT_CEILING, growthExponent } from "./growth.js";
 import { validateSection } from "../index.js";
 import { checkProseSPTotal, checkSPArithmetic } from "../hard-output-rules/rules/sp-rules.js";
 import { checkDocumentDependencyTargetsDefined } from "../hard-output-rules/rules/dependency-target-rules.js";
@@ -41,113 +41,25 @@ import { checkDocumentContradictoryRequirements } from "../hard-output-rules/rul
 import { checkDocumentConsistentControlNames } from "../hard-output-rules/rules/control-name-rules.js";
 import { DEFINE_REQUIREMENT_OPTIONS, requirementDefinitions } from "../hard-output-rules/rules/requirement-definitions.js";
 
-/**
- * Runs of each size before the samples, and back-to-back pairs sampled.
- *
- * source: measured 2026-12-01 on the case that failed gate-linux-check-perf
- * at 3.21 (headingTable of measurable_requirements, 32000/64000), on an
- * Apple M4, 20 ratios on freshly built inputs each: with one warm-up and the
- * fastest of 7 pairs, 1.93 to 3.28 (median 2.03, 2 of 20 over 3.0); with 3
- * warm-ups and the fastest of 15 pairs, 1.97 to 2.07 (0 of 20). Across sizes
- * the same case is not quadratic: 64k to 256k grew 4.8 to 5.1 times, 1M to
- * 2M 1.65 times (CPU time, fastest of 3 after 2 warm-ups). What reached the
- * ceiling was a sample that met the JIT or the collector, not the pattern.
+/*
+ * Each case asserts that its CPU time grows less than n^GROWTH_EXPONENT_CEILING
+ * over four sizes of its input (growth.ts, where the ceiling's derivation and
+ * the owner's measurements are). Before 2026-12-01 a case asserted that one
+ * doubling cost under 3.0 times as much; its history, kept for the record:
+ * validateSection runs 44 rules over the input, so the baseline of the
+ * validateSection cases is the aggregate of all of them; measured, five trials
+ * per case, fastest observation: typeStart 1.87–1.95, bash-fn 1.95–2.85, todo
+ * 1.59–2.21, storypoint 1.02–1.78, matrix 0.57–1.16 per doubling, against an
+ * injected O(n²) worker at 3.88 idle and 5.72 under eight competing spinners.
  */
-const WARM_UPS = 3;
-const PAIRS = 15;
 
-/**
- * Floor for a single sample, in milliseconds. Below this, two timings are
- * mostly clock granularity and their quotient carries no information.
- */
-const MIN_SAMPLE_MS = 0.5;
-
-/**
- * Growth ratio between `large` and `small`, taken from the FASTEST observation
- * of each size.
- *
- * The minimum, not the median, because scheduler noise and GC pauses only ever
- * ADD time: the fastest run of a fixed workload is the one least perturbed by
- * anything except the workload itself. Measured over five trials of each case
- * in this file, the median estimator produced 1.70–3.03 for `typeStartPattern`
- * and a single 11.32 outlier for the bash-function case, straddling a 2.5
- * ceiling that the underlying patterns are nowhere near — the growth is real
- * but modest (validateSection runs 44 rules over the input), and the variance
- * was the measurement's, not the code's.
- *
- * The pair is timed BACK-TO-BACK, and that is the whole point. The previous
- * implementation timed every `small` sample, then every `large` sample, so any
- * ambient-load drift between the two blocks landed entirely in the numerator.
- * With 89 test files running in parallel that drift is routine, and it made
- * this assertion fail on an UNCHANGED tree: `main` produced ratio 3.42 (ceiling
- * 2.5) on one full-suite run and passed the next two, with no quadratic pattern
- * anywhere in the diff. The file header claimed the ratio "holds regardless of
- * how loaded the machine is"; that is true of the property and was false of the
- * measurement.
- *
- * Timing both sizes adjacently also puts them under the same ambient load, so
- * the load term is common to numerator and denominator. Growth in the INPUT is
- * what survives: a quadratic worker still lands near 4x, because that factor
- * comes from the input doubling and not from the scheduler.
- *
- * source: measured pre-fix growth of the three patterns in this repo
- * (each ~3.9–4.0x per doubling; see the comments at their definitions).
- */
-function growthRatio(run: (input: string) => void, small: string, large: string, pairs = PAIRS): number {
-  for (let i = 0; i < WARM_UPS; i++) {
-    run(small);
-    run(large);
-  }
-  let fastestSmall = Infinity;
-  let fastestLarge = Infinity;
-
-  for (let i = 0; i < pairs; i++) {
-    const startedSmall = cpuMillis();
-    run(small);
-    fastestSmall = Math.min(fastestSmall, cpuMillis() - startedSmall);
-
-    const startedLarge = cpuMillis();
-    run(large);
-    fastestLarge = Math.min(fastestLarge, cpuMillis() - startedLarge);
-  }
-
-  return fastestLarge / Math.max(fastestSmall, MIN_SAMPLE_MS);
-}
-
-/**
- * Assert that doubling the input length does not multiply the CPU time by ~4.
- *
- * A quadratic pattern lands near 4.0. What these cases measure is NOT a single
- * pattern, though — `validateSection` runs 44 rules over the input, so the
- * baseline is the aggregate of all of them and sits near 2.0 rather than near
- * 1.0. The old 2.5 ceiling was calibrated as if one pattern were under test,
- * which left roughly 0.5 of headroom over the real baseline and made the
- * assertion trip on ordinary variance.
- *
- * source: measured on this workspace at the sizes below, five trials per case,
- * fastest-observation estimator —
- *   typeStart 1.87–1.95   bash-fn 1.95–2.85   todo 1.59–2.21
- *   storypoint 1.02–1.78  matrix 0.57–1.16
- * against an injected O(n²) worker at 3.88 idle and 5.72 under eight competing
- * CPU spinners. 3.0 sits above every measured baseline and below the quadratic
- * signal it exists to catch.
- */
-const QUADRATIC_GROWTH_CEILING = 3.0;
-
-function expectSubQuadratic(build: (n: number) => string, section: Parameters<typeof validateSection>[1]): void {
+function expectSubQuadratic(build: (n: number) => string, section: Parameters<typeof validateSection>[1], label: string): void {
   // 16k, not 4k. At 4k both sizes complete in ~35 ms, where a single GC pause
   // is a large fraction of the measurement and the ratio swings wildly (an
   // 11.3 outlier was observed for the bash-function case). At 16k/32k the same
   // case sits at 1.95–2.01 across trials, because the work now dominates the
-  // noise instead of competing with it.
-  const base = 16000;
-  const small = build(base);
-  const large = build(base * 2);
-  // Warm the JIT on BOTH sizes so no first sample carries compilation cost.
-  validateSection(small, section);
-  validateSection(large, section);
-  const ratio = growthRatio((input) => validateSection(input, section), small, large);
-  expect(ratio).toBeLessThan(QUADRATIC_GROWTH_CEILING);
+  // noise instead of competing with it. The exponent reads it from 4k to 32k.
+  expect(growthExponent((input: string) => validateSection(input, section), build, 16000, label)).toBeLessThan(GROWTH_EXPONENT_CEILING);
 }
 
 describe("polynomial-ReDoS patterns stay sub-quadratic", () => {
@@ -156,22 +68,19 @@ describe("polynomial-ReDoS patterns stay sub-quadratic", () => {
     const build = (count: number) => Array.from({ length: count }, (_, i) =>
       `- FR-${i}: Render the ${i % 10 === 0 ? "<blockquote>" : "paragraph"} element.`).join("\n");
     const run = (input: string) => requirementDefinitions(input, undefined, DEFINE_REQUIREMENT_OPTIONS);
-    const small = build(1_000);
-    const large = build(2_000);
-    run(small);
-    run(large);
-    expect(growthRatio(run, small, large)).toBeLessThan(QUADRATIC_GROWTH_CEILING);
+    expect(growthExponent(run, build, 1_000, "blockquote mentions")).toBeLessThan(GROWTH_EXPONENT_CEILING);
   });
 
   it("modifier runs on a declaration line (typeStartPattern)", () => {
     expectSubQuadratic(
       (n) => ["```kotlin", "abstract ".repeat(n), "```"].join("\n"),
       "technical_specification",
+      "typeStartPattern",
     );
   });
 
   it("identifier runs in test code (bash function pattern)", () => {
-    expectSubQuadratic((n) => ["| test_a |", "```bash", "test".repeat(n), "```"].join("\n"), "testing");
+    expectSubQuadratic((n) => ["| test_a |", "```bash", "test".repeat(n), "```"].join("\n"), "testing", "bash function");
   });
 
   // The three witnesses below are CodeQL's own, taken verbatim from the
@@ -179,15 +88,15 @@ describe("polynomial-ReDoS patterns stay sub-quadratic", () => {
   // the fix; the shared `findPatternViolations` call site was the reported
   // location, but the quadratic lived in the patterns passed to it.
   it("near-miss runs in one SP table cell (sp_not_in_fr_table)", () => {
-    expectSubQuadratic((n) => "|storypoint" + "storypoints".repeat(n), "requirements");
+    expectSubQuadratic((n) => "|storypoint" + "storypoints".repeat(n), "requirements", "sp_not_in_fr_table");
   });
 
   it("comment runs in an unterminated test body (no_placeholder_tests)", () => {
-    expectSubQuadratic((n) => "func testa(){{//TODO" + "//TODO".repeat(n), "testing");
+    expectSubQuadratic((n) => "func testa(){{//TODO" + "//TODO".repeat(n), "testing", "no_placeholder_tests TODO");
   });
 
   it("space runs after a matrix row's third cell (no_placeholder_tests)", () => {
-    expectSubQuadratic((n) => "|testa||" + " ".repeat(n), "testing");
+    expectSubQuadratic((n) => "|testa||" + " ".repeat(n), "testing", "no_placeholder_tests matrix");
   });
 
   // Review of #228: the first PROSE_TOTAL_START put two whitespace loops side
@@ -197,11 +106,7 @@ describe("polynomial-ReDoS patterns stay sub-quadratic", () => {
   it("space runs before a story-point amount (prose sp_arithmetic)", () => {
     const build = (n: number): string => " ".repeat(n) + "x 1 SP";
     const run = (input: string): void => void checkProseSPTotal(input, "user_stories");
-    const small = build(64000);
-    const large = build(128000);
-    run(small);
-    run(large);
-    expect(growthRatio(run, small, large)).toBeLessThan(QUADRATIC_GROWTH_CEILING);
+    expect(growthExponent(run, build, 64000, "prose story-point amount")).toBeLessThan(GROWTH_EXPONENT_CEILING);
   });
 
   // Review of #271: the prose total reads `Sub total` with a run of spaces
@@ -214,11 +119,7 @@ describe("polynomial-ReDoS patterns stay sub-quadratic", () => {
       (n: number): string => "- Sub" + " ".repeat(n) + "x",
       (n: number): string => "- 1 story" + " ".repeat(n) + "x",
     ]) {
-      const small = build(64000);
-      const large = build(128000);
-      run(small);
-      run(large);
-      expect(growthRatio(run, small, large)).toBeLessThan(QUADRATIC_GROWTH_CEILING);
+      expect(growthExponent(run, build, 64000, `prose Sub/story ${build(0).trim()}`)).toBeLessThan(GROWTH_EXPONENT_CEILING);
     }
   });
 
@@ -228,11 +129,7 @@ describe("polynomial-ReDoS patterns stay sub-quadratic", () => {
   it("blank-line runs before a table row (table sp_arithmetic)", () => {
     const build = (n: number): string => "\n".repeat(n) + "|";
     const run = (input: string): void => void checkSPArithmetic(input, "timeline");
-    const small = build(64000);
-    const large = build(128000);
-    run(small);
-    run(large);
-    expect(growthRatio(run, small, large)).toBeLessThan(QUADRATIC_GROWTH_CEILING);
+    expect(growthExponent(run, build, 64000, "table blank lines")).toBeLessThan(GROWTH_EXPONENT_CEILING);
   });
 
   // Review of #232: the data row read `\|[ \t]*` then the cell `([^|]+)`, two
@@ -241,11 +138,7 @@ describe("polynomial-ReDoS patterns stay sub-quadratic", () => {
   it("a pipe followed by a run of spaces and no closing pipe (table sp_arithmetic)", () => {
     const build = (n: number): string => "|" + " ".repeat(n);
     const run = (input: string): void => void checkSPArithmetic(input, "timeline");
-    const small = build(16000);
-    const large = build(32000);
-    run(small);
-    run(large);
-    expect(growthRatio(run, small, large)).toBeLessThan(QUADRATIC_GROWTH_CEILING);
+    expect(growthExponent(run, build, 16000, "table pipe spaces")).toBeLessThan(GROWTH_EXPONENT_CEILING);
   });
 
   // Issue #118: the data row reads its whole row to tell a separator from a
@@ -255,11 +148,7 @@ describe("polynomial-ReDoS patterns stay sub-quadratic", () => {
   it("a run of hyphen cells that is not a separator (table sp_arithmetic)", () => {
     const build = (n: number): string => "|" + " - |".repeat(n) + " x";
     const run = (input: string): void => void checkSPArithmetic(input, "timeline");
-    const small = build(16000);
-    const large = build(32000);
-    run(small);
-    run(large);
-    expect(growthRatio(run, small, large)).toBeLessThan(QUADRATIC_GROWTH_CEILING);
+    expect(growthExponent(run, build, 16000, "table hyphen cells")).toBeLessThan(GROWTH_EXPONENT_CEILING);
   });
 
   // Review of #254: the space loop after a total label must be the only one
@@ -271,17 +160,13 @@ describe("polynomial-ReDoS patterns stay sub-quadratic", () => {
   // `| Sub`, `| Sub total` and `| Total story` measure both.
   it("a total label then a run of spaces and no closing pipe (table sp_arithmetic)", () => {
     const run = (input: string): void => void checkSPArithmetic(input, "timeline");
-    const ratios: Record<string, number> = {};
+    const exponents: Record<string, number> = {};
     for (const head of ["| Total", "| Sub", "| Sub total", "| Total story"]) {
       const build = (n: number): string => head + " ".repeat(n);
-      const small = build(16000);
-      const large = build(32000);
-      run(small);
-      run(large);
-      ratios[head] = growthRatio(run, small, large);
+      exponents[head] = growthExponent(run, build, 16000, head);
     }
-    const over = Object.entries(ratios).filter(([, ratio]) => !(ratio < QUADRATIC_GROWTH_CEILING));
-    expect(over, JSON.stringify(ratios)).toEqual([]);
+    const over = Object.entries(exponents).filter(([, exponent]) => !(exponent < GROWTH_EXPONENT_CEILING));
+    expect(over, JSON.stringify(exponents)).toEqual([]);
   });
 
   // Review of #256: no case passed the total label, so nothing measured the
@@ -312,17 +197,13 @@ describe("polynomial-ReDoS patterns stay sub-quadratic", () => {
   // not kept (reviews of #258 and #263).
   it("emphasis runs after a total label and no closing pipe (table sp_arithmetic)", () => {
     const run = (input: string): void => void checkSPArithmetic(input, "timeline");
-    const ratios: Record<string, number> = {};
+    const exponents: Record<string, number> = {};
     for (const unit of ["*", "_", "***("]) {
       const build = (n: number): string => "| **Total** " + unit.repeat(n);
-      const small = build(Math.floor(16000 / unit.length));
-      const large = build(Math.floor(32000 / unit.length));
-      run(small);
-      run(large);
-      ratios[unit] = growthRatio(run, small, large);
+      exponents[unit] = growthExponent(run, build, Math.floor(16000 / unit.length), unit);
     }
-    const over = Object.entries(ratios).filter(([, ratio]) => !(ratio < QUADRATIC_GROWTH_CEILING));
-    expect(over, JSON.stringify(ratios)).toEqual([]);
+    const over = Object.entries(exponents).filter(([, exponent]) => !(exponent < GROWTH_EXPONENT_CEILING));
+    expect(over, JSON.stringify(exponents)).toEqual([]);
   });
 
   // Issue #118: after a story-point unit, the rest of a total cell may start
@@ -332,17 +213,13 @@ describe("polynomial-ReDoS patterns stay sub-quadratic", () => {
   // lookahead has the same shape.
   it("a unit then words and no closing pipe (table sp_arithmetic)", () => {
     const run = (input: string): void => void checkSPArithmetic(input, "timeline");
-    const ratios: Record<string, number> = {};
+    const exponents: Record<string, number> = {};
     for (const head of ["| Total SP ", "| **Subtotal SP** ", "| Total story-points ", "| Sub total SPs ", "| Total storypoints "]) {
       const build = (n: number): string => head + "word ".repeat(n);
-      const small = build(3200);
-      const large = build(6400);
-      run(small);
-      run(large);
-      ratios[head] = growthRatio(run, small, large);
+      exponents[head] = growthExponent(run, build, 3200, head);
     }
-    const over = Object.entries(ratios).filter(([, ratio]) => !(ratio < QUADRATIC_GROWTH_CEILING));
-    expect(over, JSON.stringify(ratios)).toEqual([]);
+    const over = Object.entries(exponents).filter(([, exponent]) => !(exponent < GROWTH_EXPONENT_CEILING));
+    expect(over, JSON.stringify(exponents)).toEqual([]);
   });
 
   // Review 2 of #228: FENCE_LINE read the rest of the line with `.*`, which
@@ -354,11 +231,7 @@ describe("polynomial-ReDoS patterns stay sub-quadratic", () => {
       void checkDocumentMeasurableRequirements([{ type: "requirements", content: input }]);
     for (const head of ["| FR-1 | as", '| FR-1 | "if', "- FR-1: `as"]) {
       const build = (n: number): string => head + " ".repeat(n) + "x";
-      const small = build(64000);
-      const large = build(128000);
-      run(small);
-      run(large);
-      expect(growthRatio(run, small, large), head).toBeLessThan(QUADRATIC_GROWTH_CEILING);
+      expect(growthExponent(run, build, 64000, head), head).toBeLessThan(GROWTH_EXPONENT_CEILING);
     }
   });
 
@@ -379,11 +252,7 @@ describe("polynomial-ReDoS patterns stay sub-quadratic", () => {
       ["ticks", (n) => "- AC-1: " + "` ".repeat(n) + "x"],
     ];
     for (const [label, build] of builders) {
-      const small = build(32000);
-      const large = build(64000);
-      run(small);
-      run(large);
-      expect(growthRatio(run, small, large), label).toBeLessThan(QUADRATIC_GROWTH_CEILING);
+      expect(growthExponent(run, build, 32000, label), label).toBeLessThan(GROWTH_EXPONENT_CEILING);
     }
   });
 
@@ -439,21 +308,13 @@ describe("polynomial-ReDoS patterns stay sub-quadratic", () => {
     ];
     for (const [name, build] of builders) {
       const rows = name === "rows" || name === "measured" || name === "distinct";
-      // source: measured 2026-12-01 on an Apple M4. Once folded and asciiDigits
-      // read ASCII as it is (minute-digits.ts), the fastest small sample of
-      // alnum at 32000 was 0.4 ms, under MIN_SAMPLE_MS, where the floor, not
-      // the code, sets the ratio (1.21 to 1.68); at 64000/128000 the smallest
-      // string-builder sample measured was 0.6 ms on this M4 in one run, and
-      // 0.524 and 0.557 ms in the review of #419 at 9c64532: just over the
-      // floor, not well over it. 40 ratios each with this estimator read
-      // 1.81 to 2.37, none over 3.0. The rows stay
-      // 2000/4000: "measured" needs rows from 1024 on to meet the first of
-      // their set.
-      const small = build(rows ? 2000 : 64000);
-      const large = build(rows ? 4000 : 128000);
-      run(small);
-      run(large);
-      expect(growthRatio(run, small, large), name).toBeLessThan(QUADRATIC_GROWTH_CEILING);
+      // The string builders keep their size, 64000 (64000/128000 since
+      // 92158a0, so that a small sample of alnum stays above the floor). The
+      // rows were measured at 2000/4000; the exponent reads size/4 too, and
+      // "measured" needs rows from 1024 on to meet the first of their set, so
+      // their size is raised to 4096 (1024 rows at size/4) and the quarter is
+      // refused under 1024.
+      expect(growthExponent(run, build, rows ? 4096 : 64000, name, rows ? 1024 : 1), name).toBeLessThan(GROWTH_EXPONENT_CEILING);
     }
   });
 
@@ -462,11 +323,7 @@ describe("polynomial-ReDoS patterns stay sub-quadratic", () => {
       void checkDocumentTestableAcceptanceCriteria([{ type: "acceptance_criteria", content: input }]);
     for (const head of ["| AC-1 | lo", '| AC-1 | "love', "- AC-1: `love", "- AC-1: \u201clove"]) {
       const build = (n: number): string => head + " ".repeat(n) + "x";
-      const small = build(64000);
-      const large = build(128000);
-      run(small);
-      run(large);
-      expect(growthRatio(run, small, large), head).toBeLessThan(QUADRATIC_GROWTH_CEILING);
+      expect(growthExponent(run, build, 64000, head), head).toBeLessThan(GROWTH_EXPONENT_CEILING);
     }
   });
 
@@ -477,11 +334,7 @@ describe("polynomial-ReDoS patterns stay sub-quadratic", () => {
       void checkDocumentTestableAcceptanceCriteria([{ type: "acceptance_criteria", content: input }]);
     for (const unit of ["j'", "j\u2019aim", "j'aime ", "j'aimej'aime"]) {
       const build = (n: number): string => "- AC-1: " + unit.repeat(n) + "love";
-      const small = build(8000);
-      const large = build(16000);
-      run(small);
-      run(large);
-      expect(growthRatio(run, small, large), unit).toBeLessThan(QUADRATIC_GROWTH_CEILING);
+      expect(growthExponent(run, build, 8000, unit), unit).toBeLessThan(GROWTH_EXPONENT_CEILING);
     }
   });
 
@@ -490,11 +343,7 @@ describe("polynomial-ReDoS patterns stay sub-quadratic", () => {
       void checkDocumentMeasurableRequirements([{ type: "requirements", content: input }]);
     for (const mark of ["\u201c", "\u00ab"]) {
       const build = (n: number): string => "| FR-1 | " + mark.repeat(n);
-      const small = build(16000);
-      const large = build(32000);
-      run(small);
-      run(large);
-      expect(growthRatio(run, small, large), mark).toBeLessThan(QUADRATIC_GROWTH_CEILING);
+      expect(growthExponent(run, build, 16000, mark), mark).toBeLessThan(GROWTH_EXPONENT_CEILING);
     }
   });
 
@@ -530,10 +379,12 @@ describe("polynomial-ReDoS patterns stay sub-quadratic", () => {
       // opens no item and leaves the stack as it is. A linear rescan of the
       // stack would cost its depth on each such line; since indentation grows
       // with depth, the depth is at most the square root of the input, so
-      // that rescan is O(n^1.5) and stays under the ceiling (measured: the
-      // linear rescan passes this case too). The case was written for the
-      // line scanner #299 replaced; it now guards the block parse of a deep
-      // stack of nested lists against a quadratic regression.
+      // that rescan is O(n^1.5). Under the old ratio ceiling (3.0 per
+      // doubling, 2^1.5 = 2.83) it stayed under; under the exponent ceiling
+      // of 1.4 it no longer would: such a rescan now fails this case. The
+      // case was written for the line scanner #299 replaced; it guards the
+      // block parse of a deep stack of nested lists against any growth past
+      // n^1.4, the O(n^1.5) rescan included.
       rejectedMarkers: (n) => {
         const depth = Math.floor(Math.sqrt(n) / 2);
         const nested = Array.from({ length: depth }, (_, k) => " ".repeat(5 + 2 * k) + "- b\n").join("");
@@ -541,11 +392,7 @@ describe("polynomial-ReDoS patterns stay sub-quadratic", () => {
       },
     };
     for (const [name, build] of Object.entries(builds)) {
-      const small = build(32000);
-      const large = build(64000);
-      run(small);
-      run(large);
-      expect(growthRatio(run, small, large), name).toBeLessThan(QUADRATIC_GROWTH_CEILING);
+      expect(growthExponent(run, build, 32000, name), name).toBeLessThan(GROWTH_EXPONENT_CEILING);
     }
   });
 
@@ -554,12 +401,8 @@ describe("polynomial-ReDoS patterns stay sub-quadratic", () => {
     const prose = (input: string): void => void checkProseSPTotal(input, "user_stories");
     const deps = (input: string): void =>
       void checkDocumentDependencyTargetsDefined([{ type: "user_stories", content: input }]);
-    const small = build(64000);
-    const large = build(128000);
-    for (const run of [prose, deps]) {
-      run(small);
-      run(large);
-      expect(growthRatio(run, small, large)).toBeLessThan(QUADRATIC_GROWTH_CEILING);
+    for (const [name, run] of [["prose", prose], ["deps", deps]] as const) {
+      expect(growthExponent(run, build, 64000, name), name).toBeLessThan(GROWTH_EXPONENT_CEILING);
     }
   });
 });

@@ -13,48 +13,20 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { cpuMillis } from "./cpu-clock.js";
+import { GROWTH_EXPONENT_CEILING, growthExponent } from "./growth.js";
 import { checkSymbolExistence } from "../index.js";
 
-/** Below this a sample is mostly clock granularity. */
-const MIN_SAMPLE_MS = 0.5;
-
-/**
- * A quadratic worker lands near 4.0 per doubling, a linear one near 2.0.
- * source: the same ceiling and fastest-observation estimator as
- * regex-hardening.perf.ts; measured 2.02–2.38 at 2k/4k references (20k/40k
- * graph entries) with the reference-trie code, six runs of seven pairs.
+/*
+ * The ceiling is growth.ts's exponent (GROWTH_EXPONENT_CEILING), read over
+ * four sizes. Under the former ratio ceiling this case measured 2.02–2.38 per
+ * doubling at 2k/4k references (20k/40k graph entries) with the reference-trie
+ * code, six runs of seven pairs.
  */
-const QUADRATIC_GROWTH_CEILING = 3.0;
 
 function workload(n: number): [string, string[]] {
   const graph = Array.from({ length: n * 10 }, (_, i) => `K${i}.run`);
   const prd = Array.from({ length: n }, (_, i) => `\`Q${i}.run()\``).join(" ");
   return [prd, graph];
-}
-
-/** Warm-ups and pairs as in regex-hardening.perf.ts (WARM_UPS, PAIRS), with their source there. */
-const WARM_UPS = 3;
-const PAIRS = 15;
-
-function growthRatio(small: number, large: number, pairs = PAIRS): number {
-  const [ps, gs] = workload(small);
-  const [pl, gl] = workload(large);
-  for (let i = 0; i < WARM_UPS; i++) {
-    checkSymbolExistence(ps, gs);
-    checkSymbolExistence(pl, gl);
-  }
-  let fastestSmall = Infinity;
-  let fastestLarge = Infinity;
-  for (let i = 0; i < pairs; i++) {
-    let t = cpuMillis();
-    checkSymbolExistence(ps, gs);
-    fastestSmall = Math.min(fastestSmall, cpuMillis() - t);
-    t = cpuMillis();
-    checkSymbolExistence(pl, gl);
-    fastestLarge = Math.min(fastestLarge, cpuMillis() - t);
-  }
-  return fastestLarge / Math.max(fastestSmall, MIN_SAMPLE_MS);
 }
 
 /**
@@ -78,36 +50,18 @@ function pathological(depth: number): string[] {
       : `Q${i}.run` + "?".repeat(depth));
 }
 
-function normalizationRatio(small: number, large: number, pairs = PAIRS): number {
-  const gs = pathological(small);
-  const gl = pathological(large);
-  for (let i = 0; i < WARM_UPS; i++) {
-    checkSymbolExistence("`Ghost.run()`", gs);
-    checkSymbolExistence("`Ghost.run()`", gl);
-  }
-  let fastestSmall = Infinity;
-  let fastestLarge = Infinity;
-  for (let i = 0; i < pairs; i++) {
-    let t = cpuMillis();
-    checkSymbolExistence("`Ghost.run()`", gs);
-    fastestSmall = Math.min(fastestSmall, cpuMillis() - t);
-    t = cpuMillis();
-    checkSymbolExistence("`Ghost.run()`", gl);
-    fastestLarge = Math.min(fastestLarge, cpuMillis() - t);
-  }
-  return fastestLarge / Math.max(fastestSmall, MIN_SAMPLE_MS);
-}
-
 describe("checkSymbolExistence — resolution growth", () => {
   it("normalizes deep and nested graph entries in linear time (PR #174 review r4501850098)", () => {
-    expect(normalizationRatio(250, 500)).toBeLessThan(QUADRATIC_GROWTH_CEILING);
+    expect(growthExponent((graph: string[]) => void checkSymbolExistence("`Ghost.run()`", graph), pathological, 250, "symbol normalization")).toBeLessThan(
+      GROWTH_EXPONENT_CEILING,
+    );
   });
 
   it("doubling a shared-last-segment graph and the references does not quadruple the CPU time", () => {
     // The workload must exercise resolution, not collapse to nothing.
     const [prd, graph] = workload(2_000);
     expect(checkSymbolExistence(prd, graph).unresolvedSymbols).toHaveLength(2_000);
-    const ratio = growthRatio(2_000, 4_000);
-    expect(ratio).toBeLessThan(QUADRATIC_GROWTH_CEILING);
+    const exponent = growthExponent(([text, entries]: [string, string[]]) => void checkSymbolExistence(text, entries), workload, 2_000, "symbol resolution");
+    expect(exponent).toBeLessThan(GROWTH_EXPONENT_CEILING);
   });
 });

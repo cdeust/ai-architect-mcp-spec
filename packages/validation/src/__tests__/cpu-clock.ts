@@ -1,21 +1,19 @@
 /**
- * CPU time this process has run, user and system, in milliseconds.
+ * CPU time this thread has run, user and system, in milliseconds.
  *
- * The growth ratios of the *.perf.ts files compare the cost of an input with
- * the cost of twice that input. The wall clock also counts the time the
- * process waited for a core: on a shared runner that wait lands unevenly on
- * the two sizes, and a linear workload read 3.08 and 3.14 against a ceiling
- * of 3.0 on gate-macos (run 46556596148; 1.3 and 2.0 on an idle workstation).
- * CPU time counts the cycles the process ran and not the wait, so the load
- * drops out of the quotient, and a quadratic worker still costs about four
- * times the cycles per doubling.
+ * The growth exponents of the *.perf.ts files (growth.ts) compare the cost of
+ * one case on four sizes of its input. The wall clock also counts the time the
+ * process waited for a core: on a shared runner that wait lands unevenly on the
+ * sizes, and a linear workload read 3.08 and 3.14 against the old ratio
+ * ceiling of 3.0 on gate-macos (run 46556596148). The CPU time of the process
+ * (process.cpuUsage) still counts the threads the engine runs beside the code
+ * (the concurrent collector, the compiler), whose work lands on any sample; the
+ * CPU time of this thread counts the code that runs the case.
  *
- * source: process.cpuUsage() (Node.js, getrusage of the process), as in the
- * helper of closed PR #407 (packages/validation/src/__tests__/cpu-clock.ts on
- * fix/process-test-timeouts); the load measurement is in the commit that adds
- * this file.
+ * source: process.threadCpuUsage() (Node.js 23.9 and later; this repository
+ * runs 26.11.1), owner decision on #419 (2026-12-01).
  */
 export function cpuMillis(): number {
-  const { user, system } = process.cpuUsage();
+  const { user, system } = process.threadCpuUsage();
   return (user + system) / 1000;
 }
