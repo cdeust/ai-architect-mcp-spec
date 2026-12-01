@@ -29,6 +29,12 @@ function assignedQuestion(node: Node) {
       isPropertyAccessExpression(node.left) && node.left.name.getText() === "question_id") return node.right;
 }
 
+/** A test file emits no question: it sits under a `__tests__` directory or is named `*.test.*` / `*.spec.*`. */
+function isTestFile(sourcePath: string) {
+  // Every file here has an extension, so the segment `__tests__` can only be a directory.
+  return sourcePath.split("/").includes("__tests__") || /\.(?:test|spec)\.[^.]+$/.test(sourcePath);
+}
+
 /** A project over the JavaScript of `sources`, written beside nothing it reads. */
 async function compiledProject(sources: string) {
   const root = await tempDirectory("bench-question-ids-js-");
@@ -56,7 +62,7 @@ function emittedQuestionIds({ root, config, sources }: { root: string; config: s
     const project = api.updateSnapshot({ openProjects: [config] }).getProject(config)!;
     for (const file of project.rootFiles) {
       const sourcePath = relative(sources, file).split(sep).join("/");
-      if (sourcePath.startsWith("../") || /(?:^|\/)__tests__\/|\.(?:test|spec)\.[^.]+$/.test(sourcePath)) continue;
+      if (sourcePath.startsWith("../") || isTestFile(sourcePath)) continue;
       const module = sourcePath.replace(/\.[jt]s$/, "");
       const source = project.program.getSourceFile(file)!;
       function visit(node: Node) {
@@ -127,8 +133,25 @@ it.each([
     ]) {
       await writeFile(join(src, "nested", name + extension), declaration + "\n" + handler.replace(property, field));
     }
+    // Test files are skipped; names that only resemble one are read.
+    await mkdir(join(src, "nested", "__tests__"), { recursive: true });
+    await mkdir(join(src, "my__tests__"), { recursive: true });
+    for (const [path, id] of [
+      ["nested/__tests__/fixture", "in_tests_directory"],
+      ["nested/case.test", "in_test_file"],
+      ["nested/case.spec", "in_spec_file"],
+      ["__tests__", "file_named_tests"],
+      ["my__tests__/kept", "directory_ending_in_tests"],
+      ["nested/case.test.helper", "test_not_last"],
+      ["nested/latest", "test_without_dot"],
+    ]) {
+      await writeFile(join(src, path + extension), `export const answer = { question_id: "${id}" };`);
+    }
     try {
-      expect(emittedQuestionIds(project)).toEqual(new Set(["literal", "local", "imported", "shorthand", "initial", "assigned"]));
+      expect(emittedQuestionIds(project)).toEqual(new Set([
+        "literal", "local", "imported", "shorthand", "initial", "assigned",
+        "file_named_tests", "directory_ending_in_tests", "test_not_last", "test_without_dot",
+      ]));
     } finally {
       if (project.root !== root) await rm(project.root, { recursive: true, force: true });
     }
