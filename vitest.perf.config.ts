@@ -15,7 +15,10 @@ import { defineConfig } from "vitest/config";
  *   maxWorkers: 1            no sibling worker competes inside this run either
  *   --single-threaded        V8 runs no background compiler or garbage collector
  *                            thread, so the process's CPU time is the work of the
- *                            case alone (growth.ts refuses to measure otherwise)
+ *                            case and node's own threads (growth.ts refuses to
+ *                            measure otherwise)
+ *   --expose-gc              growth.ts collects the heap before each sample, so a
+ *                            sample pays for its own garbage only
  *
  * Invoked as `pnpm test:perf`, and as its own CI step so a regression is still
  * caught on every push — just not measured through a noisy instrument.
@@ -26,7 +29,7 @@ export default defineConfig({
     include: ["packages/*/src/**/*.perf.ts"],
     exclude: ["**/dist/**", "**/node_modules/**", "**/.claude/**"],
     pool: "forks",
-    execArgv: ["--single-threaded"],
+    execArgv: ["--single-threaded", "--expose-gc"],
     fileParallelism: false,
     maxWorkers: 1,
     minWorkers: 1,

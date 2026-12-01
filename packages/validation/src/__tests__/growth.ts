@@ -32,9 +32,18 @@ import { CLOCK_LINE, SAMPLE_TARGET_MS, cpuMillis } from "./cpu-clock.js";
 // thread clock by default, and 1.00 with --single-threaded (measured 2026-12-01, three runs). vitest.perf.config.ts
 // starts the perf workers with --single-threaded, so V8 runs no background thread of its own; node's platform and
 // libuv threads remain. A perf file started any other way does not measure.
-if (!process.execArgv.includes("--single-threaded")) {
-  throw new Error("perf files run in a node started with --single-threaded (vitest.perf.config.ts): run them with pnpm test:perf");
+//
+// With no background thread, the garbage collector works on this thread: the garbage of earlier samples, of other
+// sizes, is collected inside whichever sample runs out of room, and bends the exponent (gate-macos on #420, run of
+// 2026-12-01 22:14: blockquote mentions read 1.41 for a case that doubles in time per doubling of its input from
+// 2000 items on). So each sample starts on a collected heap (`--expose-gc`, `gc()` below): what it collects is the
+// garbage of its own runs.
+for (const flag of ["--single-threaded", "--expose-gc"]) {
+  if (!process.execArgv.includes(flag)) {
+    throw new Error(`perf files run in a node started with ${flag} (vitest.perf.config.ts): run them with pnpm test:perf`);
+  }
 }
+const collect = globalThis.gc as () => void;
 
 // Once per perf file (each file loads this module once): which clock measures, and how fine it is.
 console.log(CLOCK_LINE);
@@ -62,11 +71,12 @@ export const WARM_UP_PASSES = 1;
 export const PASSES = 5;
 
 /**
- * One sample of `run(input)`: runs in groups of 1, 2, 4, … until the clock has
- * advanced SAMPLE_TARGET_MS or more. postcondition: { perRun, runs }: the CPU
+ * One sample of `run(input)`, on a heap collected just before it: runs in
+ * groups of 1, 2, 4, … until the clock has advanced SAMPLE_TARGET_MS or more. postcondition: { perRun, runs }: the CPU
  * time per run, and the count of runs it was taken on.
  */
 function sample<T>(run: (input: T) => void, input: T): { perRun: number; runs: number } {
+  collect();
   const started = cpuMillis();
   let runs = 0;
   for (let group = 1; ; group *= 2) {
