@@ -48119,6 +48119,7 @@ function checkDocumentTestableAcceptanceCriteria(sections) {
 }
 
 // packages/validation/dist/hard-output-rules/rules/minute-digits.js
+var BEYOND_ASCII = /[^\x00-\x7f]/;
 var DECIMAL_DIGIT = new RegExp("^\\p{Nd}$", "u");
 function digitValue(digit) {
   const at = digit.codePointAt(0);
@@ -48128,6 +48129,8 @@ function digitValue(digit) {
   return (at - start) % 10;
 }
 function asciiDigits(spelling) {
+  if (!BEYOND_ASCII.test(spelling))
+    return spelling;
   let out = "";
   for (const ch of spelling)
     out += DECIMAL_DIGIT.test(ch) ? String(digitValue(ch)) : ch;
@@ -48135,6 +48138,8 @@ function asciiDigits(spelling) {
 }
 var HOLDS_DIGIT = new RegExp("\\p{Nd}", "u");
 function folded(token) {
+  if (!BEYOND_ASCII.test(token))
+    return token.toLowerCase();
   let out = "";
   for (const ch of token) {
     const compatible = ch.normalize("NFKC");
