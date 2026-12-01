@@ -285,7 +285,7 @@ function handleSelfCheckPhaseA(
       return {
         state: { ...state, current_step: "complete" as const },
         action: { kind: "failed" as const, step: "self_check" as const,
-          reason: `review_budget_exceeded: ${reduced.length} judge invocations exceed the configured cap of ${config.invocation_cap}` },
+          reason: `review_budget_exceeded: ${reduced.length} judge verdicts exceed the configured cap of ${config.invocation_cap}` },
       };
     }
     const question = buildBudgetGateQuestion(reduced.length, config);

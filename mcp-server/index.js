@@ -53496,7 +53496,17 @@ var PlanningRequestSchema = external_exports.strictObject({
   step: PlanStepNameSchema,
   drafter: PlanModelSchema,
   reviewer: PlanModelSchema,
-  panel_reviewer: PlanModelSchema.optional()
+  panel_reviewer: PlanModelSchema.optional(),
+  /**
+   * How many judge verdicts the run's self-check may ask for, the operator's
+   * bound: a positive whole number, required, with no default. An automatic
+   * review judges every claim, so it never samples: more claims than this
+   * stop the run (review_budget_exceeded). Without it the run had the
+   * pipeline's default of 20, which no host could change, and a correct
+   * Define of a small feature already has 30 claims (architect-os
+   * end-to-end run of 2026-12-01).
+   */
+  verdict_cap: external_exports.number().int().positive().safe()
 }).refine(({ drafter, reviewer, panel_reviewer }) => drafter.model !== reviewer.model && (!panel_reviewer || panel_reviewer.model !== drafter.model && panel_reviewer.model !== reviewer.model));
 var Digest = external_exports.string().regex(/^[a-f0-9]{64}$/);
 var PlanRevisionSchema = external_exports.strictObject({
@@ -58490,7 +58500,11 @@ function planPanelBudget(state, config6) {
   if (!route)
     return config6;
   const panel = route.panel_reviewer;
-  return { ...config6, diversity_models: panel ? [route.reviewer.model, panel.model] : [route.reviewer.model] };
+  return {
+    ...config6,
+    invocation_cap: route.verdict_cap,
+    diversity_models: panel ? [route.reviewer.model, panel.model] : [route.reviewer.model]
+  };
 }
 function missingPanelRoute(state, requests) {
   const route = state.planning_request;
@@ -58626,7 +58640,7 @@ function handleSelfCheckPhaseA(state, result) {
         action: {
           kind: "failed",
           step: "self_check",
-          reason: `review_budget_exceeded: ${reduced.length} judge invocations exceed the configured cap of ${config6.invocation_cap}`
+          reason: `review_budget_exceeded: ${reduced.length} judge verdicts exceed the configured cap of ${config6.invocation_cap}`
         }
       };
     }
