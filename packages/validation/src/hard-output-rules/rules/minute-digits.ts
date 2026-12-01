@@ -3,6 +3,15 @@
 // value), the ASCII spelling of the digits of a number or a word, and the
 // folded spelling of a word or a unit (letters of any width, lowercase).
 
+/**
+ * A character past ASCII. A text with none needs no per-character work in
+ * `asciiDigits` and `folded`: it reads as it is. Measured 2026-12-01 on the
+ * growth case of contradictory_requirements (regex-hardening.perf.ts): the
+ * per-character loops of `folded`, `asciiDigits` and `digitValue`, and their
+ * `\p{Nd}` tests, were about 60 % of its CPU time on ASCII input.
+ */
+const BEYOND_ASCII = /[^\x00-\x7f]/;
+
 /** A decimal digit of any script: `3`, `３` (fullwidth), `٣` (Arabic-Indic). */
 const DECIMAL_DIGIT = /^\p{Nd}$/u;
 
@@ -28,6 +37,8 @@ function digitValue(digit: string): number {
  * the digits kept their own script as their value).
  */
 export function asciiDigits(spelling: string): string {
+  // Stryker disable next-line ConditionalExpression: equivalent: a spelling with no character past ASCII is what the loop below returns for it (an ASCII digit's value is itself), so skipping the shortcut changes the cost and not the result.
+  if (!BEYOND_ASCII.test(spelling)) return spelling;
   let out = "";
   for (const ch of spelling) out += DECIMAL_DIGIT.test(ch) ? String(digitValue(ch)) : ch;
   return out;
@@ -67,6 +78,8 @@ const HOLDS_DIGIT = /\p{Nd}/u;
  * review 1 of #338, note 2 (`2024H1` was said to be the word `2024h`).
  */
 export function folded(token: string): string {
+  // Stryker disable next-line ConditionalExpression: equivalent: NFKC and NFC leave every ASCII character as it is and none holds a digit of another form, so for a token with no character past ASCII the loop below returns the token, lowercased: skipping the shortcut changes the cost and not the result.
+  if (!BEYOND_ASCII.test(token)) return token.toLowerCase();
   let out = "";
   for (const ch of token) {
     const compatible = ch.normalize("NFKC");

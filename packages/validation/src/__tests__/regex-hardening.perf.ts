@@ -439,8 +439,16 @@ describe("polynomial-ReDoS patterns stay sub-quadratic", () => {
     ];
     for (const [name, build] of builders) {
       const rows = name === "rows" || name === "measured" || name === "distinct";
-      const small = build(rows ? 2000 : 32000);
-      const large = build(rows ? 4000 : 64000);
+      // source: measured 2026-12-01 on an Apple M4. Once folded and asciiDigits
+      // read ASCII as it is (minute-digits.ts), the fastest small sample of
+      // alnum at 32000 was 0.4 ms, under MIN_SAMPLE_MS, where the floor, not
+      // the code, sets the ratio (1.21 to 1.68); at 64000/128000 every string
+      // builder's small sample is 0.6 ms or more, and 40 ratios each with
+      // this estimator read 1.81 to 2.37, none over 3.0. The rows stay
+      // 2000/4000: "measured" needs rows from 1024 on to meet the first of
+      // their set.
+      const small = build(rows ? 2000 : 64000);
+      const large = build(rows ? 4000 : 128000);
       run(small);
       run(large);
       expect(growthRatio(run, small, large), name).toBeLessThan(QUADRATIC_GROWTH_CEILING);
