@@ -70,14 +70,11 @@ export function validateConfig(raw) {
   expression(guard.start, "guard.start");
   const written = (source, where) => expression(fill(source, guardWords(guard)), where);
   written(guard.git, "guard.git");
-  if (!Array.isArray(guard.push)) fail("guard.push must be a list");
-  guard.push.forEach((source, index) => written(source, `guard.push[${index}]`));
   if (!Array.isArray(guard.refuse)) fail("guard.refuse must be a list");
   guard.refuse.forEach((rule, index) => {
     written(rule?.pattern, `guard.refuse[${index}].pattern`);
     if (!isText(rule.why)) fail(`guard.refuse[${index}].why must say why`);
   });
-  if (!isTextList(guard.hosted)) fail("guard.hosted must be a list of environment variable names");
   if (!isTextList(guard.refusedTools)) fail("guard.refusedTools must be a list of tool names");
   if (Object.hasOwn(raw, "hosted")) hostedConfig(raw);
   return raw;
@@ -558,19 +555,17 @@ export function commandsOf(text) {
  *                  { kind: "refuse", reason }  a tool that sends content the
  *                    gate cannot judge, or a command one of the rules of
  *                    `guard.refuse` matches, with the rule's reason;
- *                  { kind: "push" }  a command that pushes: the caller lets
- *                    it through only when the pre-push hook is in place;
  *                  { kind: "allow" }  anything else.
  *                The command is read from any tool that carries one, not
  *                from one tool by its name, and as commands (commandsOf),
- *                not as text. The verdict is not judged here: git does it at
- *                the push, on the tips really sent.
+ *                not as text. A push is not judged here: the hosted gate
+ *                (gate.yml) judges what is pushed.
  */
 export function guardDecision(call, guard) {
   if (guard.refusedTools.includes(call?.tool_name)) {
     return {
       kind: "refuse",
-      reason: `${call.tool_name} sends content the delivery gate cannot judge. Commit, run the gate, and push with git.`,
+      reason: `${call.tool_name} sends content the hosted gate cannot judge. Commit and push with git.`,
     };
   }
   const command = call?.tool_input?.command;
@@ -584,33 +579,18 @@ export function guardDecision(call, guard) {
   };
   const rule = guard.refuse.find(({ pattern }) => matches(pattern));
   if (rule !== undefined) return { kind: "refuse", reason: rule.why };
-  if (guard.push.some(matches)) return { kind: "push" };
   return { kind: "allow" };
 }
 
 /**
- * ports: hookProblem() — null when the pre-push hook of the gate is the one
- *        git will run, else why not; env — the environment of the session;
- *        log(line).
+ * ports: log(line).
  * postcondition: 0 to let the call through, 2 to block it (the exit code a
- *                PreToolUse hook blocks on). A refusal holds everywhere. A
- *                push needs the pre-push hook in place, except in a session
- *                that runs on the hosted pipeline (a variable of
- *                `guard.hosted` is "true"): the checkout of a runner has no
- *                hook and no verdict, and what it pushes is judged by the
- *                pipeline before it can merge.
+ *                PreToolUse hook blocks on), with the reason of its rule.
  */
 export function guardHook(call, guard, ports) {
   const decision = guardDecision(call, guard);
   if (decision.kind === "allow") return 0;
-  if (decision.kind === "refuse") {
-    ports.log(`Refused: ${decision.reason}`);
-    return 2;
-  }
-  if (guard.hosted.some((name) => ports.env[name] === "true")) return 0;
-  const problem = ports.hookProblem();
-  if (problem === null) return 0;
-  ports.log(`Push refused: the pre-push hook of the delivery gate is not in place (${problem}). Run \`pnpm gate:install\`.`);
+  ports.log(`Refused: ${decision.reason}`);
   return 2;
 }
 

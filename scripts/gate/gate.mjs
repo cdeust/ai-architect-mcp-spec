@@ -5,11 +5,13 @@
  * in gate-lib.mjs; nothing is decided here.
  *
  *   gate.mjs run        judge the commit checked out in the current directory
- *   gate.mjs pre-push   the pre-push hook of git: refuse a push of a commit
- *                       whose tree has no passed verdict of this gate
- *   gate.mjs hook       the PreToolUse hook of Claude Code: refuse what goes
- *                       around the pre-push hook (exit 2 blocks the call)
- *   gate.mjs install    put the pre-push hook in the git directory
+ *   gate.mjs pre-push   the pre-push hook of git, for who installs it: refuse
+ *                       a push of a commit whose tree has no passed verdict
+ *   gate.mjs hook       the PreToolUse hook of Claude Code: refuse a forced
+ *                       push, a merge by hand and a write through the API
+ *                       (exit 2 blocks the call)
+ *   gate.mjs install    put the pre-push hook in the git directory (optional:
+ *                       the hosted gate, gate.yml, is the gate of a push)
  *   gate.mjs hash       print the hash of this gate (code, configuration,
  *                       profiles)
  *
@@ -855,8 +857,7 @@ function runHook() {
   } catch {
     return 0; // not a hook payload: nothing to judge
   }
-  const config = loadConfig();
-  const guard = config.guard;
+  const guard = loadConfig().guard;
   if (guardDecision(call, guard).kind === "allow") return 0;
   const project = repository(LAUNCHER);
   let here = project;
@@ -866,7 +867,7 @@ function runHook() {
     // in no repository: the project's rules apply
   }
   if (here.common !== project.common) return 0;
-  return guardHook(call, guard, { hookProblem: () => hookProblem(here, hookRef(here.git, config)), env: process.env, log });
+  return guardHook(call, guard, { log });
 }
 
 const COMMANDS = {

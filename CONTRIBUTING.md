@@ -112,7 +112,10 @@ sent back rather than merged with a follow-up promise.
 Use [CI contract rule 10](docs/agent-guidance.md#ci-contract-for-agents-and-routines)
 for the draft pull request, batch pushes and the move to ready for review.
 
-`pnpm gate` judges a commit before it is pushed. It runs the checks listed
+The hosted gate (`gate.yml`, "Continuous integration" below) is the gate of
+every push (owner decision, 1 December 2026): nothing is required to pass on a
+machine before a push. `pnpm gate` runs the same gate on a machine, to diagnose a
+hosted failure. It runs the checks listed
 in `delivery-gate.json` (build, which also bundles and fails when the committed
 `dist` or `mcp-server/index.js` differ from a clean rebuild, including files no longer emitted by the compiler
 (`scripts/check-dist-in-sync.mjs --rebuild`), the unit suite with coverage,
@@ -165,42 +168,17 @@ Three layers, and what each one holds against:
   check passes when its command ran to its end with status 0: the sandbox
   runtime exits 0 when its command is ended by a signal, so the gate asks the
   command for a mark of its success as well.
-- **The pre-push hook of git, against a push that skipped the gate.**
-  `pnpm gate:install` puts it in the git directory, for every worktree. Git
-  tells it the tip of each ref a push sends, whatever wrote the command (an
-  alias, a script, another tool), and it refuses a tip whose tree has no
-  passed verdict. The tip is what the ref becomes; a commit below it is not
-  judged on its own. The hook names node and git by their paths and sets its
-  own PATH.
-  The gate that judges, and the gate that reads the verdict, is the one of
-  the base revision (`base` in `delivery-gate.json`: `origin/main`) as git
-  has it, not a file of a checkout. `pnpm gate` takes that gate out of git
-  and hands the run over to it. The hook, which no commit reaches, does the
-  same before it reads a verdict: it names the revision it was installed
-  with, which must be a branch of a remote that has the gate, and where that
-  revision has no gate (not fetched, pruned, another remote) it refuses the
-  push; it never reads a gate from a checkout. A verdict names the hash of
-  the gate that wrote it (code, configuration, profiles). So, with the hook
-  installed, a commit that changes the gate, in a worktree or in the main
-  checkout, is judged by the gate it replaces: the verdict of the gate it
-  brings is refused at the push. While the base has no gate, `pnpm gate`
-  lets the gate of the checkout judge (nothing is there to judge the first
-  one) and the hook cannot be installed. After a change of the gate is
-  merged, verdicts of the gate before it are no longer accepted: run the
-  gate again.
-- **The guard of the session, against going around the hook.** The
-  `PreToolUse` hook of `.claude/settings.json` refuses a command that pushes
-  while the pre-push hook is not the one git will run, and what the rules of
-  `guard.refuse` name: turning the hook off (`--no-verify`,
-  `core.hooksPath`), a forced push, a write to the repository through the
-  API; and the GitHub tools that send content from their input. In a
-  session that runs on a hosted runner or in a cloud session
-  (`guard.hosted`: `GITHUB_ACTIONS`, `CLAUDE_CODE_REMOTE`), a push needs no
-  hook: such a checkout has none, and no verdict, and what it pushes is
-  judged by the hosted gate (`gate.yml`, "Continuous integration" below),
-  mutation testing included, before it can merge; the refusals hold there
-  too.
-  `.claude/settings.json` is the one permission file of the repository.
+- **The pre-push hook of git, optional.** `pnpm gate:install` puts in the
+  git directory a hook that refuses a push whose tip has no passed verdict of
+  the gate of the base revision (`base` in `delivery-gate.json`), read from
+  git, never from a checkout. Nothing requires it: the hosted gate judges
+  every pushed head.
+- **The guard of the session.** The `PreToolUse` hook of
+  `.claude/settings.json` refuses what the rules of `guard.refuse` name: a
+  forced push, a merge by hand, a write to the repository through the API;
+  and the GitHub tools that send content from their input. It asks for no
+  local verdict. `.claude/settings.json` is the one permission file of the
+  repository.
 
 What the gate does not hold against, and what does:
 
