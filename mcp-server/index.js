@@ -56260,8 +56260,10 @@ function draftAction(state, section, recall_summary, prior_violations) {
     git_history_summary: state.git_history_summary ?? void 0,
     // The sections already passed, which this one must stay consistent with
     // (an AC traces the FR IDs Requirements defined). None before the first
-    // pass → prompt is byte-identical to before.
-    prior_sections: state.sections.filter((prior) => prior.status === "passed" && prior.section_type !== section.section_type && prior.content !== void 0).map(({ section_type, content }) => ({ section_type, content }))
+    // pass → prompt is byte-identical to before. The section being drafted is
+    // never passed, and a passed section always holds its content
+    // (SectionStatusSchema: "populated after generation passes validation").
+    prior_sections: state.sections.filter((prior) => prior.status === "passed").map(({ section_type, content }) => ({ section_type, content }))
   });
   return {
     kind: "spawn_subagents",

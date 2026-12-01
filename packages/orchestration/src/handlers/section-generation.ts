@@ -193,14 +193,11 @@ function draftAction(
     git_history_summary: state.git_history_summary ?? undefined,
     // The sections already passed, which this one must stay consistent with
     // (an AC traces the FR IDs Requirements defined). None before the first
-    // pass → prompt is byte-identical to before.
+    // pass → prompt is byte-identical to before. The section being drafted is
+    // never passed, and a passed section always holds its content
+    // (SectionStatusSchema: "populated after generation passes validation").
     prior_sections: state.sections
-      .filter(
-        (prior) =>
-          prior.status === "passed" &&
-          prior.section_type !== section.section_type &&
-          prior.content !== undefined,
-      )
+      .filter((prior) => prior.status === "passed")
       .map(({ section_type, content }) => ({ section_type, content: content! })),
   });
 
