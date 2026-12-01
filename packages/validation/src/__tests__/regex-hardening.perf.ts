@@ -42,6 +42,21 @@ import { checkDocumentConsistentControlNames } from "../hard-output-rules/rules/
 import { DEFINE_REQUIREMENT_OPTIONS, requirementDefinitions } from "../hard-output-rules/rules/requirement-definitions.js";
 
 /**
+ * Runs of each size before the samples, and back-to-back pairs sampled.
+ *
+ * source: measured 2026-12-01 on the case that failed gate-linux-check-perf
+ * at 3.21 (headingTable of measurable_requirements, 32000/64000), on an
+ * Apple M4, 20 ratios on freshly built inputs each: with one warm-up and the
+ * fastest of 7 pairs, 1.93 to 3.28 (median 2.03, 2 of 20 over 3.0); with 3
+ * warm-ups and the fastest of 15 pairs, 1.97 to 2.07 (0 of 20). Across sizes
+ * the same case is not quadratic: 64k to 256k grew 4.8 to 5.1 times, 1M to
+ * 2M 1.65 times (CPU time, fastest of 3 after 2 warm-ups). What reached the
+ * ceiling was a sample that met the JIT or the collector, not the pattern.
+ */
+const WARM_UPS = 3;
+const PAIRS = 15;
+
+/**
  * Floor for a single sample, in milliseconds. Below this, two timings are
  * mostly clock granularity and their quotient carries no information.
  */
@@ -78,7 +93,11 @@ const MIN_SAMPLE_MS = 0.5;
  * source: measured pre-fix growth of the three patterns in this repo
  * (each ~3.9–4.0x per doubling; see the comments at their definitions).
  */
-function growthRatio(run: (input: string) => void, small: string, large: string, pairs = 7): number {
+function growthRatio(run: (input: string) => void, small: string, large: string, pairs = PAIRS): number {
+  for (let i = 0; i < WARM_UPS; i++) {
+    run(small);
+    run(large);
+  }
   let fastestSmall = Infinity;
   let fastestLarge = Infinity;
 

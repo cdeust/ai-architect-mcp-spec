@@ -33,9 +33,17 @@ function workload(n: number): [string, string[]] {
   return [prd, graph];
 }
 
-function growthRatio(small: number, large: number, pairs = 7): number {
+/** Warm-ups and pairs as in regex-hardening.perf.ts (WARM_UPS, PAIRS), with their source there. */
+const WARM_UPS = 3;
+const PAIRS = 15;
+
+function growthRatio(small: number, large: number, pairs = PAIRS): number {
   const [ps, gs] = workload(small);
   const [pl, gl] = workload(large);
+  for (let i = 0; i < WARM_UPS; i++) {
+    checkSymbolExistence(ps, gs);
+    checkSymbolExistence(pl, gl);
+  }
   let fastestSmall = Infinity;
   let fastestLarge = Infinity;
   for (let i = 0; i < pairs; i++) {
@@ -70,9 +78,13 @@ function pathological(depth: number): string[] {
       : `Q${i}.run` + "?".repeat(depth));
 }
 
-function normalizationRatio(small: number, large: number, pairs = 5): number {
+function normalizationRatio(small: number, large: number, pairs = PAIRS): number {
   const gs = pathological(small);
   const gl = pathological(large);
+  for (let i = 0; i < WARM_UPS; i++) {
+    checkSymbolExistence("`Ghost.run()`", gs);
+    checkSymbolExistence("`Ghost.run()`", gl);
+  }
   let fastestSmall = Infinity;
   let fastestLarge = Infinity;
   for (let i = 0; i < pairs; i++) {
