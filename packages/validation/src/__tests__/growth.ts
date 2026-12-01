@@ -24,6 +24,16 @@
  */
 import { CLOCK_LINE, SAMPLE_TARGET_MS, cpuMillis } from "./cpu-clock.js";
 
+// The process clock counts every thread of the process, V8's background compiler and garbage collector included:
+// their work lands on a sample by chance and bends the exponent (Linux, where the thread clock ticks in whole
+// milliseconds and the process clock is chosen: hosted regression run on #420, listMarker read 1.41 for a case that
+// grows linearly up to 512000 characters; measured on macOS, the process clock read up to 1.85 times the thread clock
+// on the same samples, and 1.00 with --single-threaded). vitest.perf.config.ts starts the perf workers with
+// --single-threaded, so the process's CPU time is this thread's; a perf file started any other way does not measure.
+if (!process.execArgv.includes("--single-threaded")) {
+  throw new Error("perf files run in a node started with --single-threaded (vitest.perf.config.ts): run them with pnpm test:perf");
+}
+
 // Once per perf file (each file loads this module once): which clock measures, and how fine it is.
 console.log(CLOCK_LINE);
 
