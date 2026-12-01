@@ -381,6 +381,15 @@ describe("attacks on the review evidence", () => {
       .toBe(true);
   });
 
+  it.each([
+    ["a character before the digest", `x${"a".repeat(64)}`],
+    ["a character after the digest", `${"a".repeat(64)}x`],
+    ["65 hex digits", "a".repeat(65)],
+    ["upper-case hex", "A".repeat(64)],
+  ])("refuses a plan digest with %s", (_, plan_sha256) => {
+    expect(PlanRevisionSchema.safeParse({ run_id: "r", plan_sha256, acceptance_id: "AC-1", clarification: "x" }).success).toBe(false);
+  });
+
   it("refuses a draft reply from another route or with an incomplete proposal", () => {
     for (const [body, model] of [
       [proposal, undefined],
