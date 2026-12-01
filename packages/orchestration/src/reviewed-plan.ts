@@ -197,8 +197,9 @@ function recordPlanVerdict(state: PipelineState, define: DefineHandoffV1, prior:
 }
 
 /**
- * The Plan's receipts, derived from the run's ledger (the host hands the
- * state back): the draft's and the review's of `plan_sha256` for these
+ * The Plan's receipts, derived from the run's ledger as observedReceipts
+ * parses it (the host hands the state back, so a ledger that does not parse
+ * serves nothing): the draft's and the review's of `plan_sha256` for these
  * inputs, each on its configured route, under two models, and no session of
  * the ledger serving two models (so the two Plan sessions differ); undefined
  * otherwise, and always without a ledger.

@@ -277,6 +277,18 @@ describe("attacks on the review evidence", () => {
     expect(readReviewedPlan(rekeyed, define, "delivery")).toHaveProperty("error.code", "plan_review_required");
   });
 
+  it("serves no plan from a ledger that does not parse", () => {
+    const finished = reviewed();
+    for (const change of [{ session_id: " " }, { session_id: "" }, { account: "x" }, { model: "Not A Model" }]) {
+      expect(readReviewedPlan(editLedger(finished.state, isReview, change), define, "delivery"))
+        .toHaveProperty("error.code", "plan_review_required");
+    }
+    // One malformed entry anywhere voids the whole ledger.
+    const stray = { ...finished.state, model_receipts: [...finished.state.model_receipts!, { invocation_id: "x" }] } as PipelineState;
+    expect(readReviewedPlan(stray, define, "delivery")).toHaveProperty("error.code", "plan_review_required");
+    expect(observedReceipts(stray)).toEqual([]);
+  });
+
   it("serves no plan without a ledger", () => {
     const finished = reviewed();
     for (const model_receipts of [undefined, []]) {

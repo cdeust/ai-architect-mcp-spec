@@ -54537,19 +54537,20 @@ import { createHash } from "node:crypto";
 
 // packages/orchestration/dist/plan-routing.js
 import { isDeepStrictEqual } from "node:util";
+var LedgerSchema = external_exports.array(PlanLedgerEntrySchema);
 function observedReceipts(state) {
-  return state.model_receipts ?? [];
+  const parsed = LedgerSchema.safeParse(state.model_receipts);
+  return parsed.success ? parsed.data : [];
 }
 function ledgerReceipt(state, invocation_id, route) {
   const entry = observedReceipts(state).filter((candidate) => candidate.invocation_id === invocation_id).at(-1);
   return entry && matchesPlanModel(entry, route) ? { provider: entry.provider, model: entry.model, session_id: entry.session_id } : void 0;
 }
 function withReceipts(state, receipts) {
-  const ledger = [...observedReceipts(state)];
+  let ledger = [...observedReceipts(state)];
   for (const [invocation_id, receipt] of receipts) {
     const entry = { invocation_id, ...receipt };
-    if (!ledger.some((kept) => isDeepStrictEqual(kept, entry)))
-      ledger.push(entry);
+    ledger = [...ledger.filter((kept) => !isDeepStrictEqual(kept, entry)), entry];
   }
   return { ...state, model_receipts: ledger };
 }

@@ -19,7 +19,7 @@ import {
   makeCannedDispatcher, NextActionSchema, PipelineStateSchema, readDefineHandoff, readReviewedPlan, step, newPipelineState,
   type ActionResult, type NextAction, type PipelineState,
 } from "../index.js";
-import { judgeReply, observedReceipts, routePlanAction, routeRefusedReason, withReceipts, type RouteRefusal } from "../plan-routing.js";
+import { judgeReply, ledgerReceipt, observedReceipts, routePlanAction, routeRefusedReason, withReceipts, type RouteRefusal } from "../plan-routing.js";
 import { PLANNING_CODEBASE_REFUSED, PLANNING_TOOL_REFUSED } from "../runner.js";
 import { reviewSemanticCoverage } from "../semantic-review.js";
 import { PLAN_REVIEW_REFUSED } from "../reviewed-plan.js";
@@ -437,6 +437,22 @@ describe("a whole planning run", () => {
     const state: PipelineState = { ...base, current_step: "section_generation", prd_context: "feature", proceed_signal: true,
       sections: [{ section_type: "requirements", status: "retrieving", attempt: 0, violation_count: 0, last_violations: [], attempt_log: [] }] };
     expect(step({ state }).action).toEqual({ kind: "failed", step: "section_generation", reason: PLANNING_TOOL_REFUSED });
+  });
+
+  it("keeps a receipt accepted again as the latest entry of its invocation", () => {
+    const state = newPipelineState({ run_id, feature_description: "x", planning_request });
+    const id = "section_generate_overview";
+    const answer = (current: PipelineState, session_id: string) => withReceipts(current, new Map([[id, served(drafter, session_id)]]));
+    const aba = answer(answer(answer(state, "A"), "B"), "A");
+    expect(observedReceipts(aba)).toEqual([{ invocation_id: id, ...served(drafter, "B") }, { invocation_id: id, ...served(drafter, "A") }]);
+    expect(ledgerReceipt(aba, id, drafter)).toEqual(served(drafter, "A"));
+  });
+
+  it("judges a reply against no entry of a ledger that does not parse", () => {
+    const broken = { ...newPipelineState({ run_id, feature_description: "x", planning_request }),
+      model_receipts: [{ invocation_id: "a", ...drafted, session_id: " " }] } as PipelineState;
+    expect(observedReceipts(broken)).toEqual([]);
+    expect(withReceipts(broken, new Map([["b", judged]])).model_receipts).toEqual([{ invocation_id: "b", ...judged }]);
   });
 
   it("starts a planning run with an empty ledger", () => {

@@ -14,11 +14,20 @@ import { isDeepStrictEqual } from "node:util";
 import type { ActionResult, NextAction } from "./types/actions.js";
 import { appendError, touch, type PipelineState } from "./types/state.js";
 import type { PlanLedgerEntry, PlanModel, PlanningRequest, PlanReceipt } from "./types/plan-review.js";
-import { matchesPlanModel, PlanReceiptSchema, sharesSession } from "./types/plan-review.js";
+import { z } from "zod";
+import { matchesPlanModel, PlanLedgerEntrySchema, PlanReceiptSchema, sharesSession } from "./types/plan-review.js";
 
-/** Every receipt the run accepted, by invocation: the ledger the session rule reads. */
+const LedgerSchema = z.array(PlanLedgerEntrySchema);
+
+/**
+ * Every receipt the run accepted, by invocation: the ledger the session rule
+ * reads, and the one reader of it. The host hands the state back, so the
+ * ledger is parsed here: one that does not parse (a malformed entry, an
+ * extra field) yields no entry, so nothing derived from it is served.
+ */
 export function observedReceipts(state: PipelineState): readonly PlanLedgerEntry[] {
-  return state.model_receipts ?? [];
+  const parsed = LedgerSchema.safeParse(state.model_receipts);
+  return parsed.success ? parsed.data : [];
 }
 
 /**
@@ -33,12 +42,16 @@ export function ledgerReceipt(state: PipelineState, invocation_id: string, route
     ? { provider: entry.provider, model: entry.model, session_id: entry.session_id } : undefined;
 }
 
-/** The ledger with the receipts of one reply, by invocation, each kept once. */
+/**
+ * The ledger with the receipts of one reply, by invocation, each kept once:
+ * a receipt accepted again moves to the end, so the latest entry of an
+ * invocation is always its latest reply.
+ */
 export function withReceipts(state: PipelineState, receipts: ReadonlyMap<string, PlanReceipt>): PipelineState {
-  const ledger = [...observedReceipts(state)];
+  let ledger = [...observedReceipts(state)];
   for (const [invocation_id, receipt] of receipts) {
     const entry = { invocation_id, ...receipt };
-    if (!ledger.some((kept) => isDeepStrictEqual(kept, entry))) ledger.push(entry);
+    ledger = [...ledger.filter((kept) => !isDeepStrictEqual(kept, entry)), entry];
   }
   return { ...state, model_receipts: ledger };
 }
