@@ -80,7 +80,7 @@ const handleStartPipeline = async ({ feature_description, codebase_path, skip_pr
     }
     // A planning run talks to its host alone (runner.ts): no codebase, no Cortex.
     const planningRun = plan_step !== undefined;
-    if (cortex_enabled !== undefined && cortex_enabled === planningRun)
+    if (cortex_enabled === planningRun)
         return planRefusal("cortex_mode_unsupported");
     if (planningRun && codebase_path !== undefined)
         return planRefusal("plan_external_codebase_unsupported");
@@ -121,10 +121,12 @@ const handleStartPipeline = async ({ feature_description, codebase_path, skip_pr
         ],
     };
 };
-/** One route from the server's environment: `provider/model`; undefined fields otherwise. */
+/** One route from the server's environment, `provider/model`, for PlanningRequestSchema to check; null, which it refuses, otherwise. */
 function trustedPlanRoute(value) {
-    const [provider, model, extra] = value?.split("/") ?? [];
-    return extra === undefined ? { provider, model } : {};
+    if (value === undefined)
+        return null;
+    const [provider, model, ...extra] = value.split("/");
+    return extra.length === 0 ? { provider, model } : null;
 }
 /**
  * The planning request for `step` under the routes the operator configured

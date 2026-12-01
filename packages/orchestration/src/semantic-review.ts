@@ -191,8 +191,9 @@ export function semanticReviewFindings(state: PipelineState): readonly { message
  */
 export function clearScopeReview(state: PipelineState) {
   const reviewer = state.planning_request?.reviewer;
-  const result = state.semantic_review;
-  if (!reviewer || !result?.axes || semanticReviewFindings(state).length > 0) return undefined;
-  const receipt = soleReceipt(state, SCOPE_REVIEW_PREFIX + result.digest, reviewer);
-  return receipt && { digest: result.digest, reviewer: receipt, axes: result.axes };
+  if (!reviewer || semanticReviewFindings(state).length > 0) return undefined;
+  // A planning run requests the review, so no finding means a current review that carries its axes.
+  const { digest, axes } = state.semantic_review!;
+  const receipt = soleReceipt(state, SCOPE_REVIEW_PREFIX + digest, reviewer);
+  return receipt && { digest, reviewer: receipt, axes: axes! };
 }

@@ -54869,11 +54869,11 @@ function semanticReviewFindings(state) {
 }
 function clearScopeReview(state) {
   const reviewer = state.planning_request?.reviewer;
-  const result = state.semantic_review;
-  if (!reviewer || !result?.axes || semanticReviewFindings(state).length > 0)
+  if (!reviewer || semanticReviewFindings(state).length > 0)
     return void 0;
-  const receipt = soleReceipt(state, SCOPE_REVIEW_PREFIX + result.digest, reviewer);
-  return receipt && { digest: result.digest, reviewer: receipt, axes: result.axes };
+  const { digest, axes } = state.semantic_review;
+  const receipt = soleReceipt(state, SCOPE_REVIEW_PREFIX + digest, reviewer);
+  return receipt && { digest, reviewer: receipt, axes };
 }
 
 // packages/orchestration/dist/handlers/verification-policy.js
@@ -106202,7 +106202,7 @@ var handleStartPipeline = async ({ feature_description, codebase_path, skip_pref
     };
   }
   const planningRun = plan_step !== void 0;
-  if (cortex_enabled !== void 0 && cortex_enabled === planningRun)
+  if (cortex_enabled === planningRun)
     return planRefusal("cortex_mode_unsupported");
   if (planningRun && codebase_path !== void 0)
     return planRefusal("plan_external_codebase_unsupported");
@@ -106236,8 +106236,10 @@ var handleStartPipeline = async ({ feature_description, codebase_path, skip_pref
   };
 };
 function trustedPlanRoute(value) {
-  const [provider, model, extra] = value?.split("/") ?? [];
-  return extra === void 0 ? { provider, model } : {};
+  if (value === void 0)
+    return null;
+  const [provider, model, ...extra] = value.split("/");
+  return extra.length === 0 ? { provider, model } : null;
 }
 function configuredPlanRoutes(step2) {
   const panel = process.env.PRD_GEN_PLAN_PANEL_REVIEWER;

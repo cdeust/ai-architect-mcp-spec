@@ -99,7 +99,7 @@ const handleStartPipeline: ToolCallback<ReturnType<typeof startPipelineInput>> =
 
     // A planning run talks to its host alone (runner.ts): no codebase, no Cortex.
     const planningRun = plan_step !== undefined;
-    if (cortex_enabled !== undefined && cortex_enabled === planningRun) return planRefusal("cortex_mode_unsupported");
+    if (cortex_enabled === planningRun) return planRefusal("cortex_mode_unsupported");
     if (planningRun && codebase_path !== undefined) return planRefusal("plan_external_codebase_unsupported");
     const planning = planningRun ? configuredPlanRoutes(plan_step) : undefined;
     if (planning === null) return planRefusal("plan_models_unavailable");
@@ -145,10 +145,11 @@ const handleStartPipeline: ToolCallback<ReturnType<typeof startPipelineInput>> =
     };
   };
 
-/** One route from the server's environment: `provider/model`; undefined fields otherwise. */
+/** One route from the server's environment, `provider/model`, for PlanningRequestSchema to check; null, which it refuses, otherwise. */
 function trustedPlanRoute(value: string | undefined) {
-  const [provider, model, extra] = value?.split("/") ?? [];
-  return extra === undefined ? { provider, model } : {};
+  if (value === undefined) return null;
+  const [provider, model, ...extra] = value.split("/");
+  return extra.length === 0 ? { provider, model } : null;
 }
 
 /**
