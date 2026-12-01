@@ -74,7 +74,7 @@ function finishAnswer(state: PipelineState, postSpecs: PostSpecsState, policyVer
 
 function finishAutomatic(state: PipelineState, postSpecs: PostSpecsState, policy: PolicyVerdict,
   result: ActionResult | undefined, dispatched: NextAction | null | undefined,
-  receipts: ReadonlyMap<string, PlanReceipt> | undefined) {
+  receipts: ReadonlyMap<string, PlanReceipt>) {
   if (!state.pending_completion) {
     return {
       state: { ...state, current_step: "complete" as const },

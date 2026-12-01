@@ -281,6 +281,16 @@ describe("routes of a planning run's model actions", () => {
       expect(judgeReply(state, withPanel, dispatched, result)).toEqual({ refused: cause });
     });
 
+  it("refuses a saved action of another kind that carries a batch of its own", () => {
+    const forged = { ...routed, kind: "ask_user" } as unknown as NextAction;
+    expect(judgeReply(state, withPanel, forged, answers(...good))).toEqual({ refused: "dispatch_mismatch" });
+  });
+
+  it("names the cause first in the reason of a refused reply", () => {
+    expect(routeRefusedReason("reply_count")).toBe("route_refused (reply_count): The authorized model route was unavailable " +
+      "or its receipt did not match. Check the configured account and quota.");
+  });
+
   it("admits the panel reviewer's route only for a judge of a run that has one", () => {
     expect(judgeReply(state, planning_request, routed, answers(...good))).toEqual({ refused: "route_unauthorized" });
   });
@@ -413,6 +423,9 @@ describe("a whole planning run", () => {
     const ready = step({ state, result: reply(probe, "ready", drafted), dispatched: probe });
     expect(ready.messages.map(message => message.text))
       .toContain("Preflight passed: the Architect OS host returned a response from the configured drafting route.");
+    // A reply to another model action is not taken for the probe's: the probe is asked again.
+    const other: Batch = { ...probe, batch_id: "another_batch", invocations: [{ ...probe.invocations[0]!, invocation_id: "another" }] };
+    expect(step({ state, result: reply(other, "ready", drafted), dispatched: other }).action).toEqual(probe);
     const empty = { ...reply(probe, "", drafted) } as Extract<ActionResult, { kind: "subagent_batch_result" }>;
     const silent = { ...empty, responses: [{ ...empty.responses[0]!, raw_text: " " }] };
     expect(step({ state, result: silent, dispatched: probe }).action).toEqual({
@@ -435,6 +448,7 @@ describe("a whole planning run", () => {
     const state = newPipelineState({ run_id, feature_description: "x", planning_request, codebase_path: "/repo" });
     const out = step({ state });
     expect(out.action).toEqual({ kind: "failed", step: state.current_step, reason: PLANNING_CODEBASE_REFUSED });
+    expect(out.messages).toEqual([]);
     expect(out.state.error_kinds.at(-1)).toBe("upstream_failure");
     expect(out.state.current_step).toBe("complete");
   });

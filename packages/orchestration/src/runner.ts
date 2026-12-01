@@ -62,12 +62,15 @@ export interface StepInput {
 }
 
 /**
- * What a handler reads: the step's input and, for a planning run's reply to
- * a model action, the receipt `step()` accepted for each invocation.
+ * What a handler reads: the step's input and the receipt `step()` accepted
+ * for each invocation of a planning run's reply to a model action (none for
+ * any other input).
  */
 export interface HandlerInput extends StepInput {
-  readonly receipts?: ReadonlyMap<string, PlanReceipt>;
+  readonly receipts: ReadonlyMap<string, PlanReceipt>;
 }
+
+const NO_RECEIPTS: ReadonlyMap<string, PlanReceipt> = new Map();
 
 export interface StepOutput {
   readonly state: PipelineState;
@@ -155,7 +158,8 @@ export function step(input: StepInput): StepOutput {
   // The first iteration consumes the host's reply: its result, the action it
   // answers and the receipts accepted for it. Later iterations read none,
   // because the host has not been asked to do anything yet.
-  let pending: HandlerInput | undefined = { state: currentState, result: input.result, dispatched: input.dispatched };
+  let pending: HandlerInput | undefined =
+    { state: currentState, result: input.result, dispatched: input.dispatched, receipts: NO_RECEIPTS };
   if (request && input.result?.kind === "subagent_batch_result") {
     const judged = judgeReply(currentState, request, input.dispatched, input.result);
     if ("refused" in judged) return { ...refuseRoute(currentState, judged.refused), messages: [] };
@@ -164,7 +168,7 @@ export function step(input: StepInput): StepOutput {
   }
 
   for (let i = 0; i < COALESCE_CAP; i++) {
-    const out = invoke(pending ?? { state: currentState });
+    const out = invoke(pending ?? { state: currentState, receipts: NO_RECEIPTS });
     if (out.warning) messages.push({ text: out.warning, level: "warn" });
     currentState = out.state;
     pending = undefined;

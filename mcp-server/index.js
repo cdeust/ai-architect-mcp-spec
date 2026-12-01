@@ -56815,7 +56815,7 @@ function advanceFromRecall(init, active, data) {
 }
 function processDraft(init, active, result, receipts) {
   const response = draftReply(result, active.section_type);
-  const receipt = receipts?.get(correlationFor(SECTION_GENERATE_INV_PREFIX, active.section_type));
+  const receipt = receipts.get(correlationFor(SECTION_GENERATE_INV_PREFIX, active.section_type));
   const draft = response?.error ? null : response?.raw_text?.trim();
   if (!draft) {
     return failSection(init, active, "Subagent returned empty draft");
@@ -58660,7 +58660,7 @@ function rederiveRequests(state, snapshot2) {
   return { config: config6, rederived: snapshot2.sampled ? sampleWithinCap(reduced, config6.invocation_cap) : reduced };
 }
 function answeredOnRoutes(routes, receipts) {
-  return receipts?.size === routes.size && [...routes].every(([invocation_id, route]) => {
+  return receipts.size === routes.size && [...routes].every(([invocation_id, route]) => {
     const receipt = receipts.get(invocation_id);
     return receipt !== void 0 && matchesPlanModel(receipt, route);
   });
@@ -59030,14 +59030,6 @@ function completeRun(state, pending) {
     action: doneAction(state, pending)
   };
 }
-function emitRememberOrDone(state, pending) {
-  if (state.run_remembered)
-    return completeRun(state, pending);
-  return {
-    state: { ...state, pending_completion: pending },
-    action: rememberAction(state, pending)
-  };
-}
 var handleFinalize = ({ state, result }) => {
   const pending = state.pending_completion;
   if (!pending) {
@@ -59047,12 +59039,13 @@ var handleFinalize = ({ state, result }) => {
     return completeRun(state, pending);
   if (result?.kind === "tool_result" && result.correlation_id === REMEMBER_CORRELATION_ID) {
     const nextState = result.success ? { ...state, run_remembered: true } : appendError({ ...state, run_remembered: true }, `remember failed: ${result.error ?? "unknown"}; run summary was not persisted to Cortex`, "upstream_failure");
-    return emitRememberOrDone(nextState, pending);
+    return completeRun(nextState, pending);
   }
   return { state, action: rememberAction(state, pending) };
 };
 
 // packages/orchestration/dist/runner.js
+var NO_RECEIPTS = /* @__PURE__ */ new Map();
 var HANDLERS = {
   banner: handleBanner,
   preflight: handlePreflight,
@@ -59094,7 +59087,7 @@ function step(input2) {
   }
   const messages = [];
   let currentState = input2.state;
-  let pending = { state: currentState, result: input2.result, dispatched: input2.dispatched };
+  let pending = { state: currentState, result: input2.result, dispatched: input2.dispatched, receipts: NO_RECEIPTS };
   if (request && input2.result?.kind === "subagent_batch_result") {
     const judged = judgeReply(currentState, request, input2.dispatched, input2.result);
     if ("refused" in judged)
@@ -59103,7 +59096,7 @@ function step(input2) {
     pending = { ...pending, state: currentState, receipts: judged.receipts };
   }
   for (let i2 = 0; i2 < COALESCE_CAP; i2++) {
-    const out = invoke(pending ?? { state: currentState });
+    const out = invoke(pending ?? { state: currentState, receipts: NO_RECEIPTS });
     if (out.warning)
       messages.push({ text: out.warning, level: "warn" });
     currentState = out.state;

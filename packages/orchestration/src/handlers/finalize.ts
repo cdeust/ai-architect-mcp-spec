@@ -190,11 +190,7 @@ function doneAction(state: PipelineState, pending: PendingCompletion): NextActio
   };
 }
 
-/**
- * Either emits `remember` (first entry, or replay before the result
- * arrives) or — once `run_remembered` is already true — returns `done`
- * directly.
- */
+/** The run's `done`: after the remember result, or at once in a planning run, which makes no remember. */
 function completeRun(state: PipelineState, pending: PendingCompletion): { state: PipelineState; action: HandlerAction } {
   return {
     state: { ...state, current_step: "complete", pending_completion: state.post_specs?.automatic_define ? pending : null },
@@ -202,16 +198,7 @@ function completeRun(state: PipelineState, pending: PendingCompletion): { state:
   };
 }
 
-function emitRememberOrDone(
-  state: PipelineState,
-  pending: PendingCompletion,
-): { state: PipelineState; action: HandlerAction } {
-  if (state.run_remembered) return completeRun(state, pending);
-  return {
-    state: { ...state, pending_completion: pending },
-    action: rememberAction(state, pending),
-  };
-}
+
 
 /**
  * precondition:  state.pending_completion !== null (set by self_check's
@@ -240,7 +227,7 @@ export const handleFinalize: StepHandler = ({ state, result }) => {
           `remember failed: ${result.error ?? "unknown"}; run summary was not persisted to Cortex`,
           "upstream_failure",
         );
-    return emitRememberOrDone(nextState, pending);
+    return completeRun(nextState, pending);
   }
 
   // Not yet dispatched (or replay before the result arrives) — (re)issue.

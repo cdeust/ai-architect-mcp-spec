@@ -316,7 +316,7 @@ function handleSelfCheckPhaseA(
 function handleSelfCheckPhaseB(
   state: PipelineState,
   result: Extract<ActionResult, { kind: "subagent_batch_result" }>,
-  receipts: ReadonlyMap<string, PlanReceipt> | undefined,
+  receipts: ReadonlyMap<string, PlanReceipt>,
 ) {
   const sections = gatherSections(state);
   // Recomputed (not persisted in the snapshot) — pure function of
@@ -425,8 +425,8 @@ function rederiveRequests(state: PipelineState, snapshot: NonNullable<PipelineSt
 }
 
 /** Whether every judge invocation has an accepted receipt on its own route, and no other invocation was answered. */
-function answeredOnRoutes(routes: ReadonlyMap<string, PlanModel>, receipts: ReadonlyMap<string, PlanReceipt> | undefined): boolean {
-  return receipts?.size === routes.size &&
+function answeredOnRoutes(routes: ReadonlyMap<string, PlanModel>, receipts: ReadonlyMap<string, PlanReceipt>): boolean {
+  return receipts.size === routes.size &&
     [...routes].every(([invocation_id, route]) => {
       const receipt = receipts.get(invocation_id);
       return receipt !== undefined && matchesPlanModel(receipt, route);

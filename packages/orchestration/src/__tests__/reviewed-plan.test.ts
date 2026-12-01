@@ -347,6 +347,11 @@ describe("attacks on the review evidence", () => {
     const reworded = { ...draft.action, invocations: [{ ...invocation, prompt: "other" }] };
     expect(reviewPlan(draft.state, define, answer.result, reworded, answer.receipts).action?.purpose).toBe("judge");
     expect(reviewPlan(draft.state, define, answer.result, draft.action, answer.receipts).action?.purpose).toBe("judge");
+    // A result of another batch, or of another kind, does not answer the saved action: it is not read.
+    const other = reply("spec_plan_draft_" + "1".repeat(64), proposal, draftReceipt);
+    expect(reviewPlan(draft.state, define, other.result, draft.action, other.receipts)).toEqual({ state: draft.state, action: draft.action });
+    expect(reviewPlan(draft.state, define, { kind: "file_written", path: "x", bytes: 1 }, draft.action, answer.receipts))
+      .toEqual({ state: draft.state, action: draft.action });
     // The saved dispatch is mandatory: without it the reply is not read.
     expect(reviewPlan(draft.state, define, answer.result, undefined, answer.receipts)).toEqual({ state: draft.state, action: draft.action });
     // A reply step() accepted no receipt for, or one under another route, is refused.
