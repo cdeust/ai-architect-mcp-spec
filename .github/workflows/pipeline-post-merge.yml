@@ -419,7 +419,8 @@ jobs:
               <repository>/actions/runs/<id>)`, then `Verdict: approve` or `Verdict:
               block` (as architect-os's prompt prescribes). Only that form counts: the
               link names this repository and a review run of this head, its id not
-              followed by another digit, and the comment holds no other `Verdict:` line.
+              followed by another digit, and no line before the last holds `Verdict:`
+              anywhere (a quoted `> Verdict: block` included).
               """
               lines = [line.rstrip() for line in body.rstrip().splitlines()]
               if len(lines) < 2:
@@ -433,7 +434,7 @@ jobs:
               verdict = re.fullmatch(r"Verdict: (approve|block)", lines[-1])
               if link is None or verdict is None or link.group(1) not in ids:
                   return None
-              if sum(1 for line in lines if re.match(r"\s*Verdict:", line)) != 1:
+              if any("Verdict:" in line for line in lines[:-1]):
                   return None
               return verdict.group(1)
 
@@ -525,10 +526,7 @@ jobs:
               updates = _declared_updates(commits[0])
               if updates is None or not set(updates) <= LOW_RISK_UPDATES:
                   return False
-              files = set()
-              for row in api.records(path + "/files"):
-                  # A rename counts under both of its names.
-                  files |= {row.get("filename"), row.get("previous_filename")} - {None}
+              files = _pr_files(pr, repository, api)
               # A workflow or action directory never holds a dependency manifest.
               if any(name.startswith(".github/") for name in files):
                   return False
@@ -537,6 +535,33 @@ jobs:
               # touches one is reviewed.
               return bool(files) and files <= allowed
 
+
+
+          def _pr_files(pr, repository, api):
+              """The paths a PR touches; a rename counts under both of its names."""
+              files = set()
+              for row in api.records(f"/repos/{repository}/pulls/{pr['number']}/files"):
+                  files |= {row.get("filename"), row.get("previous_filename")} - {None}
+              return files
+
+
+          def _hand_merged(files):
+              """The paths of `files` that change what judges a pull request, in order.
+
+              A pull request runs its own gate workflows (.github/workflows/gate*.yml) and
+              its own .github/gate/, and pnpm-workspace.yaml says which dependencies build:
+              a green gate of such a pull request is the gate it wrote. Its own
+              claude-review.yml runs its review, with the review's secret. The owner merges
+              it by hand (CONTRIBUTING.md, "Continuous integration").
+              """
+              return sorted(
+                  name
+                  for name in files
+                  if re.fullmatch(r"\.github/workflows/gate[^/]*\.ya?ml", name)
+                  or name.startswith(".github/gate/")
+                  or name == ".github/workflows/claude-review.yml"
+                  or name == "pnpm-workspace.yaml"
+              )
 
 
           def _merge_open_pr(pr, merge_path, head, api, repository):
@@ -551,6 +576,12 @@ jobs:
                       for label in pr.get("labels", [])
                   ),
                   "PR label holds merge",
+              )
+              judging = _hand_merged(_pr_files(pr, repository, api))
+              require(
+                  not judging,
+                  "merge held: the PR changes what judges it, and the owner merges it by hand: "
+                  + ", ".join(judging),
               )
               if _is_low_risk(pr, repository, api):
                   print("post-merge: low-risk dependency update, no review required")

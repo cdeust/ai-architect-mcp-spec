@@ -275,14 +275,25 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   the checkout, and runs it directly: a pull request that edits its gate,
   its configuration or its base is judged by the gate it replaces
   (`scripts/tests/test_ci_gate_lanes.py`). One exception, said in the log:
-  a first parent whose gate has no hosted lanes lets the commit's own gate
-  run the jobs; that is the pull request that brings them (#419), which the
-  owner merges by hand, and no later one. What a pull request still
-  controls, and the review must keep honest: `gate.yml`, `gate-lane.yml`,
-  `.github/gate/`, the lockfile and the install scripts it lets run
-  (better-sqlite3's build, the only one `pnpm-workspace.yaml` allows; the
-  unit tests load its native binding, so the install is not
-  `--ignore-scripts`), and the tests the gate runs.
+  where the first parent is exactly the main of before the hosted lanes
+  (b1b75bb, pinned in `judge.sh`), the commit's own gate runs the jobs;
+  that is the pull request that brings them (#419), which the owner merges
+  by hand. Any other first parent with no hosted gate fails the job, and
+  the gate refuses a commit that removes them. The gate is written out
+  before the install, and every install runs with `--ignore-scripts
+  --ignore-pnpmfile`: pnpm 10.34.9 runs the repository's own postinstall
+  scripts otherwise, outside the sandbox, even when `onlyBuiltDependencies`
+  lists another package. better-sqlite3, whose native binding
+  `packages/core` loads, is built by the check `native` (first in
+  `delivery-gate.json`, and in `hosted.before`), in the sandbox, with no
+  network, from the headers of the node that runs the gate (22 s on
+  macOS). The gate refuses a commit that changes `onlyBuiltDependencies`
+  or the lockfile entries of a dependency it lists, or removes the hosted
+  lanes (`headRefusals`): the owner merges such a change by hand. What a
+  pull request still controls, and the review must keep honest: `gate.yml`,
+  `gate-lane.yml` and `.github/gate/` (a pull request runs its own workflow
+  files; the resolver holds such a pull request for the owner), and the
+  tests the gate runs.
   `gate-linux` (Ubuntu 24.04) is split as architect-os splits its own
   (docs/design/platform-v3-srt.md §7 there): `gate-linux-plan` derives the
   plan from the commit, `{"checks":[…],"lanes":[1,…,n]}`: the checks of
@@ -355,8 +366,14 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   `Verdict:` into a code span before it posts. What the resolver cannot
   merge the owner merges by hand, as in architect-os: a pull request that
   edits `claude-review.yml` (the action does not review a workflow that
-  differs from main's), a pull request from a fork, and a Dependabot
-  update that is not low-risk. No agent merges. The
+  differs from main's), a pull request from a fork, a Dependabot update that
+  is not low-risk, and a pull request that changes what judges it: the
+  gate workflows (`.github/workflows/gate*.yml`), `.github/gate/`,
+  `claude-review.yml` or `pnpm-workspace.yaml`, which the resolver holds
+  with "the PR changes what judges it, and the owner merges it by hand", and
+  one the gate refuses for a change to `onlyBuiltDependencies`, to the
+  lockfile entries of a dependency it lists (a Dependabot update of
+  better-sqlite3 included) or to the hosted lanes. No agent merges. The
   tests after the merge, the release tags and the SEC-009 receipt are
   unchanged.
 - **The Claude review** (`claude-review.yml`, architect-os's): on every

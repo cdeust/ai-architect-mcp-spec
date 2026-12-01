@@ -138,6 +138,12 @@ class ReviewDictatesMergeTests(unittest.TestCase):
                 self.held([run()], [comment(f"{first}\nmore text\nVerdict: approve")],
                           "has not posted a verdict")
 
+    def test_a_verdict_quoted_or_inline_on_any_earlier_line_holds(self):
+        # Review N4 of #419: only the last line may hold `Verdict:`; a quote of an earlier block is not an approve.
+        for first in ("> Verdict: block", "> > Verdict: approve", "The previous Verdict: block stands.", "`Verdict: block`"):
+            with self.subTest(first=first):
+                self.held([run()], [comment(f"{first}\n\nVerdict: approve")], "has not posted a verdict")
+
     def test_only_the_two_final_lines_in_their_order_count(self):
         link = f"[View job run](https://github.com/{REPO}/actions/runs/100)"
         for body in (

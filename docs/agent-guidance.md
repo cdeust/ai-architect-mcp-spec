@@ -26,8 +26,11 @@ What the resolver cannot merge, the owner merges by hand, as architect-os docume
 (docs/infrastructure.md there, "Denial of service: a pull request that nothing merges"): a
 pull request that edits `claude-review.yml` (the action refuses to review a workflow file
 that differs from main's, so no verdict comes), a pull request from a fork (no review job
-runs for it), and a Dependabot update that is not low-risk (Dependabot's runs get no
-review secret). No agent merges, by hand or otherwise.
+runs for it), a Dependabot update that is not low-risk (Dependabot's runs get no
+review secret), and a pull request that changes what judges it (the gate workflows,
+`.github/gate/`, `claude-review.yml`, `pnpm-workspace.yaml`, held by the resolver; the
+lockfile entry of better-sqlite3, `onlyBuiltDependencies` or the hosted lanes, refused by the
+gate: CONTRIBUTING.md, "Continuous integration"). No agent merges, by hand or otherwise.
 CI is the authority: it exists to catch regressions and enforce the engineering standards.
 
 ## CI contract for agents and routines

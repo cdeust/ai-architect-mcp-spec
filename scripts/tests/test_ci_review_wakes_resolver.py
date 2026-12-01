@@ -129,6 +129,10 @@ class ReviewWakesResolverTests(unittest.TestCase):
                 assert method == "PUT"
                 raise error(f"GitHub PUT {path}: HTTP {self.code}")
 
+            def records(self, path, key=None):
+                assert path == "/repos/o/r/pulls/7/files"
+                return [{"filename": "README.md"}]
+
         pr = {"state": "open", "draft": False, "title": "t", "labels": [], "number": 7,
               "user": {"login": "someone", "type": "User"}}
         ns["_review_approves"] = lambda *_: None

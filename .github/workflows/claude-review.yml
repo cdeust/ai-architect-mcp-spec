@@ -108,9 +108,14 @@ jobs:
       # request in this working directory.
       # The OAuth secret stays a repository secret, not one of an environment limited to main: an environment's
       # deployment branch policy is evaluated against the ref of the run, and a pull_request run's ref is
-      # refs/pull/<n>/merge, never main, so every review run would be refused the environment. What keeps the
-      # secret from the pull request is that this job runs no code of it: no shell, the action and these files
-      # from main, the head read as data.
+      # refs/pull/<n>/merge, never main, so every review run would be refused the environment.
+      # Open defect, said as it is: a pull_request run runs the workflow file of the pull request itself, so a
+      # pull request from this repository that edits this file runs its own version of this job, with this secret,
+      # and nothing in the file can stop that. What holds instead: such a pull request is never merged by the
+      # resolver (pipeline-post-merge.yml holds it for the owner's hand, CONTRIBUTING.md "Continuous integration"),
+      # a pull request from a fork receives no secret, and the review is read only as a verdict on its own head.
+      # For a pull request that leaves this file as main has it, the job runs no code of the pull request: no
+      # shell, the action and these files from main, the head read as data.
       # source: https://docs.github.com/en/actions/reference/workflows-and-actions/deployments-and-environments#deployment-branches-and-tags
       - name: Checkout the review files of main
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

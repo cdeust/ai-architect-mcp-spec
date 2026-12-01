@@ -94,7 +94,7 @@ class FakeGitHub:
     """The GitHub the resolver reads: one pull request, its gate run, its review runs."""
 
     def __init__(self, *, jobs=None, reviews=None, reviewed=(REVIEW_RUN,), comments=(),
-                 labels=(), gate_runs=None):
+                 labels=(), gate_runs=None, files=("packages/core/src/a.ts",)):
         self.jobs = gate_jobs() if jobs is None else jobs
         self.reviews = [review_run()] if reviews is None else reviews
         self.reviewed = set(reviewed)
@@ -107,6 +107,7 @@ class FakeGitHub:
             "head": {"sha": HEAD, "repo": {"full_name": REPO}},
             "base": {"ref": "main", "repo": {"full_name": REPO}},
         }
+        self.files = list(files)
         self.writes = []
 
     def request(self, method, path, body=None):
@@ -137,6 +138,8 @@ class FakeGitHub:
                      "steps": [{"name": "PR Review", "conclusion": outcome}]}]
         if path == f"{prefix}/issues/{PR}/comments":
             return self.comments
+        if path == f"{prefix}/pulls/{PR}/files":
+            return [{"filename": name} for name in self.files]
         raise AssertionError(f"unexpected records {path}")
 
 
@@ -165,6 +168,30 @@ class MergeRuleTests(unittest.TestCase):
         self.assertEqual(api.writes, [("PUT", f"/repos/{REPO}/pulls/{PR}/merge",
                                        {"sha": HEAD, "merge_method": "squash"})])
         self.assertEqual((result["tested_sha"], result["run_tests"]), (MERGED, "true"))
+
+    def test_a_pr_that_changes_what_judges_it_is_held_for_the_owner_s_hand(self):
+        # Review N3 of #419: a pull request runs its own gate workflows and .github/gate/, and pnpm-workspace.yaml
+        # says which dependencies build; its green gate is the gate it wrote.
+        for files, named in (
+            ((".github/workflows/gate.yml",), ".github/workflows/gate.yml"),
+            ((".github/workflows/gate-lane.yml", "README.md"), ".github/workflows/gate-lane.yml"),
+            ((".github/gate/judge.sh",), ".github/gate/judge.sh"),
+            ((".github/gate/linux-host/action.yml",), ".github/gate/linux-host/action.yml"),
+            (("pnpm-workspace.yaml", "packages/core/src/a.ts"), "pnpm-workspace.yaml"),
+            ((".github/workflows/claude-review.yml",), ".github/workflows/claude-review.yml"),
+        ):
+            with self.subTest(files=files):
+                message, _ = self.held(FakeGitHub(comments=[comment("approve")], files=files),
+                                       "merge held: the PR changes what judges it, and the owner merges it by hand: ")
+                self.assertTrue(message.endswith(named), message)
+
+    def test_a_pr_that_does_not_touch_what_judges_it_merges_on_its_review(self):
+        for files in ((".github/workflows/pipeline.yml",), (".github/workflows/agate.yml",),
+                      ("docs/gate.yml",), ("scripts/gate/gate-lib.mjs",), ("packages/x/pnpm-workspace.yaml",)):
+            with self.subTest(files=files):
+                api = FakeGitHub(comments=[comment("approve")], files=files)
+                self.resolve(api)
+                self.assertEqual(len(api.writes), 1)
 
     def test_the_review_finishing_last_merges_on_the_gate_of_the_same_head(self):
         api = FakeGitHub(comments=[comment("approve")])
