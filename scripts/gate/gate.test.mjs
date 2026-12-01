@@ -675,6 +675,61 @@ describe("guardDecision", () => {
     expect(why(5)).toContain("outside git push");
   });
 
+  it("reads git's push wherever a command starts and push is git's subcommand, from any tool that carries a command", () => {
+    // Each prefix of guard.start and each option of guard.git, before a forced push.
+    for (const command of [
+      "git -c commit.gpgsign=false push --force",
+      "git -C /repo push --force",
+      "git --no-pager push --force",
+      "git --git-dir=/r/.git push --force origin main",
+      "git --git-dir /r/.git --work-tree /r push --force",
+      "git --namespace n push --force",
+      "git --super-prefix p/ push --force",
+      "git --config-env http.extraheader=TOKEN --attr-source HEAD push --force",
+      "cd x && git push --force",
+      'git commit -m "a message" && git push --force',
+      "command git push --force",
+      "env X=1 git push --force",
+      "GIT_TRACE=1 git push --force",
+      "time git push --force",
+      "eval git push --force",
+      "exec git push --force",
+      "sudo git push --force",
+      "nohup git push --force",
+      "xargs git push --force",
+      "(cd x; git push --force)",
+      "echo ready\ngit push --force",
+      'echo "$(git push --force)"',
+      "GIT PUSH --FORCE",
+      "git\tpush --force",
+    ]) {
+      expect(decide(command), command).toEqual({ kind: "refuse", reason: why(0) });
+    }
+    expect(guardDecision(bash("git push --force", "mcp__some__start_process"), guard)).toEqual({ kind: "refuse", reason: why(0) });
+    for (const command of [
+      "env X=1 git send-pack --force r HEAD:refs/heads/x",
+      "git --git-dir /r/.git send-pack r +HEAD:refs/heads/x",
+      "GIT SEND-PACK r :refs/heads/x",
+    ]) {
+      expect(decide(command), command).toEqual({ kind: "refuse", reason: why(5) });
+    }
+  });
+
+  it("does not take the word push for git's push when it is not git's subcommand", () => {
+    for (const command of [
+      "git stash push --force -m wip",
+      "git log --grep push --force",
+      "git -c push.default=current status --force",
+      "git -C push status -f",
+      "git --git-dir push status -f",
+      "git --work-tree push --git-dir push log -f",
+      "git --config-env push status -f",
+      "git --attr-source push log -f",
+    ]) {
+      expect(decide(command), command).toEqual({ kind: "allow" });
+    }
+  });
+
   it("does not read the text a command carries: a comment, a message or a script that names a refused command", () => {
     const nothing = [
       // What a review writes in its verdict comment.

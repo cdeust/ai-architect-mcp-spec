@@ -105,7 +105,7 @@
       },
       {
         "pattern": "${git}\\s+(?:send-pack|http-push)\\b",
-        "why": "the command sends refs outside git push, where the refusal of a forced push does not read its forms (--force, +ref, :ref, --mirror, --all). Push with git push."
+        "why": "the command sends refs outside git push, and the refusal of a forced push reads only git push: a forced update by git send-pack or git http-push (--force, +ref, --mirror) would not be seen. Push with git push."
       }
     ],
     "refusedTools": [
