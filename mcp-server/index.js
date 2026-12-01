@@ -52405,7 +52405,7 @@ var PlanModelSchema = external_exports.strictObject({
   provider: Provider,
   model: external_exports.string().regex(/^[a-z0-9][a-z0-9._:-]*$/)
 });
-var PlanReceiptSchema = PlanModelSchema.extend({ session_id: external_exports.string().regex(/\S/) });
+var PlanReceiptSchema = PlanModelSchema.extend({ session_id: external_exports.string().regex(/^\S+$/) });
 function matchesPlanModel(receipt, route) {
   return receipt?.provider === route.provider && receipt.model === route.model;
 }
@@ -54709,7 +54709,7 @@ function snapshot(state) {
   const digest = createHash("sha256").update(serialized).digest("hex");
   const planned = prdSections(state.sections);
   const types = new Set(planned.map((section) => section.section_type));
-  const complete = types.has("requirements") && types.has("acceptance_criteria") && planned.every((s) => s.status === "passed" && Boolean(s.content?.trim()) && (!plan || matchesPlanModel(s.draft_receipt, plan.drafter)));
+  const complete = types.has("requirements") && types.has("acceptance_criteria") && planned.every((s) => s.status === "passed" && Boolean(s.content?.trim()) && (!plan || servedReceipt(s.draft_receipt, plan.drafter) !== void 0));
   return { sources, serialized, digest, complete };
 }
 var REVIEW_INSTRUCTIONS = [
@@ -54801,10 +54801,10 @@ function reviewSemanticCoverage(state, result) {
   const action = semanticAction(state, current.digest, prompt);
   if (result?.kind !== "subagent_batch_result" || result.batch_id !== action.batch_id)
     return { state, action };
-  const reply = result.responses[0];
+  const reply = result.responses.length === 1 ? result.responses[0] : void 0;
   const route = state.planning_request?.reviewer;
-  const receipt = route && acceptedReceipt(state, reply.model_receipt, route);
-  const axes = result.responses.length === 1 && reply.invocation_id === action.batch_id && !reply.error && (!route || receipt) ? parseAxes(reply.raw_text, current.sources) : void 0;
+  const receipt = route && reply && acceptedReceipt(state, reply.model_receipt, route);
+  const axes = reply?.invocation_id === action.batch_id && !reply.error && (!route || receipt) ? parseAxes(reply.raw_text, current.sources) : void 0;
   return { state: { ...state, semantic_review: { digest: current.digest, axes, ...axes && receipt ? { reviewer: receipt } : {} } } };
 }
 function semanticReviewFindings(state) {
@@ -54813,7 +54813,7 @@ function semanticReviewFindings(state) {
   const result = state.semantic_review;
   const current = snapshot(state);
   const reviewer = state.planning_request?.reviewer;
-  if (!result?.axes || !current.complete || result.digest !== current.digest || reviewer && (!matchesPlanModel(result.reviewer, reviewer) || sharesSession(observedReceipts(state)))) {
+  if (!result?.axes || !current.complete || result.digest !== current.digest || reviewer && (!servedReceipt(result.reviewer, reviewer) || sharesSession(observedReceipts(state)))) {
     return [{ message: "semantic_review: current, complete scope and edge-case evidence is required" }];
   }
   const axes = result.axes;
@@ -56400,9 +56400,11 @@ function planAction(phase, digest, model, data) {
   };
 }
 function parseReply(state, result, action, expected) {
-  const [reply] = result.responses;
+  if (result.responses.length !== 1)
+    return void 0;
+  const reply = result.responses[0];
   const receipt = acceptedReceipt(state, reply.model_receipt, expected);
-  if (result.responses.length !== 1 || reply.invocation_id !== action.batch_id || reply.error !== void 0 || !receipt || !reply.raw_text || reply.raw_text.length > ACTION_BUDGET_CHARS)
+  if (reply.invocation_id !== action.batch_id || reply.error !== void 0 || !receipt || !reply.raw_text || reply.raw_text.length > ACTION_BUDGET_CHARS)
     return void 0;
   let value;
   try {
@@ -56480,18 +56482,21 @@ function reviewPlan(state, define2, result, dispatched) {
 }
 function recordPlanVerdict(state, define2, prior, plan, reply) {
   const parsed = PlanVerdictSchema.safeParse(reply?.value);
-  if (!reply || !parsed.success || parsed.data.plan_sha256 !== plan.plan_sha256 || !independentReceipts(prior.draft_receipt, reply.receipt) || parsed.data.findings.some(({ acceptance_id }) => !define2.acceptance.some(({ id }) => id === acceptance_id))) {
+  if (!reply || !parsed.success || parsed.data.plan_sha256 !== plan.plan_sha256 || !prior.draft_receipt || prior.draft_receipt.model === reply.receipt.model || parsed.data.findings.some(({ acceptance_id }) => !define2.acceptance.some(({ id }) => id === acceptance_id))) {
     return refuse2(state, prior, PLAN_REVIEW_REFUSED);
   }
   return reviewPlan(store(state, { ...prior, verdict: parsed.data, review_receipt: reply.receipt }), define2, void 0);
 }
-function independentReceipts(drafter, reviewer) {
-  return drafter !== void 0 && reviewer !== void 0 && drafter.model !== reviewer.model && drafter.session_id !== reviewer.session_id;
+function savedReceipts(state, request) {
+  const drafter = servedReceipt(state.planning?.draft_receipt, request.drafter);
+  const reviewer = servedReceipt(state.planning?.review_receipt, request.reviewer);
+  return drafter && reviewer && drafter.model !== reviewer.model && !sharesSession(observedReceipts(state)) ? { drafter, reviewer } : void 0;
 }
 function readReviewedPlan(state, define2, step2) {
   const request = state.planning_request;
   const reviewed = state.planning;
-  if (!request || request.step !== step2 || reviewed?.input_sha256 !== planningInput(state, define2) || !matchesPlanModel(reviewed.draft_receipt, request.drafter) || !matchesPlanModel(reviewed.review_receipt, request.reviewer) || !independentReceipts(reviewed.draft_receipt, reviewed.review_receipt) || reviewed.error !== void 0 || reviewed.verdict?.status !== "clear") {
+  const receipts = request && savedReceipts(state, request);
+  if (!request || request.step !== step2 || reviewed?.input_sha256 !== planningInput(state, define2) || !receipts || reviewed.error !== void 0 || reviewed.verdict?.status !== "clear") {
     return { error: { code: "plan_review_required", message: "The requested plan lacks a current independent clear review." } };
   }
   const proposal = coveredProposal(define2, step2, reviewed.proposal);
@@ -56499,7 +56504,7 @@ function readReviewedPlan(state, define2, step2) {
   if (!plan || reviewed.verdict.plan_sha256 !== plan.plan_sha256) {
     return { error: { code: "plan_review_stale", message: "The saved review does not cover the current plan." } };
   }
-  return { reviewed_plan: { ...plan, drafter: reviewed.draft_receipt, reviewer: reviewed.review_receipt, verdict: reviewed.verdict } };
+  return { reviewed_plan: { ...plan, ...receipts, verdict: reviewed.verdict } };
 }
 
 // packages/orchestration/dist/handlers/section-generation-constants.js
@@ -58595,7 +58600,11 @@ function handleSelfCheckPhaseB(state, result) {
     return refuseRoute(state);
   const verdicts = parseVerdictsFromSnapshot(snapshot2, state, result);
   const mechanicalVerdicts = computeMechanicalVerdicts(gatherSections(state));
-  let stateAfter = { ...state, verification_plan: null, ...receipts.length > 0 ? { judge_receipts: receipts } : {} };
+  let stateAfter = {
+    ...state,
+    verification_plan: null,
+    ...receipts.length > 0 ? { judge_receipts: [...state.judge_receipts ?? [], ...receipts] } : {}
+  };
   const mismatchSeen = /* @__PURE__ */ new Set();
   for (const v of verdicts) {
     for (const caveat of v.caveats) {

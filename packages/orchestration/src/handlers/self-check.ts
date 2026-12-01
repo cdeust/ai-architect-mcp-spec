@@ -344,8 +344,10 @@ function handleSelfCheckPhaseB(
   // diagnostic was buried inside synthetic INCONCLUSIVE JudgeVerdict objects
   // that consensus() does not propagate to the typed `done.verification`
   // surface (cross-audit MED-19, Phase 3+4 follow-up, 2026-04).
-  // A planning run keeps the judges' receipts: a later reply may not reuse their sessions under another model.
-  let stateAfter: PipelineState = { ...state, verification_plan: null, ...(receipts.length > 0 ? { judge_receipts: receipts } : {}) };
+  // A planning run keeps the judges' receipts, added to any earlier panel's: a later reply may not reuse
+  // their sessions under another model.
+  let stateAfter: PipelineState = { ...state, verification_plan: null,
+    ...(receipts.length > 0 ? { judge_receipts: [...(state.judge_receipts ?? []), ...receipts] } : {}) };
   const mismatchSeen = new Set<string>();
   for (const v of verdicts) {
     for (const caveat of v.caveats) {

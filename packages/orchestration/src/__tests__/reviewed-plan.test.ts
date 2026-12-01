@@ -185,6 +185,33 @@ describe("attacks on the review evidence", () => {
       .toEqual([]);
   });
 
+  it("refuses a batch with no reply, for the draft and for the review", () => {
+    const draft = drafting();
+    expect(reviewPlan(draft.state, define, { kind: "subagent_batch_result", batch_id: draft.action.batch_id, responses: [] }).reasons)
+      .toEqual([PLAN_DRAFT_REFUSED]);
+    const review = dispatchedReview();
+    expect(reviewPlan(review.state, define, { kind: "subagent_batch_result", batch_id: review.action.batch_id, responses: [] }).reasons)
+      .toEqual([PLAN_REVIEW_REFUSED]);
+  });
+
+  it("refuses a session with whitespace, which could pass for another session", () => {
+    const review = dispatchedReview();
+    for (const session_id of [draftReceipt.session_id + " ", " " + draftReceipt.session_id, "session review"]) {
+      expect(reviewPlan(review.state, define, reply(review.action.batch_id, verdict, { ...reviewReceipt, session_id })).reasons)
+        .toEqual([PLAN_REVIEW_REFUSED]);
+    }
+  });
+
+  it("serves no plan once any session of the run is saved under two models", () => {
+    const finished = reviewed();
+    const section = { section_type: "overview" as const, status: "passed" as const, attempt: 1, violation_count: 0,
+      last_violations: [], attempt_log: [] };
+    const sharing = { ...finished.state, sections: [{ ...section, draft_receipt: { ...draftReceipt, session_id: reviewReceipt.session_id } }] };
+    expect(readReviewedPlan(sharing, define, "delivery")).toHaveProperty("error.code", "plan_review_required");
+    const honest = { ...finished.state, sections: [{ ...section, draft_receipt: draftReceipt }] };
+    expect(readReviewedPlan(honest, define, "delivery")).toHaveProperty("reviewed_plan");
+  });
+
   it("refuses a batch with two replies", () => {
     const review = dispatchedReview();
     const one = reply(review.action.batch_id, verdict, reviewReceipt);
@@ -373,6 +400,8 @@ describe("a change of inputs after the review", () => {
       // A tampered checkpoint: both receipts in one session, or the reviewer's receipt under the drafter's model.
       { review_receipt: { ...reviewReceipt, session_id: draftReceipt.session_id } },
       { draft_receipt: { ...draftReceipt, session_id: reviewReceipt.session_id } },
+      // A tampered checkpoint: a saved receipt without its session, or with a blank one.
+      { review_receipt: reviewer }, { draft_receipt: drafter }, { review_receipt: { ...reviewReceipt, session_id: "" } },
       { error: "plan_review: refused" }, { verdict: { ...attention } }, { verdict: undefined },
     ]) {
       expect(readReviewedPlan({ ...finished.state, planning: { ...planning, ...changed } }, define, "delivery"))
@@ -432,6 +461,7 @@ describe("an operator's clarification of a plan that needs attention", () => {
       { ...state, planning: { ...planning, review_receipt: { ...draftReceipt, session_id: "session-other" } } },
       { ...state, planning: { ...planning, review_receipt: { ...reviewReceipt, session_id: draftReceipt.session_id } } },
       { ...state, planning: { ...planning, draft_receipt: undefined } },
+      { ...state, planning: { ...planning, review_receipt: reviewer } },
       { ...state, planning: { ...planning, proposal: { ...proposal, objective: "Altered." } } },
       { ...state, planning: { ...planning, proposal: { ...proposal, step: "other" } } },
     ]) {

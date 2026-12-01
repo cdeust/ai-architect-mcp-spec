@@ -380,6 +380,18 @@ describe("scope and edge-case evidence", () => {
       }
     });
 
+    it("refuses a reply batch with no reply", () => {
+      const { input, result } = request(drafted(state()));
+      const empty = reviewSemanticCoverage(input, { ...result(), responses: [] });
+      expect(empty.state.semantic_review).toEqual({ digest: expect.any(String), axes: undefined });
+    });
+
+    it("reviews no section whose saved receipt has no session", () => {
+      const unsigned = drafted(state());
+      unsigned.sections[1] = { ...unsigned.sections[1]!, draft_receipt: drafter as never };
+      expect(reviewSemanticCoverage(unsigned, undefined).action).toBeUndefined();
+    });
+
     it("requires the saved reviewer to be the run's reviewing route", () => {
       const { input, result } = request(drafted(state()));
       const original = result();
@@ -389,6 +401,8 @@ describe("scope and edge-case evidence", () => {
       for (const saved of [undefined, draftReceipt]) {
         expect(semanticReviewFindings({ ...reviewed, semantic_review: { ...review, reviewer: saved } })).toHaveLength(1);
       }
+      // A tampered checkpoint: the saved reviewer without its session.
+      expect(semanticReviewFindings({ ...reviewed, semantic_review: { ...review, reviewer } })).toHaveLength(1);
       // A tampered checkpoint: the saved reviewer in the drafter's session.
       expect(semanticReviewFindings({ ...reviewed, semantic_review: { ...review, reviewer: { ...reviewReceipt, session_id: draftReceipt.session_id } } }))
         .toHaveLength(1);

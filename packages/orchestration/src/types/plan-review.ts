@@ -17,9 +17,11 @@ export type PlanModel = z.infer<typeof PlanModelSchema>;
  * The host's receipt for one reply: the route that served it and the host
  * session it answered in. The provider may be shared by two roles; the
  * served model and the session may not (owner decision of 2026-11-30).
- * The session is an opaque, nonblank identifier the host observes.
+ * The session is an opaque identifier the host observes, compared byte for
+ * byte: nonempty and without whitespace, so "s" and "s " cannot pass for two
+ * sessions.
  */
-export const PlanReceiptSchema = PlanModelSchema.extend({ session_id: z.string().regex(/\S/) });
+export const PlanReceiptSchema = PlanModelSchema.extend({ session_id: z.string().regex(/^\S+$/) });
 export type PlanReceipt = z.infer<typeof PlanReceiptSchema>;
 
 /** A receipt or a stored route names the route that answered; it matches only the same provider and model. */

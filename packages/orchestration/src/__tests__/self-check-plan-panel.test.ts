@@ -91,6 +91,10 @@ describe("the judge panel of a planning run", () => {
     const out = step({ state, result: verdicts(action, item => served(item.model_route)) });
     expect(out.action.kind).not.toBe("failed");
     expect(out.state.judge_receipts).toEqual(action.invocations.map(item => served(item.model_route)));
+    // A panel judged again adds its receipts to the earlier panel's.
+    const earlier = served(reviewer, "session-earlier")!;
+    const again = step({ state: { ...state, judge_receipts: [earlier] }, result: verdicts(action, item => served(item.model_route)) });
+    expect(again.state.judge_receipts).toEqual([earlier, ...action.invocations.map(item => served(item.model_route))]);
     expect(out.state.pending_completion?.verification?.judge_verdicts?.map(v => v.verdict)).toEqual(["PASS", "PASS", "PASS", "PASS"]);
   });
 

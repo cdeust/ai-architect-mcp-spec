@@ -12,10 +12,11 @@ import { persistedReview } from "./review-dispatch.js";
 import { agentDispatch, type DefineHandoffV1 } from "@prd-gen/core";
 import { MAX_RESPONSE_CHARS } from "./types/state/bounded-io.js";
 import {
-  matchesPlanModel, PlanProposalSchema, PlanVerdictSchema,
-  type PlanModel, type PlanProposal, type PlanReceipt, type PlanRevision, type PlanRevisionContext, type PlanVerdict,
+  PlanProposalSchema, PlanVerdictSchema, servedReceipt, sharesSession,
+  type PlanModel, type PlanningRequest, type PlanProposal, type PlanReceipt, type PlanRevision, type PlanRevisionContext,
+  type PlanVerdict,
 } from "./types/plan-review.js";
-import { acceptedReceipt } from "./plan-routing.js";
+import { acceptedReceipt, observedReceipts } from "./plan-routing.js";
 import type { ActionResult, NextAction } from "./types/actions.js";
 import type { PipelineState } from "./types/state.js";
 import { planReviewReasons } from "./plan-outcome.js";
@@ -70,9 +71,10 @@ function planAction(phase: "draft" | "review", digest: string, model: PlanModel,
  */
 function parseReply(state: PipelineState, result: BatchResult, action: ReviewBatch, expected: PlanModel):
   { value: unknown; receipt: PlanReceipt } | undefined {
-  const [reply] = result.responses;
+  if (result.responses.length !== 1) return undefined;
+  const reply = result.responses[0];
   const receipt = acceptedReceipt(state, reply!.model_receipt, expected);
-  if (result.responses.length !== 1 || reply!.invocation_id !== action.batch_id || reply!.error !== undefined ||
+  if (reply!.invocation_id !== action.batch_id || reply!.error !== undefined ||
       !receipt || !reply!.raw_text || reply!.raw_text.length > ACTION_BUDGET_CHARS) return undefined;
   let value: unknown;
   try {
@@ -167,32 +169,39 @@ export function reviewPlan(state: PipelineState, define: DefineHandoffV1, result
 
 /**
  * Keep a verdict on the exact drafted bytes, about known criteria, from a
- * reviewer whose receipt is independent of the drafter's (independentReceipts).
+ * reviewer under another model than the saved drafter's receipt (its session
+ * was checked against every receipt of the run by acceptedReceipt).
  */
 function recordPlanVerdict(state: PipelineState, define: DefineHandoffV1, prior: PlanState, plan: BoundPlan,
   reply: { value: unknown; receipt: PlanReceipt } | undefined): PlanReviewStep {
   const parsed = PlanVerdictSchema.safeParse(reply?.value);
   if (!reply || !parsed.success || parsed.data.plan_sha256 !== plan.plan_sha256 ||
-      !independentReceipts(prior.draft_receipt, reply.receipt) ||
+      !prior.draft_receipt || prior.draft_receipt.model === reply.receipt.model ||
       parsed.data.findings.some(({ acceptance_id }) => !define.acceptance.some(({ id }) => id === acceptance_id))) {
     return refuse(state, prior, PLAN_REVIEW_REFUSED);
   }
   return reviewPlan(store(state, { ...prior, verdict: parsed.data, review_receipt: reply.receipt }), define, undefined);
 }
 
-/** The drafter's and the reviewer's receipts: both present, under two models, in two sessions. */
-function independentReceipts(drafter: PlanReceipt | undefined, reviewer: PlanReceipt | undefined): boolean {
-  return drafter !== undefined && reviewer !== undefined && drafter.model !== reviewer.model &&
-    drafter.session_id !== reviewer.session_id;
+/**
+ * The saved Plan receipts, read again because the host hands the state back:
+ * each well formed on its configured route, under two models, and no session
+ * of the run serving two models (so the two Plan sessions differ); undefined
+ * otherwise.
+ */
+function savedReceipts(state: PipelineState, request: PlanningRequest): { drafter: PlanReceipt; reviewer: PlanReceipt } | undefined {
+  const drafter = servedReceipt(state.planning?.draft_receipt, request.drafter);
+  const reviewer = servedReceipt(state.planning?.review_receipt, request.reviewer);
+  return drafter && reviewer && drafter.model !== reviewer.model && !sharesSession(observedReceipts(state))
+    ? { drafter, reviewer } : undefined;
 }
 
 /** The reviewed plan for `step`, or why it cannot be served. */
 export function readReviewedPlan(state: PipelineState, define: DefineHandoffV1, step: string | undefined): ReviewedPlanProjection {
   const request = state.planning_request;
   const reviewed = state.planning;
-  if (!request || request.step !== step || reviewed?.input_sha256 !== planningInput(state, define) ||
-      !matchesPlanModel(reviewed.draft_receipt, request.drafter) || !matchesPlanModel(reviewed.review_receipt, request.reviewer) ||
-      !independentReceipts(reviewed.draft_receipt, reviewed.review_receipt) ||
+  const receipts = request && savedReceipts(state, request);
+  if (!request || request.step !== step || reviewed?.input_sha256 !== planningInput(state, define) || !receipts ||
       reviewed.error !== undefined || reviewed.verdict?.status !== "clear") {
     return { error: { code: "plan_review_required", message: "The requested plan lacks a current independent clear review." } };
   }
@@ -201,7 +210,7 @@ export function readReviewedPlan(state: PipelineState, define: DefineHandoffV1, 
   if (!plan || reviewed.verdict.plan_sha256 !== plan.plan_sha256) {
     return { error: { code: "plan_review_stale", message: "The saved review does not cover the current plan." } };
   }
-  return { reviewed_plan: { ...plan, drafter: reviewed.draft_receipt!, reviewer: reviewed.review_receipt!, verdict: reviewed.verdict } };
+  return { reviewed_plan: { ...plan, ...receipts, verdict: reviewed.verdict } };
 }
 
 /**
@@ -216,8 +225,7 @@ export function acceptPlanClarification(state: PipelineState, define: DefineHand
   if (!request || state.run_id !== revision.run_id ||
       saved?.input_sha256 !== planningInput(state, define) || saved.error !== undefined ||
       saved.verdict?.status !== "needs_attention" || saved.verdict.plan_sha256 !== revision.plan_sha256 ||
-      !matchesPlanModel(saved.draft_receipt, request.drafter) || !matchesPlanModel(saved.review_receipt, request.reviewer) ||
-      !independentReceipts(saved.draft_receipt, saved.review_receipt)) {
+      !savedReceipts(state, request)) {
     return undefined;
   }
   const finding = saved.verdict.findings.find(({ acceptance_id }) => acceptance_id === revision.acceptance_id);
