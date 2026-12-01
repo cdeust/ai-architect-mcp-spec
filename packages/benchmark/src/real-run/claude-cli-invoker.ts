@@ -16,28 +16,44 @@ export function claudeArgs(settings: Settings): string[] {
   return [...args, "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--setting-sources", ""];
 }
 
-function groupKiller(child: ChildProcessWithoutNullStreams, row: Row) {
-  let killed = false;
-  return () => {
-    if (killed || child.pid === undefined) return;
-    killed = true;
+/**
+ * The stop of a call's process group, once. postcondition: true when nothing of
+ * the group can outlive the call: SIGKILL was delivered to it (it cannot be
+ * caught or ignored, so the leader's `exit` follows), or no member was left
+ * (ESRCH); false when the signal could not be delivered (EPERM, for instance),
+ * noted in the row as a stop that was not confirmed. Later calls return the
+ * first answer.
+ */
+export function groupKiller(child: ChildProcessWithoutNullStreams, row: Row) {
+  let stopped: boolean | undefined;
+  return (): boolean => {
+    if (stopped !== undefined) return stopped;
+    if (child.pid === undefined) return (stopped = true);
     try {
       // The leader can be reaped before inherited pipes close. Probe for surviving
       // group members before signalling. PID reuse cannot be excluded, but for
       // a complete result we signal immediately after leader exit, leaving a negligible window.
       if (child.exitCode !== null || child.signalCode !== null) process.kill(-child.pid, 0);
       process.kill(-child.pid, "SIGKILL");
+      stopped = true;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ESRCH") {
-        (row.notes ??= []).push(`Process group cleanup failed: ${String(error)}`);
-      }
+      stopped = (error as NodeJS.ErrnoException).code === "ESRCH";
+      if (!stopped) (row.notes ??= []).push(`Process stop not confirmed: ${String(error)}`);
     }
+    return stopped;
   };
 }
 
-type TrackCall = (row: Row, kill: () => void, cleanup: () => void) => void;
+type TrackCall = (row: Row, kill: () => boolean, cleanup: () => void) => void;
 
-export function collectOutput(child: ChildProcessWithoutNullStreams, timeoutMs: number, kill: () => void) {
+/**
+ * The output of one call. `kill` stops the process group and says whether
+ * nothing of it can outlive the call (groupKiller). At the deadline the group
+ * is stopped; the call then settles on the leader's `exit`, or at once when the
+ * stop was not confirmed, with an error that says so: no other bound and no
+ * timer, since a SIGKILL that was delivered always ends in an `exit`.
+ */
+export function collectOutput(child: ChildProcessWithoutNullStreams, timeoutMs: number, kill: () => boolean) {
   return new Promise<ReturnType<typeof readResult>>((resolve, reject) => {
     let stdout = "";
     let stderr = "";
@@ -69,7 +85,7 @@ export function collectOutput(child: ChildProcessWithoutNullStreams, timeoutMs: 
         return;
       }
       timedOut = error;
-      kill();
+      if (!kill()) finish(new Error(`${error.message}; process stop not confirmed`));
     }, timeoutMs);
     child.stdout.setEncoding("utf8").on("data", chunk => {
       stdout += chunk;

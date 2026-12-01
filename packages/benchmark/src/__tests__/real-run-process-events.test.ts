@@ -2,16 +2,17 @@ import { ChildProcess, type ChildProcessWithoutNullStreams } from "node:child_pr
 import { PassThrough } from "node:stream";
 import { readFileSync } from "node:fs";
 import { expect, it, vi } from "vitest";
-import { collectOutput } from "../real-run/claude-cli-invoker.js";
+import { collectOutput, groupKiller } from "../real-run/claude-cli-invoker.js";
+import type { Row } from "../real-run/types.js";
 
 const fixture = readFileSync(new URL("./fixtures/claude-cli-result.json", import.meta.url), "utf8");
-function streams() {
+function streams(stops = true) {
   const child = Object.assign(new ChildProcess(), {
     stdout: new PassThrough(), stderr: new PassThrough(), stdin: new PassThrough(),
   }) as ChildProcessWithoutNullStreams;
   const stdoutEncoding = vi.spyOn(child.stdout, "setEncoding");
   const stderrEncoding = vi.spyOn(child.stderr, "setEncoding");
-  const kill = vi.fn();
+  const kill = vi.fn(() => stops);
   const result = collectOutput(child, 1000, kill);
   return { child, kill, result, stdoutEncoding, stderrEncoding };
 }
@@ -107,5 +108,49 @@ it("settles a timeout at once when the leader has already exited and only a desc
     expect(kill).toHaveBeenCalled();
   } finally {
     vi.useRealTimers();
+  }
+});
+
+it("settles at once, saying the stop was not confirmed, when the group could not be signalled at the deadline", async () => {
+  vi.useFakeTimers();
+  try {
+    const { child, kill, result } = streams(false);
+    const rejection = expect(result).rejects.toThrow(/^Claude CLI timed out after 1000 ms; process stop not confirmed$/);
+    await vi.advanceTimersByTimeAsync(1000);
+    // No exit ever comes, and the call has settled anyway.
+    await rejection;
+    expect(kill).toHaveBeenCalled();
+    child.emit("exit", null, null);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("says whether the group stop is confirmed: delivered or no member left yes, any other error no, noted in the row", () => {
+  const child = { pid: 4242, exitCode: null, signalCode: null } as unknown as ChildProcessWithoutNullStreams;
+  const spy = vi.spyOn(process, "kill");
+  try {
+    for (const [outcome, stopped, notes] of [
+      [() => true, true, undefined],
+      [() => { throw Object.assign(new Error("gone"), { code: "ESRCH" }); }, true, undefined],
+      [() => { throw Object.assign(new Error("not allowed"), { code: "EPERM" }); }, false, ["Process stop not confirmed: Error: not allowed"]],
+    ] as const) {
+      spy.mockImplementation(outcome as () => true);
+      const row = {} as Row;
+      const kill = groupKiller(child, row);
+      expect(kill()).toBe(stopped);
+      expect(kill()).toBe(stopped);
+      expect(spy).toHaveBeenLastCalledWith(-4242, "SIGKILL");
+      expect(row.notes).toEqual(notes);
+      // The row never claims a cleanup.
+      expect(JSON.stringify(row)).not.toMatch(/clean/i);
+      spy.mockClear();
+    }
+    // A child that never started has no group: nothing to stop, nothing signalled.
+    const unstarted = groupKiller({ pid: undefined } as unknown as ChildProcessWithoutNullStreams, {} as Row);
+    expect(unstarted()).toBe(true);
+    expect(spy).not.toHaveBeenCalled();
+  } finally {
+    spy.mockRestore();
   }
 });
