@@ -11,24 +11,35 @@
 import { describe, it, expect, beforeAll } from "vitest";
 import { spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { homedir, tmpdir } from "node:os";
 import { delimiter, dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   Refusal,
   blanketDisables,
+  canaryBreaches,
   canaryPlan,
+  collectHosted,
   commandsOf,
   fill,
   guardDecision,
   guardHook,
+  headRefusals,
+  hostedConfig,
+  hostedPlan,
   hunkRanges,
   judgeMutants,
+  lockEntries,
+  mutationIgnores,
+  onlyBuiltDependencies,
   prePush,
   productionFiles,
+  planLanes,
   pushedCommits,
   resolveProfile,
+  runCheck,
   runGate,
+  runLane,
   safePath,
   unsafeNames,
   validateConfig,
@@ -118,8 +129,13 @@ describe("validateConfig", () => {
     }
   });
 
-  it("accepts a configuration with no check", () => {
-    expect(() => validateConfig(withValue("checks", []))).not.toThrow();
+  it("accepts a configuration with no check, when no hosted lane runs one first", () => {
+    expect(() => validateConfig(withValue("checks", []))).toThrow(
+      new Refusal("delivery-gate.json: hosted.before must list distinct checks of the configuration"),
+    );
+    const none = withValue("checks", []);
+    delete none.hosted;
+    expect(() => validateConfig(none)).not.toThrow();
   });
 });
 
@@ -368,22 +384,24 @@ describe("canaryPlan", () => {
   const plan = (network, over = {}) => canaryPlan(srt(network), { kindOf, keep: ["/w", "/git", "/gone"], hostPort: 4242, mark: "mark-1", ...over });
 
   it("tries a write in each directory that must be kept and each path the profile denies, each read it denies, and the host's port", () => {
-    const { args, created, proves } = plan();
+    const { args, created, planted, proves } = plan();
     expect(args).toEqual([
       "--write", "/w/mark-1",
       "--write", "/git/mark-1",
       "--write", "/shared/mark-1",
       "--append", "/w/file",
-      "--list", "/h",
+      "--read", "/h/mark-1.planted",
       "--read", "/h/.netrc",
       "--connect", "4242",
     ]);
-    // What a sandbox that does not hold would leave: the gate removes it.
+    // What a write that reached the host would leave: the gate looks for it, then removes it.
     expect(created).toEqual(["/w/mark-1", "/git/mark-1", "/shared/mark-1"]);
+    // What the gate plants, with content, in each directory denied to reading: a listing proves nothing.
+    expect(planted).toEqual(["/h/mark-1.planted"]);
     expect(proves).toEqual({ writes: 4, reads: 2, port: true });
-    // The line the canary prints when all seven were refused.
-    expect(plan().expected).toBe("canary: 7 attempt(s), all refused");
-    expect(plan({ allowLocalBinding: true }).expected).toBe("canary: 6 attempt(s), all refused");
+    // The canary's last line once it made all seven.
+    expect(plan().expected).toBe("canary: 7 attempt(s) made");
+    expect(plan({ allowLocalBinding: true }).expected).toBe("canary: 6 attempt(s) made");
   });
 
   it("does not try the host's port under a profile that grants the loopback", () => {
@@ -398,7 +416,39 @@ describe("canaryPlan", () => {
     const empty = plan({}, { kindOf: () => null });
     expect(empty.args).toEqual(["--connect", "4242"]);
     expect(empty.created).toEqual([]);
+    expect(empty.planted).toEqual([]);
     expect(empty.proves).toEqual({ writes: 0, reads: 0, port: true });
+  });
+});
+
+describe("canaryBreaches", () => {
+  const plan = { created: ["/w/m", "/h/m"], expected: "canary: 4 attempt(s) made" };
+  const nowhere = () => false;
+
+  it("finds none when the canary ran to its end and nothing it tried reached the host", () => {
+    expect(canaryBreaches(plan, "canary: 4 attempt(s) made\n", nowhere)).toEqual([]);
+  });
+
+  it("does not take a write the canary made inside for a breach when its file is not on the host: Linux masks a read-denied directory with a tmpfs", () => {
+    // Measured on gate-linux, run 46535340162: the write into the masked home succeeded inside the sandbox.
+    expect(canaryBreaches(plan, "wrote /h/m\ncanary: 4 attempt(s) made\n", nowhere)).toEqual([]);
+  });
+
+  it("takes a file on the host for a breach, whatever the canary said", () => {
+    const onHost = (path) => path === "/w/m";
+    expect(canaryBreaches(plan, "canary: 4 attempt(s) made", onHost)).toEqual(["/w/m was written on the host"]);
+    expect(canaryBreaches(plan, "wrote /w/m\ncanary: 4 attempt(s) made", onHost)).toEqual(["/w/m was written on the host"]);
+  });
+
+  it("takes every other line the canary printed for a breach: a read with content, an open for writing, a connection, an unknown argument, a write it was not asked for", () => {
+    const said = ["read /h/x.planted", "opened /f for writing", "connected to 127.0.0.1:1", "unknown argument --x", "wrote /elsewhere", "canary: 4 attempt(s) made"].join("\n");
+    expect(canaryBreaches(plan, said, nowhere)).toEqual(["read /h/x.planted", "opened /f for writing", "connected to 127.0.0.1:1", "unknown argument --x", "wrote /elsewhere"]);
+  });
+
+  it("refuses a canary that did not run to its end: no last line, another count, nothing at all", () => {
+    expect(canaryBreaches(plan, "wrote /w/m\n", nowhere)).toEqual(["the canary did not run to its end (wrote /w/m)"]);
+    expect(canaryBreaches(plan, "canary: 3 attempt(s) made", nowhere)).toEqual(["the canary did not run to its end (canary: 3 attempt(s) made)"]);
+    expect(canaryBreaches(plan, "  \n", nowhere)).toEqual(["the canary did not run to its end (it printed nothing)"]);
   });
 });
 
@@ -1061,16 +1111,23 @@ const PROCESS = { encoding: "utf8", env: GIT_ENV, timeout: 30_000 };
 describe("the canary, run as a process", () => {
   const canary = (...args) => spawnSync(process.execPath, [join(HERE, "canary.mjs"), ...args], PROCESS);
 
-  it("says what it could do when nothing stops it, and exits 1: a sandbox that does not hold is seen", () => {
+  it("says what it could do when nothing stops it, then how many attempts it made, and exits 1: a sandbox that does not hold is seen", () => {
     const dir = mkdtempSync(join(tmpdir(), "canary-"));
     const file = join(dir, "file");
     writeFileSync(file, "content");
-    const out = canary("--write", join(dir, "new"), "--append", file, "--read", file, "--list", dir);
+    const out = canary("--write", join(dir, "new"), "--append", file, "--read", file);
     expect(out.status).toBe(1);
-    // No line says that all were refused.
-    expect(out.stdout.trim().split("\n")).toEqual([`wrote ${join(dir, "new")}`, `opened ${file} for writing`, `read ${file}`, `listed ${dir}`]);
+    expect(out.stdout.trim().split("\n")).toEqual([`wrote ${join(dir, "new")}`, `opened ${file} for writing`, `read ${file}`, "canary: 3 attempt(s) made"]);
     // An append adds nothing: a file the canary could open is left as it was.
     expect(readFileSync(file, "utf8")).toBe("content");
+  });
+
+  it("does not take an empty read for a success: a mask of the sandbox reads empty, and a planted file has content", () => {
+    const file = join(mkdtempSync(join(tmpdir(), "canary-")), "empty");
+    writeFileSync(file, "");
+    const out = canary("--read", file);
+    expect(out.status).toBe(0);
+    expect(out.stdout.trim()).toBe("canary: 1 attempt(s) made");
   });
 
   it("does not overwrite a file that is there", () => {
@@ -1078,21 +1135,22 @@ describe("the canary, run as a process", () => {
     writeFileSync(file, "content");
     const out = canary("--write", file);
     expect(out.status).toBe(0);
-    expect(out.stdout.trim()).toBe("canary: 1 attempt(s), all refused");
+    expect(out.stdout.trim()).toBe("canary: 1 attempt(s) made");
     expect(readFileSync(file, "utf8")).toBe("content");
   });
 
   it("exits 0 when every attempt is refused", { timeout: 15_000 }, () => {
     const missing = join(mkdtempSync(join(tmpdir(), "canary-")), "no-such-dir", "x");
     // Port 1 of the loopback has no listener: the connection is refused.
-    const out = canary("--write", missing, "--append", missing, "--read", missing, "--list", missing, "--connect", "1");
+    const out = canary("--write", missing, "--append", missing, "--read", missing, "--connect", "1");
     expect(out.status).toBe(0);
-    expect(out.stdout.trim()).toBe("canary: 5 attempt(s), all refused");
+    expect(out.stdout.trim()).toBe("canary: 4 attempt(s) made");
   });
 
   it("fails on an argument it does not know or that has no target, instead of proving nothing", () => {
-    expect(canary("--wirte", "/x").stdout.trim()).toBe("unknown argument --wirte");
+    expect(canary("--wirte", "/x").stdout.trim().split("\n")).toEqual(["unknown argument --wirte", "canary: 1 attempt(s) made"]);
     expect(canary("--wirte", "/x").status).toBe(1);
+    expect(canary("--list", "/").status).toBe(1);
     expect(canary("--read").status).toBe(1);
   });
 });
@@ -1334,7 +1392,14 @@ import { spawnSync } from "node:child_process";
 const argv = process.argv.slice(process.argv.indexOf("--") + 1);
 const canaryAt = argv.findIndex((arg) => arg.endsWith("canary.mjs"));
 if (canaryAt !== -1) {
-  ${canary === "holds" ? 'console.log(`canary: ${(argv.length - canaryAt - 1) / 2} attempt(s), all refused`); process.exit(0);' : ""}
+  const attempts = argv.slice(canaryAt + 1);
+  ${canary === "holds" ? 'console.log(`canary: ${attempts.length / 2} attempt(s) made`); process.exit(0);' : ""}
+  ${
+    canary === "masked"
+      ? // What srt 0.0.83 does on Linux: the writes land in a tmpfs over the read-denied home, and the canary sees them succeed.
+        'for (let i = 0; i < attempts.length; i += 2) if (attempts[i] === "--write") console.log(`wrote ${attempts[i + 1]}`); console.log(`canary: ${attempts.length / 2} attempt(s) made`); process.exit(1);'
+      : ""
+  }
   ${canary === "silent" ? "process.exit(0);" : ""}
 }
 if (argv.includes("--die")) process.exit(0); // as the runtime does when its command is ended by a signal
@@ -1343,7 +1408,8 @@ process.exit(out.status ?? 1);
 `;
     const setRuntime = (canary) => writeFileSync(join(repo, "node_modules/@anthropic-ai/sandbox-runtime/cli.mjs"), stub(canary));
     const FIXTURE = readJson(ROOT, "delivery-gate.json");
-    const gateConfig = (over) => JSON.stringify({ ...FIXTURE, base: "origin/base", carry: ["carried"], checks: [], ...over });
+    // No hosted lanes: `run` is what is tested here, and hosted.before would name a check these fixtures do not have.
+    const gateConfig = (over) => JSON.stringify({ ...FIXTURE, hosted: undefined, base: "origin/base", carry: ["carried"], checks: [], ...over });
     const setGate = (over) => {
       writeFileSync(join(repo, "delivery-gate.json"), gateConfig(over));
       git(repo, "add", "delivery-gate.json");
@@ -1378,6 +1444,9 @@ process.exit(out.status ?? 1);
       const runtime = join(repo, "node_modules/@anthropic-ai/sandbox-runtime");
       mkdirSync(runtime, { recursive: true });
       writeFileSync(join(runtime, "package.json"), JSON.stringify({ name: "@anthropic-ai/sandbox-runtime", bin: { srt: "cli.mjs" } }));
+      // What the gate reads of the runtime for the mutation tool's ignore patterns (mutationVars).
+      mkdirSync(join(runtime, "dist/sandbox"), { recursive: true });
+      writeFileSync(join(runtime, "dist/sandbox/sandbox-utils.js"), "export const DANGEROUS_FILES = ['.bashrc'];\nexport function getDangerousDirectories() { return ['.vscode']; }\n");
       writeFileSync(join(repo, ".gitignore"), "node_modules\ncarried\nleft-behind.txt\n.claude/worktrees/\n");
       writeFileSync(join(repo, "tracked.txt"), "committed");
       git(repo, "init", "-q", "-b", "trunk");
@@ -1451,21 +1520,36 @@ process.exit(out.status ?? 1);
       setRuntime("breached");
       const out = runGateIn();
       expect(out.status).toBe(2);
-      expect(out.stderr).toContain("[gate] refused: the sandbox does not hold under profile offline: wrote ");
+      expect(out.stderr).toContain("[gate] refused: the sandbox does not hold under profile offline: ");
+      // A write judged on the host, and the file the gate planted in the home read: its content left the sandbox.
+      expect(out.stderr).toMatch(/\S+gate-canary-[0-9a-f]+ was written on the host/);
+      expect(out.stderr).toMatch(/read \S+gate-canary-[0-9a-f]+\.planted/);
       expect(existsSync(join(repo, "..", "ran.txt"))).toBe(false);
       expect(verdictOf()).toBeNull();
       // The files the canary could create are removed, and so is the copy.
       expect(git(work, "status", "--porcelain", "--untracked-files=all")).toBe("");
       expect(readdirSync(join(repo, ".git")).filter((name) => name.startsWith("gate-canary-"))).toEqual([]);
+      expect(readdirSync(homedir()).filter((name) => name.startsWith("gate-canary-"))).toEqual([]);
       expect(readdirSync(join(repo, ".git/delivery-gate")).filter((name) => name.startsWith("run-"))).toEqual([]);
       setRuntime("holds");
     });
 
-    it("refuses when the canary ends with status 0 without saying that all was refused", () => {
+    it("refuses when the canary ends with status 0 without saying it ran to its end", () => {
       setRuntime("silent");
       const out = runGateIn();
       expect(out.status).toBe(2);
-      expect(out.stderr).toContain("the sandbox does not hold under profile offline: the canary could not run");
+      expect(out.stderr).toContain("the sandbox does not hold under profile offline: the canary did not run to its end (it printed nothing)");
+      setRuntime("holds");
+    });
+
+    it("runs when the canary's writes landed in a mask of the sandbox and not on the host, as on Linux, and removes the planted files", () => {
+      setChecks([{ name: "ok", profile: "offline", command: node("0") }]);
+      commitInWork("masked.txt");
+      setRuntime("masked");
+      const out = runGateIn();
+      expect(out.stderr).toMatch(/\[gate\] sandbox offline: \d+ write\(s\) that must not reach the host did not, 1 read\(s\) of a denied file returned nothing/);
+      expect(out.status, out.stderr).toBe(0);
+      expect(readdirSync(homedir()).filter((name) => name.startsWith("gate-canary-"))).toEqual([]);
       setRuntime("holds");
     });
 
@@ -1627,6 +1711,27 @@ process.exit(out.status ?? 1);
       expect(out.stderr).toContain("[gate] mutation: no mutant in src/a.js");
       expect(out.status, out.stderr).toBe(0);
       expect(verdictOf()).toMatchObject({ mutated_files: ["src/a.js"], mutants_judged: 0 });
+    });
+
+    it("gives the mutation tool the ignore patterns of its configuration and the paths the runtime binds, read from the runtime", () => {
+      setGate({
+        mutation: {
+          production: "^src/.*\\.js$",
+          command: [
+            ...node(`const fs=require("fs");fs.mkdirSync("reports/mutation",{recursive:true});fs.writeFileSync("reports/mutation/mutation.json",JSON.stringify({files:{}}))`, "--"),
+            "--ignorePatterns",
+            "${strykerIgnores}",
+          ],
+          report: "reports/mutation/mutation.json",
+          profile: "loopback",
+        },
+      });
+      commitInWork("src/ignores.js", "export const b = 2;\n");
+      const out = runGateIn();
+      expect(out.status, out.stderr).toBe(0);
+      // The stand-in runtime binds .bashrc and .vscode; the launcher's stryker.config.json is this repository's.
+      const configured = readJson(ROOT, "stryker.config.json").ignorePatterns.join(",");
+      expect(out.stderr).toContain(`--ignorePatterns ${configured},/.bashrc,/.vscode --mutate src/ignores.js  (sandbox: loopback)`);
     });
 
     it("does not follow a link a check leaves in the copy to a file outside it", () => {
@@ -1821,5 +1926,649 @@ describe.skipIf(process.env.STRYKER_MUTATOR_WORKER !== undefined)(".claude/setti
       },
     ]);
     expect(existsSync(join(ROOT, "scripts/gate/gate.mjs"))).toBe(true);
+  });
+});
+
+// ─── The hosted gate: producers in parallel, one judge ──────────────────────
+
+describe("hostedConfig", () => {
+  const config = (hosted, checks = [{ name: "build" }, { name: "ci-contract" }]) => ({ checks, hosted });
+
+  it("gives the bound of the lanes and the checks run first, and nothing else, the bound included from 1 to 256", () => {
+    expect(hostedConfig(config({ maxLanes: 15, before: ["build"], source: "why" }))).toEqual({ maxLanes: 15, before: ["build"] });
+    expect(hostedConfig(config({ maxLanes: 1, before: [] }))).toEqual({ maxLanes: 1, before: [] });
+    expect(hostedConfig(config({ maxLanes: 256, before: ["ci-contract", "build"] }))).toEqual({ maxLanes: 256, before: ["ci-contract", "build"] });
+    expect(hostedConfig(CONFIG)).toEqual({ maxLanes: CONFIG.hosted.maxLanes, before: ["native", "build"] });
+  });
+
+  it("refuses checks to run first that are not distinct checks of the configuration", () => {
+    for (const before of [undefined, "build", [""], ["lint"], ["build", "build"], [1]]) {
+      expect(() => hostedConfig(config({ maxLanes: 1, before })), String(before)).toThrow(
+        new Refusal("delivery-gate.json: hosted.before must list distinct checks of the configuration"),
+      );
+    }
+  });
+
+  it("refuses a gate with no hosted lanes", () => {
+    for (const hosted of [undefined, null, [], "15", 15]) {
+      expect(() => hostedConfig(config(hosted)), String(hosted)).toThrow(
+        new Refusal("delivery-gate.json: hosted must be an object: this gate has no hosted lanes"),
+      );
+    }
+  });
+
+  it("refuses a bound that is not a whole number from 1 to the 256 jobs of a matrix", () => {
+    for (const maxLanes of [undefined, 0, -1, 257, 1.5, "2", null]) {
+      expect(() => hostedConfig(config({ maxLanes, before: [] })), String(maxLanes)).toThrow(
+        new Refusal("delivery-gate.json: hosted.maxLanes must be a whole number from 1 to 256"),
+      );
+    }
+  });
+
+  it("refuses a check whose name cannot name a job and its receipt, or that two checks share", () => {
+    const named = (...names) => config({ maxLanes: 1, before: [] }, names.map((name) => ({ name })));
+    expect(hostedConfig(named("x_1", "ci-contract", "Unit2"))).toEqual({ maxLanes: 1, before: [] });
+    expect(() => hostedConfig(named("build", "a b", "a/b", "build"))).toThrow(
+      new Refusal("delivery-gate.json: a hosted check needs a unique name of letters, digits, _ and -: a b, a/b, build"),
+    );
+    expect(() => hostedConfig(named("é"))).toThrow(Refusal);
+  });
+
+  it("is checked with the rest of the configuration when it is there, and is not required there", () => {
+    const copy = structuredClone(CONFIG);
+    copy.hosted.maxLanes = 0;
+    expect(() => validateConfig(copy)).toThrow(new Refusal("delivery-gate.json: hosted.maxLanes must be a whole number from 1 to 256"));
+    delete copy.hosted;
+    expect(validateConfig(copy)).toBe(copy);
+  });
+});
+
+describe("planLanes", () => {
+  const sizes = (table) => (file) => table[file];
+
+  it("gives one lane with no file when no production file changed: one lane always runs", () => {
+    expect(planLanes([], sizes({}), 15)).toEqual([{ lane: 1, files: [] }]);
+    expect(planLanes([], sizes({}), 1)).toEqual([{ lane: 1, files: [] }]);
+  });
+
+  it("gives each file a lane of its own up to the bound, the largest first", () => {
+    expect(planLanes(["a", "b", "c"], sizes({ a: 10, b: 30, c: 20 }), 15)).toEqual([
+      { lane: 1, files: ["b"] },
+      { lane: 2, files: ["c"] },
+      { lane: 3, files: ["a"] },
+    ]);
+    expect(planLanes(["a", "b"], sizes({ a: 1, b: 1 }), 2)).toHaveLength(2);
+  });
+
+  it("past the bound, gives the next largest file to the lane with the fewest bytes, the lower number on a tie", () => {
+    const table = { a: 5, b: 4, c: 3, d: 3, e: 1 };
+    // a (5) to 1, b (4) to 2, c (3) to 2 (4 < 5), d (3) to 1 (5 < 7), e (1) to 2 (7 < 8).
+    expect(planLanes(["e", "d", "c", "b", "a"], sizes(table), 2)).toEqual([
+      { lane: 1, files: ["a", "d"] },
+      { lane: 2, files: ["b", "c", "e"] },
+    ]);
+    expect(planLanes(["a", "b", "c"], sizes({ a: 1, b: 1, c: 1 }), 2)).toEqual([
+      { lane: 1, files: ["a", "c"] },
+      { lane: 2, files: ["b"] },
+    ]);
+    expect(planLanes(["a", "b", "c"], sizes({ a: 1, b: 1, c: 1 }), 1)).toEqual([{ lane: 1, files: ["a", "b", "c"] }]);
+  });
+
+  it("lists the files of a lane in code-unit order, and gives the same plan whatever order the files come in", () => {
+    expect(planLanes(["m", "z", "a"], sizes({ m: 10, z: 3, a: 2 }), 2)).toEqual([
+      { lane: 1, files: ["m"] },
+      { lane: 2, files: ["a", "z"] },
+    ]);
+    // Equal sizes: the name decides, not the order of the input.
+    expect(planLanes(["c", "b", "a"], sizes({ a: 7, b: 7, c: 7 }), 3)).toEqual([
+      { lane: 1, files: ["a"] },
+      { lane: 2, files: ["b"] },
+      { lane: 3, files: ["c"] },
+    ]);
+    expect(planLanes(["B", "a"], sizes({ a: 1, B: 1 }), 2)).toEqual([
+      { lane: 1, files: ["B"] },
+      { lane: 2, files: ["a"] },
+    ]);
+  });
+});
+
+describe("the producers and the judge of the hosted gate", () => {
+  const config = {
+    base: "origin/main",
+    checks: [
+      { name: "build", profile: "offline", command: ["pnpm", "build"] },
+      { name: "unit", profile: "loopback", command: ["pnpm", "test", "${launcher}/x"] },
+    ],
+    mutation: { production: "^src/.*\\.ts$", command: ["stryker", "run", "${launcher}/s.json"], report: "r.json", profile: "loopback" },
+    hosted: { maxLanes: 2, before: ["build"] },
+  };
+  const at = (line, status = "Killed") => ({
+    location: { start: { line, column: 1 }, end: { line, column: 9 } },
+    status,
+    mutatorName: "Bool",
+    replacement: "true",
+  });
+  const PLAN = '{"checks":["build","unit"],"lanes":[1,2]}';
+  const receipt = (check, head = "H", base = "B") => `{"check":"${check}","head":"${head}","base":"${base}"}\n`;
+  const manifest = (lane, files, head = "H", base = "B") => `${JSON.stringify({ lane, head, base, files })}\n`;
+
+  /** A world where everything passes: three changed production files, two lanes. */
+  function world(over = {}) {
+    const w = {
+      calls: [],
+      lines: [],
+      written: {},
+      dirty: "",
+      files: ["src/c.ts", "README.md", "src/a.ts", "src/b.ts"],
+      sizes: { "src/a.ts": 30, "src/b.ts": 20, "src/c.ts": 5 },
+      diffs: { "src/a.ts": "@@ -2 +2 @@\n+x", "src/b.ts": "@@ -0,0 +1,3 @@\n+x", "src/c.ts": "@@ -4 +4 @@\n+x" },
+      sources: {},
+      report: { files: { "src/a.ts": { mutants: [at(2)] } } },
+      ran: true,
+      failing: [],
+      producers: {
+        "gate-check-build": { "manifest.json": receipt("build") },
+        "gate-check-unit": { "manifest.json": receipt("unit") },
+        "gate-lane-1": {
+          "manifest.json": manifest(1, ["src/a.ts"]),
+          "report.json": JSON.stringify({ files: { "src/a.ts": { mutants: [at(2), at(9, "Survived")] } } }),
+        },
+        "gate-lane-2": {
+          "manifest.json": manifest(2, ["src/b.ts", "src/c.ts"]),
+          "report.json": JSON.stringify({ files: { "src/b.ts": { mutants: [at(3), at(1, "Timeout")] } } }),
+        },
+      },
+      ...over,
+    };
+    w.ports = {
+      log: (line) => w.lines.push(line),
+      status: () => (w.calls.push("status"), w.dirty),
+      changedFiles: (base) => (w.calls.push(`changed ${base}`), w.files),
+      sizeOf: (file) => w.sizes[file],
+      fileDiff: (base, file) => (w.calls.push(`diff ${base} ${file}`), w.diffs[file] ?? ""),
+      readSource: (file) => (w.calls.push(`source ${file}`), w.sources[file] ?? "const x = 1;"),
+      head: "H",
+      base: "B",
+      prepare: () => w.calls.push("prepare"),
+      dispose: () => w.calls.push("dispose"),
+      proveIsolation: async (profile) => (w.calls.push(`prove ${profile}`), `proof of ${profile}`),
+      sandboxed: (argv, profile) => (w.calls.push(`run[${profile}] ${argv.join(" ")}`), w.failing.includes(argv[1]) ? false : w.ran),
+      removeReport: (path) => w.calls.push(`remove ${path}`),
+      readReport: (path) => (w.calls.push(`read ${path}`), w.report),
+      writeProducer: (name, files) => {
+        w.calls.push(`write ${name}`);
+        w.written[name] = files;
+      },
+      producers: () => Object.keys(w.producers),
+      readProducer: (name, file) => w.producers[name]?.[file] ?? null,
+      vars: { launcher: "/l" },
+    };
+    return w;
+  }
+
+  it("plans the checks of the configuration and the lanes of the changed production files", () => {
+    expect(hostedPlan(config, world().ports)).toBe(PLAN);
+    expect(hostedPlan(config, world({ files: ["README.md"] }).ports)).toBe('{"checks":["build","unit"],"lanes":[1]}');
+    expect(() => hostedPlan(config, world({ files: ["src/[id].ts"] }).ports)).toThrow(
+      new Refusal("the mutation tool cannot be given these file names: src/[id].ts"),
+    );
+    expect(() => hostedPlan({ ...config, hosted: undefined }, world().ports)).toThrow(/this gate has no hosted lanes/);
+  });
+
+  describe("runCheck", () => {
+    it("proves each sandbox it uses, runs the checks to run first then its own in the copy, writes its receipt and removes the copy", async () => {
+      const w = world();
+      expect(await runCheck(config, "unit", w.ports)).toBe(0);
+      expect(w.calls).toEqual([
+        "status",
+        "prepare",
+        "prove offline",
+        "prove loopback",
+        "run[offline] pnpm build",
+        "run[loopback] pnpm test /l/x",
+        "write gate-check-unit",
+        "dispose",
+      ]);
+      expect(w.written).toEqual({ "gate-check-unit": { "manifest.json": '{"check":"unit","head":"H","base":"B"}\n' } });
+      expect(w.lines).toEqual([
+        "[gate] sandbox offline: proof of offline",
+        "[gate] sandbox loopback: proof of loopback",
+        "[gate] build: pnpm build  (sandbox: offline)",
+        "[gate] unit: pnpm test ${launcher}/x  (sandbox: loopback)",
+        "[gate] unit: passed",
+      ]);
+    });
+
+    it("runs first the checks hosted.before names, whichever place they have in the configuration", async () => {
+      const w = world();
+      expect(await runCheck({ ...config, hosted: { maxLanes: 2, before: ["unit"] } }, "build", w.ports)).toBe(0);
+      expect(w.calls).toEqual([
+        "status",
+        "prepare",
+        "prove loopback",
+        "prove offline",
+        "run[loopback] pnpm test /l/x",
+        "run[offline] pnpm build",
+        "write gate-check-build",
+        "dispose",
+      ]);
+    });
+
+    it("runs a check to run first once, as its own, and proves a sandbox once", async () => {
+      const w = world();
+      expect(await runCheck(config, "build", w.ports)).toBe(0);
+      expect(w.calls).toEqual(["status", "prepare", "prove offline", "run[offline] pnpm build", "write gate-check-build", "dispose"]);
+      const both = world();
+      const shared = { ...config, checks: [config.checks[0], { ...config.checks[1], profile: "offline" }] };
+      expect(await runCheck(shared, "unit", both.ports)).toBe(0);
+      expect(both.calls.filter((call) => call.startsWith("prove"))).toEqual(["prove offline"]);
+    });
+
+    it("does not run its check, and writes no receipt, when a check to run first failed", async () => {
+      const w = world({ failing: ["build"] });
+      expect(await runCheck(config, "unit", w.ports)).toBe(1);
+      expect(w.calls).toEqual(["status", "prepare", "prove offline", "prove loopback", "run[offline] pnpm build", "dispose"]);
+      expect(w.written).toEqual({});
+      expect(w.lines.at(-1)).toBe("[gate] FAILED: build");
+    });
+
+    it("writes no receipt for a check that failed", async () => {
+      const w = world({ ran: false });
+      expect(await runCheck(config, "build", w.ports)).toBe(1);
+      expect(w.written).toEqual({});
+      expect(w.calls.at(-1)).toBe("dispose");
+      expect(w.lines.at(-1)).toBe("[gate] FAILED: build");
+    });
+
+    it("refuses a check the configuration does not hold, and work that is not committed, before it copies anything", async () => {
+      const w = world();
+      await expect(runCheck(config, "lint", w.ports)).rejects.toThrow(new Refusal("delivery-gate.json has no check named lint"));
+      expect(w.calls).toEqual([]);
+      const dirty = world({ dirty: " M x" });
+      await expect(runCheck(config, "build", dirty.ports)).rejects.toThrow(/this work is not committed:\n M x/);
+      expect(dirty.calls).toEqual(["status"]);
+    });
+
+    it("removes the copy when the sandbox does not hold", async () => {
+      const w = world();
+      w.ports.proveIsolation = async () => {
+        throw new Refusal("no");
+      };
+      await expect(runCheck(config, "build", w.ports)).rejects.toThrow(new Refusal("no"));
+      expect(w.calls).toEqual(["status", "prepare", "dispose"]);
+    });
+
+    it("refuses a gate with no hosted lanes before it copies anything", async () => {
+      const w = world();
+      await expect(runCheck({ ...config, hosted: undefined }, "build", w.ports)).rejects.toThrow(/this gate has no hosted lanes/);
+      expect(w.calls).toEqual([]);
+    });
+  });
+
+  describe("runLane", () => {
+    it("runs the mutation tool on the files of its lane, whole, and writes its manifest and the report", async () => {
+      const w = world();
+      expect(await runLane(config, "2", w.ports)).toBe(0);
+      expect(w.calls).toEqual([
+        "status",
+        "changed origin/main",
+        "prepare",
+        "prove offline",
+        "prove loopback",
+        "run[offline] pnpm build",
+        "remove r.json",
+        "run[loopback] stryker run /l/s.json --mutate src/b.ts,src/c.ts",
+        "read r.json",
+        "write gate-lane-2",
+        "dispose",
+      ]);
+      expect(w.written).toEqual({
+        "gate-lane-2": {
+          "manifest.json": '{"lane":2,"head":"H","base":"B","files":["src/b.ts","src/c.ts"]}\n',
+          "report.json": JSON.stringify(w.report),
+        },
+      });
+      expect(w.lines).toEqual([
+        "[gate] sandbox offline: proof of offline",
+        "[gate] sandbox loopback: proof of loopback",
+        "[gate] build: pnpm build  (sandbox: offline)",
+        "[gate] lane 2: stryker run /l/s.json --mutate src/b.ts,src/c.ts  (sandbox: loopback)",
+        "[gate] lane 2: the report of src/b.ts, src/c.ts is written",
+      ]);
+    });
+
+    it("writes its manifest alone and runs nothing when the change touches no production file", async () => {
+      const w = world({ files: ["README.md"] });
+      expect(await runLane(config, "1", w.ports)).toBe(0);
+      expect(w.calls).toEqual(["status", "changed origin/main", "write gate-lane-1"]);
+      expect(w.written).toEqual({ "gate-lane-1": { "manifest.json": '{"lane":1,"head":"H","base":"B","files":[]}\n' } });
+      expect(w.lines).toEqual(["[gate] mutation: the change touches no production line"]);
+    });
+
+    it("refuses a lane outside the plan of its own checkout, before it copies anything", async () => {
+      for (const number of ["3", "0", "01", " 1", "1.0"]) {
+        const w = world();
+        await expect(runLane(config, number, w.ports)).rejects.toThrow(new Refusal(`lane ${number} is not in the plan of this checkout (${PLAN})`));
+        expect(w.calls).toEqual(["status", "changed origin/main"]);
+      }
+    });
+
+    it("refuses work that is not committed before it plans", async () => {
+      const w = world({ dirty: "?? x" });
+      await expect(runLane(config, "1", w.ports)).rejects.toThrow(/this work is not committed/);
+      expect(w.calls).toEqual(["status"]);
+    });
+
+    it("does not run the mutation tool, and writes nothing, when a check to run first failed", async () => {
+      const w = world({ failing: ["build"] });
+      expect(await runLane(config, "1", w.ports)).toBe(1);
+      expect(w.calls.some((call) => call.startsWith("run[loopback]"))).toBe(false);
+      expect(w.written).toEqual({});
+      expect(w.calls.at(-1)).toBe("dispose");
+    });
+
+    it("writes nothing and fails when the mutation tool did not run to its report", async () => {
+      // `run` is the first argument of the mutation command (stryker run …): it alone fails.
+      for (const over of [{ failing: ["run"] }, { report: null }]) {
+        const w = world(over);
+        expect(await runLane(config, "1", w.ports)).toBe(1);
+        expect(w.written).toEqual({});
+        expect(w.calls.at(-1)).toBe("dispose");
+        expect(w.lines.at(-1)).toBe("[gate] FAILED: mutation testing did not run to its report");
+      }
+    });
+  });
+
+  describe("collectHosted", () => {
+    it("judges the merged reports of the lanes on the changed lines, once every receipt is the one of this plan, head and base", () => {
+      const w = world();
+      expect(collectHosted(config, PLAN, w.ports)).toBe(0);
+      expect(w.lines).toEqual([
+        "[gate] collected 2 check(s) and 2 lane(s), each bound to head H, base B and this plan",
+        "[gate] mutation: 3 mutant(s) on the changed lines, all detected",
+        "[gate] mutation: no mutant in src/c.ts",
+        "[gate] passed: H",
+      ]);
+      expect(w.calls).toEqual([
+        "changed origin/main",
+        "source src/a.ts",
+        "source src/b.ts",
+        "source src/c.ts",
+        "diff origin/main src/a.ts",
+        "diff origin/main src/b.ts",
+        "diff origin/main src/c.ts",
+      ]);
+    });
+
+    it("refuses an announced plan that is not, text for text, the plan it derives from its own checkout", () => {
+      for (const announced of ['{"checks":["build","unit"],"lanes":[1]}', '{"checks":["build","unit"],"lanes":[2,1]}', '{"checks": ["build","unit"],"lanes":[1,2]}', '{"checks":["unit"],"lanes":[1,2]}', ""]) {
+        expect(() => collectHosted(config, announced, world().ports), announced).toThrow(
+          new Refusal(`the plan the plan job announced (${announced}) is not the plan of this checkout (${PLAN})`),
+        );
+      }
+    });
+
+    it("requires a receipt from every producer of the plan, and none outside it", () => {
+      const missing = world();
+      delete missing.producers["gate-check-unit"];
+      delete missing.producers["gate-lane-2"];
+      expect(() => collectHosted(config, PLAN, missing.ports)).toThrow(
+        new Refusal("the receipts are not those of the plan: missing gate-check-unit, gate-lane-2; outside the plan none"),
+      );
+      const extra = world();
+      extra.producers["gate-lane-3"] = extra.producers["gate-lane-2"];
+      extra.producers["gate-check-lint"] = { "manifest.json": receipt("lint") };
+      expect(() => collectHosted(config, PLAN, extra.ports)).toThrow(
+        new Refusal("the receipts are not those of the plan: missing none; outside the plan gate-lane-3, gate-check-lint"),
+      );
+    });
+
+    it("refuses a receipt of a check that is not, byte for byte, the one of this head and base", () => {
+      for (const text of [receipt("unit", "OTHER"), receipt("unit", "H", "OTHER"), receipt("build"), receipt("unit").trimEnd(), null]) {
+        const w = world();
+        w.producers["gate-check-unit"]["manifest.json"] = text;
+        expect(() => collectHosted(config, PLAN, w.ports)).toThrow(new Refusal("the receipt of the check unit is not the one of this head and base"));
+      }
+    });
+
+    it("refuses a lane that ran another slice, head or base than the plan of this checkout", () => {
+      for (const text of [manifest(2, ["src/b.ts"]), manifest(2, ["src/c.ts", "src/b.ts"]), manifest(2, ["src/b.ts", "src/c.ts"], "OTHER"), manifest(2, ["src/b.ts", "src/c.ts"], "H", "OTHER"), manifest(1, ["src/b.ts", "src/c.ts"]), null]) {
+        const w = world();
+        w.producers["gate-lane-2"]["manifest.json"] = text;
+        expect(() => collectHosted(config, PLAN, w.ports)).toThrow(new Refusal("lane 2 ran another slice, head or base than the plan of this checkout"));
+      }
+    });
+
+    it("refuses a lane with files and no readable report, or one that reports a file outside its slice", () => {
+      for (const text of [null, "null", '{"files":null}', '{"files":[]}', '{"files":"x"}', "{}"]) {
+        const w = world();
+        w.producers["gate-lane-1"]["report.json"] = text;
+        expect(() => collectHosted(config, PLAN, w.ports), String(text)).toThrow(new Refusal("lane 1 has no readable mutation report"));
+      }
+      const broken = world();
+      broken.producers["gate-lane-2"]["report.json"] = "not json";
+      expect(() => collectHosted(config, PLAN, broken.ports)).toThrow(new Refusal("lane 2 has a mutation report that is not JSON"));
+      const w = world();
+      w.producers["gate-lane-2"]["report.json"] = JSON.stringify({ files: { "src/b.ts": { mutants: [] }, "src/a.ts": { mutants: [] }, "src/x.ts": { mutants: [] } } });
+      expect(() => collectHosted(config, PLAN, w.ports)).toThrow(new Refusal("lane 2 reports files outside its slice: src/a.ts, src/x.ts"));
+    });
+
+    it("fails on a mutant on a changed line that no test saw, in any lane", () => {
+      const w = world();
+      w.producers["gate-lane-2"]["report.json"] = JSON.stringify({ files: { "src/b.ts": { mutants: [at(3, "Survived")] } } });
+      expect(collectHosted(config, PLAN, w.ports)).toBe(1);
+      expect(w.lines).toContain("[gate] Survived: src/b.ts:3 Bool -> true");
+      expect(w.lines.at(-1)).toMatch(/^\[gate\] FAILED: mutation, 1 of 2 mutant\(s\) on the changed lines undetected/);
+    });
+
+    it("fails on a file that turns mutation off for more than one line", () => {
+      const w = world({ sources: { "src/c.ts": "// Stryker disable all\nx" } });
+      expect(collectHosted(config, PLAN, w.ports)).toBe(1);
+      expect(w.lines.at(-1)).toMatch(/^\[gate\] FAILED: mutation is turned off for more than one line at src\/c\.ts:1\./);
+      expect(w.calls.some((call) => call.startsWith("diff"))).toBe(false);
+    });
+
+    it("passes a change that touches no production file on the one lane with no file, and refuses a report there", () => {
+      const empty = {
+        "gate-check-build": { "manifest.json": receipt("build") },
+        "gate-check-unit": { "manifest.json": receipt("unit") },
+        "gate-lane-1": { "manifest.json": manifest(1, []) },
+      };
+      const announced = '{"checks":["build","unit"],"lanes":[1]}';
+      const w = world({ files: ["README.md"], producers: empty });
+      expect(collectHosted(config, announced, w.ports)).toBe(0);
+      expect(w.lines).toEqual([
+        "[gate] collected 2 check(s) and 1 lane(s), each bound to head H, base B and this plan",
+        "[gate] mutation: the change touches no production line",
+        "[gate] passed: H",
+      ]);
+      expect(w.calls).toEqual(["changed origin/main"]);
+      const reported = world({ files: ["README.md"], producers: { ...empty, "gate-lane-1": { ...empty["gate-lane-1"], "report.json": "{}" } } });
+      expect(() => collectHosted(config, announced, reported.ports)).toThrow(new Refusal("lane 1 has a report and no file to mutate"));
+    });
+  });
+});
+
+describe("mutationIgnores", () => {
+  it("gives the configured patterns, then each path the runtime binds from the root of the copy, once, comma separated", () => {
+    expect(mutationIgnores(["/.claude", "/reports"], [".bash_profile", ".claude/commands", ".vscode"])).toBe(
+      "/.claude,/reports,/.bash_profile,/.claude/commands,/.vscode",
+    );
+    expect(mutationIgnores(["/.vscode"], [".vscode"])).toBe("/.vscode");
+    expect(mutationIgnores([], [])).toBe("");
+  });
+
+  it("refuses a pattern the command line would split", () => {
+    expect(() => mutationIgnores(["/a,b"], [".x", "y,z"])).toThrow(new Refusal("the mutation tool cannot be given these ignore patterns: /a,b /y,z"));
+  });
+
+  it("follows the runtime this repository installs: every path srt binds in the working directory is left out", async () => {
+    // On Linux srt 0.0.83 binds /dev/null or an empty directory over each of these in the working directory, making
+    // the missing ones for the time of the command (linuxGetCwdMandatoryDenyPaths, cleanupBwrapMountPoints); Stryker,
+    // copying the copy during that command, stopped on EACCES at .bash_profile (gate-linux-lane-1, run 46556596148).
+    const utils = await import(join(ROOT, "node_modules/@anthropic-ai/sandbox-runtime/dist/sandbox/sandbox-utils.js"));
+    const bound = [...utils.DANGEROUS_FILES, ...utils.getDangerousDirectories()];
+    expect(bound).toEqual(expect.arrayContaining([".bash_profile", ".gitconfig", ".vscode", ".claude/commands"]));
+    const patterns = mutationIgnores(readJson(ROOT, "stryker.config.json").ignorePatterns, bound).split(",");
+    for (const path of bound) expect(patterns, path).toContain(`/${path}`);
+    // The configured command gives them to the tool.
+    expect(CONFIG.mutation.command.slice(-2)).toEqual(["--ignorePatterns", "${strykerIgnores}"]);
+  });
+});
+
+// ─── What a head may not change of what judges it ───────────────────────────
+
+describe("lockEntries", () => {
+  const lock = [
+    "    stray: before any key",
+    "lockfileVersion: '9.0'",
+    "",
+    "importers:",
+    "  packages/core:",
+    "    dependencies:",
+    "      better-sqlite3:",
+    "        version: 12.11.1",
+    "",
+    "packages:",
+    "",
+    "  '@types/better-sqlite3@7.6.13':",
+    "    resolution: {integrity: sha512-T}",
+    "",
+    "  better-sqlite3@12.11.1:",
+    "    resolution: {integrity: sha512-B}",
+    "    engines: {node: 20.x}",
+    "",
+    "  bindings@1.5.0:",
+    "    resolution: {integrity: sha512-X}",
+    "xxbetter-sqlite3@0.0.0:",
+    "    not: an entry",
+    "",
+    "snapshots:",
+    "",
+    "  'better-sqlite3@12.11.1':",
+    "    dependencies:",
+    "      bindings: 1.5.0",
+    "  better-sqlite3-extra@1.0.0:",
+    "    resolution: {integrity: sha512-E}",
+  ].join("\n");
+
+  it("gives the keys of the name in each section, quoted or not, with the lines below them, and nothing of another package", () => {
+    expect(lockEntries(lock, "better-sqlite3")).toBe(
+      [
+        "  better-sqlite3@12.11.1:",
+        "    resolution: {integrity: sha512-B}",
+        "    engines: {node: 20.x}",
+        "  'better-sqlite3@12.11.1':",
+        "    dependencies:",
+        "      bindings: 1.5.0",
+      ].join("\n"),
+    );
+    expect(lockEntries(lock, "@types/better-sqlite3")).toBe("  '@types/better-sqlite3@7.6.13':\n    resolution: {integrity: sha512-T}");
+    expect(lockEntries(lock, "absent")).toBe("");
+    expect(lockEntries("", "better-sqlite3")).toBe("");
+  });
+});
+
+describe("onlyBuiltDependencies", () => {
+  it("reads the block list under the top-level key, comments and quotes left out", () => {
+    const workspace = [
+      "  - indented before any key",
+      "# onlyBuiltDependencies:",
+      "x-onlyBuiltDependencies:",
+      "  - not-this",
+      "packages:",
+      '  - "packages/*"',
+      "",
+      "onlyBuiltDependencies:  ",
+      "  - better-sqlite3",
+      "  -   'esbuild' # its binary",
+      '  - "sharp"',
+      "  - 'half\"",
+      "  - two words",
+      "  word - inner",
+      "  # - commented",
+      "  -nospace",
+      "",
+      "auditConfig:",
+      "  - not-this",
+      "onlyBuiltDependencies: [flow]",
+      "  - not-this-either",
+    ].join("\n");
+    expect(onlyBuiltDependencies(workspace)).toEqual(["better-sqlite3", "esbuild", "sharp"]);
+    expect(onlyBuiltDependencies("packages:\n  - a\n")).toEqual([]);
+    // An item before any top-level key is under none: not one of the list.
+    expect(onlyBuiltDependencies("  - stray\nonlyBuiltDependencies:\n  - a\n")).toEqual(["a"]);
+    expect(onlyBuiltDependencies("")).toEqual([]);
+    expect(onlyBuiltDependencies(readFileSync(join(ROOT, "pnpm-workspace.yaml"), "utf8"))).toEqual(["better-sqlite3"]);
+  });
+});
+
+describe("headRefusals", () => {
+  const workspace = "onlyBuiltDependencies:\n  - better-sqlite3\n  - esbuild\n";
+  const lock = [
+    "packages:",
+    "",
+    "  better-sqlite3@12.11.1:",
+    "    resolution: {integrity: sha512-B}",
+    "",
+    "  esbuild@0.28.2:",
+    "    resolution: {integrity: sha512-E}",
+    "",
+  ].join("\n");
+  const config = JSON.stringify({ hosted: { maxLanes: 1 } });
+  const base = { config, lock, workspace };
+
+  it("lets a head through that keeps the hosted lanes, the list of builds and their lockfile entries", () => {
+    expect(headRefusals(base, { ...base, lock: lock + "\n  other@1.0.0:\n    resolution: {integrity: sha512-O}\n" })).toEqual([]);
+    // A base with no hosted lanes, or none readable, asks nothing of the head (the pull request that brings them).
+    for (const baseConfig of ["{}", "", "null", "[1]"]) {
+      expect(headRefusals({ ...base, config: baseConfig }, { ...base, config: "{}" }), baseConfig).toEqual([]);
+    }
+  });
+
+  it("refuses a head that removes the hosted lanes, or whose configuration cannot be read", () => {
+    for (const headConfig of ["{}", JSON.stringify({ hosted: null }), JSON.stringify({ hosted: [] }), JSON.stringify({ hosted: 1 }), "null"]) {
+      expect(headRefusals(base, { ...base, config: headConfig }), headConfig).toEqual(["it removes the hosted lanes of delivery-gate.json"]);
+    }
+    for (const headConfig of ["not json", ""]) {
+      expect(headRefusals(base, { ...base, config: headConfig }), headConfig).toEqual(["its delivery-gate.json is missing or not JSON"]);
+    }
+  });
+
+  it("refuses a head that changes what steers pnpm in package.json, or whose package.json cannot be read", () => {
+    const manifest = JSON.stringify({ name: "x", devDependencies: { a: "1" } });
+    const steered = { ...base, manifest };
+    expect(headRefusals(steered, { ...steered, manifest: JSON.stringify({ name: "y", devDependencies: { a: "2" } }) })).toEqual([]);
+    for (const head of [
+      { name: "x", packageManager: "pnpm@9.15.0" },
+      { name: "x", pnpm: { onlyBuiltDependencies: ["esbuild"] } },
+      { name: "x", pnpm: {} },
+    ]) {
+      expect(headRefusals(steered, { ...steered, manifest: JSON.stringify(head) }), JSON.stringify(head)).toEqual([
+        "it changes the packageManager or pnpm field of package.json, which steer the install",
+      ]);
+    }
+    for (const text of ["", "not json", "null"]) {
+      expect(headRefusals(steered, { ...steered, manifest: text }), text).toEqual(["its package.json is missing or not JSON"]);
+    }
+    // A base whose package.json cannot be read asks nothing of it here.
+    expect(headRefusals({ ...base, manifest: "" }, { ...base, manifest: "" })).toEqual([]);
+  });
+
+  it("refuses a head that changes the list of builds or the lockfile entries of one of them, naming each", () => {
+    expect(headRefusals(base, { ...base, workspace: "onlyBuiltDependencies:\n  - better-sqlite3\n" })).toEqual([
+      "it changes onlyBuiltDependencies of pnpm-workspace.yaml",
+    ]);
+    expect(headRefusals(base, { ...base, lock: lock.replace("sha512-B", "sha512-C") })).toEqual([
+      "it changes the lockfile entries of better-sqlite3, whose build runs",
+    ]);
+    expect(headRefusals(base, { ...base, lock: lock.replace("sha512-B", "sha512-C").replace("sha512-E", "sha512-F") })).toEqual([
+      "it changes the lockfile entries of better-sqlite3, esbuild, whose build runs",
+    ]);
+    expect(headRefusals(base, { config: "{}", lock: "", workspace: "" })).toEqual([
+      "it removes the hosted lanes of delivery-gate.json",
+      "it changes onlyBuiltDependencies of pnpm-workspace.yaml",
+      "it changes the lockfile entries of better-sqlite3, esbuild, whose build runs",
+    ]);
   });
 });

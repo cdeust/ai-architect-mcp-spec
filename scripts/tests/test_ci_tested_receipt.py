@@ -304,7 +304,7 @@ class ReceiptWorkflows(unittest.TestCase):
 
     def test_the_pilot_cannot_wake_or_hold_the_merge_resolver(self):
         after = (self.ROOT / "pipeline-after-merge.yml").read_text()
-        self.assertIn("workflows: [Pipeline, PR Review]", after)
+        self.assertIn("workflows: [gate, PR Review, Pipeline]\n", after)
         self.assertNotIn("Tested receipt", after)
 
 

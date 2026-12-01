@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { readFile, readdir, rm, writeFile } from "node:fs/promises";
 import { posixTest, tempDirectory } from "./real-run-cli-harness.js";
 import { join } from "node:path";
@@ -11,17 +12,18 @@ posixTest("kills a hanging executable and records the timeout on its invocation"
   const dir = await tempDirectory("bench-timeout-");
   try {
     const program = join(dir, "stand-in");
-    await writeFile(program, '#!/bin/sh\necho $$ > "$0.pid"\n/bin/sleep 3 &\necho $! > \"$0.descendant\"\nwait\n', { mode: 0o700 });
+    // It never ends on its own: a descendant that sleeps for ten minutes, then a mark once that returns. The call
+    // can only end by the timeout, so the absence of the mark, not a clock, says the group was killed.
+    await writeFile(program, '#!/bin/sh\necho $$ > "$0.pid"\n/bin/sleep 600 &\necho $! > \"$0.descendant\"\nwait\necho done > \"$0.done\"\n', { mode: 0o700 });
     const pilot = fileURLToPath(new URL("../../real-run/plans/pilot.json", import.meta.url));
     const [{ plan }] = await loadArms(pilot);
-    const started = performance.now();
     const record = await runBench(plan, {
       invoke: makeClaudeInvoker(1500, dir, program),
       record: () => {},
       clock: Date.now,
     });
     expect(record.rows[0]).toMatchObject({ error: "Claude CLI timed out after 1500 ms", usage: null });
-    expect(performance.now() - started).toBeLessThan(2100);
+    expect(existsSync(program + ".done")).toBe(false);
     expect((await readdir(dir)).filter(name => name.startsWith("call-"))).toEqual([]);
     const descendant = Number(await readFile(program + ".descendant", "utf8"));
     await expect.poll(() => {

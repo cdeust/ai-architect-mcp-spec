@@ -253,7 +253,12 @@ jobs:
           ARCHIVE_SHA256: ${{ needs.build.outputs.digest }}
         run: |
           set -euo pipefail
-          [[ "$ARTIFACT_ID" =~ ^[0-9]+$ && "$ARCHIVE_SHA256" =~ ^[a-f0-9]{64}$ ]]
+          # Every test says what it refuses and exits: bash 3.2 (the /bin/bash of
+          # macOS) does not apply errexit to a failing [[ ]], so a bare test would
+          # let invalid input through to GitHub there.
+          [[ "$ARTIFACT_ID" =~ ^[0-9]+$ && "$ARCHIVE_SHA256" =~ ^[a-f0-9]{64}$ ]] || {
+            echo "::error::Artifact ID or archive digest is malformed"; exit 1;
+          }
           archive="$RUNNER_TEMP/release.zip"
           endpoint="repos/$REPOSITORY/actions/artifacts/$ARTIFACT_ID"
           run_id=$(gh api "$endpoint" --jq '.workflow_run.id')
@@ -340,7 +345,7 @@ jobs:
           # Read the manifest as data at the exact commit whose provenance
           # the next step will verify. No repository checkout on this runner.
           commit=$(gh api "repos/$REPOSITORY/commits/refs/tags/$TAG" --jq .sha)
-          [[ "$commit" =~ ^[0-9a-f]{40}$ ]]
+          [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::Tag commit is not a full SHA" >&2; exit 1; }
           gh api -H 'Accept: application/vnd.github.raw+json' \
             "repos/$REPOSITORY/contents/server.json?ref=$commit" > server.json
           printf 'commit=%s\n' "$commit" >> "$GITHUB_OUTPUT"
