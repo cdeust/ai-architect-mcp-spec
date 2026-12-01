@@ -377,6 +377,8 @@ describe("scope and edge-case evidence", () => {
         expect(semanticReviewFindings(response.state)).toEqual(accepted ? [] : [{
           message: "semantic_review: current, complete scope and edge-case evidence is required" }]);
         expect(response.state.semantic_review?.reviewer).toEqual(accepted ? reviewReceipt : undefined);
+        // A reply the reviewing route did not answer is not kept as evidence in the checkpoint.
+        expect(response.state.semantic_review?.axes === undefined).toBe(!accepted);
       }
     });
 

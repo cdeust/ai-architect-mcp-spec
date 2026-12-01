@@ -24,9 +24,9 @@ export type PlanModel = z.infer<typeof PlanModelSchema>;
 export const PlanReceiptSchema = PlanModelSchema.extend({ session_id: z.string().regex(/^\S+$/) });
 export type PlanReceipt = z.infer<typeof PlanReceiptSchema>;
 
-/** A receipt or a stored route names the route that answered; it matches only the same provider and model. */
-export function matchesPlanModel(receipt: PlanModel | undefined, route: PlanModel): boolean {
-  return receipt?.provider === route.provider && receipt.model === route.model;
+/** A parsed receipt names the route that answered; it matches only the same provider and model. */
+function matchesPlanModel(receipt: PlanModel, route: PlanModel): boolean {
+  return receipt.provider === route.provider && receipt.model === route.model;
 }
 
 /**

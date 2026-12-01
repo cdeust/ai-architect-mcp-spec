@@ -52407,7 +52407,7 @@ var PlanModelSchema = external_exports.strictObject({
 });
 var PlanReceiptSchema = PlanModelSchema.extend({ session_id: external_exports.string().regex(/^\S+$/) });
 function matchesPlanModel(receipt, route) {
-  return receipt?.provider === route.provider && receipt.model === route.model;
+  return receipt.provider === route.provider && receipt.model === route.model;
 }
 function servedReceipt(receipt, route) {
   const parsed = PlanReceiptSchema.safeParse(receipt);
@@ -54540,12 +54540,12 @@ import { createHash } from "node:crypto";
 // packages/orchestration/dist/plan-routing.js
 function observedReceipts(state) {
   return [
-    ...state.sections.map(({ draft_receipt }) => draft_receipt),
-    ...state.judge_receipts ?? [],
+    state.sections.map(({ draft_receipt }) => draft_receipt),
+    state.judge_receipts,
     state.semantic_review?.reviewer,
     state.planning?.draft_receipt,
     state.planning?.review_receipt
-  ].filter((receipt) => receipt !== void 0);
+  ].flat().filter((receipt) => receipt !== void 0);
 }
 function acceptedReceipt(state, receipt, route) {
   const served = servedReceipt(receipt, route);

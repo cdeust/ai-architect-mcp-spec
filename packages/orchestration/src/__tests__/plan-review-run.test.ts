@@ -275,6 +275,14 @@ describe("routes of a planning run's model actions", () => {
     expect(refusedPlanRoute(state, partial, answers(good[0]!))).toBe(true);
     const unrouted: Batch = { ...routed, invocations: [invocation] };
     expect(refusedPlanRoute(state, unrouted, answers({ invocation_id: "a" }))).toBe(false);
+    // Nothing judged returns no receipt: the caller keeps none.
+    for (const [dispatched, result] of [
+      [unrouted, answers({ invocation_id: "a" })], [routed, { ...answers(), batch_id: "other" }],
+      [routed, { kind: "file_written", path: "p", bytes: 0 }], [routed, undefined], [null, answers(...good)],
+      [undefined, answers(...good)], [{ kind: "emit_message", message: "m", level: "info" }, answers(...good)],
+    ] as Array<[NextAction | null | undefined, ActionResult | undefined]>) {
+      expect(routeReceipts(state, dispatched, result)).toEqual([]);
+    }
     expect(refusedPlanRoute(state, routed, { ...answers(), batch_id: "other" })).toBe(false);
     expect(refusedPlanRoute(state, routed, { kind: "file_written", path: "p", bytes: 0 })).toBe(false);
     expect(refusedPlanRoute(state, routed, undefined)).toBe(false);

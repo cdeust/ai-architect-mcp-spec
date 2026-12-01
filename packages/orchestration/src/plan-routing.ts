@@ -14,9 +14,9 @@ import { servedReceipt, sharesSession } from "./types/plan-review.js";
  */
 export function observedReceipts(state: PipelineState): PlanReceipt[] {
   return [
-    ...state.sections.map(({ draft_receipt }) => draft_receipt), ...(state.judge_receipts ?? []),
+    state.sections.map(({ draft_receipt }) => draft_receipt), state.judge_receipts,
     state.semantic_review?.reviewer, state.planning?.draft_receipt, state.planning?.review_receipt,
-  ].filter((receipt) => receipt !== undefined);
+  ].flat().filter((receipt) => receipt !== undefined);
 }
 
 /**

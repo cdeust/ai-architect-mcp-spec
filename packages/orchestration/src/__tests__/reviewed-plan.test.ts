@@ -202,6 +202,21 @@ describe("attacks on the review evidence", () => {
     }
   });
 
+  it("serves no plan from a handed-back request that names one model for both roles", () => {
+    const finished = reviewed();
+    const planning = finished.state.planning!;
+    // The host re-keys the saved review to its altered request, so only the receipts can tell.
+    const rekeyed = (reviewerRoute: typeof reviewer | typeof drafter, review_receipt: object) => {
+      const altered = { ...request, reviewer: reviewerRoute };
+      const input_sha256 = createHash("sha256").update(JSON.stringify({
+        define, intent: seed.feature_description, request: altered, clarification: undefined }) + "\n").digest("hex");
+      return { ...finished.state, planning_request: altered, planning: { ...planning, input_sha256, review_receipt } };
+    };
+    expect(readReviewedPlan(rekeyed(reviewer, reviewReceipt), define, "delivery")).toHaveProperty("reviewed_plan");
+    expect(readReviewedPlan(rekeyed(drafter, { ...drafter, session_id: "session-review" }), define, "delivery"))
+      .toHaveProperty("error.code", "plan_review_required");
+  });
+
   it("serves no plan once any session of the run is saved under two models", () => {
     const finished = reviewed();
     const section = { section_type: "overview" as const, status: "passed" as const, attempt: 1, violation_count: 0,
