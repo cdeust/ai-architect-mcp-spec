@@ -28,6 +28,7 @@ import {
   hostedPlan,
   hunkRanges,
   judgeMutants,
+  mutationIgnores,
   prePush,
   productionFiles,
   planLanes,
@@ -1440,6 +1441,9 @@ process.exit(out.status ?? 1);
       const runtime = join(repo, "node_modules/@anthropic-ai/sandbox-runtime");
       mkdirSync(runtime, { recursive: true });
       writeFileSync(join(runtime, "package.json"), JSON.stringify({ name: "@anthropic-ai/sandbox-runtime", bin: { srt: "cli.mjs" } }));
+      // What the gate reads of the runtime for the mutation tool's ignore patterns (mutationVars).
+      mkdirSync(join(runtime, "dist/sandbox"), { recursive: true });
+      writeFileSync(join(runtime, "dist/sandbox/sandbox-utils.js"), "export const DANGEROUS_FILES = ['.bashrc'];\nexport function getDangerousDirectories() { return ['.vscode']; }\n");
       writeFileSync(join(repo, ".gitignore"), "node_modules\ncarried\nleft-behind.txt\n.claude/worktrees/\n");
       writeFileSync(join(repo, "tracked.txt"), "committed");
       git(repo, "init", "-q", "-b", "trunk");
@@ -1704,6 +1708,27 @@ process.exit(out.status ?? 1);
       expect(out.stderr).toContain("[gate] mutation: no mutant in src/a.js");
       expect(out.status, out.stderr).toBe(0);
       expect(verdictOf()).toMatchObject({ mutated_files: ["src/a.js"], mutants_judged: 0 });
+    });
+
+    it("gives the mutation tool the ignore patterns of its configuration and the paths the runtime binds, read from the runtime", () => {
+      setGate({
+        mutation: {
+          production: "^src/.*\\.js$",
+          command: [
+            ...node(`const fs=require("fs");fs.mkdirSync("reports/mutation",{recursive:true});fs.writeFileSync("reports/mutation/mutation.json",JSON.stringify({files:{}}))`, "--"),
+            "--ignorePatterns",
+            "${strykerIgnores}",
+          ],
+          report: "reports/mutation/mutation.json",
+          profile: "loopback",
+        },
+      });
+      commitInWork("src/ignores.js", "export const b = 2;\n");
+      const out = runGateIn();
+      expect(out.status, out.stderr).toBe(0);
+      // The stand-in runtime binds .bashrc and .vscode; the launcher's stryker.config.json is this repository's.
+      const configured = readJson(ROOT, "stryker.config.json").ignorePatterns.join(",");
+      expect(out.stderr).toContain(`--ignorePatterns ${configured},/.bashrc,/.vscode --mutate src/ignores.js  (sandbox: loopback)`);
     });
 
     it("does not follow a link a check leaves in the copy to a file outside it", () => {
@@ -2361,31 +2386,29 @@ describe("the producers and the judge of the hosted gate", () => {
   });
 });
 
-describe("the mutation tool's copy of the tree, in the sandbox", () => {
-  // On Linux the sandbox runtime protects the dangerous files and directories of the working directory by binding
-  // /dev/null (or an empty directory) over each: one that is not there is made, on the host, for the time of the
-  // command, and removed after it (srt 0.0.83, linuxGetCwdMandatoryDenyPaths and cleanupBwrapMountPoints). The
-  // working directory of the mutation is the copy of the tree, so Stryker, copying it into its own sandbox
-  // directory during that command, met `.bash_profile` and stopped on EACCES (gate-linux-lane-1, run 46556596148).
-  // Nothing of the commit or of a check writes these: the runtime does, as its protection. Stryker leaves them out.
-  const srt = readFileSync(join(ROOT, "node_modules/@anthropic-ai/sandbox-runtime/dist/sandbox/sandbox-utils.js"), "utf8");
-  const listed = (name) => {
-    const body = new RegExp(`${name}[^\\[]*\\[([^\\]]*)\\]`).exec(srt);
-    expect(body, name).not.toBeNull();
-    return [...body[1].matchAll(/'([^']+)'/g)].map((match) => match[1]);
-  };
-  const ignored = readJson(ROOT, "stryker.config.json").ignorePatterns;
-  const covered = (path) => ignored.some((pattern) => `/${path}` === pattern || `/${path}`.startsWith(`${pattern}/`));
+describe("mutationIgnores", () => {
+  it("gives the configured patterns, then each path the runtime binds from the root of the copy, once, comma separated", () => {
+    expect(mutationIgnores(["/.claude", "/reports"], [".bash_profile", ".claude/commands", ".vscode"])).toBe(
+      "/.claude,/reports,/.bash_profile,/.claude/commands,/.vscode",
+    );
+    expect(mutationIgnores(["/.vscode"], [".vscode"])).toBe("/.vscode");
+    expect(mutationIgnores([], [])).toBe("");
+  });
 
-  it("leaves out every file and directory the sandbox runtime binds in the working directory", () => {
-    const files = listed("export const DANGEROUS_FILES =");
-    // getDangerousDirectories(): DANGEROUS_DIRECTORIES but .git, and the names its body adds.
-    const body = /export function getDangerousDirectories\(\) \{([\s\S]*?)\n\}/.exec(srt);
-    expect(body).not.toBeNull();
-    const added = [...body[1].matchAll(/'([^']+)'/g)].map((match) => match[1]).filter((dir) => dir !== ".git");
-    const directories = [...listed("export const DANGEROUS_DIRECTORIES =").filter((dir) => dir !== ".git"), ...added];
-    expect(files).toContain(".bash_profile");
-    expect(directories).toEqual(expect.arrayContaining([".vscode", ".claude/commands"]));
-    for (const path of [...files, ...directories]) expect(covered(path), path).toBe(true);
+  it("refuses a pattern the command line would split", () => {
+    expect(() => mutationIgnores(["/a,b"], [".x", "y,z"])).toThrow(new Refusal("the mutation tool cannot be given these ignore patterns: /a,b /y,z"));
+  });
+
+  it("follows the runtime this repository installs: every path srt binds in the working directory is left out", async () => {
+    // On Linux srt 0.0.83 binds /dev/null or an empty directory over each of these in the working directory, making
+    // the missing ones for the time of the command (linuxGetCwdMandatoryDenyPaths, cleanupBwrapMountPoints); Stryker,
+    // copying the copy during that command, stopped on EACCES at .bash_profile (gate-linux-lane-1, run 46556596148).
+    const utils = await import(join(ROOT, "node_modules/@anthropic-ai/sandbox-runtime/dist/sandbox/sandbox-utils.js"));
+    const bound = [...utils.DANGEROUS_FILES, ...utils.getDangerousDirectories()];
+    expect(bound).toEqual(expect.arrayContaining([".bash_profile", ".gitconfig", ".vscode", ".claude/commands"]));
+    const patterns = mutationIgnores(readJson(ROOT, "stryker.config.json").ignorePatterns, bound).split(",");
+    for (const path of bound) expect(patterns, path).toContain(`/${path}`);
+    // The configured command gives them to the tool.
+    expect(CONFIG.mutation.command.slice(-2)).toEqual(["--ignorePatterns", "${strykerIgnores}"]);
   });
 });

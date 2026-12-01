@@ -345,6 +345,27 @@ export function canaryBreaches(plan, said, onHost) {
   return [...lines.filter((line) => !writes.has(line)), ...plan.created.filter(onHost).map((path) => `${path} was written on the host`)];
 }
 
+/**
+ * precondition:  `configured` is the ignorePatterns of stryker.config.json;
+ *                `bound` the paths the sandbox runtime binds in the working
+ *                directory of a command, relative to it.
+ * postcondition: the ignorePatterns the mutation tool is given, comma
+ *                separated, as its command line takes them: `configured`,
+ *                then each bound path from the root of the copy (`/<path>`)
+ *                that `configured` does not hold already. On Linux the
+ *                runtime binds /dev/null or an empty directory over each,
+ *                making the missing ones for the time of the command (srt
+ *                0.0.83), and the tool, copying the tree into its own sandbox
+ *                during that command, cannot copy them. A Refusal on a
+ *                pattern with a comma, which the command line would split.
+ */
+export function mutationIgnores(configured, bound) {
+  const patterns = [...new Set([...configured, ...bound.map((path) => `/${path}`)])];
+  const split = patterns.filter((pattern) => pattern.includes(","));
+  if (split.length > 0) throw new Refusal(`the mutation tool cannot be given these ignore patterns: ${split.join(" ")}`);
+  return patterns.join(",");
+}
+
 // ─── Verdicts ───────────────────────────────────────────────────────────────
 
 /**

@@ -52,7 +52,9 @@
       "exec",
       "stryker",
       "run",
-      "${launcher}/stryker.config.json"
+      "${launcher}/stryker.config.json",
+      "--ignorePatterns",
+      "${strykerIgnores}"
     ],
     "report": "reports/mutation/mutation.json",
     "profile": "loopback"

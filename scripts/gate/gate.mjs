@@ -55,7 +55,7 @@ import {
 import { createServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
-import { fileURLToPath } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import {
   Refusal,
   canaryBreaches,
@@ -64,6 +64,7 @@ import {
   guardDecision,
   guardHook,
   hostedPlan,
+  mutationIgnores,
   prePush,
   resolveProfile,
   runCheck,
@@ -171,10 +172,45 @@ function readVerdict(common, tree) {
 // ─── The run: a disposable copy, and a sandbox per operation ────────────────
 
 /** The sandbox runtime of the launcher, as the file node runs. */
+/** The directory of the sandbox runtime's package. */
+// A gate taken out of a revision has no installed packages: the gate that
+// handed the run over, or the job that runs it, says where the runtime is.
+const runtimeDir = () => process.env.GATE_RUNTIME ?? join(LAUNCHER, "node_modules", "@anthropic-ai", "sandbox-runtime");
+
+/**
+ * The paths the sandbox runtime binds in the working directory of a command
+ * (its DANGEROUS_FILES and getDangerousDirectories()), read from the runtime
+ * itself, so that a version that adds one is followed and not a copy of it.
+ */
+async function runtimeBound() {
+  let utils;
+  try {
+    utils = await import(pathToFileURL(join(runtimeDir(), "dist", "sandbox", "sandbox-utils.js")).href);
+  } catch (error) {
+    throw new Refusal(`the sandbox runtime does not say which paths it binds in the working directory (${error.message})`);
+  }
+  return [...utils.DANGEROUS_FILES, ...utils.getDangerousDirectories()];
+}
+
+/**
+ * `vars` of the mutation command: the launcher, and, when the command names
+ * it, `${strykerIgnores}` (mutationIgnores of the launcher's
+ * stryker.config.json and of the paths the runtime binds).
+ */
+async function mutationVars(config) {
+  const vars = { launcher: LAUNCHER };
+  if (!config.mutation.command.some((arg) => arg.includes("${strykerIgnores}"))) return vars;
+  let configured;
+  try {
+    configured = JSON.parse(readFileSync(join(LAUNCHER, "stryker.config.json"), "utf8")).ignorePatterns ?? [];
+  } catch (error) {
+    throw new Refusal(`stryker.config.json cannot be read (${error.message})`);
+  }
+  return { ...vars, strykerIgnores: mutationIgnores(configured, await runtimeBound()) };
+}
+
 function sandboxRuntime() {
-  // A gate taken out of a revision has no installed packages: the gate that
-  // handed the run over says where the runtime is.
-  const pkgDir = process.env.GATE_RUNTIME ?? join(LAUNCHER, "node_modules", "@anthropic-ai", "sandbox-runtime");
+  const pkgDir = runtimeDir();
   let bin;
   let needs;
   try {
@@ -505,9 +541,10 @@ async function run() {
   const handed = handOver(repo, config, ["run"]);
   if (handed !== null) return handed;
   const { commit, base } = revisions(repo.git, config);
+  const vars = await mutationVars(config);
   const made = makeRun(repo, config, commit);
   try {
-    return await runGate(config, ports(config, repo, made, commit, base));
+    return await runGate(config, ports(config, repo, made, commit, base, vars));
   } finally {
     made.dispose();
   }
@@ -532,7 +569,7 @@ function gitPorts(git, commit, base) {
   };
 }
 
-function ports(config, { git, common }, { prepare, dispose, sandboxed, proveIsolation, inCopy }, commit, base) {
+function ports(config, { git, common }, { prepare, dispose, sandboxed, proveIsolation, inCopy }, commit, base, vars) {
   return {
     ...gitPorts(git, commit, base),
     prepare,
@@ -552,7 +589,7 @@ function ports(config, { git, common }, { prepare, dispose, sandboxed, proveIsol
     recordVerdict: (hash, verdict) => writeFileSync(verdictPath(common, hash), JSON.stringify(verdict, null, 2)),
     gateHash: gateHash(),
     now: () => new Date().toISOString(),
-    vars: { launcher: LAUNCHER },
+    vars,
   };
 }
 
@@ -597,9 +634,10 @@ async function producer(mode, usage, decide) {
   const handed = handOver(repo, config, [mode, part, out]);
   if (handed !== null) return handed;
   const { commit, base } = revisions(repo.git, config);
+  const vars = await mutationVars(config);
   const made = makeRun(repo, config, commit);
   try {
-    return await decide(config, part, { ...ports(config, repo, made, commit, base), ...receipts(out) });
+    return await decide(config, part, { ...ports(config, repo, made, commit, base, vars), ...receipts(out) });
   } finally {
     made.dispose();
   }
