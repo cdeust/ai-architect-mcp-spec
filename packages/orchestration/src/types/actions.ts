@@ -19,7 +19,7 @@
  */
 
 import { z } from "zod";
-import { PlanModelSchema, type PlanModel } from "./plan-review.js";
+import { PlanModelSchema } from "./plan-review.js";
 // PRDContextSchema / SectionTypeSchema are deliberately NOT imported here.
 // The action envelope is transport-generic (opaque `arguments` records +
 // correlation ids); PRD context and section type are typed where they are
@@ -100,7 +100,8 @@ export const SpawnSubagentsActionSchema = z.object({
       /**
        * Provider and model a planning run requires to answer this
        * invocation (types/plan-review.ts). Absent outside a planning run.
-       * The reply carries the host's `model_receipt`, which must match it.
+       * The reply carries the host's `model_receipt` (route and session),
+       * which must match it.
        */
       model_route: PlanModelSchema.optional(),
       /**
@@ -379,11 +380,13 @@ export const ActionResultSchema = z.discriminatedUnion("kind", [
 
 /**
  * A reply as the reducer reads it: the host's reply, with the receipt of the
- * model route that answered it in a planning run. The receipt is not in the
- * published schema above yet, so `submit_action_result` does not carry it;
- * until it does, a planning run is driven through `step()` directly.
+ * model route and session that answered it in a planning run
+ * (`PlanReceiptSchema`: provider, model, session_id). The receipt is not in
+ * the published schema above yet, so `submit_action_result` does not carry
+ * it; until it does, a planning run is driven through `step()` directly. It
+ * is unvalidated host input: read it only through `servedReceipt`.
  */
-export type SubagentReply = SubagentBatchResult["responses"][number] & { readonly model_receipt?: PlanModel };
+export type SubagentReply = SubagentBatchResult["responses"][number] & { readonly model_receipt?: unknown };
 export type ActionResult =
   | Exclude<z.infer<typeof ActionResultSchema>, { kind: "subagent_batch_result" }>
   | (Omit<SubagentBatchResult, "responses"> & { responses: SubagentReply[] });

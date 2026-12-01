@@ -2,8 +2,10 @@
  * Independent Plan review. From a validated Define, the reducer asks the
  * drafting route for a one-Step proposal, binds it to the exact Define and
  * proposal bytes (`plan_sha256`), and asks a reviewing route of another
- * provider and model to judge that binding. A reviewed plan is served only
- * while the saved verdict is clear, from the configured routes, on the
+ * model, which may share the provider, to judge that binding. Each reply's
+ * receipt names the route that served it and its session; the two sessions
+ * must differ. A reviewed plan is served only while the saved verdict is
+ * clear, from receipts of the configured routes in separate sessions, on the
  * current inputs and on the exact drafted bytes.
  */
 import { persistedReview } from "./review-dispatch.js";
@@ -11,8 +13,9 @@ import { agentDispatch, type DefineHandoffV1 } from "@prd-gen/core";
 import { MAX_RESPONSE_CHARS } from "./types/state/bounded-io.js";
 import {
   matchesPlanModel, PlanProposalSchema, PlanVerdictSchema,
-  type PlanModel, type PlanProposal, type PlanRevision, type PlanRevisionContext, type PlanVerdict,
+  type PlanModel, type PlanProposal, type PlanReceipt, type PlanRevision, type PlanRevisionContext, type PlanVerdict,
 } from "./types/plan-review.js";
+import { acceptedReceipt } from "./plan-routing.js";
 import type { ActionResult, NextAction } from "./types/actions.js";
 import type { PipelineState } from "./types/state.js";
 import { planReviewReasons } from "./plan-outcome.js";
@@ -23,7 +26,7 @@ type BatchResult = Extract<ActionResult, { kind: "subagent_batch_result" }>;
 type PlanState = NonNullable<PipelineState["planning"]>;
 type BoundPlan = ReturnType<typeof bindPlanProposal>;
 export type ReviewedPlanProjection =
-  | { reviewed_plan: BoundPlan & { drafter: PlanModel; reviewer: PlanModel; verdict: PlanVerdict } }
+  | { reviewed_plan: BoundPlan & { drafter: PlanReceipt; reviewer: PlanReceipt; verdict: PlanVerdict } }
   | { error: { code: "plan_review_required" | "plan_review_stale"; message: string } };
 export interface PlanReviewStep {
   readonly state: PipelineState;
@@ -60,18 +63,24 @@ function planAction(phase: "draft" | "review", digest: string, model: PlanModel,
   };
 }
 
-/** The JSON of the single reply to `action`, answered under `expected`; undefined for anything else. */
-function parseReply(result: BatchResult, action: ReviewBatch, expected: PlanModel): unknown {
+/**
+ * The JSON of the single reply to `action` and its receipt, answered under
+ * `expected` in a session of its own (acceptedReceipt); undefined for
+ * anything else.
+ */
+function parseReply(state: PipelineState, result: BatchResult, action: ReviewBatch, expected: PlanModel):
+  { value: unknown; receipt: PlanReceipt } | undefined {
   const [reply] = result.responses;
+  const receipt = acceptedReceipt(state, reply!.model_receipt, expected);
   if (result.responses.length !== 1 || reply!.invocation_id !== action.batch_id || reply!.error !== undefined ||
-      !matchesPlanModel(reply!.model_receipt, expected) || !reply!.raw_text ||
-      reply!.raw_text.length > ACTION_BUDGET_CHARS) return undefined;
+      !receipt || !reply!.raw_text || reply!.raw_text.length > ACTION_BUDGET_CHARS) return undefined;
+  let value: unknown;
   try {
-    return JSON.parse(reply!.raw_text) as unknown;
-  // Stryker disable next-line BlockStatement: equivalent: an empty catch block also returns undefined from this function
+    value = JSON.parse(reply!.raw_text);
   } catch {
-    return undefined;
+    // Invalid JSON leaves value undefined, which the schemas of the proposal and the verdict refuse.
   }
+  return { value, receipt };
 }
 
 /** A proposal for `step` that states an objective and a verification and names each acceptance ID once. */
@@ -149,24 +158,32 @@ export function reviewPlan(state: PipelineState, define: DefineHandoffV1, result
   const answered = result?.kind === "subagent_batch_result" && result.batch_id === action.batch_id &&
     (dispatched === undefined || persistedReview(dispatched, action) !== undefined);
   if (!answered) return { state: store(state, prior), action };
-  if (plan) return recordPlanVerdict(state, define, prior, plan, parseReply(result, action, request.reviewer));
-  const proposal = coveredProposal(define, request.step, parseReply(result, action, request.drafter));
+  if (plan) return recordPlanVerdict(state, define, prior, plan, parseReply(state, result, action, request.reviewer));
+  const draft = parseReply(state, result, action, request.drafter);
+  const proposal = draft && coveredProposal(define, request.step, draft.value);
   if (!proposal) return refuse(state, prior, PLAN_DRAFT_REFUSED);
-  return reviewPlan(store(state, { ...prior, proposal, draft_model: request.drafter }), define, undefined);
+  return reviewPlan(store(state, { ...prior, proposal, draft_receipt: draft.receipt }), define, undefined);
 }
 
-/** Keep a verdict on the exact drafted bytes, from a reviewer independent of the drafter, about known criteria. */
+/**
+ * Keep a verdict on the exact drafted bytes, about known criteria, from a
+ * reviewer whose receipt is independent of the drafter's (independentReceipts).
+ */
 function recordPlanVerdict(state: PipelineState, define: DefineHandoffV1, prior: PlanState, plan: BoundPlan,
-  value: unknown): PlanReviewStep {
-  const reviewer = state.planning_request!.reviewer;
-  const parsed = PlanVerdictSchema.safeParse(value);
-  const drafter = prior.draft_model;
-  if (!parsed.success || parsed.data.plan_sha256 !== plan.plan_sha256 || !drafter ||
-      drafter.provider === reviewer.provider || drafter.model === reviewer.model ||
+  reply: { value: unknown; receipt: PlanReceipt } | undefined): PlanReviewStep {
+  const parsed = PlanVerdictSchema.safeParse(reply?.value);
+  if (!reply || !parsed.success || parsed.data.plan_sha256 !== plan.plan_sha256 ||
+      !independentReceipts(prior.draft_receipt, reply.receipt) ||
       parsed.data.findings.some(({ acceptance_id }) => !define.acceptance.some(({ id }) => id === acceptance_id))) {
     return refuse(state, prior, PLAN_REVIEW_REFUSED);
   }
-  return reviewPlan(store(state, { ...prior, verdict: parsed.data, review_model: reviewer }), define, undefined);
+  return reviewPlan(store(state, { ...prior, verdict: parsed.data, review_receipt: reply.receipt }), define, undefined);
+}
+
+/** The drafter's and the reviewer's receipts: both present, under two models, in two sessions. */
+function independentReceipts(drafter: PlanReceipt | undefined, reviewer: PlanReceipt | undefined): boolean {
+  return drafter !== undefined && reviewer !== undefined && drafter.model !== reviewer.model &&
+    drafter.session_id !== reviewer.session_id;
 }
 
 /** The reviewed plan for `step`, or why it cannot be served. */
@@ -174,7 +191,8 @@ export function readReviewedPlan(state: PipelineState, define: DefineHandoffV1, 
   const request = state.planning_request;
   const reviewed = state.planning;
   if (!request || request.step !== step || reviewed?.input_sha256 !== planningInput(state, define) ||
-      !matchesPlanModel(reviewed.draft_model, request.drafter) || !matchesPlanModel(reviewed.review_model, request.reviewer) ||
+      !matchesPlanModel(reviewed.draft_receipt, request.drafter) || !matchesPlanModel(reviewed.review_receipt, request.reviewer) ||
+      !independentReceipts(reviewed.draft_receipt, reviewed.review_receipt) ||
       reviewed.error !== undefined || reviewed.verdict?.status !== "clear") {
     return { error: { code: "plan_review_required", message: "The requested plan lacks a current independent clear review." } };
   }
@@ -183,7 +201,7 @@ export function readReviewedPlan(state: PipelineState, define: DefineHandoffV1, 
   if (!plan || reviewed.verdict.plan_sha256 !== plan.plan_sha256) {
     return { error: { code: "plan_review_stale", message: "The saved review does not cover the current plan." } };
   }
-  return { reviewed_plan: { ...plan, drafter: request.drafter, reviewer: request.reviewer, verdict: reviewed.verdict } };
+  return { reviewed_plan: { ...plan, drafter: reviewed.draft_receipt!, reviewer: reviewed.review_receipt!, verdict: reviewed.verdict } };
 }
 
 /**
@@ -198,7 +216,8 @@ export function acceptPlanClarification(state: PipelineState, define: DefineHand
   if (!request || state.run_id !== revision.run_id ||
       saved?.input_sha256 !== planningInput(state, define) || saved.error !== undefined ||
       saved.verdict?.status !== "needs_attention" || saved.verdict.plan_sha256 !== revision.plan_sha256 ||
-      !matchesPlanModel(saved.draft_model, request.drafter) || !matchesPlanModel(saved.review_model, request.reviewer)) {
+      !matchesPlanModel(saved.draft_receipt, request.drafter) || !matchesPlanModel(saved.review_receipt, request.reviewer) ||
+      !independentReceipts(saved.draft_receipt, saved.review_receipt)) {
     return undefined;
   }
   const finding = saved.verdict.findings.find(({ acceptance_id }) => acceptance_id === revision.acceptance_id);

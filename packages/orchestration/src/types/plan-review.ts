@@ -13,14 +13,38 @@ export const PlanModelSchema = z.strictObject({
 });
 export type PlanModel = z.infer<typeof PlanModelSchema>;
 
-/** A host's receipt names the route that answered; it matches only the same provider and model. */
+/**
+ * The host's receipt for one reply: the route that served it and the host
+ * session it answered in. The provider may be shared by two roles; the
+ * served model and the session may not (owner decision of 2026-11-30).
+ * The session is an opaque, nonblank identifier the host observes.
+ */
+export const PlanReceiptSchema = PlanModelSchema.extend({ session_id: z.string().regex(/\S/) });
+export type PlanReceipt = z.infer<typeof PlanReceiptSchema>;
+
+/** A receipt or a stored route names the route that answered; it matches only the same provider and model. */
 export function matchesPlanModel(receipt: PlanModel | undefined, route: PlanModel): boolean {
   return receipt?.provider === route.provider && receipt.model === route.model;
 }
 
-/** Two routes are independent only when they differ in provider and in model. */
-function independent(first: PlanModel, second: PlanModel): boolean {
-  return first.provider !== second.provider && first.model !== second.model;
+/**
+ * The receipt of a reply served under `route`, when it is well formed (a
+ * nonblank session, no other field) and names that route; undefined for a
+ * missing receipt, a missing session or another route.
+ */
+export function servedReceipt(receipt: unknown, route: PlanModel): PlanReceipt | undefined {
+  const parsed = PlanReceiptSchema.safeParse(receipt);
+  return parsed.success && matchesPlanModel(parsed.data, route) ? parsed.data : undefined;
+}
+
+/**
+ * Whether two receipts of a run come from one session under two models. A
+ * session serves one model: the drafter and a reviewer must answer in
+ * separate sessions, not only under separate model names.
+ */
+export function sharesSession(receipts: readonly PlanReceipt[]): boolean {
+  return receipts.some((first) => receipts.some((second) =>
+    first.session_id === second.session_id && first.model !== second.model));
 }
 
 // Source: architect-os fcf9d2c6, packages/sandbox/src/step-record.ts (isStepName).
@@ -35,8 +59,10 @@ export type PlanProposal = z.infer<typeof PlanProposalSchema>;
 
 /**
  * The planning request of a run. The reviewer, and the panel reviewer that
- * judges architecture claims beside it, must each be independent of the
- * drafter; the panel reviewer must also use another model than the reviewer.
+ * judges architecture claims beside it, must each use another model than the
+ * drafter, and the panel reviewer another model than the reviewer. The
+ * provider may be the same: independence is a separate model in a separate
+ * session, and the session is observed on each receipt (sharesSession).
  */
 export const PlanningRequestSchema = z.strictObject({
   step: PlanStepNameSchema,
@@ -44,8 +70,8 @@ export const PlanningRequestSchema = z.strictObject({
   reviewer: PlanModelSchema,
   panel_reviewer: PlanModelSchema.optional(),
 }).refine(({ drafter, reviewer, panel_reviewer }) =>
-  independent(drafter, reviewer) &&
-  (!panel_reviewer || (independent(drafter, panel_reviewer) && panel_reviewer.model !== reviewer.model)));
+  drafter.model !== reviewer.model &&
+  (!panel_reviewer || (panel_reviewer.model !== drafter.model && panel_reviewer.model !== reviewer.model)));
 export type PlanningRequest = z.infer<typeof PlanningRequestSchema>;
 
 const Digest = z.string().regex(/^[a-f0-9]{64}$/);
@@ -80,11 +106,14 @@ export const PlanningStateFields = {
   planning_request: PlanningRequestSchema.optional(),
   plan_revision: PlanRevisionSchema.optional(),
   plan_revision_context: PlanRevisionContextSchema.optional(),
+  /** The receipts of the self-check judge panel's replies, one per invocation. */
+  judge_receipts: z.array(PlanReceiptSchema).optional(),
   planning: z.strictObject({
     input_sha256: Digest,
     proposal: PlanProposalSchema.optional(),
-    draft_model: PlanModelSchema.optional(),
-    review_model: PlanModelSchema.optional(),
+    /** The receipts that came with the accepted proposal and with the verdict. */
+    draft_receipt: PlanReceiptSchema.optional(),
+    review_receipt: PlanReceiptSchema.optional(),
     verdict: PlanVerdictSchema.optional(),
     error: z.string().optional(),
   }).optional(),

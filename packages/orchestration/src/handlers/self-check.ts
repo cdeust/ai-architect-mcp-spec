@@ -61,7 +61,7 @@ import {
 import {
   buildVerifyAction, dispatchVerify, missingPanelRoute, planPanelBudget, VERIFY_BATCH_ID,
 } from "./self-check-dispatch.js";
-import { refusedPlanRoute, refuseRoute } from "../plan-routing.js";
+import { refuseRoute, routeReceipts } from "../plan-routing.js";
 
 /**
  * postcondition: the sections whose claims self-check judges — every section
@@ -329,9 +329,8 @@ function handleSelfCheckPhaseB(
   // A planning run reads judge replies only from the routes Phase A dispatched,
   // whether or not the caller kept that action; an unrouted panel is not judged (plan-routing.ts).
   const dispatched = rederiveRequests(state, snapshot);
-  if (refusedPlanRoute(buildVerifyAction(dispatched.rederived, dispatched.config, state.planning_request), result)) {
-    return refuseRoute(state);
-  }
+  const receipts = routeReceipts(state, buildVerifyAction(dispatched.rederived, dispatched.config, state.planning_request), result);
+  if (receipts === "refused") return refuseRoute(state);
   const verdicts = parseVerdictsFromSnapshot(snapshot, state, result);
   // Mechanical-tier claims (claim-tier.ts) were excluded from the dispatched
   // panel entirely (Phase A) — recompute their rule-tier verdicts here (pure
@@ -345,7 +344,8 @@ function handleSelfCheckPhaseB(
   // diagnostic was buried inside synthetic INCONCLUSIVE JudgeVerdict objects
   // that consensus() does not propagate to the typed `done.verification`
   // surface (cross-audit MED-19, Phase 3+4 follow-up, 2026-04).
-  let stateAfter: PipelineState = { ...state, verification_plan: null };
+  // A planning run keeps the judges' receipts: a later reply may not reuse their sessions under another model.
+  let stateAfter: PipelineState = { ...state, verification_plan: null, ...(receipts.length > 0 ? { judge_receipts: receipts } : {}) };
   const mismatchSeen = new Set<string>();
   for (const v of verdicts) {
     for (const caveat of v.caveats) {

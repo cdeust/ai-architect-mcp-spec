@@ -135,7 +135,7 @@ export function step(input: StepInput): StepOutput {
       (input.result && isRetiredImplementationAnswer(input.state, input.result))) {
     return { ...refuseImplementation(input), messages: [] };
   }
-  if (input.state.planning_request && refusedPlanRoute(input.dispatched, input.result)) {
+  if (input.state.planning_request && refusedPlanRoute(input.state, input.dispatched, input.result)) {
     return { ...refuseRoute(input.state), messages: [] };
   }
   const messages: Array<{ text: string; level: "info" | "warn" | "error" }> =

@@ -52405,11 +52405,16 @@ var PlanModelSchema = external_exports.strictObject({
   provider: Provider,
   model: external_exports.string().regex(/^[a-z0-9][a-z0-9._:-]*$/)
 });
+var PlanReceiptSchema = PlanModelSchema.extend({ session_id: external_exports.string().regex(/\S/) });
 function matchesPlanModel(receipt, route) {
   return receipt?.provider === route.provider && receipt.model === route.model;
 }
-function independent(first, second) {
-  return first.provider !== second.provider && first.model !== second.model;
+function servedReceipt(receipt, route) {
+  const parsed = PlanReceiptSchema.safeParse(receipt);
+  return parsed.success && matchesPlanModel(parsed.data, route) ? parsed.data : void 0;
+}
+function sharesSession(receipts) {
+  return receipts.some((first) => receipts.some((second) => first.session_id === second.session_id && first.model !== second.model));
 }
 var PlanStepNameSchema = external_exports.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
 var PlanProposalSchema = external_exports.strictObject({
@@ -52423,7 +52428,7 @@ var PlanningRequestSchema = external_exports.strictObject({
   drafter: PlanModelSchema,
   reviewer: PlanModelSchema,
   panel_reviewer: PlanModelSchema.optional()
-}).refine(({ drafter, reviewer, panel_reviewer }) => independent(drafter, reviewer) && (!panel_reviewer || independent(drafter, panel_reviewer) && panel_reviewer.model !== reviewer.model));
+}).refine(({ drafter, reviewer, panel_reviewer }) => drafter.model !== reviewer.model && (!panel_reviewer || panel_reviewer.model !== drafter.model && panel_reviewer.model !== reviewer.model));
 var Digest = external_exports.string().regex(/^[a-f0-9]{64}$/);
 var PlanRevisionSchema = external_exports.strictObject({
   run_id: external_exports.string(),
@@ -52446,11 +52451,14 @@ var PlanningStateFields = {
   planning_request: PlanningRequestSchema.optional(),
   plan_revision: PlanRevisionSchema.optional(),
   plan_revision_context: PlanRevisionContextSchema.optional(),
+  /** The receipts of the self-check judge panel's replies, one per invocation. */
+  judge_receipts: external_exports.array(PlanReceiptSchema).optional(),
   planning: external_exports.strictObject({
     input_sha256: Digest,
     proposal: PlanProposalSchema.optional(),
-    draft_model: PlanModelSchema.optional(),
-    review_model: PlanModelSchema.optional(),
+    /** The receipts that came with the accepted proposal and with the verdict. */
+    draft_receipt: PlanReceiptSchema.optional(),
+    review_receipt: PlanReceiptSchema.optional(),
     verdict: PlanVerdictSchema.optional(),
     error: external_exports.string().optional()
   }).optional()
@@ -53151,8 +53159,8 @@ var EffectivenessTracker = class {
 // packages/orchestration/dist/types/state/section-status.js
 var SectionStatusSchema = external_exports.object({
   section_type: SectionTypeSchema,
-  /** In a planning run, the drafting route whose receipt came with the accepted draft. */
-  draft_model: PlanModelSchema.optional(),
+  /** In a planning run, the drafting route's receipt (route and session) that came with the accepted draft. */
+  draft_receipt: PlanReceiptSchema.optional(),
   status: external_exports.enum([
     "pending",
     "retrieving",
@@ -53225,8 +53233,8 @@ var SemanticReviewStateFields = {
   semantic_review: external_exports.strictObject({
     digest: external_exports.string().regex(/^[a-f0-9]{64}$/),
     axes: SemanticReviewAxesSchema.optional(),
-    /** In a planning run, the reviewing route whose receipt came with the axes. */
-    reviewer: PlanModelSchema.optional(),
+    /** In a planning run, the reviewing route's receipt (route and session) that came with the axes. */
+    reviewer: PlanReceiptSchema.optional(),
     operator_decisions: external_exports.partialRecord(SemanticReviewAxisNameSchema, external_exports.enum(["confirmed", "unresolved"])).optional()
   }).optional()
 };
@@ -53575,7 +53583,8 @@ var SpawnSubagentsActionSchema = external_exports.object({
     /**
      * Provider and model a planning run requires to answer this
      * invocation (types/plan-review.ts). Absent outside a planning run.
-     * The reply carries the host's `model_receipt`, which must match it.
+     * The reply carries the host's `model_receipt` (route and session),
+     * which must match it.
      */
     model_route: PlanModelSchema.optional(),
     /**
@@ -54528,6 +54537,61 @@ function findDefineDecisionConflicts(state, sections) {
 // packages/orchestration/dist/semantic-review.js
 import { createHash } from "node:crypto";
 
+// packages/orchestration/dist/plan-routing.js
+function observedReceipts(state) {
+  return [
+    ...state.sections.map(({ draft_receipt }) => draft_receipt),
+    ...state.judge_receipts ?? [],
+    state.semantic_review?.reviewer,
+    state.planning?.draft_receipt,
+    state.planning?.review_receipt
+  ].filter((receipt) => receipt !== void 0);
+}
+function acceptedReceipt(state, receipt, route) {
+  const served = servedReceipt(receipt, route);
+  return served && !sharesSession([...observedReceipts(state), served]) ? served : void 0;
+}
+function routePlanAction(action, request) {
+  if (action.kind !== "spawn_subagents")
+    return action;
+  const route = action.purpose === "judge" ? request.reviewer : request.drafter;
+  return {
+    ...action,
+    invocations: action.invocations.map((invocation) => {
+      const expected = invocation.model_route ?? route;
+      return { ...invocation, model: expected.model, model_route: expected };
+    })
+  };
+}
+function routeReceipts(state, dispatched, result) {
+  if (dispatched?.kind !== "spawn_subagents" || result?.kind !== "subagent_batch_result" || result.batch_id !== dispatched.batch_id)
+    return [];
+  const routed = dispatched.invocations.flatMap(({ invocation_id, model_route }) => model_route ? [{ invocation_id, model_route }] : []);
+  if (routed.length === 0)
+    return [];
+  if (routed.length !== dispatched.invocations.length || result.responses.length !== routed.length)
+    return "refused";
+  const receipts = [];
+  for (const { invocation_id, model_route } of routed) {
+    const replies = result.responses.filter((reply) => reply.invocation_id === invocation_id);
+    const receipt = replies.length === 1 && replies[0].error === void 0 ? servedReceipt(replies[0].model_receipt, model_route) : void 0;
+    if (!receipt)
+      return "refused";
+    receipts.push(receipt);
+  }
+  return sharesSession([...observedReceipts(state), ...receipts]) ? "refused" : receipts;
+}
+function refusedPlanRoute(state, dispatched, result) {
+  return routeReceipts(state, dispatched, result) === "refused";
+}
+var ROUTE_REFUSED = "The authorized model route was unavailable or its receipt did not match. Check the configured account and quota.";
+function refuseRoute(state) {
+  return {
+    state: touch(appendError({ ...state, current_step: "complete" }, ROUTE_REFUSED, "upstream_failure")),
+    action: { kind: "failed", step: state.current_step, reason: ROUTE_REFUSED }
+  };
+}
+
 // packages/orchestration/dist/handlers/self-check-verify-budget.js
 var DEFAULT_VERIFY_BUDGET = {
   judges_per_claim: 1,
@@ -54645,7 +54709,7 @@ function snapshot(state) {
   const digest = createHash("sha256").update(serialized).digest("hex");
   const planned = prdSections(state.sections);
   const types = new Set(planned.map((section) => section.section_type));
-  const complete = types.has("requirements") && types.has("acceptance_criteria") && planned.every((s) => s.status === "passed" && Boolean(s.content?.trim()) && (!plan || matchesPlanModel(s.draft_model, plan.drafter)));
+  const complete = types.has("requirements") && types.has("acceptance_criteria") && planned.every((s) => s.status === "passed" && Boolean(s.content?.trim()) && (!plan || matchesPlanModel(s.draft_receipt, plan.drafter)));
   return { sources, serialized, digest, complete };
 }
 var REVIEW_INSTRUCTIONS = [
@@ -54738,9 +54802,10 @@ function reviewSemanticCoverage(state, result) {
   if (result?.kind !== "subagent_batch_result" || result.batch_id !== action.batch_id)
     return { state, action };
   const reply = result.responses[0];
-  const reviewer = state.planning_request?.reviewer;
-  const axes = result.responses.length === 1 && reply.invocation_id === action.batch_id && !reply.error && (!reviewer || matchesPlanModel(reply.model_receipt, reviewer)) ? parseAxes(reply.raw_text, current.sources) : void 0;
-  return { state: { ...state, semantic_review: { digest: current.digest, axes, ...axes && reviewer ? { reviewer } : {} } } };
+  const route = state.planning_request?.reviewer;
+  const receipt = route && acceptedReceipt(state, reply.model_receipt, route);
+  const axes = result.responses.length === 1 && reply.invocation_id === action.batch_id && !reply.error && (!route || receipt) ? parseAxes(reply.raw_text, current.sources) : void 0;
+  return { state: { ...state, semantic_review: { digest: current.digest, axes, ...axes && receipt ? { reviewer: receipt } : {} } } };
 }
 function semanticReviewFindings(state) {
   if (!state.semantic_review_requested)
@@ -54748,7 +54813,7 @@ function semanticReviewFindings(state) {
   const result = state.semantic_review;
   const current = snapshot(state);
   const reviewer = state.planning_request?.reviewer;
-  if (!result?.axes || !current.complete || result.digest !== current.digest || reviewer && !matchesPlanModel(result.reviewer, reviewer)) {
+  if (!result?.axes || !current.complete || result.digest !== current.digest || reviewer && (!matchesPlanModel(result.reviewer, reviewer) || sharesSession(observedReceipts(state)))) {
     return [{ message: "semantic_review: current, complete scope and edge-case evidence is required" }];
   }
   const axes = result.axes;
@@ -56334,15 +56399,17 @@ function planAction(phase, digest, model, data) {
     }]
   };
 }
-function parseReply(result, action, expected) {
+function parseReply(state, result, action, expected) {
   const [reply] = result.responses;
-  if (result.responses.length !== 1 || reply.invocation_id !== action.batch_id || reply.error !== void 0 || !matchesPlanModel(reply.model_receipt, expected) || !reply.raw_text || reply.raw_text.length > ACTION_BUDGET_CHARS)
+  const receipt = acceptedReceipt(state, reply.model_receipt, expected);
+  if (result.responses.length !== 1 || reply.invocation_id !== action.batch_id || reply.error !== void 0 || !receipt || !reply.raw_text || reply.raw_text.length > ACTION_BUDGET_CHARS)
     return void 0;
+  let value;
   try {
-    return JSON.parse(reply.raw_text);
+    value = JSON.parse(reply.raw_text);
   } catch {
-    return void 0;
   }
+  return { value, receipt };
 }
 function coveredProposal(define2, step2, value) {
   const parsed = PlanProposalSchema.safeParse(value);
@@ -56404,25 +56471,27 @@ function reviewPlan(state, define2, result, dispatched) {
   if (!answered)
     return { state: store(state, prior), action };
   if (plan)
-    return recordPlanVerdict(state, define2, prior, plan, parseReply(result, action, request.reviewer));
-  const proposal = coveredProposal(define2, request.step, parseReply(result, action, request.drafter));
+    return recordPlanVerdict(state, define2, prior, plan, parseReply(state, result, action, request.reviewer));
+  const draft = parseReply(state, result, action, request.drafter);
+  const proposal = draft && coveredProposal(define2, request.step, draft.value);
   if (!proposal)
     return refuse2(state, prior, PLAN_DRAFT_REFUSED);
-  return reviewPlan(store(state, { ...prior, proposal, draft_model: request.drafter }), define2, void 0);
+  return reviewPlan(store(state, { ...prior, proposal, draft_receipt: draft.receipt }), define2, void 0);
 }
-function recordPlanVerdict(state, define2, prior, plan, value) {
-  const reviewer = state.planning_request.reviewer;
-  const parsed = PlanVerdictSchema.safeParse(value);
-  const drafter = prior.draft_model;
-  if (!parsed.success || parsed.data.plan_sha256 !== plan.plan_sha256 || !drafter || drafter.provider === reviewer.provider || drafter.model === reviewer.model || parsed.data.findings.some(({ acceptance_id }) => !define2.acceptance.some(({ id }) => id === acceptance_id))) {
+function recordPlanVerdict(state, define2, prior, plan, reply) {
+  const parsed = PlanVerdictSchema.safeParse(reply?.value);
+  if (!reply || !parsed.success || parsed.data.plan_sha256 !== plan.plan_sha256 || !independentReceipts(prior.draft_receipt, reply.receipt) || parsed.data.findings.some(({ acceptance_id }) => !define2.acceptance.some(({ id }) => id === acceptance_id))) {
     return refuse2(state, prior, PLAN_REVIEW_REFUSED);
   }
-  return reviewPlan(store(state, { ...prior, verdict: parsed.data, review_model: reviewer }), define2, void 0);
+  return reviewPlan(store(state, { ...prior, verdict: parsed.data, review_receipt: reply.receipt }), define2, void 0);
+}
+function independentReceipts(drafter, reviewer) {
+  return drafter !== void 0 && reviewer !== void 0 && drafter.model !== reviewer.model && drafter.session_id !== reviewer.session_id;
 }
 function readReviewedPlan(state, define2, step2) {
   const request = state.planning_request;
   const reviewed = state.planning;
-  if (!request || request.step !== step2 || reviewed?.input_sha256 !== planningInput(state, define2) || !matchesPlanModel(reviewed.draft_model, request.drafter) || !matchesPlanModel(reviewed.review_model, request.reviewer) || reviewed.error !== void 0 || reviewed.verdict?.status !== "clear") {
+  if (!request || request.step !== step2 || reviewed?.input_sha256 !== planningInput(state, define2) || !matchesPlanModel(reviewed.draft_receipt, request.drafter) || !matchesPlanModel(reviewed.review_receipt, request.reviewer) || !independentReceipts(reviewed.draft_receipt, reviewed.review_receipt) || reviewed.error !== void 0 || reviewed.verdict?.status !== "clear") {
     return { error: { code: "plan_review_required", message: "The requested plan lacks a current independent clear review." } };
   }
   const proposal = coveredProposal(define2, step2, reviewed.proposal);
@@ -56430,7 +56499,7 @@ function readReviewedPlan(state, define2, step2) {
   if (!plan || reviewed.verdict.plan_sha256 !== plan.plan_sha256) {
     return { error: { code: "plan_review_stale", message: "The saved review does not cover the current plan." } };
   }
-  return { reviewed_plan: { ...plan, drafter: request.drafter, reviewer: request.reviewer, verdict: reviewed.verdict } };
+  return { reviewed_plan: { ...plan, drafter: reviewed.draft_receipt, reviewer: reviewed.review_receipt, verdict: reviewed.verdict } };
 }
 
 // packages/orchestration/dist/handlers/section-generation-constants.js
@@ -56715,14 +56784,15 @@ function advanceFromRecall(init, active, data) {
 function processDraft(init, active, result) {
   const response = draftReply(result, active.section_type);
   const drafter = init.planning_request?.drafter;
-  if (drafter && (result.responses.length !== 1 || !matchesPlanModel(response?.model_receipt, drafter))) {
+  const receipt = drafter && result.responses.length === 1 ? acceptedReceipt(init, response?.model_receipt, drafter) : void 0;
+  if (drafter && !receipt) {
     return failSection(init, active, "The section lacks a receipt from the configured drafting model");
   }
   const draft = response?.error ? null : response?.raw_text?.trim();
   if (!draft) {
     return failSection(init, active, "Subagent returned empty draft");
   }
-  return validateAndAdvance(init, drafter ? { ...active, draft_model: drafter } : active, draft, draftAction);
+  return validateAndAdvance(init, receipt ? { ...active, draft_receipt: receipt } : active, draft, draftAction);
 }
 function reissueStalled(init, active) {
   if (active.status === "retrieving") {
@@ -58372,38 +58442,6 @@ function judgeRoute(routing, model) {
   return model === routing.panel_reviewer?.model ? routing.panel_reviewer : routing.reviewer;
 }
 
-// packages/orchestration/dist/plan-routing.js
-function routePlanAction(action, request) {
-  if (action.kind !== "spawn_subagents")
-    return action;
-  const route = action.purpose === "judge" ? request.reviewer : request.drafter;
-  return {
-    ...action,
-    invocations: action.invocations.map((invocation) => {
-      const expected = invocation.model_route ?? route;
-      return { ...invocation, model: expected.model, model_route: expected };
-    })
-  };
-}
-function refusedPlanRoute(dispatched, result) {
-  if (dispatched?.kind !== "spawn_subagents" || result?.kind !== "subagent_batch_result" || result.batch_id !== dispatched.batch_id)
-    return false;
-  const routed = dispatched.invocations.flatMap(({ invocation_id, model_route }) => model_route ? [{ invocation_id, model_route }] : []);
-  if (routed.length === 0)
-    return false;
-  return routed.length !== dispatched.invocations.length || result.responses.length !== routed.length || routed.some(({ invocation_id, model_route }) => {
-    const replies = result.responses.filter((reply) => reply.invocation_id === invocation_id);
-    return replies.length !== 1 || replies[0].error !== void 0 || !matchesPlanModel(replies[0].model_receipt, model_route);
-  });
-}
-var ROUTE_REFUSED = "The authorized model route was unavailable or its receipt did not match. Check the configured account and quota.";
-function refuseRoute(state) {
-  return {
-    state: touch(appendError({ ...state, current_step: "complete" }, ROUTE_REFUSED, "upstream_failure")),
-    action: { kind: "failed", step: state.current_step, reason: ROUTE_REFUSED }
-  };
-}
-
 // packages/orchestration/dist/handlers/self-check.js
 function gatherSections(state) {
   return prdSections(state.sections).filter((s) => s.content && s.status !== "failed").map((s) => ({ type: s.section_type, content: s.content }));
@@ -58552,12 +58590,12 @@ function handleSelfCheckPhaseB(state, result) {
     return finalize2(state, computeMechanicalVerdicts(sections), totalSubjectiveClaims);
   }
   const dispatched = rederiveRequests(state, snapshot2);
-  if (refusedPlanRoute(buildVerifyAction(dispatched.rederived, dispatched.config, state.planning_request), result)) {
+  const receipts = routeReceipts(state, buildVerifyAction(dispatched.rederived, dispatched.config, state.planning_request), result);
+  if (receipts === "refused")
     return refuseRoute(state);
-  }
   const verdicts = parseVerdictsFromSnapshot(snapshot2, state, result);
   const mechanicalVerdicts = computeMechanicalVerdicts(gatherSections(state));
-  let stateAfter = { ...state, verification_plan: null };
+  let stateAfter = { ...state, verification_plan: null, ...receipts.length > 0 ? { judge_receipts: receipts } : {} };
   const mismatchSeen = /* @__PURE__ */ new Set();
   for (const v of verdicts) {
     for (const caveat of v.caveats) {
@@ -59009,7 +59047,7 @@ function step(input2) {
   if (isLegacyExecutionCheckpoint(input2.state, null) || input2.result && isRetiredImplementationAnswer(input2.state, input2.result)) {
     return { ...refuseImplementation(input2), messages: [] };
   }
-  if (input2.state.planning_request && refusedPlanRoute(input2.dispatched, input2.result)) {
+  if (input2.state.planning_request && refusedPlanRoute(input2.state, input2.dispatched, input2.result)) {
     return { ...refuseRoute(input2.state), messages: [] };
   }
   const messages = [];

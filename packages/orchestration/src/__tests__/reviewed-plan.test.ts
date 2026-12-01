@@ -5,10 +5,13 @@
  * routes and their replies are read only with a matching receipt; the
  * verdict is bound to the plan_sha256 of the exact drafted bytes; a reviewed
  * plan is served only from a current clear review, and otherwise the read
- * says plan_review_required or plan_review_stale. Attacks: same provider or
- * model for both roles, a verdict on another plan, a finding on an unknown
- * criterion, a reply from another route, a stale reply after a change of
- * inputs or a clarification, an oversized action or reply.
+ * says plan_review_required or plan_review_stale. Both roles may share the
+ * provider (owner decision of 2026-11-30); they may not share the model or the
+ * session. Attacks: the same model for both roles, the drafter's session on the
+ * review, a receipt with no session or naming another route, a tampered saved
+ * receipt, a verdict on another plan, a finding on an unknown criterion, a
+ * stale reply after a change of inputs or a clarification, an oversized action
+ * or reply.
  */
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
@@ -17,12 +20,15 @@ import {
   acceptPlanClarification, PLAN_ACTION_TOO_LARGE, PLAN_DRAFT_REFUSED, PLAN_REVIEW_REFUSED,
   readReviewedPlan, renderPlanClarification, reviewPlan,
 } from "../reviewed-plan.js";
-import { PlanningRequestSchema, PlanRevisionSchema, type PlanModel } from "../types/plan-review.js";
+import { PlanningRequestSchema, PlanRevisionSchema } from "../types/plan-review.js";
 import { MAX_RESPONSE_CHARS } from "../types/state/bounded-io.js";
 import { bindPlanProposal } from "../verified-plan.js";
 
-const drafter = { provider: "openai", model: "gpt-6.2-astra" } as const;
-const reviewer = { provider: "google", model: "gemini-argon" } as const;
+// Claude only: one provider, two models, each answering in its own session.
+const drafter = { provider: "anthropic", model: "claude-opus-5-5" } as const;
+const reviewer = { provider: "anthropic", model: "claude-sonnet-5" } as const;
+const draftReceipt = { ...drafter, session_id: "session-draft" };
+const reviewReceipt = { ...reviewer, session_id: "session-review" };
 const define = {
   version: 1 as const,
   run_id: "run_plan_contract",
@@ -46,7 +52,7 @@ const attention = {
   findings: [{ acceptance_id: "AC-1", detail: "Which build is canonical?" }],
 };
 
-function reply(batch_id: string, raw: unknown, model_receipt?: PlanModel, extra: object = {}): ActionResult {
+function reply(batch_id: string, raw: unknown, model_receipt?: unknown, extra: object = {}): ActionResult {
   return {
     kind: "subagent_batch_result", batch_id,
     responses: [{ invocation_id: batch_id, raw_text: typeof raw === "string" ? raw : JSON.stringify(raw), model_receipt, ...extra }],
@@ -60,13 +66,13 @@ function drafting(state: PipelineState = seed) {
 
 function dispatchedReview(state: PipelineState = seed) {
   const draft = drafting(state);
-  const out = reviewPlan(draft.state, define, reply(draft.action.batch_id, proposal, drafter));
+  const out = reviewPlan(draft.state, define, reply(draft.action.batch_id, proposal, draftReceipt));
   return { state: out.state, action: out.action!, draft: draft.action };
 }
 
 function reviewed(body: unknown = verdict) {
   const review = dispatchedReview();
-  return reviewPlan(review.state, define, reply(review.action.batch_id, body, reviewer));
+  return reviewPlan(review.state, define, reply(review.action.batch_id, body, reviewReceipt));
 }
 
 describe("the drafted plan and its independent review", () => {
@@ -88,7 +94,7 @@ describe("the drafted plan and its independent review", () => {
     expect(draft.state.planning).toEqual({ input_sha256: draft.action.batch_id.slice("spec_plan_draft_".length) });
 
     const review = dispatchedReview();
-    expect(review.state.planning).toMatchObject({ proposal, draft_model: drafter });
+    expect(review.state.planning).toMatchObject({ proposal, draft_receipt: draftReceipt });
     expect(review.action).toMatchObject({
       purpose: "judge", batch_id: expect.stringMatching(/^spec_plan_review_[a-f0-9]{64}$/),
       invocations: [{ model: reviewer.model, model_route: reviewer, description: "Review the drafted implementation plan" }],
@@ -108,12 +114,12 @@ describe("the drafted plan and its independent review", () => {
       error: { code: "plan_review_required", message: "The requested plan lacks a current independent clear review." },
     });
     expect(readReviewedPlan(seed, define, "delivery")).toHaveProperty("error.code", "plan_review_required");
-    const result = reply(review.action.batch_id, verdict, reviewer);
+    const result = reply(review.action.batch_id, verdict, reviewReceipt);
     const finished = reviewPlan(review.state, define, result);
     expect(finished).toEqual({ state: expect.anything(), reasons: [] });
-    expect(finished.state.planning).toMatchObject({ verdict, review_model: reviewer, draft_model: drafter });
+    expect(finished.state.planning).toMatchObject({ verdict, review_receipt: reviewReceipt, draft_receipt: draftReceipt });
     expect(readReviewedPlan(finished.state, define, "delivery")).toEqual({
-      reviewed_plan: { ...bound, drafter, reviewer, verdict },
+      reviewed_plan: { ...bound, drafter: draftReceipt, reviewer: reviewReceipt, verdict },
     });
     // Replaying the same reply, or none, changes nothing.
     expect(reviewPlan(finished.state, define, result)).toEqual(finished);
@@ -126,7 +132,7 @@ describe("the drafted plan and its independent review", () => {
 
   it("leaves a run without a planning request unchanged", () => {
     const legacy = newPipelineState({ run_id: define.run_id, feature_description: "Retain the build manifest" });
-    expect(reviewPlan(legacy, define, reply("spec_plan_draft_x", proposal, drafter))).toEqual({ state: legacy });
+    expect(reviewPlan(legacy, define, reply("spec_plan_draft_x", proposal, draftReceipt))).toEqual({ state: legacy });
     expect(legacy).not.toHaveProperty("planning_request");
     expect(legacy).not.toHaveProperty("semantic_review_requested");
   });
@@ -135,15 +141,20 @@ describe("the drafted plan and its independent review", () => {
 describe("attacks on the review evidence", () => {
   it.each([
     ["no receipt", verdict, undefined],
-    ["the drafter's receipt", verdict, drafter],
-    ["the reviewer's provider under another model", verdict, { ...reviewer, model: "gemini-neon" }],
-    ["the reviewer's model under another provider", verdict, { ...reviewer, provider: "anthropic" }],
-    ["a verdict on another plan_sha256", { ...verdict, plan_sha256: "a".repeat(64) }, reviewer],
-    ["a clear verdict with a finding", { ...verdict, findings: [{ acceptance_id: "AC-1", detail: "Missing check." }] }, reviewer],
-    ["a finding on an unknown criterion", { ...attention, findings: [{ acceptance_id: "AC-9", detail: "Unknown." }] }, reviewer],
-    ["two findings on one criterion", { ...attention, findings: [attention.findings[0], attention.findings[0]] }, reviewer],
-    ["an unknown field", { ...verdict, approved: true }, reviewer],
-    ["text that is not JSON", "clear", reviewer],
+    ["the drafter's receipt", verdict, draftReceipt],
+    ["the reviewer's route in the drafter's session", verdict, { ...reviewReceipt, session_id: draftReceipt.session_id }],
+    ["a receipt without a session", verdict, reviewer],
+    ["a blank session", verdict, { ...reviewReceipt, session_id: " \n" }],
+    ["a session that is not a string", verdict, { ...reviewReceipt, session_id: 7 }],
+    ["a receipt with an unknown field", verdict, { ...reviewReceipt, account: "x" }],
+    ["the reviewer's provider under another model", verdict, { ...reviewReceipt, model: "claude-haiku-5" }],
+    ["the reviewer's model under another provider", verdict, { ...reviewReceipt, provider: "openai" }],
+    ["a verdict on another plan_sha256", { ...verdict, plan_sha256: "a".repeat(64) }, reviewReceipt],
+    ["a clear verdict with a finding", { ...verdict, findings: [{ acceptance_id: "AC-1", detail: "Missing check." }] }, reviewReceipt],
+    ["a finding on an unknown criterion", { ...attention, findings: [{ acceptance_id: "AC-9", detail: "Unknown." }] }, reviewReceipt],
+    ["two findings on one criterion", { ...attention, findings: [attention.findings[0], attention.findings[0]] }, reviewReceipt],
+    ["an unknown field", { ...verdict, approved: true }, reviewReceipt],
+    ["text that is not JSON", "clear", reviewReceipt],
   ] as const)("refuses to publish a review with %s", (_, body, model) => {
     const review = dispatchedReview();
     const result = reviewPlan(review.state, define, reply(review.action.batch_id, body, model));
@@ -152,7 +163,7 @@ describe("attacks on the review evidence", () => {
     expect(result.state.planning?.error).toBe(PLAN_REVIEW_REFUSED);
     expect(readReviewedPlan(result.state, define, "delivery")).toHaveProperty("error.code", "plan_review_required");
     // The refusal is final for these inputs: a correct reply afterwards does not reopen it.
-    expect(reviewPlan(result.state, define, reply(review.action.batch_id, verdict, reviewer)).reasons).toEqual([PLAN_REVIEW_REFUSED]);
+    expect(reviewPlan(result.state, define, reply(review.action.batch_id, verdict, reviewReceipt)).reasons).toEqual([PLAN_REVIEW_REFUSED]);
   });
 
   it.each([
@@ -163,47 +174,55 @@ describe("attacks on the review evidence", () => {
     ["a reply over the budget", { raw_text: " ".repeat(MAX_RESPONSE_CHARS / 2 - JSON.stringify(verdict).length + 1) + JSON.stringify(verdict) }],
   ])("refuses a review reply with %s", (_, extra) => {
     const review = dispatchedReview();
-    const result = reviewPlan(review.state, define, reply(review.action.batch_id, verdict, reviewer, extra));
+    const result = reviewPlan(review.state, define, reply(review.action.batch_id, verdict, reviewReceipt, extra));
     expect(result.reasons).toEqual([PLAN_REVIEW_REFUSED]);
   });
 
   it("reads a reply at the budget", () => {
     const review = dispatchedReview();
     const text = " ".repeat(MAX_RESPONSE_CHARS / 2 - JSON.stringify(verdict).length) + JSON.stringify(verdict);
-    expect(reviewPlan(review.state, define, reply(review.action.batch_id, verdict, reviewer, { raw_text: text })).reasons)
+    expect(reviewPlan(review.state, define, reply(review.action.batch_id, verdict, reviewReceipt, { raw_text: text })).reasons)
       .toEqual([]);
   });
 
   it("refuses a batch with two replies", () => {
     const review = dispatchedReview();
-    const one = reply(review.action.batch_id, verdict, reviewer);
+    const one = reply(review.action.batch_id, verdict, reviewReceipt);
     if (one.kind !== "subagent_batch_result") throw new Error("Expected a batch");
     const result = reviewPlan(review.state, define, { ...one, responses: [...one.responses, ...one.responses] });
     expect(result.reasons).toEqual([PLAN_REVIEW_REFUSED]);
   });
 
-  it("refuses a review when the saved drafter is not independent of the reviewer", () => {
+  it("refuses a review when the saved drafter's receipt is missing or not independent of the reviewer's", () => {
     const review = dispatchedReview();
-    for (const draft_model of [undefined, { ...drafter, provider: reviewer.provider }, { ...drafter, model: reviewer.model }]) {
-      const state = { ...review.state, planning: { ...review.state.planning!, draft_model } };
-      const result = reviewPlan(state, define, reply(review.action.batch_id, verdict, reviewer));
+    for (const draft_receipt of [undefined, { ...draftReceipt, model: reviewer.model }]) {
+      const state = { ...review.state, planning: { ...review.state.planning!, draft_receipt } };
+      const result = reviewPlan(state, define, reply(review.action.batch_id, verdict, reviewReceipt));
       expect(result.reasons).toEqual([PLAN_REVIEW_REFUSED]);
     }
+    // A saved drafter receipt in the reviewer's session, under another model, is refused at the reply.
+    const shared = { ...review.state, planning: { ...review.state.planning!, draft_receipt: { ...draftReceipt, session_id: reviewReceipt.session_id } } };
+    expect(reviewPlan(shared, define, reply(review.action.batch_id, verdict, reviewReceipt)).reasons).toEqual([PLAN_REVIEW_REFUSED]);
+    // A needs_attention verdict is refused too: its reasons are not the review's evidence without the drafter's receipt.
+    const unsigned = { ...review.state, planning: { ...review.state.planning!, draft_receipt: undefined } };
+    expect(reviewPlan(unsigned, define, reply(review.action.batch_id, attention, reviewReceipt)).reasons).toEqual([PLAN_REVIEW_REFUSED]);
   });
 
-  it("requires a separate provider and model for each role before a run starts", () => {
+  it("accepts both roles from one provider, and requires another model for each role before a run starts", () => {
     const parse = (value: object) => PlanningRequestSchema.safeParse({ step: "delivery", drafter, reviewer, ...value }).success;
+    expect(drafter.provider).toBe(reviewer.provider);
     expect(parse({})).toBe(true);
-    expect(parse({ reviewer: { provider: drafter.provider, model: "gpt-6.2-sol" } })).toBe(false);
-    expect(parse({ reviewer: { provider: reviewer.provider, model: drafter.model } })).toBe(false);
-    const panel = { provider: "anthropic", model: "claude-panel" } as const;
+    expect(parse({ reviewer: { provider: "openai", model: "gpt-6.2-sol" } })).toBe(true);
+    expect(parse({ reviewer: { provider: "openai", model: drafter.model } })).toBe(false);
+    expect(parse({ reviewer: drafter })).toBe(false);
+    const panel = { provider: "anthropic", model: "claude-haiku-5" } as const;
     expect(parse({ panel_reviewer: panel })).toBe(true);
-    expect(parse({ panel_reviewer: { ...panel, provider: drafter.provider } })).toBe(false);
+    expect(parse({ panel_reviewer: { ...panel, provider: "google" } })).toBe(true);
     expect(parse({ panel_reviewer: { ...panel, model: drafter.model } })).toBe(false);
     expect(parse({ panel_reviewer: { ...panel, model: reviewer.model } })).toBe(false);
-    expect(parse({ panel_reviewer: { provider: reviewer.provider, model: "gemini-neon" } })).toBe(true);
+    expect(parse({ panel_reviewer: { provider: "google", model: reviewer.model } })).toBe(false);
     expect(() => newPipelineState({ run_id: "x", feature_description: "x",
-      planning_request: { ...request, reviewer: { provider: drafter.provider, model: "other" } } })).toThrow();
+      planning_request: { ...request, reviewer: { provider: "openai", model: drafter.model } } })).toThrow();
   });
 
   it("reads verdicts that name several criteria or block the plan", () => {
@@ -238,17 +257,19 @@ describe("attacks on the review evidence", () => {
   it("refuses a draft reply from another route or with an incomplete proposal", () => {
     for (const [body, model] of [
       [proposal, undefined],
-      [proposal, reviewer],
-      [{ ...proposal, acceptance_ids: [] }, drafter],
-      [{ ...proposal, acceptance_ids: ["AC-1"] }, drafter],
-      [{ ...proposal, acceptance_ids: ["AC-1", "AC-1"] }, drafter],
-      [{ ...proposal, acceptance_ids: ["AC-1", "AC-1", "AC-2"] }, drafter],
-      [{ ...proposal, acceptance_ids: ["AC-1", "AC-3"] }, drafter],
-      [{ ...proposal, acceptance_ids: ["AC-1", "AC-2", "AC-3"] }, drafter],
-      [{ ...proposal, step: "other" }, drafter],
-      [{ ...proposal, objective: " \n" }, drafter],
-      [{ ...proposal, verification: "\t" }, drafter],
-      [{ ...proposal, extra: 1 }, drafter],
+      [proposal, reviewReceipt],
+      [proposal, drafter],
+      [proposal, { ...draftReceipt, session_id: "" }],
+      [{ ...proposal, acceptance_ids: [] }, draftReceipt],
+      [{ ...proposal, acceptance_ids: ["AC-1"] }, draftReceipt],
+      [{ ...proposal, acceptance_ids: ["AC-1", "AC-1"] }, draftReceipt],
+      [{ ...proposal, acceptance_ids: ["AC-1", "AC-1", "AC-2"] }, draftReceipt],
+      [{ ...proposal, acceptance_ids: ["AC-1", "AC-3"] }, draftReceipt],
+      [{ ...proposal, acceptance_ids: ["AC-1", "AC-2", "AC-3"] }, draftReceipt],
+      [{ ...proposal, step: "other" }, draftReceipt],
+      [{ ...proposal, objective: " \n" }, draftReceipt],
+      [{ ...proposal, verification: "\t" }, draftReceipt],
+      [{ ...proposal, extra: 1 }, draftReceipt],
     ] as const) {
       const draft = drafting();
       const rejected = reviewPlan(draft.state, define, reply(draft.action.batch_id, body, model));
@@ -260,10 +281,10 @@ describe("attacks on the review evidence", () => {
 
   it("does not read a reply to another batch, and reads one only for the dispatch the caller saved", () => {
     const draft = drafting();
-    const stray = reviewPlan(draft.state, define, reply("spec_plan_draft_" + "0".repeat(64), proposal, drafter));
+    const stray = reviewPlan(draft.state, define, reply("spec_plan_draft_" + "0".repeat(64), proposal, draftReceipt));
     expect(stray).toEqual({ state: draft.state, action: draft.action });
     expect(reviewPlan(draft.state, define, { kind: "file_written", path: "x", bytes: 1 })).toEqual(stray);
-    const answer = reply(draft.action.batch_id, proposal, drafter);
+    const answer = reply(draft.action.batch_id, proposal, draftReceipt);
     const invocation = draft.action.invocations[0]!;
     for (const saved of [
       null,
@@ -274,7 +295,7 @@ describe("attacks on the review evidence", () => {
       { ...draft.action, invocations: [{ ...invocation, invocation_id: "other" }] },
       { ...draft.action, invocations: [{ ...invocation, model: "other" }] },
       { ...draft.action, invocations: [{ ...invocation, model_route: undefined }] },
-      { ...draft.action, invocations: [{ ...invocation, model_route: { ...drafter, provider: "anthropic" } }] },
+      { ...draft.action, invocations: [{ ...invocation, model_route: { ...drafter, provider: "openai" } }] },
       { ...draft.action, invocations: [{ ...invocation, model_route: { ...drafter, model: "other" } }] },
     ] satisfies Array<NextAction | null>) {
       expect(reviewPlan(draft.state, define, answer, saved)).toEqual({ state: draft.state, action: draft.action });
@@ -304,7 +325,7 @@ describe("attacks on the review evidence", () => {
 describe("a change of inputs after the review", () => {
   it("keeps the open question, and a change of intent drafts and reviews again", () => {
     const review = dispatchedReview();
-    const needsAttention = reply(review.action.batch_id, attention, reviewer);
+    const needsAttention = reply(review.action.batch_id, attention, reviewReceipt);
     const stopped = reviewPlan(review.state, define, needsAttention);
     expect(stopped.action).toBeUndefined();
     expect(stopped.reasons).toEqual(["plan_review: needs_attention AC-1: Which build is canonical?"]);
@@ -315,7 +336,7 @@ describe("a change of inputs after the review", () => {
     expect(redrafting.action?.purpose).toBe("draft");
     expect(redrafting.state.planning).toEqual({ input_sha256: redrafting.action!.batch_id.slice("spec_plan_draft_".length) });
     expect(readReviewedPlan(updated, define, "delivery")).toHaveProperty("error.code", "plan_review_required");
-    const rereviewing = reviewPlan(redrafting.state, define, reply(redrafting.action!.batch_id, proposal, drafter));
+    const rereviewing = reviewPlan(redrafting.state, define, reply(redrafting.action!.batch_id, proposal, draftReceipt));
     expect(rereviewing.action!.batch_id).not.toBe(review.action.batch_id);
     expect(reviewPlan(rereviewing.state, define, needsAttention).action).toEqual(rereviewing.action);
   });
@@ -347,7 +368,11 @@ describe("a change of inputs after the review", () => {
     const finished = reviewed();
     const planning = finished.state.planning!;
     for (const changed of [
-      { draft_model: reviewer }, { review_model: drafter }, { draft_model: undefined }, { review_model: undefined },
+      { draft_receipt: { ...reviewReceipt, session_id: "session-other" } }, { review_receipt: { ...draftReceipt, session_id: "session-other" } },
+      { draft_receipt: undefined }, { review_receipt: undefined },
+      // A tampered checkpoint: both receipts in one session, or the reviewer's receipt under the drafter's model.
+      { review_receipt: { ...reviewReceipt, session_id: draftReceipt.session_id } },
+      { draft_receipt: { ...draftReceipt, session_id: reviewReceipt.session_id } },
       { error: "plan_review: refused" }, { verdict: { ...attention } }, { verdict: undefined },
     ]) {
       expect(readReviewedPlan({ ...finished.state, planning: { ...planning, ...changed } }, define, "delivery"))
@@ -359,7 +384,7 @@ describe("a change of inputs after the review", () => {
 describe("an operator's clarification of a plan that needs attention", () => {
   function stopped() {
     const review = dispatchedReview();
-    return reviewPlan(review.state, define, reply(review.action.batch_id, attention, reviewer)).state;
+    return reviewPlan(review.state, define, reply(review.action.batch_id, attention, reviewReceipt)).state;
   }
   const revision = { run_id: define.run_id, plan_sha256: bound.plan_sha256, acceptance_id: "AC-1", clarification: "The production build." };
 
@@ -382,7 +407,7 @@ describe("an operator's clarification of a plan that needs attention", () => {
   it("finds the criterion the answer names among several", () => {
     const review = dispatchedReview();
     const two = { ...attention, findings: [attention.findings[0]!, { acceptance_id: "AC-2", detail: "Which hash?" }] };
-    const state = reviewPlan(review.state, define, reply(review.action.batch_id, two, reviewer)).state;
+    const state = reviewPlan(review.state, define, reply(review.action.batch_id, two, reviewReceipt)).state;
     expect(acceptPlanClarification(state, define, { ...revision, acceptance_id: "AC-2" })).toEqual({
       step: "delivery", context: { acceptance: define.acceptance[1], question: "Which hash?", parent_proposal: proposal },
     });
@@ -403,8 +428,10 @@ describe("an operator's clarification of a plan that needs attention", () => {
       { ...state, planning: { ...planning, error: "plan_review: refused" } },
       { ...state, planning: { ...planning, verdict: { ...attention, status: "blocked" as const } } },
       { ...state, planning: { ...planning, verdict: undefined } },
-      { ...state, planning: { ...planning, draft_model: reviewer } },
-      { ...state, planning: { ...planning, review_model: drafter } },
+      { ...state, planning: { ...planning, draft_receipt: { ...reviewReceipt, session_id: "session-other" } } },
+      { ...state, planning: { ...planning, review_receipt: { ...draftReceipt, session_id: "session-other" } } },
+      { ...state, planning: { ...planning, review_receipt: { ...reviewReceipt, session_id: draftReceipt.session_id } } },
+      { ...state, planning: { ...planning, draft_receipt: undefined } },
       { ...state, planning: { ...planning, proposal: { ...proposal, objective: "Altered." } } },
       { ...state, planning: { ...planning, proposal: { ...proposal, step: "other" } } },
     ]) {
@@ -434,7 +461,7 @@ describe("an operator's clarification of a plan that needs attention", () => {
     expect(fresh.action.batch_id).not.toBe(original.action.batch_id);
     expect(fresh.action.invocations[0]!.prompt).toContain(JSON.stringify({ define, intent: seed.feature_description, clarification, step: "delivery" }));
     // The earlier run's draft reply is stale here: the fresh draft is asked for again.
-    const stale = reviewPlan(fresh.state, define, reply(original.action.batch_id, proposal, drafter));
+    const stale = reviewPlan(fresh.state, define, reply(original.action.batch_id, proposal, draftReceipt));
     expect(stale).toEqual({ state: fresh.state, action: fresh.action });
   });
 });

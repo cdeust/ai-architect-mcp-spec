@@ -348,18 +348,21 @@ describe("scope and edge-case evidence", () => {
   });
 
   describe("in a planning run", () => {
-    const drafter = { provider: "openai", model: "gpt-6.2-astra" } as const;
-    const reviewer = { provider: "google", model: "gemini-argon" } as const;
+    // One provider, two models, each in its own session (owner decision of 2026-11-30).
+    const drafter = { provider: "anthropic", model: "claude-opus-5-5" } as const;
+    const reviewer = { provider: "anthropic", model: "claude-sonnet-5" } as const;
+    const draftReceipt = { ...drafter, session_id: "session-draft" };
+    const reviewReceipt = { ...reviewer, session_id: "session-review" };
     const planning_request = { step: "delivery", drafter, reviewer };
     const drafted = (input: PipelineState) => ({ ...input, planning_request,
-      sections: input.sections.map(section => ({ ...section, draft_model: drafter })) });
+      sections: input.sections.map(section => ({ ...section, draft_receipt: draftReceipt })) });
 
     it("reviews only sections drafted under the drafting route", () => {
       const undrafted = { ...state(), planning_request };
       expect(reviewSemanticCoverage(undrafted, undefined).action).toBeUndefined();
       expect(semanticReviewFindings(undrafted)).toHaveLength(1);
       const wrongModel = drafted(state());
-      wrongModel.sections[1] = { ...wrongModel.sections[1]!, draft_model: reviewer };
+      wrongModel.sections[1] = { ...wrongModel.sections[1]!, draft_receipt: { ...reviewReceipt, session_id: "session-other" } };
       expect(reviewSemanticCoverage(wrongModel, undefined).action).toBeUndefined();
       expect(reviewSemanticCoverage(drafted(state()), undefined).action?.purpose).toBe("judge");
     });
@@ -367,36 +370,40 @@ describe("scope and edge-case evidence", () => {
     it("keeps axes only from the reviewing route, and names it", () => {
       const { input, result } = request(drafted(state()));
       const original = result();
-      for (const model_receipt of [undefined, drafter, { ...reviewer, model: "gemini-neon" }, reviewer]) {
+      for (const model_receipt of [undefined, draftReceipt, { ...reviewReceipt, model: "claude-haiku-5" }, reviewer,
+        { ...reviewReceipt, session_id: draftReceipt.session_id }, reviewReceipt]) {
         const response = reviewSemanticCoverage(input, { ...original, responses: [{ ...original.responses[0]!, model_receipt }] });
-        const accepted = model_receipt === reviewer;
+        const accepted = model_receipt === reviewReceipt;
         expect(semanticReviewFindings(response.state)).toEqual(accepted ? [] : [{
           message: "semantic_review: current, complete scope and edge-case evidence is required" }]);
-        expect(response.state.semantic_review?.reviewer).toEqual(accepted ? reviewer : undefined);
+        expect(response.state.semantic_review?.reviewer).toEqual(accepted ? reviewReceipt : undefined);
       }
     });
 
     it("requires the saved reviewer to be the run's reviewing route", () => {
       const { input, result } = request(drafted(state()));
       const original = result();
-      const reviewed = reviewSemanticCoverage(input, { ...original, responses: [{ ...original.responses[0]!, model_receipt: reviewer }] }).state;
+      const reviewed = reviewSemanticCoverage(input, { ...original, responses: [{ ...original.responses[0]!, model_receipt: reviewReceipt }] }).state;
       expect(semanticReviewFindings(reviewed)).toEqual([]);
       const review = reviewed.semantic_review!;
-      for (const saved of [undefined, drafter]) {
+      for (const saved of [undefined, draftReceipt]) {
         expect(semanticReviewFindings({ ...reviewed, semantic_review: { ...review, reviewer: saved } })).toHaveLength(1);
       }
+      // A tampered checkpoint: the saved reviewer in the drafter's session.
+      expect(semanticReviewFindings({ ...reviewed, semantic_review: { ...review, reviewer: { ...reviewReceipt, session_id: draftReceipt.session_id } } }))
+        .toHaveLength(1);
       // A run without a planning request ignores a saved reviewer.
       const legacy = request(state()).input;
       const legacyResult = request(state()).result();
       const legacyReviewed = reviewSemanticCoverage(legacy, legacyResult).state;
       expect(legacyReviewed.semantic_review).not.toHaveProperty("reviewer");
-      expect(semanticReviewFindings({ ...legacyReviewed, semantic_review: { ...legacyReviewed.semantic_review!, reviewer: drafter } }))
+      expect(semanticReviewFindings({ ...legacyReviewed, semantic_review: { ...legacyReviewed.semantic_review!, reviewer: draftReceipt } }))
         .toEqual([]);
     });
 
     it("binds the review to the run's routes and to an operator's Plan clarification", () => {
       const plain = request(drafted(state())).action.batch_id;
-      const otherRoutes = request({ ...drafted(state()), planning_request: { ...planning_request, reviewer: { ...reviewer, model: "gemini-neon" } } });
+      const otherRoutes = request({ ...drafted(state()), planning_request: { ...planning_request, reviewer: { ...reviewer, model: "claude-haiku-5" } } });
       expect(otherRoutes.action.batch_id).not.toBe(plain);
       const plan_revision = { run_id: "review", plan_sha256: "a".repeat(64), acceptance_id: "AC-001", clarification: "Only the main device." };
       const plan_revision_context = {

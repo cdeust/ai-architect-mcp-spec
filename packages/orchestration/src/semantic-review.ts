@@ -4,7 +4,8 @@ import { isNormativeDefineQuote } from "@prd-gen/validation";
 import { documentSections, prdSections } from "./section-plan.js";
 import { MAX_RESPONSE_CHARS } from "./types/state/bounded-io.js";
 import { SemanticReviewAxesSchema, SemanticReviewAxisNameSchema } from "./types/state/verification-plan.js";
-import { matchesPlanModel } from "./types/plan-review.js";
+import { matchesPlanModel, sharesSession } from "./types/plan-review.js";
+import { acceptedReceipt, observedReceipts } from "./plan-routing.js";
 import type { ActionResult, NextAction } from "./types/actions.js";
 import type { PipelineState } from "./types/state.js";
 import { resolveVerifyBudget } from "./handlers/self-check-verify-budget.js";
@@ -40,7 +41,7 @@ function snapshot(state: PipelineState) {
   const types = new Set(planned.map(section => section.section_type));
   const complete = types.has("requirements") && types.has("acceptance_criteria") &&
     planned.every(s => s.status === "passed" && Boolean(s.content?.trim()) &&
-      (!plan || matchesPlanModel(s.draft_model, plan.drafter)));
+      (!plan || matchesPlanModel(s.draft_receipt, plan.drafter)));
   return { sources, serialized, digest, complete };
 }
 
@@ -143,12 +144,13 @@ export function reviewSemanticCoverage(state: PipelineState, result: ActionResul
   if (result?.kind !== "subagent_batch_result" ||
       result.batch_id !== action.batch_id) return { state, action };
   const reply = result.responses[0]!;
-  // A planning run reads only axes that the configured reviewing route answered.
-  const reviewer = state.planning_request?.reviewer;
+  // A planning run reads only axes that the configured reviewing route answered, in a session of its own.
+  const route = state.planning_request?.reviewer;
+  const receipt = route && acceptedReceipt(state, reply.model_receipt, route);
   const axes = result.responses.length === 1 && reply.invocation_id === action.batch_id && !reply.error &&
-    (!reviewer || matchesPlanModel(reply.model_receipt, reviewer))
+    (!route || receipt)
     ? parseAxes(reply.raw_text, current.sources) : undefined;
-  return { state: { ...state, semantic_review: { digest: current.digest, axes, ...(axes && reviewer ? { reviewer } : {}) } } };
+  return { state: { ...state, semantic_review: { digest: current.digest, axes, ...(axes && receipt ? { reviewer: receipt } : {}) } } };
 }
 
 export function semanticReviewFindings(state: PipelineState): readonly { message: string }[] {
@@ -157,7 +159,7 @@ export function semanticReviewFindings(state: PipelineState): readonly { message
   const current = snapshot(state);
   const reviewer = state.planning_request?.reviewer;
   if (!result?.axes || !current.complete || result.digest !== current.digest ||
-      (reviewer && !matchesPlanModel(result.reviewer, reviewer))) {
+      (reviewer && (!matchesPlanModel(result.reviewer, reviewer) || sharesSession(observedReceipts(state))))) {
     return [{ message: "semantic_review: current, complete scope and edge-case evidence is required" }];
   }
   const axes = result.axes;

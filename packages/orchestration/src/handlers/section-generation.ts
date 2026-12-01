@@ -27,7 +27,7 @@
 import { renderDefineDecisions } from "../define-decisions.js";
 import type { StepHandler } from "../runner.js";
 import { renderPlanClarification } from "../reviewed-plan.js";
-import { matchesPlanModel } from "../types/plan-review.js";
+import { acceptedReceipt } from "../plan-routing.js";
 import type { ActionResult, HandlerAction } from "../types/actions.js";
 import {
   appendError,
@@ -320,7 +320,8 @@ function processDraft(
   const response = draftReply(result, active.section_type);
   // A planning run keeps only a draft that the configured drafting route answered.
   const drafter = init.planning_request?.drafter;
-  if (drafter && (result.responses.length !== 1 || !matchesPlanModel(response?.model_receipt, drafter))) {
+  const receipt = drafter && result.responses.length === 1 ? acceptedReceipt(init, response?.model_receipt, drafter) : undefined;
+  if (drafter && !receipt) {
     return failSection(init, active, "The section lacks a receipt from the configured drafting model");
   }
   const draft = response?.error ? null : response?.raw_text?.trim();
@@ -329,7 +330,7 @@ function processDraft(
   }
   // Pass draftAction as a callback so validateAndAdvance can emit retries
   // without importing this file (avoids circular dependency).
-  return validateAndAdvance(init, drafter ? { ...active, draft_model: drafter } : active, draft, draftAction);
+  return validateAndAdvance(init, receipt ? { ...active, draft_receipt: receipt } : active, draft, draftAction);
 }
 
 /**
