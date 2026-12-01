@@ -699,6 +699,16 @@ describe("contradictory_requirements (#118)", () => {
     expect(asciiDigits("2h30")).toBe("2h30");
     expect(asciiDigits("２h３０")).toBe("2h30");
     expect(asciiDigits("٣")).toBe("3");
+    // The edges of the shortcut: nothing, controls, the last ASCII character and the first past it, a lone surrogate.
+    for (const text of ["", "\t\n\u0000", "\u007f", "A\u007f"]) {
+      expect(folded(text), JSON.stringify(text)).toBe(text.toLowerCase());
+      expect(asciiDigits(text), JSON.stringify(text)).toBe(text);
+    }
+    expect(folded("\u0080")).toBe("\u0080");
+    expect(asciiDigits("\u0080")).toBe("\u0080");
+    expect(folded("A\u0080")).toBe("a\u0080");
+    expect(folded("\ud800")).toBe("\ud800");
+    expect(asciiDigits("\ud800x")).toBe("\ud800x");
     expect(cutStatement("Release ２０２４Ｈ１ waits 2 s.").form).toBe(cutStatement("Release 2024H1 waits 2 s.").form);
     expect(unitOf("ｓ")).toBe("s");
     expect(unitOf("ＭＢ")).toBe("mb");

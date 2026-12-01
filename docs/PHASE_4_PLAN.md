@@ -1650,6 +1650,11 @@ Before 4.5 ships:
 - [ ] 4.2 + 4.4 complete (stable KPI distributions)
 - [ ] K ≥ 100 calibration runs against frozen baseline
 - [ ] Gate-blocked run log instrumented
+- [ ] cpu_time_ms_max from the hosted runners' P95: `pipeline-kpis.perf.ts`
+      prints `cpu_time_ms` on every run of `gate-linux-check-perf` and
+      `gate-macos`; once 30 runs of each are collected from their logs, set
+      `KPI_GATES.cpu_time_ms_max` to their P95 per machine class and drop the
+      provisional ×10 margin (opened 2026-12-01, review of #419).
 - [ ] Per-machine-class wall_time_ms gate
 - [ ] Synthetic +20% regression test passes; ±5% variation does not
 

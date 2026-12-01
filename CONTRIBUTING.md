@@ -288,13 +288,28 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   `packages/core` loads, is built by the check `native` (first in
   `delivery-gate.json`, and in `hosted.before`), in the sandbox, with no
   network, from the headers of the node that runs the gate (22 s on
-  macOS). The gate refuses a commit that changes `onlyBuiltDependencies`
-  or the lockfile entries of a dependency it lists, or removes the hosted
-  lanes (`headRefusals`): the owner merges such a change by hand. What a
-  pull request still controls, and the review must keep honest: `gate.yml`,
-  `gate-lane.yml` and `.github/gate/` (a pull request runs its own workflow
-  files; the resolver holds such a pull request for the owner), and the
-  tests the gate runs.
+  macOS). The sandbox runtime, which the gate starts outside the sandbox,
+  comes from the same commit as the gate: `judge.sh` writes that commit's
+  manifests (package.json, pnpm-lock.yaml, pnpm-workspace.yaml,
+  packages/*/package.json, patches/) to `/tmp/gate-runtime`, the job
+  installs them there with no script, then makes the directory read-only
+  and root's, and `GATE_RUNTIME` points at it; the pull request's own
+  install is only what the checks run, in the sandbox. Every install runs
+  with `npm_config_manage_package_manager_versions=false`: pnpm 10 otherwise
+  downloads and runs the pnpm a `packageManager` field names (reproduced
+  with pnpm@9.15.0). The gate refuses a commit that changes
+  `onlyBuiltDependencies`, the lockfile entries of a dependency it lists,
+  the `packageManager` or `pnpm` field of package.json, or removes the
+  hosted lanes (`headRefusals`): the owner merges such a change by hand.
+  What a pull request still controls, and the review must keep honest:
+  `gate.yml`, `gate-lane.yml` and `.github/gate/` (a pull request runs its
+  own workflow files; the resolver holds such a pull request for the
+  owner); a `managePackageManagerVersions` setting in its
+  pnpm-workspace.yaml, which wins over the environment and lets its install
+  run an official pnpm version of its choice, with `--ignore-scripts`, outside
+  the sandbox (the resolver holds that file for the owner too); what its
+  install writes as the job's user (the gate and the runtime are root's
+  and read-only by then); and the tests the gate runs.
   `gate-linux` (Ubuntu 24.04) is split as architect-os splits its own
   (docs/design/platform-v3-srt.md §7 there): `gate-linux-plan` derives the
   plan from the commit, `{"checks":[…],"lanes":[1,…,n]}`: the checks of

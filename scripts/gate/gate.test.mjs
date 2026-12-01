@@ -1547,7 +1547,7 @@ process.exit(out.status ?? 1);
       commitInWork("masked.txt");
       setRuntime("masked");
       const out = runGateIn();
-      expect(out.stderr).toMatch(/\[gate\] sandbox offline: \d+ write\(s\) and 1 read\(s\) that must be refused were refused/);
+      expect(out.stderr).toMatch(/\[gate\] sandbox offline: \d+ write\(s\) that must not reach the host did not, 1 read\(s\) of a denied file returned nothing/);
       expect(out.status, out.stderr).toBe(0);
       expect(readdirSync(homedir()).filter((name) => name.startsWith("gate-canary-"))).toEqual([]);
       setRuntime("holds");
@@ -2533,6 +2533,26 @@ describe("headRefusals", () => {
     for (const headConfig of ["not json", ""]) {
       expect(headRefusals(base, { ...base, config: headConfig }), headConfig).toEqual(["its delivery-gate.json is missing or not JSON"]);
     }
+  });
+
+  it("refuses a head that changes what steers pnpm in package.json, or whose package.json cannot be read", () => {
+    const manifest = JSON.stringify({ name: "x", devDependencies: { a: "1" } });
+    const steered = { ...base, manifest };
+    expect(headRefusals(steered, { ...steered, manifest: JSON.stringify({ name: "y", devDependencies: { a: "2" } }) })).toEqual([]);
+    for (const head of [
+      { name: "x", packageManager: "pnpm@9.15.0" },
+      { name: "x", pnpm: { onlyBuiltDependencies: ["esbuild"] } },
+      { name: "x", pnpm: {} },
+    ]) {
+      expect(headRefusals(steered, { ...steered, manifest: JSON.stringify(head) }), JSON.stringify(head)).toEqual([
+        "it changes the packageManager or pnpm field of package.json, which steer the install",
+      ]);
+    }
+    for (const text of ["", "not json", "null"]) {
+      expect(headRefusals(steered, { ...steered, manifest: text }), text).toEqual(["its package.json is missing or not JSON"]);
+    }
+    // A base whose package.json cannot be read asks nothing of it here.
+    expect(headRefusals({ ...base, manifest: "" }, { ...base, manifest: "" })).toEqual([]);
   });
 
   it("refuses a head that changes the list of builds or the lockfile entries of one of them, naming each", () => {

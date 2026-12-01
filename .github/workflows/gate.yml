@@ -32,11 +32,16 @@
 # none, two shards would save about 70 s, for a coverage floor (80 % of statements) that is a property of the whole
 # suite and would need its shards' reports merged in the judge.
 #
-# The install of every job runs with no script and no pnpmfile, after the gate that judges is written out; the one
-# native build runs in the sandbox (the check `native`). What a pull request still controls, and the review must keep
-# honest: this file, gate-lane.yml and .github/gate/ (a pull request runs its own workflow files), and the tests the
-# gate runs; a change to the lockfile entry of better-sqlite3, to onlyBuiltDependencies or to the hosted lanes is
-# refused by the gate of main and merged by hand (headRefusals), as is any change to those workflow files.
+# The install of every job runs with no script, no pnpmfile and no switch of pnpm version, after the gate that judges is
+# written out; the one native build runs in the sandbox (the check `native`). The sandbox runtime the gate starts
+# outside the sandbox is installed from the manifests of the commit whose gate judges (judge.sh, /tmp/gate-runtime),
+# not from the pull request's lockfile; the gate and the runtime are then read-only and root's. What a pull request
+# still controls, and the review must keep honest: this file, gate-lane.yml and .github/gate/ (a pull request runs its
+# own workflow files), a managePackageManagerVersions setting in pnpm-workspace.yaml (it wins over the environment),
+# what its install writes as the job's user, and the tests the gate runs. A change to the lockfile entries of
+# better-sqlite3, to onlyBuiltDependencies, to package.json's packageManager or pnpm field, or to the hosted lanes is
+# refused by the gate of main (headRefusals); the resolver holds a change to those workflow files, .github/gate/,
+# pnpm-workspace.yaml or an .npmrc for the owner's hand.
 name: gate
 
 on:
@@ -131,7 +136,8 @@ jobs:
       GATE_WORK: /tmp/gate-work
       GATE_JUDGE_DIR: /tmp/gate-judge
       GATE_JUDGE: "1"
-      GATE_RUNTIME: /tmp/gate-work/node_modules/@anthropic-ai/sandbox-runtime
+      GATE_RUNTIME_SRC: /tmp/gate-runtime
+      GATE_RUNTIME: /tmp/gate-runtime/node_modules/@anthropic-ai/sandbox-runtime
       GATE_OUT: /tmp/gate-out
     # source: operational cap, the one the whole gate had in one job.
     timeout-minutes: 60
@@ -166,7 +172,7 @@ jobs:
       - name: Write out the gate that judges
         working-directory: ${{ env.GATE_WORK }}
         run: |
-          .github/gate/judge.sh "$GATE_JUDGE_DIR"
+          .github/gate/judge.sh "$GATE_JUDGE_DIR" "$GATE_RUNTIME_SRC"
           # Read-only, and the root's: nothing the job runs later as its user rewrites the gate that judges.
           sudo chown -R root "$GATE_JUDGE_DIR"
 
@@ -178,10 +184,21 @@ jobs:
       # lockfile entry or onlyBuiltDependencies (headRefusals).
       - name: Install (lockfile)
         working-directory: ${{ env.GATE_WORK }}
+        env:
+          # pnpm 10 otherwise downloads and runs the pnpm a package.json `packageManager` names, outside the sandbox
+          # (reproduced 2026-12-01: a packageManager of pnpm@9.15.0 ran 9.15.0). A pnpm-workspace.yaml setting wins
+          # over this; the resolver holds a pull request that touches that file for the owner.
+          npm_config_manage_package_manager_versions: "false"
         run: |
           set -euo pipefail
           # source: the pnpm of ci.json's commands.
           npm install -g pnpm@10.34.9
+          # The sandbox runtime the gate starts outside the sandbox, installed from the manifests of the commit whose
+          # gate judges (judge.sh), never from the pull request's lockfile; then read-only, and the root's.
+          (cd "$GATE_RUNTIME_SRC" && pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile)
+          test -f "$GATE_RUNTIME/package.json"
+          chmod -R a-w "$GATE_RUNTIME_SRC"
+          sudo chown -R root "$GATE_RUNTIME_SRC"
           pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile
           # The gate judges the committed tree and refuses anything else.
           test -z "$(git status --porcelain --untracked-files=all)"
@@ -287,7 +304,8 @@ jobs:
       GATE_WORK: /tmp/gate-work
       GATE_JUDGE_DIR: /tmp/gate-judge
       GATE_JUDGE: "1"
-      GATE_RUNTIME: /tmp/gate-work/node_modules/@anthropic-ai/sandbox-runtime
+      GATE_RUNTIME_SRC: /tmp/gate-runtime
+      GATE_RUNTIME: /tmp/gate-runtime/node_modules/@anthropic-ai/sandbox-runtime
     # source: operational cap, the one gate-linux had in one job.
     timeout-minutes: 60
     steps:
@@ -331,16 +349,27 @@ jobs:
       - name: Write out the gate that judges
         working-directory: ${{ env.GATE_WORK }}
         run: |
-          .github/gate/judge.sh "$GATE_JUDGE_DIR"
+          .github/gate/judge.sh "$GATE_JUDGE_DIR" "$GATE_RUNTIME_SRC"
           # Read-only, and the root's: nothing the job runs later as its user rewrites the gate that judges.
           sudo chown -R root "$GATE_JUDGE_DIR"
 
       # No script and no pnpmfile at the install, as in gate-linux-check; the check `native` builds better-sqlite3.
       - name: Install (lockfile)
         working-directory: ${{ env.GATE_WORK }}
+        env:
+          # pnpm 10 otherwise downloads and runs the pnpm a package.json `packageManager` names, outside the sandbox
+          # (reproduced 2026-12-01: a packageManager of pnpm@9.15.0 ran 9.15.0). A pnpm-workspace.yaml setting wins
+          # over this; the resolver holds a pull request that touches that file for the owner.
+          npm_config_manage_package_manager_versions: "false"
         run: |
           set -euo pipefail
           npm install -g pnpm@10.34.9
+          # The sandbox runtime the gate starts outside the sandbox, installed from the manifests of the commit whose
+          # gate judges (judge.sh), never from the pull request's lockfile; then read-only, and the root's.
+          (cd "$GATE_RUNTIME_SRC" && pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile)
+          test -f "$GATE_RUNTIME/package.json"
+          chmod -R a-w "$GATE_RUNTIME_SRC"
+          sudo chown -R root "$GATE_RUNTIME_SRC"
           pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile
           test -z "$(git status --porcelain --untracked-files=all)"
 

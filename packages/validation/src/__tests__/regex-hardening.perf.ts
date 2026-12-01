@@ -442,9 +442,11 @@ describe("polynomial-ReDoS patterns stay sub-quadratic", () => {
       // source: measured 2026-12-01 on an Apple M4. Once folded and asciiDigits
       // read ASCII as it is (minute-digits.ts), the fastest small sample of
       // alnum at 32000 was 0.4 ms, under MIN_SAMPLE_MS, where the floor, not
-      // the code, sets the ratio (1.21 to 1.68); at 64000/128000 every string
-      // builder's small sample is 0.6 ms or more, and 40 ratios each with
-      // this estimator read 1.81 to 2.37, none over 3.0. The rows stay
+      // the code, sets the ratio (1.21 to 1.68); at 64000/128000 the smallest
+      // string-builder sample measured was 0.6 ms on this M4 in one run, and
+      // 0.524 and 0.557 ms in the review of #419 at 9c64532: just over the
+      // floor, not well over it. 40 ratios each with this estimator read
+      // 1.81 to 2.37, none over 3.0. The rows stay
       // 2000/4000: "measured" needs rows from 1024 on to meet the first of
       // their set.
       const small = build(rows ? 2000 : 64000);

@@ -1104,10 +1104,25 @@ function hostedLoss(text) {
 }
 
 /**
- * precondition:  `base` and `head` are { config, lock, workspace }: the texts
- *                of delivery-gate.json, pnpm-lock.yaml and pnpm-workspace.yaml
- *                at the base and at the commit that is judged ("" when the
- *                file is not there).
+ * The fields of a root package.json that steer pnpm itself, as text: the
+ * version it runs (`packageManager`: pnpm 10 downloads and runs the one it
+ * names, outside the sandbox, reproduced 2026-12-01 with pnpm@9.15.0) and its
+ * settings (`pnpm`). null when the text is not a JSON object.
+ */
+function installFields(text) {
+  try {
+    const { packageManager, pnpm } = JSON.parse(text);
+    return JSON.stringify([packageManager, pnpm]);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * precondition:  `base` and `head` are { config, lock, workspace, manifest }:
+ *                the texts of delivery-gate.json, pnpm-lock.yaml,
+ *                pnpm-workspace.yaml and package.json at the base and at the
+ *                commit that is judged ("" when the file is not there).
  * postcondition: why the head may not be judged by this gate, in words; none
  *                when it may. The install of a job runs outside the sandbox,
  *                with no script (`--ignore-scripts`), and the one build it
@@ -1115,8 +1130,9 @@ function hostedLoss(text) {
  *                is (the lockfile entries of the dependencies the base lets
  *                build, and that list itself), nor take its hosted lanes from
  *                the gate of the next pull request (.github/gate/judge.sh lets
- *                a commit's own gate run where its first parent has none).
- *                Such a change is merged by hand by the owner.
+ *                a commit's own gate run where its first parent has none),
+ *                nor what steers pnpm (`packageManager`, `pnpm` of
+ *                package.json). Such a change is merged by hand by the owner.
  */
 export function headRefusals(base, head) {
   const reasons = [];
@@ -1128,5 +1144,9 @@ export function headRefusals(base, head) {
   }
   const moved = built.filter((name) => lockEntries(head.lock, name) !== lockEntries(base.lock, name));
   if (moved.length > 0) reasons.push(`it changes the lockfile entries of ${moved.join(", ")}, whose build runs`);
+  const steering = installFields(base.manifest);
+  const steered = installFields(head.manifest);
+  if (steering !== null && steered === null) reasons.push("its package.json is missing or not JSON");
+  else if (steered !== steering) reasons.push("it changes the packageManager or pnpm field of package.json, which steer the install");
   return reasons;
 }

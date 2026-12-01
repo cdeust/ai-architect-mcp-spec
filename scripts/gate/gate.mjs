@@ -442,7 +442,9 @@ function makeRun({ git, root, common }, config, commit) {
         throw new Refusal(`the sandbox does not hold under profile ${profileName}: ${breaches.join("; ")}${said ? ` (${said})` : ""}`);
       }
       const { writes, reads, port } = plan.proves;
-      return `${writes} write(s) and ${reads} read(s) that must be refused were refused${port ? ", and the host's port was out of reach" : ""}`;
+      // What was proved, in those words: on Linux a write into a directory denied to reading may succeed inside
+      // the sandbox, in its mask, and not reach the host (canaryBreaches).
+      return `${writes} write(s) that must not reach the host did not, ${reads} read(s) of a denied file returned nothing${port ? ", and the host's port was out of reach" : ""}`;
     } finally {
       server.close();
       for (const file of left) rmSync(file, { force: true });
@@ -545,7 +547,12 @@ function revisions(git, config) {
         return ""; // not in that revision
       }
     };
-    return { config: read("delivery-gate.json"), lock: read("pnpm-lock.yaml"), workspace: read("pnpm-workspace.yaml") };
+    return {
+      config: read("delivery-gate.json"),
+      lock: read("pnpm-lock.yaml"),
+      workspace: read("pnpm-workspace.yaml"),
+      manifest: read("package.json"),
+    };
   };
   const reasons = headRefusals(at(base), at(commit));
   if (reasons.length > 0) {

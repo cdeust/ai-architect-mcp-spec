@@ -399,7 +399,8 @@ export const KPI_GATES = {
    * it fails a run ten times costlier and passes a runner up to ten times
    * slower than that machine. Replace it with the measured P95 of the hosted
    * Linux and macOS runners, per machine class, where pipeline-kpis.perf.ts
-   * checks it, once measured there.
+   * checks it and prints each run's value: the follow-up "cpu_time_ms_max
+   * from the hosted runners' P95" of docs/PHASE_4_PLAN.md.
    */
   cpu_time_ms_max: 718,
   /**

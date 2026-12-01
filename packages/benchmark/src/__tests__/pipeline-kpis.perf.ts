@@ -32,6 +32,9 @@ describe("pipeline KPIs: code-layer cost in CPU time", () => {
       codebase_path: "/tmp/benchmark",
     });
 
+    // Printed on every run, the hosted ones included: the measurements docs/PHASE_4_PLAN.md's follow-up
+    // "cpu_time_ms_max from the hosted runners' P95" collects.
+    console.log(`pipeline KPIs: cpu_time_ms=${kpis.cpu_time_ms.toFixed(1)} wall_time_ms=${kpis.wall_time_ms.toFixed(1)}`);
     expect(kpis.final_action_kind).toBe("done");
     expect(kpis.cpu_time_ms).toBeGreaterThan(0);
     expect(kpis.cpu_time_ms).toBeLessThanOrEqual(KPI_GATES.cpu_time_ms_max);

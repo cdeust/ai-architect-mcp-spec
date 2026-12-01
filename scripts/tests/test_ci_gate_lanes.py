@@ -130,6 +130,26 @@ class WiringTests(unittest.TestCase):
         self.assertEqual(config["checks"][0]["name"], "native")
         self.assertEqual(config["hosted"]["before"], ["native", "build"])
 
+    def test_the_sandbox_runtime_comes_from_the_commit_whose_gate_judges(self):
+        # Review item 3 of #419 at 9c64532: the runtime the gate starts outside the sandbox was the pull request's.
+        jobs = {key: self.jobs[key] for key in ("gate-linux-check", "gate-macos")}
+        jobs["lane mutation"] = load("gate-lane.yml")["jobs"]["mutation"]
+        for key, job in jobs.items():
+            self.assertEqual(job["env"]["GATE_RUNTIME_SRC"], "/tmp/gate-runtime", key)
+            self.assertEqual(job["env"]["GATE_RUNTIME"], "/tmp/gate-runtime/node_modules/@anthropic-ai/sandbox-runtime", key)
+            steps = job["steps"]
+            judge = next(step for step in steps if step.get("name") == "Write out the gate that judges")
+            self.assertIn('.github/gate/judge.sh "$GATE_JUDGE_DIR" "$GATE_RUNTIME_SRC"\n', judge["run"], key)
+            install = next(step for step in steps if step.get("name") == "Install (lockfile)")
+            self.assertEqual(install["env"], {"npm_config_manage_package_manager_versions": "false"}, key)
+            lines = install["run"].splitlines()
+            runtime = lines.index('(cd "$GATE_RUNTIME_SRC" && pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile)')
+            locked = lines.index('sudo chown -R root "$GATE_RUNTIME_SRC"')
+            pull_request = lines.index("pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile")
+            self.assertLess(runtime, locked, key)
+            self.assertLess(locked, pull_request, key)
+            self.assertIn('chmod -R a-w "$GATE_RUNTIME_SRC"', lines, key)
+
     def test_the_receipts_travel_as_artifacts_of_the_run_by_pinned_actions(self):
         check = self.jobs["gate-linux-check"]["steps"][-1]
         lane = load("gate-lane.yml")["jobs"]["mutation"]["steps"][-1]
@@ -300,9 +320,11 @@ class PlanAndJudgeTests(unittest.TestCase):
             ({"pnpm-lock.yaml": lock.replace("sha512-B", "sha512-C")}, "it changes the lockfile entries of better-sqlite3, whose build runs"),
             ({"pnpm-workspace.yaml": workspace + "  - esbuild\n"}, "it changes onlyBuiltDependencies of pnpm-workspace.yaml"),
             ({"delivery-gate.json": json.dumps(no_hosted)}, "it removes the hosted lanes of delivery-gate.json"),
+            ({"package.json": '{"name": "x", "packageManager": "pnpm@9.15.0"}'},
+             "it changes the packageManager or pnpm field of package.json, which steer the install"),
         ):
             repo = Repository()
-            repo.commit({"pnpm-lock.yaml": lock, "pnpm-workspace.yaml": workspace}, "the base")
+            repo.commit({"pnpm-lock.yaml": lock, "pnpm-workspace.yaml": workspace, "package.json": '{"name": "x"}'}, "the base")
             git(repo.path, "update-ref", "refs/remotes/origin/main", "HEAD")
             repo.commit(change)
             for args in (("plan",), ("collect", "{}", "/nowhere")):
@@ -366,6 +388,25 @@ class JudgeOfTheEventTests(unittest.TestCase):
         # Review L2 of #419: read-only once written out (gate.yml then gives it to root).
         for path in [dest, *dest.rglob("*")]:
             self.assertFalse(os.access(path, os.W_OK), path)
+
+    def test_the_runtime_manifests_are_the_first_parent_s_not_the_pull_request_s(self):
+        repo = Repository()
+        repo.commit({"package.json": '{"name": "base"}\n', "pnpm-lock.yaml": "base lock\n",
+                     "pnpm-workspace.yaml": "packages: []\n", "packages/a/package.json": '{"name": "a"}\n',
+                     "packages/a/src/x.ts": "x\n", "patches/p.patch": "base patch\n"}, "the base")
+        self.merge_of(repo, {"package.json": '{"name": "pr", "packageManager": "pnpm@9.15.0"}\n',
+                             "pnpm-lock.yaml": "pr lock\n", "patches/p.patch": "pr patch\n", ".npmrc": "store-dir=/x\n"})
+        dest = Path(tempfile.mkdtemp(dir=SCRATCH.name))
+        out = subprocess.run([BASH, str(ROOT / ".github/gate/judge.sh"), str(dest / "gate"), str(dest / "runtime")],
+                             cwd=repo.path, capture_output=True, text=True, env=GIT_ENV, timeout=60)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        written = sorted(str(p.relative_to(dest / "runtime")) for p in (dest / "runtime").rglob("*") if p.is_file())
+        self.assertEqual(written, ["package.json", "packages/a/package.json", "patches/p.patch", "pnpm-lock.yaml", "pnpm-workspace.yaml"])
+        self.assertEqual((dest / "runtime/package.json").read_text(), '{"name": "base"}\n')
+        self.assertEqual((dest / "runtime/pnpm-lock.yaml").read_text(), "base lock\n")
+        self.assertEqual((dest / "runtime/patches/p.patch").read_text(), "base patch\n")
+        # The runtime directory stays writable: the job installs into it, then makes it read-only.
+        self.assertTrue(os.access(dest / "runtime", os.W_OK))
 
     def test_a_first_parent_with_no_hosted_lanes_fails_closed_unless_it_is_the_main_of_before_them(self):
         config = json.loads((ROOT / "delivery-gate.json").read_text())

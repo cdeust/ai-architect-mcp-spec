@@ -53,8 +53,7 @@ export function collectOutput(child: ChildProcessWithoutNullStreams, timeoutMs: 
       if (settled) return;
       settled = true;
       clearTimeout(timer);
-      // A timed-out call signalled the group already, once.
-      if (timedOut === undefined) kill();
+      kill();
       if (result instanceof Error) reject(result);
       else resolve(result);
     }

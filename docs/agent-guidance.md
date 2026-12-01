@@ -159,8 +159,9 @@ A job that checks out `main` to read a trusted file (the budget script of the
 review, a composite action) cannot use one a pull request introduces until it
 has landed there. Land the file and its locked dependencies before the pull
 request that makes a job read it. The credential-bearing jobs read the default
-branch, or the files of the commit GitHub runs the workflow from (the review
-files of `.github/claude-review/` and `.github/claude-security-review/`).
+branch: `claude-review.yml` checks out `.github/claude-review/` from `main`
+(`ref: main`), never from the pull request. `.github/claude-security-review/`
+is still read from the commit GitHub runs the workflow from.
 [Installation failure on #391](https://github.com/cdeust/ai-architect-mcp-spec/actions/runs/45016524062)
 
 `.github/actions/claude-subscription-quota/` no longer measures a quota (owner

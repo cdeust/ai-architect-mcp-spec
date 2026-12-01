@@ -348,9 +348,9 @@ class RequiredChecksTests(unittest.TestCase):
             self.assertNotIn("strategy", jobs[key])
             runs = [step.get("run", "") for step in jobs[key]["steps"]]
             self.assertIn('git update-ref "$GATE_BASE" HEAD^1', runs)
-            self.assertIn('.github/gate/judge.sh "$GATE_JUDGE_DIR"\n'
-                          '# Read-only, and the root\'s: nothing the job runs later as its user rewrites the gate that judges.\n'
-                          'sudo chown -R root "$GATE_JUDGE_DIR"\n', runs)
+            judge = next(run for run in runs if run.startswith(".github/gate/judge.sh "))
+            self.assertRegex(judge, r'^\.github/gate/judge\.sh "\$GATE_JUDGE_DIR"( "\$GATE_RUNTIME_SRC")?\n')
+            self.assertTrue(judge.endswith('sudo chown -R root "$GATE_JUDGE_DIR"\n'), judge)
             self.assertEqual(jobs[key]["env"]["GATE_JUDGE"], "1")
             self.assertNotIn("pnpm gate", "\n".join(runs))
         macos = [step.get("run", "") for step in jobs["gate-macos"]["steps"]]
