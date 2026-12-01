@@ -322,9 +322,11 @@ describe("attacks on the review evidence", () => {
     expect(result.reasons).toEqual([PLAN_REVIEW_REFUSED]);
   });
 
-  it("refuses a review when the ledger has no draft receipt on the drafter's route", () => {
+  it("refuses a review when the ledger has no sole draft receipt on the drafter's route", () => {
     const review = dispatchedReview();
-    for (const state of [editLedger(review.state, isDraft), editLedger(review.state, isDraft, { model: reviewer.model })]) {
+    const replayedDraft = { ...review.state, model_receipts: [...review.state.model_receipts!,
+      { ...review.state.model_receipts!.find(isDraft)!, session_id: "later" }] };
+    for (const state of [editLedger(review.state, isDraft), editLedger(review.state, isDraft, { model: reviewer.model }), replayedDraft]) {
       expect(run(state, reply(review.action, verdict, reviewReceipt)).reasons).toEqual([PLAN_REVIEW_REFUSED]);
       // A needs_attention verdict is refused too: its reasons are not the review's evidence without the drafter's receipt.
       expect(run(state, reply(review.action, attention, reviewReceipt)).reasons).toEqual([PLAN_REVIEW_REFUSED]);

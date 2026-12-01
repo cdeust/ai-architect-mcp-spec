@@ -16,7 +16,7 @@ import {
   type PlanModel, type PlanningRequest, type PlanProposal, type PlanReceipt, type PlanRevision, type PlanRevisionContext,
   type PlanVerdict,
 } from "./types/plan-review.js";
-import { ledgerReceipt, observedReceipts } from "./plan-routing.js";
+import { observedReceipts, soleReceipt } from "./plan-routing.js";
 import type { ActionResult, NextAction } from "./types/actions.js";
 import type { PipelineState } from "./types/state.js";
 import { planReviewReasons } from "./plan-outcome.js";
@@ -187,7 +187,7 @@ export function reviewPlan(state: PipelineState, define: DefineHandoffV1, result
 function recordPlanVerdict(state: PipelineState, define: DefineHandoffV1, prior: PlanState, plan: BoundPlan,
   reply: { value: unknown; receipt: PlanReceipt } | undefined): PlanReviewStep {
   const parsed = PlanVerdictSchema.safeParse(reply?.value);
-  const drafter = ledgerReceipt(state, draftId(prior.input_sha256), state.planning_request!.drafter, "once");
+  const drafter = soleReceipt(state, draftId(prior.input_sha256), state.planning_request!.drafter);
   if (!reply || !parsed.success || parsed.data.plan_sha256 !== plan.plan_sha256 ||
       !drafter || drafter.model === reply.receipt.model ||
       parsed.data.findings.some(({ acceptance_id }) => !define.acceptance.some(({ id }) => id === acceptance_id))) {
@@ -207,8 +207,8 @@ function recordPlanVerdict(state: PipelineState, define: DefineHandoffV1, prior:
  */
 function ledgerPlanReceipts(state: PipelineState, request: PlanningRequest, input_sha256: string, plan_sha256: string):
   { drafter: PlanReceipt; reviewer: PlanReceipt } | undefined {
-  const drafter = ledgerReceipt(state, draftId(input_sha256), request.drafter, "once");
-  const reviewer = ledgerReceipt(state, reviewId(input_sha256, plan_sha256), request.reviewer, "once");
+  const drafter = soleReceipt(state, draftId(input_sha256), request.drafter);
+  const reviewer = soleReceipt(state, reviewId(input_sha256, plan_sha256), request.reviewer);
   return drafter && reviewer && drafter.model !== reviewer.model && !sharesSession(observedReceipts(state))
     ? { drafter, reviewer } : undefined;
 }

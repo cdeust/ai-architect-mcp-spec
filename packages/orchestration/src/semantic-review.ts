@@ -5,7 +5,7 @@ import { documentSections, prdSections } from "./section-plan.js";
 import { MAX_RESPONSE_CHARS } from "./types/state/bounded-io.js";
 import { SemanticReviewAxesSchema, SemanticReviewAxisNameSchema } from "./types/state/verification-plan.js";
 import { matchesPlanModel, sharesSession, type PlanModel, type PlanReceipt } from "./types/plan-review.js";
-import { ledgerReceipt, observedReceipts } from "./plan-routing.js";
+import { latestReceipt, observedReceipts, soleReceipt } from "./plan-routing.js";
 import { SECTION_GENERATE_INV_PREFIX } from "./handlers/protocol-ids.js";
 
 const SCOPE_REVIEW_PREFIX = "self_check_scope_coverage_";
@@ -44,7 +44,7 @@ function snapshot(state: PipelineState) {
   const types = new Set(planned.map(section => section.section_type));
   const complete = types.has("requirements") && types.has("acceptance_criteria") &&
     planned.every(s => s.status === "passed" && Boolean(s.content?.trim()) &&
-      (!plan || ledgerReceipt(state, SECTION_GENERATE_INV_PREFIX + s.section_type, plan.drafter, "retried") !== undefined));
+      (!plan || latestReceipt(state, SECTION_GENERATE_INV_PREFIX + s.section_type, plan.drafter) !== undefined));
   return { sources, serialized, digest, complete };
 }
 
@@ -163,7 +163,7 @@ export function reviewSemanticCoverage(state: PipelineState, result: ActionResul
 
 /** The reviewing route answered the current review, by the run's ledger, and no session of the ledger served two models. */
 function reviewedByRoute(state: PipelineState, digest: string, route: PlanModel): boolean {
-  return ledgerReceipt(state, SCOPE_REVIEW_PREFIX + digest, route, "once") !== undefined && !sharesSession(observedReceipts(state));
+  return soleReceipt(state, SCOPE_REVIEW_PREFIX + digest, route) !== undefined && !sharesSession(observedReceipts(state));
 }
 
 export function semanticReviewFindings(state: PipelineState): readonly { message: string }[] {

@@ -54542,12 +54542,18 @@ function observedReceipts(state) {
   const parsed = LedgerSchema.safeParse(state.model_receipts);
   return parsed.success ? parsed.data : [];
 }
-function ledgerReceipt(state, invocation_id, route, answered) {
-  const entries = observedReceipts(state).filter((candidate) => candidate.invocation_id === invocation_id);
-  if (answered === "once" && entries.length !== 1)
-    return void 0;
-  const entry = entries.at(-1);
+function entriesOf(state, invocation_id) {
+  return observedReceipts(state).filter((candidate) => candidate.invocation_id === invocation_id);
+}
+function onRoute(entry, route) {
   return entry && matchesPlanModel(entry, route) ? { provider: entry.provider, model: entry.model, session_id: entry.session_id } : void 0;
+}
+function latestReceipt(state, invocation_id, route) {
+  return onRoute(entriesOf(state, invocation_id).at(-1), route);
+}
+function soleReceipt(state, invocation_id, route) {
+  const entries = entriesOf(state, invocation_id);
+  return entries.length === 1 ? onRoute(entries[0], route) : void 0;
 }
 function withReceipts(state, receipts) {
   let ledger = [...observedReceipts(state)];
@@ -54736,7 +54742,7 @@ function snapshot(state) {
   const digest = createHash("sha256").update(serialized).digest("hex");
   const planned = prdSections(state.sections);
   const types = new Set(planned.map((section) => section.section_type));
-  const complete = types.has("requirements") && types.has("acceptance_criteria") && planned.every((s) => s.status === "passed" && Boolean(s.content?.trim()) && (!plan || ledgerReceipt(state, SECTION_GENERATE_INV_PREFIX + s.section_type, plan.drafter, "retried") !== void 0));
+  const complete = types.has("requirements") && types.has("acceptance_criteria") && planned.every((s) => s.status === "passed" && Boolean(s.content?.trim()) && (!plan || latestReceipt(state, SECTION_GENERATE_INV_PREFIX + s.section_type, plan.drafter) !== void 0));
   return { sources, serialized, digest, complete };
 }
 var REVIEW_INSTRUCTIONS = [
@@ -54835,7 +54841,7 @@ function reviewSemanticCoverage(state, result, receipts) {
   return { state: { ...state, semantic_review: { digest: current.digest, axes } } };
 }
 function reviewedByRoute(state, digest, route) {
-  return ledgerReceipt(state, SCOPE_REVIEW_PREFIX + digest, route, "once") !== void 0 && !sharesSession(observedReceipts(state));
+  return soleReceipt(state, SCOPE_REVIEW_PREFIX + digest, route) !== void 0 && !sharesSession(observedReceipts(state));
 }
 function semanticReviewFindings(state) {
   if (!state.semantic_review_requested)
@@ -56523,15 +56529,15 @@ function reviewPlan(state, define2, result, dispatched, receipts) {
 }
 function recordPlanVerdict(state, define2, prior, plan, reply) {
   const parsed = PlanVerdictSchema.safeParse(reply?.value);
-  const drafter = ledgerReceipt(state, draftId(prior.input_sha256), state.planning_request.drafter, "once");
+  const drafter = soleReceipt(state, draftId(prior.input_sha256), state.planning_request.drafter);
   if (!reply || !parsed.success || parsed.data.plan_sha256 !== plan.plan_sha256 || !drafter || drafter.model === reply.receipt.model || parsed.data.findings.some(({ acceptance_id }) => !define2.acceptance.some(({ id }) => id === acceptance_id))) {
     return refuse2(state, prior, PLAN_REVIEW_REFUSED);
   }
   return reviewPlan(store(state, { ...prior, verdict: parsed.data }), define2, void 0, void 0);
 }
 function ledgerPlanReceipts(state, request, input_sha256, plan_sha256) {
-  const drafter = ledgerReceipt(state, draftId(input_sha256), request.drafter, "once");
-  const reviewer = ledgerReceipt(state, reviewId(input_sha256, plan_sha256), request.reviewer, "once");
+  const drafter = soleReceipt(state, draftId(input_sha256), request.drafter);
+  const reviewer = soleReceipt(state, reviewId(input_sha256, plan_sha256), request.reviewer);
   return drafter && reviewer && drafter.model !== reviewer.model && !sharesSession(observedReceipts(state)) ? { drafter, reviewer } : void 0;
 }
 var REVIEW_REQUIRED = {

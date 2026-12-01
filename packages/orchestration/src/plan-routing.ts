@@ -30,23 +30,37 @@ export function observedReceipts(state: PipelineState): readonly PlanLedgerEntry
   return parsed.success ? parsed.data : [];
 }
 
-/**
- * The receipt the ledger holds for `invocation_id`, when it names `route`;
- * undefined otherwise, and always for a run without a ledger. `answered`
- * says how the invocation is read: "retried" (a section draft, answered
- * again on each attempt) takes the latest entry; "once" (the Plan draft, the
- * Plan review, the scope review of one digest, each settled by its first
- * reply) takes the only entry, and none when a replay added another. Every
- * receipt a planning run reads back is derived here, so a receipt the run
- * did not accept cannot be read.
- */
-export function ledgerReceipt(state: PipelineState, invocation_id: string, route: PlanModel,
-  answered: "retried" | "once"): PlanReceipt | undefined {
-  const entries = observedReceipts(state).filter((candidate) => candidate.invocation_id === invocation_id);
-  if (answered === "once" && entries.length !== 1) return undefined;
-  const entry = entries.at(-1);
+/** The ledger's entries for `invocation_id`, oldest first. */
+function entriesOf(state: PipelineState, invocation_id: string): readonly PlanLedgerEntry[] {
+  return observedReceipts(state).filter((candidate) => candidate.invocation_id === invocation_id);
+}
+
+/** The receipt of a ledger entry, when it names `route`. */
+function onRoute(entry: PlanLedgerEntry | undefined, route: PlanModel): PlanReceipt | undefined {
   return entry && matchesPlanModel(entry, route)
     ? { provider: entry.provider, model: entry.model, session_id: entry.session_id } : undefined;
+}
+
+/**
+ * The receipt of an invocation answered again on each attempt (a section
+ * draft): its latest entry in the ledger, when it names `route`; undefined
+ * otherwise, and always for a run without a ledger. Every receipt a planning
+ * run reads back is derived from the ledger, so a receipt the run did not
+ * accept cannot be read.
+ */
+export function latestReceipt(state: PipelineState, invocation_id: string, route: PlanModel): PlanReceipt | undefined {
+  return onRoute(entriesOf(state, invocation_id).at(-1), route);
+}
+
+/**
+ * The receipt of an invocation read once (the Plan draft, the Plan review,
+ * the scope review of one digest: the first reply settles each): its only
+ * entry in the ledger, when it names `route`; undefined otherwise, and when a
+ * replay, recorded by step() but read by no handler, added another entry.
+ */
+export function soleReceipt(state: PipelineState, invocation_id: string, route: PlanModel): PlanReceipt | undefined {
+  const entries = entriesOf(state, invocation_id);
+  return entries.length === 1 ? onRoute(entries[0], route) : undefined;
 }
 
 /**

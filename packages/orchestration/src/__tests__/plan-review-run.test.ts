@@ -19,7 +19,7 @@ import {
   makeCannedDispatcher, NextActionSchema, PipelineStateSchema, readDefineHandoff, readReviewedPlan, step, newPipelineState,
   type ActionResult, type NextAction, type PipelineState,
 } from "../index.js";
-import { judgeReply, ledgerReceipt, observedReceipts, routePlanAction, routeRefusedReason, withReceipts, type RouteRefusal } from "../plan-routing.js";
+import { judgeReply, latestReceipt, observedReceipts, soleReceipt, routePlanAction, routeRefusedReason, withReceipts, type RouteRefusal } from "../plan-routing.js";
 import { PLANNING_CODEBASE_REFUSED, PLANNING_TOOL_REFUSED } from "../runner.js";
 import { reviewSemanticCoverage } from "../semantic-review.js";
 import { PLAN_REVIEW_REFUSED } from "../reviewed-plan.js";
@@ -469,10 +469,11 @@ describe("a whole planning run", () => {
     const answer = (current: PipelineState, session_id: string) => withReceipts(current, new Map([[id, served(drafter, session_id)]]));
     const aba = answer(answer(answer(state, "A"), "B"), "A");
     expect(observedReceipts(aba)).toEqual([{ invocation_id: id, ...served(drafter, "B") }, { invocation_id: id, ...served(drafter, "A") }]);
-    expect(ledgerReceipt(aba, id, drafter, "retried")).toEqual(served(drafter, "A"));
+    expect(latestReceipt(aba, id, drafter)).toEqual(served(drafter, "A"));
     // An invocation read once serves no receipt once it has two entries, and its only one otherwise.
-    expect(ledgerReceipt(aba, id, drafter, "once")).toBeUndefined();
-    expect(ledgerReceipt(answer(state, "A"), id, drafter, "once")).toEqual(served(drafter, "A"));
+    expect(soleReceipt(aba, id, drafter)).toBeUndefined();
+    expect(soleReceipt(answer(state, "A"), id, drafter)).toEqual(served(drafter, "A"));
+    expect(soleReceipt(answer(state, "A"), id, reviewer)).toBeUndefined();
   });
 
   it("reads no entry of a ledger that does not parse", () => {
@@ -489,6 +490,7 @@ describe("a whole planning run", () => {
     const state = newPipelineState({ run_id, feature_description: "x", planning_request, codebase_path: "/repo" });
     const out = step({ state });
     expect(out.action).toEqual({ kind: "failed", step: state.current_step, reason: PLANNING_CODEBASE_REFUSED });
+    expect(PLANNING_CODEBASE_REFUSED).toBe("The Architect OS profile only connects to Spec. External codebase analysis is unavailable.");
     expect(out.messages).toEqual([]);
     expect(out.state.error_kinds.at(-1)).toBe("upstream_failure");
     expect(out.state.current_step).toBe("complete");
@@ -498,6 +500,7 @@ describe("a whole planning run", () => {
     // A handed-back state that names a code graph makes the self-check ask for its validation.
     const { last, state } = run(planning_request, honest, true, undefined, {}, start => ({ ...start, codebase_graph_path: "/graph" }));
     expect(last).toEqual({ kind: "failed", step: "self_check", reason: PLANNING_TOOL_REFUSED });
+    expect(PLANNING_TOOL_REFUSED).toBe("The Architect OS profile only delegates to the Spec host.");
     expect(state.error_kinds.at(-1)).toBe("structural");
     expect(state.current_step).toBe("complete");
   });
