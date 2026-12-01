@@ -67,12 +67,17 @@ export function growthExponent<T>(run: (input: T) => void, build: (n: number) =>
   const inputs = sizes.map(build);
   // k: the smallest count whose runs of the smallest input cost twice the floor, found on batches, not on single
   // runs: once every input has run once, k doubles until a batch costs that much, then the smallest k between the
-  // last two that still does is taken (each batch the faster of two). Measured 2026-12-01: k from the time of one
-  // run (fastest of five) gave batches of 0.30 to 0.43 ms in the passes, one run of a small input costing several
-  // times its share of a batch.
+  // last two that still does is taken. Each batch is the fastest of PASSES, the statistic the passes take, so k is
+  // set on the time the passes will see. Measured 2026-12-01: k from the time of one run (fastest of five) gave
+  // batches of 0.30 to 0.43 ms in the passes; k from the faster of two batches, under load averages of 15 to 130 on
+  // 10 cores, gave fastest batches of 0.30 to 0.499 ms in 14 of 513 exponents (eight runs of the suite).
   for (const input of inputs) run(input);
   const target = 2 * MIN_SAMPLE_MS;
-  const costs = (times: number): number => Math.min(batch(run, inputs[0]!, times), batch(run, inputs[0]!, times));
+  const costs = (times: number): number => {
+    let best = Infinity;
+    for (let i = 0; i < PASSES; i++) best = Math.min(best, batch(run, inputs[0]!, times));
+    return best;
+  };
   let high = 1;
   while (costs(high) < target) high *= 2;
   let low = Math.floor(high / 2);
