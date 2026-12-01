@@ -35,12 +35,15 @@ import { spawnSync } from "node:child_process";
 import { createHash, randomBytes } from "node:crypto";
 import {
   chmodSync,
+  closeSync,
   constants,
   cpSync,
   existsSync,
+  fstatSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readFileSync,
   readdirSync,
   realpathSync,
@@ -613,9 +616,24 @@ async function collect() {
   const handed = handOver(repo, config, ["collect", announced, dir]);
   if (handed !== null) return handed;
   const { commit, base } = revisions(repo.git, config);
+  // One descriptor for the look and the read: opened without following a
+  // link, then checked and read through that same descriptor, so what is
+  // read is the regular file that was looked at, not what the path names a
+  // moment later. A link, a directory, a pipe (opened without blocking) or
+  // no file is no receipt (null).
   const readProducer = (name, file) => {
-    const path = join(dir, name, file);
-    return lstatSync(path, { throwIfNoEntry: false })?.isFile() === true ? readFileSync(path, "utf8") : null;
+    let fd;
+    try {
+      fd = openSync(join(dir, name, file), constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
+    } catch (error) {
+      if (["ENOENT", "ELOOP", "ENOTDIR", "EMLINK"].includes(error.code)) return null;
+      throw error;
+    }
+    try {
+      return fstatSync(fd).isFile() ? readFileSync(fd, "utf8") : null;
+    } finally {
+      closeSync(fd);
+    }
   };
   return collectHosted(config, announced, {
     ...gitPorts(repo.git, commit, base),

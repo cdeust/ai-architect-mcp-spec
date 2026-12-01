@@ -2360,3 +2360,32 @@ describe("the producers and the judge of the hosted gate", () => {
     });
   });
 });
+
+describe("the mutation tool's copy of the tree, in the sandbox", () => {
+  // On Linux the sandbox runtime protects the dangerous files and directories of the working directory by binding
+  // /dev/null (or an empty directory) over each: one that is not there is made, on the host, for the time of the
+  // command, and removed after it (srt 0.0.83, linuxGetCwdMandatoryDenyPaths and cleanupBwrapMountPoints). The
+  // working directory of the mutation is the copy of the tree, so Stryker, copying it into its own sandbox
+  // directory during that command, met `.bash_profile` and stopped on EACCES (gate-linux-lane-1, run 46556596148).
+  // Nothing of the commit or of a check writes these: the runtime does, as its protection. Stryker leaves them out.
+  const srt = readFileSync(join(ROOT, "node_modules/@anthropic-ai/sandbox-runtime/dist/sandbox/sandbox-utils.js"), "utf8");
+  const listed = (name) => {
+    const body = new RegExp(`${name}[^\\[]*\\[([^\\]]*)\\]`).exec(srt);
+    expect(body, name).not.toBeNull();
+    return [...body[1].matchAll(/'([^']+)'/g)].map((match) => match[1]);
+  };
+  const ignored = readJson(ROOT, "stryker.config.json").ignorePatterns;
+  const covered = (path) => ignored.some((pattern) => `/${path}` === pattern || `/${path}`.startsWith(`${pattern}/`));
+
+  it("leaves out every file and directory the sandbox runtime binds in the working directory", () => {
+    const files = listed("export const DANGEROUS_FILES =");
+    // getDangerousDirectories(): DANGEROUS_DIRECTORIES but .git, and the names its body adds.
+    const body = /export function getDangerousDirectories\(\) \{([\s\S]*?)\n\}/.exec(srt);
+    expect(body).not.toBeNull();
+    const added = [...body[1].matchAll(/'([^']+)'/g)].map((match) => match[1]).filter((dir) => dir !== ".git");
+    const directories = [...listed("export const DANGEROUS_DIRECTORIES =").filter((dir) => dir !== ".git"), ...added];
+    expect(files).toContain(".bash_profile");
+    expect(directories).toEqual(expect.arrayContaining([".vscode", ".claude/commands"]));
+    for (const path of [...files, ...directories]) expect(covered(path), path).toBe(true);
+  });
+});

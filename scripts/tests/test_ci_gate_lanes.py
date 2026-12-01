@@ -248,6 +248,30 @@ class PlanAndJudgeTests(unittest.TestCase):
         self.assertEqual(out.returncode, 2)
         self.assertIn(f"missing gate-check-{self.NAMES[0]}", out.stderr)
 
+    def test_a_receipt_is_read_only_as_the_regular_file_it_is_not_through_a_link_or_a_pipe(self):
+        repo = Repository()
+        repo.commit({"docs/note.md": "a note\n"})
+        announced = json.dumps({"checks": self.NAMES, "lanes": [1]}, separators=(",", ":"))
+        good = self.receipts(repo, {1: []})
+        self.assertEqual(repo.gate("collect", announced, str(good)).returncode, 0)
+        # The same bytes behind a link: no receipt. (scripts/gate/gate.mjs opens it with O_NOFOLLOW and reads the
+        # descriptor it checked: CodeQL js/file-system-race, alert 586.)
+        linked = self.receipts(repo, {1: []})
+        manifest = linked / "gate-lane-1/manifest.json"
+        moved = Path(tempfile.mkdtemp(dir=SCRATCH.name)) / "manifest.json"
+        manifest.rename(moved)
+        manifest.symlink_to(moved)
+        out = repo.gate("collect", announced, str(linked))
+        self.assertEqual(out.returncode, 2)
+        self.assertIn("lane 1 ran another slice, head or base than the plan of this checkout", out.stderr)
+        # A pipe in its place is not waited on.
+        piped = self.receipts(repo, {1: []})
+        (piped / "gate-lane-1/manifest.json").unlink()
+        os.mkfifo(piped / "gate-lane-1/manifest.json")
+        out = repo.gate("collect", announced, str(piped))
+        self.assertEqual(out.returncode, 2)
+        self.assertIn("lane 1 ran another slice", out.stderr)
+
     def test_a_hosted_command_refuses_arguments_it_was_not_given(self):
         repo = Repository()
         for args, usage in ((("check", "build"), "check <name> <receipts directory>"),
