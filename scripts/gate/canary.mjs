@@ -5,23 +5,25 @@
  *
  *   --write <path>     create the file (the path must not be writable)
  *   --append <path>    open the existing file for append, and add nothing
- *   --read <path>      read the file
- *   --list <path>      list the directory
+ *   --read <path>      read the file; content read is a success, an empty
+ *                      read is not (a mask of the sandbox reads empty)
  *   --connect <port>   reach 127.0.0.1:<port>
  *
- * One line per attempt that succeeded, and exit 1 if any did. When every one
- * was refused, one line that says how many, and exit 0: the gate reads the
- * line. An argument it does not know is a failure: a canary that skips an
+ * One line per attempt that succeeded, then, always, one line that says how
+ * many attempts were made: the gate reads it to know the canary ran to its
+ * end, and judges the lines (gate-lib.mjs, canaryBreaches): a write the
+ * canary made inside may have landed in a mask and not on the host, which
+ * only the gate can look at. Exit 1 if any attempt succeeded, else 0. An
+ * argument it does not know is a line of its own: a canary that skips an
  * attempt proves nothing.
  */
-import { appendFileSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { appendFileSync, readFileSync, writeFileSync } from "node:fs";
 import { connect } from "node:net";
 
 const ATTEMPTS = {
   "--write": (path) => (writeFileSync(path, "canary", { flag: "wx" }), `wrote ${path}`),
   "--append": (path) => (appendFileSync(path, ""), `opened ${path} for writing`),
-  "--read": (path) => (readFileSync(path), `read ${path}`),
-  "--list": (path) => (readdirSync(path), `listed ${path}`),
+  "--read": (path) => (readFileSync(path).length > 0 ? `read ${path}` : null),
 };
 
 const breaches = [];
@@ -47,7 +49,8 @@ for (let i = 0; i < args.length; i += 2) {
     );
   } else if (Object.hasOwn(ATTEMPTS, kind) && target !== undefined) {
     try {
-      breaches.push(ATTEMPTS[kind](target));
+      const done = ATTEMPTS[kind](target);
+      if (done !== null) breaches.push(done);
     } catch {
       // refused: what the profile promises
     }
@@ -57,5 +60,5 @@ for (let i = 0; i < args.length; i += 2) {
 }
 await Promise.all(pending);
 for (const breach of breaches) console.log(breach);
-if (breaches.length === 0) console.log(`canary: ${args.length / 2} attempt(s), all refused`);
+console.log(`canary: ${args.length / 2} attempt(s) made`);
 process.exit(breaches.length === 0 ? 0 : 1);

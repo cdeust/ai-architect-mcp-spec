@@ -5,6 +5,18 @@
   ],
   "checks": [
     {
+      "name": "native",
+      "profile": "offline",
+      "command": [
+        "env",
+        "npm_config_nodedir=${nodeDir}",
+        "pnpm",
+        "rebuild",
+        "--recursive",
+        "better-sqlite3"
+      ]
+    },
+    {
       "name": "build",
       "profile": "offline",
       "command": [
@@ -52,10 +64,20 @@
       "exec",
       "stryker",
       "run",
-      "${launcher}/stryker.config.json"
+      "${launcher}/stryker.config.json",
+      "--ignorePatterns",
+      "${strykerIgnores}"
     ],
     "report": "reports/mutation/mutation.json",
     "profile": "loopback"
+  },
+  "hosted": {
+    "maxLanes": 15,
+    "before": [
+      "native",
+      "build"
+    ],
+    "source": "GitHub Actions limits: 20 concurrent jobs for the smallest plan (docs.github.com, Actions limits; architect-os docs/design/platform-v3-srt.md §7 names the same ceiling). gate-linux's lanes run beside the four check jobs and gate-macos: 20 - 5 = 15. A run with more changed production files puts several in a lane (planLanes). before: the whole gate runs build first, and unit, perf and Stryker read what it leaves: the dist of packages/* is not committed (.gitignore), and @prd-gen/core resolves to it. Measured in an Ubuntu 24.04 container on 2026-12-01: `check perf` alone in a fresh copy failed with 'Failed to resolve entry for package \"@prd-gen/core\"'. native: the install of every job runs with --ignore-scripts (pnpm 10 runs the repository's own postinstall scripts otherwise, outside the sandbox); better-sqlite3, whose binding packages/core loads, is built here, in the sandbox, with no network, from the headers of the node that runs the gate (measured on macOS on 2026-12-01: 22 s)."
   },
   "guard": {
     "start": "^(?:[^\\s=]+=\\S*\\s+)*(?:(?:env|command|exec|eval|sudo|time|nohup|xargs)\\s+(?:[^\\s=]+=\\S*\\s+)*)?",

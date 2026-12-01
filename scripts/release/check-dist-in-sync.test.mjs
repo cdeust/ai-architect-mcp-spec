@@ -250,7 +250,9 @@ test("the delivery gate builds through this check, so a worker sees a stale dist
   const config = JSON.parse(readFileSync(fileURLToPath(new URL("../../delivery-gate.json", import.meta.url)), "utf8"));
   const build = config.checks.find(check => check.name === "build");
   expect(build.command).toEqual(["node", "scripts/check-dist-in-sync.mjs", "--rebuild"]);
-  expect(config.checks.findIndex(check => check.name === "build")).toBe(0); // before the tests that run on what it built
+  // Before the tests that run on what it built; only `native` (the build of better-sqlite3's binding, in the
+  // sandbox, since the install runs no script) comes first.
+  expect(config.checks.map(check => check.name).slice(0, 2)).toEqual(["native", "build"]);
 });
 
 test("rebuild form: honors the declared ignore rule for local distribution output", () => {

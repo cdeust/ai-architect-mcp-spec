@@ -7,7 +7,7 @@ import { describe, it, expect } from "vitest";
 import { isBlockingViolation } from "@prd-gen/core";
 import { validateDocument } from "../index.js";
 import { cutStatement, digitsValue, splitGlued, unitOf } from "../hard-output-rules/rules/contradictory-requirement-rules.js";
-import { folded } from "../hard-output-rules/rules/minute-digits.js";
+import { asciiDigits, folded } from "../hard-output-rules/rules/minute-digits.js";
 
 type Sections = ReadonlyArray<{ type: "requirements" | "user_stories"; content: string }>;
 
@@ -692,6 +692,23 @@ describe("contradictory_requirements (#118)", () => {
   // `ｈ`), so a word or a unit written with one was another word.
   it("folds the letters of a word or a unit to their compatibility form", () => {
     expect(folded("２０２４Ｈ１")).toBe("2024h1");
+    // ASCII reads as it is, lowercased; a token with any character past ASCII is folded character by character.
+    expect(folded("Hours")).toBe("hours");
+    expect(folded("2024H1")).toBe("2024h1");
+    expect(folded("Ｈours")).toBe("hours");
+    expect(asciiDigits("2h30")).toBe("2h30");
+    expect(asciiDigits("２h３０")).toBe("2h30");
+    expect(asciiDigits("٣")).toBe("3");
+    // The edges of the shortcut: nothing, controls, the last ASCII character and the first past it, a lone surrogate.
+    for (const text of ["", "\t\n\u0000", "\u007f", "A\u007f"]) {
+      expect(folded(text), JSON.stringify(text)).toBe(text.toLowerCase());
+      expect(asciiDigits(text), JSON.stringify(text)).toBe(text);
+    }
+    expect(folded("\u0080")).toBe("\u0080");
+    expect(asciiDigits("\u0080")).toBe("\u0080");
+    expect(folded("A\u0080")).toBe("a\u0080");
+    expect(folded("\ud800")).toBe("\ud800");
+    expect(asciiDigits("\ud800x")).toBe("\ud800x");
     expect(cutStatement("Release ２０２４Ｈ１ waits 2 s.").form).toBe(cutStatement("Release 2024H1 waits 2 s.").form);
     expect(unitOf("ｓ")).toBe("s");
     expect(unitOf("ＭＢ")).toBe("mb");

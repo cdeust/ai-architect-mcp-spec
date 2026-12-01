@@ -6,6 +6,7 @@ import itertools
 import os
 from pathlib import Path
 import re
+import shutil
 import stat
 import subprocess
 import tarfile
@@ -64,15 +65,31 @@ def workflow_fields(value):
             yield from workflow_fields(child)
 
 
+# /bin/bash, the shell the release steps are tested with on every runner: bash 3.2
+# on macOS, where a failing [[ ]] does not trip errexit, bash 5 on Linux. The one
+# PATH finds first may be a newer bash that would hide the 3.2 behaviour.
+BASH = "/bin/bash" if os.path.exists("/bin/bash") else shutil.which("bash")
+
+
 def run_step(name, cwd, **env):
     script = named_step(name)["run"]
     if "${{" in script:
         raise AssertionError(f"{name} contains GitHub expressions in shell source")
-    return subprocess.run(["bash", "-euo", "pipefail", "-c", script], cwd=cwd,
+    return subprocess.run([BASH, "-euo", "pipefail", "-c", script], cwd=cwd,
                           env={"PATH": os.environ["PATH"], **env}, capture_output=True, text=True)
 
 
 class ReleaseSecurity(unittest.TestCase):
+    def test_no_shell_test_relies_on_errexit(self):
+        # bash 3.2 (/bin/bash of macOS) ignores errexit for a failing [[ ]]: a test
+        # alone on its line passes invalid input on. Each one says what it refuses.
+        for path in sorted(WORKFLOW.parent.glob("*.yml")):
+            for job, spec in (yaml.safe_load(path.read_text()).get("jobs") or {}).items():
+                for step in spec.get("steps") or []:
+                    for line in step.get("run", "").splitlines():
+                        with self.subTest(workflow=path.name, job=job, line=line):
+                            self.assertNotRegex(line, r"^\s*\[\[.*\]\]\s*$")
+
     def test_no_expression_is_compiled_into_shell_source(self):
         for job, spec in JOBS.items():
             for step in spec.get("steps", []):

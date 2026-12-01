@@ -31,6 +31,8 @@ overrides:
   "@anthropic-ai/sandbox-runtime@0.0.83>zod": "4.6.7"
   "@hono/node-server": "^2.0.5"
   "body-parser": "^2.3.0"
+  # source: GHSA-ghv9-86vm-4v8m; first patched release 7.1.0.
+  "cross-spawn": "^7.1.0"
   "fast-uri": "^3.1.8"
   # source: GHSA-46wx-v44x-9hh2 and four companion Hono advisories.
   "hono": "^4.13.16"

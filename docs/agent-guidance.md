@@ -22,6 +22,16 @@ PRD generation and verification MCP (prd-gen). Node.js host-driven pipeline runn
 
 Conventional commits, staged file-by-file. One PR per concern. A pull request merges when
 CI is green and a review verdict is posted on it; the owner does not gate merges by hand.
+What the resolver cannot merge, the owner merges by hand, as architect-os documents
+(docs/infrastructure.md there, "Denial of service: a pull request that nothing merges"): a
+pull request that edits `claude-review.yml` (the action refuses to review a workflow file
+that differs from main's, so no verdict comes), a pull request from a fork (no review job
+runs for it), a Dependabot update that is not low-risk (Dependabot's runs get no
+review secret), and a pull request that changes what judges it (the gate workflows,
+`.github/gate/`, `claude-review.yml`, `pnpm-workspace.yaml`, any `.npmrc`, or a file listing
+GitHub may have cut at 3000, held by the resolver; the
+lockfile entry of better-sqlite3, `onlyBuiltDependencies` or the hosted lanes, refused by the
+gate: CONTRIBUTING.md, "Continuous integration"). No agent merges, by hand or otherwise.
 CI is the authority: it exists to catch regressions and enforce the engineering standards.
 
 ## CI contract for agents and routines
@@ -31,12 +41,13 @@ a scheduled routine, the local manager. It follows the contract of `cdeust/Corte
 source of truth for CI. Where the prompt of a routine says otherwise, this section wins:
 the prompt was written before the contract, and the repository's own standards apply.
 
-1. **The selected review decides the merge.** The default-branch quota workflow identifies
-   the provider for this review run and attempt. Claude posts a run-linked verdict. Codex
-   publishes an authenticated GitHub App receipt on the current head. A separate read-only
-   CI job verifies the selected provider's verdict. The protected resolver checks the
-   admission, successful run, and verdict again before merging. See the
-   [subscription review contract](review-subscriptions.md).
+1. **The gate and the Claude review of the head decide the merge** (owner decision of
+   30 November 2026: this CI mirrors the one of `cdeust/architect-os`). The resolver merges
+   a pull request when the jobs `gate-linux` and `gate-macos` of `gate.yml`, the required
+   checks of `main`, succeeded on its head, and the latest verdict `claude[bot]` posted
+   with the link of a `claude-review.yml` run of that same head is `Verdict: approve`. A
+   block, a missing review or a verdict of another head holds the merge; the advisory
+   security review never does. See CONTRIBUTING.md, "Continuous integration".
 2. **Three reviews per branch.** A push to a pull request ready for review triggers review
    admission. The budget counts successful workflow runs for that pull request and branch
    whose review action step succeeded. Push once per verdict, with every blocker of that
@@ -68,8 +79,11 @@ the prompt was written before the contract, and the repository's own standards a
    commands of `ci.json` on a clean copy of the commit, a worktree under
    `.claude/worktrees/`, plus what the change needs beyond them, and put each command
    with its passed, failed and skipped counts in the pull request body. A command the
-   session cannot run is named there with the reason. The hosted Pipeline stays the gate;
-   it is not the place to find out whether a change works. After a conflict merge under
+   session cannot run is named there with the reason. The hosted gate (`gate.yml`) stays the gate:
+   `gate-linux` judges the receipts of producers that run at the same time (a plan, one job per check,
+   one Stryker lane per part of the changed production files) with the gate of the first parent, and
+   `gate-macos` runs that gate whole (CONTRIBUTING.md, "Continuous integration"). It is not the place
+   to find out whether a change works. After a conflict merge under
    rule 4, the touched tests are enough. A changelog or documentation entry is pushed
    with the change it records; documentation is pushed alone only to fix a blocker.
 9. **A pull request that changes the `ci.json` validator leaves a tree the earlier
@@ -88,8 +102,8 @@ the prompt was written before the contract, and the repository's own standards a
 10. **Work in small batches, in a draft.** Open a draft pull request as soon as the first
     gated commit exists, and push each gated batch to it. Routines leave drafts alone
     (rule 7), and draft pushes spend none of rule 2's three reviews because the review
-    jobs skip drafts ([budget job](../.github/workflows/claude-review.yml#L28),
-    [review job](../.github/workflows/claude-review.yml#L67)). In
+    jobs skip drafts ([budget job](../.github/workflows/claude-review.yml#L31),
+    [review job](../.github/workflows/claude-review.yml#L70)). In
     [PR #374](https://github.com/cdeust/ai-architect-mcp-spec/pull/374) (2026-11-19),
     the autopilot pushed its own fix (`42423f2`) while the session's commits were still
     local, so the branch diverged. Owner decision of 19 November 2026: sessions
@@ -97,9 +111,9 @@ the prompt was written before the contract, and the repository's own standards a
     Mark the pull request ready only after a reviewer other than its author has read its
     current head and its body carries the counts of rule 8. For a batch pushed from a local
     machine, require a passed delivery-gate verdict on that head's tree. For a hosted
-    session with no local verdict, require a successful Pipeline run on the current head
-    with the contract, unit and regression jobs passing. Marking it ready starts the review
-    ([`ready_for_review`](../.github/workflows/claude-review.yml#L7)).
+    session with no local verdict, require a successful run of `gate.yml` on the current
+    head, with `gate-linux` and `gate-macos` passing. Marking it ready starts the review
+    ([`ready_for_review`](../.github/workflows/claude-review.yml#L10)).
     For every push from a local machine, the delivery gate's pre-push hook requires a
     passed verdict on the tip. Make each batch worth a gate run, such as one pass or one slice,
     and keep commits local between gate runs only for the length of that work.
@@ -132,21 +146,30 @@ and skipped counts, read from the gate's output.
 
 A session on a hosted runner or in a cloud session has no hook and no
 verdict, and cannot be asked for them: its push is let through, and the
-Pipeline judges it. The refusals of the guard apply there too, in the ways
+hosted gate (`gate.yml`) judges it, mutation testing included. The refusals of the guard apply there too, in the ways
 it knows (`CONTRIBUTING.md` lists what it does not read): no forced push, no
 `--no-verify`, no merge by hand, no write to the repository through the
 API. An agent whose machine cannot run the sandbox does not go around
 the gate: it holds under rule 3 of the next section (an access it does not
 have), naming the sandbox.
 
-### Installing trusted review actions
+### Installing trusted review files
 
-A PR that introduces a composite action cannot use it from a checkout of
-`main` until the action has landed there. Install the action, its locked
-dependencies, and its read-only workflow before activating the PR job that
-consumes it. The owner-branch diagnostic exercises the candidate on GitHub
-Actions. The credential-bearing production workflow always reads the default
-branch. [Installation failure on #391](https://github.com/cdeust/ai-architect-mcp-spec/actions/runs/45016524062)
+A job that checks out `main` to read a trusted file (the budget script of the
+review, a composite action) cannot use one a pull request introduces until it
+has landed there. Land the file and its locked dependencies before the pull
+request that makes a job read it. The credential-bearing jobs read the default
+branch: `claude-review.yml` checks out `.github/claude-review/` from `main`
+(`ref: main`), never from the pull request. `.github/claude-security-review/`
+is still read from the commit GitHub runs the workflow from.
+[Installation failure on #391](https://github.com/cdeust/ai-architect-mcp-spec/actions/runs/45016524062)
+
+`.github/actions/claude-subscription-quota/` no longer measures a quota (owner
+decision of 30 November 2026): it only locks the Claude CLI that the
+owner-mention workflow (`claude.yml`) and the regression job of the two
+Pipelines install. It moves in two pull requests, under rule 9: the first
+makes both workflows install from the new place while the old one stays, the
+second removes the old one once a Pipeline after merge has run the first.
 
 ## Issues: no issue waits for the owner
 

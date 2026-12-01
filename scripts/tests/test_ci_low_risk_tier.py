@@ -49,6 +49,8 @@ def pull(login="dependabot[bot]", kind="Bot"):
         "title": "deps: bump x",
         "labels": [],
         "user": {"login": login, "type": kind},
+        # GitHub's count of the PR's files; the resolver holds a listing that differs from it.
+        "changed_files": 1,
     }
 
 
@@ -77,7 +79,7 @@ class FakeApi:
 class LowRiskTierTests(unittest.TestCase):
     def low(self, commits=None, files=("pnpm-lock.yaml",), pr=None):
         api = FakeApi([commit()] if commits is None else commits, files)
-        return resolver()["_is_low_risk"](pr or pull(), REPO, api)
+        return resolver()["_is_low_risk"]({**(pr or pull()), "changed_files": len(files)}, REPO, api)
 
     def test_a_dependabot_patch_of_the_lock_is_low_risk(self):
         self.assertTrue(self.low())
@@ -100,8 +102,11 @@ class LowRiskTierTests(unittest.TestCase):
         self.assertFalse(self.low(files=("pnpm-lock.yaml", "src/main.x")))
         self.assertFalse(self.low(files=()))
 
-    def test_a_manifest_counts_wherever_the_package_lives(self):
-        self.assertTrue(self.low(files=("pnpm-lock.yaml", "packages/x/package.json")))
+    def test_only_the_root_manifests_are_low_risk(self):
+        # A workspace package's manifest is not merged without review (as architect-os).
+        self.assertTrue(self.low(files=("pnpm-lock.yaml", "package.json")))
+        self.assertFalse(self.low(files=("pnpm-lock.yaml", "packages/x/package.json")))
+        self.assertFalse(self.low(files=("packages/x/package.json",)))
         self.assertFalse(self.low(files=(".github/actions/x/package.json",)))
 
     def test_another_author_or_an_unsigned_commit_is_not(self):
@@ -146,7 +151,7 @@ class LowRiskTierTests(unittest.TestCase):
         ):
             with self.assertRaises(ns["PostMergeError"]) as caught:
                 ns["_merge_open_pr"](pull(), "/merge", HEAD, api, REPO)
-            self.assertIn("no candidate review run on this PR head", str(caught.exception))
+            self.assertIn("no Claude review ran on this head", str(caught.exception))
             self.assertEqual(api.puts, [])
 
     def test_a_hold_label_still_holds_a_low_risk_pr(self):

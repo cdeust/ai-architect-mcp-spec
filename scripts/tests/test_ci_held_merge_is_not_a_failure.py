@@ -56,19 +56,12 @@ def run_main(outcome):
 
 
 WAITS = (
-    "merge held: Pipeline has not succeeded on this head",
+    "merge held: gate has not succeeded on this head",
     "merge held: no Claude review ran on this head",
     "merge held: Claude has not posted a verdict on this head",
     "merge held: Claude review verdict is block",
-    "merge held: native Codex review verdict is block",
-    "merge held: native Codex verdict is pending",
-    "merge held: historical native Codex verdict evidence is missing",
-    "merge held: historical Claude verdict evidence is missing",
-    "merge held: latest review admission is unverified",
-    "merge held: no admitted Claude review ran on this head",
-    "merge held: no admitted native Codex review ran on this head",
-    "merge held: no candidate review run on this PR head",
-    "merge held: no verdict from an admitted Claude attempt",
+    "merge held: the PR changes what judges it, and the owner merges it by hand: ",
+    "merge held: GitHub lists the PR's files only in part, and the owner merges it by hand",
     "PR head advanced after testing",
 )
 
@@ -87,12 +80,14 @@ class HeldMergeTests(unittest.TestCase):
         for reason in WAITS:
             self.assertIn(f'"{reason}"', source)
         held = set(__import__("re").findall(r'"(merge held: [^"]+)"', source))
-        self.assertEqual(held, {r for r in WAITS if r.startswith("merge held:")})
+        # The refused PUT is held with GitHub's own words after it (an f-string).
+        self.assertEqual(held, {r for r in WAITS if r.startswith("merge held:")}
+                         | {"merge held: GitHub refused the merge ({exc})"})
 
     def test_any_other_refusal_still_fails(self):
         for reason in (
             "PR label holds merge",
-            "source merge gate requires completed unit",
+            "source merge gate requires completed gate-linux",
             "GitHub did not confirm a completed merge",
             "PR is closed or draft",
         ):
