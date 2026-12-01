@@ -198,8 +198,6 @@ function completeRun(state: PipelineState, pending: PendingCompletion): { state:
   };
 }
 
-
-
 /**
  * precondition:  state.pending_completion !== null (set by self_check's
  *                finalize(), carried through implementation_gate /

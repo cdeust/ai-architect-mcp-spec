@@ -27,7 +27,6 @@
 import { renderDefineDecisions } from "../define-decisions.js";
 import type { StepHandler } from "../runner.js";
 import { renderPlanClarification } from "../reviewed-plan.js";
-import type { PlanReceipt } from "../types/plan-review.js";
 import type { ActionResult, HandlerAction } from "../types/actions.js";
 import {
   appendError,
@@ -320,18 +319,15 @@ function processDraft(
   init: PipelineState,
   active: SectionStatus,
   result: Extract<ActionResult, { kind: "subagent_batch_result" }>,
-  receipts: ReadonlyMap<string, PlanReceipt>,
 ) {
   const response = draftReply(result, active.section_type);
-  // In a planning run step() accepted a receipt for every reply; the section names the one of its draft.
-  const receipt = receipts.get(correlationFor(GENERATE_PREFIX, active.section_type));
   const draft = response?.error ? null : response?.raw_text?.trim();
   if (!draft) {
     return failSection(init, active, "Subagent returned empty draft");
   }
   // Pass draftAction as a callback so validateAndAdvance can emit retries
   // without importing this file (avoids circular dependency).
-  return validateAndAdvance(init, receipt ? { ...active, draft_receipt: receipt } : active, draft, draftAction);
+  return validateAndAdvance(init, active, draft, draftAction);
 }
 
 /**
@@ -351,7 +347,7 @@ function reissueStalled(init: PipelineState, active: SectionStatus) {
   };
 }
 
-export const handleSectionGeneration: StepHandler = ({ state, result, receipts }) => {
+export const handleSectionGeneration: StepHandler = ({ state, result }) => {
   if (!state.prd_context) {
     return failNoPrdContext(state);
   }
@@ -381,7 +377,7 @@ export const handleSectionGeneration: StepHandler = ({ state, result, receipts }
     result?.kind === "subagent_batch_result" &&
     result.batch_id === correlationFor(GENERATE_PREFIX, active.section_type)
   ) {
-    return processDraft(init, active, result, receipts);
+    return processDraft(init, active, result);
   }
 
   return reissueStalled(init, active);

@@ -29,18 +29,13 @@ export const PlanReceiptSchema = PlanModelSchema.extend({
 });
 export type PlanReceipt = z.infer<typeof PlanReceiptSchema>;
 
+/** One entry of a run's receipt ledger: the invocation a receipt answered, and the receipt. */
+export const PlanLedgerEntrySchema = PlanReceiptSchema.extend({ invocation_id: z.string().min(1) });
+export type PlanLedgerEntry = z.infer<typeof PlanLedgerEntrySchema>;
+
 /** A parsed receipt names the route that answered; it matches only the same provider and model. */
 export function matchesPlanModel(receipt: PlanModel, route: PlanModel): boolean {
   return receipt.provider === route.provider && receipt.model === route.model;
-}
-
-/**
- * A saved receipt read again (the host hands the state back): well formed and
- * naming `route`; undefined otherwise.
- */
-export function servedReceipt(receipt: unknown, route: PlanModel): PlanReceipt | undefined {
-  const parsed = PlanReceiptSchema.safeParse(receipt);
-  return parsed.success && matchesPlanModel(parsed.data, route) ? parsed.data : undefined;
 }
 
 /**
@@ -113,17 +108,15 @@ export const PlanningStateFields = {
   plan_revision: PlanRevisionSchema.optional(),
   plan_revision_context: PlanRevisionContextSchema.optional(),
   /**
-   * Every receipt the run accepted, in order: the ledger the session rule
-   * reads (plan-routing.ts). The receipts kept beside a section, the
-   * semantic review and the Plan are attributions only.
+   * Every receipt the run accepted, by invocation, in order: the ledger the
+   * session rule reads and from which the receipt of a section draft, the
+   * scope review, the Plan draft and the Plan review is derived
+   * (plan-routing.ts). Nothing else keeps a receipt.
    */
-  model_receipts: z.array(PlanReceiptSchema).optional(),
+  model_receipts: z.array(PlanLedgerEntrySchema).optional(),
   planning: z.strictObject({
     input_sha256: Digest,
     proposal: PlanProposalSchema.optional(),
-    /** The receipts that came with the accepted proposal and with the verdict. */
-    draft_receipt: PlanReceiptSchema.optional(),
-    review_receipt: PlanReceiptSchema.optional(),
     verdict: PlanVerdictSchema.optional(),
     error: z.string().optional(),
   }).optional(),

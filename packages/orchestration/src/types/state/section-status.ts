@@ -1,12 +1,9 @@
 import { z } from "zod";
 import { SectionTypeSchema } from "@prd-gen/core";
-import { PlanReceiptSchema } from "../plan-review.js";
 import { StrategyAssignmentSchema } from "@prd-gen/strategy";
 
 export const SectionStatusSchema = z.object({
   section_type: SectionTypeSchema,
-  /** In a planning run, the drafting route's receipt (route and session) that came with the accepted draft. */
-  draft_receipt: PlanReceiptSchema.optional(),
   status: z.enum([
     "pending",
     "retrieving",

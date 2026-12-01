@@ -46,7 +46,7 @@ import { handleFileExport } from "./handlers/file-export.js";
 import { handleSelfCheck } from "./handlers/self-check.js";
 import { handleImplementationGate } from "./handlers/implementation-gate.js";
 import { handleFinalize } from "./handlers/finalize.js";
-import { judgeReply, observedReceipts, refuseRoute, routePlanAction } from "./plan-routing.js";
+import { judgeReply, refuseRoute, routePlanAction, withReceipts } from "./plan-routing.js";
 import type { PlanReceipt } from "./types/plan-review.js";
 
 export interface StepInput {
@@ -161,10 +161,17 @@ export function step(input: StepInput): StepOutput {
   let pending: HandlerInput | undefined =
     { state: currentState, result: input.result, dispatched: input.dispatched, receipts: NO_RECEIPTS };
   if (request && input.result?.kind === "subagent_batch_result") {
-    const judged = judgeReply(currentState, request, input.dispatched, input.result);
-    if ("refused" in judged) return { ...refuseRoute(currentState, judged.refused), messages: [] };
-    currentState = { ...currentState, model_receipts: [...observedReceipts(currentState), ...judged.receipts.values()] };
-    pending = { ...pending, state: currentState, receipts: judged.receipts };
+    const saved = input.dispatched;
+    if (saved?.kind === "spawn_subagents" && saved.batch_id !== input.result.batch_id) {
+      // A late or repeated reply to another batch than the pending one: set aside, not judged and not read.
+      messages.push({ level: "warn", text: `Set aside a reply to ${input.result.batch_id}: the pending action is ${saved.batch_id}.` });
+      pending = { state: currentState, receipts: NO_RECEIPTS };
+    } else {
+      const judged = judgeReply(currentState, request, saved, input.result);
+      if ("refused" in judged) return { ...refuseRoute(currentState, judged.refused), messages: [] };
+      currentState = withReceipts(currentState, judged.receipts);
+      pending = { ...pending, state: currentState, receipts: judged.receipts };
+    }
   }
 
   for (let i = 0; i < COALESCE_CAP; i++) {

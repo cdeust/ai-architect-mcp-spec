@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { reviewSemanticCoverage, semanticReviewFindings } from "../semantic-review.js";
-import { newPipelineState, type PipelineState } from "../types/state.js";
+import { newPipelineState, PipelineStateSchema, type PipelineState } from "../types/state.js";
+import { withReceipts } from "../plan-routing.js";
+import type { PlanReceipt } from "../types/plan-review.js";
 import { SemanticReviewStateFields } from "../types/state/verification-plan.js";
 import { MAX_RESPONSE_CHARS } from "../types/state/bounded-io.js";
 
@@ -354,30 +356,41 @@ describe("scope and edge-case evidence", () => {
     const draftReceipt = { ...drafter, session_id: "session-draft" };
     const reviewReceipt = { ...reviewer, session_id: "session-review" };
     const planning_request = { step: "delivery", drafter, reviewer };
-    const drafted = (input: PipelineState) => ({ ...input, planning_request, model_receipts: [draftReceipt],
-      sections: input.sections.map(section => ({ ...section, draft_receipt: draftReceipt })) });
+    /** The run's ledger as step() leaves it: each section's draft answered by the drafter. */
+    const drafted = (input: PipelineState): PipelineState => ({ ...input, planning_request,
+      model_receipts: input.sections.map(section => ({ invocation_id: "section_generate_" + section.section_type, ...draftReceipt })) });
+    /** As step(): the receipt accepted for the scope review joins the ledger before the reducer reads the reply. */
+    const answered = (input: PipelineState, invocation_id: string, receipt?: PlanReceipt) => {
+      const receipts = new Map(receipt ? [[invocation_id, receipt]] : []);
+      return { state: withReceipts(input, receipts), receipts };
+    };
+    const isScope = (entry: { invocation_id: string }) => entry.invocation_id.startsWith("self_check_scope_coverage_");
 
-    it("reviews only sections drafted under the drafting route", () => {
+    it("reviews only sections whose draft the ledger holds from the drafting route", () => {
       const undrafted = { ...state(), planning_request };
       expect(reviewSemanticCoverage(undrafted, undefined).action).toBeUndefined();
       expect(semanticReviewFindings(undrafted)).toHaveLength(1);
-      const wrongModel = drafted(state());
-      wrongModel.sections[1] = { ...wrongModel.sections[1]!, draft_receipt: { ...reviewReceipt, session_id: "session-other" } };
+      const base = drafted(state());
+      const wrongModel = { ...base, model_receipts: base.model_receipts!.map((entry, index) =>
+        index === 1 ? { ...entry, ...reviewer, session_id: "session-other" } : entry) };
       expect(reviewSemanticCoverage(wrongModel, undefined).action).toBeUndefined();
-      expect(reviewSemanticCoverage(drafted(state()), undefined).action?.purpose).toBe("judge");
+      const missing = { ...base, model_receipts: base.model_receipts!.slice(1) };
+      expect(reviewSemanticCoverage(missing, undefined).action).toBeUndefined();
+      expect(reviewSemanticCoverage({ ...base, model_receipts: undefined }, undefined).action).toBeUndefined();
+      expect(reviewSemanticCoverage(base, undefined).action?.purpose).toBe("judge");
     });
 
-    it("keeps axes only from the reviewing route, and names it", () => {
+    it("keeps axes only from the reviewing route", () => {
       const { input, result } = request(drafted(state()));
       const original = result();
+      const id = original.responses[0]!.invocation_id;
       // The receipt step() accepted for the reply, if any: step() refuses a malformed one or a shared session.
       for (const receipt of [undefined, draftReceipt, { ...reviewReceipt, model: "claude-haiku-5" }, reviewReceipt]) {
-        const receipts = receipt && new Map([[original.responses[0]!.invocation_id, receipt]]);
-        const response = reviewSemanticCoverage(input, original, receipts);
+        const { state: ledger, receipts } = answered(input, id, receipt);
+        const response = reviewSemanticCoverage(ledger, original, receipts);
         const accepted = receipt === reviewReceipt;
         expect(semanticReviewFindings(response.state)).toEqual(accepted ? [] : [{
           message: "semantic_review: current, complete scope and edge-case evidence is required" }]);
-        expect(response.state.semantic_review?.reviewer).toEqual(accepted ? reviewReceipt : undefined);
         // A reply the reviewing route did not answer is not kept as evidence in the checkpoint.
         expect(response.state.semantic_review?.axes === undefined).toBe(!accepted);
       }
@@ -389,33 +402,28 @@ describe("scope and edge-case evidence", () => {
       expect(empty.state.semantic_review).toEqual({ digest: expect.any(String), axes: undefined });
     });
 
-    it("reviews no section whose saved receipt has no session", () => {
-      const unsigned = drafted(state());
-      unsigned.sections[1] = { ...unsigned.sections[1]!, draft_receipt: drafter as never };
-      expect(reviewSemanticCoverage(unsigned, undefined).action).toBeUndefined();
-    });
-
-    it("requires the saved reviewer to be the run's reviewing route", () => {
+    it("requires the ledger to hold the review from the reviewing route, in a session of its own", () => {
       const { input, result } = request(drafted(state()));
       const original = result();
-      const reviewed = reviewSemanticCoverage(input, original, new Map([[original.responses[0]!.invocation_id, reviewReceipt]])).state;
+      const { state: ledger, receipts } = answered(input, original.responses[0]!.invocation_id, reviewReceipt);
+      const reviewed = reviewSemanticCoverage(ledger, original, receipts).state;
       expect(semanticReviewFindings(reviewed)).toEqual([]);
-      const review = reviewed.semantic_review!;
-      for (const saved of [undefined, draftReceipt]) {
-        expect(semanticReviewFindings({ ...reviewed, semantic_review: { ...review, reviewer: saved } })).toHaveLength(1);
+      const edit = (change?: object): PipelineState => ({ ...reviewed, model_receipts: reviewed.model_receipts!.flatMap(entry =>
+        !isScope(entry) ? [entry] : change ? [{ ...entry, ...change }] : []) });
+      for (const tampered of [
+        edit(), edit({ ...drafter }), edit({ session_id: draftReceipt.session_id }),
+        { ...reviewed, model_receipts: undefined }, { ...reviewed, model_receipts: [] },
+      ]) {
+        expect(semanticReviewFindings(tampered)).toHaveLength(1);
       }
-      // A tampered checkpoint: the saved reviewer without its session.
-      expect(semanticReviewFindings({ ...reviewed, semantic_review: { ...review, reviewer } })).toHaveLength(1);
-      // A tampered checkpoint: the saved reviewer in the drafter's session.
-      expect(semanticReviewFindings({ ...reviewed, semantic_review: { ...review, reviewer: { ...reviewReceipt, session_id: draftReceipt.session_id } } }))
-        .toHaveLength(1);
-      // A run without a planning request ignores a saved reviewer.
+      // A receipt kept outside the ledger is not read.
+      const injected = { ...reviewed, semantic_review: { ...reviewed.semantic_review!, reviewer: { ...reviewReceipt, session_id: "unseen" } } };
+      expect(semanticReviewFindings({ ...injected, model_receipts: edit().model_receipts })).toHaveLength(1);
+      expect(PipelineStateSchema.safeParse(injected).success).toBe(false);
+      // A run without a planning request reads no ledger.
       const legacy = request(state()).input;
-      const legacyResult = request(state()).result();
-      const legacyReviewed = reviewSemanticCoverage(legacy, legacyResult).state;
-      expect(legacyReviewed.semantic_review).not.toHaveProperty("reviewer");
-      expect(semanticReviewFindings({ ...legacyReviewed, semantic_review: { ...legacyReviewed.semantic_review!, reviewer: draftReceipt } }))
-        .toEqual([]);
+      const legacyReviewed = reviewSemanticCoverage(legacy, request(state()).result()).state;
+      expect(semanticReviewFindings(legacyReviewed)).toEqual([]);
     });
 
     it("binds the review to the run's routes and to an operator's Plan clarification", () => {

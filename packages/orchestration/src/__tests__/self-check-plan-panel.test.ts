@@ -25,8 +25,8 @@ function panel(architecture: boolean, request: object = { ...plan, panel_reviewe
   const base = selfCheckState(2, architecture, { planning_request: request as typeof plan });
   // The sections were drafted in the drafter's session, which the run's ledger kept.
   const sectionDraft = served(drafter, "session-drafted")!;
-  const state = { ...base, model_receipts: [sectionDraft],
-    sections: base.sections.map(section => ({ ...section, draft_receipt: sectionDraft })) };
+  const state = { ...base, model_receipts: base.sections.map(section =>
+    ({ invocation_id: "section_generate_" + section.section_type, ...sectionDraft })) };
   const out = step({ state });
   if (out.action.kind !== "spawn_subagents") throw new Error(`Expected the judge panel, got ${out.action.kind}`);
   return { state: out.state, action: out.action };
@@ -93,7 +93,8 @@ describe("the judge panel of a planning run", () => {
     const out = step({ state, result: verdicts(action, item => served(item.model_route)), dispatched: action });
     expect(out.action.kind).not.toBe("failed");
     // The run's ledger keeps the earlier receipts and adds one per judge reply.
-    expect(out.state.model_receipts).toEqual([...state.model_receipts!, ...action.invocations.map(item => served(item.model_route))]);
+    expect(out.state.model_receipts).toEqual([...state.model_receipts!,
+      ...action.invocations.map(item => ({ invocation_id: item.invocation_id, ...served(item.model_route) }))]);
     expect(out.state.pending_completion?.verification?.judge_verdicts?.map(v => v.verdict)).toEqual(["PASS", "PASS", "PASS", "PASS"]);
   });
 

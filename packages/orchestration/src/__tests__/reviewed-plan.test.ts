@@ -15,12 +15,13 @@
  */
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
-import { newPipelineState, type ActionResult, type NextAction, type PipelineState } from "../index.js";
+import { newPipelineState, PipelineStateSchema, type ActionResult, type NextAction, type PipelineState } from "../index.js";
 import {
   acceptPlanClarification, PLAN_ACTION_TOO_LARGE, PLAN_DRAFT_REFUSED, PLAN_REVIEW_REFUSED,
   readReviewedPlan, renderPlanClarification, reviewPlan,
 } from "../reviewed-plan.js";
-import { PlanningRequestSchema, PlanRevisionSchema, type PlanReceipt } from "../types/plan-review.js";
+import { PlanningRequestSchema, PlanRevisionSchema, type PlanLedgerEntry, type PlanReceipt } from "../types/plan-review.js";
+import { observedReceipts, withReceipts } from "../plan-routing.js";
 import { MAX_RESPONSE_CHARS } from "../types/state/bounded-io.js";
 import { bindPlanProposal } from "../verified-plan.js";
 
@@ -68,8 +69,30 @@ function reply(action: NextAction | string, raw: unknown, receipt?: PlanReceipt,
   };
 }
 
+/**
+ * As step(): a planning run's reply to the batch the caller saved has its
+ * accepted receipts join the run's ledger before the reducer reads it; any
+ * other input leaves the ledger as it is.
+ */
 function run(state: PipelineState, answer?: Answer) {
-  return reviewPlan(state, define, answer?.result, answer?.dispatched, answer?.receipts);
+  const receipts = answer?.receipts ?? new Map<string, PlanReceipt>();
+  const saved = answer?.dispatched;
+  const judged = state.planning_request !== undefined && saved?.kind === "spawn_subagents" &&
+    answer!.result.kind === "subagent_batch_result" && saved.batch_id === answer!.result.batch_id;
+  return reviewPlan(judged ? withReceipts(state, receipts) : state, define, answer?.result, saved, receipts);
+}
+
+const sha = (value: unknown) => createHash("sha256").update(JSON.stringify(value) + "\n").digest("hex");
+const inputOf = (planning_request: object) =>
+  sha({ define, intent: seed.feature_description, request: planning_request, clarification: undefined });
+const draftIdOf = (input: string) => "spec_plan_draft_" + input;
+const reviewIdOf = (input: string) => "spec_plan_review_" + sha({ input_sha256: input, plan_sha256: bound.plan_sha256 });
+const isDraft = (entry: PlanLedgerEntry) => entry.invocation_id.startsWith("spec_plan_draft_");
+const isReview = (entry: PlanLedgerEntry) => entry.invocation_id.startsWith("spec_plan_review_");
+/** The state with the ledger entries `pick` selects changed by `change`, or dropped when `change` is undefined. */
+function editLedger(state: PipelineState, pick: (entry: PlanLedgerEntry) => boolean, change?: object): PipelineState {
+  return { ...state, model_receipts: (state.model_receipts ?? []).flatMap(entry =>
+    !pick(entry) ? [entry] : change ? [{ ...entry, ...change }] : []) };
 }
 
 function drafting(state: PipelineState = seed) {
@@ -107,7 +130,8 @@ describe("the drafted plan and its independent review", () => {
     expect(draft.state.planning).toEqual({ input_sha256: draft.action.batch_id.slice("spec_plan_draft_".length) });
 
     const review = dispatchedReview();
-    expect(review.state.planning).toMatchObject({ proposal, draft_receipt: draftReceipt });
+    expect(review.state.planning).toMatchObject({ proposal });
+    expect(observedReceipts(review.state)).toEqual([{ invocation_id: review.draft.batch_id, ...draftReceipt }]);
     expect(review.action).toMatchObject({
       purpose: "judge", batch_id: expect.stringMatching(/^spec_plan_review_[a-f0-9]{64}$/),
       invocations: [{ model: reviewer.model, model_route: reviewer, description: "Review the drafted implementation plan" }],
@@ -130,7 +154,9 @@ describe("the drafted plan and its independent review", () => {
     const result = reply(review.action, verdict, reviewReceipt);
     const finished = run(review.state, result);
     expect(finished).toEqual({ state: expect.anything(), reasons: [] });
-    expect(finished.state.planning).toMatchObject({ verdict, review_receipt: reviewReceipt, draft_receipt: draftReceipt });
+    expect(finished.state.planning).toEqual({ input_sha256: inputOf(request), proposal, verdict });
+    expect(observedReceipts(finished.state)).toEqual([
+      { invocation_id: review.draft.batch_id, ...draftReceipt }, { invocation_id: review.action.batch_id, ...reviewReceipt }]);
     expect(readReviewedPlan(finished.state, define, "delivery")).toEqual({
       reviewed_plan: { ...bound, drafter: draftReceipt, reviewer: reviewReceipt, verdict },
     });
@@ -204,25 +230,52 @@ describe("attacks on the review evidence", () => {
 
   it("serves no plan from a handed-back request that names one model for both roles", () => {
     const finished = reviewed();
-    const planning = finished.state.planning!;
-    // The host re-keys the saved review to its altered request, so only the receipts can tell.
-    const rekeyed = (reviewerRoute: typeof reviewer | typeof drafter, review_receipt: object) => {
+    // The host re-keys the saved review and its ledger to an altered request, so only the models can tell.
+    const rekeyed = (reviewerRoute: typeof reviewer | typeof drafter) => {
       const altered = { ...request, reviewer: reviewerRoute };
-      const input_sha256 = createHash("sha256").update(JSON.stringify({
-        define, intent: seed.feature_description, request: altered, clarification: undefined }) + "\n").digest("hex");
-      return { ...finished.state, planning_request: altered, planning: { ...planning, input_sha256, review_receipt } };
+      const input_sha256 = inputOf(altered);
+      return { ...finished.state, planning_request: altered, planning: { ...finished.state.planning!, input_sha256 },
+        model_receipts: [{ invocation_id: draftIdOf(input_sha256), ...draftReceipt },
+          { invocation_id: reviewIdOf(input_sha256), ...reviewerRoute, session_id: "session-review" }] };
     };
-    expect(readReviewedPlan(rekeyed(reviewer, reviewReceipt), define, "delivery")).toHaveProperty("reviewed_plan");
-    expect(readReviewedPlan(rekeyed(drafter, { ...drafter, session_id: "session-review" }), define, "delivery"))
-      .toHaveProperty("error.code", "plan_review_required");
+    expect(readReviewedPlan(rekeyed(reviewer), define, "delivery")).toHaveProperty("reviewed_plan");
+    expect(readReviewedPlan(rekeyed(drafter), define, "delivery")).toHaveProperty("error.code", "plan_review_required");
+  });
+
+  it("refuses a review from the drafter's model under a handed-back request that names it for both roles", () => {
+    const altered = { ...request, reviewer: drafter };
+    const input_sha256 = inputOf(altered);
+    const state = { ...seed, planning_request: altered, planning: { input_sha256, proposal },
+      model_receipts: [{ invocation_id: draftIdOf(input_sha256), ...draftReceipt }] };
+    const review = run(state);
+    expect(review.action?.batch_id).toBe(reviewIdOf(input_sha256));
+    expect(run(state, reply(review.action!, verdict, { ...draftReceipt, session_id: "session-review" })).reasons)
+      .toEqual([PLAN_REVIEW_REFUSED]);
   });
 
   it("serves no plan once the run's ledger has a session under two models", () => {
     const finished = reviewed();
-    const sharing = { ...finished.state, model_receipts: [draftReceipt, { ...draftReceipt, session_id: reviewReceipt.session_id }, reviewReceipt] };
+    const section = { invocation_id: "section_generate_overview", ...draftReceipt };
+    const sharing = { ...finished.state, model_receipts: [...finished.state.model_receipts!, { ...section, session_id: reviewReceipt.session_id }] };
     expect(readReviewedPlan(sharing, define, "delivery")).toHaveProperty("error.code", "plan_review_required");
-    const honest = { ...finished.state, model_receipts: [draftReceipt, { ...draftReceipt, session_id: "session-draft-2" }, reviewReceipt] };
+    const honest = { ...finished.state, model_receipts: [...finished.state.model_receipts!, { ...section, session_id: "session-draft-2" }] };
     expect(readReviewedPlan(honest, define, "delivery")).toHaveProperty("reviewed_plan");
+  });
+
+  it("serves the receipts of the ledger: a receipt kept outside it is not read", () => {
+    const finished = reviewed();
+    const planning = { ...finished.state.planning!, draft_receipt: { ...draftReceipt, session_id: "unseen-draft" },
+      review_receipt: { ...reviewReceipt, session_id: "unseen-review" } };
+    const injected = { ...finished.state, planning } as PipelineState;
+    expect(readReviewedPlan(injected, define, "delivery")).toMatchObject({ reviewed_plan: { drafter: draftReceipt, reviewer: reviewReceipt } });
+    expect(PipelineStateSchema.safeParse(injected).success).toBe(false);
+  });
+
+  it("serves no plan without a ledger", () => {
+    const finished = reviewed();
+    for (const model_receipts of [undefined, []]) {
+      expect(readReviewedPlan({ ...finished.state, model_receipts }, define, "delivery")).toHaveProperty("error.code", "plan_review_required");
+    }
   });
 
   it("reads a saved verdict again in full: a clear verdict with a finding is not served", () => {
@@ -241,16 +294,13 @@ describe("attacks on the review evidence", () => {
     expect(result.reasons).toEqual([PLAN_REVIEW_REFUSED]);
   });
 
-  it("refuses a review when the saved drafter's receipt is missing or not independent of the reviewer's", () => {
+  it("refuses a review when the ledger has no draft receipt on the drafter's route", () => {
     const review = dispatchedReview();
-    for (const draft_receipt of [undefined, { ...draftReceipt, model: reviewer.model }]) {
-      const state = { ...review.state, planning: { ...review.state.planning!, draft_receipt } };
-      const result = run(state, reply(review.action, verdict, reviewReceipt));
-      expect(result.reasons).toEqual([PLAN_REVIEW_REFUSED]);
+    for (const state of [editLedger(review.state, isDraft), editLedger(review.state, isDraft, { model: reviewer.model })]) {
+      expect(run(state, reply(review.action, verdict, reviewReceipt)).reasons).toEqual([PLAN_REVIEW_REFUSED]);
+      // A needs_attention verdict is refused too: its reasons are not the review's evidence without the drafter's receipt.
+      expect(run(state, reply(review.action, attention, reviewReceipt)).reasons).toEqual([PLAN_REVIEW_REFUSED]);
     }
-    // A needs_attention verdict is refused too: its reasons are not the review's evidence without the drafter's receipt.
-    const unsigned = { ...review.state, planning: { ...review.state.planning!, draft_receipt: undefined } };
-    expect(run(unsigned, reply(review.action, attention, reviewReceipt)).reasons).toEqual([PLAN_REVIEW_REFUSED]);
   });
 
   it("accepts both roles from one provider, and requires another model for each role before a run starts", () => {
@@ -424,17 +474,20 @@ describe("a change of inputs after the review", () => {
     const finished = reviewed();
     const planning = finished.state.planning!;
     for (const changed of [
-      { draft_receipt: { ...reviewReceipt, session_id: "session-other" } }, { review_receipt: { ...draftReceipt, session_id: "session-other" } },
-      { draft_receipt: undefined }, { review_receipt: undefined },
-      // A tampered checkpoint: both receipts in one session, or the reviewer's receipt under the drafter's model.
-      { review_receipt: { ...reviewReceipt, session_id: draftReceipt.session_id } },
-      { draft_receipt: { ...draftReceipt, session_id: reviewReceipt.session_id } },
-      // A tampered checkpoint: a saved receipt without its session, or with a blank one.
-      { review_receipt: reviewer }, { draft_receipt: drafter }, { review_receipt: { ...reviewReceipt, session_id: "" } },
       { error: "plan_review: refused" }, { verdict: { ...attention } }, { verdict: undefined },
     ]) {
       expect(readReviewedPlan({ ...finished.state, planning: { ...planning, ...changed } }, define, "delivery"))
         .toHaveProperty("error.code", "plan_review_required");
+    }
+    // A tampered ledger: an entry on another route, removed, or two models in one session.
+    for (const tampered of [
+      editLedger(finished.state, isDraft, { ...reviewer, session_id: "session-other" }),
+      editLedger(finished.state, isReview, { ...drafter, session_id: "session-other" }),
+      editLedger(finished.state, isDraft), editLedger(finished.state, isReview),
+      editLedger(finished.state, isReview, { session_id: draftReceipt.session_id }),
+      editLedger(finished.state, isDraft, { session_id: reviewReceipt.session_id }),
+    ]) {
+      expect(readReviewedPlan(tampered, define, "delivery")).toHaveProperty("error.code", "plan_review_required");
     }
   });
 });
@@ -493,11 +546,10 @@ describe("an operator's clarification of a plan that needs attention", () => {
       { ...state, planning: { ...planning, error: "plan_review: refused" } },
       { ...state, planning: { ...planning, verdict: { ...attention, status: "blocked" as const } } },
       { ...state, planning: { ...planning, verdict: undefined } },
-      { ...state, planning: { ...planning, draft_receipt: { ...reviewReceipt, session_id: "session-other" } } },
-      { ...state, planning: { ...planning, review_receipt: { ...draftReceipt, session_id: "session-other" } } },
-      { ...state, planning: { ...planning, review_receipt: { ...reviewReceipt, session_id: draftReceipt.session_id } } },
-      { ...state, planning: { ...planning, draft_receipt: undefined } },
-      { ...state, planning: { ...planning, review_receipt: reviewer } },
+      editLedger(state, isDraft, { ...reviewer, session_id: "session-other" }),
+      editLedger(state, isReview, { ...drafter, session_id: "session-other" }),
+      editLedger(state, isReview, { session_id: draftReceipt.session_id }),
+      editLedger(state, isDraft), editLedger(state, isReview), { ...state, model_receipts: undefined },
       { ...state, planning: { ...planning, proposal: { ...proposal, objective: "Altered." } } },
       { ...state, planning: { ...planning, proposal: { ...proposal, step: "other" } } },
     ]) {
@@ -527,8 +579,9 @@ describe("an operator's clarification of a plan that needs attention", () => {
     expect(fresh.action.batch_id).not.toBe(original.action.batch_id);
     expect(fresh.action.invocations[0]!.prompt).toContain(JSON.stringify({ define, intent: seed.feature_description, clarification, step: "delivery" }));
     // The earlier run's draft reply is stale here: the fresh draft is asked for again.
+    // Its receipt is a real reply to the action the caller saved, so the ledger keeps it; the plan is not read.
     const stale = run(fresh.state, reply(original.action, proposal, draftReceipt));
-    expect(stale).toEqual({ state: fresh.state, action: fresh.action });
+    expect(stale).toEqual({ state: withReceipts(fresh.state, new Map([[original.action.batch_id, draftReceipt]])), action: fresh.action });
   });
 });
 

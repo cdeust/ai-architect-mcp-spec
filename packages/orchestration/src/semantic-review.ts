@@ -4,8 +4,11 @@ import { isNormativeDefineQuote } from "@prd-gen/validation";
 import { documentSections, prdSections } from "./section-plan.js";
 import { MAX_RESPONSE_CHARS } from "./types/state/bounded-io.js";
 import { SemanticReviewAxesSchema, SemanticReviewAxisNameSchema } from "./types/state/verification-plan.js";
-import { matchesPlanModel, servedReceipt, sharesSession, type PlanModel, type PlanReceipt } from "./types/plan-review.js";
-import { observedReceipts } from "./plan-routing.js";
+import { matchesPlanModel, sharesSession, type PlanModel, type PlanReceipt } from "./types/plan-review.js";
+import { ledgerReceipt, observedReceipts } from "./plan-routing.js";
+import { SECTION_GENERATE_INV_PREFIX } from "./handlers/protocol-ids.js";
+
+const SCOPE_REVIEW_PREFIX = "self_check_scope_coverage_";
 import type { ActionResult, NextAction } from "./types/actions.js";
 import type { PipelineState } from "./types/state.js";
 import { resolveVerifyBudget } from "./handlers/self-check-verify-budget.js";
@@ -41,7 +44,7 @@ function snapshot(state: PipelineState) {
   const types = new Set(planned.map(section => section.section_type));
   const complete = types.has("requirements") && types.has("acceptance_criteria") &&
     planned.every(s => s.status === "passed" && Boolean(s.content?.trim()) &&
-      (!plan || servedReceipt(s.draft_receipt, plan.drafter) !== undefined));
+      (!plan || ledgerReceipt(state, SECTION_GENERATE_INV_PREFIX + s.section_type, plan.drafter) !== undefined));
   return { sources, serialized, digest, complete };
 }
 
@@ -64,7 +67,7 @@ function semanticAction(
   digest: string,
   prompt: string,
 ): Extract<NextAction, { kind: "spawn_subagents" }> {
-  const id = "self_check_scope_coverage_" + digest;
+  const id = SCOPE_REVIEW_PREFIX + digest;
   const budget = resolveVerifyBudget(state.verify_budget);
   return {
     kind: "spawn_subagents",
@@ -155,13 +158,12 @@ export function reviewSemanticCoverage(state: PipelineState, result: ActionResul
   const axes = reply?.invocation_id === action.batch_id && !reply.error &&
     (!route || (receipt !== undefined && matchesPlanModel(receipt, route)))
     ? parseAxes(reply.raw_text, current.sources) : undefined;
-  return { state: { ...state, semantic_review: { digest: current.digest, axes, ...(axes && receipt ? { reviewer: receipt } : {}) } } };
+  return { state: { ...state, semantic_review: { digest: current.digest, axes } } };
 }
 
-/** The saved reviewer, read again: on the reviewing route, in a session no receipt of the run saw under another model. */
-function savedReviewer(state: PipelineState, saved: unknown, route: PlanModel): boolean {
-  const receipt = servedReceipt(saved, route);
-  return receipt !== undefined && !sharesSession([...observedReceipts(state), receipt]);
+/** The reviewing route answered the current review, by the run's ledger, and no session of the ledger served two models. */
+function reviewedByRoute(state: PipelineState, digest: string, route: PlanModel): boolean {
+  return ledgerReceipt(state, SCOPE_REVIEW_PREFIX + digest, route) !== undefined && !sharesSession(observedReceipts(state));
 }
 
 export function semanticReviewFindings(state: PipelineState): readonly { message: string }[] {
@@ -170,7 +172,7 @@ export function semanticReviewFindings(state: PipelineState): readonly { message
   const current = snapshot(state);
   const reviewer = state.planning_request?.reviewer;
   if (!result?.axes || !current.complete || result.digest !== current.digest ||
-      (reviewer && !savedReviewer(state, result.reviewer, reviewer))) {
+      (reviewer && !reviewedByRoute(state, current.digest, reviewer))) {
     return [{ message: "semantic_review: current, complete scope and edge-case evidence is required" }];
   }
   const axes = result.axes;

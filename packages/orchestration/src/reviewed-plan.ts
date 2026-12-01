@@ -12,11 +12,11 @@ import { persistedReview } from "./review-dispatch.js";
 import { agentDispatch, type DefineHandoffV1 } from "@prd-gen/core";
 import { MAX_RESPONSE_CHARS } from "./types/state/bounded-io.js";
 import {
-  matchesPlanModel, PlanProposalSchema, PlanVerdictSchema, servedReceipt, sharesSession,
+  matchesPlanModel, PlanProposalSchema, PlanVerdictSchema, sharesSession,
   type PlanModel, type PlanningRequest, type PlanProposal, type PlanReceipt, type PlanRevision, type PlanRevisionContext,
   type PlanVerdict,
 } from "./types/plan-review.js";
-import { observedReceipts } from "./plan-routing.js";
+import { ledgerReceipt, observedReceipts } from "./plan-routing.js";
 import type { ActionResult, NextAction } from "./types/actions.js";
 import type { PipelineState } from "./types/state.js";
 import { planReviewReasons } from "./plan-outcome.js";
@@ -46,8 +46,17 @@ export const PLAN_DRAFT_REFUSED = "plan_review: the draft did not provide a comp
 export const PLAN_REVIEW_REFUSED = "plan_review: valid independent review evidence is required for the drafted plan";
 export const PLAN_ACTION_TOO_LARGE = "plan_review: complete evidence exceeds the model action budget";
 
-function planAction(phase: "draft" | "review", digest: string, model: PlanModel, data: unknown): ReviewBatch {
-  const id = `spec_plan_${phase}_${digest}`;
+/** The batch and invocation id of the Plan draft for these inputs. */
+function draftId(input_sha256: string): string {
+  return `spec_plan_draft_${input_sha256}`;
+}
+
+/** The batch and invocation id of the review of the plan bound to `plan_sha256` for these inputs. */
+function reviewId(input_sha256: string, plan_sha256: string): string {
+  return `spec_plan_review_${fileSha256(JSON.stringify({ input_sha256, plan_sha256 }))}`;
+}
+
+function planAction(phase: "draft" | "review", id: string, model: PlanModel, data: unknown): ReviewBatch {
   const instruction = phase === "draft" ? DRAFT_INSTRUCTION : REVIEW_INSTRUCTION;
   return {
     kind: "spawn_subagents",
@@ -154,9 +163,8 @@ export function reviewPlan(state: PipelineState, define: DefineHandoffV1, result
   const plan = prior.proposal && bindPlanProposal(define, prior.proposal);
   const context = { define, intent: state.feature_description, clarification: clarificationForPlan(state) };
   const action = plan
-    ? planAction("review", fileSha256(JSON.stringify({ input_sha256, plan_sha256: plan.plan_sha256 })), request.reviewer,
-      { ...context, plan })
-    : planAction("draft", input_sha256, request.drafter, { ...context, step: request.step });
+    ? planAction("review", reviewId(input_sha256, plan.plan_sha256), request.reviewer, { ...context, plan })
+    : planAction("draft", draftId(input_sha256), request.drafter, { ...context, step: request.step });
   if (JSON.stringify(action).length > ACTION_BUDGET_CHARS) return refuse(state, prior, PLAN_ACTION_TOO_LARGE);
   const answered = result?.kind === "subagent_batch_result" && result.batch_id === action.batch_id &&
     persistedReview(dispatched, action) !== undefined;
@@ -165,50 +173,56 @@ export function reviewPlan(state: PipelineState, define: DefineHandoffV1, result
   const draft = parseReply(result, action, request.drafter, receipts);
   const proposal = draft && coveredProposal(define, request.step, draft.value);
   if (!proposal) return refuse(state, prior, PLAN_DRAFT_REFUSED);
-  return reviewPlan(store(state, { ...prior, proposal, draft_receipt: draft.receipt }), define, undefined, undefined);
+  return reviewPlan(store(state, { ...prior, proposal }), define, undefined, undefined);
 }
 
 /**
  * Keep a verdict on the exact drafted bytes, about known criteria, from a
- * reviewer under another model than the saved drafter's receipt (step()
- * checked its session against every receipt of the run).
+ * reviewer under another model than the drafter's receipt in the ledger
+ * (step() checked its session against every receipt of the run).
  */
 function recordPlanVerdict(state: PipelineState, define: DefineHandoffV1, prior: PlanState, plan: BoundPlan,
   reply: { value: unknown; receipt: PlanReceipt } | undefined): PlanReviewStep {
   const parsed = PlanVerdictSchema.safeParse(reply?.value);
+  const drafter = ledgerReceipt(state, draftId(prior.input_sha256), state.planning_request!.drafter);
   if (!reply || !parsed.success || parsed.data.plan_sha256 !== plan.plan_sha256 ||
-      !prior.draft_receipt || prior.draft_receipt.model === reply.receipt.model ||
+      !drafter || drafter.model === reply.receipt.model ||
       parsed.data.findings.some(({ acceptance_id }) => !define.acceptance.some(({ id }) => id === acceptance_id))) {
     return refuse(state, prior, PLAN_REVIEW_REFUSED);
   }
-  return reviewPlan(store(state, { ...prior, verdict: parsed.data, review_receipt: reply.receipt }), define, undefined, undefined);
+  return reviewPlan(store(state, { ...prior, verdict: parsed.data }), define, undefined, undefined);
 }
 
 /**
- * The saved Plan receipts, read again because the host hands the state back:
- * each well formed on its configured route, under two models, and no session
- * of the run serving two models (so the two Plan sessions differ); undefined
- * otherwise.
+ * The Plan's receipts, derived from the run's ledger (the host hands the
+ * state back): the draft's and the review's of `plan_sha256` for these
+ * inputs, each on its configured route, under two models, and no session of
+ * the ledger serving two models (so the two Plan sessions differ); undefined
+ * otherwise, and always without a ledger.
  */
-function savedReceipts(state: PipelineState, request: PlanningRequest): { drafter: PlanReceipt; reviewer: PlanReceipt } | undefined {
-  const drafter = servedReceipt(state.planning?.draft_receipt, request.drafter);
-  const reviewer = servedReceipt(state.planning?.review_receipt, request.reviewer);
-  return drafter && reviewer && drafter.model !== reviewer.model &&
-    !sharesSession([...observedReceipts(state), drafter, reviewer])
+function ledgerPlanReceipts(state: PipelineState, request: PlanningRequest, input_sha256: string, plan_sha256: string):
+  { drafter: PlanReceipt; reviewer: PlanReceipt } | undefined {
+  const drafter = ledgerReceipt(state, draftId(input_sha256), request.drafter);
+  const reviewer = ledgerReceipt(state, reviewId(input_sha256, plan_sha256), request.reviewer);
+  return drafter && reviewer && drafter.model !== reviewer.model && !sharesSession(observedReceipts(state))
     ? { drafter, reviewer } : undefined;
 }
+
+const REVIEW_REQUIRED = {
+  error: { code: "plan_review_required", message: "The requested plan lacks a current independent clear review." },
+} as const;
 
 /** The reviewed plan for `step`, or why it cannot be served. */
 export function readReviewedPlan(state: PipelineState, define: DefineHandoffV1, step: string | undefined): ReviewedPlanProjection {
   const request = state.planning_request;
   const reviewed = state.planning;
-  const receipts = request && savedReceipts(state, request);
   // The saved verdict is read again in full: a clear one has no finding.
   const verdict = PlanVerdictSchema.safeParse(reviewed?.verdict);
-  if (!request || request.step !== step || reviewed?.input_sha256 !== planningInput(state, define) || !receipts ||
-      reviewed.error !== undefined || !verdict.success || verdict.data.status !== "clear") {
-    return { error: { code: "plan_review_required", message: "The requested plan lacks a current independent clear review." } };
-  }
+  if (!request || !verdict.success) return REVIEW_REQUIRED;
+  const input_sha256 = planningInput(state, define);
+  const receipts = ledgerPlanReceipts(state, request, input_sha256, verdict.data.plan_sha256);
+  if (request.step !== step || reviewed?.input_sha256 !== input_sha256 || !receipts ||
+      reviewed.error !== undefined || verdict.data.status !== "clear") return REVIEW_REQUIRED;
   const proposal = coveredProposal(define, step, reviewed.proposal);
   const plan = proposal && bindPlanProposal(define, proposal);
   if (!plan || verdict.data.plan_sha256 !== plan.plan_sha256) {
@@ -231,7 +245,7 @@ export function acceptPlanClarification(state: PipelineState, define: DefineHand
   if (!request || state.run_id !== revision.run_id ||
       saved?.input_sha256 !== planningInput(state, define) || saved.error !== undefined || !verdict.success ||
       verdict.data.status !== "needs_attention" || verdict.data.plan_sha256 !== revision.plan_sha256 ||
-      !savedReceipts(state, request)) {
+      !ledgerPlanReceipts(state, request, saved.input_sha256, verdict.data.plan_sha256)) {
     return undefined;
   }
   const finding = verdict.data.findings.find(({ acceptance_id }) => acceptance_id === revision.acceptance_id);

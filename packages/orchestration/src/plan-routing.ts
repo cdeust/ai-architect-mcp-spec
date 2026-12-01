@@ -10,14 +10,37 @@
  * receipt is missing, malformed or names another route, or its session served
  * another model in this batch or earlier in the run.
  */
+import { isDeepStrictEqual } from "node:util";
 import type { ActionResult, NextAction } from "./types/actions.js";
 import { appendError, touch, type PipelineState } from "./types/state.js";
-import type { PlanModel, PlanningRequest, PlanReceipt } from "./types/plan-review.js";
+import type { PlanLedgerEntry, PlanModel, PlanningRequest, PlanReceipt } from "./types/plan-review.js";
 import { matchesPlanModel, PlanReceiptSchema, sharesSession } from "./types/plan-review.js";
 
-/** Every receipt the run accepted: the ledger the session rule reads. */
-export function observedReceipts(state: PipelineState): readonly PlanReceipt[] {
+/** Every receipt the run accepted, by invocation: the ledger the session rule reads. */
+export function observedReceipts(state: PipelineState): readonly PlanLedgerEntry[] {
   return state.model_receipts ?? [];
+}
+
+/**
+ * The receipt the ledger holds for `invocation_id` (its latest), when it
+ * names `route`; undefined otherwise, and always for a run without a ledger.
+ * Every receipt a planning run reads back is derived here, so a receipt the
+ * run did not accept cannot be read.
+ */
+export function ledgerReceipt(state: PipelineState, invocation_id: string, route: PlanModel): PlanReceipt | undefined {
+  const entry = observedReceipts(state).filter((candidate) => candidate.invocation_id === invocation_id).at(-1);
+  return entry && matchesPlanModel(entry, route)
+    ? { provider: entry.provider, model: entry.model, session_id: entry.session_id } : undefined;
+}
+
+/** The ledger with the receipts of one reply, by invocation, each kept once. */
+export function withReceipts(state: PipelineState, receipts: ReadonlyMap<string, PlanReceipt>): PipelineState {
+  const ledger = [...observedReceipts(state)];
+  for (const [invocation_id, receipt] of receipts) {
+    const entry = { invocation_id, ...receipt };
+    if (!ledger.some((kept) => isDeepStrictEqual(kept, entry))) ledger.push(entry);
+  }
+  return { ...state, model_receipts: ledger };
 }
 
 /** Judges answer under the reviewer, every other model action under the drafter, unless a handler routed it. */
@@ -48,14 +71,15 @@ function authorizedRoutes(batch: Batch, request: PlanningRequest): readonly Plan
 
 /**
  * Judge a planning run's reply to a model action against the action the
- * caller saved: the accepted receipt of each invocation, keyed by invocation,
- * or the cause of the refusal.
+ * caller saved, whose batch it answers (step() sets aside a reply to another
+ * batch): the accepted receipt of each invocation, keyed by invocation, or
+ * the cause of the refusal.
  */
 export function judgeReply(state: PipelineState, request: PlanningRequest, dispatched: NextAction | null | undefined,
   result: Extract<ActionResult, { kind: "subagent_batch_result" }>):
   { readonly receipts: ReadonlyMap<string, PlanReceipt> } | { readonly refused: RouteRefusal } {
   if (!dispatched) return { refused: "dispatch_missing" };
-  if (dispatched.kind !== "spawn_subagents" || dispatched.batch_id !== result.batch_id) return { refused: "dispatch_mismatch" };
+  if (dispatched.kind !== "spawn_subagents") return { refused: "dispatch_mismatch" };
   const allowed = authorizedRoutes(dispatched, request);
   if (dispatched.invocations.some(({ model, model_route }) => !model_route || model !== model_route.model ||
       !allowed.some((route) => matchesPlanModel(model_route, route)))) return { refused: "route_unauthorized" };
