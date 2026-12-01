@@ -39,7 +39,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { NextAction } from "@prd-gen/orchestration";
-import { drafter, makePlanningHost, panel, PLAN_STEP, PLANNING_START as START, reviewer, routeEnv } from "./fixtures/planning-host.js";
+import { drafter, makePlanningHost, panel, PLAN_STEP, PLANNING_START as START, PLANNING_VERDICT_CAP, reviewer, routeEnv } from "./fixtures/planning-host.js";
 
 const PLUGIN_ROOT = join(__dirname, "..", "..", "..", "..");
 const BUNDLE = join(PLUGIN_ROOT, "mcp-server", "index.js");
@@ -125,6 +125,7 @@ async function connect(env: Record<string, string> = {}): Promise<Producer> {
       PRD_GEN_SKILL_CONFIG: join(PLUGIN_ROOT, "packages", "skill", "skill-config.json"),
       PRD_GEN_PLAN_DRAFTER: routeEnv(drafter),
       PRD_GEN_PLAN_REVIEWER: routeEnv(reviewer),
+      PRD_GEN_PLAN_VERDICT_CAP: String(PLANNING_VERDICT_CAP),
       ...env,
     },
     stderr: "ignore",
@@ -212,6 +213,7 @@ describe("architect-os starts a reviewed planning run on the built bundle", () =
     ["no drafter", { PRD_GEN_PLAN_DRAFTER: "" }],
     ["a route of three parts", { PRD_GEN_PLAN_REVIEWER: "anthropic/claude/extra" }],
     ["one model for both roles", { PRD_GEN_PLAN_REVIEWER: routeEnv({ ...reviewer, model: drafter.model }) }],
+    ["no verdict cap", { PRD_GEN_PLAN_VERDICT_CAP: "" }],
   ])("refuses to start a planning run with %s configured", async (_name, env) => {
     const producer = await connect(env);
     await expect(producer.call("start_pipeline", START)).rejects.toThrow('"code":"plan_models_unavailable"');

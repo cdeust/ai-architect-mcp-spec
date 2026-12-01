@@ -106099,7 +106099,7 @@ function planningSizeError(kind) {
 }
 var planRefusals = {
   plan_external_codebase_unsupported: "A planning run connects Architect OS to Spec only: it takes no codebase_path.",
-  plan_models_unavailable: "Configure PRD_GEN_PLAN_DRAFTER and PRD_GEN_PLAN_REVIEWER (provider/model) with different models for plan drafting and review.",
+  plan_models_unavailable: "Configure PRD_GEN_PLAN_DRAFTER and PRD_GEN_PLAN_REVIEWER (provider/model) with different models for plan drafting and review, and PRD_GEN_PLAN_VERDICT_CAP (a positive whole number) for its self-check verdicts.",
   cortex_mode_unsupported: "A run with plan_step makes no Cortex call (cortex_enabled false); any other run calls Cortex (cortex_enabled true)."
 };
 function planRefusal(code2) {
@@ -106189,12 +106189,16 @@ function trustedPlanRoute(value) {
   const [provider, model, ...extra] = value.split("/");
   return extra.length === 0 ? { provider, model } : null;
 }
+function trustedVerdictCap(value) {
+  return /^[1-9][0-9]*$/.test(String(value)) ? Number(value) : null;
+}
 function configuredPlanRoutes(step2) {
   const panel = process.env.PRD_GEN_PLAN_PANEL_REVIEWER;
   const parsed = PlanningRequestSchema.safeParse({
     step: step2,
     drafter: trustedPlanRoute(process.env.PRD_GEN_PLAN_DRAFTER),
     reviewer: trustedPlanRoute(process.env.PRD_GEN_PLAN_REVIEWER),
+    verdict_cap: trustedVerdictCap(process.env.PRD_GEN_PLAN_VERDICT_CAP),
     ...panel !== void 0 ? { panel_reviewer: trustedPlanRoute(panel) } : {}
   });
   return parsed.success ? parsed.data : null;

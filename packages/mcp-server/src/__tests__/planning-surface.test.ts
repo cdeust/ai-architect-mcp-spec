@@ -13,7 +13,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { NextActionSchema, type PipelineState } from "@prd-gen/orchestration";
 import { registerPipelineTools } from "../pipeline-tools.js";
-import { drafter, makePlanningHost, panel, PLAN_STEP, PLANNING_ENV, PLANNING_START, reviewer, routeEnv } from "./fixtures/planning-host.js";
+import { drafter, makePlanningHost, panel, PLAN_STEP, PLANNING_ENV, PLANNING_START, PLANNING_VERDICT_CAP, reviewer, routeEnv } from "./fixtures/planning-host.js";
 
 let client: Client;
 
@@ -50,7 +50,7 @@ function configure(env: Record<string, string | undefined>) {
 const REFUSALS = {
   plan_external_codebase_unsupported: "A planning run connects Architect OS to Spec only: it takes no codebase_path.",
   plan_models_unavailable:
-    "Configure PRD_GEN_PLAN_DRAFTER and PRD_GEN_PLAN_REVIEWER (provider/model) with different models for plan drafting and review.",
+    "Configure PRD_GEN_PLAN_DRAFTER and PRD_GEN_PLAN_REVIEWER (provider/model) with different models for plan drafting and review, and PRD_GEN_PLAN_VERDICT_CAP (a positive whole number) for its self-check verdicts.",
   cortex_mode_unsupported: "A run with plan_step makes no Cortex call (cortex_enabled false); any other run calls Cortex (cortex_enabled true).",
 } as const;
 
@@ -97,7 +97,7 @@ describe("start_pipeline for a planning run", () => {
   ])("starts a run with %s", async (_name, change, planning) => {
     configure({});
     const { state } = await startedState({ ...PLANNING_START, ...change, cortex_enabled: undefined, ...change });
-    if (planning) expect(state.planning_request).toEqual({ step: PLAN_STEP, drafter, reviewer });
+    if (planning) expect(state.planning_request).toEqual({ step: PLAN_STEP, drafter, reviewer, verdict_cap: PLANNING_VERDICT_CAP });
     else expect(state.planning_request).toBeUndefined();
   });
 
@@ -119,6 +119,14 @@ describe("start_pipeline for a planning run", () => {
     ["one model for both roles", { PRD_GEN_PLAN_REVIEWER: routeEnv({ ...reviewer, model: drafter.model }) }],
     ["a panel route of three parts", { PRD_GEN_PLAN_PANEL_REVIEWER: "google/gemini-3-pro/extra" }],
     ["a panel under the reviewer's model", { PRD_GEN_PLAN_PANEL_REVIEWER: routeEnv({ ...panel, model: reviewer.model }) }],
+    ["no verdict cap", { PRD_GEN_PLAN_VERDICT_CAP: undefined }],
+    ["a verdict cap of zero", { PRD_GEN_PLAN_VERDICT_CAP: "0" }],
+    ["a verdict cap with a sign", { PRD_GEN_PLAN_VERDICT_CAP: "+30" }],
+    ["a verdict cap with a leading zero", { PRD_GEN_PLAN_VERDICT_CAP: "030" }],
+    ["a fractional verdict cap", { PRD_GEN_PLAN_VERDICT_CAP: "30.5" }],
+    ["a verdict cap with a space", { PRD_GEN_PLAN_VERDICT_CAP: " 30" }],
+    ["a verdict cap with a trailing space", { PRD_GEN_PLAN_VERDICT_CAP: "30 " }],
+    ["a verdict cap past the safe integers", { PRD_GEN_PLAN_VERDICT_CAP: "9007199254740992" }],
   ])("refuses a planning run with %s configured", async (_name, env) => {
     configure(env);
     await refused(PLANNING_START, "plan_models_unavailable");
@@ -127,7 +135,13 @@ describe("start_pipeline for a planning run", () => {
   it("takes the panel reviewer from the server's environment", async () => {
     configure({ PRD_GEN_PLAN_PANEL_REVIEWER: routeEnv(panel) });
     const { state } = await startedState(PLANNING_START);
-    expect(state.planning_request).toEqual({ step: PLAN_STEP, drafter, reviewer, panel_reviewer: panel });
+    expect(state.planning_request).toEqual({ step: PLAN_STEP, drafter, reviewer, panel_reviewer: panel, verdict_cap: PLANNING_VERDICT_CAP });
+  });
+
+  it("takes a verdict cap of any number of digits", async () => {
+    configure({ PRD_GEN_PLAN_VERDICT_CAP: "120" });
+    const { state } = await startedState(PLANNING_START);
+    expect(state.planning_request?.verdict_cap).toBe(120);
   });
 
   it("ignores routes for a run without plan_step", async () => {

@@ -14,8 +14,15 @@ export const panel = { provider: "google", model: "gemini-3-pro" } as const;
 export const routeEnv = ({ provider, model }: { provider: string; model: string }) => `${provider}/${model}`;
 export const PLAN_STEP = "delivery";
 
-/** The routes as architect-os gives them to the server (prd-gen.ts:93-98). */
-export const PLANNING_ENV = { PRD_GEN_PLAN_DRAFTER: routeEnv(drafter), PRD_GEN_PLAN_REVIEWER: routeEnv(reviewer) };
+/** The operator's verdict bound for the self-check of a planning run. */
+export const PLANNING_VERDICT_CAP = 30;
+
+/** The routes and the verdict bound as architect-os gives them to the server (prd-gen.ts). */
+export const PLANNING_ENV = {
+  PRD_GEN_PLAN_DRAFTER: routeEnv(drafter),
+  PRD_GEN_PLAN_REVIEWER: routeEnv(reviewer),
+  PRD_GEN_PLAN_VERDICT_CAP: String(PLANNING_VERDICT_CAP),
+};
 
 /** The start architect-os sends, Cortex off. */
 export const PLANNING_START = {

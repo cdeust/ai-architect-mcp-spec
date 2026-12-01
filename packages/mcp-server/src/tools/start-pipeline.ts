@@ -152,8 +152,15 @@ function trustedPlanRoute(value: string | undefined) {
   return extra.length === 0 ? { provider, model } : null;
 }
 
+/** The verdict bound from the server's environment, a positive whole number in decimal; null, which PlanningRequestSchema refuses, otherwise. */
+function trustedVerdictCap(value: string | undefined) {
+  // An unset variable reads as "undefined", which the pattern refuses.
+  return /^[1-9][0-9]*$/.test(String(value)) ? Number(value) : null;
+}
+
 /**
- * The planning request for `step` under the routes the operator configured
+ * The planning request for `step` under the routes and the verdict bound
+ * (PRD_GEN_PLAN_VERDICT_CAP) the operator configured
  * in the server's environment (never from the tool's caller); null when they
  * are missing, malformed or not independent (PlanningRequestSchema).
  */
@@ -163,6 +170,7 @@ function configuredPlanRoutes(step: string) {
     step,
     drafter: trustedPlanRoute(process.env.PRD_GEN_PLAN_DRAFTER),
     reviewer: trustedPlanRoute(process.env.PRD_GEN_PLAN_REVIEWER),
+    verdict_cap: trustedVerdictCap(process.env.PRD_GEN_PLAN_VERDICT_CAP),
     ...(panel !== undefined ? { panel_reviewer: trustedPlanRoute(panel) } : {}),
   });
   return parsed.success ? parsed.data : null;
