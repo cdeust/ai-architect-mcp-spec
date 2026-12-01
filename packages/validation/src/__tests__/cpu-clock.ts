@@ -1,6 +1,6 @@
 /**
  * The CPU clock of the growth exponents (growth.ts), chosen by its measured
- * step.
+ * step and printed once per perf file (growth.ts).
  *
  * Two clocks count the CPU time of the code that runs a case: the process's
  * (process.cpuUsage: every thread, the engine's collector and compiler threads
@@ -8,8 +8,8 @@
  * a tight loop until its value has changed 64 times (a count of changes, not a
  * time); its step is the median of the non-zero changes. The finer one is
  * used, the thread's on a tie. Where the finer step is coarser than
- * MIN_SAMPLE_MS / STEPS_PER_FLOOR, loading this module throws: no CPU clock is
- * fine enough, and the floor is not scaled to fit it.
+ * SAMPLE_TARGET_MS / STEPS_PER_SAMPLE, loading this module throws: no CPU
+ * clock is fine enough, and the target is not scaled to fit it.
  *
  * source: hosted run 46635309114 on #419 (2026-12-01): on the Linux runner the
  * thread clock stepped in whole milliseconds (readings of 0.000 and 0.996 to
@@ -18,17 +18,20 @@
  */
 
 /**
- * The shortest batch a growth exponent reads: under it the batch is refused
- * ("input too small to measure"), never clamped. With a clock step of at most
- * MIN_SAMPLE_MS / STEPS_PER_FLOOR, the error the step can put on an exponent
- * over sizes n/4 to 2n is at most log2((1 + 1/(8N)) / (1 − 1/N)) / 3 = 0.017
- * for N = 32, under a tenth of the 0.19 between the highest linear reading
- * measured and the ceiling of 1.4 (owner decision on #419).
+ * The CPU time a sample runs for at the least (growth.ts: a sample runs its
+ * case until the clock has advanced this much, and is the time per run).
  */
-export const MIN_SAMPLE_MS = 0.5;
+export const SAMPLE_TARGET_MS = 1;
 
-/** N: steps of the clock in MIN_SAMPLE_MS at the least. */
-export const STEPS_PER_FLOOR = 32;
+/**
+ * N: steps of the clock in SAMPLE_TARGET_MS at the least. With a step of at
+ * most SAMPLE_TARGET_MS / 32 (31 µs), a sample's reading is off by at most one
+ * step in 32, and an exponent over sizes n/4 to 2n by at most
+ * log2((1 + 1/32) / (1 − 1/32)) / 3 = 0.03, under a fifth of the 0.19 between
+ * the highest linear reading measured and the ceiling of 1.4 (owner decision
+ * on #419).
+ */
+export const STEPS_PER_SAMPLE = 32;
 
 /** Changes of a clock read to measure its step. */
 const CHANGES = 64;
@@ -65,7 +68,7 @@ const threadStep = stepOf(threadMillis);
 const useThread = threadStep <= processStep;
 const step = useThread ? threadStep : processStep;
 const micro = (ms: number): string => (ms * 1000).toFixed(1);
-if (step > MIN_SAMPLE_MS / STEPS_PER_FLOOR) {
+if (step > SAMPLE_TARGET_MS / STEPS_PER_SAMPLE) {
   throw new Error(`no CPU clock fine enough: process ${micro(processStep)} µs, thread ${micro(threadStep)} µs`);
 }
 
