@@ -160,6 +160,23 @@ class ReviewDictatesMergeTests(unittest.TestCase):
         # Trailing blank lines and spaces at line ends are not content.
         self.check([run()], [self.raw(f"Done.\n{link}  \nVerdict: approve \n\n")])
 
+    def test_the_finished_tracking_comment_counts_by_the_run_link_of_its_header(self):
+        # claude-code-action rewrites the comment when the review ends and drops the model's link line
+        # (PR #423, comment 7324370210); its own header names the run.
+        header = f"**Claude finished @cdeust's task in 1m 57s** —— [View job](https://github.com/{REPO}/actions/runs/100)"
+        self.check([run()], [self.raw(f"{header}\n\n---\n### Review\n- fine\n\nVerdict: approve")])
+        self.held([run()], [self.raw(f"{header}\n\nVerdict: block")], "verdict is block")
+        other = header.replace("/runs/100)", "/runs/999)")
+        self.held([run()], [self.raw(f"{other}\n\nVerdict: approve")], "has not posted a verdict")
+        for body in (
+            f"{header}\nVerdict: approve\n\nVerdict: approve",   # a second verdict
+            f"{header}\nVerdict: approve\ntrailing note",        # not the last line
+            f"note\n{header}\nVerdict: approve",                 # the header is not the first line
+            f"{header.replace('github.com/' + REPO, 'github.com/other/repo')}\nVerdict: approve",
+        ):
+            with self.subTest(body=body):
+                self.held([run()], [self.raw(body)], "has not posted a verdict")
+
     def test_merge_calls_the_review_gate_before_the_put(self):
         text = (ROOT / ".github/workflows/pipeline-post-merge.yml").read_text()
         body = text.split("def _merge_open_pr", 1)[1].split("def _confirm_pr_merge", 1)[
