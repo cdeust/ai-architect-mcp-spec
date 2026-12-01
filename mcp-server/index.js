@@ -54542,8 +54542,11 @@ function observedReceipts(state) {
   const parsed = LedgerSchema.safeParse(state.model_receipts);
   return parsed.success ? parsed.data : [];
 }
-function ledgerReceipt(state, invocation_id, route) {
-  const entry = observedReceipts(state).filter((candidate) => candidate.invocation_id === invocation_id).at(-1);
+function ledgerReceipt(state, invocation_id, route, answered) {
+  const entries = observedReceipts(state).filter((candidate) => candidate.invocation_id === invocation_id);
+  if (answered === "once" && entries.length !== 1)
+    return void 0;
+  const entry = entries.at(-1);
   return entry && matchesPlanModel(entry, route) ? { provider: entry.provider, model: entry.model, session_id: entry.session_id } : void 0;
 }
 function withReceipts(state, receipts) {
@@ -54574,6 +54577,9 @@ function authorizedRoutes(batch, request) {
 function judgeReply(state, request, dispatched, result) {
   if (!dispatched)
     return { refused: "dispatch_missing" };
+  if (state.model_receipts !== void 0 && !LedgerSchema.safeParse(state.model_receipts).success) {
+    return { refused: "ledger_malformed" };
+  }
   if (dispatched.kind !== "spawn_subagents")
     return { refused: "dispatch_mismatch" };
   const allowed = authorizedRoutes(dispatched, request);
@@ -54730,7 +54736,7 @@ function snapshot(state) {
   const digest = createHash("sha256").update(serialized).digest("hex");
   const planned = prdSections(state.sections);
   const types = new Set(planned.map((section) => section.section_type));
-  const complete = types.has("requirements") && types.has("acceptance_criteria") && planned.every((s) => s.status === "passed" && Boolean(s.content?.trim()) && (!plan || ledgerReceipt(state, SECTION_GENERATE_INV_PREFIX + s.section_type, plan.drafter) !== void 0));
+  const complete = types.has("requirements") && types.has("acceptance_criteria") && planned.every((s) => s.status === "passed" && Boolean(s.content?.trim()) && (!plan || ledgerReceipt(state, SECTION_GENERATE_INV_PREFIX + s.section_type, plan.drafter, "retried") !== void 0));
   return { sources, serialized, digest, complete };
 }
 var REVIEW_INSTRUCTIONS = [
@@ -54829,7 +54835,7 @@ function reviewSemanticCoverage(state, result, receipts) {
   return { state: { ...state, semantic_review: { digest: current.digest, axes } } };
 }
 function reviewedByRoute(state, digest, route) {
-  return ledgerReceipt(state, SCOPE_REVIEW_PREFIX + digest, route) !== void 0 && !sharesSession(observedReceipts(state));
+  return ledgerReceipt(state, SCOPE_REVIEW_PREFIX + digest, route, "once") !== void 0 && !sharesSession(observedReceipts(state));
 }
 function semanticReviewFindings(state) {
   if (!state.semantic_review_requested)
@@ -56517,15 +56523,15 @@ function reviewPlan(state, define2, result, dispatched, receipts) {
 }
 function recordPlanVerdict(state, define2, prior, plan, reply) {
   const parsed = PlanVerdictSchema.safeParse(reply?.value);
-  const drafter = ledgerReceipt(state, draftId(prior.input_sha256), state.planning_request.drafter);
+  const drafter = ledgerReceipt(state, draftId(prior.input_sha256), state.planning_request.drafter, "once");
   if (!reply || !parsed.success || parsed.data.plan_sha256 !== plan.plan_sha256 || !drafter || drafter.model === reply.receipt.model || parsed.data.findings.some(({ acceptance_id }) => !define2.acceptance.some(({ id }) => id === acceptance_id))) {
     return refuse2(state, prior, PLAN_REVIEW_REFUSED);
   }
   return reviewPlan(store(state, { ...prior, verdict: parsed.data }), define2, void 0, void 0);
 }
 function ledgerPlanReceipts(state, request, input_sha256, plan_sha256) {
-  const drafter = ledgerReceipt(state, draftId(input_sha256), request.drafter);
-  const reviewer = ledgerReceipt(state, reviewId(input_sha256, plan_sha256), request.reviewer);
+  const drafter = ledgerReceipt(state, draftId(input_sha256), request.drafter, "once");
+  const reviewer = ledgerReceipt(state, reviewId(input_sha256, plan_sha256), request.reviewer, "once");
   return drafter && reviewer && drafter.model !== reviewer.model && !sharesSession(observedReceipts(state)) ? { drafter, reviewer } : void 0;
 }
 var REVIEW_REQUIRED = {

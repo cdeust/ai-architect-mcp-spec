@@ -277,6 +277,16 @@ describe("attacks on the review evidence", () => {
     expect(readReviewedPlan(rekeyed, define, "delivery")).toHaveProperty("error.code", "plan_review_required");
   });
 
+  it("serves no plan once a replay added a second entry for the Plan draft or the Plan review", () => {
+    const finished = reviewed();
+    const ledger = finished.state.model_receipts!;
+    for (const pick of [isReview, isDraft]) {
+      const second = { ...ledger.find(pick)!, session_id: "later" };
+      expect(readReviewedPlan({ ...finished.state, model_receipts: [...ledger, second] }, define, "delivery"))
+        .toHaveProperty("error.code", "plan_review_required");
+    }
+  });
+
   it("serves no plan from a ledger that does not parse", () => {
     const finished = reviewed();
     for (const change of [{ session_id: " " }, { session_id: "" }, { account: "x" }, { model: "Not A Model" }]) {

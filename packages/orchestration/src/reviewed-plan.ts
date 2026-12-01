@@ -187,7 +187,7 @@ export function reviewPlan(state: PipelineState, define: DefineHandoffV1, result
 function recordPlanVerdict(state: PipelineState, define: DefineHandoffV1, prior: PlanState, plan: BoundPlan,
   reply: { value: unknown; receipt: PlanReceipt } | undefined): PlanReviewStep {
   const parsed = PlanVerdictSchema.safeParse(reply?.value);
-  const drafter = ledgerReceipt(state, draftId(prior.input_sha256), state.planning_request!.drafter);
+  const drafter = ledgerReceipt(state, draftId(prior.input_sha256), state.planning_request!.drafter, "once");
   if (!reply || !parsed.success || parsed.data.plan_sha256 !== plan.plan_sha256 ||
       !drafter || drafter.model === reply.receipt.model ||
       parsed.data.findings.some(({ acceptance_id }) => !define.acceptance.some(({ id }) => id === acceptance_id))) {
@@ -200,14 +200,15 @@ function recordPlanVerdict(state: PipelineState, define: DefineHandoffV1, prior:
  * The Plan's receipts, derived from the run's ledger as observedReceipts
  * parses it (the host hands the state back, so a ledger that does not parse
  * serves nothing): the draft's and the review's of `plan_sha256` for these
- * inputs, each on its configured route, under two models, and no session of
+ * inputs, each the only entry of its invocation (each is read once, so a
+ * second entry is a replay), each on its configured route, under two models, and no session of
  * the ledger serving two models (so the two Plan sessions differ); undefined
  * otherwise, and always without a ledger.
  */
 function ledgerPlanReceipts(state: PipelineState, request: PlanningRequest, input_sha256: string, plan_sha256: string):
   { drafter: PlanReceipt; reviewer: PlanReceipt } | undefined {
-  const drafter = ledgerReceipt(state, draftId(input_sha256), request.drafter);
-  const reviewer = ledgerReceipt(state, reviewId(input_sha256, plan_sha256), request.reviewer);
+  const drafter = ledgerReceipt(state, draftId(input_sha256), request.drafter, "once");
+  const reviewer = ledgerReceipt(state, reviewId(input_sha256, plan_sha256), request.reviewer, "once");
   return drafter && reviewer && drafter.model !== reviewer.model && !sharesSession(observedReceipts(state))
     ? { drafter, reviewer } : undefined;
 }

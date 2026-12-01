@@ -31,13 +31,20 @@ export function observedReceipts(state: PipelineState): readonly PlanLedgerEntry
 }
 
 /**
- * The receipt the ledger holds for `invocation_id` (its latest), when it
- * names `route`; undefined otherwise, and always for a run without a ledger.
- * Every receipt a planning run reads back is derived here, so a receipt the
- * run did not accept cannot be read.
+ * The receipt the ledger holds for `invocation_id`, when it names `route`;
+ * undefined otherwise, and always for a run without a ledger. `answered`
+ * says how the invocation is read: "retried" (a section draft, answered
+ * again on each attempt) takes the latest entry; "once" (the Plan draft, the
+ * Plan review, the scope review of one digest, each settled by its first
+ * reply) takes the only entry, and none when a replay added another. Every
+ * receipt a planning run reads back is derived here, so a receipt the run
+ * did not accept cannot be read.
  */
-export function ledgerReceipt(state: PipelineState, invocation_id: string, route: PlanModel): PlanReceipt | undefined {
-  const entry = observedReceipts(state).filter((candidate) => candidate.invocation_id === invocation_id).at(-1);
+export function ledgerReceipt(state: PipelineState, invocation_id: string, route: PlanModel,
+  answered: "retried" | "once"): PlanReceipt | undefined {
+  const entries = observedReceipts(state).filter((candidate) => candidate.invocation_id === invocation_id);
+  if (answered === "once" && entries.length !== 1) return undefined;
+  const entry = entries.at(-1);
   return entry && matchesPlanModel(entry, route)
     ? { provider: entry.provider, model: entry.model, session_id: entry.session_id } : undefined;
 }
@@ -72,7 +79,7 @@ export function routePlanAction(action: NextAction, request: PlanningRequest): N
 /** Why a planning run refuses a reply. */
 export type RouteRefusal =
   | "dispatch_missing" | "dispatch_mismatch" | "route_unauthorized" | "reply_count" | "reply_error"
-  | "receipt_missing" | "receipt_malformed" | "route_mismatch" | "session_shared";
+  | "receipt_missing" | "receipt_malformed" | "route_mismatch" | "session_shared" | "ledger_malformed";
 
 type Batch = Extract<NextAction, { kind: "spawn_subagents" }>;
 
@@ -92,6 +99,10 @@ export function judgeReply(state: PipelineState, request: PlanningRequest, dispa
   result: Extract<ActionResult, { kind: "subagent_batch_result" }>):
   { readonly receipts: ReadonlyMap<string, PlanReceipt> } | { readonly refused: RouteRefusal } {
   if (!dispatched) return { refused: "dispatch_missing" };
+  // A ledger handed back that does not parse cannot be extended: the run stops rather than start it again.
+  if (state.model_receipts !== undefined && !LedgerSchema.safeParse(state.model_receipts).success) {
+    return { refused: "ledger_malformed" };
+  }
   if (dispatched.kind !== "spawn_subagents") return { refused: "dispatch_mismatch" };
   const allowed = authorizedRoutes(dispatched, request);
   if (dispatched.invocations.some(({ model, model_route }) => !model_route || model !== model_route.model ||

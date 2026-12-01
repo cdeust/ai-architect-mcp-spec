@@ -410,6 +410,10 @@ describe("scope and edge-case evidence", () => {
       expect(semanticReviewFindings(reviewed)).toEqual([]);
       const edit = (change?: object): PipelineState => ({ ...reviewed, model_receipts: reviewed.model_receipts!.flatMap(entry =>
         !isScope(entry) ? [entry] : change ? [{ ...entry, ...change }] : []) });
+      // A replay of the scope review, which is read once per digest, adds a second entry: nothing is served.
+      const scope = reviewed.model_receipts!.find(isScope)!;
+      expect(semanticReviewFindings({ ...reviewed, model_receipts: [...reviewed.model_receipts!, { ...scope, session_id: "later" }] }))
+        .toHaveLength(1);
       for (const tampered of [
         edit(), edit({ ...drafter }), edit({ session_id: draftReceipt.session_id }),
         { ...reviewed, model_receipts: undefined }, { ...reviewed, model_receipts: [] },

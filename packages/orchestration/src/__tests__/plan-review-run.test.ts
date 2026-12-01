@@ -203,6 +203,30 @@ describe("the automatic Define gate of a planning run", () => {
       { invocation_id: review.batch_id, ...served(reviewer, "session-fresh") }]);
   });
 
+  it.each([["clear", "clear"], ["blocked", "blocked"]])("serves no plan after a replay of the review reply carrying a %s verdict", (_, status) => {
+    const { reviewing, review } = toReview();
+    const plan_sha256 = JSON.parse(review.invocations[0]!.prompt.split("\n\n")[1]!).plan.plan_sha256;
+    const settled = step({ state: reviewing.state, result: reply(review, { plan_sha256, status: "clear", findings: [] }, judged), dispatched: review });
+    const findings = status === "clear" ? [] : [{ acceptance_id: "AC-001", detail: "Blocked." }];
+    // The host sends the review reply again, in another session, with the old review action as the saved dispatch.
+    const replayed = step({ state: settled.state, result: reply(review, { plan_sha256, status, findings }, served(reviewer, "later")), dispatched: review });
+    expect(replayed.state.planning?.verdict).toEqual({ plan_sha256, status: "clear", findings: [] });
+    const { done } = complete(replayed.state);
+    const define = readDefineHandoff(done.state, done.action);
+    if (!("handoff" in define)) throw new Error("Expected the Define");
+    expect(readReviewedPlan(done.state, define.handoff, "delivery")).toHaveProperty("error.code", "plan_review_required");
+    // Without the replay the same run is served.
+    const control = complete(settled.state).done;
+    expect(readReviewedPlan(control.state, define.handoff, "delivery")).toHaveProperty("reviewed_plan");
+  });
+
+  it("stops the run on a reply when the ledger handed back does not parse", () => {
+    const { draft, drafting } = toReview();
+    const broken = { ...drafting.state, model_receipts: [...drafting.state.model_receipts!, { invocation_id: "x", ...drafted, session_id: " " }] };
+    expect(step({ state: broken as PipelineState, result: reply(draft, proposal, drafted), dispatched: draft }).action)
+      .toEqual(failedWith("ledger_malformed", "implementation_gate"));
+  });
+
   it("judges no reply in a run without a planning request", () => {
     const { draft, drafting } = toReview();
     const legacy = { ...drafting.state, planning_request: undefined };
@@ -445,14 +469,16 @@ describe("a whole planning run", () => {
     const answer = (current: PipelineState, session_id: string) => withReceipts(current, new Map([[id, served(drafter, session_id)]]));
     const aba = answer(answer(answer(state, "A"), "B"), "A");
     expect(observedReceipts(aba)).toEqual([{ invocation_id: id, ...served(drafter, "B") }, { invocation_id: id, ...served(drafter, "A") }]);
-    expect(ledgerReceipt(aba, id, drafter)).toEqual(served(drafter, "A"));
+    expect(ledgerReceipt(aba, id, drafter, "retried")).toEqual(served(drafter, "A"));
+    // An invocation read once serves no receipt once it has two entries, and its only one otherwise.
+    expect(ledgerReceipt(aba, id, drafter, "once")).toBeUndefined();
+    expect(ledgerReceipt(answer(state, "A"), id, drafter, "once")).toEqual(served(drafter, "A"));
   });
 
-  it("judges a reply against no entry of a ledger that does not parse", () => {
+  it("reads no entry of a ledger that does not parse", () => {
     const broken = { ...newPipelineState({ run_id, feature_description: "x", planning_request }),
       model_receipts: [{ invocation_id: "a", ...drafted, session_id: " " }] } as PipelineState;
     expect(observedReceipts(broken)).toEqual([]);
-    expect(withReceipts(broken, new Map([["b", judged]])).model_receipts).toEqual([{ invocation_id: "b", ...judged }]);
   });
 
   it("starts a planning run with an empty ledger", () => {
