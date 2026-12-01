@@ -4,7 +4,7 @@
  *
  * Two clocks count the CPU time of the code that runs a case: the process's
  * (process.cpuUsage: every thread, the engine's collector and compiler threads
- * included) and this thread's (process.threadCpuUsage). Each is read at load in
+ * included) and this thread's (process.threadCpuUsage, when available). Each is read at load in
  * a tight loop until its value has changed 64 times (a count of changes, not a
  * time); its step is the median of the non-zero changes. The finer one is
  * used, the thread's on a tie. Where the finer step is coarser than
@@ -64,12 +64,13 @@ export function stepOf(read: Reader): number {
 }
 
 const processStep = stepOf(processMillis);
-const threadStep = stepOf(threadMillis);
-const useThread = threadStep <= processStep;
+const threadStep = typeof process.threadCpuUsage === "function" ? stepOf(threadMillis) : undefined;
+const useThread = threadStep !== undefined && threadStep <= processStep;
 const step = useThread ? threadStep : processStep;
 const micro = (ms: number): string => (ms * 1000).toFixed(1);
+const threadReading = threadStep === undefined ? "unavailable" : `${micro(threadStep)} µs`;
 if (step > SAMPLE_TARGET_MS / STEPS_PER_SAMPLE) {
-  throw new Error(`no CPU clock fine enough: process ${micro(processStep)} µs, thread ${micro(threadStep)} µs`);
+  throw new Error(`no CPU clock fine enough: process ${micro(processStep)} µs, thread ${threadReading}`);
 }
 
 /** The chosen clock: its name, its step in ms. */
@@ -77,7 +78,7 @@ export const CLOCK = { name: useThread ? "thread" : "process", stepMs: step } as
 
 /** The line a perf file prints once: the clock, its step and both measured steps, and where it runs. */
 export const CLOCK_LINE =
-  `cpu clock: ${CLOCK.name}, step ${micro(step)} µs (process ${micro(processStep)} µs, thread ${micro(threadStep)} µs), ` +
+  `cpu clock: ${CLOCK.name}, step ${micro(step)} µs (process ${micro(processStep)} µs, thread ${threadReading}), ` +
   `${process.platform} ${process.arch}, node ${process.version}`;
 
 /** CPU time read on the chosen clock, in milliseconds. */
