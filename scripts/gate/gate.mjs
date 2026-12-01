@@ -542,7 +542,7 @@ function revisions(git, config) {
       try {
         return git(["show", `${revision}:${path}`]);
       } catch {
-        return null;
+        return ""; // not in that revision
       }
     };
     return { config: read("delivery-gate.json"), lock: read("pnpm-lock.yaml"), workspace: read("pnpm-workspace.yaml") };

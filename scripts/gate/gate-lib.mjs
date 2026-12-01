@@ -1059,16 +1059,17 @@ function reportedFiles(text, lane) {
 /**
  * postcondition: the entries of `name` in a pnpm lockfile (v9): each key of a
  *                top-level section (`packages:`, `snapshots:`) that is
- *                `name@…`, with the lines below it, blank lines left out, in
- *                order; "" when there is none or no lockfile (null).
+ *                `name@…` or `'name@…`, with the lines indented below it, in
+ *                order; a blank line ends an entry. "" when there is none.
  */
 export function lockEntries(lock, name) {
-  const key = (line) => line.replace(/^ {2}'?/, "").startsWith(`${name}@`);
   const out = [];
   let inside = false;
-  for (const line of (lock ?? "").split("\n")) {
-    if (line.trim() === "") continue;
-    if (!line.startsWith("    ")) inside = line.startsWith("  ") && key(line);
+  for (const line of lock.split("\n")) {
+    if (!line.startsWith("    ")) {
+      const key = line.slice(2);
+      inside = line.startsWith("  ") && (key.startsWith(`${name}@`) || key.startsWith(`'${name}@`));
+    }
     if (inside) out.push(line);
   }
   return out.join("\n");
@@ -1076,36 +1077,36 @@ export function lockEntries(lock, name) {
 
 /**
  * postcondition: the names of `onlyBuiltDependencies` in the text of a
- *                pnpm-workspace.yaml, in order (the block list under the
- *                top-level key, comments left out); [] when there is none.
+ *                pnpm-workspace.yaml, in order: the items of the block list
+ *                under that top-level key, each `- name`, quoted or not, with
+ *                a comment after it or not. [] when there is none.
  */
 export function onlyBuiltDependencies(workspace) {
   const names = [];
   let inside = false;
-  for (const line of (workspace ?? "").split("\n")) {
-    if (/^\S/.test(line)) inside = /^onlyBuiltDependencies:\s*$/.test(line);
-    else if (inside) {
-      const item = /^\s+-\s+['"]?([^'"\s#]+)['"]?\s*(?:#.*)?$/.exec(line);
-      if (item) names.push(item[1]);
-    }
+  for (const line of workspace.split("\n")) {
+    if (!/^\s/.test(line)) inside = /^onlyBuiltDependencies:\s*$/.test(line);
+    const item = inside ? /^\s+-\s+(['"]?)([^'"\s#]+)\1\s*(?:#.*)?$/.exec(line) : null;
+    if (item) names.push(item[2]);
   }
   return names;
 }
 
-/** true when the text of a delivery-gate.json has a `hosted` object. */
-function declaresHosted(text) {
+/** null when the text of a delivery-gate.json has a `hosted` object; else why not, in words. */
+function hostedLoss(text) {
+  let hosted;
   try {
-    const hosted = JSON.parse(text)?.hosted;
-    return hosted !== null && typeof hosted === "object" && !Array.isArray(hosted);
+    hosted = JSON.parse(text)?.hosted;
   } catch {
-    return false;
+    return "its delivery-gate.json is missing or not JSON";
   }
+  return hosted !== null && typeof hosted === "object" && !Array.isArray(hosted) ? null : "it removes the hosted lanes of delivery-gate.json";
 }
 
 /**
  * precondition:  `base` and `head` are { config, lock, workspace }: the texts
  *                of delivery-gate.json, pnpm-lock.yaml and pnpm-workspace.yaml
- *                at the base and at the commit that is judged (null when the
+ *                at the base and at the commit that is judged ("" when the
  *                file is not there).
  * postcondition: why the head may not be judged by this gate, in words; none
  *                when it may. The install of a job runs outside the sandbox,
@@ -1119,9 +1120,8 @@ function declaresHosted(text) {
  */
 export function headRefusals(base, head) {
   const reasons = [];
-  if (declaresHosted(base.config) && !declaresHosted(head.config)) {
-    reasons.push("it removes the hosted lanes of delivery-gate.json");
-  }
+  const lost = hostedLoss(head.config);
+  if (hostedLoss(base.config) === null && lost !== null) reasons.push(lost);
   const built = onlyBuiltDependencies(base.workspace);
   if (JSON.stringify(onlyBuiltDependencies(head.workspace)) !== JSON.stringify(built)) {
     reasons.push("it changes onlyBuiltDependencies of pnpm-workspace.yaml");

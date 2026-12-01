@@ -2420,6 +2420,7 @@ describe("mutationIgnores", () => {
 
 describe("lockEntries", () => {
   const lock = [
+    "    stray: before any key",
     "lockfileVersion: '9.0'",
     "",
     "importers:",
@@ -2439,85 +2440,113 @@ describe("lockEntries", () => {
     "",
     "  bindings@1.5.0:",
     "    resolution: {integrity: sha512-X}",
+    "xxbetter-sqlite3@0.0.0:",
+    "    not: an entry",
     "",
     "snapshots:",
     "",
-    "  better-sqlite3@12.11.1:",
+    "  'better-sqlite3@12.11.1':",
     "    dependencies:",
     "      bindings: 1.5.0",
-    "",
-    "  'better-sqlite3-extra@1.0.0':",
+    "  better-sqlite3-extra@1.0.0:",
     "    resolution: {integrity: sha512-E}",
   ].join("\n");
 
-  it("gives the keys of the name in each section with the lines below them, and nothing of another package", () => {
+  it("gives the keys of the name in each section, quoted or not, with the lines below them, and nothing of another package", () => {
     expect(lockEntries(lock, "better-sqlite3")).toBe(
       [
         "  better-sqlite3@12.11.1:",
         "    resolution: {integrity: sha512-B}",
         "    engines: {node: 20.x}",
-        "  better-sqlite3@12.11.1:",
+        "  'better-sqlite3@12.11.1':",
         "    dependencies:",
         "      bindings: 1.5.0",
       ].join("\n"),
     );
     expect(lockEntries(lock, "@types/better-sqlite3")).toBe("  '@types/better-sqlite3@7.6.13':\n    resolution: {integrity: sha512-T}");
     expect(lockEntries(lock, "absent")).toBe("");
-    expect(lockEntries(null, "better-sqlite3")).toBe("");
+    expect(lockEntries("", "better-sqlite3")).toBe("");
   });
 });
 
 describe("onlyBuiltDependencies", () => {
   it("reads the block list under the top-level key, comments and quotes left out", () => {
     const workspace = [
-      "# onlyBuiltDependencies: not this",
+      "  - indented before any key",
+      "# onlyBuiltDependencies:",
+      "x-onlyBuiltDependencies:",
+      "  - not-this",
       "packages:",
       '  - "packages/*"',
       "",
-      "onlyBuiltDependencies:",
+      "onlyBuiltDependencies:  ",
       "  - better-sqlite3",
-      "  - 'esbuild' # its binary",
+      "  -   'esbuild' # its binary",
+      '  - "sharp"',
+      "  - 'half\"",
+      "  - two words",
+      "  word - inner",
       "  # - commented",
+      "  -nospace",
       "",
       "auditConfig:",
       "  - not-this",
+      "onlyBuiltDependencies: [flow]",
+      "  - not-this-either",
     ].join("\n");
-    expect(onlyBuiltDependencies(workspace)).toEqual(["better-sqlite3", "esbuild"]);
+    expect(onlyBuiltDependencies(workspace)).toEqual(["better-sqlite3", "esbuild", "sharp"]);
     expect(onlyBuiltDependencies("packages:\n  - a\n")).toEqual([]);
-    expect(onlyBuiltDependencies(null)).toEqual([]);
+    expect(onlyBuiltDependencies("")).toEqual([]);
     expect(onlyBuiltDependencies(readFileSync(join(ROOT, "pnpm-workspace.yaml"), "utf8"))).toEqual(["better-sqlite3"]);
   });
 });
 
 describe("headRefusals", () => {
-  const workspace = "onlyBuiltDependencies:\n  - better-sqlite3\n";
-  const lock = "packages:\n\n  better-sqlite3@12.11.1:\n    resolution: {integrity: sha512-B}\n";
+  const workspace = "onlyBuiltDependencies:\n  - better-sqlite3\n  - esbuild\n";
+  const lock = [
+    "packages:",
+    "",
+    "  better-sqlite3@12.11.1:",
+    "    resolution: {integrity: sha512-B}",
+    "",
+    "  esbuild@0.28.2:",
+    "    resolution: {integrity: sha512-E}",
+    "",
+  ].join("\n");
   const config = JSON.stringify({ hosted: { maxLanes: 1 } });
   const base = { config, lock, workspace };
 
   it("lets a head through that keeps the hosted lanes, the list of builds and their lockfile entries", () => {
     expect(headRefusals(base, { ...base, lock: lock + "\n  other@1.0.0:\n    resolution: {integrity: sha512-O}\n" })).toEqual([]);
-    // A base with no hosted lanes asks nothing of the head (the pull request that brings them).
-    expect(headRefusals({ ...base, config: "{}" }, { ...base, config: "{}" })).toEqual([]);
-  });
-
-  it("refuses a head that removes the hosted lanes, whatever else it keeps", () => {
-    for (const headConfig of ["{}", JSON.stringify({ hosted: null }), JSON.stringify({ hosted: [] }), "not json", null]) {
-      expect(headRefusals(base, { ...base, config: headConfig }), String(headConfig)).toEqual(["it removes the hosted lanes of delivery-gate.json"]);
+    // A base with no hosted lanes, or none readable, asks nothing of the head (the pull request that brings them).
+    for (const baseConfig of ["{}", "", "null", "[1]"]) {
+      expect(headRefusals({ ...base, config: baseConfig }, { ...base, config: "{}" }), baseConfig).toEqual([]);
     }
   });
 
-  it("refuses a head that changes the list of builds or the lockfile entry of one of them", () => {
-    expect(headRefusals(base, { ...base, workspace: "onlyBuiltDependencies:\n  - better-sqlite3\n  - esbuild\n" })).toEqual([
+  it("refuses a head that removes the hosted lanes, or whose configuration cannot be read", () => {
+    for (const headConfig of ["{}", JSON.stringify({ hosted: null }), JSON.stringify({ hosted: [] }), JSON.stringify({ hosted: 1 }), "null"]) {
+      expect(headRefusals(base, { ...base, config: headConfig }), headConfig).toEqual(["it removes the hosted lanes of delivery-gate.json"]);
+    }
+    for (const headConfig of ["not json", ""]) {
+      expect(headRefusals(base, { ...base, config: headConfig }), headConfig).toEqual(["its delivery-gate.json is missing or not JSON"]);
+    }
+  });
+
+  it("refuses a head that changes the list of builds or the lockfile entries of one of them, naming each", () => {
+    expect(headRefusals(base, { ...base, workspace: "onlyBuiltDependencies:\n  - better-sqlite3\n" })).toEqual([
       "it changes onlyBuiltDependencies of pnpm-workspace.yaml",
     ]);
     expect(headRefusals(base, { ...base, lock: lock.replace("sha512-B", "sha512-C") })).toEqual([
       "it changes the lockfile entries of better-sqlite3, whose build runs",
     ]);
-    expect(headRefusals(base, { config: "{}", lock: null, workspace: null })).toEqual([
+    expect(headRefusals(base, { ...base, lock: lock.replace("sha512-B", "sha512-C").replace("sha512-E", "sha512-F") })).toEqual([
+      "it changes the lockfile entries of better-sqlite3, esbuild, whose build runs",
+    ]);
+    expect(headRefusals(base, { config: "{}", lock: "", workspace: "" })).toEqual([
       "it removes the hosted lanes of delivery-gate.json",
       "it changes onlyBuiltDependencies of pnpm-workspace.yaml",
-      "it changes the lockfile entries of better-sqlite3, whose build runs",
+      "it changes the lockfile entries of better-sqlite3, esbuild, whose build runs",
     ]);
   });
 });
