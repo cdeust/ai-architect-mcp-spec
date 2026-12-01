@@ -110,14 +110,16 @@ const withRuntime = typeof process.threadCpuUsage === "function" ? await load() 
 vi.resetModules();
 /**
  * A step the module measured: a positive whole number of microseconds, which is what process.cpuUsage and
- * process.threadCpuUsage count in. A step in the wrong unit (/ 1000) is not. The step is not compared with the same
- * clock measured again: a clock that ticks irregularly (the Linux thread clock, hosted run of #422: 0.223 ms at the
- * module's load, 0.977 ms just after) gives medians that differ by more than any fixed factor.
+ * process.threadCpuUsage count in. A step under 1 ms in the wrong unit (/ 1000) is not. The step is not compared with
+ * the same clock measured again: the Linux thread clock gave medians of 0.223 ms at the module's load and 0.977 ms
+ * just after (hosted unit job on #422, Pipeline run 46728895132), and 0.119 ms against 1 ms on #420 (job 142935758728).
  */
 function expectWholeMicroseconds(step: number) {
-  const micros = step * 1000;
+  // A step is the difference of two readings in ms (300.001 - 300 = 0.0009999999999763531): rounded to whole µs
+  // first, then compared with the step.
+  const micros = Math.round(step * 1000);
   expect(micros, `${step} ms`).toBeGreaterThanOrEqual(1);
-  expect(Math.abs(micros - Math.round(micros)), `${step} ms`).toBeLessThan(1e-6);
+  expect(Math.abs(step * 1000 - micros), `${step} ms`).toBeLessThan(1e-6);
 }
 
 /** The module is the perf clock of the steps it measured. */
