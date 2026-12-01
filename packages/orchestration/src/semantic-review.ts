@@ -4,8 +4,8 @@ import { isNormativeDefineQuote } from "@prd-gen/validation";
 import { documentSections, prdSections } from "./section-plan.js";
 import { MAX_RESPONSE_CHARS } from "./types/state/bounded-io.js";
 import { SemanticReviewAxesSchema, SemanticReviewAxisNameSchema } from "./types/state/verification-plan.js";
-import { servedReceipt, sharesSession } from "./types/plan-review.js";
-import { acceptedReceipt, observedReceipts } from "./plan-routing.js";
+import { matchesPlanModel, servedReceipt, sharesSession, type PlanModel, type PlanReceipt } from "./types/plan-review.js";
+import { observedReceipts } from "./plan-routing.js";
 import type { ActionResult, NextAction } from "./types/actions.js";
 import type { PipelineState } from "./types/state.js";
 import { resolveVerifyBudget } from "./handlers/self-check-verify-budget.js";
@@ -129,7 +129,13 @@ function parseAxes(raw: string | undefined, sources: readonly ReviewSource[]) {
   return parsed.data;
 }
 
-export function reviewSemanticCoverage(state: PipelineState, result: ActionResult | undefined) {
+/**
+ * `receipts` are those step() accepted for the reply, by invocation, in a
+ * planning run; a planning run reads axes only when the reviewing route (not
+ * the panel reviewer) answered.
+ */
+export function reviewSemanticCoverage(state: PipelineState, result: ActionResult | undefined,
+  receipts?: ReadonlyMap<string, PlanReceipt>) {
   if (!state.semantic_review_requested) return { state };
   const current = snapshot(state);
   if (!current.complete) return { state: { ...state, semantic_review: { digest: current.digest } } };
@@ -144,12 +150,18 @@ export function reviewSemanticCoverage(state: PipelineState, result: ActionResul
   if (result?.kind !== "subagent_batch_result" ||
       result.batch_id !== action.batch_id) return { state, action };
   const reply = result.responses.length === 1 ? result.responses[0]! : undefined;
-  // A planning run reads only axes that the configured reviewing route answered, in a session of its own.
   const route = state.planning_request?.reviewer;
-  const receipt = route && reply && acceptedReceipt(state, reply.model_receipt, route);
-  const axes = reply?.invocation_id === action.batch_id && !reply.error && (!route || receipt)
+  const receipt = reply && receipts?.get(reply.invocation_id);
+  const axes = reply?.invocation_id === action.batch_id && !reply.error &&
+    (!route || (receipt !== undefined && matchesPlanModel(receipt, route)))
     ? parseAxes(reply.raw_text, current.sources) : undefined;
   return { state: { ...state, semantic_review: { digest: current.digest, axes, ...(axes && receipt ? { reviewer: receipt } : {}) } } };
+}
+
+/** The saved reviewer, read again: on the reviewing route, in a session no receipt of the run saw under another model. */
+function savedReviewer(state: PipelineState, saved: unknown, route: PlanModel): boolean {
+  const receipt = servedReceipt(saved, route);
+  return receipt !== undefined && !sharesSession([...observedReceipts(state), receipt]);
 }
 
 export function semanticReviewFindings(state: PipelineState): readonly { message: string }[] {
@@ -158,7 +170,7 @@ export function semanticReviewFindings(state: PipelineState): readonly { message
   const current = snapshot(state);
   const reviewer = state.planning_request?.reviewer;
   if (!result?.axes || !current.complete || result.digest !== current.digest ||
-      (reviewer && (!servedReceipt(result.reviewer, reviewer) || sharesSession(observedReceipts(state))))) {
+      (reviewer && !savedReviewer(state, result.reviewer, reviewer))) {
     return [{ message: "semantic_review: current, complete scope and edge-case evidence is required" }];
   }
   const axes = result.axes;

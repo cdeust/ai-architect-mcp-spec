@@ -59,9 +59,10 @@ import {
 } from "./self-check-verdicts.js";
 
 import {
-  buildVerifyAction, dispatchVerify, missingPanelRoute, planPanelBudget, VERIFY_BATCH_ID,
+  dispatchVerify, judgeRoutes, missingPanelRoute, planPanelBudget, VERIFY_BATCH_ID,
 } from "./self-check-dispatch.js";
-import { refuseRoute, routeReceipts } from "../plan-routing.js";
+import { refuseRoute } from "../plan-routing.js";
+import { matchesPlanModel, type PlanModel, type PlanReceipt } from "../types/plan-review.js";
 
 /**
  * postcondition: the sections whose claims self-check judges — every section
@@ -315,6 +316,7 @@ function handleSelfCheckPhaseA(
 function handleSelfCheckPhaseB(
   state: PipelineState,
   result: Extract<ActionResult, { kind: "subagent_batch_result" }>,
+  receipts: ReadonlyMap<string, PlanReceipt> | undefined,
 ) {
   const sections = gatherSections(state);
   // Recomputed (not persisted in the snapshot) — pure function of
@@ -326,12 +328,14 @@ function handleSelfCheckPhaseB(
   if (!snapshot || snapshot.batch_id !== VERIFY_BATCH_ID) {
     return finalize(state, computeMechanicalVerdicts(sections), totalSubjectiveClaims);
   }
-  // A planning run reads judge replies only from the routes Phase A dispatched,
-  // whether or not the caller kept that action; an unrouted panel is not judged (plan-routing.ts).
-  const dispatched = rederiveRequests(state, snapshot);
-  const receipts = routeReceipts(state, buildVerifyAction(dispatched.rederived, dispatched.config, state.planning_request), result);
-  if (receipts === "refused") return refuseRoute(state);
-  const verdicts = parseVerdictsFromSnapshot(snapshot, state, result);
+  const derived = rederiveRequests(state, snapshot);
+  // A planning run reads judge replies only from the exact route Phase A gave
+  // each invocation (step() checked the role against the saved action).
+  const routing = state.planning_request;
+  if (routing && !answeredOnRoutes(judgeRoutes(derived.rederived, derived.config, routing), receipts)) {
+    return refuseRoute(state, "route_mismatch");
+  }
+  const verdicts = parseVerdictsFromSnapshot(snapshot, derived, result);
   // Mechanical-tier claims (claim-tier.ts) were excluded from the dispatched
   // panel entirely (Phase A) — recompute their rule-tier verdicts here (pure
   // function of state.sections, unchanged since Phase A) so they're present
@@ -344,10 +348,7 @@ function handleSelfCheckPhaseB(
   // diagnostic was buried inside synthetic INCONCLUSIVE JudgeVerdict objects
   // that consensus() does not propagate to the typed `done.verification`
   // surface (cross-audit MED-19, Phase 3+4 follow-up, 2026-04).
-  // A planning run keeps the judges' receipts, added to any earlier panel's: a later reply may not reuse
-  // their sessions under another model.
-  let stateAfter: PipelineState = { ...state, verification_plan: null,
-    ...(receipts.length > 0 ? { judge_receipts: [...(state.judge_receipts ?? []), ...receipts] } : {}) };
+  let stateAfter: PipelineState = { ...state, verification_plan: null };
   const mismatchSeen = new Set<string>();
   for (const v of verdicts) {
     for (const caveat of v.caveats) {
@@ -369,7 +370,7 @@ function handleSelfCheckPhaseB(
   return finalize(stateAfter, [...mechanicalVerdicts, ...verdicts], totalSubjectiveClaims, judgedClaims);
 }
 
-export const handleSelfCheck: StepHandler = ({ state, result }) => {
+export const handleSelfCheck: StepHandler = ({ state, result, receipts }) => {
   // Phase C (Cortex `remember` → `done`) no longer lives in self_check (PR
   // 3b, design-phases-3-5.md §2.2) — finalize() (below) sets
   // pending_completion AND advances current_step to "implementation_gate"
@@ -383,7 +384,7 @@ export const handleSelfCheck: StepHandler = ({ state, result }) => {
   if ("action" in validation) {
     return { state: validation.state, action: validation.action };
   }
-  const semantic = reviewSemanticCoverage(validation.state, result);
+  const semantic = reviewSemanticCoverage(validation.state, result, receipts);
   if (semantic.action) return { state: semantic.state, action: semantic.action };
   const stateAfterValidation = semantic.state;
 
@@ -391,7 +392,7 @@ export const handleSelfCheck: StepHandler = ({ state, result }) => {
     result?.kind === "subagent_batch_result" &&
     result.batch_id === VERIFY_BATCH_ID
   ) {
-    return handleSelfCheckPhaseB(stateAfterValidation, result);
+    return handleSelfCheckPhaseB(stateAfterValidation, result, receipts);
   }
   return handleSelfCheckPhaseA(stateAfterValidation, result);
 };
@@ -423,12 +424,20 @@ function rederiveRequests(state: PipelineState, snapshot: NonNullable<PipelineSt
   return { config, rederived: snapshot.sampled ? sampleWithinCap(reduced, config.invocation_cap) : reduced };
 }
 
+/** Whether every judge invocation has an accepted receipt on its own route, and no other invocation was answered. */
+function answeredOnRoutes(routes: ReadonlyMap<string, PlanModel>, receipts: ReadonlyMap<string, PlanReceipt> | undefined): boolean {
+  return receipts?.size === routes.size &&
+    [...routes].every(([invocation_id, route]) => {
+      const receipt = receipts.get(invocation_id);
+      return receipt !== undefined && matchesPlanModel(receipt, route);
+    });
+}
+
 function parseVerdictsFromSnapshot(
   snapshot: NonNullable<PipelineState["verification_plan"]>,
-  state: PipelineState,
+  { config, rederived }: ReturnType<typeof rederiveRequests>,
   batchResult: Extract<ActionResult, { kind: "subagent_batch_result" }>,
 ): JudgeVerdict[] {
-  const { config, rederived } = rederiveRequests(state, snapshot);
 
   const sameLength = rederived.length === snapshot.claim_ids.length;
   const sameOrder =

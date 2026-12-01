@@ -384,7 +384,8 @@ export const ActionResultSchema = z.discriminatedUnion("kind", [
  * (`PlanReceiptSchema`: provider, model, session_id). The receipt is not in
  * the published schema above yet, so `submit_action_result` does not carry
  * it; until it does, a planning run is driven through `step()` directly. It
- * is unvalidated host input: read it only through `servedReceipt`.
+ * is unvalidated host input: `step()` reads it through `judgeReply` (plan-routing.ts)
+ * and hands handlers the receipts it accepted.
  */
 export type SubagentReply = SubagentBatchResult["responses"][number] & { readonly model_receipt?: unknown };
 export type ActionResult =

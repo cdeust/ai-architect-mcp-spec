@@ -46,17 +46,27 @@ import { handleFileExport } from "./handlers/file-export.js";
 import { handleSelfCheck } from "./handlers/self-check.js";
 import { handleImplementationGate } from "./handlers/implementation-gate.js";
 import { handleFinalize } from "./handlers/finalize.js";
-import { refusedPlanRoute, refuseRoute, routePlanAction } from "./plan-routing.js";
+import { judgeReply, observedReceipts, refuseRoute, routePlanAction } from "./plan-routing.js";
+import type { PlanReceipt } from "./types/plan-review.js";
 
 export interface StepInput {
   readonly state: PipelineState;
   readonly result?: ActionResult;
   /**
    * The action the caller saved and `result` answers, when it keeps one
-   * (null when it has none). A planning run refuses a reply to a routed
-   * batch whose receipts do not match the dispatched routes (plan-routing.ts).
+   * (null when it has none). A planning run requires it with every reply to
+   * a model action, and refuses the reply unless its receipts match the
+   * routes of that action (plan-routing.ts).
    */
   readonly dispatched?: NextAction | null;
+}
+
+/**
+ * What a handler reads: the step's input and, for a planning run's reply to
+ * a model action, the receipt `step()` accepted for each invocation.
+ */
+export interface HandlerInput extends StepInput {
+  readonly receipts?: ReadonlyMap<string, PlanReceipt>;
 }
 
 export interface StepOutput {
@@ -73,7 +83,7 @@ export interface StepOutput {
   }>;
 }
 
-export type StepHandler = (input: StepInput) => {
+export type StepHandler = (input: HandlerInput) => {
   readonly state: PipelineState;
   readonly action: HandlerAction;
   readonly warning?: string;
@@ -135,23 +145,29 @@ export function step(input: StepInput): StepOutput {
       (input.result && isRetiredImplementationAnswer(input.state, input.result))) {
     return { ...refuseImplementation(input), messages: [] };
   }
-  if (input.state.planning_request && refusedPlanRoute(input.state, input.dispatched, input.result)) {
-    return { ...refuseRoute(input.state), messages: [] };
+  const request = input.state.planning_request;
+  if (request && input.state.codebase_path) {
+    return { ...refusePlanningRun(input.state, PLANNING_CODEBASE_REFUSED, "upstream_failure"), messages: [] };
   }
   const messages: Array<{ text: string; level: "info" | "warn" | "error" }> =
     [];
   let currentState = input.state;
-  // The first iteration consumes the result; subsequent iterations have no
-  // result because the host has not been asked to do anything yet.
-  let pendingResult: ActionResult | undefined = input.result;
+  // The first iteration consumes the host's reply: its result, the action it
+  // answers and the receipts accepted for it. Later iterations read none,
+  // because the host has not been asked to do anything yet.
+  let pending: HandlerInput | undefined = { state: currentState, result: input.result, dispatched: input.dispatched };
+  if (request && input.result?.kind === "subagent_batch_result") {
+    const judged = judgeReply(currentState, request, input.dispatched, input.result);
+    if ("refused" in judged) return { ...refuseRoute(currentState, judged.refused), messages: [] };
+    currentState = { ...currentState, model_receipts: [...observedReceipts(currentState), ...judged.receipts.values()] };
+    pending = { ...pending, state: currentState, receipts: judged.receipts };
+  }
 
   for (let i = 0; i < COALESCE_CAP; i++) {
-    // The saved dispatch pairs with the result, which only the first iteration reads.
-    // Stryker disable next-line ConditionalExpression: equivalent: later iterations have no result, and dispatched is read only with one
-    const out = invoke(currentState, pendingResult, i === 0 ? input.dispatched : undefined);
+    const out = invoke(pending ?? { state: currentState });
     if (out.warning) messages.push({ text: out.warning, level: "warn" });
     currentState = out.state;
-    pendingResult = undefined; // result is consumed on the first iteration only
+    pending = undefined;
 
     if (out.action.kind === "emit_message") {
       // HandlerAction is z.input, so level may be undefined here even though
@@ -178,12 +194,12 @@ export function step(input: StepInput): StepOutput {
     }
 
     const action = out.action as NextAction; // narrowed: kind !== "emit_message"
-    const request = currentState.planning_request;
-    return {
-      state: touch(currentState),
-      action: request ? routePlanAction(action, request) : action,
-      messages,
-    };
+    if (!request) return { state: touch(currentState), action, messages };
+    // A planning run talks only to its host: no Cortex and no pipeline tool.
+    if (action.kind === "call_cortex_tool" || action.kind === "call_pipeline_tool") {
+      return { ...refusePlanningRun(currentState, PLANNING_TOOL_REFUSED, "structural"), messages };
+    }
+    return { state: touch(currentState), action: routePlanAction(action, request), messages };
   }
 
   // Hit the cap — surface as a failed action. This indicates a handler bug
@@ -234,15 +250,24 @@ function terminalFromMessages(
   return { kind: "done", summary, artifacts: [] };
 }
 
+/** A planning run is driven by Architect OS through its host alone. */
+export const PLANNING_CODEBASE_REFUSED =
+  "The Architect OS profile only connects to Spec. External codebase analysis is unavailable.";
+export const PLANNING_TOOL_REFUSED = "The Architect OS profile only delegates to the Spec host.";
+
+function refusePlanningRun(state: PipelineState, reason: string, kind: "upstream_failure" | "structural") {
+  return {
+    state: touch(appendError({ ...state, current_step: "complete" }, reason, kind)),
+    action: { kind: "failed" as const, reason, step: state.current_step },
+  };
+}
+
 function refuseImplementation({ state }: StepInput) {
   return { state, action: { kind: "failed" as const, reason: ARCHITECT_OS_BOUNDARY.message, step: state.current_step } };
 }
 
-function invoke(
-  state: PipelineState,
-  result: ActionResult | undefined,
-  dispatched: NextAction | null | undefined,
-): ReturnType<StepHandler> {
+function invoke(input: HandlerInput): ReturnType<StepHandler> {
+  const { state } = input;
   const handler = HANDLERS[state.current_step];
   if (!handler) {
     return {
@@ -256,7 +281,7 @@ function invoke(
   }
 
   try {
-    return handler({ state, result, dispatched });
+    return handler(input);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return {

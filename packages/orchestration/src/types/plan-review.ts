@@ -17,22 +17,26 @@ export type PlanModel = z.infer<typeof PlanModelSchema>;
  * The host's receipt for one reply: the route that served it and the host
  * session it answered in. The provider may be shared by two roles; the
  * served model and the session may not (owner decision of 2026-11-30).
- * The session is an opaque identifier the host observes, compared byte for
- * byte: nonempty and without whitespace, so "s" and "s " cannot pass for two
- * sessions.
+ * The session is an opaque identifier compared byte for byte, so it is held
+ * to printable ASCII without spaces: no control or invisible character, no
+ * Unicode form that two hosts could normalize differently, and a bounded
+ * length.
  */
-export const PlanReceiptSchema = PlanModelSchema.extend({ session_id: z.string().regex(/^\S+$/) });
+// source: provisional heuristic. A UUID session id is 36 characters; 128 leaves room for a host prefix.
+const SESSION_ID_MAX = 128;
+export const PlanReceiptSchema = PlanModelSchema.extend({
+  session_id: z.string().regex(new RegExp(`^[\\x21-\\x7e]{1,${SESSION_ID_MAX}}$`)),
+});
 export type PlanReceipt = z.infer<typeof PlanReceiptSchema>;
 
 /** A parsed receipt names the route that answered; it matches only the same provider and model. */
-function matchesPlanModel(receipt: PlanModel, route: PlanModel): boolean {
+export function matchesPlanModel(receipt: PlanModel, route: PlanModel): boolean {
   return receipt.provider === route.provider && receipt.model === route.model;
 }
 
 /**
- * The receipt of a reply served under `route`, when it is well formed (a
- * nonblank session, no other field) and names that route; undefined for a
- * missing receipt, a missing session or another route.
+ * A saved receipt read again (the host hands the state back): well formed and
+ * naming `route`; undefined otherwise.
  */
 export function servedReceipt(receipt: unknown, route: PlanModel): PlanReceipt | undefined {
   const parsed = PlanReceiptSchema.safeParse(receipt);
@@ -108,8 +112,12 @@ export const PlanningStateFields = {
   planning_request: PlanningRequestSchema.optional(),
   plan_revision: PlanRevisionSchema.optional(),
   plan_revision_context: PlanRevisionContextSchema.optional(),
-  /** The receipts of the self-check judge panel's replies, one per invocation. */
-  judge_receipts: z.array(PlanReceiptSchema).optional(),
+  /**
+   * Every receipt the run accepted, in order: the ledger the session rule
+   * reads (plan-routing.ts). The receipts kept beside a section, the
+   * semantic review and the Plan are attributions only.
+   */
+  model_receipts: z.array(PlanReceiptSchema).optional(),
   planning: z.strictObject({
     input_sha256: Digest,
     proposal: PlanProposalSchema.optional(),

@@ -9,7 +9,7 @@
 import { describe, expect, it } from "vitest";
 import { claimIdsInJudgePrompt } from "@prd-gen/verification";
 import { step, type ActionResult, type NextAction } from "../index.js";
-import { ROUTE_REFUSED } from "../plan-routing.js";
+import { routeRefusedReason } from "../plan-routing.js";
 import type { PlanModel } from "../types/plan-review.js";
 import { selfCheckState } from "./verify-budget-fixture.js";
 
@@ -23,8 +23,10 @@ type Batch = Extract<NextAction, { kind: "spawn_subagents" }>;
 
 function panel(architecture: boolean, request: object = { ...plan, panel_reviewer }) {
   const base = selfCheckState(2, architecture, { planning_request: request as typeof plan });
-  // The sections were drafted in the drafter's session.
-  const state = { ...base, sections: base.sections.map(section => ({ ...section, draft_receipt: served(drafter, "session-drafted") })) };
+  // The sections were drafted in the drafter's session, which the run's ledger kept.
+  const sectionDraft = served(drafter, "session-drafted")!;
+  const state = { ...base, model_receipts: [sectionDraft],
+    sections: base.sections.map(section => ({ ...section, draft_receipt: sectionDraft })) };
   const out = step({ state });
   if (out.action.kind !== "spawn_subagents") throw new Error(`Expected the judge panel, got ${out.action.kind}`);
   return { state: out.state, action: out.action };
@@ -73,7 +75,7 @@ describe("the judge panel of a planning run", () => {
   it("records every verdict of a run without a panel reviewer under the reviewer's model, not the configured judge model", () => {
     const { state, action } = panel(false, plan);
     expect(state.verify_budget?.judge_model ?? "haiku").not.toBe(reviewer.model);
-    const out = step({ state, result: verdicts(action, item => served(item.model_route)) });
+    const out = step({ state, result: verdicts(action, item => served(item.model_route)), dispatched: action });
     const recorded = out.state.pending_completion?.verification?.judge_verdicts ?? [];
     expect(recorded.filter(v => v.judge.kind !== "rule").length).toBeGreaterThan(0);
     for (const v of recorded.filter(v => v.judge.kind !== "rule")) expect(v.model).toBe(reviewer.model);
@@ -88,30 +90,54 @@ describe("the judge panel of a planning run", () => {
 
   it("reads the panel's verdicts when each judge answered under its route", () => {
     const { state, action } = panel(true);
-    const out = step({ state, result: verdicts(action, item => served(item.model_route)) });
+    const out = step({ state, result: verdicts(action, item => served(item.model_route)), dispatched: action });
     expect(out.action.kind).not.toBe("failed");
-    expect(out.state.judge_receipts).toEqual(action.invocations.map(item => served(item.model_route)));
-    // A panel judged again adds its receipts to the earlier panel's.
-    const earlier = served(reviewer, "session-earlier")!;
-    const again = step({ state: { ...state, judge_receipts: [earlier] }, result: verdicts(action, item => served(item.model_route)) });
-    expect(again.state.judge_receipts).toEqual([earlier, ...action.invocations.map(item => served(item.model_route))]);
+    // The run's ledger keeps the earlier receipts and adds one per judge reply.
+    expect(out.state.model_receipts).toEqual([...state.model_receipts!, ...action.invocations.map(item => served(item.model_route))]);
     expect(out.state.pending_completion?.verification?.judge_verdicts?.map(v => v.verdict)).toEqual(["PASS", "PASS", "PASS", "PASS"]);
   });
 
   it.each([
-    ["no receipt", () => undefined],
-    ["a receipt without a session", (item: Batch["invocations"][number]) => item.model_route],
-    ["the drafter's receipt", () => served(drafter)],
+    ["no receipt", () => undefined, "receipt_missing"],
+    ["a receipt without a session", (item: Batch["invocations"][number]) => item.model_route, "receipt_malformed"],
+    ["the drafter's receipt", () => served(drafter), "route_mismatch"],
     ["the other judge's route", (item: Batch["invocations"][number]) =>
-      served(item.model_route?.model === panel_reviewer.model ? reviewer : item.model_route)],
-    ["the two judges' models in one session", (item: Batch["invocations"][number]) => served(item.model_route, "session-judges")],
+      served(item.model_route?.model === panel_reviewer.model ? reviewer : item.model_route), "route_mismatch"],
+    ["the two judges' models in one session", (item: Batch["invocations"][number]) => served(item.model_route, "session-judges"),
+      "session_shared"],
     ["a judge in the session of a section's drafter", (item: Batch["invocations"][number]) =>
-      served(item.model_route, item.model_route?.model === panel_reviewer.model ? "session-drafted" : undefined)],
-  ])("stops the run on a verdict with %s, without the saved dispatch", (_, receipt) => {
+      served(item.model_route, item.model_route?.model === panel_reviewer.model ? "session-drafted" : undefined), "session_shared"],
+  ] as const)("stops the run on a verdict with %s, and names the cause", (_, receipt, cause) => {
     const { state, action } = panel(true);
-    const out = step({ state, result: verdicts(action, receipt) });
-    expect(out.action).toEqual({ kind: "failed", step: "self_check", reason: ROUTE_REFUSED });
+    const out = step({ state, result: verdicts(action, receipt), dispatched: action });
+    expect(out.action).toEqual({ kind: "failed", step: "self_check", reason: routeRefusedReason(cause) });
     expect(out.state.error_kinds.at(-1)).toBe("upstream_failure");
+  });
+
+  it("stops the run on verdicts without the saved dispatch", () => {
+    const { state, action } = panel(true);
+    expect(step({ state, result: verdicts(action, item => served(item.model_route)) }).action)
+      .toEqual({ kind: "failed", step: "self_check", reason: routeRefusedReason("dispatch_missing") });
+  });
+
+  it.each([
+    ["an extra judge", (action: Batch) => [...action.invocations, { ...action.invocations[0]!, invocation_id: "self_check_judge_extra" }]],
+    ["a renamed judge", (action: Batch) => [{ ...action.invocations[0]!, invocation_id: "self_check_judge_other" }, ...action.invocations.slice(1)]],
+  ])("refuses a saved panel with %s that the self-check did not dispatch", (_, invocations) => {
+    const { state, action } = panel(true);
+    const forged: Batch = { ...action, invocations: invocations(action) };
+    const out = step({ state, result: verdicts(forged, item => served(item.model_route)), dispatched: forged });
+    expect(out.action).toEqual({ kind: "failed", step: "self_check", reason: routeRefusedReason("route_mismatch") });
+  });
+
+  it("refuses a saved panel whose judges' routes were swapped, even when each answered under the route it names", () => {
+    const { state, action } = panel(true);
+    // Both routes are a judge's, so the role holds; the exact route of each invocation does not.
+    const swap = (route: PlanModel | undefined) => route?.model === panel_reviewer.model ? reviewer : panel_reviewer;
+    const forged: Batch = { ...action, invocations: action.invocations.map(item =>
+      ({ ...item, model: swap(item.model_route).model, model_route: swap(item.model_route) })) };
+    const out = step({ state, result: verdicts(forged, item => served(item.model_route)), dispatched: forged });
+    expect(out.action).toEqual({ kind: "failed", step: "self_check", reason: routeRefusedReason("route_mismatch") });
   });
 
   it("reads a legacy run's verdicts without receipts", () => {

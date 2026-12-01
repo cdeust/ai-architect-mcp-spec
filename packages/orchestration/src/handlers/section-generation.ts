@@ -27,7 +27,7 @@
 import { renderDefineDecisions } from "../define-decisions.js";
 import type { StepHandler } from "../runner.js";
 import { renderPlanClarification } from "../reviewed-plan.js";
-import { acceptedReceipt } from "../plan-routing.js";
+import type { PlanReceipt } from "../types/plan-review.js";
 import type { ActionResult, HandlerAction } from "../types/actions.js";
 import {
   appendError,
@@ -273,8 +273,11 @@ function startRetrieving(init: PipelineState, active: SectionStatus) {
     status: "retrieving" as const,
     strategy_assignment: assignment,
   };
+  const updated = replaceSection(init, next);
+  // A planning run talks to its host alone: it drafts without a Cortex recall.
+  if (init.planning_request) return advanceFromRecall(updated, next, undefined);
   return {
-    state: replaceSection(init, next),
+    state: updated,
     action: recallAction(init.feature_description, active.section_type),
   };
 }
@@ -296,7 +299,8 @@ function advanceFromRecall(
     status: "generating" as const,
     attempt: active.attempt + 1,
   };
-  const stateWithRecall = emptyRecall
+  // A planning run makes no recall, so it counts no empty one.
+  const stateWithRecall = emptyRecall && !init.planning_request
     ? {
         ...init,
         cortex_recall_empty_count: init.cortex_recall_empty_count + 1,
@@ -316,14 +320,11 @@ function processDraft(
   init: PipelineState,
   active: SectionStatus,
   result: Extract<ActionResult, { kind: "subagent_batch_result" }>,
+  receipts: ReadonlyMap<string, PlanReceipt> | undefined,
 ) {
   const response = draftReply(result, active.section_type);
-  // A planning run keeps only a draft that the configured drafting route answered.
-  const drafter = init.planning_request?.drafter;
-  const receipt = drafter && result.responses.length === 1 ? acceptedReceipt(init, response?.model_receipt, drafter) : undefined;
-  if (drafter && !receipt) {
-    return failSection(init, active, "The section lacks a receipt from the configured drafting model");
-  }
+  // In a planning run step() accepted a receipt for every reply; the section names the one of its draft.
+  const receipt = receipts?.get(correlationFor(GENERATE_PREFIX, active.section_type));
   const draft = response?.error ? null : response?.raw_text?.trim();
   if (!draft) {
     return failSection(init, active, "Subagent returned empty draft");
@@ -350,7 +351,7 @@ function reissueStalled(init: PipelineState, active: SectionStatus) {
   };
 }
 
-export const handleSectionGeneration: StepHandler = ({ state, result }) => {
+export const handleSectionGeneration: StepHandler = ({ state, result, receipts }) => {
   if (!state.prd_context) {
     return failNoPrdContext(state);
   }
@@ -380,7 +381,7 @@ export const handleSectionGeneration: StepHandler = ({ state, result }) => {
     result?.kind === "subagent_batch_result" &&
     result.batch_id === correlationFor(GENERATE_PREFIX, active.section_type)
   ) {
-    return processDraft(init, active, result);
+    return processDraft(init, active, result, receipts);
   }
 
   return reissueStalled(init, active);

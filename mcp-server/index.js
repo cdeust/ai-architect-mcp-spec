@@ -52405,7 +52405,10 @@ var PlanModelSchema = external_exports.strictObject({
   provider: Provider,
   model: external_exports.string().regex(/^[a-z0-9][a-z0-9._:-]*$/)
 });
-var PlanReceiptSchema = PlanModelSchema.extend({ session_id: external_exports.string().regex(/^\S+$/) });
+var SESSION_ID_MAX = 128;
+var PlanReceiptSchema = PlanModelSchema.extend({
+  session_id: external_exports.string().regex(new RegExp(`^[\\x21-\\x7e]{1,${SESSION_ID_MAX}}$`))
+});
 function matchesPlanModel(receipt, route) {
   return receipt.provider === route.provider && receipt.model === route.model;
 }
@@ -52451,8 +52454,12 @@ var PlanningStateFields = {
   planning_request: PlanningRequestSchema.optional(),
   plan_revision: PlanRevisionSchema.optional(),
   plan_revision_context: PlanRevisionContextSchema.optional(),
-  /** The receipts of the self-check judge panel's replies, one per invocation. */
-  judge_receipts: external_exports.array(PlanReceiptSchema).optional(),
+  /**
+   * Every receipt the run accepted, in order: the ledger the session rule
+   * reads (plan-routing.ts). The receipts kept beside a section, the
+   * semantic review and the Plan are attributions only.
+   */
+  model_receipts: external_exports.array(PlanReceiptSchema).optional(),
   planning: external_exports.strictObject({
     input_sha256: Digest,
     proposal: PlanProposalSchema.optional(),
@@ -54539,17 +54546,7 @@ import { createHash } from "node:crypto";
 
 // packages/orchestration/dist/plan-routing.js
 function observedReceipts(state) {
-  return [
-    state.sections.map(({ draft_receipt }) => draft_receipt),
-    state.judge_receipts,
-    state.semantic_review?.reviewer,
-    state.planning?.draft_receipt,
-    state.planning?.review_receipt
-  ].flat().filter((receipt) => receipt !== void 0);
-}
-function acceptedReceipt(state, receipt, route) {
-  const served = servedReceipt(receipt, route);
-  return served && !sharesSession([...observedReceipts(state), served]) ? served : void 0;
+  return state.model_receipts ?? [];
 }
 function routePlanAction(action, request) {
   if (action.kind !== "spawn_subagents")
@@ -54563,32 +54560,49 @@ function routePlanAction(action, request) {
     })
   };
 }
-function routeReceipts(state, dispatched, result) {
-  if (dispatched?.kind !== "spawn_subagents" || result?.kind !== "subagent_batch_result" || result.batch_id !== dispatched.batch_id)
-    return [];
-  const routed = dispatched.invocations.flatMap(({ invocation_id, model_route }) => model_route ? [{ invocation_id, model_route }] : []);
-  if (routed.length === 0)
-    return [];
-  if (routed.length !== dispatched.invocations.length || result.responses.length !== routed.length)
-    return "refused";
-  const receipts = [];
-  for (const { invocation_id, model_route } of routed) {
-    const replies = result.responses.filter((reply) => reply.invocation_id === invocation_id);
-    const receipt = replies.length === 1 && replies[0].error === void 0 ? servedReceipt(replies[0].model_receipt, model_route) : void 0;
-    if (!receipt)
-      return "refused";
-    receipts.push(receipt);
-  }
-  return sharesSession([...observedReceipts(state), ...receipts]) ? "refused" : receipts;
+function authorizedRoutes(batch, request) {
+  if (batch.purpose !== "judge")
+    return [request.drafter];
+  return request.panel_reviewer ? [request.reviewer, request.panel_reviewer] : [request.reviewer];
 }
-function refusedPlanRoute(state, dispatched, result) {
-  return routeReceipts(state, dispatched, result) === "refused";
+function judgeReply(state, request, dispatched, result) {
+  if (!dispatched)
+    return { refused: "dispatch_missing" };
+  if (dispatched.kind !== "spawn_subagents" || dispatched.batch_id !== result.batch_id)
+    return { refused: "dispatch_mismatch" };
+  const allowed = authorizedRoutes(dispatched, request);
+  if (dispatched.invocations.some(({ model, model_route }) => !model_route || model !== model_route.model || !allowed.some((route) => matchesPlanModel(model_route, route))))
+    return { refused: "route_unauthorized" };
+  if (result.responses.length !== dispatched.invocations.length)
+    return { refused: "reply_count" };
+  const receipts = /* @__PURE__ */ new Map();
+  for (const { invocation_id, model_route } of dispatched.invocations) {
+    const replies = result.responses.filter((reply2) => reply2.invocation_id === invocation_id);
+    if (replies.length !== 1)
+      return { refused: "reply_count" };
+    const [reply] = replies;
+    if (reply.error !== void 0)
+      return { refused: "reply_error" };
+    if (reply.model_receipt === void 0)
+      return { refused: "receipt_missing" };
+    const parsed = PlanReceiptSchema.safeParse(reply.model_receipt);
+    if (!parsed.success)
+      return { refused: "receipt_malformed" };
+    if (!matchesPlanModel(parsed.data, model_route))
+      return { refused: "route_mismatch" };
+    receipts.set(invocation_id, parsed.data);
+  }
+  return sharesSession([...observedReceipts(state), ...receipts.values()]) ? { refused: "session_shared" } : { receipts };
 }
 var ROUTE_REFUSED = "The authorized model route was unavailable or its receipt did not match. Check the configured account and quota.";
-function refuseRoute(state) {
+function routeRefusedReason(cause) {
+  return `route_refused (${cause}): ${ROUTE_REFUSED}`;
+}
+function refuseRoute(state, cause) {
+  const reason = routeRefusedReason(cause);
   return {
-    state: touch(appendError({ ...state, current_step: "complete" }, ROUTE_REFUSED, "upstream_failure")),
-    action: { kind: "failed", step: state.current_step, reason: ROUTE_REFUSED }
+    state: touch(appendError({ ...state, current_step: "complete" }, reason, "upstream_failure")),
+    action: { kind: "failed", step: state.current_step, reason }
   };
 }
 
@@ -54786,7 +54800,7 @@ function parseAxes(raw, sources) {
     return void 0;
   return parsed.data;
 }
-function reviewSemanticCoverage(state, result) {
+function reviewSemanticCoverage(state, result, receipts) {
   if (!state.semantic_review_requested)
     return { state };
   const current = snapshot(state);
@@ -54803,9 +54817,13 @@ function reviewSemanticCoverage(state, result) {
     return { state, action };
   const reply = result.responses.length === 1 ? result.responses[0] : void 0;
   const route = state.planning_request?.reviewer;
-  const receipt = route && reply && acceptedReceipt(state, reply.model_receipt, route);
-  const axes = reply?.invocation_id === action.batch_id && !reply.error && (!route || receipt) ? parseAxes(reply.raw_text, current.sources) : void 0;
+  const receipt = reply && receipts?.get(reply.invocation_id);
+  const axes = reply?.invocation_id === action.batch_id && !reply.error && (!route || receipt !== void 0 && matchesPlanModel(receipt, route)) ? parseAxes(reply.raw_text, current.sources) : void 0;
   return { state: { ...state, semantic_review: { digest: current.digest, axes, ...axes && receipt ? { reviewer: receipt } : {} } } };
+}
+function savedReviewer(state, saved, route) {
+  const receipt = servedReceipt(saved, route);
+  return receipt !== void 0 && !sharesSession([...observedReceipts(state), receipt]);
 }
 function semanticReviewFindings(state) {
   if (!state.semantic_review_requested)
@@ -54813,7 +54831,7 @@ function semanticReviewFindings(state) {
   const result = state.semantic_review;
   const current = snapshot(state);
   const reviewer = state.planning_request?.reviewer;
-  if (!result?.axes || !current.complete || result.digest !== current.digest || reviewer && (!servedReceipt(result.reviewer, reviewer) || sharesSession(observedReceipts(state)))) {
+  if (!result?.axes || !current.complete || result.digest !== current.digest || reviewer && !savedReviewer(state, result.reviewer, reviewer)) {
     return [{ message: "semantic_review: current, complete scope and edge-case evidence is required" }];
   }
   const axes = result.axes;
@@ -55146,7 +55164,7 @@ function concludeSubagentProbe(state, result) {
       state: appendError(state, `preflight: zetetic-team-subagents probe failed (${failure2})`, "upstream_failure"),
       action: {
         kind: "failed",
-        reason: adviseSubagentsInstall(failure2),
+        reason: state.planning_request ? `The configured drafting route failed preflight: ${failure2}.` : adviseSubagentsInstall(failure2),
         step: "preflight"
       }
     };
@@ -55160,7 +55178,7 @@ function concludeSubagentProbe(state, result) {
     },
     action: {
       kind: "emit_message",
-      message: `Preflight passed: ${companions}; zetetic-team-subagents started a subagent.`
+      message: state.planning_request ? "Preflight passed: the Architect OS host returned a response from the configured drafting route." : `Preflight passed: ${companions}; zetetic-team-subagents started a subagent.`
     }
   };
 }
@@ -55183,6 +55201,9 @@ var handlePreflight = ({ state, result }) => {
         message: "Preflight already passed. Proceeding to context detection."
       }
     };
+  }
+  if (state.planning_request && !(result?.kind === "subagent_batch_result" && result.batch_id === PREFLIGHT_SUBAGENT_PROBE_ID)) {
+    return subagentProbe(state);
   }
   if (result?.kind === "tool_result" && result.correlation_id === CORTEX_PROBE_CORRELATION) {
     if (!result.success) {
@@ -55790,7 +55811,7 @@ function emitAnalyze(state) {
   };
 }
 var handleInputAnalysis = ({ state, result }) => {
-  if (!state.global_recall_done) {
+  if (!state.global_recall_done && !state.planning_request) {
     return handleGlobalRecall(state, result);
   }
   return handleCodebaseAnalysis(state, result);
@@ -56399,12 +56420,14 @@ function planAction(phase, digest, model, data) {
     }]
   };
 }
-function parseReply(state, result, action, expected) {
+function parseReply(result, action, expected, receipts) {
   if (result.responses.length !== 1)
     return void 0;
   const reply = result.responses[0];
-  const receipt = acceptedReceipt(state, reply.model_receipt, expected);
-  if (reply.invocation_id !== action.batch_id || reply.error !== void 0 || !receipt || !reply.raw_text || reply.raw_text.length > ACTION_BUDGET_CHARS)
+  const receipt = receipts?.get(reply.invocation_id);
+  if (receipt === void 0 || !matchesPlanModel(receipt, expected))
+    return void 0;
+  if (reply.invocation_id !== action.batch_id || reply.error !== void 0 || !reply.raw_text || reply.raw_text.length > ACTION_BUDGET_CHARS)
     return void 0;
   let value;
   try {
@@ -56456,7 +56479,7 @@ function settled(state, define2, prior, step2) {
     return { state, reasons };
   return refuse2(state, prior, reviewed.error.message);
 }
-function reviewPlan(state, define2, result, dispatched) {
+function reviewPlan(state, define2, result, dispatched, receipts) {
   const request = state.planning_request;
   if (!request)
     return { state };
@@ -56469,42 +56492,43 @@ function reviewPlan(state, define2, result, dispatched) {
   const action = plan ? planAction("review", fileSha256(JSON.stringify({ input_sha256, plan_sha256: plan.plan_sha256 })), request.reviewer, { ...context, plan }) : planAction("draft", input_sha256, request.drafter, { ...context, step: request.step });
   if (JSON.stringify(action).length > ACTION_BUDGET_CHARS)
     return refuse2(state, prior, PLAN_ACTION_TOO_LARGE);
-  const answered = result?.kind === "subagent_batch_result" && result.batch_id === action.batch_id && (dispatched === void 0 || persistedReview(dispatched, action) !== void 0);
+  const answered = result?.kind === "subagent_batch_result" && result.batch_id === action.batch_id && persistedReview(dispatched, action) !== void 0;
   if (!answered)
     return { state: store(state, prior), action };
   if (plan)
-    return recordPlanVerdict(state, define2, prior, plan, parseReply(state, result, action, request.reviewer));
-  const draft = parseReply(state, result, action, request.drafter);
+    return recordPlanVerdict(state, define2, prior, plan, parseReply(result, action, request.reviewer, receipts));
+  const draft = parseReply(result, action, request.drafter, receipts);
   const proposal = draft && coveredProposal(define2, request.step, draft.value);
   if (!proposal)
     return refuse2(state, prior, PLAN_DRAFT_REFUSED);
-  return reviewPlan(store(state, { ...prior, proposal, draft_receipt: draft.receipt }), define2, void 0);
+  return reviewPlan(store(state, { ...prior, proposal, draft_receipt: draft.receipt }), define2, void 0, void 0);
 }
 function recordPlanVerdict(state, define2, prior, plan, reply) {
   const parsed = PlanVerdictSchema.safeParse(reply?.value);
   if (!reply || !parsed.success || parsed.data.plan_sha256 !== plan.plan_sha256 || !prior.draft_receipt || prior.draft_receipt.model === reply.receipt.model || parsed.data.findings.some(({ acceptance_id }) => !define2.acceptance.some(({ id }) => id === acceptance_id))) {
     return refuse2(state, prior, PLAN_REVIEW_REFUSED);
   }
-  return reviewPlan(store(state, { ...prior, verdict: parsed.data, review_receipt: reply.receipt }), define2, void 0);
+  return reviewPlan(store(state, { ...prior, verdict: parsed.data, review_receipt: reply.receipt }), define2, void 0, void 0);
 }
 function savedReceipts(state, request) {
   const drafter = servedReceipt(state.planning?.draft_receipt, request.drafter);
   const reviewer = servedReceipt(state.planning?.review_receipt, request.reviewer);
-  return drafter && reviewer && drafter.model !== reviewer.model && !sharesSession(observedReceipts(state)) ? { drafter, reviewer } : void 0;
+  return drafter && reviewer && drafter.model !== reviewer.model && !sharesSession([...observedReceipts(state), drafter, reviewer]) ? { drafter, reviewer } : void 0;
 }
 function readReviewedPlan(state, define2, step2) {
   const request = state.planning_request;
   const reviewed = state.planning;
   const receipts = request && savedReceipts(state, request);
-  if (!request || request.step !== step2 || reviewed?.input_sha256 !== planningInput(state, define2) || !receipts || reviewed.error !== void 0 || reviewed.verdict?.status !== "clear") {
+  const verdict = PlanVerdictSchema.safeParse(reviewed?.verdict);
+  if (!request || request.step !== step2 || reviewed?.input_sha256 !== planningInput(state, define2) || !receipts || reviewed.error !== void 0 || !verdict.success || verdict.data.status !== "clear") {
     return { error: { code: "plan_review_required", message: "The requested plan lacks a current independent clear review." } };
   }
   const proposal = coveredProposal(define2, step2, reviewed.proposal);
   const plan = proposal && bindPlanProposal(define2, proposal);
-  if (!plan || reviewed.verdict.plan_sha256 !== plan.plan_sha256) {
+  if (!plan || verdict.data.plan_sha256 !== plan.plan_sha256) {
     return { error: { code: "plan_review_stale", message: "The saved review does not cover the current plan." } };
   }
-  return { reviewed_plan: { ...plan, ...receipts, verdict: reviewed.verdict } };
+  return { reviewed_plan: { ...plan, ...receipts, verdict: verdict.data } };
 }
 
 // packages/orchestration/dist/handlers/section-generation-constants.js
@@ -56763,8 +56787,11 @@ function startRetrieving(init, active) {
     status: "retrieving",
     strategy_assignment: assignment
   };
+  const updated = replaceSection(init, next);
+  if (init.planning_request)
+    return advanceFromRecall(updated, next, void 0);
   return {
-    state: replaceSection(init, next),
+    state: updated,
     action: recallAction(init.feature_description, active.section_type)
   };
 }
@@ -56776,7 +56803,7 @@ function advanceFromRecall(init, active, data) {
     status: "generating",
     attempt: active.attempt + 1
   };
-  const stateWithRecall = emptyRecall ? {
+  const stateWithRecall = emptyRecall && !init.planning_request ? {
     ...init,
     cortex_recall_empty_count: init.cortex_recall_empty_count + 1
   } : init;
@@ -56786,13 +56813,9 @@ function advanceFromRecall(init, active, data) {
     action: draftAction(updated, next, recallSummary, active.last_violations)
   };
 }
-function processDraft(init, active, result) {
+function processDraft(init, active, result, receipts) {
   const response = draftReply(result, active.section_type);
-  const drafter = init.planning_request?.drafter;
-  const receipt = drafter && result.responses.length === 1 ? acceptedReceipt(init, response?.model_receipt, drafter) : void 0;
-  if (drafter && !receipt) {
-    return failSection(init, active, "The section lacks a receipt from the configured drafting model");
-  }
+  const receipt = receipts?.get(correlationFor(SECTION_GENERATE_INV_PREFIX, active.section_type));
   const draft = response?.error ? null : response?.raw_text?.trim();
   if (!draft) {
     return failSection(init, active, "Subagent returned empty draft");
@@ -56811,7 +56834,7 @@ function reissueStalled(init, active) {
     action: draftAction(init, active, "", active.last_violations)
   };
 }
-var handleSectionGeneration = ({ state, result }) => {
+var handleSectionGeneration = ({ state, result, receipts }) => {
   if (!state.prd_context) {
     return failNoPrdContext(state);
   }
@@ -56827,7 +56850,7 @@ var handleSectionGeneration = ({ state, result }) => {
     return advanceFromRecall(init, active, result.data);
   }
   if (active.status === "generating" && result?.kind === "subagent_batch_result" && result.batch_id === correlationFor(SECTION_GENERATE_INV_PREFIX, active.section_type)) {
-    return processDraft(init, active, result);
+    return processDraft(init, active, result, receipts);
   }
   return reissueStalled(init, active);
 };
@@ -58446,6 +58469,9 @@ function missingPanelRoute(state, requests) {
 function judgeRoute(routing, model) {
   return model === routing.panel_reviewer?.model ? routing.panel_reviewer : routing.reviewer;
 }
+function judgeRoutes(requests, config6, routing) {
+  return new Map(groupJudgeIndex(buildJudgeIndex(requests, config6)).map((group) => [group[0].invocation_id, judgeRoute(routing, group[0].model)]));
+}
 
 // packages/orchestration/dist/handlers/self-check.js
 function gatherSections(state) {
@@ -58586,7 +58612,7 @@ function handleSelfCheckPhaseA(state, result) {
   }
   return dispatchVerify(state, reduced, config6, false);
 }
-function handleSelfCheckPhaseB(state, result) {
+function handleSelfCheckPhaseB(state, result, receipts) {
   const sections = gatherSections(state);
   const judgeRequests = planDocumentVerification(sections).judge_requests;
   const totalSubjectiveClaims = countSubjectiveClaims(judgeRequests);
@@ -58594,17 +58620,14 @@ function handleSelfCheckPhaseB(state, result) {
   if (!snapshot2 || snapshot2.batch_id !== VERIFY_BATCH_ID) {
     return finalize2(state, computeMechanicalVerdicts(sections), totalSubjectiveClaims);
   }
-  const dispatched = rederiveRequests(state, snapshot2);
-  const receipts = routeReceipts(state, buildVerifyAction(dispatched.rederived, dispatched.config, state.planning_request), result);
-  if (receipts === "refused")
-    return refuseRoute(state);
-  const verdicts = parseVerdictsFromSnapshot(snapshot2, state, result);
+  const derived2 = rederiveRequests(state, snapshot2);
+  const routing = state.planning_request;
+  if (routing && !answeredOnRoutes(judgeRoutes(derived2.rederived, derived2.config, routing), receipts)) {
+    return refuseRoute(state, "route_mismatch");
+  }
+  const verdicts = parseVerdictsFromSnapshot(snapshot2, derived2, result);
   const mechanicalVerdicts = computeMechanicalVerdicts(gatherSections(state));
-  let stateAfter = {
-    ...state,
-    verification_plan: null,
-    ...receipts.length > 0 ? { judge_receipts: [...state.judge_receipts ?? [], ...receipts] } : {}
-  };
+  let stateAfter = { ...state, verification_plan: null };
   const mismatchSeen = /* @__PURE__ */ new Set();
   for (const v of verdicts) {
     for (const caveat of v.caveats) {
@@ -58617,17 +58640,17 @@ function handleSelfCheckPhaseB(state, result) {
   const judgedClaims = judgeRequests.map((request) => request.claim);
   return finalize2(stateAfter, [...mechanicalVerdicts, ...verdicts], totalSubjectiveClaims, judgedClaims);
 }
-var handleSelfCheck = ({ state, result }) => {
+var handleSelfCheck = ({ state, result, receipts }) => {
   const validation = handlePrdValidation(state, result);
   if ("action" in validation) {
     return { state: validation.state, action: validation.action };
   }
-  const semantic = reviewSemanticCoverage(validation.state, result);
+  const semantic = reviewSemanticCoverage(validation.state, result, receipts);
   if (semantic.action)
     return { state: semantic.state, action: semantic.action };
   const stateAfterValidation = semantic.state;
   if (result?.kind === "subagent_batch_result" && result.batch_id === VERIFY_BATCH_ID) {
-    return handleSelfCheckPhaseB(stateAfterValidation, result);
+    return handleSelfCheckPhaseB(stateAfterValidation, result, receipts);
   }
   return handleSelfCheckPhaseA(stateAfterValidation, result);
 };
@@ -58636,8 +58659,13 @@ function rederiveRequests(state, snapshot2) {
   const reduced = reduceJudgeRequests(planDocumentVerification(gatherSections(state)).judge_requests, config6);
   return { config: config6, rederived: snapshot2.sampled ? sampleWithinCap(reduced, config6.invocation_cap) : reduced };
 }
-function parseVerdictsFromSnapshot(snapshot2, state, batchResult) {
-  const { config: config6, rederived } = rederiveRequests(state, snapshot2);
+function answeredOnRoutes(routes, receipts) {
+  return receipts?.size === routes.size && [...routes].every(([invocation_id, route]) => {
+    const receipt = receipts.get(invocation_id);
+    return receipt !== void 0 && matchesPlanModel(receipt, route);
+  });
+}
+function parseVerdictsFromSnapshot(snapshot2, { config: config6, rederived }, batchResult) {
   const sameLength = rederived.length === snapshot2.claim_ids.length;
   const sameOrder = sameLength && rederived.every((r, i2) => r.claim.claim_id === snapshot2.claim_ids[i2]);
   if (sameOrder) {
@@ -58856,7 +58884,7 @@ function finishAnswer(state, postSpecs, policyVerdict) {
   }
   return finish(state, decided);
 }
-function finishAutomatic(state, postSpecs, policy, result, dispatched) {
+function finishAutomatic(state, postSpecs, policy, result, dispatched, receipts) {
   if (!state.pending_completion) {
     return {
       state: { ...state, current_step: "complete" },
@@ -58877,7 +58905,7 @@ function finishAutomatic(state, postSpecs, policy, result, dispatched) {
       { message: projection.error.message }
     ]);
   } else {
-    const plan = reviewPlan(state, projection.handoff, result, dispatched);
+    const plan = reviewPlan(state, projection.handoff, result, dispatched, receipts);
     if (plan.action)
       return { state: plan.state, action: plan.action };
     checked = plan.state;
@@ -58887,13 +58915,13 @@ function finishAutomatic(state, postSpecs, policy, result, dispatched) {
   const action = writeReportAction(settled2);
   return action ? { state: settled2, action } : finish(settled2, adjudicated);
 }
-var handleImplementationGate = ({ state, result, dispatched }) => {
+var handleImplementationGate = ({ state, result, dispatched, receipts }) => {
   const findings = defineFindings(state);
   const stateAfterReportWrite = recordReportWrite(refreshDefineOutcome(state, findings), result);
   const postSpecs = ensurePostSpecs(stateAfterReportWrite);
   const policyVerdict = evaluateRunPolicy(stateAfterReportWrite, findings);
   if (state.semantic_review_requested) {
-    return finishAutomatic(stateAfterReportWrite, postSpecs, policyVerdict, result, dispatched);
+    return finishAutomatic(stateAfterReportWrite, postSpecs, policyVerdict, result, dispatched, receipts);
   }
   if (result?.kind === "file_written" && postSpecs.decision !== "pending") {
     return finish(stateAfterReportWrite, postSpecs);
@@ -58996,13 +59024,15 @@ function doneAction(state, pending) {
     ...outcome ? { outcome } : {}
   };
 }
+function completeRun(state, pending) {
+  return {
+    state: { ...state, current_step: "complete", pending_completion: state.post_specs?.automatic_define ? pending : null },
+    action: doneAction(state, pending)
+  };
+}
 function emitRememberOrDone(state, pending) {
-  if (state.run_remembered) {
-    return {
-      state: { ...state, current_step: "complete", pending_completion: state.post_specs?.automatic_define ? pending : null },
-      action: doneAction(state, pending)
-    };
-  }
+  if (state.run_remembered)
+    return completeRun(state, pending);
   return {
     state: { ...state, pending_completion: pending },
     action: rememberAction(state, pending)
@@ -59013,6 +59043,8 @@ var handleFinalize = ({ state, result }) => {
   if (!pending) {
     throw new Error("handleFinalize reached with pending_completion === null");
   }
+  if (state.planning_request)
+    return completeRun(state, pending);
   if (result?.kind === "tool_result" && result.correlation_id === REMEMBER_CORRELATION_ID) {
     const nextState = result.success ? { ...state, run_remembered: true } : appendError({ ...state, run_remembered: true }, `remember failed: ${result.error ?? "unknown"}; run summary was not persisted to Cortex`, "upstream_failure");
     return emitRememberOrDone(nextState, pending);
@@ -59056,18 +59088,26 @@ function step(input2) {
   if (isLegacyExecutionCheckpoint(input2.state, null) || input2.result && isRetiredImplementationAnswer(input2.state, input2.result)) {
     return { ...refuseImplementation(input2), messages: [] };
   }
-  if (input2.state.planning_request && refusedPlanRoute(input2.state, input2.dispatched, input2.result)) {
-    return { ...refuseRoute(input2.state), messages: [] };
+  const request = input2.state.planning_request;
+  if (request && input2.state.codebase_path) {
+    return { ...refusePlanningRun(input2.state, PLANNING_CODEBASE_REFUSED, "upstream_failure"), messages: [] };
   }
   const messages = [];
   let currentState = input2.state;
-  let pendingResult = input2.result;
+  let pending = { state: currentState, result: input2.result, dispatched: input2.dispatched };
+  if (request && input2.result?.kind === "subagent_batch_result") {
+    const judged = judgeReply(currentState, request, input2.dispatched, input2.result);
+    if ("refused" in judged)
+      return { ...refuseRoute(currentState, judged.refused), messages: [] };
+    currentState = { ...currentState, model_receipts: [...observedReceipts(currentState), ...judged.receipts.values()] };
+    pending = { ...pending, state: currentState, receipts: judged.receipts };
+  }
   for (let i2 = 0; i2 < COALESCE_CAP; i2++) {
-    const out = invoke(currentState, pendingResult, i2 === 0 ? input2.dispatched : void 0);
+    const out = invoke(pending ?? { state: currentState });
     if (out.warning)
       messages.push({ text: out.warning, level: "warn" });
     currentState = out.state;
-    pendingResult = void 0;
+    pending = void 0;
     if (out.action.kind === "emit_message") {
       const level = out.action.level ?? "info";
       messages.push({ text: out.action.message, level });
@@ -59081,12 +59121,12 @@ function step(input2) {
       continue;
     }
     const action = out.action;
-    const request = currentState.planning_request;
-    return {
-      state: touch(currentState),
-      action: request ? routePlanAction(action, request) : action,
-      messages
-    };
+    if (!request)
+      return { state: touch(currentState), action, messages };
+    if (action.kind === "call_cortex_tool" || action.kind === "call_pipeline_tool") {
+      return { ...refusePlanningRun(currentState, PLANNING_TOOL_REFUSED, "structural"), messages };
+    }
+    return { state: touch(currentState), action: routePlanAction(action, request), messages };
   }
   const stateWithError = appendError(currentState, `[runner] coalesce cap (${COALESCE_CAP}) exceeded; suspected handler loop on step '${currentState.current_step}'`, "structural");
   return {
@@ -59111,10 +59151,19 @@ function terminalFromMessages(messages) {
   const summary = messages.map((m) => m.level === "info" ? m.text : `[${m.level.toUpperCase()}] ${m.text}`).join("\n");
   return { kind: "done", summary, artifacts: [] };
 }
+var PLANNING_CODEBASE_REFUSED = "The Architect OS profile only connects to Spec. External codebase analysis is unavailable.";
+var PLANNING_TOOL_REFUSED = "The Architect OS profile only delegates to the Spec host.";
+function refusePlanningRun(state, reason, kind) {
+  return {
+    state: touch(appendError({ ...state, current_step: "complete" }, reason, kind)),
+    action: { kind: "failed", reason, step: state.current_step }
+  };
+}
 function refuseImplementation({ state }) {
   return { state, action: { kind: "failed", reason: ARCHITECT_OS_BOUNDARY.message, step: state.current_step } };
 }
-function invoke(state, result, dispatched) {
+function invoke(input2) {
+  const { state } = input2;
   const handler = HANDLERS[state.current_step];
   if (!handler) {
     return {
@@ -59127,7 +59176,7 @@ function invoke(state, result, dispatched) {
     };
   }
   try {
-    return handler({ state, result, dispatched });
+    return handler(input2);
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
     return {

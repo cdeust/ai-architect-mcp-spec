@@ -4,6 +4,7 @@
  * of the gate keeps the passed Define (withPassedDefine) for reads after it.
  * Any implementation decision is made in architect-os after plan approval.
  */
+import type { PlanReceipt } from "../types/plan-review.js";
 import { projectVerifiedDefine, withPassedDefine } from "../define-handoff.js";
 import { specVerificationQuestion, presentSpecAction } from "../architect-os-boundary.js";
 import { answerOptionQuestion } from "./match-offered-option.js";
@@ -72,7 +73,8 @@ function finishAnswer(state: PipelineState, postSpecs: PostSpecsState, policyVer
 }
 
 function finishAutomatic(state: PipelineState, postSpecs: PostSpecsState, policy: PolicyVerdict,
-  result: ActionResult | undefined, dispatched: NextAction | null | undefined) {
+  result: ActionResult | undefined, dispatched: NextAction | null | undefined,
+  receipts: ReadonlyMap<string, PlanReceipt> | undefined) {
   if (!state.pending_completion) {
     return {
       state: { ...state, current_step: "complete" as const },
@@ -91,7 +93,7 @@ function finishAutomatic(state: PipelineState, postSpecs: PostSpecsState, policy
   } else {
     // A passed Define is planned before the report: the independent Plan
     // review (planning runs only) keeps its own outcome, apart from Define's.
-    const plan = reviewPlan(state, projection.handoff, result, dispatched);
+    const plan = reviewPlan(state, projection.handoff, result, dispatched, receipts);
     if (plan.action) return { state: plan.state, action: plan.action };
     checked = plan.state;
   }
@@ -101,14 +103,14 @@ function finishAutomatic(state: PipelineState, postSpecs: PostSpecsState, policy
   return action ? { state: settled, action } : finish(settled, adjudicated);
 }
 
-export const handleImplementationGate: StepHandler = ({ state, result, dispatched }) => {
+export const handleImplementationGate: StepHandler = ({ state, result, dispatched, receipts }) => {
   const findings = defineFindings(state);
   const stateAfterReportWrite = recordReportWrite(refreshDefineOutcome(state, findings), result);
   const postSpecs = ensurePostSpecs(stateAfterReportWrite);
   const policyVerdict = evaluateRunPolicy(stateAfterReportWrite, findings);
 
   if (state.semantic_review_requested) {
-    return finishAutomatic(stateAfterReportWrite, postSpecs, policyVerdict, result, dispatched);
+    return finishAutomatic(stateAfterReportWrite, postSpecs, policyVerdict, result, dispatched, receipts);
   }
 
   // (A) The gate answer was already processed on a PRIOR call (postSpecs.decision

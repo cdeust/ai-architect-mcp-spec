@@ -1,9 +1,11 @@
 /**
- * A planning run through `step()`: the runner routes every model action of
- * the run, refuses a reply whose receipt does not match the route the caller
- * dispatched, and the automatic Define gate drafts and reviews the plan
- * before it completes. The Define read keeps its own outcome; the run's
- * outcome carries the Plan review's reasons after it.
+ * A planning run through `step()`. The runner routes every model action of
+ * the run; judges every reply against the action the caller saved and it
+ * answers, refusing it with its cause; keeps every accepted receipt in one
+ * ledger; talks to its host alone (no codebase, no Cortex or pipeline tool);
+ * and the automatic Define gate drafts and reviews the plan before it
+ * completes. The Define read keeps its own outcome; the run's outcome carries
+ * the Plan review's reasons after it.
  *
  * Both routes come from one provider (owner decision of 2026-11-30): each
  * receipt names the served model and the host session, and a session serves
@@ -17,10 +19,10 @@ import {
   makeCannedDispatcher, NextActionSchema, PipelineStateSchema, readDefineHandoff, readReviewedPlan, step, newPipelineState,
   type ActionResult, type NextAction, type PipelineState,
 } from "../index.js";
-import { refusedPlanRoute, ROUTE_REFUSED, routePlanAction, routeReceipts } from "../plan-routing.js";
+import { judgeReply, observedReceipts, routePlanAction, routeRefusedReason, type RouteRefusal } from "../plan-routing.js";
+import { PLANNING_CODEBASE_REFUSED, PLANNING_TOOL_REFUSED } from "../runner.js";
 import { reviewSemanticCoverage } from "../semantic-review.js";
-import { REMEMBER_CORRELATION_ID } from "../handlers/finalize.js";
-import { PLAN_DRAFT_REFUSED, PLAN_REVIEW_REFUSED } from "../reviewed-plan.js";
+import { PLAN_REVIEW_REFUSED } from "../reviewed-plan.js";
 import type { PlanModel, PlanReceipt } from "../types/plan-review.js";
 
 const drafter = { provider: "anthropic", model: "claude-opus-5-5" } as const;
@@ -33,6 +35,7 @@ const planning_request = { step: "delivery", drafter, reviewer };
 const run_id = "run_plan_review";
 type Batch = Extract<NextAction, { kind: "spawn_subagents" }>;
 
+/** A planning run at the automatic Define gate, its sections drafted in the drafter's session. */
 function gateState(): PipelineState {
   const sections = [
     ["requirements", "- FR-001: Keep the validated commit."],
@@ -43,6 +46,7 @@ function gateState(): PipelineState {
     ...newPipelineState({ run_id, feature_description: "Verify the delivery", planning_request }),
     current_step: "implementation_gate",
     written_files: [`prd-output/${run_id}/01-prd.md`],
+    model_receipts: [drafted],
     sections: sections.map(([section_type, content]) => ({
       section_type, content, status: "passed", attempt: 1, violation_count: 0, last_violations: [], attempt_log: [],
       draft_receipt: drafted,
@@ -70,13 +74,15 @@ function reply(action: Batch, raw: unknown, model_receipt?: unknown): ActionResu
   };
 }
 
-/** The scope review answered by the reviewing route, as the self-check leaves it. */
+/** The scope review answered by the reviewing route, as the self-check leaves it (step() kept its receipt). */
 function scopeReviewed(): PipelineState {
   const state = gateState();
   const { action } = reviewSemanticCoverage(state, undefined);
   if (action?.kind !== "spawn_subagents") throw new Error("Expected the scope review");
   const clear = { status: "clear", citations: [] };
-  return reviewSemanticCoverage(state, reply(action, { scope_creep: clear, missing_edge_case: clear }, judged)).state;
+  const ledger = { ...state, model_receipts: [...observedReceipts(state), judged] };
+  return reviewSemanticCoverage(ledger, reply(action, { scope_creep: clear, missing_edge_case: clear }),
+    new Map([[action.invocations[0]!.invocation_id, judged]])).state;
 }
 
 function batch(out: { action: NextAction }): Batch {
@@ -95,17 +101,16 @@ function toReview() {
   return { drafting, draft, reviewing, review: batch(reviewing) };
 }
 
+/** A planning run completes after its report without a Cortex remember. */
 function complete(state: PipelineState) {
   const written = step({ state });
   if (written.action.kind !== "write_file") throw new Error("Expected the verification report");
-  const recorded = step({ state: written.state, result: {
+  return { report: written.action.content, done: step({ state: written.state, result: {
     kind: "file_written", path: written.action.path, bytes: Buffer.byteLength(written.action.content),
-  } });
-  expect(recorded.action).toMatchObject({ kind: "call_cortex_tool", correlation_id: REMEMBER_CORRELATION_ID });
-  return { report: written.action.content, done: step({ state: recorded.state, result: {
-    kind: "tool_result", correlation_id: REMEMBER_CORRELATION_ID, success: true,
   } }) };
 }
+
+const failedWith = (cause: RouteRefusal, at: string) => ({ kind: "failed", step: at, reason: routeRefusedReason(cause) });
 
 describe("the automatic Define gate of a planning run", () => {
   it("drafts and reviews the plan under their routes, then completes with the reviewed plan", () => {
@@ -165,49 +170,55 @@ describe("the automatic Define gate of a planning run", () => {
     expect(done.action).toMatchObject({ outcome: { status: "needs_attention", reasons: [PLAN_REVIEW_REFUSED] } });
   });
 
-  it("refuses a reply whose receipt names another route than the one dispatched", () => {
+  it.each([
+    ["no receipt", undefined, "receipt_missing"],
+    ["the reviewer's receipt", judged, "route_mismatch"],
+    ["a receipt without a session", drafter, "receipt_malformed"],
+    ["another model of the provider", served({ ...drafter, model: "claude-haiku-5" }), "route_mismatch"],
+    ["a blank session", { ...drafted, session_id: "" }, "receipt_malformed"],
+    ["the reviewer's session", served(drafter, judged.session_id), "session_shared"],
+  ] as const)("refuses the Plan draft with %s, and names the cause", (_, receipt, cause) => {
     const { draft, drafting } = toReview();
-    for (const receipt of [undefined, judged, drafter, served({ ...drafter, model: "claude-haiku-5" }), { ...drafted, session_id: "" },
-      served(drafter, judged.session_id)]) {
-      const out = step({ state: drafting.state, result: reply(draft, proposal, receipt), dispatched: draft });
-      expect(out.action).toEqual({
-        kind: "failed", step: "implementation_gate",
-        reason: "The authorized model route was unavailable or its receipt did not match. Check the configured account and quota.",
-      });
-      expect(out.action).toEqual({ kind: "failed", step: "implementation_gate", reason: ROUTE_REFUSED
-      });
-      expect(out.state.current_step).toBe("complete");
-      expect(out.state.error_kinds.at(-1)).toBe("upstream_failure");
-      expect(out.messages).toEqual([]);
-    }
+    const out = step({ state: drafting.state, result: reply(draft, proposal, receipt), dispatched: draft });
+    expect(out.action).toEqual(failedWith(cause, "implementation_gate"));
+    expect(out.state.current_step).toBe("complete");
+    expect(out.state.error_kinds.at(-1)).toBe("upstream_failure");
+    expect(out.messages).toEqual([]);
   });
 
-  it("refuses the review in the drafter's session, whether or not the caller keeps the dispatch", () => {
+  it("refuses the review in the drafter's session, and any reply without the saved dispatch", () => {
     const { reviewing, review } = toReview();
     const plan_sha256 = JSON.parse(review.invocations[0]!.prompt.split("\n\n")[1]!).plan.plan_sha256;
     const verdict = { plan_sha256, status: "clear", findings: [] };
     const sameSession = reply(review, verdict, served(reviewer, drafted.session_id));
     expect(step({ state: reviewing.state, result: sameSession, dispatched: review }).action)
-      .toEqual({ kind: "failed", step: "implementation_gate", reason: ROUTE_REFUSED });
-    const unsaved = step({ state: reviewing.state, result: sameSession });
-    expect(unsaved.state.planning?.error).toBe(PLAN_REVIEW_REFUSED);
-    // Another session of the reviewer's model, from the drafter's provider, is read.
-    const fresh = step({ state: reviewing.state, result: reply(review, verdict, served(reviewer, "session-fresh")), dispatched: review });
+      .toEqual(failedWith("session_shared", "implementation_gate"));
+    const honest = reply(review, verdict, served(reviewer, "session-fresh"));
+    for (const dispatched of [undefined, null]) {
+      expect(step({ state: reviewing.state, result: honest, dispatched }).action)
+        .toEqual(failedWith("dispatch_missing", "implementation_gate"));
+    }
+    // Another session of the reviewer's model, from the drafter's provider, is read, and the ledger keeps it.
+    const fresh = step({ state: reviewing.state, result: honest, dispatched: review });
     expect(fresh.state.planning).toMatchObject({ verdict, review_receipt: served(reviewer, "session-fresh") });
+    expect(observedReceipts(fresh.state)).toEqual([...observedReceipts(reviewing.state), served(reviewer, "session-fresh")]);
   });
 
-  it("judges the route only in a planning run", () => {
+  it("judges no reply in a run without a planning request", () => {
     const { draft, drafting } = toReview();
     const legacy = { ...drafting.state, planning_request: undefined };
-    const out = step({ state: legacy, result: reply(draft, proposal, judged), dispatched: draft });
+    const out = step({ state: legacy, result: reply(draft, proposal, judged) });
     expect(out.action.kind).not.toBe("failed");
+    expect(out.state).toEqual(expect.objectContaining({ model_receipts: legacy.model_receipts }));
   });
 });
 
 describe("routes of a planning run's model actions", () => {
   const invocation = { invocation_id: "a", subagent_type: "t", description: "d", prompt: "p", isolation: "none" as const };
   const panel = { provider: "anthropic", model: "claude-haiku-5" } as const;
-  const state = newPipelineState({ run_id, feature_description: "Verify the delivery", planning_request });
+  const withPanel = { ...planning_request, panel_reviewer: panel };
+  const state = { ...newPipelineState({ run_id, feature_description: "Verify the delivery", planning_request: withPanel }),
+    model_receipts: [drafted] };
 
   it("routes judges to the reviewer and every other model action to the drafter, unless already routed", () => {
     for (const purpose of ["draft", "review", "implement", "test", "pr", "probe"] as const) {
@@ -215,9 +226,9 @@ describe("routes of a planning run's model actions", () => {
         planning_request)).toEqual({ kind: "spawn_subagents", purpose, batch_id: "b",
         invocations: [{ ...invocation, model: drafter.model, model_route: drafter }] });
     }
-    const judged = routePlanAction({ kind: "spawn_subagents", purpose: "judge", batch_id: "b",
+    const routedJudges = routePlanAction({ kind: "spawn_subagents", purpose: "judge", batch_id: "b",
       invocations: [invocation, { ...invocation, invocation_id: "c", model_route: panel }] }, planning_request);
-    expect(judged).toMatchObject({ invocations: [
+    expect(routedJudges).toMatchObject({ invocations: [
       { invocation_id: "a", model: reviewer.model, model_route: reviewer },
       { invocation_id: "c", model: panel.model, model_route: panel },
     ] });
@@ -226,89 +237,94 @@ describe("routes of a planning run's model actions", () => {
   });
 
   const routed: Batch = { kind: "spawn_subagents", purpose: "judge", batch_id: "b", invocations: [
-    { ...invocation, model_route: reviewer }, { ...invocation, invocation_id: "c", model_route: panel },
+    { ...invocation, model: reviewer.model, model_route: reviewer }, { ...invocation, invocation_id: "c", model: panel.model, model_route: panel },
   ] };
-  const answers = (...responses: Array<{ invocation_id: string; model_receipt?: unknown; error?: string }>): ActionResult =>
-    ({ kind: "subagent_batch_result", batch_id: "b", responses: responses.map(r => ({ raw_text: "{}", ...r })) });
+  const answers = (...responses: Array<{ invocation_id: string; model_receipt?: unknown; error?: string }>) =>
+    ({ kind: "subagent_batch_result" as const, batch_id: "b", responses: responses.map(r => ({ raw_text: "{}", ...r })) });
   const good = [{ invocation_id: "a", model_receipt: judged }, { invocation_id: "c", model_receipt: served(panel) }];
 
-  it("accepts one matching reply per routed invocation, and returns its receipts", () => {
-    expect(refusedPlanRoute(state, routed, answers(...good))).toBe(false);
-    expect(refusedPlanRoute(state, routed, answers(good[1]!, good[0]!))).toBe(false);
-    expect(routeReceipts(state, routed, answers(good[1]!, good[0]!))).toEqual([judged, served(panel)]);
+  it("accepts one matching reply per routed invocation, and returns its receipts by invocation", () => {
+    expect(judgeReply(state, withPanel, routed, answers(...good))).toEqual({ receipts: new Map([["a", judged], ["c", served(panel)]]) });
+    expect(judgeReply(state, withPanel, routed, answers(good[1]!, good[0]!))).toEqual({ receipts: new Map([["a", judged], ["c", served(panel)]]) });
+    // A session that served the same model earlier in the run is the same session, not a shared one.
+    expect(judgeReply({ ...state, model_receipts: [drafted, judged] }, withPanel, routed, answers(...good))).toHaveProperty("receipts");
   });
 
-  it("refuses a session that served another model earlier in the run, and accepts one that served the same model", () => {
-    const sections = [{ section_type: "overview" as const, status: "passed" as const, attempt: 1, violation_count: 0,
-      last_violations: [], attempt_log: [], draft_receipt: drafted }];
-    const kept = [
-      { sections }, { judge_receipts: [served(drafter)] }, { semantic_review: { digest: "a".repeat(64), reviewer: drafted } },
-      { planning: { input_sha256: "a".repeat(64), draft_receipt: drafted } },
-      { planning: { input_sha256: "a".repeat(64), review_receipt: drafted } },
-    ];
-    for (const change of kept) {
-      const earlier = { ...state, ...change };
-      expect(refusedPlanRoute(earlier, routed, answers(good[0]!, { invocation_id: "c", model_receipt: served(panel, drafted.session_id) })))
-        .toBe(true);
-      expect(refusedPlanRoute(earlier, routed, answers(...good))).toBe(false);
-    }
-    const reviewed = { ...state, judge_receipts: [judged] };
-    expect(refusedPlanRoute(reviewed, routed, answers(...good))).toBe(false);
+  const drafting: Batch = { kind: "spawn_subagents", purpose: "draft", batch_id: "b",
+    invocations: [{ ...invocation, model: drafter.model, model_route: drafter }] };
+  it.each([
+    ["no saved action", undefined, answers(...good), "dispatch_missing"],
+    ["a null saved action", null, answers(...good), "dispatch_missing"],
+    ["a saved action that is no model action", { kind: "emit_message", message: "m", level: "info" }, answers(...good), "dispatch_mismatch"],
+    ["a saved action of another batch", { ...routed, batch_id: "other" }, answers(...good), "dispatch_mismatch"],
+    ["an unrouted invocation", { ...routed, invocations: [routed.invocations[0]!, { ...invocation, invocation_id: "c" }] },
+      answers(...good), "route_unauthorized"],
+    ["an invocation whose model is not its route's", { ...routed, invocations: [{ ...routed.invocations[0]!, model: "haiku" }, routed.invocations[1]!] },
+      answers(...good), "route_unauthorized"],
+    ["a judge under the drafter's route", { ...routed, invocations: [{ ...routed.invocations[0]!, model: drafter.model, model_route: drafter }, routed.invocations[1]!] },
+      answers(...good), "route_unauthorized"],
+    ["a draft under the reviewer's route", { ...drafting, invocations: [{ ...drafting.invocations[0]!, model: reviewer.model, model_route: reviewer }] },
+      answers({ invocation_id: "a", model_receipt: judged }), "route_unauthorized"],
+    ["a missing reply", routed, answers(good[0]!), "reply_count"],
+    ["an extra reply", routed, answers(...good, { invocation_id: "z", model_receipt: judged }), "reply_count"],
+    ["two replies to one invocation", routed, answers(good[0]!, good[0]!), "reply_count"],
+    ["a reply with an error", routed, answers(good[0]!, { ...good[1]!, error: "quota" }), "reply_error"],
+    ["a reply without a receipt", routed, answers(good[0]!, { invocation_id: "c" }), "receipt_missing"],
+    ["a receipt without a session", routed, answers(good[0]!, { invocation_id: "c", model_receipt: panel }), "receipt_malformed"],
+    ["a reply from the other judge's route", routed, answers(good[0]!, { invocation_id: "c", model_receipt: judged }), "route_mismatch"],
+    ["two judges' models in one session", routed, answers(good[0]!, { invocation_id: "c", model_receipt: served(panel, judged.session_id) }),
+      "session_shared"],
+    ["a judge in the drafter's session", routed, answers(good[0]!, { invocation_id: "c", model_receipt: served(panel, drafted.session_id) }),
+      "session_shared"],
+  ] as Array<[string, NextAction | null | undefined, Extract<ActionResult, { kind: "subagent_batch_result" }>, RouteRefusal]>)(
+    "refuses %s", (_, dispatched, result, cause) => {
+      expect(judgeReply(state, withPanel, dispatched, result)).toEqual({ refused: cause });
+    });
+
+  it("admits the panel reviewer's route only for a judge of a run that has one", () => {
+    expect(judgeReply(state, planning_request, routed, answers(...good))).toEqual({ refused: "route_unauthorized" });
   });
 
   it.each([
-    ["a missing reply", answers(good[0]!)],
-    ["an extra reply", answers(...good, { invocation_id: "z", model_receipt: reviewer })],
-    ["two replies to one invocation", answers(good[0]!, good[0]!)],
-    ["a reply with an error", answers(good[0]!, { ...good[1]!, error: "quota" })],
-    ["a reply without a receipt", answers(good[0]!, { invocation_id: "c" })],
-    ["a receipt without a session", answers(good[0]!, { invocation_id: "c", model_receipt: panel })],
-    ["a reply from the other judge's route", answers(good[0]!, { invocation_id: "c", model_receipt: judged })],
-    ["two judges' models in one session", answers(good[0]!, { invocation_id: "c", model_receipt: served(panel, judged.session_id) })],
-  ])("refuses %s", (_, result) => {
-    expect(refusedPlanRoute(state, routed, result)).toBe(true);
-    expect(routeReceipts(state, routed, result)).toBe("refused");
+    ["a space", "session one"], ["a NUL", "s\u0000"], ["a zero-width space", "s\u200b"], ["an accent", "s\u00e9"],
+    ["an empty id", ""], ["129 characters", "s".repeat(129)], ["a number", 7],
+  ])("refuses a session id with %s", (_, session_id) => {
+    expect(judgeReply(state, withPanel, routed, answers(good[0]!, { invocation_id: "c", model_receipt: { ...panel, session_id } })))
+      .toEqual({ refused: "receipt_malformed" });
   });
 
-  it("refuses a routed batch with an unrouted invocation, and judges nothing else", () => {
-    const partial: Batch = { ...routed, invocations: [routed.invocations[0]!, { ...invocation, invocation_id: "u" }] };
-    expect(refusedPlanRoute(state, partial, answers(good[0]!))).toBe(true);
-    const unrouted: Batch = { ...routed, invocations: [invocation] };
-    expect(refusedPlanRoute(state, unrouted, answers({ invocation_id: "a" }))).toBe(false);
-    // Nothing judged returns no receipt: the caller keeps none.
-    for (const [dispatched, result] of [
-      [unrouted, answers({ invocation_id: "a" })], [routed, { ...answers(), batch_id: "other" }],
-      [routed, { kind: "file_written", path: "p", bytes: 0 }], [routed, undefined], [null, answers(...good)],
-      [undefined, answers(...good)], [{ kind: "emit_message", message: "m", level: "info" }, answers(...good)],
-    ] as Array<[NextAction | null | undefined, ActionResult | undefined]>) {
-      expect(routeReceipts(state, dispatched, result)).toEqual([]);
-    }
-    expect(refusedPlanRoute(state, routed, { ...answers(), batch_id: "other" })).toBe(false);
-    expect(refusedPlanRoute(state, routed, { kind: "file_written", path: "p", bytes: 0 })).toBe(false);
-    expect(refusedPlanRoute(state, routed, undefined)).toBe(false);
-    expect(refusedPlanRoute(state, null, answers(...good))).toBe(false);
-    expect(refusedPlanRoute(state, undefined, answers(...good))).toBe(false);
-    expect(refusedPlanRoute(state, { kind: "emit_message", message: "m", level: "info" }, answers(...good))).toBe(false);
+  it("accepts a printable ASCII session id of 128 characters", () => {
+    const session_id = "!~" + "s".repeat(126);
+    expect(judgeReply(state, withPanel, routed, answers(good[0]!, { invocation_id: "c", model_receipt: { ...panel, session_id } })))
+      .toHaveProperty("receipts");
+  });
+
+  it("refuses a receipt with a field of its own", () => {
+    expect(judgeReply(state, withPanel, routed, answers(good[0]!, { invocation_id: "c", model_receipt: { ...served(panel), account: "x" } })))
+      .toEqual({ refused: "receipt_malformed" });
   });
 });
 
 /**
  * A whole tiny planning run under the canned host, which answers each model
  * action with the receipt `receipt` gives it. The Define drafts and the two
- * Plan replies are written here; the scope review answers clear.
+ * Plan replies are written here; the scope review answers clear. `alter`
+ * rewrites a model reply, `patch` the first state, and `unsaved` names the
+ * model actions answered without the saved dispatch.
  */
 type Receipt = (action: Batch, invocation: Batch["invocations"][number]) => unknown;
 
 function run(planning: typeof planning_request | undefined, receipt: Receipt, keepsDispatch = true,
-  alter: (result: ActionResult, action: Batch) => ActionResult = result => result) {
+  alter: (result: ActionResult, action: Batch) => ActionResult = result => result, init: object = {},
+  patch: (state: PipelineState) => PipelineState = state => state, unsaved: (action: Batch) => boolean = () => false) {
   const canned = makeCannedDispatcher({ freeform_answer: "ok", graph_path: "/tmp/plan-review-run/graph" });
   const drafts: Record<string, string> = {
     section_generate_requirements: "- FR-001: Keep the validated commit.",
     section_generate_acceptance_criteria: "- AC-001: Verify the saved commit (FR-001).",
     section_generate_testing: "Replay AC-001 against the same commit.",
   };
-  let state = newPipelineState({ run_id, feature_description: "Add OAuth login to the web app", skip_preflight: true,
-    request_size: "tiny", semantic_review: true, ...(planning ? { planning_request: planning } : {}) });
+  let state = patch(newPipelineState({ run_id, feature_description: "Add OAuth login to the web app", skip_preflight: true,
+    request_size: "tiny", semantic_review: true, ...init, ...(planning ? { planning_request: planning } : {}) }));
   let result: ActionResult | undefined;
   let dispatched: NextAction | null = null;
   const actions: NextAction[] = [];
@@ -321,11 +337,13 @@ function run(planning: typeof planning_request | undefined, receipt: Receipt, ke
     result = answer(out.action, canned, drafts);
     if (result?.kind === "subagent_batch_result" && out.action.kind === "spawn_subagents") {
       const sent = out.action.invocations;
+      const action = out.action;
       result = { ...result, responses: result.responses.map(r => {
         const invocation = sent.find(item => item.invocation_id === r.invocation_id)!;
-        return { ...r, model_receipt: receipt(out.action as Batch, invocation) };
+        return { ...r, model_receipt: receipt(action, invocation) };
       }) };
-      result = alter(result, out.action);
+      result = alter(result, action);
+      if (unsaved(action)) dispatched = null;
     }
   }
   throw new Error("The run did not finish");
@@ -351,6 +369,7 @@ function answer(action: NextAction, canned: ReturnType<typeof makeCannedDispatch
 
 describe("a whole planning run", () => {
   const honest: Receipt = (_, invocation) => invocation.model_route && served(invocation.model_route);
+  const allowed = new Set(["spawn_subagents", "ask_user", "write_file", "done", "failed"]);
 
   it("routes every model action, drafts and reviews the plan, and completes with it", () => {
     const { state, actions, last } = run(planning_request, honest);
@@ -362,109 +381,187 @@ describe("a whole planning run", () => {
     }
     expect(models.map(a => a.batch_id).filter(id => id.startsWith("spec_plan_")).map(id => id.split("_")[2]))
       .toEqual(["draft", "review"]);
+    // The ledger keeps one receipt per reply of every model action, in order.
+    expect(observedReceipts(state)).toEqual(models.flatMap(action => action.invocations.map(item => served(item.model_route!))));
     const passed = state.sections.filter(section => section.status === "passed");
     expect(passed.map(section => section.draft_receipt)).toEqual(passed.map(() => drafted));
     expect(passed.length).toBeGreaterThan(0);
     expect(state.semantic_review?.reviewer).toEqual(judged);
-    expect(state.judge_receipts?.length).toBeGreaterThan(0);
-    expect(state.judge_receipts).toEqual(state.judge_receipts!.map(() => judged));
     const define = readDefineHandoff(state, last);
     if (!("handoff" in define)) throw new Error("Expected the Define");
     expect(readReviewedPlan(state, define.handoff, "delivery")).toMatchObject({ reviewed_plan: { drafter: drafted, reviewer: judged } });
   });
 
+  it("talks to its host alone: only model actions, questions, files and the end, with or without preflight", () => {
+    for (const init of [{}, { skip_preflight: false }]) {
+      const { state, actions, last } = run(planning_request, honest, true, undefined, init);
+      expect(last).toMatchObject({ kind: "done", outcome: { status: "passed" } });
+      expect(actions.filter(action => !allowed.has(action.kind))).toEqual([]);
+      // No recall is made, so none is counted empty.
+      expect(state.cortex_recall_empty_count).toBe(0);
+    }
+    const legacy = run(undefined, () => undefined);
+    expect(legacy.actions.map(action => action.kind)).toContain("call_cortex_tool");
+    expect(legacy.state.cortex_recall_empty_count).toBeGreaterThan(0);
+  });
+
+  it("probes only the drafting route at preflight, and says so", () => {
+    const started = step({ state: newPipelineState({ run_id, feature_description: "x", planning_request }) });
+    const { state } = started;
+    const probe = batch(started);
+    expect(probe).toMatchObject({ purpose: "probe", invocations: [{ model: drafter.model, model_route: drafter }] });
+    const ready = step({ state, result: reply(probe, "ready", drafted), dispatched: probe });
+    expect(ready.messages.map(message => message.text))
+      .toContain("Preflight passed: the Architect OS host returned a response from the configured drafting route.");
+    const empty = { ...reply(probe, "", drafted) } as Extract<ActionResult, { kind: "subagent_batch_result" }>;
+    const silent = { ...empty, responses: [{ ...empty.responses[0]!, raw_text: " " }] };
+    expect(step({ state, result: silent, dispatched: probe }).action).toEqual({
+      kind: "failed", step: "preflight", reason: "The configured drafting route failed preflight: an empty response.",
+    });
+  });
+
+  it("refuses a handed-back planning checkpoint that would recall a section from Cortex", () => {
+    const base = newPipelineState({ run_id, feature_description: "x", planning_request, skip_preflight: true });
+    const state: PipelineState = { ...base, current_step: "section_generation", prd_context: "feature", proceed_signal: true,
+      sections: [{ section_type: "requirements", status: "retrieving", attempt: 0, violation_count: 0, last_violations: [], attempt_log: [] }] };
+    expect(step({ state }).action).toEqual({ kind: "failed", step: "section_generation", reason: PLANNING_TOOL_REFUSED });
+  });
+
+  it("starts a planning run with an empty ledger", () => {
+    expect(observedReceipts(newPipelineState({ run_id, feature_description: "x", planning_request }))).toEqual([]);
+  });
+
+  it("refuses a planning run that names a codebase", () => {
+    const state = newPipelineState({ run_id, feature_description: "x", planning_request, codebase_path: "/repo" });
+    const out = step({ state });
+    expect(out.action).toEqual({ kind: "failed", step: state.current_step, reason: PLANNING_CODEBASE_REFUSED });
+    expect(out.state.error_kinds.at(-1)).toBe("upstream_failure");
+    expect(out.state.current_step).toBe("complete");
+  });
+
+  it("stops a planning run whose step would call Cortex or a pipeline tool", () => {
+    // A handed-back state that names a code graph makes the self-check ask for its validation.
+    const { last, state } = run(planning_request, honest, true, undefined, {}, start => ({ ...start, codebase_graph_path: "/graph" }));
+    expect(last).toEqual({ kind: "failed", step: "self_check", reason: PLANNING_TOOL_REFUSED });
+    expect(state.error_kinds.at(-1)).toBe("structural");
+    expect(state.current_step).toBe("complete");
+  });
+
   it("leaves every action of a run without a planning request as it was", () => {
     const { state, actions, last } = run(undefined, () => judged);
     expect(last).toMatchObject({ kind: "done", outcome: { status: "passed" } });
-    expect(state).not.toHaveProperty("judge_receipts");
-    const planned = run(planning_request, honest).actions;
+    expect(state).not.toHaveProperty("model_receipts");
     const strip = (action: NextAction) => action.kind === "spawn_subagents"
       ? { ...action, batch_id: action.batch_id.replace(/_[a-f0-9]{64}$/, ""), invocations: action.invocations.map(
         ({ model_route: _route, model: _model, prompt: _prompt, invocation_id, ...rest }) => ({ ...rest, invocation_id: invocation_id.replace(/_[a-f0-9]{64}$/, "") })) }
       : action.kind === "write_file" || action.kind === "done" ? action.kind : action;
     expect(actions.some(a => a.kind === "spawn_subagents" && a.invocations.some(item => item.model_route))).toBe(false);
-    expect(actions.map(strip)).toEqual(planned.filter(a => !(a.kind === "spawn_subagents" && a.batch_id.startsWith("spec_plan_"))).map(strip));
+    const planned = run(planning_request, honest).actions.filter(a => !(a.kind === "spawn_subagents" && a.batch_id.startsWith("spec_plan_")));
+    // The planning run differs only by what it does not ask of Cortex.
+    expect(actions.filter(a => a.kind !== "call_cortex_tool").map(strip)).toEqual(planned.map(strip));
   });
 
-  it.each([
-    ["a section draft", "draft", "section_generate_"],
-    ["the scope review", "judge", "self_check_scope_coverage_"],
-    ["the judge panel", "judge", "self_check_verify"],
-    ["the Plan draft", "draft", "spec_plan_draft_"],
-    ["the Plan review", "judge", "spec_plan_review_"],
-  ])("stops the run when %s is answered under another route", (_, purpose, prefix) => {
+  const producers = [
+    ["a clarification question", "draft", "clarification_compose_", "clarification"],
+    ["a section draft", "draft", "section_generate_", "section_generation"],
+    ["the Jira tickets", "draft", "jira_generation_tickets", "jira_generation"],
+    ["the scope review", "judge", "self_check_scope_coverage_", "self_check"],
+    ["the judge panel", "judge", "self_check_verify", "self_check"],
+    ["the Plan draft", "draft", "spec_plan_draft_", "implementation_gate"],
+    ["the Plan review", "judge", "spec_plan_review_", "implementation_gate"],
+  ] as const;
+
+  it.each(producers)("stops the run when %s has no receipt", (_, __, prefix, at) => {
+    const { last } = run(planning_request, (action, invocation) => action.batch_id.startsWith(prefix) ? undefined : honest(action, invocation));
+    expect(last).toEqual(failedWith("receipt_missing", at));
+  });
+
+  it.each(producers)("stops the run when %s is answered under the other role's route", (_, purpose, prefix, at) => {
     const swapped: Receipt = (action, invocation) =>
       action.batch_id.startsWith(prefix) ? served(purpose === "judge" ? drafter : reviewer) : honest(action, invocation);
-    const { last } = run(planning_request, swapped);
-    expect(last).toMatchObject({ kind: "failed", reason: expect.stringContaining("receipt did not match") });
+    expect(run(planning_request, swapped).last).toEqual(failedWith("route_mismatch", at));
   });
 
-  it.each([
-    ["a section draft", "draft", "section_generate_", "The section lacks a receipt from the configured drafting model"],
-    ["the scope review", "judge", "self_check_scope_coverage_", "semantic_review: current, complete scope and edge-case evidence is required"],
-    ["the judge panel", "judge", "self_check_verify", ROUTE_REFUSED],
-    ["the Plan draft", "draft", "spec_plan_draft_", PLAN_DRAFT_REFUSED],
-    ["the Plan review", "judge", "spec_plan_review_", PLAN_REVIEW_REFUSED],
-  ])("refuses %s answered under another route even when the caller keeps no dispatch", (_, purpose, prefix, reason) => {
-    const swapped: Receipt = (action, invocation) =>
-      action.batch_id.startsWith(prefix) ? served(purpose === "judge" ? drafter : reviewer) : honest(action, invocation);
-    const { state, last } = run(planning_request, swapped, false);
-    expect(last.kind === "done" ? last.outcome?.status : last.kind).not.toBe("passed");
-    expect(JSON.stringify(state)).toContain(reason);
-  });
-
-  it.each([
-    ["the scope review", "self_check_scope_coverage_", "semantic_review: current, complete scope and edge-case evidence is required"],
-    ["the judge panel", "self_check_verify", ROUTE_REFUSED],
-    ["the Plan review", "spec_plan_review_", PLAN_REVIEW_REFUSED],
-  ])("refuses %s answered in the drafter's session even when the caller keeps no dispatch", (_, prefix, reason) => {
+  it.each(producers)("stops the run when %s is answered in the other role's session", (_, purpose, prefix) => {
+    const other = purpose === "judge" ? drafted.session_id : judged.session_id;
     const sameSession: Receipt = (action, invocation) =>
-      action.batch_id.startsWith(prefix) ? served(invocation.model_route!, drafted.session_id) : honest(action, invocation);
-    const { state, last } = run(planning_request, sameSession, false);
-    expect(last.kind === "done" ? last.outcome?.status : last.kind).not.toBe("passed");
-    expect(JSON.stringify(state)).toContain(reason);
-  });
-
-  it.each([["section_generate_"], ["spec_plan_draft_"]])("refuses a draft by %s in a reviewer's session", prefix => {
-    const sameSession: Receipt = (action, invocation) =>
-      action.batch_id.startsWith(prefix) ? served(drafter, judged.session_id) : honest(action, invocation);
+      action.batch_id.startsWith(prefix) ? served(invocation.model_route!, other) : honest(action, invocation);
     const { last } = run(planning_request, sameSession);
-    expect(last.kind === "done" ? last.outcome?.status : last.kind).not.toBe("passed");
+    // A drafter's reply before any review shares its session with the first review that follows.
+    expect(last).toMatchObject({ kind: "failed", reason: routeRefusedReason("session_shared") });
   });
 
-  it("completes when every reply of a role comes from a new session", () => {
+  it.each(producers)("stops the run when %s is answered without the saved dispatch", (_, __, prefix, at) => {
+    const { last } = run(planning_request, honest, true, undefined, {}, undefined, action => action.batch_id.startsWith(prefix));
+    expect(last).toEqual(failedWith("dispatch_missing", at));
+  });
+
+  it("completes when every reply comes from a new session, and keeps each in the ledger", () => {
     let count = 0;
     const fresh: Receipt = (_, invocation) => invocation.model_route && served(invocation.model_route, "session-" + count++);
-    expect(run(planning_request, fresh).last).toMatchObject({ kind: "done", outcome: { status: "passed", reasons: [] } });
+    const { state, last } = run(planning_request, fresh);
+    expect(last).toMatchObject({ kind: "done", outcome: { status: "passed", reasons: [] } });
+    expect(new Set(observedReceipts(state).map(receipt => receipt.session_id)).size).toBe(count);
+  });
+
+  it("keeps the session of every attempt of a retried section, so a later review cannot reuse it", () => {
+    // The first requirements draft skips from FR-001 to FR-099: the section is drafted again.
+    const gap = "## Requirements\n\n| ID | Requirement | Priority | Source |\n|----|-------------|----------|--------|\n" +
+      "| FR-001 | OAuth login | P0 | user request |\n| FR-099 | password reset | P1 | clarification round 1 |\n";
+    let first = true;
+    const retried = (result: ActionResult, action: Batch) => {
+      if (result.kind !== "subagent_batch_result" || action.batch_id !== "section_generate_requirements" || !first) return result;
+      first = false;
+      return { ...result, responses: [{ ...result.responses[0]!, raw_text: gap }] };
+    };
+    let attempt = 0;
+    const perAttempt: Receipt = (action, invocation) => action.batch_id === "section_generate_requirements"
+      ? served(drafter, "session-requirements-" + attempt++) : honest(action, invocation);
+    const honestRun = run(planning_request, perAttempt, true, retried);
+    expect(honestRun.state.sections.find(section => section.section_type === "requirements")?.attempt).toBe(2);
+    expect(observedReceipts(honestRun.state).map(receipt => receipt.session_id))
+      .toEqual(expect.arrayContaining(["session-requirements-0", "session-requirements-1"]));
+    expect(honestRun.last).toMatchObject({ kind: "done", outcome: { status: "passed" } });
+    // The scope review answered in the first, overwritten attempt's session is refused.
+    first = true; attempt = 0;
+    const reuse: Receipt = (action, invocation) => action.batch_id.startsWith("self_check_scope_coverage_")
+      ? served(reviewer, "session-requirements-0") : perAttempt(action, invocation);
+    expect(run(planning_request, reuse, true, retried).last).toEqual(failedWith("session_shared", "self_check"));
   });
 
   it("refuses a section draft batch that carries more than its one reply", () => {
     const doubled = (result: ActionResult, action: Batch) => result.kind === "subagent_batch_result" &&
       action.batch_id === "section_generate_overview"
       ? { ...result, responses: [{ ...result.responses[0]!, invocation_id: "extra", raw_text: "Another draft." }, ...result.responses] } : result;
-    const { state, last } = run(planning_request, honest, false, doubled);
-    expect(state.sections.find(section => section.section_type === "overview")).toMatchObject({ status: "failed" });
-    expect(JSON.stringify(state)).toContain("The section lacks a receipt from the configured drafting model");
-    expect(last.kind === "done" ? last.outcome?.status : last.kind).not.toBe("passed");
+    expect(run(planning_request, honest, true, doubled).last).toEqual(failedWith("reply_count", "section_generation"));
     // A run without a planning request reads its own reply among others, as before.
     const legacy = run(undefined, () => undefined, false, doubled);
     expect(legacy.state.sections.find(section => section.section_type === "overview")).toMatchObject({ status: "passed" });
     expect(legacy.state.sections.find(section => section.section_type === "overview")?.content).not.toBe("Another draft.");
-    expect(legacy.state.sections.every(section => section.draft_receipt === undefined)).toBe(true);
+    expect(legacy.state.sections.every(section => !("draft_receipt" in section))).toBe(true);
   });
 
   const overview = (change: object) => (result: ActionResult, action: Batch) =>
     result.kind === "subagent_batch_result" && action.batch_id === "section_generate_overview"
       ? { ...result, responses: [{ ...result.responses[0]!, ...change }] } : result;
 
+  it("refuses a section reply that answers another invocation", () => {
+    expect(run(planning_request, honest, true, overview({ invocation_id: "other" })).last)
+      .toEqual(failedWith("reply_count", "section_generation"));
+  });
+
+  it("refuses a section reply that reports an error", () => {
+    expect(run(planning_request, honest, true, overview({ error: "quota" })).last)
+      .toEqual(failedWith("reply_error", "section_generation"));
+  });
+
   it.each([
-    ["answers another invocation", { invocation_id: "other" }, "The section lacks a receipt from the configured drafting model", true],
     ["answers another invocation", { invocation_id: "other" }, "Subagent returned empty draft", false],
     ["has no text", { raw_text: undefined }, "Subagent returned empty draft", true],
     ["has only blanks", { raw_text: " \n " }, "Subagent returned empty draft", false],
     ["reports an error", { error: "quota" }, "Subagent returned empty draft", false],
   ])("fails a section whose single reply %s (planning run: %#)", (_, change, reason, planning) => {
-    const { state } = run(planning ? planning_request : undefined, honest, false, overview(change));
+    const { state } = run(planning ? planning_request : undefined, honest, planning, overview(change));
     expect(state.sections.find(section => section.section_type === "overview")).toMatchObject({ status: "failed" });
     expect(JSON.stringify(state.errors)).toContain(reason);
   });
@@ -484,8 +581,12 @@ describe("the saved dispatch of a planning run", () => {
   it("reads a Plan reply only when the dispatch the caller saved is the one derived", () => {
     const { draft, drafting } = toReview();
     const other = { ...draft, invocations: [{ ...draft.invocations[0]!, model: "other" }] };
-    const out = step({ state: drafting.state, result: reply(draft, proposal, drafted), dispatched: other });
-    expect(out.action).toEqual(draft);
+    expect(step({ state: drafting.state, result: reply(draft, proposal, drafted), dispatched: other }).action)
+      .toEqual(failedWith("route_unauthorized", "implementation_gate"));
+    // A saved draft that differs only in what does not identify it is read.
+    const reworded = { ...draft, invocations: [{ ...draft.invocations[0]!, prompt: "other" }] };
+    expect(step({ state: drafting.state, result: reply(draft, proposal, drafted), dispatched: reworded }).action)
+      .toMatchObject({ purpose: "judge" });
   });
 
   it("keeps the routes when a routed action is saved and read back", () => {

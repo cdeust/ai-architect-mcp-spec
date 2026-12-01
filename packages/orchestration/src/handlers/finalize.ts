@@ -195,16 +195,18 @@ function doneAction(state: PipelineState, pending: PendingCompletion): NextActio
  * arrives) or — once `run_remembered` is already true — returns `done`
  * directly.
  */
+function completeRun(state: PipelineState, pending: PendingCompletion): { state: PipelineState; action: HandlerAction } {
+  return {
+    state: { ...state, current_step: "complete", pending_completion: state.post_specs?.automatic_define ? pending : null },
+    action: doneAction(state, pending),
+  };
+}
+
 function emitRememberOrDone(
   state: PipelineState,
   pending: PendingCompletion,
 ): { state: PipelineState; action: HandlerAction } {
-  if (state.run_remembered) {
-    return {
-      state: { ...state, current_step: "complete", pending_completion: state.post_specs?.automatic_define ? pending : null },
-      action: doneAction(state, pending),
-    };
-  }
+  if (state.run_remembered) return completeRun(state, pending);
   return {
     state: { ...state, pending_completion: pending },
     action: rememberAction(state, pending),
@@ -224,6 +226,8 @@ export const handleFinalize: StepHandler = ({ state, result }) => {
   if (!pending) {
     throw new Error("handleFinalize reached with pending_completion === null");
   }
+  // A planning run talks to its host alone: it completes without a Cortex remember.
+  if (state.planning_request) return completeRun(state, pending);
 
   if (
     result?.kind === "tool_result" &&

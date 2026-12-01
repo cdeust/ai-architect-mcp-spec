@@ -354,7 +354,7 @@ describe("scope and edge-case evidence", () => {
     const draftReceipt = { ...drafter, session_id: "session-draft" };
     const reviewReceipt = { ...reviewer, session_id: "session-review" };
     const planning_request = { step: "delivery", drafter, reviewer };
-    const drafted = (input: PipelineState) => ({ ...input, planning_request,
+    const drafted = (input: PipelineState) => ({ ...input, planning_request, model_receipts: [draftReceipt],
       sections: input.sections.map(section => ({ ...section, draft_receipt: draftReceipt })) });
 
     it("reviews only sections drafted under the drafting route", () => {
@@ -370,10 +370,11 @@ describe("scope and edge-case evidence", () => {
     it("keeps axes only from the reviewing route, and names it", () => {
       const { input, result } = request(drafted(state()));
       const original = result();
-      for (const model_receipt of [undefined, draftReceipt, { ...reviewReceipt, model: "claude-haiku-5" }, reviewer,
-        { ...reviewReceipt, session_id: draftReceipt.session_id }, reviewReceipt]) {
-        const response = reviewSemanticCoverage(input, { ...original, responses: [{ ...original.responses[0]!, model_receipt }] });
-        const accepted = model_receipt === reviewReceipt;
+      // The receipt step() accepted for the reply, if any: step() refuses a malformed one or a shared session.
+      for (const receipt of [undefined, draftReceipt, { ...reviewReceipt, model: "claude-haiku-5" }, reviewReceipt]) {
+        const receipts = receipt && new Map([[original.responses[0]!.invocation_id, receipt]]);
+        const response = reviewSemanticCoverage(input, original, receipts);
+        const accepted = receipt === reviewReceipt;
         expect(semanticReviewFindings(response.state)).toEqual(accepted ? [] : [{
           message: "semantic_review: current, complete scope and edge-case evidence is required" }]);
         expect(response.state.semantic_review?.reviewer).toEqual(accepted ? reviewReceipt : undefined);
@@ -397,7 +398,7 @@ describe("scope and edge-case evidence", () => {
     it("requires the saved reviewer to be the run's reviewing route", () => {
       const { input, result } = request(drafted(state()));
       const original = result();
-      const reviewed = reviewSemanticCoverage(input, { ...original, responses: [{ ...original.responses[0]!, model_receipt: reviewReceipt }] }).state;
+      const reviewed = reviewSemanticCoverage(input, original, new Map([[original.responses[0]!.invocation_id, reviewReceipt]])).state;
       expect(semanticReviewFindings(reviewed)).toEqual([]);
       const review = reviewed.semantic_review!;
       for (const saved of [undefined, draftReceipt]) {

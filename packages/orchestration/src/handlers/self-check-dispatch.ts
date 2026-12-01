@@ -107,3 +107,10 @@ function judgeRoute(routing: PlanningRequest, model: string): PlanModel {
   return model === routing.panel_reviewer?.model ? routing.panel_reviewer : routing.reviewer;
 }
 
+/** The route of each judge invocation buildVerifyAction dispatches for a planning run, without building its prompt. */
+export function judgeRoutes(requests: readonly JudgeRequest[], config: VerifyBudgetConfig, routing: PlanningRequest):
+  ReadonlyMap<string, PlanModel> {
+  return new Map(groupJudgeIndex(buildJudgeIndex(requests, config))
+    .map((group) => [group[0].invocation_id, judgeRoute(routing, group[0].model)]));
+}
+

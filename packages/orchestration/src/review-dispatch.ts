@@ -9,7 +9,7 @@ type ReviewBatch = Extract<NextAction, { kind: "spawn_subagents" }>;
  * from the same inputs (same batch, purpose, invocation, model and route);
  * otherwise undefined, and the reply is not read.
  */
-export function persistedReview(dispatched: NextAction | null, current: ReviewBatch): ReviewBatch | undefined {
+export function persistedReview(dispatched: NextAction | null | undefined, current: ReviewBatch): ReviewBatch | undefined {
   if (dispatched?.kind !== "spawn_subagents" || dispatched.batch_id !== current.batch_id ||
       dispatched.purpose !== current.purpose || dispatched.invocations.length !== 1) return undefined;
   const sent = dispatched.invocations[0]!;

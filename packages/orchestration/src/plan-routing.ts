@@ -1,32 +1,23 @@
 /**
- * Model routes of a planning run: every model action names the route that
- * must answer it, and a reply is refused when its receipt names another
- * route, has no session, or answers in a session that served another model.
+ * Model routes of a planning run. Every model action names the route that
+ * must answer it: a judge the reviewer (or, in the judge panel, the panel
+ * reviewer), every other model action the drafter. `step()` judges every
+ * reply of a planning run against the action the caller saved and it
+ * answers, and keeps every accepted receipt in one ledger
+ * (`state.model_receipts`). A reply is refused, with its cause, when the
+ * saved action is absent or another, a route is absent or not the role's,
+ * the replies do not answer each invocation once, a reply has an error, its
+ * receipt is missing, malformed or names another route, or its session served
+ * another model in this batch or earlier in the run.
  */
 import type { ActionResult, NextAction } from "./types/actions.js";
 import { appendError, touch, type PipelineState } from "./types/state.js";
 import type { PlanModel, PlanningRequest, PlanReceipt } from "./types/plan-review.js";
-import { servedReceipt, sharesSession } from "./types/plan-review.js";
+import { matchesPlanModel, PlanReceiptSchema, sharesSession } from "./types/plan-review.js";
 
-/**
- * Every receipt a run keeps: each accepted section draft, the judge panel,
- * the semantic review, the Plan draft and the Plan review.
- */
-export function observedReceipts(state: PipelineState): PlanReceipt[] {
-  return [
-    state.sections.map(({ draft_receipt }) => draft_receipt), state.judge_receipts,
-    state.semantic_review?.reviewer, state.planning?.draft_receipt, state.planning?.review_receipt,
-  ].flat().filter((receipt) => receipt !== undefined);
-}
-
-/**
- * The receipt of one reply that `route` must answer, when it names that
- * route with a session that no receipt of the run saw under another model;
- * undefined otherwise.
- */
-export function acceptedReceipt(state: PipelineState, receipt: unknown, route: PlanModel): PlanReceipt | undefined {
-  const served = servedReceipt(receipt, route);
-  return served && !sharesSession([...observedReceipts(state), served]) ? served : undefined;
+/** Every receipt the run accepted: the ledger the session rule reads. */
+export function observedReceipts(state: PipelineState): readonly PlanReceipt[] {
+  return state.model_receipts ?? [];
 }
 
 /** Judges answer under the reviewer, every other model action under the drafter, unless a handler routed it. */
@@ -42,47 +33,61 @@ export function routePlanAction(action: NextAction, request: PlanningRequest): N
   };
 }
 
-/**
- * The receipts of a reply to the routed batch the caller dispatched, one per
- * invocation, or "refused": an invocation without a route, not exactly one
- * reply per invocation, a reply with an error, a receipt that is missing, has
- * no session or names another route than the one dispatched, or a session
- * that served another model in this batch or earlier in the run. A result for
- * another batch, or for a batch without any route, is not judged here: no
- * receipt.
- */
-export function routeReceipts(state: PipelineState, dispatched: NextAction | null | undefined,
-  result: ActionResult | undefined): PlanReceipt[] | "refused" {
-  if (dispatched?.kind !== "spawn_subagents" || result?.kind !== "subagent_batch_result" ||
-      result.batch_id !== dispatched.batch_id) return [];
-  const routed = dispatched.invocations.flatMap(({ invocation_id, model_route }) =>
-    model_route ? [{ invocation_id, model_route }] : []);
-  if (routed.length === 0) return [];
-  if (routed.length !== dispatched.invocations.length || result.responses.length !== routed.length) return "refused";
-  const receipts: PlanReceipt[] = [];
-  for (const { invocation_id, model_route } of routed) {
-    const replies = result.responses.filter((reply) => reply.invocation_id === invocation_id);
-    const receipt = replies.length === 1 && replies[0]!.error === undefined
-      ? servedReceipt(replies[0]!.model_receipt, model_route) : undefined;
-    if (!receipt) return "refused";
-    receipts.push(receipt);
-  }
-  return sharesSession([...observedReceipts(state), ...receipts]) ? "refused" : receipts;
+/** Why a planning run refuses a reply. */
+export type RouteRefusal =
+  | "dispatch_missing" | "dispatch_mismatch" | "route_unauthorized" | "reply_count" | "reply_error"
+  | "receipt_missing" | "receipt_malformed" | "route_mismatch" | "session_shared";
+
+type Batch = Extract<NextAction, { kind: "spawn_subagents" }>;
+
+/** The routes a role may answer under: a judge the reviewer or the panel reviewer, any other action the drafter. */
+function authorizedRoutes(batch: Batch, request: PlanningRequest): readonly PlanModel[] {
+  if (batch.purpose !== "judge") return [request.drafter];
+  return request.panel_reviewer ? [request.reviewer, request.panel_reviewer] : [request.reviewer];
 }
 
-/** Whether routeReceipts refuses the reply. */
-export function refusedPlanRoute(state: PipelineState, dispatched: NextAction | null | undefined,
-  result: ActionResult | undefined): boolean {
-  return routeReceipts(state, dispatched, result) === "refused";
+/**
+ * Judge a planning run's reply to a model action against the action the
+ * caller saved: the accepted receipt of each invocation, keyed by invocation,
+ * or the cause of the refusal.
+ */
+export function judgeReply(state: PipelineState, request: PlanningRequest, dispatched: NextAction | null | undefined,
+  result: Extract<ActionResult, { kind: "subagent_batch_result" }>):
+  { readonly receipts: ReadonlyMap<string, PlanReceipt> } | { readonly refused: RouteRefusal } {
+  if (!dispatched) return { refused: "dispatch_missing" };
+  if (dispatched.kind !== "spawn_subagents" || dispatched.batch_id !== result.batch_id) return { refused: "dispatch_mismatch" };
+  const allowed = authorizedRoutes(dispatched, request);
+  if (dispatched.invocations.some(({ model, model_route }) => !model_route || model !== model_route.model ||
+      !allowed.some((route) => matchesPlanModel(model_route, route)))) return { refused: "route_unauthorized" };
+  if (result.responses.length !== dispatched.invocations.length) return { refused: "reply_count" };
+  const receipts = new Map<string, PlanReceipt>();
+  for (const { invocation_id, model_route } of dispatched.invocations) {
+    const replies = result.responses.filter((reply) => reply.invocation_id === invocation_id);
+    if (replies.length !== 1) return { refused: "reply_count" };
+    const [reply] = replies;
+    if (reply!.error !== undefined) return { refused: "reply_error" };
+    if (reply!.model_receipt === undefined) return { refused: "receipt_missing" };
+    const parsed = PlanReceiptSchema.safeParse(reply!.model_receipt);
+    if (!parsed.success) return { refused: "receipt_malformed" };
+    if (!matchesPlanModel(parsed.data, model_route!)) return { refused: "route_mismatch" };
+    receipts.set(invocation_id, parsed.data);
+  }
+  return sharesSession([...observedReceipts(state), ...receipts.values()]) ? { refused: "session_shared" } : { receipts };
 }
 
 export const ROUTE_REFUSED = "The authorized model route was unavailable or its receipt did not match. " +
   "Check the configured account and quota.";
 
+/** The reason a refused reply stops the run: the cause, then what the operator can check. */
+export function routeRefusedReason(cause: RouteRefusal): string {
+  return `route_refused (${cause}): ${ROUTE_REFUSED}`;
+}
+
 /** The run stops on a refused route: an upstream failure, recorded at the step that read the reply. */
-export function refuseRoute(state: PipelineState) {
+export function refuseRoute(state: PipelineState, cause: RouteRefusal) {
+  const reason = routeRefusedReason(cause);
   return {
-    state: touch(appendError({ ...state, current_step: "complete" }, ROUTE_REFUSED, "upstream_failure")),
-    action: { kind: "failed" as const, step: state.current_step, reason: ROUTE_REFUSED },
+    state: touch(appendError({ ...state, current_step: "complete" }, reason, "upstream_failure")),
+    action: { kind: "failed" as const, step: state.current_step, reason },
   };
 }
