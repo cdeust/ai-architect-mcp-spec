@@ -63,6 +63,7 @@ import {
   collectHosted,
   guardDecision,
   guardHook,
+  headRefusals,
   hostedPlan,
   mutationIgnores,
   prePush,
@@ -193,12 +194,14 @@ async function runtimeBound() {
 }
 
 /**
- * `vars` of the mutation command: the launcher, and, when the command names
- * it, `${strykerIgnores}` (mutationIgnores of the launcher's
+ * `vars` of the commands of the checks and of the mutation: the launcher, the
+ * installation of the node that runs the gate (`${nodeDir}`: its headers
+ * build a native dependency with no network), and, when the mutation command
+ * names it, `${strykerIgnores}` (mutationIgnores of the launcher's
  * stryker.config.json and of the paths the runtime binds).
  */
-async function mutationVars(config) {
-  const vars = { launcher: LAUNCHER };
+async function commandVars(config) {
+  const vars = { launcher: LAUNCHER, nodeDir: resolve(dirname(realpathSync(process.execPath)), "..") };
   if (!config.mutation.command.some((arg) => arg.includes("${strykerIgnores}"))) return vars;
   let configured;
   try {
@@ -288,6 +291,8 @@ function makeRun({ git, root, common }, config, commit) {
       // node itself, and the packages installed beside it (corepack, a global pnpm).
       dirname(realpathSync(process.execPath)),
       resolve(dirname(realpathSync(process.execPath)), "..", "lib", "node_modules"),
+      // its headers, which the build of a native dependency reads (the check `native`)
+      resolve(dirname(realpathSync(process.execPath)), "..", "include"),
       ...programs.flatMap((program) => {
         try {
           return [dirname(findOnPath(program, written))];
@@ -529,10 +534,24 @@ function handOver({ git, root, common }, config, argv) {
  * committed or fetched while the gate runs.
  */
 function revisions(git, config) {
-  return {
-    commit: git(["rev-parse", "--verify", "HEAD^{commit}"]).trim(),
-    base: git(["rev-parse", "--verify", `${config.base}^{commit}`]).trim(),
+  const commit = git(["rev-parse", "--verify", "HEAD^{commit}"]).trim();
+  const base = git(["rev-parse", "--verify", `${config.base}^{commit}`]).trim();
+  // What a head may not change of what judges it (headRefusals), read from git.
+  const at = (revision) => {
+    const read = (path) => {
+      try {
+        return git(["show", `${revision}:${path}`]);
+      } catch {
+        return null;
+      }
+    };
+    return { config: read("delivery-gate.json"), lock: read("pnpm-lock.yaml"), workspace: read("pnpm-workspace.yaml") };
   };
+  const reasons = headRefusals(at(base), at(commit));
+  if (reasons.length > 0) {
+    throw new Refusal(`this commit changes what judges it, and the owner merges such a change by hand: ${reasons.join("; ")}`);
+  }
+  return { commit, base };
 }
 
 async function run() {
@@ -541,7 +560,7 @@ async function run() {
   const handed = handOver(repo, config, ["run"]);
   if (handed !== null) return handed;
   const { commit, base } = revisions(repo.git, config);
-  const vars = await mutationVars(config);
+  const vars = await commandVars(config);
   const made = makeRun(repo, config, commit);
   try {
     return await runGate(config, ports(config, repo, made, commit, base, vars));
@@ -634,7 +653,7 @@ async function producer(mode, usage, decide) {
   const handed = handOver(repo, config, [mode, part, out]);
   if (handed !== null) return handed;
   const { commit, base } = revisions(repo.git, config);
-  const vars = await mutationVars(config);
+  const vars = await commandVars(config);
   const made = makeRun(repo, config, commit);
   try {
     return await decide(config, part, { ...ports(config, repo, made, commit, base, vars), ...receipts(out) });

@@ -56,18 +56,18 @@ jobs:
       - name: Linux host of the sandbox
         uses: ./.github/gate/linux-host
 
-      # Install scripts: better-sqlite3's build runs and no other (gate.yml, gate-linux-check).
+      - name: Write out the gate that judges
+        working-directory: ${{ env.GATE_WORK }}
+        run: .github/gate/judge.sh "$GATE_JUDGE_DIR"
+
+      # No script and no pnpmfile at the install (gate.yml, gate-linux-check); the check `native` builds better-sqlite3.
       - name: Install (lockfile)
         working-directory: ${{ env.GATE_WORK }}
         run: |
           set -euo pipefail
           npm install -g pnpm@10.34.9
-          pnpm install --frozen-lockfile
+          pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile
           test -z "$(git status --porcelain --untracked-files=all)"
-
-      - name: Write out the gate that judges
-        working-directory: ${{ env.GATE_WORK }}
-        run: .github/gate/judge.sh "$GATE_JUDGE_DIR"
 
       - name: Run the lane
         working-directory: ${{ env.GATE_WORK }}

@@ -1053,3 +1053,80 @@ function reportedFiles(text, lane) {
   const files = report?.files;
   return files !== null && typeof files === "object" && !Array.isArray(files) ? files : undefined;
 }
+
+// ─── What a head may not change of what judges it ───────────────────────────
+
+/**
+ * postcondition: the entries of `name` in a pnpm lockfile (v9): each key of a
+ *                top-level section (`packages:`, `snapshots:`) that is
+ *                `name@…`, with the lines below it, blank lines left out, in
+ *                order; "" when there is none or no lockfile (null).
+ */
+export function lockEntries(lock, name) {
+  const key = (line) => line.replace(/^ {2}'?/, "").startsWith(`${name}@`);
+  const out = [];
+  let inside = false;
+  for (const line of (lock ?? "").split("\n")) {
+    if (line.trim() === "") continue;
+    if (!line.startsWith("    ")) inside = line.startsWith("  ") && key(line);
+    if (inside) out.push(line);
+  }
+  return out.join("\n");
+}
+
+/**
+ * postcondition: the names of `onlyBuiltDependencies` in the text of a
+ *                pnpm-workspace.yaml, in order (the block list under the
+ *                top-level key, comments left out); [] when there is none.
+ */
+export function onlyBuiltDependencies(workspace) {
+  const names = [];
+  let inside = false;
+  for (const line of (workspace ?? "").split("\n")) {
+    if (/^\S/.test(line)) inside = /^onlyBuiltDependencies:\s*$/.test(line);
+    else if (inside) {
+      const item = /^\s+-\s+['"]?([^'"\s#]+)['"]?\s*(?:#.*)?$/.exec(line);
+      if (item) names.push(item[1]);
+    }
+  }
+  return names;
+}
+
+/** true when the text of a delivery-gate.json has a `hosted` object. */
+function declaresHosted(text) {
+  try {
+    const hosted = JSON.parse(text)?.hosted;
+    return hosted !== null && typeof hosted === "object" && !Array.isArray(hosted);
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * precondition:  `base` and `head` are { config, lock, workspace }: the texts
+ *                of delivery-gate.json, pnpm-lock.yaml and pnpm-workspace.yaml
+ *                at the base and at the commit that is judged (null when the
+ *                file is not there).
+ * postcondition: why the head may not be judged by this gate, in words; none
+ *                when it may. The install of a job runs outside the sandbox,
+ *                with no script (`--ignore-scripts`), and the one build it
+ *                needs runs inside it; a head may not change what that build
+ *                is (the lockfile entries of the dependencies the base lets
+ *                build, and that list itself), nor take its hosted lanes from
+ *                the gate of the next pull request (.github/gate/judge.sh lets
+ *                a commit's own gate run where its first parent has none).
+ *                Such a change is merged by hand by the owner.
+ */
+export function headRefusals(base, head) {
+  const reasons = [];
+  if (declaresHosted(base.config) && !declaresHosted(head.config)) {
+    reasons.push("it removes the hosted lanes of delivery-gate.json");
+  }
+  const built = onlyBuiltDependencies(base.workspace);
+  if (JSON.stringify(onlyBuiltDependencies(head.workspace)) !== JSON.stringify(built)) {
+    reasons.push("it changes onlyBuiltDependencies of pnpm-workspace.yaml");
+  }
+  const moved = built.filter((name) => lockEntries(head.lock, name) !== lockEntries(base.lock, name));
+  if (moved.length > 0) reasons.push(`it changes the lockfile entries of ${moved.join(", ")}, whose build runs`);
+  return reasons;
+}

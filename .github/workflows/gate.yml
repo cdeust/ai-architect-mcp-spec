@@ -32,9 +32,11 @@
 # none, two shards would save about 70 s, for a coverage floor (80 % of statements) that is a property of the whole
 # suite and would need its shards' reports merged in the judge.
 #
-# What a pull request still controls, and the review must keep honest: this file, gate-lane.yml, .github/gate/, the
-# lockfile and the install scripts it lets run (better-sqlite3, the only dependency pnpm-workspace.yaml lets build),
-# and the tests the gate runs.
+# The install of every job runs with no script and no pnpmfile, after the gate that judges is written out; the one
+# native build runs in the sandbox (the check `native`). What a pull request still controls, and the review must keep
+# honest: this file, gate-lane.yml and .github/gate/ (a pull request runs its own workflow files), and the tests the
+# gate runs; a change to the lockfile entry of better-sqlite3, to onlyBuiltDependencies or to the hosted lanes is
+# refused by the gate of main and merged by hand (headRefusals), as is any change to those workflow files.
 name: gate
 
 on:
@@ -158,23 +160,25 @@ jobs:
       - name: Linux host of the sandbox
         uses: ./.github/gate/linux-host
 
-      # Install scripts: pnpm 10 runs the build script of the dependencies pnpm-workspace.yaml lists under
-      # onlyBuiltDependencies and of none other, outside the sandbox. That list is better-sqlite3, whose native
-      # binding the persistence of packages/core and its tests load: `--ignore-scripts`, as architect-os installs,
-      # would leave it unbuilt and the unit check red. The job holds no secret and a read-only token.
+      - name: Write out the gate that judges
+        working-directory: ${{ env.GATE_WORK }}
+        run: .github/gate/judge.sh "$GATE_JUDGE_DIR"
+
+      # No script and no pnpmfile runs at the install, which is outside the sandbox: pnpm 10.34.9 runs the
+      # repository's own root and package postinstall scripts even when onlyBuiltDependencies lists another package
+      # (reproduced), and a pull request controls them. The gate that judges was written out above, before it, from
+      # git alone. better-sqlite3, the one build packages/core needs, is built by the check `native`, in the sandbox,
+      # with no network (delivery-gate.json, hosted.before); the gate refuses a pull request that changes its
+      # lockfile entry or onlyBuiltDependencies (headRefusals).
       - name: Install (lockfile)
         working-directory: ${{ env.GATE_WORK }}
         run: |
           set -euo pipefail
           # source: the pnpm of ci.json's commands.
           npm install -g pnpm@10.34.9
-          pnpm install --frozen-lockfile
+          pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile
           # The gate judges the committed tree and refuses anything else.
           test -z "$(git status --porcelain --untracked-files=all)"
-
-      - name: Write out the gate that judges
-        working-directory: ${{ env.GATE_WORK }}
-        run: .github/gate/judge.sh "$GATE_JUDGE_DIR"
 
       - name: Run the check
         working-directory: ${{ env.GATE_WORK }}
@@ -315,18 +319,18 @@ jobs:
           echo "python3: $(command -v python3); yaml: $where"
           case "$where" in "$HOME"/*) echo "::error::PyYAML is under the home, which the sandbox denies"; exit 1 ;; esac
 
-      # Install scripts: as in gate-linux-check, better-sqlite3's build runs and no other.
+      - name: Write out the gate that judges
+        working-directory: ${{ env.GATE_WORK }}
+        run: .github/gate/judge.sh "$GATE_JUDGE_DIR"
+
+      # No script and no pnpmfile at the install, as in gate-linux-check; the check `native` builds better-sqlite3.
       - name: Install (lockfile)
         working-directory: ${{ env.GATE_WORK }}
         run: |
           set -euo pipefail
           npm install -g pnpm@10.34.9
-          pnpm install --frozen-lockfile
+          pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile
           test -z "$(git status --porcelain --untracked-files=all)"
-
-      - name: Write out the gate that judges
-        working-directory: ${{ env.GATE_WORK }}
-        run: .github/gate/judge.sh "$GATE_JUDGE_DIR"
 
       - name: Gate
         working-directory: ${{ env.GATE_WORK }}

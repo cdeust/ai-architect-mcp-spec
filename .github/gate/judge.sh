@@ -6,17 +6,20 @@
 # edits its own gate, its configuration or its base is judged by the gate it replaces. The jobs run that gate
 # directly, with GATE_JUDGE=1: the launcher of the checkout, which the pull request controls, is not run.
 #
-# One exception, said in the log: a parent whose gate has no hosted lanes (no `hosted` object in its
-# delivery-gate.json, or no gate at all) cannot run the jobs of gate.yml, and the gate of the commit itself runs
-# them. That holds for the pull request that brings the lanes to main and for no later one: main has them from
-# then on, and a pull request cannot change its first parent. Such a run judges the change with its own gate; it
-# is evidence, not a judgement, and the pull request is merged by hand (CONTRIBUTING.md, "Continuous integration").
+# One exception, said in the log: where the first parent is exactly BOOTSTRAP, the main of before the hosted lanes
+# (no `hosted` object in its delivery-gate.json), the gate of the commit itself runs the jobs. That is the pull
+# request that brings the lanes (#419), whose run is evidence, not a judgement, and which the owner merges by hand
+# (CONTRIBUTING.md, "Continuous integration"). Any other first parent with no hosted gate fails the job: once main
+# has the lanes, a pull request that removed them would otherwise let the next one judge itself, and the gate of
+# main refuses such a pull request (headRefusals in scripts/gate/gate-lib.mjs).
 #
 # Usage: judge.sh <directory>   (from the checkout; the directory must not exist)
 set -euo pipefail
 dest=$1
 case "$dest" in /*) ;; *) echo "judge.sh: the directory must be an absolute path" >&2; exit 2 ;; esac
 test ! -e "$dest"
+# source: origin/main on 2026-12-01, the base of #419 (b1b75bb, "bump the npm-development group with 5 updates (#415)").
+BOOTSTRAP=b1b75bb65ea1d9bba3d39ef448de596e605d0c19
 rev=HEAD^1
 hosted() {
   git cat-file -e "$1:scripts/gate/gate.mjs" 2>/dev/null &&
@@ -24,7 +27,12 @@ hosted() {
     python3 -I -c 'import json, sys; sys.exit(0 if isinstance(json.load(sys.stdin).get("hosted"), dict) else 1)'
 }
 if ! hosted "$rev"; then
-  echo "::warning::the first parent has no gate with hosted lanes: the gate of this commit runs the jobs, and does not judge it (merge by hand)"
+  parent=$(git rev-parse --verify "$rev^{commit}")
+  if [ "$parent" != "$BOOTSTRAP" ]; then
+    echo "::error::the first parent ($parent) has no gate with hosted lanes, and is not the main of before them ($BOOTSTRAP)" >&2
+    exit 1
+  fi
+  echo "::warning::the first parent is the main of before the hosted lanes: the gate of this commit runs the jobs, and does not judge it (merge by hand)"
   rev=HEAD
   hosted "$rev"
 fi

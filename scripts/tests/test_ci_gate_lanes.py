@@ -111,6 +111,25 @@ class WiringTests(unittest.TestCase):
                 self.assertIn('"$GATE_JUDGE_DIR/scripts/gate/gate.mjs"', line, key)
             self.assertNotIn("pnpm gate", text, key)
 
+    def test_no_install_runs_a_script_or_a_pnpmfile_and_the_judge_is_written_out_before_it(self):
+        # pnpm 10.34.9 runs the repository's own postinstall scripts at `pnpm install --frozen-lockfile` even when
+        # onlyBuiltDependencies lists another package; outside the sandbox, a pull request would run its code there.
+        jobs = dict(self.jobs)
+        jobs["lane mutation"] = load("gate-lane.yml")["jobs"]["mutation"]
+        installs = 0
+        for key, job in jobs.items():
+            names = [step.get("name") for step in job.get("steps", [])]
+            for index, step in enumerate(job.get("steps", [])):
+                if "pnpm install" not in step.get("run", ""):
+                    continue
+                installs += 1
+                self.assertIn("pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile\n", step["run"], key)
+                self.assertLess(names.index("Write out the gate that judges"), index, key)
+        self.assertEqual(installs, 3)
+        config = json.loads((ROOT / "delivery-gate.json").read_text())
+        self.assertEqual(config["checks"][0]["name"], "native")
+        self.assertEqual(config["hosted"]["before"], ["native", "build"])
+
     def test_the_receipts_travel_as_artifacts_of_the_run_by_pinned_actions(self):
         check = self.jobs["gate-linux-check"]["steps"][-1]
         lane = load("gate-lane.yml")["jobs"]["mutation"]["steps"][-1]
@@ -272,6 +291,30 @@ class PlanAndJudgeTests(unittest.TestCase):
         self.assertEqual(out.returncode, 2)
         self.assertIn("lane 1 ran another slice", out.stderr)
 
+    def test_the_gate_refuses_a_head_that_changes_what_judges_it(self):
+        lock = "lockfileVersion: '9.0'\n\npackages:\n\n  better-sqlite3@12.11.1:\n    resolution: {integrity: sha512-B}\n"
+        workspace = "packages:\n  - 'packages/*'\n\nonlyBuiltDependencies:\n  - better-sqlite3\n"
+        no_hosted = json.loads((ROOT / "delivery-gate.json").read_text())
+        del no_hosted["hosted"]
+        for change, reason in (
+            ({"pnpm-lock.yaml": lock.replace("sha512-B", "sha512-C")}, "it changes the lockfile entries of better-sqlite3, whose build runs"),
+            ({"pnpm-workspace.yaml": workspace + "  - esbuild\n"}, "it changes onlyBuiltDependencies of pnpm-workspace.yaml"),
+            ({"delivery-gate.json": json.dumps(no_hosted)}, "it removes the hosted lanes of delivery-gate.json"),
+        ):
+            repo = Repository()
+            repo.commit({"pnpm-lock.yaml": lock, "pnpm-workspace.yaml": workspace}, "the base")
+            git(repo.path, "update-ref", "refs/remotes/origin/main", "HEAD")
+            repo.commit(change)
+            for args in (("plan",), ("collect", "{}", "/nowhere")):
+                out = repo.gate(*args)
+                self.assertEqual(out.returncode, 2, (change, args))
+                self.assertIn(f"this commit changes what judges it, and the owner merges such a change by hand: {reason}", out.stderr)
+        repo = Repository()
+        repo.commit({"pnpm-lock.yaml": lock, "pnpm-workspace.yaml": workspace}, "the base")
+        git(repo.path, "update-ref", "refs/remotes/origin/main", "HEAD")
+        repo.commit({"pnpm-lock.yaml": lock + "\n  other@1.0.0:\n    resolution: {integrity: sha512-O}\n"})
+        self.assertEqual(repo.gate("plan").returncode, 0)
+
     def test_a_hosted_command_refuses_arguments_it_was_not_given(self):
         repo = Repository()
         for args, usage in ((("check", "build"), "check <name> <receipts directory>"),
@@ -321,14 +364,25 @@ class JudgeOfTheEventTests(unittest.TestCase):
             self.assertEqual((dest / name).read_bytes(), (ROOT / name).read_bytes(), name)
         self.assertFalse((dest / "README.md").exists())
 
-    def test_a_first_parent_with_no_hosted_lanes_lets_the_commit_run_its_own_gate_and_says_so(self):
+    def test_a_first_parent_with_no_hosted_lanes_fails_closed_unless_it_is_the_main_of_before_them(self):
         config = json.loads((ROOT / "delivery-gate.json").read_text())
         del config["hosted"]
         repo = Repository(config)
         self.merge_of(repo, {"delivery-gate.json": (ROOT / "delivery-gate.json").read_text()})
         out, dest = self.judge(repo)
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("has no gate with hosted lanes, and is not the main of before them", out.stderr)
+        self.assertFalse((dest / "delivery-gate.json").exists())
+        # The pinned main of before the lanes is the one exception: the base of #419.
+        script = (ROOT / ".github/gate/judge.sh").read_text()
+        pinned = script.split("BOOTSTRAP=", 1)[1].split("\n", 1)[0]
+        self.assertEqual(pinned, "b1b75bb65ea1d9bba3d39ef448de596e605d0c19")
+        patched = Path(tempfile.mkdtemp(dir=SCRATCH.name)) / "judge.sh"
+        patched.write_text(script.replace(pinned, git(repo.path, "rev-parse", "HEAD^1")))
+        dest = Path(tempfile.mkdtemp(dir=SCRATCH.name)) / "gate"
+        out = subprocess.run([BASH, str(patched), str(dest)], cwd=repo.path, capture_output=True, text=True, env=GIT_ENV)
         self.assertEqual(out.returncode, 0, out.stderr)
-        self.assertIn("::warning::the first parent has no gate with hosted lanes", out.stdout)
+        self.assertIn("::warning::the first parent is the main of before the hosted lanes", out.stdout)
         self.assertEqual((dest / "delivery-gate.json").read_text(), (ROOT / "delivery-gate.json").read_text())
 
     def test_it_refuses_a_directory_that_is_there_or_not_absolute(self):
