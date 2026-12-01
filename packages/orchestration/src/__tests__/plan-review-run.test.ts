@@ -33,7 +33,7 @@ const reviewer = { provider: "anthropic", model: "claude-sonnet-5" } as const;
 const served = (route: PlanModel, session_id = "session-" + route.model): PlanReceipt => ({ ...route, session_id });
 const drafted = served(drafter);
 const judged = served(reviewer);
-const planning_request = { step: "delivery", drafter, reviewer };
+const planning_request = { step: "delivery", drafter, reviewer, verdict_cap: 20 };
 const run_id = "run_plan_review";
 type Batch = Extract<NextAction, { kind: "spawn_subagents" }>;
 

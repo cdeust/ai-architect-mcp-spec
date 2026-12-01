@@ -355,7 +355,7 @@ describe("scope and edge-case evidence", () => {
     const reviewer = { provider: "anthropic", model: "claude-sonnet-5" } as const;
     const draftReceipt = { ...drafter, session_id: "session-draft" };
     const reviewReceipt = { ...reviewer, session_id: "session-review" };
-    const planning_request = { step: "delivery", drafter, reviewer };
+    const planning_request = { step: "delivery", drafter, reviewer, verdict_cap: 20 };
     /** The run's ledger as step() leaves it: each section's draft answered by the drafter. */
     const drafted = (input: PipelineState): PipelineState => ({ ...input, planning_request,
       model_receipts: input.sections.map(section => ({ invocation_id: "section_generate_" + section.section_type, ...draftReceipt })) });

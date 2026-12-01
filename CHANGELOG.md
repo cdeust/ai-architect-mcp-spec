@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+
+- A planning run's self-check verdict bound is the operator's: `PlanningRequestSchema.verdict_cap`, a positive whole number, required, with no default, applied by `planPanelBudget` as the cap on judge verdicts. An automatic review still never samples; more claims than the cap stop the run with `review_budget_exceeded: <n> judge verdicts exceed the configured cap of <cap>` (the message said invocations: since #119 the cap counts verdicts, several per batched invocation). Why: no code wrote `verify_budget`, so a planning run had the default of 20, and the first correct Define of a small feature, in architect-os's real-model run of 2026-12-01, had 30 claims. Tests: `self-check-plan-panel.test.ts`, `reviewed-plan.test.ts`.
+
 ### Security
 
 - cross-spawn 7.0.6, reached through `@modelcontextprotocol/sdk` (packages/ecosystem-adapters), is raised to 7.1.2 by an override in `pnpm-workspace.yaml`: GHSA-ghv9-86vm-4v8m (critical, published 2026-12-01; command injection on Windows when a batch file is spawned; first patched release 7.1.0) failed `pnpm audit --prod --audit-level high`, the `unit` command of ci.json. The bundle `mcp-server/index.js` is rebuilt with it.

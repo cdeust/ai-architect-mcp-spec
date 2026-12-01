@@ -44,7 +44,7 @@ const proposal = {
   verification: "Replay the build and compare the hash of the captured manifest.",
   acceptance_ids: ["AC-2", "AC-1"],
 };
-const request = { step: proposal.step, drafter, reviewer };
+const request = { step: proposal.step, drafter, reviewer, verdict_cap: 20 };
 const seed = newPipelineState({ run_id: define.run_id, feature_description: "Retain the build manifest", planning_request: request });
 const bound = bindPlanProposal(define, proposal);
 const verdict = { plan_sha256: bound.plan_sha256, status: "clear", findings: [] };
@@ -336,7 +336,7 @@ describe("attacks on the review evidence", () => {
   });
 
   it("accepts both roles from one provider, and requires another model for each role before a run starts", () => {
-    const parse = (value: object) => PlanningRequestSchema.safeParse({ step: "delivery", drafter, reviewer, ...value }).success;
+    const parse = (value: object) => PlanningRequestSchema.safeParse({ step: "delivery", drafter, reviewer, verdict_cap: 20, ...value }).success;
     expect(drafter.provider).toBe(reviewer.provider);
     expect(parse({})).toBe(true);
     expect(parse({ reviewer: { provider: "openai", model: "gpt-6.2-sol" } })).toBe(true);
@@ -370,8 +370,20 @@ describe("attacks on the review evidence", () => {
     expect(reviewed(body).reasons).toEqual([PLAN_REVIEW_REFUSED]);
   });
 
+  it.each([
+    ["absent", {}], ["zero", { verdict_cap: 0 }], ["negative", { verdict_cap: -1 }], ["fractional", { verdict_cap: 1.5 }],
+    ["unsafe", { verdict_cap: Number.MAX_SAFE_INTEGER + 1 }], ["a string", { verdict_cap: "20" }],
+  ])("refuses a verdict cap that is %s: the operator's bound, required, with no default", (_, cap) => {
+    expect(PlanningRequestSchema.safeParse({ step: "delivery", drafter, reviewer, ...cap }).success).toBe(false);
+  });
+
+  it("accepts a verdict cap of one and of the largest safe whole number", () => {
+    for (const verdict_cap of [1, Number.MAX_SAFE_INTEGER])
+      expect(PlanningRequestSchema.safeParse({ step: "delivery", drafter, reviewer, verdict_cap }).success).toBe(true);
+  });
+
   it.each([["!gpt"], ["gpt!"], [""], ["GPT"]])("refuses the model name %j in a route", model => {
-    expect(PlanningRequestSchema.safeParse({ step: "delivery", drafter: { ...drafter, model }, reviewer }).success).toBe(false);
+    expect(PlanningRequestSchema.safeParse({ step: "delivery", drafter: { ...drafter, model }, reviewer, verdict_cap: 20 }).success).toBe(false);
   });
 
   it("refuses a blank clarification", () => {

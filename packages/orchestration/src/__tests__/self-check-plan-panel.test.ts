@@ -18,7 +18,7 @@ const drafter = { provider: "anthropic", model: "claude-opus-5-5" } as const;
 const reviewer = { provider: "anthropic", model: "claude-sonnet-5" } as const;
 const panel_reviewer = { provider: "anthropic", model: "claude-haiku-5" } as const;
 const served = (route: PlanModel | undefined, session_id = "session-" + route?.model) => route && { ...route, session_id };
-const plan = { step: "delivery", drafter, reviewer };
+const plan = { step: "delivery", drafter, reviewer, verdict_cap: 20 };
 type Batch = Extract<NextAction, { kind: "spawn_subagents" }>;
 
 function panel(architecture: boolean, request: object = { ...plan, panel_reviewer }) {
@@ -146,6 +146,24 @@ describe("the judge panel of a planning run", () => {
     if (out.action.kind !== "spawn_subagents") throw new Error("Expected the judge panel");
     const next = step({ state: out.state, result: verdicts(out.action, () => undefined) });
     expect(next.action.kind).not.toBe("failed");
+  });
+
+  // 28 FR claims judged once + 1 architecture claim judged twice = 30 verdicts.
+  it.each([[30], [31]])("judges every claim of a planning run whose verdict cap is %i, never sampling", (verdict_cap) => {
+    const state = selfCheckState(28, true, { planning_request: { ...plan, panel_reviewer, verdict_cap } });
+    const out = step({ state: { ...state, semantic_review_requested: true as const } });
+    if (out.action.kind !== "spawn_subagents") throw new Error(`Expected the judge panel, got ${JSON.stringify(out.action)}`);
+    expect(out.state.verification_plan!.claim_ids).toHaveLength(30);
+    expect(out.state.verification_plan!.sampled).toBe(false);
+  });
+
+  it("stops a planning run whose claims need more verdicts than its cap, naming both numbers", () => {
+    const state = selfCheckState(28, true, { planning_request: { ...plan, panel_reviewer, verdict_cap: 29 } });
+    const out = step({ state: { ...state, semantic_review_requested: true as const } });
+    expect(out.action).toEqual({
+      kind: "failed", step: "self_check",
+      reason: "review_budget_exceeded: 30 judge verdicts exceed the configured cap of 29",
+    });
   });
 
   it("requires a panel reviewer only for an architecture claim judged twice", () => {
