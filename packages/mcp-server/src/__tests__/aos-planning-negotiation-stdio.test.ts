@@ -19,11 +19,15 @@
  *     bindings, through parseReviewedPlanReply
  *     (packages/contracts/src/plan.ts:61-115).
  *
- * One deliberate difference: each reply's `model_receipt` carries the host
- * session (`session_id`) beside the route, as the Plan review's independence
- * rule requires (owner decision of 2026-11-30, types/plan-review.ts:16-31 of
- * the orchestration package). architect-os's receipt (spec-pipeline.ts:58-61)
- * is aligned on that side.
+ * Two deliberate differences, both the Plan review's independence rule
+ * (owner decision of 2026-11-30, types/plan-review.ts:16-31 of the
+ * orchestration package), on which architect-os is being aligned:
+ *   - each reply's `model_receipt` carries the host session (`session_id`)
+ *     beside the route (architect-os spec-pipeline.ts:57-61 sends the route);
+ *   - the mirror of parseReviewedPlanReply below requires distinct models,
+ *     not distinct providers (architect-os plan.ts:101-104 and
+ *     spec-pipeline.ts:94-99 also require distinct providers). The routes of
+ *     this test meet both rules.
  */
 import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -34,17 +38,12 @@ import { z } from "zod";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
-import { makeCannedDispatcher, type ActionResult, type NextAction } from "@prd-gen/orchestration";
-import fixture from "./fixtures/define-delivery-command.json";
+import type { NextAction } from "@prd-gen/orchestration";
+import { drafter, makePlanningHost, panel, PLAN_STEP, PLANNING_START as START, reviewer, routeEnv } from "./fixtures/planning-host.js";
 
 const PLUGIN_ROOT = join(__dirname, "..", "..", "..", "..");
 const BUNDLE = join(PLUGIN_ROOT, "mcp-server", "index.js");
 
-// architect-os specPlanningConfig requires the two routes to differ (spec-pipeline.ts:94-99).
-const drafter = { provider: "openai", model: "gpt-6.2-sol" } as const;
-const reviewer = { provider: "anthropic", model: "claude-opus-5-5" } as const;
-const routeEnv = ({ provider, model }: { provider: string; model: string }) => `${provider}/${model}`;
-const PLAN_STEP = "delivery";
 
 // --- Mirrors of architect-os's schemas -------------------------------------------------
 // packages/contracts/src/spec-pipeline.ts:3-54
@@ -161,14 +160,6 @@ async function negotiateStartup(client: Client) {
   if (cortex?.["type"] !== "boolean") throw new Error("SPEC_OPTIONAL_CORTEX_UNAVAILABLE");
 }
 
-/** drive-spec.ts:243-253: the start architect-os sends, Cortex off. */
-const START = {
-  feature_description: fixture.request.feature_description,
-  plan_step: PLAN_STEP,
-  prd_context: fixture.request.prd_context,
-  request_size: fixture.request.request_size,
-  cortex_enabled: false,
-};
 
 /** drive-spec.ts:55-96: the whole pending action, page by page. */
 async function pendingAction(producer: Producer, run_id: string) {
@@ -192,70 +183,6 @@ async function pendingAction(producer: Producer, run_id: string) {
   }
   expect(invocations).toHaveLength(page.__page.total);
   return { ...page.action, invocations };
-}
-
-/** The data of a Plan action's prompt: the JSON after the instructions (reviewed-plan.ts planAction). */
-function promptData(prompt: string) {
-  return JSON.parse(prompt.slice(prompt.indexOf("\n\n") + 2)) as {
-    define: { acceptance: Array<{ id: string }> };
-    plan?: { plan_sha256: string };
-  };
-}
-
-/** A host that answers every model in a session of its own, and the operator from the fixture. */
-function makeHost() {
-  const drafts: Readonly<Record<string, string>> = fixture.drafts;
-  const canned = makeCannedDispatcher({
-    fake_section_draft: (section) => section === "testing"
-      ? "Replay AC-001 with a failed check, AC-002 with a CI-only stop, and AC-003 with an already published ref whose ruleset failed."
-      : drafts[section]!,
-  });
-  let answered = 0;
-  const reply = (batch: Extract<NextAction, { kind: "spawn_subagents" }>, text: (invocation: { invocation_id: string; prompt: string }) => string) => ({
-    kind: "subagent_batch_result" as const,
-    batch_id: batch.batch_id,
-    responses: batch.invocations.map((invocation) => ({
-      invocation_id: invocation.invocation_id,
-      raw_text: text(invocation),
-      model_receipt: { ...invocation.model_route!, session_id: "session-" + invocation.model_route!.model },
-    })),
-  });
-  return (action: NextAction): ActionResult => {
-    if (action.kind === "ask_user" && action.question_id === "clarification_answer") {
-      const turn = fixture.clarifications[answered++];
-      if (!turn) throw new Error("Unrecorded question " + action.question_id);
-      return { kind: "user_answer", question_id: action.question_id, selected: [], freeform: turn.answer };
-    }
-    if (action.kind === "write_file") {
-      return { kind: "file_written", path: action.path, bytes: Buffer.byteLength(action.content) };
-    }
-    if (action.kind !== "spawn_subagents") {
-      const answer = canned(action);
-      if (!answer) throw new Error("Unexpected action " + action.kind);
-      return answer;
-    }
-    if (action.batch_id.startsWith("clarification_compose_")) {
-      const turn = fixture.clarifications[answered];
-      return reply(action, () => JSON.stringify({ question: turn!.question, options: null }));
-    }
-    if (action.batch_id.startsWith("self_check_scope_coverage_")) {
-      const clear = { status: "clear", citations: [] };
-      return reply(action, () => JSON.stringify({ scope_creep: clear, missing_edge_case: clear }));
-    }
-    if (action.batch_id.startsWith("spec_plan_draft_")) {
-      return reply(action, ({ prompt }) => JSON.stringify({
-        step: PLAN_STEP, objective: "Deliver the verified commit.", verification: "Replay each acceptance criterion.",
-        acceptance_ids: promptData(prompt).define.acceptance.map(({ id }) => id),
-      }));
-    }
-    if (action.batch_id.startsWith("spec_plan_review_")) {
-      return reply(action, ({ prompt }) => JSON.stringify({ plan_sha256: promptData(prompt).plan!.plan_sha256, status: "clear", findings: [] }));
-    }
-    const canned_result = canned(action);
-    if (canned_result?.kind !== "subagent_batch_result") throw new Error("Unhandled model action " + action.batch_id);
-    const texts = new Map(canned_result.responses.map((response) => [response.invocation_id, response.raw_text ?? ""]));
-    return reply(action, ({ invocation_id }) => texts.get(invocation_id)!);
-  };
 }
 
 describe("architect-os starts a reviewed planning run on the built bundle", () => {
@@ -290,11 +217,14 @@ describe("architect-os starts a reviewed planning run on the built bundle", () =
     await expect(producer.call("start_pipeline", START)).rejects.toThrow('"code":"plan_models_unavailable"');
   }, 60_000);
 
-  it("drives the run to done and serves a reviewed plan architect-os accepts", async () => {
-    const producer = await connect();
+  it.each([
+    ["without a panel reviewer", {}],
+    ["with a panel reviewer", { PRD_GEN_PLAN_PANEL_REVIEWER: routeEnv(panel) }],
+  ])("drives the run %s to done and serves a reviewed plan architect-os accepts", async (_name, env) => {
+    const producer = await connect(env);
     await negotiateStartup(producer.client);
     const { run_id } = JSON.parse(await producer.call("start_pipeline", START)) as { run_id: string };
-    const respond = makeHost();
+    const respond = makePlanningHost();
     const kinds = new Set<string>();
     for (let turn = 0; turn < 300; turn++) {
       const action = await pendingAction(producer, run_id);
