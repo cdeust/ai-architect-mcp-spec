@@ -76,7 +76,8 @@ class PlatformJobsTest(unittest.TestCase):
                         self.assertIsNotNone(matrix, "no os matrix")
                         runners = [item.strip() for item in matrix.group(1).split(",")]
                     self.assertEqual(runners, RUNNERS)
-                    self.assertIn("runs-on: ${{ matrix.os }}", body)
+                    # macOS runs on the pinned image; the job keeps the name macos-latest.
+                    self.assertIn("runs-on: ${{ matrix.os == 'macos-latest' && 'macos-26' || matrix.os }}", body)
                     self.assertIn("fail-fast: false", body)
 
     def test_every_command_runs_under_one_shell(self):
