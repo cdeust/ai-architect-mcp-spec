@@ -1,11 +1,11 @@
 import type { McpServer, RegisteredTool, ToolCallback } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { newPipelineState, step, type NextAction } from "@prd-gen/orchestration";
+import { newPipelineState, step, PlanStepNameSchema, PlanningRequestSchema, type NextAction } from "@prd-gen/orchestration";
 import { PRDContextSchema, RequestSizeSchema, REQUEST_SIZE_CONFIGS, REQUEST_SIZE_DEFAULT } from "@prd-gen/core";
 import { drainEvidenceQueues } from "../evidence-drain.js";
 import { withRetryPolicy } from "../retry-policy-wiring.js";
 import { boundEnvelopeResponse } from "../bound-envelope-action.js";
-import { MAX_CONCURRENT_RUNS, runs, generateRunId, envelope } from "../pipeline-runs.js";
+import { MAX_CONCURRENT_RUNS, runs, generateRunId, envelope, planRefusal } from "../pipeline-runs.js";
 
 /**
  * postcondition: one sentence per size that changes a run, built from
@@ -31,6 +31,10 @@ const startPipelineInput = () => ({
   feature_description: z
     .string()
     .describe("What the PRD is about — passed to all prompts"),
+  plan_step: PlanStepNameSchema.optional()
+    .describe("Draft a plan for the named architect-os Step and have it reviewed independently. The drafting and reviewing routes are the server's PRD_GEN_PLAN_DRAFTER and PRD_GEN_PLAN_REVIEWER (provider/model). Takes no codebase_path."),
+  cortex_enabled: z.boolean().optional()
+    .describe("Whether the run calls Cortex (probe, memory recall, remember). A run started with plan_step never calls Cortex and takes only false; any other run takes only true. Omitted, it follows the kind of run."),
   semantic_review: z.boolean().optional()
     .describe("Request one additional host judge for scope and declared edge-case coverage. Define requires a clear result for both checks."),
   codebase_path: z
@@ -56,7 +60,10 @@ const startPipelineInput = () => ({
 });
 
 const handleStartPipeline: ToolCallback<ReturnType<typeof startPipelineInput>> =
-  async ({ feature_description, codebase_path, skip_preflight, prd_context, request_size, semantic_review }) => {
+  async ({
+    feature_description, codebase_path, skip_preflight, prd_context, request_size, semantic_review,
+    plan_step, cortex_enabled,
+  }) => {
     // Global run semaphore (bounded-I/O Phase 3). Admit a new run only while
     // fewer than MAX_CONCURRENT_RUNS are in flight. At cap we REJECT with a
     // structured, retryable error rather than hang or grow unbounded — the
@@ -90,6 +97,13 @@ const handleStartPipeline: ToolCallback<ReturnType<typeof startPipelineInput>> =
       };
     }
 
+    // A planning run talks to its host alone (runner.ts): no codebase, no Cortex.
+    const planningRun = plan_step !== undefined;
+    if (cortex_enabled !== undefined && cortex_enabled === planningRun) return planRefusal("cortex_mode_unsupported");
+    if (planningRun && codebase_path !== undefined) return planRefusal("plan_external_codebase_unsupported");
+    const planning = planningRun ? configuredPlanRoutes(plan_step) : undefined;
+    if (planning === null) return planRefusal("plan_models_unavailable");
+
     const run_id = generateRunId();
     const reviewModel = process.env.PRD_GEN_SEMANTIC_REVIEW_MODEL?.trim() || undefined;
     const initial = newPipelineState({
@@ -101,6 +115,7 @@ const handleStartPipeline: ToolCallback<ReturnType<typeof startPipelineInput>> =
       request_size: request_size ?? REQUEST_SIZE_DEFAULT,
       semantic_review: semantic_review || Boolean(reviewModel),
       semantic_review_model: reviewModel,
+      planning_request: planning,
     });
 
     const initialWithPolicy = withRetryPolicy(initial);
@@ -129,6 +144,28 @@ const handleStartPipeline: ToolCallback<ReturnType<typeof startPipelineInput>> =
       ],
     };
   };
+
+/** One route from the server's environment: `provider/model`; undefined fields otherwise. */
+function trustedPlanRoute(value: string | undefined) {
+  const [provider, model, extra] = value?.split("/") ?? [];
+  return extra === undefined ? { provider, model } : {};
+}
+
+/**
+ * The planning request for `step` under the routes the operator configured
+ * in the server's environment (never from the tool's caller); null when they
+ * are missing, malformed or not independent (PlanningRequestSchema).
+ */
+function configuredPlanRoutes(step: string) {
+  const panel = process.env.PRD_GEN_PLAN_PANEL_REVIEWER;
+  const parsed = PlanningRequestSchema.safeParse({
+    step,
+    drafter: trustedPlanRoute(process.env.PRD_GEN_PLAN_DRAFTER),
+    reviewer: trustedPlanRoute(process.env.PRD_GEN_PLAN_REVIEWER),
+    ...(panel !== undefined ? { panel_reviewer: trustedPlanRoute(panel) } : {}),
+  });
+  return parsed.success ? parsed.data : null;
+}
 
 export function registerStartPipeline(server: McpServer): RegisteredTool {
   return server.tool(

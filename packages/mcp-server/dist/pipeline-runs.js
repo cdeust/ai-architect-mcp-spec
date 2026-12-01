@@ -102,4 +102,13 @@ const planningSizeErrors = {
 export function planningSizeError(kind) {
     return { content: [{ type: "text", text: JSON.stringify({ error: planningSizeErrors[kind] }) }], isError: true };
 }
+/** The refusals of start_pipeline for a planning run (plan_step) and for its Cortex mode, by code. */
+const planRefusals = {
+    plan_external_codebase_unsupported: "A planning run connects Architect OS to Spec only: it takes no codebase_path.",
+    plan_models_unavailable: "Configure PRD_GEN_PLAN_DRAFTER and PRD_GEN_PLAN_REVIEWER (provider/model) with different models for plan drafting and review.",
+    cortex_mode_unsupported: "A run with plan_step makes no Cortex call (cortex_enabled false); any other run calls Cortex (cortex_enabled true).",
+};
+export function planRefusal(code) {
+    return { content: [{ type: "text", text: JSON.stringify({ error: { code, message: planRefusals[code] } }) }], isError: true };
+}
 //# sourceMappingURL=pipeline-runs.js.map

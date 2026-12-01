@@ -354,6 +354,15 @@ export const SubagentBatchResultSchema = z.object({
     z.object({
       invocation_id: z.string(),
       raw_text: z.string().optional(),
+      /**
+       * The receipt of the model route and session that answered, in a
+       * planning run (`PlanReceiptSchema`: provider, model, session_id).
+       * Published as unknown so the tool keeps it as the host sent it:
+       * `step()` reads it through `judgeReply` (plan-routing.ts), which
+       * refuses a missing or malformed one with its cause, and hands
+       * handlers the receipts it accepted. A run without routes ignores it.
+       */
+      model_receipt: z.unknown().optional(),
       error: z.string().optional(),
     }),
   ),
@@ -378,17 +387,4 @@ export const ActionResultSchema = z.discriminatedUnion("kind", [
   FileWrittenSchema,
 ]);
 
-/**
- * A reply as the reducer reads it: the host's reply, with the receipt of the
- * model route and session that answered it in a planning run
- * (`PlanReceiptSchema`: provider, model, session_id). The receipt is not in
- * the published schema above yet, so `submit_action_result` does not carry
- * it; until it does, a planning run is driven through `step()` directly. It
- * is unvalidated host input: `step()` reads it through `judgeReply` (plan-routing.ts)
- * and hands handlers the receipts it accepted.
- */
-export type SubagentReply = SubagentBatchResult["responses"][number] & { readonly model_receipt?: unknown };
-export type ActionResult =
-  | Exclude<z.infer<typeof ActionResultSchema>, { kind: "subagent_batch_result" }>
-  | (Omit<SubagentBatchResult, "responses"> & { responses: SubagentReply[] });
-
+export type ActionResult = z.infer<typeof ActionResultSchema>;

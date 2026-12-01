@@ -55,7 +55,6 @@ export {
   type UserAnswer,
   type ToolResult,
   type SubagentBatchResult,
-  type SubagentReply,
   type FileWritten,
   type ActionResult,
 } from "./types/actions.js";
@@ -123,7 +122,13 @@ export {
 } from "./production-dispatcher.js";
 export { defineEnvelopeText, readDefineHandoff } from "./define-handoff.js";
 export { buildVerifiedPlan } from "./verified-plan.js";
-export { acceptPlanClarification, readReviewedPlan, type ReviewedPlanProjection } from "./reviewed-plan.js";
+export {
+  acceptPlanClarification,
+  readReviewedPlan,
+  readReviewedPlanReply,
+  type ReviewedPlanProjection,
+  type ReviewedPlanReply,
+} from "./reviewed-plan.js";
 export {
   PlanModelSchema,
   PlanRevisionSchema,

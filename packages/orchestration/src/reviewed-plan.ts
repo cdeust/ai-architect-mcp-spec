@@ -17,6 +17,7 @@ import {
   type PlanVerdict,
 } from "./types/plan-review.js";
 import { observedReceipts, soleReceipt } from "./plan-routing.js";
+import { clearScopeReview } from "./semantic-review.js";
 import type { ActionResult, NextAction } from "./types/actions.js";
 import type { PipelineState } from "./types/state.js";
 import { planReviewReasons } from "./plan-outcome.js";
@@ -261,4 +262,45 @@ export function acceptPlanClarification(state: PipelineState, define: DefineHand
     return undefined;
   }
   return { step: request.step, context: { acceptance, question: finding.detail, parent_proposal: proposal } };
+}
+
+/** A route as a reply names it: the provider and the model, without the session of the receipt. */
+function routeOf({ provider, model }: PlanModel): PlanModel {
+  return { provider, model };
+}
+
+export type ReviewedPlanReply =
+  | {
+    reviewed_plan: BoundPlan & { drafter: PlanModel; reviewer: PlanModel; verdict: PlanVerdict };
+    define_review: {
+      version: 1; define_sha256: string; input_sha256: string; drafter: PlanModel; reviewer: PlanModel;
+      axes: NonNullable<ReturnType<typeof clearScopeReview>>["axes"];
+    };
+  }
+  | Extract<ReviewedPlanProjection, { error: unknown }>;
+
+/**
+ * The reply of `reviewed_plan_v1`: the reviewed plan for `step`, with the
+ * independent scope and edge-case review of the Define it plans; or why it
+ * cannot be served. Each role is named by its route alone (provider and
+ * model): the sessions stay in the run's ledger.
+ *
+ * precondition: `define` is the run's validated Define (readDefineHandoff).
+ * postcondition: a reply only when readReviewedPlan serves the plan and the
+ *                Define's review is current and clear (clearScopeReview);
+ *                its define_review binds the same Define digest as the plan.
+ */
+export function readReviewedPlanReply(state: PipelineState, define: DefineHandoffV1, step: string | undefined): ReviewedPlanReply {
+  const plan = readReviewedPlan(state, define, step);
+  if ("error" in plan) return plan;
+  const scope = clearScopeReview(state);
+  if (!scope) return REVIEW_REQUIRED;
+  const { drafter, reviewer, ...bound } = plan.reviewed_plan;
+  return {
+    reviewed_plan: { ...bound, drafter: routeOf(drafter), reviewer: routeOf(reviewer) },
+    define_review: {
+      version: 1, define_sha256: bound.define_sha256, input_sha256: scope.digest,
+      drafter: routeOf(state.planning_request!.drafter), reviewer: routeOf(scope.reviewer), axes: scope.axes,
+    },
+  };
 }

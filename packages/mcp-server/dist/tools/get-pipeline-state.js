@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MAX_RESPONSE_CHARS, defineEnvelopeText, readDefineHandoff, buildVerifiedPlan, ReviewIdSchema, isLegacyExecutionCheckpoint, refreshImplementationGateQuestion, } from "@prd-gen/orchestration";
+import { MAX_RESPONSE_CHARS, defineEnvelopeText, readDefineHandoff, buildVerifiedPlan, readReviewedPlanReply, ReviewIdSchema, isLegacyExecutionCheckpoint, refreshImplementationGateQuestion, } from "@prd-gen/orchestration";
 import { prepareImplementationReview } from "../implementation-review.js";
 import { boundFullStateResponse, boundGroundingResponse } from "../bound-full-state.js";
 import { pageActionResponse } from "../page-action-response.js";
@@ -7,7 +7,7 @@ import { runs, runNotFound, planningSizeError, architectOsRequired, envelope } f
 const getPipelineStateInput = () => ({
     run_id: z.string(),
     format: z
-        .enum(["full", "summary", "grounding", "validation", "action", "define_handoff_v1", "verified_plan_v1", "implementation_review_v1"])
+        .enum(["full", "summary", "grounding", "validation", "action", "define_handoff_v1", "verified_plan_v1", "reviewed_plan_v1", "implementation_review_v1"])
         .default("summary"),
     invocation_offset: z.number().int().min(0).default(0),
     plan_step: z.string().optional().describe("Operator-selected architect-os Step name for plan and review formats."),
@@ -18,13 +18,21 @@ const handleGetPipelineState = async ({ run_id, format, invocation_offset, plan_
     if (found.kind !== "found")
         return runNotFound(run_id, found);
     const state = found.run.state;
-    if (format === "define_handoff_v1" || format === "verified_plan_v1" || format === "implementation_review_v1") {
+    if (format === "define_handoff_v1" || format === "verified_plan_v1" || format === "reviewed_plan_v1" ||
+        format === "implementation_review_v1") {
         const define = readDefineHandoff(state, found.run.action);
         const sourceText = "error" in define ? JSON.stringify(define) : defineEnvelopeText(define.handoff);
         if (sourceText.length > MAX_RESPONSE_CHARS)
             return planningSizeError("define");
         if (format === "define_handoff_v1" || "error" in define) {
             return { content: [{ type: "text", text: sourceText }], isError: "error" in define };
+        }
+        if (format === "reviewed_plan_v1") {
+            const reviewed = readReviewedPlanReply(state, define.handoff, plan_step);
+            const reviewedText = JSON.stringify(reviewed);
+            if (reviewedText.length > MAX_RESPONSE_CHARS)
+                return planningSizeError("plan");
+            return { content: [{ type: "text", text: reviewedText }], isError: "error" in reviewed };
         }
         const plan = buildVerifiedPlan(define.handoff, define.intent, plan_step);
         const text = JSON.stringify(plan);
@@ -125,6 +133,8 @@ export function registerGetPipelineState(server) {
         "(structurally checked, not judged) when the run generated them, from the pending specification question or, once the gate advanced, " +
         "from the Define it kept while the checkpoint still projects it (until the finished run is dropped). " +
         "format:'verified_plan_v1' derives and verifies a one-Step plan from that checkpoint. " +
+        "format:'reviewed_plan_v1' returns, for plan_step, the plan a run started with plan_step drafted, its independent clear review " +
+        "and the clear scope and edge-case review of its Define, each role named by provider and model. " +
         "format:'implementation_review_v1' reads the operator-approved plan and its pinned Git comparison for review.", getPipelineStateInput(), { readOnlyHint: true }, handleGetPipelineState);
 }
 //# sourceMappingURL=get-pipeline-state.js.map

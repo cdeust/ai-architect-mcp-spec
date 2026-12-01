@@ -181,3 +181,18 @@ export function semanticReviewFindings(state: PipelineState): readonly { message
     return status === "clear" ? [] : [{ message: "semantic_review: " + axis + " (" + status + ")" }];
   });
 }
+
+/**
+ * The current scope and edge-case review of a planning run's Define, when
+ * it holds (no finding: complete, current, clear on both axes, answered by
+ * the reviewing route in a session of its own): the digest of the reviewed
+ * inputs, the reviewer's receipt in the run's ledger, and the axes;
+ * undefined otherwise, and always outside a planning run.
+ */
+export function clearScopeReview(state: PipelineState) {
+  const reviewer = state.planning_request?.reviewer;
+  const result = state.semantic_review;
+  if (!reviewer || !result?.axes || semanticReviewFindings(state).length > 0) return undefined;
+  const receipt = soleReceipt(state, SCOPE_REVIEW_PREFIX + result.digest, reviewer);
+  return receipt && { digest: result.digest, reviewer: receipt, axes: result.axes };
+}

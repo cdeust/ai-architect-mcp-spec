@@ -34,6 +34,7 @@ Use `get_pipeline_state` with the saved `run_id`. An eligible checkpoint is a su
 | --- | --- |
 | `define_handoff_v1` | Validated requirements and acceptance criteria with explicit requirement references, and `tickets` (`id`, `story_points`, `depends_on`, `acceptance_ids`) when the run generated them. |
 | `verified_plan_v1` | A deterministic proposal for the `plan_step` you supply. The hashes bind the run, Define file and proposal file. The file format is compact UTF-8 JSON with a trailing newline. |
+| `reviewed_plan_v1` | For a run started with `plan_step` (routes from the server's `PRD_GEN_PLAN_DRAFTER` and `PRD_GEN_PLAN_REVIEWER`, `provider/model`; no Cortex call): the plan its drafter wrote for that `plan_step`, with the reviewer's clear verdict on its exact bytes and the clear scope and edge-case review of its Define. Each role is named by `provider` and `model`. |
 | `implementation_review_v1` | A read-only dossier for the `plan_step` and `review_id` you supply. The trusted launcher config binds the approved manifest and exact Git revisions. The dossier can be `ready_for_review` while every criterion still needs behavioral evidence. |
 
 [Projection implementation](packages/mcp-server/src/pipeline-tools.ts) · [Review dossier setup](https://github.com/cdeust/ai-architect-mcp-spec/pull/385)

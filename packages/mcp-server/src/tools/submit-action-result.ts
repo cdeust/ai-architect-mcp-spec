@@ -51,7 +51,7 @@ const handleSubmitActionResult: ToolCallback<ReturnType<typeof submitActionResul
       // action: re-stepping would replace it with a bare "already complete".
       const out = (state.semantic_review_requested || state.passed_define) && state.current_step === "complete" && action
         ? { state, action, messages: [] }
-        : step({ state: recordLegacyDefineRefusal(state, action), result });
+        : step({ state: recordLegacyDefineRefusal(state, action), result, dispatched: action });
       // Drain the evidence queues BEFORE the state is kept: a state on
       // disk has empty queues, so a run that comes back after a restart
       // writes nothing twice. drainEvidenceQueues is a no-op when the

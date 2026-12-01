@@ -53748,6 +53748,15 @@ var SubagentBatchResultSchema = external_exports.object({
   responses: external_exports.array(external_exports.object({
     invocation_id: external_exports.string(),
     raw_text: external_exports.string().optional(),
+    /**
+     * The receipt of the model route and session that answered, in a
+     * planning run (`PlanReceiptSchema`: provider, model, session_id).
+     * Published as unknown so the tool keeps it as the host sent it:
+     * `step()` reads it through `judgeReply` (plan-routing.ts), which
+     * refuses a missing or malformed one with its cause, and hands
+     * handlers the receipts it accepted. A run without routes ignores it.
+     */
+    model_receipt: external_exports.unknown().optional(),
     error: external_exports.string().optional()
   }))
 });
@@ -54857,6 +54866,14 @@ function semanticReviewFindings(state) {
     const { status } = axes[axis];
     return status === "clear" ? [] : [{ message: "semantic_review: " + axis + " (" + status + ")" }];
   });
+}
+function clearScopeReview(state) {
+  const reviewer = state.planning_request?.reviewer;
+  const result = state.semantic_review;
+  if (!reviewer || !result?.axes || semanticReviewFindings(state).length > 0)
+    return void 0;
+  const receipt = soleReceipt(state, SCOPE_REVIEW_PREFIX + result.digest, reviewer);
+  return receipt && { digest: result.digest, reviewer: receipt, axes: result.axes };
 }
 
 // packages/orchestration/dist/handlers/verification-policy.js
@@ -56561,6 +56578,29 @@ function readReviewedPlan(state, define2, step2) {
     return { error: { code: "plan_review_stale", message: "The saved review does not cover the current plan." } };
   }
   return { reviewed_plan: { ...plan, ...receipts, verdict: verdict.data } };
+}
+function routeOf({ provider, model }) {
+  return { provider, model };
+}
+function readReviewedPlanReply(state, define2, step2) {
+  const plan = readReviewedPlan(state, define2, step2);
+  if ("error" in plan)
+    return plan;
+  const scope = clearScopeReview(state);
+  if (!scope)
+    return REVIEW_REQUIRED;
+  const { drafter, reviewer, ...bound } = plan.reviewed_plan;
+  return {
+    reviewed_plan: { ...bound, drafter: routeOf(drafter), reviewer: routeOf(reviewer) },
+    define_review: {
+      version: 1,
+      define_sha256: bound.define_sha256,
+      input_sha256: scope.digest,
+      drafter: routeOf(state.planning_request.drafter),
+      reviewer: routeOf(scope.reviewer),
+      axes: scope.axes
+    }
+  };
 }
 
 // packages/orchestration/dist/handlers/section-generation-constants.js
@@ -106109,6 +106149,14 @@ var planningSizeErrors = {
 function planningSizeError(kind) {
   return { content: [{ type: "text", text: JSON.stringify({ error: planningSizeErrors[kind] }) }], isError: true };
 }
+var planRefusals = {
+  plan_external_codebase_unsupported: "A planning run connects Architect OS to Spec only: it takes no codebase_path.",
+  plan_models_unavailable: "Configure PRD_GEN_PLAN_DRAFTER and PRD_GEN_PLAN_REVIEWER (provider/model) with different models for plan drafting and review.",
+  cortex_mode_unsupported: "A run with plan_step makes no Cortex call (cortex_enabled false); any other run calls Cortex (cortex_enabled true)."
+};
+function planRefusal(code2) {
+  return { content: [{ type: "text", text: JSON.stringify({ error: { code: code2, message: planRefusals[code2] } }) }], isError: true };
+}
 
 // packages/mcp-server/dist/tools/start-pipeline.js
 function describeRequestSizes() {
@@ -106126,13 +106174,15 @@ function describeRequestSizes() {
 }
 var startPipelineInput = () => ({
   feature_description: external_exports.string().describe("What the PRD is about \u2014 passed to all prompts"),
+  plan_step: PlanStepNameSchema.optional().describe("Draft a plan for the named architect-os Step and have it reviewed independently. The drafting and reviewing routes are the server's PRD_GEN_PLAN_DRAFTER and PRD_GEN_PLAN_REVIEWER (provider/model). Takes no codebase_path."),
+  cortex_enabled: external_exports.boolean().optional().describe("Whether the run calls Cortex (probe, memory recall, remember). A run started with plan_step never calls Cortex and takes only false; any other run takes only true. Omitted, it follows the kind of run."),
   semantic_review: external_exports.boolean().optional().describe("Request one additional host judge for scope and declared edge-case coverage. Define requires a clear result for both checks."),
   codebase_path: external_exports.string().optional().describe("Absolute path to the codebase. Triggers index_codebase via ai-architect-mcp-codebase."),
   skip_preflight: external_exports.boolean().optional().describe("If true, skip the preflight step that probes Cortex (and ai-architect when codebase_path is set). Default false. Use only when you accept degraded section generation without persistent memory recall."),
   prd_context: PRDContextSchema.optional().describe("The kind of PRD the request calls for, declared by the host, which has the whole conversation where the server has only feature_description. Omit it and the server reads the kind from the words of feature_description, or asks the user. get_prd_context_info gives the clarification range and the section count of a kind."),
   request_size: RequestSizeSchema.optional().describe(`The size of the request, declared by the host: the server never reads a size from feature_description. ${describeRequestSizes()} Declare prd_context with it: the exemption holds for a kind the run knows, and a kind read from the words of feature_description can miss an incident. Omit it for a request of ordinary size.`)
 });
-var handleStartPipeline = async ({ feature_description, codebase_path, skip_preflight, prd_context, request_size, semantic_review }) => {
+var handleStartPipeline = async ({ feature_description, codebase_path, skip_preflight, prd_context, request_size, semantic_review, plan_step, cortex_enabled }) => {
   const inFlightCount = runs.inFlightCount();
   if (inFlightCount >= MAX_CONCURRENT_RUNS) {
     return {
@@ -106151,6 +106201,14 @@ var handleStartPipeline = async ({ feature_description, codebase_path, skip_pref
       isError: true
     };
   }
+  const planningRun = plan_step !== void 0;
+  if (cortex_enabled !== void 0 && cortex_enabled === planningRun)
+    return planRefusal("cortex_mode_unsupported");
+  if (planningRun && codebase_path !== void 0)
+    return planRefusal("plan_external_codebase_unsupported");
+  const planning = planningRun ? configuredPlanRoutes(plan_step) : void 0;
+  if (planning === null)
+    return planRefusal("plan_models_unavailable");
   const run_id = generateRunId();
   const reviewModel = process.env.PRD_GEN_SEMANTIC_REVIEW_MODEL?.trim() || void 0;
   const initial = newPipelineState({
@@ -106161,7 +106219,8 @@ var handleStartPipeline = async ({ feature_description, codebase_path, skip_pref
     prd_context: prd_context ?? null,
     request_size: request_size ?? REQUEST_SIZE_DEFAULT,
     semantic_review: semantic_review || Boolean(reviewModel),
-    semantic_review_model: reviewModel
+    semantic_review_model: reviewModel,
+    planning_request: planning
   });
   const initialWithPolicy = withRetryPolicy(initial);
   const { state, action, messages } = step({ state: initialWithPolicy });
@@ -106176,6 +106235,20 @@ var handleStartPipeline = async ({ feature_description, codebase_path, skip_pref
     ]
   };
 };
+function trustedPlanRoute(value) {
+  const [provider, model, extra] = value?.split("/") ?? [];
+  return extra === void 0 ? { provider, model } : {};
+}
+function configuredPlanRoutes(step2) {
+  const panel = process.env.PRD_GEN_PLAN_PANEL_REVIEWER;
+  const parsed = PlanningRequestSchema.safeParse({
+    step: step2,
+    drafter: trustedPlanRoute(process.env.PRD_GEN_PLAN_DRAFTER),
+    reviewer: trustedPlanRoute(process.env.PRD_GEN_PLAN_REVIEWER),
+    ...panel !== void 0 ? { panel_reviewer: trustedPlanRoute(panel) } : {}
+  });
+  return parsed.success ? parsed.data : null;
+}
 function registerStartPipeline(server2) {
   return server2.tool("start_pipeline", "Initialize a new PRD pipeline run. Returns run_id and the first NextAction the host must execute.", startPipelineInput(), { destructiveHint: true }, handleStartPipeline);
 }
@@ -106212,7 +106285,7 @@ var handleSubmitActionResult = async ({ run_id, result }) => {
     if (isLegacyExecutionCheckpoint(found.run.state, found.run.action) || isRetiredImplementationAnswer(found.run.state, result))
       return architectOsRequired();
     const { state, action } = found.run;
-    const out = (state.semantic_review_requested || state.passed_define) && state.current_step === "complete" && action ? { state, action, messages: [] } : step({ state: recordLegacyDefineRefusal(state, action), result });
+    const out = (state.semantic_review_requested || state.passed_define) && state.current_step === "complete" && action ? { state, action, messages: [] } : step({ state: recordLegacyDefineRefusal(state, action), result, dispatched: action });
     const drained = drainEvidenceQueues(out.state);
     runs.keep(drained, out.action);
     return {
@@ -106695,7 +106768,7 @@ function largestFittingPage(build, remaining, budgetChars) {
 // packages/mcp-server/dist/tools/get-pipeline-state.js
 var getPipelineStateInput = () => ({
   run_id: external_exports.string(),
-  format: external_exports.enum(["full", "summary", "grounding", "validation", "action", "define_handoff_v1", "verified_plan_v1", "implementation_review_v1"]).default("summary"),
+  format: external_exports.enum(["full", "summary", "grounding", "validation", "action", "define_handoff_v1", "verified_plan_v1", "reviewed_plan_v1", "implementation_review_v1"]).default("summary"),
   invocation_offset: external_exports.number().int().min(0).default(0),
   plan_step: external_exports.string().optional().describe("Operator-selected architect-os Step name for plan and review formats."),
   review_id: ReviewIdSchema.optional().describe("Operator-assigned review dossier identifier.")
@@ -106705,13 +106778,20 @@ var handleGetPipelineState = async ({ run_id, format: format6, invocation_offset
   if (found.kind !== "found")
     return runNotFound(run_id, found);
   const state = found.run.state;
-  if (format6 === "define_handoff_v1" || format6 === "verified_plan_v1" || format6 === "implementation_review_v1") {
+  if (format6 === "define_handoff_v1" || format6 === "verified_plan_v1" || format6 === "reviewed_plan_v1" || format6 === "implementation_review_v1") {
     const define2 = readDefineHandoff(state, found.run.action);
     const sourceText = "error" in define2 ? JSON.stringify(define2) : defineEnvelopeText(define2.handoff);
     if (sourceText.length > MAX_RESPONSE_CHARS)
       return planningSizeError("define");
     if (format6 === "define_handoff_v1" || "error" in define2) {
       return { content: [{ type: "text", text: sourceText }], isError: "error" in define2 };
+    }
+    if (format6 === "reviewed_plan_v1") {
+      const reviewed = readReviewedPlanReply(state, define2.handoff, plan_step);
+      const reviewedText = JSON.stringify(reviewed);
+      if (reviewedText.length > MAX_RESPONSE_CHARS)
+        return planningSizeError("plan");
+      return { content: [{ type: "text", text: reviewedText }], isError: "error" in reviewed };
     }
     const plan = buildVerifiedPlan(define2.handoff, define2.intent, plan_step);
     const text2 = JSON.stringify(plan);
@@ -106762,7 +106842,7 @@ var handleGetPipelineState = async ({ run_id, format: format6, invocation_offset
   };
 };
 function registerGetPipelineState(server2) {
-  return server2.tool("get_pipeline_state", "Read the current pipeline state by run_id. format:'summary' (default) returns the lightweight envelope; format:'full' returns the whole state, bounded to the Claude Code 100,000-char MCP response budget by shedding least-relevant detail first (observable __bounded markers; full grounding re-fetchable via format:'grounding'); format:'grounding' returns the codebase_grounding (+ prd_validation when it fits) blobs format:'full' sheds first; format:'validation' returns prd_validation alone (the blob format:'grounding' sheds when the pair overshoots); format:'action' returns the last action (refreshing a pending verification question) with full spawn_subagents prompts \u2014 the recovery path when a start_pipeline/submit_action_result response's __bounded.applied records action.invocations[].prompt: the prompts from that record's next_offset on are omitted stubs, and next_offset is the invocation_offset to read them from. It is paged under the same budget: each page holds whole invocations from invocation_offset (default 0), and __page.next_offset is the offset of the next page, null on the last one. format:'define_handoff_v1' returns validated planning data, with the generated tickets' estimates, prerequisites and criteria (structurally checked, not judged) when the run generated them, from the pending specification question or, once the gate advanced, from the Define it kept while the checkpoint still projects it (until the finished run is dropped). format:'verified_plan_v1' derives and verifies a one-Step plan from that checkpoint. format:'implementation_review_v1' reads the operator-approved plan and its pinned Git comparison for review.", getPipelineStateInput(), { readOnlyHint: true }, handleGetPipelineState);
+  return server2.tool("get_pipeline_state", "Read the current pipeline state by run_id. format:'summary' (default) returns the lightweight envelope; format:'full' returns the whole state, bounded to the Claude Code 100,000-char MCP response budget by shedding least-relevant detail first (observable __bounded markers; full grounding re-fetchable via format:'grounding'); format:'grounding' returns the codebase_grounding (+ prd_validation when it fits) blobs format:'full' sheds first; format:'validation' returns prd_validation alone (the blob format:'grounding' sheds when the pair overshoots); format:'action' returns the last action (refreshing a pending verification question) with full spawn_subagents prompts \u2014 the recovery path when a start_pipeline/submit_action_result response's __bounded.applied records action.invocations[].prompt: the prompts from that record's next_offset on are omitted stubs, and next_offset is the invocation_offset to read them from. It is paged under the same budget: each page holds whole invocations from invocation_offset (default 0), and __page.next_offset is the offset of the next page, null on the last one. format:'define_handoff_v1' returns validated planning data, with the generated tickets' estimates, prerequisites and criteria (structurally checked, not judged) when the run generated them, from the pending specification question or, once the gate advanced, from the Define it kept while the checkpoint still projects it (until the finished run is dropped). format:'verified_plan_v1' derives and verifies a one-Step plan from that checkpoint. format:'reviewed_plan_v1' returns, for plan_step, the plan a run started with plan_step drafted, its independent clear review and the clear scope and edge-case review of its Define, each role named by provider and model. format:'implementation_review_v1' reads the operator-approved plan and its pinned Git comparison for review.", getPipelineStateInput(), { readOnlyHint: true }, handleGetPipelineState);
 }
 
 // packages/mcp-server/dist/page-plan-response.js
