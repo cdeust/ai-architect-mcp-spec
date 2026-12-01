@@ -271,6 +271,12 @@ describe("attacks on the review evidence", () => {
     expect(PipelineStateSchema.safeParse(injected).success).toBe(false);
   });
 
+  it("serves no plan whose saved review is keyed to other inputs, even when the ledger holds the current ones", () => {
+    const finished = reviewed();
+    const rekeyed = { ...finished.state, planning: { ...finished.state.planning!, input_sha256: "0".repeat(64) } };
+    expect(readReviewedPlan(rekeyed, define, "delivery")).toHaveProperty("error.code", "plan_review_required");
+  });
+
   it("serves no plan without a ledger", () => {
     const finished = reviewed();
     for (const model_receipts of [undefined, []]) {
@@ -528,6 +534,14 @@ describe("an operator's clarification of a plan that needs attention", () => {
     const state = stopped();
     const tampered = { ...state, planning: { ...state.planning!, verdict: { ...attention,
       findings: [attention.findings[0]!, { acceptance_id: "AC-1", detail: "A second question." }] } } };
+    expect(acceptPlanClarification(tampered, define, revision)).toBeUndefined();
+  });
+
+  it("refuses an answer naming the drafted plan when the saved verdict, and its review in the ledger, are on another plan", () => {
+    const state = stopped();
+    const other = "c".repeat(64);
+    const tampered = editLedger({ ...state, planning: { ...state.planning!, verdict: { ...attention, plan_sha256: other } } },
+      isReview, { invocation_id: "spec_plan_review_" + sha({ input_sha256: state.planning!.input_sha256, plan_sha256: other }) });
     expect(acceptPlanClarification(tampered, define, revision)).toBeUndefined();
   });
 
