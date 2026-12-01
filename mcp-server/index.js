@@ -106722,18 +106722,12 @@ var handleGetPipelineState = async ({ run_id, format: format6, invocation_offset
     if (format6 === "define_handoff_v1" || "error" in define2) {
       return { content: [{ type: "text", text: sourceText }], isError: "error" in define2 };
     }
-    if (format6 === "reviewed_plan_v1") {
-      const reviewed = readReviewedPlanReply(state, define2.handoff, plan_step);
-      const reviewedText = JSON.stringify(reviewed);
-      if (reviewedText.length > MAX_RESPONSE_CHARS)
-        return planningSizeError("plan");
-      return { content: [{ type: "text", text: reviewedText }], isError: "error" in reviewed };
-    }
-    const plan = buildVerifiedPlan(define2.handoff, define2.intent, plan_step);
+    const plan = format6 === "reviewed_plan_v1" ? readReviewedPlanReply(state, define2.handoff, plan_step) : buildVerifiedPlan(define2.handoff, define2.intent, plan_step);
     const text2 = JSON.stringify(plan);
     if (text2.length > MAX_RESPONSE_CHARS)
       return planningSizeError("plan");
-    if (format6 === "verified_plan_v1" || "error" in plan) {
+    const verified = "verified_plan" in plan ? plan.verified_plan : void 0;
+    if (format6 !== "implementation_review_v1" || !verified) {
       return { content: [{ type: "text", text: text2 }], isError: "error" in plan };
     }
     const review = await prepareImplementationReview({
@@ -106741,7 +106735,7 @@ var handleGetPipelineState = async ({ run_id, format: format6, invocation_offset
       repository: process.env.PRD_GEN_REVIEW_REPOSITORY,
       repositoryId: process.env.PRD_GEN_REVIEW_REPOSITORY_ID,
       git: process.env.PRD_GEN_REVIEW_GIT
-    }, review_id, plan.verified_plan, define2.handoff);
+    }, review_id, verified, define2.handoff);
     const reviewText = JSON.stringify(review);
     if (reviewText.length > MAX_RESPONSE_CHARS)
       return planningSizeError("review");

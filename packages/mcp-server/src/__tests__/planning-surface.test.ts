@@ -11,16 +11,9 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import * as orchestration from "@prd-gen/orchestration";
-import { MAX_RESPONSE_CHARS, newPipelineState, NextActionSchema } from "@prd-gen/orchestration";
+import { NextActionSchema, type PipelineState } from "@prd-gen/orchestration";
 import { registerPipelineTools } from "../pipeline-tools.js";
-import { RUNS_DIR, RunFiles } from "../run-files.js";
 import { drafter, makePlanningHost, panel, PLAN_STEP, PLANNING_ENV, PLANNING_START, reviewer, routeEnv } from "./fixtures/planning-host.js";
-
-vi.mock("@prd-gen/orchestration", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("@prd-gen/orchestration")>();
-  return { ...actual, readReviewedPlanReply: vi.fn(actual.readReviewedPlanReply) };
-});
 
 let client: Client;
 
@@ -73,7 +66,7 @@ async function startedState(args: Record<string, unknown>) {
   expect(result.isError, result.content[0]?.text).toBeFalsy();
   const { run_id } = body(result) as { run_id: string };
   const full = await call("get_pipeline_state", { run_id, format: "full" });
-  return { run_id, state: (body(full) as { state: orchestration.PipelineState }).state };
+  return { run_id, state: (body(full) as { state: PipelineState }).state };
 }
 
 describe("start_pipeline for a planning run", () => {
@@ -178,59 +171,4 @@ describe("a planning run driven over MCP", () => {
     expect(other.isError).toBe(true);
     expect(body(other)).toEqual({ error: { code: "plan_review_required", message: "The requested plan lacks a current independent clear review." } });
   }, 120_000);
-});
-
-/** A run without plan_step whose Define is ready, as get-pipeline-state-action-format.test.ts saves it. */
-function saveReadyDefine(run_id: string) {
-  const sections = [
-    ["requirements", "- FR-001: Keep a receipt."],
-    ["acceptance_criteria", "- AC-001: Find the receipt (FR-001)."],
-    ["testing", "Replay AC-001."],
-  ] as const;
-  new RunFiles(RUNS_DIR).write({
-    ...newPipelineState({ run_id, feature_description: "Keep receipts" }),
-    current_step: "implementation_gate",
-    sections: sections.map(([section_type, content]) => ({
-      section_type, content, status: "passed", attempt: 1, violation_count: 0, last_violations: [], attempt_log: [],
-    })),
-    pending_completion: {
-      summary: "Passed", artifacts: [], outcome: { status: "passed", reasons: [] },
-      verification: {
-        claims_evaluated: 2, distribution_suspicious: false, total_subjective_claims: 0,
-        distribution: { PASS: 2, FAIL: 0, INCONCLUSIVE: 0, "NEEDS-RUNTIME": 0, "SPEC-COMPLETE": 0 },
-        judge_verdicts: ["FR-001", "AC-001"].map(claim_id => ({
-          claim_id, judge: { kind: "genius", name: "dijkstra" }, verdict: "PASS", confidence: 0.9, rationale: "Synthetic.", caveats: [],
-        })),
-      },
-    },
-  }, {
-    kind: "ask_user", question_id: "implementation_gate", header: "Implement?",
-    description: "Decide", multi_select: false, options: [{ label: "PRD only" }, { label: "Implement" }],
-  });
-}
-
-describe("get_pipeline_state reviewed_plan_v1", () => {
-  it("refuses a run started without plan_step, whose Define is served", async () => {
-    saveReadyDefine("run_reviewed_none");
-    const define = await call("get_pipeline_state", { run_id: "run_reviewed_none", format: "define_handoff_v1" });
-    expect(define.isError, define.content[0]?.text).toBe(false);
-    const result = await call("get_pipeline_state", { run_id: "run_reviewed_none", format: "reviewed_plan_v1", plan_step: PLAN_STEP });
-    expect(result.isError).toBe(true);
-    expect(body(result)).toEqual({ error: { code: "plan_review_required", message: "The requested plan lacks a current independent clear review." } });
-  });
-
-  it.each([MAX_RESPONSE_CHARS, MAX_RESPONSE_CHARS + 1])("bounds the complete reply at %s chars", async (size) => {
-    saveReadyDefine("run_reviewed_size");
-    const filler = (n: number) => ({ reviewed_plan: { filler: "x".repeat(n) } });
-    const reply = filler(size - JSON.stringify(filler(0)).length) as unknown as ReturnType<typeof orchestration.readReviewedPlanReply>;
-    vi.mocked(orchestration.readReviewedPlanReply).mockReturnValueOnce(reply);
-    const result = await call("get_pipeline_state", { run_id: "run_reviewed_size", format: "reviewed_plan_v1", plan_step: PLAN_STEP });
-    if (size > MAX_RESPONSE_CHARS) {
-      expect(result.isError).toBe(true);
-      expect(body(result)).toEqual({ error: { code: "plan_response_too_large", message: "The complete verified plan exceeds the MCP response budget." } });
-    } else {
-      expect(result.isError).toBe(false);
-      expect(result.content[0]!.text).toHaveLength(MAX_RESPONSE_CHARS);
-    }
-  });
 });

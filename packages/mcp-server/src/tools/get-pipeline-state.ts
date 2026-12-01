@@ -39,16 +39,14 @@ const handleGetPipelineState: ToolCallback<ReturnType<typeof getPipelineStateInp
         return { content: [{ type: "text" as const, text: sourceText }], isError: "error" in define };
       }
 
-      if (format === "reviewed_plan_v1") {
-        const reviewed = readReviewedPlanReply(state, define.handoff, plan_step);
-        const reviewedText = JSON.stringify(reviewed);
-        if (reviewedText.length > MAX_RESPONSE_CHARS) return planningSizeError("plan");
-        return { content: [{ type: "text" as const, text: reviewedText }], isError: "error" in reviewed };
-      }
-      const plan = buildVerifiedPlan(define.handoff, define.intent, plan_step);
+      // A reviewed plan is read from the run, a verified plan derived from its Define; one budget bounds either reply.
+      const plan = format === "reviewed_plan_v1"
+        ? readReviewedPlanReply(state, define.handoff, plan_step)
+        : buildVerifiedPlan(define.handoff, define.intent, plan_step);
       const text = JSON.stringify(plan);
       if (text.length > MAX_RESPONSE_CHARS) return planningSizeError("plan");
-      if (format === "verified_plan_v1" || "error" in plan) {
+      const verified = "verified_plan" in plan ? plan.verified_plan : undefined;
+      if (format !== "implementation_review_v1" || !verified) {
         return { content: [{ type: "text" as const, text }], isError: "error" in plan };
       }
       const review = await prepareImplementationReview(
@@ -58,7 +56,7 @@ const handleGetPipelineState: ToolCallback<ReturnType<typeof getPipelineStateInp
           repositoryId: process.env.PRD_GEN_REVIEW_REPOSITORY_ID,
           git: process.env.PRD_GEN_REVIEW_GIT,
         },
-        review_id, plan.verified_plan, define.handoff,
+        review_id, verified, define.handoff,
       );
       const reviewText = JSON.stringify(review);
       if (reviewText.length > MAX_RESPONSE_CHARS) return planningSizeError("review");
