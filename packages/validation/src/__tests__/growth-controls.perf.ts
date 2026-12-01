@@ -1,9 +1,10 @@
 /**
  * Controls of the growth exponent (growth.ts): workloads whose growth is
  * known. The quadratic and the mixed one must read at or over
- * GROWTH_EXPONENT_CEILING on every run, the linear one under it. If either reads under it, the instrument no longer tells quadratic work
- * from linear, and the sub-quadratic assertions of the other *.perf.ts files
- * prove nothing.
+ * GROWTH_EXPONENT_CEILING on every run, the linear one under it. If a control
+ * reads on the wrong side, the instrument no longer tells quadratic work from
+ * linear on this machine, and the sub-quadratic assertions of the other
+ * *.perf.ts files, statistical regression tests and not proofs, say nothing.
  *
  * source: owner decisions on #419 (2026-12-01): an injected quadratic worker,
  * a mixed one (quadratic part twice the linear part at n), and a linear one
