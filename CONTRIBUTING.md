@@ -275,11 +275,16 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   the checkout, and runs it directly: a pull request that edits its gate,
   its configuration or its base is judged by the gate it replaces
   (`scripts/tests/test_ci_gate_lanes.py`). One exception, said in the log:
-  where the first parent is exactly the main of before the hosted lanes
-  (b1b75bb, pinned in `judge.sh`), the commit's own gate runs the jobs;
-  that is the pull request that brings them (#419), which the owner merges
-  by hand. Any other first parent with no hosted gate fails the job, and
-  the gate refuses a commit that removes them. The gate is written out
+  where neither the first parent nor any commit of its history had a
+  hosted gate (`git log --full-history` over `delivery-gate.json`, each
+  version read like the first parent), the commit's own gate runs the
+  jobs; that is the pull request that brings the lanes (#419), which the
+  owner merges by hand. A first parent whose history had one fails the
+  job, naming the commit that had it, and the gate refuses a commit that
+  removes them. `judge.sh` refuses a shallow clone, which cannot show that
+  history, so the jobs check out with `fetch-depth: 0`. Once #419 is on
+  main the exception can never apply again; it is removed in its own pull
+  request, held for a hand merge. The gate is written out
   before the install, made read-only and given to root (`sudo chown`), and
   every install runs with `--ignore-scripts
   --ignore-pnpmfile`: pnpm 10.34.9 runs the repository's own postinstall

@@ -33,7 +33,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
+          # The whole history: judge.sh reads every version of delivery-gate.json in it.
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Point the base of the gate at the first parent of the commit this event judges

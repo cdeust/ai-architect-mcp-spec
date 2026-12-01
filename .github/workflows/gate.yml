@@ -5,7 +5,7 @@
 #
 # The gate that judges is the one of the first parent of the commit the event judges, the commit the pull request
 # merges into: every job writes it out of git with .github/gate/judge.sh and runs it directly (GATE_JUDGE=1), never
-# the gate of the checkout (the exception, a parent with no hosted lanes, is said in judge.sh).
+# the gate of the checkout (the exception, a first parent whose history never had hosted lanes, is said in judge.sh).
 #
 # gate-linux is split as architect-os splits it: producers that run at the same time, then one judge.
 #   gate-linux-plan          derives the plan from the commit: the checks of delivery-gate.json, and the changed
@@ -71,7 +71,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
+          # The whole history: judge.sh reads every version of delivery-gate.json in it.
+          fetch-depth: 0
           persist-credentials: false
 
       # The changed lines are those of the pull request: the gate diffs the commit it judges against the merge base
@@ -145,7 +146,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
+          # The whole history: judge.sh reads every version of delivery-gate.json in it.
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Point the base of the gate at the first parent of the commit this event judges
@@ -252,7 +254,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
+          # The whole history: judge.sh reads every version of delivery-gate.json in it.
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Point the base of the gate at the first parent of the commit this event judges
@@ -312,7 +315,8 @@ jobs:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
+          # The whole history: judge.sh reads every version of delivery-gate.json in it.
+          fetch-depth: 0
           persist-credentials: false
 
       - name: Point the base of the gate at the first parent of the commit this event judges

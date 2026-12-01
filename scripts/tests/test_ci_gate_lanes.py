@@ -103,6 +103,9 @@ class WiringTests(unittest.TestCase):
             self.assertEqual(job["env"]["GATE_JUDGE"], "1", key)
             self.assertEqual(job["env"]["GATE_WORK"], "/tmp/gate-work", key)
             self.assertIn('git update-ref "$GATE_BASE" HEAD^1', text, key)
+            # judge.sh reads the whole history of the first parent, and refuses a shallow clone.
+            checkout = next(step for step in job["steps"] if step.get("name") == "Checkout")
+            self.assertEqual(checkout["with"]["fetch-depth"], 0, key)
             self.assertIn('cp -a "$GITHUB_WORKSPACE/." "$GATE_WORK/"', text, key)
             self.assertIn('.github/gate/judge.sh "$GATE_JUDGE_DIR"', text, key)
             gate_calls = [line for line in text.splitlines() if "gate.mjs" in line]
@@ -408,25 +411,64 @@ class JudgeOfTheEventTests(unittest.TestCase):
         # The runtime directory stays writable: the job installs into it, then makes it read-only.
         self.assertTrue(os.access(dest / "runtime", os.W_OK))
 
-    def test_a_first_parent_with_no_hosted_lanes_fails_closed_unless_it_is_the_main_of_before_them(self):
+    @staticmethod
+    def without_hosted():
         config = json.loads((ROOT / "delivery-gate.json").read_text())
         del config["hosted"]
-        repo = Repository(config)
+        return config
+
+    def test_a_first_parent_whose_history_never_had_hosted_lanes_lets_the_commit_s_gate_run_the_jobs(self):
+        # The pull request that brings the lanes (#419), on a main that moved since it branched, at any commit.
+        repo = Repository(self.without_hosted())
+        repo.commit({"README.md": "main moved\n"}, "main moves")
+        repo.commit({"delivery-gate.json": json.dumps({**self.without_hosted(), "base": "refs/remotes/origin/main"})},
+                    "main edits its gate, still without lanes")
         self.merge_of(repo, {"delivery-gate.json": (ROOT / "delivery-gate.json").read_text()})
         out, dest = self.judge(repo)
-        self.assertEqual(out.returncode, 1)
-        self.assertIn("has no gate with hosted lanes, and is not the main of before them", out.stderr)
-        self.assertFalse((dest / "delivery-gate.json").exists())
-        # The pinned main of before the lanes is the one exception: the base of #419.
-        script = (ROOT / ".github/gate/judge.sh").read_text()
-        pinned = script.split("BOOTSTRAP=", 1)[1].split("\n", 1)[0]
-        self.assertEqual(pinned, "b1b75bb65ea1d9bba3d39ef448de596e605d0c19")
-        patched = Path(tempfile.mkdtemp(dir=SCRATCH.name)) / "judge.sh"
-        patched.write_text(script.replace(pinned, git(repo.path, "rev-parse", "HEAD^1")))
-        dest = Path(tempfile.mkdtemp(dir=SCRATCH.name)) / "gate"
-        out = subprocess.run([BASH, str(patched), str(dest)], cwd=repo.path, capture_output=True, text=True, env=GIT_ENV)
         self.assertEqual(out.returncode, 0, out.stderr)
-        self.assertIn("::warning::the first parent is the main of before the hosted lanes", out.stdout)
+        self.assertIn("::warning::no commit of the first parent's history had hosted lanes", out.stdout)
+        self.assertIn(f"of {git(repo.path, 'rev-parse', 'HEAD')}", out.stdout)
+        self.assertEqual((dest / "delivery-gate.json").read_text(), (ROOT / "delivery-gate.json").read_text())
+
+    def dropped(self):
+        """A main whose history had the hosted lanes and whose tip dropped them, and a pull request on it."""
+        repo = Repository()
+        had = git(repo.path, "rev-parse", "HEAD")
+        repo.commit({"delivery-gate.json": json.dumps(self.without_hosted())}, "main drops its lanes")
+        repo.commit({"README.md": "main moved\n"}, "main moves")
+        self.merge_of(repo, {"delivery-gate.json": (ROOT / "delivery-gate.json").read_text()})
+        return repo, had
+
+    def test_a_first_parent_whose_history_had_hosted_lanes_and_dropped_them_fails(self):
+        repo, had = self.dropped()
+        out, dest = self.judge(repo)
+        self.assertEqual(out.returncode, 1)
+        parent = git(repo.path, "rev-parse", "HEAD^1")
+        self.assertIn(f"the first parent ({parent}) has no hosted gate, and its history had one at {had}", out.stderr)
+        self.assertNotIn("::warning::", out.stdout)
+        self.assertFalse(dest.exists())
+
+    def test_a_shallow_clone_is_refused_before_the_exception_is_read(self):
+        # Depth 2, as the jobs checked out before: the history that had the lanes is cut off.
+        repo, _ = self.dropped()
+        clone = Path(tempfile.mkdtemp(prefix="gate-shallow-", dir=SCRATCH.name)) / "clone"
+        git(SCRATCH.name, "clone", "-q", "--depth", "2", f"file://{repo.path}", str(clone))
+        self.assertEqual(git(clone, "rev-parse", "--is-shallow-repository"), "true")
+        dest = Path(tempfile.mkdtemp(dir=SCRATCH.name)) / "gate"
+        out = subprocess.run([BASH, str(ROOT / ".github/gate/judge.sh"), str(dest)], cwd=clone,
+                             capture_output=True, text=True, env=GIT_ENV, timeout=60)
+        self.assertEqual(out.returncode, 1)
+        self.assertIn("the clone is shallow: judge.sh reads the whole history of the first parent", out.stderr)
+        self.assertNotIn("::warning::", out.stdout)
+        self.assertFalse(dest.exists())
+
+    def test_a_first_parent_with_hosted_lanes_judges(self):
+        repo = Repository()
+        self.merge_of(repo, {"delivery-gate.json": json.dumps(self.without_hosted())})
+        out, dest = self.judge(repo)
+        self.assertEqual(out.returncode, 0, out.stderr)
+        self.assertNotIn("::warning::", out.stdout)
+        self.assertIn(f"of {git(repo.path, 'rev-parse', 'HEAD^1')}", out.stdout)
         self.assertEqual((dest / "delivery-gate.json").read_text(), (ROOT / "delivery-gate.json").read_text())
 
     def test_it_refuses_a_directory_that_is_there_or_not_absolute(self):
