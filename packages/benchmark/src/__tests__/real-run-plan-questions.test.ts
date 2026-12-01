@@ -41,7 +41,8 @@ async function compiledProject(sources: string) {
   const config = join(root, "tsconfig.json");
   await writeFile(config, JSON.stringify({
     compilerOptions: { allowJs: true, noEmit: true, module: "Node16", moduleResolution: "Node16", target: "ES2022" },
-    include: [join(sources, "**/*.js")],
+    // A tsconfig pattern is a glob, whose separator is "/" on every platform: a Windows path's "\\" would match nothing.
+    include: [sources.split(sep).join("/") + "/**/*.js"],
   }));
   return { root, config, sources };
 }
