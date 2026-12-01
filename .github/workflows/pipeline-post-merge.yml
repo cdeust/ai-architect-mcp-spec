@@ -425,12 +425,17 @@ jobs:
               lines = [line.rstrip() for line in body.rstrip().splitlines()]
               if len(lines) < 2:
                   return None
-              link = re.fullmatch(
-                  r"\[View job run\]\(https://github\.com/"
-                  + re.escape(repository)
-                  + r"/actions/runs/([0-9]+)\)",
-                  lines[-2],
-              )
+              runs = re.escape(repository) + r"/actions/runs/([0-9]+)\)"
+              link = re.fullmatch(r"\[View job run\]\(https://github\.com/" + runs, lines[-2])
+              # When the review ends, claude-code-action rewrites the tracking comment: its first line becomes
+              # "**Claude finished …** —— [View job](<run link>)" and the model's "[View job run](…)" line is
+              # dropped (PR #423, comment 7324370210: written at 20:18:10, gone at 20:18:18). That header is
+              # written by the action of this run, not by the model, so its run id stands for the link.
+              if link is None:
+                  link = re.fullmatch(
+                      r"\*\*Claude finished [^\n]*\*\* —— \[View job\]\(https://github\.com/" + runs,
+                      lines[0],
+                  )
               verdict = re.fullmatch(r"Verdict: (approve|block)", lines[-1])
               if link is None or verdict is None or link.group(1) not in ids:
                   return None
