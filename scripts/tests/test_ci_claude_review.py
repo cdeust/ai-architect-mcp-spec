@@ -13,6 +13,8 @@ import json
 import os
 from pathlib import Path
 import runpy
+import subprocess
+from tempfile import TemporaryDirectory
 import unittest
 from unittest import mock
 
@@ -92,7 +94,7 @@ class ReviewWorkflowTests(unittest.TestCase):
     def test_the_guard_is_installed_as_root_before_the_review(self):
         install = self.steps["Restrict Claude Code to reading and guard its comments"]["run"]
         for name in ("managed-settings.json", "comment-guard.py", "credential-shapes.json"):
-            self.assertIn(f"-o root -g root review-config/.github/claude-review/{name} /etc/claude-code/{name}", install)
+            self.assertIn(f'-o root -g root "$policy/{name}" /etc/claude-code/{name}', install)
         names = [step.get("name") for step in self.review["steps"]]
         self.assertLess(names.index("Restrict Claude Code to reading and guard its comments"),
                         names.index("PR Review"))
@@ -107,6 +109,50 @@ class ReviewWorkflowTests(unittest.TestCase):
         self.assertEqual(files["ref"], "main")
         self.assertEqual(files["sparse-checkout"], ".github/claude-review")
         self.assertNotIn("github.sha", REVIEW.read_text())
+
+    def test_bootstrap_can_load_only_the_pinned_upstream_policy(self):
+        checkout = self.steps["Checkout pinned Architect OS policy for the bootstrap"]
+        self.assertEqual(checkout["if"], "steps.policy.outputs.source == 'bootstrap-review-config'")
+        self.assertEqual(checkout["with"]["repository"], "cdeust/architect-os")
+        self.assertEqual(checkout["with"]["ref"], "92d4b537cc9cd4846dc616659d876b057e60e8a9")
+        self.assertEqual(checkout["with"]["path"], "bootstrap-review-config")
+        self.assertEqual(checkout["with"]["persist-credentials"], False)
+        self.assertEqual(checkout["with"]["sparse-checkout"], ".github/claude-review")
+        settings = self.steps["Restrict Claude Code to reading and guard its comments"]
+        self.assertEqual(settings["env"]["POLICY_SOURCE"], "${{ steps.policy.outputs.source }}")
+
+    def test_policy_selection_fails_closed_except_for_the_one_empty_bootstrap(self):
+        select = self.steps["Resolve trusted review policy"]["run"]
+        files = ("managed-settings.json", "comment-guard.py", "credential-shapes.json")
+        for pr, count, symlink, expected in (
+            ("419", 0, False, "bootstrap-review-config"),
+            ("420", 0, False, None),
+            ("419", 1, False, None),
+            ("419", 2, False, None),
+            ("419", 3, True, None),
+            ("419", 3, False, "review-config"),
+            ("420", 3, False, "review-config"),
+        ):
+            with self.subTest(pr=pr, count=count, symlink=symlink), TemporaryDirectory() as tmp:
+                root = Path(tmp)
+                directory = root / "review-config/.github/claude-review"
+                directory.mkdir(parents=True)
+                for file in files[:count]:
+                    (directory / file).write_text("trusted fixture")
+                if symlink:
+                    (directory / files[0]).unlink()
+                    (directory / files[0]).symlink_to(files[1])
+                output = root / "output"
+                result = subprocess.run(
+                    ["bash", "-c", select], cwd=root, capture_output=True,
+                    env={**os.environ, "PR": pr, "GITHUB_OUTPUT": str(output)},
+                )
+                if expected is None:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertFalse(output.exists())
+                else:
+                    self.assertEqual(result.returncode, 0, result.stdout.decode())
+                    self.assertEqual(output.read_text(), f"source={expected}\n")
 
     def test_only_claude_bot_may_trigger_the_review(self):
         self.assertEqual(self.steps["PR Review"]["with"]["allowed_bots"], "claude[bot]")

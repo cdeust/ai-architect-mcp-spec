@@ -126,14 +126,61 @@ jobs:
           persist-credentials: false
           sparse-checkout: .github/claude-review
           sparse-checkout-cone-mode: false
-      - name: Restrict Claude Code to reading and guard its comments
-        id: settings
+      # #419 is the one migration that introduces this policy. Before it lands,
+      # reuse the exact upstream Architect OS policy it ports, from an immutable
+      # revision. A partial policy is an error even for the bootstrap.
+      - name: Resolve trusted review policy
+        id: policy
+        env:
+          PR: ${{ github.event.pull_request.number }}
         run: |
           set -euo pipefail
-          sudo install -D -m 0644 -o root -g root review-config/.github/claude-review/managed-settings.json /etc/claude-code/managed-settings.json
-          sudo install -D -m 0755 -o root -g root review-config/.github/claude-review/comment-guard.py /etc/claude-code/comment-guard.py
-          sudo install -D -m 0644 -o root -g root review-config/.github/claude-review/credential-shapes.json /etc/claude-code/credential-shapes.json
-          rm -rf review-config
+          policy=review-config/.github/claude-review
+          present=0
+          for file in managed-settings.json comment-guard.py credential-shapes.json; do
+            path="$policy/$file"
+            if [[ -L "$path" ]]; then
+              echo "::error::A trusted review policy file must not be a symlink."
+              exit 1
+            fi
+            if [[ -e "$path" ]]; then
+              test -f "$path" && test -s "$path" || exit 1
+              present=$((present + 1))
+            fi
+          done
+          if [[ "$present" == 3 ]]; then
+            echo "source=review-config" >> "$GITHUB_OUTPUT"
+          elif [[ "$present" == 0 && "$PR" == 419 ]]; then
+            echo "source=bootstrap-review-config" >> "$GITHUB_OUTPUT"
+          else
+            echo "::error::Trusted review policy is missing or incomplete on main."
+            exit 1
+          fi
+      - name: Checkout pinned Architect OS policy for the bootstrap
+        if: steps.policy.outputs.source == 'bootstrap-review-config'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: cdeust/architect-os
+          ref: 92d4b537cc9cd4846dc616659d876b057e60e8a9
+          path: bootstrap-review-config
+          fetch-depth: 1
+          persist-credentials: false
+          sparse-checkout: .github/claude-review
+          sparse-checkout-cone-mode: false
+      - name: Restrict Claude Code to reading and guard its comments
+        id: settings
+        env:
+          POLICY_SOURCE: ${{ steps.policy.outputs.source }}
+        run: |
+          set -euo pipefail
+          policy="$POLICY_SOURCE/.github/claude-review"
+          for file in managed-settings.json comment-guard.py credential-shapes.json; do
+            test -f "$policy/$file" && test -s "$policy/$file" && test ! -L "$policy/$file" || exit 1
+          done
+          sudo install -D -m 0644 -o root -g root "$policy/managed-settings.json" /etc/claude-code/managed-settings.json
+          sudo install -D -m 0755 -o root -g root "$policy/comment-guard.py" /etc/claude-code/comment-guard.py
+          sudo install -D -m 0644 -o root -g root "$policy/credential-shapes.json" /etc/claude-code/credential-shapes.json
+          rm -rf review-config bootstrap-review-config
       # The diff the reviewer reads, fetched by this trusted step with the job's read token: without Bash, Claude
       # cannot run gh. pr.diff is the PR diff as GitHub presents it (CI contract rule 4); since.diff, on a
       # later review, the change from the commit the previous review read to this head. Each is bounded to
