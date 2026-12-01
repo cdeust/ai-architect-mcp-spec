@@ -1,9 +1,11 @@
 import { describe, it, expect } from "vitest";
 import {
+  cpuMillis,
   measurePipeline,
   evaluateGates,
   KPI_GATES,
 } from "../pipeline-kpis.js";
+import { measurePipelineAsync } from "../pipeline-kpis-async.js";
 
 describe("pipeline KPIs", () => {
   it("trial+codebase canned-response baseline meets gates with canned dispatcher flag", () => {
@@ -45,6 +47,8 @@ describe("pipeline KPIs", () => {
     // run to the gate under `pnpm test:perf`, where nothing else runs; the
     // gate's own logic is tested below on fixed values.
     expect(kpis.wall_time_ms).toBeGreaterThan(0);
+    // The CPU time the process ran during the run, measured beside it.
+    expect(kpis.cpu_time_ms).toBeGreaterThan(0);
 
     // is_canned_dispatcher=true suspends distribution_pass_rate gate (popper
     // AP-2 / fermi K4 / shannon S4 / curie A6 cross-audit).
@@ -257,6 +261,15 @@ describe("pipeline KPIs", () => {
     );
   });
 
+  it("evaluateGates flags cpu_time_ms > cpu_time_ms_max, and not at the bound", () => {
+    const over = evaluateGates(baseFakeKpis({ cpu_time_ms: KPI_GATES.cpu_time_ms_max + 1 }));
+    expect(over.passed).toBe(false);
+    expect(over.violations).toEqual([
+      { metric: "cpu_time_ms_max", actual: KPI_GATES.cpu_time_ms_max + 1, threshold: KPI_GATES.cpu_time_ms_max },
+    ]);
+    expect(evaluateGates(baseFakeKpis({ cpu_time_ms: KPI_GATES.cpu_time_ms_max })).passed).toBe(true);
+  });
+
   it("evaluateGates flags section_fail_count > section_fail_count_max", () => {
     const fake = baseFakeKpis({
       section_fail_count: KPI_GATES.section_fail_count_max + 1,
@@ -440,6 +453,7 @@ function baseFakeKpis(overrides: Partial<ReturnType<typeof measurePipeline>> = {
     current_step: "complete" as const,
     iteration_count: 60,
     wall_time_ms: 10,
+    cpu_time_ms: 10,
     section_pass_rate: 1,
     section_fail_count: 0,
     section_fail_ids: [] as ReadonlyArray<never>,
@@ -463,3 +477,43 @@ function baseFakeKpis(overrides: Partial<ReturnType<typeof measurePipeline>> = {
     ...overrides,
   } as ReturnType<typeof measurePipeline>;
 }
+
+describe("cpu_time_ms: the CPU time the process ran during the run", () => {
+  const processCpu = () => {
+    const { user, system } = process.cpuUsage();
+    return (user + system) / 1000;
+  };
+
+  it("cpuMillis reads the process's user and system CPU time, in milliseconds", () => {
+    const before = processCpu();
+    const read = cpuMillis();
+    const after = processCpu();
+    expect(read).toBeGreaterThanOrEqual(before);
+    expect(read).toBeLessThanOrEqual(after);
+  });
+
+  it("measurePipeline measures the CPU time of the run alone, within the process's CPU time around it", () => {
+    const before = processCpu();
+    const kpis = measurePipeline({
+      run_id: "kpi_cpu_bounds",
+      feature_description: "build a feature for OAuth login",
+      codebase_path: "/tmp/benchmark",
+    });
+    const spent = processCpu() - before;
+    expect(kpis.cpu_time_ms).toBeGreaterThan(0);
+    expect(kpis.cpu_time_ms).toBeLessThanOrEqual(spent);
+  });
+
+  it("measurePipelineAsync measures it the same way", async () => {
+    const before = processCpu();
+    const kpis = await measurePipelineAsync({
+      run_id: "kpi_cpu_bounds_async",
+      feature_description: "build a feature for OAuth login",
+      codebase_path: "/tmp/benchmark",
+      dispatch: async () => undefined,
+    });
+    const spent = processCpu() - before;
+    expect(kpis.cpu_time_ms).toBeGreaterThanOrEqual(0);
+    expect(kpis.cpu_time_ms).toBeLessThanOrEqual(spent);
+  });
+});

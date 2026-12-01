@@ -24,6 +24,7 @@ import {
   type StepOutput,
 } from "@prd-gen/orchestration";
 import type { PipelineKpis, PipelineKpiInput } from "./pipeline-kpis.js";
+import { cpuMillis } from "./pipeline-kpis.js";
 import { extractMismatchEvents } from "./instrumentation.js";
 
 const DEFAULT_SAFETY_CAP = 200;
@@ -61,9 +62,13 @@ export async function measurePipelineAsync(
     codebase_path: input.codebase_path,
   });
 
+  const c0 = cpuMillis();
   const t0 = performance.now();
   const loop = await runAsyncPipelineLoop(seed, input.dispatch, cap);
   const wall_time_ms = performance.now() - t0;
+  // The CPU time of the whole process while the run was awaited: what else the
+  // process did during the awaits counts too.
+  const cpu_time_ms = cpuMillis() - c0;
 
   const sectionKpis = extractAsyncSectionKpis(loop.state);
   const summaryKpis = parseAsyncSummaryKpis(loop.lastOutput?.action);
@@ -78,6 +83,7 @@ export async function measurePipelineAsync(
     current_step: loop.state.current_step,
     iteration_count: loop.safety_cap_hit ? cap : loop.iterations,
     wall_time_ms,
+    cpu_time_ms,
     section_pass_rate: sectionKpis.pass_rate,
     section_fail_count: sectionKpis.fail_count,
     section_fail_ids: sectionKpis.fail_ids,

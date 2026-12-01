@@ -1,7 +1,8 @@
 /**
  * Growth assertion for the symbol-existence resolution (PR #174 review
- * r4501819785). Timing-sensitive, so it runs alone under `pnpm test:perf`;
- * see `regex-hardening.perf.ts` for why timing stays out of `pnpm test`.
+ * r4501819785). It measures algorithmic growth in the process's CPU time
+ * (cpu-clock.ts), not latency, and runs alone under `pnpm test:perf`; see
+ * `regex-hardening.perf.ts` for why timing stays out of `pnpm test`.
  *
  * Worst case for a per-bucket scan: every graph entry shares the reference's
  * last segment, and every reference is unresolved, so doubling both the graph
@@ -12,39 +13,20 @@
  */
 
 import { describe, expect, it } from "vitest";
+import { GROWTH_EXPONENT_CEILING, growthExponent } from "./growth.js";
 import { checkSymbolExistence } from "../index.js";
 
-/** Below this a sample is mostly clock granularity. */
-const MIN_SAMPLE_MS = 0.5;
-
-/**
- * A quadratic worker lands near 4.0 per doubling, a linear one near 2.0.
- * source: the same ceiling and fastest-observation estimator as
- * regex-hardening.perf.ts; measured 2.02–2.38 at 2k/4k references (20k/40k
- * graph entries) with the reference-trie code, six runs of seven pairs.
+/*
+ * The ceiling is growth.ts's exponent (GROWTH_EXPONENT_CEILING), read over
+ * four sizes. Under the former ratio ceiling this case measured 2.02–2.38 per
+ * doubling at 2k/4k references (20k/40k graph entries) with the reference-trie
+ * code, six runs of seven pairs.
  */
-const QUADRATIC_GROWTH_CEILING = 3.0;
 
 function workload(n: number): [string, string[]] {
   const graph = Array.from({ length: n * 10 }, (_, i) => `K${i}.run`);
   const prd = Array.from({ length: n }, (_, i) => `\`Q${i}.run()\``).join(" ");
   return [prd, graph];
-}
-
-function growthRatio(small: number, large: number, pairs = 7): number {
-  const [ps, gs] = workload(small);
-  const [pl, gl] = workload(large);
-  let fastestSmall = Infinity;
-  let fastestLarge = Infinity;
-  for (let i = 0; i < pairs; i++) {
-    let t = performance.now();
-    checkSymbolExistence(ps, gs);
-    fastestSmall = Math.min(fastestSmall, performance.now() - t);
-    t = performance.now();
-    checkSymbolExistence(pl, gl);
-    fastestLarge = Math.min(fastestLarge, performance.now() - t);
-  }
-  return fastestLarge / Math.max(fastestSmall, MIN_SAMPLE_MS);
 }
 
 /**
@@ -68,32 +50,18 @@ function pathological(depth: number): string[] {
       : `Q${i}.run` + "?".repeat(depth));
 }
 
-function normalizationRatio(small: number, large: number, pairs = 5): number {
-  const gs = pathological(small);
-  const gl = pathological(large);
-  let fastestSmall = Infinity;
-  let fastestLarge = Infinity;
-  for (let i = 0; i < pairs; i++) {
-    let t = performance.now();
-    checkSymbolExistence("`Ghost.run()`", gs);
-    fastestSmall = Math.min(fastestSmall, performance.now() - t);
-    t = performance.now();
-    checkSymbolExistence("`Ghost.run()`", gl);
-    fastestLarge = Math.min(fastestLarge, performance.now() - t);
-  }
-  return fastestLarge / Math.max(fastestSmall, MIN_SAMPLE_MS);
-}
-
 describe("checkSymbolExistence — resolution growth", () => {
   it("normalizes deep and nested graph entries in linear time (PR #174 review r4501850098)", () => {
-    expect(normalizationRatio(250, 500)).toBeLessThan(QUADRATIC_GROWTH_CEILING);
+    expect(growthExponent((graph: string[]) => void checkSymbolExistence("`Ghost.run()`", graph), pathological, 250, "symbol normalization")).toBeLessThan(
+      GROWTH_EXPONENT_CEILING,
+    );
   });
 
-  it("doubling a shared-last-segment graph and the references does not quadruple the time", () => {
+  it("doubling a shared-last-segment graph and the references does not quadruple the CPU time", () => {
     // The workload must exercise resolution, not collapse to nothing.
     const [prd, graph] = workload(2_000);
     expect(checkSymbolExistence(prd, graph).unresolvedSymbols).toHaveLength(2_000);
-    const ratio = growthRatio(2_000, 4_000);
-    expect(ratio).toBeLessThan(QUADRATIC_GROWTH_CEILING);
+    const exponent = growthExponent(([text, entries]: [string, string[]]) => void checkSymbolExistence(text, entries), workload, 2_000, "symbol resolution");
+    expect(exponent).toBeLessThan(GROWTH_EXPONENT_CEILING);
   });
 });

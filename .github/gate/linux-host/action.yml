@@ -1,0 +1,34 @@
+# What the sandbox runtime needs on an Ubuntu runner, for the jobs of gate.yml and gate-lane.yml that run a check or
+# Stryker in it (the plan job and the judge run nothing in a sandbox and skip it).
+name: gate Linux host
+description: bubblewrap, socat, ripgrep and PyYAML from the Ubuntu archive, and unprivileged user namespaces.
+runs:
+  using: composite
+  steps:
+    # The sandbox runtime needs bubblewrap, socat and ripgrep on Linux (its checkDependencies). Only the Ubuntu
+    # archive supplies them, as architect-os installs them. PyYAML comes from the same archive, outside the home
+    # the sandbox denies: the ci-contract check imports it (CONTRIBUTING.md, "The delivery gate").
+    - name: Host dependencies
+      shell: bash
+      run: |
+        set -euo pipefail
+        ubuntu=/etc/apt/sources.list.d/ubuntu.sources
+        test -s "$ubuntu"
+        apt=(sudo apt-get -o "Dir::Etc::sourcelist=$ubuntu" -o Dir::Etc::sourceparts=/dev/null)
+        "${apt[@]}" update --error-on=any
+        "${apt[@]}" install -y --no-install-recommends bubblewrap socat ripgrep python3-yaml
+        bwrap --version
+        rg --version | head -1
+        where="$(python3 -I -c 'import yaml; print(yaml.__file__)')"
+        echo "python3: $(command -v python3); yaml: $where"
+        case "$where" in "$HOME"/*) echo "::error::PyYAML is under the home, which the sandbox denies"; exit 1 ;; esac
+
+    # By default Ubuntu 24.04 gives an unprivileged program no user namespace; this is the way architect-os and
+    # the Claude Code action allow it. Then a namespace is created, since a version printed proves none.
+    - name: Host requirement - allow unprivileged user namespaces
+      shell: bash
+      run: |
+        set -euo pipefail
+        echo "before: $(cat /proc/sys/kernel/apparmor_restrict_unprivileged_userns)"
+        sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+        bwrap --unshare-user --unshare-pid --ro-bind / / --proc /proc true

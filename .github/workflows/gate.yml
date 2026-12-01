@@ -1,0 +1,382 @@
+# The CI gate: the delivery gate (CONTRIBUTING.md "The delivery gate") run on hosted runners, as architect-os runs
+# its own (cdeust/architect-os .github/workflows/gate.yml and gate-lane.yml, docs/design/platform-v3-srt.md §7
+# "Lots hébergés"). It plays what delivery-gate.json lists (build, unit, perf, ci-contract) and Stryker on the
+# changed production files, inside the sandbox of @anthropic-ai/sandbox-runtime.
+#
+# The gate that judges is the one of the first parent of the commit the event judges, the commit the pull request
+# merges into: every job writes it out of git with .github/gate/judge.sh and runs it directly (GATE_JUDGE=1), never
+# the gate of the checkout (the exception, a first parent whose history never had hosted lanes, is said in judge.sh).
+#
+# gate-linux is split as architect-os splits it: producers that run at the same time, then one judge.
+#   gate-linux-plan          derives the plan from the commit: the checks of delivery-gate.json, and the changed
+#                            production files in lanes (one when there are none); its output only decides what starts.
+#   gate-linux-check-<name>  one job per check, in its sandbox; leaves a receipt bound to the head and the base.
+#   gate-linux-lane-<n>      gate-lane.yml: Stryker on the files of lane n; leaves its manifest and its report.
+#   gate-linux               requires every producer's success (any other result is red), derives the plan again
+#                            from its own checkout, refuses an announced plan that differs from it text for text and
+#                            a receipt missing, outside the plan or bound to another head, base or slice, then judges
+#                            the merged reports on the changed lines (scripts/gate/gate-lib.mjs, collectHosted).
+# gate-macos stays one job that runs the whole gate, as architect-os keeps its own macOS job whole.
+# The required checks stay gate-linux and gate-macos (docs/design/ruleset-main.json); no producer is required.
+#
+# No secret, no cache. The token is the automatic one, restricted to contents: read. The receipts travel as
+# artifacts of this run (gate-check-<name>, gate-lane-<n>), uploaded and downloaded by the pinned artifact actions.
+# Not taken from architect-os, with the reason: its replay job per lane (Spec's gate has no replay of Stryker's
+# verdicts: a lane's report is judged as the local gate judges its one report), its attempt-scoped artifact proofs
+# (a lane's manifest binds its report to the head, base and slice the judge derives, and a rerun overwrites the
+# artifact of its lane), its runtime root and admission scripts (Spec's gate has its own sandbox and canary), its
+# Postgres (Spec has no database), the base artifact of the count (Spec's gate keeps no count across runs), and a
+# sharded unit check: in run 46535340162 the unit suite took 146 s on macos-26 against 6.6 s (build), 10.7 s (perf)
+# and 8.5 s (ci-contract), and every lane with files runs that same whole suite as Stryker's dry run before its
+# first mutant, so a lane, not the unit job, is the longest path of a change to production code; on a change with
+# none, two shards would save about 70 s, for a coverage floor (80 % of statements) that is a property of the whole
+# suite and would need its shards' reports merged in the judge.
+#
+# The install of every job runs with no script, no pnpmfile and no switch of pnpm version, after the gate that judges is
+# written out; the one native build runs in the sandbox (the check `native`). The sandbox runtime the gate starts
+# outside the sandbox is installed from the manifests of the commit whose gate judges (judge.sh, /tmp/gate-runtime),
+# not from the pull request's lockfile; the gate and the runtime are then read-only and root's. What a pull request
+# still controls, and the review must keep honest: this file, gate-lane.yml and .github/gate/ (a pull request runs its
+# own workflow files), a managePackageManagerVersions setting in pnpm-workspace.yaml (it wins over the environment),
+# what its install writes as the job's user, and the tests the gate runs. A change to the lockfile entries of
+# better-sqlite3, to onlyBuiltDependencies, to package.json's packageManager or pnpm field, or to the hosted lanes is
+# refused by the gate of main (headRefusals); the resolver holds a change to those workflow files, .github/gate/,
+# pnpm-workspace.yaml or an .npmrc for the owner's hand.
+name: gate
+
+on:
+  pull_request:
+
+# One group per pull request, and a new commit cancels the run of the commit it supersedes.
+concurrency:
+  group: gate-pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  gate-linux-plan:
+    name: gate-linux-plan
+    runs-on: ubuntu-24.04
+    env:
+      GATE_WORK: /tmp/gate-work
+      GATE_JUDGE_DIR: /tmp/gate-judge
+      GATE_JUDGE: "1"
+    # source: operational cap; the plan reads git and nothing else.
+    timeout-minutes: 10
+    outputs:
+      plan: ${{ steps.plan.outputs.plan }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The whole history: judge.sh reads every version of delivery-gate.json in it.
+          fetch-depth: 0
+          persist-credentials: false
+
+      # The changed lines are those of the pull request: the gate diffs the commit it judges against the merge base
+      # of `base` in delivery-gate.json (refs/remotes/origin/main). In CI the commit is the merge commit GitHub
+      # built for this event, so the base is its first parent, the commit the pull request merges into, never a
+      # fetch of the live branch, which may have moved since. The reference comes from env, never written into the
+      # command.
+      - name: Point the base of the gate at the first parent of the commit this event judges
+        env:
+          GATE_BASE: refs/remotes/origin/main
+        run: git update-ref "$GATE_BASE" HEAD^1
+
+      # The sandbox denies the home, where the workspace of a hosted runner lies: every job works from a copy of
+      # the checkout outside it (measured on 2026-11-30: vitest, run from inside the home, stopped on EPERM).
+      - name: Move the checkout outside the home
+        run: |
+          set -euo pipefail
+          case "$GATE_WORK" in "$HOME"/*) echo "::error::$GATE_WORK is under the home"; exit 1 ;; esac
+          mkdir "$GATE_WORK"
+          cp -a "$GITHUB_WORKSPACE/." "$GATE_WORK/"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          # source: the Node of the other workflows of this repository (claude.yml, pipeline.yml).
+          node-version: 26.11.1
+          package-manager-cache: false
+
+      - name: Write out the gate that judges
+        working-directory: ${{ env.GATE_WORK }}
+        run: |
+          .github/gate/judge.sh "$GATE_JUDGE_DIR"
+          # Read-only, and the root's: nothing the job runs later as its user rewrites the gate that judges.
+          sudo chown -R root "$GATE_JUDGE_DIR"
+
+      # The plan is one line: {"checks":[names],"lanes":[1..n]}. Its shape is checked before a matrix reads it.
+      - name: Plan the checks and the mutation lanes
+        id: plan
+        working-directory: ${{ env.GATE_WORK }}
+        run: |
+          set -euo pipefail
+          plan="$(node "$GATE_JUDGE_DIR/scripts/gate/gate.mjs" plan)"
+          printf '%s\n' "$plan" | python3 -I -c '
+          import json, re, sys
+          plan = json.loads(sys.stdin.read())
+          assert list(plan) == ["checks", "lanes"], plan
+          assert plan["checks"] and all(isinstance(c, str) and re.fullmatch(r"[\w-]+", c) for c in plan["checks"]), plan
+          assert 1 <= len(plan["lanes"]) <= 256 and plan["lanes"] == list(range(1, len(plan["lanes"]) + 1)), plan
+          '
+          echo "plan: $plan"
+          echo "plan=$plan" >> "$GITHUB_OUTPUT"
+
+  gate-linux-check:
+    name: gate-linux-check-${{ matrix.check }}
+    needs: gate-linux-plan
+    runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        check: ${{ fromJSON(needs.gate-linux-plan.outputs.plan).checks }}
+    env:
+      GATE_WORK: /tmp/gate-work
+      GATE_JUDGE_DIR: /tmp/gate-judge
+      GATE_JUDGE: "1"
+      GATE_RUNTIME_SRC: /tmp/gate-runtime
+      GATE_RUNTIME: /tmp/gate-runtime/node_modules/@anthropic-ai/sandbox-runtime
+      GATE_OUT: /tmp/gate-out
+    # source: operational cap, the one the whole gate had in one job.
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The whole history: judge.sh reads every version of delivery-gate.json in it.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Point the base of the gate at the first parent of the commit this event judges
+        env:
+          GATE_BASE: refs/remotes/origin/main
+        run: git update-ref "$GATE_BASE" HEAD^1
+
+      - name: Move the checkout outside the home
+        run: |
+          set -euo pipefail
+          case "$GATE_WORK" in "$HOME"/*) echo "::error::$GATE_WORK is under the home"; exit 1 ;; esac
+          mkdir "$GATE_WORK"
+          cp -a "$GITHUB_WORKSPACE/." "$GATE_WORK/"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.11.1
+          package-manager-cache: false
+
+      - name: Linux host of the sandbox
+        uses: ./.github/gate/linux-host
+
+      - name: Write out the gate that judges
+        working-directory: ${{ env.GATE_WORK }}
+        run: |
+          .github/gate/judge.sh "$GATE_JUDGE_DIR" "$GATE_RUNTIME_SRC"
+          # Read-only, and the root's: nothing the job runs later as its user rewrites the gate that judges.
+          sudo chown -R root "$GATE_JUDGE_DIR"
+
+      # No script and no pnpmfile runs at the install, which is outside the sandbox: pnpm 10.34.9 runs the
+      # repository's own root and package postinstall scripts even when onlyBuiltDependencies lists another package
+      # (reproduced), and a pull request controls them. The gate that judges was written out above, before it, from
+      # git alone. better-sqlite3, the one build packages/core needs, is built by the check `native`, in the sandbox,
+      # with no network (delivery-gate.json, hosted.before); the gate refuses a pull request that changes its
+      # lockfile entry or onlyBuiltDependencies (headRefusals).
+      - name: Install (lockfile)
+        working-directory: ${{ env.GATE_WORK }}
+        env:
+          # pnpm 10 otherwise downloads and runs the pnpm a package.json `packageManager` names, outside the sandbox
+          # (reproduced 2026-12-01: a packageManager of pnpm@9.15.0 ran 9.15.0). A pnpm-workspace.yaml setting wins
+          # over this; the resolver holds a pull request that touches that file for the owner.
+          npm_config_manage_package_manager_versions: "false"
+        run: |
+          set -euo pipefail
+          # source: the pnpm of ci.json's commands.
+          npm install -g pnpm@10.34.9
+          # The sandbox runtime the gate starts outside the sandbox, installed from the manifests of the commit whose
+          # gate judges (judge.sh), never from the pull request's lockfile; then read-only, and the root's.
+          (cd "$GATE_RUNTIME_SRC" && pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile)
+          test -f "$GATE_RUNTIME/package.json"
+          chmod -R a-w "$GATE_RUNTIME_SRC"
+          sudo chown -R root "$GATE_RUNTIME_SRC"
+          pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile
+          # The gate judges the committed tree and refuses anything else.
+          test -z "$(git status --porcelain --untracked-files=all)"
+
+      - name: Run the check
+        working-directory: ${{ env.GATE_WORK }}
+        env:
+          GATE_CHECK: ${{ matrix.check }}
+        run: node "$GATE_JUDGE_DIR/scripts/gate/gate.mjs" check "$GATE_CHECK" "$GATE_OUT"
+
+      - name: Upload the receipt
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: gate-check-${{ matrix.check }}
+          path: ${{ env.GATE_OUT }}/
+          if-no-files-found: error
+          overwrite: true
+
+  gate-linux-lane:
+    name: gate-linux-lane-${{ matrix.lane }}
+    needs: gate-linux-plan
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: ${{ fromJSON(needs.gate-linux-plan.outputs.plan).lanes }}
+    uses: ./.github/workflows/gate-lane.yml
+    with:
+      lane: ${{ matrix.lane }}
+
+  gate-linux:
+    name: gate-linux
+    needs: [gate-linux-plan, gate-linux-check, gate-linux-lane]
+    if: ${{ always() }}
+    runs-on: ubuntu-24.04
+    env:
+      GATE_WORK: /tmp/gate-work
+      GATE_JUDGE_DIR: /tmp/gate-judge
+      GATE_JUDGE: "1"
+      GATE_RECEIPTS: /tmp/gate-receipts
+    # source: operational cap; the judge reads git and the receipts, and runs nothing in a sandbox.
+    timeout-minutes: 15
+    steps:
+      # A plan job that failed or was cancelled leaves the matrices skipped: every result but success is red here.
+      - name: Require all producers
+        env:
+          PLAN_RESULT: ${{ needs.gate-linux-plan.result }}
+          CHECKS_RESULT: ${{ needs.gate-linux-check.result }}
+          LANES_RESULT: ${{ needs.gate-linux-lane.result }}
+        run: test "$PLAN_RESULT" = success && test "$CHECKS_RESULT" = success && test "$LANES_RESULT" = success
+
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The whole history: judge.sh reads every version of delivery-gate.json in it.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Point the base of the gate at the first parent of the commit this event judges
+        env:
+          GATE_BASE: refs/remotes/origin/main
+        run: git update-ref "$GATE_BASE" HEAD^1
+
+      - name: Move the checkout outside the home
+        run: |
+          set -euo pipefail
+          case "$GATE_WORK" in "$HOME"/*) echo "::error::$GATE_WORK is under the home"; exit 1 ;; esac
+          mkdir "$GATE_WORK"
+          cp -a "$GITHUB_WORKSPACE/." "$GATE_WORK/"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.11.1
+          package-manager-cache: false
+
+      - name: Write out the gate that judges
+        working-directory: ${{ env.GATE_WORK }}
+        run: |
+          .github/gate/judge.sh "$GATE_JUDGE_DIR"
+          # Read-only, and the root's: nothing the job runs later as its user rewrites the gate that judges.
+          sudo chown -R root "$GATE_JUDGE_DIR"
+
+      # Every receipt of this run, each artifact's files under the one directory, so the layout is the same for one
+      # artifact or many: <receipts>/gate-check-<name>/ and <receipts>/gate-lane-<n>/.
+      - name: Fetch the receipts of the producers
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: gate-*
+          path: ${{ env.GATE_RECEIPTS }}
+          merge-multiple: true
+
+      # What the plan job announced, compared with the plan this job derives and never read as one. Through env only.
+      - name: Gate
+        working-directory: ${{ env.GATE_WORK }}
+        env:
+          GATE_ANNOUNCED_PLAN: ${{ needs.gate-linux-plan.outputs.plan }}
+        run: node "$GATE_JUDGE_DIR/scripts/gate/gate.mjs" collect "$GATE_ANNOUNCED_PLAN" "$GATE_RECEIPTS"
+
+  gate-macos:
+    name: gate-macos
+    # Pinned image, as architect-os: macos-latest moves without notice.
+    runs-on: macos-26
+    env:
+      GATE_WORK: /tmp/gate-work
+      GATE_JUDGE_DIR: /tmp/gate-judge
+      GATE_JUDGE: "1"
+      GATE_RUNTIME_SRC: /tmp/gate-runtime
+      GATE_RUNTIME: /tmp/gate-runtime/node_modules/@anthropic-ai/sandbox-runtime
+    # source: operational cap, the one gate-linux had in one job.
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # The whole history: judge.sh reads every version of delivery-gate.json in it.
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Point the base of the gate at the first parent of the commit this event judges
+        env:
+          GATE_BASE: refs/remotes/origin/main
+        run: git update-ref "$GATE_BASE" HEAD^1
+
+      - name: Move the checkout outside the home
+        run: |
+          set -euo pipefail
+          case "$GATE_WORK" in "$HOME"/*) echo "::error::$GATE_WORK is under the home"; exit 1 ;; esac
+          mkdir "$GATE_WORK"
+          cp -a "$GITHUB_WORKSPACE/." "$GATE_WORK/"
+
+      - name: Setup Node.js
+        uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26.11.1
+          package-manager-cache: false
+
+      # macOS needs no package for the sandbox (Seatbelt is part of the system). PyYAML must lie outside the home
+      # the sandbox denies: it goes into the site-packages of the python3 of PATH, and the step fails when that is
+      # under the home, rather than letting ci-contract fail inside the sandbox.
+      - name: Host dependencies
+        run: |
+          set -euo pipefail
+          # source: the PyYAML (6.0.3) the gate's ci-contract check ran with on 2026-11-30, on the workstation that
+          # judged this workflow.
+          python3 -m pip install --disable-pip-version-check --break-system-packages 'pyyaml==6.0.3'
+          where="$(python3 -I -c 'import yaml; print(yaml.__file__)')"
+          echo "python3: $(command -v python3); yaml: $where"
+          case "$where" in "$HOME"/*) echo "::error::PyYAML is under the home, which the sandbox denies"; exit 1 ;; esac
+
+      - name: Write out the gate that judges
+        working-directory: ${{ env.GATE_WORK }}
+        run: |
+          .github/gate/judge.sh "$GATE_JUDGE_DIR" "$GATE_RUNTIME_SRC"
+          # Read-only, and the root's: nothing the job runs later as its user rewrites the gate that judges.
+          sudo chown -R root "$GATE_JUDGE_DIR"
+
+      # No script and no pnpmfile at the install, as in gate-linux-check; the check `native` builds better-sqlite3.
+      - name: Install (lockfile)
+        working-directory: ${{ env.GATE_WORK }}
+        env:
+          # pnpm 10 otherwise downloads and runs the pnpm a package.json `packageManager` names, outside the sandbox
+          # (reproduced 2026-12-01: a packageManager of pnpm@9.15.0 ran 9.15.0). A pnpm-workspace.yaml setting wins
+          # over this; the resolver holds a pull request that touches that file for the owner.
+          npm_config_manage_package_manager_versions: "false"
+        run: |
+          set -euo pipefail
+          npm install -g pnpm@10.34.9
+          # The sandbox runtime the gate starts outside the sandbox, installed from the manifests of the commit whose
+          # gate judges (judge.sh), never from the pull request's lockfile; then read-only, and the root's.
+          (cd "$GATE_RUNTIME_SRC" && pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile)
+          test -f "$GATE_RUNTIME/package.json"
+          chmod -R a-w "$GATE_RUNTIME_SRC"
+          sudo chown -R root "$GATE_RUNTIME_SRC"
+          pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile
+          test -z "$(git status --porcelain --untracked-files=all)"
+
+      - name: Gate
+        working-directory: ${{ env.GATE_WORK }}
+        run: node "$GATE_JUDGE_DIR/scripts/gate/gate.mjs" run

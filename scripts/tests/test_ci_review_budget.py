@@ -88,20 +88,13 @@ class CountTests(unittest.TestCase):
         runs = [
             run(1, 1),
             run(2, 2),  # cap run: success, but the action step was skipped
-            run(3, 3, "c" * 40, conclusion="failure"),  # review ran but its verdict check failed
+            run(3, 3, "c" * 40, conclusion="failure"),  # a failed run does not count
             run(4, 4, prs=(8,)),
             run(99, 5),  # the current run
         ]
         jobs = {1: ["success"], 2: ["skipped"], 3: ["success"], 4: ["success"]}
         out = self.count(runs, jobs)
         self.assertEqual((out["round"], out["reviewed_sha"]), (2, SHA))
-
-    def test_native_block_counts_and_rereading_one_receipt_does_not_spend_a_round(self):
-        head = "b" * 40
-        runs = [run(1, 1, head, conclusion="failure"), run(2, 2, head), run(3, 3, SHA)]
-        jobs = {1: ["native-receipt"], 2: ["native-receipt"], 3: ["native-receipt"]}
-        result = self.count(runs, jobs)
-        self.assertEqual((result["round"], result["reviewed_sha"]), (3, SHA))
 
     def test_skipped_runs_do_not_move_the_reviewed_commit(self):
         reviewed, skipped = "b" * 40, "c" * 40
@@ -142,7 +135,7 @@ class JqFilterTests(unittest.TestCase):
     def test_job_filter_selects_the_action_step_only(self):
         calls = []
         record = lambda a: calls.append(a) or "[]"  # noqa: E731
-        budget.review_source(record, "o/r", {"id": 1})
+        budget.ran_the_action(record, "o/r", {"id": 1})
         expr = calls[0][calls[0].index("--jq") + 1]
         steps = [
             {"name": "Checkout repository", "conclusion": "success"},
@@ -152,6 +145,7 @@ class JqFilterTests(unittest.TestCase):
         review = {"name": "Claude review", "steps": steps}
         got = json.loads(self.jq(expr, {"jobs": [gate, review]}))
         self.assertEqual(got, ["skipped"])
+        self.assertFalse(budget.ran_the_action(lambda a: json.dumps(got), "o/r", {"id": 1}))
 
     def test_a_review_of_the_workflow_before_the_contract_does_not_count(self):
         # ADR-1129: no budget job in the run, so it posted no verdict the merge
@@ -159,33 +153,13 @@ class JqFilterTests(unittest.TestCase):
         # the whole budget and the pull request could never be merged.
         calls = []
         record = lambda a: calls.append(a) or "[]"  # noqa: E731
-        budget.review_source(record, "o/r", {"id": 1})
+        budget.ran_the_action(record, "o/r", {"id": 1})
         expr = calls[0][calls[0].index("--jq") + 1]
         done = [{"name": budget.ACTION_STEP, "conclusion": "success"}]
         old = {"jobs": [{"name": "Claude review", "steps": done}]}
         self.assertEqual(json.loads(self.jq(expr, old)), [])
         new = {"jobs": [{"name": budget.BUDGET_JOB, "steps": []}, *old["jobs"]]}
         self.assertEqual(json.loads(self.jq(expr, new)), ["success"])
-
-    def test_native_round_requires_a_successful_independent_read_even_for_a_block(self):
-        workflow = yaml.safe_load(REVIEW.read_text())
-        job = workflow["jobs"]["verdict-codex"]
-        proof, enforce = job["steps"][-2:]
-        for read_status, expected in (("success", "codex"), ("failure", None)):
-            with self.subTest(read_status=read_status):
-                jobs = [
-                    {"name": budget.BUDGET_JOB, "steps": []},
-                    {"name": workflow["jobs"]["codex"]["name"], "steps": [
-                        {"name": budget.ACTION_STEP, "conclusion": "success"},
-                    ]},
-                    {"name": job["name"], "steps": [
-                        {"name": proof["name"], "conclusion": read_status},
-                        {"name": enforce["name"], "conclusion": "failure" if read_status == "success" else "skipped"},
-                    ]},
-                ]
-                actual = budget.review_source(lambda args: self.jq(args[-1], {"jobs": jobs}),
-                                              "o/r", run(1, 1, conclusion="failure"))
-                self.assertEqual(actual, expected)
 
     def test_the_budget_job_name_is_the_workflow_s(self):
         workflow = yaml.safe_load(REVIEW.read_text())
@@ -252,44 +226,6 @@ class WorkflowWiringTests(unittest.TestCase):
             if step.get("uses", "").startswith("anthropics/claude-code-action@")
         )
 
-    def test_verdict_is_verified_after_a_successful_review_in_a_fresh_job(self):
-        job = self.jobs["verdict"]
-        self.assertEqual(job["needs"], "review")
-        self.assertNotIn("if", job)  # The default success condition excludes failed and skipped reviews.
-        self.assertNotIn("continue-on-error", job)
-        self.assertEqual(job["permissions"], {"contents": "read", "pull-requests": "read"})
-        checkout, check = job["steps"]
-        self.assertEqual(checkout["uses"], self.jobs["budget"]["steps"][0]["uses"])
-        self.assertEqual(
-            checkout["with"], {"ref": "main", "fetch-depth": 1, "persist-credentials": False}
-        )
-        self.assertNotIn("continue-on-error", check)
-        self.assertEqual(check["run"], "python3 -I scripts/ci_review_verdict.py")
-        self.assertEqual(
-            check["env"],
-            {
-                "GH_TOKEN": "${{ github.token }}",
-                "GH_REPO": "${{ github.repository }}",
-                "PR": "${{ github.event.pull_request.number }}",
-                "RUN_ID": "${{ github.run_id }}",
-                "RUN_ATTEMPT": "${{ github.run_attempt }}",
-            },
-        )
-
-    def test_native_verification_has_its_own_read_only_job(self):
-        job = self.jobs["verdict-codex"]
-        self.assertEqual(job["needs"], "codex")
-        self.assertNotIn("continue-on-error", job)
-        self.assertEqual(job["permissions"], {"contents": "read", "pull-requests": "read"})
-        checkout, read, enforce = job["steps"]
-        self.assertEqual(checkout["with"]["ref"], "main")
-        self.assertFalse(checkout["with"]["persist-credentials"])
-        self.assertEqual(read["env"]["HEAD_SHA"], "${{ github.event.pull_request.head.sha }}")
-        self.assertEqual(read["env"]["REVIEWER"], "codex-existing")
-        self.assertEqual(read["run"], "python3 -I scripts/ci_review_codex.py")
-        self.assertEqual(enforce["env"]["VERDICT"], "${{ steps.proof.outputs.verdict }}")
-        self.assertEqual(enforce["run"], 'test "$VERDICT" = approve')
-
     def test_reviews_of_one_pr_are_admitted_one_at_a_time(self):
         self.assertEqual(
             self.workflow["concurrency"],
@@ -306,17 +242,9 @@ class WorkflowWiringTests(unittest.TestCase):
         job = self.jobs["budget"]
         self.assertEqual(job["permissions"], {"contents": "read", "actions": "read"})
         self.assertNotIn("secrets.", yaml.safe_dump(job))
-        count, admit, nominate, marker = job["steps"][-4:]
+        checkout, count = job["steps"]
         self.assertEqual(count["run"], "python3 -I scripts/ci_review_budget.py")
-        self.assertEqual(admit["name"], "Admit a subscription review round")
-        self.assertEqual(admit["if"], "steps.count.outputs.skip == 'false'")
-        self.assertEqual(nominate["if"], admit["if"])
-        self.assertEqual(nominate["run"], "python3 -I scripts/ci_review_route.py nominate")
-        self.assertEqual(marker["name"], "Subscription decision run ${{ steps.nominate.outputs.id }}")
-        self.assertEqual(marker["if"], "steps.nominate.outputs.id != ''")
-        self.assertEqual(job["outputs"]["route_run"], "${{ steps.nominate.outputs.id }}")
-        self.assertEqual(self.jobs["admission"]["steps"][-1]["env"]["ROUTE_RUN"],
-                         "${{ needs.budget.outputs.route_run }}")
+        self.assertEqual(set(job["outputs"]), {"round", "cap", "skip", "reviewed_sha"})
 
     def test_budget_checks_out_main_and_keeps_no_credentials(self):
         checkout = self.jobs["budget"]["steps"][0]
@@ -325,10 +253,11 @@ class WorkflowWiringTests(unittest.TestCase):
 
     def test_review_waits_for_the_budget_and_honours_its_skip(self):
         review = self.jobs["review"]
-        self.assertEqual(set(review["needs"]), {"budget", "admission"})
-        self.assertEqual(self.jobs["admission"]["needs"], "budget")
-        self.assertIn("needs.admission.outputs.reviewer == 'claude'", review["if"])
+        self.assertEqual(review["needs"], "budget")
         self.assertIn("needs.budget.outputs.skip != 'true'", review["if"])
+        # Owner decision 2026-11-30: no quota admission and no provider routing; the
+        # review of every admitted round is Claude's.
+        self.assertEqual(set(self.jobs), {"budget", "review"})
 
     def test_budget_and_review_share_the_same_event_predicate(self):
         base = [
@@ -350,21 +279,21 @@ class WorkflowWiringTests(unittest.TestCase):
             "A Blocker is a defect you traced or reproduced",
             "at most 3 Notes",
             "which part of the PR is accepted",
-            'End with exactly one line: "Verdict: approve" or "Verdict: block".',
+            'End the tracking comment with exactly two lines:',
+            '"Verdict: approve" or "Verdict: block"',
         ):
             self.assertIn(needle, prompt)
 
-    def test_prompt_puts_the_run_link_in_every_comment_that_carries_the_verdict(self):
+    def test_prompt_puts_the_run_link_just_before_the_verdict(self):
         # ADR-1130: the resolver binds a verdict to a head through the run its comment
-        # links. A review posted with `gh pr comment` carried the verdict and no link.
+        # links; the comment guard refuses a verdict anywhere but after that link.
         prompt = self.action()["with"]["prompt"]
         link = (
             '"[View job run](${{ github.server_url }}/${{ github.repository }}'
-            '/actions/runs/${{ github.run_id }}/attempts/${{ github.run_attempt }})"'
+            '/actions/runs/${{ github.run_id }})"'
         )
         self.assertIn(link, prompt)
-        self.assertIn("in every comment that carries the verdict line", prompt)
-        self.assertLess(prompt.index("End with exactly one line"), prompt.index(link))
+        self.assertLess(prompt.index(link), prompt.index('then "Verdict: approve" or "Verdict: block"'))
 
     def test_cap_is_three(self):
         self.assertEqual(budget.CAP, 3)

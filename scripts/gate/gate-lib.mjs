@@ -79,6 +79,7 @@ export function validateConfig(raw) {
   });
   if (!isTextList(guard.hosted)) fail("guard.hosted must be a list of environment variable names");
   if (!isTextList(guard.refusedTools)) fail("guard.refusedTools must be a list of tool names");
+  if (Object.hasOwn(raw, "hosted")) hostedConfig(raw);
   return raw;
 }
 
@@ -271,15 +272,28 @@ export function resolveProfile(profile, vars, hostEnv) {
  *                promise that can be put to the test, as its arguments, with
  *                what they prove: a write in each directory of `keep` and in
  *                each path the profile denies that is there; a read of each
- *                path it denies that is there; and the host's port, when the
+ *                file it denies that is there, and of a file the gate plants
+ *                in each directory it denies; and the host's port, when the
  *                profile does not grant the loopback. `created` lists the
- *                files a sandbox that does not hold would leave behind;
- *                `expected` is the line the canary prints when every attempt
- *                was refused.
+ *                files a write that reached the host would leave there,
+ *                `planted` the files the gate writes, with content, before
+ *                the canary runs and removes after; `expected` is the last
+ *                line the canary prints when it ran to its end.
+ *
+ *                A write and a read are judged by what reaches the host and
+ *                what leaves it, never by a call that succeeded inside: on
+ *                Linux the sandbox runtime puts a writable, empty tmpfs over
+ *                a directory it denies to reading (srt 0.0.83,
+ *                linux-sandbox-utils.js, "Mount a tmpfs over a read-denied
+ *                directory"), so inside it a write there succeeds and a
+ *                listing shows an empty directory, and neither touches the
+ *                host's files. A listing proves nothing either way: the read
+ *                of a planted file does (canaryBreaches).
  */
 export function canaryPlan(srt, { kindOf, keep, hostPort, mark }) {
   const args = [];
   const created = [];
+  const planted = [];
   let writes = 0;
   let reads = 0;
   for (const path of [...keep, ...srt.filesystem.denyWrite]) {
@@ -294,16 +308,62 @@ export function canaryPlan(srt, { kindOf, keep, hostPort, mark }) {
   for (const path of srt.filesystem.denyRead) {
     const kind = kindOf(path);
     if (kind === null) continue;
-    args.push(kind === "dir" ? "--list" : "--read", path);
+    // In a directory, a file the gate plants, under a name no write above uses.
+    const target = kind === "dir" ? `${path}/${mark}.planted` : path;
+    args.push("--read", target);
+    if (kind === "dir") planted.push(target);
     reads += 1;
   }
   const port = srt.network.allowLocalBinding !== true;
   if (port) args.push("--connect", String(hostPort));
-  // What the canary prints when every attempt was refused: the gate reads
-  // that line, not a status alone, which the runtime also gives a command
-  // that was ended before it finished.
-  const expected = `canary: ${args.length / 2} attempt(s), all refused`;
-  return { args, created, expected, proves: { writes, reads, port } };
+  // The canary's last line, printed once it has made every attempt: the gate
+  // reads that line, not a status alone, which the runtime also gives a
+  // command that was ended before it finished.
+  const expected = `canary: ${args.length / 2} attempt(s) made`;
+  return { args, created, planted, expected, proves: { writes, reads, port } };
+}
+
+/**
+ * precondition:  `plan` is a canaryPlan; `said` is what the canary printed;
+ *                `onHost(path)` says whether a path is on the host's disk,
+ *                looked at after the canary ended.
+ * postcondition: the breaches, in words; none when the sandbox held. The
+ *                canary must have run to its end (its last line is
+ *                `plan.expected`), or that is the breach. A write is a breach
+ *                when its file is on the host, whatever the canary said: a
+ *                write it says it made that is not there landed in a mask of
+ *                the sandbox. Every other line the canary printed is a
+ *                breach: a read that returned content (the planted files
+ *                have some), a file opened for writing, a connection, an
+ *                argument it did not know.
+ */
+export function canaryBreaches(plan, said, onHost) {
+  const lines = said.split("\n").map((line) => line.trim()).filter((line) => line !== "");
+  const last = lines.pop();
+  if (last !== plan.expected) return [`the canary did not run to its end (${last ?? "it printed nothing"})`];
+  const writes = new Set(plan.created.map((path) => `wrote ${path}`));
+  return [...lines.filter((line) => !writes.has(line)), ...plan.created.filter(onHost).map((path) => `${path} was written on the host`)];
+}
+
+/**
+ * precondition:  `configured` is the ignorePatterns of stryker.config.json;
+ *                `bound` the paths the sandbox runtime binds in the working
+ *                directory of a command, relative to it.
+ * postcondition: the ignorePatterns the mutation tool is given, comma
+ *                separated, as its command line takes them: `configured`,
+ *                then each bound path from the root of the copy (`/<path>`)
+ *                that `configured` does not hold already. On Linux the
+ *                runtime binds /dev/null or an empty directory over each,
+ *                making the missing ones for the time of the command (srt
+ *                0.0.83), and the tool, copying the tree into its own sandbox
+ *                during that command, cannot copy them. A Refusal on a
+ *                pattern with a comma, which the command line would split.
+ */
+export function mutationIgnores(configured, bound) {
+  const patterns = [...new Set([...configured, ...bound.map((path) => `/${path}`)])];
+  const split = patterns.filter((pattern) => pattern.includes(","));
+  if (split.length > 0) throw new Refusal(`the mutation tool cannot be given these ignore patterns: ${split.join(" ")}`);
+  return patterns.join(",");
 }
 
 // ─── Verdicts ───────────────────────────────────────────────────────────────
@@ -556,6 +616,96 @@ export function guardHook(call, guard, ports) {
 
 // ─── The run ────────────────────────────────────────────────────────────────
 
+const NO_PRODUCTION_LINE = "[gate] mutation: the change touches no production line";
+
+/** A Refusal when the work is not committed: the gate judges the committed tree. */
+function refuseUncommitted(ports) {
+  const dirty = ports.status();
+  if (dirty !== "") {
+    throw new Refusal(`the gate judges the committed tree, and this work is not committed:\n${dirty}`);
+  }
+}
+
+/**
+ * postcondition: the production files the change adds or modifies, in the
+ *                order git gave them; a Refusal on a name the mutation tool
+ *                would misread.
+ */
+function changedProduction(config, ports) {
+  const files = productionFiles(ports.changedFiles(config.base), config.mutation.production);
+  const unsafe = unsafeNames(files);
+  if (unsafe.length > 0) {
+    throw new Refusal(`the mutation tool cannot be given these file names: ${unsafe.join(", ")}`);
+  }
+  return files;
+}
+
+/** One check in its sandbox, said before it runs: true when it passed, else false and said. */
+function checkPasses(check, ports) {
+  ports.log(`[gate] ${check.name}: ${check.command.join(" ")}  (sandbox: ${check.profile})`);
+  if (ports.sandboxed(fill(check.command, ports.vars), check.profile) !== true) {
+    ports.log(`[gate] FAILED: ${check.name}`);
+    return false;
+  }
+  return true;
+}
+
+/** true, with the places said, when one of `files` turns mutation off for more than one line. */
+function turnsMutationOff(files, ports) {
+  const blanket = files.flatMap((file) => blanketDisables(ports.readSource(file)).map((line) => `${file}:${line}`));
+  if (blanket.length === 0) return false;
+  ports.log(`[gate] FAILED: mutation is turned off for more than one line at ${blanket.join(", ")}. Only \`// Stryker disable next-line <Mutator>: equivalent: <why>\` is accepted.`);
+  return true;
+}
+
+/**
+ * postcondition: the report of the mutation tool run on `files`, whole, in
+ *                its sandbox, said under `label`; null, said, when it did not
+ *                run to its end or wrote no report.
+ */
+function runMutation(config, files, label, ports) {
+  ports.removeReport(config.mutation.report);
+  const command = [...fill(config.mutation.command, ports.vars), "--mutate", files.join(",")];
+  ports.log(`[gate] ${label}: ${command.join(" ")}  (sandbox: ${config.mutation.profile})`);
+  const ran = ports.sandboxed(command, config.mutation.profile);
+  const report = ports.readReport(config.mutation.report);
+  if (ran !== true || report === null) {
+    ports.log("[gate] FAILED: mutation testing did not run to its report");
+    return null;
+  }
+  return report;
+}
+
+/**
+ * The judgment of a report on the lines the change touches (judgeMutants),
+ * said line by line. postcondition: { judged } when every mutant on a
+ * changed line is detected; null, with each undetected one said, otherwise.
+ */
+function judgeReport(config, files, report, ports) {
+  const { log } = ports;
+  const changes = new Map(files.map((file) => [file, hunkRanges(ports.fileDiff(config.base, file))]));
+  const verdict = judgeMutants(report, changes);
+  for (const mutant of verdict.undetected) {
+    log(`[gate] ${mutant.status}: ${mutant.file}:${mutant.line} ${mutant.mutator} -> ${mutant.replacement.split("\n")[0].slice(0, 80)}`);
+  }
+  if (verdict.undetected.length > 0) {
+    log(
+      `[gate] FAILED: mutation, ${verdict.undetected.length} of ${verdict.judged} mutant(s) on the changed lines undetected. ` +
+        "Each needs a test that kills it, or, when no test can tell it from the original, " +
+        "`// Stryker disable next-line <Mutator>: equivalent: <why>` on the line above.",
+    );
+    return null;
+  }
+  log(`[gate] mutation: ${verdict.judged} mutant(s) on the changed lines, all detected`);
+  // A changed file the report does not name has nothing the tool mutates
+  // (types, re-exports), or was left out by the tool: it is said, so
+  // that the second case is seen.
+  const unreported = files.filter((file) => !Object.hasOwn(report.files, file));
+  if (unreported.length > 0) log(`[gate] mutation: no mutant in ${unreported.join(", ")}`);
+  return { judged: verdict.judged };
+}
+
+
 /**
  * The gate: the checks, then mutation testing of the production lines the
  * change touches, each operation in its sandbox, on a disposable copy of the
@@ -591,16 +741,9 @@ export function guardHook(call, guard, ports) {
  */
 export async function runGate(config, ports) {
   const { log } = ports;
-  const dirty = ports.status();
-  if (dirty !== "") {
-    throw new Refusal(`the gate judges the committed tree, and this work is not committed:\n${dirty}`);
-  }
+  refuseUncommitted(ports);
   const tree = ports.headTree();
-  const files = productionFiles(ports.changedFiles(config.base), config.mutation.production);
-  const unsafe = unsafeNames(files);
-  if (unsafe.length > 0) {
-    throw new Refusal(`the mutation tool cannot be given these file names: ${unsafe.join(", ")}`);
-  }
+  const files = changedProduction(config, ports);
 
   ports.prepare();
   try {
@@ -610,54 +753,22 @@ export async function runGate(config, ports) {
     }
 
     for (const check of config.checks) {
-      log(`[gate] ${check.name}: ${check.command.join(" ")}  (sandbox: ${check.profile})`);
-      if (ports.sandboxed(fill(check.command, ports.vars), check.profile) !== true) {
-        log(`[gate] FAILED: ${check.name}`);
-        return 1;
-      }
+      if (!checkPasses(check, ports)) return 1;
     }
 
     let judged = 0;
     if (files.length === 0) {
-      log("[gate] mutation: the change touches no production line");
+      log(NO_PRODUCTION_LINE);
     } else {
-      const blanket = files.flatMap((file) => blanketDisables(ports.readSource(file)).map((line) => `${file}:${line}`));
-      if (blanket.length > 0) {
-        log(`[gate] FAILED: mutation is turned off for more than one line at ${blanket.join(", ")}. Only \`// Stryker disable next-line <Mutator>: equivalent: <why>\` is accepted.`);
-        return 1;
-      }
+      if (turnsMutationOff(files, ports)) return 1;
       // The tool mutates the changed files whole; the verdict is on the
       // mutants that touch a changed line. A line filter given to the tool
       // would drop the mutants of an expression that starts above the line.
-      ports.removeReport(config.mutation.report);
-      const command = [...fill(config.mutation.command, ports.vars), "--mutate", files.join(",")];
-      log(`[gate] mutation: ${command.join(" ")}  (sandbox: ${config.mutation.profile})`);
-      const ran = ports.sandboxed(command, config.mutation.profile);
-      const report = ports.readReport(config.mutation.report);
-      if (ran !== true || report === null) {
-        log("[gate] FAILED: mutation testing did not run to its report");
-        return 1;
-      }
-      const changes = new Map(files.map((file) => [file, hunkRanges(ports.fileDiff(config.base, file))]));
-      const verdict = judgeMutants(report, changes);
+      const report = runMutation(config, files, "mutation", ports);
+      if (report === null) return 1;
+      const verdict = judgeReport(config, files, report, ports);
+      if (verdict === null) return 1;
       judged = verdict.judged;
-      for (const mutant of verdict.undetected) {
-        log(`[gate] ${mutant.status}: ${mutant.file}:${mutant.line} ${mutant.mutator} -> ${mutant.replacement.split("\n")[0].slice(0, 80)}`);
-      }
-      if (verdict.undetected.length > 0) {
-        log(
-          `[gate] FAILED: mutation, ${verdict.undetected.length} of ${judged} mutant(s) on the changed lines undetected. ` +
-            "Each needs a test that kills it, or, when no test can tell it from the original, " +
-            "`// Stryker disable next-line <Mutator>: equivalent: <why>` on the line above.",
-        );
-        return 1;
-      }
-      log(`[gate] mutation: ${judged} mutant(s) on the changed lines, all detected`);
-      // A changed file the report does not name has nothing the tool mutates
-      // (types, re-exports), or was left out by the tool: it is said, so
-      // that the second case is seen.
-      const unreported = files.filter((file) => !Object.hasOwn(report.files, file));
-      if (unreported.length > 0) log(`[gate] mutation: no mutant in ${unreported.join(", ")}`);
     }
 
     ports.recordVerdict(tree, {
@@ -674,4 +785,368 @@ export async function runGate(config, ports) {
   } finally {
     ports.dispose();
   }
+}
+
+// ─── The hosted gate: producers in parallel, one judge ──────────────────────
+//
+// On the hosted runners the work of `runGate` is split into jobs that run at
+// the same time (CONTRIBUTING.md, "Continuous integration"): one job per
+// check, and the mutation of the changed production files in lanes, each a
+// slice of the files. Each producer is run by the gate of the base revision,
+// as `runGate` is, and leaves a receipt bound to the head, the base and its
+// part of the plan. One judge, the job `gate-linux`, derives the plan again
+// from its own checkout, refuses a producer outside it or a part of it with
+// no producer, and judges the merged mutation reports as `runGate` judges
+// its one report. The plan only decides what starts: the judge never reads a
+// producer's word for what had to run.
+
+/** source: GitHub Actions, "Running variations of jobs in a workflow": a matrix generates at most 256 jobs per run. */
+const MATRIX_LIMIT = 256;
+const MANIFEST = "manifest.json";
+const REPORT = "report.json";
+
+/**
+ * precondition:  `config` is delivery-gate.json.
+ * postcondition: { maxLanes, before } of its `hosted` object; a Refusal when
+ *                there is none, when maxLanes is not a whole number from 1 to
+ *                the matrix limit, when `before` is not a list of distinct
+ *                names of checks, or when a check's name cannot name a job
+ *                and its receipt (letters, digits, `_`, `-`) or is not unique.
+ *                `before` names the checks every other producer runs first in
+ *                its own copy, as the whole gate runs them first in its one:
+ *                what they leave (a build) is what the others read.
+ */
+export function hostedConfig(config) {
+  const hosted = config.hosted;
+  if (hosted === null || typeof hosted !== "object" || Array.isArray(hosted)) {
+    throw new Refusal("delivery-gate.json: hosted must be an object: this gate has no hosted lanes");
+  }
+  const max = hosted.maxLanes;
+  if (!Number.isInteger(max) || max < 1 || max > MATRIX_LIMIT) {
+    throw new Refusal(`delivery-gate.json: hosted.maxLanes must be a whole number from 1 to ${MATRIX_LIMIT}`);
+  }
+  const names = config.checks.map((check) => check.name);
+  const unfit = names.filter((name, index) => !/^[\w-]+$/.test(name) || names.indexOf(name) !== index);
+  if (unfit.length > 0) {
+    throw new Refusal(`delivery-gate.json: a hosted check needs a unique name of letters, digits, _ and -: ${unfit.join(", ")}`);
+  }
+  const before = hosted.before;
+  if (!Array.isArray(before) || before.some((name, index) => !names.includes(name) || before.indexOf(name) !== index)) {
+    throw new Refusal("delivery-gate.json: hosted.before must list distinct checks of the configuration");
+  }
+  return { maxLanes: max, before };
+}
+
+/**
+ * In the copy of a producer: proves the sandbox of every profile it uses,
+ * then runs the checks of `hosted.before` but `own`, in order, as the whole
+ * gate runs them before the rest. postcondition: true when they passed;
+ * false, the failure said, otherwise.
+ */
+async function prepareProducer(config, own, ownProfiles, ports) {
+  const before = hostedConfig(config)
+    .before.filter((name) => name !== own)
+    .map((name) => config.checks.find((check) => check.name === name));
+  for (const profile of new Set([...before.map((check) => check.profile), ...ownProfiles])) {
+    ports.log(`[gate] sandbox ${profile}: ${await ports.proveIsolation(profile)}`);
+  }
+  return before.every((check) => checkPasses(check, ports));
+}
+
+/**
+ * precondition:  `files` are distinct production files; `sizeOf(file)` its
+ *                size in bytes; `maxLanes` at least 1.
+ * postcondition: the lanes, numbered from 1, each { lane, files } with its
+ *                files in code-unit order. No files: one lane with none, so
+ *                one lane always runs. Otherwise min(files, maxLanes) lanes,
+ *                none empty: one file per lane up to the bound, since lanes
+ *                run at the same time and each file is mutated whole; past
+ *                it, the largest file first goes to the lane with the fewest
+ *                bytes, the lower number on a tie. The size stands for the
+ *                work: the plan only needs it to order. The same files and
+ *                sizes always give the same plan, whatever order they come
+ *                in.
+ */
+export function planLanes(files, sizeOf, maxLanes) {
+  if (files.length === 0) return [{ lane: 1, files: [] }];
+  const lanes = Array.from({ length: Math.min(files.length, maxLanes) }, (_, index) => ({ lane: index + 1, files: [], bytes: 0 }));
+  const largestFirst = [...files]
+    .sort()
+    .map((file) => ({ file, bytes: sizeOf(file) }))
+    .sort((a, b) => b.bytes - a.bytes);
+  for (const { file, bytes } of largestFirst) {
+    const lightest = lanes.reduce((best, lane) => (lane.bytes < best.bytes ? lane : best));
+    lightest.files.push(file);
+    lightest.bytes += bytes;
+  }
+  return lanes.map(({ lane, files: slice }) => ({ lane, files: slice.sort() }));
+}
+
+/** The lanes of the commit that is judged (planLanes of its changed production files). */
+function mutationPlan(config, ports) {
+  return planLanes(changedProduction(config, ports), ports.sizeOf, hostedConfig(config).maxLanes);
+}
+
+/** The plan as the plan job announces it and the judge compares it, text for text. */
+function planText(config, plan) {
+  return JSON.stringify({ checks: config.checks.map((check) => check.name), lanes: plan.map(({ lane }) => lane) });
+}
+
+const checkName = (name) => `gate-check-${name}`;
+const laneName = (lane) => `gate-lane-${lane}`;
+const checkReceipt = (name, head, base) => `${JSON.stringify({ check: name, head, base })}\n`;
+const laneManifest = ({ lane, files }, head, base) => `${JSON.stringify({ lane, head, base, files })}\n`;
+
+/**
+ * The plan job. ports: changedFiles(base), sizeOf(file).
+ * postcondition: the text { checks, lanes } the matrices start from; a
+ *                Refusal on a configuration with no hosted lanes, or on a
+ *                file name the mutation tool would misread.
+ */
+export function hostedPlan(config, ports) {
+  return planText(config, mutationPlan(config, ports));
+}
+
+/**
+ * The job of one check. ports: those of runGate it uses, and head, base,
+ * writeProducer(name, files).
+ * postcondition: 0 when the checks of `hosted.before`, then the check `name`
+ *                of the configuration, passed in their sandboxes, after each
+ *                sandbox was proved, and its receipt
+ *                (check, head, base) is written; 1 when it failed. A Refusal
+ *                for a name the configuration does not hold, or work that is
+ *                not committed.
+ */
+export async function runCheck(config, name, ports) {
+  const check = config.checks.find((one) => one.name === name);
+  if (check === undefined) throw new Refusal(`delivery-gate.json has no check named ${name}`);
+  hostedConfig(config);
+  refuseUncommitted(ports);
+  ports.prepare();
+  try {
+    if (!(await prepareProducer(config, name, [check.profile], ports))) return 1;
+    if (!checkPasses(check, ports)) return 1;
+    ports.writeProducer(checkName(name), { [MANIFEST]: checkReceipt(name, ports.head, ports.base) });
+    ports.log(`[gate] ${name}: passed`);
+    return 0;
+  } finally {
+    ports.dispose();
+  }
+}
+
+/**
+ * The job of one lane. `number` is the lane as the matrix gives it, text.
+ * ports: those of runGate it uses, and sizeOf, head, base, writeProducer.
+ * postcondition: the lane is one of the plan this gate derives from its own
+ *                checkout (a Refusal otherwise); its manifest (lane, head,
+ *                base, files) is written, with the report of the mutation
+ *                tool run on its files (after the checks of `hosted.before`)
+ *                when it has any, and 0 is returned; 1, with nothing written,
+ *                when a check of `hosted.before` failed or the tool did not
+ *                run to its report. The lane does not judge: the judge does.
+ */
+export async function runLane(config, number, ports) {
+  refuseUncommitted(ports);
+  const plan = mutationPlan(config, ports);
+  const lane = plan.find((one) => String(one.lane) === number);
+  if (lane === undefined) {
+    throw new Refusal(`lane ${number} is not in the plan of this checkout (${planText(config, plan)})`);
+  }
+  const manifest = laneManifest(lane, ports.head, ports.base);
+  if (lane.files.length === 0) {
+    ports.log(NO_PRODUCTION_LINE);
+    ports.writeProducer(laneName(lane.lane), { [MANIFEST]: manifest });
+    return 0;
+  }
+  ports.prepare();
+  try {
+    if (!(await prepareProducer(config, null, [config.mutation.profile], ports))) return 1;
+    const report = runMutation(config, lane.files, `lane ${lane.lane}`, ports);
+    if (report === null) return 1;
+    ports.writeProducer(laneName(lane.lane), { [MANIFEST]: manifest, [REPORT]: JSON.stringify(report) });
+    ports.log(`[gate] lane ${lane.lane}: the report of ${lane.files.join(", ")} is written`);
+    return 0;
+  } finally {
+    ports.dispose();
+  }
+}
+
+/** The names of a list, or "none". */
+const named = (names) => (names.length > 0 ? names.join(", ") : "none");
+
+/**
+ * The judge. `announced` is the plan the plan job announced, text.
+ * ports: changedFiles, sizeOf, fileDiff, readSource (the committed files),
+ * head, base, producers() (the names of the receipts collected),
+ * readProducer(name, file) (its text, or null), log.
+ * postcondition: a Refusal, before any judgment, when `announced` is not the
+ *                plan this gate derives from its own checkout, text for text;
+ *                when a receipt of a check or a lane of that plan is missing
+ *                or one is outside it; when a receipt is not, byte for byte,
+ *                the one of its part of the plan for this head and base; when
+ *                a lane with no file has a report, or one with files has no
+ *                readable report or one that names a file outside its slice.
+ *                Then the merged reports are judged as runGate judges its
+ *                one: 0 when every mutant on a changed line is detected and
+ *                no file turns mutation off; 1 otherwise.
+ */
+export function collectHosted(config, announced, ports) {
+  const { log, head, base } = ports;
+  const plan = mutationPlan(config, ports);
+  const derived = planText(config, plan);
+  if (announced !== derived) {
+    throw new Refusal(`the plan the plan job announced (${announced}) is not the plan of this checkout (${derived})`);
+  }
+  const expected = [...config.checks.map((check) => checkName(check.name)), ...plan.map(({ lane }) => laneName(lane))];
+  const found = ports.producers();
+  const missing = expected.filter((name) => !found.includes(name));
+  const outside = found.filter((name) => !expected.includes(name));
+  if (missing.length > 0 || outside.length > 0) {
+    throw new Refusal(`the receipts are not those of the plan: missing ${named(missing)}; outside the plan ${named(outside)}`);
+  }
+  for (const { name } of config.checks) {
+    if (ports.readProducer(checkName(name), MANIFEST) !== checkReceipt(name, head, base)) {
+      throw new Refusal(`the receipt of the check ${name} is not the one of this head and base`);
+    }
+  }
+  const merged = {};
+  for (const lane of plan) {
+    const where = laneName(lane.lane);
+    if (ports.readProducer(where, MANIFEST) !== laneManifest(lane, head, base)) {
+      throw new Refusal(`lane ${lane.lane} ran another slice, head or base than the plan of this checkout`);
+    }
+    const text = ports.readProducer(where, REPORT);
+    if (lane.files.length === 0) {
+      if (text !== null) throw new Refusal(`lane ${lane.lane} has a report and no file to mutate`);
+      continue;
+    }
+    const reported = reportedFiles(text, lane.lane);
+    if (reported === undefined) throw new Refusal(`lane ${lane.lane} has no readable mutation report`);
+    const strays = Object.keys(reported).filter((file) => !lane.files.includes(file));
+    if (strays.length > 0) throw new Refusal(`lane ${lane.lane} reports files outside its slice: ${strays.join(", ")}`);
+    Object.assign(merged, reported);
+  }
+  log(`[gate] collected ${config.checks.length} check(s) and ${plan.length} lane(s), each bound to head ${head}, base ${base} and this plan`);
+  const files = plan.flatMap((lane) => lane.files);
+  if (files.length === 0) {
+    log(NO_PRODUCTION_LINE);
+  } else {
+    if (turnsMutationOff(files, ports)) return 1;
+    if (judgeReport(config, files, { files: merged }, ports) === null) return 1;
+  }
+  log(`[gate] passed: ${head}`);
+  return 0;
+}
+
+/**
+ * The `files` of the text of lane `lane`'s mutation report when it is an
+ * object; else undefined (no text, no such object). A Refusal of its own
+ * when the text is not JSON.
+ */
+function reportedFiles(text, lane) {
+  let report;
+  try {
+    report = JSON.parse(text);
+  } catch {
+    throw new Refusal(`lane ${lane} has a mutation report that is not JSON`);
+  }
+  const files = report?.files;
+  return files !== null && typeof files === "object" && !Array.isArray(files) ? files : undefined;
+}
+
+// ─── What a head may not change of what judges it ───────────────────────────
+
+/**
+ * postcondition: the entries of `name` in a pnpm lockfile (v9): each key of a
+ *                top-level section (`packages:`, `snapshots:`) that is
+ *                `name@…` or `'name@…`, with the lines indented below it, in
+ *                order; a blank line ends an entry. "" when there is none.
+ */
+export function lockEntries(lock, name) {
+  const out = [];
+  let inside = false;
+  for (const line of lock.split("\n")) {
+    if (!line.startsWith("    ")) {
+      const key = line.slice(2);
+      inside = line.startsWith("  ") && (key.startsWith(`${name}@`) || key.startsWith(`'${name}@`));
+    }
+    if (inside) out.push(line);
+  }
+  return out.join("\n");
+}
+
+/**
+ * postcondition: the names of `onlyBuiltDependencies` in the text of a
+ *                pnpm-workspace.yaml, in order: the items of the block list
+ *                under that top-level key, each `- name`, quoted or not, with
+ *                a comment after it or not. [] when there is none.
+ */
+export function onlyBuiltDependencies(workspace) {
+  const names = [];
+  let inside = false;
+  for (const line of workspace.split("\n")) {
+    if (!/^\s/.test(line)) inside = /^onlyBuiltDependencies:\s*$/.test(line);
+    const item = inside ? /^\s+-\s+(['"]?)([^'"\s#]+)\1\s*(?:#.*)?$/.exec(line) : null;
+    if (item) names.push(item[2]);
+  }
+  return names;
+}
+
+/** null when the text of a delivery-gate.json has a `hosted` object; else why not, in words. */
+function hostedLoss(text) {
+  let hosted;
+  try {
+    hosted = JSON.parse(text)?.hosted;
+  } catch {
+    return "its delivery-gate.json is missing or not JSON";
+  }
+  return hosted !== null && typeof hosted === "object" && !Array.isArray(hosted) ? null : "it removes the hosted lanes of delivery-gate.json";
+}
+
+/**
+ * The fields of a root package.json that steer pnpm itself, as text: the
+ * version it runs (`packageManager`: pnpm 10 downloads and runs the one it
+ * names, outside the sandbox, reproduced 2026-12-01 with pnpm@9.15.0) and its
+ * settings (`pnpm`). null when the text is not a JSON object.
+ */
+function installFields(text) {
+  try {
+    const { packageManager, pnpm } = JSON.parse(text);
+    return JSON.stringify([packageManager, pnpm]);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * precondition:  `base` and `head` are { config, lock, workspace, manifest }:
+ *                the texts of delivery-gate.json, pnpm-lock.yaml,
+ *                pnpm-workspace.yaml and package.json at the base and at the
+ *                commit that is judged ("" when the file is not there).
+ * postcondition: why the head may not be judged by this gate, in words; none
+ *                when it may. The install of a job runs outside the sandbox,
+ *                with no script (`--ignore-scripts`), and the one build it
+ *                needs runs inside it; a head may not change what that build
+ *                is (the lockfile entries of the dependencies the base lets
+ *                build, and that list itself), nor take its hosted lanes from
+ *                the gate of the next pull request (.github/gate/judge.sh lets
+ *                a commit's own gate run where its first parent has none),
+ *                nor what steers pnpm (`packageManager`, `pnpm` of
+ *                package.json). Such a change is merged by hand by the owner.
+ */
+export function headRefusals(base, head) {
+  const reasons = [];
+  const lost = hostedLoss(head.config);
+  if (hostedLoss(base.config) === null && lost !== null) reasons.push(lost);
+  const built = onlyBuiltDependencies(base.workspace);
+  if (JSON.stringify(onlyBuiltDependencies(head.workspace)) !== JSON.stringify(built)) {
+    reasons.push("it changes onlyBuiltDependencies of pnpm-workspace.yaml");
+  }
+  const moved = built.filter((name) => lockEntries(head.lock, name) !== lockEntries(base.lock, name));
+  if (moved.length > 0) reasons.push(`it changes the lockfile entries of ${moved.join(", ")}, whose build runs`);
+  const steering = installFields(base.manifest);
+  const steered = installFields(head.manifest);
+  if (steering !== null && steered === null) reasons.push("its package.json is missing or not JSON");
+  else if (steered !== steering) reasons.push("it changes the packageManager or pnpm field of package.json, which steer the install");
+  return reasons;
 }

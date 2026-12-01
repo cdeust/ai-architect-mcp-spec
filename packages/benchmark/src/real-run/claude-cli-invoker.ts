@@ -16,34 +16,55 @@ export function claudeArgs(settings: Settings): string[] {
   return [...args, "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--setting-sources", ""];
 }
 
-function groupKiller(child: ChildProcessWithoutNullStreams, row: Row) {
-  let killed = false;
-  return () => {
-    if (killed || child.pid === undefined) return;
-    killed = true;
+/**
+ * The stop of a call's process group, once. postcondition: true when nothing of
+ * the group can outlive the call: SIGKILL was delivered to it (it cannot be
+ * caught or ignored, so the leader's `exit` follows), or no member was left
+ * (ESRCH); false when the signal could not be delivered (EPERM, for instance),
+ * noted in the row as a stop that was not confirmed. Later calls return the
+ * first answer.
+ */
+export function groupKiller(child: ChildProcessWithoutNullStreams, row: Row) {
+  let stopped: boolean | undefined;
+  return (): boolean => {
+    if (stopped !== undefined) return stopped;
+    if (child.pid === undefined) return (stopped = true);
     try {
       // The leader can be reaped before inherited pipes close. Probe for surviving
       // group members before signalling. PID reuse cannot be excluded, but for
       // a complete result we signal immediately after leader exit, leaving a negligible window.
       if (child.exitCode !== null || child.signalCode !== null) process.kill(-child.pid, 0);
       process.kill(-child.pid, "SIGKILL");
+      stopped = true;
     } catch (error) {
-      if ((error as NodeJS.ErrnoException).code !== "ESRCH") {
-        (row.notes ??= []).push(`Process group cleanup failed: ${String(error)}`);
-      }
+      stopped = (error as NodeJS.ErrnoException).code === "ESRCH";
+      if (!stopped) (row.notes ??= []).push(`Process stop not confirmed: ${String(error)}`);
     }
+    return stopped;
   };
 }
 
-type TrackCall = (row: Row, kill: () => void, cleanup: () => void) => void;
+type TrackCall = (row: Row, kill: () => boolean, cleanup: () => void) => void;
 
-export function collectOutput(child: ChildProcessWithoutNullStreams, timeoutMs: number, kill: () => void) {
+/**
+ * The output of one call. `kill` stops the process group and says whether
+ * nothing of it can outlive the call (groupKiller). At the deadline the group
+ * is stopped; the call then settles on the leader's `exit`, or at once when the
+ * stop was not confirmed, with an error that says so: no other bound and no
+ * timer, since a SIGKILL that was delivered always ends in an `exit`.
+ */
+export function collectOutput(child: ChildProcessWithoutNullStreams, timeoutMs: number, kill: () => boolean) {
   return new Promise<ReturnType<typeof readResult>>((resolve, reject) => {
     let stdout = "";
     let stderr = "";
     let failure: string | undefined;
     let settled = false;
     let exited = false;
+    // Set when the call ran out of time: the group is signalled at once, and the
+    // call settles when the leader has exited, so a caller never sees a timed-out
+    // call whose process is still there (real-run-timeout.test.ts read the leader
+    // alive right after the call had returned).
+    let timedOut: Error | undefined;
     function finish(result: ReturnType<typeof readResult> | Error) {
       if (settled) return;
       settled = true;
@@ -53,12 +74,18 @@ export function collectOutput(child: ChildProcessWithoutNullStreams, timeoutMs: 
       else resolve(result);
     }
     function read(final: boolean) {
-      if (settled) return;
+      if (settled || timedOut !== undefined) return;
       const result = settleOutput(stdout, stderr, failure, final);
       if (result) finish(result);
     }
     const timer = setTimeout(() => {
-      finish(new Error([`Claude CLI timed out after ${timeoutMs} ms`, stderr.trim()].filter(Boolean).join(": ")));
+      const error = new Error([`Claude CLI timed out after ${timeoutMs} ms`, stderr.trim()].filter(Boolean).join(": "));
+      if (exited) {
+        finish(error);
+        return;
+      }
+      timedOut = error;
+      if (!kill()) finish(new Error(`${error.message}; process stop not confirmed`));
     }, timeoutMs);
     child.stdout.setEncoding("utf8").on("data", chunk => {
       stdout += chunk;
@@ -73,6 +100,10 @@ export function collectOutput(child: ChildProcessWithoutNullStreams, timeoutMs: 
     });
     child.once("exit", (code, signal) => {
       exited = true;
+      if (timedOut !== undefined) {
+        finish(timedOut);
+        return;
+      }
       if (code !== 0) failure = [`Claude CLI exited with ${signal ?? code}`, failure].filter(Boolean).join(": ");
       read(false);
     });

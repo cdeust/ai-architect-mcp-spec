@@ -3,8 +3,12 @@ name: Pipeline post-merge tests
 
 # The single CI of docs/superpowers/specs/2026-10-22-single-ci-design.md:
 # contract, unit, regression, e2e, environment, install, merge on a
-# pull request; five tests then tag on main or a resolved merge SHA. Rendered by
-# zetetic-team-subagents `scripts/setup.sh render-ci`: edit the template.
+# pull request; five tests then tag on main or a resolved merge SHA. Rendered at first by
+# zetetic-team-subagents `scripts/setup.sh render-ci`; diverged since (#214 took Cortex's
+# workflows, #402 and #410 edited them here), and on 2026-11-30 `git diff` against
+# templates/ci/pipeline.yml of that repository (0e44d63) was 1073 lines for pipeline.yml.
+# No template is its source any more: edit this file. Owner decision 2026-11-30: the
+# merge decision follows architect-os (gate.yml, CONTRIBUTING.md "Continuous integration").
 
 on:
   workflow_call:
@@ -57,7 +61,7 @@ jobs:
         run: |
           python3 - <<'PY'
           #!/usr/bin/env python3
-          """Resolve a completed PR Pipeline to its protected merge commit.
+          """Resolve a completed PR gate to its protected merge commit.
 
           The PR's required merge job validates eligibility. This workflow_run merges
           synchronously after that check completes, without polling or rule bypass.
@@ -149,15 +153,15 @@ jobs:
               require(run.get("event") == "pull_request", "source event is not pull_request")
               require(
                   run.get("status") == "completed" and run.get("conclusion") == "success",
-                  "source Pipeline did not complete successfully",
+                  "source gate did not complete successfully",
               )
               require(
                   run.get("head_repository", {}).get("full_name") == repository,
                   "source head repository differs",
               )
               require(
-                  run.get("path") == ".github/workflows/pipeline.yml"
-                  and run.get("name") == "Pipeline",
+                  run.get("path") == ".github/workflows/gate.yml"
+                  and run.get("name") == "gate",
                   "source workflow differs",
               )
               require(
@@ -172,38 +176,16 @@ jobs:
               full_sha(run.get("head_sha"))
 
 
-          # source: the matrix of the environment and install jobs of pipeline.yml.
-          RUNNERS = ("ubuntu-latest", "macos-latest", "windows-latest")
+          # The required checks of main (docs/design/ruleset-main.json), the two jobs of
+          # .github/workflows/gate.yml, as architect-os's resolver requires its own.
+          REQUIRED_JOBS = ("gate-linux", "gate-macos")
 
 
           def _validate_jobs(jobs):
-              # Owner rule 2026-10-29: the required jobs are the tests and their
-              # aggregate `merge`; the Claude verdict is read by
+              # Owner decision 2026-11-30: Spec's CI mirrors architect-os. The required
+              # jobs are the two gate jobs; the Claude verdict is read by
               # _review_approves. Overall success alone accepts skipped jobs.
-              # ADR-1133: environment and install ran on the three systems, or both on
-              # Linux alone. True is returned for Linux alone: resolve() then requires a
-              # documentation-only pull request.
-              required = ["contract", "unit", "regression", "e2e", "merge"]
-              shapes = set()
-              for category in ("environment", "install"):
-                  full = {f"{category} ({runner})" for runner in RUNNERS}
-                  linux = {f"{category} ({RUNNERS[0]})"}
-                  actual = [
-                      job.get("name", "")
-                      for job in jobs
-                      if job.get("name", "").startswith(category + " (")
-                  ]
-                  require(
-                      len(actual) == len(set(actual)) and set(actual) in (full, linux),
-                      f"source merge gate requires the exact {category} matrix",
-                  )
-                  shapes.add(len(actual))
-                  required.extend(sorted(actual))
-              require(
-                  len(shapes) == 1,
-                  "source merge gate requires the same environment and install matrices",
-              )
-              for name in required:
+              for name in REQUIRED_JOBS:
                   matching = [job for job in jobs if job.get("name") == name]
                   require(
                       len(matching) == 1, f"source merge gate requires exactly one {name} job"
@@ -214,7 +196,6 @@ jobs:
                       job.get("status") == "completed" and allowed,
                       f"source merge gate requires completed {name}",
                   )
-              return shapes == {1}
 
 
           def _pr_identity(pr, repository, head):
@@ -254,18 +235,28 @@ jobs:
 
           # source: .github/workflows/claude-review.yml, `name: PR Review`.
           REVIEW_WORKFLOW_NAME = "PR Review"
+          # source: .github/workflows/pipeline.yml, `name: Pipeline`. Until the ruleset of
+          # docs/design/ruleset-main.json is applied, main's branch protection still
+          # requires the Pipeline's `merge` check: a merge PUT made before it completes is
+          # refused (HTTP 405) and held, and the Pipeline's completion wakes the resolver
+          # again. Once the ruleset is live this trigger only wakes it once more.
+          PIPELINE_WORKFLOW_NAME = "Pipeline"
+          WAKERS = {
+              REVIEW_WORKFLOW_NAME: ".github/workflows/claude-review.yml",
+              PIPELINE_WORKFLOW_NAME: ".github/workflows/pipeline.yml",
+          }
 
 
           def _pipeline_of_review(review, repository, api):
-              """The successful Pipeline run of the head a completed review ran on.
+              """The successful gate run of the head a completed review (or Pipeline) ran on.
 
-              The review and the Pipeline finish in either order (ADR-1127). When the
+              The review and the gate finish in either order (ADR-1127). When the
               review ends last, its completion wakes the resolver, which then needs the
-              Pipeline run of the same head: the newest one that succeeded. Without one
-              the merge is held, and the Pipeline's own completion will wake the resolver.
+              gate run of the same head: the newest one that succeeded. Without one
+              the merge is held, and the gate's own completion will wake the resolver.
               """
               require(
-                  review.get("path") == ".github/workflows/claude-review.yml"
+                  review.get("path") == WAKERS.get(review.get("name"))
                   and review.get("event") == "pull_request"
                   and review.get("status") == "completed"
                   and review.get("conclusion") == "success",
@@ -276,7 +267,7 @@ jobs:
                   "source head repository differs",
               )
               head = full_sha(review.get("head_sha"))
-              path = f"/repos/{repository}/actions/workflows/pipeline.yml/runs"
+              path = f"/repos/{repository}/actions/workflows/gate.yml/runs"
               runs = [
                   run
                   for run in api.records(
@@ -285,7 +276,7 @@ jobs:
                   )
                   if run.get("head_sha") == head and type(run.get("id")) is int
               ]
-              require(runs, "merge held: Pipeline has not succeeded on this head")
+              require(runs, "merge held: gate has not succeeded on this head")
               return max(runs, key=lambda run: run["id"])
 
 
@@ -301,7 +292,7 @@ jobs:
               source = event.get("workflow_run")
               require(isinstance(source, dict), "missing workflow_run")
               prefix = f"/repos/{repository}"
-              woken_by_review = source.get("name") == REVIEW_WORKFLOW_NAME
+              woken_by_review = source.get("name") in WAKERS
               if woken_by_review:
                   source = _pipeline_of_review(source, repository, api)
               _validate_run(source, repository)
@@ -319,7 +310,7 @@ jobs:
               jobs = _effective_jobs(
                   api.records(f"{prefix}/actions/runs/{run['id']}/jobs?filter=all", "jobs"), run
               )
-              run["reduced_matrix"] = _validate_jobs(jobs)
+              _validate_jobs(jobs)
               return run
 
 
@@ -406,20 +397,46 @@ jobs:
               ]
               reviewed = [run for run in runs if _ran_the_review(run, prefix, api)]
               require(reviewed, "merge held: no Claude review ran on this head")
-              links = [f"/actions/runs/{run['id']}" for run in reviewed]
+              ids = {str(run["id"]) for run in reviewed}
               verdicts = []
               for comment in api.records(f"{prefix}/issues/{number}/comments"):
                   user = comment.get("user") or {}
                   body = comment.get("body") or ""
                   if user.get("login") != "claude[bot]" or user.get("type") != "Bot":
                       continue
-                  if not any(re.search(re.escape(link) + r"(?!\d)", body) for link in links):
-                      continue
-                  found = re.findall(r"^Verdict: (approve|block)\s*$", body, re.M)
-                  if found:
-                      verdicts.append((comment["updated_at"], found[-1]))
+                  verdict = _final_verdict(body, repository, ids)
+                  if verdict is not None:
+                      verdicts.append((comment["updated_at"], verdict))
               require(verdicts, "merge held: Claude has not posted a verdict on this head")
               require(max(verdicts)[1] == "approve", "merge held: Claude review verdict is block")
+
+
+          def _final_verdict(body, repository, ids):
+              """The verdict of a review comment, or None.
+
+              claude-review.yml's prompt ends the tracking comment with exactly two
+              lines: the link of its own run, `[View job run](https://github.com/
+              <repository>/actions/runs/<id>)`, then `Verdict: approve` or `Verdict:
+              block` (as architect-os's prompt prescribes). Only that form counts: the
+              link names this repository and a review run of this head, its id not
+              followed by another digit, and no line before the last holds `Verdict:`
+              anywhere (a quoted `> Verdict: block` included).
+              """
+              lines = [line.rstrip() for line in body.rstrip().splitlines()]
+              if len(lines) < 2:
+                  return None
+              link = re.fullmatch(
+                  r"\[View job run\]\(https://github\.com/"
+                  + re.escape(repository)
+                  + r"/actions/runs/([0-9]+)\)",
+                  lines[-2],
+              )
+              verdict = re.fullmatch(r"Verdict: (approve|block)", lines[-1])
+              if link is None or verdict is None or link.group(1) not in ids:
+                  return None
+              if any("Verdict:" in line for line in lines[:-1]):
+                  return None
+              return verdict.group(1)
 
 
           # The ci.json key that names the files a low-risk dependency update may touch
@@ -461,7 +478,7 @@ jobs:
               require(
                   isinstance(names, list)
                   and all(isinstance(name, str) and name and "/" not in name for name in names),
-                  f"ci.json: {LOW_RISK_KEY}: must be a list of file names",
+                  f"ci.json: {LOW_RISK_KEY}: must be a list of file names of the root",
               )
               return frozenset(names)
 
@@ -509,375 +526,62 @@ jobs:
               updates = _declared_updates(commits[0])
               if updates is None or not set(updates) <= LOW_RISK_UPDATES:
                   return False
-              files = set()
-              for row in api.records(path + "/files"):
-                  # A rename counts under both of its names.
-                  files |= {row.get("filename"), row.get("previous_filename")} - {None}
+              files = _pr_files(pr, repository, api)
               # A workflow or action directory never holds a dependency manifest.
               if any(name.startswith(".github/") for name in files):
                   return False
-              # By file name: a workspace carries one manifest per package.
-              names = {name.rsplit("/", 1)[-1] for name in files}
-              return bool(files) and names <= allowed
+              # By whole path from the root, as architect-os (LOW_RISK_FILES): the
+              # manifest of a workspace package is not the root's, and an update that
+              # touches one is reviewed.
+              return bool(files) and files <= allowed
 
 
-          # The ci.json key that names the documentation paths (ADR-1133).
-          # source: the contract step's validator below, DOCS_KEY.
-          DOCS_KEY = "docs_paths"
-          # source: https://docs.github.com/en/rest/pulls/pulls#list-pull-requests-files
-          FILES_LISTED_AT_MOST = 3000
 
-          def documentation_only(paths, docs):
-              """True when ``paths`` is not empty and each lies under an entry of ``docs``
-              (an entry ending in "/" is a directory, any other names one file) and has a
-              name Windows can hold: one it cannot would fail only there, after the merge.
-              source: https://learn.microsoft.com/en-us/windows/win32/fileio/naming-a-file"""
-              devices = {"CON", "PRN", "AUX", "NUL"}
-              devices |= {f"{port}{digit}" for port in ("COM", "LPT") for digit in "123456789"}
-
-              def portable(part):
-                  return (
-                      part == part.rstrip(" .")
-                      and not any(char in '<>:"|?*\\' or ord(char) < 32 for char in part)
-                      and part.split(".")[0].upper() not in devices
-                  )
-
-              return bool(paths) and all(
-                  all(portable(part) for part in path.split("/"))
-                  and any(path.startswith(entry) if entry.endswith("/") else path == entry for entry in docs)
-                  for path in paths
-              )
+          # source: GitHub REST "List pull requests files": "Responses include a maximum of
+          # 3000 files."
+          PR_FILES_LISTED_AT_MOST = 3000
 
 
-          def _docs_paths(repository, api):
-              """The paths ci.json lists under `docs_paths` on the default branch, which no
-              pull request can change before it is merged. A missing key is an empty
-              list: no pull request is documentation only."""
-              document = api.request("GET", f"/repos/{repository}/contents/ci.json")
-              require(
-                  isinstance(document, dict) and document.get("encoding") == "base64",
-                  "ci.json: not a file on the default branch",
-              )
-              try:
-                  data = json.loads(base64.b64decode(document.get("content") or ""))
-              except ValueError as exc:
-                  raise PostMergeError("ci.json: not valid JSON") from exc
-              paths = data.get(DOCS_KEY, []) if isinstance(data, dict) else None
-              require(
-                  isinstance(paths, list)
-                  and all(
-                      isinstance(path, str)
-                      and path
-                      and path != "ci.json"
-                      and not path.startswith(("/", "."))
-                      and ".." not in path.split("/")
-                      for path in paths
-                  ),
-                  f"ci.json: {DOCS_KEY}: must be a list of paths inside the repository",
-              )
-              return paths
+          def _pr_files(pr, repository, api):
+              """The paths a PR touches; a rename counts under both of its names.
 
-
-          def _documentation_only(pr, repository, api):
-              """True when every path the pull request touches lies under ci.json's
-              `docs_paths` (ADR-1133). A rename counts under both of its names."""
-              paths = []
+              Held when the listing may be partial: GitHub lists 3000 files at most, and
+              a file beyond them (a gate workflow) would go unseen. The listing must hold
+              exactly the PR's `changed_files`, fewer than that bound.
+              """
+              files = set()
+              rows = 0
               for row in api.records(f"/repos/{repository}/pulls/{pr['number']}/files"):
-                  names = [row.get("filename"), row.get("previous_filename")]
-                  if not names[0] or not all(isinstance(name, (str, type(None))) for name in names):
-                      return False
-                  paths += [name for name in names if name]
-              return len(paths) < FILES_LISTED_AT_MOST and documentation_only(
-                  paths, _docs_paths(repository, api)
-              )
-
-
-          # render-ci: native-verdict begin
-          """Read native Codex code review state from complete GitHub GraphQL pages.
-
-          Connector identity and summary schema:
-          https://github.com/cdeust/ai-architect-mcp-spec/pull/391#issuecomment-7078116054
-          """
-
-          import json
-
-          BOT = {"login": "chatgpt-codex-connector", "__typename": "Bot", "id": "BOT_kgDOC98s_g"}
-          SUMMARY = "<!-- codex-pull-request-review-summary -->"
-          PREFIX = "<!-- codex-review-state:v1 "
-          QUERY = """query($owner:String!, $repo:String!, $pr:Int!, $endCursor:String) {
-            repository(owner:$owner, name:$repo) {
-              pullRequest(number:$pr) {
-                headRefOid state isDraft
-                comments(first:100, after:$endCursor) {
-                  pageInfo { hasNextPage endCursor }
-                  nodes { body lastEditedAt author { __typename login ... on Bot { id } }
-                          editor { __typename login ... on Bot { id } } }
-                }
-              }
-            }
-          }"""
-
-
-          def native_comments(page, sha, *, allow_draft_read=False):
-              if page.get("errors"):
-                  raise ValueError("Unable to authenticate GitHub review")
-              pull = page["data"]["repository"]["pullRequest"]
-              if pull["headRefOid"] != sha or pull["state"] != "OPEN":
-                  raise ValueError("PR closed or head changed")
-              if type(pull["isDraft"]) is not bool or (pull["isDraft"] and not allow_draft_read):
-                  raise ValueError("PR is a draft or draft state is unverified")
-              return pull["comments"]
-
-
-          def state(pages, sha, *, allow_draft_read=False):
-              """Return the authenticated exact-head verdict and whether CI requested it."""
-              states = []
-              requested = False
-              more = True
-              marker = f"@codex review\n\n<!-- ci-codex-review {sha} -->"
-              for page in pages:
-                  if not more:
-                      raise ValueError("Unexpected native review page")
-                  comments = native_comments(page, sha, allow_draft_read=allow_draft_read)
-                  more = comments["pageInfo"]["hasNextPage"]
-                  if type(more) is not bool:
-                      raise ValueError("Invalid native review pagination")
-                  for row in comments["nodes"]:
-                      author, body = row["author"], row["body"]
-                      if author and author["__typename"] == "Bot" and author["login"] == "github-actions" and body == marker:
-                          requested = True
-                      if author != BOT or not body.startswith(SUMMARY + "\n"):
-                          continue
-                      expected_editor = None if row["lastEditedAt"] is None else BOT
-                      if row["editor"] != expected_editor:
-                          raise ValueError("Unverified editor of native Codex summary")
-                      line = body.split("\n", 2)[1]
-                      if not line.startswith(PREFIX) or not line.endswith(" -->"):
-                          raise ValueError("Native Codex review schema changed")
-                      review = json.loads(line[len(PREFIX):-4])["code_review"]
-                      if review is None or review["commit_sha"] != sha:
-                          continue
-                      status = review["status"]
-                      if status == "completed":
-                          flags = review.get("has_any_findings"), review.get("has_unresolved_findings")
-                          if any(type(flag) is not bool for flag in flags) or flags == (False, True):
-                              raise ValueError("Invalid Codex findings")
-                          status = "block" if flags[1] else "approve"
-                      elif status not in {"running", "queued"}:
-                          raise ValueError("Codex did not complete a code review")
-                      states.append(status)
-              if more:
-                  raise ValueError("Incomplete native review pagination")
-              if len(states) > 1:
-                  raise ValueError("Ambiguous Codex review summaries")
-              return (states[0] if states else None), requested
-
-
-          def _native_pages(number, head, repository, api):
-              owner, name = repository.split("/")
-              variables = {"owner": owner, "repo": name, "pr": number}
-              seen = set()
-              while True:
-                  page = api.request("POST", "/graphql", {"query": QUERY, "variables": variables})
-                  yield page
-                  info = native_comments(page, head)["pageInfo"]
-                  if info["hasNextPage"] is False:
-                      return
-                  cursor = info["endCursor"]
-                  if not isinstance(cursor, str) or not cursor or cursor in seen:
-                      raise ValueError("Invalid native review cursor")
-                  seen.add(cursor)
-                  variables = {**variables, "endCursor": cursor}
-
-
-          def _attempt_jobs(run, attempt, repository, api):
-              path = f"/repos/{repository}/actions/runs/{run['id']}/attempts/{attempt}/jobs"
-              jobs = list(api.records(path, "jobs"))
-              require(all(job.get("run_attempt") == attempt for job in jobs), "job attempt differs")
-              return _effective_jobs(jobs, run)
-
-
-          def _route_provider(repository, api, run, attempt, jobs):
-              markers = [
-                  (step, re.fullmatch(r"Subscription decision run ([1-9][0-9]*)", step.get("name") or ""))
-                  for job in jobs if job["name"] == "Claude review budget" and _succeeded(job)
-                  for step in job.get("steps") or []
-                  if (step.get("name") or "").startswith("Subscription decision run ")
-              ]
-              if len(markers) != 1:
-                  return None
-              step, match = markers[0]
-              if not match or not _succeeded(step):
-                  return None
-              route_id = int(match[1])
-              prefix = f"/repos/{repository}/actions"
-              route = api.request("GET", f"{prefix}/runs/{route_id}")
-              if not (
-                  type(route.get("id")) is int and route["id"] == route_id
-                  and route.get("path") == ".github/workflows/review-subscription.yml"
-                  and route.get("event") == "workflow_run" and route.get("head_branch") == "main"
-                  and (route.get("head_repository") or {}).get("full_name") == repository
-                  and (route.get("repository") or {}).get("full_name") == repository
-                  and route.get("display_title") == f"Route PR Review {run['id']} attempt {attempt}"
-                  and type(route.get("run_attempt")) is int and route["run_attempt"] == 1
-                  and _succeeded(route)
-              ):
-                  return None
-              full_sha(route.get("head_sha"))
-              providers = {"Select Claude": "claude", "Request Codex": "codex", "Reuse Codex": "codex"}
-              selected = [
-                  providers[step["name"]] for job in _attempt_jobs(route, route["run_attempt"], repository, api)
-                  if job["name"] == "select" and _succeeded(job)
-                  for step in job.get("steps") or [] if step.get("name") in providers and _succeeded(step)
-              ]
-              return selected[0] if len(selected) == 1 else None
-
-
-          def _succeeded(record):
-              return record.get("status") == "completed" and record.get("conclusion") == "success"
-
-
-          def _review_runs(number, head, repository, api):
-              prefix = f"/repos/{repository}/actions"
-              review_path = ".github/workflows/claude-review.yml"
-              runs = [
-                  run for run in api.records(
-                      f"{prefix}/workflows/claude-review.yml/runs?head_sha={head}&event=pull_request",
-                      "workflow_runs",
-                  )
-                  if run.get("path") == review_path and run.get("event") == "pull_request"
-                  and run.get("head_sha") == head
-                  and (run.get("head_repository") or {}).get("full_name") == repository
-                  and (run.get("repository") or {}).get("full_name") == repository
-                  and [pr.get("number") for pr in run.get("pull_requests") or []] == [number]
-                  and type(run.get("id")) is int and run["id"] > 0
-              ]
-              return sorted(runs, key=lambda run: run["id"])
-
-
-          def _provider_admissions(runs, repository, api):
-              admissions = []
-              for run in runs:
-                  attempt = run.get("run_attempt")
-                  require(type(attempt) is int and attempt > 0, "invalid review run attempt")
-                  for candidate in range(1, attempt + 1):
-                      jobs = _attempt_jobs(run, candidate, repository, api)
-                      provider = _route_provider(repository, api, run, candidate, jobs)
-                      if provider:
-                          admissions.append((provider, run, candidate, {job["name"]: job for job in jobs}))
-              latest = runs[-1]
+                  rows += 1
+                  files |= {row.get("filename"), row.get("previous_filename")} - {None}
               require(
-                  admissions and admissions[-1][1:3] == (latest, latest["run_attempt"]),
-                  "merge held: latest review admission is unverified",
+                  rows < PR_FILES_LISTED_AT_MOST and rows == pr.get("changed_files"),
+                  "merge held: GitHub lists the PR's files only in part, and the owner merges it by hand",
               )
-              return admissions
+              return files
 
 
-          REVIEW_JOBS = {
-              "claude": {
-                  "Claude review": ("PR Review",),
-                  "Verify Claude review verdict": ("Verify the verdict for this run",),
-              },
-              "codex": {
-                  "Codex GitHub review": ("PR Review",),
-                  "Verify native Codex review verdict": (
-                      "Read the OpenAI verdict from GitHub again", "Enforce the code review",
-                  ),
-              },
-          }
+          def _hand_merged(files):
+              """The paths of `files` that change what judges a pull request, in order.
 
-
-          def _verified_steps(job, expected_steps):
-              steps = job.get("steps") or []
-              for name in expected_steps:
-                  matches = [step for step in steps if step.get("name") == name]
-                  if len(matches) != 1 or not _succeeded(matches[0]):
-                      return False
-              return True
-
-
-          def _verified_job(job, expected_steps):
-              return _succeeded(job) and _verified_steps(job, expected_steps)
-
-
-          def _successful_review_job(provider, run, jobs):
-              return _succeeded(run) and all(
-                  _verified_job(jobs.get(name, {}), steps) for name, steps in REVIEW_JOBS[provider].items()
+              A pull request runs its own gate workflows (.github/workflows/gate*.yml) and
+              its own .github/gate/; pnpm-workspace.yaml says which dependencies build, and
+              an .npmrc (at the root or below) sets how the install lays them out:
+              a green gate of such a pull request is the gate it wrote. Its own
+              claude-review.yml runs its review, with the review's secret. The owner merges
+              it by hand (CONTRIBUTING.md, "Continuous integration").
+              """
+              return sorted(
+                  name
+                  for name in files
+                  if re.fullmatch(r"\.github/workflows/gate[^/]*\.ya?ml", name)
+                  or name.startswith(".github/gate/")
+                  or name == ".github/workflows/claude-review.yml"
+                  or name == "pnpm-workspace.yaml"
+                  or name == ".npmrc"
+                  or name.endswith("/.npmrc")
               )
 
-
-          def _claude_verdicts(number, admissions, repository, api):
-              origin = f"https://github.com/{repository}/actions/runs/"
-              links = {
-                  f"]({origin}{run['id']}/attempts/{attempt})": (run["id"], attempt)
-                  for provider, run, attempt, _ in admissions if provider == "claude"
-              }
-              if not links:
-                  return {}
-              verdicts = {}
-              for comment in api.records(f"/repos/{repository}/issues/{number}/comments"):
-                  user, body = comment.get("user") or {}, comment.get("body") or ""
-                  if user.get("login") != "claude[bot]" or user.get("type") != "Bot":
-                      continue
-                  matched = [identity for link, identity in links.items() if link in body]
-                  found = re.findall(r"^Verdict: (approve|block)\s*$", body, re.M)
-                  if matched and found:
-                      require(len(matched) == 1 and len(found) == 1, "ambiguous Claude verdict evidence")
-                      verdicts.setdefault(matched[0], set()).add(found[0])
-              return verdicts
-
-
-          def _selected_review_approves(number, head, repository, api):
-              runs = _review_runs(number, head, repository, api)
-              require(runs, "merge held: no candidate review run on this PR head")
-              admissions = _provider_admissions(runs, repository, api)
-              provider, run, attempt, jobs = admissions[-1]
-
-              native = None
-              if any(selected == "codex" for selected, _, _, _ in admissions):
-                  native, _ = state(_native_pages(number, head, repository, api), head)
-                  require(native != "block", "merge held: native Codex review verdict is block")
-                  require(native not in ("running", "queued"), "merge held: native Codex verdict is pending")
-              claude = _claude_verdicts(number, admissions, repository, api)
-              require(
-                  not any("block" in verdicts for verdicts in claude.values()),
-                  "merge held: Claude review verdict is block",
-              )
-
-              for previous_provider, previous_run, previous_attempt, previous_jobs in admissions[:-1]:
-                  if previous_provider == "codex" and native is None:
-                      require(
-                          not _verified_steps(
-                              previous_jobs.get("Verify native Codex review verdict", {}),
-                              ("Read the OpenAI verdict from GitHub again",),
-                          ),
-                          "merge held: historical native Codex verdict evidence is missing",
-                      )
-                  if previous_provider == "claude" and (previous_run["id"], previous_attempt) not in claude:
-                      require(
-                          not _verified_steps(
-                              previous_jobs.get("Verify Claude review verdict", {}),
-                              ("Verify the verdict for this run",),
-                          ),
-                          "merge held: historical Claude verdict evidence is missing",
-                      )
-
-              if provider == "codex":
-                  require(native == "approve", "merge held: native Codex verdict is pending")
-                  require(
-                      _successful_review_job(provider, run, jobs),
-                      "merge held: no admitted native Codex review ran on this head",
-                  )
-              else:
-                  require(
-                      _successful_review_job(provider, run, jobs),
-                      "merge held: no admitted Claude review ran on this head",
-                  )
-                  require(
-                      "approve" in claude.get((run["id"], attempt), ()),
-                      "merge held: no verdict from an admitted Claude attempt",
-                  )
-          # render-ci: native-verdict end
 
           def _merge_open_pr(pr, merge_path, head, api, repository):
               require(
@@ -892,15 +596,31 @@ jobs:
                   ),
                   "PR label holds merge",
               )
+              judging = _hand_merged(_pr_files(pr, repository, api))
+              require(
+                  not judging,
+                  "merge held: the PR changes what judges it, and the owner merges it by hand: "
+                  + ", ".join(judging),
+              )
               if _is_low_risk(pr, repository, api):
                   print("post-merge: low-risk dependency update, no review required")
               else:
-                  _selected_review_approves(pr["number"], head, repository, api)
-              result = api.request(
-                  "PUT",
-                  merge_path,
-                  {"sha": head, "merge_method": "squash"},
-              )
+                  _review_approves(pr["number"], head, repository, api)
+              try:
+                  result = api.request(
+                      "PUT",
+                      merge_path,
+                      {"sha": head, "merge_method": "squash"},
+                  )
+              except PostMergeError as exc:
+                  # 405: GitHub refuses the merge while a required status check of main
+                  # is pending or missing (the Pipeline's `merge` until the ruleset is
+                  # applied). Held: the completion of that check wakes the resolver again.
+                  # source: https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request
+                  # ("405 Method not allowed if merge cannot be performed")
+                  if str(exc).endswith(": HTTP 405"):
+                      raise PostMergeError(f"merge held: GitHub refused the merge ({exc})") from exc
+                  raise
               require(result.get("merged") is True, "GitHub did not confirm a completed merge")
               return full_sha(result.get("sha"))
 
@@ -1026,12 +746,6 @@ jobs:
           def resolve(event, repository: str, api: GitHub):
               run = _source_run(event, repository, api)
               number, pr = _pull_request(run, repository, api)
-              if run.get("reduced_matrix"):
-                  require(
-                      _documentation_only(pr, repository, api),
-                      "source merge gate requires the three systems: "
-                      "the pull request is not documentation only",
-                  )
               pr_path = f"/repos/{repository}/pulls/{number}"
               already_merged = pr.get("merged") is True
               if already_merged:
@@ -1047,7 +761,7 @@ jobs:
                       "reason": "An exact-SHA main push Pipeline already exists",
                   }
               if already_merged and run.get("woken_by_review"):
-                  # The Pipeline's completion merged this PR and tests the merge commit.
+                  # The gate's completion merged this PR and tests the merge commit.
                   return {
                       "tested_sha": sha,
                       "run_tests": "false",
@@ -1062,7 +776,7 @@ jobs:
               }
 
 
-          # A merge that waits is not a failure of main: the review or the Pipeline of
+          # A merge that waits is not a failure of main: the review or the gate of
           # this head is not there yet, or a newer head has its own run. The run that
           # brings the missing part wakes the resolver again (ADR-1127), so these end
           # green with a notice instead of a red run on the default branch (ADR-1128).

@@ -148,9 +148,15 @@ Three layers, and what each one holds against:
   program a check starts. Before it runs anything, the gate tries
   under each profile, with a canary, a write in the worktree, the git
   directory, the files of the gate, the home and a directory outside, each
-  write and read the profile denies, and, for `offline`, a port of the host;
-  it refuses to run when one succeeds, or when the canary does not say that
-  every attempt was refused. What this process reads back from the copy (a
+  write the profile denies, a read of a file the gate plants with content in
+  each directory the profile denies to reading (and of each such file), and,
+  for `offline`, a port of the host. A write is judged on the host, after
+  the canary ended: on Linux the sandbox runtime covers a directory denied
+  to reading with an empty, writable tmpfs (srt 0.0.83), so a write there
+  succeeds inside and reaches nothing, and a listing shows an empty
+  directory; a read is a breach when it returns content. The gate refuses
+  to run on a breach, or when the canary does not say it made every
+  attempt. What this process reads back from the copy (a
   source, the mutation report) is refused when a link leads it outside the
   copy, a link put in place of the copy itself included. There is no unsandboxed fallback. The sandbox
   runtime and the operation get a PATH without any entry of the judged tree
@@ -191,9 +197,9 @@ Three layers, and what each one holds against:
   session that runs on a hosted runner or in a cloud session
   (`guard.hosted`: `GITHUB_ACTIONS`, `CLAUDE_CODE_REMOTE`), a push needs no
   hook: such a checkout has none, and no verdict, and what it pushes is
-  judged by the Pipeline before it can merge; the refusals hold there too.
-  Until the Pipeline runs the mutation testing, a change delivered from
-  there is not judged by it.
+  judged by the hosted gate (`gate.yml`, "Continuous integration" below),
+  mutation testing included, before it can merge; the refusals hold there
+  too.
   `.claude/settings.json` is the one permission file of the repository.
 
 What the gate does not hold against, and what does:
@@ -201,12 +207,13 @@ What the gate does not hold against, and what does:
 - A session that writes a verdict file by hand, or moves the base revision,
   on purpose: the session can write what the gate writes. A command written
   to escape the guard's expressions: they are a list of known ways, not a
-  proof. A tool that pushes without running git's hooks. The hosted Pipeline
-  is what holds there; it does not run the mutation testing yet.
+  proof. A tool that pushes without running git's hooks. The hosted gate
+  is what holds there: it runs the gate of the first parent, mutation
+  testing included ("Continuous integration").
 - The truth of the results: they come from the tree that is judged. A test
   suite that lies passes.
 - Dependencies that are not the ones of the lockfile: the copy takes
-  `node_modules` as it is in the worktree. The hosted Pipeline installs from
+  `node_modules` as it is in the worktree. The hosted gate installs from
   the lockfile.
 - A change that only deletes lines: no line of it is left to mutate.
 - On macOS, under `loopback`, a service of the host that listens on
@@ -250,6 +257,182 @@ own mutation perimeter; `gate.mjs` holds the adapters and is tested as a
 program: a real repository, a real push, and a run with a stand-in for the
 sandbox runtime. The sandbox runtime itself is proved by the canary at each
 run. It needs Node 22.12 or later, and macOS or Linux.
+
+### Continuous integration
+
+Owner decision of 30 November 2026: the CI of this repository mirrors the one
+of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
+`claude-review.yml`, `claude-security-review.yml` and the ruleset of its
+`main`).
+
+- **The gate** (`.github/workflows/gate.yml`, on every pull request) runs
+  the delivery gate on the merge commit GitHub built for the event. The base
+  of the gate, `refs/remotes/origin/main`, is set to the first parent of
+  that commit, so the changed lines Stryker mutates are those of the pull
+  request. Every job writes the gate that judges out of that first parent
+  with `.github/gate/judge.sh` (`scripts/gate`, `delivery-gate.json`,
+  `stryker.config.json`, each blob by `git show`) into a directory outside
+  the checkout, and runs it directly: a pull request that edits its gate,
+  its configuration or its base is judged by the gate it replaces
+  (`scripts/tests/test_ci_gate_lanes.py`). One exception, said in the log:
+  where neither the first parent nor any commit of its history had a
+  hosted gate (`git log --full-history` over `delivery-gate.json`, each
+  version read like the first parent), the commit's own gate runs the
+  jobs; that is the pull request that brings the lanes (#419), which the
+  owner merges by hand. A first parent whose history had one fails the
+  job, naming the commit that had it, and the gate refuses a commit that
+  removes them. `judge.sh` refuses a shallow clone, which cannot show that
+  history, so the jobs check out with `fetch-depth: 0`. Once #419 is on
+  main the exception can never apply again; it is removed in its own pull
+  request, held for a hand merge. The gate is written out
+  before the install, made read-only and given to root (`sudo chown`), and
+  every install runs with `--ignore-scripts
+  --ignore-pnpmfile`: pnpm 10.34.9 runs the repository's own postinstall
+  scripts otherwise, outside the sandbox, even when `onlyBuiltDependencies`
+  lists another package. better-sqlite3, whose native binding
+  `packages/core` loads, is built by the check `native` (first in
+  `delivery-gate.json`, and in `hosted.before`), in the sandbox, with no
+  network, from the headers of the node that runs the gate (22 s on
+  macOS). The sandbox runtime, which the gate starts outside the sandbox,
+  comes from the same commit as the gate: `judge.sh` writes that commit's
+  manifests (package.json, pnpm-lock.yaml, pnpm-workspace.yaml,
+  packages/*/package.json, patches/) to `/tmp/gate-runtime`, the job
+  installs them there with no script, then makes the directory read-only
+  and root's, and `GATE_RUNTIME` points at it; the pull request's own
+  install is only what the checks run, in the sandbox. Every install runs
+  with `npm_config_manage_package_manager_versions=false`: pnpm 10 otherwise
+  downloads and runs the pnpm a `packageManager` field names (reproduced
+  with pnpm@9.15.0). The gate refuses a commit that changes
+  `onlyBuiltDependencies`, the lockfile entries of a dependency it lists,
+  the `packageManager` or `pnpm` field of package.json, or removes the
+  hosted lanes (`headRefusals`): the owner merges such a change by hand.
+  What a pull request still controls, and the review must keep honest:
+  `gate.yml`, `gate-lane.yml` and `.github/gate/` (a pull request runs its
+  own workflow files; the resolver holds such a pull request for the
+  owner); a `managePackageManagerVersions` setting in its
+  pnpm-workspace.yaml, which wins over the environment and lets its install
+  run an official pnpm version of its choice, with `--ignore-scripts`, outside
+  the sandbox (the resolver holds that file for the owner too); what its
+  install writes as the job's user (the gate and the runtime are root's
+  and read-only by then); and the tests the gate runs.
+  `gate-linux` (Ubuntu 24.04) is split as architect-os splits its own
+  (docs/design/platform-v3-srt.md §7 there): `gate-linux-plan` derives the
+  plan from the commit, `{"checks":[…],"lanes":[1,…,n]}`: the checks of
+  `delivery-gate.json`, and the changed production files in lanes, one per
+  file up to `hosted.maxLanes` (15: GitHub's 20 concurrent jobs less the
+  four checks and `gate-macos`), the largest first to the lightest lane past
+  it, and one lane with no file when there are none. Then, at the same time,
+  `gate-linux-check-<name>` runs one check in its sandbox and leaves a
+  receipt bound to the head and the base, and `gate-linux-lane-<n>`
+  (`gate-lane.yml`, reported as `gate-linux-lane-<n> / mutation`) derives
+  the plan again, refuses a number outside it, runs Stryker on its files
+  and leaves its manifest (lane, head, base, files) and the report. Each
+  producer first runs, in its own copy, the checks of `hosted.before`
+  (`build`), as the whole gate runs them first in its one: the `dist/` of
+  the packages is not committed, and unit, perf and Stryker resolve
+  `@prd-gen/core` to it (in an Ubuntu 24.04 container, `check perf` alone
+  failed on "Failed to resolve entry for package"). The
+  judge `gate-linux` requires the success of every producer (any other
+  result is red), derives the plan from its own checkout, refuses an
+  announced plan that differs from it text for text, a receipt missing,
+  outside the plan or not byte for byte the one of its part, a lane report
+  that names a file outside its slice, and then judges the merged reports
+  as the local gate judges its one (`collectHosted` in
+  `scripts/gate/gate-lib.mjs`). The unit suite is not sharded: it took
+  146 s on macOS in run 46535340162 (build 6.6 s, perf 10.7 s, ci-contract
+  8.5 s), and every lane with files runs that whole suite as Stryker's dry
+  run, so a lane is the longest path of a change to production code.
+  `gate-macos` (macOS 26) stays one job that runs the whole gate, as
+  architect-os keeps its own. On Linux the jobs that run a sandbox install
+  bubblewrap, socat and ripgrep from the Ubuntu archive and allow
+  unprivileged user namespaces (`.github/gate/linux-host`), as architect-os
+  does; PyYAML comes from a place outside the home on both systems, for the
+  `ci-contract` check. Every job copies the checkout to `/tmp/gate-work` and
+  runs there: the sandbox denies the home, where a runner's workspace lies,
+  and a check that reads above its copy (vitest does) then fails on EPERM.
+  These two jobs become the required checks of `main` when the ruleset of
+  [`docs/design/ruleset-main.json`](docs/design/ruleset-main.json)
+  (architect-os's, with no approving review and no bypass) is applied. It
+  is not applied yet: on 1 December 2026 `main`'s branch protection still
+  requires the Pipeline's `merge` check and nothing else. The session
+  applies the ruleset after the pull request that brings this gate (#419)
+  is green and merged; until then the resolver itself requires
+  `gate-linux` and `gate-macos` before it merges.
+- **The merge** (`pipeline-after-merge.yml`, resolver in
+  `pipeline-post-merge.yml`): woken by the completion of the gate or of the
+  Claude review, in either order, it merges a pull request when `gate-linux`
+  and `gate-macos` succeeded on its head and the latest Claude verdict that
+  links a `claude-review.yml` run of that same head, whose `PR Review` step
+  ran, is `Verdict: approve`, posted by `claude[bot]` (type Bot). The
+  verdict counts only in the form the review's prompt prescribes: the two
+  final lines of the comment, exactly the link
+  `[View job run](https://github.com/<this repository>/actions/runs/<id>)`
+  of a review run of the head, then `Verdict: approve` or `Verdict: block`,
+  and no other `Verdict:` line in the comment. A block,
+  a missing or failed review, a verdict of another head or one that links
+  no review run of the head holds the merge; a red gate refuses it; a
+  `hold` or `do-not-merge` label, or "do not merge" in the title, holds it.
+  The Pipeline of pull requests wakes it too, and a merge GitHub refuses
+  with HTTP 405 (a required check of `main` pending: the Pipeline's `merge`
+  while the branch protection requires it) is held, not failed: the
+  Pipeline's completion wakes the resolver again.
+  A Dependabot minor or patch update that touches only the files ci.json
+  lists under `low_risk_files` merges on a green gate without a review
+  (ADR-1126; architect-os keeps the same path, with its own file list).
+  The files are matched by their whole path from the root, as architect-os
+  does: the root's `package.json` and `pnpm-lock.yaml`, never the manifest
+  of a workspace package, which is reviewed. The owner mention
+  (`scripts/ci-mention/request.py`) posts as `claude[bot]`, so it turns every
+  run link of its answer into plain text and every line that starts with
+  `Verdict:` into a code span before it posts. What the resolver cannot
+  merge the owner merges by hand, as in architect-os: a pull request that
+  edits `claude-review.yml` (the action does not review a workflow that
+  differs from main's), a pull request from a fork, a Dependabot update that
+  is not low-risk, and a pull request that changes what judges it: the
+  gate workflows (`.github/workflows/gate*.yml`), `.github/gate/`,
+  `claude-review.yml`, `pnpm-workspace.yaml` or an `.npmrc` (at the root or
+  below, which sets how the install lays packages out), which the resolver
+  holds with "the PR changes what judges it, and the owner merges it by
+  hand"; one whose file listing may be partial (GitHub lists 3000 files at
+  most; the listing must hold exactly the PR's `changed_files`); and
+  one the gate refuses for a change to `onlyBuiltDependencies`, to the
+  lockfile entries of a dependency it lists (a Dependabot update of
+  better-sqlite3 included) or to the hosted lanes. No agent merges. The
+  tests after the merge, the release tags and the SEC-009 receipt are
+  unchanged.
+- **The Claude review** (`claude-review.yml`, architect-os's): on every
+  same-repository pull request that is not a draft and not Dependabot's, at
+  most three times (`scripts/ci_review_budget.py`, ADR-1119). It runs with no
+  shell: the managed settings it installs as root deny Bash, writes and the
+  web, and the pull request reaches the reviewer as its diff, written by a
+  trusted step. The hook `.github/claude-review/comment-guard.py` refuses,
+  before it is posted, a comment that holds a mention, the shape of a
+  credential, or a line `Verdict:` anywhere but at the end of the tracking
+  comment, right after the link of the run. The managed settings and the
+  hook are checked out from `main`, never from the pull request, so a pull
+  request cannot loosen what its own review runs under; the OAuth secret is
+  a repository secret, since an environment limited to `main` would refuse
+  every `pull_request` run (its ref is `refs/pull/<n>/merge`). Only
+  `claude[bot]` may trigger the action (`allowed_bots`). There is no quota
+  measurement, no routing between reviewers and no Codex review any more.
+- **The security review** (`claude-security-review.yml`, architect-os's
+  design): advisory. The reviewer returns findings as JSON and posts
+  nothing; the job `publish` validates them with
+  `.github/claude-security-review/publish.py` and posts one comment as
+  `github-actions[bot]`, which the resolver never reads. Its block holds no
+  merge. Its prompts are adapted from
+  `anthropics/claude-code-security-review` (provenance at the head of each
+  file).
+- **The Pipeline of pull requests** (`pipeline.yml`: contract, unit,
+  regression, e2e, environment, install, merge) still runs, and its `merge`
+  job is the check the branch protection of `main` requires until that
+  protection is replaced by `docs/design/ruleset-main.json`; the resolver
+  does not read it. On a push to `main` it runs the five categories and
+  publishes the release tags, as before.
+
+What is only proven on hosted runners: the sandbox runtime on Ubuntu 24.04
+(bubblewrap, the AppArmor setting), that the packages and PyYAML resolve
+where the steps say, and the run time of the gate there.
 
 ---
 

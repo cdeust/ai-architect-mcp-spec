@@ -6944,9 +6944,9 @@ var require_ajv = __commonJS({
   }
 });
 
-// node_modules/.pnpm/ajv-formats@3.0.1/node_modules/ajv-formats/dist/formats.js
+// node_modules/.pnpm/ajv-formats@3.0.1_ajv@8.20.0/node_modules/ajv-formats/dist/formats.js
 var require_formats = __commonJS({
-  "node_modules/.pnpm/ajv-formats@3.0.1/node_modules/ajv-formats/dist/formats.js"(exports) {
+  "node_modules/.pnpm/ajv-formats@3.0.1_ajv@8.20.0/node_modules/ajv-formats/dist/formats.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.formatNames = exports.fastFormats = exports.fullFormats = void 0;
@@ -7147,9 +7147,9 @@ var require_formats = __commonJS({
   }
 });
 
-// node_modules/.pnpm/ajv-formats@3.0.1/node_modules/ajv-formats/dist/limit.js
+// node_modules/.pnpm/ajv-formats@3.0.1_ajv@8.20.0/node_modules/ajv-formats/dist/limit.js
 var require_limit = __commonJS({
-  "node_modules/.pnpm/ajv-formats@3.0.1/node_modules/ajv-formats/dist/limit.js"(exports) {
+  "node_modules/.pnpm/ajv-formats@3.0.1_ajv@8.20.0/node_modules/ajv-formats/dist/limit.js"(exports) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.formatLimitDefinition = void 0;
@@ -7219,9 +7219,9 @@ var require_limit = __commonJS({
   }
 });
 
-// node_modules/.pnpm/ajv-formats@3.0.1/node_modules/ajv-formats/dist/index.js
+// node_modules/.pnpm/ajv-formats@3.0.1_ajv@8.20.0/node_modules/ajv-formats/dist/index.js
 var require_dist = __commonJS({
-  "node_modules/.pnpm/ajv-formats@3.0.1/node_modules/ajv-formats/dist/index.js"(exports, module) {
+  "node_modules/.pnpm/ajv-formats@3.0.1_ajv@8.20.0/node_modules/ajv-formats/dist/index.js"(exports, module) {
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     var formats_1 = require_formats();
@@ -48119,6 +48119,7 @@ function checkDocumentTestableAcceptanceCriteria(sections) {
 }
 
 // packages/validation/dist/hard-output-rules/rules/minute-digits.js
+var BEYOND_ASCII = /[^\x00-\x7f]/;
 var DECIMAL_DIGIT = new RegExp("^\\p{Nd}$", "u");
 function digitValue(digit) {
   const at = digit.codePointAt(0);
@@ -48128,6 +48129,8 @@ function digitValue(digit) {
   return (at - start) % 10;
 }
 function asciiDigits(spelling) {
+  if (!BEYOND_ASCII.test(spelling))
+    return spelling;
   let out = "";
   for (const ch of spelling)
     out += DECIMAL_DIGIT.test(ch) ? String(digitValue(ch)) : ch;
@@ -48135,6 +48138,8 @@ function asciiDigits(spelling) {
 }
 var HOLDS_DIGIT = new RegExp("\\p{Nd}", "u");
 function folded(token) {
+  if (!BEYOND_ASCII.test(token))
+    return token.toLowerCase();
   let out = "";
   for (const ch of token) {
     const compatible = ch.normalize("NFKC");

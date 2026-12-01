@@ -3,8 +3,12 @@ name: Pipeline
 
 # The single CI of docs/superpowers/specs/2026-10-22-single-ci-design.md:
 # contract, unit, regression, e2e, environment, install, merge on a
-# pull request; five tests then tag on main or a resolved merge SHA. Rendered by
-# zetetic-team-subagents `scripts/setup.sh render-ci`: edit the template.
+# pull request; five tests then tag on main or a resolved merge SHA. Rendered at first by
+# zetetic-team-subagents `scripts/setup.sh render-ci`; diverged since (#214 took Cortex's
+# workflows, #402 and #410 edited them here), and on 2026-11-30 `git diff` against
+# templates/ci/pipeline.yml of that repository (0e44d63) was 1073 lines for pipeline.yml.
+# No template is its source any more: edit this file. Owner decision 2026-11-30: the
+# merge decision follows architect-os (gate.yml, CONTRIBUTING.md "Continuous integration").
 
 on:
   pull_request:

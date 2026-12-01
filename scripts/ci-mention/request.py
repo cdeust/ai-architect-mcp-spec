@@ -8,6 +8,7 @@ import re
 import subprocess
 import sys
 import tempfile
+import unicodedata
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
@@ -112,6 +113,29 @@ def owner_thread(event, api):
         page += 1
 
 
+# A run link of GitHub Actions, as the merge resolver reads one (pipeline-post-merge.yml,
+# _final_verdict), with or without its scheme, in any case.
+RUN_LINK = re.compile(r"(?:https?://)?(?:www\.)?github\.com/[^\s/()]+/[^\s/()]+/actions/runs/([0-9]+)",
+                      re.IGNORECASE)
+VERDICT_LINE = re.compile(r"^\W*verdict\s*:", re.IGNORECASE)
+
+
+def neutralise(answer):
+    """The answer with nothing the merge resolver could read as a review verdict.
+
+    The answer is posted as claude[bot], the account whose `Verdict:` line, after a
+    link to a review run, decides a merge. As .github/claude-security-review/publish.py
+    does for its comment: format characters are dropped and compatibility forms folded
+    (a zero-width character cannot hide a word), every run link becomes plain text
+    naming the run, and a line that starts with `Verdict:` becomes one code span, which
+    begins with a backtick. Everything else of the answer is kept.
+    """
+    text = unicodedata.normalize("NFKC", "".join(c for c in answer if unicodedata.category(c) != "Cf"))
+    text = RUN_LINK.sub(lambda match: f"Actions run {match.group(1)}", text)
+    return "\n".join("`" + line.replace("`", "'") + "`" if VERDICT_LINE.match(line) else line
+                     for line in text.split("\n"))
+
+
 def publish(event, repository, token, candidate, api, scratch):
     revision = os.environ["BASE_SHA"]
     if candidate.branch != os.environ["EXPECTED_BRANCH"] or not re.fullmatch("[0-9a-f]{40}", revision):
@@ -120,7 +144,7 @@ def publish(event, repository, token, candidate, api, scratch):
         raise ValueError("The request was closed during preparation")
     proposal = scratch / "proposal"
     patch = (proposal / "change.patch").read_bytes()
-    answer = (proposal / "answer.md").read_text().strip()
+    answer = neutralise((proposal / "answer.md").read_text()).strip()
     number = int(event["issue"]["number"])
     if patch:
         # Only a bare object store is used on the write-capable runner. The index
