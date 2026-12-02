@@ -21,7 +21,13 @@ export function withRetryPolicy(state: PipelineState): PipelineState {
   // yet, so getMaxAttemptsForRun returns MAX_ATTEMPTS_BASELINE.
   //
   // source: Curie cross-audit Wave D, A7 anomaly resolution.
-  const arm = getRetryArmForRun(state.run_id);
+  //
+  // A planning run is no arm of the ablation: its drafter is always told
+  // what was wrong on a retry. Its operator pays for each session against a
+  // quota, and a redraft refused for a reason it is not given (a criterion
+  // that passed its review and was reworded) cannot settle it. Both real
+  // planning runs of 2026-12-01 had drawn the arm that retries blind.
+  const arm = state.planning_request ? "with_prior_violations" : getRetryArmForRun(state.run_id);
   // Pass MAX_ATTEMPTS_BASELINE as the calibratedValue: no Wave D calibration
   // run has completed yet. For a control-arm run, getMaxAttemptsForRun ignores
   // calibratedValue and returns MAX_ATTEMPTS_BASELINE anyway.

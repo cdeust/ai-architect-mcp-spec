@@ -105734,7 +105734,7 @@ function drainEvidenceQueues(state) {
 
 // packages/mcp-server/dist/retry-policy-wiring.js
 function withRetryPolicy(state) {
-  const arm = getRetryArmForRun(state.run_id);
+  const arm = state.planning_request ? "with_prior_violations" : getRetryArmForRun(state.run_id);
   const maxAttempts = getMaxAttemptsForRun(state.run_id, MAX_ATTEMPTS_BASELINE);
   return state.retry_policy !== null ? state : { ...state, retry_policy: { maxAttempts, arm } };
 }

@@ -8,6 +8,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- A planning run always tells its drafter what was wrong when a section is retried (`withRetryPolicy`: `arm: "with_prior_violations"` when the run has a `planning_request`). The retry ablation (`getRetryArmForRun`, half of all runs retry without the violations) still applies to every other run. A planning run is paid for by its operator, session by session, and both real planning runs of 2026-12-01 (`run_mx5b3wbc_opsv4e`, `run_mx5b7mcd_4bel3w`) had drawn the arm that retries blind; no section retried in them.
 - A planning run's self-check verdict bound is the operator's: `PlanningRequestSchema.verdict_cap`, a positive whole number, required, with no default, applied by `planPanelBudget` as the cap on judge verdicts. An automatic review still never samples; more claims than the cap stop the run with `review_budget_exceeded: <n> judge verdicts exceed the configured cap of <cap>` (the message said invocations: since #119 the cap counts verdicts, several per batched invocation). Why: no code wrote `verify_budget`, so a planning run had the default of 20, and the first correct Define of a small feature, in architect-os's real-model run of 2026-12-01, had 30 claims. Tests: `self-check-plan-panel.test.ts`, `reviewed-plan.test.ts`.
 
 ### Security
