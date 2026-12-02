@@ -67,7 +67,7 @@ jobs:
       - name: Look for the review credential
         id: credential
         env:
-          PRESENT: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}
+          PRESENT: ${{ secrets.ANTHROPIC_API_KEY != '' }}
         run: |
           if [ "$PRESENT" = true ]; then
             echo "present=true" >> "$GITHUB_OUTPUT"
@@ -77,11 +77,11 @@ jobs:
       - name: Say the review was skipped
         if: steps.credential.outputs.present != 'true'
         run: |
-          echo "::notice title=Claude security review::skipped: the repository secret CLAUDE_CODE_OAUTH_TOKEN is not set"
+          echo "::notice title=Claude security review::skipped: the repository secret ANTHROPIC_API_KEY is not set"
           {
             echo '### Claude security review'
             echo
-            echo 'Skipped: the repository secret CLAUDE_CODE_OAUTH_TOKEN is not set (CONTRIBUTING.md, "Continuous integration").'
+            echo 'Skipped: the repository secret ANTHROPIC_API_KEY is not set (CONTRIBUTING.md, "Continuous integration").'
           } >> "$GITHUB_STEP_SUMMARY"
       # Managed settings stand above every other source: no Bash, no web, no write, no hook, no read outside
       # the working directory nor of .git (where the engine writes its token in the origin URL). A prompt
@@ -152,7 +152,7 @@ jobs:
         env:
           CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1'
         with:
-          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           # The job's own token, not the OIDC exchange of the Claude app: no identity token, and comments by
           # github-actions[bot], which the merge resolver never reads as a verdict.
           github_token: ${{ github.token }}

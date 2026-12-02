@@ -62,7 +62,7 @@ jobs:
     name: Claude review
     needs: budget
     # Dependabot-triggered pull_request events receive Dependabot secrets only,
-    # so secrets.CLAUDE_CODE_OAUTH_TOKEN is empty there and the action aborts with
+    # so secrets.ANTHROPIC_API_KEY is empty there and the action aborts with
     # "Environment variable validation failed" (run 41180098727, PR #844).
     # source: https://docs.github.com/en/code-security/dependabot/working-with-dependabot/automating-dependabot-with-github-actions#responding-to-events
     if: >-
@@ -243,7 +243,7 @@ jobs:
         env:
           CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: "1"
         with:
-          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           # Native progress and publication (examples/pr-review-comprehensive.yml of the action); the action
           # restores the base branch's config after it checks out the head.
           track_progress: true
