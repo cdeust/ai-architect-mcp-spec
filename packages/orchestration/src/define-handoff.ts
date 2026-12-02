@@ -112,8 +112,14 @@ export function readDefineHandoff(state: PipelineState, action: NextAction | nul
   return { handoff: projection.handoff, intent: state.feature_description };
 }
 
-/** Shared by the automatic completion gate and the read-only projection. */
-export function projectVerifiedDefine(state: PipelineState): Projection {
+/**
+ * The Define a run's review judged in full, whatever the review concluded:
+ * the document projects, every section passed, the self-check passed and
+ * every claim has a verdict. What the policy makes of those verdicts is not
+ * read here: projectVerifiedDefine adds it, and a refused review is asked
+ * about only when nothing else refuses (handlers/define-findings.ts).
+ */
+export function projectJudgedDefine(state: PipelineState): Projection {
   const document = projectDefineState(state);
   if ("error" in document) return document;
   const completion = state.pending_completion;
@@ -124,8 +130,15 @@ export function projectVerifiedDefine(state: PipelineState): Projection {
       prdSections(state.sections).some(section => section.status !== "passed")) {
     return refusal("define_not_ready", "Define requires passed PRD sections, a passed self-check and detailed verification evidence.");
   }
+  return document;
+}
 
-  const policy = evaluatePolicy(verification, resolveVerificationPolicy(state.verification_policy));
+/** Shared by the automatic completion gate and the read-only projection. */
+export function projectVerifiedDefine(state: PipelineState): Projection {
+  const document = projectJudgedDefine(state);
+  if ("error" in document) return document;
+
+  const policy = evaluatePolicy(state.pending_completion!.verification, resolveVerificationPolicy(state.verification_policy));
   if (policy.status !== "pass") {
     return refusal("define_not_ready", "The current verification policy requires attention.");
   }

@@ -17,6 +17,14 @@ export const SectionStatusSchema = z.object({
   /** Markdown content of the section — populated after generation passes validation */
   content: z.string().optional(),
   /**
+   * The text of this section an independent review refused, while a planning
+   * run drafts the section again as a revision of it (define-revision.ts):
+   * what the draft revises, and what the claims the review accepted are
+   * compared with. Set when the revision opens, dropped when its tickets
+   * are settled (jira-generation.ts). Absent in any other run.
+   */
+  revises: z.string().optional(),
+  /**
    * Strategy assignment chosen by `@prd-gen/strategy.selectStrategy` at the
    * pending → retrieving transition. Persisted on the section so retries
    * use the SAME strategies (not re-selecting per attempt) and so

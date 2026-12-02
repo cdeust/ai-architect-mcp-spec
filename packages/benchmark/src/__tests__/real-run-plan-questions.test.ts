@@ -73,7 +73,13 @@ function emittedQuestionIds({ root, config, sources }: { root: string; config: s
           const spelling = value.getText();
           const schema = module === "types/actions" && spelling === "z.string()";
           const echo = module === "canned-dispatcher" && spelling === "action.question_id";
-          if (!schema && !echo) {
+          // The question about a finding of a refused Define review is asked under a digest of the run, of what
+          // was reviewed and of the finding, so that its answer names all three (handlers/define-findings.ts): it
+          // has no literal a plan could register. Only a planning run is asked it, and no arm starts one
+          // (real-run/run-bench.ts, initialState gives no planning request).
+          const finding = module === "handlers/define-findings" &&
+            spelling === "findingQuestionId(state.run_id, round.reviewed_sha256, finding)";
+          if (!schema && !echo && !finding) {
             const binding = isShorthandPropertyAssignment(node) && project.checker.getShorthandAssignmentValueSymbol(node);
             const type = binding ? project.checker.getTypeOfSymbol(binding) : project.checker.getTypeAtLocation(value);
             if (!type?.isStringLiteralType()) throw new Error(`${file}: resolve question_id ${spelling}`);

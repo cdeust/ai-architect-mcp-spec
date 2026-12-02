@@ -22,11 +22,16 @@ function samePublicationValue(left: PublicationPolicy, right: PublicationPolicy)
   return left.direction === right.direction && left.automatic === right.automatic;
 }
 
+/** The source id of the clarification turn at `index` (0-based) of a run, asked in `round`. */
+export function clarificationSourceId(round: number, index: number): string {
+  return `clarification:${round}:${index + 1}`;
+}
+
 export function deriveDefineDecisions(
   state: Pick<PipelineState, "feature_description" | "clarifications">,
 ) {
   const clarifications = state.clarifications.flatMap<DecisionSource>(({ round, question, answer }, index) =>
-    answer?.trim() ? [{ id: `clarification:${round}:${index + 1}`, question, answer }] : []);
+    answer?.trim() ? [{ id: clarificationSourceId(round, index), question, answer }] : []);
   const byTarget = new Map<string, SourcedPublication[]>();
   const sources = [
     { id: "user-request", answer: state.feature_description },

@@ -25,6 +25,7 @@ import {
   type SectionStatus,
 } from "../../types/state.js";
 import { deriveDefineDecisions, findDraftDecisionConflicts } from "../../define-decisions.js";
+import { revisionViolations } from "../../define-revision.js";
 import { validateSection } from "@prd-gen/validation";
 // SectionType is not imported: every section type in this module arrives as
 // SectionStatus.section_type, which state/section-status.ts already types via
@@ -238,6 +239,8 @@ export function validateAndAdvance(
     .map((v) => `[${v.rule}] ${v.message}`);
   violations.push(...findDraftDecisionConflicts(deriveDefineDecisions(state), { type: active.section_type, content: draft })
     .map(message => `[sourced_publication_policy] ${message}`));
+  // A section drafted again after a refused review keeps what the review accepted and changes what it refused.
+  violations.push(...revisionViolations(state, active, draft));
   const advisories = report.violations
     .filter((v) => !isBlockingViolation(v))
     .map((v) => `[${v.rule}] ${v.message}`);

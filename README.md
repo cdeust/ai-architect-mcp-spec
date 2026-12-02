@@ -34,10 +34,28 @@ Use `get_pipeline_state` with the saved `run_id`. An eligible checkpoint is a su
 | --- | --- |
 | `define_handoff_v1` | Validated requirements and acceptance criteria with explicit requirement references, and `tickets` (`id`, `story_points`, `depends_on`, `acceptance_ids`) when the run generated them. |
 | `verified_plan_v1` | A deterministic proposal for the `plan_step` you supply. The hashes bind the run, Define file and proposal file. The file format is compact UTF-8 JSON with a trailing newline. |
-| `reviewed_plan_v1` | For a run started with `plan_step` (routes from the server's `PRD_GEN_PLAN_DRAFTER` and `PRD_GEN_PLAN_REVIEWER`, `provider/model`; no Cortex call): the plan its drafter wrote for that `plan_step`, with the reviewer's clear verdict on its exact bytes and the clear scope and edge-case review of its Define. Each role is named by `provider` and `model`. |
+| `reviewed_plan_v1` | For a run started with `plan_step` (routes from the server's `PRD_GEN_PLAN_DRAFTER` and `PRD_GEN_PLAN_REVIEWER`, `provider/model`, and its verdict bound from `PRD_GEN_PLAN_VERDICT_CAP`; no Cortex call): the plan its drafter wrote for that `plan_step`, with the reviewer's clear verdict on its exact bytes and the clear scope and edge-case review of its Define. Each role is named by `provider` and `model`. |
 | `implementation_review_v1` | A read-only dossier for the `plan_step` and `review_id` you supply. The trusted launcher config binds the approved manifest and exact Git revisions. The dossier can be `ready_for_review` while every criterion still needs behavioral evidence. |
 
 [Projection implementation](packages/mcp-server/src/pipeline-tools.ts) · [Review dossier setup](https://github.com/cdeust/ai-architect-mcp-spec/pull/385)
+
+### A planning run whose review refuses its Define
+
+A run started with `plan_step` needs three settings in the server's environment: `PRD_GEN_PLAN_DRAFTER` and `PRD_GEN_PLAN_REVIEWER` (`provider/model`, two different models), and `PRD_GEN_PLAN_VERDICT_CAP` (a positive whole number: how many judge verdicts its self-check may ask for). Without all three, `start_pipeline` answers `plan_models_unavailable`.
+
+When the review judges every claim and refuses some, the run does not end there. After the verification report it returns one `ask_user` per finding, under the id `define_finding_<sha256>`. The question holds the refused claim, each verdict with its judge and model, and the reviewer's reason. The id is a digest of the run, of what the review read and of the finding. Only an answer under the id of the open question is read: an answer kept from another run, from an earlier document of the run or from another finding changes nothing.
+
+The operator answers each finding in one of three ways:
+
+- **Their own words** (`freeform`, at most 1,000 characters, nothing selected): a decision, or a fact the draft cannot see. The answer is recorded as a clarification of the run, so every later draft and the scope review read it as an operator source.
+- **`Repair from the review`**: the drafter repairs the claim from the reviewer's reason alone.
+- **`Stop`**: the Define stays refused and the run ends `needs_attention`.
+
+No answer passes a Define. Once every finding of the review has its answer, every section is drafted again as a revision of the refused text. The text of each claim the review accepted is kept as it is: a draft that rewords or drops one is refused and retried, and so is a draft that leaves a refused claim unchanged. A criterion that cites a refused requirement may change with it. New reviewer sessions then judge the whole revision, and the same gate decides.
+
+The files of a revision are written beside those of the document before it, as `01-prd.rev1.md`, `10-verification-report.rev1.md` and so on. Each report lists the earlier findings and how they were settled. The host bounds the path: each round needs an operator answer and spends model sessions that the host counts. The server sets no number of rounds. Two limits it already had apply: 1,000 characters for an answer and 50 operator turns for a run.
+
+A refusal that no review finding explains (an invalid document, refused tickets, a failed section, a scope review that is not clear) still ends the run. [Findings and answers](packages/orchestration/src/handlers/define-findings.ts) · [Revision](packages/orchestration/src/define-revision.ts)
 
 ### Exported files per context profile
 

@@ -59,28 +59,10 @@ import {
 } from "./self-check-verdicts.js";
 
 import {
-  dispatchVerify, judgeRoutes, missingPanelRoute, planPanelBudget, VERIFY_BATCH_ID,
+  dispatchVerify, gatherSections, judgeRoutes, missingPanelRoute, planPanelBudget, verifyIds, type VerifyIds,
 } from "./self-check-dispatch.js";
 import { refuseRoute } from "../plan-routing.js";
 import { matchesPlanModel, type PlanModel, type PlanReceipt } from "../types/plan-review.js";
-
-/**
- * postcondition: the sections whose claims self-check judges — every section
- *                with content, except jira_tickets (generated outside the
- *                section validation loop; no claim extractor is defined for
- *                ticket format) and failed sections. failSection keeps a
- *                failed draft in `content`, but that draft is not a
- *                deliverable (file_export withholds it, #122), so judging
- *                its claims would count them in the verification report as
- *                if they were part of the PRD. The failure itself is still
- *                reported: finalize() counts failed sections and sets
- *                outcome "needs_attention".
- */
-function gatherSections(state: PipelineState) {
-  return prdSections(state.sections)
-    .filter((s) => s.content && s.status !== "failed")
-    .map((s) => ({ type: s.section_type, content: s.content! }));
-}
 
 /**
  * precondition:  the three counts come from the same finalize() call;
@@ -325,17 +307,18 @@ function handleSelfCheckPhaseB(
   const judgeRequests = planDocumentVerification(sections).judge_requests;
   const totalSubjectiveClaims = countSubjectiveClaims(judgeRequests);
   const snapshot = state.verification_plan;
-  if (!snapshot || snapshot.batch_id !== VERIFY_BATCH_ID) {
+  const ids = verifyIds(state);
+  if (!snapshot || snapshot.batch_id !== ids.batch_id) {
     return finalize(state, computeMechanicalVerdicts(sections), totalSubjectiveClaims);
   }
   const derived = rederiveRequests(state, snapshot);
   // A planning run reads judge replies only from the exact route Phase A gave
   // each invocation (step() checked the role against the saved action).
   const routing = state.planning_request;
-  if (routing && !answeredOnRoutes(judgeRoutes(derived.rederived, derived.config, routing), receipts)) {
+  if (routing && !answeredOnRoutes(judgeRoutes(derived.rederived, derived.config, routing, ids), receipts)) {
     return refuseRoute(state, "route_mismatch");
   }
-  const verdicts = parseVerdictsFromSnapshot(snapshot, derived, result);
+  const verdicts = parseVerdictsFromSnapshot(snapshot, derived, result, ids);
   // Mechanical-tier claims (claim-tier.ts) were excluded from the dispatched
   // panel entirely (Phase A) — recompute their rule-tier verdicts here (pure
   // function of state.sections, unchanged since Phase A) so they're present
@@ -390,7 +373,7 @@ export const handleSelfCheck: StepHandler = ({ state, result, receipts }) => {
 
   if (
     result?.kind === "subagent_batch_result" &&
-    result.batch_id === VERIFY_BATCH_ID
+    result.batch_id === verifyIds(stateAfterValidation).batch_id
   ) {
     return handleSelfCheckPhaseB(stateAfterValidation, result, receipts);
   }
@@ -437,6 +420,7 @@ function parseVerdictsFromSnapshot(
   snapshot: NonNullable<PipelineState["verification_plan"]>,
   { config, rederived }: ReturnType<typeof rederiveRequests>,
   batchResult: Extract<ActionResult, { kind: "subagent_batch_result" }>,
+  ids: VerifyIds,
 ): JudgeVerdict[] {
 
   const sameLength = rederived.length === snapshot.claim_ids.length;
@@ -445,7 +429,7 @@ function parseVerdictsFromSnapshot(
     rederived.every((r, i) => r.claim.claim_id === snapshot.claim_ids[i]);
 
   if (sameOrder) {
-    return parseVerdicts(buildJudgeIndex(rederived, config), batchResult);
+    return parseVerdicts(buildJudgeIndex(rederived, config, ids.invocation_suffix), batchResult);
   }
 
   // Diagnose the mismatch reason — set vs order — for the caller to persist.

@@ -1,11 +1,57 @@
+import { createHash } from "node:crypto";
 import { agentSubagentType, type JudgeRequest } from "@prd-gen/core";
 import type { PlanModel, PlanningRequest } from "../types/plan-review.js";
 import { buildBatchedJudgePrompt } from "@prd-gen/verification";
+import { prdSections } from "../section-plan.js";
 import type { NextAction } from "../types/actions.js";
 import type { PipelineState, VerifyBudgetConfig } from "../types/state.js";
 import { buildJudgeIndex, groupJudgeIndex } from "./self-check-verdicts.js";
 
 export const VERIFY_BATCH_ID = "self_check_verify";
+
+/**
+ * postcondition: the sections whose claims self-check judges — every section
+ *                with content, except jira_tickets (generated outside the
+ *                section validation loop; no claim extractor is defined for
+ *                ticket format) and failed sections. failSection keeps a
+ *                failed draft in `content`, but that draft is not a
+ *                deliverable (file_export withholds it, #122), so judging
+ *                its claims would count them in the verification report as
+ *                if they were part of the PRD. The failure itself is still
+ *                reported: finalize() counts failed sections and sets
+ *                outcome "needs_attention".
+ */
+export function gatherSections(state: PipelineState) {
+  return prdSections(state.sections)
+    .filter((s) => s.content && s.status !== "failed")
+    .map((s) => ({ type: s.section_type, content: s.content! }));
+}
+
+/** The id of a run's judge batch and the ending of its invocation ids. */
+export interface VerifyIds {
+  readonly batch_id: string;
+  readonly invocation_suffix: string;
+}
+
+const PLAIN_IDS: VerifyIds = { batch_id: VERIFY_BATCH_ID, invocation_suffix: "" };
+
+/**
+ * The ids of the judge batch of the document a run holds. A planning run
+ * may judge more than one document (a Define drafted again after a refused
+ * review, handlers/define-findings.ts): its ids end with the digest of the
+ * run and of the sections the judges read, as the ids of its scope review
+ * and of its Plan end with the digest of their inputs. A reply to the batch
+ * of one document is then never read as the verdicts of another (step()
+ * sets a reply to another batch aside), and the run's ledger names, by
+ * invocation, which sessions judged which document. Any other run judges
+ * one document and keeps the plain ids.
+ */
+export function verifyIds(state: PipelineState): VerifyIds {
+  if (!state.planning_request) return PLAIN_IDS;
+  const document = createHash("sha256")
+    .update(JSON.stringify({ run_id: state.run_id, sections: gatherSections(state) })).digest("hex");
+  return { batch_id: `${VERIFY_BATCH_ID}_${document}`, invocation_suffix: `_${document}` };
+}
 
 /**
  * precondition:  `requests` is the FINAL request set — already reduced
@@ -27,12 +73,13 @@ export function buildVerifyAction(
   requests: readonly JudgeRequest[],
   config: VerifyBudgetConfig,
   routing: PlanningRequest | undefined,
+  ids: VerifyIds = PLAIN_IDS,
 ): NextAction {
   return {
     kind: "spawn_subagents",
     purpose: "judge",
-    batch_id: VERIFY_BATCH_ID,
-    invocations: groupJudgeIndex(buildJudgeIndex(requests, config)).map((group) => {
+    batch_id: ids.batch_id,
+    invocations: groupJudgeIndex(buildJudgeIndex(requests, config, ids.invocation_suffix)).map((group) => {
       const built = buildBatchedJudgePrompt(group.map((e) => e.request));
       const route = routing && judgeRoute(routing, group[0].model);
       return {
@@ -64,17 +111,18 @@ export function dispatchVerify(
   config: VerifyBudgetConfig,
   sampled: boolean,
 ) {
+  const ids = verifyIds(state);
   return {
     state: {
       ...state,
       verification_plan: {
-        batch_id: VERIFY_BATCH_ID,
+        batch_id: ids.batch_id,
         claim_ids: requests.map((r) => r.claim.claim_id),
         judges: requests.map((r) => r.judge),
         sampled,
       },
     },
-    action: buildVerifyAction(requests, config, state.planning_request),
+    action: buildVerifyAction(requests, config, state.planning_request, ids),
   };
 }
 
@@ -110,9 +158,9 @@ function judgeRoute(routing: PlanningRequest, model: string): PlanModel {
 }
 
 /** The route of each judge invocation buildVerifyAction dispatches for a planning run, without building its prompt. */
-export function judgeRoutes(requests: readonly JudgeRequest[], config: VerifyBudgetConfig, routing: PlanningRequest):
-  ReadonlyMap<string, PlanModel> {
-  return new Map(groupJudgeIndex(buildJudgeIndex(requests, config))
+export function judgeRoutes(requests: readonly JudgeRequest[], config: VerifyBudgetConfig, routing: PlanningRequest,
+  ids: VerifyIds): ReadonlyMap<string, PlanModel> {
+  return new Map(groupJudgeIndex(buildJudgeIndex(requests, config, ids.invocation_suffix))
     .map((group) => [group[0].invocation_id, judgeRoute(routing, group[0].model)]));
 }
 

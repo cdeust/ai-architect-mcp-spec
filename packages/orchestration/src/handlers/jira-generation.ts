@@ -99,6 +99,18 @@ function keepMarkdownReply(state: PipelineState, response: { raw_text?: string; 
   };
 }
 
+/**
+ * Whether a revision left the tickets' sources as the tickets on the run
+ * were built from them: every source section passed again with the text
+ * the review refused. The same prompt would then ask for the same tickets,
+ * and a host that refuses to run one batch twice (architect-os) would stop.
+ */
+function sourcesUnchanged(state: PipelineState): boolean {
+  return state.jira_result?.status === "passed" && state.sections
+    .filter((section) => JIRA_SOURCE_TYPES.includes(section.section_type))
+    .every((section) => section.status === "passed" && section.content === section.revises);
+}
+
 function acceptanceIds(state: PipelineState): ReadonlySet<string> {
   return new Set(projectDefineDocument(documentSections(state.sections)).acceptance.map(({ id }) => id));
 }
@@ -137,11 +149,23 @@ export const handleJiraGeneration: StepHandler = ({ state, result }) => {
     };
   }
 
+  // The drafts of a revision are settled here (define-revision.ts): the
+  // refused text each one revised is dropped, and the tickets are generated
+  // again only when a section they are built from changed. A run that is
+  // not revising has no such text and no tickets yet: nothing changes for it.
+  const settled: PipelineState = { ...state, sections: state.sections.map(({ revises: _refused, ...section }) => section) };
+  if (sourcesUnchanged(state)) {
+    return {
+      state: { ...settled, current_step: "file_export" },
+      action: { kind: "emit_message", message: "The sections the tickets are built from did not change: the tickets are kept. Writing files." },
+    };
+  }
+
   // Trigger the spawn.
-  const sourceMaterial = gatherSourceSections(state);
+  const sourceMaterial = gatherSourceSections(settled);
   if (sourceMaterial.length === 0) {
     return {
-      state: { ...state, jira_result: { status: "failed", cause: "skipped", detail: "no source sections" }, current_step: "file_export" },
+      state: { ...settled, jira_result: { status: "failed", cause: "skipped", detail: "no source sections" }, current_step: "file_export" },
       action: {
         kind: "emit_message",
         message: "No source sections for JIRA generation. Skipping.",
@@ -150,7 +174,7 @@ export const handleJiraGeneration: StepHandler = ({ state, result }) => {
   }
 
   return {
-    state,
+    state: settled,
     action: {
       kind: "spawn_subagents",
       purpose: "draft",

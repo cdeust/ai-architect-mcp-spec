@@ -30,8 +30,7 @@ describe("buildJudgeIndex batches requests per (judge, model)", () => {
   it("gives the requests of one judge and one model one invocation, numbered by first appearance", () => {
     const index = buildJudgeIndex(
       [request("FR-001"), request("FR-002", "curie"), request("FR-003"), request("FR-004", "curie")],
-      DEFAULT_VERIFY_BUDGET,
-    );
+      DEFAULT_VERIFY_BUDGET, "");
     expect(index.map((e) => e.invocation_id)).toEqual([
       "self_check_judge_0000",
       "self_check_judge_0001",
@@ -47,8 +46,7 @@ describe("buildJudgeIndex batches requests per (judge, model)", () => {
   it("splits a judge's batch by model: an architecture claim's diversity slots never share a prompt", () => {
     const index = buildJudgeIndex(
       [request("ARCH-1", "fermi", "architecture"), request("ARCH-1", "curie", "architecture"), request("ARCH-2", "fermi", "architecture")],
-      DEFAULT_VERIFY_BUDGET,
-    );
+      DEFAULT_VERIFY_BUDGET, "");
     for (const group of groupJudgeIndex(index)) {
       expect(new Set(group.map((e) => e.model)).size).toBe(1);
       expect(new Set(group.map((e) => e.request.judge.name)).size).toBe(1);
@@ -56,13 +54,13 @@ describe("buildJudgeIndex batches requests per (judge, model)", () => {
   });
 
   it("opens a new invocation rather than asking one judge about the same claim twice", () => {
-    const index = buildJudgeIndex([request("FR-001"), request("FR-001")], DEFAULT_VERIFY_BUDGET);
+    const index = buildJudgeIndex([request("FR-001"), request("FR-001")], DEFAULT_VERIFY_BUDGET, "");
     expect(index[0].invocation_id).not.toBe(index[1].invocation_id);
   });
 });
 
 describe("parseVerdicts reads a batched answer per claim", () => {
-  const index = buildJudgeIndex([request("FR-001"), request("FR-002"), request("FR-003")], DEFAULT_VERIFY_BUDGET);
+  const index = buildJudgeIndex([request("FR-001"), request("FR-002"), request("FR-003")], DEFAULT_VERIFY_BUDGET, "");
   const id = index[0].invocation_id;
 
   it("matches each object of the array to its claim, whatever the order", () => {
@@ -99,7 +97,7 @@ describe("parseVerdicts reads a batched answer per claim", () => {
   });
 
   it("accepts a single object for an invocation of one claim only when it names that claim", () => {
-    const one = buildJudgeIndex([request("AC-001")], DEFAULT_VERIFY_BUDGET);
+    const one = buildJudgeIndex([request("AC-001")], DEFAULT_VERIFY_BUDGET, "");
     const oid = one[0].invocation_id;
     const read = (raw: unknown) => parseVerdicts(one, batch([{ invocation_id: oid, raw_text: JSON.stringify(raw) }]))[0];
     expect(read(verdict("AC-001", "FAIL")).verdict).toBe("FAIL");
@@ -119,7 +117,7 @@ describe("parseVerdicts reads a batched answer per claim", () => {
 
 describe("parseVerdicts skips JSON of the prose before the answer (review note 3 of #326)", () => {
   it("reads the verdict array after a footnote [1] and a checkbox [ ]", () => {
-    const index = buildJudgeIndex([request("FR-001"), request("FR-002")], DEFAULT_VERIFY_BUDGET);
+    const index = buildJudgeIndex([request("FR-001"), request("FR-002")], DEFAULT_VERIFY_BUDGET, "");
     const raw = `As noted in [1], with [ ] open: ${JSON.stringify([verdict("FR-001"), verdict("FR-002", "FAIL")])}`;
     const out = parseVerdicts(index, batch([{ invocation_id: index[0].invocation_id, raw_text: raw }]));
     expect(out.map((v) => v.verdict)).toEqual(["PASS", "FAIL"]);
@@ -128,7 +126,7 @@ describe("parseVerdicts skips JSON of the prose before the answer (review note 3
 
 describe("an incomplete element keeps its siblings' verdicts (Codex review of #327)", () => {
   it("degrades only the claim whose object has no verdict", () => {
-    const index = buildJudgeIndex([request("FR-001"), request("FR-002")], DEFAULT_VERIFY_BUDGET);
+    const index = buildJudgeIndex([request("FR-001"), request("FR-002")], DEFAULT_VERIFY_BUDGET, "");
     const raw = JSON.stringify([verdict("FR-001", "FAIL"), { claim_id: "FR-002" }]);
     const out = parseVerdicts(index, batch([{ invocation_id: index[0].invocation_id, raw_text: raw }]));
     expect(out[0].verdict).toBe("FAIL");

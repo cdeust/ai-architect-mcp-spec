@@ -221,17 +221,23 @@ export function boundFullStateResponse(state) {
     // The work product is re-derivable from the exported PRD files; for a
     // diagnostic response the per-section STATUS (type/status/attempt/violations)
     // is what matters. Strip the heavy `content` field, leaving the status shell.
-    if (!fits() && Array.isArray(work.sections) && work.sections.length > 0) {
-        const sections = work.sections;
+    // `revises` is the text an independent review refused, kept beside the
+    // draft while a planning run drafts the section again: as heavy as the
+    // draft, and written in the files of the document before. It goes first.
+    // A state always holds its sections as an array (PipelineStateSchema).
+    for (const field of ["revises", "content"]) {
+        if (fits())
+            break;
         let reclaimed = 0;
-        const stripped = sections.map((s) => {
-            if (typeof s.content === "string" && s.content.length > 0) {
-                reclaimed += serializedChars(s.content);
+        const stripped = work.sections.map((s) => {
+            const text = s[field];
+            if (typeof text === "string" && text.length > 0) {
+                reclaimed += serializedChars(text);
                 return {
                     ...s,
-                    content: {
+                    [field]: {
                         omitted: true,
-                        chars: serializedChars(s.content),
+                        chars: serializedChars(text),
                         hint: "section markdown is in the exported PRD file (written_files)",
                     },
                 };
@@ -241,7 +247,7 @@ export function boundFullStateResponse(state) {
         if (reclaimed > 0) {
             work.sections = stripped;
             applied.push({
-                field: "sections[].content",
+                field: `sections[].${field}`,
                 kind: "omitted",
                 reclaimed_chars: reclaimed,
             });

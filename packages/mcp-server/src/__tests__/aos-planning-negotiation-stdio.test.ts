@@ -254,3 +254,158 @@ describe("architect-os starts a reviewed planning run on the built bundle", () =
     throw new Error("The planning run never reached done");
   }, 180_000);
 });
+
+/**
+ * A Define its review refuses, as architect-os drives it: the refusal comes
+ * back as a question on the path `plan:spec resume` answers, the operator
+ * answers it, the Define is drafted again and judged again, and the run ends
+ * reviewed. The host below keeps what architect-os's host keeps
+ * (drive-spec.ts and planning-journal.ts at d2759727):
+ *   - an action as `specHostAction` parses it, which drops any field it does
+ *     not name (spec-pipeline.ts:25-33);
+ *   - a batch it has journaled is never run again: a pending batch whose
+ *     bytes equal an earlier one is SPEC_ACKNOWLEDGED_BATCH_REISSUED
+ *     (drive-spec.ts:304-309);
+ *   - an artifact is never rewritten with other bytes: SPEC_ARTIFACT_CONFLICT
+ *     (planning-journal.ts:153-157), under the names artifactPath accepts
+ *     (drive-spec.ts:241-251).
+ * The judges and the drafter are the planning host's; this test only makes
+ * the judges refuse one criterion of the recorded document while the
+ * document holds it as recorded, and the drafter return that criterion
+ * corrected in its revision.
+ */
+describe("architect-os drives a Define its review refuses through one revision", () => {
+  const REFUSED_LINE = "- AC-002: Given `--until ci`, the command ends after CI before any publication (FR-002).";
+  const REVISED_LINE = "- AC-002: Given `--until ci`, the command ends after CI before any publication and prints `stopped before publication` (FR-002).";
+  const REASON = "The criterion does not say what the command prints when it stops, so the stop cannot be told from a failure.";
+  const ANSWER = "It prints `stopped before publication` on standard output and exits 0.";
+  const actionDigest = (value: unknown) => digest(JSON.stringify(value));
+  type Verdict = { claim_id: string; verdict: string; rationale: string };
+
+  /** The planning host, with the one refusal and the one correction of this test. */
+  function revisingHost() {
+    const host = makePlanningHost();
+    return (action: NextAction) => {
+      if (action.kind === "spawn_subagents" && action.batch_id === "section_generate_acceptance_criteria" &&
+          action.invocations[0]!.prompt.includes("<revision>")) {
+        const { prompt, invocation_id, model_route } = action.invocations[0]!;
+        const block = prompt.slice(prompt.indexOf("<revision>\n"), prompt.indexOf("\n</revision>"));
+        const { previous } = JSON.parse(block.split("\n").at(-1)!) as { previous: string };
+        return {
+          kind: "subagent_batch_result" as const, batch_id: action.batch_id,
+          responses: [{ invocation_id, raw_text: previous.replace(REFUSED_LINE, REVISED_LINE),
+            model_receipt: { ...model_route!, session_id: "session-" + model_route!.model } }],
+        };
+      }
+      const result = host(action);
+      if (action.kind !== "spawn_subagents" || !action.batch_id.startsWith("self_check_verify") ||
+          result.kind !== "subagent_batch_result") return result;
+      return {
+        ...result,
+        responses: result.responses.map((response, index) => ({
+          ...response,
+          raw_text: JSON.stringify((JSON.parse(response.raw_text!) as Verdict[]).map((verdict) =>
+            verdict.claim_id === "AC-002" && action.invocations[index]!.prompt.includes(REFUSED_LINE)
+              ? { ...verdict, verdict: "FAIL", rationale: REASON } : verdict)),
+        })),
+      };
+    };
+  }
+
+  it("asks about the finding, takes the operator's answer, and serves the Define and the plan of the revision", async () => {
+    const producer = await connect();
+    await negotiateStartup(producer.client);
+    const { run_id } = JSON.parse(await producer.call("start_pipeline", START)) as { run_id: string };
+    const respond = revisingHost();
+    const submit = async (result: unknown) => {
+      const ack = JSON.parse(await producer.call("submit_action_result", { run_id, result })) as { run_id: string };
+      expect(ack.run_id).toBe(run_id);
+    };
+    const batches = new Set<string>();
+    const artifacts = new Map<string, string>();
+    const questions: Array<Extract<z.infer<typeof specHostAction>, { kind: "ask_user" }>> = [];
+    const order: string[] = [];
+
+    for (let turn = 0; turn < 400; turn++) {
+      const action = await pendingAction(producer, run_id);
+      if (action.kind === "failed") throw new Error(`Run failed at ${action.step}: ${action.reason}`);
+      if (action.kind === "done") {
+        expect(action.outcome, action.summary).toEqual({ status: "passed", reasons: [] });
+        break;
+      }
+      if (action.kind === "spawn_subagents") {
+        // drive-spec.ts:304-309: an earlier matching batch cannot run again.
+        const sha = actionDigest(action);
+        expect(batches.has(sha), `SPEC_ACKNOWLEDGED_BATCH_REISSUED: ${action.batch_id}`).toBe(false);
+        batches.add(sha);
+        order.push(action.batch_id.replace(/_[a-f0-9]{64}$/, ""));
+      }
+      if (action.kind === "write_file") {
+        // drive-spec.ts:241-251, then planning-journal.ts:153-157.
+        const parts = action.path.split("/");
+        expect(parts.slice(0, 2), action.path).toEqual(["prd-output", run_id.slice(0, 8)]);
+        expect(parts).toHaveLength(3);
+        expect(parts[2]).toMatch(/^[A-Za-z0-9][A-Za-z0-9._-]*$/);
+        expect(artifacts.get(parts[2]!) ?? action.content, `SPEC_ARTIFACT_CONFLICT: ${parts[2]}`).toBe(action.content);
+        artifacts.set(parts[2]!, action.content);
+        order.push(parts[2]!);
+      }
+      if (action.kind === "ask_user" && action.question_id.startsWith("define_finding_")) {
+        // What the producer serves is what architect-os keeps: no field of the question is outside its schema.
+        const served = JSON.parse(await producer.call("get_pipeline_state", { run_id, format: "action", invocation_offset: 0 })) as { action: unknown };
+        expect(served.action).toEqual(action);
+        questions.push(action);
+        order.push("define_finding");
+        // An answer under the id of another finding of this review is no answer: the same question is still pending.
+        await submit({ kind: "user_answer", question_id: "define_finding_" + "0".repeat(64), selected: [], freeform: ANSWER });
+        expect(await pendingAction(producer, run_id)).toEqual(action);
+        // No Define is served while the finding is open.
+        await expect(producer.call("get_pipeline_state", { run_id, format: "define_handoff_v1" })).rejects.toThrow('"code":"define_not_pending"');
+        // drive-spec.ts:354-359: the operator's answer file becomes this result.
+        await submit({ kind: "user_answer", question_id: action.question_id, selected: [], freeform: ANSWER });
+        continue;
+      }
+      await submit(respond(action as NextAction));
+    }
+
+    // One question, about the refused criterion, with the reviewer's reason and no way to pass the Define.
+    expect(questions).toHaveLength(1);
+    expect(questions[0]).toMatchObject({
+      question_id: expect.stringMatching(/^define_finding_[a-f0-9]{64}$/),
+      header: "Review finding 1 of 1: AC-002 FAIL",
+      options: [{ label: "Repair from the review" }, { label: "Stop" }],
+      multi_select: false,
+    });
+    expect(questions[0]!.description).toContain(REFUSED_LINE.slice("- AC-002: ".length));
+    expect(questions[0]!.description).toContain(`FAIL (genius:borges, ${reviewer.model}): ${REASON}`);
+
+    // The round: the first document and its report, the question, then every section again, the files of the
+    // revision under their own names, its scope review, its judges, the Plan, and its report.
+    const firstReview = order.indexOf("define_finding");
+    expect(order.slice(firstReview - 1)).toEqual([
+      "10-verification-report.md", "define_finding",
+      "section_generate_overview", "section_generate_requirements", "section_generate_acceptance_criteria", "section_generate_testing",
+      "jira_generation_tickets",
+      "01-prd.rev1.md", "05-testing.rev1.md", "07-jira-tickets.rev1.md", "00-run-notes.rev1.md",
+      "self_check_scope_coverage", "self_check_verify", "spec_plan_draft", "spec_plan_review",
+      "10-verification-report.rev1.md",
+    ]);
+    expect(artifacts.get("01-prd.md")).toContain(REFUSED_LINE);
+    expect(artifacts.get("01-prd.rev1.md")).toContain(REVISED_LINE);
+    expect(artifacts.get("01-prd.rev1.md")).not.toContain(REFUSED_LINE);
+    expect(artifacts.get("10-verification-report.rev1.md")).toContain(
+      `Review of the first document:\n- AC-002 (FAIL, genius:borges, ${reviewer.model}): answered by the operator (clarification:5:5)\n`);
+
+    // drive-spec.ts:322-346 and verified-proposal.ts:44-70: the Define and the reviewed plan served are the revision's.
+    const define = (await producer.call("get_pipeline_state", { run_id, format: "define_handoff_v1" })) + "\n";
+    const handoff = (JSON.parse(define) as { handoff: { run_id: string; acceptance: Array<{ id: string; text: string }> } }).handoff;
+    expect(handoff.run_id).toBe(run_id);
+    expect(handoff.acceptance.find(({ id }) => id === "AC-002")?.text).toBe(REVISED_LINE.slice("- AC-002: ".length));
+    const text = await producer.call("get_pipeline_state", { run_id, format: "reviewed_plan_v1", plan_step: PLAN_STEP });
+    const { reviewed_plan: plan, define_review: scope } = planReview.parse(JSON.parse(text));
+    expect([plan.drafter, plan.reviewer, scope.drafter, scope.reviewer]).toEqual([drafter, reviewer, drafter, reviewer]);
+    const binding = { version: plan.version, run_id, define_sha256: digest(define), proposal_sha256: digest(jsonFile(plan.proposal)) };
+    expect(plan).toMatchObject({ proposal: { step: PLAN_STEP }, ...binding, plan_sha256: digest(jsonFile(binding)) });
+    expect(scope.define_sha256).toBe(digest(define));
+  }, 240_000);
+});
