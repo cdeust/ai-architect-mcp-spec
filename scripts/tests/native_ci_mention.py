@@ -20,7 +20,7 @@ EXPECTED = {"mcp__candidate_files__" + name for name in (
 def stream(block):
     tool = block["type"] == "tool_use"
     message = {"id": "msg_fixture", "type": "message", "role": "assistant",
-               "model": "claude-opus-5-5", "content": [], "stop_reason": None,
+               "model": "claude-sonnet-5-5", "content": [], "stop_reason": None,
                "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1}}
     start = {**block, "input": {}} if tool else {"type": "text", "text": ""}
     delta = ({"type": "input_json_delta", "partial_json": json.dumps(block["input"])}
