@@ -57925,6 +57925,12 @@ function dedupeById(claims) {
 }
 
 // packages/verification/dist/claim-spans.js
+var FR_LINE_RE2 = /^(?:[-*|][ \t]*)?(FR-\d{3,})[ \t]*[|:\-–—][ \t]*([^\s|])/i;
+var AC_LINE_RE2 = /^(?:[-*|][ \t]*)?(AC-\d{3,})[ \t]*[|:\-–—][ \t]*([^\s|])/i;
+var RISK_BULLET_RE = /^[-*][ \t]/;
+var RISK_KW_RE = /risk|failure|hazard|threat|attack|vulnerab/i;
+var DDL_START_RE = /\bCREATE\s+(?:TABLE|TYPE|ENUM|INDEX|VIEW)\s+(\w+)/gi;
+var TEST_FN_START_RE = /\b(?:func|def|fn|it|test)[ \t]+(\w+)\(/gi;
 var isTableRow = (line) => line.trimStart().startsWith("|");
 var isFence = (line) => line.trimStart().startsWith("```");
 var isListItem = (line) => /^[-*+]\s/.test(line.trimStart());
@@ -57959,29 +57965,50 @@ function unitSpanAtLine(lines, index2) {
     end += 1;
   return lines.slice(start, end).join("\n");
 }
+function hasTestFnStart(line) {
+  TEST_FN_START_RE.lastIndex = 0;
+  let m;
+  while ((m = TEST_FN_START_RE.exec(line)) !== null) {
+    if (/test/i.test(m[1]))
+      return true;
+  }
+  return false;
+}
 function testBlockSpan(lines, index2) {
   let end = index2 + 1;
   while (end < lines.length) {
     const line = lines[end];
-    TEST_FN_RE.lastIndex = 0;
-    if (line.trim() === "" || isFence(line) || HEADING_RE.test(line) || TEST_FN_RE.test(line))
+    if (line.trim() === "" || isFence(line) || HEADING_RE.test(line) || hasTestFnStart(line))
       break;
     end += 1;
   }
   return lines.slice(index2, end).join("\n");
 }
-function lineSpans(section_type, content, re2, idOf) {
+function prefixedIdSpans(section_type, content, lineRe) {
+  const lines = content.split(/\r?\n/);
+  const spans = [];
+  for (let index2 = 0; index2 < lines.length; index2++) {
+    const m = lineRe.exec(lines[index2].trimStart());
+    if (!m)
+      continue;
+    spans.push({ claim_id: m[1].toUpperCase(), section_type, span: lineItemSpan(lines, index2) });
+  }
+  return spans;
+}
+function riskSpans(section_type, content) {
   const lines = content.split(/\r?\n/);
   const spans = [];
   let counter = 0;
   for (let index2 = 0; index2 < lines.length; index2++) {
-    const m = lines[index2].match(re2);
-    if (!m)
-      continue;
-    if (m[2] !== void 0 && !m[2].trim())
+    const trimmed = lines[index2].trimStart();
+    if (!RISK_BULLET_RE.test(trimmed) || !RISK_KW_RE.test(trimmed))
       continue;
     counter += 1;
-    spans.push({ claim_id: idOf(m, counter), section_type, span: lineItemSpan(lines, index2) });
+    spans.push({
+      claim_id: `RISK-${counter.toString().padStart(2, "0")}`,
+      section_type,
+      span: lineItemSpan(lines, index2)
+    });
   }
   return spans;
 }
@@ -58038,14 +58065,15 @@ function dataModelSpans(section_type, content) {
   const lines = content.split(/\r?\n/);
   const spans = [];
   let counter = 0;
-  for (const m of content.matchAll(DDL_RE)) {
+  for (const m of content.matchAll(DDL_START_RE)) {
+    const semi = content.indexOf(";", m.index + m[0].length);
+    if (semi === -1)
+      break;
     counter += 1;
-    const nameMatch = m[1].match(/CREATE\s+(?:TABLE|TYPE|ENUM|INDEX|VIEW)\s+(\w+)/i);
-    const name323 = nameMatch[1];
     const start = lineIndexAtOffset(content, m.index);
-    const end = lineIndexAtOffset(content, m.index + m[0].length - 1);
+    const end = lineIndexAtOffset(content, semi);
     spans.push({
-      claim_id: `DDL-${counter.toString().padStart(2, "0")}-${name323.toUpperCase()}`,
+      claim_id: `DDL-${counter.toString().padStart(2, "0")}-${m[1].toUpperCase()}`,
       section_type,
       span: lines.slice(start, end + 1).join("\n")
     });
@@ -58056,7 +58084,9 @@ function testSpans(section_type, content) {
   const lines = content.split(/\r?\n/);
   const spans = [];
   let counter = 0;
-  for (const m of content.matchAll(TEST_FN_RE)) {
+  for (const m of content.matchAll(TEST_FN_START_RE)) {
+    if (!/test/i.test(m[1]))
+      continue;
     counter += 1;
     spans.push({
       claim_id: `TEST-${counter.toString().padStart(3, "0")}-${m[1].slice(0, 32)}`,
@@ -58084,11 +58114,11 @@ function extractClaimSpans(sectionType, content) {
   switch (sectionType) {
     case "requirements":
     case "api_specification":
-      return lineSpans(sectionType, content, FR_LINE_RE, (m) => m[1].toUpperCase());
+      return prefixedIdSpans(sectionType, content, FR_LINE_RE2);
     case "acceptance_criteria":
-      return lineSpans(sectionType, content, AC_LINE_RE, (m) => m[1].toUpperCase());
+      return prefixedIdSpans(sectionType, content, AC_LINE_RE2);
     case "risks":
-      return lineSpans(sectionType, content, RISK_LINE_RE, (_m, n) => `RISK-${n.toString().padStart(2, "0")}`);
+      return riskSpans(sectionType, content);
     case "performance_requirements":
       return performanceSpans(sectionType, content);
     case "technical_specification":

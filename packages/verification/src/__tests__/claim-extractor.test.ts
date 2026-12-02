@@ -172,18 +172,19 @@ AC-010 : Étant donné le code source, quand on l'inspecte, alors aucune fonctio
       { claim_id: "SP-TOTAL-01", section_type: "timeline", span: "Total: 8 sp" },
     ]);
 
-    // DDL multi-line statement (with multiple spaces between keywords)
-    const ddl = "CREATE  TABLE  receipts (\n  id uuid\n);\n\nCREATE TABLE entries (id uuid);";
+    // DDL multi-line statement (with multiple spaces between keywords) and unterminated DDL
+    const ddl = "CREATE  TABLE  receipts (\n  id uuid\n);\n\nCREATE TABLE entries (id uuid);\n\nCREATE TABLE dangling (id uuid)";
     expect(extractClaimSpans("data_model", ddl)).toEqual([
       { claim_id: "DDL-01-RECEIPTS", section_type: "data_model", span: "CREATE  TABLE  receipts (\n  id uuid\n);" },
       { claim_id: "DDL-02-ENTRIES", section_type: "data_model", span: "CREATE TABLE entries (id uuid);" },
     ]);
 
     // Test functions: stops at whitespace-only blank line, fence, heading, or next test function (testing & test_code)
-    const tests = "```python\ndef test_a():\n    assert 1\ndef test_b():\n    assert 2\n  ```\n## Heading\ndef test_c():\n    assert 3\n   \n    after_blank()\ndef test_d():\n    assert 4\n## After";
+    // Non-test helper functions are ignored and do not terminate a test block.
+    const tests = "```python\ndef test_a():\n    def helper():\n        return 1\ndef  test_b():\n    assert 2\n  ```\n## Heading\ndef test_c():\n    assert 3\n   \n    after_blank()\ndef test_d():\n    assert 4\n## After";
     expect(extractClaimSpans("testing", tests)).toEqual([
-      { claim_id: "TEST-001-test_a", section_type: "testing", span: "def test_a():\n    assert 1" },
-      { claim_id: "TEST-002-test_b", section_type: "testing", span: "def test_b():\n    assert 2" },
+      { claim_id: "TEST-001-test_a", section_type: "testing", span: "def test_a():\n    def helper():\n        return 1" },
+      { claim_id: "TEST-002-test_b", section_type: "testing", span: "def  test_b():\n    assert 2" },
       { claim_id: "TEST-003-test_c", section_type: "testing", span: "def test_c():\n    assert 3" },
       { claim_id: "TEST-004-test_d", section_type: "testing", span: "def test_d():\n    assert 4" },
     ]);
@@ -191,13 +192,27 @@ AC-010 : Étant donné le code source, quand on l'inspecte, alors aucune fonctio
       { claim_id: "TEST-001-test_long_function_name_exceedin", section_type: "test_code", span: "def test_long_function_name_exceeding_thirty_two_chars_total():\n    assert 1" },
     ]);
 
-    // Risks & document-level helper
+    // FR/AC edge forms: bare IDs, compact bullets, mid-line non-matches, empty bodies, suffix-junk IDs
+    expect(
+      extractClaimSpans("requirements", "FR-001:x\n-FR-002: y\nprose FR-003: ignored\nFR-004:   |\nFR-005x: bad"),
+    ).toEqual([
+      { claim_id: "FR-001", section_type: "requirements", span: "FR-001:x" },
+      { claim_id: "FR-002", section_type: "requirements", span: "-FR-002: y" },
+    ]);
+    expect(
+      extractClaimSpans("acceptance_criteria", "AC-001:x\n-AC-002: y\nprose AC-003: ignored\nAC-004:   |\nAC-005x: bad"),
+    ).toEqual([
+      { claim_id: "AC-001", section_type: "acceptance_criteria", span: "AC-001:x" },
+      { claim_id: "AC-002", section_type: "acceptance_criteria", span: "-AC-002: y" },
+    ]);
+
+    // Risks & document-level helper (indented bullet, non-bullet with dash+keyword, bullet without keyword)
     const doc = extractClaimSpansFromDocument([
-      { type: "risks", content: "- Risk of crash.\n- Risk of full disk." },
+      { type: "risks", content: "  - Risk of crash.\n- Benign note.\nProse - risk mid-line.\n- Risk of full disk." },
       { type: "overview", content: "No claims here." },
     ]);
     expect(doc).toEqual([
-      { claim_id: "RISK-01", section_type: "risks", span: "- Risk of crash." },
+      { claim_id: "RISK-01", section_type: "risks", span: "  - Risk of crash." },
       { claim_id: "RISK-02", section_type: "risks", span: "- Risk of full disk." },
     ]);
   });

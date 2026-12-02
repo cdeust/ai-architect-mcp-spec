@@ -7,17 +7,19 @@
  */
 import type { SectionType } from "@prd-gen/core";
 import {
-  AC_LINE_RE,
   ARCH_PATTERNS,
-  DDL_RE,
-  FR_LINE_RE,
   HEADING_RE,
   NFR_PATTERNS,
-  RISK_LINE_RE,
   SECURITY_KEYWORDS,
   SP_TOTAL_RE,
-  TEST_FN_RE,
 } from "./claim-extractor.js";
+
+const FR_LINE_RE = /^(?:[-*|][ \t]*)?(FR-\d{3,})[ \t]*[|:\-–—][ \t]*([^\s|])/i;
+const AC_LINE_RE = /^(?:[-*|][ \t]*)?(AC-\d{3,})[ \t]*[|:\-–—][ \t]*([^\s|])/i;
+const RISK_BULLET_RE = /^[-*][ \t]/;
+const RISK_KW_RE = /risk|failure|hazard|threat|attack|vulnerab/i;
+const DDL_START_RE = /\bCREATE\s+(?:TABLE|TYPE|ENUM|INDEX|VIEW)\s+(\w+)/gi;
+const TEST_FN_START_RE = /\b(?:func|def|fn|it|test)[ \t]+(\w+)\(/gi;
 
 export interface ClaimSpan {
   readonly claim_id: string;
@@ -60,28 +62,50 @@ function unitSpanAtLine(lines: readonly string[], index: number): string {
   return lines.slice(start, end).join("\n");
 }
 
+function hasTestFnStart(line: string): boolean {
+  TEST_FN_START_RE.lastIndex = 0;
+  let m: RegExpExecArray | null;
+  while ((m = TEST_FN_START_RE.exec(line)) !== null) {
+    if (/test/i.test(m[1])) return true;
+  }
+  return false;
+}
+
 /** Full source block of a test function starting at `index`. */
 function testBlockSpan(lines: readonly string[], index: number): string {
   let end = index + 1;
   while (end < lines.length) {
     const line = lines[end];
-    TEST_FN_RE.lastIndex = 0;
-    if (line.trim() === "" || isFence(line) || HEADING_RE.test(line) || TEST_FN_RE.test(line)) break;
+    if (line.trim() === "" || isFence(line) || HEADING_RE.test(line) || hasTestFnStart(line)) break;
     end += 1;
   }
   return lines.slice(index, end).join("\n");
 }
 
-function lineSpans(section_type: SectionType, content: string, re: RegExp, idOf: (m: RegExpMatchArray, n: number) => string): ClaimSpan[] {
+function prefixedIdSpans(section_type: SectionType, content: string, lineRe: RegExp): ClaimSpan[] {
+  const lines = content.split(/\r?\n/);
+  const spans: ClaimSpan[] = [];
+  for (let index = 0; index < lines.length; index++) {
+    const m = lineRe.exec(lines[index].trimStart());
+    if (!m) continue;
+    spans.push({ claim_id: m[1].toUpperCase(), section_type, span: lineItemSpan(lines, index) });
+  }
+  return spans;
+}
+
+function riskSpans(section_type: SectionType, content: string): ClaimSpan[] {
   const lines = content.split(/\r?\n/);
   const spans: ClaimSpan[] = [];
   let counter = 0;
   for (let index = 0; index < lines.length; index++) {
-    const m = lines[index].match(re);
-    if (!m) continue;
-    if (m[2] !== undefined && !m[2].trim()) continue;
+    const trimmed = lines[index].trimStart();
+    if (!RISK_BULLET_RE.test(trimmed) || !RISK_KW_RE.test(trimmed)) continue;
     counter += 1;
-    spans.push({ claim_id: idOf(m, counter), section_type, span: lineItemSpan(lines, index) });
+    spans.push({
+      claim_id: `RISK-${counter.toString().padStart(2, "0")}`,
+      section_type,
+      span: lineItemSpan(lines, index),
+    });
   }
   return spans;
 }
@@ -142,14 +166,14 @@ function dataModelSpans(section_type: SectionType, content: string): ClaimSpan[]
   const lines = content.split(/\r?\n/);
   const spans: ClaimSpan[] = [];
   let counter = 0;
-  for (const m of content.matchAll(DDL_RE)) {
+  for (const m of content.matchAll(DDL_START_RE)) {
+    const semi = content.indexOf(";", m.index! + m[0].length);
+    if (semi === -1) break;
     counter += 1;
-    const nameMatch = m[1].match(/CREATE\s+(?:TABLE|TYPE|ENUM|INDEX|VIEW)\s+(\w+)/i);
-    const name = nameMatch![1];
     const start = lineIndexAtOffset(content, m.index!);
-    const end = lineIndexAtOffset(content, m.index! + m[0].length - 1);
+    const end = lineIndexAtOffset(content, semi);
     spans.push({
-      claim_id: `DDL-${counter.toString().padStart(2, "0")}-${name.toUpperCase()}`,
+      claim_id: `DDL-${counter.toString().padStart(2, "0")}-${m[1].toUpperCase()}`,
       section_type,
       span: lines.slice(start, end + 1).join("\n"),
     });
@@ -161,7 +185,8 @@ function testSpans(section_type: SectionType, content: string): ClaimSpan[] {
   const lines = content.split(/\r?\n/);
   const spans: ClaimSpan[] = [];
   let counter = 0;
-  for (const m of content.matchAll(TEST_FN_RE)) {
+  for (const m of content.matchAll(TEST_FN_START_RE)) {
+    if (!/test/i.test(m[1])) continue;
     counter += 1;
     spans.push({
       claim_id: `TEST-${counter.toString().padStart(3, "0")}-${m[1].slice(0, 32)}`,
@@ -191,11 +216,11 @@ export function extractClaimSpans(sectionType: SectionType, content: string): re
   switch (sectionType) {
     case "requirements":
     case "api_specification":
-      return lineSpans(sectionType, content, FR_LINE_RE, (m) => m[1].toUpperCase());
+      return prefixedIdSpans(sectionType, content, FR_LINE_RE);
     case "acceptance_criteria":
-      return lineSpans(sectionType, content, AC_LINE_RE, (m) => m[1].toUpperCase());
+      return prefixedIdSpans(sectionType, content, AC_LINE_RE);
     case "risks":
-      return lineSpans(sectionType, content, RISK_LINE_RE, (_m, n) => `RISK-${n.toString().padStart(2, "0")}`);
+      return riskSpans(sectionType, content);
     case "performance_requirements":
       return performanceSpans(sectionType, content);
     case "technical_specification":
