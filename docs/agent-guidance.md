@@ -62,8 +62,9 @@ the prompt was written before the contract, and the repository's own standards a
    not rebase a pull request branch onto the main branch, do not use the branch-update
    button or its API, and do not write that a pull request is late: a late pull request
    merges. The only exception is a real conflict (`mergeable_state` is `dirty`): merge the
-   main branch into the branch with a merge commit, resolve it, rerun the touched tests,
-   check that the merge did not change the meaning of either side, and push normally.
+   main branch into the branch with a merge commit, resolve it, check that the merge did
+   not change the meaning of either side, and push normally: the hosted checks judge the
+   merge (rule 8).
 5. **One pull request in flight.** A pull request is in flight while a check runs on it, a
    review runs on it, or an approve waits for the merge. While one is in flight, open no
    other pull request (issue, relaunch or next slice) and push to no other branch.
@@ -74,18 +75,23 @@ the prompt was written before the contract, and the repository's own standards a
    `ci/budget-counts-contract-reviews` and anything labelled `hold` or `do-not-merge` alone.
    Routines leave drafts alone. A session may push to its own draft and mark it ready
    under rule 10. Leave another session's draft alone.
-8. **The work is verified before the pull request exists** (Cortex ADR-1132). Before
-   opening a pull request, and before each push to one, run the `unit` and `regression`
-   commands of `ci.json` on a clean copy of the commit, a worktree under
-   `.claude/worktrees/`, plus what the change needs beyond them, and put each command
-   with its passed, failed and skipped counts in the pull request body. A command the
-   session cannot run is named there with the reason. The hosted gate (`gate.yml`) stays the gate:
-   `gate-linux` judges the receipts of producers that run at the same time (a plan, one job per check,
-   one Stryker lane per part of the changed production files) with the gate of the first parent, and
-   `gate-macos` runs that gate whole (CONTRIBUTING.md, "Continuous integration"). It is not the place
-   to find out whether a change works. After a conflict merge under
-   rule 4, the touched tests are enough. A changelog or documentation entry is pushed
-   with the change it records; documentation is pushed alone only to fix a blocker.
+8. **The hosted CI is the test** (owner decision, 1 December 2026; it replaces the local
+   verification of Cortex ADR-1132 here). No test, gate or suite is required to pass on the
+   machine of the session before a pull request is opened or pushed to: the hosted gate
+   (`gate.yml`: `gate-linux` judges the receipts of producers that run at the same time, a
+   plan, one job per check, one Stryker lane per part of the changed production files, with
+   the gate of the first parent; `gate-macos` runs that gate whole; CONTRIBUTING.md,
+   "Continuous integration") and the Pipeline judge the head of every pull request. A run
+   of a head that a later push superseded is cancelled, and that head cannot merge: the
+   resolver requires `gate-linux` and `gate-macos` on the exact head it merges. The pull
+   request body says what the change proves and which hosted checks prove it. A local run
+   (`pnpm gate`, one command of `ci.json`) stays a tool, to learn sooner or to diagnose a
+   hosted failure its log does not explain; it is never a condition of a push, with one
+   exception: rule 9's replay, because the earlier validator runs only in the Pipeline
+   after the merge and no hosted check of the pull request plays it. After a conflict merge
+   under rule 4, push the merge and let the hosted checks judge it. A changelog or
+   documentation entry is pushed with the change it records; documentation is pushed alone
+   only to fix a blocker.
 9. **A pull request that changes the `ci.json` validator leaves a tree the earlier
    validator still passes** (Cortex ADR-1134). The Pipeline after merge runs the workflow
    of the commit before the merge: its `contract` job validates the merged tree, `ci.json`
@@ -94,13 +100,15 @@ the prompt was written before the contract, and the repository's own standards a
    the two pull requests that added a key to `ci.json` together with the validator that
    accepts it each merged, then failed that job, and the test jobs of that run were
    skipped. Such a pull request replays the step before it is opened and before each push
-   to it: the validator as it was before its commits, on the tree after them. So a key
+   to it: the validator as it was before its commits, on the tree after them (the one
+   local run rule 8 still requires, since no hosted check of the pull request plays the
+   earlier validator), and its body gives the command and its result. So a key
    enters `ci.json` in a pull request after the one that taught the validator to accept
    it; what fails without the key, a validator that requires it or a reader that refuses
    its absence, comes with the key or after it; a key the validator requires leaves
    `ci.json` after the validator stopped requiring it.
 10. **Work in small batches, in a draft.** Open a draft pull request as soon as the first
-    gated commit exists, and push each gated batch to it. Routines leave drafts alone
+    commit exists, and push each batch to it. Routines leave drafts alone
     (rule 7), and draft pushes spend none of rule 2's three reviews because the review
     jobs skip drafts ([budget job](../.github/workflows/claude-review.yml#L31),
     [review job](../.github/workflows/claude-review.yml#L70)). In
@@ -108,50 +116,32 @@ the prompt was written before the contract, and the repository's own standards a
     the autopilot pushed its own fix (`42423f2`) while the session's commits were still
     local, so the branch diverged. Owner decision of 19 November 2026: sessions
     work in small batches.
-    Mark the pull request ready only after a reviewer other than its author has read its
-    current head and its body carries the counts of rule 8. For a batch pushed from a local
-    machine, require a passed delivery-gate verdict on that head's tree. For a hosted
-    session with no local verdict, require a successful run of `gate.yml` on the current
-    head, with `gate-linux` and `gate-macos` passing. Marking it ready starts the review
+    Mark the pull request ready once a successful run of `gate.yml` on the current head has
+    `gate-linux` and `gate-macos` passing. Marking it ready starts the Claude review of that
+    head, a reviewer other than its author
     ([`ready_for_review`](../.github/workflows/claude-review.yml#L10)).
-    For every push from a local machine, the delivery gate's pre-push hook requires a
-    passed verdict on the tip. Make each batch worth a gate run, such as one pass or one slice,
-    and keep commits local between gate runs only for the length of that work.
+    Make each batch worth a hosted run, such as one pass or one slice.
     Run `git fetch` before working on the branch and before every push. Read and
     integrate commits pushed by another author, including the autopilot, before pushing.
     If the local and remote tips of the working branch diverge, merge the fetched working
-    branch tip, resolve conflicts and run the full delivery gate on the resulting tree before
-    a local push. A conflict with `main` follows rule 4. Never force a push. Once the pull
-    request is ready, keep local commits ahead of its remote head
-    for at most one gate run, except while a `PR Review` run is in progress (rule 2).
+    branch tip, resolve conflicts and push the result for the hosted gate to judge. A conflict with `main` follows rule 4. Never force a push. Once the pull
+    request is ready, push local commits once the batch is done, except while a `PR Review`
+    run is in progress (rule 2).
     Under rule 5, a draft with a running check is in flight. This is this repository's
     addition to the `cdeust/Cortex` contract, and the same rule is owed there.
 
 ## The delivery gate
 
-`CONTRIBUTING.md`, "The delivery gate", and `.claude/skills/deliver/SKILL.md`
-bind every agent that pushes from a machine of its own: the commit is judged
-by `pnpm gate` before it is pushed, and git's pre-push hook refuses a commit
-without a passed verdict.
-
-The gate does not replace rule 8 of the CI contract above: rule 8 still
-applies. What the gate plays of it, on a clean copy of the commit: the build,
-the unit suite with its coverage thresholds (`pnpm test:coverage`), the perf
-suite, and the Python suites of `scripts/tests` (those of the `regression`
-command of `ci.json`, and the two guards beside them); then mutation testing
-of the changed lines, which rule 8 does not ask for. What stays the agent's
-job: whatever a command of `ci.json` does that `delivery-gate.json` does not
-list, and the pull request body, with each command and its passed, failed
-and skipped counts, read from the gate's output.
-
-A session on a hosted runner or in a cloud session has no hook and no
-verdict, and cannot be asked for them: its push is let through, and the
-hosted gate (`gate.yml`) judges it, mutation testing included. The refusals of the guard apply there too, in the ways
-it knows (`CONTRIBUTING.md` lists what it does not read): no forced push, no
-`--no-verify`, no merge by hand, no write to the repository through the
-API. An agent whose machine cannot run the sandbox does not go around
-the gate: it holds under rule 3 of the next section (an access it does not
-have), naming the sandbox.
+The hosted gate (`gate.yml`) judges the head of every pull request (rule 8 above;
+CONTRIBUTING.md, "The delivery gate" and "Continuous integration"): it runs, on
+hosted Linux and macOS, the checks of `delivery-gate.json` and mutation testing of
+the changed lines, with the gate of the first parent, and nothing merges without
+it on the exact head. `pnpm gate` runs the same gate on a machine; it is a tool,
+not a condition of a push, and `pnpm gate:install` is optional. The guard of the
+session (the `PreToolUse` hook of `.claude/settings.json`) refuses a forced push,
+a push outside `git push` (`send-pack`, `http-push`, whose forced forms the first
+refusal does not read), a merge by hand and a write to the repository through the
+API, on any machine; it does not ask for a local verdict.
 
 ### Installing trusted review files
 

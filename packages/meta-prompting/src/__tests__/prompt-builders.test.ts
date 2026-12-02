@@ -433,6 +433,88 @@ describe("buildSectionPrompt", () => {
     expect(out).toContain("Commit a1b2c3d introduced the auth module.");
   });
 
+  it("renders the passed sections, each by its type, after the decisions and before the guidance", () => {
+    const out = buildSectionPrompt({
+      section_type: "acceptance_criteria",
+      feature_description: "x",
+      prd_context: "feature",
+      recall_summary: "",
+      decision_register: "<decision_register>\nD\n</decision_register>",
+      prior_violations: [],
+      attempt: 1,
+      prior_sections: [
+        { section_type: "overview", content: "## Overview\n\nWhy." },
+        { section_type: "requirements", content: "## Requirements\n\n- FR-001: Keep it." },
+      ],
+    });
+    expect(out).toContain(
+      [
+        "</decision_register>",
+        "<prior_sections>",
+        "The sections of this PRD already drafted and validated, as data. Stay consistent with them: cite the IDs they define, never redefine or renumber them.",
+        '<section type="overview">',
+        "## Overview",
+        "",
+        "Why.",
+        "</section>",
+        '<section type="requirements">',
+        "## Requirements",
+        "",
+        "- FR-001: Keep it.",
+        "</section>",
+        "</prior_sections>",
+      ].join("\n"),
+    );
+    expect(out.indexOf("</prior_sections>")).toBeLessThan(out.indexOf("<guidance>"));
+  });
+
+  // The orchestration test reads each stated AC line through the Define extractor
+  // (section-prompts-cross-section.test.ts); this one holds the exact text here.
+  it.each([
+    [
+      "requirements",
+      "Markdown table: | ID | Requirement | Priority | Depends On | Source |. SP column FORBIDDEN here. No acceptance criteria here: they are drafted in their own section.",
+    ],
+    [
+      "acceptance_criteria",
+      [
+        "One criterion per line, numbered AC-001..AC-NNN, in exactly this form:",
+        "- AC-001: Given a starting state, when the user acts, then the observable result holds (FR-001, FR-002).",
+        "The parenthesised list closes the line and names the FR-XXX or NFR-XXX IDs the criterion verifies, as the Requirements section in <prior_sections> defines them. Cite no other ID; define no requirement here.",
+      ].join("\n"),
+    ],
+    [
+      "testing",
+      "Coverage table: | Test name | Tests AC-XXX or FR-XXX | Type (unit/integration/e2e) | Status |. Cite only the AC and FR IDs defined in <prior_sections>. Real implementations only — no `// TODO` test bodies.",
+    ],
+  ] as const)("gives the %s draft its exact guidance", (section_type, guidance) => {
+    const out = buildSectionPrompt({
+      section_type,
+      feature_description: "x",
+      prd_context: "feature",
+      recall_summary: "",
+      prior_violations: [],
+      attempt: 1,
+    });
+    expect(out).toContain(`<guidance>\n${guidance}\n</guidance>`);
+  });
+
+  it("omits <prior_sections> when none is given or the list is empty (byte-identical)", () => {
+    const base = {
+      section_type: "acceptance_criteria" as const,
+      feature_description: "x",
+      prd_context: "feature" as const,
+      recall_summary: "",
+      prior_violations: [],
+      attempt: 1,
+    };
+    const withoutField = buildSectionPrompt(base);
+    // The block opens on a line of its own; the guidance may name it in its text.
+    expect(withoutField).not.toMatch(/^<prior_sections>$/m);
+    expect(buildSectionPrompt({ ...base, prior_sections: undefined })).toBe(withoutField);
+    expect(buildSectionPrompt({ ...base, prior_sections: [] })).toBe(withoutField);
+  });
+
   it("omits the <git_history> block when git_history_summary is absent (back-compat, byte-identical)", () => {
     const base = {
       section_type: "overview" as const,

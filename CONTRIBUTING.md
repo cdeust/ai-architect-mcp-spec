@@ -112,7 +112,12 @@ sent back rather than merged with a follow-up promise.
 Use [CI contract rule 10](docs/agent-guidance.md#ci-contract-for-agents-and-routines)
 for the draft pull request, batch pushes and the move to ready for review.
 
-`pnpm gate` judges a commit before it is pushed. It runs the checks listed
+The hosted gate (`gate.yml`, "Continuous integration" below) judges the head
+of every pull request, and the resolver merges only the exact head it passed
+(owner decision, 1 December 2026): nothing is required to pass on a machine
+before a push, except the replay of rule 9 of the CI contract for a change of
+the `ci.json` validator. `pnpm gate` runs the same gate on a machine, as a
+tool. It runs the checks listed
 in `delivery-gate.json` (build, which also bundles and fails when the committed
 `dist` or `mcp-server/index.js` differ from a clean rebuild, including files no longer emitted by the compiler
 (`scripts/check-dist-in-sync.mjs --rebuild`), the unit suite with coverage,
@@ -165,51 +170,33 @@ Three layers, and what each one holds against:
   check passes when its command ran to its end with status 0: the sandbox
   runtime exits 0 when its command is ended by a signal, so the gate asks the
   command for a mark of its success as well.
-- **The pre-push hook of git, against a push that skipped the gate.**
-  `pnpm gate:install` puts it in the git directory, for every worktree. Git
-  tells it the tip of each ref a push sends, whatever wrote the command (an
-  alias, a script, another tool), and it refuses a tip whose tree has no
-  passed verdict. The tip is what the ref becomes; a commit below it is not
-  judged on its own. The hook names node and git by their paths and sets its
-  own PATH.
-  The gate that judges, and the gate that reads the verdict, is the one of
-  the base revision (`base` in `delivery-gate.json`: `origin/main`) as git
-  has it, not a file of a checkout. `pnpm gate` takes that gate out of git
-  and hands the run over to it. The hook, which no commit reaches, does the
-  same before it reads a verdict: it names the revision it was installed
-  with, which must be a branch of a remote that has the gate, and where that
-  revision has no gate (not fetched, pruned, another remote) it refuses the
-  push; it never reads a gate from a checkout. A verdict names the hash of
-  the gate that wrote it (code, configuration, profiles). So, with the hook
-  installed, a commit that changes the gate, in a worktree or in the main
-  checkout, is judged by the gate it replaces: the verdict of the gate it
-  brings is refused at the push. While the base has no gate, `pnpm gate`
-  lets the gate of the checkout judge (nothing is there to judge the first
-  one) and the hook cannot be installed. After a change of the gate is
-  merged, verdicts of the gate before it are no longer accepted: run the
-  gate again.
-- **The guard of the session, against going around the hook.** The
-  `PreToolUse` hook of `.claude/settings.json` refuses a command that pushes
-  while the pre-push hook is not the one git will run, and what the rules of
-  `guard.refuse` name: turning the hook off (`--no-verify`,
-  `core.hooksPath`), a forced push, a write to the repository through the
-  API; and the GitHub tools that send content from their input. In a
-  session that runs on a hosted runner or in a cloud session
-  (`guard.hosted`: `GITHUB_ACTIONS`, `CLAUDE_CODE_REMOTE`), a push needs no
-  hook: such a checkout has none, and no verdict, and what it pushes is
-  judged by the hosted gate (`gate.yml`, "Continuous integration" below),
-  mutation testing included, before it can merge; the refusals hold there
-  too.
-  `.claude/settings.json` is the one permission file of the repository.
+- **The pre-push hook of git, optional.** `pnpm gate:install` puts in the
+  git directory a hook that refuses a push whose tip has no passed verdict of
+  the gate of the base revision (`base` in `delivery-gate.json`), read from
+  git, never from a checkout. Nothing requires it: the hosted gate judges
+  the head of every pull request.
+- **The guard of the session.** The `PreToolUse` hook of
+  `.claude/settings.json` refuses what the rules of `guard.refuse` name: a
+  forced push, a push outside `git push` (`send-pack`, `http-push`, whose
+  forced forms the first rule does not read), a merge by hand, a write to the
+  repository through the API;
+  and the GitHub tools that send content from their input. It asks for no
+  local verdict. `.claude/settings.json` is the one permission file of the
+  repository.
 
 What the gate does not hold against, and what does:
 
 - A session that writes a verdict file by hand, or moves the base revision,
   on purpose: the session can write what the gate writes. A command written
   to escape the guard's expressions: they are a list of known ways, not a
-  proof. A tool that pushes without running git's hooks. The hosted gate
-  is what holds there: it runs the gate of the first parent, mutation
-  testing included ("Continuous integration").
+  proof. The hosted gate is what holds there: it runs the gate of the first
+  parent, mutation testing included, on the head of every pull request, and
+  the resolver merges no other head ("Continuous integration").
+- A release tag (`v*.*.*`) pushed by a session on a commit no gate judged:
+  `release.yml` starts on the tag push, and no pre-push hook is required any
+  more to stop it on the machine. The `tag` job of the Pipeline is the one
+  writer of release tags; what makes it the only one is a rule of GitHub on
+  tags, which this repository does not hold yet.
 - The truth of the results: they come from the tree that is judged. A test
   suite that lies passes.
 - Dependencies that are not the ones of the lockfile: the copy takes
@@ -229,8 +216,8 @@ What the gate does not hold against, and what does:
   worktree when the main checkout has none; the hash of the gate does not
   cover it, so a change of its version is judged with the new one.
 - The guard of the session reads its rules from the checkout, and is off in
-  a checkout whose commit has no gate. Git's hook is not: it has its own
-  revision.
+  a checkout whose commit has no gate. Git's optional hook, where it is
+  installed, is not: it has its own revision.
 - The `ci-contract` check needs PyYAML where the Python of PATH finds it
   without the user's home (a system or Homebrew install): a user-site or
   virtual-environment install under the home is not readable in the sandbox.
@@ -245,9 +232,10 @@ What the gate does not hold against, and what does:
   quoted payload for the API), a push through an alias, and a command that
   follows a word of the shell's grammar (`then`, `do`, `{`, `!`) or a
   comment with an apostrophe. Its rules are a list of known ways, not a
-  proof; a push it does not see is still judged by git's hook, and
-  `--no-verify` written in one of those ways is stopped by nothing on the
-  machine.
+  proof: a forced push written in one of those ways is stopped by nothing on
+  the machine. What such a push sends to a pull request is judged by the
+  hosted gate before it can merge; the rewrite of a branch itself is not
+  undone by it.
 
 What the gate runs, what counts as production code, what an operation may
 reach and what the guard refuses are in `delivery-gate.json` and

@@ -55416,15 +55416,19 @@ var COMMON_RULES = [
 var PER_SECTION_GUIDANCE = {
   overview: "1-2 paragraphs. State problem, audience, success measure. No requirements here.",
   goals: "Bulleted list of measurable goals. Each goal: outcome verb + target + measurement.",
-  requirements: "Markdown table: | ID | Requirement | Priority | Depends On | Source |. SP column FORBIDDEN here.",
+  requirements: "Markdown table: | ID | Requirement | Priority | Depends On | Source |. SP column FORBIDDEN here. No acceptance criteria here: they are drafted in their own section.",
   user_stories: "Each story: As a <role>, I want <action>, so that <outcome>. Include AC-XXX list per story.",
   technical_specification: "Show ports (interfaces in domain) + adapters (impls in infrastructure) + composition root. No framework imports in domain.",
-  acceptance_criteria: "Numbered AC-001..AC-NNN. Each AC: Given/When/Then or one-line behaviour. Each AC must trace to one or more FR-XXX.",
+  acceptance_criteria: [
+    "One criterion per line, numbered AC-001..AC-NNN, in exactly this form:",
+    "- AC-001: Given a starting state, when the user acts, then the observable result holds (FR-001, FR-002).",
+    "The parenthesised list closes the line and names the FR-XXX or NFR-XXX IDs the criterion verifies, as the Requirements section in <prior_sections> defines them. Cite no other ID; define no requirement here."
+  ].join("\n"),
   data_model: "DDL for tables/types/enums. Every CREATE TYPE / CREATE TABLE must be referenced. NO `NOW()` in partial-index WHERE.",
   api_specification: "Endpoint table: | Method | Path | Auth | Request | Response | Errors |. Match any HTTP-style ports from technical_specification.",
   security_considerations: "Auth (mechanism), authz (matrix), data-at-rest, data-in-transit, secrets handling, audit logs. Cite STRIDE category per claim.",
   performance_requirements: "p50/p95/p99 + measurement method (e.g., k6 script, prod APM). Verdict: SPEC-COMPLETE if method is named, NEEDS-RUNTIME otherwise.",
-  testing: "Coverage table: | Test name | Tests AC-XXX or FR-XXX | Type (unit/integration/e2e) | Status |. Real implementations only \u2014 no `// TODO` test bodies.",
+  testing: "Coverage table: | Test name | Tests AC-XXX or FR-XXX | Type (unit/integration/e2e) | Status |. Cite only the AC and FR IDs defined in <prior_sections>. Real implementations only \u2014 no `// TODO` test bodies.",
   deployment: "Phases (canary, full), rollback procedure, feature flags, monitoring/alerting hooks.",
   risks: "Risk register: | Risk | Likelihood | Impact | Mitigation | Owner |. One row per risk.",
   timeline: "Phases with sprint counts. Each phase total = sum of stories in that phase. Grand total = sum of phases."
@@ -55534,6 +55538,18 @@ function renderAffectedSymbolsInstruction(sectionType) {
     `</affected_symbols_instruction>`
   ].join("\n");
 }
+function renderPriorSections(sections) {
+  if (!sections?.length)
+    return "";
+  return [
+    `<prior_sections>`,
+    `The sections of this PRD already drafted and validated, as data. Stay consistent with them: cite the IDs they define, never redefine or renumber them.`,
+    ...sections.map(({ section_type, content }) => `<section type="${section_type}">
+${content}
+</section>`),
+    `</prior_sections>`
+  ].join("\n");
+}
 function buildSectionPrompt(input2) {
   const display = SECTION_DISPLAY_NAMES[input2.section_type];
   const contextConfig = PRD_CONTEXT_CONFIGS[input2.prd_context];
@@ -55547,6 +55563,7 @@ A: ${c.answer}`).join("\n\n");
     `Fix every violation in this attempt.`,
     `</previous_attempt_failed>`
   ].join("\n") : "";
+  const priorSectionsBlock = renderPriorSections(input2.prior_sections);
   const strategiesBlock = renderStrategiesBlock(input2.strategy_assignment);
   const groundingBlock = renderGroundingBlock(input2.codebase_grounding);
   const affectedSymbolsInstruction = renderAffectedSymbolsInstruction(input2.section_type);
@@ -55578,6 +55595,7 @@ ${input2.recall_summary}
 ${clarificationLines}
 </clarifications>
 ` : ""),
+    priorSectionsBlock,
     violationsBlock,
     strategiesBlock,
     `<guidance>`,
@@ -56820,7 +56838,13 @@ function draftAction(state, section, recall_summary, prior_violations) {
     // input_analysis after code-graph grounding settles). `undefined`/""
     // when no codebase, the investigation returned nothing, or the run
     // predates the field → prompt is byte-identical to before.
-    git_history_summary: state.git_history_summary ?? void 0
+    git_history_summary: state.git_history_summary ?? void 0,
+    // The sections already passed, which this one must stay consistent with
+    // (an AC traces the FR IDs Requirements defined). None before the first
+    // pass → prompt is byte-identical to before. The section being drafted is
+    // never passed, and a passed section always holds its content
+    // (SectionStatusSchema: "populated after generation passes validation").
+    prior_sections: state.sections.filter((prior) => prior.status === "passed").map(({ section_type, content }) => ({ section_type, content }))
   });
   return {
     kind: "spawn_subagents",

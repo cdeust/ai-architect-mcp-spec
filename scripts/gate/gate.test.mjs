@@ -102,17 +102,12 @@ describe("validateConfig", () => {
       [withValue("guard.start", "("), "guard.start is not a regular expression"],
       [without("guard.git"), "guard.git must be a regular expression"],
       [withValue("guard.git", "${start}("), "guard.git is not a regular expression"],
-      [withValue("guard.push", ["${nope}"]), "variable ${nope} is not defined"],
-      [without("guard.push"), "guard.push must be a list"],
-      [withValue("guard.push", [7]), "guard.push[0] must be a regular expression"],
-      [withValue("guard.push", ["ok", "["]), "guard.push[1] is not a regular expression"],
       [without("guard.refuse"), "guard.refuse must be a list"],
       [withValue("guard.refuse", "x"), "guard.refuse must be a list"],
+      [withValue("guard.refuse", [{ pattern: "${nope}", why: "y" }]), "variable ${nope} is not defined"],
       [withValue("guard.refuse", [null]), "guard.refuse[0].pattern must be a regular expression"],
       [withValue("guard.refuse", [{ pattern: "x", why: "y" }, { pattern: "(", why: "y" }]), "guard.refuse[1].pattern is not a regular expression"],
       [withValue("guard.refuse", [{ pattern: "x" }]), "guard.refuse[0].why must say why"],
-      [without("guard.hosted"), "guard.hosted must be a list of environment variable names"],
-      [withValue("guard.hosted", "GITHUB_ACTIONS"), "guard.hosted must be a list of environment variable names"],
       [without("guard.refusedTools"), "guard.refusedTools must be a list of tool names"],
       [withValue("guard.refusedTools", ["a", ""]), "guard.refusedTools must be a list of tool names"],
     ];
@@ -644,99 +639,95 @@ describe("guardDecision", () => {
   const decide = (command) => guardDecision(bash(command), guard);
   const why = (index) => guard.refuse[index].why;
 
-  it("sees a push where a command starts and push is git's subcommand, from any tool that carries a command", () => {
-    for (const command of [
-      "git push",
-      "git push -u origin fix/x",
-      "git push -u origin fix/119-commit-size",
-      "git -c commit.gpgsign=false push",
-      "git -C /repo push",
-      "git --no-pager push",
-      "git --git-dir=/r/.git push origin main",
-      "git --git-dir /r/.git --work-tree /r push",
-      "git --config-env http.extraheader=TOKEN --attr-source HEAD push",
-      "cd x && git push",
-      "git commit -m wip && git push",
-      'git commit -m "a message" && git push',
-      "command git push",
-      "env X=1 git push",
-      "GIT_TRACE=1 git push",
-      "time git push",
-      "(cd x; git push)",
-      "echo ready\ngit push",
-      'echo "$(git push)"',
-      "eval git push",
-      "GIT PUSH",
-      "git\tpush",
-    ]) {
-      expect(decide(command), command).toEqual({ kind: "push" });
-    }
-    expect(guardDecision(bash("git push", "mcp__some__start_process"), guard)).toEqual({ kind: "push" });
-  });
-
-  it("does not take the word push for a push when it is not git's subcommand", () => {
-    for (const command of [
-      "git stash push -m wip",
-      "git checkout -b fix/push-guard",
-      "git log --grep push",
-      "git branch -D push",
-      "git commit -m push",
-      "git pushd",
-      // The value of an option of git is not its subcommand.
-      "git -c push.default=current status",
-      "git -C push status",
-      "git --git-dir push status",
-      "git --work-tree push --git-dir push log",
-      "git --config-env push status",
-      "git --attr-source push log",
-    ]) {
-      expect(decide(command), command).toEqual({ kind: "allow" });
-    }
-  });
-
-  it("refuses what turns the pre-push hook off or goes around it, with the reason of its rule", () => {
+  it("refuses a forced push, a merge by hand, a write through the API and a push outside git push, with the reason of its rule", () => {
     const cases = [
-      ["git push --no-verify", 0],
-      ["git push origin x --no-verify", 0],
-      ["git push --no-veri", 0],
-      ["cd x && git push --no-verify", 0],
-      ["git -C /repo push --no-verify", 0],
-      ['echo "$(git push --no-verify)"', 0],
-      ["git --config-env a=B push --no-verify", 0],
-      ["eval git push --no-verify", 0],
-      ["git -c core.hooksPath=/dev/null push", 1],
-      ["git -c core.hookspath=/dev/null push", 1],
-      ["git config core.hooksPath /tmp/h", 1],
-      ["git config --global core.hooksPath /tmp/h", 1],
-      ["git config set core.hooksPath /tmp/h", 1],
-      ["git -C /repo config core.hooksPath /tmp/h", 1],
-      ["git send-pack origin HEAD", 2],
-      ["git http-push https://example.invalid/r.git", 2],
-      ["git push --force origin x", 3],
-      ["git -C . push --force-with-lease", 3],
-      ["git push -f", 3],
-      ["git push -uf origin x", 3],
-      ["git push origin +HEAD:main", 3],
-      ["git push origin +main", 3],
-      ["git push --mirror", 3],
-      ["gh pr merge 3 --squash", 4],
-      ["GH_TOKEN=x gh pr merge 3", 4],
-      ["gh api -X PATCH repos/o/r/git/refs/heads/x -f sha=abc", 5],
-      ["gh api -XPUT repos/o/r/contents/README.md -fcontent=x", 5],
-      ["gh api -X PUT repos/o/r/pulls/3/merge", 5],
-      ["gh api --method POST repos/o/r/git/trees --input tree.json", 5],
-      ["gh api repos/o/r/git/refs -f ref=refs/heads/x -f sha=abc", 6],
-      ["gh api repos/o/r/pulls -f title=x -f head=y -f base=main", 6],
-      ["gh api repos/o/r/merges --field base=main --field head=x", 6],
-      ['curl -H "Authorization: Bearer $(gh auth token)" https://api.github.com/repos/o/r/git/refs', 7],
+      ["git push --force origin x", 0],
+      ["git -C . push --force-with-lease", 0],
+      ["git push -f", 0],
+      ["git push -uf origin x", 0],
+      ["git push origin +HEAD:main", 0],
+      ["git push origin +main", 0],
+      ["git push --mirror", 0],
+      ["gh pr merge 3 --squash", 1],
+      ["GH_TOKEN=x gh pr merge 3", 1],
+      ["gh api -X PATCH repos/o/r/git/refs/heads/x -f sha=abc", 2],
+      ["gh api -XPUT repos/o/r/contents/README.md -fcontent=x", 2],
+      ["gh api -X PUT repos/o/r/pulls/3/merge", 2],
+      ["gh api --method POST repos/o/r/git/trees --input tree.json", 2],
+      ["gh api repos/o/r/git/refs -f ref=refs/heads/x -f sha=abc", 3],
+      ["gh api repos/o/r/pulls -f title=x -f head=y -f base=main", 3],
+      ["gh api repos/o/r/merges --field base=main --field head=x", 3],
+      ['curl -H "Authorization: Bearer $(gh auth token)" https://api.github.com/repos/o/r/git/refs', 4],
+      // The forced forms of git's plumbing, which the rule of git push does not read.
+      ["git send-pack --force git@github.com:o/r.git HEAD:refs/heads/x", 5],
+      ["git send-pack git@github.com:o/r.git +HEAD:refs/heads/x", 5],
+      ["git send-pack git@github.com:o/r.git :refs/heads/x", 5],
+      ["git send-pack --mirror git@github.com:o/r.git", 5],
+      ["git -C . http-push --force https://example.com/r.git/ HEAD:refs/heads/x", 5],
+      ["git send-pack git@github.com:o/r.git HEAD:refs/heads/x", 5],
     ];
     for (const [command, rule] of cases) {
       expect(decide(command), command).toEqual({ kind: "refuse", reason: why(rule) });
     }
-    expect(guard.refuse).toHaveLength(8);
-    expect(why(0)).toContain("--no-verify");
-    expect(why(3)).toContain("forced push");
-    expect(why(4)).toContain("merges by hand");
+    expect(guard.refuse).toHaveLength(6);
+    expect(why(0)).toContain("forced push");
+    expect(why(1)).toContain("merges by hand");
+    expect(why(5)).toContain("outside git push");
+  });
+
+  it("reads git's push wherever a command starts and push is git's subcommand, from any tool that carries a command", () => {
+    // Each prefix of guard.start and each option of guard.git, before a forced push.
+    for (const command of [
+      "git -c commit.gpgsign=false push --force",
+      "git -C /repo push --force",
+      "git --no-pager push --force",
+      "git --git-dir=/r/.git push --force origin main",
+      "git --git-dir /r/.git --work-tree /r push --force",
+      "git --namespace n push --force",
+      "git --super-prefix p/ push --force",
+      "git --config-env http.extraheader=TOKEN --attr-source HEAD push --force",
+      "cd x && git push --force",
+      'git commit -m "a message" && git push --force',
+      "command git push --force",
+      "env X=1 git push --force",
+      "GIT_TRACE=1 git push --force",
+      "time git push --force",
+      "eval git push --force",
+      "exec git push --force",
+      "sudo git push --force",
+      "nohup git push --force",
+      "xargs git push --force",
+      "(cd x; git push --force)",
+      "echo ready\ngit push --force",
+      'echo "$(git push --force)"',
+      "GIT PUSH --FORCE",
+      "git\tpush --force",
+    ]) {
+      expect(decide(command), command).toEqual({ kind: "refuse", reason: why(0) });
+    }
+    expect(guardDecision(bash("git push --force", "mcp__some__start_process"), guard)).toEqual({ kind: "refuse", reason: why(0) });
+    for (const command of [
+      "env X=1 git send-pack --force r HEAD:refs/heads/x",
+      "git --git-dir /r/.git send-pack r +HEAD:refs/heads/x",
+      "GIT SEND-PACK r :refs/heads/x",
+    ]) {
+      expect(decide(command), command).toEqual({ kind: "refuse", reason: why(5) });
+    }
+  });
+
+  it("does not take the word push for git's push when it is not git's subcommand", () => {
+    for (const command of [
+      "git stash push --force -m wip",
+      "git log --grep push --force",
+      "git -c push.default=current status --force",
+      "git -C push status -f",
+      "git --git-dir push status -f",
+      "git --work-tree push --git-dir push log -f",
+      "git --config-env push status -f",
+      "git --attr-source push log -f",
+    ]) {
+      expect(decide(command), command).toEqual({ kind: "allow" });
+    }
   });
 
   it("does not read the text a command carries: a comment, a message or a script that names a refused command", () => {
@@ -761,7 +752,7 @@ describe("guardDecision", () => {
   });
 
   it("does not refuse ordinary work that only looks like a refused command", () => {
-    // Each of these is a push, or nothing: never a refusal.
+    // Each of these is an ordinary push, or nothing: never a refusal.
     const pushes = [
       "git push -u origin feature/force-retry",
       "git push origin fix/-f",
@@ -771,7 +762,7 @@ describe("guardDecision", () => {
       "git push origin v1.2.3",
       "git push origin fix/push-force",
     ];
-    for (const command of pushes) expect(decide(command), command).toEqual({ kind: "push" });
+    for (const command of pushes) expect(decide(command), command).toEqual({ kind: "allow" });
     const nothing = [
       "git config --get core.hooksPath",
       "git config --unset core.hooksPath",
@@ -811,26 +802,18 @@ describe("guardDecision", () => {
     const options = Array.from({ length: 40 }, () => "-c").join(" ");
     const started = process.hrtime.bigint();
     expect(decide(`git ${options} status`)).toEqual({ kind: "allow" });
-    expect(decide(`git ${options} push`)).toEqual({ kind: "push" });
+    expect(decide(`git ${options} push`)).toEqual({ kind: "allow" });
     expect(decide(`git ${options} -c x push --force`).kind).toBe("refuse");
     // The word after the last pair is git's subcommand: this one is not a push.
     expect(decide(`git ${options} x push --force`)).toEqual({ kind: "allow" });
     expect(Number(process.hrtime.bigint() - started) / 1e6).toBeLessThan(2000);
   });
 
-  it("sees a push when any one of several expressions matches, whatever the case", () => {
-    const two = { start: "^", git: "${start}make", push: ["${git} deliver\\b", "\\bship\\b"], refuse: [], refusedTools: [] };
-    expect(guardDecision(bash("make SHIP"), two)).toEqual({ kind: "push" });
-    expect(guardDecision(bash("cd x && make deliver"), two)).toEqual({ kind: "push" });
-    expect(guardDecision(bash("echo make deliver"), two)).toEqual({ kind: "allow" });
-    expect(guardDecision(bash("make build"), two)).toEqual({ kind: "allow" });
-  });
-
   it("refuses the tools that send content the gate cannot judge", () => {
     for (const tool_name of guard.refusedTools) {
       expect(guardDecision({ tool_name, tool_input: {} }, guard)).toEqual({
         kind: "refuse",
-        reason: `${tool_name} sends content the delivery gate cannot judge. Commit, run the gate, and push with git.`,
+        reason: `${tool_name} sends content the hosted gate cannot judge. Commit and push with git.`,
       });
     }
     expect(guard.refusedTools).toEqual(expect.arrayContaining(["mcp__github__push_files", "mcp__github__create_or_update_file"]));
@@ -854,52 +837,21 @@ describe("guardDecision", () => {
 
 describe("guardHook", () => {
   const guard = CONFIG.guard;
-  const run = (command, problem = null, env = {}) => {
+  const run = (command) => {
     const lines = [];
-    let asked = 0;
-    const code = guardHook({ tool_name: "Bash", tool_input: { command } }, guard, {
-      hookProblem: () => ((asked += 1), problem),
-      env,
-      log: (line) => lines.push(line),
-    });
-    return { code, lines, asked };
+    const code = guardHook({ tool_name: "Bash", tool_input: { command } }, guard, { log: (line) => lines.push(line) });
+    return { code, lines };
   };
 
-  it("lets a call that delivers nothing through, without looking at the hook", () => {
-    expect(run("git status", "no pre-push hook is installed")).toEqual({ code: 0, lines: [], asked: 0 });
-  });
-
-  it("lets a push through when git will run the gate's pre-push hook", () => {
-    expect(run("git push")).toEqual({ code: 0, lines: [], asked: 1 });
-  });
-
-  it("blocks a push when it will not, with the way to put it in place", () => {
-    expect(run("git push", "core.hooksPath is set to /x")).toEqual({
-      code: 2,
-      lines: ["Push refused: the pre-push hook of the delivery gate is not in place (core.hooksPath is set to /x). Run `pnpm gate:install`."],
-      asked: 1,
-    });
-  });
-
-  it("blocks what goes around the hook, installed or not", () => {
-    const out = run("git push --no-verify");
-    expect(out.code).toBe(2);
-    expect(out.asked).toBe(0);
-    expect(out.lines).toEqual([`Refused: ${guard.refuse[0].why}`]);
-  });
-
-  it("lets a push through on the hosted pipeline, where no hook is, and still refuses what is refused everywhere", () => {
-    // A runner of GitHub Actions, and a cloud session of Claude Code (its documented variable).
-    expect(guard.hosted).toEqual(["GITHUB_ACTIONS", "CLAUDE_CODE_REMOTE"]);
-    const hosted = { GITHUB_ACTIONS: "true" };
-    expect(run("git push origin fix/x", "no pre-push hook is installed", hosted)).toEqual({ code: 0, lines: [], asked: 0 });
-    expect(run("git push", "no pre-push hook is installed", { CLAUDE_CODE_REMOTE: "true" }).code).toBe(0);
-    expect(run("git push --force", "no pre-push hook is installed", hosted).code).toBe(2);
-    expect(run("gh pr merge 3", null, hosted).code).toBe(2);
-    // Only the value "true" says so, and only a variable the configuration names.
-    for (const env of [{ GITHUB_ACTIONS: "false" }, { GITHUB_ACTIONS: "" }, { CI: "true" }, {}]) {
-      expect(run("git push", "no pre-push hook is installed", env).code, JSON.stringify(env)).toBe(2);
+  it("lets a push through: the hosted gate judges what is pushed, and no local verdict is asked for", () => {
+    for (const command of ["git status", "git push", "git push -u origin fix/x", "git push --no-verify", "git -c core.hooksPath=/dev/null push"]) {
+      expect(run(command), command).toEqual({ code: 0, lines: [] });
     }
+  });
+
+  it("blocks what is refused, with the reason of its rule", () => {
+    expect(run("git push --force")).toEqual({ code: 2, lines: [`Refused: ${guard.refuse[0].why}`] });
+    expect(run("gh pr merge 3")).toEqual({ code: 2, lines: [`Refused: ${guard.refuse[1].why}`] });
   });
 });
 
@@ -1103,8 +1055,7 @@ describe("runGate", () => {
 /** git with no configuration of the machine: no signing, no global hooks. */
 const EMPTY_GIT_CONFIG = join(mkdtempSync(join(tmpdir(), "gate-gitconfig-")), "config");
 writeFileSync(EMPTY_GIT_CONFIG, "");
-// The variables of `guard.hosted` are taken out: where one is "true" the guard lets a push through, and these tests are about the hook.
-const { GITHUB_ACTIONS: _runner, CLAUDE_CODE_REMOTE: _cloud, ...HOST_ENV } = process.env;
+const HOST_ENV = process.env;
 const GIT_ENV = { ...HOST_ENV, GIT_CONFIG_GLOBAL: EMPTY_GIT_CONFIG, GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.invalid" };
 const PROCESS = { encoding: "utf8", env: GIT_ENV, timeout: 30_000 };
 
@@ -1207,10 +1158,8 @@ describe("the program, in a real repository with a real push", { timeout: 60_000
     expect(gate(main, "hash").stdout.trim()).toBe(first);
   });
 
-  it("blocks a push from the session while the pre-push hook is not in place, and lets other calls through", () => {
-    const out = hook("git push origin trunk");
-    expect(out.status).toBe(2);
-    expect(out.stderr).toContain("the pre-push hook of the delivery gate is not in place (no pre-push hook is installed). Run `pnpm gate:install`.");
+  it("lets a push from the session through without a pre-push hook: the hosted gate judges what is pushed", () => {
+    expect(hook("git push origin trunk")).toMatchObject({ status: 0, stderr: "" });
     expect(hook("git status").status).toBe(0);
   });
 
@@ -1228,28 +1177,22 @@ describe("the program, in a real repository with a real push", { timeout: 60_000
     expect(written).not.toContain("git-common-dir");
     expect(gate(main, "install").status).toBe(0);
     expect(readFileSync(path, "utf8")).toBe(written);
-    expect(hook("git push origin trunk").status).toBe(0);
 
     // A hook the gate did not write is left, and is not taken for the gate's.
     writeFileSync(path, "#!/bin/sh\nexit 0\n");
     const refused = gate(main, "install");
     expect(refused.status).toBe(2);
     expect(refused.stderr).toContain("is another hook");
-    expect(hook("git push").stderr).toContain("another pre-push hook is installed");
 
     // One the gate wrote for another revision is out of date, and is written again.
     writeFileSync(path, written.replace("refs/remotes/origin/main", "refs/remotes/origin/old"));
-    expect(hook("git push").stderr).toContain("the pre-push hook is out of date");
     expect(gate(main, "install").status).toBe(0);
     expect(readFileSync(path, "utf8")).toBe(written);
 
-    // One that names a node that is gone is not in place.
+    // One that names a node that is gone is written again.
     writeFileSync(path, written.replace(`node='${realpathSync(process.execPath)}'`, "node='/nowhere/node'"));
-    const gone = hook("git push");
-    expect(gone.status).toBe(2);
-    expect(gone.stderr).toContain("the pre-push hook names a node or a git that is gone");
     expect(gate(main, "install").status).toBe(0);
-    expect(hook("git push").status).toBe(0);
+    expect(readFileSync(path, "utf8")).toBe(written);
   });
 
   it("installs the hook only on a branch of a remote that has the gate: it would otherwise refuse every push, or trust the commit", () => {
@@ -1264,8 +1207,6 @@ describe("the program, in a real repository with a real push", { timeout: 60_000
       const out = gate(main, "install");
       expect(out.status, base).toBe(2);
       expect(out.stderr, base).toContain(`delivery-gate.json: base (${base}) is not a branch of a remote in this repository`);
-      // The guard does not take the installed hook for the one of that configuration either.
-      expect(hook("git push").status, base).toBe(2);
     }
     writeFileSync(config, original);
     expect(readFileSync(path, "utf8")).toBe(installed);
@@ -1320,19 +1261,10 @@ describe("the program, in a real repository with a real push", { timeout: 60_000
     expect(push(worktree, "origin", "--delete", "topic").status).toBe(0);
   });
 
-  it("refuses a push written to go around the hook, before git is asked", () => {
-    const out = hook("git push --no-verify origin trunk");
+  it("refuses a forced push from the session, before git is asked", () => {
+    const out = hook("git push --force origin trunk");
     expect(out.status).toBe(2);
     expect(out.stderr).toContain(`Refused: ${CONFIG.guard.refuse[0].why}`);
-  });
-
-  it("refuses a push when core.hooksPath takes the hook away", () => {
-    git(main, "config", "core.hooksPath", "/nowhere");
-    const out = hook("git push");
-    expect(out.status).toBe(2);
-    expect(out.stderr).toContain("core.hooksPath is set to /nowhere");
-    git(main, "config", "--unset", "core.hooksPath");
-    expect(hook("git push").status).toBe(0);
   });
 
   it("blocks every guarded call when its configuration cannot be read, and says so", () => {
@@ -1353,22 +1285,11 @@ describe("the program, in a real repository with a real push", { timeout: 60_000
     const other = join(base, "other");
     git(base, "init", "-q", other);
     // Another repository: its pushes are its own business, written any way.
-    expect(hook("git push --no-verify", other).status).toBe(0);
+    expect(hook("git push --force", other).status).toBe(0);
     // No repository: a command can name the project itself (`git -C`).
-    expect(hook(`git -C ${main} push --no-verify`, base).status).toBe(2);
+    expect(hook(`git -C ${main} push --force`, base).status).toBe(2);
     expect(hook(`git -C ${main} push`, base).status).toBe(0);
     expect(gate(main, "hook", "not json").status).toBe(0);
-  });
-
-  it("does not take a pre-push hook that git cannot execute for one that is in place", () => {
-    if (process.platform === "win32") return;
-    const path = join(main, ".git/hooks/pre-push");
-    chmodSync(path, 0o644);
-    const out = hook("git push");
-    expect(out.status).toBe(2);
-    expect(out.stderr).toContain("the pre-push hook is not executable");
-    chmodSync(path, 0o755);
-    expect(hook("git push").status).toBe(0);
   });
 
   // The gate itself runs on macOS and Linux only: its sandbox runtime does. The stand-in declares no
@@ -1899,8 +1820,9 @@ describe.skipIf(process.env.STRYKER_MUTATOR_WORKER !== undefined)(".claude/setti
       "Bash(git push * --force*)",
       "Bash(git push -f*)",
       "Bash(git push * -f*)",
-      "Bash(git push --no-verify*)",
-      "Bash(git push * --no-verify*)",
+      // Pushes outside git push, whose forced forms the rule of a forced push does not read.
+      "Bash(git send-pack*)",
+      "Bash(git http-push*)",
       "Read(./.env)",
       "Read(**/*.key)",
       ...CONFIG.guard.refusedTools,

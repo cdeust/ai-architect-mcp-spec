@@ -5,8 +5,9 @@
 **Trigger:** 15 locked worktrees observed; cross-agent contamination causing pre-push gate failures
 
 This audit records the May 2026 proposal. The old dispatch helper has been
-retired. For current worktree handling and the shared pre-push gate, follow
-the repository's [agent guidance](../agent-guidance.md#the-delivery-gate).
+retired, and so has the pre-push gate (owner decision, 1 December 2026: the
+hosted gate judges every pull request). For current worktree handling and the
+gate, follow the repository's [agent guidance](../agent-guidance.md#the-delivery-gate).
 
 ---
 
