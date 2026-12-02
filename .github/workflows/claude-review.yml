@@ -269,7 +269,7 @@ jobs:
             --strict-mcp-config
             --permission-mode default
             --allowedTools "mcp__github_inline_comment__create_inline_comment"
-            --model "claude-opus-5-5"
+            --model "claude-sonnet-5-5"
 
       # The SDK trace can contain prompts and tool output. Classify its structured
       # error locally and print only a fixed category to the public job log.
