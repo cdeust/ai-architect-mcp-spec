@@ -173,7 +173,9 @@ function concludeSubagentProbe(
       ),
       action: {
         kind: "failed",
-        reason: adviseSubagentsInstall(failure),
+        reason: state.planning_request
+          ? `The configured drafting route failed preflight: ${failure}.`
+          : adviseSubagentsInstall(failure),
         step: "preflight",
       },
     };
@@ -189,7 +191,9 @@ function concludeSubagentProbe(
     },
     action: {
       kind: "emit_message",
-      message: `Preflight passed: ${companions}; zetetic-team-subagents started a subagent.`,
+      message: state.planning_request
+        ? "Preflight passed: the Architect OS host returned a response from the configured drafting route."
+        : `Preflight passed: ${companions}; zetetic-team-subagents started a subagent.`,
     },
   };
 }
@@ -217,6 +221,12 @@ export const handlePreflight: StepHandler = ({ state, result }) => {
         message: "Preflight already passed. Proceeding to context detection.",
       },
     };
+  }
+
+  // A planning run talks to its host alone: it probes only the drafting route, without Cortex or ai-architect.
+  if (state.planning_request &&
+      !(result?.kind === "subagent_batch_result" && result.batch_id === PREFLIGHT_SUBAGENT_PROBE_ID)) {
+    return subagentProbe(state);
   }
 
   // Stage 1: Cortex probe result.

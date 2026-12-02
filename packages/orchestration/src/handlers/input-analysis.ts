@@ -292,7 +292,8 @@ function emitAnalyze(state: PipelineState): {
 export const handleInputAnalysis: StepHandler = ({ state, result }) => {
   // Phase 1a — global memory recall fires exactly once per run, before any
   // codebase-specific work, regardless of whether a codebase_path exists.
-  if (!state.global_recall_done) {
+  // A planning run talks to its host alone: it makes no global Cortex recall.
+  if (!state.global_recall_done && !state.planning_request) {
     return handleGlobalRecall(state, result);
   }
   return handleCodebaseAnalysis(state, result);

@@ -127,6 +127,44 @@ export function agentSubagentType(identity: AgentIdentity): string {
   }
 }
 
+/** The host type and the executable prompt of one dispatched invocation. */
+export interface AgentDispatch {
+  readonly subagent_type: string;
+  readonly prompt: string;
+}
+
+/**
+ * Construct the host type and executable prompt together, under the current
+ * Zetetic routes for the engineering and architecture roles. Business
+ * identities remain stable in verdicts and checkpoints. Only the independent
+ * Plan review dispatches through this today; every other caller keeps
+ * `agentSubagentType` so the actions of an existing run do not change.
+ * Source: Zetetic 4372ea9c, rules/agent-routes.json and agents/genius/.
+ */
+export function agentDispatch(identity: AgentIdentity, prompt: string): AgentDispatch {
+  const route = ZETETIC_ROUTES[`${identity.kind}:${identity.name}`];
+  if (!route) return { subagent_type: agentSubagentType(identity), prompt };
+  // Zetetic scans all prompt lines. Preserve literal examples without letting
+  // a quoted marker become a second dispatch directive.
+  return { subagent_type: route.subagent_type, prompt: route.header + prompt.replace(/^(?=[ \t]*GENIUS:)/gm, "> ") };
+}
+
+/** The roles dispatched under a Zetetic route: the host type and the directive lines before the payload. */
+const ZETETIC_ROUTES: Readonly<Record<string, { readonly subagent_type: string; readonly header: string }>> = {
+  "team:engineer": {
+    subagent_type: "general-purpose",
+    header: "GENIUS: dijkstra, liskov\n" +
+      "Reason locally from invariants and preserve the behavior guaranteed to callers at every interface. " +
+      "Use counterexamples to test those guarantees. Follow the output contract below.\n",
+  },
+  "team:architect": {
+    subagent_type: "Plan",
+    header: "GENIUS: simon, alexander\n" +
+      "Decompose the system into parts whose interactions can be explained. Preserve the forces and relationships " +
+      "that constrain the design. Follow the output contract below.\n",
+  },
+};
+
 // ─── External grounding ──────────────────────────────────────────────────────
 
 /**

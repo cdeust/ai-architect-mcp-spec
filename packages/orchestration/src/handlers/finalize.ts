@@ -30,6 +30,7 @@
  * C). source: design-phases-3-5.md §2.2, §5 PR 3b — relocation.
  */
 
+import { withPlanReview } from "../plan-outcome.js";
 import { appendError, type PipelineState } from "../types/state.js";
 import type { HandlerAction, NextAction } from "../types/actions.js";
 import type { StepHandler } from "../runner.js";
@@ -179,33 +180,21 @@ function completionSummary(state: PipelineState, pending: PendingCompletion): st
 }
 
 function doneAction(state: PipelineState, pending: PendingCompletion): NextAction {
+  const outcome = withPlanReview(pending.outcome, state.planning);
   return {
     kind: "done",
     summary: completionSummary(state, pending),
     artifacts: pending.artifacts,
     verification: pending.verification,
-    ...(pending.outcome ? { outcome: pending.outcome } : {}),
+    ...(outcome ? { outcome } : {}),
   };
 }
 
-/**
- * Either emits `remember` (first entry, or replay before the result
- * arrives) or — once `run_remembered` is already true — returns `done`
- * directly.
- */
-function emitRememberOrDone(
-  state: PipelineState,
-  pending: PendingCompletion,
-): { state: PipelineState; action: HandlerAction } {
-  if (state.run_remembered) {
-    return {
-      state: { ...state, current_step: "complete", pending_completion: state.post_specs?.automatic_define ? pending : null },
-      action: doneAction(state, pending),
-    };
-  }
+/** The run's `done`: after the remember result, or at once in a planning run, which makes no remember. */
+function completeRun(state: PipelineState, pending: PendingCompletion): { state: PipelineState; action: HandlerAction } {
   return {
-    state: { ...state, pending_completion: pending },
-    action: rememberAction(state, pending),
+    state: { ...state, current_step: "complete", pending_completion: state.post_specs?.automatic_define ? pending : null },
+    action: doneAction(state, pending),
   };
 }
 
@@ -222,6 +211,8 @@ export const handleFinalize: StepHandler = ({ state, result }) => {
   if (!pending) {
     throw new Error("handleFinalize reached with pending_completion === null");
   }
+  // A planning run talks to its host alone: it completes without a Cortex remember.
+  if (state.planning_request) return completeRun(state, pending);
 
   if (
     result?.kind === "tool_result" &&
@@ -234,7 +225,7 @@ export const handleFinalize: StepHandler = ({ state, result }) => {
           `remember failed: ${result.error ?? "unknown"}; run summary was not persisted to Cortex`,
           "upstream_failure",
         );
-    return emitRememberOrDone(nextState, pending);
+    return completeRun(nextState, pending);
   }
 
   // Not yet dispatched (or replay before the result arrives) — (re)issue.

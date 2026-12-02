@@ -153,7 +153,7 @@ it.each([
 ])("records the historical PR status when pushed is $pr.pushed", ({ pr, status }) => {
   const checkpoint = historicalCompletion("run_historical_summary");
   const state = { ...checkpoint, post_specs: { ...checkpoint.post_specs, pr } };
-  expect(handleFinalize({ state }).action).toMatchObject({
+  expect(handleFinalize({ state, receipts: new Map() }).action).toMatchObject({
     kind: "call_cortex_tool",
     tool_name: "remember",
     arguments: { content: expect.stringContaining(status) },

@@ -181,7 +181,7 @@ describe("self-check judge-panel budget gate — over-cap decisions", () => {
     const out = dispatchAction(state);
     expect(out.action).toEqual({
       kind: "failed", step: "self_check",
-      reason: "review_budget_exceeded: 30 judge invocations exceed the configured cap of 20",
+      reason: "review_budget_exceeded: 30 judge verdicts exceed the configured cap of 20",
     });
     expect(out.state.current_step).toBe("complete");
     expect(out.state.verification_plan).toBeNull();

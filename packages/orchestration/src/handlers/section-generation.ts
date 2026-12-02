@@ -26,6 +26,7 @@
 
 import { renderDefineDecisions } from "../define-decisions.js";
 import type { StepHandler } from "../runner.js";
+import { renderPlanClarification } from "../reviewed-plan.js";
 import type { ActionResult, HandlerAction } from "../types/actions.js";
 import {
   appendError,
@@ -210,7 +211,7 @@ function draftAction(
         invocation_id: correlationFor(GENERATE_PREFIX, section.section_type),
         subagent_type: "zetetic-team-subagents:engineer",
         description: `Draft section: ${display}`,
-        prompt,
+        prompt: prompt + renderPlanClarification(state),
         isolation: "none",
       },
     ],
@@ -279,8 +280,11 @@ function startRetrieving(init: PipelineState, active: SectionStatus) {
     status: "retrieving" as const,
     strategy_assignment: assignment,
   };
+  const updated = replaceSection(init, next);
+  // A planning run talks to its host alone: it drafts without a Cortex recall.
+  if (init.planning_request) return advanceFromRecall(updated, next, undefined);
   return {
-    state: replaceSection(init, next),
+    state: updated,
     action: recallAction(init.feature_description, active.section_type),
   };
 }
@@ -302,7 +306,8 @@ function advanceFromRecall(
     status: "generating" as const,
     attempt: active.attempt + 1,
   };
-  const stateWithRecall = emptyRecall
+  // A planning run makes no recall, so it counts no empty one.
+  const stateWithRecall = emptyRecall && !init.planning_request
     ? {
         ...init,
         cortex_recall_empty_count: init.cortex_recall_empty_count + 1,
@@ -323,7 +328,8 @@ function processDraft(
   active: SectionStatus,
   result: Extract<ActionResult, { kind: "subagent_batch_result" }>,
 ) {
-  const draft = collectDraftText(result, active.section_type);
+  const response = draftReply(result, active.section_type);
+  const draft = response?.error ? null : response?.raw_text?.trim();
   if (!draft) {
     return failSection(init, active, "Subagent returned empty draft");
   }
@@ -387,13 +393,10 @@ export const handleSectionGeneration: StepHandler = ({ state, result }) => {
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
 
-function collectDraftText(
+function draftReply(
   result: Extract<ActionResult, { kind: "subagent_batch_result" }>,
   sectionType: SectionType,
-): string | null {
+) {
   const expectedId = correlationFor(GENERATE_PREFIX, sectionType);
-  const response = result.responses.find((r) => r.invocation_id === expectedId);
-  if (!response) return null;
-  if (response.error) return null;
-  return response.raw_text?.trim() ?? null;
+  return result.responses.find((r) => r.invocation_id === expectedId);
 }

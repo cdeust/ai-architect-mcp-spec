@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { reviewSemanticCoverage, semanticReviewFindings } from "../semantic-review.js";
-import { newPipelineState, type PipelineState } from "../types/state.js";
+import { newPipelineState, PipelineStateSchema, type PipelineState } from "../types/state.js";
+import { withReceipts } from "../plan-routing.js";
+import type { PlanReceipt } from "../types/plan-review.js";
 import { SemanticReviewStateFields } from "../types/state/verification-plan.js";
 import { MAX_RESPONSE_CHARS } from "../types/state/bounded-io.js";
 
@@ -345,5 +347,116 @@ describe("scope and edge-case evidence", () => {
       kind: "user_answer", question_id: "semantic_review_confirm_missing_edge_case_" + saved.digest,
       selected: ["Confirm after checking"],
     })).toEqual({ state: legacy });
+  });
+
+  describe("in a planning run", () => {
+    // One provider, two models, each in its own session (owner decision of 2026-11-30).
+    const drafter = { provider: "anthropic", model: "claude-opus-5-5" } as const;
+    const reviewer = { provider: "anthropic", model: "claude-sonnet-5" } as const;
+    const draftReceipt = { ...drafter, session_id: "session-draft" };
+    const reviewReceipt = { ...reviewer, session_id: "session-review" };
+    const planning_request = { step: "delivery", drafter, reviewer, verdict_cap: 20 };
+    /** The run's ledger as step() leaves it: each section's draft answered by the drafter. */
+    const drafted = (input: PipelineState): PipelineState => ({ ...input, planning_request,
+      model_receipts: input.sections.map(section => ({ invocation_id: "section_generate_" + section.section_type, ...draftReceipt })) });
+    /** As step(): the receipt accepted for the scope review joins the ledger before the reducer reads the reply. */
+    const answered = (input: PipelineState, invocation_id: string, receipt?: PlanReceipt) => {
+      const receipts = new Map(receipt ? [[invocation_id, receipt]] : []);
+      return { state: withReceipts(input, receipts), receipts };
+    };
+    const isScope = (entry: { invocation_id: string }) => entry.invocation_id.startsWith("self_check_scope_coverage_");
+
+    it("reviews only sections whose draft the ledger holds from the drafting route", () => {
+      const undrafted = { ...state(), planning_request };
+      expect(reviewSemanticCoverage(undrafted, undefined).action).toBeUndefined();
+      expect(semanticReviewFindings(undrafted)).toHaveLength(1);
+      const base = drafted(state());
+      const wrongModel = { ...base, model_receipts: base.model_receipts!.map((entry, index) =>
+        index === 1 ? { ...entry, ...reviewer, session_id: "session-other" } : entry) };
+      expect(reviewSemanticCoverage(wrongModel, undefined).action).toBeUndefined();
+      const missing = { ...base, model_receipts: base.model_receipts!.slice(1) };
+      expect(reviewSemanticCoverage(missing, undefined).action).toBeUndefined();
+      expect(reviewSemanticCoverage({ ...base, model_receipts: undefined }, undefined).action).toBeUndefined();
+      expect(reviewSemanticCoverage(base, undefined).action?.purpose).toBe("judge");
+    });
+
+    it("keeps axes only from the reviewing route", () => {
+      const { input, result } = request(drafted(state()));
+      const original = result();
+      const id = original.responses[0]!.invocation_id;
+      // The receipt step() accepted for the reply, if any: step() refuses a malformed one or a shared session.
+      for (const receipt of [undefined, draftReceipt, { ...reviewReceipt, model: "claude-haiku-5" }, reviewReceipt]) {
+        const { state: ledger, receipts } = answered(input, id, receipt);
+        const response = reviewSemanticCoverage(ledger, original, receipts);
+        const accepted = receipt === reviewReceipt;
+        expect(semanticReviewFindings(response.state)).toEqual(accepted ? [] : [{
+          message: "semantic_review: current, complete scope and edge-case evidence is required" }]);
+        // A reply the reviewing route did not answer is not kept as evidence in the checkpoint.
+        expect(response.state.semantic_review?.axes === undefined).toBe(!accepted);
+      }
+    });
+
+    it("refuses a reply batch with no reply", () => {
+      const { input, result } = request(drafted(state()));
+      const empty = reviewSemanticCoverage(input, { ...result(), responses: [] });
+      expect(empty.state.semantic_review).toEqual({ digest: expect.any(String), axes: undefined });
+    });
+
+    it("requires the ledger to hold the review from the reviewing route, in a session of its own", () => {
+      const { input, result } = request(drafted(state()));
+      const original = result();
+      const { state: ledger, receipts } = answered(input, original.responses[0]!.invocation_id, reviewReceipt);
+      const reviewed = reviewSemanticCoverage(ledger, original, receipts).state;
+      expect(semanticReviewFindings(reviewed)).toEqual([]);
+      const edit = (change?: object): PipelineState => ({ ...reviewed, model_receipts: reviewed.model_receipts!.flatMap(entry =>
+        !isScope(entry) ? [entry] : change ? [{ ...entry, ...change }] : []) });
+      // A replay of the scope review, which is read once per digest, adds a second entry: nothing is served.
+      const scope = reviewed.model_receipts!.find(isScope)!;
+      expect(semanticReviewFindings({ ...reviewed, model_receipts: [...reviewed.model_receipts!, { ...scope, session_id: "later" }] }))
+        .toHaveLength(1);
+      for (const tampered of [
+        edit(), edit({ ...drafter }), edit({ session_id: draftReceipt.session_id }),
+        { ...reviewed, model_receipts: undefined }, { ...reviewed, model_receipts: [] },
+      ]) {
+        expect(semanticReviewFindings(tampered)).toHaveLength(1);
+      }
+      // A receipt kept outside the ledger is not read.
+      const injected = { ...reviewed, semantic_review: { ...reviewed.semantic_review!, reviewer: { ...reviewReceipt, session_id: "unseen" } } };
+      expect(semanticReviewFindings({ ...injected, model_receipts: edit().model_receipts })).toHaveLength(1);
+      expect(PipelineStateSchema.safeParse(injected).success).toBe(false);
+      // A run without a planning request reads no ledger.
+      const legacy = request(state()).input;
+      const legacyReviewed = reviewSemanticCoverage(legacy, request(state()).result()).state;
+      expect(semanticReviewFindings(legacyReviewed)).toEqual([]);
+    });
+
+    it("binds the review to the run's routes and to an operator's Plan clarification", () => {
+      const plain = request(drafted(state())).action.batch_id;
+      const otherRoutes = request({ ...drafted(state()), planning_request: { ...planning_request, reviewer: { ...reviewer, model: "claude-haiku-5" } } });
+      expect(otherRoutes.action.batch_id).not.toBe(plain);
+      const plan_revision = { run_id: "review", plan_sha256: "a".repeat(64), acceptance_id: "AC-001", clarification: "Only the main device." };
+      const plan_revision_context = {
+        acceptance: { id: "AC-001", text: "Display an error.", requirement_ids: ["FR-001"] },
+        question: "Which device?",
+        parent_proposal: { step: "delivery", objective: "o", verification: "v", acceptance_ids: ["AC-001"] },
+      };
+      const revised = request({ ...drafted(state()), plan_revision, plan_revision_context });
+      expect(revised.action.batch_id).not.toBe(plain);
+      const sources = JSON.parse(revised.action.invocations[0]!.prompt.split("\n\n")[1]!).sources;
+      expect(sources.slice(0, 3)).toEqual([
+        { source_id: "request", kind: "operator", text: boundary },
+        { source_id: "plan-revision-question", kind: "clarification_question", text: "Display an error.\nWhich device?" },
+        { source_id: "plan-revision-answer", kind: "operator", text: "Only the main device." },
+      ]);
+      for (const partial of [{ plan_revision }, { plan_revision_context }]) {
+        expect(request({ ...drafted(state()), ...partial }).action.batch_id).toBe(plain);
+      }
+    });
+
+    it("serializes a run without a planning request as before", () => {
+      const { action } = request();
+      const sources = JSON.parse(action.invocations[0]!.prompt.split("\n\n")[1]!);
+      expect(Object.keys(sources)).toEqual(["run_id", "sources"]);
+    });
   });
 });

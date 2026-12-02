@@ -8,6 +8,7 @@
  */
 
 import type { PipelineState } from "../types/state.js";
+import { planReviewReasons } from "../plan-outcome.js";
 import type { AgentIdentity } from "@prd-gen/core";
 import { SECTION_DISPLAY_NAMES } from "@prd-gen/core";
 import type { PrdFile } from "./file-export.js";
@@ -246,6 +247,13 @@ function renderPolicySection(state: PipelineState, outcome: NonNullable<Pipeline
   ].join("\n");
 }
 
+/** The independent Plan review of a planning run: its reasons, or that it is clear; nothing for other runs. */
+function renderPlanReview(state: PipelineState): string[] {
+  if (!state.planning) return [];
+  const clear = state.planning.verdict?.status === "clear" ? ["The independently reviewed proposal is clear."] : [];
+  return ["## Independent Plan Review", "", ...planReviewReasons(state.planning).map(reason => `- ${reason}`), ...clear, ""];
+}
+
 /**
  * precondition:  `state.pending_completion !== null` (self-check's
  *                finalize() has run).
@@ -277,6 +285,7 @@ export function buildVerificationReportFile(state: PipelineState): PrdFile | nul
         "",
         renderPolicySection(state, pending.outcome),
         "",
+        ...renderPlanReview(state),
         "## Section Statuses & Violations",
         "",
         renderSectionsSummary(state),

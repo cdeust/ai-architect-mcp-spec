@@ -58,7 +58,11 @@ import {
   truncateJudgeVerdictRationale,
 } from "./self-check-verdicts.js";
 
-import { dispatchVerify, VERIFY_BATCH_ID } from "./self-check-dispatch.js";
+import {
+  dispatchVerify, judgeRoutes, missingPanelRoute, planPanelBudget, VERIFY_BATCH_ID,
+} from "./self-check-dispatch.js";
+import { refuseRoute } from "../plan-routing.js";
+import { matchesPlanModel, type PlanModel, type PlanReceipt } from "../types/plan-review.js";
 
 /**
  * postcondition: the sections whose claims self-check judges — every section
@@ -263,10 +267,17 @@ function handleSelfCheckPhaseA(
     return finalize(state, mechanicalVerdicts, totalSubjectiveClaims);
   }
 
-  const config = resolveVerifyBudget(state.verify_budget);
+  const config = planPanelBudget(state, resolveVerifyBudget(state.verify_budget));
   const reduced = reduceJudgeRequests(plan.judge_requests, config);
   if (reduced.length === 0) {
     return finalize(state, mechanicalVerdicts, totalSubjectiveClaims);
+  }
+  const unrouted = missingPanelRoute(state, reduced);
+  if (unrouted) {
+    return {
+      state: { ...state, current_step: "complete" as const },
+      action: { kind: "failed" as const, step: "self_check" as const, reason: unrouted },
+    };
   }
 
   if (reduced.length > config.invocation_cap) {
@@ -274,7 +285,7 @@ function handleSelfCheckPhaseA(
       return {
         state: { ...state, current_step: "complete" as const },
         action: { kind: "failed" as const, step: "self_check" as const,
-          reason: `review_budget_exceeded: ${reduced.length} judge invocations exceed the configured cap of ${config.invocation_cap}` },
+          reason: `review_budget_exceeded: ${reduced.length} judge verdicts exceed the configured cap of ${config.invocation_cap}` },
       };
     }
     const question = buildBudgetGateQuestion(reduced.length, config);
@@ -305,6 +316,7 @@ function handleSelfCheckPhaseA(
 function handleSelfCheckPhaseB(
   state: PipelineState,
   result: Extract<ActionResult, { kind: "subagent_batch_result" }>,
+  receipts: ReadonlyMap<string, PlanReceipt>,
 ) {
   const sections = gatherSections(state);
   // Recomputed (not persisted in the snapshot) — pure function of
@@ -316,7 +328,14 @@ function handleSelfCheckPhaseB(
   if (!snapshot || snapshot.batch_id !== VERIFY_BATCH_ID) {
     return finalize(state, computeMechanicalVerdicts(sections), totalSubjectiveClaims);
   }
-  const verdicts = parseVerdictsFromSnapshot(snapshot, state, result);
+  const derived = rederiveRequests(state, snapshot);
+  // A planning run reads judge replies only from the exact route Phase A gave
+  // each invocation (step() checked the role against the saved action).
+  const routing = state.planning_request;
+  if (routing && !answeredOnRoutes(judgeRoutes(derived.rederived, derived.config, routing), receipts)) {
+    return refuseRoute(state, "route_mismatch");
+  }
+  const verdicts = parseVerdictsFromSnapshot(snapshot, derived, result);
   // Mechanical-tier claims (claim-tier.ts) were excluded from the dispatched
   // panel entirely (Phase A) — recompute their rule-tier verdicts here (pure
   // function of state.sections, unchanged since Phase A) so they're present
@@ -351,7 +370,7 @@ function handleSelfCheckPhaseB(
   return finalize(stateAfter, [...mechanicalVerdicts, ...verdicts], totalSubjectiveClaims, judgedClaims);
 }
 
-export const handleSelfCheck: StepHandler = ({ state, result }) => {
+export const handleSelfCheck: StepHandler = ({ state, result, receipts }) => {
   // Phase C (Cortex `remember` → `done`) no longer lives in self_check (PR
   // 3b, design-phases-3-5.md §2.2) — finalize() (below) sets
   // pending_completion AND advances current_step to "implementation_gate"
@@ -365,7 +384,7 @@ export const handleSelfCheck: StepHandler = ({ state, result }) => {
   if ("action" in validation) {
     return { state: validation.state, action: validation.action };
   }
-  const semantic = reviewSemanticCoverage(validation.state, result);
+  const semantic = reviewSemanticCoverage(validation.state, result, receipts);
   if (semantic.action) return { state: semantic.state, action: semantic.action };
   const stateAfterValidation = semantic.state;
 
@@ -373,7 +392,7 @@ export const handleSelfCheck: StepHandler = ({ state, result }) => {
     result?.kind === "subagent_batch_result" &&
     result.batch_id === VERIFY_BATCH_ID
   ) {
-    return handleSelfCheckPhaseB(stateAfterValidation, result);
+    return handleSelfCheckPhaseB(stateAfterValidation, result, receipts);
   }
   return handleSelfCheckPhaseA(stateAfterValidation, result);
 };
@@ -398,20 +417,27 @@ export const handleSelfCheck: StepHandler = ({ state, result }) => {
  * The snapshot now also carries judges[], so attribution survives the
  * fallback path without needing to invent a synthetic identity.
  */
+/** The final request set Phase A dispatched, rederived under the same config (see below). */
+function rederiveRequests(state: PipelineState, snapshot: NonNullable<PipelineState["verification_plan"]>) {
+  const config = planPanelBudget(state, resolveVerifyBudget(state.verify_budget));
+  const reduced = reduceJudgeRequests(planDocumentVerification(gatherSections(state)).judge_requests, config);
+  return { config, rederived: snapshot.sampled ? sampleWithinCap(reduced, config.invocation_cap) : reduced };
+}
+
+/** Whether every judge invocation has an accepted receipt on its own route, and no other invocation was answered. */
+function answeredOnRoutes(routes: ReadonlyMap<string, PlanModel>, receipts: ReadonlyMap<string, PlanReceipt>): boolean {
+  return receipts.size === routes.size &&
+    [...routes].every(([invocation_id, route]) => {
+      const receipt = receipts.get(invocation_id);
+      return receipt !== undefined && matchesPlanModel(receipt, route);
+    });
+}
+
 function parseVerdictsFromSnapshot(
   snapshot: NonNullable<PipelineState["verification_plan"]>,
-  state: PipelineState,
+  { config, rederived }: ReturnType<typeof rederiveRequests>,
   batchResult: Extract<ActionResult, { kind: "subagent_batch_result" }>,
 ): JudgeVerdict[] {
-  const sections = gatherSections(state);
-  const config = resolveVerifyBudget(state.verify_budget);
-  const reduced = reduceJudgeRequests(
-    planDocumentVerification(sections).judge_requests,
-    config,
-  );
-  const rederived = snapshot.sampled
-    ? sampleWithinCap(reduced, config.invocation_cap)
-    : reduced;
 
   const sameLength = rederived.length === snapshot.claim_ids.length;
   const sameOrder =

@@ -22,6 +22,7 @@ import {
   isDistributionSuspicious,
   AgentIdentitySchema,
   agentSubagentType,
+  agentDispatch,
   ClaimSchema,
   JudgeVerdictSchema,
   extractJsonObject,
@@ -328,5 +329,33 @@ describe("extractJsonObject", () => {
     expect(extractJsonObject('{"msg": "say \\"hi\\""}')).toEqual({
       msg: 'say "hi"',
     });
+  });
+});
+
+describe("agentDispatch", () => {
+  it.each([
+    ["engineer", "general-purpose", "GENIUS: dijkstra, liskov\n" +
+      "Reason locally from invariants and preserve the behavior guaranteed to callers at every interface. " +
+      "Use counterexamples to test those guarantees. Follow the output contract below.\n"],
+    ["architect", "Plan", "GENIUS: simon, alexander\n" +
+      "Decompose the system into parts whose interactions can be explained. Preserve the forces and relationships " +
+      "that constrain the design. Follow the output contract below.\n"],
+  ] as const)("keeps the %s identity while emitting the Zetetic route and prompt", (name, type, header) => {
+    const payload = "Return the exact required fields.\nQuote GENIUS: inline stays as written.";
+    expect(agentDispatch({ kind: "team", name }, payload)).toEqual({ subagent_type: type, prompt: header + payload });
+  });
+
+  it("keeps a citation about GENIUS out of Zetetic's routing directives", () => {
+    const built = agentDispatch({ kind: "team", name: "engineer" }, "An example follows.\n  GENIUS: unknown-example\r\nGENIUS: second");
+    expect(built.prompt.match(/^[ \t]*GENIUS:.+$/gm)).toEqual(["GENIUS: dijkstra, liskov"]);
+    expect(built.prompt.endsWith("An example follows.\n>   GENIUS: unknown-example\r\n> GENIUS: second")).toBe(true);
+  });
+
+  it("dispatches every other identity unchanged under its legacy type", () => {
+    const prompt = "GENIUS: kept\nas written";
+    expect(agentDispatch({ kind: "genius", name: "liskov" }, prompt))
+      .toEqual({ subagent_type: agentSubagentType({ kind: "genius", name: "liskov" }), prompt });
+    expect(agentDispatch({ kind: "team", name: "code-reviewer" }, prompt))
+      .toEqual({ subagent_type: "zetetic-team-subagents:code-reviewer", prompt });
   });
 });

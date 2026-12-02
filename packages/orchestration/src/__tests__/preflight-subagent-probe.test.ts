@@ -132,13 +132,14 @@ describe("preflight zetetic-team-subagents probe", () => {
   });
 
   it.each([
-    ["without a codebase", null],
-    ["with a codebase", "/tmp/repo"],
-  ])("passes the preflight %s when the subagent answers", (_label, codebase) => {
+    ["without a codebase", null, "Cortex reachable (no codebase → ai-architect probe skipped)"],
+    ["with a codebase", "/tmp/repo", "Cortex + ai-architect reachable"],
+  ])("passes the preflight %s when the subagent answers", (_label, codebase, companions) => {
     const out = probeAnswer(throughMcpProbes(codebase).state, { raw_text: "ready" });
     expect(out.state.preflight_status).toBe("ok");
     expect(out.state.current_step).toBe("context_detection");
-    expect(out.action.kind).toBe("emit_message");
+    expect(out.action).toEqual({ kind: "emit_message",
+      message: `Preflight passed: ${companions}; zetetic-team-subagents started a subagent.` });
   });
 
   it("is skipped with skip_preflight: true", () => {
