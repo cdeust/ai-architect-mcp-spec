@@ -74,8 +74,8 @@ export interface JudgeIndexEntry {
   model: string;
 }
 
-export function invocationIdFor(idx: number): string {
-  return `${SELF_CHECK_JUDGE_INV_PREFIX}${idx.toString().padStart(4, "0")}`;
+export function invocationIdFor(idx: number, suffix: string): string {
+  return `${SELF_CHECK_JUDGE_INV_PREFIX}${idx.toString().padStart(4, "0")}${suffix}`;
 }
 
 /**
@@ -90,10 +90,14 @@ export function invocationIdFor(idx: number): string {
  *                `invocation_id`/`model` come from the SAME deterministic
  *                mapping used to build the dispatched spawn_subagents action,
  *                so Phase A dispatch and Phase B parsing always agree on both.
+ *                `suffix` ends every invocation id: the document's, in a
+ *                run that names it, and the empty string in any other
+ *                (self-check-dispatch.ts verifyIds).
  */
 export function buildJudgeIndex(
   requests: readonly JudgeRequest[],
   config: VerifyBudgetConfig,
+  suffix: string,
 ): readonly JudgeIndexEntry[] {
   const models = assignJudgeModels(requests, config);
   const open = new Map<string, { invocation_id: string; claims: Set<string> }>();
@@ -102,7 +106,7 @@ export function buildJudgeIndex(
     const key = `${request.judge.kind}:${request.judge.name}|${models[idx]}`;
     let batch = open.get(key);
     if (!batch || batch.claims.has(request.claim.claim_id)) {
-      batch = { invocation_id: invocationIdFor(next++), claims: new Set() };
+      batch = { invocation_id: invocationIdFor(next++, suffix), claims: new Set() };
       open.set(key, batch);
     }
     batch.claims.add(request.claim.claim_id);

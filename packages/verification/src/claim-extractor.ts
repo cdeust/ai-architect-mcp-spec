@@ -368,3 +368,16 @@ function dedupeById(claims: readonly Claim[]): readonly Claim[] {
   }
   return Array.from(seen.values());
 }
+
+export {
+  HEADING_RE,
+  FR_LINE_RE,
+  AC_LINE_RE,
+  NFR_PATTERNS,
+  ARCH_PATTERNS,
+  SECURITY_KEYWORDS,
+  DDL_RE,
+  TEST_FN_RE,
+  RISK_LINE_RE,
+  SP_TOTAL_RE,
+};

@@ -355,6 +355,53 @@ describe("boundFullStateResponse — aggregate overshoot fix", () => {
     expect(out.state.jira_result).toEqual(state.jira_result);
   });
 
+  describe("a section under revision, which also holds the text an independent review refused", () => {
+    const base = newPipelineState({ run_id: "run_revision", feature_description: "revision", skip_preflight: true });
+    const section = (content: string, revises?: string) => ({
+      section_type: "overview", status: "generating", attempt: 1, violation_count: 0, last_violations: [], attempt_log: [],
+      content, ...(revises === undefined ? {} : { revises }),
+    });
+    const stub = (text: string) => ({
+      omitted: true, chars: JSON.stringify(text).length, hint: "section markdown is in the exported PRD file (written_files)",
+    });
+    const sectionsOf = (out: ReturnType<typeof boundFullStateResponse>) => out.state.sections as Array<Record<string, unknown>>;
+
+    it("sheds the refused text first, and keeps the draft when that is enough", () => {
+      const refused = bigString(100_000);
+      const state = PipelineStateSchema.parse({ ...base, sections: [section("The draft.", refused), section("Another draft.")] });
+      const out = boundFullStateResponse(state);
+      expect(out.__bounded.applied).toEqual([
+        { field: "sections[].revises", kind: "omitted", reclaimed_chars: JSON.stringify(refused).length },
+      ]);
+      expect(sectionsOf(out)).toEqual([
+        { ...state.sections[0], revises: stub(refused) }, state.sections[1],
+      ]);
+      expect(out.__bounded.final_chars).toBeLessThanOrEqual(100_000);
+    });
+
+    it("sheds the draft after it when the refused text was not enough", () => {
+      const refused = bigString(60_000);
+      const draft = bigString(110_000);
+      const state = PipelineStateSchema.parse({ ...base, sections: [section(draft, refused), section("", "")] });
+      const out = boundFullStateResponse(state);
+      expect(out.__bounded.applied).toEqual([
+        { field: "sections[].revises", kind: "omitted", reclaimed_chars: JSON.stringify(refused).length },
+        { field: "sections[].content", kind: "omitted", reclaimed_chars: JSON.stringify(draft).length },
+      ]);
+      // An empty text is not a blob: it is left as it is.
+      expect(sectionsOf(out)).toEqual([
+        { ...state.sections[0], revises: stub(refused), content: stub(draft) }, state.sections[1],
+      ]);
+    });
+
+    it("sheds nothing of a state within the budget", () => {
+      const state = PipelineStateSchema.parse({ ...base, sections: [section("The draft.", "The refused text.")] });
+      const out = boundFullStateResponse(state);
+      expect(out.__bounded.applied).toEqual([]);
+      expect(sectionsOf(out)).toEqual(state.sections);
+    });
+  });
+
   it("does not mutate the input state (no aliasing)", () => {
     const original = worstCaseState();
     const groundingRef = original.codebase_grounding;

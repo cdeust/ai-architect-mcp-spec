@@ -25,6 +25,7 @@
  */
 
 import { renderDefineDecisions } from "../define-decisions.js";
+import { draftRevision } from "../define-revision.js";
 import type { StepHandler } from "../runner.js";
 import { renderPlanClarification } from "../reviewed-plan.js";
 import type { ActionResult, HandlerAction } from "../types/actions.js";
@@ -200,6 +201,12 @@ function draftAction(
     prior_sections: state.sections
       .filter((prior) => prior.status === "passed")
       .map(({ section_type, content }) => ({ section_type, content: content! })),
+    // A planning run drafting its Define again after a refused review: the
+    // text the review refused, its findings with the operator's answers, and
+    // the claims of this section the review accepted, which the draft keeps
+    // as they are (validate-and-advance.ts checks it). Undefined for any
+    // other draft → prompt is byte-identical to before.
+    revision: draftRevision(state, section),
   });
 
   return {

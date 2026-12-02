@@ -16,6 +16,7 @@
  *   verification-policy.ts  — VerificationPolicySchema (implementation_gate acceptance policy)
  *   run-records.ts          — QualityScoreRecordSchema, ReliabilityObservationRecordSchema
  *   handoff-state.ts        — the jira_result and passed_define fields the architect-os handoff reads
+ *   define-revision.ts      — the rounds of a refused Define review and their settled findings
  *   core-state.ts           — ClarificationTurnSchema, PipelineStateSchema, PipelineState
  *   helpers.ts              — touch / appendError / newPipelineState
  * This barrel re-exports the full public surface so existing call sites keep
@@ -31,5 +32,6 @@ export * from "./verify-budget.js";
 export * from "./verification-policy.js";
 export * from "./run-records.js";
 export * from "./handoff-state.js";
+export * from "./define-revision.js";
 export * from "./core-state.js";
 export * from "./helpers.js";

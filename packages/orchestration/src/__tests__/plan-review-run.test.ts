@@ -11,17 +11,19 @@
  * receipt names the served model and the host session, and a session serves
  * one model across the run.
  *
- * The MCP surface does not start a planning run or carry receipts yet, so
- * these tests drive the reducer directly.
+ * These tests drive the reducer directly; the MCP surface that starts a
+ * planning run and carries receipts is played from architect-os's side in
+ * mcp-server's aos-planning-negotiation-stdio.test.ts.
  */
 import { describe, expect, it } from "vitest";
 import {
-  makeCannedDispatcher, NextActionSchema, PipelineStateSchema, readDefineHandoff, readReviewedPlan, step, newPipelineState,
+  ActionResultSchema, makeCannedDispatcher, NextActionSchema, PipelineStateSchema, readDefineHandoff, readReviewedPlan,
+  readReviewedPlanReply, step, newPipelineState,
   type ActionResult, type NextAction, type PipelineState,
 } from "../index.js";
 import { judgeReply, latestReceipt, observedReceipts, soleReceipt, routePlanAction, routeRefusedReason, withReceipts, type RouteRefusal } from "../plan-routing.js";
 import { PLANNING_CODEBASE_REFUSED, PLANNING_TOOL_REFUSED } from "../runner.js";
-import { reviewSemanticCoverage } from "../semantic-review.js";
+import { clearScopeReview, reviewSemanticCoverage } from "../semantic-review.js";
 import { PLAN_REVIEW_REFUSED } from "../reviewed-plan.js";
 import type { PlanModel, PlanReceipt } from "../types/plan-review.js";
 
@@ -728,5 +730,59 @@ describe("the saved dispatch of a planning run", () => {
     for (const pending_completion of [null, { ...pending, outcome: undefined }]) {
       expect(readDefineHandoff({ ...done.state, pending_completion }, done.action)).toHaveProperty("error.code", "define_not_ready");
     }
+  });
+});
+
+describe("the reviewed plan as reviewed_plan_v1 serves it", () => {
+  const honest: Receipt = (_, invocation) => invocation.model_route && served(invocation.model_route);
+  const finished = () => {
+    const { state, last } = run(planning_request, honest);
+    const define = readDefineHandoff(state, last);
+    if (!("handoff" in define)) throw new Error("Expected the Define");
+    return { state, define: define.handoff };
+  };
+
+  it("names each role by its route alone, and binds the Define review to the plan's Define", () => {
+    const { state, define } = finished();
+    const reply = readReviewedPlanReply(state, define, "delivery");
+    if (!("reviewed_plan" in reply)) throw new Error(JSON.stringify(reply));
+    const plan = readReviewedPlan(state, define, "delivery");
+    if (!("reviewed_plan" in plan)) throw new Error("Expected the plan");
+    const { drafter: _d, reviewer: _r, ...bound } = plan.reviewed_plan;
+    const clear = { status: "clear", citations: [] };
+    expect(reply).toEqual({
+      reviewed_plan: { ...bound, drafter, reviewer },
+      define_review: {
+        version: 1, define_sha256: bound.define_sha256, input_sha256: state.semantic_review!.digest,
+        drafter, reviewer, axes: { scope_creep: clear, missing_edge_case: clear },
+      },
+    });
+  });
+
+  it("serves no reply when the plan is not served or its Define review does not hold", () => {
+    const { state, define } = finished();
+    const code = (edited: PipelineState, step = "delivery") => {
+      const reply = readReviewedPlanReply(edited, define, step);
+      return "error" in reply ? reply.error.code : "served";
+    };
+    expect(code(state)).toBe("served");
+    expect(code(state, "another")).toBe("plan_review_required");
+    const axes = state.semantic_review!.axes!;
+    expect(code({ ...state, semantic_review: { ...state.semantic_review!,
+      axes: { ...axes, missing_edge_case: { status: "inconclusive", citations: [] } } } })).toBe("plan_review_required");
+    expect(code({ ...state, semantic_review: { digest: state.semantic_review!.digest } })).toBe("plan_review_required");
+    // The scope review's receipt is read from the ledger: answered by another model, it does not hold.
+    const scopeMoved = { ...state, model_receipts: observedReceipts(state).map(entry =>
+      entry.invocation_id.startsWith("self_check_scope_coverage_") ? { ...entry, model: "claude-haiku-5" } : entry) };
+    expect(code(scopeMoved)).toBe("plan_review_required");
+    expect(clearScopeReview(scopeMoved)).toBeUndefined();
+    expect(clearScopeReview({ ...state, planning_request: undefined })).toBeUndefined();
+    expect(clearScopeReview(state)).toMatchObject({ digest: state.semantic_review!.digest, reviewer: judged });
+  });
+
+  it("keeps the receipt of a reply as submit_action_result receives it", () => {
+    const result = { kind: "subagent_batch_result", batch_id: "b",
+      responses: [{ invocation_id: "a", raw_text: "x", model_receipt: judged }] };
+    expect(ActionResultSchema.parse(result)).toEqual(result);
   });
 });

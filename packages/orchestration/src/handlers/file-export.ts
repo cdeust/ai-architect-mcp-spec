@@ -60,6 +60,7 @@
 
 import type { StepHandler } from "../runner.js";
 import { appendError, type PipelineState } from "../types/state.js";
+import { revisionFileName } from "../define-revision.js";
 import { plannedSections, runRequestSize } from "../section-plan.js";
 import { JIRA_FAILED_PREFIX, JIRA_SOURCE_TYPES } from "./jira-generation.js";
 import { renderJiraTickets } from "./jira-ticket-draft.js";
@@ -522,10 +523,18 @@ function buildFileSet(state: PipelineState): readonly PrdFile[] {
   const affected = affectedSymbolsFile(state, base);
   if (affected) files.push(affected);
 
-  const runNotes = runNotesFile(base, skipped, withheldSections(state));
+  // The files of a document drafted again after a refused review carry its
+  // revision in their names (define-revision.ts), in the notes as on disk:
+  // the files of the document the review refused stay as they were written.
+  const named = (filename: string) => revisionFileName(state, filename);
+  const runNotes = runNotesFile(
+    base,
+    skipped.map((file) => ({ ...file, filename: named(file.filename) })),
+    withheldSections(state).map((section) => ({ ...section, filenames: section.filenames.map(named) })),
+  );
   if (runNotes) files.push(runNotes);
 
-  return files;
+  return files.map((file) => ({ ...file, path: `${base}/${named(file.path.slice(base.length + 1))}` }));
 }
 
 export const handleFileExport: StepHandler = ({ state, result }) => {
@@ -561,7 +570,7 @@ export const handleFileExport: StepHandler = ({ state, result }) => {
     // `validate_prd_against_graph` as `affected_symbols_path`. Derived from
     // the file set just written rather than re-parsing — this is the same
     // list `done` was checked against, so it is exactly what landed on disk.
-    const sidecar = files.find((f) => f.path.endsWith(AFFECTED_SYMBOLS_FILENAME));
+    const sidecar = files.find((f) => f.path.endsWith(revisionFileName(nextState, AFFECTED_SYMBOLS_FILENAME)));
     const finalState = sidecar
       ? { ...nextState, affected_symbols_path: sidecar.path }
       : nextState;

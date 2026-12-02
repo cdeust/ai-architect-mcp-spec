@@ -3,6 +3,10 @@ import {
   extractClaims,
   extractClaimsFromDocument,
 } from "../claim-extractor.js";
+import {
+  extractClaimSpans,
+  extractClaimSpansFromDocument,
+} from "../claim-spans.js";
 
 describe("extractClaims", () => {
   it("extracts FR claims from a requirements section", () => {
@@ -103,5 +107,113 @@ AC-010 : Étant donné le code source, quand on l'inspecte, alors aucune fonctio
     expect(fr002.evidence).not.toContain("wording alpha");
     expect(fr002.evidence).not.toContain("wording gamma");
     expect(fr002.evidence).toContain("wording beta");
+  });
+
+  it("extractClaimSpans returns full source spans across all claim kinds and preserves duplicate IDs", () => {
+    // Table row preserves every cell (even indented, without swallowing indented line below); api_specification uses FR_LINE_RE; empty text skipped
+    const table = "| ID | Requirement | Priority |\n|---|---|---|\n  | FR-001 | Keep commit | Must |\n    indented after table\n- FR-002:   ";
+    expect(extractClaimSpans("requirements", table)).toEqual([
+      { claim_id: "FR-001", section_type: "requirements", span: "  | FR-001 | Keep commit | Must |" },
+    ]);
+    expect(extractClaimSpans("api_specification", "- fr-003: GET /health")).toEqual([
+      { claim_id: "FR-003", section_type: "api_specification", span: "- fr-003: GET /health" },
+    ]);
+
+    // Multi-line bullet includes indented continuation lines, stops at whitespace-only blank line, indented heading (<=3 spaces), or sibling
+    const multi = "  - AC-001: First\n    - Given x\n      \n    - After blank\n  - AC-002: Sibling\n   ## Indented heading\n  - AC-001: Duplicate";
+    expect(extractClaimSpans("acceptance_criteria", multi)).toEqual([
+      { claim_id: "AC-001", section_type: "acceptance_criteria", span: "  - AC-001: First\n    - Given x" },
+      { claim_id: "AC-002", section_type: "acceptance_criteria", span: "  - AC-002: Sibling" },
+      { claim_id: "AC-001", section_type: "acceptance_criteria", span: "  - AC-001: Duplicate" },
+    ]);
+
+    // Security: prose (with whitespace-only break, hyphenated prose, single-char word, -prefixed word, indented fence),
+    // indented list item with sub-bullet, table row without trailing pipe followed by prose
+    const sec = [
+      "## Auth",
+      "Earlier paragraph",
+      "   ",
+      "Intro - line",
+      "A note about authentication",
+      "-dash continuation |",
+      "  ```python",
+      "PII stays local.",
+      "  ```",
+      "  - Every token is rotated.",
+      "    - daily.",
+      "  - Another item",
+      "  | TLS | required",
+      "Prose after table",
+    ].join("\n");
+    expect(extractClaimSpans("security_considerations", sec)).toEqual([
+      { claim_id: "SEC-01-AUTHENTICATION", section_type: "security_considerations", span: "Intro - line\nA note about authentication\n-dash continuation |" },
+      { claim_id: "SEC-02-PII", section_type: "security_considerations", span: "PII stays local." },
+      { claim_id: "SEC-03-TLS", section_type: "security_considerations", span: "  | TLS | required" },
+      { claim_id: "SEC-04-TOKEN", section_type: "security_considerations", span: "  - Every token is rotated.\n    - daily." },
+    ]);
+
+    const arch = "The module follows ports and adapters.\n\nState changes are event-driven.";
+    expect(extractClaimSpans("technical_specification", arch)).toEqual([
+      { claim_id: "ARCH-PORTS-AND-ADAPTERS", section_type: "technical_specification", span: "The module follows ports and adapters." },
+      { claim_id: "ARCH-EVENT-DRIVEN", section_type: "technical_specification", span: "State changes are event-driven." },
+    ]);
+
+    const perf = "Lookup: p95 < 200ms.\n\nExport: p95 < 900ms.";
+    expect(extractClaimSpans("performance_requirements", perf)).toEqual([
+      { claim_id: "NFR-LATENCY-01", section_type: "performance_requirements", span: "Lookup: p95 < 200ms." },
+      { claim_id: "NFR-LATENCY-02", section_type: "performance_requirements", span: "Export: p95 < 900ms." },
+    ]);
+
+    expect(extractClaimSpans("user_stories", "Total: 13 sp\n\nTotal: 5 sp")).toEqual([
+      { claim_id: "SP-TOTAL-01", section_type: "user_stories", span: "Total: 13 sp" },
+      { claim_id: "SP-TOTAL-02", section_type: "user_stories", span: "Total: 5 sp" },
+    ]);
+    expect(extractClaimSpans("timeline", "Total: 8 sp")).toEqual([
+      { claim_id: "SP-TOTAL-01", section_type: "timeline", span: "Total: 8 sp" },
+    ]);
+
+    // DDL multi-line statement (with multiple spaces between keywords) and unterminated DDL
+    const ddl = "CREATE  TABLE  receipts (\n  id uuid\n);\n\nCREATE TABLE entries (id uuid);\n\nCREATE TABLE dangling (id uuid)";
+    expect(extractClaimSpans("data_model", ddl)).toEqual([
+      { claim_id: "DDL-01-RECEIPTS", section_type: "data_model", span: "CREATE  TABLE  receipts (\n  id uuid\n);" },
+      { claim_id: "DDL-02-ENTRIES", section_type: "data_model", span: "CREATE TABLE entries (id uuid);" },
+    ]);
+
+    // Test functions: stops at whitespace-only blank line, fence, heading, or next test function (testing & test_code)
+    // Non-test helper functions are ignored and do not terminate a test block.
+    const tests = "```python\ndef test_a():\n    def helper():\n        return 1\ndef  test_b():\n    assert 2\n  ```\n## Heading\ndef test_c():\n    assert 3\n   \n    after_blank()\ndef test_d():\n    assert 4\n## After";
+    expect(extractClaimSpans("testing", tests)).toEqual([
+      { claim_id: "TEST-001-test_a", section_type: "testing", span: "def test_a():\n    def helper():\n        return 1" },
+      { claim_id: "TEST-002-test_b", section_type: "testing", span: "def  test_b():\n    assert 2" },
+      { claim_id: "TEST-003-test_c", section_type: "testing", span: "def test_c():\n    assert 3" },
+      { claim_id: "TEST-004-test_d", section_type: "testing", span: "def test_d():\n    assert 4" },
+    ]);
+    expect(extractClaimSpans("test_code", "def test_long_function_name_exceeding_thirty_two_chars_total():\n    assert 1")).toEqual([
+      { claim_id: "TEST-001-test_long_function_name_exceedin", section_type: "test_code", span: "def test_long_function_name_exceeding_thirty_two_chars_total():\n    assert 1" },
+    ]);
+
+    // FR/AC edge forms: bare IDs, compact bullets, mid-line non-matches, empty bodies, suffix-junk IDs
+    expect(
+      extractClaimSpans("requirements", "FR-001:x\n-FR-002: y\nprose FR-003: ignored\nFR-004:   |\nFR-005x: bad"),
+    ).toEqual([
+      { claim_id: "FR-001", section_type: "requirements", span: "FR-001:x" },
+      { claim_id: "FR-002", section_type: "requirements", span: "-FR-002: y" },
+    ]);
+    expect(
+      extractClaimSpans("acceptance_criteria", "AC-001:x\n-AC-002: y\nprose AC-003: ignored\nAC-004:   |\nAC-005x: bad"),
+    ).toEqual([
+      { claim_id: "AC-001", section_type: "acceptance_criteria", span: "AC-001:x" },
+      { claim_id: "AC-002", section_type: "acceptance_criteria", span: "-AC-002: y" },
+    ]);
+
+    // Risks & document-level helper (indented bullet, non-bullet with dash+keyword, bullet without keyword)
+    const doc = extractClaimSpansFromDocument([
+      { type: "risks", content: "  - Risk of crash.\n- Benign note.\nProse - risk mid-line.\n- Risk of full disk." },
+      { type: "overview", content: "No claims here." },
+    ]);
+    expect(doc).toEqual([
+      { claim_id: "RISK-01", section_type: "risks", span: "  - Risk of crash." },
+      { claim_id: "RISK-02", section_type: "risks", span: "- Risk of full disk." },
+    ]);
   });
 });

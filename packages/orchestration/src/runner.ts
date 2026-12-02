@@ -46,7 +46,7 @@ import { handleFileExport } from "./handlers/file-export.js";
 import { handleSelfCheck } from "./handlers/self-check.js";
 import { handleImplementationGate } from "./handlers/implementation-gate.js";
 import { handleFinalize } from "./handlers/finalize.js";
-import { judgeReply, refuseRoute, routePlanAction, withReceipts } from "./plan-routing.js";
+import { isRecordedReply, judgeReply, refuseRoute, routePlanAction, withReceipts } from "./plan-routing.js";
 import type { PlanReceipt } from "./types/plan-review.js";
 
 export interface StepInput {
@@ -165,6 +165,10 @@ export function step(input: StepInput): StepOutput {
     if (saved?.kind === "spawn_subagents" && saved.batch_id !== input.result.batch_id) {
       // A late or repeated reply to another batch than the pending one: set aside, not judged and not read.
       messages.push({ level: "warn", text: `Set aside a reply to ${input.result.batch_id}: the pending action is ${saved.batch_id}.` });
+      pending = { state: currentState, receipts: NO_RECEIPTS };
+    } else if (saved && saved.kind !== "spawn_subagents" && isRecordedReply(currentState, input.result)) {
+      // A duplicate delivery of a reply already in the ledger while another action is pending: set aside without state change.
+      messages.push({ level: "warn", text: `Set aside a reply to ${input.result.batch_id}: the pending action is ${saved.kind}.` });
       pending = { state: currentState, receipts: NO_RECEIPTS };
     } else {
       const judged = judgeReply(currentState, request, saved, input.result);

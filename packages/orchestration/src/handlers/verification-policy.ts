@@ -20,7 +20,6 @@ import { semanticReviewFindings } from "../semantic-review.js";
 import type { VerificationSummary } from "../types/actions.js";
 import type { PipelineState } from "../types/state.js";
 import type { VerificationPolicyConfig } from "../types/state/verification-policy.js";
-import { IMPLEMENTATION_GATE_QUESTION_ID } from "./protocol-ids.js";
 
 /**
  * Default acceptance policy (used whenever `PipelineState.verification_policy`
@@ -252,97 +251,13 @@ export function refreshDefineOutcome(state: PipelineState, findings: ReturnType<
   };
 }
 
-/** ask_user option labels — shared between the gate builder and the decision table (implementation-gate.ts). */
+/**
+ * The label the specification question offers to finish a run, and the three
+ * labels of the retired implementation choices. No question offers those
+ * three any more: they are named so that an answer which still carries one
+ * is recognised and refused (architect-os-boundary.ts, retiredOptions).
+ */
 export const GATE_OPTION_PRD_ONLY = "PRD only";
 export const GATE_OPTION_IMPLEMENT = "Implement";
 export const GATE_OPTION_IMPLEMENT_ANYWAY = "Implement anyway (dérogation explicite)";
 export const GATE_OPTION_OVERRIDE_POLICY = "Override policy (explicit)";
-
-const OPTION_PRD_ONLY_PASS = {
-  label: GATE_OPTION_PRD_ONLY,
-  description: "Stop here. No code changes — today's default behavior.",
-} as const;
-const OPTION_PRD_ONLY_FLAGGED = { label: GATE_OPTION_PRD_ONLY, description: "Stop here. No code changes." } as const;
-const OPTION_IMPLEMENT = {
-  label: GATE_OPTION_IMPLEMENT,
-  description: "Spawn an engineer to implement, test, review, and (after a further gate) open a PR.",
-} as const;
-const OPTION_IMPLEMENT_ANYWAY = {
-  label: GATE_OPTION_IMPLEMENT_ANYWAY,
-  description: "Explicit derogation: implement despite the policy finding above.",
-} as const;
-const OPTION_OVERRIDE_POLICY = {
-  label: GATE_OPTION_OVERRIDE_POLICY,
-  description: "Explicit override: implement despite the block above.",
-} as const;
-
-type PolicyOption = typeof OPTION_PRD_ONLY_PASS | typeof OPTION_PRD_ONLY_FLAGGED | typeof OPTION_IMPLEMENT
-  | typeof OPTION_IMPLEMENT_ANYWAY | typeof OPTION_OVERRIDE_POLICY;
-
-interface GateQuestionShape {
-  readonly header: string;
-  readonly description: string;
-  readonly options: [PolicyOption, PolicyOption];
-}
-
-/**
- * precondition:  `verdict.status !== "pass"` (the "pass" shape is built
- *                separately — see `buildPolicyGateQuestion`).
- * postcondition: pure function; the description always starts with
- *                `verdict.reasons` (human-readable) so a human is never
- *                blind to WHY the policy flagged this run.
- */
-function nonPassGateShape(verdict: PolicyVerdict): GateQuestionShape {
-  const reasonsText =
-    verdict.reasons.length > 0 ? verdict.reasons.join(" ") : "Verification policy flagged this run.";
-  if (verdict.status === "needs_attention") {
-    return {
-      header: "Verification policy flags attention before implementation",
-      description: `${reasonsText} Implementing anyway is an explicit derogation from the acceptance policy.`,
-      options: [OPTION_IMPLEMENT_ANYWAY, OPTION_PRD_ONLY_FLAGGED],
-    };
-  }
-  // status === "blocked"
-  return {
-    header: "Verification policy blocks implementation",
-    description: `${reasonsText} A bare "Implement" is not offered while this run is blocked.`,
-    options: [OPTION_PRD_ONLY_FLAGGED, OPTION_OVERRIDE_POLICY],
-  };
-}
-
-/**
- * precondition:  `verdict` is the CURRENT run's evaluatePolicy() output.
- * postcondition: returns a 2-option, single-select ask_user question whose
- *                option set is determined SOLELY by `verdict.status`:
- *                  "pass"            → ["PRD only", "Implement"] (today's
- *                                      exact copy — zero regression).
- *                  "needs_attention" → ["Implement anyway (dérogation
- *                                      explicite)", "PRD only"] — the
- *                                      derogation option is offered but
- *                                      framed as an explicit exception.
- *                  "blocked"         → ["PRD only", "Override policy
- *                                      (explicit)"] — never a bare
- *                                      "Implement" option while a claim is
- *                                      blocked.
- *                The header/description name every blocking claim,
- *                disagreement, and the unsampled ratio for "needs_attention"/
- *                "blocked" (verdict.reasons, already human-readable).
- */
-export function buildPolicyGateQuestion(verdict: PolicyVerdict) {
-  const shape: GateQuestionShape =
-    verdict.status === "pass"
-      ? {
-          header: "Proceed to implementation?",
-          description:
-            "The PRD/specs are ready. Implement the change now (spawns an engineer, runs tests and review, opens a PR after a human gate), or stop here with PRD-only deliverables (today's behavior)?",
-          options: [OPTION_PRD_ONLY_PASS, OPTION_IMPLEMENT],
-        }
-      : nonPassGateShape(verdict);
-
-  return {
-    kind: "ask_user" as const,
-    question_id: IMPLEMENTATION_GATE_QUESTION_ID,
-    multi_select: false,
-    ...shape,
-  };
-}

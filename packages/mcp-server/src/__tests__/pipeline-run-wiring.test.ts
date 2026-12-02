@@ -70,3 +70,23 @@ it("keeps an already configured retry budget and arm", () => {
   const resumed = { ...state, retry_policy: { maxAttempts: 12, arm: "without_prior_violations" as const } };
   expect(withRetryPolicy(resumed)).toBe(resumed);
 });
+
+it.each(["run_mx5b3wbc_opsv4e", "run_mx5b7mcd_4bel3w"])(
+  "tells a planning run's drafter what was wrong on a retry, whatever arm its id draws (%s)",
+  (run_id) => {
+    // The ids of the real planning runs 3 and 4 of 2026-12-01: both drew the arm that retries blind.
+    expect(getRetryArmForRun(run_id)).toBe("without_prior_violations");
+    const planning_request = {
+      step: "map-entries", verdict_cap: 40,
+      drafter: { provider: "anthropic" as const, model: "claude-sonnet-5-5" },
+      reviewer: { provider: "anthropic" as const, model: "claude-opus-5-5" },
+    };
+    const planning = newPipelineState({ run_id, feature_description: "Keep a receipt", planning_request });
+    expect(withRetryPolicy(planning)).toEqual({
+      ...planning, retry_policy: { maxAttempts: MAX_ATTEMPTS_BASELINE, arm: "with_prior_violations" },
+    });
+    // The same id outside a planning run keeps the arm it drew: the ablation is unchanged.
+    const other = newPipelineState({ run_id, feature_description: "Keep a receipt" });
+    expect(withRetryPolicy(other).retry_policy).toEqual({ maxAttempts: MAX_ATTEMPTS_BASELINE, arm: "without_prior_violations" });
+  },
+);

@@ -111,5 +111,18 @@ export declare function planningSizeError(kind: keyof typeof planningSizeErrors)
     }[];
     isError: boolean;
 };
+/** The refusals of start_pipeline for a planning run (plan_step) and for its Cortex mode, by code. */
+declare const planRefusals: {
+    readonly plan_external_codebase_unsupported: "A planning run connects Architect OS to Spec only: it takes no codebase_path.";
+    readonly plan_models_unavailable: "Configure PRD_GEN_PLAN_DRAFTER and PRD_GEN_PLAN_REVIEWER (provider/model) with different models for plan drafting and review, and PRD_GEN_PLAN_VERDICT_CAP (a positive whole number) for its self-check verdicts.";
+    readonly cortex_mode_unsupported: "A run with plan_step makes no Cortex call (cortex_enabled false); any other run calls Cortex (cortex_enabled true).";
+};
+export declare function planRefusal(code: keyof typeof planRefusals): {
+    content: {
+        type: "text";
+        text: string;
+    }[];
+    isError: boolean;
+};
 export {};
 //# sourceMappingURL=pipeline-runs.d.ts.map

@@ -8,6 +8,8 @@
  */
 
 import type { PipelineState } from "../types/state.js";
+import { clarificationSourceId } from "../define-decisions.js";
+import { revisionFileName } from "../define-revision.js";
 import { planReviewReasons } from "../plan-outcome.js";
 import type { AgentIdentity } from "@prd-gen/core";
 import { SECTION_DISPLAY_NAMES } from "@prd-gen/core";
@@ -255,6 +257,42 @@ function renderPlanReview(state: PipelineState): string[] {
 }
 
 /**
+ * The reviews of this run that refused its Define, in order, and how the
+ * operator settled each finding before the Define was drafted again
+ * (handlers/define-findings.ts); nothing for a run without one. Round i is
+ * the review of revision i (0: the first document). The verdicts and their
+ * reasons are in the report of the document they were given on. A finding
+ * without a resolution belongs to the review this report is written for:
+ * the report precedes its questions.
+ *
+ * A claim the review before had accepted, and which this review refuses,
+ * is named: its text was kept, so what changed around it is what refused it.
+ */
+function renderRevisions(state: PipelineState): string[] {
+  const rounds = state.define_revision?.rounds ?? [];
+  if (rounds.length === 0) return [];
+  return ["## Review Findings and Revisions", "", ...rounds.flatMap((round, index) => {
+    const accepted = new Set(rounds[index - 1]?.frozen.map(({ section, span }) => `${section}\0${span}`));
+    const reversed = round.findings
+      .filter(({ spans }) => spans.some(({ section, span }) => accepted.has(`${section}\0${span}`)))
+      .map(({ subject }) => subject);
+    return [
+      index === 0 ? "Review of the first document:" : `Review of revision ${index}:`,
+      ...round.findings.map(({ subject, verdicts, resolution }) => {
+        const given = verdicts.map(({ verdict, reviewer }) => `${verdict}, ${reviewer}`).join("; ");
+        const settled = resolution === undefined
+          ? (state.define_revision!.stopped ? "stopped by the operator" : "the operator is asked next")
+          : resolution.by === "drafter" ? "left to the drafter, from the reviewer's reason"
+          : `answered by the operator (${clarificationSourceId(state.clarifications[resolution.clarification]!.round, resolution.clarification)})`;
+        return `- ${subject} (${given}): ${settled}`;
+      }),
+      ...(reversed.length > 0 ? [`Accepted by the review before, refused by this one: ${reversed.join(", ")}.`] : []),
+      "",
+    ];
+  })];
+}
+
+/**
  * precondition:  `state.pending_completion !== null` (self-check's
  *                finalize() has run).
  * postcondition: returns the 10-verification-report.md PrdFile with section
@@ -274,7 +312,7 @@ export function buildVerificationReportFile(state: PipelineState): PrdFile | nul
   if (!dir) return null;
 
   return {
-    path: `${dir}/${VERIFICATION_REPORT_FILENAME}`,
+    path: `${dir}/${revisionFileName(state, VERIFICATION_REPORT_FILENAME)}`,
     content: () =>
       [
         `# Verification Report: ${state.feature_description}`,
@@ -286,6 +324,7 @@ export function buildVerificationReportFile(state: PipelineState): PrdFile | nul
         renderPolicySection(state, pending.outcome),
         "",
         ...renderPlanReview(state),
+        ...renderRevisions(state),
         "## Section Statuses & Violations",
         "",
         renderSectionsSummary(state),
