@@ -134,7 +134,11 @@ function finishAutomatic(state: PipelineState, result: ActionResult | undefined,
     };
   }
   const postSpecs = ensurePostSpecs(state);
-  if (postSpecs.automatic_define && hasVerificationReport(state)) return reviseOrFinish(state, postSpecs, result);
+  if (postSpecs.automatic_define) {
+    if (hasVerificationReport(state)) return reviseOrFinish(state, postSpecs, result);
+    const action = writeReportAction(state);
+    return action ? { state, action } : finish(state, postSpecs);
+  }
   const findings = defineFindings(state);
   const refreshed = refreshDefineOutcome(state, findings);
   const policy = evaluateRunPolicy(refreshed, findings);

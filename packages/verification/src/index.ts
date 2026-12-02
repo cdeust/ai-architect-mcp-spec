@@ -11,6 +11,11 @@ export {
   extractClaims,
   extractClaimsFromDocument,
 } from "./claim-extractor.js";
+export {
+  extractClaimSpans,
+  extractClaimSpansFromDocument,
+  type ClaimSpan,
+} from "./claim-spans.js";
 
 // Claim verification tiering
 export { classifyClaimTier, type ClaimTier } from "./claim-tier.js";

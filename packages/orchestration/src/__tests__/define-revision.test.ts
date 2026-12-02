@@ -24,7 +24,7 @@ import { handleJiraGeneration } from "../handlers/jira-generation.js";
 import { withReceipts } from "../plan-routing.js";
 import { reviewSemanticCoverage } from "../semantic-review.js";
 import { MAX_CLARIFICATION_TURNS } from "../types/state/bounded-io.js";
-import type { ReviewFinding } from "../types/state/define-revision.js";
+import type { ReviewFinding, SourceSpan } from "../types/state/define-revision.js";
 import { selfCheckState } from "./verify-budget-fixture.js";
 
 const drafter = { provider: "anthropic", model: "claude-sonnet-5-5" } as const;
@@ -174,12 +174,22 @@ const corrects: NonNullable<Script["draft"]> = (section, prompt) =>
   section === "acceptance_criteria" && prompt.includes("<revision>") ? REVISED_CRITERIA : undefined;
 const refuseAc2: Script = { judge: refuses("AC-002", AC2), draft: corrects };
 
+const FR1_SPAN: SourceSpan = { section: "requirements", span: "- FR-001: Keep the validated commit." };
+const FR2_SPAN: SourceSpan = { section: "requirements", span: "- FR-002: Stop before publication when asked." };
+const AC1_SPAN: SourceSpan = { section: "acceptance_criteria", span: "- AC-001: Verify the saved commit (FR-001)." };
+const AC2_SPAN: SourceSpan = { section: "acceptance_criteria", span: AC2 };
+const AC2_REVISED_SPAN: SourceSpan = { section: "acceptance_criteria", span: AC2_REVISED };
+const AC3_SPAN: SourceSpan = { section: "acceptance_criteria", span: "- AC-003: Report the stop on standard output (FR-002)." };
+const FROZEN_EXCEPT_AC2: SourceSpan[] = [FR1_SPAN, FR2_SPAN, AC1_SPAN, AC3_SPAN];
+
 const FINDING: ReviewFinding = {
   subject: "AC-002",
   text: "Acceptance criterion: Stop with `--until ci` before any publication (FR-002).",
   verdicts: [{ reviewer: "genius:borges, claude-opus-5-5", verdict: "FAIL", reason: REASON }],
   claims: ["AC-002"],
+  spans: [AC2_SPAN],
 };
+const FINDING_Q = { subject: FINDING.subject, text: FINDING.text, verdicts: FINDING.verdicts, claims: FINDING.claims };
 const FINDING_TEXT = `AC-002: ${FINDING.text}\nFAIL (genius:borges, claude-opus-5-5): ${REASON}`;
 const DESCRIPTION = [
   "The independent review refused this in the Define of this run. Every verdict of the review is in 10-verification-report.md, beside the document.",
@@ -236,17 +246,17 @@ describe("a planning run whose review refuses a criterion of its Define", () => 
   it("records the review with its report, then asks about the finding instead of ending", () => {
     const { state, action, actions, reviewed_sha256 } = asked();
     expect(state.define_revision).toEqual({
-      rounds: [{ reviewed_sha256, findings: [FINDING], frozen: ["FR-001", "FR-002", "AC-001", "AC-003"] }],
+      rounds: [{ reviewed_sha256, findings: [FINDING], frozen: FROZEN_EXCEPT_AC2 }],
     });
     expect(action).toEqual({
       kind: "ask_user",
-      question_id: "define_finding_" + sha({ run_id, reviewed_sha256, finding: FINDING }),
+      question_id: "define_finding_" + sha({ run_id, reviewed_sha256, finding: FINDING_Q }),
       header: "Review finding 1 of 1: AC-002 FAIL",
       description: DESCRIPTION,
       options: OPTIONS,
       multi_select: false,
     });
-    expect(action.question_id).toBe(DEFINE_FINDING_PREFIX + sha({ run_id, reviewed_sha256, finding: FINDING }));
+    expect(action.question_id).toBe(DEFINE_FINDING_PREFIX + sha({ run_id, reviewed_sha256, finding: FINDING_Q }));
     expect(FINDING_OPTIONS).toEqual(OPTIONS);
 
     const report = actions.at(-2)!;
@@ -286,7 +296,7 @@ describe("a planning run whose review refuses a criterion of its Define", () => 
 describe("an answer is read only under the id of the open question", () => {
   it("derives the id from the run, from what the review read and from the finding, not from its resolution", () => {
     const id = findingQuestionId(run_id, "a".repeat(64), FINDING);
-    expect(id).toBe("define_finding_" + sha({ run_id, reviewed_sha256: "a".repeat(64), finding: FINDING }));
+    expect(id).toBe("define_finding_" + sha({ run_id, reviewed_sha256: "a".repeat(64), finding: FINDING_Q }));
     expect(findingQuestionId(run_id, "a".repeat(64), { ...FINDING, resolution: { by: "drafter" } })).toBe(id);
     const others = [
       findingQuestionId("run_another", "a".repeat(64), FINDING),
@@ -333,7 +343,7 @@ describe("the operator's answer to a finding", () => {
       asked_at: expect.stringMatching(/^\d{4}-\d{2}-\d{2}T/), answered_at: turn.asked_at,
     });
     expect(out.state.define_revision).toEqual({ rounds: [{
-      reviewed_sha256: at.reviewed_sha256, frozen: ["FR-001", "FR-002", "AC-001", "AC-003"],
+      reviewed_sha256: at.reviewed_sha256, frozen: FROZEN_EXCEPT_AC2,
       findings: [{ ...FINDING, resolution: { by: "operator", clarification: 4 } }],
     }] });
     expect(revisionNumber(out.state)).toBe(1);
@@ -356,7 +366,7 @@ describe("the operator's answer to a finding", () => {
     const draft = batch(out.action);
     expect(draft).toMatchObject({ batch_id: "section_generate_overview", purpose: "draft", invocations: [{ model_route: drafter }] });
     expect(revisionData(draft.invocations[0]!.prompt)).toEqual({
-      previous: before[0]!.content, findings: [{ ...FINDING, answer: "clarification:5:5" }], frozen: [],
+      previous: before[0]!.content, findings: [{ ...FINDING_Q, answer: "clarification:5:5" }], frozen: [], refused: [],
     });
     expect(draft.invocations[0]!.prompt).toContain(`"answer":"${ANSWER}"`);
     expect(draft.invocations[0]!.prompt).not.toContain("<previous_attempt_failed");
@@ -372,7 +382,7 @@ describe("the operator's answer to a finding", () => {
     expect(out.state.clarifications).toEqual(at.state.clarifications);
     expect(out.state.define_revision!.rounds[0]!.findings).toEqual([{ ...FINDING, resolution: { by: "drafter" } }]);
     expect(revisionNumber(out.state)).toBe(1);
-    expect(revisionData(batch(out.action).invocations[0]!.prompt)).toMatchObject({ findings: [{ ...FINDING, answer: null }] });
+    expect(revisionData(batch(out.action).invocations[0]!.prompt)).toMatchObject({ findings: [{ ...FINDING_Q, answer: null }] });
   });
 
   it.each([
@@ -459,13 +469,15 @@ describe("a review with several findings", () => {
   const FR_FINDING: ReviewFinding = {
     subject: "FR-001", text: "Functional requirement: Keep the validated commit.",
     verdicts: [{ reviewer: "genius:aristotle, claude-opus-5-5", verdict: "FAIL", reason: REASON }], claims: ["FR-001"],
+    spans: [FR1_SPAN],
   };
+  const FR_FINDING_Q = { subject: FR_FINDING.subject, text: FR_FINDING.text, verdicts: FR_FINDING.verdicts, claims: FR_FINDING.claims };
 
   it("asks about each in the policy's order and opens the revision only after the last answer", () => {
     const at = asked(both);
     // AC-001 cites FR-001, which is refused: it may have to follow it, so it is not frozen.
     expect(at.state.define_revision!.rounds[0]).toEqual({
-      reviewed_sha256: at.reviewed_sha256, findings: [FR_FINDING, FINDING], frozen: ["FR-002", "AC-003"],
+      reviewed_sha256: at.reviewed_sha256, findings: [FR_FINDING, FINDING], frozen: [FR2_SPAN, AC3_SPAN],
     });
     expect(at.action.header).toBe("Review finding 1 of 2: FR-001 FAIL");
     expect(openFinding(at.state)).toEqual({ round: at.state.define_revision!.rounds[0], index: 0 });
@@ -490,16 +502,16 @@ describe("a review with several findings", () => {
     const second = submit({ state: first.state, action: first.action }, answer(first.action, { selected: [REPAIR_FROM_REVIEW] }));
     expect(revisionNumber(second.state)).toBe(1);
     expect(openFinding(second.state)).toBeUndefined();
-    const findings = [{ ...FR_FINDING, answer: "clarification:5:5" }, { ...FINDING, answer: null }];
-    expect(revisionData(batch(second.action).invocations[0]!.prompt)).toMatchObject({ findings, frozen: [] });
+    const findings = [{ ...FR_FINDING_Q, answer: "clarification:5:5" }, { ...FINDING_Q, answer: null }];
+    expect(revisionData(batch(second.action).invocations[0]!.prompt)).toMatchObject({ findings, frozen: [], refused: [] });
 
-    // Each section is shown the ids of its own that the review accepted.
+    // Each section is shown the spans of its own that the review accepted or refused.
     const requirements = proceed(both, second, isDraftOf("requirements"));
     expect(revisionData(batch(requirements.action).invocations[0]!.prompt))
-      .toEqual({ previous: FIRST.requirements, findings, frozen: ["FR-002"] });
+      .toEqual({ previous: FIRST.requirements, findings, frozen: [FR2_SPAN.span], refused: [FR1_SPAN.span] });
     const criteria = proceed(both, requirements, isDraftOf("acceptance_criteria"));
     expect(revisionData(batch(criteria.action).invocations[0]!.prompt))
-      .toEqual({ previous: FIRST.acceptance_criteria, findings, frozen: ["AC-003"] });
+      .toEqual({ previous: FIRST.acceptance_criteria, findings, frozen: [AC3_SPAN.span], refused: [AC2_SPAN.span] });
   });
 });
 
@@ -530,7 +542,7 @@ describe("the revision of a refused Define", () => {
 
   it("refuses a draft that rewords what the review accepted or keeps what it refused, and says which to the drafter", () => {
     const { trace } = revising("acceptance_criteria");
-    const kept = "[define_revision] AC-001 passed its review and must stay exactly as it was: Acceptance criterion: Verify the saved commit (FR-001).";
+    const kept = `[define_revision] accepted text must stay verbatim: ${AC1_SPAN.span}`;
     const reworded = REVISED_CRITERIA.replace("Verify the saved commit", "Check the saved commit");
     const second = submit(trace, drafted(batch(trace.action), reworded));
     expect(second.action).toMatchObject({ kind: "spawn_subagents", batch_id: "section_generate_acceptance_criteria" });
@@ -542,7 +554,7 @@ describe("the revision of a refused Define", () => {
     // The retry still revises the text the review refused, not the draft that was just refused.
     expect(revisionData(batch(second.action).invocations[0]!.prompt)).toMatchObject({ previous: FIRST.acceptance_criteria });
 
-    const unchanged = "[define_revision] AC-002 was refused by the review and is unchanged: it must change or go";
+    const unchanged = `[define_revision] refused text must change or go: ${AC2_SPAN.span}`;
     const third = submit({ state: second.state, action: second.action }, drafted(batch(second.action), FIRST.acceptance_criteria!));
     expect(batch(third.action).invocations[0]!.prompt).toContain(`Attempt 2 produced violations:\n- ${unchanged}\nFix every violation`);
     expect(criteriaOf(third.state)).toMatchObject({ status: "generating", attempt: 3, last_violations: [unchanged] });
@@ -659,15 +671,17 @@ describe("the revision of a refused Define", () => {
     expect(reviewed_sha256).not.toBe(at.reviewed_sha256);
     const refused: ReviewFinding = {
       subject: "AC-001", text: "Acceptance criterion: Verify the saved commit (FR-001).", claims: ["AC-001"],
+      spans: [AC1_SPAN],
       verdicts: [{ reviewer: "genius:borges, claude-opus-5-5", verdict: "FAIL", reason: "It no longer says which commit." }],
     };
     const refusedToo: ReviewFinding = {
       ...refused, subject: "AC-003", text: "Acceptance criterion: Report the stop on standard output (FR-002).", claims: ["AC-003"],
+      spans: [AC3_SPAN],
     };
     expect(again.state.define_revision!.rounds).toEqual([
-      { reviewed_sha256: at.reviewed_sha256, frozen: ["FR-001", "FR-002", "AC-001", "AC-003"],
+      { reviewed_sha256: at.reviewed_sha256, frozen: FROZEN_EXCEPT_AC2,
         findings: [{ ...FINDING, resolution: { by: "operator", clarification: 4 } }] },
-      { reviewed_sha256, frozen: ["FR-001", "FR-002", "AC-002"], findings: [refused, refusedToo] },
+      { reviewed_sha256, frozen: [FR1_SPAN, FR2_SPAN, AC2_REVISED_SPAN], findings: [refused, refusedToo] },
     ]);
     expect(again.action).toMatchObject({
       header: "Review finding 1 of 2: AC-001 FAIL", question_id: findingQuestionId(run_id, reviewed_sha256, refused),
@@ -701,7 +715,10 @@ describe("the revision of a refused Define", () => {
     const second = submit({ state: next.state, action: next.action }, answer(next.action, { selected: [REPAIR_FROM_REVIEW] }));
     expect(revisionNumber(second.state)).toBe(2);
     expect(revisionData(batch(second.action).invocations[0]!.prompt))
-      .toMatchObject({ findings: [{ ...refused, answer: null }, { ...refusedToo, answer: null }] });
+      .toMatchObject({ findings: [
+        { subject: refused.subject, text: refused.text, verdicts: refused.verdicts, claims: refused.claims, answer: null },
+        { subject: refusedToo.subject, text: refusedToo.text, verdicts: refusedToo.verdicts, claims: refusedToo.claims, answer: null },
+      ] });
     expect(criteriaOf(second.state)).toMatchObject({ status: "pending", revises: REVISED_CRITERIA });
   });
 });
@@ -883,12 +900,12 @@ describe("the review a round records", () => {
     // A cross-model disagreement the policy asks about, without any blocking verdict.
     const split = gate([...passedAll(), { claim_id: "FR-001", verdict: "INCONCLUSIVE", model: haiku, judge: popper, rationale: "Which commit?" }]);
     expect(withReviewRound(split).state.define_revision!.rounds[0]).toMatchObject({
-      findings: [{ subject: "FR-001", text: "Functional requirement: Keep the validated commit.", claims: ["FR-001"], verdicts: [
+      findings: [{ subject: "FR-001", text: "Functional requirement: Keep the validated commit.", claims: ["FR-001"], spans: [FR1_SPAN], verdicts: [
         { reviewer: "genius:borges, claude-opus-5-5", verdict: "PASS", reason: REASON },
         { reviewer: "genius:popper, claude-haiku-5", verdict: "INCONCLUSIVE", reason: "Which commit?" },
       ] }],
       // AC-001 cites FR-001 and may have to follow it.
-      frozen: ["FR-002", "AC-002", "AC-003"],
+      frozen: [FR2_SPAN, AC2_SPAN, AC3_SPAN],
     });
     expect(afterReport(split).action).toMatchObject({ header: "Review finding 1 of 1: FR-001 PASS, INCONCLUSIVE" });
 
@@ -898,7 +915,7 @@ describe("the review a round records", () => {
     const round = withReviewRound(twice).state.define_revision!.rounds[0]!;
     expect(round.findings.map(({ subject, verdicts }) => [subject, verdicts.map(({ verdict }) => verdict)]))
       .toEqual([["AC-002", ["FAIL", "PASS"]], ["AC-003", ["PASS", "FAIL", "FAIL"]]]);
-    expect(round.frozen).toEqual(["FR-001", "FR-002", "AC-001"]);
+    expect(round.frozen).toEqual([FR1_SPAN, FR2_SPAN, AC1_SPAN]);
     const first = afterReport(twice);
     expect(first.action).toMatchObject({ header: "Review finding 1 of 2: AC-002 FAIL, PASS" });
     if (first.action.kind !== "ask_user") throw new Error("Expected the first question");
@@ -916,14 +933,14 @@ describe("the review a round records", () => {
     const criteria = FIRST.acceptance_criteria!.replace("standard output (FR-002)", "standard output (FR-001, FR-002)");
     const state = gate([...passedAll(["FR-001"]), { claim_id: "FR-001", verdict: "FAIL" }], {}, true, { ...FIRST, acceptance_criteria: criteria });
     // AC-001 cites FR-001 alone and AC-003 cites it with FR-002: both may follow it. AC-002 cites FR-002 alone.
-    expect(withReviewRound(state).state.define_revision!.rounds[0]!.frozen).toEqual(["FR-002", "AC-002"]);
+    expect(withReviewRound(state).state.define_revision!.rounds[0]!.frozen).toEqual([FR2_SPAN, AC2_SPAN]);
   });
 
   it("names a judge without a model by its identity, and gives no text to a claim the document does not hold", () => {
     const state = gate([...passedAll(["AC-002"]), { ...FAILED, model: null }, { claim_id: "AC-009", verdict: "FAIL" }]);
     expect(withReviewRound(state).state.define_revision!.rounds[0]!.findings).toEqual([
       { ...FINDING, verdicts: [{ reviewer: "genius:borges", verdict: "FAIL", reason: REASON }] },
-      { subject: "AC-009", text: "", claims: ["AC-009"], verdicts: [{ reviewer: "genius:borges, claude-opus-5-5", verdict: "FAIL", reason: REASON }] },
+      { subject: "AC-009", text: "", claims: ["AC-009"], spans: [], verdicts: [{ reviewer: "genius:borges, claude-opus-5-5", verdict: "FAIL", reason: REASON }] },
     ]);
   });
 
@@ -941,7 +958,7 @@ describe("the review a round records", () => {
 
 describe("what the state says of a revision", () => {
   const settled = (...done: boolean[]) => ({
-    reviewed_sha256: "a".repeat(64), frozen: [] as string[],
+    reviewed_sha256: "a".repeat(64), frozen: [] as SourceSpan[],
     findings: done.map((resolved) => ({ ...FINDING, ...(resolved ? { resolution: { by: "drafter" as const } } : {}) })),
   });
   const criteria = {
@@ -988,49 +1005,54 @@ describe("what the state says of a revision", () => {
     }
   });
 
-  it("shows a draft the last review, where each answer is, and the accepted ids of its own section", () => {
-    const requirement: ReviewFinding = { ...FINDING, subject: "FR-002", claims: ["FR-002"] };
-    const earlier = { reviewed_sha256: "a".repeat(64), frozen: ["AC-002"], findings: [{ ...FINDING, subject: "FR-009" }] };
+  it("shows a draft the last review, where each answer is, and the accepted and refused spans of its own section", () => {
+    const requirement: ReviewFinding = { ...FINDING, subject: "FR-002", claims: ["FR-002"], spans: [FR2_SPAN] };
+    const requirementQ = { subject: requirement.subject, text: requirement.text, verdicts: requirement.verdicts, claims: requirement.claims };
+    const earlier = { reviewed_sha256: "a".repeat(64), frozen: [AC2_SPAN], findings: [{ ...FINDING, subject: "FR-009", spans: [{ section: "requirements" as const, span: "- FR-009: Old." }] }] };
     const last = {
-      reviewed_sha256: "b".repeat(64), frozen: ["FR-001", "AC-001", "AC-003", "AC-777"],
+      reviewed_sha256: "b".repeat(64), frozen: [FR1_SPAN, AC1_SPAN, AC3_SPAN],
       findings: [{ ...FINDING, resolution: { by: "operator" as const, clarification: 1 } }, { ...requirement, resolution: { by: "drafter" as const } }, requirement],
     };
     expect(draftRevision(holding([earlier, last]), criteria)).toEqual({
       previous: FIRST.acceptance_criteria,
-      findings: [{ ...FINDING, answer: "clarification:7:2" }, { ...requirement, answer: null }, { ...requirement, answer: null }],
-      frozen: ["AC-001", "AC-003"],
+      findings: [{ ...FINDING_Q, answer: "clarification:7:2" }, { ...requirementQ, answer: null }, { ...requirementQ, answer: null }],
+      frozen: [AC1_SPAN.span, AC3_SPAN.span],
+      refused: [AC2_SPAN.span],
     });
   });
 
-  it("holds a draft to what the review accepted and to what it refused, claim by claim", () => {
-    const state = holding([{ reviewed_sha256: "a".repeat(64), findings: [FINDING], frozen: ["FR-001", "AC-001", "AC-003"] }]);
+  it("holds a draft to what the review accepted and to what any earlier round refused, span by span", () => {
+    const state = holding([{ reviewed_sha256: "a".repeat(64), findings: [FINDING], frozen: [FR1_SPAN, AC1_SPAN, AC3_SPAN] }]);
     const check = (draft: string, against = state) => revisionViolations(against, criteria, draft);
-    const kept1 = "[define_revision] AC-001 passed its review and must stay exactly as it was: Acceptance criterion: Verify the saved commit (FR-001).";
-    const kept3 = "[define_revision] AC-003 passed its review and must stay exactly as it was: Acceptance criterion: Report the stop on standard output (FR-002).";
-    const change2 = "[define_revision] AC-002 was refused by the review and is unchanged: it must change or go";
-    const AC3 = "- AC-003: Report the stop on standard output (FR-002).";
+    const kept1 = `[define_revision] accepted text must stay verbatim: ${AC1_SPAN.span}`;
+    const kept3 = `[define_revision] accepted text must stay verbatim: ${AC3_SPAN.span}`;
+    const change2 = `[define_revision] refused text must change or go: ${AC2_SPAN.span}`;
+    const AC3 = AC3_SPAN.span;
 
     expect(check(REVISED_CRITERIA)).toEqual([]);
-    // An item may be added, and the refused claim may go.
+    // An item may be added, and the refused span may go.
     expect(check(`${REVISED_CRITERIA}\n- AC-004: Print nothing on success (FR-001).`)).toEqual([]);
     expect(check(REVISED_CRITERIA.replace(`${AC2_REVISED}\n`, ""))).toEqual([]);
     expect(check(FIRST.acceptance_criteria!)).toEqual([change2]);
     expect(check(REVISED_CRITERIA.replace("Verify the saved commit", "Check the saved commit"))).toEqual([kept1]);
-    // A claim the review accepted may not be dropped either.
+    // An accepted span may not be dropped either.
     expect(check(REVISED_CRITERIA.replace(`\n${AC3}`, ""))).toEqual([kept3]);
-    expect(check(`- AC-001: Check it (FR-001).\n${AC2}`)).toEqual([kept1, change2, kept3]);
+    expect(check(`- AC-001: Check it (FR-001).\n${AC2}`)).toEqual([kept1, kept3, change2]);
 
-    // A claim the review neither accepted nor refused (a criterion that cites a refused requirement) may change.
-    const open = holding([{ reviewed_sha256: "a".repeat(64), findings: [FINDING], frozen: ["AC-001"] }]);
+    // A span neither accepted nor refused (a criterion that cites a refused requirement) may change.
+    const open = holding([{ reviewed_sha256: "a".repeat(64), findings: [FINDING], frozen: [AC1_SPAN] }]);
     expect(check(REVISED_CRITERIA.replace("on standard output", "on standard error"), open)).toEqual([]);
 
-    // The last review decides.
+    // Accepted spans come from the latest round, while refused spans from ANY earlier round remain forbidden.
     const later = holding([
       { reviewed_sha256: "a".repeat(64), findings: [FINDING], frozen: [] },
-      { reviewed_sha256: "b".repeat(64), findings: [{ ...FINDING, subject: "AC-003", claims: ["AC-003"] }], frozen: ["AC-001", "AC-002"] },
+      { reviewed_sha256: "b".repeat(64), findings: [{ ...FINDING, subject: "AC-003", claims: ["AC-003"], spans: [AC3_SPAN] }], frozen: [AC1_SPAN, AC2_REVISED_SPAN] },
     ]);
-    expect(check(FIRST.acceptance_criteria!, later))
-      .toEqual(["[define_revision] AC-003 was refused by the review and is unchanged: it must change or go"]);
+    expect(check(FIRST.acceptance_criteria!, later)).toEqual([
+      `[define_revision] accepted text must stay verbatim: ${AC2_REVISED_SPAN.span}`,
+      change2,
+      `[define_revision] refused text must change or go: ${AC3_SPAN.span}`,
+    ]);
   });
 });
 
@@ -1046,7 +1068,7 @@ describe("a revision the drafter does not settle", () => {
     expect(end.action).toMatchObject({ kind: "done", outcome: { status: "needs_attention" } });
     expect(end.state.sections.find(({ section_type }) => section_type === "acceptance_criteria")).toMatchObject({
       status: "failed", attempt: 3,
-      last_violations: ["[define_revision] AC-002 was refused by the review and is unchanged: it must change or go"],
+      last_violations: [`[define_revision] refused text must change or go: ${AC2_SPAN.span}`],
     });
     const notes = end.actions.find((action) => action.kind === "write_file" && action.path === "prd-output/run_defi/00-run-notes.rev1.md");
     expect(notes?.kind === "write_file" ? notes.content : "").toContain(
@@ -1083,7 +1105,7 @@ describe("a revision the drafter does not settle", () => {
 // ─── The saved state ────────────────────────────────────────────────────────
 
 describe("the state a revision is saved in", () => {
-  const round = { reviewed_sha256: "a".repeat(64), findings: [FINDING], frozen: ["FR-001"] };
+  const round = { reviewed_sha256: "a".repeat(64), findings: [FINDING], frozen: [FR1_SPAN] };
   const base = newPipelineState({ run_id, feature_description: "Verify the delivery", planning_request });
   const parses = (define_revision: unknown) => PipelineStateSchema.safeParse({ ...base, define_revision }).success;
 
@@ -1125,7 +1147,10 @@ describe("the state a revision is saved in", () => {
     ["a round without findings", { rounds: [{ ...round, findings: [] }] }],
     ["a round without its accepted claims", { rounds: [{ reviewed_sha256: round.reviewed_sha256, findings: [FINDING] }] }],
     ["a round with a field it does not know", { rounds: [{ ...round, document: "x" }] }],
-    ["an accepted claim that is not a text", { rounds: [{ ...round, frozen: [1] }] }],
+    ["an accepted span that is not a SourceSpan", { rounds: [{ ...round, frozen: [1] }] }],
+    ["an accepted span with an empty span text", { rounds: [{ ...round, frozen: [{ section: "requirements", span: "" }] }] }],
+    ["an accepted span with an unknown section", { rounds: [{ ...round, frozen: [{ section: "unknown_section", span: "x" }] }] }],
+    ["a finding without its spans", { rounds: [{ ...round, findings: [{ subject: "AC-002", text: "", verdicts: FINDING.verdicts, claims: [] }] }] }],
     ["a finding about nothing", { rounds: [{ ...round, findings: [{ ...FINDING, subject: "" }] }] }],
     ["a finding without its text", { rounds: [{ ...round, findings: [{ subject: "AC-002", verdicts: FINDING.verdicts, claims: [] }] }] }],
     ["a finding without a verdict", { rounds: [{ ...round, findings: [{ ...FINDING, verdicts: [] }] }] }],

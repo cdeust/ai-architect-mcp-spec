@@ -12,9 +12,10 @@
  * revision may not reword are recorded on the state when the review is
  * refused (types/state/define-revision.ts).
  */
-import { extractClaims } from "@prd-gen/verification";
 import { clarificationSourceId } from "./define-decisions.js";
+import { semanticReviewDigest } from "./semantic-review.js";
 import type { PipelineState, SectionStatus } from "./types/state.js";
+import type { SourceSpan } from "./types/state/define-revision.js";
 
 type Revised = Pick<PipelineState, "define_revision">;
 
@@ -41,23 +42,30 @@ export function revisionFileName(state: Revised, filename: string): string {
   return revision === 0 ? filename : filename.replace(/(\.[^.]*)?$/, `.rev${revision}$1`);
 }
 
-/** The text of each claim the extractor reads in a section, by claim id: what a judge is shown as the claim. */
-function claimTexts(section: SectionStatus, content: string): ReadonlyMap<string, string> {
-  return new Map(extractClaims(section.section_type, content).map(({ claim_id, text }) => [claim_id, text]));
+/** Whether `span` appears verbatim as complete line(s) in `content`. */
+export function containsSpan(content: string, span: string): boolean {
+  const hay = content.split(/\r?\n/);
+  const needle = span.split(/\r?\n/);
+  return hay.some((_, i) => needle.every((line, j) => hay[i + j] === line));
+}
+
+/** Unique verbatim spans belonging to `sectionType`, in order of first appearance. */
+function sectionSpans(spans: readonly SourceSpan[], sectionType: SectionStatus["section_type"]): string[] {
+  return [...new Set(spans.filter(({ section }) => section === sectionType).map(({ span }) => span))];
 }
 
 /**
  * What the draft of a section under revision is shown, as data for its
  * prompt (buildSectionPrompt, `revision`): the text the review refused, the
  * review's findings with the source id of the operator's answer to each (or
- * null when the operator left the repair to the drafter), and the ids of
- * this section the review accepted. Undefined for a section that is not
- * under revision.
+ * null when the operator left the repair to the drafter), the verbatim spans
+ * of this section the review accepted, and the verbatim spans refused in any
+ * earlier round. Undefined for a section that is not under revision.
  */
 export function draftRevision(state: PipelineState, section: SectionStatus) {
-  const round = state.define_revision?.rounds.at(-1);
+  const rounds = state.define_revision?.rounds;
+  const round = rounds?.at(-1);
   if (section.revises === undefined || round === undefined) return undefined;
-  const own = claimTexts(section, section.revises);
   return {
     previous: section.revises,
     findings: round.findings.map(({ subject, text, verdicts, claims, resolution }) => ({
@@ -66,33 +74,47 @@ export function draftRevision(state: PipelineState, section: SectionStatus) {
         ? clarificationSourceId(state.clarifications[resolution.clarification]!.round, resolution.clarification)
         : null,
     })),
-    frozen: round.frozen.filter((claim) => own.has(claim)),
+    frozen: sectionSpans(round.frozen, section.section_type),
+    refused: sectionSpans(rounds!.flatMap(({ findings }) => findings.flatMap(({ spans }) => spans)), section.section_type),
   };
 }
 
 /**
- * What a draft of a section under revision did that the revision forbids:
- * it reworded or dropped a claim the review accepted, or left as it was a
- * claim the review refused. One violation per claim, fed to the retry like
- * a validation violation; none for a section that is not under revision.
+ * What a draft of a section under revision did that the revision forbids,
+ * checked by verbatim source span (id-free):
+ *   - an accepted span of the latest review is missing or modified;
+ *   - a span refused in ANY earlier round reappears verbatim;
+ *   - when every other section is settled, the resulting document reproduces
+ *     the reviewed digest of an earlier refused round.
  *
- * A claim is compared by its text as the extractor reads it, which is what
- * the judge was shown: the statement of a requirement row, the whole line
- * of a criterion.
+ * One violation per broken rule, fed to the retry like a validation
+ * violation; none for a section that is not under revision.
  */
 export function revisionViolations(state: PipelineState, section: SectionStatus, draft: string): string[] {
-  const round = state.define_revision?.rounds.at(-1);
+  const rounds = state.define_revision?.rounds;
+  const round = rounds?.at(-1);
   if (section.revises === undefined || round === undefined) return [];
-  const drafted = claimTexts(section, draft);
-  const frozen = new Set(round.frozen);
-  const refused = new Set(round.findings.flatMap(({ claims }) => claims));
   const violations: string[] = [];
-  for (const [claim, text] of claimTexts(section, section.revises)) {
-    if (frozen.has(claim) && drafted.get(claim) !== text) {
-      violations.push(`[define_revision] ${claim} passed its review and must stay exactly as it was: ${text}`);
+  for (const span of sectionSpans(round.frozen, section.section_type)) {
+    if (!containsSpan(draft, span)) {
+      violations.push(`[define_revision] accepted text must stay verbatim: ${span}`);
     }
-    if (refused.has(claim) && drafted.get(claim) === text) {
-      violations.push(`[define_revision] ${claim} was refused by the review and is unchanged: it must change or go`);
+  }
+  for (const span of sectionSpans(rounds!.flatMap(({ findings }) => findings.flatMap(({ spans }) => spans)), section.section_type)) {
+    if (containsSpan(draft, span)) {
+      violations.push(`[define_revision] refused text must change or go: ${span}`);
+    }
+  }
+  if (state.sections.every((s) =>
+    s.section_type === section.section_type || s.status === "passed" || s.status === "failed")) {
+    const candidate: PipelineState = {
+      ...state,
+      sections: state.sections.map((s) =>
+        s.section_type === section.section_type ? { ...s, status: "passed" as const, content: draft } : s),
+    };
+    const digest = semanticReviewDigest(candidate);
+    if (rounds!.some((r) => r.reviewed_sha256 === digest)) {
+      violations.push("[define_revision] this draft reproduces a document already refused by an earlier review; it must differ");
     }
   }
   return violations;

@@ -104,6 +104,26 @@ function authorizedRoutes(batch: Batch, request: PlanningRequest): readonly Plan
 }
 
 /**
+ * Whether `result` is a duplicate delivery of a batch reply whose invocations
+ * are already recorded in the ledger on the same routes. Returns false when
+ * the ledger is malformed, any reply has an error, any receipt is missing or
+ * malformed, or any invocation is not yet recorded on that route.
+ */
+export function isRecordedReply(
+  state: PipelineState,
+  result: Extract<ActionResult, { kind: "subagent_batch_result" }>,
+): boolean {
+  if (result.responses.length === 0) return false;
+  const ledger = observedReceipts(state);
+  return result.responses.every((reply) => {
+    if (reply.error !== undefined) return false;
+    const parsed = PlanReceiptSchema.safeParse(reply.model_receipt);
+    if (!parsed.success) return false;
+    return ledger.some((entry) => entry.invocation_id === reply.invocation_id && matchesPlanModel(entry, parsed.data));
+  });
+}
+
+/**
  * Judge a planning run's reply to a model action against the action the
  * caller saved, whose batch it answers (step() sets aside a reply to another
  * batch): the accepted receipt of each invocation, keyed by invocation, or

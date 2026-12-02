@@ -3,9 +3,17 @@
  * of the operator's answers to the review's findings (define-revision.ts,
  * handlers/define-findings.ts).
  */
+import { SectionTypeSchema } from "@prd-gen/core";
 import { z } from "zod";
 
 const Digest = z.string().regex(/^[a-f0-9]{64}$/);
+
+/** One verbatim source span in a section of the Define, identified without claim IDs. */
+export const SourceSpanSchema = z.strictObject({
+  section: SectionTypeSchema,
+  span: z.string().min(1),
+});
+export type SourceSpan = z.infer<typeof SourceSpanSchema>;
 
 /**
  * How one finding was settled before the Define was drafted again: by the
@@ -36,6 +44,8 @@ export const ReviewFindingSchema = z.strictObject({
    */
   verdicts: z.array(z.strictObject({ reviewer: z.string(), verdict: z.string(), reason: z.string() })).min(1),
   claims: z.array(z.string()),
+  /** Verbatim source spans refused by this finding: no later revision may reproduce them. */
+  spans: z.array(SourceSpanSchema),
   resolution: FindingResolutionSchema.optional(),
 });
 export type ReviewFinding = z.infer<typeof ReviewFindingSchema>;
@@ -43,13 +53,13 @@ export type ReviewFinding = z.infer<typeof ReviewFindingSchema>;
 /**
  * One refused review: the digest of what it read (the scope review's digest
  * of the run, its routes, the operator's sources and the sections), its
- * findings, and the judged claims it accepted, whose text a revision may not
- * change.
+ * findings, and the verbatim source spans it accepted, which the next
+ * revision must reproduce unchanged.
  */
 export const ReviewRoundSchema = z.strictObject({
   reviewed_sha256: Digest,
   findings: z.array(ReviewFindingSchema).min(1),
-  frozen: z.array(z.string()),
+  frozen: z.array(SourceSpanSchema),
 });
 export type ReviewRound = z.infer<typeof ReviewRoundSchema>;
 

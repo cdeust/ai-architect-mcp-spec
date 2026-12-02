@@ -19,14 +19,14 @@
  */
 import { createHash } from "node:crypto";
 import { projectDefineDocument } from "@prd-gen/validation";
-import { extractClaimsFromDocument } from "@prd-gen/verification";
+import { extractClaimsFromDocument, extractClaimSpansFromDocument, type ClaimSpan } from "@prd-gen/verification";
 import { projectJudgedDefine } from "../define-handoff.js";
 import { revisionFileName } from "../define-revision.js";
 import { documentSections } from "../section-plan.js";
 import type { AskUserAction, UserAnswer } from "../types/actions.js";
 import type { ClarificationTurn, PipelineState } from "../types/state.js";
 import { CLARIFICATION_TURN_CHARS, MAX_CLARIFICATION_TURNS } from "../types/state/bounded-io.js";
-import type { ReviewFinding, ReviewRound } from "../types/state/define-revision.js";
+import type { ReviewFinding, ReviewRound, SourceSpan } from "../types/state/define-revision.js";
 import { matchOfferedOption } from "./match-offered-option.js";
 import { evaluatePolicy, resolveVerificationPolicy } from "./verification-policy.js";
 import { VERIFICATION_REPORT_FILENAME } from "./verification-report.js";
@@ -49,16 +49,29 @@ export const FINDING_OPTIONS = [
   { label: STOP_REVISION, description: "Leave this Define refused and end the run." },
 ] as const;
 
+function uniqueSourceSpans(spans: readonly SourceSpan[]): SourceSpan[] {
+  const seen = new Set<string>();
+  const out: SourceSpan[] = [];
+  for (const entry of spans) {
+    const key = `${entry.section}\0${entry.span}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    out.push(entry);
+  }
+  return out;
+}
+
 /**
  * The claims the policy flags in the saved review, in the policy's order
  * (blocking verdicts, then the cross-model disagreements it asks about),
- * each with its text and every verdict it was given. The policy is the one
- * that refuses the Define: nothing else decides what is asked.
+ * each with its text, its verbatim source spans, and every verdict it was
+ * given. The policy is the one that refuses the Define: nothing else decides
+ * what is asked.
  *
  * precondition: the Define was judged in full (projectJudgedDefine): the
  *               run holds its verification and a verdict for every claim.
  */
-function judgedFindings(state: PipelineState): ReviewFinding[] {
+function judgedFindings(state: PipelineState, allSpans: readonly ClaimSpan[]): ReviewFinding[] {
   const verification = state.pending_completion!.verification!;
   const config = resolveVerificationPolicy(state.verification_policy);
   const policy = evaluatePolicy(verification, config);
@@ -77,24 +90,32 @@ function judgedFindings(state: PipelineState): ReviewFinding[] {
         reason: rationale,
       })),
     claims: [claim],
+    spans: uniqueSourceSpans(allSpans
+      .filter(({ claim_id }) => claim_id === claim)
+      .map(({ section_type, span }) => ({ section: section_type, span }))),
   }));
 }
 
 /**
- * The judged claims a revision may not reword: every claim with a verdict
- * that no finding refuses, except a criterion that cites a refused
+ * The verbatim source spans a revision may not reword: every span of a judged
+ * claim that no finding refuses, except a criterion that cites a refused
  * requirement, which may have to follow it (`requirement_ids`, the relation
- * the Define handoff itself carries).
+ * the Define handoff itself carries), and excluding any span that is itself
+ * refused by a finding.
  *
  * precondition: as judgedFindings.
  */
-function acceptedClaims(state: PipelineState, findings: readonly ReviewFinding[]): string[] {
+function acceptedSpans(state: PipelineState, findings: readonly ReviewFinding[], allSpans: readonly ClaimSpan[]): SourceSpan[] {
   const refused = new Set(findings.flatMap(({ claims }) => claims));
+  const refusedSpanKeys = new Set(findings.flatMap(({ spans }) => spans.map(({ section, span }) => `${section}\0${span}`)));
   const following = new Set(projectDefineDocument(documentSections(state.sections)).acceptance
     .filter(({ requirement_ids }) => requirement_ids.some((requirement) => refused.has(requirement)))
     .map(({ id }) => id));
   const judged = new Set(state.pending_completion!.verification!.judge_verdicts!.map(({ claim_id }) => claim_id));
-  return [...judged].filter((claim) => !refused.has(claim) && !following.has(claim));
+  const accepted = new Set([...judged].filter((claim) => !refused.has(claim) && !following.has(claim)));
+  return uniqueSourceSpans(allSpans
+    .filter(({ claim_id, section_type, span }) => accepted.has(claim_id) && !refusedSpanKeys.has(`${section_type}\0${span}`))
+    .map(({ section_type, span }) => ({ section: section_type, span })));
 }
 
 /**
@@ -108,13 +129,14 @@ function acceptedClaims(state: PipelineState, findings: readonly ReviewFinding[]
  *                and the run has no operator turn left for them.
  */
 export function withReviewRound(state: PipelineState): { state: PipelineState; refusal?: string } {
-  if (!state.planning_request || "error" in projectJudgedDefine(state)) return { state };
-  const findings = judgedFindings(state);
+  if (state.define_revision?.stopped || !state.planning_request || "error" in projectJudgedDefine(state)) return { state };
+  const allSpans = extractClaimSpansFromDocument(documentSections(state.sections));
+  const findings = judgedFindings(state, allSpans);
   if (findings.length === 0) return { state };
   if (state.clarifications.length + findings.length > MAX_CLARIFICATION_TURNS) return { state, refusal: TURNS_SPENT };
   // A Define judged in full has a current scope review (projectDefineState), whose digest names what was reviewed.
   const round: ReviewRound = {
-    reviewed_sha256: state.semantic_review!.digest, findings, frozen: acceptedClaims(state, findings),
+    reviewed_sha256: state.semantic_review!.digest, findings, frozen: acceptedSpans(state, findings, allSpans),
   };
   return { state: { ...state, define_revision: { rounds: [...(state.define_revision?.rounds ?? []), round] } } };
 }
@@ -124,8 +146,9 @@ export interface OpenFinding {
   readonly index: number;
 }
 
-/** The first finding of the last refused review that has no resolution yet. */
+/** The first finding of the last refused review that has no resolution yet; none when the operator stopped. */
 export function openFinding(state: PipelineState): OpenFinding | undefined {
+  if (state.define_revision?.stopped) return undefined;
   const round = state.define_revision?.rounds.at(-1);
   if (round === undefined) return undefined;
   const index = round.findings.findIndex(({ resolution }) => resolution === undefined);

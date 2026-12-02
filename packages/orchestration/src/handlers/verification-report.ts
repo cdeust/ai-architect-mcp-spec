@@ -272,13 +272,16 @@ function renderRevisions(state: PipelineState): string[] {
   const rounds = state.define_revision?.rounds ?? [];
   if (rounds.length === 0) return [];
   return ["## Review Findings and Revisions", "", ...rounds.flatMap((round, index) => {
-    const accepted = new Set(rounds[index - 1]?.frozen);
-    const reversed = round.findings.flatMap(({ claims }) => claims).filter((claim) => accepted.has(claim));
+    const accepted = new Set(rounds[index - 1]?.frozen.map(({ section, span }) => `${section}\0${span}`));
+    const reversed = round.findings
+      .filter(({ spans }) => spans.some(({ section, span }) => accepted.has(`${section}\0${span}`)))
+      .map(({ subject }) => subject);
     return [
       index === 0 ? "Review of the first document:" : `Review of revision ${index}:`,
       ...round.findings.map(({ subject, verdicts, resolution }) => {
         const given = verdicts.map(({ verdict, reviewer }) => `${verdict}, ${reviewer}`).join("; ");
-        const settled = resolution === undefined ? "the operator is asked next"
+        const settled = resolution === undefined
+          ? (state.define_revision!.stopped ? "stopped by the operator" : "the operator is asked next")
           : resolution.by === "drafter" ? "left to the drafter, from the reviewer's reason"
           : `answered by the operator (${clarificationSourceId(state.clarifications[resolution.clarification]!.round, resolution.clarification)})`;
         return `- ${subject} (${given}): ${settled}`;
