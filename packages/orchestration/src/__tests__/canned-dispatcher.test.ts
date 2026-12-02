@@ -65,6 +65,22 @@ describe("makeCannedDispatcher routing", () => {
     })).toEqual({ kind: "user_answer", question_id: "implementation_gate", selected: ["PRD only"] });
   });
 
+  it("answers the implementation gate with Implement only when asked to and offered it, and with no other label", () => {
+    const gate = (labels: readonly string[]): NextAction => ({
+      kind: "ask_user", question_id: "implementation_gate", header: "h", description: "d",
+      options: labels.map((label) => ({ label })), multi_select: false,
+    });
+    const answer = (labels: readonly string[], implementation_gate_answer?: "PRD only" | "Implement") =>
+      (makeCannedDispatcher({ implementation_gate_answer })(gate(labels)) as Extract<ActionResult, { kind: "user_answer" }>).selected;
+    expect(answer(["PRD only", "Implement"], "Implement")).toEqual(["Implement"]);
+    expect(answer(["PRD only", "Implement"], "PRD only")).toEqual(["PRD only"]);
+    expect(answer(["PRD only", "Implement"])).toEqual(["PRD only"]);
+    // The specification question, and the labels of the retired derogations: none is chosen.
+    expect(answer(["PRD only", "Review verification findings"], "Implement")).toEqual(["PRD only"]);
+    expect(answer(["Implement anyway (dérogation explicite)", "PRD only"], "Implement")).toEqual(["PRD only"]);
+    expect(answer(["PRD only", "Override policy (explicit)"], "Implement")).toEqual(["PRD only"]);
+  });
+
   it("ask_user without options uses the freeform_answer label", () => {
     const action: NextAction = {
       kind: "ask_user",

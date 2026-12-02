@@ -59528,7 +59528,7 @@ function makeCannedDispatcher(opts = {}) {
       };
     }
     if (action.question_id === IMPLEMENTATION_GATE_QUESTION_ID) {
-      const approved = action.options?.find(({ label }) => label === GATE_OPTION_IMPLEMENT || opts.override_policy && (label === GATE_OPTION_IMPLEMENT_ANYWAY || label === GATE_OPTION_OVERRIDE_POLICY));
+      const approved = action.options?.find(({ label }) => label === GATE_OPTION_IMPLEMENT);
       return {
         kind: "user_answer",
         question_id: action.question_id,

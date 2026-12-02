@@ -2,7 +2,6 @@ import { expectOptionRetry } from "./expect-option-retry.js";
 import { describe, expect, it } from "vitest";
 import { makeCannedDispatcher, newPipelineState, PipelineStateSchema, step, type PipelineState } from "../index.js";
 import { selfCheckState } from "./verify-budget-fixture.js";
-import { buildPolicyGateQuestion } from "../handlers/verification-policy.js";
 
 const base = newPipelineState({ run_id: "wrong-host", feature_description: "x", prd_context: "feature" });
 const completion = { summary: "PRD ready", artifacts: [] };
@@ -103,19 +102,6 @@ it("finishes a headless run whose host answers every question incorrectly", () =
   expect(questions).toBe(3);
   expect(out.action.kind).toBe("done");
   expect(out.state.post_specs?.decision).toBe("prd_only");
-});
-
-it.each([
-  ["pass", "Implement"],
-  ["blocked", "Override policy (explicit)"],
-  ["needs_attention", "Implement anyway (dérogation explicite)"],
-] as const)("canned implementation respects the offered %s options", (status, approve) => {
-  const question = buildPolicyGateQuestion({ status, reasons: [], blocking_claims: [], disagreements: [], unsampled_ratio: 0 });
-  const run = (override_policy: boolean, implementation_gate_answer: "Implement" | "PRD only") =>
-    makeCannedDispatcher({ override_policy, implementation_gate_answer })(question);
-  expect(run(false, "Implement")).toMatchObject({ selected: [status === "pass" ? "Implement" : "PRD only"] });
-  expect(run(true, "Implement")).toMatchObject({ selected: [approve] });
-  expect(run(true, "PRD only")).toMatchObject({ selected: ["PRD only"] });
 });
 
 it.each(["yes", "do not proceed", "", undefined, "unknown"])("repeats the full clarification question for %j", (freeform) => {

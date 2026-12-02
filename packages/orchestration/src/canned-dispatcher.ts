@@ -25,9 +25,7 @@
  *   });
  */
 
-import {
-  GATE_OPTION_IMPLEMENT, GATE_OPTION_IMPLEMENT_ANYWAY, GATE_OPTION_OVERRIDE_POLICY, GATE_OPTION_PRD_ONLY,
-} from "./handlers/verification-policy.js";
+import { GATE_OPTION_IMPLEMENT, GATE_OPTION_PRD_ONLY } from "./handlers/verification-policy.js";
 import type { ActionResult, NextAction } from "./types/actions.js";
 import {
   QUESTION_ID_CONTINUE as CLARIFICATION_CONTINUE_QID,
@@ -66,11 +64,10 @@ export interface CannedDispatcherOptions {
    * so planDocumentVerification yields claims and the judge phase fires.
    */
   readonly fake_section_draft?: (section_type: string) => string;
-  /** Allow "Implement" to select the explicit override offered for a non-pass verdict. */
-  readonly override_policy?: boolean;
   /**
-   * Defaults to "PRD only". "Implement" selects implementation on a pass.
-   * A non-pass verdict keeps "PRD only" unless override_policy is true.
+   * Defaults to "PRD only". "Implement" selects that label when a question
+   * offers it (a checkpoint saved before implementation moved to
+   * architect-os); it selects no other label.
    */
   readonly implementation_gate_answer?: "PRD only" | "Implement";
 }
@@ -145,10 +142,7 @@ export function makeCannedDispatcher(
       };
     }
     if (action.question_id === IMPLEMENTATION_GATE_QUESTION_ID) {
-      const approved = action.options?.find(({ label }) =>
-        label === GATE_OPTION_IMPLEMENT ||
-        (opts.override_policy && (label === GATE_OPTION_IMPLEMENT_ANYWAY || label === GATE_OPTION_OVERRIDE_POLICY)),
-      );
+      const approved = action.options?.find(({ label }) => label === GATE_OPTION_IMPLEMENT);
       return {
         kind: "user_answer",
         question_id: action.question_id,
