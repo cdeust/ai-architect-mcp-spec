@@ -37,7 +37,7 @@ def main():
         config = {"mcpServers": {"candidate_files": {"command": str(broker),
                   "args": ["--confine-roots", str(workspace)]}}}
         command = [
-            str(cli), "--print", "--model", "claude-opus-5-5", "--tools", "",
+            str(cli), "--print", "--model", "claude-sonnet-5-5", "--tools", "",
             "--strict-mcp-config", "--mcp-config", json.dumps(config),
             "--setting-sources", "", "--settings", '{"disableAllHooks":true,"disableClaudeAiConnectors":true}',
             "--disable-slash-commands", "--permission-mode", "dontAsk",
