@@ -767,6 +767,34 @@ export async function runGate(config, ports) {
   }
 }
 
+/**
+ * Run every configured check in the sandbox (proving isolation for each check
+ * profile first) without mutation testing and without recording a local
+ * pre-push verdict. Used by `gate-macos` when `gate-linux` already proves
+ * mutation across parallel lanes.
+ */
+export async function runChecks(config, ports) {
+  const { log } = ports;
+  refuseUncommitted(ports);
+
+  ports.prepare();
+  try {
+    const profiles = [...new Set(config.checks.map((check) => check.profile))];
+    for (const profile of profiles) {
+      log(`[gate] sandbox ${profile}: ${await ports.proveIsolation(profile)}`);
+    }
+
+    for (const check of config.checks) {
+      if (!checkPasses(check, ports)) return 1;
+    }
+
+    log(`[gate] checks passed (${config.checks.map((check) => check.name).join(", ")})`);
+    return 0;
+  } finally {
+    ports.dispose();
+  }
+}
+
 // ─── The hosted gate: producers in parallel, one judge ──────────────────────
 //
 // On the hosted runners the work of `runGate` is split into jobs that run at

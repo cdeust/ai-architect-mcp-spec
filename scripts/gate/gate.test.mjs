@@ -38,6 +38,7 @@ import {
   pushedCommits,
   resolveProfile,
   runCheck,
+  runChecks,
   runGate,
   runLane,
   safePath,
@@ -1047,6 +1048,48 @@ describe("runGate", () => {
       expect(w.lines.at(-1)).toBe("[gate] FAILED: mutation testing did not run to its report");
       expect(w.verdicts).toEqual([]);
     }
+  });
+
+  describe("runChecks", () => {
+    const twoChecks = {
+      ...config,
+      checks: [
+        { name: "build", profile: "offline", command: ["pnpm", "build"] },
+        { name: "unit", profile: "offline", command: ["pnpm", "test"] },
+      ],
+    };
+
+    it("proves isolation for each check profile once, runs all checks, skips mutation and verdict, and disposes", async () => {
+      const w = world({ files: ["src/a.ts"] });
+      expect(await runChecks(twoChecks, w.ports)).toBe(0);
+      expect(w.calls).toEqual(["prepare", "prove offline", "run[offline] pnpm build", "run[offline] pnpm test", "dispose"]);
+      expect(w.verdicts).toEqual([]);
+      expect(w.lines).toEqual([
+        "[gate] sandbox offline: proof of offline",
+        "[gate] build: pnpm build  (sandbox: offline)",
+        "[gate] unit: pnpm test  (sandbox: offline)",
+        "[gate] checks passed (build, unit)",
+      ]);
+    });
+
+    it("refuses uncommitted changes without preparing a copy", async () => {
+      const w = world({ dirty: " M src/a.ts" });
+      await expect(runChecks(twoChecks, w.ports)).rejects.toThrow(Refusal);
+      expect(w.calls).toEqual([]);
+    });
+
+    it("stops on the first failing check and disposes the copy", async () => {
+      const w = world({ failing: [["build", false]] });
+      expect(await runChecks(twoChecks, w.ports)).toBe(1);
+      expect(w.calls).toEqual(["prepare", "prove offline", "run[offline] pnpm build", "dispose"]);
+      expect(w.verdicts).toEqual([]);
+    });
+
+    it("disposes the copy if isolation fails", async () => {
+      const w = world({ isolation: { offline: "the sandbox does not hold" } });
+      await expect(runChecks(twoChecks, w.ports)).rejects.toThrow(new Refusal("the sandbox does not hold"));
+      expect(w.calls).toEqual(["prepare", "prove offline", "dispose"]);
+    });
   });
 });
 

@@ -72,6 +72,7 @@ import {
   prePush,
   resolveProfile,
   runCheck,
+  runChecks,
   runGate,
   runLane,
   safePath,
@@ -579,6 +580,22 @@ async function run() {
   }
 }
 
+async function checks() {
+  argsOf("checks", 0);
+  const repo = repository(process.cwd());
+  const config = loadConfig();
+  const handed = handOver(repo, config, ["checks"]);
+  if (handed !== null) return handed;
+  const { commit, base } = revisions(repo.git, config);
+  const vars = await commandVars(config);
+  const made = makeRun(repo, config, commit);
+  try {
+    return await runChecks(config, ports(config, repo, made, commit, base, vars));
+  } finally {
+    made.dispose();
+  }
+}
+
 /** What git says of the commit that is judged and its change: the ports every command shares. */
 function gitPorts(git, commit, base) {
   // The change: the commits since the point where the work left the base.
@@ -873,6 +890,7 @@ function runHook() {
 
 const COMMANDS = {
   run,
+  checks,
   "pre-push": runPrePush,
   hook: runHook,
   install,
@@ -883,11 +901,11 @@ const COMMANDS = {
   collect,
 };
 // What a failure of the command itself exits with: a hook blocks on it.
-const ON_ERROR = { run: 2, "pre-push": 1, hook: 2, install: 2, hash: 2, plan: 2, check: 2, lane: 2, collect: 2 };
+const ON_ERROR = { run: 2, checks: 2, "pre-push": 1, hook: 2, install: 2, hash: 2, plan: 2, check: 2, lane: 2, collect: 2 };
 
 const mode = process.argv[2];
 if (!Object.hasOwn(COMMANDS, mode)) {
-  log("usage: gate.mjs run | pre-push | hook | install | hash | plan | check | lane | collect");
+  log("usage: gate.mjs run | pre-push | hook | install | hash | plan | check | lane | collect | checks");
   process.exitCode = 2;
 } else {
   try {
