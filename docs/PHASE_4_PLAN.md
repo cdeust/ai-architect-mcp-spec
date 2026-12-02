@@ -783,6 +783,16 @@ type so C2 cannot drift.
   Schoenfeld's symmetric-allocation assumption used in the power
   calculation. Top-bit (vs. low-bit `% 4`) extraction avoids FNV-1a's
   known low-bit skew on short ASCII inputs.
+- **Outside the allocation**: a planning run (a run with a
+  `planning_request`, driven by architect-os). The composition root gives
+  it arm A whatever its id draws
+  (`packages/mcp-server/src/retry-policy-wiring.ts`, 2026-12-02): its
+  operator pays for each session, and a retry that is not told what was
+  wrong cannot settle a refused draft. Such a run is no observation of
+  this study. The comparison labels an observation by the arm its run id
+  draws (`calibration/ablation-comparison.ts`, `getRetryArmForRun`), so a
+  log that held planning runs would mislabel about half of them: keep
+  them out of the log the comparison reads.
 - **Seam**: `getRetryArmForRun(runId): RetryArm` exported from
   `packages/benchmark/calibration/calibration-seams.ts`. Reuses the same
   fnv1a32 hash function used by `isControlArmRun`; partition is independent
