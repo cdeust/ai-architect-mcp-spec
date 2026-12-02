@@ -354,7 +354,7 @@ class RequiredChecksTests(unittest.TestCase):
             self.assertEqual(jobs[key]["env"]["GATE_JUDGE"], "1")
             self.assertNotIn("pnpm gate", "\n".join(runs))
         macos = [step.get("run", "") for step in jobs["gate-macos"]["steps"]]
-        self.assertEqual(macos[-1], 'node "$GATE_JUDGE_DIR/scripts/gate/gate.mjs" run')
+        self.assertEqual(macos[-1], 'node "$GATE_JUDGE_DIR/scripts/gate/gate.mjs" checks')
 
     def test_the_resolver_is_woken_by_the_gate_the_review_and_the_pipeline_only(self):
         # The Pipeline wakes it until the ruleset replaces the branch protection that

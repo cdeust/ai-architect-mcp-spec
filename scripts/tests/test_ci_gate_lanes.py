@@ -173,7 +173,7 @@ class WiringTests(unittest.TestCase):
         macos = self.jobs["gate-macos"]
         self.assertNotIn("needs", macos)
         self.assertNotIn("strategy", macos)
-        self.assertEqual(macos["steps"][-1]["run"], 'node "$GATE_JUDGE_DIR/scripts/gate/gate.mjs" run')
+        self.assertEqual(macos["steps"][-1]["run"], 'node "$GATE_JUDGE_DIR/scripts/gate/gate.mjs" checks')
 
 
 def git(cwd, *args, env=None):

@@ -16,7 +16,8 @@
 #                            from its own checkout, refuses an announced plan that differs from it text for text and
 #                            a receipt missing, outside the plan or bound to another head, base or slice, then judges
 #                            the merged reports on the changed lines (scripts/gate/gate-lib.mjs, collectHosted).
-# gate-macos stays one job that runs the whole gate, as architect-os keeps its own macOS job whole.
+# gate-macos runs every sandboxed check on macOS without re-running monolithic mutation testing
+# (already sharded across parallel lanes by gate-linux), matching architect-os.
 # The required checks stay gate-linux and gate-macos (docs/design/ruleset-main.json); no producer is required.
 #
 # No secret, no cache. The token is the automatic one, restricted to contents: read. The receipts travel as
@@ -379,4 +380,4 @@ jobs:
 
       - name: Gate
         working-directory: ${{ env.GATE_WORK }}
-        run: node "$GATE_JUDGE_DIR/scripts/gate/gate.mjs" run
+        run: node "$GATE_JUDGE_DIR/scripts/gate/gate.mjs" checks
