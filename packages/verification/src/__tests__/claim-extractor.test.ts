@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   extractClaims,
   extractClaimsFromDocument,
+  identifierWords,
 } from "../claim-extractor.js";
 import {
   extractClaimSpans,
@@ -324,5 +325,39 @@ AC-010 : Étant donné le code source, quand on l'inspecte, alors aucune fonctio
       { claim_id: "RISK-01", section_type: "risks", span: "  - Risk of crash." },
       { claim_id: "RISK-02", section_type: "risks", span: "- Risk of full disk." },
     ]);
+  });
+});
+
+describe("identifierWords", () => {
+  // The pattern identifierWords replaced (CodeQL js/polynomial-redos), kept here as the oracle of its words.
+  const FORMER_WORD_RE = /[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+/g;
+
+  it("cuts every name of up to 6 characters over A, B, a, b, 1, _ and é into the words the former pattern gave", () => {
+    const alphabet = ["A", "B", "a", "b", "1", "_", "é"];
+    let names = [""];
+    let compared = 0;
+    for (let length = 1; length <= 6; length += 1) {
+      names = names.flatMap((prefix) => alphabet.map((c) => prefix + c));
+      for (const name of names) {
+        expect(identifierWords(name), name).toEqual(name.match(FORMER_WORD_RE) ?? []);
+        compared += 1;
+      }
+    }
+    expect(compared).toBe(137_256);
+  });
+
+  it("reads every character of code 0 to 255 as the former pattern did, alone and beside capitals and lower-case letters", () => {
+    for (let code = 0; code <= 255; code += 1) {
+      const c = String.fromCharCode(code);
+      for (const name of [c, `${c}a`, `A${c}a`, `AA${c}`, `${c}Aa`, `a${c}${c}`, `1${c}1`]) {
+        expect(identifierWords(name), JSON.stringify(name)).toEqual(name.match(FORMER_WORD_RE) ?? []);
+      }
+    }
+  });
+
+  it("gives the last capital of a run to the lower-case word after it", () => {
+    expect(identifierWords("XCTestCase2_login")).toEqual(["XC", "Test", "Case", "2", "login"]);
+    expect(identifierWords("ATest")).toEqual(["A", "Test"]);
+    expect(identifierWords("TESTS")).toEqual(["TESTS"]);
   });
 });

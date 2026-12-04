@@ -57882,10 +57882,43 @@ var extractDataModel = ({ content, section_type }) => {
   return claims;
 };
 var FUNCTION_DECLARATION_RE = /\b(?:func|def|fn|function)\s+(\w+)\s*\(/g;
-var IDENTIFIER_WORD_RE = /[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+/g;
-var TEST_WORD_RE = /^(?:tests?|Tests?|TESTS?)$/;
+function charKind(name323, i2) {
+  const c = name323.charCodeAt(i2);
+  if (c >= 65 && c <= 90)
+    return "upper";
+  if (c >= 97 && c <= 122)
+    return "lower";
+  if (c >= 48 && c <= 57)
+    return "digit";
+  return "other";
+}
+function runEnd(name323, i2, kind) {
+  let end = i2;
+  while (end < name323.length && charKind(name323, end) === kind)
+    end += 1;
+  return end;
+}
+function identifierWords(name323) {
+  const words = [];
+  let i2 = 0;
+  while (i2 < name323.length) {
+    const start = i2;
+    const kind = charKind(name323, i2);
+    if (kind === "other") {
+      i2 += 1;
+      continue;
+    }
+    i2 = runEnd(name323, i2, kind);
+    if (kind === "upper" && charKind(name323, i2) === "lower") {
+      i2 = i2 - start > 1 ? i2 - 1 : runEnd(name323, i2, "lower");
+    }
+    words.push(name323.slice(start, i2));
+  }
+  return words;
+}
+var TEST_WORDS = /* @__PURE__ */ new Set(["test", "tests", "Test", "Tests", "TEST", "TESTS"]);
 function isTestName(name323) {
-  return (name323.match(IDENTIFIER_WORD_RE) ?? []).some((word) => TEST_WORD_RE.test(word));
+  return identifierWords(name323).some((word) => TEST_WORDS.has(word));
 }
 function testFunctionMatches(text2) {
   const found = [];

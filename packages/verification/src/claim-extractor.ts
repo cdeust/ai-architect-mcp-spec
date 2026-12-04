@@ -285,25 +285,66 @@ const extractDataModel: Extractor = ({ content, section_type }) => {
  */
 const FUNCTION_DECLARATION_RE = /\b(?:func|def|fn|function)\s+(\w+)\s*\(/g;
 
+type CharKind = "upper" | "lower" | "digit" | "other";
+
+/** The kind of `name[i]`, ASCII only, as `\w` reads a name; past the end of `name`, `"other"`. */
+function charKind(name: string, i: number): CharKind {
+  const c = name.charCodeAt(i);
+  if (c >= 65 && c <= 90) return "upper";
+  if (c >= 97 && c <= 122) return "lower";
+  if (c >= 48 && c <= 57) return "digit";
+  return "other";
+}
+
+/** The end of the run of `kind` that starts at `i`. */
+function runEnd(name: string, i: number, kind: CharKind): number {
+  let end = i;
+  while (end < name.length && charKind(name, end) === kind) end += 1;
+  return end;
+}
+
 /**
  * The words of an identifier: its parts between `_`, each cut where its case
  * or a digit starts a word (`myTestHelper` → my, Test, Helper; `XCTest2` →
- * XC, Test, 2; `TEST_LOGIN` → TEST, LOGIN). One left-to-right pass per part.
+ * XC, Test, 2; `TEST_LOGIN` → TEST, LOGIN). A run of capitals followed by a
+ * lower-case letter gives its last capital to the next word (`XCTest`). One
+ * left-to-right pass, no regular expression: a name is model text of any
+ * length, and the pattern this replaces (`[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+`,
+ * the same words) was flagged by CodeQL js/polynomial-redos (#596) though
+ * measured linear in V8; the scan is linear by construction, whatever the
+ * engine.
  */
-const IDENTIFIER_WORD_RE = /[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+/g;
+export function identifierWords(name: string): string[] {
+  const words: string[] = [];
+  let i = 0;
+  while (i < name.length) {
+    const start = i;
+    const kind = charKind(name, i);
+    if (kind === "other") {
+      i += 1;
+      continue;
+    }
+    i = runEnd(name, i, kind);
+    if (kind === "upper" && charKind(name, i) === "lower") {
+      i = i - start > 1 ? i - 1 : runEnd(name, i, "lower");
+    }
+    words.push(name.slice(start, i));
+  }
+  return words;
+}
 
-/** A word that names a test: `test` or `tests`, all lower case, capitalized or all upper case (`TESTS`, not `TESTs`). */
-const TEST_WORD_RE = /^(?:tests?|Tests?|TESTS?)$/;
+/** The words that name a test: `test` or `tests`, all lower case, capitalized or all upper case (`TESTS`, not `TESTs`). */
+const TEST_WORDS: ReadonlySet<string> = new Set(["test", "tests", "Test", "Tests", "TEST", "TESTS"]);
 
 /**
- * A test's name: one of its words (IDENTIFIER_WORD_RE) is `test`, in any of
- * the three cases TEST_WORD_RE names, or `tests`: `test`, `test_login`,
+ * A test's name: one of its words (identifierWords) is `test`, in any of
+ * the three cases TEST_WORDS names, or `tests`: `test`, `test_login`,
  * `testRefresh`, `TestLogin`, `myTestHelper`, `login_test`, `TEST_LOGIN`,
  * `TESTS_LOGIN`, `loginTESTS`, `test1`. A word that only holds the letters is not one: `latest`,
  * `attestation`, `contestWinner`, `protest`, `testimonial`, `testing`.
  */
 function isTestName(name: string): boolean {
-  return (name.match(IDENTIFIER_WORD_RE) ?? []).some((word) => TEST_WORD_RE.test(word));
+  return identifierWords(name).some((word) => TEST_WORDS.has(word));
 }
 
 /** A test function declared in `text`: its name, the declaration text and its offset. */

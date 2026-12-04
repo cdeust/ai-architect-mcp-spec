@@ -39,4 +39,20 @@ describe("test claims stay sub-quadratic", () => {
     expect(growthExponent((input: string) => extractClaimSpans("testing", input), many, 8000, "many test spans"))
       .toBeLessThan(GROWTH_EXPONENT_CEILING);
   });
+
+  // A name of n capitals then a lower-case letter, and one of n capital-lower pairs: the inputs CodeQL
+  // js/polynomial-redos named for the former word pattern. Non-regression guards: that pattern measured
+  // linear on them in V8 too.
+  const capitals = (n: number) => `func ${"A".repeat(4 * n)}a()`;
+  const pairs = (n: number) => `func ${"Aa".repeat(2 * n)}()`;
+
+  it("a name of a long run of capitals then a lower-case letter (claims)", () => {
+    expect(growthExponent((input: string) => extractClaims("testing", input), capitals, 8000, "capital-run test claims"))
+      .toBeLessThan(GROWTH_EXPONENT_CEILING);
+  });
+
+  it("a name of many capital-lower pairs (claims)", () => {
+    expect(growthExponent((input: string) => extractClaims("testing", input), pairs, 8000, "capital-pair test claims"))
+      .toBeLessThan(GROWTH_EXPONENT_CEILING);
+  });
 });
