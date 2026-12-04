@@ -3,17 +3,19 @@ import { MAX_RESPONSE_CHARS, defineEnvelopeText, readDefineHandoff, buildVerifie
 import { prepareImplementationReview } from "../implementation-review.js";
 import { boundFullStateResponse, boundGroundingResponse } from "../bound-full-state.js";
 import { pageActionResponse } from "../page-action-response.js";
+import { pagePlanReview } from "../plan-review-page.js";
 import { runs, runNotFound, planningSizeError, architectOsRequired, envelope } from "../pipeline-runs.js";
 const getPipelineStateInput = () => ({
     run_id: z.string(),
     format: z
-        .enum(["full", "summary", "grounding", "validation", "action", "define_handoff_v1", "verified_plan_v1", "reviewed_plan_v1", "implementation_review_v1"])
+        .enum(["full", "summary", "grounding", "validation", "action", "plan_review", "define_handoff_v1", "verified_plan_v1", "reviewed_plan_v1", "implementation_review_v1"])
         .default("summary"),
     invocation_offset: z.number().int().min(0).default(0),
+    entry_offset: z.number().int().min(0).default(0).describe("For format:'plan_review': the index of the first Plan review reply to return."),
     plan_step: z.string().optional().describe("Operator-selected architect-os Step name for plan and review formats."),
     review_id: ReviewIdSchema.optional().describe("Operator-assigned review dossier identifier."),
 });
-const handleGetPipelineState = async ({ run_id, format, invocation_offset, plan_step, review_id }) => {
+const handleGetPipelineState = async ({ run_id, format, invocation_offset, entry_offset, plan_step, review_id }) => {
     const found = runs.find(run_id);
     if (found.kind !== "found")
         return runNotFound(run_id, found);
@@ -49,13 +51,20 @@ const handleGetPipelineState = async ({ run_id, format, invocation_offset, plan_
             return planningSizeError("review");
         return { content: [{ type: "text", text: reviewText }], isError: "error" in review };
     }
+    if (format === "plan_review") {
+        // The independent Plan review's replies, paged under the budget: the
+        // re-fetch path for what format:"full" sheds of state.planning, at any
+        // point of the run. Compact, as measured. source: plan-review-page.ts.
+        const page = pagePlanReview(state, entry_offset ?? 0);
+        return { content: [{ type: "text", text: JSON.stringify(page) }], isError: "error" in page };
+    }
     let payload;
     if (format === "full") {
         // Bound the full-state serialization to the 100,000-char MCP budget.
         // The per-field input caps (Phase 1c) overlap, so a worst-case state
         // overshoots the AGGREGATE budget; boundFullStateResponse degrades by
-        // priority (grounding → clarifications → section content → tickets and
-        // the kept Define), recording
+        // priority (grounding → clarifications → section content → the Plan
+        // review's replies → tickets and the kept Define), recording
         // every shed in __bounded. source: bound-full-state.ts.
         payload = boundFullStateResponse(state);
     }
@@ -126,7 +135,11 @@ export function registerGetPipelineState(server) {
         "next_offset is the invocation_offset to read them from. It is " +
         "paged under the same budget: each page holds whole invocations from " +
         "invocation_offset (default 0), and __page.next_offset is the offset of the next " +
-        "page, null on the last one. format:'define_handoff_v1' returns validated planning data, with the generated tickets' estimates, prerequisites and criteria " +
+        "page, null on the last one. format:'plan_review' returns the model replies the Plan review keeps (the parent run's question " +
+        "and proposal a clarification answers, each attempt's proposal and verdict, a refused revision's proposal; oldest first) with " +
+        "its diagnosis, at any point of the run: the re-fetch path for what format:'full' sheds of planning. It is paged by whole " +
+        "replies under the same budget from entry_offset (default 0); __page.next_offset is the offset of the next page, null on " +
+        "the last one; when __page.record_sha256 changes between pages, restart from entry_offset 0. format:'define_handoff_v1' returns validated planning data, with the generated tickets' estimates, prerequisites and criteria " +
         "(structurally checked, not judged) when the run generated them, from the pending specification question or, once the gate advanced, " +
         "from the Define it kept while the checkpoint still projects it (until the finished run is dropped). " +
         "format:'verified_plan_v1' derives and verifies a one-Step plan from that checkpoint. " +

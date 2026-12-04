@@ -2,7 +2,7 @@ import { permitsDefineHandoff } from "./architect-os-boundary.js";
 import { findDefineDecisionConflicts } from "./define-decisions.js";
 import { semanticReviewFindings } from "./semantic-review.js";
 import { jiraTicketsRefusal } from "./jira-refusal.js";
-import { withPlanReview } from "./plan-outcome.js";
+import { planReviewRecord } from "./reviewed-plan.js";
 import { z } from "zod";
 import { isDeepStrictEqual } from "node:util";
 import { DefineHandoffV1Schema, isBlockingViolation, toHandoffTickets, type DefineHandoffV1 } from "@prd-gen/core";
@@ -10,7 +10,7 @@ import { projectDefineDocument, validateDocument } from "@prd-gen/validation";
 import { evaluatePolicy, resolveVerificationPolicy } from "./handlers/verification-policy.js";
 import { IMPLEMENTATION_GATE_QUESTION_ID } from "./handlers/protocol-ids.js";
 import { documentSections, prdSections } from "./section-plan.js";
-import type { NextAction } from "./types/actions.js";
+import type { DoneOutcome, NextAction } from "./types/actions.js";
 import type { PipelineState } from "./types/state.js";
 
 type RefusalCode = "define_not_pending" | "define_not_ready" | "define_document_invalid";
@@ -23,12 +23,16 @@ function refusal(code: RefusalCode, message: string): Refusal {
   return { error: { code, message } };
 }
 
+export { defineEnvelopeText } from "./define-envelope.js";
+
 /**
- * The one serializer of the Define envelope: the MCP reply text and the
- * bytes the Plan binding hashes (architect-os writes this text plus LF).
+ * The saved Plan review as the run reports it (planReviewRecord), for the
+ * run's verified Define: its outcome and its verification report read it
+ * here, so a record the reducer did not write is reported as such.
  */
-export function defineEnvelopeText(handoff: DefineHandoffV1): string {
-  return JSON.stringify({ handoff });
+export function readPlanReviewRecord(state: PipelineState): PipelineState["planning"] {
+  const projection = projectVerifiedDefine(state);
+  return planReviewRecord(state, "handoff" in projection ? projection.handoff : undefined);
 }
 
 /**
@@ -49,15 +53,27 @@ export function withPassedDefine(state: PipelineState): PipelineState {
  * The terminal action must report a passed outcome and the verification the
  * checkpoint retains. A legacy run clears that evidence when it finishes.
  * A planning run reports its Define outcome with the Plan review's reasons
- * after it (plan-outcome.ts): Define passed when that is all the action reports.
+ * after it (plan-outcome.ts): the Define is judged on its own evidence, so
+ * only the Define part of the action is read here — the retained outcome
+ * passed, and the action reports it unchanged or extended by reasons, then
+ * needs attention. Whether the saved review is bound to its receipts is the
+ * Plan's question (readReviewedPlan), not the Define's: a review saved by an
+ * earlier version, or altered after the run finished, withdraws the plan,
+ * not the Define that passed.
  */
 function completionAgrees(state: PipelineState, action: Extract<NextAction, { kind: "done" }>): boolean {
   const retained = state.pending_completion;
   const passed = state.planning_request
-    ? retained?.outcome?.status === "passed" &&
-      isDeepStrictEqual(action.outcome, withPlanReview(retained.outcome, state.planning))
+    ? retained?.outcome?.status === "passed" && extendsDefineOutcome(action.outcome, retained.outcome)
     : action.outcome?.status === "passed";
   return passed && (!retained || isDeepStrictEqual(action.verification, retained.verification));
+}
+
+/** The Define outcome as reported, or followed by reasons of its own under needs_attention (withPlanReview). */
+function extendsDefineOutcome(reported: DoneOutcome | undefined, define: DoneOutcome): boolean {
+  if (isDeepStrictEqual(reported, define)) return true;
+  return reported?.status === "needs_attention" && reported.reasons.length > define.reasons.length &&
+    isDeepStrictEqual(reported.reasons.slice(0, define.reasons.length), define.reasons);
 }
 
 function disagreement(): Refusal {

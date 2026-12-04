@@ -173,7 +173,7 @@ export function step(input: StepInput): StepOutput {
     } else {
       const judged = judgeReply(currentState, request, saved, input.result);
       if ("refused" in judged) return { ...refuseRoute(currentState, judged.refused), messages: [] };
-      currentState = withReceipts(currentState, judged.receipts);
+      currentState = withReceipts(currentState, judged.receipts, input.result);
       pending = { ...pending, state: currentState, receipts: judged.receipts };
     }
   }

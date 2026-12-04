@@ -87,3 +87,17 @@ it("keeps the approved proposal text stable at the Step and whitespace boundarie
     verified_plan: { proposal: { ...proposal, step } },
   });
 });
+
+it("derives the plan of a Define larger than one model reply: only a model's reply is held to that bound", () => {
+  // 60 criteria of 1,000 characters: the derived verification alone is over 60,000 characters,
+  // past PLAN_REPLY_MAX_CHARS (50,000), which bounds what a drafting model may return, not this.
+  const acceptance = Array.from({ length: 60 }, (_, index) => ({
+    id: `AC-${String(index + 1).padStart(3, "0")}`, text: "c".repeat(1_000), requirement_ids: ["FR-001", "NFR-001"],
+  }));
+  const large = DefineHandoffV1Schema.parse({ ...define, acceptance });
+  const built = buildVerifiedPlan(large, intent, "delivery");
+  expect(built).toHaveProperty("verified_plan");
+  const { proposal: derived } = (built as { verified_plan: { proposal: typeof proposal } }).verified_plan;
+  expect(JSON.stringify(derived).length).toBeGreaterThan(60_000);
+  expect(derived.acceptance_ids).toEqual(acceptance.map(({ id }) => id));
+});

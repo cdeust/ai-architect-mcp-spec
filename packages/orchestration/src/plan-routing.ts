@@ -10,7 +10,7 @@
  * receipt is missing, malformed or names another route, or its session served
  * another model in this batch or earlier in the run.
  */
-import { isDeepStrictEqual } from "node:util";
+import { createHash } from "node:crypto";
 import type { ActionResult, NextAction } from "./types/actions.js";
 import { appendError, touch, type PipelineState } from "./types/state.js";
 import type { PlanLedgerEntry, PlanModel, PlanningRequest, PlanReceipt } from "./types/plan-review.js";
@@ -64,15 +64,65 @@ export function soleReceipt(state: PipelineState, invocation_id: string, route: 
 }
 
 /**
- * The ledger with the receipts of one reply, by invocation, each kept once:
- * a receipt accepted again moves to the end, so the latest entry of an
- * invocation is always its latest reply.
+ * A JSON value in canonical form: object keys sorted, compact. Two values
+ * that are the same JSON value have the same canonical form, whatever the key
+ * order a writer or a schema gave them.
  */
-export function withReceipts(state: PipelineState, receipts: ReadonlyMap<string, PlanReceipt>): PipelineState {
+function canonicalJson(value: unknown): string {
+  if (Array.isArray(value)) return `[${value.map(canonicalJson).join(",")}]`;
+  if (value !== null && typeof value === "object") {
+    return `{${Object.keys(value).sort().map((key) =>
+      `${JSON.stringify(key)}:${canonicalJson((value as Record<string, unknown>)[key])}`).join(",")}}`;
+  }
+  return JSON.stringify(value);
+}
+
+/** The digest of a reply's JSON value: the SHA-256 of its canonical form. */
+export function replyDigest(value: unknown): string {
+  return createHash("sha256").update(canonicalJson(value)).digest("hex");
+}
+
+/** The digest of a reply's text read as JSON (replyDigest); undefined when the text is not JSON. */
+function rawReplyDigest(raw_text: string | undefined): string | undefined {
+  if (raw_text === undefined) return undefined;
+  try {
+    return replyDigest(JSON.parse(raw_text));
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The receipt of an invocation read once (soleReceipt) whose reply was
+ * `value`: the ledger entry's digest is replyDigest(value). What the run
+ * keeps of a reply (a proposal, a verdict) is then the reply that receipt
+ * came with, not words written beside it.
+ */
+export function boundReply(state: PipelineState, invocation_id: string, route: PlanModel, value: unknown): PlanReceipt | undefined {
+  const entries = entriesOf(state, invocation_id);
+  return entries.length === 1 && entries[0]!.reply_sha256 === replyDigest(value) ? onRoute(entries[0], route) : undefined;
+}
+
+/** Whether the ledger holds a reply to `invocation_id`, under any route. */
+export function hasReply(state: PipelineState, invocation_id: string): boolean {
+  return entriesOf(state, invocation_id).length > 0;
+}
+
+/**
+ * The ledger with the receipts of one reply, by invocation, each with the
+ * digest of its reply in `result`: an entry of the same invocation under the
+ * same receipt is replaced, and the new one goes to the end, so the latest
+ * entry of an invocation is always its latest reply and a receipt accepted
+ * again does not grow the ledger.
+ */
+export function withReceipts(state: PipelineState, receipts: ReadonlyMap<string, PlanReceipt>,
+  result: Extract<ActionResult, { kind: "subagent_batch_result" }>): PipelineState {
   let ledger = [...observedReceipts(state)];
   for (const [invocation_id, receipt] of receipts) {
-    const entry = { invocation_id, ...receipt };
-    ledger = [...ledger.filter((kept) => !isDeepStrictEqual(kept, entry)), entry];
+    const reply_sha256 = rawReplyDigest(result.responses.find((reply) => reply.invocation_id === invocation_id)?.raw_text);
+    const entry: PlanLedgerEntry = { invocation_id, ...receipt, ...(reply_sha256 ? { reply_sha256 } : {}) };
+    ledger = [...ledger.filter((kept) => kept.invocation_id !== invocation_id || kept.provider !== receipt.provider ||
+      kept.model !== receipt.model || kept.session_id !== receipt.session_id), entry];
   }
   return { ...state, model_receipts: ledger };
 }

@@ -109,6 +109,115 @@ AC-010 : Étant donné le code source, quand on l'inspecte, alors aucune fonctio
     expect(fr002.evidence).toContain("wording beta");
   });
 
+  it("does not extract TEST claims from English prose like 'it tests (' or 'test tests (' while keeping real test functions", () => {
+    // e2e-live-6: "it tests (" was read as a test named `tests`, a claim no judge could pass.
+    const prose = [
+      "The suite is fast: it tests (1) login and (2) logout.",
+      "Each unit test tests (a) happy path and (b) error handling.",
+      'it("verifies login", () => { expect(true).toBe(true); });',
+      'test("verifies logout", () => { expect(true).toBe(true); });',
+      "Also ndef test_not_a_keyword() is not a function declaration.",
+    ].join("\n");
+    expect(extractClaims("testing", prose)).toEqual([]);
+    expect(extractClaimSpans("testing", prose)).toEqual([]);
+
+    const real = [
+      "func TestLogin(t *testing.T) {}",
+      "def test_login():",
+      "    assert True",
+      "fn test_logout() {}",
+      "function testRefresh() {}",
+      "def  myTestHelper():",
+      "    assert True",
+    ].join("\n");
+    const ids = ["TEST-001-TestLogin", "TEST-002-test_login", "TEST-003-test_logout", "TEST-004-testRefresh", "TEST-005-myTestHelper"];
+    const claims = extractClaims("testing", real);
+    expect(claims.map((c) => c.claim_id)).toEqual(ids);
+    expect(claims.map((c) => c.text)).toEqual(ids.map((id) => `Test function: ${id.slice(9)}`));
+    expect(extractClaimSpans("testing", real).map((s) => s.claim_id)).toEqual(ids);
+  });
+
+  it("numbers TEST spans exactly as TEST claims, whatever the spacing or case of the declaration", () => {
+    const content = [
+      "def test_spaced ():",
+      "    assert True",
+      "func TestTabbed\t(t *testing.T) {",
+      "}",
+      "def helper(): pass",
+      "function latest() {}",
+      "def attestation(): pass",
+      "fn contestWinner() {}",
+      "func protest() {}",
+      "def test(): pass",
+      "fn test_last() {}",
+    ].join("\n");
+    const claimIds = extractClaims("testing", content).map((c) => c.claim_id);
+    // `latest`, `attestation`, `contestWinner` and `protest` hold the letters of "test" in a word that is
+    // not `test`; a bare `test` is the word itself (pytest collects `def test():`).
+    expect(claimIds).toEqual(["TEST-001-test_spaced", "TEST-002-TestTabbed", "TEST-003-test", "TEST-004-test_last"]);
+    const spans = extractClaimSpans("testing", content);
+    expect(spans.map((s) => s.claim_id)).toEqual(claimIds);
+    expect(spans.map((s) => s.span)).toEqual([
+      "def test_spaced ():\n    assert True",
+      // A declaration that is not a test does not end the test's block.
+      "func TestTabbed\t(t *testing.T) {\n}\ndef helper(): pass\nfunction latest() {}\ndef attestation(): pass\n" +
+        "fn contestWinner() {}\nfunc protest() {}",
+      "def test(): pass",
+      "fn test_last() {}",
+    ]);
+  });
+
+  // Fourth independent review of 2026-12-04 (A2): the name was read as a test only when it opened with
+  // `test`/`Test` or held `Test`, which dropped names main read (`login_test`, `TEST_LOGIN`, `def test()`).
+  it("reads a name as a test when one of its words is test or tests, in lower, capitalized or upper case", () => {
+    const tests = ["test", "test_login", "testRefresh", "TestLogin", "myTestHelper", "login_test", "check_test_login",
+      "TEST_LOGIN", "it_works_test", "test1", "XCTestCase", "tests_login", "LoginTests", "HTTPTest",
+      // Fifth independent review (B3): the plural in upper case is the upper-case word too.
+      "TESTS", "TESTS_LOGIN", "loginTESTS"];
+    const others = ["latest", "attestation", "contestWinner", "protest", "testimonial", "testify", "testament",
+      "testing_helper", "Contest", "tEST", "TESTs", "TESTING", "helper"];
+    const content = [...tests, ...others].map((name) => `def ${name}(): pass`).join("\n");
+    const ids = tests.map((name, index) => `TEST-${String(index + 1).padStart(3, "0")}-${name}`);
+    expect(extractClaims("testing", content).map((c) => c.claim_id)).toEqual(ids);
+    expect(extractClaimSpans("testing", content).map((s) => s.claim_id)).toEqual(ids);
+  });
+
+  it("matches the declaration keywords with their case: DEF, Func and FN declare nothing", () => {
+    expect(extractClaims("testing", "DEF test_a(): pass\nFunc TestB() {}\nFN test_c() {}")).toEqual([]);
+  });
+
+  // B4: the keyword is a whole word; main read `def` in `undef` and `it` in `submit`.
+  it("reads a keyword only as a whole word: undef and submit declare nothing", () => {
+    expect(extractClaims("testing", "undef test_x(): pass\nsubmit testX() {}")).toEqual([]);
+    expect(extractClaimSpans("testing", "undef test_x(): pass\nsubmit testX() {}")).toEqual([]);
+  });
+
+  // A3: a declaration split over lines is found by the reader, not by a line; the block before it ends there.
+  it("ends a test's block where the next test declaration starts, even one split over lines", () => {
+    const content = "def test_a():\n    assert 1\ndef\n  test_b():\n    assert 2";
+    expect(extractClaims("testing", content).map((c) => c.claim_id)).toEqual(["TEST-001-test_a", "TEST-002-test_b"]);
+    expect(extractClaimSpans("testing", content)).toEqual([
+      { claim_id: "TEST-001-test_a", section_type: "testing", span: "def test_a():\n    assert 1" },
+      { claim_id: "TEST-002-test_b", section_type: "testing", span: "def\n  test_b():\n    assert 2" },
+    ]);
+  });
+
+  it("gives the first of two declarations on one line that line as its block, and counts lines across CRLF", () => {
+    const content = "intro\r\nfunc testA() {}; func testB() {}\r\n  more\r\n\r\nfunc testC() {}";
+    expect(extractClaimSpans("testing", content).map((s) => s.span)).toEqual([
+      "func testA() {}; func testB() {}",
+      "func testA() {}; func testB() {}\n  more",
+      "func testC() {}",
+    ]);
+  });
+
+  it("reads every test declaration of a line, after a declaration that is not a test", () => {
+    const content = "func helper() {}; func testA() {}; func TestB() {}";
+    expect(extractClaims("testing", content).map((c) => c.claim_id)).toEqual(["TEST-001-testA", "TEST-002-TestB"]);
+    expect(extractClaims("testing", content)[0]!.evidence).toBe("func testA(");
+    expect(extractClaimSpans("testing", content).map((s) => s.claim_id)).toEqual(["TEST-001-testA", "TEST-002-TestB"]);
+  });
+
   it("extractClaimSpans returns full source spans across all claim kinds and preserves duplicate IDs", () => {
     // Table row preserves every cell (even indented, without swallowing indented line below); api_specification uses FR_LINE_RE; empty text skipped
     const table = "| ID | Requirement | Priority |\n|---|---|---|\n  | FR-001 | Keep commit | Must |\n    indented after table\n- FR-002:   ";

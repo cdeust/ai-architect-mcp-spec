@@ -126,12 +126,14 @@ export function pageActionResponse(runId, action, offset, budgetChars = MAX_RESP
     return largestFittingPage(build, total - offset, budgetChars);
 }
 /**
- * precondition:  `build(n)` is the page holding the next `n` invocations, for
- *                1 <= n <= remaining, and its size grows with `n`.
+ * precondition:  `build(n)` is the page holding the next `n` units (whole
+ *                invocations here, whole Plan review replies in
+ *                plan-review-page.ts), for 1 <= n <= remaining, and its size
+ *                grows with `n`.
  * postcondition: the page for the largest `n` that fits the budget, or the
  *                page for `n = 1` when none does.
  */
-function largestFittingPage(build, remaining, budgetChars) {
+export function largestFittingPage(build, remaining, budgetChars) {
     // The serialized size grows with `count`. The largest slice that fits is
     // bracketed by doubling from 1, then found by binary search inside the
     // bracket, so no probe serializes more than about twice a page (a binary

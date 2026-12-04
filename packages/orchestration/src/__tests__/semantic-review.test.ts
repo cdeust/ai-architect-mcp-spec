@@ -362,7 +362,8 @@ describe("scope and edge-case evidence", () => {
     /** As step(): the receipt accepted for the scope review joins the ledger before the reducer reads the reply. */
     const answered = (input: PipelineState, invocation_id: string, receipt?: PlanReceipt) => {
       const receipts = new Map(receipt ? [[invocation_id, receipt]] : []);
-      return { state: withReceipts(input, receipts), receipts };
+      // The scope review reads its verdict from the result, not from the ledger: the joined entry carries no reply digest.
+      return { state: withReceipts(input, receipts, { kind: "subagent_batch_result", batch_id: invocation_id, responses: [] }), receipts };
     };
     const isScope = (entry: { invocation_id: string }) => entry.invocation_id.startsWith("self_check_scope_coverage_");
 

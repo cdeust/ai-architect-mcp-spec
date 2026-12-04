@@ -1,0 +1,124 @@
+/**
+ * `get_pipeline_state(run_id, format:"plan_review")`: the independent Plan
+ * review's record, read back whole at any point of the run.
+ *
+ * WHY IT EXISTS
+ * -------------
+ * format:"full" sheds the model text of the review (`planning.revisions`,
+ * `planning.revision_refused.proposal`, `planning.proposal`,
+ * `planning.verdict`, and the question and parent proposal of
+ * `plan_revision_context`) when the state overshoots the response budget
+ * (bound-full-state.ts). Nothing else served them while the review was in
+ * flight: 10-verification-report.md is written once the review has settled,
+ * and format:"reviewed_plan_v1" serves a clear plan only. This format is the
+ * re-fetch path those sheds point to.
+ *
+ * WHAT A PAGE HOLDS
+ * -----------------
+ * The record is the list of model replies the run keeps, oldest first: the
+ * clarification this run answers (the parent run's question, then its
+ * proposal), when there is one; for each attempt sent back, its proposal then
+ * its verdict; the current proposal (marked not reviewed while it has no
+ * verdict) and verdict; then the proposal of a
+ * refused revision, drafted but never reviewed. A reply the reducer refused
+ * as evidence (a draft that does not cover the Define, a verdict that does not
+ * parse) is not kept, so it is not in the record. A reply is never cut, so
+ * the unit of a page is one reply. Each one fits PLAN_REPLY_MAX_CHARS, half
+ * the budget, and the diagnosis that rides on every page is bounded by
+ * PlanError (types/plan-review.ts): one of the reducer's own short messages, so
+ * every page fits the budget.
+ *
+ * A record can grow between two calls while the run advances.
+ * `__page.record_sha256` is the digest of the whole record a page was cut
+ * from: a client that sees it change restarts from entry_offset 0.
+ *
+ * Like format:"full", a page serves the record as the state keeps it: it is
+ * a view of the state, not a claim of the run. What the run claims of its
+ * review (its outcome, its verification report, the reviewed plan, an
+ * operator's clarification) reads the record only when the reducer wrote it
+ * (readPlanReviewRecord, readReviewedPlan, acceptPlanClarification).
+ *
+ * The response is compact JSON, as the other planning formats ship, and is
+ * measured as shipped.
+ */
+import type { PipelineState } from "@prd-gen/orchestration";
+type Planning = NonNullable<PipelineState["planning"]>;
+type Proposal = NonNullable<Planning["proposal"]>;
+type Verdict = NonNullable<Planning["verdict"]>;
+/** One model reply the run keeps. */
+export type PlanReviewEntry = 
+/** The parent run's finding this run's clarification answers, on its acceptance criterion. */
+{
+    readonly kind: "parent_question";
+    readonly acceptance_id: string;
+    readonly value: string;
+}
+/** The parent run's proposal that finding was on. */
+ | {
+    readonly kind: "parent_proposal";
+    readonly value: Proposal;
+}
+/**
+ * A reply of this run's review, by attempt: 0 for the first draft, then one
+ * per redraft. `refused` marks the proposal of a refused revision, which
+ * was never reviewed. `not_reviewed` marks the current proposal while it
+ * has no verdict: its review is in flight, or was stopped
+ * (`planning.error`, a refusal at revision 0).
+ */
+ | {
+    readonly revision: number;
+    readonly kind: "proposal";
+    readonly value: Proposal;
+    readonly refused?: true;
+    readonly not_reviewed?: true;
+} | {
+    readonly revision: number;
+    readonly kind: "verdict";
+    readonly value: Verdict;
+};
+export interface PlanReviewPage {
+    readonly run_id: string;
+    /** The review's diagnosis, on every page; null for a run with no Plan review. */
+    readonly planning: {
+        readonly input_sha256: string;
+        readonly revision_refused?: {
+            readonly revision: number;
+            readonly error: string;
+        };
+        readonly error?: string;
+    } | null;
+    readonly entries: readonly PlanReviewEntry[];
+    readonly __page: {
+        /** Index in the whole record of the first entry on this page. */
+        readonly offset: number;
+        readonly count: number;
+        readonly total: number;
+        /** `entry_offset` of the next page, or `null` on the last page. */
+        readonly next_offset: number | null;
+        /** Digest of the whole record (diagnosis and every entry) this page was cut from. */
+        readonly record_sha256: string;
+        /** Serialized size of this response, `__page` included. */
+        readonly final_chars: number;
+        readonly budget_chars: number;
+    };
+}
+export interface PlanReviewPageError {
+    readonly error: string;
+}
+/** The replies the run keeps, oldest first. */
+export declare function planReviewEntries(state: Pick<PipelineState, "planning" | "plan_revision_context">): PlanReviewEntry[];
+/**
+ * precondition:  `offset` is an integer >= 0; `budgetChars` is the response
+ *                budget, MAX_RESPONSE_CHARS unless a test states another.
+ * postcondition: the page holding the entries [offset, offset + count) of
+ *                planReviewEntries(state), with `__page.final_chars` its
+ *                exact compact size, at most `budgetChars` (for a valid state
+ *                and the default budget, count >= 1 always fits: each entry
+ *                and the diagnosis are bounded by the schema). Following
+ *                `next_offset` from 0 while `record_sha256` stays the same
+ *                visits every entry exactly once. A run with no entry has one
+ *                empty page at offset 0; an offset past the end is an error.
+ */
+export declare function pagePlanReview(state: PipelineState, offset: number, budgetChars?: number): PlanReviewPage | PlanReviewPageError;
+export {};
+//# sourceMappingURL=plan-review-page.d.ts.map

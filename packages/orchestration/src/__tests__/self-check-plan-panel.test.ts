@@ -93,7 +93,7 @@ describe("the judge panel of a planning run", () => {
     const out = step({ state, result: verdicts(action, item => served(item.model_route)), dispatched: action });
     expect(out.action.kind).not.toBe("failed");
     // The run's ledger keeps the earlier receipts and adds one per judge reply.
-    expect(out.state.model_receipts).toEqual([...state.model_receipts!,
+    expect(out.state.model_receipts!.map(({ reply_sha256: _, ...entry }) => entry)).toEqual([...state.model_receipts!,
       ...action.invocations.map(item => ({ invocation_id: item.invocation_id, ...served(item.model_route) }))]);
     expect(out.state.pending_completion?.verification?.judge_verdicts?.map(v => v.verdict)).toEqual(["PASS", "PASS", "PASS", "PASS"]);
   });

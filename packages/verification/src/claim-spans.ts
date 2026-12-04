@@ -12,6 +12,8 @@ import {
   NFR_PATTERNS,
   SECURITY_KEYWORDS,
   SP_TOTAL_RE,
+  testClaimId,
+  testFunctionMatches,
 } from "./claim-extractor.js";
 
 const FR_LINE_RE = /^(?:[-*|][ \t]*)?(FR-\d{3,})[ \t]*[|:\-–—][ \t]*([^\s|])/i;
@@ -19,7 +21,6 @@ const AC_LINE_RE = /^(?:[-*|][ \t]*)?(AC-\d{3,})[ \t]*[|:\-–—][ \t]*([^\s|])
 const RISK_BULLET_RE = /^[-*][ \t]/;
 const RISK_KW_RE = /risk|failure|hazard|threat|attack|vulnerab/i;
 const DDL_START_RE = /\bCREATE\s+(?:TABLE|TYPE|ENUM|INDEX|VIEW)\s+(\w+)/gi;
-const TEST_FN_START_RE = /\b(?:func|def|fn|it|test)[ \t]+(\w+)\(/gi;
 
 export interface ClaimSpan {
   readonly claim_id: string;
@@ -62,21 +63,20 @@ function unitSpanAtLine(lines: readonly string[], index: number): string {
   return lines.slice(start, end).join("\n");
 }
 
-function hasTestFnStart(line: string): boolean {
-  TEST_FN_START_RE.lastIndex = 0;
-  let m: RegExpExecArray | null;
-  while ((m = TEST_FN_START_RE.exec(line)) !== null) {
-    if (/test/i.test(m[1])) return true;
-  }
-  return false;
-}
-
-/** Full source block of a test function starting at `index`. */
-function testBlockSpan(lines: readonly string[], index: number): string {
+/**
+ * Full source block of the test function declared from line `index`: its
+ * lines up to a blank line, a fence or a heading, and never past `limit`, the
+ * line where the next test declaration starts. A declaration split over lines
+ * (`def` then the name on the next line) is found by the extractor's reader,
+ * not by a line, so the next declaration bounds the block by where that
+ * reader found it. Two declarations on one line: the first one's block is
+ * that line.
+ */
+function testBlockSpan(lines: readonly string[], index: number, limit: number): string {
   let end = index + 1;
-  while (end < lines.length) {
+  while (end < Math.max(limit, index + 1) && end < lines.length) {
     const line = lines[end];
-    if (line.trim() === "" || isFence(line) || HEADING_RE.test(line) || hasTestFnStart(line)) break;
+    if (line.trim() === "" || isFence(line) || HEADING_RE.test(line)) break;
     end += 1;
   }
   return lines.slice(index, end).join("\n");
@@ -181,20 +181,33 @@ function dataModelSpans(section_type: SectionType, content: string): ClaimSpan[]
   return spans;
 }
 
+/**
+ * One span per test function declaration, the extractor's (the same reader,
+ * the same order, the same IDs). The declarations come in order, so the line
+ * of each is counted on from the one before: linear in the section.
+ */
 function testSpans(section_type: SectionType, content: string): ClaimSpan[] {
   const lines = content.split(/\r?\n/);
-  const spans: ClaimSpan[] = [];
-  let counter = 0;
-  for (const m of content.matchAll(TEST_FN_START_RE)) {
-    if (!/test/i.test(m[1])) continue;
-    counter += 1;
-    spans.push({
-      claim_id: `TEST-${counter.toString().padStart(3, "0")}-${m[1].slice(0, 32)}`,
-      section_type,
-      span: testBlockSpan(lines, lineIndexAtOffset(content, m.index!)),
-    });
-  }
-  return spans;
+  const matches = testFunctionMatches(content);
+  let line = 0;
+  let offset = 0;
+  const starts = matches.map(({ index }) => {
+    line += lineBreaks(content, offset, index);
+    offset = index;
+    return line;
+  });
+  return matches.map(({ name }, position) => ({
+    claim_id: testClaimId(position, name),
+    section_type,
+    span: testBlockSpan(lines, starts[position]!, starts[position + 1] ?? lines.length),
+  }));
+}
+
+/** The line breaks of `content` in [from, to), as content.split(/\r?\n/) counts them. */
+function lineBreaks(content: string, from: number, to: number): number {
+  let count = 0;
+  for (let i = from; i < to; i++) if (content.charCodeAt(i) === 10) count += 1;
+  return count;
 }
 
 function storyPointSpans(section_type: SectionType, content: string): ClaimSpan[] {
