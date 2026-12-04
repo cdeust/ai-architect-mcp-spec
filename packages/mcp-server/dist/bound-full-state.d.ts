@@ -57,6 +57,16 @@
  *                                                FIFO-capped at 50 (~25k worst).
  *   keep      a failed jira_result               — small, and its cause is a
  *                                                diagnosis.
+ *   shed-3b   planning.revisions, then         — the Plan review's replies:
+ *             planning.revision_refused           the attempts sent back first,
+ *               .proposal, then                   then the proposal of a refused
+ *             plan_revision_context.question,     revision, the question and the
+ *             plan_revision_context               proposal a clarification revises,
+ *               .parent_proposal, then            the reviewed proposal and its
+ *             planning.proposal, then             verdict, each field whole. All
+ *             planning.verdict                    are served back, during the
+ *                                                review and after, by
+ *                                                format:"plan_review".
  *   shed-4    jira_result.tickets (passed),      — the run's structured planning
  *             passed_define                        data. The tickets are rendered
  *                                                in 07-jira-tickets.md and their
@@ -81,8 +91,8 @@
  *                                                AP. Shed FIRST.
  *
  * The shed order is the REVERSE of caller value: grounding (5) before
- * clarifications (4) before section content (3) before the ticket and Define
- * data (shed-4). errors and scalars are never
+ * clarifications (4) before section content (3) before the Plan review's
+ * model text (shed-3b) before the ticket and Define data (shed-4). errors and scalars are never
  * shed — sacrificing the diagnostic trail to fit a diagnostic response would
  * defeat the tool's purpose.
  *
@@ -145,15 +155,19 @@ export interface BoundedFullState {
  *
  * Precondition: `state` is a valid PipelineState (already schema-parsed).
  * Postcondition:
- *   - wireChars(result.state + result.__bounded) <= MAX_RESPONSE_CHARS, OR the
- *     state has been shed to the irreducible floor (scalars + errors) and STILL
- *     exceeds it (impossible under Phase 1c input caps: errors ≤ ~25k, scalars
- *     ≤ a few k — the floor is < 30k); in that impossible case the floor is
- *     returned with all sheds recorded (observable), never a silent pass.
+ *   - wireChars(result.state + result.__bounded) <= MAX_RESPONSE_CHARS, OR
+ *     every tier has been shed and the fields no tier sheds still exceed it:
+ *     the diagnostic skeleton (errors ≤ ~25k under the Phase 1c caps) and the
+ *     fields without an input cap or a tier, such as feature_description,
+ *     the planning ledger, the criterion of a clarification and the
+ *     operator's answer (plan_revision.clarification). That floor is returned with all
+ *     sheds recorded (observable), never a silent pass, and final_chars says
+ *     it is over the budget.
  *   - every field removed/truncated is recorded in __bounded.applied with the
  *     chars it reclaimed, and the full detail is reachable via the hint's
- *     narrower format (grounding, define_handoff_v1) or the exported files
- *     (section content, 07-jira-tickets.md).
+ *     narrower format (grounding, define_handoff_v1, and plan_review for the
+ *     Plan review's model text at any point of the run) or the exported
+ *     files (section content, 07-jira-tickets.md).
  *   - the irreducible diagnostic skeleton (scalars, flags, counts, errors[],
  *     error_kinds[]) is NEVER shed.
  *

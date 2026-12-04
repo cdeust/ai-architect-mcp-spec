@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import type { DefineHandoffV1 } from "@prd-gen/core";
-import { defineEnvelopeText } from "./define-handoff.js";
+import { defineEnvelopeText } from "./define-envelope.js";
 import { PlanProposalSchema, PlanStepNameSchema, type PlanProposal } from "./types/plan-review.js";
 
 function objectiveFor(define: DefineHandoffV1, intent: string): string {

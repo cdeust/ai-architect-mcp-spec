@@ -87,4 +87,17 @@ export declare function selfMeasuredChars(zeroChars: number): number;
  *                An offset past the end of the batch is an error.
  */
 export declare function pageActionResponse(runId: string, action: unknown, offset: number, budgetChars?: number): ActionPage | ActionPageError;
+/**
+ * precondition:  `build(n)` is the page holding the next `n` units (whole
+ *                invocations here, whole Plan review replies in
+ *                plan-review-page.ts), for 1 <= n <= remaining, and its size
+ *                grows with `n`.
+ * postcondition: the page for the largest `n` that fits the budget, or the
+ *                page for `n = 1` when none does.
+ */
+export declare function largestFittingPage<Page extends {
+    readonly __page: {
+        readonly final_chars: number;
+    };
+}>(build: (count: number) => Page, remaining: number, budgetChars: number): Page;
 //# sourceMappingURL=page-action-response.d.ts.map

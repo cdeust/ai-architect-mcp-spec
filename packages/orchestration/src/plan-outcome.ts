@@ -4,14 +4,56 @@
  * on the outcome alone, not on the review's dispatch.
  */
 import type { DoneOutcome } from "./types/actions.js";
+import type { PlanProposal } from "./types/plan-review.js";
 import type { PipelineState } from "./types/state.js";
 
-/** One reason per review error or per finding of a verdict that is not clear; none otherwise. */
+/**
+ * Text written by a model (the drafter's proposal, the reviewer's findings)
+ * on one line, its HTML inert: every run of whitespace, line breaks and
+ * Unicode line separators included, becomes one space, then `&` becomes
+ * `&amp;` and `<` becomes `&lt;`. The report and the outcome render it
+ * inline in markdown, so a line break in it could otherwise forge a line of
+ * their own (the line that says the proposal is clear, a heading), and an
+ * inline tag (`<h2>`, `<br>`) a block of its own. `&` first, so an entity
+ * the model wrote (`&lt;h2>`) shows as written and is not read as a tag. The
+ * plan_review page serves the text as the model wrote it.
+ */
+export function oneLine(text: string): string {
+  return text.replace(/\s+/g, " ").trim().replace(/&/g, "&amp;").replace(/</g, "&lt;");
+}
+
+/**
+ * One reason per review error or per finding of a verdict that is not clear,
+ * then why a later revision was refused, if one was; none otherwise.
+ */
 export function planReviewReasons(planning: PipelineState["planning"]): readonly string[] {
   if (!planning) return [];
-  if (planning.error) return [planning.error];
+  if (planning.error) return [oneLine(planning.error)];
   const verdict = planning.verdict;
-  return verdict?.findings.map(({ acceptance_id, detail }) => `plan_review: ${verdict.status} ${acceptance_id}: ${detail}`) ?? [];
+  const refused = planning.revision_refused;
+  return [
+    ...verdict?.findings.map(({ acceptance_id, detail }) =>
+      `plan_review: ${verdict.status} ${oneLine(acceptance_id)}: ${oneLine(detail)}`) ?? [],
+    ...refused ? [`${oneLine(refused.error)} (revision ${refused.revision} refused; the verdict of revision ${refused.revision - 1} stands)`] : [],
+  ];
+}
+
+/** A proposal on one line (oneLine): its step, objective, verification and the acceptance criteria it covers. */
+export function describePlanProposal({ step, objective, verification, acceptance_ids }: PlanProposal): string {
+  return oneLine(`${step}: ${objective} (verification: ${verification}; acceptance: ${acceptance_ids.join(", ") || "none"})`);
+}
+
+/**
+ * The attempts the reviewer sent back before the saved verdict, oldest first:
+ * for each, the proposal sent back, then one line per finding; none without a
+ * revision.
+ */
+export function planRevisionHistory(planning: PipelineState["planning"]): readonly string[] {
+  return (planning?.revisions ?? []).flatMap(({ proposal, verdict }, revision) => [
+    `revision ${revision} proposed ${describePlanProposal(proposal)}`,
+    ...verdict.findings.map(({ acceptance_id, detail }) =>
+      `revision ${revision}: ${verdict.status} ${oneLine(acceptance_id)}: ${oneLine(detail)}`),
+  ]);
 }
 
 /**

@@ -57,8 +57,17 @@ function snippet(
 ): string {
   const lines = content.split(/\r?\n/);
   const idx = lines.findIndex((l) => l.trim() === line.trim());
-  if (idx === -1) return line;
+  return idx === -1 ? line : snippetAt(lines, idx, before, after, boundaryRe);
+}
 
+/** snippet's window around the line at `idx` of `lines` (the same bounds, the same boundaries). */
+function snippetAt(
+  lines: readonly string[],
+  idx: number,
+  before: number,
+  after: number,
+  boundaryRe?: RegExp,
+): string {
   // `boundaryRe` may carry the /g flag (e.g. SP_TOTAL_RE, matched elsewhere
   // via matchAll): reset lastIndex before each probe so a global regex's
   // internal search cursor from a previous line can't suppress a match on
@@ -264,22 +273,132 @@ const extractDataModel: Extractor = ({ content, section_type }) => {
 
 // ─── Tests ──────────────────────────────────────────────────────────────────
 
-const TEST_FN_RE = /(?:func|def|fn|it|test)\s+(test_?\w+|\w*Test\w*)\s*\(/gi;
+/**
+ * A function declaration: `func`, `def`, `fn` or `function`, then its name and
+ * `(`. The keywords are those of Go and Swift, Python, Rust and JavaScript, so
+ * they are matched with their case (`DEF` declares nothing). The name is
+ * captured whole and judged by `isTestName`, so the pattern reads each name
+ * once (linear); `\w*Test\w*` inside the pattern backtracked over a long name
+ * holding `Test` with no `(` after it. `it` and `test` are not keywords: they
+ * are words of prose ("it tests (1) login") and JavaScript calls
+ * (`it("…", …)`), which declare no function.
+ */
+const FUNCTION_DECLARATION_RE = /\b(?:func|def|fn|function)\s+(\w+)\s*\(/g;
 
-const extractTests: Extractor = ({ content, section_type }) => {
-  const claims: Claim[] = [];
-  let counter = 0;
-  for (const m of content.matchAll(TEST_FN_RE)) {
-    counter += 1;
-    claims.push({
-      claim_id: `TEST-${counter.toString().padStart(3, "0")}-${m[1].slice(0, 32)}`,
-      claim_type: "test_coverage",
-      text: `Test function: ${m[1]}`,
-      evidence: snippet(content, m[0], 2, 4),
-      source_section: section_type,
-    });
+/** A class of the ASCII characters `\w` reads in a name, by char code; NaN (past the end of a name) is in none. */
+type CharClass = (code: number) => boolean;
+const isUpper: CharClass = (code) => code >= 65 && code <= 90;
+const isLower: CharClass = (code) => code >= 97 && code <= 122;
+const isDigit: CharClass = (code) => code >= 48 && code <= 57;
+const WORD_CLASSES: readonly CharClass[] = [isUpper, isLower, isDigit];
+
+/** The class of `name[i]`; undefined for any other character and past the end of `name`. */
+function charClass(name: string, i: number): CharClass | undefined {
+  const code = name.charCodeAt(i);
+  return WORD_CLASSES.find((inClass) => inClass(code));
+}
+
+/**
+ * The end of the run of `inClass` that starts at `i`. No class holds NaN,
+ * which charCodeAt reads past the end of `name`, so the run stops at the end
+ * of `name` at the latest.
+ */
+function runEnd(name: string, i: number, inClass: CharClass): number {
+  let end = i;
+  while (inClass(name.charCodeAt(end))) end += 1;
+  return end;
+}
+
+/**
+ * The words of an identifier: its parts between `_`, each cut where its case
+ * or a digit starts a word (`myTestHelper` → my, Test, Helper; `XCTest2` →
+ * XC, Test, 2; `TEST_LOGIN` → TEST, LOGIN). A run of capitals followed by a
+ * lower-case letter gives its last capital to the next word (`XCTest`). One
+ * left-to-right pass, no regular expression: a name is model text of any
+ * length, and the pattern this replaces (`[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+`,
+ * the same words) was flagged by CodeQL js/polynomial-redos (#596) though
+ * measured linear in V8; the scan is linear by construction, whatever the
+ * engine. Each pass moves i forward and runEnd stops at the end of `name`,
+ * so i reaches name.length exactly and never passes it.
+ */
+export function identifierWords(name: string): string[] {
+  const words: string[] = [];
+  let i = 0;
+  while (i !== name.length) {
+    const start = i;
+    const inClass = charClass(name, i);
+    if (!inClass) {
+      i += 1;
+      continue;
+    }
+    i = runEnd(name, i, inClass);
+    if (inClass === isUpper && isLower(name.charCodeAt(i))) {
+      i = i - start > 1 ? i - 1 : runEnd(name, i, isLower);
+    }
+    words.push(name.slice(start, i));
   }
-  return claims;
+  return words;
+}
+
+/** The words that name a test: `test` or `tests`, all lower case, capitalized or all upper case (`TESTS`, not `TESTs`). */
+const TEST_WORDS: ReadonlySet<string> = new Set(["test", "tests", "Test", "Tests", "TEST", "TESTS"]);
+
+/**
+ * A test's name: one of its words (identifierWords) is `test`, in any of
+ * the three cases TEST_WORDS names, or `tests`: `test`, `test_login`,
+ * `testRefresh`, `TestLogin`, `myTestHelper`, `login_test`, `TEST_LOGIN`,
+ * `TESTS_LOGIN`, `loginTESTS`, `test1`. A word that only holds the letters is not one: `latest`,
+ * `attestation`, `contestWinner`, `protest`, `testimonial`, `testing`.
+ */
+function isTestName(name: string): boolean {
+  return identifierWords(name).some((word) => TEST_WORDS.has(word));
+}
+
+/** A test function declared in `text`: its name, the declaration text and its offset. */
+export interface TestFunctionMatch {
+  readonly name: string;
+  readonly text: string;
+  readonly index: number;
+}
+
+/** The test function declarations of `text`, in order (claim-spans.ts reads the same ones, so the IDs agree). */
+export function testFunctionMatches(text: string): TestFunctionMatch[] {
+  const found: TestFunctionMatch[] = [];
+  for (const m of text.matchAll(FUNCTION_DECLARATION_RE)) {
+    if (isTestName(m[1])) found.push({ name: m[1], text: m[0], index: m.index! });
+  }
+  return found;
+}
+
+/** The ID of the test claim at `index` (0-based) of a section, named `name`. */
+export function testClaimId(index: number, name: string): string {
+  return `TEST-${(index + 1).toString().padStart(3, "0")}-${name.slice(0, 32)}`;
+}
+
+/**
+ * One claim per test declaration, its evidence as snippet(content, text, 2, 4)
+ * gives it: the lines are split, and each first line indexed by its trimmed
+ * text, once per section rather than once per declaration, so a section of n
+ * declarations is read in linear time. A declaration's text starts at its
+ * keyword and ends at its `(`, so it is already trimmed.
+ */
+const extractTests: Extractor = ({ content, section_type }) => {
+  const lines = content.split(/\r?\n/);
+  const firstLine = new Map<string, number>();
+  lines.forEach((line, index) => {
+    const key = line.trim();
+    if (!firstLine.has(key)) firstLine.set(key, index);
+  });
+  return testFunctionMatches(content).map(({ name, text }, index) => {
+    const idx = firstLine.get(text);
+    return {
+      claim_id: testClaimId(index, name),
+      claim_type: "test_coverage",
+      text: `Test function: ${name}`,
+      evidence: idx === undefined ? text : snippetAt(lines, idx, 2, 4),
+      source_section: section_type,
+    };
+  });
 };
 
 // ─── Risks ──────────────────────────────────────────────────────────────────
@@ -377,7 +496,6 @@ export {
   ARCH_PATTERNS,
   SECURITY_KEYWORDS,
   DDL_RE,
-  TEST_FN_RE,
   RISK_LINE_RE,
   SP_TOTAL_RE,
 };

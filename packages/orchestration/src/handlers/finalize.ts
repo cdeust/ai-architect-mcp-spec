@@ -31,6 +31,7 @@
  */
 
 import { withPlanReview } from "../plan-outcome.js";
+import { readPlanReviewRecord } from "../define-handoff.js";
 import { appendError, type PipelineState } from "../types/state.js";
 import type { HandlerAction, NextAction } from "../types/actions.js";
 import type { StepHandler } from "../runner.js";
@@ -180,7 +181,7 @@ function completionSummary(state: PipelineState, pending: PendingCompletion): st
 }
 
 function doneAction(state: PipelineState, pending: PendingCompletion): NextAction {
-  const outcome = withPlanReview(pending.outcome, state.planning);
+  const outcome = withPlanReview(pending.outcome, readPlanReviewRecord(state));
   return {
     kind: "done",
     summary: completionSummary(state, pending),

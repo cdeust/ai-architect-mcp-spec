@@ -52393,6 +52393,10 @@ var PipelineStepSchema = external_exports.enum([
 
 // packages/orchestration/dist/types/state/bounded-io.js
 var MAX_RESPONSE_CHARS = 1e5;
+var MODEL_ACTION_MAX_CHARS = MAX_RESPONSE_CHARS / 2;
+var MODEL_REPLY_MAX_CHARS = MAX_RESPONSE_CHARS / 2;
+var fitsModelAction = (json2) => json2.length <= MODEL_ACTION_MAX_CHARS;
+var fitsModelReplyText = (raw_text) => raw_text.length <= MODEL_REPLY_MAX_CHARS;
 var CLARIFICATION_TURN_CHARS = 1e3;
 var MAX_CLARIFICATION_TURNS = Math.floor(MAX_RESPONSE_CHARS / 2 / CLARIFICATION_TURN_CHARS);
 var ERROR_MESSAGE_CHARS = 500;
@@ -53518,6 +53522,16 @@ var DefineRevisionStateFields = {
 };
 
 // packages/orchestration/dist/types/plan-review.js
+var fitsPlanReply = (value) => JSON.stringify(value).length <= MODEL_REPLY_MAX_CHARS;
+var PLAN_DRAFT_REFUSED = "plan_review: the draft did not provide a complete proposal from the configured model";
+var PLAN_REVIEW_REFUSED = "plan_review: valid independent review evidence is required for the drafted plan";
+var PLAN_ACTION_TOO_LARGE = "plan_review: complete evidence exceeds the model action budget";
+var PLAN_RECORD_UNBOUND = "plan_review: the saved review record is not bound to the receipts of this run";
+var PLAN_REVIEW_REQUIRED = "The requested plan lacks a current independent clear review.";
+var PLAN_REVIEW_STALE = "The saved review does not cover the current plan.";
+var RevisionError = external_exports.enum([PLAN_DRAFT_REFUSED, PLAN_REVIEW_REFUSED, PLAN_ACTION_TOO_LARGE]);
+var PlanError = external_exports.enum([...RevisionError.options, PLAN_RECORD_UNBOUND, PLAN_REVIEW_REQUIRED, PLAN_REVIEW_STALE]);
+var Digest2 = external_exports.string().regex(/^[a-f0-9]{64}$/);
 var Provider = external_exports.enum(["anthropic", "openai", "google"]);
 var PlanModelSchema = external_exports.strictObject({
   provider: Provider,
@@ -53527,7 +53541,10 @@ var SESSION_ID_MAX = 128;
 var PlanReceiptSchema = PlanModelSchema.extend({
   session_id: external_exports.string().regex(new RegExp(`^[\\x21-\\x7e]{1,${SESSION_ID_MAX}}$`))
 });
-var PlanLedgerEntrySchema = PlanReceiptSchema.extend({ invocation_id: external_exports.string().min(1) });
+var PlanLedgerEntrySchema = PlanReceiptSchema.extend({
+  invocation_id: external_exports.string().min(1),
+  reply_sha256: Digest2.optional()
+});
 function matchesPlanModel(receipt, route) {
   return receipt.provider === route.provider && receipt.model === route.model;
 }
@@ -53541,6 +53558,7 @@ var PlanProposalSchema = external_exports.strictObject({
   verification: external_exports.string(),
   acceptance_ids: external_exports.array(external_exports.string())
 });
+var ModelPlanProposalSchema = PlanProposalSchema.refine(fitsPlanReply);
 var PlanningRequestSchema = external_exports.strictObject({
   step: PlanStepNameSchema,
   drafter: PlanModelSchema,
@@ -53557,24 +53575,31 @@ var PlanningRequestSchema = external_exports.strictObject({
    */
   verdict_cap: external_exports.number().int().positive().safe()
 }).refine(({ drafter, reviewer, panel_reviewer }) => drafter.model !== reviewer.model && (!panel_reviewer || panel_reviewer.model !== drafter.model && panel_reviewer.model !== reviewer.model));
-var Digest2 = external_exports.string().regex(/^[a-f0-9]{64}$/);
 var PlanRevisionSchema = external_exports.strictObject({
   run_id: external_exports.string(),
   plan_sha256: Digest2,
   acceptance_id: external_exports.string(),
   clarification: external_exports.string().trim().min(1)
 });
-var ReviewFinding = external_exports.strictObject({ acceptance_id: external_exports.string(), detail: external_exports.string().trim().min(1) });
+var ReviewFinding = external_exports.strictObject({
+  acceptance_id: external_exports.string(),
+  detail: external_exports.string().refine((detail) => detail.trim().length > 0)
+});
 var PlanVerdictSchema = external_exports.strictObject({
   plan_sha256: Digest2,
   status: external_exports.enum(["clear", "needs_attention", "blocked"]),
   findings: external_exports.array(ReviewFinding)
-}).refine(({ status, findings }) => status === "clear" ? findings.length === 0 : findings.length > 0).refine(({ findings }) => new Set(findings.map(({ acceptance_id }) => acceptance_id)).size === findings.length);
+}).refine(({ status, findings }) => status === "clear" ? findings.length === 0 : findings.length > 0).refine(({ findings }) => new Set(findings.map(({ acceptance_id }) => acceptance_id)).size === findings.length).refine(fitsPlanReply);
 var PlanRevisionContextSchema = external_exports.strictObject({
   acceptance: external_exports.strictObject({ id: external_exports.string(), text: external_exports.string(), requirement_ids: external_exports.array(external_exports.string()) }),
   question: external_exports.string(),
-  parent_proposal: PlanProposalSchema
-});
+  parent_proposal: ModelPlanProposalSchema
+}).refine(({ acceptance, question }) => fitsPlanReply({ acceptance_id: acceptance.id, detail: question }));
+var MAX_PLAN_REVISIONS = 2;
+var PlanAttemptSchema = external_exports.strictObject({
+  proposal: ModelPlanProposalSchema,
+  verdict: PlanVerdictSchema
+}).refine(({ verdict }) => verdict.status === "needs_attention");
 var PlanningStateFields = {
   planning_request: PlanningRequestSchema.optional(),
   plan_revision: PlanRevisionSchema.optional(),
@@ -53588,10 +53613,27 @@ var PlanningStateFields = {
   model_receipts: external_exports.array(PlanLedgerEntrySchema).optional(),
   planning: external_exports.strictObject({
     input_sha256: Digest2,
-    proposal: PlanProposalSchema.optional(),
+    /**
+     * The attempts the reviewer sent back, oldest first: the current revision
+     * is their count, and the last one is the redraft's prior_review.
+     */
+    revisions: external_exports.array(PlanAttemptSchema).max(MAX_PLAN_REVISIONS).optional(),
+    /**
+     * Why a revision was refused after an earlier attempt was reviewed: the
+     * saved verdict is then that earlier attempt's, open to clarification.
+     * When the refused revision had a valid drafted proposal (its review was
+     * refused, or did not fit the action budget), that proposal is kept: it
+     * is a reply the drafter gave, and plan_review serves every reply kept.
+     */
+    revision_refused: external_exports.strictObject({
+      revision: external_exports.number().int().positive().max(MAX_PLAN_REVISIONS),
+      error: RevisionError,
+      proposal: ModelPlanProposalSchema.optional()
+    }).optional(),
+    proposal: ModelPlanProposalSchema.optional(),
     verdict: PlanVerdictSchema.optional(),
-    error: external_exports.string().optional()
-  }).optional()
+    error: PlanError.optional()
+  }).refine(({ revisions, revision_refused, verdict, error: error62 }) => !revision_refused || verdict?.status === "needs_attention" && error62 === void 0 && revision_refused.revision === (revisions?.length ?? 0) + 1).optional()
 };
 
 // packages/orchestration/dist/types/actions.js
@@ -54607,10 +54649,10 @@ function findDefineDecisionConflicts(state, sections) {
 }
 
 // packages/orchestration/dist/semantic-review.js
-import { createHash } from "node:crypto";
+import { createHash as createHash2 } from "node:crypto";
 
 // packages/orchestration/dist/plan-routing.js
-import { isDeepStrictEqual } from "node:util";
+import { createHash } from "node:crypto";
 var LedgerSchema = external_exports.array(PlanLedgerEntrySchema);
 function observedReceipts(state) {
   const parsed = LedgerSchema.safeParse(state.model_receipts);
@@ -54629,11 +54671,82 @@ function soleReceipt(state, invocation_id, route) {
   const entries = entriesOf(state, invocation_id);
   return entries.length === 1 ? onRoute(entries[0], route) : void 0;
 }
-function withReceipts(state, receipts) {
+function isContainer(value) {
+  return value !== null && typeof value === "object";
+}
+function containerParts(container) {
+  if (Array.isArray(container)) {
+    return Array.from(container, (element, i2) => [i2 > 0 ? "," : "", isContainer(element) ? element : JSON.stringify(element) ?? ""]).flat();
+  }
+  const record2 = container;
+  return Object.keys(record2).sort().flatMap((key, i2) => {
+    const member = record2[key];
+    return [`${i2 > 0 ? "," : ""}${JSON.stringify(key)}:`, isContainer(member) ? member : `${JSON.stringify(member)}`];
+  });
+}
+var Closing = class {
+  container;
+  bracket;
+  constructor(container, bracket) {
+    this.container = container;
+    this.bracket = bracket;
+  }
+};
+function canonicalJson(value) {
+  if (!isContainer(value))
+    return JSON.stringify(value);
+  let text2 = "";
+  const open2 = /* @__PURE__ */ new Set();
+  const pending = [value];
+  while (pending.length > 0) {
+    const item = pending.pop();
+    if (typeof item === "string") {
+      text2 += item;
+      continue;
+    }
+    if (item instanceof Closing) {
+      text2 += item.bracket;
+      open2.delete(item.container);
+      continue;
+    }
+    const container = item;
+    if (open2.has(container))
+      throw new TypeError("A cyclic value has no canonical JSON form");
+    open2.add(container);
+    const parts = containerParts(container);
+    pending.push(new Closing(container, Array.isArray(container) ? "]" : "}"));
+    for (let i2 = parts.length - 1; i2 >= 0; i2 -= 1)
+      pending.push(parts[i2]);
+    text2 += Array.isArray(container) ? "[" : "{";
+  }
+  return text2;
+}
+function replyDigest(value) {
+  return createHash("sha256").update(canonicalJson(value)).digest("hex");
+}
+function rawReplyDigest(raw_text) {
+  let value;
+  try {
+    value = JSON.parse(raw_text);
+  } catch {
+    return void 0;
+  }
+  return replyDigest(value);
+}
+function boundReply(state, invocation_id, route, value) {
+  const entries = entriesOf(state, invocation_id);
+  return entries.length === 1 && entries[0].reply_sha256 === replyDigest(value) ? onRoute(entries[0], route) : void 0;
+}
+function hasReply(state, invocation_id) {
+  return entriesOf(state, invocation_id).length > 0;
+}
+function withReceipts(state, receipts, result) {
   let ledger = [...observedReceipts(state)];
   for (const [invocation_id, receipt] of receipts) {
-    const entry = { invocation_id, ...receipt };
-    ledger = [...ledger.filter((kept) => !isDeepStrictEqual(kept, entry)), entry];
+    const raw_text = result.responses.find((reply) => reply.invocation_id === invocation_id)?.raw_text;
+    const reply_sha256 = raw_text && fitsModelReplyText(raw_text) && rawReplyDigest(raw_text);
+    const entry = { invocation_id, ...receipt, ...reply_sha256 ? { reply_sha256 } : {} };
+    ledger = [...ledger.filter((kept) => kept.invocation_id !== invocation_id || kept.provider !== receipt.provider || kept.model !== receipt.model || kept.session_id !== receipt.session_id), entry];
   }
   return { ...state, model_receipts: ledger };
 }
@@ -54826,7 +54939,7 @@ function snapshot(state) {
   const plan = state.planning_request;
   const planModels = plan && { drafter: plan.drafter, reviewer: plan.reviewer };
   const serialized = JSON.stringify({ run_id: state.run_id, review_model: state.semantic_review_model, planModels, sources });
-  const digest = createHash("sha256").update(serialized).digest("hex");
+  const digest = createHash2("sha256").update(serialized).digest("hex");
   const planned = prdSections(state.sections);
   const types = new Set(planned.map((section) => section.section_type));
   const complete = types.has("requirements") && types.has("acceptance_criteria") && planned.every((s) => s.status === "passed" && Boolean(s.content?.trim()) && (!plan || latestReceipt(state, SECTION_GENERATE_INV_PREFIX + s.section_type, plan.drafter) !== void 0));
@@ -54883,7 +54996,7 @@ function supportsNormativePair(citations) {
   return anchor2.source.kind !== "clarification_question" && anchor2.quote !== counterpart.quote && isNormativeDefineQuote({ type: kind, content: text2 }, counterpart.quote);
 }
 function parseAxes(raw, sources) {
-  if (!raw || raw.length > MAX_RESPONSE_CHARS / 2)
+  if (!raw || !fitsModelReplyText(raw))
     return void 0;
   let data;
   try {
@@ -54918,7 +55031,7 @@ function reviewSemanticCoverage(state, result, receipts) {
   if (state.semantic_review?.digest === current.digest)
     return { state };
   const prompt = REVIEW_INSTRUCTIONS + "\n\n" + current.serialized;
-  if (JSON.stringify(prompt).length > MAX_RESPONSE_CHARS / 2) {
+  if (!fitsModelAction(JSON.stringify(prompt))) {
     return { state: { ...state, semantic_review: { digest: current.digest } } };
   }
   const action = semanticAction(state, current.digest, prompt);
@@ -56429,25 +56542,41 @@ function revisionViolations(state, section, draft) {
 }
 
 // packages/orchestration/dist/review-dispatch.js
-import { isDeepStrictEqual as isDeepStrictEqual2 } from "node:util";
+import { isDeepStrictEqual } from "node:util";
 function persistedReview(dispatched, current) {
   if (dispatched?.kind !== "spawn_subagents" || dispatched.batch_id !== current.batch_id || dispatched.purpose !== current.purpose || dispatched.invocations.length !== 1)
     return void 0;
   const sent = dispatched.invocations[0];
   const expected = current.invocations[0];
-  if (sent.invocation_id !== expected.invocation_id || sent.model !== expected.model || !isDeepStrictEqual2(sent.model_route, expected.model_route))
+  if (sent.invocation_id !== expected.invocation_id || sent.model !== expected.model || !isDeepStrictEqual(sent.model_route, expected.model_route))
     return void 0;
   return dispatched;
 }
 
 // packages/orchestration/dist/plan-outcome.js
+function oneLine(text2) {
+  return text2.replace(/\s+/g, " ").trim().replace(/&/g, "&amp;").replace(/</g, "&lt;");
+}
 function planReviewReasons(planning) {
   if (!planning)
     return [];
   if (planning.error)
-    return [planning.error];
+    return [oneLine(planning.error)];
   const verdict = planning.verdict;
-  return verdict?.findings.map(({ acceptance_id, detail }) => `plan_review: ${verdict.status} ${acceptance_id}: ${detail}`) ?? [];
+  const refused = planning.revision_refused;
+  return [
+    ...verdict?.findings.map(({ acceptance_id, detail }) => `plan_review: ${verdict.status} ${oneLine(acceptance_id)}: ${oneLine(detail)}`) ?? [],
+    ...refused ? [`${oneLine(refused.error)} (revision ${refused.revision} refused; the verdict of revision ${refused.revision - 1} stands)`] : []
+  ];
+}
+function describePlanProposal({ step: step2, objective, verification, acceptance_ids }) {
+  return oneLine(`${step2}: ${objective} (verification: ${verification}; acceptance: ${acceptance_ids.join(", ") || "none"})`);
+}
+function planRevisionHistory(planning) {
+  return (planning?.revisions ?? []).flatMap(({ proposal, verdict }, revision) => [
+    `revision ${revision} proposed ${describePlanProposal(proposal)}`,
+    ...verdict.findings.map(({ acceptance_id, detail }) => `revision ${revision}: ${verdict.status} ${oneLine(acceptance_id)}: ${oneLine(detail)}`)
+  ]);
 }
 function withPlanReview(define2, planning) {
   const reasons = planReviewReasons(planning);
@@ -56455,116 +56584,11 @@ function withPlanReview(define2, planning) {
 }
 
 // packages/orchestration/dist/verified-plan.js
-import { createHash as createHash2 } from "node:crypto";
+import { createHash as createHash3 } from "node:crypto";
 
-// packages/orchestration/dist/define-handoff.js
-import { isDeepStrictEqual as isDeepStrictEqual3 } from "node:util";
-function refusal(code2, message) {
-  return { error: { code: code2, message } };
-}
+// packages/orchestration/dist/define-envelope.js
 function defineEnvelopeText(handoff2) {
   return JSON.stringify({ handoff: handoff2 });
-}
-function withPassedDefine(state) {
-  const projection = projectVerifiedDefine(state);
-  if ("error" in projection) {
-    const { passed_define: _refused, ...rest } = state;
-    return rest;
-  }
-  return { ...state, passed_define: { handoff: projection.handoff, intent: state.feature_description } };
-}
-function completionAgrees(state, action) {
-  const retained = state.pending_completion;
-  const passed = state.planning_request ? retained?.outcome?.status === "passed" && isDeepStrictEqual3(action.outcome, withPlanReview(retained.outcome, state.planning)) : action.outcome?.status === "passed";
-  return passed && (!retained || isDeepStrictEqual3(action.verification, retained.verification));
-}
-function disagreement() {
-  return refusal("define_not_ready", "The completed verification action and retained evidence disagree.");
-}
-function readPassedDefine(state, passed, action) {
-  if (action?.kind === "done" && !completionAgrees(state, action))
-    return disagreement();
-  const current = projectDefineState(state);
-  if ("error" in current)
-    return current;
-  if (!isDeepStrictEqual3({ handoff: current.handoff, intent: state.feature_description }, passed)) {
-    return refusal("define_not_ready", "The checkpoint no longer projects the Define kept when the run finished.");
-  }
-  return passed;
-}
-function readDefineHandoff(state, action) {
-  if (state.passed_define)
-    return readPassedDefine(state, state.passed_define, action);
-  const automatic = state.semantic_review_requested && state.post_specs?.automatic_define === 1 && state.current_step === "complete" && state.post_specs.decision === "prd_only" && action?.kind === "done";
-  const legacy = state.current_step === "implementation_gate" && action?.kind === "ask_user" && action.question_id === IMPLEMENTATION_GATE_QUESTION_ID && (!state.post_specs || state.post_specs.decision === "pending");
-  if (!automatic && !legacy) {
-    const reason = state.current_step === "complete" ? projectDefineState(state) : void 0;
-    if (reason && "error" in reason)
-      return reason;
-    return refusal("define_not_pending", "Define requires a pending implementation decision or a Define kept when the run finished.");
-  }
-  const projection = projectVerifiedDefine(state);
-  if ("error" in projection)
-    return projection;
-  if (automatic && !completionAgrees(state, action))
-    return disagreement();
-  if (legacy && !permitsDefineHandoff(action)) {
-    return refusal("define_not_ready", "The pending question does not permit a verified planning handoff.");
-  }
-  return { handoff: projection.handoff, intent: state.feature_description };
-}
-function projectJudgedDefine(state) {
-  const document = projectDefineState(state);
-  if ("error" in document)
-    return document;
-  const completion = state.pending_completion;
-  const verification = completion?.verification;
-  const judged = new Set(verification?.judge_verdicts?.map(({ claim_id }) => claim_id));
-  if (completion?.outcome?.status !== "passed" || !verification || judged.size === 0 || judged.size !== verification.claims_evaluated || prdSections(state.sections).some((section) => section.status !== "passed")) {
-    return refusal("define_not_ready", "Define requires passed PRD sections, a passed self-check and detailed verification evidence.");
-  }
-  return document;
-}
-function projectVerifiedDefine(state) {
-  const document = projectJudgedDefine(state);
-  if ("error" in document)
-    return document;
-  const policy = evaluatePolicy(state.pending_completion.verification, resolveVerificationPolicy(state.verification_policy));
-  if (policy.status !== "pass") {
-    return refusal("define_not_ready", "The current verification policy requires attention.");
-  }
-  if (state.post_specs?.legacy_define_refusal) {
-    return refusal("define_not_ready", "The pending question does not permit a verified planning handoff.");
-  }
-  return document;
-}
-function projectDefineState(state) {
-  const jira = state.jira_result;
-  const sections = documentSections(state.sections);
-  const parsed = DefineHandoffV1Schema.safeParse({
-    version: 1,
-    run_id: state.run_id,
-    ...projectDefineDocument(sections),
-    ...jira?.status === "passed" && { tickets: toHandoffTickets(jira.tickets) }
-  });
-  if (!parsed.success) {
-    return refusal("define_document_invalid", external_exports.prettifyError(parsed.error));
-  }
-  const failure2 = validateDocument(sections).violations.find(isBlockingViolation);
-  if (failure2) {
-    return refusal("define_document_invalid", `${failure2.rule}: ${failure2.message}`);
-  }
-  const dispute = findDefineDecisionConflicts(state, sections)[0];
-  if (dispute) {
-    return refusal("define_document_invalid", `sourced_publication_policy: ${dispute}`);
-  }
-  const ticketRefusal = jiraTicketsRefusal(state);
-  if (ticketRefusal)
-    return refusal("define_not_ready", ticketRefusal);
-  const semanticFinding = semanticReviewFindings(state)[0];
-  if (semanticFinding)
-    return refusal("define_not_ready", semanticFinding.message);
-  return { handoff: parsed.data };
 }
 
 // packages/orchestration/dist/verified-plan.js
@@ -56585,7 +56609,7 @@ function verifyPlanProposal(define2, intent, value) {
   return proposal;
 }
 function fileSha256(text2) {
-  return createHash2("sha256").update(text2 + "\n").digest("hex");
+  return createHash3("sha256").update(text2 + "\n").digest("hex");
 }
 function buildVerifiedPlan(define2, intent, step2) {
   const name323 = PlanStepNameSchema.safeParse(step2);
@@ -56614,17 +56638,18 @@ function bindPlanProposal(define2, proposal) {
 }
 
 // packages/orchestration/dist/reviewed-plan.js
-var ACTION_BUDGET_CHARS = MAX_RESPONSE_CHARS / 2;
-var DRAFT_INSTRUCTION = "Write a planning proposal. Return only JSON with step, objective, verification and acceptance_ids. Include each Define acceptance ID exactly once.";
-var REVIEW_INSTRUCTION = "Compare the exact proposed plan with Define. Return only JSON with plan_sha256, status (clear, needs_attention or blocked) and findings. Each finding contains acceptance_id and a specific detail or clarification. Clear requires no findings.";
-var PLAN_DRAFT_REFUSED = "plan_review: the draft did not provide a complete proposal from the configured model";
-var PLAN_REVIEW_REFUSED = "plan_review: valid independent review evidence is required for the drafted plan";
-var PLAN_ACTION_TOO_LARGE = "plan_review: complete evidence exceeds the model action budget";
-function draftId(input_sha256) {
-  return `spec_plan_draft_${input_sha256}`;
+var DRAFT_INSTRUCTION = "Write a planning proposal. Return only JSON with step, objective, verification and acceptance_ids. Include each Define acceptance ID exactly once, and state an explicit, concrete check in verification for every acceptance criterion in define.acceptance without summarizing or omitting any. When prior_review is present, address every finding from prior_review.verdict.findings while keeping all acceptance criteria covered. A finding that only the operator can answer stays open: do not answer it by an assumption that define, intent or clarification does not state.";
+var REVIEW_INSTRUCTION = "Compare the exact proposed plan with Define. Return only JSON with plan_sha256, status (clear, needs_attention or blocked) and findings. Each finding contains acceptance_id and a specific detail or clarification. Clear requires no findings. When prior_review is present, a finding of prior_review.verdict that the plan answers by an assumption that define, intent or clarification does not state stays a finding, and the status is then needs_attention.";
+function revisionKey(sentBack) {
+  const prior = sentBack.at(-1);
+  return prior && { revision: sentBack.length, prior_review_sha256: fileSha256(JSON.stringify(prior)) };
 }
-function reviewId(input_sha256, plan_sha256) {
-  return `spec_plan_review_${fileSha256(JSON.stringify({ input_sha256, plan_sha256 }))}`;
+function draftId(input_sha256, sentBack) {
+  const key = revisionKey(sentBack);
+  return key ? `spec_plan_draft_${fileSha256(JSON.stringify({ input_sha256, ...key }))}` : `spec_plan_draft_${input_sha256}`;
+}
+function reviewId(input_sha256, plan_sha256, sentBack) {
+  return `spec_plan_review_${fileSha256(JSON.stringify({ input_sha256, plan_sha256, ...revisionKey(sentBack) }))}`;
 }
 var DRAFT = { purpose: "draft", instruction: DRAFT_INSTRUCTION, description: "Draft the implementation plan" };
 var REVIEW = { purpose: "judge", instruction: REVIEW_INSTRUCTION, description: "Review the drafted implementation plan" };
@@ -56644,13 +56669,13 @@ function planAction(phase, id, model, data) {
   };
 }
 function parseReply(result, action, expected, receipts) {
-  if (result.responses.length !== 1)
+  const [reply, ...others] = result.responses;
+  if (reply === void 0 || others.length > 0)
     return void 0;
-  const reply = result.responses[0];
   const receipt = receipts?.get(reply.invocation_id);
   if (receipt === void 0 || !matchesPlanModel(receipt, expected))
     return void 0;
-  if (reply.invocation_id !== action.batch_id || reply.error !== void 0 || !reply.raw_text || reply.raw_text.length > ACTION_BUDGET_CHARS)
+  if (reply.invocation_id !== action.batch_id || reply.error !== void 0 || !reply.raw_text || !fitsModelReplyText(reply.raw_text))
     return void 0;
   let value;
   try {
@@ -56660,7 +56685,7 @@ function parseReply(result, action, expected, receipts) {
   return { value, receipt };
 }
 function coveredProposal(define2, step2, value) {
-  const parsed = PlanProposalSchema.safeParse(value);
+  const parsed = ModelPlanProposalSchema.safeParse(value);
   if (!parsed.success)
     return void 0;
   const proposal = parsed.data;
@@ -56668,6 +56693,13 @@ function coveredProposal(define2, step2, value) {
   if (proposal.step !== step2 || !proposal.objective.trim() || !proposal.verification.trim() || ids.size !== proposal.acceptance_ids.length || ids.size !== define2.acceptance.length || define2.acceptance.some(({ id }) => !ids.has(id)))
     return void 0;
   return proposal;
+}
+function isCovered(define2, step2, proposal) {
+  const covered = coveredProposal(define2, step2, proposal);
+  return covered !== void 0 && JSON.stringify(covered) === JSON.stringify(proposal);
+}
+function isDrafted(state, define2, request, input_sha256, sentBack, proposal) {
+  return isCovered(define2, request.step, proposal) && boundReply(state, draftId(input_sha256, sentBack), request.drafter, proposal) !== void 0;
 }
 function clarificationForPlan(state) {
   return state.plan_revision && state.plan_revision_context ? {
@@ -56681,6 +56713,13 @@ function renderPlanClarification(state) {
   const clarification = clarificationForPlan(state);
   return clarification ? "\n\nThe prior Plan is context. Apply only operator_answer to its recorded question.\n" + JSON.stringify(clarification) : "";
 }
+function nextPlanAction(state, define2, request, input_sha256, sentBack, proposal) {
+  const prior_review = sentBack.at(-1);
+  const plan = proposal && bindPlanProposal(define2, proposal);
+  const context = { define: define2, intent: state.feature_description, clarification: clarificationForPlan(state) };
+  return plan ? { plan, action: planAction(REVIEW, reviewId(input_sha256, plan.plan_sha256, sentBack), request.reviewer, { ...context, plan, prior_review }) } : { action: planAction(DRAFT, draftId(input_sha256, sentBack), request.drafter, { ...context, step: request.step, prior_review }) };
+}
+var overBudget = (action) => !fitsModelAction(JSON.stringify(action));
 function planningInput(state, define2) {
   return fileSha256(JSON.stringify({
     define: define2,
@@ -56695,12 +56734,22 @@ function store(state, planning) {
 function refuse2(state, prior, error62) {
   return { state: store(state, { ...prior, error: error62 }), reasons: [error62] };
 }
-function settled(state, define2, prior, step2) {
-  const reasons = planReviewReasons(prior);
-  const reviewed = readReviewedPlan(state, define2, step2);
-  if (reasons.length > 0 || !("error" in reviewed))
-    return { state, reasons };
-  return refuse2(state, prior, reviewed.error.message);
+function refuseRevision(state, prior, error62) {
+  const revisions = prior.revisions ?? [];
+  const last = revisions.at(-1);
+  if (!last)
+    return refuse2(state, prior, error62);
+  const earlier = revisions.slice(0, -1);
+  return settled(store(state, {
+    input_sha256: prior.input_sha256,
+    ...earlier.length > 0 ? { revisions: earlier } : {},
+    proposal: last.proposal,
+    verdict: last.verdict,
+    revision_refused: { revision: revisions.length, error: error62, ...prior.proposal ? { proposal: prior.proposal } : {} }
+  }));
+}
+function settled(state) {
+  return { state, reasons: planReviewReasons(state.planning) };
 }
 function reviewPlan(state, define2, result, dispatched, receipts) {
   const request = state.planning_request;
@@ -56708,13 +56757,13 @@ function reviewPlan(state, define2, result, dispatched, receipts) {
     return { state };
   const input_sha256 = planningInput(state, define2);
   const prior = state.planning?.input_sha256 === input_sha256 ? state.planning : { input_sha256 };
+  if (!boundRecord(state, define2, request, prior))
+    return refuse2(state, { input_sha256 }, PLAN_RECORD_UNBOUND);
   if (prior.error !== void 0 || prior.verdict)
-    return settled(state, define2, prior, request.step);
-  const plan = prior.proposal && bindPlanProposal(define2, prior.proposal);
-  const context = { define: define2, intent: state.feature_description, clarification: clarificationForPlan(state) };
-  const action = plan ? planAction(REVIEW, reviewId(input_sha256, plan.plan_sha256), request.reviewer, { ...context, plan }) : planAction(DRAFT, draftId(input_sha256), request.drafter, { ...context, step: request.step });
-  if (JSON.stringify(action).length > ACTION_BUDGET_CHARS)
-    return refuse2(state, prior, PLAN_ACTION_TOO_LARGE);
+    return settled(store(state, prior));
+  const { action, plan } = nextPlanAction(state, define2, request, input_sha256, prior.revisions ?? [], prior.proposal);
+  if (overBudget(action))
+    return refuseRevision(state, prior, PLAN_ACTION_TOO_LARGE);
   const answered = result?.kind === "subagent_batch_result" && result.batch_id === action.batch_id && persistedReview(dispatched, action) !== void 0;
   if (!answered)
     return { state: store(state, prior), action };
@@ -56723,25 +56772,70 @@ function reviewPlan(state, define2, result, dispatched, receipts) {
   const draft = parseReply(result, action, request.drafter, receipts);
   const proposal = draft && coveredProposal(define2, request.step, draft.value);
   if (!proposal)
-    return refuse2(state, prior, PLAN_DRAFT_REFUSED);
+    return refuseRevision(state, prior, PLAN_DRAFT_REFUSED);
   return reviewPlan(store(state, { ...prior, proposal }), define2, void 0, void 0);
 }
 function recordPlanVerdict(state, define2, prior, plan, reply) {
   const parsed = PlanVerdictSchema.safeParse(reply?.value);
-  const drafter = soleReceipt(state, draftId(prior.input_sha256), state.planning_request.drafter);
+  const revisions = prior.revisions ?? [];
+  const revision = revisions.length;
+  const drafter = soleReceipt(state, draftId(prior.input_sha256, revisions), state.planning_request.drafter);
   if (!reply || !parsed.success || parsed.data.plan_sha256 !== plan.plan_sha256 || !drafter || drafter.model === reply.receipt.model || parsed.data.findings.some(({ acceptance_id }) => !define2.acceptance.some(({ id }) => id === acceptance_id))) {
-    return refuse2(state, prior, PLAN_REVIEW_REFUSED);
+    return refuseRevision(state, prior, PLAN_REVIEW_REFUSED);
+  }
+  if (parsed.data.status === "needs_attention" && revision < MAX_PLAN_REVISIONS) {
+    return reviewPlan(store(state, {
+      input_sha256: prior.input_sha256,
+      revisions: [...revisions, { proposal: plan.proposal, verdict: parsed.data }]
+    }), define2, void 0, void 0);
   }
   return reviewPlan(store(state, { ...prior, verdict: parsed.data }), define2, void 0, void 0);
 }
-function ledgerPlanReceipts(state, request, input_sha256, plan_sha256) {
-  const drafter = soleReceipt(state, draftId(input_sha256), request.drafter);
-  const reviewer = soleReceipt(state, reviewId(input_sha256, plan_sha256), request.reviewer);
+function attemptReceipts(state, define2, request, input_sha256, { proposal, verdict }, sentBack) {
+  const drafter = boundReply(state, draftId(input_sha256, sentBack), request.drafter, proposal);
+  const reviewer = boundReply(state, reviewId(input_sha256, bindPlanProposal(define2, proposal).plan_sha256, sentBack), request.reviewer, verdict);
   return drafter && reviewer && drafter.model !== reviewer.model && !sharesSession(observedReceipts(state)) ? { drafter, reviewer } : void 0;
 }
-var REVIEW_REQUIRED = {
-  error: { code: "plan_review_required", message: "The requested plan lacks a current independent clear review." }
-};
+function boundAttempt(state, define2, request, input_sha256, { proposal, verdict }, sentBack) {
+  if (!isCovered(define2, request.step, proposal))
+    return void 0;
+  const attempt = { proposal, verdict };
+  const plan = bindPlanProposal(define2, proposal);
+  if (verdict.plan_sha256 !== plan.plan_sha256 || !verdict.findings.every(({ acceptance_id }) => define2.acceptance.some(({ id }) => id === acceptance_id)))
+    return void 0;
+  const receipts = attemptReceipts(state, define2, request, input_sha256, attempt, sentBack);
+  return receipts && { attempt, plan, receipts };
+}
+function boundRefusal(state, define2, request, input_sha256, { error: error62, proposal }, sentBack) {
+  if (proposal !== void 0 && !isDrafted(state, define2, request, input_sha256, sentBack, proposal))
+    return false;
+  const drafted = proposal;
+  const { action } = nextPlanAction(state, define2, request, input_sha256, sentBack, drafted);
+  if (error62 === PLAN_ACTION_TOO_LARGE)
+    return overBudget(action);
+  return !overBudget(action) && error62 === PLAN_REVIEW_REFUSED === (drafted !== void 0) && hasReply(state, action.batch_id);
+}
+function boundRecord(state, define2, request, prior) {
+  const { input_sha256, proposal, verdict, revision_refused } = prior;
+  const sentBack = prior.revisions ?? [];
+  if (sentBack.length > MAX_PLAN_REVISIONS || !sentBack.every((attempt, revision) => attempt.verdict.status === "needs_attention" && boundAttempt(state, define2, request, input_sha256, attempt, sentBack.slice(0, revision)) !== void 0))
+    return void 0;
+  if (verdict) {
+    if (verdict.status === "needs_attention" && !revision_refused && sentBack.length < MAX_PLAN_REVISIONS)
+      return void 0;
+    const current = boundAttempt(state, define2, request, input_sha256, { proposal, verdict }, sentBack);
+    return current && (!revision_refused || boundRefusal(state, define2, request, input_sha256, revision_refused, [...sentBack, current.attempt])) ? { current } : void 0;
+  }
+  return revision_refused === void 0 && (proposal === void 0 || isDrafted(state, define2, request, input_sha256, sentBack, proposal)) ? {} : void 0;
+}
+function planReviewRecord(state, define2) {
+  const planning = state.planning;
+  const request = state.planning_request;
+  if (!planning || !request)
+    return void 0;
+  return define2 && planning.input_sha256 === planningInput(state, define2) && boundRecord(state, define2, request, planning) ? planning : { input_sha256: planning.input_sha256, error: PLAN_RECORD_UNBOUND };
+}
+var REVIEW_REQUIRED = { error: { code: "plan_review_required", message: PLAN_REVIEW_REQUIRED } };
 function readReviewedPlan(state, define2, step2) {
   const request = state.planning_request;
   const reviewed = state.planning;
@@ -56751,15 +56845,13 @@ function readReviewedPlan(state, define2, step2) {
   if (!verdict.success)
     return REVIEW_REQUIRED;
   const input_sha256 = planningInput(state, define2);
-  const receipts = ledgerPlanReceipts(state, request, input_sha256, verdict.data.plan_sha256);
-  if (request.step !== step2 || reviewed.input_sha256 !== input_sha256 || !receipts || reviewed.error !== void 0 || verdict.data.status !== "clear")
+  if (request.step !== step2 || reviewed.input_sha256 !== input_sha256 || reviewed.error !== void 0 || reviewed.revision_refused !== void 0 || verdict.data.status !== "clear")
     return REVIEW_REQUIRED;
-  const proposal = coveredProposal(define2, step2, reviewed.proposal);
-  const plan = proposal && bindPlanProposal(define2, proposal);
-  if (!plan || verdict.data.plan_sha256 !== plan.plan_sha256) {
-    return { error: { code: "plan_review_stale", message: "The saved review does not cover the current plan." } };
-  }
-  return { reviewed_plan: { ...plan, ...receipts, verdict: verdict.data } };
+  const current = boundRecord(state, define2, request, reviewed)?.current;
+  if (current)
+    return { reviewed_plan: { ...current.plan, ...current.receipts, verdict: verdict.data } };
+  const proposal = reviewed.proposal;
+  return isCovered(define2, request.step, proposal) && verdict.data.plan_sha256 === bindPlanProposal(define2, proposal).plan_sha256 ? REVIEW_REQUIRED : { error: { code: "plan_review_stale", message: PLAN_REVIEW_STALE } };
 }
 function routeOf({ provider, model }) {
   return { provider, model };
@@ -57655,8 +57747,9 @@ var HEADING_RE = /^\s{0,3}#{1,6}\s/;
 function snippet(content, line, before = 2, after = 2, boundaryRe) {
   const lines = content.split(/\r?\n/);
   const idx = lines.findIndex((l) => l.trim() === line.trim());
-  if (idx === -1)
-    return line;
+  return idx === -1 ? line : snippetAt(lines, idx, before, after, boundaryRe);
+}
+function snippetAt(lines, idx, before, after, boundaryRe) {
   const isBoundary = (l) => {
     if (HEADING_RE.test(l))
       return true;
@@ -57837,21 +57930,72 @@ var extractDataModel = ({ content, section_type }) => {
   }
   return claims;
 };
-var TEST_FN_RE = /(?:func|def|fn|it|test)\s+(test_?\w+|\w*Test\w*)\s*\(/gi;
-var extractTests = ({ content, section_type }) => {
-  const claims = [];
-  let counter = 0;
-  for (const m of content.matchAll(TEST_FN_RE)) {
-    counter += 1;
-    claims.push({
-      claim_id: `TEST-${counter.toString().padStart(3, "0")}-${m[1].slice(0, 32)}`,
-      claim_type: "test_coverage",
-      text: `Test function: ${m[1]}`,
-      evidence: snippet(content, m[0], 2, 4),
-      source_section: section_type
-    });
+var FUNCTION_DECLARATION_RE = /\b(?:func|def|fn|function)\s+(\w+)\s*\(/g;
+var isUpper = (code2) => code2 >= 65 && code2 <= 90;
+var isLower = (code2) => code2 >= 97 && code2 <= 122;
+var isDigit = (code2) => code2 >= 48 && code2 <= 57;
+var WORD_CLASSES = [isUpper, isLower, isDigit];
+function charClass(name323, i2) {
+  const code2 = name323.charCodeAt(i2);
+  return WORD_CLASSES.find((inClass) => inClass(code2));
+}
+function runEnd(name323, i2, inClass) {
+  let end = i2;
+  while (inClass(name323.charCodeAt(end)))
+    end += 1;
+  return end;
+}
+function identifierWords(name323) {
+  const words = [];
+  let i2 = 0;
+  while (i2 !== name323.length) {
+    const start = i2;
+    const inClass = charClass(name323, i2);
+    if (!inClass) {
+      i2 += 1;
+      continue;
+    }
+    i2 = runEnd(name323, i2, inClass);
+    if (inClass === isUpper && isLower(name323.charCodeAt(i2))) {
+      i2 = i2 - start > 1 ? i2 - 1 : runEnd(name323, i2, isLower);
+    }
+    words.push(name323.slice(start, i2));
   }
-  return claims;
+  return words;
+}
+var TEST_WORDS = /* @__PURE__ */ new Set(["test", "tests", "Test", "Tests", "TEST", "TESTS"]);
+function isTestName(name323) {
+  return identifierWords(name323).some((word) => TEST_WORDS.has(word));
+}
+function testFunctionMatches(text2) {
+  const found = [];
+  for (const m of text2.matchAll(FUNCTION_DECLARATION_RE)) {
+    if (isTestName(m[1]))
+      found.push({ name: m[1], text: m[0], index: m.index });
+  }
+  return found;
+}
+function testClaimId(index2, name323) {
+  return `TEST-${(index2 + 1).toString().padStart(3, "0")}-${name323.slice(0, 32)}`;
+}
+var extractTests = ({ content, section_type }) => {
+  const lines = content.split(/\r?\n/);
+  const firstLine = /* @__PURE__ */ new Map();
+  lines.forEach((line, index2) => {
+    const key = line.trim();
+    if (!firstLine.has(key))
+      firstLine.set(key, index2);
+  });
+  return testFunctionMatches(content).map(({ name: name323, text: text2 }, index2) => {
+    const idx = firstLine.get(text2);
+    return {
+      claim_id: testClaimId(index2, name323),
+      claim_type: "test_coverage",
+      text: `Test function: ${name323}`,
+      evidence: idx === void 0 ? text2 : snippetAt(lines, idx, 2, 4),
+      source_section: section_type
+    };
+  });
 };
 var RISK_LINE_RE = /^\s*(?:-|\*)\s*(?:\*\*Risk\*\*[:|]?\s*)?(.+?(?:risk|failure|hazard|threat|attack|vulnerab).+)$/i;
 var extractRisks = ({ content, section_type }) => {
@@ -57930,7 +58074,6 @@ var AC_LINE_RE2 = /^(?:[-*|][ \t]*)?(AC-\d{3,})[ \t]*[|:\-–—][ \t]*([^\s|])/
 var RISK_BULLET_RE = /^[-*][ \t]/;
 var RISK_KW_RE = /risk|failure|hazard|threat|attack|vulnerab/i;
 var DDL_START_RE = /\bCREATE\s+(?:TABLE|TYPE|ENUM|INDEX|VIEW)\s+(\w+)/gi;
-var TEST_FN_START_RE = /\b(?:func|def|fn|it|test)[ \t]+(\w+)\(/gi;
 var isTableRow = (line) => line.trimStart().startsWith("|");
 var isFence = (line) => line.trimStart().startsWith("```");
 var isListItem = (line) => /^[-*+]\s/.test(line.trimStart());
@@ -57965,20 +58108,11 @@ function unitSpanAtLine(lines, index2) {
     end += 1;
   return lines.slice(start, end).join("\n");
 }
-function hasTestFnStart(line) {
-  TEST_FN_START_RE.lastIndex = 0;
-  let m;
-  while ((m = TEST_FN_START_RE.exec(line)) !== null) {
-    if (/test/i.test(m[1]))
-      return true;
-  }
-  return false;
-}
-function testBlockSpan(lines, index2) {
+function testBlockSpan(lines, index2, limit) {
   let end = index2 + 1;
-  while (end < lines.length) {
+  while (end < limit) {
     const line = lines[end];
-    if (line.trim() === "" || isFence(line) || HEADING_RE.test(line) || hasTestFnStart(line))
+    if (line.trim() === "" || isFence(line) || HEADING_RE.test(line))
       break;
     end += 1;
   }
@@ -58082,19 +58216,22 @@ function dataModelSpans(section_type, content) {
 }
 function testSpans(section_type, content) {
   const lines = content.split(/\r?\n/);
-  const spans = [];
-  let counter = 0;
-  for (const m of content.matchAll(TEST_FN_START_RE)) {
-    if (!/test/i.test(m[1]))
-      continue;
-    counter += 1;
-    spans.push({
-      claim_id: `TEST-${counter.toString().padStart(3, "0")}-${m[1].slice(0, 32)}`,
-      section_type,
-      span: testBlockSpan(lines, lineIndexAtOffset(content, m.index))
-    });
-  }
-  return spans;
+  const matches = testFunctionMatches(content);
+  let line = 0;
+  let offset = 0;
+  const starts = matches.map(({ index: index2 }) => {
+    line += lineBreaks(content, offset, index2);
+    offset = index2;
+    return line;
+  });
+  return matches.map(({ name: name323 }, position) => ({
+    claim_id: testClaimId(position, name323),
+    section_type,
+    span: testBlockSpan(lines, starts[position], starts[position + 1] ?? lines.length)
+  }));
+}
+function lineBreaks(content, from, to2) {
+  return content.slice(from, to2).split("\n").length - 1;
 }
 function storyPointSpans(section_type, content) {
   const lines = content.split(/\r?\n/);
@@ -58910,7 +59047,7 @@ function countSubjectiveClaims(requests) {
 }
 
 // packages/orchestration/dist/handlers/self-check-dispatch.js
-import { createHash as createHash3 } from "node:crypto";
+import { createHash as createHash4 } from "node:crypto";
 var VERIFY_BATCH_ID = "self_check_verify";
 function gatherSections(state) {
   return prdSections(state.sections).filter((s) => s.content && s.status !== "failed").map((s) => ({ type: s.section_type, content: s.content }));
@@ -58919,7 +59056,7 @@ var PLAIN_IDS = { batch_id: VERIFY_BATCH_ID, invocation_suffix: "" };
 function verifyIds(state) {
   if (!state.planning_request)
     return PLAIN_IDS;
-  const document = createHash3("sha256").update(JSON.stringify({ run_id: state.run_id, sections: gatherSections(state) })).digest("hex");
+  const document = createHash4("sha256").update(JSON.stringify({ run_id: state.run_id, sections: gatherSections(state) })).digest("hex");
   return { batch_id: `${VERIFY_BATCH_ID}_${document}`, invocation_suffix: `_${document}` };
 }
 function buildVerifyAction(requests, config6, routing, ids = PLAIN_IDS) {
@@ -59199,8 +59336,124 @@ function parseVerdictsFromSnapshot(snapshot2, { config: config6, rederived }, ba
   return out;
 }
 
+// packages/orchestration/dist/define-handoff.js
+import { isDeepStrictEqual as isDeepStrictEqual2 } from "node:util";
+function refusal(code2, message) {
+  return { error: { code: code2, message } };
+}
+function readPlanReviewRecord(state) {
+  const projection = projectVerifiedDefine(state);
+  return planReviewRecord(state, "handoff" in projection ? projection.handoff : void 0);
+}
+function withPassedDefine(state) {
+  const projection = projectVerifiedDefine(state);
+  if ("error" in projection) {
+    const { passed_define: _refused, ...rest } = state;
+    return rest;
+  }
+  return { ...state, passed_define: { handoff: projection.handoff, intent: state.feature_description } };
+}
+function completionAgrees(state, action) {
+  const retained = state.pending_completion;
+  const passed = state.planning_request ? retained?.outcome?.status === "passed" && extendsDefineOutcome(action.outcome, retained.outcome) : action.outcome?.status === "passed";
+  return passed && (!retained || isDeepStrictEqual2(action.verification, retained.verification));
+}
+function extendsDefineOutcome(reported, define2) {
+  if (isDeepStrictEqual2(reported, define2))
+    return true;
+  return reported?.status === "needs_attention" && reported.reasons.length > define2.reasons.length && isDeepStrictEqual2(reported.reasons.slice(0, define2.reasons.length), define2.reasons);
+}
+function disagreement() {
+  return refusal("define_not_ready", "The completed verification action and retained evidence disagree.");
+}
+function readPassedDefine(state, passed, action) {
+  if (action?.kind === "done" && !completionAgrees(state, action))
+    return disagreement();
+  const current = projectDefineState(state);
+  if ("error" in current)
+    return current;
+  if (!isDeepStrictEqual2({ handoff: current.handoff, intent: state.feature_description }, passed)) {
+    return refusal("define_not_ready", "The checkpoint no longer projects the Define kept when the run finished.");
+  }
+  return passed;
+}
+function readDefineHandoff(state, action) {
+  if (state.passed_define)
+    return readPassedDefine(state, state.passed_define, action);
+  const automatic = state.semantic_review_requested && state.post_specs?.automatic_define === 1 && state.current_step === "complete" && state.post_specs.decision === "prd_only" && action?.kind === "done";
+  const legacy = state.current_step === "implementation_gate" && action?.kind === "ask_user" && action.question_id === IMPLEMENTATION_GATE_QUESTION_ID && (!state.post_specs || state.post_specs.decision === "pending");
+  if (!automatic && !legacy) {
+    const reason = state.current_step === "complete" ? projectDefineState(state) : void 0;
+    if (reason && "error" in reason)
+      return reason;
+    return refusal("define_not_pending", "Define requires a pending implementation decision or a Define kept when the run finished.");
+  }
+  const projection = projectVerifiedDefine(state);
+  if ("error" in projection)
+    return projection;
+  if (automatic && !completionAgrees(state, action))
+    return disagreement();
+  if (legacy && !permitsDefineHandoff(action)) {
+    return refusal("define_not_ready", "The pending question does not permit a verified planning handoff.");
+  }
+  return { handoff: projection.handoff, intent: state.feature_description };
+}
+function projectJudgedDefine(state) {
+  const document = projectDefineState(state);
+  if ("error" in document)
+    return document;
+  const completion = state.pending_completion;
+  const verification = completion?.verification;
+  const judged = new Set(verification?.judge_verdicts?.map(({ claim_id }) => claim_id));
+  if (completion?.outcome?.status !== "passed" || !verification || judged.size === 0 || judged.size !== verification.claims_evaluated || prdSections(state.sections).some((section) => section.status !== "passed")) {
+    return refusal("define_not_ready", "Define requires passed PRD sections, a passed self-check and detailed verification evidence.");
+  }
+  return document;
+}
+function projectVerifiedDefine(state) {
+  const document = projectJudgedDefine(state);
+  if ("error" in document)
+    return document;
+  const policy = evaluatePolicy(state.pending_completion.verification, resolveVerificationPolicy(state.verification_policy));
+  if (policy.status !== "pass") {
+    return refusal("define_not_ready", "The current verification policy requires attention.");
+  }
+  if (state.post_specs?.legacy_define_refusal) {
+    return refusal("define_not_ready", "The pending question does not permit a verified planning handoff.");
+  }
+  return document;
+}
+function projectDefineState(state) {
+  const jira = state.jira_result;
+  const sections = documentSections(state.sections);
+  const parsed = DefineHandoffV1Schema.safeParse({
+    version: 1,
+    run_id: state.run_id,
+    ...projectDefineDocument(sections),
+    ...jira?.status === "passed" && { tickets: toHandoffTickets(jira.tickets) }
+  });
+  if (!parsed.success) {
+    return refusal("define_document_invalid", external_exports.prettifyError(parsed.error));
+  }
+  const failure2 = validateDocument(sections).violations.find(isBlockingViolation);
+  if (failure2) {
+    return refusal("define_document_invalid", `${failure2.rule}: ${failure2.message}`);
+  }
+  const dispute = findDefineDecisionConflicts(state, sections)[0];
+  if (dispute) {
+    return refusal("define_document_invalid", `sourced_publication_policy: ${dispute}`);
+  }
+  const ticketRefusal = jiraTicketsRefusal(state);
+  if (ticketRefusal)
+    return refusal("define_not_ready", ticketRefusal);
+  const semanticFinding = semanticReviewFindings(state)[0];
+  if (semanticFinding)
+    return refusal("define_not_ready", semanticFinding.message);
+  return { handoff: parsed.data };
+}
+
 // packages/orchestration/dist/handlers/define-findings.js
-import { createHash as createHash4 } from "node:crypto";
+import { createHash as createHash5 } from "node:crypto";
 
 // packages/orchestration/dist/handlers/verification-report.js
 var VERIFICATION_REPORT_FILENAME = "10-verification-report.md";
@@ -59313,10 +59566,26 @@ function renderPolicySection(state, outcome) {
   ].join("\n");
 }
 function renderPlanReview(state) {
-  if (!state.planning)
+  const planning = readPlanReviewRecord(state);
+  if (!planning)
     return [];
-  const clear = state.planning.verdict?.status === "clear" ? ["The independently reviewed proposal is clear."] : [];
-  return ["## Independent Plan Review", "", ...planReviewReasons(state.planning).map((reason) => `- ${reason}`), ...clear, ""];
+  const { proposal, verdict, revision_refused: refused } = planning;
+  const reviewed = [
+    // A proposal without a verdict was drafted and never reviewed: the review stopped on its error.
+    ...proposal ? [`${verdict ? "Proposal reviewed" : "Proposal drafted, not reviewed"}: ${describePlanProposal(proposal)}`, ""] : [],
+    ...refused?.proposal ? [`Proposal of refused revision ${refused.revision}, not reviewed: ${describePlanProposal(refused.proposal)}`, ""] : []
+  ];
+  const clear = verdict?.status === "clear" ? ["The independently reviewed proposal is clear."] : [];
+  const history = planRevisionHistory(planning);
+  return [
+    "## Independent Plan Review",
+    "",
+    ...reviewed,
+    ...planReviewReasons(planning).map((reason) => `- ${reason}`),
+    ...clear,
+    "",
+    ...history.length > 0 ? ["Earlier attempts sent back to the drafter:", "", ...history.map((line) => `- ${line}`), ""] : []
+  ];
 }
 function renderRevisions(state) {
   const rounds = state.define_revision?.rounds ?? [];
@@ -59457,7 +59726,7 @@ function openFinding(state) {
 }
 function findingQuestionId(run_id, reviewed_sha256, finding) {
   const { subject, text: text2, verdicts, claims } = finding;
-  return DEFINE_FINDING_PREFIX + createHash4("sha256").update(JSON.stringify({ run_id, reviewed_sha256, finding: { subject, text: text2, verdicts, claims } })).digest("hex");
+  return DEFINE_FINDING_PREFIX + createHash5("sha256").update(JSON.stringify({ run_id, reviewed_sha256, finding: { subject, text: text2, verdicts, claims } })).digest("hex");
 }
 function findingText({ subject, text: text2, verdicts }) {
   return [`${subject}: ${text2}`, ...verdicts.map(({ reviewer, verdict, reason }) => `${verdict} (${reviewer}): ${reason}`)].join("\n");
@@ -59741,7 +60010,7 @@ function completionSummary(state, pending) {
   return [headline, `Request size: ${runRequestSize(state)}.`, ...rest].join("\n");
 }
 function doneAction(state, pending) {
-  const outcome = withPlanReview(pending.outcome, state.planning);
+  const outcome = withPlanReview(pending.outcome, readPlanReviewRecord(state));
   return {
     kind: "done",
     summary: completionSummary(state, pending),
@@ -59826,7 +60095,7 @@ function step(input2) {
       const judged = judgeReply(currentState, request, saved, input2.result);
       if ("refused" in judged)
         return { ...refuseRoute(currentState, judged.refused), messages: [] };
-      currentState = withReceipts(currentState, judged.receipts);
+      currentState = withReceipts(currentState, judged.receipts, input2.result);
       pending = { ...pending, state: currentState, receipts: judged.receipts };
     }
   }
@@ -60304,7 +60573,7 @@ function makeCannedDispatcher(opts = {}) {
 }
 
 // packages/orchestration/dist/implementation-review.js
-import { createHash as createHash5 } from "node:crypto";
+import { createHash as createHash6 } from "node:crypto";
 var sha256 = external_exports.string().regex(/^[0-9a-f]{64}$/);
 var commit = external_exports.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
 var ReviewIdSchema = external_exports.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/);
@@ -60333,7 +60602,7 @@ var AuthoritySchema = external_exports.strictObject({
   files: inputMap(external_exports.string())
 });
 function reviewDigest(text2) {
-  return createHash5("sha256").update(text2).digest("hex");
+  return createHash6("sha256").update(text2).digest("hex");
 }
 function readReviewAuthority(value, reviewId2, plan) {
   const record2 = AuthoritySchema.safeParse(value);
@@ -80264,7 +80533,7 @@ var createUnitClass = /* @__PURE__ */ factory(name165, dependencies166, (_ref) =
   function isDigitDot(c2) {
     return c2 >= "0" && c2 <= "9" || c2 === ".";
   }
-  function isDigit(c2) {
+  function isDigit2(c2) {
     return c2 >= "0" && c2 <= "9";
   }
   function next() {
@@ -80291,12 +80560,12 @@ var createUnitClass = /* @__PURE__ */ factory(name165, dependencies166, (_ref) =
     if (c === ".") {
       number5 += c;
       next();
-      if (!isDigit(c)) {
+      if (!isDigit2(c)) {
         revert(oldIndex);
         return null;
       }
     } else {
-      while (isDigit(c)) {
+      while (isDigit2(c)) {
         number5 += c;
         next();
       }
@@ -80305,7 +80574,7 @@ var createUnitClass = /* @__PURE__ */ factory(name165, dependencies166, (_ref) =
         next();
       }
     }
-    while (isDigit(c)) {
+    while (isDigit2(c)) {
       number5 += c;
       next();
     }
@@ -80318,12 +80587,12 @@ var createUnitClass = /* @__PURE__ */ factory(name165, dependencies166, (_ref) =
         tentativeNumber += c;
         next();
       }
-      if (!isDigit(c)) {
+      if (!isDigit2(c)) {
         revert(tentativeIndex);
         return number5;
       }
       number5 = number5 + tentativeNumber;
-      while (isDigit(c)) {
+      while (isDigit2(c)) {
         number5 += c;
         next();
       }
@@ -80332,7 +80601,7 @@ var createUnitClass = /* @__PURE__ */ factory(name165, dependencies166, (_ref) =
   }
   function parseUnit() {
     var unitName = "";
-    while (isDigit(c) || Unit2.isValidAlpha(c)) {
+    while (isDigit2(c) || Unit2.isValidAlpha(c)) {
       unitName += c;
       next();
     }
@@ -83368,7 +83637,7 @@ var createUnitClass = /* @__PURE__ */ factory(name165, dependencies166, (_ref) =
       if (i2 === 0 && !Unit2.isValidAlpha(c)) {
         throw new Error('Invalid unit name (must begin with alpha character): "' + name323 + '"');
       }
-      if (i2 > 0 && !(Unit2.isValidAlpha(c) || isDigit(c))) {
+      if (i2 > 0 && !(Unit2.isValidAlpha(c) || isDigit2(c))) {
         throw new Error('Invalid unit name (only alphanumeric characters are allowed): "' + name323 + '"');
       }
     }
@@ -89934,7 +90203,7 @@ var createParse = /* @__PURE__ */ factory(name226, dependencies227, (_ref) => {
   parse6.isDigitDot = function isDigitDot(c) {
     return c >= "0" && c <= "9" || c === ".";
   };
-  parse6.isDigit = function isDigit(c) {
+  parse6.isDigit = function isDigit2(c) {
     return c >= "0" && c <= "9";
   };
   function parseStart(expression, extraNodes) {
@@ -106131,8 +106400,8 @@ async function codeOracle(payload) {
   }
 }
 function snippetSummary(snippet2) {
-  const oneLine = snippet2.replace(/\s+/g, " ").trim();
-  return oneLine.length > 60 ? oneLine.slice(0, 60) + "..." : oneLine;
+  const oneLine2 = snippet2.replace(/\s+/g, " ").trim();
+  return oneLine2.length > 60 ? oneLine2.slice(0, 60) + "..." : oneLine2;
 }
 
 // packages/benchmark/dist/calibration/spec-oracle.js
@@ -107217,6 +107486,7 @@ function boundFullStateResponse(state) {
       });
     }
   }
+  shedPlanning(work, fits, applied);
   shedTicketsAndDefine(work, fits, applied);
   return {
     state: work,
@@ -107227,6 +107497,28 @@ function boundFullStateResponse(state) {
       applied
     }
   };
+}
+function shedPlanning(work, fits, applied) {
+  const hint = `the Plan review's replies, each whole, via get_pipeline_state(run_id, format:"plan_review")`;
+  const shed = (parent, path) => {
+    const container = work[parent];
+    if (fits() || container == null)
+      return;
+    const [head, leaf] = path.length === 1 ? [void 0, path[0]] : [path[0], path[1]];
+    const holder = head ? container[head] : container;
+    if (holder?.[leaf] == null)
+      return;
+    const reclaimed = serializedChars(holder[leaf]);
+    const stubbed = { ...holder, [leaf]: { omitted: true, chars: reclaimed, hint } };
+    work[parent] = head ? { ...container, [head]: stubbed } : stubbed;
+    applied.push({ field: [parent, ...path].join("."), kind: "omitted", reclaimed_chars: reclaimed });
+  };
+  shed("planning", ["revisions"]);
+  shed("planning", ["revision_refused", "proposal"]);
+  shed("plan_revision_context", ["question"]);
+  shed("plan_revision_context", ["parent_proposal"]);
+  shed("planning", ["proposal"]);
+  shed("planning", ["verdict"]);
 }
 function shedTicketsAndDefine(work, fits, applied) {
   const jira = work.jira_result;
@@ -107363,15 +107655,88 @@ function largestFittingPage(build, remaining, budgetChars) {
   return best;
 }
 
+// packages/mcp-server/dist/plan-review-page.js
+import { createHash as createHash7 } from "node:crypto";
+function planReviewEntries(state) {
+  const context = state.plan_revision_context;
+  const parent = context ? [
+    { kind: "parent_question", acceptance_id: context.acceptance.id, value: context.question },
+    { kind: "parent_proposal", value: context.parent_proposal }
+  ] : [];
+  const planning = state.planning;
+  if (!planning)
+    return parent;
+  const revisions = planning.revisions ?? [];
+  const current = revisions.length;
+  const refused = planning.revision_refused;
+  return [
+    ...parent,
+    ...revisions.flatMap(({ proposal, verdict }, revision) => [
+      { revision, kind: "proposal", value: proposal },
+      { revision, kind: "verdict", value: verdict }
+    ]),
+    ...planning.proposal ? [{
+      revision: current,
+      kind: "proposal",
+      value: planning.proposal,
+      ...planning.verdict ? {} : { not_reviewed: true }
+    }] : [],
+    ...planning.verdict ? [{ revision: current, kind: "verdict", value: planning.verdict }] : [],
+    ...refused?.proposal ? [{ revision: refused.revision, kind: "proposal", value: refused.proposal, refused: true }] : []
+  ];
+}
+function diagnosis(planning) {
+  if (!planning)
+    return null;
+  const refused = planning.revision_refused;
+  return {
+    input_sha256: planning.input_sha256,
+    ...refused ? { revision_refused: { revision: refused.revision, error: refused.error } } : {},
+    ...planning.error !== void 0 ? { error: planning.error } : {}
+  };
+}
+function pagePlanReview(state, offset, budgetChars = MAX_RESPONSE_CHARS) {
+  if (!Number.isSafeInteger(offset) || offset < 0) {
+    return { error: `entry_offset ${offset} is not a non-negative integer` };
+  }
+  const planning = state.planning;
+  const all = planReviewEntries(state);
+  const total = all.length;
+  const record_sha256 = createHash7("sha256").update(JSON.stringify({ planning: diagnosis(planning), entries: all })).digest("hex");
+  if (offset > 0 && offset >= total) {
+    return { error: `entry_offset ${offset} out of range: the Plan review has ${total} entries` };
+  }
+  const build = (count2) => {
+    const end = offset + count2;
+    const draft = {
+      run_id: state.run_id,
+      planning: diagnosis(planning),
+      entries: all.slice(offset, end),
+      __page: {
+        offset,
+        count: count2,
+        total,
+        next_offset: end < total ? end : null,
+        record_sha256,
+        final_chars: 0,
+        budget_chars: budgetChars
+      }
+    };
+    return { ...draft, __page: { ...draft.__page, final_chars: selfMeasuredChars2(JSON.stringify(draft).length) } };
+  };
+  return total === 0 ? build(0) : largestFittingPage(build, total - offset, budgetChars);
+}
+
 // packages/mcp-server/dist/tools/get-pipeline-state.js
 var getPipelineStateInput = () => ({
   run_id: external_exports.string(),
-  format: external_exports.enum(["full", "summary", "grounding", "validation", "action", "define_handoff_v1", "verified_plan_v1", "reviewed_plan_v1", "implementation_review_v1"]).default("summary"),
+  format: external_exports.enum(["full", "summary", "grounding", "validation", "action", "plan_review", "define_handoff_v1", "verified_plan_v1", "reviewed_plan_v1", "implementation_review_v1"]).default("summary"),
   invocation_offset: external_exports.number().int().min(0).default(0),
+  entry_offset: external_exports.number().int().min(0).default(0).describe("For format:'plan_review': the index of the first Plan review reply to return."),
   plan_step: external_exports.string().optional().describe("Operator-selected architect-os Step name for plan and review formats."),
   review_id: ReviewIdSchema.optional().describe("Operator-assigned review dossier identifier.")
 });
-var handleGetPipelineState = async ({ run_id, format: format6, invocation_offset, plan_step, review_id }) => {
+var handleGetPipelineState = async ({ run_id, format: format6, invocation_offset, entry_offset, plan_step, review_id }) => {
   const found = runs.find(run_id);
   if (found.kind !== "found")
     return runNotFound(run_id, found);
@@ -107402,6 +107767,10 @@ var handleGetPipelineState = async ({ run_id, format: format6, invocation_offset
     if (reviewText.length > MAX_RESPONSE_CHARS)
       return planningSizeError("review");
     return { content: [{ type: "text", text: reviewText }], isError: "error" in review };
+  }
+  if (format6 === "plan_review") {
+    const page = pagePlanReview(state, entry_offset ?? 0);
+    return { content: [{ type: "text", text: JSON.stringify(page) }], isError: "error" in page };
   }
   let payload;
   if (format6 === "full") {
@@ -107434,7 +107803,7 @@ var handleGetPipelineState = async ({ run_id, format: format6, invocation_offset
   };
 };
 function registerGetPipelineState(server2) {
-  return server2.tool("get_pipeline_state", "Read the current pipeline state by run_id. format:'summary' (default) returns the lightweight envelope; format:'full' returns the whole state, bounded to the Claude Code 100,000-char MCP response budget by shedding least-relevant detail first (observable __bounded markers; full grounding re-fetchable via format:'grounding'); format:'grounding' returns the codebase_grounding (+ prd_validation when it fits) blobs format:'full' sheds first; format:'validation' returns prd_validation alone (the blob format:'grounding' sheds when the pair overshoots); format:'action' returns the last action (refreshing a pending verification question) with full spawn_subagents prompts \u2014 the recovery path when a start_pipeline/submit_action_result response's __bounded.applied records action.invocations[].prompt: the prompts from that record's next_offset on are omitted stubs, and next_offset is the invocation_offset to read them from. It is paged under the same budget: each page holds whole invocations from invocation_offset (default 0), and __page.next_offset is the offset of the next page, null on the last one. format:'define_handoff_v1' returns validated planning data, with the generated tickets' estimates, prerequisites and criteria (structurally checked, not judged) when the run generated them, from the pending specification question or, once the gate advanced, from the Define it kept while the checkpoint still projects it (until the finished run is dropped). format:'verified_plan_v1' derives and verifies a one-Step plan from that checkpoint. format:'reviewed_plan_v1' returns, for plan_step, the plan a run started with plan_step drafted, its independent clear review and the clear scope and edge-case review of its Define, each role named by provider and model. format:'implementation_review_v1' reads the operator-approved plan and its pinned Git comparison for review.", getPipelineStateInput(), { readOnlyHint: true }, handleGetPipelineState);
+  return server2.tool("get_pipeline_state", "Read the current pipeline state by run_id. format:'summary' (default) returns the lightweight envelope; format:'full' returns the whole state, bounded to the Claude Code 100,000-char MCP response budget by shedding least-relevant detail first (observable __bounded markers; full grounding re-fetchable via format:'grounding'); format:'grounding' returns the codebase_grounding (+ prd_validation when it fits) blobs format:'full' sheds first; format:'validation' returns prd_validation alone (the blob format:'grounding' sheds when the pair overshoots); format:'action' returns the last action (refreshing a pending verification question) with full spawn_subagents prompts \u2014 the recovery path when a start_pipeline/submit_action_result response's __bounded.applied records action.invocations[].prompt: the prompts from that record's next_offset on are omitted stubs, and next_offset is the invocation_offset to read them from. It is paged under the same budget: each page holds whole invocations from invocation_offset (default 0), and __page.next_offset is the offset of the next page, null on the last one. format:'plan_review' returns the model replies the Plan review keeps (the parent run's question and proposal a clarification answers, each attempt's proposal and verdict, a refused revision's proposal; oldest first) with its diagnosis, at any point of the run: the re-fetch path for what format:'full' sheds of planning. It is paged by whole replies under the same budget from entry_offset (default 0); __page.next_offset is the offset of the next page, null on the last one; when __page.record_sha256 changes between pages, restart from entry_offset 0. format:'define_handoff_v1' returns validated planning data, with the generated tickets' estimates, prerequisites and criteria (structurally checked, not judged) when the run generated them, from the pending specification question or, once the gate advanced, from the Define it kept while the checkpoint still projects it (until the finished run is dropped). format:'verified_plan_v1' derives and verifies a one-Step plan from that checkpoint. format:'reviewed_plan_v1' returns, for plan_step, the plan a run started with plan_step drafted, its independent clear review and the clear scope and edge-case review of its Define, each role named by provider and model. format:'implementation_review_v1' reads the operator-approved plan and its pinned Git comparison for review.", getPipelineStateInput(), { readOnlyHint: true }, handleGetPipelineState);
 }
 
 // packages/mcp-server/dist/page-plan-response.js

@@ -824,10 +824,11 @@ function gate(given: readonly Given[], change: Partial<PipelineState> = {}, plan
   const id = scope.action.invocations[0]!.invocation_id;
   const clear = { status: "clear", citations: [] };
   const receipts = new Map(planning ? [[id, { ...reviewer, session_id: "gate-review" }]] : []);
-  return reviewSemanticCoverage(planning ? withReceipts(state, receipts) : state, {
-    kind: "subagent_batch_result", batch_id: scope.action.batch_id,
+  const result = {
+    kind: "subagent_batch_result" as const, batch_id: scope.action.batch_id,
     responses: [{ invocation_id: id, raw_text: JSON.stringify({ scope_creep: clear, missing_edge_case: clear }) }],
-  }, receipts).state;
+  };
+  return reviewSemanticCoverage(planning ? withReceipts(state, receipts, result) : state, result, receipts).state;
 }
 
 /** The gate's report written, the run is at what follows it. */

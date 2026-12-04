@@ -23,6 +23,7 @@ import {
   MAX_CLARIFICATION_TURNS,
   MAX_PIPELINE_ERRORS,
   MAX_RESPONSE_CHARS,
+  PLAN_REVIEW_REFUSED,
   SectionTypeSchema,
   type PipelineState,
 } from "@prd-gen/orchestration";
@@ -399,6 +400,89 @@ describe("boundFullStateResponse — aggregate overshoot fix", () => {
       const out = boundFullStateResponse(state);
       expect(out.__bounded.applied).toEqual([]);
       expect(sectionsOf(out)).toEqual(state.sections);
+    });
+  });
+
+  describe("a Plan review that sent its attempts back to the drafter", () => {
+    const base = newPipelineState({ run_id: "run_plan", feature_description: "plan", skip_preflight: true });
+    const digest = "a".repeat(64);
+    const proposalOf = (size: number) => ({ step: "delivery", objective: bigString(size), verification: "v", acceptance_ids: ["AC-1"] });
+    const attentionOf = (size: number) => ({ plan_sha256: digest, status: "needs_attention", findings: [{ acceptance_id: "AC-1", detail: bigString(size) }] });
+    const planningOf = (size: number) => ({
+      input_sha256: digest,
+      revisions: [{ proposal: proposalOf(size), verdict: attentionOf(size) }, { proposal: proposalOf(size), verdict: attentionOf(size) }],
+      proposal: proposalOf(size), verdict: attentionOf(size),
+    });
+    const tickets = (size: number) => ({ status: "passed", tickets: [{ id: "TICKET-001", story_points: 3, depends_on: [], acceptance_ids: ["AC-001"],
+      title: "t", description: bigString(size), source: "FR-001", phase: 1, epic: "e" }] });
+    const stub = (value: unknown) => ({ omitted: true, chars: JSON.stringify(value).length, hint: expect.stringContaining('format:"plan_review"') });
+
+    it("sheds the attempts sent back first, and keeps the tickets", () => {
+      const planning = planningOf(20_000);
+      const state = PipelineStateSchema.parse({ ...base, planning, jira_result: tickets(1_000) });
+      expect(JSON.stringify(state).length).toBeGreaterThan(MAX_RESPONSE_CHARS);
+      const out = boundFullStateResponse(state);
+      expect(out.__bounded.applied).toEqual([
+        { field: "planning.revisions", kind: "omitted", reclaimed_chars: JSON.stringify(planning.revisions).length },
+      ]);
+      expect(out.state.planning).toEqual({ ...planning, revisions: stub(planning.revisions) });
+      expect(out.state.jira_result).toEqual(state.jira_result);
+      expect(out.__bounded.final_chars).toBeLessThanOrEqual(MAX_RESPONSE_CHARS);
+    });
+
+    it("sheds section content before the Plan review's replies", () => {
+      const planning = planningOf(20_000);
+      const content = bigString(30_000);
+      const state = PipelineStateSchema.parse({ ...base, planning, sections: [{ section_type: "overview", status: "passed", attempt: 1,
+        violation_count: 0, last_violations: [], attempt_log: [], content }] });
+      const out = boundFullStateResponse(state);
+      expect(out.__bounded.applied.map(({ field }) => field)).toEqual(["sections[].content", "planning.revisions"]);
+      expect(out.state.planning).toEqual({ ...planning, revisions: stub(planning.revisions) });
+      expect(out.__bounded.final_chars).toBeLessThanOrEqual(MAX_RESPONSE_CHARS);
+    });
+
+    it("then sheds the current proposal and verdict whole, keeping the digest and why a revision was refused", () => {
+      const planning = { ...planningOf(30_000), revision_refused: { revision: 2, error: PLAN_REVIEW_REFUSED } };
+      planning.revisions = planning.revisions.slice(0, 1);
+      const state = PipelineStateSchema.parse({ ...base, planning, jira_result: tickets(75_000) });
+      const out = boundFullStateResponse(state);
+      expect(out.__bounded.applied.map(({ field }) => field)).toEqual(["planning.revisions", "planning.proposal", "planning.verdict"]);
+      expect(out.state.planning).toEqual({
+        input_sha256: digest, revision_refused: planning.revision_refused,
+        revisions: stub(planning.revisions), proposal: stub(planning.proposal), verdict: stub(planning.verdict),
+      });
+      expect(out.state.jira_result).toEqual(state.jira_result);
+      expect(out.__bounded.final_chars).toBeLessThanOrEqual(MAX_RESPONSE_CHARS);
+    });
+
+    // Fourth independent review of 2026-12-04 (A5): the floor no tier sheds holds fields without an input
+    // cap (feature_description, the receipt ledger, the criterion text of a clarification). Over the budget,
+    // that floor ships whole, every tier shed and recorded, and final_chars says how far over it is.
+    it("ships the floor over the budget, observably, when fields no tier sheds exceed it", () => {
+      const planning = planningOf(20_000);
+      const state = PipelineStateSchema.parse({
+        ...base, feature_description: bigString(60_000), planning,
+        model_receipts: Array.from({ length: 200 }, (_, i) =>
+          ({ invocation_id: `spec_plan_${i}`, provider: "anthropic", model: "claude-opus-5-5", session_id: "s".repeat(100) })),
+      });
+      const out = boundFullStateResponse(state);
+      expect(out.__bounded.applied.map(({ field }) => field)).toEqual(
+        ["planning.revisions", "planning.proposal", "planning.verdict"]);
+      expect(out.state.feature_description).toBe(state.feature_description);
+      expect(out.state.model_receipts).toEqual(state.model_receipts);
+      expect(out.__bounded.final_chars).toBeGreaterThan(MAX_RESPONSE_CHARS);
+      expect(out.__bounded.final_chars).toBe(wireChars(out));
+    });
+
+    it("sheds no planning field of a state within the budget, nor one the state does not hold", () => {
+      const small = PipelineStateSchema.parse({ ...base, planning: planningOf(10) });
+      expect(boundFullStateResponse(small).state.planning).toEqual(small.planning);
+      const noHistory = PipelineStateSchema.parse({ ...base, planning: { input_sha256: digest, proposal: proposalOf(49_000) },
+        jira_result: tickets(55_000) });
+      const out = boundFullStateResponse(noHistory);
+      expect(out.__bounded.applied.map(({ field }) => field)).toEqual(["planning.proposal"]);
+      expect(out.state.planning).not.toHaveProperty("revisions");
+      expect(out.state.planning).not.toHaveProperty("verdict");
     });
   });
 

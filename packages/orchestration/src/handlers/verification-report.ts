@@ -10,7 +10,8 @@
 import type { PipelineState } from "../types/state.js";
 import { clarificationSourceId } from "../define-decisions.js";
 import { revisionFileName } from "../define-revision.js";
-import { planReviewReasons } from "../plan-outcome.js";
+import { describePlanProposal, planReviewReasons, planRevisionHistory } from "../plan-outcome.js";
+import { readPlanReviewRecord } from "../define-handoff.js";
 import type { AgentIdentity } from "@prd-gen/core";
 import { SECTION_DISPLAY_NAMES } from "@prd-gen/core";
 import type { PrdFile } from "./file-export.js";
@@ -249,11 +250,30 @@ function renderPolicySection(state: PipelineState, outcome: NonNullable<Pipeline
   ].join("\n");
 }
 
-/** The independent Plan review of a planning run: its reasons, or that it is clear; nothing for other runs. */
+/**
+ * The independent Plan review of a planning run: the proposal the saved
+ * verdict is on (or, when the review stopped before a verdict, the proposal
+ * drafted and never reviewed), its reasons or that it is clear, the proposal of a refused
+ * revision that was drafted but never reviewed, then the attempts sent back
+ * before it, each with its proposal; nothing for other runs. The report is
+ * written once the review has settled; format:"full" points its sheds of the
+ * planning text at format:"plan_review", which serves them at any point.
+ */
 function renderPlanReview(state: PipelineState): string[] {
-  if (!state.planning) return [];
-  const clear = state.planning.verdict?.status === "clear" ? ["The independently reviewed proposal is clear."] : [];
-  return ["## Independent Plan Review", "", ...planReviewReasons(state.planning).map(reason => `- ${reason}`), ...clear, ""];
+  const planning = readPlanReviewRecord(state);
+  if (!planning) return [];
+  const { proposal, verdict, revision_refused: refused } = planning;
+  const reviewed = [
+    // A proposal without a verdict was drafted and never reviewed: the review stopped on its error.
+    ...proposal ? [`${verdict ? "Proposal reviewed" : "Proposal drafted, not reviewed"}: ${describePlanProposal(proposal)}`, ""] : [],
+    ...refused?.proposal
+      ? [`Proposal of refused revision ${refused.revision}, not reviewed: ${describePlanProposal(refused.proposal)}`, ""]
+      : [],
+  ];
+  const clear = verdict?.status === "clear" ? ["The independently reviewed proposal is clear."] : [];
+  const history = planRevisionHistory(planning);
+  return ["## Independent Plan Review", "", ...reviewed, ...planReviewReasons(planning).map(reason => `- ${reason}`), ...clear, "",
+    ...history.length > 0 ? ["Earlier attempts sent back to the drafter:", "", ...history.map(line => `- ${line}`), ""] : []];
 }
 
 /**

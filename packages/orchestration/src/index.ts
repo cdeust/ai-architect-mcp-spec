@@ -15,6 +15,8 @@ export {
   MAX_CLARIFICATION_TURNS,
   MAX_PIPELINE_ERRORS,
   MAX_RESPONSE_CHARS,
+  MODEL_ACTION_MAX_CHARS,
+  MODEL_REPLY_MAX_CHARS,
   PostSpecsStateSchema,
   ImpactQueryResultSchema,
   initialPostSpecs,
@@ -120,7 +122,7 @@ export {
   type ProductionDispatcherOptions,
   type StubAgentInvokerOptions,
 } from "./production-dispatcher.js";
-export { defineEnvelopeText, readDefineHandoff } from "./define-handoff.js";
+export { defineEnvelopeText, readDefineHandoff, readPlanReviewRecord } from "./define-handoff.js";
 export { buildVerifiedPlan } from "./verified-plan.js";
 export {
   acceptPlanClarification,
@@ -130,6 +132,12 @@ export {
   type ReviewedPlanReply,
 } from "./reviewed-plan.js";
 export {
+  PLAN_ACTION_TOO_LARGE,
+  PLAN_DRAFT_REFUSED,
+  PLAN_RECORD_UNBOUND,
+  PLAN_REVIEW_REFUSED,
+  PLAN_REVIEW_REQUIRED,
+  PLAN_REVIEW_STALE,
   PlanModelSchema,
   PlanRevisionSchema,
   PlanStepNameSchema,

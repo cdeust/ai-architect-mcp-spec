@@ -10,11 +10,12 @@
  * receipt is missing, malformed or names another route, or its session served
  * another model in this batch or earlier in the run.
  */
-import { isDeepStrictEqual } from "node:util";
+import { createHash } from "node:crypto";
 import type { ActionResult, NextAction } from "./types/actions.js";
 import { appendError, touch, type PipelineState } from "./types/state.js";
 import type { PlanLedgerEntry, PlanModel, PlanningRequest, PlanReceipt } from "./types/plan-review.js";
 import { z } from "zod";
+import { fitsModelReplyText } from "./types/state/bounded-io.js";
 import { matchesPlanModel, PlanLedgerEntrySchema, PlanReceiptSchema, sharesSession } from "./types/plan-review.js";
 
 const LedgerSchema = z.array(PlanLedgerEntrySchema);
@@ -63,16 +64,131 @@ export function soleReceipt(state: PipelineState, invocation_id: string, route: 
   return entries.length === 1 ? onRoute(entries[0], route) : undefined;
 }
 
+/** Whether `value` is written as a container (an array or an object) rather than as JSON.stringify writes it. */
+function isContainer(value: unknown): value is object {
+  return value !== null && typeof value === "object";
+}
+
 /**
- * The ledger with the receipts of one reply, by invocation, each kept once:
- * a receipt accepted again moves to the end, so the latest entry of an
- * invocation is always its latest reply.
+ * The parts of a container in canonical form, in order, after its opening
+ * bracket: text to write, and the containers inside it to write in their
+ * place. Object keys are sorted; a value that JSON.stringify does not write
+ * (undefined, a function) is the empty text in an array and `undefined` in an
+ * object, as `[...].join(",")` and a template literal wrote them when the form
+ * was built by recursion.
  */
-export function withReceipts(state: PipelineState, receipts: ReadonlyMap<string, PlanReceipt>): PipelineState {
+function containerParts(container: object): unknown[] {
+  if (Array.isArray(container)) {
+    // Array.from reads a hole as undefined, as [...].map(...).join(",") wrote it: flatMap would skip it.
+    return Array.from(container, (element: unknown, i) =>
+      [i > 0 ? "," : "", isContainer(element) ? element : JSON.stringify(element) ?? ""]).flat();
+  }
+  const record = container as Record<string, unknown>;
+  return Object.keys(record).sort().flatMap((key, i) => {
+    const member = record[key];
+    return [`${i > 0 ? "," : ""}${JSON.stringify(key)}:`, isContainer(member) ? member : `${JSON.stringify(member)}`];
+  });
+}
+
+/** The end of a container in canonicalJson: its closing bracket, written once all its parts are. */
+class Closing {
+  constructor(readonly container: object, readonly bracket: string) {}
+}
+
+/**
+ * A JSON value in canonical form: object keys sorted, compact. Two values
+ * that are the same JSON value have the same canonical form, whatever the key
+ * order a writer or a schema gave them. The containers are written from a
+ * stack of their parts, not by recursion, so no depth of nesting a model
+ * reply can carry exhausts the call stack; the form is the one the
+ * recursive writer gave, byte for byte (plan-routing.test.ts), so the
+ * digests already in a ledger still bind. A cyclic value throws a TypeError,
+ * as the recursive writer threw a RangeError: a container inside itself has
+ * no JSON form, canonical or not.
+ */
+function canonicalJson(value: unknown): string {
+  if (!isContainer(value)) return JSON.stringify(value);
+  let text = "";
+  // The containers being written, outermost first: one met again inside itself is a cycle, which no JSON value has.
+  const open = new Set<object>();
+  // Strings are text to write; a Closing ends its container; every other item is a container still to open.
+  const pending: unknown[] = [value];
+  while (pending.length > 0) {
+    const item = pending.pop();
+    if (typeof item === "string") {
+      text += item;
+      continue;
+    }
+    if (item instanceof Closing) {
+      text += item.bracket;
+      open.delete(item.container);
+      continue;
+    }
+    const container = item as object;
+    if (open.has(container)) throw new TypeError("A cyclic value has no canonical JSON form");
+    open.add(container);
+    const parts = containerParts(container);
+    pending.push(new Closing(container, Array.isArray(container) ? "]" : "}"));
+    for (let i = parts.length - 1; i >= 0; i -= 1) pending.push(parts[i]);
+    text += Array.isArray(container) ? "[" : "{";
+  }
+  return text;
+}
+
+/** The digest of a reply's JSON value: the SHA-256 of its canonical form. */
+export function replyDigest(value: unknown): string {
+  return createHash("sha256").update(canonicalJson(value)).digest("hex");
+}
+
+/**
+ * The digest of a reply's text read as JSON (replyDigest); undefined when it
+ * is not JSON. Only the parse is guarded: replyDigest writes any value
+ * JSON.parse returns, however deeply nested.
+ */
+function rawReplyDigest(raw_text: string): string | undefined {
+  let value: unknown;
+  try {
+    value = JSON.parse(raw_text);
+  } catch {
+    return undefined;
+  }
+  return replyDigest(value);
+}
+
+/**
+ * The receipt of an invocation read once (soleReceipt) whose reply was
+ * `value`: the ledger entry's digest is replyDigest(value). What the run
+ * keeps of a reply (a proposal, a verdict) is then the reply that receipt
+ * came with, not words written beside it.
+ */
+export function boundReply(state: PipelineState, invocation_id: string, route: PlanModel, value: unknown): PlanReceipt | undefined {
+  const entries = entriesOf(state, invocation_id);
+  return entries.length === 1 && entries[0]!.reply_sha256 === replyDigest(value) ? onRoute(entries[0], route) : undefined;
+}
+
+/** Whether the ledger holds a reply to `invocation_id`, under any route. */
+export function hasReply(state: PipelineState, invocation_id: string): boolean {
+  return entriesOf(state, invocation_id).length > 0;
+}
+
+/**
+ * The ledger with the receipts of one reply, by invocation, each with the
+ * digest of its reply in `result`: an entry of the same invocation under the
+ * same receipt is replaced, and the new one goes to the end, so the latest
+ * entry of an invocation is always its latest reply and a receipt accepted
+ * again does not grow the ledger.
+ */
+export function withReceipts(state: PipelineState, receipts: ReadonlyMap<string, PlanReceipt>,
+  result: Extract<ActionResult, { kind: "subagent_batch_result" }>): PipelineState {
   let ledger = [...observedReceipts(state)];
   for (const [invocation_id, receipt] of receipts) {
-    const entry = { invocation_id, ...receipt };
-    ledger = [...ledger.filter((kept) => !isDeepStrictEqual(kept, entry)), entry];
+    const raw_text = result.responses.find((reply) => reply.invocation_id === invocation_id)?.raw_text;
+    // A receipt without a reply text, or with an empty one (not JSON either), records no digest; nor does a reply
+    // longer than a model reply, which parseReply (reviewed-plan.ts) refuses to read, so no digest of it is ever compared.
+    const reply_sha256 = raw_text && fitsModelReplyText(raw_text) && rawReplyDigest(raw_text);
+    const entry: PlanLedgerEntry = { invocation_id, ...receipt, ...(reply_sha256 ? { reply_sha256 } : {}) };
+    ledger = [...ledger.filter((kept) => kept.invocation_id !== invocation_id || kept.provider !== receipt.provider ||
+      kept.model !== receipt.model || kept.session_id !== receipt.session_id), entry];
   }
   return { ...state, model_receipts: ledger };
 }
