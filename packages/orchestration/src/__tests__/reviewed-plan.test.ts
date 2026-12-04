@@ -18,12 +18,12 @@ import { createHash } from "node:crypto";
 import { newPipelineState, PipelineStateSchema, type ActionResult, type NextAction, type PipelineState } from "../index.js";
 import {
   acceptPlanClarification, MAX_PLAN_REVISIONS, PLAN_ACTION_TOO_LARGE, PLAN_DRAFT_REFUSED, PLAN_RECORD_UNBOUND, PLAN_REVIEW_REFUSED,
-  readReviewedPlan, renderPlanClarification, reviewPlan,
+  planReviewRecord, readReviewedPlan, renderPlanClarification, reviewPlan,
 } from "../reviewed-plan.js";
-import { PLAN_REPLY_MAX_CHARS, PlanningRequestSchema, PlanRevisionContextSchema, PlanRevisionSchema, type PlanLedgerEntry, type PlanReceipt } from "../types/plan-review.js";
+import { PlanningRequestSchema, PlanRevisionContextSchema, PlanRevisionSchema, type PlanLedgerEntry, type PlanReceipt } from "../types/plan-review.js";
 import { observedReceipts, replyDigest, withReceipts } from "../plan-routing.js";
 type BatchResult = Extract<ActionResult, { kind: "subagent_batch_result" }>;
-import { MAX_RESPONSE_CHARS } from "../types/state/bounded-io.js";
+import { MAX_RESPONSE_CHARS, MODEL_REPLY_MAX_CHARS } from "../types/state/bounded-io.js";
 import { bindPlanProposal } from "../verified-plan.js";
 
 // Claude only: one provider, two models, each answering in its own session.
@@ -248,6 +248,10 @@ describe("attacks on the review evidence", () => {
     const review = dispatchedReview();
     expect(reviewPlan(review.state, define, { kind: "subagent_batch_result", batch_id: review.action.batch_id, responses: [] }, review.action).reasons)
       .toEqual([PLAN_REVIEW_REFUSED]);
+    // Receipts that name the invocation do not stand in for its missing reply.
+    const receipts = new Map([[review.action.batch_id, reviewReceipt]]);
+    expect(reviewPlan(review.state, define, { kind: "subagent_batch_result", batch_id: review.action.batch_id, responses: [] },
+      review.action, receipts).reasons).toEqual([PLAN_REVIEW_REFUSED]);
   });
 
   it("serves no plan from a handed-back request that names one model for both roles", () => {
@@ -591,6 +595,14 @@ describe("an operator's clarification of a plan that needs attention", () => {
     ["an unknown criterion", { acceptance_id: "AC-9" }],
   ])("refuses an answer naming %s", (_, change) => {
     expect(acceptPlanClarification(stopped(), define, { ...revision, ...change })).toBeUndefined();
+  });
+
+  it("refuses an answer to a finding of a blocked plan: only a plan that needs attention is drafted again", () => {
+    const blocked = { ...attention, status: "blocked" };
+    const state = reviewed(blocked).state;
+    expect(state.planning!.verdict).toEqual(blocked);
+    expect(planReviewRecord(state, define)).toBe(state.planning);
+    expect(acceptPlanClarification(state, define, revision)).toBeUndefined();
   });
 
   it("finds the criterion the answer names among several", () => {
@@ -1051,6 +1063,104 @@ describe("bounded Plan revision loop", () => {
       }
     });
 
+    it("reads every saved proposal as written: the same values in another key order are not the bytes the reducer bound", () => {
+      const reorder = ({ step, objective, verification, acceptance_ids }: typeof proposal) =>
+        ({ acceptance_ids, verification, objective, step });
+      const rev0Review = dispatchedReview();
+      const rev1Draft = run(rev0Review.state, reply(rev0Review.action, attention, reviewReceipt));
+      const rev1Review = run(rev1Draft.state, reply(rev1Draft.action!, revisedProposal, draftReceipt));
+      const finished = run(rev1Review.state, reply(rev1Review.action!, revisedClear, reviewReceipt));
+      const planning = finished.state.planning!;
+      const refused = run(rev1Review.state, reply(rev1Review.action!, "not json", reviewReceipt)).state;
+      expect(refused.planning!.revision_refused).toHaveProperty("proposal", revisedProposal);
+      expect(planReviewRecord(refused, define)).toBe(refused.planning);
+      // A redraft whose review would not fit one action: the refusal keeps the drafted proposal.
+      const room = MAX_RESPONSE_CHARS / 2 - JSON.stringify(rev1Draft.action).length;
+      const long = { ...attention, findings: [{ acceptance_id: "AC-1", detail: attention.findings[0]!.detail + "x".repeat(room - 200) }] };
+      const longDraft = run(rev0Review.state, reply(rev0Review.action, long, reviewReceipt));
+      const tooLarge = run(longDraft.state, reply(longDraft.action!, revisedProposal, draftReceipt)).state;
+      expect(tooLarge.planning!.revision_refused).toEqual({ revision: 1, error: PLAN_ACTION_TOO_LARGE, proposal: revisedProposal });
+      expect(planReviewRecord(tooLarge, define)).toBe(tooLarge.planning);
+      expect(planReviewRecord(rev0Review.state, define)).toBe(rev0Review.state.planning);
+      // The saved verdict is on the bytes the reducer bound: the current proposal in another key order is another plan.
+      for (const [original, altered, code] of [
+        [finished.state, { ...finished.state, planning: { ...planning, proposal: reorder(planning.proposal!) } }, "plan_review_stale"],
+        [finished.state, { ...finished.state, planning: { ...planning, revisions: [{ ...planning.revisions![0]!, proposal: reorder(proposal) }] } },
+          "plan_review_required"],
+        [refused, { ...refused, planning: { ...refused.planning!,
+          revision_refused: { ...refused.planning!.revision_refused!, proposal: reorder(revisedProposal) } } }, "plan_review_required"],
+        // Pending its review: the reviewer would judge a plan_sha256 the draft receipt never bound.
+        [rev0Review.state, { ...rev0Review.state, planning: { ...rev0Review.state.planning!, proposal: reorder(proposal) } },
+          "plan_review_required"],
+        // A refusal for the size of the next action, which reads no reply: the proposal it keeps is still the draft's reply.
+        [tooLarge, { ...tooLarge, planning: { ...tooLarge.planning!,
+          revision_refused: { ...tooLarge.planning!.revision_refused!, proposal: reorder(revisedProposal) } } }, "plan_review_required"],
+      ] as const) {
+        expect(JSON.stringify(altered)).not.toBe(JSON.stringify(original));
+        expect(planReviewRecord(altered, define)).toEqual({ input_sha256: inputOf(request), error: PLAN_RECORD_UNBOUND });
+        expect(readReviewedPlan(altered, define, "delivery")).toHaveProperty("error.code", code);
+        expect(run(altered)).toEqual(unbound(altered));
+      }
+    });
+
+    it("refuses a saved proposal that does not cover the step, even when its draft and review receipts bind it", () => {
+      const settled = reviewed().state;
+      const input = inputOf(request);
+      // The record and its ledger rewritten together around `drafted`: its draft entry, its verdict and its review entry.
+      const rebound = (drafted: typeof proposal): PipelineState => {
+        const forgedVerdict = { ...verdict, plan_sha256: bindPlanProposal(define, drafted).plan_sha256 };
+        const ledger = editLedger(settled, isDraft, { reply_sha256: replyDigest(drafted) });
+        return editLedger({ ...ledger, planning: { ...settled.planning!, proposal: drafted, verdict: forgedVerdict } }, isReview, {
+          invocation_id: "spec_plan_review_" + sha({ input_sha256: input, plan_sha256: forgedVerdict.plan_sha256 }),
+          reply_sha256: replyDigest(forgedVerdict),
+        });
+      };
+      // A verdict kept without the proposal it judged is no attempt the reducer recorded, even one on the digest a
+      // binding computed on nothing would have: only the absence of a proposal refuses it.
+      const { proposal: _judged, ...withoutProposal } = settled.planning!;
+      const onNothing = { ...verdict, plan_sha256: bindPlanProposal(define, undefined as never).plan_sha256 };
+      const bare = { ...settled, planning: { ...withoutProposal, verdict: onNothing } };
+      expect(planReviewRecord(bare, define)).toEqual({ input_sha256: input, error: PLAN_RECORD_UNBOUND });
+      expect(readReviewedPlan(bare, define, "delivery")).toHaveProperty("error.code", "plan_review_stale");
+      // Control: other covered words, bound the same way, are a record the reducer could have written.
+      const covered = rebound({ ...proposal, objective: "Capture the manifest the build wrote." });
+      expect(planReviewRecord(covered, define)).toBe(covered.planning);
+      expect(readReviewedPlan(covered, define, "delivery")).toHaveProperty("reviewed_plan.proposal.objective", "Capture the manifest the build wrote.");
+      for (const uncovered of [
+        { ...proposal, acceptance_ids: ["AC-2"] },
+        { ...proposal, acceptance_ids: ["AC-2", "AC-1", "AC-1"] },
+        { ...proposal, step: "release" },
+        { ...proposal, verification: " " },
+      ]) {
+        const forged = rebound(uncovered);
+        expect(planReviewRecord(forged, define)).toEqual({ input_sha256: input, error: PLAN_RECORD_UNBOUND });
+        // Its verdict is on its bytes, but no proposal the reducer keeps: the review does not cover a plan of the step.
+        expect(readReviewedPlan(forged, define, "delivery")).toHaveProperty("error.code", "plan_review_stale");
+      }
+    });
+
+    it("refuses a pending proposal that does not cover the step, even when its draft receipt binds it, before any review", () => {
+      const pending = dispatchedReview().state;
+      const input = inputOf(request);
+      const rebound = (drafted: typeof proposal): PipelineState =>
+        editLedger({ ...pending, planning: { ...pending.planning!, proposal: drafted } }, isDraft, { reply_sha256: replyDigest(drafted) });
+      // Control: other covered words, bound the same way, are a pending record the reducer could have written.
+      const covered = rebound({ ...proposal, objective: "Capture the manifest the build wrote." });
+      expect(planReviewRecord(covered, define)).toBe(covered.planning);
+      expect(run(covered).action?.purpose).toBe("judge");
+      for (const uncovered of [
+        { ...proposal, acceptance_ids: ["AC-2"] },
+        { ...proposal, step: "release" },
+        { ...proposal, verification: " " },
+      ]) {
+        const forged = rebound(uncovered);
+        expect(planReviewRecord(forged, define)).toEqual({ input_sha256: input, error: PLAN_RECORD_UNBOUND });
+        const out = run(forged);
+        expect(out.action).toBeUndefined();
+        expect(out.state.planning).toEqual({ input_sha256: input, error: PLAN_RECORD_UNBOUND });
+      }
+    });
+
     it("refuses a history whose attempt lacks its sole draft or review receipt, at every revision", () => {
       const settled = exhausted();
       const clarify = { run_id: define.run_id, plan_sha256: bound.plan_sha256, acceptance_id: "AC-1", clarification: "Production build." };
@@ -1254,10 +1364,126 @@ describe("the context of a clarification", () => {
   const size = (id: number, question: number) => JSON.stringify({ acceptance_id: "i".repeat(id), detail: "q".repeat(question) }).length;
 
   it("bounds the criterion id and the question together, within one model reply", () => {
-    const question = PLAN_REPLY_MAX_CHARS - size(10, 0);
-    expect(size(10, question)).toBe(PLAN_REPLY_MAX_CHARS);
+    const question = MODEL_REPLY_MAX_CHARS - size(10, 0);
+    expect(size(10, question)).toBe(MODEL_REPLY_MAX_CHARS);
     expect(PlanRevisionContextSchema.safeParse(context("i".repeat(10), "q".repeat(question))).success).toBe(true);
     expect(PlanRevisionContextSchema.safeParse(context("i".repeat(11), "q".repeat(question))).success).toBe(false);
-    expect(PlanRevisionContextSchema.safeParse(context("i".repeat(PLAN_REPLY_MAX_CHARS), "q")).success).toBe(false);
+    expect(PlanRevisionContextSchema.safeParse(context("i".repeat(MODEL_REPLY_MAX_CHARS), "q")).success).toBe(false);
+  });
+});
+
+// Each record below rests on ledger entries the reducer itself wrote (a refused reply joins the ledger before it is
+// read), or on one entry added beside them, and fails one check of its binding only: no other check of the record
+// refuses it in that check's place.
+describe("a saved record that fails one check of its binding, on replies the ledger holds", () => {
+  const input_sha256 = inputOf(request);
+  const REQUIRED = { error: { code: "plan_review_required", message: "The requested plan lacks a current independent clear review." } };
+  const uncovered = { ...proposal, acceptance_ids: ["AC-1"] };
+  const withPlanning = (state: PipelineState, planning: object): PipelineState => ({ ...state, planning: planning as never });
+  /** The reducer refuses the record before any model sees it, and reports it as one it did not write. */
+  function expectUnbound(forged: PipelineState) {
+    expect(run(forged)).toEqual({ state: { ...forged, planning: { input_sha256, error: PLAN_RECORD_UNBOUND } }, reasons: [PLAN_RECORD_UNBOUND] });
+    expect(planReviewRecord(forged, define)).toEqual({ input_sha256: forged.planning!.input_sha256, error: PLAN_RECORD_UNBOUND });
+  }
+  /** The state once the reviewer's reply `body` to the first review was refused, its receipt kept in the ledger. */
+  function refusedReview(body: object): PipelineState {
+    const review = dispatchedReview();
+    const out = run(review.state, reply(review.action, body, reviewReceipt));
+    expect(out.reasons).toEqual([PLAN_REVIEW_REFUSED]);
+    expect(observedReceipts(out.state).filter(isReview))
+      .toEqual([{ invocation_id: review.action.batch_id, ...reviewReceipt, reply_sha256: replyDigest(body) }]);
+    return out.state;
+  }
+
+  it("refuses a verdict on other bytes than its proposal's", () => {
+    const other = { plan_sha256: "f".repeat(64), status: "clear", findings: [] };
+    expectUnbound(withPlanning(refusedReview(other), { input_sha256, proposal, verdict: other }));
+  });
+
+  it("refuses a verdict whose finding names a criterion the Define does not have", () => {
+    // Blocked: a needs_attention verdict at revision 0 is refused before its binding is read.
+    const unknown = { plan_sha256: bound.plan_sha256, status: "blocked", findings: [{ acceptance_id: "AC-9", detail: "Unknown." }] };
+    expectUnbound(withPlanning(refusedReview(unknown), { input_sha256, proposal, verdict: unknown }));
+  });
+
+  it("refuses a proposal that does not cover the Define, even beside a verdict on the binding of no proposal", () => {
+    const draft = drafting();
+    const refused = run(draft.state, reply(draft.action, uncovered, draftReceipt));
+    expect(refused.reasons).toEqual([PLAN_DRAFT_REFUSED]);
+    // The only verdict the cover check alone refuses: one on the digest a binding computed on nothing would have,
+    // under a review receipt of the uncovered bytes.
+    const onNothing = { plan_sha256: bindPlanProposal(define, undefined as never).plan_sha256, status: "clear", findings: [] };
+    const reviewOfUncovered = "spec_plan_review_" + sha({ input_sha256, plan_sha256: bindPlanProposal(define, uncovered).plan_sha256 });
+    expectUnbound({ ...withPlanning(refused.state, { input_sha256, proposal: uncovered, verdict: onNothing }),
+      model_receipts: [...refused.state.model_receipts!,
+        { invocation_id: reviewOfUncovered, ...reviewReceipt, reply_sha256: replyDigest(onNothing) }] });
+  });
+
+  it("refuses an attempt sent back whose verdict was not needs_attention", () => {
+    for (const body of [verdict, { ...attention, status: "blocked" }]) {
+      const settled = reviewed(body).state;
+      expect(settled.planning!.verdict).toEqual(body);
+      expectUnbound(withPlanning(settled, { input_sha256, revisions: [{ proposal, verdict: body }] }));
+    }
+  });
+
+  it("refuses more attempts sent back than MAX_PLAN_REVISIONS, though each is bound", () => {
+    const settled = exhausted().state;
+    const { revisions, proposal: last, verdict: lastVerdict } = settled.planning!;
+    expect(revisions).toHaveLength(MAX_PLAN_REVISIONS);
+    expectUnbound(withPlanning(settled, { input_sha256, revisions: [...revisions!, { proposal: last, verdict: lastVerdict }] }));
+  });
+
+  it("refuses a refused review of a redraft that does not cover the Define, though the ledger holds both its replies", () => {
+    const rev0Review = dispatchedReview();
+    const rev1Draft = run(rev0Review.state, reply(rev0Review.action, attention, reviewReceipt));
+    const refusedDraft = run(rev1Draft.state, reply(rev1Draft.action!, uncovered, draftReceipt));
+    expect(refusedDraft.state.planning!.revision_refused).toEqual({ revision: 1, error: PLAN_DRAFT_REFUSED });
+    const reviewOfUncovered = "spec_plan_review_" + sha({ input_sha256, plan_sha256: bindPlanProposal(define, uncovered).plan_sha256,
+      revision: 1, prior_review_sha256: sha({ proposal, verdict: attention }) });
+    expectUnbound({
+      ...withPlanning(refusedDraft.state, { ...refusedDraft.state.planning!,
+        revision_refused: { revision: 1, error: PLAN_REVIEW_REFUSED, proposal: uncovered } }),
+      model_receipts: [...refusedDraft.state.model_receipts!, { invocation_id: reviewOfUncovered, ...reviewReceipt, reply_sha256: replyDigest("{}") }],
+    });
+  });
+
+  it("reports no record without the run's verified Define, even one with nothing to bind", () => {
+    const pending = drafting().state;
+    expect(planReviewRecord(pending, define)).toEqual({ input_sha256 });
+    expect(planReviewRecord(pending, undefined)).toEqual({ input_sha256, error: PLAN_RECORD_UNBOUND });
+  });
+
+  /** A review finished under an earlier intent, and the same plan reviewed again under the current one. */
+  function reviewedTwice() {
+    const earlier = reviewed().state;
+    const draft = drafting({ ...earlier, feature_description: "Retain the release manifest" });
+    const review = run(draft.state, reply(draft.action, proposal, draftReceipt));
+    const current = run(review.state, reply(review.action!, verdict, reviewReceipt)).state;
+    expect(readReviewedPlan(current, define, "delivery")).toHaveProperty("reviewed_plan");
+    expect(current.planning!.input_sha256).not.toBe(input_sha256);
+    return { earlier, current };
+  }
+
+  it("reports a record of earlier inputs as unbound, though the ledger binds it under them", () => {
+    const { earlier, current } = reviewedTwice();
+    expect(planReviewRecord(earlier, define)).toEqual(earlier.planning);
+    const rekeyed = { ...current, planning: earlier.planning };
+    expect(planReviewRecord(rekeyed, define)).toEqual({ input_sha256, error: PLAN_RECORD_UNBOUND });
+  });
+
+  it("serves no plan saved under earlier inputs, though the ledger binds it under those and the current ones", () => {
+    const { earlier, current } = reviewedTwice();
+    expect(readReviewedPlan({ ...current, planning: earlier.planning }, define, "delivery")).toEqual(REQUIRED);
+  });
+
+  it("serves no clear plan beside a refused revision, though the ledger holds a reply to that revision's draft", () => {
+    const finished = reviewed().state;
+    const redraft = "spec_plan_draft_" + sha({ input_sha256, revision: 1, prior_review_sha256: sha({ proposal, verdict }) });
+    const forged: PipelineState = {
+      ...withPlanning(finished, { ...finished.planning!, revision_refused: { revision: 1, error: PLAN_DRAFT_REFUSED } }),
+      model_receipts: [...finished.model_receipts!, { invocation_id: redraft, ...draftReceipt, reply_sha256: replyDigest("{}") }],
+    };
+    expect(readReviewedPlan(forged, define, "delivery")).toEqual(REQUIRED);
   });
 });

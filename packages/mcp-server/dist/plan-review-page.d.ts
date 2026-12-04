@@ -23,7 +23,7 @@
  * refused revision, drafted but never reviewed. A reply the reducer refused
  * as evidence (a draft that does not cover the Define, a verdict that does not
  * parse) is not kept, so it is not in the record. A reply is never cut, so
- * the unit of a page is one reply. Each one fits PLAN_REPLY_MAX_CHARS, half
+ * the unit of a page is one reply. Each one fits MODEL_REPLY_MAX_CHARS, half
  * the budget, and the diagnosis that rides on every page is bounded by
  * PlanError (types/plan-review.ts): one of the reducer's own short messages, so
  * every page fits the budget.

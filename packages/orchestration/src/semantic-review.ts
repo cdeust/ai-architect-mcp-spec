@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { agentSubagentType } from "@prd-gen/core";
 import { isNormativeDefineQuote } from "@prd-gen/validation";
 import { documentSections, prdSections } from "./section-plan.js";
-import { MAX_RESPONSE_CHARS } from "./types/state/bounded-io.js";
+import { fitsModelAction, fitsModelReplyText } from "./types/state/bounded-io.js";
 import { SemanticReviewAxesSchema, SemanticReviewAxisNameSchema } from "./types/state/verification-plan.js";
 import { matchesPlanModel, sharesSession, type PlanModel, type PlanReceipt } from "./types/plan-review.js";
 import { latestReceipt, observedReceipts, soleReceipt } from "./plan-routing.js";
@@ -114,7 +114,7 @@ function supportsNormativePair(citations: readonly ResolvedCitation[]): boolean 
 
 function parseAxes(raw: string | undefined, sources: readonly ReviewSource[]) {
   // Keep the result within the existing MCP response budget.
-  if (!raw || raw.length > MAX_RESPONSE_CHARS / 2) return undefined;
+  if (!raw || !fitsModelReplyText(raw)) return undefined;
   let data: unknown;
   try {
     data = JSON.parse(raw);
@@ -150,7 +150,7 @@ export function reviewSemanticCoverage(state: PipelineState, result: ActionResul
   if (state.semantic_review?.digest === current.digest) return { state };
   // A single oversized invocation cannot be paged without losing the evidence for an omission.
   const prompt = REVIEW_INSTRUCTIONS + "\n\n" + current.serialized;
-  if (JSON.stringify(prompt).length > MAX_RESPONSE_CHARS / 2) {
+  if (!fitsModelAction(JSON.stringify(prompt))) {
     return { state: { ...state, semantic_review: { digest: current.digest } } };
   }
 

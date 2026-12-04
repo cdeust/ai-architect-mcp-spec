@@ -52393,6 +52393,10 @@ var PipelineStepSchema = external_exports.enum([
 
 // packages/orchestration/dist/types/state/bounded-io.js
 var MAX_RESPONSE_CHARS = 1e5;
+var MODEL_ACTION_MAX_CHARS = MAX_RESPONSE_CHARS / 2;
+var MODEL_REPLY_MAX_CHARS = MAX_RESPONSE_CHARS / 2;
+var fitsModelAction = (json2) => json2.length <= MODEL_ACTION_MAX_CHARS;
+var fitsModelReplyText = (raw_text) => raw_text.length <= MODEL_REPLY_MAX_CHARS;
 var CLARIFICATION_TURN_CHARS = 1e3;
 var MAX_CLARIFICATION_TURNS = Math.floor(MAX_RESPONSE_CHARS / 2 / CLARIFICATION_TURN_CHARS);
 var ERROR_MESSAGE_CHARS = 500;
@@ -53518,8 +53522,7 @@ var DefineRevisionStateFields = {
 };
 
 // packages/orchestration/dist/types/plan-review.js
-var PLAN_REPLY_MAX_CHARS = MAX_RESPONSE_CHARS / 2;
-var fitsPlanReply = (value) => JSON.stringify(value).length <= PLAN_REPLY_MAX_CHARS;
+var fitsPlanReply = (value) => JSON.stringify(value).length <= MODEL_REPLY_MAX_CHARS;
 var PLAN_DRAFT_REFUSED = "plan_review: the draft did not provide a complete proposal from the configured model";
 var PLAN_REVIEW_REFUSED = "plan_review: valid independent review evidence is required for the drafted plan";
 var PLAN_ACTION_TOO_LARGE = "plan_review: complete evidence exceeds the model action budget";
@@ -54668,25 +54671,67 @@ function soleReceipt(state, invocation_id, route) {
   const entries = entriesOf(state, invocation_id);
   return entries.length === 1 ? onRoute(entries[0], route) : void 0;
 }
-function canonicalJson(value) {
-  if (Array.isArray(value))
-    return `[${value.map(canonicalJson).join(",")}]`;
-  if (value !== null && typeof value === "object") {
-    return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${canonicalJson(value[key])}`).join(",")}}`;
+function isContainer(value) {
+  return value !== null && typeof value === "object";
+}
+function containerParts(container) {
+  if (Array.isArray(container)) {
+    return Array.from(container, (element, i2) => [i2 > 0 ? "," : "", isContainer(element) ? element : JSON.stringify(element) ?? ""]).flat();
   }
-  return JSON.stringify(value);
+  const record2 = container;
+  return Object.keys(record2).sort().flatMap((key, i2) => {
+    const member = record2[key];
+    return [`${i2 > 0 ? "," : ""}${JSON.stringify(key)}:`, isContainer(member) ? member : `${JSON.stringify(member)}`];
+  });
+}
+var Closing = class {
+  container;
+  bracket;
+  constructor(container, bracket) {
+    this.container = container;
+    this.bracket = bracket;
+  }
+};
+function canonicalJson(value) {
+  if (!isContainer(value))
+    return JSON.stringify(value);
+  let text2 = "";
+  const open2 = /* @__PURE__ */ new Set();
+  const pending = [value];
+  while (pending.length > 0) {
+    const item = pending.pop();
+    if (typeof item === "string") {
+      text2 += item;
+      continue;
+    }
+    if (item instanceof Closing) {
+      text2 += item.bracket;
+      open2.delete(item.container);
+      continue;
+    }
+    const container = item;
+    if (open2.has(container))
+      throw new TypeError("A cyclic value has no canonical JSON form");
+    open2.add(container);
+    const parts = containerParts(container);
+    pending.push(new Closing(container, Array.isArray(container) ? "]" : "}"));
+    for (let i2 = parts.length - 1; i2 >= 0; i2 -= 1)
+      pending.push(parts[i2]);
+    text2 += Array.isArray(container) ? "[" : "{";
+  }
+  return text2;
 }
 function replyDigest(value) {
   return createHash("sha256").update(canonicalJson(value)).digest("hex");
 }
 function rawReplyDigest(raw_text) {
-  if (raw_text === void 0)
-    return void 0;
+  let value;
   try {
-    return replyDigest(JSON.parse(raw_text));
+    value = JSON.parse(raw_text);
   } catch {
     return void 0;
   }
+  return replyDigest(value);
 }
 function boundReply(state, invocation_id, route, value) {
   const entries = entriesOf(state, invocation_id);
@@ -54698,7 +54743,8 @@ function hasReply(state, invocation_id) {
 function withReceipts(state, receipts, result) {
   let ledger = [...observedReceipts(state)];
   for (const [invocation_id, receipt] of receipts) {
-    const reply_sha256 = rawReplyDigest(result.responses.find((reply) => reply.invocation_id === invocation_id)?.raw_text);
+    const raw_text = result.responses.find((reply) => reply.invocation_id === invocation_id)?.raw_text;
+    const reply_sha256 = raw_text && fitsModelReplyText(raw_text) && rawReplyDigest(raw_text);
     const entry = { invocation_id, ...receipt, ...reply_sha256 ? { reply_sha256 } : {} };
     ledger = [...ledger.filter((kept) => kept.invocation_id !== invocation_id || kept.provider !== receipt.provider || kept.model !== receipt.model || kept.session_id !== receipt.session_id), entry];
   }
@@ -54950,7 +54996,7 @@ function supportsNormativePair(citations) {
   return anchor2.source.kind !== "clarification_question" && anchor2.quote !== counterpart.quote && isNormativeDefineQuote({ type: kind, content: text2 }, counterpart.quote);
 }
 function parseAxes(raw, sources) {
-  if (!raw || raw.length > MAX_RESPONSE_CHARS / 2)
+  if (!raw || !fitsModelReplyText(raw))
     return void 0;
   let data;
   try {
@@ -54985,7 +55031,7 @@ function reviewSemanticCoverage(state, result, receipts) {
   if (state.semantic_review?.digest === current.digest)
     return { state };
   const prompt = REVIEW_INSTRUCTIONS + "\n\n" + current.serialized;
-  if (JSON.stringify(prompt).length > MAX_RESPONSE_CHARS / 2) {
+  if (!fitsModelAction(JSON.stringify(prompt))) {
     return { state: { ...state, semantic_review: { digest: current.digest } } };
   }
   const action = semanticAction(state, current.digest, prompt);
@@ -56592,7 +56638,6 @@ function bindPlanProposal(define2, proposal) {
 }
 
 // packages/orchestration/dist/reviewed-plan.js
-var ACTION_BUDGET_CHARS = PLAN_REPLY_MAX_CHARS;
 var DRAFT_INSTRUCTION = "Write a planning proposal. Return only JSON with step, objective, verification and acceptance_ids. Include each Define acceptance ID exactly once, and state an explicit, concrete check in verification for every acceptance criterion in define.acceptance without summarizing or omitting any. When prior_review is present, address every finding from prior_review.verdict.findings while keeping all acceptance criteria covered. A finding that only the operator can answer stays open: do not answer it by an assumption that define, intent or clarification does not state.";
 var REVIEW_INSTRUCTION = "Compare the exact proposed plan with Define. Return only JSON with plan_sha256, status (clear, needs_attention or blocked) and findings. Each finding contains acceptance_id and a specific detail or clarification. Clear requires no findings. When prior_review is present, a finding of prior_review.verdict that the plan answers by an assumption that define, intent or clarification does not state stays a finding, and the status is then needs_attention.";
 function revisionKey(sentBack) {
@@ -56624,13 +56669,13 @@ function planAction(phase, id, model, data) {
   };
 }
 function parseReply(result, action, expected, receipts) {
-  if (result.responses.length !== 1)
+  const [reply, ...others] = result.responses;
+  if (reply === void 0 || others.length > 0)
     return void 0;
-  const reply = result.responses[0];
   const receipt = receipts?.get(reply.invocation_id);
   if (receipt === void 0 || !matchesPlanModel(receipt, expected))
     return void 0;
-  if (reply.invocation_id !== action.batch_id || reply.error !== void 0 || !reply.raw_text || reply.raw_text.length > ACTION_BUDGET_CHARS)
+  if (reply.invocation_id !== action.batch_id || reply.error !== void 0 || !reply.raw_text || !fitsModelReplyText(reply.raw_text))
     return void 0;
   let value;
   try {
@@ -56648,6 +56693,13 @@ function coveredProposal(define2, step2, value) {
   if (proposal.step !== step2 || !proposal.objective.trim() || !proposal.verification.trim() || ids.size !== proposal.acceptance_ids.length || ids.size !== define2.acceptance.length || define2.acceptance.some(({ id }) => !ids.has(id)))
     return void 0;
   return proposal;
+}
+function isCovered(define2, step2, proposal) {
+  const covered = coveredProposal(define2, step2, proposal);
+  return covered !== void 0 && JSON.stringify(covered) === JSON.stringify(proposal);
+}
+function isDrafted(state, define2, request, input_sha256, sentBack, proposal) {
+  return isCovered(define2, request.step, proposal) && boundReply(state, draftId(input_sha256, sentBack), request.drafter, proposal) !== void 0;
 }
 function clarificationForPlan(state) {
   return state.plan_revision && state.plan_revision_context ? {
@@ -56667,7 +56719,7 @@ function nextPlanAction(state, define2, request, input_sha256, sentBack, proposa
   const context = { define: define2, intent: state.feature_description, clarification: clarificationForPlan(state) };
   return plan ? { plan, action: planAction(REVIEW, reviewId(input_sha256, plan.plan_sha256, sentBack), request.reviewer, { ...context, plan, prior_review }) } : { action: planAction(DRAFT, draftId(input_sha256, sentBack), request.drafter, { ...context, step: request.step, prior_review }) };
 }
-var overBudget = (action) => JSON.stringify(action).length > ACTION_BUDGET_CHARS;
+var overBudget = (action) => !fitsModelAction(JSON.stringify(action));
 function planningInput(state, define2) {
   return fileSha256(JSON.stringify({
     define: define2,
@@ -56682,7 +56734,7 @@ function store(state, planning) {
 function refuse2(state, prior, error62) {
   return { state: store(state, { ...prior, error: error62 }), reasons: [error62] };
 }
-function refuseRevision(state, define2, prior, error62) {
+function refuseRevision(state, prior, error62) {
   const revisions = prior.revisions ?? [];
   const last = revisions.at(-1);
   if (!last)
@@ -56694,15 +56746,10 @@ function refuseRevision(state, define2, prior, error62) {
     proposal: last.proposal,
     verdict: last.verdict,
     revision_refused: { revision: revisions.length, error: error62, ...prior.proposal ? { proposal: prior.proposal } : {} }
-  }), define2, state.planning_request.step);
+  }));
 }
-function settled(state, define2, step2) {
-  const prior = state.planning;
-  const reasons = planReviewReasons(prior);
-  const reviewed = readReviewedPlan(state, define2, step2);
-  if (reasons.length > 0 || !("error" in reviewed))
-    return { state, reasons };
-  return refuse2(state, prior, reviewed.error.message);
+function settled(state) {
+  return { state, reasons: planReviewReasons(state.planning) };
 }
 function reviewPlan(state, define2, result, dispatched, receipts) {
   const request = state.planning_request;
@@ -56713,10 +56760,10 @@ function reviewPlan(state, define2, result, dispatched, receipts) {
   if (!boundRecord(state, define2, request, prior))
     return refuse2(state, { input_sha256 }, PLAN_RECORD_UNBOUND);
   if (prior.error !== void 0 || prior.verdict)
-    return settled(store(state, prior), define2, request.step);
+    return settled(store(state, prior));
   const { action, plan } = nextPlanAction(state, define2, request, input_sha256, prior.revisions ?? [], prior.proposal);
   if (overBudget(action))
-    return refuseRevision(state, define2, prior, PLAN_ACTION_TOO_LARGE);
+    return refuseRevision(state, prior, PLAN_ACTION_TOO_LARGE);
   const answered = result?.kind === "subagent_batch_result" && result.batch_id === action.batch_id && persistedReview(dispatched, action) !== void 0;
   if (!answered)
     return { state: store(state, prior), action };
@@ -56725,7 +56772,7 @@ function reviewPlan(state, define2, result, dispatched, receipts) {
   const draft = parseReply(result, action, request.drafter, receipts);
   const proposal = draft && coveredProposal(define2, request.step, draft.value);
   if (!proposal)
-    return refuseRevision(state, define2, prior, PLAN_DRAFT_REFUSED);
+    return refuseRevision(state, prior, PLAN_DRAFT_REFUSED);
   return reviewPlan(store(state, { ...prior, proposal }), define2, void 0, void 0);
 }
 function recordPlanVerdict(state, define2, prior, plan, reply) {
@@ -56734,12 +56781,12 @@ function recordPlanVerdict(state, define2, prior, plan, reply) {
   const revision = revisions.length;
   const drafter = soleReceipt(state, draftId(prior.input_sha256, revisions), state.planning_request.drafter);
   if (!reply || !parsed.success || parsed.data.plan_sha256 !== plan.plan_sha256 || !drafter || drafter.model === reply.receipt.model || parsed.data.findings.some(({ acceptance_id }) => !define2.acceptance.some(({ id }) => id === acceptance_id))) {
-    return refuseRevision(state, define2, prior, PLAN_REVIEW_REFUSED);
+    return refuseRevision(state, prior, PLAN_REVIEW_REFUSED);
   }
   if (parsed.data.status === "needs_attention" && revision < MAX_PLAN_REVISIONS) {
     return reviewPlan(store(state, {
       input_sha256: prior.input_sha256,
-      revisions: [...revisions, { proposal: prior.proposal, verdict: parsed.data }]
+      revisions: [...revisions, { proposal: plan.proposal, verdict: parsed.data }]
     }), define2, void 0, void 0);
   }
   return reviewPlan(store(state, { ...prior, verdict: parsed.data }), define2, void 0, void 0);
@@ -56749,14 +56796,20 @@ function attemptReceipts(state, define2, request, input_sha256, { proposal, verd
   const reviewer = boundReply(state, reviewId(input_sha256, bindPlanProposal(define2, proposal).plan_sha256, sentBack), request.reviewer, verdict);
   return drafter && reviewer && drafter.model !== reviewer.model && !sharesSession(observedReceipts(state)) ? { drafter, reviewer } : void 0;
 }
-function boundAttempt(state, define2, request, input_sha256, attempt, sentBack) {
-  const covered = coveredProposal(define2, request.step, attempt.proposal);
-  return covered !== void 0 && attempt.verdict.plan_sha256 === bindPlanProposal(define2, covered).plan_sha256 && attempt.verdict.findings.every(({ acceptance_id }) => define2.acceptance.some(({ id }) => id === acceptance_id)) && attemptReceipts(state, define2, request, input_sha256, attempt, sentBack) !== void 0;
+function boundAttempt(state, define2, request, input_sha256, { proposal, verdict }, sentBack) {
+  if (!isCovered(define2, request.step, proposal))
+    return void 0;
+  const attempt = { proposal, verdict };
+  const plan = bindPlanProposal(define2, proposal);
+  if (verdict.plan_sha256 !== plan.plan_sha256 || !verdict.findings.every(({ acceptance_id }) => define2.acceptance.some(({ id }) => id === acceptance_id)))
+    return void 0;
+  const receipts = attemptReceipts(state, define2, request, input_sha256, attempt, sentBack);
+  return receipts && { attempt, plan, receipts };
 }
 function boundRefusal(state, define2, request, input_sha256, { error: error62, proposal }, sentBack) {
-  const drafted = proposal && coveredProposal(define2, request.step, proposal);
-  if (proposal && !(drafted && boundReply(state, draftId(input_sha256, sentBack), request.drafter, drafted)))
+  if (proposal !== void 0 && !isDrafted(state, define2, request, input_sha256, sentBack, proposal))
     return false;
+  const drafted = proposal;
   const { action } = nextPlanAction(state, define2, request, input_sha256, sentBack, drafted);
   if (error62 === PLAN_ACTION_TOO_LARGE)
     return overBudget(action);
@@ -56765,14 +56818,15 @@ function boundRefusal(state, define2, request, input_sha256, { error: error62, p
 function boundRecord(state, define2, request, prior) {
   const { input_sha256, proposal, verdict, revision_refused } = prior;
   const sentBack = prior.revisions ?? [];
-  if (sentBack.length > MAX_PLAN_REVISIONS || !sentBack.every((attempt, revision) => attempt.verdict.status === "needs_attention" && boundAttempt(state, define2, request, input_sha256, attempt, sentBack.slice(0, revision))))
-    return false;
+  if (sentBack.length > MAX_PLAN_REVISIONS || !sentBack.every((attempt, revision) => attempt.verdict.status === "needs_attention" && boundAttempt(state, define2, request, input_sha256, attempt, sentBack.slice(0, revision)) !== void 0))
+    return void 0;
   if (verdict) {
     if (verdict.status === "needs_attention" && !revision_refused && sentBack.length < MAX_PLAN_REVISIONS)
-      return false;
-    return proposal !== void 0 && boundAttempt(state, define2, request, input_sha256, { proposal, verdict }, sentBack) && (!revision_refused || boundRefusal(state, define2, request, input_sha256, revision_refused, [...sentBack, { proposal, verdict }]));
+      return void 0;
+    const current = boundAttempt(state, define2, request, input_sha256, { proposal, verdict }, sentBack);
+    return current && (!revision_refused || boundRefusal(state, define2, request, input_sha256, revision_refused, [...sentBack, current.attempt])) ? { current } : void 0;
   }
-  return revision_refused === void 0 && (proposal === void 0 || boundReply(state, draftId(input_sha256, sentBack), request.drafter, proposal) !== void 0);
+  return revision_refused === void 0 && (proposal === void 0 || isDrafted(state, define2, request, input_sha256, sentBack, proposal)) ? {} : void 0;
 }
 function planReviewRecord(state, define2) {
   const planning = state.planning;
@@ -56793,16 +56847,11 @@ function readReviewedPlan(state, define2, step2) {
   const input_sha256 = planningInput(state, define2);
   if (request.step !== step2 || reviewed.input_sha256 !== input_sha256 || reviewed.error !== void 0 || reviewed.revision_refused !== void 0 || verdict.data.status !== "clear")
     return REVIEW_REQUIRED;
-  const proposal = coveredProposal(define2, step2, reviewed.proposal);
-  const plan = proposal && bindPlanProposal(define2, proposal);
-  if (!plan || verdict.data.plan_sha256 !== plan.plan_sha256) {
-    return { error: { code: "plan_review_stale", message: PLAN_REVIEW_STALE } };
-  }
-  const sentBack = reviewed.revisions ?? [];
-  const receipts = boundRecord(state, define2, request, reviewed) ? attemptReceipts(state, define2, request, input_sha256, { proposal, verdict: verdict.data }, sentBack) : void 0;
-  if (!receipts)
-    return REVIEW_REQUIRED;
-  return { reviewed_plan: { ...plan, ...receipts, verdict: verdict.data } };
+  const current = boundRecord(state, define2, request, reviewed)?.current;
+  if (current)
+    return { reviewed_plan: { ...current.plan, ...current.receipts, verdict: verdict.data } };
+  const proposal = reviewed.proposal;
+  return isCovered(define2, request.step, proposal) && verdict.data.plan_sha256 === bindPlanProposal(define2, proposal).plan_sha256 ? REVIEW_REQUIRED : { error: { code: "plan_review_stale", message: PLAN_REVIEW_STALE } };
 }
 function routeOf({ provider, model }) {
   return { provider, model };
@@ -57882,35 +57931,33 @@ var extractDataModel = ({ content, section_type }) => {
   return claims;
 };
 var FUNCTION_DECLARATION_RE = /\b(?:func|def|fn|function)\s+(\w+)\s*\(/g;
-function charKind(name323, i2) {
-  const c = name323.charCodeAt(i2);
-  if (c >= 65 && c <= 90)
-    return "upper";
-  if (c >= 97 && c <= 122)
-    return "lower";
-  if (c >= 48 && c <= 57)
-    return "digit";
-  return "other";
+var isUpper = (code2) => code2 >= 65 && code2 <= 90;
+var isLower = (code2) => code2 >= 97 && code2 <= 122;
+var isDigit = (code2) => code2 >= 48 && code2 <= 57;
+var WORD_CLASSES = [isUpper, isLower, isDigit];
+function charClass(name323, i2) {
+  const code2 = name323.charCodeAt(i2);
+  return WORD_CLASSES.find((inClass) => inClass(code2));
 }
-function runEnd(name323, i2, kind) {
+function runEnd(name323, i2, inClass) {
   let end = i2;
-  while (end < name323.length && charKind(name323, end) === kind)
+  while (inClass(name323.charCodeAt(end)))
     end += 1;
   return end;
 }
 function identifierWords(name323) {
   const words = [];
   let i2 = 0;
-  while (i2 < name323.length) {
+  while (i2 !== name323.length) {
     const start = i2;
-    const kind = charKind(name323, i2);
-    if (kind === "other") {
+    const inClass = charClass(name323, i2);
+    if (!inClass) {
       i2 += 1;
       continue;
     }
-    i2 = runEnd(name323, i2, kind);
-    if (kind === "upper" && charKind(name323, i2) === "lower") {
-      i2 = i2 - start > 1 ? i2 - 1 : runEnd(name323, i2, "lower");
+    i2 = runEnd(name323, i2, inClass);
+    if (inClass === isUpper && isLower(name323.charCodeAt(i2))) {
+      i2 = i2 - start > 1 ? i2 - 1 : runEnd(name323, i2, isLower);
     }
     words.push(name323.slice(start, i2));
   }
@@ -57940,7 +57987,7 @@ var extractTests = ({ content, section_type }) => {
       firstLine.set(key, index2);
   });
   return testFunctionMatches(content).map(({ name: name323, text: text2 }, index2) => {
-    const idx = firstLine.get(text2.trim());
+    const idx = firstLine.get(text2);
     return {
       claim_id: testClaimId(index2, name323),
       claim_type: "test_coverage",
@@ -58063,7 +58110,7 @@ function unitSpanAtLine(lines, index2) {
 }
 function testBlockSpan(lines, index2, limit) {
   let end = index2 + 1;
-  while (end < Math.max(limit, index2 + 1) && end < lines.length) {
+  while (end < limit) {
     const line = lines[end];
     if (line.trim() === "" || isFence(line) || HEADING_RE.test(line))
       break;
@@ -58184,11 +58231,7 @@ function testSpans(section_type, content) {
   }));
 }
 function lineBreaks(content, from, to2) {
-  let count2 = 0;
-  for (let i2 = from; i2 < to2; i2++)
-    if (content.charCodeAt(i2) === 10)
-      count2 += 1;
-  return count2;
+  return content.slice(from, to2).split("\n").length - 1;
 }
 function storyPointSpans(section_type, content) {
   const lines = content.split(/\r?\n/);
@@ -80490,7 +80533,7 @@ var createUnitClass = /* @__PURE__ */ factory(name165, dependencies166, (_ref) =
   function isDigitDot(c2) {
     return c2 >= "0" && c2 <= "9" || c2 === ".";
   }
-  function isDigit(c2) {
+  function isDigit2(c2) {
     return c2 >= "0" && c2 <= "9";
   }
   function next() {
@@ -80517,12 +80560,12 @@ var createUnitClass = /* @__PURE__ */ factory(name165, dependencies166, (_ref) =
     if (c === ".") {
       number5 += c;
       next();
-      if (!isDigit(c)) {
+      if (!isDigit2(c)) {
         revert(oldIndex);
         return null;
       }
     } else {
-      while (isDigit(c)) {
+      while (isDigit2(c)) {
         number5 += c;
         next();
       }
@@ -80531,7 +80574,7 @@ var createUnitClass = /* @__PURE__ */ factory(name165, dependencies166, (_ref) =
         next();
       }
     }
-    while (isDigit(c)) {
+    while (isDigit2(c)) {
       number5 += c;
       next();
     }
@@ -80544,12 +80587,12 @@ var createUnitClass = /* @__PURE__ */ factory(name165, dependencies166, (_ref) =
         tentativeNumber += c;
         next();
       }
-      if (!isDigit(c)) {
+      if (!isDigit2(c)) {
         revert(tentativeIndex);
         return number5;
       }
       number5 = number5 + tentativeNumber;
-      while (isDigit(c)) {
+      while (isDigit2(c)) {
         number5 += c;
         next();
       }
@@ -80558,7 +80601,7 @@ var createUnitClass = /* @__PURE__ */ factory(name165, dependencies166, (_ref) =
   }
   function parseUnit() {
     var unitName = "";
-    while (isDigit(c) || Unit2.isValidAlpha(c)) {
+    while (isDigit2(c) || Unit2.isValidAlpha(c)) {
       unitName += c;
       next();
     }
@@ -83594,7 +83637,7 @@ var createUnitClass = /* @__PURE__ */ factory(name165, dependencies166, (_ref) =
       if (i2 === 0 && !Unit2.isValidAlpha(c)) {
         throw new Error('Invalid unit name (must begin with alpha character): "' + name323 + '"');
       }
-      if (i2 > 0 && !(Unit2.isValidAlpha(c) || isDigit(c))) {
+      if (i2 > 0 && !(Unit2.isValidAlpha(c) || isDigit2(c))) {
         throw new Error('Invalid unit name (only alphanumeric characters are allowed): "' + name323 + '"');
       }
     }
@@ -90160,7 +90203,7 @@ var createParse = /* @__PURE__ */ factory(name226, dependencies227, (_ref) => {
   parse6.isDigitDot = function isDigitDot(c) {
     return c >= "0" && c <= "9" || c === ".";
   };
-  parse6.isDigit = function isDigit(c) {
+  parse6.isDigit = function isDigit2(c) {
     return c >= "0" && c <= "9";
   };
   function parseStart(expression, extraNodes) {
@@ -107660,7 +107703,7 @@ function pagePlanReview(state, offset, budgetChars = MAX_RESPONSE_CHARS) {
   const all = planReviewEntries(state);
   const total = all.length;
   const record_sha256 = createHash7("sha256").update(JSON.stringify({ planning: diagnosis(planning), entries: all })).digest("hex");
-  if (offset >= total && !(offset === 0 && total === 0)) {
+  if (offset > 0 && offset >= total) {
     return { error: `entry_offset ${offset} out of range: the Plan review has ${total} entries` };
   }
   const build = (count2) => {

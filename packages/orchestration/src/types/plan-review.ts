@@ -4,23 +4,18 @@
  * binds to the exact drafted bytes, and the state the reducer keeps of them.
  */
 import { z } from "zod";
-import { MAX_RESPONSE_CHARS } from "./state/bounded-io.js";
+import { MODEL_REPLY_MAX_CHARS } from "./state/bounded-io.js";
 
 /**
- * The most characters one model action, and one model reply, of the Plan
- * review may take: half the MCP response budget, as the scope review allows.
+ * Whether a value's compact JSON fits one model reply (MODEL_REPLY_MAX_CHARS).
  * A model's proposal or verdict, and the question of a clarification (a
- * finding of such a verdict), is kept only if its compact JSON fits it, so
- * any one of them, with the page around it, fits one response of
+ * finding of such a verdict), is kept only if it does, so any one of them,
+ * with the page around it, fits one response of
  * get_pipeline_state(run_id, format:"plan_review"). A proposal the server
  * derives from a Define (verified-plan.ts) is not a model reply and has no
  * such bound: it grows with the Define.
- * source: MAX_RESPONSE_CHARS (bounded-io.ts) / 2, the budget reviewed-plan.ts
- * already applied to the raw reply.
  */
-export const PLAN_REPLY_MAX_CHARS = MAX_RESPONSE_CHARS / 2;
-/** Whether a value's compact JSON fits one model reply. */
-export const fitsPlanReply = (value: unknown): boolean => JSON.stringify(value).length <= PLAN_REPLY_MAX_CHARS;
+export const fitsPlanReply = (value: unknown): boolean => JSON.stringify(value).length <= MODEL_REPLY_MAX_CHARS;
 
 /**
  * Why the review stopped, or why a revision was refused: the reducer's own

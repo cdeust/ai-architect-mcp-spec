@@ -71,10 +71,13 @@ function unitSpanAtLine(lines: readonly string[], index: number): string {
  * not by a line, so the next declaration bounds the block by where that
  * reader found it. Two declarations on one line: the first one's block is
  * that line.
+ * precondition: index <= limit <= lines.length (`limit` is the next start, the
+ *               starts never decrease and each is a line of `lines`, or
+ *               lines.length), so `end < limit` alone keeps `end` in `lines`.
  */
 function testBlockSpan(lines: readonly string[], index: number, limit: number): string {
   let end = index + 1;
-  while (end < Math.max(limit, index + 1) && end < lines.length) {
+  while (end < limit) {
     const line = lines[end];
     if (line.trim() === "" || isFence(line) || HEADING_RE.test(line)) break;
     end += 1;
@@ -203,11 +206,9 @@ function testSpans(section_type: SectionType, content: string): ClaimSpan[] {
   }));
 }
 
-/** The line breaks of `content` in [from, to), as content.split(/\r?\n/) counts them. */
+/** The line breaks of `content` in [from, to), as content.split(/\r?\n/) counts them; none when from >= to. */
 function lineBreaks(content: string, from: number, to: number): number {
-  let count = 0;
-  for (let i = from; i < to; i++) if (content.charCodeAt(i) === 10) count += 1;
-  return count;
+  return content.slice(from, to).split("\n").length - 1;
 }
 
 function storyPointSpans(section_type: SectionType, content: string): ClaimSpan[] {

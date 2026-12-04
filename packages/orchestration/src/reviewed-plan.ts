@@ -23,7 +23,7 @@ import { persistedReview } from "./review-dispatch.js";
 import { agentDispatch, type DefineHandoffV1 } from "@prd-gen/core";
 import {
   matchesPlanModel, MAX_PLAN_REVISIONS, ModelPlanProposalSchema, PLAN_ACTION_TOO_LARGE, PLAN_DRAFT_REFUSED, PLAN_RECORD_UNBOUND,
-  PLAN_REPLY_MAX_CHARS, PLAN_REVIEW_REFUSED, PLAN_REVIEW_REQUIRED, PLAN_REVIEW_STALE, PlanVerdictSchema, sharesSession,
+  PLAN_REVIEW_REFUSED, PLAN_REVIEW_REQUIRED, PLAN_REVIEW_STALE, PlanVerdictSchema, sharesSession,
   type PlanAttempt, type PlanModel, type PlanningRequest, type PlanProposal, type PlanReceipt, type PlanRevision, type PlanRevisionContext,
   type PlanError, type PlanRevisionError, type PlanVerdict,
 } from "./types/plan-review.js";
@@ -33,6 +33,7 @@ import type { ActionResult, NextAction } from "./types/actions.js";
 import type { PipelineState } from "./types/state.js";
 import { planReviewReasons } from "./plan-outcome.js";
 import { bindPlanProposal, fileSha256 } from "./verified-plan.js";
+import { fitsModelAction, fitsModelReplyText } from "./types/state/bounded-io.js";
 
 type ReviewBatch = Extract<NextAction, { kind: "spawn_subagents" }>;
 type BatchResult = Extract<ActionResult, { kind: "subagent_batch_result" }>;
@@ -47,8 +48,6 @@ export interface PlanReviewStep {
   readonly reasons?: readonly string[];
 }
 
-/** One model action, and one reply, may use half the MCP response budget (as the scope review does). */
-const ACTION_BUDGET_CHARS = PLAN_REPLY_MAX_CHARS;
 export { MAX_PLAN_REVISIONS };
 const DRAFT_INSTRUCTION = "Write a planning proposal. Return only JSON with step, objective, verification and " +
   "acceptance_ids. Include each Define acceptance ID exactly once, and state an explicit, concrete check in " +
@@ -113,15 +112,15 @@ function planAction(phase: typeof DRAFT | typeof REVIEW, id: string, model: Plan
  */
 function parseReply(result: BatchResult, action: ReviewBatch, expected: PlanModel,
   receipts: ReadonlyMap<string, PlanReceipt> | undefined): { value: unknown; receipt: PlanReceipt } | undefined {
-  if (result.responses.length !== 1) return undefined;
-  const reply = result.responses[0];
-  const receipt = receipts?.get(reply!.invocation_id);
+  const [reply, ...others] = result.responses;
+  if (reply === undefined || others.length > 0) return undefined;
+  const receipt = receipts?.get(reply.invocation_id);
   if (receipt === undefined || !matchesPlanModel(receipt, expected)) return undefined;
-  if (reply!.invocation_id !== action.batch_id || reply!.error !== undefined ||
-      !reply!.raw_text || reply!.raw_text.length > ACTION_BUDGET_CHARS) return undefined;
+  if (reply.invocation_id !== action.batch_id || reply.error !== undefined ||
+      !reply.raw_text || !fitsModelReplyText(reply.raw_text)) return undefined;
   let value: unknown;
   try {
-    value = JSON.parse(reply!.raw_text);
+    value = JSON.parse(reply.raw_text);
   } catch {
     // Invalid JSON leaves value undefined, which the schemas of the proposal and the verdict refuse.
   }
@@ -141,6 +140,33 @@ function coveredProposal(define: DefineHandoffV1, step: string, value: unknown):
       ids.size !== proposal.acceptance_ids.length || ids.size !== define.acceptance.length ||
       define.acceptance.some(({ id }) => !ids.has(id))) return undefined;
   return proposal;
+}
+
+/**
+ * Whether a saved proposal is one the reducer could have kept: covered
+ * (coveredProposal) and, byte for byte, the copy the schema returns in its own
+ * key order, which is the copy reviewPlan saves. Its ids are read from it as
+ * written (bindPlanProposal, revisionKey), the one rule of identity of every
+ * saved attempt; a receipt binds a reply's value whatever its key order
+ * (boundReply), so the same values in another order, which bind to another
+ * plan_sha256, are refused here.
+ */
+function isCovered(define: DefineHandoffV1, step: string, proposal: PlanProposal | undefined): proposal is PlanProposal {
+  const covered = coveredProposal(define, step, proposal);
+  return covered !== undefined && JSON.stringify(covered) === JSON.stringify(proposal);
+}
+
+/**
+ * Whether a saved proposal is the draft the reducer recorded after the
+ * attempts `sentBack`: covered for the step (isCovered) and, as written, the
+ * reply of the sole draft receipt of that revision (boundReply). The reducer
+ * keeps no other proposal, so a saved one that is not drafted was not
+ * written by it, whether a review is pending, refused or settled.
+ */
+function isDrafted(state: PipelineState, define: DefineHandoffV1, request: PlanningRequest, input_sha256: string,
+  sentBack: readonly PlanAttempt[], proposal: PlanProposal | undefined): proposal is PlanProposal {
+  return isCovered(define, request.step, proposal) &&
+    boundReply(state, draftId(input_sha256, sentBack), request.drafter, proposal) !== undefined;
 }
 
 function clarificationForPlan(state: PipelineState) {
@@ -172,7 +198,7 @@ function nextPlanAction(state: PipelineState, define: DefineHandoffV1, request: 
 }
 
 /** Whether a model action is over the budget of one action. */
-const overBudget = (action: ReviewBatch): boolean => JSON.stringify(action).length > ACTION_BUDGET_CHARS;
+const overBudget = (action: ReviewBatch): boolean => !fitsModelAction(JSON.stringify(action));
 
 /** Every input of the review: a change to any of them starts a fresh draft. */
 function planningInput(state: PipelineState, define: DefineHandoffV1): string {
@@ -197,7 +223,7 @@ function refuse(state: PipelineState, prior: PlanState, error: PlanError): PlanR
  * step) is kept in `revision_refused`: it is a reply of the drafter, never
  * reviewed, and serves nothing but the record.
  */
-function refuseRevision(state: PipelineState, define: DefineHandoffV1, prior: PlanState, error: PlanRevisionError): PlanReviewStep {
+function refuseRevision(state: PipelineState, prior: PlanState, error: PlanRevisionError): PlanReviewStep {
   const revisions = prior.revisions ?? [];
   const last = revisions.at(-1);
   if (!last) return refuse(state, prior, error);
@@ -206,23 +232,17 @@ function refuseRevision(state: PipelineState, define: DefineHandoffV1, prior: Pl
     input_sha256: prior.input_sha256, ...(earlier.length > 0 ? { revisions: earlier } : {}),
     proposal: last.proposal, verdict: last.verdict,
     revision_refused: { revision: revisions.length, error, ...(prior.proposal ? { proposal: prior.proposal } : {}) },
-  }), define, state.planning_request!.step);
+  }));
 }
 
 /**
- * A saved verdict or error ends the review: its reasons, or why the verdict
- * cannot be served. A clear verdict that cannot be served (its receipts are
- * not in the ledger) stops the review on `error` at every revision, revision
- * 1 and 2 included: it is not a refused revision, since the reducer recorded
- * that verdict, so the state was handed back altered and nothing earlier in
- * it is trusted to stand.
+ * A saved verdict or error ends the review with its reasons. The record is
+ * bound (boundRecord): reviewPlan checks the one handed back before it
+ * settles, and refuseRevision settles on an attempt it bound. So a record
+ * without reasons, a clear verdict, is one readReviewedPlan serves.
  */
-function settled(state: PipelineState, define: DefineHandoffV1, step: string): PlanReviewStep {
-  const prior = state.planning!;
-  const reasons = planReviewReasons(prior);
-  const reviewed = readReviewedPlan(state, define, step);
-  if (reasons.length > 0 || !("error" in reviewed)) return { state, reasons };
-  return refuse(state, prior, reviewed.error.message);
+function settled(state: PipelineState): PlanReviewStep {
+  return { state, reasons: planReviewReasons(state.planning) };
 }
 
 /**
@@ -246,17 +266,17 @@ export function reviewPlan(state: PipelineState, define: DefineHandoffV1, result
   // The saved record reaches the drafter's and the reviewer's prompts and the report: a record the reducer did not
   // write (handed back altered) stops the review, and none of it is kept.
   if (!boundRecord(state, define, request, prior)) return refuse(state, { input_sha256 }, PLAN_RECORD_UNBOUND);
-  if (prior.error !== undefined || prior.verdict) return settled(store(state, prior), define, request.step);
+  if (prior.error !== undefined || prior.verdict) return settled(store(state, prior));
 
   const { action, plan } = nextPlanAction(state, define, request, input_sha256, prior.revisions ?? [], prior.proposal);
-  if (overBudget(action)) return refuseRevision(state, define, prior, PLAN_ACTION_TOO_LARGE);
+  if (overBudget(action)) return refuseRevision(state, prior, PLAN_ACTION_TOO_LARGE);
   const answered = result?.kind === "subagent_batch_result" && result.batch_id === action.batch_id &&
     persistedReview(dispatched, action) !== undefined;
   if (!answered) return { state: store(state, prior), action };
   if (plan) return recordPlanVerdict(state, define, prior, plan, parseReply(result, action, request.reviewer, receipts));
   const draft = parseReply(result, action, request.drafter, receipts);
   const proposal = draft && coveredProposal(define, request.step, draft.value);
-  if (!proposal) return refuseRevision(state, define, prior, PLAN_DRAFT_REFUSED);
+  if (!proposal) return refuseRevision(state, prior, PLAN_DRAFT_REFUSED);
   return reviewPlan(store(state, { ...prior, proposal }), define, undefined, undefined);
 }
 
@@ -274,11 +294,11 @@ function recordPlanVerdict(state: PipelineState, define: DefineHandoffV1, prior:
   if (!reply || !parsed.success || parsed.data.plan_sha256 !== plan.plan_sha256 ||
       !drafter || drafter.model === reply.receipt.model ||
       parsed.data.findings.some(({ acceptance_id }) => !define.acceptance.some(({ id }) => id === acceptance_id))) {
-    return refuseRevision(state, define, prior, PLAN_REVIEW_REFUSED);
+    return refuseRevision(state, prior, PLAN_REVIEW_REFUSED);
   }
   if (parsed.data.status === "needs_attention" && revision < MAX_PLAN_REVISIONS) {
     return reviewPlan(store(state, {
-      input_sha256: prior.input_sha256, revisions: [...revisions, { proposal: prior.proposal!, verdict: parsed.data }],
+      input_sha256: prior.input_sha256, revisions: [...revisions, { proposal: plan.proposal, verdict: parsed.data }],
     }), define, undefined, undefined);
   }
   return reviewPlan(store(state, { ...prior, verdict: parsed.data }), define, undefined, undefined);
@@ -296,7 +316,7 @@ function recordPlanVerdict(state: PipelineState, define: DefineHandoffV1, prior:
  * ledger.
  */
 function attemptReceipts(state: PipelineState, define: DefineHandoffV1, request: PlanningRequest, input_sha256: string,
-  { proposal, verdict }: PlanAttempt, sentBack: readonly PlanAttempt[]): { drafter: PlanReceipt; reviewer: PlanReceipt } | undefined {
+  { proposal, verdict }: PlanAttempt, sentBack: readonly PlanAttempt[]): BoundAttempt["receipts"] | undefined {
   const drafter = boundReply(state, draftId(input_sha256, sentBack), request.drafter, proposal);
   const reviewer = boundReply(state, reviewId(input_sha256, bindPlanProposal(define, proposal).plan_sha256, sentBack),
     request.reviewer, verdict);
@@ -304,17 +324,29 @@ function attemptReceipts(state: PipelineState, define: DefineHandoffV1, request:
     ? { drafter, reviewer } : undefined;
 }
 
+/** An attempt the reducer recorded, its plan bound to the exact drafted bytes, and the receipts of its two replies. */
+interface BoundAttempt {
+  readonly attempt: PlanAttempt;
+  readonly plan: BoundPlan;
+  readonly receipts: { drafter: PlanReceipt; reviewer: PlanReceipt };
+}
+
 /**
- * Whether an attempt is one the reducer recorded: a proposal for the step
- * that covers the Define, a verdict on those exact bytes (plan_sha256) about
- * known criteria, each the reply of its receipt (attemptReceipts).
+ * The attempt, when it is one the reducer recorded: a covered proposal for
+ * the step (isCovered), a verdict on those exact bytes (plan_sha256) about
+ * known criteria, each the reply of its receipt (attemptReceipts); undefined
+ * otherwise, and for an attempt without a proposal.
  */
 function boundAttempt(state: PipelineState, define: DefineHandoffV1, request: PlanningRequest, input_sha256: string,
-  attempt: PlanAttempt, sentBack: readonly PlanAttempt[]): boolean {
-  const covered = coveredProposal(define, request.step, attempt.proposal);
-  return covered !== undefined && attempt.verdict.plan_sha256 === bindPlanProposal(define, covered).plan_sha256 &&
-    attempt.verdict.findings.every(({ acceptance_id }) => define.acceptance.some(({ id }) => id === acceptance_id)) &&
-    attemptReceipts(state, define, request, input_sha256, attempt, sentBack) !== undefined;
+  { proposal, verdict }: Omit<PlanAttempt, "proposal"> & { proposal: PlanProposal | undefined },
+  sentBack: readonly PlanAttempt[]): BoundAttempt | undefined {
+  if (!isCovered(define, request.step, proposal)) return undefined;
+  const attempt = { proposal, verdict };
+  const plan = bindPlanProposal(define, proposal);
+  if (verdict.plan_sha256 !== plan.plan_sha256 ||
+      !verdict.findings.every(({ acceptance_id }) => define.acceptance.some(({ id }) => id === acceptance_id))) return undefined;
+  const receipts = attemptReceipts(state, define, request, input_sha256, attempt, sentBack);
+  return receipts && { attempt, plan, receipts };
 }
 
 /**
@@ -327,8 +359,8 @@ function boundAttempt(state: PipelineState, define: DefineHandoffV1, request: Pl
  */
 function boundRefusal(state: PipelineState, define: DefineHandoffV1, request: PlanningRequest, input_sha256: string,
   { error, proposal }: NonNullable<PlanState["revision_refused"]>, sentBack: readonly PlanAttempt[]): boolean {
-  const drafted = proposal && coveredProposal(define, request.step, proposal);
-  if (proposal && !(drafted && boundReply(state, draftId(input_sha256, sentBack), request.drafter, drafted))) return false;
+  if (proposal !== undefined && !isDrafted(state, define, request, input_sha256, sentBack, proposal)) return false;
+  const drafted = proposal;
   const { action } = nextPlanAction(state, define, request, input_sha256, sentBack, drafted);
   if (error === PLAN_ACTION_TOO_LARGE) return overBudget(action);
   return !overBudget(action) && (error === PLAN_REVIEW_REFUSED) === (drafted !== undefined) && hasReply(state, action.batch_id);
@@ -345,23 +377,29 @@ function boundRefusal(state: PipelineState, define: DefineHandoffV1, request: Pl
  * revision is bound after the current attempt (boundRefusal). Every receipt is itself a line of the state the
  * server keeps, so this is consistency, not proof against a writer of that
  * state: such a writer can write the ledger entries too.
+ *
+ * Returns undefined for a record the reducer did not write; otherwise the
+ * current attempt, bound with its receipts, when the record has a verdict,
+ * which is all its readers serve (readReviewedPlan, acceptPlanClarification).
  */
-function boundRecord(state: PipelineState, define: DefineHandoffV1, request: PlanningRequest, prior: PlanState): boolean {
+function boundRecord(state: PipelineState, define: DefineHandoffV1, request: PlanningRequest, prior: PlanState):
+  { current?: BoundAttempt } | undefined {
   const { input_sha256, proposal, verdict, revision_refused } = prior;
   const sentBack = prior.revisions ?? [];
   if (sentBack.length > MAX_PLAN_REVISIONS ||
       !sentBack.every((attempt, revision) =>
         attempt.verdict.status === "needs_attention" &&
-        boundAttempt(state, define, request, input_sha256, attempt, sentBack.slice(0, revision)))) return false;
+        boundAttempt(state, define, request, input_sha256, attempt, sentBack.slice(0, revision)) !== undefined)) return undefined;
   if (verdict) {
     // A needs_attention verdict is sent back while a revision remains: it settles only at the last one, or on a refusal.
-    if (verdict.status === "needs_attention" && !revision_refused && sentBack.length < MAX_PLAN_REVISIONS) return false;
-    return proposal !== undefined && boundAttempt(state, define, request, input_sha256, { proposal, verdict }, sentBack) &&
-      (!revision_refused ||
-        boundRefusal(state, define, request, input_sha256, revision_refused, [...sentBack, { proposal, verdict }]));
+    if (verdict.status === "needs_attention" && !revision_refused && sentBack.length < MAX_PLAN_REVISIONS) return undefined;
+    const current = boundAttempt(state, define, request, input_sha256, { proposal, verdict }, sentBack);
+    return current &&
+      (!revision_refused || boundRefusal(state, define, request, input_sha256, revision_refused, [...sentBack, current.attempt]))
+      ? { current } : undefined;
   }
-  return revision_refused === undefined && (proposal === undefined ||
-    boundReply(state, draftId(input_sha256, sentBack), request.drafter, proposal) !== undefined);
+  return revision_refused === undefined &&
+    (proposal === undefined || isDrafted(state, define, request, input_sha256, sentBack, proposal)) ? {} : undefined;
 }
 
 /**
@@ -387,7 +425,14 @@ export function planReviewRecord(state: PipelineState, define: DefineHandoffV1 |
 
 const REVIEW_REQUIRED = { error: { code: "plan_review_required", message: PLAN_REVIEW_REQUIRED } } as const;
 
-/** The reviewed plan for `step`, or why it cannot be served. */
+/**
+ * The reviewed plan for `step`, or why it cannot be served: the current
+ * attempt of a record the reducer wrote (boundRecord), with its receipts.
+ * A clear verdict on the current inputs whose record is not bound is
+ * `plan_review_stale` when that verdict is not on the saved proposal as
+ * written (isCovered, plan_sha256), the record having been altered after its
+ * review; `plan_review_required` otherwise.
+ */
 export function readReviewedPlan(state: PipelineState, define: DefineHandoffV1, step: string | undefined): ReviewedPlanProjection {
   const request = state.planning_request;
   const reviewed = state.planning;
@@ -398,16 +443,12 @@ export function readReviewedPlan(state: PipelineState, define: DefineHandoffV1, 
   const input_sha256 = planningInput(state, define);
   if (request.step !== step || reviewed.input_sha256 !== input_sha256 || reviewed.error !== undefined ||
       reviewed.revision_refused !== undefined || verdict.data.status !== "clear") return REVIEW_REQUIRED;
-  const proposal = coveredProposal(define, step, reviewed.proposal);
-  const plan = proposal && bindPlanProposal(define, proposal);
-  if (!plan || verdict.data.plan_sha256 !== plan.plan_sha256) {
-    return { error: { code: "plan_review_stale", message: PLAN_REVIEW_STALE } };
-  }
-  const sentBack = reviewed.revisions ?? [];
-  const receipts = boundRecord(state, define, request, reviewed)
-    ? attemptReceipts(state, define, request, input_sha256, { proposal, verdict: verdict.data }, sentBack) : undefined;
-  if (!receipts) return REVIEW_REQUIRED;
-  return { reviewed_plan: { ...plan, ...receipts, verdict: verdict.data } };
+  const current = boundRecord(state, define, request, reviewed)?.current;
+  if (current) return { reviewed_plan: { ...current.plan, ...current.receipts, verdict: verdict.data } };
+  // The saved proposal as written (isCovered): a verdict on the same values in another key order is on other bytes.
+  const proposal = reviewed.proposal;
+  return isCovered(define, request.step, proposal) && verdict.data.plan_sha256 === bindPlanProposal(define, proposal).plan_sha256
+    ? REVIEW_REQUIRED : { error: { code: "plan_review_stale", message: PLAN_REVIEW_STALE } };
 }
 
 /**
@@ -423,17 +464,15 @@ export function acceptPlanClarification(state: PipelineState, define: DefineHand
   const verdict = PlanVerdictSchema.safeParse(saved?.verdict);
   if (!request || state.run_id !== revision.run_id ||
       saved?.input_sha256 !== planningInput(state, define) || saved.error !== undefined || !verdict.success ||
-      verdict.data.status !== "needs_attention" || verdict.data.plan_sha256 !== revision.plan_sha256 ||
-      !boundRecord(state, define, request, saved)) {
+      verdict.data.status !== "needs_attention" || verdict.data.plan_sha256 !== revision.plan_sha256) {
     return undefined;
   }
+  // The current attempt of a bound record: its plan is the verdict's, so the revision's plan.
+  const current = boundRecord(state, define, request, saved)?.current;
   const finding = verdict.data.findings.find(({ acceptance_id }) => acceptance_id === revision.acceptance_id);
   const acceptance = define.acceptance.find(({ id }) => id === revision.acceptance_id);
-  const proposal = coveredProposal(define, request.step, saved.proposal);
-  if (!finding || !acceptance || !proposal || bindPlanProposal(define, proposal).plan_sha256 !== revision.plan_sha256) {
-    return undefined;
-  }
-  return { step: request.step, context: { acceptance, question: finding.detail, parent_proposal: proposal } };
+  if (!current || !finding || !acceptance) return undefined;
+  return { step: request.step, context: { acceptance, question: finding.detail, parent_proposal: current.attempt.proposal } };
 }
 
 /** A route as a reply names it: the provider and the model, without the session of the receipt. */

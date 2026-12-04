@@ -282,7 +282,7 @@ export function boundFullStateResponse(state) {
 /**
  * Shed 3b: the model text of the independent Plan review, each field whole.
  * The attempts sent back (`planning.revisions`, up to MAX_PLAN_REVISIONS
- * proposals and verdicts, each up to PLAN_REPLY_MAX_CHARS) go first, then the
+ * proposals and verdicts, each up to MODEL_REPLY_MAX_CHARS) go first, then the
  * proposal of a refused revision, the parent run's question and proposal a
  * clarification answers (`plan_revision_context`), then the current proposal
  * and the current verdict. Every one is served back, at any point of the run,

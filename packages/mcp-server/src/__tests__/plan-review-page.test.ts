@@ -8,12 +8,12 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import {
   MAX_RESPONSE_CHARS,
+  MODEL_REPLY_MAX_CHARS,
   newPipelineState,
   PipelineStateSchema,
   PLAN_ACTION_TOO_LARGE,
   PLAN_DRAFT_REFUSED,
   PLAN_RECORD_UNBOUND,
-  PLAN_REPLY_MAX_CHARS,
   PLAN_REVIEW_REFUSED,
   PLAN_REVIEW_REQUIRED,
   PLAN_REVIEW_STALE,
@@ -135,8 +135,8 @@ describe.each([
 
 /** A text of `length` characters that JSON escapes to `length` characters. */
 const text = (length: number) => "z".repeat(length);
-/** `make` filled so its compact JSON is exactly PLAN_REPLY_MAX_CHARS. */
-const fill = <T>(make: (filler: string) => T): T => make(text(PLAN_REPLY_MAX_CHARS - JSON.stringify(make("")).length));
+/** `make` filled so its compact JSON is exactly MODEL_REPLY_MAX_CHARS. */
+const fill = <T>(make: (filler: string) => T): T => make(text(MODEL_REPLY_MAX_CHARS - JSON.stringify(make("")).length));
 
 /**
  * Every kept reply at its maximum size, and the diagnosis at its maximum: the
@@ -165,12 +165,13 @@ function maximalRun(): PipelineState {
 it("fits every kept reply at its maximum size on a page of the real budget, with the diagnosis at its maximum", () => {
   const state = maximalRun();
   const context = state.plan_revision_context!;
-  expect(JSON.stringify({ acceptance_id: context.acceptance.id, detail: context.question }).length).toBe(PLAN_REPLY_MAX_CHARS);
+  expect(JSON.stringify({ acceptance_id: context.acceptance.id, detail: context.question }).length).toBe(MODEL_REPLY_MAX_CHARS);
   const pages = walk(state);
   expect(pages.flatMap(({ entries }) => entries)).toEqual(expected(state));
   expect(pages.map(({ __page }) => __page.count)).toEqual([1, 1, 1, 1, 1, 1, 1]);
   for (const page of pages) expect(page.__page.final_chars).toBeLessThanOrEqual(MAX_RESPONSE_CHARS);
-  expect(pages[0]!.planning).toEqual({ input_sha256: digest, revision_refused: { revision: 2, error: LONGEST_REVISION_ERROR } });
+  // Strict: a diagnosis without an error of its own carries no error field, not even an undefined one.
+  expect(pages[0]!.planning).toStrictEqual({ input_sha256: digest, revision_refused: { revision: 2, error: LONGEST_REVISION_ERROR } });
   expect(pages.at(-1)!.entries).toEqual([{ revision: 2, kind: "proposal", value: state.planning!.revision_refused!.proposal, refused: true }]);
 });
 
@@ -225,15 +226,15 @@ it("names the record a page was cut from, so a client restarts when it grows", (
 });
 
 it("refuses to keep a model reply over its maximum size, so no page has to carry one", () => {
-  const room = PLAN_REPLY_MAX_CHARS - JSON.stringify(proposalOf("")).length;
+  const room = MODEL_REPLY_MAX_CHARS - JSON.stringify(proposalOf("")).length;
   const over = proposalOf(text(room + 1));
   const planning = { input_sha256: digest, proposal: over };
   expect(PipelineStateSchema.safeParse({ ...base, planning }).success).toBe(false);
-  const verdict = attentionOf(text(PLAN_REPLY_MAX_CHARS));
+  const verdict = attentionOf(text(MODEL_REPLY_MAX_CHARS));
   expect(PipelineStateSchema.safeParse({ ...base, planning: { input_sha256: digest, proposal: proposalOf("o"), verdict } }).success).toBe(false);
   const acceptance = { id: "AC-1", text: "criterion", requirement_ids: [] };
   for (const context of [
-    { acceptance, question: text(PLAN_REPLY_MAX_CHARS), parent_proposal: proposalOf("o") },
+    { acceptance, question: text(MODEL_REPLY_MAX_CHARS), parent_proposal: proposalOf("o") },
     { acceptance, question: "q", parent_proposal: over },
   ]) expect(PipelineStateSchema.safeParse({ ...base, plan_revision_context: context }).success).toBe(false);
   const attempt = { proposal: proposalOf("o"), verdict: attentionOf("o") };

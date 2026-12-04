@@ -285,21 +285,27 @@ const extractDataModel: Extractor = ({ content, section_type }) => {
  */
 const FUNCTION_DECLARATION_RE = /\b(?:func|def|fn|function)\s+(\w+)\s*\(/g;
 
-type CharKind = "upper" | "lower" | "digit" | "other";
+/** A class of the ASCII characters `\w` reads in a name, by char code; NaN (past the end of a name) is in none. */
+type CharClass = (code: number) => boolean;
+const isUpper: CharClass = (code) => code >= 65 && code <= 90;
+const isLower: CharClass = (code) => code >= 97 && code <= 122;
+const isDigit: CharClass = (code) => code >= 48 && code <= 57;
+const WORD_CLASSES: readonly CharClass[] = [isUpper, isLower, isDigit];
 
-/** The kind of `name[i]`, ASCII only, as `\w` reads a name; past the end of `name`, `"other"`. */
-function charKind(name: string, i: number): CharKind {
-  const c = name.charCodeAt(i);
-  if (c >= 65 && c <= 90) return "upper";
-  if (c >= 97 && c <= 122) return "lower";
-  if (c >= 48 && c <= 57) return "digit";
-  return "other";
+/** The class of `name[i]`; undefined for any other character and past the end of `name`. */
+function charClass(name: string, i: number): CharClass | undefined {
+  const code = name.charCodeAt(i);
+  return WORD_CLASSES.find((inClass) => inClass(code));
 }
 
-/** The end of the run of `kind` that starts at `i`. */
-function runEnd(name: string, i: number, kind: CharKind): number {
+/**
+ * The end of the run of `inClass` that starts at `i`. No class holds NaN,
+ * which charCodeAt reads past the end of `name`, so the run stops at the end
+ * of `name` at the latest.
+ */
+function runEnd(name: string, i: number, inClass: CharClass): number {
   let end = i;
-  while (end < name.length && charKind(name, end) === kind) end += 1;
+  while (inClass(name.charCodeAt(end))) end += 1;
   return end;
 }
 
@@ -312,21 +318,22 @@ function runEnd(name: string, i: number, kind: CharKind): number {
  * length, and the pattern this replaces (`[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+`,
  * the same words) was flagged by CodeQL js/polynomial-redos (#596) though
  * measured linear in V8; the scan is linear by construction, whatever the
- * engine.
+ * engine. Each pass moves i forward and runEnd stops at the end of `name`,
+ * so i reaches name.length exactly and never passes it.
  */
 export function identifierWords(name: string): string[] {
   const words: string[] = [];
   let i = 0;
-  while (i < name.length) {
+  while (i !== name.length) {
     const start = i;
-    const kind = charKind(name, i);
-    if (kind === "other") {
+    const inClass = charClass(name, i);
+    if (!inClass) {
       i += 1;
       continue;
     }
-    i = runEnd(name, i, kind);
-    if (kind === "upper" && charKind(name, i) === "lower") {
-      i = i - start > 1 ? i - 1 : runEnd(name, i, "lower");
+    i = runEnd(name, i, inClass);
+    if (inClass === isUpper && isLower(name.charCodeAt(i))) {
+      i = i - start > 1 ? i - 1 : runEnd(name, i, isLower);
     }
     words.push(name.slice(start, i));
   }
@@ -372,7 +379,8 @@ export function testClaimId(index: number, name: string): string {
  * One claim per test declaration, its evidence as snippet(content, text, 2, 4)
  * gives it: the lines are split, and each first line indexed by its trimmed
  * text, once per section rather than once per declaration, so a section of n
- * declarations is read in linear time.
+ * declarations is read in linear time. A declaration's text starts at its
+ * keyword and ends at its `(`, so it is already trimmed.
  */
 const extractTests: Extractor = ({ content, section_type }) => {
   const lines = content.split(/\r?\n/);
@@ -382,7 +390,7 @@ const extractTests: Extractor = ({ content, section_type }) => {
     if (!firstLine.has(key)) firstLine.set(key, index);
   });
   return testFunctionMatches(content).map(({ name, text }, index) => {
-    const idx = firstLine.get(text.trim());
+    const idx = firstLine.get(text);
     return {
       claim_id: testClaimId(index, name),
       claim_type: "test_coverage",

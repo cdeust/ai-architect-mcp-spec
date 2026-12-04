@@ -25,6 +25,23 @@
 export const MAX_RESPONSE_CHARS = 100_000;
 
 /**
+ * The most characters one model action, and one model reply, may take: half
+ * the MCP response budget, so either, with the page around it, fits one
+ * response. Every model exchange of a run reads these two bounds only: the
+ * Plan review's actions and replies (reviewed-plan.ts), the ledger's reply
+ * digests (withReceipts, plan-routing.ts) and the scope review's action and
+ * reply (semantic-review.ts).
+ * source: MAX_RESPONSE_CHARS / 2, the share the scope review first allotted
+ * one invocation.
+ */
+export const MODEL_ACTION_MAX_CHARS = MAX_RESPONSE_CHARS / 2;
+export const MODEL_REPLY_MAX_CHARS = MAX_RESPONSE_CHARS / 2;
+/** Whether a model action's compact JSON fits one action. */
+export const fitsModelAction = (json: string): boolean => json.length <= MODEL_ACTION_MAX_CHARS;
+/** Whether a model reply's text fits one reply: no longer one is read, or has its digest recorded. */
+export const fitsModelReplyText = (raw_text: string): boolean => raw_text.length <= MODEL_REPLY_MAX_CHARS;
+
+/**
  * MAX_CLARIFICATION_TURNS budgets ~1,000 chars per turn from the measurement
  * below. A composed turn can carry a question, up to four labels and a
  * rationale, each up to that estimate, plus the answer and metadata.

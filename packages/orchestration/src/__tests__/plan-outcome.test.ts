@@ -39,6 +39,7 @@ it("names a refused revision after the verdict that stands, and lists the attemp
     "revision 0: needs_attention AC-1: Which build?",
   ]);
   expect(describePlanProposal({ ...proposal, acceptance_ids: [] })).toBe("delivery: o (verification: v; acceptance: none)");
+  expect(describePlanProposal({ ...proposal, acceptance_ids: ["AC-1", "AC-2"] })).toBe("delivery: o (verification: v; acceptance: AC-1, AC-2)");
   expect(planRevisionHistory({ input_sha256 })).toEqual([]);
   expect(planRevisionHistory(undefined)).toEqual([]);
   expect(withPlanReview(passed, planning)).toEqual({ status: "needs_attention", reasons: planReviewReasons(planning) });
