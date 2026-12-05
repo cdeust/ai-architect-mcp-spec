@@ -12,16 +12,8 @@ const smoke = fileURLToPath(new URL("./smoke-mcpb.sh", import.meta.url));
 // Source: Win32 CreateProcessW lpCommandLine (32,767 UTF-16 code units).
 const windowsArgumentLimit = 32_767;
 
-test.skipIf(process.platform === "win32")("the staged MCPB smoke checks a catalog larger than Windows can pass in argv", () => {
-  const root = mkdtempSync(join(tmpdir(), "spec-mcpb-smoke-"));
-  try {
-    mkdirSync(join(root, "scripts", "release"), { recursive: true });
-    writeFileSync(join(root, "scripts", "release", "stage-mcpb.sh"), 'mkdir -p "$1"; cp server.cjs "$1/server.cjs"\n');
-    writeFileSync(join(root, "manifest.json"), JSON.stringify({
-      version: "0.9.0",
-      server: { mcp_config: { command: "node", args: ["${__dirname}/server.cjs"] } },
-    }));
-    writeFileSync(join(root, "node"), `#!/bin/sh
+function installArgumentLimit(root) {
+  writeFileSync(join(root, "node"), `#!/bin/sh
 for arg do
   if [ "${'${#arg}'}" -gt ${windowsArgumentLimit} ]; then
     echo 'Argument list too long' >&2
@@ -30,6 +22,27 @@ for arg do
 done
 exec "$SMOKE_REAL_NODE" "$@"
 `, { mode: 0o755 });
+}
+
+test.skipIf(process.platform === "win32")("the staged MCPB smoke checks a catalog larger than Windows can pass in argv", () => {
+  const root = mkdtempSync(join(tmpdir(), "spec-mcpb-smoke-"));
+  try {
+    const stageTemp = join(root, "private stage temp");
+    mkdirSync(stageTemp);
+    mkdirSync(join(root, "scripts", "release"), { recursive: true });
+    writeFileSync(join(root, "scripts", "release", "stage-mcpb.sh"), `set -eu
+case "$1" in
+  "$TMPDIR"/*) ;;
+  *) echo "staging escaped TMPDIR: $1" >&2; exit 8 ;;
+esac
+mkdir -p "$1"
+cp server.cjs "$1/server.cjs"
+`);
+    writeFileSync(join(root, "manifest.json"), JSON.stringify({
+      version: "0.9.0",
+      server: { mcp_config: { command: "node", args: ["${__dirname}/server.cjs"] } },
+    }));
+    installArgumentLimit(root);
     const output = [
       { id: 1, result: { serverInfo: { name: "fixture", version: "0.9.0" } } },
       { id: 2, result: { tools: [{ name: "fixture", description: "x".repeat(windowsArgumentLimit + 1) }] } },
@@ -41,6 +54,7 @@ exec "$SMOKE_REAL_NODE" "$@"
       encoding: "utf8",
       env: {
         ...process.env,
+        TMPDIR: stageTemp,
         PATH: root + delimiter + process.env.PATH,
         SMOKE_REAL_NODE: process.execPath,
         EXPECTED_TOOLS: "1",

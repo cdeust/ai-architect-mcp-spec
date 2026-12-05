@@ -41,7 +41,9 @@ set -euo pipefail
 EXPECTED_TOOLS="${EXPECTED_TOOLS:-16}"
 # The components the .mcpb does not carry, space-separated (see above).
 EXPECTED_DEGRADED="${EXPECTED_DEGRADED:-skillAvailable evidenceDbHealthy}"
-STAGE_ROOT="$(mktemp -d)"
+# BSD mktemp without a template uses the host's default temporary directory,
+# not the gate's private TMPDIR (as in scripts/gate/gate.mjs).
+STAGE_ROOT="$(mktemp -d "${TMPDIR:-/tmp}/prd-gen-smoke.XXXXXX")"
 # Git Bash: mktemp answers an MSYS path (/tmp/…) that node, a native program,
 # cannot open when it reaches it inside an argument or a variable MSYS does
 # not rewrite. cygpath -m gives the same directory as C:/…; it exists only
