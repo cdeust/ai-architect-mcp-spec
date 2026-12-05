@@ -7,7 +7,7 @@ import {
   RequestSizeSchema,
 } from "@prd-gen/core";
 import { ExecutionResultSchema } from "@prd-gen/strategy";
-import { ASK_USER_MAX_OPTIONS, ASK_USER_MIN_OPTIONS, DoneOutcomeSchema, VerificationSummarySchema } from "../actions.js";
+import { ASK_USER_MAX_OPTIONS, ASK_USER_MIN_OPTIONS, DoneOutcomeSchema, Sha256HexSchema, VerificationSummarySchema } from "../actions.js";
 import { PipelineStepSchema } from "./pipeline-step.js";
 import { SectionStatusSchema } from "./section-status.js";
 import { SemanticReviewStateFields, VerificationPlanSnapshotSchema } from "./verification-plan.js";
@@ -195,6 +195,18 @@ export const PipelineStateSchema = z.object({
   errors_dropped: z.number().int().nonnegative().default(0),
   /** Paths of files successfully written during file_export. Append-only. */
   written_files: z.array(z.string()).default([]),
+  /**
+   * The `file_written` the run accepted last, if it accepted nothing since:
+   * its path and its digest in lower case. submit_action_result sets it when
+   * it accepts a `file_written` and clears it when it accepts any other
+   * result (`recordFileWritten`, write-integrity.ts), and answers a repeat of
+   * it, a reply whose answer was lost on the way back, with the run as it
+   * stands instead of refusing it (`judgeFileWritten`), unless a write to the
+   * same path is pending. A state saved without it reads as null. Not folded into `written_files`, which is the PRD-deliverable ledger
+   * (paths only, counted by pipeline-kpis.ts) and misses the report and the
+   * .gitignore writes.
+   */
+  last_file_written: z.object({ path: z.string(), content_sha256: Sha256HexSchema }).nullable().default(null),
   /**
    * Count of Cortex `recall` tool invocations that returned zero hits.
    * A non-zero count indicates sections were generated without memory context,

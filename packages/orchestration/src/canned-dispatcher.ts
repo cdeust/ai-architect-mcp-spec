@@ -27,6 +27,7 @@
 
 import { GATE_OPTION_IMPLEMENT, GATE_OPTION_PRD_ONLY } from "./handlers/verification-policy.js";
 import type { ActionResult, NextAction } from "./types/actions.js";
+import { contentSha256 } from "./write-integrity.js";
 import {
   QUESTION_ID_CONTINUE as CLARIFICATION_CONTINUE_QID,
   CLARIFICATION_COMPOSE_INV_PREFIX,
@@ -308,6 +309,7 @@ export function makeCannedDispatcher(
       kind: "file_written",
       path: action.path,
       bytes: Buffer.byteLength(action.content, "utf8"),
+      content_sha256: contentSha256(action.content),
     };
   }
 

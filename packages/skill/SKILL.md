@@ -218,17 +218,32 @@ For a failed agent: include `error`. The runner records an `INCONCLUSIVE` verdic
 
 **Action shape:**
 ```json
-{ "kind": "write_file", "path": "prd-output/abc12345/01-prd.md", "content": "..." }
+{ "kind": "write_file", "path": "prd-output/abc12345/01-prd.md", "content": "...", "content_sha256": "<64 hex digits>" }
 ```
 
-**Execute:** Write `content` to `path` (relative to the project directory). Create parent directories as needed.
+**Execute:** Write `content` to `path` (relative to the project directory). Create parent directories as needed. If `content` is an `omitted` stub (an object, not text), the content did not fit the response: read it back first (see **Reading an action back** below), then write that whole content.
 
 **Submit:**
 ```json
-{ "kind": "file_written", "path": "<echo action.path verbatim>", "bytes": <UTF-8 byte length of content> }
+{ "kind": "file_written", "path": "<echo action.path verbatim>", "bytes": <UTF-8 byte length of content>, "content_sha256": "<SHA-256 of the bytes written>" }
 ```
 
 `bytes` is the UTF-8 byte length of `content` (not character count). Use `Buffer.byteLength(content, 'utf8')` or equivalent.
+
+`content_sha256` is the SHA-256, in 64 hexadecimal digits, of the bytes you wrote: hash the file once written (`shasum -a 256 <path>`, `sha256sum <path>`) or the exact UTF-8 buffer you passed to the write, never the text as you remember it. It must equal `action.content_sha256`, the digest of the UTF-8 encoding of `content`. The server compares it, and `path`, with the write it sent: when either differs `submit_action_result` refuses the result (`isError`, `error.code` `write_mismatch`, with the expected and received path and digest), records nothing and keeps the same `write_file` pending; read the content again, from `content_offset: 0` if it was paged, write it whole and submit again. A `file_written` while no write is pending is refused the same way (`no_pending_write`, naming the pending action). One exception to both refusals: a repeat of the `file_written` the run accepted last, whose answer you lost, sent before the run accepted any other result, gets the run as it stands, unchanged, as a normal response; but not while a write to that same path is pending, where it is judged as the answer to that write. The digest may be in upper case (`Get-FileHash`, `certutil`); it is compared without regard to case. The server emits `content` well formed (a lone UTF-16 surrogate is sent as U+FFFD), so the text you receive encodes to UTF-8 exactly as hashed. The server never reads the file: this digest is your attestation of what you wrote.
+
+---
+
+### Reading an action back (`get_pipeline_state`, `format: "action"`)
+
+A response of `start_pipeline` or `submit_action_result` carries a `__bounded` marker. When its `applied` list records `action.invocations[].prompt` (a `spawn_subagents` batch) or `action.content` (a `write_file`), part of the action did not fit the 100,000-character budget and was replaced by `omitted` stubs. After a restart of the server, `format: "action"` is also how the pending action is read. Either way, read the whole action before executing it:
+
+1. Call `get_pipeline_state({ run_id, format: "action" })`, with `invocation_offset: next_offset` for a batch whose `applied` record gives a `next_offset`, or `content_offset: 0` for a file content.
+2. Each response is one page with a `__page` marker. A batch page holds whole invocations from `invocation_offset`; a `write_file` page holds a slice of `content` from `content_offset`. For a file, `offset`, `count` and `total` count UTF-16 code units of `content` (JavaScript's `string.length`), not bytes; a stub's `chars` is the size the field took in the response, JSON-escaped, so it is not `__page.total`.
+3. While `__page.next_offset` is not `null`, call again with that value as the same offset (`invocation_offset` for a batch, `content_offset` for a file). Every page of one action carries the same `__page.action_sha256`: if it changes, the action was replaced while you read it; discard what you read and restart from offset 0.
+4. Put the action together. For a batch: the invocations the first response carried whole (none when you are recovering after a restart and started from offset 0), then those of every page, in order, each invocation once. For a file: the slices of `content` appended in order, starting with the page at `content_offset` 0; check that the SHA-256 of the result's UTF-8 bytes is `action.content_sha256`, and read it again from 0 if not. Only then execute it.
+
+A page is never the whole action while `__page.next_offset` is not `null`: executing it alone dispatches part of a batch or writes part of a file.
 
 ---
 
@@ -283,7 +298,7 @@ Execution requires a separately approved plan in architect-os.
 
 In these cases, display the `error` field from the response to the user and stop.
 
-A restart of the server while a run is in progress is not one of them: the run is still there. Call `get_pipeline_state({ run_id, format: "action" })`, execute the action it returns, and submit its result. Do not resubmit the result you were sending when the connection dropped without that check. If that call answers "unknown run_id", the server is one that keeps runs in memory only (the packaged server up to 0.9.0): the run is lost, and the first row of the table applies.
+A restart of the server while a run is in progress is not one of them: the run is still there. Read the pending action with `get_pipeline_state({ run_id, format: "action" })`, following its pages until `__page.next_offset` is `null` (see **Reading an action back**), execute the whole action, and submit its result. Do not resubmit the result you were sending when the connection dropped without that check. If that call answers "unknown run_id", the server is one that keeps runs in memory only (the packaged server up to 0.9.0): the run is lost, and the first row of the table applies.
 
 ---
 

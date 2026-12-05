@@ -189,7 +189,7 @@ The engineer answers with one JSON object of tickets, in the form the prompt's r
 
 ### Step 10 — File export
 
-One `write_file` action per file. The host writes each, returns `file_written`, the runner emits the next. For a `feature` run whose sections all passed:
+One `write_file` action per file. The host writes each, returns `file_written` with the SHA-256 of the bytes it wrote (`content_sha256`, which must equal the action's), the runner emits the next. For a `feature` run whose sections all passed:
 
 ```
 prd-output/run_lzx8f/

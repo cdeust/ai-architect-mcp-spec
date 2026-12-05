@@ -69,12 +69,17 @@ export interface EnvelopePayload {
     readonly action: unknown;
     readonly state_summary: unknown;
 }
-/** The record of the prompts shed from a `spawn_subagents` envelope. */
-export interface PromptOmission extends Degradation {
+/**
+ * The record of what an envelope shed of its action: the prompts of a
+ * `spawn_subagents` batch (`action.invocations[].prompt`) or the content of
+ * a `write_file` (`action.content`).
+ */
+export interface ActionOmission extends Degradation {
     /**
-     * Index of the first invocation whose prompt is a stub: the
-     * `invocation_offset` at which the format:"action" refetch resumes. 0 when
-     * no prompt could be kept.
+     * Where the format:"action" refetch resumes: for prompts, the index of the
+     * first invocation whose prompt is a stub (`invocation_offset`), 0 when no
+     * prompt could be kept; for a content, always 0 (`content_offset`), the
+     * content being shed whole.
      */
     readonly next_offset: number;
 }
@@ -85,7 +90,7 @@ export interface BoundedEnvelope extends EnvelopePayload {
         /** Serialized size of this response, `__bounded` included. */
         readonly final_chars: number;
         readonly budget_chars: number;
-        readonly applied: ReadonlyArray<Degradation | PromptOmission>;
+        readonly applied: ReadonlyArray<Degradation | ActionOmission>;
     };
 }
 /**
@@ -109,6 +114,15 @@ export interface BoundedEnvelope extends EnvelopePayload {
  *                recoverable via
  *                `get_pipeline_state(run_id, format:"action")`, paged by
  *                `invocation_offset`.
+ *                A `write_file` over budget has its content shed whole
+ *                (field `action.content`, `next_offset` 0), read back by
+ *                `content_offset` pages of format:"action". As for prompts,
+ *                the content is shed even when the envelope stays over
+ *                budget without it (the overshoot then comes from the
+ *                messages or the state summary, and stays visible in
+ *                `final_chars`): the response is smaller, and the content
+ *                is read back whole from the pages, never cut with the
+ *                rest of an oversized response.
  *                Otherwise the overshoot is NOT hidden: `final_chars >
  *                budget_chars`. That is an envelope over budget with every
  *                prompt shed (returned so, `next_offset` 0), or one for

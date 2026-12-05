@@ -4,7 +4,7 @@
  * and a host that answers every model action in a session of its own, from
  * the recorded delivery-command fixture and the canned dispatcher.
  */
-import { makeCannedDispatcher, type ActionResult, type NextAction } from "@prd-gen/orchestration";
+import { contentSha256, makeCannedDispatcher, type ActionResult, type NextAction } from "@prd-gen/orchestration";
 import fixture from "./define-delivery-command.json";
 
 // architect-os specPlanningConfig also requires distinct providers (spec-pipeline.ts:94-99): these routes meet both rules.
@@ -68,7 +68,7 @@ export function makePlanningHost(): (action: NextAction) => ActionResult {
       return { kind: "user_answer", question_id: action.question_id, selected: [], freeform: turn.answer };
     }
     if (action.kind === "write_file") {
-      return { kind: "file_written", path: action.path, bytes: Buffer.byteLength(action.content) };
+      return { kind: "file_written", path: action.path, bytes: Buffer.byteLength(action.content), content_sha256: contentSha256(action.content) };
     }
     if (action.kind !== "spawn_subagents") {
       const answer = canned(action);

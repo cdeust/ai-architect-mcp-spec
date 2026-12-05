@@ -65,6 +65,7 @@ export function newPipelineState(input: {
     updated_at: now,
     errors: [],
     written_files: [],
+    last_file_written: null,
     verification_plan: null,
     strategy_executions: [],
     quality_scores: [],

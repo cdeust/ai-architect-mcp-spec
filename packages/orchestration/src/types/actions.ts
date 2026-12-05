@@ -137,10 +137,24 @@ export type SpawnSubagentsAction = z.infer<typeof SpawnSubagentsActionSchema>;
 
 // ─── Action 5: write_file ───────────────────────────────────────────────────
 
+/** A SHA-256 digest in hexadecimal. The server emits lower case and compares without regard to case (Get-FileHash and certutil print upper case). */
+export const Sha256HexSchema = z.string().regex(/^[0-9a-fA-F]{64}$/, "a SHA-256 digest in 64 hexadecimal digits");
+
 export const WriteFileActionSchema = z.object({
   kind: z.literal("write_file"),
   path: z.string(),
   content: z.string(),
+  /**
+   * SHA-256 of the UTF-8 encoding of `content` (`contentSha256`,
+   * write-integrity.ts). `step()` sets it on every write it returns, so a
+   * host that reads the content back in pages (get_pipeline_state
+   * format:"action") can check what it put together before writing, and
+   * restart from offset 0 when the digest changes between pages. Optional
+   * only for a write kept by an earlier version (the run store adds it when
+   * it reads one back); `judgeFileWritten` judges a `file_written` against
+   * the content itself, never against this field.
+   */
+  content_sha256: Sha256HexSchema.optional(),
 });
 export type WriteFileAction = z.infer<typeof WriteFileActionSchema>;
 
@@ -373,6 +387,14 @@ export const FileWrittenSchema = z.object({
   kind: z.literal("file_written"),
   path: z.string(),
   bytes: z.number().int().nonnegative(),
+  /**
+   * SHA-256 of the bytes the host wrote, hashed from the file or from the
+   * exact buffer it wrote. submit_action_result refuses the result unless
+   * it equals the digest of the pending action's content and `path` is that
+   * action's path (`judgeFileWritten`, write-integrity.ts); `bytes` is
+   * reported and not checked.
+   */
+  content_sha256: Sha256HexSchema,
 });
 export type FileWritten = z.infer<typeof FileWrittenSchema>;
 

@@ -66,7 +66,7 @@ For each envelope:
 | `call_pipeline_tool` | Call the named tool on the **ai-architect-mcp-codebase MCP** | `tool_result` (echo `correlation_id` verbatim) |
 | `call_cortex_tool` | Call the named tool on the **Cortex MCP** | `tool_result` (echo `correlation_id` verbatim) |
 | `spawn_subagents` | Issue ALL invocations in parallel via Agent tool, one message; do not modify prompts | `subagent_batch_result` (echo `batch_id` and each `invocation_id` verbatim) |
-| `write_file` | Write `content` to `path` (mkdir as needed) | `file_written` (echo `path` verbatim; `bytes` is UTF-8 byte length) |
+| `write_file` | Write `content` to `path` (mkdir as needed). If `content` is an `omitted` stub, read the content back first (see `__bounded` below) and write that | `file_written` (echo `path` verbatim; `bytes` is UTF-8 byte length; `content_sha256` is the SHA-256, in hex, of the bytes you wrote — see SKILL.md `write_file`) |
 | `done` | Display `summary` + `artifacts`. **STOP** | (none — exit) |
 | `failed` | Display `reason` + `step`. **STOP** | (none — exit; optionally fetch full state) |
 
@@ -94,7 +94,7 @@ If `submit_action_result` itself returns `isError: true`:
 - If the message says "concurrent submission rejected", you have a host-side bug in your loop logic. Fix the loop before re-running.
 - If the message says "unknown run_id", the server holds no run under that id and has no file for it: a run is kept in `~/.prd-gen/runs/` and survives a restart of the server, so the id is wrong, the run is a finished one the server dropped 30 minutes after its last use, or its file was deleted. Begin a new run with `start_pipeline`.
 - If the message says the state kept for the run "cannot be read", the file of the run is damaged. Tell the user which file, and begin a new run.
-- If the server restarted while a run was in progress (the connection dropped, or the plugin was reloaded), do not begin a new run. Call `get_pipeline_state({ run_id, format: "action" })` first: it returns the action the run is waiting on. Execute that action and submit its result. Do not resubmit the result you were sending when the connection dropped without that check: the server may have stored it before it stopped, and the run would then take it as the answer to the next action. If that call answers "unknown run_id", the server is one that keeps runs in memory only (the packaged server up to 0.9.0): the run is lost; begin a new run.
+- If the server restarted while a run was in progress (the connection dropped, or the plugin was reloaded), do not begin a new run. Call `get_pipeline_state({ run_id, format: "action" })` first: it returns the action the run is waiting on, in pages when it does not fit one response. Follow `__page.next_offset` until it is `null` (`invocation_offset` for a `spawn_subagents` batch, `content_offset` for a `write_file`, as described under `__bounded` below), put the action together, then execute it and submit its result. Do not resubmit the result you were sending when the connection dropped without that check: the server may have stored it before it stopped, and the run would then take it as the answer to the next action. If that call answers "unknown run_id", the server is one that keeps runs in memory only (the packaged server up to 0.9.0): the run is lost; begin a new run.
 
 ---
 
@@ -153,9 +153,30 @@ the response is paged by whole invocations under the same budget. Call again wit
 dispatch the full batch: the invocations whose prompts the response carried,
 followed by those of every page, in that order.
 
+When `applied` records `action.content`, a `write_file` did not fit the budget
+(the verification report keeps every finding of every review): its `content` is
+an `omitted` stub. Fetch it with
+`get_pipeline_state({ run_id, format: "action", content_offset: 0 })`: each page
+carries the action with a slice of the content. Append each page's
+`action.content`, call again with `content_offset: __page.next_offset` until
+`next_offset` is `null`, then write the whole content to `path` once. If
+`__page.action_sha256` changes between pages (of a batch or of a content), the
+action was replaced while you read it: restart from offset 0. Before writing,
+check that the SHA-256 of the content's UTF-8 bytes is `action.content_sha256`;
+if not, read it again from 0. `submit_action_result` refuses (`isError`,
+code `write_mismatch`) a `file_written` whose `content_sha256` is not the
+digest of the content it sent or whose `path` is not the action's, and
+(`no_pending_write`) one sent while no write is pending: nothing is recorded,
+the same action stays pending; write the content it sent and submit again.
+The one exception is a repeat of the `file_written` the run accepted last (its
+answer lost on the way back), before the run accepted anything else and while
+no write to that same path is pending: it gets the run as it stands, as a
+normal response. The digest may be in upper or lower case.
+
 `get_pipeline_state` is **read-only** and does not advance the pipeline. Use it
 for diagnosis only, except `format: "action"`, which is the required recovery
-step for omitted prompts before a batch is dispatched.
+step for omitted prompts before a batch is dispatched and for an omitted file
+content before it is written.
 
 ---
 

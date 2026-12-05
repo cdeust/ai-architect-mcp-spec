@@ -5,7 +5,9 @@
     "module": "Node16",
     "moduleResolution": "Node16",
     "lib": [
-      "ES2022"
+      "ES2022",
+      // String.prototype.toWellFormed (write-integrity.ts); Node >= 20 has it.
+      "ES2024.String"
     ],
     "strict": true,
     "esModuleInterop": true,
