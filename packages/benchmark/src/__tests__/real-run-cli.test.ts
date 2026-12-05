@@ -1,11 +1,12 @@
 import { spawnSync } from "node:child_process";
-import { chmod, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { appendFile, chmod, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SpawnSubagentsActionSchema } from "@prd-gen/orchestration";
 import { loadArms } from "../real-run/plan-file.js";
 import { runBench } from "../real-run/run-bench.js";
 import { cannedInvoke } from "../real-run/canned-ports.js";
+import type { Row, RunRecord } from "../real-run/types.js";
 import { expect, it, vi } from "vitest";
 
 import { harness, localCli, posixTest, tempDirectory } from "./real-run-cli-harness.js";
@@ -45,12 +46,96 @@ it("refuses a native Windows live run before reading the plan or acquiring resou
   expect(once).not.toHaveBeenCalled();
 });
 
+function collectDryRunJournal() {
+  // Exercise the dry-run contract, not the disk's per-row flush latency.
+  // Keep each append and its requested flush, then batch one fixture flush per arm.
+  const journals = new Map<string, string[]>();
+  const append: ReturnType<typeof harness>["io"]["append"] = (path, data, options) => {
+    expect(options).toEqual({ flush: true });
+    if (typeof path !== "string" || typeof data !== "string") throw new Error("Expected a text journal append");
+    expect(data.endsWith("\n")).toBe(true);
+    expect(data.indexOf("\n")).toBe(data.length - 1); // Exactly one JSON line per append.
+    const rows = journals.get(path) ?? [];
+    rows.push(data);
+    journals.set(path, rows);
+  };
+  return { append, journals };
+}
+
+type DryRunRecord = RunRecord & { dry_run: boolean; arm_order_so_far: string[] };
+
+async function readDryRunArm(out: string, arm: string, journals: ReadonlyMap<string, string[]>) {
+  const file = (name: string) => join(out, arm, name);
+  const journal = file("rows.jsonl");
+  expect(await readFile(journal, "utf8")).toBe(""); // The CLI, not the fixture, opened it.
+  const entries = journals.get(journal);
+  if (!entries) throw new Error(`No rows appended to ${journal}`);
+  const expectedJournal = entries.join("");
+  await appendFile(journal, expectedJournal, { flush: true });
+  const record = JSON.parse(await readFile(file("record.json"), "utf8")) as DryRunRecord;
+  const sections: unknown = JSON.parse(await readFile(file("sections.json"), "utf8"));
+  const rows = await readFile(journal, "utf8");
+  expect(rows).toBe(expectedJournal); // Preserve the actual append order on disk.
+  return { arm, appendCount: entries.length, record, sections,
+    rows: rows.trimEnd().split("\n").map(line => JSON.parse(line) as Row) };
+}
+
+function expectDryRunSummary(stdout: string, summary: string, arms: readonly string[]) {
+  expect(stdout).toMatch(/standard-as-emitted:[^\n]*\n  Expected by model: session=20, haiku=6, sonnet=1/);
+  expect(stdout).toMatch(/standard-tiered:[^\n]*\n  Expected by model: session=0, haiku=6, sonnet=21/);
+  for (const output of [stdout, summary]) {
+    expect(output).toContain("Unmetered calls count as zero toward arm dollar limits and the plan cap");
+    expect(output).toContain("max_unmetered_calls");
+  }
+  expect(summary).toContain("Reported models");
+  expect(summary).toContain("Later arms can read the prompt cache earlier arms wrote.");
+  expect(summary).toContain(`Arm execution order: ${arms.join(" → ")}`);
+  expect(summary).toContain("Reducer quality columns are diagnostics. Inspect sections.json");
+  expect(summary).toContain("| canned |");
+}
+
+function expectDryRunArm(
+  { arm, appendCount, record, sections, rows }: Awaited<ReturnType<typeof readDryRunArm>>,
+  arms: readonly string[], stdout: string, summary: string,
+) {
+  const count = arm.startsWith("tiny") ? 12 : 27;
+  expect(stdout).toContain(`${arm}: ${count} expected invocations (canned)`);
+  expect(record).toMatchObject({ dry_run: true, totals: { invocations: count, cost_usd: 0, errors: 0 },
+    quality: { hard_output_score: 0.85, outcome: { status: "needs_attention" } } });
+  expect(record.measurement_scope).toContain("Host session cost is not measured");
+  expect(summary).toContain(record.measurement_scope);
+  expect(record.arm_order_so_far).toEqual(arms.slice(0, arms.indexOf(arm) + 1));
+  expect(record.rows[0]).toMatchObject({ isolation: "none", agent_type: expect.any(String) });
+  expect(sections).toEqual(record.sections);
+  expect(sections).toContainEqual({
+    section_type: "overview",
+    status: expect.any(String),
+    attempt: expect.any(Number),
+    violation_count: expect.any(Number),
+    content: expect.stringMatching(/\S/),
+  });
+  // Parallel journals append as calls complete, while the record keeps plan order.
+  const byInvocation = (entries: readonly Row[]) =>
+    new Map(entries.map(row => [JSON.stringify([row.batch_id, row.invocation_id]), row]));
+  expect(record.rows).toHaveLength(count);
+  const recorded = byInvocation(record.rows);
+  expect(appendCount).toBe(count);
+  expect(rows).toHaveLength(count);
+  const journaled = byInvocation(rows);
+  expect(journaled.size).toBe(count);
+  expect(journaled).toEqual(recorded);
+  const draft = record.rows.find(row => row.purpose === "draft");
+  expect(draft?.used.model).toBe(arm.includes("tiered") ? "sonnet" : "session");
+  expect(summary).toContain(`| ${arm} | 0 | 0 |`);
+}
+
 it("writes five dry-run records and the comparison without an installed model CLI", async () => {
   const out = await tempDirectory("real-run-test-");
   try {
     const once = vi.fn();
     const invoker = vi.fn();
-    const result = await harness({}, { platform: "win32", once, invoker }).run(
+    const { append, journals } = collectDryRunJournal();
+    const result = await harness({}, { platform: "win32", once, invoker, append }).run(
       "--dry-run", "--plan", "real-run/plans/pilot.json", "--out", out,
     );
     expect(once).not.toHaveBeenCalled();
@@ -58,43 +143,11 @@ it("writes five dry-run records and the comparison without an installed model CL
     expect(result.status, result.stderr).toBe(0);
     const arms = ["standard-as-emitted", "tiny-as-emitted", "standard-tiered", "tiny-tiered", "standard-tiered-parallel"];
     expect((await readdir(out)).sort()).toEqual([...arms, "summary.md"].sort());
+    expect(journals.size).toBe(arms.length);
     const summary = await readFile(join(out, "summary.md"), "utf8");
-    expect(result.stdout).toMatch(/standard-as-emitted:[^\n]*\n  Expected by model: session=20, haiku=6, sonnet=1/);
-    expect(result.stdout).toMatch(/standard-tiered:[^\n]*\n  Expected by model: session=0, haiku=6, sonnet=21/);
-    for (const output of [result.stdout, summary]) {
-      expect(output).toContain("Unmetered calls count as zero toward arm dollar limits and the plan cap");
-      expect(output).toContain("max_unmetered_calls");
-    }
-    expect(summary).toContain("Reported models");
-    expect(summary).toContain("Later arms can read the prompt cache earlier arms wrote.");
-    expect(summary).toContain(`Arm execution order: ${arms.join(" → ")}`);
-    expect(summary).toContain("Reducer quality columns are diagnostics. Inspect sections.json");
-    expect(summary).toContain("| canned |");
+    expectDryRunSummary(result.stdout, summary, arms);
     for (const arm of arms) {
-      const count = arm.startsWith("tiny") ? 12 : 27;
-      expect(result.stdout).toContain(`${arm}: ${count} expected invocations (canned)`);
-      const record = JSON.parse(await readFile(join(out, arm, "record.json"), "utf8"));
-      expect(record).toMatchObject({ dry_run: true, totals: { invocations: count, cost_usd: 0, errors: 0 },
-        quality: { hard_output_score: 0.85, outcome: { status: "needs_attention" } } });
-      expect(record.measurement_scope).toContain("Host session cost is not measured");
-      expect(summary).toContain(record.measurement_scope);
-      expect(record.arm_order_so_far).toEqual(arms.slice(0, arms.indexOf(arm) + 1));
-      expect(record.rows[0]).toMatchObject({ isolation: "none", agent_type: expect.any(String) });
-      const sections = JSON.parse(await readFile(join(out, arm, "sections.json"), "utf8"));
-      expect(sections).toEqual(record.sections);
-      expect(sections).toContainEqual({
-        section_type: "overview",
-        status: expect.any(String),
-        attempt: expect.any(Number),
-        violation_count: expect.any(Number),
-        content: expect.stringMatching(/\S/),
-      });
-      const journal = await readFile(join(out, arm, "rows.jsonl"), "utf8");
-      expect(journal.trimEnd().split("\n").map(line => JSON.parse(line))).toEqual(expect.arrayContaining(record.rows));
-      expect(journal.trimEnd().split("\n")).toHaveLength(count);
-      const draft = record.rows.find((r: { purpose: string }) => r.purpose === "draft");
-      expect(draft.used.model).toBe(arm.includes("tiered") ? "sonnet" : "session");
-      expect(summary).toContain(`| ${arm} | 0 | 0 |`);
+      expectDryRunArm(await readDryRunArm(out, arm, journals), arms, result.stdout, summary);
     }
   } finally {
     await rm(out, { recursive: true, force: true });
