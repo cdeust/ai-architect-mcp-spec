@@ -74,7 +74,9 @@ while IFS= read -r pair; do
 done < <(node -e 'for (const [name, value] of Object.entries(require("./manifest.json").server.mcp_config.env ?? {})) console.log(`${name}=${value}`)')
 echo "launching: ${COMMAND} ${ARGS[*]} (environment: ${ENV_VARS[*]-})" >&2
 
-RESPONSES="$(
+# Store the MCP transcript in the existing private stage and parse it on
+# stdin. The tool catalog can exceed Windows' process command-line limit.
+{
   printf '%s\n' \
     '{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"smoke-mcpb","version":"0"}}}' \
     '{"jsonrpc":"2.0","method":"notifications/initialized"}' \
@@ -82,8 +84,8 @@ RESPONSES="$(
     '{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"check_health","arguments":{}}}' \
   | env -u CLAUDE_PLUGIN_ROOT -u PRD_GEN_SKILL_CONFIG \
     ${ENV_VARS[@]+"${ENV_VARS[@]}"} \
-    "${COMMAND}" "${ARGS[@]}" 2>"${STAGE_ROOT}/stderr.log" || true
-)"
+    "${COMMAND}" "${ARGS[@]}" >"${STAGE_ROOT}/responses.jsonl" 2>"${STAGE_ROOT}/stderr.log" || true
+}
 # CLAUDE_PLUGIN_ROOT is removed from the server's environment: a .mcpb host
 # does not set it, and a shell that has it (a Claude Code session) would make
 # the server read the SKILL.md of the plugin it points at. PRD_GEN_SKILL_CONFIG
@@ -98,15 +100,14 @@ RESPONSES="$(
 EXPECTED_VERSION="$(node -e 'console.log(require("./manifest.json").version)')"
 
 # shellcheck disable=SC2016  # the node program is deliberately single-quoted:
-# every $ inside it belongs to JavaScript, and the three values it needs arrive
-# via the EXPECTED_TOOLS / EXPECTED_VERSION env vars and argv, not via shell
-# interpolation.
+# every $ inside it belongs to JavaScript. Expectations arrive in the environment
+# and the transcript arrives on stdin; neither is interpolated into the program.
 EXPECTED_TOOLS="${EXPECTED_TOOLS}" EXPECTED_VERSION="${EXPECTED_VERSION}" \
 EXPECTED_DEGRADED="${EXPECTED_DEGRADED}" node -e '
 const expected = Number(process.env.EXPECTED_TOOLS);
 const expectedVersion = process.env.EXPECTED_VERSION;
 const expectedDegraded = process.env.EXPECTED_DEGRADED.split(" ").filter(Boolean).sort();
-const lines = process.argv[1].split("\n").filter(Boolean);
+const lines = require("node:fs").readFileSync(0, "utf8").split("\n").filter(Boolean);
 let init = null, tools = null, health = null;
 for (const l of lines) { try { const j = JSON.parse(l);
   if (j.id === 1) init = j; if (j.id === 2) tools = j; if (j.id === 3) health = j; } catch {} }
@@ -132,7 +133,7 @@ if (JSON.stringify(degraded) !== JSON.stringify(expectedDegraded))
 const expectedStatus = expectedDegraded.length === 0 ? "ok" : "degraded";
 if (report.status !== expectedStatus) fail(`check_health status is ${report.status}, expected ${expectedStatus}`);
 console.log(`SMOKE OK: ${init.result.serverInfo.name} ${init.result.serverInfo.version}, ${n} tools, health ${report.status} (${degraded.join(", ")})`);
-' "${RESPONSES}" || {
+' <"${STAGE_ROOT}/responses.jsonl" || {
   echo "--- server stderr ---" >&2
   head -20 "${STAGE_ROOT}/stderr.log" >&2
   exit 1
