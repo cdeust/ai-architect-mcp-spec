@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1048 414" width="1048" height="414" role="img" aria-labelledby="t d" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1048 574" width="1048" height="574" role="img" aria-labelledby="t d" font-family="-apple-system, 'Segoe UI', Helvetica, Arial, sans-serif">
   <title id="t">From specification to delivery</title>
-  <desc id="d">The six-stage workflow separates Spec analysis, verification and its deterministic Step proposal from Architect OS approval, build and delivery. The optional codebase graph supplies advisory findings. Spec can prepare a pinned Git dossier on request. Dashed blue cards show pending paired-loop work: independent Plan review, specimen replay and delivery evidence. The dashed return arrow marks a planned transfer.</desc>
+  <desc id="d">The six-stage workflow separates Spec analysis, verification and its deterministic Step proposal from Architect OS approval, build and delivery. The optional codebase graph supplies advisory findings. Spec can prepare a pinned Git dossier on request. Dashed blue cards show pending paired-loop work: independent Plan review, specimen replay and delivery evidence. The dashed return arrow marks a planned transfer. The host write inset shows paging, digest verification before writing, and how Spec handles valid, retried and stale receipts.</desc>
   <!-- Visual reference: architect-os 3fd73fd7, docs/diagrams/architecture.svg. -->
   <defs>
     <marker id="a" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto">
@@ -10,7 +10,7 @@
       <path d="M0 0L10 5L0 10z" fill="#0969da"/>
     </marker>
   </defs>
-  <rect x="0.5" y="0.5" width="1047" height="413" rx="10" fill="#ffffff" stroke="#d0d7de"/>
+  <rect x="0.5" y="0.5" width="1047" height="573" rx="10" fill="#ffffff" stroke="#d0d7de"/>
   <text x="24" y="38" font-size="20" fill="#1f2328" font-weight="600">From specification to delivery</text>
   <rect x="24" y="52" width="46" height="17" rx="8.5" fill="#dafbe1" stroke="#1a7f37"/>
   <text x="47.0" y="64.5" font-size="10.5" fill="#1a7f37" font-weight="600" text-anchor="middle">ready</text>
@@ -113,4 +113,35 @@
   <text x="24" y="387" font-size="12.5" fill="#1f2328" font-weight="600">ai-architect-mcp-spec</text>
   <text x="534" y="387" font-size="12.5" fill="#1f2328" font-weight="600">architect-os</text>
   <text x="616" y="387" font-size="11.5" fill="#57606a">The host passes Define and the proposal to architect-os.</text>
+  <g id="host-write-receipts">
+    <line x1="24" y1="410" x2="1024" y2="410" stroke="#d0d7de"/>
+    <text x="24" y="431" font-size="12.5" fill="#1f2328" font-weight="600">Inside Spec · Writing an export</text>
+    <rect x="223" y="418" width="46" height="17" rx="8.5" fill="#dafbe1" stroke="#1a7f37"/>
+    <text x="246" y="430.5" font-size="10.5" fill="#1a7f37" font-weight="600" text-anchor="middle">ready</text>
+    <text x="279" y="431" font-size="11.5" fill="#57606a">The host writes the file. Spec checks the receipt, not the file.</text>
+    <polyline points="259,493 278,493" fill="none" stroke="#57606a" stroke-width="1.5" marker-end="url(#a)"/>
+    <polyline points="514,493 533,493" fill="none" stroke="#57606a" stroke-width="1.5" marker-end="url(#a)"/>
+    <polyline points="769,493 788,493" fill="none" stroke="#57606a" stroke-width="1.5" marker-end="url(#a)"/>
+    <rect x="24" y="448" width="235" height="90" rx="6" fill="#f6f8fa" stroke="#8c959f"/>
+    <text x="35" y="470" font-size="12.5" fill="#1f2328" font-weight="600">Spec · Issue the write</text>
+    <text x="35" y="488" font-size="11.5" fill="#57606a">Return write_file with a path</text>
+    <text x="35" y="503.5" font-size="11.5" fill="#57606a">and the content SHA-256.</text>
+    <text x="35" y="519" font-size="11.5" fill="#57606a">Oversized content is read in pages.</text>
+    <rect x="279" y="448" width="235" height="90" rx="6" fill="#f6f8fa" stroke="#8c959f"/>
+    <text x="290" y="470" font-size="12.5" fill="#1f2328" font-weight="600">Host · Assemble and check</text>
+    <text x="290" y="488" font-size="11.5" fill="#57606a">Read from content_offset: 0;</text>
+    <text x="290" y="503.5" font-size="11.5" fill="#57606a">follow next_offset to the end.</text>
+    <text x="290" y="519" font-size="11.5" fill="#57606a">Check action identity and UTF-8 digest.</text>
+    <rect x="534" y="448" width="235" height="90" rx="6" fill="#f6f8fa" stroke="#8c959f"/>
+    <text x="545" y="470" font-size="12.5" fill="#1f2328" font-weight="600">Host · Write and report</text>
+    <text x="545" y="488" font-size="11.5" fill="#57606a">Write only the verified whole content.</text>
+    <text x="545" y="503.5" font-size="11.5" fill="#57606a">Return file_written with path and</text>
+    <text x="545" y="519" font-size="11.5" fill="#57606a">SHA-256 of the bytes actually written.</text>
+    <rect x="789" y="448" width="235" height="90" rx="6" fill="#f6f8fa" stroke="#8c959f"/>
+    <text x="800" y="470" font-size="12.5" fill="#1f2328" font-weight="600">Spec · Judge the receipt</text>
+    <text x="800" y="488" font-size="11.5" fill="#57606a">A valid pending receipt advances.</text>
+    <text x="800" y="503.5" font-size="11.5" fill="#57606a">An eligible retry returns current state.</text>
+    <text x="800" y="519" font-size="11.5" fill="#57606a">A stale receipt cannot advance it.</text>
+    <text x="24" y="557" font-size="11.5" fill="#57606a">After reconnecting, inspect the pending action first. Resume only from the saved run state.</text>
+  </g>
 </svg>

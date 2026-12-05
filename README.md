@@ -18,13 +18,21 @@ The verifier reports whether the input satisfies its implemented rules. A report
 
 ## The pipeline
 
-![Six-stage workflow with ready and next badges. Spec analyses and verifies a PRD, then exports Define and a deterministic proposal for Architect OS approval, execution and delivery. Optional graph analysis and the pinned review dossier are ready. Independent Plan review, specimen replay and delivery evidence remain next for the paired loop.](docs/diagrams/spec-delivery-flow.svg)
+![Six-stage workflow with ready and next badges. Spec analyses and verifies a PRD, then exports Define and a deterministic proposal for Architect OS approval, execution and delivery. Optional graph analysis and the pinned review dossier are ready. Independent Plan review, specimen replay and delivery evidence remain next for the paired loop. The write inset shows paging, digest verification and receipt handling.](docs/diagrams/spec-delivery-flow.svg)
+
+See [Host write receipts](#host-write-receipts) for the contract shown in the inset.
 
 ### Generate and verify a PRD
 
 Call `start_pipeline`, execute the returned `NextAction`, and send the result with `submit_action_result`. Repeat until the server returns a terminal action. Use `get_pipeline_state` to recover the current action and inspect saved progress. When an action or report is paginated, follow `__page.next_offset` to the last page before acting on the complete result. [MCP protocol](packages/mcp-server/src/pipeline-tools.ts) · [Host dispatch rules](packages/skill/SKILL.md)
 
 The full packaged workflow uses the companion tools and model actions described in the host skill. Set `codebase_path` only when the host can execute the graph actions through [AI Architect MCP Codebase](https://github.com/cdeust/ai-architect-mcp-codebase). Scope and edge-case review checks model findings and citations against the saved review inputs. Findings, inconclusive results, stale evidence or missing evidence can block Define. [Semantic review](packages/orchestration/src/semantic-review.ts) · [Define gate](packages/orchestration/src/define-handoff.ts)
+
+### Host write receipts
+
+On `main`, when a `write_file` action is too large to return inline, the host reads it with `get_pipeline_state` in `format: "action"`, starting at `content_offset: 0` and following `__page.next_offset` until it is `null`. If the action identity changes, the host discards those pages and restarts from zero. It checks the SHA-256 of the reassembled UTF-8 bytes before writing, then submits `file_written` with the path and SHA-256 of the bytes it wrote.
+
+Spec checks the receipt, not the file. It refuses an invalid or stale receipt without advancing the run. An exact retry of the last accepted write can return the unchanged state before any other result is accepted, unless a new write to the same path is pending. After reconnecting, the host checks the pending action before resubmitting. [Host protocol](packages/skill/SKILL.md#reading-an-action-back-get_pipeline_state-format-action) · [Spec change](https://github.com/cdeust/ai-architect-mcp-spec/pull/437) · [Architect OS adapter](https://github.com/cdeust/architect-os/pull/201)
 
 ### Read a planning handoff
 
