@@ -173,7 +173,7 @@ describe("pageActionResponse", () => {
     const envelope = wireChars({
       run_id: "run_page",
       action: judgeBatch(0, 0),
-      __page: { offset: 0, count: 0, total: 0, next_offset: null, final_chars: budget, budget_chars: budget },
+      __page: { offset: 0, count: 0, total: 0, next_offset: null, action_sha256: "0".repeat(64), final_chars: budget, budget_chars: budget },
     });
     const perInvocation = Math.ceil((wireChars(judgeBatch(20, 0)) - wireChars(judgeBatch(0, 0))) / 20);
     const promptSizes = pageSizes.map(

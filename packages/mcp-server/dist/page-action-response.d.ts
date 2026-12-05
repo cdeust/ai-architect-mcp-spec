@@ -33,15 +33,27 @@
  * budget_chars`. Judge prompts measured ~37k chars (e2e run_mrlqa0aj_u2rh15),
  * so this does not happen with the shipped prompt builder.
  */
+/**
+ * Where a page sits in the action. For a batch the unit is one invocation;
+ * for a `write_file` it is one UTF-16 code unit of `content` (JavaScript's
+ * `string.length`), not a byte nor a code point.
+ */
 export interface ActionPageMarker {
-    /** Index in the full batch of the first invocation on this page. */
+    /** Index of the first unit on this page. */
     readonly offset: number;
-    /** Number of invocations on this page. */
+    /** Number of units on this page. */
     readonly count: number;
-    /** Number of invocations in the full batch. */
+    /** Number of units in the whole action. */
     readonly total: number;
-    /** `invocation_offset` of the next page, or `null` on the last page. */
+    /** Offset of the next page (`invocation_offset` or `content_offset`), or `null` on the last page. */
     readonly next_offset: number | null;
+    /**
+     * SHA-256 of the compact JSON of the whole action the page was cut from.
+     * Every page of one action carries the same digest: a host that sees it
+     * change between pages was reading an action that has since been
+     * replaced, and restarts from offset 0.
+     */
+    readonly action_sha256: string;
     /** Serialized size of this response, `__page` included. */
     readonly final_chars: number;
     readonly budget_chars: number;
@@ -54,6 +66,12 @@ export interface ActionPage {
 export interface ActionPageError {
     readonly error: string;
 }
+/** A `write_file` action whose content is text: the action whose content a page slices. */
+export type WriteFileAction = {
+    kind: "write_file";
+    content: string;
+} & Record<string, unknown>;
+export declare function isWriteFileAction(action: unknown): action is WriteFileAction;
 /**
  * precondition:  `zeroChars` is the serialized size of a response whose
  *                `final_chars` is 0, an integer >= 1.
@@ -69,6 +87,8 @@ export interface ActionPageError {
  * serialization cost of every probe of every page.
  */
 export declare function selfMeasuredChars(zeroChars: number): number;
+/** The digest `__page.action_sha256` names: SHA-256 of the UTF-8 encoding (a string's default) of the action's compact JSON, "null" for no action. */
+export declare function actionSha256(action: unknown): string;
 /**
  * precondition:  `action` is the unbounded last action cached for `runId`
  *                (or `null` when none is cached); `offset` is an integer >= 0;
@@ -100,4 +120,45 @@ export declare function largestFittingPage<Page extends {
         readonly final_chars: number;
     };
 }>(build: (count: number) => Page, remaining: number, budgetChars: number): Page;
+/**
+ * The end of the slice of `count` UTF-16 code units of `content` from
+ * `offset`, moved so it never falls between the two halves of a surrogate
+ * pair (a high surrogate followed by a low one): back by one, or forward by
+ * one when the slice holds that high half alone. A lone surrogate, which a
+ * content may hold, pairs with nothing and does not move the end; past the
+ * end of `content` there is no low half (charCodeAt reads NaN). A page is
+ * parsed alone by the host, and a lone half of a pair is not text every JSON
+ * reader accepts.
+ */
+export declare function contentEnd(content: string, offset: number, count: number): number;
+/**
+ * precondition:  `action` is a `write_file` action; `offset` is an integer
+ *                >= 0; `budgetChars` as for pageActionResponse.
+ * postcondition: the page holds the action with `content` cut to the slice
+ *                [offset, offset + count) of the content (UTF-16 code units,
+ *                never between the halves of a surrogate pair), every other
+ *                field unchanged, `__page.total` the content's length and
+ *                `__page.final_chars <= budgetChars` unless one code unit (or
+ *                pair) with the action around it exceeds the budget.
+ *                Appending the slices along next_offset from 0 gives the
+ *                content back exactly. An empty content is one page at 0; an
+ *                offset at or past the end of a non-empty content, or between
+ *                the halves of a surrogate pair (no page starts there), is an
+ *                error. Every page carries `__page.action_sha256`, the
+ *                digest of the whole action, and the action's own
+ *                `content_sha256` (set by step()), which the host checks the
+ *                content it put together against.
+ */
+export declare function pageWriteContent(runId: string, action: WriteFileAction, offset: number, budgetChars?: number): ActionPage | ActionPageError;
+/**
+ * The page of the last action a host reads with format:"action": a
+ * `write_file` action is paged by its content from `content_offset`, any other
+ * by its invocations from `invocation_offset` (pageActionResponse). The offset
+ * that does not apply to the action must be 0: a host that sends it was
+ * following another action's pages.
+ */
+export declare function pageLastAction(runId: string, action: unknown, offsets: {
+    readonly invocation_offset: number;
+    readonly content_offset: number;
+}, budgetChars?: number): ActionPage | ActionPageError;
 //# sourceMappingURL=page-action-response.d.ts.map

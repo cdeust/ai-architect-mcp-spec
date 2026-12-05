@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, 
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { expect, it } from "vitest";
-import { makeCannedDispatcher, newPipelineState, NextActionSchema, step, type ActionResult, type NextAction, type PipelineState } from "@prd-gen/orchestration";
+import { contentSha256, makeCannedDispatcher, newPipelineState, NextActionSchema, step, type ActionResult, type NextAction, type PipelineState } from "@prd-gen/orchestration";
 import { CLEAN_CONTROL, SEEDED_DEFECTS } from "../../../validation/src/__tests__/seeded-defects.fixture.js";
 import { startStdioServer, type StdioServer, type StdioServerOptions } from "./stdio-server.js";
 import fixture from "./fixtures/define-delivery-command.json";
@@ -75,7 +75,7 @@ async function finishSemanticSelfCheck(server: StdioServer, envelope: Envelope, 
     const action = NextActionSchema.parse(envelope.action);
     if (action.kind === "write_file") {
       envelope = await call<Envelope>(server, "submit_action_result", {
-        run_id: envelope.run_id, result: { kind: "file_written", path: action.path, bytes: Buffer.byteLength(action.content) },
+        run_id: envelope.run_id, result: { kind: "file_written", path: action.path, bytes: Buffer.byteLength(action.content), content_sha256: contentSha256(action.content) },
       });
     } else {
       expect(action.kind === "spawn_subagents" && action.batch_id.startsWith("self_check_scope_coverage_")).toBe(false);
@@ -496,7 +496,7 @@ it("reads a validated Define v1 handoff at the gate and after restart", async ()
       if (pending.kind === "write_file") {
         writeFileSync(join(output, basename(pending.path)), pending.content);
         await call(server, "submit_action_result", {
-          run_id, result: { kind: "file_written", path: pending.path, bytes: Buffer.byteLength(pending.content) },
+          run_id, result: { kind: "file_written", path: pending.path, bytes: Buffer.byteLength(pending.content), content_sha256: contentSha256(pending.content) },
         });
       }
       await assertRefusedHandoff();
@@ -761,7 +761,10 @@ it.each([
       content: expect.stringContaining("Computed status: blocked"),
     });
 
-    const acknowledged = await submit({ kind: "file_written", path: formerReport, bytes: 1 });
+    if (report.kind !== "write_file") throw new Error(`expected the report write, got ${report.kind}`);
+    const acknowledged = await submit({
+      kind: "file_written", path: formerReport, bytes: Buffer.byteLength(report.content), content_sha256: contentSha256(report.content),
+    });
     const dispatch = makeCannedDispatcher();
     const next = NextActionSchema.parse(acknowledged.action);
     const done = next.kind === "done" ? next : NextActionSchema.parse((await submit(dispatch(next)!)).action);

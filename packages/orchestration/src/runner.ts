@@ -48,9 +48,15 @@ import { handleImplementationGate } from "./handlers/implementation-gate.js";
 import { handleFinalize } from "./handlers/finalize.js";
 import { isRecordedReply, judgeReply, refuseRoute, routePlanAction, withReceipts } from "./plan-routing.js";
 import type { PlanReceipt } from "./types/plan-review.js";
+import { withContentDigest } from "./write-integrity.js";
 
 export interface StepInput {
   readonly state: PipelineState;
+  /**
+   * The host's answer. precondition: a `file_written` answers the pending
+   * write, as `judgeFileWritten` (write-integrity.ts) judges it; the tool's
+   * boundary refuses any other before calling `step()`, which does not judge it again.
+   */
   readonly result?: ActionResult;
   /**
    * The action the caller saved and `result` answers, when it keeps one
@@ -209,12 +215,12 @@ export function step(input: StepInput): StepOutput {
     }
 
     const action = out.action as NextAction; // narrowed: kind !== "emit_message"
-    if (!request) return { state: touch(currentState), action, messages };
+    if (!request) return { state: touch(currentState), action: withContentDigest(action), messages };
     // A planning run talks only to its host: no Cortex and no pipeline tool.
     if (action.kind === "call_cortex_tool" || action.kind === "call_pipeline_tool") {
       return { ...refusePlanningRun(currentState, PLANNING_TOOL_REFUSED, "structural"), messages };
     }
-    return { state: touch(currentState), action: routePlanAction(action, request), messages };
+    return { state: touch(currentState), action: withContentDigest(routePlanAction(action, request)), messages };
   }
 
   // Hit the cap — surface as a failed action. This indicates a handler bug

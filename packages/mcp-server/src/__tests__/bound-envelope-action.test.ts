@@ -32,7 +32,7 @@ import {
   boundEnvelopeResponse,
   type BoundedEnvelope,
   type EnvelopePayload,
-  type PromptOmission,
+  type ActionOmission,
 } from "../bound-envelope-action.js";
 import { pageActionResponse, type ActionPage } from "../page-action-response.js";
 
@@ -77,10 +77,10 @@ function shippedChars(bounded: BoundedEnvelope): number {
   return JSON.stringify(bounded, null, 2).length;
 }
 
-function promptOmission(bounded: BoundedEnvelope): PromptOmission {
+function promptOmission(bounded: BoundedEnvelope): ActionOmission {
   const record = bounded.__bounded.applied.find((d) => d.field === "action.invocations[].prompt");
   expect(record, "no prompt omission recorded").toBeDefined();
-  return record as PromptOmission;
+  return record as ActionOmission;
 }
 
 /** A batch whose prompts differ in size and content: sizes cycle over 23 values. */

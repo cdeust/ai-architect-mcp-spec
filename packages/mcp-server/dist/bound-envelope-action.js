@@ -56,6 +56,7 @@
  */
 import { MAX_RESPONSE_CHARS } from "@prd-gen/orchestration";
 import { largestFittingCount, selfMeasuredChars } from "./fit-page.js";
+import { isWriteFileAction } from "./page-action-response.js";
 /**
  * Measure the payload the way the host will — `JSON.stringify(payload, null, 2)`
  * is the exact wire format pipeline-tools.ts ships (see envelope() callers).
@@ -93,6 +94,31 @@ function stubFor(chars, nextOffset) {
             `the invocations from that offset with their prompts, paged under the response budget: ` +
             `follow __page.next_offset as invocation_offset until it is null`,
     };
+}
+/**
+ * The envelope of a `write_file` whose content is shed whole: a file is
+ * written once it is whole, so the host reads its content back in pages
+ * from offset 0 and appends them. The verification report has no bound of
+ * its own (every finding of every review is kept), so its write action
+ * outgrew one response (Codex review of #435: three Plan review attempts of
+ * 39,000-char findings made a 117,516-char section).
+ */
+function withContentShed(payload, action, seal) {
+    // `chars` is the size the content took in this response, JSON-escaped,
+    // like every stub's; the pages count the content itself, in UTF-16 code
+    // units (`__page.total`), so the two differ when the content has quotes,
+    // backslashes or control characters.
+    const chars = wireChars(action.content);
+    const stub = {
+        omitted: true,
+        chars,
+        hint: `re-fetch via get_pipeline_state(run_id, format:"action", content_offset: 0) — the file's content in slices, ` +
+            `paged under the response budget: append each page's action.content and follow __page.next_offset as ` +
+            `content_offset until it is null (restart from 0 if __page.action_sha256 changes), check the SHA-256 of ` +
+            `the UTF-8 bytes against action.content_sha256, then write the whole content`,
+    };
+    const omission = { field: "action.content", kind: "omitted", reclaimed_chars: chars, next_offset: 0 };
+    return seal({ ...payload, action: { ...action, content: stub } }, [omission]);
 }
 function batchOf(payload, action) {
     const promptChars = action.invocations.map((inv) => typeof inv.prompt === "string" && inv.prompt.length > 0 ? wireChars(inv.prompt) : 0);
@@ -146,6 +172,15 @@ function withPromptsKept(batch, kept, seal) {
  *                recoverable via
  *                `get_pipeline_state(run_id, format:"action")`, paged by
  *                `invocation_offset`.
+ *                A `write_file` over budget has its content shed whole
+ *                (field `action.content`, `next_offset` 0), read back by
+ *                `content_offset` pages of format:"action". As for prompts,
+ *                the content is shed even when the envelope stays over
+ *                budget without it (the overshoot then comes from the
+ *                messages or the state summary, and stays visible in
+ *                `final_chars`): the response is smaller, and the content
+ *                is read back whole from the pages, never cut with the
+ *                rest of an oversized response.
  *                Otherwise the overshoot is NOT hidden: `final_chars >
  *                budget_chars`. That is an envelope over budget with every
  *                prompt shed (returned so, `next_offset` 0), or one for
@@ -159,6 +194,8 @@ export function boundEnvelopeResponse(payload, budgetChars = MAX_RESPONSE_CHARS)
     if (whole.__bounded.final_chars <= budgetChars)
         return whole;
     const action = payload.action;
+    if (isWriteFileAction(action) && action.content.length > 0)
+        return withContentShed(payload, action, seal);
     if (!isSpawnAction(action))
         return whole;
     const batch = batchOf(payload, action);

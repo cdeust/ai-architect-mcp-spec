@@ -53719,10 +53719,22 @@ var SpawnSubagentsActionSchema = external_exports.object({
    */
   purpose: external_exports.enum(["judge", "draft", "review", "implement", "test", "pr", "probe"])
 });
+var Sha256HexSchema = external_exports.string().regex(/^[0-9a-fA-F]{64}$/, "a SHA-256 digest in 64 hexadecimal digits");
 var WriteFileActionSchema = external_exports.object({
   kind: external_exports.literal("write_file"),
   path: external_exports.string(),
-  content: external_exports.string()
+  content: external_exports.string(),
+  /**
+   * SHA-256 of the UTF-8 encoding of `content` (`contentSha256`,
+   * write-integrity.ts). `step()` sets it on every write it returns, so a
+   * host that reads the content back in pages (get_pipeline_state
+   * format:"action") can check what it put together before writing, and
+   * restart from offset 0 when the digest changes between pages. Optional
+   * only for a write kept by an earlier version (the run store adds it when
+   * it reads one back); `judgeFileWritten` judges a `file_written` against
+   * the content itself, never against this field.
+   */
+  content_sha256: Sha256HexSchema.optional()
 });
 var EmitMessageActionSchema = external_exports.object({
   kind: external_exports.literal("emit_message"),
@@ -53869,7 +53881,15 @@ var SubagentBatchResultSchema = external_exports.object({
 var FileWrittenSchema = external_exports.object({
   kind: external_exports.literal("file_written"),
   path: external_exports.string(),
-  bytes: external_exports.number().int().nonnegative()
+  bytes: external_exports.number().int().nonnegative(),
+  /**
+   * SHA-256 of the bytes the host wrote, hashed from the file or from the
+   * exact buffer it wrote. submit_action_result refuses the result unless
+   * it equals the digest of the pending action's content and `path` is that
+   * action's path (`judgeFileWritten`, write-integrity.ts); `bytes` is
+   * reported and not checked.
+   */
+  content_sha256: Sha256HexSchema
 });
 var ActionResultSchema = external_exports.discriminatedUnion("kind", [
   UserAnswerSchema,
@@ -54039,6 +54059,18 @@ var PipelineStateSchema = external_exports.object({
   errors_dropped: external_exports.number().int().nonnegative().default(0),
   /** Paths of files successfully written during file_export. Append-only. */
   written_files: external_exports.array(external_exports.string()).default([]),
+  /**
+   * The `file_written` the run accepted last, if it accepted nothing since:
+   * its path and its digest in lower case. submit_action_result sets it when
+   * it accepts a `file_written` and clears it when it accepts any other
+   * result (`recordFileWritten`, write-integrity.ts), and answers a repeat of
+   * it, a reply whose answer was lost on the way back, with the run as it
+   * stands instead of refusing it (`judgeFileWritten`), unless a write to the
+   * same path is pending. A state saved without it reads as null. Not folded into `written_files`, which is the PRD-deliverable ledger
+   * (paths only, counted by pipeline-kpis.ts) and misses the report and the
+   * .gitignore writes.
+   */
+  last_file_written: external_exports.object({ path: external_exports.string(), content_sha256: Sha256HexSchema }).nullable().default(null),
   /**
    * Count of Cortex `recall` tool invocations that returned zero hits.
    * A non-zero count indicates sections were generated without memory context,
@@ -54333,6 +54365,7 @@ function newPipelineState(input2) {
     updated_at: now,
     errors: [],
     written_files: [],
+    last_file_written: null,
     verification_plan: null,
     strategy_executions: [],
     quality_scores: [],
@@ -60039,6 +60072,67 @@ var handleFinalize = ({ state, result }) => {
   return { state, action: rememberAction(state, pending) };
 };
 
+// packages/orchestration/dist/write-integrity.js
+import { createHash as createHash6 } from "node:crypto";
+function contentSha256(content) {
+  return createHash6("sha256").update(content).digest("hex");
+}
+function withContentDigest(action) {
+  if (action.kind !== "write_file")
+    return action;
+  const content = action.content.toWellFormed();
+  return { ...action, content, content_sha256: contentSha256(content) };
+}
+function recordFileWritten(state, result) {
+  const last = result.kind === "file_written" ? { path: result.path, content_sha256: result.content_sha256.toLowerCase() } : null;
+  return { ...state, last_file_written: last };
+}
+var STEP = { kind: "step" };
+function judgeFileWritten(result, pending, last) {
+  if (result.kind !== "file_written")
+    return STEP;
+  const refusal3 = writeRefusal(result, pending);
+  if (refusal3 === null)
+    return STEP;
+  if (pending !== null && isRepeat(result, pending, last))
+    return { kind: "replay", pending };
+  return { kind: "refuse", refusal: refusal3 };
+}
+function isRepeat(result, pending, last) {
+  if (last === null)
+    return false;
+  const sameReceipt = result.path === last.path && result.content_sha256.toLowerCase() === last.content_sha256;
+  switch (pending.kind) {
+    case "write_file":
+      return pending.path !== last.path && sameReceipt;
+    default:
+      return sameReceipt;
+  }
+}
+function writeRefusal(result, pending) {
+  if (pending?.kind !== "write_file") {
+    const kind = pending?.kind ?? null;
+    return {
+      code: "no_pending_write",
+      message: `file_written for ${JSON.stringify(result.path)} refused: no write is pending (the pending action is ${kind ?? "none"}). Read it with get_pipeline_state.`,
+      pending_action: kind
+    };
+  }
+  const expected = contentSha256(pending.content);
+  const received = result.content_sha256.toLowerCase();
+  if (result.path === pending.path && received === expected)
+    return null;
+  const cause = result.path !== pending.path ? `it names ${JSON.stringify(result.path)}` : `content_sha256 ${received} is not ${expected}, the digest of the content`;
+  return {
+    code: "write_mismatch",
+    message: `file_written refused: the pending write is ${JSON.stringify(pending.path)} and ${cause}. Nothing was recorded. Read the content again from content_offset 0, write it whole, and submit its digest.`,
+    path: pending.path,
+    expected_sha256: expected,
+    received_path: result.path,
+    received_sha256: received
+  };
+}
+
 // packages/orchestration/dist/runner.js
 var NO_RECEIPTS = /* @__PURE__ */ new Map();
 var HANDLERS = {
@@ -60119,11 +60213,11 @@ function step(input2) {
     }
     const action = out.action;
     if (!request)
-      return { state: touch(currentState), action, messages };
+      return { state: touch(currentState), action: withContentDigest(action), messages };
     if (action.kind === "call_cortex_tool" || action.kind === "call_pipeline_tool") {
       return { ...refusePlanningRun(currentState, PLANNING_TOOL_REFUSED, "structural"), messages };
     }
-    return { state: touch(currentState), action: routePlanAction(action, request), messages };
+    return { state: touch(currentState), action: withContentDigest(routePlanAction(action, request)), messages };
   }
   const stateWithError = appendError(currentState, `[runner] coalesce cap (${COALESCE_CAP}) exceeded; suspected handler loop on step '${currentState.current_step}'`, "structural");
   return {
@@ -60546,7 +60640,8 @@ function makeCannedDispatcher(opts = {}) {
     return {
       kind: "file_written",
       path: action.path,
-      bytes: Buffer.byteLength(action.content, "utf8")
+      bytes: Buffer.byteLength(action.content, "utf8"),
+      content_sha256: contentSha256(action.content)
     };
   }
   return function dispatch(action) {
@@ -60573,7 +60668,7 @@ function makeCannedDispatcher(opts = {}) {
 }
 
 // packages/orchestration/dist/implementation-review.js
-import { createHash as createHash6 } from "node:crypto";
+import { createHash as createHash7 } from "node:crypto";
 var sha256 = external_exports.string().regex(/^[0-9a-f]{64}$/);
 var commit = external_exports.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
 var ReviewIdSchema = external_exports.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/);
@@ -60602,7 +60697,7 @@ var AuthoritySchema = external_exports.strictObject({
   files: inputMap(external_exports.string())
 });
 function reviewDigest(text2) {
-  return createHash6("sha256").update(text2).digest("hex");
+  return createHash7("sha256").update(text2).digest("hex");
 }
 function readReviewAuthority(value, reviewId2, plan) {
   const record2 = AuthoritySchema.safeParse(value);
@@ -106626,8 +106721,150 @@ function withRetryPolicy(state) {
   return state.retry_policy !== null ? state : { ...state, retry_policy: { maxAttempts, arm } };
 }
 
-// packages/mcp-server/dist/bound-envelope-action.js
+// packages/mcp-server/dist/page-action-response.js
+import { createHash as createHash8 } from "node:crypto";
 function wireChars(value) {
+  return JSON.stringify(value, null, 2).length;
+}
+function isSpawnAction(action) {
+  if (action === null || typeof action !== "object")
+    return false;
+  const a = action;
+  return a.kind === "spawn_subagents" && Array.isArray(a.invocations);
+}
+function isWriteFileAction(action) {
+  if (action === null || typeof action !== "object")
+    return false;
+  const a = action;
+  return a.kind === "write_file" && typeof a.content === "string";
+}
+function selfMeasuredChars2(zeroChars) {
+  for (let digits2 = 1; ; digits2++) {
+    const size2 = zeroChars - 1 + digits2;
+    if (String(size2).length === digits2)
+      return size2;
+  }
+}
+function actionSha256(action) {
+  return createHash8("sha256").update(JSON.stringify(action) ?? "null").digest("hex");
+}
+function pageOf2(runId, action, { offset, count: count2, total }, budgetChars, digest) {
+  const end = offset + count2;
+  const draft = {
+    run_id: runId,
+    action,
+    __page: {
+      offset,
+      count: count2,
+      total,
+      next_offset: end < total ? end : null,
+      action_sha256: digest,
+      final_chars: 0,
+      budget_chars: budgetChars
+    }
+  };
+  const finalChars = selfMeasuredChars2(wireChars(draft));
+  return { ...draft, __page: { ...draft.__page, final_chars: finalChars } };
+}
+function pageActionResponse(runId, action, offset, budgetChars = MAX_RESPONSE_CHARS) {
+  if (!Number.isSafeInteger(offset) || offset < 0) {
+    return { error: `invocation_offset ${offset} is not a non-negative integer` };
+  }
+  const digest = actionSha256(action);
+  if (!isSpawnAction(action)) {
+    if (offset !== 0) {
+      return { error: `invocation_offset ${offset} out of range: the last action is not a spawn_subagents batch` };
+    }
+    return pageOf2(runId, action, { offset: 0, count: 0, total: 0 }, budgetChars, digest);
+  }
+  const all = action.invocations;
+  const total = all.length;
+  if (total === 0 && offset === 0) {
+    return pageOf2(runId, action, { offset: 0, count: 0, total: 0 }, budgetChars, digest);
+  }
+  if (offset >= total) {
+    return { error: `invocation_offset ${offset} out of range: the batch has ${total} invocations` };
+  }
+  const build = (count2) => pageOf2(runId, { ...action, invocations: all.slice(offset, offset + count2) }, { offset, count: count2, total }, budgetChars, digest);
+  return largestFittingPage(build, total - offset, budgetChars);
+}
+function largestFittingPage(build, remaining, budgetChars) {
+  let best = build(1);
+  let fit = 1;
+  let over = remaining + 1;
+  for (let probe = 2; probe <= remaining; probe *= 2) {
+    const candidate = build(probe);
+    if (candidate.__page.final_chars > budgetChars) {
+      over = probe;
+      break;
+    }
+    best = candidate;
+    fit = probe;
+  }
+  if (over === remaining + 1 && fit < remaining) {
+    const last = build(remaining);
+    if (last.__page.final_chars <= budgetChars)
+      return last;
+    over = remaining;
+  }
+  let lo = fit + 1;
+  let hi = over - 1;
+  while (lo <= hi) {
+    const mid = lo + hi >>> 1;
+    const candidate = build(mid);
+    if (candidate.__page.final_chars <= budgetChars) {
+      best = candidate;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+  return best;
+}
+var isHighSurrogate = (code2) => code2 >= 55296 && code2 <= 56319;
+var isLowSurrogate = (code2) => code2 >= 56320 && code2 <= 57343;
+function contentEnd(content, offset, count2) {
+  const end = offset + count2;
+  if (!isHighSurrogate(content.charCodeAt(end - 1)) || !isLowSurrogate(content.charCodeAt(end)))
+    return end;
+  return count2 > 1 ? end - 1 : end + 1;
+}
+function pageWriteContent(runId, action, offset, budgetChars = MAX_RESPONSE_CHARS) {
+  if (!Number.isSafeInteger(offset) || offset < 0) {
+    return { error: `content_offset ${offset} is not a non-negative integer` };
+  }
+  const { content } = action;
+  const total = content.length;
+  const digest = actionSha256(action);
+  if (total === 0 && offset === 0)
+    return pageOf2(runId, action, { offset: 0, count: 0, total: 0 }, budgetChars, digest);
+  if (offset >= total) {
+    return { error: `content_offset ${offset} out of range: the content has ${total} UTF-16 code units` };
+  }
+  if (isHighSurrogate(content.charCodeAt(offset - 1)) && isLowSurrogate(content.charCodeAt(offset))) {
+    return { error: `content_offset ${offset} falls between the two halves of a surrogate pair: no page starts there` };
+  }
+  const build = (count2) => {
+    const end = contentEnd(content, offset, count2);
+    return pageOf2(runId, { ...action, content: content.slice(offset, end) }, { offset, count: end - offset, total }, budgetChars, digest);
+  };
+  return largestFittingPage(build, total - offset, budgetChars);
+}
+function pageLastAction(runId, action, offsets, budgetChars = MAX_RESPONSE_CHARS) {
+  if (isWriteFileAction(action)) {
+    if (offsets.invocation_offset !== 0) {
+      return { error: `invocation_offset ${offsets.invocation_offset} out of range: the last action is a write_file, paged by content_offset` };
+    }
+    return pageWriteContent(runId, action, offsets.content_offset, budgetChars);
+  }
+  if (offsets.content_offset !== 0) {
+    return { error: `content_offset ${offsets.content_offset} out of range: the last action is not a write_file` };
+  }
+  return pageActionResponse(runId, action, offsets.invocation_offset, budgetChars);
+}
+
+// packages/mcp-server/dist/bound-envelope-action.js
+function wireChars2(value) {
   return JSON.stringify(value, null, 2).length;
 }
 function sealed(payload, originalChars, applied, budgetChars) {
@@ -106637,10 +106874,10 @@ function sealed(payload, originalChars, applied, budgetChars) {
     budget_chars: budgetChars,
     applied
   };
-  const finalChars = selfMeasuredChars(wireChars({ ...payload, __bounded: marker }));
+  const finalChars = selfMeasuredChars(wireChars2({ ...payload, __bounded: marker }));
   return { ...payload, __bounded: { ...marker, final_chars: finalChars } };
 }
-function isSpawnAction(action) {
+function isSpawnAction2(action) {
   if (action === null || typeof action !== "object")
     return false;
   const a = action;
@@ -106653,8 +106890,18 @@ function stubFor(chars, nextOffset) {
     hint: `re-fetch via get_pipeline_state(run_id, format:"action", invocation_offset: ${nextOffset}) \u2014 the invocations from that offset with their prompts, paged under the response budget: follow __page.next_offset as invocation_offset until it is null`
   };
 }
+function withContentShed(payload, action, seal) {
+  const chars = wireChars2(action.content);
+  const stub = {
+    omitted: true,
+    chars,
+    hint: `re-fetch via get_pipeline_state(run_id, format:"action", content_offset: 0) \u2014 the file's content in slices, paged under the response budget: append each page's action.content and follow __page.next_offset as content_offset until it is null (restart from 0 if __page.action_sha256 changes), check the SHA-256 of the UTF-8 bytes against action.content_sha256, then write the whole content`
+  };
+  const omission = { field: "action.content", kind: "omitted", reclaimed_chars: chars, next_offset: 0 };
+  return seal({ ...payload, action: { ...action, content: stub } }, [omission]);
+}
 function batchOf(payload, action) {
-  const promptChars = action.invocations.map((inv2) => typeof inv2.prompt === "string" && inv2.prompt.length > 0 ? wireChars(inv2.prompt) : 0);
+  const promptChars = action.invocations.map((inv2) => typeof inv2.prompt === "string" && inv2.prompt.length > 0 ? wireChars2(inv2.prompt) : 0);
   return { payload, action, promptChars };
 }
 function withPromptsKept(batch, kept, seal) {
@@ -106678,13 +106925,15 @@ function withPromptsKept(batch, kept, seal) {
   return seal({ ...payload, action: { ...action, invocations } }, [omission]);
 }
 function boundEnvelopeResponse(payload, budgetChars = MAX_RESPONSE_CHARS) {
-  const originalChars = wireChars(payload);
+  const originalChars = wireChars2(payload);
   const seal = (p, applied) => sealed(p, originalChars, applied, budgetChars);
   const whole = seal(payload, []);
   if (whole.__bounded.final_chars <= budgetChars)
     return whole;
   const action = payload.action;
-  if (!isSpawnAction(action))
+  if (isWriteFileAction(action) && action.content.length > 0)
+    return withContentShed(payload, action, seal);
+  if (!isSpawnAction2(action))
     return whole;
   const batch = batchOf(payload, action);
   const bounded = (kept2) => withPromptsKept(batch, kept2, seal);
@@ -106759,9 +107008,11 @@ var KeptRuns = class {
     if (read.kind === "unreadable")
       return read;
     this.store.set(read.run.state);
-    if (read.run.action !== null)
-      this.actions.set(runId, read.run.action);
-    return read;
+    if (read.run.action === null)
+      return read;
+    const action = withContentDigest(read.run.action);
+    this.actions.set(runId, action);
+    return { kind: "found", run: { state: read.run.state, action } };
   }
   /** The runs in memory that have not reached their last step. */
   inFlightCount() {
@@ -107150,8 +107401,18 @@ var handleSubmitActionResult = async ({ run_id, result }) => {
     if (isLegacyExecutionCheckpoint(found.run.state, found.run.action) || isRetiredImplementationAnswer(found.run.state, result))
       return architectOsRequired();
     const { state, action } = found.run;
-    const out = (state.semantic_review_requested || state.passed_define) && state.current_step === "complete" && action ? { state, action, messages: [] } : step({ state: recordLegacyDefineRefusal(state, action), result, dispatched: action });
-    const drained = drainEvidenceQueues(out.state);
+    const verdict = judgeFileWritten(result, action, state.last_file_written);
+    if (verdict.kind === "refuse") {
+      return { content: [{ type: "text", text: JSON.stringify({ error: verdict.refusal }) }], isError: true };
+    }
+    if (verdict.kind === "replay") {
+      return {
+        content: [{ type: "text", text: JSON.stringify(boundEnvelopeResponse(envelope(state, verdict.pending, [])), null, 2) }]
+      };
+    }
+    const keptVerdict = (state.semantic_review_requested || state.passed_define) && state.current_step === "complete" ? action : null;
+    const out = keptVerdict ? { state, action: keptVerdict, messages: [] } : step({ state: recordLegacyDefineRefusal(state, action), result, dispatched: action });
+    const drained = drainEvidenceQueues(keptVerdict ? out.state : recordFileWritten(out.state, result));
     runs.keep(drained, out.action);
     return {
       content: [
@@ -107394,15 +107655,15 @@ async function prepareImplementationReview(paths, reviewId2, plan, define2) {
 function serializedChars(value) {
   return JSON.stringify(value).length;
 }
-function wireChars2(payload) {
+function wireChars3(payload) {
   return JSON.stringify(payload, null, 2).length;
 }
 function boundFullStateResponse(state) {
   const work = { ...state };
   const applied = [];
   const budget = MAX_RESPONSE_CHARS;
-  const originalChars = wireChars2({ state: work });
-  const shippedChars = () => selfMeasuredChars(wireChars2({
+  const originalChars = wireChars3({ state: work });
+  const shippedChars = () => selfMeasuredChars(wireChars3({
     state: work,
     __bounded: {
       original_chars: originalChars,
@@ -107550,7 +107811,7 @@ function boundGroundingResponse(state) {
     prd_validation: state.prd_validation,
     __bounded: { budget_chars: MAX_RESPONSE_CHARS, applied }
   };
-  if (wireChars2(base) <= MAX_RESPONSE_CHARS || state.prd_validation == null) {
+  if (wireChars3(base) <= MAX_RESPONSE_CHARS || state.prd_validation == null) {
     return base;
   }
   const reclaimed = serializedChars(state.prd_validation);
@@ -107566,97 +107827,8 @@ function boundGroundingResponse(state) {
   };
 }
 
-// packages/mcp-server/dist/page-action-response.js
-function wireChars3(value) {
-  return JSON.stringify(value, null, 2).length;
-}
-function isSpawnAction2(action) {
-  if (action === null || typeof action !== "object")
-    return false;
-  const a = action;
-  return a.kind === "spawn_subagents" && Array.isArray(a.invocations);
-}
-function selfMeasuredChars2(zeroChars) {
-  for (let digits2 = 1; ; digits2++) {
-    const size2 = zeroChars - 1 + digits2;
-    if (String(size2).length === digits2)
-      return size2;
-  }
-}
-function pageOf2(runId, action, { offset, count: count2, total }, budgetChars) {
-  const end = offset + count2;
-  const draft = {
-    run_id: runId,
-    action,
-    __page: {
-      offset,
-      count: count2,
-      total,
-      next_offset: end < total ? end : null,
-      final_chars: 0,
-      budget_chars: budgetChars
-    }
-  };
-  const finalChars = selfMeasuredChars2(wireChars3(draft));
-  return { ...draft, __page: { ...draft.__page, final_chars: finalChars } };
-}
-function pageActionResponse(runId, action, offset, budgetChars = MAX_RESPONSE_CHARS) {
-  if (!Number.isSafeInteger(offset) || offset < 0) {
-    return { error: `invocation_offset ${offset} is not a non-negative integer` };
-  }
-  if (!isSpawnAction2(action)) {
-    if (offset !== 0) {
-      return { error: `invocation_offset ${offset} out of range: the last action is not a spawn_subagents batch` };
-    }
-    return pageOf2(runId, action, { offset: 0, count: 0, total: 0 }, budgetChars);
-  }
-  const all = action.invocations;
-  const total = all.length;
-  if (total === 0 && offset === 0) {
-    return pageOf2(runId, action, { offset: 0, count: 0, total: 0 }, budgetChars);
-  }
-  if (offset >= total) {
-    return { error: `invocation_offset ${offset} out of range: the batch has ${total} invocations` };
-  }
-  const build = (count2) => pageOf2(runId, { ...action, invocations: all.slice(offset, offset + count2) }, { offset, count: count2, total }, budgetChars);
-  return largestFittingPage(build, total - offset, budgetChars);
-}
-function largestFittingPage(build, remaining, budgetChars) {
-  let best = build(1);
-  let fit = 1;
-  let over = remaining + 1;
-  for (let probe = 2; probe <= remaining; probe *= 2) {
-    const candidate = build(probe);
-    if (candidate.__page.final_chars > budgetChars) {
-      over = probe;
-      break;
-    }
-    best = candidate;
-    fit = probe;
-  }
-  if (over === remaining + 1 && fit < remaining) {
-    const last = build(remaining);
-    if (last.__page.final_chars <= budgetChars)
-      return last;
-    over = remaining;
-  }
-  let lo = fit + 1;
-  let hi = over - 1;
-  while (lo <= hi) {
-    const mid = lo + hi >>> 1;
-    const candidate = build(mid);
-    if (candidate.__page.final_chars <= budgetChars) {
-      best = candidate;
-      lo = mid + 1;
-    } else {
-      hi = mid - 1;
-    }
-  }
-  return best;
-}
-
 // packages/mcp-server/dist/plan-review-page.js
-import { createHash as createHash7 } from "node:crypto";
+import { createHash as createHash9 } from "node:crypto";
 function planReviewEntries(state) {
   const context = state.plan_revision_context;
   const parent = context ? [
@@ -107702,7 +107874,7 @@ function pagePlanReview(state, offset, budgetChars = MAX_RESPONSE_CHARS) {
   const planning = state.planning;
   const all = planReviewEntries(state);
   const total = all.length;
-  const record_sha256 = createHash7("sha256").update(JSON.stringify({ planning: diagnosis(planning), entries: all })).digest("hex");
+  const record_sha256 = createHash9("sha256").update(JSON.stringify({ planning: diagnosis(planning), entries: all })).digest("hex");
   if (offset > 0 && offset >= total) {
     return { error: `entry_offset ${offset} out of range: the Plan review has ${total} entries` };
   }
@@ -107732,11 +107904,12 @@ var getPipelineStateInput = () => ({
   run_id: external_exports.string(),
   format: external_exports.enum(["full", "summary", "grounding", "validation", "action", "plan_review", "define_handoff_v1", "verified_plan_v1", "reviewed_plan_v1", "implementation_review_v1"]).default("summary"),
   invocation_offset: external_exports.number().int().min(0).default(0),
+  content_offset: external_exports.number().int().min(0).default(0).describe("For format:'action' on a write_file: the index, in UTF-16 code units, of the first code unit of the content to return; never between the two halves of a surrogate pair."),
   entry_offset: external_exports.number().int().min(0).default(0).describe("For format:'plan_review': the index of the first Plan review reply to return."),
   plan_step: external_exports.string().optional().describe("Operator-selected architect-os Step name for plan and review formats."),
   review_id: ReviewIdSchema.optional().describe("Operator-assigned review dossier identifier.")
 });
-var handleGetPipelineState = async ({ run_id, format: format6, invocation_offset, entry_offset, plan_step, review_id }) => {
+var handleGetPipelineState = async ({ run_id, format: format6, invocation_offset, content_offset, entry_offset, plan_step, review_id }) => {
   const found = runs.find(run_id);
   if (found.kind !== "found")
     return runNotFound(run_id, found);
@@ -107785,7 +107958,7 @@ var handleGetPipelineState = async ({ run_id, format: format6, invocation_offset
   } else if (format6 === "action") {
     if (isLegacyExecutionCheckpoint(state, found.run.action))
       return architectOsRequired();
-    const page = pageActionResponse(state.run_id, refreshImplementationGateQuestion(state, found.run.action), invocation_offset ?? 0);
+    const page = pageLastAction(state.run_id, refreshImplementationGateQuestion(state, found.run.action), { invocation_offset: invocation_offset ?? 0, content_offset: content_offset ?? 0 });
     if ("error" in page) {
       return {
         content: [{ type: "text", text: JSON.stringify(page) }],
@@ -107803,7 +107976,7 @@ var handleGetPipelineState = async ({ run_id, format: format6, invocation_offset
   };
 };
 function registerGetPipelineState(server2) {
-  return server2.tool("get_pipeline_state", "Read the current pipeline state by run_id. format:'summary' (default) returns the lightweight envelope; format:'full' returns the whole state, bounded to the Claude Code 100,000-char MCP response budget by shedding least-relevant detail first (observable __bounded markers; full grounding re-fetchable via format:'grounding'); format:'grounding' returns the codebase_grounding (+ prd_validation when it fits) blobs format:'full' sheds first; format:'validation' returns prd_validation alone (the blob format:'grounding' sheds when the pair overshoots); format:'action' returns the last action (refreshing a pending verification question) with full spawn_subagents prompts \u2014 the recovery path when a start_pipeline/submit_action_result response's __bounded.applied records action.invocations[].prompt: the prompts from that record's next_offset on are omitted stubs, and next_offset is the invocation_offset to read them from. It is paged under the same budget: each page holds whole invocations from invocation_offset (default 0), and __page.next_offset is the offset of the next page, null on the last one. format:'plan_review' returns the model replies the Plan review keeps (the parent run's question and proposal a clarification answers, each attempt's proposal and verdict, a refused revision's proposal; oldest first) with its diagnosis, at any point of the run: the re-fetch path for what format:'full' sheds of planning. It is paged by whole replies under the same budget from entry_offset (default 0); __page.next_offset is the offset of the next page, null on the last one; when __page.record_sha256 changes between pages, restart from entry_offset 0. format:'define_handoff_v1' returns validated planning data, with the generated tickets' estimates, prerequisites and criteria (structurally checked, not judged) when the run generated them, from the pending specification question or, once the gate advanced, from the Define it kept while the checkpoint still projects it (until the finished run is dropped). format:'verified_plan_v1' derives and verifies a one-Step plan from that checkpoint. format:'reviewed_plan_v1' returns, for plan_step, the plan a run started with plan_step drafted, its independent clear review and the clear scope and edge-case review of its Define, each role named by provider and model. format:'implementation_review_v1' reads the operator-approved plan and its pinned Git comparison for review.", getPipelineStateInput(), { readOnlyHint: true }, handleGetPipelineState);
+  return server2.tool("get_pipeline_state", "Read the current pipeline state by run_id. format:'summary' (default) returns the lightweight envelope; format:'full' returns the whole state, bounded to the Claude Code 100,000-char MCP response budget by shedding least-relevant detail first (observable __bounded markers; full grounding re-fetchable via format:'grounding'); format:'grounding' returns the codebase_grounding (+ prd_validation when it fits) blobs format:'full' sheds first; format:'validation' returns prd_validation alone (the blob format:'grounding' sheds when the pair overshoots); format:'action' returns the last action (refreshing a pending verification question) with full spawn_subagents prompts \u2014 the recovery path when a start_pipeline/submit_action_result response's __bounded.applied records action.invocations[].prompt: the prompts from that record's next_offset on are omitted stubs, and next_offset is the invocation_offset to read them from. It is paged under the same budget: each page holds whole invocations from invocation_offset (default 0), and __page.next_offset is the offset of the next page, null on the last one; when __page.action_sha256 changes between pages, restart from offset 0. A write_file whose content does not fit is shed the same way (__bounded.applied records action.content): its content is paged by content_offset (default 0); append each page's action.content until __page.next_offset is null, then check the SHA-256 of its UTF-8 bytes against action.content_sha256. format:'plan_review' returns the model replies the Plan review keeps (the parent run's question and proposal a clarification answers, each attempt's proposal and verdict, a refused revision's proposal; oldest first) with its diagnosis, at any point of the run: the re-fetch path for what format:'full' sheds of planning. It is paged by whole replies under the same budget from entry_offset (default 0); __page.next_offset is the offset of the next page, null on the last one; when __page.record_sha256 changes between pages, restart from entry_offset 0. format:'define_handoff_v1' returns validated planning data, with the generated tickets' estimates, prerequisites and criteria (structurally checked, not judged) when the run generated them, from the pending specification question or, once the gate advanced, from the Define it kept while the checkpoint still projects it (until the finished run is dropped). format:'verified_plan_v1' derives and verifies a one-Step plan from that checkpoint. format:'reviewed_plan_v1' returns, for plan_step, the plan a run started with plan_step drafted, its independent clear review and the clear scope and edge-case review of its Define, each role named by provider and model. format:'implementation_review_v1' reads the operator-approved plan and its pinned Git comparison for review.", getPipelineStateInput(), { readOnlyHint: true }, handleGetPipelineState);
 }
 
 // packages/mcp-server/dist/page-plan-response.js

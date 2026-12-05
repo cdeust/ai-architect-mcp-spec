@@ -9,7 +9,7 @@
  * drops the run. The first use applies the run store's two bounds to the
  * files left by earlier server processes.
  */
-import { InMemoryRunStore, RUN_STORE_MAX_RUNS, RUN_STORE_TTL_MS, isTerminalRun, } from "@prd-gen/orchestration";
+import { InMemoryRunStore, RUN_STORE_MAX_RUNS, RUN_STORE_TTL_MS, isTerminalRun, withContentDigest, } from "@prd-gen/orchestration";
 export class KeptRuns {
     files;
     options;
@@ -67,9 +67,13 @@ export class KeptRuns {
         if (read.kind === "unreadable")
             return read;
         this.store.set(read.run.state);
-        if (read.run.action !== null)
-            this.actions.set(runId, read.run.action);
-        return read;
+        if (read.run.action === null)
+            return read;
+        // A write kept by an earlier version has no digest: give it the digest of
+        // its content, so the pages served from it carry what the host checks.
+        const action = withContentDigest(read.run.action);
+        this.actions.set(runId, action);
+        return { kind: "found", run: { state: read.run.state, action } };
     }
     /** The runs in memory that have not reached their last step. */
     inFlightCount() {

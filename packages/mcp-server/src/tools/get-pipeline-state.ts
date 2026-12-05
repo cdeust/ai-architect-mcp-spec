@@ -12,7 +12,7 @@ import {
 } from "@prd-gen/orchestration";
 import { prepareImplementationReview } from "../implementation-review.js";
 import { boundFullStateResponse, boundGroundingResponse } from "../bound-full-state.js";
-import { pageActionResponse } from "../page-action-response.js";
+import { pageLastAction } from "../page-action-response.js";
 import { pagePlanReview } from "../plan-review-page.js";
 import { runs, runNotFound, planningSizeError, architectOsRequired, envelope } from "../pipeline-runs.js";
 
@@ -22,13 +22,14 @@ const getPipelineStateInput = () => ({
     .enum(["full", "summary", "grounding", "validation", "action", "plan_review", "define_handoff_v1", "verified_plan_v1", "reviewed_plan_v1", "implementation_review_v1"])
     .default("summary"),
   invocation_offset: z.number().int().min(0).default(0),
+  content_offset: z.number().int().min(0).default(0).describe("For format:'action' on a write_file: the index, in UTF-16 code units, of the first code unit of the content to return; never between the two halves of a surrogate pair."),
   entry_offset: z.number().int().min(0).default(0).describe("For format:'plan_review': the index of the first Plan review reply to return."),
   plan_step: z.string().optional().describe("Operator-selected architect-os Step name for plan and review formats."),
   review_id: ReviewIdSchema.optional().describe("Operator-assigned review dossier identifier."),
 });
 
 const handleGetPipelineState: ToolCallback<ReturnType<typeof getPipelineStateInput>> =
-  async ({ run_id, format, invocation_offset, entry_offset, plan_step, review_id }) => {
+  async ({ run_id, format, invocation_offset, content_offset, entry_offset, plan_step, review_id }) => {
     const found = runs.find(run_id);
     if (found.kind !== "found") return runNotFound(run_id, found);
     const state = found.run.state;
@@ -111,10 +112,10 @@ const handleGetPipelineState: ToolCallback<ReturnType<typeof getPipelineStateInp
       if (isLegacyExecutionCheckpoint(state, found.run.action)) return architectOsRequired();
       // zod applies the default over MCP; a direct handler call (tests,
       // in-process hosts) may omit the field.
-      const page = pageActionResponse(
+      const page = pageLastAction(
         state.run_id,
         refreshImplementationGateQuestion(state, found.run.action),
-        invocation_offset ?? 0,
+        { invocation_offset: invocation_offset ?? 0, content_offset: content_offset ?? 0 },
       );
       if ("error" in page) {
         return {
@@ -150,7 +151,10 @@ export function registerGetPipelineState(server: McpServer): RegisteredTool {
     "next_offset is the invocation_offset to read them from. It is " +
     "paged under the same budget: each page holds whole invocations from " +
     "invocation_offset (default 0), and __page.next_offset is the offset of the next " +
-    "page, null on the last one. format:'plan_review' returns the model replies the Plan review keeps (the parent run's question " +
+    "page, null on the last one; when __page.action_sha256 changes between pages, restart from offset 0. A write_file whose " +
+    "content does not fit is shed the same way (__bounded.applied records action.content): its content is paged by " +
+    "content_offset (default 0); append each page's action.content until __page.next_offset is null, then check the SHA-256 " +
+    "of its UTF-8 bytes against action.content_sha256. format:'plan_review' returns the model replies the Plan review keeps (the parent run's question " +
     "and proposal a clarification answers, each attempt's proposal and verdict, a refused revision's proposal; oldest first) with " +
     "its diagnosis, at any point of the run: the re-fetch path for what format:'full' sheds of planning. It is paged by whole " +
     "replies under the same budget from entry_offset (default 0); __page.next_offset is the offset of the next page, null on " +

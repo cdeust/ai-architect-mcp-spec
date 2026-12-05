@@ -33,6 +33,7 @@
  * budget_chars`. Judge prompts measured ~37k chars (e2e run_mrlqa0aj_u2rh15),
  * so this does not happen with the shipped prompt builder.
  */
+import { createHash } from "node:crypto";
 import { MAX_RESPONSE_CHARS } from "@prd-gen/orchestration";
 /** The exact wire format pipeline-tools.ts ships (pretty-printed JSON). */
 function wireChars(value) {
@@ -43,6 +44,12 @@ function isSpawnAction(action) {
         return false;
     const a = action;
     return a.kind === "spawn_subagents" && Array.isArray(a.invocations);
+}
+export function isWriteFileAction(action) {
+    if (action === null || typeof action !== "object")
+        return false;
+    const a = action;
+    return a.kind === "write_file" && typeof a.content === "string";
 }
 /**
  * precondition:  `zeroChars` is the serialized size of a response whose
@@ -65,7 +72,11 @@ export function selfMeasuredChars(zeroChars) {
             return size;
     }
 }
-function pageOf(runId, action, { offset, count, total }, budgetChars) {
+/** The digest `__page.action_sha256` names: SHA-256 of the UTF-8 encoding (a string's default) of the action's compact JSON, "null" for no action. */
+export function actionSha256(action) {
+    return createHash("sha256").update(JSON.stringify(action) ?? "null").digest("hex");
+}
+function pageOf(runId, action, { offset, count, total }, budgetChars, digest) {
     const end = offset + count;
     const draft = {
         run_id: runId,
@@ -75,6 +86,7 @@ function pageOf(runId, action, { offset, count, total }, budgetChars) {
             count,
             total,
             next_offset: end < total ? end : null,
+            action_sha256: digest,
             final_chars: 0,
             budget_chars: budgetChars,
         },
@@ -108,21 +120,22 @@ export function pageActionResponse(runId, action, offset, budgetChars = MAX_RESP
     if (!Number.isSafeInteger(offset) || offset < 0) {
         return { error: `invocation_offset ${offset} is not a non-negative integer` };
     }
+    const digest = actionSha256(action);
     if (!isSpawnAction(action)) {
         if (offset !== 0) {
             return { error: `invocation_offset ${offset} out of range: the last action is not a spawn_subagents batch` };
         }
-        return pageOf(runId, action, { offset: 0, count: 0, total: 0 }, budgetChars);
+        return pageOf(runId, action, { offset: 0, count: 0, total: 0 }, budgetChars, digest);
     }
     const all = action.invocations;
     const total = all.length;
     if (total === 0 && offset === 0) {
-        return pageOf(runId, action, { offset: 0, count: 0, total: 0 }, budgetChars);
+        return pageOf(runId, action, { offset: 0, count: 0, total: 0 }, budgetChars, digest);
     }
     if (offset >= total) {
         return { error: `invocation_offset ${offset} out of range: the batch has ${total} invocations` };
     }
-    const build = (count) => pageOf(runId, { ...action, invocations: all.slice(offset, offset + count) }, { offset, count, total }, budgetChars);
+    const build = (count) => pageOf(runId, { ...action, invocations: all.slice(offset, offset + count) }, { offset, count, total }, budgetChars, digest);
     return largestFittingPage(build, total - offset, budgetChars);
 }
 /**
@@ -172,5 +185,81 @@ export function largestFittingPage(build, remaining, budgetChars) {
         }
     }
     return best;
+}
+const isHighSurrogate = (code) => code >= 0xd800 && code <= 0xdbff;
+const isLowSurrogate = (code) => code >= 0xdc00 && code <= 0xdfff;
+/**
+ * The end of the slice of `count` UTF-16 code units of `content` from
+ * `offset`, moved so it never falls between the two halves of a surrogate
+ * pair (a high surrogate followed by a low one): back by one, or forward by
+ * one when the slice holds that high half alone. A lone surrogate, which a
+ * content may hold, pairs with nothing and does not move the end; past the
+ * end of `content` there is no low half (charCodeAt reads NaN). A page is
+ * parsed alone by the host, and a lone half of a pair is not text every JSON
+ * reader accepts.
+ */
+export function contentEnd(content, offset, count) {
+    const end = offset + count;
+    if (!isHighSurrogate(content.charCodeAt(end - 1)) || !isLowSurrogate(content.charCodeAt(end)))
+        return end;
+    return count > 1 ? end - 1 : end + 1;
+}
+/**
+ * precondition:  `action` is a `write_file` action; `offset` is an integer
+ *                >= 0; `budgetChars` as for pageActionResponse.
+ * postcondition: the page holds the action with `content` cut to the slice
+ *                [offset, offset + count) of the content (UTF-16 code units,
+ *                never between the halves of a surrogate pair), every other
+ *                field unchanged, `__page.total` the content's length and
+ *                `__page.final_chars <= budgetChars` unless one code unit (or
+ *                pair) with the action around it exceeds the budget.
+ *                Appending the slices along next_offset from 0 gives the
+ *                content back exactly. An empty content is one page at 0; an
+ *                offset at or past the end of a non-empty content, or between
+ *                the halves of a surrogate pair (no page starts there), is an
+ *                error. Every page carries `__page.action_sha256`, the
+ *                digest of the whole action, and the action's own
+ *                `content_sha256` (set by step()), which the host checks the
+ *                content it put together against.
+ */
+export function pageWriteContent(runId, action, offset, budgetChars = MAX_RESPONSE_CHARS) {
+    if (!Number.isSafeInteger(offset) || offset < 0) {
+        return { error: `content_offset ${offset} is not a non-negative integer` };
+    }
+    const { content } = action;
+    const total = content.length;
+    const digest = actionSha256(action);
+    if (total === 0 && offset === 0)
+        return pageOf(runId, action, { offset: 0, count: 0, total: 0 }, budgetChars, digest);
+    if (offset >= total) {
+        return { error: `content_offset ${offset} out of range: the content has ${total} UTF-16 code units` };
+    }
+    if (isHighSurrogate(content.charCodeAt(offset - 1)) && isLowSurrogate(content.charCodeAt(offset))) {
+        return { error: `content_offset ${offset} falls between the two halves of a surrogate pair: no page starts there` };
+    }
+    const build = (count) => {
+        const end = contentEnd(content, offset, count);
+        return pageOf(runId, { ...action, content: content.slice(offset, end) }, { offset, count: end - offset, total }, budgetChars, digest);
+    };
+    return largestFittingPage(build, total - offset, budgetChars);
+}
+/**
+ * The page of the last action a host reads with format:"action": a
+ * `write_file` action is paged by its content from `content_offset`, any other
+ * by its invocations from `invocation_offset` (pageActionResponse). The offset
+ * that does not apply to the action must be 0: a host that sends it was
+ * following another action's pages.
+ */
+export function pageLastAction(runId, action, offsets, budgetChars = MAX_RESPONSE_CHARS) {
+    if (isWriteFileAction(action)) {
+        if (offsets.invocation_offset !== 0) {
+            return { error: `invocation_offset ${offsets.invocation_offset} out of range: the last action is a write_file, paged by content_offset` };
+        }
+        return pageWriteContent(runId, action, offsets.content_offset, budgetChars);
+    }
+    if (offsets.content_offset !== 0) {
+        return { error: `content_offset ${offsets.content_offset} out of range: the last action is not a write_file` };
+    }
+    return pageActionResponse(runId, action, offsets.invocation_offset, budgetChars);
 }
 //# sourceMappingURL=page-action-response.js.map

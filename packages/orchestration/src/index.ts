@@ -71,6 +71,7 @@ export {
 
 // Runner
 export { step, type StepInput, type StepOutput, type StepHandler } from "./runner.js";
+export { contentSha256, judgeFileWritten, recordFileWritten, withContentDigest, type FileWrittenVerdict, type WriteRefusal } from "./write-integrity.js";
 export {
   ARCHITECT_OS_BOUNDARY,
   isLegacyExecutionCheckpoint,

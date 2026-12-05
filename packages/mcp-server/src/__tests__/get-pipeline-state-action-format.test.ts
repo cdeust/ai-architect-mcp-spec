@@ -466,3 +466,51 @@ it("rejects a second submission during the first lookup and releases the guard a
     find.mockRestore();
   }
 });
+
+describe("format:'action' on a pending write_file over the budget (review of #435)", () => {
+  // A report of three attempts sent back with 39,000-char findings, with characters that escape or take two units.
+  const content = ["## Independent Plan Review", "",
+    ...[0, 1, 2].map(i => `- revision ${i}: needs_attention AC-1: "${"é🎉\\\n".repeat(9_750)}"`)].join("\n");
+
+  function saveRun(run_id: string): void {
+    new RunFiles(RUNS_DIR).write({ ...newPipelineState({ run_id, feature_description: "Report" }), current_step: "implementation_gate" },
+      { kind: "write_file", path: `prd-output/${run_id}/10-verification-report.md`, content });
+  }
+
+  it("serves the content by content_offset in responses within the budget, which append to the content exactly", async () => {
+    const run_id = "run_report_pages";
+    saveRun(run_id);
+    const getState = handlers.get("get_pipeline_state")!;
+    let offset: number | null = 0;
+    let text = "";
+    let pages = 0;
+    while (offset !== null) {
+      const response = await getState({ run_id, format: "action", content_offset: offset });
+      expect(response.isError, response.content[0]?.text).toBeFalsy();
+      expect(response.content[0]!.text.length).toBeLessThanOrEqual(MAX_RESPONSE_CHARS);
+      const page = parse(response) as { action: { kind: string; path: string; content: string }; __page: { offset: number; next_offset: number | null } };
+      expect(page.action).toMatchObject({ kind: "write_file", path: `prd-output/${run_id}/10-verification-report.md` });
+      expect(page.__page.offset).toBe(offset);
+      text += page.action.content;
+      offset = page.__page.next_offset;
+      pages += 1;
+    }
+    expect(JSON.stringify(content).length).toBeGreaterThan(MAX_RESPONSE_CHARS);
+    expect(pages).toBeGreaterThan(1);
+    expect(text).toBe(content);
+  });
+
+  it("refuses an invocation_offset for it, and a content_offset for an action that is not a write_file", async () => {
+    const run_id = "run_report_offsets";
+    saveRun(run_id);
+    const getState = handlers.get("get_pipeline_state")!;
+    const wrong = await getState({ run_id, format: "action", invocation_offset: 1 });
+    expect(wrong.isError).toBe(true);
+    expect(parse(wrong)).toEqual({ error: "invocation_offset 1 out of range: the last action is a write_file, paged by content_offset" });
+    const other = "run_report_other";
+    new RunFiles(RUNS_DIR).write(newPipelineState({ run_id: other, feature_description: "Report" }), null);
+    const refused = await getState({ run_id: other, format: "action", content_offset: 1 });
+    expect(refused.isError).toBe(true);
+    expect(parse(refused)).toEqual({ error: "content_offset 1 out of range: the last action is not a write_file" });
+  });
+});
