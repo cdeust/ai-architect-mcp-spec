@@ -12,9 +12,9 @@ class MentionJobs(unittest.TestCase):
         jobs = re.split(r"^  (\w+):\s*$", workflow.split("\njobs:\n")[1], flags=re.M)
         by_name = dict(zip(jobs[1::2], jobs[2::2]))
         self.assertEqual(set(by_name), {"prepare", "publish"})
-        self.assertIn("ANTHROPIC_API_KEY", by_name["prepare"])
+        self.assertIn("CLAUDE_CODE_OAUTH_TOKEN", by_name["prepare"])
         self.assertNotIn(": write", by_name["prepare"])
-        self.assertNotIn("ANTHROPIC_API_KEY", by_name["publish"])
+        self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN", by_name["publish"])
         self.assertIn("id-token: write", by_name["publish"])
 
     def test_bounded_model_invocation(self):
@@ -32,7 +32,7 @@ class MentionJobs(unittest.TestCase):
             event = tmp / "event.json"
             event.write_text(json.dumps({"issue": {"title": "request", "body": "owner message"}}))
             with patch.dict(os.environ, {"GITHUB_EVENT_PATH": str(event), "RUNNER_TEMP": directory,
-                            "GITHUB_WORKSPACE": directory, "ANTHROPIC_API_KEY": "fixture",
+                            "GITHUB_WORKSPACE": directory, "CLAUDE_CODE_OAUTH_TOKEN": "fixture",
                             "GH_TOKEN": "read-only-fixture", "GITHUB_OUTPUT": "runner-file"}), \
                  patch("subprocess.run") as run:
                 module["main"]()
@@ -41,7 +41,7 @@ class MentionJobs(unittest.TestCase):
             prompt = json.loads(run.call_args.kwargs["input"])
             self.assertEqual(prompt["owner_comments"], thread)
             self.assertEqual(prompt["request"], "owner message")
-            self.assertEqual(set(environment), {"HOME", "PATH", "ANTHROPIC_API_KEY", "ENABLE_TOOL_SEARCH",
+            self.assertEqual(set(environment), {"HOME", "PATH", "CLAUDE_CODE_OAUTH_TOKEN", "ENABLE_TOOL_SEARCH",
                                                 "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"})
             self.assertEqual(command[command.index("--tools") + 1], "")
             self.assertIn("--strict-mcp-config", command)
