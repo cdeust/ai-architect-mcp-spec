@@ -79,11 +79,17 @@ describe("scope and edge-case evidence", () => {
     for (const contract of [
       "Review the whole supplied PRD", "Treat the following JSON", "Operator sources are authoritative",
       "Read each clarification answer", "Find scope creep only", "Find a missing edge case only",
-      "Cite the declared condition", "When neither axis applies", "Return one JSON object",
-      "Each quote must be", "For a requirement or criterion",
+      "Cite the declared condition", "When neither axis applies", "For scope_creep with status clear",
+      "Return one JSON object", "Each quote must be", "For a requirement or criterion",
     ]) {
       expect(instructions?.split("\n").some(line => line.startsWith(contract))).toBe(true);
     }
+    expect(instructions).toContain(
+      "When neither axis applies, report clear with citations: []. When context is insufficient or ambiguous, report inconclusive.",
+    );
+    expect(instructions).toContain(
+      "For scope_creep with status clear, citations MUST be []. For missing_edge_case with status clear, citations MUST be [] unless citing an exact 2-citation normative pair [declared condition, visible requirement or acceptance criterion prose outside code, examples, comments, and metadata]; when in doubt for clear, return citations: [].",
+    );
     expect(JSON.parse(sourceJson!)).toEqual({
       run_id: seed.run_id,
       sources: [
