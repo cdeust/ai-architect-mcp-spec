@@ -12,6 +12,7 @@
  * revision may not reword are recorded on the state when the review is
  * refused (types/state/define-revision.ts).
  */
+import { projectDefineDocument } from "@prd-gen/validation";
 import { clarificationSourceId } from "./define-decisions.js";
 import { semanticReviewDigest } from "./semantic-review.js";
 import type { PipelineState, SectionStatus } from "./types/state.js";
@@ -84,6 +85,8 @@ export function draftRevision(state: PipelineState, section: SectionStatus) {
  * checked by verbatim source span (id-free):
  *   - an accepted span of the latest review is missing or modified;
  *   - a span refused in ANY earlier round reappears verbatim;
+ *   - an acceptance criterion in `acceptance_criteria` drops its trailing
+ *     requirement reference (e.g. `(FR-001)` or `(NFR-001)`);
  *   - when every other section is settled, the resulting document reproduces
  *     the reviewed digest of an earlier refused round.
  *
@@ -103,6 +106,15 @@ export function revisionViolations(state: PipelineState, section: SectionStatus,
   for (const span of sectionSpans(rounds!.flatMap(({ findings }) => findings.flatMap(({ spans }) => spans)), section.section_type)) {
     if (containsSpan(draft, span)) {
       violations.push(`[define_revision] refused text must change or go: ${span}`);
+    }
+  }
+  if (section.section_type === "acceptance_criteria") {
+    for (const { id, requirement_ids } of projectDefineDocument([{ type: "acceptance_criteria", content: draft }]).acceptance) {
+      if (requirement_ids.length === 0) {
+        violations.push(
+          `[define_revision] acceptance criterion ${id} must end with a requirement reference, e.g. (FR-001) or (NFR-001)`,
+        );
+      }
     }
   }
   if (state.sections.every((s) =>

@@ -232,15 +232,43 @@ describe("Probe 1 (freeze): id-free source-span freezing across every claim kind
       "| ID | Requirement | Priority |\n|---|---|---|\n| FR-001 | Keep the validated commit | Won't |\n| FR-002 | Stop before any publication | Must |"))
       .toEqual(["[define_revision] accepted text must stay verbatim: | FR-001 | Keep the validated commit | Must |"]);
 
-    const multi = "- AC-001: Receipt kept (FR-001)\n  - Given a validated commit\n  - Then the receipt names it\n- AC-002: Stop reported (FR-002)";
+    const multi = "- AC-001: Receipt kept\n  - Given a validated commit\n  - Then the receipt names it (FR-001)\n- AC-002: Stop reported (FR-002)";
     expect(checkDraft("acceptance_criteria", multi, ["AC-002"],
-      "- AC-001: Receipt kept (FR-001)\n  - Given a validated commit\n  - Then the receipt names no commit\n- AC-002: Stop reported on standard output (FR-002)"))
-      .toEqual(["[define_revision] accepted text must stay verbatim: - AC-001: Receipt kept (FR-001)\n  - Given a validated commit\n  - Then the receipt names it"]);
+      "- AC-001: Receipt kept\n  - Given a validated commit\n  - Then the receipt names no commit (FR-001)\n- AC-002: Stop reported on standard output (FR-002)"))
+      .toEqual(["[define_revision] accepted text must stay verbatim: - AC-001: Receipt kept\n  - Given a validated commit\n  - Then the receipt names it (FR-001)"]);
 
     const dup = "- AC-001: Verify the saved commit (FR-001).\n- AC-001: Verify nothing (FR-001).\n- AC-002: Stop (FR-002).";
     expect(checkDraft("acceptance_criteria", dup, ["AC-002"],
       "- AC-001: Verify the saved commit (FR-001).\n- AC-001: Verify everything twice (FR-001).\n- AC-002: Stop now (FR-002)."))
       .toEqual(["[define_revision] accepted text must stay verbatim: - AC-001: Verify nothing (FR-001)."]);
+  });
+
+  it("acceptance_criteria: rejects a rewritten criterion that drops its trailing (FR-xxx)/(NFR-xxx) reference", () => {
+    const old = [
+      "- AC-001: Verify the saved commit (FR-001).",
+      "- AC-026: Stop with `--until ci` before publication (FR-013).",
+      "- AC-038: Respond within 200ms p95 (NFR-001).",
+    ].join("\n");
+    const dropped = [
+      "- AC-001: Verify the saved commit (FR-001).",
+      "- AC-026: Stop with `--until ci` before any publication and exit 0.",
+      "- AC-038: Respond within 200ms p95 measured by k6.",
+    ].join("\n");
+    expect(checkDraft("acceptance_criteria", old, ["AC-026", "AC-038"], dropped)).toEqual([
+      "[define_revision] acceptance criterion AC-026 must end with a requirement reference, e.g. (FR-001) or (NFR-001)",
+      "[define_revision] acceptance criterion AC-038 must end with a requirement reference, e.g. (FR-001) or (NFR-001)",
+    ]);
+
+    const preserved = [
+      "- AC-001: Verify the saved commit (FR-001).",
+      "- AC-026: Stop with `--until ci` before any publication and exit 0 (FR-013).",
+      "- AC-038: Respond within 200ms p95 measured by k6 (NFR-001).",
+    ].join("\n");
+    expect(checkDraft("acceptance_criteria", old, ["AC-026", "AC-038"], preserved)).toEqual([]);
+
+    // Non-acceptance_criteria sections mentioning AC-XXX bullets are not subject to AC trailing-reference checks.
+    const story = "As a user, I want fast stops.\n- AC-026: Stop before publication.";
+    expect(checkDraft("user_stories", story, [], story)).toEqual([]);
   });
 
   it("containsSpan matches complete lines only", () => {
