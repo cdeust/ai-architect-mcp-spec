@@ -180,6 +180,9 @@ jobs:
           sudo install -D -m 0644 -o root -g root "$policy/managed-settings.json" /etc/claude-code/managed-settings.json
           sudo install -D -m 0755 -o root -g root "$policy/comment-guard.py" /etc/claude-code/comment-guard.py
           sudo install -D -m 0644 -o root -g root "$policy/credential-shapes.json" /etc/claude-code/credential-shapes.json
+          # Installed only after the standalone receipt reader landed on main.
+          [[ -f "$policy/receipt.py" && -s "$policy/receipt.py" && ! -L "$policy/receipt.py" ]] || exit 1
+          sudo install -D -m 0644 -o root -g root "$policy/receipt.py" /etc/claude-code/receipt.py
           rm -rf review-config bootstrap-review-config
       # The diff the reviewer reads, fetched by this trusted step with the job's read token: without Bash, Claude
       # cannot run gh. pr.diff is the PR diff as GitHub presents it (CI contract rule 4); since.diff, on a
@@ -236,6 +239,16 @@ jobs:
           sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
           bwrap --version
           bwrap --unshare-user --unshare-pid --ro-bind / / --proc /proc true
+      - name: Snapshot earlier verdicts on a rerun
+        id: previous_receipts
+        if: github.run_attempt != '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          previous="$(python3 -I /etc/claude-code/receipt.py snapshot)"
+          printf 'receipts=%s\n' "$previous" >> "$GITHUB_OUTPUT"
       - name: PR Review
         id: review
         if: steps.settings.outcome == 'success' && steps.bubblewrap.outcome == 'success'
@@ -270,6 +283,16 @@ jobs:
             --permission-mode default
             --allowedTools "mcp__github_inline_comment__create_inline_comment"
             --model "claude-sonnet-5-5"
+
+      # A completed review can approve or block. Missing evidence is failure,
+      # not an approval and not one of the three completed reviews (#361).
+      - name: Verify the published Claude review receipt
+        if: steps.review.outcome == 'success'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+          PREVIOUS_RECEIPTS: ${{ steps.previous_receipts.outputs.receipts }}
+        run: python3 -I /etc/claude-code/receipt.py check
 
       # The SDK trace can contain prompts and tool output. Classify its structured
       # error locally and print only a fixed category to the public job log.
