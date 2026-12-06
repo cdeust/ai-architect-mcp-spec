@@ -6,6 +6,7 @@
  * accepted span verbatim and forbid every refused span across rounds.
  */
 import type { SectionType } from "@prd-gen/core";
+import { AC_LINE_RE, FR_LINE_RE, parseClaimDefinition } from "./claim-definition.js";
 import {
   ARCH_PATTERNS,
   HEADING_RE,
@@ -16,8 +17,6 @@ import {
   testFunctionMatches,
 } from "./claim-extractor.js";
 
-const FR_LINE_RE = /^(?:[-*|][ \t]*)?(FR-\d{3,})[ \t]*[|:\-–—][ \t]*([^\s|])/i;
-const AC_LINE_RE = /^(?:[-*|][ \t]*)?(AC-\d{3,})[ \t]*[|:\-–—][ \t]*([^\s|])/i;
 const RISK_BULLET_RE = /^[-*][ \t]/;
 const RISK_KW_RE = /risk|failure|hazard|threat|attack|vulnerab/i;
 const DDL_START_RE = /\bCREATE\s+(?:TABLE|TYPE|ENUM|INDEX|VIEW)\s+(\w+)/gi;
@@ -37,15 +36,13 @@ function lineIndexAtOffset(content: string, offset: number): number {
   return content.slice(0, offset).split(/\r?\n/).length - 1;
 }
 
-/** Full source span of a table row, or a list/line item plus its more-indented continuations. */
-function lineItemSpan(lines: readonly string[], index: number): string {
-  if (isTableRow(lines[index])) return lines[index];
+/** A prose/list item plus its indented continuations; callers bound table rows first. */
+function lineItemSpan(lines: readonly string[], index: number, boundary?: RegExp): string {
   const baseIndent = leadingIndent(lines[index]);
   let end = index + 1;
-  while (end < lines.length) {
+  for (; end < lines.length; end++) {
     const line = lines[end];
-    if (line.trim() === "" || HEADING_RE.test(line) || leadingIndent(line) <= baseIndent) break;
-    end += 1;
+    if (line.trim() === "" || HEADING_RE.test(line) || leadingIndent(line) <= baseIndent || boundary?.test(line)) break;
   }
   return lines.slice(index, end).join("\n");
 }
@@ -85,15 +82,31 @@ function testBlockSpan(lines: readonly string[], index: number, limit: number): 
   return lines.slice(index, end).join("\n");
 }
 
-function prefixedIdSpans(section_type: SectionType, content: string, lineRe: RegExp): ClaimSpan[] {
+/** A definition and its raw source unit; consumers choose whether to deduplicate IDs. */
+function* definitionSpans(content: string, lineRe: RegExp) {
   const lines = content.split(/\r?\n/);
-  const spans: ClaimSpan[] = [];
-  for (let index = 0; index < lines.length; index++) {
-    const m = lineRe.exec(lines[index].trimStart());
-    if (!m) continue;
-    spans.push({ claim_id: m[1].toUpperCase(), section_type, span: lineItemSpan(lines, index) });
+  for (const [index, line] of lines.entries()) {
+    const definition = parseClaimDefinition(line, lineRe);
+    if (!definition) continue;
+    yield {
+      definition,
+      span: definition.table ? line : lineItemSpan(lines, index, lineRe),
+    };
   }
-  return spans;
+}
+
+function prefixedIdSpans(section_type: SectionType, content: string, lineRe: RegExp): ClaimSpan[] {
+  return Array.from(definitionSpans(content, lineRe), ({ definition, span }) => ({
+    claim_id: definition.id, section_type, span,
+  }));
+}
+
+/** The criterion's own prose, not table metadata or surrounding evidence. */
+export function acceptanceProseEvidence(content: string, claimId: string): readonly string[] {
+  for (const { definition, span } of definitionSpans(content, AC_LINE_RE)) {
+    if (definition.id === claimId) return definition.table ? [] : [span];
+  }
+  return [];
 }
 
 function riskSpans(section_type: SectionType, content: string): ClaimSpan[] {

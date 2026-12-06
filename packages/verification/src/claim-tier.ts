@@ -29,8 +29,9 @@
  *
  * A table AC uses only the extracted statement for tiering: the verbatim
  * evidence can include headers, priority and provenance, none of which
- * supplies a verification method. Prose ACs and the other eligible claim
- * types still use text and evidence, including prose continuation lines.
+ * supplies a verification method. A prose AC can use its own continuation,
+ * not context from adjacent definitions. Other eligible types still use
+ * their text and evidence.
  *
  * Calibrated against the 29 real claims of e2e run run_mrlqa0aj_u2rh15
  * (16 acceptance criteria + 12 functional requirements + 1 architecture
@@ -55,7 +56,7 @@
  */
 
 import type { Claim } from "@prd-gen/core";
-import { AC_LINE_RE } from "./claim-extractor.js";
+import { acceptanceProseEvidence } from "./claim-spans.js";
 
 export type ClaimTier = "mechanical" | "subjective";
 
@@ -81,7 +82,9 @@ const MECHANICAL_ELIGIBLE_CLAIM_TYPES: ReadonlySet<Claim["claim_type"]> = new Se
  */
 const MECHANICAL_METHOD_MARKERS: readonly RegExp[] = [
   /\bgrep\b/i,
-  /\bdiff\w*\b/i, // diff, diffe, diffé, diffing
+  // Match only the documented diff forms, as whole Unicode words; punctuation
+  // still delimits commands and phrases such as git diff and diff-based checks.
+  /(?<![\p{L}\p{M}\p{N}_])diff(?:e\u0301?|é|ing)?(?![\p{L}\p{M}\p{N}_])/iu,
   /\bkcov\b/i,
   /\bwc -l\b/i,
   /\btime\b/i, // `time <cmd>` / "exécution `time` moyennée"
@@ -94,14 +97,6 @@ const MECHANICAL_METHOD_MARKERS: readonly RegExp[] = [
   /\bcheck ?sum\b|\bsha256\b/i,
 ];
 
-/** Identify the criterion's own defining row with the extractor's grammar. */
-function isTabularCriterion(claim: Claim): boolean {
-  return claim.evidence.split(/\r?\n/).some((line) => {
-    const prefix = AC_LINE_RE.exec(line);
-    return prefix?.[2] === "|" && prefix[1].toUpperCase() === claim.claim_id;
-  });
-}
-
 /**
  * precondition:  none — `claim` is any extracted Claim.
  * postcondition: pure function; returns "mechanical" only when claim_type is
@@ -113,10 +108,10 @@ export function classifyClaimTier(claim: Claim): ClaimTier {
   if (!MECHANICAL_ELIGIBLE_CLAIM_TYPES.has(claim.claim_type)) {
     return "subjective";
   }
-  const haystack = claim.claim_type === "acceptance_criteria_completeness" && isTabularCriterion(claim)
-    ? claim.text
-    : `${claim.text} ${claim.evidence}`;
-  return MECHANICAL_METHOD_MARKERS.some((re) => re.test(haystack))
+  const candidates = claim.claim_type === "acceptance_criteria_completeness"
+    ? [claim.text, ...acceptanceProseEvidence(claim.evidence, claim.claim_id)]
+    : [`${claim.text} ${claim.evidence}`];
+  return candidates.some((text) => MECHANICAL_METHOD_MARKERS.some((re) => re.test(text)))
     ? "mechanical"
     : "subjective";
 }
