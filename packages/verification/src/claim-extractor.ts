@@ -237,28 +237,37 @@ function extractParagraphContaining(content: string, keyword: string): string {
 
 // ─── Data model ─────────────────────────────────────────────────────────────
 
-const DDL_RE = /(CREATE\s+(?:TABLE|TYPE|ENUM|INDEX|VIEW)\s+\w+[\s\S]*?;)/gi;
-
-const extractDataModel: Extractor = ({ content, section_type }) => {
-  const claims: Claim[] = [];
+/**
+ * A data-model claim starts at a standalone CREATE header and ends at the
+ * first semicolon (the existing evidence grammar, not a SQL parser). The
+ * input is partitioned by a forward iterator over semicolons; each complete
+ * segment is searched once, and an unterminated suffix cannot emit a claim.
+ * No cursor is shared across documents or consumers.
+ */
+export function* dataModelStatements(content: string) {
+  let from = 0;
   let counter = 0;
-  for (const m of content.matchAll(DDL_RE)) {
-    counter += 1;
-    const ddl = m[1];
-    const nameMatch = ddl.match(
-      /CREATE\s+(?:TABLE|TYPE|ENUM|INDEX|VIEW)\s+(\w+)/i,
-    );
-    const name = nameMatch?.[1] ?? "anonymous";
-    claims.push({
-      claim_id: `DDL-${counter.toString().padStart(2, "0")}-${name.toUpperCase()}`,
-      claim_type: "data_model",
-      text: `Schema definition: ${name}`,
-      evidence: ddl.slice(0, 600),
-      source_section: section_type,
-    });
+  for (const { index: semi } of content.matchAll(/;/g)) {
+    const m = /\bCREATE\s+(?:TABLE|TYPE|ENUM|INDEX|VIEW)\s+(\w+)/i.exec(content.slice(from, semi));
+    const end = semi + 1;
+    if (m) {
+      const name = m[1];
+      counter += 1;
+      yield { id: `DDL-${counter.toString().padStart(2, "0")}-${name.toUpperCase()}`, name, start: from + m.index, end };
+    }
+    from = end;
   }
-  return claims;
-};
+}
+
+function extractDataModel({ content, section_type }: ExtractContext): Claim[] {
+  return Array.from(dataModelStatements(content), ({ id, name, start, end }) => ({
+    claim_id: id,
+    claim_type: "data_model",
+    text: `Schema definition: ${name}`,
+    evidence: content.slice(start, Math.min(end, start + 600)),
+    source_section: section_type,
+  }));
+}
 
 // ─── Tests ──────────────────────────────────────────────────────────────────
 
@@ -484,7 +493,6 @@ export {
   NFR_PATTERNS,
   ARCH_PATTERNS,
   SECURITY_KEYWORDS,
-  DDL_RE,
   RISK_LINE_RE,
   SP_TOTAL_RE,
 };
