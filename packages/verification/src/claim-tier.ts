@@ -14,8 +14,8 @@
  *
  * Classification is CONSERVATIVE by construction: a claim only becomes
  * "mechanical" when (a) its claim_type is one of the types where an atomic,
- * single-fact deterministic check is plausible, AND (b) its own text PLUS
- * evidence together name an explicit deterministic verification method
+ * single-fact deterministic check is plausible, AND (b) its own statement
+ * or applicable evidence names an explicit deterministic verification method
  * (grep, diff, time, kcov, wc -l, exit-code, absence-of-pattern, checksum,
  * or a named gate). Absent either condition, the claim stays "subjective" —
  * when unsure, judge it. "architecture" and "fr_traceability" claims are
@@ -27,19 +27,10 @@
  * satisfaction, so routing them to the mechanical tier would silently
  * downgrade a judgment call to a rubber stamp.
  *
- * `evidence` is included uniformly for every mechanical-eligible claim type
- * (no more per-type carve-out — see git history for the retired
- * EVIDENCE_INCLUDED_CLAIM_TYPES workaround). That carve-out existed solely
- * because claim-extractor.ts's `snippet()` used a fixed-size line window
- * that ignored claim boundaries: two AC/NFR bullets separated by a single
- * blank line could leak an ADJACENT claim's wording into THIS claim's
- * evidence (calibrated failure case: AC-009's evidence used to contain
- * AC-010's "...n'est présente..." marker text, which would have
- * false-positived AC-009 to "mechanical"). `snippet()` now bounds every
- * evidence window at the neighboring claim's own start line (and at
- * markdown headings) — see claim-extractor.ts's `snippet` doc comment and
- * its regression test — so a claim's `evidence` can no longer contain
- * another claim's text, and the workaround's premise no longer holds.
+ * A table AC uses only the extracted statement for tiering: the verbatim
+ * evidence can include headers, priority and provenance, none of which
+ * supplies a verification method. Prose ACs and the other eligible claim
+ * types still use text and evidence, including prose continuation lines.
  *
  * Calibrated against the 29 real claims of e2e run run_mrlqa0aj_u2rh15
  * (16 acceptance criteria + 12 functional requirements + 1 architecture
@@ -64,6 +55,7 @@
  */
 
 import type { Claim } from "@prd-gen/core";
+import { AC_LINE_RE } from "./claim-extractor.js";
 
 export type ClaimTier = "mechanical" | "subjective";
 
@@ -82,7 +74,7 @@ const MECHANICAL_ELIGIBLE_CLAIM_TYPES: ReadonlySet<Claim["claim_type"]> = new Se
 
 /**
  * Explicit deterministic-verification-method markers. Matched against
- * `claim.text + " " + claim.evidence` (case-insensitive). Each marker names
+ * the claim's text and, where applicable, evidence. Each marker names
  * a literal tool, command, or absence-of-pattern assertion a script can
  * execute without semantic judgment — see module doc for the AC-010..016
  * derivation this was calibrated against.
@@ -102,6 +94,14 @@ const MECHANICAL_METHOD_MARKERS: readonly RegExp[] = [
   /\bcheck ?sum\b|\bsha256\b/i,
 ];
 
+/** Identify the criterion's own defining row with the extractor's grammar. */
+function isTabularCriterion(claim: Claim): boolean {
+  return claim.evidence.split(/\r?\n/).some((line) => {
+    const prefix = AC_LINE_RE.exec(line);
+    return prefix?.[2] === "|" && prefix[1].toUpperCase() === claim.claim_id;
+  });
+}
+
 /**
  * precondition:  none — `claim` is any extracted Claim.
  * postcondition: pure function; returns "mechanical" only when claim_type is
@@ -113,7 +113,9 @@ export function classifyClaimTier(claim: Claim): ClaimTier {
   if (!MECHANICAL_ELIGIBLE_CLAIM_TYPES.has(claim.claim_type)) {
     return "subjective";
   }
-  const haystack = `${claim.text} ${claim.evidence}`;
+  const haystack = claim.claim_type === "acceptance_criteria_completeness" && isTabularCriterion(claim)
+    ? claim.text
+    : `${claim.text} ${claim.evidence}`;
   return MECHANICAL_METHOD_MARKERS.some((re) => re.test(haystack))
     ? "mechanical"
     : "subjective";

@@ -57881,42 +57881,33 @@ function* matchAllLines(re2, content) {
       yield m;
   }
 }
-var FR_LINE_RE = /^\s*(?:-|\*|\|)?\s*(FR-\d{3,})\s*[|:\-–—]\s*(.+?)\s*(?:\||$)/i;
-var extractRequirements = ({ content, section_type }) => {
+var FR_LINE_RE = /^\s*(?:-|\*|\|)?\s*(FR-\d{3,})\s*([|:\-–—])/i;
+var AC_LINE_RE = /^\s*(?:-|\*|\|)?\s*(AC-\d{3,})\s*([|:\-–—])/i;
+var TABLE_CELL_END = /(?<!\\)\|/;
+function definitionClaims({ content, section_type }, boundary, claim_type, label) {
   const claims = [];
-  for (const m of matchAllLines(FR_LINE_RE, content)) {
-    const id = m[1].toUpperCase();
-    const text2 = m[2].trim();
+  const lines = content.split(/\r?\n/);
+  for (const [index2, line] of lines.entries()) {
+    const prefix = boundary.exec(line);
+    if (!prefix)
+      continue;
+    const tail = line.slice(prefix[0].length);
+    const statement = prefix[2] === "|" ? tail.split(TABLE_CELL_END, 1)[0].replaceAll("\\|", "|") : tail;
+    const text2 = statement.trim();
     if (!text2)
       continue;
     claims.push({
-      claim_id: id,
-      claim_type: "fr_traceability",
-      text: `Functional requirement: ${text2}`,
-      evidence: snippet(content, m[0], 2, 2, FR_LINE_RE),
+      claim_id: prefix[1].toUpperCase(),
+      claim_type,
+      text: label + ": " + text2,
+      evidence: snippetAt(lines, index2, 2, 2, boundary),
       source_section: section_type
     });
   }
   return claims;
-};
-var AC_LINE_RE = /^\s*(?:-|\*|\|)?\s*(AC-\d{3,})\s*[|:\-–—]\s*(.+?)\s*(?:\||$)/i;
-var extractAcceptanceCriteria = ({ content, section_type }) => {
-  const claims = [];
-  for (const m of matchAllLines(AC_LINE_RE, content)) {
-    const id = m[1].toUpperCase();
-    const text2 = m[2].trim();
-    if (!text2)
-      continue;
-    claims.push({
-      claim_id: id,
-      claim_type: "acceptance_criteria_completeness",
-      text: `Acceptance criterion: ${text2}`,
-      evidence: snippet(content, m[0], 2, 2, AC_LINE_RE),
-      source_section: section_type
-    });
-  }
-  return claims;
-};
+}
+var extractRequirements = (ctx) => definitionClaims(ctx, FR_LINE_RE, "fr_traceability", "Functional requirement");
+var extractAcceptanceCriteria = (ctx) => definitionClaims(ctx, AC_LINE_RE, "acceptance_criteria_completeness", "Acceptance criterion");
 var NFR_PATTERNS = [
   { re: /\b(?:p\d{2}|p99|p95|p50)\s*[<>=≤≥]+\s*(\d+(?:\.\d+)?\s*(?:ms|s|µs|us))/gi, subtype: "LATENCY" },
   { re: /\b(\d+(?:\.\d+)?\s*(?:rps|req\/s|qps|requests?\/(?:sec|second)))/gi, subtype: "THROUGHPUT" },
@@ -58405,11 +58396,17 @@ var MECHANICAL_METHOD_MARKERS = [
   /\baucune occurrence\b/i,
   /\bcheck ?sum\b|\bsha256\b/i
 ];
+function isTabularCriterion(claim2) {
+  return claim2.evidence.split(/\r?\n/).some((line) => {
+    const prefix = AC_LINE_RE.exec(line);
+    return prefix?.[2] === "|" && prefix[1].toUpperCase() === claim2.claim_id;
+  });
+}
 function classifyClaimTier(claim2) {
   if (!MECHANICAL_ELIGIBLE_CLAIM_TYPES.has(claim2.claim_type)) {
     return "subjective";
   }
-  const haystack = `${claim2.text} ${claim2.evidence}`;
+  const haystack = claim2.claim_type === "acceptance_criteria_completeness" && isTabularCriterion(claim2) ? claim2.text : `${claim2.text} ${claim2.evidence}`;
   return MECHANICAL_METHOD_MARKERS.some((re2) => re2.test(haystack)) ? "mechanical" : "subjective";
 }
 
