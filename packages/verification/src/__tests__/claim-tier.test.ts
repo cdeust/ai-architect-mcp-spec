@@ -190,6 +190,44 @@ describe("classifyClaimTier — conservative-by-default behavior", () => {
     expect(claims.map(classifyClaimTier)).toEqual(["subjective", "mechanical"]);
   });
 
+  it("keeps a restored table criterion subjective when different does not name a method", () => {
+    const row = "| AC-001 | The warning for pass \\| fail is understandable to different audiences. | design-diff |";
+    const [claim] = extractClaims("acceptance_criteria", row);
+    expect(claim?.text).toContain("pass | fail is understandable to different audiences.");
+    expect(classifyClaimTier(claim!)).toBe("subjective");
+  });
+
+  it.each([
+    "git diff --stat",
+    "quand on diffe le résultat",
+    "résultat diffé entre deux versions",
+    "résultat diffe\u0301 entre deux versions",
+    "diffing the two outputs",
+    "DIFF-based output comparison",
+  ])("still recognizes the documented diff method in %s", (method) => {
+    const [claim] = extractClaims("acceptance_criteria", "AC-001: Verify using " + method);
+    expect(classifyClaimTier(claim!)).toBe("mechanical");
+  });
+
+  it.each([
+    "difficulty",
+    "différence",
+    "différés",
+    "prediff",
+    "diff_2",
+    "2diff",
+    "diff2",
+    "diff_",
+    "_diff",
+    "東diff",
+    "diff東",
+    "x\u0301diff",
+    "diff\u0301",
+  ])("does not treat %s as the diff method", (word) => {
+    const [claim] = extractClaims("acceptance_criteria", "AC-001: Explain " + word + ".");
+    expect(classifyClaimTier(claim!)).toBe("subjective");
+  });
+
   it("keeps a verification method in a prose criterion's own continuation", () => {
     const [claim] = extractClaims("acceptance_criteria",
       "AC-001: The operation is verified as follows.\r\n  Verify with grep that there is no duplicate.",
@@ -197,13 +235,24 @@ describe("classifyClaimTier — conservative-by-default behavior", () => {
     expect(classifyClaimTier(claim!)).toBe("mechanical");
   });
 
+  it("does not use a method from the neighboring prose criterion's continuation", () => {
+    const content = [
+      "| AC-011: Compare snapshots.",
+      "  Verify using git diff.",
+      "AC-012: | is legible in the account selector.",
+    ].join("\n");
+    const claims = extractClaims("acceptance_criteria", content);
+    expect(claims[1]?.evidence).toContain("Verify using git diff.");
+    expect(claims.map(classifyClaimTier)).toEqual(["mechanical", "subjective"]);
+  });
+
   it("does not mistake evidence for a different AC as the claim's defining row", () => {
     expect(classifyClaimTier({
       claim_id: "AC-001",
       claim_type: "acceptance_criteria_completeness",
       text: "AC-001: Explain the check.",
-      evidence: "| AC-009 | Separate row | note |\nVerify with grep.",
-    })).toBe("mechanical");
+      evidence: "- AC-009: Separate row\n  Verify with grep.",
+    })).toBe("subjective");
   });
 
   it("does not apply table-AC tiering to another kind of claim", () => {

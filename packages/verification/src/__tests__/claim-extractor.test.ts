@@ -5,6 +5,7 @@ import {
   identifierWords,
 } from "../claim-extractor.js";
 import {
+  acceptanceProseEvidence,
   extractClaimSpans,
   extractClaimSpansFromDocument,
 } from "../claim-spans.js";
@@ -279,6 +280,43 @@ AC-010 : Étant donné le code source, quand on l'inspecte, alors aucune fonctio
     expect(extractClaimSpans("testing", content).map((s) => s.claim_id)).toEqual(["TEST-001-testA", "TEST-002-TestB"]);
   });
 
+  it.each([
+    ["requirements", "FR"],
+    ["api_specification", "FR"],
+    ["acceptance_criteria", "AC"],
+  ] as const)("uses the same definition grammar for claims and revision spans in %s", (section, id) => {
+    const inline = `  * ${id}-001: | is the export separator.`;
+    const follow = "    Show it in the first column.";
+    const nested = `    - ${id}-002 — An independent definition.`;
+    const table = `${id}-003 | Show pass \\| fail | Must | provenance |`;
+    const emptyTable = `| ${id}-004 |   | metadata is not a statement |`;
+    const emptyProse = `- ${id}-005:   `;
+    const barePipe = `${id}-006: |`;
+    const leadingPipe = `| ${id}-007: A colon still starts prose.`;
+    const continued = "  Validation uses git diff.";
+    const content = [inline, follow, nested, table, "  Not part of a row.", emptyTable, emptyProse,
+      barePipe, leadingPipe, continued].join("\r\n");
+    expect(extractClaims(section, content).map(({ claim_id }) => claim_id)).toEqual([
+      `${id}-001`, `${id}-002`, `${id}-003`, `${id}-006`, `${id}-007`,
+    ]);
+    expect(extractClaimSpans(section, content)).toEqual([
+      { claim_id: `${id}-001`, section_type: section, span: [inline, follow].join("\n") },
+      { claim_id: `${id}-002`, section_type: section, span: nested },
+      { claim_id: `${id}-003`, section_type: section, span: table },
+      { claim_id: `${id}-006`, section_type: section, span: barePipe },
+      { claim_id: `${id}-007`, section_type: section, span: [leadingPipe, continued].join("\n") },
+    ]);
+  });
+
+  it("returns no prose evidence for a table criterion or an absent criterion", () => {
+    const table = "| AC-008 | Explain the warning | audit via grep |";
+    const prose = "- AC-009: Verify the warning.\n  Compare the fixture with git diff.";
+    const document = [table, prose].join("\n");
+    expect(acceptanceProseEvidence(document, "AC-008")).toEqual([]);
+    expect(acceptanceProseEvidence(document, "AC-009")).toEqual([prose]);
+    expect(acceptanceProseEvidence(document, "AC-010")).toEqual([]);
+  });
+
   it("extractClaimSpans returns full source spans across all claim kinds and preserves duplicate IDs", () => {
     // Table row preserves every cell (even indented, without swallowing indented line below); api_specification uses FR_LINE_RE; empty text skipped
     const table = "| ID | Requirement | Priority |\n|---|---|---|\n  | FR-001 | Keep commit | Must |\n    indented after table\n- FR-002:   ";
@@ -364,13 +402,13 @@ AC-010 : Étant donné le code source, quand on l'inspecte, alors aucune fonctio
 
     // FR/AC edge forms: bare IDs, compact bullets, mid-line non-matches, empty bodies, suffix-junk IDs
     expect(
-      extractClaimSpans("requirements", "FR-001:x\n-FR-002: y\nprose FR-003: ignored\nFR-004:   |\nFR-005x: bad"),
+      extractClaimSpans("requirements", "FR-001:x\n-FR-002: y\nprose FR-003: ignored\nFR-004:   \nFR-005x: bad"),
     ).toEqual([
       { claim_id: "FR-001", section_type: "requirements", span: "FR-001:x" },
       { claim_id: "FR-002", section_type: "requirements", span: "-FR-002: y" },
     ]);
     expect(
-      extractClaimSpans("acceptance_criteria", "AC-001:x\n-AC-002: y\nprose AC-003: ignored\nAC-004:   |\nAC-005x: bad"),
+      extractClaimSpans("acceptance_criteria", "AC-001:x\n-AC-002: y\nprose AC-003: ignored\nAC-004:   \nAC-005x: bad"),
     ).toEqual([
       { claim_id: "AC-001", section_type: "acceptance_criteria", span: "AC-001:x" },
       { claim_id: "AC-002", section_type: "acceptance_criteria", span: "-AC-002: y" },

@@ -57842,6 +57842,22 @@ function selectJudges(claim2) {
   return [...panel.genius, ...panel.team];
 }
 
+// packages/verification/dist/claim-definition.js
+var FR_LINE_RE = /^\s*(?:[-*|]\s*)?(FR-\d{3,})\s*([|:\-–—])/i;
+var AC_LINE_RE = /^\s*(?:[-*|]\s*)?(AC-\d{3,})\s*([|:\-–—])/i;
+var TABLE_CELL_END = /(?<!\\)\|/;
+function parseClaimDefinition(line, boundary) {
+  const prefix = boundary.exec(line);
+  if (!prefix)
+    return void 0;
+  const tail = line.slice(prefix[0].length);
+  const table2 = prefix[2] === "|";
+  const text2 = (table2 ? tail.split(TABLE_CELL_END, 1)[0].replaceAll("\\|", "|") : tail).trim();
+  if (!text2)
+    return void 0;
+  return { id: prefix[1].toUpperCase(), text: text2, table: table2 };
+}
+
 // packages/verification/dist/claim-extractor.js
 var HEADING_RE = /^\s{0,3}#{1,6}\s/;
 function snippet(content, line, before = 2, after = 2, boundaryRe) {
@@ -57881,25 +57897,17 @@ function* matchAllLines(re2, content) {
       yield m;
   }
 }
-var FR_LINE_RE = /^\s*(?:[-*|]\s*)?(FR-\d{3,})\s*([|:\-–—])/i;
-var AC_LINE_RE = /^\s*(?:[-*|]\s*)?(AC-\d{3,})\s*([|:\-–—])/i;
-var TABLE_CELL_END = /(?<!\\)\|/;
 function definitionClaims({ content, section_type }, boundary, claim_type, label) {
   const claims = [];
   const lines = content.split(/\r?\n/);
   for (const [index2, line] of lines.entries()) {
-    const prefix = boundary.exec(line);
-    if (!prefix)
-      continue;
-    const tail = line.slice(prefix[0].length);
-    const statement = prefix[2] === "|" ? tail.split(TABLE_CELL_END, 1)[0].replaceAll("\\|", "|") : tail;
-    const text2 = statement.trim();
-    if (!text2)
+    const definition = parseClaimDefinition(line, boundary);
+    if (!definition)
       continue;
     claims.push({
-      claim_id: prefix[1].toUpperCase(),
+      claim_id: definition.id,
       claim_type,
-      text: label + ": " + text2,
+      text: label + ": " + definition.text,
       evidence: snippetAt(lines, index2, 2, 2, boundary),
       source_section: section_type
     });
@@ -58160,8 +58168,6 @@ function dedupeById(claims) {
 }
 
 // packages/verification/dist/claim-spans.js
-var FR_LINE_RE2 = /^(?:[-*|][ \t]*)?(FR-\d{3,})[ \t]*[|:\-–—][ \t]*([^\s|])/i;
-var AC_LINE_RE2 = /^(?:[-*|][ \t]*)?(AC-\d{3,})[ \t]*[|:\-–—][ \t]*([^\s|])/i;
 var RISK_BULLET_RE = /^[-*][ \t]/;
 var RISK_KW_RE = /risk|failure|hazard|threat|attack|vulnerab/i;
 var DDL_START_RE = /\bCREATE\s+(?:TABLE|TYPE|ENUM|INDEX|VIEW)\s+(\w+)/gi;
@@ -58172,16 +58178,13 @@ var leadingIndent = (line) => line.length - line.trimStart().length;
 function lineIndexAtOffset(content, offset) {
   return content.slice(0, offset).split(/\r?\n/).length - 1;
 }
-function lineItemSpan(lines, index2) {
-  if (isTableRow(lines[index2]))
-    return lines[index2];
+function lineItemSpan(lines, index2, boundary) {
   const baseIndent = leadingIndent(lines[index2]);
   let end = index2 + 1;
-  while (end < lines.length) {
+  for (; end < lines.length; end++) {
     const line = lines[end];
-    if (line.trim() === "" || HEADING_RE.test(line) || leadingIndent(line) <= baseIndent)
+    if (line.trim() === "" || HEADING_RE.test(line) || leadingIndent(line) <= baseIndent || boundary?.test(line))
       break;
-    end += 1;
   }
   return lines.slice(index2, end).join("\n");
 }
@@ -58209,16 +58212,31 @@ function testBlockSpan(lines, index2, limit) {
   }
   return lines.slice(index2, end).join("\n");
 }
-function prefixedIdSpans(section_type, content, lineRe) {
+function* definitionSpans(content, lineRe) {
   const lines = content.split(/\r?\n/);
-  const spans = [];
-  for (let index2 = 0; index2 < lines.length; index2++) {
-    const m = lineRe.exec(lines[index2].trimStart());
-    if (!m)
+  for (const [index2, line] of lines.entries()) {
+    const definition = parseClaimDefinition(line, lineRe);
+    if (!definition)
       continue;
-    spans.push({ claim_id: m[1].toUpperCase(), section_type, span: lineItemSpan(lines, index2) });
+    yield {
+      definition,
+      span: definition.table ? line : lineItemSpan(lines, index2, lineRe)
+    };
   }
-  return spans;
+}
+function prefixedIdSpans(section_type, content, lineRe) {
+  return Array.from(definitionSpans(content, lineRe), ({ definition, span }) => ({
+    claim_id: definition.id,
+    section_type,
+    span
+  }));
+}
+function acceptanceProseEvidence(content, claimId) {
+  for (const { definition, span } of definitionSpans(content, AC_LINE_RE)) {
+    if (definition.id === claimId)
+      return definition.table ? [] : [span];
+  }
+  return [];
 }
 function riskSpans(section_type, content) {
   const lines = content.split(/\r?\n/);
@@ -58342,9 +58360,9 @@ function extractClaimSpans(sectionType, content) {
   switch (sectionType) {
     case "requirements":
     case "api_specification":
-      return prefixedIdSpans(sectionType, content, FR_LINE_RE2);
+      return prefixedIdSpans(sectionType, content, FR_LINE_RE);
     case "acceptance_criteria":
-      return prefixedIdSpans(sectionType, content, AC_LINE_RE2);
+      return prefixedIdSpans(sectionType, content, AC_LINE_RE);
     case "risks":
       return riskSpans(sectionType, content);
     case "performance_requirements":
@@ -58379,8 +58397,9 @@ var MECHANICAL_ELIGIBLE_CLAIM_TYPES = /* @__PURE__ */ new Set([
 ]);
 var MECHANICAL_METHOD_MARKERS = [
   /\bgrep\b/i,
-  /\bdiff\w*\b/i,
-  // diff, diffe, diffé, diffing
+  // Match only the documented diff forms, as whole Unicode words; punctuation
+  // still delimits commands and phrases such as git diff and diff-based checks.
+  /(?<![\p{L}\p{M}\p{N}_])diff(?:e\u0301?|é|ing)?(?![\p{L}\p{M}\p{N}_])/iu,
   /\bkcov\b/i,
   /\bwc -l\b/i,
   /\btime\b/i,
@@ -58396,18 +58415,12 @@ var MECHANICAL_METHOD_MARKERS = [
   /\baucune occurrence\b/i,
   /\bcheck ?sum\b|\bsha256\b/i
 ];
-function isTabularCriterion(claim2) {
-  return claim2.evidence.split(/\r?\n/).some((line) => {
-    const prefix = AC_LINE_RE.exec(line);
-    return prefix?.[2] === "|" && prefix[1].toUpperCase() === claim2.claim_id;
-  });
-}
 function classifyClaimTier(claim2) {
   if (!MECHANICAL_ELIGIBLE_CLAIM_TYPES.has(claim2.claim_type)) {
     return "subjective";
   }
-  const haystack = claim2.claim_type === "acceptance_criteria_completeness" && isTabularCriterion(claim2) ? claim2.text : `${claim2.text} ${claim2.evidence}`;
-  return MECHANICAL_METHOD_MARKERS.some((re2) => re2.test(haystack)) ? "mechanical" : "subjective";
+  const candidates = claim2.claim_type === "acceptance_criteria_completeness" ? [claim2.text, ...acceptanceProseEvidence(claim2.evidence, claim2.claim_id)] : [`${claim2.text} ${claim2.evidence}`];
+  return candidates.some((text2) => MECHANICAL_METHOD_MARKERS.some((re2) => re2.test(text2))) ? "mechanical" : "subjective";
 }
 
 // packages/verification/dist/mechanical-verdict.js

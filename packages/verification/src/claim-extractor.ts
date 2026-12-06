@@ -9,6 +9,7 @@
  */
 
 import type { SectionType, Claim } from "@prd-gen/core";
+import { AC_LINE_RE, FR_LINE_RE, parseClaimDefinition } from "./claim-definition.js";
 
 // No local ClaimType alias: every extractor accumulates into `const claims:
 // Claim[]`, so TypeScript already checks each `claim_type` literal against
@@ -112,15 +113,6 @@ function* matchAllLines(re: RegExp, content: string): Generator<RegExpMatchArray
 
 // ─── FR / requirements and AC / acceptance criteria ────────────────────────────
 
-// The optional marker owns its trailing whitespace. Without a marker only
-// the leading group consumes it, keeping the prefix scan linear.
-const FR_LINE_RE = /^\s*(?:[-*|]\s*)?(FR-\d{3,})\s*([|:\-–—])/i;
-const AC_LINE_RE = /^\s*(?:[-*|]\s*)?(AC-\d{3,})\s*([|:\-–—])/i;
-
-// Same cell boundary as the project's Markdown table reader: a pipe
-// immediately preceded by a backslash belongs to the cell, even inside code.
-const TABLE_CELL_END = /(?<!\\)\|/;
-
 function definitionClaims(
   { content, section_type }: ExtractContext,
   boundary: RegExp,
@@ -130,18 +122,12 @@ function definitionClaims(
   const claims: Claim[] = [];
   const lines = content.split(/\r?\n/);
   for (const [index, line] of lines.entries()) {
-    const prefix = boundary.exec(line);
-    if (!prefix) continue;
-    const tail = line.slice(prefix[0].length);
-    const statement = prefix[2] === "|"
-      ? tail.split(TABLE_CELL_END, 1)[0].replaceAll("\\|", "|")
-      : tail;
-    const text = statement.trim();
-    if (!text) continue;
+    const definition = parseClaimDefinition(line, boundary);
+    if (!definition) continue;
     claims.push({
-      claim_id: prefix[1].toUpperCase(),
+      claim_id: definition.id,
       claim_type,
-      text: label + ": " + text,
+      text: label + ": " + definition.text,
       evidence: snippetAt(lines, index, 2, 2, boundary),
       source_section: section_type,
     });

@@ -930,6 +930,19 @@ describe("the review a round records", () => {
     expect(withReviewRound(warned).state.define_revision!.rounds[0]!.findings.map(({ subject }) => subject)).toEqual(["AC-002"]);
   });
 
+  it("freezes and refuses the verbatim spans of prose criteria starting with a literal pipe", () => {
+    const kept = "- AC-001: | is the separator in the first view (FR-001).";
+    const refused = "- AC-002: | marks a stopped run (FR-002).";
+    const acceptance_criteria = [kept, refused, AC3_SPAN.span].join("\n");
+    const state = gate([...passedAll(["AC-002"]), FAILED], {}, true, { ...FIRST, acceptance_criteria });
+    const round = withReviewRound(state).state.define_revision!.rounds[0]!;
+    expect(round.frozen).toContainEqual({ section: "acceptance_criteria", span: kept });
+    expect(round.findings).toHaveLength(1);
+    expect(round.findings[0]).toMatchObject({
+      subject: "AC-002", spans: [{ section: "acceptance_criteria", span: refused }],
+    });
+  });
+
   it("leaves open a criterion that cites a refused requirement among others", () => {
     const criteria = FIRST.acceptance_criteria!.replace("standard output (FR-002)", "standard output (FR-001, FR-002)");
     const state = gate([...passedAll(["FR-001"]), { claim_id: "FR-001", verdict: "FAIL" }], {}, true, { ...FIRST, acceptance_criteria: criteria });
