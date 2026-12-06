@@ -178,6 +178,43 @@ describe("classifyClaimTier — calibrated against run_mrlqa0aj_u2rh15's real 29
 });
 
 describe("classifyClaimTier — conservative-by-default behavior", () => {
+  it("uses the acceptance statement, not intact provenance cells, for tiering", () => {
+    const content = [
+      "| ID | Statement | Diff |",
+      "| --- | --- | --- |",
+      String.raw`ac-001 | Keep the warning understandable \| with examples. | design-diff`,
+      String.raw`| AC-002 | Verify the output with grep \| on the test fixture. | operator |`,
+    ].join("\n");
+    const claims = extractClaims("acceptance_criteria", content);
+    expect(claims[0]?.evidence).toContain("design-diff");
+    expect(claims.map(classifyClaimTier)).toEqual(["subjective", "mechanical"]);
+  });
+
+  it("keeps a verification method in a prose criterion's own continuation", () => {
+    const [claim] = extractClaims("acceptance_criteria",
+      "AC-001: The operation is verified as follows.\r\n  Verify with grep that there is no duplicate.",
+    );
+    expect(classifyClaimTier(claim!)).toBe("mechanical");
+  });
+
+  it("does not mistake evidence for a different AC as the claim's defining row", () => {
+    expect(classifyClaimTier({
+      claim_id: "AC-001",
+      claim_type: "acceptance_criteria_completeness",
+      text: "AC-001: Explain the check.",
+      evidence: "| AC-009 | Separate row | note |\nVerify with grep.",
+    })).toBe("mechanical");
+  });
+
+  it("does not apply table-AC tiering to another kind of claim", () => {
+    expect(classifyClaimTier({
+      claim_id: "AC-001",
+      claim_type: "data_model",
+      text: "Schema definition: users.",
+      evidence: "| AC-001 | Verify the schema with diff. |",
+    })).toBe("mechanical");
+  });
+
   it("an eligible claim_type with NO named verification method stays subjective", () => {
     const claim = {
       claim_id: "TEST-001",

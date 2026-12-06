@@ -24,6 +24,66 @@ describe("extractClaims", () => {
     expect(claims.find((c) => c.claim_id === "FR-002")).toBeDefined();
   });
 
+  it.each([
+    ["requirements", "FR", "Functional requirement"],
+    ["acceptance_criteria", "AC", "Acceptance criterion"],
+  ] as const)("preserves escaped pipes and verbatim evidence in %s tables", (section, prefix, label) => {
+    const statement = "Status is `pass | fail | error` and the reason is retained.";
+    const row = `| ${prefix}-002 | ${statement.replaceAll("|", "\\|")} | Must | Operator request |`;
+    const content = [
+      "| ID | Statement | Priority | Source |",
+      "| --- | --- | --- | --- |",
+      `| ${prefix}-001 | Previous statement. | Must | Neighbor one |`,
+      row,
+      `| ${prefix}-003 | Next statement. | Must | Neighbor two |`,
+    ].join("\n");
+    expect(extractClaims(section, content).find((claim) => claim.claim_id === `${prefix}-002`)).toMatchObject({
+      text: `${label}: ${statement}`,
+      evidence: row,
+    });
+  });
+
+  it("leaves prose pipes and backslashes alone, while reading only the table statement", () => {
+    const content = [
+      String.raw`- fr-001: Pass C:\work and \\| literally | continue.`,
+      String.raw`| FR-002 | Keep C:\work and \\| plus tail | Not part of the claim |`,
+      "| FR-003 |   | A priority is not a statement |",
+      String.raw`| FR-004 | End in an escaped \|`,
+      "| FR-005 | No closing delimiter",
+    ].join("\r\n");
+    expect(extractClaims("requirements", content).map(({ claim_id, text, source_section }) =>
+      [claim_id, text, source_section],
+    )).toEqual([
+      ["FR-001", String.raw`Functional requirement: Pass C:\work and \\| literally | continue.`, "requirements"],
+      ["FR-002", String.raw`Functional requirement: Keep C:\work and \| plus tail`, "requirements"],
+      ["FR-004", "Functional requirement: End in an escaped |", "requirements"],
+      ["FR-005", "Functional requirement: No closing delimiter", "requirements"],
+    ]);
+  });
+
+  it.each([
+    ["requirements", "FR"],
+    ["acceptance_criteria", "AC"],
+  ] as const)("reads definition prefixes without turning inline references into %s claims", (section, prefix) => {
+    const content = [
+      `${prefix}-001:Plain statement.`,
+      `  -${prefix}-002:Indented bullet.`,
+      `|${prefix}-003|Compact row.|Metadata|`,
+      `\t*  ${prefix.toLowerCase()}-004 — Star bullet.`,
+      `  ${prefix}-0005–Indented prose.`,
+      `${prefix}-006 - Dash delimiter.`,
+      `\u00a0${prefix}-007: Unicode indentation.`,
+      `  ${prefix}-08: Not enough digits.`,
+      `  ++ ${prefix}-009: Not a definition marker.`,
+      `Background discusses ${prefix}-009: not a definition.`,
+      `not-${prefix}-010: not a definition either.`,
+    ].join("\n");
+    expect(extractClaims(section, content).map(({ claim_id }) => claim_id)).toEqual([
+      `${prefix}-001`, `${prefix}-002`, `${prefix}-003`, `${prefix}-004`,
+      `${prefix}-0005`, `${prefix}-006`, `${prefix}-007`,
+    ]);
+  });
+
   it("extracts AC claims with completeness type", () => {
     const content = `
 - AC-001: User can log in with valid credentials

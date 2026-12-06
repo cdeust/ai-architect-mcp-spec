@@ -110,47 +110,50 @@ function* matchAllLines(re: RegExp, content: string): Generator<RegExpMatchArray
   }
 }
 
-// ─── FR / requirements ──────────────────────────────────────────────────────
+// ─── FR / requirements and AC / acceptance criteria ────────────────────────────
 
-const FR_LINE_RE = /^\s*(?:-|\*|\|)?\s*(FR-\d{3,})\s*[|:\-–—]\s*(.+?)\s*(?:\||$)/i;
+// The optional marker owns its trailing whitespace. Without a marker only
+// the leading group consumes it, keeping the prefix scan linear.
+const FR_LINE_RE = /^\s*(?:[-*|]\s*)?(FR-\d{3,})\s*([|:\-–—])/i;
+const AC_LINE_RE = /^\s*(?:[-*|]\s*)?(AC-\d{3,})\s*([|:\-–—])/i;
 
-const extractRequirements: Extractor = ({ content, section_type }) => {
+// Same cell boundary as the project's Markdown table reader: a pipe
+// immediately preceded by a backslash belongs to the cell, even inside code.
+const TABLE_CELL_END = /(?<!\\)\|/;
+
+function definitionClaims(
+  { content, section_type }: ExtractContext,
+  boundary: RegExp,
+  claim_type: Claim["claim_type"],
+  label: string,
+): Claim[] {
   const claims: Claim[] = [];
-  for (const m of matchAllLines(FR_LINE_RE, content)) {
-    const id = m[1].toUpperCase();
-    const text = m[2].trim();
+  const lines = content.split(/\r?\n/);
+  for (const [index, line] of lines.entries()) {
+    const prefix = boundary.exec(line);
+    if (!prefix) continue;
+    const tail = line.slice(prefix[0].length);
+    const statement = prefix[2] === "|"
+      ? tail.split(TABLE_CELL_END, 1)[0].replaceAll("\\|", "|")
+      : tail;
+    const text = statement.trim();
     if (!text) continue;
     claims.push({
-      claim_id: id,
-      claim_type: "fr_traceability",
-      text: `Functional requirement: ${text}`,
-      evidence: snippet(content, m[0], 2, 2, FR_LINE_RE),
+      claim_id: prefix[1].toUpperCase(),
+      claim_type,
+      text: label + ": " + text,
+      evidence: snippetAt(lines, index, 2, 2, boundary),
       source_section: section_type,
     });
   }
   return claims;
-};
+}
 
-// ─── AC / acceptance criteria ───────────────────────────────────────────────
+const extractRequirements: Extractor = (ctx) =>
+  definitionClaims(ctx, FR_LINE_RE, "fr_traceability", "Functional requirement");
 
-const AC_LINE_RE = /^\s*(?:-|\*|\|)?\s*(AC-\d{3,})\s*[|:\-–—]\s*(.+?)\s*(?:\||$)/i;
-
-const extractAcceptanceCriteria: Extractor = ({ content, section_type }) => {
-  const claims: Claim[] = [];
-  for (const m of matchAllLines(AC_LINE_RE, content)) {
-    const id = m[1].toUpperCase();
-    const text = m[2].trim();
-    if (!text) continue;
-    claims.push({
-      claim_id: id,
-      claim_type: "acceptance_criteria_completeness",
-      text: `Acceptance criterion: ${text}`,
-      evidence: snippet(content, m[0], 2, 2, AC_LINE_RE),
-      source_section: section_type,
-    });
-  }
-  return claims;
-};
+const extractAcceptanceCriteria: Extractor = (ctx) =>
+  definitionClaims(ctx, AC_LINE_RE, "acceptance_criteria_completeness", "Acceptance criterion");
 
 // ─── NFR / performance ──────────────────────────────────────────────────────
 
