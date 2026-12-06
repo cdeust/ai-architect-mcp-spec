@@ -79,7 +79,7 @@ def exercise(control):
 
             def invoke(command, **options):
                 env = options["env"]
-                env.pop("ANTHROPIC_API_KEY")
+                env.pop("CLAUDE_CODE_OAUTH_TOKEN")
                 env.update(ANTHROPIC_API_KEY="local-fixture-only",
                            ANTHROPIC_BASE_URL=f"http://127.0.0.1:{server.server_port}",
                            HTTP_PROXY="http://127.0.0.1:1", HTTPS_PROXY="http://127.0.0.1:1",
@@ -88,7 +88,7 @@ def exercise(control):
 
             try:
                 with mock.patch.dict(os.environ, GITHUB_WORKSPACE=directory, RUNNER_TEMP=directory,
-                                     GITHUB_EVENT_PATH=str(event), ANTHROPIC_API_KEY="fixture"), \
+                                     GITHUB_EVENT_PATH=str(event), CLAUDE_CODE_OAUTH_TOKEN="fixture"), \
                      mock.patch.dict(prepare.__globals__, CONTROL=control, HERE=control / "scripts/ci-mention"), \
                      mock.patch("subprocess.run", side_effect=invoke):
                     prepare()

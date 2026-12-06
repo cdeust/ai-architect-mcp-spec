@@ -398,7 +398,7 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   credential, or a line `Verdict:` anywhere but at the end of the tracking
   comment, right after the link of the run. The managed settings and the
   hook are checked out from `main`, never from the pull request, so a pull
-  request cannot loosen what its own review runs under; the API key secret is
+  request cannot loosen what its own review runs under; the OAuth secret is
   a repository secret, since an environment limited to `main` would refuse
   every `pull_request` run (its ref is `refs/pull/<n>/merge`). Only
   `claude[bot]` may trigger the action (`allowed_bots`). There is no quota

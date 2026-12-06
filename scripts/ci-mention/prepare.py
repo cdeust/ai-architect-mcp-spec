@@ -53,7 +53,7 @@ def main():
                            env={"HOME": root, "PATH": os.environ["PATH"],
                                 "ENABLE_TOOL_SEARCH": "false",
                                 "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
-                                "ANTHROPIC_API_KEY": os.environ["ANTHROPIC_API_KEY"]})
+                                "CLAUDE_CODE_OAUTH_TOKEN": os.environ["CLAUDE_CODE_OAUTH_TOKEN"]})
 
 
 if __name__ == "__main__":
