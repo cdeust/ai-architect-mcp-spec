@@ -1,8 +1,9 @@
 #!/usr/bin/env python3
 """Read the published receipt of a Claude review; never post or run PR code.
 
-Source: GitHub REST list-issue-comments (per_page <= 100). Only the author,
-comment ID and the resolver's two accepted receipt forms are relevant. The
+Source: GitHub REST list-issue-comments (per_page <= 100). The receipt uses
+the bot author and one of the resolver's two accepted formats. Comment IDs
+and update timestamps distinguish a new receipt from one seen before. The
 historical listing budget is three reads ten seconds apart (#361); each gh
 pagination has a 60-second wall-clock limit, including all pages.
 """
@@ -26,10 +27,10 @@ def final_verdict(body, repository, ids):
     claude-review.yml's prompt ends the tracking comment with exactly two
     lines: the link of its own run, `[View job run](https://github.com/
     <repository>/actions/runs/<id>)`, then `Verdict: approve` or `Verdict:
-    block` (as architect-os's prompt prescribes). Only that form counts: the
-    link names this repository and a review run of this head, its id not
-    followed by another digit, and no line before the last holds `Verdict:`
-    anywhere (a quoted `> Verdict: block` included).
+    block` (as architect-os's prompt prescribes). The action can replace the
+    footer link with its own completion header. In either form the link
+    names this repository and a review run of this head, and no line before
+    the last holds `Verdict:` anywhere (a quoted `> Verdict: block` included).
     """
     lines = [line.rstrip() for line in body.rstrip().splitlines()]
     if len(lines) < 2:
