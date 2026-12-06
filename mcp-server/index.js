@@ -57881,8 +57881,8 @@ function* matchAllLines(re2, content) {
       yield m;
   }
 }
-var FR_LINE_RE = /^\s*(?:-|\*|\|)?\s*(FR-\d{3,})\s*([|:\-–—])/i;
-var AC_LINE_RE = /^\s*(?:-|\*|\|)?\s*(AC-\d{3,})\s*([|:\-–—])/i;
+var FR_LINE_RE = /^\s*(?:[-*|]\s*)?(FR-\d{3,})\s*([|:\-–—])/i;
+var AC_LINE_RE = /^\s*(?:[-*|]\s*)?(AC-\d{3,})\s*([|:\-–—])/i;
 var TABLE_CELL_END = /(?<!\\)\|/;
 function definitionClaims({ content, section_type }, boundary, claim_type, label) {
   const claims = [];

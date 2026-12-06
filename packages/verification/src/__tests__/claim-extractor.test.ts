@@ -69,11 +69,18 @@ describe("extractClaims", () => {
       `${prefix}-001:Plain statement.`,
       `  -${prefix}-002:Indented bullet.`,
       `|${prefix}-003|Compact row.|Metadata|`,
+      `\t*  ${prefix.toLowerCase()}-004 — Star bullet.`,
+      `  ${prefix}-0005–Indented prose.`,
+      `${prefix}-006 - Dash delimiter.`,
+      `\u00a0${prefix}-007: Unicode indentation.`,
+      `  ${prefix}-08: Not enough digits.`,
+      `  ++ ${prefix}-009: Not a definition marker.`,
       `Background discusses ${prefix}-009: not a definition.`,
       `not-${prefix}-010: not a definition either.`,
     ].join("\n");
     expect(extractClaims(section, content).map(({ claim_id }) => claim_id)).toEqual([
-      `${prefix}-001`, `${prefix}-002`, `${prefix}-003`,
+      `${prefix}-001`, `${prefix}-002`, `${prefix}-003`, `${prefix}-004`,
+      `${prefix}-0005`, `${prefix}-006`, `${prefix}-007`,
     ]);
   });
 

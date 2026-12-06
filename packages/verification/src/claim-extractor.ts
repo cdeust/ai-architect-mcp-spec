@@ -112,8 +112,10 @@ function* matchAllLines(re: RegExp, content: string): Generator<RegExpMatchArray
 
 // ─── FR / requirements and AC / acceptance criteria ────────────────────────────
 
-const FR_LINE_RE = /^\s*(?:-|\*|\|)?\s*(FR-\d{3,})\s*([|:\-–—])/i;
-const AC_LINE_RE = /^\s*(?:-|\*|\|)?\s*(AC-\d{3,})\s*([|:\-–—])/i;
+// The optional marker owns its trailing whitespace. Without a marker only
+// the leading group consumes it, keeping the prefix scan linear.
+const FR_LINE_RE = /^\s*(?:[-*|]\s*)?(FR-\d{3,})\s*([|:\-–—])/i;
+const AC_LINE_RE = /^\s*(?:[-*|]\s*)?(AC-\d{3,})\s*([|:\-–—])/i;
 
 // Same cell boundary as the project's Markdown table reader: a pipe
 // immediately preceded by a backslash belongs to the cell, even inside code.
