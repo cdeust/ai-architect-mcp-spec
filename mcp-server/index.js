@@ -58010,25 +58010,29 @@ function extractParagraphContaining(content, keyword) {
     end = Math.min(content.length, idx + 400);
   return content.slice(start, end).trim();
 }
-var DDL_RE = /(CREATE\s+(?:TABLE|TYPE|ENUM|INDEX|VIEW)\s+\w+[\s\S]*?;)/gi;
-var extractDataModel = ({ content, section_type }) => {
-  const claims = [];
+function* dataModelStatements(content) {
+  let from = 0;
   let counter = 0;
-  for (const m of content.matchAll(DDL_RE)) {
-    counter += 1;
-    const ddl = m[1];
-    const nameMatch = ddl.match(/CREATE\s+(?:TABLE|TYPE|ENUM|INDEX|VIEW)\s+(\w+)/i);
-    const name324 = nameMatch?.[1] ?? "anonymous";
-    claims.push({
-      claim_id: `DDL-${counter.toString().padStart(2, "0")}-${name324.toUpperCase()}`,
-      claim_type: "data_model",
-      text: `Schema definition: ${name324}`,
-      evidence: ddl.slice(0, 600),
-      source_section: section_type
-    });
+  for (const { index: semi } of content.matchAll(/;/g)) {
+    const m = /\bCREATE\s+(?:TABLE|TYPE|ENUM|INDEX|VIEW)\s+(\w+)/i.exec(content.slice(from, semi));
+    const end = semi + 1;
+    if (m) {
+      const name324 = m[1];
+      counter += 1;
+      yield { id: `DDL-${counter.toString().padStart(2, "0")}-${name324.toUpperCase()}`, name: name324, start: from + m.index, end };
+    }
+    from = end;
   }
-  return claims;
-};
+}
+function extractDataModel({ content, section_type }) {
+  return Array.from(dataModelStatements(content), ({ id, name: name324, start, end }) => ({
+    claim_id: id,
+    claim_type: "data_model",
+    text: `Schema definition: ${name324}`,
+    evidence: content.slice(start, Math.min(end, start + 600)),
+    source_section: section_type
+  }));
+}
 var FUNCTION_DECLARATION_RE = /\b(?:func|def|fn|function)\s+(\w+)\s*\(/g;
 var isUpper = (code2) => code2 >= 65 && code2 <= 90;
 var isLower = (code2) => code2 >= 97 && code2 <= 122;
@@ -58170,7 +58174,6 @@ function dedupeById(claims) {
 // packages/verification/dist/claim-spans.js
 var RISK_BULLET_RE = /^[-*][ \t]/;
 var RISK_KW_RE = /risk|failure|hazard|threat|attack|vulnerab/i;
-var DDL_START_RE = /\bCREATE\s+(?:TABLE|TYPE|ENUM|INDEX|VIEW)\s+(\w+)/gi;
 var isTableRow = (line) => line.trimStart().startsWith("|");
 var isFence = (line) => line.trimStart().startsWith("```");
 var isListItem = (line) => /^[-*+]\s/.test(line.trimStart());
@@ -58307,19 +58310,13 @@ function securitySpans(section_type, content) {
 function dataModelSpans(section_type, content) {
   const lines = content.split(/\r?\n/);
   const spans = [];
-  let counter = 0;
-  for (const m of content.matchAll(DDL_START_RE)) {
-    const semi = content.indexOf(";", m.index + m[0].length);
-    if (semi === -1)
-      break;
-    counter += 1;
-    const start = lineIndexAtOffset(content, m.index);
-    const end = lineIndexAtOffset(content, semi);
-    spans.push({
-      claim_id: `DDL-${counter.toString().padStart(2, "0")}-${m[1].toUpperCase()}`,
-      section_type,
-      span: lines.slice(start, end + 1).join("\n")
-    });
+  let offset = 0;
+  let line = 0;
+  for (const { id, start, end } of dataModelStatements(content)) {
+    const first = line + lineBreaks(content, offset, start);
+    line = first + lineBreaks(content, start, end);
+    offset = end;
+    spans.push({ claim_id: id, section_type, span: lines.slice(first, line + 1).join("\n") });
   }
   return spans;
 }

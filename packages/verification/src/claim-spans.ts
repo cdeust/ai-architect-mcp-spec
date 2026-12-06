@@ -13,13 +13,13 @@ import {
   NFR_PATTERNS,
   SECURITY_KEYWORDS,
   SP_TOTAL_RE,
+  dataModelStatements,
   testClaimId,
   testFunctionMatches,
 } from "./claim-extractor.js";
 
 const RISK_BULLET_RE = /^[-*][ \t]/;
 const RISK_KW_RE = /risk|failure|hazard|threat|attack|vulnerab/i;
-const DDL_START_RE = /\bCREATE\s+(?:TABLE|TYPE|ENUM|INDEX|VIEW)\s+(\w+)/gi;
 
 export interface ClaimSpan {
   readonly claim_id: string;
@@ -181,18 +181,14 @@ function securitySpans(section_type: SectionType, content: string): ClaimSpan[] 
 function dataModelSpans(section_type: SectionType, content: string): ClaimSpan[] {
   const lines = content.split(/\r?\n/);
   const spans: ClaimSpan[] = [];
-  let counter = 0;
-  for (const m of content.matchAll(DDL_START_RE)) {
-    const semi = content.indexOf(";", m.index! + m[0].length);
-    if (semi === -1) break;
-    counter += 1;
-    const start = lineIndexAtOffset(content, m.index!);
-    const end = lineIndexAtOffset(content, semi);
-    spans.push({
-      claim_id: `DDL-${counter.toString().padStart(2, "0")}-${m[1].toUpperCase()}`,
-      section_type,
-      span: lines.slice(start, end + 1).join("\n"),
-    });
+  let offset = 0;
+  let line = 0;
+  for (const { id, start, end } of dataModelStatements(content)) {
+    // Both offsets advance; never recount the section prefix for each row.
+    const first = line + lineBreaks(content, offset, start);
+    line = first + lineBreaks(content, start, end);
+    offset = end;
+    spans.push({ claim_id: id, section_type, span: lines.slice(first, line + 1).join("\n") });
   }
   return spans;
 }
