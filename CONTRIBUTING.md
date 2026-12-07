@@ -388,6 +388,14 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   better-sqlite3 included) or to the hosted lanes. No agent merges. The
   tests after the merge, the release tags and the SEC-009 receipt are
   unchanged.
+- A successful Claude action alone is not a completed review (#361). After the
+  action succeeds, its job must observe a published receipt of this run, using
+  the resolver's parser from the trusted default branch. Either `approve` or
+  `block` completes a review; only `approve` may permit a merge. Missing or
+  unreadable evidence fails the run, so the existing budget leaves that round
+  available for the next eligible push. No automatic provider rerun is added.
+  On a retry of the same run ID, only a new receipt or a later GitHub update
+  to a previously observed receipt counts; indistinguishable updates do not.
 - **The Claude review** (`claude-review.yml`, architect-os's): on every
   same-repository pull request that is not a draft and not Dependabot's, at
   most three times (`scripts/ci_review_budget.py`, ADR-1119). It runs with no

@@ -113,8 +113,8 @@ def owner_thread(event, api):
         page += 1
 
 
-# A run link of GitHub Actions, as the merge resolver reads one (pipeline-post-merge.yml,
-# _final_verdict), with or without its scheme, in any case.
+# A run link of GitHub Actions, as the merge resolver reads one (.github/claude-review/receipt.py,
+# final_verdict), with or without its scheme, in any case.
 RUN_LINK = re.compile(r"(?:https?://)?(?:www\.)?github\.com/[^\s/()]+/[^\s/()]+/actions/runs/([0-9]+)",
                       re.IGNORECASE)
 VERDICT_LINE = re.compile(r"^\W*verdict\s*:", re.IGNORECASE)

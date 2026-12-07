@@ -50,7 +50,9 @@ the prompt was written before the contract, and the repository's own standards a
    security review never does. See CONTRIBUTING.md, "Continuous integration".
 2. **Three reviews per branch.** A push to a pull request ready for review triggers review
    admission. The budget counts successful workflow runs for that pull request and branch
-   whose review action step succeeded. Push once per verdict, with every blocker of that
+   whose review action step succeeded. Its final receipt check must observe a published
+   verdict of the run; an action that stops at its progress comment spends no round.
+   Push once per verdict, with every blocker of that
    verdict fixed, and never while a `PR Review` run is in progress on the pull request:
    the review would land on a commit that is no longer the head.
 3. **Budget spent without an approve on the head: a new branch.** Push the same commits to

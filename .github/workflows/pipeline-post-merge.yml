@@ -54,6 +54,15 @@ jobs:
       run_tests: ${{ steps.resolve.outputs.run_tests }}
       pr_number: ${{ steps.resolve.outputs.pr_number }}
     steps:
+      # The local reusable workflow and its caller share the immutable workflow
+      # revision. Only its receipt reader is checked out, never a PR head.
+      - name: Checkout the resolver's receipt policy
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.workflow_sha }}
+          persist-credentials: false
+          sparse-checkout: .github/claude-review/receipt.py
+          sparse-checkout-cone-mode: false
       - name: Resolve protected merge
         id: resolve
         env:
@@ -77,6 +86,7 @@ jobs:
           import os
           from pathlib import Path
           import re
+          import runpy
           import subprocess
           import sys
           import tempfile
@@ -398,50 +408,14 @@ jobs:
               reviewed = [run for run in runs if _ran_the_review(run, prefix, api)]
               require(reviewed, "merge held: no Claude review ran on this head")
               ids = {str(run["id"]) for run in reviewed}
+              comment_verdict = runpy.run_path(".github/claude-review/receipt.py")["comment_verdict"]
               verdicts = []
               for comment in api.records(f"{prefix}/issues/{number}/comments"):
-                  user = comment.get("user") or {}
-                  body = comment.get("body") or ""
-                  if user.get("login") != "claude[bot]" or user.get("type") != "Bot":
-                      continue
-                  verdict = _final_verdict(body, repository, ids)
+                  verdict = comment_verdict(comment, repository, ids)
                   if verdict is not None:
                       verdicts.append((comment["updated_at"], verdict))
               require(verdicts, "merge held: Claude has not posted a verdict on this head")
               require(max(verdicts)[1] == "approve", "merge held: Claude review verdict is block")
-
-
-          def _final_verdict(body, repository, ids):
-              """The verdict of a review comment, or None.
-
-              claude-review.yml's prompt ends the tracking comment with exactly two
-              lines: the link of its own run, `[View job run](https://github.com/
-              <repository>/actions/runs/<id>)`, then `Verdict: approve` or `Verdict:
-              block` (as architect-os's prompt prescribes). Only that form counts: the
-              link names this repository and a review run of this head, its id not
-              followed by another digit, and no line before the last holds `Verdict:`
-              anywhere (a quoted `> Verdict: block` included).
-              """
-              lines = [line.rstrip() for line in body.rstrip().splitlines()]
-              if len(lines) < 2:
-                  return None
-              runs = re.escape(repository) + r"/actions/runs/([0-9]+)\)"
-              link = re.fullmatch(r"\[View job run\]\(https://github\.com/" + runs, lines[-2])
-              # When the review ends, claude-code-action rewrites the tracking comment: its first line becomes
-              # "**Claude finished …** —— [View job](<run link>)" and the model's "[View job run](…)" line is
-              # dropped (PR #423, comment 7324370210: written at 20:18:10, gone at 20:18:18). That header is
-              # written by the action of this run, not by the model, so its run id stands for the link.
-              if link is None:
-                  link = re.fullmatch(
-                      r"\*\*Claude finished [^\n]*\*\* —— \[View job\]\(https://github\.com/" + runs,
-                      lines[0],
-                  )
-              verdict = re.fullmatch(r"Verdict: (approve|block)", lines[-1])
-              if link is None or verdict is None or link.group(1) not in ids:
-                  return None
-              if any("Verdict:" in line for line in lines[:-1]):
-                  return None
-              return verdict.group(1)
 
 
           # The ci.json key that names the files a low-risk dependency update may touch
