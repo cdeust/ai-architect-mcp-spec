@@ -245,7 +245,8 @@ it("preserves the Define payload for the new gate and honors a persisted legacy 
   const safe = { ...pending, options: [{ label: "PRD only" }, { label: "Review verification findings" }] };
   expect(readDefineHandoff(state, safe)).toEqual(readDefineHandoff(state, pending));
   expect(readDefineHandoff({ ...state, post_specs: { ...initialPostSpecs(), legacy_define_refusal: true } }, safe))
-    .toMatchObject({ error: { code: "define_not_ready" } });
+    .toEqual({ error: { code: "define_not_ready",
+      message: "The pending question does not permit a verified planning handoff." } });
 });
 
 it("blocks a ready-looking implementation checkpoint with missing semantic evidence", () => {
@@ -253,6 +254,29 @@ it("blocks a ready-looking implementation checkpoint with missing semantic evide
   const message = "semantic_review: current, complete scope and edge-case evidence is required";
   expect(readDefineHandoff(state, pending)).toEqual({ error: { code: "define_not_ready", message } });
   expect(evaluateRunPolicy(state)).toMatchObject({ status: "blocked", reasons: [message] });
+});
+
+it("names every finding of the scope review in the refusal of the Define", () => {
+  const enabled = { ...ready(), semantic_review_requested: true as const };
+  const conditions = ["The clipboard may be unavailable.", "The disk may be full."];
+  const declared = { ...enabled, sections: [...enabled.sections, {
+    ...enabled.sections[0]!, section_type: "overview" as const, content: conditions.join("\n"),
+  }] };
+  const { action } = reviewSemanticCoverage(declared, undefined);
+  if (action?.kind !== "spawn_subagents") throw new Error("Expected an independent reviewer");
+  const source_id = JSON.parse(action.invocations[0]!.prompt.split("\n\n")[1]!).sources
+    .find((source: { text: string }) => source.text === conditions.join("\n")).source_id;
+  const reviewed = reviewSemanticCoverage(declared, {
+    kind: "subagent_batch_result", batch_id: action.batch_id,
+    responses: [{ invocation_id: action.batch_id, raw_text: JSON.stringify({
+      scope_creep: { status: "clear", citations: [] },
+      missing_edge_case: { status: "finding", citations: conditions.map(quote => ({ source_id, quote })) },
+    }) }],
+  }).state;
+  const messages = conditions.map(quote => "semantic_review: missing_edge_case (finding): " +
+    `no requirement or acceptance criterion defines the behavior for "${quote}" (${source_id})`);
+  expect(readDefineHandoff(reviewed, pending)).toEqual({ error: { code: "define_not_ready", message: messages.join("\n") } });
+  expect(evaluateRunPolicy(reviewed)).toMatchObject({ status: "blocked", reasons: messages });
 });
 
 function reviewedCheckpoint() {

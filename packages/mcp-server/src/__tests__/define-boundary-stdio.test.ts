@@ -77,8 +77,14 @@ async function finishSemanticSelfCheck(server: StdioServer, envelope: Envelope, 
       envelope = await call<Envelope>(server, "submit_action_result", {
         run_id: envelope.run_id, result: { kind: "file_written", path: action.path, bytes: Buffer.byteLength(action.content), content_sha256: contentSha256(action.content) },
       });
+    } else if (action.kind === "spawn_subagents" && action.batch_id.startsWith("self_check_scope_coverage_")) {
+      // A refused review is asked once more, under its own id; the host answers it as it answered the first.
+      expect(scenario).toBe("invented_quote");
+      expect(action.batch_id).toMatch(/^self_check_scope_coverage_[a-f0-9]{64}_retry_1$/);
+      envelope = await call<Envelope>(server, "submit_action_result", {
+        run_id: envelope.run_id, result: semanticFixtureResult(action, scenario),
+      });
     } else {
-      expect(action.kind === "spawn_subagents" && action.batch_id.startsWith("self_check_scope_coverage_")).toBe(false);
       const result = canned(action);
       if (!result) throw new Error("Unhandled self-check action " + action.kind);
       if (scenario === "panel_fails" && result.kind === "subagent_batch_result") {
@@ -98,7 +104,7 @@ const SEMANTIC_ISSUE_CASES = [
   ["missing_edge_case", "missing_edge_case (finding)", true],
   ["scope_creep", "scope_creep (finding)", false],
   ["missing_edge_case", "missing_edge_case (finding)", false],
-  ["invented_quote", "current, complete scope and edge-case evidence is required", false],
+  ["invented_quote", "reply_refused (citations_invalid): the reviewer's last reply was refused, and this content is not reviewed again in this run", false],
   ["clean", null, false],
   ["covered", null, false],
   ["inconclusive", "missing_edge_case (inconclusive)", false],

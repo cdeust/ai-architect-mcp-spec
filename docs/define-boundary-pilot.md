@@ -29,7 +29,7 @@ Read the handoff while the implementation question is pending, or after the run 
 | Code | Cause |
 | --- | --- |
 | `define_not_pending` | No pending implementation question and no Define kept when the run finished (outside the automatic-completion exception above), and no document or ticket reason to give. |
-| `define_not_ready` | Missing or failed evidence or policy; a terminal action that disagrees with the retained verification; a checkpoint that no longer projects the kept Define; `jira_tickets_invalid`, `jira_tickets_missing` or `jira_tickets_skipped` when the run's ticket result failed; a scope-review finding. |
+| `define_not_ready` | Missing or failed evidence or policy; a terminal action that disagrees with the retained verification; a checkpoint that no longer projects the kept Define; `jira_tickets_invalid`, `jira_tickets_missing` or `jira_tickets_skipped` when the run's ticket result failed; a scope review that is not clear: the message names every finding, one line each (each uncovered condition, each conflicting exclusion and requirement, quoted), or the reason the review holds none (`incomplete_evidence`, `prompt_too_large`, `reply_refused (<cause>)`, `attempts_exhausted`). |
 | `define_document_invalid` | The schema (including `TICKET_*` codes), a blocking document rule, or `sourced_publication_policy`. |
 
 An oversized response returns `define_response_too_large`. The read preserves the saved decision and action order. Hosts keep command arguments and executor policy in their own trusted configuration.

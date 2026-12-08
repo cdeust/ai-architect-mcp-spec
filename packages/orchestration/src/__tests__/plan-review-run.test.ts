@@ -24,7 +24,7 @@ import {
 } from "../index.js";
 import { judgeReply, latestReceipt, observedReceipts, replyDigest, soleReceipt, routePlanAction, routeRefusedReason, withReceipts, type RouteRefusal } from "../plan-routing.js";
 import { PLANNING_CODEBASE_REFUSED, PLANNING_TOOL_REFUSED } from "../runner.js";
-import { clearScopeReview, reviewSemanticCoverage } from "../semantic-review.js";
+import { clearScopeReview, reviewSemanticCoverage, semanticReviewDigest } from "../semantic-review.js";
 import { MAX_PLAN_REVISIONS, PLAN_RECORD_UNBOUND, PLAN_REVIEW_REFUSED } from "../reviewed-plan.js";
 import type { PlanModel, PlanReceipt } from "../types/plan-review.js";
 
@@ -79,12 +79,13 @@ function reply(action: Batch, raw: unknown, model_receipt?: unknown): ActionResu
 /** The scope review answered by the reviewing route, as the self-check leaves it (step() kept its receipt). */
 function scopeReviewed(): PipelineState {
   const state = gateState();
-  const { action } = reviewSemanticCoverage(state, undefined);
+  const { state: asked, action } = reviewSemanticCoverage(state, undefined);
   if (action?.kind !== "spawn_subagents") throw new Error("Expected the scope review");
   const clear = { status: "clear", citations: [] };
   const receipts = new Map([[action.invocations[0]!.invocation_id, judged]]);
   const result = reply(action, { scope_creep: clear, missing_edge_case: clear }) as Extract<ActionResult, { kind: "subagent_batch_result" }>;
-  return reviewSemanticCoverage(withReceipts(state, receipts, result), result, receipts).state;
+  // As step(): the ask is saved, then the reply's receipt joins the ledger before the reducer reads the reply.
+  return reviewSemanticCoverage(withReceipts(asked, receipts, result), result, receipts).state;
 }
 
 function batch(out: { action: NextAction }): Batch {
@@ -504,16 +505,19 @@ describe("routes of a planning run's model actions", () => {
  */
 type Receipt = (action: Batch, invocation: Batch["invocations"][number]) => unknown;
 
+/** The drafts of the tiny planning run's sections. */
+const DRAFTS: Record<string, string> = {
+  section_generate_requirements: "- FR-001: Keep the validated commit.",
+  section_generate_acceptance_criteria: "- AC-001: Verify the saved commit (FR-001).",
+  section_generate_testing: "Replay AC-001 against the same commit.",
+};
+
 function run(planning: typeof planning_request | undefined, receipt: Receipt, keepsDispatch = true,
   alter: (result: ActionResult, action: Batch) => ActionResult = result => result, init: object = {},
   patch: (state: PipelineState) => PipelineState = state => state, unsaved: (action: Batch) => boolean = () => false,
   observe: (state: PipelineState, saved: NextAction) => void = () => {}) {
   const canned = makeCannedDispatcher({ freeform_answer: "ok", graph_path: "/tmp/plan-review-run/graph" });
-  const drafts: Record<string, string> = {
-    section_generate_requirements: "- FR-001: Keep the validated commit.",
-    section_generate_acceptance_criteria: "- AC-001: Verify the saved commit (FR-001).",
-    section_generate_testing: "Replay AC-001 against the same commit.",
-  };
+  const drafts = DRAFTS;
   let state = patch(newPipelineState({ run_id, feature_description: "Add OAuth login to the web app", skip_preflight: true,
     request_size: "tiny", semantic_review: true, ...init, ...(planning ? { planning_request: planning } : {}) }));
   let result: ActionResult | undefined;
@@ -562,6 +566,113 @@ function answer(action: NextAction, canned: ReturnType<typeof makeCannedDispatch
 describe("a whole planning run", () => {
   const honest: Receipt = (_, invocation) => invocation.model_route && served(invocation.model_route);
   const allowed = new Set(["spawn_subagents", "ask_user", "write_file", "done", "failed"]);
+
+  it("asks a refused scope review once more under its own id and completes with the accepted retry", () => {
+    let refusedOnce = false;
+    // The reviewing route answers the first scope review with a reply that is not the review's JSON.
+    const once = (result: ActionResult, action: Batch): ActionResult => {
+      if (refusedOnce || !action.batch_id.startsWith("self_check_scope_coverage_") || result.kind !== "subagent_batch_result") return result;
+      refusedOnce = true;
+      return { ...result, responses: result.responses.map(response => ({ ...response, raw_text: "Unavailable" })) };
+    };
+    const { state, actions, last } = run(planning_request, honest, true, once);
+    expect(last).toMatchObject({ kind: "done", outcome: { status: "passed", reasons: [] } });
+    const scope = actions.flatMap(action => action.kind === "spawn_subagents" &&
+      action.batch_id.startsWith("self_check_scope_coverage_") ? [action.batch_id] : []);
+    expect(scope).toEqual([expect.stringMatching(/^self_check_scope_coverage_[a-f0-9]{64}$/), scope[0] + "_retry_1"]);
+    // Each attempt holds one ledger entry, under its own id: the review of the digest is read from the retry's.
+    expect(observedReceipts(state).filter(({ invocation_id }) => invocation_id.startsWith("self_check_scope_coverage_"))
+      .map(({ invocation_id }) => invocation_id)).toEqual(scope);
+    expect(state.semantic_review).toMatchObject({ attempt: 1, axes: { scope_creep: { status: "clear" } } });
+    expect(clearScopeReview(state)).toMatchObject({ digest: state.semantic_review!.digest, reviewer: judged });
+    const define = readDefineHandoff(state, last);
+    if (!("handoff" in define)) throw new Error("Expected the Define");
+    expect(readReviewedPlanReply(state, define.handoff, "delivery")).toMatchObject({
+      define_review: { input_sha256: state.semantic_review!.digest, reviewer },
+    });
+  });
+
+  const isScopeId = (id: string) => id.startsWith("self_check_scope_coverage_");
+  /** The run's loop from a saved checkpoint, `state` (its saved action `dispatched` answered by `result`), until `stop`. */
+  const canned = makeCannedDispatcher({ freeform_answer: "ok", graph_path: "/tmp/plan-review-run/graph" });
+  /** The canned host's answer to `action`, each reply with the receipt `receipt` gives it. */
+  const replyTo = (action: NextAction, receipt: Receipt): ActionResult | undefined => {
+    const result = answer(action, canned, DRAFTS);
+    if (result?.kind !== "subagent_batch_result" || action.kind !== "spawn_subagents") return result;
+    return { ...result, responses: result.responses.map(r => ({ ...r,
+      model_receipt: receipt(action, action.invocations.find(item => item.invocation_id === r.invocation_id)!) })) };
+  };
+  function resume(state: PipelineState, receipt: Receipt, stop: (action: NextAction) => boolean = () => false,
+    dispatched: NextAction | null = null, result?: ActionResult) {
+    const actions: NextAction[] = [];
+    for (let i = 0; i < 100; i++) {
+      const out = step({ state, result, dispatched });
+      state = out.state;
+      actions.push(out.action);
+      if (out.action.kind === "done" || out.action.kind === "failed" || stop(out.action)) return { state, actions, last: out.action };
+      dispatched = out.action;
+      result = replyTo(out.action, receipt);
+    }
+    throw new Error("The run did not finish");
+  }
+  /** A planning run up to its scope review's first ask: the checkpoint step() saved, and that ask. */
+  const toScopeReview = () => {
+    const at = resume(newPipelineState({ run_id, feature_description: "Add OAuth login to the web app", skip_preflight: true,
+      request_size: "tiny", semantic_review: true, planning_request }), honest,
+      action => action.kind === "spawn_subagents" && isScopeId(action.batch_id));
+    return { state: at.state, ask: batch({ action: at.last }) };
+  };
+  /** The run's scope review ids, as the ledger holds them. */
+  const scopeLedger = (state: PipelineState) => observedReceipts(state).flatMap(({ invocation_id }) =>
+    isScopeId(invocation_id) ? [invocation_id] : []);
+
+  it("completes a run whose content comes back to a digest already reviewed, each review under its own id", () => {
+    const { state: atA, ask: askA } = toScopeReview();
+    const firstId = askA.batch_id;
+    expect(firstId).toMatch(/^self_check_scope_coverage_[a-f0-9]{64}$/);
+    // A's review answered by the reviewing route; the run goes on to the judges of the self-check.
+    const judges = (action: NextAction) => action.kind === "spawn_subagents" && !isScopeId(action.batch_id);
+    const reviewedA = resume(atA, honest, judges, askA, replyTo(askA, honest));
+    expect(scopeLedger(reviewedA.state)).toEqual([firstId]);
+    // The testing section is rewritten (B), then restored (A); the self-check is stepped again each time.
+    const testing = (state: PipelineState, content: string): PipelineState => ({ ...state,
+      sections: state.sections.map(section => section.section_type === "testing" ? { ...section, content } : section) });
+    const original = reviewedA.state.sections.find(section => section.section_type === "testing")!.content!;
+    const atB = resume(testing(reviewedA.state, original + "\nReplay it twice."), honest, judges);
+    const idB = scopeLedger(atB.state).at(-1)!;
+    expect(idB).not.toContain(firstId.slice("self_check_scope_coverage_".length));
+    // Back at A, its review is asked again; the reviewing route answers it in another session.
+    const again: Receipt = (action, invocation) => isScopeId(action.batch_id)
+      ? served(reviewer, "session-review-again") : honest(action, invocation);
+    const done = resume(testing(atB.state, original), again);
+    expect(done.last).toMatchObject({ kind: "done", outcome: { status: "passed", reasons: [] } });
+    expect(scopeLedger(done.state)).toEqual([firstId, idB, firstId + "_retry_1"]);
+    expect(done.state.semantic_review).toMatchObject({ attempt: 1, axes: { scope_creep: { status: "clear" } } });
+    expect(clearScopeReview(done.state)).toMatchObject({ reviewer: served(reviewer, "session-review-again") });
+  });
+
+  it("recovers a run blocked by a scope review an earlier version refused, and completes with the review asked again", () => {
+    const { state: atScope, ask } = toScopeReview();
+    // That version, after refusing the reviewer's reply to attempt 0, kept its receipt and the digest alone.
+    const blocked: PipelineState = { ...atScope, semantic_review: { digest: semanticReviewDigest(atScope) },
+      model_receipts: [...observedReceipts(atScope), { invocation_id: ask.batch_id, ...judged }] };
+    expect(clearScopeReview(blocked)).toBeUndefined();
+    const recovery: Receipt = (action, invocation) => isScopeId(action.batch_id)
+      ? served(reviewer, "session-review-recovery") : honest(action, invocation);
+    const { state, actions, last } = resume(blocked, recovery);
+    expect(last).toMatchObject({ kind: "done", outcome: { status: "passed", reasons: [] } });
+    // Asked once more, under an id the ledger did not hold; attempt 0 is never asked again.
+    expect(actions.flatMap(action => action.kind === "spawn_subagents" && isScopeId(action.batch_id) ? [action.batch_id] : []))
+      .toEqual([ask.batch_id + "_retry_1"]);
+    expect(scopeLedger(state)).toEqual([ask.batch_id, ask.batch_id + "_retry_1"]);
+    expect(clearScopeReview(state)).toMatchObject({ digest: blocked.semantic_review!.digest,
+      reviewer: served(reviewer, "session-review-recovery") });
+    const define = readDefineHandoff(state, last);
+    if (!("handoff" in define)) throw new Error("Expected the Define");
+    expect(readReviewedPlanReply(state, define.handoff, "delivery")).toMatchObject({
+      define_review: { input_sha256: blocked.semantic_review!.digest, reviewer },
+    });
+  });
 
   it("routes every model action, drafts and reviews the plan, and completes with it", () => {
     const { state, actions, last } = run(planning_request, honest);

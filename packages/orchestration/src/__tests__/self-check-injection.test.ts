@@ -21,6 +21,8 @@ describe("VerificationPlanSnapshot positional invariant", () => {
       ],
     });
     expect(ok.success).toBe(true);
+    // A snapshot written before the budget gate reads as not sampled.
+    expect(ok.success && ok.data.sampled).toBe(false);
 
     const tooFewJudges = VerificationPlanSnapshotSchema.safeParse({
       batch_id: "b",
@@ -28,6 +30,12 @@ describe("VerificationPlanSnapshot positional invariant", () => {
       judges: [{ kind: "genius", name: "fermi" }],
     });
     expect(tooFewJudges.success).toBe(false);
+    // The refusal names the invariant and the field it holds on.
+    expect(tooFewJudges.error?.issues).toEqual([expect.objectContaining({
+      path: ["judges"],
+      message: "VerificationPlanSnapshot: claim_ids and judges must have the same length " +
+        "(positional invariant — see self-check.ts:parseVerdictsFromSnapshot).",
+    })]);
 
     const tooManyJudges = VerificationPlanSnapshotSchema.safeParse({
       batch_id: "b",

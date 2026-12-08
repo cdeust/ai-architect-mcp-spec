@@ -90,15 +90,21 @@ it("dispatches and requires semantic evidence before a self-check can pass", () 
   expect(first.state.pending_completion).toBeNull();
   const batch = first.action;
   if (batch.kind !== "spawn_subagents") throw new Error("Expected a semantic review");
-  const rejected = step({
-    state: first.state, result: {
-      kind: "subagent_batch_result", batch_id: batch.batch_id, responses: [{
-        invocation_id: batch.invocations[0]!.invocation_id, raw_text: "Unavailable",
-      }],
-    },
+  const unavailable = (asked: typeof batch) => ({
+    kind: "subagent_batch_result" as const, batch_id: asked.batch_id, responses: [{
+      invocation_id: asked.invocations[0]!.invocation_id, raw_text: "Unavailable",
+    }],
   });
+  // A refused reply is asked once more, under its own id, before the self-check goes on.
+  const retry = step({ state: first.state, result: unavailable(batch) });
+  expect(retry.action).toMatchObject({ kind: "spawn_subagents", batch_id: batch.batch_id + "_retry_1" });
+  expect(retry.state.pending_completion).toBeNull();
+  if (retry.action.kind !== "spawn_subagents") throw new Error("Expected the retry");
+  const rejected = step({ state: retry.state, result: unavailable(retry.action) });
   expect(rejected.state.pending_completion?.outcome).toMatchObject({
     status: "needs_attention",
-    reasons: expect.arrayContaining(["semantic_review: current, complete scope and edge-case evidence is required"]),
+    reasons: expect.arrayContaining([
+      "semantic_review: reply_refused (reply_unreadable): the reviewer's last reply was refused, and this content is not reviewed again in this run",
+    ]),
   });
 });
