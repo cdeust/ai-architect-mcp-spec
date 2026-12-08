@@ -190,7 +190,10 @@ function projectDefineState(state: PipelineState): Projection {
   // of the Markdown-only generator reads without them.
   const ticketRefusal = jiraTicketsRefusal(state);
   if (ticketRefusal) return refusal("define_not_ready", ticketRefusal);
-  const semanticFinding = semanticReviewFindings(state)[0];
-  if (semanticFinding) return refusal("define_not_ready", semanticFinding.message);
+  // Every finding of the review is named: each is one bounded message (semantic-review.ts), at most twelve.
+  const semanticFindings = semanticReviewFindings(state);
+  if (semanticFindings.length > 0) {
+    return refusal("define_not_ready", semanticFindings.map(({ message }) => message).join("\n"));
+  }
   return { handoff: parsed.data };
 }

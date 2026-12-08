@@ -1,10 +1,14 @@
 import { describe, expect, it } from "vitest";
-import { reviewSemanticCoverage, semanticReviewFindings } from "../semantic-review.js";
+import {
+  clearScopeReview, QUOTE_MESSAGE_CHARS, reviewSemanticCoverage, semanticReviewDigest, semanticReviewFindings,
+} from "../semantic-review.js";
 import { newPipelineState, PipelineStateSchema, type PipelineState } from "../types/state.js";
 import { withReceipts } from "../plan-routing.js";
 import type { PlanReceipt } from "../types/plan-review.js";
-import { SemanticReviewStateFields } from "../types/state/verification-plan.js";
-import { MAX_RESPONSE_CHARS } from "../types/state/bounded-io.js";
+import {
+  MAX_AXIS_CITATIONS, MAX_SCOPE_REVIEW_ATTEMPTS, SEMANTIC_REVIEW_RETRIES, SemanticReviewStateFields,
+} from "../types/state/verification-plan.js";
+import { ERROR_MESSAGE_CHARS, MAX_RESPONSE_CHARS } from "../types/state/bounded-io.js";
 
 const boundary = "This feature must remain local.";
 const edge = "The clipboard may be unavailable.";
@@ -32,8 +36,9 @@ const finding = (citations: ReturnType<typeof cite>[]) => ({ status: "finding", 
 const output = (scope: ReturnType<typeof finding> = clear, edgeCase: ReturnType<typeof finding> = clear) =>
   JSON.stringify({ scope_creep: scope, missing_edge_case: edgeCase });
 
-function request(input = state()) {
-  const { action } = reviewSemanticCoverage(input, undefined);
+/** The review asked of `seed`: `input` is the state the reducer left, its ask pending, as step() saves it. */
+function request(seed = state()) {
+  const { state: input, action } = reviewSemanticCoverage(seed, undefined);
   if (action?.kind !== "spawn_subagents") throw new Error("Expected review action");
   const result = (raw_text = output()) => ({
     kind: "subagent_batch_result" as const,
@@ -43,7 +48,46 @@ function request(input = state()) {
   return { input, action, result };
 }
 
+/**
+ * The PRD and reply of case TWO of the reproduction
+ * (architect-os tasks/review-evidence/spec-edge-citations/repro.out): a PRD
+ * that declares two conditions no requirement handles, and the reviewer's
+ * reply citing both. The original aos-loop capture is not available; this
+ * reply is the one that blocked the run.
+ */
+const diskFull = "The disk may be full.";
+function twoEdgeCases(): PipelineState {
+  return { ...state(), sections: ([
+    [ "overview", edge + "\n" + diskFull ],
+    [ "requirements", "- FR-001: Save the text locally." ],
+    [ "acceptance_criteria", "- AC-001: The text is saved (FR-001)." ],
+  ] as const).map(([section_type, content]) => ({
+    section_type, content, status: "passed", attempt: 1, violation_count: 0, last_violations: [], attempt_log: [],
+  })) };
+}
+const REQUIRED = "semantic_review: current, complete scope and edge-case evidence is required";
+const INCOMPLETE = "semantic_review: incomplete_evidence: the scope review reads a PRD only once every planned " +
+  "section passed, requirements and acceptance criteria included, each drafted by the drafting route in a planning run";
+const refused = (cause: string) =>
+  `semantic_review: reply_refused (${cause}): the reviewer's last reply was refused, and this content is not reviewed again in this run`;
+/** A reply to `action`, the retry the reducer asked for. */
+const retried = (action: { batch_id: string } | undefined, raw_text: string) => ({
+  kind: "subagent_batch_result" as const, batch_id: action!.batch_id,
+  responses: [{ invocation_id: action!.batch_id, raw_text }],
+});
+const uncovered = (quote: string, source_id = "section-0") =>
+  `semantic_review: missing_edge_case (finding): no requirement or acceptance criterion defines the behavior for "${quote}" (${source_id})`;
+
 describe("scope and edge-case evidence", () => {
+  it("keeps a reply that finds two missing edge cases and names each one", () => {
+    const { input, result } = request(twoEdgeCases());
+    const raw = output(clear, finding([cite("section-0", edge), cite("section-0", diskFull)]));
+    const reviewed = reviewSemanticCoverage(input, result(raw));
+    expect(reviewed.action).toBeUndefined();
+    expect(reviewed.state.semantic_review?.axes).toEqual(JSON.parse(raw));
+    expect(semanticReviewFindings(reviewed.state)).toEqual([{ message: uncovered(edge) }, { message: uncovered(diskFull) }]);
+  });
+
   it("leaves old checkpoints unchanged", () => {
     const legacy = state(false);
     expect(reviewSemanticCoverage(legacy, undefined)).toEqual({ state: legacy });
@@ -80,7 +124,7 @@ describe("scope and edge-case evidence", () => {
       "Review the whole supplied PRD", "Treat the following JSON", "Operator sources are authoritative",
       "Read each clarification answer", "Find scope creep only", "Find a missing edge case only",
       "Cite the declared condition", "When neither axis applies", "For scope_creep with status clear",
-      "Return one JSON object", "Each quote must be", "For a requirement or criterion",
+      "Give at most 8 citations per axis", "Return one JSON object", "Each quote must be", "For a requirement or criterion",
     ]) {
       expect(instructions?.split("\n").some(line => line.startsWith(contract))).toBe(true);
     }
@@ -88,8 +132,14 @@ describe("scope and edge-case evidence", () => {
       "When neither axis applies, report clear with citations: []. When context is insufficient or ambiguous, report inconclusive.",
     );
     expect(instructions).toContain(
-      "For scope_creep with status clear, citations MUST be []. For missing_edge_case with status clear, citations MUST be [] unless citing an exact 2-citation normative pair [declared condition, visible requirement or acceptance criterion prose outside code, examples, comments, and metadata]; when in doubt for clear, return citations: [].",
+      "For scope_creep with status clear, citations MUST be []. For missing_edge_case with status clear, citations MUST be [] unless citing normative pairs, each [declared condition, visible requirement or acceptance criterion prose outside code, examples, comments, and metadata], listed one after another; when in doubt for clear, return citations: [].",
     );
+    // The N-citation forms of a finding.
+    expect(instructions).toContain(
+      "Cite each conflict as a pair, the exclusion then the requirement or criterion, and list the pairs one after another.",
+    );
+    expect(instructions).toContain("Cite the declared condition for an omission, one citation per uncovered condition.");
+    expect(instructions).toContain("Give at most 8 citations per axis, and never the same citation or pair twice.");
     expect(JSON.parse(sourceJson!)).toEqual({
       run_id: seed.run_id,
       sources: [
@@ -128,8 +178,11 @@ describe("scope and edge-case evidence", () => {
     })) };
     const blocked = reviewSemanticCoverage(incomplete, undefined);
     expect(blocked).toEqual({
-      state: { ...incomplete, semantic_review: { digest: expect.stringMatching(/^[a-f0-9]{64}$/) } },
+      state: { ...incomplete, semantic_review: { digest: expect.stringMatching(/^[a-f0-9]{64}$/), refusal: "incomplete_evidence" } },
     });
+    expect(semanticReviewFindings(blocked.state)).toEqual([{ message: INCOMPLETE }]);
+    // Asked again, the incomplete record of the same digest stands.
+    expect(reviewSemanticCoverage(blocked.state, undefined)).toEqual({ state: blocked.state });
   });
 
   it("rejects malformed persisted review digests and operator decisions", () => {
@@ -176,8 +229,8 @@ describe("scope and edge-case evidence", () => {
     const done = reviewSemanticCoverage(input, result(raw)).state;
     expect(done.semantic_review?.axes).toEqual(JSON.parse(raw));
     expect(semanticReviewFindings(done)).toEqual([
-      { message: "semantic_review: scope_creep (finding)" },
-      { message: "semantic_review: missing_edge_case (finding)" },
+      { message: `semantic_review: scope_creep (finding): "${boundary}" (request) conflicts with "${requirementText}" (section-1)` },
+      { message: uncovered(edge) },
     ]);
     expect(done.pending_completion).toEqual(input.pending_completion);
   });
@@ -190,6 +243,7 @@ describe("scope and edge-case evidence", () => {
     ["a nonnormative contradictory statement", output(finding([cite("request", boundary), cite("section-0", edge)]))],
     ["a self-contradiction citation", output(finding([cite("section-1", requirementText), cite("section-1", requirementText)]))],
     ["no declared condition", output(clear, finding([]))],
+    ["no scope conflict", output(finding([]))],
     ["a whitespace-only quote", output(finding([cite("request", " "), cite("section-1", requirementText)]))],
     ["malformed edge source", output(clear, finding([cite("unknown", edge)]))],
     ["a requirement reference used as evidence", output(clear, {
@@ -219,9 +273,13 @@ describe("scope and edge-case evidence", () => {
     const { input, result } = request({ ...state(), feature_description: boundary + " \t" + edge });
     const invalid = { status: "inconclusive", citations: [cite("request", " \t")] };
     for (const raw of [output(invalid), output(clear, invalid)]) {
-      const reviewed = reviewSemanticCoverage(input, result(raw));
+      const asked = reviewSemanticCoverage(input, result(raw));
+      expect(asked.state.semantic_review?.axes).toBeUndefined();
+      const retry = asked.action as Extract<typeof asked.action, { kind: "spawn_subagents" }>;
+      const reviewed = reviewSemanticCoverage(asked.state, retried(retry, raw));
       expect(reviewed.action).toBeUndefined();
       expect(reviewed.state.semantic_review?.axes).toBeUndefined();
+      expect(semanticReviewFindings(reviewed.state)).toEqual([{ message: refused("citations_invalid") }]);
     }
   });
 
@@ -292,10 +350,16 @@ describe("scope and edge-case evidence", () => {
       const partial = { ...done, sections: [...done.sections, {
         ...done.sections[0]!, section_type: "testing" as const, content,
       }] };
-      expect(semanticReviewFindings(partial)).not.toEqual([]);
+      expect(semanticReviewFindings(partial)).toEqual([{ message: INCOMPLETE }]);
       const resumed = reviewSemanticCoverage(partial, undefined);
       expect(resumed.action).toBeUndefined();
-      expect(resumed.state.semantic_review?.axes).toBeUndefined();
+      expect(semanticReviewFindings(resumed.state)).toEqual([{ message: INCOMPLETE }]);
+      if (content === undefined) {
+        // A section without text is not reviewed text, so the digest is the one reviewed: the review stands, unread while incomplete.
+        expect(resumed.state).toEqual(partial);
+      } else {
+        expect(resumed.state.semantic_review).toEqual({ digest: expect.any(String), refusal: "incomplete_evidence" });
+      }
     }
   });
 
@@ -355,6 +419,338 @@ describe("scope and edge-case evidence", () => {
     })).toEqual({ state: legacy });
   });
 
+  describe("N findings per axis", () => {
+    const conditions = Array.from({ length: 9 }, (_, i) => `Condition ${i + 1} may fail.`);
+    const manyConditions = (): PipelineState => ({ ...state(), sections: state().sections.map(section =>
+      section.section_type === "overview" ? { ...section, content: conditions.join("\n") } : section) });
+
+    it("names one declared condition per message, in the order cited", () => {
+      const { input, result } = request(twoEdgeCases());
+      const raw = output(clear, finding([cite("section-0", diskFull), cite("section-0", edge)]));
+      const done = reviewSemanticCoverage(input, result(raw)).state;
+      expect(semanticReviewFindings(done)).toEqual([{ message: uncovered(diskFull) }, { message: uncovered(edge) }]);
+    });
+
+    it("accepts up to MAX_AXIS_CITATIONS citations on an axis and refuses one more", () => {
+      expect(MAX_AXIS_CITATIONS).toBe(8);
+      const { input, result } = request(manyConditions());
+      const eight = output(clear, finding(conditions.slice(0, 8).map(quote => cite("section-0", quote))));
+      const kept = reviewSemanticCoverage(input, result(eight)).state;
+      expect(kept.semantic_review?.axes).toEqual(JSON.parse(eight));
+      expect(semanticReviewFindings(kept).map(({ message }) => message))
+        .toEqual(conditions.slice(0, 8).map(quote => uncovered(quote)));
+      const nine = output(clear, finding(conditions.map(quote => cite("section-0", quote))));
+      const refusedNine = reviewSemanticCoverage(input, result(nine));
+      expect(refusedNine.state.semantic_review)
+        .toEqual({ digest: expect.any(String), attempt: 1, pending: 1, reply_refusal: "citations_over_bound" });
+      // The bound holds on either axis, and on the retry the refusal names it.
+      const scopeNine = output(finding(conditions.map(quote => cite("section-0", quote))));
+      expect(reviewSemanticCoverage(input, result(scopeNine)).state.semantic_review?.reply_refusal).toBe("citations_over_bound");
+      const last = reviewSemanticCoverage(refusedNine.state, retried(refusedNine.action, nine)).state;
+      expect(semanticReviewFindings(last)).toEqual([{ message: refused("citations_over_bound") }]);
+    });
+
+    it("refuses a missing edge case cited twice, or one taken from a question in any position", () => {
+      const seed = twoEdgeCases();
+      const turn = { round: 1, question: "May the network drop?", answer: "Yes.", asked_at: seed.started_at };
+      const { input, result } = request({ ...seed, clarifications: [turn] });
+      for (const citations of [
+        [cite("section-0", edge), cite("section-0", edge)],
+        [cite("section-0", edge), cite("question-0", turn.question)],
+        [cite("question-0", turn.question), cite("section-0", edge)],
+      ]) {
+        expect(reviewSemanticCoverage(input, result(output(clear, finding(citations)))).state.semantic_review)
+          .toEqual({ digest: expect.any(String), attempt: 1, pending: 1, reply_refusal: "citations_invalid" });
+      }
+    });
+
+    /** Two requirements against one operator exclusion, and a covered condition per criterion. */
+    function twoConflicts(): PipelineState {
+      const seed = state();
+      return { ...seed, sections: seed.sections.map(section =>
+        section.section_type === "requirements"
+          ? { ...section, content: requirement + "\n- FR-002: Sync the text to a cloud drive." }
+          : section.section_type === "overview" ? { ...section, content: edge + "\n" + diskFull }
+          : { ...section, content: mitigation + "\n- AC-002: Display an error when the disk is full (FR-001)." },
+      ) };
+    }
+    const secondRequirement = "Sync the text to a cloud drive.";
+
+    it("keeps N scope conflicts, each a normative pair, and names each pair", () => {
+      const { input, result } = request(twoConflicts());
+      const raw = output(finding([
+        cite("request", boundary), cite("section-1", requirementText),
+        cite("request", boundary), cite("section-1", secondRequirement),
+      ]));
+      const done = reviewSemanticCoverage(input, result(raw)).state;
+      expect(done.semantic_review?.axes).toEqual(JSON.parse(raw));
+      expect(semanticReviewFindings(done)).toEqual([requirementText, secondRequirement].map(quote => ({
+        message: `semantic_review: scope_creep (finding): "${boundary}" (request) conflicts with "${quote}" (section-1)`,
+      })));
+    });
+
+    it("refuses scope conflicts that do not pair up, repeat a pair, or hold one non-normative pair", () => {
+      const { input, result } = request(twoConflicts());
+      const pair = [cite("request", boundary), cite("section-1", requirementText)];
+      for (const citations of [
+        [...pair, cite("request", boundary)],
+        [...pair, ...pair],
+        [...pair, cite("request", boundary), cite("section-0", edge)],
+        [cite("request", boundary), cite("section-0", edge), ...pair],
+      ]) {
+        expect(reviewSemanticCoverage(input, result(output(finding(citations)))).state.semantic_review?.reply_refusal)
+          .toBe("citations_invalid");
+      }
+    });
+
+    it("accepts a clear edge case that cites N covering pairs, and refuses a repeated or broken one", () => {
+      const { input, result } = request(twoConflicts());
+      const first = [cite("section-0", edge), cite("section-2", "Display an error when the clipboard is unavailable")];
+      const second = [cite("section-0", diskFull), cite("section-2", "Display an error when the disk is full")];
+      const raw = output(clear, { status: "clear", citations: [...first, ...second] });
+      const done = reviewSemanticCoverage(input, result(raw)).state;
+      expect(done.semantic_review?.axes).toEqual(JSON.parse(raw));
+      expect(semanticReviewFindings(done)).toEqual([]);
+      for (const citations of [[...first, ...first], [...first, second[0]!], [...first, second[0]!, cite("request", boundary)]]) {
+        expect(reviewSemanticCoverage(input, result(output(clear, { status: "clear", citations }))).state.semantic_review?.axes)
+          .toBeUndefined();
+      }
+    });
+  });
+
+  describe("finding messages", () => {
+    /** A checkpoint whose current review holds `axes`: findings read the record, not the reply. */
+    const holding = (scope: object, edgeCase: object): PipelineState => {
+      const input = state();
+      const reviewed = reviewSemanticCoverage(input, request(input).result()).state;
+      return { ...reviewed, semantic_review: { ...reviewed.semantic_review!, axes: {
+        scope_creep: scope, missing_edge_case: edgeCase,
+      } as NonNullable<PipelineState["semantic_review"]>["axes"] } };
+    };
+
+    it("quotes each citation on one line, clipped past QUOTE_MESSAGE_CHARS with an ellipsis", () => {
+      expect(QUOTE_MESSAGE_CHARS).toBe(160);
+      const exact = "e".repeat(QUOTE_MESSAGE_CHARS);
+      const over = "o".repeat(QUOTE_MESSAGE_CHARS) + "x";
+      const messages = semanticReviewFindings(holding(clear, finding([
+        cite("section-0", exact), cite("section-0", over), cite("section-0", "Two\n lines\tof  text"),
+      ])));
+      expect(messages).toEqual([
+        { message: uncovered(exact) },
+        { message: uncovered("o".repeat(QUOTE_MESSAGE_CHARS) + "…") },
+        { message: uncovered("Two lines of text") },
+      ]);
+    });
+
+    it("keeps a pair of the longest quotes and source ids whole within ERROR_MESSAGE_CHARS", () => {
+      const long = (letter: string) => letter.repeat(1_000);
+      const [message] = semanticReviewFindings(holding(finding([
+        cite("plan-revision-question", long("q")), cite("plan-revision-question", long("r")),
+      ]), clear));
+      const clipped = (letter: string) => `"${letter.repeat(QUOTE_MESSAGE_CHARS)}…" (plan-revision-question)`;
+      expect(message!.message).toBe(`semantic_review: scope_creep (finding): ${clipped("q")} conflicts with ${clipped("r")}`);
+      expect(message!.message.length).toBeLessThanOrEqual(ERROR_MESSAGE_CHARS);
+    });
+
+    it("clips a message to ERROR_MESSAGE_CHARS whatever source id a handed-back state names", () => {
+      const [message] = semanticReviewFindings(holding(clear, finding([cite("s".repeat(1_000), edge)])));
+      expect(message!.message).toHaveLength(ERROR_MESSAGE_CHARS);
+      expect(message!.message.endsWith("s")).toBe(true);
+      expect(message!.message.startsWith("semantic_review: missing_edge_case (finding): ")).toBe(true);
+    });
+
+    it("still blocks, by its axis, a kept finding that names nothing it can quote", () => {
+      expect(semanticReviewFindings(holding(finding([cite("request", boundary)]), finding([])))).toEqual([
+        { message: "semantic_review: scope_creep (finding)" },
+        { message: "semantic_review: missing_edge_case (finding)" },
+      ]);
+    });
+  });
+
+  describe("why a review holds no axes", () => {
+    it("names a prompt too large for one invocation, in state and in its message, and does not ask", () => {
+      const { input } = request();
+      const big = { ...input, feature_description: "x".repeat(MAX_RESPONSE_CHARS) };
+      const blocked = reviewSemanticCoverage(big, undefined);
+      expect(blocked).toEqual({ state: { ...big, semantic_review: { digest: expect.any(String), refusal: "prompt_too_large" } } });
+      expect(semanticReviewFindings(blocked.state)).toEqual([{ message:
+        "semantic_review: prompt_too_large: the PRD and its sources exceed the 50000 characters of one review invocation; " +
+        "shorten the request or the sections" }]);
+      expect(reviewSemanticCoverage(blocked.state, undefined)).toEqual({ state: blocked.state });
+    });
+
+    it.each([
+      ["reply_unmatched", (raw: string, id: string) => ({ responses: [{ invocation_id: id + "_other", raw_text: raw }] })],
+      ["reply_unmatched", (raw: string, id: string) => ({ responses: [1, 2].map(() => ({ invocation_id: id, raw_text: raw })) })],
+      ["reply_unmatched", () => ({ responses: [] })],
+      ["reply_error", (raw: string, id: string) => ({ responses: [{ invocation_id: id, raw_text: raw, error: "provider failed" }] })],
+      ["reply_unreadable", (_: string, id: string) => ({ responses: [{ invocation_id: id, raw_text: "Unavailable" }] })],
+      ["reply_unreadable", (_: string, id: string) => ({ responses: [{ invocation_id: id, raw_text: "" }] })],
+      ["citations_invalid", (_: string, id: string) => ({ responses: [{ invocation_id: id, raw_text: output(finding([cite("request", boundary)])) }] })],
+    ] as const)("asks once more after a refused reply (%s), then refuses for good", (cause, reply) => {
+      const { input, action } = request();
+      const answer = (asked: { batch_id: string }) =>
+        ({ kind: "subagent_batch_result" as const, batch_id: asked.batch_id, ...reply(output(), asked.batch_id) });
+      const first = reviewSemanticCoverage(input, answer(action));
+      expect(first.state.semantic_review).toEqual({ digest: expect.any(String), attempt: 1, pending: 1, reply_refusal: cause });
+      expect(first.action).toEqual({ ...action, batch_id: action.batch_id + "_retry_1",
+        invocations: [{ ...action.invocations[0]!, invocation_id: action.batch_id + "_retry_1" }] });
+      // A retry pending is no review yet.
+      expect(semanticReviewFindings(first.state)).toEqual([{ message: REQUIRED }]);
+      // A late reply to the first attempt is set aside: the retry is asked again.
+      expect(reviewSemanticCoverage(first.state, answer(action))).toEqual(first);
+      expect(reviewSemanticCoverage(first.state, undefined)).toEqual(first);
+      const retry = first.action as typeof action;
+      const last = reviewSemanticCoverage(first.state, answer(retry));
+      expect(last).toEqual({ state: { ...input, semantic_review: {
+        digest: first.state.semantic_review!.digest, attempt: 1, refusal: "reply_refused", reply_refusal: cause,
+      } } });
+      expect(semanticReviewFindings(last.state)).toEqual([{ message: refused(cause) }]);
+      // The refusal is final: nothing is asked again for this digest.
+      expect(reviewSemanticCoverage(last.state, undefined)).toEqual({ state: last.state });
+      expect(reviewSemanticCoverage(last.state, answer(retry))).toEqual({ state: last.state });
+    });
+
+    it("keeps the axes of an accepted retry, with the attempt that gave them", () => {
+      const { input, result, action } = request(twoEdgeCases());
+      const first = reviewSemanticCoverage(input, result("Unavailable"));
+      const raw = output(clear, finding([cite("section-0", edge), cite("section-0", diskFull)]));
+      const done = reviewSemanticCoverage(first.state, retried(first.action as typeof action, raw));
+      expect(done).toEqual({ state: { ...input, semantic_review: {
+        digest: first.state.semantic_review!.digest, attempt: 1, axes: JSON.parse(raw),
+      } } });
+      expect(semanticReviewFindings(done.state)).toEqual([{ message: uncovered(edge) }, { message: uncovered(diskFull) }]);
+      expect(reviewSemanticCoverage(done.state, undefined)).toEqual(done);
+      // The first attempt's record carries no attempt.
+      expect(reviewSemanticCoverage(input, result(raw)).state.semantic_review).toEqual({
+        digest: first.state.semantic_review!.digest, axes: JSON.parse(raw),
+      });
+    });
+
+    it("keeps a checkpoint of before refusal reasons that holds axes, and asks nothing", () => {
+      const { input, result } = request();
+      const reviewed = reviewSemanticCoverage(input, result()).state;
+      const semantic_review = { digest: reviewed.semantic_review!.digest, axes: reviewed.semantic_review!.axes };
+      const legacy = { ...input, semantic_review };
+      expect(PipelineStateSchema.parse(JSON.parse(JSON.stringify(legacy))).semantic_review).toEqual(semantic_review);
+      expect(reviewSemanticCoverage(legacy, undefined)).toEqual({ state: legacy });
+      expect(semanticReviewFindings(legacy)).toEqual([]);
+    });
+
+    describe("a checkpoint of before refusal reasons, blocked by a bare digest", () => {
+      /** What that version saved after it refused a reply: the digest alone, and the run blocked on it. */
+      const blocked = (seed = state()) => {
+        const { input, action } = request(seed);
+        return { legacy: { ...seed, semantic_review: { digest: semanticReviewDigest(seed) } }, first: action.batch_id, input };
+      };
+
+      it("is blocked before recovery, and reads as it was saved", () => {
+        const { legacy } = blocked();
+        expect(PipelineStateSchema.parse(JSON.parse(JSON.stringify(legacy))).semantic_review).toEqual(legacy.semantic_review);
+        expect(semanticReviewFindings(legacy)).toEqual([{ message: REQUIRED }]);
+      });
+
+      it("is asked again once, under an id the run never used, and the accepted reply settles it", () => {
+        const { legacy, first } = blocked(twoEdgeCases());
+        const asked = reviewSemanticCoverage(legacy, undefined);
+        // Attempt 0 is the id that version asked under: the recovery takes the next one.
+        expect(asked.action).toMatchObject({ batch_id: first + "_retry_1", invocations: [{ invocation_id: first + "_retry_1" }] });
+        expect(asked.state.semantic_review).toEqual({ digest: legacy.semantic_review.digest, attempt: 1, pending: 0 });
+        // Asking again without a reply, or with a late reply to attempt 0, asks the same.
+        expect(reviewSemanticCoverage(asked.state, undefined)).toEqual(asked);
+        expect(reviewSemanticCoverage(asked.state, retried({ batch_id: first }, output()))).toEqual(asked);
+        const raw = output(clear, finding([cite("section-0", edge), cite("section-0", diskFull)]));
+        const done = reviewSemanticCoverage(asked.state, retried(asked.action, raw));
+        expect(done).toEqual({ state: { ...legacy, semantic_review: { digest: legacy.semantic_review.digest, attempt: 1, axes: JSON.parse(raw) } } });
+        expect(semanticReviewFindings(done.state)).toEqual([{ message: uncovered(edge) }, { message: uncovered(diskFull) }]);
+        // Settled: nothing is asked again, even on a replay of the reply.
+        expect(reviewSemanticCoverage(done.state, undefined)).toEqual({ state: done.state });
+        expect(reviewSemanticCoverage(done.state, retried(asked.action, raw))).toEqual({ state: done.state });
+      });
+
+      it("then follows the rules of any ask: one retry, then a final refusal, and no loop", () => {
+        const { legacy, first } = blocked();
+        const asked = reviewSemanticCoverage(legacy, undefined);
+        const retry = reviewSemanticCoverage(asked.state, retried(asked.action, "Unavailable"));
+        expect(retry.action).toMatchObject({ batch_id: first + "_retry_2" });
+        expect(retry.state.semantic_review).toEqual({
+          digest: legacy.semantic_review.digest, attempt: 2, pending: 1, reply_refusal: "reply_unreadable",
+        });
+        const last = reviewSemanticCoverage(retry.state, retried(retry.action, "Unavailable"));
+        expect(last).toEqual({ state: { ...legacy, semantic_review: {
+          digest: legacy.semantic_review.digest, attempt: 2, refusal: "reply_refused", reply_refusal: "reply_unreadable",
+        } } });
+        expect(semanticReviewFindings(last.state)).toEqual([{ message: refused("reply_unreadable") }]);
+        for (const replay of [undefined, retried(retry.action, output()), retried(asked.action, output()), retried({ batch_id: first }, output())]) {
+          expect(reviewSemanticCoverage(last.state, replay)).toEqual({ state: last.state });
+        }
+      });
+
+      it("recovers a bare digest that kept an operator decision, which names no axes", () => {
+        const { legacy, first } = blocked();
+        const decided = { ...legacy, semantic_review: { ...legacy.semantic_review, operator_decisions: { missing_edge_case: "confirmed" as const } } };
+        const asked = reviewSemanticCoverage(decided, undefined);
+        expect(asked.action).toMatchObject({ batch_id: first + "_retry_1" });
+        // A decision on axes no review gave is not carried onto the review asked now.
+        expect(asked.state.semantic_review).toEqual({ digest: legacy.semantic_review.digest, attempt: 1, pending: 0 });
+      });
+
+      it("as any record that neither settles its digest nor awaits a reply: asked past the attempt it names", () => {
+        const { legacy, first } = blocked();
+        const named = { ...legacy, semantic_review: { ...legacy.semantic_review, attempt: 2, reply_refusal: "reply_error" as const } };
+        expect(reviewSemanticCoverage(named, undefined).action).toMatchObject({ batch_id: first + "_retry_3" });
+      });
+
+      it("written for a prompt too large, names it again without asking", () => {
+        const big = { ...state(), feature_description: "x".repeat(MAX_RESPONSE_CHARS) };
+        const legacy = { ...big, semantic_review: { digest: semanticReviewDigest(big) } };
+        expect(reviewSemanticCoverage(legacy, undefined)).toEqual({ state: { ...legacy, semantic_review: {
+          digest: legacy.semantic_review.digest, refusal: "prompt_too_large",
+        } } });
+      });
+
+      it("written for incomplete evidence, waits for it, then is asked past attempt 0", () => {
+        const { legacy, first } = blocked();
+        const pendingSection = { ...legacy, sections: legacy.sections.map((section, index) =>
+          index === 0 ? { ...section, status: "pending" as const } : section) };
+        const waiting = { ...pendingSection, semantic_review: { digest: semanticReviewDigest(pendingSection) } };
+        expect(reviewSemanticCoverage(waiting, undefined)).toEqual({ state: waiting });
+        expect(reviewSemanticCoverage(legacy, undefined).action).toMatchObject({ batch_id: first + "_retry_1" });
+      });
+    });
+
+    it("bounds the persisted attempt and names only known reasons", () => {
+      const schema = SemanticReviewStateFields.semantic_review;
+      const digest = "a".repeat(64);
+      expect(SEMANTIC_REVIEW_RETRIES).toBe(1);
+      expect(MAX_SCOPE_REVIEW_ATTEMPTS).toBe(6);
+      const record = { digest, attempt: 1, refusal: "reply_refused", reply_refusal: "reply_error" };
+      expect(schema.parse(record)).toEqual(record);
+      for (const refusal of ["incomplete_evidence", "prompt_too_large", "reply_refused", "attempts_exhausted"]) {
+        expect(schema.safeParse({ digest, refusal }).success).toBe(true);
+      }
+      for (const reply_refusal of [
+        "reply_unmatched", "reply_error", "route_unanswered", "reply_unreadable", "citations_over_bound", "citations_invalid",
+      ]) {
+        expect(schema.safeParse({ digest, reply_refusal }).success).toBe(true);
+      }
+      for (const good of [{ attempt: MAX_SCOPE_REVIEW_ATTEMPTS - 1 }, { pending: 0 }, { pending: SEMANTIC_REVIEW_RETRIES }]) {
+        expect(schema.safeParse({ digest, ...good }).success).toBe(true);
+      }
+      const axes = (count: number) => ({
+        scope_creep: clear, missing_edge_case: finding(Array.from({ length: count }, (_, i) => cite("section-0", "c" + i))),
+      });
+      expect(schema.safeParse({ digest, axes: axes(MAX_AXIS_CITATIONS) }).success).toBe(true);
+      for (const bad of [
+        { attempt: 0 }, { attempt: MAX_SCOPE_REVIEW_ATTEMPTS }, { attempt: 1.5 }, { pending: -1 },
+        { pending: SEMANTIC_REVIEW_RETRIES + 1 }, { pending: 0.5 }, { refusal: "refused" }, { reply_refusal: "late" },
+        { axes: axes(MAX_AXIS_CITATIONS + 1) },
+      ]) {
+        expect(schema.safeParse({ digest, ...bad }).success).toBe(false);
+      }
+    });
+  });
+
   describe("in a planning run", () => {
     // One provider, two models, each in its own session (owner decision of 2026-11-30).
     const drafter = { provider: "anthropic", model: "claude-opus-5-5" } as const;
@@ -403,10 +799,11 @@ describe("scope and edge-case evidence", () => {
       }
     });
 
-    it("refuses a reply batch with no reply", () => {
-      const { input, result } = request(drafted(state()));
+    it("refuses a reply batch with no reply, and asks once more under its own id", () => {
+      const { input, result, action } = request(drafted(state()));
       const empty = reviewSemanticCoverage(input, { ...result(), responses: [] });
-      expect(empty.state.semantic_review).toEqual({ digest: expect.any(String), axes: undefined });
+      expect(empty.state.semantic_review).toEqual({ digest: expect.any(String), attempt: 1, pending: 1, reply_refusal: "reply_unmatched" });
+      expect(empty.action).toMatchObject({ batch_id: action.batch_id + "_retry_1" });
     });
 
     it("requires the ledger to hold the review from the reviewing route, in a session of its own", () => {
@@ -458,6 +855,135 @@ describe("scope and edge-case evidence", () => {
       for (const partial of [{ plan_revision }, { plan_revision_context }]) {
         expect(request({ ...drafted(state()), ...partial }).action.batch_id).toBe(plain);
       }
+    });
+
+    it("names a reply no reviewing route answered", () => {
+      const { input, result } = request(drafted(state()));
+      for (const receipt of [undefined, draftReceipt]) {
+        const id = result().responses[0]!.invocation_id;
+        const { state: ledger, receipts } = answered(input, id, receipt);
+        expect(reviewSemanticCoverage(ledger, result(), receipts).state.semantic_review?.reply_refusal).toBe("route_unanswered");
+      }
+    });
+
+    it("asks a refused review again under its own id, and serves the accepted retry from the ledger", () => {
+      const { input, result, action } = request(drafted(state()));
+      const { state: ledger, receipts } = answered(input, action.batch_id, reviewReceipt);
+      const first = reviewSemanticCoverage(ledger, result("Unavailable"), receipts);
+      const retryId = action.batch_id + "_retry_1";
+      expect(action.batch_id).toMatch(/^self_check_scope_coverage_[a-f0-9]{64}$/);
+      expect(first.action).toMatchObject({ batch_id: retryId, invocations: [{ invocation_id: retryId }] });
+      const again = { ...reviewReceipt, session_id: "session-review-again" };
+      const { state: ledger2, receipts: receipts2 } = answered(first.state, retryId, again);
+      const done = reviewSemanticCoverage(ledger2, retried(first.action as typeof action, output()), receipts2).state;
+      expect(semanticReviewFindings(done)).toEqual([]);
+      expect(clearScopeReview(done)).toEqual({ digest: done.semantic_review!.digest, reviewer: again, axes: JSON.parse(output()) });
+      // One ledger entry per attempt, each under its own id.
+      expect(done.model_receipts!.filter(isScope).map(({ invocation_id }) => invocation_id)).toEqual([action.batch_id, retryId]);
+      // The review is served by the retry's receipt, not by the first attempt's.
+      const withoutRetry = { ...done, model_receipts: done.model_receipts!.filter(({ invocation_id }) => invocation_id !== retryId) };
+      expect(clearScopeReview(withoutRetry)).toBeUndefined();
+      expect(semanticReviewFindings(withoutRetry)).toEqual([{ message: REQUIRED }]);
+    });
+
+    /** One ask of `input`'s review answered by `receipt` with `raw`, as step() plays it: the ask saved, the receipt joined. */
+    const reviewAs = (input: PipelineState, receipt: PlanReceipt, raw = output()) => {
+      const asked = reviewSemanticCoverage(input, undefined);
+      if (asked.action?.kind !== "spawn_subagents") throw new Error("Expected the scope review");
+      const id = asked.action.batch_id;
+      const { state: ledger, receipts } = answered(asked.state, id, receipt);
+      return { id, out: reviewSemanticCoverage(ledger, retried(asked.action, raw), receipts) };
+    };
+    const scopeIds = (input: PipelineState) => input.model_receipts!.filter(isScope).map(({ invocation_id }) => invocation_id);
+    /** The same PRD with other acceptance criteria: another digest. */
+    const revised = (input: PipelineState, content: string): PipelineState => ({ ...input,
+      sections: input.sections.map(section => section.section_type === "acceptance_criteria" ? { ...section, content } : section) });
+
+    it("asks a digest the content comes back to under an id its ledger has not used, and reads that review", () => {
+      const a = drafted(state());
+      const first = reviewAs(a, reviewReceipt);
+      expect(first.id).toMatch(/^self_check_scope_coverage_[a-f0-9]{64}$/);
+      expect(clearScopeReview(first.out.state)).toBeDefined();
+      const b = reviewAs(revised(first.out.state, mitigation + "\n- AC-002: Keep the text (FR-001)."), reviewReceipt);
+      expect(b.id).not.toBe(first.id);
+      // Back to A: its review is asked again, in another session, under its next unused id.
+      const back = revised(b.out.state, mitigation);
+      expect(semanticReviewDigest(back)).toBe(semanticReviewDigest(a));
+      const again = reviewAs(back, { ...reviewReceipt, session_id: "session-review-again" });
+      expect(again.id).toBe(first.id + "_retry_1");
+      expect(scopeIds(again.out.state)).toEqual([first.id, b.id, again.id]);
+      expect(again.out.state.semantic_review).toMatchObject({ digest: semanticReviewDigest(a), attempt: 1 });
+      expect(semanticReviewFindings(again.out.state)).toEqual([]);
+      expect(clearScopeReview(again.out.state)).toMatchObject({ reviewer: { session_id: "session-review-again" } });
+    });
+
+    it("refuses for good the review of a digest whose every id the ledger holds, by name, and asks nothing", () => {
+      const a = drafted(state());
+      const ids = Array.from({ length: MAX_SCOPE_REVIEW_ATTEMPTS }, (_, attempt) =>
+        "self_check_scope_coverage_" + semanticReviewDigest(a) + (attempt === 0 ? "" : "_retry_" + attempt));
+      const spent = { ...a, model_receipts: [...a.model_receipts!, ...ids.map(invocation_id => ({ invocation_id, ...reviewReceipt }))] };
+      const exhausted = reviewSemanticCoverage(spent, undefined);
+      expect(exhausted).toEqual({ state: { ...spent, semantic_review: { digest: semanticReviewDigest(a), refusal: "attempts_exhausted" } } });
+      expect(semanticReviewFindings(exhausted.state)).toEqual([{ message:
+        "semantic_review: attempts_exhausted: this content was reviewed under each of its 6 invocation ids in this run; " +
+        "change the request or the sections" }]);
+      expect(reviewSemanticCoverage(exhausted.state, undefined)).toEqual({ state: exhausted.state });
+      // One id left: it is asked, and a refused reply to it is final, since no id is left for its retry.
+      const oneLeft = { ...spent, model_receipts: spent.model_receipts!.filter(({ invocation_id }) => invocation_id !== ids.at(-1)) };
+      const last = reviewAs(oneLeft, reviewReceipt, "Unavailable");
+      expect(last.id).toBe(ids.at(-1));
+      expect(last.out).toEqual({ state: { ...last.out.state, semantic_review: {
+        digest: semanticReviewDigest(a), attempt: MAX_SCOPE_REVIEW_ATTEMPTS - 1, refusal: "reply_refused", reply_refusal: "reply_unreadable",
+      } } });
+      // The first unused id is taken, whichever are held: a gap is filled before the ids after it.
+      const gap = { ...spent, model_receipts: spent.model_receipts!.filter(({ invocation_id }) => invocation_id !== ids[2]) };
+      expect(reviewSemanticCoverage(gap, undefined).action).toMatchObject({ batch_id: ids[2] });
+    });
+
+    it("does not read a reply to an ask an earlier version made without a pending record, and asks under the next id", () => {
+      const a = drafted(state());
+      const firstId = "self_check_scope_coverage_" + semanticReviewDigest(a);
+      // That version asked attempt 0 and saved no record; step() joins the reply's receipt before the reducer reads it.
+      const { state: ledger, receipts } = answered(a, firstId, reviewReceipt);
+      const out = reviewSemanticCoverage(ledger, retried({ batch_id: firstId }, output()), receipts);
+      expect(out.action).toMatchObject({ batch_id: firstId + "_retry_1", invocations: [{ invocation_id: firstId + "_retry_1" }] });
+      expect(out.state.semantic_review).toEqual({ digest: semanticReviewDigest(a), attempt: 1, pending: 0 });
+      expect(semanticReviewFindings(out.state)).toEqual([{ message: REQUIRED }]);
+    });
+
+    it("recovers a planning run blocked by a bare digest: asked past the id its ledger holds, then served", () => {
+      const a = drafted(state());
+      const firstId = "self_check_scope_coverage_" + semanticReviewDigest(a);
+      // What the earlier version left: the reviewer's refused reply in the ledger under attempt 0, and the digest alone.
+      const legacy = { ...a, semantic_review: { digest: semanticReviewDigest(a) },
+        model_receipts: [...a.model_receipts!, { invocation_id: firstId, ...reviewReceipt }] };
+      expect(semanticReviewFindings(legacy)).toEqual([{ message: REQUIRED }]);
+      expect(clearScopeReview(legacy)).toBeUndefined();
+      const recovered = reviewAs(legacy, { ...reviewReceipt, session_id: "session-review-recovery" });
+      expect(recovered.id).toBe(firstId + "_retry_1");
+      expect(scopeIds(recovered.out.state)).toEqual([firstId, recovered.id]);
+      expect(semanticReviewFindings(recovered.out.state)).toEqual([]);
+      expect(clearScopeReview(recovered.out.state)).toEqual({ digest: semanticReviewDigest(a),
+        reviewer: { ...reviewReceipt, session_id: "session-review-recovery" }, axes: JSON.parse(output()) });
+      expect(reviewSemanticCoverage(recovered.out.state, undefined)).toEqual({ state: recovered.out.state });
+    });
+
+    it("keeps the review of a digest while a draft receipt is missing, unread until it is back", () => {
+      const { input, result, action } = request(drafted(state()));
+      const { state: ledger, receipts } = answered(input, action.batch_id, reviewReceipt);
+      const reviewed = reviewSemanticCoverage(ledger, result(), receipts).state;
+      const missing = { ...reviewed, model_receipts: reviewed.model_receipts!.slice(1) };
+      expect(reviewSemanticCoverage(missing, undefined)).toEqual({ state: missing });
+      expect(semanticReviewFindings(missing)).toEqual([{ message: INCOMPLETE }]);
+      expect(semanticReviewFindings(reviewed)).toEqual([]);
+    });
+
+    it("asks for the review once a missing draft receipt arrives for the same digest", () => {
+      const base = drafted(state());
+      const blocked = reviewSemanticCoverage({ ...base, model_receipts: base.model_receipts!.slice(1) }, undefined).state;
+      expect(blocked.semantic_review).toEqual({ digest: semanticReviewDigest(base), refusal: "incomplete_evidence" });
+      expect(reviewSemanticCoverage({ ...blocked, model_receipts: base.model_receipts }, undefined).action)
+        .toEqual(request(base).action);
     });
 
     it("serializes a run without a planning request as before", () => {
