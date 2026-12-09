@@ -192,8 +192,24 @@ function projectDefineState(state: PipelineState): Projection {
   if (ticketRefusal) return refusal("define_not_ready", ticketRefusal);
   // Every finding of the review is named: each is one bounded message (semantic-review.ts), at most twelve.
   const semanticFindings = semanticReviewFindings(state);
-  if (semanticFindings.length > 0) {
-    return refusal("define_not_ready", semanticFindings.map(({ message }) => message).join("\n"));
-  }
+  if (semanticFindings.length > 0) return refusal("define_not_ready", findingsMessage(semanticFindings));
   return { handoff: parsed.data };
+}
+
+/** The findings of the scope review as one refusal reads them: one per line. */
+function findingsMessage(findings: ReturnType<typeof semanticReviewFindings>): string {
+  return findings.map(({ message }) => message).join("\n");
+}
+
+/**
+ * The reasons a verified Define is refused for, each apart: the findings of
+ * the scope review one by one when they are what refuses (projectDefineState
+ * joins them in one message for a reader), any other refusal as its one
+ * message. A run's outcome keeps one reason per finding, so the reasons it
+ * already holds are recognised and none is recorded twice.
+ */
+export function defineRefusalReasons(state: PipelineState, { error }: Refusal): readonly string[] {
+  const findings = semanticReviewFindings(state);
+  return findings.length > 0 && error.message === findingsMessage(findings)
+    ? findings.map(({ message }) => message) : [error.message];
 }

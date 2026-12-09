@@ -241,7 +241,8 @@ export function refreshDefineOutcome(state: PipelineState, findings: ReturnType<
     pending_completion: {
       ...pending,
       summary: [
-        `Self-check complete: NEEDS ATTENTION (${reasons.join("; ")}).`,
+        // The summary is read back by line (above): a reason of several lines is written on one.
+        `Self-check complete: NEEDS ATTENTION (${reasons.map(reason => reason.replace(/\s*\n\s*/g, " ")).join("; ")}).`,
         `Hard-output score: ${report.totalScore.toFixed(2)} / 1.00`,
         `Deterministic violations: ${report.violations.length}`,
         summary,

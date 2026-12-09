@@ -11,7 +11,7 @@
  * revision comes back to this gate and is judged by the same projection.
  */
 import type { PlanReceipt } from "../types/plan-review.js";
-import { projectVerifiedDefine, withPassedDefine } from "../define-handoff.js";
+import { defineRefusalReasons, projectVerifiedDefine, withPassedDefine } from "../define-handoff.js";
 import { specVerificationQuestion, presentSpecAction } from "../architect-os-boundary.js";
 import { answerOptionQuestion } from "./match-offered-option.js";
 import {
@@ -149,7 +149,8 @@ function finishAutomatic(state: PipelineState, result: ActionResult | undefined,
     const reviewed = withReviewRound(refreshed);
     checked = refreshDefineOutcome(reviewed.state, [
       ...policy.reasons.map(message => ({ message })),
-      { message: projection.error.message },
+      // One reason per finding of the scope review: joined, they would not match the reasons already recorded.
+      ...defineRefusalReasons(refreshed, projection).map(message => ({ message })),
       ...(reviewed.refusal === undefined ? [] : [{ message: reviewed.refusal }]),
     ]);
   } else {
