@@ -9,7 +9,7 @@
 import { createHash } from "node:crypto";
 import { describe, expect, it } from "vitest";
 import { newPipelineState, type ActionResult, type PipelineState } from "../index.js";
-import { replyDigest, withReceipts } from "../plan-routing.js";
+import { boundReply, replyDigest, undigestedReceipt, withReceipts } from "../plan-routing.js";
 import { type PlanReceipt } from "../types/plan-review.js";
 import { MODEL_REPLY_MAX_CHARS } from "../types/state/bounded-io.js";
 
@@ -30,14 +30,33 @@ function withLedger(entries: PipelineState["model_receipts"]): PipelineState {
 }
 
 describe("withReceipts", () => {
-  it("records the digest of a JSON reply, and no digest field for a reply without text, empty or not JSON", () => {
+  it("records the digest of a JSON reply, and the digest of no value for a reply without text, empty or not JSON", () => {
     const json = withReceipts(base, new Map([["inv", receipt]]), answered("inv", '{"b":1,"a":2}'));
     expect(json.model_receipts).toStrictEqual([{ invocation_id: "inv", ...receipt, reply_sha256: replyDigest({ a: 2, b: 1 }) }]);
-    for (const raw_text of [undefined, "", "not json"]) {
+    const unread = [undefined, "", "not json", "not json either"].map(raw_text => {
       const out = withReceipts(base, new Map([["inv", receipt]]), answered("inv", raw_text));
-      expect(out.model_receipts).toStrictEqual([{ invocation_id: "inv", ...receipt }]);
-      expect(Object.keys(out.model_receipts![0]!)).not.toContain("reply_sha256");
-    }
+      expect(out.model_receipts).toStrictEqual([{ invocation_id: "inv", ...receipt, reply_sha256: expect.stringMatching(/^[a-f0-9]{64}$/) }]);
+      // No value binds to it: not the text as a JSON string, nor what an absent reply reads as.
+      for (const value of [raw_text ?? "", raw_text ?? null, "unread reply\n" + (raw_text ?? "")]) {
+        expect(boundReply(out, "inv", receipt, value)).toBeUndefined();
+      }
+      // An entry this version wrote is never read as one written before digests.
+      expect(undigestedReceipt(out, "inv", receipt)).toBeUndefined();
+      return out.model_receipts![0]!.reply_sha256;
+    });
+    // An absent text and an empty one are the same reply; any other text has its own digest.
+    expect(unread[0]).toBe(unread[1]);
+    expect(new Set(unread).size).toBe(3);
+  });
+
+  it("reads as written before digests only the sole entry of an invocation that carries none, on its route", () => {
+    const before = withLedger([{ invocation_id: "inv", ...receipt }]);
+    expect(undigestedReceipt(before, "inv", receipt)).toStrictEqual(receipt);
+    expect(undigestedReceipt(before, "inv", { ...receipt, model: "another-model" })).toBeUndefined();
+    expect(undigestedReceipt(before, "other", receipt)).toBeUndefined();
+    expect(undigestedReceipt(withLedger([{ invocation_id: "inv", ...receipt }, { invocation_id: "inv", ...receipt, session_id: "later" }]),
+      "inv", receipt)).toBeUndefined();
+    expect(undigestedReceipt(withLedger([{ invocation_id: "inv", ...receipt, reply_sha256: replyDigest(1) }]), "inv", receipt)).toBeUndefined();
   });
 
   it("gives each invocation of a batch the digest of its own reply, whatever the order of the replies", () => {
@@ -167,13 +186,20 @@ describe("replyDigest on a value JSON has not", () => {
 });
 
 describe("withReceipts on a reply longer than a Plan reply", () => {
-  it("records the digest of a reply of MODEL_REPLY_MAX_CHARS, and none of a longer one, which parseReply never reads", () => {
+  it("records the digest of a reply of MODEL_REPLY_MAX_CHARS, and the digest of no value for a longer one, which parseReply never reads", () => {
     const fits = JSON.stringify("a".repeat(MODEL_REPLY_MAX_CHARS - 2));
     expect(fits).toHaveLength(MODEL_REPLY_MAX_CHARS);
     const kept = withReceipts(base, new Map([["inv", receipt]]), answered("inv", fits));
     expect(kept.model_receipts).toStrictEqual([{ invocation_id: "inv", ...receipt, reply_sha256: replyDigest(JSON.parse(fits)) }]);
     const longer = withReceipts(base, new Map([["inv", receipt]]), answered("inv", `${fits} `));
-    expect(longer.model_receipts).toStrictEqual([{ invocation_id: "inv", ...receipt }]);
+    // The longer reply is never parsed: its entry carries the digest of no value, not the one of the value it would read as.
+    expect(longer.model_receipts).toStrictEqual([{ invocation_id: "inv", ...receipt, reply_sha256: expect.stringMatching(/^[a-f0-9]{64}$/) }]);
+    expect(boundReply(longer, "inv", receipt, JSON.parse(fits))).toBeUndefined();
+    // Nor does a longer reply already in canonical form bind to its value: the hashed text is the one of no value.
+    const canonical = JSON.stringify("a".repeat(MODEL_REPLY_MAX_CHARS - 1));
+    const unread = withReceipts(base, new Map([["inv", receipt]]), answered("inv", canonical));
+    expect(unread.model_receipts![0]!.reply_sha256).not.toBe(replyDigest(JSON.parse(canonical)));
+    expect(boundReply(unread, "inv", receipt, JSON.parse(canonical))).toBeUndefined();
   });
 });
 

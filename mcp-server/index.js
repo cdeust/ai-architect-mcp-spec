@@ -54860,9 +54860,16 @@ function rawReplyDigest(raw_text) {
   }
   return replyDigest(value);
 }
+function unreadReplyDigest(raw_text) {
+  return createHash("sha256").update("unread reply\n" + (raw_text ?? "")).digest("hex");
+}
 function boundReply(state, invocation_id, route, value) {
   const entries = entriesOf(state, invocation_id);
   return entries.length === 1 && entries[0].reply_sha256 === replyDigest(value) ? onRoute(entries[0], route) : void 0;
+}
+function undigestedReceipt(state, invocation_id, route) {
+  const entries = entriesOf(state, invocation_id);
+  return entries.length === 1 && entries[0].reply_sha256 === void 0 ? onRoute(entries[0], route) : void 0;
 }
 function hasReply(state, invocation_id) {
   return entriesOf(state, invocation_id).length > 0;
@@ -54871,8 +54878,8 @@ function withReceipts(state, receipts, result) {
   let ledger = [...observedReceipts(state)];
   for (const [invocation_id, receipt] of receipts) {
     const raw_text = result.responses.find((reply) => reply.invocation_id === invocation_id)?.raw_text;
-    const reply_sha256 = raw_text && fitsModelReplyText(raw_text) && rawReplyDigest(raw_text);
-    const entry = { invocation_id, ...receipt, ...reply_sha256 ? { reply_sha256 } : {} };
+    const reply_sha256 = (raw_text && fitsModelReplyText(raw_text) ? rawReplyDigest(raw_text) : void 0) ?? unreadReplyDigest(raw_text);
+    const entry = { invocation_id, ...receipt, reply_sha256 };
     ledger = [...ledger.filter((kept) => kept.invocation_id !== invocation_id || kept.provider !== receipt.provider || kept.model !== receipt.model || kept.session_id !== receipt.session_id), entry];
   }
   return { ...state, model_receipts: ledger };
@@ -55234,8 +55241,12 @@ function reviewSemanticCoverage(state, result, receipts) {
   }
   return { state: withRecord(state, { ...answered, refusal: "reply_refused", reply_refusal: judged.refused }) };
 }
+function boundReview(state, record2, route) {
+  return boundReply(state, scopeReviewId(record2.digest, record2.attempt ?? 0), route, record2.axes);
+}
 function reviewedByRoute(state, record2, route) {
-  return soleReceipt(state, scopeReviewId(record2.digest, record2.attempt ?? 0), route) !== void 0 && !sharesSession(observedReceipts(state));
+  const receipt = boundReview(state, record2, route) ?? undigestedReceipt(state, scopeReviewId(record2.digest, record2.attempt ?? 0), route);
+  return receipt !== void 0 && !sharesSession(observedReceipts(state));
 }
 var REVIEW_REQUIRED = "semantic_review: current, complete scope and edge-case evidence is required";
 var INCOMPLETE_EVIDENCE = "semantic_review: incomplete_evidence: the scope review reads a PRD only once every planned section passed, requirements and acceptance criteria included, each drafted by the drafting route in a planning run";
@@ -55284,9 +55295,9 @@ function clearScopeReview(state) {
   const reviewer = state.planning_request?.reviewer;
   if (!reviewer || semanticReviewFindings(state).length > 0)
     return void 0;
-  const { digest, attempt, axes } = state.semantic_review;
-  const receipt = soleReceipt(state, scopeReviewId(digest, attempt ?? 0), reviewer);
-  return receipt && { digest, reviewer: receipt, axes };
+  const record2 = state.semantic_review;
+  const receipt = boundReview(state, record2, reviewer);
+  return receipt && { digest: record2.digest, reviewer: receipt, axes: record2.axes };
 }
 
 // packages/orchestration/dist/handlers/verification-policy.js

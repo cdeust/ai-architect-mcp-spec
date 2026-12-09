@@ -10,7 +10,7 @@ import {
   SemanticReviewReplySchema,
 } from "./types/state/verification-plan.js";
 import { matchesPlanModel, sharesSession, type PlanModel, type PlanReceipt } from "./types/plan-review.js";
-import { latestReceipt, observedReceipts, soleReceipt } from "./plan-routing.js";
+import { boundReply, latestReceipt, observedReceipts, undigestedReceipt } from "./plan-routing.js";
 import { SECTION_GENERATE_INV_PREFIX } from "./handlers/protocol-ids.js";
 
 const SCOPE_REVIEW_PREFIX = "self_check_scope_coverage_";
@@ -306,10 +306,29 @@ export function reviewSemanticCoverage(state: PipelineState, result: ActionResul
   return { state: withRecord(state, { ...answered, refusal: "reply_refused", reply_refusal: judged.refused }) };
 }
 
-/** The reviewing route answered the record's attempt, by the run's ledger, and no session of the ledger served two models. */
+/**
+ * The receipt of the reviewing route for the record's attempt, when the axes
+ * the record holds are the reply that receipt came with (boundReply): the
+ * ledger keeps a receipt for every reply step() accepted, a refused one and
+ * one that names a finding included, so a receipt alone says only that the
+ * route answered, not what it answered. Axes written beside it in a
+ * handed-back state bind to another digest and are not read.
+ */
+function boundReview(state: PipelineState, record: ReviewRecord, route: PlanModel): PlanReceipt | undefined {
+  return boundReply(state, scopeReviewId(record.digest, record.attempt ?? 0), route, record.axes);
+}
+
+/**
+ * The reviewing route gave the record's axes, by the run's ledger, and no
+ * session of the ledger served two models. A ledger written before reply
+ * digests binds nothing: the Define of a run that version reviewed is still
+ * read on the receipt alone (CHANGELOG, "A Plan review saved by an earlier
+ * version"), and its review yields no reviewed plan (clearScopeReview).
+ */
 function reviewedByRoute(state: PipelineState, record: ReviewRecord, route: PlanModel): boolean {
-  return soleReceipt(state, scopeReviewId(record.digest, record.attempt ?? 0), route) !== undefined &&
-    !sharesSession(observedReceipts(state));
+  const receipt = boundReview(state, record, route) ??
+    undigestedReceipt(state, scopeReviewId(record.digest, record.attempt ?? 0), route);
+  return receipt !== undefined && !sharesSession(observedReceipts(state));
 }
 
 const REVIEW_REQUIRED = "semantic_review: current, complete scope and edge-case evidence is required";
@@ -382,7 +401,7 @@ export function clearScopeReview(state: PipelineState) {
   const reviewer = state.planning_request?.reviewer;
   if (!reviewer || semanticReviewFindings(state).length > 0) return undefined;
   // A planning run requests the review, so no finding means a current review that carries its axes.
-  const { digest, attempt, axes } = state.semantic_review!;
-  const receipt = soleReceipt(state, scopeReviewId(digest, attempt ?? 0), reviewer);
-  return receipt && { digest, reviewer: receipt, axes: axes! };
+  const record = state.semantic_review!;
+  const receipt = boundReview(state, record, reviewer);
+  return receipt && { digest: record.digest, reviewer: receipt, axes: record.axes! };
 }
