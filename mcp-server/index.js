@@ -55424,7 +55424,8 @@ function refreshDefineOutcome(state, findings) {
   if (!pending)
     return state;
   const priorReasons = pending.outcome?.reasons ?? [];
-  const added = findings.map(({ message }) => message).filter((message) => !priorReasons.includes(message));
+  const recorded = new Set(priorReasons);
+  const added = findings.map(({ message }) => message).filter((message) => !recorded.has(message));
   if (added.length === 0)
     return state;
   const reasons = [...priorReasons, ...added];
@@ -59704,7 +59705,7 @@ function findingsMessage(findings) {
 }
 function defineRefusalReasons(state, { error: error62 }) {
   const findings = semanticReviewFindings(state);
-  return findings.length > 0 && error62.message === findingsMessage(findings) ? findings.map(({ message }) => message) : [error62.message];
+  return findings.length > 0 && error62.message === findingsMessage(findings) ? findings.map(({ message }) => message) : [error62.message || error62.code];
 }
 
 // packages/orchestration/dist/handlers/define-findings.js
