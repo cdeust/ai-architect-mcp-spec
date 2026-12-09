@@ -749,7 +749,10 @@ describe("a whole planning run", () => {
     const answer = (current: PipelineState, session_id: string) => withReceipts(current, new Map([[id, served(drafter, session_id)]]),
       { kind: "subagent_batch_result", batch_id: id, responses: [{ invocation_id: id, raw_text: "# Overview" }] });
     const aba = answer(answer(answer(state, "A"), "B"), "A");
-    expect(observedReceipts(aba)).toEqual([{ invocation_id: id, ...served(drafter, "B") }, { invocation_id: id, ...served(drafter, "A") }]);
+    // A draft is prose: each entry carries the digest of no value (plan-routing.test.ts).
+    const reply_sha256 = expect.stringMatching(/^[a-f0-9]{64}$/);
+    expect(observedReceipts(aba)).toEqual([{ invocation_id: id, ...served(drafter, "B"), reply_sha256 },
+      { invocation_id: id, ...served(drafter, "A"), reply_sha256 }]);
     expect(latestReceipt(aba, id, drafter)).toEqual(served(drafter, "A"));
     // An invocation read once serves no receipt once it has two entries, and its only one otherwise.
     expect(soleReceipt(aba, id, drafter)).toBeUndefined();
@@ -921,7 +924,7 @@ describe("a whole planning run", () => {
     const sameSession = run(planning_request, honest, true, retried);
     expect(sameSession.state.sections.find(section => section.section_type === "requirements")?.attempt).toBe(2);
     expect(observedReceipts(sameSession.state).filter(entry => entry.invocation_id === "section_generate_requirements"))
-      .toEqual([{ invocation_id: "section_generate_requirements", ...drafted }]);
+      .toEqual([{ invocation_id: "section_generate_requirements", ...drafted, reply_sha256: expect.stringMatching(/^[a-f0-9]{64}$/) }]);
     // The scope review answered in the first, overwritten attempt's session is refused.
     first = true; attempt = 0;
     const reuse: Receipt = (action, invocation) => action.batch_id.startsWith("self_check_scope_coverage_")

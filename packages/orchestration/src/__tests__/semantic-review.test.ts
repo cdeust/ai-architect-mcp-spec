@@ -761,11 +761,14 @@ describe("scope and edge-case evidence", () => {
     /** The run's ledger as step() leaves it: each section's draft answered by the drafter. */
     const drafted = (input: PipelineState): PipelineState => ({ ...input, planning_request,
       model_receipts: input.sections.map(section => ({ invocation_id: "section_generate_" + section.section_type, ...draftReceipt })) });
-    /** As step(): the receipt accepted for the scope review joins the ledger before the reducer reads the reply. */
-    const answered = (input: PipelineState, invocation_id: string, receipt?: PlanReceipt) => {
+    /**
+     * As step(): the receipt accepted for the scope review joins the ledger, with the digest of its reply `raw_text`,
+     * before the reducer reads the reply. The axes a run keeps are read back only bound to that digest.
+     */
+    const answered = (input: PipelineState, invocation_id: string, receipt?: PlanReceipt, raw_text = output()) => {
       const receipts = new Map(receipt ? [[invocation_id, receipt]] : []);
-      // The scope review reads its verdict from the result, not from the ledger: the joined entry carries no reply digest.
-      return { state: withReceipts(input, receipts, { kind: "subagent_batch_result", batch_id: invocation_id, responses: [] }), receipts };
+      const responses = [{ invocation_id, raw_text }];
+      return { state: withReceipts(input, receipts, { kind: "subagent_batch_result", batch_id: invocation_id, responses }), receipts };
     };
     const isScope = (entry: { invocation_id: string }) => entry.invocation_id.startsWith("self_check_scope_coverage_");
 
@@ -834,6 +837,46 @@ describe("scope and edge-case evidence", () => {
       expect(semanticReviewFindings(legacyReviewed)).toEqual([]);
     });
 
+    it("reads axes only as the reply the reviewer's receipt came with, whatever a handed-back state writes beside it", () => {
+      const cleared = JSON.parse(output());
+      // The ledger keeps the receipt of every reply step() accepted: one that names a finding, and one the reducer refused.
+      const found = output(clear, finding([cite("section-0", edge)]));
+      const refusedReply = JSON.stringify({ scope_creep: clear });
+      for (const raw of [found, refusedReply, "Unavailable", ""]) {
+        const { input, result, action } = request(drafted(state()));
+        const { state: ledger, receipts } = answered(input, action.batch_id, reviewReceipt, raw);
+        const reviewed = reviewSemanticCoverage(ledger, result(raw), receipts).state;
+        expect(reviewed.model_receipts!.filter(isScope)).toEqual([{ invocation_id: action.batch_id, ...reviewReceipt,
+          reply_sha256: expect.stringMatching(/^[a-f0-9]{64}$/) }]);
+        // The checkpoint comes back with clear axes under the attempt whose receipt the ledger holds.
+        const altered = { ...reviewed, semantic_review: { digest: reviewed.semantic_review!.digest, axes: cleared } };
+        expect(PipelineStateSchema.safeParse(altered).success).toBe(true);
+        expect(semanticReviewFindings(altered)).toEqual([{ message: REQUIRED }]);
+        expect(clearScopeReview(altered)).toBeUndefined();
+        // The session rule still holds for a ledger of before digests, whose Define is read on the receipt alone.
+        const before = { ...altered, model_receipts: altered.model_receipts!.map(({ reply_sha256: _digest, ...entry }) => entry) };
+        expect(semanticReviewFindings(before)).toEqual([]);
+        expect(clearScopeReview(before)).toBeUndefined();
+        expect(semanticReviewFindings({ ...before, model_receipts: before.model_receipts!.map(entry =>
+          isScope(entry) ? { ...entry, session_id: draftReceipt.session_id } : entry) })).toEqual([{ message: REQUIRED }]);
+      }
+      // The same axes are read when they are that reply, in whatever key order the checkpoint kept them.
+      const { input, result, action } = request(drafted(state()));
+      const { state: ledger, receipts } = answered(input, action.batch_id, reviewReceipt);
+      const reviewed = reviewSemanticCoverage(ledger, result(), receipts).state;
+      const reordered = { ...reviewed, semantic_review: { ...reviewed.semantic_review!,
+        axes: { missing_edge_case: { citations: [], status: "clear" as const }, scope_creep: cleared.scope_creep } } };
+      expect(clearScopeReview(reordered)).toEqual({ digest: reviewed.semantic_review!.digest, reviewer: reviewReceipt, axes: reordered.semantic_review.axes });
+      // A finding kept as the reply gave it is still read as a finding, and one altered into another finding is not.
+      const kept = request(drafted(state()));
+      const keptLedger = answered(kept.input, kept.action.batch_id, reviewReceipt, found);
+      const withFinding = reviewSemanticCoverage(keptLedger.state, kept.result(found), keptLedger.receipts).state;
+      expect(semanticReviewFindings(withFinding)).toEqual([{ message: uncovered(edge) }]);
+      const other = { ...withFinding, semantic_review: { ...withFinding.semantic_review!,
+        axes: { ...cleared, missing_edge_case: { status: "inconclusive" as const, citations: [] } } } };
+      expect(semanticReviewFindings(other)).toEqual([{ message: REQUIRED }]);
+    });
+
     it("binds the review to the run's routes and to an operator's Plan clarification", () => {
       const plain = request(drafted(state())).action.batch_id;
       const otherRoutes = request({ ...drafted(state()), planning_request: { ...planning_request, reviewer: { ...reviewer, model: "claude-haiku-5" } } });
@@ -868,7 +911,7 @@ describe("scope and edge-case evidence", () => {
 
     it("asks a refused review again under its own id, and serves the accepted retry from the ledger", () => {
       const { input, result, action } = request(drafted(state()));
-      const { state: ledger, receipts } = answered(input, action.batch_id, reviewReceipt);
+      const { state: ledger, receipts } = answered(input, action.batch_id, reviewReceipt, "Unavailable");
       const first = reviewSemanticCoverage(ledger, result("Unavailable"), receipts);
       const retryId = action.batch_id + "_retry_1";
       expect(action.batch_id).toMatch(/^self_check_scope_coverage_[a-f0-9]{64}$/);
@@ -891,7 +934,7 @@ describe("scope and edge-case evidence", () => {
       const asked = reviewSemanticCoverage(input, undefined);
       if (asked.action?.kind !== "spawn_subagents") throw new Error("Expected the scope review");
       const id = asked.action.batch_id;
-      const { state: ledger, receipts } = answered(asked.state, id, receipt);
+      const { state: ledger, receipts } = answered(asked.state, id, receipt, raw);
       return { id, out: reviewSemanticCoverage(ledger, retried(asked.action, raw), receipts) };
     };
     const scopeIds = (input: PipelineState) => input.model_receipts!.filter(isScope).map(({ invocation_id }) => invocation_id);
