@@ -240,7 +240,8 @@ export function refreshDefineOutcome(state: PipelineState, findings: ReturnType<
   const pending = state.pending_completion;
   if (!pending) return state;
   const priorReasons = pending.outcome?.reasons ?? [];
-  const added = findings.map(({ message }) => message).filter(message => !priorReasons.includes(message));
+  const recorded = new Set(priorReasons);
+  const added = findings.map(({ message }) => message).filter(message => !recorded.has(message));
   if (added.length === 0) return state;
   const reasons = [...priorReasons, ...added];
   const report = validateDocument(documentSections(state.sections));

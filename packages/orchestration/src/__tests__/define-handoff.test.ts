@@ -289,8 +289,8 @@ it("names every finding of the scope review in the refusal of the Define", () =>
     expect(defineRefusalReasons(reviewed, { error: { code: "define_not_ready", message } })).toEqual([message]);
   }
   expect(defineRefusalReasons(enabled, { error: { code: "define_document_invalid", message: "Two\nlines." } })).toEqual(["Two\nlines."]);
-  // A refusal is never without a reason: where no review is asked for, and so none holds a finding, a message that says nothing is still its one reason.
-  expect(defineRefusalReasons(ready(), { error: { code: "define_document_invalid", message: "" } })).toEqual([""]);
+  // A refusal is never without a reason: where no review is asked for, and so none holds a finding, a message that says nothing is named by its code.
+  expect(defineRefusalReasons(ready(), { error: { code: "define_document_invalid", message: "" } })).toEqual(["define_document_invalid"]);
 });
 
 it("writes a reason of several lines on the one summary line it is read back from", () => {

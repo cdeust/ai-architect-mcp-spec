@@ -206,10 +206,12 @@ function findingsMessage(findings: ReturnType<typeof semanticReviewFindings>): s
  * the scope review one by one when they are what refuses (projectDefineState
  * joins them in one message for a reader), any other refusal as its one
  * message. A run's outcome keeps one reason per finding, so the reasons it
- * already holds are recognised and none is recorded twice.
+ * already holds are recognised and none is recorded twice. A refusal is never
+ * without a reason, or the outcome would stay as it was and pass: one whose
+ * message says nothing is named by its code.
  */
 export function defineRefusalReasons(state: PipelineState, { error }: Refusal): readonly string[] {
   const findings = semanticReviewFindings(state);
   return findings.length > 0 && error.message === findingsMessage(findings)
-    ? findings.map(({ message }) => message) : [error.message];
+    ? findings.map(({ message }) => message) : [error.message || error.code];
 }
