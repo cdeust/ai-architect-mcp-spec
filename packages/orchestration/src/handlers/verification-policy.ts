@@ -224,12 +224,24 @@ export function evaluateRunPolicy(state: PipelineState, findings = defineFinding
   };
 }
 
+/**
+ * A reason of several lines as one line: its lines without the blanks around
+ * them, the empty ones left out, a space between them. It is cut at the line
+ * breaks and not matched by a pattern: a reason is the text of a finding, of
+ * any length, and a pattern of blanks around a line break takes a time that
+ * grows with the square of a run of blanks.
+ */
+function onOneLine(reason: string): string {
+  return reason.split("\n").map(line => line.trim()).filter(line => line !== "").join(" ");
+}
+
 /** Refresh a checkpoint saved under older validation rules before it can finalize. */
 export function refreshDefineOutcome(state: PipelineState, findings: ReturnType<typeof defineFindings>): PipelineState {
   const pending = state.pending_completion;
   if (!pending) return state;
   const priorReasons = pending.outcome?.reasons ?? [];
-  const added = findings.map(({ message }) => message).filter(message => !priorReasons.includes(message));
+  const recorded = new Set(priorReasons);
+  const added = findings.map(({ message }) => message).filter(message => !recorded.has(message));
   if (added.length === 0) return state;
   const reasons = [...priorReasons, ...added];
   const report = validateDocument(documentSections(state.sections));
@@ -241,7 +253,8 @@ export function refreshDefineOutcome(state: PipelineState, findings: ReturnType<
     pending_completion: {
       ...pending,
       summary: [
-        `Self-check complete: NEEDS ATTENTION (${reasons.join("; ")}).`,
+        // The summary is read back by line (above): a reason of several lines is written on one.
+        `Self-check complete: NEEDS ATTENTION (${reasons.map(onOneLine).join("; ")}).`,
         `Hard-output score: ${report.totalScore.toFixed(2)} / 1.00`,
         `Deterministic violations: ${report.violations.length}`,
         summary,

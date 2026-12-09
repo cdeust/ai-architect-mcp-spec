@@ -4,7 +4,8 @@ import { initialPostSpecs, newPipelineState, readDefineHandoff, step, type NextA
 import { reviewSemanticCoverage } from "../semantic-review.js";
 import { buildVerificationReportFile, VERIFICATION_REPORT_FILENAME } from "../handlers/verification-report.js";
 import { REMEMBER_CORRELATION_ID } from "../handlers/finalize.js";
-import { evaluateRunPolicy } from "../handlers/verification-policy.js";
+import { evaluateRunPolicy, refreshDefineOutcome } from "../handlers/verification-policy.js";
+import { defineRefusalReasons } from "../define-handoff.js";
 
 const run_id = "run_define_v1";
 const pending: NextAction = {
@@ -277,6 +278,32 @@ it("names every finding of the scope review in the refusal of the Define", () =>
     `no requirement or acceptance criterion defines the behavior for "${quote}" (${source_id})`);
   expect(readDefineHandoff(reviewed, pending)).toEqual({ error: { code: "define_not_ready", message: messages.join("\n") } });
   expect(evaluateRunPolicy(reviewed)).toMatchObject({ status: "blocked", reasons: messages });
+  // The automatic gate records each finding once, and its summary line stays one line, whatever N >= 2 is.
+  const gated = step({ state: { ...reviewed, written_files: [`prd-output/${run_id}/01-prd.md`] } }).state.pending_completion!;
+  expect(gated.outcome).toEqual({ status: "needs_attention", reasons: messages });
+  expect(gated.summary.split("\n").filter(line => line.startsWith("Self-check complete")))
+    .toEqual([`Self-check complete: NEEDS ATTENTION (${messages.join("; ")}).`]);
+  expect(defineRefusalReasons(reviewed, { error: { code: "define_not_ready", message: messages.join("\n") } })).toEqual(messages);
+  // Any other refusal is its one message, of several lines or not, and so is a list the review does not hold.
+  for (const message of ["Another refusal.", "Two\nlines.", messages[0]!, [...messages].reverse().join("\n")]) {
+    expect(defineRefusalReasons(reviewed, { error: { code: "define_not_ready", message } })).toEqual([message]);
+  }
+  expect(defineRefusalReasons(enabled, { error: { code: "define_document_invalid", message: "Two\nlines." } })).toEqual(["Two\nlines."]);
+  // A refusal is never without a reason: where no review is asked for, and so none holds a finding, a message that says nothing is named by its code.
+  expect(defineRefusalReasons(ready(), { error: { code: "define_document_invalid", message: "" } })).toEqual(["define_document_invalid"]);
+});
+
+it("writes a reason of several lines on the one summary line it is read back from", () => {
+  const state = ready();
+  // The reason is kept as the finding wrote it; its blank line and the blanks around its lines are not in the summary.
+  const reason = "✖ Invalid input \n\n  → at requirements";
+  const first = refreshDefineOutcome(state, [{ message: reason }]);
+  expect(first.pending_completion!.outcome!.reasons).toEqual([reason]);
+  expect(first.pending_completion!.summary.split("\n")[0]).toBe("Self-check complete: NEEDS ATTENTION (✖ Invalid input → at requirements).");
+  // A later refresh replaces that line whole: no fragment of the earlier one stays in the summary.
+  const second = refreshDefineOutcome(first, [{ message: "Another finding." }]);
+  expect(second.pending_completion!.summary.split("\n").filter(line => line.includes("Invalid input")))
+    .toEqual(["Self-check complete: NEEDS ATTENTION (✖ Invalid input → at requirements; Another finding.)."]);
 });
 
 function reviewedCheckpoint() {

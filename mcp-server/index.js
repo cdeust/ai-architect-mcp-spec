@@ -55416,12 +55416,16 @@ function evaluateRunPolicy(state, findings = defineFindings(state)) {
     reasons: [...findings.map(({ message }) => message), ...verdict.reasons]
   };
 }
+function onOneLine(reason) {
+  return reason.split("\n").map((line) => line.trim()).filter((line) => line !== "").join(" ");
+}
 function refreshDefineOutcome(state, findings) {
   const pending = state.pending_completion;
   if (!pending)
     return state;
   const priorReasons = pending.outcome?.reasons ?? [];
-  const added = findings.map(({ message }) => message).filter((message) => !priorReasons.includes(message));
+  const recorded = new Set(priorReasons);
+  const added = findings.map(({ message }) => message).filter((message) => !recorded.has(message));
   if (added.length === 0)
     return state;
   const reasons = [...priorReasons, ...added];
@@ -55433,7 +55437,8 @@ function refreshDefineOutcome(state, findings) {
     pending_completion: {
       ...pending,
       summary: [
-        `Self-check complete: NEEDS ATTENTION (${reasons.join("; ")}).`,
+        // The summary is read back by line (above): a reason of several lines is written on one.
+        `Self-check complete: NEEDS ATTENTION (${reasons.map(onOneLine).join("; ")}).`,
         `Hard-output score: ${report.totalScore.toFixed(2)} / 1.00`,
         `Deterministic violations: ${report.violations.length}`,
         summary
@@ -59691,10 +59696,16 @@ function projectDefineState(state) {
   if (ticketRefusal)
     return refusal("define_not_ready", ticketRefusal);
   const semanticFindings = semanticReviewFindings(state);
-  if (semanticFindings.length > 0) {
-    return refusal("define_not_ready", semanticFindings.map(({ message }) => message).join("\n"));
-  }
+  if (semanticFindings.length > 0)
+    return refusal("define_not_ready", findingsMessage(semanticFindings));
   return { handoff: parsed.data };
+}
+function findingsMessage(findings) {
+  return findings.map(({ message }) => message).join("\n");
+}
+function defineRefusalReasons(state, { error: error62 }) {
+  const findings = semanticReviewFindings(state);
+  return findings.length > 0 && error62.message === findingsMessage(findings) ? findings.map(({ message }) => message) : [error62.message || error62.code];
 }
 
 // packages/orchestration/dist/handlers/define-findings.js
@@ -60141,7 +60152,8 @@ function finishAutomatic(state, result, dispatched, receipts) {
     const reviewed = withReviewRound(refreshed);
     checked = refreshDefineOutcome(reviewed.state, [
       ...policy.reasons.map((message) => ({ message })),
-      { message: projection.error.message },
+      // One reason per finding of the scope review: joined, they would not match the reasons already recorded.
+      ...defineRefusalReasons(refreshed, projection).map((message) => ({ message })),
       ...reviewed.refusal === void 0 ? [] : [{ message: reviewed.refusal }]
     ]);
   } else {
