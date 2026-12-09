@@ -66,9 +66,10 @@ export type PlanReceipt = z.infer<typeof PlanReceiptSchema>;
 /**
  * One entry of a run's receipt ledger: the invocation a receipt answered, the
  * receipt, and the digest of the reply's JSON value (replyDigest,
- * plan-routing.ts), absent for a reply that is not JSON. The digest binds
- * what the run keeps of a reply (a Plan proposal, a verdict) to the reply
- * that receipt came with.
+ * plan-routing.ts), or of no value for a reply no JSON value is read from
+ * (unreadReplyDigest); absent only in a ledger written before digests. The
+ * digest binds what the run keeps of a reply (a Plan proposal, a verdict,
+ * the axes of a scope review) to the reply that receipt came with.
  */
 export const PlanLedgerEntrySchema = PlanReceiptSchema.extend({
   invocation_id: z.string().min(1),

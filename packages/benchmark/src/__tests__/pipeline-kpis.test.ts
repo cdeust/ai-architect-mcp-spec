@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   cpuMillis,
   measurePipeline,
@@ -7,13 +7,20 @@ import {
 } from "../pipeline-kpis.js";
 import { measurePipelineAsync } from "../pipeline-kpis-async.js";
 
+const processCpu = () => {
+  const { user, system } = process.cpuUsage();
+  return (user + system) / 1000;
+};
+
 describe("pipeline KPIs", () => {
   it("trial+codebase canned-response baseline meets gates with canned dispatcher flag", () => {
+    const before = processCpu();
     const kpis = measurePipeline({
       run_id: "kpi_trial_codebase",
       feature_description: "build a feature for OAuth login",
       codebase_path: "/tmp/benchmark",
     });
+    const spent = processCpu() - before;
 
     expect(kpis.final_action_kind).toBe("done");
     expect(kpis.current_step).toBe("complete");
@@ -47,8 +54,10 @@ describe("pipeline KPIs", () => {
     // run to the gate under `pnpm test:perf`, where nothing else runs; the
     // gate's own logic is tested below on fixed values.
     expect(kpis.wall_time_ms).toBeGreaterThan(0);
-    // The CPU time the process ran during the run, measured beside it.
-    expect(kpis.cpu_time_ms).toBeGreaterThan(0);
+    // Both OS samples may fall on the same counter value. The native run's
+    // reading must still fit inside its surrounding process CPU interval.
+    expect(kpis.cpu_time_ms).toBeGreaterThanOrEqual(0);
+    expect(kpis.cpu_time_ms).toBeLessThanOrEqual(spent);
 
     // is_canned_dispatcher=true suspends distribution_pass_rate gate (popper
     // AP-2 / fermi K4 / shannon S4 / curie A6 cross-audit).
@@ -479,10 +488,32 @@ function baseFakeKpis(overrides: Partial<ReturnType<typeof measurePipeline>> = {
 }
 
 describe("cpu_time_ms: the CPU time the process ran during the run", () => {
-  const processCpu = () => {
-    const { user, system } = process.cpuUsage();
-    return (user + system) / 1000;
+  const input = {
+    run_id: "kpi_cpu_bounds",
+    feature_description: "build a feature for OAuth login",
+    codebase_path: "/tmp/benchmark",
   };
+  // Node reports user and system counters in microseconds, not a guaranteed
+  // positive delta. For example, Node 22.23.5's Windows libuv backend
+  // derives its subsecond samples from whole Win32 milliseconds.
+  // source: https://github.com/nodejs/node/blob/v22.23.5/deps/uv/src/win/util.c
+  const start = { user: 125_000, system: 250_000 };
+  const cases = [
+    { name: "no recorded advance", end: start, ms: 0 },
+    { name: "user only", end: { user: 126_500, system: 250_000 }, ms: 1.5 },
+    { name: "system only", end: { user: 125_000, system: 250_250 }, ms: 0.25 },
+    { name: "user and system", end: { user: 126_500, system: 250_250 }, ms: 1.75 },
+  ];
+
+  function observeCpu(end: NodeJS.CpuUsage) {
+    let sample = start;
+    const events: string[] = [];
+    const cpu = vi.spyOn(process, "cpuUsage").mockImplementation(() => {
+      events.push("cpu");
+      return sample;
+    });
+    return { cpu, events, dispatch: () => { events.push("dispatch"); sample = end; } };
+  }
 
   it("cpuMillis reads the process's user and system CPU time, in milliseconds", () => {
     const before = processCpu();
@@ -492,28 +523,40 @@ describe("cpu_time_ms: the CPU time the process ran during the run", () => {
     expect(read).toBeLessThanOrEqual(after);
   });
 
-  it("measurePipeline measures the CPU time of the run alone, within the process's CPU time around it", () => {
-    const before = processCpu();
-    const kpis = measurePipeline({
-      run_id: "kpi_cpu_bounds",
-      feature_description: "build a feature for OAuth login",
-      codebase_path: "/tmp/benchmark",
-    });
-    const spent = processCpu() - before;
-    expect(kpis.cpu_time_ms).toBeGreaterThan(0);
-    expect(kpis.cpu_time_ms).toBeLessThanOrEqual(spent);
+  it("measurePipeline subtracts the CPU samples bracketing the dispatch", () => {
+    for (const { name, end, ms } of cases) {
+      const { cpu, events, dispatch } = observeCpu(end);
+      let kpis: ReturnType<typeof measurePipeline>;
+      try {
+        kpis = measurePipeline({ ...input, craftResult: dispatch });
+      } finally {
+        cpu.mockRestore();
+      }
+      expect(events, name).toEqual(["cpu", "dispatch", "cpu"]);
+      expect(kpis.iteration_count, name).toBe(1);
+      expect(kpis.cpu_time_ms, name).toBe(ms);
+    }
   });
 
-  it("measurePipelineAsync measures it the same way", async () => {
-    const before = processCpu();
-    const kpis = await measurePipelineAsync({
-      run_id: "kpi_cpu_bounds_async",
-      feature_description: "build a feature for OAuth login",
-      codebase_path: "/tmp/benchmark",
-      dispatch: async () => undefined,
-    });
-    const spent = processCpu() - before;
-    expect(kpis.cpu_time_ms).toBeGreaterThanOrEqual(0);
-    expect(kpis.cpu_time_ms).toBeLessThanOrEqual(spent);
+  it("measurePipelineAsync samples the CPU counter after the awaited dispatch", async () => {
+    for (const { name, end, ms } of cases) {
+      const { cpu, events, dispatch } = observeCpu(end);
+      let kpis: Awaited<ReturnType<typeof measurePipelineAsync>>;
+      try {
+        kpis = await measurePipelineAsync({
+          ...input,
+          dispatch: async () => {
+            await Promise.resolve();
+            dispatch();
+            return undefined;
+          },
+        });
+      } finally {
+        cpu.mockRestore();
+      }
+      expect(events, name).toEqual(["cpu", "dispatch", "cpu"]);
+      expect(kpis.iteration_count, name).toBe(1);
+      expect(kpis.cpu_time_ms, name).toBe(ms);
+    }
   });
 });

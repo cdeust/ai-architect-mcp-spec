@@ -156,6 +156,19 @@ function rawReplyDigest(raw_text: string): string | undefined {
 }
 
 /**
+ * The digest a ledger entry carries for a reply no JSON value is read from:
+ * text that is not JSON, absent or empty, or longer than a model reply
+ * (fitsModelReplyText), which parseReply (reviewed-plan.ts) refuses to read.
+ * The hashed text starts with a word no canonical JSON form starts with, so
+ * it is the digest of no value (replyDigest) and nothing a run keeps binds to
+ * it. Every entry this version writes then carries a digest, and an entry
+ * without one was written before digests existed (undigestedReceipt).
+ */
+function unreadReplyDigest(raw_text: string | undefined): string {
+  return createHash("sha256").update("unread reply\n" + (raw_text ?? "")).digest("hex");
+}
+
+/**
  * The receipt of an invocation read once (soleReceipt) whose reply was
  * `value`: the ledger entry's digest is replyDigest(value). What the run
  * keeps of a reply (a proposal, a verdict) is then the reply that receipt
@@ -164,6 +177,17 @@ function rawReplyDigest(raw_text: string): string | undefined {
 export function boundReply(state: PipelineState, invocation_id: string, route: PlanModel, value: unknown): PlanReceipt | undefined {
   const entries = entriesOf(state, invocation_id);
   return entries.length === 1 && entries[0]!.reply_sha256 === replyDigest(value) ? onRoute(entries[0], route) : undefined;
+}
+
+/**
+ * The receipt of an invocation read once (soleReceipt) whose entry carries no
+ * reply digest: one written by a version before digests, since this one
+ * writes a digest for every reply (withReceipts). Nothing binds what such a
+ * run kept to its reply; a reader names the decision that lets it serve one.
+ */
+export function undigestedReceipt(state: PipelineState, invocation_id: string, route: PlanModel): PlanReceipt | undefined {
+  const entries = entriesOf(state, invocation_id);
+  return entries.length === 1 && entries[0]!.reply_sha256 === undefined ? onRoute(entries[0], route) : undefined;
 }
 
 /** Whether the ledger holds a reply to `invocation_id`, under any route. */
@@ -183,10 +207,9 @@ export function withReceipts(state: PipelineState, receipts: ReadonlyMap<string,
   let ledger = [...observedReceipts(state)];
   for (const [invocation_id, receipt] of receipts) {
     const raw_text = result.responses.find((reply) => reply.invocation_id === invocation_id)?.raw_text;
-    // A receipt without a reply text, or with an empty one (not JSON either), records no digest; nor does a reply
-    // longer than a model reply, which parseReply (reviewed-plan.ts) refuses to read, so no digest of it is ever compared.
-    const reply_sha256 = raw_text && fitsModelReplyText(raw_text) && rawReplyDigest(raw_text);
-    const entry: PlanLedgerEntry = { invocation_id, ...receipt, ...(reply_sha256 ? { reply_sha256 } : {}) };
+    // A reply read as JSON records the digest of its value; any other records the digest of no value (unreadReplyDigest).
+    const reply_sha256 = (raw_text && fitsModelReplyText(raw_text) ? rawReplyDigest(raw_text) : undefined) ?? unreadReplyDigest(raw_text);
+    const entry: PlanLedgerEntry = { invocation_id, ...receipt, reply_sha256 };
     ledger = [...ledger.filter((kept) => kept.invocation_id !== invocation_id || kept.provider !== receipt.provider ||
       kept.model !== receipt.model || kept.session_id !== receipt.session_id), entry];
   }
