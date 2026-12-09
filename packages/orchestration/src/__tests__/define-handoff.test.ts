@@ -289,12 +289,16 @@ it("names every finding of the scope review in the refusal of the Define", () =>
     expect(defineRefusalReasons(reviewed, { error: { code: "define_not_ready", message } })).toEqual([message]);
   }
   expect(defineRefusalReasons(enabled, { error: { code: "define_document_invalid", message: "Two\nlines." } })).toEqual(["Two\nlines."]);
+  // A refusal is never without a reason: where no review is asked for, and so none holds a finding, a message that says nothing is still its one reason.
+  expect(defineRefusalReasons(ready(), { error: { code: "define_document_invalid", message: "" } })).toEqual([""]);
 });
 
 it("writes a reason of several lines on the one summary line it is read back from", () => {
   const state = ready();
-  const first = refreshDefineOutcome(state, [{ message: "✖ Invalid input\n  → at requirements" }]);
-  expect(first.pending_completion!.outcome!.reasons).toEqual(["✖ Invalid input\n  → at requirements"]);
+  // The reason is kept as the finding wrote it; its blank line and the blanks around its lines are not in the summary.
+  const reason = "✖ Invalid input \n\n  → at requirements";
+  const first = refreshDefineOutcome(state, [{ message: reason }]);
+  expect(first.pending_completion!.outcome!.reasons).toEqual([reason]);
   expect(first.pending_completion!.summary.split("\n")[0]).toBe("Self-check complete: NEEDS ATTENTION (✖ Invalid input → at requirements).");
   // A later refresh replaces that line whole: no fragment of the earlier one stays in the summary.
   const second = refreshDefineOutcome(first, [{ message: "Another finding." }]);

@@ -22,6 +22,13 @@ import { makeAuditFlagsNullable } from "../persistence/quality-score-migration.j
 // it; better-sqlite3's busy timeout is 5 s. The default of vitest, 5 s, would
 // end the test before either gave its own reason.
 const TWO_PROCESS_TIMEOUT_MS = 30_000;
+// Every test here creates a database file, writes it and reads it back, each
+// write synced to the disk. Nothing in them waits: the time is the disk's. On a
+// hosted Windows runner under the load of the whole suite, one of them passed
+// the default of vitest, 5 s, on 9 December 2026 (the file took 12.9 s for its
+// seven tests). The bound is a fuse against a test that never ends, not a
+// measure of the code.
+const DISK_TIMEOUT_MS = 30_000;
 
 interface RawDatabase {
   exec(sql: string): void;
@@ -125,7 +132,7 @@ function schemaVersionOf(path: string): number {
   return rows[0]!.schema_version;
 }
 
-describe.skipIf(Raw === null)("quality scores without audit flags (#121)", () => {
+describe.skipIf(Raw === null)("quality scores without audit flags (#121)", { timeout: DISK_TIMEOUT_MS }, () => {
   it("records and returns a score whose audit flags are absent", () => {
     const repo = tryCreateEvidenceRepository(tempDb())!;
     repo.recordQualityScore(score());

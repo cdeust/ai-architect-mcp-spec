@@ -55416,6 +55416,9 @@ function evaluateRunPolicy(state, findings = defineFindings(state)) {
     reasons: [...findings.map(({ message }) => message), ...verdict.reasons]
   };
 }
+function onOneLine(reason) {
+  return reason.split("\n").map((line) => line.trim()).filter((line) => line !== "").join(" ");
+}
 function refreshDefineOutcome(state, findings) {
   const pending = state.pending_completion;
   if (!pending)
@@ -55434,7 +55437,7 @@ function refreshDefineOutcome(state, findings) {
       ...pending,
       summary: [
         // The summary is read back by line (above): a reason of several lines is written on one.
-        `Self-check complete: NEEDS ATTENTION (${reasons.map((reason) => reason.replace(/\s*\n\s*/g, " ")).join("; ")}).`,
+        `Self-check complete: NEEDS ATTENTION (${reasons.map(onOneLine).join("; ")}).`,
         `Hard-output score: ${report.totalScore.toFixed(2)} / 1.00`,
         `Deterministic violations: ${report.violations.length}`,
         summary

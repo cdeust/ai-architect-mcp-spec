@@ -224,6 +224,17 @@ export function evaluateRunPolicy(state: PipelineState, findings = defineFinding
   };
 }
 
+/**
+ * A reason of several lines as one line: its lines without the blanks around
+ * them, the empty ones left out, a space between them. It is cut at the line
+ * breaks and not matched by a pattern: a reason is the text of a finding, of
+ * any length, and a pattern of blanks around a line break takes a time that
+ * grows with the square of a run of blanks.
+ */
+function onOneLine(reason: string): string {
+  return reason.split("\n").map(line => line.trim()).filter(line => line !== "").join(" ");
+}
+
 /** Refresh a checkpoint saved under older validation rules before it can finalize. */
 export function refreshDefineOutcome(state: PipelineState, findings: ReturnType<typeof defineFindings>): PipelineState {
   const pending = state.pending_completion;
@@ -242,7 +253,7 @@ export function refreshDefineOutcome(state: PipelineState, findings: ReturnType<
       ...pending,
       summary: [
         // The summary is read back by line (above): a reason of several lines is written on one.
-        `Self-check complete: NEEDS ATTENTION (${reasons.map(reason => reason.replace(/\s*\n\s*/g, " ")).join("; ")}).`,
+        `Self-check complete: NEEDS ATTENTION (${reasons.map(onOneLine).join("; ")}).`,
         `Hard-output score: ${report.totalScore.toFixed(2)} / 1.00`,
         `Deterministic violations: ${report.violations.length}`,
         summary,
