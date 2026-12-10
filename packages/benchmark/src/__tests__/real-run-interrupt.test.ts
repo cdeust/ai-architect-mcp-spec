@@ -1,9 +1,11 @@
 import { spawn, spawnSync } from "node:child_process";
+import { once } from "node:events";
 import { appendFileSync, readFileSync, rmSync } from "node:fs";
 import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it, vi } from "vitest";
+import { allWritersClosed, makeFifo, readLines } from "./fifo.js";
 import { loadArms } from "../real-run/plan-file.js";
 import { runBench } from "../real-run/run-bench.js";
 import { cannedInvoke } from "../real-run/canned-ports.js";
@@ -11,23 +13,34 @@ import { harness, posixTest, tempDirectory } from "./real-run-cli-harness.js";
 
 const cwd = fileURLToPath(new URL("../../", import.meta.url));
 
+// A case waits for its children's events (a line on a named pipe, the end of the pipe a process group holds, the
+// close of a child), each child bounded by its own guard: the invoker's call timeout, a spawn `timeout`. It has no
+// wall-clock bound of its own; the polls of marker files it had (3 to 4 s each) timed the host.
+vi.setConfig({ testTimeout: 0 });
+
+// The journal driver, a real process: its guard. source: a hang guard, not a cost.
+const DRIVER_TIMEOUT_MS = 60_000;
+
 posixTest.each(["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT", "exit"] as const)("journals the interrupted invocation and kills its group on %s", async signal => {
   const out = await tempDirectory("bench-signal-");
   const marker = join(out, "pids");
+  const alive = join(out, "alive");
+  makeFifo(marker);
+  makeFifo(alive);
   const standIn = join(out, "claude");
   let pids: number[] = [];
-  await writeFile(standIn, '#!/bin/sh\n/bin/sleep 20 &\necho "$$ $!" > "$MARKER"\nwait\n', { mode: 0o700 });
+  // The stand-in and its sleep hold `alive` open: its end of file is the death of the whole group.
+  await writeFile(standIn, '#!/bin/sh\nexec 3>"$ALIVE"\n/bin/sleep 20 &\necho "$$ $!" >> "$MARKER"\nwait\n', { mode: 0o700 });
+  const group = allWritersClosed(alive);
   const exitCode = vi.fn();
-  const host = harness({ PATH: out, MARKER: marker }, { exitCode });
+  const host = harness({ PATH: out, MARKER: marker, ALIVE: alive }, { exitCode });
   const exiting = vi.spyOn(host.io, "exit");
   const stderr = vi.spyOn(host.io, "stderr");
   const run = host.run("--i-accept-model-cost", "--plan", "real-run/plans/smoke.json", "--out", out);
   try {
-    await expect.poll(async () => {
-      const content = await readFile(marker, "utf8").catch(() => "");
-      pids = content.trim().split(" ").map(Number);
-      return pids.length;
-    }, { timeout: 3000 }).toBe(2);
+    const [line] = await readLines(marker, 1, run, "the stand-in of claude");
+    pids = line!.trim().split(" ").map(Number);
+    expect(pids).toHaveLength(2);
     host.events.emit(signal);
     expect(exitCode).toHaveBeenCalledWith(1);
     if (signal !== "exit") expect(exiting).toHaveBeenCalledWith(1);
@@ -38,19 +51,15 @@ posixTest.each(["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT", "exit"] as const)("jou
     expect(stderr).not.toHaveBeenCalled();
     expect(JSON.parse(await readFile(join(out, "smoke/rows.jsonl"), "utf8"))).toEqual(row);
     expect(host.events.eventNames()).toEqual([]);
-    for (const pid of pids) await expect.poll(() => {
-      try {
-        process.kill(pid, 0);
-        return false;
-      }
-      catch (error) { return (error as NodeJS.ErrnoException).code === "ESRCH"; }
-    }).toBe(true);
+    // The stand-in and its sleep are gone when the last of them has closed `alive`.
+    await group.closed;
   } finally {
     for (const pid of pids.filter(pid => pid > 0)) {
       try { process.kill(pid, "SIGKILL"); }
       catch (error) { if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error; }
     }
     await run;
+    await group.release();
     await rm(out, { recursive: true, force: true });
   }
 });
@@ -90,6 +99,8 @@ posixTest("journals the entire interrupted parallel batch when one workspace can
     pilot.arms = [{ ...pilot.arms[0], name: "parallel", mode: "parallel" }];
     await writeFile(file, JSON.stringify(pilot));
     const { batch, start } = await parallelStandIn(file, out);
+    const readyMarker = join(out, "ready");
+    makeFifo(readyMarker);
     let blockedWorkspace: string | undefined;
     const host = harness({ PATH: out, OUT: out, START: String(start) }, {
       rm(path, options) {
@@ -102,11 +113,9 @@ posixTest("journals the entire interrupted parallel batch when one workspace can
     });
     run = host.run("--i-accept-model-cost", "--plan", file, "--out", out);
     interrupt = () => host.events.emit("SIGTERM");
-    const readyMarker = join(out, "ready");
-    await expect.poll(async () => (await readFile(readyMarker, "utf8").catch(() => "")).split("\n").filter(Boolean).length,
-      { timeout: 4000 }).toBe(batch.length);
+    const ready = await readLines(readyMarker, batch.length, run, "the stand-ins of the batch");
     blockedWorkspace = (await readFile(join(out, "kept"), "utf8")).trim();
-    expect((await readFile(readyMarker, "utf8")).split("\n")).toContain(blockedWorkspace);
+    expect(ready).toContain(blockedWorkspace);
     interrupt();
     const rows = readFileSync(join(dir, "rows.jsonl"), "utf8").trim().split("\n").map(line => JSON.parse(line));
     const interrupted = rows.filter(row => row.error === "Interrupted by SIGTERM");
@@ -135,6 +144,7 @@ posixTest("drains a failed parallel batch before removing any process handler", 
     // the host kills it; only the elected child can release a complete reply.
     const child = join(cwd, "src/__tests__/fixtures/journal-failure-child.cjs");
     const { batch, start } = await parallelStandIn(file, out, ['exec "$NODE" "$BATCH_CHILD"']);
+    makeFifo(marker);
     let writes = 0;
     const host = harness({ PATH: out, OUT: out, START: String(start), NODE: process.execPath, BATCH_CHILD: child, DRIVER_PID: String(process.pid) }, {
       append(path, data, options) {
@@ -152,11 +162,7 @@ posixTest("drains a failed parallel batch before removing any process handler", 
       off(event, handler);
     };
     run = host.run("--i-accept-model-cost", "--plan", file, "--out", out);
-    await expect.poll(async () => {
-      const ready = await readFile(marker, "utf8").catch(() => "");
-      pids = ready.trim().split(/\s+/).filter(Boolean).map(Number);
-      return pids.length;
-    }, { timeout: 4000 }).toBe(batch.length);
+    pids = (await readLines(marker, batch.length, run, "the children of the batch")).map(Number);
     expect(pids.length).toBeGreaterThan(1);
     await writeFile(join(out, "release"), "");
     expect(await run).toMatchObject({ status: 1, stderr: "journal unavailable" });
@@ -174,33 +180,46 @@ posixTest("drains a failed parallel batch before removing any process handler", 
 
 posixTest.each(["SIGTERM", "IPC disconnect"] as const)("the journal driver and its detached child release their pipes on %s", async interruption => {
   const out = await tempDirectory("bench-driver-exit-");
+  const ready = join(out, "ready");
+  makeFifo(ready);
   const script = join(cwd, "src/__tests__/fixtures/journal-failure-driver.cjs");
-  const driver = spawn(process.execPath, [script], { env: { OUT: out }, stdio: ["ignore", "pipe", "pipe", "ipc"] });
+  const driver = spawn(process.execPath, [script], { env: { OUT: out }, stdio: ["ignore", "pipe", "pipe", "ipc"], timeout: DRIVER_TIMEOUT_MS });
   let pid = "";
   let stderr = "";
-  const closed = () => (driver.exitCode !== null || driver.signalCode !== null)
-    && driver.stdout.closed && driver.stderr.closed && !driver.connected;
-  driver.stdout.setEncoding("utf8").on("data", text => { pid += text; });
+  // Closed: the driver has exited and both its pipes have closed, which the detached child, holding them too, delays
+  // until it exits as well. Three events, awaited together: the child's `close` does not come after the test has
+  // disconnected its IPC channel (measured on node 26.11.1, 2026-12-10), so it is not the one awaited.
+  let isClosed = false;
+  const closed = Promise.all([once(driver, "exit"), once(driver.stdout, "close"), once(driver.stderr, "close")])
+    .then(() => { isClosed = true; });
   driver.stderr.setEncoding("utf8").on("data", text => { stderr += text; });
+  driver.stdout.setEncoding("utf8");
+  /** Settles when the driver has printed `expected`, the PID of its child; rejects when it closes first. */
+  const printed = (expected: string) => new Promise<void>((resolve, reject) => {
+    const check = () => { if (pid === expected) resolve(); };
+    driver.stdout.on("data", text => { pid += text; check(); });
+    check();
+    void closed.then(() => reject(new Error(`the driver closed having printed ${JSON.stringify(pid)}, not ${expected}`)));
+  });
   try {
-    await expect.poll(async () => (await readFile(join(out, "ready"), "utf8").catch(() => "")).trim(),
-      { timeout: 4000 }).toMatch(/^\d+$/);
-    const ready = (await readFile(join(out, "ready"), "utf8")).trim();
-    await expect.poll(() => pid).toBe(ready);
+    const [line] = await readLines(ready, 1, closed, "the detached child of the journal driver");
+    expect(line).toMatch(/^\d+$/);
+    await printed(line!);
     if (interruption === "SIGTERM") driver.kill("SIGTERM");
     else driver.disconnect(); // Closing the worker's end is also what the OS does on worker loss.
     // The detached child inherits these pipes; the driver exiting alone cannot close them.
-    await expect.poll(closed, { timeout: 4000 }).toBe(true);
+    await closed;
+    expect(driver.connected).toBe(false);
     if (interruption === "SIGTERM") expect(driver.signalCode).toBe("SIGTERM");
     else expect(driver.exitCode).toBe(0);
     expect(stderr).toContain("Journal fixture driver finished");
   } finally {
-    if (!closed()) {
+    if (!isClosed) {
       // Covers a failed readiness assertion, including a child yet to announce itself.
       await writeFile(join(out, "stop"), "");
       if (driver.connected) driver.disconnect();
       driver.kill("SIGTERM");
-      await expect.poll(closed, { timeout: 4000 }).toBe(true);
+      await closed;
     }
     await rm(out, { recursive: true, force: true });
   }

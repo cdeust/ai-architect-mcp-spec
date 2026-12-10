@@ -93,15 +93,19 @@ async function resolveOracle(
  *                when the oracle resolved the claim. The repository write is
  *                done before this returns; the log line is written before it
  *                returns too unless the claim carries external grounding, in
- *                which case it follows the oracle's answer.
- * invariant:     a persistence error never reaches the caller.
+ *                which case it follows the oracle's answer. The promise
+ *                returned settles when the log line is written (or its
+ *                writing failed): a caller that need not wait ignores it, a
+ *                test awaits it instead of polling the log against a deadline.
+ * invariant:     a persistence error never reaches the caller: the promise
+ *                never rejects.
  */
 export function writeObservation(
   repo: Pick<ReliabilityRepository, "recordObservation">,
   obs: FlushedObservation,
   runId: string | undefined,
-): void {
-  void (async () => {
+): Promise<void> {
+  return (async () => {
     try {
       repo.recordObservation(obs.judge, obs.claimType, obs.observation);
 

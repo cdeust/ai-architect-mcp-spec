@@ -7,6 +7,7 @@
  */
 import { spawn } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
+import { vi } from "vitest";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
@@ -17,6 +18,12 @@ const ENTRY = join(__dirname, "..", "..", "dist", "index.js");
 // check-health-stdio.test.ts); a validator call on a 100,000-char section is
 // far below it.
 const RESPONSE_TIMEOUT_MS = 30_000;
+
+// A test of the built server waits for its answers, each bounded by RESPONSE_TIMEOUT_MS, the guard of a real
+// process that may never answer (it names the method), and for its exit, which fails every pending request at
+// once. So a test, and the hook that starts the server, have no wall-clock bound of their own: a bound over the
+// whole test timed the host (the files that import this one each repeated a 120 s constant for it).
+vi.setConfig({ testTimeout: 0, hookTimeout: 0 });
 
 export interface ToolResponse {
   /** The text of the tool result, as the host receives it. */

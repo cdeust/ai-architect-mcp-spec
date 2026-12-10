@@ -12,7 +12,7 @@ import { writeObservation } from "./observation-writer.js";
 export function drainReliabilityObservations(state, repo) {
     if (repo !== null) {
         for (const queued of state.reliability_observations) {
-            writeObservation(repo, {
+            void writeObservation(repo, {
                 claim_id: queued.claim_id,
                 judge: queued.judge,
                 claimType: queued.claim_type,

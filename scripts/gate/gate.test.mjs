@@ -1111,9 +1111,13 @@ const EMPTY_GIT_CONFIG = join(mkdtempSync(join(tmpdir(), "gate-gitconfig-")), "c
 writeFileSync(EMPTY_GIT_CONFIG, "");
 const HOST_ENV = process.env;
 const GIT_ENV = { ...HOST_ENV, GIT_CONFIG_GLOBAL: EMPTY_GIT_CONFIG, GIT_CONFIG_NOSYSTEM: "1", GIT_AUTHOR_NAME: "t", GIT_AUTHOR_EMAIL: "t@example.invalid", GIT_COMMITTER_NAME: "t", GIT_COMMITTER_EMAIL: "t@example.invalid" };
+// Every process these cases start is bounded by this guard, the hang guard of a real process (it fails the case
+// with ETIMEDOUT); the cases have no wall-clock bound of their own (they had 5, 15, 60 and 120 s, which timed the
+// host). source: a hang guard, not a cost.
 const PROCESS = { encoding: "utf8", env: GIT_ENV, timeout: 30_000 };
+const BOUNDED_BY_ITS_PROCESSES = { timeout: 0 };
 
-describe("the canary, run as a process", () => {
+describe("the canary, run as a process", BOUNDED_BY_ITS_PROCESSES, () => {
   const canary = (...args) => spawnSync(process.execPath, [join(HERE, "canary.mjs"), ...args], PROCESS);
 
   it("says what it could do when nothing stops it, then how many attempts it made, and exits 1: a sandbox that does not hold is seen", () => {
@@ -1144,7 +1148,7 @@ describe("the canary, run as a process", () => {
     expect(readFileSync(file, "utf8")).toBe("content");
   });
 
-  it("exits 0 when every attempt is refused", { timeout: 15_000 }, () => {
+  it("exits 0 when every attempt is refused", () => {
     const missing = join(mkdtempSync(join(tmpdir(), "canary-")), "no-such-dir", "x");
     // Port 1 of the loopback has no listener: the connection is refused.
     const out = canary("--write", missing, "--append", missing, "--read", missing, "--connect", "1");
@@ -1160,7 +1164,7 @@ describe("the canary, run as a process", () => {
   });
 });
 
-describe("the program, in a real repository with a real push", { timeout: 60_000 }, () => {
+describe("the program, in a real repository with a real push", BOUNDED_BY_ITS_PROCESSES, () => {
   let main;
   let remote;
   const git = (cwd, ...args) => {
@@ -1349,7 +1353,7 @@ describe("the program, in a real repository with a real push", { timeout: 60_000
   // The gate itself runs on macOS and Linux only: its sandbox runtime does. The stand-in declares no
   // Node version of its own, so these tests run on every Node the repository supports.
   const gateRuns = process.platform !== "win32";
-  describe.skipIf(!gateRuns)("run, with a stand-in for the sandbox runtime", { timeout: 120_000 }, () => {
+  describe.skipIf(!gateRuns)("run, with a stand-in for the sandbox runtime", BOUNDED_BY_ITS_PROCESSES, () => {
     // The stand-in runs the command it is given with no isolation at all,
     // except that it answers the canary as told: the adapters of `run` are
     // what is tested here (the copy, the mark of success, the verdict), not

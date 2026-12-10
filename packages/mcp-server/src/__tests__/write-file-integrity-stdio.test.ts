@@ -127,7 +127,7 @@ it("reads a write back in pages, checks it, and has its file_written accepted on
     await server?.close();
     rmSync(home, { recursive: true, force: true });
   }
-}, 120_000);
+});
 
 it("refuses, as often as it comes, a file_written for another file, the run unchanged", async () => {
   const home = mkdtempSync(join(tmpdir(), "prd-gen-write-refused-"));
@@ -145,7 +145,7 @@ it("refuses, as often as it comes, a file_written for another file, the run unch
     await server?.close();
     rmSync(home, { recursive: true, force: true });
   }
-}, 120_000);
+});
 
 it("refuses a file_written without its digest at the tool's schema, the run unchanged", async () => {
   const home = mkdtempSync(join(tmpdir(), "prd-gen-write-schema-"));
@@ -165,4 +165,4 @@ it("refuses a file_written without its digest at the tool's schema, the run unch
     await server?.close();
     rmSync(home, { recursive: true, force: true });
   }
-}, 120_000);
+});
