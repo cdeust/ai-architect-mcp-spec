@@ -7,7 +7,9 @@
  */
 import { spawnSync } from "node:child_process";
 import { createReadStream } from "node:fs";
-import { open } from "node:fs/promises";
+import { access, open, writeFile } from "node:fs/promises";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 
 /** source: a hang guard of `mkfifo`, not a cost. */
 const MKFIFO_TIMEOUT_MS = 10_000;
@@ -16,6 +18,11 @@ const MKFIFO_TIMEOUT_MS = 10_000;
 export function makeFifo(path: string): void {
   const made = spawnSync("mkfifo", [path], { encoding: "utf8", timeout: MKFIFO_TIMEOUT_MS });
   if (made.error || made.status !== 0) throw new Error(`mkfifo ${path} failed: ${made.error?.message ?? made.stderr}`);
+}
+
+/** An unterminated tail is not a readiness record, even when it already contains a PID. */
+export function completeLines(text: string): string[] {
+  return text.split("\n").slice(0, -1).filter(Boolean);
 }
 
 /**
@@ -37,7 +44,7 @@ export function readLines(path: string, count: number, ended: Promise<unknown>, 
     };
     stream.on("data", (chunk) => {
       text += chunk;
-      const lines = text.split("\n").filter(Boolean);
+      const lines = completeLines(text);
       if (lines.length >= count) finish(() => resolve(lines.slice(0, count)));
     });
     stream.on("error", (error) => finish(() => reject(error)));
@@ -74,4 +81,27 @@ export function allWritersClosed(path: string): { closed: Promise<void>; release
     await closed;
   };
   return { closed, release };
+}
+
+/** Both holders stay live until the host stops them. A release or independent guard latches failure before EOF. */
+export async function heldGroup(out: string) {
+  const marker = join(out, "pids"), alive = join(out, "alive"), release = join(out, "release");
+  const survivor = join(out, "survivor");
+  makeFifo(marker);
+  makeFifo(alive);
+  const fixture = fileURLToPath(new URL("./fixtures/held-group.cjs", import.meta.url));
+  await writeFile(join(out, "claude"), '#!/bin/sh\nexec "$NODE" "$FIXTURE"\n', { mode: 0o700 });
+  const group = allWritersClosed(alive);
+  return {
+    marker,
+    env: { PATH: out, ALIVE: alive, MARKER: marker, RELEASE: release, SURVIVOR: survivor, NODE: process.execPath, FIXTURE: fixture },
+    async stopped() {
+      await group.closed;
+      try { await access(survivor); }
+      catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return; throw error; }
+      throw new Error("A stand-in survived cancellation and took the fixture release or guard");
+    },
+    unblock: () => writeFile(release, ""),
+    close: group.release,
+  };
 }

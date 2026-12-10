@@ -5,7 +5,7 @@ import { readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it, vi } from "vitest";
-import { allWritersClosed, makeFifo, readLines } from "./fifo.js";
+import { heldGroup, makeFifo, readLines } from "./fifo.js";
 import { loadArms } from "../real-run/plan-file.js";
 import { runBench } from "../real-run/run-bench.js";
 import { cannedInvoke } from "../real-run/canned-ports.js";
@@ -23,24 +23,15 @@ const DRIVER_TIMEOUT_MS = 60_000;
 
 posixTest.each(["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT", "exit"] as const)("journals the interrupted invocation and kills its group on %s", async signal => {
   const out = await tempDirectory("bench-signal-");
-  const marker = join(out, "pids");
-  const alive = join(out, "alive");
-  makeFifo(marker);
-  makeFifo(alive);
-  const standIn = join(out, "claude");
-  let pids: number[] = [];
-  // The stand-in and its sleep hold `alive` open: its end of file is the death of the whole group.
-  await writeFile(standIn, '#!/bin/sh\nexec 3>"$ALIVE"\n/bin/sleep 20 &\necho "$$ $!" >> "$MARKER"\nwait\n', { mode: 0o700 });
-  const group = allWritersClosed(alive);
+  const group = await heldGroup(out);
   const exitCode = vi.fn();
-  const host = harness({ PATH: out, MARKER: marker, ALIVE: alive }, { exitCode });
+  const host = harness(group.env, { exitCode });
   const exiting = vi.spyOn(host.io, "exit");
   const stderr = vi.spyOn(host.io, "stderr");
   const run = host.run("--i-accept-model-cost", "--plan", "real-run/plans/smoke.json", "--out", out);
   try {
-    const [line] = await readLines(marker, 1, run, "the stand-in of claude");
-    pids = line!.trim().split(" ").map(Number);
-    expect(pids).toHaveLength(2);
+    const [line] = await readLines(group.marker, 1, run, "the stand-in of claude");
+    expect(line).toMatch(/^\d+ \d+$/);
     host.events.emit(signal);
     expect(exitCode).toHaveBeenCalledWith(1);
     if (signal !== "exit") expect(exiting).toHaveBeenCalledWith(1);
@@ -51,15 +42,11 @@ posixTest.each(["SIGINT", "SIGTERM", "SIGHUP", "SIGQUIT", "exit"] as const)("jou
     expect(stderr).not.toHaveBeenCalled();
     expect(JSON.parse(await readFile(join(out, "smoke/rows.jsonl"), "utf8"))).toEqual(row);
     expect(host.events.eventNames()).toEqual([]);
-    // The stand-in and its sleep are gone when the last of them has closed `alive`.
-    await group.closed;
+    await group.stopped();
   } finally {
-    for (const pid of pids.filter(pid => pid > 0)) {
-      try { process.kill(pid, "SIGKILL"); }
-      catch (error) { if ((error as NodeJS.ErrnoException).code !== "ESRCH") throw error; }
-    }
+    await group.unblock();
     await run;
-    await group.release();
+    await group.close();
     await rm(out, { recursive: true, force: true });
   }
 });

@@ -43,10 +43,26 @@ def steps(job):
 
 def runs_node(step):
     """Whether a step runs a command of ci.json or a Node tool (a `run:` step, comments left out)."""
-    if not re.search(r"^\s+(?:- )?run:", step, re.M):
-        return False
-    code = "\n".join(line.strip() for line in step.splitlines() if not line.strip().startswith("#"))
-    return bool(NODE_RUN.search(code))
+    # Match the step's run key (either the first key or a sibling of name), not
+    # a nested environment value, and pass only its shell scalar to NODE_RUN.
+    lines = step.splitlines()
+    for index, line in enumerate(lines):
+        match = re.match(r"^(?:      - |        )run:[ \t]*(.*)$", line)
+        if match is None:
+            continue
+        value = match[1].strip()
+        if re.fullmatch(r"[|>][+\-1-9]{0,2}(?:\s+#.*)?", value):
+            block = []
+            for item in lines[index + 1:]:
+                if item.strip() and len(item) - len(item.lstrip(" ")) <= 8:
+                    break
+                if not item.lstrip().startswith("#"):
+                    block.append(item.strip())
+            value = (" " if value.startswith(">") else "\n").join(block)
+        elif len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
+            value = value[1:-1]
+        return bool(NODE_RUN.search(value))
+    return False
 
 
 def unpinned(text):
@@ -72,6 +88,17 @@ class NodeIsPinned(unittest.TestCase):
         for path in WORKFLOWS:
             with self.subTest(workflow=path.name):
                 self.assertEqual(unpinned(path.read_text(encoding="utf-8")), [])
+
+    def test_reads_the_shell_scalar_not_its_yaml_key_or_siblings(self):
+        for run in ("node --version", "npm ci", "'pnpm test'", '"npx tool"'):
+            with self.subTest(run=run):
+                self.assertTrue(runs_node("      - run: " + run))
+                self.assertTrue(runs_node("      - name: Check\n        run: " + run))
+        self.assertTrue(runs_node("      - run: |\n          # comment\n          node --version"))
+        self.assertTrue(runs_node("      - run: >-\n          npm\n          ci"))
+        self.assertFalse(runs_node("      - run: echo ok\n        name: $CI_COMMAND"))
+        self.assertFalse(runs_node("      - run: |\n          echo ok\n        name: $CI_COMMAND"))
+        self.assertFalse(runs_node("      - uses: tool@v1\n        env:\n          run: node --version"))
 
     def test_a_job_that_runs_a_ci_command_before_its_setup_is_refused(self):
         workflow = (
