@@ -27,6 +27,7 @@ import {
   type PlanAttempt, type PlanModel, type PlanningRequest, type PlanProposal, type PlanReceipt, type PlanRevision, type PlanRevisionContext,
   type PlanError, type PlanRevisionError, type PlanVerdict,
 } from "./types/plan-review.js";
+import { DRAFT_INSTRUCTION, REVIEW_INSTRUCTION } from "./plan-instructions.js";
 import { boundReply, hasReply, observedReceipts, soleReceipt } from "./plan-routing.js";
 import { clearScopeReview } from "./semantic-review.js";
 import type { ActionResult, NextAction } from "./types/actions.js";
@@ -49,17 +50,6 @@ export interface PlanReviewStep {
 }
 
 export { MAX_PLAN_REVISIONS };
-const DRAFT_INSTRUCTION = "Write a planning proposal. Return only JSON with step, objective, verification and " +
-  "acceptance_ids. Include each Define acceptance ID exactly once, and state an explicit, concrete check in " +
-  "verification for every acceptance criterion in define.acceptance without summarizing or omitting any. When " +
-  "prior_review is present, address every finding from prior_review.verdict.findings while keeping all acceptance " +
-  "criteria covered. A finding that only the operator can answer stays open: do not answer it by an assumption " +
-  "that define, intent or clarification does not state.";
-const REVIEW_INSTRUCTION = "Compare the exact proposed plan with Define. Return only JSON with plan_sha256, status " +
-  "(clear, needs_attention or blocked) and findings. Each finding contains acceptance_id and a specific detail or " +
-  "clarification. Clear requires no findings. When prior_review is present, a finding of prior_review.verdict that " +
-  "the plan answers by an assumption that define, intent or clarification does not state stays a finding, and the " +
-  "status is then needs_attention.";
 export { PLAN_ACTION_TOO_LARGE, PLAN_DRAFT_REFUSED, PLAN_RECORD_UNBOUND, PLAN_REVIEW_REFUSED };
 
 /**

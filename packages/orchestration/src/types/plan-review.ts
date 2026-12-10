@@ -94,12 +94,116 @@ export function sharesSession(receipts: readonly PlanReceipt[]): boolean {
 
 // Source: architect-os fcf9d2c6, packages/sandbox/src/step-record.ts (isStepName).
 export const PlanStepNameSchema = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
-/** The shape of a one-Step proposal, whoever wrote it: unbounded, as a Define-derived proposal is. */
+
+/**
+ * The bounds of what a proposal names of the repository and of its risks
+ * (Anthropic's AI-native SDLC playbook, p. 19-20: the plan names the files it
+ * will touch and its risks). A drafted proposal that breaks one is refused
+ * whole (PLAN_DRAFT_REFUSED), so the drafter's prompt states them.
+ * source: provisional heuristic. One Step of architect-os is one reviewable
+ * pull request: 64 files and 16 risks are past any such Step; 256 characters
+ * hold a deep repository path; 300 characters, one sentence of a risk.
+ */
+export const PLAN_FILES_MAX = 64;
+export const PLAN_FILE_PATH_MAX = 256;
+export const PLAN_RISKS_MAX = 16;
+export const PLAN_RISK_MAX_CHARS = 300;
+
+/**
+ * The rules of what a proposal names, as data, in one place: architect-os's
+ * reader of the reviewed plan holds the same rules (packages/contracts there),
+ * so the producer and the consumer refuse the same entries.
+ *
+ * A path of `files` is a repository path as a model wrote it: relative to the
+ * root of the repository, `/` between segments, in printable ASCII (no control,
+ * invisible or non-ASCII look-alike character), within its bound, and none of:
+ * a refused character anywhere (`\` a Windows separator; `:` git pathspec magic
+ * such as `:(top)x` or `:!x`, a drive letter, a URL-like prefix); a refused
+ * prefix (`~`, a home directory); a leading or trailing blank; a refused
+ * segment (empty, so no absolute path nor `//`; `.`; `..`, so nothing outside
+ * the repository); a segment that is an alias of the repository's own
+ * directory, `.git` in any case, followed by any run of dots and spaces (which
+ * Windows drops) or in the short-name form `.git~<digits>` (NTFS, HFS), so
+ * `.git.`, `.git ` and `.GIT~1` are refused while `.gitignore`, `.github` and
+ * `a.git` are not; a segment that begins with `-` (read as an option by a program
+ * that takes it as an argument). Two paths that differ only by case are the
+ * same file on a case-insensitive filesystem, so they are a duplicate.
+ * Glob characters (`*`, `?`, `[`, `]`) stay allowed: real file names hold
+ * them (`[id].tsx`). So every consumer treats a path as data, never as a
+ * pathspec, a glob or an argument of a program.
+ *
+ * A risk is one line within its bound that holds at least one letter or
+ * number (\p{L}, \p{N}), so a risk of blanks, combining marks or punctuation
+ * alone, which draws as nothing on an approval screen, is refused; and none of
+ * the refused characters: control (Cc, line breaks included), format (Cf:
+ * bidirectional overrides, zero-width characters), lone surrogate (Cs),
+ * private use (Co), unassigned (Cn, as the Unicode version of the running
+ * Node knows it), line and paragraph separators (Zl, Zp), default-ignorable
+ * code points (Default_Ignorable_Code_Point: the fillers U+115F, U+1160,
+ * U+3164 and U+FFA0, the variation selectors, U+034F, which the categories
+ * above do not all hold; an emoji written with the selector U+FE0F is
+ * refused with them), and U+2800 BRAILLE PATTERN BLANK, a symbol (So) that
+ * draws blank. Everything else is accepted as text, markdown and HTML
+ * included, combining marks and letters that look like others included: a
+ * consumer renders it as data and never executes it.
+ */
+export const PLAN_NAMING_RULES = {
+  path: {
+    allowedCharacters: /^[\x20-\x7e]+$/,
+    refusedCharacters: ["\\", ":"],
+    refusedPrefix: "~",
+    refusedSegments: ["", ".", ".."],
+    refusedSegmentPattern: /^\.git(?:~\d+)?[. ]*$/i,
+    refusedSegmentPrefix: "-",
+  },
+  risk: {
+    requiredCharacters: /[\p{L}\p{N}]/u,
+    refusedCharacters: /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/u,
+  },
+} as const;
+
+/** Whether a path of `files` keeps every rule of PLAN_NAMING_RULES.path. */
+export function isRepositoryPath(path: string): boolean {
+  const rules = PLAN_NAMING_RULES.path;
+  if (path.length > PLAN_FILE_PATH_MAX || !rules.allowedCharacters.test(path) || path.trim() !== path ||
+      rules.refusedCharacters.some((character) => path.includes(character)) ||
+      path.startsWith(rules.refusedPrefix)) return false;
+  return path.split("/").every((segment) =>
+    !(rules.refusedSegments as readonly string[]).includes(segment) &&
+    !rules.refusedSegmentPattern.test(segment) &&
+    !segment.startsWith(rules.refusedSegmentPrefix));
+}
+
+/**
+ * Whether no two paths of `files` name the same file, case ignored: compared
+ * lower-cased, as a case-insensitive filesystem of the default kind folds them.
+ */
+export function hasNoDuplicatePath(files: readonly string[]): boolean {
+  return new Set(files.map((path) => path.toLowerCase())).size === files.length;
+}
+
+/** Whether a risk keeps every rule of PLAN_NAMING_RULES.risk and its bound. */
+export function isPlanRisk(risk: string): boolean {
+  const rules = PLAN_NAMING_RULES.risk;
+  return risk.length <= PLAN_RISK_MAX_CHARS && rules.requiredCharacters.test(risk) && !rules.refusedCharacters.test(risk);
+}
+
+const PlanFilesSchema = z.array(z.string().refine(isRepositoryPath)).max(PLAN_FILES_MAX).refine(hasNoDuplicatePath);
+const PlanRisksSchema = z.array(z.string().refine(isPlanRisk)).max(PLAN_RISKS_MAX);
+
+/**
+ * The shape of a one-Step proposal, whoever wrote it: unbounded, as a
+ * Define-derived proposal is, but for what it names of the repository and of
+ * its risks. `files` and `risks` are optional, and last, so a proposal written
+ * before them keeps its bytes and its plan_sha256.
+ */
 export const PlanProposalSchema = z.strictObject({
   step: PlanStepNameSchema,
   objective: z.string(),
   verification: z.string(),
   acceptance_ids: z.array(z.string()),
+  files: PlanFilesSchema.optional(),
+  risks: PlanRisksSchema.optional(),
 });
 export type PlanProposal = z.infer<typeof PlanProposalSchema>;
 /** A proposal a drafting model wrote: the same shape, within one model reply. */

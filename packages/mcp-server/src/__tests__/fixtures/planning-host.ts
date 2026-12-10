@@ -43,8 +43,13 @@ function promptData(prompt: string) {
   };
 }
 
-/** A host that answers every model in a session of its own, and the operator from the fixture. */
-export function makePlanningHost(): (action: NextAction) => ActionResult {
+/**
+ * A host that answers every model in a session of its own, and the operator
+ * from the fixture. `named` is what its drafter adds to each proposal after
+ * acceptance_ids (the files and the risks); nothing by default, as a drafter
+ * of before those fields.
+ */
+export function makePlanningHost(named: { files?: string[]; risks?: string[] } = {}): (action: NextAction) => ActionResult {
   const drafts: Readonly<Record<string, string>> = fixture.drafts;
   const canned = makeCannedDispatcher({
     fake_section_draft: (section) => section === "testing"
@@ -86,7 +91,7 @@ export function makePlanningHost(): (action: NextAction) => ActionResult {
     if (action.batch_id.startsWith("spec_plan_draft_")) {
       return reply(action, ({ prompt }) => JSON.stringify({
         step: PLAN_STEP, objective: "Deliver the verified commit.", verification: "Replay each acceptance criterion.",
-        acceptance_ids: promptData(prompt).define.acceptance.map(({ id }) => id),
+        acceptance_ids: promptData(prompt).define.acceptance.map(({ id }) => id), ...named,
       }));
     }
     if (action.batch_id.startsWith("spec_plan_review_")) {
