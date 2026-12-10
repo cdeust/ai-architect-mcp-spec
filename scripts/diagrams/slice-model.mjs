@@ -4,16 +4,18 @@
  * The file says what Spec's slice of the playbook builds, leaves open or plans,
  * and why. This module refuses a file that says more than the repository shows:
  * a `ready` capability names code and a test that exist, the test sits in a
- * project of the root vitest config, carries the named test title, and mentions
+ * project of the root vitest config, uniquely declares the named test, and its body mentions
  * a name the code also holds; a `next` names its entry in docs/ROADMAP.md; a
  * `gap` says what is missing. A test that proves a capability carries the
  * marker `spec-slice: <id>`: a ready row requires it in its test, and a gap or
  * next row is refused while any test the suite runs still carries it, so a
  * capability cannot be turned into a gap by editing this file alone. Nothing
- * here writes a file or starts a process: the repository is read through
+ * here executes a test or attests semantic relevance: a passing run and review are separate evidence. The repository is read through
  * `repo.read(path)` (the text or undefined) and `repo.list(dir)` (the files
  * under a directory, recursively).
  */
+
+import { parseSync } from "vite";
 
 export const STATUSES = ["ready", "gap", "next"];
 export const COLUMNS = ["Plan", "Design", "Build", "Test", "Deploy", "Maintain"];
@@ -151,23 +153,57 @@ function checkCode(entry, where, repo, errors) {
   return text;
 }
 
-/** The marker a test carries for each capability it proves. */
-export const MARKER = /spec-slice: ([a-z0-9-]+)/g;
+/** Static witness index, not a test result: only ordinary, unconditionally declared Vitest tests count. */
+function declarations(path, text) {
+  const { program, comments, errors } = parseSync(path.endsWith(".ts") ? "test.ts" : "test.mjs", text);
+  if (errors.length) return [];
+  const found = [];
+  function visit(statements) {
+    for (const statement of statements) {
+      const call = statement.expression;
+      if (statement.type !== "ExpressionStatement" || call?.type !== "CallExpression" || call.callee.type !== "Identifier") continue;
+      const [title, body] = call.arguments;
+      if (body?.type !== "ArrowFunctionExpression" && body?.type !== "FunctionExpression") continue;
+      const name = call.callee.name;
+      if (name === "describe") { if (body.body.type === "BlockStatement") visit(body.body.body); continue; }
+      if (!["test", "it"].includes(name) || title?.type !== "Literal" || typeof title.value !== "string") continue;
+      const comment = comments.findLast(entry => entry.end <= statement.start);
+      const markers = comment?.type === "Line" && !text.slice(comment.end, statement.start).trim()
+        ? [...comment.value.matchAll(/(?:^|\s)spec-slice: ([a-z0-9-]+)(?=\s|$)/g)].map(match => match[1]) : [];
+      found.push({ title: title.value, markers, body: body.body, start: statement.start });
+    }
+  }
+  visit(program.body);
+  return found;
+}
 
-/** The capability ids marked in the tests the suite runs. */
+/** Registration line expected in Vitest's own static collection output (verified by the diagram suite). */
+export function witnessLine(path, text, title) {
+  const matches = declarations(path, text).filter(test => test.title === title);
+  return matches.length === 1 ? text.slice(0, matches[0].start).split("\n").length : undefined;
+}
+
+/** Comments, imports and neighbouring test bodies are not references of this witness. */
+function mentions(node, name) {
+  if (!node || typeof node !== "object") return false;
+  if (node.type === "Identifier" && node.name === name) return true;
+  if (node.type === "Literal" && (typeof node.value === "string" && node.value.includes(name) || node.regex?.pattern.includes(name))) return true;
+  if (node.type === "TemplateElement" && node.value.raw.includes(name)) return true;
+  return Object.values(node).some(value => mentions(value, name));
+}
+
+/** The capability ids marked on a statically active test declaration. */
 export function markedCapabilities(repo, projects) {
   const marked = new Set();
   for (const dir of projects) {
     for (const path of repo.list(dir).filter((file) => inProject(file, projects))) {
-      for (const match of repo.read(path).matchAll(MARKER)) marked.add(match[1]);
+      const text = repo.read(path);
+      if (text?.includes("spec-slice:")) {
+        for (const test of declarations(path, text)) for (const id of test.markers) marked.add(id);
+      }
     }
   }
   return marked;
-}
-
-/** Whether the test text declares a test with this exact title: `it(` or `test(`, either quote. */
-function declares(text, title) {
-  return ["it", "test"].some((call) => [`${call}("${title}"`, `${call}('${title}'`].some((form) => text.includes(form)));
 }
 
 function checkTest(entry, where, cap, context, codeTexts, errors) {
@@ -176,11 +212,14 @@ function checkTest(entry, where, cap, context, codeTexts, errors) {
   if (!SAFE_PATH.test(entry.path)) errors.push({ code: "SLICE_BAD_PATH", where });
   const text = repo.read(entry.path);
   if (text === undefined) return errors.push({ code: "EVIDENCE_MISSING_FILE", where: `${where}:${entry.path}` });
-  if (!inProject(entry.path, projects)) errors.push({ code: "EVIDENCE_TEST_NOT_RUN", where: `${where}:${entry.path}` });
-  if (!text.includes(`spec-slice: ${cap.id}`)) errors.push({ code: "EVIDENCE_TEST_UNMARKED", where: `${where}:${cap.id}` });
-  if (!isText(entry.title) || !declares(text, entry.title)) errors.push({ code: "EVIDENCE_TEST_TITLE_ABSENT", where: `${where}:${entry.title}` });
-  const mentioned = isText(entry.mentions) && text.includes(entry.mentions) && codeTexts.some((code) => code?.includes(entry.mentions));
-  if (!mentioned) errors.push({ code: "EVIDENCE_TEST_UNLINKED", where: `${where}:${entry.mentions}` });
+  if (!inProject(entry.path, projects)) return errors.push({ code: "EVIDENCE_TEST_NOT_RUN", where: `${where}:${entry.path}` });
+  const hits = declarations(entry.path, text).filter(test => test.title === entry.title);
+  if (!isText(entry.title) || hits.length !== 1) return errors.push({ code: "EVIDENCE_TEST_TITLE_ABSENT", where: `${where}:${entry.title}` });
+  const [test] = hits;
+  if (!test.markers.includes(cap.id)) errors.push({ code: "EVIDENCE_TEST_UNMARKED", where: `${where}:${cap.id}` });
+  if (!isText(entry.mentions) || !mentions(test.body, entry.mentions) || !codeTexts.some(code => code?.includes(entry.mentions))) {
+    errors.push({ code: "EVIDENCE_TEST_UNLINKED", where: `${where}:${entry.mentions}` });
+  }
 }
 
 function checkReady(cap, where, context, errors) {

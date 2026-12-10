@@ -29,6 +29,7 @@ describe("the bounds", () => {
     expect([PLAN_FILES_MAX, PLAN_FILE_PATH_MAX, PLAN_RISKS_MAX, PLAN_RISK_MAX_CHARS]).toEqual([64, 256, 16, 300]);
   });
 
+  // spec-slice: plan-files-risks (exercises the limits of the proposal contract)
   it("holds a proposal at each bound and refuses one past it", () => {
     const files = (n: number) => Array.from({ length: n }, (_, i) => `src/f${i}.ts`);
     expect(parses({ files: files(64) })).toBe(true);

@@ -69,10 +69,10 @@
     {
       "id": "clarify-request", "stage": "analyse", "title": "Clarifying questions on the request",
       "status": "ready", "practice": "capture-intent", "page": 12,
-      "code": [{ "path": "packages/orchestration/src/handlers/clarification.ts", "symbol": "clarification_compose_" }],
+      "code": [{ "path": "packages/orchestration/src/handlers/clarification.ts", "symbol": "clarifications" }],
       "tests": [{ "path": "packages/orchestration/src/__tests__/clarification-turn-bounds.test.ts",
         "title": "trims question padding before checking the ceiling, storing the turn and emitting its header",
-        "mentions": "clarification_compose_" }]
+        "mentions": "clarifications" }]
     },
     {
       "id": "intent-artifact", "stage": "analyse", "title": "An intent file the originator corrects",
@@ -94,7 +94,7 @@
       "code": [{ "path": "packages/orchestration/src/handlers/section-generation.ts", "symbol": "prior_violations" }],
       "tests": [{ "path": "packages/orchestration/src/__tests__/handler-injection.test.ts",
         "title": "retries on validation failure and increments attempt",
-        "mentions": "prior_violations" }]
+        "mentions": "last_violations" }]
     },
     {
       "id": "portable-verifier", "stage": "verify", "title": "Portable verifier tools",
@@ -107,10 +107,10 @@
     {
       "id": "claim-judges", "stage": "verify", "title": "Claims judged by a panel of judges",
       "status": "ready",
-      "code": [{ "path": "packages/orchestration/src/handlers/self-check-verdicts.ts", "symbol": "parseVerdicts" }],
+      "code": [{ "path": "packages/orchestration/src/handlers/self-check-verdicts.ts", "symbol": "groupJudgeIndex" }],
       "tests": [{ "path": "packages/orchestration/src/__tests__/self-check-judge-batch.test.ts",
         "title": "splits a judge's batch by model: an architecture claim's diversity slots never share a prompt",
-        "mentions": "parseVerdicts" }]
+        "mentions": "groupJudgeIndex" }]
     },
     {
       "id": "scope-review", "stage": "verify", "title": "Scope and edge-case review",
@@ -162,7 +162,7 @@
       "code": [{ "path": "packages/orchestration/src/reviewed-plan.ts", "symbol": "reviewPlan" }],
       "tests": [{ "path": "packages/orchestration/src/__tests__/reviewed-plan.test.ts",
         "title": "dispatches the drafter, then the reviewer on the exact bound plan, each under its route",
-        "mentions": "reviewPlan" }]
+        "mentions": "plan_sha256" }]
     },
     {
       "id": "plan-files-risks", "stage": "define-plan", "title": "Plan names its files and risks",
@@ -174,7 +174,7 @@
           "mentions": "PLAN_NAMING_RULES" },
         { "path": "packages/orchestration/src/__tests__/plan-proposal-schema.test.ts",
           "title": "holds a proposal at each bound and refuses one past it",
-          "mentions": "PLAN_FILES_MAX" }
+          "mentions": "isRepositoryPath" }
       ]
     },
     {

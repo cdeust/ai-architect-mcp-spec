@@ -14,7 +14,7 @@ import { pathToFileURL } from "node:url";
 import {
   FLOW_PATH, PLAYBOOK_PATH, README_PATH, SLICE_PATH, fileRepo, generate, isEntry, main, staleViews,
 } from "./spec-diagrams.mjs";
-import { entryPractices, markedCapabilities, practiceCoverage, validateSlice, vitestProjects } from "./slice-model.mjs";
+import { entryPractices, markedCapabilities, practiceCoverage, validateSlice, vitestProjects, witnessLine } from "./slice-model.mjs";
 import { renderFlow } from "./flow-view.mjs";
 import { layout, onBoundary, pathConflict, renderPlaybook, routeEdges } from "./playbook-view.mjs";
 import { BEGIN, END, markdownText, renderReadmeBlock, withReadmeBlock } from "./readme-block.mjs";
@@ -269,11 +269,11 @@ describe("a lie in the slice is refused", () => {
   it("reads markers only in the tests the suite runs", () => {
     const files = {
       "vitest.config.mts": '"./scripts/x/vitest.config.mts" "./packages/p/vitest.config.ts"',
-      "scripts/x/a.test.mjs": `// ${mark("one")} ${mark("two")}`,
-      "scripts/x/b.mjs": `// ${mark("three")}`,
-      "packages/p/src/c.test.ts": `// ${mark("four")}`,
-      "packages/p/d.test.ts": `// ${mark("five")}`,
-      "scripts/y/e.test.mjs": `// ${mark("six")}`,
+      "scripts/x/a.test.mjs": `// ${mark("one")} ${mark("two")}\nit("case", () => {});`,
+      "scripts/x/b.mjs": `// ${mark("three")}\nit("case", () => {});`,
+      "packages/p/src/c.test.ts": `// ${mark("four")}\nit("case", () => {});`,
+      "packages/p/d.test.ts": `// ${mark("five")}\nit("case", () => {});`,
+      "scripts/y/e.test.mjs": `// ${mark("six")}\nit("case", () => {});`,
     };
     const repo = { read: (path) => files[path], list: (dir) => Object.keys(files).filter((path) => path.startsWith(`${dir}/`)) };
     expect([...markedCapabilities(repo, vitestProjects(repo))].sort()).toEqual(["four", "one", "two"]);
@@ -310,6 +310,35 @@ describe("a lie in the slice is refused", () => {
     expect(codes(SLICE, overlay({ [path]: renamed }))).toEqual(["EVIDENCE_TEST_TITLE_ABSENT"]);
   });
 
+  it("binds every ready witness to the exact file and line Vitest statically collects", () => {
+    const witnesses = SLICE.capabilities.flatMap(c => c.tests ?? []);
+    const paths = [...new Set(witnesses.map(t => t.path))];
+    const cli = join(dirname(fileURLToPath(import.meta.resolve("vitest/package.json"))), "vitest.mjs");
+    // list with staticParse does not execute the cited test files.
+    const rows = JSON.parse(execFileSync(process.execPath, [cli, "list", ...paths, "--staticParse", "--json"],
+      { cwd: ROOT, encoding: "utf8" }));
+    for (const { path, title } of witnesses) {
+      const line = witnessLine(path, REPO.read(path), title);
+      const matching = rows.filter(row => row.file === join(ROOT, path) && row.location?.line === line &&
+        (row.name === title || row.name.endsWith(" > " + title)));
+      expect(matching, path + ":" + title).toHaveLength(1);
+    }
+  });
+
+  it("will not bind markers in prose, inactive suites or sibling test bodies", () => {
+    const entry = cap(SLICE, "plan-review").tests[0];
+    const title = JSON.stringify(entry.title);
+    const marker = "// " + mark("plan-review");
+    const witness = `it(${title}, () => expect(${entry.mentions}).toBeDefined());`;
+    const cases = [
+      [`${witness}\n${marker}`, "EVIDENCE_TEST_UNMARKED"],
+      [`describe.skip("later", () => {\n${marker}\n${witness} });`, "EVIDENCE_TEST_TITLE_ABSENT"],
+      [`${marker}\n${witness}\n${witness}`, "EVIDENCE_TEST_TITLE_ABSENT"],
+      [`${marker}\nit(${title}, () => { /* ${entry.mentions} */ });\nit("other", () => ${entry.mentions});`, "EVIDENCE_TEST_UNLINKED"],
+    ];
+    for (const [source, error] of cases) expect(codes(SLICE, overlay({ [entry.path]: source }))).toContain(error);
+  });
+
   it("accepts a test title in single quotes, and refuses one that only appears as prose", () => {
     const entry = cap(SLICE, "plan-review").tests[0];
     const text = REPO.read(entry.path);
@@ -337,14 +366,30 @@ const badgeIn = (svg, id) => groupOf(svg, id).match(/data-status="(\w+)"/)?.[1];
 const coverageIn = (svg, id) => svg.match(new RegExp(`<g id="practice-${id}" data-coverage="(\\w+)"`))?.[1];
 
 describe("the views follow the slice in both directions", () => {
-  it("draws a gap turned ready as ready, and its practice covered", () => {
+  it("draws a gap turned ready as ready, and its practice covered", async () => {
     const slice = copy();
     const turned = cap(slice, "intent-artifact");
     Object.assign(turned, { status: "ready", code: cap(slice, "clarify-request").code, tests: cap(slice, "clarify-request").tests });
     delete turned.gap;
     delete turned.absent;
     const test = turned.tests[0].path;
-    expect(codes(slice, overlay({ [test]: `${REPO.read(test)}\n// ${mark("intent-artifact")}\n` }))).toEqual([]);
+    expect(codes(slice, overlay({ [test]: `${REPO.read(test)}\n// ${mark("intent-artifact")}\n` }))).toContain("EVIDENCE_TEST_UNMARKED");
+    // Positive synthetic landing: assert the artifact bytes, not a neighbouring clarification test.
+    const code = "packages/orchestration/src/intent-artifact.ts";
+    const witness = "packages/orchestration/src/__tests__/intent-artifact.test.ts";
+    turned.code = [{ path: code, symbol: "writeIntent" }];
+    turned.tests = [{ path: witness, title: "writes the accepted intent text", mentions: "writeIntent" }];
+    const implementation = 'import {writeFileSync} from "node:fs";' +
+      'export function writeIntent(file, text) { writeFileSync(file, "# Intent\\n" + text); }';
+    const synthetic = `// ${mark("intent-artifact")}\nit("writes the accepted intent text", () => { writeIntent(file, "A"); expect(readFileSync(file, "utf8")).toBe("# Intent\\nA"); });`;
+    expect(codes(slice, overlay({ [code]: implementation, [witness]: synthetic }))).toEqual([]);
+    const dir = mkdtempSync(join(tmpdir(), "spec-intent-witness-"));
+    try {
+      const file = join(dir, "intent.md");
+      const { writeIntent } = await import("data:text/javascript," + encodeURIComponent(implementation));
+      writeIntent(file, "A");
+      expect(fileRepo(dir).read("intent.md")).toBe("# Intent\nA");
+    } finally { rmSync(dir, { recursive: true, force: true }); }
     expect(badgeIn(renderFlow(SLICE), "cap-intent-artifact")).toBe("gap");
     expect(badgeIn(renderFlow(slice), "cap-intent-artifact")).toBe("ready");
     expect(coverageIn(renderPlaybook(SLICE), "capture-intent")).toBe("partial");
@@ -520,6 +565,7 @@ describe("the command", () => {
 
   it("runs as a command: writes every view of a copy whose views are stale", () => {
     const dir = mkdtempSync(join(tmpdir(), "spec-diagrams-"));
+    symlinkSync(join(ROOT, "node_modules"), join(dir, "node_modules"), "junction");
     const files = [SLICE_PATH, "docs/ROADMAP.md", "vitest.config.mts", README_PATH,
       ...SLICE.capabilities.flatMap((c) => [...(c.code ?? []), ...(c.tests ?? [])].map((e) => e.path)),
       ...readdirSync(join(ROOT, "scripts/diagrams")).filter((n) => n.endsWith(".mjs")).map((n) => `scripts/diagrams/${n}`)];
@@ -551,6 +597,7 @@ describe("the command", () => {
 
   it("runs as a command: exit 2 and every reason for a refused slice", () => {
     const dir = mkdtempSync(join(tmpdir(), "spec-diagrams-"));
+    symlinkSync(join(ROOT, "node_modules"), join(dir, "node_modules"), "junction");
     try {
       mkdirSync(join(dir, "scripts/diagrams"), { recursive: true });
       mkdirSync(join(dir, "docs/diagrams"), { recursive: true });
