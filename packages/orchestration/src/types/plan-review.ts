@@ -121,22 +121,31 @@ export const PLAN_RISK_MAX_CHARS = 300;
  * such as `:(top)x` or `:!x`, a drive letter, a URL-like prefix); a refused
  * prefix (`~`, a home directory); a leading or trailing blank; a refused
  * segment (empty, so no absolute path nor `//`; `.`; `..`, so nothing outside
- * the repository); a segment that is `.git` in any case (the repository's own
- * directory); a segment that begins with `-` (read as an option by a program
+ * the repository); a segment that is an alias of the repository's own
+ * directory, `.git` in any case, followed by any run of dots and spaces (which
+ * Windows drops) or in the short-name form `.git~<digits>` (NTFS, HFS), so
+ * `.git.`, `.git ` and `.GIT~1` are refused while `.gitignore`, `.github` and
+ * `a.git` are not; a segment that begins with `-` (read as an option by a program
  * that takes it as an argument). Two paths that differ only by case are the
  * same file on a case-insensitive filesystem, so they are a duplicate.
  * Glob characters (`*`, `?`, `[`, `]`) stay allowed: real file names hold
  * them (`[id].tsx`). So every consumer treats a path as data, never as a
  * pathspec, a glob or an argument of a program.
  *
- * A risk is one non-blank line within its bound with none of the refused
- * Unicode categories: control (Cc, line breaks included), format (Cf:
+ * A risk is one line within its bound that holds at least one letter or
+ * number (\p{L}, \p{N}), so a risk of blanks, combining marks or punctuation
+ * alone, which draws as nothing on an approval screen, is refused; and none of
+ * the refused characters: control (Cc, line breaks included), format (Cf:
  * bidirectional overrides, zero-width characters), lone surrogate (Cs),
  * private use (Co), unassigned (Cn, as the Unicode version of the running
- * Node knows it), line and paragraph separators (Zl, Zp). Everything else is
- * accepted as text, markdown and HTML included, combining marks and letters
- * that look like others included: a consumer renders it as data and never
- * executes it.
+ * Node knows it), line and paragraph separators (Zl, Zp), default-ignorable
+ * code points (Default_Ignorable_Code_Point: the fillers U+115F, U+1160,
+ * U+3164 and U+FFA0, the variation selectors, U+034F, which the categories
+ * above do not all hold; an emoji written with the selector U+FE0F is
+ * refused with them), and U+2800 BRAILLE PATTERN BLANK, a symbol (So) that
+ * draws blank. Everything else is accepted as text, markdown and HTML
+ * included, combining marks and letters that look like others included: a
+ * consumer renders it as data and never executes it.
  */
 export const PLAN_NAMING_RULES = {
   path: {
@@ -144,10 +153,13 @@ export const PLAN_NAMING_RULES = {
     refusedCharacters: ["\\", ":"],
     refusedPrefix: "~",
     refusedSegments: ["", ".", ".."],
-    refusedSegmentsIgnoringCase: [".git"],
+    refusedSegmentPattern: /^\.git(?:~\d+)?[. ]*$/i,
     refusedSegmentPrefix: "-",
   },
-  risk: { refusedCharacters: /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}]/u },
+  risk: {
+    requiredCharacters: /[\p{L}\p{N}]/u,
+    refusedCharacters: /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/u,
+  },
 } as const;
 
 /** Whether a path of `files` keeps every rule of PLAN_NAMING_RULES.path. */
@@ -158,7 +170,7 @@ export function isRepositoryPath(path: string): boolean {
       path.startsWith(rules.refusedPrefix)) return false;
   return path.split("/").every((segment) =>
     !(rules.refusedSegments as readonly string[]).includes(segment) &&
-    !(rules.refusedSegmentsIgnoringCase as readonly string[]).includes(segment.toLowerCase()) &&
+    !rules.refusedSegmentPattern.test(segment) &&
     !segment.startsWith(rules.refusedSegmentPrefix));
 }
 
@@ -172,7 +184,8 @@ export function hasNoDuplicatePath(files: readonly string[]): boolean {
 
 /** Whether a risk keeps every rule of PLAN_NAMING_RULES.risk and its bound. */
 export function isPlanRisk(risk: string): boolean {
-  return risk.length <= PLAN_RISK_MAX_CHARS && risk.trim().length > 0 && !PLAN_NAMING_RULES.risk.refusedCharacters.test(risk);
+  const rules = PLAN_NAMING_RULES.risk;
+  return risk.length <= PLAN_RISK_MAX_CHARS && rules.requiredCharacters.test(risk) && !rules.refusedCharacters.test(risk);
 }
 
 const PlanFilesSchema = z.array(z.string().refine(isRepositoryPath)).max(PLAN_FILES_MAX).refine(hasNoDuplicatePath);
