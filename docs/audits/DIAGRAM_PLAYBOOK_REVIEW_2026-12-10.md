@@ -161,6 +161,15 @@ pnpm exec stryker run <scratch>/stryker-diagrams.json
   - a non-segment in the list of drawn arrows overlaps nothing;
   - the entry test is `true` when imported by the test: the command would only check views that the test itself proves current. Played by hand, this mutant survives, as declared. The same comment also makes Stryker ignore the `false` mutant of that line; played by hand, that one is killed.
 
+- **The gate on the final tree.** `pnpm gate` ran on this machine twice, on the commit before this paragraph (tree `9d7249e0`).
+  - **First run:** red on `perf`. `test-claims.perf.ts` (verification package, not touched here) measured a growth exponent of 1.4117 against its ceiling of 1.4. The machine was short of memory at the time.
+  - **Second run:** passed.
+    - unit: 4113 of 4113 tests;
+    - perf: 38 of 38;
+    - ci-contract: 266 tests;
+    - mutation: « the change touches no production line ».
+  - **What it shows:** that perf test is sensitive to the machine's load. Nothing here changes it, and it is named for the hosted gate to judge.
+
 ## 6. What is not proven
 
 - **That a `ready` row is right about behaviour beyond its named test.** The file proves that the evidence exists, runs in the suite, carries its title and names a symbol the code holds. It does not prove that the test is strong. The gate's mutation testing of the evidence's own production lines is what holds that.
