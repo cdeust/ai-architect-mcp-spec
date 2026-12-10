@@ -104984,7 +104984,7 @@ async function resolveOracle(claimId, grounding) {
   }
 }
 function writeObservation(repo, obs, runId) {
-  void (async () => {
+  return (async () => {
     try {
       repo.recordObservation(obs.judge, obs.claimType, obs.observation);
       const judgeVerdictIsPass = !obs.observation.groundTruthIsFail ? obs.observation.judgeWasCorrect : !obs.observation.judgeWasCorrect;
@@ -105009,7 +105009,7 @@ function writeObservation(repo, obs, runId) {
 function drainReliabilityObservations(state, repo) {
   if (repo !== null) {
     for (const queued of state.reliability_observations) {
-      writeObservation(repo, {
+      void writeObservation(repo, {
         claim_id: queued.claim_id,
         judge: queued.judge,
         claimType: queued.claim_type,
