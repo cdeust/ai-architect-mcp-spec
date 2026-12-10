@@ -13,12 +13,18 @@ function verificationFor(define: DefineHandoffV1): string {
   ).join("\n").trimEnd();
 }
 
-/** A strict proposal must match the saved source, including order, wording and requirement links. */
+/**
+ * A strict proposal must match the saved source, including order, wording and
+ * requirement links. The Define names no file and no risk, so a proposal that
+ * does is not derived from it: only a drafting model's proposal, reviewed
+ * (reviewed-plan.ts), carries them.
+ */
 export function verifyPlanProposal(
   define: DefineHandoffV1, intent: string, value: unknown,
 ): PlanProposal | undefined {
   const parsed = PlanProposalSchema.safeParse(value);
-  if (!parsed.success || intent.trim().length === 0) return undefined;
+  if (!parsed.success || intent.trim().length === 0 ||
+      parsed.data.files !== undefined || parsed.data.risks !== undefined) return undefined;
 
   const proposal = parsed.data;
   const ids = proposal.acceptance_ids;

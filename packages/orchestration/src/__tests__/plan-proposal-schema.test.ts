@@ -1,0 +1,76 @@
+/**
+ * The files and the risks of a one-Step proposal (PlanProposalSchema,
+ * types/plan-review.ts): optional, bounded, and refused in every shape that
+ * could name something outside the repository or forge a line of a report.
+ */
+import { describe, expect, it } from "vitest";
+import {
+  isPlanRisk, isRepositoryPath, PLAN_FILE_PATH_MAX, PLAN_FILES_MAX, PLAN_RISK_MAX_CHARS, PLAN_RISKS_MAX, PlanProposalSchema,
+} from "../types/plan-review.js";
+
+const base = { step: "delivery", objective: "o", verification: "v", acceptance_ids: ["AC-1"] };
+const parses = (extra: object) => PlanProposalSchema.safeParse({ ...base, ...extra }).success;
+
+describe("the bounds", () => {
+  it("states them", () => {
+    expect([PLAN_FILES_MAX, PLAN_FILE_PATH_MAX, PLAN_RISKS_MAX, PLAN_RISK_MAX_CHARS]).toEqual([64, 256, 16, 300]);
+  });
+
+  it("holds a proposal at each bound and refuses one past it", () => {
+    const files = (n: number) => Array.from({ length: n }, (_, i) => `src/f${i}.ts`);
+    expect(parses({ files: files(64) })).toBe(true);
+    expect(parses({ files: files(65) })).toBe(false);
+    expect(parses({ risks: Array.from({ length: 16 }, (_, i) => `r${i}`) })).toBe(true);
+    expect(parses({ risks: Array.from({ length: 17 }, (_, i) => `r${i}`) })).toBe(false);
+    expect(isRepositoryPath("a/" + "b".repeat(254))).toBe(true);
+    expect(isRepositoryPath("a/" + "b".repeat(255))).toBe(false);
+    expect(isPlanRisk("r".repeat(300))).toBe(true);
+    expect(isPlanRisk("r".repeat(301))).toBe(false);
+  });
+});
+
+describe("a proposal with and without them", () => {
+  it("accepts a proposal without them, and empty lists, and keeps the key order", () => {
+    expect(PlanProposalSchema.parse(base)).toEqual(base);
+    expect(parses({ files: [], risks: [] })).toBe(true);
+    const parsed = PlanProposalSchema.parse({ risks: ["r"], files: ["a.ts"], ...base });
+    expect(Object.keys(parsed)).toEqual(["step", "objective", "verification", "acceptance_ids", "files", "risks"]);
+  });
+
+  it("still refuses an unknown key", () => {
+    expect(parses({ files: ["a.ts"], owner: "me" })).toBe(false);
+    expect(parses({ file: ["a.ts"] })).toBe(false);
+  });
+
+  it("refuses a duplicate path, and a list that is not of strings", () => {
+    expect(parses({ files: ["a.ts", "a.ts"] })).toBe(false);
+    expect(parses({ files: ["a.ts", "b.ts"] })).toBe(true);
+    expect(parses({ files: "a.ts" })).toBe(false);
+    expect(parses({ risks: [1] })).toBe(false);
+  });
+});
+
+describe("a repository path", () => {
+  it.each([
+    "a.ts", "packages/core/src/index.ts", ".github/workflows/gate.yml", "docs/a b.md", "a..b/c", "x~", "src/..a", "ab:c",
+  ])("accepts %j", (path) => expect(isRepositoryPath(path)).toBe(true));
+
+  it.each([
+    ["empty", ""], ["absolute", "/etc/passwd"], ["a .. segment", "../x"], ["a .. segment inside", "a/../b"],
+    ["a trailing ..", "a/.."], ["a . segment", "./a"], ["a . segment inside", "a/./b"], ["an empty segment", "a//b"],
+    ["a trailing slash", "a/"], ["a backslash", "a\\b"], ["a Windows absolute path", "C:\\x"], ["a drive prefix", "C:/x"],
+    ["a lower-case drive", "c:x"], ["a drive-like first segment", "a:b"], ["a home prefix", "~/x"], ["a leading blank", " a"], ["a trailing blank", "a "],
+    ["a line break", "a\nb"], ["a tab", "a\tb"], ["a control character", "a\u0000b"], ["a delete character", "a\u007fb"],
+    ["non-ASCII", "café.ts"], ["a bidirectional override", "a\u202eb"],
+  ])("refuses %s", (_, path) => expect(isRepositoryPath(path)).toBe(false));
+});
+
+describe("a risk", () => {
+  it.each(["A receipt is lost.", " padded but not blank ", "x"])("accepts %j", (risk) => expect(isPlanRisk(risk)).toBe(true));
+
+  it.each([
+    ["empty", ""], ["blank", "   "], ["a line break", "a\n## Approved"], ["a carriage return", "a\rb"],
+    ["a control character", "a\u0007b"], ["a zero-width character", "a\u200bb"], ["a bidirectional override", "a\u202eb"],
+    ["a line separator", "a\u2028b"], ["a paragraph separator", "a\u2029b"],
+  ])("refuses %s", (_, risk) => expect(isPlanRisk(risk)).toBe(false));
+});

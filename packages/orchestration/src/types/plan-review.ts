@@ -94,12 +94,61 @@ export function sharesSession(receipts: readonly PlanReceipt[]): boolean {
 
 // Source: architect-os fcf9d2c6, packages/sandbox/src/step-record.ts (isStepName).
 export const PlanStepNameSchema = z.string().regex(/^[a-z][a-z0-9-]{0,31}$/);
-/** The shape of a one-Step proposal, whoever wrote it: unbounded, as a Define-derived proposal is. */
+
+/**
+ * The bounds of what a proposal names of the repository and of its risks
+ * (Anthropic's AI-native SDLC playbook, p. 19-20: the plan names the files it
+ * will touch and its risks). A drafted proposal that breaks one is refused
+ * whole (PLAN_DRAFT_REFUSED), so the drafter's prompt states them.
+ * source: provisional heuristic. One Step of architect-os is one reviewable
+ * pull request: 64 files and 16 risks are past any such Step; 256 characters
+ * hold a deep repository path; 300 characters, one sentence of a risk.
+ */
+export const PLAN_FILES_MAX = 64;
+export const PLAN_FILE_PATH_MAX = 256;
+export const PLAN_RISKS_MAX = 16;
+export const PLAN_RISK_MAX_CHARS = 300;
+
+/**
+ * A repository path a Step expects to touch, as a model wrote it: relative to
+ * the root of the repository, `/` between segments, in printable ASCII (no
+ * control, invisible or look-alike character, so two readers compare and
+ * render it the same), with no backslash, no leading or trailing blank, no
+ * empty, `.` or `..` segment (so no absolute path and nothing outside the
+ * repository), and no drive or home prefix.
+ */
+export function isRepositoryPath(path: string): boolean {
+  if (path.length > PLAN_FILE_PATH_MAX || !/^[\x20-\x7e]+$/.test(path) || path.includes("\\") ||
+      path.trim() !== path || path.startsWith("~") || /^[A-Za-z]:/.test(path)) return false;
+  return path.split("/").every((segment) => segment !== "" && segment !== "." && segment !== "..");
+}
+
+/**
+ * One risk: what could go wrong, one non-blank line within the bound, with no
+ * control, format (bidirectional, zero-width) or line-separator character, so
+ * a consumer that renders it in markdown cannot have a line of its own forged.
+ */
+export function isPlanRisk(risk: string): boolean {
+  return risk.length <= PLAN_RISK_MAX_CHARS && risk.trim().length > 0 && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(risk);
+}
+
+const PlanFilesSchema = z.array(z.string().refine(isRepositoryPath)).max(PLAN_FILES_MAX)
+  .refine((files) => new Set(files).size === files.length);
+const PlanRisksSchema = z.array(z.string().refine(isPlanRisk)).max(PLAN_RISKS_MAX);
+
+/**
+ * The shape of a one-Step proposal, whoever wrote it: unbounded, as a
+ * Define-derived proposal is, but for what it names of the repository and of
+ * its risks. `files` and `risks` are optional, and last, so a proposal written
+ * before them keeps its bytes and its plan_sha256.
+ */
 export const PlanProposalSchema = z.strictObject({
   step: PlanStepNameSchema,
   objective: z.string(),
   verification: z.string(),
   acceptance_ids: z.array(z.string()),
+  files: PlanFilesSchema.optional(),
+  risks: PlanRisksSchema.optional(),
 });
 export type PlanProposal = z.infer<typeof PlanProposalSchema>;
 /** A proposal a drafting model wrote: the same shape, within one model reply. */

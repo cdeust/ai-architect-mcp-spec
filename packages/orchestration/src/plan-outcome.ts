@@ -38,9 +38,18 @@ export function planReviewReasons(planning: PipelineState["planning"]): readonly
   ];
 }
 
-/** A proposal on one line (oneLine): its step, objective, verification and the acceptance criteria it covers. */
-export function describePlanProposal({ step, objective, verification, acceptance_ids }: PlanProposal): string {
-  return oneLine(`${step}: ${objective} (verification: ${verification}; acceptance: ${acceptance_ids.join(", ") || "none"})`);
+/**
+ * A proposal on one line (oneLine): its step, objective, verification and the
+ * acceptance criteria it covers, then the files and the risks it names when it
+ * names them (`none` for an empty list). A proposal without them reads as it
+ * did before they existed.
+ */
+export function describePlanProposal({ step, objective, verification, acceptance_ids, files, risks }: PlanProposal): string {
+  const named = [
+    ...files ? [`; files: ${files.join(", ") || "none"}`] : [],
+    ...risks ? [`; risks: ${risks.join(" | ") || "none"}`] : [],
+  ].join("");
+  return oneLine(`${step}: ${objective} (verification: ${verification}; acceptance: ${acceptance_ids.join(", ") || "none"}${named})`);
 }
 
 /**
