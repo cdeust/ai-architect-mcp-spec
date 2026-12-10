@@ -5,7 +5,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { dirname, join, resolve } from "node:path";
+import path, { dirname, join, resolve, win32, posix } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
 import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
@@ -19,6 +19,12 @@ import { renderFlow } from "./flow-view.mjs";
 import { layout, onBoundary, pathConflict, renderPlaybook, routeEdges } from "./playbook-view.mjs";
 import { BEGIN, END, markdownText, renderReadmeBlock, withReadmeBlock } from "./readme-block.mjs";
 import { badge, esc, fit, textWidth, wrap } from "./svg-kit.mjs";
+
+// Vitest returns absolute module IDs with slash separators. Only convert the
+// native separator; on POSIX a backslash is an ordinary filename character.
+function collectionId(root, relative, paths = path) {
+  return paths.resolve(root, relative).split(paths.sep).join("/");
+}
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const REPO = fileRepo(ROOT);
@@ -310,6 +316,14 @@ describe("a lie in the slice is refused", () => {
     expect(codes(SLICE, overlay({ [path]: renamed }))).toEqual(["EVIDENCE_TEST_TITLE_ABSENT"]);
   });
 
+  it("matches the collector's Windows and POSIX file identities without conflating neighbours", () => {
+    const witness = "src/witness.test.ts";
+    expect(collectionId("X:\\work\\spec", witness, win32)).toBe("X:/work/spec/src/witness.test.ts");
+    expect(collectionId("X:\\work\\spec", "other/witness.test.ts", win32)).not.toBe("X:/work/spec/src/witness.test.ts");
+    expect(collectionId("/work/spec", witness, posix)).toBe("/work/spec/src/witness.test.ts");
+    expect(collectionId("/work/spec", "src\\witness.test.ts", posix)).not.toBe("/work/spec/src/witness.test.ts");
+  });
+
   it("binds every ready witness to the exact file and line Vitest statically collects", () => {
     const witnesses = SLICE.capabilities.flatMap(c => c.tests ?? []);
     const paths = [...new Set(witnesses.map(t => t.path))];
@@ -319,7 +333,7 @@ describe("a lie in the slice is refused", () => {
       { cwd: ROOT, encoding: "utf8" }));
     for (const { path, title } of witnesses) {
       const line = witnessLine(path, REPO.read(path), title);
-      const matching = rows.filter(row => row.file === join(ROOT, path) && row.location?.line === line &&
+      const matching = rows.filter(row => row.file === collectionId(ROOT, path) && row.location?.line === line &&
         (row.name === title || row.name.endsWith(" > " + title)));
       expect(matching, path + ":" + title).toHaveLength(1);
     }
