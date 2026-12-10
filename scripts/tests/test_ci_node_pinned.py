@@ -9,68 +9,39 @@ holds the pin: one exact version for every setup-node step of every workflow,
 and, in every job, a setup-node step before the first step that runs a command
 of ci.json or a Node tool.
 
-Standard library only: the workflows are read as text, job by job.
+The same PyYAML loader as the other CI-contract tests resolves workflow scalars.
 """
 
 from pathlib import Path
 import re
 import unittest
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = sorted((ROOT / ".github" / "workflows").glob("*.yml"))
-JOB = re.compile(r"^  ([A-Za-z0-9_-]+):\n", re.M)
-STEP = re.compile(r"^      - ", re.M)
 # A command of ci.json, or a Node tool where a shell starts a command: at the start of a line or after
 # `&&`, `||`, `;`, `|` or `$(`; a word such as `pnpm-workspace.yaml` in a script's text is none.
 NODE_RUN = re.compile(r"\$CI_COMMAND|(?:^|&&|\|\||;|\||\$\()\s*(?:pnpm|npm|npx|node)(?=\s|$)", re.M)
-SETUP = re.compile(r"uses: actions/setup-node@[0-9a-f]{40}\b")
-VERSION = re.compile(r"node-version: (\S+)")
+SETUP = re.compile(r"actions/setup-node@[0-9a-f]{40}")
 
 
 def jobs(text):
-    """(name, body) of each job of a workflow's `jobs:` mapping."""
-    section = text[text.index("\njobs:\n") + len("\njobs:\n"):]
-    starts = [(m.group(1), m.start()) for m in JOB.finditer(section)]
-    return [(name, section[start:starts[i + 1][1] if i + 1 < len(starts) else len(section)])
-            for i, (name, start) in enumerate(starts)]
-
-
-def steps(job):
-    """The text of each step of a job, in order."""
-    starts = [m.start() for m in STEP.finditer(job)]
-    return [job[start:starts[i + 1] if i + 1 < len(starts) else len(job)] for i, start in enumerate(starts)]
+    return yaml.safe_load(text)["jobs"]
 
 
 def runs_node(step):
-    """Whether a step runs a command of ci.json or a Node tool (a `run:` step, comments left out)."""
-    # Match the step's run key (either the first key or a sibling of name), not
-    # a nested environment value, and pass only its shell scalar to NODE_RUN.
-    lines = step.splitlines()
-    for index, line in enumerate(lines):
-        match = re.match(r"^(?:      - |        )run:[ \t]*(.*)$", line)
-        if match is None:
-            continue
-        value = match[1].strip()
-        if re.fullmatch(r"[|>][+\-1-9]{0,2}(?:\s+#.*)?", value):
-            block = []
-            for item in lines[index + 1:]:
-                if item.strip() and len(item) - len(item.lstrip(" ")) <= 8:
-                    break
-                if not item.lstrip().startswith("#"):
-                    block.append(item.strip())
-            value = (" " if value.startswith(">") else "\n").join(block)
-        elif len(value) >= 2 and value[0] == value[-1] and value[0] in ("'", '"'):
-            value = value[1:-1]
-        return bool(NODE_RUN.search(value))
-    return False
+    """Apply the shell-command rule to the actual run scalar, not other YAML fields."""
+    script = step.get("run", "")
+    return bool(NODE_RUN.search("\n".join(line.strip() for line in script.splitlines()
+                                          if not line.lstrip().startswith("#"))))
 
 
 def unpinned(text):
-    """The jobs of a workflow whose first step that runs Node comes before any setup-node step."""
     found = []
-    for name, job in jobs(text):
-        for step in steps(job):
-            if SETUP.search(step):
+    for name, job in jobs(text).items():
+        for step in job.get("steps", []):
+            if SETUP.fullmatch(step.get("uses", "")):
                 break
             if runs_node(step):
                 found.append(name)
@@ -80,7 +51,14 @@ def unpinned(text):
 
 class NodeIsPinned(unittest.TestCase):
     def test_every_setup_node_pins_one_exact_version(self):
-        versions = {v for path in WORKFLOWS for v in VERSION.findall(path.read_text(encoding="utf-8"))}
+        versions = set()
+        for path in WORKFLOWS:
+            for job in jobs(path.read_text(encoding="utf-8")).values():
+                for step in job.get("steps", []):
+                    uses = step.get("uses", "")
+                    if uses.startswith("actions/setup-node@"):
+                        self.assertRegex(uses, r"^actions/setup-node@[0-9a-f]{40}$")
+                        versions.add(step.get("with", {}).get("node-version"))
         self.assertEqual(len(versions), 1, versions)
         self.assertRegex(versions.pop(), r"^\d+\.\d+\.\d+$")
 
@@ -90,15 +68,21 @@ class NodeIsPinned(unittest.TestCase):
                 self.assertEqual(unpinned(path.read_text(encoding="utf-8")), [])
 
     def test_reads_the_shell_scalar_not_its_yaml_key_or_siblings(self):
-        for run in ("node --version", "npm ci", "'pnpm test'", '"npx tool"'):
+        def detected(step):
+            workflow = "on: push\njobs:\n  sample:\n    steps:\n" + step
+            return unpinned(workflow) == ["sample"]
+
+        for run in ("node --version", "npm ci", "'pnpm test'", '"npx tool"',
+                    '"node --version" # Print selected version'):
             with self.subTest(run=run):
-                self.assertTrue(runs_node("      - run: " + run))
-                self.assertTrue(runs_node("      - name: Check\n        run: " + run))
-        self.assertTrue(runs_node("      - run: |\n          # comment\n          node --version"))
-        self.assertTrue(runs_node("      - run: >-\n          npm\n          ci"))
-        self.assertFalse(runs_node("      - run: echo ok\n        name: $CI_COMMAND"))
-        self.assertFalse(runs_node("      - run: |\n          echo ok\n        name: $CI_COMMAND"))
-        self.assertFalse(runs_node("      - uses: tool@v1\n        env:\n          run: node --version"))
+                self.assertTrue(detected("      - run: " + run))
+                self.assertTrue(detected("      - name: Check\n        run: " + run))
+        self.assertTrue(detected("      - run: |\n          # comment\n          node --version"))
+        self.assertTrue(detected("      - run: >-\n          npm\n          ci"))
+        self.assertTrue(detected("      - run: >-\n          echo ok\n\n          node --version"))
+        self.assertFalse(detected("      - run: echo ok\n        name: $CI_COMMAND"))
+        self.assertFalse(detected("      - run: |\n          echo ok\n        name: $CI_COMMAND"))
+        self.assertFalse(detected("      - uses: tool@v1\n        env:\n          run: node --version"))
 
     def test_a_job_that_runs_a_ci_command_before_its_setup_is_refused(self):
         workflow = (
