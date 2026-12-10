@@ -48,6 +48,12 @@ const KEYS = {
 
 const LIST_KIND = { practices: "practice", edges: "edge", stages: "stage", capabilities: "capability", live_runs: "live" };
 
+// A path in a Markdown link and an id in an SVG attribute or a test marker are
+// written as they are, so each is held to a closed set of characters.
+const SAFE_PATH = /^[A-Za-z0-9._/-]+$/;
+const SAFE_ID = /^[a-z0-9]+(-[a-z0-9]+)*$/;
+const ROADMAP_ID = /^[A-Z]+-[0-9]+$/;
+
 const isText = (v) => typeof v === "string" && v.trim().length > 0;
 const isList = (v) => Array.isArray(v);
 
@@ -138,6 +144,7 @@ function inProject(path, projects) {
 
 function checkCode(entry, where, repo, errors) {
   if (!keysOf("code", entry, where, errors)) return undefined;
+  if (!SAFE_PATH.test(entry.path)) errors.push({ code: "SLICE_BAD_PATH", where });
   const text = repo.read(entry.path);
   if (text === undefined) errors.push({ code: "EVIDENCE_MISSING_FILE", where: `${where}:${entry.path}` });
   else if (!isText(entry.symbol) || !text.includes(entry.symbol)) errors.push({ code: "EVIDENCE_SYMBOL_ABSENT", where: `${where}:${entry.symbol}` });
@@ -166,6 +173,7 @@ function declares(text, title) {
 function checkTest(entry, where, cap, context, codeTexts, errors) {
   const { repo, projects } = context;
   if (!keysOf("test", entry, where, errors)) return;
+  if (!SAFE_PATH.test(entry.path)) errors.push({ code: "SLICE_BAD_PATH", where });
   const text = repo.read(entry.path);
   if (text === undefined) return errors.push({ code: "EVIDENCE_MISSING_FILE", where: `${where}:${entry.path}` });
   if (!inProject(entry.path, projects)) errors.push({ code: "EVIDENCE_TEST_NOT_RUN", where: `${where}:${entry.path}` });
@@ -212,12 +220,13 @@ function checkOpen(cap, where, context, errors) {
   }
   if (cap.gap !== undefined || cap.absent !== undefined) errors.push({ code: "NEXT_WITH_GAP", where });
   const listed = roadmap !== undefined && roadmap.includes(`**${cap.roadmap}**`);
-  if (!isText(cap.roadmap) || !listed) errors.push({ code: "NEXT_WITHOUT_ROADMAP", where });
+  if (!ROADMAP_ID.test(cap.roadmap) || !listed) errors.push({ code: "NEXT_WITHOUT_ROADMAP", where });
 }
 
 function checkCapability(cap, index, context, errors) {
   const where = `capabilities[${index}]`;
   if (!isText(cap.id) || !isText(cap.title)) errors.push({ code: "SLICE_MISSING_TEXT", where });
+  if (!SAFE_ID.test(cap.id)) errors.push({ code: "SLICE_BAD_ID", where });
   if (STATUS_WORD.test(cap.title)) errors.push({ code: "TYPOGRAPHY_STATUS_WORD", where });
   if (!context.specStages.has(cap.stage)) errors.push({ code: "CAPABILITY_OUTSIDE_SPEC", where });
   if (cap.practice !== undefined || cap.page !== undefined) {

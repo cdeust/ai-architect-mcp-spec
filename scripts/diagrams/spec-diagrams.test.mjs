@@ -17,7 +17,7 @@ import {
 import { entryPractices, markedCapabilities, practiceCoverage, validateSlice, vitestProjects } from "./slice-model.mjs";
 import { renderFlow } from "./flow-view.mjs";
 import { layout, onBoundary, pathConflict, renderPlaybook, routeEdges } from "./playbook-view.mjs";
-import { BEGIN, END, renderReadmeBlock, withReadmeBlock } from "./readme-block.mjs";
+import { BEGIN, END, markdownText, renderReadmeBlock, withReadmeBlock } from "./readme-block.mjs";
 import { badge, esc, fit, textWidth, wrap } from "./svg-kit.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
@@ -138,6 +138,15 @@ describe("a broken copy of the slice is refused by name and place", () => {
     ["architect-os without its repository", (s) => { s.architect_os.repository = ""; }, "SLICE_MISSING_TEXT", "architect_os"],
     ["a capability without a title", (s) => { cap(s, "plan-review").title = ""; }, "SLICE_MISSING_TEXT", "capabilities[12]"],
     ["a capability without an id", (s) => { cap(s, "plan-review").id = ""; }, "SLICE_MISSING_TEXT", "capabilities[12]"],
+    ["a capability id with a quote", (s) => { cap(s, "plan-review").id = 'plan"review'; }, "SLICE_BAD_ID", "capabilities[12]"],
+    ["a capability id with a trailing dash", (s) => { cap(s, "plan-review").id = "plan-"; }, "SLICE_BAD_ID", "capabilities[12]"],
+    ["a capability id in capitals", (s) => { cap(s, "plan-review").id = "Plan-review"; }, "SLICE_BAD_ID", "capabilities[12]"],
+    ["a code path with a parenthesis", (s) => { cap(s, "plan-review").code[0].path = "a)b.ts"; }, "SLICE_BAD_PATH", "capabilities[12].code[0]"],
+    ["a test path with a space", (s) => { cap(s, "plan-review").tests[0].path = "a b.test.ts"; }, "SLICE_BAD_PATH", "capabilities[12].tests[0]"],
+    ["a code path with a prefix outside the set", (s) => { cap(s, "plan-review").code[0].path = " packages/x.ts"; }, "SLICE_BAD_PATH", "capabilities[12].code[0]"],
+    ["a code path with a suffix outside the set", (s) => { cap(s, "plan-review").code[0].path = "packages/x.ts)"; }, "SLICE_BAD_PATH", "capabilities[12].code[0]"],
+    ["a roadmap id that is not an id", (s) => { cap(s, "verdict-return").roadmap = "**P-1**"; }, "NEXT_WITHOUT_ROADMAP", "capabilities[16]"],
+    ["a roadmap id with a suffix", (s) => { cap(s, "verdict-return").roadmap = "P-1x"; }, "NEXT_WITHOUT_ROADMAP", "capabilities[16]"],
   ];
   it.each(cases)("%s", (_name, breakIt, code, where) => {
     const slice = copy();
@@ -560,6 +569,41 @@ describe("the command", () => {
     expect(withReadmeBlock(`${BEGIN}${END}`, SLICE)).toBe(renderReadmeBlock(SLICE));
   });
 
+  // The cells of one GitHub table row: a backslash escapes the next character, an unescaped | ends a cell.
+  const cells = (line) => {
+    const out = [""];
+    for (let i = 0; i < line.length; i += 1) {
+      if (line[i] === "\\") { out[out.length - 1] += line[i] + (line[i + 1] ?? ""); i += 1; }
+      else if (line[i] === "|") out.push("");
+      else out[out.length - 1] += line[i];
+    }
+    return out.slice(1, -1).map((c) => c.trim());
+  };
+  const unescape = (text) => text.replace(/\\(.)/g, "$1");
+
+  it("keeps every hostile value inside its README cell, read back as written", () => {
+    const hostile = ["a\\|b", "a\\\\|b", "ends with \\", "a | b", "a\r\nb", "a\rb", "a\u2028b\u2029c", "use `code`", "<script>x</script> & [l](u) *e* _e_ ~s~ $m$ #h"];
+    for (const value of hostile) {
+      const slice = copy();
+      cap(slice, "model-evals").gap = value;
+      cap(slice, "model-evals").title = value.replace(/\s+/g, " ").slice(0, 40) || "t";
+      const line = renderReadmeBlock(slice).split("\n").find((l) => l.includes("| 2 · Verify the PRD | `gap` | Evals, p. 34 |"));
+      expect(line).toBeDefined();
+      const row = cells(line);
+      expect(row).toHaveLength(5);
+      expect(unescape(row[4])).toBe(value.replace(/\r\n|[\r\n\u2028\u2029]/g, " "));
+      expect(row[4]).not.toMatch(/(^|[^\\])(\\\\)*[|`*_~[\]<>&$#]/);
+    }
+  });
+
+  it("escapes each active character once, the backslash first", () => {
+    expect(markdownText("a\\|b")).toBe("a\\\\\\|b");
+    expect(markdownText("x\\")).toBe("x\\\\");
+    expect(markdownText("\\|`*_~[]<>&$#")).toBe("\\\\\\|\\`\\*\\_\\~\\[\\]\\<\\>\\&\\$\\#");
+    expect(markdownText("a\r\nb\nc\rd\u2028e\u2029f")).toBe("a b c d e f");
+    expect(markdownText("plain words, p. 12 (D5)")).toBe("plain words, p. 12 (D5)");
+  });
+
   it("escapes a pipe or a line break of a cell", () => {
     const slice = copy();
     cap(slice, "model-evals").gap = "a | b\nc";
@@ -704,7 +748,48 @@ describe("layout refusals", () => {
   });
 
   it("escapes the five characters SVG reserves", () => {
-    expect(esc(`<a href="x">&</a>`)).toBe("&lt;a href=&quot;x&quot;&gt;&amp;&lt;/a&gt;");
+    expect(esc(`<a href="x" t='y'>&</a>`)).toBe("&lt;a href=&quot;x&quot; t=&#39;y&#39;&gt;&amp;&lt;/a&gt;");
+    expect(esc("&amp;")).toBe("&amp;amp;");
+  });
+
+  // A strict reading of the subset of XML these views use: balanced elements,
+  // attribute values in double quotes, and no raw < or & outside an entity.
+  const wellFormed = (xml) => {
+    const stack = [];
+    const entity = /&(amp|lt|gt|quot|#39);/g;
+    const tokens = xml.split(/(<[^>]*>)/);
+    for (const token of tokens) {
+      if (!token.startsWith("<")) {
+        if (token.includes(">") || token.replace(entity, "").includes("&")) return `text: ${token}`;
+        continue;
+      }
+      if (token.startsWith("<!--")) continue;
+      const tag = token.match(/^<(\/?)([a-zA-Z][\w-]*)((?:\s+[\w:-]+="[^"<]*")*)\s*(\/?)>$/);
+      if (!tag) return `tag: ${token}`;
+      if (tag[3].replace(entity, "").includes("&")) return `attribute: ${token}`;
+      if (tag[1]) { if (stack.pop() !== tag[2]) return `close: ${token}`; }
+      else if (!tag[4]) stack.push(tag[2]);
+    }
+    return stack.length === 0 ? null : `open: ${stack.join(",")}`;
+  };
+
+  it("keeps a hostile title inside its SVG element", () => {
+    expect(wellFormed(REPO.read(FLOW_PATH))).toBeNull();
+    expect(wellFormed(REPO.read(PLAYBOOK_PATH))).toBeNull();
+    const slice = copy();
+    cap(slice, "plan-review").title = `<script>&"x'</script>`;
+    slice.practices[0].title = `<b>&'"</b>`;
+    slice.practices[2].outside = `</title><script>alert(1)</script>&`;
+    slice.architect_os.note = `<desc>&amp; "q" 'a'</desc>`;
+    const flow = renderFlow(slice);
+    const playbook = renderPlaybook(slice);
+    expect(wellFormed(flow)).toBeNull();
+    expect(wellFormed(playbook)).toBeNull();
+    expect(flow).toContain("&lt;script&gt;&amp;&quot;x&#39;&lt;/script&gt;");
+    expect(playbook).toContain("&lt;/title&gt;&lt;script&gt;alert(1)&lt;/script&gt;&amp;");
+    expect(wellFormed("<a><b></a>")).toBe("close: </a>");
+    expect(wellFormed("<a>x & y</a>")).toBe("text: x & y");
+    expect(wellFormed('<a t="&x"/>')).toBe('attribute: <a t="&x"/>');
   });
 
   it("draws a badge as one group that carries its word", () => {

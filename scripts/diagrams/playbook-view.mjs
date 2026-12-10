@@ -144,7 +144,7 @@ function edgeMark({ edge, points }, inSlice) {
   const dash = edge.kind === "helps" ? ` stroke-dasharray="2 3"` : "";
   const color = touched ? MUTED : RULE;
   const pts = points.map((p) => `${p.x},${p.y}`).join(" ");
-  return `<polyline data-edge="${esc(edge.from)}>${esc(edge.to)}" points="${pts}" fill="none" stroke="${color}" stroke-width="1.4"${dash} marker-end="url(#${touched ? "a" : "m"})"/>`;
+  return `<polyline data-edge="${esc(`${edge.from}>${edge.to}`)}" points="${pts}" fill="none" stroke="${color}" stroke-width="1.4"${dash} marker-end="url(#${touched ? "a" : "m"})"/>`;
 }
 
 function columnHeads() {

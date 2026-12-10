@@ -30,8 +30,11 @@ const CHAR_EM = 0.55;
 export const BADGE_HEIGHT = 17;
 export const BADGE_FONT = 10.5;
 
+// What a value written into SVG may be: character data or an attribute value,
+// never markup. The five XML-reserved characters become entities, & first so
+// that no entity is escaped twice.
 export function esc(text) {
-  return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;");
+  return String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
 }
 
 export function textWidth(text, size) {
