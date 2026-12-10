@@ -8,6 +8,20 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- The diagrams are generated from one descriptive file, `docs/diagrams/spec-slice.json`, and the review that replaced the hand-drawn one is `docs/audits/DIAGRAM_PLAYBOOK_REVIEW_2026-12-10.md`.
+  - **What the review found.** The hand-drawn `spec-delivery-flow.svg` and the README made 7 false claims and drew 5 items `ready` that no Spec file or test can show. Among the false claims: optional graph analysis and the review dossier « live-proven » on `clsx-aos-demo#1`, where a planning run refuses `codebase_path` and architect-os reviewed the Step itself; « acceptance evidence » drawn as Spec's `ready` while Spec's dossier marks every criterion `evidence_required`; and a `ready` badge on a box with the gap colour. The items drawn `ready` were architect-os's approval, replay, build and delivery stages. Three `next` items had no roadmap entry, and four real gaps were not drawn. No built capability was drawn as a gap.
+  - **The file.** One row per capability of Spec's slice, with a status (`ready`, `gap` or `next`), the playbook practice and page it serves, and its grounds. A `ready` row names code with a symbol and a test with its title, in a project the root vitest config runs; a `gap` row says what is missing; a `next` row names its id in `docs/ROADMAP.md`. The file also holds the twelve practices and seventeen arrows of the playbook's figure 3 (p. 9, read from the PDF of SHA-256 `af28dce8…`), architect-os's three stages (drawn with no status), and the live run of 6 December with what it did and did not exercise.
+  - **The views.** `pnpm diagrams` (`scripts/diagrams/spec-diagrams.mjs`) writes `docs/diagrams/spec-delivery-flow.svg`, the new `docs/diagrams/spec-playbook.svg`, and the README block that holds both images and the status table. Each practice of the playbook view carries `covered` or `partial`, computed from the rows; the file has no key for it.
+  - **The tests.** `scripts/diagrams/spec-diagrams.test.mjs`, the new `diagrams` project of the root vitest config, refuses each of the following by name:
+    - a broken copy of the file, rule by rule;
+    - a lie: a gap turned ready, evidence that is missing or not run, a `next` without its roadmap id, an unaccounted practice, or a live run claiming a gap;
+    - a figure that differs from an independent table of its arrows;
+    - a hand edit of either SVG or of the README block;
+    - a status word outside a badge.
+  - **The roadmap.** §4 and « will not do » 1 said the implementation loop runs in Spec; it was handed to architect-os in #382 (`architect_os_required`), and both are corrected. A new §5 names the three items of the paired loop: P-1, delivered verdicts back in the dossier; P-2, a release that pins the planning surface; P-3, a live run with a gate and CI.
+  - **Mutation.** The generator is outside the gate's mutation perimeter, so a dedicated Stryker run mutated it; its figures are in the audit.
+  - **Not changed.** The test-count claims quoted in six files are left to the release's `check:docs`, because PR #456 edits the same files.
+
 - #361 activation: a Claude review action that succeeds without a published, run-bound verdict now fails its job and leaves the round available. A published block completes a review but still holds the merge. The same receipt reader now serves the workflow and the merge resolver; neither budget limits nor permissions change.
 
 - #361 bootstrap: stage the strict published Claude review receipt reader and its offline replay on the default branch. This slice alone does not change review admission or fail a workflow.

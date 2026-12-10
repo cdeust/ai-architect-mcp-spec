@@ -1,0 +1,80 @@
+#!/usr/bin/env node
+/**
+ * spec-diagrams.mjs — render the views of docs/diagrams/spec-slice.json.
+ *
+ *   node scripts/diagrams/spec-diagrams.mjs           # check: exit 1 when a view differs from the file
+ *   node scripts/diagrams/spec-diagrams.mjs --write   # rewrite the views (`pnpm diagrams`)
+ *
+ * Exit 2 when the slice itself is refused (each reason printed). The views are
+ * docs/diagrams/spec-delivery-flow.svg, docs/diagrams/spec-playbook.svg and the
+ * spec-slice block of README.md; none is edited by hand.
+ */
+
+import { readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { fileURLToPath } from "node:url";
+import { validateSlice } from "./slice-model.mjs";
+import { renderFlow } from "./flow-view.mjs";
+import { renderPlaybook } from "./playbook-view.mjs";
+import { withReadmeBlock } from "./readme-block.mjs";
+
+export const SLICE_PATH = "docs/diagrams/spec-slice.json";
+export const FLOW_PATH = "docs/diagrams/spec-delivery-flow.svg";
+export const PLAYBOOK_PATH = "docs/diagrams/spec-playbook.svg";
+export const README_PATH = "README.md";
+
+/** A reader of the repository at `root`: the text of a file, or undefined. */
+export function fileRepo(root) {
+  return {
+    read(path) {
+      try {
+        return readFileSync(join(root, path), "utf8");
+      } catch {
+        return undefined;
+      }
+    },
+  };
+}
+
+/** The views the slice gives, or the reasons it is refused. */
+export function generate(repo) {
+  const slice = JSON.parse(repo.read(SLICE_PATH));
+  const errors = validateSlice(slice, repo);
+  if (errors.length > 0) return { errors, views: new Map() };
+  const views = new Map([
+    [FLOW_PATH, renderFlow(slice)],
+    [PLAYBOOK_PATH, renderPlaybook(slice)],
+    [README_PATH, withReadmeBlock(repo.read(README_PATH) ?? "", slice)],
+  ]);
+  return { errors, views };
+}
+
+/** The views whose committed bytes differ from what the slice gives. */
+export function staleViews(repo, views) {
+  return [...views].filter(([path, content]) => repo.read(path) !== content).map(([path]) => path);
+}
+
+/**
+ * The command: check (exit 0 or 1) or `--write`; exit 2 when the slice is
+ * refused. `write(path, content)` and `log(line)` are the only effects.
+ */
+export function main(argv, repo, write, log) {
+  const { errors, views } = generate(repo);
+  if (errors.length > 0) {
+    for (const error of errors) log(`${error.code} ${error.where}`);
+    return 2;
+  }
+  if (argv.includes("--write")) {
+    for (const [path, content] of views) write(path, content);
+    return 0;
+  }
+  const stale = staleViews(repo, views);
+  for (const path of stale) log(`VIEW_STALE ${path}: run \`pnpm diagrams\``);
+  return stale.length > 0 ? 1 : 0;
+}
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const root = resolve(fileURLToPath(new URL("../..", import.meta.url)));
+  const write = (path, content) => writeFileSync(join(root, path), content);
+  process.exitCode = main(process.argv.slice(2), fileRepo(root), write, (line) => console.error(line));
+}
