@@ -5,7 +5,8 @@
  *   node scripts/diagrams/spec-diagrams.mjs           # check: exit 1 when a view differs from the file
  *   node scripts/diagrams/spec-diagrams.mjs --write   # rewrite the views (`pnpm diagrams`)
  *
- * Exit 2 when the slice itself is refused (each reason printed). The views are
+ * Exit 2 when the slice itself is refused (each reason printed) or the
+ * arguments are not one of the two forms above. The views are
  * docs/diagrams/spec-delivery-flow.svg, docs/diagrams/spec-playbook.svg and the
  * spec-slice block of README.md; none is edited by hand.
  */
@@ -56,12 +57,17 @@ export function staleViews(repo, views) {
  * refused. `write(path, content)` and `log(line)` are the only effects.
  */
 export function main(argv, repo, write, log) {
+  const writing = argv.length === 1 && argv[0] === "--write";
+  if (argv.length > 0 && !writing) {
+    log("USAGE: node scripts/diagrams/spec-diagrams.mjs [--write]");
+    return 2;
+  }
   const { errors, views } = generate(repo);
   if (errors.length > 0) {
     for (const error of errors) log(`${error.code} ${error.where}`);
     return 2;
   }
-  if (argv.includes("--write")) {
+  if (writing) {
     for (const [path, content] of views) write(path, content);
     return 0;
   }

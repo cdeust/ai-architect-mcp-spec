@@ -406,6 +406,45 @@ describe("the command", () => {
     expect(isEntry(undefined, url)).toBe(false);
   });
 
+  it("refuses any other arguments", () => {
+    for (const argv of [["--check"], ["--write", "--write"], ["node", "--write"]]) {
+      const lines = [];
+      expect(main(argv, REPO, () => lines.push("w"), (l) => lines.push(l))).toBe(2);
+      expect(lines).toEqual(["USAGE: node scripts/diagrams/spec-diagrams.mjs [--write]"]);
+    }
+  });
+
+  it("runs as a command: writes every view of a copy whose views are stale", () => {
+    const dir = mkdtempSync(join(tmpdir(), "spec-diagrams-"));
+    const files = [SLICE_PATH, "docs/ROADMAP.md", "vitest.config.mts", README_PATH,
+      ...SLICE.capabilities.flatMap((c) => [...(c.code ?? []), ...(c.tests ?? [])].map((e) => e.path)),
+      ...readdirSync(join(ROOT, "scripts/diagrams")).filter((n) => n.endsWith(".mjs")).map((n) => `scripts/diagrams/${n}`)];
+    try {
+      for (const path of files) {
+        mkdirSync(dirname(join(dir, path)), { recursive: true });
+        copyFileSync(join(ROOT, path), join(dir, path));
+      }
+      const readme = REPO.read(README_PATH);
+      writeFileSync(join(dir, README_PATH), `${readme.slice(0, readme.indexOf(BEGIN))}${BEGIN}${END}${readme.slice(readme.indexOf(END) + END.length)}`);
+      const script = join(dir, "scripts/diagrams/spec-diagrams.mjs");
+      const run = (args) => {
+        try {
+          execFileSync(process.execPath, [script, ...args], { stdio: "pipe" });
+          return { status: 0, stderr: "" };
+        } catch (error) {
+          return { status: error.status, stderr: String(error.stderr) };
+        }
+      };
+      expect(run([])).toEqual({ status: 1, stderr: `VIEW_STALE ${FLOW_PATH}: run \`pnpm diagrams\`\nVIEW_STALE ${PLAYBOOK_PATH}: run \`pnpm diagrams\`\nVIEW_STALE ${README_PATH}: run \`pnpm diagrams\`\n` });
+      expect(run(["--write"])).toEqual({ status: 0, stderr: "" });
+      const copied = fileRepo(dir);
+      for (const path of [FLOW_PATH, PLAYBOOK_PATH, README_PATH]) expect(copied.read(path)).toBe(REPO.read(path));
+      expect(run([])).toEqual({ status: 0, stderr: "" });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it("runs as a command: exit 2 and every reason for a refused slice", () => {
     const dir = mkdtempSync(join(tmpdir(), "spec-diagrams-"));
     try {
