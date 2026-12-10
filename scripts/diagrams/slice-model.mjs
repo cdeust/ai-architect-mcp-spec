@@ -153,15 +153,13 @@ function checkCode(entry, where, repo, errors) {
   return text;
 }
 
-const REGISTRARS = new Set(["describe", "it", "test"]);
-
 /** Only named value imports from Vitest are registration functions. */
 function vitestBindings(program) {
   const bindings = new Map();
   for (const statement of program.body) {
     if (statement.type !== "ImportDeclaration" || statement.source.value !== "vitest" || statement.importKind === "type") continue;
     for (const spec of statement.specifiers) {
-      if (spec.type === "ImportSpecifier" && spec.importKind !== "type" && REGISTRARS.has(spec.imported.name)) {
+      if (spec.type === "ImportSpecifier" && spec.importKind !== "type") {
         bindings.set(spec.local.name, spec.imported.name);
       }
     }

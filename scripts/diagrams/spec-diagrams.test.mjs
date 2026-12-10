@@ -358,6 +358,20 @@ describe("a lie in the slice is refused", () => {
     for (const [source, error] of cases) expect(codes(SLICE, overlay({ [entry.path]: vitestImports + source }))).toContain(error);
   });
 
+  it("recognizes only real named value imports, not type-only, default or namespace imports", () => {
+    const title = "nominal";
+    function line(imports, registrar = "proof") {
+      const source = `${imports}\n${registrar}("nominal", () => {});`;
+      return witnessLine("nominal.test.ts", source, title);
+    }
+    expect(line('import { it as proof } from "vitest";')).toBe(2);
+    expect(line('import { type it as proof } from "vitest";')).toBeUndefined();
+    expect(line('import type { it as proof } from "vitest";')).toBeUndefined();
+    expect(line('import proof from "vitest";')).toBeUndefined();
+    expect(line('import * as proof from "vitest";')).toBeUndefined();
+    expect(line('import { expect as proof } from "vitest";')).toBeUndefined();
+  });
+
   it("distinguishes a same-named local helper from a case actually registered with Vitest", () => {
     const entry = cap(SLICE, "plan-review").tests[0];
     const local = 'import {test, expect} from "vitest";\nconst it = () => {};\n' +
