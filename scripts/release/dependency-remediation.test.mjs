@@ -16,7 +16,7 @@ const sdkRequire = createRequire(workspace.resolve("@modelcontextprotocol/sdk/se
 
 test("the installed dependency parents resolve the fixed versions", () => {
   expect(sandboxRequire("zod/package.json").version).toBe("4.6.7");
-  expect(strykerRequire("minimatch/package.json").version).toBe("11.0.1");
+  expect(strykerRequire("minimatch/package.json").version).toBe("11.0.10");
   const { Minimatch } = strykerRequire("minimatch");
   expect(new Minimatch("**/*.ts").match("src/example.ts")).toBe(true);
   const hono = JSON.parse(readFileSync(join(dirname(sdkRequire.resolve("hono")), "../../package.json"), "utf8"));

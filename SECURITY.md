@@ -67,6 +67,17 @@ As of issue #29, every release (`.github/workflows/release.yml`) ships:
   failed audit command stops the job.
   [Unit command](ci.json) · [Pipeline](.github/workflows/pipeline.yml)
 
+- **Recurring dependency audit** — Every Monday, and on a pull request that
+  changes a lockfile, a workflow audits the whole pnpm lockfile, development
+  dependencies included (`pnpm audit --audit-level moderate`), and each
+  `package-lock.json` git tracks (`npm audit --prefix <directory>
+  --audit-level=moderate`; four today, found by `git ls-files`, so a new one is
+  audited without editing the workflow), among them `mcp-server/package-lock.json`,
+  which is installed on the user's machine. A moderate or higher advisory turns
+  it red; the fix is a parent bump or an exact pin in `pnpm-workspace.yaml`
+  overrides, never an ignore list.
+  [Workflow](.github/workflows/dependency-audit.yml) · [Test](scripts/tests/test_ci_dependency_audit_schedule.py)
+
 - **Code scanning** — CodeQL scans JavaScript and TypeScript on pull requests
   to `main`, pushes to `main` and a weekly schedule. OpenSSF Scorecard records
   the repository's supply-chain practices.
