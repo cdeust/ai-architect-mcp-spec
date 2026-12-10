@@ -56,6 +56,11 @@ const ENGINE_FLAGS = [
 
 /** The steps of `fn(...args)` from `module`, or `limit` when the count reaches it (the child is then stopped). */
 export function regexpSteps(module: URL, fn: string, args: readonly unknown[], limit = Infinity): Promise<number> {
+  return countSteps({ module: module.href, fn, args }, limit);
+}
+
+/** The steps of the child's run of `request`, or `limit` when the count reaches it (the child is then stopped). */
+function countSteps(request: object, limit = Infinity): Promise<number> {
   return new Promise((resolve, reject) => {
     const child = spawn(process.execPath, [...ENGINE_FLAGS, DRIVER], {
       stdio: ["pipe", "pipe", "pipe"], timeout: STEP_CHILD_TIMEOUT_MS,
@@ -86,10 +91,34 @@ export function regexpSteps(module: URL, fn: string, args: readonly unknown[], l
     child.on("close", (code, signal) => {
       if (stopped) resolve(limit);
       else if (code === 0) resolve(count);
-      else reject(new Error(`the step count of ${fn} ended with ${signal ?? `status ${code}`}: ${stderr.trim()}`));
+      else reject(new Error(`the step count ended with ${signal ?? `status ${code}`}: ${stderr.trim()}`));
     });
-    child.stdin.end(JSON.stringify({ module: module.href, fn, args }));
+    child.stdin.end(JSON.stringify(request));
   });
+}
+
+let probed: Promise<void> | undefined;
+
+/**
+ * Whether this node counts the steps of a pattern: the probe, /a*a*b/ on 16
+ * then 32 `a`, takes more than three times as many steps on twice the subject
+ * (it read 8135 and 50791 on node 26.11.1). The trace that is counted prints on node 26.11.1 and not on a
+ * release build of node 24.22.3 (measured 2026-12-10, the official builds),
+ * where every count is 0.
+ * postcondition: resolves when the probe reads its growth; rejects otherwise,
+ *                with "regexp step counter unavailable on node <version>: …",
+ *                so a count that cannot be taken never passes.
+ */
+export function probeStepCounter(): Promise<void> {
+  probed ??= (async () => {
+    const [small, large] = [await countSteps({ probe: 16 }), await countSteps({ probe: 32 })];
+    if (!(small > 0 && large > 3 * small)) {
+      throw new Error(`regexp step counter unavailable on node ${process.version}: the probe /a*a*b/ read ${small} ` +
+        `steps on 16 a and ${large} on 32, not more than three times as many (--trace-regexp-bytecodes prints no ` +
+        "step on this build)");
+    }
+  })();
+  return probed;
 }
 
 /**
@@ -100,6 +129,7 @@ export function regexpSteps(module: URL, fn: string, args: readonly unknown[], l
  */
 export async function stepExponents(module: URL, fn: string, argsOf: (n: number) => readonly unknown[],
   sizes: readonly number[]): Promise<number[]> {
+  await probeStepCounter();
   const base = await regexpSteps(module, fn, argsOf(0));
   const steps: number[] = [];
   const counts: string[] = [];
