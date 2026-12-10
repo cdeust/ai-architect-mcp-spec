@@ -7,6 +7,7 @@
  * an undeclared field) are on the path. The same surface as architect-os
  * reads it from the built bundle: aos-planning-negotiation-stdio.test.ts.
  */
+import { createHash } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -166,9 +167,9 @@ describe("start_pipeline for a planning run", () => {
 
 describe("a planning run driven over MCP", () => {
   /** Drive a started planning run with the host until its end; the submissions carry the receipts. */
-  async function drive() {
+  async function drive(named?: Parameters<typeof makePlanningHost>[0]) {
     configure({});
-    const respond = makePlanningHost();
+    const respond = makePlanningHost(named);
     let envelope = body(await call("start_pipeline", PLANNING_START)) as { run_id: string; action: unknown };
     const { run_id } = envelope;
     for (let turn = 0; turn < 300; turn++) {
@@ -197,5 +198,31 @@ describe("a planning run driven over MCP", () => {
     const other = await call("get_pipeline_state", { run_id, format: "reviewed_plan_v1", plan_step: "another" });
     expect(other.isError).toBe(true);
     expect(body(other)).toEqual({ error: { code: "plan_review_required", message: "The requested plan lacks a current independent clear review." } });
+  });
+
+  /** The reviewed plan a driven run serves, as the wire carries it, and the digest of its proposal recomputed. */
+  async function servedPlan(named?: Parameters<typeof makePlanningHost>[0]) {
+    const { run_id } = await drive(named);
+    const result = await call("get_pipeline_state", { run_id, format: "reviewed_plan_v1", plan_step: PLAN_STEP });
+    expect(result.isError).toBe(false);
+    const text = result.content[0]!.text;
+    const plan = (JSON.parse(text) as { reviewed_plan: { proposal: Record<string, unknown>; proposal_sha256: string } }).reviewed_plan;
+    return { text, plan, digest: createHash("sha256").update(JSON.stringify(plan.proposal) + "\n").digest("hex") };
+  }
+
+  it("carries the drafter's files and risks through reviewed_plan_v1 unchanged, in the drafted key order", async () => {
+    const named = { files: ["packages/a/src/x.ts", "docs/b.md"], risks: ["The receipt is replayed.", "A path drifts."] };
+    const { text, plan, digest } = await servedPlan(named);
+    expect(Object.keys(plan.proposal)).toEqual(["step", "objective", "verification", "acceptance_ids", "files", "risks"]);
+    expect(plan.proposal).toMatchObject(named);
+    // A consumer recomputes the digest from the proposal as served (architect-os reviewedProposal): it holds.
+    expect(plan.proposal_sha256).toBe(digest);
+    expect(text).toContain('"files":["packages/a/src/x.ts","docs/b.md"],"risks":["The receipt is replayed.","A path drifts."]}');
+  });
+
+  it("serves a proposal without files or risks with neither key, as before them", async () => {
+    const { plan, digest } = await servedPlan();
+    expect(Object.keys(plan.proposal)).toEqual(["step", "objective", "verification", "acceptance_ids"]);
+    expect(plan.proposal_sha256).toBe(digest);
   });
 });

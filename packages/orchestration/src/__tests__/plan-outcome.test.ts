@@ -45,6 +45,17 @@ it("names a refused revision after the verdict that stands, and lists the attemp
   expect(withPlanReview(passed, planning)).toEqual({ status: "needs_attention", reasons: planReviewReasons(planning) });
 });
 
+it("names the files and the risks of a proposal that names them, and reads a proposal without them as before", () => {
+  const proposal = { step: "delivery", objective: "o", verification: "v", acceptance_ids: ["AC-1"] };
+  expect(describePlanProposal(proposal)).toBe("delivery: o (verification: v; acceptance: AC-1)");
+  expect(describePlanProposal({ ...proposal, files: ["src/a.ts", "docs/b.md"], risks: ["A lost receipt.", "Drift."] }))
+    .toBe("delivery: o (verification: v; acceptance: AC-1; files: src/a.ts, docs/b.md; risks: A lost receipt. | Drift.)");
+  expect(describePlanProposal({ ...proposal, files: [], risks: [] }))
+    .toBe("delivery: o (verification: v; acceptance: AC-1; files: none; risks: none)");
+  expect(describePlanProposal({ ...proposal, risks: ["<h2>x</h2>"] }))
+    .toBe("delivery: o (verification: v; acceptance: AC-1; risks: &lt;h2>x&lt;/h2>)");
+});
+
 // Third independent review of 2026-12-03: a line break was flattened, but an
 // inline tag in a model's text still rendered as HTML in the markdown report.
 it("renders a model's text on one line with its HTML inert, an entity it wrote shown as written", () => {

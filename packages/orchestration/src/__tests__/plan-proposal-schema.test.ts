@@ -1,0 +1,112 @@
+/**
+ * The files and the risks of a one-Step proposal (PlanProposalSchema,
+ * types/plan-review.ts): optional, bounded, and refused in every shape that
+ * could name something outside the repository or forge a line of a report.
+ */
+import { describe, expect, it } from "vitest";
+import {
+  hasNoDuplicatePath, isPlanRisk, isRepositoryPath, PLAN_NAMING_RULES, PLAN_FILE_PATH_MAX, PLAN_FILES_MAX, PLAN_RISK_MAX_CHARS, PLAN_RISKS_MAX, PlanProposalSchema,
+} from "../types/plan-review.js";
+
+const base = { step: "delivery", objective: "o", verification: "v", acceptance_ids: ["AC-1"] };
+const parses = (extra: object) => PlanProposalSchema.safeParse({ ...base, ...extra }).success;
+
+describe("the rules as data", () => {
+  it("states every refusal in one place", () => {
+    expect(PLAN_NAMING_RULES.path).toEqual({
+      allowedCharacters: /^[\x20-\x7e]+$/, refusedCharacters: ["\\", ":"], refusedPrefix: "~",
+      refusedSegments: ["", ".", ".."], refusedSegmentPattern: /^\.git(?:~\d+)?[. ]*$/i, refusedSegmentPrefix: "-",
+    });
+    expect(PLAN_NAMING_RULES.risk.requiredCharacters.source).toBe("[\\p{L}\\p{N}]");
+    expect(PLAN_NAMING_RULES.risk.refusedCharacters.source)
+      .toBe("[\\p{Cc}\\p{Cf}\\p{Cs}\\p{Co}\\p{Cn}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}\\u2800]");
+  });
+});
+
+describe("the bounds", () => {
+  it("states them", () => {
+    expect([PLAN_FILES_MAX, PLAN_FILE_PATH_MAX, PLAN_RISKS_MAX, PLAN_RISK_MAX_CHARS]).toEqual([64, 256, 16, 300]);
+  });
+
+  it("holds a proposal at each bound and refuses one past it", () => {
+    const files = (n: number) => Array.from({ length: n }, (_, i) => `src/f${i}.ts`);
+    expect(parses({ files: files(64) })).toBe(true);
+    expect(parses({ files: files(65) })).toBe(false);
+    expect(parses({ risks: Array.from({ length: 16 }, (_, i) => `r${i}`) })).toBe(true);
+    expect(parses({ risks: Array.from({ length: 17 }, (_, i) => `r${i}`) })).toBe(false);
+    expect(isRepositoryPath("a/" + "b".repeat(254))).toBe(true);
+    expect(isRepositoryPath("a/" + "b".repeat(255))).toBe(false);
+    expect(isPlanRisk("r".repeat(300))).toBe(true);
+    expect(isPlanRisk("r".repeat(301))).toBe(false);
+  });
+});
+
+describe("a proposal with and without them", () => {
+  it("accepts a proposal without them, and empty lists, and keeps the key order", () => {
+    expect(PlanProposalSchema.parse(base)).toEqual(base);
+    expect(parses({ files: [], risks: [] })).toBe(true);
+    const parsed = PlanProposalSchema.parse({ risks: ["r"], files: ["a.ts"], ...base });
+    expect(Object.keys(parsed)).toEqual(["step", "objective", "verification", "acceptance_ids", "files", "risks"]);
+  });
+
+  it("still refuses an unknown key", () => {
+    expect(parses({ files: ["a.ts"], owner: "me" })).toBe(false);
+    expect(parses({ file: ["a.ts"] })).toBe(false);
+  });
+
+  it("refuses a duplicate path, case ignored, and a list that is not of strings", () => {
+    expect(parses({ files: ["a.ts", "a.ts"] })).toBe(false);
+    expect(parses({ files: ["src/A.ts", "src/a.ts"] })).toBe(false);
+    expect(hasNoDuplicatePath(["README.md", "readme.md"])).toBe(false);
+    expect(hasNoDuplicatePath(["a.ts", "b.ts", "A.TSX"])).toBe(true);
+    // Compared lower-cased: the dotless ı and i upper-case to one I, and stay two names lower-cased.
+    expect(hasNoDuplicatePath(["\u0131", "i"])).toBe(true);
+    expect(parses({ files: ["a.ts", "b.ts"] })).toBe(true);
+    expect(parses({ files: "a.ts" })).toBe(false);
+    expect(parses({ risks: [1] })).toBe(false);
+  });
+});
+
+describe("a repository path", () => {
+  it.each([
+    "a.ts", "packages/core/src/index.ts", ".github/workflows/gate.yml", "docs/a b.md", "a..b/c", "x~", "src/..a", "app/[id].tsx", "src/*.ts", "a?b", "src/a-b", ".github/x", "a/.gitignore", "my.git/x", ".github/x.yml", "a.git/x", "x.gitattributes", ".gitx",
+    ".git~/x", ".git~x/y", "a/.git-b", "a/.git1",
+  ])("accepts %j", (path) => expect(isRepositoryPath(path)).toBe(true));
+
+  it.each([
+    ["empty", ""], ["absolute", "/etc/passwd"], ["a .. segment", "../x"], ["a .. segment inside", "a/../b"],
+    ["a trailing ..", "a/.."], ["a . segment", "./a"], ["a . segment inside", "a/./b"], ["an empty segment", "a//b"],
+    ["a trailing slash", "a/"], ["a backslash", "a\\b"], ["a Windows absolute path", "C:\\x"], ["a drive prefix", "C:/x"],
+    ["a lower-case drive", "c:x"], ["a drive-like first segment", "a:b"],
+    ["a colon inside", "ab:c"], ["a pathspec magic", ":(top)a"], ["a pathspec exclusion", ":!a"], ["a URL", "https://x/y"],
+    ["a first segment read as an option", "-rf"], ["an inner segment read as an option", "src/--force"],
+    ["a last segment read as an option", "a/-x"], ["the git directory", ".git"], ["a file of the git directory", ".git/config"],
+    ["the git directory in upper case", ".GIT/hooks/pre-push"], ["the git directory in mixed case", "a/.Git/x"],
+    ["the git directory with a trailing dot", ".git./config"], ["the git directory with trailing dots", "a/.git.."],
+    ["the git directory with a trailing space", "a/.git /x"], ["the git directory with a trailing space and dot", ".git ./x"],
+    ["the git short name", ".GIT~1/config"], ["a git short name of two digits", "a/.git~12"],
+    ["a git short name with a trailing dot", ".git~1."], ["a home prefix", "~/x"], ["a leading blank", " a"], ["a trailing blank", "a "],
+    ["a line break", "a\nb"], ["a tab", "a\tb"], ["a control character", "a\u0000b"], ["a delete character", "a\u007fb"],
+    ["non-ASCII", "café.ts"], ["a bidirectional override", "a\u202eb"],
+  ])("refuses %s", (_, path) => expect(isRepositoryPath(path)).toBe(false));
+});
+
+describe("a risk", () => {
+  it.each([
+    "A receipt is lost.", " padded but not blank ", "x", "Un reçu est perdu.", "e\u0301", "<b>markdown</b> `code`", "Аpple", "😀 an emoji pair",
+    "7", "Le cafe\u0301 — **gras**", "## heading-like text", "x ⠁ braille with a dot",
+  ])("accepts %j", (risk) => expect(isPlanRisk(risk)).toBe(true));
+
+  it.each([
+    ["empty", ""], ["blank", "   "], ["a line break", "a\n## Approved"], ["a carriage return", "a\rb"],
+    ["a control character", "a\u0007b"], ["a zero-width character", "a\u200bb"], ["a bidirectional override", "a\u202eb"],
+    ["a line separator", "a\u2028b"], ["a paragraph separator", "a\u2029b"],
+    ["a lone high surrogate", "a\ud800b"], ["a lone low surrogate", "a\udc00b"], ["a private-use character", "a\ue000b"],
+    ["a supplementary private-use character", "a\u{f0000}b"], ["an unassigned code point", "a\u{e0080}b"],
+    ["the Hangul filler U+3164", "a\u3164b"], ["the Hangul choseong filler U+115F", "\u115f"], ["the Hangul jungseong filler U+1160", "a\u1160"],
+    ["the halfwidth Hangul filler U+FFA0", "a\uffa0"], ["the Mongolian vowel separator U+180E", "a\u180eb"],
+    ["a variation selector", "a\ufe0fb"], ["the combining grapheme joiner", "a\u034fb"],
+    ["the Braille pattern blank", "a\u2800b"], ["Braille blanks alone", "\u2800\u2800"],
+    ["punctuation alone", "!!! ..."], ["combining marks alone", "\u0301\u0302"], ["a symbol alone", "😀"], ["markdown alone", "**"],
+  ])("refuses %s", (_, risk) => expect(isPlanRisk(risk)).toBe(false));
+});

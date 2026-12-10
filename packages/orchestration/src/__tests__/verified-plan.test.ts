@@ -57,6 +57,11 @@ it.each([
   { args: [] },
   { approved: true },
   { models: {} },
+  // The Define names no file and no risk: a derived proposal that carries them was not derived.
+  { files: [] },
+  { files: ["src/a.ts"] },
+  { risks: [] },
+  { risks: ["A receipt is lost."] },
 ])("refuses proposal changed by %j", patch => {
   expect(verifyPlanProposal(define, intent, { ...proposal, ...patch })).toBeUndefined();
 });
