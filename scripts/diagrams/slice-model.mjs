@@ -153,19 +153,60 @@ function checkCode(entry, where, repo, errors) {
   return text;
 }
 
+const REGISTRARS = new Set(["describe", "it", "test"]);
+
+/** Only named value imports from Vitest are registration functions. */
+function vitestBindings(program) {
+  const bindings = new Map();
+  for (const statement of program.body) {
+    if (statement.type !== "ImportDeclaration" || statement.source.value !== "vitest" || statement.importKind === "type") continue;
+    for (const spec of statement.specifiers) {
+      if (spec.type === "ImportSpecifier" && spec.importKind !== "type" && REGISTRARS.has(spec.imported.name)) {
+        bindings.set(spec.local.name, spec.imported.name);
+      }
+    }
+  }
+  return bindings;
+}
+
+/** Fail closed on local shadowing of an imported registrar, including destructured bindings. */
+function suiteBindings(callback, outer) {
+  const active = new Map(outer);
+  function remove(pattern) {
+    if (!pattern) return;
+    if (pattern.type === "Identifier") active.delete(pattern.name);
+    else if (pattern.type === "ArrayPattern") pattern.elements.forEach(remove);
+    else if (pattern.type === "ObjectPattern") pattern.properties.forEach(prop => remove(prop.type === "RestElement" ? prop.argument : prop.value));
+    else if (pattern.type === "RestElement") remove(pattern.argument);
+    else if (pattern.type === "AssignmentPattern") remove(pattern.left);
+  }
+  function scan(node) {
+    if (!node || typeof node !== "object") return;
+    if (["FunctionDeclaration", "ClassDeclaration", "TSEnumDeclaration", "TSModuleDeclaration"].includes(node.type)) { remove(node.id); return; }
+    if (["ArrowFunctionExpression", "FunctionExpression", "ClassExpression"].includes(node.type)) return;
+    if (node.type === "VariableDeclarator") remove(node.id);
+    // A nested block may hoist a var; attributing a shadow conservatively never invents evidence.
+    for (const child of Object.values(node)) scan(child);
+  }
+  remove(callback.id);
+  callback.params.forEach(remove);
+  scan(callback.body);
+  return active;
+}
+
 /** Static witness index, not a test result: only ordinary, unconditionally declared Vitest tests count. */
 function declarations(path, text) {
   const { program, comments, errors } = parseSync(path.endsWith(".ts") ? "test.ts" : "test.mjs", text);
   if (errors.length) return [];
   const found = [];
-  function visit(statements) {
+  function visit(statements, bindings) {
     for (const statement of statements) {
       const call = statement.expression;
       if (statement.type !== "ExpressionStatement" || call?.type !== "CallExpression" || call.callee.type !== "Identifier") continue;
       const [title, body] = call.arguments;
       if (body?.type !== "ArrowFunctionExpression" && body?.type !== "FunctionExpression") continue;
-      const name = call.callee.name;
-      if (name === "describe") { if (body.body.type === "BlockStatement") visit(body.body.body); continue; }
+      const name = bindings.get(call.callee.name);
+      if (name === "describe") { if (body.body.type === "BlockStatement") visit(body.body.body, suiteBindings(body, bindings)); continue; }
       if (!["test", "it"].includes(name) || title?.type !== "Literal" || typeof title.value !== "string") continue;
       const comment = comments.findLast(entry => entry.end <= statement.start);
       const markers = comment?.type === "Line" && !text.slice(comment.end, statement.start).trim()
@@ -173,7 +214,7 @@ function declarations(path, text) {
       found.push({ title: title.value, markers, body: body.body, start: statement.start });
     }
   }
-  visit(program.body);
+  visit(program.body, vitestBindings(program));
   return found;
 }
 

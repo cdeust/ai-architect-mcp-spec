@@ -26,6 +26,12 @@ function collectionId(root, relative, paths = path) {
   return paths.resolve(root, relative).split(paths.sep).join("/");
 }
 
+/** First establish uniqueness in the collector, including modes our static evidence grammar refuses. */
+function uniquelyCollected(rows, file, title, line) {
+  const matches = rows.filter(row => row.file === file && (row.name === title || row.name.endsWith(" > " + title)));
+  return matches.length === 1 && matches[0].location?.line === line;
+}
+
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const REPO = fileRepo(ROOT);
 const SLICE = JSON.parse(REPO.read(SLICE_PATH));
@@ -35,6 +41,7 @@ const cap = (slice, id) => slice.capabilities.find((each) => each.id === id);
 /** The repository with some files replaced (a string) or removed (undefined). */
 const overlay = (files) => ({ read: (path) => (path in files ? files[path] : REPO.read(path)), list: (dir) => REPO.list(dir) });
 /** The marker a test carries for the capability `id`, built so this file carries none itself. */
+const vitestImports = 'import { describe, it, test } from "vitest";\n';
 const mark = (id) => ["spec-slice", id].join(": ");
 const codes = (slice, repo = REPO) => validateSlice(slice, repo).map((error) => error.code);
 
@@ -275,11 +282,11 @@ describe("a lie in the slice is refused", () => {
   it("reads markers only in the tests the suite runs", () => {
     const files = {
       "vitest.config.mts": '"./scripts/x/vitest.config.mts" "./packages/p/vitest.config.ts"',
-      "scripts/x/a.test.mjs": `// ${mark("one")} ${mark("two")}\nit("case", () => {});`,
-      "scripts/x/b.mjs": `// ${mark("three")}\nit("case", () => {});`,
-      "packages/p/src/c.test.ts": `// ${mark("four")}\nit("case", () => {});`,
-      "packages/p/d.test.ts": `// ${mark("five")}\nit("case", () => {});`,
-      "scripts/y/e.test.mjs": `// ${mark("six")}\nit("case", () => {});`,
+      "scripts/x/a.test.mjs": vitestImports + `// ${mark("one")} ${mark("two")}\nit("case", () => {});`,
+      "scripts/x/b.mjs": vitestImports + `// ${mark("three")}\nit("case", () => {});`,
+      "packages/p/src/c.test.ts": vitestImports + `// ${mark("four")}\nit("case", () => {});`,
+      "packages/p/d.test.ts": vitestImports + `// ${mark("five")}\nit("case", () => {});`,
+      "scripts/y/e.test.mjs": vitestImports + `// ${mark("six")}\nit("case", () => {});`,
     };
     const repo = { read: (path) => files[path], list: (dir) => Object.keys(files).filter((path) => path.startsWith(`${dir}/`)) };
     expect([...markedCapabilities(repo, vitestProjects(repo))].sort()).toEqual(["four", "one", "two"]);
@@ -302,7 +309,7 @@ describe("a lie in the slice is refused", () => {
   it("accepts a test in a listed scripts project, and one whose code has two files", () => {
     const slice = copy();
     const entry = ready(slice).tests[0];
-    const fake = `// ${mark("plan-review")}\nit("${entry.title}", () => ${entry.mentions});`;
+    const fake = vitestImports + `// ${mark("plan-review")}\nit("${entry.title}", () => ${entry.mentions});`;
     entry.path = "scripts/gate/fake.test.mjs";
     ready(slice).code.unshift({ path: "packages/orchestration/src/verified-plan.ts", symbol: "buildVerifiedPlan" });
     expect(codes(slice, overlay({ "scripts/gate/fake.test.mjs": fake }))).toEqual([]);
@@ -333,9 +340,7 @@ describe("a lie in the slice is refused", () => {
       { cwd: ROOT, encoding: "utf8" }));
     for (const { path, title } of witnesses) {
       const line = witnessLine(path, REPO.read(path), title);
-      const matching = rows.filter(row => row.file === collectionId(ROOT, path) && row.location?.line === line &&
-        (row.name === title || row.name.endsWith(" > " + title)));
-      expect(matching, path + ":" + title).toHaveLength(1);
+      expect(uniquelyCollected(rows, collectionId(ROOT, path), title, line), path + ":" + title).toBe(true);
     }
   });
 
@@ -350,7 +355,31 @@ describe("a lie in the slice is refused", () => {
       [`${marker}\n${witness}\n${witness}`, "EVIDENCE_TEST_TITLE_ABSENT"],
       [`${marker}\nit(${title}, () => { /* ${entry.mentions} */ });\nit("other", () => ${entry.mentions});`, "EVIDENCE_TEST_UNLINKED"],
     ];
-    for (const [source, error] of cases) expect(codes(SLICE, overlay({ [entry.path]: source }))).toContain(error);
+    for (const [source, error] of cases) expect(codes(SLICE, overlay({ [entry.path]: vitestImports + source }))).toContain(error);
+  });
+
+  it("distinguishes a same-named local helper from a case actually registered with Vitest", () => {
+    const entry = cap(SLICE, "plan-review").tests[0];
+    const local = 'import {test, expect} from "vitest";\nconst it = () => {};\n' +
+      `// ${mark("plan-review")}\nit(${JSON.stringify(entry.title)}, () => expect(${entry.mentions}).toBeDefined());\n` +
+      'test("genuine registration", () => expect(1).toBe(1));\n' +
+      'test.concurrent("genuine registration", () => expect(2).toBe(2));';
+    expect(codes(SLICE, overlay({ [entry.path]: local }))).toContain("EVIDENCE_TEST_TITLE_ABSENT");
+    const dir = mkdtempSync(join(tmpdir(), "spec-registration-"));
+    try {
+      symlinkSync(join(ROOT, "node_modules"), join(dir, "node_modules"), "junction");
+      const file = join(dir, "registration.test.mjs");
+      writeFileSync(file, local);
+      const cli = join(dirname(fileURLToPath(import.meta.resolve("vitest/package.json"))), "vitest.mjs");
+      // Runtime collection of this single synthetic file only (no repository tests or application code).
+      const rows = JSON.parse(execFileSync(process.execPath, [cli, "list", "registration.test.mjs", "--no-staticParse", "--includeTaskLocation", "--json"],
+        { cwd: dir, encoding: "utf8" }));
+      expect(rows.map(row => row.name)).toEqual(["genuine registration", "genuine registration"]);
+      expect(uniquelyCollected(rows, rows[0].file, rows[0].name, rows[0].location.line)).toBe(false);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+    const test = `// ${mark("plan-review")}\nit(${JSON.stringify(entry.title)}, () => ${entry.mentions});`;
+    const shadowed = vitestImports + `describe("suite", () => { const { it } = { it: () => {} };\n${test} });`;
+    expect(codes(SLICE, overlay({ [entry.path]: shadowed }))).toContain("EVIDENCE_TEST_TITLE_ABSENT");
   });
 
   it("accepts a test title in single quotes, and refuses one that only appears as prose", () => {
@@ -362,7 +391,7 @@ describe("a lie in the slice is refused", () => {
     expect(codes(SLICE, overlay({ [entry.path]: prose }))).toEqual(["EVIDENCE_TEST_TITLE_ABSENT"]);
     const described = text.replace(`it("${entry.title}"`, `describe("${entry.title}"`);
     expect(codes(SLICE, overlay({ [entry.path]: described }))).toEqual(["EVIDENCE_TEST_TITLE_ABSENT"]);
-    const tested = text.replace(`it("${entry.title}"`, `test('${entry.title}'`);
+    const tested = 'import { test } from "vitest";\n' + text.replace(`it("${entry.title}"`, `test('${entry.title}'`);
     expect(codes(SLICE, overlay({ [entry.path]: tested }))).toEqual([]);
   });
 
@@ -395,7 +424,7 @@ describe("the views follow the slice in both directions", () => {
     turned.tests = [{ path: witness, title: "writes the accepted intent text", mentions: "writeIntent" }];
     const implementation = 'import {writeFileSync} from "node:fs";' +
       'export function writeIntent(file, text) { writeFileSync(file, "# Intent\\n" + text); }';
-    const synthetic = `// ${mark("intent-artifact")}\nit("writes the accepted intent text", () => { writeIntent(file, "A"); expect(readFileSync(file, "utf8")).toBe("# Intent\\nA"); });`;
+    const synthetic = vitestImports + `// ${mark("intent-artifact")}\nit("writes the accepted intent text", () => { writeIntent(file, "A"); expect(readFileSync(file, "utf8")).toBe("# Intent\\nA"); });`;
     expect(codes(slice, overlay({ [code]: implementation, [witness]: synthetic }))).toEqual([]);
     const dir = mkdtempSync(join(tmpdir(), "spec-intent-witness-"));
     try {
