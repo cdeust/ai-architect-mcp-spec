@@ -18,7 +18,9 @@ export const DRAFT_INSTRUCTION = "Write a planning proposal. Return only JSON wi
   "no . or .. segment, no .git segment or alias of it (.git. or .git~1), no segment that begins with -, and no two " +
   "paths that differ only by case. In risks" +
   `, list what could go wrong, at most ${PLAN_RISKS_MAX}, each one line of at most ` +
-  `${PLAN_RISK_MAX_CHARS} characters, in words with letters or numbers and no invisible or blank character; name at least one risk when a file is on a security, data or contract path ` +
+  `${PLAN_RISK_MAX_CHARS} characters of plain text with at least one letter or number, no invisible or blank-drawing ` +
+  "character and no emoji presentation selector (write ⚠ not ⚠️, or no emoji); a proposal with a refused risk is " +
+  "refused whole and stops the review. Name at least one risk when a file is on a security, data or contract path " +
   "(authentication, secrets, permissions, persistence, migrations, schemas, public interfaces). When " +
   "prior_review is present, address every finding from prior_review.verdict.findings while keeping all acceptance " +
   "criteria covered. A finding that only the operator can answer stays open: do not answer it by an assumption " +

@@ -143,7 +143,9 @@ describe("the drafted plan and its independent review", () => {
       "with / between segments, printable ASCII, at most 256 characters, no backslash, no colon, no leading /, " +
       "no . or .. segment, no .git segment or alias of it (.git. or .git~1), no segment that begins with -, and no two " +
       "paths that differ only by case. In risks, list what could go wrong, at most 16, each one line of at most " +
-      "300 characters, in words with letters or numbers and no invisible or blank character; name at least one risk when a file is on a security, data or contract path " +
+      "300 characters of plain text with at least one letter or number, no invisible or blank-drawing " +
+      "character and no emoji presentation selector (write ⚠ not ⚠️, or no emoji); a proposal with a refused risk is " +
+      "refused whole and stops the review. Name at least one risk when a file is on a security, data or contract path " +
       "(authentication, secrets, permissions, persistence, migrations, schemas, public interfaces). When " +
       "prior_review is present, address every finding from prior_review.verdict.findings while keeping all acceptance " +
       "criteria covered. A finding that only the operator can answer stays open: do not answer it by an assumption " +
@@ -957,10 +959,12 @@ describe("bounded Plan revision loop", () => {
     });
 
     it("a review over the action budget at revision 1", () => {
-      // The redraft and its reply fit their budgets; the review that carries the plan beside prior_review does not.
+      // The redraft and its reply fit their budgets; the review that carries the plan beside prior_review does not:
+      // prior_review's detail is lengthened until the review, measured, is one character over the budget.
       const probe = rev1Drafting();
-      const room = MAX_RESPONSE_CHARS / 2 - JSON.stringify(probe.action).length;
-      const long = { ...attention, findings: [{ acceptance_id: "AC-1", detail: attention.findings[0]!.detail + "x".repeat(room - 200) }] };
+      const reviewProbe = run(probe.state, reply(probe.action!, revisedProposal, draftReceipt)).action!;
+      const room = MAX_RESPONSE_CHARS / 2 - JSON.stringify(reviewProbe).length;
+      const long = { ...attention, findings: [{ acceptance_id: "AC-1", detail: attention.findings[0]!.detail + "x".repeat(room + 1) }] };
       const rev1Draft = rev1Drafting(long);
       expect(rev1Draft.action?.purpose).toBe("draft");
       const out = run(rev1Draft.state, reply(rev1Draft.action!, revisedProposal, draftReceipt));
@@ -1086,8 +1090,9 @@ describe("bounded Plan revision loop", () => {
       expect(refused.planning!.revision_refused).toHaveProperty("proposal", revisedProposal);
       expect(planReviewRecord(refused, define)).toBe(refused.planning);
       // A redraft whose review would not fit one action: the refusal keeps the drafted proposal.
-      const room = MAX_RESPONSE_CHARS / 2 - JSON.stringify(rev1Draft.action).length;
-      const long = { ...attention, findings: [{ acceptance_id: "AC-1", detail: attention.findings[0]!.detail + "x".repeat(room - 200) }] };
+      // prior_review's detail is lengthened until the review, measured, is one character over the budget; the redraft still fits.
+      const room = MAX_RESPONSE_CHARS / 2 - JSON.stringify(rev1Review.action).length;
+      const long = { ...attention, findings: [{ acceptance_id: "AC-1", detail: attention.findings[0]!.detail + "x".repeat(room + 1) }] };
       const longDraft = run(rev0Review.state, reply(rev0Review.action, long, reviewReceipt));
       const tooLarge = run(longDraft.state, reply(longDraft.action!, revisedProposal, draftReceipt)).state;
       expect(tooLarge.planning!.revision_refused).toEqual({ revision: 1, error: PLAN_ACTION_TOO_LARGE, proposal: revisedProposal });
