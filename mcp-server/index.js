@@ -53654,18 +53654,18 @@ var PLAN_NAMING_RULES = {
   path: {
     allowedCharacters: /^[\x20-\x7e]+$/,
     refusedCharacters: ["\\", ":"],
-    refusedPrefixes: ["~"],
+    refusedPrefix: "~",
     refusedSegments: ["", ".", ".."],
     refusedSegmentsIgnoringCase: [".git"],
-    refusedSegmentPrefixes: ["-"]
+    refusedSegmentPrefix: "-"
   },
   risk: { refusedCharacters: /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}]/u }
 };
 function isRepositoryPath(path) {
   const rules = PLAN_NAMING_RULES.path;
-  if (path.length > PLAN_FILE_PATH_MAX || !rules.allowedCharacters.test(path) || path.trim() !== path || rules.refusedCharacters.some((character) => path.includes(character)) || rules.refusedPrefixes.some((prefix) => path.startsWith(prefix)))
+  if (path.length > PLAN_FILE_PATH_MAX || !rules.allowedCharacters.test(path) || path.trim() !== path || rules.refusedCharacters.some((character) => path.includes(character)) || path.startsWith(rules.refusedPrefix))
     return false;
-  return path.split("/").every((segment) => !rules.refusedSegments.includes(segment) && !rules.refusedSegmentsIgnoringCase.includes(segment.toLowerCase()) && !rules.refusedSegmentPrefixes.some((prefix) => segment.startsWith(prefix)));
+  return path.split("/").every((segment) => !rules.refusedSegments.includes(segment) && !rules.refusedSegmentsIgnoringCase.includes(segment.toLowerCase()) && !segment.startsWith(rules.refusedSegmentPrefix));
 }
 function hasNoDuplicatePath(files) {
   return new Set(files.map((path) => path.toLowerCase())).size === files.length;

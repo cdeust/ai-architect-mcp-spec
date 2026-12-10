@@ -142,10 +142,10 @@ export const PLAN_NAMING_RULES = {
   path: {
     allowedCharacters: /^[\x20-\x7e]+$/,
     refusedCharacters: ["\\", ":"],
-    refusedPrefixes: ["~"],
+    refusedPrefix: "~",
     refusedSegments: ["", ".", ".."],
     refusedSegmentsIgnoringCase: [".git"],
-    refusedSegmentPrefixes: ["-"],
+    refusedSegmentPrefix: "-",
   },
   risk: { refusedCharacters: /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}]/u },
 } as const;
@@ -155,14 +155,17 @@ export function isRepositoryPath(path: string): boolean {
   const rules = PLAN_NAMING_RULES.path;
   if (path.length > PLAN_FILE_PATH_MAX || !rules.allowedCharacters.test(path) || path.trim() !== path ||
       rules.refusedCharacters.some((character) => path.includes(character)) ||
-      rules.refusedPrefixes.some((prefix) => path.startsWith(prefix))) return false;
+      path.startsWith(rules.refusedPrefix)) return false;
   return path.split("/").every((segment) =>
     !(rules.refusedSegments as readonly string[]).includes(segment) &&
     !(rules.refusedSegmentsIgnoringCase as readonly string[]).includes(segment.toLowerCase()) &&
-    !rules.refusedSegmentPrefixes.some((prefix) => segment.startsWith(prefix)));
+    !segment.startsWith(rules.refusedSegmentPrefix));
 }
 
-/** Whether no two paths of `files` name the same file, case ignored. */
+/**
+ * Whether no two paths of `files` name the same file, case ignored: compared
+ * lower-cased, as a case-insensitive filesystem of the default kind folds them.
+ */
 export function hasNoDuplicatePath(files: readonly string[]): boolean {
   return new Set(files.map((path) => path.toLowerCase())).size === files.length;
 }

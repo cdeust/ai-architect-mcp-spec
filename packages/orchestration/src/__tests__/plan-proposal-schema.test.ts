@@ -14,8 +14,8 @@ const parses = (extra: object) => PlanProposalSchema.safeParse({ ...base, ...ext
 describe("the rules as data", () => {
   it("states every refusal in one place", () => {
     expect(PLAN_NAMING_RULES.path).toEqual({
-      allowedCharacters: /^[\x20-\x7e]+$/, refusedCharacters: ["\\", ":"], refusedPrefixes: ["~"],
-      refusedSegments: ["", ".", ".."], refusedSegmentsIgnoringCase: [".git"], refusedSegmentPrefixes: ["-"],
+      allowedCharacters: /^[\x20-\x7e]+$/, refusedCharacters: ["\\", ":"], refusedPrefix: "~",
+      refusedSegments: ["", ".", ".."], refusedSegmentsIgnoringCase: [".git"], refusedSegmentPrefix: "-",
     });
     expect(PLAN_NAMING_RULES.risk.refusedCharacters.source).toBe("[\\p{Cc}\\p{Cf}\\p{Cs}\\p{Co}\\p{Cn}\\p{Zl}\\p{Zp}]");
   });
@@ -57,6 +57,8 @@ describe("a proposal with and without them", () => {
     expect(parses({ files: ["src/A.ts", "src/a.ts"] })).toBe(false);
     expect(hasNoDuplicatePath(["README.md", "readme.md"])).toBe(false);
     expect(hasNoDuplicatePath(["a.ts", "b.ts", "A.TSX"])).toBe(true);
+    // Compared lower-cased: the dotless ı and i upper-case to one I, and stay two names lower-cased.
+    expect(hasNoDuplicatePath(["\u0131", "i"])).toBe(true);
     expect(parses({ files: ["a.ts", "b.ts"] })).toBe(true);
     expect(parses({ files: "a.ts" })).toBe(false);
     expect(parses({ risks: [1] })).toBe(false);
