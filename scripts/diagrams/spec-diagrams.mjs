@@ -11,7 +11,7 @@
  * spec-slice block of README.md; none is edited by hand.
  */
 
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { validateSlice } from "./slice-model.mjs";
@@ -94,7 +94,14 @@ export function main(argv, repo, write, log) {
 
 /** Whether the module runs as the command (`node spec-diagrams.mjs`), not imported. */
 export function isEntry(argv1, moduleUrl) {
-  return typeof argv1 === "string" && resolve(argv1) === fileURLToPath(moduleUrl);
+  if (typeof argv1 !== "string") return false;
+  // Node canonicalizes the module URL, but keeps aliases in argv[1] (including
+  // the macOS /var -> /private/var alias for temporary worktrees).
+  try { return realpathSync(argv1) === realpathSync(fileURLToPath(moduleUrl)); }
+  catch (error) {
+    if (error.code === "ENOENT" || error.code === "ENOTDIR") return false;
+    throw error;
+  }
 }
 
 // Stryker disable next-line ConditionalExpression: equivalent: imported by its test, the command would only check views the test itself proves current, and set exit code 0

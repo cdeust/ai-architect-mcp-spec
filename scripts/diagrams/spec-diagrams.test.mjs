@@ -8,7 +8,7 @@ import { describe, expect, it } from "vitest";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
-import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import {
@@ -490,6 +490,24 @@ describe("the command", () => {
     expect(isEntry(join(ROOT, "scripts/diagrams/../diagrams/spec-diagrams.mjs"), url)).toBe(true);
     expect(isEntry(join(ROOT, "README.md"), url)).toBe(false);
     expect(isEntry(undefined, url)).toBe(false);
+  });
+
+  it("dispatches a command through a directory alias but keeps an import inert", () => {
+    const dir = mkdtempSync(join(tmpdir(), "spec-entry-alias-"));
+    try {
+      // A Windows junction needs no elevated symlink privilege.
+      const alias = join(dir, "repo");
+      symlinkSync(ROOT, alias, "junction");
+      const script = join(alias, "scripts/diagrams/spec-diagrams.mjs");
+      let observed;
+      try { execFileSync(process.execPath, [script, "--ordinary-unknown"], { stdio: "pipe" }); }
+      catch (error) { observed = [error.status, String(error.stderr).trim()]; }
+      expect(observed).toEqual([2, "USAGE: node scripts/diagrams/spec-diagrams.mjs [--write]"]);
+      const imported = execFileSync(process.execPath, ["--input-type=module", "-e",
+        `await import(${JSON.stringify(pathToFileURL(script).href)}); console.log("imported")`], { encoding: "utf8" });
+      expect(imported.trim()).toBe("imported");
+      expect(isEntry(join(dir, "not-an-entry"), pathToFileURL(script).href)).toBe(false);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
   });
 
   it("refuses any other arguments", () => {
