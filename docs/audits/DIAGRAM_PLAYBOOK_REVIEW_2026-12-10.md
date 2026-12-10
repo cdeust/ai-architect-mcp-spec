@@ -1,6 +1,6 @@
 # Diagram and playbook review — 2026-12-10
 
-**Trigger:** the owner's request of 11 December 2026: « ai-architect-mcp-spec devrait aussi voir ses diagrammes revues pour etre plus proche du playbook ». The standing rule: every change follows Anthropic's AI-native SDLC playbook, and a diagram tells the truth in both directions. It never draws a gap as built, and it never draws something built as a gap or as `next`.
+**Trigger:** the owner's request: « ai-architect-mcp-spec devrait aussi voir ses diagrammes revues pour etre plus proche du playbook ». The standing rule: every change follows Anthropic's AI-native SDLC playbook, and a diagram tells the truth in both directions. It never draws a gap as built, and it never draws something built as a gap or as `next`.
 **Scope:** `docs/diagrams/spec-delivery-flow.svg` (hand-drawn until this change), the statuses the README states, and `docs/ROADMAP.md`. `assets/banner.svg` is out of scope.
 **Method:** each box, arrow, badge, count and quoted claim was checked against the code, the tests, the CHANGELOG and the live evidence. The method is the one architect-os used for its own views ([journal §225](https://github.com/cdeust/architect-os/blob/main/docs/design/journal/225.md), [§226](https://github.com/cdeust/architect-os/blob/main/docs/design/journal/226.md)). Nothing was imported from that repository.
 
@@ -60,7 +60,7 @@ Verdicts:
   - the six stages. Three are Spec's; three are architect-os's and carry no status.
   - one row per capability of Spec's slice. Each row carries a status (`ready`, `gap` or `next`), the practice and page it serves, and its grounds:
     - for `ready`: code with a symbol, plus a test with its exact title and a name that both the test and the code hold;
-    - for `gap`: the reason;
+    - for `gap`: the reason, and an absence probe: a file and a name that building the capability would add. Once the name is there, the gap is refused as built (`GAP_BUILT`). This keeps a capability that lands, for example through PR #456 (`PLAN_NAMING_RULES`), from staying drawn as missing.
     - for `next`: a roadmap id.
   - the live run, with what it exercised and what it did not.
 - **No coverage is written in the file.** A practice is `covered` when none of its capabilities is a gap, and `partial` otherwise; the count « R of M built » is computed from the rows. A practice no row cites must say why it is outside the slice, and no practice can be both cited and outside.
@@ -92,16 +92,20 @@ Verdicts:
   - p. 2: contents;
   - p. 4–5: figures 1 and 2;
   - p. 8–9: figure 3, rendered with `pdftoppm` and read as an image;
-  - the pages of the six practices the slice touches: p. 11–13, 15–17, 19–21, 31, 34–35 and 37–38;
-  - the « Prerequisites » lines of the other plays.
+  - in full: p. 11–13 (Capture intent), 15–17 (Requirements and design), 19–21 (Plan mode), 28–29 (Subagents), 31–32 (Feedback loop), 34–35 (Evals), 37–39 (PR review);
+  - the « Prerequisites » line of every play: p. 12, 15, 19, 23, 25, 28, 31, 34, 37, 40, 44 and 49.
 - **Figure 3 as read.** The nodes, columns and arrows match architect-os's reading in §226: thirteen arrows that require and four that help. The five entry points are Capture intent, CLAUDE.md, Plan mode, Feedback loop and Hooks. They are computed from the arrows, never written.
+- **Cross-check against the written prerequisites.** Every arrow agrees with the « Prerequisites » line of its play, with two exceptions. The file keeps the figure in both cases:
+  - p. 25: Skills says « None required. Having a CLAUDE.md helps », where the figure draws CLAUDE.md → Skills as a required arrow.
+  - p. 37: PR review also names « defined subagents », which the figure does not link to PR review.
 - **Plays outside figure 3.** Auto mode (p. 21), Parallel sessions (p. 28) and Claude on call (p. 52) are plays the figure does not draw. The view names them in a note, and Spec touches none of them.
 - **The lens chosen.** The view shows what Spec delivers to the loop, not how this repository runs its own CI. CLAUDE.md, Skills, Subagents, CI/CD, Hooks and Closing the loop are outside Spec's slice, and the file gives each one its reason.
 - **Practices Spec touches:**
   - Capture intent: clarifying questions; the intent artifact is a gap.
   - Requirements & design: scope review, the D5 finding loop, the Define handoff and the advisory codebase graph; organization policy skills are a gap.
   - Plan mode: the hash-bound proposal and the independent review; files and risks are a gap.
-  - Feedback loop: rules checked on each draft then retried, the portable verifier, claims judged in fresh sessions (the playbook's « verifier » that checks in a fresh context, p. 31).
+  - Feedback loop: rules checked on each draft then retried, and the portable verifier (p. 32: a check that exits non-zero on failure).
+  - Not counted under any practice: the multi-judge claim verification and the export write receipts. P. 31 says the feedback loop « should not be confused with a verifier subagent »; the judges are closer to that verifier (p. 29), but Spec emits them as model actions for the host and defines no subagent of the team. So the row cites no practice rather than a wrong one.
   - Evals: a gap.
   - PR review: the review dossier, with the return of verdicts as `next`.
 
@@ -110,7 +114,7 @@ Verdicts:
 | Pillar | Done | Planned at a named step | Not applicable, with reason |
 | --- | --- | --- | --- |
 | Research | The figure was read from the hashed PDF and cross-checked against each play's prerequisites. Every claim in section 1 was checked against code, tests and the external record. One command regenerates every view (`pnpm diagrams`), deterministically: the same bytes twice, LF line ends. | The real-model evals of the prompts (row `model-evals`) are the playbook's Evals practice. They are not built and no step plans them yet. This is named as a gap, not given a date. | No model was called. A model baseline is not applicable to a drawing. |
-| Software (SSDLC) | STRIDE below. 99 tests in project `diagrams`. Stryker run on the six generator files with this project's tests (section 5). | Independent review by a session that did not write this change, then the hosted gate on the pull request. | No dependency added: lockfile, SBOM and pinning unchanged. The generator is outside the gate's mutation perimeter (`delivery-gate.json`, `mutation.production` matches `packages/*/src` and `scripts/gate/gate-lib.mjs`), so it was mutated by a dedicated run (section 5). |
+| Software (SSDLC) | STRIDE below. the tests in project `diagrams`. Stryker run on the six generator files with this project's tests (section 5). | Independent review by a session that did not write this change, then the hosted gate on the pull request. | No dependency added: lockfile, SBOM and pinning unchanged. The generator is outside the gate's mutation perimeter (`delivery-gate.json`, `mutation.production` matches `packages/*/src` and `scripts/gate/gate-lib.mjs`), so it was mutated by a dedicated run (section 5). |
 | Operations | The PDF stayed untrusted data in a scratch directory outside the repository and was never executed. The directory is removed at the end of the session. No secret and no key were read. | Nothing. | No human data, no network at run time: the generator reads tracked files and writes three views. |
 
 **STRIDE of what is added:**
@@ -140,4 +144,4 @@ RESULT_PLACEHOLDER
 - **That the reading of figure 3 is exact.** It comes from one rendering, read by eye, and agrees with architect-os's independent reading. An arrow that brushes another could be misattributed.
 - **That the text fits in every renderer.** It was checked with `rsvg-convert` only. The width bound (`CHAR_EM` = 0.55 of the font size) is a heuristic that held for every text on that rendering.
 - **The live-run claims.** They rest on architect-os's record (journal §162 at `35ea1edd`), not on a record in this repository.
-- **The test-count claims.** The suite grows by 99 tests. The counts quoted in `package.json`, `manifest.json`, `.claude-plugin/*.json`, `.bestpractices.json` and the README are not changed here, because PR #456 edits the same files. Its body reports 4054 tests on its branch, while `package.json` quotes 3957. The release workflow runs `pnpm check:docs`, which refuses the drift, and `node scripts/check-doc-claims.mjs --fix` rewrites the counts. That is the release's step (`.github/workflows/release.yml`).
+- **The test-count claims.** The suite grows by the tests. The counts quoted in `package.json`, `manifest.json`, `.claude-plugin/*.json`, `.bestpractices.json` and the README are not changed here, because PR #456 edits the same files. Its body reports 4054 tests on its branch, while `package.json` quotes 3957. The release workflow runs `pnpm check:docs`, which refuses the drift, and `node scripts/check-doc-claims.mjs --fix` rewrites the counts. That is the release's step (`.github/workflows/release.yml`).

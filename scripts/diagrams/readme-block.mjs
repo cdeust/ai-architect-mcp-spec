@@ -48,12 +48,13 @@ export function renderReadmeBlock(slice) {
   ].join("\n");
 }
 
-/** The README with its block replaced; refuses a README without exactly one block. */
+/** The README with its block replaced; refuses a README without exactly one block, END after BEGIN. */
 export function withReadmeBlock(readme, slice) {
+  const missing = new Error("README_BLOCK_MISSING: README.md needs exactly one spec-slice block");
+  const once = typeof readme === "string" && readme.split(BEGIN).length === 2 && readme.split(END).length === 2;
+  if (!once) throw missing;
   const start = readme.indexOf(BEGIN);
-  const end = readme.indexOf(END);
-  if (start < 0 || end < start || readme.indexOf(BEGIN, start + 1) >= 0 || readme.indexOf(END, end + 1) >= 0) {
-    throw new Error("README_BLOCK_MISSING: README.md needs exactly one spec-slice block");
-  }
+  const end = readme.indexOf(END, start);
+  if (end === -1) throw missing;
   return readme.slice(0, start) + renderReadmeBlock(slice) + readme.slice(end + END.length);
 }

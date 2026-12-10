@@ -12,6 +12,9 @@ import {
   CARD, CARD_STROKE, INK, MUTED, RULE, badge, badgeWidth, esc, fit, rect, svgDocument, text, wrap,
 } from "./svg-kit.mjs";
 
+// The geometry of this view, in SVG units. source: provisional heuristic, laid
+// out by hand and checked on the rsvg-convert rendering (docs/audits/DIAGRAM_PLAYBOOK_REVIEW_2026-12-10.md);
+// any text that no longer fits is refused by fit().
 const WIDTH = 1048;
 const LEFT = 24;
 const INNER = WIDTH - 2 * LEFT;

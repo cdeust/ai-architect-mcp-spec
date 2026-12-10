@@ -10,7 +10,7 @@
  * spec-slice block of README.md; none is edited by hand.
  */
 
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { validateSlice } from "./slice-model.mjs";
@@ -27,11 +27,8 @@ export const README_PATH = "README.md";
 export function fileRepo(root) {
   return {
     read(path) {
-      try {
-        return readFileSync(join(root, path), "utf8");
-      } catch {
-        return undefined;
-      }
+      const file = join(root, path);
+      return existsSync(file) ? readFileSync(file, "utf8") : undefined;
     },
   };
 }
@@ -44,7 +41,7 @@ export function generate(repo) {
   const views = new Map([
     [FLOW_PATH, renderFlow(slice)],
     [PLAYBOOK_PATH, renderPlaybook(slice)],
-    [README_PATH, withReadmeBlock(repo.read(README_PATH) ?? "", slice)],
+    [README_PATH, withReadmeBlock(repo.read(README_PATH), slice)],
   ]);
   return { errors, views };
 }
@@ -73,7 +70,13 @@ export function main(argv, repo, write, log) {
   return stale.length > 0 ? 1 : 0;
 }
 
-if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+/** Whether the module runs as the command (`node spec-diagrams.mjs`), not imported. */
+export function isEntry(argv1, moduleUrl) {
+  return typeof argv1 === "string" && resolve(argv1) === fileURLToPath(moduleUrl);
+}
+
+// Stryker disable next-line ConditionalExpression: equivalent: imported by its test, the command would only check views the test itself proves current, and set exit code 0
+if (isEntry(process.argv[1], import.meta.url)) {
   const root = resolve(fileURLToPath(new URL("../..", import.meta.url)));
   const write = (path, content) => writeFileSync(join(root, path), content);
   process.exitCode = main(process.argv.slice(2), fileRepo(root), write, (line) => console.error(line));

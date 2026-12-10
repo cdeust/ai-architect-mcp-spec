@@ -7,14 +7,18 @@
 import { describe, expect, it } from "vitest";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { execFileSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { pathToFileURL } from "node:url";
 import {
-  FLOW_PATH, PLAYBOOK_PATH, README_PATH, SLICE_PATH, fileRepo, generate, main, staleViews,
+  FLOW_PATH, PLAYBOOK_PATH, README_PATH, SLICE_PATH, fileRepo, generate, isEntry, main, staleViews,
 } from "./spec-diagrams.mjs";
 import { entryPractices, practiceCoverage, validateSlice, vitestProjects } from "./slice-model.mjs";
 import { renderFlow } from "./flow-view.mjs";
-import { layout, pathConflict, renderPlaybook, routeEdges } from "./playbook-view.mjs";
+import { layout, onBoundary, pathConflict, renderPlaybook, routeEdges } from "./playbook-view.mjs";
 import { BEGIN, END, renderReadmeBlock, withReadmeBlock } from "./readme-block.mjs";
-import { badge, fit, textWidth, wrap } from "./svg-kit.mjs";
+import { badge, esc, fit, textWidth, wrap } from "./svg-kit.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const REPO = fileRepo(ROOT);
@@ -28,8 +32,9 @@ const codes = (slice, repo = REPO) => validateSlice(slice, repo).map((error) => 
 
 // Figure 3 of the playbook (p. 9, "The play dependency graph"), read from the PDF
 // whose SHA-256 the slice records, and cross-checked against each play's
-// "Prerequisites" (p. 12, 15, 19, 23, 25, 28, 31, 34, 37, 40, 44, 49). Written
-// here, independently of the file, so a file that redraws the figure is refused.
+// "Prerequisites" (p. 12, 15, 19, 23, 25, 28, 31, 34, 37, 40, 44, 49), which
+// agree but on two points the figure is kept for (p. 25, p. 37; see the audit).
+// Written here, independently of the file, so a file that redraws it is refused.
 const FIGURE_PRACTICES = [
   ["capture-intent", "Plan"], ["requirements-design", "Design"], ["skills", "Build"], ["claude-md", "Build"],
   ["subagents", "Build"], ["plan-mode", "Build"], ["evals", "Test"], ["feedback-loop", "Test"],
@@ -65,103 +70,184 @@ describe("the committed slice", () => {
   });
 });
 
-describe("a broken copy of the slice is refused by name", () => {
+const HEX40 = "a".repeat(40);
+const HEX64 = "a".repeat(64);
+
+describe("a broken copy of the slice is refused by name and place", () => {
   const cases = [
-    ["an unknown top key", (s) => { s.extra = 1; }, "SLICE_UNKNOWN_KEY"],
-    ["a coverage typed by hand", (s) => { cap(s, "plan-review").coverage = "covered"; }, "SLICE_UNKNOWN_KEY"],
-    ["a status outside the list", (s) => { cap(s, "plan-review").status = "done"; }, "SLICE_BAD_STATUS"],
-    ["another version", (s) => { s.version = 2; }, "SLICE_BAD_VERSION"],
-    ["practices that are not a list", (s) => { s.practices = {}; }, "SLICE_NOT_LIST"],
-    ["a slice that is not an object", (s) => s.practices && [], "SLICE_NOT_OBJECT"],
-    ["a capability that is not an object", (s) => { s.capabilities.push([]); }, "SLICE_NOT_OBJECT"],
-    ["a playbook hash that is not SHA-256", (s) => { s.playbook.sha256 = "af28"; }, "SLICE_BAD_SHA256"],
-    ["a playbook without its title", (s) => { s.playbook.title = " "; }, "SLICE_MISSING_TEXT"],
-    ["a column the figure lacks", (s) => { s.practices[0].column = "Ops"; }, "SLICE_BAD_COLUMN"],
-    ["a row below the figure", (s) => { s.practices[0].row = 4; }, "SLICE_BAD_ROW"],
-    ["a negative row", (s) => { s.practices[0].row = -1; }, "SLICE_BAD_ROW"],
-    ["a row that is not whole", (s) => { s.practices[0].row = 0.5; }, "SLICE_BAD_ROW"],
-    ["pages in reverse", (s) => { s.practices[0].pages = [13, 11]; }, "SLICE_BAD_PAGES"],
-    ["a page past the PDF", (s) => { s.practices[0].pages = [50, 55]; }, "SLICE_BAD_PAGES"],
-    ["a page zero", (s) => { s.practices[0].pages = [0, 3]; }, "SLICE_BAD_PAGES"],
-    ["three pages", (s) => { s.practices[0].pages = [11, 12, 13]; }, "SLICE_BAD_PAGES"],
-    ["a page that is not whole", (s) => { s.practices[0].pages = [11, 12.5]; }, "SLICE_BAD_PAGES"],
-    ["a first page that is not whole", (s) => { s.practices[0].pages = [10.5, 12]; }, "SLICE_BAD_PAGES"],
-    ["a practice without a title", (s) => { s.practices[0].title = ""; }, "SLICE_MISSING_TEXT"],
-    ["an empty outside reason", (s) => { s.practices[2].outside = ""; }, "SLICE_MISSING_TEXT"],
-    ["an edge to an unknown practice", (s) => { s.edges[0].to = "ship-it"; }, "SLICE_UNKNOWN_PRACTICE"],
-    ["an edge from an unknown practice", (s) => { s.edges[0].from = "ship-it"; }, "SLICE_UNKNOWN_PRACTICE"],
-    ["an edge to itself", (s) => { s.edges[0].to = s.edges[0].from; }, "SLICE_SELF_EDGE"],
-    ["an edge of another kind", (s) => { s.edges[0].kind = "maybe"; }, "SLICE_BAD_EDGE_KIND"],
-    ["an edge drawn twice", (s) => { s.edges.push({ ...s.edges[0] }); }, "SLICE_DUPLICATE_EDGE"],
-    ["a capability listed twice", (s) => { s.capabilities.push({ ...cap(s, "intent-artifact") }); }, "SLICE_DUPLICATE_ID"],
-    ["a practice listed twice", (s) => { s.practices.push({ ...s.practices[2] }); }, "SLICE_DUPLICATE_ID"],
-    ["stages out of order", (s) => { s.stages[1].number = 3; }, "SLICE_STAGE_ORDER"],
-    ["a stage of a third owner", (s) => { s.stages[0].owner = "other"; }, "SLICE_BAD_OWNER"],
-    ["a stage with one line", (s) => { s.stages[0].text = ["one"]; }, "SLICE_MISSING_TEXT"],
-    ["a stage with a blank line", (s) => { s.stages[0].text = ["one", ""]; }, "SLICE_MISSING_TEXT"],
-    ["a stage without a title", (s) => { s.stages[0].title = ""; }, "SLICE_MISSING_TEXT"],
-    ["a short architect-os commit", (s) => { s.architect_os.commit = "35ea1edd"; }, "SLICE_BAD_COMMIT"],
-    ["architect-os without its note", (s) => { s.architect_os.note = ""; }, "SLICE_MISSING_TEXT"],
-    ["architect-os without its repository", (s) => { s.architect_os.repository = ""; }, "SLICE_MISSING_TEXT"],
-    ["a capability without a title", (s) => { cap(s, "plan-review").title = ""; }, "SLICE_MISSING_TEXT"],
-    ["a capability without an id", (s) => { cap(s, "plan-review").id = ""; }, "SLICE_MISSING_TEXT"],
+    ["an unknown top key", (s) => { s.extra = 1; }, "SLICE_UNKNOWN_KEY", "slice.extra"],
+    ["a coverage typed by hand", (s) => { cap(s, "plan-review").coverage = "covered"; }, "SLICE_UNKNOWN_KEY", "capabilities[12].coverage"],
+    ["a status outside the list", (s) => { cap(s, "plan-review").status = "done"; }, "SLICE_BAD_STATUS", "capabilities[12]"],
+    ["another version", (s) => { s.version = 2; }, "SLICE_BAD_VERSION", "version"],
+    ["practices that are not a list", (s) => { s.practices = {}; }, "SLICE_NOT_LIST", "practices"],
+    ["live runs that are not a list", (s) => { s.live_runs = null; }, "SLICE_NOT_LIST", "live_runs"],
+    ["a null playbook", (s) => { s.playbook = null; }, "SLICE_NOT_OBJECT", "playbook"],
+    ["a playbook that is a string", (s) => { s.playbook = "x"; }, "SLICE_NOT_OBJECT", "playbook"],
+    ["a null practice", (s) => { s.practices.push(null); }, "SLICE_NOT_OBJECT", "practices[12]"],
+    ["a null edge", (s) => { s.edges.push(null); }, "SLICE_NOT_OBJECT", "edges[17]"],
+    ["a null stage", (s) => { s.stages.push(null); }, "SLICE_NOT_OBJECT", "stages[6]"],
+    ["a null architect-os", (s) => { s.architect_os = null; }, "SLICE_NOT_OBJECT", "architect_os"],
+    ["a null capability", (s) => { s.capabilities.push(null); }, "SLICE_NOT_OBJECT", "capabilities[19]"],
+    ["a capability that is a list", (s) => { s.capabilities.push([]); }, "SLICE_NOT_OBJECT", "capabilities[19]"],
+    ["a null code entry", (s) => { cap(s, "plan-review").code.push(null); }, "SLICE_NOT_OBJECT", "capabilities[12].code[1]"],
+    ["a null test entry", (s) => { cap(s, "plan-review").tests.push(null); }, "SLICE_NOT_OBJECT", "capabilities[12].tests[1]"],
+    ["a null absence probe", (s) => { cap(s, "model-evals").absent.push(null); }, "SLICE_NOT_OBJECT", "capabilities[9].absent[1]"],
+    ["a null live run", (s) => { s.live_runs.push(null); }, "SLICE_NOT_OBJECT", "live_runs[1]"],
+    ["a null live record", (s) => { s.live_runs[0].record = null; }, "SLICE_NOT_OBJECT", "live_runs[0].record"],
+    ["a playbook hash that is not SHA-256", (s) => { s.playbook.sha256 = "af28"; }, "SLICE_BAD_SHA256", "playbook.sha256"],
+    ["a playbook hash with a prefix", (s) => { s.playbook.sha256 = `x${HEX64}`; }, "SLICE_BAD_SHA256", "playbook.sha256"],
+    ["a playbook hash with a suffix", (s) => { s.playbook.sha256 = `${HEX64}x`; }, "SLICE_BAD_SHA256", "playbook.sha256"],
+    ["a playbook without its title", (s) => { s.playbook.title = " "; }, "SLICE_MISSING_TEXT", "playbook.title"],
+    ["a column the figure lacks", (s) => { s.practices[0].column = "Ops"; }, "SLICE_BAD_COLUMN", "practices[0]"],
+    ["a row below the figure", (s) => { s.practices[0].row = 4; }, "SLICE_BAD_ROW", "practices[0]"],
+    ["a negative row", (s) => { s.practices[0].row = -1; }, "SLICE_BAD_ROW", "practices[0]"],
+    ["a row that is not whole", (s) => { s.practices[0].row = 0.5; }, "SLICE_BAD_ROW", "practices[0]"],
+    ["pages in reverse", (s) => { s.practices[0].pages = [13, 11]; }, "SLICE_BAD_PAGES", "practices[0]"],
+    ["a page past the PDF", (s) => { s.practices[0].pages = [50, 55]; }, "SLICE_BAD_PAGES", "practices[0]"],
+    ["a page zero", (s) => { s.practices[0].pages = [0, 3]; }, "SLICE_BAD_PAGES", "practices[0]"],
+    ["three pages", (s) => { s.practices[0].pages = [11, 12, 13]; }, "SLICE_BAD_PAGES", "practices[0]"],
+    ["pages that are not a list", (s) => { s.practices[0].pages = "11-13"; }, "SLICE_BAD_PAGES", "practices[0]"],
+    ["a last page that is not whole", (s) => { s.practices[0].pages = [11, 12.5]; }, "SLICE_BAD_PAGES", "practices[0]"],
+    ["a first page that is not whole", (s) => { s.practices[0].pages = [10.5, 12]; }, "SLICE_BAD_PAGES", "practices[0]"],
+    ["a practice without a title", (s) => { s.practices[0].title = ""; }, "SLICE_MISSING_TEXT", "practices[0]"],
+    ["an empty outside reason", (s) => { s.practices[2].outside = ""; }, "SLICE_MISSING_TEXT", "practices[2].outside"],
+    ["an edge to an unknown practice", (s) => { s.edges[0].to = "ship-it"; }, "SLICE_UNKNOWN_PRACTICE", "edges[0]"],
+    ["an edge from an unknown practice", (s) => { s.edges[0].from = "ship-it"; }, "SLICE_UNKNOWN_PRACTICE", "edges[0]"],
+    ["an edge to itself", (s) => { s.edges[0].to = s.edges[0].from; }, "SLICE_SELF_EDGE", "edges[0]"],
+    ["an edge of another kind", (s) => { s.edges[0].kind = "maybe"; }, "SLICE_BAD_EDGE_KIND", "edges[0]"],
+    ["an edge of an unknown shape", (s) => { s.edges[0].route = "curve"; }, "SLICE_BAD_ROUTE", "edges[0]"],
+    ["an edge offset past the bound", (s) => { s.edges[0].offset = 21; }, "SLICE_BAD_ROUTE", "edges[0]"],
+    ["an edge offset below the bound", (s) => { s.edges[0].offset = -21; }, "SLICE_BAD_ROUTE", "edges[0]"],
+    ["an edge offset that is not whole", (s) => { s.edges[0].offset = 1.5; }, "SLICE_BAD_ROUTE", "edges[0]"],
+    ["an edge drawn twice", (s) => { s.edges.push({ ...s.edges[0] }); }, "SLICE_DUPLICATE_EDGE", "edges[17]"],
+    ["a capability listed twice", (s) => { s.capabilities.push({ ...cap(s, "intent-artifact") }); }, "SLICE_DUPLICATE_ID", "capabilities:intent-artifact"],
+    ["a practice listed twice", (s) => { s.practices.push({ ...s.practices[2] }); }, "SLICE_DUPLICATE_ID", "practices:skills"],
+    ["a stage listed twice", (s) => { s.stages[5].id = "approve"; }, "SLICE_DUPLICATE_ID", "stages:approve"],
+    ["stages out of order", (s) => { s.stages[1].number = 3; }, "SLICE_STAGE_ORDER", "stages[1]"],
+    ["a stage of a third owner", (s) => { s.stages[0].owner = "other"; }, "SLICE_BAD_OWNER", "stages[0]"],
+    ["a stage with one line", (s) => { s.stages[0].text = ["one"]; }, "SLICE_MISSING_TEXT", "stages[0]"],
+    ["a stage with a blank line", (s) => { s.stages[0].text = ["one", ""]; }, "SLICE_MISSING_TEXT", "stages[0]"],
+    ["a stage without a title", (s) => { s.stages[0].title = ""; }, "SLICE_MISSING_TEXT", "stages[0]"],
+    ["a stage whose text is not a list", (s) => { s.stages[0].text = "one two"; }, "SLICE_MISSING_TEXT", "stages[0]"],
+    ["a short architect-os commit", (s) => { s.architect_os.commit = "35ea1edd"; }, "SLICE_BAD_COMMIT", "architect_os.commit"],
+    ["an architect-os commit with a prefix", (s) => { s.architect_os.commit = `x${HEX40}`; }, "SLICE_BAD_COMMIT", "architect_os.commit"],
+    ["an architect-os commit with a suffix", (s) => { s.architect_os.commit = `${HEX40}x`; }, "SLICE_BAD_COMMIT", "architect_os.commit"],
+    ["architect-os without its note", (s) => { s.architect_os.note = ""; }, "SLICE_MISSING_TEXT", "architect_os"],
+    ["architect-os without its repository", (s) => { s.architect_os.repository = ""; }, "SLICE_MISSING_TEXT", "architect_os"],
+    ["a capability without a title", (s) => { cap(s, "plan-review").title = ""; }, "SLICE_MISSING_TEXT", "capabilities[12]"],
+    ["a capability without an id", (s) => { cap(s, "plan-review").id = ""; }, "SLICE_MISSING_TEXT", "capabilities[12]"],
   ];
-  it.each(cases)("%s", (_name, breakIt, code) => {
+  it.each(cases)("%s", (_name, breakIt, code, where) => {
     const slice = copy();
-    const replaced = breakIt(slice);
-    expect(codes(Array.isArray(replaced) ? replaced : slice)).toContain(code);
+    breakIt(slice);
+    expect(validateSlice(slice, REPO)).toContainEqual({ code, where });
   });
 
-  it("names where each refusal is", () => {
+  it("reports every reason, not the first", () => {
     const slice = copy();
-    cap(slice, "plan-review").coverage = "covered";
-    expect(validateSlice(slice, REPO)).toContainEqual({ code: "SLICE_UNKNOWN_KEY", where: "capabilities[12].coverage" });
+    slice.version = 2;
+    cap(slice, "plan-review").page = 99;
+    expect(codes(slice)).toEqual(["SLICE_BAD_VERSION", "SLICE_PAGE_OUTSIDE_PRACTICE"]);
+  });
+
+  it("refuses a slice that is not an object, and nothing else", () => {
+    expect(validateSlice(null, REPO)).toEqual([{ code: "SLICE_NOT_OBJECT", where: "slice" }]);
+    expect(validateSlice([], REPO)).toEqual([{ code: "SLICE_NOT_OBJECT", where: "slice" }]);
+  });
+
+  it("accepts the first and last pages of the PDF, and a page at either end of its practice", () => {
+    const slice = copy();
+    slice.practices[2].pages = [1, 1];
+    slice.practices[3].pages = [54, 54];
+    cap(slice, "plan-review").page = 21;
+    cap(slice, "plan-proposal").page = 19;
+    slice.edges[0].offset = 20;
+    slice.edges[2].offset = -20;
+    expect(codes(slice)).toEqual([]);
   });
 });
 
 describe("a lie in the slice is refused", () => {
   const ready = (s) => cap(s, "plan-review");
   const lies = [
-    ["a gap drawn ready with no evidence", (s) => { const c = cap(s, "intent-artifact"); c.status = "ready"; delete c.gap; }, "READY_WITHOUT_EVIDENCE"],
-    ["a ready capability with code but no test", (s) => { ready(s).tests = []; }, "READY_WITHOUT_EVIDENCE"],
-    ["a ready capability with a test but no code", (s) => { delete ready(s).code; }, "READY_WITHOUT_EVIDENCE"],
-    ["a ready capability that keeps a gap reason", (s) => { ready(s).gap = "still open"; }, "READY_WITH_OPEN_ITEM"],
-    ["a ready capability that keeps a roadmap entry", (s) => { ready(s).roadmap = "P-1"; }, "READY_WITH_OPEN_ITEM"],
-    ["code that does not exist", (s) => { ready(s).code[0].path = "packages/orchestration/src/nowhere.ts"; }, "EVIDENCE_MISSING_FILE"],
-    ["a symbol the code lacks", (s) => { ready(s).code[0].symbol = "reviewPlanNowhere"; }, "EVIDENCE_SYMBOL_ABSENT"],
-    ["a test that does not exist", (s) => { ready(s).tests[0].path = "packages/orchestration/src/__tests__/nowhere.test.ts"; }, "EVIDENCE_MISSING_FILE"],
-    ["a test title the file lacks", (s) => { ready(s).tests[0].title = "proves everything"; }, "EVIDENCE_TEST_TITLE_ABSENT"],
-    ["a test that names nothing the code holds", (s) => { ready(s).tests[0].mentions = "describe"; }, "EVIDENCE_TEST_UNLINKED"],
-    ["a test that does not name the code's symbol", (s) => { ready(s).tests[0].mentions = "export function"; }, "EVIDENCE_TEST_UNLINKED"],
-    ["a test the suite does not run", (s) => { ready(s).tests[0].path = "packages/orchestration/vitest.config.ts"; }, "EVIDENCE_TEST_NOT_RUN"],
-    ["a script test of a project the config does not list", (s) => { ready(s).tests[0].path = "scripts/plugin-launcher.test.mjs"; }, "EVIDENCE_TEST_NOT_RUN"],
-    ["a package file outside src", (s) => { ready(s).tests[0].path = "packages/orchestration/package.json"; }, "EVIDENCE_TEST_NOT_RUN"],
-    ["a next item with no roadmap id", (s) => { delete cap(s, "verdict-return").roadmap; }, "NEXT_WITHOUT_ROADMAP"],
-    ["a next item the roadmap does not hold", (s) => { cap(s, "verdict-return").roadmap = "P-99"; }, "NEXT_WITHOUT_ROADMAP"],
-    ["a next item with a gap reason", (s) => { cap(s, "verdict-return").gap = "open"; }, "NEXT_WITH_GAP"],
-    ["a next item with evidence", (s) => { cap(s, "verdict-return").code = []; }, "OPEN_WITH_EVIDENCE"],
-    ["a gap with tests", (s) => { cap(s, "model-evals").tests = []; }, "OPEN_WITH_EVIDENCE"],
-    ["a gap without a reason", (s) => { cap(s, "model-evals").gap = " "; }, "GAP_WITHOUT_REASON"],
-    ["a gap with a roadmap entry", (s) => { cap(s, "model-evals").roadmap = "P-1"; }, "GAP_WITH_ROADMAP"],
-    ["a practice neither cited nor set outside", (s) => { delete s.practices[2].outside; }, "PRACTICE_UNACCOUNTED"],
-    ["a cited practice set outside", (s) => { s.practices[0].outside = "not ours"; }, "PRACTICE_CITED_AND_OUTSIDE"],
-    ["a capability on an architect-os stage", (s) => { ready(s).stage = "deliver"; }, "CAPABILITY_OUTSIDE_SPEC"],
-    ["a page outside its practice", (s) => { ready(s).page = 34; }, "SLICE_PAGE_OUTSIDE_PRACTICE"],
-    ["a page below its practice", (s) => { ready(s).page = 18; }, "SLICE_PAGE_OUTSIDE_PRACTICE"],
-    ["a practice without a page", (s) => { delete ready(s).page; }, "SLICE_PAGE_OUTSIDE_PRACTICE"],
-    ["a page without a practice", (s) => { delete ready(s).practice; }, "SLICE_UNKNOWN_PRACTICE"],
-    ["a practice the figure lacks", (s) => { ready(s).practice = "ship-it"; }, "SLICE_UNKNOWN_PRACTICE"],
-    ["a live run that exercised a gap", (s) => { s.live_runs[0].exercised.push("model-evals"); }, "LIVE_RUN_NOT_READY"],
-    ["a live run with a short record commit", (s) => { s.live_runs[0].record.commit = "35ea1edd"; }, "SLICE_BAD_COMMIT"],
-    ["a live run with a short Spec commit", (s) => { s.live_runs[0].spec_commit = "013204a3"; }, "SLICE_BAD_COMMIT"],
-    ["a live run that does not say what it left out", (s) => { s.live_runs[0].not_exercised = ""; }, "SLICE_MISSING_TEXT"],
-    ["a live run record with an unknown key", (s) => { s.live_runs[0].record.url = "x"; }, "SLICE_UNKNOWN_KEY"],
-    ["a status word in a title", (s) => { ready(s).title = "Plan review, Ready"; }, "TYPOGRAPHY_STATUS_WORD"],
+    ["a gap drawn ready with no evidence", (s) => { const c = cap(s, "intent-artifact"); c.status = "ready"; delete c.gap; delete c.absent; }, "READY_WITHOUT_EVIDENCE", "capabilities[1]"],
+    ["a ready capability with code but no test", (s) => { ready(s).tests = []; }, "READY_WITHOUT_EVIDENCE", "capabilities[12]"],
+    ["a ready capability with no code", (s) => { ready(s).code = []; }, "READY_WITHOUT_EVIDENCE", "capabilities[12]"],
+    ["a ready capability with tests that are not a list", (s) => { ready(s).tests = {}; }, "READY_WITHOUT_EVIDENCE", "capabilities[12]"],
+    ["a ready capability with a test but no code", (s) => { delete ready(s).code; }, "READY_WITHOUT_EVIDENCE", "capabilities[12]"],
+    ["a ready capability that keeps a gap reason", (s) => { ready(s).gap = "still open"; }, "READY_WITH_OPEN_ITEM", "capabilities[12]"],
+    ["a ready capability that keeps a roadmap entry", (s) => { ready(s).roadmap = "P-1"; }, "READY_WITH_OPEN_ITEM", "capabilities[12]"],
+    ["a ready capability that keeps an absence probe", (s) => { ready(s).absent = []; }, "READY_WITH_OPEN_ITEM", "capabilities[12]"],
+    ["code that does not exist", (s) => { ready(s).code[0].path = "packages/orchestration/src/nowhere.ts"; }, "EVIDENCE_MISSING_FILE", "capabilities[12].code[0]:packages/orchestration/src/nowhere.ts"],
+    ["a symbol the code lacks", (s) => { ready(s).code[0].symbol = "reviewPlanNowhere"; }, "EVIDENCE_SYMBOL_ABSENT", "capabilities[12].code[0]:reviewPlanNowhere"],
+    ["a blank symbol", (s) => { ready(s).code[0].symbol = " "; }, "EVIDENCE_SYMBOL_ABSENT", "capabilities[12].code[0]: "],
+    ["a test that does not exist", (s) => { ready(s).tests[0].path = "packages/orchestration/src/__tests__/nowhere.test.ts"; }, "EVIDENCE_MISSING_FILE", "capabilities[12].tests[0]:packages/orchestration/src/__tests__/nowhere.test.ts"],
+    ["a test title the file lacks", (s) => { ready(s).tests[0].title = "proves everything"; }, "EVIDENCE_TEST_TITLE_ABSENT", "capabilities[12].tests[0]:proves everything"],
+    ["a test that names nothing the code holds", (s) => { ready(s).tests[0].mentions = "describe"; }, "EVIDENCE_TEST_UNLINKED", "capabilities[12].tests[0]:describe"],
+    ["a test that does not name the code's symbol", (s) => { ready(s).tests[0].mentions = "export function"; }, "EVIDENCE_TEST_UNLINKED", "capabilities[12].tests[0]:export function"],
+    ["a test with no link named", (s) => { ready(s).tests[0].mentions = ""; }, "EVIDENCE_TEST_UNLINKED", "capabilities[12].tests[0]:"],
+    ["a package file that is not a test", (s) => { ready(s).tests[0].path = "packages/orchestration/vitest.config.ts"; }, "EVIDENCE_TEST_NOT_RUN", "capabilities[12].tests[0]:packages/orchestration/vitest.config.ts"],
+    ["a source file under src that is not a test", (s) => { ready(s).tests[0].path = "packages/orchestration/src/reviewed-plan.ts"; }, "EVIDENCE_TEST_NOT_RUN", "capabilities[12].tests[0]:packages/orchestration/src/reviewed-plan.ts"],
+    ["a script test of a project the config does not list", (s) => { ready(s).tests[0].path = "scripts/plugin-launcher.test.mjs"; }, "EVIDENCE_TEST_NOT_RUN", "capabilities[12].tests[0]:scripts/plugin-launcher.test.mjs"],
+    ["a script of a listed project that is not a test", (s) => { ready(s).tests[0].path = "scripts/gate/gate-lib.mjs"; }, "EVIDENCE_TEST_NOT_RUN", "capabilities[12].tests[0]:scripts/gate/gate-lib.mjs"],
+    ["a next item with no roadmap id", (s) => { delete cap(s, "verdict-return").roadmap; }, "NEXT_WITHOUT_ROADMAP", "capabilities[16]"],
+    ["a next item the roadmap does not hold", (s) => { cap(s, "verdict-return").roadmap = "P-99"; }, "NEXT_WITHOUT_ROADMAP", "capabilities[16]"],
+    ["a next item with a gap reason", (s) => { cap(s, "verdict-return").gap = "open"; }, "NEXT_WITH_GAP", "capabilities[16]"],
+    ["a next item with an absence probe", (s) => { cap(s, "verdict-return").absent = []; }, "NEXT_WITH_GAP", "capabilities[16]"],
+    ["a next item with code", (s) => { cap(s, "verdict-return").code = []; }, "OPEN_WITH_EVIDENCE", "capabilities[16]"],
+    ["a gap with tests", (s) => { cap(s, "model-evals").tests = []; }, "OPEN_WITH_EVIDENCE", "capabilities[9]"],
+    ["a gap without a reason", (s) => { cap(s, "model-evals").gap = " "; }, "GAP_WITHOUT_REASON", "capabilities[9]"],
+    ["a gap with a roadmap entry", (s) => { cap(s, "model-evals").roadmap = "P-1"; }, "GAP_WITH_ROADMAP", "capabilities[9]"],
+    ["a gap with no absence probe", (s) => { delete cap(s, "model-evals").absent; }, "GAP_WITHOUT_PROBE", "capabilities[9]"],
+    ["a gap with an empty absence probe", (s) => { cap(s, "model-evals").absent = []; }, "GAP_WITHOUT_PROBE", "capabilities[9]"],
+    ["a gap whose probe names nothing", (s) => { cap(s, "model-evals").absent[0].symbol = ""; }, "SLICE_MISSING_TEXT", "capabilities[9].absent[0]"],
+    ["a gap whose probe has no path", (s) => { cap(s, "model-evals").absent[0].path = ""; }, "SLICE_MISSING_TEXT", "capabilities[9].absent[0]"],
+    ["a gap whose probe has an unknown key", (s) => { cap(s, "model-evals").absent[0].glob = "*"; }, "SLICE_UNKNOWN_KEY", "capabilities[9].absent[0].glob"],
+    ["a gap that is built", (s) => { cap(s, "plan-files-risks").absent.push({ path: "packages/orchestration/src/reviewed-plan.ts", symbol: "reviewPlan" }); }, "GAP_BUILT", "capabilities[13].absent[1]:reviewPlan"],
+    ["a practice neither cited nor set outside", (s) => { delete s.practices[2].outside; }, "PRACTICE_UNACCOUNTED", "skills"],
+    ["a practice without an id, uncited", (s) => { delete s.practices[2].id; delete s.practices[2].outside; }, "PRACTICE_UNACCOUNTED", undefined],
+    ["a cited practice set outside", (s) => { s.practices[0].outside = "not ours"; }, "PRACTICE_CITED_AND_OUTSIDE", "capture-intent"],
+    ["a capability on an architect-os stage", (s) => { ready(s).stage = "deliver"; }, "CAPABILITY_OUTSIDE_SPEC", "capabilities[12]"],
+    ["a page past its practice", (s) => { ready(s).page = 22; }, "SLICE_PAGE_OUTSIDE_PRACTICE", "capabilities[12]"],
+    ["a page below its practice", (s) => { ready(s).page = 18; }, "SLICE_PAGE_OUTSIDE_PRACTICE", "capabilities[12]"],
+    ["a practice without a page", (s) => { delete ready(s).page; }, "SLICE_PAGE_OUTSIDE_PRACTICE", "capabilities[12]"],
+    ["a page without a practice", (s) => { delete ready(s).practice; }, "SLICE_UNKNOWN_PRACTICE", "capabilities[12]"],
+    ["a practice the figure lacks", (s) => { ready(s).practice = "ship-it"; }, "SLICE_UNKNOWN_PRACTICE", "capabilities[12]"],
+    ["a live run that exercised a gap", (s) => { s.live_runs[0].exercised.push("model-evals"); }, "LIVE_RUN_NOT_READY", "live_runs[0]:model-evals"],
+    ["a live run whose exercised is not a list", (s) => { s.live_runs[0].exercised = "plan-review"; }, "SLICE_NOT_LIST", "live_runs[0].exercised"],
+    ["a live run with a short record commit", (s) => { s.live_runs[0].record.commit = "35ea1edd"; }, "SLICE_BAD_COMMIT", "live_runs[0].record.commit"],
+    ["a live record commit with a prefix", (s) => { s.live_runs[0].record.commit = `x${HEX40}`; }, "SLICE_BAD_COMMIT", "live_runs[0].record.commit"],
+    ["a live record commit with a suffix", (s) => { s.live_runs[0].record.commit = `${HEX40}x`; }, "SLICE_BAD_COMMIT", "live_runs[0].record.commit"],
+    ["a live run with a short Spec commit", (s) => { s.live_runs[0].spec_commit = "013204a3"; }, "SLICE_BAD_COMMIT", "live_runs[0].spec_commit"],
+    ["a Spec commit with a prefix", (s) => { s.live_runs[0].spec_commit = `x${HEX40}`; }, "SLICE_BAD_COMMIT", "live_runs[0].spec_commit"],
+    ["a Spec commit with a suffix", (s) => { s.live_runs[0].spec_commit = `${HEX40}x`; }, "SLICE_BAD_COMMIT", "live_runs[0].spec_commit"],
+    ["a live run that does not say what it left out", (s) => { s.live_runs[0].not_exercised = ""; }, "SLICE_MISSING_TEXT", "live_runs[0].not_exercised"],
+    ["a live run record with an unknown key", (s) => { s.live_runs[0].record.url = "x"; }, "SLICE_UNKNOWN_KEY", "live_runs[0].record.url"],
+    ["a status word in a title", (s) => { ready(s).title = "Plan review, Ready"; }, "TYPOGRAPHY_STATUS_WORD", "capabilities[12]"],
   ];
-  it.each(lies)("%s", (_name, lie, code) => {
+  it.each(lies)("%s", (_name, lie, code, where) => {
     const slice = copy();
     lie(slice);
-    expect(codes(slice)).toContain(code);
+    expect(validateSlice(slice, REPO)).toContainEqual({ code, where });
+  });
+
+  it("refuses a gap once its probe's name lands in the repository", () => {
+    const probe = cap(SLICE, "plan-files-risks").absent[0];
+    const landed = `${REPO.read(probe.path)}\nexport const ${probe.symbol} = {};\n`;
+    expect(validateSlice(SLICE, overlay({ [probe.path]: landed }))).toEqual([
+      { code: "GAP_BUILT", where: `capabilities[13].absent[0]:${probe.symbol}` },
+    ]);
+  });
+
+  it("accepts a test in a listed scripts project, and one whose code has two files", () => {
+    const slice = copy();
+    const entry = ready(slice).tests[0];
+    const fake = `it("${entry.title}", () => ${entry.mentions});`;
+    entry.path = "scripts/gate/fake.test.mjs";
+    ready(slice).code.unshift({ path: "packages/orchestration/src/verified-plan.ts", symbol: "buildVerifiedPlan" });
+    expect(codes(slice, overlay({ "scripts/gate/fake.test.mjs": fake }))).toEqual([]);
+    entry.path = "packages/orchestration/fake.test.ts";
+    expect(codes(slice, overlay({ "packages/orchestration/fake.test.ts": fake }))).toEqual(["EVIDENCE_TEST_NOT_RUN"]);
   });
 
   it("refuses a ready capability whose test was renamed in the repository", () => {
@@ -198,6 +284,8 @@ describe("the views follow the slice in both directions", () => {
     const turned = cap(slice, "intent-artifact");
     Object.assign(turned, { status: "ready", code: cap(slice, "clarify-request").code, tests: cap(slice, "clarify-request").tests });
     delete turned.gap;
+    delete turned.absent;
+    expect(codes(slice)).toEqual([]);
     expect(badgeIn(renderFlow(SLICE), "cap-intent-artifact")).toBe("gap");
     expect(badgeIn(renderFlow(slice), "cap-intent-artifact")).toBe("ready");
     expect(coverageIn(renderPlaybook(SLICE), "capture-intent")).toBe("partial");
@@ -235,6 +323,9 @@ describe("the views follow the slice in both directions", () => {
     expect(groupOf(svg, "practice-plan-mode")).toContain("p. 19–21 · 2 of 3 built");
     expect(groupOf(svg, "practice-skills")).toContain("outside Spec");
     expect(groupOf(svg, "practice-skills")).not.toContain("data-status");
+    const two = copy();
+    Object.assign(cap(two, "plan-review"), { status: "gap", gap: "x" });
+    expect(groupOf(renderPlaybook(two), "practice-plan-mode")).toContain("open: plan-review, plan-files-risks");
   });
 
   it("marks the entry points of the figure, computed from its required edges", () => {
@@ -291,8 +382,14 @@ describe("the command", () => {
     const broken = copy();
     broken.version = 2;
     const refused = [];
-    expect(main(["--write"], overlay({ [SLICE_PATH]: JSON.stringify(broken) }), () => refused.push("w"), (l) => refused.push(l))).toBe(2);
+    const brokenRepo = overlay({ [SLICE_PATH]: JSON.stringify(broken) });
+    expect(main(["--write"], brokenRepo, () => refused.push("w"), (l) => refused.push(l))).toBe(2);
     expect(refused).toEqual(["SLICE_BAD_VERSION version"]);
+    expect(generate(brokenRepo).views.size).toBe(0);
+  });
+
+  it("refuses to render without a README", () => {
+    expect(() => generate(overlay({ [README_PATH]: undefined }))).toThrow("README_BLOCK_MISSING");
   });
 
   it("reads a missing file as undefined", () => {
@@ -300,12 +397,51 @@ describe("the command", () => {
     expect(fileRepo(join(ROOT, "docs")).read("ROADMAP.md")).toContain("**P-1**");
   });
 
-  it("refuses a README without exactly one block", () => {
+  it("knows when it runs as the command", () => {
+    const self = join(ROOT, "scripts/diagrams/spec-diagrams.mjs");
+    const url = pathToFileURL(self).href;
+    expect(isEntry(self, url)).toBe(true);
+    expect(isEntry(join(ROOT, "scripts/diagrams/../diagrams/spec-diagrams.mjs"), url)).toBe(true);
+    expect(isEntry(join(ROOT, "README.md"), url)).toBe(false);
+    expect(isEntry(undefined, url)).toBe(false);
+  });
+
+  it("runs as a command: exit 2 and every reason for a refused slice", () => {
+    const dir = mkdtempSync(join(tmpdir(), "spec-diagrams-"));
+    try {
+      mkdirSync(join(dir, "scripts/diagrams"), { recursive: true });
+      mkdirSync(join(dir, "docs/diagrams"), { recursive: true });
+      for (const name of readdirSync(join(ROOT, "scripts/diagrams")).filter((n) => n.endsWith(".mjs"))) {
+        copyFileSync(join(ROOT, "scripts/diagrams", name), join(dir, "scripts/diagrams", name));
+      }
+      const broken = copy();
+      broken.version = 2;
+      writeFileSync(join(dir, SLICE_PATH), JSON.stringify(broken));
+      let status = 0;
+      let stderr = "";
+      try {
+        execFileSync(process.execPath, [join(dir, "scripts/diagrams/spec-diagrams.mjs")], { stdio: "pipe" });
+      } catch (error) {
+        status = error.status;
+        stderr = String(error.stderr);
+      }
+      expect(status).toBe(2);
+      expect(stderr).toContain("SLICE_BAD_VERSION version");
+      expect(stderr).toContain("EVIDENCE_MISSING_FILE");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses a README without exactly one block, END after BEGIN", () => {
+    expect(() => withReadmeBlock(undefined, SLICE)).toThrow("README_BLOCK_MISSING");
     expect(() => withReadmeBlock("no block", SLICE)).toThrow("README_BLOCK_MISSING");
+    expect(() => withReadmeBlock(`${BEGIN} only`, SLICE)).toThrow("README_BLOCK_MISSING");
     expect(() => withReadmeBlock(`${END}\n${BEGIN}`, SLICE)).toThrow("README_BLOCK_MISSING");
     expect(() => withReadmeBlock(`${BEGIN}${END}${BEGIN}`, SLICE)).toThrow("README_BLOCK_MISSING");
     expect(() => withReadmeBlock(`${BEGIN}${END}${END}`, SLICE)).toThrow("README_BLOCK_MISSING");
     expect(withReadmeBlock(`a ${BEGIN} old ${END} b`, SLICE)).toBe(`a ${renderReadmeBlock(SLICE)} b`);
+    expect(withReadmeBlock(`${BEGIN}${END}`, SLICE)).toBe(renderReadmeBlock(SLICE));
   });
 
   it("escapes a pipe or a line break of a cell", () => {
@@ -317,32 +453,97 @@ describe("the command", () => {
 
 describe("layout refusals", () => {
   const nodes = layout(SLICE);
-  it("refuses an arrow across a practice, along another arrow, or not straight", () => {
-    const evals = nodes.get("evals");
-    const across = [{ x: evals.x - 10, y: evals.cy }, { x: evals.x + 10, y: evals.cy }];
-    expect(pathConflict(across, [], nodes, [])).toBe("PLAYBOOK_EDGE_CROSSES_NODE evals");
-    const below = [{ x: evals.x - 10, y: evals.y + evals.h + 1 }, { x: evals.x + 10, y: evals.y + evals.h + 1 }];
-    expect(pathConflict(below, [], nodes, [])).toBe("PLAYBOOK_EDGE_CROSSES_NODE evals");
-    expect(pathConflict(across, ["evals"], nodes, [])).toBeNull();
-    const lane = [{ x: 10, y: 20 }, { x: 60, y: 20 }];
-    expect(pathConflict(lane, [], nodes, [[{ x: 50, y: 23 }, { x: 90, y: 23 }]])).toBe("PLAYBOOK_EDGES_OVERLAP");
-    expect(pathConflict(lane, [], nodes, [[{ x: 50, y: 24 }, { x: 90, y: 24 }]])).toBeNull();
-    expect(pathConflict(lane, [], nodes, [[{ x: 60, y: 20 }, { x: 90, y: 20 }]])).toBeNull();
-    expect(pathConflict(lane, [], nodes, [[{ x: 30, y: 0 }, { x: 30, y: 40 }]])).toBeNull();
-    const up = [{ x: 30, y: 10 }, { x: 30, y: 50 }];
-    expect(pathConflict(up, [], nodes, [[{ x: 32, y: 40 }, { x: 32, y: 90 }]])).toBe("PLAYBOOK_EDGES_OVERLAP");
-    expect(pathConflict([{ x: 0, y: 0 }, { x: 5, y: 5 }], [], nodes, [])).toBe("PLAYBOOK_EDGE_NOT_STRAIGHT");
+  const box = new Map([["b", { x: 100, y: 100, w: 50, h: 20 }]]);
+  const h = (x1, x2, y) => [{ x: x1, y }, { x: x2, y }];
+  const v = (x, y1, y2) => [{ x, y: y1 }, { x, y: y2 }];
+
+  it("refuses an arrow that enters a practice's margin, and not one that stops at it", () => {
+    expect(pathConflict(h(0, 98, 110), [], box, [])).toBeNull();
+    expect(pathConflict(h(0, 99, 110), [], box, [])).toBe("PLAYBOOK_EDGE_CROSSES_NODE b");
+    expect(pathConflict(h(152, 300, 110), [], box, [])).toBeNull();
+    expect(pathConflict(h(151, 300, 110), [], box, [])).toBe("PLAYBOOK_EDGE_CROSSES_NODE b");
+    expect(pathConflict(v(120, 0, 98), [], box, [])).toBeNull();
+    expect(pathConflict(v(120, 0, 99), [], box, [])).toBe("PLAYBOOK_EDGE_CROSSES_NODE b");
+    expect(pathConflict(v(120, 122, 300), [], box, [])).toBeNull();
+    expect(pathConflict(v(120, 121, 300), [], box, [])).toBe("PLAYBOOK_EDGE_CROSSES_NODE b");
+    expect(pathConflict(h(0, 300, 98), [], box, [])).toBeNull();
+    expect(pathConflict(h(0, 300, 122), [], box, [])).toBeNull();
+    expect(pathConflict(h(0, 300, 110), ["b"], box, [])).toBeNull();
+    expect(pathConflict(h(0, 300, 110), ["a"], box, [])).toBe("PLAYBOOK_EDGE_CROSSES_NODE b");
   });
 
-  it("routes every edge of the figure, and refuses one no shape can draw", () => {
+  it("refuses an arrow along another, not one that meets or crosses it", () => {
+    const empty = new Map();
+    expect(pathConflict(h(10, 60, 20), [], empty, [h(50, 90, 23)])).toBe("PLAYBOOK_EDGES_OVERLAP");
+    expect(pathConflict(h(10, 60, 20), [], empty, [h(50, 90, 24)])).toBeNull();
+    expect(pathConflict(h(10, 60, 20), [], empty, [h(60, 90, 20)])).toBeNull();
+    expect(pathConflict(h(10, 60, 20), [], empty, [h(-30, 10, 20)])).toBeNull();
+    expect(pathConflict(h(10, 60, 20), [], empty, [v(30, 20, 60)])).toBeNull();
+    expect(pathConflict(v(30, 10, 50), [], empty, [v(32, 40, 90)])).toBe("PLAYBOOK_EDGES_OVERLAP");
+    expect(pathConflict([{ x: 0, y: 0 }, { x: 5, y: 0 }, { x: 9, y: 4 }], [], empty, [])).toBe("PLAYBOOK_EDGE_NOT_STRAIGHT");
+    expect(pathConflict(h(70, 80, 20), [], empty, [h(50, 90, 20)])).toBe("PLAYBOOK_EDGES_OVERLAP");
+    expect(pathConflict(h(70, 80, 20), [], empty, [h(90, 50, 20)])).toBe("PLAYBOOK_EDGES_OVERLAP");
+    expect(pathConflict([...h(0, 5, 0), { x: 5, y: 40 }], [], empty, [v(5, 30, 60)])).toBe("PLAYBOOK_EDGES_OVERLAP");
+    expect(pathConflict([...h(0, 98, 110), { x: 98, y: 300 }, { x: 120, y: 300 }, { x: 120, y: 110 }], [], box, [])).toBe("PLAYBOOK_EDGE_CROSSES_NODE b");
+  });
+
+  it("knows the outline of a box", () => {
+    const b = box.get("b");
+    expect(onBoundary({ x: 100, y: 110 }, b)).toBe(true);
+    expect(onBoundary({ x: 150, y: 100 }, b)).toBe(true);
+    expect(onBoundary({ x: 150, y: 120 }, b)).toBe(true);
+    expect(onBoundary({ x: 125, y: 120 }, b)).toBe(true);
+    expect(onBoundary({ x: 125, y: 110 }, b)).toBe(false);
+    expect(onBoundary({ x: 100, y: 121 }, b)).toBe(false);
+    expect(onBoundary({ x: 100, y: 99 }, b)).toBe(false);
+    expect(onBoundary({ x: 151, y: 100 }, b)).toBe(false);
+    expect(onBoundary({ x: 99, y: 120 }, b)).toBe(false);
+    expect(onBoundary({ x: 125, y: 100 }, b)).toBe(true);
+    expect(onBoundary({ x: 100, y: 100 }, b)).toBe(true);
+    expect(onBoundary({ x: 125, y: 99 }, b)).toBe(false);
+    expect(onBoundary({ x: 125, y: 121 }, b)).toBe(false);
+  });
+
+  it("draws each shape with its offset", () => {
+    const only = (edge) => routeEdges({ ...SLICE, edges: [edge] }, nodes)[0].points;
+    const at = (id) => nodes.get(id);
+    const [capture, closing] = [at("capture-intent"), at("closing-the-loop")];
+    expect(only({ from: "capture-intent", to: "closing-the-loop", route: "lane", offset: 10 })).toEqual([
+      { x: capture.cx + 10, y: capture.y }, { x: capture.cx + 10, y: 116 }, { x: closing.cx + 10, y: 116 }, { x: closing.cx + 10, y: closing.y },
+    ]);
+    const [hooks] = [at("hooks")];
+    expect(only({ from: "hooks", to: "closing-the-loop", route: "elbow-hv", offset: 10 })).toEqual([
+      { x: hooks.x + hooks.w, y: hooks.cy + 10 }, { x: closing.cx + 10, y: hooks.cy + 10 }, { x: closing.cx + 10, y: closing.y + closing.h },
+    ]);
+    const [req, plan] = [at("requirements-design"), at("plan-mode")];
+    expect(only({ from: "requirements-design", to: "plan-mode", route: "elbow-vh", offset: 10 })).toEqual([
+      { x: req.cx + 10, y: req.y + req.h }, { x: req.cx + 10, y: plan.cy + 10 }, { x: plan.x, y: plan.cy + 10 },
+    ]);
+    const [claude, subagents] = [at("claude-md"), at("subagents")];
+    expect(only({ from: "claude-md", to: "subagents", route: "gutter-right", offset: 10 })).toEqual([
+      { x: claude.x + claude.w, y: claude.cy + 10 }, { x: claude.x + claude.w + 9, y: claude.cy + 10 },
+      { x: claude.x + claude.w + 9, y: subagents.cy + 10 }, { x: subagents.x + subagents.w, y: subagents.cy + 10 },
+    ]);
+    expect(only({ from: "claude-md", to: "subagents", route: "gutter-left", offset: -10 })).toEqual([
+      { x: claude.x, y: claude.cy - 10 }, { x: claude.x - 9, y: claude.cy - 10 }, { x: claude.x - 9, y: subagents.cy - 10 }, { x: subagents.x, y: subagents.cy - 10 },
+    ]);
+  });
+
+  it("routes every edge of the figure, and refuses a shape that collides or misses its end", () => {
     expect(routeEdges(SLICE, nodes)).toHaveLength(SLICE.edges.length);
-    const walled = new Map(nodes);
-    walled.set("wall", { x: -1000, y: -1000, w: 4000, h: 4000 });
-    expect(() => routeEdges(SLICE, walled)).toThrow("LAYOUT_NO_ROUTE: capture-intent -> requirements-design");
+    const crossing = copy();
+    crossing.edges.find((e) => e.from === "claude-md" && e.to === "plan-mode").route = "line";
+    expect(() => routeEdges(crossing, nodes)).toThrow("PLAYBOOK_EDGE_CROSSES_NODE subagents: claude-md -> plan-mode");
+    const missing = copy();
+    missing.edges.find((e) => e.from === "capture-intent" && e.to === "closing-the-loop").route = "line";
+    expect(() => routeEdges(missing, nodes)).toThrow("PLAYBOOK_EDGE_OFF_NODE: capture-intent -> closing-the-loop");
+    const along = copy();
+    along.edges.find((e) => e.from === "ci-cd" && e.to === "closing-the-loop").offset = 0;
+    expect(() => routeEdges(along, nodes)).toThrow("PLAYBOOK_EDGES_OVERLAP: ci-cd -> closing-the-loop");
   });
 
   it("refuses a text wider than its place, and wraps prose under its width", () => {
-    expect(() => fit("x".repeat(40), 10, 100, "here")).toThrow("LAYOUT_TEXT_OVERFLOW: here");
+    expect(() => fit("x".repeat(40), 10, 100, "here")).toThrow("LAYOUT_TEXT_OVERFLOW: here: \"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx\" needs 220.0 of 100");
     const exact = textWidth("x".repeat(10), 10);
     expect(exact).toBeCloseTo(55);
     expect(fit("x".repeat(10), 10, exact, "here")).toBe("x".repeat(10));
@@ -350,7 +551,44 @@ describe("layout refusals", () => {
     expect(wrap("aa bb cc", 10, 20)).toEqual(["aa", "bb", "cc"]);
     expect(wrap("aa bb cc", 10, 30)).toEqual(["aa bb", "cc"]);
     expect(wrap("aa bb", 10, textWidth("aa bb", 10))).toEqual(["aa bb"]);
-    expect(() => wrap("toolongword", 10, 20)).toThrow("LAYOUT_TEXT_OVERFLOW");
+    expect(wrap("", 10, 30)).toEqual([]);
+    expect(() => wrap("ok toolongword", 10, 20)).toThrow("LAYOUT_TEXT_OVERFLOW: wrap line 1");
+  });
+
+  it("refuses a stage, capability or practice title too wide for its place", () => {
+    const stage = copy();
+    stage.stages[0].text[0] = "x".repeat(22);
+    expect(() => renderFlow(stage)).toThrow("LAYOUT_TEXT_OVERFLOW: analyse");
+    stage.stages[0].text[0] = "x".repeat(21);
+    expect(() => renderFlow(stage)).not.toThrow();
+    const title = copy();
+    title.stages[0].title = "x".repeat(17);
+    expect(() => renderFlow(title)).toThrow("LAYOUT_TEXT_OVERFLOW: analyse");
+    const row = copy();
+    cap(row, "plan-review").title = "x".repeat(44);
+    expect(() => renderFlow(row)).toThrow("LAYOUT_TEXT_OVERFLOW: plan-review");
+    cap(row, "plan-review").title = "x".repeat(43);
+    expect(() => renderFlow(row)).not.toThrow();
+    const practice = copy();
+    practice.practices[0].title = "x".repeat(23);
+    expect(() => renderPlaybook(practice)).toThrow("LAYOUT_TEXT_OVERFLOW: capture-intent");
+    practice.practices[0].title = "x".repeat(22);
+    expect(() => renderPlaybook(practice)).not.toThrow();
+  });
+
+  it("splits the owners after Spec's stages, and sizes the paired band by its rows", () => {
+    const four = copy();
+    four.stages[3].owner = "spec";
+    expect(renderFlow(four)).toContain('<text x="696" y="194" font-size="12.5" fill="#1f2328" font-weight="600">architect-os</text>');
+    expect(renderFlow(SLICE)).toContain('<text x="528" y="194" font-size="12.5" fill="#1f2328" font-weight="600">architect-os</text>');
+    const height = (svg) => Number(svg.match(/height="(\d+(?:\.\d+)?)" role/)[1]);
+    const none = copy();
+    none.capabilities = none.capabilities.filter((c) => c.stage !== "paired");
+    expect(height(renderFlow(SLICE)) - height(renderFlow(none))).toBe(22);
+  });
+
+  it("escapes the five characters SVG reserves", () => {
+    expect(esc(`<a href="x">&</a>`)).toBe("&lt;a href=&quot;x&quot;&gt;&amp;&lt;/a&gt;");
   });
 
   it("draws a badge as one group that carries its word", () => {

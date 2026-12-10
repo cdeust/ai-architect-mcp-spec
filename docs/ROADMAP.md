@@ -108,7 +108,8 @@ Spec stops at a validated Define and a reviewed Plan, a saved execution step or 
 implementation, testing, review and PR creation prompts were retired (CHANGELOG). The four
 questions (`REVIEW_RETRY_CAP`, `gh pr create` authentication in a subagent sandbox, the cost of
 `index_codebase` during post-implementation verification, a fresh worktree per review attempt)
-belonged to that loop and moved with it; none is open here.
+were about that loop, and they are void here: Spec runs no implementation, test, review or pull
+request step. Whether architect-os took any of them up is not recorded in this repository.
 
 **Done means:** nothing remains for this goal in Spec.
 

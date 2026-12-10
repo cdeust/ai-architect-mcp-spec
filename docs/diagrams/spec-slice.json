@@ -28,23 +28,23 @@
       "outside": "Spec reads no production signal; a new intent written from a breached control band is outside its slice." }
   ],
   "edges": [
-    { "from": "capture-intent", "to": "requirements-design", "kind": "requires" },
-    { "from": "capture-intent", "to": "closing-the-loop", "kind": "requires" },
-    { "from": "skills", "to": "requirements-design", "kind": "requires" },
-    { "from": "claude-md", "to": "skills", "kind": "requires" },
-    { "from": "claude-md", "to": "subagents", "kind": "requires" },
-    { "from": "claude-md", "to": "evals", "kind": "requires" },
-    { "from": "claude-md", "to": "pr-review", "kind": "requires" },
-    { "from": "feedback-loop", "to": "evals", "kind": "requires" },
-    { "from": "pr-review", "to": "ci-cd", "kind": "requires" },
-    { "from": "pr-review", "to": "closing-the-loop", "kind": "requires" },
-    { "from": "hooks", "to": "ci-cd", "kind": "requires" },
-    { "from": "hooks", "to": "closing-the-loop", "kind": "requires" },
-    { "from": "ci-cd", "to": "closing-the-loop", "kind": "requires" },
-    { "from": "skills", "to": "pr-review", "kind": "helps" },
-    { "from": "feedback-loop", "to": "subagents", "kind": "helps" },
-    { "from": "requirements-design", "to": "plan-mode", "kind": "helps" },
-    { "from": "claude-md", "to": "plan-mode", "kind": "helps" }
+    { "from": "capture-intent", "to": "requirements-design", "kind": "requires", "route": "line", "offset": 0 },
+    { "from": "capture-intent", "to": "closing-the-loop", "kind": "requires", "route": "lane", "offset": 0 },
+    { "from": "skills", "to": "requirements-design", "kind": "requires", "route": "line", "offset": 0 },
+    { "from": "claude-md", "to": "skills", "kind": "requires", "route": "line", "offset": 0 },
+    { "from": "claude-md", "to": "subagents", "kind": "requires", "route": "line", "offset": 0 },
+    { "from": "claude-md", "to": "evals", "kind": "requires", "route": "line", "offset": 0 },
+    { "from": "claude-md", "to": "pr-review", "kind": "requires", "route": "gutter-right", "offset": -10 },
+    { "from": "feedback-loop", "to": "evals", "kind": "requires", "route": "line", "offset": 0 },
+    { "from": "pr-review", "to": "ci-cd", "kind": "requires", "route": "line", "offset": 0 },
+    { "from": "pr-review", "to": "closing-the-loop", "kind": "requires", "route": "gutter-right", "offset": 0 },
+    { "from": "hooks", "to": "ci-cd", "kind": "requires", "route": "line", "offset": 0 },
+    { "from": "hooks", "to": "closing-the-loop", "kind": "requires", "route": "elbow-hv", "offset": 0 },
+    { "from": "ci-cd", "to": "closing-the-loop", "kind": "requires", "route": "line", "offset": -10 },
+    { "from": "skills", "to": "pr-review", "kind": "helps", "route": "line", "offset": 0 },
+    { "from": "feedback-loop", "to": "subagents", "kind": "helps", "route": "line", "offset": 0 },
+    { "from": "requirements-design", "to": "plan-mode", "kind": "helps", "route": "elbow-vh", "offset": 0 },
+    { "from": "claude-md", "to": "plan-mode", "kind": "helps", "route": "gutter-left", "offset": -10 }
   ],
   "stages": [
     { "id": "analyse", "number": 1, "title": "Analyse", "owner": "spec",
@@ -77,7 +77,8 @@
     {
       "id": "intent-artifact", "stage": "analyse", "title": "An intent file the originator corrects",
       "status": "gap", "practice": "capture-intent", "page": 12,
-      "gap": "The clarified request lives in the run state and in 01-prd.md. Spec writes no intent.md for the originator to correct and commit before design (p. 12, steps 3 to 5)."
+      "gap": "The clarified request lives in the run state and in 01-prd.md. Spec writes no intent.md for the originator to correct and commit before design (p. 12, steps 3 to 5).",
+      "absent": [{ "path": "packages/orchestration/src/handlers/file-export.ts", "symbol": "intent.md" }]
     },
     {
       "id": "codebase-grounding", "stage": "analyse", "title": "Optional codebase graph, advisory",
@@ -104,11 +105,11 @@
         "mentions": "validate_prd_document" }]
     },
     {
-      "id": "claim-judges", "stage": "verify", "title": "Claims judged in fresh sessions",
-      "status": "ready", "practice": "feedback-loop", "page": 31,
+      "id": "claim-judges", "stage": "verify", "title": "Claims judged by a panel of judges",
+      "status": "ready",
       "code": [{ "path": "packages/orchestration/src/handlers/self-check-verdicts.ts", "symbol": "parseVerdicts" }],
       "tests": [{ "path": "packages/orchestration/src/__tests__/self-check-judge-batch.test.ts",
-        "title": "opens a new invocation rather than asking one judge about the same claim twice",
+        "title": "splits a judge's batch by model: an architecture claim's diversity slots never share a prompt",
         "mentions": "parseVerdicts" }]
     },
     {
@@ -130,12 +131,14 @@
     {
       "id": "policy-skills", "stage": "verify", "title": "Organization policies applied as skills",
       "status": "gap", "practice": "requirements-design", "page": 15,
-      "gap": "Spec checks a PRD against its own rules. It takes no brand, security, compliance or UX policy of the organization as a skill to constrain the spec (p. 15, prerequisites; p. 17, governance)."
+      "gap": "Spec checks a PRD against its own rules. It takes no brand, security, compliance or UX policy of the organization as a skill to constrain the spec (p. 15, prerequisites; p. 17, governance).",
+      "absent": [{ "path": "packages/mcp-server/src/tools/start-pipeline.ts", "symbol": "skills" }]
     },
     {
       "id": "model-evals", "stage": "verify", "title": "Evals of the prompts with a real model",
       "status": "gap", "practice": "evals", "page": 34,
-      "gap": "The suite replays canned model replies. No suite runs a real model on recorded tasks when a section, judge or plan prompt changes, and no pass rate gates such a change (p. 34, steps 1 to 4)."
+      "gap": "The suite replays canned model replies. No suite runs a real model on recorded tasks when a section, judge or plan prompt changes, and no pass rate gates such a change (p. 34, steps 1 to 4).",
+      "absent": [{ "path": ".github/workflows/agent-evals.yml", "symbol": "claude" }]
     },
     {
       "id": "define-handoff", "stage": "define-plan", "title": "Define handoff, validated",
@@ -164,7 +167,8 @@
     {
       "id": "plan-files-risks", "stage": "define-plan", "title": "Plan names its files and risks",
       "status": "gap", "practice": "plan-mode", "page": 19,
-      "gap": "On main a proposal holds its objective, its verification and its acceptance ids; it names no file it will touch and no risk (p. 19, step 2; p. 20, plan.md). Pull request #456 is open for it."
+      "gap": "On main a proposal holds its objective, its verification and its acceptance ids; it names no file it will touch and no risk (p. 19, step 2; p. 20, plan.md). Pull request #456 is open for it.",
+      "absent": [{ "path": "packages/orchestration/src/types/plan-review.ts", "symbol": "PLAN_NAMING_RULES" }]
     },
     {
       "id": "write-receipts", "stage": "define-plan", "title": "Exports written against a receipt",

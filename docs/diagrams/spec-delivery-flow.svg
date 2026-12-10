@@ -72,9 +72,9 @@
 <g class="badge" data-status="ready"><rect x="360" y="259.5" width="41" height="17" rx="8.5" fill="#dafbe1" stroke="#1a7f37"/><text x="380.5" y="272" font-size="10.5" fill="#1a7f37" font-weight="600" text-anchor="middle">ready</text></g>
 <text x="416" y="272" font-size="11" fill="#1f2328">Portable verifier tools</text>
 </g>
-<g id="cap-claim-judges"><title>claim-judges · feedback-loop p. 31</title>
+<g id="cap-claim-judges"><title>claim-judges</title>
 <g class="badge" data-status="ready"><rect x="360" y="281.5" width="41" height="17" rx="8.5" fill="#dafbe1" stroke="#1a7f37"/><text x="380.5" y="294" font-size="10.5" fill="#1a7f37" font-weight="600" text-anchor="middle">ready</text></g>
-<text x="416" y="294" font-size="11" fill="#1f2328">Claims judged in fresh sessions</text>
+<text x="416" y="294" font-size="11" fill="#1f2328">Claims judged by a panel of judges</text>
 </g>
 <g id="cap-scope-review"><title>scope-review · requirements-design p. 16</title>
 <g class="badge" data-status="ready"><rect x="360" y="303.5" width="41" height="17" rx="8.5" fill="#dafbe1" stroke="#1a7f37"/><text x="380.5" y="316" font-size="10.5" fill="#1a7f37" font-weight="600" text-anchor="middle">ready</text></g>

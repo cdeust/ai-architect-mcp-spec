@@ -5,14 +5,17 @@
  * capabilities (practiceCoverage). A practice outside Spec's slice is drawn
  * muted, without a badge, so no arrow of the figure is dropped.
  *
- * Arrows run on straight segments. Each is routed by trying a closed list of
- * shapes in order; a shape that crosses a practice, or runs along an arrow
- * already drawn, is refused, and an arrow no shape can draw is refused by name.
+ * Arrows run on straight segments. Each edge of the file names its shape and
+ * offset (ROUTES); a path that crosses a practice, runs along an arrow already
+ * drawn or is not straight is refused by name, so no arrow is placed by a search.
  */
 
 import { COLUMNS, entryPractices, practiceCoverage } from "./slice-model.mjs";
-import { CARD, CARD_STROKE, INK, MUTED, RULE, badge, badgeWidth, esc, fit, rect, svgDocument, text, wrap } from "./svg-kit.mjs";
+import { CARD_STROKE, INK, MUTED, RULE, badge, badgeWidth, esc, fit, rect, svgDocument, text, wrap } from "./svg-kit.mjs";
 
+// The geometry of this view, in SVG units. source: provisional heuristic, laid
+// out by hand and checked on the rsvg-convert rendering (docs/audits/DIAGRAM_PLAYBOOK_REVIEW_2026-12-10.md);
+// any text or arrow that no longer fits is refused by fit() and pathConflict().
 const WIDTH = 1048;
 const LEFT = 28;
 const PITCH = 168;
@@ -21,8 +24,7 @@ const NODE_H = 46;
 const ROW0 = 162;
 const ROW_PITCH = 72;
 const LANE = 116;
-const OFFSETS = [0, -10, 10, -18, 18];
-
+const GUTTER = 9;
 export function layout(slice) {
   const nodes = new Map();
   for (const practice of slice.practices) {
@@ -51,14 +53,9 @@ function overlaps(seg, other) {
   return s2 > o1 && o2 > s1;
 }
 
-/** The segments of a path of points; a zero-length segment is dropped. */
+/** The segments of a path of points, each between two consecutive points. */
 function segments(points) {
-  const out = [];
-  for (let i = 1; i < points.length; i += 1) {
-    const [a, b] = [points[i - 1], points[i]];
-    if (a.x !== b.x || a.y !== b.y) out.push([a, b]);
-  }
-  return out;
+  return points.slice(1).map((point, i) => [points[i], point]);
 }
 
 /** Why a path cannot be drawn, or null: it must cross no practice and run along no arrow. */
@@ -74,52 +71,53 @@ export function pathConflict(points, ends, nodes, drawn) {
 }
 
 function side(from, to) {
+  // Stryker disable next-line EqualityOperator: equivalent: a side shape always joins two columns, whose centres differ
   return to.cx > from.cx ? { out: from.x + from.w, in: to.x } : { out: from.x, in: to.x + to.w };
 }
 
 function vertical(from, to) {
+  // Stryker disable next-line EqualityOperator: equivalent: a vertical leg always joins two rows, whose centres differ
   return to.cy > from.cy ? { out: from.y + from.h, in: to.y } : { out: from.y, in: to.y + to.h };
 }
 
-function gutters(from, to) {
-  const toward = to.cx >= from.cx ? 1 : -1;
-  const near = toward > 0 ? from.x + from.w + 12 : from.x - 12;
-  const far = toward > 0 ? to.x - 12 : to.x + to.w + 12;
-  return from.cx === to.cx ? [from.x - 12, from.x + from.w + 12] : [near, far];
+/** Out of `a` by the side `leave`, to the middle of the gutter at `x`, along it, then into `b` from that side. */
+function viaGutter(a, b, leave, x, off) {
+  // Stryker disable next-line EqualityOperator: equivalent: a gutter lies between columns, never at a practice's centre
+  const enter = x > b.cx ? b.x + b.w : b.x;
+  return [{ x: leave, y: a.cy + off }, { x, y: a.cy + off }, { x, y: b.cy + off }, { x: enter, y: b.cy + off }];
 }
 
-/** The shapes tried for one arrow, in order, each for one offset. */
-function shapes(a, b, off) {
-  const out = [];
-  if (a.cy === b.cy) out.push([{ x: side(a, b).out, y: a.cy + off }, { x: side(a, b).in, y: a.cy + off }]);
-  if (a.cx === b.cx) out.push([{ x: a.cx + off, y: vertical(a, b).out }, { x: a.cx + off, y: vertical(a, b).in }]);
-  if (a.cx !== b.cx && a.cy !== b.cy) {
-    out.push([{ x: side(a, b).out, y: a.cy + off }, { x: b.cx + off, y: a.cy + off }, { x: b.cx + off, y: vertical(a, b).in }]);
-    out.push([{ x: a.cx + off, y: vertical(a, b).out }, { x: a.cx + off, y: b.cy + off }, { x: side(a, b).in, y: b.cy + off }]);
-  }
-  for (const gx of a.cy === b.cy ? [] : gutters(a, b)) {
-    const leave = gx > a.cx ? a.x + a.w : a.x;
-    const enter = gx > b.cx ? b.x + b.w : b.x;
-    out.push([{ x: leave, y: a.cy + off }, { x: gx + off / 2, y: a.cy + off }, { x: gx + off / 2, y: b.cy + off }, { x: enter, y: b.cy + off }]);
-  }
-  out.push([{ x: a.cx + off, y: a.y }, { x: a.cx + off, y: LANE }, { x: b.cx + off, y: LANE }, { x: b.cx + off, y: b.y }]);
-  return out;
+/** Whether a point lies on the outline of a box: where an arrow may leave or enter it. */
+export function onBoundary(point, box) {
+  const within = point.x >= box.x && point.x <= box.x + box.w && point.y >= box.y && point.y <= box.y + box.h;
+  const onLine = point.x === box.x || point.x === box.x + box.w || point.y === box.y || point.y === box.y + box.h;
+  return within && onLine;
 }
 
-/** One path per edge, in the order of the file; refuses an edge no shape can draw. */
+/** The points of each shape a file may name for an arrow (ROUTES of slice-model.mjs). */
+const SHAPES = {
+  line: (a, b, off) => (a.cy === b.cy
+    ? [{ x: side(a, b).out, y: a.cy + off }, { x: side(a, b).in, y: a.cy + off }]
+    : [{ x: a.cx + off, y: vertical(a, b).out }, { x: a.cx + off, y: vertical(a, b).in }]),
+  "elbow-hv": (a, b, off) => [{ x: side(a, b).out, y: a.cy + off }, { x: b.cx + off, y: a.cy + off }, { x: b.cx + off, y: vertical(a, b).in }],
+  "elbow-vh": (a, b, off) => [{ x: a.cx + off, y: vertical(a, b).out }, { x: a.cx + off, y: b.cy + off }, { x: side(a, b).in, y: b.cy + off }],
+  "gutter-left": (a, b, off) => viaGutter(a, b, a.x, a.x - GUTTER, off),
+  "gutter-right": (a, b, off) => viaGutter(a, b, a.x + a.w, a.x + a.w + GUTTER, off),
+  lane: (a, b, off) => [{ x: a.cx + off, y: a.y }, { x: a.cx + off, y: LANE }, { x: b.cx + off, y: LANE }, { x: b.cx + off, y: b.y }],
+};
+
+/** One path per edge, in the order of the file, each the shape it names; refuses one that collides. */
 export function routeEdges(slice, nodes) {
+  // Stryker disable next-line ArrayDeclaration: equivalent: a non-segment in the list compares as NaN and overlaps nothing
   const drawn = [];
   return slice.edges.map((edge) => {
     const [a, b] = [nodes.get(edge.from), nodes.get(edge.to)];
-    for (const off of OFFSETS) {
-      for (const points of shapes(a, b, off)) {
-        if (pathConflict(points, [edge.from, edge.to], nodes, drawn) === null) {
-          drawn.push(...segments(points));
-          return { edge, points };
-        }
-      }
-    }
-    throw new Error(`LAYOUT_NO_ROUTE: ${edge.from} -> ${edge.to}`);
+    const points = SHAPES[edge.route](a, b, edge.offset);
+    const ends = onBoundary(points[0], a) && onBoundary(points[points.length - 1], b);
+    const conflict = ends ? pathConflict(points, [edge.from, edge.to], nodes, drawn) : "PLAYBOOK_EDGE_OFF_NODE";
+    if (conflict !== null) throw new Error(`${conflict}: ${edge.from} -> ${edge.to}`);
+    drawn.push(...segments(points));
+    return { edge, points };
   });
 }
 
@@ -127,7 +125,7 @@ function nodeMarks(practice, box, coverage, entry) {
   const cov = coverage.get(practice.id);
   const tip = cov ? `${practice.title}: ${cov.ready} of ${cov.total} built${cov.gaps.length ? `; open: ${cov.gaps.join(", ")}` : ""}` : `${practice.title}: ${practice.outside}`;
   const parts = [`<g id="practice-${esc(practice.id)}" data-coverage="${cov ? cov.state : "outside"}"><title>${esc(tip)}</title>`];
-  parts.push(rect(box.x, box.y, box.w, box.h, cov ? { fill: CARD, stroke: CARD_STROKE } : { fill: "#ffffff", stroke: RULE }));
+  parts.push(cov ? rect(box.x, box.y, box.w, box.h) : rect(box.x, box.y, box.w, box.h, { fill: "#ffffff", stroke: RULE }));
   if (entry) parts.push(`<rect x="${box.x}" y="${box.y + 6}" width="4" height="${box.h - 12}" fill="${cov ? MUTED : RULE}"/>`);
   parts.push(text(box.x + 10, box.y + 18, fit(practice.title, 11, box.w - 16, practice.id), { size: 11, fill: cov ? INK : CARD_STROKE, weight: 600 }));
   const pages = `p. ${practice.pages[0]}–${practice.pages[1]}`;

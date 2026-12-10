@@ -85,9 +85,8 @@ export function text(x, y, content, { size = 11.5, fill = MUTED, weight = null, 
   return `<text x="${x}" y="${y}" font-size="${size}" fill="${fill}"${bold}${align}>${esc(content)}</text>`;
 }
 
-export function rect(x, y, width, height, { fill = CARD, stroke = CARD_STROKE, dash = null, rx = 6 } = {}) {
-  const dashed = dash ? ` stroke-dasharray="${dash}"` : "";
-  return `<rect x="${x}" y="${y}" width="${width}" height="${height}" rx="${rx}" fill="${fill}" stroke="${stroke}"${dashed}/>`;
+export function rect(x, y, width, height, { fill = CARD, stroke = CARD_STROKE, rx = 6 } = {}) {
+  return `<rect x="${x}" y="${y}" width="${width}" height="${height}" rx="${rx}" fill="${fill}" stroke="${stroke}"/>`;
 }
 
 export function markers() {
