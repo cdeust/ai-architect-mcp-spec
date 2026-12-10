@@ -169,14 +169,15 @@ pnpm exec stryker run <scratch>/stryker.json
   - a non-segment in the list of drawn arrows overlaps nothing;
   - the entry test is `true` when imported by the test: the command would only check views that the test itself proves current. Played by hand, this mutant survives, as declared. The same comment also makes Stryker ignore the `false` mutant of that line; played by hand, that one is killed.
 
-- **The gate on the final tree.** `pnpm gate` ran on this machine twice, on the commit before this paragraph (tree `9d7249e0`).
-  - **First run:** red on `perf`. `test-claims.perf.ts` (verification package, not touched here) measured a growth exponent of 1.4117 against its ceiling of 1.4. The machine was short of memory at the time.
+- **The gate on the final tree.** `pnpm gate` ran twice on this machine, on the tree of the correction pass (`a2d3b262`, the commit before this paragraph).
+  - **First run:** red on `perf`. `test-claims.perf.ts`, in the verification package, which this change does not touch, measured a growth exponent of 1.4097 against its ceiling of 1.4.
   - **Second run:** passed.
-    - unit: 4113 of 4113 tests;
+    - unit: 4118 of 4118 tests;
     - perf: 38 of 38;
     - ci-contract: 266 tests;
     - mutation: « the change touches no production line ».
-  - **What it shows:** that perf test is sensitive to the machine's load. Nothing here changes it, and it is named for the hosted gate to judge.
+
+  The same perf test was red once before, on the first tree, at 1.4117. It is sensitive to the load of the machine, and other sessions' mutation runs were active. It is named for the hosted gate to judge.
 
 ## 6. What is not proven
 
