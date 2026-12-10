@@ -9,6 +9,7 @@
  * gate proves it with its canary each time it runs (`pnpm gate`).
  */
 import { describe, it, expect, beforeAll } from "vitest";
+import { STEP_EXPONENT_CEILING, stepExponents } from "../../packages/validation/src/__tests__/regexp-steps.ts";
 import { spawnSync } from "node:child_process";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
@@ -46,6 +47,9 @@ import {
   validateConfig,
   verdictRefusal,
 } from "./gate-lib.mjs";
+
+/** gate-lib.mjs, which the step counts run in a child node (regexp-steps.ts). */
+const GATE_LIB = new URL("./gate-lib.mjs", import.meta.url);
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 const ROOT = join(HERE, "..", "..");
@@ -801,14 +805,21 @@ describe("guardDecision", () => {
     // decision: 30 words 127 ms, 34 words 883 ms (about 1.6 times more per
     // word, so forty take some 16 s); with this one, 600 words 0.2 ms.
     const options = Array.from({ length: 40 }, () => "-c").join(" ");
-    const started = process.hrtime.bigint();
     expect(decide(`git ${options} status`)).toEqual({ kind: "allow" });
     expect(decide(`git ${options} push`)).toEqual({ kind: "allow" });
     expect(decide(`git ${options} -c x push --force`).kind).toBe("refuse");
     // The word after the last pair is git's subcommand: this one is not a push.
     expect(decide(`git ${options} x push --force`)).toEqual({ kind: "allow" });
-    expect(Number(process.hrtime.bigint() - started) / 1e6).toBeLessThan(2000);
   });
+
+  // The growth of that reading, counted, not timed: this case compared one sample of the four decisions with 2 s.
+  // The steps of the guard's regular expressions on a run of `-c` may not grow faster than the run
+  // (regexp-steps.ts); the expression of #359 doubled its steps with about every word.
+  it("reads a run of git options in steps that grow with the run, not with its splits", async () => {
+    const run = (n) => [bash(`git ${Array.from({ length: n }, () => "-c").join(" ")} status`), guard];
+    const read = await stepExponents(GATE_LIB, "guardDecision", run, [8, 16, 32]);
+    expect(read.every((exponent) => exponent < STEP_EXPONENT_CEILING), read.map((e) => e.toFixed(3)).join(", ")).toBe(true);
+  }, 0);
 
   it("refuses the tools that send content the gate cannot judge", () => {
     for (const tool_name of guard.refusedTools) {

@@ -2,6 +2,10 @@ import { describe, expect, it } from "vitest";
 import { newPipelineState, step } from "../index.js";
 import type { PipelineState } from "../index.js";
 import { resolveRemember } from "./helpers/resolve-completion.js";
+import { STEP_EXPONENT_CEILING, stepExponents } from "../../../validation/src/__tests__/regexp-steps.js";
+
+/** The built orchestration, which the step counts run in a child node (regexp-steps.ts). */
+const orchestration = new URL("../../dist/index.js", import.meta.url);
 
 function stateAtFileExport(): PipelineState {
   const s = newPipelineState({
@@ -594,11 +598,18 @@ describe("file_export handler — one heading per section (#122)", () => {
     expect(closed.get("prd-output/test_exp/01-prd.md")).toContain("## Goals & Objectives\n\nShip it.");
 
     const spaces = `## ${" ".repeat(50_000)}x`;
-    const started = performance.now();
     const files = exportedContents(withDraft("goals", spaces));
-    expect(performance.now() - started).toBeLessThan(2_000);
     expect(files.get("prd-output/test_exp/01-prd.md")).toContain(spaces);
   });
+
+  // The heading is read by index, with no regular expression (handlers/file-export.ts, headingText): a backtracking
+  // heading pattern was polynomial on a run of spaces (CodeQL js/polynomial-redos on #198). This case timed one
+  // sample against 2 s; it now counts the steps of the regular expressions the export runs, which a reintroduced
+  // pattern would make grow faster than the run (regexp-steps.ts).
+  it("runs the regular expressions of the export in linear steps on a long run of spaces after a heading mark", async () => {
+    const read = await stepExponents(orchestration, "step", (n) => [{ state: withDraft("goals", `## ${" ".repeat(n)}x`) }], [64, 128, 256]);
+    expect(read.every((exponent) => exponent < STEP_EXPONENT_CEILING), read.map((e) => e.toFixed(3)).join(", ")).toBe(true);
+  }, 0);
 
   it("drops the heading of a CRLF draft and a closing run followed by spaces", () => {
     const crlf = exportedContents(withDraft("goals", "## Goals & Objectives\r\n\r\nShip it."));

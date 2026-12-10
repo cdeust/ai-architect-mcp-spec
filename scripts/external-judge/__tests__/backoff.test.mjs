@@ -13,11 +13,19 @@ test("computeBackoffDelayMs: honors an integer-seconds Retry-After header exactl
   assert.equal(computeBackoffDelayMs(3, "0"), 0);
 });
 
+// The clock is the unit's seam: the case read the host's clock twice and allowed 2 s of jitter between the reads.
 test("computeBackoffDelayMs: honors an HTTP-date Retry-After header", () => {
-  const future = new Date(Date.now() + 10_000).toUTCString();
-  const delay = computeBackoffDelayMs(1, future);
-  // Allow scheduling jitter in the test itself (Date.now() called twice).
-  assert.ok(delay > 8000 && delay <= 10_000, `expected ~10000ms, got ${delay}`);
+  const now = Date.parse("Thu, 10 Dec 2026 12:00:00 GMT");
+  assert.equal(computeBackoffDelayMs(1, "Thu, 10 Dec 2026 12:00:10 GMT", () => now), 10_000);
+  // A date already past waits for nothing.
+  assert.equal(computeBackoffDelayMs(1, "Thu, 10 Dec 2026 11:59:50 GMT", () => now), 0);
+});
+
+test("computeBackoffDelayMs: measures an HTTP-date against the host's clock by default", () => {
+  const before = Date.now();
+  const delay = computeBackoffDelayMs(1, new Date(before + 60_000).toUTCString());
+  // toUTCString keeps whole seconds: the date is up to 1 s before before + 60 s, and the default clock reads it later.
+  assert.ok(delay <= 60_000 && delay > 0, `got ${delay}`);
 });
 
 test("computeBackoffDelayMs: falls back to exponential schedule when Retry-After is absent", () => {
