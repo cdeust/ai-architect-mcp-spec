@@ -270,6 +270,12 @@ describe("a lie in the slice is refused", () => {
     expect([...markedCapabilities(repo, vitestProjects(repo))].sort()).toEqual(["four", "one", "two"]);
   });
 
+  it("accepts a gap whose probe names a file that does not exist yet", () => {
+    const slice = copy();
+    cap(slice, "model-evals").absent = [{ path: ".github/workflows/not-yet.yml", symbol: "claude" }];
+    expect(codes(slice)).toEqual([]);
+  });
+
   it("refuses a gap once its probe's name lands in the repository", () => {
     const probe = cap(SLICE, "plan-files-risks").absent[0];
     const landed = `${REPO.read(probe.path)}\nexport const ${probe.symbol} = {};\n`;
@@ -450,10 +456,12 @@ describe("the command", () => {
       expect(repo.list("d")).toEqual(["d/a.txt", "d/e/b.txt"]);
       writeFileSync(join(dir, "d/e/b.txt"), "second");
       writeFileSync(join(dir, "d/c.txt"), "c");
+      mkdirSync(join(dir, "d/b"));
+      writeFileSync(join(dir, "d/b/z.txt"), "z");
       expect(repo.read("d/e/b.txt")).toBe("first");
       expect(repo.list("d")).toEqual(["d/a.txt", "d/e/b.txt"]);
       expect(repo.list("nowhere")).toEqual([]);
-      expect(fileRepo(dir).list("d")).toEqual(["d/a.txt", "d/c.txt", "d/e/b.txt"]);
+      expect(fileRepo(dir).list("d")).toEqual(["d/a.txt", "d/b/z.txt", "d/c.txt", "d/e/b.txt"]);
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }

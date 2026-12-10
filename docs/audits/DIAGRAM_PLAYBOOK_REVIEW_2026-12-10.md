@@ -131,22 +131,28 @@ Verdicts:
 ## 5. Mutation
 
 - **What the gate's figure covers.** `pnpm gate` mutates only the changed production files its perimeter names (`delivery-gate.json`, `mutation.production`). This change touches none of them, so the gate's figure for this change covers none of the generator's lines.
-- **A dedicated Stryker run.** The six generator files (`scripts/diagrams/*.mjs` except the test) were mutated with Stryker 10.1.1, `coverageAnalysis: perTest`, and the `diagrams` vitest project (156 tests):
+- **A dedicated Stryker run.** The six generator files (`scripts/diagrams/*.mjs` except the test) were mutated with Stryker 10.1.1, `coverageAnalysis: perTest`, and the `diagrams` vitest project, after the correction pass:
 
 ```
-pnpm exec stryker run <scratch>/stryker-diagrams.json
+pnpm exec stryker run <scratch>/stryker.json
 # mutate: scripts/diagrams/*.mjs, !scripts/diagrams/*.test.mjs; vitest configFile: scripts/diagrams/vitest.config.mts
 ```
 
-| File | Killed | Survived | No coverage | Ignored (justified) |
-| --- | --- | --- | --- | --- |
-| `slice-model.mjs` | 739 | 0 | 0 | 0 |
-| `playbook-view.mjs` | 221 | 0 | 0 | 4 |
-| `flow-view.mjs` | 170 | 0 | 0 | 0 |
-| `svg-kit.mjs` | 101 | 0 | 0 | 0 |
-| `spec-diagrams.mjs` | 62 | 0 | 5 | 2 |
-| `readme-block.mjs` | 50 | 0 | 0 | 0 |
-| **Total** | **1343** | **0** | **5** | **6** |
+| File | Killed | Timeout | Survived | No coverage | Ignored (justified) |
+| --- | --- | --- | --- | --- | --- |
+| `slice-model.mjs` | 765 | 0 | 1 | 0 | 0 |
+| `playbook-view.mjs` | 228 | 0 | 0 | 0 | 4 |
+| `flow-view.mjs` | 170 | 0 | 0 | 0 | 0 |
+| `svg-kit.mjs` | 106 | 0 | 0 | 0 | 0 |
+| `spec-diagrams.mjs` | 69 | 5 | 1 | 5 | 2 |
+| `readme-block.mjs` | 50 | 0 | 0 | 0 | 0 |
+| **Total** | **1388** | **5** | **2** | **5** | **6** |
+
+  - **The two survivors.**
+    - The optional read of a gap probe whose file does not exist (`slice-model.mjs`, line 200).
+    - The sort of a directory listing (`spec-diagrams.mjs`, line 43).
+
+    Each now has a test: a probe on a missing file, and a listing whose disk order differs from its sorted order. Stryker was run again on those lines: 13 mutants, 9 killed and 4 timeouts, 0 survived. The suite now has 161 tests.
 
 - **How the mutants are killed.** Most are killed by byte equality: the committed views must equal what the generator gives. The others are killed by the refusal tests and their exact places (`{code, where}`), the route-point tests, the margin and outline tests of the router, and the tests that a title too wide for its place is refused.
 - **The five without coverage.** They are in the command's entry block, which runs only in a child process that Stryker cannot instrument. They were played by hand, one at a time, with the `diagrams` project:
@@ -156,7 +162,7 @@ pnpm exec stryker run <scratch>/stryker-diagrams.json
   - `process.argv` not sliced: killed;
   - logger emptied: killed.
 
-  The test « runs as a command » copies the generator, the slice and the evidence into a temporary directory and runs it with `node`.
+  Played again after the correction pass, with the same results. The test « runs as a command » copies the generator, the slice and the evidence into a temporary directory and runs it with `node`.
 - **The ignored ones.** Each sits on a line carrying the repository's form, `// Stryker disable next-line <Mutator>: equivalent: <why>`:
   - `side` and `vertical` compare two centres, which always differ for the shape that uses them;
   - a gutter is never at a practice's centre;
