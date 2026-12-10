@@ -21,6 +21,7 @@ adheres to [Semantic Versioning](https://semver.org/).
   - **The roadmap.** §4 and « will not do » 1 said the implementation loop runs in Spec; it was handed to architect-os in #382 (`architect_os_required`), and both are corrected. A new §5 names the three items of the paired loop: P-1, delivered verdicts back in the dossier; P-2, a release that pins the planning surface; P-3, a live run with a gate and CI.
   - **Mutation.** The generator is outside the gate's mutation perimeter, so a dedicated Stryker run mutated it; its figures are in the audit.
   - **Not changed.** The test-count claims quoted in six files are left to the release's `check:docs`, because PR #456 edits the same files.
+  - **After #456.** Once #456 merged, the absence probe of the gap `plan-files-risks` (`PLAN_NAMING_RULES`) refused it as built. The row is now `ready`, proven by `plan-proposal-schema.test.ts`, and Plan mode is `covered`. Counts: 13 ready, 3 gaps, 3 next.
 
 - #361 activation: a Claude review action that succeeds without a published, run-bound verdict now fails its job and leaves the round available. A published block completes a review but still holds the merge. The same receipt reader now serves the workflow and the merge resolver; neither budget limits nor permissions change.
 

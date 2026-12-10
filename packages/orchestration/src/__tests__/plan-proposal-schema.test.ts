@@ -12,6 +12,7 @@ const base = { step: "delivery", objective: "o", verification: "v", acceptance_i
 const parses = (extra: object) => PlanProposalSchema.safeParse({ ...base, ...extra }).success;
 
 describe("the rules as data", () => {
+  // spec-slice: plan-files-risks (docs/diagrams/spec-slice.json: this test proves the capability)
   it("states every refusal in one place", () => {
     expect(PLAN_NAMING_RULES.path).toEqual({
       allowedCharacters: /^[\x20-\x7e]+$/, refusedCharacters: ["\\", ":"], refusedPrefix: "~",

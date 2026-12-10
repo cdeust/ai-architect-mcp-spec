@@ -39,7 +39,7 @@ Verdicts:
 | 22 | Nothing drawn for the intent artifact (playbook p. 12) | hidden gap | Spec writes no `intent.md` for the originator to correct | row `intent-artifact`, `gap` |
 | 23 | Nothing drawn for organization policy skills (p. 15) | hidden gap | Spec checks its own rules only | row `policy-skills`, `gap` |
 | 24 | Nothing drawn for real-model evals of the prompts (p. 34) | hidden gap | Two harnesses call real models and are partial evidence. `bench:real` records cost and tokens per call, with no pass criterion. `calibrate.mjs` admits an external judge on 10 ground-truth claims. Neither runs on a prompt change, neither gates a merge, and neither drives a planning run. | row `model-evals`, `gap`, its text naming both |
-| 25 | Nothing drawn for a plan naming its files and risks (p. 19–20) | hidden gap | `PlanProposalSchema` on `main` has neither. PR #456 is open. | row `plan-files-risks`, `gap` |
+| 25 | Nothing drawn for a plan naming its files and risks (p. 19–20) | hidden gap | `PlanProposalSchema` on `main` had neither while PR #456 was open. | row `plan-files-risks`, drawn `gap` until #456 merged. Its probe `PLAN_NAMING_RULES` then refused the gap as built (`GAP_BUILT`), and the row is now `ready` on `plan-proposal-schema.test.ts`. 
 | 26 | `package.json`: « 16 MCP tools » | true | `tool-profiles.test.ts`: `ALL_TOOL_NAMES` has length 16 | none |
 
 **Count.**

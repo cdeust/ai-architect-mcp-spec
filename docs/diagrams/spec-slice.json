@@ -166,9 +166,16 @@
     },
     {
       "id": "plan-files-risks", "stage": "define-plan", "title": "Plan names its files and risks",
-      "status": "gap", "practice": "plan-mode", "page": 19,
-      "gap": "On main a proposal holds its objective, its verification and its acceptance ids; it names no file it will touch and no risk (p. 19, step 2; p. 20, plan.md). Pull request #456 is open for it.",
-      "absent": [{ "path": "packages/orchestration/src/types/plan-review.ts", "symbol": "PLAN_NAMING_RULES" }]
+      "status": "ready", "practice": "plan-mode", "page": 19,
+      "code": [{ "path": "packages/orchestration/src/types/plan-review.ts", "symbol": "PLAN_NAMING_RULES" }],
+      "tests": [
+        { "path": "packages/orchestration/src/__tests__/plan-proposal-schema.test.ts",
+          "title": "states every refusal in one place",
+          "mentions": "PLAN_NAMING_RULES" },
+        { "path": "packages/orchestration/src/__tests__/plan-proposal-schema.test.ts",
+          "title": "holds a proposal at each bound and refuses one past it",
+          "mentions": "PLAN_FILES_MAX" }
+      ]
     },
     {
       "id": "write-receipts", "stage": "define-plan", "title": "Exports written against a receipt",
