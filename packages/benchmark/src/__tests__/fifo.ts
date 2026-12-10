@@ -6,9 +6,10 @@
  * `timeout`), and when they end first the wait fails by name.
  */
 import { spawnSync } from "node:child_process";
-import { createReadStream } from "node:fs";
-import { access, open, writeFile } from "node:fs/promises";
+import { closeSync, constants, createReadStream, openSync } from "node:fs";
+import { access, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { finished } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
 
 /** source: a hang guard of `mkfifo`, not a cost. */
@@ -26,21 +27,48 @@ export function completeLines(text: string): string[] {
 }
 
 /**
+ * Own the temporary writer separately from the reader. The anchor lets the
+ * read-only open complete even before any stand-in starts and prevents EOF
+ * between short writes. Closing it needs no second open after the reader
+ * has gone, and lets a native read finish even when its stream is destroyed.
+ */
+function anchoredReader(path: string, encoding?: BufferEncoding) {
+  const anchor = openSync(path, constants.O_RDWR | constants.O_NONBLOCK);
+  let holding = true;
+  const release = () => {
+    if (!holding) return;
+    holding = false;
+    closeSync(anchor);
+  };
+  try {
+    const read = createReadStream(path, { fd: openSync(path, "r"), encoding });
+    read.once("close", release);
+    return { read, release };
+  } catch (error) {
+    release();
+    throw error;
+  }
+}
+
+/**
  * The first `count` lines written to the pipe at `path`, by one writer or
- * several. The pipe is opened for reading and writing, so it never reads an
- * end of file between two writers. Rejects, naming `what`, when `ended`
+ * several. The owned anchor prevents an end of file between two writers. Rejects, naming `what`, when `ended`
  * settles first (the run or the child that should have written them is over).
  */
 export function readLines(path: string, count: number, ended: Promise<unknown>, what: string): Promise<string[]> {
   return new Promise((resolve, reject) => {
-    const stream = createReadStream(path, { flags: "r+", encoding: "utf8" });
+    const { read: stream, release } = anchoredReader(path, "utf8");
     let text = "";
     let done = false;
     const finish = (settle: () => void) => {
       if (done) return;
       done = true;
-      stream.destroy();
-      settle();
+      release();
+      if (stream.closed) settle();
+      else {
+        stream.once("close", settle);
+        stream.destroy();
+      }
     };
     stream.on("data", (chunk) => {
       text += chunk;
@@ -56,31 +84,23 @@ export function readLines(path: string, count: number, ended: Promise<unknown>, 
 }
 
 /**
- * `closed` settles when every process that holds the pipe at `path` open for
- * writing has closed it, which is when the last of them has exited: a
- * stand-in opens it on a descriptor its own children inherit. Open the reader
- * before the stand-in starts: a writer's open waits for one. `release` opens
- * and closes the pipe once for writing, so that a reader whose stand-in never
- * started (a test that failed before it) is not left waiting.
+ * Before observing EOF, drop our own writer. Thereafter only the stand-in's
+ * inherited writers can keep the read alive. If it never started, dropping
+ * the anchor still drains the pending read and closes the descriptor.
  */
-export function allWritersClosed(path: string): { closed: Promise<void>; release: () => Promise<void> } {
-  const stream = createReadStream(path, { flags: "r" });
-  let ended = false;
-  const closed = new Promise<void>((resolve, reject) => {
-    stream.on("data", () => {});
-    stream.on("end", () => {
-      ended = true;
-      resolve();
-    });
-    stream.on("error", reject);
-  });
-  const release = async () => {
-    // Past its end the reader is gone, and an open for writing would wait for another.
-    if (ended) return;
-    await (await open(path, "w")).close();
-    await closed;
+export function allWritersClosed(path: string): { release: () => Promise<void> } {
+  const { read, release } = anchoredReader(path);
+  const closed = finished(read, { cleanup: true });
+  // The stream can finish before the test enters its finally block; retain
+  // the rejection for the caller without emitting an unhandled rejection.
+  void closed.catch(() => {});
+  read.resume();
+  return {
+    release() {
+      release();
+      return closed;
+    },
   };
-  return { closed, release };
 }
 
 /** Both holders stay live until the host stops them. A release or independent guard latches failure before EOF. */
@@ -96,7 +116,7 @@ export async function heldGroup(out: string) {
     marker,
     env: { PATH: out, ALIVE: alive, MARKER: marker, RELEASE: release, SURVIVOR: survivor, NODE: process.execPath, FIXTURE: fixture },
     async stopped() {
-      await group.closed;
+      await group.release();
       try { await access(survivor); }
       catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return; throw error; }
       throw new Error("A stand-in survived cancellation and took the fixture release or guard");

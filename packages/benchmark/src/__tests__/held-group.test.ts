@@ -1,7 +1,9 @@
-import { spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { once } from "node:events";
 import { rm } from "node:fs/promises";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
+import { build } from "esbuild";
 import { expect, it } from "vitest";
 import { completeLines, heldGroup, readLines } from "./fifo.js";
 import { posixTest, tempDirectory } from "./real-run-cli-harness.js";
@@ -25,6 +27,22 @@ posixTest("does not accept an unrelated release of all writers as cancellation",
     await group.unblock();
     await closed;
     await group.close();
+    await rm(out, { recursive: true, force: true });
+  }
+});
+
+// Only a failure guard: a successful witness exits on its own after the
+// submitted read has been rejected AND its descriptors have been reclaimed.
+posixTest("joins an early-ending FIFO reader and also drains an unused proof pipe", async () => {
+  const out = await tempDirectory("bench-early-reader-");
+  const entry = fileURLToPath(new URL("./fixtures/fifo-early-settlement.mjs", import.meta.url));
+  const worker = join(out, "probe.mjs");
+  try {
+    await build({ entryPoints: [entry], outfile: worker, format: "esm", bundle: true, platform: "node" });
+    const result = spawnSync(process.execPath, [worker, out], { encoding: "utf8", timeout: 4_000 });
+    expect(result.error, result.stderr).toBeUndefined();
+    expect(result.status, result.stderr).toBe(0);
+  } finally {
     await rm(out, { recursive: true, force: true });
   }
 });
