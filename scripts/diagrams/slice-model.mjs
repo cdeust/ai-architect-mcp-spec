@@ -6,9 +6,13 @@
  * a `ready` capability names code and a test that exist, the test sits in a
  * project of the root vitest config, carries the named test title, and mentions
  * a name the code also holds; a `next` names its entry in docs/ROADMAP.md; a
- * `gap` says what is missing. Nothing here writes a file or starts a process:
- * the repository is read through `repo.read(path)`, which returns the text or
- * undefined.
+ * `gap` says what is missing. A test that proves a capability carries the
+ * marker `spec-slice: <id>`: a ready row requires it in its test, and a gap or
+ * next row is refused while any test the suite runs still carries it, so a
+ * capability cannot be turned into a gap by editing this file alone. Nothing
+ * here writes a file or starts a process: the repository is read through
+ * `repo.read(path)` (the text or undefined) and `repo.list(dir)` (the files
+ * under a directory, recursively).
  */
 
 export const STATUSES = ["ready", "gap", "next"];
@@ -140,25 +144,46 @@ function checkCode(entry, where, repo, errors) {
   return text;
 }
 
-function checkTest(entry, where, repo, projects, codeTexts, errors) {
+/** The marker a test carries for each capability it proves. */
+export const MARKER = /spec-slice: ([a-z0-9-]+)/g;
+
+/** The capability ids marked in the tests the suite runs. */
+export function markedCapabilities(repo, projects) {
+  const marked = new Set();
+  for (const dir of projects) {
+    for (const path of repo.list(dir).filter((file) => inProject(file, projects))) {
+      for (const match of repo.read(path).matchAll(MARKER)) marked.add(match[1]);
+    }
+  }
+  return marked;
+}
+
+/** Whether the test text declares a test with this exact title: `it(` or `test(`, either quote. */
+function declares(text, title) {
+  return ["it", "test"].some((call) => [`${call}("${title}"`, `${call}('${title}'`].some((form) => text.includes(form)));
+}
+
+function checkTest(entry, where, cap, context, codeTexts, errors) {
+  const { repo, projects } = context;
   if (!keysOf("test", entry, where, errors)) return;
   const text = repo.read(entry.path);
   if (text === undefined) return errors.push({ code: "EVIDENCE_MISSING_FILE", where: `${where}:${entry.path}` });
   if (!inProject(entry.path, projects)) errors.push({ code: "EVIDENCE_TEST_NOT_RUN", where: `${where}:${entry.path}` });
-  const titled = isText(entry.title) && [`("${entry.title}"`, `('${entry.title}'`].some((form) => text.includes(form));
-  if (!titled) errors.push({ code: "EVIDENCE_TEST_TITLE_ABSENT", where: `${where}:${entry.title}` });
+  if (!text.includes(`spec-slice: ${cap.id}`)) errors.push({ code: "EVIDENCE_TEST_UNMARKED", where: `${where}:${cap.id}` });
+  if (!isText(entry.title) || !declares(text, entry.title)) errors.push({ code: "EVIDENCE_TEST_TITLE_ABSENT", where: `${where}:${entry.title}` });
   const mentioned = isText(entry.mentions) && text.includes(entry.mentions) && codeTexts.some((code) => code?.includes(entry.mentions));
   if (!mentioned) errors.push({ code: "EVIDENCE_TEST_UNLINKED", where: `${where}:${entry.mentions}` });
 }
 
-function checkReady(cap, where, repo, projects, errors) {
+function checkReady(cap, where, context, errors) {
+  const { repo } = context;
   const open = cap.gap !== undefined || cap.roadmap !== undefined || cap.absent !== undefined;
   if (open) errors.push({ code: "READY_WITH_OPEN_ITEM", where });
   if (!isList(cap.code) || cap.code.length === 0 || !isList(cap.tests) || cap.tests.length === 0) {
     return errors.push({ code: "READY_WITHOUT_EVIDENCE", where });
   }
   const codeTexts = cap.code.map((entry, i) => checkCode(entry, `${where}.code[${i}]`, repo, errors));
-  cap.tests.forEach((entry, i) => checkTest(entry, `${where}.tests[${i}]`, repo, projects, codeTexts, errors));
+  cap.tests.forEach((entry, i) => checkTest(entry, `${where}.tests[${i}]`, cap, context, codeTexts, errors));
 }
 
 /**
@@ -176,7 +201,9 @@ function checkAbsent(cap, where, repo, errors) {
   });
 }
 
-function checkOpen(cap, where, repo, roadmap, errors) {
+function checkOpen(cap, where, context, errors) {
+  const { repo, roadmap } = context;
+  if (context.marked.has(cap.id)) errors.push({ code: "OPEN_STILL_PROVEN", where: `${where}:spec-slice: ${cap.id}` });
   if (cap.code !== undefined || cap.tests !== undefined) errors.push({ code: "OPEN_WITH_EVIDENCE", where });
   if (cap.status === "gap") {
     if (!isText(cap.gap)) errors.push({ code: "GAP_WITHOUT_REASON", where });
@@ -201,8 +228,8 @@ function checkCapability(cap, index, context, errors) {
     }
   }
   if (!STATUSES.includes(cap.status)) return errors.push({ code: "SLICE_BAD_STATUS", where });
-  if (cap.status === "ready") checkReady(cap, where, context.repo, context.projects, errors);
-  else checkOpen(cap, where, context.repo, context.roadmap, errors);
+  if (cap.status === "ready") checkReady(cap, where, context, errors);
+  else checkOpen(cap, where, context, errors);
 }
 
 function checkPracticeCoverage(slice, errors) {
@@ -252,8 +279,9 @@ export function validateSlice(slice, repo) {
   unique(slice.stages, "stages", errors);
   unique(slice.capabilities, "capabilities", errors);
   const specStages = new Set([...slice.stages.filter((s) => s.owner === "spec").map((s) => s.id), PAIRED_STAGE]);
+  const projects = vitestProjects(repo);
   const context = {
-    repo, specStages, projects: vitestProjects(repo), roadmap: repo.read(ROADMAP_PATH),
+    repo, specStages, projects, roadmap: repo.read(ROADMAP_PATH), marked: markedCapabilities(repo, projects),
     practices: new Map(slice.practices.map((practice) => [practice.id, practice])),
   };
   slice.capabilities.forEach((cap, index) => checkCapability(cap, index, context, errors));
@@ -264,8 +292,8 @@ export function validateSlice(slice, repo) {
 
 /**
  * The coverage of each practice the slice cites, computed from its capabilities
- * alone: `partial` when one of them is a gap, `covered` otherwise (a `next`
- * is planned work, not a missing one), and `ready` of `total`.
+ * alone: `partial` when one of them is a gap, `planned` when none is a gap but
+ * one is `next`, `covered` only when every one is ready; and `ready` of `total`.
  */
 export function practiceCoverage(slice) {
   const coverage = new Map();
@@ -274,7 +302,8 @@ export function practiceCoverage(slice) {
     if (caps.length === 0) continue;
     const gaps = caps.filter((cap) => cap.status === "gap").map((cap) => cap.id);
     const ready = caps.filter((cap) => cap.status === "ready").length;
-    coverage.set(practice.id, { state: gaps.length > 0 ? "partial" : "covered", gaps, ready, total: caps.length });
+    const state = gaps.length > 0 ? "partial" : ready === caps.length ? "covered" : "planned";
+    coverage.set(practice.id, { state, gaps, ready, total: caps.length });
   }
   return coverage;
 }

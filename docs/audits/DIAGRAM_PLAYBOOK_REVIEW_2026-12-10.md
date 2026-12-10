@@ -30,7 +30,7 @@ Verdicts:
 | 13 | Write-receipt inset, `ready` (SVG) | true | `write-file-integrity-stdio.test.ts` | row `write-receipts`, `ready`. The four-step contract stays in the README section « Host write receipts ». |
 | 14 | Alt text and `desc`: optional graph analysis « ready and live-proven on clsx-aos-demo#1 » (README, SVG) | false | A planning run refuses `codebase_path` (`plan_external_codebase_unsupported`, CHANGELOG), so the live planning run had no graph | live-run note: « no codebase graph » |
 | 15 | Same text: the pinned review dossier « live-proven » | false | §162 shows architect-os reviewing the Step itself. No `implementation_review_v1` read is recorded. | live-run note: « no review dossier » |
-| 16 | Same text: Plan review « with up to 2 bound revisions » live-proven | false (overstated) | §162: Plan `clear`, so no revision ran live. The revision loop is proven by tests only (`plan-review-run.test.ts`). | live-run note: « no Plan revision ran » |
+| 16 | Same text: Plan review « with up to 2 bound revisions » live-proven | unbacked | §162 records Plan `clear` only. It does not say whether a revision ran: `reviewed-plan.ts` at `013204a3` redrafts a `needs_attention` verdict, so a final `clear` can follow revisions. The revision loop is proven by tests (`plan-review-run.test.ts`). §162 also records that D5 ran live on 3 December, in earlier trials. | live-run note: « does not say whether a Plan revision ran; D5 ran live on 3 December » |
 | 17 | Same text: « measured replay and per-criterion acceptance evidence are ready on main » | unbacked here | Not Spec's `main` | removed |
 | 18 | README « Ready on Spec `main` (`013204a3`) » | true but stale | `main` is now past `013204a3` | the status table is generated from the file at the current tree |
 | 19 | README « Live-proven paired loop »: facts of the 6 December run | true, external record only | No record in this repository. architect-os [journal §162 at `35ea1edd`](https://github.com/cdeust/architect-os/blob/35ea1edded67cf077c9b3bbd06fc9ccbfda212b0/docs/design/journal/162-premiere-boucle-reelle-clsx.md) holds it, with hashes. | paragraph rewritten with the pinned link and what was not exercised. `live_runs` in the file. |
@@ -38,7 +38,7 @@ Verdicts:
 | 21 | ROADMAP « will not do » 1: the implementation loop runs after « Implement » | false | same | rewritten: Spec does not write code; execution is architect-os's |
 | 22 | Nothing drawn for the intent artifact (playbook p. 12) | hidden gap | Spec writes no `intent.md` for the originator to correct | row `intent-artifact`, `gap` |
 | 23 | Nothing drawn for organization policy skills (p. 15) | hidden gap | Spec checks its own rules only | row `policy-skills`, `gap` |
-| 24 | Nothing drawn for real-model evals of the prompts (p. 34) | hidden gap | The suite replays canned replies | row `model-evals`, `gap` |
+| 24 | Nothing drawn for real-model evals of the prompts (p. 34) | hidden gap | Two harnesses call real models and are partial evidence. `bench:real` records cost and tokens per call, with no pass criterion. `calibrate.mjs` admits an external judge on 10 ground-truth claims. Neither runs on a prompt change, neither gates a merge, and neither drives a planning run. | row `model-evals`, `gap`, its text naming both |
 | 25 | Nothing drawn for a plan naming its files and risks (p. 19–20) | hidden gap | `PlanProposalSchema` on `main` has neither. PR #456 is open. | row `plan-files-risks`, `gap` |
 | 26 | `package.json`: « 16 MCP tools » | true | `tool-profiles.test.ts`: `ALL_TOOL_NAMES` has length 16 | none |
 
@@ -46,8 +46,8 @@ Verdicts:
 
 | Verdict | Rows |
 | --- | --- |
-| False claims | 7: rows 6, 8, 14, 15, 16, 20 and 21 |
-| Ready drawn without Spec evidence | 5: rows 1, 5, 7, 9 and 17. Row 6 is counted above. |
+| False claims | 6: rows 6, 8, 14, 15, 20 and 21 |
+| Unbacked claims | 6: rows 1, 5, 7, 9 and 17 (ready drawn without Spec evidence), and row 16 (a live claim the record does not make). Row 6 is counted above. |
 | `next` items without a roadmap entry | 3: rows 10, 11 and 12 |
 | Stale anchor | 1: row 18 |
 | Hidden gaps | 4: rows 22 to 25 |
@@ -60,10 +60,11 @@ Verdicts:
   - the six stages. Three are Spec's; three are architect-os's and carry no status.
   - one row per capability of Spec's slice. Each row carries a status (`ready`, `gap` or `next`), the practice and page it serves, and its grounds:
     - for `ready`: code with a symbol, plus a test with its exact title and a name that both the test and the code hold;
+    - for `ready`, also: the test carries the marker `spec-slice: <id>` (`EVIDENCE_TEST_UNMARKED` otherwise), and the title is declared by an `it(` or `test(` call;
     - for `gap`: the reason, and an absence probe: a file and a name that building the capability would add. Once the name is there, the gap is refused as built (`GAP_BUILT`). This keeps a capability that lands, for example through PR #456 (`PLAN_NAMING_RULES`), from staying drawn as missing.
     - for `next`: a roadmap id.
   - the live run, with what it exercised and what it did not.
-- **No coverage is written in the file.** A practice is `covered` when none of its capabilities is a gap, and `partial` otherwise; the count « R of M built » is computed from the rows. A practice no row cites must say why it is outside the slice, and no practice can be both cited and outside.
+- **No coverage is written in the file.** A practice is `covered` when every one of its capabilities is ready, `planned` when none is a gap but one is `next`, and `partial` when one is a gap; the count « R of M built » is computed from the rows. A practice no row cites must say why it is outside the slice, and no practice can be both cited and outside.
 - **`scripts/diagrams/`**: `slice-model.mjs` (the reading and its refusals), `svg-kit.mjs`, `flow-view.mjs`, `playbook-view.mjs` (arrows routed on straight segments; an arrow that crosses a practice or runs along another is refused), `readme-block.mjs` and `spec-diagrams.mjs` (the command: `pnpm diagrams` writes, no flag checks).
 - **Generated views, never edited by hand:**
   - `docs/diagrams/spec-delivery-flow.svg`: same name, the six stages kept;
@@ -79,7 +80,8 @@ Verdicts:
     - a live run that claims a gap;
     - a status word in a title;
   - the figure checked against an independent table of the 17 edges, plus the five entry points;
-  - both directions in the rendered views: a gap turned ready draws `ready` and its practice `covered`; a ready row turned gap draws `gap` and its practice `partial`;
+  - the rendered views follow the file: a gap turned ready draws `ready` and its practice `covered`; a ready row turned gap draws `gap` and its practice `partial`;
+  - a ready row turned gap or next while its test still carries the marker `spec-slice: <id>`: refused (`OPEN_STILL_PROVEN`);
   - one badge per capability;
   - the README row status equal to the file's;
   - a hand edit of either SVG or of the README block refused;
@@ -92,7 +94,7 @@ Verdicts:
   - p. 2: contents;
   - p. 4–5: figures 1 and 2;
   - p. 8–9: figure 3, rendered with `pdftoppm` and read as an image;
-  - in full: p. 11–13 (Capture intent), 15–17 (Requirements and design), 19–21 (Plan mode), 28–29 (Subagents), 31–32 (Feedback loop), 34–35 (Evals), 37–39 (PR review);
+  - in full: p. 11–13 (Capture intent), 15–17 (Requirements and design), 19–21 (Plan mode), 27–29 (Subagents; the play « Parallel sessions and subagents » starts on p. 27), 31–32 (Feedback loop), 34–35 (Evals), 37–39 (PR review);
   - the « Prerequisites » line of every play: p. 12, 15, 19, 23, 25, 28, 31, 34, 37, 40, 44 and 49.
 - **Figure 3 as read.** The nodes, columns and arrows match architect-os's reading in §226: thirteen arrows that require and four that help. The five entry points are Capture intent, CLAUDE.md, Plan mode, Feedback loop and Hooks. They are computed from the arrows, never written.
 - **Cross-check against the written prerequisites.** Every arrow agrees with the « Prerequisites » line of its play, with two exceptions. The file keeps the figure in both cases:
@@ -106,7 +108,7 @@ Verdicts:
   - Plan mode: the hash-bound proposal and the independent review; files and risks are a gap.
   - Feedback loop: rules checked on each draft then retried, and the portable verifier (p. 32: a check that exits non-zero on failure).
   - Not counted under any practice: the multi-judge claim verification and the export write receipts. P. 31 says the feedback loop « should not be confused with a verifier subagent »; the judges are closer to that verifier (p. 29), but Spec emits them as model actions for the host and defines no subagent of the team. So the row cites no practice rather than a wrong one.
-  - Evals: a gap.
+  - Evals: a gap, with partial evidence (`bench:real`, `calibrate.mjs`) named in its row.
   - PR review: the review dossier, with the return of verdicts as `next`.
 
 ## 4. Three pillars
@@ -171,6 +173,20 @@ pnpm exec stryker run <scratch>/stryker-diagrams.json
   - **What it shows:** that perf test is sensitive to the machine's load. Nothing here changes it, and it is named for the hosted gate to judge.
 
 ## 6. What is not proven
+
+- **What is refused mechanically, and what is left to review.**
+  - Refused by the check:
+    - a ready row whose code, test, test title (in an `it(` or `test(` call), link or marker is missing;
+    - a gap or `next` row whose capability is still marked `spec-slice: <id>` in a test the suite runs, so turning a proven capability into a gap by editing `spec-slice.json` alone is refused;
+    - a gap whose probe name has landed;
+    - a `next` without its roadmap id;
+    - a hand-edited view.
+  - Left to review:
+    - a gap row created for something that was never marked, which can carry an invented probe;
+    - a demotion that also deletes the marker from the test;
+    - a probe that names a different symbol from the one the building would really add.
+
+    In each of these cases the diff touches a test or invents a name, and only a reviewer can judge it.
 
 - **That a `ready` row is right about behaviour beyond its named test.** The file proves that the evidence exists, runs in the suite, carries its title and names a symbol the code holds. It does not prove that the test is strong. The gate's mutation testing of the evidence's own production lines is what holds that.
 - **That the reading of figure 3 is exact.** It comes from one rendering, read by eye, and agrees with architect-os's independent reading. An arrow that brushes another could be misattributed.

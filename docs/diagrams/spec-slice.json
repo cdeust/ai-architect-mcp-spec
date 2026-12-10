@@ -5,7 +5,7 @@
     "pdf": "https://assets.claude.com/5f640b0ae71b855ddd9989d43952da707f62866f.pdf",
     "sha256": "af28dce8b85a299b8d99712e84992edbeaeef8efff709534d9c5a96aee88b4cf",
     "figure": "Figure 3, p. 9",
-    "outside_figure": "Auto mode (p. 21), Parallel sessions (p. 28) and Claude on call (p. 52) are plays outside figure 3; Spec's slice touches none of them."
+    "outside_figure": "Auto mode (p. 21), Parallel sessions (p. 27) and Claude on call (p. 52) are plays outside figure 3; Spec's slice touches none of them."
   },
   "practices": [
     { "id": "capture-intent", "title": "Capture intent", "column": "Plan", "row": 0, "pages": [11, 13] },
@@ -14,7 +14,7 @@
       "outside": "Spec ships one host skill to drive its own pipeline; it neither writes nor loads an organization's skills. The policy skills that Requirements & design needs are the gap policy-skills." },
     { "id": "claude-md", "title": "CLAUDE.md", "column": "Build", "row": 1, "pages": [23, 24],
       "outside": "Spec gives no CLAUDE.md to the repositories it plans for. This repository's own CLAUDE.md is how the repository is run, not what Spec delivers." },
-    { "id": "subagents", "title": "Subagents", "column": "Build", "row": 2, "pages": [28, 29],
+    { "id": "subagents", "title": "Subagents", "column": "Build", "row": 2, "pages": [27, 29],
       "outside": "Spec emits model actions and the host runs them; defining a team's subagents belongs to the host." },
     { "id": "plan-mode", "title": "Plan mode", "column": "Build", "row": 3, "pages": [19, 21] },
     { "id": "evals", "title": "Evals", "column": "Test", "row": 1, "pages": [34, 35] },
@@ -132,13 +132,13 @@
       "id": "policy-skills", "stage": "verify", "title": "Organization policies applied as skills",
       "status": "gap", "practice": "requirements-design", "page": 15,
       "gap": "Spec checks a PRD against its own rules. It takes no brand, security, compliance or UX policy of the organization as a skill to constrain the spec (p. 15, prerequisites; p. 17, governance).",
-      "absent": [{ "path": "packages/mcp-server/src/tools/start-pipeline.ts", "symbol": "skills" }]
+      "absent": [{ "path": "packages/mcp-server/src/tools/start-pipeline.ts", "symbol": "policy_skills" }]
     },
     {
       "id": "model-evals", "stage": "verify", "title": "Evals of the prompts with a real model",
       "status": "gap", "practice": "evals", "page": 34,
-      "gap": "The suite replays canned model replies. No suite runs a real model on recorded tasks when a section, judge or plan prompt changes, and no pass rate gates such a change (p. 34, steps 1 to 4).",
-      "absent": [{ "path": ".github/workflows/agent-evals.yml", "symbol": "claude" }]
+      "gap": "Two harnesses call real models, and both are partial. bench:real (packages/benchmark/src/real-run) runs a PRD run's subagent actions through the Claude CLI and records cost and tokens per call, with no pass criterion. scripts/external-judge/calibrate.mjs admits an external judge after its agreement on 10 ground-truth claims. Neither runs when a prompt changes, no pass rate gates a merge, and neither drives a planning run: the Define review and the Plan drafter and reviewer are never evaluated (p. 34, steps 1 to 4).",
+      "absent": [{ "path": "ci.json", "symbol": "bench:real" }, { "path": "ci.json", "symbol": "calibrate.mjs" }]
     },
     {
       "id": "define-handoff", "stage": "define-plan", "title": "Define handoff, validated",
@@ -205,7 +205,7 @@
       "record": { "repository": "cdeust/architect-os", "commit": "35ea1edded67cf077c9b3bbd06fc9ccbfda212b0",
         "path": "docs/design/journal/162-premiere-boucle-reelle-clsx.md" },
       "exercised": ["scope-review", "define-handoff", "plan-review"],
-      "not_exercised": "The record states Define clear and Plan clear: no D5 revision round and no Plan revision ran, no codebase graph (a planning run refuses codebase_path), and no review dossier (architect-os reviewed the Step itself)."
+      "not_exercised": "The record states Define clear and Plan clear. It does not say whether a Plan revision ran: a needs_attention verdict is redrafted, so a final clear can follow revisions. It records that D5 ran live in earlier trials on 3 December. No codebase graph ran (a planning run refuses codebase_path), and no review dossier was read (architect-os reviewed the Step itself)."
     }
   ]
 }

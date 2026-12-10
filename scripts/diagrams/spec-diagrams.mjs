@@ -11,8 +11,8 @@
  * spec-slice block of README.md; none is edited by hand.
  */
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { validateSlice } from "./slice-model.mjs";
 import { renderFlow } from "./flow-view.mjs";
@@ -24,12 +24,28 @@ export const FLOW_PATH = "docs/diagrams/spec-delivery-flow.svg";
 export const PLAYBOOK_PATH = "docs/diagrams/spec-playbook.svg";
 export const README_PATH = "README.md";
 
-/** A reader of the repository at `root`: the text of a file, or undefined. */
+/** A reader of the repository at `root`: the text of a file (read once), or undefined; the files under a directory. */
 export function fileRepo(root) {
+  const texts = new Map();
+  const lists = new Map();
   return {
     read(path) {
-      const file = join(root, path);
-      return existsSync(file) ? readFileSync(file, "utf8") : undefined;
+      if (!texts.has(path)) {
+        const file = join(root, path);
+        texts.set(path, existsSync(file) ? readFileSync(file, "utf8") : undefined);
+      }
+      return texts.get(path);
+    },
+    list(dir) {
+      if (!lists.has(dir)) {
+        const base = join(root, dir);
+        const files = existsSync(base) ? readdirSync(base, { recursive: true, withFileTypes: true }) : [];
+        lists.set(dir, files
+          .filter((entry) => entry.isFile() && !entry.parentPath.includes("node_modules"))
+          .map((entry) => relative(root, join(entry.parentPath, entry.name)).split(sep).join("/"))
+          .sort());
+      }
+      return lists.get(dir);
     },
   };
 }

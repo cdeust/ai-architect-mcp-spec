@@ -14,7 +14,7 @@ import { pathToFileURL } from "node:url";
 import {
   FLOW_PATH, PLAYBOOK_PATH, README_PATH, SLICE_PATH, fileRepo, generate, isEntry, main, staleViews,
 } from "./spec-diagrams.mjs";
-import { entryPractices, practiceCoverage, validateSlice, vitestProjects } from "./slice-model.mjs";
+import { entryPractices, markedCapabilities, practiceCoverage, validateSlice, vitestProjects } from "./slice-model.mjs";
 import { renderFlow } from "./flow-view.mjs";
 import { layout, onBoundary, pathConflict, renderPlaybook, routeEdges } from "./playbook-view.mjs";
 import { BEGIN, END, renderReadmeBlock, withReadmeBlock } from "./readme-block.mjs";
@@ -27,7 +27,9 @@ const SLICE = JSON.parse(REPO.read(SLICE_PATH));
 const copy = () => structuredClone(SLICE);
 const cap = (slice, id) => slice.capabilities.find((each) => each.id === id);
 /** The repository with some files replaced (a string) or removed (undefined). */
-const overlay = (files) => ({ read: (path) => (path in files ? files[path] : REPO.read(path)) });
+const overlay = (files) => ({ read: (path) => (path in files ? files[path] : REPO.read(path)), list: (dir) => REPO.list(dir) });
+/** The marker a test carries for the capability `id`, built so this file carries none itself. */
+const mark = (id) => ["spec-slice", id].join(": ");
 const codes = (slice, repo = REPO) => validateSlice(slice, repo).map((error) => error.code);
 
 // Figure 3 of the playbook (p. 9, "The play dependency graph"), read from the PDF
@@ -91,7 +93,7 @@ describe("a broken copy of the slice is refused by name and place", () => {
     ["a capability that is a list", (s) => { s.capabilities.push([]); }, "SLICE_NOT_OBJECT", "capabilities[19]"],
     ["a null code entry", (s) => { cap(s, "plan-review").code.push(null); }, "SLICE_NOT_OBJECT", "capabilities[12].code[1]"],
     ["a null test entry", (s) => { cap(s, "plan-review").tests.push(null); }, "SLICE_NOT_OBJECT", "capabilities[12].tests[1]"],
-    ["a null absence probe", (s) => { cap(s, "model-evals").absent.push(null); }, "SLICE_NOT_OBJECT", "capabilities[9].absent[1]"],
+    ["a null absence probe", (s) => { cap(s, "model-evals").absent.push(null); }, "SLICE_NOT_OBJECT", "capabilities[9].absent[2]"],
     ["a null live run", (s) => { s.live_runs.push(null); }, "SLICE_NOT_OBJECT", "live_runs[1]"],
     ["a null live record", (s) => { s.live_runs[0].record = null; }, "SLICE_NOT_OBJECT", "live_runs[0].record"],
     ["a playbook hash that is not SHA-256", (s) => { s.playbook.sha256 = "af28"; }, "SLICE_BAD_SHA256", "playbook.sha256"],
@@ -231,6 +233,43 @@ describe("a lie in the slice is refused", () => {
     expect(validateSlice(slice, REPO)).toContainEqual({ code, where });
   });
 
+  it("refuses a ready capability turned into a gap while its test still proves it", () => {
+    const slice = copy();
+    const demoted = cap(slice, "write-receipts");
+    const test = demoted.tests[0].path;
+    Object.assign(demoted, { status: "gap", gap: "said missing", absent: [{ path: "packages/core/src/index.ts", symbol: "never_written_here" }] });
+    delete demoted.code;
+    delete demoted.tests;
+    expect(validateSlice(slice, REPO)).toEqual([{ code: "OPEN_STILL_PROVEN", where: `capabilities[14]:${mark("write-receipts")}` }]);
+    Object.assign(demoted, { status: "next", roadmap: "P-1" });
+    delete demoted.gap;
+    delete demoted.absent;
+    expect(codes(slice)).toEqual(["OPEN_STILL_PROVEN"]);
+    const unmarked = REPO.read(test).replace(mark("write-receipts"), "no marker");
+    expect(codes(slice, overlay({ [test]: unmarked }))).toEqual([]);
+  });
+
+  it("refuses a ready capability whose test does not carry its marker", () => {
+    const test = cap(SLICE, "write-receipts").tests[0].path;
+    const unmarked = REPO.read(test).replace(mark("write-receipts"), "no marker");
+    expect(validateSlice(SLICE, overlay({ [test]: unmarked }))).toEqual([
+      { code: "EVIDENCE_TEST_UNMARKED", where: `capabilities[14].tests[0]:write-receipts` },
+    ]);
+  });
+
+  it("reads markers only in the tests the suite runs", () => {
+    const files = {
+      "vitest.config.mts": '"./scripts/x/vitest.config.mts" "./packages/p/vitest.config.ts"',
+      "scripts/x/a.test.mjs": `// ${mark("one")} ${mark("two")}`,
+      "scripts/x/b.mjs": `// ${mark("three")}`,
+      "packages/p/src/c.test.ts": `// ${mark("four")}`,
+      "packages/p/d.test.ts": `// ${mark("five")}`,
+      "scripts/y/e.test.mjs": `// ${mark("six")}`,
+    };
+    const repo = { read: (path) => files[path], list: (dir) => Object.keys(files).filter((path) => path.startsWith(`${dir}/`)) };
+    expect([...markedCapabilities(repo, vitestProjects(repo))].sort()).toEqual(["four", "one", "two"]);
+  });
+
   it("refuses a gap once its probe's name lands in the repository", () => {
     const probe = cap(SLICE, "plan-files-risks").absent[0];
     const landed = `${REPO.read(probe.path)}\nexport const ${probe.symbol} = {};\n`;
@@ -242,7 +281,7 @@ describe("a lie in the slice is refused", () => {
   it("accepts a test in a listed scripts project, and one whose code has two files", () => {
     const slice = copy();
     const entry = ready(slice).tests[0];
-    const fake = `it("${entry.title}", () => ${entry.mentions});`;
+    const fake = `// ${mark("plan-review")}\nit("${entry.title}", () => ${entry.mentions});`;
     entry.path = "scripts/gate/fake.test.mjs";
     ready(slice).code.unshift({ path: "packages/orchestration/src/verified-plan.ts", symbol: "buildVerifiedPlan" });
     expect(codes(slice, overlay({ "scripts/gate/fake.test.mjs": fake }))).toEqual([]);
@@ -263,6 +302,10 @@ describe("a lie in the slice is refused", () => {
     expect(codes(SLICE, overlay({ [entry.path]: single }))).toEqual([]);
     const prose = text.replace(`("${entry.title}"`, `(\`${entry.title}\``);
     expect(codes(SLICE, overlay({ [entry.path]: prose }))).toEqual(["EVIDENCE_TEST_TITLE_ABSENT"]);
+    const described = text.replace(`it("${entry.title}"`, `describe("${entry.title}"`);
+    expect(codes(SLICE, overlay({ [entry.path]: described }))).toEqual(["EVIDENCE_TEST_TITLE_ABSENT"]);
+    const tested = text.replace(`it("${entry.title}"`, `test('${entry.title}'`);
+    expect(codes(SLICE, overlay({ [entry.path]: tested }))).toEqual([]);
   });
 
   it("refuses a ready capability whose code file was removed, and a next item the roadmap dropped", () => {
@@ -285,7 +328,8 @@ describe("the views follow the slice in both directions", () => {
     Object.assign(turned, { status: "ready", code: cap(slice, "clarify-request").code, tests: cap(slice, "clarify-request").tests });
     delete turned.gap;
     delete turned.absent;
-    expect(codes(slice)).toEqual([]);
+    const test = turned.tests[0].path;
+    expect(codes(slice, overlay({ [test]: `${REPO.read(test)}\n// ${mark("intent-artifact")}\n` }))).toEqual([]);
     expect(badgeIn(renderFlow(SLICE), "cap-intent-artifact")).toBe("gap");
     expect(badgeIn(renderFlow(slice), "cap-intent-artifact")).toBe("ready");
     expect(coverageIn(renderPlaybook(SLICE), "capture-intent")).toBe("partial");
@@ -299,7 +343,7 @@ describe("the views follow the slice in both directions", () => {
     delete turned.code;
     delete turned.tests;
     expect(badgeIn(renderFlow(slice), "cap-review-dossier")).toBe("gap");
-    expect(coverageIn(renderPlaybook(SLICE), "pr-review")).toBe("covered");
+    expect(coverageIn(renderPlaybook(SLICE), "pr-review")).toBe("planned");
     expect(coverageIn(renderPlaybook(slice), "pr-review")).toBe("partial");
     expect(renderReadmeBlock(slice)).toContain("| Implementation review dossier | 3 · Define and Plan | `gap` | PR review, p. 38 | not built |");
   });
@@ -316,7 +360,8 @@ describe("the views follow the slice in both directions", () => {
   it("computes coverage from the capabilities alone, counting ready of all", () => {
     const coverage = practiceCoverage(SLICE);
     expect([...coverage.keys()].sort()).toEqual(["capture-intent", "evals", "feedback-loop", "plan-mode", "pr-review", "requirements-design"]);
-    expect(coverage.get("pr-review")).toEqual({ state: "covered", gaps: [], ready: 1, total: 2 });
+    expect(coverage.get("pr-review")).toEqual({ state: "planned", gaps: [], ready: 1, total: 2 });
+    expect(coverage.get("feedback-loop")).toEqual({ state: "covered", gaps: [], ready: 2, total: 2 });
     expect(coverage.get("plan-mode")).toEqual({ state: "partial", gaps: ["plan-files-risks"], ready: 2, total: 3 });
     expect(coverage.get("evals")).toEqual({ state: "partial", gaps: ["model-evals"], ready: 0, total: 1 });
     const svg = renderPlaybook(SLICE);
@@ -339,7 +384,7 @@ describe("the views follow the slice in both directions", () => {
       const outside = svg.replace(/<g class="badge"[^>]*>.*?<\/g>/g, "");
       const texts = [...outside.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]);
       expect(texts.length).toBeGreaterThan(20);
-      expect(texts.filter((t) => /\b(ready|gap|next|covered|partial)\b/i.test(t))).toEqual([]);
+      expect(texts.filter((t) => /\b(ready|gap|next|covered|planned|partial)\b/i.test(t))).toEqual([]);
     }
   });
 
@@ -390,6 +435,28 @@ describe("the command", () => {
 
   it("refuses to render without a README", () => {
     expect(() => generate(overlay({ [README_PATH]: undefined }))).toThrow("README_BLOCK_MISSING");
+  });
+
+  it("reads each file and lists each directory once, leaving node_modules out", () => {
+    const dir = mkdtempSync(join(tmpdir(), "spec-diagrams-repo-"));
+    try {
+      mkdirSync(join(dir, "d/node_modules/m"), { recursive: true });
+      mkdirSync(join(dir, "d/e"), { recursive: true });
+      writeFileSync(join(dir, "d/e/b.txt"), "first");
+      writeFileSync(join(dir, "d/a.txt"), "a");
+      writeFileSync(join(dir, "d/node_modules/m/x.txt"), "x");
+      const repo = fileRepo(dir);
+      expect(repo.read("d/e/b.txt")).toBe("first");
+      expect(repo.list("d")).toEqual(["d/a.txt", "d/e/b.txt"]);
+      writeFileSync(join(dir, "d/e/b.txt"), "second");
+      writeFileSync(join(dir, "d/c.txt"), "c");
+      expect(repo.read("d/e/b.txt")).toBe("first");
+      expect(repo.list("d")).toEqual(["d/a.txt", "d/e/b.txt"]);
+      expect(repo.list("nowhere")).toEqual([]);
+      expect(fileRepo(dir).list("d")).toEqual(["d/a.txt", "d/c.txt", "d/e/b.txt"]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it("reads a missing file as undefined", () => {

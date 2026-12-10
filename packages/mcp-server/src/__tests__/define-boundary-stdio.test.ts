@@ -421,6 +421,7 @@ it.each<{ name: string; pilot: Pilot; finding?: string }>([
   }
 }, 120_000);
 
+// spec-slice: define-handoff (docs/diagrams/spec-slice.json: this test proves the capability)
 it("reads a validated Define v1 handoff at the gate and after restart", async () => {
   const output = mkdtempSync(join(tmpdir(), "prd-gen-define-v1-"));
   const start = () => startDefineServer({ cwd: output, env: { HOME: output, USERPROFILE: output } });
@@ -605,6 +606,7 @@ async function assertReviewRefusal(
   expect(JSON.parse(response.text)).toEqual({ error: { code, message: expect.any(String) } });
 }
 
+// spec-slice: review-dossier (docs/diagrams/spec-slice.json: this test proves the capability)
 it("prepares a review of the operator-approved revisions through the packaged tool", async () => {
   const output = mkdtempSync(join(tmpdir(), "prd-gen-review-v1-"));
   const candidate = makeReviewRepo(output);

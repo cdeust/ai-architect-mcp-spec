@@ -18,6 +18,7 @@ export const LOOK = {
   gap: { fill: "#fff8c5", stroke: "#bf8700", ink: "#7d4e00", dash: "3 2" },
   partial: { fill: "#fff8c5", stroke: "#bf8700", ink: "#7d4e00", dash: "3 2" },
   next: { fill: "#ddf4ff", stroke: "#0969da", ink: "#0969da", dash: "4 3" },
+  planned: { fill: "#ddf4ff", stroke: "#0969da", ink: "#0969da", dash: "4 3" },
 };
 
 // Width of one character as a share of the font size: an upper bound for the

@@ -79,6 +79,7 @@ const uncovered = (quote: string, source_id = "section-0") =>
   `semantic_review: missing_edge_case (finding): no requirement or acceptance criterion defines the behavior for "${quote}" (${source_id})`;
 
 describe("scope and edge-case evidence", () => {
+  // spec-slice: scope-review (docs/diagrams/spec-slice.json: this test proves the capability)
   it("keeps a reply that finds two missing edge cases and names each one", () => {
     const { input, result } = request(twoEdgeCases());
     const raw = output(clear, finding([cite("section-0", edge), cite("section-0", diskFull)]));

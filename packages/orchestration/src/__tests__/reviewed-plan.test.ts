@@ -125,6 +125,7 @@ function exhausted(body: unknown = attention) {
 }
 
 describe("the drafted plan and its independent review", () => {
+  // spec-slice: plan-review (docs/diagrams/spec-slice.json: this test proves the capability)
   it("dispatches the drafter, then the reviewer on the exact bound plan, each under its route", () => {
     const draft = drafting();
     expect(draft.action).toMatchObject({

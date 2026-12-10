@@ -173,8 +173,8 @@ function legend(slice, coverage, top) {
 
 export function playbookDescription(slice) {
   const coverage = practiceCoverage(slice);
-  const covered = [...coverage.values()].filter((c) => c.state === "covered").length;
-  return `The playbook's figure 3: its ${slice.practices.length} practices in its six columns and its ${slice.edges.length} dependency arrows. Spec's slice touches ${coverage.size} of them; the coverage of each is computed from docs/diagrams/spec-slice.json: ${covered} covered, ${coverage.size - covered} partial. The other practices are drawn grey, with the reason they are outside the slice. Generated, not drawn by hand.`;
+  const count = (state) => [...coverage.values()].filter((c) => c.state === state).length;
+  return `The playbook's figure 3: its ${slice.practices.length} practices in its six columns and its ${slice.edges.length} dependency arrows. Spec's slice touches ${coverage.size} of them; the coverage of each is computed from docs/diagrams/spec-slice.json: ${count("covered")} covered, ${count("planned")} planned, ${count("partial")} partial. The other practices are drawn grey, with the reason they are outside the slice. Generated, not drawn by hand.`;
 }
 
 export function renderPlaybook(slice) {
@@ -182,8 +182,9 @@ export function renderPlaybook(slice) {
   const coverage = practiceCoverage(slice);
   const entries = entryPractices(slice);
   const body = [text(24, 38, "Spec's slice of the AI-native SDLC playbook", { size: 20, fill: INK, weight: 600 })];
-  body.push(badge("covered", 24, 52), text(24 + badgeWidth("covered") + 8, 64, "every capability of the practice is built or planned", { size: 12 }));
-  body.push(badge("partial", 420, 52), text(420 + badgeWidth("partial") + 8, 64, "a capability of the practice is named as missing", { size: 12 }));
+  body.push(badge("covered", 24, 52), text(24 + badgeWidth("covered") + 8, 64, "every capability is built", { size: 12 }));
+  body.push(badge("planned", 250, 52), text(250 + badgeWidth("planned") + 8, 64, "none missing, one on the roadmap", { size: 12 }));
+  body.push(badge("partial", 540, 52), text(540 + badgeWidth("partial") + 8, 64, "a capability is named as missing", { size: 12 }));
   body.push(`<line x1="24" y1="78" x2="${WIDTH - 24}" y2="78" stroke="${RULE}"/>`, ...columnHeads());
   const routes = routeEdges(slice, nodes);
   const inSlice = new Set(coverage.keys());
