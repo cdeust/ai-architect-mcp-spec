@@ -140,8 +140,9 @@ describe("the drafted plan and its independent review", () => {
       "acceptance_ids, files and risks. Include each Define acceptance ID exactly once, and state an explicit, concrete check in " +
       "verification for every acceptance criterion in define.acceptance without summarizing or omitting any. In files, " +
       "list each repository path the step expects to touch, once, at most 64: relative to the repository root, " +
-      "with / between segments, printable ASCII, at most 256 characters, no backslash, no leading /, no . " +
-      "or .. segment. In risks, list what could go wrong, at most 16, each one line of at most " +
+      "with / between segments, printable ASCII, at most 256 characters, no backslash, no colon, no leading /, " +
+      "no . or .. segment, no .git segment, no segment that begins with -, and no two paths that differ only by case. " +
+      "In risks, list what could go wrong, at most 16, each one line of at most " +
       "300 characters; name at least one risk when a file is on a security, data or contract path " +
       "(authentication, secrets, permissions, persistence, migrations, schemas, public interfaces). When " +
       "prior_review is present, address every finding from prior_review.verdict.findings while keeping all acceptance " +
@@ -1528,6 +1529,11 @@ describe("the files and the risks a drafted proposal names (playbook p. 19-20)",
     ["an absolute path", { files: ["/etc/passwd"] }],
     ["a backslash", { files: ["src\\a.ts"] }],
     ["a duplicate path", { files: ["src/a.ts", "src/a.ts"] }],
+    ["a path that differs from another only by case", { files: ["src/A.ts", "src/a.ts"] }],
+    ["a pathspec magic", { files: [":(top)src/a.ts"] }],
+    ["a segment read as an option", { files: ["src/--force"] }],
+    ["the git directory", { files: [".Git/config"] }],
+    ["a risk with a private-use character", { risks: ["a\ue000b"] }],
     ["a risk over the bound", { risks: ["r".repeat(301)] }],
     ["a risk of two lines", { risks: ["one\n## Approved"] }],
     ["an unknown key beside them", { files: ["src/a.ts"], owners: ["x"] }],

@@ -14,8 +14,9 @@ export const DRAFT_INSTRUCTION = "Write a planning proposal. Return only JSON wi
   "acceptance_ids, files and risks. Include each Define acceptance ID exactly once, and state an explicit, concrete check in " +
   "verification for every acceptance criterion in define.acceptance without summarizing or omitting any. In files, " +
   `list each repository path the step expects to touch, once, at most ${PLAN_FILES_MAX}: relative to the repository root, ` +
-  `with / between segments, printable ASCII, at most ${PLAN_FILE_PATH_MAX} characters, no backslash, no leading /, no . ` +
-  `or .. segment. In risks, list what could go wrong, at most ${PLAN_RISKS_MAX}, each one line of at most ` +
+  `with / between segments, printable ASCII, at most ${PLAN_FILE_PATH_MAX} characters, no backslash, no colon, no leading /, ` +
+  "no . or .. segment, no .git segment, no segment that begins with -, and no two paths that differ only by case. In risks" +
+  `, list what could go wrong, at most ${PLAN_RISKS_MAX}, each one line of at most ` +
   `${PLAN_RISK_MAX_CHARS} characters; name at least one risk when a file is on a security, data or contract path ` +
   "(authentication, secrets, permissions, persistence, migrations, schemas, public interfaces). When " +
   "prior_review is present, address every finding from prior_review.verdict.findings while keeping all acceptance " +

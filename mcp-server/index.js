@@ -53650,15 +53650,30 @@ var PLAN_FILES_MAX = 64;
 var PLAN_FILE_PATH_MAX = 256;
 var PLAN_RISKS_MAX = 16;
 var PLAN_RISK_MAX_CHARS = 300;
+var PLAN_NAMING_RULES = {
+  path: {
+    allowedCharacters: /^[\x20-\x7e]+$/,
+    refusedCharacters: ["\\", ":"],
+    refusedPrefixes: ["~"],
+    refusedSegments: ["", ".", ".."],
+    refusedSegmentsIgnoringCase: [".git"],
+    refusedSegmentPrefixes: ["-"]
+  },
+  risk: { refusedCharacters: /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}]/u }
+};
 function isRepositoryPath(path) {
-  if (path.length > PLAN_FILE_PATH_MAX || !/^[\x20-\x7e]+$/.test(path) || path.includes("\\") || path.trim() !== path || path.startsWith("~") || /^[A-Za-z]:/.test(path))
+  const rules = PLAN_NAMING_RULES.path;
+  if (path.length > PLAN_FILE_PATH_MAX || !rules.allowedCharacters.test(path) || path.trim() !== path || rules.refusedCharacters.some((character) => path.includes(character)) || rules.refusedPrefixes.some((prefix) => path.startsWith(prefix)))
     return false;
-  return path.split("/").every((segment) => segment !== "" && segment !== "." && segment !== "..");
+  return path.split("/").every((segment) => !rules.refusedSegments.includes(segment) && !rules.refusedSegmentsIgnoringCase.includes(segment.toLowerCase()) && !rules.refusedSegmentPrefixes.some((prefix) => segment.startsWith(prefix)));
+}
+function hasNoDuplicatePath(files) {
+  return new Set(files.map((path) => path.toLowerCase())).size === files.length;
 }
 function isPlanRisk(risk) {
-  return risk.length <= PLAN_RISK_MAX_CHARS && risk.trim().length > 0 && !/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/u.test(risk);
+  return risk.length <= PLAN_RISK_MAX_CHARS && risk.trim().length > 0 && !PLAN_NAMING_RULES.risk.refusedCharacters.test(risk);
 }
-var PlanFilesSchema = external_exports.array(external_exports.string().refine(isRepositoryPath)).max(PLAN_FILES_MAX).refine((files) => new Set(files).size === files.length);
+var PlanFilesSchema = external_exports.array(external_exports.string().refine(isRepositoryPath)).max(PLAN_FILES_MAX).refine(hasNoDuplicatePath);
 var PlanRisksSchema = external_exports.array(external_exports.string().refine(isPlanRisk)).max(PLAN_RISKS_MAX);
 var PlanProposalSchema = external_exports.strictObject({
   step: PlanStepNameSchema,
@@ -56812,7 +56827,7 @@ function persistedReview(dispatched, current) {
 }
 
 // packages/orchestration/dist/plan-instructions.js
-var DRAFT_INSTRUCTION = `Write a planning proposal. Return only JSON with step, objective, verification, acceptance_ids, files and risks. Include each Define acceptance ID exactly once, and state an explicit, concrete check in verification for every acceptance criterion in define.acceptance without summarizing or omitting any. In files, list each repository path the step expects to touch, once, at most ${PLAN_FILES_MAX}: relative to the repository root, with / between segments, printable ASCII, at most ${PLAN_FILE_PATH_MAX} characters, no backslash, no leading /, no . or .. segment. In risks, list what could go wrong, at most ${PLAN_RISKS_MAX}, each one line of at most ${PLAN_RISK_MAX_CHARS} characters; name at least one risk when a file is on a security, data or contract path (authentication, secrets, permissions, persistence, migrations, schemas, public interfaces). When prior_review is present, address every finding from prior_review.verdict.findings while keeping all acceptance criteria covered. A finding that only the operator can answer stays open: do not answer it by an assumption that define, intent or clarification does not state.`;
+var DRAFT_INSTRUCTION = `Write a planning proposal. Return only JSON with step, objective, verification, acceptance_ids, files and risks. Include each Define acceptance ID exactly once, and state an explicit, concrete check in verification for every acceptance criterion in define.acceptance without summarizing or omitting any. In files, list each repository path the step expects to touch, once, at most ${PLAN_FILES_MAX}: relative to the repository root, with / between segments, printable ASCII, at most ${PLAN_FILE_PATH_MAX} characters, no backslash, no colon, no leading /, no . or .. segment, no .git segment, no segment that begins with -, and no two paths that differ only by case. In risks, list what could go wrong, at most ${PLAN_RISKS_MAX}, each one line of at most ${PLAN_RISK_MAX_CHARS} characters; name at least one risk when a file is on a security, data or contract path (authentication, secrets, permissions, persistence, migrations, schemas, public interfaces). When prior_review is present, address every finding from prior_review.verdict.findings while keeping all acceptance criteria covered. A finding that only the operator can answer stays open: do not answer it by an assumption that define, intent or clarification does not state.`;
 var REVIEW_INSTRUCTION = "Compare the exact proposed plan with Define. Return only JSON with plan_sha256, status (clear, needs_attention or blocked) and findings. Each finding contains acceptance_id and a specific detail or clarification. Clear requires no findings. The plan's files and risks are judged as its objective and verification are: a plan that names no files, a file that no requirement or acceptance criterion of define scopes, or a file on a security, data or contract path (authentication, secrets, permissions, persistence, migrations, schemas, public interfaces) while risks is empty, is a finding. Put such a finding on the acceptance criterion it concerns, or on the first criterion of define.acceptance when it concerns none; one finding per criterion, so join several points about one criterion in its detail. When prior_review is present, a finding of prior_review.verdict that the plan answers by an assumption that define, intent or clarification does not state stays a finding, and the status is then needs_attention.";
 
 // packages/orchestration/dist/plan-outcome.js

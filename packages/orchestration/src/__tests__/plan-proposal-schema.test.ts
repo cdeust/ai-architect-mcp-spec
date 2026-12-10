@@ -5,11 +5,21 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  isPlanRisk, isRepositoryPath, PLAN_FILE_PATH_MAX, PLAN_FILES_MAX, PLAN_RISK_MAX_CHARS, PLAN_RISKS_MAX, PlanProposalSchema,
+  hasNoDuplicatePath, isPlanRisk, isRepositoryPath, PLAN_NAMING_RULES, PLAN_FILE_PATH_MAX, PLAN_FILES_MAX, PLAN_RISK_MAX_CHARS, PLAN_RISKS_MAX, PlanProposalSchema,
 } from "../types/plan-review.js";
 
 const base = { step: "delivery", objective: "o", verification: "v", acceptance_ids: ["AC-1"] };
 const parses = (extra: object) => PlanProposalSchema.safeParse({ ...base, ...extra }).success;
+
+describe("the rules as data", () => {
+  it("states every refusal in one place", () => {
+    expect(PLAN_NAMING_RULES.path).toEqual({
+      allowedCharacters: /^[\x20-\x7e]+$/, refusedCharacters: ["\\", ":"], refusedPrefixes: ["~"],
+      refusedSegments: ["", ".", ".."], refusedSegmentsIgnoringCase: [".git"], refusedSegmentPrefixes: ["-"],
+    });
+    expect(PLAN_NAMING_RULES.risk.refusedCharacters.source).toBe("[\\p{Cc}\\p{Cf}\\p{Cs}\\p{Co}\\p{Cn}\\p{Zl}\\p{Zp}]");
+  });
+});
 
 describe("the bounds", () => {
   it("states them", () => {
@@ -42,8 +52,11 @@ describe("a proposal with and without them", () => {
     expect(parses({ file: ["a.ts"] })).toBe(false);
   });
 
-  it("refuses a duplicate path, and a list that is not of strings", () => {
+  it("refuses a duplicate path, case ignored, and a list that is not of strings", () => {
     expect(parses({ files: ["a.ts", "a.ts"] })).toBe(false);
+    expect(parses({ files: ["src/A.ts", "src/a.ts"] })).toBe(false);
+    expect(hasNoDuplicatePath(["README.md", "readme.md"])).toBe(false);
+    expect(hasNoDuplicatePath(["a.ts", "b.ts", "A.TSX"])).toBe(true);
     expect(parses({ files: ["a.ts", "b.ts"] })).toBe(true);
     expect(parses({ files: "a.ts" })).toBe(false);
     expect(parses({ risks: [1] })).toBe(false);
@@ -52,25 +65,33 @@ describe("a proposal with and without them", () => {
 
 describe("a repository path", () => {
   it.each([
-    "a.ts", "packages/core/src/index.ts", ".github/workflows/gate.yml", "docs/a b.md", "a..b/c", "x~", "src/..a", "ab:c",
+    "a.ts", "packages/core/src/index.ts", ".github/workflows/gate.yml", "docs/a b.md", "a..b/c", "x~", "src/..a", "app/[id].tsx", "src/*.ts", "a?b", "src/a-b", ".github/x", "a/.gitignore", "my.git/x",
   ])("accepts %j", (path) => expect(isRepositoryPath(path)).toBe(true));
 
   it.each([
     ["empty", ""], ["absolute", "/etc/passwd"], ["a .. segment", "../x"], ["a .. segment inside", "a/../b"],
     ["a trailing ..", "a/.."], ["a . segment", "./a"], ["a . segment inside", "a/./b"], ["an empty segment", "a//b"],
     ["a trailing slash", "a/"], ["a backslash", "a\\b"], ["a Windows absolute path", "C:\\x"], ["a drive prefix", "C:/x"],
-    ["a lower-case drive", "c:x"], ["a drive-like first segment", "a:b"], ["a home prefix", "~/x"], ["a leading blank", " a"], ["a trailing blank", "a "],
+    ["a lower-case drive", "c:x"], ["a drive-like first segment", "a:b"],
+    ["a colon inside", "ab:c"], ["a pathspec magic", ":(top)a"], ["a pathspec exclusion", ":!a"], ["a URL", "https://x/y"],
+    ["a first segment read as an option", "-rf"], ["an inner segment read as an option", "src/--force"],
+    ["a last segment read as an option", "a/-x"], ["the git directory", ".git"], ["a file of the git directory", ".git/config"],
+    ["the git directory in upper case", ".GIT/hooks/pre-push"], ["the git directory in mixed case", "a/.Git/x"], ["a home prefix", "~/x"], ["a leading blank", " a"], ["a trailing blank", "a "],
     ["a line break", "a\nb"], ["a tab", "a\tb"], ["a control character", "a\u0000b"], ["a delete character", "a\u007fb"],
     ["non-ASCII", "café.ts"], ["a bidirectional override", "a\u202eb"],
   ])("refuses %s", (_, path) => expect(isRepositoryPath(path)).toBe(false));
 });
 
 describe("a risk", () => {
-  it.each(["A receipt is lost.", " padded but not blank ", "x"])("accepts %j", (risk) => expect(isPlanRisk(risk)).toBe(true));
+  it.each([
+    "A receipt is lost.", " padded but not blank ", "x", "Un reçu est perdu.", "e\u0301", "<b>markdown</b> `code`", "Аpple", "😀 an emoji pair",
+  ])("accepts %j", (risk) => expect(isPlanRisk(risk)).toBe(true));
 
   it.each([
     ["empty", ""], ["blank", "   "], ["a line break", "a\n## Approved"], ["a carriage return", "a\rb"],
     ["a control character", "a\u0007b"], ["a zero-width character", "a\u200bb"], ["a bidirectional override", "a\u202eb"],
     ["a line separator", "a\u2028b"], ["a paragraph separator", "a\u2029b"],
+    ["a lone high surrogate", "a\ud800b"], ["a lone low surrogate", "a\udc00b"], ["a private-use character", "a\ue000b"],
+    ["a supplementary private-use character", "a\u{f0000}b"], ["an unassigned code point", "a\u{e0080}b"],
   ])("refuses %s", (_, risk) => expect(isPlanRisk(risk)).toBe(false));
 });
