@@ -43,6 +43,7 @@ describe("buildJudgeIndex batches requests per (judge, model)", () => {
     ]);
   });
 
+  // spec-slice: claim-judges (docs/diagrams/spec-slice.json: this test proves the capability)
   it("splits a judge's batch by model: an architecture claim's diversity slots never share a prompt", () => {
     const index = buildJudgeIndex(
       [request("ARCH-1", "fermi", "architecture"), request("ARCH-1", "curie", "architecture"), request("ARCH-2", "fermi", "architecture")],

@@ -19,6 +19,7 @@ export default defineConfig({
       "./packages/verification/vitest.config.ts",
       "./scripts/release/vitest.config.mts",
       "./scripts/gate/vitest.config.mts",
+      "./scripts/diagrams/vitest.config.mts",
     ],
 
     // Statement coverage is a gate, not a dashboard: `pnpm test:coverage`

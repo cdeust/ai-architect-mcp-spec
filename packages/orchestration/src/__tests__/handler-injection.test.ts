@@ -121,6 +121,7 @@ describe("file_export protocol violation", () => {
 });
 
 describe("section_generation retry", () => {
+  // spec-slice: section-feedback (docs/diagrams/spec-slice.json: this test proves the capability)
   it("retries on validation failure and increments attempt", () => {
     // Postcondition: when validateSection returns violations on the draft,
     // the handler increments `attempt` and re-spawns the engineer with the

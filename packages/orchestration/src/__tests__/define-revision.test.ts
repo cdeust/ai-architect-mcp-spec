@@ -243,6 +243,7 @@ const isDraftOf = (section: string) => (action: NextAction) =>
 // ─── The review that refuses ────────────────────────────────────────────────
 
 describe("a planning run whose review refuses a criterion of its Define", () => {
+  // spec-slice: finding-revision (docs/diagrams/spec-slice.json: this test proves the capability)
   it("records the review with its report, then asks about the finding instead of ending", () => {
     const { state, action, actions, reviewed_sha256 } = asked();
     expect(state.define_revision).toEqual({

@@ -27,6 +27,7 @@ function sha256(file: string) {
   return createHash("sha256").update(Buffer.from(file, "utf8")).digest("hex");
 }
 
+// spec-slice: plan-proposal (docs/diagrams/spec-slice.json: this test proves the capability)
 it("binds the exact Define and proposal JSON files to the plan", () => {
   const binding = {
     version: 1,

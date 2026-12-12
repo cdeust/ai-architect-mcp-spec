@@ -109,6 +109,7 @@ it("records unreadable compose text without echoing it or the upstream error", (
   expectRejected(submit("UNTRUSTED", seed, huge), "no parseable question object (9 UTF-16 code units)");
 });
 
+// spec-slice: clarify-request (docs/diagrams/spec-slice.json: this test proves the capability)
 it("trims question padding before checking the ceiling, storing the turn and emitting its header", () => {
   const question = "q".repeat(999);
   const issued = compose({ ...normal, question: ` ${question} ` });

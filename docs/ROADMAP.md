@@ -97,23 +97,42 @@ The pipeline works; installing it is still harder than it should be. Intended wo
 **Done means:** a user who has never seen this repository can install it and complete one PRD
 run without reading the source.
 
-## 4. Post-specs implementation loop: close its open questions
+## 4. Post-specs implementation loop: handed to architect-os
 
-Steps 12 to 20 (`implementation_gate` through `pr_creation` and `finalize`) are implemented and
-shipped. What remains is the set of questions the design flagged for a human and that shipping
-did not answer, listed in [docs/design-phases-3-5.md](design-phases-3-5.md) section 6:
+Corrected on 2026-12-10. This goal said that steps 12 to 20 (`implementation_gate` through
+`pr_creation` and `finalize`) were implemented and shipped here, and listed four open questions
+about them. Execution moved to [architect-os](https://github.com/cdeust/architect-os) in #382:
+Spec stops at a validated Define and a reviewed Plan, a saved execution step or answer returns
+`architect_os_required` (`packages/orchestration/src/architect-os-boundary.ts`, tested by
+`packages/orchestration/src/__tests__/architect-os-boundary.test.ts`), and the unused
+implementation, testing, review and PR creation prompts were retired (CHANGELOG). The four
+questions (`REVIEW_RETRY_CAP`, `gh pr create` authentication in a subagent sandbox, the cost of
+`index_codebase` during post-implementation verification, a fresh worktree per review attempt)
+were about that loop, and they are void here: Spec runs no implementation, test, review or pull
+request step. Whether architect-os took any of them up is not recorded in this repository.
 
-1. Two provisional constants need production telemetry before they can be called calibrated:
-   `REVIEW_RETRY_CAP` (currently 3, `packages/orchestration/src/handlers/review.ts`) and the
-   `impact_queries` cap. Same status as `MAX_ATTEMPTS`, and the same standard applies (goal 1).
-2. `gh pr create` authentication in the subagent sandbox is assumed, not verified.
-3. `index_codebase` re-run cost during `post_impl_verification` is unmeasured on large repos and
-   currently unbounded; it may need a size or timeout guard.
-4. A `review` FAIL currently retries the engineer on the same worktree (incremental fix-up). The
-   alternative, a fresh worktree per attempt, has not been tested against it.
+**Done means:** nothing remains for this goal in Spec.
 
-**Done means:** each of the four is answered with evidence, and any constant that survives the
-answer carries its measurement.
+## 5. The paired loop with architect-os
+
+Added on 2026-12-10, from the statuses the README and `docs/diagrams/spec-delivery-flow.svg`
+already gave as next for the paired loop. Each item is named here so the diagram can draw it
+as next: `docs/diagrams/spec-slice.json` refuses a next item whose id this file does not hold.
+
+- **P-1** Delivered verdicts back in the dossier. architect-os records a verdict for each
+  acceptance criterion of a Step; `implementation_review_v1` still marks every criterion
+  `evidence_required`. Reading those verdicts back into the dossier is the next step of the
+  review practice (playbook p. 38).
+- **P-2** A release that pins the planning surface. The latest release, v0.9.0 (2026-11-11),
+  predates the reviewed Plan (#432, #435) and the host write receipts (#437); the first live
+  paired run pinned a bundle built from `main` at `013204a3`. Publishing a release is the
+  owner's act (agents never tag or release: `docs/agent-guidance.md`).
+- **P-3** A live paired run with a gate and CI. The first live run (`clsx-aos-demo#1`,
+  2026-12-06) declared `gate: "none"` and `ci: "none"`; a run against a target that declares a
+  host gate and hosted CI is still to be played.
+
+**Done means:** each item is built or played, and its row in `docs/diagrams/spec-slice.json`
+turns ready with its evidence, or is removed with the reason recorded here.
 
 ---
 
@@ -121,10 +140,10 @@ answer carries its measurement.
 
 These are decisions, not gaps waiting to be filled.
 
-1. **It will not write code on its own initiative.** The PRD pipeline produces documents. The
-   implementation loop runs only after a human answers "Implement" at `implementation_gate`, and
-   nothing is pushed or opened as a pull request without the separate `pr_gate` approval. The
-   server emits `spawn_subagents` actions; it does not edit source files or push branches.
+1. **It will not write code.** The PRD pipeline produces documents, a validated Define and a
+   reviewed Plan. Approval, implementation, checks and delivery belong to architect-os: a saved
+   execution checkpoint of an earlier version answers `architect_os_required` and does not
+   resume. The server does not edit source files, push branches or open pull requests.
 2. **It will not judge prose quality.** Hard Output Rules check structural invariants. Whether a
    sentence is persuasive is out of scope, and the multi-judge phase returns verdicts on atomic
    claims rather than on style.

@@ -113,6 +113,7 @@ describe("validators: every response within the declared budget (#125)", () => {
     expect((JSON.parse(texts[0]) as ReportPage).violations).toEqual(whole.violations);
   }, TEST_TIMEOUT_MS);
 
+  // spec-slice: portable-verifier (docs/diagrams/spec-slice.json: this test proves the capability)
   it("validate_prd_document pages the report of a whole document", async () => {
     const sections = [
       { type: "user_stories" as const, content: STORIES },

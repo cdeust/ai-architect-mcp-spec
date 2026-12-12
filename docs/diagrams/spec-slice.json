@@ -1,0 +1,218 @@
+{
+  "version": 1,
+  "playbook": {
+    "title": "The AI-Native SDLC Playbook",
+    "pdf": "https://assets.claude.com/5f640b0ae71b855ddd9989d43952da707f62866f.pdf",
+    "sha256": "af28dce8b85a299b8d99712e84992edbeaeef8efff709534d9c5a96aee88b4cf",
+    "figure": "Figure 3, p. 9",
+    "outside_figure": "Auto mode (p. 21), Parallel sessions (p. 27) and Claude on call (p. 52) are plays outside figure 3; Spec's slice touches none of them."
+  },
+  "practices": [
+    { "id": "capture-intent", "title": "Capture intent", "column": "Plan", "row": 0, "pages": [11, 13] },
+    { "id": "requirements-design", "title": "Requirements & design", "column": "Design", "row": 0, "pages": [15, 17] },
+    { "id": "skills", "title": "Skills", "column": "Build", "row": 0, "pages": [25, 26],
+      "outside": "Spec ships one host skill to drive its own pipeline; it neither writes nor loads an organization's skills. The policy skills that Requirements & design needs are the gap policy-skills." },
+    { "id": "claude-md", "title": "CLAUDE.md", "column": "Build", "row": 1, "pages": [23, 24],
+      "outside": "Spec gives no CLAUDE.md to the repositories it plans for. This repository's own CLAUDE.md is how the repository is run, not what Spec delivers." },
+    { "id": "subagents", "title": "Subagents", "column": "Build", "row": 2, "pages": [27, 29],
+      "outside": "Spec emits model actions and the host runs them; defining a team's subagents belongs to the host." },
+    { "id": "plan-mode", "title": "Plan mode", "column": "Build", "row": 3, "pages": [19, 21] },
+    { "id": "evals", "title": "Evals", "column": "Test", "row": 1, "pages": [34, 35] },
+    { "id": "feedback-loop", "title": "Feedback loop", "column": "Test", "row": 2, "pages": [31, 33] },
+    { "id": "pr-review", "title": "PR review", "column": "Deploy", "row": 0, "pages": [37, 39] },
+    { "id": "ci-cd", "title": "CI/CD", "column": "Deploy", "row": 1, "pages": [44, 46],
+      "outside": "Building, gating and shipping the change are architect-os's Step and Deliver; Spec runs no pipeline of the target repository." },
+    { "id": "hooks", "title": "Hooks", "column": "Deploy", "row": 2, "pages": [40, 44],
+      "outside": "Approval gates are architect-os's approval and admission, and the host's hooks; Spec holds no gate of the host." },
+    { "id": "closing-the-loop", "title": "Closing the loop", "column": "Maintain", "row": 1, "pages": [48, 51],
+      "outside": "Spec reads no production signal; a new intent written from a breached control band is outside its slice." }
+  ],
+  "edges": [
+    { "from": "capture-intent", "to": "requirements-design", "kind": "requires", "route": "line", "offset": 0 },
+    { "from": "capture-intent", "to": "closing-the-loop", "kind": "requires", "route": "lane", "offset": 0 },
+    { "from": "skills", "to": "requirements-design", "kind": "requires", "route": "line", "offset": 0 },
+    { "from": "claude-md", "to": "skills", "kind": "requires", "route": "line", "offset": 0 },
+    { "from": "claude-md", "to": "subagents", "kind": "requires", "route": "line", "offset": 0 },
+    { "from": "claude-md", "to": "evals", "kind": "requires", "route": "line", "offset": 13 },
+    { "from": "claude-md", "to": "pr-review", "kind": "requires", "route": "gutter-right", "offset": 0 },
+    { "from": "feedback-loop", "to": "evals", "kind": "requires", "route": "line", "offset": 0 },
+    { "from": "pr-review", "to": "ci-cd", "kind": "requires", "route": "line", "offset": 0 },
+    { "from": "pr-review", "to": "closing-the-loop", "kind": "requires", "route": "gutter-right", "offset": 0 },
+    { "from": "hooks", "to": "ci-cd", "kind": "requires", "route": "line", "offset": 0 },
+    { "from": "hooks", "to": "closing-the-loop", "kind": "requires", "route": "elbow-hv", "offset": 0 },
+    { "from": "ci-cd", "to": "closing-the-loop", "kind": "requires", "route": "line", "offset": 13 },
+    { "from": "skills", "to": "pr-review", "kind": "helps", "route": "line", "offset": -13 },
+    { "from": "feedback-loop", "to": "subagents", "kind": "helps", "route": "line", "offset": 0 },
+    { "from": "requirements-design", "to": "plan-mode", "kind": "helps", "route": "elbow-vh", "offset": 0 },
+    { "from": "claude-md", "to": "plan-mode", "kind": "helps", "route": "gutter-left", "offset": -13 }
+  ],
+  "stages": [
+    { "id": "analyse", "number": 1, "title": "Analyse", "owner": "spec",
+      "text": ["Read the request;", "ask scope questions."] },
+    { "id": "verify", "number": 2, "title": "Verify the PRD", "owner": "spec",
+      "text": ["Draft, check, judge", "and revise (D5)."] },
+    { "id": "define-plan", "number": 3, "title": "Define and Plan", "owner": "spec",
+      "text": ["Export Define and a", "reviewed Step plan."] },
+    { "id": "approve", "number": 4, "title": "Approve", "owner": "architect-os",
+      "text": ["The owner approves", "the manifest."] },
+    { "id": "build", "number": 5, "title": "Build and check", "owner": "architect-os",
+      "text": ["Admit and run the", "Step; check it."] },
+    { "id": "deliver", "number": 6, "title": "Deliver", "owner": "architect-os",
+      "text": ["Gate, CI, then a", "pull request."] }
+  ],
+  "architect_os": {
+    "repository": "cdeust/architect-os",
+    "commit": "35ea1edded67cf077c9b3bbd06fc9ccbfda212b0",
+    "note": "Stages 4 to 6 are architect-os's. Their status is drawn in architect-os's own diagrams; Spec's tests cannot prove them, so this view gives them no status."
+  },
+  "capabilities": [
+    {
+      "id": "clarify-request", "stage": "analyse", "title": "Clarifying questions on the request",
+      "status": "ready", "practice": "capture-intent", "page": 12,
+      "code": [{ "path": "packages/orchestration/src/handlers/clarification.ts", "symbol": "clarifications" }],
+      "tests": [{ "path": "packages/orchestration/src/__tests__/clarification-turn-bounds.test.ts",
+        "title": "trims question padding before checking the ceiling, storing the turn and emitting its header",
+        "mentions": "clarifications" }]
+    },
+    {
+      "id": "intent-artifact", "stage": "analyse", "title": "An intent file the originator corrects",
+      "status": "gap", "practice": "capture-intent", "page": 12,
+      "gap": "The clarified request lives in the run state and in 01-prd.md. Spec writes no intent.md for the originator to correct and commit before design (p. 12, steps 3 to 5).",
+      "absent": [{ "path": "packages/orchestration/src/handlers/file-export.ts", "symbol": "intent.md" }]
+    },
+    {
+      "id": "codebase-grounding", "stage": "analyse", "title": "Optional codebase graph, advisory",
+      "status": "ready", "practice": "requirements-design", "page": 16,
+      "code": [{ "path": "packages/orchestration/src/handlers/self-check-prd-validation.ts", "symbol": "validate_prd_against_graph" }],
+      "tests": [{ "path": "packages/orchestration/src/__tests__/self-check-prd-validation.test.ts",
+        "title": "validation failure is advisory — self-check still completes, no report attached",
+        "mentions": "validate_prd_against_graph" }]
+    },
+    {
+      "id": "section-feedback", "stage": "verify", "title": "Drafts checked by rules, then retried",
+      "status": "ready", "practice": "feedback-loop", "page": 31,
+      "code": [{ "path": "packages/orchestration/src/handlers/section-generation.ts", "symbol": "prior_violations" }],
+      "tests": [{ "path": "packages/orchestration/src/__tests__/handler-injection.test.ts",
+        "title": "retries on validation failure and increments attempt",
+        "mentions": "last_violations" }]
+    },
+    {
+      "id": "portable-verifier", "stage": "verify", "title": "Portable verifier tools",
+      "status": "ready", "practice": "feedback-loop", "page": 32,
+      "code": [{ "path": "packages/mcp-server/src/index.ts", "symbol": "validate_prd_document" }],
+      "tests": [{ "path": "packages/mcp-server/src/__tests__/validation-response-budget.test.ts",
+        "title": "validate_prd_document pages the report of a whole document",
+        "mentions": "validate_prd_document" }]
+    },
+    {
+      "id": "claim-judges", "stage": "verify", "title": "Claims judged by a panel of judges",
+      "status": "ready",
+      "code": [{ "path": "packages/orchestration/src/handlers/self-check-verdicts.ts", "symbol": "groupJudgeIndex" }],
+      "tests": [{ "path": "packages/orchestration/src/__tests__/self-check-judge-batch.test.ts",
+        "title": "splits a judge's batch by model: an architecture claim's diversity slots never share a prompt",
+        "mentions": "groupJudgeIndex" }]
+    },
+    {
+      "id": "scope-review", "stage": "verify", "title": "Scope and edge-case review",
+      "status": "ready", "practice": "requirements-design", "page": 16,
+      "code": [{ "path": "packages/orchestration/src/semantic-review.ts", "symbol": "reviewSemanticCoverage" }],
+      "tests": [{ "path": "packages/orchestration/src/__tests__/semantic-review.test.ts",
+        "title": "keeps a reply that finds two missing edge cases and names each one",
+        "mentions": "reviewSemanticCoverage" }]
+    },
+    {
+      "id": "finding-revision", "stage": "verify", "title": "Operator answers each finding (D5)",
+      "status": "ready", "practice": "requirements-design", "page": 16,
+      "code": [{ "path": "packages/orchestration/src/handlers/define-findings.ts", "symbol": "define_finding_" }],
+      "tests": [{ "path": "packages/orchestration/src/__tests__/define-revision.test.ts",
+        "title": "records the review with its report, then asks about the finding instead of ending",
+        "mentions": "define_finding_" }]
+    },
+    {
+      "id": "policy-skills", "stage": "verify", "title": "Organization policies applied as skills",
+      "status": "gap", "practice": "requirements-design", "page": 15,
+      "gap": "Spec checks a PRD against its own rules. It takes no brand, security, compliance or UX policy of the organization as a skill to constrain the spec (p. 15, prerequisites; p. 17, governance).",
+      "absent": [{ "path": "packages/mcp-server/src/tools/start-pipeline.ts", "symbol": "policy_skills" }]
+    },
+    {
+      "id": "model-evals", "stage": "verify", "title": "Evals of the prompts with a real model",
+      "status": "gap", "practice": "evals", "page": 34,
+      "gap": "Two harnesses call real models, and both are partial. bench:real (packages/benchmark/src/real-run) runs a PRD run's subagent actions through the Claude CLI and records cost and tokens per call, with no pass criterion. scripts/external-judge/calibrate.mjs admits an external judge after its agreement on 10 ground-truth claims. Neither runs when a prompt changes, no pass rate gates a merge, and neither drives a planning run: the Define review and the Plan drafter and reviewer are never evaluated (p. 34, steps 1 to 4).",
+      "absent": [{ "path": "ci.json", "symbol": "bench:real" }, { "path": "ci.json", "symbol": "calibrate.mjs" }]
+    },
+    {
+      "id": "define-handoff", "stage": "define-plan", "title": "Define handoff, validated",
+      "status": "ready", "practice": "requirements-design", "page": 16,
+      "code": [{ "path": "packages/mcp-server/src/tools/get-pipeline-state.ts", "symbol": "define_handoff_v1" }],
+      "tests": [{ "path": "packages/mcp-server/src/__tests__/define-boundary-stdio.test.ts",
+        "title": "reads a validated Define v1 handoff at the gate and after restart",
+        "mentions": "define_handoff_v1" }]
+    },
+    {
+      "id": "plan-proposal", "stage": "define-plan", "title": "Step proposal bound by SHA-256",
+      "status": "ready", "practice": "plan-mode", "page": 20,
+      "code": [{ "path": "packages/orchestration/src/verified-plan.ts", "symbol": "buildVerifiedPlan" }],
+      "tests": [{ "path": "packages/orchestration/src/__tests__/verified-plan.test.ts",
+        "title": "binds the exact Define and proposal JSON files to the plan",
+        "mentions": "buildVerifiedPlan" }]
+    },
+    {
+      "id": "plan-review", "stage": "define-plan", "title": "Plan reviewed by a second model",
+      "status": "ready", "practice": "plan-mode", "page": 19,
+      "code": [{ "path": "packages/orchestration/src/reviewed-plan.ts", "symbol": "reviewPlan" }],
+      "tests": [{ "path": "packages/orchestration/src/__tests__/reviewed-plan.test.ts",
+        "title": "dispatches the drafter, then the reviewer on the exact bound plan, each under its route",
+        "mentions": "plan_sha256" }]
+    },
+    {
+      "id": "plan-files-risks", "stage": "define-plan", "title": "Plan names its files and risks",
+      "status": "ready", "practice": "plan-mode", "page": 19,
+      "code": [{ "path": "packages/orchestration/src/types/plan-review.ts", "symbol": "PLAN_NAMING_RULES" }],
+      "tests": [
+        { "path": "packages/orchestration/src/__tests__/plan-proposal-schema.test.ts",
+          "title": "states every refusal in one place",
+          "mentions": "PLAN_NAMING_RULES" },
+        { "path": "packages/orchestration/src/__tests__/plan-proposal-schema.test.ts",
+          "title": "holds a proposal at each bound and refuses one past it",
+          "mentions": "isRepositoryPath" }
+      ]
+    },
+    {
+      "id": "write-receipts", "stage": "define-plan", "title": "Exports written against a receipt",
+      "status": "ready",
+      "code": [{ "path": "packages/orchestration/src/handlers/file-export.ts", "symbol": "file_written" }],
+      "tests": [{ "path": "packages/mcp-server/src/__tests__/write-file-integrity-stdio.test.ts",
+        "title": "reads a write back in pages, checks it, and has its file_written accepted only with the digest of its content",
+        "mentions": "file_written" }]
+    },
+    {
+      "id": "review-dossier", "stage": "define-plan", "title": "Implementation review dossier",
+      "status": "ready", "practice": "pr-review", "page": 38,
+      "code": [{ "path": "packages/mcp-server/src/tools/get-pipeline-state.ts", "symbol": "implementation_review_v1" }],
+      "tests": [{ "path": "packages/mcp-server/src/__tests__/define-boundary-stdio.test.ts",
+        "title": "prepares a review of the operator-approved revisions through the packaged tool",
+        "mentions": "implementation_review_v1" }]
+    },
+    {
+      "id": "verdict-return", "stage": "define-plan", "title": "Delivered verdicts back in the dossier",
+      "status": "next", "practice": "pr-review", "page": 38, "roadmap": "P-1"
+    },
+    {
+      "id": "spec-release", "stage": "paired", "title": "A release that pins the planning surface",
+      "status": "next", "roadmap": "P-2"
+    },
+    {
+      "id": "gated-live-run", "stage": "paired", "title": "A live paired run with a gate and CI",
+      "status": "next", "roadmap": "P-3"
+    }
+  ],
+  "live_runs": [
+    {
+      "id": "clsx-aos-demo#1", "date": "2026-12-06", "spec_commit": "013204a3b796a22d201a041ff421bc0dbaa9f439",
+      "record": { "repository": "cdeust/architect-os", "commit": "35ea1edded67cf077c9b3bbd06fc9ccbfda212b0",
+        "path": "docs/design/journal/162-premiere-boucle-reelle-clsx.md" },
+      "exercised": ["scope-review", "define-handoff", "plan-review"],
+      "not_exercised": "The record states Define clear and Plan clear. It does not say whether a Plan revision ran: a needs_attention verdict is redrafted, so a final clear can follow revisions. It records that D5 ran live in earlier trials on 3 December. No codebase graph ran (a planning run refuses codebase_path), and no review dossier was read (architect-os reviewed the Step itself)."
+    }
+  ]
+}

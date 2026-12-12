@@ -99,6 +99,7 @@ describe("self-check PRD-vs-graph validation (Phase 0)", () => {
     }
   });
 
+  // spec-slice: codebase-grounding (docs/diagrams/spec-slice.json: this test proves the capability)
   it("validation failure is advisory — self-check still completes, no report attached", () => {
     const issued = step({ state: stateAtSelfCheck({ graphPath: "/g/graph" }) });
     const cid =

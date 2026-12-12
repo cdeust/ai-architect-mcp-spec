@@ -91,6 +91,7 @@ async function readBack(server: StdioServer, run_id: string): Promise<{ content:
   return { content, digest: digest!, pages };
 }
 
+// spec-slice: write-receipts (docs/diagrams/spec-slice.json: this test proves the capability)
 it("reads a write back in pages, checks it, and has its file_written accepted only with the digest of its content", async () => {
   const home = mkdtempSync(join(tmpdir(), "prd-gen-write-integrity-"));
   const run_id = "run_write_integrity";
