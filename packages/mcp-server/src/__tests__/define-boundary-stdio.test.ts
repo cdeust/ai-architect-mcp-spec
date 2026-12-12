@@ -127,7 +127,7 @@ it("starts automatic semantic review using the configured host model", async () 
     await server?.close();
     rmSync(home, { recursive: true, force: true });
   }
-}, 120_000);
+});
 
 it.each(SEMANTIC_ISSUE_CASES)("validates host scope review evidence for %s (%s, raw %s) on MCP stdio", async (scenario, failure, raw) => {
   const home = mkdtempSync(join(tmpdir(), "prd-gen-semantic-review-"));
@@ -186,7 +186,7 @@ it.each(SEMANTIC_ISSUE_CASES)("validates host scope review evidence for %s (%s, 
     await server?.close();
     rmSync(home, { recursive: true, force: true });
   }
-}, 120_000);
+});
 
 interface Envelope {
   readonly run_id: string;
@@ -341,7 +341,7 @@ it("drives the configured reviewer from start to a read-only Define handoff", as
     await server.close();
     rmSync(output, { force: true, recursive: true });
   }
-}, 120_000);
+});
 
 function dispatchConfiguredReview(action: ReviewInvocation, reviewed: string[]) {
   expect(action.invocations).toHaveLength(1);
@@ -419,7 +419,7 @@ it.each<{ name: string; pilot: Pilot; finding?: string }>([
     await server?.close();
     rmSync(output, { recursive: true, force: true });
   }
-}, 120_000);
+});
 
 // spec-slice: define-handoff (docs/diagrams/spec-slice.json: this test proves the capability)
 it("reads a validated Define v1 handoff at the gate and after restart", async () => {
@@ -519,7 +519,7 @@ it("reads a validated Define v1 handoff at the gate and after restart", async ()
     await server?.close();
     rmSync(output, { recursive: true, force: true });
   }
-}, 120_000);
+});
 
 it("serves the ticketed Define of the gate after PRD only, across restarts", async () => {
   const output = mkdtempSync(join(tmpdir(), "prd-gen-define-tickets-"));
@@ -596,7 +596,7 @@ it("serves the ticketed Define of the gate after PRD only, across restarts", asy
     await server?.close();
     rmSync(output, { recursive: true, force: true });
   }
-}, 120_000);
+});
 
 async function assertReviewRefusal(
   server: StdioServer, args: Record<string, unknown>, code: string,
@@ -689,7 +689,7 @@ it("prepares a review of the operator-approved revisions through the packaged to
     await server?.close();
     rmSync(output, { recursive: true, force: true });
   }
-}, 120_000);
+});
 
 it("reports quantity and publication contradictions through the MCP validator", async () => {
   const scratch = mkdtempSync(join(tmpdir(), "prd-gen-define-verifier-"));
@@ -716,7 +716,7 @@ it("reports quantity and publication contradictions through the MCP validator", 
     await server?.close();
     rmSync(scratch, { recursive: true, force: true });
   }
-}, 120_000);
+});
 
 it.each([
   "Implement", "Implement anyway (dérogation explicite)", "Override policy (explicit)",
@@ -781,7 +781,7 @@ it.each([
     await server?.close();
     rmSync(home, { recursive: true, force: true });
   }
-}, 120_000);
+});
 
 
 it("reuses sourced decisions across drafts and retry, then rechecks saved decisions on restart", async () => {
@@ -861,7 +861,7 @@ it("reuses sourced decisions across drafts and retry, then rechecks saved decisi
     await server.close();
     rmSync(home, { recursive: true, force: true });
   }
-}, 120_000);
+});
 
 it("does not reissue or acknowledge saved execution after restarting the manifest launcher", async () => {
   const home = mkdtempSync(join(tmpdir(), "prd-gen-legacy-execution-"));
@@ -901,4 +901,4 @@ it("does not reissue or acknowledge saved execution after restarting the manifes
     await server?.close();
     rmSync(home, { recursive: true, force: true });
   }
-}, 120_000);
+});

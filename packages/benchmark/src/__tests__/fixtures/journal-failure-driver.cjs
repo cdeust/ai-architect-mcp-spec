@@ -11,7 +11,8 @@ process.once("disconnect", workerDisconnected);
 if (!process.connected) workerDisconnected();
 
 const child = spawn(process.execPath, [join(__dirname, "journal-failure-child.cjs")], {
-  env: { OUT: process.env.OUT, DRIVER_PID: String(process.pid) },
+  env: { OUT: process.env.OUT, DRIVER_PID: String(process.pid),
+    PROOF_PORT: process.env.PROOF_PORT, PROOF_TAG: process.env.PROOF_TAG },
   detached: true,
   stdio: ["ignore", "inherit", "inherit"],
 });

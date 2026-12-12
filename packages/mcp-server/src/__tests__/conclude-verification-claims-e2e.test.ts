@@ -95,6 +95,20 @@ function buildClaimsMap(
   return map;
 }
 
+/**
+ * The options with their observation hook wrapped, and the writes it started:
+ * writeObservation returns the promise of its log line, so a test awaits the
+ * writes instead of polling the log against a deadline.
+ */
+function awaitingWrites<T extends { onObservation?: (obs: never) => unknown }>(opts: T): { opts: T; written: () => Promise<unknown> } {
+  const writes: unknown[] = [];
+  const flush = opts.onObservation!;
+  return {
+    opts: { ...opts, onObservation: (obs: never) => void writes.push(flush(obs)) },
+    written: () => Promise.all(writes),
+  };
+}
+
 // ─── Test 1: math-grounded claim → oracle_resolved_truth: true ───────────────
 
 describe("conclude_verification claims param — Curie A2.3 MCP-tool-API closure", () => {
@@ -131,13 +145,10 @@ describe("conclude_verification claims param — Curie A2.3 MCP-tool-API closure
     // Verify claims propagated through to ConcludeOptions.
     expect(opts.claims).toBe(claimsMap);
 
-    concludeSection("requirements", [makeVerdict("MATH-H1")], opts);
-
-    // Async flush — void IIFE inside onObservation resolves after oracle call.
-    await vi.waitUntil(
-      () => (appendObservationLog as ReturnType<typeof vi.fn>).mock.calls.length > 0,
-      { timeout: 3000 },
-    );
+    const awaited = awaitingWrites(opts);
+    concludeSection("requirements", [makeVerdict("MATH-H1")], awaited.opts);
+    // The log line follows the oracle's answer: wait for the write itself.
+    await awaited.written();
 
     const calls = (appendObservationLog as ReturnType<typeof vi.fn>).mock.calls;
     expect(calls.length).toBeGreaterThanOrEqual(1);
@@ -183,13 +194,10 @@ describe("conclude_verification claims param — Curie A2.3 MCP-tool-API closure
       claims: claimsMap,
     });
 
-    concludeSection("requirements", [makeVerdict("MATH-H2"), makeVerdict("FR-H2")], opts);
-
-    // Wait for both log entries (two claims, two verdicts).
-    await vi.waitUntil(
-      () => (appendObservationLog as ReturnType<typeof vi.fn>).mock.calls.length >= 2,
-      { timeout: 3000 },
-    );
+    const awaited = awaitingWrites(opts);
+    concludeSection("requirements", [makeVerdict("MATH-H2"), makeVerdict("FR-H2")], awaited.opts);
+    // Both writes (two claims, two verdicts), awaited.
+    await awaited.written();
 
     const calls = (appendObservationLog as ReturnType<typeof vi.fn>).mock.calls;
     const byId = Object.fromEntries(calls.map((c) => [c[0].claim_id as string, c[0]]));

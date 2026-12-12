@@ -14,16 +14,17 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { stopStdioServer } from "./stop-stdio-server.js";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const ENTRY = join(__dirname, "..", "..", "dist", "index.js");
 
-// Above vitest's 5 s default testTimeout: a cold start of dist/index.js loads
-// the orchestration, validation and verification trees, which scales with
-// runner load (see hookTimeout in vitest.config.ts). The inner timer stays
-// below it so the failure names the cause.
+// The guard of the server, a real process that may never answer: the failure names the cause. A case has no
+// wall-clock bound of its own (it had 30 s, above this one, which timed the host): it ends with the answer, the
+// server's exit, or this guard.
+// source: a hang guard of the child, not a measured cost of the case.
 const RESPONSE_TIMEOUT_MS = 20_000;
-const TEST_TIMEOUT_MS = 30_000;
+vi.setConfig({ testTimeout: 0 });
 
 let root: string;
 let child: ChildProcess | undefined;
@@ -33,17 +34,9 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  // Kill before deleting root: the server may hold evidence.db open in it.
-  // kill() only sends the signal; wait for the exit, or Windows still holds
-  // the file locked and the delete fails with EBUSY (#126).
   const running = child;
   child = undefined;
-  if (running && running.exitCode === null && running.signalCode === null) {
-    const exited = new Promise<void>((resolve) => running.once("exit", () => resolve()));
-    running.kill();
-    await exited;
-  }
-  rmSync(root, { recursive: true, force: true });
+  await stopStdioServer(running, () => rmSync(root, { recursive: true, force: true }));
 });
 
 function callCheckHealth(env: NodeJS.ProcessEnv): Promise<Record<string, unknown>> {
@@ -55,7 +48,9 @@ function callCheckHealth(env: NodeJS.ProcessEnv): Promise<Record<string, unknown
     const timer = setTimeout(() => {
       reject(new Error(`no check_health response within ${RESPONSE_TIMEOUT_MS} ms: ${stderr}`));
     }, RESPONSE_TIMEOUT_MS);
-    server.on("error", reject);
+    const fail = (error: Error) => { clearTimeout(timer); reject(error); };
+    server.on("error", fail);
+    server.stdin!.on("error", fail);
     server.on("exit", (code) => {
       clearTimeout(timer);
       reject(new Error(`server exited (code ${code}) before answering: ${stderr}`));
@@ -109,7 +104,7 @@ describe("check_health over stdio", () => {
     expect(health.degraded).toEqual(
       expect.arrayContaining(["configAvailable", "skillAvailable"]),
     );
-  }, TEST_TIMEOUT_MS);
+  });
 
   it("reports config and SKILL.md available when the plugin root has both", async () => {
     const skillDir = join(root, "packages", "skill");
@@ -126,5 +121,5 @@ describe("check_health over stdio", () => {
     expect(health.degraded).not.toContain("skillAvailable");
     // evidenceDbHealthy depends on better-sqlite3 on this machine; status follows it.
     expect(health.status).toBe(health.evidenceDbHealthy ? "ok" : "degraded");
-  }, TEST_TIMEOUT_MS);
+  });
 });

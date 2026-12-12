@@ -64,4 +64,4 @@ it("hands off every fixture requirement when the first one mentions an HTML tag"
     await server?.close();
     rmSync(home, { recursive: true, force: true });
   }
-}, 120_000); // source: define-boundary-stdio.test.ts full fixture timeout
+});

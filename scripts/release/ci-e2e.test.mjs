@@ -47,11 +47,15 @@ if (JSON.stringify(call) === process.env.CI_E2E_FAIL) process.exit(42);
   return { root, log };
 }
 
+// source: a hang guard of one run of the command, not a cost: a run took about 0.5 s under the delivery gate.
+const COMMAND_TIMEOUT_MS = 30_000;
+
 function execute({ root, log }, fail = null) {
   writeFileSync(log, "");
   const result = spawnSync("/bin/bash", ["-eo", "pipefail", "-c", COMMAND], {
     cwd: ROOT,
     encoding: "utf8",
+    timeout: COMMAND_TIMEOUT_MS,
     env: {
       ...process.env,
       PATH: `${root}:${process.env.PATH}`,
@@ -81,15 +85,11 @@ test.skipIf(!posix)("E2E builds once and tests manifest, portable runtime and st
   expect(calls).toEqual(REQUIRED);
 });
 
-// Above vitest's 5000ms default: the test runs the E2E command once per
-// required step, each run a bash and its stand-ins. Under the delivery gate
-// (in its sandbox, with coverage) it took 3425ms, 3596ms, then more than
-// 5000ms on a loaded machine: a timeout, not a failure of the command. 30s
-// follows frozen-baseline-provenance.test.mjs.
-// source: three runs of `pnpm gate` on 2026-11-18 (the third timed out).
-const EVERY_FAILURE_TIMEOUT_MS = 30_000;
-
-test.skipIf(!posix)("each failed E2E prerequisite or acceptance check stops all later commands", { timeout: EVERY_FAILURE_TIMEOUT_MS }, () => {
+// The case runs the E2E command once per required step, each run a bash and its stand-ins, each bounded by
+// COMMAND_TIMEOUT_MS; the case has no wall-clock bound of its own. It had 30 s, set after a run over vitest's 5 s
+// default on a loaded machine (3425 ms, 3596 ms, then over 5000 ms under the delivery gate, 2026-11-18): a bound
+// that timed the host.
+test.skipIf(!posix)("each failed E2E prerequisite or acceptance check stops all later commands", { timeout: 0 }, () => {
   const files = fixture();
   for (const [index, failure] of REQUIRED.entries()) {
     const { result, calls } = execute(files, failure);

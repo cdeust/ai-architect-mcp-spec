@@ -19,7 +19,7 @@ the architecture diagram.
 
 ## Dev setup
 
-**Prerequisites:** Node.js 20.19 or later in 20.x, or 22.x (`markdown-it` 15 depends on `entities` 8, which requires Node 20.19.0), pnpm v10+ (`corepack enable && corepack prepare pnpm@10`).
+**Prerequisites:** Node.js 26.11.1, the version every CI job pins (`actions/setup-node`, held by `scripts/tests/test_ci_node_pinned.py`), and pnpm v10+ (`corepack enable && corepack prepare pnpm@10`). The suite is the toolchain's: the counted complexity tests (`regexp-steps.ts`) read the regular-expression steps V8 traces, which a release build of Node 26 prints and one of Node 24 does not; on another Node they fail by name (`regexp step counter unavailable on node <version>`), never silently. What the server needs to run is another matter: `engines` says Node 20.19 or later (`markdown-it` 15 depends on `entities` 8, which requires Node 20.19.0), and the bundle targets node20; no CI job runs it on a Node below 26.
 
 ```bash
 git clone https://github.com/cdeust/ai-architect-mcp-spec.git

@@ -40,8 +40,21 @@ type ToolResult = { content: Array<{ type: string; text: string }>; isError?: bo
 type Envelope = { run_id: string; action: unknown };
 
 async function call(name: string, args: Record<string, unknown>): Promise<ToolResult> {
-  return (await client.callTool({ name, arguments: args })) as ToolResult;
+  try {
+    return (await client.callTool({ name, arguments: args })) as ToolResult;
+  } catch (error) {
+    throw new Error(`${name} did not answer: ${(error as Error).message}`, { cause: error });
+  }
 }
+
+// A case here drives a planning run over an in-memory transport, in this process. Two bounds already hold it: each
+// call is bounded by the SDK client's request timeout (DEFAULT_REQUEST_TIMEOUT_MSEC, 60 s,
+// @modelcontextprotocol/sdk dist/esm/shared/protocol.d.ts), named here with the tool that never answered, and a
+// drive is bounded by its count of turns (300). The 120 s each case also carried repeated them over the host's
+// clock, so the cases have no wall-clock bound of their own. Measured on 2026-12-10, three runs each, two
+// workers: a drive takes at most 0.19 s alone and 0.52 s with four CPU burners.
+vi.setConfig({ testTimeout: 0 });
+
 
 const body = (result: ToolResult) => JSON.parse(result.content[0]!.text) as Record<string, unknown>;
 
@@ -104,7 +117,7 @@ describe("a planning run whose review refuses a criterion (the shape of the real
     expect(action.description).toContain(REASON);
     expect(action.options?.map(({ label }) => label)).toEqual(["Repair from the review", "Stop"]);
     expect(action.multi_select).toBe(false);
-  }, 120_000);
+  });
 
   it("serves no Define while the finding is open, and ends as the real runs did when the operator stops", async () => {
     const { run_id, action } = await driveUntil(refusingHost(), (pending) => pending.kind === "ask_user" &&
@@ -129,5 +142,5 @@ describe("a planning run whose review refuses a criterion (the shape of the real
     const refused = await call("get_pipeline_state", { run_id, format: "define_handoff_v1" });
     expect(refused.isError).toBe(true);
     expect(body(refused)).toHaveProperty("error.code", "define_not_ready");
-  }, 120_000);
+  });
 });

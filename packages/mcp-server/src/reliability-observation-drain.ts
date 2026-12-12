@@ -28,7 +28,7 @@ export function drainReliabilityObservations(
 ): PipelineState {
   if (repo !== null) {
     for (const queued of state.reliability_observations) {
-      writeObservation(
+      void writeObservation(
         repo,
         {
           claim_id: queued.claim_id,

@@ -110,6 +110,15 @@ function makeCodeClaim(claim_id: string): Claim {
  * Precondition: appendObservationLog is vi.mock()'ed above.
  * Postcondition: each call to onObservation invokes appendObservationLog once.
  */
+/**
+ * The writes the hook below started, awaited by each case instead of polling
+ * the log against a deadline; emptied before each case.
+ */
+let writes: Promise<void>[] = [];
+beforeEach(() => {
+  writes = [];
+});
+
 async function makeConcludeOptsWithOracle(
   claimsMap: ReadonlyMap<string, Claim>,
 ): Promise<ConcludeOptions> {
@@ -130,7 +139,7 @@ async function makeConcludeOptsWithOracle(
     // Postcondition: appendObservationLog is called once with oracle_resolved_truth
     //   populated iff external_grounding was present and oracle resolved.
     // Invariant: errors in oracle resolution never abort the pipeline.
-    void (async () => {
+    writes.push((async () => {
       let oracle_resolved_truth: boolean | undefined;
       let oracle_evidence: string | undefined;
 
@@ -169,7 +178,7 @@ async function makeConcludeOptsWithOracle(
         },
         JUDGE_OBSERVATION_LOG_PATH,
       );
-    })();
+    })());
   };
 
   return {
@@ -202,10 +211,8 @@ describe("F1.D Test 1: grounded claim resolves via mathOracle", () => {
 
     concludeSection("requirements", [makeVerdict("MATH-001")], opts);
 
-    // Async flush — let the void IIFE complete.
-    await vi.waitUntil(() => (appendObservationLog as ReturnType<typeof vi.fn>).mock.calls.length > 0, {
-      timeout: 2000,
-    });
+    // The writes the hook started, awaited.
+    await Promise.all(writes);
 
     const calls = (appendObservationLog as ReturnType<typeof vi.fn>).mock.calls;
     expect(calls).toHaveLength(1);
@@ -240,9 +247,8 @@ describe("F1.D Test 2: ungrounded claim preserves consensus-majority path", () =
 
     concludeSection("requirements", [makeVerdict("FR-001")], opts);
 
-    await vi.waitUntil(() => (appendObservationLog as ReturnType<typeof vi.fn>).mock.calls.length > 0, {
-      timeout: 2000,
-    });
+    // The writes the hook started, awaited.
+    await Promise.all(writes);
 
     const calls = (appendObservationLog as ReturnType<typeof vi.fn>).mock.calls;
     expect(calls).toHaveLength(1);
@@ -275,7 +281,7 @@ async function makeConcludeOptsWithUnavailableCodeOracle(
   }
 
   const onObservation: NonNullable<ConcludeOptions["onObservation"]> = (obs) => {
-    void (async () => {
+    writes.push((async () => {
       let oracle_resolved_truth: boolean | undefined;
 
       if (obs.external_grounding !== undefined) {
@@ -302,7 +308,7 @@ async function makeConcludeOptsWithUnavailableCodeOracle(
         },
         JUDGE_OBSERVATION_LOG_PATH,
       );
-    })();
+    })());
   };
 
   return {
@@ -335,9 +341,8 @@ describe("F1.D Test 3: code oracle unavailable → warn fires, no oracle_resolve
 
     concludeSection("requirements", [makeVerdict("CODE-001")], opts);
 
-    await vi.waitUntil(() => (appendObservationLog as ReturnType<typeof vi.fn>).mock.calls.length > 0, {
-      timeout: 2000,
-    });
+    // The writes the hook started, awaited.
+    await Promise.all(writes);
 
     const calls = (appendObservationLog as ReturnType<typeof vi.fn>).mock.calls;
     expect(calls).toHaveLength(1);

@@ -36,9 +36,10 @@ export const MIN_INTERVAL_MS = { mistral: 30_000, gemini: 0, custom: 0 };
 /**
  * @param {number} attempt 1-based retry attempt number
  * @param {string|undefined} retryAfterHeader raw Retry-After header value
+ * @param {() => number} [now] the clock an HTTP-date is measured against, in ms since the epoch; the host's by default
  * @returns {number} delay in milliseconds, >= 0
  */
-export function computeBackoffDelayMs(attempt, retryAfterHeader) {
+export function computeBackoffDelayMs(attempt, retryAfterHeader, now = Date.now) {
   if (retryAfterHeader) {
     const asSeconds = Number(retryAfterHeader);
     if (Number.isFinite(asSeconds) && asSeconds >= 0) {
@@ -48,7 +49,7 @@ export function computeBackoffDelayMs(attempt, retryAfterHeader) {
     // schedule if it isn't a plain integer-seconds value we can parse.
     const asDate = Date.parse(retryAfterHeader);
     if (!Number.isNaN(asDate)) {
-      return Math.max(0, asDate - Date.now());
+      return Math.max(0, asDate - now());
     }
   }
   const exponential = BASE_DELAY_MS * BACKOFF_FACTOR ** Math.max(0, attempt - 1);
