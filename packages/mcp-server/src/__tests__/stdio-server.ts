@@ -87,7 +87,7 @@ export async function startStdioServer(
     throw error;
   }
   let closing: Promise<void> | undefined;
-  const close = () => closing ??= stopStdioServer(child).finally(cleanup);
+  const close = () => closing ??= stopStdioServer(child, cleanup);
   const pending = new Map<number, { resolve: (m: RpcMessage) => void; reject: (e: Error) => void }>();
   let stderr = "";
   let buffer = "";

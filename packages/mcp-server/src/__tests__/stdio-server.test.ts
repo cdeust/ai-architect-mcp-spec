@@ -9,6 +9,12 @@ import { startStdioServer } from "./stdio-server.js";
 // bounds a broken cleanup implementation during a regression.
 const guard = 'setTimeout(() => process.exit(23), 4000);';
 
+it("cleans a scratch before any launch", async () => {
+  const cleanup = vi.fn();
+  await teardown.stopStdioServer(undefined, cleanup);
+  expect(cleanup).toHaveBeenCalledOnce();
+});
+
 it.each([
   ["never spawned", undefined, null, null],
   ["finished normally", 1, 0, null],
@@ -16,7 +22,9 @@ it.each([
 ] as const)("does not signal a server that %s", async (_label, pid, exitCode, signalCode) => {
   const child = Object.assign(new ChildProcess(), { pid, exitCode, signalCode });
   const kill = vi.spyOn(child, "kill").mockImplementation(() => { throw new Error("not live"); });
-  await teardown.stopStdioServer(child);
+  const cleanup = vi.fn();
+  await teardown.stopStdioServer(child, cleanup);
+  expect(cleanup).toHaveBeenCalledOnce();
   expect(kill).not.toHaveBeenCalled();
 });
 
@@ -27,15 +35,77 @@ it("subscribes before signalling, even for an immediately exiting child", async 
     child.emit("exit", 0, null);
     return true;
   });
-  await teardown.stopStdioServer(child);
+  const cleanup = vi.fn();
+  const closing = teardown.stopStdioServer(child, cleanup);
+  // Scheduling is synchronous: detect an absent request before awaiting it.
   expect(kill).toHaveBeenCalledExactlyOnceWith("SIGTERM");
+  await closing;
+  expect(cleanup).toHaveBeenCalledOnce();
+});
+
+it.each(["rejected", "thrown", "error event", "delivered"])(
+  "does not infer exit or remove scratch when both signals are %s without an exit",
+  async mode => {
+    const child = Object.assign(new ChildProcess(), { pid: 1 });
+    const fault = new Error("fixture signal fault");
+    const cleanup = vi.fn();
+    const kill = vi.spyOn(child, "kill").mockImplementation(() => {
+      if (mode === "thrown") throw fault;
+      if (mode === "error event") child.emit("error", fault);
+      return mode !== "rejected";
+    });
+    vi.useFakeTimers();
+    try {
+      const closing = teardown.stopStdioServer(child, cleanup);
+      const evidence = new Error("stdio server did not stop after SIGTERM within 2000 ms");
+      const errors = mode === "delivered" ? [evidence] : mode === "rejected"
+        ? [new Error("stdio server: SIGTERM not sent"), evidence, new Error("stdio server: SIGKILL not sent")]
+        : [fault, evidence, fault];
+      const failed = expect(closing).rejects.toMatchObject({
+        message: "stdio server exit unconfirmed after SIGKILL; scratch retained",
+        errors,
+      });
+      await vi.advanceTimersByTimeAsync(1_999);
+      expect(kill.mock.calls).toEqual([["SIGTERM"]]);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(kill.mock.calls).toEqual([["SIGTERM"], ["SIGKILL"]]);
+      await vi.advanceTimersByTimeAsync(1_999);
+      expect(child.listenerCount("exit")).toBe(1);
+      await vi.advanceTimersByTimeAsync(1);
+      expect(child.listenerCount("exit")).toBe(0);
+      expect(child.listenerCount("error")).toBe(0);
+      expect(cleanup).not.toHaveBeenCalled();
+      expect(vi.getTimerCount()).toBe(0);
+      await failed;
+    } finally { vi.useRealTimers(); }
+  },
+);
+
+it("preserves a signal error until exit and reports the cleanup error alongside it", async () => {
+  const child = Object.assign(new ChildProcess(), { pid: 1 });
+  const fault = new Error("owned signal failed");
+  const cleanupFault = new Error("owned scratch failed");
+  const cleanup = vi.fn(() => { throw cleanupFault; });
+  vi.spyOn(child, "kill").mockReturnValue(true);
+  const closing = teardown.stopStdioServer(child, cleanup);
+  expect(child.listenerCount("exit")).toBe(1);
+  const failed = expect(closing).rejects.toMatchObject({
+    message: "stdio server teardown failed",
+    errors: [fault, cleanupFault],
+  });
+  child.emit("error", fault);
+  await Promise.resolve();
+  expect(cleanup).not.toHaveBeenCalled();
+  child.emit("exit", 0, null);
+  await failed;
+  expect(cleanup).toHaveBeenCalledOnce();
 });
 
 it("retains both errors when initialization and teardown both fail", async () => {
   const stop = teardown.stopStdioServer;
   const fault = new Error("fixture teardown failed");
-  const cleanup = vi.spyOn(teardown, "stopStdioServer").mockImplementationOnce(async child => {
-    await stop(child);
+  const cleanup = vi.spyOn(teardown, "stopStdioServer").mockImplementationOnce(async (child, remove) => {
+    await stop(child, remove);
     throw fault;
   });
   try {
@@ -87,7 +157,10 @@ it("joins before cleanup and never reports a forced stop as graceful", async () 
     // ignores it; advance only the test parent's guard, not the child.
     if (process.platform === "win32") await closing;
     else {
-      const failed = expect(closing).rejects.toThrow("did not stop after SIGTERM within 2000 ms");
+      const failed = expect(closing).rejects.toMatchObject({
+        message: "stdio server teardown failed",
+        errors: [new Error("stdio server did not stop after SIGTERM within 2000 ms")],
+      });
       vi.advanceTimersByTime(2_000);
       await failed;
     }

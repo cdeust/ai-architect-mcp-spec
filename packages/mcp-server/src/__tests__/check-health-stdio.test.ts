@@ -36,8 +36,7 @@ beforeEach(() => {
 afterEach(async () => {
   const running = child;
   child = undefined;
-  try { if (running) await stopStdioServer(running); }
-  finally { rmSync(root, { recursive: true, force: true }); }
+  await stopStdioServer(running, () => rmSync(root, { recursive: true, force: true }));
 });
 
 function callCheckHealth(env: NodeJS.ProcessEnv): Promise<Record<string, unknown>> {

@@ -35,7 +35,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 ### Fixed
 
 - The benchmark stand-ins now watch their own release file, not its parent directory (the macOS gate profile reported `EMFILE` before the ready signal). They subscribe before reading its state. A release before startup, a release seen by either holder and a watchdog expiry all leave evidence distinct from cancellation. Tests: `held-group.test.ts`, `real-run-interrupt.test.ts`, `real-run-compiled.test.ts`.
-- Stdio tests join their server even if startup fails, before removing its database. If the server ignores termination, forced cleanup after the SDK's two-second grace period fails the test. Tests: `stdio-server.test.ts`, `check-health-stdio.test.ts`.
+- Stdio tests join their server even if startup fails, before removing its database. If the server ignores termination, escalation after the SDK's two-second grace period fails the test. Without proof of exit after either signal, the test fails within two bounded waits and retains the scratch directory. Tests: `stdio-server.test.ts`, `check-health-stdio.test.ts`.
 - Alongside the small regexp cases, `claim-line-work.test.ts` counts the text split and sliced and the characters read via `charCodeAt` on 2,000 to 16,000 declarations. These are bounds on those operations, not a measure of all JavaScript work.
 - Validation order for #457: the receipt workflow comes from `main`, not the proposed branch. Its Node 24 run failed the step-counter check. The receipt jobs need the pin on the default branch before that check can be confirmed there. The dependency audit added by #459 also needs the same pin before its first Node command.
 
