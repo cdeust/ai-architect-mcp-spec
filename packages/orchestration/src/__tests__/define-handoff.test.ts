@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { expect, it } from "vitest";
 import { initialPostSpecs, newPipelineState, readDefineHandoff, step, type NextAction, type PipelineState } from "../index.js";
 
@@ -5,7 +6,8 @@ import { reviewSemanticCoverage } from "../semantic-review.js";
 import { buildVerificationReportFile, VERIFICATION_REPORT_FILENAME } from "../handlers/verification-report.js";
 import { REMEMBER_CORRELATION_ID } from "../handlers/finalize.js";
 import { evaluateRunPolicy, refreshDefineOutcome } from "../handlers/verification-policy.js";
-import { defineRefusalReasons } from "../define-handoff.js";
+import { defineRefusalReasons, withPassedDefine } from "../define-handoff.js";
+import { PipelineStateSchema } from "../types/state/core-state.js";
 
 const run_id = "run_define_v1";
 const pending: NextAction = {
@@ -40,6 +42,36 @@ function ready(): PipelineState {
     },
   };
 }
+
+// Exercise the source that owns the checkpoint. An MCP consumer may legitimately load the built package.
+it("round-trips the exact accepted revision privately and retains the historical shape without one", () => {
+  const input = ready();
+  const hash = (bytes: string) => createHash("sha256").update(bytes).digest("hex");
+  const accepted_intent_v1 = {
+    source_sha256: hash("<!-- requested correction -->\r\n" + input.feature_description),
+    feature_sha256: hash(input.feature_description),
+  };
+  const planning_request = {
+    step: "delivery", verdict_cap: 20,
+    drafter: { provider: "anthropic", model: "claude-sonnet-5-5" },
+    reviewer: { provider: "anthropic", model: "claude-opus-5-5" },
+  } as const;
+  const legacy = withPassedDefine({ ...input, planning_request });
+  expect(legacy.passed_define).toBeDefined();
+  expect(legacy.passed_define).not.toHaveProperty("accepted_intent_v1");
+
+  const state = withPassedDefine({ ...input, planning_request: { ...planning_request, accepted_intent_v1 } });
+  expect(state.passed_define).toStrictEqual({ ...legacy.passed_define, accepted_intent_v1 });
+  const restored = PipelineStateSchema.parse(JSON.parse(JSON.stringify(state)));
+  expect(restored.passed_define).toStrictEqual(state.passed_define);
+  expect(readDefineHandoff(restored, null)).toStrictEqual(legacy.passed_define);
+  expect(readDefineHandoff({ ...restored, planning_request }, null)).toHaveProperty("error.code", "define_not_ready");
+
+  const revised = PipelineStateSchema.safeParse({ ...restored, feature_description: input.feature_description + "." });
+  expect(revised.error?.issues.map((issue) => issue.message)).toEqual([
+    "PipelineState: feature_description differs from the accepted intent.",
+  ]);
+});
 
 it("projects without mutating the saved checkpoint or granting execution controls", () => {
   const state = ready();
