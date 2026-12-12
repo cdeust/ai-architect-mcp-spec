@@ -7,7 +7,7 @@
  */
 import { spawnSync } from "node:child_process";
 import { closeSync, constants, createReadStream, openSync } from "node:fs";
-import { access, writeFile } from "node:fs/promises";
+import { access, appendFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { finished } from "node:stream/promises";
 import { fileURLToPath } from "node:url";
@@ -111,6 +111,8 @@ export async function heldGroup(out: string) {
   makeFifo(alive);
   const fixture = fileURLToPath(new URL("./fixtures/held-group.cjs", import.meta.url));
   await writeFile(join(out, "claude"), '#!/bin/sh\nexec "$NODE" "$FIXTURE"\n', { mode: 0o700 });
+  // The host owns the latch. A release remains observable even by a late holder.
+  await writeFile(release, "");
   const group = allWritersClosed(alive);
   return {
     marker,
@@ -121,7 +123,7 @@ export async function heldGroup(out: string) {
       catch (error) { if ((error as NodeJS.ErrnoException).code === "ENOENT") return; throw error; }
       throw new Error("A stand-in survived cancellation and took the fixture release or guard");
     },
-    unblock: () => writeFile(release, ""),
+    unblock: () => appendFile(release, "1"),
     close: group.release,
   };
 }

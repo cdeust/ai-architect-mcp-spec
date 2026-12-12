@@ -5,11 +5,12 @@
  *
  * Needs `pnpm build` first, as every CI command runs it before the tests.
  */
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { mkdtempSync, rmSync } from "node:fs";
 import { vi } from "vitest";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { stopStdioServer } from "./stop-stdio-server.js";
 
 const ENTRY = join(__dirname, "..", "..", "dist", "index.js");
 
@@ -21,8 +22,8 @@ const RESPONSE_TIMEOUT_MS = 30_000;
 
 // A test of the built server waits for its answers, each bounded by RESPONSE_TIMEOUT_MS, the guard of a real
 // process that may never answer (it names the method), and for its exit, which fails every pending request at
-// once. So a test, and the hook that starts the server, have no wall-clock bound of their own: a bound over the
-// whole test timed the host (the files that import this one each repeated a 120 s constant for it).
+// once. Teardown has a separate bound in stopStdioServer, even when initialization failed.
+// A bound over the whole test timed the host rather than the individual operations.
 vi.setConfig({ testTimeout: 0, hookTimeout: 0 });
 
 export interface ToolResponse {
@@ -69,15 +70,24 @@ export async function startStdioServer(
 ): Promise<StdioServer> {
   const scratch = mkdtempSync(join(tmpdir(), "prd-gen-stdio-"));
   const evidenceDbPath = join(scratch, "evidence.db");
-  prepare?.(evidenceDbPath);
   const env: NodeJS.ProcessEnv = { ...process.env, PRD_GEN_EVIDENCE_DB: evidenceDbPath };
   for (const name of options.unset ?? []) delete env[name];
   Object.assign(env, options.env ?? {});
-  const child = spawn(process.execPath, [options.entry ?? ENTRY, ...options.args ?? []], {
-    env,
-    cwd: options.cwd,
-    stdio: ["pipe", "pipe", "pipe"],
-  });
+  const cleanup = () => rmSync(scratch, { recursive: true, force: true });
+  let child: ChildProcessWithoutNullStreams;
+  try {
+    prepare?.(evidenceDbPath);
+    child = spawn(process.execPath, [options.entry ?? ENTRY, ...options.args ?? []], {
+      env,
+      cwd: options.cwd,
+      stdio: ["pipe", "pipe", "pipe"],
+    });
+  } catch (error) {
+    cleanup();
+    throw error;
+  }
+  let closing: Promise<void> | undefined;
+  const close = () => closing ??= stopStdioServer(child).finally(cleanup);
   const pending = new Map<number, { resolve: (m: RpcMessage) => void; reject: (e: Error) => void }>();
   let stderr = "";
   let buffer = "";
@@ -88,6 +98,7 @@ export async function startStdioServer(
     pending.clear();
   };
   child.on("error", failAll);
+  child.stdin.on("error", failAll);
   child.on("exit", (code) => failAll(new Error(`server exited (code ${code}): ${stderr}`)));
   // setEncoding decodes across chunk boundaries: a multi-byte character cut
   // by a pipe read (the em dash of a story line, say) would otherwise come
@@ -143,12 +154,19 @@ export async function startStdioServer(
     return message.result;
   };
 
-  await resultOf("initialize", {
-    protocolVersion: "2025-06-18",
-    capabilities: {},
-    clientInfo: { name: "stdio-server-test", version: "0" },
-  });
-  send({ jsonrpc: "2.0", method: "notifications/initialized" });
+  try {
+    await resultOf("initialize", {
+      protocolVersion: "2025-06-18",
+      capabilities: {},
+      clientInfo: { name: "stdio-server-test", version: "0" },
+    });
+    send({ jsonrpc: "2.0", method: "notifications/initialized" });
+  } catch (error) {
+    // No caller owns the server until initialization succeeds.
+    try { await close(); }
+    catch (stop) { throw new AggregateError([error, stop], "stdio initialization and teardown failed"); }
+    throw error;
+  }
 
   return {
     requestResult: resultOf,
@@ -163,15 +181,6 @@ export async function startStdioServer(
       };
       return { text: result.content.map((part) => part.text ?? "").join(""), isError: result.isError === true };
     },
-    async close() {
-      // kill() only sends the signal; wait for the exit, or Windows still
-      // holds evidence.db locked and the delete fails with EBUSY (#126).
-      if (child.exitCode === null && child.signalCode === null) {
-        const exited = new Promise<void>((resolve) => child.once("exit", () => resolve()));
-        child.kill();
-        await exited;
-      }
-      rmSync(scratch, { recursive: true, force: true });
-    },
+    close,
   };
 }

@@ -14,6 +14,7 @@ import { spawn, type ChildProcess } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { stopStdioServer } from "./stop-stdio-server.js";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const ENTRY = join(__dirname, "..", "..", "dist", "index.js");
@@ -33,17 +34,10 @@ beforeEach(() => {
 });
 
 afterEach(async () => {
-  // Kill before deleting root: the server may hold evidence.db open in it.
-  // kill() only sends the signal; wait for the exit, or Windows still holds
-  // the file locked and the delete fails with EBUSY (#126).
   const running = child;
   child = undefined;
-  if (running && running.exitCode === null && running.signalCode === null) {
-    const exited = new Promise<void>((resolve) => running.once("exit", () => resolve()));
-    running.kill();
-    await exited;
-  }
-  rmSync(root, { recursive: true, force: true });
+  try { if (running) await stopStdioServer(running); }
+  finally { rmSync(root, { recursive: true, force: true }); }
 });
 
 function callCheckHealth(env: NodeJS.ProcessEnv): Promise<Record<string, unknown>> {
@@ -55,7 +49,9 @@ function callCheckHealth(env: NodeJS.ProcessEnv): Promise<Record<string, unknown
     const timer = setTimeout(() => {
       reject(new Error(`no check_health response within ${RESPONSE_TIMEOUT_MS} ms: ${stderr}`));
     }, RESPONSE_TIMEOUT_MS);
-    server.on("error", reject);
+    const fail = (error: Error) => { clearTimeout(timer); reject(error); };
+    server.on("error", fail);
+    server.stdin!.on("error", fail);
     server.on("exit", (code) => {
       clearTimeout(timer);
       reject(new Error(`server exited (code ${code}) before answering: ${stderr}`));
