@@ -77,7 +77,7 @@
     {
       "id": "intent-artifact", "stage": "analyse", "title": "An intent file the originator corrects",
       "status": "gap", "practice": "capture-intent", "page": 12,
-      "gap": "The clarified request lives in the run state and in 01-prd.md. Spec writes no intent.md for the originator to correct and commit before design (p. 12, steps 3 to 5).",
+      "gap": "A planning host can attest an accepted revision. Spec verifies the feature bytes, not who accepted them. No shared intent.md is committed before design (p. 12, steps 3 to 5).",
       "absent": [{ "path": "packages/orchestration/src/handlers/file-export.ts", "symbol": "intent.md" }]
     },
     {

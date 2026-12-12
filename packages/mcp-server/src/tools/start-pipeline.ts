@@ -1,6 +1,6 @@
 import type { McpServer, RegisteredTool, ToolCallback } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { newPipelineState, step, PlanStepNameSchema, PlanningRequestSchema, type NextAction } from "@prd-gen/orchestration";
+import { AcceptedIntentV1Schema, contentSha256, newPipelineState, step, PlanStepNameSchema, PlanningRequestSchema, type NextAction } from "@prd-gen/orchestration";
 import { PRDContextSchema, RequestSizeSchema, REQUEST_SIZE_CONFIGS, REQUEST_SIZE_DEFAULT } from "@prd-gen/core";
 import { drainEvidenceQueues } from "../evidence-drain.js";
 import { withRetryPolicy } from "../retry-policy-wiring.js";
@@ -28,6 +28,8 @@ function describeRequestSizes(): string {
 }
 
 const startPipelineInput = () => ({
+  accepted_intent_v1: AcceptedIntentV1Schema.optional()
+    .describe("For plan_step only: host attestation of the accepted source revision and exact UTF-8 feature_description. No raw draft or path."),
   feature_description: z
     .string()
     .describe("What the PRD is about — passed to all prompts"),
@@ -62,7 +64,7 @@ const startPipelineInput = () => ({
 const handleStartPipeline: ToolCallback<ReturnType<typeof startPipelineInput>> =
   async ({
     feature_description, codebase_path, skip_preflight, prd_context, request_size, semantic_review,
-    plan_step, cortex_enabled,
+    plan_step, cortex_enabled, accepted_intent_v1,
   }) => {
     // Global run semaphore (bounded-I/O Phase 3). Admit a new run only while
     // fewer than MAX_CONCURRENT_RUNS are in flight. At cap we REJECT with a
@@ -99,6 +101,9 @@ const handleStartPipeline: ToolCallback<ReturnType<typeof startPipelineInput>> =
 
     // A planning run talks to its host alone (runner.ts): no codebase, no Cortex.
     const planningRun = plan_step !== undefined;
+    if (accepted_intent_v1 && (!planningRun || accepted_intent_v1.feature_sha256 !== contentSha256(feature_description))) {
+      return planRefusal("plan_intent_mismatch");
+    }
     if (cortex_enabled === planningRun) return planRefusal("cortex_mode_unsupported");
     if (planningRun && codebase_path !== undefined) return planRefusal("plan_external_codebase_unsupported");
     const planning = planningRun ? configuredPlanRoutes(plan_step) : undefined;
@@ -115,7 +120,7 @@ const handleStartPipeline: ToolCallback<ReturnType<typeof startPipelineInput>> =
       request_size: request_size ?? REQUEST_SIZE_DEFAULT,
       semantic_review: semantic_review || Boolean(reviewModel),
       semantic_review_model: reviewModel,
-      planning_request: planning,
+      planning_request: accepted_intent_v1 ? { ...planning!, accepted_intent_v1 } : planning,
     });
 
     const initialWithPolicy = withRetryPolicy(initial);

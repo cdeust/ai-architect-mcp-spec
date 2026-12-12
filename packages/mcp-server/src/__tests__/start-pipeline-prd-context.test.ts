@@ -88,6 +88,7 @@ describe("start_pipeline: the kind and the size a host declares, over MCP (#119)
     };
     expect(tool?.description).toMatch(/Initialize a new PRD pipeline run/);
     expect(Object.keys(schema.properties).sort()).toEqual([
+      "accepted_intent_v1",
       "codebase_path",
       "cortex_enabled",
       "feature_description",

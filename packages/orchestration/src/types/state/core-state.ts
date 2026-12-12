@@ -11,6 +11,7 @@ import { ASK_USER_MAX_OPTIONS, ASK_USER_MIN_OPTIONS, DoneOutcomeSchema, Sha256He
 import { PipelineStepSchema } from "./pipeline-step.js";
 import { SectionStatusSchema } from "./section-status.js";
 import { SemanticReviewStateFields, VerificationPlanSnapshotSchema } from "./verification-plan.js";
+import { contentSha256 } from "../../write-integrity.js";
 import { PlanningStateFields } from "../plan-review.js";
 import { DefineRevisionStateFields } from "./define-revision.js";
 import {
@@ -482,5 +483,9 @@ export const PipelineStateSchema = z.object({
       "PipelineState: errors[] and error_kinds[] must have the same length (lockstep invariant — use appendError() to append, never spread directly).",
     path: ["error_kinds"],
   })
+  .refine(({ planning_request, feature_description }) => {
+    const accepted = planning_request?.accepted_intent_v1;
+    return !accepted || accepted.feature_sha256 === contentSha256(feature_description);
+  }, { message: "PipelineState: feature_description differs from the accepted intent." })
   .refine(passedDefineInRun, { message: PASSED_DEFINE_FOREIGN, path: ["passed_define"] });
 export type PipelineState = z.infer<typeof PipelineStateSchema>;

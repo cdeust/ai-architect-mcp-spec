@@ -39,6 +39,8 @@ export type PlanRevisionError = z.infer<typeof RevisionError>;
 export type PlanError = z.infer<typeof PlanError>;
 
 const Digest = z.string().regex(/^[a-f0-9]{64}$/);
+/** Host-declared intent acceptance. Spec verifies the feature bytes, not the identity of the human. */
+export const AcceptedIntentV1Schema = z.strictObject({ source_sha256: Digest, feature_sha256: Digest });
 const Provider = z.enum(["anthropic", "openai", "google"]);
 /** One model route: the provider that serves it and the model name it answers under. */
 export const PlanModelSchema = z.strictObject({
@@ -217,6 +219,7 @@ export const ModelPlanProposalSchema = PlanProposalSchema.refine(fitsPlanReply);
  * session, and the session is observed on each receipt (sharesSession).
  */
 export const PlanningRequestSchema = z.strictObject({
+  accepted_intent_v1: AcceptedIntentV1Schema.optional(),
   step: PlanStepNameSchema,
   drafter: PlanModelSchema,
   reviewer: PlanModelSchema,

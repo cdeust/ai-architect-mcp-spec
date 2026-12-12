@@ -1,3 +1,4 @@
+import { appendError } from "../types/state.js";
 import type { StepHandler } from "../runner.js";
 
 /**
@@ -28,6 +29,13 @@ function looksEpic(text: string): boolean {
 export const handleFeasibilityGate: StepHandler = ({ state, result }) => {
   if (result?.kind === "user_answer" && result.question_id === QUESTION_ID) {
     const focus = result.freeform?.trim() || result.selected[0]?.trim() || state.feature_description;
+    if (state.planning_request?.accepted_intent_v1 && focus !== state.feature_description) {
+      const reason = "Scope changed. Correct the intent and accept the new revision before restarting Define.";
+      return {
+        state: appendError({ ...state, current_step: "complete" }, reason, "structural"),
+        action: { kind: "failed", reason, step: state.current_step },
+      };
+    }
     return {
       state: {
         ...state,

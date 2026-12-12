@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { newPipelineState, step, PlanStepNameSchema, PlanningRequestSchema } from "@prd-gen/orchestration";
+import { AcceptedIntentV1Schema, contentSha256, newPipelineState, step, PlanStepNameSchema, PlanningRequestSchema } from "@prd-gen/orchestration";
 import { PRDContextSchema, RequestSizeSchema, REQUEST_SIZE_CONFIGS, REQUEST_SIZE_DEFAULT } from "@prd-gen/core";
 import { drainEvidenceQueues } from "../evidence-drain.js";
 import { withRetryPolicy } from "../retry-policy-wiring.js";
@@ -26,6 +26,8 @@ function describeRequestSizes() {
     return sentences.join(" ");
 }
 const startPipelineInput = () => ({
+    accepted_intent_v1: AcceptedIntentV1Schema.optional()
+        .describe("For plan_step only: host attestation of the accepted source revision and exact UTF-8 feature_description. No raw draft or path."),
     feature_description: z
         .string()
         .describe("What the PRD is about — passed to all prompts"),
@@ -50,7 +52,7 @@ const startPipelineInput = () => ({
         .optional()
         .describe(`The size of the request, declared by the host: the server never reads a size from feature_description. ${describeRequestSizes()} Declare prd_context with it: the exemption holds for a kind the run knows, and a kind read from the words of feature_description can miss an incident. Omit it for a request of ordinary size.`),
 });
-const handleStartPipeline = async ({ feature_description, codebase_path, skip_preflight, prd_context, request_size, semantic_review, plan_step, cortex_enabled, }) => {
+const handleStartPipeline = async ({ feature_description, codebase_path, skip_preflight, prd_context, request_size, semantic_review, plan_step, cortex_enabled, accepted_intent_v1, }) => {
     // Global run semaphore (bounded-I/O Phase 3). Admit a new run only while
     // fewer than MAX_CONCURRENT_RUNS are in flight. At cap we REJECT with a
     // structured, retryable error rather than hang or grow unbounded — the
@@ -80,6 +82,9 @@ const handleStartPipeline = async ({ feature_description, codebase_path, skip_pr
     }
     // A planning run talks to its host alone (runner.ts): no codebase, no Cortex.
     const planningRun = plan_step !== undefined;
+    if (accepted_intent_v1 && (!planningRun || accepted_intent_v1.feature_sha256 !== contentSha256(feature_description))) {
+        return planRefusal("plan_intent_mismatch");
+    }
     if (cortex_enabled === planningRun)
         return planRefusal("cortex_mode_unsupported");
     if (planningRun && codebase_path !== undefined)
@@ -98,7 +103,7 @@ const handleStartPipeline = async ({ feature_description, codebase_path, skip_pr
         request_size: request_size ?? REQUEST_SIZE_DEFAULT,
         semantic_review: semantic_review || Boolean(reviewModel),
         semantic_review_model: reviewModel,
-        planning_request: planning,
+        planning_request: accepted_intent_v1 ? { ...planning, accepted_intent_v1 } : planning,
     });
     const initialWithPolicy = withRetryPolicy(initial);
     const { state, action, messages } = step({ state: initialWithPolicy });
