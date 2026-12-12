@@ -1,7 +1,7 @@
 // The check that keeps the committed dist and the shipped bundle equal to the
 // build of the source. Each case is a repository where a "build" has just been
 // run on top of a commit, which is the state CI sees after `pnpm build && pnpm bundle`.
-import { afterEach, expect, test } from "vitest";
+import { afterEach, expect, test, vi } from "vitest";
 import { chmodSync, copyFileSync, lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,8 +9,14 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
-// source: 30 s test timeout minus the 5 s margin left to Vitest to report (PR #407, vitest.shared.mts).
+// Each case runs the script as a user does, in child processes (git, node, the build it is given); its own work is
+// those children, and each one is bounded by CHILD_TIMEOUT_MS, so a child that hangs fails its case by name. The case
+// itself has no wall-clock bound: Vitest's default of 5 s, which no configuration declared, timed the host rather
+// than the case (two cases ran over it under a load average of 22 and took 0.3 s alone). The former source of this
+// constant, "30 s test timeout (PR #407, vitest.shared.mts)", named a configuration that never existed here.
+// source: a hang guard, not a cost: one child measured 0.1 to 0.5 s on an idle macOS host (2026-12-10).
 const CHILD_TIMEOUT_MS = 25_000;
+vi.setConfig({ testTimeout: 0 });
 
 const SOURCE = fileURLToPath(new URL("../check-dist-in-sync.mjs", import.meta.url));
 const temporary = [];

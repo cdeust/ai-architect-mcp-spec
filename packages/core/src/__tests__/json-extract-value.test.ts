@@ -1,4 +1,4 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import { extractJsonObject, extractJsonValue } from "../utils/json-extract.js";
 
 describe("extractJsonValue", () => {
@@ -22,11 +22,20 @@ describe("extractJsonValue", () => {
     expect(() => extractJsonValue('[{"a": 1}')).toThrow(/unbalanced JSON array/);
   });
 
+  // Linear, by the two facts that make it so, not by a duration: each candidate it parses starts past the end of the
+  // one before (the slices are disjoint, so every character is parsed at most once), and the first bracket that
+  // never closes ends the search (no rescan from each later opening). This case timed one sample against 2 s.
   it("stays linear on a long reply of unclosed and unparseable brackets", () => {
-    const t0 = performance.now();
-    expect(() => extractJsonValue("{".repeat(200_000))).toThrow(/unbalanced/);
-    expect(() => extractJsonValue("[x]".repeat(100_000))).toThrow();
-    expect(performance.now() - t0).toBeLessThan(2_000);
+    const parse = vi.spyOn(JSON, "parse");
+    try {
+      expect(() => extractJsonValue("[x]".repeat(1_000))).toThrow();
+      expect(parse.mock.calls.map(([text]) => text).join("")).toBe("[x]".repeat(1_000));
+      parse.mockClear();
+      expect(() => extractJsonValue("{".repeat(1_000) + "[1]")).toThrow(/unbalanced JSON object/);
+      expect(parse).not.toHaveBeenCalled();
+    } finally {
+      parse.mockRestore();
+    }
   });
 
   it("leaves extractJsonObject reading the first object past a leading array", () => {

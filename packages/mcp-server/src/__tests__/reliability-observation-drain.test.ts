@@ -76,7 +76,8 @@ describe("drainReliabilityObservations (#121)", () => {
     ]);
 
     const log = await logged();
-    await vi.waitUntil(() => log.mock.calls.length >= 2, { timeout: 3000 });
+    // writeObservation returns the promise of its log line: the writes are awaited, not polled against a deadline.
+    await Promise.all(vi.mocked(writeObservation).mock.results.map((result) => result.value));
     expect(log.mock.calls.map((call) => call[1])).toEqual([OBSERVATION_LOG_PATH, OBSERVATION_LOG_PATH]);
     expect(log.mock.calls.map((call) => call[0])).toEqual([
       expect.objectContaining({ run_id: "drain-run", claim_id: "FR-001", judge_id: FEYNMAN, judge_verdict: false, ground_truth: true }),

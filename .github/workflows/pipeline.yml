@@ -480,6 +480,12 @@ jobs:
           ref: ${{ needs.contract.outputs.tested_sha }}
           persist-credentials: false
 
+      - name: Set up the pinned Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.11.1
+          package-manager-cache: false
+
       - name: Restore Cargo build cache
         id: cargo_cache
         if: hashFiles('Cargo.lock') != ''
@@ -610,6 +616,12 @@ jobs:
           ref: ${{ needs.contract.outputs.tested_sha }}
           persist-credentials: false
 
+      - name: Set up the pinned Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.11.1
+          package-manager-cache: false
+
       - name: Cache Cargo build
         if: hashFiles('Cargo.lock') != ''
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9
@@ -627,12 +639,6 @@ jobs:
         env:
           CI_COMMAND: ${{ needs.contract.outputs.regression }}
         run: bash -eo pipefail -c "$CI_COMMAND"
-
-      - name: Set up Node for the owner mention contract
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 26.11.1
-          package-manager-cache: false
 
       - name: Exercise the owner mention tool catalog
         run: |
@@ -652,6 +658,12 @@ jobs:
         with:
           ref: ${{ needs.contract.outputs.tested_sha }}
           persist-credentials: false
+
+      - name: Set up the pinned Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.11.1
+          package-manager-cache: false
 
       - name: Cache Cargo build
         if: hashFiles('Cargo.lock') != ''
@@ -694,6 +706,12 @@ jobs:
           ref: ${{ needs.contract.outputs.tested_sha }}
           persist-credentials: false
 
+      - name: Set up the pinned Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.11.1
+          package-manager-cache: false
+
       - name: Install the Claude Code CLI
         # source: https://docs.npmjs.com/cli/v11/commands/npm-ci
         run: |
@@ -733,6 +751,12 @@ jobs:
         with:
           ref: ${{ needs.contract.outputs.tested_sha }}
           persist-credentials: false
+
+      - name: Set up the pinned Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.11.1
+          package-manager-cache: false
 
       - name: Install the Claude Code CLI
         # source: https://docs.npmjs.com/cli/v11/commands/npm-ci

@@ -33,13 +33,19 @@ import { createHash } from "node:crypto";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
 import type { NextAction } from "@prd-gen/orchestration";
 import { drafter, makePlanningHost, panel, PLAN_STEP, PLANNING_START as START, PLANNING_VERDICT_CAP, reviewer, routeEnv } from "./fixtures/planning-host.js";
+
+// Each request of the SDK client is bounded by its default request timeout (DEFAULT_REQUEST_TIMEOUT_MSEC, 60 s,
+// @modelcontextprotocol/sdk dist/esm/shared/protocol.d.ts), the guard of a real producer that may never answer,
+// and the transport fails it when the producer exits. A case has no wall-clock bound of its own: the 60 to 240 s
+// it carried timed the host.
+vi.setConfig({ testTimeout: 0 });
 
 const PLUGIN_ROOT = join(__dirname, "..", "..", "..", "..");
 const BUNDLE = join(PLUGIN_ROOT, "mcp-server", "index.js");
@@ -190,7 +196,7 @@ describe("architect-os starts a reviewed planning run on the built bundle", () =
   it("offers both projections and a boolean cortex_enabled before any start", async () => {
     const { client } = await connect();
     await expect(negotiateStartup(client)).resolves.toBeUndefined();
-  }, 60_000);
+  });
 
   it("starts the run architect-os asks for: one text part with a run_id", async () => {
     const producer = await connect();
@@ -198,7 +204,7 @@ describe("architect-os starts a reviewed planning run on the built bundle", () =
     const { run_id } = JSON.parse(await producer.call("start_pipeline", START)) as { run_id: string };
     expect(specRunId.safeParse(run_id).success, run_id).toBe(true);
     await expect(pendingAction(producer, run_id)).resolves.toMatchObject({ kind: "spawn_subagents", purpose: "probe" });
-  }, 60_000);
+  });
 
   it.each([
     ["a planning run that asks for Cortex", { ...START, cortex_enabled: true }, "cortex_mode_unsupported"],
@@ -207,7 +213,7 @@ describe("architect-os starts a reviewed planning run on the built bundle", () =
   ])("refuses %s", async (_name, args, code) => {
     const producer = await connect();
     await expect(producer.call("start_pipeline", args)).rejects.toThrow(`"code":"${code}"`);
-  }, 60_000);
+  });
 
   it.each([
     ["no drafter", { PRD_GEN_PLAN_DRAFTER: "" }],
@@ -217,7 +223,7 @@ describe("architect-os starts a reviewed planning run on the built bundle", () =
   ])("refuses to start a planning run with %s configured", async (_name, env) => {
     const producer = await connect(env);
     await expect(producer.call("start_pipeline", START)).rejects.toThrow('"code":"plan_models_unavailable"');
-  }, 60_000);
+  });
 
   it.each([
     ["without a panel reviewer", {}],
@@ -252,7 +258,7 @@ describe("architect-os starts a reviewed planning run on the built bundle", () =
       expect(ack.run_id).toBe(run_id);
     }
     throw new Error("The planning run never reached done");
-  }, 180_000);
+  });
 });
 
 /**
@@ -407,5 +413,5 @@ describe("architect-os drives a Define its review refuses through one revision",
     const binding = { version: plan.version, run_id, define_sha256: digest(define), proposal_sha256: digest(jsonFile(plan.proposal)) };
     expect(plan).toMatchObject({ proposal: { step: PLAN_STEP }, ...binding, plan_sha256: digest(jsonFile(binding)) });
     expect(scope.define_sha256).toBe(digest(define));
-  }, 240_000);
+  });
 });
