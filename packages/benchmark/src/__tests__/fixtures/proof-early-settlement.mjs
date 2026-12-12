@@ -22,7 +22,12 @@ const directory = await scratch();
 }
 assert.equal(existsSync(directory), false);
 {
-  await using unused = await proofFixture(await scratch()); // No stand-in started.
+  // No writer means no shared EOF. This check seals its listener.
+  await using noWriter = await proofFixture(await scratch());
+  assert.equal(await noWriter.hasSharedEOF(), false);
+  // A second listener must also be reclaimed by disposal alone, without a read or seal.
+  await using idle = await proofFixture(await scratch());
+  assert.ok(Number(idle.env.PROOF_PORT) > 0);
 }
 
 // Unterminated bytes from a short writer cannot be joined to another one.
