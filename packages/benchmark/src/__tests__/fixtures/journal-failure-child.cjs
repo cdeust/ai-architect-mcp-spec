@@ -1,5 +1,5 @@
 // Run after the shell has drained stdin and dispatched the sequential replies.
-const { appendFileSync, existsSync, mkdirSync, readFileSync } = require("node:fs");
+const { existsSync, mkdirSync, readFileSync } = require("node:fs");
 const { join } = require("node:path");
 const { OUT, START, DRIVER_PID } = process.env;
 let leader = true;
@@ -21,4 +21,4 @@ const wait = setInterval(() => {
     process.stdout.write(readFileSync(join(OUT, "reply-" + START)));
   }
 }, 50);
-appendFileSync(join(OUT, "ready"), process.pid + "\n");
+if (!existsSync(join(OUT, "stop"))) require("./ready.cjs")(process.pid);

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { expect, it } from "vitest";
-import { completeLines, heldGroup, readLines } from "./fifo.js";
+import { completeLines, heldGroup } from "./proof-channel.js";
 import { posixTest, tempDirectory } from "./real-run-cli-harness.js";
 
 it("requires the newline of each nonempty readiness record", () => {
@@ -16,11 +16,11 @@ it("requires the newline of each nonempty readiness record", () => {
 
 posixTest("does not accept an unrelated release of all writers as cancellation", async () => {
   const out = await tempDirectory("bench-negative-control-");
-  const group = await heldGroup(out);
+  await using group = await heldGroup(out);
   const child = spawn(join(out, "claude"), { env: group.env, stdio: "ignore" });
   const closed = once(child, "close");
   try {
-    const [line] = await readLines(group.marker, 1, closed, "negative control");
+    const [line] = await group.readLines(1, closed, "negative control");
     await group.unblock();
     await expect(group.stopped()).rejects.toThrow("survived cancellation");
     // EOF alone or only one wakeup is not proof of a release of both holders.
@@ -29,32 +29,25 @@ posixTest("does not accept an unrelated release of all writers as cancellation",
   } finally {
     await group.unblock();
     await closed;
-    await group.close();
-    await rm(out, { recursive: true, force: true });
   }
 });
 
 posixTest("a release before launch is still observed by the first holder", async () => {
   const out = await tempDirectory("bench-early-release-");
-  const group = await heldGroup(out);
-  try {
-    await group.unblock();
-    const child = spawnSync(join(out, "claude"), { env: group.env, encoding: "utf8", timeout: 4_000 });
-    expect(child.error, child.stderr).toBeUndefined();
-    expect(child.status, child.stderr).toBe(1);
-    expect(await readFile(group.env.SURVIVOR, "utf8")).toBe(child.pid + ": released\n");
-    await expect(group.stopped()).rejects.toThrow("survived cancellation");
-  } finally {
-    await group.close();
-    await rm(out, { recursive: true, force: true });
-  }
+  await using group = await heldGroup(out);
+  await group.unblock();
+  const child = spawnSync(join(out, "claude"), { env: group.env, encoding: "utf8", timeout: 4_000 });
+  expect(child.error, child.stderr).toBeUndefined();
+  expect(child.status, child.stderr).toBe(1);
+  expect(await readFile(group.env.SURVIVOR, "utf8")).toBe(child.pid + ": released\n");
+  await expect(group.stopped()).rejects.toThrow("survived cancellation");
 });
 
 // Only a failure guard: a successful witness exits on its own after the
 // submitted read has been rejected AND its descriptors have been reclaimed.
-posixTest("joins an early-ending FIFO reader and also drains an unused proof pipe", async () => {
+posixTest("joins an early-ending reader and also closes an unused proof channel", async () => {
   const out = await tempDirectory("bench-early-reader-");
-  const entry = fileURLToPath(new URL("./fixtures/fifo-early-settlement.mjs", import.meta.url));
+  const entry = fileURLToPath(new URL("./fixtures/proof-early-settlement.mjs", import.meta.url));
   const worker = join(out, "probe.mjs");
   try {
     await build({ entryPoints: [entry], outfile: worker, format: "esm", bundle: true, platform: "node" });
