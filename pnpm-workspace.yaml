@@ -37,9 +37,13 @@ overrides:
   # source: GHSA-46wx-v44x-9hh2 and four companion Hono advisories.
   "hono": "^4.13.16"
   "ip-address": "^10.1.1"
-  # source: GHSA-g3hv-75wg-m249. Stryker 10.1.1 declares ~10.2.4 and
-  # uses the unchanged named minimatch and Minimatch API.
-  "@stryker-mutator/core@10.1.1>minimatch": "11.0.1"
+  # source: GHSA-g3hv-75wg-m249 (11.0.1), GHSA-cf2h-pxjq-68xw (high, 11.0.7),
+  # GHSA-c859-jr93-m5j4 and GHSA-hqmv-qgp3-jx75 (medium, 11.0.8) and
+  # GHSA-3924-r96c-gp9w (low, 11.0.10); 11.0.10 is the first release with no
+  # known advisory. Stryker 10.1.1, the latest, declares ~10.2.4 and uses the
+  # unchanged named minimatch and Minimatch API. Remove this entry when a
+  # Stryker release declares minimatch >= 11.0.10.
+  "@stryker-mutator/core@10.1.1>minimatch": "11.0.10"
   "postcss": "^8.5.18"
   "proxy-addr": "^2.0.8"
   # source: GHSA-6pq8-jhm2-2vcw; first patched release 6.16.1.

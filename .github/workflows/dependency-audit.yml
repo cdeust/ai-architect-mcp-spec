@@ -1,0 +1,71 @@
+name: Dependency audit
+
+# Why this exists. Two advisories on minimatch (GHSA-cf2h-pxjq-68xw, high; GHSA-c859-jr93-m5j4, medium) reached
+# main unseen, as Dependabot alerts only, because nothing audited the development dependencies:
+#   - the `unit` command of ci.json runs `pnpm audit --prod --audit-level high`, which skips every
+#     devDependency (minimatch came in through Stryker, a root devDependency) and every advisory below high;
+#   - it runs on a pull request, so an advisory published against a lockfile nobody touched is seen by nobody.
+# This workflow closes both: the whole lockfile, development included, red from a moderate advisory, on a schedule
+# (as codeql.yml does, and as architect-os's watch.yml does for `npm audit`) and on a change to a lockfile.
+# It audits every committed lockfile: the one of the pnpm workspace, and each package-lock.json git tracks, found
+# by `git ls-files` and not by a list that could go stale, among them mcp-server/package-lock.json, which `npm ci`
+# installs on the user's machine.
+# A red run is fixed in the lockfile (a parent bump, else an exact pin in pnpm-workspace.yaml#overrides with the
+# advisory named beside it), never by an ignore list: auditConfig.ignoreGhsas stays empty (pnpm-workspace.yaml).
+# No secret, nothing written: it asks the npm registry for the advisories on the locked versions and prints them.
+
+on:
+  schedule:
+    - cron: "23 6 * * 1"   # Mondays 06:23 UTC; GitHub runs a schedule on the default branch only
+  pull_request:
+    paths:
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - "**/package-lock.json"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  audit:
+    name: Audit the locked dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # The version ci.json installs, so that both read the lockfile and ask the registry in the same way. The action,
+      # as in release.yml, is pinned by hash; `npm install -g pnpm@x` is not (Scorecard PinnedDependenciesID, as in gate.yml).
+      - name: Install pnpm
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 10.34.9
+
+      # No --prod: the development dependencies run on the maintainers' machines and in the gate.
+      - name: Audit the pnpm workspace lockfile
+        run: pnpm audit --audit-level moderate
+
+      # Every npm lockfile is audited even when an earlier one is red, so that one run names all of them. The
+      # lockfiles are those git tracks, so a new one is audited without anyone remembering to add it; none found
+      # is an error, not a pass.
+      - name: Audit the npm lockfiles
+        if: ${{ !cancelled() }}
+        run: |
+          status=0
+          count=0
+          while IFS= read -r lockfile; do
+            directory="$(dirname "$lockfile")"
+            count=$((count + 1))
+            echo "::group::npm audit $directory"
+            npm audit --prefix "$directory" --audit-level=moderate || status=1
+            echo "::endgroup::"
+          done < <(git ls-files -- 'package-lock.json' '*/package-lock.json')
+          if [ "$count" -eq 0 ]; then
+            echo "::error::no package-lock.json is tracked: the audit found nothing to audit"
+            exit 1
+          fi
+          exit "$status"
