@@ -13,13 +13,14 @@ export async function stopStdioServer(child: ChildProcess | undefined, cleanup: 
 
   const errors: unknown[] = [];
   const record = (error: unknown) => { errors.push(error); };
+  // One subscription spans both waits, including the microtask between a
+  // deadline and its continuation. A late exit still proves scratch is free.
+  let exited = false;
+  let wake: () => void;
+  const onExit = () => { exited = true; wake(); };
   const signalAndJoin = (signal: "SIGTERM" | "SIGKILL") => new Promise<boolean>(resolve => {
-    const exited = () => { clearTimeout(guard); resolve(true); };
-    const guard = setTimeout(() => {
-      child.off("exit", exited);
-      resolve(false);
-    }, SHUTDOWN_MS);
-    child.once("exit", exited);
+    const guard = setTimeout(() => resolve(false), SHUTDOWN_MS);
+    wake = () => { clearTimeout(guard); resolve(true); };
     try {
       if (!child.kill(signal)) record(new Error(`stdio server: ${signal} not sent`));
     } catch (error) { record(error); }
@@ -28,14 +29,19 @@ export async function stopStdioServer(child: ChildProcess | undefined, cleanup: 
   // events.once(child, "exit") also rejects on "error". Keep the error but
   // wait for actual exit: removing scratch on a failed kill can race SQLite.
   child.on("error", record);
+  child.once("exit", onExit);
   try {
     if (!await signalAndJoin("SIGTERM")) {
       record(new Error(`stdio server did not stop after SIGTERM within ${SHUTDOWN_MS} ms`));
-      if (!await signalAndJoin("SIGKILL")) {
+      if (!exited) await signalAndJoin("SIGKILL");
+      if (!exited) {
         throw new AggregateError(errors, "stdio server exit unconfirmed after SIGKILL; scratch retained");
       }
     }
-  } finally { child.off("error", record); }
+  } finally {
+    child.off("exit", onExit);
+    child.off("error", record);
+  }
   try { cleanup(); } catch (error) { record(error); }
   if (errors.length) throw new AggregateError(errors, "stdio server teardown failed");
 }

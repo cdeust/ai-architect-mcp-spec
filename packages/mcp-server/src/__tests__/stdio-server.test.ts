@@ -81,6 +81,35 @@ it.each(["rejected", "thrown", "error event", "delivered"])(
   },
 );
 
+it.each(["SIGTERM", "SIGKILL"])(
+  "observes an exit between the %s deadline and its continuation",
+  async lastSignal => {
+    const child = Object.assign(new ChildProcess(), { pid: 1 });
+    const kill = vi.spyOn(child, "kill").mockReturnValue(true);
+    const cleanup = vi.fn();
+    vi.useFakeTimers();
+    try {
+      const closing = teardown.stopStdioServer(child, cleanup);
+      const failed = expect(closing).rejects.toMatchObject({
+        message: "stdio server teardown failed",
+        errors: [new Error("stdio server did not stop after SIGTERM within 2000 ms")],
+      });
+      if (lastSignal === "SIGKILL") await vi.advanceTimersByTimeAsync(2_000);
+      // Synchronous advancement fires the deadline but does not yet let the
+      // awaiting continuation resume. This is the only exit it will hear.
+      vi.advanceTimersByTime(2_000);
+      expect(child.listenerCount("exit")).toBe(1);
+      expect(cleanup).not.toHaveBeenCalled();
+      child.emit("exit", 0, null);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(kill.mock.calls).toEqual(lastSignal === "SIGTERM" ? [["SIGTERM"]] : [["SIGTERM"], ["SIGKILL"]]);
+      expect(cleanup).toHaveBeenCalledOnce();
+      expect(vi.getTimerCount()).toBe(0);
+      await failed;
+    } finally { vi.useRealTimers(); }
+  },
+);
+
 it("preserves a signal error until exit and reports the cleanup error alongside it", async () => {
   const child = Object.assign(new ChildProcess(), { pid: 1 });
   const fault = new Error("owned signal failed");
