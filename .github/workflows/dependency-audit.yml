@@ -38,6 +38,12 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Set up the pinned Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.11.1
+          package-manager-cache: false
+
       # The version ci.json installs, so that both read the lockfile and ask the registry in the same way. The action,
       # as in release.yml, is pinned by hash; `npm install -g pnpm@x` is not (Scorecard PinnedDependenciesID, as in gate.yml).
       - name: Install pnpm

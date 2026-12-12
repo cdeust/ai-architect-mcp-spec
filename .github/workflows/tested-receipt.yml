@@ -94,6 +94,11 @@ jobs:
         with:
           ref: ${{ needs.recipes.outputs.tested_sha }}
           persist-credentials: false
+      - name: Set up the pinned Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.11.1
+          package-manager-cache: false
       - name: Run the unit command of the default branch
         env:
           CI_COMMAND: ${{ needs.recipes.outputs.unit }}
@@ -109,6 +114,11 @@ jobs:
         with:
           ref: ${{ needs.recipes.outputs.tested_sha }}
           persist-credentials: false
+      - name: Set up the pinned Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.11.1
+          package-manager-cache: false
       - name: Run the regression command of the default branch
         env:
           CI_COMMAND: ${{ needs.recipes.outputs.regression }}
@@ -124,6 +134,11 @@ jobs:
         with:
           ref: ${{ needs.recipes.outputs.tested_sha }}
           persist-credentials: false
+      - name: Set up the pinned Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.11.1
+          package-manager-cache: false
       - name: Run the e2e command of the default branch
         env:
           CI_COMMAND: ${{ needs.recipes.outputs.e2e }}
