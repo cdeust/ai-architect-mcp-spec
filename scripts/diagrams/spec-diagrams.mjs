@@ -11,7 +11,7 @@
  * spec-slice block of README.md; none is edited by hand.
  */
 
-import { existsSync, readFileSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { validateSlice } from "./slice-model.mjs";
@@ -25,7 +25,7 @@ export const PLAYBOOK_PATH = "docs/diagrams/spec-playbook.svg";
 export const README_PATH = "README.md";
 
 /** A reader of the repository at `root`: the text of a file (read once), or undefined; the files under a directory. */
-export function fileRepo(root) {
+export function fileRepo(root, readDirectory = readdirSync, inspectLink = statSync) {
   const texts = new Map();
   const lists = new Map();
   return {
@@ -38,12 +38,33 @@ export function fileRepo(root) {
     },
     list(dir) {
       if (!lists.has(dir)) {
+        const files = [];
+        // Recursive readdir materializes pnpm's dependency trees, including
+        // workspace junctions. Apply the same parent-path filter before
+        // enumeration, and retain source directory aliases outside them.
+        function visit(folder, linked = false) {
+          if (folder.includes("node_modules")) return;
+          if (linked) {
+            // A dangling alias has no witnesses. Only classify the lookup:
+            // permission failures and directory read errors must propagate.
+            let target;
+            try { target = inspectLink(folder); }
+            catch (error) {
+              if (error.code === "ENOENT" || error.code === "ENOTDIR") return;
+              throw error;
+            }
+            if (!target.isDirectory()) return;
+          }
+          for (const entry of readDirectory(folder, { withFileTypes: true })) {
+            const path = join(folder, entry.name);
+            if (entry.isFile()) files.push(relative(root, path).split(sep).join("/"));
+            else if (entry.isDirectory()) visit(path);
+            else if (entry.isSymbolicLink()) visit(path, true);
+          }
+        }
         const base = join(root, dir);
-        const files = existsSync(base) ? readdirSync(base, { recursive: true, withFileTypes: true }) : [];
-        lists.set(dir, files
-          .filter((entry) => entry.isFile() && !entry.parentPath.includes("node_modules"))
-          .map((entry) => relative(root, join(entry.parentPath, entry.name)).split(sep).join("/"))
-          .sort());
+        if (existsSync(base)) visit(base);
+        lists.set(dir, files.sort());
       }
       return lists.get(dir);
     },
