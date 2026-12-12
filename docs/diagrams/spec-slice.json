@@ -33,18 +33,18 @@
     { "from": "skills", "to": "requirements-design", "kind": "requires", "route": "line", "offset": 0 },
     { "from": "claude-md", "to": "skills", "kind": "requires", "route": "line", "offset": 0 },
     { "from": "claude-md", "to": "subagents", "kind": "requires", "route": "line", "offset": 0 },
-    { "from": "claude-md", "to": "evals", "kind": "requires", "route": "line", "offset": 0 },
-    { "from": "claude-md", "to": "pr-review", "kind": "requires", "route": "gutter-right", "offset": -5 },
+    { "from": "claude-md", "to": "evals", "kind": "requires", "route": "line", "offset": 13 },
+    { "from": "claude-md", "to": "pr-review", "kind": "requires", "route": "gutter-right", "offset": 0 },
     { "from": "feedback-loop", "to": "evals", "kind": "requires", "route": "line", "offset": 0 },
     { "from": "pr-review", "to": "ci-cd", "kind": "requires", "route": "line", "offset": 0 },
     { "from": "pr-review", "to": "closing-the-loop", "kind": "requires", "route": "gutter-right", "offset": 0 },
     { "from": "hooks", "to": "ci-cd", "kind": "requires", "route": "line", "offset": 0 },
     { "from": "hooks", "to": "closing-the-loop", "kind": "requires", "route": "elbow-hv", "offset": 0 },
-    { "from": "ci-cd", "to": "closing-the-loop", "kind": "requires", "route": "line", "offset": 10 },
-    { "from": "skills", "to": "pr-review", "kind": "helps", "route": "line", "offset": -15 },
+    { "from": "ci-cd", "to": "closing-the-loop", "kind": "requires", "route": "line", "offset": 13 },
+    { "from": "skills", "to": "pr-review", "kind": "helps", "route": "line", "offset": -13 },
     { "from": "feedback-loop", "to": "subagents", "kind": "helps", "route": "line", "offset": 0 },
     { "from": "requirements-design", "to": "plan-mode", "kind": "helps", "route": "elbow-vh", "offset": 0 },
-    { "from": "claude-md", "to": "plan-mode", "kind": "helps", "route": "gutter-left", "offset": -10 }
+    { "from": "claude-md", "to": "plan-mode", "kind": "helps", "route": "gutter-left", "offset": -13 }
   ],
   "stages": [
     { "id": "analyse", "number": 1, "title": "Analyse", "owner": "spec",

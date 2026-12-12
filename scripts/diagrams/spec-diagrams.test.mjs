@@ -499,19 +499,32 @@ describe("the views follow the slice in both directions", () => {
   });
 
   it("keeps all dependency routes of the committed figure disjoint", () => {
-    // All routes are orthogonal. Two segments meet iff both of their
-    // projections intersect. Compare distinct edges, not consecutive legs.
+    const svg = renderPlaybook(SLICE);
+    // Pin the marker geometry used below: markerUnits defaults to strokeWidth,
+    // with its (9,5) anchored to the last point and x pointing along the leg.
+    expect(svg.match(/<marker id="(?:a|m)" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0 0L10 5L0 10z"/g)).toHaveLength(2);
+    const lines = [...svg.matchAll(/<polyline data-edge="([^"]+)" points="([^"]+)"[^>]*stroke-width="([\d.]+)"/g)];
+    expect(lines).toHaveLength(SLICE.edges.length);
     const drawn = [];
-    for (const { edge, points } of routeEdges(SLICE, layout(SLICE))) {
-      const legs = points.slice(1).map((b, i) => [points[i], b]);
-      for (const [a, b] of legs) {
-        for (const [c, d] of drawn) {
-          const apart = ["x", "y"].some(k =>
-            Math.max(a[k], b[k]) < Math.min(c[k], d[k]) || Math.max(c[k], d[k]) < Math.min(a[k], b[k]));
-          expect(apart, edge.from + " -> " + edge.to).toBe(true);
+    for (const [, edge, points, width] of lines) {
+      // Bound the stroke including square corners, and the actual arrowhead.
+      // Centre lines alone miss a point touching the bend of another route.
+      const vertices = points.split(" ").map(pair => pair.split(",").map(Number));
+      const boxes = vertices.slice(1).map((b, i) => b.map((v, k) =>
+        [Math.min(vertices[i][k], v) - width / 2, Math.max(vertices[i][k], v) + width / 2]));
+      const scale = 7 * Number(width) / 10;
+      boxes.push(vertices.at(-1).map((end, k) => {
+        const direction = Math.sign(end - vertices.at(-2)[k]);
+        const [lo, hi] = direction === 0 ? [-5, 5] : direction > 0 ? [-9, 1] : [-1, 9];
+        return [end + lo * scale, end + hi * scale];
+      }));
+      for (const box of boxes) {
+        for (const prior of drawn) {
+          const apart = box.some(([lo, hi], k) => lo > prior.box[k][1] || hi < prior.box[k][0]);
+          expect(apart, edge + " meets " + prior.edge).toBe(true);
         }
       }
-      drawn.push(...legs);
+      drawn.push(...boxes.map(box => ({ box, edge })));
     }
   });
 
@@ -567,13 +580,13 @@ describe("the views follow the slice in both directions", () => {
 });
 
 describe("a view edited by hand is refused", () => {
-  const { views } = generate(REPO);
   const edits = [
     ["a gap redrawn ready", FLOW_PATH, (svg) => svg.replace(groupOf(svg, "cap-policy-skills"), groupOf(svg, "cap-policy-skills").replace(/>gap</, ">ready<"))],
     ["a partial practice redrawn covered", PLAYBOOK_PATH, (svg) => svg.replace('id="practice-evals" data-coverage="partial"', 'id="practice-evals" data-coverage="covered"')],
     ["a README row turned ready", README_PATH, (md) => md.replace("| Evals of the prompts with a real model | 2 · Verify the PRD | `gap`", "| Evals of the prompts with a real model | 2 · Verify the PRD | `ready`")],
   ];
   it.each(edits)("%s", (_name, path, edit) => {
+    const { views } = generate(REPO);
     const edited = edit(REPO.read(path));
     expect(edited).not.toBe(REPO.read(path));
     expect(staleViews(overlay({ [path]: edited }), views)).toEqual([path]);
