@@ -498,6 +498,55 @@ describe("the views follow the slice in both directions", () => {
     expect(groupOf(svg, "practice-evals")).not.toContain('width="4"');
   });
 
+  it("keeps all dependency routes of the committed figure disjoint", () => {
+    // All routes are orthogonal. Two segments meet iff both of their
+    // projections intersect. Compare distinct edges, not consecutive legs.
+    const drawn = [];
+    for (const { edge, points } of routeEdges(SLICE, layout(SLICE))) {
+      const legs = points.slice(1).map((b, i) => [points[i], b]);
+      for (const [a, b] of legs) {
+        for (const [c, d] of drawn) {
+          const apart = ["x", "y"].some(k =>
+            Math.max(a[k], b[k]) < Math.min(c[k], d[k]) || Math.max(c[k], d[k]) < Math.min(a[k], b[k]));
+          expect(apart, edge.from + " -> " + edge.to).toBe(true);
+        }
+      }
+      drawn.push(...legs);
+    }
+  });
+
+  it("keeps outside labels, entry bars and dependency arrows legible on white", () => {
+    // WCAG 2.2, 1.4.3 and 1.4.11, with the sRGB relative luminance definition:
+    // https://www.w3.org/TR/WCAG22/#dfn-relative-luminance
+    function onWhite(hex) {
+      const [r, g, b] = hex.slice(1).match(/../g).map(pair => {
+        const c = parseInt(pair, 16) / 255;
+        return c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+      return 1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05);
+    }
+    const svg = renderPlaybook(SLICE);
+    const markers = new Map([...svg.matchAll(/<marker id="(\w+)"[^>]*><path [^>]*fill="(#[0-9a-f]{6})"/g)]
+      .map(([, id, fill]) => [id, fill]));
+    const lines = [...svg.matchAll(/<polyline [^>]*stroke="(#[0-9a-f]{6})"[^>]*marker-end="url\(#(\w+)\)"/g)];
+    expect(lines).toHaveLength(SLICE.edges.length);
+    for (const [, stroke, id] of lines) {
+      expect(markers.get(id)).toBe(stroke);
+      expect(onWhite(stroke)).toBeGreaterThanOrEqual(3);
+    }
+    const entries = entryPractices(SLICE);
+    for (const practice of SLICE.practices.filter(p => p.outside)) {
+      const group = groupOf(svg, "practice-" + practice.id);
+      const labels = [...group.matchAll(/<text [^>]*fill="(#[0-9a-f]{6})"/g)];
+      expect(labels).toHaveLength(2);
+      for (const [, fill] of labels) expect(onWhite(fill)).toBeGreaterThanOrEqual(4.5);
+      if (entries.has(practice.id)) {
+        const bar = group.match(/<rect [^>]*width="4"[^>]*fill="(#[0-9a-f]{6})"/);
+        expect(onWhite(bar[1])).toBeGreaterThanOrEqual(3);
+      }
+    }
+  });
+
   it("keeps a status word inside its badge only", () => {
     for (const svg of [REPO.read(FLOW_PATH), REPO.read(PLAYBOOK_PATH)]) {
       const outside = svg.replace(/<g class="badge"[^>]*>.*?<\/g>/g, "");

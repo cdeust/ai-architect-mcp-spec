@@ -11,7 +11,7 @@
  */
 
 import { COLUMNS, entryPractices, practiceCoverage } from "./slice-model.mjs";
-import { CARD_STROKE, INK, MUTED, RULE, badge, badgeWidth, esc, fit, rect, svgDocument, text, wrap } from "./svg-kit.mjs";
+import { INK, MUTED, RULE, badge, badgeWidth, esc, fit, rect, svgDocument, text, wrap } from "./svg-kit.mjs";
 
 // The geometry of this view, in SVG units. source: provisional heuristic, laid
 // out by hand and checked on the rsvg-convert rendering (docs/audits/DIAGRAM_PLAYBOOK_REVIEW_2026-12-10.md);
@@ -25,6 +25,11 @@ const ROW0 = 162;
 const ROW_PITCH = 72;
 const LANE = 116;
 const GUTTER = 9;
+// Informative lines are darker than decorative dividers. Keep outside
+// practices visually secondary without making their label or arrows faint.
+// source: WCAG 2.2 §1.4.11 (graphics) and §1.4.3 (text) on white; see spec-diagrams.test.mjs.
+const OUTSIDE_EDGE = "#7d8790";
+const OUTSIDE_TEXT = "#68727c";
 export function layout(slice) {
   const nodes = new Map();
   for (const practice of slice.practices) {
@@ -126,14 +131,14 @@ function nodeMarks(practice, box, coverage, entry) {
   const tip = cov ? `${practice.title}: ${cov.ready} of ${cov.total} built${cov.gaps.length ? `; open: ${cov.gaps.join(", ")}` : ""}` : `${practice.title}: ${practice.outside}`;
   const parts = [`<g id="practice-${esc(practice.id)}" data-coverage="${cov ? cov.state : "outside"}"><title>${esc(tip)}</title>`];
   parts.push(cov ? rect(box.x, box.y, box.w, box.h) : rect(box.x, box.y, box.w, box.h, { fill: "#ffffff", stroke: RULE }));
-  if (entry) parts.push(`<rect x="${box.x}" y="${box.y + 6}" width="4" height="${box.h - 12}" fill="${cov ? MUTED : RULE}"/>`);
-  parts.push(text(box.x + 10, box.y + 18, fit(practice.title, 11, box.w - 16, practice.id), { size: 11, fill: cov ? INK : CARD_STROKE, weight: 600 }));
+  if (entry) parts.push(`<rect x="${box.x}" y="${box.y + 6}" width="4" height="${box.h - 12}" fill="${cov ? MUTED : OUTSIDE_EDGE}"/>`);
+  parts.push(text(box.x + 10, box.y + 18, fit(practice.title, 11, box.w - 16, practice.id), { size: 11, fill: cov ? INK : OUTSIDE_TEXT, weight: 600 }));
   const pages = `p. ${practice.pages[0]}–${practice.pages[1]}`;
   if (cov) {
     parts.push(text(box.x + 10, box.y + 36, `${pages} · ${cov.ready} of ${cov.total} built`, { size: 10.5 }));
     parts.push(badge(cov.state, box.x + box.w - badgeWidth(cov.state) + 6, box.y - 9));
   } else {
-    parts.push(text(box.x + 10, box.y + 36, `${pages} · outside Spec`, { size: 10.5, fill: CARD_STROKE }));
+    parts.push(text(box.x + 10, box.y + 36, `${pages} · outside Spec`, { size: 10.5, fill: OUTSIDE_TEXT }));
   }
   parts.push("</g>");
   return parts;
@@ -142,7 +147,7 @@ function nodeMarks(practice, box, coverage, entry) {
 function edgeMark({ edge, points }, inSlice) {
   const touched = inSlice.has(edge.from) && inSlice.has(edge.to);
   const dash = edge.kind === "helps" ? ` stroke-dasharray="2 3"` : "";
-  const color = touched ? MUTED : RULE;
+  const color = touched ? MUTED : OUTSIDE_EDGE;
   const pts = points.map((p) => `${p.x},${p.y}`).join(" ");
   return `<polyline data-edge="${esc(`${edge.from}>${edge.to}`)}" points="${pts}" fill="none" stroke="${color}" stroke-width="1.4"${dash} marker-end="url(#${touched ? "a" : "m"})"/>`;
 }
@@ -193,5 +198,5 @@ export function renderPlaybook(slice) {
   const bottomRow = Math.max(...[...nodes.values()].map((box) => box.y + box.h));
   const notes = legend(slice, coverage, bottomRow + 24);
   body.push(...notes.parts);
-  return svgDocument({ width: WIDTH, height: notes.bottom + 8, title: "Spec's slice of the AI-native SDLC playbook", desc: playbookDescription(slice), body });
+  return svgDocument({ width: WIDTH, height: notes.bottom + 8, title: "Spec's slice of the AI-native SDLC playbook", desc: playbookDescription(slice), body, mutedArrow: OUTSIDE_EDGE });
 }
