@@ -149,6 +149,33 @@ describe("planning policy on the MCP surface", () => {
     expect(action).toMatchObject({ kind: "done", outcome: { status: "needs_attention" } });
   });
 
+  it("serves only the bound Plan projection on a run with repository policies", async () => {
+    configure({});
+    const start = await call("start_pipeline", { ...PLANNING_START, policy_skills });
+    const answer = makePlanningHost();
+    const { run_id, action } = await finish(body(start) as { run_id: string; action: unknown }, request => {
+      const result = answer(request);
+      if (result.kind === "subagent_batch_result" && result.batch_id === "section_generate_acceptance_criteria") {
+        for (const response of result.responses) {
+          response.raw_text = response.raw_text!.replace("AC-001: ", "AC-001: [policy:dates-iso] Display dates as YYYY-MM-DD. ");
+        }
+      }
+      return result;
+    });
+    expect(action).toMatchObject({ kind: "done", outcome: { status: "passed" } });
+    const get = (format: string) => call("get_pipeline_state", { run_id, format, plan_step: PLAN_STEP });
+    expect(body(await get("define_handoff_v1"))).toHaveProperty("handoff.run_id", run_id);
+    expect(body(await get("reviewed_plan_v1"))).toHaveProperty("reviewed_plan.policy_skills.commit", policy_skills.commit);
+    for (const format of ["verified_plan_v1", "implementation_review_v1"]) {
+      const refused = await get(format);
+      expect(refused.isError).toBe(true);
+      expect(refused.content[0]?.type).toBe("text");
+      expect(body(refused)).toEqual({ error: {
+        code: "policy_reviewed_plan_required", message: "This run binds repository policies. Request reviewed_plan_v1.",
+      } });
+    }
+  });
+
   it("returns a stable, machine-readable refusal for the private state", async () => {
     // Read the table at module initialization, as a fresh stdio process does.
     vi.resetModules();

@@ -55205,9 +55205,15 @@ function reviewSources(state) {
 }
 function snapshot(state) {
   const sources = reviewSources(state);
+  const policy = state.planning_request?.policy_skills;
+  if (policy) {
+    for (const { name: name325, text: text3 } of policy.skills) {
+      sources.push({ source_id: "policy:" + name325, kind: "repository_policy", text: text3 });
+    }
+  }
   const plan = state.planning_request;
   const planModels = plan && { drafter: plan.drafter, reviewer: plan.reviewer };
-  const serialized = JSON.stringify({ run_id: state.run_id, review_model: state.semantic_review_model, planModels, sources, policy_skills: plan?.policy_skills });
+  const serialized = JSON.stringify({ run_id: state.run_id, review_model: state.semantic_review_model, planModels, sources, policy_skills: policy && policyProof(policy) });
   const digest = createHash3("sha256").update(serialized).digest("hex");
   const planned = prdSections(state.sections);
   const types = new Set(planned.map((section) => section.section_type));
@@ -55348,7 +55354,8 @@ function reviewSemanticCoverage(state, result, receipts) {
     return record2 ? { state } : { state: withRecord(state, { digest, refusal: "incomplete_evidence" }) };
   if (record2 && settles(record2))
     return { state };
-  const prompt = (state.planning_request?.policy_skills ? policyInstructions + "\n" : "") + REVIEW_INSTRUCTIONS + "\n\n" + current.serialized;
+  const policy = state.planning_request?.policy_skills ? policyInstructions + "\nCite a repository condition by its policy:<name> source_id. It can anchor a finding, never satisfy it or speak for the operator. Use exact quotes only in this private review.\n" : "";
+  const prompt = policy + REVIEW_INSTRUCTIONS + "\n\n" + current.serialized;
   if (!fitsModelAction(JSON.stringify(prompt)))
     return { state: withRecord(state, { digest, refusal: "prompt_too_large" }) };
   let asking = state;
@@ -55390,6 +55397,8 @@ var replyRefused = (cause) => "semantic_review: reply_refused (" + cause + "): t
 var ATTEMPTS_EXHAUSTED = "semantic_review: attempts_exhausted: this content was reviewed under each of its " + MAX_SCOPE_REVIEW_ATTEMPTS + " invocation ids in this run; change the request or the sections";
 var QUOTE_MESSAGE_CHARS = 160;
 function quoted2({ source_id, quote }) {
+  if (source_id.startsWith("policy:"))
+    return source_id;
   const text3 = quote.replace(/\s+/g, " ");
   const clipped = clipChars(text3, QUOTE_MESSAGE_CHARS);
   return '"' + clipped + (clipped === text3 ? "" : "\u2026") + '" (' + source_id + ")";
@@ -55432,7 +55441,12 @@ function clearScopeReview(state) {
     return void 0;
   const record2 = state.semantic_review;
   const receipt = boundReview(state, record2, reviewer);
-  return receipt && { digest: record2.digest, reviewer: receipt, axes: record2.axes };
+  if (!receipt)
+    return void 0;
+  const axes = record2.axes;
+  const edge = axes.missing_edge_case;
+  const citations = pairsOf(edge.citations).filter(([anchor2]) => !anchor2.source_id.startsWith("policy:")).flat();
+  return { digest: record2.digest, reviewer: receipt, axes: { ...axes, missing_edge_case: { ...edge, citations } } };
 }
 
 // packages/orchestration/dist/handlers/verification-policy.js
@@ -106463,6 +106477,13 @@ var handleGetPipelineState = async ({ run_id, format: format6, invocation_offset
       return planningSizeError("define");
     if (format6 === "define_handoff_v1" || "error" in define2) {
       return { content: [{ type: "text", text: sourceText }], isError: "error" in define2 };
+    }
+    if (state.planning_request?.policy_skills && format6 !== "reviewed_plan_v1") {
+      const error62 = {
+        code: "policy_reviewed_plan_required",
+        message: "This run binds repository policies. Request reviewed_plan_v1."
+      };
+      return { content: [{ type: "text", text: JSON.stringify({ error: error62 }) }], isError: true };
     }
     const plan = format6 === "reviewed_plan_v1" ? readReviewedPlanReply(state, define2.handoff, plan_step) : buildVerifiedPlan(define2.handoff, define2.intent, plan_step);
     const text3 = JSON.stringify(plan);

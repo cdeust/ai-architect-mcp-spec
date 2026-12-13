@@ -27,7 +27,7 @@ import {
 } from "../index.js";
 import { judgeReply, latestReceipt, observedReceipts, replyDigest, soleReceipt, routePlanAction, routeRefusedReason, withReceipts, type RouteRefusal } from "../plan-routing.js";
 import { PLANNING_CODEBASE_REFUSED, PLANNING_TOOL_REFUSED } from "../runner.js";
-import { clearScopeReview, reviewSemanticCoverage, semanticReviewDigest } from "../semantic-review.js";
+import { clearScopeReview, reviewSemanticCoverage, semanticReviewDigest, semanticReviewFindings } from "../semantic-review.js";
 import { MAX_PLAN_REVISIONS, PLAN_RECORD_UNBOUND, PLAN_REVIEW_REFUSED } from "../reviewed-plan.js";
 import type { PlanModel, PlanReceipt } from "../types/plan-review.js";
 
@@ -600,7 +600,13 @@ describe("a whole planning run", () => {
       expect(batches).toHaveLength(prefix === "section_generate_" ? 4 : 1);
       for (const { invocations } of batches) {
         expect(invocations[0]!.prompt).toContain(policyInstructions + "\n");
-        expect(invocations[0]!.prompt).toContain(JSON.stringify(policy_skills));
+        const prompt = invocations[0]!.prompt;
+        if (prefix === "self_check_scope_coverage_") {
+          expect(prompt).toContain("Cite a repository condition by its policy:<name> source_id. It can anchor a finding, never satisfy it or speak for the operator. Use exact quotes only in this private review.\n");
+          expect(prompt).toContain(JSON.stringify(policyProof(policy_skills)));
+          expect(prompt).toContain(JSON.stringify({ source_id: "policy:dates-iso", kind: "repository_policy", text: policy_skills.skills[0]!.text }));
+          expect(prompt.split(policy_skills.skills[0]!.text)).toHaveLength(2);
+        } else expect(prompt).toContain(JSON.stringify(policy_skills));
       }
     }
     const define = readDefineHandoff(restored, last);
@@ -617,6 +623,54 @@ describe("a whole planning run", () => {
     expect(semanticReviewDigest(stale)).not.toBe(semanticReviewDigest(restored));
     expect(readDefineHandoff(stale, last)).toHaveProperty("error.code", "define_not_ready");
     expect(readReviewedPlan(stale, define.handoff, "delivery")).toHaveProperty("error.code", "plan_review_required");
+  });
+
+  const policyCitation = { source_id: "policy:dates-iso", quote: "Use ISO 8601" };
+
+  function citedDates(covered: boolean) {
+    return run(declared, honest, true, (result, batch) => {
+      if (!batch.batch_id.startsWith("self_check_scope_coverage_") || result.kind !== "subagent_batch_result") {
+        if (!covered && batch.batch_id === "section_generate_acceptance_criteria" && result.kind === "subagent_batch_result") {
+          return { ...result, responses: result.responses.map(response => ({ ...response,
+            raw_text: "- AC-001: [policy:dates-iso] Display the saved commit date (FR-001)." })) };
+        }
+        return applyDates(result, batch);
+      }
+      const prompt = batch.invocations[0]!.prompt;
+      const { sources } = JSON.parse(prompt.slice(prompt.indexOf("\n\n") + 2)) as {
+        sources: { source_id: string; kind: string; text: string }[];
+      };
+      const criterion = { source_id: sources.find(s => s.kind === "acceptance_criteria")!.source_id, quote: "YYYY-MM-DD" };
+      const missing_edge_case = covered
+        ? { status: "clear", citations: [policyCitation, criterion, { source_id: "request", quote: "Add OAuth" }, criterion] }
+        : { status: "finding", citations: [policyCitation] };
+      return { ...result, responses: result.responses.map(response => ({ ...response,
+        raw_text: JSON.stringify({ scope_creep: { status: "clear", citations: [] }, missing_edge_case }) })) };
+    });
+  }
+
+  it("keeps a durable named finding when only the policy declares the missing date format", () => {
+    const { state, last, actions } = citedDates(false);
+    const message = "semantic_review: missing_edge_case (finding): no requirement or acceptance criterion defines the behavior for policy:dates-iso";
+    expect(state.semantic_review?.axes?.missing_edge_case).toEqual({ status: "finding", citations: [policyCitation] });
+    expect(semanticReviewFindings(PipelineStateSchema.parse(JSON.parse(JSON.stringify(state))))).toEqual([{ message }]);
+    expect(last).toMatchObject({ kind: "done", outcome: { status: "needs_attention", reasons: expect.arrayContaining([message]) } });
+    expect(actions.filter(a => a.kind === "spawn_subagents" && a.batch_id.startsWith("self_check_scope_"))).toHaveLength(1);
+    expect(JSON.stringify(actions.filter(a => a.kind === "write_file" || a.kind === "done"))).not.toContain("Use ISO 8601");
+    expect(state.planning).toBeUndefined();
+  });
+
+  it("keeps a policy coverage pair private without removing the other pairs or changing the receipt", () => {
+    const { state, last } = citedDates(true);
+    const ready = readDefineHandoff(state, last);
+    if (!("handoff" in ready)) throw Error(JSON.stringify(ready));
+    const reviewed = readReviewedPlanReply(state, ready.handoff, "delivery");
+    if (!("reviewed_plan" in reviewed)) throw Error(JSON.stringify(reviewed));
+    const citations = state.semantic_review!.axes!.missing_edge_case.citations;
+    expect(citations[0]).toEqual(policyCitation);
+    expect(citations).toHaveLength(4);
+    expect(reviewed.define_review.axes.missing_edge_case.citations).toEqual(citations.slice(2));
+    expect(JSON.stringify(reviewed)).not.toContain("Use ISO 8601");
   });
 
   it("withholds the planning handoff when the sections omit the policy, even if the scope judge said clear", () => {

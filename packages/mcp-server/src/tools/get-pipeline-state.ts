@@ -42,6 +42,16 @@ const handleGetPipelineState: ToolCallback<ReturnType<typeof getPipelineStateInp
         return { content: [{ type: "text" as const, text: sourceText }], isError: "error" in define };
       }
 
+      // The deterministic v1 projections cannot bind the repository policy.
+      // Do not silently substitute an unreviewed plan for a reviewed one.
+      if (state.planning_request?.policy_skills && format !== "reviewed_plan_v1") {
+        const error = {
+          code: "policy_reviewed_plan_required",
+          message: "This run binds repository policies. Request reviewed_plan_v1.",
+        };
+        return { content: [{ type: "text" as const, text: JSON.stringify({ error }) }], isError: true };
+      }
+
       // A reviewed plan is read from the run, a verified plan derived from its Define; one budget bounds either reply.
       const plan = format === "reviewed_plan_v1"
         ? readReviewedPlanReply(state, define.handoff, plan_step)
