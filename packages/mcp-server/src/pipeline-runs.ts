@@ -1,4 +1,4 @@
-import { ARCHITECT_OS_BOUNDARY, runRequestSize, type PipelineState } from "@prd-gen/orchestration";
+import { policyProof, ARCHITECT_OS_BOUNDARY, runRequestSize, type PipelineState } from "@prd-gen/orchestration";
 import { getEvidenceRepo } from "./evidence-db-path.js";
 import { KeptRuns, type FoundRun } from "./kept-runs.js";
 import { RunFiles, RUNS_DIR } from "./run-files.js";
@@ -89,6 +89,7 @@ export function envelope(
     messages,
     action,
     state_summary: {
+      ...(state.planning_request?.policy_skills && { policy_skills: policyProof(state.planning_request.policy_skills) }),
       ...(state.planning_request?.accepted_intent_v1 && { accepted_intent_v1: state.planning_request.accepted_intent_v1 }),
       sections: state.sections.map((s) => ({
         section_type: s.section_type,
@@ -113,6 +114,7 @@ export function architectOsRequired() {
 }
 
 const planningSizeErrors = {
+  policy_state: { code: "policy_state_too_large", message: "The complete policy state exceeds the MCP response budget. Request summary or action." },
   define: { code: "define_response_too_large", message: "The complete Define result exceeds the MCP response budget." },
   plan: { code: "plan_response_too_large", message: "The complete verified plan exceeds the MCP response budget." },
   review: { code: "review_response_too_large", message: "The complete implementation review exceeds the MCP response budget." },
@@ -124,6 +126,8 @@ export function planningSizeError(kind: keyof typeof planningSizeErrors) {
 
 /** The refusals of start_pipeline for a planning run (plan_step) and for its Cortex mode, by code. */
 const planRefusals = {
+  plan_policy_requires_step: "Policy skills require a planning run.",
+  plan_policy_too_large: "The complete policy input exceeds the model action budget.",
   plan_intent_mismatch: "An accepted intent requires plan_step and the exact feature_description accepted by the host.",
   plan_external_codebase_unsupported: "A planning run connects Architect OS to Spec only: it takes no codebase_path.",
   plan_models_unavailable:

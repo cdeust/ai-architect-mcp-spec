@@ -227,7 +227,7 @@ describe("a lie in the slice is refused", () => {
     ["a gap whose probe names nothing", (s) => { cap(s, "model-evals").absent[0].symbol = ""; }, "SLICE_MISSING_TEXT", "capabilities[9].absent[0]"],
     ["a gap whose probe has no path", (s) => { cap(s, "model-evals").absent[0].path = ""; }, "SLICE_MISSING_TEXT", "capabilities[9].absent[0]"],
     ["a gap whose probe has an unknown key", (s) => { cap(s, "model-evals").absent[0].glob = "*"; }, "SLICE_UNKNOWN_KEY", "capabilities[9].absent[0].glob"],
-    ["a gap that is built", (s) => { cap(s, "policy-skills").absent.push({ path: "packages/orchestration/src/reviewed-plan.ts", symbol: "reviewPlan" }); }, "GAP_BUILT", "capabilities[8].absent[1]:reviewPlan"],
+    ["a gap that is built", (s) => { cap(s, "intent-artifact").absent.push({ path: "packages/orchestration/src/reviewed-plan.ts", symbol: "reviewPlan" }); }, "GAP_BUILT", "capabilities[1].absent[1]:reviewPlan"],
     ["a practice neither cited nor set outside", (s) => { delete s.practices[2].outside; }, "PRACTICE_UNACCOUNTED", "skills"],
     ["a practice without an id, uncited", (s) => { delete s.practices[2].id; delete s.practices[2].outside; }, "PRACTICE_UNACCOUNTED", undefined],
     ["a cited practice set outside", (s) => { s.practices[0].outside = "not ours"; }, "PRACTICE_CITED_AND_OUTSIDE", "capture-intent"],
@@ -299,10 +299,10 @@ describe("a lie in the slice is refused", () => {
   });
 
   it("refuses a gap once its probe's name lands in the repository", () => {
-    const probe = cap(SLICE, "policy-skills").absent[0];
+    const probe = cap(SLICE, "intent-artifact").absent[0];
     const landed = `${REPO.read(probe.path)}\nexport const ${probe.symbol} = {};\n`;
     expect(validateSlice(SLICE, overlay({ [probe.path]: landed }))).toEqual([
-      { code: "GAP_BUILT", where: `capabilities[8].absent[0]:${probe.symbol}` },
+      { code: "GAP_BUILT", where: `capabilities[1].absent[0]:${probe.symbol}` },
     ]);
   });
 
@@ -480,7 +480,7 @@ describe("the views follow the slice in both directions", () => {
     expect(coverage.get("pr-review")).toEqual({ state: "planned", gaps: [], ready: 1, total: 2 });
     expect(coverage.get("feedback-loop")).toEqual({ state: "covered", gaps: [], ready: 2, total: 2 });
     expect(coverage.get("plan-mode")).toEqual({ state: "covered", gaps: [], ready: 3, total: 3 });
-    expect(coverage.get("requirements-design")).toEqual({ state: "partial", gaps: ["policy-skills"], ready: 4, total: 5 });
+    expect(coverage.get("requirements-design")).toEqual({ state: "covered", gaps: [], ready: 5, total: 5 });
     expect(coverage.get("evals")).toEqual({ state: "partial", gaps: ["model-evals"], ready: 0, total: 1 });
     const svg = renderPlaybook(SLICE);
     expect(groupOf(svg, "practice-plan-mode")).toContain("p. 19–21 · 3 of 3 built");
@@ -581,7 +581,7 @@ describe("the views follow the slice in both directions", () => {
 
 describe("a view edited by hand is refused", () => {
   const edits = [
-    ["a gap redrawn ready", FLOW_PATH, (svg) => svg.replace(groupOf(svg, "cap-policy-skills"), groupOf(svg, "cap-policy-skills").replace(/>gap</, ">ready<"))],
+    ["a gap redrawn ready", FLOW_PATH, (svg) => svg.replace(groupOf(svg, "cap-model-evals"), groupOf(svg, "cap-model-evals").replace(/>gap</, ">ready<"))],
     ["a partial practice redrawn covered", PLAYBOOK_PATH, (svg) => svg.replace('id="practice-evals" data-coverage="partial"', 'id="practice-evals" data-coverage="covered"')],
     ["a README row turned ready", README_PATH, (md) => md.replace("| Evals of the prompts with a real model | 2 · Verify the PRD | `gap`", "| Evals of the prompts with a real model | 2 · Verify the PRD | `ready`")],
   ];

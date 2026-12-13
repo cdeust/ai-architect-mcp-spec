@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { PolicyProofSchema } from "../../policy-skills.js";
 import { DefineHandoffV1Schema, JiraResultSchema } from "@prd-gen/core";
 import { AcceptedIntentV1Schema } from "../plan-review.js";
 import { ERROR_MESSAGE_CHARS } from "./bounded-io.js";
@@ -16,6 +17,7 @@ export const HandoffStateFields = {
     { message: `jira_result.detail exceeds ${ERROR_MESSAGE_CHARS} chars`, path: ["detail"] },
   ).optional(),
   passed_define: z.strictObject({
+    policy_skills: PolicyProofSchema.optional(),
     handoff: DefineHandoffV1Schema, intent: z.string(), accepted_intent_v1: AcceptedIntentV1Schema.optional(),
   }).optional(),
 };

@@ -1,3 +1,4 @@
+import { policyProof, type PolicySkills } from "./policy-skills.js";
 import { createHash } from "node:crypto";
 import type { DefineHandoffV1 } from "@prd-gen/core";
 import { defineEnvelopeText } from "./define-envelope.js";
@@ -65,12 +66,13 @@ export function buildVerifiedPlan(define: DefineHandoffV1, intent: string, step:
  * binding of the exact Define and proposal bytes, so a verdict on it covers
  * only that proposal for that Define.
  */
-export function bindPlanProposal(define: DefineHandoffV1, proposal: PlanProposal) {
+export function bindPlanProposal(define: DefineHandoffV1, proposal: PlanProposal, policies?: PolicySkills) {
   const binding = {
     version: 1 as const,
     run_id: define.run_id,
     define_sha256: fileSha256(defineEnvelopeText(define)),
     proposal_sha256: fileSha256(JSON.stringify(proposal)),
+    ...(policies && { policy_skills: policyProof(policies) }),
   };
   return { ...binding, plan_sha256: fileSha256(JSON.stringify(binding)), proposal };
 }

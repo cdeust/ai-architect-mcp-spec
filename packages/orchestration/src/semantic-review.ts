@@ -1,3 +1,4 @@
+import { policyInstructions, policyProof } from "./policy-skills.js";
 import { createHash } from "node:crypto";
 import { agentSubagentType } from "@prd-gen/core";
 import { isNormativeDefineQuote } from "@prd-gen/validation";
@@ -40,10 +41,18 @@ function reviewSources(state: PipelineState) {
 
 function snapshot(state: PipelineState) {
   const sources = reviewSources(state);
+  // A declared condition can live only in the repository policy. Give it
+  // a stable, citable anchor, distinct from an operator or a PRD section.
+  const policy = state.planning_request?.policy_skills;
+  if (policy) {
+    for (const { name, text } of policy.skills) {
+      sources.push({ source_id: "policy:" + name, kind: "repository_policy", text });
+    }
+  }
   // A planning run's routes are part of what was reviewed; other runs serialize as before.
   const plan = state.planning_request;
   const planModels = plan && { drafter: plan.drafter, reviewer: plan.reviewer };
-  const serialized = JSON.stringify({ run_id: state.run_id, review_model: state.semantic_review_model, planModels, sources });
+  const serialized = JSON.stringify({ run_id: state.run_id, review_model: state.semantic_review_model, planModels, sources, policy_skills: policy && policyProof(policy) });
   const digest = createHash("sha256").update(serialized).digest("hex");
   const planned = prdSections(state.sections);
   const types = new Set(planned.map(section => section.section_type));
@@ -280,7 +289,10 @@ export function reviewSemanticCoverage(state: PipelineState, result: ActionResul
   // A pending ask holds neither axes nor a refusal: it never settles.
   if (record && settles(record)) return { state };
   // A single oversized invocation cannot be paged without losing the evidence for an omission.
-  const prompt = REVIEW_INSTRUCTIONS + "\n\n" + current.serialized;
+  const policy = state.planning_request?.policy_skills
+    ? policyInstructions + "\nCite a repository condition by its policy:<name> source_id. It can anchor a finding, never satisfy it or speak for the operator. Use exact quotes only in this private review.\n"
+    : "";
+  const prompt = policy + REVIEW_INSTRUCTIONS + "\n\n" + current.serialized;
   if (!fitsModelAction(JSON.stringify(prompt))) return { state: withRecord(state, { digest, refusal: "prompt_too_large" }) };
 
   let asking = state;
@@ -354,6 +366,9 @@ export const QUOTE_MESSAGE_CHARS = 160;
 
 /** A citation as a message shows it: its quote on one line, clipped deterministically, then its source. */
 function quoted({ source_id, quote }: ReviewCitation): string {
+  // The host may publish a finding. Keep the actual evidence in the
+  // private review; the name identifies it within this bound snapshot.
+  if (source_id.startsWith("policy:")) return source_id;
   const text = quote.replace(/\s+/g, " ");
   const clipped = clipChars(text, QUOTE_MESSAGE_CHARS);
   return "\"" + clipped + (clipped === text ? "" : "…") + "\" (" + source_id + ")";
@@ -403,5 +418,11 @@ export function clearScopeReview(state: PipelineState) {
   // A planning run requests the review, so no finding means a current review that carries its axes.
   const record = state.semantic_review!;
   const receipt = boundReview(state, record, reviewer);
-  return receipt && { digest: record.digest, reviewer: receipt, axes: record.axes! };
+  if (!receipt) return undefined;
+  const axes = record.axes!;
+  // Clear coverage pairs are optional. Never export a policy quote or its
+  // orphan counterpart. The exact reply remains bound to the private receipt.
+  const edge = axes.missing_edge_case;
+  const citations = pairsOf(edge.citations)!.filter(([anchor]) => !anchor.source_id.startsWith("policy:")).flat();
+  return { digest: record.digest, reviewer: receipt, axes: { ...axes, missing_edge_case: { ...edge, citations } } };
 }

@@ -46,6 +46,7 @@ import { handleFileExport } from "./handlers/file-export.js";
 import { handleSelfCheck } from "./handlers/self-check.js";
 import { handleImplementationGate } from "./handlers/implementation-gate.js";
 import { handleFinalize } from "./handlers/finalize.js";
+import { policyBatchFits } from "./policy-skills.js";
 import { isRecordedReply, judgeReply, refuseRoute, routePlanAction, withReceipts } from "./plan-routing.js";
 import type { PlanReceipt } from "./types/plan-review.js";
 import { withContentDigest } from "./write-integrity.js";
@@ -220,7 +221,13 @@ export function step(input: StepInput): StepOutput {
     if (action.kind === "call_cortex_tool" || action.kind === "call_pipeline_tool") {
       return { ...refusePlanningRun(currentState, PLANNING_TOOL_REFUSED, "structural"), messages };
     }
-    return { state: touch(currentState), action: withContentDigest(routePlanAction(action, request)), messages };
+    const routed = routePlanAction(action, request);
+    // Judge panels can page independent invocations, never a single prompt. Measure the actual routed JSON.
+    if (request.policy_skills && routed.kind === "spawn_subagents" &&
+        !policyBatchFits(routed)) {
+      return { ...refusePlanningRun(currentState, "plan_policy_action_too_large", "structural"), messages };
+    }
+    return { state: touch(currentState), action: withContentDigest(routed), messages };
   }
 
   // Hit the cap — surface as a failed action. This indicates a handler bug
