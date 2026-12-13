@@ -12,7 +12,7 @@
   },
   "dependencies": {
     "@prd-gen/core": "workspace:*",
-    "js-yaml": "^5.5.0",
+    "js-yaml": "^5.6.0",
     "markdown-it": "^15.0.3",
     "zod": "^4.6.7"
   },
