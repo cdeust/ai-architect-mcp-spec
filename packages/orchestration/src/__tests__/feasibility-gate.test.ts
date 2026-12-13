@@ -10,7 +10,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import { newPipelineState, step } from "../index.js";
+import { contentSha256, newPipelineState, step } from "../index.js";
 import type { ActionResult, PipelineState } from "../index.js";
 
 function stateAt(
@@ -62,6 +62,28 @@ describe("feasibility-gate", () => {
     expect(out.action.multi_select).toBe(false);
     // State must NOT have advanced — handler is awaiting the user's answer.
     expect(out.state.current_step).toBe("feasibility_gate");
+  });
+
+  it("requires a fresh accepted document rather than silently replacing scope", () => {
+    const feature = "Implement printing and export, plus preview.";
+    const planning_request = {
+      step: "print", verdict_cap: 10,
+      drafter: { provider: "openai", model: "draft" },
+      reviewer: { provider: "openai", model: "judge" },
+      accepted_intent_v1: { source_sha256: contentSha256(feature + "\n"), feature_sha256: contentSha256(feature) },
+    } as const;
+    const state = stateAt(feature, { planning_request });
+    const answer = { kind: "user_answer" as const, question_id: "feasibility_focus", selected: [] };
+    const changed = step({ state, result: { ...answer, freeform: "Print only." } });
+    const reason = "Scope changed. Correct the intent and accept the new revision before restarting Define.";
+    expect(changed.action).toEqual({ kind: "failed", reason, step: "feasibility_gate" });
+    expect(changed.state).toMatchObject({ current_step: "complete", errors: [reason], error_kinds: ["structural"], feature_description: feature });
+    const same = step({ state, result: { ...answer, freeform: feature } });
+    expect(same.state.current_step).toBe("clarification");
+    expect(same.state.feature_description).toBe(feature);
+    const { accepted_intent_v1: _, ...legacy } = planning_request;
+    const text = step({ state: stateAt(feature, { planning_request: legacy }), result: { ...answer, freeform: "Print only." } });
+    expect(text.state.feature_description).toBe("Print only.");
   });
 
   it("user_answer with freeform replaces feature_description and advances", () => {

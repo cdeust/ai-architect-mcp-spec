@@ -466,6 +466,25 @@ exports[`lists the complete MCP tool descriptors 1`] = `
       "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "properties": {
+          "accepted_intent_v1": {
+            "additionalProperties": false,
+            "description": "For plan_step only: host attestation of the accepted source revision and exact UTF-8 feature_description. No raw draft or path.",
+            "properties": {
+              "feature_sha256": {
+                "pattern": "^[a-f0-9]{64}$",
+                "type": "string",
+              },
+              "source_sha256": {
+                "pattern": "^[a-f0-9]{64}$",
+                "type": "string",
+              },
+            },
+            "required": [
+              "source_sha256",
+              "feature_sha256",
+            ],
+            "type": "object",
+          },
           "codebase_path": {
             "description": "Absolute path to the codebase. Triggers index_codebase via ai-architect-mcp-codebase.",
             "type": "string",

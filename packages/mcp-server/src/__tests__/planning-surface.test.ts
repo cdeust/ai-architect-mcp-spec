@@ -12,7 +12,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { NextActionSchema, type PipelineState } from "@prd-gen/orchestration";
+import { NextActionSchema, PipelineStateSchema, readDefineHandoff, type PipelineState } from "@prd-gen/orchestration";
 import { registerPipelineTools } from "../pipeline-tools.js";
 import { drafter, makePlanningHost, panel, PLAN_STEP, PLANNING_ENV, PLANNING_START, PLANNING_VERDICT_CAP, reviewer, routeEnv } from "./fixtures/planning-host.js";
 
@@ -62,6 +62,7 @@ function configure(env: Record<string, string | undefined>) {
 }
 
 const REFUSALS = {
+  plan_intent_mismatch: "An accepted intent requires plan_step and the exact feature_description accepted by the host.",
   plan_external_codebase_unsupported: "A planning run connects Architect OS to Spec only: it takes no codebase_path.",
   plan_models_unavailable:
     "Configure PRD_GEN_PLAN_DRAFTER and PRD_GEN_PLAN_REVIEWER (provider/model) with different models for plan drafting and review, and PRD_GEN_PLAN_VERDICT_CAP (a positive whole number) for its self-check verdicts.",
@@ -83,11 +84,40 @@ async function startedState(args: Record<string, unknown>) {
   return { run_id, state: (body(full) as { state: PipelineState }).state };
 }
 
+const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+const accepted = (feature: string) => ({
+  source_sha256: hash("<!-- human draft -->\r\n" + feature),
+  feature_sha256: hash(feature),
+});
+
+describe("accepted_intent_v1: the host's decision, not a model or file receipt", () => {
+  it("refuses an outdated feature digest or a non-planning request", async () => {
+    configure({});
+    const accepted_intent_v1 = accepted(PLANNING_START.feature_description);
+    await refused({ ...PLANNING_START, accepted_intent_v1, feature_description: "Changed" }, "plan_intent_mismatch");
+    await refused({ feature_description: PLANNING_START.feature_description, accepted_intent_v1 }, "plan_intent_mismatch");
+  });
+
+  it("does not mistake ready, a partial digest or a file receipt for a decision", async () => {
+    configure({});
+    for (const accepted_intent_v1 of [
+      { status: "ready" }, { source_sha256: hash("draft") },
+      { source_sha256: "wrong", feature_sha256: hash(PLANNING_START.feature_description) },
+      { ...accepted(PLANNING_START.feature_description), kind: "file_written" },
+    ]) {
+      const bad = await call("start_pipeline", { ...PLANNING_START, accepted_intent_v1 });
+      expect(bad.isError).toBe(true);
+    }
+  });
+});
+
 describe("start_pipeline for a planning run", () => {
   it("publishes plan_step and cortex_enabled with what they mean", async () => {
     const { tools } = await client.listTools();
     const start = tools.find((tool) => tool.name === "start_pipeline")!;
     const properties = start.inputSchema.properties as Record<string, Record<string, unknown>>;
+    expect(properties.accepted_intent_v1?.description).toBe(
+      "For plan_step only: host attestation of the accepted source revision and exact UTF-8 feature_description. No raw draft or path.");
     expect(properties.plan_step).toEqual({
       type: "string", pattern: "^[a-z][a-z0-9-]{0,31}$",
       description: "Draft a plan for the named architect-os Step and have it reviewed independently. The drafting and reviewing routes are the server's PRD_GEN_PLAN_DRAFTER and PRD_GEN_PLAN_REVIEWER (provider/model). Takes no codebase_path.",
@@ -167,10 +197,12 @@ describe("start_pipeline for a planning run", () => {
 
 describe("a planning run driven over MCP", () => {
   /** Drive a started planning run with the host until its end; the submissions carry the receipts. */
-  async function drive(named?: Parameters<typeof makePlanningHost>[0]) {
+  async function drive(named?: Parameters<typeof makePlanningHost>[0], start: Record<string, unknown> = PLANNING_START) {
     configure({});
     const respond = makePlanningHost(named);
-    let envelope = body(await call("start_pipeline", PLANNING_START)) as { run_id: string; action: unknown };
+    let envelope = body(await call("start_pipeline", start)) as { run_id: string; action: unknown };
+    if (start.accepted_intent_v1) expect(envelope).toHaveProperty("state_summary.accepted_intent_v1", start.accepted_intent_v1);
+    else expect(envelope).not.toHaveProperty("state_summary.accepted_intent_v1");
     const { run_id } = envelope;
     for (let turn = 0; turn < 300; turn++) {
       const action = NextActionSchema.parse(envelope.action);
@@ -181,6 +213,26 @@ describe("a planning run driven over MCP", () => {
     }
     throw new Error("The planning run never ended");
   }
+
+  it("keeps the original source revision through the full independent Plan replay", async () => {
+    const accepted_intent_v1 = accepted(PLANNING_START.feature_description);
+    const { run_id, action } = await drive(undefined, { ...PLANNING_START, accepted_intent_v1 });
+    expect(action).toMatchObject({ kind: "done", outcome: { status: "passed" } });
+    const full = await call("get_pipeline_state", { run_id, format: "full" });
+    const state = PipelineStateSchema.parse(body(full).state);
+    expect(state.passed_define?.accepted_intent_v1).toEqual(accepted_intent_v1);
+    expect(state.planning_request?.accepted_intent_v1).toEqual(accepted_intent_v1);
+    expect(state.feature_description).toBe(PLANNING_START.feature_description);
+    const stale = PipelineStateSchema.safeParse({ ...state, feature_description: state.feature_description + " " });
+    expect(stale.error?.issues.map((issue) => issue.message)).toEqual([
+      "PipelineState: feature_description differs from the accepted intent.",
+    ]);
+    const changed = { ...accepted_intent_v1, source_sha256: hash("same text, different source") };
+    const planning_request = { ...state.planning_request!, accepted_intent_v1: changed };
+    expect(readDefineHandoff({ ...state, planning_request }, null)).toHaveProperty("error.code", "define_not_ready");
+    const reviewed = await call("get_pipeline_state", { run_id, format: "reviewed_plan_v1", plan_step: PLAN_STEP });
+    expect(body(reviewed)).toHaveProperty("reviewed_plan.verdict.status", "clear");
+  });
 
   it("keeps each receipt and the action it answers, and serves the reviewed plan", async () => {
     const { run_id, action } = await drive();

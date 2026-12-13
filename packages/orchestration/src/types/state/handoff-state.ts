@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { DefineHandoffV1Schema, JiraResultSchema } from "@prd-gen/core";
+import { AcceptedIntentV1Schema } from "../plan-review.js";
 import { ERROR_MESSAGE_CHARS } from "./bounded-io.js";
 
 /**
@@ -14,7 +15,9 @@ export const HandoffStateFields = {
     result => result.status !== "failed" || result.detail.length <= ERROR_MESSAGE_CHARS,
     { message: `jira_result.detail exceeds ${ERROR_MESSAGE_CHARS} chars`, path: ["detail"] },
   ).optional(),
-  passed_define: z.strictObject({ handoff: DefineHandoffV1Schema, intent: z.string() }).optional(),
+  passed_define: z.strictObject({
+    handoff: DefineHandoffV1Schema, intent: z.string(), accepted_intent_v1: AcceptedIntentV1Schema.optional(),
+  }).optional(),
 };
 
 /** A kept Define belongs to the run that keeps it. */

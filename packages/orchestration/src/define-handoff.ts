@@ -35,6 +35,12 @@ export function readPlanReviewRecord(state: PipelineState): PipelineState["plann
   return planReviewRecord(state, "handoff" in projection ? projection.handoff : undefined);
 }
 
+/** Preserve both digests in the private checkpoint, never in the public Define v1 document. */
+function snapshot(state: PipelineState, handoff: DefineHandoffV1) {
+  const accepted_intent_v1 = state.planning_request?.accepted_intent_v1;
+  return { handoff, intent: state.feature_description, ...(accepted_intent_v1 && { accepted_intent_v1 }) };
+}
+
 /**
  * Keep the passed projection on the state that leaves the gate, so a read
  * after "PRD only" or the automatic completion serves exactly what passed.
@@ -46,7 +52,7 @@ export function withPassedDefine(state: PipelineState): PipelineState {
     const { passed_define: _refused, ...rest } = state;
     return rest;
   }
-  return { ...state, passed_define: { handoff: projection.handoff, intent: state.feature_description } };
+  return { ...state, passed_define: snapshot(state, projection.handoff) };
 }
 
 /**
@@ -96,10 +102,10 @@ function readPassedDefine(
   if (action?.kind === "done" && !completionAgrees(state, action)) return disagreement();
   const current = projectDefineState(state);
   if ("error" in current) return current;
-  if (!isDeepStrictEqual({ handoff: current.handoff, intent: state.feature_description }, passed)) {
+  if (!isDeepStrictEqual(snapshot(state, current.handoff), passed)) {
     return refusal("define_not_ready", "The checkpoint no longer projects the Define kept when the run finished.");
   }
-  return passed;
+  return { handoff: passed.handoff, intent: passed.intent };
 }
 
 /** Read a validated Define checkpoint without granting implementation authority. */

@@ -198,6 +198,23 @@ describe("architect-os starts a reviewed planning run on the built bundle", () =
     await expect(negotiateStartup(client)).resolves.toBeUndefined();
   });
 
+  it("echoes both host digests for corrected UTF-8 bytes and neither for legacy text", async () => {
+    const producer = await connect();
+    const feature_description = "# Intent: Résumé\n\n## Constraint\n\nLocal only.";
+    const hash = (value: string) => createHash("sha256").update(value).digest("hex");
+    const accepted_intent_v1 = {
+      source_sha256: hash("<!-- human draft -->\r\n" + feature_description),
+      feature_sha256: hash(feature_description),
+    };
+    const artifact = { ...START, feature_description, accepted_intent_v1 };
+    const start = JSON.parse(await producer.call("start_pipeline", artifact));
+    expect(start).toHaveProperty("state_summary.accepted_intent_v1", accepted_intent_v1);
+    const legacy = JSON.parse(await producer.call("start_pipeline", START));
+    expect(legacy).not.toHaveProperty("state_summary.accepted_intent_v1");
+    await expect(producer.call("start_pipeline", { ...artifact, feature_description: "Changed" }))
+      .rejects.toThrow('"code":"plan_intent_mismatch"');
+  });
+
   it("starts the run architect-os asks for: one text part with a run_id", async () => {
     const producer = await connect();
     await negotiateStartup(producer.client);

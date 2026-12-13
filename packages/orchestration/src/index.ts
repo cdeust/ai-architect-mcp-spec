@@ -142,6 +142,7 @@ export {
   PlanModelSchema,
   PlanRevisionSchema,
   PlanStepNameSchema,
+  AcceptedIntentV1Schema,
   PlanningRequestSchema,
   type PlanModel,
   type PlanningRequest,

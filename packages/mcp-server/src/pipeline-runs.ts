@@ -89,6 +89,7 @@ export function envelope(
     messages,
     action,
     state_summary: {
+      ...(state.planning_request?.accepted_intent_v1 && { accepted_intent_v1: state.planning_request.accepted_intent_v1 }),
       sections: state.sections.map((s) => ({
         section_type: s.section_type,
         status: s.status,
@@ -123,6 +124,7 @@ export function planningSizeError(kind: keyof typeof planningSizeErrors) {
 
 /** The refusals of start_pipeline for a planning run (plan_step) and for its Cortex mode, by code. */
 const planRefusals = {
+  plan_intent_mismatch: "An accepted intent requires plan_step and the exact feature_description accepted by the host.",
   plan_external_codebase_unsupported: "A planning run connects Architect OS to Spec only: it takes no codebase_path.",
   plan_models_unavailable:
     "Configure PRD_GEN_PLAN_DRAFTER and PRD_GEN_PLAN_REVIEWER (provider/model) with different models for plan drafting and review, and PRD_GEN_PLAN_VERDICT_CAP (a positive whole number) for its self-check verdicts.",
