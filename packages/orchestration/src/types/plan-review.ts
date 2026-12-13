@@ -4,6 +4,7 @@
  * binds to the exact drafted bytes, and the state the reducer keeps of them.
  */
 import { z } from "zod";
+import { PolicySkillsSchema } from "../policy-skills.js";
 import { MODEL_REPLY_MAX_CHARS } from "./state/bounded-io.js";
 
 /**
@@ -220,6 +221,7 @@ export const ModelPlanProposalSchema = PlanProposalSchema.refine(fitsPlanReply);
  */
 export const PlanningRequestSchema = z.strictObject({
   accepted_intent_v1: AcceptedIntentV1Schema.optional(),
+  policy_skills: PolicySkillsSchema.optional(),
   step: PlanStepNameSchema,
   drafter: PlanModelSchema,
   reviewer: PlanModelSchema,

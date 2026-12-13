@@ -1,3 +1,4 @@
+import { missingPolicy, policyProof } from "./policy-skills.js";
 import { permitsDefineHandoff } from "./architect-os-boundary.js";
 import { findDefineDecisionConflicts } from "./define-decisions.js";
 import { semanticReviewFindings } from "./semantic-review.js";
@@ -38,7 +39,9 @@ export function readPlanReviewRecord(state: PipelineState): PipelineState["plann
 /** Preserve both digests in the private checkpoint, never in the public Define v1 document. */
 function snapshot(state: PipelineState, handoff: DefineHandoffV1) {
   const accepted_intent_v1 = state.planning_request?.accepted_intent_v1;
-  return { handoff, intent: state.feature_description, ...(accepted_intent_v1 && { accepted_intent_v1 }) };
+  const policies = state.planning_request?.policy_skills;
+  return { handoff, intent: state.feature_description, ...(accepted_intent_v1 && { accepted_intent_v1 }),
+    ...(policies && { policy_skills: policyProof(policies) }) };
 }
 
 /**
@@ -184,6 +187,9 @@ function projectDefineState(state: PipelineState): Projection {
     return refusal("define_document_invalid", z.prettifyError(parsed.error));
   }
 
+  const policies = state.planning_request?.policy_skills;
+  const missing = policies && missingPolicy(policies, parsed.data.acceptance);
+  if (missing) return refusal("define_not_ready", "Missing acceptance criterion for policy: " + missing.name);
   const failure = validateDocument(sections).violations.find(isBlockingViolation);
   if (failure) {
     return refusal("define_document_invalid", `${failure.rule}: ${failure.message}`);

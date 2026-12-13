@@ -11,7 +11,7 @@
     { "id": "capture-intent", "title": "Capture intent", "column": "Plan", "row": 0, "pages": [11, 13] },
     { "id": "requirements-design", "title": "Requirements & design", "column": "Design", "row": 0, "pages": [15, 17] },
     { "id": "skills", "title": "Skills", "column": "Build", "row": 0, "pages": [25, 26],
-      "outside": "Spec ships one host skill to drive its own pipeline; it neither writes nor loads an organization's skills. The policy skills that Requirements & design needs are the gap policy-skills." },
+      "outside": "Spec ships one host skill to drive its own pipeline; it neither writes nor loads an organization's skills. During planning, Requirements & design consumes policy data supplied by the host, not native skills." },
     { "id": "claude-md", "title": "CLAUDE.md", "column": "Build", "row": 1, "pages": [23, 24],
       "outside": "Spec gives no CLAUDE.md to the repositories it plans for. This repository's own CLAUDE.md is how the repository is run, not what Spec delivers." },
     { "id": "subagents", "title": "Subagents", "column": "Build", "row": 2, "pages": [27, 29],
@@ -130,9 +130,11 @@
     },
     {
       "id": "policy-skills", "stage": "verify", "title": "Organization policies applied as skills",
-      "status": "gap", "practice": "requirements-design", "page": 15,
-      "gap": "Spec checks a PRD against its own rules. It takes no brand, security, compliance or UX policy of the organization as a skill to constrain the spec (p. 15, prerequisites; p. 17, governance).",
-      "absent": [{ "path": "packages/mcp-server/src/tools/start-pipeline.ts", "symbol": "policy_skills" }]
+      "status": "ready", "practice": "requirements-design", "page": 15,
+      "code": [{ "path": "packages/orchestration/src/policy-skills.ts", "symbol": "policyProof" }],
+      "tests": [{ "path": "packages/orchestration/src/__tests__/plan-review-run.test.ts",
+        "title": "binds the declared policy to an acceptance criterion, Define, Plan and both reviews",
+        "mentions": "policyProof" }]
     },
     {
       "id": "model-evals", "stage": "verify", "title": "Evals of the prompts with a real model",

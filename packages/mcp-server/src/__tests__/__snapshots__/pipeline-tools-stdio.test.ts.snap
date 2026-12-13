@@ -502,6 +502,48 @@ exports[`lists the complete MCP tool descriptors 1`] = `
             "pattern": "^[a-z][a-z0-9-]{0,31}$",
             "type": "string",
           },
+          "policy_skills": {
+            "additionalProperties": false,
+            "description": "For plan_step only: ordered repository policy data supplied by the caller, not verified by Spec against Git.",
+            "properties": {
+              "commit": {
+                "pattern": "^[0-9a-f]{40}$",
+                "type": "string",
+              },
+              "skills": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "name": {
+                      "pattern": "^[a-z0-9][a-z0-9-]{0,63}$",
+                      "type": "string",
+                    },
+                    "text": {
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "name",
+                    "text",
+                  ],
+                  "type": "object",
+                },
+                "maxItems": 8,
+                "minItems": 1,
+                "type": "array",
+              },
+              "target_sha256": {
+                "pattern": "^[0-9a-f]{64}$",
+                "type": "string",
+              },
+            },
+            "required": [
+              "target_sha256",
+              "commit",
+              "skills",
+            ],
+            "type": "object",
+          },
           "prd_context": {
             "description": "The kind of PRD the request calls for, declared by the host, which has the whole conversation where the server has only feature_description. Omit it and the server reads the kind from the words of feature_description, or asks the user. get_prd_context_info gives the clarification range and the section count of a kind.",
             "enum": [

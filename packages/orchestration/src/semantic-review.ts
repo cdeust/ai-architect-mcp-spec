@@ -1,3 +1,4 @@
+import { policyInstructions } from "./policy-skills.js";
 import { createHash } from "node:crypto";
 import { agentSubagentType } from "@prd-gen/core";
 import { isNormativeDefineQuote } from "@prd-gen/validation";
@@ -43,7 +44,7 @@ function snapshot(state: PipelineState) {
   // A planning run's routes are part of what was reviewed; other runs serialize as before.
   const plan = state.planning_request;
   const planModels = plan && { drafter: plan.drafter, reviewer: plan.reviewer };
-  const serialized = JSON.stringify({ run_id: state.run_id, review_model: state.semantic_review_model, planModels, sources });
+  const serialized = JSON.stringify({ run_id: state.run_id, review_model: state.semantic_review_model, planModels, sources, policy_skills: plan?.policy_skills });
   const digest = createHash("sha256").update(serialized).digest("hex");
   const planned = prdSections(state.sections);
   const types = new Set(planned.map(section => section.section_type));
@@ -280,7 +281,7 @@ export function reviewSemanticCoverage(state: PipelineState, result: ActionResul
   // A pending ask holds neither axes nor a refusal: it never settles.
   if (record && settles(record)) return { state };
   // A single oversized invocation cannot be paged without losing the evidence for an omission.
-  const prompt = REVIEW_INSTRUCTIONS + "\n\n" + current.serialized;
+  const prompt = (state.planning_request?.policy_skills ? policyInstructions + "\n" : "") + REVIEW_INSTRUCTIONS + "\n\n" + current.serialized;
   if (!fitsModelAction(JSON.stringify(prompt))) return { state: withRecord(state, { digest, refusal: "prompt_too_large" }) };
 
   let asking = state;

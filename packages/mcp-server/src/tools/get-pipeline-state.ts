@@ -80,7 +80,12 @@ const handleGetPipelineState: ToolCallback<ReturnType<typeof getPipelineStateInp
       // priority (grounding → clarifications → section content → the Plan
       // review's replies → tickets and the kept Define), recording
       // every shed in __bounded. source: bound-full-state.ts.
-      payload = boundFullStateResponse(state);
+      const full = boundFullStateResponse(state);
+      // The private policy must stay intact. If even the diagnostic floor cannot
+      // travel, keep the checkpoint and its narrow, paged selectors available.
+      if (state.planning_request?.policy_skills && full.__bounded.final_chars > MAX_RESPONSE_CHARS)
+        return planningSizeError("policy_state");
+      payload = full;
     } else if (format === "grounding") {
       // The narrow re-fetch path for the blobs format:"full" sheds first.
       // Each blob is bounded at the input contract (codebase_grounding ≈ 90k

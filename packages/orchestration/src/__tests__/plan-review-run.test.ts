@@ -15,6 +15,9 @@
  * planning run and carries receipts is played from architect-os's side in
  * mcp-server's aos-planning-negotiation-stdio.test.ts.
  */
+import { agentDispatch } from "@prd-gen/core";
+import { DRAFT_INSTRUCTION } from "../plan-instructions.js";
+import { policyInstructions, policyProof, policyFits } from "../policy-skills.js";
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import {
@@ -565,6 +568,73 @@ function answer(action: NextAction, canned: ReturnType<typeof makeCannedDispatch
 
 describe("a whole planning run", () => {
   const honest: Receipt = (_, invocation) => invocation.model_route && served(invocation.model_route);
+  const policy_skills = {
+    target_sha256: "a".repeat(64), commit: "b".repeat(40),
+    skills: [{ name: "dates-iso", text: "Use ISO 8601 for rendered dates." }],
+  };
+  const declared = { ...planning_request, policy_skills };
+  const applyDates = (result: ActionResult, action: Batch): ActionResult =>
+    action.batch_id === "section_generate_acceptance_criteria" && result.kind === "subagent_batch_result"
+      ? { ...result, responses: result.responses.map(item => ({ ...item,
+        raw_text: "- AC-001: [policy:dates-iso] Display the saved commit date as YYYY-MM-DD (FR-001)." })) }
+      : result;
+
+  // spec-slice: policy-skills
+  it("binds the declared policy to an acceptance criterion, Define, Plan and both reviews", () => {
+    const accepted_intent_v1 = {
+      source_sha256: "e".repeat(64),
+      feature_sha256: createHash("sha256").update("Add OAuth login to the web app").digest("hex"),
+    };
+    const requested = { ...declared, accepted_intent_v1 };
+    const { state, actions, last } = run(requested, honest, true, applyDates);
+    expect(state.passed_define?.accepted_intent_v1).toStrictEqual(accepted_intent_v1);
+    const plain = run(planning_request, honest);
+    const draft = plain.actions.find((a): a is Batch => a.kind === "spawn_subagents" && a.batch_id.startsWith("spec_plan_draft_"));
+    expect(draft!.invocations[0]!.prompt.startsWith(agentDispatch({ kind: "team", name: "architect" }, DRAFT_INSTRUCTION).prompt)).toBe(true);
+    expect(last).toMatchObject({ kind: "done", outcome: { status: "passed" } });
+    const restored = PipelineStateSchema.parse(JSON.parse(JSON.stringify(state)));
+    expect(restored.planning_request?.policy_skills).toStrictEqual(policy_skills);
+    expect(restored.passed_define?.policy_skills).toStrictEqual(policyProof(policy_skills));
+    for (const prefix of ["section_generate_", "self_check_scope_coverage_", "spec_plan_draft_", "spec_plan_review_"]) {
+      const batches = actions.filter((a): a is Batch => a.kind === "spawn_subagents" && a.batch_id.startsWith(prefix));
+      expect(batches).toHaveLength(prefix === "section_generate_" ? 4 : 1);
+      for (const { invocations } of batches) {
+        expect(invocations[0]!.prompt).toContain(policyInstructions + "\n");
+        expect(invocations[0]!.prompt).toContain(JSON.stringify(policy_skills));
+      }
+    }
+    const define = readDefineHandoff(restored, last);
+    if (!("handoff" in define)) throw Error(JSON.stringify(define));
+    expect(define.handoff.acceptance[0]!.text).toContain("[policy:dates-iso] Display");
+    const reviewed = readReviewedPlanReply(restored, define.handoff, "delivery");
+    if (!("reviewed_plan" in reviewed)) throw Error(JSON.stringify(reviewed));
+    const { version, run_id, define_sha256, proposal_sha256, plan_sha256 } = reviewed.reviewed_plan;
+    const binding = { version, run_id, define_sha256, proposal_sha256, policy_skills: policyProof(policy_skills) };
+    expect(reviewed.reviewed_plan.policy_skills).toStrictEqual(binding.policy_skills);
+    expect(plan_sha256).toBe(createHash("sha256").update(JSON.stringify(binding) + "\n").digest("hex"));
+    expect(JSON.stringify({ define, reviewed })).not.toContain(policy_skills.skills[0]!.text);
+    const stale = { ...restored, planning_request: { ...requested, policy_skills: { ...policy_skills, commit: "c".repeat(40) } } };
+    expect(semanticReviewDigest(stale)).not.toBe(semanticReviewDigest(restored));
+    expect(readDefineHandoff(stale, last)).toHaveProperty("error.code", "define_not_ready");
+    expect(readReviewedPlan(stale, define.handoff, "delivery")).toHaveProperty("error.code", "plan_review_required");
+  });
+
+  it("withholds the planning handoff when the sections omit the policy, even if the scope judge said clear", () => {
+    const { last, state } = run(declared, honest);
+    expect(last).toMatchObject({ kind: "done", outcome: { status: "needs_attention" } });
+    expect(readDefineHandoff(state, last)).toEqual({ error: { code: "define_not_ready", message: "Missing acceptance criterion for policy: dates-iso" } });
+    expect(state.planning).toBeUndefined();
+  });
+
+  it("refuses an actual routed action that cannot carry its policy whole", () => {
+    const full = { ...policy_skills, skills: ["a", "b", "c"].map(name => ({ name, text: "x".repeat(16000) })) };
+    expect(policyFits(full)).toBe(true);
+    const request = { ...declared, policy_skills: full };
+    const { last, state } = run(request, honest);
+    expect(state.error_kinds.at(-1)).toBe("structural");
+    expect(last).toEqual({ kind: "failed", step: "section_generation", reason: "plan_policy_action_too_large" });
+  });
+
   const allowed = new Set(["spawn_subagents", "ask_user", "write_file", "done", "failed"]);
 
   it("asks a refused scope review once more under its own id and completes with the accepted retry", () => {

@@ -124,6 +124,7 @@ export {
   type StubAgentInvokerOptions,
 } from "./production-dispatcher.js";
 export { defineEnvelopeText, readDefineHandoff, readPlanReviewRecord } from "./define-handoff.js";
+export { PolicySkillsSchema, policyFits, policyProof } from "./policy-skills.js";
 export { buildVerifiedPlan } from "./verified-plan.js";
 export {
   acceptPlanClarification,

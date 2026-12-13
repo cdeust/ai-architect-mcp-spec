@@ -13,6 +13,8 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { NextActionSchema, PipelineStateSchema, readDefineHandoff, type PipelineState } from "@prd-gen/orchestration";
+import { runs } from "../pipeline-runs.js";
+import * as bounds from "../bound-full-state.js";
 import { registerPipelineTools } from "../pipeline-tools.js";
 import { drafter, makePlanningHost, panel, PLAN_STEP, PLANNING_ENV, PLANNING_START, PLANNING_VERDICT_CAP, reviewer, routeEnv } from "./fixtures/planning-host.js";
 
@@ -62,6 +64,8 @@ function configure(env: Record<string, string | undefined>) {
 }
 
 const REFUSALS = {
+  plan_policy_requires_step: "Policy skills require a planning run.",
+  plan_policy_too_large: "The complete policy input exceeds the model action budget.",
   plan_intent_mismatch: "An accepted intent requires plan_step and the exact feature_description accepted by the host.",
   plan_external_codebase_unsupported: "A planning run connects Architect OS to Spec only: it takes no codebase_path.",
   plan_models_unavailable:
@@ -107,6 +111,103 @@ describe("accepted_intent_v1: the host's decision, not a model or file receipt",
     ]) {
       const bad = await call("start_pipeline", { ...PLANNING_START, accepted_intent_v1 });
       expect(bad.isError).toBe(true);
+    }
+  });
+});
+
+async function finish(envelope: { run_id: string; action: unknown }, respond: ReturnType<typeof makePlanningHost>) {
+  const { run_id } = envelope;
+  for (let turn = 0; turn < 300; turn++) {
+    const action = NextActionSchema.parse(envelope.action);
+    if (action.kind === "done" || action.kind === "failed") return { run_id, action };
+    const result = await call("submit_action_result", { run_id, result: respond(action) });
+    expect(result.isError, result.content[0]?.text).toBeFalsy();
+    envelope = body(result) as typeof envelope;
+  }
+  throw new Error("The planning run never ended");
+}
+
+describe("planning policy on the MCP surface", () => {
+  const skill = { name: "dates-iso", text: "Display all dates as ISO 8601.\r\n" };
+  const policy_skills = { target_sha256: hash("target"), commit: "d".repeat(40), skills: [skill] };
+
+  it("acknowledges exact policy digests but no policy text, and keeps the private input", async () => {
+    configure({});
+    const start = await call("start_pipeline", { ...PLANNING_START, policy_skills });
+    expect(start.isError).toBeFalsy();
+    const envelope = body(start) as { run_id: string; action: unknown };
+    expect(envelope).toHaveProperty("state_summary.policy_skills",
+      { ...policy_skills, skills: [{ name: skill.name, sha256: hash(skill.text) }] });
+    expect(JSON.stringify(body(start).state_summary)).not.toContain("Display all dates");
+    const full = await call("get_pipeline_state", { run_id: envelope.run_id, format: "full" });
+    expect(body(full)).toHaveProperty("state.planning_request.policy_skills", policy_skills);
+    const { tools } = await client.listTools();
+    expect(tools.find(t => t.name === "start_pipeline")!.inputSchema.properties?.policy_skills)
+      .toMatchObject({ type: "object", description:
+        "For plan_step only: ordered repository policy data supplied by the caller, not verified by Spec against Git." });
+    const { action } = await finish(envelope, makePlanningHost());
+    expect(action).toMatchObject({ kind: "done", outcome: { status: "needs_attention" } });
+  });
+
+  it("returns a stable, machine-readable refusal for the private state", async () => {
+    // Read the table at module initialization, as a fresh stdio process does.
+    vi.resetModules();
+    const { planningSizeError } = await import("../pipeline-runs.js");
+    expect(planningSizeError("policy_state")).toEqual({
+      isError: true, content: [{ type: "text", text: JSON.stringify({ error: {
+        code: "policy_state_too_large",
+        message: "The complete policy state exceeds the MCP response budget. Request summary or action.",
+      } }) }],
+    });
+  });
+
+  it("refuses an oversized private diagnostic floor, preserving the narrow recovery path", async () => {
+    configure({});
+    const start = await call("start_pipeline", { ...PLANNING_START, policy_skills });
+    const envelope = body(start) as { run_id: string; action: unknown };
+    const { run_id } = envelope;
+    const saved = runs.find(run_id);
+    if (saved.kind !== "found") throw Error("The new run was not kept");
+    const { state, action } = saved.run;
+    if (!action) throw Error("The new action was not kept");
+    const large = { ...state, feature_description: "x".repeat(100_001) };
+    runs.keep(large, action);
+    const full = () => call("get_pipeline_state", { run_id, format: "full" });
+    expect(body(await full())).toEqual({ error: {
+      code: "policy_state_too_large",
+      message: "The complete policy state exceeds the MCP response budget. Request summary or action.",
+    } });
+    for (const format of ["action", "summary"]) {
+      const result = await call("get_pipeline_state", { run_id, format });
+      expect(result.isError).toBeFalsy();
+      expect(result.content[0]!.text.length).toBeLessThanOrEqual(100_000);
+    }
+    // A real self-measured payload goes from 99,999 to 100,001 (the sixth
+    // digit of final_chars); exercise the inclusive contract at the seam.
+    const real = bounds.boundFullStateResponse;
+    const measured = vi.spyOn(bounds, "boundFullStateResponse").mockImplementationOnce(state => {
+      const bounded = real({ ...state, feature_description: "short" });
+      return { ...bounded, __bounded: { ...bounded.__bounded, final_chars: 100_000 } };
+    });
+    try {
+      expect(body(await full())).toHaveProperty("__bounded.final_chars", 100_000);
+    } finally {
+      measured.mockRestore();
+    }
+    runs.keep({ ...large, planning_request: undefined }, action);
+    expect(body(await full())).toHaveProperty("state.feature_description", large.feature_description);
+    runs.keep(state, action);
+    await finish(envelope, makePlanningHost());
+  });
+
+  it("refuses policies outside planning, malformed policies and an oversized snapshot before any invocation", async () => {
+    configure({});
+    await refused({ feature_description: "Dates", policy_skills }, "plan_policy_requires_step");
+    await refused({ ...PLANNING_START, policy_skills: { ...policy_skills, skills: Array.from({ length: 8 },
+      (_, i) => ({ name: "iso-" + i, text: "x".repeat(16384) })) } }, "plan_policy_too_large");
+    for (const patch of [{ skills: [] }, { skills: [skill, skill] }, { commit: "main" }, { path: "local" }]) {
+      expect((await call("start_pipeline", { ...PLANNING_START, policy_skills: { ...policy_skills, ...patch } })).isError)
+        .toBe(true);
     }
   });
 });
@@ -200,18 +301,10 @@ describe("a planning run driven over MCP", () => {
   async function drive(named?: Parameters<typeof makePlanningHost>[0], start: Record<string, unknown> = PLANNING_START) {
     configure({});
     const respond = makePlanningHost(named);
-    let envelope = body(await call("start_pipeline", start)) as { run_id: string; action: unknown };
+    const envelope = body(await call("start_pipeline", start)) as { run_id: string; action: unknown };
     if (start.accepted_intent_v1) expect(envelope).toHaveProperty("state_summary.accepted_intent_v1", start.accepted_intent_v1);
     else expect(envelope).not.toHaveProperty("state_summary.accepted_intent_v1");
-    const { run_id } = envelope;
-    for (let turn = 0; turn < 300; turn++) {
-      const action = NextActionSchema.parse(envelope.action);
-      if (action.kind === "done" || action.kind === "failed") return { run_id, action };
-      const result = await call("submit_action_result", { run_id, result: respond(action) });
-      expect(result.isError, result.content[0]?.text).toBeFalsy();
-      envelope = body(result) as typeof envelope;
-    }
-    throw new Error("The planning run never ended");
+    return finish(envelope, respond);
   }
 
   it("keeps the original source revision through the full independent Plan replay", async () => {

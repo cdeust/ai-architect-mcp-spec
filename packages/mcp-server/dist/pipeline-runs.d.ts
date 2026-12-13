@@ -71,6 +71,14 @@ export declare function envelope(state: PipelineState, action: unknown, messages
     }[];
     action: unknown;
     state_summary: {
+        policy_skills?: {
+            target_sha256: string;
+            commit: string;
+            skills: {
+                name: string;
+                sha256: string;
+            }[];
+        } | undefined;
         accepted_intent_v1?: {
             source_sha256: string;
             feature_sha256: string;
@@ -95,6 +103,10 @@ export declare function architectOsRequired(): {
     isError: boolean;
 };
 declare const planningSizeErrors: {
+    policy_state: {
+        code: string;
+        message: string;
+    };
     define: {
         code: string;
         message: string;
@@ -117,6 +129,8 @@ export declare function planningSizeError(kind: keyof typeof planningSizeErrors)
 };
 /** The refusals of start_pipeline for a planning run (plan_step) and for its Cortex mode, by code. */
 declare const planRefusals: {
+    readonly plan_policy_requires_step: "Policy skills require a planning run.";
+    readonly plan_policy_too_large: "The complete policy input exceeds the model action budget.";
     readonly plan_intent_mismatch: "An accepted intent requires plan_step and the exact feature_description accepted by the host.";
     readonly plan_external_codebase_unsupported: "A planning run connects Architect OS to Spec only: it takes no codebase_path.";
     readonly plan_models_unavailable: "Configure PRD_GEN_PLAN_DRAFTER and PRD_GEN_PLAN_REVIEWER (provider/model) with different models for plan drafting and review, and PRD_GEN_PLAN_VERDICT_CAP (a positive whole number) for its self-check verdicts.";
