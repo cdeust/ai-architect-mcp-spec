@@ -3,7 +3,7 @@
  *
  * Extracted from `calibrate-gates-production.ts` in the Wave F final
  * remediation (2026-04-28) to keep that file under the §4.1 500-LOC cap.
- * The runner core (the actual K-trial loop, mulberry32, build-entries
+ * The runner core (the actual K-trial loop, build-entries
  * helpers, and `runProductionCalibration` itself) remains in the parent
  * file; this module owns argv parsing + invoker selection + direct-invoke
  * detection only.

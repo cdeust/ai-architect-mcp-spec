@@ -88,10 +88,10 @@ export const SEAL_VERIFIED = true as const;
  * Postcondition: returns a function that yields IID uniforms in [0, 1).
  *
  * source: Tommy Ettinger, "Mulberry32" (2017). Period 2^32.
- * source: matches packages/benchmark/calibration/calibrate-gates.ts:mulberry32
- *   (kept local rather than extracted: §3.3 — three uses required before extraction).
+ * Shared by bootstrap, canned and production calibration (§3.3). This internal
+ * primitive is not exported by either package entry point.
  */
-function mulberry32(seed: number): () => number {
+export function mulberry32(seed: number): () => number {
   let state = seed >>> 0;
   return () => {
     state = (state + 0x6d2b79f5) >>> 0;
