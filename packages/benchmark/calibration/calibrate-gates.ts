@@ -32,6 +32,7 @@ import {
 import { clopperPearson } from "./clopper-pearson.js";
 import { detectMachineClass, type MachineClass } from "./machine-class.js";
 import { computeGateStats } from "./gate-stats.js";
+import { mulberry32 } from "./paired-bootstrap.js";
 import { measureEventRate } from "./event-rate.js";
 import {
   writeGateCalibrationK100,
@@ -93,25 +94,6 @@ const GATE_EXTRACTORS: Readonly<
   safety_cap_hit_allowed: null,
   structural_error_count_max: null,
 };
-
-// ─── Seeded PRNG (mulberry32) ────────────────────────────────────────────────
-
-/**
- * Mulberry32 — deterministic 32-bit-state PRNG. Sufficient for run-id
- * permutation; not cryptographic.
- *
- * source: Tommy Ettinger, "Mulberry32" (2017). Period 2^32.
- */
-function mulberry32(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = state;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 0x100000000;
-  };
-}
 
 // ─── Run-driver ──────────────────────────────────────────────────────────────
 

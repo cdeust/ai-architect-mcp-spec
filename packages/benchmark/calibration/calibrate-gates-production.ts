@@ -34,6 +34,7 @@ import {
 } from "@prd-gen/orchestration";
 import { detectMachineClass, type MachineClass } from "./machine-class.js";
 import { computeGateStats } from "./gate-stats.js";
+import { mulberry32 } from "./paired-bootstrap.js";
 import {
   type GateCalibrationK100,
   type GateCalibrationEntry,
@@ -98,32 +99,6 @@ const GATE_EXTRACTORS: Readonly<
   safety_cap_hit_allowed: null,
   structural_error_count_max: null,
 };
-
-// ─── Seeded PRNG (mulberry32) ────────────────────────────────────────────────
-
-/**
- * Deterministic uniform-[0,1) PRNG. 32-bit state; passes BigCrush; portable
- * across V8 / SpiderMonkey / JSC because it uses only `Math.imul` + bitshifts
- * (both ECMAScript-precise) and unsigned-right-shift normalization.
- *
- * source: bryc/code, "PRNGs.md#mulberry32" —
- *   https://github.com/bryc/code/blob/master/jshash/PRNGs.md#mulberry32
- *   (variant of Vigna's xorshift derivation; 0x6d2b79f5 is the published
- *   increment constant; 0x100000000 is the uint32 normalization divisor).
- * source: aligned with the matching mulberry32 implementations used in
- *   `paired-bootstrap.ts` and `seal-reliability-corpus.mjs` so the
- *   reproducibility pin holds across calibration / sealing / bootstrap.
- */
-function mulberry32(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let t = state;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 0x100000000;
-  };
-}
 
 // ─── Run-driver (async) ──────────────────────────────────────────────────────
 
@@ -472,10 +447,5 @@ async function assembleGateCalibration(
   return { gateCalibration, xmrFiles };
 }
 
-/**
- * Re-export of `mulberry32` for the CLI module. The PRNG is module-private
- * to keep the public surface narrow; the CLI needs it to seed the stub
- * AgentInvoker. Wave F final remediation extracted CLI to a sibling file
- * (calibrate-gates-production-cli.ts) per coding-standards §4.1.
- */
+/** Compatibility alias for the CLI's deterministic stub; not part of the package API. */
 export const mulberry32ForCli = mulberry32;

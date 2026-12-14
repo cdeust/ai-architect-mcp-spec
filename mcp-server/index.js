@@ -61586,39 +61586,6 @@ var defaultBenchmarkDispatcher = makeCannedDispatcher({
   graph_path: "/tmp/benchmark/graph"
 });
 
-// packages/benchmark/dist/src/consensus-reliability-adapter.js
-function fnv1a32(input2) {
-  const FNV_OFFSET_BASIS = 2166136261;
-  const FNV_PRIME = 16777619;
-  let hash2 = FNV_OFFSET_BASIS;
-  for (let i2 = 0; i2 < input2.length; i2++) {
-    hash2 ^= input2.charCodeAt(i2);
-    hash2 = Math.imul(hash2, FNV_PRIME) >>> 0;
-  }
-  return hash2 >>> 0;
-}
-function isControlArmRun(runId) {
-  return fnv1a32(runId) % 5 === 0;
-}
-var BenchmarkConsensusReliabilityProvider = class {
-  repo;
-  constructor(repository) {
-    this.repo = repository;
-  }
-  /**
-   * Precondition: runId non-empty; judge/claimType/direction are valid.
-   * Postcondition: null ↔ (control arm OR no calibrated data for this cell).
-   *
-   * source: CC-3 / B-Popper-1 — published seam for Phase 4.1 consumers.
-   */
-  getReliabilityForRun(runId, judge, claimType, direction) {
-    if (isControlArmRun(runId)) {
-      return null;
-    }
-    return this.repo.getReliability(judge, claimType, direction);
-  }
-};
-
 // packages/benchmark/dist/calibration/heldout-seals.js
 import { appendFileSync, existsSync as existsSync4, mkdirSync as mkdirSync3, readFileSync as readFileSync2 } from "node:fs";
 import { dirname as dirname3 } from "node:path";
@@ -61700,6 +61667,59 @@ function appendObservationLog(obs, logPath = JUDGE_OBSERVATION_LOG_PATH) {
   appendFileSync(logPath, JSON.stringify(entry) + "\n", "utf8");
 }
 
+// packages/benchmark/dist/calibration/calibration-seams.js
+function fnv1a32(input2) {
+  const FNV_OFFSET_BASIS = 2166136261;
+  const FNV_PRIME = 16777619;
+  let hash2 = FNV_OFFSET_BASIS;
+  for (let i2 = 0; i2 < input2.length; i2++) {
+    hash2 ^= input2.charCodeAt(i2);
+    hash2 = Math.imul(hash2, FNV_PRIME) >>> 0;
+  }
+  return hash2 >>> 0;
+}
+function isControlArmRun(runId) {
+  return fnv1a32(runId) % 5 === 0;
+}
+function getReliabilityForRun(runId, judge, claimType, verdictDirection, repository) {
+  if (isControlArmRun(runId)) {
+    return null;
+  }
+  return repository.getReliability(judge, claimType, verdictDirection);
+}
+function getRetryArmForRun(runId) {
+  return fnv1a32(runId) >>> 30 < 2 ? "without_prior_violations" : "with_prior_violations";
+}
+var MAX_ATTEMPTS_BASELINE = MAX_ATTEMPTS;
+function getMaxAttemptsForRun(runId, calibratedValue) {
+  if (!Number.isInteger(calibratedValue) || calibratedValue < 1) {
+    throw new Error(`getMaxAttemptsForRun: calibratedValue must be a positive integer, got ${calibratedValue}`);
+  }
+  if (isControlArmRun(runId))
+    return MAX_ATTEMPTS_BASELINE;
+  return calibratedValue;
+}
+
+// packages/benchmark/dist/calibration/consensus-reliability-adapter.js
+var BenchmarkConsensusReliabilityProvider = class {
+  repo;
+  constructor(repository) {
+    this.repo = repository;
+  }
+  /**
+   * Precondition: runId non-empty; judge/claimType/direction are valid.
+   * Postcondition: null ↔ (control arm OR no calibrated data for this cell).
+   *
+   * Delegates to getReliabilityForRun from calibration-seams.ts, which
+   * applies the CC-3 isControlArmRun(runId) gate.
+   *
+   * source: CC-3 / B-Popper-1 — published seam for Phase 4.1 consumers.
+   */
+  getReliabilityForRun(runId, judge, claimType, direction) {
+    return getReliabilityForRun(runId, judge, claimType, direction, this.repo);
+  }
+};
+
 // packages/benchmark/dist/src/calibrated-gates-loader.js
 var CalibratedGateEntrySchema = external_exports.object({
   gate_name: external_exports.string().min(1),
@@ -61719,33 +61739,6 @@ var CalibratedGatesFileSchema = external_exports.object({
   k_achieved: external_exports.number().int().nonnegative(),
   gates: external_exports.array(CalibratedGateEntrySchema)
 });
-
-// packages/benchmark/dist/calibration/calibration-seams.js
-function fnv1a322(input2) {
-  const FNV_OFFSET_BASIS = 2166136261;
-  const FNV_PRIME = 16777619;
-  let hash2 = FNV_OFFSET_BASIS;
-  for (let i2 = 0; i2 < input2.length; i2++) {
-    hash2 ^= input2.charCodeAt(i2);
-    hash2 = Math.imul(hash2, FNV_PRIME) >>> 0;
-  }
-  return hash2 >>> 0;
-}
-function isControlArmRun2(runId) {
-  return fnv1a322(runId) % 5 === 0;
-}
-function getRetryArmForRun(runId) {
-  return fnv1a322(runId) >>> 30 < 2 ? "without_prior_violations" : "with_prior_violations";
-}
-var MAX_ATTEMPTS_BASELINE = MAX_ATTEMPTS;
-function getMaxAttemptsForRun(runId, calibratedValue) {
-  if (!Number.isInteger(calibratedValue) || calibratedValue < 1) {
-    throw new Error(`getMaxAttemptsForRun: calibratedValue must be a positive integer, got ${calibratedValue}`);
-  }
-  if (isControlArmRun2(runId))
-    return MAX_ATTEMPTS_BASELINE;
-  return calibratedValue;
-}
 
 // packages/benchmark/dist/calibration/mismatch-fire-rate.js
 import { readFileSync as readFileSync3, readdirSync as readdirSync2, existsSync as existsSync5 } from "node:fs";

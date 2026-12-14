@@ -23,6 +23,7 @@ import { join } from "node:path";
 import {
   runProductionCalibration,
   PRODUCTION_OUTPUT_BASENAME,
+  mulberry32ForCli,
 } from "../calibrate-gates-production.js";
 import { selectModeFromArgv } from "../calibrate-gates.js";
 import { GateCalibrationK100Schema } from "../calibration-outputs.js";
@@ -30,6 +31,20 @@ import {
   makeStubAgentInvoker,
   type AgentInvoker,
 } from "@prd-gen/orchestration";
+
+it("preserves the calibration and CLI sampling sequence with independent seeded streams", () => {
+  const low = mulberry32ForCli(0);
+  const high = mulberry32ForCli(0xffffffff);
+  // Golden uint32 draws from the pre-refactor CLI; interleave to catch shared state.
+  const draws = Array.from({ length: 5 }, () => [low() * 2 ** 32, high() * 2 ** 32]);
+  expect(draws).toEqual([
+    [1144304738, 3850105811],
+    [1416247, 813802916],
+    [958946056, 3073704848],
+    [627933444, 4054706436],
+    [2007157716, 3630262831],
+  ]);
+});
 
 /**
  * Atomic temp dir per call. mkdtempSync creates the directory as part of

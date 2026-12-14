@@ -1,6 +1,9 @@
 import { describe, it, expect, vi } from "vitest";
 import type { ReliabilityRepository, JudgeReliabilityRecord } from "@prd-gen/core";
-import { BenchmarkConsensusReliabilityProvider } from "../consensus-reliability-adapter.js";
+import { BenchmarkConsensusReliabilityProvider } from "../index.js";
+import {
+  BenchmarkConsensusReliabilityProvider as CalibrationProvider,
+} from "../../calibration/index.js";
 
 const record = { alpha: 9, beta: 2 } as unknown as JudgeReliabilityRecord;
 const judge = { kind: "genius", name: "liskov" } as const;
@@ -13,6 +16,10 @@ function setup() {
 }
 
 describe("BenchmarkConsensusReliabilityProvider", () => {
+  it("uses one CC-3 provider across the root and calibration entry points", () => {
+    expect(BenchmarkConsensusReliabilityProvider).toBe(CalibrationProvider);
+  });
+
   it("withholds calibrated history for roughly one run in five (CC-3 control arm)", () => {
     const { provider } = setup();
     const ids = Array.from({ length: 500 }, (_, i) => `run-${i}`);
