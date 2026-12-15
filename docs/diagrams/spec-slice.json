@@ -62,7 +62,7 @@
   ],
   "architect_os": {
     "repository": "cdeust/architect-os",
-    "commit": "35ea1edded67cf077c9b3bbd06fc9ccbfda212b0",
+    "commit": "d87ad7fb809791da82f2c3882a29811e69d6d0c6",
     "note": "Stages 4 to 6 are architect-os's. Their status is drawn in architect-os's own diagrams; Spec's tests cannot prove them, so this view gives them no status."
   },
   "capabilities": [
@@ -215,6 +215,13 @@
         "path": "docs/design/journal/162-premiere-boucle-reelle-clsx.md" },
       "exercised": ["scope-review", "define-handoff", "plan-review"],
       "not_exercised": "The record states Define clear and Plan clear. It does not say whether a Plan revision ran: a needs_attention verdict is redrafted, so a final clear can follow revisions. It records that D5 ran live in earlier trials on 3 December. No codebase graph ran (a planning run refuses codebase_path), and no review dossier was read (architect-os reviewed the Step itself)."
+    },
+    {
+      "id": "run_mxhk7r8s_f403ym", "date": "2026-12-10", "spec_commit": "c14b87d1522cde1f40d8b6c5c6532df16548e2cb",
+      "record": { "repository": "cdeust/architect-os", "commit": "f0773e1c9a62a30d7f45d52a880e0831c98f2fb1",
+        "path": "docs/design/journal/233.md" },
+      "exercised": ["scope-review", "define-handoff", "plan-proposal", "plan-review", "plan-files-risks"],
+      "not_exercised": "Real Claude subscription sessions ran plan:spec through plan prepare and plan summary, and the files and risks of the drafted Plan reached the approval screen. No Plan approval, Step, Deliver, host gate or hosted CI ran, no codebase graph, and no review dossier was read. The later local replay (architect-os journal 244) used scripted model replies."
     }
   ]
 }

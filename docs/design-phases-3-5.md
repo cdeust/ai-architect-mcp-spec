@@ -1,6 +1,8 @@
 # Design — Phases 3-5: post-specs implementation loop
 
-Status: proposed. Classification: **High** (adds 3 deployable-adjacent stage groups, a new
+Status: superseded by #382 (the post-specs implementation loop moved to cdeust/architect-os; see
+docs/ROADMAP.md section 4 and packages/orchestration/src/architect-os-boundary.ts). Kept as historical
+design context only. Classification when proposed: **High** (adds 3 deployable-adjacent stage groups, a new
 trust seam — first branch push/PR in the pipeline — and touches >20 files transitively via the
 state split). Full Moves 1-8 discipline applied; ADR-worthy decisions marked.
 
