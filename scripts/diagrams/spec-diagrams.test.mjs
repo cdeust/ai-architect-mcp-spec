@@ -107,7 +107,7 @@ describe("a broken copy of the slice is refused by name and place", () => {
     ["a null code entry", (s) => { cap(s, "plan-review").code.push(null); }, "SLICE_NOT_OBJECT", "capabilities[12].code[1]"],
     ["a null test entry", (s) => { cap(s, "plan-review").tests.push(null); }, "SLICE_NOT_OBJECT", "capabilities[12].tests[1]"],
     ["a null absence probe", (s) => { cap(s, "model-evals").absent.push(null); }, "SLICE_NOT_OBJECT", "capabilities[9].absent[2]"],
-    ["a null live run", (s) => { s.live_runs.push(null); }, "SLICE_NOT_OBJECT", "live_runs[1]"],
+    ["a null live run", (s) => { s.live_runs.push(null); }, "SLICE_NOT_OBJECT", "live_runs[2]"],
     ["a null live record", (s) => { s.live_runs[0].record = null; }, "SLICE_NOT_OBJECT", "live_runs[0].record"],
     ["a playbook hash that is not SHA-256", (s) => { s.playbook.sha256 = "af28"; }, "SLICE_BAD_SHA256", "playbook.sha256"],
     ["a playbook hash with a prefix", (s) => { s.playbook.sha256 = `x${HEX64}`; }, "SLICE_BAD_SHA256", "playbook.sha256"],

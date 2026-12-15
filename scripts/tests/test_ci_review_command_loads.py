@@ -22,6 +22,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 COMMAND = ROOT / ".claude/commands/review-pr.md"
+REVIEW_MD = ROOT / "REVIEW.md"
 REVIEW = ROOT / ".github/workflows/claude-review.yml"
 # The three commands the header allowed, which the review no longer has.
 GH_COMMANDS = ("Bash(gh pr comment:*)", "Bash(gh pr diff:*)", "Bash(gh pr view:*)")
@@ -64,6 +65,24 @@ class ReviewCommandLoads(unittest.TestCase):
     def test_the_reader_of_the_frontmatter_sees_a_header(self):
         keys = frontmatter_keys("---\nallowed-tools: Bash(gh pr view:*)\ndescription: x\n---\nbody\n")
         self.assertEqual(keys, ["allowed-tools", "description"])
+
+    def test_review_md_holds_the_three_passes_the_cap_and_the_generated_files(self):
+        # Playbook p. 37-39: a REVIEW.md at the root says what the review checks, what blocks,
+        # the cap on nits, and what it does not report.
+        text = REVIEW_MD.read_text()
+        for heading in ("- Bugs:", "- Security:", "- Compliance:", "## Cap the nits", "## Do not report"):
+            self.assertIn(heading, text)
+        self.assertIn("at most 3 nits", text)
+        for generated in (
+            "mcp-server/index.js",
+            "docs/diagrams/spec-delivery-flow.svg",
+            "docs/diagrams/spec-playbook.svg",
+            "pnpm-lock.yaml",
+        ):
+            self.assertIn(generated, text)
+
+    def test_the_review_command_applies_review_md(self):
+        self.assertIn("REVIEW.md", COMMAND.read_text())
 
 
 if __name__ == "__main__":
