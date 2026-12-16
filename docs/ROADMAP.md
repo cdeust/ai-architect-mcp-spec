@@ -139,6 +139,11 @@ as next: `docs/diagrams/spec-slice.json` refuses a next item whose id this file 
 - **P-3** A live paired run with a gate and CI. The first live run (`clsx-aos-demo#1`,
   2026-12-06) declared `gate: "none"` and `ci: "none"`; a run against a target that declares a
   host gate and hosted CI is still to be played.
+- **P-4** Host publishes a shared `intent.md` before design with explicit originator approval.
+  Spec verifies `accepted_intent_v1` bytes and exports a private `intent.md` (`intent.revN.md`
+  on D5 revisions) alongside `01-prd.md` via write receipts (`intent-artifact`); publishing a
+  shared `intent.md` to version control before design with originator identity and approval
+  belongs to the host (Architect OS journal §240).
 
 **Done means:** each item is built or played, and its row in `docs/diagrams/spec-slice.json`
 turns ready with its evidence, or is removed with the reason recorded here.

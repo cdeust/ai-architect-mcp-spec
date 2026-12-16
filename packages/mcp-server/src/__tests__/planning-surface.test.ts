@@ -354,6 +354,39 @@ describe("a planning run driven over MCP", () => {
     expect(body(reviewed)).toHaveProperty("reviewed_plan.verdict.status", "clear");
   });
 
+  // spec-slice: intent-artifact (docs/diagrams/spec-slice.json: this test proves the capability)
+  it("exports a verified intent.md receipt alongside 01-prd.md on accepted_intent_v1 runs and omits it on legacy runs", async () => {
+    async function driveRecordingWrites(start: Record<string, unknown>) {
+      configure({});
+      const written = new Map<string, string>();
+      const baseHost = makePlanningHost();
+      const envelope = body(await call("start_pipeline", start)) as { run_id: string; action: unknown };
+      const done = await finish(envelope, action => {
+        if (action.kind === "write_file") written.set(action.path, action.content);
+        return baseHost(action);
+      });
+      return { ...done, written };
+    }
+
+    const accepted_intent_v1 = accepted(PLANNING_START.feature_description);
+    const acceptedRun = await driveRecordingWrites({ ...PLANNING_START, accepted_intent_v1 });
+    expect(acceptedRun.action).toMatchObject({ kind: "done", outcome: { status: "passed" } });
+    const intentPath = `prd-output/${acceptedRun.run_id.slice(0, 8)}/intent.md`;
+    expect(acceptedRun.written.has(intentPath)).toBe(true);
+    const intentText = acceptedRun.written.get(intentPath)!;
+    expect(intentText).toContain(`Run ID: ${acceptedRun.run_id}`);
+    expect(intentText).toContain(`Source SHA-256: ${accepted_intent_v1.source_sha256}`);
+    expect(intentText).toContain(`Feature SHA-256: ${accepted_intent_v1.feature_sha256}`);
+    expect(intentText).toContain(PLANNING_START.feature_description);
+    expect(intentText).toContain("### clarification:1:1");
+    const full = await call("get_pipeline_state", { run_id: acceptedRun.run_id, format: "full" });
+    expect((body(full) as { state: PipelineState }).state.written_files).toContain(intentPath);
+
+    const legacyRun = await driveRecordingWrites(PLANNING_START);
+    expect(legacyRun.action).toMatchObject({ kind: "done", outcome: { status: "passed" } });
+    expect([...legacyRun.written.keys()].some(path => path.endsWith("intent.md"))).toBe(false);
+  });
+
   it("keeps each receipt and the action it answers, and serves the reviewed plan", async () => {
     const { run_id, action } = await drive();
     expect(action).toMatchObject({ kind: "done", outcome: { status: "passed", reasons: [] } });

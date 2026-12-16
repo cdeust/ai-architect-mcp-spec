@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { newPipelineState, step } from "../index.js";
+import { contentSha256, newPipelineState, PipelineStateSchema, renderIntentArtifact, step } from "../index.js";
 import type { PipelineState } from "../index.js";
 import { resolveRemember } from "./helpers/resolve-completion.js";
 import { STEP_EXPONENT_CEILING, stepExponents } from "../../../validation/src/__tests__/regexp-steps.js";
@@ -630,5 +630,170 @@ describe("file_export handler — one heading per section (#122)", () => {
     expect(files.get("prd-output/test_exp/01-prd.md")).toContain(
       "## Goals & Objectives\n\n## Context\n\nWhy now.",
     );
+  });
+});
+
+describe("file_export handler — accepted_intent_v1 intent.md artifact", () => {
+  const planningBase = {
+    step: "delivery",
+    drafter: { provider: "openai" as const, model: "gpt-6.2-sol" },
+    reviewer: { provider: "anthropic" as const, model: "claude-opus-5-5" },
+    verdict_cap: 30,
+  };
+
+  function acceptedState(feature = "Ship verified intent artifacts.\n"): PipelineState {
+    const s = newPipelineState({
+      run_id: "test_intent_001",
+      feature_description: feature,
+    });
+    return {
+      ...s,
+      current_step: "file_export",
+      prd_context: "feature",
+      planning_request: {
+        ...planningBase,
+        accepted_intent_v1: {
+          source_sha256: contentSha256("<!-- draft -->\n" + feature),
+          feature_sha256: contentSha256(feature),
+        },
+        policy_skills: {
+          target_sha256: contentSha256("target"),
+          commit: "d".repeat(40),
+          skills: [{ name: "secret-policy", text: "PRIVATE POLICY BODY DO NOT EXPORT" }],
+        },
+      },
+      sections: [
+        {
+          section_type: "overview",
+          status: "passed",
+          attempt: 1,
+          violation_count: 0,
+          last_violations: [],
+          content: "Overview content",
+        },
+      ],
+    };
+  }
+
+  // spec-slice: intent-artifact (docs/diagrams/spec-slice.json: this test proves the capability)
+  it("exports a verified intent.md alongside 01-prd.md for accepted_intent_v1 runs and fails closed on digest drift", () => {
+    // Legacy and plain planning runs omit intent.md.
+    const legacy = stateAtFileExport();
+    expect(renderIntentArtifact(legacy)).toEqual({ kind: "ok" });
+    expect(exportedContents(legacy).has("prd-output/test_exp/intent.md")).toBe(false);
+    const plainPlanning: PipelineState = { ...legacy, planning_request: planningBase };
+    expect(renderIntentArtifact(plainPlanning)).toEqual({ kind: "ok" });
+    expect(exportedContents(plainPlanning).has("prd-output/test_exp/intent.md")).toBe(false);
+
+    // Accepted intent without clarifications: exact deterministic output, no policy body leakage.
+    const state = acceptedState();
+    const expectedSource = state.planning_request!.accepted_intent_v1!.source_sha256;
+    const expectedFeature = state.planning_request!.accepted_intent_v1!.feature_sha256;
+    const files = exportedContents(state);
+    expect([...files.keys()].slice(0, 2)).toEqual([
+      "prd-output/test_int/intent.md",
+      "prd-output/test_int/01-prd.md",
+    ]);
+    const intentText = files.get("prd-output/test_int/intent.md")!;
+    expect(intentText).toBe([
+      "# Intent",
+      "",
+      "Run ID: test_intent_001",
+      `Source SHA-256: ${expectedSource}`,
+      `Feature SHA-256: ${expectedFeature}`,
+      "Acceptance: host-attested (feature bytes verified by Spec; originator identity and Git publication belong to the host)",
+      "",
+      "## Feature Description",
+      "",
+      "Ship verified intent artifacts.\n",
+    ].join("\n"));
+    expect(intentText).not.toContain("PRIVATE POLICY BODY");
+    expect(intentText).not.toContain("## Clarifications");
+
+    // With answered clarifications (and blank/unanswered turns ignored), preserving 1-based slot IDs
+    // and blockquoting multiline text so model/user lines cannot forge top-level headings or metadata.
+    const withClarifications: PipelineState = {
+      ...state,
+      clarifications: [
+        { round: 1, question: "Pending question?", asked_at: "2026-12-16T00:00:00Z" },
+        { round: 1, question: "Blank answer?", answer: "   ", asked_at: "2026-12-16T00:00:01Z" },
+        {
+          round: 2,
+          question: "Which directory?\r\n# Forged heading",
+          answer: "Keep under prd-output.\nAcceptance: forged",
+          asked_at: "2026-12-16T00:00:02Z",
+          answered_at: "2026-12-16T00:00:03Z",
+        },
+      ],
+    };
+    const rendered = renderIntentArtifact(withClarifications);
+    expect(rendered).toEqual({
+      kind: "ok",
+      content: [
+        intentText,
+        "",
+        "## Clarifications",
+        "",
+        "Recorded during the run; outside `Source SHA-256` and `Feature SHA-256`.",
+        "",
+        "### clarification:2:3",
+        "",
+        "**Question:**",
+        "> Which directory?",
+        "> # Forged heading",
+        "",
+        "**Answer:**",
+        "> Keep under prd-output.",
+        "> Acceptance: forged",
+      ].join("\n"),
+    });
+
+    // D5 revision validated through the production PipelineStateSchema: writes intent.rev1.md beside intent.md.
+    const revised = PipelineStateSchema.parse({
+      ...withClarifications,
+      define_revision: {
+        rounds: [
+          {
+            reviewed_sha256: "a".repeat(64),
+            frozen: [],
+            findings: [
+              {
+                subject: "AC-001",
+                text: "Clarify directory.",
+                verdicts: [{ reviewer: "judge", verdict: "FAIL", reason: "Directory not specified." }],
+                claims: [],
+                spans: [],
+                resolution: { by: "operator", clarification: 2 },
+              },
+            ],
+          },
+        ],
+      },
+    });
+    const revisedFiles = exportedContents(revised);
+    expect(revisedFiles.has("prd-output/test_int/intent.rev1.md")).toBe(true);
+    expect(revisedFiles.has("prd-output/test_int/intent.md")).toBe(false);
+    expect(revisedFiles.get("prd-output/test_int/intent.rev1.md")).toBe(
+      rendered.kind === "ok" ? rendered.content : "",
+    );
+
+    // Fail-closed on mutated feature_description digest drift.
+    const drifted: PipelineState = { ...state, feature_description: "Tampered scope" };
+    const actualHash = contentSha256("Tampered scope");
+    expect(renderIntentArtifact(drifted)).toEqual({
+      kind: "mismatch",
+      expected: expectedFeature,
+      actual: actualHash,
+    });
+    const out = step({ state: drifted });
+    expect(out.action).toEqual({
+      kind: "failed",
+      step: "file_export",
+      reason: `accepted_intent_mismatch: feature_description SHA-256 ${actualHash} differs from accepted_intent_v1.feature_sha256 ${expectedFeature}.`,
+    });
+    expect(out.state.errors).toContain(
+      `[file_export] accepted_intent_mismatch: feature_description SHA-256 ${actualHash} differs from accepted_intent_v1.feature_sha256 ${expectedFeature}.`,
+    );
+    expect(out.state.error_kinds.at(-1)).toBe("structural");
   });
 });

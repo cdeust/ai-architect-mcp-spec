@@ -57868,6 +57868,40 @@ var handleJiraGeneration = ({ state, result }) => {
   };
 };
 
+// packages/orchestration/dist/intent-artifact.js
+function quoteLines(text3) {
+  return text3.split(/\r?\n/).map((line) => `> ${line}`).join("\n");
+}
+function renderIntentArtifact(state) {
+  const accepted = state.planning_request?.accepted_intent_v1;
+  if (!accepted)
+    return { kind: "ok" };
+  const actual = contentSha256(state.feature_description);
+  if (actual !== accepted.feature_sha256) {
+    return { kind: "mismatch", expected: accepted.feature_sha256, actual };
+  }
+  const lines = [
+    "# Intent",
+    "",
+    `Run ID: ${state.run_id}`,
+    `Source SHA-256: ${accepted.source_sha256}`,
+    `Feature SHA-256: ${accepted.feature_sha256}`,
+    "Acceptance: host-attested (feature bytes verified by Spec; originator identity and Git publication belong to the host)",
+    "",
+    "## Feature Description",
+    "",
+    state.feature_description
+  ];
+  const answered = state.clarifications.flatMap(({ round: round3, question, answer }, index2) => answer?.trim() ? [{ id: clarificationSourceId(round3, index2), question, answer }] : []);
+  if (answered.length > 0) {
+    lines.push("", "## Clarifications", "", "Recorded during the run; outside `Source SHA-256` and `Feature SHA-256`.");
+    for (const item of answered) {
+      lines.push("", `### ${item.id}`, "", "**Question:**", quoteLines(item.question), "", "**Answer:**", quoteLines(item.answer));
+    }
+  }
+  return { kind: "ok", content: lines.join("\n") };
+}
+
 // packages/orchestration/dist/handlers/file-export.js
 var OUTPUT_DIR = "prd-output";
 var AFFECTED_SYMBOLS_FILENAME = "stage-5.affected_symbols.json";
@@ -58072,11 +58106,15 @@ function runNotesFile(base, skipped, withheld) {
     content: () => ["# Run Notes", "", blocks2.map((b) => b.join("\n")).join("\n\n")].join("\n")
   };
 }
-function buildFileSet(state) {
+function buildFileSet(state, intentContent) {
   const slug = state.run_id.slice(0, 8);
   const base = `${OUTPUT_DIR}/${slug}`;
   const skipped = [];
-  const files = [corePrdFile(state, base)];
+  const files = [];
+  if (intentContent !== void 0) {
+    files.push({ path: `${base}/intent.md`, content: () => intentContent });
+  }
+  files.push(corePrdFile(state, base));
   files.push(...companionAndJiraFiles(state, base, skipped));
   const affected = affectedSymbolsFile(state, base);
   if (affected)
@@ -58088,6 +58126,14 @@ function buildFileSet(state) {
   return files.map((file2) => ({ ...file2, path: `${base}/${named(file2.path.slice(base.length + 1))}` }));
 }
 var handleFileExport = ({ state, result }) => {
+  const intent = renderIntentArtifact(state);
+  if (intent.kind === "mismatch") {
+    const reason = `accepted_intent_mismatch: feature_description SHA-256 ${intent.actual} differs from accepted_intent_v1.feature_sha256 ${intent.expected}.`;
+    return {
+      state: appendError(state, `[file_export] ${reason}`, "structural"),
+      action: { kind: "failed", step: "file_export", reason }
+    };
+  }
   let nextState = state;
   if (result && result.kind !== "file_written") {
     nextState = appendError(state, `[file_export] unexpected result kind '${result.kind}'; re-issuing write`, "structural");
@@ -58100,7 +58146,7 @@ var handleFileExport = ({ state, result }) => {
       };
     }
   }
-  const files = buildFileSet(nextState);
+  const files = buildFileSet(nextState, intent.content);
   const done = new Set(nextState.written_files);
   const remaining = files.filter((f) => !done.has(f.path));
   if (remaining.length === 0) {
