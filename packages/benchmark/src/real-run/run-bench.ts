@@ -38,11 +38,14 @@ async function measure(inv: Invocation, batch_id: string, plan: RunPlan, ports: 
     const result = await ports.invoke(inv, used, row);
     row.usage = result.usage;
     row.error = result.error ?? null;
-    const receipt = row.error === null ? observedReceipt(inv, result) : undefined;
-    const response = row.error === null
-      ? { raw_text: result.text, ...(receipt && { model_receipt: receipt }) }
-      : { error: row.error };
-    return { row, response: { invocation_id: inv.invocation_id, ...response } };
+    let response: BatchResult["responses"][number];
+    if (row.error === null) {
+      const receipt = observedReceipt(inv, result);
+      response = { invocation_id: inv.invocation_id, raw_text: result.text, ...(receipt && { model_receipt: receipt }) };
+    } else {
+      response = { invocation_id: inv.invocation_id, error: row.error };
+    }
+    return { row, response };
   } catch (cause) {
     row.error = cause instanceof Error ? cause.message : String(cause);
     return { row, response: { invocation_id: inv.invocation_id, error: row.error } };

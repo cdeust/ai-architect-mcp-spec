@@ -93,7 +93,13 @@ export async function runCalibration(groundTruth, config, runJudgeFn) {
  * @returns {any}
  */
 export function oneClaimResult(result, claimId) {
-  if (result.status !== "ok" || !Array.isArray(result.verdicts)) return result;
+  if (result.status !== "ok") return result;
+  if (!Array.isArray(result.verdicts)) {
+    const id = result.verdict?.claim_id;
+    return id === undefined || id === claimId
+      ? result
+      : { status: "error", reason: `expected verdict for ${claimId}, got ${id}` };
+  }
   const { verdicts, ...rest } = result;
   if (verdicts.length === 1 && verdicts[0].claim_id === claimId) {
     return { ...rest, verdict: verdicts[0] };

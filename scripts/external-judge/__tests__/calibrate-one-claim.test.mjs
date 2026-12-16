@@ -20,11 +20,28 @@ test("oneClaimResult: any other array is a per-claim error", () => {
   assert.equal(oneClaimResult(ok({ verdicts: [] }), "AC-008").status, "error");
 });
 
-test("oneClaimResult: leaves a single verdict, a skip and an error unchanged", () => {
+test("oneClaimResult: leaves a matching or ID-less single verdict, a skip and an error unchanged, and rejects a mismatched single claim_id", () => {
   const single = ok({ verdict: v(undefined) });
   assert.equal(oneClaimResult(single, "AC-008"), single);
+  const matching = ok({ verdict: v("AC-008", "FAIL") });
+  assert.equal(oneClaimResult(matching, "AC-008"), matching);
+  const mismatched = oneClaimResult(ok({ verdict: v("AC-001", "FAIL") }), "AC-008");
+  assert.equal(mismatched.status, "error");
+  assert.match(mismatched.reason, /expected verdict for AC-008, got AC-001/);
   const skipped = { status: "skipped", reason: "no key" };
   assert.equal(oneClaimResult(skipped, "AC-008"), skipped);
+});
+
+test("isAdmitted: refuses a run that meets agreement when single AC-008 verdict names another claim", () => {
+  const rows = [
+    { claim: { claim_id: "AC-001", expected_verdict: "PASS" }, result: oneClaimResult(ok({ verdict: v("AC-001", "PASS") }), "AC-001") },
+    { claim: { claim_id: "AC-002", expected_verdict: "PASS" }, result: oneClaimResult(ok({ verdict: v("AC-002", "PASS") }), "AC-002") },
+    { claim: { claim_id: "AC-008", expected_verdict: "FAIL" }, result: oneClaimResult(ok({ verdict: v("AC-001", "FAIL") }), "AC-008") },
+  ];
+  const s = summarize(rows);
+  assert.equal(s.agreementRate, 1);
+  assert.equal(s.ac008Caught, null);
+  assert.equal(isAdmitted(s, 0.7), false);
 });
 
 test("summarize: reads normalized rows without crashing", () => {

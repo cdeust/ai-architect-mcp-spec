@@ -21,7 +21,10 @@ function passingRecord(overrides: Partial<RunRecord> = {}): RunRecord {
     measurement_scope: "test",
     rows: [],
     section_content: { count: 2, total_characters: 100, min_characters: 40, has_duplicates: false },
-    sections: [],
+    sections: [
+      { section_type: "overview", status: "passed", attempt: 1, violation_count: 0, content: "## overview\n\nSummary." },
+      { section_type: "requirements", status: "passed", attempt: 1, violation_count: 0, content: "## requirements\n\n- FR-001: Auth." },
+    ],
     totals: {
       invocations: 2, errors: 0, unmetered_calls: 0,
       input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0,
@@ -214,11 +217,27 @@ describe("prompt-evals harness and pass-rate gate", () => {
       quality: { outcome: { status: "passed", reasons: [] }, hard_output_score: 0.79, distribution: null },
     }), strict).failures).toEqual(["hard_output_score is 0.79, below 0.8"]);
 
+    expect(evaluateArm(passingRecord({ sections: [] }), strict).failures)
+      .toEqual(["exported sections are missing or empty"]);
+
     expect(evaluateArm(passingRecord({
-      section_content: { count: 0, total_characters: 0, min_characters: null, has_duplicates: false },
+      sections: [
+        { section_type: "overview", status: "passed", attempt: 1, violation_count: 0, content: "## overview\n\nSummary." },
+        { section_type: "requirements", status: "failed", attempt: 3, violation_count: 1, content: "## requirements\n\nNonempty failed draft." },
+      ],
+    }), { min_hard_output_score: 0.8, require_non_empty_sections: true }).failures)
+      .toEqual(["exported sections are missing or empty"]);
+
+    expect(evaluateArm(passingRecord({
+      sections: [
+        { section_type: "overview", status: "passed", attempt: 1, violation_count: 0, content: "   \n\t  " },
+      ],
     }), strict).failures).toEqual(["exported sections are missing or empty"]);
 
     expect(evaluateArm(passingRecord({
+      sections: [
+        { section_type: "overview", status: "passed", attempt: 1, violation_count: 0, content: null },
+      ],
       section_content: { count: 2, total_characters: 10, min_characters: 0, has_duplicates: true },
     }), strict).failures).toEqual([
       "exported sections are missing or empty",

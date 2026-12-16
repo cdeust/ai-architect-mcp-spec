@@ -1,10 +1,11 @@
 # Continuous prompt evals (AI-Native SDLC Playbook p. 34-35).
 # Runs on prompt/skill/review-policy changes, nightly, and via workflow_dispatch.
-# Offline eval contract (PRD + planning Define review, Plan drafter/reviewer,
-# pass-rate gate, external-judge calibration) runs with no secrets on every
-# matching PR, schedule, and dispatch. Live model evals run ONLY on schedule
-# and workflow_dispatch on main (never on PR code) when ANTHROPIC_API_KEY is
-# configured, under the plan's hard cost cap.
+# Offline eval contract (prompt-evals.test.ts, test:external-judge, PRD +
+# planning Define review, Plan drafter/reviewer, pass-rate gate, external-judge
+# calibration) runs with no secrets on every matching PR, schedule, and
+# dispatch. Live model evals run ONLY on schedule and workflow_dispatch on main
+# (never on PR code) when ANTHROPIC_API_KEY is configured, under the plan's
+# hard cost cap.
 name: Prompt evals
 
 on:

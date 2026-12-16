@@ -50,7 +50,8 @@ export function evaluateArm(record: RunRecord, criteria: PassCriteria): ArmEvalu
   }
   if (
     criteria.require_non_empty_sections &&
-    (record.section_content.count === 0 || record.section_content.min_characters === 0)
+    (record.sections.length === 0 ||
+      record.sections.some(section => section.status === "failed" || !section.content?.trim()))
   ) {
     failures.push("exported sections are missing or empty");
   }
