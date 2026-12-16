@@ -1,7 +1,15 @@
 import { addCost, reportedDollars, type CostTally } from "./cli-budget.js";
 import { finishRecord } from "./run-record.js";
 import { makeCannedDispatcher, newPipelineState, step, type ActionResult, type NextAction, type SpawnSubagentsAction } from "@prd-gen/orchestration";
-import type { Invocation, Ports, Row, RunPlan, RunRecord, Settings, Stopped } from "./types.js";
+import type { Invocation, InvokeResult, ModelReceipt, Ports, Row, RunPlan, RunRecord, Settings, Stopped } from "./types.js";
+
+export function observedReceipt(inv: Invocation, result: InvokeResult): ModelReceipt | undefined {
+  if (result.model_receipt) return result.model_receipt;
+  if (!inv.model_route || !result.usage || result.usage.per_model) return undefined;
+  const model = result.usage.model_reported;
+  if (!model || !result.session_id) return undefined;
+  return { provider: inv.model_route.provider, model, session_id: result.session_id };
+}
 
 function settingsFor(inv: Invocation, policy: RunPlan["policy"]): Settings {
   const override = policy === "as-emitted" ? undefined : policy[inv.purpose];
@@ -30,13 +38,9 @@ async function measure(inv: Invocation, batch_id: string, plan: RunPlan, ports: 
     const result = await ports.invoke(inv, used, row);
     row.usage = result.usage;
     row.error = result.error ?? null;
+    const receipt = row.error === null ? observedReceipt(inv, result) : undefined;
     const response = row.error === null
-      ? {
-          raw_text: result.text,
-          ...(inv.model_route && {
-            model_receipt: { ...inv.model_route, session_id: `eval-${inv.model_route.model}` },
-          }),
-        }
+      ? { raw_text: result.text, ...(receipt && { model_receipt: receipt }) }
       : { error: row.error };
     return { row, response: { invocation_id: inv.invocation_id, ...response } };
   } catch (cause) {

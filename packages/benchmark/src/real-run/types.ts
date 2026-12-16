@@ -1,5 +1,6 @@
+import { z } from "zod";
 import type { PRDContext, RequestSize } from "@prd-gen/core";
-import type { DoneAction, FailedAction, PlanModel, SectionStatus, SpawnSubagentsAction, UserAnswer } from "@prd-gen/orchestration";
+import { PlanModelSchema, PlanStepNameSchema, type ActionResult, type DoneAction, type FailedAction, type SectionStatus, type SpawnSubagentsAction, type UserAnswer } from "@prd-gen/orchestration";
 import type { PassCriteria } from "./eval-gate.js";
 
 export type Purpose = SpawnSubagentsAction["purpose"];
@@ -18,12 +19,27 @@ export interface Stopped {
   kind: "stopped";
   reason: keyof Limits | `unregistered question: ${string}`;
 }
-export interface PlanningEvalConfig {
-  readonly step: string;
-  readonly drafter: PlanModel;
-  readonly reviewer: PlanModel;
-  readonly verdict_cap: number;
+export function planningEvalSchema() {
+  return z.strictObject({
+    step: PlanStepNameSchema,
+    drafter: PlanModelSchema,
+    reviewer: PlanModelSchema,
+    verdict_cap: z.int().positive(),
+  }).refine(({ drafter, reviewer }) => drafter.model !== reviewer.model, {
+    message: "planning drafter and reviewer must use different models",
+  });
 }
+export function passCriteriaSchema() {
+  return z.strictObject({
+    expected_outcome: z.enum(["passed", "needs_attention"]).optional(),
+    min_hard_output_score: z.number().min(0).max(1).optional(),
+    require_non_empty_sections: z.boolean().optional(),
+    require_no_duplicate_sections: z.boolean().optional(),
+    require_define_review: z.boolean().optional(),
+    require_reviewed_plan: z.boolean().optional(),
+  });
+}
+export type PlanningEvalConfig = z.infer<ReturnType<typeof planningEvalSchema>>;
 export interface PlanningEvalSummary {
   readonly define_review_invoked: boolean;
   readonly define_review_clear: boolean;
@@ -53,8 +69,18 @@ export interface Usage {
   duration_ms: number | null;
   model_reported: string;
 }
+export type ModelReceipt = NonNullable<
+  Extract<ActionResult, { kind: "subagent_batch_result" }>["responses"][number]["model_receipt"]
+>;
+export interface InvokeResult {
+  text: string;
+  usage: Usage | null;
+  error?: string;
+  session_id?: string;
+  model_receipt?: ModelReceipt;
+}
 export interface Ports {
-  invoke(invocation: Invocation, settings: Settings, row: Row): Promise<{ text: string; usage: Usage | null; error?: string }>;
+  invoke(invocation: Invocation, settings: Settings, row: Row): Promise<InvokeResult>;
   abortBatch?(): void;
   record(row: Row): void | Promise<void>;
   clock(): number;

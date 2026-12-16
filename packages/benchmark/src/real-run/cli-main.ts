@@ -150,6 +150,18 @@ function skipReason(configured: BigNumber, available: BigNumber) {
   return `the ${limitingBudget} is below 0.000001 USD`;
 }
 
+function recordEvaluation(
+  name: string,
+  evaluation: ArmEvaluation,
+  evaluations: { name: string; evaluation: ArmEvaluation }[],
+  warnings: string[],
+) {
+  evaluations.push({ name, evaluation });
+  if (!evaluation.passed) {
+    warnings.push(`${name}: eval criteria failed (${evaluation.failures.join("; ")}).`);
+  }
+}
+
 async function execute(out: string, dry: boolean, arms: Arm[], ctx: Context) {
   const planCap = arms[0].plan.plan_max_cost_usd;
   const summary = summaryHeader(dry);
@@ -170,6 +182,9 @@ async function execute(out: string, dry: boolean, arms: Arm[], ctx: Context) {
       const message = `${arm.name}: skipped because ${skipReason(configured, available)} (effective limit 0 USD).`;
       skipped.push(message);
       ctx.io.stderr(message);
+      if (arm.plan.pass_criteria) {
+        recordEvaluation(arm.name, { passed: false, failures: [message] }, evaluations, warnings);
+      }
       status = 1;
       continue;
     }
@@ -187,11 +202,7 @@ async function execute(out: string, dry: boolean, arms: Arm[], ctx: Context) {
     }
     summary.push(summaryRow(arm.name, record, baseline));
     if (arm.plan.pass_criteria) {
-      const evaluation = evaluateArm(record, arm.plan.pass_criteria);
-      evaluations.push({ name: arm.name, evaluation });
-      if (!evaluation.passed) {
-        warnings.push(`${arm.name}: eval criteria failed (${evaluation.failures.join("; ")}).`);
-      }
+      recordEvaluation(arm.name, evaluateArm(record, arm.plan.pass_criteria), evaluations, warnings);
     }
     if (record.totals.errors || record.terminal.kind !== "done") status = 1;
     if (remaining.isNegative()) {
@@ -202,7 +213,7 @@ async function execute(out: string, dry: boolean, arms: Arm[], ctx: Context) {
       status = 1;
     }
   }
-  if (evaluations.length > 0) {
+  if (minPassRate !== undefined || evaluations.length > 0) {
     const threshold = minPassRate ?? 1;
     const suite = evaluateSuite(evaluations, threshold);
     const verdict = `Eval gate: ${suite.gate_passed ? "PASS" : "FAIL"} (${suite.passed}/${suite.total}, ${(suite.pass_rate * 100).toFixed(1)}% >= ${(suite.min_pass_rate * 100).toFixed(1)}%)`;

@@ -3,9 +3,10 @@ import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { cannedInvoke } from "../real-run/canned-ports.js";
+import { parseClaudeResult } from "../real-run/claude-result.js";
 import { evaluateArm, evaluateSuite, type PassCriteria } from "../real-run/eval-gate.js";
 import { parsePlan } from "../real-run/plan-file.js";
-import { runBench } from "../real-run/run-bench.js";
+import { observedReceipt, runBench } from "../real-run/run-bench.js";
 import { finishRecord } from "../real-run/run-record.js";
 import { makeCannedDispatcher, newPipelineState, step, type ActionResult, type NextAction } from "@prd-gen/orchestration";
 import type { Invocation, Row, RunRecord } from "../real-run/types.js";
@@ -103,15 +104,12 @@ describe("prompt-evals harness and pass-rate gate", () => {
         if (row.batch_id.startsWith("spec_plan_review_")) {
           const data = JSON.parse(inv.prompt.slice(inv.prompt.indexOf("\n\n") + 2)) as { plan: { plan_sha256: string } };
           return {
+            ...(await cannedInvoke(inv, settings, row)),
             text: JSON.stringify({
               plan_sha256: data.plan.plan_sha256,
               status: "blocked",
               findings: [{ acceptance_id: "AC-001", detail: "Missing verification step for OAuth callback." }],
             }),
-            usage: {
-              input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0,
-              cost_usd: 0, duration_ms: 0, model_reported: "canned",
-            },
           };
         }
         return cannedInvoke(inv, settings, row);
@@ -136,14 +134,11 @@ describe("prompt-evals harness and pass-rate gate", () => {
       invoke: async (inv, settings, row) => {
         if (row.batch_id.startsWith("self_check_scope_coverage_")) {
           return {
+            ...(await cannedInvoke(inv, settings, row)),
             text: JSON.stringify({
               scope_creep: { status: "found", citations: [{ quote: "GitHub", reason: "User restricted login to Google only." }] },
               missing_edge_case: { status: "clear", citations: [] },
             }),
-            usage: {
-              input_tokens: 0, output_tokens: 0, cache_read_tokens: 0, cache_creation_tokens: 0,
-              cost_usd: 0, duration_ms: 0, model_reported: "canned",
-            },
           };
         }
         return cannedInvoke(inv, settings, row);
@@ -265,6 +260,45 @@ describe("prompt-evals harness and pass-rate gate", () => {
       expect(failSummary).toContain(
         "prd-standard: eval criteria failed (outcome is needs_attention, expected passed; hard_output_score is 0.85, below 0.99).",
       );
+
+      // Explicit min_pass_rate (including 0) with no pass_criteria must still fail closed (0/0) and exit 1.
+      const zeroCriteriaDir = join(out, "zero-criteria");
+      const zeroCriteriaPlan = loadPromptEvalsPlan();
+      zeroCriteriaPlan.min_pass_rate = 0;
+      delete zeroCriteriaPlan.pass_criteria;
+      for (const arm of zeroCriteriaPlan.arms) delete arm.pass_criteria;
+      const zeroCriteria = await harness({}, { loadArms: async () => parsePlan(zeroCriteriaPlan) }).run(
+        "--dry-run", "--plan", "ignored.json", "--out", zeroCriteriaDir,
+      );
+      expect(zeroCriteria.status).toBe(1);
+      expect(zeroCriteria.stdout).toContain("Eval gate: FAIL (0/0, 0.0% >= 0.0%)");
+
+      // Budget-skipped arm with pass_criteria counts as failed in the gate denominator (never misleading PASS 1/1).
+      const skippedArmDir = join(out, "skipped-arm");
+      const skippedPlan = loadPromptEvalsPlan();
+      skippedPlan.arms[1].limits = { max_cost_usd: 0 };
+      const skippedRes = await harness({}, { loadArms: async () => parsePlan(skippedPlan) }).run(
+        "--dry-run", "--plan", "ignored.json", "--out", skippedArmDir,
+      );
+      expect(skippedRes.status).toBe(1);
+      expect(skippedRes.stdout).toContain("Eval gate: FAIL (1/2, 50.0% >= 100.0%)");
+      const skippedSummary = readFileSync(join(skippedArmDir, "summary.md"), "utf8");
+      expect(skippedSummary).toContain(
+        "planning-define-and-plan: eval criteria failed (planning-define-and-plan: skipped because",
+      );
+
+      // Budget-skipped arm WITHOUT pass_criteria and WITHOUT min_pass_rate must NOT emit an Eval gate.
+      const skippedNoGateDir = join(out, "skipped-no-gate");
+      const skippedNoGatePlan = loadPromptEvalsPlan();
+      delete skippedNoGatePlan.min_pass_rate;
+      delete skippedNoGatePlan.pass_criteria;
+      for (const arm of skippedNoGatePlan.arms) delete arm.pass_criteria;
+      skippedNoGatePlan.arms[1].limits = { max_cost_usd: 0 };
+      const skippedNoGate = await harness({}, { loadArms: async () => parsePlan(skippedNoGatePlan) }).run(
+        "--dry-run", "--plan", "ignored.json", "--out", skippedNoGateDir,
+      );
+      expect(skippedNoGate.status).toBe(1);
+      expect(skippedNoGate.stdout).not.toContain("Eval gate:");
     } finally {
       await rm(out, { recursive: true, force: true });
     }
@@ -370,5 +404,104 @@ describe("prompt-evals harness and pass-rate gate", () => {
     expect(disagreed.planning_eval?.define_review_clear).toBe(false);
     const stoppedRec = finishRecord(passedState, { kind: "stopped", reason: "max_steps" }, [], 1, 0, 1);
     expect(stoppedRec.planning_eval?.define_review_clear).toBe(true);
+  });
+
+  it("derives live planning receipts strictly from observed model and session evidence and rejects non-as-emitted planning policies", async () => {
+    const raw = loadPromptEvalsPlan();
+    const planningArm = parsePlan(raw)[1].plan;
+
+    // parsePlan refuses a planning arm with a named policy that could override drafter/reviewer models.
+    const badPolicy = loadPromptEvalsPlan();
+    badPolicy.arms[1].policy = "eval";
+    expect(() => parsePlan(badPolicy)).toThrow(/Planning arm planning-define-and-plan requires policy "as-emitted"/);
+
+    // parseClaudeResult preserves session_id when present, omits key when absent, and refuses empty session_id.
+    const fixture = JSON.parse(readFileSync(new URL("./fixtures/claude-cli-result.json", import.meta.url), "utf8"));
+    const withoutSession = parseClaudeResult(JSON.stringify(fixture));
+    expect(withoutSession.session_id).toBeUndefined();
+    expect(Object.hasOwn(withoutSession, "session_id")).toBe(false);
+    expect(parseClaudeResult(JSON.stringify({ ...fixture, session_id: "sess-123" })).session_id).toBe("sess-123");
+    expect(() => parseClaudeResult(JSON.stringify({ ...fixture, session_id: "" }))).toThrow();
+
+    // Direct boundary checks for observedReceipt: fail closed on missing model, session_id, usage, or multi-model.
+    const baseUsage = {
+      input_tokens: 1, output_tokens: 1, cache_read_tokens: 0, cache_creation_tokens: 0,
+      cost_usd: 0, duration_ms: 1, model_reported: "claude-opus-4-6",
+    };
+    const routedInv: Invocation = {
+      invocation_id: "spec_plan_review_1", description: "review", prompt: "",
+      subagent_type: "architect", isolation: "none", purpose: "judge",
+      model_route: { provider: "anthropic", model: "claude-opus-4-6" },
+    };
+    expect(observedReceipt(routedInv, { text: "", usage: null, session_id: "s1" })).toBeUndefined();
+    expect(observedReceipt(routedInv, { text: "", usage: { ...baseUsage, per_model: { a: {} } }, session_id: "s1" })).toBeUndefined();
+    expect(observedReceipt(routedInv, { text: "", usage: { ...baseUsage, model_reported: "" }, session_id: "s1" })).toBeUndefined();
+    expect(observedReceipt(routedInv, { text: "", usage: baseUsage })).toBeUndefined();
+    expect(observedReceipt(routedInv, { text: "", usage: baseUsage, session_id: "s1" })).toEqual({
+      provider: "anthropic", model: "claude-opus-4-6", session_id: "s1",
+    });
+
+    // Canned fallback path attaches synthetic receipt iff model_route is present.
+    const route = { provider: "anthropic" as const, model: "claude-sonnet-4-6" };
+    const overviewInv: Invocation = {
+      invocation_id: "section_generate_overview", description: "overview", prompt: "",
+      subagent_type: "engineer", isolation: "none", purpose: "draft",
+    };
+    expect((await cannedInvoke(overviewInv)).model_receipt).toBeUndefined();
+    expect((await cannedInvoke({ ...overviewInv, model_route: route })).model_receipt).toEqual({
+      ...route, session_id: "canned-claude-sonnet-4-6",
+    });
+
+    // Live-style port helper: strips canned model_receipt and returns observed usage.model_reported + session_id.
+    const makeObservedPort = (opts: {
+      overrideReviewerModel?: string;
+      omitSessionId?: boolean;
+      multiModelReviewer?: boolean;
+      nullUsageReviewer?: boolean;
+    }) => ({
+      invoke: async (inv: Invocation, settings: { model: string; effort: "session" | "low" | "medium" | "high" }, row: Row) => {
+        const base = await cannedInvoke(inv, settings, row);
+        const isReview = row.batch_id.startsWith("spec_plan_review_");
+        const model = isReview && opts.overrideReviewerModel
+          ? opts.overrideReviewerModel
+          : (inv.model_route?.model ?? settings.model);
+        const usage = isReview && opts.nullUsageReviewer
+          ? null
+          : {
+              ...base.usage,
+              model_reported: model,
+              ...(isReview && opts.multiModelReviewer && { per_model: { [model]: { costUSD: 0 }, other: { costUSD: 0 } } }),
+            };
+        return {
+          text: base.text,
+          usage,
+          ...(opts.omitSessionId && isReview ? {} : { session_id: `live-${model}` }),
+        };
+      },
+      clock: () => 0,
+      record: () => {},
+    });
+
+    // Matching observed model + distinct live sessions -> planning arm passes.
+    const okLive = await runBench(planningArm, makeObservedPort({}));
+    expect(okLive.planning_eval?.plan_review_clear).toBe(true);
+    expect(evaluateArm(okLive, planningArm.pass_criteria!).passed).toBe(true);
+
+    // Mismatched observed reviewer model -> reducer refuses receipt and planning arm fails.
+    const wrongModel = await runBench(planningArm, makeObservedPort({ overrideReviewerModel: "claude-sonnet-4-6" }));
+    expect(wrongModel.planning_eval?.plan_review_clear).toBe(false);
+    expect(evaluateArm(wrongModel, planningArm.pass_criteria!).passed).toBe(false);
+
+    // Missing session_id on reviewer -> fail closed.
+    const missingSession = await runBench(planningArm, makeObservedPort({ omitSessionId: true }));
+    expect(missingSession.planning_eval?.plan_review_clear).toBe(false);
+
+    // Multi-model per_model usage on reviewer -> fail closed (ambiguous single model).
+    const multiModel = await runBench(planningArm, makeObservedPort({ multiModelReviewer: true }));
+    expect(multiModel.planning_eval?.plan_review_clear).toBe(false);
+
+    // Null usage on reviewer -> fail closed.
+    const nullUsage = await runBench(planningArm, makeObservedPort({ nullUsageReviewer: true }));
+    expect(nullUsage.planning_eval?.plan_review_clear).toBe(false);
   });
 });

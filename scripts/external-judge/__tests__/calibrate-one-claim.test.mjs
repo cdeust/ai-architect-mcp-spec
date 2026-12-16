@@ -39,9 +39,10 @@ test("summarize: reads normalized rows without crashing", () => {
 });
 
 test("isAdmitted: requires both agreement threshold and AC-008 contradiction catch", () => {
-  // Rubber-stamp PASS judge hits 90% agreement (9/10) but fails AC-008 — must be refused.
+  // Rubber-stamp PASS judge hits 70% agreement (7/10 PASS in ground-truth.json) — meeting the 0.7 default — while missing AC-008; must be refused.
+  assert.equal(isAdmitted({ agreementRate: 0.7, ac008Caught: false }, 0.7), false);
   assert.equal(isAdmitted({ agreementRate: 0.9, ac008Caught: false }, 0.7), false);
-  assert.equal(isAdmitted({ agreementRate: 0.9, ac008Caught: null }, 0.7), false);
+  assert.equal(isAdmitted({ agreementRate: 0.7, ac008Caught: null }, 0.7), false);
   assert.equal(isAdmitted({ agreementRate: 0.7, ac008Caught: true }, 0.7), true);
   assert.equal(isAdmitted({ agreementRate: 0.69, ac008Caught: true }, 0.7), false);
   assert.equal(isAdmitted({ agreementRate: null, ac008Caught: true }, 0.7), false);

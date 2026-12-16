@@ -1,8 +1,8 @@
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { PRDContextSchema, RequestSizeSchema } from "@prd-gen/core";
-import { PlanModelSchema, PlanStepNameSchema, SpawnSubagentsActionSchema, UserAnswerSchema } from "@prd-gen/orchestration";
-import type { RunPlan } from "./types.js";
+import { SpawnSubagentsActionSchema, UserAnswerSchema } from "@prd-gen/orchestration";
+import { passCriteriaSchema, planningEvalSchema, type RunPlan } from "./types.js";
 
 function planFileSchema() {
   const settings = z.strictObject({ model: z.string().min(1), effort: z.enum(["session", "low", "medium", "high"]) });
@@ -13,22 +13,8 @@ function planFileSchema() {
     max_unmetered_calls: z.int().nonnegative(),
     max_steps: z.int().nonnegative(),
   });
-  const planningSchema = z.strictObject({
-    step: PlanStepNameSchema,
-    drafter: PlanModelSchema,
-    reviewer: PlanModelSchema,
-    verdict_cap: z.int().positive(),
-  }).refine(({ drafter, reviewer }) => drafter.model !== reviewer.model, {
-    message: "planning drafter and reviewer must use different models",
-  });
-  const passCriteriaSchema = z.strictObject({
-    expected_outcome: z.enum(["passed", "needs_attention"]).optional(),
-    min_hard_output_score: z.number().min(0).max(1).optional(),
-    require_non_empty_sections: z.boolean().optional(),
-    require_no_duplicate_sections: z.boolean().optional(),
-    require_define_review: z.boolean().optional(),
-    require_reviewed_plan: z.boolean().optional(),
-  });
+  const planningSchema = planningEvalSchema();
+  const criteriaSchema = passCriteriaSchema();
   return z.strictObject({
     order: z.enum(["as-listed", "reversed"]).default("as-listed"),
     plan_max_cost_usd: z.number().nonnegative(),
@@ -41,7 +27,7 @@ function planFileSchema() {
     answers: z.record(z.string(), UserAnswerSchema.pick({ selected: true, freeform: true })),
     policies: z.record(z.string(), table),
     planning: planningSchema.optional(),
-    pass_criteria: passCriteriaSchema.optional(),
+    pass_criteria: criteriaSchema.optional(),
     arms: z.array(z.strictObject({
       limits: limitsSchema.partial().optional(),
       name: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_-]*$/),
@@ -49,7 +35,7 @@ function planFileSchema() {
       policy: z.string(),
       mode: z.enum(["sequential", "parallel"]),
       planning: planningSchema.optional(),
-      pass_criteria: passCriteriaSchema.optional(),
+      pass_criteria: criteriaSchema.optional(),
     })).nonempty(),
   });
 }
@@ -72,6 +58,9 @@ export function parsePlan(value: unknown) {
     if (key !== "as-emitted" && !Object.hasOwn(policies, key)) throw new Error(`Unknown policy: ${key}`);
     const policy = key === "as-emitted" ? key : policies[key];
     const resolvedPlanning = planning ?? sharedPlanning;
+    if (resolvedPlanning && key !== "as-emitted") {
+      throw new Error(`Planning arm ${name} requires policy "as-emitted"`);
+    }
     const resolvedCriteria = pass_criteria ?? sharedCriteria;
     const plan: ArmPlan = {
       ...shared,

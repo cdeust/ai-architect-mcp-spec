@@ -49,8 +49,11 @@ function planningReply(inv: Invocation, batchId: string): string | undefined {
 }
 
 export async function cannedInvoke(inv: Invocation, _settings?: Settings, row?: Row) {
+  const receipt = inv.model_route
+    ? { model_receipt: { ...inv.model_route, session_id: `canned-${inv.model_route.model}` } }
+    : undefined;
   const planned = row ? planningReply(inv, row.batch_id) : undefined;
-  if (planned !== undefined) return { text: planned, usage: ZERO_USAGE() };
+  if (planned !== undefined) return { text: planned, usage: ZERO_USAGE(), ...receipt };
   const result = dispatch({
     kind: "spawn_subagents",
     // Stryker disable next-line StringLiteral: equivalent: the dispatcher only echoes batch_id and this adapter reads responses alone.
@@ -59,5 +62,5 @@ export async function cannedInvoke(inv: Invocation, _settings?: Settings, row?: 
   });
   const text = result?.kind === "subagent_batch_result" && result.responses[0].raw_text;
   if (typeof text !== "string") throw new Error("Expected a canned subagent response");
-  return { text, usage: ZERO_USAGE() };
+  return { text, usage: ZERO_USAGE(), ...receipt };
 }
