@@ -53708,7 +53708,7 @@ function missingPolicy(policy, acceptance) {
 // packages/orchestration/dist/impact-evidence.js
 var oid = external_exports.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
 var display = external_exports.string().min(1).max(384).refine((value) => !/[\p{Cc}\p{Cf}]/u.test(value) && Buffer.from(value).toString() === value);
-var path = display.refine((value) => !value.includes("\\") && value.split("/").every((part) => part && part !== "." && part !== ".." && part.toLowerCase() !== ".git"));
+var path = display.refine((value) => !value.includes("\\") && !/^[A-Za-z]:/.test(value) && value.split("/").every((part) => part && part !== "." && part !== ".." && part.toLowerCase() !== ".git"));
 var scope = external_exports.strictObject({
   commit: oid,
   tree: oid,

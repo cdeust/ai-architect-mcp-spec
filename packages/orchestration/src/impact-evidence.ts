@@ -5,7 +5,8 @@ import { contentSha256 } from "./write-integrity.js";
 const oid = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
 const display = z.string().min(1).max(384).refine(
   value => !/[\p{Cc}\p{Cf}]/u.test(value) && Buffer.from(value).toString() === value);
-const path = display.refine(value => !value.includes("\\") &&
+// A repository-relative path has neither an absolute root nor a drive prefix.
+const path = display.refine(value => !value.includes("\\") && !/^[A-Za-z]:/.test(value) &&
   value.split("/").every(part => part && part !== "." && part !== ".." && part.toLowerCase() !== ".git"));
 const scope = z.strictObject({
   commit: oid, tree: oid, paths: z.array(path).min(1).max(32), symbol: display,

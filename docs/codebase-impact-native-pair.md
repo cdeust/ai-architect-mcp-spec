@@ -25,6 +25,17 @@ that do not opt in retain the ordinary planning surface.
    The report is a lower bound, including when observations are incomplete or
    truncated. Never infer absence of impact from an empty or partial report.
 
+### Normalized report digest
+
+Hash the compact UTF-8 JSON serialization of `evidence` alone (no trailing
+line feed). Recursively order object keys by JavaScript string order (UTF-16
+code units), sort `snapshot.paths` in the same order, and sort `facts` by
+`caller`. Serialize using JavaScript `JSON.stringify` conventions. Do not
+include `expected`, run or Step identifiers, or the projection fields
+`evidence_sha256`, `provenance` and `approval_binding`. The adjacent golden
+fixture has digest
+`4d0b69a61ab7b556f945b355c70f7385af0495c6fc6d7cd53d7cbafce5f2e3f1`.
+
 A stale or mismatched packet is not applicable; do not silently reuse the
 report on another snapshot. A run without applicable context returns
 `plan_impact_unavailable` on this sideband. The legacy `codebase_path` input
