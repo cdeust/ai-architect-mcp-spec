@@ -194,7 +194,7 @@ describe("a broken copy of the slice is refused by name and place", () => {
 describe("a lie in the slice is refused", () => {
   const ready = (s) => cap(s, "plan-review");
   const lies = [
-    ["a gap drawn ready with no evidence", (s) => { const c = cap(s, "intent-artifact"); c.status = "ready"; delete c.gap; delete c.absent; }, "READY_WITHOUT_EVIDENCE", "capabilities[1]"],
+    ["a gap drawn ready with no evidence", (s) => { const c = cap(s, "model-evals"); c.status = "ready"; delete c.gap; delete c.absent; }, "READY_WITHOUT_EVIDENCE", "capabilities[9]"],
     ["a ready capability with code but no test", (s) => { ready(s).tests = []; }, "READY_WITHOUT_EVIDENCE", "capabilities[12]"],
     ["a ready capability with no code", (s) => { ready(s).code = []; }, "READY_WITHOUT_EVIDENCE", "capabilities[12]"],
     ["a ready capability with tests that are not a list", (s) => { ready(s).tests = {}; }, "READY_WITHOUT_EVIDENCE", "capabilities[12]"],
@@ -227,7 +227,7 @@ describe("a lie in the slice is refused", () => {
     ["a gap whose probe names nothing", (s) => { cap(s, "model-evals").absent[0].symbol = ""; }, "SLICE_MISSING_TEXT", "capabilities[9].absent[0]"],
     ["a gap whose probe has no path", (s) => { cap(s, "model-evals").absent[0].path = ""; }, "SLICE_MISSING_TEXT", "capabilities[9].absent[0]"],
     ["a gap whose probe has an unknown key", (s) => { cap(s, "model-evals").absent[0].glob = "*"; }, "SLICE_UNKNOWN_KEY", "capabilities[9].absent[0].glob"],
-    ["a gap that is built", (s) => { cap(s, "intent-artifact").absent.push({ path: "packages/orchestration/src/reviewed-plan.ts", symbol: "reviewPlan" }); }, "GAP_BUILT", "capabilities[1].absent[1]:reviewPlan"],
+    ["a gap that is built", (s) => { cap(s, "model-evals").absent.push({ path: "packages/orchestration/src/reviewed-plan.ts", symbol: "reviewPlan" }); }, "GAP_BUILT", "capabilities[9].absent[2]:reviewPlan"],
     ["a practice neither cited nor set outside", (s) => { delete s.practices[2].outside; }, "PRACTICE_UNACCOUNTED", "skills"],
     ["a practice without an id, uncited", (s) => { delete s.practices[2].id; delete s.practices[2].outside; }, "PRACTICE_UNACCOUNTED", undefined],
     ["a cited practice set outside", (s) => { s.practices[0].outside = "not ours"; }, "PRACTICE_CITED_AND_OUTSIDE", "capture-intent"],
@@ -299,10 +299,10 @@ describe("a lie in the slice is refused", () => {
   });
 
   it("refuses a gap once its probe's name lands in the repository", () => {
-    const probe = cap(SLICE, "intent-artifact").absent[0];
+    const probe = cap(SLICE, "model-evals").absent[0];
     const landed = `${REPO.read(probe.path)}\nexport const ${probe.symbol} = {};\n`;
     expect(validateSlice(SLICE, overlay({ [probe.path]: landed }))).toEqual([
-      { code: "GAP_BUILT", where: `capabilities[1].absent[0]:${probe.symbol}` },
+      { code: "GAP_BUILT", where: `capabilities[9].absent[0]:${probe.symbol}` },
     ]);
   });
 
@@ -425,32 +425,26 @@ const coverageIn = (svg, id) => svg.match(new RegExp(`<g id="practice-${id}" dat
 describe("the views follow the slice in both directions", () => {
   it("draws a gap turned ready as ready, and its practice covered", async () => {
     const slice = copy();
-    const turned = cap(slice, "intent-artifact");
+    const turned = cap(slice, "model-evals");
     Object.assign(turned, { status: "ready", code: cap(slice, "clarify-request").code, tests: cap(slice, "clarify-request").tests });
     delete turned.gap;
     delete turned.absent;
     const test = turned.tests[0].path;
-    expect(codes(slice, overlay({ [test]: `${REPO.read(test)}\n// ${mark("intent-artifact")}\n` }))).toContain("EVIDENCE_TEST_UNMARKED");
-    // Positive synthetic landing: assert the artifact bytes, not a neighbouring clarification test.
-    const code = "packages/orchestration/src/intent-artifact.ts";
-    const witness = "packages/orchestration/src/__tests__/intent-artifact.test.ts";
-    turned.code = [{ path: code, symbol: "writeIntent" }];
-    turned.tests = [{ path: witness, title: "writes the accepted intent text", mentions: "writeIntent" }];
-    const implementation = 'import {writeFileSync} from "node:fs";' +
-      'export function writeIntent(file, text) { writeFileSync(file, "# Intent\\n" + text); }';
-    const synthetic = vitestImports + `// ${mark("intent-artifact")}\nit("writes the accepted intent text", () => { writeIntent(file, "A"); expect(readFileSync(file, "utf8")).toBe("# Intent\\nA"); });`;
+    expect(codes(slice, overlay({ [test]: `${REPO.read(test)}\n// ${mark("model-evals")}\n` }))).toContain("EVIDENCE_TEST_UNMARKED");
+    // Positive synthetic landing: assert the eval runner result, not an unrelated test.
+    const code = "packages/orchestration/src/model-eval-runner.ts";
+    const witness = "packages/orchestration/src/__tests__/model-eval-runner.test.ts";
+    turned.code = [{ path: code, symbol: "runModelEval" }];
+    turned.tests = [{ path: witness, title: "runs the prompt eval gate", mentions: "runModelEval" }];
+    const implementation = 'export function runModelEval(score) { return score >= 0.8; }';
+    const synthetic = vitestImports + `// ${mark("model-evals")}\nit("runs the prompt eval gate", () => { expect(runModelEval(0.9)).toBe(true); });`;
     expect(codes(slice, overlay({ [code]: implementation, [witness]: synthetic }))).toEqual([]);
-    const dir = mkdtempSync(join(tmpdir(), "spec-intent-witness-"));
-    try {
-      const file = join(dir, "intent.md");
-      const { writeIntent } = await import("data:text/javascript," + encodeURIComponent(implementation));
-      writeIntent(file, "A");
-      expect(fileRepo(dir).read("intent.md")).toBe("# Intent\nA");
-    } finally { rmSync(dir, { recursive: true, force: true }); }
-    expect(badgeIn(renderFlow(SLICE), "cap-intent-artifact")).toBe("gap");
-    expect(badgeIn(renderFlow(slice), "cap-intent-artifact")).toBe("ready");
-    expect(coverageIn(renderPlaybook(SLICE), "capture-intent")).toBe("partial");
-    expect(coverageIn(renderPlaybook(slice), "capture-intent")).toBe("covered");
+    const { runModelEval } = await import("data:text/javascript," + encodeURIComponent(implementation));
+    expect(runModelEval(0.9)).toBe(true);
+    expect(badgeIn(renderFlow(SLICE), "cap-model-evals")).toBe("gap");
+    expect(badgeIn(renderFlow(slice), "cap-model-evals")).toBe("ready");
+    expect(coverageIn(renderPlaybook(SLICE), "evals")).toBe("partial");
+    expect(coverageIn(renderPlaybook(slice), "evals")).toBe("covered");
   });
 
   it("draws a ready capability turned gap as a gap, and its practice partial", () => {

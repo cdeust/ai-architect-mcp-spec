@@ -75,10 +75,20 @@
         "mentions": "clarifications" }]
     },
     {
-      "id": "intent-artifact", "stage": "analyse", "title": "An intent file the originator corrects",
-      "status": "gap", "practice": "capture-intent", "page": 12,
-      "gap": "A planning host can attest an accepted revision. Spec verifies the feature bytes, not who accepted them. No shared intent.md is committed before design (p. 12, steps 3 to 5).",
-      "absent": [{ "path": "packages/orchestration/src/handlers/file-export.ts", "symbol": "intent.md" }]
+      "id": "intent-artifact", "stage": "define-plan", "title": "Export verified intent.md with PRD",
+      "status": "ready", "practice": "capture-intent", "page": 12,
+      "code": [
+        { "path": "packages/orchestration/src/intent-artifact.ts", "symbol": "renderIntentArtifact" },
+        { "path": "packages/orchestration/src/handlers/file-export.ts", "symbol": "intent.md" }
+      ],
+      "tests": [
+        { "path": "packages/orchestration/src/__tests__/file-export.test.ts",
+          "title": "exports a verified intent.md alongside 01-prd.md for accepted_intent_v1 runs and fails closed on digest drift",
+          "mentions": "renderIntentArtifact" },
+        { "path": "packages/mcp-server/src/__tests__/planning-surface.test.ts",
+          "title": "exports a verified intent.md receipt alongside 01-prd.md on accepted_intent_v1 runs and omits it on legacy runs",
+          "mentions": "intent.md" }
+      ]
     },
     {
       "id": "codebase-grounding", "stage": "analyse", "title": "Optional codebase graph, advisory",

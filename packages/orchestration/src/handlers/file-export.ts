@@ -61,6 +61,7 @@
 import type { StepHandler } from "../runner.js";
 import { appendError, type PipelineState } from "../types/state.js";
 import { revisionFileName } from "../define-revision.js";
+import { renderIntentArtifact } from "../intent-artifact.js";
 import { plannedSections, runRequestSize } from "../section-plan.js";
 import { JIRA_FAILED_PREFIX, JIRA_SOURCE_TYPES } from "./jira-generation.js";
 import { renderJiraTickets } from "./jira-ticket-draft.js";
@@ -512,12 +513,16 @@ function runNotesFile(
  *                one failed section was withheld — `00-run-notes.md`
  *                naming each skip and each withheld section.
  */
-function buildFileSet(state: PipelineState): readonly PrdFile[] {
+function buildFileSet(state: PipelineState, intentContent?: string): readonly PrdFile[] {
   const slug = state.run_id.slice(0, 8);
   const base = `${OUTPUT_DIR}/${slug}`;
   const skipped: SkippedFile[] = [];
 
-  const files: PrdFile[] = [corePrdFile(state, base)];
+  const files: PrdFile[] = [];
+  if (intentContent !== undefined) {
+    files.push({ path: `${base}/intent.md`, content: () => intentContent });
+  }
+  files.push(corePrdFile(state, base));
   files.push(...companionAndJiraFiles(state, base, skipped));
 
   const affected = affectedSymbolsFile(state, base);
@@ -538,6 +543,17 @@ function buildFileSet(state: PipelineState): readonly PrdFile[] {
 }
 
 export const handleFileExport: StepHandler = ({ state, result }) => {
+  const intent = renderIntentArtifact(state);
+  if (intent.kind === "mismatch") {
+    const reason =
+      `accepted_intent_mismatch: feature_description SHA-256 ${intent.actual} ` +
+      `differs from accepted_intent_v1.feature_sha256 ${intent.expected}.`;
+    return {
+      state: appendError(state, `[file_export] ${reason}`, "structural"),
+      action: { kind: "failed", step: "file_export", reason },
+    };
+  }
+
   let nextState: PipelineState = state;
 
   // Host-protocol invariant: each `write_file` action expects a `file_written`
@@ -561,7 +577,7 @@ export const handleFileExport: StepHandler = ({ state, result }) => {
     }
   }
 
-  const files = buildFileSet(nextState);
+  const files = buildFileSet(nextState, intent.content);
   const done = new Set(nextState.written_files);
   const remaining = files.filter((f) => !done.has(f.path));
 
