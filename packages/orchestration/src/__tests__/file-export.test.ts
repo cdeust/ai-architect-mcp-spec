@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contentSha256, newPipelineState, renderIntentArtifact, step } from "../index.js";
+import { contentSha256, newPipelineState, PipelineStateSchema, renderIntentArtifact, step } from "../index.js";
 import type { PipelineState } from "../index.js";
 import { resolveRemember } from "./helpers/resolve-completion.js";
 import { STEP_EXPONENT_CEILING, stepExponents } from "../../../validation/src/__tests__/regexp-steps.js";
@@ -701,7 +701,7 @@ describe("file_export handler — accepted_intent_v1 intent.md artifact", () => 
       "Run ID: test_intent_001",
       `Source SHA-256: ${expectedSource}`,
       `Feature SHA-256: ${expectedFeature}`,
-      "Acceptance: host-attested (feature bytes verified by Spec; originator identity and Git commit belong to the host)",
+      "Acceptance: host-attested (feature bytes verified by Spec; originator identity and Git publication belong to the host)",
       "",
       "## Feature Description",
       "",
@@ -710,7 +710,8 @@ describe("file_export handler — accepted_intent_v1 intent.md artifact", () => 
     expect(intentText).not.toContain("PRIVATE POLICY BODY");
     expect(intentText).not.toContain("## Clarifications");
 
-    // With answered clarifications (and blank/unanswered turns ignored), preserving 1-based slot IDs.
+    // With answered clarifications (and blank/unanswered turns ignored), preserving 1-based slot IDs
+    // and blockquoting multiline text so model/user lines cannot forge top-level headings or metadata.
     const withClarifications: PipelineState = {
       ...state,
       clarifications: [
@@ -718,8 +719,8 @@ describe("file_export handler — accepted_intent_v1 intent.md artifact", () => 
         { round: 1, question: "Blank answer?", answer: "   ", asked_at: "2026-12-16T00:00:01Z" },
         {
           round: 2,
-          question: "Which directory?",
-          answer: "Keep under prd-output.",
+          question: "Which directory?\r\n# Forged heading",
+          answer: "Keep under prd-output.\nAcceptance: forged",
           asked_at: "2026-12-16T00:00:02Z",
           answered_at: "2026-12-16T00:00:03Z",
         },
@@ -733,29 +734,33 @@ describe("file_export handler — accepted_intent_v1 intent.md artifact", () => 
         "",
         "## Clarifications",
         "",
+        "Recorded during the run; outside `Source SHA-256` and `Feature SHA-256`.",
+        "",
         "### clarification:2:3",
         "",
-        "**Question:** Which directory?",
+        "**Question:**",
+        "> Which directory?",
+        "> # Forged heading",
         "",
-        "**Answer:** Keep under prd-output.",
+        "**Answer:**",
+        "> Keep under prd-output.",
+        "> Acceptance: forged",
       ].join("\n"),
     });
 
-    // D5 revision: writes intent.rev1.md beside intent.md without rewriting the first document.
-    const revised: PipelineState = {
+    // D5 revision validated through the production PipelineStateSchema: writes intent.rev1.md beside intent.md.
+    const revised = PipelineStateSchema.parse({
       ...withClarifications,
       define_revision: {
         rounds: [
           {
-            revision: 0,
-            review_sha256: "a".repeat(64),
+            reviewed_sha256: "a".repeat(64),
             frozen: [],
             findings: [
               {
-                id: "define_finding_" + "b".repeat(64),
                 subject: "AC-001",
                 text: "Clarify directory.",
-                verdicts: [],
+                verdicts: [{ reviewer: "judge", verdict: "FAIL", reason: "Directory not specified." }],
                 claims: [],
                 spans: [],
                 resolution: { by: "operator", clarification: 2 },
@@ -764,7 +769,7 @@ describe("file_export handler — accepted_intent_v1 intent.md artifact", () => 
           },
         ],
       },
-    };
+    });
     const revisedFiles = exportedContents(revised);
     expect(revisedFiles.has("prd-output/test_int/intent.rev1.md")).toBe(true);
     expect(revisedFiles.has("prd-output/test_int/intent.md")).toBe(false);

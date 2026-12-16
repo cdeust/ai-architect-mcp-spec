@@ -75,7 +75,7 @@
         "mentions": "clarifications" }]
     },
     {
-      "id": "intent-artifact", "stage": "define-plan", "title": "Export verified intent.md with PRD",
+      "id": "intent-artifact", "stage": "define-plan", "title": "Export private intent.md with PRD",
       "status": "ready", "practice": "capture-intent", "page": 12,
       "code": [
         { "path": "packages/orchestration/src/intent-artifact.ts", "symbol": "renderIntentArtifact" },
@@ -232,6 +232,10 @@
     {
       "id": "gated-live-run", "stage": "paired", "title": "A live paired run with a gate and CI",
       "status": "next", "roadmap": "P-3"
+    },
+    {
+      "id": "intent-publish-host", "stage": "paired", "title": "Host publishes shared intent.md",
+      "status": "next", "practice": "capture-intent", "page": 12, "roadmap": "P-4"
     }
   ],
   "live_runs": [

@@ -57869,6 +57869,9 @@ var handleJiraGeneration = ({ state, result }) => {
 };
 
 // packages/orchestration/dist/intent-artifact.js
+function quoteLines(text3) {
+  return text3.split(/\r?\n/).map((line) => `> ${line}`).join("\n");
+}
 function renderIntentArtifact(state) {
   const accepted = state.planning_request?.accepted_intent_v1;
   if (!accepted)
@@ -57883,7 +57886,7 @@ function renderIntentArtifact(state) {
     `Run ID: ${state.run_id}`,
     `Source SHA-256: ${accepted.source_sha256}`,
     `Feature SHA-256: ${accepted.feature_sha256}`,
-    "Acceptance: host-attested (feature bytes verified by Spec; originator identity and Git commit belong to the host)",
+    "Acceptance: host-attested (feature bytes verified by Spec; originator identity and Git publication belong to the host)",
     "",
     "## Feature Description",
     "",
@@ -57891,9 +57894,9 @@ function renderIntentArtifact(state) {
   ];
   const answered = state.clarifications.flatMap(({ round: round3, question, answer }, index2) => answer?.trim() ? [{ id: clarificationSourceId(round3, index2), question, answer }] : []);
   if (answered.length > 0) {
-    lines.push("", "## Clarifications");
+    lines.push("", "## Clarifications", "", "Recorded during the run; outside `Source SHA-256` and `Feature SHA-256`.");
     for (const item of answered) {
-      lines.push("", `### ${item.id}`, "", `**Question:** ${item.question}`, "", `**Answer:** ${item.answer}`);
+      lines.push("", `### ${item.id}`, "", "**Question:**", quoteLines(item.question), "", "**Answer:**", quoteLines(item.answer));
     }
   }
   return { kind: "ok", content: lines.join("\n") };
