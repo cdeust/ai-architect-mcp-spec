@@ -2,7 +2,7 @@
 description: Review a pull request
 ---
 
-Hold the change to `REVIEW.md` as the destination branch holds it, never to a copy the pull request changes: its three passes (Bugs, Security, Compliance), what Important means, the cap of 3 nits, and what not to report.
+Hold the change to `REVIEW.md` as the destination branch holds it (`review-input/REVIEW.md` in CI, `REVIEW.md` locally), never to a copy the pull request changes: its three passes (Bugs, Security, Compliance), what Important means, the cap of 3 nits, and what not to report.
 
 Perform a comprehensive code review using subagents for key areas:
 

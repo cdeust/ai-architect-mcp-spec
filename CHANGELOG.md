@@ -12,6 +12,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Trusted `REVIEW.md` from `main` in `.github/workflows/claude-review.yml` (D-2b, Architect OS journal §210).** `claude-review.yml` copies `REVIEW.md` from the `main` checkout into `review-input/REVIEW.md` before `anthropics/claude-code-action` checks out the PR head (failing closed if `REVIEW.md` is missing, empty, or a symlink on `main`, or if the PR adds/modifies any path under `review-input/`), gates `PR Review` on that step, and directs the reviewer to read `review-input/REVIEW.md` as its trusted review policy. Also tightens the concurrency group interpolation check in `scripts/tests/test_ci_prompt_evals.py`.
 - **Eval-gate export-body normalization and calibration hardening (`#472` follow-up).**
   - `renderedSectionBody` (`packages/orchestration/src/handlers/file-export.ts`, re-exported from `@prd-gen/orchestration`) shares the exporter's canonical `exportable` + `sectionBody` + `withoutOwnHeading` normalization with `evaluateArm` (`packages/benchmark/src/real-run/eval-gate.ts`), so heading-only drafts (e.g. `## Overview` with no body) fail `require_non_empty_sections`.
   - `isAdmitted` (`scripts/external-judge/calibrate.mjs`) now also requires `errored === 0` (so a judge that errors on other claims cannot pass on `AC-008` alone); `scripts/external-judge/README.md` documents the full exit-code rule.

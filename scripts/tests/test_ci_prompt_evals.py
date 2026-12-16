@@ -23,9 +23,10 @@ class PromptEvalsWorkflowTests(unittest.TestCase):
 
     def test_concurrency_separates_events_and_cancels_only_pull_requests(self):
         concurrency = self.doc["concurrency"]
-        group = concurrency["group"]
-        self.assertIn("github.event_name", group)
-        self.assertIn("github.ref", group)
+        self.assertEqual(
+            concurrency["group"],
+            "prompt-evals-${{ github.event_name }}-${{ github.ref }}",
+        )
         self.assertEqual(
             concurrency["cancel-in-progress"],
             "${{ github.event_name == 'pull_request' }}",
