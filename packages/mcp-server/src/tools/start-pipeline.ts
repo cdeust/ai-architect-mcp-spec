@@ -1,6 +1,6 @@
 import type { McpServer, RegisteredTool, ToolCallback } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { PolicySkillsSchema, policyFits, AcceptedIntentV1Schema, contentSha256, newPipelineState, step, PlanStepNameSchema, PlanningRequestSchema, type NextAction } from "@prd-gen/orchestration";
+import { ImpactEvidenceInputSchema, projectImpact, PolicySkillsSchema, policyFits, AcceptedIntentV1Schema, contentSha256, newPipelineState, step, PlanStepNameSchema, PlanningRequestSchema, type NextAction } from "@prd-gen/orchestration";
 import { PRDContextSchema, RequestSizeSchema, REQUEST_SIZE_CONFIGS, REQUEST_SIZE_DEFAULT } from "@prd-gen/core";
 import { drainEvidenceQueues } from "../evidence-drain.js";
 import { withRetryPolicy } from "../retry-policy-wiring.js";
@@ -28,6 +28,8 @@ function describeRequestSizes(): string {
 }
 
 const startPipelineInput = () => ({
+  impact_evidence_v1: ImpactEvidenceInputSchema.optional()
+    .describe("Planning-only, supplied Codebase observations and separately expected snapshot; never an authority."),
   policy_skills: PolicySkillsSchema.optional()
     .describe("For plan_step only: ordered repository policy data supplied by the caller, not verified by Spec against Git."),
   accepted_intent_v1: AcceptedIntentV1Schema.optional()
@@ -66,7 +68,7 @@ const startPipelineInput = () => ({
 const handleStartPipeline: ToolCallback<ReturnType<typeof startPipelineInput>> =
   async ({
     feature_description, codebase_path, skip_preflight, prd_context, request_size, semantic_review,
-    plan_step, cortex_enabled, accepted_intent_v1, policy_skills,
+    plan_step, cortex_enabled, accepted_intent_v1, policy_skills, impact_evidence_v1,
   }) => {
     // Global run semaphore (bounded-I/O Phase 3). Admit a new run only while
     // fewer than MAX_CONCURRENT_RUNS are in flight. At cap we REJECT with a
@@ -103,6 +105,11 @@ const handleStartPipeline: ToolCallback<ReturnType<typeof startPipelineInput>> =
 
     // A planning run talks to its host alone (runner.ts): no codebase, no Cortex.
     const planningRun = plan_step !== undefined;
+    if (impact_evidence_v1 && (!planningRun || !projectImpact(impact_evidence_v1))) {
+      return { isError: true, content: [{ type: "text", text: JSON.stringify({
+        error: { code: "plan_impact_not_applicable", message: "Impact evidence requires a planning run with the matching fresh snapshot and scope." },
+      }) }] };
+    }
     if (policy_skills && !planningRun) return planRefusal("plan_policy_requires_step");
     if (policy_skills && !policyFits(policy_skills)) return planRefusal("plan_policy_too_large");
     if (accepted_intent_v1 && (!planningRun || accepted_intent_v1.feature_sha256 !== contentSha256(feature_description))) {
@@ -125,7 +132,7 @@ const handleStartPipeline: ToolCallback<ReturnType<typeof startPipelineInput>> =
       semantic_review: semantic_review || Boolean(reviewModel),
       semantic_review_model: reviewModel,
       planning_request: planning && { ...planning, ...(accepted_intent_v1 && { accepted_intent_v1 }),
-        ...(policy_skills && { policy_skills }) },
+        ...(policy_skills && { policy_skills }), ...(impact_evidence_v1 && { impact_evidence_v1 }) },
     });
 
     const initialWithPolicy = withRetryPolicy(initial);

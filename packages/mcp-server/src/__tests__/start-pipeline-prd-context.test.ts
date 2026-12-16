@@ -92,6 +92,7 @@ describe("start_pipeline: the kind and the size a host declares, over MCP (#119)
       "codebase_path",
       "cortex_enabled",
       "feature_description",
+      "impact_evidence_v1",
       "plan_step",
       "policy_skills",
       "prd_context",

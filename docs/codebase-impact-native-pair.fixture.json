@@ -1,0 +1,58 @@
+{
+  "expected": {
+    "commit": "d3a9c771595ec399af80c53834858f1dbec01686",
+    "tree": "818bac8eda56c28e893b9460e3cedac7af7a6635",
+    "paths": [
+      "CartController.java",
+      "CartPricing.java",
+      "billing.mjs",
+      "cart.component.ts",
+      "net.mjs"
+    ],
+    "symbol": "net.mjs::net"
+  },
+  "different_snapshot": {
+    "commit": "3996705b6c1e93f5184f024661984761319f1d21",
+    "tree": "68a4b108ecf489432c6e1b0bc741e1df67f9736d",
+    "paths": [
+      "CartController.java",
+      "CartPricing.java",
+      "billing.mjs",
+      "cart.component.ts",
+      "net.mjs"
+    ],
+    "symbol": "net.mjs::net"
+  },
+  "evidence": {
+    "version": "impact_evidence_v1",
+    "snapshot": {
+      "commit": "d3a9c771595ec399af80c53834858f1dbec01686",
+      "tree": "818bac8eda56c28e893b9460e3cedac7af7a6635",
+      "paths": [
+        "CartController.java",
+        "CartPricing.java",
+        "billing.mjs",
+        "cart.component.ts",
+        "net.mjs"
+      ],
+      "symbol": "net.mjs::net"
+    },
+    "producer": {
+      "version": "0.15.0",
+      "binary_sha256": "09fa1349c4ffa4e59630e614863f1ba4defa0b00a4ddcd58b812599477409640"
+    },
+    "facts": [
+      {
+        "caller": "billing.mjs::total",
+        "target": "net.mjs::net"
+      }
+    ],
+    "coverage": {
+      "checked_files": 5,
+      "incomplete": 0,
+      "freshness": "fresh",
+      "epistemic": "lower-bound",
+      "truncated": false
+    }
+  }
+}

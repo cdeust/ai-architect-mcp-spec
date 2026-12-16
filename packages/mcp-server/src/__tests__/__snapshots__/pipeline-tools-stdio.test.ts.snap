@@ -497,6 +497,185 @@ exports[`lists the complete MCP tool descriptors 1`] = `
             "description": "What the PRD is about — passed to all prompts",
             "type": "string",
           },
+          "impact_evidence_v1": {
+            "additionalProperties": false,
+            "description": "Planning-only, supplied Codebase observations and separately expected snapshot; never an authority.",
+            "properties": {
+              "evidence": {
+                "additionalProperties": false,
+                "properties": {
+                  "coverage": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "checked_files": {
+                        "exclusiveMinimum": 0,
+                        "maximum": 9007199254740991,
+                        "type": "integer",
+                      },
+                      "epistemic": {
+                        "const": "lower-bound",
+                        "type": "string",
+                      },
+                      "freshness": {
+                        "enum": [
+                          "fresh",
+                          "stale",
+                          "unknown",
+                        ],
+                        "type": "string",
+                      },
+                      "incomplete": {
+                        "maximum": 9007199254740991,
+                        "minimum": 0,
+                        "type": "integer",
+                      },
+                      "truncated": {
+                        "type": "boolean",
+                      },
+                    },
+                    "required": [
+                      "checked_files",
+                      "incomplete",
+                      "freshness",
+                      "epistemic",
+                      "truncated",
+                    ],
+                    "type": "object",
+                  },
+                  "facts": {
+                    "items": {
+                      "additionalProperties": false,
+                      "properties": {
+                        "caller": {
+                          "maxLength": 384,
+                          "minLength": 1,
+                          "type": "string",
+                        },
+                        "target": {
+                          "maxLength": 384,
+                          "minLength": 1,
+                          "type": "string",
+                        },
+                      },
+                      "required": [
+                        "caller",
+                        "target",
+                      ],
+                      "type": "object",
+                    },
+                    "maxItems": 32,
+                    "type": "array",
+                  },
+                  "producer": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "binary_sha256": {
+                        "pattern": "^[0-9a-f]{64}$",
+                        "type": "string",
+                      },
+                      "version": {
+                        "maxLength": 384,
+                        "minLength": 1,
+                        "type": "string",
+                      },
+                    },
+                    "required": [
+                      "version",
+                      "binary_sha256",
+                    ],
+                    "type": "object",
+                  },
+                  "snapshot": {
+                    "additionalProperties": false,
+                    "properties": {
+                      "commit": {
+                        "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
+                        "type": "string",
+                      },
+                      "paths": {
+                        "items": {
+                          "maxLength": 384,
+                          "minLength": 1,
+                          "type": "string",
+                        },
+                        "maxItems": 32,
+                        "minItems": 1,
+                        "type": "array",
+                      },
+                      "symbol": {
+                        "maxLength": 384,
+                        "minLength": 1,
+                        "type": "string",
+                      },
+                      "tree": {
+                        "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
+                        "type": "string",
+                      },
+                    },
+                    "required": [
+                      "commit",
+                      "tree",
+                      "paths",
+                      "symbol",
+                    ],
+                    "type": "object",
+                  },
+                  "version": {
+                    "const": "impact_evidence_v1",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "version",
+                  "snapshot",
+                  "producer",
+                  "facts",
+                  "coverage",
+                ],
+                "type": "object",
+              },
+              "expected": {
+                "additionalProperties": false,
+                "properties": {
+                  "commit": {
+                    "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
+                    "type": "string",
+                  },
+                  "paths": {
+                    "items": {
+                      "maxLength": 384,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "maxItems": 32,
+                    "minItems": 1,
+                    "type": "array",
+                  },
+                  "symbol": {
+                    "maxLength": 384,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                  "tree": {
+                    "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "commit",
+                  "tree",
+                  "paths",
+                  "symbol",
+                ],
+                "type": "object",
+              },
+            },
+            "required": [
+              "expected",
+              "evidence",
+            ],
+            "type": "object",
+          },
           "plan_step": {
             "description": "Draft a plan for the named architect-os Step and have it reviewed independently. The drafting and reviewing routes are the server's PRD_GEN_PLAN_DRAFTER and PRD_GEN_PLAN_REVIEWER (provider/model). Takes no codebase_path.",
             "pattern": "^[a-z][a-z0-9-]{0,31}$",
@@ -764,6 +943,7 @@ exports[`lists the complete MCP tool descriptors 1`] = `
               "verified_plan_v1",
               "reviewed_plan_v1",
               "implementation_review_v1",
+              "plan_impact_context_v1",
             ],
             "type": "string",
           },

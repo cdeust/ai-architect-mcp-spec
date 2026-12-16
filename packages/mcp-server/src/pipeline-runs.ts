@@ -1,3 +1,4 @@
+import { projectImpact } from "@prd-gen/orchestration";
 import { policyProof, ARCHITECT_OS_BOUNDARY, runRequestSize, type PipelineState } from "@prd-gen/orchestration";
 import { getEvidenceRepo } from "./evidence-db-path.js";
 import { KeptRuns, type FoundRun } from "./kept-runs.js";
@@ -82,6 +83,8 @@ export function envelope(
   action: unknown,
   messages: ReadonlyArray<{ text: string; level: "info" | "warn" | "error" }> = [],
 ) {
+  const input = state.planning_request?.impact_evidence_v1;
+  const impact = input && projectImpact(input);
   return {
     run_id: state.run_id,
     current_step: state.current_step,
@@ -89,6 +92,7 @@ export function envelope(
     messages,
     action,
     state_summary: {
+      ...(impact && { impact_evidence_v1_sha256: impact.evidence_sha256 }),
       ...(state.planning_request?.policy_skills && { policy_skills: policyProof(state.planning_request.policy_skills) }),
       ...(state.planning_request?.accepted_intent_v1 && { accepted_intent_v1: state.planning_request.accepted_intent_v1 }),
       sections: state.sections.map((s) => ({
