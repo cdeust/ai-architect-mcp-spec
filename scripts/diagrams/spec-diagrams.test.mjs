@@ -106,7 +106,7 @@ describe("a broken copy of the slice is refused by name and place", () => {
     ["a capability that is a list", (s) => { s.capabilities.push([]); }, "SLICE_NOT_OBJECT", `capabilities[${SLICE.capabilities.length}]`],
     ["a null code entry", (s) => { cap(s, "plan-review").code.push(null); }, "SLICE_NOT_OBJECT", "capabilities[12].code[1]"],
     ["a null test entry", (s) => { cap(s, "plan-review").tests.push(null); }, "SLICE_NOT_OBJECT", "capabilities[12].tests[1]"],
-    ["a null absence probe", (s) => { cap(s, "model-evals").absent.push(null); }, "SLICE_NOT_OBJECT", "capabilities[9].absent[2]"],
+    ["a null absence probe", (s) => { s.capabilities.push({ id: "synthetic-gap", stage: "verify", title: "Synthetic missing capability", status: "gap", practice: "evals", page: 34, gap: "missing", absent: [null] }); }, "SLICE_NOT_OBJECT", `capabilities[${SLICE.capabilities.length}].absent[0]`],
     ["a null live run", (s) => { s.live_runs.push(null); }, "SLICE_NOT_OBJECT", "live_runs[2]"],
     ["a null live record", (s) => { s.live_runs[0].record = null; }, "SLICE_NOT_OBJECT", "live_runs[0].record"],
     ["a playbook hash that is not SHA-256", (s) => { s.playbook.sha256 = "af28"; }, "SLICE_BAD_SHA256", "playbook.sha256"],
@@ -193,8 +193,18 @@ describe("a broken copy of the slice is refused by name and place", () => {
 
 describe("a lie in the slice is refused", () => {
   const ready = (s) => cap(s, "plan-review");
+  const syntheticGap = (s) => {
+    const c = {
+      id: "synthetic-gap", stage: "verify", title: "Synthetic missing capability", status: "gap",
+      practice: "evals", page: 34, gap: "missing",
+      absent: [{ path: "ci.json", symbol: "never_written_here" }],
+    };
+    s.capabilities.push(c);
+    return c;
+  };
+  const GAP_AT = `capabilities[${SLICE.capabilities.length}]`;
   const lies = [
-    ["a gap drawn ready with no evidence", (s) => { const c = cap(s, "model-evals"); c.status = "ready"; delete c.gap; delete c.absent; }, "READY_WITHOUT_EVIDENCE", "capabilities[9]"],
+    ["a gap drawn ready with no evidence", (s) => { const c = syntheticGap(s); c.status = "ready"; delete c.gap; delete c.absent; }, "READY_WITHOUT_EVIDENCE", GAP_AT],
     ["a ready capability with code but no test", (s) => { ready(s).tests = []; }, "READY_WITHOUT_EVIDENCE", "capabilities[12]"],
     ["a ready capability with no code", (s) => { ready(s).code = []; }, "READY_WITHOUT_EVIDENCE", "capabilities[12]"],
     ["a ready capability with tests that are not a list", (s) => { ready(s).tests = {}; }, "READY_WITHOUT_EVIDENCE", "capabilities[12]"],
@@ -219,15 +229,15 @@ describe("a lie in the slice is refused", () => {
     ["a next item with a gap reason", (s) => { cap(s, "verdict-return-host").gap = "open"; }, "NEXT_WITH_GAP", "capabilities[17]"],
     ["a next item with an absence probe", (s) => { cap(s, "verdict-return-host").absent = []; }, "NEXT_WITH_GAP", "capabilities[17]"],
     ["a next item with code", (s) => { cap(s, "verdict-return-host").code = []; }, "OPEN_WITH_EVIDENCE", "capabilities[17]"],
-    ["a gap with tests", (s) => { cap(s, "model-evals").tests = []; }, "OPEN_WITH_EVIDENCE", "capabilities[9]"],
-    ["a gap without a reason", (s) => { cap(s, "model-evals").gap = " "; }, "GAP_WITHOUT_REASON", "capabilities[9]"],
-    ["a gap with a roadmap entry", (s) => { cap(s, "model-evals").roadmap = "P-1"; }, "GAP_WITH_ROADMAP", "capabilities[9]"],
-    ["a gap with no absence probe", (s) => { delete cap(s, "model-evals").absent; }, "GAP_WITHOUT_PROBE", "capabilities[9]"],
-    ["a gap with an empty absence probe", (s) => { cap(s, "model-evals").absent = []; }, "GAP_WITHOUT_PROBE", "capabilities[9]"],
-    ["a gap whose probe names nothing", (s) => { cap(s, "model-evals").absent[0].symbol = ""; }, "SLICE_MISSING_TEXT", "capabilities[9].absent[0]"],
-    ["a gap whose probe has no path", (s) => { cap(s, "model-evals").absent[0].path = ""; }, "SLICE_MISSING_TEXT", "capabilities[9].absent[0]"],
-    ["a gap whose probe has an unknown key", (s) => { cap(s, "model-evals").absent[0].glob = "*"; }, "SLICE_UNKNOWN_KEY", "capabilities[9].absent[0].glob"],
-    ["a gap that is built", (s) => { cap(s, "model-evals").absent.push({ path: "packages/orchestration/src/reviewed-plan.ts", symbol: "reviewPlan" }); }, "GAP_BUILT", "capabilities[9].absent[2]:reviewPlan"],
+    ["a gap with tests", (s) => { syntheticGap(s).tests = []; }, "OPEN_WITH_EVIDENCE", GAP_AT],
+    ["a gap without a reason", (s) => { syntheticGap(s).gap = " "; }, "GAP_WITHOUT_REASON", GAP_AT],
+    ["a gap with a roadmap entry", (s) => { syntheticGap(s).roadmap = "P-1"; }, "GAP_WITH_ROADMAP", GAP_AT],
+    ["a gap with no absence probe", (s) => { delete syntheticGap(s).absent; }, "GAP_WITHOUT_PROBE", GAP_AT],
+    ["a gap with an empty absence probe", (s) => { syntheticGap(s).absent = []; }, "GAP_WITHOUT_PROBE", GAP_AT],
+    ["a gap whose probe names nothing", (s) => { syntheticGap(s).absent[0].symbol = ""; }, "SLICE_MISSING_TEXT", `${GAP_AT}.absent[0]`],
+    ["a gap whose probe has no path", (s) => { syntheticGap(s).absent[0].path = ""; }, "SLICE_MISSING_TEXT", `${GAP_AT}.absent[0]`],
+    ["a gap whose probe has an unknown key", (s) => { syntheticGap(s).absent[0].glob = "*"; }, "SLICE_UNKNOWN_KEY", `${GAP_AT}.absent[0].glob`],
+    ["a gap that is built", (s) => { syntheticGap(s).absent.push({ path: "packages/orchestration/src/reviewed-plan.ts", symbol: "reviewPlan" }); }, "GAP_BUILT", `${GAP_AT}.absent[1]:reviewPlan`],
     ["a practice neither cited nor set outside", (s) => { delete s.practices[2].outside; }, "PRACTICE_UNACCOUNTED", "skills"],
     ["a practice without an id, uncited", (s) => { delete s.practices[2].id; delete s.practices[2].outside; }, "PRACTICE_UNACCOUNTED", undefined],
     ["a cited practice set outside", (s) => { s.practices[0].outside = "not ours"; }, "PRACTICE_CITED_AND_OUTSIDE", "capture-intent"],
@@ -237,7 +247,7 @@ describe("a lie in the slice is refused", () => {
     ["a practice without a page", (s) => { delete ready(s).page; }, "SLICE_PAGE_OUTSIDE_PRACTICE", "capabilities[12]"],
     ["a page without a practice", (s) => { delete ready(s).practice; }, "SLICE_UNKNOWN_PRACTICE", "capabilities[12]"],
     ["a practice the figure lacks", (s) => { ready(s).practice = "ship-it"; }, "SLICE_UNKNOWN_PRACTICE", "capabilities[12]"],
-    ["a live run that exercised a gap", (s) => { s.live_runs[0].exercised.push("model-evals"); }, "LIVE_RUN_NOT_READY", "live_runs[0]:model-evals"],
+    ["a live run that exercised a gap", (s) => { syntheticGap(s); s.live_runs[0].exercised.push("synthetic-gap"); }, "LIVE_RUN_NOT_READY", "live_runs[0]:synthetic-gap"],
     ["a live run whose exercised is not a list", (s) => { s.live_runs[0].exercised = "plan-review"; }, "SLICE_NOT_LIST", "live_runs[0].exercised"],
     ["a live run with a short record commit", (s) => { s.live_runs[0].record.commit = "35ea1edd"; }, "SLICE_BAD_COMMIT", "live_runs[0].record.commit"],
     ["a live record commit with a prefix", (s) => { s.live_runs[0].record.commit = `x${HEX40}`; }, "SLICE_BAD_COMMIT", "live_runs[0].record.commit"],
@@ -294,15 +304,24 @@ describe("a lie in the slice is refused", () => {
 
   it("accepts a gap whose probe names a file that does not exist yet", () => {
     const slice = copy();
-    cap(slice, "model-evals").absent = [{ path: ".github/workflows/not-yet.yml", symbol: "claude" }];
+    slice.capabilities.push({
+      id: "synthetic-gap", stage: "verify", title: "Synthetic missing capability", status: "gap",
+      practice: "evals", page: 34, gap: "missing",
+      absent: [{ path: ".github/workflows/not-yet.yml", symbol: "claude" }],
+    });
     expect(codes(slice)).toEqual([]);
   });
 
   it("refuses a gap once its probe's name lands in the repository", () => {
-    const probe = cap(SLICE, "model-evals").absent[0];
+    const slice = copy();
+    const probe = { path: "ci.json", symbol: "never_written_here" };
+    slice.capabilities.push({
+      id: "synthetic-gap", stage: "verify", title: "Synthetic missing capability", status: "gap",
+      practice: "evals", page: 34, gap: "missing", absent: [probe],
+    });
     const landed = `${REPO.read(probe.path)}\nexport const ${probe.symbol} = {};\n`;
-    expect(validateSlice(SLICE, overlay({ [probe.path]: landed }))).toEqual([
-      { code: "GAP_BUILT", where: `capabilities[9].absent[0]:${probe.symbol}` },
+    expect(validateSlice(slice, overlay({ [probe.path]: landed }))).toEqual([
+      { code: "GAP_BUILT", where: `capabilities[${SLICE.capabilities.length}].absent[0]:${probe.symbol}` },
     ]);
   });
 
@@ -424,11 +443,19 @@ const coverageIn = (svg, id) => svg.match(new RegExp(`<g id="practice-${id}" dat
 
 describe("the views follow the slice in both directions", () => {
   it("draws a gap turned ready as ready, and its practice covered", async () => {
+    const withGap = copy();
+    withGap.capabilities = withGap.capabilities.filter((c) => c.id !== "model-evals-live");
+    const open = cap(withGap, "model-evals");
+    Object.assign(open, {
+      status: "gap", gap: "missing", absent: [{ path: "ci.json", symbol: "never_written_here" }],
+    });
+    delete open.code;
+    delete open.tests;
+
     const slice = copy();
+    slice.capabilities = slice.capabilities.filter((c) => c.id !== "model-evals-live");
     const turned = cap(slice, "model-evals");
     Object.assign(turned, { status: "ready", code: cap(slice, "clarify-request").code, tests: cap(slice, "clarify-request").tests });
-    delete turned.gap;
-    delete turned.absent;
     const test = turned.tests[0].path;
     expect(codes(slice, overlay({ [test]: `${REPO.read(test)}\n// ${mark("model-evals")}\n` }))).toContain("EVIDENCE_TEST_UNMARKED");
     // Positive synthetic landing: assert the eval runner result, not an unrelated test.
@@ -441,9 +468,9 @@ describe("the views follow the slice in both directions", () => {
     expect(codes(slice, overlay({ [code]: implementation, [witness]: synthetic }))).toEqual([]);
     const { runModelEval } = await import("data:text/javascript," + encodeURIComponent(implementation));
     expect(runModelEval(0.9)).toBe(true);
-    expect(badgeIn(renderFlow(SLICE), "cap-model-evals")).toBe("gap");
+    expect(badgeIn(renderFlow(withGap), "cap-model-evals")).toBe("gap");
     expect(badgeIn(renderFlow(slice), "cap-model-evals")).toBe("ready");
-    expect(coverageIn(renderPlaybook(SLICE), "evals")).toBe("partial");
+    expect(coverageIn(renderPlaybook(withGap), "evals")).toBe("partial");
     expect(coverageIn(renderPlaybook(slice), "evals")).toBe("covered");
   });
 
@@ -475,7 +502,8 @@ describe("the views follow the slice in both directions", () => {
     expect(coverage.get("feedback-loop")).toEqual({ state: "covered", gaps: [], ready: 2, total: 2 });
     expect(coverage.get("plan-mode")).toEqual({ state: "covered", gaps: [], ready: 3, total: 3 });
     expect(coverage.get("requirements-design")).toEqual({ state: "covered", gaps: [], ready: 5, total: 5 });
-    expect(coverage.get("evals")).toEqual({ state: "partial", gaps: ["model-evals"], ready: 0, total: 1 });
+    expect(coverage.get("evals")).toEqual({ state: "planned", gaps: [], ready: 1, total: 2 });
+    expect(coverage.get("capture-intent")).toEqual({ state: "planned", gaps: [], ready: 2, total: 3 });
     const svg = renderPlaybook(SLICE);
     expect(groupOf(svg, "practice-plan-mode")).toContain("p. 19–21 · 3 of 3 built");
     expect(groupOf(svg, "practice-skills")).toContain("outside Spec");
@@ -575,9 +603,9 @@ describe("the views follow the slice in both directions", () => {
 
 describe("a view edited by hand is refused", () => {
   const edits = [
-    ["a gap redrawn ready", FLOW_PATH, (svg) => svg.replace(groupOf(svg, "cap-model-evals"), groupOf(svg, "cap-model-evals").replace(/>gap</, ">ready<"))],
-    ["a partial practice redrawn covered", PLAYBOOK_PATH, (svg) => svg.replace('id="practice-evals" data-coverage="partial"', 'id="practice-evals" data-coverage="covered"')],
-    ["a README row turned ready", README_PATH, (md) => md.replace("| Evals of the prompts with a real model | 2 · Verify the PRD | `gap`", "| Evals of the prompts with a real model | 2 · Verify the PRD | `ready`")],
+    ["a next item redrawn ready", FLOW_PATH, (svg) => svg.replace(groupOf(svg, "cap-model-evals-live"), groupOf(svg, "cap-model-evals-live").replace(/>next</, ">ready<"))],
+    ["a planned practice redrawn covered", PLAYBOOK_PATH, (svg) => svg.replace('id="practice-evals" data-coverage="planned"', 'id="practice-evals" data-coverage="covered"')],
+    ["a README row turned ready", README_PATH, (md) => md.replace("| Live model eval run in CI with API key | Paired loop | `next`", "| Live model eval run in CI with API key | Paired loop | `ready`")],
   ];
   it.each(edits)("%s", (_name, path, edit) => {
     const { views } = generate(REPO);
@@ -859,6 +887,7 @@ describe("the command", () => {
     const hostile = ["a\\|b", "a\\\\|b", "ends with \\", "a | b", "a\r\nb", "a\rb", "a\u2028b\u2029c", "use `code`", "<script>x</script> & [l](u) *e* _e_ ~s~ $m$ #h"];
     for (const value of hostile) {
       const slice = copy();
+      cap(slice, "model-evals").status = "gap";
       cap(slice, "model-evals").gap = value;
       cap(slice, "model-evals").title = value.replace(/\s+/g, " ").slice(0, 40) || "t";
       const line = renderReadmeBlock(slice).split("\n").find((l) => l.includes("| 2 · Verify the PRD | `gap` | Evals, p. 34 |"));
@@ -880,6 +909,7 @@ describe("the command", () => {
 
   it("escapes a pipe or a line break of a cell", () => {
     const slice = copy();
+    cap(slice, "model-evals").status = "gap";
     cap(slice, "model-evals").gap = "a | b\nc";
     expect(renderReadmeBlock(slice)).toContain("| a \\| b c |");
   });
@@ -1018,7 +1048,14 @@ describe("layout refusals", () => {
     const height = (svg) => Number(svg.match(/height="(\d+(?:\.\d+)?)" role/)[1]);
     const none = copy();
     none.capabilities = none.capabilities.filter((c) => c.stage !== "paired");
-    expect(height(renderFlow(SLICE)) - height(renderFlow(none))).toBe(22);
+    const paired = SLICE.capabilities.filter((c) => c.stage === "paired");
+    expect(height(renderFlow(SLICE)) - height(renderFlow(none))).toBe(Math.ceil(paired.length / 3) * 22);
+    const flow = renderFlow(SLICE);
+    for (const item of paired) {
+      const x = Number(groupOf(flow, `cap-${item.id}`).match(/<rect x="(\d+)"/)[1]);
+      expect(x).toBeGreaterThanOrEqual(24);
+      expect(x + 328).toBeLessThanOrEqual(1048);
+    }
   });
 
   it("escapes the five characters SVG reserves", () => {

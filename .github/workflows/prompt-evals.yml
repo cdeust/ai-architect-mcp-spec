@@ -1,0 +1,124 @@
+# Continuous prompt evals (AI-Native SDLC Playbook p. 34-35).
+# Runs on prompt/skill/review-policy changes, nightly, and via workflow_dispatch.
+# Offline eval contract (prompt-evals.test.ts, test:external-judge, PRD +
+# planning Define review, Plan drafter/reviewer, pass-rate gate, external-judge
+# calibration) runs with no secrets on every matching PR, schedule, and
+# dispatch. Live model evals run ONLY on schedule and workflow_dispatch on main
+# (never on PR code) when ANTHROPIC_API_KEY is configured, under the plan's
+# hard cost cap.
+name: Prompt evals
+
+on:
+  pull_request:
+    paths:
+      - CLAUDE.md
+      - REVIEW.md
+      - packages/meta-prompting/**
+      - packages/skill/**
+      - packages/verification/src/judge-prompt.ts
+      - packages/orchestration/src/handlers/self-check-dispatch.ts
+      - packages/orchestration/src/semantic-review.ts
+      - packages/orchestration/src/reviewed-plan.ts
+      - packages/orchestration/src/plan-instructions.ts
+      - packages/benchmark/src/real-run/**
+      - packages/benchmark/real-run/plans/prompt-evals.json
+      - scripts/external-judge/**
+      - .github/workflows/prompt-evals.yml
+  schedule:
+    # Nightly at 02:00 UTC on main.
+    - cron: "0 2 * * *"
+  workflow_dispatch: {}
+
+permissions: {}
+
+concurrency:
+  group: prompt-evals-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  offline:
+    name: Prompt evals (offline)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.11.1
+          package-manager-cache: false
+
+      - name: Install and build
+        env:
+          npm_config_manage_package_manager_versions: "false"
+        run: |
+          set -euo pipefail
+          npm install -g pnpm@10.34.9
+          pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile
+          pnpm rebuild --recursive better-sqlite3
+          pnpm build
+
+      - name: Offline eval contract (PRD, planning, pass-rate gate, external judge)
+        run: |
+          set -euo pipefail
+          pnpm exec vitest run packages/benchmark/src/__tests__/prompt-evals.test.ts
+          pnpm run test:external-judge
+          pnpm --filter @prd-gen/benchmark run bench:real --dry-run --plan real-run/plans/prompt-evals.json --out "${RUNNER_TEMP}/prompt-evals-dry"
+          node scripts/external-judge/calibrate.mjs --provider gemini
+
+  live:
+    name: Prompt evals (live)
+    # Never expose ANTHROPIC_API_KEY to pull-request code; run live evals only on main.
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.11.1
+          package-manager-cache: false
+
+      - name: Install and build
+        env:
+          npm_config_manage_package_manager_versions: "false"
+        run: |
+          set -euo pipefail
+          npm install -g pnpm@10.34.9
+          pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile
+          pnpm rebuild --recursive better-sqlite3
+          pnpm build
+
+      - name: Install locked Claude CLI
+        run: |
+          npm ci --prefix .github/actions/claude-subscription-quota --no-fund
+
+      - name: Live model evals (when ANTHROPIC_API_KEY is configured on main)
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          if [ -z "${ANTHROPIC_API_KEY:-}" ]; then
+            echo "ANTHROPIC_API_KEY not configured; skipping live model evals."
+            exit 0
+          fi
+          CLAUDE_BIN="$(find .github/actions -path '*/node_modules/.bin/claude' -type f -o -path '*/node_modules/.bin/claude' -type l | head -n 1)"
+          if [ -z "$CLAUDE_BIN" ]; then
+            echo "Locked Claude CLI binary not found." >&2
+            exit 1
+          fi
+          export PATH="$(dirname "$PWD/$CLAUDE_BIN"):$PATH"
+          pnpm --filter @prd-gen/benchmark run bench:real --i-accept-model-cost --plan real-run/plans/prompt-evals.json --out "${RUNNER_TEMP}/prompt-evals-live"

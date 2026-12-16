@@ -1,6 +1,6 @@
-import type { PipelineState } from "@prd-gen/orchestration";
+import { readDefineHandoff, readReviewedPlanReply, type DoneAction, type PipelineState } from "@prd-gen/orchestration";
 import { addCost, reportedDollars } from "./cli-budget.js";
-import type { Row, RunRecord, Totals } from "./types.js";
+import type { PlanningEvalSummary, Row, RunRecord, Totals } from "./types.js";
 
 export const measurementScope = "Each live call is a bare claude -p session with no tools. The reducer's requested agent type and isolation are recorded but not applied. Host session cost is not measured.";
 
@@ -26,8 +26,7 @@ function totals(rows: Row[]): Totals {
   return { ...result, cost_usd: costs.cost_usd.toNumber(), unmetered_calls: costs.unmetered_calls };
 }
 
-function quality(terminal: RunRecord["terminal"]): RunRecord["quality"] {
-  const done = terminal.kind === "done" ? terminal : undefined;
+function quality(done: DoneAction | null): RunRecord["quality"] {
   const score = done?.summary.match(/^Hard-output score: ([\d.]+) \/ 1\.00$/m);
   return {
     outcome: done?.outcome ?? null,
@@ -44,6 +43,23 @@ function perPurpose(rows: Row[]): RunRecord["per_purpose"] {
   return grouped;
 }
 
+function planningEval(state: PipelineState, done: DoneAction | null, rows: Row[]): PlanningEvalSummary | undefined {
+  if (!state.planning_request) return undefined;
+  const define_review_invoked = rows.some(row => row.batch_id.startsWith("self_check_scope_coverage_"));
+  const plan_draft_invoked = rows.some(row => row.batch_id.startsWith("spec_plan_draft_"));
+  const plan_review_invoked = rows.some(row => row.batch_id.startsWith("spec_plan_review_"));
+  const define = readDefineHandoff(state, done);
+  const define_review_clear = "handoff" in define;
+  const reply = define_review_clear ? readReviewedPlanReply(state, define.handoff, state.planning_request.step) : undefined;
+  return {
+    define_review_invoked,
+    define_review_clear,
+    plan_draft_invoked,
+    plan_review_invoked,
+    plan_review_clear: Boolean(reply && "reviewed_plan" in reply),
+  };
+}
+
 export function finishRecord(
   state: PipelineState,
   terminal: RunRecord["terminal"],
@@ -54,6 +70,8 @@ export function finishRecord(
 ): RunRecord {
   const contents = state.sections.map(section => section.content ?? "");
   const lengths = contents.map(content => Array.from(content).length);
+  const done = terminal.kind === "done" ? terminal : null;
+  const planning_eval = planningEval(state, done, rows);
   return {
     section_content: {
       count: lengths.length,
@@ -68,7 +86,8 @@ export function finishRecord(
     })),
     totals: totals(rows),
     per_purpose: perPurpose(rows),
-    quality: quality(terminal),
+    quality: quality(done),
+    ...(planning_eval && { planning_eval }),
     wall_time_ms,
   };
 }

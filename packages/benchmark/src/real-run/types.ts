@@ -1,5 +1,7 @@
+import { z } from "zod";
 import type { PRDContext, RequestSize } from "@prd-gen/core";
-import type { DoneAction, FailedAction, SectionStatus, SpawnSubagentsAction, UserAnswer } from "@prd-gen/orchestration";
+import { PlanModelSchema, PlanStepNameSchema, type ActionResult, type DoneAction, type FailedAction, type SectionStatus, type SpawnSubagentsAction, type UserAnswer } from "@prd-gen/orchestration";
+import type { PassCriteria } from "./eval-gate.js";
 
 export type Purpose = SpawnSubagentsAction["purpose"];
 export type Invocation = SpawnSubagentsAction["invocations"][number] & { purpose: Purpose };
@@ -17,6 +19,38 @@ export interface Stopped {
   kind: "stopped";
   reason: keyof Limits | `unregistered question: ${string}`;
 }
+export function planningEvalSchema() {
+  return z.strictObject({
+    step: PlanStepNameSchema,
+    drafter: PlanModelSchema,
+    reviewer: PlanModelSchema,
+    panel_reviewer: PlanModelSchema.optional(),
+    verdict_cap: z.int().positive(),
+  }).refine(
+    ({ drafter, reviewer, panel_reviewer }) =>
+      drafter.model !== reviewer.model &&
+      (!panel_reviewer || (panel_reviewer.model !== drafter.model && panel_reviewer.model !== reviewer.model)),
+    { message: "planning drafter, reviewer, and panel_reviewer must use distinct models" },
+  );
+}
+export function passCriteriaSchema() {
+  return z.strictObject({
+    expected_outcome: z.enum(["passed", "needs_attention"]).optional(),
+    min_hard_output_score: z.number().min(0).max(1).optional(),
+    require_non_empty_sections: z.boolean().optional(),
+    require_no_duplicate_sections: z.boolean().optional(),
+    require_define_review: z.boolean().optional(),
+    require_reviewed_plan: z.boolean().optional(),
+  });
+}
+export type PlanningEvalConfig = z.infer<ReturnType<typeof planningEvalSchema>>;
+export interface PlanningEvalSummary {
+  readonly define_review_invoked: boolean;
+  readonly define_review_clear: boolean;
+  readonly plan_draft_invoked: boolean;
+  readonly plan_review_invoked: boolean;
+  readonly plan_review_clear: boolean;
+}
 export interface RunPlan {
   limits: Limits;
   call_timeout_ms: number;
@@ -26,6 +60,8 @@ export interface RunPlan {
   policy: "as-emitted" | Partial<Record<Purpose, Settings>>;
   mode: "sequential" | "parallel";
   answers: Record<string, Pick<UserAnswer, "selected" | "freeform">>;
+  planning?: PlanningEvalConfig;
+  pass_criteria?: PassCriteria;
 }
 export interface Usage {
   input_tokens: number | null;
@@ -37,8 +73,18 @@ export interface Usage {
   duration_ms: number | null;
   model_reported: string;
 }
+export type ModelReceipt = NonNullable<
+  Extract<ActionResult, { kind: "subagent_batch_result" }>["responses"][number]["model_receipt"]
+>;
+export interface InvokeResult {
+  text: string;
+  usage: Usage | null;
+  error?: string;
+  session_id?: string;
+  model_receipt?: ModelReceipt;
+}
 export interface Ports {
-  invoke(invocation: Invocation, settings: Settings, row: Row): Promise<{ text: string; usage: Usage | null; error?: string }>;
+  invoke(invocation: Invocation, settings: Settings, row: Row): Promise<InvokeResult>;
   abortBatch?(): void;
   record(row: Row): void | Promise<void>;
   clock(): number;
@@ -89,4 +135,5 @@ export interface RunRecord {
     hard_output_score: number | null;
     distribution: NonNullable<DoneAction["verification"]>["distribution"] | null;
   };
+  planning_eval?: PlanningEvalSummary;
 }

@@ -92,12 +92,19 @@ function panels(slice, top) {
   return { parts, bottom };
 }
 
+const PAIRED_COLUMNS = 3;
+
 function pairedBand(slice, top) {
   const caps = slice.capabilities.filter((cap) => cap.stage === PAIRED_STAGE);
   const parts = [`<line x1="${LEFT}" y1="${top}" x2="${WIDTH - LEFT}" y2="${top}" stroke="${RULE}"/>`];
   parts.push(text(LEFT, top + 22, "Paired loop with architect-os", { size: 12, fill: INK, weight: 600 }));
-  caps.forEach((cap, index) => parts.push(...capabilityRow(cap, LEFT + index * PANEL_PITCH, top + 48)));
-  return { parts, bottom: top + 48 + (caps.length > 0 ? ROW_PITCH : 0) };
+  caps.forEach((cap, index) => {
+    const col = index % PAIRED_COLUMNS;
+    const row = Math.floor(index / PAIRED_COLUMNS);
+    parts.push(...capabilityRow(cap, LEFT + col * PANEL_PITCH, top + 48 + row * ROW_PITCH));
+  });
+  const rows = Math.ceil(caps.length / PAIRED_COLUMNS);
+  return { parts, bottom: top + 48 + rows * ROW_PITCH };
 }
 
 function notes(slice, top) {

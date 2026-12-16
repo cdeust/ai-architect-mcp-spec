@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { oneClaimResult, summarize } from "../calibrate.mjs";
+import { isAdmitted, oneClaimResult, summarize } from "../calibrate.mjs";
 
 const ok = (extra) => ({ status: "ok", model: "m", provider: "p", latency_ms: 1, ...extra });
 const v = (claim_id, verdict = "PASS") => ({ claim_id, verdict, rationale: "r", caveats: [], confidence: 0.5 });
@@ -20,11 +20,28 @@ test("oneClaimResult: any other array is a per-claim error", () => {
   assert.equal(oneClaimResult(ok({ verdicts: [] }), "AC-008").status, "error");
 });
 
-test("oneClaimResult: leaves a single verdict, a skip and an error unchanged", () => {
+test("oneClaimResult: leaves a matching or ID-less single verdict, a skip and an error unchanged, and rejects a mismatched single claim_id", () => {
   const single = ok({ verdict: v(undefined) });
   assert.equal(oneClaimResult(single, "AC-008"), single);
+  const matching = ok({ verdict: v("AC-008", "FAIL") });
+  assert.equal(oneClaimResult(matching, "AC-008"), matching);
+  const mismatched = oneClaimResult(ok({ verdict: v("AC-001", "FAIL") }), "AC-008");
+  assert.equal(mismatched.status, "error");
+  assert.match(mismatched.reason, /expected verdict for AC-008, got AC-001/);
   const skipped = { status: "skipped", reason: "no key" };
   assert.equal(oneClaimResult(skipped, "AC-008"), skipped);
+});
+
+test("isAdmitted: refuses a run that meets agreement when single AC-008 verdict names another claim", () => {
+  const rows = [
+    { claim: { claim_id: "AC-001", expected_verdict: "PASS" }, result: oneClaimResult(ok({ verdict: v("AC-001", "PASS") }), "AC-001") },
+    { claim: { claim_id: "AC-002", expected_verdict: "PASS" }, result: oneClaimResult(ok({ verdict: v("AC-002", "PASS") }), "AC-002") },
+    { claim: { claim_id: "AC-008", expected_verdict: "FAIL" }, result: oneClaimResult(ok({ verdict: v("AC-001", "FAIL") }), "AC-008") },
+  ];
+  const s = summarize(rows);
+  assert.equal(s.agreementRate, 1);
+  assert.equal(s.ac008Caught, null);
+  assert.equal(isAdmitted(s, 0.7), false);
 });
 
 test("summarize: reads normalized rows without crashing", () => {
@@ -36,4 +53,14 @@ test("summarize: reads normalized rows without crashing", () => {
   assert.equal(s.scored, 1);
   assert.equal(s.errored, 1);
   assert.equal(s.ac008Caught, true);
+});
+
+test("isAdmitted: requires both agreement threshold and AC-008 contradiction catch", () => {
+  // Rubber-stamp PASS judge hits 70% agreement (7/10 PASS in ground-truth.json) — meeting the 0.7 default — while missing AC-008; must be refused.
+  assert.equal(isAdmitted({ agreementRate: 0.7, ac008Caught: false }, 0.7), false);
+  assert.equal(isAdmitted({ agreementRate: 0.9, ac008Caught: false }, 0.7), false);
+  assert.equal(isAdmitted({ agreementRate: 0.7, ac008Caught: null }, 0.7), false);
+  assert.equal(isAdmitted({ agreementRate: 0.7, ac008Caught: true }, 0.7), true);
+  assert.equal(isAdmitted({ agreementRate: 0.69, ac008Caught: true }, 0.7), false);
+  assert.equal(isAdmitted({ agreementRate: null, ac008Caught: true }, 0.7), false);
 });

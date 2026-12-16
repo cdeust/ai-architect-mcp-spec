@@ -19,6 +19,7 @@ const envelope = z.object({
   type: z.literal("result"),
   subtype: z.string(),
   is_error: z.boolean(),
+  session_id: z.string().min(1).optional(),
   result: z.string().optional(),
   errors: z.array(z.string()).optional(),
   error: z.union([z.string(), z.object({ message: z.string() })]).optional(),
@@ -47,7 +48,12 @@ export function parseClaudeResult(stdout: string) {
     model_reported: models.join(", "),
     ...(models.length > 1 ? { per_model: r.modelUsage! } : {}),
   } : null;
-  return { text: failed ? "" : r.result!, error, usage };
+  return {
+    text: failed ? "" : r.result!,
+    error,
+    usage,
+    ...(r.session_id !== undefined && { session_id: r.session_id }),
+  };
 }
 
 // Same diagnostic excerpt budget as scripts/check-health-stdio.mjs.

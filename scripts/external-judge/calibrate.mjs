@@ -7,9 +7,9 @@
  * `--min-agreement` (default 0.7) against the 10 known-ground-truth claims
  * in fixtures/ground-truth.json, AND (b) actually returns FAIL on AC-008 —
  * the deliberate contradiction discriminator. Agreement alone is not
- * sufficient: a judge that PASSes everything can hit 90% "agreement" on
- * this fixture (9/10 ground-truth claims are PASS/SPEC-COMPLETE) while
- * being structurally useless as a second opinion.
+ * sufficient: a judge that always returns PASS hits 70% agreement on this
+ * fixture (7/10 ground-truth claims are PASS, 2 SPEC-COMPLETE, 1 FAIL) —
+ * meeting the default 0.7 threshold while missing the AC-008 contradiction.
  *
  * Precondition: fixtures/ground-truth.json exists and matches the schema
  * documented in its own `provenance` field. Every claim embeds its evidence
@@ -19,11 +19,12 @@
  * `lib/prompt-builder.mjs`'s `resolveClaimEvidence` and
  * `provenance.note_on_ac008`.
  * Postcondition: prints a report (agreement rate, confusion table, AC-008
- * catch flag, per-claim latency) to stdout. Exit code 0 iff agreement rate
- * over non-skipped claims >= --min-agreement AND at least one claim ran
- * (an all-skipped run — no credentials — exits 0 with an explicit
- * "nothing to calibrate" notice, never a false pass or false fail).
- * Exit code 1 iff any claim ran AND agreement < threshold.
+ * catch flag, per-claim latency) to stdout. Exit code 0 iff at least one
+ * claim ran AND agreement over non-skipped claims >= --min-agreement AND
+ * AC-008 returned FAIL (an all-skipped run — no credentials — exits 0 with
+ * an explicit "nothing to calibrate" notice, never a false pass or false
+ * fail). Exit code 1 iff any claim ran AND (agreement < threshold OR AC-008
+ * was not caught).
  *
  * Usage:
  *   node calibrate.mjs --provider gemini
@@ -92,7 +93,13 @@ export async function runCalibration(groundTruth, config, runJudgeFn) {
  * @returns {any}
  */
 export function oneClaimResult(result, claimId) {
-  if (result.status !== "ok" || !Array.isArray(result.verdicts)) return result;
+  if (result.status !== "ok") return result;
+  if (!Array.isArray(result.verdicts)) {
+    const id = result.verdict?.claim_id;
+    return id === undefined || id === claimId
+      ? result
+      : { status: "error", reason: `expected verdict for ${claimId}, got ${id}` };
+  }
   const { verdicts, ...rest } = result;
   if (verdicts.length === 1 && verdicts[0].claim_id === claimId) {
     return { ...rest, verdict: verdicts[0] };
@@ -170,6 +177,24 @@ function formatReport(summaryObj, threshold) {
   return lines.join("\n");
 }
 
+/**
+ * Admission gate (see module doc): a judge is admitted iff at least one claim
+ * was scored, agreement meets `threshold`, AND the deliberate contradiction
+ * discriminator `AC-008` returned FAIL. A rubber-stamp PASS judge reaches 70%
+ * agreement on this fixture (7 PASS, 2 SPEC-COMPLETE, 1 FAIL) — meeting the
+ * default 0.7 threshold — and must be refused.
+ *
+ * @param {ReturnType<typeof summarize>} summaryObj
+ * @param {number} threshold
+ */
+export function isAdmitted(summaryObj, threshold) {
+  return (
+    summaryObj.agreementRate !== null &&
+    summaryObj.agreementRate >= threshold &&
+    summaryObj.ac008Caught === true
+  );
+}
+
 async function main() {
   const flags = parseFlags(process.argv.slice(2), "calibrate");
   const threshold = Number(flags.minAgreement ?? 0.7);
@@ -188,9 +213,9 @@ async function main() {
     return;
   }
 
-  const admitted = summaryObj.agreementRate !== null && summaryObj.agreementRate >= threshold;
+  const admitted = isAdmitted(summaryObj, threshold);
   process.stdout.write(
-    redact(`\nAdmission gate: ${admitted ? "PASS" : "FAIL"} (agreement ${summaryObj.agreementRate === null ? "N/A" : (summaryObj.agreementRate * 100).toFixed(1) + "%"} vs threshold ${(threshold * 100).toFixed(0)}%)\n`, config),
+    redact(`\nAdmission gate: ${admitted ? "PASS" : "FAIL"} (agreement ${summaryObj.agreementRate === null ? "N/A" : (summaryObj.agreementRate * 100).toFixed(1) + "%"} vs threshold ${(threshold * 100).toFixed(0)}%, AC-008 caught: ${summaryObj.ac008Caught === true ? "YES" : "NO"})\n`, config),
   );
   process.exitCode = admitted ? 0 : 1;
 }

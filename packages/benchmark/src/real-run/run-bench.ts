@@ -1,7 +1,15 @@
 import { addCost, reportedDollars, type CostTally } from "./cli-budget.js";
 import { finishRecord } from "./run-record.js";
-import { makeCannedDispatcher, newPipelineState, step, type ActionResult, type SpawnSubagentsAction } from "@prd-gen/orchestration";
-import type { Invocation, Ports, Row, RunPlan, RunRecord, Settings, Stopped } from "./types.js";
+import { makeCannedDispatcher, newPipelineState, step, type ActionResult, type NextAction, type SpawnSubagentsAction } from "@prd-gen/orchestration";
+import type { Invocation, InvokeResult, ModelReceipt, Ports, Row, RunPlan, RunRecord, Settings, Stopped } from "./types.js";
+
+export function observedReceipt(inv: Invocation, result: InvokeResult): ModelReceipt | undefined {
+  if (result.model_receipt) return result.model_receipt;
+  if (!inv.model_route || !result.usage || result.usage.per_model) return undefined;
+  const model = result.usage.model_reported;
+  if (!model || !result.session_id) return undefined;
+  return { provider: inv.model_route.provider, model, session_id: result.session_id };
+}
 
 function settingsFor(inv: Invocation, policy: RunPlan["policy"]): Settings {
   const override = policy === "as-emitted" ? undefined : policy[inv.purpose];
@@ -30,8 +38,14 @@ async function measure(inv: Invocation, batch_id: string, plan: RunPlan, ports: 
     const result = await ports.invoke(inv, used, row);
     row.usage = result.usage;
     row.error = result.error ?? null;
-    const response = row.error === null ? { raw_text: result.text } : { error: row.error };
-    return { row, response: { invocation_id: inv.invocation_id, ...response } };
+    let response: BatchResult["responses"][number];
+    if (row.error === null) {
+      const receipt = observedReceipt(inv, result);
+      response = { invocation_id: inv.invocation_id, raw_text: result.text, ...(receipt && { model_receipt: receipt }) };
+    } else {
+      response = { invocation_id: inv.invocation_id, error: row.error };
+    }
+    return { row, response };
   } catch (cause) {
     row.error = cause instanceof Error ? cause.message : String(cause);
     return { row, response: { invocation_id: inv.invocation_id, error: row.error } };
@@ -115,6 +129,7 @@ function initialState(plan: RunPlan) {
     feature_description: plan.description,
     prd_context: plan.prd_context,
     request_size: plan.request_size,
+    ...(plan.planning && { planning_request: plan.planning }),
   });
 }
 
@@ -125,13 +140,15 @@ export async function runBench(plan: RunPlan, ports: Ports): Promise<RunRecord> 
   const measurements: Measurements = { rows: [], cost_usd: reportedDollars(0), unmetered_calls: 0 };
   const { rows } = measurements;
   let result: ActionResult | undefined;
+  let dispatched: NextAction | null = null;
   let steps = 0;
   let batches = 0;
   let terminal: RunRecord["terminal"] = stopped("max_steps");
   while (steps < plan.limits.max_steps) {
-    const out = step({ state, result });
+    const out = step({ state, result, dispatched });
     state = out.state;
     const action = out.action;
+    dispatched = action;
     steps++;
     if (action.kind === "done" || action.kind === "failed") {
       terminal = action;
