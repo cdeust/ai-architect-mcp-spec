@@ -20,11 +20,11 @@
  * `provenance.note_on_ac008`.
  * Postcondition: prints a report (agreement rate, confusion table, AC-008
  * catch flag, per-claim latency) to stdout. Exit code 0 iff at least one
- * claim ran AND agreement over non-skipped claims >= --min-agreement AND
- * AC-008 returned FAIL (an all-skipped run — no credentials — exits 0 with
- * an explicit "nothing to calibrate" notice, never a false pass or false
- * fail). Exit code 1 iff any claim ran AND (agreement < threshold OR AC-008
- * was not caught).
+ * claim ran, zero claims errored, agreement over non-skipped claims >=
+ * --min-agreement, AND AC-008 returned FAIL (an all-skipped run — no
+ * credentials — exits 0 with an explicit "nothing to calibrate" notice,
+ * never a false pass or false fail). Exit code 1 iff any claim ran AND
+ * (any claim errored OR agreement < threshold OR AC-008 was not caught).
  *
  * Usage:
  *   node calibrate.mjs --provider gemini
@@ -179,16 +179,18 @@ function formatReport(summaryObj, threshold) {
 
 /**
  * Admission gate (see module doc): a judge is admitted iff at least one claim
- * was scored, agreement meets `threshold`, AND the deliberate contradiction
- * discriminator `AC-008` returned FAIL. A rubber-stamp PASS judge reaches 70%
- * agreement on this fixture (7 PASS, 2 SPEC-COMPLETE, 1 FAIL) — meeting the
- * default 0.7 threshold — and must be refused.
+ * was scored, zero claims errored, agreement meets `threshold`, AND the
+ * deliberate contradiction discriminator `AC-008` returned FAIL. A rubber-stamp
+ * PASS judge reaches 70% agreement on this fixture (7 PASS, 2 SPEC-COMPLETE,
+ * 1 FAIL) — meeting the default 0.7 threshold — and must be refused; a judge
+ * whose replies error on other claims cannot pass on AC-008 alone.
  *
  * @param {ReturnType<typeof summarize>} summaryObj
  * @param {number} threshold
  */
 export function isAdmitted(summaryObj, threshold) {
   return (
+    summaryObj.errored === 0 &&
     summaryObj.agreementRate !== null &&
     summaryObj.agreementRate >= threshold &&
     summaryObj.ac008Caught === true

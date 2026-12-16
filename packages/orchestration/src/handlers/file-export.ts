@@ -162,12 +162,14 @@ function jiraSkipReason(state: PipelineState): SkipReason {
 
 type Section = PipelineState["sections"][number];
 
+type ExportableSection = Pick<Section, "section_type" | "status"> & { content?: string | null };
+
 /**
  * precondition:  none.
  * postcondition: true iff the section carries content that may be exported:
  *                a failed section's draft never is (see module doc).
  */
-function exportable(section: Section): boolean {
+function exportable(section: ExportableSection): boolean {
   return Boolean(section.content) && section.status !== "failed";
 }
 
@@ -177,11 +179,21 @@ function exportable(section: Section): boolean {
  * never leaks into the human-readable PRD (it is exported separately, as
  * its own sidecar file, when present).
  */
-function sectionBody(section: Section): string {
+function sectionBody(section: ExportableSection): string {
   const trimmed = section.content!.trim();
   return section.section_type === "technical_specification"
     ? stripAffectedSymbolsBlock(trimmed)
     : trimmed;
+}
+
+/**
+ * Canonical normalized section body as exported to Markdown: empty when the
+ * section is not exportable (missing content or failed status); otherwise the
+ * section body stripped of its own leading display heading and trimmed.
+ */
+export function renderedSectionBody(section: ExportableSection): string {
+  if (!exportable(section)) return "";
+  return withoutOwnHeading(sectionBody(section), SECTION_DISPLAY_NAMES[section.section_type]).trim();
 }
 
 /**

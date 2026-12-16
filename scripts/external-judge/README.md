@@ -162,8 +162,9 @@ code 2, because it sets the gate. On both scripts `--debug` is a flag that takes
 no value, every other option requires one, and a stray argument or a missing
 value is refused with exit code 2 and a message that does not repeat it.
 
-Exit code is 0 iff the agreement rate over scored (non-skipped) claims meets
-`--min-agreement` (default 0.7); 1 if it runs and falls short; 0 with an
+Exit code is 0 iff zero claims errored, the agreement rate over scored
+(non-skipped) claims meets `--min-agreement` (default 0.7), AND `AC-008`
+returned `FAIL`; 1 if any claim ran and any of those conditions fails; 0 with an
 explicit "nothing to calibrate" notice if every claim was skipped (no
 credentials) — a missing key is never reported as gate failure.
 

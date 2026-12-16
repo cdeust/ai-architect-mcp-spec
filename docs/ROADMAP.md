@@ -147,11 +147,12 @@ as next: `docs/diagrams/spec-slice.json` refuses a next item whose id this file 
 - **P-5** Live model eval run in CI with API budget (`.github/workflows/prompt-evals.yml`,
   playbook p. 34–35). The prompt-eval harness (`bench:real` with Define scope/edge-case
   review, Plan drafter/reviewer, deterministic pass criteria and `evaluateSuite` pass-rate
-  gate; `calibrate.mjs` requiring both agreement threshold and `AC-008` contradiction catch)
-  and its offline CI contract (`ci.json` regression) are built and tested (`model-evals`),
-  and `.github/workflows/prompt-evals.yml` triggers on prompt/skill/policy changes and
-  nightly. Running live model evals in CI and enforcing them as a required merge check waits
-  for repository `ANTHROPIC_API_KEY` budget configuration by the owner.
+  gate; `calibrate.mjs` requiring zero errored claims, agreement threshold, and `AC-008`
+  contradiction catch) and its offline CI contract (`ci.json` regression and the secret-free
+  `offline` job on PRs) are built and tested (`model-evals`). Live model evals run only on
+  `schedule` and `workflow_dispatch` on `main` (never on PR code, since `ANTHROPIC_API_KEY`
+  is never exposed to PR heads and the merge contract stays `gate-linux` + `gate-macos`);
+  closing P-5 waits for the first owner-budgeted live run on `main`.
 
 **Done means:** each item is built or played, and its row in `docs/diagrams/spec-slice.json`
 turns ready with its evidence, or is removed with the reason recorded here.

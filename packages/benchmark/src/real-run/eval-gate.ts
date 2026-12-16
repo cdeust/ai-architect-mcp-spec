@@ -1,3 +1,4 @@
+import { renderedSectionBody } from "@prd-gen/orchestration";
 import type { RunRecord } from "./types.js";
 
 /**
@@ -51,7 +52,7 @@ export function evaluateArm(record: RunRecord, criteria: PassCriteria): ArmEvalu
   if (
     criteria.require_non_empty_sections &&
     (record.sections.length === 0 ||
-      record.sections.some(section => section.status === "failed" || !section.content?.trim()))
+      record.sections.some(section => renderedSectionBody(section).length === 0))
   ) {
     failures.push("exported sections are missing or empty");
   }

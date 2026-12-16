@@ -125,6 +125,7 @@ export {
 } from "./production-dispatcher.js";
 export { defineEnvelopeText, readDefineHandoff, readPlanReviewRecord } from "./define-handoff.js";
 export { renderIntentArtifact, type IntentArtifact } from "./intent-artifact.js";
+export { renderedSectionBody } from "./handlers/file-export.js";
 export { PolicySkillsSchema, policyFits, policyProof } from "./policy-skills.js";
 export { buildVerifiedPlan } from "./verified-plan.js";
 export {
