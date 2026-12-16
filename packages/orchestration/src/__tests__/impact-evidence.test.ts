@@ -38,6 +38,29 @@ describe("Codebase impact scope uses platform-independent relative paths", () =>
       expect(ImpactEvidenceInputSchema.safeParse(fixture(path)).success).toBe(false);
     },
   );
+  it("checks literal metadata spelling and display encoding before projection", () => {
+    const ordinary = fixture("src/catalog/équipe.ts");
+    expect(ImpactEvidenceInputSchema.safeParse(ordinary).success).toBe(true);
+    // These are literal metadata labels, never paths passed to a filesystem.
+    expect(ImpactEvidenceInputSchema.safeParse(fixture("catalog/report:summary.ts")).success).toBe(true);
+    for (const reference of [
+      "src//catalog/équipe.ts", "src" + String.fromCharCode(92) + "catalog/équipe.ts",
+      "", ".", "..", ".git", ".GiT", "Q:",
+    ]) {
+      expect(ImpactEvidenceInputSchema.safeParse(fixture(reference)).success).toBe(false);
+    }
+    for (const character of [0xd800, 0x200b, 0x0009]) {
+      const malformed = {
+        ...ordinary,
+        evidence: {
+          ...ordinary.evidence,
+          producer: { ...ordinary.evidence.producer, version: "0.15" + String.fromCharCode(character) },
+        },
+      };
+      expect(ImpactEvidenceInputSchema.safeParse(malformed).success).toBe(false);
+    }
+  });
+
 });
 
 
