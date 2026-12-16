@@ -8,6 +8,7 @@
  * reads it from the built bundle: aos-planning-negotiation-stdio.test.ts.
  */
 import { createHash } from "node:crypto";
+import { readFileSync } from "node:fs";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -430,4 +431,39 @@ describe("a planning run driven over MCP", () => {
     expect(Object.keys(plan.proposal)).toEqual(["step", "objective", "verification", "acceptance_ids"]);
     expect(plan.proposal_sha256).toBe(digest);
   });
+});
+
+it("acknowledges exact Codebase impact and exposes it separately without running a model", async () => {
+  configure({});
+  const capacity = vi.spyOn(runs, "inFlightCount");
+  capacity.mockReturnValueOnce(0).mockReturnValueOnce(0).mockReturnValueOnce(0);
+  try {
+    const fixture = JSON.parse(readFileSync(
+      new URL("../../../../docs/codebase-impact-native-pair.fixture.json", import.meta.url), "utf8",
+    ));
+    const { expected: snapshot, evidence, different_snapshot: differentSnapshot } = fixture;
+    const start = await call("start_pipeline", { ...PLANNING_START, impact_evidence_v1: { expected: snapshot, evidence } });
+    expect(start.isError).not.toBe(true);
+    const envelope = body(start);
+    expect(envelope).toHaveProperty("state_summary.impact_evidence_v1_sha256");
+    const view = await call("get_pipeline_state", { run_id: envelope.run_id, format: "plan_impact_context_v1", plan_step: PLAN_STEP });
+    expect(view.isError).not.toBe(true);
+    expect(body(view)).toMatchObject({ run_id: envelope.run_id, step: PLAN_STEP, impact: {
+      provenance: "supplied_not_attested", approval_binding: "none", facts: evidence.facts, coverage: evidence.coverage,
+    } });
+    const noContext = await call("get_pipeline_state", { run_id: envelope.run_id, format: "plan_impact_context_v1", plan_step: "other-step" });
+    expect(noContext.isError).toBe(true);
+    expect(body(noContext)).not.toHaveProperty("impact");
+    const other = await call("start_pipeline", { ...PLANNING_START,
+      impact_evidence_v1: { expected: differentSnapshot, evidence } });
+    expect(other.isError).toBe(true);
+    expect(body(other)).toHaveProperty("error.code", "plan_impact_not_applicable");
+    expect(body(other)).not.toHaveProperty("run_id");
+    const ordinary = await call("start_pipeline", PLANNING_START);
+    const ordinaryEnvelope = body(ordinary);
+    expect(ordinaryEnvelope).not.toHaveProperty("state_summary.impact_evidence_v1_sha256");
+    expect(ordinaryEnvelope.action).toStrictEqual(envelope.action);
+  } finally {
+    capacity.mockRestore();
+  }
 });

@@ -2,6 +2,7 @@ import type { McpServer, RegisteredTool, ToolCallback } from "@modelcontextproto
 import { z } from "zod";
 import {
   MAX_RESPONSE_CHARS,
+  projectImpact,
   defineEnvelopeText,
   readDefineHandoff,
   buildVerifiedPlan,
@@ -19,7 +20,7 @@ import { runs, runNotFound, planningSizeError, architectOsRequired, envelope } f
 const getPipelineStateInput = () => ({
   run_id: z.string(),
   format: z
-    .enum(["full", "summary", "grounding", "validation", "action", "plan_review", "define_handoff_v1", "verified_plan_v1", "reviewed_plan_v1", "implementation_review_v1"])
+    .enum(["full", "summary", "grounding", "validation", "action", "plan_review", "define_handoff_v1", "verified_plan_v1", "reviewed_plan_v1", "implementation_review_v1", "plan_impact_context_v1"])
     .default("summary"),
   invocation_offset: z.number().int().min(0).default(0),
   content_offset: z.number().int().min(0).default(0).describe("For format:'action' on a write_file: the index, in UTF-16 code units, of the first code unit of the content to return; never between the two halves of a surrogate pair."),
@@ -33,6 +34,15 @@ const handleGetPipelineState: ToolCallback<ReturnType<typeof getPipelineStateInp
     const found = runs.find(run_id);
     if (found.kind !== "found") return runNotFound(run_id, found);
     const state = found.run.state;
+    if (format === "plan_impact_context_v1") {
+      const request = state.planning_request;
+      const input = request?.impact_evidence_v1;
+      const impact = input && plan_step === request.step && projectImpact(input);
+      const payload = impact ? { run_id, step: request.step, impact } : {
+        error: { code: "plan_impact_unavailable", message: "No applicable impact context for this run and Step." },
+      };
+      return { content: [{ type: "text", text: JSON.stringify(payload) }], isError: !impact };
+    }
     if (format === "define_handoff_v1" || format === "verified_plan_v1" || format === "reviewed_plan_v1" ||
         format === "implementation_review_v1") {
       const define = readDefineHandoff(state, found.run.action);
@@ -93,7 +103,7 @@ const handleGetPipelineState: ToolCallback<ReturnType<typeof getPipelineStateInp
       const full = boundFullStateResponse(state);
       // The private policy must stay intact. If even the diagnostic floor cannot
       // travel, keep the checkpoint and its narrow, paged selectors available.
-      if (state.planning_request?.policy_skills && full.__bounded.final_chars > MAX_RESPONSE_CHARS)
+      if ((state.planning_request?.policy_skills || state.planning_request?.impact_evidence_v1) && full.__bounded.final_chars > MAX_RESPONSE_CHARS)
         return planningSizeError("policy_state");
       payload = full;
     } else if (format === "grounding") {

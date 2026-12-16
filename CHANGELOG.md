@@ -10,6 +10,10 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 - **A pattern provably linear at the source.** A complexity test now counts steps, but the guarded patterns are still backtracking ones that a test watches. V8 runs a pattern in linear time only behind `--enable-experimental-regexp-engine` (the `l` flag), a host flag this library cannot set for its callers, so the step is the one `headingText` (file export) and the test claims took: a pattern that reads model-written text and can backtrack is replaced by a scan by index, with its counted case. First: `PROSE_TOTAL_START` of `sp_arithmetic` (`hard-output-rules/rules/sp-rules.ts`), because it reads every line of a model-written user-stories section with loops of blanks side by side, and it has already been found polynomial twice on that text (reviews of #228 and #271). Then the patterns of `regex-hardening.perf.ts`, one rule at a time, each moved to a counted case.
 
+### Added
+
+- **Optional advisory Codebase impact for planning.** A planning host can supply `impact_evidence_v1` for a fresh, matching snapshot. Spec acknowledges its normalized digest, passes the same advisory context to the draft and independent review, and exposes a separate `plan_impact_context_v1` projection. It is not a Plan approval or an attestation. [MCP contract](docs/codebase-impact-native-pair.md).
+
 ### Changed
 
 - **Trusted `REVIEW.md` from `main` in `.github/workflows/claude-review.yml` (D-2b, Architect OS journal §210).** `claude-review.yml` copies `REVIEW.md` from the `main` checkout into `review-input/REVIEW.md` before `anthropics/claude-code-action` checks out the PR head (failing closed if `REVIEW.md` is missing, empty, or a symlink on `main`, or if the PR adds/modifies any path under `review-input/`), gates `PR Review` on that step, and directs the reviewer to read `review-input/REVIEW.md` as its trusted review policy. Also tightens the concurrency group interpolation check in `scripts/tests/test_ci_prompt_evals.py`.

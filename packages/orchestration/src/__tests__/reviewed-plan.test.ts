@@ -1552,3 +1552,37 @@ describe("the files and the risks a drafted proposal names (playbook p. 19-20)",
     expect(out.state.planning?.proposal).toBeUndefined();
   });
 });
+
+it("passes the same advisory impact context to the draft and independent review actions", () => {
+  const snapshot = { commit: "a".repeat(40), tree: "b".repeat(40), paths: ["billing.mjs"], symbol: "billing.mjs::total" };
+  const packet = {
+    expected: snapshot,
+    evidence: {
+      version: "impact_evidence_v1" as const, snapshot,
+      producer: { version: "0.15.0", binary_sha256: "c".repeat(64) },
+      facts: [{ caller: "report.mjs::daily", target: snapshot.symbol }],
+      coverage: { checked_files: 1, incomplete: 0, freshness: "fresh" as const, epistemic: "lower-bound" as const, truncated: false },
+    },
+  };
+  const state = { ...seed, planning_request: { ...request, impact_evidence_v1: packet } };
+  const ordinary = run(seed).action;
+  const draft = run(state);
+  if (ordinary?.kind !== "spawn_subagents" || draft.action?.kind !== "spawn_subagents")
+    throw new Error("expected draft actions");
+  const marker = "\n\n";
+  const getPrompt = (action: typeof draft.action) => {
+    const prompt = action.invocations[0]!.prompt;
+    return JSON.parse(prompt.slice(prompt.indexOf(marker) + marker.length));
+  };
+  expect(getPrompt(ordinary)).not.toHaveProperty("impact_evidence_v1");
+  expect(draft.action.batch_id).not.toEqual(ordinary.batch_id);
+  const review = run(draft.state, reply(draft.action, proposal, draftReceipt));
+  if (review.action?.kind !== "spawn_subagents") throw new Error("expected review action");
+  const impact: unknown = getPrompt(draft.action).impact_evidence_v1;
+  expect(impact).toMatchObject({
+    provenance: "supplied_not_attested", approval_binding: "none", facts: packet.evidence.facts,
+  });
+  const reviewerPrompt = getPrompt(review.action);
+  expect(reviewerPrompt.impact_evidence_v1).toStrictEqual(impact);
+  expect(reviewerPrompt.plan.plan_sha256).toBe(bound.plan_sha256);
+});
