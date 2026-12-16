@@ -3,7 +3,7 @@ import { closeSync, constants, fstatSync, openSync, readSync, realpathSync, stat
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import type { DefineHandoffV1 } from "@prd-gen/core";
-import { MAX_RESPONSE_CHARS, readReviewAuthority, reviewDigest, type VerifiedPlan } from "@prd-gen/orchestration";
+import { MAX_RESPONSE_CHARS, projectAcceptanceVerdicts, readReviewAuthority, reviewDigest, type VerifiedPlan } from "@prd-gen/orchestration";
 
 const execute = promisify(execFile);
 // Git for Windows translates this literal, and Git uses it to reset diff.orderFile.
@@ -211,7 +211,7 @@ export async function prepareImplementationReview(
       approval_sha256: authority.decision.approval_sha256,
       diff_sha256: reviewDigest(diff),
       diff,
-      acceptance: define.acceptance.map(criterion => ({ ...criterion, status: "evidence_required" })),
+      acceptance: projectAcceptanceVerdicts(define.acceptance, plan.proposal.acceptance_ids, authority.step_record),
     } };
   } catch (error) {
     return refusal((error as NodeJS.ErrnoException | null)?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER"

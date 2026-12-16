@@ -119,10 +119,12 @@ Added on 2026-12-10, from the statuses the README and `docs/diagrams/spec-delive
 already gave as next for the paired loop. Each item is named here so the diagram can draw it
 as next: `docs/diagrams/spec-slice.json` refuses a next item whose id this file does not hold.
 
-- **P-1** Delivered verdicts back in the dossier. architect-os records a verdict for each
-  acceptance criterion of a Step; `implementation_review_v1` still marks every criterion
-  `evidence_required`. Reading those verdicts back into the dossier is the next step of the
-  review practice (playbook p. 38).
+- **P-1** *(Completed 2026-12-16.)* Delivered verdicts back in the dossier. When the
+  operator's out-of-checkout review authority supplies an optional `step_record` bound to
+  the approved Step name, base commit, manifest input digests and Plan acceptance IDs,
+  `implementation_review_v1` projects each criterion as `met`, `unmet`, `not_established` or
+  `evidence_required` (`projectAcceptanceVerdicts`, `packages/orchestration/src/implementation-review.ts`).
+  Authority records without `step_record` keep every criterion at `evidence_required`.
 - **P-2** A release that pins the planning surface. The latest release, v0.9.0 (2026-11-11),
   predates the reviewed Plan (#432, #435) and the host write receipts (#437); the first live
   paired run pinned a bundle built from `main` at `013204a3`. Publishing a release is the

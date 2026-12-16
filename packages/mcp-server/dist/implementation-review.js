@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { closeSync, constants, fstatSync, openSync, readSync, realpathSync, statSync } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
-import { MAX_RESPONSE_CHARS, readReviewAuthority, reviewDigest } from "@prd-gen/orchestration";
+import { MAX_RESPONSE_CHARS, projectAcceptanceVerdicts, readReviewAuthority, reviewDigest } from "@prd-gen/orchestration";
 const execute = promisify(execFile);
 // Git for Windows translates this literal, and Git uses it to reset diff.orderFile.
 const GIT_NULL_PATH = "/dev/null";
@@ -203,7 +203,7 @@ export async function prepareImplementationReview(paths, reviewId, plan, define)
                 approval_sha256: authority.decision.approval_sha256,
                 diff_sha256: reviewDigest(diff),
                 diff,
-                acceptance: define.acceptance.map(criterion => ({ ...criterion, status: "evidence_required" })),
+                acceptance: projectAcceptanceVerdicts(define.acceptance, plan.proposal.acceptance_ids, authority.step_record),
             } };
     }
     catch (error) {

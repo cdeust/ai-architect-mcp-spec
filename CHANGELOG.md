@@ -12,6 +12,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
+- **Delivered Step verdicts in `implementation_review_v1` (`P-1`, playbook p. 38).** `readReviewAuthority` (`packages/orchestration/src/implementation-review.ts`) accepts an optional `step_record` inside the operator's out-of-checkout authority record, verifying its Step name, base commit, exact manifest `files_sha256` input digests, review uniqueness, criterion scope (`plan.proposal.acceptance_ids`) and passed-outcome consistency before `projectAcceptanceVerdicts` projects each Define acceptance criterion to `met`, `unmet`, `not_established` or `evidence_required`. Existing authority records without `step_record` keep `evidence_required` unchanged. `docs/diagrams/spec-slice.json` marks `verdict-return` `ready` (turning the `PR review` practice `covered`), `docs/ROADMAP.md` records `P-1` completed, and the generated views are updated.
 - Spec follows the playbook's review practice and says what architect-os has proven since 6 December (playbook p. 37-39, journal 233 of architect-os).
   - **`REVIEW.md`** at the root: the three passes (Bugs, Security, Compliance), what Important means, the cap of 3 nits and the generated files a review does not report. `.claude/commands/review-pr.md` holds the change to it, and `scripts/tests/test_ci_review_command_loads.py` holds both.
   - **`docs/design-phases-3-5.md`** is marked superseded by #382: the post-specs implementation loop lives in architect-os.

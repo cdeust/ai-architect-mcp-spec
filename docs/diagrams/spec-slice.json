@@ -197,7 +197,19 @@
     },
     {
       "id": "verdict-return", "stage": "define-plan", "title": "Delivered verdicts back in the dossier",
-      "status": "next", "practice": "pr-review", "page": 38, "roadmap": "P-1"
+      "status": "ready", "practice": "pr-review", "page": 38,
+      "code": [
+        { "path": "packages/orchestration/src/implementation-review.ts", "symbol": "projectAcceptanceVerdicts" },
+        { "path": "packages/mcp-server/src/implementation-review.ts", "symbol": "step_record" }
+      ],
+      "tests": [
+        { "path": "packages/orchestration/src/__tests__/implementation-review.test.ts",
+          "title": "binds delivered Step verdicts to the approved authority and projects acceptance statuses conservatively",
+          "mentions": "projectAcceptanceVerdicts" },
+        { "path": "packages/mcp-server/src/__tests__/define-boundary-stdio.test.ts",
+          "title": "projects delivered Step acceptance verdicts into implementation_review_v1 and refuses tampered records",
+          "mentions": "step_record" }
+      ]
     },
     {
       "id": "spec-release", "stage": "paired", "title": "A release that pins the planning surface",
