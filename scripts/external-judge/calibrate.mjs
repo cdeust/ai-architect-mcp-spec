@@ -170,6 +170,23 @@ function formatReport(summaryObj, threshold) {
   return lines.join("\n");
 }
 
+/**
+ * Admission gate (see module doc): a judge is admitted iff at least one claim
+ * was scored, agreement meets `threshold`, AND the deliberate contradiction
+ * discriminator `AC-008` returned FAIL. A rubber-stamp PASS judge reaches 90%
+ * agreement on this fixture and must be refused.
+ *
+ * @param {ReturnType<typeof summarize>} summaryObj
+ * @param {number} threshold
+ */
+export function isAdmitted(summaryObj, threshold) {
+  return (
+    summaryObj.agreementRate !== null &&
+    summaryObj.agreementRate >= threshold &&
+    summaryObj.ac008Caught === true
+  );
+}
+
 async function main() {
   const flags = parseFlags(process.argv.slice(2), "calibrate");
   const threshold = Number(flags.minAgreement ?? 0.7);
@@ -188,9 +205,9 @@ async function main() {
     return;
   }
 
-  const admitted = summaryObj.agreementRate !== null && summaryObj.agreementRate >= threshold;
+  const admitted = isAdmitted(summaryObj, threshold);
   process.stdout.write(
-    redact(`\nAdmission gate: ${admitted ? "PASS" : "FAIL"} (agreement ${summaryObj.agreementRate === null ? "N/A" : (summaryObj.agreementRate * 100).toFixed(1) + "%"} vs threshold ${(threshold * 100).toFixed(0)}%)\n`, config),
+    redact(`\nAdmission gate: ${admitted ? "PASS" : "FAIL"} (agreement ${summaryObj.agreementRate === null ? "N/A" : (summaryObj.agreementRate * 100).toFixed(1) + "%"} vs threshold ${(threshold * 100).toFixed(0)}%, AC-008 caught: ${summaryObj.ac008Caught === true ? "YES" : "NO"})\n`, config),
   );
   process.exitCode = admitted ? 0 : 1;
 }

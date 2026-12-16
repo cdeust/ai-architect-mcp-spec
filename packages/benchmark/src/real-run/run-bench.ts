@@ -1,6 +1,6 @@
 import { addCost, reportedDollars, type CostTally } from "./cli-budget.js";
 import { finishRecord } from "./run-record.js";
-import { makeCannedDispatcher, newPipelineState, step, type ActionResult, type SpawnSubagentsAction } from "@prd-gen/orchestration";
+import { makeCannedDispatcher, newPipelineState, step, type ActionResult, type NextAction, type SpawnSubagentsAction } from "@prd-gen/orchestration";
 import type { Invocation, Ports, Row, RunPlan, RunRecord, Settings, Stopped } from "./types.js";
 
 function settingsFor(inv: Invocation, policy: RunPlan["policy"]): Settings {
@@ -30,7 +30,14 @@ async function measure(inv: Invocation, batch_id: string, plan: RunPlan, ports: 
     const result = await ports.invoke(inv, used, row);
     row.usage = result.usage;
     row.error = result.error ?? null;
-    const response = row.error === null ? { raw_text: result.text } : { error: row.error };
+    const response = row.error === null
+      ? {
+          raw_text: result.text,
+          ...(inv.model_route && {
+            model_receipt: { ...inv.model_route, session_id: `eval-${inv.model_route.model}` },
+          }),
+        }
+      : { error: row.error };
     return { row, response: { invocation_id: inv.invocation_id, ...response } };
   } catch (cause) {
     row.error = cause instanceof Error ? cause.message : String(cause);
@@ -115,6 +122,7 @@ function initialState(plan: RunPlan) {
     feature_description: plan.description,
     prd_context: plan.prd_context,
     request_size: plan.request_size,
+    ...(plan.planning && { planning_request: plan.planning }),
   });
 }
 
@@ -125,13 +133,15 @@ export async function runBench(plan: RunPlan, ports: Ports): Promise<RunRecord> 
   const measurements: Measurements = { rows: [], cost_usd: reportedDollars(0), unmetered_calls: 0 };
   const { rows } = measurements;
   let result: ActionResult | undefined;
+  let dispatched: NextAction | null = null;
   let steps = 0;
   let batches = 0;
   let terminal: RunRecord["terminal"] = stopped("max_steps");
   while (steps < plan.limits.max_steps) {
-    const out = step({ state, result });
+    const out = step({ state, result, dispatched });
     state = out.state;
     const action = out.action;
+    dispatched = action;
     steps++;
     if (action.kind === "done" || action.kind === "failed") {
       terminal = action;

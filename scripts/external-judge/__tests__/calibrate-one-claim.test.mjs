@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { oneClaimResult, summarize } from "../calibrate.mjs";
+import { isAdmitted, oneClaimResult, summarize } from "../calibrate.mjs";
 
 const ok = (extra) => ({ status: "ok", model: "m", provider: "p", latency_ms: 1, ...extra });
 const v = (claim_id, verdict = "PASS") => ({ claim_id, verdict, rationale: "r", caveats: [], confidence: 0.5 });
@@ -36,4 +36,13 @@ test("summarize: reads normalized rows without crashing", () => {
   assert.equal(s.scored, 1);
   assert.equal(s.errored, 1);
   assert.equal(s.ac008Caught, true);
+});
+
+test("isAdmitted: requires both agreement threshold and AC-008 contradiction catch", () => {
+  // Rubber-stamp PASS judge hits 90% agreement (9/10) but fails AC-008 — must be refused.
+  assert.equal(isAdmitted({ agreementRate: 0.9, ac008Caught: false }, 0.7), false);
+  assert.equal(isAdmitted({ agreementRate: 0.9, ac008Caught: null }, 0.7), false);
+  assert.equal(isAdmitted({ agreementRate: 0.7, ac008Caught: true }, 0.7), true);
+  assert.equal(isAdmitted({ agreementRate: 0.69, ac008Caught: true }, 0.7), false);
+  assert.equal(isAdmitted({ agreementRate: null, ac008Caught: true }, 0.7), false);
 });

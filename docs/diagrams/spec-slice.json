@@ -147,10 +147,18 @@
         "mentions": "policyProof" }]
     },
     {
-      "id": "model-evals", "stage": "verify", "title": "Evals of the prompts with a real model",
-      "status": "gap", "practice": "evals", "page": 34,
-      "gap": "Two harnesses call real models, and both are partial. bench:real (packages/benchmark/src/real-run) runs a PRD run's subagent actions through the Claude CLI and records cost and tokens per call, with no pass criterion. scripts/external-judge/calibrate.mjs admits an external judge after its agreement on 10 ground-truth claims. Neither runs when a prompt changes, no pass rate gates a merge, and neither drives a planning run: the Define review and the Plan drafter and reviewer are never evaluated (p. 34, steps 1 to 4).",
-      "absent": [{ "path": "ci.json", "symbol": "bench:real" }, { "path": "ci.json", "symbol": "calibrate.mjs" }]
+      "id": "model-evals", "stage": "verify", "title": "Prompt eval harness and pass-rate gate",
+      "status": "ready", "practice": "evals", "page": 34,
+      "code": [
+        { "path": "packages/benchmark/src/real-run/eval-gate.ts", "symbol": "evaluateSuite" },
+        { "path": "packages/benchmark/src/real-run/run-bench.ts", "symbol": "planning_request" },
+        { "path": "scripts/external-judge/calibrate.mjs", "symbol": "isAdmitted" }
+      ],
+      "tests": [
+        { "path": "packages/benchmark/src/__tests__/prompt-evals.test.ts",
+          "title": "evaluates PRD and planning runs (Define review, Plan drafter and reviewer) against pass criteria and gates on pass rate",
+          "mentions": "evaluateSuite" }
+      ]
     },
     {
       "id": "define-handoff", "stage": "define-plan", "title": "Define handoff, validated",
@@ -236,6 +244,10 @@
     {
       "id": "intent-publish-host", "stage": "paired", "title": "Host publishes shared intent.md",
       "status": "next", "practice": "capture-intent", "page": 12, "roadmap": "P-4"
+    },
+    {
+      "id": "model-evals-live", "stage": "paired", "title": "Live model eval run in CI with API key",
+      "status": "next", "practice": "evals", "page": 34, "roadmap": "P-5"
     }
   ],
   "live_runs": [

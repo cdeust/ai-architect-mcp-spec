@@ -1,5 +1,6 @@
 import type { PRDContext, RequestSize } from "@prd-gen/core";
-import type { DoneAction, FailedAction, SectionStatus, SpawnSubagentsAction, UserAnswer } from "@prd-gen/orchestration";
+import type { DoneAction, FailedAction, PlanModel, SectionStatus, SpawnSubagentsAction, UserAnswer } from "@prd-gen/orchestration";
+import type { PassCriteria } from "./eval-gate.js";
 
 export type Purpose = SpawnSubagentsAction["purpose"];
 export type Invocation = SpawnSubagentsAction["invocations"][number] & { purpose: Purpose };
@@ -17,6 +18,19 @@ export interface Stopped {
   kind: "stopped";
   reason: keyof Limits | `unregistered question: ${string}`;
 }
+export interface PlanningEvalConfig {
+  readonly step: string;
+  readonly drafter: PlanModel;
+  readonly reviewer: PlanModel;
+  readonly verdict_cap: number;
+}
+export interface PlanningEvalSummary {
+  readonly define_review_invoked: boolean;
+  readonly define_review_clear: boolean;
+  readonly plan_draft_invoked: boolean;
+  readonly plan_review_invoked: boolean;
+  readonly plan_review_clear: boolean;
+}
 export interface RunPlan {
   limits: Limits;
   call_timeout_ms: number;
@@ -26,6 +40,8 @@ export interface RunPlan {
   policy: "as-emitted" | Partial<Record<Purpose, Settings>>;
   mode: "sequential" | "parallel";
   answers: Record<string, Pick<UserAnswer, "selected" | "freeform">>;
+  planning?: PlanningEvalConfig;
+  pass_criteria?: PassCriteria;
 }
 export interface Usage {
   input_tokens: number | null;
@@ -89,4 +105,5 @@ export interface RunRecord {
     hard_output_score: number | null;
     distribution: NonNullable<DoneAction["verification"]>["distribution"] | null;
   };
+  planning_eval?: PlanningEvalSummary;
 }

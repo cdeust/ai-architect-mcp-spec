@@ -1,0 +1,94 @@
+# Continuous prompt evals (AI-Native SDLC Playbook p. 34-35).
+# Runs on prompt/skill/review-policy changes, nightly, and via workflow_dispatch.
+# Always verifies the offline eval suite contract (PRD + planning Define review,
+# Plan drafter/reviewer, pass-rate gate, external-judge calibration). When an
+# ANTHROPIC_API_KEY secret is configured on a non-fork event, runs live model
+# evals under the plan's hard cost cap and fails if the pass-rate gate drops.
+name: Prompt evals
+
+on:
+  pull_request:
+    paths:
+      - CLAUDE.md
+      - REVIEW.md
+      - packages/meta-prompting/**
+      - packages/skill/**
+      - packages/orchestration/src/semantic-review.ts
+      - packages/orchestration/src/reviewed-plan.ts
+      - packages/orchestration/src/plan-instructions.ts
+      - packages/benchmark/real-run/plans/**
+      - packages/benchmark/src/real-run/**
+      - scripts/external-judge/**
+      - .github/workflows/prompt-evals.yml
+  schedule:
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prompt-evals-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  evals:
+    name: Prompt evals
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Setup Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.11.1
+          package-manager-cache: false
+
+      - name: Install and build
+        env:
+          npm_config_manage_package_manager_versions: "false"
+        run: |
+          set -euo pipefail
+          npm install -g pnpm@10.34.9
+          pnpm install --frozen-lockfile
+          pnpm build
+
+      - name: Offline eval contract (PRD, planning, pass-rate gate, external judge)
+        run: |
+          set -euo pipefail
+          pnpm run test:external-judge
+          pnpm exec vitest run packages/benchmark/src/__tests__/prompt-evals.test.ts
+          out="$(mktemp -d)"
+          trap 'rm -rf "$out"' EXIT
+          pnpm --filter @prd-gen/benchmark run bench:real \
+            --dry-run \
+            --plan real-run/plans/prompt-evals.json \
+            --out "$out/dry-run"
+          node scripts/external-judge/calibrate.mjs --provider gemini
+
+      - name: Live model evals (when ANTHROPIC_API_KEY is configured on non-fork events)
+        if: >-
+          github.event_name != 'pull_request' ||
+          github.event.pull_request.head.repo.full_name == github.repository
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${ANTHROPIC_API_KEY:-}" ]; then
+            echo "ANTHROPIC_API_KEY secret is not configured; live model evals skipped (P-5)."
+            exit 0
+          fi
+          npm ci --prefix .github/actions/claude-subscription-quota --no-fund
+          cli_bin="$(find .github/actions -path '*/node_modules/.bin/claude' | head -n 1)"
+          export PATH="$(cd "$(dirname "$cli_bin")" && pwd):$PATH"
+          out="${RUNNER_TEMP}/prompt-evals-live"
+          rm -rf "$out"
+          pnpm --filter @prd-gen/benchmark run bench:real \
+            --i-accept-model-cost \
+            --plan real-run/plans/prompt-evals.json \
+            --out "$out"
+          cat "$out/summary.md" >> "$GITHUB_STEP_SUMMARY"

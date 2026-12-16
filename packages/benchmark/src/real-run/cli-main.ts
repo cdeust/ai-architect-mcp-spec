@@ -8,6 +8,7 @@ import type { loadArms } from "./plan-file.js";
 import { cannedInvoke } from "./canned-ports.js";
 import type { makeClaudeInvoker } from "./claude-cli-invoker.js";
 import { effectiveDollars, reportedDollars } from "./cli-budget.js";
+import { evaluateArm, evaluateSuite, type ArmEvaluation } from "./eval-gate.js";
 import { expectedModels, summaryHeader, summaryRow, unmeteredPolicy } from "./report.js";
 import type { Row, RunPlan, Totals } from "./types.js";
 
@@ -156,6 +157,8 @@ async function execute(out: string, dry: boolean, arms: Arm[], ctx: Context) {
   const skipped: string[] = [];
   const warnings: string[] = [];
   const kept: string[] = [];
+  const evaluations: { name: string; evaluation: ArmEvaluation }[] = [];
+  const minPassRate = arms[0].plan.min_pass_rate;
   let remaining = reportedDollars(planCap);
   let status = 0;
   let baseline: Totals | undefined;
@@ -183,6 +186,13 @@ async function execute(out: string, dry: boolean, arms: Arm[], ctx: Context) {
       warnings.push(`${arm.name}: the exported sections include empty or repeated content.`);
     }
     summary.push(summaryRow(arm.name, record, baseline));
+    if (arm.plan.pass_criteria) {
+      const evaluation = evaluateArm(record, arm.plan.pass_criteria);
+      evaluations.push({ name: arm.name, evaluation });
+      if (!evaluation.passed) {
+        warnings.push(`${arm.name}: eval criteria failed (${evaluation.failures.join("; ")}).`);
+      }
+    }
     if (record.totals.errors || record.terminal.kind !== "done") status = 1;
     if (remaining.isNegative()) {
       const reportedSpend = reportedDollars(planCap).minus(remaining);
@@ -191,6 +201,14 @@ async function execute(out: string, dry: boolean, arms: Arm[], ctx: Context) {
       ctx.io.stderr(message);
       status = 1;
     }
+  }
+  if (evaluations.length > 0) {
+    const threshold = minPassRate ?? 1;
+    const suite = evaluateSuite(evaluations, threshold);
+    const verdict = `Eval gate: ${suite.gate_passed ? "PASS" : "FAIL"} (${suite.passed}/${suite.total}, ${(suite.pass_rate * 100).toFixed(1)}% >= ${(suite.min_pass_rate * 100).toFixed(1)}%)`;
+    summary.push("", "## Eval gate", "", verdict);
+    ctx.io.stdout(verdict);
+    if (!suite.gate_passed) status = 1;
   }
   for (const warning of warnings) summary.push("", warning);
   if (kept.length) summary.push("", "Kept workspaces", "", ...kept.map(path => `- ${path}`));
