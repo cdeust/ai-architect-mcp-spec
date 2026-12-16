@@ -797,12 +797,12 @@ describe("file_export handler — accepted_intent_v1 intent.md artifact", () => 
     expect(out.state.error_kinds.at(-1)).toBe("structural");
   });
 
-  it("normalizes exportable section bodies via renderedSectionBody (stripping own heading, affected-symbols block, and failed drafts)", () => {
+  it("normalizes exportable section bodies via renderedSectionBody (preserving Markdown indentation and stripping own heading, affected-symbols block, and failed drafts)", () => {
     expect(renderedSectionBody({ section_type: "overview", status: "failed", content: "## Overview\n\nBody." })).toBe("");
     expect(renderedSectionBody({ section_type: "overview", status: "passed", content: null })).toBe("");
     expect(renderedSectionBody({ section_type: "overview", status: "passed", content: "## Overview" })).toBe("");
     expect(renderedSectionBody({ section_type: "overview", status: "passed", content: "## Overview\n\n   \t " })).toBe("");
-    expect(renderedSectionBody({ section_type: "overview", status: "passed", content: "  ## Overview\n\n  Real body.  " })).toBe("Real body.");
+    expect(renderedSectionBody({ section_type: "overview", status: "passed", content: "  ## Overview\n\n    const x = 1;  " })).toBe("    const x = 1;");
     expect(renderedSectionBody({
       section_type: "overview",
       status: "passed",
@@ -813,5 +813,10 @@ describe("file_export handler — accepted_intent_v1 intent.md artifact", () => 
       status: "passed",
       content: "## Technical Specification\n\n<!-- AFFECTED_SYMBOLS_JSON -->\n```json\n{}\n```",
     })).toBe("");
+    expect(renderedSectionBody({
+      section_type: "technical_specification",
+      status: "passed",
+      content: "## Technical Specification\n\nPorts and adapters.\n\n<!-- AFFECTED_SYMBOLS_JSON -->\n```json\n{}\n```",
+    })).toBe("Ports and adapters.");
   });
 });

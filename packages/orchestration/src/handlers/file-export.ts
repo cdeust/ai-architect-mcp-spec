@@ -186,14 +186,10 @@ function sectionBody(section: ExportableSection): string {
     : trimmed;
 }
 
-/**
- * Canonical normalized section body as exported to Markdown: empty when the
- * section is not exportable (missing content or failed status); otherwise the
- * section body stripped of its own leading display heading and trimmed.
- */
+/** Returns the Markdown body as exported, or an empty string when withheld. */
 export function renderedSectionBody(section: ExportableSection): string {
   if (!exportable(section)) return "";
-  return withoutOwnHeading(sectionBody(section), SECTION_DISPLAY_NAMES[section.section_type]).trim();
+  return withoutOwnHeading(sectionBody(section), SECTION_DISPLAY_NAMES[section.section_type]);
 }
 
 /**
@@ -271,10 +267,7 @@ function joinSections(
       (a, b) =>
         SECTION_ORDER[a.section_type] - SECTION_ORDER[b.section_type],
     )
-    .map((s) => {
-      const display = SECTION_DISPLAY_NAMES[s.section_type];
-      return `## ${display}\n\n${withoutOwnHeading(sectionBody(s), display)}`;
-    })
+    .map((s) => `## ${SECTION_DISPLAY_NAMES[s.section_type]}\n\n${renderedSectionBody(s)}`)
     .join("\n\n");
 }
 
