@@ -119,12 +119,19 @@ Added on 2026-12-10, from the statuses the README and `docs/diagrams/spec-delive
 already gave as next for the paired loop. Each item is named here so the diagram can draw it
 as next: `docs/diagrams/spec-slice.json` refuses a next item whose id this file does not hold.
 
-- **P-1** *(Completed 2026-12-16.)* Delivered verdicts back in the dossier. When the
-  operator's out-of-checkout review authority supplies an optional `step_record` bound to
-  the approved Step name, base commit, manifest input digests and Plan acceptance IDs,
-  `implementation_review_v1` projects each criterion as `met`, `unmet`, `not_established` or
-  `evidence_required` (`projectAcceptanceVerdicts`, `packages/orchestration/src/implementation-review.ts`).
-  Authority records without `step_record` keep every criterion at `evidence_required`.
+- **P-1** *(Spec reader ready; host return pending.)* Return delivered Step verdicts in
+  the dossier. When the operator's out-of-checkout review authority supplies an optional
+  `step_record` projection matching the approved Step name, `base_revision` (`tree.commit`),
+  manifest `files_sha256` input digests and `plan.proposal.acceptance_ids` in order,
+  `implementation_review_v1` projects each Plan criterion as `met`, `unmet`,
+  `not_established` or `evidence_required` (`projectAcceptanceVerdicts`,
+  `packages/orchestration/src/implementation-review.ts`); Define criteria outside the Plan
+  scope stay `evidence_required`. Binding checks those Step and manifest fields — not
+  `reviewed_revision` or the diff — and `approval_sha256` covers only `manifest`, not
+  `step_record` (which relies on the operator's out-of-checkout authority file). Authority
+  records without `step_record` keep every criterion at `evidence_required`. Architect OS
+  does not yet export `step_record` into the authority file; closing P-1 end-to-end waits
+  for a producer-consumer test driven from a delivered Architect OS `StepRecord`.
 - **P-2** A release that pins the planning surface. The latest release, v0.9.0 (2026-11-11),
   predates the reviewed Plan (#432, #435) and the host write receipts (#437); the first live
   paired run pinned a bundle built from `main` at `013204a3`. Publishing a release is the

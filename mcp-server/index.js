@@ -61128,26 +61128,27 @@ function stepRecordMatchesAuthority(record2, baseRevision, manifest, acceptanceI
   const expectedNames = Object.keys(manifest.files_sha256);
   if (expectedNames.length !== Object.keys(record2.inputs).length || expectedNames.some((name325) => !Object.hasOwn(record2.inputs, name325) || record2.inputs[name325] !== manifest.files_sha256[name325]))
     return false;
-  const allowed = new Set(acceptanceIds2);
   const reviewNames = /* @__PURE__ */ new Set();
   for (const review of record2.reviews) {
     if (reviewNames.has(review.name))
       return false;
     reviewNames.add(review.name);
-    if (review.verdict === "invalid" && review.criteria !== void 0)
-      return false;
     if (record2.outcome === "passed" && review.verdict !== "accept")
       return false;
-    if (!review.criteria)
+    if (review.verdict === "invalid") {
+      if (review.criteria !== void 0)
+        return false;
       continue;
-    const seenIds = /* @__PURE__ */ new Set();
-    for (const entry of review.criteria) {
-      if (seenIds.has(entry.id) || !allowed.has(entry.id))
-        return false;
-      seenIds.add(entry.id);
-      if (record2.outcome === "passed" && entry.status !== "met")
-        return false;
     }
+    if (!review.criteria) {
+      if (acceptanceIds2.length > 0)
+        return false;
+      continue;
+    }
+    if (review.criteria.length !== acceptanceIds2.length || review.criteria.some(({ id }, index2) => id !== acceptanceIds2[index2]))
+      return false;
+    if (record2.outcome === "passed" && review.criteria.some(({ status }) => status !== "met"))
+      return false;
   }
   return true;
 }

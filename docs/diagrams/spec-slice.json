@@ -196,7 +196,7 @@
         "mentions": "implementation_review_v1" }]
     },
     {
-      "id": "verdict-return", "stage": "define-plan", "title": "Delivered verdicts back in the dossier",
+      "id": "verdict-return", "stage": "define-plan", "title": "Read supplied verdict projection",
       "status": "ready", "practice": "pr-review", "page": 38,
       "code": [
         { "path": "packages/orchestration/src/implementation-review.ts", "symbol": "projectAcceptanceVerdicts" },
@@ -210,6 +210,10 @@
           "title": "projects delivered Step acceptance verdicts into implementation_review_v1 and refuses tampered records",
           "mentions": "step_record" }
       ]
+    },
+    {
+      "id": "verdict-return-host", "stage": "paired", "title": "Architect OS returns its step record",
+      "status": "next", "practice": "pr-review", "page": 38, "roadmap": "P-1"
     },
     {
       "id": "spec-release", "stage": "paired", "title": "A release that pins the planning surface",

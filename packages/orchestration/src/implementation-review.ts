@@ -14,7 +14,8 @@ const inputMap = <T extends z.ZodType>(value: T) =>
   z.unknown().refine(input => !Object.hasOwn(Object(input), "__proto__"))
     .pipe(z.record(z.string().regex(/^(?:brief\.md|step\.json|scout\.[a-z][a-z0-9-]*\.md)$/), value));
 
-// Source: architect-os d87ad7fb, packages/sandbox/src/step-record.ts (`stepName`, `reviews`, `outcome`).
+// Source: architect-os d87ad7fb, packages/sandbox/src/step-record.ts (`step`, `tree.commit`, `inputs`, `reviews`, `outcome`),
+// tools/plan/src/application/prepare.ts (`acceptance_ids` order), and packages/sandbox/src/review-verdict.ts (exact criteria list).
 function stepRecordSchema() {
   const review = z.strictObject({
     name: z.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
@@ -88,29 +89,35 @@ function stepRecordMatchesAuthority(
     )
   ) return false;
 
-  const allowed = new Set(acceptanceIds);
   const reviewNames = new Set<string>();
   for (const review of record.reviews) {
     if (reviewNames.has(review.name)) return false;
     reviewNames.add(review.name);
-    if (review.verdict === "invalid" && review.criteria !== undefined) return false;
     if (record.outcome === "passed" && review.verdict !== "accept") return false;
-    if (!review.criteria) continue;
-    const seenIds = new Set<string>();
-    for (const entry of review.criteria) {
-      if (seenIds.has(entry.id) || !allowed.has(entry.id)) return false;
-      seenIds.add(entry.id);
-      if (record.outcome === "passed" && entry.status !== "met") return false;
+    if (review.verdict === "invalid") {
+      if (review.criteria !== undefined) return false;
+      continue;
     }
+    if (!review.criteria) {
+      if (acceptanceIds.length > 0) return false;
+      continue;
+    }
+    if (
+      review.criteria.length !== acceptanceIds.length ||
+      review.criteria.some(({ id }, index) => id !== acceptanceIds[index])
+    ) return false;
+    if (record.outcome === "passed" && review.criteria.some(({ status }) => status !== "met")) return false;
   }
   return true;
 }
 
 /**
- * Project delivered architect-os Step review verdicts onto Define acceptance criteria.
- * Criteria outside the Plan scope or not evaluated by any review stay `evidence_required`.
- * Across multiple reviews, `unmet` overrides `not_established`, which overrides `met`.
- * A refused Step never projects `met`.
+ * Project a host-supplied `step_record` projection onto Define acceptance criteria.
+ * `readReviewAuthority` refuses any `step_record` whose valid reviews do not evaluate
+ * `plan.proposal.acceptance_ids` in exact order. Once validated, Define criteria outside
+ * `plan.proposal.acceptance_ids` — or any criterion when all reviews are `invalid` — stay
+ * `evidence_required`. Across multiple reviews, `unmet` overrides `not_established`, which
+ * overrides `met`. A refused Step never projects `met`.
  */
 export function projectAcceptanceVerdicts<T extends { readonly id: string }>(
   acceptance: readonly T[],

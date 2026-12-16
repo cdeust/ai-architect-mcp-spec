@@ -143,11 +143,17 @@ function passedStepRecord(base = authority()): StepReviewRecord {
         criteria: [
           { id: "AC-001", status: "met" },
           { id: "AC-002", status: "met" },
+          { id: "AC-003", status: "met" },
         ],
       },
       {
         name: "security",
         verdict: "accept",
+        criteria: [
+          { id: "AC-001", status: "met" },
+          { id: "AC-002", status: "met" },
+          { id: "AC-003", status: "met" },
+        ],
       },
     ],
   };
@@ -171,13 +177,13 @@ it("binds delivered Step verdicts to the approved authority and projects accepta
     defineAcceptance.map(c => ({ ...c, status: "evidence_required" })),
   );
 
-  // Passing Step: evaluated criteria become met; unevaluated in-scope and out-of-scope stay evidence_required.
+  // Passing Step: every Plan criterion becomes met; Define criteria outside Plan scope stay evidence_required.
   expect(
     projectAcceptanceVerdicts(defineAcceptance, multiPlan.proposal.acceptance_ids, withVerdicts.step_record),
   ).toEqual([
     { id: "AC-001", text: "First.", status: "met" },
     { id: "AC-002", text: "Second.", status: "met" },
-    { id: "AC-003", text: "Third.", status: "evidence_required" },
+    { id: "AC-003", text: "Third.", status: "met" },
     { id: "AC-004", text: "Out of plan scope.", status: "evidence_required" },
   ]);
 
@@ -199,6 +205,7 @@ it("binds delivered Step verdicts to the approved authority and projects accepta
         name: "r-1",
         verdict: "request_changes",
         criteria: [
+          { id: "AC-001", status: "met" },
           { id: "AC-002", status: "unmet" },
           { id: "AC-003", status: "unmet" },
         ],
@@ -217,6 +224,27 @@ it("binds delivered Step verdicts to the approved authority and projects accepta
     { id: "AC-003", text: "Third.", status: "unmet" },
     { id: "AC-004", text: "Out of plan scope.", status: "evidence_required" },
   ]);
+
+  // Refused Step whose only review is invalid: accepted by authority, every criterion stays evidence_required.
+  const onlyInvalidRecord: StepReviewRecord = {
+    ...passedStepRecord(base),
+    outcome: "refused",
+    reviews: [{ name: "broken", verdict: "invalid" }],
+  };
+  const onlyInvalidAuthority = { ...base, step_record: onlyInvalidRecord };
+  expect(readReviewAuthority(onlyInvalidAuthority, onlyInvalidAuthority.review_id, multiPlan)).toEqual(onlyInvalidAuthority);
+  expect(projectAcceptanceVerdicts(defineAcceptance, multiPlan.proposal.acceptance_ids, onlyInvalidRecord)).toEqual(
+    defineAcceptance.map(c => ({ ...c, status: "evidence_required" })),
+  );
+
+  // Empty Plan acceptance_ids: a valid review omits criteria and is accepted; supplying criteria is refused.
+  const emptyPlan: VerifiedPlan = { ...plan, proposal: { ...plan.proposal, acceptance_ids: [] } };
+  const noCriteriaAuthority = {
+    ...base,
+    step_record: { ...passedStepRecord(base), reviews: [{ name: "correctness", verdict: "accept" as const }] },
+  };
+  expect(readReviewAuthority(noCriteriaAuthority, noCriteriaAuthority.review_id, emptyPlan)).toEqual(noCriteriaAuthority);
+  expect(readReviewAuthority(withVerdicts, withVerdicts.review_id, emptyPlan)).toBeUndefined();
 
   // Defense in depth: projectAcceptanceVerdicts never returns met for not_established even on a passed record.
   expect(
@@ -265,31 +293,83 @@ const stepRecordTampering: Record<string, (record: Record<string, unknown>) => v
   "empty review criteria array": record => {
     ((record.reviews as Array<Record<string, unknown>>)[0]!).criteria = [];
   },
+  "valid review omitting criteria when plan has acceptance ids": record => {
+    delete ((record.reviews as Array<Record<string, unknown>>)[1]!).criteria;
+  },
+  "valid review missing one plan criterion": record => {
+    ((record.reviews as Array<Record<string, unknown>>)[0]!).criteria = [
+      { id: "AC-001", status: "met" },
+      { id: "AC-002", status: "met" },
+    ];
+  },
+  "valid review with reordered plan criteria": record => {
+    ((record.reviews as Array<Record<string, unknown>>)[0]!).criteria = [
+      { id: "AC-002", status: "met" },
+      { id: "AC-001", status: "met" },
+      { id: "AC-003", status: "met" },
+    ];
+  },
   "invalid review carrying criteria": record => {
     record.outcome = "refused";
     record.reviews = [{ name: "bad", verdict: "invalid", criteria: [{ id: "AC-001", status: "unmet" }] }];
   },
   "passed outcome with request_changes review": record => {
-    record.reviews = [{ name: "r1", verdict: "request_changes", criteria: [{ id: "AC-001", status: "met" }] }];
+    record.reviews = [{
+      name: "r1",
+      verdict: "request_changes",
+      criteria: [
+        { id: "AC-001", status: "met" },
+        { id: "AC-002", status: "met" },
+        { id: "AC-003", status: "met" },
+      ],
+    }];
   },
   "passed outcome with invalid review": record => {
     record.reviews = [{ name: "r1", verdict: "invalid" }];
   },
   "passed outcome with unmet criterion": record => {
-    record.reviews = [{ name: "r1", verdict: "accept", criteria: [{ id: "AC-001", status: "unmet" }] }];
+    record.reviews = [{
+      name: "r1",
+      verdict: "accept",
+      criteria: [
+        { id: "AC-001", status: "met" },
+        { id: "AC-002", status: "unmet" },
+        { id: "AC-003", status: "met" },
+      ],
+    }];
   },
   "passed outcome with not_established criterion": record => {
-    record.reviews = [{ name: "r1", verdict: "accept", criteria: [{ id: "AC-001", status: "not_established" }] }];
+    record.reviews = [{
+      name: "r1",
+      verdict: "accept",
+      criteria: [
+        { id: "AC-001", status: "met" },
+        { id: "AC-002", status: "not_established" },
+        { id: "AC-003", status: "met" },
+      ],
+    }];
   },
   "duplicate criterion id in one review": record => {
     record.reviews = [{
       name: "r1",
       verdict: "accept",
-      criteria: [{ id: "AC-001", status: "met" }, { id: "AC-001", status: "met" }],
+      criteria: [
+        { id: "AC-001", status: "met" },
+        { id: "AC-001", status: "met" },
+        { id: "AC-003", status: "met" },
+      ],
     }];
   },
   "criterion id outside plan scope": record => {
-    record.reviews = [{ name: "r1", verdict: "accept", criteria: [{ id: "AC-999", status: "met" }] }];
+    record.reviews = [{
+      name: "r1",
+      verdict: "accept",
+      criteria: [
+        { id: "AC-001", status: "met" },
+        { id: "AC-002", status: "met" },
+        { id: "AC-999", status: "met" },
+      ],
+    }];
   },
   "empty review name": record => { ((record.reviews as Array<Record<string, unknown>>)[0]!).name = ""; },
   "digit-leading review name": record => { ((record.reviews as Array<Record<string, unknown>>)[0]!).name = "1a"; },

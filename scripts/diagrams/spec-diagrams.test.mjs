@@ -102,8 +102,8 @@ describe("a broken copy of the slice is refused by name and place", () => {
     ["a null edge", (s) => { s.edges.push(null); }, "SLICE_NOT_OBJECT", "edges[17]"],
     ["a null stage", (s) => { s.stages.push(null); }, "SLICE_NOT_OBJECT", "stages[6]"],
     ["a null architect-os", (s) => { s.architect_os = null; }, "SLICE_NOT_OBJECT", "architect_os"],
-    ["a null capability", (s) => { s.capabilities.push(null); }, "SLICE_NOT_OBJECT", "capabilities[19]"],
-    ["a capability that is a list", (s) => { s.capabilities.push([]); }, "SLICE_NOT_OBJECT", "capabilities[19]"],
+    ["a null capability", (s) => { s.capabilities.push(null); }, "SLICE_NOT_OBJECT", `capabilities[${SLICE.capabilities.length}]`],
+    ["a capability that is a list", (s) => { s.capabilities.push([]); }, "SLICE_NOT_OBJECT", `capabilities[${SLICE.capabilities.length}]`],
     ["a null code entry", (s) => { cap(s, "plan-review").code.push(null); }, "SLICE_NOT_OBJECT", "capabilities[12].code[1]"],
     ["a null test entry", (s) => { cap(s, "plan-review").tests.push(null); }, "SLICE_NOT_OBJECT", "capabilities[12].tests[1]"],
     ["a null absence probe", (s) => { cap(s, "model-evals").absent.push(null); }, "SLICE_NOT_OBJECT", "capabilities[9].absent[2]"],
@@ -158,8 +158,8 @@ describe("a broken copy of the slice is refused by name and place", () => {
     ["a test path with a space", (s) => { cap(s, "plan-review").tests[0].path = "a b.test.ts"; }, "SLICE_BAD_PATH", "capabilities[12].tests[0]"],
     ["a code path with a prefix outside the set", (s) => { cap(s, "plan-review").code[0].path = " packages/x.ts"; }, "SLICE_BAD_PATH", "capabilities[12].code[0]"],
     ["a code path with a suffix outside the set", (s) => { cap(s, "plan-review").code[0].path = "packages/x.ts)"; }, "SLICE_BAD_PATH", "capabilities[12].code[0]"],
-    ["a roadmap id that is not an id", (s) => { cap(s, "spec-release").roadmap = "**P-2**"; }, "NEXT_WITHOUT_ROADMAP", "capabilities[17]"],
-    ["a roadmap id with a suffix", (s) => { cap(s, "spec-release").roadmap = "P-2x"; }, "NEXT_WITHOUT_ROADMAP", "capabilities[17]"],
+    ["a roadmap id that is not an id", (s) => { cap(s, "verdict-return-host").roadmap = "**P-1**"; }, "NEXT_WITHOUT_ROADMAP", "capabilities[17]"],
+    ["a roadmap id with a suffix", (s) => { cap(s, "verdict-return-host").roadmap = "P-1x"; }, "NEXT_WITHOUT_ROADMAP", "capabilities[17]"],
   ];
   it.each(cases)("%s", (_name, breakIt, code, where) => {
     const slice = copy();
@@ -214,11 +214,11 @@ describe("a lie in the slice is refused", () => {
     ["a source file under src that is not a test", (s) => { ready(s).tests[0].path = "packages/orchestration/src/reviewed-plan.ts"; }, "EVIDENCE_TEST_NOT_RUN", "capabilities[12].tests[0]:packages/orchestration/src/reviewed-plan.ts"],
     ["a script test of a project the config does not list", (s) => { ready(s).tests[0].path = "scripts/plugin-launcher.test.mjs"; }, "EVIDENCE_TEST_NOT_RUN", "capabilities[12].tests[0]:scripts/plugin-launcher.test.mjs"],
     ["a script of a listed project that is not a test", (s) => { ready(s).tests[0].path = "scripts/gate/gate-lib.mjs"; }, "EVIDENCE_TEST_NOT_RUN", "capabilities[12].tests[0]:scripts/gate/gate-lib.mjs"],
-    ["a next item with no roadmap id", (s) => { delete cap(s, "spec-release").roadmap; }, "NEXT_WITHOUT_ROADMAP", "capabilities[17]"],
-    ["a next item the roadmap does not hold", (s) => { cap(s, "spec-release").roadmap = "P-99"; }, "NEXT_WITHOUT_ROADMAP", "capabilities[17]"],
-    ["a next item with a gap reason", (s) => { cap(s, "spec-release").gap = "open"; }, "NEXT_WITH_GAP", "capabilities[17]"],
-    ["a next item with an absence probe", (s) => { cap(s, "spec-release").absent = []; }, "NEXT_WITH_GAP", "capabilities[17]"],
-    ["a next item with code", (s) => { cap(s, "spec-release").code = []; }, "OPEN_WITH_EVIDENCE", "capabilities[17]"],
+    ["a next item with no roadmap id", (s) => { delete cap(s, "verdict-return-host").roadmap; }, "NEXT_WITHOUT_ROADMAP", "capabilities[17]"],
+    ["a next item the roadmap does not hold", (s) => { cap(s, "verdict-return-host").roadmap = "P-99"; }, "NEXT_WITHOUT_ROADMAP", "capabilities[17]"],
+    ["a next item with a gap reason", (s) => { cap(s, "verdict-return-host").gap = "open"; }, "NEXT_WITH_GAP", "capabilities[17]"],
+    ["a next item with an absence probe", (s) => { cap(s, "verdict-return-host").absent = []; }, "NEXT_WITH_GAP", "capabilities[17]"],
+    ["a next item with code", (s) => { cap(s, "verdict-return-host").code = []; }, "OPEN_WITH_EVIDENCE", "capabilities[17]"],
     ["a gap with tests", (s) => { cap(s, "model-evals").tests = []; }, "OPEN_WITH_EVIDENCE", "capabilities[9]"],
     ["a gap without a reason", (s) => { cap(s, "model-evals").gap = " "; }, "GAP_WITHOUT_REASON", "capabilities[9]"],
     ["a gap with a roadmap entry", (s) => { cap(s, "model-evals").roadmap = "P-1"; }, "GAP_WITH_ROADMAP", "capabilities[9]"],
@@ -412,7 +412,7 @@ describe("a lie in the slice is refused", () => {
   it("refuses a ready capability whose code file was removed, and a next item the roadmap dropped", () => {
     const code = cap(SLICE, "plan-review").code[0].path;
     expect(codes(SLICE, overlay({ [code]: undefined }))).toContain("EVIDENCE_MISSING_FILE");
-    const roadmap = REPO.read("docs/ROADMAP.md").replace("**P-2**", "P-2");
+    const roadmap = REPO.read("docs/ROADMAP.md").replace("**P-1**", "P-1");
     expect(codes(SLICE, overlay({ "docs/ROADMAP.md": roadmap }))).toEqual(["NEXT_WITHOUT_ROADMAP"]);
     expect(codes(SLICE, overlay({ "docs/ROADMAP.md": undefined }))).toContain("NEXT_WITHOUT_ROADMAP");
   });
@@ -460,7 +460,7 @@ describe("the views follow the slice in both directions", () => {
     delete turned.code;
     delete turned.tests;
     expect(badgeIn(renderFlow(slice), "cap-review-dossier")).toBe("gap");
-    expect(coverageIn(renderPlaybook(SLICE), "pr-review")).toBe("covered");
+    expect(coverageIn(renderPlaybook(SLICE), "pr-review")).toBe("planned");
     expect(coverageIn(renderPlaybook(slice), "pr-review")).toBe("partial");
     expect(renderReadmeBlock(slice)).toContain("| Implementation review dossier | 3 · Define and Plan | `gap` | PR review, p. 38 | not built |");
   });
@@ -477,14 +477,7 @@ describe("the views follow the slice in both directions", () => {
   it("computes coverage from the capabilities alone, counting ready of all", () => {
     const coverage = practiceCoverage(SLICE);
     expect([...coverage.keys()].sort()).toEqual(["capture-intent", "evals", "feedback-loop", "plan-mode", "pr-review", "requirements-design"]);
-    expect(coverage.get("pr-review")).toEqual({ state: "covered", gaps: [], ready: 2, total: 2 });
-    const plannedCopy = copy();
-    const demoted = cap(plannedCopy, "verdict-return");
-    Object.assign(demoted, { status: "next", roadmap: "P-2" });
-    delete demoted.code;
-    delete demoted.tests;
-    expect(practiceCoverage(plannedCopy).get("pr-review")).toEqual({ state: "planned", gaps: [], ready: 1, total: 2 });
-    expect(coverageIn(renderPlaybook(plannedCopy), "pr-review")).toBe("planned");
+    expect(coverage.get("pr-review")).toEqual({ state: "planned", gaps: [], ready: 2, total: 3 });
     expect(coverage.get("feedback-loop")).toEqual({ state: "covered", gaps: [], ready: 2, total: 2 });
     expect(coverage.get("plan-mode")).toEqual({ state: "covered", gaps: [], ready: 3, total: 3 });
     expect(coverage.get("requirements-design")).toEqual({ state: "covered", gaps: [], ready: 5, total: 5 });

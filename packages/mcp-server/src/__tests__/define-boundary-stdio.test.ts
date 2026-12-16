@@ -726,6 +726,7 @@ it("projects delivered Step acceptance verdicts into implementation_review_v1 an
           criteria: [
             { id: "AC-001", status: "met" as const },
             { id: "AC-002", status: "met" as const },
+            { id: "AC-003", status: "met" as const },
           ],
         },
       ],
@@ -738,7 +739,7 @@ it("projects delivered Step acceptance verdicts into implementation_review_v1 an
     expect(passed.acceptance).toEqual([
       expect.objectContaining({ id: "AC-001", status: "met" }),
       expect.objectContaining({ id: "AC-002", status: "met" }),
-      expect.objectContaining({ id: "AC-003", status: "evidence_required" }),
+      expect.objectContaining({ id: "AC-003", status: "met" }),
     ]);
 
     // Refused Step: unmet overrides met, and a met criterion on a refused Step downgrades to not_established.
@@ -748,8 +749,24 @@ it("projects delivered Step acceptance verdicts into implementation_review_v1 an
         ...stepRecord,
         outcome: "refused",
         reviews: [
-          { name: "correctness", verdict: "accept", criteria: [{ id: "AC-001", status: "met" }] },
-          { name: "security", verdict: "request_changes", criteria: [{ id: "AC-002", status: "unmet" }] },
+          {
+            name: "correctness",
+            verdict: "accept",
+            criteria: [
+              { id: "AC-001", status: "met" },
+              { id: "AC-002", status: "met" },
+              { id: "AC-003", status: "not_established" },
+            ],
+          },
+          {
+            name: "security",
+            verdict: "request_changes",
+            criteria: [
+              { id: "AC-001", status: "met" },
+              { id: "AC-002", status: "unmet" },
+              { id: "AC-003", status: "not_established" },
+            ],
+          },
         ],
       },
     }));
@@ -759,13 +776,21 @@ it("projects delivered Step acceptance verdicts into implementation_review_v1 an
     expect(refused.acceptance).toEqual([
       expect.objectContaining({ id: "AC-001", status: "not_established" }),
       expect.objectContaining({ id: "AC-002", status: "unmet" }),
-      expect.objectContaining({ id: "AC-003", status: "evidence_required" }),
+      expect.objectContaining({ id: "AC-003", status: "not_established" }),
     ]);
 
-    // Tampered Step input digest is refused before any diff or verdict returns.
+    // Tampered Step records (mismatched input digest or incomplete criteria list) are refused before any diff returns.
     writeFileSync(authorityFile, JSON.stringify({
       ...authority,
       step_record: { ...stepRecord, inputs: { ...stepRecord.inputs, "brief.md": "0".repeat(64) } },
+    }));
+    await assertReviewRefusal(server, args, "review_authority_invalid");
+    writeFileSync(authorityFile, JSON.stringify({
+      ...authority,
+      step_record: {
+        ...stepRecord,
+        reviews: [{ name: "correctness", verdict: "accept", criteria: [{ id: "AC-001", status: "met" }] }],
+      },
     }));
     await assertReviewRefusal(server, args, "review_authority_invalid");
   } finally {
