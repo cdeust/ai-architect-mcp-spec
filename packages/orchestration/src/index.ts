@@ -149,4 +149,12 @@ export {
   type PlanningRequest,
   type PlanRevision,
 } from "./types/plan-review.js";
-export { readReviewAuthority, reviewDigest, ReviewIdSchema, type VerifiedPlan } from "./implementation-review.js";
+export {
+  projectAcceptanceVerdicts,
+  readReviewAuthority,
+  reviewDigest,
+  ReviewIdSchema,
+  type AcceptanceReviewStatus,
+  type StepReviewRecord,
+  type VerifiedPlan,
+} from "./implementation-review.js";

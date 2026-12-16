@@ -24,12 +24,13 @@ export declare function prepareImplementationReview(paths: {
         approval_sha256: string;
         diff_sha256: string;
         diff: string;
-        acceptance: {
+        acceptance: ({
             id: string;
             text: string;
             requirement_ids: string[];
-            status: string;
-        }[];
+        } & {
+            status: import("@prd-gen/orchestration").AcceptanceReviewStatus;
+        })[];
     };
 }>;
 //# sourceMappingURL=implementation-review.d.ts.map

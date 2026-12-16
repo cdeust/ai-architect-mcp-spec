@@ -61071,42 +61071,115 @@ function makeCannedDispatcher(opts = {}) {
 
 // packages/orchestration/dist/implementation-review.js
 import { createHash as createHash7 } from "node:crypto";
-var sha256 = external_exports.string().regex(/^[0-9a-f]{64}$/);
-var commit = external_exports.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
+var sha256 = () => external_exports.string().regex(/^[0-9a-f]{64}$/);
+var commit = () => external_exports.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
 var ReviewIdSchema = external_exports.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/);
-var inputName = external_exports.string().regex(/^(?:brief\.md|step\.json|scout\.[a-z][a-z0-9-]*\.md)$/);
-var inputMap = (value) => external_exports.unknown().refine((input2) => !Object.hasOwn(Object(input2), "__proto__")).pipe(external_exports.record(inputName, value));
-var ManifestSchema = external_exports.strictObject({
-  version: external_exports.literal(1),
-  run_id: external_exports.string(),
-  step: external_exports.string(),
-  source_sha256: external_exports.strictObject({ define: sha256, proposal: sha256, policy: sha256 }),
-  files_sha256: inputMap(sha256)
-});
-var AuthoritySchema = external_exports.strictObject({
-  version: external_exports.literal(1),
-  review_id: ReviewIdSchema,
-  repository_id: external_exports.string().min(1),
-  base_revision: commit,
-  reviewed_revision: commit,
-  manifest: external_exports.unknown(),
-  decision: external_exports.strictObject({
+var inputMap = (value) => external_exports.unknown().refine((input2) => !Object.hasOwn(Object(input2), "__proto__")).pipe(external_exports.record(external_exports.string().regex(/^(?:brief\.md|step\.json|scout\.[a-z][a-z0-9-]*\.md)$/), value));
+function stepRecordSchema() {
+  const review = external_exports.strictObject({
+    name: external_exports.string().regex(/^[a-z][a-z0-9-]{0,31}$/),
+    verdict: external_exports.enum(["accept", "request_changes", "invalid"]),
+    criteria: external_exports.array(external_exports.strictObject({
+      id: external_exports.string(),
+      status: external_exports.enum(["met", "unmet", "not_established"])
+    })).min(1).optional()
+  });
+  return external_exports.strictObject({
+    step: external_exports.string(),
+    tree: external_exports.strictObject({ commit: commit() }),
+    inputs: inputMap(sha256()),
+    outcome: external_exports.enum(["passed", "refused"]),
+    reviews: external_exports.array(review).min(1)
+  });
+}
+function manifestSchema() {
+  return external_exports.strictObject({
     version: external_exports.literal(1),
-    decision: external_exports.literal("approve"),
-    approval_sha256: sha256
-  }),
-  policy: external_exports.string(),
-  files: inputMap(external_exports.string())
-});
+    run_id: external_exports.string(),
+    step: external_exports.string(),
+    source_sha256: external_exports.strictObject({ define: sha256(), proposal: sha256(), policy: sha256() }),
+    files_sha256: inputMap(sha256())
+  });
+}
+function authoritySchema() {
+  return external_exports.strictObject({
+    version: external_exports.literal(1),
+    review_id: ReviewIdSchema,
+    repository_id: external_exports.string().min(1),
+    base_revision: commit(),
+    reviewed_revision: commit(),
+    manifest: external_exports.unknown(),
+    decision: external_exports.strictObject({
+      version: external_exports.literal(1),
+      decision: external_exports.literal("approve"),
+      approval_sha256: sha256()
+    }),
+    policy: external_exports.string(),
+    files: inputMap(external_exports.string()),
+    step_record: stepRecordSchema().optional()
+  });
+}
 function reviewDigest(text3) {
   return createHash7("sha256").update(text3).digest("hex");
 }
+function stepRecordMatchesAuthority(record2, baseRevision, manifest, acceptanceIds2) {
+  if (record2.step !== manifest.step || record2.tree.commit !== baseRevision)
+    return false;
+  const expectedNames = Object.keys(manifest.files_sha256);
+  if (expectedNames.length !== Object.keys(record2.inputs).length || expectedNames.some((name325) => !Object.hasOwn(record2.inputs, name325) || record2.inputs[name325] !== manifest.files_sha256[name325]))
+    return false;
+  const reviewNames = /* @__PURE__ */ new Set();
+  for (const review of record2.reviews) {
+    if (reviewNames.has(review.name))
+      return false;
+    reviewNames.add(review.name);
+    if (record2.outcome === "passed" && review.verdict !== "accept")
+      return false;
+    if (review.verdict === "invalid") {
+      if (review.criteria !== void 0)
+        return false;
+      continue;
+    }
+    if (!review.criteria) {
+      if (acceptanceIds2.length > 0)
+        return false;
+      continue;
+    }
+    if (review.criteria.length !== acceptanceIds2.length || review.criteria.some(({ id }, index2) => id !== acceptanceIds2[index2]))
+      return false;
+    if (record2.outcome === "passed" && review.criteria.some(({ status }) => status !== "met"))
+      return false;
+  }
+  return true;
+}
+function projectAcceptanceVerdicts(acceptance, planAcceptanceIds, stepRecord) {
+  const scoped = new Set(planAcceptanceIds);
+  return acceptance.map((criterion) => {
+    if (!stepRecord || !scoped.has(criterion.id)) {
+      return { ...criterion, status: "evidence_required" };
+    }
+    const statuses = [];
+    for (const review of stepRecord.reviews) {
+      const match = review.criteria?.find((entry) => entry.id === criterion.id);
+      if (match)
+        statuses.push(match.status);
+    }
+    if (statuses.length === 0)
+      return { ...criterion, status: "evidence_required" };
+    if (statuses.includes("unmet"))
+      return { ...criterion, status: "unmet" };
+    if (statuses.includes("not_established") || stepRecord.outcome !== "passed") {
+      return { ...criterion, status: "not_established" };
+    }
+    return { ...criterion, status: "met" };
+  });
+}
 function readReviewAuthority(value, reviewId2, plan) {
-  const record2 = AuthoritySchema.safeParse(value);
+  const record2 = authoritySchema().safeParse(value);
   if (!record2.success || record2.data.review_id !== reviewId2)
     return void 0;
   const authority = record2.data;
-  const result = ManifestSchema.safeParse(authority.manifest);
+  const result = manifestSchema().safeParse(authority.manifest);
   if (!result.success)
     return void 0;
   const manifest = result.data;
@@ -61116,6 +61189,8 @@ function readReviewAuthority(value, reviewId2, plan) {
   authority.decision.approval_sha256 !== reviewDigest(JSON.stringify(authority.manifest)))
     return void 0;
   if (!Object.hasOwn(expected, "brief.md") || !Object.hasOwn(expected, "step.json") || names.length !== Object.keys(authority.files).length || names.some((name325) => !Object.hasOwn(authority.files, name325) || expected[name325] !== reviewDigest(authority.files[name325])))
+    return void 0;
+  if (authority.step_record && !stepRecordMatchesAuthority(authority.step_record, authority.base_revision, manifest, plan.proposal.acceptance_ids))
     return void 0;
   return authority;
 }
@@ -106246,7 +106321,7 @@ async function prepareImplementationReview(paths, reviewId2, plan, define2) {
       approval_sha256: authority.decision.approval_sha256,
       diff_sha256: reviewDigest(diff2),
       diff: diff2,
-      acceptance: define2.acceptance.map((criterion) => ({ ...criterion, status: "evidence_required" }))
+      acceptance: projectAcceptanceVerdicts(define2.acceptance, plan.proposal.acceptance_ids, authority.step_record)
     } };
   } catch (error62) {
     return refusal2(error62?.code === "ERR_CHILD_PROCESS_STDIO_MAXBUFFER" ? "review_response_too_large" : "review_evidence_unavailable");

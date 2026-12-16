@@ -691,6 +691,114 @@ it("prepares a review of the operator-approved revisions through the packaged to
   }
 });
 
+// spec-slice: verdict-return (docs/diagrams/spec-slice.json: this test proves the capability)
+it("projects delivered Step acceptance verdicts into implementation_review_v1 and refuses tampered records", async () => {
+  const output = mkdtempSync(join(tmpdir(), "prd-gen-verdict-return-"));
+  const candidate = makeReviewRepo(output);
+  const authorityFile = join(output, "approval.json");
+  let server: StdioServer | undefined;
+  try {
+    server = await startDefineServer({
+      cwd: output,
+      env: {
+        HOME: output, USERPROFILE: output,
+        PRD_GEN_REVIEW_AUTHORITY: authorityFile,
+        PRD_GEN_REVIEW_REPOSITORY: candidate.repo,
+        PRD_GEN_REVIEW_REPOSITORY_ID: "fixture/review",
+        PRD_GEN_REVIEW_GIT: candidate.gitExecutable,
+      },
+    });
+    const { run_id } = await driveToGate(server, makeHost(output, "ready"));
+    const args = { run_id, format: "implementation_review_v1", plan_step: "delivery", review_id: "delivery-review" };
+    const { verified_plan: plan } = await call<{ verified_plan: {
+      run_id: string; plan_sha256: string; define_sha256: string; proposal_sha256: string;
+    } }>(server, "get_pipeline_state", { ...args, format: "verified_plan_v1" });
+    const authority = makeReviewAuthority(plan, candidate);
+    const stepRecord = {
+      step: authority.manifest.step,
+      tree: { commit: candidate.base },
+      inputs: { ...authority.manifest.files_sha256 },
+      outcome: "passed" as const,
+      reviews: [
+        {
+          name: "correctness",
+          verdict: "accept" as const,
+          criteria: [
+            { id: "AC-001", status: "met" as const },
+            { id: "AC-002", status: "met" as const },
+            { id: "AC-003", status: "met" as const },
+          ],
+        },
+      ],
+    };
+
+    writeFileSync(authorityFile, JSON.stringify({ ...authority, step_record: stepRecord }));
+    const { implementation_review: passed } = await call<{ implementation_review: { acceptance: unknown[] } }>(
+      server, "get_pipeline_state", args,
+    );
+    expect(passed.acceptance).toEqual([
+      expect.objectContaining({ id: "AC-001", status: "met" }),
+      expect.objectContaining({ id: "AC-002", status: "met" }),
+      expect.objectContaining({ id: "AC-003", status: "met" }),
+    ]);
+
+    // Refused Step: unmet overrides met, and a met criterion on a refused Step downgrades to not_established.
+    writeFileSync(authorityFile, JSON.stringify({
+      ...authority,
+      step_record: {
+        ...stepRecord,
+        outcome: "refused",
+        reviews: [
+          {
+            name: "correctness",
+            verdict: "accept",
+            criteria: [
+              { id: "AC-001", status: "met" },
+              { id: "AC-002", status: "met" },
+              { id: "AC-003", status: "not_established" },
+            ],
+          },
+          {
+            name: "security",
+            verdict: "request_changes",
+            criteria: [
+              { id: "AC-001", status: "met" },
+              { id: "AC-002", status: "unmet" },
+              { id: "AC-003", status: "not_established" },
+            ],
+          },
+        ],
+      },
+    }));
+    const { implementation_review: refused } = await call<{ implementation_review: { acceptance: unknown[] } }>(
+      server, "get_pipeline_state", args,
+    );
+    expect(refused.acceptance).toEqual([
+      expect.objectContaining({ id: "AC-001", status: "not_established" }),
+      expect.objectContaining({ id: "AC-002", status: "unmet" }),
+      expect.objectContaining({ id: "AC-003", status: "not_established" }),
+    ]);
+
+    // Tampered Step records (mismatched input digest or incomplete criteria list) are refused before any diff returns.
+    writeFileSync(authorityFile, JSON.stringify({
+      ...authority,
+      step_record: { ...stepRecord, inputs: { ...stepRecord.inputs, "brief.md": "0".repeat(64) } },
+    }));
+    await assertReviewRefusal(server, args, "review_authority_invalid");
+    writeFileSync(authorityFile, JSON.stringify({
+      ...authority,
+      step_record: {
+        ...stepRecord,
+        reviews: [{ name: "correctness", verdict: "accept", criteria: [{ id: "AC-001", status: "met" }] }],
+      },
+    }));
+    await assertReviewRefusal(server, args, "review_authority_invalid");
+  } finally {
+    await server?.close();
+    rmSync(output, { recursive: true, force: true });
+  }
+});
+
 it("reports quantity and publication contradictions through the MCP validator", async () => {
   const scratch = mkdtempSync(join(tmpdir(), "prd-gen-define-verifier-"));
   let server: StdioServer | undefined;

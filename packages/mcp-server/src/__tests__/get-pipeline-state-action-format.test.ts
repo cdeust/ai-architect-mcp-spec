@@ -257,7 +257,7 @@ it("bounds the implementation review response independently from its plan", asyn
       version: 1, status: "ready_for_review", review_id: "candidate", run_id, step: "delivery",
       repository_id: "fixture/review", base_revision: "a".repeat(40), reviewed_revision: "b".repeat(40),
       plan_sha256: "1".repeat(64), approval_sha256: "2".repeat(64), diff_sha256: "3".repeat(64),
-      acceptance: [{ ...acceptance[0]!, status: "evidence_required" }], diff: "",
+      acceptance: [{ ...acceptance[0]!, status: "evidence_required" as const }], diff: "",
     },
   };
   const prepare = vi.mocked(prepareImplementationReview);
