@@ -6950,8 +6950,8 @@ var require_formats = __commonJS({
     "use strict";
     Object.defineProperty(exports, "__esModule", { value: true });
     exports.formatNames = exports.fastFormats = exports.fullFormats = void 0;
-    function fmtDef(validate3, compare3) {
-      return { validate: validate3, compare: compare3 };
+    function fmtDef(validate3, compare2) {
+      return { validate: validate3, compare: compare2 };
     }
     exports.fullFormats = {
       // date: http://tools.ietf.org/html/rfc3339#section-5.6
@@ -53707,7 +53707,7 @@ function missingPolicy(policy, acceptance) {
 
 // packages/orchestration/dist/impact-evidence.js
 var oid = external_exports.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
-var display = external_exports.string().min(1).max(384).refine((value) => !/[\p{Cc}\p{Cf}]/u.test(value) && Buffer.from(value).toString() === value);
+var display = external_exports.string().min(1).max(384).refine((value) => !/[\p{Cc}\p{Cf}]/u.test(value) && value.isWellFormed());
 var path = display.refine((value) => !value.includes("\\") && !/^[A-Za-z]:/.test(value) && value.split("/").every((part) => part && part !== "." && part !== ".." && part.toLowerCase() !== ".git"));
 var scope = external_exports.strictObject({
   commit: oid,
@@ -53729,16 +53729,14 @@ var evidence = external_exports.strictObject({
   })
 }).refine((value) => value.coverage.incomplete <= value.coverage.checked_files && value.facts.every((fact) => fact.target === value.snapshot.symbol) && new Set(value.facts.map((fact) => fact.caller)).size === value.facts.length);
 var ImpactEvidenceInputSchema = external_exports.strictObject({ expected: scope, evidence }).refine((packet) => Buffer.byteLength(JSON.stringify(packet)) <= 8 * 1024);
-function compare(a, b) {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
 function normalizedScope(value) {
-  return { commit: value.commit, paths: [...value.paths].sort(compare), symbol: value.symbol, tree: value.tree };
+  return { commit: value.commit, paths: [...value.paths].sort(), symbol: value.symbol, tree: value.tree };
 }
 function projectImpact({ expected, evidence: report }) {
   const snapshot3 = normalizedScope(report.snapshot);
   if (report.coverage.freshness !== "fresh" || JSON.stringify(snapshot3) !== JSON.stringify(normalizedScope(expected)))
     return void 0;
+  const byCaller = new Map(report.facts.map(({ caller, target }) => [caller, { caller, target }]));
   const normalized = {
     coverage: {
       checked_files: report.coverage.checked_files,
@@ -53747,7 +53745,7 @@ function projectImpact({ expected, evidence: report }) {
       incomplete: report.coverage.incomplete,
       truncated: report.coverage.truncated
     },
-    facts: [...report.facts].sort((a, b) => compare(a.caller, b.caller)).map(({ caller, target }) => ({ caller, target })),
+    facts: [...byCaller.keys()].sort().map((caller) => byCaller.get(caller)),
     producer: { binary_sha256: report.producer.binary_sha256, version: report.producer.version },
     snapshot: snapshot3,
     version: report.version
@@ -64851,7 +64849,7 @@ var divide = /* @__PURE__ */ (function() {
     if (carry) x.unshift(carry);
     return x;
   }
-  function compare3(a, b, aL, bL) {
+  function compare2(a, b, aL, bL) {
     var i2, r;
     if (aL != bL) {
       r = aL > bL ? 1 : -1;
@@ -64941,7 +64939,7 @@ var divide = /* @__PURE__ */ (function() {
         if (yd[1] >= base / 2) ++yd0;
         do {
           k = 0;
-          cmp = compare3(yd, rem, yL, remL);
+          cmp = compare2(yd, rem, yL, remL);
           if (cmp < 0) {
             rem0 = rem[0];
             if (yL != remL) rem0 = rem0 * base + (rem[1] || 0);
@@ -64951,7 +64949,7 @@ var divide = /* @__PURE__ */ (function() {
               prod2 = multiplyInteger(yd, k, base);
               prodL = prod2.length;
               remL = rem.length;
-              cmp = compare3(prod2, rem, prodL, remL);
+              cmp = compare2(prod2, rem, prodL, remL);
               if (cmp == 1) {
                 k--;
                 subtract2(prod2, yL < prodL ? yz : yd, prodL, base);
@@ -64965,7 +64963,7 @@ var divide = /* @__PURE__ */ (function() {
             subtract2(rem, prod2, remL, base);
             if (cmp == -1) {
               remL = rem.length;
-              cmp = compare3(yd, rem, yL, remL);
+              cmp = compare2(yd, rem, yL, remL);
               if (cmp < 1) {
                 k++;
                 subtract2(rem, yL < remL ? yz : yd, remL, base);
@@ -78981,8 +78979,8 @@ var import_javascript_natural_sort = __toESM(require_naturalSort(), 1);
 var name149 = "compareNatural";
 var dependencies149 = ["typed", "compare"];
 var createCompareNatural = /* @__PURE__ */ factory(name149, dependencies149, (_ref) => {
-  var typed3 = _ref.typed, compare3 = _ref.compare;
-  var compareBooleans = compare3.signatures["boolean,boolean"];
+  var typed3 = _ref.typed, compare2 = _ref.compare;
+  var compareBooleans = compare2.signatures["boolean,boolean"];
   return typed3(name149, {
     "any, any": _compareNatural
   });
@@ -78991,7 +78989,7 @@ var createCompareNatural = /* @__PURE__ */ factory(name149, dependencies149, (_r
     var typeY = typeOf(y);
     var c;
     if ((typeX === "number" || typeX === "BigNumber" || typeX === "Fraction" || typeX === "bigint") && (typeY === "number" || typeY === "BigNumber" || typeY === "Fraction" || typeY === "bigint")) {
-      c = compare3(x, y);
+      c = compare2(x, y);
       if (c.toString() !== "0") {
         return c > 0 ? 1 : -1;
       } else {
@@ -79502,17 +79500,17 @@ var createUnequalNumber = factory(name158, ["typed", "equalScalar"], (_ref2) => 
 var name159 = "partitionSelect";
 var dependencies159 = ["typed", "isNumeric", "isNaN", "compare"];
 var createPartitionSelect = /* @__PURE__ */ factory(name159, dependencies159, (_ref) => {
-  var typed3 = _ref.typed, isNumeric2 = _ref.isNumeric, mathIsNaN = _ref.isNaN, compare3 = _ref.compare;
-  var asc = compare3;
-  var desc = (a, b) => -compare3(a, b);
+  var typed3 = _ref.typed, isNumeric2 = _ref.isNumeric, mathIsNaN = _ref.isNaN, compare2 = _ref.compare;
+  var asc = compare2;
+  var desc = (a, b) => -compare2(a, b);
   return typed3(name159, {
     "Array | Matrix, number": function Array__Matrix_number(x, k) {
       return _partitionSelect(x, k, asc);
     },
-    "Array | Matrix, number, string": function Array__Matrix_number_string(x, k, compare4) {
-      if (compare4 === "asc") {
+    "Array | Matrix, number, string": function Array__Matrix_number_string(x, k, compare3) {
+      if (compare3 === "asc") {
         return _partitionSelect(x, k, asc);
-      } else if (compare4 === "desc") {
+      } else if (compare3 === "desc") {
         return _partitionSelect(x, k, desc);
       } else {
         throw new Error('Compare string must be "asc" or "desc"');
@@ -79520,7 +79518,7 @@ var createPartitionSelect = /* @__PURE__ */ factory(name159, dependencies159, (_
     },
     "Array | Matrix, number, function": _partitionSelect
   });
-  function _partitionSelect(x, k, compare4) {
+  function _partitionSelect(x, k, compare3) {
     if (!isInteger2(k) || k < 0) {
       throw new Error("k must be a non-negative integer");
     }
@@ -79529,13 +79527,13 @@ var createPartitionSelect = /* @__PURE__ */ factory(name159, dependencies159, (_
       if (size2.length > 1) {
         throw new Error("Only one dimensional matrices supported");
       }
-      return quickSelect(x.valueOf(), k, compare4);
+      return quickSelect(x.valueOf(), k, compare3);
     }
     if (Array.isArray(x)) {
-      return quickSelect(x, k, compare4);
+      return quickSelect(x, k, compare3);
     }
   }
-  function quickSelect(arr, k, compare4) {
+  function quickSelect(arr, k, compare3) {
     if (k >= arr.length) {
       throw new Error("k out of bounds");
     }
@@ -79551,7 +79549,7 @@ var createPartitionSelect = /* @__PURE__ */ factory(name159, dependencies159, (_
       var w = to2;
       var pivot = arr[Math.floor(Math.random() * (to2 - from + 1)) + from];
       while (r < w) {
-        if (compare4(arr[r], pivot) >= 0) {
+        if (compare3(arr[r], pivot) >= 0) {
           var tmp = arr[w];
           arr[w] = arr[r];
           arr[r] = tmp;
@@ -79560,7 +79558,7 @@ var createPartitionSelect = /* @__PURE__ */ factory(name159, dependencies159, (_
           ++r;
         }
       }
-      if (compare4(arr[r], pivot) > 0) {
+      if (compare3(arr[r], pivot) > 0) {
         --r;
       }
       if (k <= r) {
@@ -79577,9 +79575,9 @@ var createPartitionSelect = /* @__PURE__ */ factory(name159, dependencies159, (_
 var name160 = "sort";
 var dependencies160 = ["typed", "matrix", "compare", "compareNatural"];
 var createSort = /* @__PURE__ */ factory(name160, dependencies160, (_ref) => {
-  var typed3 = _ref.typed, matrix2 = _ref.matrix, compare3 = _ref.compare, compareNatural2 = _ref.compareNatural;
-  var compareAsc = compare3;
-  var compareDesc = (a, b) => -compare3(a, b);
+  var typed3 = _ref.typed, matrix2 = _ref.matrix, compare2 = _ref.compare, compareNatural2 = _ref.compareNatural;
+  var compareAsc = compare2;
+  var compareDesc = (a, b) => -compare2(a, b);
   return typed3(name160, {
     Array: function Array2(x) {
       _arrayIsVector(x);
@@ -97481,7 +97479,7 @@ var createMean = /* @__PURE__ */ factory(name261, dependencies261, (_ref) => {
 var name262 = "median";
 var dependencies262 = ["typed", "add", "unaryPlus", "divide", "compare", "partitionSelect"];
 var createMedian = /* @__PURE__ */ factory(name262, dependencies262, (_ref) => {
-  var typed3 = _ref.typed, add3 = _ref.add, unaryPlus2 = _ref.unaryPlus, divide3 = _ref.divide, compare3 = _ref.compare, partitionSelect2 = _ref.partitionSelect;
+  var typed3 = _ref.typed, add3 = _ref.add, unaryPlus2 = _ref.unaryPlus, divide3 = _ref.divide, compare2 = _ref.compare, partitionSelect2 = _ref.partitionSelect;
   function _median(array2) {
     try {
       array2 = flatten(array2.valueOf());
@@ -97494,7 +97492,7 @@ var createMedian = /* @__PURE__ */ factory(name262, dependencies262, (_ref) => {
         var right = partitionSelect2(array2, mid + 1);
         var left = array2[mid];
         for (var i2 = 0; i2 < mid; ++i2) {
-          if (compare3(array2[i2], left) > 0) {
+          if (compare2(array2[i2], left) > 0) {
             left = array2[i2];
           }
         }
@@ -97635,7 +97633,7 @@ var createVariance = /* @__PURE__ */ factory(name264, dependencies264, (_ref) =>
 var name265 = "quantileSeq";
 var dependencies265 = ["typed", "?bignumber", "add", "subtract", "divide", "multiply", "partitionSelect", "compare", "isInteger", "smaller", "smallerEq", "larger", "mapSlices"];
 var createQuantileSeq = /* @__PURE__ */ factory(name265, dependencies265, (_ref) => {
-  var typed3 = _ref.typed, bignumber2 = _ref.bignumber, add3 = _ref.add, subtract2 = _ref.subtract, divide3 = _ref.divide, multiply2 = _ref.multiply, partitionSelect2 = _ref.partitionSelect, compare3 = _ref.compare, isInteger4 = _ref.isInteger, smaller2 = _ref.smaller, smallerEq2 = _ref.smallerEq, larger2 = _ref.larger, mapSlices2 = _ref.mapSlices;
+  var typed3 = _ref.typed, bignumber2 = _ref.bignumber, add3 = _ref.add, subtract2 = _ref.subtract, divide3 = _ref.divide, multiply2 = _ref.multiply, partitionSelect2 = _ref.partitionSelect, compare2 = _ref.compare, isInteger4 = _ref.isInteger, smaller2 = _ref.smaller, smallerEq2 = _ref.smallerEq, larger2 = _ref.larger, mapSlices2 = _ref.mapSlices;
   return typed3(name265, {
     "Array | Matrix, number | BigNumber": (data, p) => _quantileSeqProbNumber(data, p, false),
     "Array | Matrix, number | BigNumber, number": (data, prob, dim) => _quantileSeqDim(data, prob, false, dim, _quantileSeqProbNumber),
@@ -97704,7 +97702,7 @@ var createQuantileSeq = /* @__PURE__ */ factory(name265, dependencies265, (_ref)
       right = partitionSelect2(flat, integerPart + 1);
       left = flat[integerPart];
       for (var i2 = 0; i2 < integerPart; ++i2) {
-        if (compare3(flat[i2], left) > 0) {
+        if (compare2(flat[i2], left) > 0) {
           left = flat[i2];
         }
       }
@@ -102282,7 +102280,7 @@ var createSumTransform = /* @__PURE__ */ factory(name313, dependencies313, (_ref
 var name314 = "quantileSeq";
 var dependencies314 = ["typed", "bignumber", "add", "subtract", "divide", "multiply", "partitionSelect", "compare", "isInteger", "smaller", "smallerEq", "larger", "mapSlices"];
 var createQuantileSeqTransform = /* @__PURE__ */ factory(name314, dependencies314, (_ref) => {
-  var typed3 = _ref.typed, bignumber2 = _ref.bignumber, add3 = _ref.add, subtract2 = _ref.subtract, divide3 = _ref.divide, multiply2 = _ref.multiply, partitionSelect2 = _ref.partitionSelect, compare3 = _ref.compare, isInteger4 = _ref.isInteger, smaller2 = _ref.smaller, smallerEq2 = _ref.smallerEq, larger2 = _ref.larger, mapSlices2 = _ref.mapSlices;
+  var typed3 = _ref.typed, bignumber2 = _ref.bignumber, add3 = _ref.add, subtract2 = _ref.subtract, divide3 = _ref.divide, multiply2 = _ref.multiply, partitionSelect2 = _ref.partitionSelect, compare2 = _ref.compare, isInteger4 = _ref.isInteger, smaller2 = _ref.smaller, smallerEq2 = _ref.smallerEq, larger2 = _ref.larger, mapSlices2 = _ref.mapSlices;
   var quantileSeq2 = createQuantileSeq({
     typed: typed3,
     bignumber: bignumber2,
@@ -102291,7 +102289,7 @@ var createQuantileSeqTransform = /* @__PURE__ */ factory(name314, dependencies31
     divide: divide3,
     multiply: multiply2,
     partitionSelect: partitionSelect2,
-    compare: compare3,
+    compare: compare2,
     isInteger: isInteger4,
     smaller: smaller2,
     smallerEq: smallerEq2,
@@ -103156,7 +103154,7 @@ var cbrt4 = /* @__PURE__ */ createCbrt({
   typed: typed2,
   unaryMinus
 });
-var compare2 = /* @__PURE__ */ createCompare({
+var compare = /* @__PURE__ */ createCompare({
   BigNumber,
   DenseMatrix,
   Fraction: Fraction2,
@@ -103313,7 +103311,7 @@ var or = /* @__PURE__ */ createOr({
   typed: typed2
 });
 var partitionSelect = /* @__PURE__ */ createPartitionSelect({
-  compare: compare2,
+  compare,
   isNaN: isNaN2,
   isNumeric,
   typed: typed2
@@ -103405,7 +103403,7 @@ var catalan = /* @__PURE__ */ createCatalan({
   typed: typed2
 });
 var compareNatural = /* @__PURE__ */ createCompareNatural({
-  compare: compare2,
+  compare,
   typed: typed2
 });
 var concat2 = /* @__PURE__ */ createConcat({
@@ -103630,7 +103628,7 @@ var slu = /* @__PURE__ */ createSlu({
   typed: typed2
 });
 var sort = /* @__PURE__ */ createSort({
-  compare: compare2,
+  compare,
   compareNatural,
   matrix,
   typed: typed2
@@ -104115,7 +104113,7 @@ var planckTemperature = /* @__PURE__ */ createPlanckTemperature({
 var quantileSeq = /* @__PURE__ */ createQuantileSeq({
   bignumber,
   add: add2,
-  compare: compare2,
+  compare,
   divide: divide2,
   isInteger: isInteger3,
   larger,
@@ -104296,7 +104294,7 @@ var lup = /* @__PURE__ */ createLup({
 });
 var median = /* @__PURE__ */ createMedian({
   add: add2,
-  compare: compare2,
+  compare,
   divide: divide2,
   partitionSelect,
   typed: typed2,
@@ -104767,7 +104765,7 @@ var rationalize = createRationalize({
   bitOr,
   bitXor: bitXor2,
   cbrt: cbrt4,
-  compare: compare2,
+  compare,
   compareText: compareText2,
   cross,
   cumsum,
@@ -105094,7 +105092,7 @@ var rationalize = createRationalize({
   quantileSeq: createQuantileSeqTransform({
     add: add2,
     bignumber,
-    compare: compare2,
+    compare,
     divide: divide2,
     isInteger: isInteger3,
     larger,

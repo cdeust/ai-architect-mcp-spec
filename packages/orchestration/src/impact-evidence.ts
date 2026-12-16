@@ -4,7 +4,7 @@ import { contentSha256 } from "./write-integrity.js";
 
 const oid = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
 const display = z.string().min(1).max(384).refine(
-  value => !/[\p{Cc}\p{Cf}]/u.test(value) && Buffer.from(value).toString() === value);
+  value => !/[\p{Cc}\p{Cf}]/u.test(value) && value.isWellFormed());
 // A repository-relative path has neither an absolute root nor a drive prefix.
 const path = display.refine(value => !value.includes("\\") && !/^[A-Za-z]:/.test(value) &&
   value.split("/").every(part => part && part !== "." && part !== ".." && part.toLowerCase() !== ".git"));
@@ -31,11 +31,8 @@ export const ImpactEvidenceInputSchema = z.strictObject({ expected: scope, evide
   packet => Buffer.byteLength(JSON.stringify(packet)) <= 8 * 1024);
 export type ImpactEvidenceInput = z.infer<typeof ImpactEvidenceInputSchema>;
 
-function compare(a: string, b: string): number {
-  return a < b ? -1 : a > b ? 1 : 0;
-}
 function normalizedScope(value: z.infer<typeof scope>) {
-  return { commit: value.commit, paths: [...value.paths].sort(compare), symbol: value.symbol, tree: value.tree };
+  return { commit: value.commit, paths: [...value.paths].sort(), symbol: value.symbol, tree: value.tree };
 }
 
 export function projectImpact({ expected, evidence: report }: ImpactEvidenceInput) {
@@ -43,13 +40,15 @@ export function projectImpact({ expected, evidence: report }: ImpactEvidenceInpu
   if (report.coverage.freshness !== "fresh" ||
       JSON.stringify(snapshot) !== JSON.stringify(normalizedScope(expected))) return undefined;
 
+  // The schema made caller keys unique. Sorting the keys uses the same
+  // UTF-16 order as the paths without a handwritten comparator.
+  const byCaller = new Map(report.facts.map(({ caller, target }) => [caller, { caller, target }] as const));
   const normalized = {
     coverage: {
       checked_files: report.coverage.checked_files, epistemic: report.coverage.epistemic,
       freshness: report.coverage.freshness, incomplete: report.coverage.incomplete, truncated: report.coverage.truncated,
     },
-    facts: [...report.facts].sort((a, b) => compare(a.caller, b.caller))
-      .map(({ caller, target }) => ({ caller, target })),
+    facts: [...byCaller.keys()].sort().map(caller => byCaller.get(caller)!),
     producer: { binary_sha256: report.producer.binary_sha256, version: report.producer.version },
     snapshot,
     version: report.version,

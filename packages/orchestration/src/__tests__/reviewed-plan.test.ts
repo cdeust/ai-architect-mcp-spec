@@ -1565,7 +1565,8 @@ it("passes the same advisory impact context to the draft and independent review 
     },
   };
   const state = { ...seed, planning_request: { ...request, impact_evidence_v1: packet } };
-  const ordinary = run(seed).action;
+  const ordinaryDraft = run(seed);
+  const ordinary = ordinaryDraft.action;
   const draft = run(state);
   if (ordinary?.kind !== "spawn_subagents" || draft.action?.kind !== "spawn_subagents")
     throw new Error("expected draft actions");
@@ -1576,13 +1577,23 @@ it("passes the same advisory impact context to the draft and independent review 
   };
   expect(getPrompt(ordinary)).not.toHaveProperty("impact_evidence_v1");
   expect(draft.action.batch_id).not.toEqual(ordinary.batch_id);
+  const caveat = "Impact evidence is advisory and not exhaustive. Do not infer missing dependencies.";
+  expect(ordinary.invocations[0]!.prompt).not.toContain(caveat);
+  expect(draft.action.invocations[0]!.prompt).toContain(caveat);
+  const ordinaryReview = run(ordinaryDraft.state, reply(ordinary, proposal, draftReceipt));
+  expect(ordinaryReview.action?.kind).toBe("spawn_subagents");
+  if (ordinaryReview.action?.kind !== "spawn_subagents") throw new Error("expected ordinary review action");
+  expect(getPrompt(ordinaryReview.action)).not.toHaveProperty("impact_evidence_v1");
+  expect(ordinaryReview.action.invocations[0]!.prompt).not.toContain(caveat);
   const review = run(draft.state, reply(draft.action, proposal, draftReceipt));
   if (review.action?.kind !== "spawn_subagents") throw new Error("expected review action");
   const impact: unknown = getPrompt(draft.action).impact_evidence_v1;
   expect(impact).toMatchObject({
     provenance: "supplied_not_attested", approval_binding: "none", facts: packet.evidence.facts,
   });
+  expect(review.action.invocations[0]!.prompt).toContain(caveat);
   const reviewerPrompt = getPrompt(review.action);
   expect(reviewerPrompt.impact_evidence_v1).toStrictEqual(impact);
+  expect(reviewerPrompt.plan).toStrictEqual(getPrompt(ordinaryReview.action).plan);
   expect(reviewerPrompt.plan.plan_sha256).toBe(bound.plan_sha256);
 });

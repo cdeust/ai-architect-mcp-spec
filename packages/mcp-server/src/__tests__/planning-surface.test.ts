@@ -459,7 +459,9 @@ it("acknowledges exact Codebase impact and exposes it separately without running
     } });
     const noContext = await call("get_pipeline_state", { run_id: envelope.run_id, format: "plan_impact_context_v1", plan_step: "other-step" });
     expect(noContext.isError).toBe(true);
-    expect(body(noContext)).not.toHaveProperty("impact");
+    expect(body(noContext)).toStrictEqual({
+      error: { code: "plan_impact_unavailable", message: "No applicable impact context for this run and Step." },
+    });
     const other = await call("start_pipeline", { ...PLANNING_START,
       impact_evidence_v1: { expected: differentSnapshot, evidence } });
     expect(other.isError).toBe(true);
@@ -469,6 +471,13 @@ it("acknowledges exact Codebase impact and exposes it separately without running
     const ordinaryEnvelope = body(ordinary);
     expect(ordinaryEnvelope).not.toHaveProperty("state_summary.impact_evidence_v1_sha256");
     expect(ordinaryEnvelope.action).toStrictEqual(envelope.action);
+    const absent = await call("get_pipeline_state", {
+      run_id: ordinaryEnvelope.run_id, format: "plan_impact_context_v1", plan_step: PLAN_STEP,
+    });
+    expect(absent.isError).toBe(true);
+    expect(body(absent)).toStrictEqual({
+      error: { code: "plan_impact_unavailable", message: "No applicable impact context for this run and Step." },
+    });
   } finally {
     capacity.mockRestore();
   }
@@ -485,8 +494,93 @@ it.each(["stale", "unknown"])("declines a Codebase analysis with %s freshness", 
       impact_evidence_v1: { expected, evidence: { ...evidence, coverage: { ...evidence.coverage, freshness } } },
     });
     expect(result.isError).toBe(true);
-    expect(body(result)).toHaveProperty("error.code", "plan_impact_not_applicable");
-    expect(body(result)).not.toHaveProperty("run_id");
+    expect(body(result)).toStrictEqual({
+      error: { code: "plan_impact_not_applicable", message: "Impact evidence requires a planning run with the matching fresh snapshot and scope." },
+    });
+  } finally {
+    capacity.mockRestore();
+  }
+});
+
+it("continues an ordinary PRD start without a Plan impact context", async () => {
+  configure({});
+  const capacity = vi.spyOn(runs, "inFlightCount").mockReturnValueOnce(0);
+  try {
+    const ordinary = await call("start_pipeline", {
+      feature_description: PLANNING_START.feature_description, prd_context: "feature", skip_preflight: true,
+    });
+    expect(ordinary.isError).not.toBe(true);
+    const envelope = body(ordinary);
+    expect(envelope).not.toHaveProperty("state_summary.impact_evidence_v1_sha256");
+    const noImpact = await call("get_pipeline_state", {
+      run_id: envelope.run_id, format: "plan_impact_context_v1", plan_step: PLAN_STEP,
+    });
+    expect(noImpact.isError).toBe(true);
+    expect(body(noImpact)).toStrictEqual({
+      error: { code: "plan_impact_unavailable", message: "No applicable impact context for this run and Step." },
+    });
+  } finally {
+    capacity.mockRestore();
+  }
+});
+
+it("keeps each ordinary Run's impact context with its own snapshot and Step", async () => {
+  configure({});
+  const capacity = vi.spyOn(runs, "inFlightCount").mockReturnValue(0);
+  try {
+    const { expected, evidence, different_snapshot: differentSnapshot } = impactFixture();
+    const secondStep = "catalog-review";
+    const secondEvidence = {
+      coverage: { checked_files: 5, epistemic: "lower-bound", freshness: "fresh", incomplete: 2, truncated: true },
+      facts: [{ caller: "billing.mjs::quote", target: differentSnapshot.symbol }],
+      producer: { binary_sha256: evidence.producer.binary_sha256, version: evidence.producer.version },
+      snapshot: {
+        commit: differentSnapshot.commit,
+        paths: [...differentSnapshot.paths].sort(),
+        symbol: differentSnapshot.symbol,
+        tree: differentSnapshot.tree,
+      },
+      version: evidence.version,
+    };
+    const first = await call("start_pipeline", {
+      ...PLANNING_START, impact_evidence_v1: { expected, evidence },
+    });
+    const second = await call("start_pipeline", {
+      ...PLANNING_START, plan_step: secondStep,
+      impact_evidence_v1: { expected: differentSnapshot, evidence: secondEvidence },
+    });
+    const plain = await call("start_pipeline", { ...PLANNING_START, plan_step: secondStep });
+    expect([first, second, plain].map(result => result.isError === true)).toStrictEqual([false, false, false]);
+    const one = body(first);
+    const two = body(second);
+    const three = body(plain);
+    expect(new Set([one.run_id, two.run_id, three.run_id]).size).toBe(3);
+    const firstDigest = EXPECTED_IMPACT_SHA256;
+    const secondDigest = hash(JSON.stringify(secondEvidence));
+    expect(secondDigest).not.toBe(firstDigest);
+    expect(one).toHaveProperty("state_summary.impact_evidence_v1_sha256", firstDigest);
+    expect(two).toHaveProperty("state_summary.impact_evidence_v1_sha256", secondDigest);
+    expect(three).not.toHaveProperty("state_summary.impact_evidence_v1_sha256");
+    for (const [run, step, digest, supplied] of [
+      [two, secondStep, secondDigest, secondEvidence],
+      [one, PLAN_STEP, firstDigest, evidence],
+    ] as const) {
+      const result = await call("get_pipeline_state", {
+        run_id: run.run_id, plan_step: step, format: "plan_impact_context_v1",
+      });
+      expect(result.isError).not.toBe(true);
+      expect(body(result)).toStrictEqual({
+        run_id: run.run_id, step,
+        impact: { ...supplied, evidence_sha256: digest, provenance: "supplied_not_attested", approval_binding: "none" },
+      });
+    }
+    const without = await call("get_pipeline_state", {
+      run_id: three.run_id, plan_step: secondStep, format: "plan_impact_context_v1",
+    });
+    expect(without.isError).toBe(true);
+    expect(body(without)).toStrictEqual({
+      error: { code: "plan_impact_unavailable", message: "No applicable impact context for this run and Step." },
+    });
   } finally {
     capacity.mockRestore();
   }
