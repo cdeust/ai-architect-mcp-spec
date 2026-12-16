@@ -110,3 +110,23 @@ it.each([
   const warningBlock = warns ? `\n\n${qualityWarning}` : "";
   expect(host.footer()).toBe(`${warningBlock}\n\nArm execution order: smoke\n`);
 });
+
+it("reports skipped planning arms in live-mode summaries but does not measure dry runs", async () => {
+  const fixture = readFileSync(new URL("../../real-run/plans/prompt-evals.json", import.meta.url), "utf8");
+  const plan = JSON.parse(fixture);
+  plan.plan_max_cost_usd = 0;
+  const write = vi.fn(async (_path: unknown, _data: unknown, _opts?: unknown) => {});
+  const invoker = vi.fn();
+  const host = harness({}, {
+    loadArms: async () => parsePlan(plan),
+    mkdir: vi.fn(), stat: vi.fn(), append: vi.fn(), writeFile: write, invoker,
+  });
+  const result = () => String(write.mock.calls.find(([path]) => path === join("out", "summary.md"))?.[1]);
+  await host.run("--i-accept-model-cost", "--plan", "eval", "--out", "out");
+  expect(result()).toContain("Accepted: 0/1; skipped: 1; calls without cost: 0.");
+  expect(result()).toContain("API-equivalent USD per accepted Plan: unavailable.");
+  write.mockClear();
+  await host.run("--dry-run", "--plan", "eval", "--out", "out");
+  expect(result()).not.toContain("Cost per accepted Plan");
+  expect(invoker).not.toHaveBeenCalled();
+});
