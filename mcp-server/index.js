@@ -57933,6 +57933,11 @@ function sectionBody(section) {
   const trimmed = section.content.trim();
   return section.section_type === "technical_specification" ? stripAffectedSymbolsBlock(trimmed) : trimmed;
 }
+function renderedSectionBody(section) {
+  if (!exportable(section))
+    return "";
+  return withoutOwnHeading(sectionBody(section), SECTION_DISPLAY_NAMES[section.section_type]);
+}
 function withoutOwnHeading(body, display) {
   const newline2 = body.indexOf("\n");
   const line = newline2 === -1 ? body : body.slice(0, newline2);
@@ -57975,12 +57980,9 @@ function leadingBlankLinesLength(text3) {
   return cut;
 }
 function joinSections(state, types) {
-  return state.sections.filter((s) => types.includes(s.section_type) && exportable(s)).sort((a, b) => SECTION_ORDER[a.section_type] - SECTION_ORDER[b.section_type]).map((s) => {
-    const display = SECTION_DISPLAY_NAMES[s.section_type];
-    return `## ${display}
+  return state.sections.filter((s) => types.includes(s.section_type) && exportable(s)).sort((a, b) => SECTION_ORDER[a.section_type] - SECTION_ORDER[b.section_type]).map((s) => `## ${SECTION_DISPLAY_NAMES[s.section_type]}
 
-${withoutOwnHeading(sectionBody(s), display)}`;
-  }).join("\n\n");
+${renderedSectionBody(s)}`).join("\n\n");
 }
 function jiraContent(state) {
   if (state.jira_result) {

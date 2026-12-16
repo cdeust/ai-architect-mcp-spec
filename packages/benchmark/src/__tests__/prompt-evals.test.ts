@@ -89,6 +89,21 @@ describe("prompt-evals harness and pass-rate gate", () => {
     expect(prdRecord.planning_eval).toBeUndefined();
     expect(evaluateArm(prdRecord, arms[0].plan.pass_criteria!)).toEqual({ passed: true, failures: [] });
 
+    // 2b. Negative discriminator: heading-only Overview draft exports no body, so require_non_empty_sections fails.
+    const headingOnlyOverview = await runBench(arms[0].plan, {
+      clock: () => 0,
+      record: () => {},
+      invoke: async (inv, settings, row) => {
+        if (inv.invocation_id === "section_generate_overview") {
+          return { ...(await cannedInvoke(inv, settings, row)), text: "## Overview" };
+        }
+        return cannedInvoke(inv, settings, row);
+      },
+    });
+    const headingOnlyEval = evaluateArm(headingOnlyOverview, arms[0].plan.pass_criteria!);
+    expect(headingOnlyEval.passed).toBe(false);
+    expect(headingOnlyEval.failures).toContain("exported sections are missing or empty");
+
     const planningRecord = await runBench(arms[1].plan, { invoke: cannedInvoke, clock: () => 0, record: () => {} });
     expect(planningRecord.planning_eval).toEqual({
       define_review_invoked: true,
@@ -231,6 +246,12 @@ describe("prompt-evals harness and pass-rate gate", () => {
     expect(evaluateArm(passingRecord({
       sections: [
         { section_type: "overview", status: "passed", attempt: 1, violation_count: 0, content: "   \n\t  " },
+      ],
+    }), strict).failures).toEqual(["exported sections are missing or empty"]);
+
+    expect(evaluateArm(passingRecord({
+      sections: [
+        { section_type: "overview", status: "passed", attempt: 1, violation_count: 0, content: "## Overview" },
       ],
     }), strict).failures).toEqual(["exported sections are missing or empty"]);
 

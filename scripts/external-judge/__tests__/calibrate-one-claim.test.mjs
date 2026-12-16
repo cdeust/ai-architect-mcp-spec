@@ -55,12 +55,14 @@ test("summarize: reads normalized rows without crashing", () => {
   assert.equal(s.ac008Caught, true);
 });
 
-test("isAdmitted: requires both agreement threshold and AC-008 contradiction catch", () => {
+test("isAdmitted: requires zero errors, agreement threshold, and AC-008 contradiction catch", () => {
   // Rubber-stamp PASS judge hits 70% agreement (7/10 PASS in ground-truth.json) — meeting the 0.7 default — while missing AC-008; must be refused.
-  assert.equal(isAdmitted({ agreementRate: 0.7, ac008Caught: false }, 0.7), false);
-  assert.equal(isAdmitted({ agreementRate: 0.9, ac008Caught: false }, 0.7), false);
-  assert.equal(isAdmitted({ agreementRate: 0.7, ac008Caught: null }, 0.7), false);
-  assert.equal(isAdmitted({ agreementRate: 0.7, ac008Caught: true }, 0.7), true);
-  assert.equal(isAdmitted({ agreementRate: 0.69, ac008Caught: true }, 0.7), false);
-  assert.equal(isAdmitted({ agreementRate: null, ac008Caught: true }, 0.7), false);
+  assert.equal(isAdmitted({ errored: 0, agreementRate: 0.7, ac008Caught: false }, 0.7), false);
+  assert.equal(isAdmitted({ errored: 0, agreementRate: 0.9, ac008Caught: false }, 0.7), false);
+  assert.equal(isAdmitted({ errored: 0, agreementRate: 0.7, ac008Caught: null }, 0.7), false);
+  assert.equal(isAdmitted({ errored: 0, agreementRate: 0.7, ac008Caught: true }, 0.7), true);
+  assert.equal(isAdmitted({ errored: 0, agreementRate: 0.69, ac008Caught: true }, 0.7), false);
+  assert.equal(isAdmitted({ errored: 0, agreementRate: null, ac008Caught: true }, 0.7), false);
+  // A judge that errors on other claims and only scores AC-008 FAIL (100% of scored) must be refused.
+  assert.equal(isAdmitted({ errored: 1, agreementRate: 1, ac008Caught: true }, 0.7), false);
 });

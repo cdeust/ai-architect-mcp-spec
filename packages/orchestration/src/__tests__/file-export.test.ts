@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { contentSha256, newPipelineState, PipelineStateSchema, renderIntentArtifact, step } from "../index.js";
+import { contentSha256, newPipelineState, PipelineStateSchema, renderedSectionBody, renderIntentArtifact, step } from "../index.js";
 import type { PipelineState } from "../index.js";
 import { resolveRemember } from "./helpers/resolve-completion.js";
 import { STEP_EXPONENT_CEILING, stepExponents } from "../../../validation/src/__tests__/regexp-steps.js";
@@ -795,5 +795,28 @@ describe("file_export handler — accepted_intent_v1 intent.md artifact", () => 
       `[file_export] accepted_intent_mismatch: feature_description SHA-256 ${actualHash} differs from accepted_intent_v1.feature_sha256 ${expectedFeature}.`,
     );
     expect(out.state.error_kinds.at(-1)).toBe("structural");
+  });
+
+  it("normalizes exportable section bodies via renderedSectionBody (preserving Markdown indentation and stripping own heading, affected-symbols block, and failed drafts)", () => {
+    expect(renderedSectionBody({ section_type: "overview", status: "failed", content: "## Overview\n\nBody." })).toBe("");
+    expect(renderedSectionBody({ section_type: "overview", status: "passed", content: null })).toBe("");
+    expect(renderedSectionBody({ section_type: "overview", status: "passed", content: "## Overview" })).toBe("");
+    expect(renderedSectionBody({ section_type: "overview", status: "passed", content: "## Overview\n\n   \t " })).toBe("");
+    expect(renderedSectionBody({ section_type: "overview", status: "passed", content: "  ## Overview\n\n    const x = 1;  " })).toBe("    const x = 1;");
+    expect(renderedSectionBody({
+      section_type: "overview",
+      status: "passed",
+      content: "<!-- AFFECTED_SYMBOLS_JSON -->\n```json\n{}\n```",
+    })).toContain("AFFECTED_SYMBOLS_JSON");
+    expect(renderedSectionBody({
+      section_type: "technical_specification",
+      status: "passed",
+      content: "## Technical Specification\n\n<!-- AFFECTED_SYMBOLS_JSON -->\n```json\n{}\n```",
+    })).toBe("");
+    expect(renderedSectionBody({
+      section_type: "technical_specification",
+      status: "passed",
+      content: "## Technical Specification\n\nPorts and adapters.\n\n<!-- AFFECTED_SYMBOLS_JSON -->\n```json\n{}\n```",
+    })).toBe("Ports and adapters.");
   });
 });
