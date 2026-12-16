@@ -65,7 +65,7 @@ describe("prompt-evals harness and pass-rate gate", () => {
 
     const sameModel = structuredClone(raw);
     sameModel.arms[1].planning.reviewer.model = sameModel.arms[1].planning.drafter.model;
-    expect(() => parsePlan(sameModel)).toThrow(/different models/);
+    expect(() => parsePlan(sameModel)).toThrow(/distinct models/);
 
     const badPassRate = structuredClone(raw);
     badPassRate.min_pass_rate = 1.5;
@@ -136,7 +136,13 @@ describe("prompt-evals harness and pass-rate gate", () => {
           return {
             ...(await cannedInvoke(inv, settings, row)),
             text: JSON.stringify({
-              scope_creep: { status: "found", citations: [{ quote: "GitHub", reason: "User restricted login to Google only." }] },
+              scope_creep: {
+                status: "finding",
+                citations: [
+                  { source_id: "answer-0", quote: "one identity provider, Google" },
+                  { source_id: "section-1", quote: "The system supports OAuth login via Google and GitHub." },
+                ],
+              },
               missing_edge_case: { status: "clear", citations: [] },
             }),
           };
@@ -146,6 +152,10 @@ describe("prompt-evals harness and pass-rate gate", () => {
     });
     expect(scopeCreepRecord.planning_eval?.define_review_invoked).toBe(true);
     expect(scopeCreepRecord.planning_eval?.define_review_clear).toBe(false);
+    expect(scopeCreepRecord.planning_eval?.plan_review_clear).toBe(false);
+    expect(scopeCreepRecord.quality.outcome?.reasons).toEqual([
+      'semantic_review: scope_creep (finding): "one identity provider, Google" (answer-0) conflicts with "The system supports OAuth login via Google and GitHub." (section-1)',
+    ]);
     expect(evaluateArm(scopeCreepRecord, arms[1].plan.pass_criteria!).passed).toBe(false);
 
     // 5. Suite pass-rate gate computes exact rate and fails closed on empty or below-threshold suites.
@@ -414,6 +424,19 @@ describe("prompt-evals harness and pass-rate gate", () => {
     const badPolicy = loadPromptEvalsPlan();
     badPolicy.arms[1].policy = "eval";
     expect(() => parsePlan(badPolicy)).toThrow(/Planning arm planning-define-and-plan requires policy "as-emitted"/);
+
+    // parsePlan accepts optional panel_reviewer when distinct from both drafter and reviewer, and refuses collisions.
+    const withPanel = loadPromptEvalsPlan();
+    withPanel.arms[1].planning.panel_reviewer = { provider: "anthropic", model: "claude-haiku-4-5" };
+    expect(parsePlan(withPanel)[1].plan.planning?.panel_reviewer).toEqual({
+      provider: "anthropic", model: "claude-haiku-4-5",
+    });
+    const panelMatchesDrafter = loadPromptEvalsPlan();
+    panelMatchesDrafter.arms[1].planning.panel_reviewer = { provider: "anthropic", model: "claude-sonnet-4-6" };
+    expect(() => parsePlan(panelMatchesDrafter)).toThrow(/distinct models/);
+    const panelMatchesReviewer = loadPromptEvalsPlan();
+    panelMatchesReviewer.arms[1].planning.panel_reviewer = { provider: "anthropic", model: "claude-opus-4-6" };
+    expect(() => parsePlan(panelMatchesReviewer)).toThrow(/distinct models/);
 
     // parseClaudeResult preserves session_id when present, omits key when absent, and refuses empty session_id.
     const fixture = JSON.parse(readFileSync(new URL("./fixtures/claude-cli-result.json", import.meta.url), "utf8"));

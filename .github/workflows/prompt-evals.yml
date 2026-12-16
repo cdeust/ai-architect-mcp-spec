@@ -51,15 +51,23 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.11.1
+          package-manager-cache: false
 
       - name: Install and build
+        env:
+          npm_config_manage_package_manager_versions: "false"
         run: |
-          corepack enable
-          pnpm install --frozen-lockfile
+          set -euo pipefail
+          npm install -g pnpm@10.34.9
+          pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile
+          pnpm rebuild --recursive better-sqlite3
           pnpm build
 
       - name: Offline eval contract (PRD, planning, pass-rate gate, external judge)
         run: |
+          set -euo pipefail
+          pnpm exec vitest run packages/benchmark/src/__tests__/prompt-evals.test.ts
+          pnpm run test:external-judge
           pnpm --filter @prd-gen/benchmark run bench:real --dry-run --plan real-run/plans/prompt-evals.json --out "${RUNNER_TEMP}/prompt-evals-dry"
           node scripts/external-judge/calibrate.mjs --provider gemini
 
@@ -82,11 +90,16 @@ jobs:
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 26.11.1
+          package-manager-cache: false
 
       - name: Install and build
+        env:
+          npm_config_manage_package_manager_versions: "false"
         run: |
-          corepack enable
-          pnpm install --frozen-lockfile
+          set -euo pipefail
+          npm install -g pnpm@10.34.9
+          pnpm install --frozen-lockfile --ignore-scripts --ignore-pnpmfile
+          pnpm rebuild --recursive better-sqlite3
           pnpm build
 
       - name: Install locked Claude CLI
@@ -107,4 +120,4 @@ jobs:
             exit 1
           fi
           export PATH="$(dirname "$PWD/$CLAUDE_BIN"):$PATH"
-          pnpm --filter @prd-gen/benchmark run bench:real --i-accept-real-api-cost --plan real-run/plans/prompt-evals.json --out "${RUNNER_TEMP}/prompt-evals-live"
+          pnpm --filter @prd-gen/benchmark run bench:real --i-accept-model-cost --plan real-run/plans/prompt-evals.json --out "${RUNNER_TEMP}/prompt-evals-live"

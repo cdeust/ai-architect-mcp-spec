@@ -24,10 +24,14 @@ export function planningEvalSchema() {
     step: PlanStepNameSchema,
     drafter: PlanModelSchema,
     reviewer: PlanModelSchema,
+    panel_reviewer: PlanModelSchema.optional(),
     verdict_cap: z.int().positive(),
-  }).refine(({ drafter, reviewer }) => drafter.model !== reviewer.model, {
-    message: "planning drafter and reviewer must use different models",
-  });
+  }).refine(
+    ({ drafter, reviewer, panel_reviewer }) =>
+      drafter.model !== reviewer.model &&
+      (!panel_reviewer || (panel_reviewer.model !== drafter.model && panel_reviewer.model !== reviewer.model)),
+    { message: "planning drafter, reviewer, and panel_reviewer must use distinct models" },
+  );
 }
 export function passCriteriaSchema() {
   return z.strictObject({
