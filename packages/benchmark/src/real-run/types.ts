@@ -142,6 +142,8 @@ export interface RunRecord {
   define_revision_experiment?: DefineRevisionExperiment;
   define_revision_trace?: {
     reviewed_sha256: string;
+    affected_sections: SectionStatus["section_type"][];
+    fully_anchored: boolean;
     reused_prefix: { section: SectionStatus["section_type"]; content_sha256: string }[];
   }[];
 }

@@ -60064,14 +60064,17 @@ import { createHash as createHash7 } from "node:crypto";
 import { createHash as createHash6 } from "node:crypto";
 function repairTargets(state) {
   const round3 = state.define_revision?.rounds.at(-1);
-  if (!round3 || round3.reviewed_sha256 !== semanticReviewDigest(state))
+  if (!round3 || round3.findings.length === 0 || round3.reviewed_sha256 !== semanticReviewDigest(state))
     return void 0;
   if (round3.findings.some(({ resolution, spans: spans2 }) => resolution?.by !== "drafter" || spans2.length === 0)) {
     return void 0;
   }
   const spans = round3.findings.flatMap((finding) => finding.spans);
   const visible = new Map(prdSections(state.sections).map(({ section_type, content }) => [section_type, content]));
-  if (spans.some(({ section, span }) => !containsSpan(visible.get(section) ?? "", span)))
+  if (spans.some(({ section, span }) => {
+    const content = visible.get(section);
+    return content === void 0 || !containsSpan(content, span);
+  }))
     return void 0;
   return new Set(spans.map(({ section }) => section));
 }
@@ -60084,11 +60087,9 @@ function reusableDefinePrefix(state) {
     return [];
   const sections = prdSections(state.sections);
   const types = new Set(sections.map(({ section_type }) => section_type));
-  if (types.size !== sections.length || [...targets].some((section) => !types.has(section)))
+  if (types.size !== sections.length)
     return [];
   const first = sections.findIndex(({ section_type }) => targets.has(section_type));
-  if (first < 1)
-    return [];
   const prefix = sections.slice(0, first);
   if (prefix.some((section) => {
     const { content, section_type, status } = section;

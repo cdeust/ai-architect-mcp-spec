@@ -8,13 +8,16 @@ import type { PipelineState } from "./types/state.js";
 
 function repairTargets(state: PipelineState) {
   const round = state.define_revision?.rounds.at(-1);
-  if (!round || round.reviewed_sha256 !== semanticReviewDigest(state)) return undefined;
+  if (!round || round.findings.length === 0 || round.reviewed_sha256 !== semanticReviewDigest(state)) return undefined;
   if (round.findings.some(({ resolution, spans }) => resolution?.by !== "drafter" || spans.length === 0)) {
     return undefined;
   }
   const spans = round.findings.flatMap((finding) => finding.spans);
   const visible = new Map(prdSections(state.sections).map(({ section_type, content }) => [section_type, content]));
-  if (spans.some(({ section, span }) => !containsSpan(visible.get(section) ?? "", span))) return undefined;
+  if (spans.some(({ section, span }) => {
+    const content = visible.get(section);
+    return content === undefined || !containsSpan(content, span);
+  })) return undefined;
   return new Set(spans.map(({ section }) => section));
 }
 
@@ -30,9 +33,8 @@ export function reusableDefinePrefix(state: PipelineState) {
 
   const sections = prdSections(state.sections);
   const types = new Set(sections.map(({ section_type }) => section_type));
-  if (types.size !== sections.length || [...targets].some((section) => !types.has(section))) return [];
+  if (types.size !== sections.length) return [];
   const first = sections.findIndex(({ section_type }) => targets.has(section_type));
-  if (first < 1) return [];
   const prefix = sections.slice(0, first);
   if (prefix.some((section) => {
     const { content, section_type, status } = section;

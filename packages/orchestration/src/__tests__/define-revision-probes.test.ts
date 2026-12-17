@@ -26,6 +26,7 @@ import {
   claimIdsInJudgePrompt, makeCannedDispatcher, newPipelineState, step,
   type ActionResult, type NextAction, type PipelineState,
 } from "../index.js";
+import { reusableDefinePrefix } from "../define-reuse.js";
 import { containsSpan, revisionViolations } from "../define-revision.js";
 import { DEFINE_FINDING_PREFIX, openFinding, stopRevision, withReviewRound } from "../handlers/define-findings.js";
 import { buildVerificationReportFile } from "../handlers/verification-report.js";
@@ -367,6 +368,84 @@ describe("benchmark-only targeted Define revision", () => {
     expect(targeted.actions.filter((action) =>
       action.kind === "spawn_subagents" && action.batch_id.startsWith("self_check_scope_coverage_"))).toHaveLength(2);
     expect(targeted.action).toMatchObject({ kind: "done", outcome: { status: "passed", reasons: [] } });
+  });
+
+
+  it("only keeps sections with complete exact evidence", () => {
+    const stop = (action: NextAction) => action.kind === "ask_user" && action.question_id.startsWith(DEFINE_FINDING_PREFIX);
+    const original = proceed(script, begin(true), stop).state;
+    const round = original.define_revision!.rounds[0]!;
+    const finding = { ...round.findings[0]!, resolution: { by: "drafter" as const } };
+    const input = {
+      ...original, define_revision: { rounds: [{ ...round, findings: [finding] }] },
+    };
+    const proof = input.sections.slice(0, 3).map(({ section_type, content }) => ({
+      section: section_type,
+      content_sha256: createHash("sha256").update(content!).digest("hex"),
+    }));
+    expect(reusableDefinePrefix(input)).toEqual(proof);
+    const setRound = (change: Partial<typeof round>) => ({
+      ...input, define_revision: { rounds: [{ ...round, findings: [finding], ...change }] },
+    });
+    const setSections = (sections: PipelineState["sections"]) => {
+      const altered = { ...input, sections };
+      return { ...altered, define_revision: { rounds: [{
+        ...round, findings: [finding], reviewed_sha256: semanticReviewDigest(altered),
+      }] } };
+    };
+    const [, ...rest] = input.sections;
+    const first = input.sections[0]!;
+    const overview = { section: first.section_type, span: first.content! };
+    const requirements = { section: input.sections[1]!.section_type, span: input.sections[1]!.content! };
+    const resolve = (spans: typeof finding.spans) => setRound({ findings: [{ ...finding, spans }] });
+    const cases: PipelineState[] = [
+      { ...input, planning_request: undefined },
+      { ...input, define_revision_experiment: undefined },
+      { ...input, define_revision: undefined },
+      { ...input, define_revision: { rounds: [] } },
+      setRound({ findings: [] }),
+      setRound({ reviewed_sha256: "0".repeat(64) }),
+      setRound({ findings: [{ ...finding, resolution: undefined }] }),
+      setRound({ findings: [{ ...finding, resolution: { by: "operator", clarification: 0 } }] }),
+      resolve([]),
+      resolve([{ ...overview, span: "not in the reviewed section" }]),
+      resolve([...finding.spans, { ...overview, span: "not in the reviewed section" }]),
+      resolve([...finding.spans, { ...finding.spans[0]!, span: "absent from the affected section" }]),
+      resolve([{ section: "risks", span: "absent section" }]),
+      setRound({ findings: [finding, { ...finding, spans: [] }] }),
+      resolve([overview, ...finding.spans]),
+      setSections([first, ...input.sections]),
+      setSections([{ ...first, status: "skipped" }, ...rest]),
+      setSections([{ ...first, content: undefined }, ...rest]),
+      setSections([{ ...first, content: "   " }, ...rest]),
+      setRound({ frozen: [{ ...overview, span: "missing frozen text" }] }),
+    ];
+    for (const candidate of cases) expect(reusableDefinePrefix(candidate)).toEqual([]);
+    expect(reusableDefinePrefix(resolve([requirements, ...finding.spans]))).toEqual(proof.slice(0, 1));
+  });
+
+  it("keeps historical rounds distinct and explains the offered repair for each strategy", () => {
+    const stop = (action: NextAction) => action.kind === "ask_user" && action.question_id.startsWith(DEFINE_FINDING_PREFIX);
+    const full = proceed(script, begin(), stop);
+    const targeted = proceed(script, begin(true), stop);
+    expect(full.action).toMatchObject({ description: expect.stringContaining("each section is drafted again") });
+    expect(targeted.action).toMatchObject({ description: expect.stringContaining("the revision may retain a checked prefix") });
+    const round = targeted.state.define_revision!.rounds[0]!;
+    const history = { ...round, reviewed_sha256: "a".repeat(64), findings: [] };
+    const seeded = { ...targeted, state: { ...targeted.state, define_revision: { rounds: [history, round] } } };
+    const revision = proceed(script, seeded, (action) => action.kind === "spawn_subagents" &&
+      action.batch_id === "section_generate_testing");
+    expect(revision.state.define_revision?.rounds[0]).toEqual(history);
+    expect(revision.state.define_revision?.rounds[1]?.reused_prefix).toHaveLength(3);
+    const priorDraft = { ...targeted.state.sections[0]!, revises: targeted.state.sections[0]!.content };
+    expect(revisionViolations({ ...targeted.state, define_revision: undefined }, priorDraft, "changed")).toEqual([]);
+    const unchanged = targeted.state.sections.find(({ section_type }) => section_type === "testing")!;
+    expect(unchanged.revises).toBeUndefined();
+    expect(revisionViolations(targeted.state, unchanged, unchanged.content!)).toEqual([]);
+    // The byte-identical result is rejected only when actually drafting a revision.
+    expect(revisionViolations(targeted.state, { ...unchanged, revises: unchanged.content }, unchanged.content!))
+      .toContainEqual(expect.stringContaining("already"));
+
   });
 
   it("falls back to a full redraft on new operator instructions", () => {
