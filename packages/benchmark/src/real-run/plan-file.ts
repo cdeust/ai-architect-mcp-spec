@@ -35,6 +35,7 @@ function planFileSchema() {
       policy: z.string(),
       mode: z.enum(["sequential", "parallel"]),
       planning: planningSchema.optional(),
+      define_revision_experiment: z.enum(["full-redraft-v1", "reuse-reviewed-prefix-v1"]).optional(),
       pass_criteria: criteriaSchema.optional(),
     })).nonempty(),
   });
@@ -52,7 +53,7 @@ export function parsePlan(value: unknown) {
   const { policies, arms, limits, planning: sharedPlanning, pass_criteria: sharedCriteria, ...shared } = planFileSchema().parse(value);
   const names = new Set<string>();
   if (shared.order === "reversed") arms.reverse();
-  return arms.map(({ name, request_size, mode, policy: key, limits: override, planning, pass_criteria }) => {
+  return arms.map(({ name, request_size, mode, policy: key, limits: override, planning, pass_criteria, define_revision_experiment }) => {
     if (names.has(name.toLowerCase())) throw new Error(`Duplicate arm: ${name}`);
     names.add(name.toLowerCase());
     if (key !== "as-emitted" && !Object.hasOwn(policies, key)) throw new Error(`Unknown policy: ${key}`);
@@ -61,6 +62,7 @@ export function parsePlan(value: unknown) {
     if (resolvedPlanning && key !== "as-emitted") {
       throw new Error(`Planning arm ${name} requires policy "as-emitted"`);
     }
+    if (define_revision_experiment && !resolvedPlanning) throw new Error(`Define revision experiment requires planning: ${name}`);
     const resolvedCriteria = pass_criteria ?? sharedCriteria;
     const plan: ArmPlan = {
       ...shared,
@@ -69,6 +71,7 @@ export function parsePlan(value: unknown) {
       policy,
       limits: { ...limits, ...override },
       ...(resolvedPlanning && { planning: resolvedPlanning }),
+      ...(define_revision_experiment && { define_revision_experiment }),
       ...(resolvedCriteria && { pass_criteria: resolvedCriteria }),
     };
     return { name, plan };

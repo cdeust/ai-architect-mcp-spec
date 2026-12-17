@@ -51,6 +51,8 @@ export interface PlanningEvalSummary {
   readonly plan_review_invoked: boolean;
   readonly plan_review_clear: boolean;
 }
+export type DefineRevisionExperiment = "full-redraft-v1" | "reuse-reviewed-prefix-v1";
+
 export interface RunPlan {
   limits: Limits;
   call_timeout_ms: number;
@@ -61,6 +63,7 @@ export interface RunPlan {
   mode: "sequential" | "parallel";
   answers: Record<string, Pick<UserAnswer, "selected" | "freeform">>;
   planning?: PlanningEvalConfig;
+  define_revision_experiment?: DefineRevisionExperiment;
   pass_criteria?: PassCriteria;
 }
 export interface Usage {
@@ -136,4 +139,9 @@ export interface RunRecord {
     distribution: NonNullable<DoneAction["verification"]>["distribution"] | null;
   };
   planning_eval?: PlanningEvalSummary;
+  define_revision_experiment?: DefineRevisionExperiment;
+  define_revision_trace?: {
+    reviewed_sha256: string;
+    reused_prefix: { section: SectionStatus["section_type"]; content_sha256: string }[];
+  }[];
 }

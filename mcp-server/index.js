@@ -53958,9 +53958,12 @@ var ReviewFindingSchema = external_exports.strictObject({
 var ReviewRoundSchema = external_exports.strictObject({
   reviewed_sha256: Digest2,
   findings: external_exports.array(ReviewFindingSchema).min(1),
-  frozen: external_exports.array(SourceSpanSchema)
+  frozen: external_exports.array(SourceSpanSchema),
+  reused_prefix: external_exports.array(external_exports.strictObject({ section: SectionTypeSchema, content_sha256: Digest2 })).optional()
 });
 var DefineRevisionStateFields = {
+  /** Explicit internal benchmark arm; the normal planning entry point never sets this. */
+  define_revision_experiment: external_exports.literal("reuse-reviewed-prefix-v1").optional(),
   define_revision: external_exports.strictObject({
     /** One round per refused review, in order. A round whose findings are all settled was drafted again. */
     rounds: external_exports.array(ReviewRoundSchema),
@@ -57010,7 +57013,7 @@ function draftRevision(state, section) {
     refused: sectionSpans(rounds.flatMap(({ findings }) => findings.flatMap(({ spans }) => spans)), section.section_type)
   };
 }
-function revisionViolations(state, section, draft) {
+function revisionSectionViolations(state, section, draft) {
   const rounds = state.define_revision?.rounds;
   const round3 = rounds?.at(-1);
   if (section.revises === void 0 || round3 === void 0)
@@ -57033,6 +57036,13 @@ function revisionViolations(state, section, draft) {
       }
     }
   }
+  return violations;
+}
+function revisionViolations(state, section, draft) {
+  const rounds = state.define_revision?.rounds;
+  if (section.revises === void 0 || !rounds?.length)
+    return [];
+  const violations = revisionSectionViolations(state, section, draft);
   if (state.sections.every((s) => s.section_type === section.section_type || s.status === "passed" || s.status === "failed")) {
     const candidate = {
       ...state,
@@ -60048,7 +60058,48 @@ function defineRefusalReasons(state, { error: error62 }) {
 }
 
 // packages/orchestration/dist/handlers/define-findings.js
+import { createHash as createHash7 } from "node:crypto";
+
+// packages/orchestration/dist/define-reuse.js
 import { createHash as createHash6 } from "node:crypto";
+function repairTargets(state) {
+  const round3 = state.define_revision?.rounds.at(-1);
+  if (!round3 || round3.reviewed_sha256 !== semanticReviewDigest(state))
+    return void 0;
+  if (round3.findings.some(({ resolution, spans: spans2 }) => resolution?.by !== "drafter" || spans2.length === 0)) {
+    return void 0;
+  }
+  const spans = round3.findings.flatMap((finding) => finding.spans);
+  const visible = new Map(prdSections(state.sections).map(({ section_type, content }) => [section_type, content]));
+  if (spans.some(({ section, span }) => !containsSpan(visible.get(section) ?? "", span)))
+    return void 0;
+  return new Set(spans.map(({ section }) => section));
+}
+function reusableDefinePrefix(state) {
+  const planning = state.planning_request;
+  if (!planning || !state.define_revision_experiment)
+    return [];
+  const targets = repairTargets(state);
+  if (!targets)
+    return [];
+  const sections = prdSections(state.sections);
+  const types = new Set(sections.map(({ section_type }) => section_type));
+  if (types.size !== sections.length || [...targets].some((section) => !types.has(section)))
+    return [];
+  const first = sections.findIndex(({ section_type }) => targets.has(section_type));
+  if (first < 1)
+    return [];
+  const prefix = sections.slice(0, first);
+  if (prefix.some((section) => {
+    const { content, section_type, status } = section;
+    return status !== "passed" || !content?.trim() || !latestReceipt(state, SECTION_GENERATE_INV_PREFIX + section_type, planning.drafter) || revisionSectionViolations(state, { ...section, revises: content }, content).length > 0;
+  }))
+    return [];
+  return prefix.map(({ section_type, content }) => ({
+    section: section_type,
+    content_sha256: createHash6("sha256").update(content).digest("hex")
+  }));
+}
 
 // packages/orchestration/dist/handlers/verification-report.js
 var VERIFICATION_REPORT_FILENAME = "10-verification-report.md";
@@ -60321,7 +60372,7 @@ function openFinding(state) {
 }
 function findingQuestionId(run_id, reviewed_sha256, finding) {
   const { subject, text: text3, verdicts, claims } = finding;
-  return DEFINE_FINDING_PREFIX + createHash6("sha256").update(JSON.stringify({ run_id, reviewed_sha256, finding: { subject, text: text3, verdicts, claims } })).digest("hex");
+  return DEFINE_FINDING_PREFIX + createHash7("sha256").update(JSON.stringify({ run_id, reviewed_sha256, finding: { subject, text: text3, verdicts, claims } })).digest("hex");
 }
 function findingText({ subject, text: text3, verdicts }) {
   return [`${subject}: ${text3}`, ...verdicts.map(({ reviewer, verdict, reason }) => `${verdict} (${reviewer}): ${reason}`)].join("\n");
@@ -60338,7 +60389,7 @@ function findingQuestion(state, { round: round3, index: index2 }) {
       "",
       findingText(finding),
       "",
-      `Answer in your own words with a decision, or with a fact the draft cannot see, in at most ${CLARIFICATION_TURN_CHARS} characters: it is recorded as your answer to this finding. Or choose "${REPAIR_FROM_REVIEW}" or "${STOP_REVISION}". When every finding has its answer, each section is drafted again, the claims the review accepted are kept as they are, and the whole Define is judged again. No answer passes a Define.`
+      `Answer in your own words with a decision, or with a fact the draft cannot see, in at most ${CLARIFICATION_TURN_CHARS} characters: it is recorded as your answer to this finding. Or choose "${REPAIR_FROM_REVIEW}" or "${STOP_REVISION}". When every finding has its answer, ` + (state.define_revision_experiment ? "the revision may retain a checked prefix, " : "each section is drafted again, ") + "the claims the review accepted are kept as they are, and the whole Define is judged again. No answer passes a Define."
     ].join("\n"),
     options: [...FINDING_OPTIONS],
     multi_select: false
@@ -60356,9 +60407,14 @@ function operatorWords(answer) {
   return { text: text3 };
 }
 function openRevision(state) {
+  const reused = reusableDefinePrefix(state);
+  const define_revision = state.define_revision;
+  const rounds = reused.length ? define_revision.rounds.map((round3, index2) => index2 === define_revision.rounds.length - 1 ? { ...round3, reused_prefix: reused } : round3) : define_revision.rounds;
+  const keep = new Set(reused.map(({ section }) => section));
   return {
     ...state,
-    sections: state.sections.map((section) => ({
+    define_revision: { ...define_revision, rounds },
+    sections: state.sections.map((section) => keep.has(section.section_type) ? section : {
       ...section,
       status: "pending",
       attempt: 0,
@@ -60366,7 +60422,7 @@ function openRevision(state) {
       last_violations: [],
       attempt_log: [],
       revises: section.content
-    })),
+    }),
     post_specs: null,
     current_step: "section_generation"
   };
@@ -61174,7 +61230,7 @@ function makeCannedDispatcher(opts = {}) {
 }
 
 // packages/orchestration/dist/implementation-review.js
-import { createHash as createHash7 } from "node:crypto";
+import { createHash as createHash8 } from "node:crypto";
 var sha256 = () => external_exports.string().regex(/^[0-9a-f]{64}$/);
 var commit = () => external_exports.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
 var ReviewIdSchema = external_exports.string().regex(/^[a-z0-9][a-z0-9-]{0,62}$/);
@@ -61224,7 +61280,7 @@ function authoritySchema() {
   });
 }
 function reviewDigest(text3) {
-  return createHash7("sha256").update(text3).digest("hex");
+  return createHash8("sha256").update(text3).digest("hex");
 }
 function stepRecordMatchesAuthority(record2, baseRevision, manifest, acceptanceIds2) {
   if (record2.step !== manifest.step || record2.tree.commit !== baseRevision)
@@ -105484,7 +105540,7 @@ function withRetryPolicy(state) {
 }
 
 // packages/mcp-server/dist/page-action-response.js
-import { createHash as createHash8 } from "node:crypto";
+import { createHash as createHash9 } from "node:crypto";
 function wireChars(value) {
   return JSON.stringify(value, null, 2).length;
 }
@@ -105508,7 +105564,7 @@ function selfMeasuredChars2(zeroChars) {
   }
 }
 function actionSha256(action) {
-  return createHash8("sha256").update(JSON.stringify(action) ?? "null").digest("hex");
+  return createHash9("sha256").update(JSON.stringify(action) ?? "null").digest("hex");
 }
 function pageOf2(runId, action, { offset, count: count2, total }, budgetChars, digest) {
   const end = offset + count2;
@@ -106619,7 +106675,7 @@ function boundGroundingResponse(state) {
 }
 
 // packages/mcp-server/dist/plan-review-page.js
-import { createHash as createHash9 } from "node:crypto";
+import { createHash as createHash10 } from "node:crypto";
 function planReviewEntries(state) {
   const context = state.plan_revision_context;
   const parent = context ? [
@@ -106665,7 +106721,7 @@ function pagePlanReview(state, offset, budgetChars = MAX_RESPONSE_CHARS) {
   const planning = state.planning;
   const all = planReviewEntries(state);
   const total = all.length;
-  const record_sha256 = createHash9("sha256").update(JSON.stringify({ planning: diagnosis(planning), entries: all })).digest("hex");
+  const record_sha256 = createHash10("sha256").update(JSON.stringify({ planning: diagnosis(planning), entries: all })).digest("hex");
   if (offset > 0 && offset >= total) {
     return { error: `entry_offset ${offset} out of range: the Plan review has ${total} entries` };
   }

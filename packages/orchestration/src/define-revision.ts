@@ -87,13 +87,11 @@ export function draftRevision(state: PipelineState, section: SectionStatus) {
  *   - a span refused in ANY earlier round reappears verbatim;
  *   - an acceptance criterion in `acceptance_criteria` drops its trailing
  *     requirement reference (e.g. `(FR-001)` or `(NFR-001)`);
- *   - when every other section is settled, the resulting document reproduces
- *     the reviewed digest of an earlier refused round.
  *
  * One violation per broken rule, fed to the retry like a validation
  * violation; none for a section that is not under revision.
  */
-export function revisionViolations(state: PipelineState, section: SectionStatus, draft: string): string[] {
+export function revisionSectionViolations(state: PipelineState, section: SectionStatus, draft: string): string[] {
   const rounds = state.define_revision?.rounds;
   const round = rounds?.at(-1);
   if (section.revises === undefined || round === undefined) return [];
@@ -117,6 +115,14 @@ export function revisionViolations(state: PipelineState, section: SectionStatus,
       }
     }
   }
+  return violations;
+}
+
+/** Draft checks plus the no-repeat check when the whole revision is assembled. */
+export function revisionViolations(state: PipelineState, section: SectionStatus, draft: string): string[] {
+  const rounds = state.define_revision?.rounds;
+  if (section.revises === undefined || !rounds?.length) return [];
+  const violations = revisionSectionViolations(state, section, draft);
   if (state.sections.every((s) =>
     s.section_type === section.section_type || s.status === "passed" || s.status === "failed")) {
     const candidate: PipelineState = {
@@ -125,7 +131,7 @@ export function revisionViolations(state: PipelineState, section: SectionStatus,
         s.section_type === section.section_type ? { ...s, status: "passed" as const, content: draft } : s),
     };
     const digest = semanticReviewDigest(candidate);
-    if (rounds!.some((r) => r.reviewed_sha256 === digest)) {
+    if (rounds.some((r) => r.reviewed_sha256 === digest)) {
       violations.push("[define_revision] this draft reproduces a document already refused by an earlier review; it must differ");
     }
   }

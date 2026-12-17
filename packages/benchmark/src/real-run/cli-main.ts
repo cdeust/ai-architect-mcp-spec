@@ -172,7 +172,7 @@ async function execute(out: string, dry: boolean, arms: Arm[], ctx: Context) {
   const kept: string[] = [];
   const evaluations: { name: string; evaluation: ArmEvaluation }[] = [];
   const minPassRate = arms[0].plan.min_pass_rate;
-  const planningRecords: PlanningArmRecord[] = [];
+  const planningRecords = new Map<string, PlanningArmRecord[]>();
   let remaining = reportedDollars(planCap);
   let status = 0;
   let baseline: Totals | undefined;
@@ -187,7 +187,7 @@ async function execute(out: string, dry: boolean, arms: Arm[], ctx: Context) {
       if (arm.plan.pass_criteria) {
         recordEvaluation(arm.name, { passed: false, failures: [message] }, evaluations, warnings);
       }
-      if (arm.plan.planning) planningRecords.push({ record: null });
+      if (arm.plan.planning) collectPlanningArm(planningRecords, arm.plan.define_revision_experiment, { record: null });
       status = 1;
       continue;
     }
@@ -207,7 +207,7 @@ async function execute(out: string, dry: boolean, arms: Arm[], ctx: Context) {
     if (arm.plan.pass_criteria) {
       recordEvaluation(arm.name, evaluateArm(record, arm.plan.pass_criteria), evaluations, warnings);
     }
-    if (arm.plan.planning) planningRecords.push({ record, criteria: arm.plan.pass_criteria });
+    if (arm.plan.planning) collectPlanningArm(planningRecords, arm.plan.define_revision_experiment, { record, criteria: arm.plan.pass_criteria });
     if (record.totals.errors || record.terminal.kind !== "done") status = 1;
     if (remaining.isNegative()) {
       const reportedSpend = reportedDollars(planCap).minus(remaining);
@@ -225,13 +225,20 @@ async function execute(out: string, dry: boolean, arms: Arm[], ctx: Context) {
     ctx.io.stdout(verdict);
     if (!suite.gate_passed) status = 1;
   }
-  if (!dry && planningRecords.length > 0) summary.push("", ...acceptedPlanCost(planningRecords));
+  if (!dry) for (const [label, records] of planningRecords) summary.push("", ...acceptedPlanCost(records, label));
   for (const warning of warnings) summary.push("", warning);
   if (kept.length) summary.push("", "Kept workspaces", "", ...kept.map(path => `- ${path}`));
   if (skipped.length) summary.push("", ...skipped);
   summary.push("", `Arm execution order: ${armOrder.join(" → ")}`);
   await ctx.io.writeFile(join(out, "summary.md"), summary.join("\n") + "\n", { flag: "wx" });
   return status;
+}
+
+function collectPlanningArm(records: Map<string, PlanningArmRecord[]>, experiment: string | undefined, row: PlanningArmRecord) {
+  const key = experiment ?? "pooled planning arms";
+  const arms = records.get(key);
+  if (arms) arms.push(row);
+  else records.set(key, [row]);
 }
 
 export async function runCli(argv: string[], env: NodeJS.ProcessEnv, io: CliIO): Promise<number> {

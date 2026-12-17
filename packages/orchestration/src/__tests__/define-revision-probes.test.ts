@@ -112,15 +112,15 @@ function respond(script: ProbeScript, action: NextAction): ActionResult | undefi
   };
 }
 
-function begin() {
+function begin(targeted = false) {
   return step({
-    state: newPipelineState({
+    state: { ...newPipelineState({
       run_id: "run_probe_cycle",
       feature_description: "Add OAuth login to the web app",
       skip_preflight: true,
       request_size: "tiny",
       planning_request,
-    }),
+    }), ...(targeted ? { define_revision_experiment: "reuse-reviewed-prefix-v1" as const } : {}) },
   });
 }
 
@@ -338,6 +338,52 @@ describe("Probe 3 (label): end-to-end planning run repairs a refused test functi
     expect(draftsOfTesting).toBe(1);
     expect(testing.last_violations).toEqual([]);
     expect(end.action).toMatchObject({ kind: "done", outcome: { status: "passed", reasons: [] } });
+  });
+});
+
+describe("benchmark-only targeted Define revision", () => {
+  const testing = "Replay AC-001, AC-002 and AC-003 against the same commit.\n\n```python\ndef test_keeps_receipt():\n    assert kept\n\ndef test_reports_stop():\n    assert reported\n```";
+  const repaired = testing.replace("assert kept", "assert kept == expected_receipt");
+  const script: ProbeScript = {
+    first: { ...FIRST, testing },
+    judge: (claim, prompt) => claim.startsWith("TEST-001") && !prompt.includes("expected_receipt")
+      ? { verdict: "FAIL", rationale: "Compare the recorded receipt." } : undefined,
+    draft: (section, prompt) => section === "testing" && prompt.includes("<revision>") ? repaired : undefined,
+    operator: () => ({ selected: ["Repair from the review"] }),
+  };
+  const draftIds = (out: ReturnType<typeof proceed>) => out.actions.flatMap((action) =>
+    action.kind === "spawn_subagents" && action.batch_id.startsWith("section_generate_") ? [action.batch_id] : []);
+  it("reuses exact reviewed bytes, redrafts the affected suffix, and reviews the assembled result", () => {
+    const full = proceed(script, begin());
+    const targeted = proceed(script, begin(true));
+    expect(draftIds(full)).toHaveLength(8);
+    expect(draftIds(targeted)).toEqual([
+      "section_generate_overview", "section_generate_requirements", "section_generate_acceptance_criteria",
+      "section_generate_testing", "section_generate_testing",
+    ]);
+    expect(targeted.state.sections.map(({ content }) => content)).toEqual(full.state.sections.map(({ content }) => content));
+    expect(targeted.state.define_revision?.rounds[0]?.reused_prefix?.map(({ section }) => section))
+      .toEqual(["overview", "requirements", "acceptance_criteria"]);
+    expect(targeted.actions.filter((action) =>
+      action.kind === "spawn_subagents" && action.batch_id.startsWith("self_check_scope_coverage_"))).toHaveLength(2);
+    expect(targeted.action).toMatchObject({ kind: "done", outcome: { status: "passed", reasons: [] } });
+  });
+
+  it("falls back to a full redraft on new operator instructions", () => {
+    const targeted = proceed({ ...script, operator: () => ({ freeform: "Compare the saved receipt." }) }, begin(true));
+    expect(draftIds(targeted)).toHaveLength(8);
+    expect(targeted.state.define_revision?.rounds[0]?.reused_prefix).toBeUndefined();
+  });
+
+  it("redrafts the dependent suffix when the finding is in Acceptance Criteria", () => {
+    const targeted = proceed({
+      ...script,
+      judge: (claim) => claim === "AC-002" ? { verdict: "FAIL", rationale: "Describe the expected stop." } : undefined,
+    }, begin(true), (action) => action.kind === "spawn_subagents" &&
+      action.batch_id === "section_generate_acceptance_criteria" && action.invocations[0]!.prompt.includes("<revision>"));
+    expect(targeted.action).toMatchObject({ kind: "spawn_subagents", batch_id: "section_generate_acceptance_criteria" });
+    expect(targeted.state.define_revision?.rounds[0]?.reused_prefix?.map(({ section }) => section))
+      .toEqual(["overview", "requirements"]);
   });
 });
 
