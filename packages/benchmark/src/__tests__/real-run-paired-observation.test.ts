@@ -15,7 +15,7 @@ function arm(id: string, trace: Trace = []): ObservedPairArm {
       benchmark_run_id: id,
       define_revision_trace: trace,
       planning_eval: { define_review_invoked: true, define_review_clear: true },
-      rows: [{ purpose: "draft", agent_type: "drafter", attribution_v1: { benchmark_run_id: id, attempt: 1 }, usage: { cost_usd: 0, model_reported: "sonnet" } }],
+      rows: [{ batch_id: "section_generate_test", purpose: "draft", agent_type: "drafter", error: null, attribution_v1: { benchmark_run_id: id, attempt: 1 }, usage: { cost_usd: 0, model_reported: "sonnet" } }],
     } as RunRecord,
   };
 }
@@ -114,6 +114,83 @@ describe("observed matched Define pair", () => {
     right.record.rows.pop();
     expect(assessDefinePair("clean-first-pass", [left, right])).toContain("models differ");
   });
+
+  function oneSidedPlan() {
+    const trace = [round("testing")];
+    const accepted = arm("accepted", trace);
+    const refused = arm("refused", trace);
+    const defineRow = accepted.record.rows[0];
+    accepted.record.rows.push({
+      ...defineRow, batch_id: "spec_plan_draft_test",
+      attribution_v1: { ...defineRow.attribution_v1!, attempt: 2 },
+      usage: { ...defineRow.usage!, model_reported: "opus" },
+    });
+    accepted.record.planning_eval = { ...accepted.record.planning_eval!,
+      plan_draft_invoked: true, plan_review_invoked: false,
+    };
+    refused.record.planning_eval = { ...refused.record.planning_eval!,
+      define_review_clear: false, plan_draft_invoked: false, plan_review_invoked: false,
+    };
+    refused.record.quality = { outcome: { status: "needs_attention", reasons: ["Define review refused"] },
+      hard_output_score: null, distribution: null };
+    return { accepted, refused };
+  }
+
+  it("keeps a completed one-sided Define refusal in the matched revision cohort", () => {
+    const { accepted, refused } = oneSidedPlan();
+    expect(assessDefinePair("local-revision", [accepted, refused])).toBeNull();
+    expect(assessDefinePair("local-revision", [refused, accepted])).toBeNull();
+    expect(assessDefinePair("clean-first-pass", [accepted, refused])).toContain("without a revision");
+    expect(assessDefinePair("cross-section-revision", [accepted, refused])).toContain("declared case");
+    const plan = accepted.record.rows[1];
+    accepted.record.rows.push({
+      ...plan, batch_id: "spec_plan_review_test", purpose: "judge", agent_type: "reviewer",
+      attribution_v1: { ...plan.attribution_v1!, attempt: 3 },
+    });
+    expect(assessDefinePair("local-revision", [accepted, refused])).toBeNull();
+  });
+
+  it.each(["no-outcome", "passed", "missing-refusal-eval", "missing-plan-eval", "define-clear", "reported-plan",
+    "reported-review", "invocation-error", "model-swap", "plan-model-missing", "not-admitted", "draft-not-invoked",
+    "define-extra-role", "both-entered", "unrecognised-plan-batch"])(
+    "does not waive missing or different models for an unproven refusal (%s)", defect => {
+      const { accepted, refused } = oneSidedPlan();
+      const evaluated = refused.record.planning_eval!;
+      if (defect === "no-outcome") refused.record.quality.outcome = null;
+      if (defect === "passed") refused.record.quality.outcome = { status: "passed", reasons: [] };
+      if (defect === "missing-refusal-eval") delete refused.record.planning_eval;
+      if (defect === "missing-plan-eval") delete accepted.record.planning_eval;
+      if (defect === "define-clear") refused.record.planning_eval = { ...evaluated, define_review_clear: true };
+      if (defect === "reported-plan") refused.record.planning_eval = { ...evaluated, plan_draft_invoked: true };
+      if (defect === "reported-review") refused.record.planning_eval = { ...evaluated, plan_review_invoked: true };
+      if (defect === "invocation-error") {
+        const row = refused.record.rows[0];
+        refused.record.rows.push({
+          ...row, error: "runner unavailable",
+          attribution_v1: { ...row.attribution_v1!, attempt: 2 },
+        });
+      }
+      if (defect === "model-swap") refused.record.rows[0].usage!.model_reported = "different";
+      if (defect === "plan-model-missing") accepted.record.rows[1].usage!.model_reported = "";
+      if (defect === "not-admitted") accepted.record.planning_eval = {
+        ...accepted.record.planning_eval!, define_review_clear: false,
+      };
+      if (defect === "draft-not-invoked") accepted.record.planning_eval = {
+        ...accepted.record.planning_eval!, plan_draft_invoked: false,
+      };
+      if (defect === "unrecognised-plan-batch") accepted.record.rows[1].batch_id = "unrelated_batch";
+      if (defect === "define-extra-role" || defect === "both-entered") {
+        const row = refused.record.rows[0];
+        refused.record.rows.push({
+          ...row, batch_id: defect === "both-entered" ? "spec_plan_review_test" : "another_define_role",
+          purpose: "judge", agent_type: "reviewer",
+          attribution_v1: { ...row.attribution_v1!, attempt: 2 },
+        });
+      }
+      expect(assessDefinePair("local-revision", [accepted, refused])).toContain("models differ");
+      expect(assessDefinePair("local-revision", [refused, accepted])).toContain("models differ");
+    },
+  );
 
   it("does not mistake an empty trace for a clean first pass without a clear review", () => {
     const left = arm("left");

@@ -173,9 +173,13 @@ as next: `docs/diagrams/spec-slice.json` refuses a next item whose id this file 
   `order` across repetitions. The declared case is a hypothesis, not a measured
   outcome. Live output refuses a comparison for skipped or budget-clipped arms,
   missing exact attribution or costs, or a mismatch in the first refusal's affected
-  sections. A clean first pass requires both Define reviews to clear without a
-  revision. Review the call records and independent quality/defect observations
-  before pooling; dry runs only validate the configuration.
+  sections. Reported models must match by role within Define and within Plan
+  when both arms enter Plan. In a revision case, a completed, metered Define
+  refusal without invocation errors stays in the pair even when only the other
+  arm reached Plan; that is an acceptance outcome, not a model mismatch. A
+  clean first pass still requires both Define reviews to clear without a revision.
+  Review the call records and independent quality/defect observations before
+  pooling; dry runs only validate the configuration.
 
 **Done means:** each item is built or played, and its row in `docs/diagrams/spec-slice.json`
 turns ready with its evidence, or is removed with the reason recorded here.
