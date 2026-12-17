@@ -20,7 +20,7 @@ export function assessDefinePair(cohort: DefinePairCase, arms: readonly Observed
   }
   const firstModels = observedRoleModels(first);
   const secondModels = observedRoleModels(second);
-  if (!firstModels || !secondModels || !isDeepStrictEqual(firstModels, secondModels)) {
+  if (!firstModels || !isDeepStrictEqual(firstModels, secondModels)) {
     return "reported models differ by role or are missing";
   }
   const left = first.define_revision_trace;
@@ -48,9 +48,10 @@ export function assessDefinePair(cohort: DefinePairCase, arms: readonly Observed
 
 function hasUsageEvidence(record: RunRecord): boolean {
   const id = record.benchmark_run_id;
-  return Boolean(id) && record.rows.length > 0 && record.rows.every((row, i) =>
+  if (!id) return false;
+  return record.rows.length > 0 && record.rows.every((row, i) =>
     row.attribution_v1?.benchmark_run_id === id &&
-    row.attribution_v1?.attempt === i + 1 &&
+    row.attribution_v1.attempt === i + 1 &&
     row.usage?.cost_usd != null);
 }
 
@@ -59,9 +60,10 @@ function hasUsageEvidence(record: RunRecord): boolean {
 function observedRoleModels(record: RunRecord): Map<string, Set<string>> | null {
   const groups = new Map<string, Set<string>>();
   for (const row of record.rows) {
-    const models = row.usage?.model_reported.split(", ").filter(Boolean);
-    if (!models?.length) return null;
-    const role = row.purpose + "/" + row.agent_type;
+    // The caller first validates metered usage on every row.
+    const models = row.usage!.model_reported.split(", ").filter(Boolean);
+    if (!models.length) return null;
+    const role = JSON.stringify([row.purpose, row.agent_type]);
     const reported = groups.get(role) ?? new Set<string>();
     for (const model of models) reported.add(model);
     groups.set(role, reported);

@@ -206,7 +206,7 @@ it.each([
 
   expect((await host.run(mode, "--plan", "eval", "--out", "out")).status).toBe(status);
   const summary = String(write.mock.calls.find(([p]) => p === join("out", "summary.md"))?.[1]);
-  expect(summary).toContain("## Define revision pair: " + cohort);
+  expect(summary).toContain("\n\n## Define revision pair: " + cohort + "\n\n" + message);
   expect(summary).toContain(message);
   if (mode === "--dry-run") {
     expect(invoker).not.toHaveBeenCalled();

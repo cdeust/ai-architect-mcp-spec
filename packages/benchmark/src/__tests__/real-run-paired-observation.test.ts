@@ -31,12 +31,13 @@ describe("observed matched Define pair", () => {
     expect(assessDefinePair("clean-first-pass", [clean, { ...right, fullBudget: false }])).toContain("configured");
   });
 
-  it.each(["wrong-run", "duplicate-run", "missing-run", "wrong-ordinal", "unmetered", "empty"])(
+  it.each(["wrong-run", "duplicate-run", "missing-run", "empty-run", "wrong-ordinal", "unmetered", "empty"])(
     "will not compare absent or inconsistent per-attempt data (%s)", defect => {
       const clean = arm("left");
       const right = arm(defect === "duplicate-run" ? "left" : "right");
       const rec = right.record!;
       if (defect === "missing-run") delete rec.benchmark_run_id;
+      if (defect === "empty-run") rec.benchmark_run_id = rec.rows[0].attribution_v1!.benchmark_run_id = "";
       if (defect === "wrong-run") rec.rows[0].attribution_v1!.benchmark_run_id = "other";
       if (defect === "wrong-ordinal") rec.rows[0].attribution_v1!.attempt = 2;
       if (defect === "unmetered") rec.rows[0].usage!.cost_usd = null;
@@ -87,6 +88,30 @@ describe("observed matched Define pair", () => {
     expect(assessDefinePair("clean-first-pass", [left, right])).toContain("models differ");
     left.record!.rows[0].usage!.model_reported = "sonnet";
     row.usage!.model_reported = "";
+    expect(assessDefinePair("clean-first-pass", [left, right])).toContain("models differ");
+  });
+
+  it("rejects equally missing model evidence rather than accepting two null witnesses", () => {
+    const left = arm("left");
+    const right = arm("right");
+    for (const { record } of [left, right]) record.rows[0].usage!.model_reported = "";
+    expect(assessDefinePair("clean-first-pass", [left, right])).toContain("models differ");
+  });
+
+  it("compares all reported models as a set per role", () => {
+    const left = arm("left");
+    const right = arm("right");
+    left.record.rows[0].usage!.model_reported = "sonnet, opus";
+    right.record.rows[0].usage!.model_reported = "opus, sonnet, ";
+    expect(assessDefinePair("clean-first-pass", [left, right])).toBeNull();
+    right.record.rows[0].usage!.model_reported = "opus";
+    right.record.rows.push({
+      ...right.record.rows[0],
+      attribution_v1: { ...right.record.rows[0].attribution_v1!, attempt: 2 },
+      usage: { ...right.record.rows[0].usage!, model_reported: "sonnet" },
+    });
+    expect(assessDefinePair("clean-first-pass", [left, right])).toBeNull();
+    right.record.rows.pop();
     expect(assessDefinePair("clean-first-pass", [left, right])).toContain("models differ");
   });
 
