@@ -45,6 +45,7 @@ function planFileSchema() {
 }
 
 type ParsedPlan = z.infer<ReturnType<typeof planFileSchema>>;
+export type DefinePairCase = NonNullable<ParsedPlan["define_pair_case"]>;
 type ArmPlan = RunPlan & Pick<ParsedPlan, "plan_max_cost_usd" | "order" | "min_pass_rate" | "define_pair_case">;
 
 export async function loadArms(file: string): Promise<{ name: string; plan: ArmPlan }[]> {

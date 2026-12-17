@@ -1,0 +1,82 @@
+import { describe, expect, it } from "vitest";
+import { assessDefinePair, type ObservedPairArm } from "../real-run/paired-observation.js";
+import type { RunRecord } from "../real-run/types.js";
+
+type Trace = NonNullable<RunRecord["define_revision_trace"]>;
+type Sections = Trace[number]["affected_sections"];
+const round = (...affected_sections: Sections): Trace[number] => ({
+  reviewed_sha256: "1".repeat(64), affected_sections, fully_anchored: true, reused_prefix: [],
+});
+
+function arm(id: string, trace: Trace = []): ObservedPairArm {
+  return {
+    fullBudget: true,
+    record: {
+      benchmark_run_id: id,
+      define_revision_trace: trace,
+      planning_eval: { define_review_invoked: true, define_review_clear: true },
+      rows: [{ attribution_v1: { benchmark_run_id: id, attempt: 1 }, usage: { cost_usd: 0 } }],
+    } as RunRecord,
+  };
+}
+
+describe("observed matched Define pair", () => {
+  it("requires both arms and their original configured budgets", () => {
+    const clean = arm("left");
+    const right = arm("right");
+    expect(assessDefinePair("clean-first-pass", [clean])).toContain("not attempted");
+    expect(assessDefinePair("clean-first-pass", [{ ...clean, record: null }, right])).toContain("not attempted");
+    expect(assessDefinePair("clean-first-pass", [clean, { ...right, record: null }])).toContain("not attempted");
+    expect(assessDefinePair("clean-first-pass", [{ ...clean, fullBudget: false }, right])).toContain("configured");
+    expect(assessDefinePair("clean-first-pass", [clean, { ...right, fullBudget: false }])).toContain("configured");
+  });
+
+  it.each(["wrong-run", "duplicate-run", "missing-run", "wrong-ordinal", "unmetered", "empty"])(
+    "will not compare absent or inconsistent per-attempt data (%s)", defect => {
+      const clean = arm("left");
+      const right = arm(defect === "duplicate-run" ? "left" : "right");
+      const rec = right.record!;
+      if (defect === "missing-run") delete rec.benchmark_run_id;
+      if (defect === "wrong-run") rec.rows[0].attribution_v1!.benchmark_run_id = "other";
+      if (defect === "wrong-ordinal") rec.rows[0].attribution_v1!.attempt = 2;
+      if (defect === "unmetered") rec.rows[0].usage!.cost_usd = null;
+      if (defect === "empty") rec.rows = [];
+      expect(assessDefinePair("clean-first-pass", [clean, right])).toContain("per-attempt");
+    },
+  );
+
+  it("does not mistake an empty trace for a clean first pass without a clear review", () => {
+    const left = arm("left");
+    const right = arm("right");
+    expect(assessDefinePair("clean-first-pass", [left, right])).toBeNull();
+    expect(assessDefinePair("clean-first-pass", [arm("left", [round("testing")]), right])).toContain("without a revision");
+    expect(assessDefinePair("clean-first-pass", [left, arm("right", [round("testing")])])).toContain("without a revision");
+    for (const record of [left.record!, right.record!]) {
+      const saved = record.planning_eval!;
+      record.planning_eval = { ...saved, define_review_clear: false };
+      expect(assessDefinePair("clean-first-pass", [left, right])).toContain("without a revision");
+      record.planning_eval = { ...saved, define_review_invoked: false };
+      expect(assessDefinePair("clean-first-pass", [left, right])).toContain("evidence is missing");
+      record.planning_eval = saved;
+      delete record.define_revision_trace;
+      expect(assessDefinePair("clean-first-pass", [left, right])).toContain("evidence is missing");
+      record.define_revision_trace = [];
+    }
+  });
+
+  it("matches the first fully anchored affected sections; later retries are not discarded", () => {
+    const local = [round("testing")];
+    const cross = [round("requirements", "testing")];
+    expect(assessDefinePair("local-revision", [arm("left", local), arm("right", local)])).toBeNull();
+    expect(assessDefinePair("cross-section-revision", [arm("left", cross), arm("right", [...cross, ...local])])).toBeNull();
+    expect(assessDefinePair("local-revision", [arm("left", cross), arm("right", cross)])).toContain("declared case");
+    expect(assessDefinePair("cross-section-revision", [arm("left", local), arm("right", local)])).toContain("declared case");
+    expect(assessDefinePair("cross-section-revision", [arm("left", [round()]), arm("right", [round()])])).toContain("declared case");
+    expect(assessDefinePair("local-revision", [arm("left", local), arm("right", [round("requirements")])])).toContain("different sections");
+    const unanchored = [{ ...round("testing"), fully_anchored: false }];
+    expect(assessDefinePair("local-revision", [arm("left", local), arm("right", unanchored)])).toContain("identify affected sections");
+    expect(assessDefinePair("local-revision", [arm("left", unanchored), arm("right", local)])).toContain("identify affected sections");
+    expect(assessDefinePair("local-revision", [arm("left"), arm("right", local)])).toContain("identify affected sections");
+    expect(assessDefinePair("local-revision", [arm("left", local), arm("right")])).toContain("identify affected sections");
+  });
+});

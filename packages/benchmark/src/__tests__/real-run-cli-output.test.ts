@@ -185,3 +185,35 @@ it("groups multiple planning attempts by their declared revision strategy", asyn
   expect(summary).toContain("## Cost per accepted Plan (reuse-reviewed-prefix-v1)\n\nAccepted: 1/1");
   expect(summary).not.toContain("Cost per accepted Plan (pooled planning arms)");
 });
+
+it.each([
+  { mode: "--dry-run", cohort: "local-revision", status: 0, message: "dry-run observations cannot be used" },
+  { mode: "--i-accept-model-cost", cohort: "clean-first-pass", status: 0, message: "Both arms match the declared cohort" },
+  { mode: "--i-accept-model-cost", cohort: "local-revision", status: 1, message: "Paired comparison unavailable:" },
+])("reports $cohort at the CLI boundary in $mode mode", async ({ mode, cohort, status, message }) => {
+  const plan = JSON.parse(readFileSync(new URL("../../real-run/plans/prompt-evals.json", import.meta.url), "utf8"));
+  const arm = plan.arms.find((candidate: { planning?: unknown }) => candidate.planning)!;
+  plan.define_pair_case = cohort;
+  plan.arms = ["full-redraft-v1", "reuse-reviewed-prefix-v1"].map((strategy, i) => ({
+    ...arm, name: "pair-" + i, define_revision_experiment: strategy,
+  }));
+  const write = vi.fn(async (_path: unknown, _data: unknown, _opts?: unknown) => {});
+  const invoker = vi.fn(() => cannedInvoke);
+  const host = harness({}, {
+    loadArms: async () => parsePlan(plan),
+    mkdir: vi.fn(), stat: vi.fn(), append: vi.fn(), writeFile: write, invoker,
+  });
+
+  expect((await host.run(mode, "--plan", "eval", "--out", "out")).status).toBe(status);
+  const summary = String(write.mock.calls.find(([p]) => p === join("out", "summary.md"))?.[1]);
+  expect(summary).toContain("## Define revision pair: " + cohort);
+  expect(summary).toContain(message);
+  if (mode === "--dry-run") {
+    expect(invoker).not.toHaveBeenCalled();
+    expect(summary).not.toContain("Cost per accepted Plan");
+  } else {
+    expect(invoker).toHaveBeenCalledTimes(2);
+    expect(summary).toContain("Cost per accepted Plan (full-redraft-v1)");
+    expect(summary).toContain("Cost per accepted Plan (reuse-reviewed-prefix-v1)");
+  }
+});
