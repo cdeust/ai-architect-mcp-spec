@@ -184,7 +184,6 @@ async function execute(out: string, dry: boolean, arms: Arm[], ctx: Context) {
     const available = remaining.lt(configured) ? remaining : configured;
     const max_cost_usd = effectiveDollars(available);
     if (max_cost_usd <= 0) {
-      if (pairCase) pairArms.push({ record: null, fullBudget: false });
       const message = `${arm.name}: skipped because ${skipReason(configured, available)} (effective limit 0 USD).`;
       skipped.push(message);
       ctx.io.stderr(message);
@@ -198,7 +197,7 @@ async function execute(out: string, dry: boolean, arms: Arm[], ctx: Context) {
     const effectivePlan = { ...arm.plan, limits: { ...arm.plan.limits, max_cost_usd } };
     armOrder.push(arm.name);
     const record = await runArm(join(out, arm.name), effectivePlan, arm.plan.limits, dry, armOrder, ctx);
-    if (pairCase) pairArms.push({ record, fullBudget: max_cost_usd === effectiveDollars(configured) });
+    pairArms.push({ record, fullBudget: max_cost_usd === effectiveDollars(configured) });
     for (const row of record.rows) {
       if (row.usage?.cost_usd != null) remaining = remaining.minus(String(row.usage.cost_usd));
       if (row.workspace_kept && row.workspace_path) kept.push(row.workspace_path);

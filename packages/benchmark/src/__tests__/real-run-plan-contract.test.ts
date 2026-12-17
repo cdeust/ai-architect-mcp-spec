@@ -122,6 +122,7 @@ it.each([
   ["limits", (_data: any) => ({ max_cost_usd: 0.9 })],
 ])("rejects a change in resolved %s between arms", (key, change) => {
   const data = pairedPlan();
+  data.order = "reversed";
   data.arms[1][key] = change(data);
   expect(() => parsePlan(data)).toThrow("Define pair differs in " + key);
 });
@@ -131,4 +132,11 @@ it.each([[0, 2], [0.0000001, 2], [1, 1.99]])("rejects an unusable arm/plan budge
   data.limits.max_cost_usd = arm;
   data.plan_max_cost_usd = planCap;
   expect(() => parsePlan(data)).toThrow("both equal, positive arm limits");
+});
+
+
+it("rejects a pair without any configured criteria with the contract error", () => {
+  const data = pairedPlan();
+  delete data.pass_criteria;
+  expect(() => parsePlan(data)).toThrow("explicit Define and independent Plan review criteria");
 });

@@ -187,8 +187,8 @@ it("groups multiple planning attempts by their declared revision strategy", asyn
 });
 
 it.each([
-  { mode: "--dry-run", cohort: "local-revision", status: 0, message: "dry-run observations cannot be used" },
-  { mode: "--i-accept-model-cost", cohort: "clean-first-pass", status: 0, message: "Both arms match the declared cohort" },
+  { mode: "--dry-run", cohort: "local-revision", status: 0, message: "Matched configuration only; dry-run observations cannot be used for cost or quality comparisons." },
+  { mode: "--i-accept-model-cost", cohort: "clean-first-pass", status: 0, message: "Both arms match the declared cohort. This does not establish equivalent quality or justify adoption." },
   { mode: "--i-accept-model-cost", cohort: "local-revision", status: 1, message: "Paired comparison unavailable:" },
 ])("reports $cohort at the CLI boundary in $mode mode", async ({ mode, cohort, status, message }) => {
   const plan = JSON.parse(readFileSync(new URL("../../real-run/plans/prompt-evals.json", import.meta.url), "utf8"));
@@ -217,3 +217,30 @@ it.each([
     expect(summary).toContain("Cost per accepted Plan (reuse-reviewed-prefix-v1)");
   }
 });
+
+it.each([[2.25, "configured arm budget"], [4.25, "was not attempted"]])(
+  "does not report a matched pair when first-arm spend %s clips or skips the second arm", async (cost, obstruction) => {
+    const plan = JSON.parse(readFileSync(new URL("../../real-run/plans/prompt-evals.json", import.meta.url), "utf8"));
+    const arm = plan.arms.find((candidate: { planning?: unknown }) => candidate.planning)!;
+    plan.define_pair_case = "clean-first-pass";
+    plan.arms = ["full-redraft-v1", "reuse-reviewed-prefix-v1"].map((strategy, i) => ({
+      ...arm, name: "pair-" + i, define_revision_experiment: strategy,
+    }));
+    const write = vi.fn(async (_path: unknown, _data: unknown, _opts?: unknown) => {});
+    let first = true;
+    const invoke: Ports["invoke"] = async (...args) => {
+      const value = await cannedInvoke(...args);
+      if (!first) return value;
+      first = false;
+      return { ...value, usage: { ...value.usage!, cost_usd: cost } };
+    };
+    const host = harness({}, {
+      loadArms: async () => parsePlan(plan),
+      mkdir: vi.fn(), stat: vi.fn(), append: vi.fn(), writeFile: write, invoker: () => invoke,
+    });
+    expect((await host.run("--i-accept-model-cost", "--plan", "eval", "--out", "out")).status).toBe(1);
+    const summary = String(write.mock.calls.find(([p]) => p === join("out", "summary.md"))?.[1]);
+    expect(summary).toContain(obstruction);
+    expect(summary).toContain("Paired comparison unavailable:");
+  },
+);

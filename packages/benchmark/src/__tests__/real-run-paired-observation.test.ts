@@ -45,6 +45,19 @@ describe("observed matched Define pair", () => {
     },
   );
 
+  it.each(["no-receipt", "no-usage", "bad-later-receipt"])(
+    "requires every receipt, including after a metered first attempt: %s", defect => {
+      const left = arm("left");
+      const right = arm("right");
+      const first = right.record!.rows[0];
+      right.record!.rows.push({ ...first, attribution_v1: { ...first.attribution_v1!, attempt: 2 } });
+      if (defect === "no-receipt") delete right.record!.rows[1].attribution_v1;
+      if (defect === "no-usage") right.record!.rows[1].usage = null;
+      if (defect === "bad-later-receipt") right.record!.rows[1].attribution_v1!.attempt = 3;
+      expect(assessDefinePair("clean-first-pass", [left, right])).toContain("per-attempt");
+    },
+  );
+
   it("rejects observed model substitution by role, even with identical nominal model sets", () => {
     const left = arm("left");
     const right = arm("right");
@@ -85,6 +98,8 @@ describe("observed matched Define pair", () => {
     expect(assessDefinePair("clean-first-pass", [left, arm("right", [round("testing")])])).toContain("without a revision");
     for (const record of [left.record!, right.record!]) {
       const saved = record.planning_eval!;
+      delete record.planning_eval;
+      expect(assessDefinePair("clean-first-pass", [left, right])).toContain("evidence is missing");
       record.planning_eval = { ...saved, define_review_clear: false };
       expect(assessDefinePair("clean-first-pass", [left, right])).toContain("without a revision");
       record.planning_eval = { ...saved, define_review_invoked: false };
