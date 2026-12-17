@@ -164,6 +164,19 @@ as next: `docs/diagrams/spec-slice.json` refuses a next item whose id this file 
   clean, local-revision and cross-section cases. Reporting does not change redrafting
   behavior or establish any savings without real paired observations.
 
+  To preflight a matched pair, set the benchmark plan's optional `define_pair_case`
+  to `clean-first-pass`, `local-revision`, or `cross-section-revision`. Declare one
+  `full-redraft-v1` arm and one `reuse-reviewed-prefix-v1` arm in the same plan.
+  The parser rejects different request sizes, modes, resolved planning settings
+  (including model pair), criteria or arm limits, and a shared cap that cannot fund
+  both configured arm caps. Keep inputs and answers in the shared plan. Alternate
+  `order` across repetitions. The declared case is a hypothesis, not a measured
+  outcome. Live output refuses a comparison for skipped or budget-clipped arms,
+  missing exact attribution or costs, or a mismatch in the first refusal's affected
+  sections. A clean first pass requires both Define reviews to clear without a
+  revision. Review the call records and independent quality/defect observations
+  before pooling; dry runs only validate the configuration.
+
 **Done means:** each item is built or played, and its row in `docs/diagrams/spec-slice.json`
 turns ready with its evidence, or is removed with the reason recorded here.
 

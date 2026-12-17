@@ -10,6 +10,7 @@ import type { makeClaudeInvoker } from "./claude-cli-invoker.js";
 import { effectiveDollars, reportedDollars } from "./cli-budget.js";
 import { evaluateArm, evaluateSuite, type ArmEvaluation } from "./eval-gate.js";
 import { acceptedPlanCost, type PlanningArmRecord } from "./accepted-plan-cost.js";
+import { assessDefinePair, type ObservedPairArm } from "./paired-observation.js";
 import { expectedModels, summaryHeader, summaryRow, unmeteredPolicy } from "./report.js";
 import type { Row, RunPlan, Totals } from "./types.js";
 
@@ -173,6 +174,8 @@ async function execute(out: string, dry: boolean, arms: Arm[], ctx: Context) {
   const evaluations: { name: string; evaluation: ArmEvaluation }[] = [];
   const minPassRate = arms[0].plan.min_pass_rate;
   const planningRecords = new Map<string, PlanningArmRecord[]>();
+  const pairCase = arms[0].plan.define_pair_case;
+  const pairArms: ObservedPairArm[] = [];
   let remaining = reportedDollars(planCap);
   let status = 0;
   let baseline: Totals | undefined;
@@ -194,6 +197,7 @@ async function execute(out: string, dry: boolean, arms: Arm[], ctx: Context) {
     const effectivePlan = { ...arm.plan, limits: { ...arm.plan.limits, max_cost_usd } };
     armOrder.push(arm.name);
     const record = await runArm(join(out, arm.name), effectivePlan, arm.plan.limits, dry, armOrder, ctx);
+    pairArms.push({ record, fullBudget: max_cost_usd === effectiveDollars(configured) });
     for (const row of record.rows) {
       if (row.usage?.cost_usd != null) remaining = remaining.minus(String(row.usage.cost_usd));
       if (row.workspace_kept && row.workspace_path) kept.push(row.workspace_path);
@@ -224,6 +228,18 @@ async function execute(out: string, dry: boolean, arms: Arm[], ctx: Context) {
     summary.push("", "## Eval gate", "", verdict);
     ctx.io.stdout(verdict);
     if (!suite.gate_passed) status = 1;
+  }
+  if (pairCase) {
+    summary.push("", "## Define revision pair: " + pairCase, "");
+    if (dry) {
+      summary.push("Matched configuration only; dry-run observations cannot be used for cost or quality comparisons.");
+    } else {
+      const obstruction = assessDefinePair(pairCase, pairArms);
+      summary.push(obstruction
+        ? "Paired comparison unavailable: " + obstruction
+        : "Both arms match the declared cohort. This does not establish equivalent quality or justify adoption.");
+      if (obstruction) status = 1;
+    }
   }
   if (!dry) for (const [label, records] of planningRecords) summary.push("", ...acceptedPlanCost(records, label));
   for (const warning of warnings) summary.push("", warning);

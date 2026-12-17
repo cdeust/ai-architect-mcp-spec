@@ -1,7 +1,9 @@
+import { isDeepStrictEqual } from "node:util";
 import { readFile } from "node:fs/promises";
 import { z } from "zod";
 import { PRDContextSchema, RequestSizeSchema } from "@prd-gen/core";
 import { SpawnSubagentsActionSchema, UserAnswerSchema } from "@prd-gen/orchestration";
+import { effectiveDollars, reportedDollars } from "./cli-budget.js";
 import { passCriteriaSchema, planningEvalSchema, type RunPlan } from "./types.js";
 
 function planFileSchema() {
@@ -18,6 +20,7 @@ function planFileSchema() {
   return z.strictObject({
     order: z.enum(["as-listed", "reversed"]).default("as-listed"),
     plan_max_cost_usd: z.number().nonnegative(),
+    define_pair_case: z.enum(["clean-first-pass", "local-revision", "cross-section-revision"]).optional(),
     min_pass_rate: z.number().min(0).max(1).optional(),
     limits: limitsSchema,
     // source: Node timers accept delays up to a signed 32-bit integer in milliseconds.
@@ -42,7 +45,8 @@ function planFileSchema() {
 }
 
 type ParsedPlan = z.infer<ReturnType<typeof planFileSchema>>;
-type ArmPlan = RunPlan & Pick<ParsedPlan, "plan_max_cost_usd" | "order" | "min_pass_rate">;
+export type DefinePairCase = NonNullable<ParsedPlan["define_pair_case"]>;
+type ArmPlan = RunPlan & Pick<ParsedPlan, "plan_max_cost_usd" | "order" | "min_pass_rate" | "define_pair_case">;
 
 export async function loadArms(file: string): Promise<{ name: string; plan: ArmPlan }[]> {
   const json = await readFile(file, "utf8");
@@ -53,7 +57,7 @@ export function parsePlan(value: unknown) {
   const { policies, arms, limits, planning: sharedPlanning, pass_criteria: sharedCriteria, ...shared } = planFileSchema().parse(value);
   const names = new Set<string>();
   if (shared.order === "reversed") arms.reverse();
-  return arms.map(({ name, request_size, mode, policy: key, limits: override, planning, pass_criteria, define_revision_experiment }) => {
+  const resolved = arms.map(({ name, request_size, mode, policy: key, limits: override, planning, pass_criteria, define_revision_experiment }) => {
     if (names.has(name.toLowerCase())) throw new Error(`Duplicate arm: ${name}`);
     names.add(name.toLowerCase());
     if (key !== "as-emitted" && !Object.hasOwn(policies, key)) throw new Error(`Unknown policy: ${key}`);
@@ -76,4 +80,26 @@ export function parsePlan(value: unknown) {
     };
     return { name, plan };
   });
+  if (shared.define_pair_case) validateDefinePair(resolved.map(({ plan }) => plan));
+  return resolved;
+}
+
+function validateDefinePair(plans: readonly ArmPlan[]): void {
+  const full = plans.find(plan => plan.define_revision_experiment === "full-redraft-v1");
+  const targeted = plans.find(plan => plan.define_revision_experiment === "reuse-reviewed-prefix-v1");
+  if (plans.length !== 2 || !full || !targeted) {
+    throw new Error("Define pair requires exactly one full-redraft and one reviewed-prefix arm");
+  }
+  if (!full.pass_criteria?.require_define_review || !full.pass_criteria.require_reviewed_plan) {
+    throw new Error("Define pair requires explicit Define and independent Plan review criteria");
+  }
+  for (const key of ["request_size", "mode", "planning", "pass_criteria", "limits"] as const) {
+    if (!isDeepStrictEqual(full[key], targeted[key])) {
+      throw new Error("Define pair differs in " + key);
+    }
+  }
+  const cap = reportedDollars(full.limits.max_cost_usd);
+  if (effectiveDollars(cap) === 0 || reportedDollars(full.plan_max_cost_usd).lt(cap.plus(cap))) {
+    throw new Error("Define pair budget must fund both equal, positive arm limits");
+  }
 }
