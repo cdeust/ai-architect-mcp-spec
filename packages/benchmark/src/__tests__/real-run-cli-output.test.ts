@@ -160,12 +160,26 @@ it("groups multiple planning attempts by their declared revision strategy", asyn
     ...arm, name: "strategy-" + i, define_revision_experiment: strategy,
   }));
   const write = vi.fn(async (_path: unknown, _data: unknown, _opts?: unknown) => {});
+  const append = vi.fn((_path: unknown, _value: unknown, _opts?: unknown) => {});
   const host = harness({}, {
     loadArms: async () => parsePlan(plan),
-    mkdir: vi.fn(), stat: vi.fn(), append: vi.fn(), writeFile: write, invoker: () => cannedInvoke,
+    mkdir: vi.fn(), stat: vi.fn(), append, writeFile: write, invoker: () => cannedInvoke,
   });
   const result = await host.run("--i-accept-model-cost", "--plan", "eval", "--out", "out");
   expect(result.status).toBe(0);
+  const ids = plan.arms.map(({ name }: { name: string }) => {
+    const value = write.mock.calls.find(([p]) => p === join("out", name, "record.json"))?.[1];
+    const record = JSON.parse(String(value)) as import("../real-run/types.js").RunRecord;
+    expect(record.benchmark_run_id).toMatch(/^[a-f0-9-]{36}$/);
+    const journal = append.mock.calls
+      .filter(([path]) => path === join("out", name, "rows.jsonl"))
+      .map(([, row]) => JSON.parse(String(row)) as import("../real-run/types.js").Row);
+    expect(journal).toEqual(record.rows);
+    expect(journal.map((row, i) => row.attribution_v1?.attempt === i + 1 &&
+      row.attribution_v1.benchmark_run_id === record.benchmark_run_id)).not.toContain(false);
+    return record.benchmark_run_id;
+  });
+  expect(new Set(ids).size).toBe(3);
   const summary = String(write.mock.calls.find(([p]) => p === join("out", "summary.md"))?.[1]);
   expect(summary).toContain("## Cost per accepted Plan (full-redraft-v1)\n\nAccepted: 2/2");
   expect(summary).toContain("## Cost per accepted Plan (reuse-reviewed-prefix-v1)\n\nAccepted: 1/1");

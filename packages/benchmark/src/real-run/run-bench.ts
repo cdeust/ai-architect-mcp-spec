@@ -1,7 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { addCost, reportedDollars, type CostTally } from "./cli-budget.js";
 import { finishRecord } from "./run-record.js";
 import { DEFINE_FINDING_PREFIX, REPAIR_FROM_REVIEW, makeCannedDispatcher, newPipelineState, step, type ActionResult, type NextAction, type PipelineState, type SpawnSubagentsAction } from "@prd-gen/orchestration";
-import type { Invocation, InvokeResult, ModelReceipt, Ports, Row, RunPlan, RunRecord, Settings, Stopped } from "./types.js";
+import type { AttemptAttribution, Invocation, InvokeResult, ModelReceipt, Ports, Row, RunPlan, RunRecord, Settings, Stopped } from "./types.js";
 
 export function observedReceipt(inv: Invocation, result: InvokeResult): ModelReceipt | undefined {
   if (result.model_receipt) return result.model_receipt;
@@ -16,9 +17,10 @@ function settingsFor(inv: Invocation, policy: RunPlan["policy"]): Settings {
   return override ?? { model: inv.model ?? "session", effort: inv.effort ?? "session" };
 }
 
-async function measure(inv: Invocation, batch_id: string, plan: RunPlan, ports: Ports) {
+async function measure(inv: Invocation, batch_id: string, plan: RunPlan, ports: Ports, attribution_v1?: AttemptAttribution) {
   const used = settingsFor(inv, plan.policy);
   const row: Row = {
+    ...(attribution_v1 && { attribution_v1 }),
     batch_id,
     invocation_id: inv.invocation_id,
     purpose: inv.purpose,
@@ -76,12 +78,15 @@ async function batch(
   plan: RunPlan,
   ports: Ports,
   measurements: Measurements,
+  dispatch?: Omit<AttemptAttribution, "attempt">,
 ): Promise<BatchResult | Stopped> {
   const { rows } = measurements;
   const { max_invocations } = plan.limits;
-  const remaining = max_invocations - rows.length;
-  const run = async (inv: SpawnSubagentsAction["invocations"][number]) => {
-    const call = await measure({ ...inv, purpose: action.purpose }, action.batch_id, plan, ports);
+  const prior = rows.length;
+  const remaining = max_invocations - prior;
+  const run = async (inv: SpawnSubagentsAction["invocations"][number], index: number) => {
+    const attribution = dispatch && { ...dispatch, attempt: prior + index + 1 };
+    const call = await measure({ ...inv, purpose: action.purpose }, action.batch_id, plan, ports, attribution);
     await ports.record(call.row);
     return call;
   };
@@ -109,11 +114,11 @@ async function batch(
       return stop;
     }
   } else {
-    for (const inv of action.invocations) {
+    for (const [index, inv] of action.invocations.entries()) {
       if (rows.length >= max_invocations) {
         return stopped("max_invocations");
       }
-      collect(await run(inv));
+      collect(await run(inv, index));
       const stop = limitExceeded(measurements, plan.limits);
       if (stop) {
         return stop;
@@ -146,6 +151,7 @@ export function scheduledAnswer(plan: RunPlan, action: Extract<NextAction, { kin
 
 export async function runBench(plan: RunPlan, ports: Ports): Promise<RunRecord> {
   const start = ports.clock();
+  const benchmark_run_id = plan.define_revision_experiment && randomUUID();
   let state = initialState(plan);
   const canned = makeCannedDispatcher();
   const measurements: Measurements = { rows: [], cost_usd: reportedDollars(0), unmetered_calls: 0 };
@@ -170,7 +176,9 @@ export async function runBench(plan: RunPlan, ports: Ports): Promise<RunRecord> 
     }
     if (action.kind === "spawn_subagents") {
       const before = rows.length;
-      const measured = await batch(action, plan, ports, measurements);
+      const measured = await batch(action, plan, ports, measurements, benchmark_run_id
+        ? { benchmark_run_id, reducer_phase: state.current_step, dispatch_step: steps }
+        : undefined);
       if (rows.length > before) {
         batches++;
       }
@@ -192,7 +200,7 @@ export async function runBench(plan: RunPlan, ports: Ports): Promise<RunRecord> 
   }
   const record = finishRecord(state, terminal, rows, steps, batches, ports.clock() - start);
   if (!plan.define_revision_experiment) return record;
-  return { ...record, define_revision_experiment: plan.define_revision_experiment,
+  return { ...record, benchmark_run_id, define_revision_experiment: plan.define_revision_experiment,
     define_revision_trace: revisionTrace(state.define_revision) };
 }
 
