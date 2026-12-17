@@ -9,6 +9,7 @@ import { cannedInvoke } from "./canned-ports.js";
 import type { makeClaudeInvoker } from "./claude-cli-invoker.js";
 import { effectiveDollars, reportedDollars } from "./cli-budget.js";
 import { evaluateArm, evaluateSuite, type ArmEvaluation } from "./eval-gate.js";
+import { acceptedPlanCost, type PlanningArmRecord } from "./accepted-plan-cost.js";
 import { expectedModels, summaryHeader, summaryRow, unmeteredPolicy } from "./report.js";
 import type { Row, RunPlan, Totals } from "./types.js";
 
@@ -171,6 +172,7 @@ async function execute(out: string, dry: boolean, arms: Arm[], ctx: Context) {
   const kept: string[] = [];
   const evaluations: { name: string; evaluation: ArmEvaluation }[] = [];
   const minPassRate = arms[0].plan.min_pass_rate;
+  const planningRecords: PlanningArmRecord[] = [];
   let remaining = reportedDollars(planCap);
   let status = 0;
   let baseline: Totals | undefined;
@@ -185,6 +187,7 @@ async function execute(out: string, dry: boolean, arms: Arm[], ctx: Context) {
       if (arm.plan.pass_criteria) {
         recordEvaluation(arm.name, { passed: false, failures: [message] }, evaluations, warnings);
       }
+      if (arm.plan.planning) planningRecords.push({ record: null });
       status = 1;
       continue;
     }
@@ -204,6 +207,7 @@ async function execute(out: string, dry: boolean, arms: Arm[], ctx: Context) {
     if (arm.plan.pass_criteria) {
       recordEvaluation(arm.name, evaluateArm(record, arm.plan.pass_criteria), evaluations, warnings);
     }
+    if (arm.plan.planning) planningRecords.push({ record, criteria: arm.plan.pass_criteria });
     if (record.totals.errors || record.terminal.kind !== "done") status = 1;
     if (remaining.isNegative()) {
       const reportedSpend = reportedDollars(planCap).minus(remaining);
@@ -221,6 +225,7 @@ async function execute(out: string, dry: boolean, arms: Arm[], ctx: Context) {
     ctx.io.stdout(verdict);
     if (!suite.gate_passed) status = 1;
   }
+  if (!dry && planningRecords.length > 0) summary.push("", ...acceptedPlanCost(planningRecords));
   for (const warning of warnings) summary.push("", warning);
   if (kept.length) summary.push("", "Kept workspaces", "", ...kept.map(path => `- ${path}`));
   if (skipped.length) summary.push("", ...skipped);

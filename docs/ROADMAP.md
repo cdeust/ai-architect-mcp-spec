@@ -153,6 +153,16 @@ as next: `docs/diagrams/spec-slice.json` refuses a next item whose id this file 
   `schedule` and `workflow_dispatch` on `main` (never on PR code, since `ANTHROPIC_API_KEY`
   is never exposed to PR heads and the merge contract stays `gate-linux` + `gate-macos`);
   closing P-5 waits for the first owner-budgeted live run on `main`.
+- **Define revision cost ([#460](https://github.com/cdeust/ai-architect-mcp-spec/issues/460)).**
+  In live benchmark summaries, cost per accepted Plan divides the CLI's reported
+  API-equivalent cost for all attempted planning arms (including failed or refused
+  attempts and retries) by the number meeting both review checks and the configured
+  acceptance criteria. The ratio is unavailable with skipped arms, unmetered calls or
+  zero accepted plans. This is not a subscription bill or operator sign-off. For a
+  comparison, run separate strategy suites with the same case inputs, model pair and
+  criteria; counterbalance cache order and report acceptance and defect detection for
+  clean, local-revision and cross-section cases. Reporting does not change redrafting
+  behavior or establish any savings without real paired observations.
 
 **Done means:** each item is built or played, and its row in `docs/diagrams/spec-slice.json`
 turns ready with its evidence, or is removed with the reason recorded here.

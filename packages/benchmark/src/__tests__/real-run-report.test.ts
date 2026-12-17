@@ -1,4 +1,5 @@
 import { expect, it } from "vitest";
+import { acceptedPlanCost } from "../real-run/accepted-plan-cost.js";
 import { expectedModels, summaryHeader, summaryRow } from "../real-run/report.js";
 import type { Row, RunRecord, Totals } from "../real-run/types.js";
 
@@ -57,4 +58,49 @@ it("prints the verification distribution and distinguishes terminal outcomes", (
   expect(summary).toContain("| done | 0.75 | PASS 2, SPEC-COMPLETE 0, NEEDS-RUNTIME 1, INCONCLUSIVE 0, FAIL 1 | — | — |");
   current.terminal = { kind: "failed", reason: "missing", step: "verify" };
   expect(summaryRow("arm", current, baseline)).toContain("| failed | 0.75 |");
+});
+
+it("reports cost per accepted plan including every refused call and failed arm", () => {
+  const accepted: RunRecord = {
+    ...record,
+    rows: [
+      { ...call("refused-review", "session", "", false), usage: { ...totals, model_reported: "", cost_usd: 0.1 } },
+      { ...call("review", "session", "", false), usage: { ...totals, model_reported: "", cost_usd: 0.2 } },
+    ],
+    totals: { ...totals, errors: 0 },
+    terminal: { kind: "done", artifacts: [], summary: "finished" },
+    quality: { ...record.quality, outcome: { status: "passed", reasons: [] } },
+    planning_eval: { define_review_invoked: true, define_review_clear: true, plan_draft_invoked: true,
+      plan_review_invoked: true, plan_review_clear: true },
+  };
+  const third = [0.25, 0.25, 0.5].map(cost_usd => ({
+    record: { ...accepted, rows: [{ ...accepted.rows[0]!, usage: { ...totals, model_reported: "", cost_usd } }] },
+  }));
+  expect(acceptedPlanCost(third)).toEqual([
+    "## Cost per accepted Plan (pooled planning arms)",
+    "",
+    "Accepted: 3/3; skipped: 0; calls without cost: 0.",
+    "Reported API-equivalent USD across attempted planning arms: 1.",
+    "API-equivalent USD per accepted Plan: 0.333333.",
+    "",
+    "Includes all calls in attempted planning arms, even refused attempts and retries. This is not subscription spend.",
+    "Acceptance means passed outcome, clear Define and independent Plan review, and the arm’s other eval criteria. It is not operator approval.",
+    "Use separate suites for different strategies with matched inputs, models and criteria. The pooled figure is not a paired comparison.",
+  ]);
+  const failed = { ...accepted, planning_eval: { ...accepted.planning_eval!, plan_review_clear: false } };
+  expect(acceptedPlanCost([{ record: accepted }, { record: failed }]))
+    .toContain("API-equivalent USD per accepted Plan: 0.6.");
+  expect(acceptedPlanCost([{ record: accepted, criteria: { expected_outcome: "needs_attention" } }]))
+    .toContain("Accepted: 0/1; skipped: 0; calls without cost: 0.");
+  expect(acceptedPlanCost([{ record: accepted }, { record: null }]))
+    .toContain("API-equivalent USD per accepted Plan: unavailable.");
+  const refusedDefine = { ...accepted, planning_eval: { ...accepted.planning_eval!, define_review_clear: false } };
+  expect(acceptedPlanCost([{ record: refusedDefine }])).toEqual(expect.arrayContaining([
+    "Accepted: 0/1; skipped: 0; calls without cost: 0.",
+    "Reported API-equivalent USD across attempted planning arms: 0.3.",
+    "API-equivalent USD per accepted Plan: unavailable.",
+  ]));
+  const unmetered = { ...failed, rows: [{ ...failed.rows[0], usage: null }] };
+  expect(acceptedPlanCost([{ record: accepted }, { record: unmetered }]))
+    .toContain("API-equivalent USD per accepted Plan: unavailable.");
 });
