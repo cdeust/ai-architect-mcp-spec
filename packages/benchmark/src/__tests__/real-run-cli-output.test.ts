@@ -122,11 +122,33 @@ it("reports skipped planning arms in live-mode summaries but does not measure dr
     mkdir: vi.fn(), stat: vi.fn(), append: vi.fn(), writeFile: write, invoker,
   });
   const result = () => String(write.mock.calls.find(([path]) => path === join("out", "summary.md"))?.[1]);
-  await host.run("--i-accept-model-cost", "--plan", "eval", "--out", "out");
-  expect(result()).toContain("Accepted: 0/1; skipped: 1; calls without cost: 0.");
+  expect((await host.run("--i-accept-model-cost", "--plan", "eval", "--out", "out")).status).toBe(1);
+  expect(result()).toContain("\n\n## Cost per accepted Plan (pooled planning arms)\n\nAccepted: 0/1; skipped: 1; calls without cost: 0.");
   expect(result()).toContain("API-equivalent USD per accepted Plan: unavailable.");
   write.mockClear();
   await host.run("--dry-run", "--plan", "eval", "--out", "out");
   expect(result()).not.toContain("Cost per accepted Plan");
   expect(invoker).not.toHaveBeenCalled();
+});
+
+it("includes metered planning calls but excludes the nonplanning arm from the cost section", async () => {
+  const fixture = readFileSync(new URL("../../real-run/plans/prompt-evals.json", import.meta.url), "utf8");
+  const plan = JSON.parse(fixture);
+  const write = vi.fn(async (_path: unknown, _data: unknown, _opts?: unknown) => {});
+  const host = harness({}, {
+    loadArms: async () => parsePlan(plan),
+    mkdir: vi.fn(), stat: vi.fn(), append: vi.fn(), writeFile: write,
+    invoker: () => async (inv, settings, row) => {
+      const result = await cannedInvoke(inv, settings, row);
+      return { ...result, usage: { ...result.usage, cost_usd: inv.model_route ? 0.01 : 0.1 } };
+    },
+  });
+  await host.run("--i-accept-model-cost", "--plan", "eval", "--out", "out");
+  const output = (path: string) => String(write.mock.calls.find(([p]) => p === path)?.[1]);
+  const planning = JSON.parse(output(join("out", "planning-define-and-plan", "record.json")));
+  const expected = bignumber(0).plus(planning.rows.reduce((n: number) => n + 1, 0)).times("0.01");
+  expect(expected.gt(0)).toBe(true);
+  expect(output(join("out", "summary.md"))).toContain(
+    `\n\n## Cost per accepted Plan (pooled planning arms)\n\nAccepted: 1/1; skipped: 0; calls without cost: 0.\nReported API-equivalent USD across attempted planning arms: ${expected}.\nAPI-equivalent USD per accepted Plan: ${expected}.\n`,
+  );
 });

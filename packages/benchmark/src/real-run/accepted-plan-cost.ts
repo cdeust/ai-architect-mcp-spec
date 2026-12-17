@@ -12,7 +12,7 @@ export function acceptedPlanCost(arms: readonly PlanningArmRecord[]): string[] {
   let accepted = 0;
   let skipped = 0;
   for (const { record, criteria } of arms) {
-    if (!record) {
+    if (record === null) {
       skipped++;
       continue;
     }

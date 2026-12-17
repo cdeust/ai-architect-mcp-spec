@@ -76,10 +76,17 @@ it("reports cost per accepted plan including every refused call and failed arm",
   const third = [0.25, 0.25, 0.5].map(cost_usd => ({
     record: { ...accepted, rows: [{ ...accepted.rows[0]!, usage: { ...totals, model_reported: "", cost_usd } }] },
   }));
-  expect(acceptedPlanCost(third)).toEqual(expect.arrayContaining([
+  expect(acceptedPlanCost(third)).toEqual([
+    "## Cost per accepted Plan (pooled planning arms)",
+    "",
+    "Accepted: 3/3; skipped: 0; calls without cost: 0.",
     "Reported API-equivalent USD across attempted planning arms: 1.",
     "API-equivalent USD per accepted Plan: 0.333333.",
-  ]));
+    "",
+    "Includes all calls in attempted planning arms, even refused attempts and retries. This is not subscription spend.",
+    "Acceptance means passed outcome, clear Define and independent Plan review, and the arm’s other eval criteria. It is not operator approval.",
+    "Use separate suites for different strategies with matched inputs, models and criteria. The pooled figure is not a paired comparison.",
+  ]);
   const failed = { ...accepted, planning_eval: { ...accepted.planning_eval!, plan_review_clear: false } };
   expect(acceptedPlanCost([{ record: accepted }, { record: failed }]))
     .toContain("API-equivalent USD per accepted Plan: 0.6.");
@@ -87,6 +94,12 @@ it("reports cost per accepted plan including every refused call and failed arm",
     .toContain("Accepted: 0/1; skipped: 0; calls without cost: 0.");
   expect(acceptedPlanCost([{ record: accepted }, { record: null }]))
     .toContain("API-equivalent USD per accepted Plan: unavailable.");
+  const refusedDefine = { ...accepted, planning_eval: { ...accepted.planning_eval!, define_review_clear: false } };
+  expect(acceptedPlanCost([{ record: refusedDefine }])).toEqual(expect.arrayContaining([
+    "Accepted: 0/1; skipped: 0; calls without cost: 0.",
+    "Reported API-equivalent USD across attempted planning arms: 0.3.",
+    "API-equivalent USD per accepted Plan: unavailable.",
+  ]));
   const unmetered = { ...failed, rows: [{ ...failed.rows[0], usage: null }] };
   expect(acceptedPlanCost([{ record: accepted }, { record: unmetered }]))
     .toContain("API-equivalent USD per accepted Plan: unavailable.");
