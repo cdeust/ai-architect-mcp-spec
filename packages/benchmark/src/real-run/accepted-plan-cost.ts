@@ -26,7 +26,7 @@ export function acceptedPlanCost(arms: readonly PlanningArmRecord[]): string[] {
   }
   const ratio = accepted === 0 || reported.unmetered_calls > 0 || skipped > 0
     ? "unavailable"
-    : reported.cost_usd.div(accepted).toString();
+    : reported.cost_usd.div(accepted).toSignificantDigits(6).toString();
   return [
     "## Cost per accepted Plan (pooled planning arms)",
     "",

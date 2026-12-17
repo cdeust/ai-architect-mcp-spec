@@ -73,6 +73,13 @@ it("reports cost per accepted plan including every refused call and failed arm",
     planning_eval: { define_review_invoked: true, define_review_clear: true, plan_draft_invoked: true,
       plan_review_invoked: true, plan_review_clear: true },
   };
+  const third = [0.25, 0.25, 0.5].map(cost_usd => ({
+    record: { ...accepted, rows: [{ ...accepted.rows[0]!, usage: { ...totals, model_reported: "", cost_usd } }] },
+  }));
+  expect(acceptedPlanCost(third)).toEqual(expect.arrayContaining([
+    "Reported API-equivalent USD across attempted planning arms: 1.",
+    "API-equivalent USD per accepted Plan: 0.333333.",
+  ]));
   const failed = { ...accepted, planning_eval: { ...accepted.planning_eval!, plan_review_clear: false } };
   expect(acceptedPlanCost([{ record: accepted }, { record: failed }]))
     .toContain("API-equivalent USD per accepted Plan: 0.6.");
