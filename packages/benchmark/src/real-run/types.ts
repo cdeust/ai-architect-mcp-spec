@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { PRDContext, RequestSize } from "@prd-gen/core";
-import { PlanModelSchema, PlanStepNameSchema, type ActionResult, type DoneAction, type FailedAction, type SectionStatus, type SpawnSubagentsAction, type UserAnswer } from "@prd-gen/orchestration";
+import { PlanModelSchema, PlanStepNameSchema, type ActionResult, type DoneAction, type FailedAction, type PipelineState, type SectionStatus, type SpawnSubagentsAction, type UserAnswer } from "@prd-gen/orchestration";
 import type { PassCriteria } from "./eval-gate.js";
 
 export type Purpose = SpawnSubagentsAction["purpose"];
@@ -92,7 +92,18 @@ export interface Ports {
   record(row: Row): void | Promise<void>;
   clock(): number;
 }
+export interface AttemptAttribution {
+  /** Benchmark arm identity, not a provider session ID or a time-window join. */
+  benchmark_run_id: string;
+  reducer_phase: PipelineState["current_step"];
+  /** One-based reducer step which offered this batch. */
+  dispatch_step: number;
+  /** One-based call ordinal within the arm, assigned before invoking the host. */
+  attempt: number;
+}
 export interface Row {
+  /** Present on explicit Define revision comparison arms only. */
+  attribution_v1?: AttemptAttribution;
   workspace_kept: boolean;
   /** Absolute physical path of the retained workspace, with symlinks resolved. */
   workspace_path?: string;
@@ -121,6 +132,7 @@ export interface Totals {
   cost_usd: number;
 }
 export interface RunRecord {
+  benchmark_run_id?: string;
   measurement_scope: string;
   rows: Row[];
   section_content: { count: number; total_characters: number; min_characters: number | null; has_duplicates: boolean };

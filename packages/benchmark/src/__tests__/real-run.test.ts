@@ -20,6 +20,8 @@ it.each([["tiny", 12], ["standard", 27]] as const)("drives the %s seed to done",
   expect(record.terminal.kind).toBe("done");
   expect(record.rows).toHaveLength(count);
   expect(record.totals.invocations).toBe(count);
+  expect(record.benchmark_run_id).toBeUndefined();
+  expect(record.rows.every(row => row.attribution_v1 === undefined)).toBe(true);
   expect(record.batches).toBe(new Set(record.rows.map(r => r.batch_id)).size);
   expect(record.steps).toBeGreaterThan(record.batches);
   expect(record.quality.hard_output_score).toEqual(expect.any(Number));
@@ -324,6 +326,8 @@ it("drives both benchmark strategies through refusal and whole-document re-revie
   expect(disabled.define_revision_trace).toBeUndefined();
   const full = await nominal("full-redraft-v1");
   const targeted = await nominal("reuse-reviewed-prefix-v1");
+  expect(full.benchmark_run_id).not.toBe(targeted.benchmark_run_id);
+  expect(disabled.benchmark_run_id).toBeUndefined();
   const counted = (run: typeof full, prefix: string) => run.rows.filter(({ batch_id }) => batch_id.startsWith(prefix)).length;
   expect(counted(full, "section_generate_")).toBe(8);
   expect(counted(targeted, "section_generate_")).toBe(5);
@@ -333,11 +337,72 @@ it("drives both benchmark strategies through refusal and whole-document re-revie
     expect(counted(run, "self_check_scope_coverage_")).toBe(2);
     expect(counted(run, "spec_plan_review_")).toBe(1);
     expect(run.define_revision_trace).toHaveLength(1);
+    expect(run.benchmark_run_id).toMatch(/^[a-f0-9-]{36}$/);
+    run.rows.forEach((row, i) => {
+      expect(row.attribution_v1).toEqual({
+        benchmark_run_id: run.benchmark_run_id,
+        reducer_phase: expect.any(String),
+        dispatch_step: expect.any(Number),
+        attempt: i + 1,
+      });
+      expect(row.attribution_v1!.dispatch_step).toBeGreaterThan(0);
+      if (i > 0) expect(row.attribution_v1!.dispatch_step).toBeGreaterThanOrEqual(run.rows[i - 1].attribution_v1!.dispatch_step);
+    });
+    const [first, revised] = run.rows.filter(row => row.batch_id === "section_generate_testing");
+    expect(first.purpose).toBe("draft");
+    expect(first.attribution_v1?.reducer_phase).toBe("section_generation");
+    expect(revised.attribution_v1?.dispatch_step).toBeGreaterThan(first.attribution_v1!.dispatch_step);
+    const reviewer = run.rows.find(row => row.batch_id.startsWith("spec_plan_review_"));
+    expect(reviewer?.purpose).toBe("judge");
+    expect(reviewer?.attribution_v1?.dispatch_step).toBeGreaterThan(revised.attribution_v1!.dispatch_step);
     expect(run.define_revision_trace?.[0]).toMatchObject({ affected_sections: ["testing"], fully_anchored: true });
   }
   expect(full.define_revision_trace?.[0]?.reused_prefix).toEqual([]);
   expect(targeted.define_revision_trace?.[0]?.reused_prefix.map(({ section }) => section))
     .toEqual(["overview", "requirements", "acceptance_criteria"]);
+});
+
+it.each(["reported", "thrown"] as const)("retains exact attempt attribution on a %s provider failure", async kind => {
+  const identities: unknown[] = [];
+  const persisted: unknown[] = [];
+  const record = await runBench({ ...plan, define_revision_experiment: "full-redraft-v1" }, {
+    ...ports,
+    record: row => { persisted.push(row.attribution_v1); },
+    invoke: async (_inv, _settings, row) => {
+      identities.push(row.attribution_v1);
+      if (kind === "thrown") throw new Error("nominal provider failure");
+      const { usage } = await cannedInvoke(_inv);
+      return { text: "", usage: { ...usage, cost_usd: 0.25 }, error: "nominal provider failure" };
+    },
+  });
+  const first = record.rows[0];
+  expect(record.terminal.kind).toBe("failed");
+  expect(first).toMatchObject({
+    batch_id: "preflight_subagent_probe", purpose: "probe", error: "nominal provider failure",
+    attribution_v1: { benchmark_run_id: record.benchmark_run_id, reducer_phase: "preflight", attempt: 1 },
+  });
+  expect(record.benchmark_run_id).toMatch(/^[a-f0-9-]{36}$/);
+  expect(identities).toEqual([first.attribution_v1]);
+  expect(persisted).toEqual(identities);
+  expect(record.totals.cost_usd).toBe(kind === "reported" ? 0.25 : 0);
+});
+
+it("attributes parallel calls in dispatch order even when their journal order differs", async () => {
+  const journal: number[] = [];
+  const record = await runBench({ ...plan, mode: "parallel", define_revision_experiment: "full-redraft-v1" }, {
+    ...ports,
+    record: row => { journal.push(row.attribution_v1!.attempt); },
+    invoke: async (inv, settings, row) => {
+      if (inv.purpose === "judge" && row.attribution_v1!.attempt % 2 !== 0) {
+        await new Promise<void>(resolve => setImmediate(resolve));
+      }
+      return cannedInvoke(inv, settings, row);
+    },
+  });
+  const ordered = record.rows.map(r => r.attribution_v1!.attempt);
+  expect(ordered).toEqual(record.rows.map((_, i) => i + 1));
+  expect(journal).not.toEqual(ordered);
+  expect(journal.toSorted((a, b) => a - b)).toEqual(ordered);
 });
 
 it("answers only an offered, single-choice benchmark repair unless the case supplies an exact answer", () => {

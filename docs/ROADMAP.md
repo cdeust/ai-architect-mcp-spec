@@ -206,7 +206,15 @@ targeted arm checks the exact refused document and reuses only the prefix
 before the earliest affected section, since each later draft reads all
 earlier passed sections. Missing evidence and new operator facts fall back to
 a full redraft. Both arms independently review the assembled Define again,
-then follow the same Plan review path. The arm record identifies the refused
+then follow the same Plan review path. On comparison arms, every attempted subagent call has a benchmark arm UUID,
+the reducer phase, the dispatch step and a one-based call ordinal assigned
+before invoking the host. Batch ID, invocation ID, purpose and agent type
+identify the operation and role, including multiple dispatches during the
+same reducer phase. Failed calls keep their identity and any reported
+usage; rejected replies and retries occupy separate ordinals. Parallel
+completion order does not change those ordinals. This is attribution for
+the benchmark adapter, not for Architect OS host sessions or billing.
+The arm record identifies the refused
 digest and exact reused section digests; summary costs stay separate by arm
 strategy. Local fixtures verify behavior, not savings. Real comparisons need
 matched model routes, inputs, criteria and independently observed first-pass,
