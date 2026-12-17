@@ -15,7 +15,7 @@ function arm(id: string, trace: Trace = []): ObservedPairArm {
       benchmark_run_id: id,
       define_revision_trace: trace,
       planning_eval: { define_review_invoked: true, define_review_clear: true },
-      rows: [{ attribution_v1: { benchmark_run_id: id, attempt: 1 }, usage: { cost_usd: 0 } }],
+      rows: [{ purpose: "draft", agent_type: "drafter", attribution_v1: { benchmark_run_id: id, attempt: 1 }, usage: { cost_usd: 0, model_reported: "sonnet" } }],
     } as RunRecord,
   };
 }
@@ -44,6 +44,38 @@ describe("observed matched Define pair", () => {
       expect(assessDefinePair("clean-first-pass", [clean, right])).toContain("per-attempt");
     },
   );
+
+  it("rejects observed model substitution by role, even with identical nominal model sets", () => {
+    const left = arm("left");
+    const right = arm("right");
+    function addCall(item: ObservedPairArm) {
+      const row = item.record!.rows[0];
+      item.record!.rows.push({
+        ...row, purpose: "review", agent_type: "reviewer",
+        attribution_v1: { ...row.attribution_v1!, attempt: 2 },
+        usage: { ...row.usage!, model_reported: "opus" },
+      });
+    }
+    addCall(left);
+    addCall(right);
+    expect(assessDefinePair("clean-first-pass", [left, right])).toBeNull();
+    right.record!.rows[0].usage!.model_reported = "opus";
+    right.record!.rows[1].usage!.model_reported = "sonnet";
+    expect(assessDefinePair("clean-first-pass", [left, right])).toContain("differ by role");
+  });
+
+  it("requires reported models on both arms and tolerates additional calls to the same model", () => {
+    const left = arm("left");
+    const right = arm("right");
+    const row = right.record!.rows[0];
+    right.record!.rows.push({ ...row, attribution_v1: { ...row.attribution_v1!, attempt: 2 } });
+    expect(assessDefinePair("clean-first-pass", [left, right])).toBeNull();
+    left.record!.rows[0].usage!.model_reported = "";
+    expect(assessDefinePair("clean-first-pass", [left, right])).toContain("models differ");
+    left.record!.rows[0].usage!.model_reported = "sonnet";
+    row.usage!.model_reported = "";
+    expect(assessDefinePair("clean-first-pass", [left, right])).toContain("models differ");
+  });
 
   it("does not mistake an empty trace for a clean first pass without a clear review", () => {
     const left = arm("left");

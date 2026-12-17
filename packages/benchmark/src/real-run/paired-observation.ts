@@ -18,6 +18,11 @@ export function assessDefinePair(cohort: DefinePairCase, arms: readonly Observed
   if (!hasUsageEvidence(first) || !hasUsageEvidence(second) || first.benchmark_run_id === second.benchmark_run_id) {
     return "distinct per-attempt run attribution and metered usage are required";
   }
+  const firstModels = observedRoleModels(first);
+  const secondModels = observedRoleModels(second);
+  if (!firstModels || !secondModels || !isDeepStrictEqual(firstModels, secondModels)) {
+    return "reported models differ by role or are missing";
+  }
   const left = first.define_revision_trace;
   const right = second.define_revision_trace;
   if (!first.planning_eval?.define_review_invoked || !second.planning_eval?.define_review_invoked || !left || !right) {
@@ -47,4 +52,19 @@ function hasUsageEvidence(record: RunRecord): boolean {
     row.attribution_v1?.benchmark_run_id === id &&
     row.attribution_v1?.attempt === i + 1 &&
     row.usage?.cost_usd != null);
+}
+
+// The planned model pair is not proof of what the host actually used. Compare
+// model sets by role, not the number of receipts, which should vary by strategy.
+function observedRoleModels(record: RunRecord): Map<string, Set<string>> | null {
+  const groups = new Map<string, Set<string>>();
+  for (const row of record.rows) {
+    const models = row.usage?.model_reported.split(", ").filter(Boolean);
+    if (!models?.length) return null;
+    const role = row.purpose + "/" + row.agent_type;
+    const reported = groups.get(role) ?? new Set<string>();
+    for (const model of models) reported.add(model);
+    groups.set(role, reported);
+  }
+  return groups;
 }
