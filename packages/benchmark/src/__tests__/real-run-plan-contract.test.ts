@@ -52,3 +52,17 @@ it.each([
   keys.reduce((obj, key) => obj[key], data)[field] = value;
   expect(() => parsePlan(data)).toThrow('"' + field + '"');
 });
+
+it("keeps revision treatment explicit and refuses to use it outside planning", () => {
+  const data = plan();
+  data.arms[0].define_revision_experiment = "reuse-reviewed-prefix-v1";
+  expect(() => parsePlan(data)).toThrow("Define revision experiment requires planning");
+  data.arms[0].policy = "as-emitted";
+  data.planning = {
+    step: "delivery", drafter: { provider: "anthropic", model: "draft-model" },
+    reviewer: { provider: "anthropic", model: "review-model" }, verdict_cap: 20,
+  };
+  data.arms.push({ ...data.arms[0], name: "baseline", define_revision_experiment: "full-redraft-v1" });
+  expect(parsePlan(data).map(({ plan: arm }) => arm.define_revision_experiment))
+    .toEqual(["reuse-reviewed-prefix-v1", "full-redraft-v1"]);
+});

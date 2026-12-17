@@ -7,7 +7,7 @@ export interface PlanningArmRecord {
   readonly criteria?: PassCriteria;
 }
 
-export function acceptedPlanCost(arms: readonly PlanningArmRecord[]): string[] {
+export function acceptedPlanCost(arms: readonly PlanningArmRecord[], label = "pooled planning arms"): string[] {
   const reported = { cost_usd: reportedDollars(0), unmetered_calls: 0 };
   let accepted = 0;
   let skipped = 0;
@@ -28,7 +28,7 @@ export function acceptedPlanCost(arms: readonly PlanningArmRecord[]): string[] {
     ? "unavailable"
     : reported.cost_usd.div(accepted).toSignificantDigits(6).toString();
   return [
-    "## Cost per accepted Plan (pooled planning arms)",
+    `## Cost per accepted Plan (${label})`,
     "",
     `Accepted: ${accepted}/${arms.length}; skipped: ${skipped}; calls without cost: ${reported.unmetered_calls}.`,
     `Reported API-equivalent USD across attempted planning arms: ${reported.cost_usd}.`,

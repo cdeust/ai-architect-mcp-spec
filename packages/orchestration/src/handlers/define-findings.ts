@@ -23,6 +23,7 @@ import { extractClaimsFromDocument, extractClaimSpansFromDocument, type ClaimSpa
 import { projectJudgedDefine } from "../define-handoff.js";
 import { revisionFileName } from "../define-revision.js";
 import { documentSections } from "../section-plan.js";
+import { reusableDefinePrefix } from "../define-reuse.js";
 import type { AskUserAction, UserAnswer } from "../types/actions.js";
 import type { ClarificationTurn, PipelineState } from "../types/state.js";
 import { CLARIFICATION_TURN_CHARS, MAX_CLARIFICATION_TURNS } from "../types/state/bounded-io.js";
@@ -193,8 +194,9 @@ export function findingQuestion(state: PipelineState, { round, index }: OpenFind
       "Answer in your own words with a decision, or with a fact the draft cannot see, in at most " +
         `${CLARIFICATION_TURN_CHARS} characters: it is recorded as your answer to this finding. ` +
         `Or choose "${REPAIR_FROM_REVIEW}" or "${STOP_REVISION}". ` +
-        "When every finding has its answer, each section is drafted again, the claims the review accepted are " +
-        "kept as they are, and the whole Define is judged again. No answer passes a Define.",
+        "When every finding has its answer, " +
+        (state.define_revision_experiment ? "the revision may retain a checked prefix, " : "each section is drafted again, ") +
+        "the claims the review accepted are kept as they are, and the whole Define is judged again. No answer passes a Define.",
     ].join("\n"),
     options: [...FINDING_OPTIONS],
     multi_select: false,
@@ -220,11 +222,17 @@ export function operatorWords(answer: Pick<UserAnswer, "selected" | "freeform">)
   return { text };
 }
 
-/** Every section back to pending, with the text the review refused kept as what its next draft revises. */
+/** Redraft everything except a verified prefix in an explicit benchmark arm. */
 function openRevision(state: PipelineState): PipelineState {
+  const reused = reusableDefinePrefix(state);
+  const define_revision = state.define_revision!;
+  const rounds = reused.length ? define_revision.rounds.map((round, index) =>
+    index === define_revision.rounds.length - 1 ? { ...round, reused_prefix: reused } : round) : define_revision.rounds;
+  const keep = new Set(reused.map(({ section }) => section));
   return {
     ...state,
-    sections: state.sections.map((section) => ({
+    define_revision: { ...define_revision, rounds },
+    sections: state.sections.map((section) => keep.has(section.section_type) ? section : ({
       ...section, status: "pending" as const, attempt: 0, violation_count: 0, last_violations: [], attempt_log: [],
       revises: section.content,
     })),

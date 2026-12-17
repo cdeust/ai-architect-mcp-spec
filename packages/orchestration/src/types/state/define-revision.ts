@@ -60,11 +60,14 @@ export const ReviewRoundSchema = z.strictObject({
   reviewed_sha256: Digest,
   findings: z.array(ReviewFindingSchema).min(1),
   frozen: z.array(SourceSpanSchema),
+  reused_prefix: z.array(z.strictObject({ section: SectionTypeSchema, content_sha256: Digest })).optional(),
 });
 export type ReviewRound = z.infer<typeof ReviewRoundSchema>;
 
 /** Optional field of PipelineStateSchema. Only a planning run whose review was refused has it. */
 export const DefineRevisionStateFields = {
+  /** Explicit internal benchmark arm; the normal planning entry point never sets this. */
+  define_revision_experiment: z.literal("reuse-reviewed-prefix-v1").optional(),
   define_revision: z.strictObject({
     /** One round per refused review, in order. A round whose findings are all settled was drafted again. */
     rounds: z.array(ReviewRoundSchema),

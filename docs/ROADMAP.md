@@ -197,3 +197,17 @@ These are decisions, not gaps waiting to be filled.
 
 Nothing is planned past July 2027. Items that emerge will be added here with the date they were
 added and the reason they were prioritized.
+
+The real-run benchmark accepts an explicit `define_revision_experiment` on a
+planning arm: `full-redraft-v1` or `reuse-reviewed-prefix-v1`. Both arms may
+answer the offered “Repair from the review” choice when the fixture does not
+supply an exact question answer; neither invents an operator decision. The
+targeted arm checks the exact refused document and reuses only the prefix
+before the earliest affected section, since each later draft reads all
+earlier passed sections. Missing evidence and new operator facts fall back to
+a full redraft. Both arms independently review the assembled Define again,
+then follow the same Plan review path. The arm record identifies the refused
+digest and exact reused section digests; summary costs stay separate by arm
+strategy. Local fixtures verify behavior, not savings. Real comparisons need
+matched model routes, inputs, criteria and independently observed first-pass,
+local-repair and dependency-repair cohorts; unobserved cohorts are not passes.

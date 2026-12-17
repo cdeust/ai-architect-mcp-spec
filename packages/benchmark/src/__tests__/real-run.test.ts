@@ -1,9 +1,10 @@
+import { DEFINE_FINDING_PREFIX, REPAIR_FROM_REVIEW, claimIdsInJudgePrompt, type NextAction } from "@prd-gen/orchestration";
 import { loadArms } from "../real-run/plan-file.js";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 import { cannedInvoke } from "../real-run/canned-ports.js";
 import { summaryRow } from "../real-run/report.js";
-import { runBench } from "../real-run/run-bench.js";
+import { revisionTrace, runBench, scheduledAnswer } from "../real-run/run-bench.js";
 import type { Ports, RunPlan } from "../real-run/types.js";
 
 const plan: RunPlan = { call_timeout_ms: 600000, limits: { max_invocations: 80, max_cost_usd: 25, max_unmetered_calls: 2, max_steps: 200 }, description: "build a simple feature for OAuth login", prd_context: "feature",
@@ -273,4 +274,84 @@ it("preserves the printable cause when an invoker rejects with a string", async 
   const record = await runBench(plan, { ...ports, invoke: async () => { throw "transport closed"; } });
   expect(record.rows[0].error).toBe("transport closed");
   expect(record.terminal.kind).toBe("failed");
+});
+
+it("persists distinct refusal cohorts for full redrafts without storing review text", () => {
+  const finding = { subject: "private", text: "private", verdicts: [], claims: [] };
+  const reviewed_sha256 = "a".repeat(64);
+  const a = { section: "testing", span: "private" } as const;
+  const b = { section: "acceptance_criteria", span: "private" } as const;
+  const first = { reviewed_sha256, frozen: [], findings: [{ ...finding, spans: [a, a] }] };
+  const second = { reviewed_sha256, frozen: [], findings: [{ ...finding, spans: [a, b] }, { ...finding, spans: [] }] };
+  expect(revisionTrace(undefined)).toEqual([]);
+  expect(revisionTrace({ rounds: [first, second] })).toEqual([
+    { reviewed_sha256, reused_prefix: [], affected_sections: ["testing"], fully_anchored: true },
+    { reviewed_sha256, reused_prefix: [], affected_sections: ["acceptance_criteria", "testing"], fully_anchored: false },
+  ]);
+  const reused_prefix = [{ section: "overview" as const, content_sha256: "b".repeat(64) }];
+  expect(revisionTrace({ rounds: [{ ...first, reused_prefix }] })[0]?.reused_prefix).toEqual(reused_prefix);
+});
+
+it("drives both benchmark strategies through refusal and whole-document re-review", async () => {
+  const planning = {
+    step: "delivery", verdict_cap: 20,
+    drafter: { provider: "anthropic" as const, model: "fixture-drafter" },
+    reviewer: { provider: "anthropic" as const, model: "fixture-reviewer" },
+  };
+  const draft = "Verify AC-001 and AC-002.\n\n```python\ndef test_keeps_receipt():\n    assert kept\n```";
+  const nominal = async (mode: RunPlan["define_revision_experiment"]) => {
+    const run = await runBench({ ...plan, planning, define_revision_experiment: mode }, {
+      ...ports,
+      invoke: async (inv, settings, row) => {
+        const canned = await cannedInvoke(inv, settings, row);
+        if (row.batch_id === "section_generate_testing") {
+          return { ...canned, text: inv.prompt.includes("<revision>")
+            ? draft.replace("assert kept", "assert kept == expected_receipt") : draft };
+        }
+        if (row.batch_id.startsWith("self_check_verify")) {
+          return { ...canned, text: JSON.stringify(claimIdsInJudgePrompt(inv.prompt).map((claim_id) => ({
+            claim_id, verdict: claim_id.startsWith("TEST-001") && !inv.prompt.includes("expected_receipt")
+              ? "FAIL" : "PASS", rationale: "Compare the recorded receipt.", caveats: [], confidence: 0.9,
+          }))) };
+        }
+        return canned;
+      },
+    });
+    return run;
+  };
+  const disabled = await nominal(undefined);
+  expect(disabled.terminal).toMatchObject({ kind: "stopped", reason: expect.stringContaining("unregistered question:") });
+  expect(disabled.define_revision_trace).toBeUndefined();
+  const full = await nominal("full-redraft-v1");
+  const targeted = await nominal("reuse-reviewed-prefix-v1");
+  const counted = (run: typeof full, prefix: string) => run.rows.filter(({ batch_id }) => batch_id.startsWith(prefix)).length;
+  expect(counted(full, "section_generate_")).toBe(8);
+  expect(counted(targeted, "section_generate_")).toBe(5);
+  for (const [run, mode] of [[full, "full-redraft-v1"], [targeted, "reuse-reviewed-prefix-v1"]] as const) {
+    expect(run.terminal).toMatchObject({ kind: "done", outcome: { status: "passed" } });
+    expect(run.define_revision_experiment).toBe(mode);
+    expect(counted(run, "self_check_scope_coverage_")).toBe(2);
+    expect(counted(run, "spec_plan_review_")).toBe(1);
+    expect(run.define_revision_trace).toHaveLength(1);
+    expect(run.define_revision_trace?.[0]).toMatchObject({ affected_sections: ["testing"], fully_anchored: true });
+  }
+  expect(full.define_revision_trace?.[0]?.reused_prefix).toEqual([]);
+  expect(targeted.define_revision_trace?.[0]?.reused_prefix.map(({ section }) => section))
+    .toEqual(["overview", "requirements", "acceptance_criteria"]);
+});
+
+it("answers only an offered, single-choice benchmark repair unless the case supplies an exact answer", () => {
+  const experimental = { ...plan, define_revision_experiment: "full-redraft-v1" as const };
+  const id = DEFINE_FINDING_PREFIX + "fixture";
+  const repair: Extract<NextAction, { kind: "ask_user" }> = {
+    kind: "ask_user", question_id: id, header: "Finding", description: "What now?",
+    options: [{ label: REPAIR_FROM_REVIEW, description: "Use the review" }], multi_select: false,
+  };
+  expect(scheduledAnswer(experimental, repair)).toEqual({ selected: [REPAIR_FROM_REVIEW] });
+  expect(scheduledAnswer(experimental, { ...repair, options: undefined })).toBeUndefined();
+  expect(scheduledAnswer(experimental, { ...repair, options: [{ label: "Stop", description: "Stop" }] })).toBeUndefined();
+  expect(scheduledAnswer(experimental, { ...repair, multi_select: true })).toBeUndefined();
+  expect(scheduledAnswer(experimental, { ...repair, question_id: "other" })).toBeUndefined();
+  const answer = { selected: [], freeform: "Keep the approved receipt." };
+  expect(scheduledAnswer({ ...experimental, answers: { [id]: answer } }, repair)).toBe(answer);
 });

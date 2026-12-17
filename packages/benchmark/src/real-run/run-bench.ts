@@ -1,6 +1,6 @@
 import { addCost, reportedDollars, type CostTally } from "./cli-budget.js";
 import { finishRecord } from "./run-record.js";
-import { makeCannedDispatcher, newPipelineState, step, type ActionResult, type NextAction, type SpawnSubagentsAction } from "@prd-gen/orchestration";
+import { DEFINE_FINDING_PREFIX, REPAIR_FROM_REVIEW, makeCannedDispatcher, newPipelineState, step, type ActionResult, type NextAction, type PipelineState, type SpawnSubagentsAction } from "@prd-gen/orchestration";
 import type { Invocation, InvokeResult, ModelReceipt, Ports, Row, RunPlan, RunRecord, Settings, Stopped } from "./types.js";
 
 export function observedReceipt(inv: Invocation, result: InvokeResult): ModelReceipt | undefined {
@@ -124,13 +124,24 @@ async function batch(
 }
 
 function initialState(plan: RunPlan) {
-  return newPipelineState({
+  const state = newPipelineState({
     run_id: "real-run",
     feature_description: plan.description,
     prd_context: plan.prd_context,
     request_size: plan.request_size,
     ...(plan.planning && { planning_request: plan.planning }),
   });
+  return plan.define_revision_experiment === "reuse-reviewed-prefix-v1"
+    ? { ...state, define_revision_experiment: plan.define_revision_experiment } : state;
+}
+
+export function scheduledAnswer(plan: RunPlan, action: Extract<NextAction, { kind: "ask_user" }>) {
+  if (Object.hasOwn(plan.answers, action.question_id)) return plan.answers[action.question_id];
+  if (plan.define_revision_experiment && action.question_id.startsWith(DEFINE_FINDING_PREFIX) &&
+      !action.multi_select && action.options?.some(({ label }) => label === REPAIR_FROM_REVIEW)) {
+    return { selected: [REPAIR_FROM_REVIEW] };
+  }
+  return undefined;
 }
 
 export async function runBench(plan: RunPlan, ports: Ports): Promise<RunRecord> {
@@ -169,14 +180,27 @@ export async function runBench(plan: RunPlan, ports: Ports): Promise<RunRecord> 
       }
       result = measured;
     } else if (action.kind === "ask_user") {
-      if (!Object.hasOwn(plan.answers, action.question_id)) {
+      const answer = scheduledAnswer(plan, action);
+      if (!answer) {
         terminal = stopped(`unregistered question: ${action.question_id}`);
         break;
       }
-      result = { ...plan.answers[action.question_id], kind: "user_answer", question_id: action.question_id };
+      result = { ...answer, kind: "user_answer", question_id: action.question_id };
     } else {
       result = canned(action);
     }
   }
-  return finishRecord(state, terminal, rows, steps, batches, ports.clock() - start);
+  const record = finishRecord(state, terminal, rows, steps, batches, ports.clock() - start);
+  if (!plan.define_revision_experiment) return record;
+  return { ...record, define_revision_experiment: plan.define_revision_experiment,
+    define_revision_trace: revisionTrace(state.define_revision) };
+}
+
+export function revisionTrace(revision: PipelineState["define_revision"]): NonNullable<RunRecord["define_revision_trace"]> {
+  return (revision?.rounds ?? []).map(({ reviewed_sha256, reused_prefix, findings }) => ({
+    reviewed_sha256,
+    reused_prefix: reused_prefix ?? [],
+    affected_sections: [...new Set(findings.flatMap(({ spans }) => spans.map(({ section }) => section)))].sort(),
+    fully_anchored: findings.every(({ spans }) => spans.length > 0),
+  }));
 }

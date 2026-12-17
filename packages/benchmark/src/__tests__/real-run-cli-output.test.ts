@@ -152,3 +152,22 @@ it("includes metered planning calls but excludes the nonplanning arm from the co
     `\n\n## Cost per accepted Plan (pooled planning arms)\n\nAccepted: 1/1; skipped: 0; calls without cost: 0.\nReported API-equivalent USD across attempted planning arms: ${expected}.\nAPI-equivalent USD per accepted Plan: ${expected}.\n`,
   );
 });
+
+it("groups multiple planning attempts by their declared revision strategy", async () => {
+  const plan = JSON.parse(readFileSync(new URL("../../real-run/plans/prompt-evals.json", import.meta.url), "utf8"));
+  const arm = plan.arms.find((candidate: { planning?: unknown }) => candidate.planning)!;
+  plan.arms = ["full-redraft-v1", "full-redraft-v1", "reuse-reviewed-prefix-v1"].map((strategy, i) => ({
+    ...arm, name: "strategy-" + i, define_revision_experiment: strategy,
+  }));
+  const write = vi.fn(async (_path: unknown, _data: unknown, _opts?: unknown) => {});
+  const host = harness({}, {
+    loadArms: async () => parsePlan(plan),
+    mkdir: vi.fn(), stat: vi.fn(), append: vi.fn(), writeFile: write, invoker: () => cannedInvoke,
+  });
+  const result = await host.run("--i-accept-model-cost", "--plan", "eval", "--out", "out");
+  expect(result.status).toBe(0);
+  const summary = String(write.mock.calls.find(([p]) => p === join("out", "summary.md"))?.[1]);
+  expect(summary).toContain("## Cost per accepted Plan (full-redraft-v1)\n\nAccepted: 2/2");
+  expect(summary).toContain("## Cost per accepted Plan (reuse-reviewed-prefix-v1)\n\nAccepted: 1/1");
+  expect(summary).not.toContain("Cost per accepted Plan (pooled planning arms)");
+});
