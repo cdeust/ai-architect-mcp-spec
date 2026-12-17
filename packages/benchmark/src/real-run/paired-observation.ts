@@ -64,13 +64,14 @@ function modelsMatchForReachedStages(first: RunRecord, second: RunRecord): boole
   // A metered, completed Define refusal is an outcome of the experiment, not
   // a Plan model mismatch. Do not waive model checks for two arms that both
   // entered Plan, or for an arm stopped by a cap or an invocation failure.
-  return (a.plan.size === 0 && stoppedAtDefineRefusal(first) && enteredPlan(second)) ||
-    (b.plan.size === 0 && stoppedAtDefineRefusal(second) && enteredPlan(first));
+  if (a.plan.size === 0) return stoppedAtDefineRefusal(first) && enteredPlan(second);
+  if (b.plan.size === 0) return stoppedAtDefineRefusal(second) && enteredPlan(first);
+  return false;
 }
 
 function stoppedAtDefineRefusal(record: RunRecord): boolean {
-  return record.terminal?.kind === "done" &&
-    record.terminal.outcome?.status === "needs_attention" &&
+  // finishRecord sets this outcome only for a completed run.
+  return record.quality.outcome?.status === "needs_attention" &&
     record.planning_eval?.define_review_clear === false &&
     !record.planning_eval.plan_draft_invoked && !record.planning_eval.plan_review_invoked &&
     record.rows.every(row => row.error === null);

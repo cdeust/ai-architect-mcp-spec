@@ -131,9 +131,8 @@ describe("observed matched Define pair", () => {
     refused.record.planning_eval = { ...refused.record.planning_eval!,
       define_review_clear: false, plan_draft_invoked: false, plan_review_invoked: false,
     };
-    refused.record.terminal = { kind: "done", outcome: {
-      status: "needs_attention", reasons: ["Define review refused"],
-    } } as RunRecord["terminal"];
+    refused.record.quality = { outcome: { status: "needs_attention", reasons: ["Define review refused"] },
+      hard_output_score: null, distribution: null };
     return { accepted, refused };
   }
 
@@ -143,23 +142,34 @@ describe("observed matched Define pair", () => {
     expect(assessDefinePair("local-revision", [refused, accepted])).toBeNull();
     expect(assessDefinePair("clean-first-pass", [accepted, refused])).toContain("without a revision");
     expect(assessDefinePair("cross-section-revision", [accepted, refused])).toContain("declared case");
+    const plan = accepted.record.rows[1];
+    accepted.record.rows.push({
+      ...plan, batch_id: "spec_plan_review_test", purpose: "judge", agent_type: "reviewer",
+      attribution_v1: { ...plan.attribution_v1!, attempt: 3 },
+    });
+    expect(assessDefinePair("local-revision", [accepted, refused])).toBeNull();
   });
 
-  it.each(["cap", "no-outcome", "passed", "define-clear", "reported-plan", "reported-review",
-    "invocation-error", "model-swap", "plan-model-missing", "not-admitted", "draft-not-invoked",
+  it.each(["no-outcome", "passed", "missing-refusal-eval", "missing-plan-eval", "define-clear", "reported-plan",
+    "reported-review", "invocation-error", "model-swap", "plan-model-missing", "not-admitted", "draft-not-invoked",
     "define-extra-role", "both-entered", "unrecognised-plan-batch"])(
     "does not waive missing or different models for an unproven refusal (%s)", defect => {
       const { accepted, refused } = oneSidedPlan();
       const evaluated = refused.record.planning_eval!;
-      if (defect === "cap") refused.record.terminal = { kind: "stopped", reason: "max_calls" };
-      if (defect === "no-outcome") refused.record.terminal = { kind: "done" } as RunRecord["terminal"];
-      if (defect === "passed") refused.record.terminal = { kind: "done", outcome: {
-        status: "passed", reasons: [],
-      } } as RunRecord["terminal"];
+      if (defect === "no-outcome") refused.record.quality.outcome = null;
+      if (defect === "passed") refused.record.quality.outcome = { status: "passed", reasons: [] };
+      if (defect === "missing-refusal-eval") delete refused.record.planning_eval;
+      if (defect === "missing-plan-eval") delete accepted.record.planning_eval;
       if (defect === "define-clear") refused.record.planning_eval = { ...evaluated, define_review_clear: true };
       if (defect === "reported-plan") refused.record.planning_eval = { ...evaluated, plan_draft_invoked: true };
       if (defect === "reported-review") refused.record.planning_eval = { ...evaluated, plan_review_invoked: true };
-      if (defect === "invocation-error") refused.record.rows[0].error = "runner unavailable";
+      if (defect === "invocation-error") {
+        const row = refused.record.rows[0];
+        refused.record.rows.push({
+          ...row, error: "runner unavailable",
+          attribution_v1: { ...row.attribution_v1!, attempt: 2 },
+        });
+      }
       if (defect === "model-swap") refused.record.rows[0].usage!.model_reported = "different";
       if (defect === "plan-model-missing") accepted.record.rows[1].usage!.model_reported = "";
       if (defect === "not-admitted") accepted.record.planning_eval = {
@@ -178,6 +188,7 @@ describe("observed matched Define pair", () => {
         });
       }
       expect(assessDefinePair("local-revision", [accepted, refused])).toContain("models differ");
+      expect(assessDefinePair("local-revision", [refused, accepted])).toContain("models differ");
     },
   );
 
