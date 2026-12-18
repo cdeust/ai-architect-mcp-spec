@@ -43,28 +43,36 @@ const EPIC_SIGNALS = [
   /\balso\b/i,
 ];
 
-/** Words a period follows inside a sentence; any other word a period ends with a blank after ends it. */
-const ABBREVIATIONS = new Set(["cf", "eg", "ie", "incl", "viz", "vs"]);
-/** An abbreviation of single letters, each with its period: "e.g", "i.e", "U.S", "E.U". */
-const LETTER_ABBREVIATION = /^(\p{L}\.)+\p{L}$/u;
-/** The word a period ends: the letters and periods just before it, without a bracket or quote that opens it. */
-const WORD_BEFORE = /[\p{L}.]*$/u;
+/** Words a period follows inside a sentence, in any case; any other word a period ends with a blank after ends it. */
+const ABBREVIATIONS = new Set(["a.k.a", "a.m", "cf", "e.g", "eg", "i.e", "ie", "incl", "p.m", "viz", "vs"]);
+/** An abbreviation of capitals, each with its period: "U.S", "E.U", "U.S.A". */
+const CAPITAL_ABBREVIATION = /^(\p{Lu}\.)+\p{Lu}$/u;
+/** The word a period ends, read backward from the period (lastIndex): the letters and periods just before it. */
+const WORD_BEFORE = /(?<=([\p{L}.]*))/uy;
+/** A blank then a capital, read from where it starts (lastIndex). */
+const CAPITAL_AFTER = /\s+\p{Lu}/uy;
 
 /**
  * Whether the period at `end` of `line` ends its sentence. It does not after
- * one of ABBREVIATIONS ("vs.", "cf."), or after an abbreviation of single letters
- * ("e.g.", "i.e."), unless that one is in capitals and the next word opens
- * with a capital: "Move hosting to the E.U. The move…" ends after "E.U.".
- * A name with a period inside it that is no such abbreviation ends its
- * sentence as any word does: "parser.ts.", "20.19.", "Node.js.",
- * "example.com.".
+ * one of ABBREVIATIONS ("vs.", "e.g.", "a.m."), nor after an abbreviation
+ * of capitals unless the next word opens with a capital: "Move hosting to
+ * the E.U. The move…" ends after "E.U.", "the U.S. east region" does not.
+ * Any other word ends its sentence, a name with a period inside it too:
+ * "parser.ts.", "x.c.", "20.19.", "Node.js.", "example.com.".
+ *
+ * Each read starts at the period and goes no further than the word before
+ * it or the blank after it: a period a sentence end is looked for at has a
+ * blank after it, so the words and blanks read for two periods never
+ * overlap, and the cut of a line is linear in its length.
  */
 function endsSentence(line: string, end: number): boolean {
-  // WORD_BEFORE matches every text, the empty one included.
-  const word = WORD_BEFORE.exec(line.slice(0, end))![0];
+  WORD_BEFORE.lastIndex = end;
+  // A lookbehind is matched backward from lastIndex, and a word of no letter still matches.
+  const word = WORD_BEFORE.exec(line)![1]!;
   if (ABBREVIATIONS.has(word.toLowerCase())) return false;
-  if (!LETTER_ABBREVIATION.test(word)) return true;
-  return word === word.toUpperCase() && /^\s+\p{Lu}/u.test(line.slice(end + 1));
+  if (!CAPITAL_ABBREVIATION.test(word)) return true;
+  CAPITAL_AFTER.lastIndex = end + 1;
+  return CAPITAL_AFTER.test(line);
 }
 
 /**

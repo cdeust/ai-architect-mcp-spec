@@ -57,6 +57,12 @@ function guidanceOf(prompt: string): string {
   return match[1]!;
 }
 
+/** The sections a draft prompt gives as passed: the data line of its <prior_sections> block; none without the block. */
+function priorSections(prompt: string): Array<{ section_type: string; content: string }> {
+  const block = /^<prior_sections>\n.*\n(.*)\n<\/prior_sections>$/m.exec(prompt);
+  return block === null ? [] : JSON.parse(block[1]!);
+}
+
 describe("section drafts see the sections already passed", () => {
   const prompts = draftPrompts();
 
@@ -67,9 +73,7 @@ describe("section drafts see the sections already passed", () => {
       (section) => section.section_type === "requirements" && section.status === "passed",
     );
     expect(requirements?.content).toBeTruthy();
-    const block = /<prior_sections>\n([\s\S]*?)\n<\/prior_sections>/.exec(drafted!.prompt);
-    expect(block).not.toBeNull();
-    expect(block![1]).toContain(requirements!.content!);
+    expect(priorSections(drafted!.prompt)).toContainEqual({ section_type: "requirements", content: requirements!.content! });
   });
 
   it("gives a section no prior block when no section has passed before it", () => {
@@ -80,8 +84,10 @@ describe("section drafts see the sections already passed", () => {
 
   it("never shows a section to itself or a section not yet passed", () => {
     const drafted = prompts.get("requirements")!;
-    expect(drafted.prompt).not.toContain("<section type=\"requirements\">");
-    expect(drafted.prompt).not.toContain("<section type=\"acceptance_criteria\">");
+    const shown = priorSections(drafted.prompt).map(({ section_type }) => section_type);
+    expect(shown.length).toBeGreaterThan(0);
+    expect(shown).not.toContain("requirements");
+    expect(shown).not.toContain("acceptance_criteria");
   });
 });
 

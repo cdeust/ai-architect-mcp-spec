@@ -18,6 +18,8 @@ describe("the opening of a request grows less than quadratically", () => {
   it.each([
     ["headings with no text before the paragraph", (n: number) => "#\n".repeat(n) + "Body.", 8_000],
     ["an unclosed front matter of keys", (n: number) => "---\n" + "key: x\n".repeat(n) + "Body.", 8_000],
+    ["a front matter of keys", (n: number) => "---\n" + Array.from({ length: n }, (_, i) => `key${i}: x\n`).join("") + "---\nBody.", 8_000],
+    ["a front matter of prose", (n: number) => "---\n" + "Goal: x.\n\nMore.\n".repeat(n) + "---\nBody.", 8_000],
     ["a paragraph of unclosed code spans", (n: number) => "`a ".repeat(n), 8_000],
     ["a paragraph of unclosed links", (n: number) => "[a ".repeat(n), 8_000],
     ["a paragraph of unclosed emphasis", (n: number) => "*a _b ".repeat(n), 8_000],

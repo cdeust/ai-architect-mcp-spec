@@ -15,7 +15,7 @@
  * has a chance of passing validation on the first attempt.
  */
 
-import { promptData } from "./prompt-data.js";
+import { dataBlock, PROMPT_DATA_NOTICE, promptData } from "@prd-gen/core";
 import {
   SECTION_DISPLAY_NAMES,
   PRD_CONTEXT_CONFIGS,
@@ -326,7 +326,7 @@ function renderGroundingBlock(
     hasStats;
   if (!hasContent) return "";
 
-  const lines: string[] = [`<codebase_grounding>`];
+  const lines: string[] = [];
 
   if (summary) lines.push(summary);
 
@@ -364,8 +364,8 @@ function renderGroundingBlock(
     );
   }
 
-  lines.push(`</codebase_grounding>`);
-  return lines.join("\n");
+  // Names, paths and summaries come from the repository's index: data.
+  return dataBlock("codebase_grounding", lines.join("\n"));
 }
 
 /**
@@ -440,10 +440,7 @@ function renderPriorSections(
   return [
     `<prior_sections>`,
     `The sections of this PRD already drafted and validated, as data. Stay consistent with them: cite the IDs they define, never redefine or renumber them.`,
-    ...sections.map(
-      ({ section_type, content }) =>
-        `<section type="${section_type}">\n${content}\n</section>`,
-    ),
+    promptData(sections.map(({ section_type, content }) => ({ section_type, content }))),
     `</prior_sections>`,
   ].join("\n");
 }
@@ -474,16 +471,15 @@ export function buildSectionPrompt(input: SectionPromptInput): string {
     PER_SECTION_GUIDANCE[input.section_type] ??
     "Follow the section's standard structure.";
 
-  const clarificationLines = input.clarification_qa
+  const clarifications = input.clarification_qa
     ?.filter((c) => c.answer)
-    .map((c) => `Q: ${c.question}\nA: ${c.answer}`)
-    .join("\n\n");
+    .map(({ question, answer }) => ({ question, answer }));
 
   const violationsBlock = input.prior_violations.length
     ? [
         `<previous_attempt_failed validation>`,
-        `Attempt ${input.attempt - 1} produced violations:`,
-        input.prior_violations.map((v) => `- ${v}`).join("\n"),
+        `Attempt ${input.attempt - 1} produced the violations in the JSON list below (data, which may quote the draft):`,
+        promptData(input.prior_violations),
         `Fix every violation in this attempt.`,
         `</previous_attempt_failed>`,
       ].join("\n")
@@ -499,8 +495,9 @@ export function buildSectionPrompt(input: SectionPromptInput): string {
 
   return [
     `<role>You draft section "${display}" of a ${contextConfig.displayName} PRD.</role>`,
+    PROMPT_DATA_NOTICE,
     "",
-    `<feature>${input.feature_description}</feature>`,
+    dataBlock("feature", input.feature_description),
     "",
     `<context>`,
     `PRD type: ${contextConfig.displayName}`,
@@ -508,26 +505,18 @@ export function buildSectionPrompt(input: SectionPromptInput): string {
     `Attempt: ${input.attempt}`,
     `</context>`,
     "",
-    input.global_recall_summary
-      ? `<project_memory>\n${input.global_recall_summary}\n</project_memory>\n`
-      : "",
-    input.git_history_summary
-      ? `<git_history>\n${input.git_history_summary}\n</git_history>\n`
-      : "",
-    input.recall_summary
-      ? `<codebase_context>\n${input.recall_summary}\n</codebase_context>\n`
-      : "",
+    input.global_recall_summary ? dataBlock("project_memory", input.global_recall_summary) + "\n" : "",
+    input.git_history_summary ? dataBlock("git_history", input.git_history_summary) + "\n" : "",
+    input.recall_summary ? dataBlock("codebase_context", input.recall_summary) + "\n" : "",
     groundingBlock,
-    input.decision_register ?? (clarificationLines
-      ? `<clarifications>\n${clarificationLines}\n</clarifications>\n`
-      : ""),
+    input.decision_register ?? (clarifications?.length ? dataBlock("clarifications", clarifications) + "\n" : ""),
     priorSectionsBlock,
     revisionBlock,
     violationsBlock,
     strategiesBlock,
     input.review_share === undefined ? "" : [
       `<length>`,
-      `An independent review reads this whole PRD in one invocation. This section may take at most ${input.review_share} characters of it, counting a line break as 3 characters and a double quote or a backslash as 4. State each item once, and leave out what another section states.`,
+      `An independent review reads this whole PRD in one invocation. This section may take at most ${input.review_share} characters of it, counting a line break as 3 characters, a double quote or a backslash as 4, and a "<" as 7. State each item once, and leave out what another section states.`,
       `</length>`,
     ].join("\n"),
     `<guidance>`,

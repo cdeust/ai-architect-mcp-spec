@@ -23,6 +23,10 @@ describe("withoutFrontMatter: a front matter", () => {
     ["---\ndescription: >\n  long text\n  more\n---\nBody", "Body"],
     ["---\ntitle: x\n---\nBody\n---\nMore", "Body\n---\nMore"],
     ["---\ntitle: x\n---", ""],
+    // Valid YAML mappings that no hand-written key rule read: an indented mapping, a blank before the colon.
+    ["---\n  title: x\n---\nBody", "Body"],
+    ["---\ntitle : x\n---\nBody", "Body"],
+    ["---\nGoal: add SSO.\nMore: x\n---\nBody", "Body"],
   ])("is left out of %j", (text, rest) => {
     expect(withoutFrontMatter(text)).toBe(rest);
   });
@@ -36,10 +40,12 @@ describe("withoutFrontMatter: no front matter", () => {
     ["an opening line with more after it", "--- x\ntitle: x\n---\nBody"],
     ["an opening line of dots", "...\ntitle: x\n...\nBody"],
     ["prose for its first line", "---\nThe prose and more.\n---\nBody"],
-    ["a list for its first line", "---\n- item\n---\nBody"],
-    ["an indented first line", "---\n  title: x\n---\nBody"],
-    ["a key with no blank after its colon", "---\ntitle:x\n---\nBody"],
-    ["a key with a blank before its colon", "---\ntitle : x\n---\nBody"],
+    // The review of b82966de: a first line that reads as a key, then prose, is no YAML.
+    ["a key, a blank line, then prose", "---\nGoal: add SSO.\n\nMore.\n---\nBody"],
+    ["a list", "---\n- item\n---\nBody"],
+    ["a null", "---\n~\n---\nBody"],
+    ["nothing between its lines", "---\n\n---\nBody"],
+    ["a word with no blank after its colon", "---\ntitle:x\n---\nBody"],
     ["a quoted key with no closing quote", "---\n\"title: x\n---\nBody"],
     ["no closing line", "---\ntitle: x\nBody"],
     ["a closing line with more after it", "---\ntitle: x\n--- \nBody"],

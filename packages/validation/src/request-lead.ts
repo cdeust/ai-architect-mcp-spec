@@ -12,6 +12,7 @@
  * as in define-handoff.ts. Only the front matter is read before the parser,
  * because CommonMark has none: see withoutFrontMatter.
  */
+import { load } from "js-yaml";
 import MarkdownIt from "markdown-it";
 
 const blocks = new MarkdownIt("commonmark").disable("inline");
@@ -21,28 +22,34 @@ const inline = new MarkdownIt("commonmark");
 const FRONT_MATTER_OPEN = /^---\r?$/;
 /** The line that closes a front matter. */
 const FRONT_MATTER_CLOSE = /^(?:---|\.\.\.)\r?$/;
-/** A YAML key, plain ("title"), dotted ("app.name") or quoted, then a colon and a blank or the end. */
-const YAML_KEY = /^(?:[\w.-]+|"[^"]*"|'[^']*'):(?:\s|$)/;
 /** Whether a text carries a letter or a digit. */
 const CARRIES_TEXT = /[\p{L}\p{N}]/u;
 
+/** Whether a YAML value is a mapping: an object, neither null nor a list. */
+function isMapping(value: unknown): boolean {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
 /**
  * The text after the YAML front matter that opens `text`, or `text` itself.
- * A front matter is one only when the document's first line is exactly
- * "---", its first line that is not blank is a YAML key (YAML_KEY), and a
- * later line is exactly "---" or "...". Everything between the two is the
- * front matter, whatever it holds (lists, indented lines, multiline
- * scalars). Any other opening "---" is left to CommonMark, which reads a
- * thematic break or the underline of a title.
+ * A front matter is, as Jekyll defines it and GitHub renders it, the first
+ * thing in the document: a line exactly "---", then valid YAML, then the
+ * first line exactly "---" or "..." after it; here its YAML must also be a
+ * mapping (keys and their values). Any other opening "---" is left to
+ * CommonMark, which reads a thematic break or the underline of a title:
+ * prose between two "---" lines ("Goal: add SSO.", a blank line, "More.")
+ * is no YAML, so it is read as the request.
  */
 export function withoutFrontMatter(text: string): string {
   const [opening, ...rest] = text.split("\n");
-  const key = rest.find((line) => line.trim() !== "");
-  // The lines before the key are blank and a key is no closing line: the first closing line follows the key.
   const close = rest.findIndex((line) => FRONT_MATTER_CLOSE.test(line));
-  // With no key, `key` is undefined, which RegExp.test reads as "undefined": no YAML key.
-  if (!FRONT_MATTER_OPEN.test(opening!) || !YAML_KEY.test(key!) || close === -1) return text;
-  return rest.slice(close + 1).join("\n");
+  if (!FRONT_MATTER_OPEN.test(opening!) || close === -1) return text;
+  try {
+    // js-yaml, the parser of the audit flags, reads one document and throws on any text that is not YAML.
+    return isMapping(load(rest.slice(0, close).join("\n"))) ? rest.slice(close + 1).join("\n") : text;
+  } catch {
+    return text;
+  }
 }
 
 /** The inline Markdown `content` as a person reads it: its text, a space for a line break, no code and no HTML. */

@@ -20,7 +20,7 @@
  * source: cross-audit code-reviewer H1 (Phase 3+4, 2026-04).
  */
 
-import { type JudgeRequest, agentSubagentType } from "@prd-gen/core";
+import { type JudgeRequest, agentSubagentType, dataBlock, PROMPT_DATA_NOTICE, promptData } from "@prd-gen/core";
 
 export interface BuiltJudgePrompt {
   readonly description: string;
@@ -57,34 +57,18 @@ export function buildJudgePrompt(req: JudgeRequest): BuiltJudgePrompt {
       ? `Apply the ${judge.name} reasoning pattern to evaluate the claim.`
       : `Apply your ${judge.name} role expertise to evaluate the claim.`;
 
-  const prdExcerpt = context.prd_excerpt
-    ? `<prd_excerpt>\n${context.prd_excerpt}\n</prd_excerpt>\n\n`
-    : "";
-
-  const codebaseSection = context.codebase_excerpts.length
-    ? `<codebase_context>\n${context.codebase_excerpts.join("\n---\n")}\n</codebase_context>\n\n`
-    : "";
-
-  const memorySection = context.memory_excerpts.length
-    ? `<memory_context>\n${context.memory_excerpts.join("\n---\n")}\n</memory_context>\n\n`
-    : "";
-
   const prompt = [
     `You are acting as a verification judge for a PRD.`,
     judgeDescription,
+    PROMPT_DATA_NOTICE,
     "",
-    `<claim>`,
-    `id: ${claim.claim_id}`,
-    `type: ${claim.claim_type}`,
-    `source_section: ${claim.source_section ?? "(unspecified)"}`,
-    `text: ${claim.text}`,
-    `</claim>`,
+    ...claimBlock(claim),
     "",
     `<evidence>`,
-    claim.evidence,
+    promptData(claim.evidence),
     `</evidence>`,
     "",
-    prdExcerpt + codebaseSection + memorySection,
+    contextSections(context),
     `<verdict_taxonomy>`,
     VERDICT_TAXONOMY,
     `</verdict_taxonomy>`,
@@ -164,14 +148,9 @@ export function buildBatchedJudgePrompt(
       : `Apply your ${judge.name} role expertise to evaluate each claim.`;
 
   const claimBlocks = requests.flatMap(({ claim }) => [
-    `<claim>`,
-    `id: ${claim.claim_id}`,
-    `type: ${claim.claim_type}`,
-    `source_section: ${claim.source_section ?? "(unspecified)"}`,
-    `text: ${claim.text}`,
-    `</claim>`,
+    ...claimBlock(claim),
     `<evidence claim_id="${claim.claim_id}">`,
-    claim.evidence,
+    promptData(claim.evidence),
     `</evidence>`,
     "",
   ]);
@@ -180,6 +159,7 @@ export function buildBatchedJudgePrompt(
     `You are acting as a verification judge for a PRD.`,
     judgeDescription,
     `There are ${requests.length} claim(s). Judge each one on its own: a verdict on one claim must not depend on the verdict you give another.`,
+    PROMPT_DATA_NOTICE,
     "",
     contextSections(context),
     ...claimBlocks,
@@ -220,15 +200,27 @@ export function claimIdsInJudgePrompt(prompt: string): readonly string[] {
   return [...prompt.matchAll(CLAIM_ID_LINE)].map((m) => m[1]);
 }
 
+/**
+ * A claim as a judge reads it. Its id, type and section are the pipeline's
+ * own; its text is the PRD's, given as prompt data: a text that holds a line
+ * break and "id: FR-999" cannot add a claim line (CLAIM_ID_LINE) nor close
+ * the block.
+ */
+function claimBlock(claim: JudgeRequest["claim"]): string[] {
+  return [
+    `<claim>`,
+    `id: ${claim.claim_id}`,
+    `type: ${claim.claim_type}`,
+    `source_section: ${claim.source_section ?? "(unspecified)"}`,
+    `text: ${promptData(claim.text)}`,
+    `</claim>`,
+  ];
+}
+
+/** The PRD excerpt, the codebase and the memory excerpts a judge reads, each a data block; none when absent. */
 function contextSections(context: JudgeRequest["context"]): string {
-  const prdExcerpt = context.prd_excerpt
-    ? `<prd_excerpt>\n${context.prd_excerpt}\n</prd_excerpt>\n\n`
-    : "";
-  const codebaseSection = context.codebase_excerpts.length
-    ? `<codebase_context>\n${context.codebase_excerpts.join("\n---\n")}\n</codebase_context>\n\n`
-    : "";
-  const memorySection = context.memory_excerpts.length
-    ? `<memory_context>\n${context.memory_excerpts.join("\n---\n")}\n</memory_context>\n\n`
-    : "";
+  const prdExcerpt = context.prd_excerpt ? dataBlock("prd_excerpt", context.prd_excerpt) + "\n\n" : "";
+  const codebaseSection = context.codebase_excerpts.length ? dataBlock("codebase_context", context.codebase_excerpts) + "\n\n" : "";
+  const memorySection = context.memory_excerpts.length ? dataBlock("memory_context", context.memory_excerpts) + "\n\n" : "";
   return prdExcerpt + codebaseSection + memorySection;
 }

@@ -7,6 +7,7 @@
  * COMPOSE a question, then asks the user via AskUserQuestion.
  */
 
+import { dataBlock, PROMPT_DATA_NOTICE } from "@prd-gen/core";
 import { scopeDecisionBlock } from "./scope-decision-block.js";
 import {
   PRD_CONTEXT_CONFIGS,
@@ -52,33 +53,26 @@ export function buildClarificationPrompt(
   // prior_qa is the full chronological clarification history (round 1 first,
   // no gaps, no sliding window — see handlers/clarification.ts where each
   // turn's round is assigned as `state.clarifications.length + 1` at append
-  // time). The round label for the entry at index `idx` is therefore `idx + 1`.
-  const priorBlock = input.prior_qa.length
-    ? input.prior_qa
-        .map(
-          (qa, idx) =>
-            `Round ${idx + 1}:\nQ: ${qa.question}\nA: ${qa.answer ?? "(no answer)"}`,
-        )
-        .join("\n\n")
-    : "(no prior questions)";
+  // time). The round of the entry at index `idx` is therefore `idx + 1`.
+  // Questions are a model's, answers the operator's: both are data.
+  const priorQa = input.prior_qa.map((qa, idx) => ({ round: idx + 1, question: qa.question, answer: qa.answer ?? null }));
 
   return [
     `<role>You are eliciting requirements for a ${ctx.displayName} PRD.</role>`,
+    PROMPT_DATA_NOTICE,
     "",
-    `<feature>${input.feature_description}</feature>`,
+    dataBlock("feature", input.feature_description),
     "",
     ...scopeDecisionBlock(input.scope_decision, "ask only within it."),
     `<round>${input.round} of ${clarificationRangeFor(input.prd_context, input.request_size ?? REQUEST_SIZE_DEFAULT)[1]}</round>`,
     "",
-    `<prior_questions_and_answers>`,
-    priorBlock,
-    `</prior_questions_and_answers>`,
+    dataBlock("prior_questions_and_answers", priorQa),
     "",
     input.recall_summary
-      ? `<codebase_context>\n${input.recall_summary.slice(0, 2000)}\n</codebase_context>`
+      ? dataBlock("codebase_context", input.recall_summary.slice(0, 2000))
       : "",
     input.git_history_summary
-      ? `<git_history>\n${input.git_history_summary.slice(0, 2000)}\n</git_history>`
+      ? dataBlock("git_history", input.git_history_summary.slice(0, 2000))
       : "",
     "",
     `<task>`,

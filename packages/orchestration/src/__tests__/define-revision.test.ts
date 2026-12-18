@@ -10,6 +10,7 @@
  * aos-planning-negotiation-stdio.test.ts.
  */
 import { createHash } from "node:crypto";
+import { promptData } from "@prd-gen/core";
 import { describe, expect, it } from "vitest";
 import {
   claimIdsInJudgePrompt, makeCannedDispatcher, newPipelineState, PipelineStateSchema, readDefineHandoff, readReviewedPlan, step,
@@ -548,7 +549,7 @@ describe("the revision of a refused Define", () => {
     const second = submit(trace, drafted(batch(trace.action), reworded));
     expect(second.action).toMatchObject({ kind: "spawn_subagents", batch_id: "section_generate_acceptance_criteria" });
     expect(batch(second.action).invocations[0]!.prompt).toContain(
-      `<previous_attempt_failed validation>\nAttempt 1 produced violations:\n- ${kept}\nFix every violation in this attempt.\n</previous_attempt_failed>`);
+      `<previous_attempt_failed validation>\nAttempt 1 produced the violations in the JSON list below (data, which may quote the draft):\n${promptData([kept])}\nFix every violation in this attempt.\n</previous_attempt_failed>`);
     expect(criteriaOf(second.state)).toMatchObject({
       status: "generating", attempt: 2, content: reworded, last_violations: [kept], revises: FIRST.acceptance_criteria,
     });
@@ -557,7 +558,7 @@ describe("the revision of a refused Define", () => {
 
     const unchanged = `[define_revision] refused text must change or go: ${AC2_SPAN.span}`;
     const third = submit({ state: second.state, action: second.action }, drafted(batch(second.action), FIRST.acceptance_criteria!));
-    expect(batch(third.action).invocations[0]!.prompt).toContain(`Attempt 2 produced violations:\n- ${unchanged}\nFix every violation`);
+    expect(batch(third.action).invocations[0]!.prompt).toContain(`Attempt 2 produced the violations in the JSON list below (data, which may quote the draft):\n${promptData([unchanged])}\nFix every violation`);
     expect(criteriaOf(third.state)).toMatchObject({ status: "generating", attempt: 3, last_violations: [unchanged] });
 
     const passed = submit({ state: third.state, action: third.action }, drafted(batch(third.action), REVISED_CRITERIA));

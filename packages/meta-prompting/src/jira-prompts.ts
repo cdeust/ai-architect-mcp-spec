@@ -6,6 +6,7 @@
  * tickets as one JSON object; the pipeline validates them and renders
  * 07-jira-tickets.md.
  */
+import { dataBlock, PROMPT_DATA_NOTICE } from "@prd-gen/core";
 import { scopeDecisionBlock } from "./scope-decision-block.js";
 
 export interface JiraPromptInput {
@@ -30,20 +31,19 @@ const RULES = [
 ];
 
 export function buildJiraPrompt(input: JiraPromptInput): string {
-  const sourceBlock = input.source_sections
+  // The PRD's sections are a model's drafts: data, each with its type.
+  const sources = input.source_sections
     .filter((s) => s.content)
-    .map((s) => `## Source: ${s.section_type}\n\n${s.content}`)
-    .join("\n\n");
+    .map(({ section_type, content }) => ({ section_type, content }));
 
   return [
     `<role>You generate JIRA tickets from a PRD.</role>`,
+    PROMPT_DATA_NOTICE,
     "",
-    `<feature>${input.feature_description}</feature>`,
+    dataBlock("feature", input.feature_description),
     ...scopeDecisionBlock(input.scope_decision, "plan tickets only within it."),
     "",
-    `<source_prd>`,
-    sourceBlock,
-    `</source_prd>`,
+    dataBlock("source_prd", sources),
     "",
     `<rules>`,
     RULES.join("\n"),
