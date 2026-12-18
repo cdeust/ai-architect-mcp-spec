@@ -58032,7 +58032,7 @@ function endsSentence(line, end) {
   return word === word.toUpperCase() && new RegExp("^\\s+\\p{Lu}", "u").test(line.slice(end + 1));
 }
 function firstSentence(line) {
-  for (const { index: index2 } of line.matchAll(/[.!?](?=\s|$)/g)) {
+  for (const { index: index2 } of line.matchAll(/[.!?](?=\s)/g)) {
     if (line[index2] !== "." || endsSentence(line, index2))
       return line.slice(0, index2 + 1);
   }

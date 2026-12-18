@@ -67,9 +67,13 @@ function endsSentence(line: string, end: number): boolean {
   return word === word.toUpperCase() && /^\s+\p{Lu}/u.test(line.slice(end + 1));
 }
 
-/** The line up to the end of its first sentence: a "!" or "?", or a period that ends it, then a blank or the end. */
+/**
+ * The line up to the end of its first sentence: a "!" or "?", or a period
+ * that ends it, then a blank. A line with no such end is one sentence; its
+ * last mark is no boundary to look for, since cutting there keeps the line.
+ */
 function firstSentence(line: string): string {
-  for (const { index } of line.matchAll(/[.!?](?=\s|$)/g)) {
+  for (const { index } of line.matchAll(/[.!?](?=\s)/g)) {
     if (line[index] !== "." || endsSentence(line, index)) return line.slice(0, index + 1);
   }
   return line;
