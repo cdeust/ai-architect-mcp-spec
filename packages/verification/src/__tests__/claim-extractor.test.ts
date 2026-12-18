@@ -11,6 +11,7 @@ import {
   extractClaimSpans,
   extractClaimSpansFromDocument,
 } from "../claim-spans.js";
+import * as verification from "../index.js";
 
 describe("ARCHITECTURE_CLAIM_SECTIONS", () => {
   // A planning run refuses to start without a panel reviewer when it plans one of these sections (#484): the list
@@ -19,6 +20,10 @@ describe("ARCHITECTURE_CLAIM_SECTIONS", () => {
     const typed = extractClaims(section, "The adapter follows a hexagonal, event-driven design.")
       .some(({ claim_type }) => claim_type === "architecture");
     expect(ARCHITECTURE_CLAIM_SECTIONS.includes(section)).toBe(typed);
+  });
+
+  it("is the list the package entry exports, which start_pipeline reads through section-plan", () => {
+    expect(verification.ARCHITECTURE_CLAIM_SECTIONS).toBe(ARCHITECTURE_CLAIM_SECTIONS);
   });
 });
 
