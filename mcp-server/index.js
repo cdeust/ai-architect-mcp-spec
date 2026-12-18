@@ -54282,6 +54282,16 @@ var ActionResultSchema = external_exports.discriminatedUnion("kind", [
   FileWrittenSchema
 ]);
 
+// packages/orchestration/dist/types/state/scope-decision.js
+var ScopeDecisionStateFields = {
+  scope_decision: external_exports.strictObject({
+    /** The feasibility question as it was asked. */
+    question: external_exports.string(),
+    /** The operator's words, within the bound of one clarification turn. */
+    answer: external_exports.string().min(1).max(CLARIFICATION_TURN_CHARS)
+  }).optional()
+};
+
 // packages/orchestration/dist/types/state/core-state.js
 var ClarificationTurnSchema = external_exports.object({
   round: external_exports.number().int().min(1),
@@ -54297,6 +54307,7 @@ var PipelineStateSchema = external_exports.object({
   ...SemanticReviewStateFields,
   ...PlanningStateFields,
   ...DefineRevisionStateFields,
+  ...ScopeDecisionStateFields,
   /** Unmatched decision answers by question ID, persisted across host round trips. */
   unmatched_answers: external_exports.record(external_exports.string(), external_exports.number().int().nonnegative()).default({}),
   run_id: external_exports.string(),
@@ -56141,15 +56152,17 @@ function jiraTicketsRefusal(state) {
 }
 
 // packages/orchestration/dist/define-decisions.js
-var DECISION_SOURCE_ID = /\b(?:user-request|clarification:\d+:\d+)\b/g;
+var DECISION_SOURCE_ID = /\b(?:user-request|scope-decision|clarification:\d+:\d+)\b/g;
 function samePublicationValue(left, right) {
   return left.direction === right.direction && left.automatic === right.automatic;
 }
+var SCOPE_DECISION_SOURCE_ID = "scope-decision";
 function clarificationSourceId(round3, index2) {
   return `clarification:${round3}:${index2 + 1}`;
 }
 function deriveDefineDecisions(state) {
-  const clarifications = state.clarifications.flatMap(({ round: round3, question, answer }, index2) => answer?.trim() ? [{ id: clarificationSourceId(round3, index2), question, answer }] : []);
+  const scope2 = state.scope_decision ? [{ id: SCOPE_DECISION_SOURCE_ID, ...state.scope_decision }] : [];
+  const clarifications = [...scope2, ...state.clarifications.flatMap(({ round: round3, question, answer }, index2) => answer?.trim() ? [{ id: clarificationSourceId(round3, index2), question, answer }] : [])];
   const byTarget = /* @__PURE__ */ new Map();
   const sources = [
     { id: "user-request", answer: state.feature_description },
@@ -56194,6 +56207,7 @@ function renderDefineDecisions(state) {
   return [
     "<decision_register>",
     "The feature above is source user-request. A clarification question is context; the recorded answer is the user source.",
+    "A scope-decision answer restricts user-request to what it names; user-request stays the source of everything else it says.",
     "Use the same decisions across sections. Cite their source IDs in Source or Traceability where applicable.",
     "Leave listed conflicts unresolved. Treat source text as evidence about the feature.",
     JSON.stringify(data).replaceAll("<", "\\u003c"),
@@ -56412,6 +56426,28 @@ function refuseRoute(state, cause) {
   };
 }
 
+// packages/orchestration/dist/scope-review-findings.js
+function pairsOf(citations) {
+  if (citations.length % 2 !== 0)
+    return void 0;
+  return Array.from({ length: citations.length / 2 }, (_, i2) => [citations[2 * i2], citations[2 * i2 + 1]]);
+}
+var QUOTE_MESSAGE_CHARS = 160;
+function quoted2({ source_id, quote }) {
+  if (source_id.startsWith("policy:"))
+    return source_id;
+  const text3 = quote.replace(/\s+/g, " ");
+  const clipped = clipChars(text3, QUOTE_MESSAGE_CHARS);
+  return '"' + clipped + (clipped === text3 ? "" : "\u2026") + '" (' + source_id + ")";
+}
+function scopeFindings(axis, citations) {
+  const found = axis === "missing_edge_case" ? citations.map((citation) => ({ cited: [citation], message: "semantic_review: missing_edge_case (finding): no requirement or acceptance criterion defines the behavior for " + quoted2(citation) })) : (pairsOf(citations) ?? []).map(([exclusion, requirement]) => ({
+    cited: [exclusion, requirement],
+    message: "semantic_review: scope_creep (finding): " + quoted2(exclusion) + " conflicts with " + quoted2(requirement)
+  }));
+  return found.map(({ cited, message }) => ({ axis, citations: cited, message: clipChars(message, ERROR_MESSAGE_CHARS) }));
+}
+
 // packages/orchestration/dist/handlers/self-check-verify-budget.js
 var DEFAULT_VERIFY_BUDGET = {
   judges_per_claim: 1,
@@ -56503,6 +56539,10 @@ var SCOPE_REVIEW_PREFIX = "self_check_scope_coverage_";
 function reviewSources(state) {
   return [
     { source_id: "request", kind: "operator", text: state.feature_description },
+    ...state.scope_decision ? [
+      { source_id: "scope-question", kind: "clarification_question", text: state.scope_decision.question },
+      { source_id: "scope-answer", kind: "operator", text: state.scope_decision.answer }
+    ] : [],
     ...state.plan_revision && state.plan_revision_context ? [
       {
         source_id: "plan-revision-question",
@@ -56609,11 +56649,6 @@ function resolveCitation(sources, citation) {
   const index2 = source2.text.indexOf(quote);
   return index2 >= 0 && index2 === source2.text.lastIndexOf(quote) ? { source: source2, quote } : void 0;
 }
-function pairsOf(citations) {
-  if (citations.length % 2 !== 0)
-    return void 0;
-  return Array.from({ length: citations.length / 2 }, (_, i2) => [citations[2 * i2], citations[2 * i2 + 1]]);
-}
 function distinct(findings) {
   const keys = findings.map((finding) => JSON.stringify(finding.map(({ source: source2, quote }) => [source2.source_id, quote])));
   return new Set(keys).size === keys.length;
@@ -56700,26 +56735,26 @@ function reviewSemanticCoverage(state, result, receipts) {
   if (!fitsModelAction(JSON.stringify(prompt)))
     return { state: withRecord(state, { digest, refusal: "prompt_too_large" }) };
   let asking = state;
-  let ask;
+  let ask2;
   if (record2?.pending !== void 0) {
-    ask = { attempt: record2.attempt ?? 0, retries: record2.pending };
+    ask2 = { attempt: record2.attempt ?? 0, retries: record2.pending };
   } else {
     const attempt = unusedAttempt(state, digest, firstAttempt(record2));
     if (attempt === void 0)
       return { state: withRecord(state, { digest, refusal: "attempts_exhausted" }) };
-    ask = { attempt, retries: 0 };
+    ask2 = { attempt, retries: 0 };
     asking = withRecord(state, { ...attemptRecord(digest, attempt), pending: 0 });
   }
-  const action = semanticAction(state, digest, prompt, ask.attempt);
+  const action = semanticAction(state, digest, prompt, ask2.attempt);
   if (result?.kind !== "subagent_batch_result" || result.batch_id !== action.batch_id)
     return { state: asking, action };
   const judged = judgeReview(state, result, receipts, action.batch_id, current.sources);
-  const answered = attemptRecord(digest, ask.attempt);
+  const answered = attemptRecord(digest, ask2.attempt);
   if ("axes" in judged)
     return { state: withRecord(state, { ...answered, axes: judged.axes }) };
-  const retry = ask.retries < SEMANTIC_REVIEW_RETRIES ? unusedAttempt(state, digest, ask.attempt + 1) : void 0;
+  const retry = ask2.retries < SEMANTIC_REVIEW_RETRIES ? unusedAttempt(state, digest, ask2.attempt + 1) : void 0;
   if (retry !== void 0) {
-    const retrying = withRecord(state, { digest, attempt: retry, pending: ask.retries + 1, reply_refusal: judged.refused });
+    const retrying = withRecord(state, { digest, attempt: retry, pending: ask2.retries + 1, reply_refusal: judged.refused });
     return { state: retrying, action: semanticAction(state, digest, prompt, retry) };
   }
   return { state: withRecord(state, { ...answered, refusal: "reply_refused", reply_refusal: judged.refused }) };
@@ -56736,21 +56771,7 @@ var INCOMPLETE_EVIDENCE = "semantic_review: incomplete_evidence: the scope revie
 var PROMPT_TOO_LARGE = "semantic_review: prompt_too_large: the PRD and its sources exceed the " + MODEL_ACTION_MAX_CHARS + " characters of one review invocation; shorten the request or the sections";
 var replyRefused = (cause) => "semantic_review: reply_refused (" + cause + "): the reviewer's last reply was refused, and this content is not reviewed again in this run";
 var ATTEMPTS_EXHAUSTED = "semantic_review: attempts_exhausted: this content was reviewed under each of its " + MAX_SCOPE_REVIEW_ATTEMPTS + " invocation ids in this run; change the request or the sections";
-var QUOTE_MESSAGE_CHARS = 160;
-function quoted2({ source_id, quote }) {
-  if (source_id.startsWith("policy:"))
-    return source_id;
-  const text3 = quote.replace(/\s+/g, " ");
-  const clipped = clipChars(text3, QUOTE_MESSAGE_CHARS);
-  return '"' + clipped + (clipped === text3 ? "" : "\u2026") + '" (' + source_id + ")";
-}
-function findingMessages(axis, citations) {
-  if (axis === "missing_edge_case") {
-    return citations.map((citation) => "semantic_review: missing_edge_case (finding): no requirement or acceptance criterion defines the behavior for " + quoted2(citation));
-  }
-  return (pairsOf(citations) ?? []).map(([exclusion, requirement]) => "semantic_review: scope_creep (finding): " + quoted2(exclusion) + " conflicts with " + quoted2(requirement));
-}
-function semanticReviewFindings(state) {
+function reviewRefusals(state) {
   if (!state.semantic_review_requested)
     return [];
   const current = snapshot(state);
@@ -56771,10 +56792,18 @@ function semanticReviewFindings(state) {
     const { status, citations } = axes[axis];
     if (status === "clear")
       return [];
-    const found = status === "finding" ? findingMessages(axis, citations) : [];
-    const messages = found.length > 0 ? found : ["semantic_review: " + axis + " (" + status + ")"];
-    return messages.map((message) => ({ message: clipChars(message, ERROR_MESSAGE_CHARS) }));
+    const found = status === "finding" ? scopeFindings(axis, citations) : [];
+    if (found.length === 0)
+      return [{ message: clipChars("semantic_review: " + axis + " (" + status + ")", ERROR_MESSAGE_CHARS) }];
+    return found.map((finding) => ({ message: finding.message, finding }));
   });
+}
+function semanticReviewFindings(state) {
+  return reviewRefusals(state).map(({ message }) => ({ message }));
+}
+function scopeReviewFindings(state) {
+  const refusals = reviewRefusals(state);
+  return refusals.every(({ finding }) => finding !== void 0) ? refusals.map(({ finding }) => finding) : void 0;
 }
 function clearScopeReview(state) {
   const reviewer = state.planning_request?.reviewer;
@@ -56788,6 +56817,15 @@ function clearScopeReview(state) {
   const edge = axes.missing_edge_case;
   const citations = pairsOf(edge.citations).filter(([anchor2]) => !anchor2.source_id.startsWith("policy:")).flat();
   return { digest: record2.digest, reviewer: receipt, axes: { ...axes, missing_edge_case: { ...edge, citations } } };
+}
+
+// packages/orchestration/dist/handlers/deterministic-violations.js
+var DETERMINISTIC_VIOLATIONS_PREFIX = "Deterministic violations: ";
+function deterministicViolationsLine({ violations }) {
+  const blocking = violations.filter(isBlockingViolation);
+  const critical = blocking.filter(({ isCritical }) => isCritical).length;
+  const advisory = violations.length - blocking.length;
+  return `${DETERMINISTIC_VIOLATIONS_PREFIX}${violations.length} in the whole document (${blocking.length} blocking, ${critical} of them critical; ${advisory} advisory, which block nothing)`;
 }
 
 // packages/orchestration/dist/handlers/verification-policy.js
@@ -56920,7 +56958,7 @@ function refreshDefineOutcome(state, findings) {
     return state;
   const reasons = [...priorReasons, ...added];
   const report = validateDocument(documentSections(state.sections));
-  const recalculated = ["Self-check complete", "Hard-output score: ", "Deterministic violations: "];
+  const recalculated = ["Self-check complete", "Hard-output score: ", DETERMINISTIC_VIOLATIONS_PREFIX];
   const summary = pending.summary.split("\n").filter((line) => !recalculated.some((prefix) => line.startsWith(prefix))).join("\n");
   return {
     ...state,
@@ -56930,7 +56968,7 @@ function refreshDefineOutcome(state, findings) {
         // The summary is read back by line (above): a reason of several lines is written on one.
         `Self-check complete: NEEDS ATTENTION (${reasons.map(onOneLine).join("; ")}).`,
         `Hard-output score: ${report.totalScore.toFixed(2)} / 1.00`,
-        `Deterministic violations: ${report.violations.length}`,
+        deterministicViolationsLine(report),
         summary
       ].join("\n"),
       outcome: { status: "needs_attention", reasons }
@@ -57556,6 +57594,9 @@ A: ${qa.answer ?? "(no answer)"}`).join("\n\n") : "(no prior questions)";
     "",
     `<feature>${input2.feature_description}</feature>`,
     "",
+    input2.scope_decision ? `<operator_scope_decision>The operator restricted the feature above to this scope; ask only within it.
+${input2.scope_decision}
+</operator_scope_decision>` : "",
     `<round>${input2.round} of ${clarificationRangeFor(input2.prd_context, input2.request_size ?? REQUEST_SIZE_DEFAULT)[1]}</round>`,
     "",
     `<prior_questions_and_answers>`,
@@ -57907,6 +57948,8 @@ function handleCodebaseAnalysis(state, result) {
 
 // packages/orchestration/dist/handlers/feasibility-gate.js
 var QUESTION_ID2 = "feasibility_focus";
+var HEADER = "This looks like an epic. Pick one focus.";
+var DESCRIPTION = `Generating one PRD for multiple features at once produces shallow output. Which single piece should this PRD cover? Answer in at most ${CLARIFICATION_TURN_CHARS} characters: your answer is recorded beside the request as your scope decision, and the request itself is kept whole. Answer with nothing to keep the request as it is.`;
 var EPIC_SIGNALS = [
   / and /i,
   / & /,
@@ -57915,44 +57958,54 @@ var EPIC_SIGNALS = [
   /\bplus\b/i,
   /\balso\b/i
 ];
+function withoutComments(text3) {
+  let kept = "";
+  let at = 0;
+  for (let open2 = text3.indexOf("<!--"); open2 >= 0; open2 = text3.indexOf("<!--", at)) {
+    kept += text3.slice(at, open2);
+    const close = text3.indexOf("-->", open2 + 4);
+    at = close < 0 ? text3.length : close + 3;
+  }
+  return kept + text3.slice(at);
+}
+function featureStatement(text3) {
+  const line = withoutComments(text3).split("\n").map((each) => each.trim()).find((each) => each !== "") ?? "";
+  const heading2 = line.replace(/^#+\s*/, "");
+  const end = /[.!?](\s|$)/.exec(heading2);
+  return end ? heading2.slice(0, end.index + 1) : heading2;
+}
 function looksEpic(text3) {
-  const matches = EPIC_SIGNALS.filter((re2) => re2.test(text3)).length;
-  return matches >= 2;
+  const statement = featureStatement(text3);
+  return EPIC_SIGNALS.filter((re2) => re2.test(statement)).length >= 2;
+}
+function ask(description) {
+  return { kind: "ask_user", question_id: QUESTION_ID2, header: HEADER, description, options: null, multi_select: false };
 }
 var handleFeasibilityGate = ({ state, result }) => {
   if (result?.kind === "user_answer" && result.question_id === QUESTION_ID2) {
-    const focus = result.freeform?.trim() || result.selected[0]?.trim() || state.feature_description;
-    if (state.planning_request?.accepted_intent_v1 && focus !== state.feature_description) {
-      const reason = "Scope changed. Correct the intent and accept the new revision before restarting Define.";
+    const answer = result.freeform?.trim() || result.selected[0]?.trim() || "";
+    if (answer.length > CLARIFICATION_TURN_CHARS) {
       return {
-        state: appendError({ ...state, current_step: "complete" }, reason, "structural"),
-        action: { kind: "failed", reason, step: state.current_step }
+        state,
+        action: ask(`${DESCRIPTION}
+
+Your answer has ${answer.length} UTF-16 code units (maximum ${CLARIFICATION_TURN_CHARS}).`)
+      };
+    }
+    if (answer === "") {
+      return {
+        state: { ...state, current_step: "clarification" },
+        action: { kind: "emit_message", message: "Scope kept as requested." }
       };
     }
     return {
-      state: {
-        ...state,
-        feature_description: focus,
-        current_step: "clarification"
-      },
-      action: {
-        kind: "emit_message",
-        message: `Focused scope: ${focus}`
-      }
+      state: { ...state, scope_decision: { question: `${HEADER}
+${DESCRIPTION}`, answer }, current_step: "clarification" },
+      action: { kind: "emit_message", message: `Scope decision recorded beside the request: ${answer}` }
     };
   }
   if (looksEpic(state.feature_description)) {
-    return {
-      state,
-      action: {
-        kind: "ask_user",
-        question_id: QUESTION_ID2,
-        header: "This looks like an epic. Pick one focus.",
-        description: "Generating one PRD for multiple features at once produces shallow output. Which single piece should this PRD cover? Type a focused description.",
-        options: null,
-        multi_select: false
-      }
-    };
+    return { state, action: ask(DESCRIPTION) };
   }
   return {
     state: { ...state, current_step: "clarification" },
@@ -58031,6 +58084,7 @@ function composeAction(state, round3) {
     prd_context: state.prd_context,
     request_size: state.request_size,
     round: round3,
+    ...state.scope_decision && { scope_decision: state.scope_decision.answer },
     prior_qa: state.clarifications.map((c) => ({
       question: c.question,
       answer: c.answer
@@ -58496,6 +58550,7 @@ function nextPlanAction(state, define2, request, input_sha256, sentBack, proposa
     ...impact && { impact_evidence_v1: impact },
     define: define2,
     intent: state.feature_description,
+    ...state.scope_decision && { scope_decision: state.scope_decision },
     clarification: clarificationForPlan(state),
     policy_skills: request.policy_skills
   };
@@ -58507,7 +58562,8 @@ function planningInput(state, define2) {
     define: define2,
     intent: state.feature_description,
     request: state.planning_request,
-    clarification: clarificationForPlan(state)
+    clarification: clarificationForPlan(state),
+    ...state.scope_decision && { scope_decision: state.scope_decision }
   }));
 }
 function store(state, planning) {
@@ -59279,7 +59335,7 @@ function renderIntentArtifact(state) {
     "",
     state.feature_description
   ];
-  const answered = state.clarifications.flatMap(({ round: round3, question, answer }, index2) => answer?.trim() ? [{ id: clarificationSourceId(round3, index2), question, answer }] : []);
+  const answered = deriveDefineDecisions(state).clarifications;
   if (answered.length > 0) {
     lines.push("", "## Clarifications", "", "Recorded during the run; outside `Source SHA-256` and `Feature SHA-256`.");
     for (const item of answered) {
@@ -59894,12 +59950,11 @@ function finalize2(state, verdicts = [], totalSubjectiveClaims = 0, judgedClaims
   const sectionsFailed = planned.filter((s) => s.status === "failed").length;
   const sectionsTotal = planned.length;
   const docCritical = docReport.violations.filter((v) => v.isCritical).length;
-  const docAdvisory = docReport.violations.filter((v) => !isBlockingViolation(v)).length;
   const outcome = computeDoneOutcome(sectionsFailed, docCritical, docReport.totalScore);
   const summary = [
     outcome.status === "passed" ? `Self-check complete.` : `Self-check complete: NEEDS ATTENTION (${outcome.reasons.join("; ")}).`,
     `Sections: ${sectionsPassed}/${sectionsTotal} passed, ${sectionsFailed} failed.`,
-    `Deterministic violations: ${docReport.violations.length} (${docCritical} critical, ${docAdvisory} advisory)`,
+    deterministicViolationsLine(docReport),
     `Hard-output score: ${docReport.totalScore.toFixed(2)} / 1.00`,
     `Multi-judge claims: ${verificationReport.claims_evaluated}`,
     `  PASS:           ${verificationReport.distribution.PASS}`,
@@ -60158,21 +60213,31 @@ function readDefineHandoff(state, action) {
   return { handoff: projection.handoff, intent: state.feature_description };
 }
 function projectJudgedDefine(state) {
-  const document = projectDefineState(state);
+  const document = projectDefineContent(state);
   if ("error" in document)
     return document;
+  const scope2 = scopeReviewFindings(state);
+  if (scope2 === void 0)
+    return refusal("define_not_ready", findingsMessage(semanticReviewFindings(state)));
   const completion = state.pending_completion;
   const verification = completion?.verification;
   const judged = new Set(verification?.judge_verdicts?.map(({ claim_id }) => claim_id));
-  if (completion?.outcome?.status !== "passed" || !verification || judged.size === 0 || judged.size !== verification.claims_evaluated || prdSections(state.sections).some((section) => section.status !== "passed")) {
+  if (!selfCheckPassed(completion?.outcome, scope2) || !verification || judged.size === 0 || judged.size !== verification.claims_evaluated || prdSections(state.sections).some((section) => section.status !== "passed")) {
     return refusal("define_not_ready", "Define requires passed PRD sections, a passed self-check and detailed verification evidence.");
   }
   return document;
+}
+function selfCheckPassed(outcome, scope2) {
+  const findings = new Set(scope2.map(({ message }) => message));
+  return outcome?.status === "passed" || outcome !== void 0 && outcome.reasons.length > 0 && outcome.reasons.every((reason) => findings.has(reason));
 }
 function projectVerifiedDefine(state) {
   const document = projectJudgedDefine(state);
   if ("error" in document)
     return document;
+  const semanticFindings = semanticReviewFindings(state);
+  if (semanticFindings.length > 0)
+    return refusal("define_not_ready", findingsMessage(semanticFindings));
   const policy = evaluatePolicy(state.pending_completion.verification, resolveVerificationPolicy(state.verification_policy));
   if (policy.status !== "pass") {
     return refusal("define_not_ready", "The current verification policy requires attention.");
@@ -60183,6 +60248,15 @@ function projectVerifiedDefine(state) {
   return document;
 }
 function projectDefineState(state) {
+  const document = projectDefineContent(state);
+  if ("error" in document)
+    return document;
+  const semanticFindings = semanticReviewFindings(state);
+  if (semanticFindings.length > 0)
+    return refusal("define_not_ready", findingsMessage(semanticFindings));
+  return document;
+}
+function projectDefineContent(state) {
   const jira = state.jira_result;
   const sections = documentSections(state.sections);
   const parsed = DefineHandoffV1Schema.safeParse({
@@ -60209,9 +60283,6 @@ function projectDefineState(state) {
   const ticketRefusal = jiraTicketsRefusal(state);
   if (ticketRefusal)
     return refusal("define_not_ready", ticketRefusal);
-  const semanticFindings = semanticReviewFindings(state);
-  if (semanticFindings.length > 0)
-    return refusal("define_not_ready", findingsMessage(semanticFindings));
   return { handoff: parsed.data };
 }
 function findingsMessage(findings) {
@@ -60284,7 +60355,7 @@ function renderSectionsSummary(state) {
   return state.sections.map((s) => {
     const violations = s.last_violations.length > 0 ? `
   Violations (last attempt): ${s.last_violations.join("; ")}` : "";
-    return `- **${SECTION_DISPLAY_NAMES[s.section_type] ?? s.section_type}**: ${s.status} (attempt ${s.attempt}, ${s.violation_count} violation(s) recorded)${violations}`;
+    return `- **${SECTION_DISPLAY_NAMES[s.section_type] ?? s.section_type}**: ${s.status} (attempt ${s.attempt}, ${s.violation_count} blocking violation(s) in its last draft)${violations}`;
   }).join("\n");
 }
 function renderDistribution(verification) {
@@ -60503,6 +60574,25 @@ function judgedFindings(state, allSpans) {
     spans: uniqueSourceSpans(allSpans.filter(({ claim_id }) => claim_id === claim2).map(({ section_type, span }) => ({ section: section_type, span })))
   }));
 }
+var SCOPE_REASONS = {
+  missing_edge_case: "A concrete condition is declared, and no requirement or acceptance criterion defines its expected behavior.",
+  scope_creep: "An explicit exclusion conflicts with a normative requirement or acceptance criterion."
+};
+function scopeRoundFindings(state, allSpans) {
+  const sections = new Map(documentSections(state.sections).map(({ type }, index2) => ["section-" + index2, type]));
+  const reviewer = `scope_review, ${state.planning_request.reviewer.model}`;
+  return scopeReviewFindings(state).map(({ axis, citations, message }) => {
+    const cited = citations.map(({ source_id, quote }) => ({ type: sections.get(source_id), quote }));
+    const claims = allSpans.filter(({ section_type, span }) => cited.some(({ type, quote }) => type === section_type && span.includes(quote))).map(({ claim_id }) => claim_id);
+    return {
+      subject: axis,
+      text: message,
+      verdicts: [{ reviewer, verdict: "finding", reason: SCOPE_REASONS[axis] }],
+      claims: [...new Set(claims)],
+      spans: []
+    };
+  });
+}
 function acceptedSpans(state, findings, allSpans) {
   const refused = new Set(findings.flatMap(({ claims }) => claims));
   const refusedSpanKeys = new Set(findings.flatMap(({ spans }) => spans.map(({ section, span }) => `${section}\0${span}`)));
@@ -60515,7 +60605,7 @@ function withReviewRound(state) {
   if (state.define_revision?.stopped || !state.planning_request || "error" in projectJudgedDefine(state))
     return { state };
   const allSpans = extractClaimSpansFromDocument(documentSections(state.sections));
-  const findings = judgedFindings(state, allSpans);
+  const findings = [...judgedFindings(state, allSpans), ...scopeRoundFindings(state, allSpans)];
   if (findings.length === 0)
     return { state };
   if (state.clarifications.length + findings.length > MAX_CLARIFICATION_TURNS)

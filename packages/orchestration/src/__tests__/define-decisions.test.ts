@@ -1,6 +1,6 @@
 import { expect, it } from "vitest";
 import { deriveDefineDecisions, findDefineDecisionConflicts, renderDefineDecisions } from "../define-decisions.js";
-import { newPipelineState } from "../index.js";
+import { contentSha256, newPipelineState, renderIntentArtifact } from "../index.js";
 import type { PipelineState } from "../types/state.js";
 
 const STOP = "With \`--until ci\`, never publish the verified commit.";
@@ -157,4 +157,33 @@ it("requires explicit register attribution to support the exact scope present in
   expect(findDefineDecisionConflicts(plan, sections)).toEqual([
     "requirements/FR-001 cites user-request, which does not support its publication decision.",
   ]);
+});
+
+it("puts the operator's scope decision first, as a source a draft may cite and the intent artifact traces", () => {
+  const scope_decision = { question: "This looks like an epic. Pick one focus.", answer: STOP };
+  const current = { ...state("Plan the release", [turn(1, AUTO.replace("verified commit", "release notes"))]), scope_decision };
+  const register = deriveDefineDecisions(current);
+  expect(register.clarifications[0]).toEqual({ id: "scope-decision", ...scope_decision });
+  expect([...register.byTarget.values()].flat().find(({ target }) => target === "the verified commit")?.sources).toEqual(["scope-decision"]);
+  const prompt = renderDefineDecisions(current);
+  expect(prompt.split("\n")[2]).toBe(
+    "A scope-decision answer restricts user-request to what it names; user-request stays the source of everything else it says.");
+  const cite = (source: string, statement = STOP) => findDefineDecisionConflicts(current, [{
+    type: "requirements", content: `| ID | Requirement | Source |\n| --- | --- | --- |\n| FR-001 | ${statement} | ${source} |`,
+  }]);
+  expect(cite("scope-decision")).toEqual([]);
+  expect(cite("clarification:1:1")).toEqual(["requirements/FR-001 cites clarification:1:1, which does not support its publication decision."]);
+  const other = { ...state(STOP), scope_decision: { ...scope_decision, answer: "Print only." } };
+  expect(findDefineDecisionConflicts(other, [{
+    type: "requirements", content: `| ID | Requirement | Source |\n| --- | --- | --- |\n| FR-001 | ${STOP} | scope-decision |`,
+  }])).toEqual(["requirements/FR-001 cites scope-decision, which does not support its publication decision."]);
+  expect(deriveDefineDecisions(state("Plan")).clarifications).toEqual([]);
+  const accepted = { ...current, planning_request: {
+    step: "release", verdict_cap: 10, drafter: { provider: "openai", model: "draft" }, reviewer: { provider: "openai", model: "judge" },
+    accepted_intent_v1: { source_sha256: contentSha256("source"), feature_sha256: contentSha256(current.feature_description) },
+  } } as PipelineState;
+  const artifact = renderIntentArtifact(accepted);
+  expect(artifact.kind === "ok" && artifact.content).toContain(
+    "## Clarifications\n\nRecorded during the run; outside `Source SHA-256` and `Feature SHA-256`.\n\n### scope-decision\n\n" +
+    `**Question:**\n> ${scope_decision.question}\n\n**Answer:**\n> ${STOP}\n\n### clarification:1:1`);
 });

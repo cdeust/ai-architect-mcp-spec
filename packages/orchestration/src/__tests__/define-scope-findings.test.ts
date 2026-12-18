@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import { extractClaimSpansFromDocument } from "@prd-gen/verification";
 import { step } from "../index.js";
 import type { ActionResult, NextAction, PipelineState } from "../index.js";
-import { projectJudgedDefine, projectVerifiedDefine } from "../define-handoff.js";
+import { projectJudgedDefine, projectVerifiedDefine, readDefineHandoff } from "../define-handoff.js";
 import { revisionSectionViolations } from "../define-revision.js";
 import { DEFINE_FINDING_PREFIX, REPAIR_FROM_REVIEW, STOP_REVISION, TURNS_SPENT, withReviewRound } from "../handlers/define-findings.js";
 import { deterministicViolationsLine } from "../handlers/deterministic-violations.js";
@@ -127,7 +127,9 @@ describe("a scope review finding on the rehearsal's Define", () => {
 describe("what no repair round answers", () => {
   it("ends the run on an axis the review could not decide", () => {
     const state = run("r1");
-    const axes = { ...state.semantic_review!.axes!, scope_creep: { status: "inconclusive" as const, citations: [] } };
+    // Citations the reviewer gave an axis it could not decide name no finding.
+    const citations = [{ source_id: "request", quote: "they are not part of this change" }, { source_id: "section-1", quote: "FR-001" }];
+    const axes = { ...state.semantic_review!.axes!, scope_creep: { status: "inconclusive" as const, citations } };
     const { written, reported } = throughReport(reviewed(state, axes));
     expect(written.state.pending_completion?.outcome?.reasons).toEqual(["semantic_review: scope_creep (inconclusive)", FINDINGS.r1]);
     expect(reported.state.define_revision).toBeUndefined();
@@ -149,13 +151,22 @@ describe("what no repair round answers", () => {
     const state = run("r1");
     expect(projectJudgedDefine(state)).toHaveProperty("handoff");
     expect(projectVerifiedDefine(state)).toEqual({ error: { code: "define_not_ready", message: FINDINGS.r1 } });
-    const refused = (outcome: { status: "passed" | "needs_attention"; reasons: string[] }) =>
+    const refused = (outcome: { status: "passed" | "needs_attention"; reasons: string[] } | undefined) =>
       projectJudgedDefine({ ...state, pending_completion: { ...state.pending_completion!, outcome } });
     const notReady = { error: { code: "define_not_ready",
       message: "Define requires passed PRD sections, a passed self-check and detailed verification evidence." } };
     expect(refused({ status: "needs_attention", reasons: [FINDINGS.r1] })).toHaveProperty("handoff");
     expect(refused({ status: "needs_attention", reasons: [] })).toEqual(notReady);
     expect(refused({ status: "needs_attention", reasons: [FINDINGS.r1, "1 section(s) failed validation"] })).toEqual(notReady);
+    expect(refused(undefined)).toEqual(notReady);
+  });
+
+  it("names a document refusal before the review's findings", () => {
+    const state = run("r1");
+    const broken = { ...state, sections: state.sections.map(section => section.section_type === "requirements" ? { ...section, content: "No requirement." } : section) };
+    for (const projection of [projectJudgedDefine(broken), readDefineHandoff({ ...broken, current_step: "complete" }, null)]) {
+      expect(projection).toHaveProperty("error.code", "define_document_invalid");
+    }
   });
 });
 
@@ -167,18 +178,31 @@ describe("a scope creep pair that cites an accepted requirement", () => {
     const fr = extractClaimSpansFromDocument(sections).find(({ claim_id }) => claim_id === "FR-001")!;
     const quote = fr.span.slice(fr.span.indexOf("languages"), fr.span.indexOf("languages") + 20);
     const exclusion = { source_id: "request", quote: "they are not part of this change" };
+    // A condition cited in a requirement names it; a quote of a criterion cited as the requirements' names nothing.
+    const fr2 = extractClaimSpansFromDocument(sections).find(({ claim_id }) => claim_id === "FR-002")!.span;
+    const ac = extractClaimSpansFromDocument(sections).find(({ claim_id }) => claim_id === "AC-001")!.span;
+    expect(sections[requirements]!.content.includes(ac)).toBe(false);
     const axes = {
       scope_creep: { status: "finding" as const, citations: [exclusion, { source_id: `section-${requirements}`, quote }] },
-      missing_edge_case: { status: "clear" as const, citations: [] },
+      missing_edge_case: { status: "finding" as const, citations: [
+        { source_id: `section-${requirements}`, quote: fr2.slice(0, 30) }, { source_id: `section-${requirements}`, quote: ac },
+      ] },
     };
     const { reported } = throughReport(reviewed(state, axes));
     const round = reported.state.define_revision!.rounds[0]!;
     expect(round.findings.map(({ subject, claims, spans }) => ({ subject, claims, spans }))).toEqual([
       { subject: "scope_creep", claims: ["FR-001"], spans: [] },
+      { subject: "missing_edge_case", claims: ["FR-002"], spans: [] },
+      { subject: "missing_edge_case", claims: [], spans: [] },
     ]);
     expect(round.frozen.some(({ span }) => span === fr.span)).toBe(false);
     expect(round.frozen.some(({ section }) => section === "requirements")).toBe(true);
-    const revising = step({ state: reported.state, result: answer(reported.action, { selected: [REPAIR_FROM_REVIEW] }) }).state;
+    let revising = reported.state;
+    for (let action = reported.action; revising.current_step === "implementation_gate"; ) {
+      const next = step({ state: revising, result: answer(action, { selected: [REPAIR_FROM_REVIEW] }) });
+      revising = next.state;
+      action = next.action;
+    }
     const section = revising.sections.find(({ section_type }) => section_type === "requirements")!;
     const draft = section.revises!.replace(fr.span, fr.span.replace("languages", "per-language counts"));
     expect(revisionSectionViolations(revising, section, draft).filter(v => v.includes("must stay verbatim"))).toEqual([]);

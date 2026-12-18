@@ -32,6 +32,14 @@ it("exports only the prompt builders used by the specification pipeline", () => 
 });
 
 describe("buildClarificationPrompt", () => {
+  it("names the operator's scope decision after the feature, and nothing when there is none", () => {
+    const input = { feature_description: "Add OAuth login", prd_context: "feature" as const, round: 1, prior_qa: [], recall_summary: "" };
+    const scoped = buildClarificationPrompt({ ...input, scope_decision: "Google sign-in only." });
+    expect(scoped).toContain("<feature>Add OAuth login</feature>\n<operator_scope_decision>The operator restricted the feature " +
+      "above to this scope; ask only within it.\nGoogle sign-in only.\n</operator_scope_decision>\n<round>");
+    expect(buildClarificationPrompt(input)).toContain("<feature>Add OAuth login</feature>\n<round>");
+  });
+
   it("includes the feature description verbatim", () => {
     const out = buildClarificationPrompt({
       feature_description: "build OAuth login for the admin console",

@@ -582,6 +582,28 @@ describe("a whole planning run", () => {
         raw_text: "- AC-001: [policy:dates-iso] Display the saved commit date as YYYY-MM-DD (FR-001)." })) }
       : result;
 
+  it("gives the operator's scope decision to every later question, draft, review and Plan, beside the request", () => {
+    const scope_decision = { question: "This looks like an epic. Pick one focus.", answer: "Google sign-in only." };
+    const { state, actions, last } = run(planning_request, honest, true, result => result, {}, seed => ({ ...seed, scope_decision }));
+    expect(last).toMatchObject({ kind: "done", outcome: { status: "passed" } });
+    expect(state.feature_description).toBe("Add OAuth login to the web app");
+    const prompts = (prefix: string) => actions.filter((a): a is Batch => a.kind === "spawn_subagents" && a.batch_id.startsWith(prefix))
+      .map(batch => batch.invocations[0]!.prompt);
+    expect(prompts("clarification_compose_")[0]).toContain("<operator_scope_decision>The operator restricted the feature above " +
+      "to this scope; ask only within it.\nGoogle sign-in only.\n</operator_scope_decision>");
+    expect(prompts("section_generate_")[0]).toContain(JSON.stringify({ id: "scope-decision", ...scope_decision }));
+    const review = prompts("self_check_scope_coverage_")[0]!;
+    expect(review).toContain(JSON.stringify({ source_id: "scope-question", kind: "clarification_question", text: scope_decision.question }) + "," +
+      JSON.stringify({ source_id: "scope-answer", kind: "operator", text: scope_decision.answer }));
+    for (const plan of [...prompts("spec_plan_draft_"), ...prompts("spec_plan_review_")]) {
+      expect(plan).toContain(`"scope_decision":${JSON.stringify(scope_decision)}`);
+    }
+    // Each input that read the decision is another input than the run without it.
+    const plain = run(planning_request, honest);
+    expect(semanticReviewDigest(state)).not.toBe(semanticReviewDigest({ ...state, scope_decision: undefined }));
+    expect(state.planning?.input_sha256).not.toBe(plain.state.planning?.input_sha256);
+  });
+
   // spec-slice: policy-skills
   it("binds the declared policy to an acceptance criterion, Define, Plan and both reviews", () => {
     const accepted_intent_v1 = {
