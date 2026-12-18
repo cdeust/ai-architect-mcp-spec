@@ -26,7 +26,7 @@ import {
 } from "../../types/state.js";
 import { deriveDefineDecisions, findDraftDecisionConflicts } from "../../define-decisions.js";
 import { revisionViolations } from "../../define-revision.js";
-import { defineDraftViolations } from "../../define-draft.js";
+import { defineDraftViolations, defineUnseenCharacters } from "../../define-draft.js";
 import { reviewChars, sectionReviewShare } from "../../semantic-review.js";
 import { validateSection } from "@prd-gen/validation";
 // SectionType is not imported: every section type in this module arrives as
@@ -253,6 +253,10 @@ export function validateAndAdvance(
   // The Define a planning run delivers is refused here, where its section is drafted, not after every paid step (#485).
   violations.push(...defineDraftViolations(state, active.section_type, draft)
     .map((message) => `[define_projection] ${message} Each identifier opens one definition: a line or a table row that starts with an identifier defines it again.`));
+  // What the operator approves is what the model that builds the change reads: a Define text holds no character
+  // either could miss (@prd-gen/core readable-text.ts, architect-os §282), refused here, by its code point and path.
+  violations.push(...defineUnseenCharacters(state, active.section_type, draft)
+    .map((refusal) => `[unseen_character] ${refusal}. Write plain text: no invisible character, no tab, no carriage return alone, and no emoji presentation selector U+FE0F after an emoji.`));
   const advisories = report.violations
     .filter((v) => !isBlockingViolation(v))
     .map((v) => `[${v.rule}] ${v.message}`);

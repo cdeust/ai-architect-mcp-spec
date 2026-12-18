@@ -1,0 +1,398 @@
+{
+  "source": "architect-os packages/contracts/src/text.ts at 2271b2b0 (journal 282): unseenCharacters, unseenCharacter(text, lines)",
+  "copied_in": "ai-architect-mcp-spec packages/core/src/__tests__/fixtures/unseen-characters.json, pinned by unseen-characters.sha256",
+  "class": "[\\p{Cc}\\p{Cf}\\p{Cs}\\p{Co}\\p{Cn}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}\\u2800]",
+  "rule": "lines: the first code point of the class in text other than U+000A, or null; line: the first code point of the class, or null. Unassigned (Cn) cases are noncharacters, which no Unicode version assigns.",
+  "cases": [
+    {
+      "name": "plain sentence",
+      "text": "The cache may serve a stale answer.",
+      "lines": null,
+      "line": null
+    },
+    {
+      "name": "accents",
+      "text": "R\u00e9sum\u00e9 d\u00e9j\u00e0 vu, \u00e7a co\u00fbte.",
+      "lines": null,
+      "line": null
+    },
+    {
+      "name": "French quotes",
+      "text": "\u00ab citation \u00bb",
+      "lines": null,
+      "line": null
+    },
+    {
+      "name": "em dash",
+      "text": "a \u2014 b",
+      "lines": null,
+      "line": null
+    },
+    {
+      "name": "arrow",
+      "text": "a \u2192 b",
+      "lines": null,
+      "line": null
+    },
+    {
+      "name": "no-break space",
+      "text": "a\u00a0b",
+      "lines": null,
+      "line": null
+    },
+    {
+      "name": "narrow no-break space",
+      "text": "10\u202f000",
+      "lines": null,
+      "line": null
+    },
+    {
+      "name": "CJK",
+      "text": "\u4e2d\u6587\u6587\u672c",
+      "lines": null,
+      "line": null
+    },
+    {
+      "name": "check mark emoji",
+      "text": "\u2705 done",
+      "lines": null,
+      "line": null
+    },
+    {
+      "name": "thumbs up with skin tone",
+      "text": "\ud83d\udc4d\ud83c\udffd",
+      "lines": null,
+      "line": null
+    },
+    {
+      "name": "flag of France",
+      "text": "\ud83c\uddeb\ud83c\uddf7",
+      "lines": null,
+      "line": null
+    },
+    {
+      "name": "warning sign without selector",
+      "text": "Watch \u26a0 this",
+      "lines": null,
+      "line": null
+    },
+    {
+      "name": "fire emoji",
+      "text": "A deploy can break \ud83d\udd25 production.",
+      "lines": null,
+      "line": null
+    },
+    {
+      "name": "combining mark",
+      "text": "Cafe\u0301",
+      "lines": null,
+      "line": null
+    },
+    {
+      "name": "Cyrillic look-alike",
+      "text": "\u0430pple",
+      "lines": null,
+      "line": null
+    },
+    {
+      "name": "markdown and HTML",
+      "text": "## h <script>x</script> **b** `c` [x](http://e.test)",
+      "lines": null,
+      "line": null
+    },
+    {
+      "name": "Braille with a dot",
+      "text": "x \u2801 y",
+      "lines": null,
+      "line": null
+    },
+    {
+      "name": "ideographic space",
+      "text": "a\u3000b",
+      "lines": null,
+      "line": null
+    },
+    {
+      "name": "tab",
+      "text": "a\tb",
+      "lines": "U+0009",
+      "line": "U+0009"
+    },
+    {
+      "name": "carriage return",
+      "text": "a\rb",
+      "lines": "U+000D",
+      "line": "U+000D"
+    },
+    {
+      "name": "CRLF",
+      "text": "a\r\nb",
+      "lines": "U+000D",
+      "line": "U+000D"
+    },
+    {
+      "name": "NUL",
+      "text": "a\u0000b",
+      "lines": "U+0000",
+      "line": "U+0000"
+    },
+    {
+      "name": "ANSI escape",
+      "text": "\u001b[2J",
+      "lines": "U+001B",
+      "line": "U+001B"
+    },
+    {
+      "name": "delete",
+      "text": "a\u007fb",
+      "lines": "U+007F",
+      "line": "U+007F"
+    },
+    {
+      "name": "C1 control",
+      "text": "a\u009bb",
+      "lines": "U+009B",
+      "line": "U+009B"
+    },
+    {
+      "name": "soft hyphen",
+      "text": "pub\u00adlish",
+      "lines": "U+00AD",
+      "line": "U+00AD"
+    },
+    {
+      "name": "Arabic number sign",
+      "text": "a\u0600b",
+      "lines": "U+0600",
+      "line": "U+0600"
+    },
+    {
+      "name": "Arabic letter mark",
+      "text": "a\u061cb",
+      "lines": "U+061C",
+      "line": "U+061C"
+    },
+    {
+      "name": "Mongolian vowel separator",
+      "text": "a\u180eb",
+      "lines": "U+180E",
+      "line": "U+180E"
+    },
+    {
+      "name": "zero-width space",
+      "text": "a\u200bb",
+      "lines": "U+200B",
+      "line": "U+200B"
+    },
+    {
+      "name": "zero-width non-joiner",
+      "text": "a\u200cb",
+      "lines": "U+200C",
+      "line": "U+200C"
+    },
+    {
+      "name": "zero-width joiner",
+      "text": "a\u200db",
+      "lines": "U+200D",
+      "line": "U+200D"
+    },
+    {
+      "name": "left-to-right mark",
+      "text": "a\u200eb",
+      "lines": "U+200E",
+      "line": "U+200E"
+    },
+    {
+      "name": "right-to-left mark",
+      "text": "a\u200fb",
+      "lines": "U+200F",
+      "line": "U+200F"
+    },
+    {
+      "name": "right-to-left override",
+      "text": "safe \u202etxt.exe",
+      "lines": "U+202E",
+      "line": "U+202E"
+    },
+    {
+      "name": "word joiner",
+      "text": "a\u2060b",
+      "lines": "U+2060",
+      "line": "U+2060"
+    },
+    {
+      "name": "left-to-right isolate",
+      "text": "a\u2066b",
+      "lines": "U+2066",
+      "line": "U+2066"
+    },
+    {
+      "name": "byte order mark",
+      "text": "\ufeffa",
+      "lines": "U+FEFF",
+      "line": "U+FEFF"
+    },
+    {
+      "name": "interlinear annotation anchor",
+      "text": "a\ufff9b",
+      "lines": "U+FFF9",
+      "line": "U+FFF9"
+    },
+    {
+      "name": "musical symbol begin beam",
+      "text": "a\ud834\udd73b",
+      "lines": "U+1D173",
+      "line": "U+1D173"
+    },
+    {
+      "name": "language tag",
+      "text": "a\udb40\udc01b",
+      "lines": "U+E0001",
+      "line": "U+E0001"
+    },
+    {
+      "name": "tag letter",
+      "text": "a\udb40\udc41b",
+      "lines": "U+E0041",
+      "line": "U+E0041"
+    },
+    {
+      "name": "lone high surrogate",
+      "text": "a\ud800b",
+      "lines": "U+D800",
+      "line": "U+D800"
+    },
+    {
+      "name": "lone low surrogate",
+      "text": "a\udc00b",
+      "lines": "U+DC00",
+      "line": "U+DC00"
+    },
+    {
+      "name": "private use",
+      "text": "a\ue000b",
+      "lines": "U+E000",
+      "line": "U+E000"
+    },
+    {
+      "name": "supplementary private use",
+      "text": "a\udb80\udc00b",
+      "lines": "U+F0000",
+      "line": "U+F0000"
+    },
+    {
+      "name": "noncharacter U+FFFF",
+      "text": "a\uffffb",
+      "lines": "U+FFFF",
+      "line": "U+FFFF"
+    },
+    {
+      "name": "noncharacter U+FDD0",
+      "text": "a\ufdd0b",
+      "lines": "U+FDD0",
+      "line": "U+FDD0"
+    },
+    {
+      "name": "noncharacter U+10FFFF",
+      "text": "a\udbff\udfffb",
+      "lines": "U+10FFFF",
+      "line": "U+10FFFF"
+    },
+    {
+      "name": "line separator",
+      "text": "a\u2028b",
+      "lines": "U+2028",
+      "line": "U+2028"
+    },
+    {
+      "name": "paragraph separator",
+      "text": "a\u2029b",
+      "lines": "U+2029",
+      "line": "U+2029"
+    },
+    {
+      "name": "Hangul filler",
+      "text": "\u3164",
+      "lines": "U+3164",
+      "line": "U+3164"
+    },
+    {
+      "name": "Hangul choseong filler",
+      "text": "a\u115fb",
+      "lines": "U+115F",
+      "line": "U+115F"
+    },
+    {
+      "name": "Hangul jungseong filler",
+      "text": "a\u1160b",
+      "lines": "U+1160",
+      "line": "U+1160"
+    },
+    {
+      "name": "halfwidth Hangul filler",
+      "text": "a\uffa0b",
+      "lines": "U+FFA0",
+      "line": "U+FFA0"
+    },
+    {
+      "name": "combining grapheme joiner",
+      "text": "a\u034fb",
+      "lines": "U+034F",
+      "line": "U+034F"
+    },
+    {
+      "name": "variation selector 1",
+      "text": "a\ufe00b",
+      "lines": "U+FE00",
+      "line": "U+FE00"
+    },
+    {
+      "name": "emoji presentation selector",
+      "text": "Watch \u26a0\ufe0f this",
+      "lines": "U+FE0F",
+      "line": "U+FE0F"
+    },
+    {
+      "name": "variation selector 17",
+      "text": "a\udb40\udd00b",
+      "lines": "U+E0100",
+      "line": "U+E0100"
+    },
+    {
+      "name": "variation selector 256",
+      "text": "a\udb40\uddefb",
+      "lines": "U+E01EF",
+      "line": "U+E01EF"
+    },
+    {
+      "name": "blank Braille",
+      "text": "a\u2800b",
+      "lines": "U+2800",
+      "line": "U+2800"
+    },
+    {
+      "name": "family emoji with joiners",
+      "text": "\ud83d\udc68\u200d\ud83d\udc69\u200d\ud83d\udc67",
+      "lines": "U+200D",
+      "line": "U+200D"
+    },
+    {
+      "name": "flag of England in tags",
+      "text": "\ud83c\udff4\udb40\udc67\udb40\udc62\udb40\udc65\udb40\udc6e\udb40\udc67\udb40\udc7f",
+      "lines": "U+E0067",
+      "line": "U+E0067"
+    },
+    {
+      "name": "payload in variation selectors",
+      "text": "Accept a Set.\udb40\udd39\udb40\udd37\udb40\udd3e\udb40\udd3f\udb40\udd42\udb40\udd35\udb40\udd10\udb40\udd44\udb40\udd38\udb40\udd35\udb40\udd10\udb40\udd40\udb40\udd3c\udb40\udd31\udb40\udd3e",
+      "lines": "U+E0139",
+      "line": "U+E0139"
+    },
+    {
+      "name": "line feed",
+      "text": "a\nb",
+      "lines": null,
+      "line": "U+000A"
+    }
+  ]
+}

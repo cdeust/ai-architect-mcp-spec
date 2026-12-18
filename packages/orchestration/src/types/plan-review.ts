@@ -4,6 +4,8 @@
  * binds to the exact drafted bytes, and the state the reducer keeps of them.
  */
 import { z } from "zod";
+import { readableLine, readableText, UNSEEN_CHARACTER_REFUSAL } from "@prd-gen/core";
+import { MAX_ATTEMPTS } from "../handlers/section-generation-constants.js";
 import { ImpactEvidenceInputSchema } from "../impact-evidence.js";
 import { PolicySkillsSchema } from "../policy-skills.js";
 import { MODEL_REPLY_MAX_CHARS } from "./state/bounded-io.js";
@@ -138,16 +140,13 @@ export const PLAN_RISK_MAX_CHARS = 300;
  *
  * A risk is one line within its bound that holds at least one letter or
  * number (\p{L}, \p{N}), so a risk of blanks, combining marks or punctuation
- * alone, which draws as nothing on an approval screen, is refused; and none of
- * the refused characters: control (Cc, line breaks included), format (Cf:
- * bidirectional overrides, zero-width characters), lone surrogate (Cs),
- * private use (Co), unassigned (Cn, as the Unicode version of the running
- * Node knows it), line and paragraph separators (Zl, Zp), default-ignorable
- * code points (Default_Ignorable_Code_Point: the fillers U+115F, U+1160,
- * U+3164 and U+FFA0, the variation selectors, U+034F, which the categories
- * above do not all hold; an emoji written with the selector U+FE0F is
- * refused with them), and U+2800 BRAILLE PATTERN BLANK, a symbol (So) that
- * draws blank. Everything else is accepted as text, markdown and HTML
+ * alone, which draws as nothing on an approval screen, is refused; and no
+ * character of the unseen class (@prd-gen/core readable-text.ts: control,
+ * line breaks and the tab included, format, lone surrogate, private use,
+ * unassigned, line and paragraph separators, default-ignorable code points,
+ * the emoji presentation selector U+FE0F among them, and U+2800 BRAILLE
+ * PATTERN BLANK), the one class the objective and the verification are held
+ * to as well. Everything else is accepted as text, markdown and HTML
  * included, combining marks and letters that look like others included: a
  * consumer renders it as data and never executes it.
  */
@@ -162,7 +161,6 @@ export const PLAN_NAMING_RULES = {
   },
   risk: {
     requiredCharacters: /[\p{L}\p{N}]/u,
-    refusedCharacters: /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/u,
   },
 } as const;
 
@@ -186,14 +184,18 @@ export function hasNoDuplicatePath(files: readonly string[]): boolean {
   return new Set(files.map((path) => path.toLowerCase())).size === files.length;
 }
 
-/** Whether a risk keeps every rule of PLAN_NAMING_RULES.risk and its bound. */
+/**
+ * Whether a risk keeps its bound and PLAN_NAMING_RULES.risk. Its characters
+ * are held to the unseen class, with nothing kept, by PlanRisksSchema
+ * (@prd-gen/core readable-text.ts), so a refusal names the code point.
+ */
 export function isPlanRisk(risk: string): boolean {
-  const rules = PLAN_NAMING_RULES.risk;
-  return risk.length <= PLAN_RISK_MAX_CHARS && rules.requiredCharacters.test(risk) && !rules.refusedCharacters.test(risk);
+  return risk.length <= PLAN_RISK_MAX_CHARS && PLAN_NAMING_RULES.risk.requiredCharacters.test(risk);
 }
 
 const PlanFilesSchema = z.array(z.string().refine(isRepositoryPath)).max(PLAN_FILES_MAX).refine(hasNoDuplicatePath);
-const PlanRisksSchema = z.array(z.string().refine(isPlanRisk)).max(PLAN_RISKS_MAX);
+/** A risk is one line: no character of the unseen class, the line feed included. */
+const PlanRisksSchema = z.array(readableLine(z.string().refine(isPlanRisk))).max(PLAN_RISKS_MAX);
 
 /**
  * The shape of a one-Step proposal, whoever wrote it: unbounded, as a
@@ -203,8 +205,9 @@ const PlanRisksSchema = z.array(z.string().refine(isPlanRisk)).max(PLAN_RISKS_MA
  */
 export const PlanProposalSchema = z.strictObject({
   step: PlanStepNameSchema,
-  objective: z.string(),
-  verification: z.string(),
+  // What the operator approves is what the model that builds reads (architect-os §282): no character either could miss.
+  objective: readableText(z.string()),
+  verification: readableText(z.string()),
   acceptance_ids: z.array(z.string()),
   files: PlanFilesSchema.optional(),
   risks: PlanRisksSchema.optional(),
@@ -293,10 +296,37 @@ export type PlanRevisionContext = z.infer<typeof PlanRevisionContextSchema>;
  */
 export const MAX_PLAN_REVISIONS = 2;
 
-/** One reviewed attempt that the reviewer sent back: its proposal and its `needs_attention` verdict. */
+/**
+ * How many times, at one revision, a Plan draft refused for a character of
+ * the unseen class is drafted again: as many as a section draft has retries
+ * (MAX_ATTEMPTS, one draft and two retries), so the Define and the Plan are
+ * held to one bound. Past it, the draft is refused (PLAN_DRAFT_REFUSED).
+ * source: docs/PHASE_4_PLAN.md §4.2 retry budget, the anchor of MAX_ATTEMPTS.
+ */
+export const MAX_PLAN_DRAFT_REDOS = MAX_ATTEMPTS - 1;
+
+/**
+ * Why a Plan draft was drafted again: the first character of the unseen class
+ * its proposal held, by code point and field (unseenTextRefusal), the only
+ * words of a refused draft the run keeps. The drafter of the next draft reads
+ * them, so a state handed back can name nothing else. A code point has at
+ * most six hex digits (U+10FFFF); a risk's index at most five, since a reply
+ * read as a draft is at most MODEL_REPLY_MAX_CHARS (50,000) characters and a
+ * risk takes three of them at least (`"",`).
+ */
+export const DraftRefusalSchema = z.string().regex(
+  new RegExp(`^${UNSEEN_CHARACTER_REFUSAL}: U\\+[0-9A-F]{4,6} at (?:objective|verification|risks\\.\\d{1,5})$`));
+/** The refusals of the drafts of one revision that were drafted again, oldest first. */
+const DraftRefusals = z.array(DraftRefusalSchema).min(1).max(MAX_PLAN_DRAFT_REDOS);
+
+/**
+ * One reviewed attempt that the reviewer sent back: its proposal, its
+ * `needs_attention` verdict, and why its earlier drafts were drafted again.
+ */
 export const PlanAttemptSchema = z.strictObject({
   proposal: ModelPlanProposalSchema,
   verdict: PlanVerdictSchema,
+  draft_refusals: DraftRefusals.optional(),
 }).refine(({ verdict }) => verdict.status === "needs_attention");
 export type PlanAttempt = z.infer<typeof PlanAttemptSchema>;
 
@@ -329,7 +359,10 @@ export const PlanningStateFields = {
     revision_refused: z.strictObject({
       revision: z.number().int().positive().max(MAX_PLAN_REVISIONS), error: RevisionError,
       proposal: ModelPlanProposalSchema.optional(),
+      draft_refusals: DraftRefusals.optional(),
     }).optional(),
+    /** Why the drafts of the current revision were drafted again, oldest first (MAX_PLAN_DRAFT_REDOS). */
+    draft_refusals: DraftRefusals.optional(),
     proposal: ModelPlanProposalSchema.optional(),
     verdict: PlanVerdictSchema.optional(),
     error: PlanError.optional(),

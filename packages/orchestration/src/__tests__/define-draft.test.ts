@@ -10,7 +10,7 @@
  * requirement references their list item carried.
  */
 import { describe, expect, it } from "vitest";
-import { defineDraftViolations } from "../define-draft.js";
+import { defineDraftViolations, defineUnseenCharacters } from "../define-draft.js";
 import { validateAndAdvance } from "../handlers/section-generation/validate-and-advance.js";
 import { newPipelineState, SectionStatusSchema, type PipelineState, type SectionStatus } from "../index.js";
 
@@ -132,5 +132,58 @@ describe("a planning run drafts its criteria again when they project an invalid 
     expect(retried.action).toMatchObject({ kind: "emit_message" });
     const passed = validateAndAdvance(retried.state, section, CRITERIA, draftAction);
     expect(passed.state.sections.find(({ section_type }) => section_type === "acceptance_criteria")!.status).toBe("passed");
+  });
+});
+
+describe("defineUnseenCharacters (architect-os §282)", () => {
+  it("names each requirement and criterion that holds a character of the class, by code point, path and identifier", () => {
+    const requirements = "- **FR-1**: clsx adds the key\tof each truthy Map entry.\n- **FR-2**: a falsy Map entry adds \u00adnothing.\n";
+    expect(defineUnseenCharacters(run({}), "requirements", requirements)).toEqual([
+      "TEXT_UNSEEN_CHARACTER: U+0009 at requirements.0.text (FR-1)",
+      "TEXT_UNSEEN_CHARACTER: U+00AD at requirements.1.text (FR-2)",
+    ]);
+    // The class is not a violation of the projection: each is named once, by its own rule.
+    expect(defineDraftViolations(run({}), "requirements", requirements)).toEqual([]);
+    const criteria = "- **AC-1**: a Map with a truthy entry adds its key \u26a0\ufe0f (FR-1).\n- **AC-2**: a falsy entry adds nothing (FR-2).\n";
+    expect(defineUnseenCharacters(run({ requirements: REQUIREMENTS }), "acceptance_criteria", criteria))
+      .toEqual(["TEXT_UNSEEN_CHARACTER: U+FE0F at acceptance.0.text (AC-1)"]);
+  });
+
+  it("refuses a carriage return in the section, which the Markdown would read as a line end", () => {
+    expect(defineUnseenCharacters(run({}), "requirements", REQUIREMENTS.replace(" adds", "\radds")))
+      .toEqual(["TEXT_UNSEEN_CHARACTER: U+000D at requirements"]);
+    expect(defineUnseenCharacters(run({ requirements: REQUIREMENTS }), "acceptance_criteria", CRITERIA.replace(" adds", "\radds")))
+      .toEqual(["TEXT_UNSEEN_CHARACTER: U+000D at acceptance_criteria"]);
+  });
+
+  it("names the run when its name holds a character of the class, with no identifier", () => {
+    const state = { ...run({ requirements: REQUIREMENTS }), run_id: "run\u200bdefine" };
+    expect(defineUnseenCharacters(state, "acceptance_criteria", CRITERIA)).toEqual(["TEXT_UNSEEN_CHARACTER: U+200B at run_id"]);
+  });
+
+  it("keeps the line feed and legitimate text, and reads no Define where the projection reads none", () => {
+    const legit = "- **FR-1**: clsx adds \u00ab la cl\u00e9 \u00bb \u2014 a\u00a0b \u2192 \u4e2d\u6587 \u2705 \u{1f44d}\u{1f3fd} \u{1f1eb}\u{1f1f7}.\n" +
+      "- **FR-2**: a falsy Map entry adds nothing.\n";
+    expect(defineUnseenCharacters(run({}), "requirements", legit)).toEqual([]);
+    expect(defineUnseenCharacters(run({}), "overview", "a\u200db\r")).toEqual([]);
+    expect(defineUnseenCharacters(run({}, false), "requirements", "- **FR-1**: a\u200db\r\n")).toEqual([]);
+  });
+});
+
+describe("a planning run drafts its section again when a Define text holds a character of the class", () => {
+  const draftAction = (_state: PipelineState, section: SectionStatus, _recall: string, prior: readonly string[]) =>
+    ({ kind: "emit_message" as const, message: `${section.section_type} again: ${prior.join(" | ")}` });
+
+  it("feeds the named refusal back, then passes the plain draft", () => {
+    const state = run({});
+    const active = { ...state.sections.find(({ section_type }) => section_type === "requirements")!, status: "generating" as const };
+    const drafting = { ...state, sections: state.sections.map((s) => s.section_type === "requirements" ? active : s) };
+    const retried = validateAndAdvance(drafting, active, REQUIREMENTS.replace("truthy", "truthy\u200d"), draftAction);
+    const section = retried.state.sections.find(({ section_type }) => section_type === "requirements")!;
+    expect(section).toMatchObject({ status: "generating", attempt: 2 });
+    expect(section.last_violations).toEqual(["[unseen_character] TEXT_UNSEEN_CHARACTER: U+200D at requirements.0.text (FR-1). " +
+      "Write plain text: no invisible character, no tab, no carriage return alone, and no emoji presentation selector U+FE0F after an emoji."]);
+    const passed = validateAndAdvance(retried.state, section, REQUIREMENTS, draftAction);
+    expect(passed.state.sections.find(({ section_type }) => section_type === "requirements")!.status).toBe("passed");
   });
 });

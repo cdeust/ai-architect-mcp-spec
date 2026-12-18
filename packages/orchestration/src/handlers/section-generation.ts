@@ -353,7 +353,8 @@ function processDraft(
   result: Extract<ActionResult, { kind: "subagent_batch_result" }>,
 ) {
   const response = draftReply(result, active.section_type);
-  const draft = response?.error ? null : response?.raw_text?.trim();
+  // A reply whose lines end with CRLF is read with LF, before any check: what the run keeps and writes holds no CR.
+  const draft = response?.error ? null : response?.raw_text?.replace(/\r\n/g, "\n").trim();
   if (!draft) {
     return failSection(init, active, "Subagent returned empty draft");
   }
