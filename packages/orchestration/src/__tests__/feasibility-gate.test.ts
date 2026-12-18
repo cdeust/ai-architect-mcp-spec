@@ -40,45 +40,98 @@ function answer(freeform: string | undefined, selected: string[] = []): ActionRe
 
 const EPIC = "build OAuth login and password reset, plus also add MFA support";
 
-describe("the statement of a request", () => {
-  it.each([
+// Each case: the request, and the statement the signals are read in.
+const statement = (cases: readonly (readonly [string, string])[]) => it.each(cases)("of %j is %j", (text, expected) => {
+  expect(featureStatement(text)).toBe(expected);
+});
+
+describe("the statement of a request: its first sentence", () => {
+  statement([
     ["", ""],
     ["Build X.", "Build X."],
     ["One thing. Two and three, plus four.", "One thing."],
     ["Is it one? Two and three, plus four.", "Is it one?"],
     ["Ship it! Two and three, plus four.", "Ship it!"],
     ["Read index.ts and also lib.ts", "Read index.ts and also lib.ts"],
-    ["\n\n   Build X  \nand also Y, Z, W", "Build X"],
-    ["## Intent: one change\n\nA, B, and also C.", "Intent: one change\nA, B, and also C."],
-    ["# Intent: logging\n\n## Problem\n\nAdd SSO and audit logs. Then more.", "Intent: logging\nAdd SSO and audit logs."],
-    ["# Title only", "Title only"],
+    ["Port the C# client", "Port the C# client"],
+    // A paragraph is one statement across its soft line breaks (CommonMark).
+    ["\n\n   Build X  \nand also Y, Z, W", "Build X and also Y, Z, W"],
+    ["Support HTTP 2. Then more.", "Support HTTP 2."],
+  ]);
+});
+
+describe("the statement of a request: where a period ends no sentence", () => {
+  statement([
     ["Add per-language counts, e.g. Rust, Python and also Go, plus TS.", "Add per-language counts, e.g. Rust, Python and also Go, plus TS."],
     ["Count symbols (i.e. nodes) per language. Then more.", "Count symbols (i.e. nodes) per language."],
     ["Compare A vs. B, cf. the docs. Then more.", "Compare A vs. B, cf. the docs."],
-    ["1. Build X and Y. Then more.", "1. Build X and Y."],
-    ["Support HTTP 2. Then more.", "Support HTTP 2."],
-    ["---\ntitle: x and y, z, w\n...\n# Intent: SSO\n\nOne thing.", "Intent: SSO\nOne thing."],
-    ["---\ntitle: x\n---\nBuild Y.", "Build Y."],
-    ["---\n\nBuild Y.", "Build Y."],
-    ["***\n\nBuild Y.", "Build Y."],
+    ["Use the e.g. Rust style. Then more.", "Use the e.g. Rust style."],
+    ["Serve the U.S. east region. Then more.", "Serve the U.S. east region."],
+    // A capital abbreviation before a capital ends the sentence: "E.U." here, at the cost of the two cases after it.
+    ["Move hosting to the E.U. The move touches DNS.", "Move hosting to the E.U."],
+    ["Ship with the U.S. Postal Service and also FedEx, plus UPS.", "Ship with the U.S."],
+    ["Comply with E.U. GDPR and also CCPA, plus HIPAA.", "Comply with E.U."],
+  ]);
+});
+
+describe("the statement of a request: its title and its first paragraph (CommonMark)", () => {
+  statement([
+    ["## Intent: one change\n\nA, B, and also C.", "Intent: one change\nA, B, and also C."],
+    ["# Intent: logging\n\n## Problem\n\nAdd SSO and audit logs. Then more.", "Intent: logging\nAdd SSO and audit logs."],
+    ["# Title only", "Title only"],
     ["##Title and more", "##Title and more"],
     ["# Fix the login. It breaks for A and B, plus C.", "Fix the login."],
     ["# Intent: parser\n\nThe parser in src/parse.ts. It drops tabs.", "Intent: parser\nThe parser in src/parse.ts."],
-    ["Move hosting to the E.U. The move touches DNS.", "Move hosting to the E.U."],
-    ["Serve the U.S. east region. Then more.", "Serve the U.S. east region."],
-    ["Use the e.g. Rust style. Then more.", "Use the e.g. Rust style."],
+    ["1. Build X and Y. Then more.", "Build X and Y."],
+    ["---\n- a list item\n---\nBuild Y.", "a list item"],
+    // A paragraph underlined by "---" is a setext title.
+    ["---\nThe prose and more, plus X.\n---\nBuild Y.", "The prose and more, plus X.\nBuild Y."],
+    ["---\n\nBuild Y.", "Build Y."],
+    ["***\n\nBuild Y.", "Build Y."],
+  ]);
+});
+
+describe("the statement of a request: never its code or its HTML (CommonMark)", () => {
+  statement([
     ["```ts\nconst a = b && c, d, e;\n```\nBuild Y. Then more.", "Build Y."],
     ["~~~~\nopen and also, a, b\n~~~~\nBuild Y.", "Build Y."],
     ["```\nnever closed and also, a, b", ""],
-    ["---\nThe prose and more, plus X.\n---\nBuild Y.", "The prose and more, plus X."],
-    ["---\n- a list item\n---\nBuild Y.", "- a list item"],
-    ["Port the C# client", "Port the C# client"],
+    ["    indented and also, a, b\n\nBuild Y.", "Build Y."],
+    // A shorter fence closes no block; a fence on one line is inline code.
+    ["````js\nx\n```\nstill code and also, a, b\n````\nBuild Y.", "Build Y."],
+    ["~~~~\nx\n~~~\nstill code and also, a, b\n~~~~\nBuild Y.", "Build Y."],
+    ["```npm i``` and also SSO, plus billing, then logs.", "and also SSO, plus billing, then logs."],
+    ["Fix `a && b, c, d` in the parser. Then more.", "Fix  in the parser."],
     ["<!-- a and b, c, d, plus -->\n# Title", "Title"],
-    ["<!-->hidden-->Shown", "Shown"],
-    ["<!-- c -->Shown <!-- d --> here", "Shown  here"],
-    ["Before <!-- an unclosed comment and also, x, y", "Before"],
-  ])("of %j is %j", (text, statement) => {
-    expect(featureStatement(text)).toBe(statement);
+    // An HTML block runs to the end of the line that closes it; an unclosed comment is text.
+    ["<!-->hidden-->Shown", ""],
+    ["<!-- c -->Shown <!-- d --> here", ""],
+    ["Text <!-- c and also, a, b --> more.", "Text  more."],
+    ["Before <!-- an unclosed comment and also, x, y", "Before <!-- an unclosed comment and also, x, y"],
+  ]);
+});
+
+describe("the statement of a request: never its YAML front matter", () => {
+  statement([
+    ["---\ntitle: x and y, z, w\n...\n# Intent: SSO\n\nOne thing.", "Intent: SSO\nOne thing."],
+    ["---\ntitle: x\n---\nBuild Y.", "Build Y."],
+    ["---\ntitle: Billing\ntags:\n  - a\n  - b\n---\n# Intent: SSO\n", "Intent: SSO"],
+    ["---\n\n\"title\": x\n---\nBuild Y.", "Build Y."],
+    ["---\napp.name: x\n---\nBuild Y.", "Build Y."],
+    ["---\ndescription: >\n  long text\n---\nBuild Y.", "Build Y."],
+    ["---\ntitle: never closed\nBuild Y.", "title: never closed Build Y."],
+    [" ---\ntitle: x\n---\nBuild Y.", "title: x\nBuild Y."],
+  ]);
+
+  // The second independent review of 0fd2ea5b: an ordinary YAML front matter was read as the statement.
+  it.each([
+    ["---\ntitle: Billing\ntags:\n  - a\n  - b\n---\n# Intent: SSO and audit logs, plus billing\n", true],
+    ["---\ntitle: SSO and logs, plus billing\ntags:\n  - x\n---\nAdd SSO login.", false],
+    ["---\n\"title\": x\n---\nAdd SSO and audit logs, plus billing.", true],
+    ["---\napp.name: x\n---\nAdd SSO and audit logs, plus billing.", true],
+    ["---\ndescription: >\n  long text\n---\nAdd SSO and audit logs, plus billing.", true],
+  ])("reads %j as an epic: %s", (text, epic) => {
+    expect(looksEpic(text)).toBe(epic);
   });
 });
 
@@ -88,9 +141,9 @@ describe("the statement of a request", () => {
  * over the whole text, as before, the Codebase intent gave 3 signals (" and ",
  * a list of single words, "also") and was asked about, and so was the intent
  * with one signal in its heading: 2 of the 6 single-feature requests below.
- * Read in the statement, none is; the 8 epics are asked about either way.
+ * Read in the statement, none is; the 9 epics are asked about either way.
  */
-describe("epic detection, measured", () => {
+describe("epic detection, measured: single requests", () => {
   it.each([
     ["the Codebase intent of the rehearsal", rehearsal.codebase_intent],
     ["the clsx request of the rehearsal", rehearsal.clsx_request],
@@ -102,6 +155,15 @@ describe("epic detection, measured", () => {
     expect(looksEpic(text)).toBe(false);
   });
 
+  it("does not ask about the rehearsal intent, which it asked about before", () => {
+    const out = step({ state: stateAt(rehearsal.codebase_intent) });
+    expect(out.action.kind).not.toBe("ask_user");
+    expect(out.state.current_step).toBe("clarification");
+    expect(out.state.feature_description).toBe(rehearsal.codebase_intent);
+  });
+});
+
+describe("epic detection, measured: epics", () => {
   it.each([
     ["three signals", EPIC],
     ["exactly two signals", "Implement printing and export, plus preview."],
@@ -111,12 +173,13 @@ describe("epic detection, measured", () => {
     ["an intent whose title says one thing and whose first sentence joins several", "# Intent: Logging\n\nAdd SSO and audit logs, plus a billing page."],
     ["an epic after a front matter", "---\nstatus: ready\n---\n# Intent: SSO and audit logs, plus billing\n"],
     ["an epic after a leading code block", "```\nconfig: one\n```\nAdd SSO and audit logs, plus billing."],
+    ["an epic after inline code", "```npm i``` and also SSO, plus billing, then logs."],
   ])("asks about %s", (_, text) => {
     expect(looksEpic(text)).toBe(true);
   });
+});
 
-  // The trade of reading the statement only: an epic its statement does not join is no longer asked
-  // about. Its clarification rounds and the scope review still read the whole request.
+describe("epic detection, measured: the trades", () => {
   // The independent review of daee0538: a name with a period inside it ended no sentence, and the
   // statement took the next one in; a "#" with no blank after it was read as a heading.
   it.each([
@@ -131,22 +194,18 @@ describe("epic detection, measured", () => {
     expect(looksEpic(text)).toBe(false);
   });
 
+  // Reading the statement only: an epic its statement does not join is no longer asked about, and a
+  // capital abbreviation before a capital cuts the sentence. Its clarification rounds and the scope
+  // review still read the whole request.
   it.each([
     ["an epic stated in the body", "Build an admin console. It needs auth, billing and reports, plus an audit log."],
+    ["an epic after a capital abbreviation", "Ship with the U.S. Postal Service and also FedEx, plus UPS."],
   ])("no longer asks about %s, which it asked about before", (_, text) => {
     expect(looksEpic(text)).toBe(false);
-    expect(featureStatement(text)).toBe("Build an admin console.");
-  });
-
-  it("does not ask about the rehearsal intent, which it asked about before", () => {
-    const out = step({ state: stateAt(rehearsal.codebase_intent) });
-    expect(out.action.kind).not.toBe("ask_user");
-    expect(out.state.current_step).toBe("clarification");
-    expect(out.state.feature_description).toBe(rehearsal.codebase_intent);
   });
 });
 
-describe("feasibility-gate", () => {
+describe("feasibility-gate: the question", () => {
   it("non-epic input advances to clarification with emit_message", () => {
     const out = step({ state: stateAt("simple OAuth login feature") });
     expect(out.action.kind).not.toBe("ask_user");
@@ -162,7 +221,9 @@ describe("feasibility-gate", () => {
     });
     expect(out.state.current_step).toBe("feasibility_gate");
   });
+});
 
+describe("feasibility-gate: the answer", () => {
   it("records the rehearsal's answer beside the intent and keeps the intent whole", () => {
     const state = stateAt(rehearsal.codebase_intent);
     const focus = rehearsal.answers.run1.freeform;
@@ -182,48 +243,6 @@ describe("feasibility-gate", () => {
     expect(out.messages).toContainEqual({ level: "info", text: "Scope kept as requested." });
   });
 
-  describe("an accepted intent", () => {
-    // Its scope was accepted at the terminal: an answer here could only widen it with no check.
-    const feature = "Implement printing and export, plus preview.";
-    const planning_request = {
-      step: "print", verdict_cap: 10,
-      drafter: { provider: "openai", model: "draft" },
-      reviewer: { provider: "openai", model: "judge" },
-      accepted_intent_v1: { source_sha256: contentSha256(feature + "\n"), feature_sha256: contentSha256(feature) },
-    } as const;
-
-    it("is asked no scope question, and reaches its clarifications with the whole request", () => {
-      expect(looksEpic(feature)).toBe(true);
-      const out = step({ state: stateAt(feature, { planning_request }) });
-      expect(out.messages).toContainEqual({ level: "info", text: "Scope accepted with the intent: no scope question." });
-      expect(out.state.current_step).toBe("clarification");
-      expect(out.state.feature_description).toBe(feature);
-      expect(out.state.scope_decision).toBeUndefined();
-      // The next action is the clarification composer's, and it reads the whole request.
-      const composer = out.action.kind === "spawn_subagents" ? out.action : step({ state: out.state }).action;
-      if (composer.kind !== "spawn_subagents") throw new Error(JSON.stringify(composer));
-      expect(composer.batch_id).toMatch(/^clarification_compose_/);
-      expect(composer.invocations[0]!.prompt).toContain(`<feature>${feature}</feature>`);
-      expect(composer.invocations[0]!.prompt).not.toContain("<operator_scope_decision>");
-    });
-
-    it("does not read an answer to the question, even one that widens the scope", () => {
-      const out = step({ state: stateAt(feature, { planning_request }), result: answer("Also add billing and an admin console.") });
-      expect(out.state.scope_decision).toBeUndefined();
-      expect(out.state.feature_description).toBe(feature);
-      expect(out.state.current_step).toBe("clarification");
-      expect(out.state.errors).toEqual([]);
-    });
-
-    it("refuses a state that carries a scope decision", () => {
-      const scope_decision = { question: "q", answer: "Also add billing and an admin console." };
-      const parsed = PipelineStateSchema.safeParse({ ...stateAt(feature, { planning_request }), scope_decision });
-      expect(parsed.success).toBe(false);
-      expect(parsed.error?.issues.map(({ message }) => message)).toContain(
-        "PipelineState: an accepted intent takes no scope decision; a changed scope takes a fresh intent.");
-      expect(PipelineStateSchema.safeParse({ ...stateAt(feature), scope_decision }).success).toBe(true);
-    });
-  });
 
   it("uses the first selection when no words are typed, and the words over a selection", () => {
     expect(step({ state: stateAt(EPIC), result: answer(undefined, [" OAuth login "]) }).state.scope_decision?.answer).toBe("OAuth login");
@@ -238,6 +257,9 @@ describe("feasibility-gate", () => {
     expect(out.state.current_step).toBe("clarification");
   });
 
+});
+
+describe("feasibility-gate: the bound of the answer", () => {
   it("takes an answer of 1000 characters and asks again, saying why, for 1001", () => {
     expect(step({ state: stateAt(EPIC), result: answer("x".repeat(1000)) }).state.scope_decision?.answer).toHaveLength(1000);
     const out = step({ state: stateAt(EPIC), result: answer("x".repeat(1001)) });
@@ -255,5 +277,48 @@ describe("feasibility-gate", () => {
       expect(PipelineStateSchema.safeParse({ ...seed, scope_decision: { question: "q", answer: text } }).success).toBe(false);
     }
     expect(PipelineStateSchema.safeParse({ ...seed, scope_decision: { question: "q", answer: "a", extra: 1 } }).success).toBe(false);
+  });
+});
+
+describe("an accepted intent", () => {
+  // Its scope was accepted at the terminal: an answer here could only widen it with no check.
+  const feature = "Implement printing and export, plus preview.";
+  const planning_request = {
+    step: "print", verdict_cap: 10,
+    drafter: { provider: "openai", model: "draft" },
+    reviewer: { provider: "openai", model: "judge" },
+    accepted_intent_v1: { source_sha256: contentSha256(feature + "\n"), feature_sha256: contentSha256(feature) },
+  } as const;
+
+  it("is asked no scope question, and reaches its clarifications with the whole request", () => {
+    expect(looksEpic(feature)).toBe(true);
+    const out = step({ state: stateAt(feature, { planning_request }) });
+    expect(out.messages).toContainEqual({ level: "info", text: "Scope accepted with the intent: no scope question." });
+    expect(out.state.current_step).toBe("clarification");
+    expect(out.state.feature_description).toBe(feature);
+    expect(out.state.scope_decision).toBeUndefined();
+    // The next action is the clarification composer's, and it reads the whole request.
+    const composer = out.action.kind === "spawn_subagents" ? out.action : step({ state: out.state }).action;
+    if (composer.kind !== "spawn_subagents") throw new Error(JSON.stringify(composer));
+    expect(composer.batch_id).toMatch(/^clarification_compose_/);
+    expect(composer.invocations[0]!.prompt).toContain(`<feature>${feature}</feature>`);
+    expect(composer.invocations[0]!.prompt).not.toContain("<operator_scope_decision>");
+  });
+
+  it("does not read an answer to the question, even one that widens the scope", () => {
+    const out = step({ state: stateAt(feature, { planning_request }), result: answer("Also add billing and an admin console.") });
+    expect(out.state.scope_decision).toBeUndefined();
+    expect(out.state.feature_description).toBe(feature);
+    expect(out.state.current_step).toBe("clarification");
+    expect(out.state.errors).toEqual([]);
+  });
+
+  it("refuses a state that carries a scope decision", () => {
+    const scope_decision = { question: "q", answer: "Also add billing and an admin console." };
+    const parsed = PipelineStateSchema.safeParse({ ...stateAt(feature, { planning_request }), scope_decision });
+    expect(parsed.success).toBe(false);
+    expect(parsed.error?.issues.map(({ message }) => message)).toContain(
+      "PipelineState: an accepted intent takes no scope decision; a changed scope takes a fresh intent.");
+    expect(PipelineStateSchema.safeParse({ ...stateAt(feature), scope_decision }).success).toBe(true);
   });
 });

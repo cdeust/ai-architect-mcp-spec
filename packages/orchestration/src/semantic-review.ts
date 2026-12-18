@@ -1,6 +1,7 @@
 import { policyInstructions, policyProof } from "./policy-skills.js";
 import { createHash } from "node:crypto";
 import { agentSubagentType, type SectionType } from "@prd-gen/core";
+import { promptData } from "@prd-gen/meta-prompting";
 import { isNormativeDefineQuote } from "@prd-gen/validation";
 import { documentSections, prdSections } from "./section-plan.js";
 import {
@@ -59,8 +60,11 @@ function snapshot(state: PipelineState) {
   // A planning run's routes are part of what was reviewed; other runs serialize as before.
   const plan = state.planning_request;
   const planModels = plan && { drafter: plan.drafter, reviewer: plan.reviewer };
-  const serialized = JSON.stringify({ run_id: state.run_id, review_model: state.semantic_review_model, planModels, sources, policy_skills: policy && policyProof(policy) });
-  const digest = createHash("sha256").update(serialized).digest("hex");
+  const evidence = { run_id: state.run_id, review_model: state.semantic_review_model, planModels, sources, policy_skills: policy && policyProof(policy) };
+  // The digest names the evidence by its JSON, as the reviews recorded before its prompt was escaped did; the
+  // prompt carries the same evidence as prompt data, escaped so that no text in it reads as markup or a line end.
+  const serialized = promptData(evidence);
+  const digest = createHash("sha256").update(JSON.stringify(evidence)).digest("hex");
   const planned = prdSections(state.sections);
   const types = new Set(planned.map(section => section.section_type));
   const complete = types.has("requirements") && types.has("acceptance_criteria") &&
@@ -100,14 +104,14 @@ function reviewPrompt(state: PipelineState, serialized: string): string {
 
 /**
  * The characters a section's text adds to the scope review's action. The
- * prompt embeds the evidence as JSON (snapshot), and the action is measured
- * as JSON again (fitsModelAction): a character counts as it is escaped
- * twice, so a line break counts 3 and a double quote or a backslash 4.
- * Escaping is per character, so the count of a document is the sum of the
- * counts of its sections.
+ * prompt embeds the evidence as prompt data (snapshot, promptData), and the
+ * action is measured as JSON again (fitsModelAction): a character counts as
+ * it is escaped twice, so a line break counts 3, a double quote or a
+ * backslash 4, and a "<" 7. Escaping is per character, so the count of a
+ * document is the sum of the counts of its sections.
  */
 export function reviewChars(text: string): number {
-  return JSON.stringify(JSON.stringify(text)).length - JSON.stringify(JSON.stringify("")).length;
+  return JSON.stringify(promptData(text)).length - JSON.stringify(promptData("")).length;
 }
 
 /**

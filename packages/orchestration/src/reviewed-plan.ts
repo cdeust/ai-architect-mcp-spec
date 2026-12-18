@@ -20,6 +20,7 @@
  * (`revision_refused`). A draft that holds a character of the unseen class is
  * drafted again first, by name (plan-actions.ts, `draft_refusals`).
  */
+import { promptData } from "@prd-gen/meta-prompting";
 import { projectImpact } from "./impact-evidence.js";
 import { DRAFT, draftId, draftRefusal, planAction, redrafted, REVIEW, reviewId, type ReviewBatch } from "./plan-actions.js";
 import { persistedReview } from "./review-dispatch.js";
@@ -127,7 +128,7 @@ function clarificationForPlan(state: PipelineState) {
 export function renderPlanClarification(state: PipelineState): string {
   const clarification = clarificationForPlan(state);
   return clarification ? "\n\nThe prior Plan is context. Apply only operator_answer to its recorded question.\n" +
-    JSON.stringify(clarification) : "";
+    promptData(clarification) : "";
 }
 
 /**

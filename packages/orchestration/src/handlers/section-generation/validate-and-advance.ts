@@ -253,7 +253,7 @@ export function validateAndAdvance(
   const size = reviewChars(draft);
   if (share !== undefined && size > share) {
     violations.push(`[review_share] This section takes ${size} characters of the independent review's invocation ` +
-      `(a line break counts 3, a double quote or a backslash 4); its share is ${share}. Shorten it: state each item once.`);
+      `(a line break counts 3, a double quote or a backslash 4, a "<" 7); its share is ${share}. Shorten it: state each item once.`);
   }
   // The Define a planning run delivers is refused here, where its section is drafted, not after every paid step (#485).
   violations.push(...defineDraftViolations(state, active.section_type, draft)

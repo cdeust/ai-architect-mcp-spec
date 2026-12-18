@@ -39,15 +39,21 @@ function standard(content: (section: string) => string | undefined, semantic_rev
   };
 }
 
-/** A text of exactly `chars` review characters that the Define projection and the review both read. */
-function sized(section: string, chars: number): string {
-  const head = section === "requirements" ? "- **FR-1**: Map entries add their keys.\n"
-    : section === "acceptance_criteria" ? "- **AC-1**: a truthy entry adds its key (FR-1).\n" : "";
-  return head + "a".repeat(chars - reviewChars(head));
+/**
+ * A text of exactly `chars` review characters that the Define projection and the review both read: one "a",
+ * so that no section is blank, then `fill` as often as it fits.
+ */
+function sized(section: string, chars: number, fill = "a"): string {
+  const head = (section === "requirements" ? "- **FR-1**: Map entries add their keys.\n"
+    : section === "acceptance_criteria" ? "- **AC-1**: a truthy entry adds its key (FR-1).\n" : "") + "a";
+  const room = chars - reviewChars(head);
+  const fills = Math.floor(room / reviewChars(fill));
+  return head + fill.repeat(fills) + "a".repeat(room - fills * reviewChars(fill));
 }
 
 describe("reviewChars", () => {
-  it.each([["", 0], ["x", 1], ["\n", 3], ["\"", 4], ["\\", 4], ["é", 1]] as const)("counts %j as %i", (text, chars) => {
+  // The prompt carries the evidence as prompt data: "<", U+2028 and U+2029 are escaped as \uXXXX, then once more.
+  it.each([["", 0], ["x", 1], ["\n", 3], ["\"", 4], ["\\", 4], ["é", 1], ["<", 7], ["\u2028", 7], ["\u2029", 7], [">", 1]] as const)("counts %j as %i", (text, chars) => {
     expect(reviewChars(text)).toBe(chars);
   });
 
@@ -89,15 +95,15 @@ describe("sectionReviewShare", () => {
     expect(sectionReviewShare(brief, "goals")).toBe(even + sectionReviewShare(empty, "overview")! - 100);
   });
 
-  it("is exact: sections each at their share fit the review, one character more does not", () => {
+  it.each(["a", "<", "\n"])("is exact: sections of %j each at their share fit the review, one character more does not", (fill) => {
     const sections = plannedSections("feature", "standard");
     const empty = standard(() => undefined);
     const even = sectionReviewShare(empty, "goals")! - sectionReviewShare(empty, "overview")!;
     // Each section but the last takes an even share; the last takes all it is left, then one more.
     const at = (extra: number) => standard((section) => {
-      if (section !== "testing") return sized(section, even);
-      const before = standard((other) => other === "testing" ? undefined : sized(other, even));
-      return sized(section, sectionReviewShare(before, "testing")! + extra);
+      if (section !== "testing") return sized(section, even, fill);
+      const before = standard((other) => other === "testing" ? undefined : sized(other, even, fill));
+      return sized(section, sectionReviewShare(before, "testing")! + extra, fill);
     });
     expect(sections.at(-1)).toBe("testing");
     const fits = reviewSemanticCoverage(at(0), undefined);
@@ -146,7 +152,7 @@ describe("a section over its share is drafted again, before the review is paid f
     expect(retried.state.sections[0]!.status).toBe("generating");
     expect(retried.state.sections[0]!.last_violations).toEqual([
       `[review_share] This section takes ${share + 1} characters of the independent review's invocation ` +
-        `(a line break counts 3, a double quote or a backslash 4); its share is ${share}. Shorten it: state each item once.`,
+        `(a line break counts 3, a double quote or a backslash 4, a "<" 7); its share is ${share}. Shorten it: state each item once.`,
     ]);
     const within = validateAndAdvance(drafting, active, "a".repeat(share), draftAction);
     expect(within.state.sections[0]!.status).toBe("passed");
