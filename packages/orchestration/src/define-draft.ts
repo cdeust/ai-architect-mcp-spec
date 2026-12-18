@@ -83,7 +83,11 @@ export function defineDraftViolations(state: PipelineState, section: SectionType
  *                (CommonMark 0.31.2, §2.1: a line ending is LF, CR or CRLF):
  *                `TEXT_UNSEEN_CHARACTER: U+000D at requirements`. The reply
  *                was read with LF for CRLF before (section-generation.ts).
- *                None where defineDraftViolations reads no Define.
+ *                None where defineDraftViolations reads no Define. The run's
+ *                name holds none when Spec names the run (generateRunId:
+ *                `run_` and base-36 digits); a state naming it otherwise
+ *                is refused here, by `run_id` without an identifier, as the
+ *                contract refuses it wherever it is read.
  */
 export function defineUnseenCharacters(state: PipelineState, section: SectionType, draft: string): string[] {
   const drafted = draftIssues(state, section, draft);

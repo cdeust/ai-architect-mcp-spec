@@ -11,6 +11,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { defineDraftViolations, defineUnseenCharacters } from "../define-draft.js";
+import { MAX_ATTEMPTS } from "../handlers/section-generation-constants.js";
 import { validateAndAdvance } from "../handlers/section-generation/validate-and-advance.js";
 import { newPipelineState, SectionStatusSchema, type PipelineState, type SectionStatus } from "../index.js";
 
@@ -185,5 +186,17 @@ describe("a planning run drafts its section again when a Define text holds a cha
       "Write plain text: no invisible character, no tab, no carriage return alone, and no emoji presentation selector U+FE0F after an emoji."]);
     const passed = validateAndAdvance(retried.state, section, REQUIREMENTS, draftAction);
     expect(passed.state.sections.find(({ section_type }) => section_type === "requirements")!.status).toBe("passed");
+  });
+
+  it("fails the section, and serves no Define, when its last draft still holds one", () => {
+    const state = run({});
+    const last = { ...state.sections.find(({ section_type }) => section_type === "requirements")!, status: "generating" as const,
+      attempt: MAX_ATTEMPTS };
+    const drafting = { ...state, sections: state.sections.map((s) => s.section_type === "requirements" ? last : s) };
+    const failed = validateAndAdvance(drafting, last, REQUIREMENTS.replace("truthy", "truthy\u00ad"), draftAction);
+    expect(failed.state.sections.find(({ section_type }) => section_type === "requirements")).toMatchObject({
+      status: "failed", last_violations: [expect.stringMatching(/^\[unseen_character\] TEXT_UNSEEN_CHARACTER: U\+00AD at requirements\.0\.text \(FR-1\)\. /)],
+    });
+    expect(failed.state.error_kinds.at(-1)).toBe("section_failure");
   });
 });
