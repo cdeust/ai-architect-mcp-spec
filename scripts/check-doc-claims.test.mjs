@@ -98,6 +98,61 @@ test("a repeated OpenSSF count cannot stand in for the other field", (t) => {
   }
 });
 
+test("a missing distribution count is diagnosed before --fix writes any file", (t) => {
+  const f = fixture(t);
+  const file = ".claude-plugin/marketplace.json";
+  const missing = f.read(file).replace("17 tests.", "The test suite.");
+  const manifest = "manifest.json";
+  const stale = f.read(manifest).replace("17 tests", "16 tests");
+  f.write(file, missing);
+  f.write(manifest, stale);
+
+  const result = f.run("--fix");
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /\.claude-plugin\/marketplace\.json: expected at least 1 test count claim\(s\), found 0/);
+  assert.equal(f.read(file), missing);
+  assert.equal(f.read(manifest), stale);
+});
+
+test("an OpenSSF count compares the decoded JSON wording", (t) => {
+  const f = fixture(t);
+  const file = ".bestpractices.json";
+  const original = JSON.parse(f.read(file));
+  for (const field of ["test_justification", "test_most_justification"]) {
+    const render = (count) => JSON.stringify({ ...original, [field]: `${count} tests` })
+      .replace(`"${field}":"${count} tests"`, `"${field}":"${count}\\u0020tests"`);
+    f.write(file, render(17));
+    assert.equal(f.run().status, 0);
+
+    const stale = render(16);
+    f.write(file, stale);
+    const result = f.run();
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, new RegExp(`${field}: claims 16, suite has 17`));
+    assert.equal(f.read(file), stale);
+
+    const manifest = "manifest.json";
+    const goodManifest = f.read(manifest);
+    const staleManifest = goodManifest.replace("17 tests", "16 tests");
+    f.write(manifest, staleManifest);
+    const refused = f.run("--fix");
+    assert.equal(refused.status, 1, refused.stderr);
+    assert.match(refused.stderr, /requires a manual edit/);
+    assert.equal(f.read(file), stale);
+    assert.equal(f.read(manifest), staleManifest);
+    f.write(manifest, goodManifest);
+  }
+});
+
+test("--fix still updates a plain OpenSSF count without reformatting", (t) => {
+  const f = fixture(t);
+  const file = ".bestpractices.json";
+  const expected = f.read(file);
+  f.write(file, expected.replace("17 tests", "16 tests"));
+  assert.equal(f.run("--fix").status, 0);
+  assert.equal(f.read(file), expected);
+});
+
 test("failed, empty, missing-count and malformed reports cannot rewrite claims", (t) => {
   const f = fixture(t);
   const untouched = f.read("package.json");

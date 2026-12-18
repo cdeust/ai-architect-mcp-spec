@@ -19,7 +19,7 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { parseArgs } from "node:util";
+import { isDeepStrictEqual, parseArgs } from "node:util";
 
 /** Files that quote the test count and each required field or minimum claim count. */
 const CLAIM_FILES = [
@@ -75,24 +75,49 @@ function actualTestCount(reportPath) {
   }
 }
 
-function missingClaims(file, before, claims, required) {
-  if (typeof required === "number") {
-    return claims < required
-      ? [`${file}: expected at least ${required} test count claim(s), found ${claims}`]
-      : [];
+function rewriteClaims(source, expected, reportDrift) {
+  let after = source;
+  let count = 0;
+  for (const pattern of PATTERNS) {
+    after = after.replace(pattern, (whole, lead, num, tail) => {
+      count++;
+      if (Number(num) === expected) return whole;
+      reportDrift(num);
+      return `${lead}${expected}${tail}`;
+    });
   }
+  return { after, count };
+}
+
+function checkNamedClaims(file, before, proposed, required, expected) {
+  const missing = [];
+  const unresolved = [];
   let published;
+  let rewritten;
   try {
     published = JSON.parse(before);
+    rewritten = JSON.parse(proposed);
   } catch {
-    return [`${file}: expected valid JSON for published test count claims`];
+    missing.push(`${file}: expected valid JSON for published test count claims`);
+    return { missing, unresolved, fixSafe: false };
   }
-  return required
-    .filter((field) => {
-      const value = published?.[field];
-      return typeof value !== "string" || !PATTERNS.some((pattern) => value.search(pattern) >= 0);
-    })
-    .map((field) => `${file}: ${field}: expected a test count claim`);
+  const desired = { ...published };
+  for (const field of required) {
+    const value = published?.[field];
+    const fieldDrift = [];
+    const { after, count } = rewriteClaims(typeof value === "string" ? value : "", expected, (num) => {
+      fieldDrift.push(`${file}: ${field}: claims ${num}, suite has ${expected}`);
+    });
+    if (count === 0) {
+      missing.push(`${file}: ${field}: expected a test count claim`);
+      continue;
+    }
+    desired[field] = after;
+    if (rewritten?.[field] !== after) unresolved.push(...fieldDrift);
+  }
+  // Reuse the text patch only when it achieves all named corrections and
+  // changes no other JSON value; never serialize the whole file for --fix.
+  return { missing, unresolved, fixSafe: isDeepStrictEqual(rewritten, desired) };
 }
 
 function main() {
@@ -112,26 +137,36 @@ function main() {
 
   const drifted = [];
   const missing = [];
+  const manualFix = [];
   const updates = new Map();
 
   for (const [file, requiredClaims] of CLAIM_FILES) {
     const before = readFileSync(file, "utf8");
-    let after = before;
-    let claims = 0;
-    for (const pattern of PATTERNS) {
-      after = after.replace(pattern, (whole, lead, num, tail) => {
-        claims++;
-        if (Number(num) === expected) return whole;
-        drifted.push(`${file}: claims ${num}, suite has ${expected}`);
-        return `${lead}${expected}${tail}`;
-      });
+    const { after, count } = rewriteClaims(before, expected, (num) => {
+      drifted.push(`${file}: claims ${num}, suite has ${expected}`);
+    });
+    if (typeof requiredClaims === "number") {
+      if (count < requiredClaims) {
+        missing.push(`${file}: expected at least ${requiredClaims} test count claim(s), found ${count}`);
+      }
+    } else {
+      const checked = checkNamedClaims(file, before, after, requiredClaims, expected);
+      missing.push(...checked.missing);
+      drifted.push(...checked.unresolved);
+      if (!checked.fixSafe) manualFix.push(file);
     }
-    missing.push(...missingClaims(file, before, claims, requiredClaims));
     if (after !== before) updates.set(file, after);
   }
 
   if (missing.length > 0) {
     console.error("Missing published test count claims:\n" + missing.join("\n"));
+    process.exitCode = 1;
+    return;
+  }
+
+  if (fix && manualFix.length > 0) {
+    console.error(`Documented test count requires a manual edit: ${manualFix.join(", ")}. No files rewritten.`);
+    for (const finding of new Set(drifted)) console.error(`  ${finding}`);
     process.exitCode = 1;
     return;
   }
