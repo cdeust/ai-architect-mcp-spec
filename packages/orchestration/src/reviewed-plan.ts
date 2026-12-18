@@ -299,7 +299,7 @@ interface BoundAttempt {
 function boundAttempt(state: PipelineState, define: DefineHandoffV1, request: PlanningRequest, input_sha256: string,
   { proposal, verdict, draft_refusals }: Omit<PlanAttempt, "proposal"> & { proposal: PlanProposal | undefined },
   sentBack: readonly PlanAttempt[]): BoundAttempt | undefined {
-  if (!isCovered(define, request.step, proposal) || !redrafted(state, input_sha256, sentBack, draft_refusals ?? [])) return undefined;
+  if (!isCovered(define, request.step, proposal) || !redrafted(state, input_sha256, sentBack, draft_refusals)) return undefined;
   const attempt = { proposal, verdict, ...(draft_refusals && { draft_refusals }) };
   const plan = bindPlanProposal(define, proposal, request.policy_skills);
   if (verdict.plan_sha256 !== plan.plan_sha256 ||
@@ -359,7 +359,7 @@ function boundRecord(state: PipelineState, define: DefineHandoffV1, request: Pla
       (!revision_refused || boundRefusal(state, define, request, input_sha256, revision_refused, [...sentBack, current.attempt]))
       ? { current } : undefined;
   }
-  return revision_refused === undefined && redrafted(state, input_sha256, sentBack, draft_refusals ?? []) &&
+  return revision_refused === undefined && redrafted(state, input_sha256, sentBack, draft_refusals) &&
     (proposal === undefined || isDrafted(state, define, request, input_sha256, sentBack, draft_refusals ?? [], proposal)) ? {} : undefined;
 }
 

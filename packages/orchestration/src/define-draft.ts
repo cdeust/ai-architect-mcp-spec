@@ -11,7 +11,7 @@
  * the drafter by the section's own retry (validate-and-advance.ts).
  */
 import {
-  codePointName, DefineHandoffV1Schema, DefineRequirementsSchema, UNSEEN_CHARACTER_REFUSAL, type SectionType,
+  codePointName, DefineHandoffV1Schema, DefineRequirementsSchema, isUnseenCharacterIssue, UNSEEN_CHARACTER_REFUSAL, type SectionType,
 } from "@prd-gen/core";
 import { projectDefineDocument } from "@prd-gen/validation";
 import type { z } from "zod";
@@ -53,8 +53,6 @@ function draftIssues(state: PipelineState, section: SectionType, draft: string):
   return { issues: parsed.success ? [] : parsed.error.issues, projection };
 }
 
-const isUnseen = (issue: z.core.$ZodIssue) => issue.message.startsWith(UNSEEN_CHARACTER_REFUSAL + ": ");
-
 /**
  * postcondition: the contract violations of the Define that `draft` of
  *                `section` projects, beside the other sections as the run
@@ -68,7 +66,7 @@ const isUnseen = (issue: z.core.$ZodIssue) => issue.message.startsWith(UNSEEN_CH
  */
 export function defineDraftViolations(state: PipelineState, section: SectionType, draft: string): string[] {
   const drafted = draftIssues(state, section, draft);
-  return drafted ? drafted.issues.filter((issue) => !isUnseen(issue))
+  return drafted ? drafted.issues.filter((issue) => !isUnseenCharacterIssue(issue))
     .map((issue) => issueMessage(issue, drafted.projection, drafted.list)) : [];
 }
 
@@ -93,7 +91,7 @@ export function defineUnseenCharacters(state: PipelineState, section: SectionTyp
   const drafted = draftIssues(state, section, draft);
   if (!drafted) return [];
   const carriageReturn = draft.includes("\r") ? [`${UNSEEN_CHARACTER_REFUSAL}: ${codePointName("\r")} at ${section}`] : [];
-  return [...carriageReturn, ...drafted.issues.filter(isUnseen).map((issue) => {
+  return [...carriageReturn, ...drafted.issues.filter(isUnseenCharacterIssue).map((issue) => {
     const path = drafted.list === undefined ? issue.path : [drafted.list, ...issue.path];
     const [head, index] = path;
     const item = head === "requirements" || head === "acceptance" ? drafted.projection[head][index as number] : undefined;

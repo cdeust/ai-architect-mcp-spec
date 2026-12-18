@@ -39088,8 +39088,11 @@ var refusingUnseen = (schema, lines) => schema.superRefine((text3, context) => {
 });
 var readableText = (schema) => refusingUnseen(schema, true);
 var readableLine = (schema) => refusingUnseen(schema, false);
+function isUnseenCharacterIssue({ message }) {
+  return message.startsWith(UNSEEN_CHARACTER_REFUSAL + ": ");
+}
 function unseenTextRefusal(issues) {
-  const issue2 = issues.find(({ message }) => message.startsWith(UNSEEN_CHARACTER_REFUSAL + ": "));
+  const issue2 = issues.find(isUnseenCharacterIssue);
   return issue2 && `${issue2.message} at ${issue2.path.map(String).join(".")}`;
 }
 
@@ -58370,7 +58373,7 @@ function reviewId(input_sha256, plan_sha256, sentBack) {
   return `spec_plan_review_${fileSha256(JSON.stringify({ input_sha256, plan_sha256, ...revisionKey(sentBack) }))}`;
 }
 function redrafted(state, input_sha256, sentBack, refusals) {
-  return refusals.every((_, count2) => hasReply(state, draftId(input_sha256, sentBack, refusals.slice(0, count2))));
+  return refusals?.every((_, count2) => hasReply(state, draftId(input_sha256, sentBack, refusals.slice(0, count2)))) ?? true;
 }
 function draftRefusal(value) {
   return unseenTextRefusal(ModelPlanProposalSchema.safeParse(value).error?.issues ?? []);
@@ -58588,7 +58591,7 @@ function attemptReceipts(state, define2, request, input_sha256, { proposal, verd
   return drafter && reviewer && drafter.model !== reviewer.model && !sharesSession(observedReceipts(state)) ? { drafter, reviewer } : void 0;
 }
 function boundAttempt(state, define2, request, input_sha256, { proposal, verdict, draft_refusals }, sentBack) {
-  if (!isCovered(define2, request.step, proposal) || !redrafted(state, input_sha256, sentBack, draft_refusals ?? []))
+  if (!isCovered(define2, request.step, proposal) || !redrafted(state, input_sha256, sentBack, draft_refusals))
     return void 0;
   const attempt = { proposal, verdict, ...draft_refusals && { draft_refusals } };
   const plan = bindPlanProposal(define2, proposal, request.policy_skills);
@@ -58618,7 +58621,7 @@ function boundRecord(state, define2, request, prior) {
     const current = boundAttempt(state, define2, request, input_sha256, { proposal, verdict, draft_refusals }, sentBack);
     return current && (!revision_refused || boundRefusal(state, define2, request, input_sha256, revision_refused, [...sentBack, current.attempt])) ? { current } : void 0;
   }
-  return revision_refused === void 0 && redrafted(state, input_sha256, sentBack, draft_refusals ?? []) && (proposal === void 0 || isDrafted(state, define2, request, input_sha256, sentBack, draft_refusals ?? [], proposal)) ? {} : void 0;
+  return revision_refused === void 0 && redrafted(state, input_sha256, sentBack, draft_refusals) && (proposal === void 0 || isDrafted(state, define2, request, input_sha256, sentBack, draft_refusals ?? [], proposal)) ? {} : void 0;
 }
 function planReviewRecord(state, define2) {
   const planning = state.planning;
@@ -58693,17 +58696,16 @@ function draftIssues(state, section, draft) {
   const parsed = DefineHandoffV1Schema.safeParse({ version: 1, run_id: state.run_id, ...projection });
   return { issues: parsed.success ? [] : parsed.error.issues, projection };
 }
-var isUnseen = (issue2) => issue2.message.startsWith(UNSEEN_CHARACTER_REFUSAL + ": ");
 function defineDraftViolations(state, section, draft) {
   const drafted = draftIssues(state, section, draft);
-  return drafted ? drafted.issues.filter((issue2) => !isUnseen(issue2)).map((issue2) => issueMessage(issue2, drafted.projection, drafted.list)) : [];
+  return drafted ? drafted.issues.filter((issue2) => !isUnseenCharacterIssue(issue2)).map((issue2) => issueMessage(issue2, drafted.projection, drafted.list)) : [];
 }
 function defineUnseenCharacters(state, section, draft) {
   const drafted = draftIssues(state, section, draft);
   if (!drafted)
     return [];
   const carriageReturn = draft.includes("\r") ? [`${UNSEEN_CHARACTER_REFUSAL}: ${codePointName("\r")} at ${section}`] : [];
-  return [...carriageReturn, ...drafted.issues.filter(isUnseen).map((issue2) => {
+  return [...carriageReturn, ...drafted.issues.filter(isUnseenCharacterIssue).map((issue2) => {
     const path2 = drafted.list === void 0 ? issue2.path : [drafted.list, ...issue2.path];
     const [head, index2] = path2;
     const item = head === "requirements" || head === "acceptance" ? drafted.projection[head][index2] : void 0;

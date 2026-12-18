@@ -150,6 +150,13 @@ describe("defineUnseenCharacters (architect-os §282)", () => {
       .toEqual(["TEXT_UNSEEN_CHARACTER: U+FE0F at acceptance.0.text (AC-1)"]);
   });
 
+  it("names only the characters of the class, beside the projection's other violations, which it leaves to them", () => {
+    const repeated = REQUIREMENTS + "- **FR-1**: clsx adds \u00adno key twice.\n";
+    expect(defineUnseenCharacters(run({}), "requirements", repeated)).toEqual(["TEXT_UNSEEN_CHARACTER: U+00AD at requirements.2.text (FR-1)"]);
+    expect(defineDraftViolations(run({}), "requirements", repeated)).toEqual(["requirements: Define identifiers must be unique: FR-1."]);
+    expect(defineUnseenCharacters(run({}), "requirements", REQUIREMENTS + "- **FR-1**: clsx adds no key twice.\n")).toEqual([]);
+  });
+
   it("refuses a carriage return in the section, which the Markdown would read as a line end", () => {
     expect(defineUnseenCharacters(run({}), "requirements", REQUIREMENTS.replace(" adds", "\radds")))
       .toEqual(["TEXT_UNSEEN_CHARACTER: U+000D at requirements"]);

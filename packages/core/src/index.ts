@@ -6,7 +6,7 @@ export {
   codePointName,
   readableText,
   readableLine,
-  unseenTextRefusal,
+  isUnseenCharacterIssue, unseenTextRefusal,
 } from "./domain/readable-text.js";
 
 export {

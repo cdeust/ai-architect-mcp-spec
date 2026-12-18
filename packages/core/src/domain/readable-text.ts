@@ -60,6 +60,11 @@ export const readableText = <Schema extends z.ZodType<string>>(schema: Schema) =
 /** A text of one line (the name of a run, a risk): a line feed is refused too. */
 export const readableLine = <Schema extends z.ZodType<string>>(schema: Schema) => refusingUnseen(schema, false);
 
+/** Whether `issue` is the refusal of a character of the class (readableText, readableLine). */
+export function isUnseenCharacterIssue({ message }: z.core.$ZodIssue): boolean {
+  return message.startsWith(UNSEEN_CHARACTER_REFUSAL + ": ");
+}
+
 /**
  * The refusal a drafter reads for the first issue of the class among
  * `issues`, by its code point and the path of its field:
@@ -67,6 +72,6 @@ export const readableLine = <Schema extends z.ZodType<string>>(schema: Schema) =
  * the class.
  */
 export function unseenTextRefusal(issues: readonly z.core.$ZodIssue[]): string | undefined {
-  const issue = issues.find(({ message }) => message.startsWith(UNSEEN_CHARACTER_REFUSAL + ": "));
+  const issue = issues.find(isUnseenCharacterIssue);
   return issue && `${issue.message} at ${issue.path.map(String).join(".")}`;
 }

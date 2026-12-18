@@ -12,7 +12,7 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { z } from "zod";
 import {
-  codePointName, readableLine, readableText, UNSEEN_CHARACTER_CLASS, UNSEEN_CHARACTER_REFUSAL, unseenCharacter, unseenTextRefusal,
+  codePointName, isUnseenCharacterIssue, readableLine, readableText, UNSEEN_CHARACTER_CLASS, UNSEEN_CHARACTER_REFUSAL, unseenCharacter, unseenTextRefusal,
 } from "../domain/readable-text.js";
 import { DefineHandoffV1Schema } from "../domain/define-handoff.js";
 
@@ -61,6 +61,13 @@ describe("the refusal", () => {
       expect.objectContaining({ code: "custom", path: ["name"], message: "TEXT_UNSEEN_CHARACTER: U+000A" }),
     ]);
     expect(unseenTextRefusal(refused.error!.issues)).toBe("TEXT_UNSEEN_CHARACTER: U+200D at text");
+  });
+
+  it("is told from another issue by its refusal and code point", () => {
+    const issue = (message: string) => ({ code: "custom", message, path: [], input: "" }) as z.core.$ZodIssue;
+    expect(isUnseenCharacterIssue(issue("TEXT_UNSEEN_CHARACTER: U+00AD"))).toBe(true);
+    expect(["TEXT_UNSEEN_CHARACTER", "TEXT_UNSEEN_CHARACTERS: U+00AD", "Too small", " TEXT_UNSEEN_CHARACTER: U+00AD"]
+      .map((message) => isUnseenCharacterIssue(issue(message)))).toEqual([false, false, false, false]);
   });
 
   it("is read only from an issue of the class, by its path", () => {

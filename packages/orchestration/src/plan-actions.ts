@@ -56,10 +56,11 @@ export function reviewId(input_sha256: string, plan_sha256: string, sentBack: re
  * Whether each draft refused as `refusals` has its reply in the ledger, under
  * the id it was asked under: a refusal the reducer recorded follows a reply.
  * What a refused reply said is not kept, so only its presence is checked.
+ * No refusal (`undefined`): no draft was refused.
  */
 export function redrafted(state: PipelineState, input_sha256: string, sentBack: readonly PlanAttempt[],
-  refusals: readonly string[]): boolean {
-  return refusals.every((_, count) => hasReply(state, draftId(input_sha256, sentBack, refusals.slice(0, count))));
+  refusals: readonly string[] | undefined): boolean {
+  return refusals?.every((_, count) => hasReply(state, draftId(input_sha256, sentBack, refusals.slice(0, count)))) ?? true;
 }
 
 /**
