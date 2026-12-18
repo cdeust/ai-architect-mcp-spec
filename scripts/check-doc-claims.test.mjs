@@ -1,0 +1,92 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+
+const CHECK = fileURLToPath(new URL("./check-doc-claims.mjs", import.meta.url));
+const PASS = { success: true, numTotalTests: 17 };
+
+function fixture(t) {
+  const cwd = mkdtempSync(join(tmpdir(), "doc-claims-test-"));
+  t.after(() => rmSync(cwd, { force: true, recursive: true }));
+  const files = {
+    "README.md": "# No test count is claimed here\n",
+    "package.json": '{"description":"17 tests."}\n',
+    "manifest.json": '{"long_description":"17 tests."}\n',
+    ".claude-plugin/marketplace.json": '{"plugins":[{"description":"17 tests."}]}\n',
+    ".claude-plugin/plugin.json": '{"description":"17 tests."}\n',
+    ".bestpractices.json": '{"test_justification":"17 tests","test_most_justification":"17 tests"}\n',
+  };
+  mkdirSync(join(cwd, ".claude-plugin"));
+  for (const [file, value] of Object.entries(files)) writeFileSync(join(cwd, file), value);
+  const report = join(cwd, "vitest report.json");
+  writeFileSync(report, JSON.stringify(PASS));
+  return {
+    read: (file) => readFileSync(join(cwd, file), "utf8"),
+    write: (file, value) => writeFileSync(join(cwd, file), value),
+    writeReport: (value) => writeFileSync(report, value),
+    run: (...args) => {
+      const result = spawnSync(process.execPath, [CHECK, "--report", report, ...args], {
+        cwd,
+        encoding: "utf8",
+      });
+      assert.ifError(result.error);
+      return result;
+    },
+  };
+}
+
+test("all published copies agree with the reported total", (t) => {
+  const f = fixture(t);
+  const result = f.run();
+  assert.equal(result.status, 0, result.stderr);
+  assert.match(result.stdout, /every quoted test count is 17/);
+});
+
+test("one stale published copy fails and only --fix rewrites it", (t) => {
+  const f = fixture(t);
+  const file = ".claude-plugin/plugin.json";
+  const corrected = f.read(file);
+  const stale = corrected.replace("17 tests", "16 tests");
+  f.write(file, stale);
+
+  const result = f.run();
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /\.claude-plugin\/plugin\.json: claims 16, suite has 17/);
+  assert.equal(f.read(file), stale);
+
+  assert.equal(f.run("--fix").status, 0);
+  assert.equal(f.read(file), corrected);
+  assert.equal(f.run().status, 0);
+});
+
+test("a removed OpenSSF count is not mistaken for agreement", (t) => {
+  const f = fixture(t);
+  const file = ".bestpractices.json";
+  const missing = f.read(file).replace("17 tests", "our test suite");
+  f.write(file, missing);
+  const result = f.run("--fix");
+  assert.equal(result.status, 1, result.stderr);
+  assert.match(result.stderr, /\.bestpractices\.json: expected at least 2 test count claim\(s\), found 1/);
+  assert.equal(f.read(file), missing);
+});
+
+test("failed, empty, missing-count and malformed reports cannot rewrite claims", (t) => {
+  const f = fixture(t);
+  const untouched = f.read("package.json");
+  for (const report of [
+    JSON.stringify({ success: false, numTotalTests: 18 }),
+    JSON.stringify({ success: true, numTotalTests: 0 }),
+    JSON.stringify({ success: true }),
+    "{",
+  ]) {
+    f.writeReport(report);
+    const result = f.run("--fix");
+    assert.equal(result.status, 2, result.stderr);
+    assert.match(result.stderr, /Cannot check documented test count:/);
+    assert.equal(f.read("package.json"), untouched);
+  }
+});
