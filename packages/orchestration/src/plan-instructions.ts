@@ -8,7 +8,9 @@
  * as it judges the objective and the verification, on a known criterion,
  * since a finding on any other is refused.
  */
-import { PLAN_FILE_PATH_MAX, PLAN_FILES_MAX, PLAN_RISK_MAX_CHARS, PLAN_RISKS_MAX } from "./types/plan-review.js";
+import {
+  MAX_PLAN_DRAFT_REDOS, PLAN_FILE_PATH_MAX, PLAN_FILES_MAX, PLAN_RISK_MAX_CHARS, PLAN_RISKS_MAX,
+} from "./types/plan-review.js";
 
 export const DRAFT_INSTRUCTION = "Write a planning proposal. Return only JSON with step, objective, verification, " +
   "acceptance_ids, files and risks. Include each Define acceptance ID exactly once, and state an explicit, concrete check in " +
@@ -18,9 +20,10 @@ export const DRAFT_INSTRUCTION = "Write a planning proposal. Return only JSON wi
   "no . or .. segment, no .git segment or alias of it (.git. or .git~1), no segment that begins with -, and no two " +
   "paths that differ only by case. In risks" +
   `, list what could go wrong, at most ${PLAN_RISKS_MAX}, each one line of at most ` +
-  `${PLAN_RISK_MAX_CHARS} characters of plain text with at least one letter or number, no invisible or blank-drawing ` +
-  "character and no emoji presentation selector (write ⚠ not ⚠️, or no emoji); a proposal with a refused risk is " +
-  "refused whole and stops the review. Name at least one risk when a file is on a security, data or contract path " +
+  `${PLAN_RISK_MAX_CHARS} characters with a letter or number. Objective, verification and risks are plain text: no ` +
+  "invisible character, tab, carriage return or emoji variation selector (write ⚠ not ⚠\ufe0f). A draft holding one is " +
+  `redone (refused_drafts names it), at most ${MAX_PLAN_DRAFT_REDOS} times; a risk breaking another rule stops the review. ` +
+  "Name at least one risk when a file is on a security, data or contract path " +
   "(authentication, secrets, permissions, persistence, migrations, schemas, public interfaces). When " +
   "prior_review is present, address every finding from prior_review.verdict.findings while keeping all acceptance " +
   "criteria covered. A finding that only the operator can answer stays open: do not answer it by an assumption " +

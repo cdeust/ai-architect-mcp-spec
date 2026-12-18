@@ -10,7 +10,9 @@
  * on the draft of the section that writes it, so a violation is fed back to
  * the drafter by the section's own retry (validate-and-advance.ts).
  */
-import { DefineHandoffV1Schema, DefineRequirementsSchema, type SectionType } from "@prd-gen/core";
+import {
+  codePointName, DefineHandoffV1Schema, DefineRequirementsSchema, isUnseenCharacterIssue, UNSEEN_CHARACTER_REFUSAL, type SectionType,
+} from "@prd-gen/core";
 import { projectDefineDocument } from "@prd-gen/validation";
 import type { z } from "zod";
 import { documentSections } from "./section-plan.js";
@@ -34,6 +36,23 @@ function issueMessage(issue: z.core.$ZodIssue, projection: Projection, list?: ke
   return `${head}${where}${typeof field === "string" ? ` ${field}` : ""}: ${issue.message}`;
 }
 
+/** The issues of the Define that `draft` of `section` projects, with the projection and the list they are read in. */
+function draftIssues(state: PipelineState, section: SectionType, draft: string):
+  { issues: z.core.$ZodIssue[]; projection: Projection; list?: keyof Projection } | undefined {
+  if (!state.planning_request || (section !== "requirements" && section !== "acceptance_criteria")) return undefined;
+  // Criteria cannot be checked against requirements that failed: every reference would be unknown, at a paid retry each.
+  if (section === "acceptance_criteria" &&
+    !state.sections.some(({ section_type, status }) => section_type === "requirements" && status === "passed")) return undefined;
+  const projection = projectDefineDocument(documentSections(state.sections.map((each) =>
+    each.section_type === section ? { ...each, status: "passed" as const, content: draft } : each)));
+  if (section === "requirements") {
+    const parsed = DefineRequirementsSchema.safeParse(projection.requirements);
+    return { issues: parsed.success ? [] : parsed.error.issues, projection, list: "requirements" };
+  }
+  const parsed = DefineHandoffV1Schema.safeParse({ version: 1, run_id: state.run_id, ...projection });
+  return { issues: parsed.success ? [] : parsed.error.issues, projection };
+}
+
 /**
  * postcondition: the contract violations of the Define that `draft` of
  *                `section` projects, beside the other sections as the run
@@ -42,18 +61,40 @@ function issueMessage(issue: z.core.$ZodIssue, projection: Projection, list?: ke
  *                run. A requirements draft is held to the requirements part
  *                alone, since the criteria are drafted after it; a criteria
  *                draft to the whole contract, once the requirements passed.
+ *                A character of the unseen class is not one of them
+ *                (defineUnseenCharacters names it).
  */
 export function defineDraftViolations(state: PipelineState, section: SectionType, draft: string): string[] {
-  if (!state.planning_request || (section !== "requirements" && section !== "acceptance_criteria")) return [];
-  // Criteria cannot be checked against requirements that failed: every reference would be unknown, at a paid retry each.
-  if (section === "acceptance_criteria" &&
-    !state.sections.some(({ section_type, status }) => section_type === "requirements" && status === "passed")) return [];
-  const projection = projectDefineDocument(documentSections(state.sections.map((each) =>
-    each.section_type === section ? { ...each, status: "passed" as const, content: draft } : each)));
-  if (section === "requirements") {
-    const parsed = DefineRequirementsSchema.safeParse(projection.requirements);
-    return parsed.success ? [] : parsed.error.issues.map((issue) => issueMessage(issue, projection, "requirements"));
-  }
-  const parsed = DefineHandoffV1Schema.safeParse({ version: 1, run_id: state.run_id, ...projection });
-  return parsed.success ? [] : parsed.error.issues.map((issue) => issueMessage(issue, projection));
+  const drafted = draftIssues(state, section, draft);
+  return drafted ? drafted.issues.filter((issue) => !isUnseenCharacterIssue(issue))
+    .map((issue) => issueMessage(issue, drafted.projection, drafted.list)) : [];
+}
+
+/**
+ * postcondition: one refusal per text of the Define that `draft` of `section`
+ *                projects and that holds a character of the unseen class
+ *                (@prd-gen/core readable-text.ts), by its code point, the
+ *                path of the text and its identifier:
+ *                `TEXT_UNSEEN_CHARACTER: U+FE0F at requirements.0.text (FR-1)`;
+ *                and one for the section when its draft holds a carriage
+ *                return, which the projection would read as a line end
+ *                (CommonMark 0.31.2, §2.1: a line ending is LF, CR or CRLF):
+ *                `TEXT_UNSEEN_CHARACTER: U+000D at requirements`. The reply
+ *                was read with LF for CRLF before (section-generation.ts).
+ *                None where defineDraftViolations reads no Define. The run's
+ *                name holds none when Spec names the run (generateRunId:
+ *                `run_` and base-36 digits); a state naming it otherwise
+ *                is refused here, by `run_id` without an identifier, as the
+ *                contract refuses it wherever it is read.
+ */
+export function defineUnseenCharacters(state: PipelineState, section: SectionType, draft: string): string[] {
+  const drafted = draftIssues(state, section, draft);
+  if (!drafted) return [];
+  const carriageReturn = draft.includes("\r") ? [`${UNSEEN_CHARACTER_REFUSAL}: ${codePointName("\r")} at ${section}`] : [];
+  return [...carriageReturn, ...drafted.issues.filter(isUnseenCharacterIssue).map((issue) => {
+    const path = drafted.list === undefined ? issue.path : [drafted.list, ...issue.path];
+    const [head, index] = path;
+    const item = head === "requirements" || head === "acceptance" ? drafted.projection[head][index as number] : undefined;
+    return `${issue.message} at ${path.map(String).join(".")}${item ? ` (${item.id})` : ""}`;
+  })];
 }

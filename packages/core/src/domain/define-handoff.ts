@@ -1,12 +1,14 @@
 import { z } from "zod";
 import { AcceptanceIdSchema, HandoffTicketsSchema, unknownTicketCriterion } from "./jira-tickets.js";
+import { readableLine, readableText } from "./readable-text.js";
 
 const RequirementId = z.string().regex(/^(?:FR|NFR)-\d{1,9}$/);
 export function hasDefineStatementText(text: string): boolean {
   return /[\p{L}\p{N}]/u.test(text.replace(/(?<![\w-])(?:FR|NFR)-\d{1,9}(?![\w-])/g, ""));
 }
 
-const Statement = z.string().refine(hasDefineStatementText, "The definition states nothing in prose.");
+// What the operator approves is what the model that builds the change reads: no character either could miss (readable-text.ts).
+const Statement = readableText(z.string()).refine(hasDefineStatementText, "The definition states nothing in prose.");
 
 /**
  * The issue of identifiers defined more than once, naming each of them, so
@@ -35,7 +37,8 @@ export const DefineRequirementsSchema = z.array(z.strictObject({ id: Requirement
 /** Closed, data-only contract at the Define boundary. */
 export const DefineHandoffV1Schema = z.strictObject({
   version: z.literal(1),
-  run_id: z.string().min(1),
+  // The run is named on both pages of the approval and in the brief (architect-os §282): one line, the same class refused.
+  run_id: readableLine(z.string().min(1)),
   requirements: DefineRequirementsSchema,
   acceptance: z.array(z.strictObject({
     id: AcceptanceIdSchema,

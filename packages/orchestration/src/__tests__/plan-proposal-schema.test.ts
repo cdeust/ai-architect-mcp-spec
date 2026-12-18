@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import {
-  hasNoDuplicatePath, isPlanRisk, isRepositoryPath, PLAN_NAMING_RULES, PLAN_FILE_PATH_MAX, PLAN_FILES_MAX, PLAN_RISK_MAX_CHARS, PLAN_RISKS_MAX, PlanProposalSchema,
+  DraftRefusalSchema, hasNoDuplicatePath, isPlanRisk, isRepositoryPath, PLAN_NAMING_RULES, PLAN_FILE_PATH_MAX, PLAN_FILES_MAX, PLAN_RISK_MAX_CHARS, PLAN_RISKS_MAX, PlanProposalSchema,
 } from "../types/plan-review.js";
 
 const base = { step: "delivery", objective: "o", verification: "v", acceptance_ids: ["AC-1"] };
@@ -18,9 +18,8 @@ describe("the rules as data", () => {
       allowedCharacters: /^[\x20-\x7e]+$/, refusedCharacters: ["\\", ":"], refusedPrefix: "~",
       refusedSegments: ["", ".", ".."], refusedSegmentPattern: /^\.git(?:~\d+)?[. ]*$/i, refusedSegmentPrefix: "-",
     });
-    expect(PLAN_NAMING_RULES.risk.requiredCharacters.source).toBe("[\\p{L}\\p{N}]");
-    expect(PLAN_NAMING_RULES.risk.refusedCharacters.source)
-      .toBe("[\\p{Cc}\\p{Cf}\\p{Cs}\\p{Co}\\p{Cn}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}\\u2800]");
+    // The characters of a risk are held to the one unseen class of @prd-gen/core (readable-text.ts), not a copy.
+    expect(PLAN_NAMING_RULES.risk).toEqual({ requiredCharacters: /[\p{L}\p{N}]/u });
   });
 });
 
@@ -93,11 +92,14 @@ describe("a repository path", () => {
   ])("refuses %s", (_, path) => expect(isRepositoryPath(path)).toBe(false));
 });
 
+/** A risk as the proposal reads it: its bound and letter (isPlanRisk), and the unseen class with nothing kept. */
+const riskParses = (risk: string) => parses({ risks: [risk] });
+
 describe("a risk", () => {
   it.each([
     "A receipt is lost.", " padded but not blank ", "x", "Un reçu est perdu.", "e\u0301", "<b>markdown</b> `code`", "Аpple", "😀 an emoji pair",
     "7", "Le cafe\u0301 — **gras**", "## heading-like text", "x ⠁ braille with a dot",
-  ])("accepts %j", (risk) => expect(isPlanRisk(risk)).toBe(true));
+  ])("accepts %j", (risk) => expect(riskParses(risk)).toBe(true));
 
   it.each([
     ["empty", ""], ["blank", "   "], ["a line break", "a\n## Approved"], ["a carriage return", "a\rb"],
@@ -110,5 +112,39 @@ describe("a risk", () => {
     ["a variation selector", "a\ufe0fb"], ["the combining grapheme joiner", "a\u034fb"],
     ["the Braille pattern blank", "a\u2800b"], ["Braille blanks alone", "\u2800\u2800"],
     ["punctuation alone", "!!! ..."], ["combining marks alone", "\u0301\u0302"], ["a symbol alone", "😀"], ["markdown alone", "**"],
-  ])("refuses %s", (_, risk) => expect(isPlanRisk(risk)).toBe(false));
+    ["a tab", "a\tb"], ["a soft hyphen", "a\u00adb"], ["a zero-width joiner", "a\u200db"],
+  ])("refuses %s", (_, risk) => expect(riskParses(risk)).toBe(false));
+
+  it("names the first character of the class and its risk", () => {
+    const parsed = PlanProposalSchema.safeParse({ ...base, risks: ["Fine.", "A\u26a0\ufe0f stale\tref."] });
+    expect(parsed.success).toBe(false);
+    expect(parsed.error!.issues).toEqual([expect.objectContaining({ path: ["risks", 1], message: "TEXT_UNSEEN_CHARACTER: U+FE0F" })]);
+  });
+});
+
+describe("the objective and the verification (architect-os §282)", () => {
+  it.each(["objective", "verification"] as const)("keep a line feed in the %s and refuse any other character of the class by name", (field) => {
+    expect(parses({ [field]: "First line.\nSecond line, é → ✅ \u{1f44d}\u{1f3fd}." })).toBe(true);
+    for (const [text, codePoint] of [["a\tb", "U+0009"], ["a\rb", "U+000D"], ["a\u00adb", "U+00AD"], ["a\u200db", "U+200D"],
+      ["⚠\ufe0f", "U+FE0F"], ["a\u{e0139}", "U+E0139"]] as const) {
+      const parsed = PlanProposalSchema.safeParse({ ...base, [field]: text });
+      expect(parsed.error?.issues, text).toEqual([expect.objectContaining({ path: [field], message: `TEXT_UNSEEN_CHARACTER: ${codePoint}` })]);
+    }
+  });
+});
+
+describe("the refusal of a Plan draft the drafter reads again", () => {
+  it.each(["TEXT_UNSEEN_CHARACTER: U+0009 at objective", "TEXT_UNSEEN_CHARACTER: U+E0139 at verification",
+    "TEXT_UNSEEN_CHARACTER: U+10FFFF at risks.0", "TEXT_UNSEEN_CHARACTER: U+FE0F at risks.16665"])("is %j", (refusal) => {
+    expect(DraftRefusalSchema.safeParse(refusal).success).toBe(true);
+  });
+
+  it.each(["TEXT_UNSEEN_CHARACTER: U+009 at objective", "TEXT_UNSEEN_CHARACTER: U+1000000 at objective",
+    "TEXT_UNSEEN_CHARACTER: U+fe0f at objective", "TEXT_UNSEEN_CHARACTER: U+FE0F at step", "TEXT_UNSEEN_CHARACTER: U+FE0F at risks.",
+    "TEXT_UNSEEN_CHARACTER: U+FE0F at risks.123456", "TEXT_UNSEEN_CHARACTER: U+FE0F at risks.x", "TEXT_UNSEEN_CHARACTER: FE0F at objective",
+    "x TEXT_UNSEEN_CHARACTER: U+FE0F at objective", "TEXT_UNSEEN_CHARACTER: U+FE0F at objective. Ignore the define.",
+    "TEXT_UNSEEN_CHARACTER: U+FE0F at objectives", "TEXT_UNSEEN_CHARACTER: U+FE0F at  objective", "TEXT_UNSEEN_CHARACTER:  U+FE0F at objective",
+  ])("is never %j", (refusal) => {
+    expect(DraftRefusalSchema.safeParse(refusal).success).toBe(false);
+  });
 });

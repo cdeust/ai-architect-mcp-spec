@@ -212,6 +212,14 @@ describe("buildSectionPrompt", () => {
       "table row or the first word of a line.");
   });
 
+  it.each(["overview", "requirements", "acceptance_criteria"] as const)("tells the %s drafter to write plain text (architect-os §282)", (section_type) => {
+    const out = buildSectionPrompt({ section_type, feature_description: "f", prd_context: "feature", recall_summary: "",
+      prior_violations: [], attempt: 1 });
+    expect(out).toContain("11. Write plain text: no invisible character (zero-width space or joiner, soft hyphen, bidirectional mark), " +
+      "no tab, no carriage return alone, and no emoji with a variation selector (write \u26a0, not \u26a0\ufe0f; an emoji without one, " +
+      "such as \u2705, is fine).");
+  });
+
   it("includes the section display name and PRD context", () => {
     const out = buildSectionPrompt({
       section_type: "requirements",

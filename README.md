@@ -99,6 +99,8 @@ Use `get_pipeline_state` with the saved `run_id`. An eligible checkpoint is a su
 
 [Projection implementation](packages/mcp-server/src/pipeline-tools.ts) · [Review dossier setup](https://github.com/cdeust/ai-architect-mcp-spec/pull/385)
 
+Every text the operator approves is plain text: the run's name, each requirement and criterion, and the proposal's objective, verification and risks hold no character a person cannot see (control, format, private use, unassigned, separator, default-ignorable such as the emoji presentation selector U+FE0F, or U+2800; the line feed is kept in a text of several lines). A draft that holds one is refused by name, with its code point and path, and drafted again before anything is signed. The class is architect-os's, and the two repositories share its cases. [Class](packages/core/src/domain/readable-text.ts) · [Shared cases](packages/core/src/__tests__/fixtures/unseen-characters.json) · [End-to-end proof](packages/mcp-server/src/__tests__/unseen-characters-stdio.test.ts)
+
 ### A planning run whose review refuses its Define
 
 A run started with `plan_step` needs three settings in the server's environment: `PRD_GEN_PLAN_DRAFTER` and `PRD_GEN_PLAN_REVIEWER` (`provider/model`, two different models), and `PRD_GEN_PLAN_VERDICT_CAP` (a positive whole number: how many judge verdicts its self-check may ask for). Without all three, `start_pipeline` answers `plan_models_unavailable`. A run whose declared kind and size plan a technical specification (a `standard` feature, or any run of undeclared kind) also needs `PRD_GEN_PLAN_PANEL_REVIEWER`, a third model: each architecture claim of that section is judged twice. Without it, `start_pipeline` answers `plan_panel_route_required` before any model is called.

@@ -1,5 +1,15 @@
 // Domain types
 export {
+  UNSEEN_CHARACTER_CLASS,
+  UNSEEN_CHARACTER_REFUSAL,
+  unseenCharacter,
+  codePointName,
+  readableText,
+  readableLine,
+  isUnseenCharacterIssue, unseenTextRefusal,
+} from "./domain/readable-text.js";
+
+export {
   PRDContextSchema,
   PRD_CONTEXT_DEFAULT,
   PRD_CONTEXT_CONFIGS,

@@ -185,6 +185,9 @@ const COMMON_RULES = [
   "9. Leave no case open. When you notice a case the sources do not decide (an input type, a key, an engine), either state its behaviour as a requirement or criterion that follows from the operator's decisions, or exclude it explicitly and say what it does instead. Never write that the sources do not say, or that a behaviour is undefined or left as it falls.",
   // #485: a line or table row that opens with an ID defines it again (Define projection, define-draft.ts).
   "10. Define each FR, NFR or AC ID once. Elsewhere, name an ID inside a sentence, never as the first cell of a table row or the first word of a line.",
+  // architect-os §282: the operator approves what the model that builds reads, so a Define text with a character a
+  // person cannot see is refused and drafted again (orchestration define-draft.ts, defineUnseenCharacters).
+  "11. Write plain text: no invisible character (zero-width space or joiner, soft hyphen, bidirectional mark), no tab, no carriage return alone, and no emoji with a variation selector (write ⚠, not ⚠\ufe0f; an emoji without one, such as ✅, is fine).",
 ];
 
 const PER_SECTION_GUIDANCE: Partial<Record<SectionType, string>> = {

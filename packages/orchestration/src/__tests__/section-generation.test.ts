@@ -481,3 +481,24 @@ it.each(["with_prior_violations", "without_prior_violations"] as const)("enforce
   expect(prompt).toContain('"direction":"refuse","automatic":false,"sources":["user-request"]');
   expect(draft(retry, stop).state.sections[0]?.status).toBe("passed");
 });
+
+it("reads a draft whose lines end with CRLF with LF, before any check, and keeps no CR", () => {
+  const seed = newPipelineState({ run_id: "run_crlf_draft", feature_description: "Keep the commit." });
+  const state: PipelineState = {
+    ...seed,
+    current_step: "section_generation",
+    prd_context: "feature",
+    sections: [SectionStatusSchema.parse({ section_type: "overview", status: "generating", attempt: 1, violation_count: 0 })],
+  };
+  const prompted = step({ state });
+  if (prompted.action.kind !== "spawn_subagents") throw new Error(prompted.action.kind);
+  const { batch_id, invocations } = prompted.action;
+  const raw_text = "## Overview\r\n\r\nKeep the verified commit.\r\nPublish nothing else.\r\n";
+  const drafted = step({
+    state: prompted.state,
+    result: { kind: "subagent_batch_result", batch_id, responses: [{ invocation_id: invocations[0]!.invocation_id, raw_text }] },
+  });
+  expect(drafted.state.sections[0]).toMatchObject({
+    status: "passed", content: "## Overview\n\nKeep the verified commit.\nPublish nothing else.",
+  });
+});

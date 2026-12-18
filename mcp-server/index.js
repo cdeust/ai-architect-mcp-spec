@@ -39071,6 +39071,31 @@ import { readFileSync as readFileSync6, existsSync as existsSync7 } from "node:f
 import { join as join14, dirname as dirname7 } from "node:path";
 import { fileURLToPath } from "node:url";
 
+// packages/core/dist/domain/readable-text.js
+var UNSEEN_CHARACTER_CLASS = "[\\p{Cc}\\p{Cf}\\p{Cs}\\p{Co}\\p{Cn}\\p{Zl}\\p{Zp}\\p{Default_Ignorable_Code_Point}\\u2800]";
+var UNSEEN_CHARACTER_REFUSAL = "TEXT_UNSEEN_CHARACTER";
+function unseenCharacter(text3, lines) {
+  return [...text3.matchAll(new RegExp(UNSEEN_CHARACTER_CLASS, "gu"))].map(([character]) => character).find((character) => !(lines && character === "\n"));
+}
+function codePointName(character) {
+  return "U+" + character.codePointAt(0).toString(16).toUpperCase().padStart(4, "0");
+}
+var refusingUnseen = (schema, lines) => schema.superRefine((text3, context) => {
+  const character = unseenCharacter(text3, lines);
+  if (character !== void 0) {
+    context.addIssue({ code: "custom", message: `${UNSEEN_CHARACTER_REFUSAL}: ${codePointName(character)}` });
+  }
+});
+var readableText = (schema) => refusingUnseen(schema, true);
+var readableLine = (schema) => refusingUnseen(schema, false);
+function isUnseenCharacterIssue({ message }) {
+  return message.startsWith(UNSEEN_CHARACTER_REFUSAL + ": ");
+}
+function unseenTextRefusal(issues) {
+  const issue2 = issues.find(isUnseenCharacterIssue);
+  return issue2 && `${issue2.message} at ${issue2.path.map(String).join(".")}`;
+}
+
 // packages/core/dist/domain/prd-context.js
 var PRDContextSchema = external_exports.enum([
   "proposal",
@@ -40519,7 +40544,7 @@ var RequirementId = external_exports.string().regex(/^(?:FR|NFR)-\d{1,9}$/);
 function hasDefineStatementText(text3) {
   return /[\p{L}\p{N}]/u.test(text3.replace(/(?<![\w-])(?:FR|NFR)-\d{1,9}(?![\w-])/g, ""));
 }
-var Statement = external_exports.string().refine(hasDefineStatementText, "The definition states nothing in prose.");
+var Statement = readableText(external_exports.string()).refine(hasDefineStatementText, "The definition states nothing in prose.");
 function uniqueIds(items, ctx) {
   const seen = /* @__PURE__ */ new Set();
   const repeated = /* @__PURE__ */ new Set();
@@ -40535,7 +40560,8 @@ function uniqueIds(items, ctx) {
 var DefineRequirementsSchema = external_exports.array(external_exports.strictObject({ id: RequirementId, text: Statement })).min(1).superRefine(uniqueIds);
 var DefineHandoffV1Schema = external_exports.strictObject({
   version: external_exports.literal(1),
-  run_id: external_exports.string().min(1),
+  // The run is named on both pages of the approval and in the brief (architect-os §282): one line, the same class refused.
+  run_id: readableLine(external_exports.string().min(1)),
   requirements: DefineRequirementsSchema,
   acceptance: external_exports.array(external_exports.strictObject({
     id: AcceptanceIdSchema,
@@ -53718,6 +53744,9 @@ function missingPolicy(policy, acceptance) {
   });
 }
 
+// packages/orchestration/dist/handlers/section-generation-constants.js
+var MAX_ATTEMPTS = 3;
+
 // packages/orchestration/dist/impact-evidence.js
 var oid = external_exports.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
 var display = external_exports.string().min(1).max(384).refine((value) => !/[\p{Cc}\p{Cf}]/u.test(value) && value.isWellFormed());
@@ -53817,8 +53846,7 @@ var PLAN_NAMING_RULES = {
     refusedSegmentPrefix: "-"
   },
   risk: {
-    requiredCharacters: /[\p{L}\p{N}]/u,
-    refusedCharacters: /[\p{Cc}\p{Cf}\p{Cs}\p{Co}\p{Cn}\p{Zl}\p{Zp}\p{Default_Ignorable_Code_Point}\u2800]/u
+    requiredCharacters: /[\p{L}\p{N}]/u
   }
 };
 function isRepositoryPath(path2) {
@@ -53831,15 +53859,15 @@ function hasNoDuplicatePath(files) {
   return new Set(files.map((path2) => path2.toLowerCase())).size === files.length;
 }
 function isPlanRisk(risk) {
-  const rules = PLAN_NAMING_RULES.risk;
-  return risk.length <= PLAN_RISK_MAX_CHARS && rules.requiredCharacters.test(risk) && !rules.refusedCharacters.test(risk);
+  return risk.length <= PLAN_RISK_MAX_CHARS && PLAN_NAMING_RULES.risk.requiredCharacters.test(risk);
 }
 var PlanFilesSchema = external_exports.array(external_exports.string().refine(isRepositoryPath)).max(PLAN_FILES_MAX).refine(hasNoDuplicatePath);
-var PlanRisksSchema = external_exports.array(external_exports.string().refine(isPlanRisk)).max(PLAN_RISKS_MAX);
+var PlanRisksSchema = external_exports.array(readableLine(external_exports.string().refine(isPlanRisk))).max(PLAN_RISKS_MAX);
 var PlanProposalSchema = external_exports.strictObject({
   step: PlanStepNameSchema,
-  objective: external_exports.string(),
-  verification: external_exports.string(),
+  // What the operator approves is what the model that builds reads (architect-os §282): no character either could miss.
+  objective: readableText(external_exports.string()),
+  verification: readableText(external_exports.string()),
   acceptance_ids: external_exports.array(external_exports.string()),
   files: PlanFilesSchema.optional(),
   risks: PlanRisksSchema.optional()
@@ -53885,9 +53913,13 @@ var PlanRevisionContextSchema = external_exports.strictObject({
   parent_proposal: ModelPlanProposalSchema
 }).refine(({ acceptance, question }) => fitsPlanReply({ acceptance_id: acceptance.id, detail: question }));
 var MAX_PLAN_REVISIONS = 2;
+var MAX_PLAN_DRAFT_REDOS = MAX_ATTEMPTS - 1;
+var DraftRefusalSchema = external_exports.string().regex(new RegExp(`^${UNSEEN_CHARACTER_REFUSAL}: U\\+[0-9A-F]{4,6} at (?:objective|verification|risks\\.\\d{1,5})$`));
+var DraftRefusals = external_exports.array(DraftRefusalSchema).min(1).max(MAX_PLAN_DRAFT_REDOS);
 var PlanAttemptSchema = external_exports.strictObject({
   proposal: ModelPlanProposalSchema,
-  verdict: PlanVerdictSchema
+  verdict: PlanVerdictSchema,
+  draft_refusals: DraftRefusals.optional()
 }).refine(({ verdict }) => verdict.status === "needs_attention");
 var PlanningStateFields = {
   planning_request: PlanningRequestSchema.optional(),
@@ -53917,8 +53949,11 @@ var PlanningStateFields = {
     revision_refused: external_exports.strictObject({
       revision: external_exports.number().int().positive().max(MAX_PLAN_REVISIONS),
       error: RevisionError,
-      proposal: ModelPlanProposalSchema.optional()
+      proposal: ModelPlanProposalSchema.optional(),
+      draft_refusals: DraftRefusals.optional()
     }).optional(),
+    /** Why the drafts of the current revision were drafted again, oldest first (MAX_PLAN_DRAFT_REDOS). */
+    draft_refusals: DraftRefusals.optional(),
     proposal: ModelPlanProposalSchema.optional(),
     verdict: PlanVerdictSchema.optional(),
     error: PlanError.optional()
@@ -57288,7 +57323,10 @@ var COMMON_RULES = [
   // independent review refuses it (architect-os rehearsal of 2026-12-18, run run_mxsbg2bc_08ppv9).
   "9. Leave no case open. When you notice a case the sources do not decide (an input type, a key, an engine), either state its behaviour as a requirement or criterion that follows from the operator's decisions, or exclude it explicitly and say what it does instead. Never write that the sources do not say, or that a behaviour is undefined or left as it falls.",
   // #485: a line or table row that opens with an ID defines it again (Define projection, define-draft.ts).
-  "10. Define each FR, NFR or AC ID once. Elsewhere, name an ID inside a sentence, never as the first cell of a table row or the first word of a line."
+  "10. Define each FR, NFR or AC ID once. Elsewhere, name an ID inside a sentence, never as the first cell of a table row or the first word of a line.",
+  // architect-os §282: the operator approves what the model that builds reads, so a Define text with a character a
+  // person cannot see is refused and drafted again (orchestration define-draft.ts, defineUnseenCharacters).
+  "11. Write plain text: no invisible character (zero-width space or joiner, soft hyphen, bidirectional mark), no tab, no carriage return alone, and no emoji with a variation selector (write \u26A0, not \u26A0\uFE0F; an emoji without one, such as \u2705, is fine)."
 ];
 var PER_SECTION_GUIDANCE = {
   overview: "1-2 paragraphs. State problem, audience, success measure. No requirements here.",
@@ -58262,55 +58300,9 @@ function revisionViolations(state, section, draft) {
   return violations;
 }
 
-// packages/orchestration/dist/review-dispatch.js
-import { isDeepStrictEqual } from "node:util";
-function persistedReview(dispatched, current) {
-  if (dispatched?.kind !== "spawn_subagents" || dispatched.batch_id !== current.batch_id || dispatched.purpose !== current.purpose || dispatched.invocations.length !== 1)
-    return void 0;
-  const sent = dispatched.invocations[0];
-  const expected = current.invocations[0];
-  if (sent.invocation_id !== expected.invocation_id || sent.model !== expected.model || !isDeepStrictEqual(sent.model_route, expected.model_route))
-    return void 0;
-  return dispatched;
-}
-
 // packages/orchestration/dist/plan-instructions.js
-var DRAFT_INSTRUCTION = `Write a planning proposal. Return only JSON with step, objective, verification, acceptance_ids, files and risks. Include each Define acceptance ID exactly once, and state an explicit, concrete check in verification for every acceptance criterion in define.acceptance without summarizing or omitting any. In files, list each repository path the step expects to touch, once, at most ${PLAN_FILES_MAX}: relative to the repository root, with / between segments, printable ASCII, at most ${PLAN_FILE_PATH_MAX} characters, no backslash, no colon, no leading /, no . or .. segment, no .git segment or alias of it (.git. or .git~1), no segment that begins with -, and no two paths that differ only by case. In risks, list what could go wrong, at most ${PLAN_RISKS_MAX}, each one line of at most ${PLAN_RISK_MAX_CHARS} characters of plain text with at least one letter or number, no invisible or blank-drawing character and no emoji presentation selector (write \u26A0 not \u26A0\uFE0F, or no emoji); a proposal with a refused risk is refused whole and stops the review. Name at least one risk when a file is on a security, data or contract path (authentication, secrets, permissions, persistence, migrations, schemas, public interfaces). When prior_review is present, address every finding from prior_review.verdict.findings while keeping all acceptance criteria covered. A finding that only the operator can answer stays open: do not answer it by an assumption that define, intent or clarification does not state.`;
+var DRAFT_INSTRUCTION = `Write a planning proposal. Return only JSON with step, objective, verification, acceptance_ids, files and risks. Include each Define acceptance ID exactly once, and state an explicit, concrete check in verification for every acceptance criterion in define.acceptance without summarizing or omitting any. In files, list each repository path the step expects to touch, once, at most ${PLAN_FILES_MAX}: relative to the repository root, with / between segments, printable ASCII, at most ${PLAN_FILE_PATH_MAX} characters, no backslash, no colon, no leading /, no . or .. segment, no .git segment or alias of it (.git. or .git~1), no segment that begins with -, and no two paths that differ only by case. In risks, list what could go wrong, at most ${PLAN_RISKS_MAX}, each one line of at most ${PLAN_RISK_MAX_CHARS} characters with a letter or number. Objective, verification and risks are plain text: no invisible character, tab, carriage return or emoji variation selector (write \u26A0 not \u26A0\uFE0F). A draft holding one is redone (refused_drafts names it), at most ${MAX_PLAN_DRAFT_REDOS} times; a risk breaking another rule stops the review. Name at least one risk when a file is on a security, data or contract path (authentication, secrets, permissions, persistence, migrations, schemas, public interfaces). When prior_review is present, address every finding from prior_review.verdict.findings while keeping all acceptance criteria covered. A finding that only the operator can answer stays open: do not answer it by an assumption that define, intent or clarification does not state.`;
 var REVIEW_INSTRUCTION = "Compare the exact proposed plan with Define. Return only JSON with plan_sha256, status (clear, needs_attention or blocked) and findings. Each finding contains acceptance_id and a specific detail or clarification. Clear requires no findings. The plan's files and risks are judged as its objective and verification are: a plan that names no files, a file that no requirement or acceptance criterion of define scopes, or a file on a security, data or contract path (authentication, secrets, permissions, persistence, migrations, schemas, public interfaces) while risks is empty, is a finding. Put such a finding on the acceptance criterion it concerns, or on the first criterion of define.acceptance when it concerns none; one finding per criterion, so join several points about one criterion in its detail. When prior_review is present, a finding of prior_review.verdict that the plan answers by an assumption that define, intent or clarification does not state stays a finding, and the status is then needs_attention.";
-
-// packages/orchestration/dist/plan-outcome.js
-function oneLine(text3) {
-  return text3.replace(/\s+/g, " ").trim().replace(/&/g, "&amp;").replace(/</g, "&lt;");
-}
-function planReviewReasons(planning) {
-  if (!planning)
-    return [];
-  if (planning.error)
-    return [oneLine(planning.error)];
-  const verdict = planning.verdict;
-  const refused = planning.revision_refused;
-  return [
-    ...verdict?.findings.map(({ acceptance_id, detail }) => `plan_review: ${verdict.status} ${oneLine(acceptance_id)}: ${oneLine(detail)}`) ?? [],
-    ...refused ? [`${oneLine(refused.error)} (revision ${refused.revision} refused; the verdict of revision ${refused.revision - 1} stands)`] : []
-  ];
-}
-function describePlanProposal({ step: step2, objective, verification, acceptance_ids, files, risks }) {
-  const named = [
-    ...files ? [`; files: ${files.join(", ") || "none"}`] : [],
-    ...risks ? [`; risks: ${risks.join(" | ") || "none"}`] : []
-  ].join("");
-  return oneLine(`${step2}: ${objective} (verification: ${verification}; acceptance: ${acceptance_ids.join(", ") || "none"}${named})`);
-}
-function planRevisionHistory(planning) {
-  return (planning?.revisions ?? []).flatMap(({ proposal, verdict }, revision) => [
-    `revision ${revision} proposed ${describePlanProposal(proposal)}`,
-    ...verdict.findings.map(({ acceptance_id, detail }) => `revision ${revision}: ${verdict.status} ${oneLine(acceptance_id)}: ${oneLine(detail)}`)
-  ]);
-}
-function withPlanReview(define2, planning) {
-  const reasons = planReviewReasons(planning);
-  return reasons.length > 0 ? { status: "needs_attention", reasons: [...define2?.reasons ?? [], ...reasons] } : define2;
-}
 
 // packages/orchestration/dist/verified-plan.js
 import { createHash as createHash4 } from "node:crypto";
@@ -58367,17 +58359,24 @@ function bindPlanProposal(define2, proposal, policies) {
   return { ...binding, plan_sha256: fileSha256(JSON.stringify(binding)), proposal };
 }
 
-// packages/orchestration/dist/reviewed-plan.js
+// packages/orchestration/dist/plan-actions.js
 function revisionKey(sentBack) {
   const prior = sentBack.at(-1);
   return prior && { revision: sentBack.length, prior_review_sha256: fileSha256(JSON.stringify(prior)) };
 }
-function draftId(input_sha256, sentBack) {
+function draftId(input_sha256, sentBack, refusals) {
   const key = revisionKey(sentBack);
-  return key ? `spec_plan_draft_${fileSha256(JSON.stringify({ input_sha256, ...key }))}` : `spec_plan_draft_${input_sha256}`;
+  const redo = refusals.length > 0 ? { draft_refusals: refusals } : void 0;
+  return key || redo ? `spec_plan_draft_${fileSha256(JSON.stringify({ input_sha256, ...key, ...redo }))}` : `spec_plan_draft_${input_sha256}`;
 }
 function reviewId(input_sha256, plan_sha256, sentBack) {
   return `spec_plan_review_${fileSha256(JSON.stringify({ input_sha256, plan_sha256, ...revisionKey(sentBack) }))}`;
+}
+function redrafted(state, input_sha256, sentBack, refusals) {
+  return refusals?.every((_, count2) => hasReply(state, draftId(input_sha256, sentBack, refusals.slice(0, count2)))) ?? true;
+}
+function draftRefusal(value) {
+  return unseenTextRefusal(ModelPlanProposalSchema.safeParse(value).error?.issues ?? []);
 }
 var DRAFT = { purpose: "draft", instruction: DRAFT_INSTRUCTION, description: "Draft the implementation plan" };
 var REVIEW = { purpose: "judge", instruction: REVIEW_INSTRUCTION, description: "Review the drafted implementation plan" };
@@ -58396,6 +58395,54 @@ function planAction(phase, id, model, data) {
     }]
   };
 }
+
+// packages/orchestration/dist/review-dispatch.js
+import { isDeepStrictEqual } from "node:util";
+function persistedReview(dispatched, current) {
+  if (dispatched?.kind !== "spawn_subagents" || dispatched.batch_id !== current.batch_id || dispatched.purpose !== current.purpose || dispatched.invocations.length !== 1)
+    return void 0;
+  const sent = dispatched.invocations[0];
+  const expected = current.invocations[0];
+  if (sent.invocation_id !== expected.invocation_id || sent.model !== expected.model || !isDeepStrictEqual(sent.model_route, expected.model_route))
+    return void 0;
+  return dispatched;
+}
+
+// packages/orchestration/dist/plan-outcome.js
+function oneLine(text3) {
+  return text3.replace(/\s+/g, " ").trim().replace(/&/g, "&amp;").replace(/</g, "&lt;");
+}
+function planReviewReasons(planning) {
+  if (!planning)
+    return [];
+  if (planning.error)
+    return [oneLine(planning.error)];
+  const verdict = planning.verdict;
+  const refused = planning.revision_refused;
+  return [
+    ...verdict?.findings.map(({ acceptance_id, detail }) => `plan_review: ${verdict.status} ${oneLine(acceptance_id)}: ${oneLine(detail)}`) ?? [],
+    ...refused ? [`${oneLine(refused.error)} (revision ${refused.revision} refused; the verdict of revision ${refused.revision - 1} stands)`] : []
+  ];
+}
+function describePlanProposal({ step: step2, objective, verification, acceptance_ids, files, risks }) {
+  const named = [
+    ...files ? [`; files: ${files.join(", ") || "none"}`] : [],
+    ...risks ? [`; risks: ${risks.join(" | ") || "none"}`] : []
+  ].join("");
+  return oneLine(`${step2}: ${objective} (verification: ${verification}; acceptance: ${acceptance_ids.join(", ") || "none"}${named})`);
+}
+function planRevisionHistory(planning) {
+  return (planning?.revisions ?? []).flatMap(({ proposal, verdict }, revision) => [
+    `revision ${revision} proposed ${describePlanProposal(proposal)}`,
+    ...verdict.findings.map(({ acceptance_id, detail }) => `revision ${revision}: ${verdict.status} ${oneLine(acceptance_id)}: ${oneLine(detail)}`)
+  ]);
+}
+function withPlanReview(define2, planning) {
+  const reasons = planReviewReasons(planning);
+  return reasons.length > 0 ? { status: "needs_attention", reasons: [...define2?.reasons ?? [], ...reasons] } : define2;
+}
+
+// packages/orchestration/dist/reviewed-plan.js
 function parseReply(result, action, expected, receipts) {
   const [reply, ...others] = result.responses;
   if (reply === void 0 || others.length > 0)
@@ -58426,8 +58473,8 @@ function isCovered(define2, step2, proposal) {
   const covered = coveredProposal(define2, step2, proposal);
   return covered !== void 0 && JSON.stringify(covered) === JSON.stringify(proposal);
 }
-function isDrafted(state, define2, request, input_sha256, sentBack, proposal) {
-  return isCovered(define2, request.step, proposal) && boundReply(state, draftId(input_sha256, sentBack), request.drafter, proposal) !== void 0;
+function isDrafted(state, define2, request, input_sha256, sentBack, refusals, proposal) {
+  return isCovered(define2, request.step, proposal) && boundReply(state, draftId(input_sha256, sentBack, refusals), request.drafter, proposal) !== void 0;
 }
 function clarificationForPlan(state) {
   return state.plan_revision && state.plan_revision_context ? {
@@ -58441,7 +58488,7 @@ function renderPlanClarification(state) {
   const clarification = clarificationForPlan(state);
   return clarification ? "\n\nThe prior Plan is context. Apply only operator_answer to its recorded question.\n" + JSON.stringify(clarification) : "";
 }
-function nextPlanAction(state, define2, request, input_sha256, sentBack, proposal) {
+function nextPlanAction(state, define2, request, input_sha256, sentBack, proposal, refusals) {
   const prior_review = sentBack.at(-1);
   const plan = proposal && bindPlanProposal(define2, proposal, request.policy_skills);
   const impact = request.impact_evidence_v1 && projectImpact(request.impact_evidence_v1);
@@ -58452,7 +58499,7 @@ function nextPlanAction(state, define2, request, input_sha256, sentBack, proposa
     clarification: clarificationForPlan(state),
     policy_skills: request.policy_skills
   };
-  return plan ? { plan, action: planAction(REVIEW, reviewId(input_sha256, plan.plan_sha256, sentBack), request.reviewer, { ...context, plan, prior_review }) } : { action: planAction(DRAFT, draftId(input_sha256, sentBack), request.drafter, { ...context, step: request.step, prior_review }) };
+  return plan ? { plan, action: planAction(REVIEW, reviewId(input_sha256, plan.plan_sha256, sentBack), request.reviewer, { ...context, plan, prior_review }) } : { action: planAction(DRAFT, draftId(input_sha256, sentBack, refusals), request.drafter, { ...context, step: request.step, prior_review, ...refusals.length > 0 && { refused_drafts: refusals } }) };
 }
 var overBudget = (action) => !fitsModelAction(JSON.stringify(action));
 function planningInput(state, define2) {
@@ -58480,7 +58527,13 @@ function refuseRevision(state, prior, error62) {
     ...earlier.length > 0 ? { revisions: earlier } : {},
     proposal: last.proposal,
     verdict: last.verdict,
-    revision_refused: { revision: revisions.length, error: error62, ...prior.proposal ? { proposal: prior.proposal } : {} }
+    ...last.draft_refusals && { draft_refusals: last.draft_refusals },
+    revision_refused: {
+      revision: revisions.length,
+      error: error62,
+      ...prior.proposal ? { proposal: prior.proposal } : {},
+      ...prior.draft_refusals && { draft_refusals: prior.draft_refusals }
+    }
   }));
 }
 function settled(state) {
@@ -58496,7 +58549,8 @@ function reviewPlan(state, define2, result, dispatched, receipts) {
     return refuse2(state, { input_sha256 }, PLAN_RECORD_UNBOUND);
   if (prior.error !== void 0 || prior.verdict)
     return settled(store(state, prior));
-  const { action, plan } = nextPlanAction(state, define2, request, input_sha256, prior.revisions ?? [], prior.proposal);
+  const refusals = prior.draft_refusals ?? [];
+  const { action, plan } = nextPlanAction(state, define2, request, input_sha256, prior.revisions ?? [], prior.proposal, refusals);
   if (overBudget(action))
     return refuseRevision(state, prior, PLAN_ACTION_TOO_LARGE);
   const answered = result?.kind === "subagent_batch_result" && result.batch_id === action.batch_id && persistedReview(dispatched, action) !== void 0;
@@ -58506,62 +58560,68 @@ function reviewPlan(state, define2, result, dispatched, receipts) {
     return recordPlanVerdict(state, define2, prior, plan, parseReply(result, action, request.reviewer, receipts));
   const draft = parseReply(result, action, request.drafter, receipts);
   const proposal = draft && coveredProposal(define2, request.step, draft.value);
-  if (!proposal)
-    return refuseRevision(state, prior, PLAN_DRAFT_REFUSED);
+  if (!proposal) {
+    const refusal3 = draft && refusals.length < MAX_PLAN_DRAFT_REDOS ? draftRefusal(draft.value) : void 0;
+    return refusal3 === void 0 ? refuseRevision(state, prior, PLAN_DRAFT_REFUSED) : reviewPlan(store(state, { ...prior, draft_refusals: [...refusals, refusal3] }), define2, void 0, void 0);
+  }
   return reviewPlan(store(state, { ...prior, proposal }), define2, void 0, void 0);
 }
 function recordPlanVerdict(state, define2, prior, plan, reply) {
   const parsed = PlanVerdictSchema.safeParse(reply?.value);
   const revisions = prior.revisions ?? [];
   const revision = revisions.length;
-  const drafter = soleReceipt(state, draftId(prior.input_sha256, revisions), state.planning_request.drafter);
+  const drafter = soleReceipt(state, draftId(prior.input_sha256, revisions, prior.draft_refusals ?? []), state.planning_request.drafter);
   if (!reply || !parsed.success || parsed.data.plan_sha256 !== plan.plan_sha256 || !drafter || drafter.model === reply.receipt.model || parsed.data.findings.some(({ acceptance_id }) => !define2.acceptance.some(({ id }) => id === acceptance_id))) {
     return refuseRevision(state, prior, PLAN_REVIEW_REFUSED);
   }
   if (parsed.data.status === "needs_attention" && revision < MAX_PLAN_REVISIONS) {
     return reviewPlan(store(state, {
       input_sha256: prior.input_sha256,
-      revisions: [...revisions, { proposal: plan.proposal, verdict: parsed.data }]
+      revisions: [
+        ...revisions,
+        { proposal: plan.proposal, verdict: parsed.data, ...prior.draft_refusals && { draft_refusals: prior.draft_refusals } }
+      ]
     }), define2, void 0, void 0);
   }
   return reviewPlan(store(state, { ...prior, verdict: parsed.data }), define2, void 0, void 0);
 }
-function attemptReceipts(state, define2, request, input_sha256, { proposal, verdict }, sentBack) {
-  const drafter = boundReply(state, draftId(input_sha256, sentBack), request.drafter, proposal);
+function attemptReceipts(state, define2, request, input_sha256, { proposal, verdict, draft_refusals }, sentBack) {
+  const drafter = boundReply(state, draftId(input_sha256, sentBack, draft_refusals ?? []), request.drafter, proposal);
   const reviewer = boundReply(state, reviewId(input_sha256, bindPlanProposal(define2, proposal, request.policy_skills).plan_sha256, sentBack), request.reviewer, verdict);
   return drafter && reviewer && drafter.model !== reviewer.model && !sharesSession(observedReceipts(state)) ? { drafter, reviewer } : void 0;
 }
-function boundAttempt(state, define2, request, input_sha256, { proposal, verdict }, sentBack) {
-  if (!isCovered(define2, request.step, proposal))
+function boundAttempt(state, define2, request, input_sha256, { proposal, verdict, draft_refusals }, sentBack) {
+  if (!isCovered(define2, request.step, proposal) || !redrafted(state, input_sha256, sentBack, draft_refusals))
     return void 0;
-  const attempt = { proposal, verdict };
+  const attempt = { proposal, verdict, ...draft_refusals && { draft_refusals } };
   const plan = bindPlanProposal(define2, proposal, request.policy_skills);
   if (verdict.plan_sha256 !== plan.plan_sha256 || !verdict.findings.every(({ acceptance_id }) => define2.acceptance.some(({ id }) => id === acceptance_id)))
     return void 0;
   const receipts = attemptReceipts(state, define2, request, input_sha256, attempt, sentBack);
   return receipts && { attempt, plan, receipts };
 }
-function boundRefusal(state, define2, request, input_sha256, { error: error62, proposal }, sentBack) {
-  if (proposal !== void 0 && !isDrafted(state, define2, request, input_sha256, sentBack, proposal))
+function boundRefusal(state, define2, request, input_sha256, { error: error62, proposal, draft_refusals }, sentBack) {
+  const refusals = draft_refusals ?? [];
+  if (!redrafted(state, input_sha256, sentBack, refusals) || proposal !== void 0 && !isDrafted(state, define2, request, input_sha256, sentBack, refusals, proposal))
     return false;
   const drafted = proposal;
-  const { action } = nextPlanAction(state, define2, request, input_sha256, sentBack, drafted);
+  const { action } = nextPlanAction(state, define2, request, input_sha256, sentBack, drafted, refusals);
   if (error62 === PLAN_ACTION_TOO_LARGE)
     return overBudget(action);
   return !overBudget(action) && error62 === PLAN_REVIEW_REFUSED === (drafted !== void 0) && hasReply(state, action.batch_id);
 }
 function boundRecord(state, define2, request, prior) {
-  const { input_sha256, proposal, verdict, revision_refused } = prior;
+  const { input_sha256, proposal, verdict, revision_refused, draft_refusals } = prior;
   const sentBack = prior.revisions ?? [];
   if (sentBack.length > MAX_PLAN_REVISIONS || !sentBack.every((attempt, revision) => attempt.verdict.status === "needs_attention" && boundAttempt(state, define2, request, input_sha256, attempt, sentBack.slice(0, revision)) !== void 0))
     return void 0;
   if (verdict) {
     if (verdict.status === "needs_attention" && !revision_refused && sentBack.length < MAX_PLAN_REVISIONS)
       return void 0;
-    const current = boundAttempt(state, define2, request, input_sha256, { proposal, verdict }, sentBack);
+    const current = boundAttempt(state, define2, request, input_sha256, { proposal, verdict, draft_refusals }, sentBack);
     return current && (!revision_refused || boundRefusal(state, define2, request, input_sha256, revision_refused, [...sentBack, current.attempt])) ? { current } : void 0;
   }
-  return revision_refused === void 0 && (proposal === void 0 || isDrafted(state, define2, request, input_sha256, sentBack, proposal)) ? {} : void 0;
+  return revision_refused === void 0 && redrafted(state, input_sha256, sentBack, draft_refusals) && (proposal === void 0 || isDrafted(state, define2, request, input_sha256, sentBack, draft_refusals ?? [], proposal)) ? {} : void 0;
 }
 function planReviewRecord(state, define2) {
   const planning = state.planning;
@@ -58623,22 +58683,35 @@ function issueMessage(issue2, projection, list2) {
   const where = item ? ` ${item.id}${nth > 1 ? ` (definition ${nth})` : ""}` : "";
   return `${head}${where}${typeof field === "string" ? ` ${field}` : ""}: ${issue2.message}`;
 }
-function defineDraftViolations(state, section, draft) {
+function draftIssues(state, section, draft) {
   if (!state.planning_request || section !== "requirements" && section !== "acceptance_criteria")
-    return [];
+    return void 0;
   if (section === "acceptance_criteria" && !state.sections.some(({ section_type, status }) => section_type === "requirements" && status === "passed"))
-    return [];
+    return void 0;
   const projection = projectDefineDocument(documentSections(state.sections.map((each) => each.section_type === section ? { ...each, status: "passed", content: draft } : each)));
   if (section === "requirements") {
     const parsed2 = DefineRequirementsSchema.safeParse(projection.requirements);
-    return parsed2.success ? [] : parsed2.error.issues.map((issue2) => issueMessage(issue2, projection, "requirements"));
+    return { issues: parsed2.success ? [] : parsed2.error.issues, projection, list: "requirements" };
   }
   const parsed = DefineHandoffV1Schema.safeParse({ version: 1, run_id: state.run_id, ...projection });
-  return parsed.success ? [] : parsed.error.issues.map((issue2) => issueMessage(issue2, projection));
+  return { issues: parsed.success ? [] : parsed.error.issues, projection };
 }
-
-// packages/orchestration/dist/handlers/section-generation-constants.js
-var MAX_ATTEMPTS = 3;
+function defineDraftViolations(state, section, draft) {
+  const drafted = draftIssues(state, section, draft);
+  return drafted ? drafted.issues.filter((issue2) => !isUnseenCharacterIssue(issue2)).map((issue2) => issueMessage(issue2, drafted.projection, drafted.list)) : [];
+}
+function defineUnseenCharacters(state, section, draft) {
+  const drafted = draftIssues(state, section, draft);
+  if (!drafted)
+    return [];
+  const carriageReturn = draft.includes("\r") ? [`${UNSEEN_CHARACTER_REFUSAL}: ${codePointName("\r")} at ${section}`] : [];
+  return [...carriageReturn, ...drafted.issues.filter(isUnseenCharacterIssue).map((issue2) => {
+    const path2 = drafted.list === void 0 ? issue2.path : [drafted.list, ...issue2.path];
+    const [head, index2] = path2;
+    const item = head === "requirements" || head === "acceptance" ? drafted.projection[head][index2] : void 0;
+    return `${issue2.message} at ${path2.map(String).join(".")}${item ? ` (${item.id})` : ""}`;
+  })];
+}
 
 // packages/orchestration/dist/handlers/section-generation/validate-and-advance.js
 function replaceSection(state, next) {
@@ -58716,6 +58789,7 @@ function validateAndAdvance(state, active, draft, draftActionFn) {
     violations.push(`[review_share] This section takes ${size2} characters of the independent review's invocation (a line break counts 3, a double quote or a backslash 4); its share is ${share}. Shorten it: state each item once.`);
   }
   violations.push(...defineDraftViolations(state, active.section_type, draft).map((message) => `[define_projection] ${message} Each identifier opens one definition: a line or a table row that starts with an identifier defines it again.`));
+  violations.push(...defineUnseenCharacters(state, active.section_type, draft).map((refusal3) => `[unseen_character] ${refusal3}. Write plain text: no invisible character, no tab, no carriage return alone, and no emoji presentation selector U+FE0F after an emoji.`));
   const advisories = report.violations.filter((v) => !isBlockingViolation(v)).map((v) => `[${v.rule}] ${v.message}`);
   const { violationsForNextAttempt, attemptLogEntry } = applyRetryArmPolicy(state, active, violations);
   const activeWithLog = {
@@ -58950,7 +59024,7 @@ function advanceFromRecall(init, active, data) {
 }
 function processDraft(init, active, result) {
   const response = draftReply(result, active.section_type);
-  const draft = response?.error ? null : response?.raw_text?.trim();
+  const draft = response?.error ? null : response?.raw_text?.replace(/\r\n/g, "\n").trim();
   if (!draft) {
     return failSection(init, active, "Subagent returned empty draft");
   }
