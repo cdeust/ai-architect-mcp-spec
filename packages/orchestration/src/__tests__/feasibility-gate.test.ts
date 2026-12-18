@@ -91,6 +91,15 @@ describe("epic detection, measured", () => {
     expect(looksEpic(text)).toBe(true);
   });
 
+  // The trade of reading the statement only: an epic its statement does not join is no longer asked
+  // about. Its clarification rounds and the scope review still read the whole request.
+  it.each([
+    ["an epic stated in the body", "Build an admin console. It needs auth, billing and reports, plus an audit log."],
+  ])("no longer asks about %s, which it asked about before", (_, text) => {
+    expect(looksEpic(text)).toBe(false);
+    expect(featureStatement(text)).toBe("Build an admin console.");
+  });
+
   it("does not ask about the rehearsal intent, which it asked about before", () => {
     const out = step({ state: stateAt(rehearsal.codebase_intent) });
     expect(out.action.kind).not.toBe("ask_user");

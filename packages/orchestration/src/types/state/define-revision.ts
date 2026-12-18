@@ -32,9 +32,13 @@ const FindingResolutionSchema = z.union([
  * and the judged claims it refuses (they must change in the revision).
  */
 export const ReviewFindingSchema = z.strictObject({
-  /** The judged claim the finding is about. */
+  /**
+   * What the finding is about: the judged claim, or, for a finding of the
+   * scope review, its axis (missing_edge_case, scope_creep). Shown, never
+   * read as a claim id: the claims it refuses are `claims`.
+   */
   subject: z.string().min(1),
-  /** That claim as the review read it. */
+  /** That claim as the review read it, or the scope review's message with its citations. */
   text: z.string(),
   /**
    * Every verdict the review gave the subject. `reason` is the judge's

@@ -141,9 +141,11 @@ export function readDefineHandoff(state: PipelineState, action: NextAction | nul
 /**
  * The Define a run's review judged in full, whatever the review concluded:
  * the document projects, every section passed, the self-check passed and
- * every claim has a verdict. What the policy makes of those verdicts is not
- * read here: projectVerifiedDefine adds it, and a refused review is asked
- * about only when nothing else refuses (handlers/define-findings.ts).
+ * every claim has a verdict, and the scope review read this document and
+ * decided both axes. What the policy makes of the verdicts, and the scope
+ * review's findings on the content, are not read here: projectVerifiedDefine
+ * adds them, and a refused review is asked about only when nothing else
+ * refuses (handlers/define-findings.ts).
  */
 export function projectJudgedDefine(state: PipelineState): Projection {
   const document = projectDefineContent(state);

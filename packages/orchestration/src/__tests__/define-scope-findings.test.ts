@@ -99,6 +99,7 @@ describe("a scope review finding on the rehearsal's Define", () => {
     expect(revised.state.define_revision!.rounds[0]!.findings[0]!.resolution).toEqual({ by: "operator", clarification: 4 });
   });
 
+  // spec-slice: finding-revision
   it("leaves the repair to the drafter, or ends the run when the operator stops", () => {
     const { reported } = throughReport(run("r2"));
     const drafter = step({ state: reported.state, result: answer(reported.action, { selected: [REPAIR_FROM_REVIEW] }) });
@@ -167,6 +168,28 @@ describe("what no repair round answers", () => {
     for (const projection of [projectJudgedDefine(broken), readDefineHandoff({ ...broken, current_step: "complete" }, null)]) {
       expect(projection).toHaveProperty("error.code", "define_document_invalid");
     }
+  });
+});
+
+describe("two citations the operator could not tell apart", () => {
+  it("are asked as one question, under one id, when their messages clip to the same text", () => {
+    const state = run("r1");
+    const content = documentSections(state.sections)[1]!.content;
+    const start = content.indexOf("Indexing in progress");
+    // Both quotes appear once and differ past the clipped length of a message (QUOTE_MESSAGE_CHARS).
+    const quotes = [content.slice(start, start + 170), content.slice(start, start + 185)];
+    expect(quotes.map(quote => content.split(quote).length)).toEqual([2, 2]);
+    const axes = {
+      scope_creep: { status: "clear" as const, citations: [] },
+      missing_edge_case: { status: "finding" as const, citations: quotes.map(quote => ({ source_id: "section-1", quote })) },
+    };
+    const { written, reported } = throughReport(reviewed(state, axes));
+    expect(written.state.pending_completion!.outcome!.reasons).toHaveLength(2);
+    expect(new Set(written.state.pending_completion!.outcome!.reasons).size).toBe(1);
+    expect(reported.state.define_revision!.rounds[0]!.findings).toHaveLength(1);
+    expect(reported.action).toMatchObject({ kind: "ask_user", header: "Review finding 1 of 1: missing_edge_case finding" });
+    const revising = step({ state: reported.state, result: answer(reported.action, { selected: [REPAIR_FROM_REVIEW] }) });
+    expect(revising.state.current_step).toBe("section_generation");
   });
 });
 

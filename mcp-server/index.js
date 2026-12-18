@@ -53987,9 +53987,13 @@ var FindingResolutionSchema = external_exports.union([
   external_exports.strictObject({ by: external_exports.literal("drafter") })
 ]);
 var ReviewFindingSchema = external_exports.strictObject({
-  /** The judged claim the finding is about. */
+  /**
+   * What the finding is about: the judged claim, or, for a finding of the
+   * scope review, its axis (missing_edge_case, scope_creep). Shown, never
+   * read as a claim id: the claims it refuses are `claims`.
+   */
   subject: external_exports.string().min(1),
-  /** That claim as the review read it. */
+  /** That claim as the review read it, or the scope review's message with its citations. */
   text: external_exports.string(),
   /**
    * Every verdict the review gave the subject. `reason` is the judge's
@@ -60581,17 +60585,19 @@ var SCOPE_REASONS = {
 function scopeRoundFindings(state, allSpans) {
   const sections = new Map(documentSections(state.sections).map(({ type }, index2) => ["section-" + index2, type]));
   const reviewer = `scope_review, ${state.planning_request.reviewer.model}`;
-  return scopeReviewFindings(state).map(({ axis, citations, message }) => {
+  const findings = /* @__PURE__ */ new Map();
+  for (const { axis, citations, message } of scopeReviewFindings(state)) {
     const cited = citations.map(({ source_id, quote }) => ({ type: sections.get(source_id), quote }));
-    const claims = allSpans.filter(({ section_type, span }) => cited.some(({ type, quote }) => type === section_type && span.includes(quote))).map(({ claim_id }) => claim_id);
-    return {
+    const claims = [...new Set(allSpans.filter(({ section_type, span }) => cited.some(({ type, quote }) => type === section_type && span.includes(quote))).map(({ claim_id }) => claim_id))];
+    findings.set(JSON.stringify([axis, message, claims]), {
       subject: axis,
       text: message,
       verdicts: [{ reviewer, verdict: "finding", reason: SCOPE_REASONS[axis] }],
-      claims: [...new Set(claims)],
+      claims,
       spans: []
-    };
-  });
+    });
+  }
+  return [...findings.values()];
 }
 function acceptedSpans(state, findings, allSpans) {
   const refused = new Set(findings.flatMap(({ claims }) => claims));

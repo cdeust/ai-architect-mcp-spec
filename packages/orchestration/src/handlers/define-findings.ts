@@ -119,16 +119,19 @@ function scopeRoundFindings(state: PipelineState, allSpans: readonly ClaimSpan[]
   // The review cites a section by its place among the document's sections (semantic-review.ts, reviewSources).
   const sections = new Map(documentSections(state.sections).map(({ type }, index) => ["section-" + index, type]));
   const reviewer = `scope_review, ${state.planning_request!.reviewer.model}`;
-  return scopeReviewFindings(state)!.map(({ axis, citations, message }) => {
+  const findings = new Map<string, ReviewFinding>();
+  for (const { axis, citations, message } of scopeReviewFindings(state)!) {
     // A source that is no section of the document (the request, an answer, a policy) names no claim.
     const cited = citations.map(({ source_id, quote }) => ({ type: sections.get(source_id), quote }));
-    const claims = allSpans.filter(({ section_type, span }) => cited.some(({ type, quote }) => type === section_type && span.includes(quote)))
-      .map(({ claim_id }) => claim_id);
-    return {
-      subject: axis, text: message, verdicts: [{ reviewer, verdict: "finding", reason: SCOPE_REASONS[axis] }],
-      claims: [...new Set(claims)], spans: [],
-    };
-  });
+    const claims = [...new Set(allSpans.filter(({ section_type, span }) => cited.some(({ type, quote }) => type === section_type && span.includes(quote)))
+      .map(({ claim_id }) => claim_id))];
+    // Two citations whose messages clip to the same text, naming the same claims, are one question
+    // to the operator, under one id (findingQuestionId): they are asked once.
+    findings.set(JSON.stringify([axis, message, claims]), {
+      subject: axis, text: message, verdicts: [{ reviewer, verdict: "finding", reason: SCOPE_REASONS[axis] }], claims, spans: [],
+    });
+  }
+  return [...findings.values()];
 }
 
 /**

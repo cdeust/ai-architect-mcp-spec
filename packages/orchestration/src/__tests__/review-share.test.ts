@@ -106,6 +106,16 @@ describe("sectionReviewShare", () => {
     expect(reviewSemanticCoverage(at(1), undefined).state.semantic_review?.refusal).toBe("prompt_too_large");
   });
 
+  it("leaves the sections what the operator's scope decision does not take, as it reads it", () => {
+    const empty = standard(() => undefined);
+    const scope_decision = { question: "This looks like an epic. Pick one focus.", answer: "a".repeat(1_000) };
+    const decided = { ...empty, scope_decision };
+    const taken = (sectionReviewShare(empty, "testing")! - sectionReviewShare(decided, "testing")!);
+    // The question and the answer, each with the wrapper of its source.
+    expect(taken).toBeGreaterThan(reviewChars(scope_decision.question) + reviewChars(scope_decision.answer));
+    expect(taken).toBeLessThan(reviewChars(scope_decision.question) + reviewChars(scope_decision.answer) + 200);
+  });
+
   it("counts only the sections planned before it", () => {
     const drafted = standard((section) => sized(section, 1_000));
     expect(sectionReviewShare(drafted, "overview")).toBe(sectionReviewShare(standard(() => undefined), "overview"));
