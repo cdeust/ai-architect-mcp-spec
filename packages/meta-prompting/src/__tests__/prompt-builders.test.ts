@@ -192,6 +192,16 @@ describe("buildClarificationPrompt", () => {
 });
 
 describe("buildSectionPrompt", () => {
+  it("tells the drafter its share of the independent review, and how the review counts it (#485)", () => {
+    const input = { section_type: "overview", feature_description: "f", prd_context: "feature", recall_summary: "",
+      prior_violations: [], attempt: 1 } as const;
+    expect(buildSectionPrompt({ ...input, review_share: 3_456 })).toContain(
+      "<length>\nAn independent review reads this whole PRD in one invocation. This section may take at most 3456 characters " +
+        "of it, counting a line break as 3 characters and a double quote or a backslash as 4. State each item once, and leave " +
+        "out what another section states.\n</length>");
+    expect(buildSectionPrompt(input)).not.toContain("<length>");
+  });
+
   it.each(["requirements", "acceptance_criteria", "testing"] as const)("tells the %s drafter to leave no case open and to define each ID once", (section_type) => {
     const out = buildSectionPrompt({ section_type, feature_description: "f", prd_context: "feature", recall_summary: "",
       prior_violations: [], attempt: 1 });

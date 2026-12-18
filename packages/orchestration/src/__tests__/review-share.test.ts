@@ -7,7 +7,6 @@
  * then its review refused it as prompt_too_large, after every paid step.
  */
 import { describe, expect, it } from "vitest";
-import { buildSectionPrompt } from "@prd-gen/meta-prompting";
 import { NO_REVIEW_SHARE } from "../handlers/section-generation.js";
 import { validateAndAdvance } from "../handlers/section-generation/validate-and-advance.js";
 import { newPipelineState, plannedSections, SectionStatusSchema, step, type PipelineState, type SectionStatus } from "../index.js";
@@ -107,11 +106,20 @@ describe("sectionReviewShare", () => {
     expect(reviewSemanticCoverage(at(1), undefined).state.semantic_review?.refusal).toBe("prompt_too_large");
   });
 
+  it("counts only the sections planned before it", () => {
+    const drafted = standard((section) => sized(section, 1_000));
+    expect(sectionReviewShare(drafted, "overview")).toBe(sectionReviewShare(standard(() => undefined), "overview"));
+    const firstTwo = standard((section) => ["overview", "goals"].includes(section) ? sized(section, 1_000) : undefined);
+    expect(sectionReviewShare(drafted, "requirements")).toBe(sectionReviewShare(firstTwo, "requirements"));
+  });
+
   it("counts no section a revision has yet to draft again", () => {
+    // In a revision every section from the first it drafts again is pending, and keeps its earlier text until then.
     const state = standard((section) => sized(section, 1_000));
     const revising = { ...state, sections: state.sections.map((section, i) => i < 2 ? section : { ...section, status: "pending" as const }) };
     const fresh = standard((section) => ["overview", "goals"].includes(section) ? sized(section, 1_000) : undefined);
     expect(sectionReviewShare(revising, "requirements")).toBe(sectionReviewShare(fresh, "requirements"));
+    expect(sectionReviewShare(revising, "testing")).toBe(sectionReviewShare(fresh, "testing"));
   });
 });
 
@@ -165,17 +173,15 @@ describe("a section over its share is drafted again, before the review is paid f
 });
 
 describe("the drafter is told its share", () => {
-  const input = { section_type: "overview", feature_description: FEATURE, prd_context: "feature", recall_summary: "",
-    prior_violations: [], attempt: 1 } as const;
+  // A draft the host is asked again for, the run's first section at its first attempt.
+  const drafting = (state: PipelineState) => {
+    const active = { ...state.sections[0]!, status: "generating" as const };
+    return JSON.stringify(step({ state: { ...state, sections: [active, ...state.sections.slice(1)] } }).action);
+  };
 
-  it("names the share and how the review counts it", () => {
-    expect(buildSectionPrompt({ ...input, review_share: 3_456 })).toContain(
-      "<length>\nAn independent review reads this whole PRD in one invocation. This section may take at most 3456 characters " +
-        "of it, counting a line break as 3 characters and a double quote or a backslash as 4. State each item once, and leave " +
-        "out what another section states.\n</length>");
-  });
-
-  it("is byte-identical to before without a share", () => {
-    expect(buildSectionPrompt(input)).not.toContain("<length>");
+  it("in the draft it is asked for, when the run's scope review is requested", () => {
+    const state = standard(() => undefined);
+    expect(drafting(state)).toContain(`This section may take at most ${sectionReviewShare(state, "overview")} characters of it`);
+    expect(drafting(standard(() => undefined, false))).not.toContain("<length>");
   });
 });

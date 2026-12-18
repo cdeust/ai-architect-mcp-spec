@@ -56529,21 +56529,18 @@ function reviewPrompt(state, serialized) {
 function reviewChars(text3) {
   return JSON.stringify(JSON.stringify(text3)).length - JSON.stringify(JSON.stringify("")).length;
 }
-function sectionsReviewRoom(state) {
-  const planned = prdSections(state.sections);
-  if (!state.semantic_review_requested || planned.length === 0)
-    return void 0;
+function sectionsReviewRoom(state, planned) {
   const placeholder = { ...state, sections: state.sections.map((section) => ({ ...section, status: "passed", content: "x" })) };
-  return MODEL_ACTION_MAX_CHARS - (JSON.stringify(reviewPrompt(placeholder, snapshot(placeholder).serialized)).length - planned.length * reviewChars("x"));
+  return MODEL_ACTION_MAX_CHARS - (JSON.stringify(reviewPrompt(placeholder, snapshot(placeholder).serialized)).length - planned);
 }
 function sectionReviewShare(state, section) {
-  const room = sectionsReviewRoom(state);
-  if (room === void 0)
+  if (!state.semantic_review_requested)
     return void 0;
   const planned = prdSections(state.sections);
   const index2 = planned.findIndex(({ section_type }) => section_type === section);
   if (index2 < 0)
     return void 0;
+  const room = sectionsReviewRoom(state, planned.length);
   const even = Math.floor(Math.max(room, 0) / planned.length);
   const before = planned.slice(0, index2).reduce((taken, { status, content }) => taken + (status === "passed" && content ? reviewChars(content) : 0), 0);
   return room - before - (planned.length - index2 - 1) * even;
@@ -58621,7 +58618,7 @@ function issueMessage(issue2, projection, list2) {
   if (head !== "requirements" && head !== "acceptance")
     return issue2.message;
   const items = projection[head];
-  const item = typeof index2 === "number" ? items[index2] : void 0;
+  const item = items.find((_, position) => position === index2);
   const nth = item && items.slice(0, index2).filter(({ id }) => id === item.id).length + 1;
   const where = item ? ` ${item.id}${nth > 1 ? ` (definition ${nth})` : ""}` : "";
   return `${head}${where}${typeof field === "string" ? ` ${field}` : ""}: ${issue2.message}`;
@@ -58629,7 +58626,7 @@ function issueMessage(issue2, projection, list2) {
 function defineDraftViolations(state, section, draft) {
   if (!state.planning_request || section !== "requirements" && section !== "acceptance_criteria")
     return [];
-  if (section === "acceptance_criteria" && state.sections.find(({ section_type }) => section_type === "requirements")?.status !== "passed")
+  if (section === "acceptance_criteria" && !state.sections.some(({ section_type, status }) => section_type === "requirements" && status === "passed"))
     return [];
   const projection = projectDefineDocument(documentSections(state.sections.map((each) => each.section_type === section ? { ...each, status: "passed", content: draft } : each)));
   if (section === "requirements") {

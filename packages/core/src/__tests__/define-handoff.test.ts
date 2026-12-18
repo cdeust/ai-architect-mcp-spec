@@ -70,6 +70,7 @@ it.each([
   [{ acceptance: [{ ...criterion, requirement_ids: ["FR-001", "FR-001"] }] }, "AC-001 repeats a requirement reference."],
   [{ acceptance: [{ ...criterion, requirement_ids: ["FR-001", "FR-002"] }] }, "AC-001 references unknown requirement FR-002."],
   [{ requirements: [requirement, { ...requirement, id: "NFR-002" }] }, "NFR-002 has no acceptance criterion."],
+  [{ requirements: [{ ...requirement, text: "FR-001." }] }, "The definition states nothing in prose."],
 ] as const)("gives the contract diagnostic for %j", (change, message) => {
   const parsed = DefineHandoffV1Schema.safeParse({ ...handoff, ...change });
   expect(parsed.error?.issues).toContainEqual(expect.objectContaining({ code: "custom", message }));

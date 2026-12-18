@@ -27,7 +27,8 @@ function issueMessage(issue: z.core.$ZodIssue, projection: Projection, list?: ke
   const [head, index, field] = list === undefined ? issue.path : [list, ...issue.path];
   if (head !== "requirements" && head !== "acceptance") return issue.message;
   const items: readonly { id: string }[] = projection[head];
-  const item = typeof index === "number" ? items[index] : undefined;
+  // An issue on the whole list (a repeated identifier, too few items) has no index, so no item.
+  const item = items.find((_, position) => position === index);
   const nth = item && items.slice(0, index as number).filter(({ id }) => id === item.id).length + 1;
   const where = item ? ` ${item.id}${nth! > 1 ? ` (definition ${nth})` : ""}` : "";
   return `${head}${where}${typeof field === "string" ? ` ${field}` : ""}: ${issue.message}`;
@@ -46,7 +47,7 @@ export function defineDraftViolations(state: PipelineState, section: SectionType
   if (!state.planning_request || (section !== "requirements" && section !== "acceptance_criteria")) return [];
   // Criteria cannot be checked against requirements that failed: every reference would be unknown, at a paid retry each.
   if (section === "acceptance_criteria" &&
-    state.sections.find(({ section_type }) => section_type === "requirements")?.status !== "passed") return [];
+    !state.sections.some(({ section_type, status }) => section_type === "requirements" && status === "passed")) return [];
   const projection = projectDefineDocument(documentSections(state.sections.map((each) =>
     each.section_type === section ? { ...each, status: "passed" as const, content: draft } : each)));
   if (section === "requirements") {

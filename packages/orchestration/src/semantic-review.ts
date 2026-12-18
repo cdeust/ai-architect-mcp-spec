@@ -105,20 +105,16 @@ export function reviewChars(text: string): number {
 
 /**
  * What the scope review's action (MODEL_ACTION_MAX_CHARS) leaves for the
- * planned sections, in reviewChars: the action with every planned section
- * empty is measured with one character per section, so each source's JSON
- * wrapper is counted once. Undefined for a run whose scope review is not
- * requested, or before its sections are planned. A standard PRD of eleven
- * sections drafted with no bound exceeded the action once every paid step
- * was done (architect-os rehearsal of 2026-12-18, run run_mxsas2x9_3116kp,
- * #485).
+ * `planned` sections it reads, in reviewChars: the action is measured with each
+ * section one character long ("x", one review character), so each source's
+ * JSON wrapper is counted once, and those characters are given back. A
+ * standard PRD of eleven sections drafted with no bound exceeded the action
+ * once every paid step was done (architect-os rehearsal of 2026-12-18, run
+ * run_mxsas2x9_3116kp, #485).
  */
-function sectionsReviewRoom(state: PipelineState): number | undefined {
-  const planned = prdSections(state.sections);
-  if (!state.semantic_review_requested || planned.length === 0) return undefined;
+function sectionsReviewRoom(state: PipelineState, planned: number): number {
   const placeholder = { ...state, sections: state.sections.map((section) => ({ ...section, status: "passed" as const, content: "x" })) };
-  return MODEL_ACTION_MAX_CHARS -
-    (JSON.stringify(reviewPrompt(placeholder, snapshot(placeholder).serialized)).length - planned.length * reviewChars("x"));
+  return MODEL_ACTION_MAX_CHARS - (JSON.stringify(reviewPrompt(placeholder, snapshot(placeholder).serialized)).length - planned);
 }
 
 /**
@@ -126,8 +122,8 @@ function sectionsReviewRoom(state: PipelineState): number | undefined {
  * reviewChars: the room (sectionsReviewRoom) less what the sections planned
  * before it take, less an even share of the room for each section planned
  * after it. A section may so take what the sections before it left, never
- * the even share of a section after it. Undefined when the room is, or for
- * a section the run does not plan.
+ * the even share of a section after it. Undefined for a run whose scope
+ * review is not requested, or for a section the run does not plan.
  *
  * postcondition: when the sections are drafted in plan order and each
  *                takes at most its share, the PRD fits the review's action:
@@ -136,11 +132,11 @@ function sectionsReviewRoom(state: PipelineState): number | undefined {
  *                most the room after the last.
  */
 export function sectionReviewShare(state: PipelineState, section: SectionType): number | undefined {
-  const room = sectionsReviewRoom(state);
-  if (room === undefined) return undefined;
+  if (!state.semantic_review_requested) return undefined;
   const planned = prdSections(state.sections);
   const index = planned.findIndex(({ section_type }) => section_type === section);
   if (index < 0) return undefined;
+  const room = sectionsReviewRoom(state, planned.length);
   // A room below zero reserves nothing for the sections after: no share is then above zero.
   const even = Math.floor(Math.max(room, 0) / planned.length);
   const before = planned.slice(0, index)

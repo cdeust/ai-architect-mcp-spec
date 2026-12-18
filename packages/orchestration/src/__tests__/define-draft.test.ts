@@ -94,6 +94,13 @@ describe("defineDraftViolations", () => {
       section.section_type === "requirements" ? { ...section, status: "failed" as const } : section) };
     expect(defineDraftViolations(requirementsFailed, "acceptance_criteria", CRITERIA + COVERAGE)).toEqual([]);
     expect(defineDraftViolations(run({}), "acceptance_criteria", CRITERIA + COVERAGE)).toEqual([]);
+    // Another section passed is not the requirements passed; a run that plans no requirements section has none.
+    const drafted = run({});
+    const overviewPassed = { ...drafted, sections: drafted.sections.map((section) =>
+      section.section_type === "overview" ? { ...section, status: "passed" as const, content: "Clsx accepts a Map." } : section) };
+    expect(defineDraftViolations(overviewPassed, "acceptance_criteria", CRITERIA + COVERAGE)).toEqual([]);
+    const unplanned = { ...overviewPassed, sections: overviewPassed.sections.filter(({ section_type }) => section_type !== "requirements") };
+    expect(defineDraftViolations(unplanned, "acceptance_criteria", CRITERIA + COVERAGE)).toEqual([]);
   });
 
   it.each(["overview", "testing"] as const)("reads no Define in a %s draft", (section) => {
