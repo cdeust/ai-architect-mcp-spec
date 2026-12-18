@@ -49,7 +49,18 @@ describe("the statement of a request", () => {
     ["Ship it! Two and three, plus four.", "Ship it!"],
     ["Read index.ts and also lib.ts", "Read index.ts and also lib.ts"],
     ["\n\n   Build X  \nand also Y, Z, W", "Build X"],
-    ["## Intent: one change\n\nA, B, and also C.", "Intent: one change"],
+    ["## Intent: one change\n\nA, B, and also C.", "Intent: one change\nA, B, and also C."],
+    ["# Intent: logging\n\n## Problem\n\nAdd SSO and audit logs. Then more.", "Intent: logging\nAdd SSO and audit logs."],
+    ["# Title only", "Title only"],
+    ["Add per-language counts, e.g. Rust, Python and also Go, plus TS.", "Add per-language counts, e.g. Rust, Python and also Go, plus TS."],
+    ["Count symbols (i.e. nodes) per language. Then more.", "Count symbols (i.e. nodes) per language."],
+    ["Compare A vs. B, cf. the docs. Then more.", "Compare A vs. B, cf. the docs."],
+    ["1. Build X and Y. Then more.", "1. Build X and Y."],
+    ["Support HTTP 2. Then more.", "Support HTTP 2."],
+    ["---\ntitle: x and y, z, w\n...\n# Intent: SSO\n\nOne thing.", "Intent: SSO\nOne thing."],
+    ["---\ntitle: x\n---\nBuild Y.", "Build Y."],
+    ["---\n\nBuild Y.", "Build Y."],
+    ["***\n\nBuild Y.", "Build Y."],
     ["##Title and more", "Title and more"],
     ["Port the C# client", "Port the C# client"],
     ["<!-- a and b, c, d, plus -->\n# Title", "Title"],
@@ -67,7 +78,7 @@ describe("the statement of a request", () => {
  * over the whole text, as before, the Codebase intent gave 3 signals (" and ",
  * a list of single words, "also") and was asked about, and so was the intent
  * with one signal in its heading: 2 of the 6 single-feature requests below.
- * Read in the statement, none is; the 5 epics are asked about either way.
+ * Read in the statement, none is; the 7 epics are asked about either way.
  */
 describe("epic detection, measured", () => {
   it.each([
@@ -75,7 +86,7 @@ describe("epic detection, measured", () => {
     ["the clsx request of the rehearsal", rehearsal.clsx_request],
     ["one feature", "simple OAuth login feature"],
     ["one signal", "OAuth login and registration"],
-    ["one signal in a heading", "# Intent: retries and timeouts for the HTTP client\n\nA, B, and also C, plus D."],
+    ["one signal in a heading and none in its first sentence", "# Intent: retries and timeouts for the HTTP client\n\nThe client retries a failed request."],
     ["the scope answer of the rehearsal", rehearsal.answers.run1.freeform],
   ])("does not ask about %s", (_, text) => {
     expect(looksEpic(text)).toBe(false);
@@ -87,6 +98,8 @@ describe("epic detection, measured", () => {
     ["an epic in the heading of an intent", "# Intent: SSO and audit logs, plus a billing page\n\n## Problem\n\nOne thing."],
     ["a list after a comment", "<!-- form -->\nBuild billing, invoicing, refunds and reporting. Each has its own team."],
     ["an ampersand", "Add search & filters, and also saved views to the dashboard"],
+    ["an intent whose title says one thing and whose first sentence joins several", "# Intent: Logging\n\nAdd SSO and audit logs, plus a billing page."],
+    ["an epic after a front matter", "---\nstatus: ready\n---\n# Intent: SSO and audit logs, plus billing\n"],
   ])("asks about %s", (_, text) => {
     expect(looksEpic(text)).toBe(true);
   });
@@ -144,7 +157,8 @@ describe("feasibility-gate", () => {
     expect(out.messages).toContainEqual({ level: "info", text: "Scope kept as requested." });
   });
 
-  it("records a restriction of an accepted intent as a clarification, never a failure", () => {
+  describe("an accepted intent", () => {
+    // Its scope was accepted at the terminal: an answer here could only widen it with no check.
     const feature = "Implement printing and export, plus preview.";
     const planning_request = {
       step: "print", verdict_cap: 10,
@@ -152,12 +166,38 @@ describe("feasibility-gate", () => {
       reviewer: { provider: "openai", model: "judge" },
       accepted_intent_v1: { source_sha256: contentSha256(feature + "\n"), feature_sha256: contentSha256(feature) },
     } as const;
-    const out = step({ state: stateAt(feature, { planning_request }), result: answer("Print only.") });
-    expect(out.action.kind).not.toBe("failed");
-    expect(out.state.errors).toEqual([]);
-    expect(out.state.feature_description).toBe(feature);
-    expect(out.state.scope_decision?.answer).toBe("Print only.");
-    expect(() => PipelineStateSchema.parse(out.state)).not.toThrow();
+
+    it("is asked no scope question, and reaches its clarifications with the whole request", () => {
+      expect(looksEpic(feature)).toBe(true);
+      const out = step({ state: stateAt(feature, { planning_request }) });
+      expect(out.messages).toContainEqual({ level: "info", text: "Scope accepted with the intent: no scope question." });
+      expect(out.state.current_step).toBe("clarification");
+      expect(out.state.feature_description).toBe(feature);
+      expect(out.state.scope_decision).toBeUndefined();
+      // The next action is the clarification composer's, and it reads the whole request.
+      const composer = out.action.kind === "spawn_subagents" ? out.action : step({ state: out.state }).action;
+      if (composer.kind !== "spawn_subagents") throw new Error(JSON.stringify(composer));
+      expect(composer.batch_id).toMatch(/^clarification_compose_/);
+      expect(composer.invocations[0]!.prompt).toContain(`<feature>${feature}</feature>`);
+      expect(composer.invocations[0]!.prompt).not.toContain("<operator_scope_decision>");
+    });
+
+    it("does not read an answer to the question, even one that widens the scope", () => {
+      const out = step({ state: stateAt(feature, { planning_request }), result: answer("Also add billing and an admin console.") });
+      expect(out.state.scope_decision).toBeUndefined();
+      expect(out.state.feature_description).toBe(feature);
+      expect(out.state.current_step).toBe("clarification");
+      expect(out.state.errors).toEqual([]);
+    });
+
+    it("refuses a state that carries a scope decision", () => {
+      const scope_decision = { question: "q", answer: "Also add billing and an admin console." };
+      const parsed = PipelineStateSchema.safeParse({ ...stateAt(feature, { planning_request }), scope_decision });
+      expect(parsed.success).toBe(false);
+      expect(parsed.error?.issues.map(({ message }) => message)).toContain(
+        "PipelineState: an accepted intent takes no scope decision; a changed scope takes a fresh intent.");
+      expect(PipelineStateSchema.safeParse({ ...stateAt(feature), scope_decision }).success).toBe(true);
+    });
   });
 
   it("uses the first selection when no words are typed, and the words over a selection", () => {

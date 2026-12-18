@@ -489,5 +489,10 @@ export const PipelineStateSchema = z.object({
     const accepted = planning_request?.accepted_intent_v1;
     return !accepted || accepted.feature_sha256 === contentSha256(feature_description);
   }, { message: "PipelineState: feature_description differs from the accepted intent." })
+  // The feasibility gate asks no scope question of an accepted intent (handlers/feasibility-gate.ts).
+  .refine(({ planning_request, scope_decision }) => !(planning_request?.accepted_intent_v1 && scope_decision), {
+    message: "PipelineState: an accepted intent takes no scope decision; a changed scope takes a fresh intent.",
+    path: ["scope_decision"],
+  })
   .refine(passedDefineInRun, { message: PASSED_DEFINE_FOREIGN, path: ["passed_define"] });
 export type PipelineState = z.infer<typeof PipelineStateSchema>;

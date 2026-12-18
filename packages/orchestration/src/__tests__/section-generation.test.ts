@@ -19,6 +19,7 @@ import {
   type PipelineState,
   type ActionResult,
 } from "../index.js";
+import { failSection } from "../handlers/section-generation/validate-and-advance.js";
 
 /**
  * Drive a fresh pipeline forward (using the canned dispatcher to satisfy
@@ -500,5 +501,26 @@ it("reads a draft whose lines end with CRLF with LF, before any check, and keeps
   });
   expect(drafted.state.sections[0]).toMatchObject({
     status: "passed", content: "## Overview\n\nKeep the verified commit.\nPublish nothing else.",
+  });
+});
+
+describe("failSection — the count the report reads is the one of the draft the section keeps", () => {
+  const seed = newPipelineState({ run_id: "run_fail_count", feature_description: "Add a Map input to clsx." });
+  const held = SectionStatusSchema.parse({
+    section_type: "overview", status: "generating", attempt: 3, content: "Previous draft.",
+    violation_count: 2, last_violations: ["[a] one", "[b] two"],
+  });
+  const state: PipelineState = { ...seed, current_step: "section_generation", sections: [held] };
+
+  it("keeps the draft before an empty reply with its own violations", () => {
+    const failed = failSection(state, held, "Subagent returned empty draft").state.sections[0]!;
+    expect(failed).toMatchObject({ status: "failed", content: "Previous draft.", violation_count: 2, last_violations: ["[a] one", "[b] two"] });
+  });
+
+  it("keeps a refused draft with its own violations, whatever the draft before it held", () => {
+    for (const violations of [["[c] three"], []]) {
+      const failed = failSection(state, held, "Failed validation", { draft: "Last draft.", violations }).state.sections[0]!;
+      expect(failed).toMatchObject({ status: "failed", content: "Last draft.", violation_count: violations.length, last_violations: violations });
+    }
   });
 });

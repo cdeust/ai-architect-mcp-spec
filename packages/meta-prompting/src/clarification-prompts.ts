@@ -7,6 +7,7 @@
  * COMPOSE a question, then asks the user via AskUserQuestion.
  */
 
+import { scopeDecisionBlock } from "./scope-decision-block.js";
 import {
   PRD_CONTEXT_CONFIGS,
   REQUEST_SIZE_DEFAULT,
@@ -66,9 +67,7 @@ export function buildClarificationPrompt(
     "",
     `<feature>${input.feature_description}</feature>`,
     "",
-    input.scope_decision
-      ? `<operator_scope_decision>The operator restricted the feature above to this scope; ask only within it.\n${input.scope_decision}\n</operator_scope_decision>`
-      : "",
+    ...scopeDecisionBlock(input.scope_decision, "ask only within it."),
     `<round>${input.round} of ${clarificationRangeFor(input.prd_context, input.request_size ?? REQUEST_SIZE_DEFAULT)[1]}</round>`,
     "",
     `<prior_questions_and_answers>`,

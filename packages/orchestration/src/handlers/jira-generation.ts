@@ -186,6 +186,7 @@ export const handleJiraGeneration: StepHandler = ({ state, result }) => {
           description: "Generate JIRA tickets from PRD",
           prompt: buildJiraPrompt({
             feature_description: state.feature_description,
+            ...(state.scope_decision && { scope_decision: state.scope_decision.answer }),
             source_sections: sourceMaterial,
           }),
           isolation: "none",

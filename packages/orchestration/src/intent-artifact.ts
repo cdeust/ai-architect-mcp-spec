@@ -1,4 +1,4 @@
-import { deriveDefineDecisions } from "./define-decisions.js";
+import { clarificationSourceId } from "./define-decisions.js";
 import type { PipelineState } from "./types/state.js";
 import { contentSha256 } from "./write-integrity.js";
 
@@ -22,7 +22,7 @@ function quoteLines(text: string): string {
 }
 
 export function renderIntentArtifact(
-  state: Pick<PipelineState, "run_id" | "feature_description" | "clarifications" | "scope_decision" | "planning_request">,
+  state: Pick<PipelineState, "run_id" | "feature_description" | "clarifications" | "planning_request">,
 ): IntentArtifact {
   const accepted = state.planning_request?.accepted_intent_v1;
   if (!accepted) return { kind: "ok" };
@@ -45,8 +45,9 @@ export function renderIntentArtifact(
     state.feature_description,
   ];
 
-  // The operator's scope decision first, then each answered turn: each outside the two digests.
-  const answered = deriveDefineDecisions(state).clarifications;
+  const answered = state.clarifications.flatMap(({ round, question, answer }, index) =>
+    answer?.trim() ? [{ id: clarificationSourceId(round, index), question, answer }] : [],
+  );
   if (answered.length > 0) {
     lines.push(
       "",

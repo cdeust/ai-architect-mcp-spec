@@ -211,13 +211,18 @@ describe("a scope creep pair that cites an accepted requirement", () => {
         { source_id: `section-${requirements}`, quote: fr2.slice(0, 30) }, { source_id: `section-${requirements}`, quote: ac },
       ] },
     };
-    const { reported } = throughReport(reviewed(state, axes));
+    const { written, reported } = throughReport(reviewed(state, axes));
     const round = reported.state.define_revision!.rounds[0]!;
     expect(round.findings.map(({ subject, claims, spans }) => ({ subject, claims, spans }))).toEqual([
       { subject: "scope_creep", claims: ["FR-001"], spans: [] },
       { subject: "missing_edge_case", claims: ["FR-002"], spans: [] },
       { subject: "missing_edge_case", claims: [], spans: [] },
     ]);
+    // The report names each finding by what it cites, not by its axis alone.
+    if (written.action.kind !== "write_file") throw new Error("no report");
+    const listed = written.action.content.split("\n").filter(line => line.startsWith("- semantic_review: ") && line.endsWith(": the operator is asked next"));
+    expect(listed).toEqual(round.findings.map(({ text }) => `- ${text} (finding, scope_review, claude-opus-5-5): the operator is asked next`));
+    expect(new Set(listed).size).toBe(3);
     expect(round.frozen.some(({ span }) => span === fr.span)).toBe(false);
     expect(round.frozen.some(({ section }) => section === "requirements")).toBe(true);
     let revising = reported.state;
