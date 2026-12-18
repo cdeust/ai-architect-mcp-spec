@@ -1,21 +1,30 @@
 /**
- * shared-data.mjs — the two files ai-architect-mcp-spec shares, byte for byte,
- * with ai-architect-mcp-codebase so that the diagrams of the three repositories
- * read as one system: docs/diagrams/paper-look.json (the look, derived from
- * architect-os's paper kit) and docs/diagrams/architect-os-loop.json (the
- * stations of architect-os's loop and the place of each sibling in it).
+ * shared-data.mjs — the three files ai-architect-mcp-spec shares, byte for
+ * byte, with ai-architect-mcp-codebase so that the diagrams of the three
+ * repositories read as one system: docs/diagrams/paper-look.json (the look,
+ * derived from architect-os's paper kit), docs/diagrams/architect-os-loop.json
+ * (the stations of architect-os's loop and the place of each sibling in it) and
+ * docs/diagrams/loop-view.sha256 (the digest of the loop view's layout, which
+ * holds this repository's JavaScript drawing and Codebase's Python drawing to
+ * the same picture).
  *
  * They are shared as data, never as code imported from another repository.
  * docs/diagrams/shared-data.sha256 records the SHA-256 of each, in the format
- * `shasum -a 256 -c` reads, so a reviewer compares the two repositories with
- * one command and a copy edited here alone is refused by name.
+ * `shasum -a 256 -c` reads: a copy edited here without its record is refused by
+ * name. What no check here can see is the sibling repository: keeping the two
+ * copies equal is a copy made by hand, which `shasum -a 256 -c` run in each
+ * repository confirms.
  */
 
 import { createHash } from "node:crypto";
 
 export const DIGEST_PATH = "docs/diagrams/shared-data.sha256";
 export const LOOP_PATH = "docs/diagrams/architect-os-loop.json";
-export const SHARED_FILES = ["paper-look.json", "architect-os-loop.json"];
+export const LOOP_VIEW_DIGEST_PATH = "docs/diagrams/loop-view.sha256";
+export const SHARED_FILES = ["paper-look.json", "architect-os-loop.json", "loop-view.sha256"];
+// The loop view lays out one sheet per station across its 1600 units, with one
+// sheet shape each: a loop of another length is refused, not drawn past the edge.
+export const STATION_COUNT = 6;
 
 const LOOP_KEYS = {
   loop: ["about", "source", "zones", "stations", "repositories", "links", "invariant"],
@@ -81,6 +90,7 @@ export function validateLoop(loop, colours) {
   for (const key of ["stations", "repositories", "links"]) {
     if (!Array.isArray(loop[key])) return [...errors, { code: "LOOP_NOT_LIST", where: key }];
   }
+  if (loop.stations.length !== STATION_COUNT) errors.push({ code: "LOOP_STATION_COUNT", where: "stations" });
   const stations = new Set();
   loop.stations.forEach((station, index) => {
     const where = `stations[${index}]`;

@@ -123,5 +123,5 @@ export function renderFlow(slice) {
   body.push(...band.parts);
   const note = notes(slice, band.bottom + 18);
   body.push(...note.parts);
-  return svgDocument({ width: WIDTH, height: Math.ceil(note.bottom + 16), title: TITLE, desc: flowDescription(slice), body });
+  return svgDocument({ width: WIDTH, height: Math.ceil(note.bottom + 16), title: TITLE, desc: flowDescription(slice), from: "docs/diagrams/spec-slice.json", body });
 }

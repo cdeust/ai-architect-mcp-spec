@@ -205,5 +205,5 @@ export function renderPlaybook(slice) {
   const bottomRow = Math.max(...[...nodes.values()].map((box) => box.y + box.h));
   const notes = legend(slice, coverage, bottomRow + 24);
   body.push(...notes.parts);
-  return svgDocument({ width: WIDTH, height: Math.ceil(notes.bottom + 12), title: TITLE, desc: playbookDescription(slice), body });
+  return svgDocument({ width: WIDTH, height: Math.ceil(notes.bottom + 12), title: TITLE, desc: playbookDescription(slice), from: "docs/diagrams/spec-slice.json", body });
 }

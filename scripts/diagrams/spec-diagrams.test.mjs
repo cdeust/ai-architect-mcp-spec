@@ -18,8 +18,8 @@ import { entryPractices, markedCapabilities, practiceCoverage, validateSlice, vi
 import { renderFlow } from "./flow-view.mjs";
 import { layout, onBoundary, pathConflict, renderPlaybook, routeEdges } from "./playbook-view.mjs";
 import { BEGIN, END, LOOP_BEGIN, LOOP_END, markdownText, renderLoopBlock, renderReadmeBlock, withReadmeBlock, withReadmeBlocks } from "./readme-block.mjs";
-import { DIGEST_PATH, LOOP_PATH, REPOSITORIES, SHARED_FILES, checkDigests, sha256, validateLoop } from "./shared-data.mjs";
-import { renderLoop } from "./loop-view.mjs";
+import { DIGEST_PATH, LOOP_PATH, LOOP_VIEW_DIGEST_PATH, REPOSITORIES, SHARED_FILES, checkDigests, sha256, validateLoop } from "./shared-data.mjs";
+import { PINNED_SELF, layoutDigest, loopLayout, renderLoop } from "./loop-view.mjs";
 import { LOOK, badge, esc, fit, measure, wrap } from "./svg-kit.mjs";
 
 // Vitest returns absolute module IDs with slash separators. Only convert the
@@ -1156,9 +1156,25 @@ describe("the look and the loop are shared as data, byte for byte", () => {
   const LOOP_TEXT = REPO.read(LOOP_PATH);
 
   it("records the SHA-256 of each shared file, in the order and format shasum -c reads", () => {
-    expect(DIGESTS).toBe(`${sha256(LOOK_TEXT)}  paper-look.json\n${sha256(LOOP_TEXT)}  architect-os-loop.json\n`);
+    const pin = REPO.read(LOOP_VIEW_DIGEST_PATH);
+    expect(DIGESTS).toBe(`${sha256(LOOK_TEXT)}  paper-look.json\n${sha256(LOOP_TEXT)}  architect-os-loop.json\n${sha256(pin)}  loop-view.sha256\n`);
     expect(checkDigests(REPO)).toEqual([]);
     expect(sha256("abc")).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
+  });
+
+  it("pins the layout Codebase's drawing must give too, and refuses a drawing that drifts from it", () => {
+    expect(PINNED_SELF).toBe("ai-architect-mcp-codebase");
+    const pin = REPO.read(LOOP_VIEW_DIGEST_PATH);
+    expect(pin).toBe(`${layoutDigest(LOOP)}  loop-view\n`);
+    const { body, height, desc } = loopLayout(LOOP, PINNED_SELF);
+    expect(layoutDigest(LOOP)).toBe(sha256([desc, String(height), ...body].join("\n")));
+    expect(layoutDigest(LOOP, "ai-architect-mcp-spec")).not.toBe(layoutDigest(LOOP));
+    // A drawing that drifts: the pin and its record no longer agree with what this drawing gives.
+    const drifted = `${"0".repeat(64)}  loop-view\n`;
+    const record = DIGESTS.replace(sha256(pin), sha256(drifted));
+    const lines = [];
+    expect(main(["--write"], overlay({ [LOOP_VIEW_DIGEST_PATH]: drifted, [DIGEST_PATH]: record }), () => {}, (line) => lines.push(line))).toBe(2);
+    expect(lines).toEqual([`LOOP_VIEW_DRIFT ${LOOP_VIEW_DIGEST_PATH}: the layout gives ${pin.trim()}`]);
   });
 
   it("names the architect-os commit and files the look and the loop were read from", () => {
@@ -1218,6 +1234,8 @@ describe("a broken copy of the loop is refused by name and place", () => {
     ["a link whose brick is not an id", (l) => { l.links[0].bricks = ["Plan Spec"]; }, "LOOP_WITHOUT_BRICK", "links[0]"],
     ["a link that states a status in its words", (l) => { l.links[2].says = "its brief, next"; }, "LOOP_BAD_TEXT", "links[2].says"],
     ["a null link", (l) => { l.links.push(null); }, "LOOP_NOT_OBJECT", `links[${LOOP.links.length}]`],
+    ["a seventh station", (l) => { l.stations.push({ ...l.stations[5], id: "reflect", number: 7, name: "Reflect" }); }, "LOOP_STATION_COUNT", "stations"],
+    ["five stations", (l) => { l.stations.pop(); }, "LOOP_STATION_COUNT", "stations"],
   ];
   it.each(cases)("%s", (_name, breakIt, code, where) => {
     const loop = loopCopy();
@@ -1265,6 +1283,31 @@ describe("the loop view follows the loop file", () => {
     expect(renderLoop(LOOP, "ai-architect-mcp-codebase").match(/THIS REPOSITORY/g)).toHaveLength(1);
   });
 
+  it("shows in its legend only the statuses its links use", () => {
+    const legend = (svg) => [...svg.slice(0, svg.indexOf('<g id="station-')).matchAll(/<g class="badge" data-status="(\w+)">/g)].map(([, s]) => s);
+    expect(legend(renderLoop(LOOP))).toEqual(["ready", "next"]);
+    const gap = structuredClone(LOOP);
+    gap.links[5].status = "gap";
+    expect(legend(renderLoop(gap))).toEqual(["ready", "next", "gap"]);
+    expect(renderLoop(gap)).toContain(">named as missing by architect-os</text>");
+    const ready = structuredClone(LOOP);
+    for (const link of ready.links) link.status = "ready";
+    expect(legend(renderLoop(ready))).toEqual(["ready"]);
+  });
+
+  it("refuses, by name and with exit 2, a source that is not JSON and a text that does not fit", () => {
+    const run = (files) => { const lines = []; return [main([], overlay(files), () => {}, (line) => lines.push(line)), lines]; };
+    expect(run({ [SLICE_PATH]: "{" })).toEqual([2, [`SOURCE_NOT_JSON ${SLICE_PATH}`]]);
+    expect(run({ [SLICE_PATH]: undefined })).toEqual([2, [`SOURCE_MISSING ${SLICE_PATH}`]]);
+    const wide = structuredClone(SLICE);
+    wide.stages[0].title = "x".repeat(46);
+    const [code, lines] = run({ [SLICE_PATH]: JSON.stringify(wide) });
+    expect(code).toBe(2);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/^LAYOUT_TEXT_OVERFLOW: analyse/);
+    expect(run({ [README_PATH]: REPO.read(README_PATH).replace(LOOP_END, "") })).toEqual([2, ["README_BLOCK_MISSING: README.md needs exactly one spec-loop block"]]);
+  });
+
   it("refuses a link too wide for its column", () => {
     const wide = structuredClone(LOOP);
     wide.links[0].says = "x".repeat(26);
@@ -1296,7 +1339,10 @@ describe("the loop view follows the loop file", () => {
 describe("each view holds only what the paper look admits", () => {
   const views = () => [LOOP_VIEW_PATH, FLOW_PATH, PLAYBOOK_PATH].map((path) => [path, REPO.read(path)]);
 
-  it("uses only the closed elements and attributes, and colours as #rrggbb or none", () => {
+  // Every colour the look names: its palette and the strokes, washes and words of its statuses.
+  const PALETTE = new Set([...Object.values(LOOK.colours), ...Object.values(LOOK.status).flatMap((look) => [look.stroke, look.wash, look.word])]);
+
+  it("uses only the closed elements and attributes, and only the look's colours", () => {
     const elements = new Set(LOOK.closed.elements);
     const attributes = new Set(LOOK.closed.attributes);
     for (const [path, svg] of views()) {
@@ -1311,9 +1357,10 @@ describe("each view holds only what the paper look admits", () => {
         for (const [, key, value] of attrs.matchAll(/([\w:-]+)="([^"]*)"/g)) {
           if (key === "xmlns") continue;
           expect(attributes.has(key), `${path}: ${key} on <${name}>`).toBe(true);
-          if (key === "fill" || key === "stroke") expect(value, `${path}: ${key}`).toMatch(/^(none|#[0-9a-f]{6})$/);
+          if (key === "fill" || key === "stroke") expect(value === "none" || PALETTE.has(value), `${path}: ${key}="${value}"`).toBe(true);
         }
       }
+      expect(svg, path).toContain(`<!-- Generated by scripts/diagrams/spec-diagrams.mjs from ${path === LOOP_VIEW_PATH ? LOOP_PATH : SLICE_PATH}, in the look`);
       expect(svg).not.toMatch(/href|url\((?!#[am]\))|@import|<script|filter/);
     }
   });

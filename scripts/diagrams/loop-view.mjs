@@ -8,6 +8,7 @@
  * draws the same view from the same bytes, with its own lane washed.
  */
 
+import { sha256 } from "./shared-data.mjs";
 import { PAPER, esc, fit, lockup, measure, say, sheet, square, svgDocument, legendLine, wrap } from "./svg-kit.mjs";
 
 export const SELF = "ai-architect-mcp-spec";
@@ -26,6 +27,11 @@ const INNER = 5 * PITCH + STATION_W;
 const LINE = 20;
 const RADII = [[12, 30, 10, 28], [28, 12, 34, 10], [10, 28, 12, 30], [30, 10, 28, 12], [12, 34, 10, 26], [26, 10, 30, 12]];
 const CHIP_TEXT = STATION_W - 12 - 20;
+
+// What each status of a link means, in the legend; only the statuses the loop uses are shown.
+const LEGEND = [["ready", "on architect-os's main, with its scenarios"], ["next", "on architect-os's roadmap"], ["gap", "named as missing by architect-os"]];
+// The sibling whose drawing of the loop the shared digest pins (loop-view.sha256).
+export const PINNED_SELF = "ai-architect-mcp-codebase";
 
 const LEAD = "Three repositories, one system: architect-os runs the loop, and Spec and Codebase each serve stations of it without calling each other.";
 
@@ -89,12 +95,18 @@ export function loopDescription(loop, self = SELF) {
   return `The loop of architect-os, in its six stations: ${loop.stations.map((station) => `${station.number}, ${station.name}`).join("; ")}. Under it, one lane per repository: architect-os, the host; ai-architect-mcp-spec; ai-architect-mcp-codebase. ${links.join("; ")}. The lane of ${self} is the one in the accent. ${loop.invariant} Each status is the one of the cited brick of ${loop.source.repository} at ${loop.source.commit.slice(0, 8)}. Generated from docs/diagrams/architect-os-loop.json; never edited by hand.`;
 }
 
-export function renderLoop(loop, self = SELF) {
-  const body = [...lockup(LEFT, KICKER, TITLE, INNER)];
+/**
+ * Everything the loop view draws below its lockup, with its height and its
+ * description: the part of the picture both siblings draw alike, so its digest
+ * (layoutDigest) holds the two drawings to one picture.
+ */
+export function loopLayout(loop, self = SELF) {
+  const body = [];
   const lead = wrap(LEAD, "brick-text", INNER, "lead");
   lead.forEach((line, i) => body.push(say(LEFT, 184 + i * LINE, "brick-text", line, { fill: PAPER.text })));
   const legendY = 184 + lead.length * LINE + 22;
-  const legend = legendLine(LEFT, legendY, [["ready", "on architect-os's main, with its scenarios"], ["next", "on architect-os's roadmap"]]);
+  const used = new Set(loop.links.map((link) => link.status));
+  const legend = legendLine(LEFT, legendY, LEGEND.filter(([status]) => used.has(status)));
   body.push(...legend.parts);
   const stationTop = legendY + 34;
   loop.stations.forEach((station, index) => body.push(...stationSheet(loop, station, index, stationTop)));
@@ -111,5 +123,19 @@ export function renderLoop(loop, self = SELF) {
   const footer = wrap(source, "legend", INNER, "source");
   footer.forEach((line, i) => body.push(say(LEFT, top + 16 + i * 17, "legend", line, { fill: PAPER.quiet })));
   const height = Math.ceil(top + 16 + footer.length * 17 + 24);
-  return svgDocument({ width: WIDTH, height, title: TITLE, desc: loopDescription(loop, self), body });
+  return { body, height, desc: loopDescription(loop, self) };
+}
+
+/** The SHA-256 of the layout drawn for `self`: its description, its height, then each mark, one per line. */
+export function layoutDigest(loop, self = PINNED_SELF) {
+  const { body, height, desc } = loopLayout(loop, self);
+  return sha256([desc, String(height), ...body].join("\n"));
+}
+
+export function renderLoop(loop, self = SELF) {
+  const { body, height, desc } = loopLayout(loop, self);
+  return svgDocument({
+    width: WIDTH, height, title: TITLE, desc, from: "docs/diagrams/architect-os-loop.json",
+    body: [...lockup(LEFT, KICKER, TITLE, INNER), ...body],
+  });
 }
