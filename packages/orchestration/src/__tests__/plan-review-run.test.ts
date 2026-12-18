@@ -681,12 +681,14 @@ describe("a whole planning run", () => {
   });
 
   it("refuses an actual routed action that cannot carry its policy whole", () => {
-    const full = { ...policy_skills, skills: ["a", "b", "c"].map(name => ({ name, text: "x".repeat(16000) })) };
+    // Small enough to leave each section a share of the scope review (sectionReviewBudget, which stops a run whose
+    // policy fills the review before any draft), too large for the judges' action that carries it with the PRD.
+    const full = { ...policy_skills, skills: ["a", "b", "c"].map(name => ({ name, text: "x".repeat(15000) })) };
     expect(policyFits(full)).toBe(true);
     const request = { ...declared, policy_skills: full };
     const { last, state } = run(request, honest);
     expect(state.error_kinds.at(-1)).toBe("structural");
-    expect(last).toEqual({ kind: "failed", step: "section_generation", reason: "plan_policy_action_too_large" });
+    expect(last).toEqual({ kind: "failed", step: "self_check", reason: "plan_policy_action_too_large" });
   });
 
   const allowed = new Set(["spawn_subagents", "ask_user", "write_file", "done", "failed"]);

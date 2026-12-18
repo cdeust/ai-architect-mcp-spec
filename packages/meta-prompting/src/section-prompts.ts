@@ -65,6 +65,14 @@ export interface CodebaseGrounding {
 }
 
 export interface SectionPromptInput {
+  /**
+   * The share of the independent review's single invocation this section
+   * may take, in characters as the review counts them (a line break 3, a
+   * double quote or a backslash 4): the review reads the whole PRD at once.
+   * Undefined for a run without that review → prompt is byte-identical to
+   * before.
+   */
+  readonly review_share?: number;
   readonly section_type: SectionType;
   readonly feature_description: string;
   readonly prd_context: PRDContext;
@@ -508,6 +516,11 @@ export function buildSectionPrompt(input: SectionPromptInput): string {
     revisionBlock,
     violationsBlock,
     strategiesBlock,
+    input.review_share === undefined ? "" : [
+      `<length>`,
+      `An independent review reads this whole PRD in one invocation. This section may take at most ${input.review_share} characters of it, counting a line break as 3 characters and a double quote or a backslash as 4. State each item once, and leave out what another section states.`,
+      `</length>`,
+    ].join("\n"),
     `<guidance>`,
     sectionGuidance,
     `</guidance>`,

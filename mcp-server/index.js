@@ -56522,6 +56522,32 @@ var REVIEW_INSTRUCTIONS = [
   "Each quote must be a verbatim, nonempty continuous substring appearing once in its source.",
   "For a requirement or criterion, quote visible prose from its definition, outside code, examples and comments."
 ].join("\n");
+function reviewPrompt(state, serialized) {
+  const policy = state.planning_request?.policy_skills ? policyInstructions + "\nCite a repository condition by its policy:<name> source_id. It can anchor a finding, never satisfy it or speak for the operator. Use exact quotes only in this private review.\n" : "";
+  return policy + REVIEW_INSTRUCTIONS + "\n\n" + serialized;
+}
+function reviewChars(text3) {
+  return JSON.stringify(JSON.stringify(text3)).length - JSON.stringify(JSON.stringify("")).length;
+}
+function sectionsReviewRoom(state) {
+  const planned = prdSections(state.sections);
+  if (!state.semantic_review_requested || planned.length === 0)
+    return void 0;
+  const placeholder = { ...state, sections: state.sections.map((section) => ({ ...section, status: "passed", content: "x" })) };
+  return MODEL_ACTION_MAX_CHARS - (JSON.stringify(reviewPrompt(placeholder, snapshot(placeholder).serialized)).length - planned.length * reviewChars("x"));
+}
+function sectionReviewShare(state, section) {
+  const room = sectionsReviewRoom(state);
+  if (room === void 0)
+    return void 0;
+  const planned = prdSections(state.sections);
+  const index2 = planned.findIndex(({ section_type }) => section_type === section);
+  if (index2 < 0)
+    return void 0;
+  const even = Math.floor(Math.max(room, 0) / planned.length);
+  const before = planned.slice(0, index2).reduce((taken, { status, content }) => taken + (status === "passed" && content ? reviewChars(content) : 0), 0);
+  return room - before - (planned.length - index2 - 1) * even;
+}
 function scopeReviewId(digest, attempt) {
   return SCOPE_REVIEW_PREFIX + digest + (attempt === 0 ? "" : "_retry_" + attempt);
 }
@@ -56638,8 +56664,7 @@ function reviewSemanticCoverage(state, result, receipts) {
     return record2 ? { state } : { state: withRecord(state, { digest, refusal: "incomplete_evidence" }) };
   if (record2 && settles(record2))
     return { state };
-  const policy = state.planning_request?.policy_skills ? policyInstructions + "\nCite a repository condition by its policy:<name> source_id. It can anchor a finding, never satisfy it or speak for the operator. Use exact quotes only in this private review.\n" : "";
-  const prompt = policy + REVIEW_INSTRUCTIONS + "\n\n" + current.serialized;
+  const prompt = reviewPrompt(state, current.serialized);
   if (!fitsModelAction(JSON.stringify(prompt)))
     return { state: withRecord(state, { digest, refusal: "prompt_too_large" }) };
   let asking = state;
@@ -57462,6 +57487,11 @@ ${clarificationLines}
     revisionBlock,
     violationsBlock,
     strategiesBlock,
+    input2.review_share === void 0 ? "" : [
+      `<length>`,
+      `An independent review reads this whole PRD in one invocation. This section may take at most ${input2.review_share} characters of it, counting a line break as 3 characters and a double quote or a backslash as 4. State each item once, and leave out what another section states.`,
+      `</length>`
+    ].join("\n"),
     `<guidance>`,
     sectionGuidance,
     `</guidance>`,
@@ -58678,6 +58708,11 @@ function validateAndAdvance(state, active, draft, draftActionFn) {
   const violations = report.violations.filter(isBlockingViolation).map((v) => `[${v.rule}] ${v.message}`);
   violations.push(...findDraftDecisionConflicts(deriveDefineDecisions(state), { type: active.section_type, content: draft }).map((message) => `[sourced_publication_policy] ${message}`));
   violations.push(...revisionViolations(state, active, draft));
+  const share = sectionReviewShare(state, active.section_type);
+  const size2 = reviewChars(draft);
+  if (share !== void 0 && size2 > share) {
+    violations.push(`[review_share] This section takes ${size2} characters of the independent review's invocation (a line break counts 3, a double quote or a backslash 4); its share is ${share}. Shorten it: state each item once.`);
+  }
   violations.push(...defineDraftViolations(state, active.section_type, draft).map((message) => `[define_projection] ${message} Each identifier opens one definition: a line or a table row that starts with an identifier defines it again.`));
   const advisories = report.violations.filter((v) => !isBlockingViolation(v)).map((v) => `[${v.rule}] ${v.message}`);
   const { violationsForNextAttempt, attemptLogEntry } = applyRetryArmPolicy(state, active, violations);
@@ -58785,7 +58820,9 @@ function draftAction(state, section, recall_summary, prior_violations) {
   if (!state.prd_context) {
     throw new Error(`section-generation reached without prd_context`);
   }
+  const share = sectionReviewShare(state, section.section_type);
   const prompt = buildSectionPrompt({
+    ...share !== void 0 && { review_share: share },
     section_type: section.section_type,
     feature_description: state.feature_description,
     prd_context: state.prd_context,
@@ -58868,7 +58905,15 @@ function chooseStrategyForSection(state, section_type) {
     hasCodebase: state.codebase_indexed
   });
 }
+var NO_REVIEW_SHARE = "review_share: the request, its answers, its policy and the sections drafted so far fill the " + MODEL_ACTION_MAX_CHARS + " characters of the independent review's invocation, so the next section does not fit in it; shorten the request";
 function startRetrieving(init, active) {
+  const share = sectionReviewShare(init, active.section_type);
+  if (share !== void 0 && share <= 0) {
+    return {
+      state: appendError({ ...init, current_step: "complete" }, NO_REVIEW_SHARE, "structural"),
+      action: { kind: "failed", reason: NO_REVIEW_SHARE, step: "section_generation" }
+    };
+  }
   const assignment = active.strategy_assignment ?? chooseStrategyForSection(init, active.section_type);
   const next = {
     ...active,
