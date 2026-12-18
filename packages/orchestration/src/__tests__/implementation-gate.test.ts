@@ -140,7 +140,7 @@ it("revalidates an old pending checkpoint and replaces its optimistic report", (
   expect(rejected.state.pending_completion?.summary).toBe([
     "Self-check complete: NEEDS ATTENTION (The requirements section must define at least one FR or NFR statement.).",
     "Hard-output score: 0.85 / 1.00",
-    "Deterministic violations: 1",
+    "Deterministic violations: 1 in the whole document (1 blocking, 1 of them critical; 0 advisory, which block nothing)",
     "Multi-judge claims: 2",
   ].join("\n"));
   const approved = answer(rejected.state, "PRD only");

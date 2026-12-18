@@ -14,6 +14,7 @@ import { SemanticReviewStateFields, VerificationPlanSnapshotSchema } from "./ver
 import { contentSha256 } from "../../write-integrity.js";
 import { PlanningStateFields } from "../plan-review.js";
 import { DefineRevisionStateFields } from "./define-revision.js";
+import { ScopeDecisionStateFields } from "./scope-decision.js";
 import {
   CLARIFICATION_TURN_CHARS,
   MAX_CLARIFICATION_TURNS,
@@ -40,6 +41,7 @@ export const PipelineStateSchema = z.object({
   ...SemanticReviewStateFields,
   ...PlanningStateFields,
   ...DefineRevisionStateFields,
+  ...ScopeDecisionStateFields,
   /** Unmatched decision answers by question ID, persisted across host round trips. */
   unmatched_answers: z.record(z.string(), z.number().int().nonnegative()).default({}),
   run_id: z.string(),

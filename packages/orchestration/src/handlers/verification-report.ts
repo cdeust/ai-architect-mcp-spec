@@ -70,7 +70,7 @@ function renderSectionsSummary(state: PipelineState): string {
         s.last_violations.length > 0
           ? `\n  Violations (last attempt): ${s.last_violations.join("; ")}`
           : "";
-      return `- **${SECTION_DISPLAY_NAMES[s.section_type] ?? s.section_type}**: ${s.status} (attempt ${s.attempt}, ${s.violation_count} violation(s) recorded)${violations}`;
+      return `- **${SECTION_DISPLAY_NAMES[s.section_type] ?? s.section_type}**: ${s.status} (attempt ${s.attempt}, ${s.violation_count} blocking violation(s) in its last draft)${violations}`;
     })
     .join("\n");
 }

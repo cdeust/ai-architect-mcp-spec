@@ -27,6 +27,7 @@ import {
 } from "../index.js";
 import { judgeReply, latestReceipt, observedReceipts, replyDigest, soleReceipt, routePlanAction, routeRefusedReason, withReceipts, type RouteRefusal } from "../plan-routing.js";
 import { PLANNING_CODEBASE_REFUSED, PLANNING_TOOL_REFUSED } from "../runner.js";
+import { DEFINE_FINDING_PREFIX } from "../handlers/define-findings.js";
 import { clearScopeReview, reviewSemanticCoverage, semanticReviewDigest, semanticReviewFindings } from "../semantic-review.js";
 import { MAX_PLAN_REVISIONS, PLAN_RECORD_UNBOUND, PLAN_REVIEW_REFUSED } from "../reviewed-plan.js";
 import type { PlanModel, PlanReceipt } from "../types/plan-review.js";
@@ -629,7 +630,7 @@ describe("a whole planning run", () => {
 
   const policyCitation = { source_id: "policy:dates-iso", quote: "Use ISO 8601" };
 
-  function citedDates(covered: boolean) {
+  function citedDates(covered: boolean, observe?: (state: PipelineState, saved: NextAction) => void) {
     return run(declared, honest, true, (result, batch) => {
       if (!batch.batch_id.startsWith("self_check_scope_coverage_") || result.kind !== "subagent_batch_result") {
         if (!covered && batch.batch_id === "section_generate_acceptance_criteria" && result.kind === "subagent_batch_result") {
@@ -648,17 +649,23 @@ describe("a whole planning run", () => {
         : { status: "finding", citations: [policyCitation] };
       return { ...result, responses: result.responses.map(response => ({ ...response,
         raw_text: JSON.stringify({ scope_creep: { status: "clear", citations: [] }, missing_edge_case }) })) };
-    });
+    }, {}, state => state, () => false, observe);
   }
 
-  it("keeps a durable named finding when only the policy declares the missing date format", () => {
-    const { state, last, actions } = citedDates(false);
+  it("asks the operator about a durable named finding when only the policy declares the missing date format", () => {
+    const asked: { state: PipelineState; action: NextAction }[] = [];
+    const { actions } = citedDates(false, (state, action) => {
+      if (action.kind === "ask_user" && action.question_id.startsWith(DEFINE_FINDING_PREFIX)) asked.push({ state, action });
+    });
     const message = "semantic_review: missing_edge_case (finding): no requirement or acceptance criterion defines the behavior for policy:dates-iso";
+    expect(asked).toHaveLength(1);
+    const { state, action } = asked[0]!;
     expect(state.semantic_review?.axes?.missing_edge_case).toEqual({ status: "finding", citations: [policyCitation] });
     expect(semanticReviewFindings(PipelineStateSchema.parse(JSON.parse(JSON.stringify(state))))).toEqual([{ message }]);
-    expect(last).toMatchObject({ kind: "done", outcome: { status: "needs_attention", reasons: expect.arrayContaining([message]) } });
+    expect(state.pending_completion?.outcome).toEqual({ status: "needs_attention", reasons: [message] });
+    expect(action).toMatchObject({ header: "Review finding 1 of 1: missing_edge_case finding", description: expect.stringContaining(message) });
     expect(actions.filter(a => a.kind === "spawn_subagents" && a.batch_id.startsWith("self_check_scope_"))).toHaveLength(1);
-    expect(JSON.stringify(actions.filter(a => a.kind === "write_file" || a.kind === "done"))).not.toContain("Use ISO 8601");
+    expect(JSON.stringify(actions.filter(a => a.kind === "write_file" || a.kind === "done" || a.kind === "ask_user"))).not.toContain("Use ISO 8601");
     expect(state.planning).toBeUndefined();
   });
 

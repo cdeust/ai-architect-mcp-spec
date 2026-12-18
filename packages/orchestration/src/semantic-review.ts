@@ -13,6 +13,9 @@ import {
 import { matchesPlanModel, sharesSession, type PlanModel, type PlanReceipt } from "./types/plan-review.js";
 import { boundReply, latestReceipt, observedReceipts, undigestedReceipt } from "./plan-routing.js";
 import { SECTION_GENERATE_INV_PREFIX } from "./handlers/protocol-ids.js";
+import { pairsOf, scopeFindings, type AxisName, type ReviewCitation, type ScopeFinding } from "./scope-review-findings.js";
+
+export { QUOTE_MESSAGE_CHARS } from "./scope-review-findings.js";
 
 const SCOPE_REVIEW_PREFIX = "self_check_scope_coverage_";
 import type { ActionResult, NextAction } from "./types/actions.js";
@@ -22,6 +25,10 @@ import { resolveVerifyBudget } from "./handlers/self-check-verify-budget.js";
 function reviewSources(state: PipelineState) {
   return [
     { source_id: "request", kind: "operator", text: state.feature_description },
+    ...(state.scope_decision ? [
+      { source_id: "scope-question", kind: "clarification_question", text: state.scope_decision.question },
+      { source_id: "scope-answer", kind: "operator", text: state.scope_decision.answer },
+    ] : []),
     ...(state.plan_revision && state.plan_revision_context ? [
       { source_id: "plan-revision-question", kind: "clarification_question",
         text: state.plan_revision_context.acceptance.text + "\n" + state.plan_revision_context.question },
@@ -181,8 +188,6 @@ function semanticAction(
 }
 
 type ReviewSource = ReturnType<typeof reviewSources>[number];
-type ReviewCitation = { source_id: string; quote: string };
-type AxisName = (typeof SemanticReviewAxisNameSchema.options)[number];
 type ReplyRefusal = (typeof SemanticReplyRefusalSchema.options)[number];
 type ReviewRecord = NonNullable<PipelineState["semantic_review"]>;
 
@@ -195,12 +200,6 @@ function resolveCitation(sources: readonly ReviewSource[], citation: ReviewCitat
 }
 
 type ResolvedCitation = NonNullable<ReturnType<typeof resolveCitation>>;
-
-/** The citations as consecutive pairs, in order; undefined when their count is odd. */
-function pairsOf<T>(citations: readonly T[]): (readonly [T, T])[] | undefined {
-  if (citations.length % 2 !== 0) return undefined;
-  return Array.from({ length: citations.length / 2 }, (_, i) => [citations[2 * i]!, citations[2 * i + 1]!] as const);
-}
 
 /** Whether no finding (one citation, or one pair) is given twice. */
 function distinct(findings: readonly (readonly ResolvedCitation[])[]): boolean {
@@ -413,37 +412,11 @@ const ATTEMPTS_EXHAUSTED = "semantic_review: attempts_exhausted: this content wa
   MAX_SCOPE_REVIEW_ATTEMPTS + " invocation ids in this run; change the request or the sections";
 
 /**
- * The most characters of one quote a finding message shows. A pair message is
- * a 40-character prefix, a 16-character joint and two quoted citations, each
- * its quote and at most 28 more (two quote marks, an ellipsis, and
- * " (source_id)" with the longest source id, "plan-revision-question"):
- * 56 + 2 × (160 + 28) = 432, within ERROR_MESSAGE_CHARS (500).
- * source: derived from ERROR_MESSAGE_CHARS (bounded-io.ts); each message is
- * clipped to it as well, whatever source id a handed-back state names.
+ * What refuses a run's Define in its scope review, one entry per reason: a
+ * finding on the content carries it (`finding`); a review that cannot be
+ * read, or an axis it could not decide, does not.
  */
-export const QUOTE_MESSAGE_CHARS = 160;
-
-/** A citation as a message shows it: its quote on one line, clipped deterministically, then its source. */
-function quoted({ source_id, quote }: ReviewCitation): string {
-  // The host may publish a finding. Keep the actual evidence in the
-  // private review; the name identifies it within this bound snapshot.
-  if (source_id.startsWith("policy:")) return source_id;
-  const text = quote.replace(/\s+/g, " ");
-  const clipped = clipChars(text, QUOTE_MESSAGE_CHARS);
-  return "\"" + clipped + (clipped === text ? "" : "…") + "\" (" + source_id + ")";
-}
-
-/** One message per finding, naming what was found: each uncovered condition, each conflicting pair. */
-function findingMessages(axis: AxisName, citations: readonly ReviewCitation[]): string[] {
-  if (axis === "missing_edge_case") {
-    return citations.map(citation => "semantic_review: missing_edge_case (finding): " +
-      "no requirement or acceptance criterion defines the behavior for " + quoted(citation));
-  }
-  return (pairsOf(citations) ?? []).map(([exclusion, requirement]) => "semantic_review: scope_creep (finding): " +
-    quoted(exclusion) + " conflicts with " + quoted(requirement));
-}
-
-export function semanticReviewFindings(state: PipelineState): readonly { message: string }[] {
+function reviewRefusals(state: PipelineState): readonly { message: string; finding?: ScopeFinding }[] {
   if (!state.semantic_review_requested) return [];
   const current = snapshot(state);
   if (!current.complete) return [{ message: INCOMPLETE_EVIDENCE }];
@@ -457,11 +430,27 @@ export function semanticReviewFindings(state: PipelineState): readonly { message
   return SemanticReviewAxisNameSchema.options.flatMap(axis => {
     const { status, citations } = axes[axis];
     if (status === "clear") return [];
-    const found = status === "finding" ? findingMessages(axis, citations) : [];
+    const found = status === "finding" ? scopeFindings(axis, citations) : [];
     // A finding kept without a finding it can name (a checkpoint of before) still blocks, by its axis.
-    const messages = found.length > 0 ? found : ["semantic_review: " + axis + " (" + status + ")"];
-    return messages.map(message => ({ message: clipChars(message, ERROR_MESSAGE_CHARS) }));
+    if (found.length === 0) return [{ message: clipChars("semantic_review: " + axis + " (" + status + ")", ERROR_MESSAGE_CHARS) }];
+    return found.map(finding => ({ message: finding.message, finding }));
   });
+}
+
+export function semanticReviewFindings(state: PipelineState): readonly { message: string }[] {
+  return reviewRefusals(state).map(({ message }) => ({ message }));
+}
+
+/**
+ * The scope review's findings on the content of the Define, when they are
+ * all that it refuses: each can be repaired by drafting the Define again
+ * (handlers/define-findings.ts). Undefined when the review refuses for any
+ * other reason (it cannot be read, or an axis is inconclusive): no answer
+ * of the operator's repairs that. Empty when it refuses nothing.
+ */
+export function scopeReviewFindings(state: PipelineState): readonly ScopeFinding[] | undefined {
+  const refusals = reviewRefusals(state);
+  return refusals.every(({ finding }) => finding !== undefined) ? refusals.map(({ finding }) => finding!) : undefined;
 }
 
 /**

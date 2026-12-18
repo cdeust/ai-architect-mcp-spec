@@ -24,6 +24,12 @@ export interface ClarificationPromptInput {
    */
   readonly request_size?: RequestSize;
   readonly round: number;
+  /**
+   * The operator's decision on the scope of the feature, recorded beside it
+   * by the feasibility gate (state.scope_decision). Absent: no decision, and
+   * the prompt is byte-identical to before.
+   */
+  readonly scope_decision?: string;
   readonly prior_qa: ReadonlyArray<{ question: string; answer?: string }>;
   readonly recall_summary: string;
   /**
@@ -60,6 +66,9 @@ export function buildClarificationPrompt(
     "",
     `<feature>${input.feature_description}</feature>`,
     "",
+    input.scope_decision
+      ? `<operator_scope_decision>The operator restricted the feature above to this scope; ask only within it.\n${input.scope_decision}\n</operator_scope_decision>`
+      : "",
     `<round>${input.round} of ${clarificationRangeFor(input.prd_context, input.request_size ?? REQUEST_SIZE_DEFAULT)[1]}</round>`,
     "",
     `<prior_questions_and_answers>`,

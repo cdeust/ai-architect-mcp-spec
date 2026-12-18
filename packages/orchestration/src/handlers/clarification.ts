@@ -104,6 +104,7 @@ function composeAction(state: PipelineState, round: number): HandlerAction {
     prd_context: state.prd_context!,
     request_size: state.request_size,
     round,
+    ...(state.scope_decision && { scope_decision: state.scope_decision.answer }),
     prior_qa: state.clarifications.map((c) => ({
       question: c.question,
       answer: c.answer,

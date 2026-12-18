@@ -1,0 +1,22 @@
+{
+ "provenance": "architect-os rehearsal of 2026-12-18 (Spec pin 7df94ea4): the Codebase intent as the host sent it (p/codebase/request.json), the question the feasibility gate asked in run langs-rehearsal-1, and the answers given to it in runs 1 (answer-1.json) and 3 (r3-answer-1.json); the clsx request of the rehearsal of 2026-12-17 (p/request-r1.json).",
+ "codebase_intent": "# Intent: index_status reports the symbols of the graph per language\n\nAuthor: the founder of Architect OS, product engineering, for the Codebase MCP server\nStatus: ready\n\n## Problem\n\nAfter indexing a repository, the `index_status` tool of the Codebase MCP server reports a single node count, a single edge count and the coverage of the indexing. A user who indexes a repository written in several languages cannot tell from the tool output how many symbols each language contributed. They cannot see that a language was silently skipped, or that it produced far fewer symbols than expected, without writing their own graph queries. A wrong or partial index then goes unnoticed until a search or a call graph comes back empty.\n\n## Proposed outcome\n\nThe output of `index_status` gains a `languages` object. Its keys are the languages present in the graph, and each value is the number of symbol nodes (functions, methods, classes, structs, traits, interfaces and the other node tables that carry a `language` column) indexed for that language. Its keys are sorted, so the same graph always gives the same output. A symbol whose language is empty is counted under the key `\"unknown\"`, never dropped. The sum of the values equals the number of those symbol nodes in the graph. A count that cannot be read is an error of the tool, never a zero, as for the existing totals. The tool schema documents the new field.\n\nAcceptance: a new integration test, `tests/index_status_languages.rs`, indexes a small fixture with at least two languages and checks the `languages` object: one key per language, the counts, the sorted keys, and the sum. The existing `graph_accuracy` tests and the unit tests of the binary still pass, and `cargo fmt --all --check` is clean.\n\n## Affected users and systems\n\nUsers and agents that call `index_status` through the MCP server. The files touched are expected to be `src/graph_store/counts.rs` (the count per language), `src/indexing_handlers.rs` (the output of `index_status`), `src/tool_schemas_graph_core.rs` (the schema), the unit tests in `src/index_status_counts_tests.rs`, and the new `tests/index_status_languages.rs`.\n\n## Constraints\n\nThe existing fields of `index_status` keep their names, their values and their meaning: the change only adds a field. `index_status` stays read-only and reads through the graph cache, as it does today. No new dependency. No change to indexing, to the graph schema or to any other tool. Every file stays under the repository's limit of 500 lines. The change is low in size.\n\n## Alternatives considered\n\nA `path_prefix` filter on `search_codebase` was considered: it touches ten to twelve files, too many for one Step. An `include_source` option on `get_symbol` was considered: it would return file contents from a graph that can be stale, which needs a security decision first. The per-language count is the smallest change with a visible result in the tool output.\n\n## Open questions\n\nWhether the per-language count should later also split edges by language is left open for the maintainer of Codebase.",
+ "clsx_request": "Let clsx accept a Map anywhere it accepts an object, including inside arrays: each entry whose value is truthy adds its key as a class name, in insertion order, and falsy entries add nothing. The lite build (src/lite.js) must not change. Keep the code as small as the existing toVal function.",
+ "asked": {
+  "question_id": "feasibility_focus",
+  "header": "This looks like an epic. Pick one focus.",
+  "description": "Generating one PRD for multiple features at once produces shallow output. Which single piece should this PRD cover? Type a focused description.",
+  "options": null,
+  "multi_select": false
+ },
+ "answers": {
+  "run1": {
+   "selected": [],
+   "freeform": "One feature only: the output of index_status gains a languages object, the number of symbol nodes indexed per language. The path_prefix filter on search_codebase and the include_source option on get_symbol are alternatives the intent considered and rejected; they are not part of this change."
+  },
+  "run3": {
+   "selected": [],
+   "freeform": ""
+  }
+ }
+}

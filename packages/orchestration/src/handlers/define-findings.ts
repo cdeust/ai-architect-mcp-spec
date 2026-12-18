@@ -21,6 +21,8 @@ import { createHash } from "node:crypto";
 import { projectDefineDocument } from "@prd-gen/validation";
 import { extractClaimsFromDocument, extractClaimSpansFromDocument, type ClaimSpan } from "@prd-gen/verification";
 import { projectJudgedDefine } from "../define-handoff.js";
+import type { ScopeFinding } from "../scope-review-findings.js";
+import { scopeReviewFindings } from "../semantic-review.js";
 import { revisionFileName } from "../define-revision.js";
 import { documentSections } from "../section-plan.js";
 import { reusableDefinePrefix } from "../define-reuse.js";
@@ -97,6 +99,40 @@ function judgedFindings(state: PipelineState, allSpans: readonly ClaimSpan[]): R
   }));
 }
 
+/** Why the scope review gives a finding on each axis, as the verdict of the finding reads it. */
+const SCOPE_REASONS: Record<ScopeFinding["axis"], string> = {
+  missing_edge_case: "A concrete condition is declared, and no requirement or acceptance criterion defines its expected behavior.",
+  scope_creep: "An explicit exclusion conflicts with a normative requirement or acceptance criterion.",
+};
+
+/**
+ * The findings of the scope review on the content (scopeReviewFindings), as
+ * findings of the round: the axis, the review's message, its verdict, and
+ * the judged claims whose text holds a cited quote, which the revision may
+ * have to change, so they are not kept verbatim (acceptedSpans). A finding
+ * refuses no verbatim span: what it asks for is a behavior the Define does
+ * not define, or one of two texts that conflict.
+ *
+ * precondition: as judgedFindings; the run is a planning run.
+ */
+function scopeRoundFindings(state: PipelineState, allSpans: readonly ClaimSpan[]): ReviewFinding[] {
+  const sections = documentSections(state.sections);
+  const reviewer = `scope_review, ${state.planning_request!.reviewer.model}`;
+  return scopeReviewFindings(state)!.map(({ axis, citations, message }) => {
+    // The review cites a section by its place among the document's sections (semantic-review.ts, reviewSources).
+    const cited = citations.flatMap(({ source_id, quote }) => {
+      const type = sections[Number(/^section-(\d+)$/.exec(source_id)?.[1])]?.type;
+      return type === undefined ? [] : [{ type, quote }];
+    });
+    const claims = allSpans.filter(({ section_type, span }) => cited.some(({ type, quote }) => type === section_type && span.includes(quote)))
+      .map(({ claim_id }) => claim_id);
+    return {
+      subject: axis, text: message, verdicts: [{ reviewer, verdict: "finding", reason: SCOPE_REASONS[axis] }],
+      claims: [...new Set(claims)], spans: [],
+    };
+  });
+}
+
 /**
  * The verbatim source spans a revision may not reword: every span of a judged
  * claim that no finding refuses, except a criterion that cites a refused
@@ -122,8 +158,11 @@ function acceptedSpans(state: PipelineState, findings: readonly ReviewFinding[],
 /**
  * Record the review that refuses a planning run's Define, when the review
  * is all that refuses it: the Define was judged in full
- * (projectJudgedDefine) and the policy flags claims. The round is recorded
- * with the report of that review, before any question.
+ * (projectJudgedDefine) and the policy flags claims, or the scope review
+ * found a condition the Define leaves undefined or two texts that conflict.
+ * The round is recorded with the report of that review, before any
+ * question: a finding of either kind is asked about while the run has
+ * operator turns for it, never left as the end of the run.
  *
  * postcondition: the state with one more round, its findings unsettled; or
  *                the state unchanged, with `refusal` when findings exist
@@ -132,7 +171,7 @@ function acceptedSpans(state: PipelineState, findings: readonly ReviewFinding[],
 export function withReviewRound(state: PipelineState): { state: PipelineState; refusal?: string } {
   if (state.define_revision?.stopped || !state.planning_request || "error" in projectJudgedDefine(state)) return { state };
   const allSpans = extractClaimSpansFromDocument(documentSections(state.sections));
-  const findings = judgedFindings(state, allSpans);
+  const findings = [...judgedFindings(state, allSpans), ...scopeRoundFindings(state, allSpans)];
   if (findings.length === 0) return { state };
   if (state.clarifications.length + findings.length > MAX_CLARIFICATION_TURNS) return { state, refusal: TURNS_SPENT };
   // A Define judged in full has a current scope review (projectDefineState), whose digest names what was reviewed.

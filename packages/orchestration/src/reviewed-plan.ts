@@ -140,7 +140,8 @@ function nextPlanAction(state: PipelineState, define: DefineHandoffV1, request: 
   const prior_review = sentBack.at(-1);
   const plan = proposal && bindPlanProposal(define, proposal, request.policy_skills);
   const impact = request.impact_evidence_v1 && projectImpact(request.impact_evidence_v1);
-  const context = { ...(impact && { impact_evidence_v1: impact }), define, intent: state.feature_description, clarification: clarificationForPlan(state),
+  const context = { ...(impact && { impact_evidence_v1: impact }), define, intent: state.feature_description,
+    ...(state.scope_decision && { scope_decision: state.scope_decision }), clarification: clarificationForPlan(state),
     policy_skills: request.policy_skills };
   return plan
     ? { plan, action: planAction(REVIEW, reviewId(input_sha256, plan.plan_sha256, sentBack), request.reviewer, { ...context, plan, prior_review }) }
@@ -154,7 +155,7 @@ const overBudget = (action: ReviewBatch): boolean => !fitsModelAction(JSON.strin
 /** Every input of the review: a change to any of them starts a fresh draft. */
 function planningInput(state: PipelineState, define: DefineHandoffV1): string {
   return fileSha256(JSON.stringify({ define, intent: state.feature_description, request: state.planning_request,
-    clarification: clarificationForPlan(state) }));
+    clarification: clarificationForPlan(state), ...(state.scope_decision && { scope_decision: state.scope_decision }) }));
 }
 
 function store(state: PipelineState, planning: PlanState): PipelineState {

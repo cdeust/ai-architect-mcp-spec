@@ -1,0 +1,1956 @@
+{
+ "provenance": "architect-os rehearsal of 2026-12-18 (Spec pin 7df94ea4, intent Codebase index_status per language), runs langs-rehearsal-1 and langs-rehearsal-2: each saved terminal state rewound to the entry of implementation_gate (post_specs null, the self-check outcome passed with its summary, no gate report written); session ids replaced by placeholders, consistently.",
+ "runs": {
+  "r1": {
+   "semantic_review_requested": true,
+   "planning_request": {
+    "step": "langs-rehearsal-1",
+    "drafter": {
+     "provider": "anthropic",
+     "model": "claude-fable-5-2"
+    },
+    "reviewer": {
+     "provider": "anthropic",
+     "model": "claude-opus-5-5"
+    },
+    "panel_reviewer": {
+     "provider": "anthropic",
+     "model": "claude-sonnet-5-5"
+    },
+    "verdict_cap": 60
+   },
+   "model_receipts": [
+    {
+     "provider": "anthropic",
+     "model": "claude-fable-5-2",
+     "session_id": "00000000-0000-0000-0000-000000000001",
+     "invocation_id": "preflight_subagent_probe",
+     "reply_sha256": "17dbc97396fc5a7d8a7a46ac7ed5547506399ee4020b19b7a9e2088983d48b4a"
+    },
+    {
+     "provider": "anthropic",
+     "model": "claude-fable-5-2",
+     "session_id": "00000000-0000-0000-0000-000000000002",
+     "invocation_id": "clarification_compose_inv_1",
+     "reply_sha256": "7869c2ef358219e9fb7c21e0ac7c1c11439d5ba092e9d784668a743955b44338"
+    },
+    {
+     "provider": "anthropic",
+     "model": "claude-fable-5-2",
+     "session_id": "00000000-0000-0000-0000-000000000003",
+     "invocation_id": "clarification_compose_inv_2",
+     "reply_sha256": "d717d8b9ed9b47648777df5a0d29e9b50e791c6d13ed5f5aba6b088221f65ee1"
+    },
+    {
+     "provider": "anthropic",
+     "model": "claude-fable-5-2",
+     "session_id": "00000000-0000-0000-0000-000000000004",
+     "invocation_id": "clarification_compose_inv_3",
+     "reply_sha256": "ce3287d49d609ddb401d422d24f45614a75d381cf21f14af11ed55f526a02130"
+    },
+    {
+     "provider": "anthropic",
+     "model": "claude-fable-5-2",
+     "session_id": "00000000-0000-0000-0000-000000000005",
+     "invocation_id": "clarification_compose_inv_4",
+     "reply_sha256": "a675ab9b1be12880bd2214589b09cbaf26307983b3552e3a7f849d18a930e4ab"
+    },
+    {
+     "provider": "anthropic",
+     "model": "claude-fable-5-2",
+     "session_id": "00000000-0000-0000-0000-000000000006",
+     "invocation_id": "section_generate_overview",
+     "reply_sha256": "1b7f101955c4b7f5e2f28a5a7ec1769e53842d4e10e976ee7ebe64ed679d1b38"
+    },
+    {
+     "provider": "anthropic",
+     "model": "claude-fable-5-2",
+     "session_id": "00000000-0000-0000-0000-000000000007",
+     "invocation_id": "section_generate_requirements",
+     "reply_sha256": "1483c693033b60a654a71cfc56b57ba1b5195ecd47517a31d286989c83a6dac2"
+    },
+    {
+     "provider": "anthropic",
+     "model": "claude-fable-5-2",
+     "session_id": "00000000-0000-0000-0000-000000000008",
+     "invocation_id": "section_generate_acceptance_criteria",
+     "reply_sha256": "ef0ca3789b0b6d112b7faf12268c52777c2e6eb090f6e3a7c7f3775051a09786"
+    },
+    {
+     "provider": "anthropic",
+     "model": "claude-fable-5-2",
+     "session_id": "00000000-0000-0000-0000-000000000009",
+     "invocation_id": "section_generate_testing",
+     "reply_sha256": "b61ad4e3b53b390f1a2478ae7d5f8b7f6f64a665f1f697aeb471146bdaf393e4"
+    },
+    {
+     "provider": "anthropic",
+     "model": "claude-fable-5-2",
+     "session_id": "00000000-0000-0000-0000-00000000000a",
+     "invocation_id": "jira_generation_engineer",
+     "reply_sha256": "6152e63676ad7fbfdddf3d0aaebec976ebaba28d31ab9e8e0f5899f2bf3b4656"
+    },
+    {
+     "provider": "anthropic",
+     "model": "claude-opus-5-5",
+     "session_id": "00000000-0000-0000-0000-00000000000b",
+     "invocation_id": "self_check_scope_coverage_654ca182d160c8e165d25f883a1db8e6d992ca895c5442e52e94368f4233a736",
+     "reply_sha256": "cb8b42bef58b2c1470d39b8af3ecb9e76b8cc583525f3d5808bf544f1a5263f6"
+    },
+    {
+     "invocation_id": "self_check_judge_0000_53aa443ee1fd325d051492a736b16fe43fa6446616d9beff3f8cc2f6544dab2d",
+     "provider": "anthropic",
+     "model": "claude-opus-5-5",
+     "session_id": "00000000-0000-0000-0000-00000000000c",
+     "reply_sha256": "9bd6133a4bde0602d67e49e3cd88f56a480178284ed345ec9d5458be998feb7f"
+    },
+    {
+     "invocation_id": "self_check_judge_0001_53aa443ee1fd325d051492a736b16fe43fa6446616d9beff3f8cc2f6544dab2d",
+     "provider": "anthropic",
+     "model": "claude-opus-5-5",
+     "session_id": "00000000-0000-0000-0000-00000000000d",
+     "reply_sha256": "abad1bbf65ee4c7bfdcd76400e0e94b38880faf605af06eadc545b3a96619859"
+    }
+   ],
+   "unmatched_answers": {},
+   "run_id": "run_mxsp7ov6_revqt0",
+   "current_step": "implementation_gate",
+   "prd_context": "feature",
+   "request_size": "tiny",
+   "feature_description": "One feature only: the output of index_status gains a languages object, the number of symbol nodes indexed per language. The path_prefix filter on search_codebase and the include_source option on get_symbol are alternatives the intent considered and rejected; they are not part of this change.",
+   "codebase_path": null,
+   "codebase_graph_path": null,
+   "codebase_output_dir": null,
+   "codebase_indexed": false,
+   "codebase_gitignore_written": false,
+   "codebase_grounding": null,
+   "prd_input_prepared": false,
+   "preflight_status": "ok",
+   "sections": [
+    {
+     "section_type": "overview",
+     "status": "passed",
+     "attempt": 1,
+     "violation_count": 0,
+     "last_violations": [],
+     "attempt_log": [
+      {
+       "attempt": 1,
+       "violations_fed": []
+      }
+     ],
+     "strategy_assignment": {
+      "required": [
+       "recursive_refinement",
+       "react"
+      ],
+      "optional": [
+       "graph_of_thoughts",
+       "self_consistency",
+       "verified_reasoning"
+      ],
+      "forbidden": [
+       "zero_shot",
+       "chain_of_thought"
+      ],
+      "expectedImprovement": 0.9337499999999999,
+      "assignmentConfidence": 0.88,
+      "claimAnalysis": {
+       "claim": "Overview: One feature only: the output of index_status gains a languages object, the number of symbol nodes indexed per language. The path_prefix filter on search_codebase and the include_source option on get_symbol are alternatives the intent considered and rejected; they are not part of this change.",
+       "characteristics": [
+        "exploratory_reasoning",
+        "multiple_approaches",
+        "branch_exploration",
+        "codebase_integration",
+        "tool_use",
+        "code_generation",
+        "self_correction",
+        "external_knowledge"
+       ],
+       "complexityScore": 1,
+       "complexityTier": "complex",
+       "analysisNotes": [
+        "Codebase integration required"
+       ]
+      },
+      "researchCitations": [
+       "arXiv:2501.12948",
+       "OpenAI technical report (non-peer-reviewed)",
+       "arXiv:2210.03629",
+       "arXiv:2308.09687",
+       "arXiv:2203.11171",
+       "Stanford/Anthropic 2024"
+      ]
+     },
+     "content": "## Overview\n\nToday `index_status` reports aggregate totals for the indexed graph but says nothing about how those totals split across programming languages. A caller who wants to know whether a given language was indexed at all, or how much of the graph it accounts for, has no direct way to find out from the status output and must infer it indirectly through searches. This feature closes that gap with a single addition: the output of `index_status` gains a `languages` object mapping each language to the number of symbol nodes indexed for it (source: user-request). A symbol node is a node of any node table that carries a language column, such as functions, methods, classes, structs, traits and interfaces (clarification:2:2). The object lists only languages with at least one indexed symbol node, plus a separate bucket such as `\"unknown\"` for symbol nodes whose language is not recorded (clarification:1:1). The field is always present and is the empty object `{}` when the index holds no symbol nodes (clarification:3:3). The scope is this one field: the `path_prefix` filter on `search_codebase` and the `include_source` option on `get_symbol` were considered and rejected, and are not part of this change (source: user-request).\n\nThe audience is the consumers of `index_status`: agents and developers who call the tool to check what an index covers before relying on it, and the maintainers who diagnose indexing coverage. Success is measured by exact agreement with the graph: on a fixture repository with a known language mix, the sum of the values in `languages` equals the number of symbol nodes in the graph, every key has a count of at least one, and an empty index yields `{}` (clarification:2:2, clarification:1:1, clarification:3:3). The counts are read the way `index_status` reads its existing totals today: read-only, through the graph cache, from the symbol nodes in the graph. No other field is added and indexing does not change (clarification:4:4). What the counts reflect while indexing is in progress, or after a partial or failed run, is not decided by the intent and is left open here (clarification:4:4)."
+    },
+    {
+     "section_type": "requirements",
+     "status": "passed",
+     "attempt": 1,
+     "violation_count": 0,
+     "last_violations": [],
+     "attempt_log": [
+      {
+       "attempt": 1,
+       "violations_fed": []
+      }
+     ],
+     "strategy_assignment": {
+      "required": [
+       "recursive_refinement",
+       "react"
+      ],
+      "optional": [
+       "graph_of_thoughts",
+       "self_consistency",
+       "verified_reasoning"
+      ],
+      "forbidden": [
+       "zero_shot",
+       "chain_of_thought"
+      ],
+      "expectedImprovement": 0.9337499999999999,
+      "assignmentConfidence": 0.88,
+      "claimAnalysis": {
+       "claim": "Requirements: One feature only: the output of index_status gains a languages object, the number of symbol nodes indexed per language. The path_prefix filter on search_codebase and the include_source option on get_symbol are alternatives the intent considered and rejected; they are not part of this change.",
+       "characteristics": [
+        "exploratory_reasoning",
+        "multiple_approaches",
+        "branch_exploration",
+        "codebase_integration",
+        "tool_use",
+        "code_generation",
+        "self_correction",
+        "external_knowledge",
+        "visual_reasoning",
+        "multimodal",
+        "diagram_analysis"
+       ],
+       "complexityScore": 1,
+       "complexityTier": "complex",
+       "analysisNotes": [
+        "Codebase integration required",
+        "Visual content processing needed"
+       ]
+      },
+      "researchCitations": [
+       "arXiv:2501.12948",
+       "OpenAI technical report (non-peer-reviewed)",
+       "arXiv:2210.03629",
+       "arXiv:2308.09687",
+       "arXiv:2203.11171",
+       "Stanford/Anthropic 2024"
+      ]
+     },
+     "content": "## Requirements\n\n### Functional Requirements\n\n| ID | Requirement | Priority | Depends On | Source |\n|----|-------------|----------|------------|--------|\n| FR-001 | The output of `index_status` includes a field named `languages`. Its value is an object that maps a language name (string key) to the number of symbol nodes indexed for that language (integer value). The type is an explicit map of string to integer, not a free-form JSON value. | Must | None | user-request |\n| FR-002 | A symbol node, for the purpose of the counts in `languages`, is a node of any node table that carries a language column: functions, methods, classes, structs, traits, interfaces and the other node tables that carry a language column. Nodes of tables without a language column are not counted. | Must | FR-001 | clarification:2:2 |\n| FR-003 | The sum of all values in `languages` equals the number of symbol nodes (as defined in FR-002) in the graph. Each symbol node is counted exactly once, under exactly one key. | Must | FR-001, FR-002 | clarification:2:2 |\n| FR-004 | `languages` contains a key for a language only when at least one symbol node is indexed for that language. A language with no indexed symbol node has no key, so no value in the object is zero. | Must | FR-001, FR-002 | clarification:1:1 |\n| FR-005 | Symbol nodes whose language is not recorded are counted under a separate bucket key (for example `\"unknown\"`), distinct from every language key. They are not dropped and are not attributed to any language. Like every other key, the bucket appears only when it counts at least one symbol node. | Must | FR-001, FR-002, FR-004 | clarification:1:1 |\n| FR-006 | The `languages` field is always present in the output of `index_status`. When the index holds no symbol nodes (not yet indexed, or an empty repository), its value is the empty object `{}`. It is never omitted and never null. | Must | FR-001 | clarification:3:3 |\n| FR-007 | The counts are read the way `index_status` reads its existing totals today: read-only, through the graph cache, from the symbol nodes in the graph. Computing `languages` writes nothing to the graph. | Must | FR-001, FR-002 | clarification:4:4 |\n| FR-008 | `languages` is the only field added to the output of `index_status`. The existing fields keep their names, types and values. | Must | FR-001 | clarification:4:4 |\n| FR-009 | Indexing does not change. No node table, column or indexing step is added or modified to support `languages`. | Must | FR-007 | clarification:4:4 |\n| FR-010 | The change adds no `path_prefix` filter to `search_codebase` and no `include_source` option to `get_symbol`. Both were considered and rejected and are outside this feature. | Must | None | user-request |\n\n### Non-Functional Requirements\n\n| ID | Requirement | Priority | Depends On | Source |\n|----|-------------|----------|------------|--------|\n| NFR-001 | A call to `index_status` leaves the graph unchanged. Measurement method: on a fixture repository, record the count of nodes per node table before and after a call to `index_status`; the two records are identical. | Must | FR-007 | clarification:4:4 |\n| NFR-002 | The output of `index_status` stays backward compatible for existing consumers. Measurement method: on the same fixture index, compare the output before and after the change; once the `languages` key is removed, the two outputs are equal field by field. | Must | FR-008 | clarification:4:4 |\n| NFR-003 | The counts agree exactly with the graph. Measurement method: on a fixture repository with a known language mix, compare each value in `languages` with a direct count of the nodes of the language-carrying node tables grouped by language; every value matches, and the sum matches the total. | Must | FR-003, FR-004, FR-005 | clarification:2:2 |\n\n### Open Items\n\n- **Indexing in progress, or a partial or failed run:** the intent does not decide what the counts reflect in these cases (clarification:4:4). No requirement above fixes this behaviour; FR-007 states only how the counts are read.\n- **Name of the bucket key:** clarification:1:1 gives `\"unknown\"` as an example, not as a decided name. FR-005 requires the bucket; the exact key string is still to be confirmed."
+    },
+    {
+     "section_type": "acceptance_criteria",
+     "status": "passed",
+     "attempt": 1,
+     "violation_count": 0,
+     "last_violations": [],
+     "attempt_log": [
+      {
+       "attempt": 1,
+       "violations_fed": []
+      }
+     ],
+     "strategy_assignment": {
+      "required": [
+       "recursive_refinement",
+       "react"
+      ],
+      "optional": [
+       "graph_of_thoughts",
+       "self_consistency",
+       "verified_reasoning"
+      ],
+      "forbidden": [
+       "zero_shot",
+       "chain_of_thought"
+      ],
+      "expectedImprovement": 0.9337499999999999,
+      "assignmentConfidence": 0.88,
+      "claimAnalysis": {
+       "claim": "Acceptance Criteria: One feature only: the output of index_status gains a languages object, the number of symbol nodes indexed per language. The path_prefix filter on search_codebase and the include_source option on get_symbol are alternatives the intent considered and rejected; they are not part of this change.",
+       "characteristics": [
+        "exploratory_reasoning",
+        "multiple_approaches",
+        "branch_exploration",
+        "codebase_integration",
+        "tool_use",
+        "code_generation",
+        "self_correction",
+        "external_knowledge"
+       ],
+       "complexityScore": 1,
+       "complexityTier": "complex",
+       "analysisNotes": [
+        "Codebase integration required"
+       ]
+      },
+      "researchCitations": [
+       "arXiv:2501.12948",
+       "OpenAI technical report (non-peer-reviewed)",
+       "arXiv:2210.03629",
+       "arXiv:2308.09687",
+       "arXiv:2203.11171",
+       "Stanford/Anthropic 2024"
+      ]
+     },
+     "content": "## Acceptance Criteria\n\n- AC-001: Given a fixture repository with a known language mix that has been indexed, when the caller invokes `index_status`, then the output contains a field named `languages` whose value is an object in which every key is a string and every value is an integer (FR-001).\n- AC-002: Given an indexed fixture repository whose graph holds nodes in node tables that carry a language column and nodes in node tables that do not, when the caller invokes `index_status`, then the values in `languages` count only the nodes of the language-carrying node tables, and nodes of tables without a language column contribute to no value (FR-002).\n- AC-003: Given an indexed fixture repository with a known language mix, when the caller invokes `index_status` and sums all values in `languages`, then the sum equals the direct count of nodes across all language-carrying node tables in the graph (FR-003, NFR-003).\n- AC-004: Given an indexed fixture repository with a known language mix, when the caller invokes `index_status`, then each value in `languages` equals the direct count of nodes of the language-carrying node tables grouped by that language, so each symbol node is counted exactly once under exactly one key (FR-003, NFR-003).\n- AC-005: Given an indexed fixture repository that contains symbol nodes for some languages and none for others, when the caller invokes `index_status`, then `languages` has a key for each language with at least one symbol node, has no key for a language with no symbol node, and holds no value equal to zero (FR-004).\n- AC-006: Given an indexed fixture whose graph holds at least one symbol node with no recorded language, when the caller invokes `index_status`, then those nodes are counted under a single bucket key that is distinct from every language key, the bucket value equals the direct count of those nodes, and none of them is added to any language key (FR-005, NFR-003).\n- AC-007: Given an indexed fixture in which every symbol node has a recorded language, when the caller invokes `index_status`, then `languages` contains no bucket key for unrecorded languages (FR-004, FR-005).\n- AC-008: Given a repository that has not yet been indexed, when the caller invokes `index_status`, then the output contains the `languages` field and its value is the empty object `{}`, neither omitted nor null (FR-006).\n- AC-009: Given an indexed empty repository whose graph holds no symbol nodes, when the caller invokes `index_status`, then the output contains the `languages` field and its value is the empty object `{}`, neither omitted nor null (FR-006).\n- AC-010: Given an indexed fixture repository and a record of the node count per node table taken before the call, when the caller invokes `index_status` and the node count per node table is recorded again, then the two records are identical (FR-007, NFR-001).\n- AC-011: Given an indexed fixture repository, when the caller invokes `index_status`, then the `languages` counts are obtained through the same read-only graph cache path that produces the existing totals, and the call issues no write to the graph (FR-007).\n- AC-012: Given the same fixture index and the `index_status` output captured before the change, when the caller invokes `index_status` after the change and removes the `languages` key from the result, then the two outputs are equal field by field, with the same field names, types and values (FR-008, NFR-002).\n- AC-013: Given the same fixture index and the `index_status` output captured before the change, when the caller compares the set of top-level field names before and after the change, then the only name present after and absent before is `languages` (FR-008).\n- AC-014: Given the same fixture repository indexed before the change and again after it, when the caller compares the two graphs, then the set of node tables, the columns of each table and the node count per table are identical (FR-009).\n- AC-015: Given the tool definitions after the change, when the caller inspects the input parameters of `search_codebase` and of `get_symbol`, then `search_codebase` has no `path_prefix` parameter, `get_symbol` has no `include_source` parameter, and both parameter sets are the same as before the change (FR-010)."
+    },
+    {
+     "section_type": "testing",
+     "status": "passed",
+     "attempt": 1,
+     "violation_count": 0,
+     "last_violations": [],
+     "attempt_log": [
+      {
+       "attempt": 1,
+       "violations_fed": []
+      }
+     ],
+     "strategy_assignment": {
+      "required": [
+       "recursive_refinement",
+       "react"
+      ],
+      "optional": [
+       "graph_of_thoughts",
+       "self_consistency",
+       "verified_reasoning"
+      ],
+      "forbidden": [
+       "zero_shot",
+       "chain_of_thought"
+      ],
+      "expectedImprovement": 0.9337499999999999,
+      "assignmentConfidence": 0.88,
+      "claimAnalysis": {
+       "claim": "Testing Strategy: One feature only: the output of index_status gains a languages object, the number of symbol nodes indexed per language. The path_prefix filter on search_codebase and the include_source option on get_symbol are alternatives the intent considered and rejected; they are not part of this change.",
+       "characteristics": [
+        "exploratory_reasoning",
+        "multiple_approaches",
+        "branch_exploration",
+        "codebase_integration",
+        "tool_use",
+        "code_generation",
+        "self_correction",
+        "external_knowledge"
+       ],
+       "complexityScore": 1,
+       "complexityTier": "complex",
+       "analysisNotes": [
+        "Codebase integration required"
+       ]
+      },
+      "researchCitations": [
+       "arXiv:2501.12948",
+       "OpenAI technical report (non-peer-reviewed)",
+       "arXiv:2210.03629",
+       "arXiv:2308.09687",
+       "arXiv:2203.11171",
+       "Stanford/Anthropic 2024"
+      ]
+     },
+     "content": "## Testing Strategy\n\n### Scope\n\nThe tests cover one change: the `languages` object in the output of `index_status`. Every acceptance criterion from AC-001 to AC-015 has at least one test. Two behaviours are left open by the requirements and are handled as follows:\n\n- **Indexing in progress, or a partial or failed run:** no test asserts what the counts reflect in these cases (clarification:4:4). A test here would fix a behaviour the intent has not decided.\n- **Name of the bucket key:** tests do not hard-code `\"unknown\"`. They read the key from the single constant the implementation defines, so confirming the name changes one line and no test (clarification:1:1).\n\n### Test levels\n\n- **Unit:** the pure step that merges per-table counts grouped by language into one map of string to integer. It needs no graph and no index.\n- **Integration:** `index_status` run against a real graph built from a fixture. The expected values come from a direct count written in the test itself, not from the production code path.\n- **e2e:** `index_status` invoked through the tool interface as a consumer calls it, with assertions on the serialized output.\n\n### Fixtures\n\n| Fixture | Content | Used for |\n|---------|---------|----------|\n| FX-MIXED | A small repository with at least two languages and a hand-counted number of symbol nodes per language, recorded in a manifest beside the fixture. Its graph also holds nodes in tables without a language column. At least one language the indexer supports is absent. | AC-001 to AC-005, AC-007, AC-010 to AC-014 |\n| FX-UNRECORDED | The FX-MIXED graph plus at least one symbol node with no recorded language. | AC-006 |\n| FX-EMPTY | An indexed repository whose graph holds no symbol nodes. | AC-009 |\n| FX-NOT-INDEXED | A repository on which indexing has never run. | AC-008 |\n| FX-BASELINE | The `index_status` output, the list of node tables with their columns, and the node count per table. All are captured on FX-MIXED from the commit before the change and stored as files. | AC-012, AC-013, AC-014 |\n\nTwo points about the fixtures must be confirmed against the codebase before the tests are written:\n\n- **How FX-UNRECORDED is built.** The indexer may never produce a symbol node without a language. Because indexing does not change (FR-009), the test setup may have to write such a node directly into a test graph.\n- **What \"not recorded\" looks like in storage.** A null value, an empty string, or both may represent it. The fixture carries one node for each representation the graph schema allows.\n\n### Independent oracle\n\nA test that compared `languages` with the function that produces it would prove nothing. Each count test therefore uses two independent expected values:\n\n1. The hand-counted manifest of FX-MIXED.\n2. A direct count of the nodes of each language-carrying node table grouped by language, issued by the test.\n\nThe test lists the language-carrying tables from the graph schema at run time. A table added to the schema later is then counted by the oracle, and the test fails if the implementation misses it.\n\n### Read-only verification\n\nAC-011 is checked at the port boundary. `index_status` reads the graph through a graph-reader port. The test wraps the real read-only adapter in a recording adapter that logs every operation and fails on any write. It asserts that the `languages` counts and the existing totals arrive through the same port, and that the log holds no write. AC-010 checks the same property from the outside, by comparing the node count per table before and after the call.\n\n### Coverage table\n\n| Test name | Tests AC-XXX or FR-XXX | Type (unit/integration/e2e) | Status |\n|-----------|------------------------|-----------------------------|--------|\n| `languages_is_map_of_string_to_integer` | AC-001, FR-001 | e2e | Planned |\n| `merge_sums_same_language_across_tables` | FR-003 | unit | Planned |\n| `merge_omits_languages_with_zero_count` | FR-004 | unit | Planned |\n| `merge_puts_unrecorded_language_in_bucket` | FR-005 | unit | Planned |\n| `merge_of_no_rows_is_empty_map` | FR-006 | unit | Planned |\n| `counts_exclude_tables_without_language_column` | AC-002, FR-002 | integration | Planned |\n| `sum_of_values_equals_symbol_node_total` | AC-003, FR-003 | integration | Planned |\n| `each_value_equals_direct_count_for_language` | AC-004, FR-003 | integration | Planned |\n| `absent_language_has_no_key_and_no_value_is_zero` | AC-005, FR-004 | integration | Planned |\n| `unrecorded_language_nodes_counted_in_bucket_only` | AC-006, FR-005 | integration | Planned |\n| `no_bucket_key_when_every_language_is_recorded` | AC-007, FR-004, FR-005 | integration | Planned |\n| `not_indexed_repository_returns_empty_languages` | AC-008, FR-006 | e2e | Planned |\n| `empty_repository_returns_empty_languages` | AC-009, FR-006 | integration | Planned |\n| `call_leaves_node_count_per_table_unchanged` | AC-010, FR-007 | integration | Planned |\n| `counts_read_through_read_only_port_without_write` | AC-011, FR-007 | integration | Planned |\n| `existing_fields_equal_baseline_without_languages` | AC-012, FR-008 | integration | Planned |\n| `languages_is_the_only_new_top_level_field` | AC-013, FR-008 | integration | Planned |\n| `graph_schema_and_node_counts_equal_baseline` | AC-014, FR-009 | integration | Planned |\n| `search_codebase_and_get_symbol_parameters_unchanged` | AC-015, FR-010 | e2e | Planned |\n\n### Test procedures\n\n- **`languages_is_map_of_string_to_integer`:** index FX-MIXED, invoke `index_status` through the tool interface, and parse the output. Assert that `languages` is an object, that every key is a string, and that every value is an integer.\n- **`merge_sums_same_language_across_tables`:** pass rows for the same language from two different tables. Assert one key whose value is the sum of the two.\n- **`merge_omits_languages_with_zero_count`:** pass a row with a count of zero. Assert that the key is absent.\n- **`merge_puts_unrecorded_language_in_bucket`:** pass rows with each representation of an unrecorded language. Assert that they add up under the bucket constant and under no other key.\n- **`merge_of_no_rows_is_empty_map`:** pass no rows. Assert an empty map, not a null value.\n- **`counts_exclude_tables_without_language_column`:** on FX-MIXED, assert that the sum of the values equals the node count of the language-carrying tables alone. Also assert that this differs from the node count of all tables, which proves the fixture can detect the error.\n- **`sum_of_values_equals_symbol_node_total`:** on FX-MIXED, assert that the sum of the values equals both the manifest total and the direct count.\n- **`each_value_equals_direct_count_for_language`:** on FX-MIXED, assert that the set of keys and each value equal the manifest and the direct count grouped by language.\n- **`absent_language_has_no_key_and_no_value_is_zero`:** on FX-MIXED, assert that the absent language has no key and that every value is at least one.\n- **`unrecorded_language_nodes_counted_in_bucket_only`:** on FX-UNRECORDED, assert that the bucket value equals the direct count of nodes with no recorded language. Also assert that every language value equals its value on FX-MIXED.\n- **`no_bucket_key_when_every_language_is_recorded`:** on FX-MIXED, assert that the bucket constant is not a key.\n- **`not_indexed_repository_returns_empty_languages`:** on FX-NOT-INDEXED, invoke `index_status` through the tool interface. Assert that the serialized output contains the `languages` key and that its value is `{}`.\n- **`empty_repository_returns_empty_languages`:** on FX-EMPTY, assert that `languages` is present, is not null, and has no keys.\n- **`call_leaves_node_count_per_table_unchanged`:** on FX-MIXED, record the node count per table, invoke `index_status`, and record the counts again. Assert that the two records are equal.\n- **`counts_read_through_read_only_port_without_write`:** follow the procedure in \"Read-only verification\" above.\n- **`existing_fields_equal_baseline_without_languages`:** on FX-MIXED, remove the `languages` key from the output. Assert that the result equals the stored FX-BASELINE output field by field, in name, type and value.\n- **`languages_is_the_only_new_top_level_field`:** assert that the set of top-level field names minus the FX-BASELINE set is exactly `languages`, and that no baseline name is missing.\n- **`graph_schema_and_node_counts_equal_baseline`:** index FX-MIXED with the changed code. Assert that the node tables, the columns of each table, and the node count per table equal FX-BASELINE.\n- **`search_codebase_and_get_symbol_parameters_unchanged`:** read the tool definitions. Assert that `search_codebase` has no `path_prefix` parameter and that `get_symbol` has no `include_source` parameter. Assert that both parameter sets equal the sets stored before the change.\n\n### Exit criteria\n\n- All 19 tests pass on the change, and none is skipped or disabled.\n- The 15 integration and e2e tests each carry an acceptance criterion, and together they cover AC-001 to AC-015. The four unit tests carry FR-003 to FR-006.\n- Each count test fails when run against a deliberately wrong implementation. One such implementation counts every node table, and another drops nodes with no recorded language. This check is run once before merge to confirm the tests can detect the errors they target.\n- FX-BASELINE is captured from the commit before the change and is not regenerated from the changed code."
+    }
+   ],
+   "clarifications": [
+    {
+     "round": 1,
+     "question": "Which languages should appear as keys in the `languages` object of index_status?",
+     "options": [
+      "Only languages that have at least one indexed symbol node (no zero-count entries; empty object when the index is empty)",
+      "Every language the indexer supports, with 0 for those that have no indexed symbol nodes",
+      "Only languages with at least one indexed symbol node, plus a separate bucket (e.g. \"unknown\") for symbol nodes whose language is not recorded"
+     ],
+     "rationale": "The key set and zero-count behaviour define the output contract of the new field and its testable acceptance criteria, and it is a product choice that cannot be derived from the feature statement.",
+     "answer": "Only languages with at least one indexed symbol node, plus a separate bucket (e.g. \"unknown\") for symbol nodes whose language is not recorded",
+     "asked_at": "2026-12-18T08:00:47.661Z",
+     "answered_at": "2026-12-18T08:00:55.981Z"
+    },
+    {
+     "round": 2,
+     "question": "Which nodes count as a \"symbol node\" for the per-language totals in the `languages` object?",
+     "options": [
+      "Every node in the index that is not a file or directory node (functions, methods, classes, types, variables, imports, etc.), so the per-language counts sum to the total symbol count index_status already reports",
+      "Only definition nodes (functions, methods, classes, interfaces, types); references, imports and variables are excluded",
+      "Every node in the index including file-level nodes, so each indexed file contributes at least one to its language's count"
+     ],
+     "rationale": "The key set is settled, but the meaning of each count is still ambiguous and determines both the numbers users see and whether the totals must reconcile with existing index_status fields.",
+     "answer": "A symbol node is a node of any node table that carries a language column: functions, methods, classes, structs, traits, interfaces and the other node tables that carry a language column. The sum of the values equals the number of those symbol nodes in the graph.",
+     "asked_at": "2026-12-18T08:01:00.117Z",
+     "answered_at": "2026-12-18T08:01:08.830Z"
+    },
+    {
+     "round": 3,
+     "question": "What should the `languages` field of index_status contain when the index holds no symbol nodes at all (not yet indexed, or an empty repository)?",
+     "options": [
+      "An empty object `{}`: the field is always present",
+      "The field is omitted from the output entirely",
+      "`null`: the field is present but explicitly has no value"
+     ],
+     "rationale": "Rounds 1 and 2 fixed which keys appear and what is counted, but the zero-symbol case is still undefined and it decides whether the field is a guaranteed part of the output contract that clients can rely on.",
+     "answer": "An empty object `{}`: the field is always present",
+     "asked_at": "2026-12-18T08:01:12.262Z",
+     "answered_at": "2026-12-18T08:01:19.426Z"
+    },
+    {
+     "round": 4,
+     "question": "When index_status is called while indexing is still in progress (or after a partial/failed run), what should the `languages` counts reflect?",
+     "options": [
+      "The live counts of symbol nodes currently in the graph at the time of the call, even if indexing is incomplete",
+      "The counts as of the last fully completed indexing run; in-progress work is not reflected until it finishes",
+      "The live counts, accompanied by the existing status/progress fields so the caller can tell they are partial; no extra field is added to `languages`"
+     ],
+     "rationale": "Keys, the counted set and the empty case are settled, but whether the counts are live or a snapshot of the last completed run is still undefined and determines both the query implementation and the acceptance tests.",
+     "answer": "The intent does not decide this case. The counts are read as index_status reads its existing totals today: read-only, through the graph cache, from the symbol nodes in the graph. No other field is added and indexing does not change.",
+     "asked_at": "2026-12-18T08:01:23.779Z",
+     "answered_at": "2026-12-18T08:01:33.067Z"
+    }
+   ],
+   "clarification_continue_pending": false,
+   "proceed_signal": true,
+   "started_at": "2026-12-18T08:00:29.346Z",
+   "updated_at": "2026-12-18T08:03:51.303Z",
+   "errors": [],
+   "error_kinds": [],
+   "errors_dropped": 0,
+   "written_files": [
+    "prd-output/run_mxsp/01-prd.md",
+    "prd-output/run_mxsp/05-testing.md",
+    "prd-output/run_mxsp/07-jira-tickets.md",
+    "prd-output/run_mxsp/00-run-notes.md"
+   ],
+   "last_file_written": null,
+   "cortex_recall_empty_count": 0,
+   "verification_plan": null,
+   "affected_symbols_path": null,
+   "prd_validation": null,
+   "prd_validated": true,
+   "strategy_executions": [],
+   "quality_scores": [],
+   "reliability_observations": [],
+   "global_recall_summary": null,
+   "global_recall_done": false,
+   "git_history_summary": null,
+   "git_history_done": false,
+   "pending_completion": {
+    "summary": "Self-check complete.\nSections: 4/4 passed, 0 failed.\nDeterministic violations: 5 (0 critical, 5 advisory)\nHard-output score: 1.00 / 1.00\nMulti-judge claims: 25\n  PASS:           21\n  SPEC-COMPLETE:  1\n  NEEDS-RUNTIME:  0\n  INCONCLUSIVE:   3\n  FAIL:           0",
+    "artifacts": [
+     "overview: passed",
+     "requirements: passed",
+     "acceptance_criteria: passed",
+     "testing: passed"
+    ],
+    "verification": {
+     "claims_evaluated": 25,
+     "distribution": {
+      "PASS": 21,
+      "SPEC-COMPLETE": 1,
+      "NEEDS-RUNTIME": 0,
+      "INCONCLUSIVE": 3,
+      "FAIL": 0
+     },
+     "distribution_suspicious": false,
+     "judge_verdicts": [
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "aristotle"
+       },
+       "claim_id": "FR-001",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "FR-001 is traced to user-request, and the overview names the user request as the source of the languages object. It defines the field name and gives an explicit map of string to integer as its type. AC-001 covers it, and the e2e test languages_is_map_of_string_to_integer checks that the field is an object with string keys and integer values. It has no dependencies, so it cannot create a dangling reference.",
+       "caveats": [
+        "The traceability to user-request rests on the overview's citation; the original request text is not quoted."
+       ],
+       "confidence": 0.85
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "aristotle"
+       },
+       "claim_id": "FR-002",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "FR-002 is traced to clarification:2:2, and the overview gives the same definition of a symbol node with the same citation. AC-002 tests it with a fixture that also holds nodes in tables without a language column. The test also checks that the two totals differ, which proves the fixture can catch an implementation that counts every table. The oracle reads the list of language-carrying tables from the schema at run time.",
+       "caveats": [
+        "The phrase 'other node tables that carry a language column' is open-ended; it is resolved only by reading the schema at run time."
+       ],
+       "confidence": 0.8
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "aristotle"
+       },
+       "claim_id": "FR-003",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "The sum rule is traced to clarification:2:2, matching the overview's success measure. It depends on FR-001 and FR-002, which are both defined. AC-003 and AC-004, NFR-003 and a unit test cover it, and the integration tests use two independent oracles (the hand-counted manifest and a direct count). Counting each node under exactly one key fits FR-005's bucket for unrecorded languages, so the requirements are consistent.",
+       "caveats": [],
+       "confidence": 0.85
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "aristotle"
+       },
+       "claim_id": "FR-004",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "The rule against zero-count keys is traced to clarification:1:1, as stated in the overview. AC-005 and AC-007 cover it, along with a unit test and an integration test. FX-MIXED deliberately leaves out one language the indexer supports, so the absence of that key can be checked.",
+       "caveats": [],
+       "confidence": 0.85
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "aristotle"
+       },
+       "claim_id": "FR-005",
+       "model": "claude-opus-5-5",
+       "verdict": "INCONCLUSIVE",
+       "rationale": "The bucket requirement is traced to clarification:1:1, and AC-006 and AC-007 cover it. However, the exact key string is an open item: 'unknown' is given only as an example. It is also undecided how 'not recorded' is stored (null, empty string or both), and whether FX-UNRECORDED can be built at all without changing indexing. Because the required behaviour depends on these unresolved points, the claim cannot be fully confirmed at design time.",
+       "caveats": [
+        "The bucket key name is still to be confirmed.",
+        "How an unrecorded language is stored is not yet known.",
+        "The fixture may need to write a node directly into a test graph."
+       ],
+       "confidence": 0.7
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "aristotle"
+       },
+       "claim_id": "FR-006",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "The always-present empty-object rule is traced to clarification:3:3. AC-008 covers the not-yet-indexed case and AC-009 covers the empty repository, each with its own fixture. The tests check that the field is not omitted and not null, including in the serialized e2e output. A unit test also covers merging no rows into an empty map.",
+       "caveats": [
+        "The current output of index_status for a repository that was never indexed is not described, so this case may need extra handling."
+       ],
+       "confidence": 0.8
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "aristotle"
+       },
+       "claim_id": "FR-007",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "The read-only rule is traced to clarification:4:4. It is verified from two sides. AC-010 and NFR-001 compare the node count per table before and after a call. AC-011 wraps the graph-reader port in a recording adapter that fails on any write. The open item on runs in progress is stated as separate from how the counts are read, so it does not weaken this requirement.",
+       "caveats": [
+        "The graph cache path is described only by reference to how the existing totals are read today."
+       ],
+       "confidence": 0.8
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "aristotle"
+       },
+       "claim_id": "FR-008",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "The rule that languages is the only new field is traced to clarification:4:4, matching the overview's statement that no other field is added. AC-012 and AC-013 test it against an FX-BASELINE captured from the commit before the change, and NFR-002 gives a field-by-field comparison as its measurement method.",
+       "caveats": [],
+       "confidence": 0.85
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "aristotle"
+       },
+       "claim_id": "FR-009",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "The rule that indexing does not change is traced to clarification:4:4. AC-014 compares the node tables, their columns and the node count per table against the baseline. The rule is consistent with the rest of the plan, although it may make the FX-UNRECORDED fixture harder to build; the testing section already notes that the setup may have to write such a node directly.",
+       "caveats": [
+        "The FR-009 depends-on link to FR-007 is weak in meaning, but it is not invalid."
+       ],
+       "confidence": 0.75
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "aristotle"
+       },
+       "claim_id": "FR-010",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "This out-of-scope requirement is traced to user-request, which matches the overview's statement that both options were considered and rejected. AC-015 checks that the input parameters of both tools are the same as before the change.",
+       "caveats": [
+        "A negative-scope requirement is covered only by a regression check on the tool parameters."
+       ],
+       "confidence": 0.85
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "borges"
+       },
+       "claim_id": "AC-001",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "The criterion is written as Given/When/Then. It names the field `languages` and requires string keys and integer values, which matches the map type FR-001 asks for. The e2e test languages_is_map_of_string_to_integer covers it, so it can be checked from the document.",
+       "caveats": [
+        "FX-MIXED provides the 'known language mix', but the fixture itself is not part of this document"
+       ],
+       "confidence": 0.85
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "borges"
+       },
+       "claim_id": "AC-002",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "The criterion requires a fixture with nodes in tables that have a language column and in tables that do not. The test also asserts that the sum differs from the count of all nodes, so it can catch an implementation that counts every table. It traces to FR-002.",
+       "caveats": [
+        "The test lists the language-carrying tables from the schema at run time"
+       ],
+       "confidence": 0.85
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "borges"
+       },
+       "claim_id": "AC-003",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "The sum is compared against two independent expected values: a direct count and a hand-counted manifest. It traces to FR-003 and NFR-003, and the result can be checked deterministically.",
+       "caveats": [],
+       "confidence": 0.85
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "borges"
+       },
+       "claim_id": "AC-004",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "Each value is compared with a direct count grouped by language, which together with AC-003 gives exact agreement per key. The phrase 'counted exactly once under exactly one key' follows from the per-key match plus the sum match rather than from a separate check.",
+       "caveats": [
+        "Counting exactly once is inferred from the matches, not asserted directly"
+       ],
+       "confidence": 0.75
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "borges"
+       },
+       "claim_id": "AC-005",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "FX-MIXED is required to leave out at least one language the indexer supports. That lets the test show the absent language has no key and that no value is zero, as FR-004 requires.",
+       "caveats": [
+        "The test must name the supported-but-absent language explicitly"
+       ],
+       "confidence": 0.85
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "borges"
+       },
+       "claim_id": "AC-006",
+       "model": "claude-opus-5-5",
+       "verdict": "INCONCLUSIVE",
+       "rationale": "The structure of the criterion is sound. But the name of the bucket key is an unresolved open item. The document also says two things still have to be confirmed against the codebase: how FX-UNRECORDED is built, since the indexer may never produce such a node, and how a missing language is stored (null, empty string or both). The criterion cannot be fully pinned down until those are settled.",
+       "caveats": [
+        "Bucket key name still to be confirmed",
+        "The fixture may need a node written directly into a test graph",
+        "How a missing language is stored is not yet known"
+       ],
+       "confidence": 0.7
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "borges"
+       },
+       "claim_id": "AC-007",
+       "model": "claude-opus-5-5",
+       "verdict": "INCONCLUSIVE",
+       "rationale": "The test asserts that the bucket constant is absent from `languages`. That constant's name depends on the open item about the bucket key. Also, if both null and empty-string representations exist, it must be confirmed that FX-MIXED really has no node with an unrecorded language.",
+       "caveats": [
+        "Depends on the open item about the bucket key name"
+       ],
+       "confidence": 0.6
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "borges"
+       },
+       "claim_id": "AC-008",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "The not-indexed case is specified as present, equal to `{}` and not null. FR-006 explicitly lists 'not yet indexed', and the e2e test checks the serialized output.",
+       "caveats": [
+        "How index_status behaves today on a repository that was never indexed (for example, an error) is not stated"
+       ],
+       "confidence": 0.8
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "borges"
+       },
+       "claim_id": "AC-009",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "The empty-repository case has its own fixture, FX-EMPTY, and its own test asserting the field is present, not null and has no keys. It traces to FR-006.",
+       "caveats": [],
+       "confidence": 0.85
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "borges"
+       },
+       "claim_id": "AC-010",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "The before/after comparison of node counts per table is concrete and matches the measurement method in NFR-001. Equal counts are a weak check for writes, since an update leaves counts unchanged, but AC-011 makes up for that.",
+       "caveats": [
+        "Node counts would not detect writes that update existing nodes"
+       ],
+       "confidence": 0.8
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "borges"
+       },
+       "claim_id": "AC-011",
+       "model": "claude-opus-5-5",
+       "verdict": "SPEC-COMPLETE",
+       "rationale": "The criterion depends on the code having a graph-reader port, and the document does not confirm that such a port exists. The verification method is clear: a recording adapter that fails on any write. Whether the 'same graph cache path' exists as described can only be confirmed against the implementation.",
+       "caveats": [
+        "Assumes a port and adapter structure that has not been verified"
+       ],
+       "confidence": 0.6
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "borges"
+       },
+       "claim_id": "AC-012",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "The criterion compares output against a baseline captured on the commit before the change, with the `languages` key removed, field by field in name, type and value. This matches NFR-002 and FR-008. Fields that change over time, such as timestamps, could make the comparison fail for reasons unrelated to the change.",
+       "caveats": [
+        "Fields that vary from run to run in the status output are not handled"
+       ],
+       "confidence": 0.75
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "borges"
+       },
+       "claim_id": "AC-013",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "Comparing the sets of top-level field names is a precise check. The test also asserts that no baseline name is missing. It traces to FR-008.",
+       "caveats": [],
+       "confidence": 0.85
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "borges"
+       },
+       "claim_id": "AC-014",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "The node tables, their columns and the node counts per table are compared against a baseline captured before the change, which tests FR-009 directly.",
+       "caveats": [
+        "Indexing must be deterministic for the node counts to match"
+       ],
+       "confidence": 0.8
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "borges"
+       },
+       "claim_id": "AC-015",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "The criterion checks that the parameters were not added and that both parameter sets equal the sets stored before the change. This verifies FR-010 directly.",
+       "caveats": [
+        "The stored pre-change parameter sets are not listed among the fixtures"
+       ],
+       "confidence": 0.8
+      }
+     ],
+     "total_subjective_claims": 25
+    },
+    "outcome": {
+     "status": "passed",
+     "reasons": []
+    }
+   },
+   "run_remembered": false,
+   "retry_policy": {
+    "maxAttempts": 3,
+    "arm": "with_prior_violations"
+   },
+   "post_specs": null,
+   "verify_budget": null,
+   "verification_policy": null,
+   "jira_result": {
+    "status": "passed",
+    "tickets": [
+     {
+      "id": "TICKET-001",
+      "story_points": 2,
+      "depends_on": [],
+      "acceptance_ids": [
+       "AC-001",
+       "AC-008"
+      ],
+      "title": "Add a typed languages map to the index_status output",
+      "description": "Extend the output type of index_status with a field named languages.\nThe type is an explicit map of string to integer (language name to number of symbol nodes), not a free-form JSON value.\nThe field is always serialised: it is never omitted and never null. Until the counts are wired in, its value is the empty object {}.\nA repository that has not yet been indexed returns languages as {}.",
+      "source": "FR-001, FR-006",
+      "phase": 1,
+      "epic": "Output contract"
+     },
+     {
+      "id": "TICKET-002",
+      "story_points": 5,
+      "depends_on": [
+       "TICKET-001"
+      ],
+      "acceptance_ids": [
+       "AC-002",
+       "AC-003",
+       "AC-004",
+       "AC-011"
+      ],
+      "title": "Count symbol nodes per language through the read-only graph cache",
+      "description": "Compute the per-language counts that fill languages.\nRead the counts the way index_status reads its existing totals today: read-only, through the graph cache, from the symbol nodes in the graph. The computation writes nothing to the graph.\nCount the nodes of every node table that carries a language column (functions, methods, classes, structs, traits, interfaces and the other language-carrying tables). Nodes of tables without a language column are not counted.\nGroup by language and merge the results across tables, so each symbol node is counted exactly once under exactly one key and the sum of the values equals the total number of symbol nodes.\nDo not add or modify any node table, column or indexing step.",
+      "source": "FR-002, FR-003, FR-007, NFR-003",
+      "phase": 2,
+      "epic": "Language counts"
+     },
+     {
+      "id": "TICKET-003",
+      "story_points": 3,
+      "depends_on": [
+       "TICKET-002"
+      ],
+      "acceptance_ids": [
+       "AC-005",
+       "AC-006",
+       "AC-007",
+       "AC-009"
+      ],
+      "title": "Omit languages with no symbol node and bucket nodes with no recorded language",
+      "description": "Apply the key rules to the languages map.\nA key exists only when at least one symbol node is indexed for that language, so no value in the object is zero.\nSymbol nodes whose language is not recorded are counted under one separate bucket key, distinct from every language key. They are not dropped and not attributed to any language. The bucket appears only when it counts at least one node.\nWhen the graph holds no symbol nodes (an indexed empty repository), languages is the empty object {}.\nOpen item to confirm before merge: the exact string of the bucket key. The requirements give \"unknown\" as an example, not as a decided name.",
+      "source": "FR-004, FR-005, FR-006",
+      "phase": 2,
+      "epic": "Language counts"
+     },
+     {
+      "id": "TICKET-004",
+      "story_points": 5,
+      "depends_on": [
+       "TICKET-003"
+      ],
+      "acceptance_ids": [
+       "AC-003",
+       "AC-004",
+       "AC-006"
+      ],
+      "title": "Build a fixture repository with a known language mix and verify the counts against the graph",
+      "description": "Add a fixture repository with a known language mix: several languages with symbol nodes, at least one language with none, nodes in tables without a language column, and at least one symbol node with no recorded language.\nAdd tests that compare each value in languages with a direct count of the nodes of the language-carrying node tables grouped by language, and the sum of the values with the total.\nEvery value must match exactly, and the sum must match the total.",
+      "source": "NFR-003",
+      "phase": 3,
+      "epic": "Verification"
+     },
+     {
+      "id": "TICKET-005",
+      "story_points": 3,
+      "depends_on": [
+       "TICKET-002"
+      ],
+      "acceptance_ids": [
+       "AC-010",
+       "AC-014"
+      ],
+      "title": "Verify that index_status leaves the graph and the indexing unchanged",
+      "description": "Add tests on the fixture repository.\nRecord the node count per node table before and after a call to index_status; the two records must be identical.\nCompare the graph of the fixture indexed before the change with the graph indexed after it: the set of node tables, the columns of each table and the node count per table must be identical.",
+      "source": "FR-007, FR-009, NFR-001",
+      "phase": 3,
+      "epic": "Verification"
+     },
+     {
+      "id": "TICKET-006",
+      "story_points": 2,
+      "depends_on": [
+       "TICKET-003"
+      ],
+      "acceptance_ids": [
+       "AC-012",
+       "AC-013"
+      ],
+      "title": "Verify backward compatibility of the index_status output",
+      "description": "Capture the index_status output on the fixture index before the change and compare it with the output after the change.\nOnce the languages key is removed, the two outputs must be equal field by field: same field names, types and values.\nThe only top-level field name present after and absent before must be languages.",
+      "source": "FR-008, NFR-002",
+      "phase": 3,
+      "epic": "Verification"
+     },
+     {
+      "id": "TICKET-007",
+      "story_points": 1,
+      "depends_on": [],
+      "acceptance_ids": [
+       "AC-015"
+      ],
+      "title": "Guard that search_codebase and get_symbol keep their input parameters",
+      "description": "Add a check on the tool definitions after the change.\nsearch_codebase has no path_prefix parameter, get_symbol has no include_source parameter, and both parameter sets are the same as before the change.\nBoth options were considered and rejected; they are outside this feature.",
+      "source": "FR-010",
+      "phase": 3,
+      "epic": "Verification"
+     }
+    ]
+   },
+   "semantic_review": {
+    "digest": "654ca182d160c8e165d25f883a1db8e6d992ca895c5442e52e94368f4233a736",
+    "axes": {
+     "scope_creep": {
+      "status": "clear",
+      "citations": []
+     },
+     "missing_edge_case": {
+      "status": "finding",
+      "citations": [
+       {
+        "source_id": "section-1",
+        "quote": "Indexing in progress, or a partial or failed run:** the intent does not decide what the counts reflect in these cases"
+       }
+      ]
+     }
+    }
+   }
+  },
+  "r2": {
+   "semantic_review_requested": true,
+   "planning_request": {
+    "step": "langs-rehearsal-2",
+    "drafter": {
+     "provider": "anthropic",
+     "model": "claude-fable-5-2"
+    },
+    "reviewer": {
+     "provider": "anthropic",
+     "model": "claude-opus-5-5"
+    },
+    "panel_reviewer": {
+     "provider": "anthropic",
+     "model": "claude-sonnet-5-5"
+    },
+    "verdict_cap": 60
+   },
+   "model_receipts": [
+    {
+     "provider": "anthropic",
+     "model": "claude-fable-5-2",
+     "session_id": "00000000-0000-0000-0000-000000000001",
+     "invocation_id": "preflight_subagent_probe",
+     "reply_sha256": "17dbc97396fc5a7d8a7a46ac7ed5547506399ee4020b19b7a9e2088983d48b4a"
+    },
+    {
+     "provider": "anthropic",
+     "model": "claude-fable-5-2",
+     "session_id": "00000000-0000-0000-0000-000000000002",
+     "invocation_id": "clarification_compose_inv_1",
+     "reply_sha256": "e8d9b5bbd94cded626bb57056aba24fbadaedbbae81a69e398264873ab192652"
+    },
+    {
+     "provider": "anthropic",
+     "model": "claude-fable-5-2",
+     "session_id": "00000000-0000-0000-0000-000000000003",
+     "invocation_id": "clarification_compose_inv_2",
+     "reply_sha256": "39b7dfe220cad29ef642856f14b9e1972d711076642665455b83bd35731fe6ca"
+    },
+    {
+     "provider": "anthropic",
+     "model": "claude-fable-5-2",
+     "session_id": "00000000-0000-0000-0000-000000000004",
+     "invocation_id": "clarification_compose_inv_3",
+     "reply_sha256": "2f1ec89512a4f4864f972e43aef38883e747167b28252e909791e9cf2952b338"
+    },
+    {
+     "provider": "anthropic",
+     "model": "claude-fable-5-2",
+     "session_id": "00000000-0000-0000-0000-000000000005",
+     "invocation_id": "clarification_compose_inv_4",
+     "reply_sha256": "d8431d310e16ed4819bdc7c43b6b970275d9311be2e903bc00e43ce0dcc10e05"
+    },
+    {
+     "provider": "anthropic",
+     "model": "claude-fable-5-2",
+     "session_id": "00000000-0000-0000-0000-000000000006",
+     "invocation_id": "section_generate_overview",
+     "reply_sha256": "c1af4e7df0a28f37544a9c1e9656b3a8a31b6d74c760b73c6b05f3e34a8f0b8f"
+    },
+    {
+     "provider": "anthropic",
+     "model": "claude-fable-5-2",
+     "session_id": "00000000-0000-0000-0000-000000000007",
+     "invocation_id": "section_generate_requirements",
+     "reply_sha256": "df73300e22db5d7e235d85898c0bed23c69feda96b3ba0c3ccd07de9f9275237"
+    },
+    {
+     "provider": "anthropic",
+     "model": "claude-fable-5-2",
+     "session_id": "00000000-0000-0000-0000-000000000008",
+     "invocation_id": "section_generate_acceptance_criteria",
+     "reply_sha256": "38927ae3f0411074e7dbbc6bc98c5d4f6a2d628c1a156d94c366991798388b31"
+    },
+    {
+     "provider": "anthropic",
+     "model": "claude-fable-5-2",
+     "session_id": "00000000-0000-0000-0000-000000000009",
+     "invocation_id": "section_generate_testing",
+     "reply_sha256": "f3d4d8f46583dae44b779a70bd93c9282beb4dfbe06f869da6793a9e681a87a4"
+    },
+    {
+     "provider": "anthropic",
+     "model": "claude-fable-5-2",
+     "session_id": "00000000-0000-0000-0000-00000000000a",
+     "invocation_id": "jira_generation_engineer",
+     "reply_sha256": "a295bd7f959828b7eed4e00394af3b6a15a004d3aa1dcfef801bf6da6ae4985a"
+    },
+    {
+     "provider": "anthropic",
+     "model": "claude-opus-5-5",
+     "session_id": "00000000-0000-0000-0000-00000000000b",
+     "invocation_id": "self_check_scope_coverage_0b539c8def7317070091f0314e5d5628b09122d744fe11ade1b687cbddc4de9e",
+     "reply_sha256": "3b894c4cf410c7aae14c4dbf41fe543e0df3fa45b6172835f7f30f09c602fcac"
+    },
+    {
+     "invocation_id": "self_check_judge_0000_3244c83971e129dc0ab6b21d2b6520c9c2b09d3861557d9e0a88e6a135155ac5",
+     "provider": "anthropic",
+     "model": "claude-opus-5-5",
+     "session_id": "00000000-0000-0000-0000-00000000000c",
+     "reply_sha256": "eab32ca9529363d8907ab0d3f7dd62c369eb21398f69cd94c188590a13daaffb"
+    },
+    {
+     "invocation_id": "self_check_judge_0001_3244c83971e129dc0ab6b21d2b6520c9c2b09d3861557d9e0a88e6a135155ac5",
+     "provider": "anthropic",
+     "model": "claude-opus-5-5",
+     "session_id": "00000000-0000-0000-0000-00000000000d",
+     "reply_sha256": "09bf765535373c4d403655325c92d78b7a4e42dee4a866fa620a2b27f35bd7e8"
+    }
+   ],
+   "unmatched_answers": {},
+   "run_id": "run_mxspcxri_vobp5i",
+   "current_step": "implementation_gate",
+   "prd_context": "feature",
+   "request_size": "tiny",
+   "feature_description": "One feature only: the output of index_status gains a languages object, the number of symbol nodes indexed per language. The path_prefix filter on search_codebase and the include_source option on get_symbol are alternatives the intent considered and rejected; they are not part of this change.",
+   "codebase_path": null,
+   "codebase_graph_path": null,
+   "codebase_output_dir": null,
+   "codebase_indexed": false,
+   "codebase_gitignore_written": false,
+   "codebase_grounding": null,
+   "prd_input_prepared": false,
+   "preflight_status": "ok",
+   "sections": [
+    {
+     "section_type": "overview",
+     "status": "passed",
+     "attempt": 1,
+     "violation_count": 0,
+     "last_violations": [],
+     "attempt_log": [
+      {
+       "attempt": 1,
+       "violations_fed": []
+      }
+     ],
+     "strategy_assignment": {
+      "required": [
+       "recursive_refinement",
+       "react"
+      ],
+      "optional": [
+       "graph_of_thoughts",
+       "self_consistency",
+       "verified_reasoning"
+      ],
+      "forbidden": [
+       "zero_shot",
+       "chain_of_thought"
+      ],
+      "expectedImprovement": 0.9337499999999999,
+      "assignmentConfidence": 0.88,
+      "claimAnalysis": {
+       "claim": "Overview: One feature only: the output of index_status gains a languages object, the number of symbol nodes indexed per language. The path_prefix filter on search_codebase and the include_source option on get_symbol are alternatives the intent considered and rejected; they are not part of this change.",
+       "characteristics": [
+        "exploratory_reasoning",
+        "multiple_approaches",
+        "branch_exploration",
+        "codebase_integration",
+        "tool_use",
+        "code_generation",
+        "self_correction",
+        "external_knowledge"
+       ],
+       "complexityScore": 1,
+       "complexityTier": "complex",
+       "analysisNotes": [
+        "Codebase integration required"
+       ]
+      },
+      "researchCitations": [
+       "arXiv:2501.12948",
+       "OpenAI technical report (non-peer-reviewed)",
+       "arXiv:2210.03629",
+       "arXiv:2308.09687",
+       "arXiv:2203.11171",
+       "Stanford/Anthropic 2024"
+      ]
+     },
+     "content": "## Overview\n\nToday `index_status` reports totals for the indexed graph but gives no breakdown by language. An operator or an agent that calls the tool cannot tell whether a given language of the codebase was indexed at all, or whether its share of the graph is plausible, without querying the graph directly. This feature adds one field to the successful output of `index_status`: a `languages` object that maps each language to the number of symbol nodes indexed for it (source: user-request). A symbol node is a node of any node table that carries a language column, such as functions, methods, classes, structs, traits and interfaces (clarification:2:2). Keys are the values stored in the language column, verbatim, with a single `unknown` key for nodes whose language column is null or empty (clarification:1:1, clarification:4:4). Only languages with at least one symbol node appear. The scope is this one field: the `path_prefix` filter on `search_codebase` and the `include_source` option on `get_symbol` were considered and rejected, and are not part of this change (source: user-request).\n\nThe audience is the callers of `index_status`: developers and operators who check that an index build covered the languages they expect, and agents that read the status before they rely on search results for a given language. The feature succeeds when three things hold for every successful output:\n\n- **Complete count:** the values of `languages` sum to the number of symbol nodes in the graph (clarification:2:2).\n- **Always present:** the `languages` key is present, and is an empty object `{}` when the graph holds no symbol node (clarification:3:3).\n- **No false zero:** when no graph can be read, `index_status` returns its existing error, as it does for the existing totals, rather than reporting a count of zero (clarification:3:3)."
+    },
+    {
+     "section_type": "requirements",
+     "status": "passed",
+     "attempt": 1,
+     "violation_count": 0,
+     "last_violations": [],
+     "attempt_log": [
+      {
+       "attempt": 1,
+       "violations_fed": []
+      }
+     ],
+     "strategy_assignment": {
+      "required": [
+       "recursive_refinement",
+       "react"
+      ],
+      "optional": [
+       "graph_of_thoughts",
+       "self_consistency",
+       "verified_reasoning"
+      ],
+      "forbidden": [
+       "zero_shot",
+       "chain_of_thought"
+      ],
+      "expectedImprovement": 0.9337499999999999,
+      "assignmentConfidence": 0.88,
+      "claimAnalysis": {
+       "claim": "Requirements: One feature only: the output of index_status gains a languages object, the number of symbol nodes indexed per language. The path_prefix filter on search_codebase and the include_source option on get_symbol are alternatives the intent considered and rejected; they are not part of this change.",
+       "characteristics": [
+        "exploratory_reasoning",
+        "multiple_approaches",
+        "branch_exploration",
+        "codebase_integration",
+        "tool_use",
+        "code_generation",
+        "self_correction",
+        "external_knowledge",
+        "visual_reasoning",
+        "multimodal",
+        "diagram_analysis"
+       ],
+       "complexityScore": 1,
+       "complexityTier": "complex",
+       "analysisNotes": [
+        "Codebase integration required",
+        "Visual content processing needed"
+       ]
+      },
+      "researchCitations": [
+       "arXiv:2501.12948",
+       "OpenAI technical report (non-peer-reviewed)",
+       "arXiv:2210.03629",
+       "arXiv:2308.09687",
+       "arXiv:2203.11171",
+       "Stanford/Anthropic 2024"
+      ]
+     },
+     "content": "## Requirements\n\nEvery requirement below applies to the output of `index_status` only. The `languages` object is typed explicitly as a map from string (language key) to non-negative integer (symbol node count); it is not a free-form JSON value.\n\n| ID | Requirement | Priority | Depends On | Source |\n|---|---|---|---|---|\n| FR-001 | Every successful output of `index_status` contains a top-level field `languages`, which is a JSON object. | Must | — | user-request |\n| FR-002 | `languages` is a map from string to non-negative integer. Each key names a language, and each value is the number of symbol nodes indexed for that language. No value is null, a string, a fraction or a nested object. | Must | FR-001 | user-request |\n| FR-003 | A symbol node is a node of any node table that carries a language column: functions, methods, classes, structs, traits, interfaces and every other node table with that column. Nodes of tables without a language column are not counted under any key. | Must | — | clarification:2:2 |\n| FR-004 | The key for a symbol node is the value stored in its language column, verbatim (for example `rust`, `typescript`). The tool does not change case, trim, rename or map to display names. | Must | FR-002, FR-003 | clarification:4:4 |\n| FR-005 | Symbol nodes whose language column is null or empty are counted under the single key `unknown`. | Must | FR-002, FR-003 | clarification:1:1, clarification:4:4 |\n| FR-006 | `languages` contains a key only when at least one symbol node counts toward it. No key has the value 0, and `unknown` is present only when at least one symbol node has a null or empty language column. | Must | FR-004, FR-005 | clarification:1:1 |\n| FR-007 | The sum of all values of `languages` equals the number of symbol nodes in the graph, as defined by FR-003. Every symbol node counts toward exactly one key. | Must | FR-003, FR-004, FR-005 | clarification:2:2 |\n| FR-008 | When `index_status` reads a graph that holds no symbol node, `languages` is the empty object `{}`. The key is not omitted and is not null. | Must | FR-001, FR-003 | clarification:3:3 |\n| FR-009 | When no graph can be read, `index_status` returns its existing error, as it does for the existing totals. It does not return a successful output with an empty or zeroed `languages`. | Must | FR-001 | clarification:3:3 |\n| FR-010 | When the graph can be read but a per-language count cannot, `index_status` returns an error. It never reports an unreadable count as zero, and never returns a `languages` object that leaves out the table whose count failed. | Must | FR-007, FR-009 | clarification:3:3 |\n| FR-011 | The change is additive: the existing fields of the `index_status` output, including the existing totals, keep their names, types and meaning. | Must | FR-001 | user-request |\n| FR-012 | The change adds no `path_prefix` filter to `search_codebase` and no `include_source` option to `get_symbol`. The inputs and outputs of both tools are unchanged. | Must | — | user-request |\n\n**Notes on the requirements**\n\n- **Stored value `unknown`:** if a symbol node stores the literal value `unknown` in its language column, FR-004 and FR-005 give it the same key as nodes with a null or empty column. The two counts are added under that one key, which keeps FR-007 true. This follows from the recorded answers and is not a separate decision.\n- **Whitespace-only values:** the recorded answers do not say whether a language column that contains only whitespace is \"empty\". Under the verbatim rule of FR-004, this section treats \"empty\" as the zero-length string, so a whitespace-only value would be its own key. This reading is not confirmed by a source and should be confirmed before implementation.\n- **Non-functional requirements:** no latency, throughput or storage requirement is stated, because no source gives a target or a measurement method for one."
+    },
+    {
+     "section_type": "acceptance_criteria",
+     "status": "passed",
+     "attempt": 1,
+     "violation_count": 0,
+     "last_violations": [],
+     "attempt_log": [
+      {
+       "attempt": 1,
+       "violations_fed": []
+      }
+     ],
+     "strategy_assignment": {
+      "required": [
+       "recursive_refinement",
+       "react"
+      ],
+      "optional": [
+       "graph_of_thoughts",
+       "self_consistency",
+       "verified_reasoning"
+      ],
+      "forbidden": [
+       "zero_shot",
+       "chain_of_thought"
+      ],
+      "expectedImprovement": 0.9337499999999999,
+      "assignmentConfidence": 0.88,
+      "claimAnalysis": {
+       "claim": "Acceptance Criteria: One feature only: the output of index_status gains a languages object, the number of symbol nodes indexed per language. The path_prefix filter on search_codebase and the include_source option on get_symbol are alternatives the intent considered and rejected; they are not part of this change.",
+       "characteristics": [
+        "exploratory_reasoning",
+        "multiple_approaches",
+        "branch_exploration",
+        "codebase_integration",
+        "tool_use",
+        "code_generation",
+        "self_correction",
+        "external_knowledge"
+       ],
+       "complexityScore": 1,
+       "complexityTier": "complex",
+       "analysisNotes": [
+        "Codebase integration required"
+       ]
+      },
+      "researchCitations": [
+       "arXiv:2501.12948",
+       "OpenAI technical report (non-peer-reviewed)",
+       "arXiv:2210.03629",
+       "arXiv:2308.09687",
+       "arXiv:2203.11171",
+       "Stanford/Anthropic 2024"
+      ]
+     },
+     "content": "## Acceptance Criteria\n\n- AC-001: Given a readable graph that holds at least one symbol node, when a caller invokes `index_status`, then the successful output contains a top-level field `languages` whose value is a JSON object (FR-001).\n- AC-002: Given a readable graph that holds symbol nodes in several languages, when a caller invokes `index_status`, then every key of `languages` is a string and every value is a non-negative integer, with no value that is null, a string, a fraction or a nested object (FR-002).\n- AC-003: Given a readable graph that holds nodes in tables with a language column and nodes in tables without one, when a caller invokes `index_status`, then the values of `languages` count only the nodes of the tables that carry a language column, and adding a node to a table without a language column changes no value of `languages` (FR-003).\n- AC-004: Given a readable graph in which functions, methods, classes, structs, traits and interfaces each hold at least one node with the language value `rust`, when a caller invokes `index_status`, then the value of `languages.rust` equals the number of those nodes across all of those tables together (FR-003, FR-004).\n- AC-005: Given a readable graph whose symbol nodes store the language values `rust` and `typescript`, when a caller invokes `index_status`, then `languages` contains exactly the keys `rust` and `typescript`, each spelled as it is stored (FR-004).\n- AC-006: Given a readable graph in which some symbol nodes store the language value `Rust` and others store `rust`, when a caller invokes `index_status`, then `languages` contains two separate keys `Rust` and `rust`, each with the count of the nodes that store that exact value (FR-004).\n- AC-007: Given a readable graph with 2 symbol nodes whose language column is null and 3 symbol nodes whose language column is the zero-length string, when a caller invokes `index_status`, then `languages.unknown` equals 5 and no other key counts those nodes (FR-005).\n- AC-008: Given a readable graph with 1 symbol node that stores the literal language value `unknown` and 2 symbol nodes whose language column is null, when a caller invokes `index_status`, then `languages.unknown` equals 3 and `languages` contains a single `unknown` key (FR-004, FR-005, FR-007).\n- AC-009: Given a readable graph in which every symbol node stores a non-empty language value, when a caller invokes `index_status`, then `languages` contains no `unknown` key (FR-006).\n- AC-010: Given a readable graph that holds symbol nodes for `rust` only, when a caller invokes `index_status`, then `languages` contains the key `rust` only, and no key of `languages` has the value 0 (FR-006).\n- AC-011: Given a readable graph that holds N symbol nodes across several node tables and several languages, some with a null or empty language column, when a caller invokes `index_status`, then the sum of all values of `languages` equals N (FR-007).\n- AC-012: Given a readable graph and the `languages` object it produces, when one symbol node with the language value `rust` is added and a caller invokes `index_status` again, then `languages.rust` is greater by exactly 1 and every other value is unchanged (FR-004, FR-007).\n- AC-013: Given a readable graph that holds no symbol node, when a caller invokes `index_status`, then the output is successful and `languages` is the empty object `{}`, neither omitted nor null (FR-001, FR-008).\n- AC-014: Given a state in which no graph can be read, when a caller invokes `index_status`, then the tool returns the same error it returned before this change, and returns no successful output with an empty or zeroed `languages` (FR-009).\n- AC-015: Given a readable graph in which the per-language count of one node table fails, when a caller invokes `index_status`, then the tool returns an error, and returns no successful output in which `languages` reports that count as zero or leaves that table out (FR-010).\n- AC-016: Given the same readable graph before and after this change, when a caller invokes `index_status` on each, then every field of the earlier output is present in the later output with the same name, type and value, and `languages` is the only added field (FR-011).\n- AC-017: Given the tool definitions of `search_codebase` and `get_symbol` before and after this change, when a caller compares their input and output schemas, then the schemas are identical, `search_codebase` accepts no `path_prefix` parameter, and `get_symbol` accepts no `include_source` parameter (FR-012)."
+    },
+    {
+     "section_type": "testing",
+     "status": "passed",
+     "attempt": 1,
+     "violation_count": 0,
+     "last_violations": [],
+     "attempt_log": [
+      {
+       "attempt": 1,
+       "violations_fed": []
+      }
+     ],
+     "strategy_assignment": {
+      "required": [
+       "recursive_refinement",
+       "react"
+      ],
+      "optional": [
+       "graph_of_thoughts",
+       "self_consistency",
+       "verified_reasoning"
+      ],
+      "forbidden": [
+       "zero_shot",
+       "chain_of_thought"
+      ],
+      "expectedImprovement": 0.9337499999999999,
+      "assignmentConfidence": 0.88,
+      "claimAnalysis": {
+       "claim": "Testing Strategy: One feature only: the output of index_status gains a languages object, the number of symbol nodes indexed per language. The path_prefix filter on search_codebase and the include_source option on get_symbol are alternatives the intent considered and rejected; they are not part of this change.",
+       "characteristics": [
+        "exploratory_reasoning",
+        "multiple_approaches",
+        "branch_exploration",
+        "codebase_integration",
+        "tool_use",
+        "code_generation",
+        "self_correction",
+        "external_knowledge"
+       ],
+       "complexityScore": 1,
+       "complexityTier": "complex",
+       "analysisNotes": [
+        "Codebase integration required"
+       ]
+      },
+      "researchCitations": [
+       "arXiv:2501.12948",
+       "OpenAI technical report (non-peer-reviewed)",
+       "arXiv:2210.03629",
+       "arXiv:2308.09687",
+       "arXiv:2203.11171",
+       "Stanford/Anthropic 2024"
+      ]
+     },
+     "content": "## Testing Strategy\n\nThis strategy covers one change: the `languages` object in the successful output of `index_status` (source: user-request). Every acceptance criterion from AC-001 to AC-017 has exactly one named test that owns it. No test has been written yet, so every row has the status \"Planned\"; no pass result is claimed.\n\n### Test levels\n\n- **Unit:** the per-language aggregation is tested against an in-memory adapter of the graph port. This level owns the key rules (FR-004, FR-005, FR-006) and the failure rule (FR-010), because the fake can hold any language value and can make one table fail on demand.\n- **Integration:** the aggregation runs against the real graph store, loaded with a fixture graph. This level owns the rules that depend on the real schema: which tables carry a language column (FR-003) and the sum across tables (FR-007).\n- **End-to-end:** `index_status` is invoked through its tool interface, and the serialized output is checked. This level owns field presence (FR-001, FR-008), the existing error (FR-009) and the unchanged existing fields (FR-011).\n\n### Fixtures and oracles\n\n- **Fixture graph:** a small graph whose expected counts are written by hand in the fixture definition. It holds nodes in several tables with a language column, nodes in at least one table without one, and language values `rust`, `typescript`, `Rust`, the literal `unknown`, null and the zero-length string.\n- **Independent total:** the expected total N for AC-011 comes from the fixture definition, never from the code under test.\n- **Empty graph:** a readable graph with no symbol node, for AC-013.\n- **Unreadable state:** a state in which no graph can be read, for AC-014. The expected error is recorded from `index_status` before the change is applied.\n- **Baseline output:** the `index_status` output for the fixture graph, recorded before the change, for AC-016.\n- **Baseline schemas:** the input and output schemas of `search_codebase` and `get_symbol`, recorded before the change, for AC-017.\n\n### Coverage table\n\n| Test name | Tests AC-XXX or FR-XXX | Type (unit/integration/e2e) | Status |\n|---|---|---|---|\n| `languages_field_is_a_top_level_object` | AC-001 (FR-001) | e2e | Planned |\n| `languages_values_are_non_negative_integers` | AC-002 (FR-002) | integration | Planned |\n| `tables_without_language_column_are_not_counted` | AC-003 (FR-003) | integration | Planned |\n| `one_language_sums_across_all_symbol_tables` | AC-004 (FR-003, FR-004) | integration | Planned |\n| `keys_are_the_stored_values_verbatim` | AC-005 (FR-004) | unit | Planned |\n| `keys_that_differ_in_case_stay_separate` | AC-006 (FR-004) | unit | Planned |\n| `null_and_empty_language_count_as_unknown` | AC-007 (FR-005) | unit | Planned |\n| `literal_unknown_merges_with_null_and_empty` | AC-008 (FR-004, FR-005, FR-007) | unit | Planned |\n| `no_unknown_key_when_every_language_is_recorded` | AC-009 (FR-006) | unit | Planned |\n| `no_key_has_the_value_zero` | AC-010 (FR-006) | unit | Planned |\n| `values_sum_to_the_symbol_node_total` | AC-011 (FR-007) | integration | Planned |\n| `adding_one_node_increments_exactly_one_key` | AC-012 (FR-004, FR-007) | integration | Planned |\n| `graph_without_symbol_nodes_gives_empty_object` | AC-013 (FR-001, FR-008) | e2e | Planned |\n| `unreadable_graph_returns_the_existing_error` | AC-014 (FR-009) | e2e | Planned |\n| `failed_table_count_returns_an_error` | AC-015 (FR-010) | unit | Planned |\n| `existing_fields_are_unchanged` | AC-016 (FR-011) | e2e | Planned |\n| `search_codebase_and_get_symbol_schemas_are_unchanged` | AC-017 (FR-012) | integration | Planned |\n\n### How the harder criteria are checked\n\n- **AC-003:** the test reads `languages`, adds one node to a table without a language column, reads `languages` again and asserts that the two objects are equal.\n- **AC-012:** the test reads `languages`, adds one symbol node with the value `rust`, reads again and asserts that `rust` grew by exactly 1 and every other key and value is equal.\n- **AC-013:** the test checks the serialized output, so that an omitted key or a `null` fails the test. It asserts that the key exists and that its value is an object with zero keys.\n- **AC-014:** the test asserts that the result is an error equal to the recorded one, and that no successful output is returned.\n- **AC-015:** the in-memory adapter fails the count of one table. The test asserts that the result is an error, not a map that lacks that table or reports it as zero.\n- **AC-016:** the test removes `languages` from the new output and asserts that the remainder equals the baseline output in field names, types and values.\n- **AC-017:** the test compares the current schemas of both tools with the baseline schemas. It also asserts that `search_codebase` has no `path_prefix` parameter and `get_symbol` has no `include_source` parameter.\n\n### Example unit tests\n\nNo source records the implementation language, the test framework or the names of the existing types. The example below is written in Rust as an assumption, and its names (`SymbolGraphPort`, `count_languages`, the table names) are illustrative. `count_languages` is the function under test: it takes the port and returns the map from language key to count, or the error. The test double is an adapter of the port; the tests use no framework type.\n\n```rust\nuse std::collections::BTreeMap;\n\n#[derive(Debug, PartialEq)]\npub enum GraphError {\n    CountFailed { table: String },\n}\n\n/// Port: what the aggregation needs from the graph store.\npub trait SymbolGraphPort {\n    /// The node tables that carry a language column.\n    fn language_tables(&self) -> Result<Vec<String>, GraphError>;\n    /// Node counts of one table, grouped by the stored language value.\n    fn count_by_language(\n        &self,\n        table: &str,\n    ) -> Result<Vec<(Option<String>, u64)>, GraphError>;\n}\n\n/// In-memory adapter used by the unit tests.\nstruct InMemoryGraph {\n    tables: Vec<(String, Vec<Option<String>>)>,\n    failing_table: Option<String>,\n}\n\nfn graph(tables: Vec<(&str, Vec<Option<&str>>)>) -> InMemoryGraph {\n    InMemoryGraph {\n        tables: tables\n            .into_iter()\n            .map(|(name, rows)| {\n                let rows = rows.into_iter().map(|v| v.map(str::to_string)).collect();\n                (name.to_string(), rows)\n            })\n            .collect(),\n        failing_table: None,\n    }\n}\n\nimpl SymbolGraphPort for InMemoryGraph {\n    fn language_tables(&self) -> Result<Vec<String>, GraphError> {\n        Ok(self.tables.iter().map(|(name, _)| name.clone()).collect())\n    }\n\n    fn count_by_language(\n        &self,\n        table: &str,\n    ) -> Result<Vec<(Option<String>, u64)>, GraphError> {\n        if self.failing_table.as_deref() == Some(table) {\n            return Err(GraphError::CountFailed { table: table.to_string() });\n        }\n        let mut counts: BTreeMap<Option<String>, u64> = BTreeMap::new();\n        for (name, rows) in &self.tables {\n            if name == table {\n                for value in rows {\n                    *counts.entry(value.clone()).or_insert(0) += 1;\n                }\n            }\n        }\n        Ok(counts.into_iter().collect())\n    }\n}\n\n// AC-007: 2 null and 3 zero-length values count as `unknown`.\n#[test]\nfn null_and_empty_language_count_as_unknown() {\n    let g = graph(vec![\n        (\"Function\", vec![None, None, Some(\"\"), Some(\"rust\")]),\n        (\"Class\", vec![Some(\"\"), Some(\"\")]),\n    ]);\n\n    let languages = count_languages(&g).unwrap();\n\n    assert_eq!(languages.get(\"unknown\"), Some(&5));\n    assert_eq!(languages.get(\"rust\"), Some(&1));\n    assert_eq!(languages.len(), 2);\n}\n\n// AC-006: values that differ in case are separate keys.\n#[test]\nfn keys_that_differ_in_case_stay_separate() {\n    let g = graph(vec![\n        (\"Function\", vec![Some(\"Rust\"), Some(\"rust\"), Some(\"rust\")]),\n    ]);\n\n    let languages = count_languages(&g).unwrap();\n\n    assert_eq!(languages.get(\"Rust\"), Some(&1));\n    assert_eq!(languages.get(\"rust\"), Some(&2));\n    assert_eq!(languages.len(), 2);\n}\n\n// AC-015: a failed count is an error, never a zero or a missing table.\n#[test]\nfn failed_table_count_returns_an_error() {\n    let mut g = graph(vec![\n        (\"Function\", vec![Some(\"rust\")]),\n        (\"Class\", vec![Some(\"rust\")]),\n    ]);\n    g.failing_table = Some(\"Class\".to_string());\n\n    let result = count_languages(&g);\n\n    assert_eq!(\n        result,\n        Err(GraphError::CountFailed { table: \"Class\".to_string() })\n    );\n}\n```\n\n### Limits of this strategy\n\n- **Whitespace-only values:** the Requirements section records that the reading of a whitespace-only language column is not confirmed by a source. No test asserts a result for that case until it is confirmed.\n- **Non-functional tests:** there is no latency, throughput or storage test, because no source gives a target or a measurement method for one.\n- **Baselines:** the tests for AC-014, AC-016 and AC-017 depend on values recorded before the change. If those values are recorded after the change, the three tests prove nothing.\n\n### Exit condition\n\nThe feature is ready for review when all 17 tests in the coverage table exist with complete bodies and pass, and the test suite that existed before the change still passes."
+    }
+   ],
+   "clarifications": [
+    {
+     "round": 1,
+     "question": "Which languages should appear as keys in the new languages object of index_status?",
+     "options": [
+      "Only languages that have at least one indexed symbol node (languages with zero symbols are omitted; an empty index yields an empty object)",
+      "Every language the indexer supports, with 0 for languages that have no indexed symbol nodes",
+      "Only languages with at least one indexed symbol node, plus an explicit bucket (e.g. \"unknown\") for symbol nodes whose language is not recorded"
+     ],
+     "rationale": "The key set and zero-count behavior define the output contract that clients and tests will depend on, and it is the one thing the feature statement leaves open that cannot be inferred from the code.",
+     "answer": "Only languages with at least one indexed symbol node, plus an explicit bucket (e.g. \"unknown\") for symbol nodes whose language is not recorded",
+     "asked_at": "2026-12-18T08:04:46.054Z",
+     "answered_at": "2026-12-18T08:04:51.366Z"
+    },
+    {
+     "round": 2,
+     "question": "Which nodes count as a \"symbol node\" for the per-language numbers in the languages object?",
+     "options": [
+      "Every node in the index except file/module container nodes, so the per-language counts sum to the existing total symbol count reported by index_status",
+      "Only named code definitions (functions, methods, classes, types, interfaces); variables, imports and other minor nodes are excluded, so the sum may be lower than the existing total",
+      "Every node in the index, including file/module nodes, so the per-language counts sum to the total node count"
+     ],
+     "rationale": "The counting unit determines every number in the new object and whether the counts must reconcile with totals index_status already reports, and neither the feature statement nor the round 1 answer defines it.",
+     "answer": "A symbol node is a node of any node table that carries a language column: functions, methods, classes, structs, traits, interfaces and the other node tables that carry a language column. The sum of the values equals the number of those symbol nodes in the graph.",
+     "asked_at": "2026-12-18T08:04:55.133Z",
+     "answered_at": "2026-12-18T08:05:00.731Z"
+    },
+    {
+     "round": 3,
+     "question": "What should the languages object of index_status contain when no symbol node can be counted, either because the index is empty or because no index has been built yet?",
+     "options": [
+      "An empty object {} in both cases: the languages key is always present",
+      "An empty object {} when the index is empty, and the languages key is omitted when no index has been built",
+      "The languages key is omitted in both cases: it appears only when at least one symbol node is counted"
+     ],
+     "rationale": "The keys and the counting rule are settled, so the largest remaining uncertainty is the shape of the output in the empty and not-yet-indexed states, which decides whether clients can rely on the key always being present.",
+     "answer": "When index_status reads a graph that holds no symbol node, languages is an empty object {}: the key is always present in a successful output. When no graph can be read, index_status returns its existing error, as for the existing totals: a count that cannot be read is an error of the tool, never a zero.",
+     "asked_at": "2026-12-18T08:05:05.503Z",
+     "answered_at": "2026-12-18T08:05:19.434Z"
+    },
+    {
+     "round": 4,
+     "question": "What exact strings are the keys of the languages object: how is each language named, and what is the key for symbol nodes whose language is not recorded?",
+     "options": [
+      "The value stored in the node's language column, verbatim (e.g. \"rust\", \"typescript\"), with the key \"unknown\" for nodes whose language column is null or empty",
+      "A normalised lowercase canonical name per language (e.g. \"rust\", \"typescript\"), merging stored values that differ only by case or alias, with the key \"unknown\" for nodes whose language is not recorded",
+      "The value stored in the node's language column, verbatim, with nodes whose language is null or empty counted under an empty-string key \"\""
+     ],
+     "rationale": "The set of keys, the counted nodes and the empty case are settled, but the exact key strings, including the name of the not-recorded bucket and whether stored values are normalised, are still open and determine the output contract that callers and tests will depend on.",
+     "answer": "The value stored in the node's language column, verbatim (e.g. \"rust\", \"typescript\"), with the key \"unknown\" for nodes whose language column is null or empty",
+     "asked_at": "2026-12-18T08:05:25.398Z",
+     "answered_at": "2026-12-18T08:05:31.947Z"
+    }
+   ],
+   "clarification_continue_pending": false,
+   "proceed_signal": true,
+   "started_at": "2026-12-18T08:04:34.158Z",
+   "updated_at": "2026-12-18T08:08:04.316Z",
+   "errors": [],
+   "error_kinds": [],
+   "errors_dropped": 0,
+   "written_files": [
+    "prd-output/run_mxsp/01-prd.md",
+    "prd-output/run_mxsp/05-testing.md",
+    "prd-output/run_mxsp/07-jira-tickets.md",
+    "prd-output/run_mxsp/00-run-notes.md"
+   ],
+   "last_file_written": null,
+   "cortex_recall_empty_count": 0,
+   "verification_plan": null,
+   "affected_symbols_path": null,
+   "prd_validation": null,
+   "prd_validated": true,
+   "strategy_executions": [],
+   "quality_scores": [],
+   "reliability_observations": [],
+   "global_recall_summary": null,
+   "global_recall_done": false,
+   "git_history_summary": null,
+   "git_history_done": false,
+   "pending_completion": {
+    "summary": "Self-check complete.\nSections: 4/4 passed, 0 failed.\nDeterministic violations: 5 (0 critical, 5 advisory)\nHard-output score: 1.00 / 1.00\nMulti-judge claims: 29\n  PASS:           28\n  SPEC-COMPLETE:  0\n  NEEDS-RUNTIME:  0\n  INCONCLUSIVE:   1\n  FAIL:           0",
+    "artifacts": [
+     "overview: passed",
+     "requirements: passed",
+     "acceptance_criteria: passed",
+     "testing: passed"
+    ],
+    "verification": {
+     "claims_evaluated": 29,
+     "distribution": {
+      "PASS": 28,
+      "SPEC-COMPLETE": 0,
+      "NEEDS-RUNTIME": 0,
+      "INCONCLUSIVE": 1,
+      "FAIL": 0
+     },
+     "distribution_suspicious": false,
+     "judge_verdicts": [
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "aristotle"
+       },
+       "claim_id": "FR-001",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "FR-001 is traced to user-request, which matches the Overview's statement that the feature adds a languages object to the successful output. It has no dependencies. AC-001 and AC-013 test it, and the e2e test languages_field_is_a_top_level_object owns AC-001. The trace is complete.",
+       "caveats": [
+        "The user-request source is described in the Overview but not quoted"
+       ],
+       "confidence": 0.85
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "aristotle"
+       },
+       "claim_id": "FR-002",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "FR-002 is traced to user-request and depends on FR-001, which exists. It sets the type as a string-to-non-negative-integer map, which matches the typed-map statement in the section intro. AC-002 covers it through an integration test. The trace and coverage are consistent.",
+       "caveats": [
+        "The rule against null, string, fraction or nested values is an elaboration, not something the source states directly"
+       ],
+       "confidence": 0.8
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "aristotle"
+       },
+       "claim_id": "FR-003",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "FR-003 is traced to clarification:2:2. The Overview cites the same clarification for the symbol-node definition and names the same tables. It has no dependencies. AC-003 and AC-004 test both inclusion and exclusion through integration tests against the real schema.",
+       "caveats": [
+        "The clarification text itself is not in the excerpt"
+       ],
+       "confidence": 0.85
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "aristotle"
+       },
+       "claim_id": "FR-004",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "FR-004 is traced to clarification:4:4, which the Overview cites for verbatim keys. Its dependencies, FR-002 and FR-003, exist and come before it. AC-005 and AC-006 test verbatim spelling and case sensitivity, and AC-006 has an example unit test.",
+       "caveats": [
+        "Whitespace-only values are still open, and the notes say so"
+       ],
+       "confidence": 0.8
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "aristotle"
+       },
+       "claim_id": "FR-005",
+       "model": "claude-opus-5-5",
+       "verdict": "INCONCLUSIVE",
+       "rationale": "FR-005 is traced to clarification:1:1 and clarification:4:4, and AC-007 and AC-008 test it. However, the notes say the meaning of 'empty' for whitespace-only values is not confirmed by any source. The PRD itself says this reading should be confirmed before implementation. The exact scope of the unknown key therefore depends on an open question.",
+       "caveats": [
+        "Covered by AC-007 and AC-008, so the gap is only about whitespace-only values",
+        "The literal stored value unknown merges with null and empty, which follows from the recorded answers"
+       ],
+       "confidence": 0.65
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "aristotle"
+       },
+       "claim_id": "FR-006",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "FR-006 is traced to clarification:1:1, which supports the Overview's rule that only languages with at least one node appear. Its dependencies, FR-004 and FR-005, are valid. AC-009 and AC-010 test it with unit tests. The rule agrees with FR-008, because an empty graph gives an empty object.",
+       "caveats": [
+        "The rule on when unknown is present inherits FR-005's open whitespace question"
+       ],
+       "confidence": 0.8
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "aristotle"
+       },
+       "claim_id": "FR-007",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "FR-007 is traced to clarification:2:2, which matches the Overview's 'Complete count' success criterion. Its dependencies, FR-003, FR-004 and FR-005, are valid. AC-011 checks the sum against an independent total N from the fixture, and AC-012 checks that adding one node increments exactly one key. The notes explain that merging the literal unknown value keeps the sum invariant true.",
+       "caveats": [],
+       "confidence": 0.85
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "aristotle"
+       },
+       "claim_id": "FR-008",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "FR-008 is traced to clarification:3:3, which matches the Overview's 'Always present' criterion. Its dependencies, FR-001 and FR-003, are valid. AC-013 tests it with an e2e test on the serialized output, which can catch an omitted key or a null.",
+       "caveats": [],
+       "confidence": 0.85
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "aristotle"
+       },
+       "claim_id": "FR-009",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "FR-009 is traced to clarification:3:3, which matches the Overview's 'No false zero' criterion. It depends on FR-001. AC-014 checks it against an error baseline recorded before the change. The testing section notes that this baseline must be recorded before the change for the test to mean anything.",
+       "caveats": [
+        "Depends on recording the existing error before the change"
+       ],
+       "confidence": 0.8
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "aristotle"
+       },
+       "claim_id": "FR-010",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "FR-010 is traced to clarification:3:3. The partial-failure case is a reasonable extension of the 'No false zero' answer, but the Overview only mentions the case where no graph can be read. Its dependencies, FR-007 and FR-009, are valid. AC-015 tests it with a unit test that makes one table fail, and a concrete example test is given.",
+       "caveats": [
+        "The source explicitly covers only the unreadable-graph case, so the partial-failure rule is an inference"
+       ],
+       "confidence": 0.7
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "aristotle"
+       },
+       "claim_id": "FR-011",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "FR-011 is traced to user-request, which matches the Overview's 'one field' scope. It depends on FR-001. AC-016 compares the new output, with languages removed, against a baseline recorded before the change.",
+       "caveats": [
+        "Requires a baseline recorded before the change"
+       ],
+       "confidence": 0.8
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "aristotle"
+       },
+       "claim_id": "FR-012",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "FR-012 is traced to user-request, which matches the Overview's statement that path_prefix and include_source were considered and rejected. It has no dependencies. AC-017 compares the schemas of both tools against baseline schemas.",
+       "caveats": [
+        "It is a negative scope requirement, verified only by comparing schemas"
+       ],
+       "confidence": 0.8
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "borges"
+       },
+       "claim_id": "AC-001",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "The criterion has a Given/When/Then form with a clear precondition (a readable graph with at least one symbol node) and an observable outcome (a top-level `languages` field that is a JSON object). It traces to FR-001. The test `languages_field_is_a_top_level_object` owns it at e2e level.",
+       "caveats": [
+        "The empty-graph case is covered separately by AC-013, not here"
+       ],
+       "confidence": 0.85
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "borges"
+       },
+       "claim_id": "AC-002",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "The outcome lists FR-002's type rules and its excluded value kinds (null, string, fraction, nested object), and each can be checked against the serialized output. It traces to FR-002 and has an owning integration test.",
+       "caveats": [
+        "A JSON number such as 3.0 could look like an integer; the test must check the serialized form"
+       ],
+       "confidence": 0.8
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "borges"
+       },
+       "claim_id": "AC-003",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "The criterion includes a differential check: adding a node to a table without a language column must leave `languages` unchanged. The testing section describes this as a before-and-after comparison, so FR-003's exclusion rule can be observed. It traces to FR-003.",
+       "caveats": [
+        "The fixture must contain at least one real table without a language column"
+       ],
+       "confidence": 0.8
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "borges"
+       },
+       "claim_id": "AC-004",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "The precondition names all six example tables, and the oracle (the count across tables) can be computed from the fixture's hand-written counts. It traces to FR-003 and FR-004.",
+       "caveats": [
+        "FR-003 says 'every other node table with that column', so tables beyond the six named here are not exercised by this criterion"
+       ],
+       "confidence": 0.8
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "borges"
+       },
+       "claim_id": "AC-005",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "It asserts an exact key set and verbatim spelling, which checks FR-004's no-transformation rule. The outcome is specific and observable.",
+       "caveats": [
+        "It does not assert the counts; other criteria cover them"
+       ],
+       "confidence": 0.85
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "borges"
+       },
+       "claim_id": "AC-006",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "Using `Rust` and `rust` together is a direct test of FR-004's case-preservation rule. The criterion gives exact expected counts per key, and the example unit test matches it.",
+       "caveats": [],
+       "confidence": 0.9
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "borges"
+       },
+       "claim_id": "AC-007",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "The numbers are concrete (2 null plus 3 zero-length gives 5), so both null and empty are covered under FR-005. The example unit test computes the same total. Restricting 'empty' to the zero-length string avoids the open whitespace question.",
+       "caveats": [
+        "Whitespace-only values are not covered and are explicitly unconfirmed in the requirements"
+       ],
+       "confidence": 0.85
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "borges"
+       },
+       "claim_id": "AC-008",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "It checks the merge behaviour explained in the requirements notes: 1 literal `unknown` plus 2 null gives 3 under a single key. This is consistent with FR-004, FR-005 and FR-007. The expected result is specific.",
+       "caveats": [
+        "The merge is derived from the recorded answers rather than stated in a source, though the notes reason it out"
+       ],
+       "confidence": 0.8
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "borges"
+       },
+       "claim_id": "AC-009",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "It checks that `unknown` is absent when no node qualifies for it, which is part of FR-006. The precondition and outcome are clear.",
+       "caveats": [
+        "'Non-empty' leaves whitespace-only values ambiguous"
+       ],
+       "confidence": 0.8
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "borges"
+       },
+       "claim_id": "AC-010",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "It asserts that only the `rust` key is present and that no key has the value 0, which covers FR-006's rule against zero-valued keys. It is observable and testable at unit level.",
+       "caveats": [
+        "A single-language fixture cannot reveal zero-valued keys for languages absent from the graph unless the implementation enumerates known languages"
+       ],
+       "confidence": 0.75
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "borges"
+       },
+       "claim_id": "AC-011",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "It checks the invariant that the values sum to N, with null and empty values included. The testing section says N comes independently from the fixture definition, so the oracle is not circular. It traces to FR-007.",
+       "caveats": [
+        "N depends on the fixture correctly identifying which tables carry a language column"
+       ],
+       "confidence": 0.85
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "borges"
+       },
+       "claim_id": "AC-012",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "It is a differential test: adding one node increments `rust` by exactly 1 and leaves every other value unchanged. This also checks FR-007's rule that each node counts toward exactly one key. The outcome is precise.",
+       "caveats": [
+        "The criterion does not say which table the node is added to; it should be a table with a language column"
+       ],
+       "confidence": 0.8
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "borges"
+       },
+       "claim_id": "AC-013",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "It covers the empty-graph edge case. It explicitly rules out an omitted key and `null`, and the e2e test checks the serialized output. It traces to FR-001 and FR-008.",
+       "caveats": [],
+       "confidence": 0.9
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "borges"
+       },
+       "claim_id": "AC-014",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "The oracle is the error recorded before the change, so the criterion is checkable. It also excludes a successful output with an empty or zeroed `languages`. It traces to FR-009.",
+       "caveats": [
+        "It depends on the baseline being recorded before the change, as the testing limits section admits"
+       ],
+       "confidence": 0.8
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "borges"
+       },
+       "claim_id": "AC-015",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "The in-memory adapter can make one table's count fail on demand, and the criterion forbids both a zero count and a missing table. The example test asserts a specific error. It traces to FR-010.",
+       "caveats": [
+        "The error type and message are not specified for the real implementation"
+       ],
+       "confidence": 0.85
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "borges"
+       },
+       "claim_id": "AC-016",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "It compares a baseline output with the new output on field names, types and values, and requires `languages` to be the only added field. This checks FR-011's additive rule.",
+       "caveats": [
+        "Existing totals that vary over time, such as timestamps, could make a value-equality check fail spuriously"
+       ],
+       "confidence": 0.75
+      },
+      {
+       "judge": {
+        "kind": "genius",
+        "name": "borges"
+       },
+       "claim_id": "AC-017",
+       "model": "claude-opus-5-5",
+       "verdict": "PASS",
+       "rationale": "It compares the schemas of both tools before and after the change, and explicitly checks that `path_prefix` and `include_source` are absent. It covers FR-012's out-of-scope rule.",
+       "caveats": [
+        "It depends on the baseline schemas being recorded before the change"
+       ],
+       "confidence": 0.85
+      }
+     ],
+     "total_subjective_claims": 29
+    },
+    "outcome": {
+     "status": "passed",
+     "reasons": []
+    }
+   },
+   "run_remembered": false,
+   "retry_policy": {
+    "maxAttempts": 3,
+    "arm": "with_prior_violations"
+   },
+   "post_specs": null,
+   "verify_budget": null,
+   "verification_policy": null,
+   "jira_result": {
+    "status": "passed",
+    "tickets": [
+     {
+      "id": "TICKET-001",
+      "story_points": 2,
+      "depends_on": [],
+      "acceptance_ids": [
+       "AC-001",
+       "AC-002"
+      ],
+      "title": "Add typed languages field to the index_status output",
+      "description": "Extend the output type of index_status with a top-level field `languages`, typed explicitly as a map from string (language key) to non-negative integer (symbol node count), not a free-form JSON value.\nThe field is always serialized on a successful output: it is never omitted and never null.\nUpdate the tool's output schema and description to document the field.",
+      "source": "FR-001, FR-002",
+      "phase": 1,
+      "epic": "Output contract"
+     },
+     {
+      "id": "TICKET-002",
+      "story_points": 8,
+      "depends_on": [
+       "TICKET-001"
+      ],
+      "acceptance_ids": [
+       "AC-003",
+       "AC-004",
+       "AC-005",
+       "AC-006",
+       "AC-011",
+       "AC-012"
+      ],
+      "title": "Count symbol nodes per language across all node tables with a language column",
+      "description": "Implement the per-language count that fills `languages`.\nA symbol node is a node of any node table that carries a language column (functions, methods, classes, structs, traits, interfaces and every other node table with that column). Nodes of tables without a language column are not counted under any key.\nGroup by the stored value of the language column, verbatim: no change of case, no trimming, no renaming, no mapping to display names. `Rust` and `rust` are separate keys.\nAdd the counts of the same key across all tables. The sum of all values must equal the number of symbol nodes, and every symbol node counts toward exactly one key.\nOpen point to confirm before implementation: a whitespace-only language value is read here as a key of its own, because \"empty\" means the zero-length string. No source confirms this reading.",
+      "source": "FR-003, FR-004, FR-007",
+      "phase": 2,
+      "epic": "Language counts"
+     },
+     {
+      "id": "TICKET-003",
+      "story_points": 3,
+      "depends_on": [
+       "TICKET-002"
+      ],
+      "acceptance_ids": [
+       "AC-007",
+       "AC-008"
+      ],
+      "title": "Count null and empty language values under the key unknown",
+      "description": "Count symbol nodes whose language column is null or the zero-length string under the single key `unknown`.\nIf a symbol node stores the literal value `unknown`, its count is added to the same key, so `languages` holds one `unknown` key and the sum of all values still equals the number of symbol nodes.",
+      "source": "FR-005, FR-004, FR-007",
+      "phase": 2,
+      "epic": "Language counts"
+     },
+     {
+      "id": "TICKET-004",
+      "story_points": 2,
+      "depends_on": [
+       "TICKET-002",
+       "TICKET-003"
+      ],
+      "acceptance_ids": [
+       "AC-009",
+       "AC-010",
+       "AC-013"
+      ],
+      "title": "Emit only keys with a count and an empty object for a graph without symbol nodes",
+      "description": "`languages` contains a key only when at least one symbol node counts toward it. No key has the value 0, and `unknown` is present only when at least one symbol node has a null or empty language column (or stores the literal value `unknown`).\nWhen the graph can be read but holds no symbol node, the output is successful and `languages` is the empty object `{}`, neither omitted nor null.",
+      "source": "FR-006, FR-008",
+      "phase": 2,
+      "epic": "Language counts"
+     },
+     {
+      "id": "TICKET-005",
+      "story_points": 5,
+      "depends_on": [
+       "TICKET-002"
+      ],
+      "acceptance_ids": [
+       "AC-014",
+       "AC-015"
+      ],
+      "title": "Return an error when the graph or a per-language count cannot be read",
+      "description": "When no graph can be read, index_status returns the same error it returned before this change, as it does for the existing totals. It returns no successful output with an empty or zeroed `languages`.\nWhen the graph can be read but the per-language count of any node table fails, index_status returns an error. It never reports the unreadable count as zero and never returns a `languages` object that leaves out the table whose count failed.\nAdd tests that force a count failure on one table and that cover the state without a readable graph.",
+      "source": "FR-009, FR-010",
+      "phase": 3,
+      "epic": "Error handling"
+     },
+     {
+      "id": "TICKET-006",
+      "story_points": 1,
+      "depends_on": [
+       "TICKET-001",
+       "TICKET-004",
+       "TICKET-005"
+      ],
+      "acceptance_ids": [
+       "AC-016",
+       "AC-017"
+      ],
+      "title": "Verify that the change is additive and leaves search_codebase and get_symbol unchanged",
+      "description": "Add regression checks for the scope of the change.\nFor the same readable graph before and after the change, every earlier field of the index_status output, including the existing totals, is present with the same name, type and value, and `languages` is the only added field.\nThe input and output schemas of search_codebase and get_symbol are identical before and after the change: search_codebase accepts no `path_prefix` parameter and get_symbol accepts no `include_source` parameter.",
+      "source": "FR-011, FR-012",
+      "phase": 4,
+      "epic": "Compatibility and scope"
+     }
+    ]
+   },
+   "semantic_review": {
+    "digest": "0b539c8def7317070091f0314e5d5628b09122d744fe11ade1b687cbddc4de9e",
+    "axes": {
+     "scope_creep": {
+      "status": "clear",
+      "citations": []
+     },
+     "missing_edge_case": {
+      "status": "finding",
+      "citations": [
+       {
+        "source_id": "section-1",
+        "quote": "the recorded answers do not say whether a language column that contains only whitespace is \"empty\""
+       }
+      ]
+     }
+    }
+   }
+  }
+ }
+}
