@@ -1,11 +1,17 @@
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { resolve } from "node:path";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
+import { SemanticReviewReplySchema } from "@prd-gen/orchestration";
+import { z } from "zod";
 import { appendStderr, settleOutput, type readResult } from "./claude-result.js";
 export { parseClaudeResult } from "./claude-result.js";
 import type { Ports, Row, Settings } from "./types.js";
 
-export function claudeArgs(settings: Settings): string[] {
+// Source: Claude Code CLI reference (--json-schema). Only the Define scope
+// reviewer has this response contract; other roles retain their exact CLI.
+// Claude Code 2.1.352 refused the default draft-2020-12 meta-schema before making a call.
+const scopeReplySchema = JSON.stringify(z.toJSONSchema(SemanticReviewReplySchema, { target: "draft-07" }));
+export function claudeArgs(settings: Settings, structured = false): string[] {
   const args = ["-p", "--output-format", "json"];
   if (settings.model !== "session") {
     args.push("--model", settings.model);
@@ -13,6 +19,7 @@ export function claudeArgs(settings: Settings): string[] {
   if (settings.effort !== "session") {
     args.push("--effort", settings.effort);
   }
+  if (structured) args.push("--json-schema", scopeReplySchema);
   return [...args, "--tools", "", "--strict-mcp-config", "--no-session-persistence", "--setting-sources", ""];
 }
 
@@ -53,7 +60,7 @@ type TrackCall = (row: Row, kill: () => boolean, cleanup: () => void) => void;
  * stop was not confirmed, with an error that says so: no other bound and no
  * timer, since a SIGKILL that was delivered always ends in an `exit`.
  */
-export function collectOutput(child: ChildProcessWithoutNullStreams, timeoutMs: number, kill: () => boolean) {
+export function collectOutput(child: ChildProcessWithoutNullStreams, timeoutMs: number, kill: () => boolean, structured = false) {
   return new Promise<ReturnType<typeof readResult>>((resolve, reject) => {
     let stdout = "";
     let stderr = "";
@@ -75,7 +82,7 @@ export function collectOutput(child: ChildProcessWithoutNullStreams, timeoutMs: 
     }
     function read(final: boolean) {
       if (settled || timedOut !== undefined) return;
-      const result = settleOutput(stdout, stderr, failure, final);
+      const result = settleOutput(stdout, stderr, failure, final, structured);
       if (result) finish(result);
     }
     const timer = setTimeout(() => {
@@ -125,7 +132,8 @@ export function makeClaudeInvoker(timeoutMs: number, directory: string, program 
     };
     let tracked = false;
     try {
-      const child = spawn(program, claudeArgs(settings), {
+      const structured = inv.purpose === "judge" && inv.invocation_id.startsWith("self_check_scope_coverage_");
+      const child = spawn(program, claudeArgs(settings, structured), {
         cwd,
         detached: true,
         env: {
@@ -139,9 +147,11 @@ export function makeClaudeInvoker(timeoutMs: number, directory: string, program 
         track(row, kill, cleanup);
         tracked = true;
       }
-      const result = collectOutput(child, timeoutMs, kill);
+      const result = collectOutput(child, timeoutMs, kill, structured);
       child.stdin.end(inv.prompt);
-      return await result;
+      const reply = await result;
+      if (structured && !reply.error && !reply.text) (row.notes ??= []).push("Define reviewer: missing structured output");
+      return reply;
     } finally {
       if (!tracked) cleanup();
     }
