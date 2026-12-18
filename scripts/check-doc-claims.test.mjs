@@ -70,8 +70,32 @@ test("a removed OpenSSF count is not mistaken for agreement", (t) => {
   f.write(file, missing);
   const result = f.run("--fix");
   assert.equal(result.status, 1, result.stderr);
-  assert.match(result.stderr, /\.bestpractices\.json: expected at least 2 test count claim\(s\), found 1/);
+  assert.match(result.stderr, /\.bestpractices\.json: test_justification: expected a test count claim/);
   assert.equal(f.read(file), missing);
+});
+
+test("a repeated OpenSSF count cannot stand in for the other field", (t) => {
+  const f = fixture(t);
+  const file = ".bestpractices.json";
+  const original = JSON.parse(f.read(file));
+  const manifest = "manifest.json";
+  const stale = f.read(manifest).replace("17 tests", "16 tests");
+  f.write(manifest, stale);
+
+  for (const [missing, repeated] of [
+    ["test_justification", "test_most_justification"],
+    ["test_most_justification", "test_justification"],
+  ]) {
+    const claims = { ...original, [missing]: "our test suite", [repeated]: "17 tests, all 17 tests" };
+    const before = JSON.stringify(claims);
+    f.write(file, before);
+
+    const result = f.run("--fix");
+    assert.equal(result.status, 1, result.stderr);
+    assert.match(result.stderr, new RegExp(`${missing}: expected a test count claim`));
+    assert.equal(f.read(file), before);
+    assert.equal(f.read(manifest), stale);
+  }
 });
 
 test("failed, empty, missing-count and malformed reports cannot rewrite claims", (t) => {

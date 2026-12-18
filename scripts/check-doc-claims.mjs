@@ -21,7 +21,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
 
-/** Files that quote the test count and the minimum number of published claims. */
+/** Files that quote the test count and each required field or minimum claim count. */
 const CLAIM_FILES = [
   ["README.md", 0],
   ["package.json", 1],
@@ -31,7 +31,7 @@ const CLAIM_FILES = [
   // The OpenSSF answers quote the count twice (test / test_most). Those are
   // read by bestpractices.dev off the default branch and become a public
   // assurance claim, which is the strongest reason of all to keep them true.
-  [".bestpractices.json", 2],
+  [".bestpractices.json", ["test_justification", "test_most_justification"]],
 ];
 
 /** Every phrasing the count appears in. `%d` stands in for the number. */
@@ -75,6 +75,26 @@ function actualTestCount(reportPath) {
   }
 }
 
+function missingClaims(file, before, claims, required) {
+  if (typeof required === "number") {
+    return claims < required
+      ? [`${file}: expected at least ${required} test count claim(s), found ${claims}`]
+      : [];
+  }
+  let published;
+  try {
+    published = JSON.parse(before);
+  } catch {
+    return [`${file}: expected valid JSON for published test count claims`];
+  }
+  return required
+    .filter((field) => {
+      const value = published?.[field];
+      return typeof value !== "string" || !PATTERNS.some((pattern) => value.search(pattern) >= 0);
+    })
+    .map((field) => `${file}: ${field}: expected a test count claim`);
+}
+
 function main() {
   let fix;
   let expected;
@@ -106,9 +126,7 @@ function main() {
         return `${lead}${expected}${tail}`;
       });
     }
-    if (claims < requiredClaims) {
-      missing.push(`${file}: expected at least ${requiredClaims} test count claim(s), found ${claims}`);
-    }
+    missing.push(...missingClaims(file, before, claims, requiredClaims));
     if (after !== before) updates.set(file, after);
   }
 
