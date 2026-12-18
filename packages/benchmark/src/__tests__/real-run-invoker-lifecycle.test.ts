@@ -108,3 +108,23 @@ it.each([{ invocation_id: scopeId, purpose: "draft" }, { invocation_id: "spec_pl
     expect(subject.row.notes).toBeUndefined();
   },
 );
+
+it("preserves an actual structured-call error without mislabelling it as a missing payload", async () => {
+  const subject = invocation(undefined, { invocation_id: scopeId, purpose: "judge" });
+  subject.child.stdout.write(JSON.stringify({
+    ...metering, subtype: "error_during_execution", is_error: true, errors: ["provider unavailable"], result: undefined,
+  }));
+  subject.child.emit("close");
+  expect(await subject.pending).toMatchObject({
+    text: "", error: "error_during_execution: provider unavailable", usage: { cost_usd: metering.total_cost_usd },
+  });
+  expect(subject.row.notes).toBeUndefined();
+});
+
+it("does not label an empty legacy answer as a missing structured payload", async () => {
+  const subject = invocation(undefined, { invocation_id: "spec_plan_review", purpose: "judge" });
+  subject.child.stdout.write(JSON.stringify({ ...metering, result: "" }));
+  subject.child.emit("close");
+  expect(await subject.pending).toMatchObject({ text: "", error: undefined });
+  expect(subject.row.notes).toBeUndefined();
+});
