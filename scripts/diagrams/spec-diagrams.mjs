@@ -5,10 +5,12 @@
  *   node scripts/diagrams/spec-diagrams.mjs           # check: exit 1 when a view differs from the file
  *   node scripts/diagrams/spec-diagrams.mjs --write   # rewrite the views (`pnpm diagrams`)
  *
- * Exit 2 when the slice itself is refused (each reason printed) or the
+ * Exit 2 when the slice, the loop or the shared files are refused, a source is
+ * not JSON or a text does not fit its place (each reason printed), or the
  * arguments are not one of the two forms above. The views are
- * docs/diagrams/spec-delivery-flow.svg, docs/diagrams/spec-playbook.svg and the
- * spec-slice block of README.md; none is edited by hand.
+ * docs/diagrams/spec-in-the-loop.svg, docs/diagrams/spec-delivery-flow.svg,
+ * docs/diagrams/spec-playbook.svg and the spec-loop and spec-slice blocks of
+ * README.md; none is edited by hand.
  */
 
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
@@ -17,9 +19,13 @@ import { fileURLToPath } from "node:url";
 import { validateSlice } from "./slice-model.mjs";
 import { renderFlow } from "./flow-view.mjs";
 import { renderPlaybook } from "./playbook-view.mjs";
-import { withReadmeBlock } from "./readme-block.mjs";
+import { layoutDigest, renderLoop } from "./loop-view.mjs";
+import { withReadmeBlocks } from "./readme-block.mjs";
+import { LOOP_PATH, LOOP_VIEW_DIGEST_PATH, checkDigests, validateLoop } from "./shared-data.mjs";
+import { PAPER } from "./svg-kit.mjs";
 
 export const SLICE_PATH = "docs/diagrams/spec-slice.json";
+export const LOOP_VIEW_PATH = "docs/diagrams/spec-in-the-loop.svg";
 export const FLOW_PATH = "docs/diagrams/spec-delivery-flow.svg";
 export const PLAYBOOK_PATH = "docs/diagrams/spec-playbook.svg";
 export const README_PATH = "README.md";
@@ -71,17 +77,39 @@ export function fileRepo(root, readDirectory = readdirSync, inspectLink = statSy
   };
 }
 
-/** The views the slice gives, or the reasons it is refused. */
+/** The views the slice and the loop give, or the reasons they are refused. */
 export function generate(repo) {
-  const slice = JSON.parse(repo.read(SLICE_PATH));
-  const errors = validateSlice(slice, repo);
+  const shared = checkDigests(repo);
+  if (shared.length > 0) return { errors: shared, views: new Map() };
+  const sources = [SLICE_PATH, LOOP_PATH].map((path) => parsed(repo, path));
+  const unreadable = sources.filter((source) => source.error).map((source) => source.error);
+  if (unreadable.length > 0) return { errors: unreadable, views: new Map() };
+  const [slice, loop] = sources.map((source) => source.value);
+  const errors = [...validateLoop(loop, PAPER), ...validateSlice(slice, repo)];
   if (errors.length > 0) return { errors, views: new Map() };
+  // The digest Codebase's drawing gives too: a drawing that drifts from it is refused, with the digest it gives.
+  const pinned = `${layoutDigest(loop)}  loop-view\n`;
+  if (repo.read(LOOP_VIEW_DIGEST_PATH) !== pinned) {
+    return { errors: [{ code: "LOOP_VIEW_DRIFT", where: `${LOOP_VIEW_DIGEST_PATH}: the layout gives ${pinned.trim()}` }], views: new Map() };
+  }
   const views = new Map([
+    [LOOP_VIEW_PATH, renderLoop(loop)],
     [FLOW_PATH, renderFlow(slice)],
     [PLAYBOOK_PATH, renderPlaybook(slice)],
-    [README_PATH, withReadmeBlock(repo.read(README_PATH), slice)],
+    [README_PATH, withReadmeBlocks(repo.read(README_PATH), slice, loop)],
   ]);
   return { errors, views };
+}
+
+/** A source read as JSON, or the reason it cannot be. */
+function parsed(repo, path) {
+  const text = repo.read(path);
+  if (text === undefined) return { error: { code: "SOURCE_MISSING", where: path } };
+  try { return { value: JSON.parse(text) }; }
+  catch (error) {
+    if (error instanceof SyntaxError) return { error: { code: "SOURCE_NOT_JSON", where: path } };
+    throw error;
+  }
 }
 
 /** The views whose committed bytes differ from what the slice gives. */
@@ -99,7 +127,16 @@ export function main(argv, repo, write, log) {
     log("USAGE: node scripts/diagrams/spec-diagrams.mjs [--write]");
     return 2;
   }
-  const { errors, views } = generate(repo);
+  let generated;
+  try { generated = generate(repo); }
+  catch (error) {
+    // A text that does not fit its place, or a README without its blocks: named refusals, not crashes.
+    const named = /^(LAYOUT_[A-Z_]+|README_BLOCK_MISSING): /.exec(error?.message ?? "");
+    if (named === null) throw error;
+    log(error.message);
+    return 2;
+  }
+  const { errors, views } = generated;
   if (errors.length > 0) {
     for (const error of errors) log(`${error.code} ${error.where}`);
     return 2;

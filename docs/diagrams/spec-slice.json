@@ -52,18 +52,12 @@
     { "id": "verify", "number": 2, "title": "Verify the PRD", "owner": "spec",
       "text": ["Draft, check, judge", "and revise (D5)."] },
     { "id": "define-plan", "number": 3, "title": "Define and Plan", "owner": "spec",
-      "text": ["Export Define and a", "reviewed Step plan."] },
-    { "id": "approve", "number": 4, "title": "Approve", "owner": "architect-os",
-      "text": ["The owner approves", "the manifest."] },
-    { "id": "build", "number": 5, "title": "Build and check", "owner": "architect-os",
-      "text": ["Admit and run the", "Step; check it."] },
-    { "id": "deliver", "number": 6, "title": "Deliver", "owner": "architect-os",
-      "text": ["Gate, CI, then a", "pull request."] }
+      "text": ["Export Define and a", "reviewed Step plan."] }
   ],
   "architect_os": {
     "repository": "cdeust/architect-os",
-    "commit": "d87ad7fb809791da82f2c3882a29811e69d6d0c6",
-    "note": "Stages 4 to 6 are architect-os's. Their status is drawn in architect-os's own diagrams; Spec's tests cannot prove them, so this view gives them no status."
+    "commit": "39c87fb301584d6d660a78f45f85ac81c1385b70",
+    "note": "Spec's three stages run inside the first station of architect-os's loop, Intent and Spec. The stations after it are architect-os's: the loop view draws them from docs/diagrams/architect-os-loop.json, and their status is architect-os's; Spec's tests cannot prove them, so this view gives them none."
   },
   "capabilities": [
     {

@@ -11,25 +11,31 @@
  */
 
 import { COLUMNS, entryPractices, practiceCoverage } from "./slice-model.mjs";
-import { INK, MUTED, RULE, badge, badgeWidth, esc, fit, rect, svgDocument, text, wrap } from "./svg-kit.mjs";
+import { LOOK, PAPER, badge, esc, fit, legendLine, lockup, round, say, sheet, svgDocument, wrap } from "./svg-kit.mjs";
 
-// The geometry of this view, in SVG units. source: provisional heuristic, laid
-// out by hand and checked on the rsvg-convert rendering (docs/audits/DIAGRAM_PLAYBOOK_REVIEW_2026-12-10.md);
+const KICKER = "AI-ARCHITECT-MCP-SPEC · THE PLAYBOOK, FIGURE 3";
+const TITLE = "Spec's slice of the AI-native SDLC playbook";
+
+// The geometry of this view, in SVG units. source: provisional layout, laid out
+// to the width of architect-os's views (1600) and checked on a Chrome rendering;
 // any text or arrow that no longer fits is refused by fit() and pathConflict().
-const WIDTH = 1048;
-const LEFT = 28;
-const PITCH = 168;
-const NODE_W = 150;
-const NODE_H = 46;
-const ROW0 = 162;
-const ROW_PITCH = 72;
-const LANE = 116;
-const GUTTER = 9;
-// Informative lines are darker than decorative dividers. Keep outside
-// practices visually secondary without making their label or arrows faint.
-// source: WCAG 2.2 §1.4.11 (graphics) and §1.4.3 (text) on white; see spec-diagrams.test.mjs.
-const OUTSIDE_EDGE = "#7d8790";
-const OUTSIDE_TEXT = "#68727c";
+const WIDTH = 1600;
+const LEFT = 52;
+const PITCH = 254;
+const NODE_W = 226;
+const NODE_H = 84;
+const HEADS = 286;
+const LANE = 304;
+const ROW0 = 330 + NODE_H / 2;
+const ROW_PITCH = 112;
+const GUTTER = 12;
+const INNER = WIDTH - 2 * LEFT;
+// What is outside Spec's slice is drawn in the n/a look of the paper kit: its
+// grey for arrows and the quiet ink for words, each legible on the desk.
+// source: WCAG 2.2 §1.4.11 (graphics, 3:1) and §1.4.3 (text, 4.5:1); see spec-diagrams.test.mjs.
+const OUTSIDE_EDGE = LOOK.status["n/a"].stroke;
+const OUTSIDE_TEXT = PAPER.quiet;
+const RADII = [[10, 24, 8, 22], [22, 8, 26, 10], [8, 22, 10, 24], [24, 10, 22, 8]];
 export function layout(slice) {
   const nodes = new Map();
   for (const practice of slice.practices) {
@@ -126,19 +132,20 @@ export function routeEdges(slice, nodes) {
   });
 }
 
-function nodeMarks(practice, box, coverage, entry) {
+function nodeMarks(practice, box, coverage, entry, index) {
   const cov = coverage.get(practice.id);
   const tip = cov ? `${practice.title}: ${cov.ready} of ${cov.total} built${cov.gaps.length ? `; open: ${cov.gaps.join(", ")}` : ""}` : `${practice.title}: ${practice.outside}`;
-  const parts = [`<g id="practice-${esc(practice.id)}" data-coverage="${cov ? cov.state : "outside"}"><title>${esc(tip)}</title>`];
-  parts.push(cov ? rect(box.x, box.y, box.w, box.h) : rect(box.x, box.y, box.w, box.h, { fill: "#ffffff", stroke: RULE }));
-  if (entry) parts.push(`<rect x="${box.x}" y="${box.y + 6}" width="4" height="${box.h - 12}" fill="${cov ? MUTED : OUTSIDE_EDGE}"/>`);
-  parts.push(text(box.x + 10, box.y + 18, fit(practice.title, 11, box.w - 16, practice.id), { size: 11, fill: cov ? INK : OUTSIDE_TEXT, weight: 600 }));
+  const parts = [`<g id="practice-${esc(practice.id)}" data-status="${cov ? cov.state : "outside"}"><title>${esc(tip)}</title>`];
+  const look = cov ? {} : { fill: LOOK.status["n/a"].wash };
+  parts.push(...sheet(box.x, box.y, box.w, box.h, RADII[index % RADII.length], look));
+  if (entry) parts.push(`<rect x="${box.x}" y="${box.y + 12}" width="4" height="${box.h - 24}" fill="${cov ? PAPER.accent : OUTSIDE_EDGE}"/>`);
+  parts.push(say(box.x + 14, box.y + 27, "brick-name", fit(practice.title, "brick-name", box.w - 28, practice.id), { fill: cov ? PAPER.title : OUTSIDE_TEXT }));
   const pages = `p. ${practice.pages[0]}–${practice.pages[1]}`;
   if (cov) {
-    parts.push(text(box.x + 10, box.y + 36, `${pages} · ${cov.ready} of ${cov.total} built`, { size: 10.5 }));
-    parts.push(badge(cov.state, box.x + box.w - badgeWidth(cov.state) + 6, box.y - 9));
+    parts.push(say(box.x + 14, box.y + 50, "label", fit(`${pages} · ${cov.ready} of ${cov.total} built`, "label", box.w - 28, practice.id), { fill: PAPER.quiet }));
+    parts.push(badge(cov.state, box.x + 14, box.y + 73));
   } else {
-    parts.push(text(box.x + 10, box.y + 36, `${pages} · outside Spec`, { size: 10.5, fill: OUTSIDE_TEXT }));
+    parts.push(say(box.x + 14, box.y + 50, "label", `${pages} · outside Spec`, { fill: OUTSIDE_TEXT }));
   }
   parts.push("</g>");
   return parts;
@@ -146,32 +153,32 @@ function nodeMarks(practice, box, coverage, entry) {
 
 function edgeMark({ edge, points }, inSlice) {
   const touched = inSlice.has(edge.from) && inSlice.has(edge.to);
-  const dash = edge.kind === "helps" ? ` stroke-dasharray="2 3"` : "";
-  const color = touched ? MUTED : OUTSIDE_EDGE;
-  const pts = points.map((p) => `${p.x},${p.y}`).join(" ");
-  return `<polyline data-edge="${esc(`${edge.from}>${edge.to}`)}" points="${pts}" fill="none" stroke="${color}" stroke-width="1.4"${dash} marker-end="url(#${touched ? "a" : "m"})"/>`;
+  const dash = edge.kind === "helps" ? ` stroke-dasharray="4 4"` : "";
+  const color = touched ? PAPER.text : OUTSIDE_EDGE;
+  const pts = points.map((p) => `${round(p.x)},${round(p.y)}`).join(" ");
+  return `<polyline data-from="${esc(edge.from)}" data-to="${esc(edge.to)}" points="${pts}" fill="none" stroke="${color}" stroke-width="1.4"${dash} marker-end="url(#${touched ? "a" : "m"})"/>`;
 }
 
 function columnHeads() {
-  return COLUMNS.map((column, i) => text(LEFT + i * PITCH + NODE_W / 2, 100, column.toUpperCase(), { size: 10.5, fill: MUTED, weight: 600, anchor: "middle" }));
+  return COLUMNS.map((column, i) => say(LEFT + i * PITCH + NODE_W / 2, HEADS, "label", column.toUpperCase(), { fill: PAPER.quiet, anchor: "middle" }));
 }
 
 function legend(slice, coverage, top) {
   const titles = new Map(slice.practices.map((p) => [p.id, p.title]));
-  const parts = [`<line x1="24" y1="${top}" x2="${WIDTH - 24}" y2="${top}" stroke="${RULE}"/>`];
   const open = slice.capabilities.filter((cap) => cap.status === "gap" && coverage.has(cap.practice));
   const lines = [
-    "Solid arrow: do A before B. Dotted arrow: helps, not required. Bar on the left: entry point, needs nothing first. Grey: a practice outside Spec's slice; hover for the reason.",
-    `Open in Spec's slice: ${open.map((cap) => `${cap.title} (${titles.get(cap.practice)}, p. ${cap.page})`).join("; ")}.`,
+    "Solid arrow: do A before B. Dashed arrow: helps, not required. Bar on the left: entry point, needs nothing first. Grey: a practice outside Spec's slice; hover for the reason.",
+    `Open in Spec's slice: ${open.length ? open.map((cap) => `${cap.title} (${titles.get(cap.practice)}, p. ${cap.page})`).join("; ") : "none"}.`,
     `${slice.playbook.title}, ${slice.playbook.figure}; PDF SHA-256 ${slice.playbook.sha256.slice(0, 16)}… ${slice.playbook.outside_figure}`,
   ];
+  const parts = [];
   let y = top + 20;
   for (const line of lines) {
-    for (const piece of wrap(line, 11, WIDTH - 48)) {
-      parts.push(text(24, y, piece, { size: 11 }));
-      y += 15;
+    for (const piece of wrap(line, "legend", INNER, "legend")) {
+      parts.push(say(LEFT, y, "legend", piece, { fill: PAPER.quiet }));
+      y += 17;
     }
-    y += 3;
+    y += 6;
   }
   return { parts, bottom: y };
 }
@@ -186,17 +193,17 @@ export function renderPlaybook(slice) {
   const nodes = layout(slice);
   const coverage = practiceCoverage(slice);
   const entries = entryPractices(slice);
-  const body = [text(24, 38, "Spec's slice of the AI-native SDLC playbook", { size: 20, fill: INK, weight: 600 })];
-  body.push(badge("covered", 24, 52), text(24 + badgeWidth("covered") + 8, 64, "every capability is built", { size: 12 }));
-  body.push(badge("planned", 250, 52), text(250 + badgeWidth("planned") + 8, 64, "none missing, one on the roadmap", { size: 12 }));
-  body.push(badge("partial", 540, 52), text(540 + badgeWidth("partial") + 8, 64, "a capability is named as missing", { size: 12 }));
-  body.push(`<line x1="24" y1="78" x2="${WIDTH - 24}" y2="78" stroke="${RULE}"/>`, ...columnHeads());
+  const body = [...lockup(LEFT, KICKER, TITLE, INNER)];
+  const lead = "Figure 3 of Anthropic's AI-native SDLC playbook, as the PDF draws it; each practice Spec touches carries the coverage its capabilities compute.";
+  wrap(lead, "brick-text", INNER, "lead").forEach((line, i) => body.push(say(LEFT, 184 + i * 20, "brick-text", line, { fill: PAPER.text })));
+  body.push(...legendLine(LEFT, 228, [["covered", "every capability is built"], ["planned", "none missing, one on the roadmap"], ["partial", "a capability is named as missing"]]).parts);
+  body.push(...columnHeads());
   const routes = routeEdges(slice, nodes);
   const inSlice = new Set(coverage.keys());
   body.push(...routes.map((route) => edgeMark(route, inSlice)));
-  for (const practice of slice.practices) body.push(...nodeMarks(practice, nodes.get(practice.id), coverage, entries.has(practice.id)));
+  slice.practices.forEach((practice, index) => body.push(...nodeMarks(practice, nodes.get(practice.id), coverage, entries.has(practice.id), index)));
   const bottomRow = Math.max(...[...nodes.values()].map((box) => box.y + box.h));
   const notes = legend(slice, coverage, bottomRow + 24);
   body.push(...notes.parts);
-  return svgDocument({ width: WIDTH, height: notes.bottom + 8, title: "Spec's slice of the AI-native SDLC playbook", desc: playbookDescription(slice), body, mutedArrow: OUTSIDE_EDGE });
+  return svgDocument({ width: WIDTH, height: Math.ceil(notes.bottom + 12), title: TITLE, desc: playbookDescription(slice), from: "docs/diagrams/spec-slice.json", body });
 }

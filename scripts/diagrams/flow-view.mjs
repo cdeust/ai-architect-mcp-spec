@@ -1,110 +1,88 @@
 /**
  * flow-view.mjs — docs/diagrams/spec-delivery-flow.svg, from the slice alone.
  *
- * The six stages of the delivery, then one row per capability of Spec's three
- * stages, each with the badge of its status; architect-os's three stages carry
- * no status (Spec's tests cannot prove them), and the paired-loop items sit in
- * their own band.
+ * Spec's three stages, which run inside the first station of architect-os's
+ * loop (Intent and Spec), then one row per capability of each stage with the
+ * badge of its status, and the paired-loop items in their own band. The
+ * stations after the first are architect-os's: the loop view draws them
+ * (loop-view.mjs), and Spec's tests prove none of them, so no status of theirs
+ * is drawn here.
  */
 
 import { PAIRED_STAGE, statusCounts } from "./slice-model.mjs";
-import {
-  CARD, CARD_STROKE, INK, MUTED, RULE, badge, badgeWidth, esc, fit, rect, svgDocument, text, wrap,
-} from "./svg-kit.mjs";
+import { PAPER, badge, esc, fit, legendLine, lockup, say, sheet, svgDocument, wrap } from "./svg-kit.mjs";
 
-// The geometry of this view, in SVG units. source: provisional heuristic, laid
-// out by hand and checked on the rsvg-convert rendering (docs/audits/DIAGRAM_PLAYBOOK_REVIEW_2026-12-10.md);
-// any text that no longer fits is refused by fit().
-const WIDTH = 1048;
-const LEFT = 24;
-const INNER = WIDTH - 2 * LEFT;
-const STAGE_W = 160;
-const STAGE_PITCH = 168;
-const STAGE_TOP = 96;
-const STAGE_H = 74;
-const PANEL_PITCH = 336;
-const PANEL_W = 328;
-const ROW_PITCH = 22;
-const ROW_FONT = 11;
-const BADGE_COLUMN = 56;
-const NOTE_FONT = 11;
+const KICKER = "AI-ARCHITECT-MCP-SPEC · STATION 1, INTENT AND SPEC";
+const TITLE = "From a request to a reviewed Plan";
 
-function legend() {
-  const items = [["ready", "built and tested here"], ["gap", "named, not built"], ["next", "on the roadmap"]];
-  const parts = [];
-  let x = LEFT;
-  for (const [word, caption] of items) {
-    parts.push(badge(word, x, 52), text(x + badgeWidth(word) + 8, 64, caption, { size: 12 }));
-    x += badgeWidth(word) + 8 + Math.ceil(caption.length * 12 * 0.6) + 24;
-  }
-  parts.push(rect(x, 52, 30, 17, { fill: "#ffffff", stroke: CARD_STROKE, rx: 4 }));
-  parts.push(text(x + 38, 64, "architect-os: no status drawn here", { size: 12 }));
-  return parts;
-}
+// The geometry of this view, in SVG units. source: provisional layout, laid out
+// to the width of architect-os's overview (1600) and checked on a Chrome
+// rendering; any text that no longer fits its room is refused by fit() and wrap().
+const WIDTH = 1600;
+const LEFT = 64;
+const PITCH = 496;
+const PANEL_W = 472;
+const INNER = 2 * PITCH + PANEL_W;
+const STAGE_H = 124;
+const ROW_PITCH = 30;
+const BADGE_COLUMN = 76;
+const LINE = 20;
+const RADII = [[12, 30, 10, 28], [28, 12, 34, 10], [10, 28, 12, 30], [30, 10, 28, 12]];
 
-function stageBox(stage, index) {
-  const x = LEFT + index * STAGE_PITCH;
-  const spec = stage.owner === "spec";
-  const parts = [rect(x, STAGE_TOP, STAGE_W, STAGE_H, { fill: spec ? CARD : "#ffffff", stroke: CARD_STROKE })];
-  parts.push(text(x + 11, STAGE_TOP + 22, fit(`${stage.number} · ${stage.title}`, 12.5, STAGE_W - 22, stage.id), { size: 12.5, fill: INK, weight: 600 }));
+function stageSheet(stage, index, top) {
+  const x = LEFT + index * PITCH;
+  const parts = [`<g id="stage-${esc(stage.id)}">`, ...sheet(x, top, PANEL_W, STAGE_H, RADII[index])];
+  parts.push(say(x + 22, top + 32, "label", String(stage.number).padStart(2, "0"), { fill: PAPER.quiet }));
+  parts.push(say(x + 22, top + 64, "brick-name", fit(stage.title, "brick-name", PANEL_W - 44, stage.id)));
   stage.text.forEach((line, i) => {
-    parts.push(text(x + 11, STAGE_TOP + 41 + i * 15.5, fit(line, 11.5, STAGE_W - 22, stage.id)));
+    parts.push(say(x + 22, top + 90 + i * LINE, "brick-text", fit(line, "brick-text", PANEL_W - 44, stage.id), { fill: PAPER.text }));
   });
+  parts.push("</g>");
   if (index > 0) {
-    const y = STAGE_TOP + STAGE_H / 2;
-    parts.push(`<polyline points="${x - STAGE_PITCH + STAGE_W},${y} ${x - 1},${y}" fill="none" stroke="${MUTED}" stroke-width="1.5" marker-end="url(#a)"/>`);
+    const y = top + STAGE_H / 2;
+    parts.push(`<line x1="${x - PITCH + PANEL_W + 4}" y1="${y}" x2="${x - 6}" y2="${y}" stroke="${PAPER.quiet}" stroke-width="1.5" marker-end="url(#a)"/>`);
   }
   return parts;
 }
 
-function owners(slice) {
-  const y = STAGE_TOP + STAGE_H + 22;
-  const specCount = slice.stages.filter((stage) => stage.owner === "spec").length;
-  const split = LEFT + specCount * STAGE_PITCH;
-  return [
-    `<line x1="${LEFT}" y1="${y - 14}" x2="${split - 8}" y2="${y - 14}" stroke="${RULE}"/>`,
-    `<line x1="${split}" y1="${y - 14}" x2="${WIDTH - LEFT}" y2="${y - 14}" stroke="${RULE}"/>`,
-    text(LEFT, y + 2, "ai-architect-mcp-spec", { size: 12.5, fill: INK, weight: 600 }),
-    text(split, y + 2, "architect-os", { size: 12.5, fill: INK, weight: 600 }),
-  ];
-}
-
-function capabilityRow(cap, x, y) {
+function capabilityRow(cap, x, y, room) {
   const tip = cap.practice ? `${cap.id} · ${cap.practice} p. ${cap.page}` : cap.id;
   return [
     `<g id="cap-${esc(cap.id)}"><title>${esc(tip)}</title>`,
-    badge(cap.status, x, y - 12.5),
-    text(x + BADGE_COLUMN, y, fit(cap.title, ROW_FONT, PANEL_W - BADGE_COLUMN - 8, cap.id), { size: ROW_FONT, fill: INK }),
+    badge(cap.status, x, y),
+    say(x + BADGE_COLUMN, y, "brick-text", fit(cap.title, "brick-text", room - BADGE_COLUMN, cap.id), { fill: PAPER.title }),
     "</g>",
   ];
 }
 
 function panels(slice, top) {
   const parts = [];
-  let bottom = top;
-  slice.stages.filter((stage) => stage.owner === "spec").forEach((stage, index) => {
-    const x = LEFT + index * PANEL_PITCH;
-    const caps = slice.capabilities.filter((cap) => cap.stage === stage.id);
-    parts.push(text(x, top + 14, `${stage.number} · ${stage.title}`, { size: 12, fill: INK, weight: 600 }));
-    caps.forEach((cap, row) => parts.push(...capabilityRow(cap, x, top + 40 + row * ROW_PITCH)));
-    bottom = Math.max(bottom, top + 40 + caps.length * ROW_PITCH);
+  const stages = slice.stages;
+  const rows = Math.max(...stages.map((stage) => slice.capabilities.filter((cap) => cap.stage === stage.id).length));
+  const height = 24 + rows * ROW_PITCH;
+  stages.forEach((stage, index) => {
+    const x = LEFT + index * PITCH;
+    parts.push(...sheet(x, top, PANEL_W, height, RADII[index + 1]));
+    slice.capabilities.filter((cap) => cap.stage === stage.id)
+      .forEach((cap, row) => parts.push(...capabilityRow(cap, x + 22, top + 36 + row * ROW_PITCH, PANEL_W - 44)));
   });
-  return { parts, bottom };
+  return { parts, bottom: top + height };
 }
 
 const PAIRED_COLUMNS = 3;
 
 function pairedBand(slice, top) {
   const caps = slice.capabilities.filter((cap) => cap.stage === PAIRED_STAGE);
-  const parts = [`<line x1="${LEFT}" y1="${top}" x2="${WIDTH - LEFT}" y2="${top}" stroke="${RULE}"/>`];
-  parts.push(text(LEFT, top + 22, "Paired loop with architect-os", { size: 12, fill: INK, weight: 600 }));
+  const rows = Math.ceil(caps.length / PAIRED_COLUMNS);
+  const height = 62 + rows * ROW_PITCH;
+  const parts = [...sheet(LEFT, top, INNER, height, RADII[0], { fill: PAPER.chip })];
+  parts.push(say(LEFT + 22, top + 34, "brick-name", "Paired loop with architect-os"));
   caps.forEach((cap, index) => {
     const col = index % PAIRED_COLUMNS;
     const row = Math.floor(index / PAIRED_COLUMNS);
-    parts.push(...capabilityRow(cap, LEFT + col * PANEL_PITCH, top + 48 + row * ROW_PITCH));
+    parts.push(...capabilityRow(cap, LEFT + 22 + col * PITCH, top + 66 + row * ROW_PITCH, PANEL_W - 44));
   });
-  const rows = Math.ceil(caps.length / PAIRED_COLUMNS);
-  return { parts, bottom: top + 48 + rows * ROW_PITCH };
+  return { parts, bottom: top + height };
 }
 
 function notes(slice, top) {
@@ -114,34 +92,36 @@ function notes(slice, top) {
     const names = run.exercised.map((id) => titles.get(id)).join("; ");
     lines.push(`Run live with real models on ${run.id} (${run.date}, Spec ${run.spec_commit.slice(0, 8)}): ${names}. Record: ${run.record.repository} ${run.record.commit.slice(0, 8)}, ${run.record.path}. ${run.not_exercised}`);
   }
-  const parts = [`<line x1="${LEFT}" y1="${top}" x2="${WIDTH - LEFT}" y2="${top}" stroke="${RULE}"/>`];
+  const parts = [];
   let y = top + 20;
   for (const line of lines) {
-    for (const piece of wrap(line, NOTE_FONT, INNER)) {
-      parts.push(text(LEFT, y, piece, { size: NOTE_FONT }));
-      y += 15;
+    for (const piece of wrap(line, "legend", INNER, "note")) {
+      parts.push(say(LEFT, y, "legend", piece, { fill: PAPER.quiet }));
+      y += 17;
     }
-    y += 4;
+    y += 8;
   }
   return { parts, bottom: y };
 }
 
 export function flowDescription(slice) {
   const counts = statusCounts(slice);
-  return `Six stages from a request to a delivered change. Stages 1 to 3 are Spec's; each row is one capability with the badge its record in docs/diagrams/spec-slice.json computes: ${counts.ready} built and tested, ${counts.gap} named gaps, ${counts.next} on the roadmap. Stages 4 to 6 are architect-os's and carry no status here. Generated, not drawn by hand.`;
+  return `Spec's three stages, inside the first station of architect-os's loop, Intent and Spec. Each row is one capability with the badge its record in docs/diagrams/spec-slice.json computes: ${counts.ready} built and tested, ${counts.gap} named gaps, ${counts.next} on the roadmap. The stations after it are architect-os's and carry no status here. Generated, not drawn by hand.`;
 }
 
 export function renderFlow(slice) {
-  const body = [text(LEFT, 38, "From specification to delivery", { size: 20, fill: INK, weight: 600 }), ...legend()];
-  body.push(`<line x1="${LEFT}" y1="78" x2="${WIDTH - LEFT}" y2="78" stroke="${RULE}"/>`);
-  slice.stages.forEach((stage, index) => body.push(...stageBox(stage, index)));
-  body.push(...owners(slice));
-  const panel = panels(slice, STAGE_TOP + STAGE_H + 40);
+  const body = [...lockup(LEFT, KICKER, TITLE, INNER)];
+  const lead = "Spec drafts, checks and reviews the Define and the Plan as actions its host runs; in architect-os, the operator then approves the Plan.";
+  wrap(lead, "brick-text", INNER, "lead").forEach((line, i) => body.push(say(LEFT, 184 + i * LINE, "brick-text", line, { fill: PAPER.text })));
+  const legend = legendLine(LEFT, 228, [["ready", "built and tested here"], ["gap", "named, not built"], ["next", "on the roadmap"]]);
+  body.push(...legend.parts);
+  const stageTop = 262;
+  slice.stages.forEach((stage, index) => body.push(...stageSheet(stage, index, stageTop)));
+  const panel = panels(slice, stageTop + STAGE_H + 28);
   body.push(...panel.parts);
-  const band = pairedBand(slice, panel.bottom + 4);
+  const band = pairedBand(slice, panel.bottom + 28);
   body.push(...band.parts);
-  const note = notes(slice, band.bottom + 6);
+  const note = notes(slice, band.bottom + 18);
   body.push(...note.parts);
-  const height = note.bottom + 10;
-  return svgDocument({ width: WIDTH, height, title: "From specification to delivery", desc: flowDescription(slice), body });
+  return svgDocument({ width: WIDTH, height: Math.ceil(note.bottom + 16), title: TITLE, desc: flowDescription(slice), from: "docs/diagrams/spec-slice.json", body });
 }
