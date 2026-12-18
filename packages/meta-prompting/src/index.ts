@@ -20,3 +20,5 @@ export {
   buildGitHistoryPrompt,
   type GitHistoryPromptInput,
 } from "./git-history-prompts.js";
+
+export { promptData } from "./prompt-data.js";

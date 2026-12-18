@@ -4,6 +4,7 @@
  * access. The caller must compare the acknowledgement and reviewed binding
  * with the destination it actually read.
  */
+import { promptData } from "@prd-gen/meta-prompting";
 import { z } from "zod";
 import { contentSha256 } from "./write-integrity.js";
 import { fitsModelAction } from "./types/state/bounded-io.js";
@@ -33,7 +34,7 @@ export const policyInstructions =
   "Do not clear a review if the application is missing or unclear; a label alone proves nothing.";
 
 export function policyDraft(policy_skills?: PolicySkills): string {
-  return policy_skills ? "\n\n" + policyInstructions + "\n" + JSON.stringify({ policy_skills }) : "";
+  return policy_skills ? "\n\n" + policyInstructions + "\n" + promptData({ policy_skills }) : "";
 }
 
 /** The policy alone, including JSON escaping inside an invocation. The runner also measures each actual dispatch. */

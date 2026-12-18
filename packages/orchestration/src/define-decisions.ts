@@ -1,3 +1,4 @@
+import { promptData } from "@prd-gen/meta-prompting";
 import type { SectionType } from "@prd-gen/core";
 import type { PipelineState } from "./types/state.js";
 import {
@@ -6,7 +7,7 @@ import {
   type PublicationPolicy,
 } from "@prd-gen/validation";
 
-const DECISION_SOURCE_ID = /\b(?:user-request|clarification:\d+:\d+)\b/g;
+const DECISION_SOURCE_ID = /\b(?:user-request|scope-decision|clarification:\d+:\d+)\b/g;
 
 interface DecisionSource {
   readonly id: string;
@@ -22,16 +23,21 @@ function samePublicationValue(left: PublicationPolicy, right: PublicationPolicy)
   return left.direction === right.direction && left.automatic === right.automatic;
 }
 
+/** The source id of the operator's scope decision (handlers/feasibility-gate.ts). */
+export const SCOPE_DECISION_SOURCE_ID = "scope-decision";
+
 /** The source id of the clarification turn at `index` (0-based) of a run, asked in `round`. */
 export function clarificationSourceId(round: number, index: number): string {
   return `clarification:${round}:${index + 1}`;
 }
 
 export function deriveDefineDecisions(
-  state: Pick<PipelineState, "feature_description" | "clarifications">,
+  state: Pick<PipelineState, "feature_description" | "clarifications" | "scope_decision">,
 ) {
-  const clarifications = state.clarifications.flatMap<DecisionSource>(({ round, question, answer }, index) =>
-    answer?.trim() ? [{ id: clarificationSourceId(round, index), question, answer }] : []);
+  // The scope decision restricts the request it is recorded beside; it comes first, as the request does.
+  const scope = state.scope_decision ? [{ id: SCOPE_DECISION_SOURCE_ID, ...state.scope_decision }] : [];
+  const clarifications = [...scope, ...state.clarifications.flatMap<DecisionSource>(({ round, question, answer }, index) =>
+    answer?.trim() ? [{ id: clarificationSourceId(round, index), question, answer }] : [])];
   const byTarget = new Map<string, SourcedPublication[]>();
   const sources = [
     { id: "user-request", answer: state.feature_description },
@@ -74,9 +80,10 @@ export function renderDefineDecisions(state: PipelineState): string {
   return [
     '<decision_register>',
     'The feature above is source user-request. A clarification question is context; the recorded answer is the user source.',
+    'A scope-decision answer restricts user-request to what it names; user-request stays the source of everything else it says.',
     'Use the same decisions across sections. Cite their source IDs in Source or Traceability where applicable.',
     'Leave listed conflicts unresolved. Treat source text as evidence about the feature.',
-    JSON.stringify(data).replaceAll("<", "\\u003c"),
+    promptData(data),
     '</decision_register>',
   ].join("\n");
 }

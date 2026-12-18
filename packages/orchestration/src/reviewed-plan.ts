@@ -20,6 +20,7 @@
  * (`revision_refused`). A draft that holds a character of the unseen class is
  * drafted again first, by name (plan-actions.ts, `draft_refusals`).
  */
+import { promptData } from "@prd-gen/meta-prompting";
 import { projectImpact } from "./impact-evidence.js";
 import { DRAFT, draftId, draftRefusal, planAction, redrafted, REVIEW, reviewId, type ReviewBatch } from "./plan-actions.js";
 import { persistedReview } from "./review-dispatch.js";
@@ -127,7 +128,7 @@ function clarificationForPlan(state: PipelineState) {
 export function renderPlanClarification(state: PipelineState): string {
   const clarification = clarificationForPlan(state);
   return clarification ? "\n\nThe prior Plan is context. Apply only operator_answer to its recorded question.\n" +
-    JSON.stringify(clarification) : "";
+    promptData(clarification) : "";
 }
 
 /**
@@ -140,7 +141,8 @@ function nextPlanAction(state: PipelineState, define: DefineHandoffV1, request: 
   const prior_review = sentBack.at(-1);
   const plan = proposal && bindPlanProposal(define, proposal, request.policy_skills);
   const impact = request.impact_evidence_v1 && projectImpact(request.impact_evidence_v1);
-  const context = { ...(impact && { impact_evidence_v1: impact }), define, intent: state.feature_description, clarification: clarificationForPlan(state),
+  const context = { ...(impact && { impact_evidence_v1: impact }), define, intent: state.feature_description,
+    ...(state.scope_decision && { scope_decision: state.scope_decision }), clarification: clarificationForPlan(state),
     policy_skills: request.policy_skills };
   return plan
     ? { plan, action: planAction(REVIEW, reviewId(input_sha256, plan.plan_sha256, sentBack), request.reviewer, { ...context, plan, prior_review }) }
@@ -151,10 +153,14 @@ function nextPlanAction(state: PipelineState, define: DefineHandoffV1, request: 
 /** Whether a model action is over the budget of one action. */
 const overBudget = (action: ReviewBatch): boolean => !fitsModelAction(JSON.stringify(action));
 
-/** Every input of the review: a change to any of them starts a fresh draft. */
+/**
+ * Every input of the review: a change to any of them starts a fresh draft.
+ * JSON leaves out a member that is undefined, so a run with no scope
+ * decision keeps the input it had before scope decisions were recorded.
+ */
 function planningInput(state: PipelineState, define: DefineHandoffV1): string {
   return fileSha256(JSON.stringify({ define, intent: state.feature_description, request: state.planning_request,
-    clarification: clarificationForPlan(state) }));
+    clarification: clarificationForPlan(state), scope_decision: state.scope_decision }));
 }
 
 function store(state: PipelineState, planning: PlanState): PipelineState {

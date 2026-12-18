@@ -17,6 +17,7 @@ import { validateDefineReadiness, validateDocument } from "@prd-gen/validation";
 import { findDefineDecisionConflicts } from "../define-decisions.js";
 import { documentSections } from "../section-plan.js";
 import { semanticReviewFindings } from "../semantic-review.js";
+import { DETERMINISTIC_VIOLATIONS_PREFIX, deterministicViolationsLine } from "./deterministic-violations.js";
 import type { VerificationSummary } from "../types/actions.js";
 import type { PipelineState } from "../types/state.js";
 import type { VerificationPolicyConfig } from "../types/state/verification-policy.js";
@@ -245,7 +246,7 @@ export function refreshDefineOutcome(state: PipelineState, findings: ReturnType<
   if (added.length === 0) return state;
   const reasons = [...priorReasons, ...added];
   const report = validateDocument(documentSections(state.sections));
-  const recalculated = ["Self-check complete", "Hard-output score: ", "Deterministic violations: "];
+  const recalculated = ["Self-check complete", "Hard-output score: ", DETERMINISTIC_VIOLATIONS_PREFIX];
   const summary = pending.summary.split("\n").filter(line =>
     !recalculated.some(prefix => line.startsWith(prefix))).join("\n");
   return {
@@ -256,7 +257,7 @@ export function refreshDefineOutcome(state: PipelineState, findings: ReturnType<
         // The summary is read back by line (above): a reason of several lines is written on one.
         `Self-check complete: NEEDS ATTENTION (${reasons.map(onOneLine).join("; ")}).`,
         `Hard-output score: ${report.totalScore.toFixed(2)} / 1.00`,
-        `Deterministic violations: ${report.violations.length}`,
+        deterministicViolationsLine(report),
         summary,
       ].join("\n"),
       outcome: { status: "needs_attention", reasons },

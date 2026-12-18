@@ -1,7 +1,8 @@
 import { missingPolicy, policyProof } from "./policy-skills.js";
 import { permitsDefineHandoff } from "./architect-os-boundary.js";
 import { findDefineDecisionConflicts } from "./define-decisions.js";
-import { semanticReviewFindings } from "./semantic-review.js";
+import { scopeReviewFindings, semanticReviewFindings } from "./semantic-review.js";
+import type { ScopeFinding } from "./scope-review-findings.js";
 import { jiraTicketsRefusal } from "./jira-refusal.js";
 import { planReviewRecord } from "./reviewed-plan.js";
 import { z } from "zod";
@@ -140,17 +141,23 @@ export function readDefineHandoff(state: PipelineState, action: NextAction | nul
 /**
  * The Define a run's review judged in full, whatever the review concluded:
  * the document projects, every section passed, the self-check passed and
- * every claim has a verdict. What the policy makes of those verdicts is not
- * read here: projectVerifiedDefine adds it, and a refused review is asked
- * about only when nothing else refuses (handlers/define-findings.ts).
+ * every claim has a verdict, and the scope review read this document and
+ * decided both axes. What the policy makes of the verdicts, and the scope
+ * review's findings on the content, are not read here: projectVerifiedDefine
+ * adds them, and a refused review is asked about only when nothing else
+ * refuses (handlers/define-findings.ts).
  */
 export function projectJudgedDefine(state: PipelineState): Projection {
-  const document = projectDefineState(state);
+  const document = projectDefineContent(state);
   if ("error" in document) return document;
+  // The findings of the scope review on the content are part of what the review concluded (handlers/define-findings.ts);
+  // a review that cannot be read, or an axis it could not decide, refuses the Define as it stands.
+  const scope = scopeReviewFindings(state);
+  if (scope === undefined) return refusal("define_not_ready", findingsMessage(semanticReviewFindings(state)));
   const completion = state.pending_completion;
   const verification = completion?.verification;
   const judged = new Set(verification?.judge_verdicts?.map(({ claim_id }) => claim_id));
-  if (completion?.outcome?.status !== "passed" || !verification ||
+  if (!selfCheckPassed(completion?.outcome, scope) || !verification ||
       judged.size === 0 || judged.size !== verification.claims_evaluated ||
       prdSections(state.sections).some(section => section.status !== "passed")) {
     return refusal("define_not_ready", "Define requires passed PRD sections, a passed self-check and detailed verification evidence.");
@@ -158,10 +165,23 @@ export function projectJudgedDefine(state: PipelineState): Projection {
   return document;
 }
 
+/**
+ * The self-check passed: its outcome passed, or the only reasons recorded on
+ * it since are findings of the scope review on the content
+ * (refreshDefineOutcome adds them at the gate, one reason per finding).
+ */
+function selfCheckPassed(outcome: DoneOutcome | undefined, scope: readonly ScopeFinding[]): boolean {
+  const findings = new Set(scope.map(({ message }) => message));
+  return outcome?.status === "passed" ||
+    (outcome !== undefined && outcome.reasons.length > 0 && outcome.reasons.every(reason => findings.has(reason)));
+}
+
 /** Shared by the automatic completion gate and the read-only projection. */
 export function projectVerifiedDefine(state: PipelineState): Projection {
   const document = projectJudgedDefine(state);
   if ("error" in document) return document;
+  const semanticFindings = semanticReviewFindings(state);
+  if (semanticFindings.length > 0) return refusal("define_not_ready", findingsMessage(semanticFindings));
 
   const policy = evaluatePolicy(state.pending_completion!.verification, resolveVerificationPolicy(state.verification_policy));
   if (policy.status !== "pass") {
@@ -175,6 +195,16 @@ export function projectVerifiedDefine(state: PipelineState): Projection {
 
 /** What the saved document, its tickets and its scope review project, apart from the run's evidence. */
 function projectDefineState(state: PipelineState): Projection {
+  const document = projectDefineContent(state);
+  if ("error" in document) return document;
+  // Every finding of the review is named: each is one bounded message (semantic-review.ts), at most twelve.
+  const semanticFindings = semanticReviewFindings(state);
+  if (semanticFindings.length > 0) return refusal("define_not_ready", findingsMessage(semanticFindings));
+  return document;
+}
+
+/** What the saved document and its tickets project, apart from the run's evidence and its scope review. */
+function projectDefineContent(state: PipelineState): Projection {
   const jira = state.jira_result;
   const sections = documentSections(state.sections);
   const parsed = DefineHandoffV1Schema.safeParse({
@@ -202,9 +232,6 @@ function projectDefineState(state: PipelineState): Projection {
   // of the Markdown-only generator reads without them.
   const ticketRefusal = jiraTicketsRefusal(state);
   if (ticketRefusal) return refusal("define_not_ready", ticketRefusal);
-  // Every finding of the review is named: each is one bounded message (semantic-review.ts), at most twelve.
-  const semanticFindings = semanticReviewFindings(state);
-  if (semanticFindings.length > 0) return refusal("define_not_ready", findingsMessage(semanticFindings));
   return { handoff: parsed.data };
 }
 

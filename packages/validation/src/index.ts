@@ -28,3 +28,4 @@ export {
   type AuditRuleFamily,
 } from "./audit-flags/index.js";
 export { isNormativeDefineQuote, projectDefineDocument } from "./define-handoff.js";
+export { requestLead, withoutFrontMatter, type RequestLead } from "./request-lead.js";

@@ -130,7 +130,10 @@
       "code": [{ "path": "packages/orchestration/src/handlers/define-findings.ts", "symbol": "define_finding_" }],
       "tests": [{ "path": "packages/orchestration/src/__tests__/define-revision.test.ts",
         "title": "records the review with its report, then asks about the finding instead of ending",
-        "mentions": "define_finding_" }]
+        "mentions": "define_finding_" },
+        { "path": "packages/orchestration/src/__tests__/define-scope-findings.test.ts",
+          "title": "leaves the repair to the drafter, or ends the run when the operator stops",
+          "mentions": "REPAIR_FROM_REVIEW" }]
     },
     {
       "id": "policy-skills", "stage": "verify", "title": "Organization policies applied as skills",

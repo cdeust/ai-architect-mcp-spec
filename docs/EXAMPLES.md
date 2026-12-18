@@ -238,7 +238,7 @@ The host issues all judges in parallel (one message, multiple Agent tool calls) 
   → envelope {
       action: {
         kind: "done",
-        summary: "Self-check complete.\nSections: 11/11 passed, 0 failed.\nDeterministic violations: 0\n...",
+        summary: "Self-check complete.\nSections: 11/11 passed, 0 failed.\nDeterministic violations: 0 in the whole document (0 blocking, 0 of them critical; 0 advisory, which block nothing)\n...",
         artifacts: ["overview: passed", "goals: passed", ..., "testing: passed"],
         verification: {
           claims_evaluated: 38,

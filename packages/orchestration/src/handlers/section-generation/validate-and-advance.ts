@@ -149,9 +149,15 @@ export function applyRetryArmPolicy(
 /**
  * Transition a section to "failed" and record the error.
  *
+ * The section keeps its last draft and, with it, that draft's blocking
+ * violations: `drafted` when this attempt drafted one, else the draft and
+ * violations it already held (an empty reply drafts nothing). The report
+ * reads violation_count as the blocking violations of that draft.
+ *
  * Precondition:  reason is a non-empty string describing why the section failed.
  * Postcondition: state.errors has one new "section_failure" entry; active
- *   section status is "failed".
+ *   section status is "failed"; violation_count is last_violations.length
+ *   when this attempt drafted.
  *
  * source: coding-standards §1.1 SRP — failure path isolated from retry path.
  */
@@ -159,15 +165,14 @@ export function failSection(
   state: PipelineState,
   active: SectionStatus,
   reason: string,
-  draft?: string,
-  violations: readonly string[] = [],
+  drafted?: { readonly draft: string; readonly violations: readonly string[] },
 ): { state: PipelineState; action: HandlerAction } {
   const next: SectionStatus = {
     ...active,
     status: "failed",
-    content: draft ?? active.content,
-    violation_count: violations.length || active.violation_count,
-    last_violations: [...violations],
+    ...(drafted && {
+      content: drafted.draft, violation_count: drafted.violations.length, last_violations: [...drafted.violations],
+    }),
   };
   const stateWithSection = replaceSection(state, next);
   let stateWithError = appendError(
@@ -248,7 +253,7 @@ export function validateAndAdvance(
   const size = reviewChars(draft);
   if (share !== undefined && size > share) {
     violations.push(`[review_share] This section takes ${size} characters of the independent review's invocation ` +
-      `(a line break counts 3, a double quote or a backslash 4); its share is ${share}. Shorten it: state each item once.`);
+      `(a line break counts 3, a double quote or a backslash 4, a "<" 7); its share is ${share}. Shorten it: state each item once.`);
   }
   // The Define a planning run delivers is refused here, where its section is drafted, not after every paid step (#485).
   violations.push(...defineDraftViolations(state, active.section_type, draft)
@@ -314,8 +319,7 @@ export function validateAndAdvance(
       state,
       activeWithLog,
       `Failed validation after ${effectiveMaxAttempts} attempts. Violations: ${violations.join("; ")}`,
-      draft,
-      violations,
+      { draft, violations },
     );
   }
 

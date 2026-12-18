@@ -171,9 +171,11 @@ describe("prompt-evals harness and pass-rate gate", () => {
     expect(scopeCreepRecord.planning_eval?.define_review_invoked).toBe(true);
     expect(scopeCreepRecord.planning_eval?.define_review_clear).toBe(false);
     expect(scopeCreepRecord.planning_eval?.plan_review_clear).toBe(false);
-    expect(scopeCreepRecord.quality.outcome?.reasons).toEqual([
-      'semantic_review: scope_creep (finding): "one identity provider, Google" (answer-0) conflicts with "The system supports OAuth login via Google and GitHub." (section-1)',
-    ]);
+    // The finding is asked as a repair question, as a judge's refusal is; this plan registers no answer to it.
+    expect(scopeCreepRecord.terminal).toEqual({
+      kind: "stopped", reason: expect.stringMatching(/^unregistered question: define_finding_[a-f0-9]{64}$/),
+    });
+    expect(scopeCreepRecord.quality.outcome).toBeNull();
     expect(evaluateArm(scopeCreepRecord, arms[1].plan.pass_criteria!).passed).toBe(false);
 
     // 5. Suite pass-rate gate computes exact rate and fails closed on empty or below-threshold suites.

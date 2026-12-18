@@ -6,9 +6,12 @@
  * tickets as one JSON object; the pipeline validates them and renders
  * 07-jira-tickets.md.
  */
+import { scopeDecisionBlock } from "./scope-decision-block.js";
 
 export interface JiraPromptInput {
   readonly feature_description: string;
+  /** The operator's scope decision (state.scope_decision). Absent: the prompt is byte-identical to before. */
+  readonly scope_decision?: string;
   readonly source_sections: ReadonlyArray<{
     section_type: string;
     content: string;
@@ -36,6 +39,7 @@ export function buildJiraPrompt(input: JiraPromptInput): string {
     `<role>You generate JIRA tickets from a PRD.</role>`,
     "",
     `<feature>${input.feature_description}</feature>`,
+    ...scopeDecisionBlock(input.scope_decision, "plan tickets only within it."),
     "",
     `<source_prd>`,
     sourceBlock,

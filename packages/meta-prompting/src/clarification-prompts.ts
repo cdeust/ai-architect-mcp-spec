@@ -7,6 +7,7 @@
  * COMPOSE a question, then asks the user via AskUserQuestion.
  */
 
+import { scopeDecisionBlock } from "./scope-decision-block.js";
 import {
   PRD_CONTEXT_CONFIGS,
   REQUEST_SIZE_DEFAULT,
@@ -24,6 +25,12 @@ export interface ClarificationPromptInput {
    */
   readonly request_size?: RequestSize;
   readonly round: number;
+  /**
+   * The operator's decision on the scope of the feature, recorded beside it
+   * by the feasibility gate (state.scope_decision). Absent: no decision, and
+   * the prompt is byte-identical to before.
+   */
+  readonly scope_decision?: string;
   readonly prior_qa: ReadonlyArray<{ question: string; answer?: string }>;
   readonly recall_summary: string;
   /**
@@ -60,6 +67,7 @@ export function buildClarificationPrompt(
     "",
     `<feature>${input.feature_description}</feature>`,
     "",
+    ...scopeDecisionBlock(input.scope_decision, "ask only within it."),
     `<round>${input.round} of ${clarificationRangeFor(input.prd_context, input.request_size ?? REQUEST_SIZE_DEFAULT)[1]}</round>`,
     "",
     `<prior_questions_and_answers>`,

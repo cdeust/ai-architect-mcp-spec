@@ -8,6 +8,7 @@
  */
 
 import type { PipelineState } from "../types/state.js";
+import { SemanticReviewAxisNameSchema } from "../types/state/verification-plan.js";
 import { clarificationSourceId } from "../define-decisions.js";
 import { revisionFileName } from "../define-revision.js";
 import { describePlanProposal, planReviewReasons, planRevisionHistory } from "../plan-outcome.js";
@@ -70,7 +71,7 @@ function renderSectionsSummary(state: PipelineState): string {
         s.last_violations.length > 0
           ? `\n  Violations (last attempt): ${s.last_violations.join("; ")}`
           : "";
-      return `- **${SECTION_DISPLAY_NAMES[s.section_type] ?? s.section_type}**: ${s.status} (attempt ${s.attempt}, ${s.violation_count} violation(s) recorded)${violations}`;
+      return `- **${SECTION_DISPLAY_NAMES[s.section_type] ?? s.section_type}**: ${s.status} (attempt ${s.attempt}, ${s.violation_count} blocking violation(s) in its last draft)${violations}`;
     })
     .join("\n");
 }
@@ -287,6 +288,10 @@ function renderPlanReview(state: PipelineState): string[] {
  *
  * A claim the review before had accepted, and which this review refuses,
  * is named: its text was kept, so what changed around it is what refused it.
+ *
+ * A finding of a judge is named by its claim. A finding of the scope review
+ * is named by its message, which holds its axis and its citations: two
+ * findings on one axis are told apart by what they cite.
  */
 function renderRevisions(state: PipelineState): string[] {
   const rounds = state.define_revision?.rounds ?? [];
@@ -298,13 +303,14 @@ function renderRevisions(state: PipelineState): string[] {
       .map(({ subject }) => subject);
     return [
       index === 0 ? "Review of the first document:" : `Review of revision ${index}:`,
-      ...round.findings.map(({ subject, verdicts, resolution }) => {
+      ...round.findings.map(({ subject, text, verdicts, resolution }) => {
+        const named = SemanticReviewAxisNameSchema.safeParse(subject).success ? text : subject;
         const given = verdicts.map(({ verdict, reviewer }) => `${verdict}, ${reviewer}`).join("; ");
         const settled = resolution === undefined
           ? (state.define_revision!.stopped ? "stopped by the operator" : "the operator is asked next")
           : resolution.by === "drafter" ? "left to the drafter, from the reviewer's reason"
           : `answered by the operator (${clarificationSourceId(state.clarifications[resolution.clarification]!.round, resolution.clarification)})`;
-        return `- ${subject} (${given}): ${settled}`;
+        return `- ${named} (${given}): ${settled}`;
       }),
       ...(reversed.length > 0 ? [`Accepted by the review before, refused by this one: ${reversed.join(", ")}.`] : []),
       "",
