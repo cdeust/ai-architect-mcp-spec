@@ -57286,7 +57286,12 @@ var COMMON_RULES = [
   "5. No `AnyCodable`, `AnyJSON` \u2014 heterogeneous JSON is an explicit type.",
   "6. NFR claims (latency, throughput, fps, storage) MUST specify a measurement method.",
   "7. Story-point totals must add up. No self-referencing dependencies.",
-  "8. Architectural patterns: ports/adapters in code examples, not frameworks in domain."
+  "8. Architectural patterns: ports/adapters in code examples, not frameworks in domain.",
+  // #486: a draft that writes "the sources do not say" declares a condition no requirement covers, and the
+  // independent review refuses it (architect-os rehearsal of 2026-12-18, run run_mxsbg2bc_08ppv9).
+  "9. Leave no case open. When you notice a case the sources do not decide (an input type, a key, an engine), either state its behaviour as a requirement or criterion that follows from the operator's decisions, or exclude it explicitly and say what it does instead. Never write that the sources do not say, or that a behaviour is undefined or left as it falls.",
+  // #485: a line or table row that opens with an ID defines it again (Define projection, define-draft.ts).
+  "10. Define each FR, NFR or AC ID once. Elsewhere, name an ID inside a sentence, never as the first cell of a table row or the first word of a line."
 ];
 var PER_SECTION_GUIDANCE = {
   overview: "1-2 paragraphs. State problem, audience, success measure. No requirements here.",

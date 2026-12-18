@@ -192,6 +192,16 @@ describe("buildClarificationPrompt", () => {
 });
 
 describe("buildSectionPrompt", () => {
+  it.each(["requirements", "acceptance_criteria", "testing"] as const)("tells the %s drafter to leave no case open and to define each ID once", (section_type) => {
+    const out = buildSectionPrompt({ section_type, feature_description: "f", prd_context: "feature", recall_summary: "",
+      prior_violations: [], attempt: 1 });
+    expect(out).toContain("9. Leave no case open. When you notice a case the sources do not decide (an input type, a key, an engine), " +
+      "either state its behaviour as a requirement or criterion that follows from the operator's decisions, or exclude it explicitly " +
+      "and say what it does instead. Never write that the sources do not say, or that a behaviour is undefined or left as it falls.");
+    expect(out).toContain("10. Define each FR, NFR or AC ID once. Elsewhere, name an ID inside a sentence, never as the first cell of a " +
+      "table row or the first word of a line.");
+  });
+
   it("includes the section display name and PRD context", () => {
     const out = buildSectionPrompt({
       section_type: "requirements",
