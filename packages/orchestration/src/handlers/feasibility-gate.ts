@@ -47,6 +47,8 @@ const EPIC_SIGNALS = [
 const ABBREVIATIONS = new Set(["cf", "eg", "ie", "incl", "viz", "vs"]);
 /** An abbreviation of single letters, each with its period: "e.g", "i.e", "U.S", "E.U". */
 const LETTER_ABBREVIATION = /^(\p{L}\.)+\p{L}$/u;
+/** The word a period ends: the letters and periods just before it, without a bracket or quote that opens it. */
+const WORD_BEFORE = /[\p{L}.]*$/u;
 
 /**
  * Whether the period at `end` of `line` ends its sentence. It does not after
@@ -58,9 +60,8 @@ const LETTER_ABBREVIATION = /^(\p{L}\.)+\p{L}$/u;
  * "example.com.".
  */
 function endsSentence(line: string, end: number): boolean {
-  let start = end;
-  while (start > 0 && !/\s/.test(line[start - 1]!)) start--;
-  const word = line.slice(start, end).replace(/^[("'[]+/, "");
+  // WORD_BEFORE matches every text, the empty one included.
+  const word = WORD_BEFORE.exec(line.slice(0, end))![0];
   if (ABBREVIATIONS.has(word.toLowerCase())) return false;
   if (!LETTER_ABBREVIATION.test(word)) return true;
   return word === word.toUpperCase() && /^\s+\p{Lu}/u.test(line.slice(end + 1));

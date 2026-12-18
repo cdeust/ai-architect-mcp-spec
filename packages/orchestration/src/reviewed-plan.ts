@@ -153,10 +153,14 @@ function nextPlanAction(state: PipelineState, define: DefineHandoffV1, request: 
 /** Whether a model action is over the budget of one action. */
 const overBudget = (action: ReviewBatch): boolean => !fitsModelAction(JSON.stringify(action));
 
-/** Every input of the review: a change to any of them starts a fresh draft. */
+/**
+ * Every input of the review: a change to any of them starts a fresh draft.
+ * JSON leaves out a member that is undefined, so a run with no scope
+ * decision keeps the input it had before scope decisions were recorded.
+ */
 function planningInput(state: PipelineState, define: DefineHandoffV1): string {
   return fileSha256(JSON.stringify({ define, intent: state.feature_description, request: state.planning_request,
-    clarification: clarificationForPlan(state), ...(state.scope_decision && { scope_decision: state.scope_decision }) }));
+    clarification: clarificationForPlan(state), scope_decision: state.scope_decision }));
 }
 
 function store(state: PipelineState, planning: PlanState): PipelineState {

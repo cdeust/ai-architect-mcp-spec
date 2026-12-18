@@ -108,6 +108,10 @@ describe("a scope review finding on the rehearsal's Define", () => {
     const stopped = step({ state: reported.state, result: answer(reported.action, { selected: [STOP_REVISION] }) });
     expect(stopped.state.define_revision?.stopped).toBe(true);
     expect(stopped.action.kind).toBe("done");
+    // The run that ended says why its Define is not served, read with its last action or after it: the finding the operator left.
+    for (const action of [stopped.action, null]) {
+      expect(readDefineHandoff(stopped.state, action)).toEqual({ error: { code: "define_not_ready", message: FINDINGS.r2 } });
+    }
   });
 
   it("ends the run, saying why, when the run has no operator turn left for the finding", () => {
@@ -213,6 +217,9 @@ describe("a scope creep pair that cites an accepted requirement", () => {
     };
     const { written, reported } = throughReport(reviewed(state, axes));
     const round = reported.state.define_revision!.rounds[0]!;
+    expect(round.findings.map(({ verdicts }) => verdicts.map(({ reason }) => reason))).toEqual([
+      ["An explicit exclusion conflicts with a normative requirement or acceptance criterion."], [REVIEWER_REASON], [REVIEWER_REASON],
+    ]);
     expect(round.findings.map(({ subject, claims, spans }) => ({ subject, claims, spans }))).toEqual([
       { subject: "scope_creep", claims: ["FR-001"], spans: [] },
       { subject: "missing_edge_case", claims: ["FR-002"], spans: [] },

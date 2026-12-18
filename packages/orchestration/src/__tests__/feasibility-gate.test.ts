@@ -71,6 +71,22 @@ describe("the statement of a request: where a period ends no sentence", () => {
     ["Move hosting to the E.U. The move touches DNS.", "Move hosting to the E.U."],
     ["Ship with the U.S. Postal Service and also FedEx, plus UPS.", "Ship with the U.S."],
     ["Comply with E.U. GDPR and also CCPA, plus HIPAA.", "Comply with E.U."],
+    ["Move hosting to the E.U.  The move touches DNS.", "Move hosting to the E.U."],
+  ]);
+});
+
+// Each case names one rule of the cut: a word of ABBREVIATIONS, the shape of a letter abbreviation, what a "?" ends.
+describe("the statement of a request: each rule of the cut into sentences", () => {
+  statement([
+    ["Fix. Then more and also, a, b.", "Fix."],
+    ["Add counts, eg. Rust. Then more.", "Add counts, eg. Rust."],
+    ["Count symbols, ie. nodes. Then more.", "Count symbols, ie. nodes."],
+    ["Ship the CLI, incl. its docs. Then more.", "Ship the CLI, incl. its docs."],
+    ["Use one parser, viz. markdown-it. Then more.", "Use one parser, viz. markdown-it."],
+    ["Use the tool a.k.a. the parser. Then more.", "Use the tool a.k.a. the parser."],
+    ["Hire a Ph.D. The team grows.", "Hire a Ph.D."],
+    ["Run a.out. Then more.", "Run a.out."],
+    ["Is it this vs? That and more, plus X.", "Is it this vs?"],
   ]);
 });
 

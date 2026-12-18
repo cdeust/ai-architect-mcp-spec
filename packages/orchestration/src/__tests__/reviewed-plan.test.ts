@@ -284,6 +284,13 @@ describe("attacks on the review evidence", () => {
     expect(readReviewedPlan(rekeyed(drafter), define, "delivery")).toHaveProperty("error.code", "plan_review_required");
   });
 
+  it("drafts under an input that holds the operator's scope decision, and only when there is one", () => {
+    const scope_decision = { question: "This looks like an epic. Pick one focus.", answer: "Google sign-in only." };
+    expect(run(seed).action?.batch_id).toBe(draftIdOf(inputOf(request)));
+    expect(run({ ...seed, scope_decision }).action?.batch_id).toBe(draftIdOf(
+      sha({ define, intent: seed.feature_description, request, clarification: undefined, scope_decision })));
+  });
+
   it("refuses a review from the drafter's model under a handed-back request that names it for both roles", () => {
     const altered = { ...request, reviewer: drafter };
     const input_sha256 = inputOf(altered);

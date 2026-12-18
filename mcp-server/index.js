@@ -58022,11 +58022,9 @@ var EPIC_SIGNALS = [
 ];
 var ABBREVIATIONS = /* @__PURE__ */ new Set(["cf", "eg", "ie", "incl", "viz", "vs"]);
 var LETTER_ABBREVIATION = new RegExp("^(\\p{L}\\.)+\\p{L}$", "u");
+var WORD_BEFORE = /[\p{L}.]*$/u;
 function endsSentence(line, end) {
-  let start = end;
-  while (start > 0 && !/\s/.test(line[start - 1]))
-    start--;
-  const word = line.slice(start, end).replace(/^[("'[]+/, "");
+  const word = WORD_BEFORE.exec(line.slice(0, end))[0];
   if (ABBREVIATIONS.has(word.toLowerCase()))
     return false;
   if (!LETTER_ABBREVIATION.test(word))
@@ -58639,7 +58637,7 @@ function planningInput(state, define2) {
     intent: state.feature_description,
     request: state.planning_request,
     clarification: clarificationForPlan(state),
-    ...state.scope_decision && { scope_decision: state.scope_decision }
+    scope_decision: state.scope_decision
   }));
 }
 function store(state, planning) {
