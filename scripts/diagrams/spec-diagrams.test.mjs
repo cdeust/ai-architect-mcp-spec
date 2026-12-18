@@ -1300,7 +1300,11 @@ describe("each view holds only what the paper look admits", () => {
     const elements = new Set(LOOK.closed.elements);
     const attributes = new Set(LOOK.closed.attributes);
     for (const [path, svg] of views()) {
-      const tags = [...svg.replace(/<!--[\s\S]*?-->/g, "").matchAll(/<([a-zA-Z]+)((?:\s+[\w:-]+="[^"]*")*)\s*\/?>/g)];
+      // A comment is matched as a whole by the first branch, so its text is never read as a tag;
+      // the view holds exactly its two header comments.
+      const marks = [...svg.matchAll(/<!--[\s\S]*?-->|<([a-zA-Z]+)((?:\s+[\w:-]+="[^"]*")*)\s*\/?>/g)];
+      expect(marks.filter(([, name]) => name === undefined), path).toHaveLength(2);
+      const tags = marks.filter(([, name]) => name !== undefined);
       expect(tags.length, path).toBeGreaterThan(50);
       for (const [, name, attrs] of tags) {
         expect(elements.has(name), `${path}: <${name}>`).toBe(true);
