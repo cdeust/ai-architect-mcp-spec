@@ -72,6 +72,8 @@ const REFUSALS = {
   plan_models_unavailable:
     "Configure PRD_GEN_PLAN_DRAFTER and PRD_GEN_PLAN_REVIEWER (provider/model) with different models for plan drafting and review, and PRD_GEN_PLAN_VERDICT_CAP (a positive whole number) for its self-check verdicts.",
   cortex_mode_unsupported: "A run with plan_step makes no Cortex call (cortex_enabled false); any other run calls Cortex (cortex_enabled true).",
+  plan_panel_route_required:
+    "This planning run may draft a section whose architecture claims need a second, independent judge: configure PRD_GEN_PLAN_PANEL_REVIEWER (provider/model) with a model other than the drafter's and the reviewer's, or declare a prd_context and request_size that plan no such section.",
 } as const;
 
 async function refused(args: Record<string, unknown>, code: keyof typeof REFUSALS) {
@@ -305,9 +307,23 @@ describe("start_pipeline for a planning run", () => {
     await refused(PLANNING_START, "plan_models_unavailable");
   });
 
-  it("takes the panel reviewer from the server's environment", async () => {
+  // architect-os rehearsal of 2026-12-18 (run_mxs9z72x_027i9g): without a panel route, a standard feature run drafted
+  // for ten paid minutes before its self-check stopped on architecture_panel_route_required. The plan says it at start.
+  it.each([
+    ["a standard feature", { request_size: "standard" }],
+    ["a feature of undeclared size", { request_size: undefined }],
+    ["an undeclared kind, which may be an incident", { prd_context: undefined }],
+  ])("refuses %s without a panel reviewer, before any action", async (_name, change) => {
+    configure({});
+    const before = runs.inFlightCount();
+    await refused({ ...PLANNING_START, ...change }, "plan_panel_route_required");
+    expect(runs.inFlightCount()).toBe(before);
+  });
+
+  // A tiny feature plans no such section: every other case of this file starts one without a panel reviewer.
+  it("takes the panel reviewer from the server's environment, and starts a standard feature with it", async () => {
     configure({ PRD_GEN_PLAN_PANEL_REVIEWER: routeEnv(panel) });
-    const { state } = await startedState(PLANNING_START);
+    const { state } = await startedState({ ...PLANNING_START, request_size: "standard" });
     expect(state.planning_request).toEqual({ step: PLAN_STEP, drafter, reviewer, panel_reviewer: panel, verdict_cap: PLANNING_VERDICT_CAP });
   });
 

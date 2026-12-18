@@ -1,5 +1,7 @@
 import { describe, expect, it } from "vitest";
+import { SectionTypeSchema } from "@prd-gen/core";
 import {
+  ARCHITECTURE_CLAIM_SECTIONS,
   extractClaims,
   extractClaimsFromDocument,
   identifierWords,
@@ -9,6 +11,16 @@ import {
   extractClaimSpans,
   extractClaimSpansFromDocument,
 } from "../claim-spans.js";
+
+describe("ARCHITECTURE_CLAIM_SECTIONS", () => {
+  // A planning run refuses to start without a panel reviewer when it plans one of these sections (#484): the list
+  // must be exactly the sections whose claims can be typed "architecture", or the refusal comes too late or too often.
+  it.each(SectionTypeSchema.options)("names %s exactly when its claims can be typed architecture", (section) => {
+    const typed = extractClaims(section, "The adapter follows a hexagonal, event-driven design.")
+      .some(({ claim_type }) => claim_type === "architecture");
+    expect(ARCHITECTURE_CLAIM_SECTIONS.includes(section)).toBe(typed);
+  });
+});
 
 describe("extractClaims", () => {
   it("extracts FR claims from a requirements section", () => {

@@ -8,11 +8,13 @@
 
 import {
   effectiveRequestSize,
+  PRDContextSchema,
   requestSizePlan,
   type PRDContext,
   type RequestSize,
   type SectionType,
 } from "@prd-gen/core";
+import { ARCHITECTURE_CLAIM_SECTIONS } from "@prd-gen/verification";
 
 export const SECTIONS_BY_CONTEXT: Record<PRDContext, readonly SectionType[]> = {
   proposal: [
@@ -106,6 +108,21 @@ export const SECTIONS_BY_CONTEXT: Record<PRDContext, readonly SectionType[]> = {
  */
 export function plannedSections(context: PRDContext, size: RequestSize): readonly SectionType[] {
   return requestSizePlan(context, size)?.sections ?? SECTIONS_BY_CONTEXT[context];
+}
+
+/**
+ * postcondition: whether a run of this kind and size may draft a section
+ *                whose claims can be typed "architecture"
+ *                (ARCHITECTURE_CLAIM_SECTIONS), each judged by two models:
+ *                by the plan of its kind when the kind is declared, by the
+ *                plan of every kind otherwise, since the run may read its
+ *                kind later (an incident keeps its technical specification
+ *                at any size). start_pipeline refuses such a planning run
+ *                without a panel reviewer before any model is called (#484).
+ */
+export function plansArchitectureClaims(context: PRDContext | null, size: RequestSize): boolean {
+  const kinds = context === null ? PRDContextSchema.options : [context];
+  return kinds.some((kind) => plannedSections(kind, size).some((section) => ARCHITECTURE_CLAIM_SECTIONS.includes(section)));
 }
 
 /**

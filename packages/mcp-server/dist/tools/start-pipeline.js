@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { ImpactEvidenceInputSchema, projectImpact, PolicySkillsSchema, policyFits, AcceptedIntentV1Schema, contentSha256, newPipelineState, step, PlanStepNameSchema, PlanningRequestSchema } from "@prd-gen/orchestration";
+import { ImpactEvidenceInputSchema, projectImpact, PolicySkillsSchema, policyFits, AcceptedIntentV1Schema, contentSha256, newPipelineState, plansArchitectureClaims, step, PlanStepNameSchema, PlanningRequestSchema } from "@prd-gen/orchestration";
 import { PRDContextSchema, RequestSizeSchema, REQUEST_SIZE_CONFIGS, REQUEST_SIZE_DEFAULT } from "@prd-gen/core";
 import { drainEvidenceQueues } from "../evidence-drain.js";
 import { withRetryPolicy } from "../retry-policy-wiring.js";
@@ -105,6 +105,10 @@ const handleStartPipeline = async ({ feature_description, codebase_path, skip_pr
     const planning = planningRun ? configuredPlanRoutes(plan_step) : undefined;
     if (planning === null)
         return planRefusal("plan_models_unavailable");
+    // The second judge of an architecture claim is known to be needed from the plan alone: refuse before any model call.
+    if (planning && !planning.panel_reviewer && plansArchitectureClaims(prd_context ?? null, request_size ?? REQUEST_SIZE_DEFAULT)) {
+        return planRefusal("plan_panel_route_required");
+    }
     const run_id = generateRunId();
     const reviewModel = process.env.PRD_GEN_SEMANTIC_REVIEW_MODEL?.trim() || undefined;
     const initial = newPipelineState({

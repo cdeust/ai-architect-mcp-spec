@@ -8,6 +8,7 @@ export {
 
 // Claim extraction
 export {
+  ARCHITECTURE_CLAIM_SECTIONS,
   extractClaims,
   extractClaimsFromDocument,
 } from "./claim-extractor.js";

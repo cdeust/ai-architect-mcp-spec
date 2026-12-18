@@ -54738,6 +54738,1163 @@ function appendError(state, message, kind) {
   };
 }
 
+// packages/verification/dist/judge-selector.js
+function genius(name325) {
+  return { kind: "genius", name: name325 };
+}
+function team(name325) {
+  return { kind: "team", name: name325 };
+}
+var PANELS = {
+  // Substitutability, near-decomposability, pattern fit
+  architecture: {
+    genius: [genius("liskov"), genius("simon"), genius("alexander")],
+    team: [team("code-reviewer"), team("architect")],
+    high_stakes: true
+  },
+  // Order-of-magnitude sanity, queuing limits, efficiency bounds
+  performance: {
+    genius: [genius("fermi"), genius("erlang"), genius("carnot")],
+    team: [team("code-reviewer")],
+    high_stakes: true
+  },
+  // Invariant reasoning, happens-before, contract substitutability
+  correctness: {
+    genius: [genius("dijkstra"), genius("lamport"), genius("liskov")],
+    team: [team("test-engineer"), team("engineer")],
+    high_stakes: true
+  },
+  // Correctness discipline, error archaeology, integrity audit
+  security: {
+    genius: [genius("dijkstra"), genius("wu"), genius("feynman")],
+    team: [team("security-auditor")],
+    high_stakes: true
+  },
+  // Mass-balance accounting, contract substitutability, predictive table
+  data_model: {
+    genius: [genius("lavoisier"), genius("liskov"), genius("mendeleev")],
+    team: [team("dba"), team("code-reviewer")],
+    high_stakes: true
+  },
+  // Falsifiability, integrity audit, error archaeology
+  test_coverage: {
+    genius: [genius("popper"), genius("feynman"), genius("wu")],
+    team: [team("test-engineer")],
+    high_stakes: false
+  },
+  // Order-of-magnitude + conservation
+  story_point_arithmetic: {
+    genius: [genius("fermi"), genius("lavoisier")],
+    team: [],
+    high_stakes: false
+  },
+  // Four-causes interrogation, claim-evidence-warrant chains
+  fr_traceability: {
+    genius: [genius("aristotle"), genius("toulmin")],
+    team: [team("code-reviewer")],
+    high_stakes: false
+  },
+  // Fragility classification, debiasing, falsifiability
+  risk: {
+    genius: [genius("taleb"), genius("kahneman"), genius("popper")],
+    team: [],
+    high_stakes: false
+  },
+  // Exhaustive-space audit, gaps-in-the-table
+  acceptance_criteria_completeness: {
+    genius: [genius("borges"), genius("mendeleev")],
+    team: [team("test-engineer")],
+    high_stakes: false
+  },
+  // Generative consistency rules, exhaustive enumeration
+  cross_file_consistency: {
+    genius: [genius("panini"), genius("euler")],
+    team: [team("code-reviewer")],
+    high_stakes: true
+  }
+};
+function selectJudges(claim2) {
+  const panel = PANELS[claim2.claim_type];
+  return [...panel.genius, ...panel.team];
+}
+
+// packages/verification/dist/claim-definition.js
+var FR_LINE_RE = /^\s*(?:[-*|]\s*)?(FR-\d{3,})\s*([|:\-–—])/i;
+var AC_LINE_RE = /^\s*(?:[-*|]\s*)?(AC-\d{3,})\s*([|:\-–—])/i;
+var TABLE_CELL_END = /(?<!\\)\|/;
+function parseClaimDefinition(line, boundary) {
+  const prefix = boundary.exec(line);
+  if (!prefix)
+    return void 0;
+  const tail = line.slice(prefix[0].length);
+  const table2 = prefix[2] === "|";
+  const text3 = (table2 ? tail.split(TABLE_CELL_END, 1)[0].replaceAll("\\|", "|") : tail).trim();
+  if (!text3)
+    return void 0;
+  return { id: prefix[1].toUpperCase(), text: text3, table: table2 };
+}
+
+// packages/verification/dist/claim-extractor.js
+var HEADING_RE = /^\s{0,3}#{1,6}\s/;
+function snippet(content, line, before = 2, after = 2, boundaryRe) {
+  const lines = content.split(/\r?\n/);
+  const idx = lines.findIndex((l) => l.trim() === line.trim());
+  return idx === -1 ? line : snippetAt(lines, idx, before, after, boundaryRe);
+}
+function snippetAt(lines, idx, before, after, boundaryRe) {
+  const isBoundary = (l) => {
+    if (HEADING_RE.test(l))
+      return true;
+    if (boundaryRe === void 0)
+      return false;
+    boundaryRe.lastIndex = 0;
+    return boundaryRe.test(l);
+  };
+  let start = Math.max(0, idx - before);
+  for (let i2 = idx - 1; i2 >= start; i2--) {
+    if (isBoundary(lines[i2])) {
+      start = i2 + 1;
+      break;
+    }
+  }
+  let end = Math.min(lines.length, idx + after + 1);
+  for (let i2 = idx + 1; i2 < end; i2++) {
+    if (isBoundary(lines[i2])) {
+      end = i2;
+      break;
+    }
+  }
+  return lines.slice(start, end).join("\n");
+}
+function* matchAllLines(re2, content) {
+  for (const line of content.split(/\r?\n/)) {
+    const m = line.match(re2);
+    if (m)
+      yield m;
+  }
+}
+function definitionClaims({ content, section_type }, boundary, claim_type, label) {
+  const claims = [];
+  const lines = content.split(/\r?\n/);
+  for (const [index2, line] of lines.entries()) {
+    const definition = parseClaimDefinition(line, boundary);
+    if (!definition)
+      continue;
+    claims.push({
+      claim_id: definition.id,
+      claim_type,
+      text: label + ": " + definition.text,
+      evidence: snippetAt(lines, index2, 2, 2, boundary),
+      source_section: section_type
+    });
+  }
+  return claims;
+}
+var extractRequirements = (ctx) => definitionClaims(ctx, FR_LINE_RE, "fr_traceability", "Functional requirement");
+var extractAcceptanceCriteria = (ctx) => definitionClaims(ctx, AC_LINE_RE, "acceptance_criteria_completeness", "Acceptance criterion");
+var NFR_PATTERNS = [
+  { re: /\b(?:p\d{2}|p99|p95|p50)\s*[<>=≤≥]+\s*(\d+(?:\.\d+)?\s*(?:ms|s|µs|us))/gi, subtype: "LATENCY" },
+  { re: /\b(\d+(?:\.\d+)?\s*(?:rps|req\/s|qps|requests?\/(?:sec|second)))/gi, subtype: "THROUGHPUT" },
+  { re: /\b(\d+(?:\.\d+)?\s*fps)/gi, subtype: "FRAMERATE" },
+  { re: /\b(\d+(?:\.\d+)?\s*(?:GB|MB|TB|KB)\b)/gi, subtype: "STORAGE" }
+];
+var extractPerformance = ({ content, section_type }) => {
+  const claims = [];
+  for (const { re: re2, subtype } of NFR_PATTERNS) {
+    let counter = 0;
+    for (const m of content.matchAll(re2)) {
+      counter += 1;
+      claims.push({
+        claim_id: `NFR-${subtype}-${counter.toString().padStart(2, "0")}`,
+        claim_type: "performance",
+        text: `Performance target: ${m[0]}`,
+        evidence: snippet(content, m[0], 1, 1),
+        source_section: section_type
+      });
+    }
+  }
+  return claims;
+};
+var ARCH_PATTERNS = [
+  { re: /ports?[\s\-]?(?:and|\/)?[\s\-]?adapters?/i, label: "ports-and-adapters" },
+  { re: /clean\s+architecture/i, label: "clean-architecture" },
+  { re: /hexagonal/i, label: "hexagonal" },
+  { re: /domain[\s-]+driven\s+design|\bDDD\b/i, label: "ddd" },
+  { re: /event[\s-]+driven/i, label: "event-driven" },
+  { re: /micro[\s-]?services?/i, label: "microservices" },
+  { re: /repository\s+pattern/i, label: "repository-pattern" },
+  { re: /CQRS/i, label: "cqrs" }
+];
+var extractArchitecture = ({ content, section_type }) => {
+  const claims = [];
+  for (const { re: re2, label } of ARCH_PATTERNS) {
+    if (re2.test(content)) {
+      const m = content.match(re2);
+      claims.push({
+        claim_id: `ARCH-${label.toUpperCase()}`,
+        claim_type: "architecture",
+        text: `Architecture pattern claim: ${label}`,
+        evidence: snippet(content, m[0], 3, 3),
+        source_section: section_type
+      });
+    }
+  }
+  return claims;
+};
+var SECURITY_KEYWORDS = [
+  "authentication",
+  "authorization",
+  "encryption",
+  "secrets",
+  "PII",
+  "OAuth",
+  "JWT",
+  "TLS",
+  "AES",
+  "SHA",
+  "hash",
+  "token",
+  "session"
+];
+var extractSecurity = ({ content, section_type }) => {
+  const claims = [];
+  const lower = content.toLowerCase();
+  let counter = 0;
+  for (const kw of SECURITY_KEYWORDS) {
+    if (lower.includes(kw.toLowerCase())) {
+      counter += 1;
+      claims.push({
+        claim_id: `SEC-${counter.toString().padStart(2, "0")}-${kw.toUpperCase()}`,
+        claim_type: "security",
+        text: `Security claim involving ${kw}`,
+        evidence: extractParagraphContaining(content, kw),
+        source_section: section_type
+      });
+    }
+  }
+  return claims;
+};
+function extractParagraphContaining(content, keyword) {
+  const lower = content.toLowerCase();
+  const lowerKw = keyword.toLowerCase();
+  const idx = lower.indexOf(lowerKw);
+  if (idx === -1)
+    return content.slice(0, 400);
+  const start = Math.max(0, content.lastIndexOf("\n\n", idx));
+  let end = content.indexOf("\n\n", idx);
+  if (end === -1)
+    end = Math.min(content.length, idx + 400);
+  return content.slice(start, end).trim();
+}
+function* dataModelStatements(content) {
+  let from = 0;
+  let counter = 0;
+  for (const { index: semi } of content.matchAll(/;/g)) {
+    const m = /\bCREATE\s+(?:TABLE|TYPE|ENUM|INDEX|VIEW)\s+(\w+)/i.exec(content.slice(from, semi));
+    const end = semi + 1;
+    if (m) {
+      const name325 = m[1];
+      counter += 1;
+      yield { id: `DDL-${counter.toString().padStart(2, "0")}-${name325.toUpperCase()}`, name: name325, start: from + m.index, end };
+    }
+    from = end;
+  }
+}
+function extractDataModel({ content, section_type }) {
+  return Array.from(dataModelStatements(content), ({ id, name: name325, start, end }) => ({
+    claim_id: id,
+    claim_type: "data_model",
+    text: `Schema definition: ${name325}`,
+    evidence: content.slice(start, Math.min(end, start + 600)),
+    source_section: section_type
+  }));
+}
+var FUNCTION_DECLARATION_RE = /\b(?:func|def|fn|function)\s+(\w+)\s*\(/g;
+var isUpper = (code2) => code2 >= 65 && code2 <= 90;
+var isLower = (code2) => code2 >= 97 && code2 <= 122;
+var isDigit = (code2) => code2 >= 48 && code2 <= 57;
+var WORD_CLASSES = [isUpper, isLower, isDigit];
+function charClass(name325, i2) {
+  const code2 = name325.charCodeAt(i2);
+  return WORD_CLASSES.find((inClass) => inClass(code2));
+}
+function runEnd(name325, i2, inClass) {
+  let end = i2;
+  while (inClass(name325.charCodeAt(end)))
+    end += 1;
+  return end;
+}
+function identifierWords(name325) {
+  const words = [];
+  let i2 = 0;
+  while (i2 !== name325.length) {
+    const start = i2;
+    const inClass = charClass(name325, i2);
+    if (!inClass) {
+      i2 += 1;
+      continue;
+    }
+    i2 = runEnd(name325, i2, inClass);
+    if (inClass === isUpper && isLower(name325.charCodeAt(i2))) {
+      i2 = i2 - start > 1 ? i2 - 1 : runEnd(name325, i2, isLower);
+    }
+    words.push(name325.slice(start, i2));
+  }
+  return words;
+}
+var TEST_WORDS = /* @__PURE__ */ new Set(["test", "tests", "Test", "Tests", "TEST", "TESTS"]);
+function isTestName(name325) {
+  return identifierWords(name325).some((word) => TEST_WORDS.has(word));
+}
+function testFunctionMatches(text3) {
+  const found = [];
+  for (const m of text3.matchAll(FUNCTION_DECLARATION_RE)) {
+    if (isTestName(m[1]))
+      found.push({ name: m[1], text: m[0], index: m.index });
+  }
+  return found;
+}
+function testClaimId(index2, name325) {
+  return `TEST-${(index2 + 1).toString().padStart(3, "0")}-${name325.slice(0, 32)}`;
+}
+var extractTests = ({ content, section_type }) => {
+  const lines = content.split(/\r?\n/);
+  const firstLine = /* @__PURE__ */ new Map();
+  lines.forEach((line, index2) => {
+    const key = line.trim();
+    if (!firstLine.has(key))
+      firstLine.set(key, index2);
+  });
+  return testFunctionMatches(content).map(({ name: name325, text: text3 }, index2) => {
+    const idx = firstLine.get(text3);
+    return {
+      claim_id: testClaimId(index2, name325),
+      claim_type: "test_coverage",
+      text: `Test function: ${name325}`,
+      evidence: idx === void 0 ? text3 : snippetAt(lines, idx, 2, 4),
+      source_section: section_type
+    };
+  });
+};
+var RISK_LINE_RE = /^\s*(?:-|\*)\s*(?:\*\*Risk\*\*[:|]?\s*)?(.+?(?:risk|failure|hazard|threat|attack|vulnerab).+)$/i;
+var extractRisks = ({ content, section_type }) => {
+  const claims = [];
+  let counter = 0;
+  for (const m of matchAllLines(RISK_LINE_RE, content)) {
+    counter += 1;
+    claims.push({
+      claim_id: `RISK-${counter.toString().padStart(2, "0")}`,
+      claim_type: "risk",
+      text: m[1].trim(),
+      evidence: snippet(content, m[0], 2, 2, RISK_LINE_RE),
+      source_section: section_type
+    });
+  }
+  return claims;
+};
+var SP_TOTAL_RE = /total\s*[:|=]\s*(\d+)\s*(?:sp|story\s*points?)?/gi;
+var extractStoryPoints = ({ content, section_type }) => {
+  const claims = [];
+  let counter = 0;
+  for (const m of content.matchAll(SP_TOTAL_RE)) {
+    counter += 1;
+    claims.push({
+      claim_id: `SP-TOTAL-${counter.toString().padStart(2, "0")}`,
+      claim_type: "story_point_arithmetic",
+      text: `Story-point total claim: ${m[0]}`,
+      evidence: snippet(content, m[0], 2, 2, SP_TOTAL_RE),
+      source_section: section_type
+    });
+  }
+  return claims;
+};
+var ARCHITECTURE_CLAIM_SECTIONS = ["technical_specification"];
+var EXTRACTORS_BY_SECTION = {
+  requirements: [extractRequirements],
+  user_stories: [extractStoryPoints],
+  technical_specification: [extractArchitecture],
+  acceptance_criteria: [extractAcceptanceCriteria],
+  data_model: [extractDataModel],
+  api_specification: [extractRequirements],
+  // FR-style endpoint claims
+  security_considerations: [extractSecurity],
+  performance_requirements: [extractPerformance],
+  testing: [extractTests],
+  test_code: [extractTests],
+  risks: [extractRisks],
+  timeline: [extractStoryPoints]
+};
+function extractClaims(sectionType, content) {
+  const extractors = EXTRACTORS_BY_SECTION[sectionType] ?? [];
+  const claims = [];
+  for (const ex of extractors) {
+    claims.push(...ex({ section_type: sectionType, content }));
+  }
+  return dedupeById(claims);
+}
+function extractClaimsFromDocument(sections) {
+  const claims = [];
+  for (const s of sections) {
+    claims.push(...extractClaims(s.type, s.content));
+  }
+  return dedupeById(claims);
+}
+function dedupeById(claims) {
+  const seen = /* @__PURE__ */ new Map();
+  for (const c of claims) {
+    if (!seen.has(c.claim_id))
+      seen.set(c.claim_id, c);
+  }
+  return Array.from(seen.values());
+}
+
+// packages/verification/dist/claim-spans.js
+var RISK_BULLET_RE = /^[-*][ \t]/;
+var RISK_KW_RE = /risk|failure|hazard|threat|attack|vulnerab/i;
+var isTableRow = (line) => line.trimStart().startsWith("|");
+var isFence = (line) => line.trimStart().startsWith("```");
+var isListItem = (line) => /^[-*+]\s/.test(line.trimStart());
+var leadingIndent = (line) => line.length - line.trimStart().length;
+function lineIndexAtOffset(content, offset) {
+  return content.slice(0, offset).split(/\r?\n/).length - 1;
+}
+function lineItemSpan(lines, index2, boundary) {
+  const baseIndent = leadingIndent(lines[index2]);
+  let end = index2 + 1;
+  for (; end < lines.length; end++) {
+    const line = lines[end];
+    if (line.trim() === "" || HEADING_RE.test(line) || leadingIndent(line) <= baseIndent || boundary?.test(line))
+      break;
+  }
+  return lines.slice(index2, end).join("\n");
+}
+function unitSpanAtLine(lines, index2) {
+  if (isTableRow(lines[index2]))
+    return lines[index2];
+  if (isListItem(lines[index2]))
+    return lineItemSpan(lines, index2);
+  const isBreak = (line) => line.trim() === "" || HEADING_RE.test(line) || isTableRow(line) || isListItem(line) || isFence(line);
+  let start = index2;
+  while (start > 0 && !isBreak(lines[start - 1]))
+    start -= 1;
+  let end = index2 + 1;
+  while (end < lines.length && !isBreak(lines[end]))
+    end += 1;
+  return lines.slice(start, end).join("\n");
+}
+function testBlockSpan(lines, index2, limit) {
+  let end = index2 + 1;
+  while (end < limit) {
+    const line = lines[end];
+    if (line.trim() === "" || isFence(line) || HEADING_RE.test(line))
+      break;
+    end += 1;
+  }
+  return lines.slice(index2, end).join("\n");
+}
+function* definitionSpans(content, lineRe) {
+  const lines = content.split(/\r?\n/);
+  for (const [index2, line] of lines.entries()) {
+    const definition = parseClaimDefinition(line, lineRe);
+    if (!definition)
+      continue;
+    yield {
+      definition,
+      span: definition.table ? line : lineItemSpan(lines, index2, lineRe)
+    };
+  }
+}
+function prefixedIdSpans(section_type, content, lineRe) {
+  return Array.from(definitionSpans(content, lineRe), ({ definition, span }) => ({
+    claim_id: definition.id,
+    section_type,
+    span
+  }));
+}
+function acceptanceProseEvidence(content, claimId) {
+  for (const { definition, span } of definitionSpans(content, AC_LINE_RE)) {
+    if (definition.id === claimId)
+      return definition.table ? [] : [span];
+  }
+  return [];
+}
+function riskSpans(section_type, content) {
+  const lines = content.split(/\r?\n/);
+  const spans = [];
+  let counter = 0;
+  for (let index2 = 0; index2 < lines.length; index2++) {
+    const trimmed = lines[index2].trimStart();
+    if (!RISK_BULLET_RE.test(trimmed) || !RISK_KW_RE.test(trimmed))
+      continue;
+    counter += 1;
+    spans.push({
+      claim_id: `RISK-${counter.toString().padStart(2, "0")}`,
+      section_type,
+      span: lineItemSpan(lines, index2)
+    });
+  }
+  return spans;
+}
+function performanceSpans(section_type, content) {
+  const lines = content.split(/\r?\n/);
+  const spans = [];
+  for (const { re: re2, subtype } of NFR_PATTERNS) {
+    let counter = 0;
+    for (const m of content.matchAll(re2)) {
+      counter += 1;
+      spans.push({
+        claim_id: `NFR-${subtype}-${counter.toString().padStart(2, "0")}`,
+        section_type,
+        span: unitSpanAtLine(lines, lineIndexAtOffset(content, m.index))
+      });
+    }
+  }
+  return spans;
+}
+function architectureSpans(section_type, content) {
+  const lines = content.split(/\r?\n/);
+  const spans = [];
+  for (const { re: re2, label } of ARCH_PATTERNS) {
+    const m = content.match(re2);
+    if (m) {
+      spans.push({
+        claim_id: `ARCH-${label.toUpperCase()}`,
+        section_type,
+        span: unitSpanAtLine(lines, lineIndexAtOffset(content, m.index))
+      });
+    }
+  }
+  return spans;
+}
+function securitySpans(section_type, content) {
+  const lines = content.split(/\r?\n/);
+  const lower = content.toLowerCase();
+  const spans = [];
+  let counter = 0;
+  for (const kw of SECURITY_KEYWORDS) {
+    const idx = lower.indexOf(kw.toLowerCase());
+    if (idx !== -1) {
+      counter += 1;
+      spans.push({
+        claim_id: `SEC-${counter.toString().padStart(2, "0")}-${kw.toUpperCase()}`,
+        section_type,
+        span: unitSpanAtLine(lines, lineIndexAtOffset(content, idx))
+      });
+    }
+  }
+  return spans;
+}
+function dataModelSpans(section_type, content) {
+  const lines = content.split(/\r?\n/);
+  const spans = [];
+  let offset = 0;
+  let line = 0;
+  for (const { id, start, end } of dataModelStatements(content)) {
+    const first = line + lineBreaks(content, offset, start);
+    line = first + lineBreaks(content, start, end);
+    offset = end;
+    spans.push({ claim_id: id, section_type, span: lines.slice(first, line + 1).join("\n") });
+  }
+  return spans;
+}
+function testSpans(section_type, content) {
+  const lines = content.split(/\r?\n/);
+  const matches = testFunctionMatches(content);
+  let line = 0;
+  let offset = 0;
+  const starts = matches.map(({ index: index2 }) => {
+    line += lineBreaks(content, offset, index2);
+    offset = index2;
+    return line;
+  });
+  return matches.map(({ name: name325 }, position) => ({
+    claim_id: testClaimId(position, name325),
+    section_type,
+    span: testBlockSpan(lines, starts[position], starts[position + 1] ?? lines.length)
+  }));
+}
+function lineBreaks(content, from, to2) {
+  return content.slice(from, to2).split("\n").length - 1;
+}
+function storyPointSpans(section_type, content) {
+  const lines = content.split(/\r?\n/);
+  const spans = [];
+  let counter = 0;
+  for (const m of content.matchAll(SP_TOTAL_RE)) {
+    counter += 1;
+    spans.push({
+      claim_id: `SP-TOTAL-${counter.toString().padStart(2, "0")}`,
+      section_type,
+      span: unitSpanAtLine(lines, lineIndexAtOffset(content, m.index))
+    });
+  }
+  return spans;
+}
+function extractClaimSpans(sectionType, content) {
+  switch (sectionType) {
+    case "requirements":
+    case "api_specification":
+      return prefixedIdSpans(sectionType, content, FR_LINE_RE);
+    case "acceptance_criteria":
+      return prefixedIdSpans(sectionType, content, AC_LINE_RE);
+    case "risks":
+      return riskSpans(sectionType, content);
+    case "performance_requirements":
+      return performanceSpans(sectionType, content);
+    case "technical_specification":
+      return architectureSpans(sectionType, content);
+    case "security_considerations":
+      return securitySpans(sectionType, content);
+    case "data_model":
+      return dataModelSpans(sectionType, content);
+    case "testing":
+    case "test_code":
+      return testSpans(sectionType, content);
+    case "user_stories":
+    case "timeline":
+      return storyPointSpans(sectionType, content);
+    default:
+      return [];
+  }
+}
+function extractClaimSpansFromDocument(sections) {
+  return sections.flatMap((s) => extractClaimSpans(s.type, s.content));
+}
+
+// packages/verification/dist/claim-tier.js
+var MECHANICAL_ELIGIBLE_CLAIM_TYPES = /* @__PURE__ */ new Set([
+  "acceptance_criteria_completeness",
+  "test_coverage",
+  "data_model",
+  "story_point_arithmetic",
+  "performance"
+]);
+var MECHANICAL_METHOD_MARKERS = [
+  /\bgrep\b/i,
+  // Match only the documented diff forms, as whole Unicode words; punctuation
+  // still delimits commands and phrases such as git diff and diff-based checks.
+  /(?<![\p{L}\p{M}\p{N}_])diff(?:e\u0301?|é|ing)?(?![\p{L}\p{M}\p{N}_])/iu,
+  /\bkcov\b/i,
+  /\bwc -l\b/i,
+  /\btime\b/i,
+  // `time <cmd>` / "exécution `time` moyennée"
+  /\bexit code\b/i,
+  /\bcode de sortie\b/i,
+  /\bsans erreur\b/i,
+  // deterministic exit-status check
+  /\bgate\s+g\d/i,
+  // named pass/fail gate, e.g. "gate G6"
+  /\bn['’]est\s+(?:pas\s+)?(?:présente?|trouvée?)\b/i,
+  // absence-of-pattern
+  /\baucune occurrence\b/i,
+  /\bcheck ?sum\b|\bsha256\b/i
+];
+function classifyClaimTier(claim2) {
+  if (!MECHANICAL_ELIGIBLE_CLAIM_TYPES.has(claim2.claim_type)) {
+    return "subjective";
+  }
+  const candidates = claim2.claim_type === "acceptance_criteria_completeness" ? [claim2.text, ...acceptanceProseEvidence(claim2.evidence, claim2.claim_id)] : [`${claim2.text} ${claim2.evidence}`];
+  return candidates.some((text3) => MECHANICAL_METHOD_MARKERS.some((re2) => re2.test(text3))) ? "mechanical" : "subjective";
+}
+
+// packages/verification/dist/mechanical-verdict.js
+var RULE_TIER_JUDGE = { kind: "rule", name: "rule-tier" };
+function buildMechanicalVerdict(claim2) {
+  return {
+    judge: RULE_TIER_JUDGE,
+    claim_id: claim2.claim_id,
+    verdict: "SPEC-COMPLETE",
+    rationale: "verification method is mechanical; execution happens at implementation time",
+    caveats: ["rule_tier"],
+    confidence: 1
+  };
+}
+function buildMechanicalVerdicts(claims) {
+  return claims.map(buildMechanicalVerdict);
+}
+
+// packages/verification/dist/consensus-strategy.js
+function agentKey(agent) {
+  return `${agent.kind}:${agent.name}`;
+}
+var VERDICTS = [
+  "PASS",
+  "SPEC-COMPLETE",
+  "NEEDS-RUNTIME",
+  "INCONCLUSIVE",
+  "FAIL"
+];
+var VERDICT_SEVERITY = {
+  PASS: 0,
+  "SPEC-COMPLETE": 1,
+  "NEEDS-RUNTIME": 2,
+  INCONCLUSIVE: 3,
+  FAIL: 4
+};
+function clampUnit(x) {
+  if (!Number.isFinite(x))
+    return 0;
+  return Math.min(1, Math.max(0, x));
+}
+var NO_INFORMATION_FLOOR = 0.2;
+function verdictToDirection(verdict) {
+  if (verdict === "PASS" || verdict === "SPEC-COMPLETE") {
+    return "specificity_arm";
+  }
+  return "sensitivity_arm";
+}
+function resolveReliability(judge, runId, claimType, direction, reliabilityProvider, reliabilityLookup, reliabilityMap) {
+  if (reliabilityProvider !== void 0 && runId !== void 0 && claimType !== void 0) {
+    const record2 = reliabilityProvider.getReliabilityForRun(runId, judge, claimType, direction);
+    if (record2 !== null) {
+      return clampUnit(record2.alpha / (record2.alpha + record2.beta));
+    }
+  }
+  if (reliabilityLookup !== void 0 && claimType !== void 0) {
+    const record2 = reliabilityLookup(judge, claimType, direction);
+    if (record2 !== null) {
+      return clampUnit(record2.alpha / (record2.alpha + record2.beta));
+    }
+  }
+  const key = agentKey(judge);
+  const mapped = reliabilityMap.get(key);
+  if (mapped !== void 0) {
+    return clampUnit(mapped);
+  }
+  return DEFAULT_RELIABILITY_PRIOR.alpha / (DEFAULT_RELIABILITY_PRIOR.alpha + DEFAULT_RELIABILITY_PRIOR.beta);
+}
+function uniformPrior() {
+  return {
+    PASS: 0.2,
+    "SPEC-COMPLETE": 0.2,
+    "NEEDS-RUNTIME": 0.2,
+    INCONCLUSIVE: 0.2,
+    FAIL: 0.2
+  };
+}
+function updatePosterior(prior, observed, reliability) {
+  const r = clampUnit(reliability);
+  const likelihood = {
+    PASS: 0,
+    "SPEC-COMPLETE": 0,
+    "NEEDS-RUNTIME": 0,
+    INCONCLUSIVE: 0,
+    FAIL: 0
+  };
+  const other = (1 - r) / 4;
+  for (const v of VERDICTS) {
+    likelihood[v] = v === observed ? r : other;
+  }
+  const posterior = {
+    PASS: 0,
+    "SPEC-COMPLETE": 0,
+    "NEEDS-RUNTIME": 0,
+    INCONCLUSIVE: 0,
+    FAIL: 0
+  };
+  let total = 0;
+  for (const v of VERDICTS) {
+    posterior[v] = prior[v] * likelihood[v];
+    total += posterior[v];
+  }
+  if (total > 0) {
+    for (const v of VERDICTS)
+      posterior[v] /= total;
+  }
+  return posterior;
+}
+function pickMaxVerdict(d) {
+  let best = "PASS";
+  let bestScore = -Infinity;
+  for (const v of VERDICTS) {
+    const s = d[v];
+    if (s > bestScore || s === bestScore && VERDICT_SEVERITY[v] > VERDICT_SEVERITY[best]) {
+      best = v;
+      bestScore = s;
+    }
+  }
+  return best;
+}
+function bayesian(claim_id, verdicts, config6) {
+  let posterior = uniformPrior();
+  const reliabilityMap = config6.reliability ?? /* @__PURE__ */ new Map();
+  for (const v of verdicts) {
+    const direction = verdictToDirection(v.verdict);
+    const rawReliability = resolveReliability(v.judge, config6.runId, config6.claimType, direction, config6.reliabilityProvider, config6.reliabilityLookup, reliabilityMap);
+    const reliability = clampUnit(rawReliability);
+    const confidence2 = clampUnit(v.confidence);
+    const adjustedReliability = reliability * confidence2;
+    if (adjustedReliability <= NO_INFORMATION_FLOOR) {
+      continue;
+    }
+    posterior = updatePosterior(posterior, v.verdict, adjustedReliability);
+  }
+  const distribution = {
+    PASS: 0,
+    "SPEC-COMPLETE": 0,
+    "NEEDS-RUNTIME": 0,
+    INCONCLUSIVE: 0,
+    FAIL: 0
+  };
+  for (const v of VERDICTS) {
+    distribution[v] = posterior[v];
+  }
+  const chosen = pickMaxVerdict(distribution);
+  const confidence = distribution[chosen];
+  const unanimous = verdicts.every((v) => v.verdict === chosen);
+  const dissenting = verdicts.filter((v) => v.verdict !== chosen);
+  return {
+    claim_id,
+    verdict: chosen,
+    confidence,
+    unanimous,
+    dissenting,
+    distribution,
+    strategy: "bayesian",
+    judges: verdicts.map((v) => v.judge)
+  };
+}
+
+// packages/verification/dist/consensus.js
+var VERDICT_SEVERITY2 = {
+  PASS: 0,
+  "SPEC-COMPLETE": 1,
+  "NEEDS-RUNTIME": 2,
+  INCONCLUSIVE: 3,
+  FAIL: 4
+};
+var VERDICTS2 = [
+  "PASS",
+  "SPEC-COMPLETE",
+  "NEEDS-RUNTIME",
+  "INCONCLUSIVE",
+  "FAIL"
+];
+var DEFAULT_CONFIG = {
+  strategy: "weighted_average",
+  // source: see ConsensusConfig.fail_threshold doc-comment.
+  fail_threshold: 0.5
+};
+function clampUnit2(x) {
+  if (!Number.isFinite(x))
+    return 0;
+  return Math.min(1, Math.max(0, x));
+}
+function consensus(claim_id, verdicts, config6 = {}) {
+  if (verdicts.length === 0) {
+    return {
+      claim_id,
+      verdict: "INCONCLUSIVE",
+      confidence: 0,
+      unanimous: false,
+      dissenting: [],
+      distribution: emptyDistribution(),
+      strategy: config6.strategy ?? DEFAULT_CONFIG.strategy,
+      judges: []
+    };
+  }
+  const strategy = config6.strategy ?? DEFAULT_CONFIG.strategy;
+  switch (strategy) {
+    case "weighted_average":
+      return weightedAverage(claim_id, verdicts, config6);
+    case "bayesian":
+      return bayesian(claim_id, verdicts, config6);
+  }
+}
+function weightedAverage(claim_id, verdicts, config6) {
+  const distribution = emptyDistribution();
+  let totalWeight = 0;
+  for (const v of verdicts) {
+    const w = clampUnit2(v.confidence);
+    distribution[v.verdict] += w;
+    totalWeight += w;
+  }
+  if (totalWeight === 0) {
+    for (const v of verdicts)
+      distribution[v.verdict] += 1;
+    totalWeight = verdicts.length;
+  }
+  const failThreshold = config6.fail_threshold ?? DEFAULT_CONFIG.fail_threshold;
+  const failWeight = distribution.FAIL;
+  const failFrac = totalWeight > 0 ? failWeight / totalWeight : 0;
+  let chosen;
+  if (failFrac >= failThreshold) {
+    chosen = "FAIL";
+  } else {
+    chosen = pickMaxVerdict2(distribution);
+  }
+  const confidence = totalWeight > 0 ? distribution[chosen] / totalWeight : 0;
+  const unanimous = verdicts.every((v) => v.verdict === chosen);
+  const dissenting = verdicts.filter((v) => v.verdict !== chosen);
+  return {
+    claim_id,
+    verdict: chosen,
+    confidence,
+    unanimous,
+    dissenting,
+    distribution: normalizeDistribution(distribution, totalWeight),
+    strategy: "weighted_average",
+    judges: verdicts.map((v) => v.judge)
+  };
+}
+function emptyDistribution() {
+  return {
+    PASS: 0,
+    "SPEC-COMPLETE": 0,
+    "NEEDS-RUNTIME": 0,
+    INCONCLUSIVE: 0,
+    FAIL: 0
+  };
+}
+function normalizeDistribution(d, total) {
+  if (total <= 0)
+    return d;
+  const out = emptyDistribution();
+  for (const v of VERDICTS2)
+    out[v] = d[v] / total;
+  return out;
+}
+function pickMaxVerdict2(d) {
+  let best = "PASS";
+  let bestScore = -Infinity;
+  for (const v of VERDICTS2) {
+    const s = d[v];
+    if (s > bestScore || s === bestScore && VERDICT_SEVERITY2[v] > VERDICT_SEVERITY2[best]) {
+      best = v;
+      bestScore = s;
+    }
+  }
+  return best;
+}
+
+// packages/verification/dist/orchestrator.js
+function planSectionVerification(sectionType, content, options = {}) {
+  const claims = extractClaims(sectionType, content);
+  return buildPlan(claims, options, content);
+}
+function planDocumentVerification(sections, options = {}) {
+  const claims = extractClaimsFromDocument(sections);
+  const concatenated = sections.map((s) => `## ${s.type}
+
+${s.content}`).join("\n\n");
+  return buildPlan(claims, options, concatenated);
+}
+function buildPlan(claims, options, prdExcerpt) {
+  const mechanical_claims = [];
+  const subjective_claims = [];
+  for (const claim2 of claims) {
+    if (classifyClaimTier(claim2) === "mechanical") {
+      mechanical_claims.push(claim2);
+    } else {
+      subjective_claims.push(claim2);
+    }
+  }
+  const judge_requests = buildRequests(subjective_claims, options, prdExcerpt);
+  return { claims, judge_requests, mechanical_claims };
+}
+function buildRequests(claims, options, prdExcerpt) {
+  const requests = [];
+  const includePrd = options.include_prd_excerpt !== false;
+  for (const claim2 of claims) {
+    const judges = selectJudges(claim2);
+    for (const judge of judges) {
+      requests.push({
+        judge,
+        claim: claim2,
+        context: {
+          prd_excerpt: includePrd ? prdExcerpt : void 0,
+          codebase_excerpts: [...options.codebase_excerpts ?? []],
+          memory_excerpts: [...options.memory_excerpts ?? []]
+        }
+      });
+    }
+  }
+  return requests;
+}
+function concludeSection(sectionType, verdicts, options = {}) {
+  return concludeFromVerdicts(sectionType, verdicts, options);
+}
+function concludeDocument(verdicts, options = {}) {
+  return concludeFromVerdicts("document", verdicts, options);
+}
+function isFailClass(verdict) {
+  return verdictToDirection(verdict) === "sensitivity_arm";
+}
+var NOT_A_JUDGEMENT = ["parse_error", "judge_invocation_failed", "plan_mismatch"];
+function isJudgement(verdict) {
+  return !verdict.caveats.some((caveat) => NOT_A_JUDGEMENT.includes(caveat));
+}
+function concludeFromVerdicts(scope2, verdicts, options) {
+  const byClaim = /* @__PURE__ */ new Map();
+  for (const v of verdicts) {
+    const list2 = byClaim.get(v.claim_id) ?? [];
+    list2.push(v);
+    byClaim.set(v.claim_id, list2);
+  }
+  const results = [];
+  for (const [claim_id, vs] of byClaim) {
+    const claimType = options.claimTypes?.get(claim_id);
+    const batchConfig = claimType !== void 0 ? { ...options, claimType } : options;
+    const result = consensus(claim_id, vs, batchConfig);
+    results.push(result);
+    if (options.onObservation !== void 0 && claimType !== void 0) {
+      const groundTruthIsFail = isFailClass(result.verdict);
+      const claim2 = options.claims?.get(claim_id);
+      const external_grounding = claim2?.external_grounding;
+      for (const jv of vs) {
+        if (!isJudgement(jv))
+          continue;
+        const judgeWasCorrect = isFailClass(jv.verdict) === groundTruthIsFail;
+        try {
+          options.onObservation({
+            claim_id,
+            judge: jv.judge,
+            claimType,
+            observation: { groundTruthIsFail, judgeWasCorrect },
+            external_grounding
+          });
+        } catch {
+        }
+      }
+    }
+  }
+  const distribution = {
+    PASS: 0,
+    "SPEC-COMPLETE": 0,
+    "NEEDS-RUNTIME": 0,
+    INCONCLUSIVE: 0,
+    FAIL: 0
+  };
+  for (const r of results)
+    distribution[r.verdict] += 1;
+  const failures = results.filter((r) => r.verdict === "FAIL");
+  const warnings = results.filter((r) => r.verdict === "INCONCLUSIVE" || r.verdict === "NEEDS-RUNTIME" || r.verdict === "SPEC-COMPLETE");
+  const passRate = results.length > 0 ? distribution.PASS / results.length : 0;
+  const SUSPICIOUS_MIN_CLUSTER = 5;
+  const SUSPICIOUS_PASS_RATE = 1;
+  const distribution_suspicious = results.length >= SUSPICIOUS_MIN_CLUSTER && passRate >= SUSPICIOUS_PASS_RATE;
+  return {
+    section_type: scope2,
+    claims_evaluated: results.length,
+    judges_invoked: verdicts.length,
+    results,
+    distribution,
+    failures,
+    warnings,
+    distribution_suspicious
+  };
+}
+
+// packages/verification/dist/judge-prompt.js
+var VERDICT_TAXONOMY = `
+| Verdict | Meaning | When to use |
+|---------|---------|-------------|
+| PASS | Claim is structurally complete AND verifiable from the document | FR traceability, AC completeness, SP arithmetic, structural checks |
+| SPEC-COMPLETE | A test or measurement method is specified, but runtime data is needed to confirm | NFR performance targets (latency, fps, throughput), scalability limits |
+| NEEDS-RUNTIME | Claim cannot be verified at design time at all | Load test results, p95 latency under prod traffic, real-world storage usage |
+| INCONCLUSIVE | Claim depends on an unresolved open question or external factor | Claims referencing OQ-XXX, vendor SLA, regulatory interpretation |
+| FAIL | Claim is structurally invalid or contradicts other claims | Arithmetic errors, orphan references, circular dependencies |
+
+NFR claims about latency, fps, throughput, or storage MUST NOT receive PASS.
+They receive SPEC-COMPLETE (if a test method is specified) or NEEDS-RUNTIME.
+`.trim();
+var RESPONSE_SCHEMA = `
+{
+  "verdict": "PASS" | "SPEC-COMPLETE" | "NEEDS-RUNTIME" | "INCONCLUSIVE" | "FAIL",
+  "rationale": "<one paragraph: why you reached this verdict>",
+  "caveats": ["<short caveat>", "..."],
+  "confidence": <number in [0, 1]>
+}
+`.trim();
+var BATCH_RESPONSE_SCHEMA = `
+[
+  {
+    "claim_id": "<the id of one claim above>",
+    "verdict": "PASS" | "SPEC-COMPLETE" | "NEEDS-RUNTIME" | "INCONCLUSIVE" | "FAIL",
+    "rationale": "<one paragraph: why you reached this verdict for THIS claim>",
+    "caveats": ["<short caveat>", "..."],
+    "confidence": <number in [0, 1]>
+  }
+]
+`.trim();
+var CLAIM_ID_LINE = /^<claim>\nid: (.+)$/gm;
+function buildBatchedJudgePrompt(requests) {
+  if (requests.length === 0) {
+    throw new Error("buildBatchedJudgePrompt: no request to batch");
+  }
+  const { judge, context } = requests[0];
+  for (const req of requests) {
+    if (req.judge.kind !== judge.kind || req.judge.name !== judge.name) {
+      throw new Error(`buildBatchedJudgePrompt: mixed judges (${judge.kind}:${judge.name} and ${req.judge.kind}:${req.judge.name})`);
+    }
+    if (req.context.prd_excerpt !== context.prd_excerpt) {
+      throw new Error("buildBatchedJudgePrompt: requests carry different PRD excerpts");
+    }
+  }
+  const judgeDescription = judge.kind === "genius" ? `Apply the ${judge.name} reasoning pattern to evaluate each claim.` : `Apply your ${judge.name} role expertise to evaluate each claim.`;
+  const claimBlocks = requests.flatMap(({ claim: claim2 }) => [
+    `<claim>`,
+    `id: ${claim2.claim_id}`,
+    `type: ${claim2.claim_type}`,
+    `source_section: ${claim2.source_section ?? "(unspecified)"}`,
+    `text: ${claim2.text}`,
+    `</claim>`,
+    `<evidence claim_id="${claim2.claim_id}">`,
+    claim2.evidence,
+    `</evidence>`,
+    ""
+  ]);
+  const prompt = [
+    `You are acting as a verification judge for a PRD.`,
+    judgeDescription,
+    `There are ${requests.length} claim(s). Judge each one on its own: a verdict on one claim must not depend on the verdict you give another.`,
+    "",
+    contextSections(context),
+    ...claimBlocks,
+    `<verdict_taxonomy>`,
+    VERDICT_TAXONOMY,
+    `</verdict_taxonomy>`,
+    "",
+    `Return EXACTLY ONE JSON array with one object per claim above, each carrying that claim's "claim_id", matching this schema and nothing else (no prose before or after, no markdown fences):`,
+    "",
+    BATCH_RESPONSE_SCHEMA,
+    "",
+    `Constraints:`,
+    `- One object per claim_id listed above, no more, no less.`,
+    `- Do NOT default to PASS. If you would assign PASS to every claim of a type, you are not doing your job.`,
+    `- NFR claims (latency, throughput, fps, storage) MUST NOT receive PASS. Use SPEC-COMPLETE or NEEDS-RUNTIME.`,
+    `- Each "rationale" must be specific to its claim, not a generic rubric.`,
+    `- "confidence" reflects how sure you are about the verdict, not how confident you are about the claim.`
+  ].join("\n");
+  const ids = requests.map((r) => r.claim.claim_id);
+  return {
+    description: `Judge ${ids.length === 1 ? ids[0] : `${ids.length} claims`} (${judge.kind}:${judge.name})`,
+    subagent_type: agentSubagentType(judge),
+    prompt
+  };
+}
+function claimIdsInJudgePrompt(prompt) {
+  return [...prompt.matchAll(CLAIM_ID_LINE)].map((m) => m[1]);
+}
+function contextSections(context) {
+  const prdExcerpt = context.prd_excerpt ? `<prd_excerpt>
+${context.prd_excerpt}
+</prd_excerpt>
+
+` : "";
+  const codebaseSection = context.codebase_excerpts.length ? `<codebase_context>
+${context.codebase_excerpts.join("\n---\n")}
+</codebase_context>
+
+` : "";
+  const memorySection = context.memory_excerpts.length ? `<memory_context>
+${context.memory_excerpts.join("\n---\n")}
+</memory_context>
+
+` : "";
+  return prdExcerpt + codebaseSection + memorySection;
+}
+
 // packages/orchestration/dist/section-plan.js
 var SECTIONS_BY_CONTEXT = {
   proposal: [
@@ -54823,6 +55980,10 @@ var SECTIONS_BY_CONTEXT = {
 };
 function plannedSections(context, size2) {
   return requestSizePlan(context, size2)?.sections ?? SECTIONS_BY_CONTEXT[context];
+}
+function plansArchitectureClaims(context, size2) {
+  const kinds = context === null ? PRDContextSchema.options : [context];
+  return kinds.some((kind) => plannedSections(kind, size2).some((section) => ARCHITECTURE_CLAIM_SECTIONS.includes(section)));
 }
 function runRequestSize(state) {
   return state.prd_context === null ? state.request_size : effectiveRequestSize(state.prd_context, state.request_size);
@@ -58241,1162 +59402,6 @@ var handleFileExport = ({ state, result }) => {
     }
   };
 };
-
-// packages/verification/dist/judge-selector.js
-function genius(name325) {
-  return { kind: "genius", name: name325 };
-}
-function team(name325) {
-  return { kind: "team", name: name325 };
-}
-var PANELS = {
-  // Substitutability, near-decomposability, pattern fit
-  architecture: {
-    genius: [genius("liskov"), genius("simon"), genius("alexander")],
-    team: [team("code-reviewer"), team("architect")],
-    high_stakes: true
-  },
-  // Order-of-magnitude sanity, queuing limits, efficiency bounds
-  performance: {
-    genius: [genius("fermi"), genius("erlang"), genius("carnot")],
-    team: [team("code-reviewer")],
-    high_stakes: true
-  },
-  // Invariant reasoning, happens-before, contract substitutability
-  correctness: {
-    genius: [genius("dijkstra"), genius("lamport"), genius("liskov")],
-    team: [team("test-engineer"), team("engineer")],
-    high_stakes: true
-  },
-  // Correctness discipline, error archaeology, integrity audit
-  security: {
-    genius: [genius("dijkstra"), genius("wu"), genius("feynman")],
-    team: [team("security-auditor")],
-    high_stakes: true
-  },
-  // Mass-balance accounting, contract substitutability, predictive table
-  data_model: {
-    genius: [genius("lavoisier"), genius("liskov"), genius("mendeleev")],
-    team: [team("dba"), team("code-reviewer")],
-    high_stakes: true
-  },
-  // Falsifiability, integrity audit, error archaeology
-  test_coverage: {
-    genius: [genius("popper"), genius("feynman"), genius("wu")],
-    team: [team("test-engineer")],
-    high_stakes: false
-  },
-  // Order-of-magnitude + conservation
-  story_point_arithmetic: {
-    genius: [genius("fermi"), genius("lavoisier")],
-    team: [],
-    high_stakes: false
-  },
-  // Four-causes interrogation, claim-evidence-warrant chains
-  fr_traceability: {
-    genius: [genius("aristotle"), genius("toulmin")],
-    team: [team("code-reviewer")],
-    high_stakes: false
-  },
-  // Fragility classification, debiasing, falsifiability
-  risk: {
-    genius: [genius("taleb"), genius("kahneman"), genius("popper")],
-    team: [],
-    high_stakes: false
-  },
-  // Exhaustive-space audit, gaps-in-the-table
-  acceptance_criteria_completeness: {
-    genius: [genius("borges"), genius("mendeleev")],
-    team: [team("test-engineer")],
-    high_stakes: false
-  },
-  // Generative consistency rules, exhaustive enumeration
-  cross_file_consistency: {
-    genius: [genius("panini"), genius("euler")],
-    team: [team("code-reviewer")],
-    high_stakes: true
-  }
-};
-function selectJudges(claim2) {
-  const panel = PANELS[claim2.claim_type];
-  return [...panel.genius, ...panel.team];
-}
-
-// packages/verification/dist/claim-definition.js
-var FR_LINE_RE = /^\s*(?:[-*|]\s*)?(FR-\d{3,})\s*([|:\-–—])/i;
-var AC_LINE_RE = /^\s*(?:[-*|]\s*)?(AC-\d{3,})\s*([|:\-–—])/i;
-var TABLE_CELL_END = /(?<!\\)\|/;
-function parseClaimDefinition(line, boundary) {
-  const prefix = boundary.exec(line);
-  if (!prefix)
-    return void 0;
-  const tail = line.slice(prefix[0].length);
-  const table2 = prefix[2] === "|";
-  const text3 = (table2 ? tail.split(TABLE_CELL_END, 1)[0].replaceAll("\\|", "|") : tail).trim();
-  if (!text3)
-    return void 0;
-  return { id: prefix[1].toUpperCase(), text: text3, table: table2 };
-}
-
-// packages/verification/dist/claim-extractor.js
-var HEADING_RE = /^\s{0,3}#{1,6}\s/;
-function snippet(content, line, before = 2, after = 2, boundaryRe) {
-  const lines = content.split(/\r?\n/);
-  const idx = lines.findIndex((l) => l.trim() === line.trim());
-  return idx === -1 ? line : snippetAt(lines, idx, before, after, boundaryRe);
-}
-function snippetAt(lines, idx, before, after, boundaryRe) {
-  const isBoundary = (l) => {
-    if (HEADING_RE.test(l))
-      return true;
-    if (boundaryRe === void 0)
-      return false;
-    boundaryRe.lastIndex = 0;
-    return boundaryRe.test(l);
-  };
-  let start = Math.max(0, idx - before);
-  for (let i2 = idx - 1; i2 >= start; i2--) {
-    if (isBoundary(lines[i2])) {
-      start = i2 + 1;
-      break;
-    }
-  }
-  let end = Math.min(lines.length, idx + after + 1);
-  for (let i2 = idx + 1; i2 < end; i2++) {
-    if (isBoundary(lines[i2])) {
-      end = i2;
-      break;
-    }
-  }
-  return lines.slice(start, end).join("\n");
-}
-function* matchAllLines(re2, content) {
-  for (const line of content.split(/\r?\n/)) {
-    const m = line.match(re2);
-    if (m)
-      yield m;
-  }
-}
-function definitionClaims({ content, section_type }, boundary, claim_type, label) {
-  const claims = [];
-  const lines = content.split(/\r?\n/);
-  for (const [index2, line] of lines.entries()) {
-    const definition = parseClaimDefinition(line, boundary);
-    if (!definition)
-      continue;
-    claims.push({
-      claim_id: definition.id,
-      claim_type,
-      text: label + ": " + definition.text,
-      evidence: snippetAt(lines, index2, 2, 2, boundary),
-      source_section: section_type
-    });
-  }
-  return claims;
-}
-var extractRequirements = (ctx) => definitionClaims(ctx, FR_LINE_RE, "fr_traceability", "Functional requirement");
-var extractAcceptanceCriteria = (ctx) => definitionClaims(ctx, AC_LINE_RE, "acceptance_criteria_completeness", "Acceptance criterion");
-var NFR_PATTERNS = [
-  { re: /\b(?:p\d{2}|p99|p95|p50)\s*[<>=≤≥]+\s*(\d+(?:\.\d+)?\s*(?:ms|s|µs|us))/gi, subtype: "LATENCY" },
-  { re: /\b(\d+(?:\.\d+)?\s*(?:rps|req\/s|qps|requests?\/(?:sec|second)))/gi, subtype: "THROUGHPUT" },
-  { re: /\b(\d+(?:\.\d+)?\s*fps)/gi, subtype: "FRAMERATE" },
-  { re: /\b(\d+(?:\.\d+)?\s*(?:GB|MB|TB|KB)\b)/gi, subtype: "STORAGE" }
-];
-var extractPerformance = ({ content, section_type }) => {
-  const claims = [];
-  for (const { re: re2, subtype } of NFR_PATTERNS) {
-    let counter = 0;
-    for (const m of content.matchAll(re2)) {
-      counter += 1;
-      claims.push({
-        claim_id: `NFR-${subtype}-${counter.toString().padStart(2, "0")}`,
-        claim_type: "performance",
-        text: `Performance target: ${m[0]}`,
-        evidence: snippet(content, m[0], 1, 1),
-        source_section: section_type
-      });
-    }
-  }
-  return claims;
-};
-var ARCH_PATTERNS = [
-  { re: /ports?[\s\-]?(?:and|\/)?[\s\-]?adapters?/i, label: "ports-and-adapters" },
-  { re: /clean\s+architecture/i, label: "clean-architecture" },
-  { re: /hexagonal/i, label: "hexagonal" },
-  { re: /domain[\s-]+driven\s+design|\bDDD\b/i, label: "ddd" },
-  { re: /event[\s-]+driven/i, label: "event-driven" },
-  { re: /micro[\s-]?services?/i, label: "microservices" },
-  { re: /repository\s+pattern/i, label: "repository-pattern" },
-  { re: /CQRS/i, label: "cqrs" }
-];
-var extractArchitecture = ({ content, section_type }) => {
-  const claims = [];
-  for (const { re: re2, label } of ARCH_PATTERNS) {
-    if (re2.test(content)) {
-      const m = content.match(re2);
-      claims.push({
-        claim_id: `ARCH-${label.toUpperCase()}`,
-        claim_type: "architecture",
-        text: `Architecture pattern claim: ${label}`,
-        evidence: snippet(content, m[0], 3, 3),
-        source_section: section_type
-      });
-    }
-  }
-  return claims;
-};
-var SECURITY_KEYWORDS = [
-  "authentication",
-  "authorization",
-  "encryption",
-  "secrets",
-  "PII",
-  "OAuth",
-  "JWT",
-  "TLS",
-  "AES",
-  "SHA",
-  "hash",
-  "token",
-  "session"
-];
-var extractSecurity = ({ content, section_type }) => {
-  const claims = [];
-  const lower = content.toLowerCase();
-  let counter = 0;
-  for (const kw of SECURITY_KEYWORDS) {
-    if (lower.includes(kw.toLowerCase())) {
-      counter += 1;
-      claims.push({
-        claim_id: `SEC-${counter.toString().padStart(2, "0")}-${kw.toUpperCase()}`,
-        claim_type: "security",
-        text: `Security claim involving ${kw}`,
-        evidence: extractParagraphContaining(content, kw),
-        source_section: section_type
-      });
-    }
-  }
-  return claims;
-};
-function extractParagraphContaining(content, keyword) {
-  const lower = content.toLowerCase();
-  const lowerKw = keyword.toLowerCase();
-  const idx = lower.indexOf(lowerKw);
-  if (idx === -1)
-    return content.slice(0, 400);
-  const start = Math.max(0, content.lastIndexOf("\n\n", idx));
-  let end = content.indexOf("\n\n", idx);
-  if (end === -1)
-    end = Math.min(content.length, idx + 400);
-  return content.slice(start, end).trim();
-}
-function* dataModelStatements(content) {
-  let from = 0;
-  let counter = 0;
-  for (const { index: semi } of content.matchAll(/;/g)) {
-    const m = /\bCREATE\s+(?:TABLE|TYPE|ENUM|INDEX|VIEW)\s+(\w+)/i.exec(content.slice(from, semi));
-    const end = semi + 1;
-    if (m) {
-      const name325 = m[1];
-      counter += 1;
-      yield { id: `DDL-${counter.toString().padStart(2, "0")}-${name325.toUpperCase()}`, name: name325, start: from + m.index, end };
-    }
-    from = end;
-  }
-}
-function extractDataModel({ content, section_type }) {
-  return Array.from(dataModelStatements(content), ({ id, name: name325, start, end }) => ({
-    claim_id: id,
-    claim_type: "data_model",
-    text: `Schema definition: ${name325}`,
-    evidence: content.slice(start, Math.min(end, start + 600)),
-    source_section: section_type
-  }));
-}
-var FUNCTION_DECLARATION_RE = /\b(?:func|def|fn|function)\s+(\w+)\s*\(/g;
-var isUpper = (code2) => code2 >= 65 && code2 <= 90;
-var isLower = (code2) => code2 >= 97 && code2 <= 122;
-var isDigit = (code2) => code2 >= 48 && code2 <= 57;
-var WORD_CLASSES = [isUpper, isLower, isDigit];
-function charClass(name325, i2) {
-  const code2 = name325.charCodeAt(i2);
-  return WORD_CLASSES.find((inClass) => inClass(code2));
-}
-function runEnd(name325, i2, inClass) {
-  let end = i2;
-  while (inClass(name325.charCodeAt(end)))
-    end += 1;
-  return end;
-}
-function identifierWords(name325) {
-  const words = [];
-  let i2 = 0;
-  while (i2 !== name325.length) {
-    const start = i2;
-    const inClass = charClass(name325, i2);
-    if (!inClass) {
-      i2 += 1;
-      continue;
-    }
-    i2 = runEnd(name325, i2, inClass);
-    if (inClass === isUpper && isLower(name325.charCodeAt(i2))) {
-      i2 = i2 - start > 1 ? i2 - 1 : runEnd(name325, i2, isLower);
-    }
-    words.push(name325.slice(start, i2));
-  }
-  return words;
-}
-var TEST_WORDS = /* @__PURE__ */ new Set(["test", "tests", "Test", "Tests", "TEST", "TESTS"]);
-function isTestName(name325) {
-  return identifierWords(name325).some((word) => TEST_WORDS.has(word));
-}
-function testFunctionMatches(text3) {
-  const found = [];
-  for (const m of text3.matchAll(FUNCTION_DECLARATION_RE)) {
-    if (isTestName(m[1]))
-      found.push({ name: m[1], text: m[0], index: m.index });
-  }
-  return found;
-}
-function testClaimId(index2, name325) {
-  return `TEST-${(index2 + 1).toString().padStart(3, "0")}-${name325.slice(0, 32)}`;
-}
-var extractTests = ({ content, section_type }) => {
-  const lines = content.split(/\r?\n/);
-  const firstLine = /* @__PURE__ */ new Map();
-  lines.forEach((line, index2) => {
-    const key = line.trim();
-    if (!firstLine.has(key))
-      firstLine.set(key, index2);
-  });
-  return testFunctionMatches(content).map(({ name: name325, text: text3 }, index2) => {
-    const idx = firstLine.get(text3);
-    return {
-      claim_id: testClaimId(index2, name325),
-      claim_type: "test_coverage",
-      text: `Test function: ${name325}`,
-      evidence: idx === void 0 ? text3 : snippetAt(lines, idx, 2, 4),
-      source_section: section_type
-    };
-  });
-};
-var RISK_LINE_RE = /^\s*(?:-|\*)\s*(?:\*\*Risk\*\*[:|]?\s*)?(.+?(?:risk|failure|hazard|threat|attack|vulnerab).+)$/i;
-var extractRisks = ({ content, section_type }) => {
-  const claims = [];
-  let counter = 0;
-  for (const m of matchAllLines(RISK_LINE_RE, content)) {
-    counter += 1;
-    claims.push({
-      claim_id: `RISK-${counter.toString().padStart(2, "0")}`,
-      claim_type: "risk",
-      text: m[1].trim(),
-      evidence: snippet(content, m[0], 2, 2, RISK_LINE_RE),
-      source_section: section_type
-    });
-  }
-  return claims;
-};
-var SP_TOTAL_RE = /total\s*[:|=]\s*(\d+)\s*(?:sp|story\s*points?)?/gi;
-var extractStoryPoints = ({ content, section_type }) => {
-  const claims = [];
-  let counter = 0;
-  for (const m of content.matchAll(SP_TOTAL_RE)) {
-    counter += 1;
-    claims.push({
-      claim_id: `SP-TOTAL-${counter.toString().padStart(2, "0")}`,
-      claim_type: "story_point_arithmetic",
-      text: `Story-point total claim: ${m[0]}`,
-      evidence: snippet(content, m[0], 2, 2, SP_TOTAL_RE),
-      source_section: section_type
-    });
-  }
-  return claims;
-};
-var EXTRACTORS_BY_SECTION = {
-  requirements: [extractRequirements],
-  user_stories: [extractStoryPoints],
-  technical_specification: [extractArchitecture],
-  acceptance_criteria: [extractAcceptanceCriteria],
-  data_model: [extractDataModel],
-  api_specification: [extractRequirements],
-  // FR-style endpoint claims
-  security_considerations: [extractSecurity],
-  performance_requirements: [extractPerformance],
-  testing: [extractTests],
-  test_code: [extractTests],
-  risks: [extractRisks],
-  timeline: [extractStoryPoints]
-};
-function extractClaims(sectionType, content) {
-  const extractors = EXTRACTORS_BY_SECTION[sectionType] ?? [];
-  const claims = [];
-  for (const ex of extractors) {
-    claims.push(...ex({ section_type: sectionType, content }));
-  }
-  return dedupeById(claims);
-}
-function extractClaimsFromDocument(sections) {
-  const claims = [];
-  for (const s of sections) {
-    claims.push(...extractClaims(s.type, s.content));
-  }
-  return dedupeById(claims);
-}
-function dedupeById(claims) {
-  const seen = /* @__PURE__ */ new Map();
-  for (const c of claims) {
-    if (!seen.has(c.claim_id))
-      seen.set(c.claim_id, c);
-  }
-  return Array.from(seen.values());
-}
-
-// packages/verification/dist/claim-spans.js
-var RISK_BULLET_RE = /^[-*][ \t]/;
-var RISK_KW_RE = /risk|failure|hazard|threat|attack|vulnerab/i;
-var isTableRow = (line) => line.trimStart().startsWith("|");
-var isFence = (line) => line.trimStart().startsWith("```");
-var isListItem = (line) => /^[-*+]\s/.test(line.trimStart());
-var leadingIndent = (line) => line.length - line.trimStart().length;
-function lineIndexAtOffset(content, offset) {
-  return content.slice(0, offset).split(/\r?\n/).length - 1;
-}
-function lineItemSpan(lines, index2, boundary) {
-  const baseIndent = leadingIndent(lines[index2]);
-  let end = index2 + 1;
-  for (; end < lines.length; end++) {
-    const line = lines[end];
-    if (line.trim() === "" || HEADING_RE.test(line) || leadingIndent(line) <= baseIndent || boundary?.test(line))
-      break;
-  }
-  return lines.slice(index2, end).join("\n");
-}
-function unitSpanAtLine(lines, index2) {
-  if (isTableRow(lines[index2]))
-    return lines[index2];
-  if (isListItem(lines[index2]))
-    return lineItemSpan(lines, index2);
-  const isBreak = (line) => line.trim() === "" || HEADING_RE.test(line) || isTableRow(line) || isListItem(line) || isFence(line);
-  let start = index2;
-  while (start > 0 && !isBreak(lines[start - 1]))
-    start -= 1;
-  let end = index2 + 1;
-  while (end < lines.length && !isBreak(lines[end]))
-    end += 1;
-  return lines.slice(start, end).join("\n");
-}
-function testBlockSpan(lines, index2, limit) {
-  let end = index2 + 1;
-  while (end < limit) {
-    const line = lines[end];
-    if (line.trim() === "" || isFence(line) || HEADING_RE.test(line))
-      break;
-    end += 1;
-  }
-  return lines.slice(index2, end).join("\n");
-}
-function* definitionSpans(content, lineRe) {
-  const lines = content.split(/\r?\n/);
-  for (const [index2, line] of lines.entries()) {
-    const definition = parseClaimDefinition(line, lineRe);
-    if (!definition)
-      continue;
-    yield {
-      definition,
-      span: definition.table ? line : lineItemSpan(lines, index2, lineRe)
-    };
-  }
-}
-function prefixedIdSpans(section_type, content, lineRe) {
-  return Array.from(definitionSpans(content, lineRe), ({ definition, span }) => ({
-    claim_id: definition.id,
-    section_type,
-    span
-  }));
-}
-function acceptanceProseEvidence(content, claimId) {
-  for (const { definition, span } of definitionSpans(content, AC_LINE_RE)) {
-    if (definition.id === claimId)
-      return definition.table ? [] : [span];
-  }
-  return [];
-}
-function riskSpans(section_type, content) {
-  const lines = content.split(/\r?\n/);
-  const spans = [];
-  let counter = 0;
-  for (let index2 = 0; index2 < lines.length; index2++) {
-    const trimmed = lines[index2].trimStart();
-    if (!RISK_BULLET_RE.test(trimmed) || !RISK_KW_RE.test(trimmed))
-      continue;
-    counter += 1;
-    spans.push({
-      claim_id: `RISK-${counter.toString().padStart(2, "0")}`,
-      section_type,
-      span: lineItemSpan(lines, index2)
-    });
-  }
-  return spans;
-}
-function performanceSpans(section_type, content) {
-  const lines = content.split(/\r?\n/);
-  const spans = [];
-  for (const { re: re2, subtype } of NFR_PATTERNS) {
-    let counter = 0;
-    for (const m of content.matchAll(re2)) {
-      counter += 1;
-      spans.push({
-        claim_id: `NFR-${subtype}-${counter.toString().padStart(2, "0")}`,
-        section_type,
-        span: unitSpanAtLine(lines, lineIndexAtOffset(content, m.index))
-      });
-    }
-  }
-  return spans;
-}
-function architectureSpans(section_type, content) {
-  const lines = content.split(/\r?\n/);
-  const spans = [];
-  for (const { re: re2, label } of ARCH_PATTERNS) {
-    const m = content.match(re2);
-    if (m) {
-      spans.push({
-        claim_id: `ARCH-${label.toUpperCase()}`,
-        section_type,
-        span: unitSpanAtLine(lines, lineIndexAtOffset(content, m.index))
-      });
-    }
-  }
-  return spans;
-}
-function securitySpans(section_type, content) {
-  const lines = content.split(/\r?\n/);
-  const lower = content.toLowerCase();
-  const spans = [];
-  let counter = 0;
-  for (const kw of SECURITY_KEYWORDS) {
-    const idx = lower.indexOf(kw.toLowerCase());
-    if (idx !== -1) {
-      counter += 1;
-      spans.push({
-        claim_id: `SEC-${counter.toString().padStart(2, "0")}-${kw.toUpperCase()}`,
-        section_type,
-        span: unitSpanAtLine(lines, lineIndexAtOffset(content, idx))
-      });
-    }
-  }
-  return spans;
-}
-function dataModelSpans(section_type, content) {
-  const lines = content.split(/\r?\n/);
-  const spans = [];
-  let offset = 0;
-  let line = 0;
-  for (const { id, start, end } of dataModelStatements(content)) {
-    const first = line + lineBreaks(content, offset, start);
-    line = first + lineBreaks(content, start, end);
-    offset = end;
-    spans.push({ claim_id: id, section_type, span: lines.slice(first, line + 1).join("\n") });
-  }
-  return spans;
-}
-function testSpans(section_type, content) {
-  const lines = content.split(/\r?\n/);
-  const matches = testFunctionMatches(content);
-  let line = 0;
-  let offset = 0;
-  const starts = matches.map(({ index: index2 }) => {
-    line += lineBreaks(content, offset, index2);
-    offset = index2;
-    return line;
-  });
-  return matches.map(({ name: name325 }, position) => ({
-    claim_id: testClaimId(position, name325),
-    section_type,
-    span: testBlockSpan(lines, starts[position], starts[position + 1] ?? lines.length)
-  }));
-}
-function lineBreaks(content, from, to2) {
-  return content.slice(from, to2).split("\n").length - 1;
-}
-function storyPointSpans(section_type, content) {
-  const lines = content.split(/\r?\n/);
-  const spans = [];
-  let counter = 0;
-  for (const m of content.matchAll(SP_TOTAL_RE)) {
-    counter += 1;
-    spans.push({
-      claim_id: `SP-TOTAL-${counter.toString().padStart(2, "0")}`,
-      section_type,
-      span: unitSpanAtLine(lines, lineIndexAtOffset(content, m.index))
-    });
-  }
-  return spans;
-}
-function extractClaimSpans(sectionType, content) {
-  switch (sectionType) {
-    case "requirements":
-    case "api_specification":
-      return prefixedIdSpans(sectionType, content, FR_LINE_RE);
-    case "acceptance_criteria":
-      return prefixedIdSpans(sectionType, content, AC_LINE_RE);
-    case "risks":
-      return riskSpans(sectionType, content);
-    case "performance_requirements":
-      return performanceSpans(sectionType, content);
-    case "technical_specification":
-      return architectureSpans(sectionType, content);
-    case "security_considerations":
-      return securitySpans(sectionType, content);
-    case "data_model":
-      return dataModelSpans(sectionType, content);
-    case "testing":
-    case "test_code":
-      return testSpans(sectionType, content);
-    case "user_stories":
-    case "timeline":
-      return storyPointSpans(sectionType, content);
-    default:
-      return [];
-  }
-}
-function extractClaimSpansFromDocument(sections) {
-  return sections.flatMap((s) => extractClaimSpans(s.type, s.content));
-}
-
-// packages/verification/dist/claim-tier.js
-var MECHANICAL_ELIGIBLE_CLAIM_TYPES = /* @__PURE__ */ new Set([
-  "acceptance_criteria_completeness",
-  "test_coverage",
-  "data_model",
-  "story_point_arithmetic",
-  "performance"
-]);
-var MECHANICAL_METHOD_MARKERS = [
-  /\bgrep\b/i,
-  // Match only the documented diff forms, as whole Unicode words; punctuation
-  // still delimits commands and phrases such as git diff and diff-based checks.
-  /(?<![\p{L}\p{M}\p{N}_])diff(?:e\u0301?|é|ing)?(?![\p{L}\p{M}\p{N}_])/iu,
-  /\bkcov\b/i,
-  /\bwc -l\b/i,
-  /\btime\b/i,
-  // `time <cmd>` / "exécution `time` moyennée"
-  /\bexit code\b/i,
-  /\bcode de sortie\b/i,
-  /\bsans erreur\b/i,
-  // deterministic exit-status check
-  /\bgate\s+g\d/i,
-  // named pass/fail gate, e.g. "gate G6"
-  /\bn['’]est\s+(?:pas\s+)?(?:présente?|trouvée?)\b/i,
-  // absence-of-pattern
-  /\baucune occurrence\b/i,
-  /\bcheck ?sum\b|\bsha256\b/i
-];
-function classifyClaimTier(claim2) {
-  if (!MECHANICAL_ELIGIBLE_CLAIM_TYPES.has(claim2.claim_type)) {
-    return "subjective";
-  }
-  const candidates = claim2.claim_type === "acceptance_criteria_completeness" ? [claim2.text, ...acceptanceProseEvidence(claim2.evidence, claim2.claim_id)] : [`${claim2.text} ${claim2.evidence}`];
-  return candidates.some((text3) => MECHANICAL_METHOD_MARKERS.some((re2) => re2.test(text3))) ? "mechanical" : "subjective";
-}
-
-// packages/verification/dist/mechanical-verdict.js
-var RULE_TIER_JUDGE = { kind: "rule", name: "rule-tier" };
-function buildMechanicalVerdict(claim2) {
-  return {
-    judge: RULE_TIER_JUDGE,
-    claim_id: claim2.claim_id,
-    verdict: "SPEC-COMPLETE",
-    rationale: "verification method is mechanical; execution happens at implementation time",
-    caveats: ["rule_tier"],
-    confidence: 1
-  };
-}
-function buildMechanicalVerdicts(claims) {
-  return claims.map(buildMechanicalVerdict);
-}
-
-// packages/verification/dist/consensus-strategy.js
-function agentKey(agent) {
-  return `${agent.kind}:${agent.name}`;
-}
-var VERDICTS = [
-  "PASS",
-  "SPEC-COMPLETE",
-  "NEEDS-RUNTIME",
-  "INCONCLUSIVE",
-  "FAIL"
-];
-var VERDICT_SEVERITY = {
-  PASS: 0,
-  "SPEC-COMPLETE": 1,
-  "NEEDS-RUNTIME": 2,
-  INCONCLUSIVE: 3,
-  FAIL: 4
-};
-function clampUnit(x) {
-  if (!Number.isFinite(x))
-    return 0;
-  return Math.min(1, Math.max(0, x));
-}
-var NO_INFORMATION_FLOOR = 0.2;
-function verdictToDirection(verdict) {
-  if (verdict === "PASS" || verdict === "SPEC-COMPLETE") {
-    return "specificity_arm";
-  }
-  return "sensitivity_arm";
-}
-function resolveReliability(judge, runId, claimType, direction, reliabilityProvider, reliabilityLookup, reliabilityMap) {
-  if (reliabilityProvider !== void 0 && runId !== void 0 && claimType !== void 0) {
-    const record2 = reliabilityProvider.getReliabilityForRun(runId, judge, claimType, direction);
-    if (record2 !== null) {
-      return clampUnit(record2.alpha / (record2.alpha + record2.beta));
-    }
-  }
-  if (reliabilityLookup !== void 0 && claimType !== void 0) {
-    const record2 = reliabilityLookup(judge, claimType, direction);
-    if (record2 !== null) {
-      return clampUnit(record2.alpha / (record2.alpha + record2.beta));
-    }
-  }
-  const key = agentKey(judge);
-  const mapped = reliabilityMap.get(key);
-  if (mapped !== void 0) {
-    return clampUnit(mapped);
-  }
-  return DEFAULT_RELIABILITY_PRIOR.alpha / (DEFAULT_RELIABILITY_PRIOR.alpha + DEFAULT_RELIABILITY_PRIOR.beta);
-}
-function uniformPrior() {
-  return {
-    PASS: 0.2,
-    "SPEC-COMPLETE": 0.2,
-    "NEEDS-RUNTIME": 0.2,
-    INCONCLUSIVE: 0.2,
-    FAIL: 0.2
-  };
-}
-function updatePosterior(prior, observed, reliability) {
-  const r = clampUnit(reliability);
-  const likelihood = {
-    PASS: 0,
-    "SPEC-COMPLETE": 0,
-    "NEEDS-RUNTIME": 0,
-    INCONCLUSIVE: 0,
-    FAIL: 0
-  };
-  const other = (1 - r) / 4;
-  for (const v of VERDICTS) {
-    likelihood[v] = v === observed ? r : other;
-  }
-  const posterior = {
-    PASS: 0,
-    "SPEC-COMPLETE": 0,
-    "NEEDS-RUNTIME": 0,
-    INCONCLUSIVE: 0,
-    FAIL: 0
-  };
-  let total = 0;
-  for (const v of VERDICTS) {
-    posterior[v] = prior[v] * likelihood[v];
-    total += posterior[v];
-  }
-  if (total > 0) {
-    for (const v of VERDICTS)
-      posterior[v] /= total;
-  }
-  return posterior;
-}
-function pickMaxVerdict(d) {
-  let best = "PASS";
-  let bestScore = -Infinity;
-  for (const v of VERDICTS) {
-    const s = d[v];
-    if (s > bestScore || s === bestScore && VERDICT_SEVERITY[v] > VERDICT_SEVERITY[best]) {
-      best = v;
-      bestScore = s;
-    }
-  }
-  return best;
-}
-function bayesian(claim_id, verdicts, config6) {
-  let posterior = uniformPrior();
-  const reliabilityMap = config6.reliability ?? /* @__PURE__ */ new Map();
-  for (const v of verdicts) {
-    const direction = verdictToDirection(v.verdict);
-    const rawReliability = resolveReliability(v.judge, config6.runId, config6.claimType, direction, config6.reliabilityProvider, config6.reliabilityLookup, reliabilityMap);
-    const reliability = clampUnit(rawReliability);
-    const confidence2 = clampUnit(v.confidence);
-    const adjustedReliability = reliability * confidence2;
-    if (adjustedReliability <= NO_INFORMATION_FLOOR) {
-      continue;
-    }
-    posterior = updatePosterior(posterior, v.verdict, adjustedReliability);
-  }
-  const distribution = {
-    PASS: 0,
-    "SPEC-COMPLETE": 0,
-    "NEEDS-RUNTIME": 0,
-    INCONCLUSIVE: 0,
-    FAIL: 0
-  };
-  for (const v of VERDICTS) {
-    distribution[v] = posterior[v];
-  }
-  const chosen = pickMaxVerdict(distribution);
-  const confidence = distribution[chosen];
-  const unanimous = verdicts.every((v) => v.verdict === chosen);
-  const dissenting = verdicts.filter((v) => v.verdict !== chosen);
-  return {
-    claim_id,
-    verdict: chosen,
-    confidence,
-    unanimous,
-    dissenting,
-    distribution,
-    strategy: "bayesian",
-    judges: verdicts.map((v) => v.judge)
-  };
-}
-
-// packages/verification/dist/consensus.js
-var VERDICT_SEVERITY2 = {
-  PASS: 0,
-  "SPEC-COMPLETE": 1,
-  "NEEDS-RUNTIME": 2,
-  INCONCLUSIVE: 3,
-  FAIL: 4
-};
-var VERDICTS2 = [
-  "PASS",
-  "SPEC-COMPLETE",
-  "NEEDS-RUNTIME",
-  "INCONCLUSIVE",
-  "FAIL"
-];
-var DEFAULT_CONFIG = {
-  strategy: "weighted_average",
-  // source: see ConsensusConfig.fail_threshold doc-comment.
-  fail_threshold: 0.5
-};
-function clampUnit2(x) {
-  if (!Number.isFinite(x))
-    return 0;
-  return Math.min(1, Math.max(0, x));
-}
-function consensus(claim_id, verdicts, config6 = {}) {
-  if (verdicts.length === 0) {
-    return {
-      claim_id,
-      verdict: "INCONCLUSIVE",
-      confidence: 0,
-      unanimous: false,
-      dissenting: [],
-      distribution: emptyDistribution(),
-      strategy: config6.strategy ?? DEFAULT_CONFIG.strategy,
-      judges: []
-    };
-  }
-  const strategy = config6.strategy ?? DEFAULT_CONFIG.strategy;
-  switch (strategy) {
-    case "weighted_average":
-      return weightedAverage(claim_id, verdicts, config6);
-    case "bayesian":
-      return bayesian(claim_id, verdicts, config6);
-  }
-}
-function weightedAverage(claim_id, verdicts, config6) {
-  const distribution = emptyDistribution();
-  let totalWeight = 0;
-  for (const v of verdicts) {
-    const w = clampUnit2(v.confidence);
-    distribution[v.verdict] += w;
-    totalWeight += w;
-  }
-  if (totalWeight === 0) {
-    for (const v of verdicts)
-      distribution[v.verdict] += 1;
-    totalWeight = verdicts.length;
-  }
-  const failThreshold = config6.fail_threshold ?? DEFAULT_CONFIG.fail_threshold;
-  const failWeight = distribution.FAIL;
-  const failFrac = totalWeight > 0 ? failWeight / totalWeight : 0;
-  let chosen;
-  if (failFrac >= failThreshold) {
-    chosen = "FAIL";
-  } else {
-    chosen = pickMaxVerdict2(distribution);
-  }
-  const confidence = totalWeight > 0 ? distribution[chosen] / totalWeight : 0;
-  const unanimous = verdicts.every((v) => v.verdict === chosen);
-  const dissenting = verdicts.filter((v) => v.verdict !== chosen);
-  return {
-    claim_id,
-    verdict: chosen,
-    confidence,
-    unanimous,
-    dissenting,
-    distribution: normalizeDistribution(distribution, totalWeight),
-    strategy: "weighted_average",
-    judges: verdicts.map((v) => v.judge)
-  };
-}
-function emptyDistribution() {
-  return {
-    PASS: 0,
-    "SPEC-COMPLETE": 0,
-    "NEEDS-RUNTIME": 0,
-    INCONCLUSIVE: 0,
-    FAIL: 0
-  };
-}
-function normalizeDistribution(d, total) {
-  if (total <= 0)
-    return d;
-  const out = emptyDistribution();
-  for (const v of VERDICTS2)
-    out[v] = d[v] / total;
-  return out;
-}
-function pickMaxVerdict2(d) {
-  let best = "PASS";
-  let bestScore = -Infinity;
-  for (const v of VERDICTS2) {
-    const s = d[v];
-    if (s > bestScore || s === bestScore && VERDICT_SEVERITY2[v] > VERDICT_SEVERITY2[best]) {
-      best = v;
-      bestScore = s;
-    }
-  }
-  return best;
-}
-
-// packages/verification/dist/orchestrator.js
-function planSectionVerification(sectionType, content, options = {}) {
-  const claims = extractClaims(sectionType, content);
-  return buildPlan(claims, options, content);
-}
-function planDocumentVerification(sections, options = {}) {
-  const claims = extractClaimsFromDocument(sections);
-  const concatenated = sections.map((s) => `## ${s.type}
-
-${s.content}`).join("\n\n");
-  return buildPlan(claims, options, concatenated);
-}
-function buildPlan(claims, options, prdExcerpt) {
-  const mechanical_claims = [];
-  const subjective_claims = [];
-  for (const claim2 of claims) {
-    if (classifyClaimTier(claim2) === "mechanical") {
-      mechanical_claims.push(claim2);
-    } else {
-      subjective_claims.push(claim2);
-    }
-  }
-  const judge_requests = buildRequests(subjective_claims, options, prdExcerpt);
-  return { claims, judge_requests, mechanical_claims };
-}
-function buildRequests(claims, options, prdExcerpt) {
-  const requests = [];
-  const includePrd = options.include_prd_excerpt !== false;
-  for (const claim2 of claims) {
-    const judges = selectJudges(claim2);
-    for (const judge of judges) {
-      requests.push({
-        judge,
-        claim: claim2,
-        context: {
-          prd_excerpt: includePrd ? prdExcerpt : void 0,
-          codebase_excerpts: [...options.codebase_excerpts ?? []],
-          memory_excerpts: [...options.memory_excerpts ?? []]
-        }
-      });
-    }
-  }
-  return requests;
-}
-function concludeSection(sectionType, verdicts, options = {}) {
-  return concludeFromVerdicts(sectionType, verdicts, options);
-}
-function concludeDocument(verdicts, options = {}) {
-  return concludeFromVerdicts("document", verdicts, options);
-}
-function isFailClass(verdict) {
-  return verdictToDirection(verdict) === "sensitivity_arm";
-}
-var NOT_A_JUDGEMENT = ["parse_error", "judge_invocation_failed", "plan_mismatch"];
-function isJudgement(verdict) {
-  return !verdict.caveats.some((caveat) => NOT_A_JUDGEMENT.includes(caveat));
-}
-function concludeFromVerdicts(scope2, verdicts, options) {
-  const byClaim = /* @__PURE__ */ new Map();
-  for (const v of verdicts) {
-    const list2 = byClaim.get(v.claim_id) ?? [];
-    list2.push(v);
-    byClaim.set(v.claim_id, list2);
-  }
-  const results = [];
-  for (const [claim_id, vs] of byClaim) {
-    const claimType = options.claimTypes?.get(claim_id);
-    const batchConfig = claimType !== void 0 ? { ...options, claimType } : options;
-    const result = consensus(claim_id, vs, batchConfig);
-    results.push(result);
-    if (options.onObservation !== void 0 && claimType !== void 0) {
-      const groundTruthIsFail = isFailClass(result.verdict);
-      const claim2 = options.claims?.get(claim_id);
-      const external_grounding = claim2?.external_grounding;
-      for (const jv of vs) {
-        if (!isJudgement(jv))
-          continue;
-        const judgeWasCorrect = isFailClass(jv.verdict) === groundTruthIsFail;
-        try {
-          options.onObservation({
-            claim_id,
-            judge: jv.judge,
-            claimType,
-            observation: { groundTruthIsFail, judgeWasCorrect },
-            external_grounding
-          });
-        } catch {
-        }
-      }
-    }
-  }
-  const distribution = {
-    PASS: 0,
-    "SPEC-COMPLETE": 0,
-    "NEEDS-RUNTIME": 0,
-    INCONCLUSIVE: 0,
-    FAIL: 0
-  };
-  for (const r of results)
-    distribution[r.verdict] += 1;
-  const failures = results.filter((r) => r.verdict === "FAIL");
-  const warnings = results.filter((r) => r.verdict === "INCONCLUSIVE" || r.verdict === "NEEDS-RUNTIME" || r.verdict === "SPEC-COMPLETE");
-  const passRate = results.length > 0 ? distribution.PASS / results.length : 0;
-  const SUSPICIOUS_MIN_CLUSTER = 5;
-  const SUSPICIOUS_PASS_RATE = 1;
-  const distribution_suspicious = results.length >= SUSPICIOUS_MIN_CLUSTER && passRate >= SUSPICIOUS_PASS_RATE;
-  return {
-    section_type: scope2,
-    claims_evaluated: results.length,
-    judges_invoked: verdicts.length,
-    results,
-    distribution,
-    failures,
-    warnings,
-    distribution_suspicious
-  };
-}
-
-// packages/verification/dist/judge-prompt.js
-var VERDICT_TAXONOMY = `
-| Verdict | Meaning | When to use |
-|---------|---------|-------------|
-| PASS | Claim is structurally complete AND verifiable from the document | FR traceability, AC completeness, SP arithmetic, structural checks |
-| SPEC-COMPLETE | A test or measurement method is specified, but runtime data is needed to confirm | NFR performance targets (latency, fps, throughput), scalability limits |
-| NEEDS-RUNTIME | Claim cannot be verified at design time at all | Load test results, p95 latency under prod traffic, real-world storage usage |
-| INCONCLUSIVE | Claim depends on an unresolved open question or external factor | Claims referencing OQ-XXX, vendor SLA, regulatory interpretation |
-| FAIL | Claim is structurally invalid or contradicts other claims | Arithmetic errors, orphan references, circular dependencies |
-
-NFR claims about latency, fps, throughput, or storage MUST NOT receive PASS.
-They receive SPEC-COMPLETE (if a test method is specified) or NEEDS-RUNTIME.
-`.trim();
-var RESPONSE_SCHEMA = `
-{
-  "verdict": "PASS" | "SPEC-COMPLETE" | "NEEDS-RUNTIME" | "INCONCLUSIVE" | "FAIL",
-  "rationale": "<one paragraph: why you reached this verdict>",
-  "caveats": ["<short caveat>", "..."],
-  "confidence": <number in [0, 1]>
-}
-`.trim();
-var BATCH_RESPONSE_SCHEMA = `
-[
-  {
-    "claim_id": "<the id of one claim above>",
-    "verdict": "PASS" | "SPEC-COMPLETE" | "NEEDS-RUNTIME" | "INCONCLUSIVE" | "FAIL",
-    "rationale": "<one paragraph: why you reached this verdict for THIS claim>",
-    "caveats": ["<short caveat>", "..."],
-    "confidence": <number in [0, 1]>
-  }
-]
-`.trim();
-var CLAIM_ID_LINE = /^<claim>\nid: (.+)$/gm;
-function buildBatchedJudgePrompt(requests) {
-  if (requests.length === 0) {
-    throw new Error("buildBatchedJudgePrompt: no request to batch");
-  }
-  const { judge, context } = requests[0];
-  for (const req of requests) {
-    if (req.judge.kind !== judge.kind || req.judge.name !== judge.name) {
-      throw new Error(`buildBatchedJudgePrompt: mixed judges (${judge.kind}:${judge.name} and ${req.judge.kind}:${req.judge.name})`);
-    }
-    if (req.context.prd_excerpt !== context.prd_excerpt) {
-      throw new Error("buildBatchedJudgePrompt: requests carry different PRD excerpts");
-    }
-  }
-  const judgeDescription = judge.kind === "genius" ? `Apply the ${judge.name} reasoning pattern to evaluate each claim.` : `Apply your ${judge.name} role expertise to evaluate each claim.`;
-  const claimBlocks = requests.flatMap(({ claim: claim2 }) => [
-    `<claim>`,
-    `id: ${claim2.claim_id}`,
-    `type: ${claim2.claim_type}`,
-    `source_section: ${claim2.source_section ?? "(unspecified)"}`,
-    `text: ${claim2.text}`,
-    `</claim>`,
-    `<evidence claim_id="${claim2.claim_id}">`,
-    claim2.evidence,
-    `</evidence>`,
-    ""
-  ]);
-  const prompt = [
-    `You are acting as a verification judge for a PRD.`,
-    judgeDescription,
-    `There are ${requests.length} claim(s). Judge each one on its own: a verdict on one claim must not depend on the verdict you give another.`,
-    "",
-    contextSections(context),
-    ...claimBlocks,
-    `<verdict_taxonomy>`,
-    VERDICT_TAXONOMY,
-    `</verdict_taxonomy>`,
-    "",
-    `Return EXACTLY ONE JSON array with one object per claim above, each carrying that claim's "claim_id", matching this schema and nothing else (no prose before or after, no markdown fences):`,
-    "",
-    BATCH_RESPONSE_SCHEMA,
-    "",
-    `Constraints:`,
-    `- One object per claim_id listed above, no more, no less.`,
-    `- Do NOT default to PASS. If you would assign PASS to every claim of a type, you are not doing your job.`,
-    `- NFR claims (latency, throughput, fps, storage) MUST NOT receive PASS. Use SPEC-COMPLETE or NEEDS-RUNTIME.`,
-    `- Each "rationale" must be specific to its claim, not a generic rubric.`,
-    `- "confidence" reflects how sure you are about the verdict, not how confident you are about the claim.`
-  ].join("\n");
-  const ids = requests.map((r) => r.claim.claim_id);
-  return {
-    description: `Judge ${ids.length === 1 ? ids[0] : `${ids.length} claims`} (${judge.kind}:${judge.name})`,
-    subagent_type: agentSubagentType(judge),
-    prompt
-  };
-}
-function claimIdsInJudgePrompt(prompt) {
-  return [...prompt.matchAll(CLAIM_ID_LINE)].map((m) => m[1]);
-}
-function contextSections(context) {
-  const prdExcerpt = context.prd_excerpt ? `<prd_excerpt>
-${context.prd_excerpt}
-</prd_excerpt>
-
-` : "";
-  const codebaseSection = context.codebase_excerpts.length ? `<codebase_context>
-${context.codebase_excerpts.join("\n---\n")}
-</codebase_context>
-
-` : "";
-  const memorySection = context.memory_excerpts.length ? `<memory_context>
-${context.memory_excerpts.join("\n---\n")}
-</memory_context>
-
-` : "";
-  return prdExcerpt + codebaseSection + memorySection;
-}
 
 // packages/orchestration/dist/handlers/self-check-prd-validation.js
 var VALIDATE_PRD_CORRELATION_ID = "self_check_validate_prd_against_graph";
@@ -106093,7 +106098,8 @@ var planRefusals = {
   plan_intent_mismatch: "An accepted intent requires plan_step and the exact feature_description accepted by the host.",
   plan_external_codebase_unsupported: "A planning run connects Architect OS to Spec only: it takes no codebase_path.",
   plan_models_unavailable: "Configure PRD_GEN_PLAN_DRAFTER and PRD_GEN_PLAN_REVIEWER (provider/model) with different models for plan drafting and review, and PRD_GEN_PLAN_VERDICT_CAP (a positive whole number) for its self-check verdicts.",
-  cortex_mode_unsupported: "A run with plan_step makes no Cortex call (cortex_enabled false); any other run calls Cortex (cortex_enabled true)."
+  cortex_mode_unsupported: "A run with plan_step makes no Cortex call (cortex_enabled false); any other run calls Cortex (cortex_enabled true).",
+  plan_panel_route_required: "This planning run may draft a section whose architecture claims need a second, independent judge: configure PRD_GEN_PLAN_PANEL_REVIEWER (provider/model) with a model other than the drafter's and the reviewer's, or declare a prd_context and request_size that plan no such section."
 };
 function planRefusal(code2) {
   return { content: [{ type: "text", text: JSON.stringify({ error: { code: code2, message: planRefusals[code2] } }) }], isError: true };
@@ -106165,6 +106171,9 @@ var handleStartPipeline = async ({ feature_description, codebase_path, skip_pref
   const planning = planningRun ? configuredPlanRoutes(plan_step) : void 0;
   if (planning === null)
     return planRefusal("plan_models_unavailable");
+  if (planning && !planning.panel_reviewer && plansArchitectureClaims(prd_context ?? null, request_size ?? REQUEST_SIZE_DEFAULT)) {
+    return planRefusal("plan_panel_route_required");
+  }
   const run_id = generateRunId();
   const reviewModel = process.env.PRD_GEN_SEMANTIC_REVIEW_MODEL?.trim() || void 0;
   const initial = newPipelineState({

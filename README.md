@@ -83,7 +83,7 @@ Use `get_pipeline_state` with the saved `run_id`. An eligible checkpoint is a su
 
 ### A planning run whose review refuses its Define
 
-A run started with `plan_step` needs three settings in the server's environment: `PRD_GEN_PLAN_DRAFTER` and `PRD_GEN_PLAN_REVIEWER` (`provider/model`, two different models), and `PRD_GEN_PLAN_VERDICT_CAP` (a positive whole number: how many judge verdicts its self-check may ask for). Without all three, `start_pipeline` answers `plan_models_unavailable`.
+A run started with `plan_step` needs three settings in the server's environment: `PRD_GEN_PLAN_DRAFTER` and `PRD_GEN_PLAN_REVIEWER` (`provider/model`, two different models), and `PRD_GEN_PLAN_VERDICT_CAP` (a positive whole number: how many judge verdicts its self-check may ask for). Without all three, `start_pipeline` answers `plan_models_unavailable`. A run whose declared kind and size plan a technical specification (a `standard` feature, or any run of undeclared kind) also needs `PRD_GEN_PLAN_PANEL_REVIEWER`, a third model: each architecture claim of that section is judged twice. Without it, `start_pipeline` answers `plan_panel_route_required` before any model is called.
 
 When the review judges every claim and refuses some, the run does not end there. After the verification report it returns one `ask_user` per finding, under the id `define_finding_<sha256>`. The question holds the refused claim, each verdict with its judge and model, and the reviewer's reason. The id is a digest of the run, of what the review read and of the finding. Only an answer under the id of the open question is read: an answer kept from another run, from an earlier document of the run or from another finding changes nothing.
 
