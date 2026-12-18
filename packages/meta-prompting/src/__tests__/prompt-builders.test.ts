@@ -885,8 +885,10 @@ describe("each data block holds its data, and only it", () => {
 
   it("in the git history prompt: the path, the request and the hint", () => {
     const prompt = buildGitHistoryPrompt({ codebase_path: "/repo", feature_description: "x", grounding_summary: "auth" });
-    expect(prompt).toContain(`${block("codebase_path", '"/repo"')}\n${block("feature", '"x"')}\n${block("code_graph_hint", '"auth"')}\n\n<task>`);
-    expect(buildGitHistoryPrompt({ codebase_path: "/repo", feature_description: "x" })).toContain(`${block("feature", '"x"')}\n\n<task>`);
+    // The builder drops the empty lines: the hint alone ends with one.
+    expect(prompt).toContain(`</role>\n${PROMPT_DATA_NOTICE}\n${block("codebase_path", '"/repo"')}\n${block("feature", '"x"')}\n` +
+      `${block("code_graph_hint", '"auth"')}\n\n<task>`);
+    expect(buildGitHistoryPrompt({ codebase_path: "/repo", feature_description: "x" })).toContain(`${block("feature", '"x"')}\n<task>`);
   });
 
   it("in the section prompt: the memories, the answered clarifications and the grounding", () => {
