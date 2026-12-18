@@ -24,7 +24,7 @@ import {
   type RequestSize,
 } from "@prd-gen/core";
 import { buildClarificationPrompt } from "@prd-gen/meta-prompting";
-import { newPipelineState, PipelineStateSchema, plannedSections, runRequestSize, SECTIONS_BY_CONTEXT, step } from "../index.js";
+import { newPipelineState, PipelineStateSchema, plannedSections, plansArchitectureClaims, runRequestSize, SECTIONS_BY_CONTEXT, step } from "../index.js";
 import type { PipelineState } from "../index.js";
 
 const FAST_PATH = ["overview", "requirements", "acceptance_criteria", "testing"];
@@ -237,5 +237,19 @@ describe("the header of the exported PRD (#119)", () => {
   it("says the kind and the size the run was held to", () => {
     expect(prdHeader("tiny")).toContain("\nContext: bug\nRequest size: tiny\n");
     expect(prdHeader("standard")).toContain("\nContext: bug\nRequest size: standard\n");
+  });
+});
+
+describe("plansArchitectureClaims: whether a run may need a second judge before any model is called (#484)", () => {
+  it.each([
+    ["feature", "standard", true],
+    ["feature", "tiny", false],
+    ["proposal", "standard", false],
+    ["incident", "tiny", true],
+    [null, "standard", true],
+    // An undeclared kind may be read as an incident, which keeps its technical specification at any size.
+    [null, "tiny", true],
+  ] as const)("a %s run of size %s: %s", (context, size, expected) => {
+    expect(plansArchitectureClaims(context, size)).toBe(expected);
   });
 });

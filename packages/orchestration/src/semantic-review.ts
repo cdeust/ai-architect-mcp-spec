@@ -1,6 +1,6 @@
 import { policyInstructions, policyProof } from "./policy-skills.js";
 import { createHash } from "node:crypto";
-import { agentSubagentType } from "@prd-gen/core";
+import { agentSubagentType, type SectionType } from "@prd-gen/core";
 import { isNormativeDefineQuote } from "@prd-gen/validation";
 import { documentSections, prdSections } from "./section-plan.js";
 import {
@@ -82,6 +82,67 @@ const REVIEW_INSTRUCTIONS = [
   "Each quote must be a verbatim, nonempty continuous substring appearing once in its source.",
   "For a requirement or criterion, quote visible prose from its definition, outside code, examples and comments.",
 ].join("\n");
+
+/** The prompt of a run's scope review: its policy instructions, when it has a policy, its instructions, then its evidence. */
+function reviewPrompt(state: PipelineState, serialized: string): string {
+  const policy = state.planning_request?.policy_skills
+    ? policyInstructions + "\nCite a repository condition by its policy:<name> source_id. It can anchor a finding, never satisfy it or speak for the operator. Use exact quotes only in this private review.\n"
+    : "";
+  return policy + REVIEW_INSTRUCTIONS + "\n\n" + serialized;
+}
+
+/**
+ * The characters a section's text adds to the scope review's action. The
+ * prompt embeds the evidence as JSON (snapshot), and the action is measured
+ * as JSON again (fitsModelAction): a character counts as it is escaped
+ * twice, so a line break counts 3 and a double quote or a backslash 4.
+ * Escaping is per character, so the count of a document is the sum of the
+ * counts of its sections.
+ */
+export function reviewChars(text: string): number {
+  return JSON.stringify(JSON.stringify(text)).length - JSON.stringify(JSON.stringify("")).length;
+}
+
+/**
+ * What the scope review's action (MODEL_ACTION_MAX_CHARS) leaves for the
+ * `planned` sections it reads, in reviewChars: the action is measured with each
+ * section one character long ("x", one review character), so each source's
+ * JSON wrapper is counted once, and those characters are given back. A
+ * standard PRD of eleven sections drafted with no bound exceeded the action
+ * once every paid step was done (architect-os rehearsal of 2026-12-18, run
+ * run_mxsas2x9_3116kp, #485).
+ */
+function sectionsReviewRoom(state: PipelineState, planned: number): number {
+  const placeholder = { ...state, sections: state.sections.map((section) => ({ ...section, status: "passed" as const, content: "x" })) };
+  return MODEL_ACTION_MAX_CHARS - (JSON.stringify(reviewPrompt(placeholder, snapshot(placeholder).serialized)).length - planned);
+}
+
+/**
+ * The share of the review's action the draft of `section` may take, in
+ * reviewChars: the room (sectionsReviewRoom) less what the sections planned
+ * before it take, less an even share of the room for each section planned
+ * after it. A section may so take what the sections before it left, never
+ * the even share of a section after it. Undefined for a run whose scope
+ * review is not requested, or for a section the run does not plan.
+ *
+ * postcondition: when the sections are drafted in plan order and each
+ *                takes at most its share, the PRD fits the review's action:
+ *                after section i, the sections take at most the room less
+ *                the even shares of the n - i - 1 sections after it, so at
+ *                most the room after the last.
+ */
+export function sectionReviewShare(state: PipelineState, section: SectionType): number | undefined {
+  if (!state.semantic_review_requested) return undefined;
+  const planned = prdSections(state.sections);
+  const index = planned.findIndex(({ section_type }) => section_type === section);
+  if (index < 0) return undefined;
+  const room = sectionsReviewRoom(state, planned.length);
+  // A room below zero reserves nothing for the sections after: no share is then above zero.
+  const even = Math.floor(Math.max(room, 0) / planned.length);
+  const before = planned.slice(0, index)
+    .reduce((taken, { status, content }) => taken + (status === "passed" && content ? reviewChars(content) : 0), 0);
+  return room - before - (planned.length - index - 1) * even;
+}
 
 /**
  * The invocation id of attempt `attempt` (0, the first) of the review of
@@ -288,11 +349,9 @@ export function reviewSemanticCoverage(state: PipelineState, result: ActionResul
   if (!current.complete) return record ? { state } : { state: withRecord(state, { digest, refusal: "incomplete_evidence" }) };
   // A pending ask holds neither axes nor a refusal: it never settles.
   if (record && settles(record)) return { state };
-  // A single oversized invocation cannot be paged without losing the evidence for an omission.
-  const policy = state.planning_request?.policy_skills
-    ? policyInstructions + "\nCite a repository condition by its policy:<name> source_id. It can anchor a finding, never satisfy it or speak for the operator. Use exact quotes only in this private review.\n"
-    : "";
-  const prompt = policy + REVIEW_INSTRUCTIONS + "\n\n" + current.serialized;
+  // A single oversized invocation cannot be paged without losing the evidence for an omission. Each section is
+  // drafted within its share of this bound (sectionReviewShare), so a refusal here means a state built another way.
+  const prompt = reviewPrompt(state, current.serialized);
   if (!fitsModelAction(JSON.stringify(prompt))) return { state: withRecord(state, { digest, refusal: "prompt_too_large" }) };
 
   let asking = state;

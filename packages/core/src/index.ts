@@ -152,7 +152,7 @@ export {
 
 // Consensus reliability port — core declares, benchmark implements, verification consumes.
 export type { ConsensusReliabilityProvider } from "./persistence/consensus-reliability-provider.js";
-export { DefineHandoffV1Schema, hasDefineStatementText, type DefineHandoffV1 } from "./domain/define-handoff.js";
+export { DefineHandoffV1Schema, DefineRequirementsSchema, hasDefineStatementText, type DefineHandoffV1 } from "./domain/define-handoff.js";
 export {
   JiraDraftSchema, JiraResultSchema, JiraTicketSchema, toHandoffTickets, unknownTicketCriterion,
   type JiraResult, type JiraTicket,

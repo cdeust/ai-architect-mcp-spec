@@ -441,6 +441,15 @@ const extractStoryPoints: Extractor = ({ content, section_type }) => {
 
 // ─── Dispatch ───────────────────────────────────────────────────────────────
 
+/**
+ * The sections whose claims can be typed "architecture": extractArchitecture
+ * reads these alone (EXTRACTORS_BY_SECTION). Such a claim is judged by two
+ * models, so a planning run that plans one of these sections needs its panel
+ * reviewer before it starts (plansArchitectureClaims, orchestration
+ * section-plan.ts), not when its self-check reaches the claim (#484).
+ */
+export const ARCHITECTURE_CLAIM_SECTIONS: readonly SectionType[] = ["technical_specification"];
+
 const EXTRACTORS_BY_SECTION: Partial<Record<SectionType, readonly Extractor[]>> = {
   requirements: [extractRequirements],
   user_stories: [extractStoryPoints],

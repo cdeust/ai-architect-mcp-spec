@@ -26,6 +26,8 @@ import {
 } from "../../types/state.js";
 import { deriveDefineDecisions, findDraftDecisionConflicts } from "../../define-decisions.js";
 import { revisionViolations } from "../../define-revision.js";
+import { defineDraftViolations } from "../../define-draft.js";
+import { reviewChars, sectionReviewShare } from "../../semantic-review.js";
 import { validateSection } from "@prd-gen/validation";
 // SectionType is not imported: every section type in this module arrives as
 // SectionStatus.section_type, which state/section-status.ts already types via
@@ -241,6 +243,16 @@ export function validateAndAdvance(
     .map(message => `[sourced_publication_policy] ${message}`));
   // A section drafted again after a refused review keeps what the review accepted and changes what it refused.
   violations.push(...revisionViolations(state, active, draft));
+  // The whole PRD fits the review's one invocation when each section keeps to its share (#485).
+  const share = sectionReviewShare(state, active.section_type);
+  const size = reviewChars(draft);
+  if (share !== undefined && size > share) {
+    violations.push(`[review_share] This section takes ${size} characters of the independent review's invocation ` +
+      `(a line break counts 3, a double quote or a backslash 4); its share is ${share}. Shorten it: state each item once.`);
+  }
+  // The Define a planning run delivers is refused here, where its section is drafted, not after every paid step (#485).
+  violations.push(...defineDraftViolations(state, active.section_type, draft)
+    .map((message) => `[define_projection] ${message} Each identifier opens one definition: a line or a table row that starts with an identifier defines it again.`));
   const advisories = report.violations
     .filter((v) => !isBlockingViolation(v))
     .map((v) => `[${v.rule}] ${v.message}`);

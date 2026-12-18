@@ -142,6 +142,9 @@ export function planPanelBudget(state: PipelineState, config: VerifyBudgetConfig
 /**
  * A planning run without a panel reviewer cannot judge an architecture claim
  * twice under two independent models: the reason it stops, or undefined.
+ * start_pipeline refuses such a run when its plan holds a section that yields
+ * architecture claims (plansArchitectureClaims); this guards a state built
+ * another way (a checkpoint, a benchmark), at the self-check that needs it.
  */
 export function missingPanelRoute(state: PipelineState, requests: readonly JudgeRequest[]): string | undefined {
   const route = state.planning_request;

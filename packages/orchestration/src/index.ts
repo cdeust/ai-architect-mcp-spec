@@ -66,6 +66,7 @@ export {
 export {
   SECTIONS_BY_CONTEXT,
   plannedSections,
+  plansArchitectureClaims,
   runRequestSize,
   SECTION_RECALL_TEMPLATES,
 } from "./section-plan.js";

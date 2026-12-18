@@ -65,6 +65,14 @@ export interface CodebaseGrounding {
 }
 
 export interface SectionPromptInput {
+  /**
+   * The share of the independent review's single invocation this section
+   * may take, in characters as the review counts them (a line break 3, a
+   * double quote or a backslash 4): the review reads the whole PRD at once.
+   * Undefined for a run without that review → prompt is byte-identical to
+   * before.
+   */
+  readonly review_share?: number;
   readonly section_type: SectionType;
   readonly feature_description: string;
   readonly prd_context: PRDContext;
@@ -172,6 +180,11 @@ const COMMON_RULES = [
   "6. NFR claims (latency, throughput, fps, storage) MUST specify a measurement method.",
   "7. Story-point totals must add up. No self-referencing dependencies.",
   "8. Architectural patterns: ports/adapters in code examples, not frameworks in domain.",
+  // #486: a draft that writes "the sources do not say" declares a condition no requirement covers, and the
+  // independent review refuses it (architect-os rehearsal of 2026-12-18, run run_mxsbg2bc_08ppv9).
+  "9. Leave no case open. When you notice a case the sources do not decide (an input type, a key, an engine), either state its behaviour as a requirement or criterion that follows from the operator's decisions, or exclude it explicitly and say what it does instead. Never write that the sources do not say, or that a behaviour is undefined or left as it falls.",
+  // #485: a line or table row that opens with an ID defines it again (Define projection, define-draft.ts).
+  "10. Define each FR, NFR or AC ID once. Elsewhere, name an ID inside a sentence, never as the first cell of a table row or the first word of a line.",
 ];
 
 const PER_SECTION_GUIDANCE: Partial<Record<SectionType, string>> = {
@@ -508,6 +521,11 @@ export function buildSectionPrompt(input: SectionPromptInput): string {
     revisionBlock,
     violationsBlock,
     strategiesBlock,
+    input.review_share === undefined ? "" : [
+      `<length>`,
+      `An independent review reads this whole PRD in one invocation. This section may take at most ${input.review_share} characters of it, counting a line break as 3 characters and a double quote or a backslash as 4. State each item once, and leave out what another section states.`,
+      `</length>`,
+    ].join("\n"),
     `<guidance>`,
     sectionGuidance,
     `</guidance>`,

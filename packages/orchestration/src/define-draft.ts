@@ -1,0 +1,59 @@
+/**
+ * The Define a drafted section projects, checked when the section is drafted.
+ *
+ * A planning run delivers its Define (define-handoff.ts): the requirements
+ * and acceptance criteria its sections project. The gate parses that
+ * projection with DefineHandoffV1Schema only after every section, the
+ * self-check and the scope review were paid for; a section whose projection
+ * breaks the contract then ends the run (architect-os rehearsal of
+ * 2026-12-18, run run_mxsas2x9_3116kp, #485). The same contract is read here
+ * on the draft of the section that writes it, so a violation is fed back to
+ * the drafter by the section's own retry (validate-and-advance.ts).
+ */
+import { DefineHandoffV1Schema, DefineRequirementsSchema, type SectionType } from "@prd-gen/core";
+import { projectDefineDocument } from "@prd-gen/validation";
+import type { z } from "zod";
+import { documentSections } from "./section-plan.js";
+import type { PipelineState } from "./types/state.js";
+
+type Projection = ReturnType<typeof projectDefineDocument>;
+
+/**
+ * An issue as the drafter reads it: the list, then the identifier of the
+ * item it is about and which of its definitions when it has more than one,
+ * then the field.
+ */
+function issueMessage(issue: z.core.$ZodIssue, projection: Projection, list?: keyof Projection): string {
+  const [head, index, field] = list === undefined ? issue.path : [list, ...issue.path];
+  if (head !== "requirements" && head !== "acceptance") return issue.message;
+  const items: readonly { id: string }[] = projection[head];
+  // An issue on the whole list (a repeated identifier, too few items) has no index, so no item.
+  const item = items.find((_, position) => position === index);
+  const nth = item && items.slice(0, index as number).filter(({ id }) => id === item.id).length + 1;
+  const where = item ? ` ${item.id}${nth! > 1 ? ` (definition ${nth})` : ""}` : "";
+  return `${head}${where}${typeof field === "string" ? ` ${field}` : ""}: ${issue.message}`;
+}
+
+/**
+ * postcondition: the contract violations of the Define that `draft` of
+ *                `section` projects, beside the other sections as the run
+ *                holds them, one message per issue; none for a section
+ *                that writes no part of the Define, or outside a planning
+ *                run. A requirements draft is held to the requirements part
+ *                alone, since the criteria are drafted after it; a criteria
+ *                draft to the whole contract, once the requirements passed.
+ */
+export function defineDraftViolations(state: PipelineState, section: SectionType, draft: string): string[] {
+  if (!state.planning_request || (section !== "requirements" && section !== "acceptance_criteria")) return [];
+  // Criteria cannot be checked against requirements that failed: every reference would be unknown, at a paid retry each.
+  if (section === "acceptance_criteria" &&
+    !state.sections.some(({ section_type, status }) => section_type === "requirements" && status === "passed")) return [];
+  const projection = projectDefineDocument(documentSections(state.sections.map((each) =>
+    each.section_type === section ? { ...each, status: "passed" as const, content: draft } : each)));
+  if (section === "requirements") {
+    const parsed = DefineRequirementsSchema.safeParse(projection.requirements);
+    return parsed.success ? [] : parsed.error.issues.map((issue) => issueMessage(issue, projection, "requirements"));
+  }
+  const parsed = DefineHandoffV1Schema.safeParse({ version: 1, run_id: state.run_id, ...projection });
+  return parsed.success ? [] : parsed.error.issues.map((issue) => issueMessage(issue, projection));
+}

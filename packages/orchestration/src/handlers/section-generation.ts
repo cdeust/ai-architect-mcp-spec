@@ -29,6 +29,8 @@ import { draftRevision } from "../define-revision.js";
 import type { StepHandler } from "../runner.js";
 import { policyDraft } from "../policy-skills.js";
 import { renderPlanClarification } from "../reviewed-plan.js";
+import { sectionReviewShare } from "../semantic-review.js";
+import { MODEL_ACTION_MAX_CHARS } from "../types/state/bounded-io.js";
 import type { ActionResult, HandlerAction } from "../types/actions.js";
 import {
   appendError,
@@ -166,7 +168,9 @@ function draftAction(
     throw new Error(`section-generation reached without prd_context`);
   }
 
+  const share = sectionReviewShare(state, section.section_type);
   const prompt = buildSectionPrompt({
+    ...(share !== undefined && { review_share: share }),
     section_type: section.section_type,
     feature_description: state.feature_description,
     prd_context: state.prd_context,
@@ -280,7 +284,19 @@ function chooseStrategyForSection(
  * Strategy assignment is materialized here (once per section) so retries
  * downstream reuse the SAME assignment.
  */
+/** Why a section of a run whose request, answers and policy fill the review's invocation is not drafted. */
+export const NO_REVIEW_SHARE = "review_share: the request, its answers, its policy and the sections drafted so far fill the " +
+  MODEL_ACTION_MAX_CHARS + " characters of the independent review's invocation, so the next section does not fit in it; shorten the request";
+
 function startRetrieving(init: PipelineState, active: SectionStatus) {
+  // A section with no share of the review cannot pass: the run stops before its draft is paid for.
+  const share = sectionReviewShare(init, active.section_type);
+  if (share !== undefined && share <= 0) {
+    return {
+      state: appendError({ ...init, current_step: "complete" as const }, NO_REVIEW_SHARE, "structural"),
+      action: { kind: "failed" as const, reason: NO_REVIEW_SHARE, step: "section_generation" as const },
+    };
+  }
   const assignment =
     active.strategy_assignment ?? chooseStrategyForSection(init, active.section_type);
   const next = {
