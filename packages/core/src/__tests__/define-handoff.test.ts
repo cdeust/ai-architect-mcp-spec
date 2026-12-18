@@ -63,8 +63,10 @@ it.each(["OLD-FR-001", "FR-001-extra"])("rejects a mirrored malformed requiremen
 });
 
 it.each([
-  [{ requirements: [requirement, requirement] }, "Define identifiers must be unique."],
-  [{ acceptance: [criterion, criterion] }, "Define identifiers must be unique."],
+  [{ requirements: [requirement, requirement] }, "Define identifiers must be unique: FR-001."],
+  [{ acceptance: [criterion, criterion] }, "Define identifiers must be unique: AC-001."],
+  [{ acceptance: [criterion, { ...criterion, id: "AC-002" }, criterion, { ...criterion, id: "AC-002" }, criterion] },
+    "Define identifiers must be unique: AC-001, AC-002."],
   [{ acceptance: [{ ...criterion, requirement_ids: ["FR-001", "FR-001"] }] }, "AC-001 repeats a requirement reference."],
   [{ acceptance: [{ ...criterion, requirement_ids: ["FR-001", "FR-002"] }] }, "AC-001 references unknown requirement FR-002."],
   [{ requirements: [requirement, { ...requirement, id: "NFR-002" }] }, "NFR-002 has no acceptance criterion."],

@@ -40519,23 +40519,33 @@ var RequirementId = external_exports.string().regex(/^(?:FR|NFR)-\d{1,9}$/);
 function hasDefineStatementText(text3) {
   return /[\p{L}\p{N}]/u.test(text3.replace(/(?<![\w-])(?:FR|NFR)-\d{1,9}(?![\w-])/g, ""));
 }
-var Statement = external_exports.string().refine(hasDefineStatementText);
+var Statement = external_exports.string().refine(hasDefineStatementText, "The definition states nothing in prose.");
+function uniqueIds(items, ctx) {
+  const seen = /* @__PURE__ */ new Set();
+  const repeated = /* @__PURE__ */ new Set();
+  for (const { id } of items) {
+    if (seen.has(id))
+      repeated.add(id);
+    seen.add(id);
+  }
+  if (repeated.size > 0) {
+    ctx.addIssue({ code: "custom", message: `Define identifiers must be unique: ${[...repeated].join(", ")}.` });
+  }
+}
+var DefineRequirementsSchema = external_exports.array(external_exports.strictObject({ id: RequirementId, text: Statement })).min(1).superRefine(uniqueIds);
 var DefineHandoffV1Schema = external_exports.strictObject({
   version: external_exports.literal(1),
   run_id: external_exports.string().min(1),
-  requirements: external_exports.array(external_exports.strictObject({ id: RequirementId, text: Statement })).min(1),
+  requirements: DefineRequirementsSchema,
   acceptance: external_exports.array(external_exports.strictObject({
     id: AcceptanceIdSchema,
     text: Statement,
     requirement_ids: external_exports.array(RequirementId).min(1)
-  })).min(1),
+  })).min(1).superRefine(uniqueIds),
   tickets: HandoffTicketsSchema.optional()
 }).superRefine(({ requirements, acceptance, tickets }, ctx) => {
   const allRequirements = new Set(requirements.map(({ id }) => id));
   const allAcceptance = new Set(acceptance.map(({ id }) => id));
-  if (allRequirements.size !== requirements.length || allAcceptance.size !== acceptance.length) {
-    ctx.addIssue({ code: "custom", message: "Define identifiers must be unique." });
-  }
   const covered = /* @__PURE__ */ new Set();
   for (const { id, requirement_ids } of acceptance) {
     if (new Set(requirement_ids).size !== requirement_ids.length) {
@@ -58570,6 +58580,31 @@ function readReviewedPlanReply(state, define2, step2) {
   };
 }
 
+// packages/orchestration/dist/define-draft.js
+function issueMessage(issue2, projection, list2) {
+  const [head, index2, field] = list2 === void 0 ? issue2.path : [list2, ...issue2.path];
+  if (head !== "requirements" && head !== "acceptance")
+    return issue2.message;
+  const items = projection[head];
+  const item = typeof index2 === "number" ? items[index2] : void 0;
+  const nth = item && items.slice(0, index2).filter(({ id }) => id === item.id).length + 1;
+  const where = item ? ` ${item.id}${nth > 1 ? ` (definition ${nth})` : ""}` : "";
+  return `${head}${where}${typeof field === "string" ? ` ${field}` : ""}: ${issue2.message}`;
+}
+function defineDraftViolations(state, section, draft) {
+  if (!state.planning_request || section !== "requirements" && section !== "acceptance_criteria")
+    return [];
+  if (section === "acceptance_criteria" && state.sections.find(({ section_type }) => section_type === "requirements")?.status !== "passed")
+    return [];
+  const projection = projectDefineDocument(documentSections(state.sections.map((each) => each.section_type === section ? { ...each, status: "passed", content: draft } : each)));
+  if (section === "requirements") {
+    const parsed2 = DefineRequirementsSchema.safeParse(projection.requirements);
+    return parsed2.success ? [] : parsed2.error.issues.map((issue2) => issueMessage(issue2, projection, "requirements"));
+  }
+  const parsed = DefineHandoffV1Schema.safeParse({ version: 1, run_id: state.run_id, ...projection });
+  return parsed.success ? [] : parsed.error.issues.map((issue2) => issueMessage(issue2, projection));
+}
+
 // packages/orchestration/dist/handlers/section-generation-constants.js
 var MAX_ATTEMPTS = 3;
 
@@ -58643,6 +58678,7 @@ function validateAndAdvance(state, active, draft, draftActionFn) {
   const violations = report.violations.filter(isBlockingViolation).map((v) => `[${v.rule}] ${v.message}`);
   violations.push(...findDraftDecisionConflicts(deriveDefineDecisions(state), { type: active.section_type, content: draft }).map((message) => `[sourced_publication_policy] ${message}`));
   violations.push(...revisionViolations(state, active, draft));
+  violations.push(...defineDraftViolations(state, active.section_type, draft).map((message) => `[define_projection] ${message} Each identifier opens one definition: a line or a table row that starts with an identifier defines it again.`));
   const advisories = report.violations.filter((v) => !isBlockingViolation(v)).map((v) => `[${v.rule}] ${v.message}`);
   const { violationsForNextAttempt, attemptLogEntry } = applyRetryArmPolicy(state, active, violations);
   const activeWithLog = {

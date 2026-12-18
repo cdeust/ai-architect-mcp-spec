@@ -6,25 +6,46 @@ export function hasDefineStatementText(text: string): boolean {
   return /[\p{L}\p{N}]/u.test(text.replace(/(?<![\w-])(?:FR|NFR)-\d{1,9}(?![\w-])/g, ""));
 }
 
-const Statement = z.string().refine(hasDefineStatementText);
+const Statement = z.string().refine(hasDefineStatementText, "The definition states nothing in prose.");
+
+/**
+ * The issue of identifiers defined more than once, naming each of them, so
+ * that a drafter told of it knows which definition to remove.
+ */
+function uniqueIds(items: readonly { id: string }[], ctx: z.RefinementCtx): void {
+  const seen = new Set<string>();
+  const repeated = new Set<string>();
+  for (const { id } of items) {
+    if (seen.has(id)) repeated.add(id);
+    seen.add(id);
+  }
+  if (repeated.size > 0) {
+    ctx.addIssue({ code: "custom", message: `Define identifiers must be unique: ${[...repeated].join(", ")}.` });
+  }
+}
+
+/**
+ * The requirements of a Define: at least one, each defined once. A drafted
+ * requirements section is held to it before the acceptance criteria exist
+ * (orchestration define-draft.ts), and the whole Define below.
+ */
+export const DefineRequirementsSchema = z.array(z.strictObject({ id: RequirementId, text: Statement })).min(1)
+  .superRefine(uniqueIds);
 
 /** Closed, data-only contract at the Define boundary. */
 export const DefineHandoffV1Schema = z.strictObject({
   version: z.literal(1),
   run_id: z.string().min(1),
-  requirements: z.array(z.strictObject({ id: RequirementId, text: Statement })).min(1),
+  requirements: DefineRequirementsSchema,
   acceptance: z.array(z.strictObject({
     id: AcceptanceIdSchema,
     text: Statement,
     requirement_ids: z.array(RequirementId).min(1),
-  })).min(1),
+  })).min(1).superRefine(uniqueIds),
   tickets: HandoffTicketsSchema.optional(),
 }).superRefine(({ requirements, acceptance, tickets }, ctx) => {
   const allRequirements = new Set(requirements.map(({ id }) => id));
   const allAcceptance = new Set(acceptance.map(({ id }) => id));
-  if (allRequirements.size !== requirements.length || allAcceptance.size !== acceptance.length) {
-    ctx.addIssue({ code: "custom", message: "Define identifiers must be unique." });
-  }
   const covered = new Set<string>();
   for (const { id, requirement_ids } of acceptance) {
     if (new Set(requirement_ids).size !== requirement_ids.length) {
