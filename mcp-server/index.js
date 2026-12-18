@@ -53301,7 +53301,10 @@ var axisSchema = (citations) => external_exports.strictObject({
 });
 var SemanticReviewAxisNameSchema = external_exports.enum(["scope_creep", "missing_edge_case"]);
 var SemanticReviewAxesSchema = external_exports.record(SemanticReviewAxisNameSchema, axisSchema(SemanticReviewCitationsSchema.max(MAX_AXIS_CITATIONS)));
-var SemanticReviewReplySchema = external_exports.record(SemanticReviewAxisNameSchema, axisSchema(SemanticReviewCitationsSchema));
+var SemanticReviewReplySchema = external_exports.strictObject({
+  scope_creep: axisSchema(SemanticReviewCitationsSchema),
+  missing_edge_case: axisSchema(SemanticReviewCitationsSchema)
+});
 var SemanticReviewRefusalSchema = external_exports.enum([
   "incomplete_evidence",
   "prompt_too_large",

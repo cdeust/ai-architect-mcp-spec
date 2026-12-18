@@ -1,4 +1,4 @@
-import { appendStderr, settleOutput } from "../real-run/claude-result.js";
+import { appendStderr, readResult, settleOutput } from "../real-run/claude-result.js";
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { claudeArgs, parseClaudeResult } from "../real-run/claude-cli-invoker.js";
@@ -101,4 +101,9 @@ it("keeps exactly the first 4000 diagnostic characters across chunks", () => {
   const full = appendStderr(first, "bcde");
   expect(full).toBe(first + "bc");
   expect(appendStderr(full, "later")).toBe(full);
+});
+
+it("reads narrative output by default even if the envelope also has a structured field", () => {
+  const input = JSON.stringify({ ...JSON.parse(fixture), structured_output: { unused: "yes" } });
+  expect(readResult(input, "").text).toBe("ok");
 });

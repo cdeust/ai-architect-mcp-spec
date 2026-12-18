@@ -49,7 +49,11 @@ export const SemanticReviewAxesSchema = z.record(
   SemanticReviewAxisNameSchema, axisSchema(SemanticReviewCitationsSchema.max(MAX_AXIS_CITATIONS)),
 );
 /** The axes of a reviewer's reply, read before the bound so that a reply past it is refused by name. */
-export const SemanticReviewReplySchema = z.record(SemanticReviewAxisNameSchema, axisSchema(SemanticReviewCitationsSchema));
+// Explicit properties export the same closed reply as an object schema to model hosts.
+export const SemanticReviewReplySchema = z.strictObject({
+  scope_creep: axisSchema(SemanticReviewCitationsSchema),
+  missing_edge_case: axisSchema(SemanticReviewCitationsSchema),
+});
 
 /** Why a review of the current digest holds no axes (semantic-review.ts). */
 export const SemanticReviewRefusalSchema = z.enum([

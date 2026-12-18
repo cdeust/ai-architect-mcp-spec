@@ -17,6 +17,7 @@ export {
   MAX_RESPONSE_CHARS,
   MODEL_ACTION_MAX_CHARS,
   MODEL_REPLY_MAX_CHARS,
+  SemanticReviewReplySchema,
   PostSpecsStateSchema,
   ImpactQueryResultSchema,
   initialPostSpecs,

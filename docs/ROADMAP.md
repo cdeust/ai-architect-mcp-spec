@@ -181,6 +181,12 @@ as next: `docs/diagrams/spec-slice.json` refuses a next item whose id this file 
   Review the call records and independent quality/defect observations before
   pooling; dry runs only validate the configuration.
 
+  The live Claude CLI host requests structured output for the Define scope/edge-case
+  judge using the reducer's two-axis reply schema. Narrative text is not a fallback
+  for a missing structured payload; the existing reducer refusal/retry and citation
+  checks still apply, and available metering is retained. Other model roles are
+  unchanged. Transport tests and a schema smoke call are not a paired benchmark.
+
 **Done means:** each item is built or played, and its row in `docs/diagrams/spec-slice.json`
 turns ready with its evidence, or is removed with the reason recorded here.
 
