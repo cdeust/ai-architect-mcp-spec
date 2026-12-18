@@ -78,7 +78,10 @@ export interface CannedDispatcherOptions {
  * JSON form buildJiraPrompt requests. The rules' example IDs are not read.
  */
 function fakeJiraTickets(prompt: string): string {
-  const source = /## Source: acceptance_criteria\n([\s\S]*?)(?=\n## Source: |\n<\/source_prd>)/.exec(prompt)?.[1];
+  // buildJiraPrompt always gives the PRD's sections, as one line of prompt data in <source_prd>.
+  const data = /<source_prd>\n(.*)\n<\/source_prd>/.exec(prompt)![1]!;
+  const sections = JSON.parse(data) as Array<{ section_type: string; content: string }>;
+  const source = sections.find(({ section_type }) => section_type === "acceptance_criteria")?.content;
   const criteria = [...new Set(source?.match(/\bAC-\d{1,9}\b/g) ?? [])];
   const points = [1, 2, 3, 5, 8];
   const tickets = criteria.map((criterion, index) => ({

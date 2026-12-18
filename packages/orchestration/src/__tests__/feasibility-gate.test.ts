@@ -10,6 +10,7 @@
  */
 
 import { readFileSync } from "node:fs";
+import { dataBlock } from "@prd-gen/core";
 import { describe, expect, it } from "vitest";
 import { contentSha256, newPipelineState, step } from "../index.js";
 import type { ActionResult, PipelineState } from "../index.js";
@@ -87,6 +88,13 @@ describe("the statement of a request: each rule of the cut into sentences", () =
     ["Hire a Ph.D. The team grows.", "Hire a Ph.D."],
     ["Run a.out. Then more.", "Run a.out."],
     ["Is it this vs? That and more, plus X.", "Is it this vs?"],
+    ["Run it at 2 a.m. daily. Then more.", "Run it at 2 a.m. daily."],
+    ["Stop at 5 p.m. sharp. Then more.", "Stop at 5 p.m. sharp."],
+    // A file name whose stem is one letter ends its sentence; only an abbreviation of capitals is read by its shape.
+    ["Fix the overflow in x.c. Also add retries, plus logs.", "Fix the overflow in x.c."],
+    ["Build FOO.C. then more. End.", "Build FOO.C."],
+    ["Read A.BC. then more. End.", "Read A.BC."],
+    ["Ship to the U.S.A. then more. End.", "Ship to the U.S.A. then more."],
   ]);
 });
 
@@ -206,6 +214,7 @@ describe("epic detection, measured: the trades", () => {
     "Move hosting to the E.U. The move touches DNS and certs, plus backups.",
     "# Intent: parser\n\n## Problem\n\nThe parser in src/parse.ts. It drops tabs and spaces, plus CRLF.",
     "#482 Fix the login. It breaks for A and B, plus C.",
+    "Fix the overflow in x.c. Also add retries, plus logs.",
   ])("does not ask about a single request whose next sentence joins: %j", (text) => {
     expect(looksEpic(text)).toBe(false);
   });
@@ -317,7 +326,7 @@ describe("an accepted intent", () => {
     const composer = out.action.kind === "spawn_subagents" ? out.action : step({ state: out.state }).action;
     if (composer.kind !== "spawn_subagents") throw new Error(JSON.stringify(composer));
     expect(composer.batch_id).toMatch(/^clarification_compose_/);
-    expect(composer.invocations[0]!.prompt).toContain(`<feature>${feature}</feature>`);
+    expect(composer.invocations[0]!.prompt).toContain(dataBlock("feature", feature));
     expect(composer.invocations[0]!.prompt).not.toContain("<operator_scope_decision>");
   });
 

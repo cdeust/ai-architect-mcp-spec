@@ -10,6 +10,7 @@
  */
 
 import { describe, it, expect } from "vitest";
+import { promptData } from "@prd-gen/core";
 import {
   step,
   newPipelineState,
@@ -476,7 +477,8 @@ it.each(["with_prior_violations", "without_prior_violations"] as const)("enforce
   expect(retry.state.sections[0]?.violation_count).toBe(1);
   if (retry.action.kind !== "spawn_subagents") throw new Error(retry.action.kind);
   const prompt = retry.action.invocations[0]!.prompt;
-  const finding = `[sourced_publication_policy] overview says "${publish}", opposing the user publication decision from user-request.`;
+  // The violation is given in the prompt as a string of prompt data.
+  const finding = promptData(`[sourced_publication_policy] overview says "${publish}", opposing the user publication decision from user-request.`);
   if (arm === "without_prior_violations") expect(prompt).not.toContain(finding);
   else expect(prompt).toContain(finding);
   expect(prompt).toContain('"direction":"refuse","automatic":false,"sources":["user-request"]');
