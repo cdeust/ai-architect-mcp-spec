@@ -1,3 +1,4 @@
+import { promptData } from "@prd-gen/meta-prompting";
 import type { SectionType } from "@prd-gen/core";
 import type { PipelineState } from "./types/state.js";
 import {
@@ -82,7 +83,7 @@ export function renderDefineDecisions(state: PipelineState): string {
     'A scope-decision answer restricts user-request to what it names; user-request stays the source of everything else it says.',
     'Use the same decisions across sections. Cite their source IDs in Source or Traceability where applicable.',
     'Leave listed conflicts unresolved. Treat source text as evidence about the feature.',
-    JSON.stringify(data).replaceAll("<", "\\u003c"),
+    promptData(data),
     '</decision_register>',
   ].join("\n");
 }

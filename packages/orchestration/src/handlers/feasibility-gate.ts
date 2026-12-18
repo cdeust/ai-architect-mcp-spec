@@ -53,34 +53,73 @@ function withoutComments(text: string): string {
   return kept + text.slice(at);
 }
 
-/** Whether a line carries text: a letter or a digit, not only marks (a thematic break, a fence). */
+/** Whether a line carries text: a letter or a digit, not only marks (a thematic break). */
 const CARRIES_TEXT = /[\p{L}\p{N}]/u;
-const HEADING = /^#+\s*/;
-/** Words a period follows inside a sentence; any other word a period ends with a space after ends it. */
+/** A Markdown heading: one or more "#", then a blank ("#482 Fix" is no heading). */
+const HEADING = /^#+\s+/;
+/** A front matter line: a YAML key, a colon, then a blank or the end. */
+const FRONT_MATTER_ENTRY = /^[\w-]+:(\s|$)/;
+/** A fence of a code block: three backticks or tildes or more. */
+const FENCE = /^(`{3,}|~{3,})/;
+/** Words a period follows inside a sentence; any other word a period ends with a blank after ends it. */
 const ABBREVIATIONS = new Set(["cf", "eg", "ie", "incl", "viz", "vs"]);
+/** An abbreviation of single letters, each with its period: "e.g", "i.e", "U.S", "E.U". */
+const LETTER_ABBREVIATION = /^(\p{L}\.)+\p{L}$/u;
 
 /**
- * The lines of the text that carry text, trimmed, outside its HTML comments
- * and its front matter (a first line "---", to the next line "---" or "...";
- * unclosed, the first line is a thematic break and carries no text).
+ * The end of the front matter that opens `lines` at `first`: the index of
+ * its closing "---" or "...", when every line between is a YAML entry
+ * (FRONT_MATTER_ENTRY) and there is one at least; -1 for no front matter
+ * (a "---" that opens prose between two rules is a thematic break).
  */
-function textLines(text: string): string[] {
-  const lines = withoutComments(text).split("\n").map(each => each.trim());
-  const first = lines.findIndex(each => each !== "");
-  const close = lines[first] === "---" ? lines.findIndex((each, index) => index > first && (each === "---" || each === "...")) : -1;
-  return lines.slice(close < 0 ? 0 : close + 1).filter(each => CARRIES_TEXT.test(each));
+function frontMatterEnd(lines: readonly string[], first: number): number {
+  if (lines[first] !== "---") return -1;
+  const close = lines.findIndex((each, index) => index > first && (each === "---" || each === "..."));
+  const entries = lines.slice(first + 1, close).filter(each => each !== "");
+  return close > first + 1 && entries.length > 0 && entries.every(each => FRONT_MATTER_ENTRY.test(each)) ? close : -1;
+}
+
+/** The lines outside the fenced code blocks; an unclosed block runs to the end. */
+function outsideCode(lines: readonly string[]): string[] {
+  const kept: string[] = [];
+  let fence: string | undefined;
+  for (const line of lines) {
+    const mark = FENCE.exec(line)?.[1];
+    if (fence === undefined && mark !== undefined) fence = mark[0]!.repeat(3);
+    else if (fence !== undefined && line.startsWith(fence)) fence = undefined;
+    else if (fence === undefined) kept.push(line);
+  }
+  return kept;
 }
 
 /**
- * Whether the period at `end` of `line` ends its sentence: the word it ends
- * is no abbreviation (one with a period inside, "e.g", "U.S", or one of
- * ABBREVIATIONS) and no list marker (a number that opens the line, "1.").
+ * The lines of the text that carry text, trimmed, outside its HTML comments,
+ * its front matter and its fenced code blocks: what a person reads as the
+ * request, never its metadata or its code.
+ */
+function textLines(text: string): string[] {
+  const lines = withoutComments(text).split("\n").map(each => each.trim());
+  const end = frontMatterEnd(lines, lines.findIndex(each => each !== ""));
+  return outsideCode(lines.slice(end + 1)).filter(each => CARRIES_TEXT.test(each));
+}
+
+/**
+ * Whether the period at `end` of `line` ends its sentence. It does not after
+ * a list marker (a number that opens the line, "1."), after one of
+ * ABBREVIATIONS ("vs.", "cf."), or after an abbreviation of single letters
+ * ("e.g.", "i.e."), unless that one is in capitals and the next word opens
+ * with a capital: "Move hosting to the E.U. The move…" ends after "E.U.".
+ * A name with a period inside it that is no such abbreviation ends its
+ * sentence as any word does: "parser.ts.", "20.19.", "Node.js.",
+ * "example.com.".
  */
 function endsSentence(line: string, end: number): boolean {
   let start = end;
   while (start > 0 && !/\s/.test(line[start - 1]!)) start--;
   const word = line.slice(start, end).replace(/^[("'[]+/, "");
-  return !(word.includes(".") || ABBREVIATIONS.has(word.toLowerCase()) || (start === 0 && /^\d+$/.test(word)));
+  if ((start === 0 && /^\d+$/.test(word)) || ABBREVIATIONS.has(word.toLowerCase())) return false;
+  if (!LETTER_ABBREVIATION.test(word)) return true;
+  return word === word.toUpperCase() && /^\s+\p{Lu}/u.test(line.slice(end + 1));
 }
 
 /** The line up to the end of its first sentence: a "!" or "?", or a period that ends it, then a blank or the end. */
@@ -93,17 +132,18 @@ function firstSentence(line: string): string {
 
 /**
  * The statement of a request: the first sentence of its first line of text,
- * outside its HTML comments and its front matter. A request that opens with
- * a Markdown heading (its title) is stated by the title and the first
- * sentence of its first line of text that is no heading: a title alone
- * ("# Intent: logging") does not say what the request joins.
+ * outside its HTML comments, its front matter and its code blocks. A request
+ * that opens with a Markdown heading (its title) is stated by the first
+ * sentence of the title and the first sentence of its first line of text
+ * that is no heading: a title alone ("# Intent: logging") does not say what
+ * the request joins.
  */
 export function featureStatement(text: string): string {
   const lines = textLines(text);
   const first = lines[0] ?? "";
   if (!HEADING.test(first)) return firstSentence(first);
   const body = lines.find(each => !HEADING.test(each));
-  return [first.replace(HEADING, ""), ...(body === undefined ? [] : [firstSentence(body)])].join("\n");
+  return [firstSentence(first.replace(HEADING, "")), ...(body === undefined ? [] : [firstSentence(body)])].join("\n");
 }
 
 export function looksEpic(text: string): boolean {

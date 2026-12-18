@@ -61,7 +61,17 @@ describe("the statement of a request", () => {
     ["---\ntitle: x\n---\nBuild Y.", "Build Y."],
     ["---\n\nBuild Y.", "Build Y."],
     ["***\n\nBuild Y.", "Build Y."],
-    ["##Title and more", "Title and more"],
+    ["##Title and more", "##Title and more"],
+    ["# Fix the login. It breaks for A and B, plus C.", "Fix the login."],
+    ["# Intent: parser\n\nThe parser in src/parse.ts. It drops tabs.", "Intent: parser\nThe parser in src/parse.ts."],
+    ["Move hosting to the E.U. The move touches DNS.", "Move hosting to the E.U."],
+    ["Serve the U.S. east region. Then more.", "Serve the U.S. east region."],
+    ["Use the e.g. Rust style. Then more.", "Use the e.g. Rust style."],
+    ["```ts\nconst a = b && c, d, e;\n```\nBuild Y. Then more.", "Build Y."],
+    ["~~~~\nopen and also, a, b\n~~~~\nBuild Y.", "Build Y."],
+    ["```\nnever closed and also, a, b", ""],
+    ["---\nThe prose and more, plus X.\n---\nBuild Y.", "The prose and more, plus X."],
+    ["---\n- a list item\n---\nBuild Y.", "- a list item"],
     ["Port the C# client", "Port the C# client"],
     ["<!-- a and b, c, d, plus -->\n# Title", "Title"],
     ["<!-->hidden-->Shown", "Shown"],
@@ -78,7 +88,7 @@ describe("the statement of a request", () => {
  * over the whole text, as before, the Codebase intent gave 3 signals (" and ",
  * a list of single words, "also") and was asked about, and so was the intent
  * with one signal in its heading: 2 of the 6 single-feature requests below.
- * Read in the statement, none is; the 7 epics are asked about either way.
+ * Read in the statement, none is; the 8 epics are asked about either way.
  */
 describe("epic detection, measured", () => {
   it.each([
@@ -100,12 +110,27 @@ describe("epic detection, measured", () => {
     ["an ampersand", "Add search & filters, and also saved views to the dashboard"],
     ["an intent whose title says one thing and whose first sentence joins several", "# Intent: Logging\n\nAdd SSO and audit logs, plus a billing page."],
     ["an epic after a front matter", "---\nstatus: ready\n---\n# Intent: SSO and audit logs, plus billing\n"],
+    ["an epic after a leading code block", "```\nconfig: one\n```\nAdd SSO and audit logs, plus billing."],
   ])("asks about %s", (_, text) => {
     expect(looksEpic(text)).toBe(true);
   });
 
   // The trade of reading the statement only: an epic its statement does not join is no longer asked
   // about. Its clarification rounds and the scope review still read the whole request.
+  // The independent review of daee0538: a name with a period inside it ended no sentence, and the
+  // statement took the next one in; a "#" with no blank after it was read as a heading.
+  it.each([
+    "Fix the crash in parser.ts. It happens with tabs and spaces, plus CRLF line ends.",
+    "Upgrade Node to 20.19. This touches CI and the Docker image, plus the docs.",
+    "Port the CLI to Node.js. It must keep the flags and the exit codes, plus the output.",
+    "Document the API at example.com. The page lists auth and quotas, plus errors.",
+    "Move hosting to the E.U. The move touches DNS and certs, plus backups.",
+    "# Intent: parser\n\n## Problem\n\nThe parser in src/parse.ts. It drops tabs and spaces, plus CRLF.",
+    "#482 Fix the login. It breaks for A and B, plus C.",
+  ])("does not ask about a single request whose next sentence joins: %j", (text) => {
+    expect(looksEpic(text)).toBe(false);
+  });
+
   it.each([
     ["an epic stated in the body", "Build an admin console. It needs auth, billing and reports, plus an audit log."],
   ])("no longer asks about %s, which it asked about before", (_, text) => {

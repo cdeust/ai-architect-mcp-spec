@@ -173,25 +173,23 @@ export const handleJiraGeneration: StepHandler = ({ state, result }) => {
     };
   }
 
-  return {
-    state: settled,
-    action: {
-      kind: "spawn_subagents",
-      purpose: "draft",
-      batch_id: JIRA_BATCH_ID,
-      invocations: [
-        {
-          invocation_id: INVOCATION_ID,
-          subagent_type: "zetetic-team-subagents:engineer",
-          description: "Generate JIRA tickets from PRD",
-          prompt: buildJiraPrompt({
-            feature_description: state.feature_description,
-            ...(state.scope_decision && { scope_decision: state.scope_decision.answer }),
-            source_sections: sourceMaterial,
-          }),
-          isolation: "none",
-        },
-      ],
-    },
-  };
+  return { state: settled, action: ticketsAction(state, sourceMaterial) };
 };
+
+/** The prompt of the tickets' draft: the request, the operator's scope decision when there is one, and the sources. */
+function ticketsPrompt(state: PipelineState, sources: ReturnType<typeof gatherSourceSections>): string {
+  const scope_decision = state.scope_decision?.answer;
+  return buildJiraPrompt({ feature_description: state.feature_description, scope_decision, source_sections: sources });
+}
+
+/** The one draft of the tickets, from `sources`. */
+function ticketsAction(state: PipelineState, sources: ReturnType<typeof gatherSourceSections>) {
+  const invocation = {
+    invocation_id: INVOCATION_ID,
+    subagent_type: "zetetic-team-subagents:engineer",
+    description: "Generate JIRA tickets from PRD",
+    prompt: ticketsPrompt(state, sources),
+    isolation: "none" as const,
+  };
+  return { kind: "spawn_subagents" as const, purpose: "draft" as const, batch_id: JIRA_BATCH_ID, invocations: [invocation] };
+}
