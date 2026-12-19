@@ -3,6 +3,7 @@
 import json
 import os
 from pathlib import Path
+from shutil import copyfile
 import subprocess
 import sys
 import tempfile
@@ -32,6 +33,11 @@ class ProductionAuditGate(unittest.TestCase):
     def run_unit(self, audit_status, npm_audit_status=0):
         unit = json.loads((ROOT / "ci.json").read_text())["unit"]
         with tempfile.TemporaryDirectory() as directory:
+            # The unit command invokes the real Node test independently of pnpm.
+            scripts = Path(directory, "scripts")
+            scripts.mkdir()
+            for name in ("check-doc-claims.test.mjs", "check-doc-claims.mjs"):
+                copyfile(ROOT / "scripts" / name, scripts / name)
             report = Path(directory, "coverage", "cobertura-coverage.xml")
             report.parent.mkdir()
             report.touch()
