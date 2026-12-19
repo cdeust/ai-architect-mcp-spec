@@ -1,3 +1,46 @@
+# Codebase observations for hosted Define
+
+- [x] Reproduce loss of supplied observations on the hosted MCP path.
+- [x] Validate a bounded, typed projection of Codebase matches independently of the intent.
+- [x] Check the same evidence in drafting and scope review, including the review digest.
+- [x] Verify refusal paths and the unchanged flow without observations.
+
+**Review.** Build, bundle, lint and all 4,971 tests passed. Architect OS read its
+Git archive at 4b8f919d with Codebase v0.15.0. Its hosted driver verified both
+digests over stdio with the built bundle and recorded model replies. The run did
+not exercise a live model or establish GitHub acceptance.
+
+# Real Git setup on Windows
+
+- [x] Locate the Windows failure on 34812f1b in the outer repository setup hook.
+- [x] Reproduce the separate Vitest hook deadline with the real Git fixtures.
+- [x] Apply the process-bounded policy of #457 to both Git setup hooks and verify the gate project.
+
+Review. [Windows](https://github.com/cdeust/ai-architect-mcp-spec/actions/runs/50513871869/job/155865559743) stopped in the repository fixture at line 1191 after the default 10 s. In scripts/gate with the project config and a diagnostic `--hookTimeout=1`, that hook failed before the change. The same two selected cases passed after it. All 154 Gate tests then passed with the normal configuration on macOS. Each subprocess retains its 30 s hang guard. Hosted Windows must confirm the new revision.
+
+# Hosted Define at the orchestration boundary
+
+- [x] Read the Linux aggregate for PR #496 at `12671163`. Of 208 mutations, 50 had no coverage and two survived.
+- [x] Exercise the reducer from an accepted intent, its checkpoint validation, review findings and public handoff at source.
+- [x] Replay changed lines with Stryker and check compatibility with the packaged MCP server.
+
+Review. All 4,961 tests passed across 250 files, including the bundled MCP cases. Stryker killed all 81 mutations in the targeted orchestration ranges. The rebuilt distribution matched all 1,635 files. The full hosted gate is tracked on PR #496.
+
+# Hosted Define from an accepted intent
+
+- [x] Reproduce the clarification request over the bundled MCP transport. Both stdio cases stopped at `clarification_compose_1` on `aca8e7d9`.
+- [x] Require an accepted intent and declared context before starting the hosted stage.
+- [x] Keep claim and scope reviews, preserve diagnostics and withhold Plan authority.
+- [x] Check the packaged behavior and the default interactive path.
+
+## Review
+
+The full Vitest suite passed with 4,957 tests under Node 26.11.1. The clean rebuild matched 1,635 generated files. The bundled stdio tests use model fixtures. A live hosted job remains to be demonstrated by Architect OS.
+
+An inconclusive verdict passed under the default policy in the bundled replay. Hosted Define now requires a conclusive result for every claim. The host owns merge decisions. A passing Define ends its job with a readable handoff. A failed review supplies reasons and no handoff. A separate Plan job needs the reviewed document and the independent review evidence.
+
+---
+
 # Portable Spec Verifier (Codex + Gemini, 2026-08-02)
 
 - [x] Preserve the default `full` profile and the Claude plugin contract.

@@ -1,11 +1,7 @@
 import { z } from "zod";
 import { QualityScoreRecordSchema, ReliabilityObservationRecordSchema } from "./run-records.js";
 import { HandoffStateFields, PASSED_DEFINE_FOREIGN, passedDefineInRun } from "./handoff-state.js";
-import {
-  PRDContextSchema,
-  REQUEST_SIZE_DEFAULT,
-  RequestSizeSchema,
-} from "@prd-gen/core";
+import { PRDContextSchema, REQUEST_SIZE_DEFAULT, RequestSizeSchema } from "@prd-gen/core";
 import { ExecutionResultSchema } from "@prd-gen/strategy";
 import { ASK_USER_MAX_OPTIONS, ASK_USER_MIN_OPTIONS, DoneOutcomeSchema, Sha256HexSchema, VerificationSummarySchema } from "../actions.js";
 import { PipelineStepSchema } from "./pipeline-step.js";
@@ -494,5 +490,9 @@ export const PipelineStateSchema = z.object({
     message: "PipelineState: an accepted intent takes no scope decision; a changed scope takes a fresh intent.",
     path: ["scope_decision"],
   })
+  .refine(s => !s.planning_request?.planning_stage || (
+    s.planning_request.accepted_intent_v1 && s.feature_description.trim() && s.prd_context && s.semantic_review_requested &&
+    !s.clarifications.length && !s.accepted_define && !s.planning
+  ), { message: "Hosted Define requires a complete accepted intent, context and review, without operator answers or a Plan." })
   .refine(passedDefineInRun, { message: PASSED_DEFINE_FOREIGN, path: ["passed_define"] });
 export type PipelineState = z.infer<typeof PipelineStateSchema>;

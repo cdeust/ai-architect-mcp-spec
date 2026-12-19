@@ -478,14 +478,18 @@ export type ReviewedPlanReply =
 export function readReviewedPlanReply(state: PipelineState, define: DefineHandoffV1, step: string | undefined): ReviewedPlanReply {
   const plan = readReviewedPlan(state, define, step);
   if ("error" in plan) return plan;
-  const scope = clearScopeReview(state);
-  if (!scope) return REVIEW_REQUIRED;
   const { drafter, reviewer, ...bound } = plan.reviewed_plan;
+  const define_review = publicDefineReview(state, bound.define_sha256);
+  if (!define_review) return REVIEW_REQUIRED;
+  return { reviewed_plan: { ...bound, drafter: routeOf(drafter), reviewer: routeOf(reviewer) }, define_review };
+}
+
+/** The same independent review for a hosted Define and the Plan that refers to it. */
+export function publicDefineReview(state: PipelineState, define_sha256: string) {
+  const scope = clearScopeReview(state);
+  if (!scope) return undefined;
   return {
-    reviewed_plan: { ...bound, drafter: routeOf(drafter), reviewer: routeOf(reviewer) },
-    define_review: {
-      version: 1, define_sha256: bound.define_sha256, input_sha256: scope.digest,
-      drafter: routeOf(state.planning_request!.drafter), reviewer: routeOf(scope.reviewer), axes: scope.axes,
-    },
+    version: 1 as const, define_sha256, input_sha256: scope.digest,
+    drafter: routeOf(state.planning_request!.drafter), reviewer: routeOf(scope.reviewer), axes: scope.axes,
   };
 }

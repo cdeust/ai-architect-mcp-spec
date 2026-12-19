@@ -306,7 +306,7 @@ describe("architect-os drives a Define its review refuses through one revision",
   type Verdict = { claim_id: string; verdict: string; rationale: string };
 
   /** The planning host, with the one refusal and the one correction of this test. */
-  function revisingHost() {
+  function revisingHost(refusal = "FAIL") {
     const host = makePlanningHost();
     return (action: NextAction) => {
       if (action.kind === "spawn_subagents" && action.batch_id === "section_generate_acceptance_criteria" &&
@@ -329,11 +329,94 @@ describe("architect-os drives a Define its review refuses through one revision",
           ...response,
           raw_text: JSON.stringify((JSON.parse(response.raw_text!) as Verdict[]).map((verdict) =>
             verdict.claim_id === "AC-002" && action.invocations[index]!.prompt.includes(REFUSED_LINE)
-              ? { ...verdict, verdict: "FAIL", rationale: REASON } : verdict)),
+              ? { ...verdict, verdict: refusal, rationale: REASON } : verdict)),
         })),
       };
     };
   }
+
+  const hosted = {
+    ...START, planning_stage: "define",
+    define_grounding_v1: {
+      commit: "a".repeat(40), tree: "b".repeat(40),
+      producer: { version: "0.15.0", binary_sha256: "c".repeat(64) },
+      graph_stats: { nodes: 2, edges: 1, communities: 1, processes: 0 },
+      matched_symbols: [{ qualified_name: "billing.ts::total", file_path: "billing.ts", match_mode: "verbatim" }],
+    },
+    accepted_intent_v1: { source_sha256: digest(START.feature_description), feature_sha256: digest(START.feature_description) },
+  };
+
+  async function hostedDefine(respond: ReturnType<typeof makePlanningHost>) {
+    const producer = await connect();
+    const start = JSON.parse(await producer.call("start_pipeline", hosted));
+    expect(start.state_summary.planning_stage).toBe("define");
+    expect(start.state_summary.define_grounding_sha256).toBe(digest(JSON.stringify(hosted.define_grounding_v1)));
+    const { run_id } = start as { run_id: string };
+    const seen = new Set<string>();
+    const batches: string[] = [];
+    const messages: string[] = [];
+    let report = "";
+    for (;;) {
+      const action = await pendingAction(producer, run_id);
+      if (action.kind === "failed") throw new Error(action.reason);
+      if (action.kind === "done") {
+        expect(batches).toContainEqual(expect.stringMatching(/^self_check_verify/));
+        expect(batches).toContainEqual(expect.stringMatching(/^self_check_scope_coverage_/));
+        expect(report).toBeTruthy();
+        expect(messages).toContain("Hosted Define uses the accepted intent without clarification.");
+        return { producer, run_id, report, outcome: action.outcome };
+      }
+      if (action.kind === "ask_user") throw new Error(action.question_id);
+      const key = actionDigest(action);
+      expect(seen.has(key), "Repeated action").toBe(false);
+      seen.add(key);
+      if (action.kind === "spawn_subagents") {
+        expect(action.batch_id).not.toMatch(/^(clarification_compose_|spec_plan_)/);
+        batches.push(action.batch_id);
+      } else if (action.path.endsWith("10-verification-report.md")) report = action.content;
+      const ack = JSON.parse(await producer.call("submit_action_result", { run_id, result: respond(action as NextAction) }));
+      messages.push(...ack.messages.map(({ text }: { text: string }) => text));
+    }
+  }
+
+  it("hosted Define ends with a reviewed handoff and never grants Plan authority", async () => {
+    const { producer, run_id, outcome } = await hostedDefine(makePlanningHost());
+    expect(outcome).toEqual({ status: "passed", reasons: [] });
+    const read = (format: string) => producer.call("get_pipeline_state", { run_id, format, plan_step: PLAN_STEP });
+    const define = await read("define_handoff_v1");
+    expect(JSON.parse(define)).toHaveProperty("handoff.run_id", run_id);
+    const review = JSON.parse(await read("define_review_v1"));
+    const clear = { status: "clear", citations: [] };
+    expect(review).toEqual({
+      run_id, step: PLAN_STEP, accepted_intent_v1: hosted.accepted_intent_v1,
+      define_grounding_sha256: digest(JSON.stringify(hosted.define_grounding_v1)),
+      define_review: {
+        version: 1, define_sha256: digest(define + "\n"), input_sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+        drafter, reviewer, axes: { scope_creep: clear, missing_edge_case: clear },
+      },
+    });
+    await expect(producer.call("get_pipeline_state", { run_id, format: "define_review_v1", plan_step: "other" }))
+      .rejects.toThrow('"code":"define_review_unavailable"');
+    for (const format of ["verified_plan_v1", "reviewed_plan_v1", "implementation_review_v1"]) {
+      await expect(read(format)).rejects.toThrow('"code":"define_not_accepted"');
+    }
+    const { state } = JSON.parse(await read("full"));
+    expect(state.clarifications).toEqual([]);
+    expect(state.verification_policy).toMatchObject({ block_on: ["FAIL", "INCONCLUSIVE"], min_subjective_sampled_ratio: 1 });
+    expect(state.accepted_define).toBeUndefined();
+    expect(state.planning).toBeUndefined();
+  });
+
+  it.each(["FAIL", "INCONCLUSIVE"])("hosted Define reports %s and withholds the handoff", async refusal => {
+    const { producer, run_id, report, outcome } = await hostedDefine(revisingHost(refusal));
+    expect(outcome.status).toBe("needs_attention");
+    expect(outcome.reasons.join("\n")).toContain("AC-002");
+    expect(report).toContain(REASON);
+    for (const format of ["define_handoff_v1", "define_review_v1"]) {
+      await expect(producer.call("get_pipeline_state", { run_id, format, plan_step: PLAN_STEP }))
+        .rejects.toThrow('"code":"define_not_ready"');
+    }
+  });
 
   it("asks about the finding, takes the operator's answer, and serves the Define and the plan of the revision", async () => {
     const producer = await connect();
