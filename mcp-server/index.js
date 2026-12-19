@@ -7639,13 +7639,13 @@ var require_typed_function = __commonJS({
             typeMap.get(typeList[i2]).index = i2;
           }
         }
-        function clear() {
+        function clear2() {
           typeMap = /* @__PURE__ */ new Map();
           typeList = [];
           nConversions = 0;
           addTypes([anyType2], false);
         }
-        clear();
+        clear2();
         addTypes(_types);
         function clearConversions() {
           let typeName;
@@ -8633,7 +8633,7 @@ var require_typed_function = __commonJS({
         typed3.onMismatch = _onMismatch;
         typed3.throwMismatchError = _onMismatch;
         typed3.createError = createError;
-        typed3.clear = clear;
+        typed3.clear = clear2;
         typed3.clearConversions = clearConversions;
         typed3.addTypes = addTypes;
         typed3._findType = findType;
@@ -55663,8 +55663,8 @@ var PlanLedgerEntrySchema = PlanReceiptSchema.extend({
   invocation_id: external_exports.string().min(1),
   reply_sha256: Digest.optional()
 });
-function matchesPlanModel(receipt, route) {
-  return receipt.provider === route.provider && receipt.model === route.model;
+function matchesPlanModel(receipt2, route) {
+  return receipt2.provider === route.provider && receipt2.model === route.model;
 }
 function sharesSession(receipts) {
   return receipts.some((first) => receipts.some((second) => first.session_id === second.session_id && first.model !== second.model));
@@ -55711,8 +55711,14 @@ var PlanProposalSchema = external_exports.strictObject({
   risks: PlanRisksSchema.optional()
 });
 var ModelPlanProposalSchema = PlanProposalSchema.refine(fitsPlanReply);
+var hostedFile = external_exports.string().max(MAX_RESPONSE_CHARS + 1);
+var ReviewedDefineFilesSchema = external_exports.strictObject({
+  define_handoff_v1: hostedFile,
+  define_review_v1: hostedFile
+});
 var PlanningRequestSchema = external_exports.strictObject({
   planning_stage: external_exports.literal("define").optional(),
+  reviewed_define_v1: ReviewedDefineFilesSchema.optional(),
   define_grounding_v1: DefineGroundingSchema.optional(),
   accepted_intent_v1: AcceptedIntentV1Schema.optional(),
   policy_skills: PolicySkillsSchema.optional(),
@@ -56126,6 +56132,58 @@ var DefineRevisionStateFields = {
     stopped: external_exports.literal(true).optional()
   }).optional()
 };
+
+// packages/orchestration/dist/reviewed-define.js
+import { isDeepStrictEqual } from "node:util";
+
+// packages/orchestration/dist/define-envelope.js
+function defineEnvelopeText(handoff2) {
+  return JSON.stringify({ handoff: handoff2 });
+}
+
+// packages/orchestration/dist/reviewed-define.js
+var envelope = external_exports.strictObject({ handoff: DefineHandoffV1Schema });
+var receipt = external_exports.strictObject({
+  run_id: external_exports.string(),
+  step: external_exports.string(),
+  accepted_intent_v1: AcceptedIntentV1Schema,
+  define_review: external_exports.strictObject({
+    version: external_exports.literal(1),
+    define_sha256: Digest,
+    input_sha256: Digest,
+    drafter: PlanModelSchema,
+    reviewer: PlanModelSchema,
+    axes: SemanticReviewAxesSchema
+  }),
+  policy_skills: PolicyProofSchema.optional(),
+  define_grounding_sha256: Digest.optional()
+});
+function readFile(text3) {
+  try {
+    const value = JSON.parse(text3);
+    if (JSON.stringify(value) + "\n" === text3)
+      return value;
+  } catch {
+  }
+  return void 0;
+}
+function clear({ scope_creep, missing_edge_case }) {
+  return scope_creep.status === "clear" && scope_creep.citations.length === 0 && missing_edge_case.status === "clear" && missing_edge_case.citations.length % 2 === 0 && missing_edge_case.citations.every(({ source_id, quote }) => source_id.trim() && quote.trim() && !source_id.startsWith("policy:"));
+}
+function readReviewedDefine(request) {
+  const files = request.reviewed_define_v1;
+  if (!files || request.planning_stage || request.define_grounding_v1)
+    return void 0;
+  const parsed = envelope.safeParse(readFile(files.define_handoff_v1));
+  const review = receipt.safeParse(readFile(files.define_review_v1));
+  if (!parsed.success || !review.success)
+    return void 0;
+  const { handoff: handoff2 } = parsed.data;
+  const { define_review, run_id, step: step2, accepted_intent_v1, policy_skills } = review.data;
+  if (run_id !== handoff2.run_id || step2 !== request.step || !isDeepStrictEqual(accepted_intent_v1, request.accepted_intent_v1) || !isDeepStrictEqual(policy_skills, request.policy_skills && policyProof(request.policy_skills)) || !isDeepStrictEqual(define_review.drafter, request.drafter) || !isDeepStrictEqual(define_review.reviewer, request.reviewer) || !clear(define_review.axes) || defineEnvelopeText(handoff2) + "\n" !== files.define_handoff_v1 || define_review.define_sha256 !== contentSha256(files.define_handoff_v1))
+    return void 0;
+  return { handoff: handoff2, define_review };
+}
 
 // packages/orchestration/dist/types/state/scope-decision.js
 var ScopeDecisionStateFields = {
@@ -56583,14 +56641,14 @@ var PipelineStateSchema = external_exports.object({
 }, { message: "PipelineState: feature_description differs from the accepted intent." }).refine(({ planning_request, scope_decision }) => !(planning_request?.accepted_intent_v1 && scope_decision), {
   message: "PipelineState: an accepted intent takes no scope decision; a changed scope takes a fresh intent.",
   path: ["scope_decision"]
-}).refine((s) => !s.planning_request?.planning_stage || s.planning_request.accepted_intent_v1 && s.feature_description.trim() && s.prd_context && s.semantic_review_requested && !s.clarifications.length && !s.accepted_define && !s.planning, { message: "Hosted Define requires a complete accepted intent, context and review, without operator answers or a Plan." }).refine(passedDefineInRun, { message: PASSED_DEFINE_FOREIGN, path: ["passed_define"] });
+}).refine((s) => !s.planning_request?.planning_stage || s.planning_request.accepted_intent_v1 && s.feature_description.trim() && s.prd_context && s.semantic_review_requested && !s.clarifications.length && !s.accepted_define && !s.planning, { message: "Hosted Define requires a complete accepted intent, context and review, without operator answers or a Plan." }).refine((s) => !s.planning_request?.reviewed_define_v1 || (s.current_step === "implementation_gate" || s.current_step === "complete") && !s.passed_define && !s.accepted_define && !s.clarifications.length && readReviewedDefine(s.planning_request), { message: "Hosted Plan requires the reviewed Define files from the same Step and intent." }).refine(passedDefineInRun, { message: PASSED_DEFINE_FOREIGN, path: ["passed_define"] });
 
 // packages/orchestration/dist/types/state/helpers.js
 function newPipelineState(input2) {
   const now = (/* @__PURE__ */ new Date()).toISOString();
   return PipelineStateSchema.parse({
     run_id: input2.run_id,
-    current_step: "banner",
+    current_step: input2.planning_request?.reviewed_define_v1 ? "implementation_gate" : "banner",
     prd_context: input2.prd_context ?? null,
     request_size: input2.request_size ?? REQUEST_SIZE_DEFAULT,
     feature_description: input2.feature_description,
@@ -58191,11 +58249,11 @@ function hasReply(state, invocation_id) {
 }
 function withReceipts(state, receipts, result) {
   let ledger = [...observedReceipts(state)];
-  for (const [invocation_id, receipt] of receipts) {
+  for (const [invocation_id, receipt2] of receipts) {
     const raw_text = result.responses.find((reply) => reply.invocation_id === invocation_id)?.raw_text;
     const reply_sha256 = (raw_text && fitsModelReplyText(raw_text) ? rawReplyDigest(raw_text) : void 0) ?? unreadReplyDigest(raw_text);
-    const entry = { invocation_id, ...receipt, reply_sha256 };
-    ledger = [...ledger.filter((kept) => kept.invocation_id !== invocation_id || kept.provider !== receipt.provider || kept.model !== receipt.model || kept.session_id !== receipt.session_id), entry];
+    const entry = { invocation_id, ...receipt2, reply_sha256 };
+    ledger = [...ledger.filter((kept) => kept.invocation_id !== invocation_id || kept.provider !== receipt2.provider || kept.model !== receipt2.model || kept.session_id !== receipt2.session_id), entry];
   }
   return { ...state, model_receipts: ledger };
 }
@@ -58556,8 +58614,8 @@ function judgeReview(state, result, receipts, id, sources) {
   if (reply.error)
     return { refused: "reply_error" };
   const route = state.planning_request?.reviewer;
-  const receipt = receipts?.get(id);
-  if (route && !(receipt && matchesPlanModel(receipt, route)))
+  const receipt2 = receipts?.get(id);
+  if (route && !(receipt2 && matchesPlanModel(receipt2, route)))
     return { refused: "route_unanswered" };
   return parseAxes(reply.raw_text, sources);
 }
@@ -58619,8 +58677,8 @@ function boundReview(state, record2, route) {
   return boundReply(state, scopeReviewId(record2.digest, record2.attempt ?? 0), route, record2.axes);
 }
 function reviewedByRoute(state, record2, route) {
-  const receipt = boundReview(state, record2, route) ?? undigestedReceipt(state, scopeReviewId(record2.digest, record2.attempt ?? 0), route);
-  return receipt !== void 0 && !sharesSession(observedReceipts(state));
+  const receipt2 = boundReview(state, record2, route) ?? undigestedReceipt(state, scopeReviewId(record2.digest, record2.attempt ?? 0), route);
+  return receipt2 !== void 0 && !sharesSession(observedReceipts(state));
 }
 var REVIEW_REQUIRED = "semantic_review: current, complete scope and edge-case evidence is required";
 var INCOMPLETE_EVIDENCE = "semantic_review: incomplete_evidence: the scope review reads a PRD only once every planned section passed, requirements and acceptance criteria included, each drafted by the drafting route in a planning run";
@@ -58666,13 +58724,13 @@ function clearScopeReview(state) {
   if (!reviewer || semanticReviewFindings(state).length > 0)
     return void 0;
   const record2 = state.semantic_review;
-  const receipt = boundReview(state, record2, reviewer);
-  if (!receipt)
+  const receipt2 = boundReview(state, record2, reviewer);
+  if (!receipt2)
     return void 0;
   const axes = record2.axes;
   const edge = axes.missing_edge_case;
   const citations = pairsOf(edge.citations).filter(([anchor2]) => !anchor2.source_id.startsWith("policy:")).flat();
-  return { digest: record2.digest, reviewer: receipt, axes: { ...axes, missing_edge_case: { ...edge, citations } } };
+  return { digest: record2.digest, reviewer: receipt2, axes: { ...axes, missing_edge_case: { ...edge, citations } } };
 }
 
 // packages/orchestration/dist/handlers/deterministic-violations.js
@@ -59889,13 +59947,6 @@ var REVIEW_INSTRUCTION = "Compare the exact proposed plan with Define. Return on
 
 // packages/orchestration/dist/verified-plan.js
 import { createHash as createHash4 } from "node:crypto";
-
-// packages/orchestration/dist/define-envelope.js
-function defineEnvelopeText(handoff2) {
-  return JSON.stringify({ handoff: handoff2 });
-}
-
-// packages/orchestration/dist/verified-plan.js
 function objectiveFor(define2, intent) {
   return [intent.trim(), ...define2.requirements.map(({ id, text: text3 }) => `${id}: ${text3}`)].join("\n").trimEnd();
 }
@@ -59980,13 +60031,13 @@ function planAction(phase, id, model, data) {
 }
 
 // packages/orchestration/dist/review-dispatch.js
-import { isDeepStrictEqual } from "node:util";
+import { isDeepStrictEqual as isDeepStrictEqual2 } from "node:util";
 function persistedReview(dispatched, current) {
   if (dispatched?.kind !== "spawn_subagents" || dispatched.batch_id !== current.batch_id || dispatched.purpose !== current.purpose || dispatched.invocations.length !== 1)
     return void 0;
   const sent = dispatched.invocations[0];
   const expected = current.invocations[0];
-  if (sent.invocation_id !== expected.invocation_id || sent.model !== expected.model || !isDeepStrictEqual(sent.model_route, expected.model_route))
+  if (sent.invocation_id !== expected.invocation_id || sent.model !== expected.model || !isDeepStrictEqual2(sent.model_route, expected.model_route))
     return void 0;
   return dispatched;
 }
@@ -60030,8 +60081,8 @@ function parseReply(result, action, expected, receipts) {
   const [reply, ...others] = result.responses;
   if (reply === void 0 || others.length > 0)
     return void 0;
-  const receipt = receipts?.get(reply.invocation_id);
-  if (receipt === void 0 || !matchesPlanModel(receipt, expected))
+  const receipt2 = receipts?.get(reply.invocation_id);
+  if (receipt2 === void 0 || !matchesPlanModel(receipt2, expected))
     return void 0;
   if (reply.invocation_id !== action.batch_id || reply.error !== void 0 || !reply.raw_text || !fitsModelReplyText(reply.raw_text))
     return void 0;
@@ -60040,7 +60091,7 @@ function parseReply(result, action, expected, receipts) {
     value = JSON.parse(reply.raw_text);
   } catch {
   }
-  return { value, receipt };
+  return { value, receipt: receipt2 };
 }
 function coveredProposal(define2, step2, value) {
   const parsed = ModelPlanProposalSchema.safeParse(value);
@@ -60247,6 +60298,10 @@ function readReviewedPlanReply(state, define2, step2) {
   return { reviewed_plan: { ...bound, drafter: routeOf(drafter), reviewer: routeOf(reviewer) }, define_review };
 }
 function publicDefineReview(state, define_sha256) {
+  if (state.planning_request?.reviewed_define_v1) {
+    const review = readReviewedDefine(state.planning_request)?.define_review;
+    return review?.define_sha256 === define_sha256 ? review : void 0;
+  }
   const scope2 = clearScopeReview(state);
   if (!scope2)
     return void 0;
@@ -61639,8 +61694,8 @@ function rederiveRequests(state, snapshot3) {
 }
 function answeredOnRoutes(routes, receipts) {
   return receipts.size === routes.size && [...routes].every(([invocation_id, route]) => {
-    const receipt = receipts.get(invocation_id);
-    return receipt !== void 0 && matchesPlanModel(receipt, route);
+    const receipt2 = receipts.get(invocation_id);
+    return receipt2 !== void 0 && matchesPlanModel(receipt2, route);
   });
 }
 function parseVerdictsFromSnapshot(snapshot3, { config: config6, rederived }, batchResult, ids) {
@@ -61670,7 +61725,7 @@ function parseVerdictsFromSnapshot(snapshot3, { config: config6, rederived }, ba
 }
 
 // packages/orchestration/dist/define-acceptance.js
-import { isDeepStrictEqual as isDeepStrictEqual2 } from "node:util";
+import { isDeepStrictEqual as isDeepStrictEqual3 } from "node:util";
 var DEFINE_ACCEPTANCE_QUESTION_ID = "define_acceptance";
 var ACCEPT_DEFINE = "accept";
 var STOP_DEFINE = "stop";
@@ -61696,7 +61751,7 @@ function defineSha256(handoff2) {
   return fileSha256(defineEnvelopeText(handoff2));
 }
 function awaitsDefineAcceptance(action) {
-  return isDeepStrictEqual2(action, DEFINE_ACCEPTANCE_QUESTION);
+  return isDeepStrictEqual3(action, DEFINE_ACCEPTANCE_QUESTION);
 }
 function exactChoice(answer) {
   const [label, ...others] = answer.selected;
@@ -61727,11 +61782,14 @@ function endOnChangedDefine(state) {
 }
 
 // packages/orchestration/dist/define-handoff.js
-import { isDeepStrictEqual as isDeepStrictEqual3 } from "node:util";
+import { isDeepStrictEqual as isDeepStrictEqual4 } from "node:util";
 function refusal(code2, message) {
   return { error: { code: code2, message } };
 }
 function readPlanReviewRecord(state) {
+  if (state.planning_request?.reviewed_define_v1) {
+    return planReviewRecord(state, readReviewedDefine(state.planning_request)?.handoff);
+  }
   const projection = projectVerifiedDefine(state);
   return planReviewRecord(state, "handoff" in projection ? projection.handoff : void 0);
 }
@@ -61756,12 +61814,12 @@ function withPassedDefine(state) {
 function completionAgrees(state, action) {
   const retained = state.pending_completion;
   const passed = state.planning_request ? retained?.outcome?.status === "passed" && extendsDefineOutcome(action.outcome, retained.outcome) : action.outcome?.status === "passed";
-  return passed && (!retained || isDeepStrictEqual3(action.verification, retained.verification));
+  return passed && (!retained || isDeepStrictEqual4(action.verification, retained.verification));
 }
 function extendsDefineOutcome(reported, define2) {
-  if (isDeepStrictEqual3(reported, define2))
+  if (isDeepStrictEqual4(reported, define2))
     return true;
-  return reported?.status === "needs_attention" && reported.reasons.length > define2.reasons.length && isDeepStrictEqual3(reported.reasons.slice(0, define2.reasons.length), define2.reasons);
+  return reported?.status === "needs_attention" && reported.reasons.length > define2.reasons.length && isDeepStrictEqual4(reported.reasons.slice(0, define2.reasons.length), define2.reasons);
 }
 function disagreement() {
   return refusal("define_not_ready", "The completed verification action and retained evidence disagree.");
@@ -61772,12 +61830,16 @@ function readPassedDefine(state, passed, action) {
   const current = projectDefineState(state);
   if ("error" in current)
     return current;
-  if (!isDeepStrictEqual3(snapshot2(state, current.handoff), passed)) {
+  if (!isDeepStrictEqual4(snapshot2(state, current.handoff), passed)) {
     return refusal("define_not_ready", "The checkpoint no longer projects the Define kept when the run finished.");
   }
   return { handoff: passed.handoff, intent: passed.intent };
 }
 function readDefineHandoff(state, action) {
+  if (state.planning_request?.reviewed_define_v1) {
+    const source2 = readReviewedDefine(state.planning_request);
+    return source2 ? { handoff: source2.handoff, intent: state.feature_description } : { error: DEFINE_NOT_ACCEPTED };
+  }
   const read = readGateDefine(state, action);
   if ("error" in read || !state.planning_request || awaitsDefineAcceptance(action) || state.planning_request.planning_stage)
     return read;
@@ -62066,14 +62128,14 @@ function renderPlanReview(state) {
     ...proposal ? [`${verdict ? "Proposal reviewed" : "Proposal drafted, not reviewed"}: ${describePlanProposal(proposal)}`, ""] : [],
     ...refused?.proposal ? [`Proposal of refused revision ${refused.revision}, not reviewed: ${describePlanProposal(refused.proposal)}`, ""] : []
   ];
-  const clear = verdict?.status === "clear" ? ["The independently reviewed proposal is clear."] : [];
+  const clear2 = verdict?.status === "clear" ? ["The independently reviewed proposal is clear."] : [];
   const history = planRevisionHistory(planning);
   return [
     "## Independent Plan Review",
     "",
     ...reviewed,
     ...planReviewReasons(planning).map((reason) => `- ${reason}`),
-    ...clear,
+    ...clear2,
     "",
     ...history.length > 0 ? ["Earlier attempts sent back to the drafter:", "", ...history.map((line) => `- ${line}`), ""] : []
   ];
@@ -62439,6 +62501,19 @@ function finishAutomatic(state, result, dispatched, receipts) {
   return action ? { state: settled2, action } : finish(settled2, adjudicated);
 }
 var handleImplementationGate = ({ state, result, dispatched, receipts }) => {
+  if (state.planning_request?.reviewed_define_v1) {
+    const source2 = readReviewedDefine(state.planning_request);
+    if (!source2)
+      return endOnChangedDefine(state);
+    const plan = reviewPlan(state, source2.handoff, result, dispatched, receipts);
+    if (plan.action)
+      return { state: plan.state, action: plan.action };
+    const outcome = withPlanReview({ status: "passed", reasons: [] }, plan.state.planning);
+    return {
+      state: { ...plan.state, current_step: "complete" },
+      action: { kind: "done", summary: "Plan review concluded.", artifacts: [], outcome }
+    };
+  }
   if (state.semantic_review_requested) {
     return finishAutomatic(recordReportWrite(state, result), result, dispatched, receipts);
   }
@@ -82275,7 +82350,7 @@ function lruQueue(limit) {
       return void 0;
     },
     delete: del,
-    clear: function clear() {
+    clear: function clear2() {
       size2 = index2 = 0;
       base = 1;
       queue = /* @__PURE__ */ Object.create(null);
@@ -107919,7 +107994,7 @@ var inFlight = /* @__PURE__ */ new Set();
 function generateRunId() {
   return "run_" + Date.now().toString(36) + "_" + Math.random().toString(36).slice(2, 8);
 }
-function envelope(state, action, messages = []) {
+function envelope2(state, action, messages = []) {
   const input2 = state.planning_request?.impact_evidence_v1;
   const impact = input2 && projectImpact(input2);
   return {
@@ -107930,6 +108005,7 @@ function envelope(state, action, messages = []) {
     action,
     state_summary: {
       ...state.planning_request?.planning_stage && { planning_stage: state.planning_request.planning_stage },
+      ...state.planning_request?.reviewed_define_v1 && { planning_stage: "plan" },
       ...impact && { impact_evidence_v1_sha256: impact.evidence_sha256 },
       ...groundingProof(state.planning_request?.define_grounding_v1),
       ...state.planning_request?.policy_skills && { policy_skills: policyProof(state.planning_request.policy_skills) },
@@ -107964,6 +108040,7 @@ function planningSizeError(kind) {
   return { content: [{ type: "text", text: JSON.stringify({ error: planningSizeErrors[kind] }) }], isError: true };
 }
 var planRefusals = {
+  plan_define_mismatch: "Hosted Plan requires the exact reviewed Define files for this intent, Step, policy and route pair.",
   plan_stage_incomplete: "Hosted Define requires plan_step, prd_context and an accepted, nonblank intent.",
   plan_policy_requires_step: "Policy skills require a planning run.",
   plan_policy_too_large: "The complete policy input exceeds the model action budget.",
@@ -107992,6 +108069,7 @@ function describeRequestSizes() {
   return sentences.join(" ");
 }
 var startPipelineInput = () => ({
+  reviewed_define_v1: ReviewedDefineFilesSchema.optional().describe("Start Plan alone from the host-accepted Define. Supply both exact compact JSON files with terminal LF, plan_step and accepted_intent_v1. The host verifies the Git merge."),
   define_grounding_v1: DefineGroundingSchema.optional().describe("Hosted Define only. Host-supplied Codebase graph counts and exact matches at the selected commit."),
   planning_stage: external_exports.literal("define").optional().describe("Run Define alone from a complete accepted_intent_v1 with plan_step and prd_context. Ends after independent review without asking questions or drafting a Plan."),
   impact_evidence_v1: ImpactEvidenceInputSchema.optional().describe("Planning-only, supplied Codebase observations and separately expected snapshot; never an authority."),
@@ -108006,7 +108084,7 @@ var startPipelineInput = () => ({
   prd_context: PRDContextSchema.optional().describe("The kind of PRD the request calls for, declared by the host, which has the whole conversation where the server has only feature_description. Omit it and the server reads the kind from the words of feature_description, or asks the user. get_prd_context_info gives the clarification range and the section count of a kind."),
   request_size: RequestSizeSchema.optional().describe(`The size of the request, declared by the host: the server never reads a size from feature_description. ${describeRequestSizes()} Declare prd_context with it: the exemption holds for a kind the run knows, and a kind read from the words of feature_description can miss an incident. Omit it for a request of ordinary size.`)
 });
-var handleStartPipeline = async ({ feature_description, codebase_path, skip_preflight, prd_context, request_size, semantic_review, planning_stage, plan_step, cortex_enabled, accepted_intent_v1, policy_skills, impact_evidence_v1, define_grounding_v1 }) => {
+var handleStartPipeline = async ({ feature_description, codebase_path, skip_preflight, prd_context, request_size, semantic_review, planning_stage, reviewed_define_v1, plan_step, cortex_enabled, accepted_intent_v1, policy_skills, impact_evidence_v1, define_grounding_v1 }) => {
   const inFlightCount = runs.inFlightCount();
   if (inFlightCount >= MAX_CONCURRENT_RUNS) {
     return {
@@ -108050,8 +108128,20 @@ var handleStartPipeline = async ({ feature_description, codebase_path, skip_pref
   const planning = planningRun ? configuredPlanRoutes(plan_step) : void 0;
   if (planning === null)
     return planRefusal("plan_models_unavailable");
-  if (planning && !planning.panel_reviewer && plansArchitectureClaims(prd_context ?? null, request_size ?? REQUEST_SIZE_DEFAULT)) {
+  if (!reviewed_define_v1 && planning && !planning.panel_reviewer && plansArchitectureClaims(prd_context ?? null, request_size ?? REQUEST_SIZE_DEFAULT)) {
     return planRefusal("plan_panel_route_required");
+  }
+  const planning_request = planning && {
+    ...planning,
+    ...planning_stage && { planning_stage },
+    ...accepted_intent_v1 && { accepted_intent_v1 },
+    ...policy_skills && { policy_skills },
+    ...impact_evidence_v1 && { impact_evidence_v1 },
+    ...define_grounding_v1 && { define_grounding_v1 },
+    ...reviewed_define_v1 && { reviewed_define_v1 }
+  };
+  if (reviewed_define_v1 && (!planning_request || !feature_description.trim() || !readReviewedDefine(planning_request))) {
+    return planRefusal("plan_define_mismatch");
   }
   const run_id = generateRunId();
   const reviewModel = process.env.PRD_GEN_SEMANTIC_REVIEW_MODEL?.trim() || void 0;
@@ -108064,14 +108154,7 @@ var handleStartPipeline = async ({ feature_description, codebase_path, skip_pref
     request_size: request_size ?? REQUEST_SIZE_DEFAULT,
     semantic_review: semantic_review || Boolean(reviewModel),
     semantic_review_model: reviewModel,
-    planning_request: planning && {
-      ...planning,
-      ...planning_stage && { planning_stage },
-      ...accepted_intent_v1 && { accepted_intent_v1 },
-      ...policy_skills && { policy_skills },
-      ...impact_evidence_v1 && { impact_evidence_v1 },
-      ...define_grounding_v1 && { define_grounding_v1 }
-    }
+    planning_request
   });
   const initialWithPolicy = withRetryPolicy(initial);
   const { state, action, messages } = step({ state: initialWithPolicy });
@@ -108081,7 +108164,7 @@ var handleStartPipeline = async ({ feature_description, codebase_path, skip_pref
     content: [
       {
         type: "text",
-        text: JSON.stringify(boundEnvelopeResponse(envelope(drained, action, messages)), null, 2)
+        text: JSON.stringify(boundEnvelopeResponse(envelope2(drained, action, messages)), null, 2)
       }
     ]
   };
@@ -108148,7 +108231,7 @@ var handleSubmitActionResult = async ({ run_id, result }) => {
     }
     if (verdict.kind === "replay") {
       return {
-        content: [{ type: "text", text: JSON.stringify(boundEnvelopeResponse(envelope(state, verdict.pending, [])), null, 2) }]
+        content: [{ type: "text", text: JSON.stringify(boundEnvelopeResponse(envelope2(state, verdict.pending, [])), null, 2) }]
       };
     }
     const keptVerdict = (state.semantic_review_requested || state.passed_define) && state.current_step === "complete" ? action : null;
@@ -108159,7 +108242,7 @@ var handleSubmitActionResult = async ({ run_id, result }) => {
       content: [
         {
           type: "text",
-          text: JSON.stringify(boundEnvelopeResponse(envelope(drained, out.action, out.messages)), null, 2)
+          text: JSON.stringify(boundEnvelopeResponse(envelope2(drained, out.action, out.messages)), null, 2)
         }
       ]
     };
@@ -108676,6 +108759,10 @@ var handleGetPipelineState = async ({ run_id, format: format6, invocation_offset
     if (awaitsDefineAcceptance(found.run.action) || state.planning_request?.planning_stage) {
       return { content: [{ type: "text", text: JSON.stringify({ error: DEFINE_NOT_ACCEPTED }) }], isError: true };
     }
+    if (state.planning_request?.reviewed_define_v1 && format6 !== "reviewed_plan_v1") {
+      const error62 = { code: "reviewed_plan_required", message: "Hosted Plan serves only reviewed_plan_v1." };
+      return { content: [{ type: "text", text: JSON.stringify({ error: error62 }) }], isError: true };
+    }
     if (state.planning_request?.policy_skills && format6 !== "reviewed_plan_v1") {
       const error62 = {
         code: "policy_reviewed_plan_required",
@@ -108710,7 +108797,7 @@ var handleGetPipelineState = async ({ run_id, format: format6, invocation_offset
   if (format6 === "full") {
     const full = boundFullStateResponse(state);
     const request = state.planning_request;
-    if ((request?.policy_skills || request?.impact_evidence_v1 || request?.define_grounding_v1) && full.__bounded.final_chars > MAX_RESPONSE_CHARS)
+    if ((request?.policy_skills || request?.impact_evidence_v1 || request?.define_grounding_v1 || request?.reviewed_define_v1) && full.__bounded.final_chars > MAX_RESPONSE_CHARS)
       return planningSizeError("policy_state");
     payload = full;
   } else if (format6 === "grounding") {
@@ -108732,7 +108819,7 @@ var handleGetPipelineState = async ({ run_id, format: format6, invocation_offset
     }
     payload = page;
   } else {
-    payload = envelope(state, null);
+    payload = envelope2(state, null);
   }
   return {
     content: [

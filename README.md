@@ -118,7 +118,15 @@ The job drafts from the accepted text without clarification. The independent rev
 
 The host may supply `define_grounding_v1` for this stage. It identifies the commit, tree and Codebase binary, reports graph counts and includes only exact symbol matches. Both drafting and scope review treat these observations as incomplete data. Compare `define_grounding_sha256` in the initial summary and in `define_review_v1` with the SHA-256 of the compact JSON in schema order. The digest binds the supplied observations to the review. The host remains responsible for verifying their origin.
 
-Git review and acceptance belong to the host. A hosted Define can neither draft nor serve a Plan. Omitting `planning_stage` keeps the interactive behavior below.
+Git review and acceptance belong to the host. A hosted Define can neither draft nor serve a Plan.
+
+### Hosted Plan after a spec merge
+
+After verifying the approved merge and the trusted origin of **both** files, call `start_pipeline` on a fresh worker. Keep the same `plan_step`, `feature_description`, `accepted_intent_v1`, model routes and optional `policy_skills`. Omit `planning_stage` and supply `reviewed_define_v1` with two strings, `define_handoff_v1` and `define_review_v1`. Each string is the corresponding compact MCP reply with one LF. Never reconstruct the handoff from Markdown.
+
+Require `state_summary.planning_stage` to equal `"plan"` before dispatch. The first action drafts the Plan. Drive it and the independent review with `submit_action_result` using the **new** run ID. Stop on failure or any outcome other than `passed`. Read `reviewed_plan_v1` with the new run ID and the original Step. The Plan binding retains the **Define** run ID and file digest. Check that the returned `define_review` matches the source receipt. Spec checks consistency and carries the private review input digest forward. Only the trusted host can authenticate the source receipt and the Git decision.
+
+Omit both `reviewed_define_v1` and `planning_stage` for the interactive flow below.
 
 ### The operator accepts the Define before the Plan
 

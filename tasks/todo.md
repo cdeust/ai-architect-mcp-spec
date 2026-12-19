@@ -1,3 +1,20 @@
+# Start Plan from a reviewed Define on a fresh host
+
+- [x] Exercise the public MCP flow without a readable source run.
+- [x] Bind the exact two files, intent, Step, routes and policy before any Plan action.
+- [x] Reuse independent Plan review and verify errors and checkpoint restoration.
+
+**Review.** The regression originally failed at the first expected Plan draft.
+The shipped MCP bundle now carries the handoff and review between separate
+stdio servers with separate home directories. Only the Plan draft and review
+run on the second server. The host fixtures answer the models. Git acceptance
+and provider-backed execution remain host responsibilities.
+
+Build and lint passed. The clean rebuild matched 1,643 generated files and
+the full Vitest suite passed all 5,009 tests. A targeted mutation run with
+four test files detected 246 of 255 changes. All nine remaining static
+mutations were among the 33 detected on a second run with normal test selection.
+
 # Codebase observations for hosted Define
 
 - [x] Reproduce loss of supplied observations on the hosted MCP path.

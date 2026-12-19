@@ -242,6 +242,45 @@ describe("architect-os starts a reviewed planning run on the built bundle", () =
     await expect(producer.call("start_pipeline", START)).rejects.toThrow('"code":"plan_models_unavailable"');
   });
 
+  it("carries only the two Git files between two independent stdio servers", async () => {
+    const accepted_intent_v1 = { feature_sha256: digest(START.feature_description), source_sha256: digest("intent.md") };
+    const start = { ...START, accepted_intent_v1 };
+    const define = await connect();
+    const first = JSON.parse(await define.call("start_pipeline", { ...start, planning_stage: "define" }));
+    const answer = makePlanningHost();
+    let action: NextAction = first.action;
+    while (action.kind !== "done") {
+      if (action.kind !== "spawn_subagents" && action.kind !== "write_file") throw Error("Unexpected Define action " + action.kind);
+      action = JSON.parse(await define.call("submit_action_result", { run_id: first.run_id, result: answer(action) })).action;
+    }
+    expect(action.outcome?.status).toBe("passed");
+    const file = async (format: string) => await define.call("get_pipeline_state", {
+      run_id: first.run_id, format, plan_step: PLAN_STEP,
+    }) + "\n";
+    const define_handoff_v1 = await file("define_handoff_v1");
+    const define_review_v1 = await file("define_review_v1");
+    await define.client.close();
+
+    // connect gives each process an empty HOME. No checkpoint is shared.
+    const plan = await connect();
+    const second = JSON.parse(await plan.call("start_pipeline", {
+      ...start, reviewed_define_v1: { define_handoff_v1, define_review_v1 },
+    }));
+    expect(second.state_summary.planning_stage).toBe("plan");
+    expect(second.run_id).not.toBe(first.run_id);
+    const respond = makePlanningHost();
+    action = second.action;
+    for (const prefix of ["spec_plan_draft_", "spec_plan_review_"]) {
+      expect(action).toMatchObject({ kind: "spawn_subagents", batch_id: expect.stringContaining(prefix) });
+      action = JSON.parse(await plan.call("submit_action_result", { run_id: second.run_id, result: respond(action) })).action;
+    }
+    expect(action).toMatchObject({ kind: "done", outcome: { status: "passed", reasons: [] } });
+    const text = await plan.call("get_pipeline_state", { run_id: second.run_id, format: "reviewed_plan_v1", plan_step: PLAN_STEP });
+    const result = planReview.parse(JSON.parse(text));
+    expect(result.reviewed_plan).toMatchObject({ run_id: first.run_id, define_sha256: digest(define_handoff_v1) });
+    expect(result.define_review).toEqual(JSON.parse(define_review_v1).define_review);
+  });
+
   it.each([
     ["without a panel reviewer", {}],
     ["with a panel reviewer", { PRD_GEN_PLAN_PANEL_REVIEWER: routeEnv(panel) }],

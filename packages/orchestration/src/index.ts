@@ -125,6 +125,8 @@ export {
   type ProductionDispatcherOptions,
   type StubAgentInvokerOptions,
 } from "./production-dispatcher.js";
+export { readReviewedDefine } from "./reviewed-define.js";
+export { ReviewedDefineFilesSchema } from "./types/plan-review.js";
 export { defineEnvelopeText, readDefineHandoff, readHostedDefineReview, readPlanReviewRecord } from "./define-handoff.js";
 export {
   ACCEPT_DEFINE, awaitsDefineAcceptance, DEFINE_ACCEPTANCE_QUESTION, DEFINE_ACCEPTANCE_QUESTION_ID, DEFINE_ACCEPTANCE_UNREAD,

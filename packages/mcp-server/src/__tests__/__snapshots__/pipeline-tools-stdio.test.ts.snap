@@ -855,6 +855,25 @@ exports[`lists the complete MCP tool descriptors 1`] = `
             ],
             "type": "string",
           },
+          "reviewed_define_v1": {
+            "additionalProperties": false,
+            "description": "Start Plan alone from the host-accepted Define. Supply both exact compact JSON files with terminal LF, plan_step and accepted_intent_v1. The host verifies the Git merge.",
+            "properties": {
+              "define_handoff_v1": {
+                "maxLength": 100001,
+                "type": "string",
+              },
+              "define_review_v1": {
+                "maxLength": 100001,
+                "type": "string",
+              },
+            },
+            "required": [
+              "define_handoff_v1",
+              "define_review_v1",
+            ],
+            "type": "object",
+          },
           "semantic_review": {
             "description": "Request one additional host judge for scope and declared edge-case coverage. Define requires a clear result for both checks.",
             "type": "boolean",

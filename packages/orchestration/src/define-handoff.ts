@@ -1,4 +1,5 @@
 import { missingPolicy, policyProof } from "./policy-skills.js";
+import { readReviewedDefine } from "./reviewed-define.js";
 import { groundingProof } from "./impact-evidence.js";
 import { permitsDefineHandoff } from "./architect-os-boundary.js";
 import { findDefineDecisionConflicts } from "./define-decisions.js";
@@ -35,6 +36,9 @@ export { defineEnvelopeText } from "./define-envelope.js";
  * here, so a record the reducer did not write is reported as such.
  */
 export function readPlanReviewRecord(state: PipelineState): PipelineState["planning"] {
+  if (state.planning_request?.reviewed_define_v1) {
+    return planReviewRecord(state, readReviewedDefine(state.planning_request)?.handoff);
+  }
   const projection = projectVerifiedDefine(state);
   return planReviewRecord(state, "handoff" in projection ? projection.handoff : undefined);
 }
@@ -123,6 +127,10 @@ function readPassedDefine(
  * as DEFINE_NOT_ACCEPTED.
  */
 export function readDefineHandoff(state: PipelineState, action: NextAction | null): Planning {
+  if (state.planning_request?.reviewed_define_v1) {
+    const source = readReviewedDefine(state.planning_request);
+    return source ? { handoff: source.handoff, intent: state.feature_description } : { error: DEFINE_NOT_ACCEPTED };
+  }
   const read = readGateDefine(state, action);
   if ("error" in read || !state.planning_request || awaitsDefineAcceptance(action) || state.planning_request.planning_stage) return read;
   return state.accepted_define?.define_sha256 === defineSha256(read.handoff) ? read : { error: DEFINE_NOT_ACCEPTED };

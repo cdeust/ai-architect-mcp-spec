@@ -1,6 +1,6 @@
 import type { McpServer, RegisteredTool, ToolCallback } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { DefineGroundingSchema } from "@prd-gen/orchestration";
+import { DefineGroundingSchema, readReviewedDefine, ReviewedDefineFilesSchema } from "@prd-gen/orchestration";
 import { ImpactEvidenceInputSchema, projectImpact, PolicySkillsSchema, policyFits, AcceptedIntentV1Schema, contentSha256, newPipelineState, plansArchitectureClaims, step, PlanStepNameSchema, PlanningRequestSchema, type NextAction } from "@prd-gen/orchestration";
 import { PRDContextSchema, RequestSizeSchema, REQUEST_SIZE_CONFIGS, REQUEST_SIZE_DEFAULT } from "@prd-gen/core";
 import { drainEvidenceQueues } from "../evidence-drain.js";
@@ -29,6 +29,8 @@ function describeRequestSizes(): string {
 }
 
 const startPipelineInput = () => ({
+  reviewed_define_v1: ReviewedDefineFilesSchema.optional()
+    .describe("Start Plan alone from the host-accepted Define. Supply both exact compact JSON files with terminal LF, plan_step and accepted_intent_v1. The host verifies the Git merge."),
   define_grounding_v1: DefineGroundingSchema.optional()
     .describe("Hosted Define only. Host-supplied Codebase graph counts and exact matches at the selected commit."),
   planning_stage: z.literal("define").optional()
@@ -73,7 +75,7 @@ const startPipelineInput = () => ({
 const handleStartPipeline: ToolCallback<ReturnType<typeof startPipelineInput>> =
   async ({
     feature_description, codebase_path, skip_preflight, prd_context, request_size, semantic_review,
-    planning_stage, plan_step, cortex_enabled, accepted_intent_v1, policy_skills, impact_evidence_v1, define_grounding_v1,
+    planning_stage, reviewed_define_v1, plan_step, cortex_enabled, accepted_intent_v1, policy_skills, impact_evidence_v1, define_grounding_v1,
   }) => {
     // Global run semaphore (bounded-I/O Phase 3). Admit a new run only while
     // fewer than MAX_CONCURRENT_RUNS are in flight. At cap we REJECT with a
@@ -129,10 +131,17 @@ const handleStartPipeline: ToolCallback<ReturnType<typeof startPipelineInput>> =
     const planning = planningRun ? configuredPlanRoutes(plan_step) : undefined;
     if (planning === null) return planRefusal("plan_models_unavailable");
     // The second judge of an architecture claim is known to be needed from the plan alone: refuse before any model call.
-    if (planning && !planning.panel_reviewer && plansArchitectureClaims(prd_context ?? null, request_size ?? REQUEST_SIZE_DEFAULT)) {
+    if (!reviewed_define_v1 && planning && !planning.panel_reviewer && plansArchitectureClaims(prd_context ?? null, request_size ?? REQUEST_SIZE_DEFAULT)) {
       return planRefusal("plan_panel_route_required");
     }
 
+    const planning_request = planning && { ...planning, ...(planning_stage && { planning_stage }),
+      ...(accepted_intent_v1 && { accepted_intent_v1 }), ...(policy_skills && { policy_skills }),
+      ...(impact_evidence_v1 && { impact_evidence_v1 }), ...(define_grounding_v1 && { define_grounding_v1 }),
+      ...(reviewed_define_v1 && { reviewed_define_v1 }) };
+    if (reviewed_define_v1 && (!planning_request || !feature_description.trim() || !readReviewedDefine(planning_request))) {
+      return planRefusal("plan_define_mismatch");
+    }
     const run_id = generateRunId();
     const reviewModel = process.env.PRD_GEN_SEMANTIC_REVIEW_MODEL?.trim() || undefined;
     const initial = newPipelineState({
@@ -144,9 +153,7 @@ const handleStartPipeline: ToolCallback<ReturnType<typeof startPipelineInput>> =
       request_size: request_size ?? REQUEST_SIZE_DEFAULT,
       semantic_review: semantic_review || Boolean(reviewModel),
       semantic_review_model: reviewModel,
-      planning_request: planning && { ...planning, ...(planning_stage && { planning_stage }), ...(accepted_intent_v1 && { accepted_intent_v1 }),
-        ...(policy_skills && { policy_skills }), ...(impact_evidence_v1 && { impact_evidence_v1 }),
-        ...(define_grounding_v1 && { define_grounding_v1 }) },
+      planning_request,
     });
 
     const initialWithPolicy = withRetryPolicy(initial);

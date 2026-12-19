@@ -21,6 +21,7 @@
  * (`revision_refused`). A draft that holds a character of the unseen class is
  * drafted again first, by name (plan-actions.ts, `draft_refusals`).
  */
+import { readReviewedDefine } from "./reviewed-define.js";
 import { promptData } from "@prd-gen/meta-prompting";
 import { projectImpact } from "./impact-evidence.js";
 import { DRAFT, draftId, draftRefusal, planAction, redrafted, REVIEW, reviewId, type ReviewBatch } from "./plan-actions.js";
@@ -486,6 +487,10 @@ export function readReviewedPlanReply(state: PipelineState, define: DefineHandof
 
 /** The same independent review for a hosted Define and the Plan that refers to it. */
 export function publicDefineReview(state: PipelineState, define_sha256: string) {
+  if (state.planning_request?.reviewed_define_v1) {
+    const review = readReviewedDefine(state.planning_request)?.define_review;
+    return review?.define_sha256 === define_sha256 ? review : undefined;
+  }
   const scope = clearScopeReview(state);
   if (!scope) return undefined;
   return {
