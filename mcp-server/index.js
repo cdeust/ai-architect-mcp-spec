@@ -60930,8 +60930,10 @@ function revise(state) {
   };
 }
 function reviseOrFinish(state, postSpecs, result) {
+  if (state.planning_request?.planning_stage)
+    return finish(state, postSpecs);
   const open2 = openFinding(state);
-  if (!open2 || state.planning_request?.planning_stage)
+  if (!open2)
     return finish(state, postSpecs);
   const question = findingQuestion(state, open2);
   if (result?.kind !== "user_answer" || result.question_id !== question.question_id)

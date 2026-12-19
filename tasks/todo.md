@@ -1,3 +1,10 @@
+# Hosted Define at the orchestration boundary
+
+- [x] Read the Linux aggregate for PR #496 at `12671163`. Of 208 mutations, 50 had no coverage and two survived.
+- [x] Exercise the reducer from an accepted intent, its checkpoint validation, review findings and public handoff at source.
+- [x] Replay changed lines with Stryker and check compatibility with the packaged MCP server.
+Review. All 4,961 tests passed across 250 files, including the bundled MCP cases. Stryker killed all 81 mutations in the targeted orchestration ranges. The rebuilt distribution matched all 1,635 files. The full hosted gate is tracked on PR #496.
+
 # Hosted Define from an accepted intent
 
 - [x] Reproduce the clarification request over the bundled MCP transport. Both stdio cases stopped at `clarification_compose_1` on `aca8e7d9`.

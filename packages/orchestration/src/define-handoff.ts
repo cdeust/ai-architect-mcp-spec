@@ -115,7 +115,8 @@ function readPassedDefine(
 
 /**
  * Read a validated Define checkpoint without granting implementation authority.
- * A planning run's Define is read while the run waits for its acceptance
+ * A hosted Define is published for review before the host accepts it.
+ * An interactive planning run exposes its Define while it waits for acceptance
  * (define-acceptance.ts), and after it only when it is, byte for byte, the
  * Define the operator accepted: any other, or one never accepted, is refused
  * as DEFINE_NOT_ACCEPTED.

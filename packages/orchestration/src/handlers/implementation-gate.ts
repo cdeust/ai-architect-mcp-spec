@@ -109,8 +109,8 @@ function revise(state: PipelineState): ReturnType<StepHandler> {
 }
 
 /**
- * The report of this document is written. A refused review with an
- * unsettled finding asks about it; any other run finishes.
+ * After the report, hosted Define returns findings to its host. Only
+ * interactive runs ask for a decision on an unsettled finding.
  *
  * Only an answer under the id of the open question is read: one that names
  * another question (another run, another document, another finding) changes
@@ -119,8 +119,9 @@ function revise(state: PipelineState): ReturnType<StepHandler> {
  * third ends the run as "Stop" does (answerOptionQuestion).
  */
 function reviseOrFinish(state: PipelineState, postSpecs: PostSpecsState, result: ActionResult | undefined): ReturnType<StepHandler> {
+  if (state.planning_request?.planning_stage) return finish(state, postSpecs);
   const open = openFinding(state);
-  if (!open || state.planning_request?.planning_stage) return finish(state, postSpecs);
+  if (!open) return finish(state, postSpecs);
   const question = findingQuestion(state, open);
   if (result?.kind !== "user_answer" || result.question_id !== question.question_id) return { state, action: question };
   const words = operatorWords(result);
