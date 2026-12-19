@@ -224,6 +224,7 @@ export const ModelPlanProposalSchema = PlanProposalSchema.refine(fitsPlanReply);
  * session, and the session is observed on each receipt (sharesSession).
  */
 export const PlanningRequestSchema = z.strictObject({
+  planning_stage: z.literal("define").optional(),
   accepted_intent_v1: AcceptedIntentV1Schema.optional(),
   policy_skills: PolicySkillsSchema.optional(),
   impact_evidence_v1: ImpactEvidenceInputSchema.optional(),

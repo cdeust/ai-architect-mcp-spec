@@ -71,6 +71,7 @@ export declare function envelope(state: PipelineState, action: unknown, messages
     }[];
     action: unknown;
     state_summary: {
+        planning_stage?: "define" | undefined;
         impact_evidence_v1_sha256?: string | undefined;
         policy_skills?: {
             target_sha256: string;
@@ -130,6 +131,7 @@ export declare function planningSizeError(kind: keyof typeof planningSizeErrors)
 };
 /** The refusals of start_pipeline for a planning run (plan_step) and for its Cortex mode, by code. */
 declare const planRefusals: {
+    readonly plan_stage_incomplete: "Hosted Define requires plan_step, prd_context and an accepted, nonblank intent.";
     readonly plan_policy_requires_step: "Policy skills require a planning run.";
     readonly plan_policy_too_large: "The complete policy input exceeds the model action budget.";
     readonly plan_intent_mismatch: "An accepted intent requires plan_step and the exact feature_description accepted by the host.";

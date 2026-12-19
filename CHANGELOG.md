@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Added
+
+- **Hosted Define.** A planning host can request `planning_stage: "define"` after an intent merge. The job ends after independent review, with diagnostics for unresolved findings. A passing job serves `define_handoff_v1` and a separate `define_review_v1` bound to it. The host retains the acceptance decision. The default interactive run is unchanged.
+
 ### Backlog
 
 - **A pattern provably linear at the source.** A complexity test now counts steps, but the guarded patterns are still backtracking ones that a test watches. V8 runs a pattern in linear time only behind `--enable-experimental-regexp-engine` (the `l` flag), a host flag this library cannot set for its callers, so the step is the one `headingText` (file export) and the test claims took: a pattern that reads model-written text and can backtrack is replaced by a scan by index, with its counted case. First: `PROSE_TOTAL_START` of `sp_arithmetic` (`hard-output-rules/rules/sp-rules.ts`), because it reads every line of a model-written user-stories section with loops of blanks side by side, and it has already been found polynomial twice on that text (reviews of #228 and #271). Then the patterns of `regex-hardening.perf.ts`, one rule at a time, each moved to a counted case.

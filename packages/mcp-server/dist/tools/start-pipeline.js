@@ -26,6 +26,8 @@ function describeRequestSizes() {
     return sentences.join(" ");
 }
 const startPipelineInput = () => ({
+    planning_stage: z.literal("define").optional()
+        .describe("Run Define alone from a complete accepted_intent_v1 with plan_step and prd_context. Ends after independent review without asking questions or drafting a Plan."),
     impact_evidence_v1: ImpactEvidenceInputSchema.optional()
         .describe("Planning-only, supplied Codebase observations and separately expected snapshot; never an authority."),
     policy_skills: PolicySkillsSchema.optional()
@@ -56,7 +58,7 @@ const startPipelineInput = () => ({
         .optional()
         .describe(`The size of the request, declared by the host: the server never reads a size from feature_description. ${describeRequestSizes()} Declare prd_context with it: the exemption holds for a kind the run knows, and a kind read from the words of feature_description can miss an incident. Omit it for a request of ordinary size.`),
 });
-const handleStartPipeline = async ({ feature_description, codebase_path, skip_preflight, prd_context, request_size, semantic_review, plan_step, cortex_enabled, accepted_intent_v1, policy_skills, impact_evidence_v1, }) => {
+const handleStartPipeline = async ({ feature_description, codebase_path, skip_preflight, prd_context, request_size, semantic_review, planning_stage, plan_step, cortex_enabled, accepted_intent_v1, policy_skills, impact_evidence_v1, }) => {
     // Global run semaphore (bounded-I/O Phase 3). Admit a new run only while
     // fewer than MAX_CONCURRENT_RUNS are in flight. At cap we REJECT with a
     // structured, retryable error rather than hang or grow unbounded — the
@@ -86,6 +88,9 @@ const handleStartPipeline = async ({ feature_description, codebase_path, skip_pr
     }
     // A planning run talks to its host alone (runner.ts): no codebase, no Cortex.
     const planningRun = plan_step !== undefined;
+    if (planning_stage && (!accepted_intent_v1 || !prd_context || !feature_description.trim())) {
+        return planRefusal("plan_stage_incomplete");
+    }
     if (impact_evidence_v1 && (!planningRun || !projectImpact(impact_evidence_v1))) {
         return { isError: true, content: [{ type: "text", text: JSON.stringify({
                         error: { code: "plan_impact_not_applicable", message: "Impact evidence requires a planning run with the matching fresh snapshot and scope." },
@@ -120,7 +125,7 @@ const handleStartPipeline = async ({ feature_description, codebase_path, skip_pr
         request_size: request_size ?? REQUEST_SIZE_DEFAULT,
         semantic_review: semantic_review || Boolean(reviewModel),
         semantic_review_model: reviewModel,
-        planning_request: planning && { ...planning, ...(accepted_intent_v1 && { accepted_intent_v1 }),
+        planning_request: planning && { ...planning, ...(planning_stage && { planning_stage }), ...(accepted_intent_v1 && { accepted_intent_v1 }),
             ...(policy_skills && { policy_skills }), ...(impact_evidence_v1 && { impact_evidence_v1 }) },
     });
     const initialWithPolicy = withRetryPolicy(initial);
