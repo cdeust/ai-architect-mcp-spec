@@ -493,6 +493,111 @@ exports[`lists the complete MCP tool descriptors 1`] = `
             "description": "Whether the run calls Cortex (probe, memory recall, remember). A run started with plan_step never calls Cortex and takes only false; any other run takes only true. Omitted, it follows the kind of run.",
             "type": "boolean",
           },
+          "define_grounding_v1": {
+            "additionalProperties": false,
+            "description": "Hosted Define only. Host-supplied Codebase graph counts and exact matches at the selected commit.",
+            "properties": {
+              "commit": {
+                "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
+                "type": "string",
+              },
+              "graph_stats": {
+                "additionalProperties": false,
+                "properties": {
+                  "communities": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer",
+                  },
+                  "edges": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer",
+                  },
+                  "nodes": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer",
+                  },
+                  "processes": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer",
+                  },
+                },
+                "required": [
+                  "nodes",
+                  "edges",
+                  "communities",
+                  "processes",
+                ],
+                "type": "object",
+              },
+              "matched_symbols": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "file_path": {
+                      "maxLength": 384,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "match_mode": {
+                      "enum": [
+                        "verbatim",
+                        "exact_name",
+                      ],
+                      "type": "string",
+                    },
+                    "qualified_name": {
+                      "maxLength": 384,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "qualified_name",
+                    "file_path",
+                    "match_mode",
+                  ],
+                  "type": "object",
+                },
+                "maxItems": 32,
+                "type": "array",
+              },
+              "producer": {
+                "additionalProperties": false,
+                "properties": {
+                  "binary_sha256": {
+                    "pattern": "^[0-9a-f]{64}$",
+                    "type": "string",
+                  },
+                  "version": {
+                    "maxLength": 384,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "version",
+                  "binary_sha256",
+                ],
+                "type": "object",
+              },
+              "tree": {
+                "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
+                "type": "string",
+              },
+            },
+            "required": [
+              "commit",
+              "tree",
+              "producer",
+              "graph_stats",
+              "matched_symbols",
+            ],
+            "type": "object",
+          },
           "feature_description": {
             "description": "What the PRD is about — passed to all prompts",
             "type": "string",
@@ -679,6 +784,11 @@ exports[`lists the complete MCP tool descriptors 1`] = `
           "plan_step": {
             "description": "Draft a plan for the named architect-os Step and have it reviewed independently. The drafting and reviewing routes are the server's PRD_GEN_PLAN_DRAFTER and PRD_GEN_PLAN_REVIEWER (provider/model). Takes no codebase_path.",
             "pattern": "^[a-z][a-z0-9-]{0,31}$",
+            "type": "string",
+          },
+          "planning_stage": {
+            "const": "define",
+            "description": "Run Define alone from a complete accepted_intent_v1 with plan_step and prd_context. Ends after independent review without asking questions or drafting a Plan.",
             "type": "string",
           },
           "policy_skills": {
@@ -909,7 +1019,7 @@ exports[`lists the complete MCP tool descriptors 1`] = `
       "annotations": {
         "readOnlyHint": true,
       },
-      "description": "Read the current pipeline state by run_id. format:'summary' (default) returns the lightweight envelope; format:'full' returns the whole state, bounded to the Claude Code 100,000-char MCP response budget by shedding least-relevant detail first (observable __bounded markers; full grounding re-fetchable via format:'grounding'); format:'grounding' returns the codebase_grounding (+ prd_validation when it fits) blobs format:'full' sheds first; format:'validation' returns prd_validation alone (the blob format:'grounding' sheds when the pair overshoots); format:'action' returns the last action (refreshing a pending verification question) with full spawn_subagents prompts — the recovery path when a start_pipeline/submit_action_result response's __bounded.applied records action.invocations[].prompt: the prompts from that record's next_offset on are omitted stubs, and next_offset is the invocation_offset to read them from. It is paged under the same budget: each page holds whole invocations from invocation_offset (default 0), and __page.next_offset is the offset of the next page, null on the last one; when __page.action_sha256 changes between pages, restart from offset 0. A write_file whose content does not fit is shed the same way (__bounded.applied records action.content): its content is paged by content_offset (default 0); append each page's action.content until __page.next_offset is null, then check the SHA-256 of its UTF-8 bytes against action.content_sha256. format:'plan_review' returns the model replies the Plan review keeps (the parent run's question and proposal a clarification answers, each attempt's proposal and verdict, a refused revision's proposal; oldest first) with its diagnosis, at any point of the run: the re-fetch path for what format:'full' sheds of planning. It is paged by whole replies under the same budget from entry_offset (default 0); __page.next_offset is the offset of the next page, null on the last one; when __page.record_sha256 changes between pages, restart from entry_offset 0. format:'define_handoff_v1' returns validated planning data, with the generated tickets' estimates, prerequisites and criteria (structurally checked, not judged) when the run generated them, from the pending specification question or, once the gate advanced, from the Define it kept while the checkpoint still projects it (until the finished run is dropped). format:'verified_plan_v1' derives and verifies a one-Step plan from that checkpoint. format:'reviewed_plan_v1' returns, for plan_step, the plan a run started with plan_step drafted, its independent clear review and the clear scope and edge-case review of its Define, each role named by provider and model. format:'implementation_review_v1' reads the operator-approved plan and its pinned Git comparison for review.",
+      "description": "Read the current pipeline state by run_id. format:'summary' (default) returns the lightweight envelope; format:'full' returns the whole state, bounded to the Claude Code 100,000-char MCP response budget by shedding least-relevant detail first (observable __bounded markers; full grounding re-fetchable via format:'grounding'); format:'grounding' returns the codebase_grounding (+ prd_validation when it fits) blobs format:'full' sheds first; format:'validation' returns prd_validation alone (the blob format:'grounding' sheds when the pair overshoots); format:'action' returns the last action (refreshing a pending verification question) with full spawn_subagents prompts — the recovery path when a start_pipeline/submit_action_result response's __bounded.applied records action.invocations[].prompt: the prompts from that record's next_offset on are omitted stubs, and next_offset is the invocation_offset to read them from. It is paged under the same budget: each page holds whole invocations from invocation_offset (default 0), and __page.next_offset is the offset of the next page, null on the last one; when __page.action_sha256 changes between pages, restart from offset 0. A write_file whose content does not fit is shed the same way (__bounded.applied records action.content): its content is paged by content_offset (default 0); append each page's action.content until __page.next_offset is null, then check the SHA-256 of its UTF-8 bytes against action.content_sha256. format:'plan_review' returns the model replies the Plan review keeps (the parent run's question and proposal a clarification answers, each attempt's proposal and verdict, a refused revision's proposal; oldest first) with its diagnosis, at any point of the run: the re-fetch path for what format:'full' sheds of planning. It is paged by whole replies under the same budget from entry_offset (default 0); __page.next_offset is the offset of the next page, null on the last one; when __page.record_sha256 changes between pages, restart from entry_offset 0. format:'define_handoff_v1' returns validated planning data, with the generated tickets' estimates, prerequisites and criteria (structurally checked, not judged) when the run generated them, from the pending specification question, from the pending define_acceptance question, at the end of a passed hosted Define (which serves no Plan), or, once the gate advanced, from the Define it kept while the checkpoint still projects it (until the finished run is dropped); a run started with plan_step serves it after that question only when it is the Define the operator accepted (define_not_accepted otherwise), and serves no plan format while the question is pending. format:'define_review_v1' returns the hosted Define review bound to the handoff and plan_step. format:'verified_plan_v1' derives and verifies a one-Step plan from that checkpoint. format:'reviewed_plan_v1' returns, for plan_step, the plan a run started with plan_step drafted, its independent clear review and the clear scope and edge-case review of its Define, each role named by provider and model. format:'implementation_review_v1' reads the operator-approved plan and its pinned Git comparison for review.",
       "execution": {
         "taskSupport": "forbidden",
       },
@@ -940,6 +1050,7 @@ exports[`lists the complete MCP tool descriptors 1`] = `
               "action",
               "plan_review",
               "define_handoff_v1",
+              "define_review_v1",
               "verified_plan_v1",
               "reviewed_plan_v1",
               "implementation_review_v1",

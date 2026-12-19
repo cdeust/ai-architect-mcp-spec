@@ -10,7 +10,8 @@
  *
  * A `needs_attention` verdict sends the plan back to the drafter, with that
  * proposal and verdict as `prior_review`, at most MAX_PLAN_REVISIONS times;
- * the reviewer of the redraft sees the same `prior_review`. Each revision has
+ * the reviewer of the redraft sees that verdict as `prior_review`, not the
+ * proposal it was on. Each revision has
  * its own draft and review invocation ids, so its receipts are single-use
  * like the first. The attempts sent back are kept in order (`revisions`). A
  * `blocked` verdict, or the last revision's `needs_attention`, settles the
@@ -135,6 +136,11 @@ export function renderPlanClarification(state: PipelineState): string {
  * The model action the review asks next after the attempts `sentBack`: the
  * review of `proposal` when there is one, the draft otherwise, after the
  * drafts of this revision refused as `refusals`, which the drafter reads.
+ * The drafter of a revision reads the whole attempt sent back, since it
+ * revises that proposal; the reviewer reads only its verdict, the one part
+ * its instruction judges by, so the review of a revision does not carry a
+ * second proposal beside the one under review. The ids stay bound to the
+ * whole attempt (revisionKey), so the receipts are bound as before.
  */
 function nextPlanAction(state: PipelineState, define: DefineHandoffV1, request: PlanningRequest, input_sha256: string,
   sentBack: readonly PlanAttempt[], proposal: PlanProposal | undefined, refusals: readonly string[]): { action: ReviewBatch; plan?: BoundPlan } {
@@ -145,7 +151,8 @@ function nextPlanAction(state: PipelineState, define: DefineHandoffV1, request: 
     ...(state.scope_decision && { scope_decision: state.scope_decision }), clarification: clarificationForPlan(state),
     policy_skills: request.policy_skills };
   return plan
-    ? { plan, action: planAction(REVIEW, reviewId(input_sha256, plan.plan_sha256, sentBack), request.reviewer, { ...context, plan, prior_review }) }
+    ? { plan, action: planAction(REVIEW, reviewId(input_sha256, plan.plan_sha256, sentBack), request.reviewer,
+      { ...context, plan, prior_review: prior_review && { verdict: prior_review.verdict } }) }
     : { action: planAction(DRAFT, draftId(input_sha256, sentBack, refusals), request.drafter,
       { ...context, step: request.step, prior_review, ...(refusals.length > 0 && { refused_drafts: refusals }) }) };
 }
@@ -471,14 +478,18 @@ export type ReviewedPlanReply =
 export function readReviewedPlanReply(state: PipelineState, define: DefineHandoffV1, step: string | undefined): ReviewedPlanReply {
   const plan = readReviewedPlan(state, define, step);
   if ("error" in plan) return plan;
-  const scope = clearScopeReview(state);
-  if (!scope) return REVIEW_REQUIRED;
   const { drafter, reviewer, ...bound } = plan.reviewed_plan;
+  const define_review = publicDefineReview(state, bound.define_sha256);
+  if (!define_review) return REVIEW_REQUIRED;
+  return { reviewed_plan: { ...bound, drafter: routeOf(drafter), reviewer: routeOf(reviewer) }, define_review };
+}
+
+/** The same independent review for a hosted Define and the Plan that refers to it. */
+export function publicDefineReview(state: PipelineState, define_sha256: string) {
+  const scope = clearScopeReview(state);
+  if (!scope) return undefined;
   return {
-    reviewed_plan: { ...bound, drafter: routeOf(drafter), reviewer: routeOf(reviewer) },
-    define_review: {
-      version: 1, define_sha256: bound.define_sha256, input_sha256: scope.digest,
-      drafter: routeOf(state.planning_request!.drafter), reviewer: routeOf(scope.reviewer), axes: scope.axes,
-    },
+    version: 1 as const, define_sha256, input_sha256: scope.digest,
+    drafter: routeOf(state.planning_request!.drafter), reviewer: routeOf(scope.reviewer), axes: scope.axes,
   };
 }

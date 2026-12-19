@@ -13,7 +13,9 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { NextActionSchema, PipelineStateSchema, readDefineHandoff, type PipelineState } from "@prd-gen/orchestration";
+import {
+  awaitsDefineAcceptance, DEFINE_ACCEPTANCE_QUESTION, NextActionSchema, PipelineStateSchema, readDefineHandoff, type PipelineState,
+} from "@prd-gen/orchestration";
 import { runs } from "../pipeline-runs.js";
 import * as bounds from "../bound-full-state.js";
 import { registerPipelineTools } from "../pipeline-tools.js";
@@ -65,6 +67,7 @@ function configure(env: Record<string, string | undefined>) {
 }
 
 const REFUSALS = {
+  plan_stage_incomplete: "Hosted Define requires plan_step, prd_context and an accepted, nonblank intent.",
   plan_policy_requires_step: "Policy skills require a planning run.",
   plan_policy_too_large: "The complete policy input exceeds the model action budget.",
   plan_intent_mismatch: "An accepted intent requires plan_step and the exact feature_description accepted by the host.",
@@ -98,6 +101,16 @@ const accepted = (feature: string) => ({
 });
 
 describe("accepted_intent_v1: the host's decision, not a model or file receipt", () => {
+  it("requires a complete accepted intent and declared context for hosted Define", async () => {
+    configure({});
+    const start = { ...PLANNING_START, planning_stage: "define", accepted_intent_v1: accepted(PLANNING_START.feature_description) };
+    await refused({ ...start, prd_context: undefined }, "plan_stage_incomplete");
+    await refused({ ...start, accepted_intent_v1: undefined }, "plan_stage_incomplete");
+    await refused({ ...start, feature_description: "  ", accepted_intent_v1: accepted("  ") }, "plan_stage_incomplete");
+    await refused({ ...start, plan_step: undefined }, "plan_intent_mismatch");
+    expect((await call("start_pipeline", { ...start, planning_stage: "other" })).isError).toBe(true);
+  });
+
   it("refuses an outdated feature digest or a non-planning request", async () => {
     configure({});
     const accepted_intent_v1 = accepted(PLANNING_START.feature_description);
@@ -130,6 +143,63 @@ async function finish(envelope: { run_id: string; action: unknown }, respond: Re
   throw new Error("The planning run never ended");
 }
 
+describe("hosted Define from Codebase observations", () => {
+  const symbol = { qualified_name: "src/reader.ts::read<T>", file_path: "src/reader.ts", match_mode: "exact_name" };
+  const grounding = {
+    commit: "a".repeat(40), tree: "b".repeat(40),
+    producer: { version: "0.15.0", binary_sha256: hash("Codebase") },
+    graph_stats: { nodes: 3, edges: 2, communities: 1, processes: 0 },
+    matched_symbols: [symbol],
+  };
+  const start = { ...PLANNING_START, planning_stage: "define", define_grounding_v1: grounding,
+    accepted_intent_v1: accepted(PLANNING_START.feature_description) };
+
+  it("binds the exact projection in the draft and scope review, without changing intent or disclosing the graph", async () => {
+    configure({});
+    const result = await call("start_pipeline", start);
+    expect(result.isError, result.content[0]?.text).toBeFalsy();
+    const first = body(result) as { run_id: string; action: unknown };
+    const digest = hash(JSON.stringify(grounding));
+    expect(first).toHaveProperty("state_summary.define_grounding_sha256", digest);
+    const host = makePlanningHost();
+    const reads = new Set<string>();
+    const end = await finish(first, action => {
+      if (action.kind === "spawn_subagents" && /^(section_generate_|self_check_scope_coverage_)/.test(action.batch_id)) {
+        reads.add(action.batch_id.startsWith("section_") ? "draft" : "review");
+        for (const { prompt } of action.invocations) {
+          expect(prompt).toContain(JSON.stringify(grounding).replaceAll("<", "\\u003c"));
+          expect(prompt).not.toContain("read<T>");
+          expect(prompt).toContain("Codebase observations are advisory");
+        }
+      }
+      return host(action);
+    });
+    expect(end.action).toMatchObject({ kind: "done", outcome: { status: "passed" } });
+    expect([...reads]).toEqual(["draft", "review"]);
+    const review = await call("get_pipeline_state", { run_id: first.run_id, format: "define_review_v1", plan_step: PLAN_STEP });
+    expect(body(review)).toMatchObject({ define_grounding_sha256: digest, accepted_intent_v1: start.accepted_intent_v1 });
+    expect(review.content[0]!.text).not.toContain("reader.ts");
+    const found = runs.find(first.run_id);
+    if (found.kind !== "found" || found.run.action?.kind !== "done") throw new Error("Missing hosted run");
+    const request = { ...found.run.state.planning_request, define_grounding_v1: { ...grounding, tree: "c".repeat(40) } };
+    runs.keep(PipelineStateSchema.parse({ ...found.run.state, planning_request: request }), found.run.action);
+    const changed = await call("get_pipeline_state", { run_id: first.run_id, format: "define_review_v1", plan_step: PLAN_STEP });
+    expect(changed.isError).toBe(true);
+  });
+
+  it("refuses grounding outside hosted Define and rejects unfiltered or incompatible observations", async () => {
+    configure({});
+    await refused({ ...start, planning_stage: undefined }, "plan_stage_incomplete");
+    for (const bad of [
+      { ...start, define_grounding_v1: { ...grounding, tree: "b".repeat(64) } },
+      { ...start, define_grounding_v1: { ...grounding, candidate_symbols: [] } },
+      { ...start, define_grounding_v1: { ...grounding, matched_symbols: [{ ...symbol, match_mode: "lexical" }] } },
+      { ...start, define_grounding_v1: { ...grounding, matched_symbols: [{ ...symbol, file_path: "../outside" }] } },
+      { ...start, define_grounding_v1: { ...grounding, matched_symbols: [symbol, symbol] } },
+    ]) expect((await call("start_pipeline", bad)).isError).toBe(true);
+  });
+});
+
 describe("planning policy on the MCP surface", () => {
   const skill = { name: "dates-iso", text: "Display all dates as ISO 8601.\r\n" };
   const policy_skills = { target_sha256: hash("target"), commit: "d".repeat(40), skills: [skill] };
@@ -152,9 +222,10 @@ describe("planning policy on the MCP surface", () => {
     expect(action).toMatchObject({ kind: "done", outcome: { status: "needs_attention" } });
   });
 
-  it("serves only the bound Plan projection on a run with repository policies", async () => {
+  it.each([undefined, "define"])("binds policy digests on planning stage %s", async planning_stage => {
     configure({});
-    const start = await call("start_pipeline", { ...PLANNING_START, policy_skills });
+    const accepted_intent_v1 = accepted(PLANNING_START.feature_description);
+    const start = await call("start_pipeline", { ...PLANNING_START, policy_skills, planning_stage, accepted_intent_v1 });
     const answer = makePlanningHost();
     const { run_id, action } = await finish(body(start) as { run_id: string; action: unknown }, request => {
       const result = answer(request);
@@ -168,6 +239,17 @@ describe("planning policy on the MCP surface", () => {
     expect(action).toMatchObject({ kind: "done", outcome: { status: "passed" } });
     const get = (format: string) => call("get_pipeline_state", { run_id, format, plan_step: PLAN_STEP });
     expect(body(await get("define_handoff_v1"))).toHaveProperty("handoff.run_id", run_id);
+    const evidence = await get("define_review_v1");
+    if (planning_stage) {
+      expect(body(evidence)).toMatchObject({
+        run_id, accepted_intent_v1, step: PLAN_STEP,
+        policy_skills: { ...policy_skills, skills: [{ name: skill.name, sha256: hash(skill.text) }] },
+      });
+      expect(evidence.content[0]!.text).not.toContain("Display all dates");
+      expect(body(await get("reviewed_plan_v1"))).toHaveProperty("error.code", "define_not_accepted");
+      return;
+    }
+    expect(body(evidence)).toHaveProperty("error.code", "define_review_unavailable");
     expect(body(await get("reviewed_plan_v1"))).toHaveProperty("reviewed_plan.policy_skills.commit", policy_skills.commit);
     for (const format of ["verified_plan_v1", "implementation_review_v1"]) {
       const refused = await get(format);
@@ -345,11 +427,53 @@ describe("a planning run driven over MCP", () => {
   async function drive(named?: Parameters<typeof makePlanningHost>[0], start: Record<string, unknown> = PLANNING_START) {
     configure({});
     const respond = makePlanningHost(named);
-    const envelope = body(await call("start_pipeline", start)) as { run_id: string; action: unknown };
+    const started = await call("start_pipeline", start);
+    expect(started.isError, started.content[0]?.text).toBeFalsy();
+    const envelope = body(started) as { run_id: string; action: unknown };
+    if (start.planning_stage) expect(envelope).toHaveProperty("state_summary.planning_stage", "define");
+    else expect(envelope).not.toHaveProperty("state_summary.planning_stage");
     if (start.accepted_intent_v1) expect(envelope).toHaveProperty("state_summary.accepted_intent_v1", start.accepted_intent_v1);
     else expect(envelope).not.toHaveProperty("state_summary.accepted_intent_v1");
     return finish(envelope, respond);
   }
+
+  it("refuses a hosted checkpoint with missing inputs, decisions or a Plan", async () => {
+    const accepted_intent_v1 = accepted(PLANNING_START.feature_description);
+    const { run_id } = await drive(undefined, { ...PLANNING_START, planning_stage: "define", accepted_intent_v1 });
+    const found = runs.find(run_id);
+    if (found.kind !== "found") throw new Error("Missing hosted run");
+    const parsed = PipelineStateSchema.parse(found.run.state);
+    const invalid = [
+      { planning_request: { ...parsed.planning_request, accepted_intent_v1: undefined } },
+      { feature_description: "  ", planning_request: { ...parsed.planning_request, accepted_intent_v1: accepted("  ") } },
+      { prd_context: null }, { semantic_review_requested: undefined },
+      { clarifications: [{ round: 1, question: "Context?", answer: "Changed", asked_at: "now" }] },
+      { accepted_define: { define_sha256: hash("proposal") } }, { planning: { input_sha256: hash("draft") } },
+    ];
+    for (const change of invalid) {
+      expect(PipelineStateSchema.safeParse({ ...parsed, ...change }).error?.issues.map(issue => issue.message))
+        .toEqual(["Hosted Define requires a complete accepted intent, context and review, without operator answers or a Plan."]);
+    }
+  });
+
+  it("requires the review reply bound to the ledger for the hosted companion", async () => {
+    const accepted_intent_v1 = accepted(PLANNING_START.feature_description);
+    const { run_id } = await drive(undefined, { ...PLANNING_START, accepted_intent_v1, planning_stage: "define" });
+    const found = runs.find(run_id);
+    if (found.kind !== "found") throw new Error("Missing hosted run");
+    const { state, action } = found.run;
+    if (action?.kind !== "done") throw new Error("Missing completion");
+    const model_receipts = state.model_receipts!.map(receipt =>
+      receipt.invocation_id.startsWith("self_check_scope_") ? { ...receipt, reply_sha256: undefined } : receipt);
+    for (const change of [{ model_receipts }, { passed_define: undefined }]) {
+      runs.keep({ ...state, ...change }, action);
+      const review = await call("get_pipeline_state", { run_id, format: "define_review_v1", plan_step: PLAN_STEP });
+      expect(review.isError).toBe(true);
+      expect(body(review)).toEqual({ error: {
+        code: "define_review_unavailable", message: "A clear hosted Define review for this Step is required.",
+      } });
+    }
+  });
 
   it("keeps the original source revision through the full independent Plan replay", async () => {
     const accepted_intent_v1 = accepted(PLANNING_START.feature_description);
@@ -357,6 +481,7 @@ describe("a planning run driven over MCP", () => {
     expect(action).toMatchObject({ kind: "done", outcome: { status: "passed" } });
     const full = await call("get_pipeline_state", { run_id, format: "full" });
     const state = PipelineStateSchema.parse(body(full).state);
+    expect(state.verification_policy).toBeNull();
     expect(state.passed_define?.accepted_intent_v1).toEqual(accepted_intent_v1);
     expect(state.planning_request?.accepted_intent_v1).toEqual(accepted_intent_v1);
     expect(state.feature_description).toBe(PLANNING_START.feature_description);
@@ -402,6 +527,35 @@ describe("a planning run driven over MCP", () => {
     const legacyRun = await driveRecordingWrites(PLANNING_START);
     expect(legacyRun.action).toMatchObject({ kind: "done", outcome: { status: "passed" } });
     expect([...legacyRun.written.keys()].some(path => path.endsWith("intent.md"))).toBe(false);
+  });
+
+  it("serves the Define and no plan format while the operator's acceptance waits, then the same Define at done", async () => {
+    configure({});
+    const respond = makePlanningHost();
+    let envelope = body(await call("start_pipeline", PLANNING_START)) as { run_id: string; action: unknown };
+    const { run_id } = envelope;
+    for (let turn = 0; turn < 300 && !awaitsDefineAcceptance(NextActionSchema.parse(envelope.action)); turn++) {
+      const action = NextActionSchema.parse(envelope.action);
+      if (action.kind === "done" || action.kind === "failed") throw new Error(`The run ended before the pause: ${action.kind}`);
+      envelope = body(await call("submit_action_result", { run_id, result: respond(action) })) as typeof envelope;
+    }
+    expect(envelope.action).toEqual(DEFINE_ACCEPTANCE_QUESTION);
+    const define = await call("get_pipeline_state", { run_id, format: "define_handoff_v1" });
+    expect(define.isError).toBe(false);
+    expect(body(define)).toHaveProperty("handoff.run_id", run_id);
+    for (const format of ["reviewed_plan_v1", "verified_plan_v1", "implementation_review_v1"]) {
+      const refused = await call("get_pipeline_state", { run_id, format, plan_step: PLAN_STEP });
+      expect(refused.isError, format).toBe(true);
+      expect(body(refused), format).toEqual({ error: {
+        code: "define_not_accepted", message: "The operator has not accepted this Define: no Plan is drafted or served from it.",
+      } });
+    }
+    const accepted = await call("submit_action_result", { run_id,
+      result: { kind: "user_answer", question_id: "define_acceptance", selected: ["accept"], freeform: "" } });
+    expect(body(accepted)).toHaveProperty("action.purpose", "draft");
+    const { action } = await finish(body(accepted) as typeof envelope, respond);
+    expect(action).toMatchObject({ kind: "done", outcome: { status: "passed", reasons: [] } });
+    expect((await call("get_pipeline_state", { run_id, format: "define_handoff_v1" })).content[0]!.text).toBe(define.content[0]!.text);
   });
 
   it("keeps each receipt and the action it answers, and serves the reviewed plan", async () => {

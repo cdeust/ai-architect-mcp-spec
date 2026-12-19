@@ -28,6 +28,7 @@ import { renderDefineDecisions } from "../define-decisions.js";
 import { draftRevision } from "../define-revision.js";
 import type { StepHandler } from "../runner.js";
 import { policyDraft } from "../policy-skills.js";
+import { groundingDraft } from "../impact-evidence.js";
 import { renderPlanClarification } from "../reviewed-plan.js";
 import { sectionReviewShare } from "../semantic-review.js";
 import { MODEL_ACTION_MAX_CHARS } from "../types/state/bounded-io.js";
@@ -223,7 +224,8 @@ function draftAction(
         invocation_id: correlationFor(GENERATE_PREFIX, section.section_type),
         subagent_type: "zetetic-team-subagents:engineer",
         description: `Draft section: ${display}`,
-        prompt: prompt + renderPlanClarification(state) + policyDraft(state.planning_request?.policy_skills),
+        prompt: prompt + renderPlanClarification(state) + policyDraft(state.planning_request?.policy_skills) +
+          groundingDraft(state.planning_request?.define_grounding_v1),
         isolation: "none",
       },
     ],

@@ -35,6 +35,24 @@ describe("buildBatchedJudgePrompt (issue #119)", () => {
     expect(built.description).toBe("Judge 3 claims (genius:fermi)");
   });
 
+  it("renders complete claim blocks with and without a source section", () => {
+    const present = request("FR-001");
+    const absent = request("FR-002");
+    delete absent.claim.source_section;
+
+    const built = buildBatchedJudgePrompt([present, absent]);
+    for (const [id, source] of [["FR-001", "requirements"], ["FR-002", "(unspecified)"]] as const) {
+      expect(built.prompt).toContain([
+        "<claim>",
+        `id: ${id}`,
+        "type: fr_traceability",
+        `source_section: ${source}`,
+        `text: "claim ${id}"`,
+        "</claim>",
+      ].join("\n"));
+    }
+  });
+
   it("is smaller than one prompt per claim by the PRD copies it no longer repeats", () => {
     const requests = [request("FR-001"), request("FR-002"), request("FR-003")];
     const batched = buildBatchedJudgePrompt(requests).prompt.length;

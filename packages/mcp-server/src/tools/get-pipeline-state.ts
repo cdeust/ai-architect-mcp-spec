@@ -5,11 +5,14 @@ import {
   projectImpact,
   defineEnvelopeText,
   readDefineHandoff,
+  readHostedDefineReview,
   buildVerifiedPlan,
   readReviewedPlanReply,
   ReviewIdSchema,
   isLegacyExecutionCheckpoint,
   refreshImplementationGateQuestion,
+  awaitsDefineAcceptance,
+  DEFINE_NOT_ACCEPTED,
 } from "@prd-gen/orchestration";
 import { prepareImplementationReview } from "../implementation-review.js";
 import { boundFullStateResponse, boundGroundingResponse } from "../bound-full-state.js";
@@ -20,7 +23,7 @@ import { runs, runNotFound, planningSizeError, architectOsRequired, envelope } f
 const getPipelineStateInput = () => ({
   run_id: z.string(),
   format: z
-    .enum(["full", "summary", "grounding", "validation", "action", "plan_review", "define_handoff_v1", "verified_plan_v1", "reviewed_plan_v1", "implementation_review_v1", "plan_impact_context_v1"])
+    .enum(["full", "summary", "grounding", "validation", "action", "plan_review", "define_handoff_v1", "define_review_v1", "verified_plan_v1", "reviewed_plan_v1", "implementation_review_v1", "plan_impact_context_v1"])
     .default("summary"),
   invocation_offset: z.number().int().min(0).default(0),
   content_offset: z.number().int().min(0).default(0).describe("For format:'action' on a write_file: the index, in UTF-16 code units, of the first code unit of the content to return; never between the two halves of a surrogate pair."),
@@ -43,13 +46,19 @@ const handleGetPipelineState: ToolCallback<ReturnType<typeof getPipelineStateInp
       };
       return { content: [{ type: "text", text: JSON.stringify(payload) }], isError: !impact };
     }
-    if (format === "define_handoff_v1" || format === "verified_plan_v1" || format === "reviewed_plan_v1" ||
+    if (format === "define_handoff_v1" || format === "define_review_v1" || format === "verified_plan_v1" || format === "reviewed_plan_v1" ||
         format === "implementation_review_v1") {
       const define = readDefineHandoff(state, found.run.action);
-      const sourceText = "error" in define ? JSON.stringify(define) : defineEnvelopeText(define.handoff);
+      const source = format === "define_review_v1" && "handoff" in define
+        ? readHostedDefineReview(state, plan_step) : define;
+      const sourceText = "handoff" in source ? defineEnvelopeText(source.handoff) : JSON.stringify(source);
       if (sourceText.length > MAX_RESPONSE_CHARS) return planningSizeError("define");
-      if (format === "define_handoff_v1" || "error" in define) {
-        return { content: [{ type: "text" as const, text: sourceText }], isError: "error" in define };
+      if (format === "define_handoff_v1" || !("handoff" in source)) {
+        return { content: [{ type: "text" as const, text: sourceText }], isError: "error" in source };
+      }
+      // While the operator has not accepted the Define, no Plan is derived, drafted or served from it.
+      if (awaitsDefineAcceptance(found.run.action) || state.planning_request?.planning_stage) {
+        return { content: [{ type: "text" as const, text: JSON.stringify({ error: DEFINE_NOT_ACCEPTED }) }], isError: true };
       }
 
       // The deterministic v1 projections cannot bind the repository policy.
@@ -64,8 +73,8 @@ const handleGetPipelineState: ToolCallback<ReturnType<typeof getPipelineStateInp
 
       // A reviewed plan is read from the run, a verified plan derived from its Define; one budget bounds either reply.
       const plan = format === "reviewed_plan_v1"
-        ? readReviewedPlanReply(state, define.handoff, plan_step)
-        : buildVerifiedPlan(define.handoff, define.intent, plan_step);
+        ? readReviewedPlanReply(state, source.handoff, plan_step)
+        : buildVerifiedPlan(source.handoff, source.intent, plan_step);
       const text = JSON.stringify(plan);
       if (text.length > MAX_RESPONSE_CHARS) return planningSizeError("plan");
       const verified = "verified_plan" in plan ? plan.verified_plan : undefined;
@@ -79,7 +88,7 @@ const handleGetPipelineState: ToolCallback<ReturnType<typeof getPipelineStateInp
           repositoryId: process.env.PRD_GEN_REVIEW_REPOSITORY_ID,
           git: process.env.PRD_GEN_REVIEW_GIT,
         },
-        review_id, verified, define.handoff,
+        review_id, verified, source.handoff,
       );
       const reviewText = JSON.stringify(review);
       if (reviewText.length > MAX_RESPONSE_CHARS) return planningSizeError("review");
@@ -103,7 +112,8 @@ const handleGetPipelineState: ToolCallback<ReturnType<typeof getPipelineStateInp
       const full = boundFullStateResponse(state);
       // The private policy must stay intact. If even the diagnostic floor cannot
       // travel, keep the checkpoint and its narrow, paged selectors available.
-      if ((state.planning_request?.policy_skills || state.planning_request?.impact_evidence_v1) && full.__bounded.final_chars > MAX_RESPONSE_CHARS)
+      const request = state.planning_request;
+      if ((request?.policy_skills || request?.impact_evidence_v1 || request?.define_grounding_v1) && full.__bounded.final_chars > MAX_RESPONSE_CHARS)
         return planningSizeError("policy_state");
       payload = full;
     } else if (format === "grounding") {
@@ -184,8 +194,11 @@ export function registerGetPipelineState(server: McpServer): RegisteredTool {
     "its diagnosis, at any point of the run: the re-fetch path for what format:'full' sheds of planning. It is paged by whole " +
     "replies under the same budget from entry_offset (default 0); __page.next_offset is the offset of the next page, null on " +
     "the last one; when __page.record_sha256 changes between pages, restart from entry_offset 0. format:'define_handoff_v1' returns validated planning data, with the generated tickets' estimates, prerequisites and criteria " +
-    "(structurally checked, not judged) when the run generated them, from the pending specification question or, once the gate advanced, " +
-    "from the Define it kept while the checkpoint still projects it (until the finished run is dropped). " +
+    "(structurally checked, not judged) when the run generated them, from the pending specification question, from the pending " +
+    "define_acceptance question, at the end of a passed hosted Define (which serves no Plan), or, once the gate advanced, " +
+    "from the Define it kept while the checkpoint still projects it (until the finished run is dropped); a run started with plan_step " +
+    "serves it after that question only when it is the Define the operator accepted (define_not_accepted otherwise), and serves no plan " +
+    "format while the question is pending. format:'define_review_v1' returns the hosted Define review bound to the handoff and plan_step. " +
     "format:'verified_plan_v1' derives and verifies a one-Step plan from that checkpoint. " +
     "format:'reviewed_plan_v1' returns, for plan_step, the plan a run started with plan_step drafted, its independent clear review " +
     "and the clear scope and edge-case review of its Define, each role named by provider and model. " +

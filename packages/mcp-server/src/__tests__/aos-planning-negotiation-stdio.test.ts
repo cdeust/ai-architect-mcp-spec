@@ -306,7 +306,7 @@ describe("architect-os drives a Define its review refuses through one revision",
   type Verdict = { claim_id: string; verdict: string; rationale: string };
 
   /** The planning host, with the one refusal and the one correction of this test. */
-  function revisingHost() {
+  function revisingHost(refusal = "FAIL") {
     const host = makePlanningHost();
     return (action: NextAction) => {
       if (action.kind === "spawn_subagents" && action.batch_id === "section_generate_acceptance_criteria" &&
@@ -329,11 +329,94 @@ describe("architect-os drives a Define its review refuses through one revision",
           ...response,
           raw_text: JSON.stringify((JSON.parse(response.raw_text!) as Verdict[]).map((verdict) =>
             verdict.claim_id === "AC-002" && action.invocations[index]!.prompt.includes(REFUSED_LINE)
-              ? { ...verdict, verdict: "FAIL", rationale: REASON } : verdict)),
+              ? { ...verdict, verdict: refusal, rationale: REASON } : verdict)),
         })),
       };
     };
   }
+
+  const hosted = {
+    ...START, planning_stage: "define",
+    define_grounding_v1: {
+      commit: "a".repeat(40), tree: "b".repeat(40),
+      producer: { version: "0.15.0", binary_sha256: "c".repeat(64) },
+      graph_stats: { nodes: 2, edges: 1, communities: 1, processes: 0 },
+      matched_symbols: [{ qualified_name: "billing.ts::total", file_path: "billing.ts", match_mode: "verbatim" }],
+    },
+    accepted_intent_v1: { source_sha256: digest(START.feature_description), feature_sha256: digest(START.feature_description) },
+  };
+
+  async function hostedDefine(respond: ReturnType<typeof makePlanningHost>) {
+    const producer = await connect();
+    const start = JSON.parse(await producer.call("start_pipeline", hosted));
+    expect(start.state_summary.planning_stage).toBe("define");
+    expect(start.state_summary.define_grounding_sha256).toBe(digest(JSON.stringify(hosted.define_grounding_v1)));
+    const { run_id } = start as { run_id: string };
+    const seen = new Set<string>();
+    const batches: string[] = [];
+    const messages: string[] = [];
+    let report = "";
+    for (;;) {
+      const action = await pendingAction(producer, run_id);
+      if (action.kind === "failed") throw new Error(action.reason);
+      if (action.kind === "done") {
+        expect(batches).toContainEqual(expect.stringMatching(/^self_check_verify/));
+        expect(batches).toContainEqual(expect.stringMatching(/^self_check_scope_coverage_/));
+        expect(report).toBeTruthy();
+        expect(messages).toContain("Hosted Define uses the accepted intent without clarification.");
+        return { producer, run_id, report, outcome: action.outcome };
+      }
+      if (action.kind === "ask_user") throw new Error(action.question_id);
+      const key = actionDigest(action);
+      expect(seen.has(key), "Repeated action").toBe(false);
+      seen.add(key);
+      if (action.kind === "spawn_subagents") {
+        expect(action.batch_id).not.toMatch(/^(clarification_compose_|spec_plan_)/);
+        batches.push(action.batch_id);
+      } else if (action.path.endsWith("10-verification-report.md")) report = action.content;
+      const ack = JSON.parse(await producer.call("submit_action_result", { run_id, result: respond(action as NextAction) }));
+      messages.push(...ack.messages.map(({ text }: { text: string }) => text));
+    }
+  }
+
+  it("hosted Define ends with a reviewed handoff and never grants Plan authority", async () => {
+    const { producer, run_id, outcome } = await hostedDefine(makePlanningHost());
+    expect(outcome).toEqual({ status: "passed", reasons: [] });
+    const read = (format: string) => producer.call("get_pipeline_state", { run_id, format, plan_step: PLAN_STEP });
+    const define = await read("define_handoff_v1");
+    expect(JSON.parse(define)).toHaveProperty("handoff.run_id", run_id);
+    const review = JSON.parse(await read("define_review_v1"));
+    const clear = { status: "clear", citations: [] };
+    expect(review).toEqual({
+      run_id, step: PLAN_STEP, accepted_intent_v1: hosted.accepted_intent_v1,
+      define_grounding_sha256: digest(JSON.stringify(hosted.define_grounding_v1)),
+      define_review: {
+        version: 1, define_sha256: digest(define + "\n"), input_sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
+        drafter, reviewer, axes: { scope_creep: clear, missing_edge_case: clear },
+      },
+    });
+    await expect(producer.call("get_pipeline_state", { run_id, format: "define_review_v1", plan_step: "other" }))
+      .rejects.toThrow('"code":"define_review_unavailable"');
+    for (const format of ["verified_plan_v1", "reviewed_plan_v1", "implementation_review_v1"]) {
+      await expect(read(format)).rejects.toThrow('"code":"define_not_accepted"');
+    }
+    const { state } = JSON.parse(await read("full"));
+    expect(state.clarifications).toEqual([]);
+    expect(state.verification_policy).toMatchObject({ block_on: ["FAIL", "INCONCLUSIVE"], min_subjective_sampled_ratio: 1 });
+    expect(state.accepted_define).toBeUndefined();
+    expect(state.planning).toBeUndefined();
+  });
+
+  it.each(["FAIL", "INCONCLUSIVE"])("hosted Define reports %s and withholds the handoff", async refusal => {
+    const { producer, run_id, report, outcome } = await hostedDefine(revisingHost(refusal));
+    expect(outcome.status).toBe("needs_attention");
+    expect(outcome.reasons.join("\n")).toContain("AC-002");
+    expect(report).toContain(REASON);
+    for (const format of ["define_handoff_v1", "define_review_v1"]) {
+      await expect(producer.call("get_pipeline_state", { run_id, format, plan_step: PLAN_STEP }))
+        .rejects.toThrow('"code":"define_not_ready"');
+    }
+  });
 
   it("asks about the finding, takes the operator's answer, and serves the Define and the plan of the revision", async () => {
     const producer = await connect();
@@ -430,5 +513,101 @@ describe("architect-os drives a Define its review refuses through one revision",
     const binding = { version: plan.version, run_id, define_sha256: digest(define), proposal_sha256: digest(jsonFile(plan.proposal)) };
     expect(plan).toMatchObject({ proposal: { step: PLAN_STEP }, ...binding, plan_sha256: digest(jsonFile(binding)) });
     expect(scope.define_sha256).toBe(digest(define));
+  });
+});
+
+/**
+ * The operator accepts the Define before its Plan is drafted, as architect-os
+ * drives the pause: it reads the pending question and its page digest
+ * (`__page.action_sha256`, to which its answer file is bound, drive-spec.ts),
+ * reads the Define with `define_handoff_v1`, then answers `accept` or `stop`.
+ */
+describe("architect-os accepts the Define before the Plan is drafted", () => {
+  const QUESTION = {
+    kind: "ask_user", question_id: "define_acceptance", header: "Accept the specification?",
+    description: "The independent review passed this specification; read it with get_pipeline_state format define_handoff_v1, " +
+      "then accept it to draft the Plan from it unchanged, or stop to end the run.",
+    options: [
+      { label: "accept", description: "Draft the Plan from this specification" },
+      { label: "stop", description: "End this run; the specification is not accepted" },
+    ],
+    multi_select: false,
+  };
+  const answer = (selected: string[], question_id = "define_acceptance") => ({ kind: "user_answer", question_id, selected, freeform: "" });
+
+  /** A planning run driven by the planning host up to the pause. */
+  async function toPause() {
+    const producer = await connect();
+    await negotiateStartup(producer.client);
+    const { run_id } = JSON.parse(await producer.call("start_pipeline", START)) as { run_id: string };
+    const respond = makePlanningHost();
+    const submit = async (result: unknown) =>
+      JSON.parse(await producer.call("submit_action_result", { run_id, result })) as { run_id: string; messages?: Array<{ text: string }> };
+    const seen: string[] = [];
+    for (let turn = 0; turn < 300; turn++) {
+      const action = await pendingAction(producer, run_id);
+      if (action.kind === "ask_user" && action.question_id === "define_acceptance") return { producer, run_id, respond, submit, seen };
+      if (action.kind === "done" || action.kind === "failed") throw new Error(`The run ended before the pause: ${JSON.stringify(action)}`);
+      seen.push(action.kind === "spawn_subagents" ? action.batch_id : action.kind);
+      await submit(respond(action as NextAction));
+    }
+    throw new Error("The planning run never paused");
+  }
+
+  const page = async (producer: Producer, run_id: string) =>
+    JSON.parse(await producer.call("get_pipeline_state", { run_id, format: "action", invocation_offset: 0 })) as
+      { action: unknown; __page: { action_sha256: string } };
+
+  it("serves the Define while it waits, drafts the Plan only after accept, and serves the same Define at done", async () => {
+    const { producer, run_id, respond, submit, seen } = await toPause();
+    expect(seen.some((id) => id.startsWith("spec_plan_"))).toBe(false);
+    const first = await page(producer, run_id);
+    expect(first.action).toEqual(QUESTION);
+    // The digest architect-os binds its answer file to: SHA-256 of the question's compact JSON, the same on every read.
+    expect(first.__page.action_sha256).toBe(digest(JSON.stringify(QUESTION)));
+    const shown = await producer.call("get_pipeline_state", { run_id, format: "define_handoff_v1" });
+    expect(JSON.parse(shown)).toMatchObject({ handoff: { run_id } });
+    for (const format of ["reviewed_plan_v1", "verified_plan_v1", "implementation_review_v1"]) {
+      await expect(producer.call("get_pipeline_state", { run_id, format, plan_step: PLAN_STEP })).rejects.toThrow('"code":"define_not_accepted"');
+    }
+    // An answer under another question's id is not read: the same question waits, with a warning that names why.
+    const unread = await submit(answer(["accept"], "implementation_gate"));
+    expect(JSON.stringify(unread)).toContain("define_acceptance: the answer is not selected");
+    expect((await page(producer, run_id)).__page.action_sha256).toBe(first.__page.action_sha256);
+
+    await submit(answer(["accept"]));
+    const draft = await pendingAction(producer, run_id);
+    expect(draft).toMatchObject({ kind: "spawn_subagents", purpose: "draft", batch_id: expect.stringMatching(/^spec_plan_draft_/) });
+    // A second accept, with no pause pending, changes nothing: the draft is still the pending action.
+    await submit(answer(["accept"]));
+    expect(await pendingAction(producer, run_id)).toEqual(draft);
+
+    for (let turn = 0; turn < 50; turn++) {
+      const action = await pendingAction(producer, run_id);
+      if (action.kind === "failed") throw new Error(`Run failed at ${action.step}: ${action.reason}`);
+      if (action.kind === "done") {
+        expect(action.outcome, action.summary).toEqual({ status: "passed", reasons: [] });
+        const define = await producer.call("get_pipeline_state", { run_id, format: "define_handoff_v1" });
+        expect(define).toBe(shown);
+        const { reviewed_plan: plan } = planReview.parse(JSON.parse(
+          await producer.call("get_pipeline_state", { run_id, format: "reviewed_plan_v1", plan_step: PLAN_STEP })));
+        expect(plan.define_sha256).toBe(digest(shown + "\n"));
+        return;
+      }
+      await submit(respond(action as NextAction));
+    }
+    throw new Error("The planning run never reached done");
+  });
+
+  it("ends the run failed on stop, drafts no Plan, and answers a later accept with the same failure", async () => {
+    const { producer, run_id, submit } = await toPause();
+    await submit(answer(["stop"]));
+    const failed = { kind: "failed", step: "implementation_gate", reason: "define_declined" };
+    expect(await pendingAction(producer, run_id)).toEqual(failed);
+    await submit(answer(["accept"]));
+    expect(await pendingAction(producer, run_id)).toEqual(failed);
+    await expect(producer.call("get_pipeline_state", { run_id, format: "define_handoff_v1" })).rejects.toThrow('"code":"define_not_pending"');
+    await expect(producer.call("get_pipeline_state", { run_id, format: "reviewed_plan_v1", plan_step: PLAN_STEP }))
+      .rejects.toThrow('"code":"define_not_pending"');
   });
 });

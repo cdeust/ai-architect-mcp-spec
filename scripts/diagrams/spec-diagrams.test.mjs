@@ -95,8 +95,8 @@ const HEX64 = "a".repeat(64);
 describe("a broken copy of the slice is refused by name and place", () => {
   const cases = [
     ["an unknown top key", (s) => { s.extra = 1; }, "SLICE_UNKNOWN_KEY", "slice.extra"],
-    ["a coverage typed by hand", (s) => { cap(s, "plan-review").coverage = "covered"; }, "SLICE_UNKNOWN_KEY", "capabilities[12].coverage"],
-    ["a status outside the list", (s) => { cap(s, "plan-review").status = "done"; }, "SLICE_BAD_STATUS", "capabilities[12]"],
+    ["a coverage typed by hand", (s) => { cap(s, "plan-review").coverage = "covered"; }, "SLICE_UNKNOWN_KEY", "capabilities[13].coverage"],
+    ["a status outside the list", (s) => { cap(s, "plan-review").status = "done"; }, "SLICE_BAD_STATUS", "capabilities[13]"],
     ["another version", (s) => { s.version = 2; }, "SLICE_BAD_VERSION", "version"],
     ["practices that are not a list", (s) => { s.practices = {}; }, "SLICE_NOT_LIST", "practices"],
     ["live runs that are not a list", (s) => { s.live_runs = null; }, "SLICE_NOT_LIST", "live_runs"],
@@ -108,8 +108,8 @@ describe("a broken copy of the slice is refused by name and place", () => {
     ["a null architect-os", (s) => { s.architect_os = null; }, "SLICE_NOT_OBJECT", "architect_os"],
     ["a null capability", (s) => { s.capabilities.push(null); }, "SLICE_NOT_OBJECT", `capabilities[${SLICE.capabilities.length}]`],
     ["a capability that is a list", (s) => { s.capabilities.push([]); }, "SLICE_NOT_OBJECT", `capabilities[${SLICE.capabilities.length}]`],
-    ["a null code entry", (s) => { cap(s, "plan-review").code.push(null); }, "SLICE_NOT_OBJECT", "capabilities[12].code[1]"],
-    ["a null test entry", (s) => { cap(s, "plan-review").tests.push(null); }, "SLICE_NOT_OBJECT", "capabilities[12].tests[1]"],
+    ["a null code entry", (s) => { cap(s, "plan-review").code.push(null); }, "SLICE_NOT_OBJECT", "capabilities[13].code[1]"],
+    ["a null test entry", (s) => { cap(s, "plan-review").tests.push(null); }, "SLICE_NOT_OBJECT", "capabilities[13].tests[1]"],
     ["a null absence probe", (s) => { s.capabilities.push({ id: "synthetic-gap", stage: "verify", title: "Synthetic missing capability", status: "gap", practice: "evals", page: 34, gap: "missing", absent: [null] }); }, "SLICE_NOT_OBJECT", `capabilities[${SLICE.capabilities.length}].absent[0]`],
     ["a null live run", (s) => { s.live_runs.push(null); }, "SLICE_NOT_OBJECT", "live_runs[2]"],
     ["a null live record", (s) => { s.live_runs[0].record = null; }, "SLICE_NOT_OBJECT", "live_runs[0].record"],
@@ -154,17 +154,17 @@ describe("a broken copy of the slice is refused by name and place", () => {
     ["an architect-os commit with a suffix", (s) => { s.architect_os.commit = `${HEX40}x`; }, "SLICE_BAD_COMMIT", "architect_os.commit"],
     ["architect-os without its note", (s) => { s.architect_os.note = ""; }, "SLICE_MISSING_TEXT", "architect_os"],
     ["architect-os without its repository", (s) => { s.architect_os.repository = ""; }, "SLICE_MISSING_TEXT", "architect_os"],
-    ["a capability without a title", (s) => { cap(s, "plan-review").title = ""; }, "SLICE_MISSING_TEXT", "capabilities[12]"],
-    ["a capability without an id", (s) => { cap(s, "plan-review").id = ""; }, "SLICE_MISSING_TEXT", "capabilities[12]"],
-    ["a capability id with a quote", (s) => { cap(s, "plan-review").id = 'plan"review'; }, "SLICE_BAD_ID", "capabilities[12]"],
-    ["a capability id with a trailing dash", (s) => { cap(s, "plan-review").id = "plan-"; }, "SLICE_BAD_ID", "capabilities[12]"],
-    ["a capability id in capitals", (s) => { cap(s, "plan-review").id = "Plan-review"; }, "SLICE_BAD_ID", "capabilities[12]"],
-    ["a code path with a parenthesis", (s) => { cap(s, "plan-review").code[0].path = "a)b.ts"; }, "SLICE_BAD_PATH", "capabilities[12].code[0]"],
-    ["a test path with a space", (s) => { cap(s, "plan-review").tests[0].path = "a b.test.ts"; }, "SLICE_BAD_PATH", "capabilities[12].tests[0]"],
-    ["a code path with a prefix outside the set", (s) => { cap(s, "plan-review").code[0].path = " packages/x.ts"; }, "SLICE_BAD_PATH", "capabilities[12].code[0]"],
-    ["a code path with a suffix outside the set", (s) => { cap(s, "plan-review").code[0].path = "packages/x.ts)"; }, "SLICE_BAD_PATH", "capabilities[12].code[0]"],
-    ["a roadmap id that is not an id", (s) => { cap(s, "verdict-return-host").roadmap = "**P-1**"; }, "NEXT_WITHOUT_ROADMAP", "capabilities[17]"],
-    ["a roadmap id with a suffix", (s) => { cap(s, "verdict-return-host").roadmap = "P-1x"; }, "NEXT_WITHOUT_ROADMAP", "capabilities[17]"],
+    ["a capability without a title", (s) => { cap(s, "plan-review").title = ""; }, "SLICE_MISSING_TEXT", "capabilities[13]"],
+    ["a capability without an id", (s) => { cap(s, "plan-review").id = ""; }, "SLICE_MISSING_TEXT", "capabilities[13]"],
+    ["a capability id with a quote", (s) => { cap(s, "plan-review").id = 'plan"review'; }, "SLICE_BAD_ID", "capabilities[13]"],
+    ["a capability id with a trailing dash", (s) => { cap(s, "plan-review").id = "plan-"; }, "SLICE_BAD_ID", "capabilities[13]"],
+    ["a capability id in capitals", (s) => { cap(s, "plan-review").id = "Plan-review"; }, "SLICE_BAD_ID", "capabilities[13]"],
+    ["a code path with a parenthesis", (s) => { cap(s, "plan-review").code[0].path = "a)b.ts"; }, "SLICE_BAD_PATH", "capabilities[13].code[0]"],
+    ["a test path with a space", (s) => { cap(s, "plan-review").tests[0].path = "a b.test.ts"; }, "SLICE_BAD_PATH", "capabilities[13].tests[0]"],
+    ["a code path with a prefix outside the set", (s) => { cap(s, "plan-review").code[0].path = " packages/x.ts"; }, "SLICE_BAD_PATH", "capabilities[13].code[0]"],
+    ["a code path with a suffix outside the set", (s) => { cap(s, "plan-review").code[0].path = "packages/x.ts)"; }, "SLICE_BAD_PATH", "capabilities[13].code[0]"],
+    ["a roadmap id that is not an id", (s) => { cap(s, "verdict-return-host").roadmap = "**P-1**"; }, "NEXT_WITHOUT_ROADMAP", "capabilities[18]"],
+    ["a roadmap id with a suffix", (s) => { cap(s, "verdict-return-host").roadmap = "P-1x"; }, "NEXT_WITHOUT_ROADMAP", "capabilities[18]"],
   ];
   it.each(cases)("%s", (_name, breakIt, code, where) => {
     const slice = copy();
@@ -210,30 +210,30 @@ describe("a lie in the slice is refused", () => {
   const GAP_AT = `capabilities[${SLICE.capabilities.length}]`;
   const lies = [
     ["a gap drawn ready with no evidence", (s) => { const c = syntheticGap(s); c.status = "ready"; delete c.gap; delete c.absent; }, "READY_WITHOUT_EVIDENCE", GAP_AT],
-    ["a ready capability with code but no test", (s) => { ready(s).tests = []; }, "READY_WITHOUT_EVIDENCE", "capabilities[12]"],
-    ["a ready capability with no code", (s) => { ready(s).code = []; }, "READY_WITHOUT_EVIDENCE", "capabilities[12]"],
-    ["a ready capability with tests that are not a list", (s) => { ready(s).tests = {}; }, "READY_WITHOUT_EVIDENCE", "capabilities[12]"],
-    ["a ready capability with a test but no code", (s) => { delete ready(s).code; }, "READY_WITHOUT_EVIDENCE", "capabilities[12]"],
-    ["a ready capability that keeps a gap reason", (s) => { ready(s).gap = "still open"; }, "READY_WITH_OPEN_ITEM", "capabilities[12]"],
-    ["a ready capability that keeps a roadmap entry", (s) => { ready(s).roadmap = "P-1"; }, "READY_WITH_OPEN_ITEM", "capabilities[12]"],
-    ["a ready capability that keeps an absence probe", (s) => { ready(s).absent = []; }, "READY_WITH_OPEN_ITEM", "capabilities[12]"],
-    ["code that does not exist", (s) => { ready(s).code[0].path = "packages/orchestration/src/nowhere.ts"; }, "EVIDENCE_MISSING_FILE", "capabilities[12].code[0]:packages/orchestration/src/nowhere.ts"],
-    ["a symbol the code lacks", (s) => { ready(s).code[0].symbol = "reviewPlanNowhere"; }, "EVIDENCE_SYMBOL_ABSENT", "capabilities[12].code[0]:reviewPlanNowhere"],
-    ["a blank symbol", (s) => { ready(s).code[0].symbol = " "; }, "EVIDENCE_SYMBOL_ABSENT", "capabilities[12].code[0]: "],
-    ["a test that does not exist", (s) => { ready(s).tests[0].path = "packages/orchestration/src/__tests__/nowhere.test.ts"; }, "EVIDENCE_MISSING_FILE", "capabilities[12].tests[0]:packages/orchestration/src/__tests__/nowhere.test.ts"],
-    ["a test title the file lacks", (s) => { ready(s).tests[0].title = "proves everything"; }, "EVIDENCE_TEST_TITLE_ABSENT", "capabilities[12].tests[0]:proves everything"],
-    ["a test that names nothing the code holds", (s) => { ready(s).tests[0].mentions = "describe"; }, "EVIDENCE_TEST_UNLINKED", "capabilities[12].tests[0]:describe"],
-    ["a test that does not name the code's symbol", (s) => { ready(s).tests[0].mentions = "export function"; }, "EVIDENCE_TEST_UNLINKED", "capabilities[12].tests[0]:export function"],
-    ["a test with no link named", (s) => { ready(s).tests[0].mentions = ""; }, "EVIDENCE_TEST_UNLINKED", "capabilities[12].tests[0]:"],
-    ["a package file that is not a test", (s) => { ready(s).tests[0].path = "packages/orchestration/vitest.config.ts"; }, "EVIDENCE_TEST_NOT_RUN", "capabilities[12].tests[0]:packages/orchestration/vitest.config.ts"],
-    ["a source file under src that is not a test", (s) => { ready(s).tests[0].path = "packages/orchestration/src/reviewed-plan.ts"; }, "EVIDENCE_TEST_NOT_RUN", "capabilities[12].tests[0]:packages/orchestration/src/reviewed-plan.ts"],
-    ["a script test of a project the config does not list", (s) => { ready(s).tests[0].path = "scripts/plugin-launcher.test.mjs"; }, "EVIDENCE_TEST_NOT_RUN", "capabilities[12].tests[0]:scripts/plugin-launcher.test.mjs"],
-    ["a script of a listed project that is not a test", (s) => { ready(s).tests[0].path = "scripts/gate/gate-lib.mjs"; }, "EVIDENCE_TEST_NOT_RUN", "capabilities[12].tests[0]:scripts/gate/gate-lib.mjs"],
-    ["a next item with no roadmap id", (s) => { delete cap(s, "verdict-return-host").roadmap; }, "NEXT_WITHOUT_ROADMAP", "capabilities[17]"],
-    ["a next item the roadmap does not hold", (s) => { cap(s, "verdict-return-host").roadmap = "P-99"; }, "NEXT_WITHOUT_ROADMAP", "capabilities[17]"],
-    ["a next item with a gap reason", (s) => { cap(s, "verdict-return-host").gap = "open"; }, "NEXT_WITH_GAP", "capabilities[17]"],
-    ["a next item with an absence probe", (s) => { cap(s, "verdict-return-host").absent = []; }, "NEXT_WITH_GAP", "capabilities[17]"],
-    ["a next item with code", (s) => { cap(s, "verdict-return-host").code = []; }, "OPEN_WITH_EVIDENCE", "capabilities[17]"],
+    ["a ready capability with code but no test", (s) => { ready(s).tests = []; }, "READY_WITHOUT_EVIDENCE", "capabilities[13]"],
+    ["a ready capability with no code", (s) => { ready(s).code = []; }, "READY_WITHOUT_EVIDENCE", "capabilities[13]"],
+    ["a ready capability with tests that are not a list", (s) => { ready(s).tests = {}; }, "READY_WITHOUT_EVIDENCE", "capabilities[13]"],
+    ["a ready capability with a test but no code", (s) => { delete ready(s).code; }, "READY_WITHOUT_EVIDENCE", "capabilities[13]"],
+    ["a ready capability that keeps a gap reason", (s) => { ready(s).gap = "still open"; }, "READY_WITH_OPEN_ITEM", "capabilities[13]"],
+    ["a ready capability that keeps a roadmap entry", (s) => { ready(s).roadmap = "P-1"; }, "READY_WITH_OPEN_ITEM", "capabilities[13]"],
+    ["a ready capability that keeps an absence probe", (s) => { ready(s).absent = []; }, "READY_WITH_OPEN_ITEM", "capabilities[13]"],
+    ["code that does not exist", (s) => { ready(s).code[0].path = "packages/orchestration/src/nowhere.ts"; }, "EVIDENCE_MISSING_FILE", "capabilities[13].code[0]:packages/orchestration/src/nowhere.ts"],
+    ["a symbol the code lacks", (s) => { ready(s).code[0].symbol = "reviewPlanNowhere"; }, "EVIDENCE_SYMBOL_ABSENT", "capabilities[13].code[0]:reviewPlanNowhere"],
+    ["a blank symbol", (s) => { ready(s).code[0].symbol = " "; }, "EVIDENCE_SYMBOL_ABSENT", "capabilities[13].code[0]: "],
+    ["a test that does not exist", (s) => { ready(s).tests[0].path = "packages/orchestration/src/__tests__/nowhere.test.ts"; }, "EVIDENCE_MISSING_FILE", "capabilities[13].tests[0]:packages/orchestration/src/__tests__/nowhere.test.ts"],
+    ["a test title the file lacks", (s) => { ready(s).tests[0].title = "proves everything"; }, "EVIDENCE_TEST_TITLE_ABSENT", "capabilities[13].tests[0]:proves everything"],
+    ["a test that names nothing the code holds", (s) => { ready(s).tests[0].mentions = "describe"; }, "EVIDENCE_TEST_UNLINKED", "capabilities[13].tests[0]:describe"],
+    ["a test that does not name the code's symbol", (s) => { ready(s).tests[0].mentions = "export function"; }, "EVIDENCE_TEST_UNLINKED", "capabilities[13].tests[0]:export function"],
+    ["a test with no link named", (s) => { ready(s).tests[0].mentions = ""; }, "EVIDENCE_TEST_UNLINKED", "capabilities[13].tests[0]:"],
+    ["a package file that is not a test", (s) => { ready(s).tests[0].path = "packages/orchestration/vitest.config.ts"; }, "EVIDENCE_TEST_NOT_RUN", "capabilities[13].tests[0]:packages/orchestration/vitest.config.ts"],
+    ["a source file under src that is not a test", (s) => { ready(s).tests[0].path = "packages/orchestration/src/reviewed-plan.ts"; }, "EVIDENCE_TEST_NOT_RUN", "capabilities[13].tests[0]:packages/orchestration/src/reviewed-plan.ts"],
+    ["a script test of a project the config does not list", (s) => { ready(s).tests[0].path = "scripts/plugin-launcher.test.mjs"; }, "EVIDENCE_TEST_NOT_RUN", "capabilities[13].tests[0]:scripts/plugin-launcher.test.mjs"],
+    ["a script of a listed project that is not a test", (s) => { ready(s).tests[0].path = "scripts/gate/gate-lib.mjs"; }, "EVIDENCE_TEST_NOT_RUN", "capabilities[13].tests[0]:scripts/gate/gate-lib.mjs"],
+    ["a next item with no roadmap id", (s) => { delete cap(s, "verdict-return-host").roadmap; }, "NEXT_WITHOUT_ROADMAP", "capabilities[18]"],
+    ["a next item the roadmap does not hold", (s) => { cap(s, "verdict-return-host").roadmap = "P-99"; }, "NEXT_WITHOUT_ROADMAP", "capabilities[18]"],
+    ["a next item with a gap reason", (s) => { cap(s, "verdict-return-host").gap = "open"; }, "NEXT_WITH_GAP", "capabilities[18]"],
+    ["a next item with an absence probe", (s) => { cap(s, "verdict-return-host").absent = []; }, "NEXT_WITH_GAP", "capabilities[18]"],
+    ["a next item with code", (s) => { cap(s, "verdict-return-host").code = []; }, "OPEN_WITH_EVIDENCE", "capabilities[18]"],
     ["a gap with tests", (s) => { syntheticGap(s).tests = []; }, "OPEN_WITH_EVIDENCE", GAP_AT],
     ["a gap without a reason", (s) => { syntheticGap(s).gap = " "; }, "GAP_WITHOUT_REASON", GAP_AT],
     ["a gap with a roadmap entry", (s) => { syntheticGap(s).roadmap = "P-1"; }, "GAP_WITH_ROADMAP", GAP_AT],
@@ -246,12 +246,12 @@ describe("a lie in the slice is refused", () => {
     ["a practice neither cited nor set outside", (s) => { delete s.practices[2].outside; }, "PRACTICE_UNACCOUNTED", "skills"],
     ["a practice without an id, uncited", (s) => { delete s.practices[2].id; delete s.practices[2].outside; }, "PRACTICE_UNACCOUNTED", undefined],
     ["a cited practice set outside", (s) => { s.practices[0].outside = "not ours"; }, "PRACTICE_CITED_AND_OUTSIDE", "capture-intent"],
-    ["a capability on an architect-os stage", (s) => { ready(s).stage = "deliver"; }, "CAPABILITY_OUTSIDE_SPEC", "capabilities[12]"],
-    ["a page past its practice", (s) => { ready(s).page = 22; }, "SLICE_PAGE_OUTSIDE_PRACTICE", "capabilities[12]"],
-    ["a page below its practice", (s) => { ready(s).page = 18; }, "SLICE_PAGE_OUTSIDE_PRACTICE", "capabilities[12]"],
-    ["a practice without a page", (s) => { delete ready(s).page; }, "SLICE_PAGE_OUTSIDE_PRACTICE", "capabilities[12]"],
-    ["a page without a practice", (s) => { delete ready(s).practice; }, "SLICE_UNKNOWN_PRACTICE", "capabilities[12]"],
-    ["a practice the figure lacks", (s) => { ready(s).practice = "ship-it"; }, "SLICE_UNKNOWN_PRACTICE", "capabilities[12]"],
+    ["a capability on an architect-os stage", (s) => { ready(s).stage = "deliver"; }, "CAPABILITY_OUTSIDE_SPEC", "capabilities[13]"],
+    ["a page past its practice", (s) => { ready(s).page = 22; }, "SLICE_PAGE_OUTSIDE_PRACTICE", "capabilities[13]"],
+    ["a page below its practice", (s) => { ready(s).page = 18; }, "SLICE_PAGE_OUTSIDE_PRACTICE", "capabilities[13]"],
+    ["a practice without a page", (s) => { delete ready(s).page; }, "SLICE_PAGE_OUTSIDE_PRACTICE", "capabilities[13]"],
+    ["a page without a practice", (s) => { delete ready(s).practice; }, "SLICE_UNKNOWN_PRACTICE", "capabilities[13]"],
+    ["a practice the figure lacks", (s) => { ready(s).practice = "ship-it"; }, "SLICE_UNKNOWN_PRACTICE", "capabilities[13]"],
     ["a live run that exercised a gap", (s) => { syntheticGap(s); s.live_runs[0].exercised.push("synthetic-gap"); }, "LIVE_RUN_NOT_READY", "live_runs[0]:synthetic-gap"],
     ["a live run whose exercised is not a list", (s) => { s.live_runs[0].exercised = "plan-review"; }, "SLICE_NOT_LIST", "live_runs[0].exercised"],
     ["a live run with a short record commit", (s) => { s.live_runs[0].record.commit = "35ea1edd"; }, "SLICE_BAD_COMMIT", "live_runs[0].record.commit"],
@@ -262,7 +262,7 @@ describe("a lie in the slice is refused", () => {
     ["a Spec commit with a suffix", (s) => { s.live_runs[0].spec_commit = `${HEX40}x`; }, "SLICE_BAD_COMMIT", "live_runs[0].spec_commit"],
     ["a live run that does not say what it left out", (s) => { s.live_runs[0].not_exercised = ""; }, "SLICE_MISSING_TEXT", "live_runs[0].not_exercised"],
     ["a live run record with an unknown key", (s) => { s.live_runs[0].record.url = "x"; }, "SLICE_UNKNOWN_KEY", "live_runs[0].record.url"],
-    ["a status word in a title", (s) => { ready(s).title = "Plan review, Ready"; }, "TYPOGRAPHY_STATUS_WORD", "capabilities[12]"],
+    ["a status word in a title", (s) => { ready(s).title = "Plan review, Ready"; }, "TYPOGRAPHY_STATUS_WORD", "capabilities[13]"],
   ];
   it.each(lies)("%s", (_name, lie, code, where) => {
     const slice = copy();
@@ -277,7 +277,7 @@ describe("a lie in the slice is refused", () => {
     Object.assign(demoted, { status: "gap", gap: "said missing", absent: [{ path: "packages/core/src/index.ts", symbol: "never_written_here" }] });
     delete demoted.code;
     delete demoted.tests;
-    expect(validateSlice(slice, REPO)).toEqual([{ code: "OPEN_STILL_PROVEN", where: `capabilities[14]:${mark("write-receipts")}` }]);
+    expect(validateSlice(slice, REPO)).toEqual([{ code: "OPEN_STILL_PROVEN", where: `capabilities[15]:${mark("write-receipts")}` }]);
     Object.assign(demoted, { status: "next", roadmap: "P-1" });
     delete demoted.gap;
     delete demoted.absent;
@@ -290,7 +290,7 @@ describe("a lie in the slice is refused", () => {
     const test = cap(SLICE, "write-receipts").tests[0].path;
     const unmarked = REPO.read(test).replace(mark("write-receipts"), "no marker");
     expect(validateSlice(SLICE, overlay({ [test]: unmarked }))).toEqual([
-      { code: "EVIDENCE_TEST_UNMARKED", where: `capabilities[14].tests[0]:write-receipts` },
+      { code: "EVIDENCE_TEST_UNMARKED", where: `capabilities[15].tests[0]:write-receipts` },
     ]);
   });
 
@@ -506,7 +506,7 @@ describe("the views follow the slice in both directions", () => {
     expect(coverage.get("pr-review")).toEqual({ state: "planned", gaps: [], ready: 2, total: 3 });
     expect(coverage.get("feedback-loop")).toEqual({ state: "covered", gaps: [], ready: 2, total: 2 });
     expect(coverage.get("plan-mode")).toEqual({ state: "covered", gaps: [], ready: 3, total: 3 });
-    expect(coverage.get("requirements-design")).toEqual({ state: "covered", gaps: [], ready: 5, total: 5 });
+    expect(coverage.get("requirements-design")).toEqual({ state: "covered", gaps: [], ready: 6, total: 6 });
     expect(coverage.get("evals")).toEqual({ state: "planned", gaps: [], ready: 1, total: 2 });
     expect(coverage.get("capture-intent")).toEqual({ state: "planned", gaps: [], ready: 2, total: 3 });
     const svg = renderPlaybook(SLICE);
