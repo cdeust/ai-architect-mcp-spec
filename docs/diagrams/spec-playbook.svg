@@ -62,11 +62,11 @@ label = 12 mono
 <text x="66" y="380" data-type-role="label" font-family="Menlo, Consolas, DejaVu Sans Mono, Liberation Mono, monospace" font-size="12" fill="#61554e">p. 11–13 · 2 of 3 built</text>
 <g class="badge" data-status="planned"><rect x="66" y="392" width="12" height="14" rx="3" fill="none" stroke="#61554e" stroke-dasharray="3 2.5"/><text x="84" y="403" data-type-role="badge" font-family="Menlo, Consolas, DejaVu Sans Mono, Liberation Mono, monospace" font-size="12" font-weight="600" fill="#61554e">planned</text></g>
 </g>
-<g id="practice-requirements-design" data-status="covered"><title>Requirements &amp; design: 5 of 5 built</title>
+<g id="practice-requirements-design" data-status="covered"><title>Requirements &amp; design: 6 of 6 built</title>
 <path d="M330 336H526Q534 336 534 344V394Q534 420 508 420H318Q308 420 308 410V358Q308 336 330 336Z" fill="#e2ddd6"/>
 <path d="M328 330H524Q532 330 532 338V388Q532 414 506 414H316Q306 414 306 404V352Q306 330 328 330Z" fill="#f8f7f2" stroke="#dad5ce"/>
 <text x="320" y="357" data-type-role="brick-name" font-size="17" font-weight="600" fill="#261d17">Requirements &amp; design</text>
-<text x="320" y="380" data-type-role="label" font-family="Menlo, Consolas, DejaVu Sans Mono, Liberation Mono, monospace" font-size="12" fill="#61554e">p. 15–17 · 5 of 5 built</text>
+<text x="320" y="380" data-type-role="label" font-family="Menlo, Consolas, DejaVu Sans Mono, Liberation Mono, monospace" font-size="12" fill="#61554e">p. 15–17 · 6 of 6 built</text>
 <g class="badge" data-status="covered"><rect x="320" y="392" width="12" height="14" rx="3" fill="#0a693c" stroke="#0a693c"/><text x="338" y="403" data-type-role="badge" font-family="Menlo, Consolas, DejaVu Sans Mono, Liberation Mono, monospace" font-size="12" font-weight="600" fill="#0a693c">covered</text></g>
 </g>
 <g id="practice-skills" data-status="outside"><title>Skills: Spec ships one host skill to drive its own pipeline; it neither writes nor loads an organization&#39;s skills. During planning, Requirements &amp; design consumes policy data supplied by the host, not native skills.</title>

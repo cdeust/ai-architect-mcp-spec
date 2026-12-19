@@ -575,7 +575,7 @@ describe("the revision of a refused Define", () => {
       "jira_generation_tickets",
       "prd-output/run_defi/01-prd.rev1.md", "prd-output/run_defi/05-testing.rev1.md",
       "prd-output/run_defi/07-jira-tickets.rev1.md", "prd-output/run_defi/00-run-notes.rev1.md",
-      "self_check_scope_coverage", "self_check_verify", "spec_plan_draft", "spec_plan_review",
+      "self_check_scope_coverage", "self_check_verify", "define_acceptance", "spec_plan_draft", "spec_plan_review",
       "prd-output/run_defi/10-verification-report.rev1.md", "done",
     ]);
     // Each model action is on the route of its role: the drafter drafts, the reviewer judges.

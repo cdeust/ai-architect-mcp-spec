@@ -2,6 +2,7 @@ import { z } from "zod";
 import { PolicyProofSchema } from "../../policy-skills.js";
 import { DefineHandoffV1Schema, JiraResultSchema } from "@prd-gen/core";
 import { AcceptedIntentV1Schema } from "../plan-review.js";
+import { Sha256HexSchema } from "../actions.js";
 import { ERROR_MESSAGE_CHARS } from "./bounded-io.js";
 
 /**
@@ -9,6 +10,8 @@ import { ERROR_MESSAGE_CHARS } from "./bounded-io.js";
  * - jira_result: absent on checkpoints made by the Markdown-only ticket generator.
  * - passed_define: the Define projection that passed when the gate advanced
  *   (define-handoff.ts withPassedDefine).
+ * - accepted_define: the operator accepted the Define of a planning run whose
+ *   digest this is, and its Plan is drafted from it (define-acceptance.ts).
  */
 export const HandoffStateFields = {
   // The detail of a failure fits one error entry, however the checkpoint was written.
@@ -20,6 +23,7 @@ export const HandoffStateFields = {
     policy_skills: PolicyProofSchema.optional(),
     handoff: DefineHandoffV1Schema, intent: z.string(), accepted_intent_v1: AcceptedIntentV1Schema.optional(),
   }).optional(),
+  accepted_define: z.strictObject({ define_sha256: Sha256HexSchema }).optional(),
 };
 
 /** A kept Define belongs to the run that keeps it. */

@@ -13,7 +13,9 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
-import { NextActionSchema, PipelineStateSchema, readDefineHandoff, type PipelineState } from "@prd-gen/orchestration";
+import {
+  awaitsDefineAcceptance, DEFINE_ACCEPTANCE_QUESTION, NextActionSchema, PipelineStateSchema, readDefineHandoff, type PipelineState,
+} from "@prd-gen/orchestration";
 import { runs } from "../pipeline-runs.js";
 import * as bounds from "../bound-full-state.js";
 import { registerPipelineTools } from "../pipeline-tools.js";
@@ -402,6 +404,35 @@ describe("a planning run driven over MCP", () => {
     const legacyRun = await driveRecordingWrites(PLANNING_START);
     expect(legacyRun.action).toMatchObject({ kind: "done", outcome: { status: "passed" } });
     expect([...legacyRun.written.keys()].some(path => path.endsWith("intent.md"))).toBe(false);
+  });
+
+  it("serves the Define and no plan format while the operator's acceptance waits, then the same Define at done", async () => {
+    configure({});
+    const respond = makePlanningHost();
+    let envelope = body(await call("start_pipeline", PLANNING_START)) as { run_id: string; action: unknown };
+    const { run_id } = envelope;
+    for (let turn = 0; turn < 300 && !awaitsDefineAcceptance(NextActionSchema.parse(envelope.action)); turn++) {
+      const action = NextActionSchema.parse(envelope.action);
+      if (action.kind === "done" || action.kind === "failed") throw new Error(`The run ended before the pause: ${action.kind}`);
+      envelope = body(await call("submit_action_result", { run_id, result: respond(action) })) as typeof envelope;
+    }
+    expect(envelope.action).toEqual(DEFINE_ACCEPTANCE_QUESTION);
+    const define = await call("get_pipeline_state", { run_id, format: "define_handoff_v1" });
+    expect(define.isError).toBe(false);
+    expect(body(define)).toHaveProperty("handoff.run_id", run_id);
+    for (const format of ["reviewed_plan_v1", "verified_plan_v1", "implementation_review_v1"]) {
+      const refused = await call("get_pipeline_state", { run_id, format, plan_step: PLAN_STEP });
+      expect(refused.isError, format).toBe(true);
+      expect(body(refused), format).toEqual({ error: {
+        code: "define_not_accepted", message: "The operator has not accepted this Define: no Plan is drafted or served from it.",
+      } });
+    }
+    const accepted = await call("submit_action_result", { run_id,
+      result: { kind: "user_answer", question_id: "define_acceptance", selected: ["accept"], freeform: "" } });
+    expect(body(accepted)).toHaveProperty("action.purpose", "draft");
+    const { action } = await finish(body(accepted) as typeof envelope, respond);
+    expect(action).toMatchObject({ kind: "done", outcome: { status: "passed", reasons: [] } });
+    expect((await call("get_pipeline_state", { run_id, format: "define_handoff_v1" })).content[0]!.text).toBe(define.content[0]!.text);
   });
 
   it("keeps each receipt and the action it answers, and serves the reviewed plan", async () => {

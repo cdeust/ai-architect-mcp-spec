@@ -11,7 +11,8 @@ const plan: RunPlan = { call_timeout_ms: 600000, limits: { max_invocations: 80, 
   request_size: "tiny", policy: "as-emitted", mode: "sequential", answers: {
     "clarification_answer": { "selected": [], "freeform": "Use OAuth 2.0 authorization code flow with PKCE against one identity provider, Google; sessions last 24 hours; no social account linking; web only." },
     "clarification_continue": { "selected": ["proceed"] },
-    "implementation_gate": { "selected": ["PRD only"] }
+    "implementation_gate": { "selected": ["PRD only"] },
+    "define_acceptance": { "selected": ["accept"] }
   } };
 const ports: Ports = { record: () => {}, clock: () => 0, invoke: cannedInvoke };
 

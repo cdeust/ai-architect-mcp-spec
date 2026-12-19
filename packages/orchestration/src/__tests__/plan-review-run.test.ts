@@ -28,81 +28,25 @@ import {
 import { judgeReply, latestReceipt, observedReceipts, replyDigest, soleReceipt, routePlanAction, routeRefusedReason, withReceipts, type RouteRefusal } from "../plan-routing.js";
 import { PLANNING_CODEBASE_REFUSED, PLANNING_TOOL_REFUSED } from "../runner.js";
 import { DEFINE_FINDING_PREFIX } from "../handlers/define-findings.js";
-import { clearScopeReview, reviewSemanticCoverage, semanticReviewDigest, semanticReviewFindings } from "../semantic-review.js";
+import { clearScopeReview, semanticReviewDigest, semanticReviewFindings } from "../semantic-review.js";
 import { MAX_PLAN_REVISIONS, PLAN_RECORD_UNBOUND, PLAN_REVIEW_REFUSED } from "../reviewed-plan.js";
-import type { PlanModel, PlanReceipt } from "../types/plan-review.js";
-
-const drafter = { provider: "anthropic", model: "claude-opus-5-5" } as const;
-const reviewer = { provider: "anthropic", model: "claude-sonnet-5" } as const;
-/** An honest host answers each model in a session of its own. */
-const served = (route: PlanModel, session_id = "session-" + route.model): PlanReceipt => ({ ...route, session_id });
-const drafted = served(drafter);
-const judged = served(reviewer);
-const planning_request = { step: "delivery", drafter, reviewer, verdict_cap: 20 };
-const run_id = "run_plan_review";
-type Batch = Extract<NextAction, { kind: "spawn_subagents" }>;
-
-/** A planning run at the automatic Define gate, its sections drafted in the drafter's session. */
-function gateState(): PipelineState {
-  const sections = [
-    ["requirements", "- FR-001: Keep the validated commit."],
-    ["acceptance_criteria", "- AC-001: Verify the saved commit (FR-001)."],
-    ["testing", "Replay AC-001 against the same commit."],
-  ] as const;
-  return {
-    ...newPipelineState({ run_id, feature_description: "Verify the delivery", planning_request }),
-    current_step: "implementation_gate",
-    written_files: [`prd-output/${run_id}/01-prd.md`],
-    model_receipts: sections.map(([section_type]) => ({ invocation_id: "section_generate_" + section_type, ...drafted })),
-    sections: sections.map(([section_type, content]) => ({
-      section_type, content, status: "passed", attempt: 1, violation_count: 0, last_violations: [], attempt_log: [],
-    })),
-    pending_completion: {
-      summary: "Self-check complete.",
-      artifacts: [],
-      outcome: { status: "passed", reasons: [] },
-      verification: {
-        claims_evaluated: 2, distribution_suspicious: false, total_subjective_claims: 0,
-        distribution: { PASS: 2, FAIL: 0, INCONCLUSIVE: 0, "NEEDS-RUNTIME": 0, "SPEC-COMPLETE": 0 },
-        judge_verdicts: ["FR-001", "AC-001"].map(claim_id => ({
-          claim_id, judge: { kind: "genius", name: "dijkstra" }, verdict: "PASS",
-          confidence: 0.9, rationale: "Synthetic evidence.", caveats: [],
-        })),
-      },
-    },
-  };
-}
-
-function reply(action: Batch, raw: unknown, model_receipt?: unknown): ActionResult {
-  return {
-    kind: "subagent_batch_result", batch_id: action.batch_id,
-    responses: [{ invocation_id: action.invocations[0]!.invocation_id, raw_text: JSON.stringify(raw), model_receipt }],
-  };
-}
-
-/** The scope review answered by the reviewing route, as the self-check leaves it (step() kept its receipt). */
-function scopeReviewed(): PipelineState {
-  const state = gateState();
-  const { state: asked, action } = reviewSemanticCoverage(state, undefined);
-  if (action?.kind !== "spawn_subagents") throw new Error("Expected the scope review");
-  const clear = { status: "clear", citations: [] };
-  const receipts = new Map([[action.invocations[0]!.invocation_id, judged]]);
-  const result = reply(action, { scope_creep: clear, missing_edge_case: clear }) as Extract<ActionResult, { kind: "subagent_batch_result" }>;
-  // As step(): the ask is saved, then the reply's receipt joins the ledger before the reducer reads the reply.
-  return reviewSemanticCoverage(withReceipts(asked, receipts, result), result, receipts).state;
-}
-
-function batch(out: { action: NextAction }): Batch {
-  if (out.action.kind !== "spawn_subagents") throw new Error(`Expected a model action, got ${out.action.kind}`);
-  return out.action;
-}
+import { DEFINE_ACCEPTANCE_QUESTION } from "../define-acceptance.js";
+import { batch, drafted, drafter, judged, planning_request, reply, reviewer, run_id, scopeReviewed, served, type Batch } from "./helpers/planning-gate.js";
 
 const proposal = {
   step: "delivery", objective: "Verify the saved commit.", verification: "Replay AC-001.", acceptance_ids: ["AC-001"],
 };
 
+/** The run at the gate stops on the operator's acceptance; the accepted run drafts the Plan. */
+function acceptedDraft(state: PipelineState) {
+  const paused = step({ state });
+  expect(paused.action).toEqual(DEFINE_ACCEPTANCE_QUESTION);
+  return step({ state: paused.state, dispatched: paused.action,
+    result: { kind: "user_answer", question_id: "define_acceptance", selected: ["accept"], freeform: "" } });
+}
+
 function toReview() {
-  const drafting = step({ state: scopeReviewed() });
+  const drafting = acceptedDraft(scopeReviewed());
   const draft = batch(drafting);
   const reviewing = step({ state: drafting.state, result: reply(draft, proposal, drafted), dispatched: draft });
   return { drafting, draft, reviewing, review: batch(reviewing) };
@@ -147,7 +91,7 @@ describe("the automatic Define gate of a planning run", () => {
    * the revision is refused and its proposal kept, never reviewed.
    */
   function refusedAtRevisionOne(first: typeof proposal, detail: string, revised: typeof proposal): PipelineState {
-    const drafting = step({ state: scopeReviewed() });
+    const drafting = acceptedDraft(scopeReviewed());
     const draft = batch(drafting);
     const reviewing = step({ state: drafting.state, result: reply(draft, first, drafted), dispatched: draft });
     const review = batch(reviewing);
@@ -342,7 +286,8 @@ describe("the automatic Define gate of a planning run", () => {
 
   it("judges no reply in a run without a planning request", () => {
     const { draft, drafting } = toReview();
-    const legacy = { ...drafting.state, planning_request: undefined };
+    // A run without a planning request never stops on an acceptance, so it has none.
+    const legacy = { ...drafting.state, planning_request: undefined, accepted_define: undefined };
     const out = step({ state: legacy, result: reply(draft, proposal, judged) });
     expect(out.action.kind).not.toBe("failed");
     expect(out.state).toEqual(expect.objectContaining({ model_receipts: legacy.model_receipts }));
@@ -961,9 +906,36 @@ describe("a whole planning run", () => {
         ({ model_route: _route, model: _model, prompt: _prompt, invocation_id, ...rest }) => ({ ...rest, invocation_id: invocation_id.replace(/_[a-f0-9]{64}$/, "") })) }
       : action.kind === "write_file" || action.kind === "done" ? action.kind : action;
     expect(actions.some(a => a.kind === "spawn_subagents" && a.invocations.some(item => item.model_route))).toBe(false);
-    const planned = run(planning_request, honest).actions.filter(a => !(a.kind === "spawn_subagents" && a.batch_id.startsWith("spec_plan_")));
+    const plannedRun = run(planning_request, honest).actions;
+    // The planning run stops once on the operator's acceptance, right before its first Plan draft.
+    const pause = plannedRun.findIndex(a => a.kind === "ask_user" && a.question_id === DEFINE_ACCEPTANCE_QUESTION.question_id);
+    expect(plannedRun.filter(a => a.kind === "ask_user" && a.question_id === DEFINE_ACCEPTANCE_QUESTION.question_id)).toHaveLength(1);
+    expect(plannedRun.findIndex(a => a.kind === "spawn_subagents" && a.batch_id.startsWith("spec_plan_"))).toBe(pause + 1);
+    const planned = plannedRun.filter((a, at) => at !== pause && !(a.kind === "spawn_subagents" && a.batch_id.startsWith("spec_plan_")));
     // The planning run differs only by what it does not ask of Cortex.
     expect(actions.filter(a => a.kind !== "call_cortex_tool").map(strip)).toEqual(planned.map(strip));
+  });
+
+  const plan_revision = { run_id: "run_prior_1", plan_sha256: "1".repeat(64), acceptance_id: "AC-001", clarification: "The commit CI validated." };
+  const plan_revision_context = {
+    acceptance: { id: "AC-001", text: "Verify the saved commit.", requirement_ids: ["FR-001"] }, question: "Which commit?", parent_proposal: proposal,
+  };
+  const accepted_intent_v1 = {
+    source_sha256: "e".repeat(64), feature_sha256: createHash("sha256").update("Add OAuth login to the web app").digest("hex"),
+  };
+  it.each([
+    ["a plain request", () => run(planning_request, honest)],
+    ["a scope decision", () => run(planning_request, honest, true, result => result, {},
+      seed => ({ ...seed, scope_decision: { question: "Pick one focus.", answer: "Google sign-in only." } }))],
+    ["repository policies and an accepted intent", () => run({ ...declared, accepted_intent_v1 }, honest, true, applyDates)],
+    ["the answer to a prior Plan's finding", () => run(planning_request, honest, true, result => result, { plan_revision, plan_revision_context })],
+  ])("drafts no Plan before the operator accepts the Define, for %s", (_name, play) => {
+    const { actions, last } = play();
+    expect(last).toMatchObject({ kind: "done", outcome: { status: "passed" } });
+    const pauses = actions.flatMap((action, at) => action.kind === "ask_user" && action.question_id === "define_acceptance" ? [at] : []);
+    const plans = actions.flatMap((action, at) => action.kind === "spawn_subagents" && action.batch_id.startsWith("spec_plan_") ? [at] : []);
+    expect(pauses).toHaveLength(1);
+    expect(plans[0]).toBe(pauses[0]! + 1);
   });
 
   const producers = [

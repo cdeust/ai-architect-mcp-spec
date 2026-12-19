@@ -7,6 +7,7 @@ import { buildVerificationReportFile, VERIFICATION_REPORT_FILENAME } from "../ha
 import { REMEMBER_CORRELATION_ID } from "../handlers/finalize.js";
 import { evaluateRunPolicy, refreshDefineOutcome } from "../handlers/verification-policy.js";
 import { defineRefusalReasons, withPassedDefine } from "../define-handoff.js";
+import { defineSha256 } from "../define-acceptance.js";
 import { PipelineStateSchema } from "../types/state/core-state.js";
 
 const run_id = "run_define_v1";
@@ -60,7 +61,9 @@ it("round-trips the exact accepted revision privately and retains the historical
   expect(legacy.passed_define).toBeDefined();
   expect(legacy.passed_define).not.toHaveProperty("accepted_intent_v1");
 
-  const state = withPassedDefine({ ...input, planning_request: { ...planning_request, accepted_intent_v1 } });
+  // The operator accepted this Define (define-acceptance.ts): a planning run serves no other.
+  const accepted_define = { define_sha256: defineSha256(legacy.passed_define!.handoff) };
+  const state = withPassedDefine({ ...input, planning_request: { ...planning_request, accepted_intent_v1 }, accepted_define });
   expect(state.passed_define).toStrictEqual({ ...legacy.passed_define, accepted_intent_v1 });
   const restored = PipelineStateSchema.parse(JSON.parse(JSON.stringify(state)));
   expect(restored.passed_define).toStrictEqual(state.passed_define);

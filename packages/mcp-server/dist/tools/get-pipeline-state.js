@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { MAX_RESPONSE_CHARS, projectImpact, defineEnvelopeText, readDefineHandoff, buildVerifiedPlan, readReviewedPlanReply, ReviewIdSchema, isLegacyExecutionCheckpoint, refreshImplementationGateQuestion, } from "@prd-gen/orchestration";
+import { MAX_RESPONSE_CHARS, projectImpact, defineEnvelopeText, readDefineHandoff, buildVerifiedPlan, readReviewedPlanReply, ReviewIdSchema, isLegacyExecutionCheckpoint, refreshImplementationGateQuestion, awaitsDefineAcceptance, DEFINE_NOT_ACCEPTED, } from "@prd-gen/orchestration";
 import { prepareImplementationReview } from "../implementation-review.js";
 import { boundFullStateResponse, boundGroundingResponse } from "../bound-full-state.js";
 import { pageLastAction } from "../page-action-response.js";
@@ -38,6 +38,10 @@ const handleGetPipelineState = async ({ run_id, format, invocation_offset, conte
             return planningSizeError("define");
         if (format === "define_handoff_v1" || "error" in define) {
             return { content: [{ type: "text", text: sourceText }], isError: "error" in define };
+        }
+        // While the operator has not accepted the Define, no Plan is derived, drafted or served from it.
+        if (awaitsDefineAcceptance(found.run.action)) {
+            return { content: [{ type: "text", text: JSON.stringify({ error: DEFINE_NOT_ACCEPTED }) }], isError: true };
         }
         // The deterministic v1 projections cannot bind the repository policy.
         // Do not silently substitute an unreviewed plan for a reviewed one.
@@ -167,8 +171,11 @@ export function registerGetPipelineState(server) {
         "its diagnosis, at any point of the run: the re-fetch path for what format:'full' sheds of planning. It is paged by whole " +
         "replies under the same budget from entry_offset (default 0); __page.next_offset is the offset of the next page, null on " +
         "the last one; when __page.record_sha256 changes between pages, restart from entry_offset 0. format:'define_handoff_v1' returns validated planning data, with the generated tickets' estimates, prerequisites and criteria " +
-        "(structurally checked, not judged) when the run generated them, from the pending specification question or, once the gate advanced, " +
-        "from the Define it kept while the checkpoint still projects it (until the finished run is dropped). " +
+        "(structurally checked, not judged) when the run generated them, from the pending specification question, from the pending " +
+        "define_acceptance question of a run started with plan_step or, once the gate advanced, " +
+        "from the Define it kept while the checkpoint still projects it (until the finished run is dropped); a run started with plan_step " +
+        "serves it after that question only when it is the Define the operator accepted (define_not_accepted otherwise), and serves no plan " +
+        "format while the question is pending. " +
         "format:'verified_plan_v1' derives and verifies a one-Step plan from that checkpoint. " +
         "format:'reviewed_plan_v1' returns, for plan_step, the plan a run started with plan_step drafted, its independent clear review " +
         "and the clear scope and edge-case review of its Define, each role named by provider and model. " +

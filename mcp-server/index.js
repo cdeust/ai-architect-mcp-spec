@@ -54362,70 +54362,6 @@ var PlanningStateFields = {
   }).refine(({ revisions, revision_refused, verdict, error: error62 }) => !revision_refused || verdict?.status === "needs_attention" && error62 === void 0 && revision_refused.revision === (revisions?.length ?? 0) + 1).optional()
 };
 
-// packages/orchestration/dist/types/state/handoff-state.js
-var HandoffStateFields = {
-  // The detail of a failure fits one error entry, however the checkpoint was written.
-  jira_result: JiraResultSchema.refine((result) => result.status !== "failed" || result.detail.length <= ERROR_MESSAGE_CHARS, { message: `jira_result.detail exceeds ${ERROR_MESSAGE_CHARS} chars`, path: ["detail"] }).optional(),
-  passed_define: external_exports.strictObject({
-    policy_skills: PolicyProofSchema.optional(),
-    handoff: DefineHandoffV1Schema,
-    intent: external_exports.string(),
-    accepted_intent_v1: AcceptedIntentV1Schema.optional()
-  }).optional()
-};
-function passedDefineInRun(s) {
-  return !s.passed_define || s.passed_define.handoff.run_id === s.run_id;
-}
-var PASSED_DEFINE_FOREIGN = "PipelineState: passed_define belongs to another run.";
-
-// packages/orchestration/dist/types/state/define-revision.js
-var Digest2 = external_exports.string().regex(/^[a-f0-9]{64}$/);
-var SourceSpanSchema = external_exports.strictObject({
-  section: SectionTypeSchema,
-  span: external_exports.string().min(1)
-});
-var FindingResolutionSchema = external_exports.union([
-  external_exports.strictObject({ by: external_exports.literal("operator"), clarification: external_exports.number().int().nonnegative() }),
-  external_exports.strictObject({ by: external_exports.literal("drafter") })
-]);
-var ReviewFindingSchema = external_exports.strictObject({
-  /**
-   * What the finding is about: the judged claim, or, for a finding of the
-   * scope review, its axis (missing_edge_case, scope_creep). Shown, never
-   * read as a claim id: the claims it refuses are `claims`.
-   */
-  subject: external_exports.string().min(1),
-  /** That claim as the review read it, or the scope review's message with its citations. */
-  text: external_exports.string(),
-  /**
-   * Every verdict the review gave the subject. `reason` is the judge's
-   * rationale as the self-check keeps it on the run
-   * (truncateJudgeVerdictRationale, handlers/self-check-verdicts.ts): no
-   * other bound is set here.
-   */
-  verdicts: external_exports.array(external_exports.strictObject({ reviewer: external_exports.string(), verdict: external_exports.string(), reason: external_exports.string() })).min(1),
-  claims: external_exports.array(external_exports.string()),
-  /** Verbatim source spans refused by this finding: no later revision may reproduce them. */
-  spans: external_exports.array(SourceSpanSchema),
-  resolution: FindingResolutionSchema.optional()
-});
-var ReviewRoundSchema = external_exports.strictObject({
-  reviewed_sha256: Digest2,
-  findings: external_exports.array(ReviewFindingSchema).min(1),
-  frozen: external_exports.array(SourceSpanSchema),
-  reused_prefix: external_exports.array(external_exports.strictObject({ section: SectionTypeSchema, content_sha256: Digest2 })).optional()
-});
-var DefineRevisionStateFields = {
-  /** Explicit internal benchmark arm; the normal planning entry point never sets this. */
-  define_revision_experiment: external_exports.literal("reuse-reviewed-prefix-v1").optional(),
-  define_revision: external_exports.strictObject({
-    /** One round per refused review, in order. A round whose findings are all settled was drafted again. */
-    rounds: external_exports.array(ReviewRoundSchema),
-    /** The operator ended the run on a finding: the Define stays refused. */
-    stopped: external_exports.literal(true).optional()
-  }).optional()
-};
-
 // packages/orchestration/dist/types/actions.js
 var ASK_USER_MIN_OPTIONS = 2;
 var ASK_USER_MAX_OPTIONS = 4;
@@ -54687,6 +54623,71 @@ var ActionResultSchema = external_exports.discriminatedUnion("kind", [
   SubagentBatchResultSchema,
   FileWrittenSchema
 ]);
+
+// packages/orchestration/dist/types/state/handoff-state.js
+var HandoffStateFields = {
+  // The detail of a failure fits one error entry, however the checkpoint was written.
+  jira_result: JiraResultSchema.refine((result) => result.status !== "failed" || result.detail.length <= ERROR_MESSAGE_CHARS, { message: `jira_result.detail exceeds ${ERROR_MESSAGE_CHARS} chars`, path: ["detail"] }).optional(),
+  passed_define: external_exports.strictObject({
+    policy_skills: PolicyProofSchema.optional(),
+    handoff: DefineHandoffV1Schema,
+    intent: external_exports.string(),
+    accepted_intent_v1: AcceptedIntentV1Schema.optional()
+  }).optional(),
+  accepted_define: external_exports.strictObject({ define_sha256: Sha256HexSchema }).optional()
+};
+function passedDefineInRun(s) {
+  return !s.passed_define || s.passed_define.handoff.run_id === s.run_id;
+}
+var PASSED_DEFINE_FOREIGN = "PipelineState: passed_define belongs to another run.";
+
+// packages/orchestration/dist/types/state/define-revision.js
+var Digest2 = external_exports.string().regex(/^[a-f0-9]{64}$/);
+var SourceSpanSchema = external_exports.strictObject({
+  section: SectionTypeSchema,
+  span: external_exports.string().min(1)
+});
+var FindingResolutionSchema = external_exports.union([
+  external_exports.strictObject({ by: external_exports.literal("operator"), clarification: external_exports.number().int().nonnegative() }),
+  external_exports.strictObject({ by: external_exports.literal("drafter") })
+]);
+var ReviewFindingSchema = external_exports.strictObject({
+  /**
+   * What the finding is about: the judged claim, or, for a finding of the
+   * scope review, its axis (missing_edge_case, scope_creep). Shown, never
+   * read as a claim id: the claims it refuses are `claims`.
+   */
+  subject: external_exports.string().min(1),
+  /** That claim as the review read it, or the scope review's message with its citations. */
+  text: external_exports.string(),
+  /**
+   * Every verdict the review gave the subject. `reason` is the judge's
+   * rationale as the self-check keeps it on the run
+   * (truncateJudgeVerdictRationale, handlers/self-check-verdicts.ts): no
+   * other bound is set here.
+   */
+  verdicts: external_exports.array(external_exports.strictObject({ reviewer: external_exports.string(), verdict: external_exports.string(), reason: external_exports.string() })).min(1),
+  claims: external_exports.array(external_exports.string()),
+  /** Verbatim source spans refused by this finding: no later revision may reproduce them. */
+  spans: external_exports.array(SourceSpanSchema),
+  resolution: FindingResolutionSchema.optional()
+});
+var ReviewRoundSchema = external_exports.strictObject({
+  reviewed_sha256: Digest2,
+  findings: external_exports.array(ReviewFindingSchema).min(1),
+  frozen: external_exports.array(SourceSpanSchema),
+  reused_prefix: external_exports.array(external_exports.strictObject({ section: SectionTypeSchema, content_sha256: Digest2 })).optional()
+});
+var DefineRevisionStateFields = {
+  /** Explicit internal benchmark arm; the normal planning entry point never sets this. */
+  define_revision_experiment: external_exports.literal("reuse-reviewed-prefix-v1").optional(),
+  define_revision: external_exports.strictObject({
+    /** One round per refused review, in order. A round whose findings are all settled was drafted again. */
+    rounds: external_exports.array(ReviewRoundSchema),
+    /** The operator ended the run on a finding: the Define stays refused. */
+    stopped: external_exports.literal(true).optional()
+  }).optional()
+};
 
 // packages/orchestration/dist/types/state/scope-decision.js
 var ScopeDecisionStateFields = {
@@ -60211,8 +60212,65 @@ function parseVerdictsFromSnapshot(snapshot3, { config: config6, rederived }, ba
   return out;
 }
 
-// packages/orchestration/dist/define-handoff.js
+// packages/orchestration/dist/define-acceptance.js
 import { isDeepStrictEqual as isDeepStrictEqual2 } from "node:util";
+var DEFINE_ACCEPTANCE_QUESTION_ID = "define_acceptance";
+var ACCEPT_DEFINE = "accept";
+var STOP_DEFINE = "stop";
+var DEFINE_ACCEPTANCE_QUESTION = {
+  kind: "ask_user",
+  question_id: DEFINE_ACCEPTANCE_QUESTION_ID,
+  header: "Accept the specification?",
+  description: "The independent review passed this specification; read it with get_pipeline_state format define_handoff_v1, then accept it to draft the Plan from it unchanged, or stop to end the run.",
+  options: [
+    { label: ACCEPT_DEFINE, description: "Draft the Plan from this specification" },
+    { label: STOP_DEFINE, description: "End this run; the specification is not accepted" }
+  ],
+  multi_select: false
+};
+var DEFINE_DECLINED = "define_declined";
+var DEFINE_CHANGED = "define_changed_after_acceptance";
+var DEFINE_ACCEPTANCE_UNREAD = `${DEFINE_ACCEPTANCE_QUESTION_ID}: the answer is not selected ["${ACCEPT_DEFINE}"] or ["${STOP_DEFINE}"] without words; the question is still pending.`;
+var DEFINE_NOT_ACCEPTED = {
+  code: "define_not_accepted",
+  message: "The operator has not accepted this Define: no Plan is drafted or served from it."
+};
+function defineSha256(handoff2) {
+  return fileSha256(defineEnvelopeText(handoff2));
+}
+function awaitsDefineAcceptance(action) {
+  return isDeepStrictEqual2(action, DEFINE_ACCEPTANCE_QUESTION);
+}
+function exactChoice(answer) {
+  const [label, ...others] = answer.selected;
+  return answer.question_id === DEFINE_ACCEPTANCE_QUESTION_ID && others.length === 0 && !answer.freeform ? label : void 0;
+}
+function ended(state, reason) {
+  return {
+    state: { ...state, current_step: "complete" },
+    action: { kind: "failed", step: "implementation_gate", reason }
+  };
+}
+function holdForAcceptance(state, handoff2, result, dispatched) {
+  const define_sha256 = defineSha256(handoff2);
+  if (state.accepted_define)
+    return state.accepted_define.define_sha256 === define_sha256 ? { state } : endOnChangedDefine(state);
+  if (result?.kind !== "user_answer" || !awaitsDefineAcceptance(dispatched)) {
+    return { state, action: DEFINE_ACCEPTANCE_QUESTION };
+  }
+  const choice = exactChoice(result);
+  if (choice === ACCEPT_DEFINE)
+    return { state: { ...state, accepted_define: { define_sha256 } } };
+  if (choice === STOP_DEFINE)
+    return ended(state, DEFINE_DECLINED);
+  return { state, action: DEFINE_ACCEPTANCE_QUESTION, warning: DEFINE_ACCEPTANCE_UNREAD };
+}
+function endOnChangedDefine(state) {
+  return ended(state, DEFINE_CHANGED);
+}
+
+// packages/orchestration/dist/define-handoff.js
+import { isDeepStrictEqual as isDeepStrictEqual3 } from "node:util";
 function refusal(code2, message) {
   return { error: { code: code2, message } };
 }
@@ -60241,12 +60299,12 @@ function withPassedDefine(state) {
 function completionAgrees(state, action) {
   const retained = state.pending_completion;
   const passed = state.planning_request ? retained?.outcome?.status === "passed" && extendsDefineOutcome(action.outcome, retained.outcome) : action.outcome?.status === "passed";
-  return passed && (!retained || isDeepStrictEqual2(action.verification, retained.verification));
+  return passed && (!retained || isDeepStrictEqual3(action.verification, retained.verification));
 }
 function extendsDefineOutcome(reported, define2) {
-  if (isDeepStrictEqual2(reported, define2))
+  if (isDeepStrictEqual3(reported, define2))
     return true;
-  return reported?.status === "needs_attention" && reported.reasons.length > define2.reasons.length && isDeepStrictEqual2(reported.reasons.slice(0, define2.reasons.length), define2.reasons);
+  return reported?.status === "needs_attention" && reported.reasons.length > define2.reasons.length && isDeepStrictEqual3(reported.reasons.slice(0, define2.reasons.length), define2.reasons);
 }
 function disagreement() {
   return refusal("define_not_ready", "The completed verification action and retained evidence disagree.");
@@ -60257,17 +60315,23 @@ function readPassedDefine(state, passed, action) {
   const current = projectDefineState(state);
   if ("error" in current)
     return current;
-  if (!isDeepStrictEqual2(snapshot2(state, current.handoff), passed)) {
+  if (!isDeepStrictEqual3(snapshot2(state, current.handoff), passed)) {
     return refusal("define_not_ready", "The checkpoint no longer projects the Define kept when the run finished.");
   }
   return { handoff: passed.handoff, intent: passed.intent };
 }
 function readDefineHandoff(state, action) {
+  const read = readGateDefine(state, action);
+  if ("error" in read || !state.planning_request || awaitsDefineAcceptance(action))
+    return read;
+  return state.accepted_define?.define_sha256 === defineSha256(read.handoff) ? read : { error: DEFINE_NOT_ACCEPTED };
+}
+function readGateDefine(state, action) {
   if (state.passed_define)
     return readPassedDefine(state, state.passed_define, action);
   const automatic = state.semantic_review_requested && state.post_specs?.automatic_define === 1 && state.current_step === "complete" && state.post_specs.decision === "prd_only" && action?.kind === "done";
   const legacy = state.current_step === "implementation_gate" && action?.kind === "ask_user" && action.question_id === IMPLEMENTATION_GATE_QUESTION_ID && (!state.post_specs || state.post_specs.decision === "pending");
-  if (!automatic && !legacy) {
+  if (!automatic && !legacy && !awaitsDefineAcceptance(action)) {
     const reason = state.current_step === "complete" ? projectDefineState(state) : void 0;
     if (reason && "error" in reason)
       return reason;
@@ -60874,6 +60938,8 @@ function finishAutomatic(state, result, dispatched, receipts) {
   const projection = projectVerifiedDefine(refreshed);
   let checked;
   if ("error" in projection) {
+    if (state.accepted_define)
+      return endOnChangedDefine(state);
     const reviewed = withReviewRound(refreshed);
     checked = refreshDefineOutcome(reviewed.state, [
       ...policy.reasons.map((message) => ({ message })),
@@ -60882,7 +60948,10 @@ function finishAutomatic(state, result, dispatched, receipts) {
       ...reviewed.refusal === void 0 ? [] : [{ message: reviewed.refusal }]
     ]);
   } else {
-    const plan = reviewPlan(refreshed, projection.handoff, result, dispatched, receipts);
+    const accepted = state.planning_request ? holdForAcceptance(refreshed, projection.handoff, result, dispatched) : { state: refreshed };
+    if (accepted.action)
+      return accepted;
+    const plan = reviewPlan(accepted.state, projection.handoff, result, dispatched, receipts);
     if (plan.action)
       return { state: plan.state, action: plan.action };
     checked = plan.state;
@@ -107112,6 +107181,9 @@ var handleGetPipelineState = async ({ run_id, format: format6, invocation_offset
     if (format6 === "define_handoff_v1" || "error" in define2) {
       return { content: [{ type: "text", text: sourceText }], isError: "error" in define2 };
     }
+    if (awaitsDefineAcceptance(found.run.action)) {
+      return { content: [{ type: "text", text: JSON.stringify({ error: DEFINE_NOT_ACCEPTED }) }], isError: true };
+    }
     if (state.planning_request?.policy_skills && format6 !== "reviewed_plan_v1") {
       const error62 = {
         code: "policy_reviewed_plan_required",
@@ -107176,7 +107248,7 @@ var handleGetPipelineState = async ({ run_id, format: format6, invocation_offset
   };
 };
 function registerGetPipelineState(server2) {
-  return server2.tool("get_pipeline_state", "Read the current pipeline state by run_id. format:'summary' (default) returns the lightweight envelope; format:'full' returns the whole state, bounded to the Claude Code 100,000-char MCP response budget by shedding least-relevant detail first (observable __bounded markers; full grounding re-fetchable via format:'grounding'); format:'grounding' returns the codebase_grounding (+ prd_validation when it fits) blobs format:'full' sheds first; format:'validation' returns prd_validation alone (the blob format:'grounding' sheds when the pair overshoots); format:'action' returns the last action (refreshing a pending verification question) with full spawn_subagents prompts \u2014 the recovery path when a start_pipeline/submit_action_result response's __bounded.applied records action.invocations[].prompt: the prompts from that record's next_offset on are omitted stubs, and next_offset is the invocation_offset to read them from. It is paged under the same budget: each page holds whole invocations from invocation_offset (default 0), and __page.next_offset is the offset of the next page, null on the last one; when __page.action_sha256 changes between pages, restart from offset 0. A write_file whose content does not fit is shed the same way (__bounded.applied records action.content): its content is paged by content_offset (default 0); append each page's action.content until __page.next_offset is null, then check the SHA-256 of its UTF-8 bytes against action.content_sha256. format:'plan_review' returns the model replies the Plan review keeps (the parent run's question and proposal a clarification answers, each attempt's proposal and verdict, a refused revision's proposal; oldest first) with its diagnosis, at any point of the run: the re-fetch path for what format:'full' sheds of planning. It is paged by whole replies under the same budget from entry_offset (default 0); __page.next_offset is the offset of the next page, null on the last one; when __page.record_sha256 changes between pages, restart from entry_offset 0. format:'define_handoff_v1' returns validated planning data, with the generated tickets' estimates, prerequisites and criteria (structurally checked, not judged) when the run generated them, from the pending specification question or, once the gate advanced, from the Define it kept while the checkpoint still projects it (until the finished run is dropped). format:'verified_plan_v1' derives and verifies a one-Step plan from that checkpoint. format:'reviewed_plan_v1' returns, for plan_step, the plan a run started with plan_step drafted, its independent clear review and the clear scope and edge-case review of its Define, each role named by provider and model. format:'implementation_review_v1' reads the operator-approved plan and its pinned Git comparison for review.", getPipelineStateInput(), { readOnlyHint: true }, handleGetPipelineState);
+  return server2.tool("get_pipeline_state", "Read the current pipeline state by run_id. format:'summary' (default) returns the lightweight envelope; format:'full' returns the whole state, bounded to the Claude Code 100,000-char MCP response budget by shedding least-relevant detail first (observable __bounded markers; full grounding re-fetchable via format:'grounding'); format:'grounding' returns the codebase_grounding (+ prd_validation when it fits) blobs format:'full' sheds first; format:'validation' returns prd_validation alone (the blob format:'grounding' sheds when the pair overshoots); format:'action' returns the last action (refreshing a pending verification question) with full spawn_subagents prompts \u2014 the recovery path when a start_pipeline/submit_action_result response's __bounded.applied records action.invocations[].prompt: the prompts from that record's next_offset on are omitted stubs, and next_offset is the invocation_offset to read them from. It is paged under the same budget: each page holds whole invocations from invocation_offset (default 0), and __page.next_offset is the offset of the next page, null on the last one; when __page.action_sha256 changes between pages, restart from offset 0. A write_file whose content does not fit is shed the same way (__bounded.applied records action.content): its content is paged by content_offset (default 0); append each page's action.content until __page.next_offset is null, then check the SHA-256 of its UTF-8 bytes against action.content_sha256. format:'plan_review' returns the model replies the Plan review keeps (the parent run's question and proposal a clarification answers, each attempt's proposal and verdict, a refused revision's proposal; oldest first) with its diagnosis, at any point of the run: the re-fetch path for what format:'full' sheds of planning. It is paged by whole replies under the same budget from entry_offset (default 0); __page.next_offset is the offset of the next page, null on the last one; when __page.record_sha256 changes between pages, restart from entry_offset 0. format:'define_handoff_v1' returns validated planning data, with the generated tickets' estimates, prerequisites and criteria (structurally checked, not judged) when the run generated them, from the pending specification question, from the pending define_acceptance question of a run started with plan_step or, once the gate advanced, from the Define it kept while the checkpoint still projects it (until the finished run is dropped); a run started with plan_step serves it after that question only when it is the Define the operator accepted (define_not_accepted otherwise), and serves no plan format while the question is pending. format:'verified_plan_v1' derives and verifies a one-Step plan from that checkpoint. format:'reviewed_plan_v1' returns, for plan_step, the plan a run started with plan_step drafted, its independent clear review and the clear scope and edge-case review of its Define, each role named by provider and model. format:'implementation_review_v1' reads the operator-approved plan and its pinned Git comparison for review.", getPipelineStateInput(), { readOnlyHint: true }, handleGetPipelineState);
 }
 
 // packages/mcp-server/dist/page-plan-response.js
