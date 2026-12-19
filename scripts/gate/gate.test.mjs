@@ -1115,6 +1115,8 @@ const GIT_ENV = { ...HOST_ENV, GIT_CONFIG_GLOBAL: EMPTY_GIT_CONFIG, GIT_CONFIG_N
 // with ETIMEDOUT); the cases have no wall-clock bound of their own (they had 5, 15, 60 and 120 s, which timed the
 // host). source: a hang guard, not a cost.
 const PROCESS = { encoding: "utf8", env: GIT_ENV, timeout: 30_000 };
+// Vitest applies hookTimeout independently of a suite's timeout. The two repository
+// setups run the same bounded git calls as the cases, in sequence (PR #496, Windows).
 const BOUNDED_BY_ITS_PROCESSES = { timeout: 0 };
 
 describe("the canary, run as a process", BOUNDED_BY_ITS_PROCESSES, () => {
@@ -1202,7 +1204,7 @@ describe("the program, in a real repository with a real push", BOUNDED_BY_ITS_PR
     // The base of the configuration, `origin/main`, with the gate on it: the hook takes its gate from there.
     git(main, "push", "-q", "origin", "trunk:main");
     git(main, "fetch", "-q", "origin");
-  });
+  }, BOUNDED_BY_ITS_PROCESSES.timeout);
 
   it("prints one hash for the gate, which changes with its configuration", () => {
     const first = gate(main, "hash").stdout.trim();
@@ -1439,7 +1441,7 @@ process.exit(out.status ?? 1);
       mkdirSync(join(work, "carried"));
       writeFileSync(join(work, "carried/installed.txt"), "installed");
       setRuntime("holds");
-    });
+    }, BOUNDED_BY_ITS_PROCESSES.timeout);
 
     it("runs each check in a copy of the committed tree, with the carried directories, and records the verdict", () => {
       setChecks([

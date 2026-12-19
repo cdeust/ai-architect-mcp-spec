@@ -1,8 +1,17 @@
+# Real Git setup on Windows
+
+- [x] Locate the Windows failure on 34812f1b in the outer repository setup hook.
+- [x] Reproduce the separate Vitest hook deadline with the real Git fixtures.
+- [x] Apply the process-bounded policy of #457 to both Git setup hooks and verify the gate project.
+
+Review. [Windows](https://github.com/cdeust/ai-architect-mcp-spec/actions/runs/50513871869/job/155865559743) stopped in the repository fixture at line 1191 after the default 10 s. In scripts/gate with the project config and a diagnostic `--hookTimeout=1`, that hook failed before the change. The same two selected cases passed after it. All 154 Gate tests then passed with the normal configuration on macOS. Each subprocess retains its 30 s hang guard. Hosted Windows must confirm the new revision.
+
 # Hosted Define at the orchestration boundary
 
 - [x] Read the Linux aggregate for PR #496 at `12671163`. Of 208 mutations, 50 had no coverage and two survived.
 - [x] Exercise the reducer from an accepted intent, its checkpoint validation, review findings and public handoff at source.
 - [x] Replay changed lines with Stryker and check compatibility with the packaged MCP server.
+
 Review. All 4,961 tests passed across 250 files, including the bundled MCP cases. Stryker killed all 81 mutations in the targeted orchestration ranges. The rebuilt distribution matched all 1,635 files. The full hosted gate is tracked on PR #496.
 
 # Hosted Define from an accepted intent
