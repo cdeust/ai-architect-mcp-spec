@@ -189,8 +189,8 @@ describe("hosted Define from Codebase observations", () => {
 
   it("refuses grounding outside hosted Define and rejects unfiltered or incompatible observations", async () => {
     configure({});
+    await refused({ ...start, planning_stage: undefined }, "plan_stage_incomplete");
     for (const bad of [
-      { ...start, planning_stage: undefined },
       { ...start, define_grounding_v1: { ...grounding, tree: "b".repeat(64) } },
       { ...start, define_grounding_v1: { ...grounding, candidate_symbols: [] } },
       { ...start, define_grounding_v1: { ...grounding, matched_symbols: [{ ...symbol, match_mode: "lexical" }] } },

@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
-import { DefineGroundingSchema, ImpactEvidenceInputSchema, projectImpact } from "../impact-evidence.js";
+import { DefineGroundingSchema, groundingDraft, groundingProof, ImpactEvidenceInputSchema, projectImpact } from "../impact-evidence.js";
 
 describe("hosted Define observations", () => {
   const symbol = { qualified_name: "billing.ts::total", file_path: "billing.ts", match_mode: "exact_name" };
@@ -10,6 +10,28 @@ describe("hosted Define observations", () => {
     graph_stats: { nodes: 42, edges: 21, communities: 2, processes: 1 },
     matched_symbols: [symbol],
   };
+  it("admits distinct matches at exactly 8 KiB of UTF-8 JSON and refuses one more byte", () => {
+    // Nine distinct symbols, each with a multibyte name in the same file. Fill the
+    // remaining bytes with ASCII so the two packets differ by a single byte.
+    const symbols = Array.from({ length: 9 }, (_, i) => ({ ...symbol, qualified_name: "界".repeat(260) + i }));
+    const bounded = { ...packet, matched_symbols: symbols };
+    const limit = 8 * 1024;
+    const remaining = limit - Buffer.byteLength(JSON.stringify(bounded));
+    symbols.forEach((match, index) => {
+      match.qualified_name += "x".repeat(Math.floor(remaining / symbols.length) + Number(index < remaining % symbols.length));
+    });
+    expect(Buffer.byteLength(JSON.stringify(bounded))).toBe(limit);
+    expect(DefineGroundingSchema.parse(bounded)).toEqual(bounded);
+    symbols[0]!.qualified_name += "x";
+    expect(Buffer.byteLength(JSON.stringify(bounded))).toBe(limit + 1);
+    expect(DefineGroundingSchema.safeParse(bounded).success).toBe(false);
+  });
+
+  it("leaves a draft and its proof untouched when no observations were supplied", () => {
+    expect(groundingDraft()).toBe("");
+    expect(groundingProof()).toBeUndefined();
+  });
+
   it("allows an empty observation without converting a candidate into a match", () => {
     expect(DefineGroundingSchema.parse({ ...packet, matched_symbols: [] }).matched_symbols).toEqual([]);
     expect(DefineGroundingSchema.parse(packet)).toEqual(packet);
