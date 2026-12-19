@@ -120,7 +120,7 @@ function revise(state: PipelineState): ReturnType<StepHandler> {
  */
 function reviseOrFinish(state: PipelineState, postSpecs: PostSpecsState, result: ActionResult | undefined): ReturnType<StepHandler> {
   const open = openFinding(state);
-  if (!open) return finish(state, postSpecs);
+  if (!open || state.planning_request?.planning_stage) return finish(state, postSpecs);
   const question = findingQuestion(state, open);
   if (result?.kind !== "user_answer" || result.question_id !== question.question_id) return { state, action: question };
   const words = operatorWords(result);
@@ -162,6 +162,9 @@ function finishAutomatic(state: PipelineState, result: ActionResult | undefined,
       ...defineRefusalReasons(refreshed, projection).map(message => ({ message })),
       ...(reviewed.refusal === undefined ? [] : [{ message: reviewed.refusal }]),
     ]);
+  } else if (state.planning_request?.planning_stage) {
+    // Publish only the reviewed Define. Its acceptance belongs to the later host decision.
+    checked = refreshed;
   } else {
     // A passed Define is planned before the report, once the operator accepted it: the independent
     // Plan review (planning runs only) keeps its own outcome, apart from Define's.

@@ -4,7 +4,7 @@ import { findDefineDecisionConflicts } from "./define-decisions.js";
 import { scopeReviewFindings, semanticReviewFindings } from "./semantic-review.js";
 import type { ScopeFinding } from "./scope-review-findings.js";
 import { jiraTicketsRefusal } from "./jira-refusal.js";
-import { planReviewRecord } from "./reviewed-plan.js";
+import { planReviewRecord, publicDefineReview } from "./reviewed-plan.js";
 import { awaitsDefineAcceptance, defineSha256, DEFINE_NOT_ACCEPTED } from "./define-acceptance.js";
 import { z } from "zod";
 import { isDeepStrictEqual } from "node:util";
@@ -122,8 +122,26 @@ function readPassedDefine(
  */
 export function readDefineHandoff(state: PipelineState, action: NextAction | null): Planning {
   const read = readGateDefine(state, action);
-  if ("error" in read || !state.planning_request || awaitsDefineAcceptance(action)) return read;
+  if ("error" in read || !state.planning_request || awaitsDefineAcceptance(action) || state.planning_request.planning_stage) return read;
   return state.accepted_define?.define_sha256 === defineSha256(read.handoff) ? read : { error: DEFINE_NOT_ACCEPTED };
+}
+
+/**
+ * Public companion to a hosted define_handoff_v1. The caller has just read that
+ * handoff through readDefineHandoff. Require the exact reply in the receipt
+ * ledger even for a checkpoint whose handoff an older version could read.
+ * Only hashes of policy inputs and no provider session ids cross the boundary.
+ */
+export function readHostedDefineReview(state: PipelineState, step: string | undefined) {
+  const request = state.planning_request;
+  const passed = state.passed_define;
+  const define_review = passed && publicDefineReview(state, defineSha256(passed.handoff));
+  if (!request?.planning_stage || step !== request.step || !define_review) {
+    return { error: { code: "define_review_unavailable", message: "A clear hosted Define review for this Step is required." } };
+  }
+  return {
+    run_id: state.run_id, step, accepted_intent_v1: passed.accepted_intent_v1, define_review, policy_skills: passed.policy_skills,
+  };
 }
 
 function readGateDefine(state: PipelineState, action: NextAction | null): Planning {

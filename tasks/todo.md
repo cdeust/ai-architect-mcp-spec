@@ -1,3 +1,18 @@
+# Hosted Define from an accepted intent
+
+- [x] Reproduce the clarification request over the bundled MCP transport. Both stdio cases stopped at `clarification_compose_1` on `aca8e7d9`.
+- [x] Require an accepted intent and declared context before starting the hosted stage.
+- [x] Keep claim and scope reviews, preserve diagnostics and withhold Plan authority.
+- [x] Check the packaged behavior and the default interactive path.
+
+## Review
+
+The full Vitest suite passed with 4,957 tests under Node 26.11.1. The clean rebuild matched 1,635 generated files. The bundled stdio tests use model fixtures. A live hosted job remains to be demonstrated by Architect OS.
+
+An inconclusive verdict passed under the default policy in the bundled replay. Hosted Define now requires a conclusive result for every claim. The host owns merge decisions. A passing Define ends its job with a readable handoff. A failed review supplies reasons and no handoff. A separate Plan job needs the reviewed document and the independent review evidence.
+
+---
+
 # Portable Spec Verifier (Codex + Gemini, 2026-08-02)
 
 - [x] Preserve the default `full` profile and the Claude plugin contract.
