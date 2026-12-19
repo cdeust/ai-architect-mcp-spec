@@ -947,9 +947,15 @@ describe("hosted Define from an accepted intent", () => {
     const wrong = (change: object) => invalid({ define_review_v1: JSON.stringify({ ...receipt, ...change }) + "\n" });
     const { scope_creep, missing_edge_case } = review.axes;
     const citation = { source_id: "intent", quote: "login" };
-    for (const bad of ["{", "{}", files.define_handoff_v1.trimEnd(), files.define_handoff_v1 + "\n",
-      JSON.stringify({ handoff: { ...handoff, run_id: "another" } }) + "\n"]) invalid({ define_handoff_v1: bad });
-    invalid({ define_review_v1: files.define_review_v1.replace("\n", "\r\n") });
+    // Each Git file must be the compact producer reply followed by exactly one LF.
+    expect(readReviewedDefine(plan)).toEqual({ handoff, define_review: review });
+    for (const ending of ["", "\r\n", "\n\n"]) {
+      invalid({ define_handoff_v1: defineEnvelopeText(handoff) + ending });
+      invalid({ define_review_v1: JSON.stringify(receipt) + ending });
+    }
+    for (const bad of ["{", "{}", JSON.stringify({ handoff: { ...handoff, run_id: "another" } }) + "\n"]) {
+      invalid({ define_handoff_v1: bad });
+    }
     wrong({ run_id: "another" });
     wrong({ step: "another" });
     wrong({ accepted_intent_v1: intent("another") });
