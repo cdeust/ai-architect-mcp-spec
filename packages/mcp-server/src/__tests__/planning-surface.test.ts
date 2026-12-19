@@ -143,6 +143,63 @@ async function finish(envelope: { run_id: string; action: unknown }, respond: Re
   throw new Error("The planning run never ended");
 }
 
+describe("hosted Define from Codebase observations", () => {
+  const symbol = { qualified_name: "src/reader.ts::read<T>", file_path: "src/reader.ts", match_mode: "exact_name" };
+  const grounding = {
+    commit: "a".repeat(40), tree: "b".repeat(40),
+    producer: { version: "0.15.0", binary_sha256: hash("Codebase") },
+    graph_stats: { nodes: 3, edges: 2, communities: 1, processes: 0 },
+    matched_symbols: [symbol],
+  };
+  const start = { ...PLANNING_START, planning_stage: "define", define_grounding_v1: grounding,
+    accepted_intent_v1: accepted(PLANNING_START.feature_description) };
+
+  it("binds the exact projection in the draft and scope review, without changing intent or disclosing the graph", async () => {
+    configure({});
+    const result = await call("start_pipeline", start);
+    expect(result.isError, result.content[0]?.text).toBeFalsy();
+    const first = body(result) as { run_id: string; action: unknown };
+    const digest = hash(JSON.stringify(grounding));
+    expect(first).toHaveProperty("state_summary.define_grounding_sha256", digest);
+    const host = makePlanningHost();
+    const reads = new Set<string>();
+    const end = await finish(first, action => {
+      if (action.kind === "spawn_subagents" && /^(section_generate_|self_check_scope_coverage_)/.test(action.batch_id)) {
+        reads.add(action.batch_id.startsWith("section_") ? "draft" : "review");
+        for (const { prompt } of action.invocations) {
+          expect(prompt).toContain(JSON.stringify(grounding).replaceAll("<", "\\u003c"));
+          expect(prompt).not.toContain("read<T>");
+          expect(prompt).toContain("Codebase observations are advisory");
+        }
+      }
+      return host(action);
+    });
+    expect(end.action).toMatchObject({ kind: "done", outcome: { status: "passed" } });
+    expect([...reads]).toEqual(["draft", "review"]);
+    const review = await call("get_pipeline_state", { run_id: first.run_id, format: "define_review_v1", plan_step: PLAN_STEP });
+    expect(body(review)).toMatchObject({ define_grounding_sha256: digest, accepted_intent_v1: start.accepted_intent_v1 });
+    expect(review.content[0]!.text).not.toContain("reader.ts");
+    const found = runs.find(first.run_id);
+    if (found.kind !== "found" || found.run.action?.kind !== "done") throw new Error("Missing hosted run");
+    const request = { ...found.run.state.planning_request, define_grounding_v1: { ...grounding, tree: "c".repeat(40) } };
+    runs.keep(PipelineStateSchema.parse({ ...found.run.state, planning_request: request }), found.run.action);
+    const changed = await call("get_pipeline_state", { run_id: first.run_id, format: "define_review_v1", plan_step: PLAN_STEP });
+    expect(changed.isError).toBe(true);
+  });
+
+  it("refuses grounding outside hosted Define and rejects unfiltered or incompatible observations", async () => {
+    configure({});
+    for (const bad of [
+      { ...start, planning_stage: undefined },
+      { ...start, define_grounding_v1: { ...grounding, tree: "b".repeat(64) } },
+      { ...start, define_grounding_v1: { ...grounding, candidate_symbols: [] } },
+      { ...start, define_grounding_v1: { ...grounding, matched_symbols: [{ ...symbol, match_mode: "lexical" }] } },
+      { ...start, define_grounding_v1: { ...grounding, matched_symbols: [{ ...symbol, file_path: "../outside" }] } },
+      { ...start, define_grounding_v1: { ...grounding, matched_symbols: [symbol, symbol] } },
+    ]) expect((await call("start_pipeline", bad)).isError).toBe(true);
+  });
+});
+
 describe("planning policy on the MCP surface", () => {
   const skill = { name: "dates-iso", text: "Display all dates as ISO 8601.\r\n" };
   const policy_skills = { target_sha256: hash("target"), commit: "d".repeat(40), skills: [skill] };

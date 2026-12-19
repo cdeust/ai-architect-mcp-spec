@@ -132,7 +132,7 @@ export {
 } from "./define-acceptance.js";
 export { renderIntentArtifact, type IntentArtifact } from "./intent-artifact.js";
 export { renderedSectionBody } from "./handlers/file-export.js";
-export { ImpactEvidenceInputSchema, projectImpact } from "./impact-evidence.js";
+export { DefineGroundingSchema, groundingProof, ImpactEvidenceInputSchema, projectImpact } from "./impact-evidence.js";
 export { PolicySkillsSchema, policyFits, policyProof } from "./policy-skills.js";
 export { buildVerifiedPlan } from "./verified-plan.js";
 export {

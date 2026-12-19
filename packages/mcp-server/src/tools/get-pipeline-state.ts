@@ -112,7 +112,8 @@ const handleGetPipelineState: ToolCallback<ReturnType<typeof getPipelineStateInp
       const full = boundFullStateResponse(state);
       // The private policy must stay intact. If even the diagnostic floor cannot
       // travel, keep the checkpoint and its narrow, paged selectors available.
-      if ((state.planning_request?.policy_skills || state.planning_request?.impact_evidence_v1) && full.__bounded.final_chars > MAX_RESPONSE_CHARS)
+      const request = state.planning_request;
+      if ((request?.policy_skills || request?.impact_evidence_v1 || request?.define_grounding_v1) && full.__bounded.final_chars > MAX_RESPONSE_CHARS)
         return planningSizeError("policy_state");
       payload = full;
     } else if (format === "grounding") {

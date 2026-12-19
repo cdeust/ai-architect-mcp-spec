@@ -1,4 +1,5 @@
 import { missingPolicy, policyProof } from "./policy-skills.js";
+import { groundingProof } from "./impact-evidence.js";
 import { permitsDefineHandoff } from "./architect-os-boundary.js";
 import { findDefineDecisionConflicts } from "./define-decisions.js";
 import { scopeReviewFindings, semanticReviewFindings } from "./semantic-review.js";
@@ -142,6 +143,7 @@ export function readHostedDefineReview(state: PipelineState, step: string | unde
   }
   return {
     run_id: state.run_id, step, accepted_intent_v1: passed.accepted_intent_v1, define_review, policy_skills: passed.policy_skills,
+    ...groundingProof(request.define_grounding_v1),
   };
 }
 

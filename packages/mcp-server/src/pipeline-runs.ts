@@ -1,4 +1,4 @@
-import { projectImpact } from "@prd-gen/orchestration";
+import { groundingProof, projectImpact } from "@prd-gen/orchestration";
 import { policyProof, ARCHITECT_OS_BOUNDARY, runRequestSize, type PipelineState } from "@prd-gen/orchestration";
 import { getEvidenceRepo } from "./evidence-db-path.js";
 import { KeptRuns, type FoundRun } from "./kept-runs.js";
@@ -94,6 +94,7 @@ export function envelope(
     state_summary: {
       ...(state.planning_request?.planning_stage && { planning_stage: state.planning_request.planning_stage }),
       ...(impact && { impact_evidence_v1_sha256: impact.evidence_sha256 }),
+      ...groundingProof(state.planning_request?.define_grounding_v1),
       ...(state.planning_request?.policy_skills && { policy_skills: policyProof(state.planning_request.policy_skills) }),
       ...(state.planning_request?.accepted_intent_v1 && { accepted_intent_v1: state.planning_request.accepted_intent_v1 }),
       sections: state.sections.map((s) => ({

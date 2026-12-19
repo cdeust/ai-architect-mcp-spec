@@ -1,5 +1,6 @@
 import type { McpServer, RegisteredTool, ToolCallback } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { DefineGroundingSchema } from "@prd-gen/orchestration";
 import { ImpactEvidenceInputSchema, projectImpact, PolicySkillsSchema, policyFits, AcceptedIntentV1Schema, contentSha256, newPipelineState, plansArchitectureClaims, step, PlanStepNameSchema, PlanningRequestSchema, type NextAction } from "@prd-gen/orchestration";
 import { PRDContextSchema, RequestSizeSchema, REQUEST_SIZE_CONFIGS, REQUEST_SIZE_DEFAULT } from "@prd-gen/core";
 import { drainEvidenceQueues } from "../evidence-drain.js";
@@ -28,6 +29,8 @@ function describeRequestSizes(): string {
 }
 
 const startPipelineInput = () => ({
+  define_grounding_v1: DefineGroundingSchema.optional()
+    .describe("Hosted Define only. Host-supplied Codebase graph counts and exact matches at the selected commit."),
   planning_stage: z.literal("define").optional()
     .describe("Run Define alone from a complete accepted_intent_v1 with plan_step and prd_context. Ends after independent review without asking questions or drafting a Plan."),
   impact_evidence_v1: ImpactEvidenceInputSchema.optional()
@@ -70,7 +73,7 @@ const startPipelineInput = () => ({
 const handleStartPipeline: ToolCallback<ReturnType<typeof startPipelineInput>> =
   async ({
     feature_description, codebase_path, skip_preflight, prd_context, request_size, semantic_review,
-    planning_stage, plan_step, cortex_enabled, accepted_intent_v1, policy_skills, impact_evidence_v1,
+    planning_stage, plan_step, cortex_enabled, accepted_intent_v1, policy_skills, impact_evidence_v1, define_grounding_v1,
   }) => {
     // Global run semaphore (bounded-I/O Phase 3). Admit a new run only while
     // fewer than MAX_CONCURRENT_RUNS are in flight. At cap we REJECT with a
@@ -107,6 +110,7 @@ const handleStartPipeline: ToolCallback<ReturnType<typeof startPipelineInput>> =
 
     // A planning run talks to its host alone (runner.ts): no codebase, no Cortex.
     const planningRun = plan_step !== undefined;
+    if (define_grounding_v1 && !planning_stage) return planRefusal("plan_stage_incomplete");
     if (planning_stage && (!accepted_intent_v1 || !prd_context || !feature_description.trim())) {
       return planRefusal("plan_stage_incomplete");
     }
@@ -141,7 +145,8 @@ const handleStartPipeline: ToolCallback<ReturnType<typeof startPipelineInput>> =
       semantic_review: semantic_review || Boolean(reviewModel),
       semantic_review_model: reviewModel,
       planning_request: planning && { ...planning, ...(planning_stage && { planning_stage }), ...(accepted_intent_v1 && { accepted_intent_v1 }),
-        ...(policy_skills && { policy_skills }), ...(impact_evidence_v1 && { impact_evidence_v1 }) },
+        ...(policy_skills && { policy_skills }), ...(impact_evidence_v1 && { impact_evidence_v1 }),
+        ...(define_grounding_v1 && { define_grounding_v1 }) },
     });
 
     const initialWithPolicy = withRetryPolicy(initial);

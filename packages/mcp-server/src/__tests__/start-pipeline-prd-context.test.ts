@@ -91,6 +91,7 @@ describe("start_pipeline: the kind and the size a host declares, over MCP (#119)
       "accepted_intent_v1",
       "codebase_path",
       "cortex_enabled",
+      "define_grounding_v1",
       "feature_description",
       "impact_evidence_v1",
       "plan_step",

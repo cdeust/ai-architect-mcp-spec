@@ -1,3 +1,15 @@
+# Codebase observations for hosted Define
+
+- [x] Reproduce loss of supplied observations on the hosted MCP path.
+- [x] Validate a bounded, typed projection of Codebase matches independently of the intent.
+- [x] Check the same evidence in drafting and scope review, including the review digest.
+- [x] Verify refusal paths and the unchanged flow without observations.
+
+**Review.** Build, bundle, lint and all 4,971 tests passed. Architect OS read its
+Git archive at 4b8f919d with Codebase v0.15.0. Its hosted driver verified both
+digests over stdio with the built bundle and recorded model replies. The run did
+not exercise a live model or establish GitHub acceptance.
+
 # Real Git setup on Windows
 
 - [x] Locate the Windows failure on 34812f1b in the outer repository setup hook.

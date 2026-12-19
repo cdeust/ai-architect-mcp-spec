@@ -71,6 +71,7 @@ export declare function envelope(state: PipelineState, action: unknown, messages
     }[];
     action: unknown;
     state_summary: {
+        define_grounding_sha256?: string | undefined;
         planning_stage?: "define" | undefined;
         impact_evidence_v1_sha256?: string | undefined;
         policy_skills?: {

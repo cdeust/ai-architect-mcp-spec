@@ -1,6 +1,31 @@
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
-import { ImpactEvidenceInputSchema, projectImpact } from "../impact-evidence.js";
+import { DefineGroundingSchema, ImpactEvidenceInputSchema, projectImpact } from "../impact-evidence.js";
+
+describe("hosted Define observations", () => {
+  const symbol = { qualified_name: "billing.ts::total", file_path: "billing.ts", match_mode: "exact_name" };
+  const packet = {
+    commit: "a".repeat(40), tree: "b".repeat(40),
+    producer: { version: "0.15.0", binary_sha256: "c".repeat(64) },
+    graph_stats: { nodes: 42, edges: 21, communities: 2, processes: 1 },
+    matched_symbols: [symbol],
+  };
+  it("allows an empty observation without converting a candidate into a match", () => {
+    expect(DefineGroundingSchema.parse({ ...packet, matched_symbols: [] }).matched_symbols).toEqual([]);
+    expect(DefineGroundingSchema.parse(packet)).toEqual(packet);
+  });
+  it.each([
+    { tree: "b".repeat(64) },
+    { candidate_symbols: [] },
+    { matched_symbols: [symbol, symbol] },
+    { matched_symbols: [{ ...symbol, match_mode: "lexical" }] },
+    { matched_symbols: [{ ...symbol, file_path: "../outside" }] },
+    { matched_symbols: Array.from({ length: 33 }, (_, i) => ({ ...symbol, qualified_name: String(i) })) },
+    { matched_symbols: Array.from({ length: 10 }, (_, i) => ({ ...symbol, qualified_name: "界".repeat(300) + i })) },
+  ])("rejects malformed or oversized evidence %#", delta => {
+    expect(DefineGroundingSchema.safeParse({ ...packet, ...delta }).success).toBe(false);
+  });
+});
 
 function fixture(path: string) {
   const snapshot = {

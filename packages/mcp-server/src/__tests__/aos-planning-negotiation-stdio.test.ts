@@ -337,6 +337,12 @@ describe("architect-os drives a Define its review refuses through one revision",
 
   const hosted = {
     ...START, planning_stage: "define",
+    define_grounding_v1: {
+      commit: "a".repeat(40), tree: "b".repeat(40),
+      producer: { version: "0.15.0", binary_sha256: "c".repeat(64) },
+      graph_stats: { nodes: 2, edges: 1, communities: 1, processes: 0 },
+      matched_symbols: [{ qualified_name: "billing.ts::total", file_path: "billing.ts", match_mode: "verbatim" }],
+    },
     accepted_intent_v1: { source_sha256: digest(START.feature_description), feature_sha256: digest(START.feature_description) },
   };
 
@@ -344,6 +350,7 @@ describe("architect-os drives a Define its review refuses through one revision",
     const producer = await connect();
     const start = JSON.parse(await producer.call("start_pipeline", hosted));
     expect(start.state_summary.planning_stage).toBe("define");
+    expect(start.state_summary.define_grounding_sha256).toBe(digest(JSON.stringify(hosted.define_grounding_v1)));
     const { run_id } = start as { run_id: string };
     const seen = new Set<string>();
     const batches: string[] = [];
@@ -382,6 +389,7 @@ describe("architect-os drives a Define its review refuses through one revision",
     const clear = { status: "clear", citations: [] };
     expect(review).toEqual({
       run_id, step: PLAN_STEP, accepted_intent_v1: hosted.accepted_intent_v1,
+      define_grounding_sha256: digest(JSON.stringify(hosted.define_grounding_v1)),
       define_review: {
         version: 1, define_sha256: digest(define + "\n"), input_sha256: expect.stringMatching(/^[a-f0-9]{64}$/),
         drafter, reviewer, axes: { scope_creep: clear, missing_edge_case: clear },

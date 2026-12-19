@@ -116,6 +116,8 @@ The job drafts from the accepted text without clarification. The independent rev
 - Save `define_handoff_v1` as returned, followed by one LF. The digest covers these exact UTF-8 bytes.
 - Save `define_review_v1` alongside it. Check `run_id`, `step`, `accepted_intent_v1`, the policy digests when applicable and `define_review.define_sha256`. The review uses the same public routes, input digest and clear axes as `reviewed_plan_v1`. Its input digest covers the private review sources. Keep the two outputs together under the trusted job's provenance.
 
+The host may supply `define_grounding_v1` for this stage. It identifies the commit, tree and Codebase binary, reports graph counts and includes only exact symbol matches. Both drafting and scope review treat these observations as incomplete data. Compare `define_grounding_sha256` in the initial summary and in `define_review_v1` with the SHA-256 of the compact JSON in schema order. The digest binds the supplied observations to the review. The host remains responsible for verifying their origin.
+
 Git review and acceptance belong to the host. A hosted Define can neither draft nor serve a Plan. Omitting `planning_stage` keeps the interactive behavior below.
 
 ### The operator accepts the Define before the Plan

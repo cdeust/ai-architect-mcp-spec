@@ -493,6 +493,111 @@ exports[`lists the complete MCP tool descriptors 1`] = `
             "description": "Whether the run calls Cortex (probe, memory recall, remember). A run started with plan_step never calls Cortex and takes only false; any other run takes only true. Omitted, it follows the kind of run.",
             "type": "boolean",
           },
+          "define_grounding_v1": {
+            "additionalProperties": false,
+            "description": "Hosted Define only. Host-supplied Codebase graph counts and exact matches at the selected commit.",
+            "properties": {
+              "commit": {
+                "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
+                "type": "string",
+              },
+              "graph_stats": {
+                "additionalProperties": false,
+                "properties": {
+                  "communities": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer",
+                  },
+                  "edges": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer",
+                  },
+                  "nodes": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer",
+                  },
+                  "processes": {
+                    "maximum": 9007199254740991,
+                    "minimum": 0,
+                    "type": "integer",
+                  },
+                },
+                "required": [
+                  "nodes",
+                  "edges",
+                  "communities",
+                  "processes",
+                ],
+                "type": "object",
+              },
+              "matched_symbols": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "file_path": {
+                      "maxLength": 384,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                    "match_mode": {
+                      "enum": [
+                        "verbatim",
+                        "exact_name",
+                      ],
+                      "type": "string",
+                    },
+                    "qualified_name": {
+                      "maxLength": 384,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "qualified_name",
+                    "file_path",
+                    "match_mode",
+                  ],
+                  "type": "object",
+                },
+                "maxItems": 32,
+                "type": "array",
+              },
+              "producer": {
+                "additionalProperties": false,
+                "properties": {
+                  "binary_sha256": {
+                    "pattern": "^[0-9a-f]{64}$",
+                    "type": "string",
+                  },
+                  "version": {
+                    "maxLength": 384,
+                    "minLength": 1,
+                    "type": "string",
+                  },
+                },
+                "required": [
+                  "version",
+                  "binary_sha256",
+                ],
+                "type": "object",
+              },
+              "tree": {
+                "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
+                "type": "string",
+              },
+            },
+            "required": [
+              "commit",
+              "tree",
+              "producer",
+              "graph_stats",
+              "matched_symbols",
+            ],
+            "type": "object",
+          },
           "feature_description": {
             "description": "What the PRD is about — passed to all prompts",
             "type": "string",

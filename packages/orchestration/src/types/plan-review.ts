@@ -6,7 +6,7 @@
 import { z } from "zod";
 import { readableLine, readableText, UNSEEN_CHARACTER_REFUSAL } from "@prd-gen/core";
 import { MAX_ATTEMPTS } from "../handlers/section-generation-constants.js";
-import { ImpactEvidenceInputSchema } from "../impact-evidence.js";
+import { DefineGroundingSchema, ImpactEvidenceInputSchema } from "../impact-evidence.js";
 import { PolicySkillsSchema } from "../policy-skills.js";
 import { MODEL_REPLY_MAX_CHARS } from "./state/bounded-io.js";
 
@@ -225,6 +225,7 @@ export const ModelPlanProposalSchema = PlanProposalSchema.refine(fitsPlanReply);
  */
 export const PlanningRequestSchema = z.strictObject({
   planning_stage: z.literal("define").optional(),
+  define_grounding_v1: DefineGroundingSchema.optional(),
   accepted_intent_v1: AcceptedIntentV1Schema.optional(),
   policy_skills: PolicySkillsSchema.optional(),
   impact_evidence_v1: ImpactEvidenceInputSchema.optional(),
@@ -242,7 +243,8 @@ export const PlanningRequestSchema = z.strictObject({
    * end-to-end run of 2026-12-01).
    */
   verdict_cap: z.number().int().positive().safe(),
-}).refine(({ drafter, reviewer, panel_reviewer }) =>
+}).refine(request => !request.define_grounding_v1 || request.planning_stage === "define")
+.refine(({ drafter, reviewer, panel_reviewer }) =>
   drafter.model !== reviewer.model &&
   (!panel_reviewer || (panel_reviewer.model !== drafter.model && panel_reviewer.model !== reviewer.model)));
 export type PlanningRequest = z.infer<typeof PlanningRequestSchema>;
