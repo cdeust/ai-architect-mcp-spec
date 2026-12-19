@@ -432,3 +432,99 @@ describe("architect-os drives a Define its review refuses through one revision",
     expect(scope.define_sha256).toBe(digest(define));
   });
 });
+
+/**
+ * The operator accepts the Define before its Plan is drafted, as architect-os
+ * drives the pause: it reads the pending question and its page digest
+ * (`__page.action_sha256`, to which its answer file is bound, drive-spec.ts),
+ * reads the Define with `define_handoff_v1`, then answers `accept` or `stop`.
+ */
+describe("architect-os accepts the Define before the Plan is drafted", () => {
+  const QUESTION = {
+    kind: "ask_user", question_id: "define_acceptance", header: "Accept the specification?",
+    description: "The independent review passed this specification; read it with get_pipeline_state format define_handoff_v1, " +
+      "then accept it to draft the Plan from it unchanged, or stop to end the run.",
+    options: [
+      { label: "accept", description: "Draft the Plan from this specification" },
+      { label: "stop", description: "End this run; the specification is not accepted" },
+    ],
+    multi_select: false,
+  };
+  const answer = (selected: string[], question_id = "define_acceptance") => ({ kind: "user_answer", question_id, selected, freeform: "" });
+
+  /** A planning run driven by the planning host up to the pause. */
+  async function toPause() {
+    const producer = await connect();
+    await negotiateStartup(producer.client);
+    const { run_id } = JSON.parse(await producer.call("start_pipeline", START)) as { run_id: string };
+    const respond = makePlanningHost();
+    const submit = async (result: unknown) =>
+      JSON.parse(await producer.call("submit_action_result", { run_id, result })) as { run_id: string; messages?: Array<{ text: string }> };
+    const seen: string[] = [];
+    for (let turn = 0; turn < 300; turn++) {
+      const action = await pendingAction(producer, run_id);
+      if (action.kind === "ask_user" && action.question_id === "define_acceptance") return { producer, run_id, respond, submit, seen };
+      if (action.kind === "done" || action.kind === "failed") throw new Error(`The run ended before the pause: ${JSON.stringify(action)}`);
+      seen.push(action.kind === "spawn_subagents" ? action.batch_id : action.kind);
+      await submit(respond(action as NextAction));
+    }
+    throw new Error("The planning run never paused");
+  }
+
+  const page = async (producer: Producer, run_id: string) =>
+    JSON.parse(await producer.call("get_pipeline_state", { run_id, format: "action", invocation_offset: 0 })) as
+      { action: unknown; __page: { action_sha256: string } };
+
+  it("serves the Define while it waits, drafts the Plan only after accept, and serves the same Define at done", async () => {
+    const { producer, run_id, respond, submit, seen } = await toPause();
+    expect(seen.some((id) => id.startsWith("spec_plan_"))).toBe(false);
+    const first = await page(producer, run_id);
+    expect(first.action).toEqual(QUESTION);
+    // The digest architect-os binds its answer file to: SHA-256 of the question's compact JSON, the same on every read.
+    expect(first.__page.action_sha256).toBe(digest(JSON.stringify(QUESTION)));
+    const shown = await producer.call("get_pipeline_state", { run_id, format: "define_handoff_v1" });
+    expect(JSON.parse(shown)).toMatchObject({ handoff: { run_id } });
+    for (const format of ["reviewed_plan_v1", "verified_plan_v1", "implementation_review_v1"]) {
+      await expect(producer.call("get_pipeline_state", { run_id, format, plan_step: PLAN_STEP })).rejects.toThrow('"code":"define_not_accepted"');
+    }
+    // An answer under another question's id is not read: the same question waits, with a warning that names why.
+    const unread = await submit(answer(["accept"], "implementation_gate"));
+    expect(JSON.stringify(unread)).toContain("define_acceptance: the answer is not selected");
+    expect((await page(producer, run_id)).__page.action_sha256).toBe(first.__page.action_sha256);
+
+    await submit(answer(["accept"]));
+    const draft = await pendingAction(producer, run_id);
+    expect(draft).toMatchObject({ kind: "spawn_subagents", purpose: "draft", batch_id: expect.stringMatching(/^spec_plan_draft_/) });
+    // A second accept, with no pause pending, changes nothing: the draft is still the pending action.
+    await submit(answer(["accept"]));
+    expect(await pendingAction(producer, run_id)).toEqual(draft);
+
+    for (let turn = 0; turn < 50; turn++) {
+      const action = await pendingAction(producer, run_id);
+      if (action.kind === "failed") throw new Error(`Run failed at ${action.step}: ${action.reason}`);
+      if (action.kind === "done") {
+        expect(action.outcome, action.summary).toEqual({ status: "passed", reasons: [] });
+        const define = await producer.call("get_pipeline_state", { run_id, format: "define_handoff_v1" });
+        expect(define).toBe(shown);
+        const { reviewed_plan: plan } = planReview.parse(JSON.parse(
+          await producer.call("get_pipeline_state", { run_id, format: "reviewed_plan_v1", plan_step: PLAN_STEP })));
+        expect(plan.define_sha256).toBe(digest(shown + "\n"));
+        return;
+      }
+      await submit(respond(action as NextAction));
+    }
+    throw new Error("The planning run never reached done");
+  });
+
+  it("ends the run failed on stop, drafts no Plan, and answers a later accept with the same failure", async () => {
+    const { producer, run_id, submit } = await toPause();
+    await submit(answer(["stop"]));
+    const failed = { kind: "failed", step: "implementation_gate", reason: "define_declined" };
+    expect(await pendingAction(producer, run_id)).toEqual(failed);
+    await submit(answer(["accept"]));
+    expect(await pendingAction(producer, run_id)).toEqual(failed);
+    await expect(producer.call("get_pipeline_state", { run_id, format: "define_handoff_v1" })).rejects.toThrow('"code":"define_not_pending"');
+    await expect(producer.call("get_pipeline_state", { run_id, format: "reviewed_plan_v1", plan_step: PLAN_STEP }))
+      .rejects.toThrow('"code":"define_not_pending"');
+  });
+});

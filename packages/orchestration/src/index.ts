@@ -126,6 +126,10 @@ export {
   type StubAgentInvokerOptions,
 } from "./production-dispatcher.js";
 export { defineEnvelopeText, readDefineHandoff, readPlanReviewRecord } from "./define-handoff.js";
+export {
+  ACCEPT_DEFINE, awaitsDefineAcceptance, DEFINE_ACCEPTANCE_QUESTION, DEFINE_ACCEPTANCE_QUESTION_ID, DEFINE_ACCEPTANCE_UNREAD,
+  DEFINE_CHANGED, DEFINE_DECLINED, DEFINE_NOT_ACCEPTED, defineSha256, STOP_DEFINE,
+} from "./define-acceptance.js";
 export { renderIntentArtifact, type IntentArtifact } from "./intent-artifact.js";
 export { renderedSectionBody } from "./handlers/file-export.js";
 export { ImpactEvidenceInputSchema, projectImpact } from "./impact-evidence.js";

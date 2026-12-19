@@ -166,6 +166,14 @@
         "mentions": "define_handoff_v1" }]
     },
     {
+      "id": "define-acceptance", "stage": "define-plan", "title": "Operator accepts the Define",
+      "status": "ready", "practice": "requirements-design", "page": 15,
+      "code": [{ "path": "packages/orchestration/src/define-acceptance.ts", "symbol": "DEFINE_ACCEPTANCE_QUESTION" }],
+      "tests": [{ "path": "packages/orchestration/src/__tests__/define-acceptance.test.ts",
+        "title": "records the accepted Define's digest, drafts the Plan from it, and serves at done exactly the Define it paused on",
+        "mentions": "accepted_define" }]
+    },
+    {
       "id": "plan-proposal", "stage": "define-plan", "title": "Step proposal bound by SHA-256",
       "status": "ready", "practice": "plan-mode", "page": 20,
       "code": [{ "path": "packages/orchestration/src/verified-plan.ts", "symbol": "buildVerifiedPlan" }],
