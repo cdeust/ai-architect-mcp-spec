@@ -495,5 +495,8 @@ export const PipelineStateSchema = z.object({
     (s.current_step === "implementation_gate" || s.current_step === "complete") &&
     !s.passed_define && !s.accepted_define && !s.clarifications.length && readReviewedDefine(s.planning_request)
   ), { message: "Hosted Plan requires the reviewed Define files from the same Step and intent." })
+  .refine(s => !s.planning_request?.reviewed_define_v1 || (!s.plan_revision && !s.plan_revision_context), {
+    message: "Hosted Plan does not accept an operator revision or its context.",
+  })
   .refine(passedDefineInRun, { message: PASSED_DEFINE_FOREIGN, path: ["passed_define"] });
 export type PipelineState = z.infer<typeof PipelineStateSchema>;

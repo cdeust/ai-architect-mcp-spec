@@ -56641,7 +56641,9 @@ var PipelineStateSchema = external_exports.object({
 }, { message: "PipelineState: feature_description differs from the accepted intent." }).refine(({ planning_request, scope_decision }) => !(planning_request?.accepted_intent_v1 && scope_decision), {
   message: "PipelineState: an accepted intent takes no scope decision; a changed scope takes a fresh intent.",
   path: ["scope_decision"]
-}).refine((s) => !s.planning_request?.planning_stage || s.planning_request.accepted_intent_v1 && s.feature_description.trim() && s.prd_context && s.semantic_review_requested && !s.clarifications.length && !s.accepted_define && !s.planning, { message: "Hosted Define requires a complete accepted intent, context and review, without operator answers or a Plan." }).refine((s) => !s.planning_request?.reviewed_define_v1 || (s.current_step === "implementation_gate" || s.current_step === "complete") && !s.passed_define && !s.accepted_define && !s.clarifications.length && readReviewedDefine(s.planning_request), { message: "Hosted Plan requires the reviewed Define files from the same Step and intent." }).refine(passedDefineInRun, { message: PASSED_DEFINE_FOREIGN, path: ["passed_define"] });
+}).refine((s) => !s.planning_request?.planning_stage || s.planning_request.accepted_intent_v1 && s.feature_description.trim() && s.prd_context && s.semantic_review_requested && !s.clarifications.length && !s.accepted_define && !s.planning, { message: "Hosted Define requires a complete accepted intent, context and review, without operator answers or a Plan." }).refine((s) => !s.planning_request?.reviewed_define_v1 || (s.current_step === "implementation_gate" || s.current_step === "complete") && !s.passed_define && !s.accepted_define && !s.clarifications.length && readReviewedDefine(s.planning_request), { message: "Hosted Plan requires the reviewed Define files from the same Step and intent." }).refine((s) => !s.planning_request?.reviewed_define_v1 || !s.plan_revision && !s.plan_revision_context, {
+  message: "Hosted Plan does not accept an operator revision or its context."
+}).refine(passedDefineInRun, { message: PASSED_DEFINE_FOREIGN, path: ["passed_define"] });
 
 // packages/orchestration/dist/types/state/helpers.js
 function newPipelineState(input2) {
@@ -59942,7 +59944,7 @@ function revisionViolations(state, section, draft) {
 }
 
 // packages/orchestration/dist/plan-instructions.js
-var DRAFT_INSTRUCTION = `Write a planning proposal. Return only JSON with step, objective, verification, acceptance_ids, files and risks. Include each Define acceptance ID exactly once, and state an explicit, concrete check in verification for every acceptance criterion in define.acceptance without summarizing or omitting any. In files, list each repository path the step expects to touch, once, at most ${PLAN_FILES_MAX}: relative to the repository root, with / between segments, printable ASCII, at most ${PLAN_FILE_PATH_MAX} characters, no backslash, no colon, no leading /, no . or .. segment, no .git segment or alias of it (.git. or .git~1), no segment that begins with -, and no two paths that differ only by case. In risks, list what could go wrong, at most ${PLAN_RISKS_MAX}, each one line of at most ${PLAN_RISK_MAX_CHARS} characters with a letter or number. Objective, verification and risks are plain text: no invisible character, tab, carriage return or emoji variation selector (write \u26A0 not \u26A0\uFE0F). A draft holding one is redone (refused_drafts names it), at most ${MAX_PLAN_DRAFT_REDOS} times; a risk breaking another rule stops the review. Name at least one risk when a file is on a security, data or contract path (authentication, secrets, permissions, persistence, migrations, schemas, public interfaces). When prior_review is present, address every finding from prior_review.verdict.findings while keeping all acceptance criteria covered. A finding that only the operator can answer stays open: do not answer it by an assumption that define, intent or clarification does not state.`;
+var DRAFT_INSTRUCTION = `Write a planning proposal. Return only JSON with step, objective, verification, acceptance_ids, files and risks. Include each Define acceptance ID exactly once in define.acceptance order, and state an explicit, concrete check in verification for every acceptance criterion in define.acceptance without summarizing or omitting any. In files, list each repository path the step expects to touch, once, at most ${PLAN_FILES_MAX}: relative to the repository root, with / between segments, printable ASCII, at most ${PLAN_FILE_PATH_MAX} characters, no backslash, no colon, no leading /, no . or .. segment, no .git segment or alias of it (.git. or .git~1), no segment that begins with -, and no two paths that differ only by case. In risks, list what could go wrong, at most ${PLAN_RISKS_MAX}, each one line of at most ${PLAN_RISK_MAX_CHARS} characters with a letter or number. Objective, verification and risks are plain text: no invisible character, tab, carriage return or emoji variation selector (write \u26A0 not \u26A0\uFE0F). A draft holding one is redone (refused_drafts names it), at most ${MAX_PLAN_DRAFT_REDOS} times; a risk breaking another rule stops the review. Name at least one risk when a file is on a security, data or contract path (authentication, secrets, permissions, persistence, migrations, schemas, public interfaces). When prior_review is present, address every finding from prior_review.verdict.findings while keeping all acceptance criteria covered. A finding that only the operator can answer stays open: do not answer it by an assumption that define, intent or clarification does not state.`;
 var REVIEW_INSTRUCTION = "Compare the exact proposed plan with Define. Return only JSON with plan_sha256, status (clear, needs_attention or blocked) and findings. Each finding contains acceptance_id and a specific detail or clarification. Clear requires no findings. The plan's files and risks are judged as its objective and verification are: a plan that names no files, a file that no requirement or acceptance criterion of define scopes, or a file on a security, data or contract path (authentication, secrets, permissions, persistence, migrations, schemas, public interfaces) while risks is empty, is a finding. Put such a finding on the acceptance criterion it concerns, or on the first criterion of define.acceptance when it concerns none; one finding per criterion, so join several points about one criterion in its detail. When prior_review is present, it holds the verdict on the plan sent back to the drafter, not that plan: a finding of prior_review.verdict that the plan answers by an assumption that define, intent or clarification does not state stays a finding, and the status is then needs_attention.";
 
 // packages/orchestration/dist/verified-plan.js
@@ -59953,13 +59955,15 @@ function objectiveFor(define2, intent) {
 function verificationFor(define2) {
   return define2.acceptance.map(({ id, text: text3, requirement_ids }) => `${id} [${requirement_ids.join(", ")}]: ${text3}`).join("\n").trimEnd();
 }
+function matchesAcceptanceOrder(define2, ids) {
+  return ids.length === define2.acceptance.length && define2.acceptance.every(({ id }, index2) => ids[index2] === id);
+}
 function verifyPlanProposal(define2, intent, value) {
   const parsed = PlanProposalSchema.safeParse(value);
   if (!parsed.success || intent.trim().length === 0 || parsed.data.files !== void 0 || parsed.data.risks !== void 0)
     return void 0;
   const proposal = parsed.data;
-  const ids = proposal.acceptance_ids;
-  if (ids.length !== define2.acceptance.length || define2.acceptance.some(({ id }, index2) => ids[index2] !== id) || proposal.objective !== objectiveFor(define2, intent) || proposal.verification !== verificationFor(define2))
+  if (!matchesAcceptanceOrder(define2, proposal.acceptance_ids) || proposal.objective !== objectiveFor(define2, intent) || proposal.verification !== verificationFor(define2))
     return void 0;
   return proposal;
 }
@@ -60098,8 +60102,7 @@ function coveredProposal(define2, step2, value) {
   if (!parsed.success)
     return void 0;
   const proposal = parsed.data;
-  const ids = new Set(proposal.acceptance_ids);
-  if (proposal.step !== step2 || !proposal.objective.trim() || !proposal.verification.trim() || ids.size !== proposal.acceptance_ids.length || ids.size !== define2.acceptance.length || define2.acceptance.some(({ id }) => !ids.has(id)))
+  if (proposal.step !== step2 || !proposal.objective.trim() || !proposal.verification.trim() || !matchesAcceptanceOrder(define2, proposal.acceptance_ids))
     return void 0;
   return proposal;
 }
@@ -60137,13 +60140,14 @@ function nextPlanAction(state, define2, request, input_sha256, sentBack, proposa
   return plan ? { plan, action: planAction(REVIEW, reviewId(input_sha256, plan.plan_sha256, sentBack), request.reviewer, { ...context, plan, prior_review: prior_review && { verdict: prior_review.verdict } }) } : { action: planAction(DRAFT, draftId(input_sha256, sentBack, refusals), request.drafter, { ...context, step: request.step, prior_review, ...refusals.length > 0 && { refused_drafts: refusals } }) };
 }
 var overBudget = (action) => !fitsModelAction(JSON.stringify(action));
-function planningInput(state, define2) {
+function planningInput(state, define2, request) {
   return fileSha256(JSON.stringify({
     define: define2,
     intent: state.feature_description,
-    request: state.planning_request,
+    request,
     clarification: clarificationForPlan(state),
-    scope_decision: state.scope_decision
+    scope_decision: state.scope_decision,
+    ...request.reviewed_define_v1 && { transport_run_id: state.run_id }
   }));
 }
 function store(state, planning) {
@@ -60179,7 +60183,7 @@ function reviewPlan(state, define2, result, dispatched, receipts) {
   const request = state.planning_request;
   if (!request)
     return { state };
-  const input_sha256 = planningInput(state, define2);
+  const input_sha256 = planningInput(state, define2, request);
   const prior = state.planning?.input_sha256 === input_sha256 ? state.planning : { input_sha256 };
   if (!boundRecord(state, define2, request, prior))
     return refuse2(state, { input_sha256 }, PLAN_RECORD_UNBOUND);
@@ -60264,7 +60268,7 @@ function planReviewRecord(state, define2) {
   const request = state.planning_request;
   if (!planning || !request)
     return void 0;
-  return define2 && planning.input_sha256 === planningInput(state, define2) && boundRecord(state, define2, request, planning) ? planning : { input_sha256: planning.input_sha256, error: PLAN_RECORD_UNBOUND };
+  return define2 && planning.input_sha256 === planningInput(state, define2, request) && boundRecord(state, define2, request, planning) ? planning : { input_sha256: planning.input_sha256, error: PLAN_RECORD_UNBOUND };
 }
 var REVIEW_REQUIRED2 = { error: { code: "plan_review_required", message: PLAN_REVIEW_REQUIRED } };
 function readReviewedPlan(state, define2, step2) {
@@ -60275,7 +60279,7 @@ function readReviewedPlan(state, define2, step2) {
   const verdict = PlanVerdictSchema.safeParse(reviewed.verdict);
   if (!verdict.success)
     return REVIEW_REQUIRED2;
-  const input_sha256 = planningInput(state, define2);
+  const input_sha256 = planningInput(state, define2, request);
   if (request.step !== step2 || reviewed.input_sha256 !== input_sha256 || reviewed.error !== void 0 || reviewed.revision_refused !== void 0 || verdict.data.status !== "clear")
     return REVIEW_REQUIRED2;
   const current = boundRecord(state, define2, request, reviewed)?.current;

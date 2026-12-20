@@ -913,6 +913,29 @@ describe("hosted Define from an accepted intent", () => {
     return { plan, files, receipt, handoff: source.handoff };
   }
 
+  it("refuses operator revision fields on a hosted Plan checkpoint, separately or together", () => {
+    const { plan, handoff } = reviewedSource();
+    const { state } = begin({ run_id: "run_fresh", planning_request: plan });
+    const [acceptance] = handoff.acceptance;
+    const plan_revision = {
+      run_id: "run_prior", plan_sha256: digest("prior plan"), acceptance_id: acceptance!.id, clarification: "Operator answer",
+    };
+    const plan_revision_context = {
+      acceptance, question: "Which output?", parent_proposal: {
+        step: plan.step, objective: "Deliver.", verification: "Check.", acceptance_ids: handoff.acceptance.map(({ id }) => id),
+      },
+    };
+    const restore = (fields: object) => PipelineStateSchema.safeParse(JSON.parse(JSON.stringify({ ...state, ...fields })));
+    expect(restore({}).success).toBe(true);
+    for (const fields of [{ plan_revision }, { plan_revision_context }, { plan_revision, plan_revision_context }]) {
+      const loaded = restore(fields);
+      expect(loaded.success).toBe(false);
+      if (!loaded.success) expect(loaded.error.issues.map(({ message }) => message)).toEqual([
+        "Hosted Plan does not accept an operator revision or its context.",
+      ]);
+    }
+  });
+
   it("restores a Plan checkpoint, carries the public review and retains only fresh Plan receipts", () => {
     const { plan, receipt, handoff } = reviewedSource();
     const first = begin({ run_id: "run_fresh", planning_request: plan });
@@ -934,6 +957,8 @@ describe("hosted Define from an accepted intent", () => {
       reviewed_plan: { run_id, define_sha256: receipt.define_review.define_sha256, verdict: { status: "clear" } },
       define_review: receipt.define_review,
     });
+    const foreign = { ...saved, run_id: "run_other" };
+    expect(readReviewedPlanReply(foreign, handoff, "delivery")).toHaveProperty("error.code", "plan_review_required");
     const changed = { ...saved, model_receipts: [] };
     expect(readReviewedPlanReply(changed, handoff, "delivery")).toHaveProperty("error.code", "plan_review_required");
   });

@@ -15,6 +15,15 @@ function verificationFor(define: DefineHandoffV1): string {
 }
 
 /**
+ * DefineHandoffV1Schema guarantees unique identifiers. Both proposal paths must retain
+ * their exact sequence for architect-os (tools/plan/src/application/prepare.ts).
+ */
+export function matchesAcceptanceOrder(define: DefineHandoffV1, ids: readonly string[]): boolean {
+  return ids.length === define.acceptance.length &&
+    define.acceptance.every(({ id }, index) => ids[index] === id);
+}
+
+/**
  * A strict proposal must match the saved source, including order, wording and
  * requirement links. The Define names no file and no risk, so a proposal that
  * does is not derived from it: only a drafting model's proposal, reviewed
@@ -28,9 +37,7 @@ export function verifyPlanProposal(
       parsed.data.files !== undefined || parsed.data.risks !== undefined) return undefined;
 
   const proposal = parsed.data;
-  const ids = proposal.acceptance_ids;
-  if (ids.length !== define.acceptance.length ||
-      define.acceptance.some(({ id }, index) => ids[index] !== id) ||
+  if (!matchesAcceptanceOrder(define, proposal.acceptance_ids) ||
       proposal.objective !== objectiveFor(define, intent) ||
       proposal.verification !== verificationFor(define)) return undefined;
   return proposal;

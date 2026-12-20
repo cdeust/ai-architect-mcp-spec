@@ -45,7 +45,7 @@ const define = {
 const proposal = {
   step: "delivery", objective: "Capture the manifest written at build time.",
   verification: "Replay the build and compare the hash of the captured manifest.",
-  acceptance_ids: ["AC-2", "AC-1"],
+  acceptance_ids: ["AC-1", "AC-2"],
 };
 const request = { step: proposal.step, drafter, reviewer, verdict_cap: 20 };
 const seed = newPipelineState({ run_id: define.run_id, feature_description: "Retain the build manifest", planning_request: request });
@@ -140,7 +140,7 @@ describe("the drafted plan and its independent review", () => {
     const prompt = draft.action.invocations[0]!.prompt;
     expect(prompt).toMatch(/^GENIUS: simon, alexander\n/);
     expect(prompt).toContain("Write a planning proposal. Return only JSON with step, objective, verification, " +
-      "acceptance_ids, files and risks. Include each Define acceptance ID exactly once, and state an explicit, concrete check in " +
+      "acceptance_ids, files and risks. Include each Define acceptance ID exactly once in define.acceptance order, and state an explicit, concrete check in " +
       "verification for every acceptance criterion in define.acceptance without summarizing or omitting any. In files, " +
       "list each repository path the step expects to touch, once, at most 64: relative to the repository root, " +
       "with / between segments, printable ASCII, at most 256 characters, no backslash, no colon, no leading /, " +
@@ -476,6 +476,15 @@ describe("attacks on the review evidence", () => {
     }
     // The reason is what the host and the run notes read.
     expect(PLAN_DRAFT_REFUSED).toBe("plan_review: the draft did not provide a complete proposal from the configured model");
+  });
+
+  it("refuses a complete but reordered draft before dispatching its reviewer", () => {
+    const draft = drafting();
+    const reversed = { ...proposal, acceptance_ids: ["AC-2", "AC-1"] };
+    const result = run(draft.state, reply(draft.action, reversed, draftReceipt));
+    expect(result.reasons).toEqual([PLAN_DRAFT_REFUSED]);
+    expect(result.action).toBeUndefined();
+    expect(result.state.planning).toEqual({ ...draft.state.planning, error: PLAN_DRAFT_REFUSED });
   });
 
   it("does not read a reply to another batch, and reads one only for the dispatch the caller saved", () => {
@@ -1157,6 +1166,7 @@ describe("bounded Plan revision loop", () => {
       expect(readReviewedPlan(covered, define, "delivery")).toHaveProperty("reviewed_plan.proposal.objective", "Capture the manifest the build wrote.");
       for (const uncovered of [
         { ...proposal, acceptance_ids: ["AC-2"] },
+        { ...proposal, acceptance_ids: ["AC-2", "AC-1"] },
         { ...proposal, acceptance_ids: ["AC-2", "AC-1", "AC-1"] },
         { ...proposal, step: "release" },
         { ...proposal, verification: " " },
@@ -1179,6 +1189,7 @@ describe("bounded Plan revision loop", () => {
       expect(run(covered).action?.purpose).toBe("judge");
       for (const uncovered of [
         { ...proposal, acceptance_ids: ["AC-2"] },
+        { ...proposal, acceptance_ids: ["AC-2", "AC-1"] },
         { ...proposal, step: "release" },
         { ...proposal, verification: " " },
       ]) {
@@ -1535,9 +1546,10 @@ describe("the files and the risks a drafted proposal names (playbook p. 19-20)",
   });
 
   it("binds a proposal without them to the bytes and digests it had before they existed", () => {
-    // Pinned from the code before files and risks: an old plan keeps its plan_sha256.
-    expect(bound.proposal_sha256).toBe("7a0c67d29fdb1a461e024d7454c82de66638b45afbb7eaa942752061375d5216");
-    expect(bound.plan_sha256).toBe("90fc31076f1df3d2be0599a43cd7215c734499af4d160040d961c9b89db6f0e3");
+    // Hash the original file as written. Its historic criterion order is no longer admitted for a new draft.
+    const original = bindPlanProposal(define, { ...proposal, acceptance_ids: ["AC-2", "AC-1"] });
+    expect(original.proposal_sha256).toBe("7a0c67d29fdb1a461e024d7454c82de66638b45afbb7eaa942752061375d5216");
+    expect(original.plan_sha256).toBe("90fc31076f1df3d2be0599a43cd7215c734499af4d160040d961c9b89db6f0e3");
     const served = readReviewedPlan(reviewed().state, define, "delivery") as { reviewed_plan: { proposal: object } };
     expect(Object.keys(served.reviewed_plan.proposal)).toEqual(["step", "objective", "verification", "acceptance_ids"]);
   });

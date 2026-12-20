@@ -38,7 +38,7 @@ import { clearScopeReview } from "./semantic-review.js";
 import type { ActionResult, NextAction } from "./types/actions.js";
 import type { PipelineState } from "./types/state.js";
 import { planReviewReasons } from "./plan-outcome.js";
-import { bindPlanProposal, fileSha256 } from "./verified-plan.js";
+import { bindPlanProposal, fileSha256, matchesAcceptanceOrder } from "./verified-plan.js";
 import { fitsModelAction, fitsModelReplyText } from "./types/state/bounded-io.js";
 
 type BatchResult = Extract<ActionResult, { kind: "subagent_batch_result" }>;
@@ -79,16 +79,14 @@ function parseReply(result: BatchResult, action: ReviewBatch, expected: PlanMode
 
 /**
  * A drafted proposal for `step`, within one model reply, that states an
- * objective and a verification and names each acceptance ID once.
+ * objective and a verification and names each acceptance ID once in Define order.
  */
 function coveredProposal(define: DefineHandoffV1, step: string, value: unknown): PlanProposal | undefined {
   const parsed = ModelPlanProposalSchema.safeParse(value);
   if (!parsed.success) return undefined;
   const proposal = parsed.data;
-  const ids = new Set(proposal.acceptance_ids);
   if (proposal.step !== step || !proposal.objective.trim() || !proposal.verification.trim() ||
-      ids.size !== proposal.acceptance_ids.length || ids.size !== define.acceptance.length ||
-      define.acceptance.some(({ id }) => !ids.has(id))) return undefined;
+      !matchesAcceptanceOrder(define, proposal.acceptance_ids)) return undefined;
   return proposal;
 }
 
@@ -163,12 +161,14 @@ const overBudget = (action: ReviewBatch): boolean => !fitsModelAction(JSON.strin
 
 /**
  * Every input of the review: a change to any of them starts a fresh draft.
- * JSON leaves out a member that is undefined, so a run with no scope
- * decision keeps the input it had before scope decisions were recorded.
+ * A hosted Plan reuses the Define run id in the published binding. Scope its
+ * private draft and review receipts to the new transport run as well. In a
+ * single run the Define already names the transport, so its digest stays stable.
  */
-function planningInput(state: PipelineState, define: DefineHandoffV1): string {
-  return fileSha256(JSON.stringify({ define, intent: state.feature_description, request: state.planning_request,
-    clarification: clarificationForPlan(state), scope_decision: state.scope_decision }));
+function planningInput(state: PipelineState, define: DefineHandoffV1, request: PlanningRequest): string {
+  return fileSha256(JSON.stringify({ define, intent: state.feature_description, request,
+    clarification: clarificationForPlan(state), scope_decision: state.scope_decision,
+    ...(request.reviewed_define_v1 && { transport_run_id: state.run_id }) }));
 }
 
 function store(state: PipelineState, planning: PlanState): PipelineState {
@@ -227,7 +227,7 @@ export function reviewPlan(state: PipelineState, define: DefineHandoffV1, result
   dispatched: NextAction | null | undefined, receipts?: ReadonlyMap<string, PlanReceipt>): PlanReviewStep {
   const request = state.planning_request;
   if (!request) return { state };
-  const input_sha256 = planningInput(state, define);
+  const input_sha256 = planningInput(state, define, request);
   const prior: PlanState = state.planning?.input_sha256 === input_sha256 ? state.planning : { input_sha256 };
   // The saved record reaches the drafter's and the reviewer's prompts and the report: a record the reducer did not
   // write (handed back altered) stops the review, and none of it is kept.
@@ -394,7 +394,7 @@ export function planReviewRecord(state: PipelineState, define: DefineHandoffV1 |
   const planning = state.planning;
   const request = state.planning_request;
   if (!planning || !request) return undefined;
-  return define && planning.input_sha256 === planningInput(state, define) && boundRecord(state, define, request, planning)
+  return define && planning.input_sha256 === planningInput(state, define, request) && boundRecord(state, define, request, planning)
     ? planning : { input_sha256: planning.input_sha256, error: PLAN_RECORD_UNBOUND };
 }
 
@@ -415,7 +415,7 @@ export function readReviewedPlan(state: PipelineState, define: DefineHandoffV1, 
   // The saved verdict is read again in full: a clear one has no finding.
   const verdict = PlanVerdictSchema.safeParse(reviewed.verdict);
   if (!verdict.success) return REVIEW_REQUIRED;
-  const input_sha256 = planningInput(state, define);
+  const input_sha256 = planningInput(state, define, request);
   if (request.step !== step || reviewed.input_sha256 !== input_sha256 || reviewed.error !== undefined ||
       reviewed.revision_refused !== undefined || verdict.data.status !== "clear") return REVIEW_REQUIRED;
   const current = boundRecord(state, define, request, reviewed)?.current;
@@ -438,7 +438,7 @@ export function acceptPlanClarification(state: PipelineState, define: DefineHand
   // The saved verdict is read again in full: at most one finding per criterion.
   const verdict = PlanVerdictSchema.safeParse(saved?.verdict);
   if (!request || state.run_id !== revision.run_id ||
-      saved?.input_sha256 !== planningInput(state, define) || saved.error !== undefined || !verdict.success ||
+      saved?.input_sha256 !== planningInput(state, define, request) || saved.error !== undefined || !verdict.success ||
       verdict.data.status !== "needs_attention" || verdict.data.plan_sha256 !== revision.plan_sha256) {
     return undefined;
   }
