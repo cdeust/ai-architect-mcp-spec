@@ -19,7 +19,9 @@ overrides:
   vite: ^8.0.16
 
 patchedDependencies:
-  zod@4.6.7: ebd3bacbfac345ad51035e8431c06b65a60c07160c4d5cb45ade9ccf1d0db2ed
+  zod@4.6.7:
+    hash: ebd3bacbfac345ad51035e8431c06b65a60c07160c4d5cb45ade9ccf1d0db2ed
+    path: patches/zod@4.6.7.patch
 
 importers:
 
@@ -2712,7 +2714,7 @@ snapshots:
     dependencies:
       '@hono/node-server': 2.1.8(hono@4.13.20)
       ajv: 8.20.0
-      ajv-formats: 3.0.1
+      ajv-formats: 3.0.1(ajv@8.20.0)
       content-type: 1.0.5
       cors: 2.8.6
       cross-spawn: 7.1.2
@@ -2973,8 +2975,8 @@ snapshots:
       mime-types: 3.0.2
       negotiator: 1.0.0
 
-  ajv-formats@3.0.1:
-    dependencies:
+  ajv-formats@3.0.1(ajv@8.20.0):
+    optionalDependencies:
       ajv: 8.20.0
 
   ajv@8.20.0:
