@@ -41,10 +41,12 @@ class ProductionAuditGate(unittest.TestCase):
             report = Path(directory, "coverage", "cobertura-coverage.xml")
             report.parent.mkdir()
             report.touch()
+            scratch = Path(directory, "unit scratch")
+            scratch.mkdir()
             return subprocess.run(
                 ["bash", "-eo", "pipefail", "-c", MANAGERS + unit],
                 cwd=directory,
-                env={**os.environ, "AUDIT_STATUS": str(audit_status),
+                env={**os.environ, "TMPDIR": str(scratch), "AUDIT_STATUS": str(audit_status),
                      "NPM_AUDIT_STATUS": str(npm_audit_status)},
                 capture_output=True,
                 text=True,
@@ -54,6 +56,11 @@ class ProductionAuditGate(unittest.TestCase):
         result = self.run_unit(0)
         self.assertEqual(result.returncode, 0, result.stderr)
         steps = result.stdout.splitlines()
+        # Both invocations must use the same report inside the sandbox's TMPDIR.
+        coverage = next(step for step in steps if step.startswith("test:coverage "))
+        path = coverage.split("--outputFile.json=", 1)[1]
+        self.assertEqual(Path(path).parents[1].name, "unit scratch")
+        self.assertIn(f"check:docs --report={path}", steps)
         self.assertIn("audit --prod --audit-level high", steps)
         self.assertLess(steps.index("audit --prod --audit-level high"), steps.index("install --frozen-lockfile"))
         mention = "npm audit --prefix scripts/ci-mention --omit=dev --audit-level=high"
