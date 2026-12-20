@@ -142,7 +142,6 @@ describe("scope and edge-case evidence", () => {
     expect(instructions).toContain("Cite the declared condition for an omission, one citation per uncovered condition.");
     expect(instructions).toContain("Give at most 8 citations per axis, and never the same citation or pair twice.");
     expect(JSON.parse(sourceJson!)).toEqual({
-      run_id: seed.run_id,
       sources: [
         { source_id: "request", kind: "operator", text: boundary },
         { source_id: "question-0", kind: "clarification_question", text: question },
@@ -204,6 +203,7 @@ describe("scope and edge-case evidence", () => {
     const { input, action, result } = request();
     const stale = { ...input, feature_description: boundary + " Only text is copied." };
     const foreign = { ...input, run_id: "another-run" };
+    expect(request(foreign).action.invocations[0]!.prompt).toBe(action.invocations[0]!.prompt);
     expect(request(foreign).action.batch_id).not.toBe(action.batch_id);
     expect(request(stale).action.batch_id).not.toBe(action.batch_id);
     expect(request({ ...input, semantic_review_model: "gemini-argon" }).action.batch_id)
@@ -1030,10 +1030,10 @@ describe("scope and edge-case evidence", () => {
         .toEqual(request(base).action);
     });
 
-    it("serializes a run without a planning request as before", () => {
+    it("only sends sources when there are no planning routes or other inputs", () => {
       const { action } = request();
       const sources = JSON.parse(action.invocations[0]!.prompt.split("\n\n")[1]!);
-      expect(Object.keys(sources)).toEqual(["run_id", "sources"]);
+      expect(Object.keys(sources)).toEqual(["sources"]);
     });
   });
 });

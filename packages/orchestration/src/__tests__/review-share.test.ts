@@ -75,6 +75,7 @@ describe("sectionReviewShare", () => {
   it("gives the first section an even share of what the request and its answers leave, and the last what is left", () => {
     const state = standard(() => undefined);
     const first = sectionReviewShare(state, "overview")!;
+    expect(sectionReviewShare({ ...state, run_id: "r" }, "overview")).toBe(first);
     expect(first).toBeGreaterThan(2_000);
     expect(first).toBeLessThan(MODEL_ACTION_MAX_CHARS / N);
     // Nothing drafted yet: each later section's share counts the even shares of fewer sections after it.

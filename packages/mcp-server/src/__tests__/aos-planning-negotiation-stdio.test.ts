@@ -464,6 +464,38 @@ describe("architect-os drives a Define its review refuses through one revision",
     expect(state.planning).toBeUndefined();
   });
 
+  it("replays the same grounded omission in two independent Define runs without granting a handoff", async () => {
+    const prompts: string[] = [];
+    async function replay() {
+      const host = makePlanningHost();
+      const { producer, run_id, outcome } = await hostedDefine(action => {
+        const result = host(action);
+        if (action.kind !== "spawn_subagents" || !action.batch_id.startsWith("self_check_scope_coverage_") ||
+            result.kind !== "subagent_batch_result") return result;
+        prompts.push(action.invocations[0]!.prompt);
+        const finding = {
+          scope_creep: { status: "clear", citations: [] },
+          missing_edge_case: { status: "finding", citations: [{ source_id: "request", quote: "a commit already prepared" }] },
+        };
+        return { ...result, responses: result.responses.map(r => ({ ...r, raw_text: JSON.stringify(finding) })) };
+      });
+      expect(outcome.status).toBe("needs_attention");
+      expect(outcome.reasons.join("\n")).toContain("missing_edge_case");
+      for (const format of ["define_handoff_v1", "define_review_v1"]) {
+        await expect(producer.call("get_pipeline_state", { run_id, format, plan_step: PLAN_STEP }))
+          .rejects.toThrow('"code":"define_not_ready"');
+      }
+      return { run_id, outcome };
+    }
+    const first = await replay();
+    const second = await replay();
+    expect(second.run_id).not.toBe(first.run_id);
+    expect(second.outcome).toEqual(first.outcome);
+    expect(prompts).toHaveLength(2);
+    expect(prompts[0]).toContain("billing.ts::total");
+    expect(prompts[1]).toBe(prompts[0]);
+  });
+
   it.each(["FAIL", "INCONCLUSIVE"])("hosted Define reports %s and withholds the handoff", async refusal => {
     const { producer, run_id, report, outcome } = await hostedDefine(revisingHost(refusal));
     expect(outcome.status).toBe("needs_attention");

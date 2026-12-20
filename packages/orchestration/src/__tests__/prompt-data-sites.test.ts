@@ -41,8 +41,11 @@ describe("the data of every prompt is prompt data", () => {
     expect(line).toBe(promptData(value));
     expect(line).not.toMatch(/[<\u2028\u2029]/);
     expect(JSON.stringify(value)).toContain(HOSTILE);
+    expect(value).not.toHaveProperty("run_id");
+    if (!value || typeof value !== "object") throw new Error("Missing review material");
+    const evidence = { run_id: state.run_id, ...value };
     // A review recorded before its prompt was escaped stays current.
-    expect(semanticReviewDigest(state)).toBe(createHash("sha256").update(JSON.stringify(value)).digest("hex"));
+    expect(semanticReviewDigest(state)).toBe(createHash("sha256").update(JSON.stringify(evidence)).digest("hex"));
   });
 
   it("in a Plan action", () => {
