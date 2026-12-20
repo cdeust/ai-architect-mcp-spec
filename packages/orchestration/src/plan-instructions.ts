@@ -6,14 +6,15 @@
  * p. 19-20), within the bounds of PlanProposalSchema, which the drafter is
  * told, since a proposal past one is refused whole; the reviewer judges them
  * as it judges the objective and the verification, on a known criterion,
- * since a finding on any other is refused.
+ * since a finding on any other is refused. At a revision the drafter reads
+ * the attempt sent back whole; the reviewer, its verdict only.
  */
 import {
   MAX_PLAN_DRAFT_REDOS, PLAN_FILE_PATH_MAX, PLAN_FILES_MAX, PLAN_RISK_MAX_CHARS, PLAN_RISKS_MAX,
 } from "./types/plan-review.js";
 
 export const DRAFT_INSTRUCTION = "Write a planning proposal. Return only JSON with step, objective, verification, " +
-  "acceptance_ids, files and risks. Include each Define acceptance ID exactly once, and state an explicit, concrete check in " +
+  "acceptance_ids, files and risks. Include each Define acceptance ID exactly once in define.acceptance order, and state an explicit, concrete check in " +
   "verification for every acceptance criterion in define.acceptance without summarizing or omitting any. In files, " +
   `list each repository path the step expects to touch, once, at most ${PLAN_FILES_MAX}: relative to the repository root, ` +
   `with / between segments, printable ASCII, at most ${PLAN_FILE_PATH_MAX} characters, no backslash, no colon, no leading /, ` +
@@ -36,5 +37,6 @@ export const REVIEW_INSTRUCTION = "Compare the exact proposed plan with Define. 
   "migrations, schemas, public interfaces) while risks is empty, is a finding. Put such a finding on the " +
   "acceptance criterion it concerns, or on the first criterion of define.acceptance when it concerns none; one " +
   "finding per criterion, so join several points about one criterion in its detail. When prior_review is present, " +
-  "a finding of prior_review.verdict that the plan answers by an assumption that define, intent or clarification " +
-  "does not state stays a finding, and the status is then needs_attention.";
+  "it holds the verdict on the plan sent back to the drafter, not that plan: a finding of prior_review.verdict that the " +
+  "plan answers by an assumption that define, intent or clarification does not state stays a finding, and the status " +
+  "is then needs_attention.";

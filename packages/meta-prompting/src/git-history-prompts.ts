@@ -16,6 +16,7 @@
  * because a PRD-grounding report needs a single compact synthesis, not three
  * History Verdicts to reconcile downstream.
  */
+import { dataBlock, PROMPT_DATA_NOTICE } from "@prd-gen/core";
 
 export interface GitHistoryPromptInput {
   readonly feature_description: string;
@@ -39,14 +40,13 @@ const REPORT_WORD_LIMIT = 400;
 export function buildGitHistoryPrompt(input: GitHistoryPromptInput): string {
   return [
     `<role>You are git-historian. Investigate the repository history at the given codebase path for context relevant to an upcoming PRD, before any spec is drafted.</role>`,
+    PROMPT_DATA_NOTICE,
     "",
-    `<codebase_path>${input.codebase_path}</codebase_path>`,
+    dataBlock("codebase_path", input.codebase_path),
     "",
-    `<feature>${input.feature_description}</feature>`,
+    dataBlock("feature", input.feature_description),
     "",
-    input.grounding_summary
-      ? `<code_graph_hint>\n${input.grounding_summary}\n</code_graph_hint>\n`
-      : "",
+    input.grounding_summary ? dataBlock("code_graph_hint", input.grounding_summary) + "\n" : "",
     `<task>`,
     `Investigate the git history of the zone this feature touches and report:`,
     `- Relevant commits/PRs that shaped this area`,

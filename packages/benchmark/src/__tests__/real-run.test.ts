@@ -11,7 +11,8 @@ const plan: RunPlan = { call_timeout_ms: 600000, limits: { max_invocations: 80, 
   request_size: "tiny", policy: "as-emitted", mode: "sequential", answers: {
     "clarification_answer": { "selected": [], "freeform": "Use OAuth 2.0 authorization code flow with PKCE against one identity provider, Google; sessions last 24 hours; no social account linking; web only." },
     "clarification_continue": { "selected": ["proceed"] },
-    "implementation_gate": { "selected": ["PRD only"] }
+    "implementation_gate": { "selected": ["PRD only"] },
+    "define_acceptance": { "selected": ["accept"] }
   } };
 const ports: Ports = { record: () => {}, clock: () => 0, invoke: cannedInvoke };
 
@@ -235,7 +236,11 @@ it("submits the pilot's shared answer despite different model-generated options"
         ? { ...result, text: JSON.stringify({ question: "Identity provider?", options: [name, "other"] }) } : result;
     } });
     expect(record.terminal.kind).toBe("done");
-    const answers = prompts.flatMap(prompt => [...prompt.matchAll(/^Q: Identity provider\?\nA: (.+)$/gm)].map(match => match[1]));
+    // The clarification and section prompts give the questions and answers as one line of prompt data each.
+    const answers = prompts.flatMap(prompt => [...prompt.matchAll(/^<(?:prior_questions_and_answers|clarifications)>\n(.*)$/gm)]
+      .flatMap(match => (JSON.parse(match[1]!) as Array<{ question: string; answer: string | null }>)
+        .filter(({ question }) => question === "Identity provider?").map(({ answer }) => answer)));
+    expect(answers.length).toBeGreaterThan(0);
     expect(new Set(answers)).toEqual(new Set([shared]));
   }
 });

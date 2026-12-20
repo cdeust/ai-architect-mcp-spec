@@ -43,13 +43,18 @@ export function newPipelineState(input: {
   const now = new Date().toISOString();
   return PipelineStateSchema.parse({
     run_id: input.run_id,
-    current_step: "banner",
+    current_step: input.planning_request?.reviewed_define_v1 ? "implementation_gate" : "banner",
     prd_context: input.prd_context ?? null,
     request_size: input.request_size ?? REQUEST_SIZE_DEFAULT,
     feature_description: input.feature_description,
     ...(input.semantic_review || input.planning_request
       ? { semantic_review_requested: true, semantic_review_model: input.semantic_review_model } : {}),
     ...(input.planning_request ? { planning_request: input.planning_request } : {}),
+    // An unanswered claim becomes INCONCLUSIVE (self-check-verdicts). Hosted Define has
+    // no operator who could settle one, so require a verdict for every subjective claim.
+    ...(input.planning_request?.planning_stage && {
+      verification_policy: { block_on: ["FAIL", "INCONCLUSIVE"], min_subjective_sampled_ratio: 1 },
+    }),
     ...(input.plan_revision ? { plan_revision: input.plan_revision } : {}),
     ...(input.plan_revision_context ? { plan_revision_context: input.plan_revision_context } : {}),
     codebase_path: input.codebase_path ?? null,

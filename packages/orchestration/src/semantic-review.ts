@@ -1,4 +1,5 @@
 import { policyInstructions, policyProof } from "./policy-skills.js";
+import { groundingInstructions } from "./impact-evidence.js";
 import { createHash } from "node:crypto";
 import { agentSubagentType, type SectionType } from "@prd-gen/core";
 import { promptData } from "@prd-gen/meta-prompting";
@@ -60,7 +61,8 @@ function snapshot(state: PipelineState) {
   // A planning run's routes are part of what was reviewed; other runs serialize as before.
   const plan = state.planning_request;
   const planModels = plan && { drafter: plan.drafter, reviewer: plan.reviewer };
-  const evidence = { run_id: state.run_id, review_model: state.semantic_review_model, planModels, sources, policy_skills: policy && policyProof(policy) };
+  const evidence = { run_id: state.run_id, review_model: state.semantic_review_model, planModels, sources,
+    policy_skills: policy && policyProof(policy), define_grounding_v1: plan?.define_grounding_v1 };
   // The digest names the evidence by its JSON, as the reviews recorded before its prompt was escaped did; the
   // prompt carries the same evidence as prompt data, escaped so that no text in it reads as markup or a line end.
   const serialized = promptData(evidence);
@@ -99,7 +101,8 @@ function reviewPrompt(state: PipelineState, serialized: string): string {
   const policy = state.planning_request?.policy_skills
     ? policyInstructions + "\nCite a repository condition by its policy:<name> source_id. It can anchor a finding, never satisfy it or speak for the operator. Use exact quotes only in this private review.\n"
     : "";
-  return policy + REVIEW_INSTRUCTIONS + "\n\n" + serialized;
+  const grounding = state.planning_request?.define_grounding_v1 ? groundingInstructions : "";
+  return policy + grounding + REVIEW_INSTRUCTIONS + "\n\n" + serialized;
 }
 
 /**

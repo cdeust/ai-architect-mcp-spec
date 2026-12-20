@@ -1,4 +1,4 @@
-import { promptData } from "./prompt-data.js";
+import { promptData } from "@prd-gen/core";
 
 /**
  * The operator's scope decision (the answer to the feasibility question, state.scope_decision)

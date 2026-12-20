@@ -9,6 +9,12 @@
  * each finding and, every finding settled, sends the run back to
  * `section_generation` to draft the Define again (define-findings.ts). The
  * revision comes back to this gate and is judged by the same projection.
+ *
+ * A planning run whose Define passed stops on the operator's acceptance
+ * before its Plan is drafted (define-acceptance.ts); once accepted, a run
+ * whose Define is not the accepted one ends at the gate while its Plan is
+ * drafted and reviewed, and after that no Define but the accepted one is
+ * served (define-handoff.ts, readDefineHandoff).
  */
 import type { PlanReceipt } from "../types/plan-review.js";
 import { defineRefusalReasons, projectVerifiedDefine, withPassedDefine } from "../define-handoff.js";
@@ -20,7 +26,10 @@ import {
 import { revisionFileName, revisionNumber } from "../define-revision.js";
 import type { StepHandler } from "../runner.js";
 import type { ActionResult, NextAction } from "../types/actions.js";
+import { withPlanReview } from "../plan-outcome.js";
+import { readReviewedDefine } from "../reviewed-define.js";
 import { reviewPlan } from "../reviewed-plan.js";
+import { endOnChangedDefine, holdForAcceptance } from "../define-acceptance.js";
 import { type PipelineState } from "../types/state.js";
 import { initialPostSpecs, type PostSpecsState } from "../types/state/post-specs-state.js";
 import { IMPLEMENTATION_GATE_QUESTION_ID } from "./protocol-ids.js";
@@ -102,8 +111,8 @@ function revise(state: PipelineState): ReturnType<StepHandler> {
 }
 
 /**
- * The report of this document is written. A refused review with an
- * unsettled finding asks about it; any other run finishes.
+ * After the report, hosted Define returns findings to its host. Only
+ * interactive runs ask for a decision on an unsettled finding.
  *
  * Only an answer under the id of the open question is read: one that names
  * another question (another run, another document, another finding) changes
@@ -112,6 +121,7 @@ function revise(state: PipelineState): ReturnType<StepHandler> {
  * third ends the run as "Stop" does (answerOptionQuestion).
  */
 function reviseOrFinish(state: PipelineState, postSpecs: PostSpecsState, result: ActionResult | undefined): ReturnType<StepHandler> {
+  if (state.planning_request?.planning_stage) return finish(state, postSpecs);
   const open = openFinding(state);
   if (!open) return finish(state, postSpecs);
   const question = findingQuestion(state, open);
@@ -145,6 +155,8 @@ function finishAutomatic(state: PipelineState, result: ActionResult | undefined,
   const projection = projectVerifiedDefine(refreshed);
   let checked: PipelineState;
   if ("error" in projection) {
+    // An accepted Define that no longer projects is not the Define accepted: the run ends, and no revision starts.
+    if (state.accepted_define) return endOnChangedDefine(state);
     // A review that is all that refuses is recorded with its report; its findings are asked once the report is written.
     const reviewed = withReviewRound(refreshed);
     checked = refreshDefineOutcome(reviewed.state, [
@@ -153,10 +165,15 @@ function finishAutomatic(state: PipelineState, result: ActionResult | undefined,
       ...defineRefusalReasons(refreshed, projection).map(message => ({ message })),
       ...(reviewed.refusal === undefined ? [] : [{ message: reviewed.refusal }]),
     ]);
+  } else if (state.planning_request?.planning_stage) {
+    // Publish only the reviewed Define. Its acceptance belongs to the later host decision.
+    checked = refreshed;
   } else {
-    // A passed Define is planned before the report: the independent Plan
-    // review (planning runs only) keeps its own outcome, apart from Define's.
-    const plan = reviewPlan(refreshed, projection.handoff, result, dispatched, receipts);
+    // A passed Define is planned before the report, once the operator accepted it: the independent
+    // Plan review (planning runs only) keeps its own outcome, apart from Define's.
+    const accepted = state.planning_request ? holdForAcceptance(refreshed, projection.handoff, result, dispatched) : { state: refreshed };
+    if (accepted.action) return accepted;
+    const plan = reviewPlan(accepted.state, projection.handoff, result, dispatched, receipts);
     if (plan.action) return { state: plan.state, action: plan.action };
     checked = plan.state;
   }
@@ -168,6 +185,17 @@ function finishAutomatic(state: PipelineState, result: ActionResult | undefined,
 
 export const handleImplementationGate: StepHandler = ({ state, result, dispatched, receipts }) => {
   // An automatic run evaluates its Define once, before its report: a visit after the report reads no evidence again.
+  if (state.planning_request?.reviewed_define_v1) {
+    const source = readReviewedDefine(state.planning_request);
+    if (!source) return endOnChangedDefine(state);
+    const plan = reviewPlan(state, source.handoff, result, dispatched, receipts);
+    if (plan.action) return { state: plan.state, action: plan.action };
+    const outcome = withPlanReview({ status: "passed", reasons: [] }, plan.state.planning);
+    return {
+      state: { ...plan.state, current_step: "complete" },
+      action: { kind: "done", summary: "Plan review concluded.", artifacts: [], outcome },
+    };
+  }
   if (state.semantic_review_requested) {
     return finishAutomatic(recordReportWrite(state, result), result, dispatched, receipts);
   }

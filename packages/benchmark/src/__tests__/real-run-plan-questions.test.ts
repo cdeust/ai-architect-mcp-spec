@@ -20,6 +20,7 @@ const unreachable = new Map([
   ["prd_context", "Both plans declare the PRD kind."],
   ["feasibility_focus", "The OAuth feature description does not trigger the epic gate."],
   ["pr_gate", "Both plans select PRD only at the implementation gate."],
+  ["define_acceptance", "Only a planning run is asked to accept its Define, and no arm of either plan starts one."],
 ]);
 
 function assignedQuestion(node: Node) {

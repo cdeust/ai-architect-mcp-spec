@@ -17,7 +17,8 @@
     },
     "clarification_continue": { "selected": ["proceed"] },
     "self_check_verify_budget": { "selected": ["Reduced sample"] },
-    "implementation_gate": { "selected": ["PRD only"] }
+    "implementation_gate": { "selected": ["PRD only"] },
+    "define_acceptance": { "selected": ["accept"] }
   },
   "policies": {
     "eval": {

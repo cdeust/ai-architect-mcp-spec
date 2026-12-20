@@ -1,10 +1,13 @@
 import { missingPolicy, policyProof } from "./policy-skills.js";
+import { readReviewedDefine } from "./reviewed-define.js";
+import { groundingProof } from "./impact-evidence.js";
 import { permitsDefineHandoff } from "./architect-os-boundary.js";
 import { findDefineDecisionConflicts } from "./define-decisions.js";
 import { scopeReviewFindings, semanticReviewFindings } from "./semantic-review.js";
 import type { ScopeFinding } from "./scope-review-findings.js";
 import { jiraTicketsRefusal } from "./jira-refusal.js";
-import { planReviewRecord } from "./reviewed-plan.js";
+import { planReviewRecord, publicDefineReview } from "./reviewed-plan.js";
+import { awaitsDefineAcceptance, defineSha256, DEFINE_NOT_ACCEPTED } from "./define-acceptance.js";
 import { z } from "zod";
 import { isDeepStrictEqual } from "node:util";
 import { DefineHandoffV1Schema, isBlockingViolation, toHandoffTickets, type DefineHandoffV1 } from "@prd-gen/core";
@@ -15,7 +18,7 @@ import { documentSections, prdSections } from "./section-plan.js";
 import type { DoneOutcome, NextAction } from "./types/actions.js";
 import type { PipelineState } from "./types/state.js";
 
-type RefusalCode = "define_not_pending" | "define_not_ready" | "define_document_invalid";
+type RefusalCode = "define_not_pending" | "define_not_ready" | "define_document_invalid" | typeof DEFINE_NOT_ACCEPTED.code;
 type Refusal = { readonly error: { readonly code: RefusalCode; readonly message: string } };
 type Projection = { readonly handoff: DefineHandoffV1 } | Refusal;
 /** The handoff with the intent its verified plan is derived from. */
@@ -33,6 +36,9 @@ export { defineEnvelopeText } from "./define-envelope.js";
  * here, so a record the reducer did not write is reported as such.
  */
 export function readPlanReviewRecord(state: PipelineState): PipelineState["planning"] {
+  if (state.planning_request?.reviewed_define_v1) {
+    return planReviewRecord(state, readReviewedDefine(state.planning_request)?.handoff);
+  }
   const projection = projectVerifiedDefine(state);
   return planReviewRecord(state, "handoff" in projection ? projection.handoff : undefined);
 }
@@ -112,17 +118,53 @@ function readPassedDefine(
   return { handoff: passed.handoff, intent: passed.intent };
 }
 
-/** Read a validated Define checkpoint without granting implementation authority. */
+/**
+ * Read a validated Define checkpoint without granting implementation authority.
+ * A hosted Define is published for review before the host accepts it.
+ * An interactive planning run exposes its Define while it waits for acceptance
+ * (define-acceptance.ts), and after it only when it is, byte for byte, the
+ * Define the operator accepted: any other, or one never accepted, is refused
+ * as DEFINE_NOT_ACCEPTED.
+ */
 export function readDefineHandoff(state: PipelineState, action: NextAction | null): Planning {
+  if (state.planning_request?.reviewed_define_v1) {
+    const source = readReviewedDefine(state.planning_request);
+    return source ? { handoff: source.handoff, intent: state.feature_description } : { error: DEFINE_NOT_ACCEPTED };
+  }
+  const read = readGateDefine(state, action);
+  if ("error" in read || !state.planning_request || awaitsDefineAcceptance(action) || state.planning_request.planning_stage) return read;
+  return state.accepted_define?.define_sha256 === defineSha256(read.handoff) ? read : { error: DEFINE_NOT_ACCEPTED };
+}
+
+/**
+ * Public companion to a hosted define_handoff_v1. The caller has just read that
+ * handoff through readDefineHandoff. Require the exact reply in the receipt
+ * ledger even for a checkpoint whose handoff an older version could read.
+ * Only hashes of policy inputs and no provider session ids cross the boundary.
+ */
+export function readHostedDefineReview(state: PipelineState, step: string | undefined) {
+  const request = state.planning_request;
+  const passed = state.passed_define;
+  const define_review = passed && publicDefineReview(state, defineSha256(passed.handoff));
+  if (!request?.planning_stage || step !== request.step || !define_review) {
+    return { error: { code: "define_review_unavailable", message: "A clear hosted Define review for this Step is required." } };
+  }
+  return {
+    run_id: state.run_id, step, accepted_intent_v1: passed.accepted_intent_v1, define_review, policy_skills: passed.policy_skills,
+    ...groundingProof(request.define_grounding_v1),
+  };
+}
+
+function readGateDefine(state: PipelineState, action: NextAction | null): Planning {
   if (state.passed_define) return readPassedDefine(state, state.passed_define, action);
-  // Without a snapshot: the pending question, or an automatic completion saved
-  // before the gate kept snapshots.
+  // Without a snapshot: the pending question or the pending acceptance, or an
+  // automatic completion saved before the gate kept snapshots.
   const automatic = state.semantic_review_requested && state.post_specs?.automatic_define === 1 &&
     state.current_step === "complete" && state.post_specs.decision === "prd_only" && action?.kind === "done";
   const legacy = state.current_step === "implementation_gate" && action?.kind === "ask_user" &&
     action.question_id === IMPLEMENTATION_GATE_QUESTION_ID &&
     (!state.post_specs || state.post_specs.decision === "pending");
-  if (!automatic && !legacy) {
+  if (!automatic && !legacy && !awaitsDefineAcceptance(action)) {
     // A run that finished without keeping a Define says why when its document does.
     const reason = state.current_step === "complete" ? projectDefineState(state) : undefined;
     if (reason && "error" in reason) return reason;

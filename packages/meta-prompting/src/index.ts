@@ -21,4 +21,5 @@ export {
   type GitHistoryPromptInput,
 } from "./git-history-prompts.js";
 
-export { promptData } from "./prompt-data.js";
+// The one path of prompt data lives in @prd-gen/core, so the judges of @prd-gen/verification share it.
+export { promptData } from "@prd-gen/core";

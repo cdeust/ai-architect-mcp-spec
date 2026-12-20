@@ -284,6 +284,13 @@ export const handleClarification: StepHandler = ({ state, result }) => {
     };
   }
 
+  // A hosted job consumes a complete intent. Only a new intent can add operator decisions.
+  if (state.planning_request?.planning_stage) {
+    return {
+      state: { ...state, proceed_signal: true, current_step: "budget" },
+      action: { kind: "emit_message", message: "Hosted Define uses the accepted intent without clarification." },
+    };
+  }
   const bounds = computeBounds(state);
   const expectedRound = state.clarifications.length + 1;
   const hasUserAnswer = result?.kind === "user_answer";

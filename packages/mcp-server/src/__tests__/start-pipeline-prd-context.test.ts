@@ -91,12 +91,15 @@ describe("start_pipeline: the kind and the size a host declares, over MCP (#119)
       "accepted_intent_v1",
       "codebase_path",
       "cortex_enabled",
+      "define_grounding_v1",
       "feature_description",
       "impact_evidence_v1",
       "plan_step",
+      "planning_stage",
       "policy_skills",
       "prd_context",
       "request_size",
+      "reviewed_define_v1",
       "semantic_review",
       "skip_preflight",
     ]);
@@ -107,6 +110,7 @@ describe("start_pipeline: the kind and the size a host declares, over MCP (#119)
     expect(schema.properties.semantic_review.description).toMatch(/scope and declared edge-case coverage/);
     expect(schema.properties.prd_context.description).toMatch(/^The kind of PRD the request calls for, declared by the host/);
     // A size is not a kind.
+    expect(schema.properties.planning_stage).toMatchObject({ const: "define", type: "string" });
     expect(schema.properties.prd_context.enum).not.toContain("tiny");
     expect(schema.properties.request_size.enum).toEqual(["standard", "tiny"]);
   });
