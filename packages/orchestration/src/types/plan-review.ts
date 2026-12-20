@@ -8,7 +8,7 @@ import { readableLine, readableText, UNSEEN_CHARACTER_REFUSAL } from "@prd-gen/c
 import { MAX_ATTEMPTS } from "../handlers/section-generation-constants.js";
 import { DefineGroundingSchema, ImpactEvidenceInputSchema } from "../impact-evidence.js";
 import { PolicySkillsSchema } from "../policy-skills.js";
-import { MODEL_REPLY_MAX_CHARS } from "./state/bounded-io.js";
+import { MAX_RESPONSE_CHARS, MODEL_REPLY_MAX_CHARS } from "./state/bounded-io.js";
 
 /**
  * Whether a value's compact JSON fits one model reply (MODEL_REPLY_MAX_CHARS).
@@ -43,6 +43,7 @@ export type PlanRevisionError = z.infer<typeof RevisionError>;
 export type PlanError = z.infer<typeof PlanError>;
 
 const Digest = z.string().regex(/^[a-f0-9]{64}$/);
+export { Digest as PlanDigestSchema };
 /** Host-declared intent acceptance. Spec verifies the feature bytes, not the identity of the human. */
 export const AcceptedIntentV1Schema = z.strictObject({ source_sha256: Digest, feature_sha256: Digest });
 const Provider = z.enum(["anthropic", "openai", "google"]);
@@ -216,6 +217,12 @@ export type PlanProposal = z.infer<typeof PlanProposalSchema>;
 /** A proposal a drafting model wrote: the same shape, within one model reply. */
 export const ModelPlanProposalSchema = PlanProposalSchema.refine(fitsPlanReply);
 
+// One MCP reply followed by the host's LF per Git file.
+const hostedFile = z.string().max(MAX_RESPONSE_CHARS + 1);
+export const ReviewedDefineFilesSchema = z.strictObject({
+  define_handoff_v1: hostedFile, define_review_v1: hostedFile,
+});
+
 /**
  * The planning request of a run. The reviewer, and the panel reviewer that
  * judges architecture claims beside it, must each use another model than the
@@ -225,6 +232,7 @@ export const ModelPlanProposalSchema = PlanProposalSchema.refine(fitsPlanReply);
  */
 export const PlanningRequestSchema = z.strictObject({
   planning_stage: z.literal("define").optional(),
+  reviewed_define_v1: ReviewedDefineFilesSchema.optional(),
   define_grounding_v1: DefineGroundingSchema.optional(),
   accepted_intent_v1: AcceptedIntentV1Schema.optional(),
   policy_skills: PolicySkillsSchema.optional(),

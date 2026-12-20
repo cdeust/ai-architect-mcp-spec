@@ -26,6 +26,8 @@ import {
 import { revisionFileName, revisionNumber } from "../define-revision.js";
 import type { StepHandler } from "../runner.js";
 import type { ActionResult, NextAction } from "../types/actions.js";
+import { withPlanReview } from "../plan-outcome.js";
+import { readReviewedDefine } from "../reviewed-define.js";
 import { reviewPlan } from "../reviewed-plan.js";
 import { endOnChangedDefine, holdForAcceptance } from "../define-acceptance.js";
 import { type PipelineState } from "../types/state.js";
@@ -183,6 +185,17 @@ function finishAutomatic(state: PipelineState, result: ActionResult | undefined,
 
 export const handleImplementationGate: StepHandler = ({ state, result, dispatched, receipts }) => {
   // An automatic run evaluates its Define once, before its report: a visit after the report reads no evidence again.
+  if (state.planning_request?.reviewed_define_v1) {
+    const source = readReviewedDefine(state.planning_request);
+    if (!source) return endOnChangedDefine(state);
+    const plan = reviewPlan(state, source.handoff, result, dispatched, receipts);
+    if (plan.action) return { state: plan.state, action: plan.action };
+    const outcome = withPlanReview({ status: "passed", reasons: [] }, plan.state.planning);
+    return {
+      state: { ...plan.state, current_step: "complete" },
+      action: { kind: "done", summary: "Plan review concluded.", artifacts: [], outcome },
+    };
+  }
   if (state.semantic_review_requested) {
     return finishAutomatic(recordReportWrite(state, result), result, dispatched, receipts);
   }

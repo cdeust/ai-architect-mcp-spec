@@ -8,6 +8,8 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ### Added
 
+- **Hosted Plan.** A host that verified a spec merge can give `start_pipeline` the two exact files in `reviewed_define_v1`. A fresh run drafts and independently reviews a Plan for the original Define without another clarification or acceptance round. The public scope receipt travels with the Plan. The host authenticates the files and the Git decision.
+
 - **Hosted Define.** A planning host can request `planning_stage: "define"` after an intent merge. The job ends after independent review, with diagnostics for unresolved findings. A passing job serves `define_handoff_v1` and a separate `define_review_v1` bound to it. The host retains the acceptance decision. The default interactive run is unchanged.
 
 ### Backlog

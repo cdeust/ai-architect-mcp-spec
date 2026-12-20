@@ -61,6 +61,10 @@ const handleGetPipelineState: ToolCallback<ReturnType<typeof getPipelineStateInp
         return { content: [{ type: "text" as const, text: JSON.stringify({ error: DEFINE_NOT_ACCEPTED }) }], isError: true };
       }
 
+      if (state.planning_request?.reviewed_define_v1 && format !== "reviewed_plan_v1") {
+        const error = { code: "reviewed_plan_required", message: "Hosted Plan serves only reviewed_plan_v1." };
+        return { content: [{ type: "text" as const, text: JSON.stringify({ error }) }], isError: true };
+      }
       // The deterministic v1 projections cannot bind the repository policy.
       // Do not silently substitute an unreviewed plan for a reviewed one.
       if (state.planning_request?.policy_skills && format !== "reviewed_plan_v1") {
@@ -113,7 +117,7 @@ const handleGetPipelineState: ToolCallback<ReturnType<typeof getPipelineStateInp
       // The private policy must stay intact. If even the diagnostic floor cannot
       // travel, keep the checkpoint and its narrow, paged selectors available.
       const request = state.planning_request;
-      if ((request?.policy_skills || request?.impact_evidence_v1 || request?.define_grounding_v1) && full.__bounded.final_chars > MAX_RESPONSE_CHARS)
+      if ((request?.policy_skills || request?.impact_evidence_v1 || request?.define_grounding_v1 || request?.reviewed_define_v1) && full.__bounded.final_chars > MAX_RESPONSE_CHARS)
         return planningSizeError("policy_state");
       payload = full;
     } else if (format === "grounding") {

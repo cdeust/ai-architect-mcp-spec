@@ -43,7 +43,7 @@ export function newPipelineState(input: {
   const now = new Date().toISOString();
   return PipelineStateSchema.parse({
     run_id: input.run_id,
-    current_step: "banner",
+    current_step: input.planning_request?.reviewed_define_v1 ? "implementation_gate" : "banner",
     prd_context: input.prd_context ?? null,
     request_size: input.request_size ?? REQUEST_SIZE_DEFAULT,
     feature_description: input.feature_description,

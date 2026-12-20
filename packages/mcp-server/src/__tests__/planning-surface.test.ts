@@ -67,6 +67,7 @@ function configure(env: Record<string, string | undefined>) {
 }
 
 const REFUSALS = {
+  plan_define_mismatch: "Hosted Plan requires the exact reviewed Define files for this intent, Step, policy and route pair.",
   plan_stage_incomplete: "Hosted Define requires plan_step, prd_context and an accepted, nonblank intent.",
   plan_policy_requires_step: "Policy skills require a planning run.",
   plan_policy_too_large: "The complete policy input exceeds the model action budget.",
@@ -329,6 +330,10 @@ describe("start_pipeline for a planning run", () => {
     const { tools } = await client.listTools();
     const start = tools.find((tool) => tool.name === "start_pipeline")!;
     const properties = start.inputSchema.properties as Record<string, Record<string, unknown>>;
+    expect(properties.reviewed_define_v1).toMatchObject({
+      type: "object", required: ["define_handoff_v1", "define_review_v1"],
+      description: "Start Plan alone from the host-accepted Define. Supply both exact compact JSON files with terminal LF, plan_step and accepted_intent_v1. The host verifies the Git merge.",
+    });
     expect(properties.accepted_intent_v1?.description).toBe(
       "For plan_step only: host attestation of the accepted source revision and exact UTF-8 feature_description. No raw draft or path.");
     expect(properties.plan_step).toEqual({
@@ -436,6 +441,99 @@ describe("a planning run driven over MCP", () => {
     else expect(envelope).not.toHaveProperty("state_summary.accepted_intent_v1");
     return finish(envelope, respond);
   }
+
+  async function reviewedDefineFiles() {
+    const accepted_intent_v1 = accepted(PLANNING_START.feature_description);
+    const { run_id } = await drive(undefined, { ...PLANNING_START, planning_stage: "define", accepted_intent_v1 });
+    const read = async (format: string) => {
+      const result = await call("get_pipeline_state", { run_id, format, plan_step: PLAN_STEP });
+      expect(result.isError).toBeFalsy();
+      return result.content[0]!.text + "\n";
+    };
+    return {
+      ...PLANNING_START, accepted_intent_v1,
+      reviewed_define_v1: { define_handoff_v1: await read("define_handoff_v1"), define_review_v1: await read("define_review_v1") },
+    };
+  }
+
+  it("starts a fresh Plan with only the exact hosted files and independently reviews that Plan", async () => {
+    const start = await reviewedDefineFiles();
+    const { define_handoff_v1, define_review_v1 } = start.reviewed_define_v1;
+    const source = JSON.parse(define_review_v1);
+    const find = runs.find.bind(runs);
+    const isolated = vi.spyOn(runs, "find").mockImplementation(id =>
+      id === source.run_id ? { kind: "unknown" } : find(id));
+    try {
+      const result = await call("start_pipeline", start);
+      expect(result.isError, result.content[0]?.text).toBeFalsy();
+      const first = body(result) as { run_id: string; action: unknown };
+      expect(first.run_id).not.toBe(source.run_id);
+      expect(first).toHaveProperty("state_summary.planning_stage", "plan");
+      expect(first.action).toMatchObject({ kind: "spawn_subagents", batch_id: expect.stringMatching(/^spec_plan_draft_/) });
+      const get = (format: string) => call("get_pipeline_state", { run_id: first.run_id, format, plan_step: PLAN_STEP });
+      expect(body(await get("reviewed_plan_v1"))).toHaveProperty("error.code", "plan_review_required");
+      const batches: string[] = [];
+      const host = makePlanningHost();
+      const { action } = await finish(first, request => {
+        if (request.kind !== "spawn_subagents") throw new Error("Unexpected hosted action " + request.kind);
+        batches.push(request.batch_id);
+        return host(request);
+      });
+      expect(batches).toEqual([expect.stringMatching(/^spec_plan_draft_/), expect.stringMatching(/^spec_plan_review_/)]);
+      expect(action).toMatchObject({ kind: "done", outcome: { status: "passed", reasons: [] } });
+      expect((await get("define_handoff_v1")).content[0]!.text + "\n").toBe(define_handoff_v1);
+      expect(body(await get("reviewed_plan_v1"))).toMatchObject({
+        reviewed_plan: { run_id: source.run_id, define_sha256: hash(define_handoff_v1), verdict: { status: "clear" } },
+        define_review: source.define_review,
+      });
+      expect((await get("define_review_v1")).isError).toBe(true);
+      for (const format of ["verified_plan_v1", "implementation_review_v1"]) {
+        const refused = await get(format);
+        expect(refused.isError).toBe(true);
+        expect(body(refused)).toEqual({ error: {
+          code: "reviewed_plan_required", message: "Hosted Plan serves only reviewed_plan_v1.",
+        } });
+      }
+    } finally { isolated.mockRestore(); }
+  });
+
+  it("rejects a partial, foreign or conflicting hosted Plan before dispatch", async () => {
+    const start = await reviewedDefineFiles();
+    const before = runs.inFlightCount();
+    const { define_handoff_v1, define_review_v1 } = start.reviewed_define_v1;
+    for (const change of [
+      { accepted_intent_v1: undefined },
+      { accepted_intent_v1: { ...start.accepted_intent_v1, source_sha256: hash("other") } },
+      { plan_step: "other" }, { planning_stage: "define" },
+      { feature_description: " ", accepted_intent_v1: accepted(" "), reviewed_define_v1: {
+        define_handoff_v1, define_review_v1: JSON.stringify({ ...JSON.parse(define_review_v1), accepted_intent_v1: accepted(" ") }) + "\n",
+      } },
+      { reviewed_define_v1: { define_handoff_v1, define_review_v1: define_review_v1.trimEnd() } },
+      { reviewed_define_v1: { define_handoff_v1: "not JSON", define_review_v1 } },
+      { plan_step: undefined, accepted_intent_v1: undefined, cortex_enabled: undefined },
+    ]) await refused({ ...start, ...change }, "plan_define_mismatch");
+    await refused({ ...start, feature_description: "Changed" }, "plan_intent_mismatch");
+    const missing = await call("start_pipeline", { ...start, reviewed_define_v1: { define_handoff_v1 } });
+    expect(missing.isError).toBe(true);
+    expect(runs.inFlightCount()).toBe(before);
+  });
+
+  it("dispatches no panel for Plan and withholds a proposal if its independent review fails", async () => {
+    const start = await reviewedDefineFiles();
+    const result = await call("start_pipeline", { ...start, request_size: "standard" });
+    expect(result.isError).toBeFalsy();
+    const host = makePlanningHost();
+    const { run_id, action } = await finish(body(result) as { run_id: string; action: unknown }, request => {
+      const reply = host(request);
+      if (reply.kind === "subagent_batch_result" && reply.batch_id.startsWith("spec_plan_review_")) {
+        reply.responses[0]!.raw_text = "{}";
+      }
+      return reply;
+    });
+    expect(action).toMatchObject({ kind: "done", outcome: { status: "needs_attention" } });
+    expect(body(await call("get_pipeline_state", { run_id, format: "reviewed_plan_v1", plan_step: PLAN_STEP })))
+      .toHaveProperty("error.code", "plan_review_required");
+  });
 
   it("refuses a hosted checkpoint with missing inputs, decisions or a Plan", async () => {
     const accepted_intent_v1 = accepted(PLANNING_START.feature_description);

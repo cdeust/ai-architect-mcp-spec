@@ -8,14 +8,11 @@ import { PipelineStepSchema } from "./pipeline-step.js";
 import { SectionStatusSchema } from "./section-status.js";
 import { SemanticReviewStateFields, VerificationPlanSnapshotSchema } from "./verification-plan.js";
 import { contentSha256 } from "../../write-integrity.js";
+import { readReviewedDefine } from "../../reviewed-define.js";
 import { PlanningStateFields } from "../plan-review.js";
 import { DefineRevisionStateFields } from "./define-revision.js";
 import { ScopeDecisionStateFields } from "./scope-decision.js";
-import {
-  CLARIFICATION_TURN_CHARS,
-  MAX_CLARIFICATION_TURNS,
-  MAX_PIPELINE_ERRORS,
-} from "./bounded-io.js";
+import { CLARIFICATION_TURN_CHARS, MAX_CLARIFICATION_TURNS, MAX_PIPELINE_ERRORS } from "./bounded-io.js";
 import { PostSpecsStateSchema } from "./post-specs-state.js";
 import { VerifyBudgetConfigSchema } from "./verify-budget.js";
 import { VerificationPolicySchema } from "./verification-policy.js";
@@ -494,5 +491,12 @@ export const PipelineStateSchema = z.object({
     s.planning_request.accepted_intent_v1 && s.feature_description.trim() && s.prd_context && s.semantic_review_requested &&
     !s.clarifications.length && !s.accepted_define && !s.planning
   ), { message: "Hosted Define requires a complete accepted intent, context and review, without operator answers or a Plan." })
+  .refine(s => !s.planning_request?.reviewed_define_v1 || (
+    (s.current_step === "implementation_gate" || s.current_step === "complete") &&
+    !s.passed_define && !s.accepted_define && !s.clarifications.length && readReviewedDefine(s.planning_request)
+  ), { message: "Hosted Plan requires the reviewed Define files from the same Step and intent." })
+  .refine(s => !s.planning_request?.reviewed_define_v1 || (!s.plan_revision && !s.plan_revision_context), {
+    message: "Hosted Plan does not accept an operator revision or its context.",
+  })
   .refine(passedDefineInRun, { message: PASSED_DEFINE_FOREIGN, path: ["passed_define"] });
 export type PipelineState = z.infer<typeof PipelineStateSchema>;

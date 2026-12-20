@@ -38,7 +38,7 @@ import { z } from "zod";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StdioClientTransport } from "@modelcontextprotocol/sdk/client/stdio.js";
 import { CallToolResultSchema } from "@modelcontextprotocol/sdk/types.js";
-import type { NextAction } from "@prd-gen/orchestration";
+import type { ActionResult, NextAction } from "@prd-gen/orchestration";
 import { drafter, makePlanningHost, panel, PLAN_STEP, PLANNING_START as START, PLANNING_VERDICT_CAP, reviewer, routeEnv } from "./fixtures/planning-host.js";
 
 // Each request of the SDK client is bounded by its default request timeout (DEFAULT_REQUEST_TIMEOUT_MSEC, 60 s,
@@ -240,6 +240,63 @@ describe("architect-os starts a reviewed planning run on the built bundle", () =
   ])("refuses to start a planning run with %s configured", async (_name, env) => {
     const producer = await connect(env);
     await expect(producer.call("start_pipeline", START)).rejects.toThrow('"code":"plan_models_unavailable"');
+  });
+
+  it("carries only the two Git files between two independent stdio servers", async () => {
+    const accepted_intent_v1 = { feature_sha256: digest(START.feature_description), source_sha256: digest("intent.md") };
+    const start = { ...START, accepted_intent_v1 };
+    const define = await connect();
+    const first = JSON.parse(await define.call("start_pipeline", { ...start, planning_stage: "define" }));
+    const answer = makePlanningHost();
+    let action: NextAction = first.action;
+    while (action.kind !== "done") {
+      if (action.kind !== "spawn_subagents" && action.kind !== "write_file") throw Error("Unexpected Define action " + action.kind);
+      action = JSON.parse(await define.call("submit_action_result", { run_id: first.run_id, result: answer(action) })).action;
+    }
+    expect(action.outcome?.status).toBe("passed");
+    const file = async (format: string) => await define.call("get_pipeline_state", {
+      run_id: first.run_id, format, plan_step: PLAN_STEP,
+    }) + "\n";
+    const define_handoff_v1 = await file("define_handoff_v1");
+    const define_review_v1 = await file("define_review_v1");
+    await define.client.close();
+
+    // connect gives each process an empty HOME. No checkpoint is shared.
+    const plan = await connect();
+    const request = { ...start, reviewed_define_v1: { define_handoff_v1, define_review_v1 } };
+    const second = JSON.parse(await plan.call("start_pipeline", request));
+    const sibling = JSON.parse(await plan.call("start_pipeline", request));
+    expect(second.state_summary.planning_stage).toBe("plan");
+    expect(second.run_id).not.toBe(first.run_id);
+    expect(sibling.run_id).not.toBe(second.run_id);
+    const respond = makePlanningHost();
+    const submit = async (run_id: string, result: ActionResult) =>
+      JSON.parse(await plan.call("submit_action_result", { run_id, result })).action;
+    action = second.action;
+    let other: NextAction = sibling.action;
+    for (const prefix of ["spec_plan_draft_", "spec_plan_review_"]) {
+      if (action.kind !== "spawn_subagents" || other.kind !== "spawn_subagents") throw Error("Expected Plan actions");
+      expect(action.batch_id.startsWith(prefix)).toBe(true);
+      expect(other.batch_id.startsWith(prefix)).toBe(true);
+      expect(other.batch_id).not.toBe(action.batch_id);
+      expect(other.invocations[0]!.invocation_id).toBe(other.batch_id);
+      expect(action.invocations[0]!.invocation_id).toBe(action.batch_id);
+      // A late answer from the other run cannot advance this one, even for an identical proposal.
+      const reply = respond(action);
+      expect(await submit(sibling.run_id, reply)).toEqual(other);
+      other = await submit(sibling.run_id, respond(other));
+      action = await submit(second.run_id, reply);
+    }
+    expect(action).toMatchObject({ kind: "done", outcome: { status: "passed", reasons: [] } });
+    expect(other).toEqual(action);
+    const published = async (run_id: string) => plan.call("get_pipeline_state", {
+      run_id, format: "reviewed_plan_v1", plan_step: PLAN_STEP,
+    });
+    const text = await published(second.run_id);
+    expect(await published(sibling.run_id)).toBe(text);
+    const result = planReview.parse(JSON.parse(text));
+    expect(result.reviewed_plan).toMatchObject({ run_id: first.run_id, define_sha256: digest(define_handoff_v1) });
+    expect(result.define_review).toEqual(JSON.parse(define_review_v1).define_review);
   });
 
   it.each([

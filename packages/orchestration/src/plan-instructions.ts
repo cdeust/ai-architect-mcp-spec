@@ -14,7 +14,7 @@ import {
 } from "./types/plan-review.js";
 
 export const DRAFT_INSTRUCTION = "Write a planning proposal. Return only JSON with step, objective, verification, " +
-  "acceptance_ids, files and risks. Include each Define acceptance ID exactly once, and state an explicit, concrete check in " +
+  "acceptance_ids, files and risks. Include each Define acceptance ID exactly once in define.acceptance order, and state an explicit, concrete check in " +
   "verification for every acceptance criterion in define.acceptance without summarizing or omitting any. In files, " +
   `list each repository path the step expects to touch, once, at most ${PLAN_FILES_MAX}: relative to the repository root, ` +
   `with / between segments, printable ASCII, at most ${PLAN_FILE_PATH_MAX} characters, no backslash, no colon, no leading /, ` +

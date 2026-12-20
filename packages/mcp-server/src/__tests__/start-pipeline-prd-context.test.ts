@@ -99,6 +99,7 @@ describe("start_pipeline: the kind and the size a host declares, over MCP (#119)
       "policy_skills",
       "prd_context",
       "request_size",
+      "reviewed_define_v1",
       "semantic_review",
       "skip_preflight",
     ]);
