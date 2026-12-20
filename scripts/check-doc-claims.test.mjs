@@ -16,7 +16,7 @@ function fixture(t) {
     "README.md": "# No test count is claimed here\n",
     "package.json": '{"description":"17 tests."}\n',
     "manifest.json": '{"long_description":"17 tests."}\n',
-    ".claude-plugin/marketplace.json": '{"plugins":[{"description":"17 tests."}]}\n',
+    ".claude-plugin/marketplace.json": '{"plugins":[{"name":"ai-architect-mcp-spec","description":"17 tests."}]}\n',
     ".claude-plugin/plugin.json": '{"description":"17 tests."}\n',
     ".bestpractices.json": '{"test_justification":"17 tests","test_most_justification":"17 tests"}\n',
   };
@@ -109,7 +109,7 @@ test("a missing distribution count is diagnosed before --fix writes any file", (
 
   const result = f.run("--fix");
   assert.equal(result.status, 1, result.stderr);
-  assert.match(result.stderr, /\.claude-plugin\/marketplace\.json: expected at least 1 test count claim\(s\), found 0/);
+  assert.match(result.stderr, /\.claude-plugin\/marketplace\.json: description: expected a test count claim/);
   assert.equal(f.read(file), missing);
   assert.equal(f.read(manifest), stale);
 });
@@ -168,4 +168,42 @@ test("failed, empty, missing-count and malformed reports cannot rewrite claims",
     assert.match(result.stderr, /Cannot check documented test count:/);
     assert.equal(f.read("package.json"), untouched);
   }
+});
+
+test("other JSON fields cannot stand in for the published description", (t) => {
+  const f = fixture(t);
+  for (const [file, field] of [
+    ["package.json", "description"],
+    ["manifest.json", "long_description"],
+    [".claude-plugin/plugin.json", "description"],
+  ]) {
+    const original = f.read(file);
+    const stale = `{"${field}":"16\\u0020tests","notes":"17 tests"}`;
+    f.write(file, stale);
+    const result = f.run();
+    assert.equal(result.status, 1, result.stderr);
+    assert.ok(result.stderr.includes(`${file}: ${field}: claims 16, suite has 17`));
+    assert.equal(f.run("--fix").status, 1);
+    assert.equal(f.read(file), stale);
+    f.write(file, original);
+  }
+});
+
+test("only the Spec marketplace entry owns the claim, and --fix preserves unrelated values", (t) => {
+  const f = fixture(t);
+  const file = ".claude-plugin/marketplace.json";
+  const spec = { name: "ai-architect-mcp-spec", description: "17 tests" };
+  const other = { name: "other", description: "17 tests" };
+  for (const plugins of [[other], [spec, spec], [other, { ...spec, description: "suite" }]]) {
+    f.write(file, JSON.stringify({ plugins }));
+    const result = f.run();
+    assert.equal(result.status, 1);
+    assert.match(result.stderr, /description: expected a test count claim/);
+  }
+  const original = JSON.stringify({ plugins: [spec, { ...other, description: "16 tests" }] });
+  f.write(file, original);
+  const result = f.run("--fix");
+  assert.equal(result.status, 1);
+  assert.match(result.stderr, /requires a manual edit/);
+  assert.equal(f.read(file), original);
 });

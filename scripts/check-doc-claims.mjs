@@ -21,13 +21,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual, parseArgs } from "node:util";
 
-/** Files that quote the test count and each required field or minimum claim count. */
+/** Files that quote the test count and each required JSON field. */
 const CLAIM_FILES = [
-  ["README.md", 0],
-  ["package.json", 1],
-  ["manifest.json", 1],
-  [".claude-plugin/marketplace.json", 1],
-  [".claude-plugin/plugin.json", 1],
+  ["README.md", null],
+  ["package.json", ["description"]],
+  ["manifest.json", ["long_description"]],
+  [".claude-plugin/marketplace.json", ["description"]],
+  [".claude-plugin/plugin.json", ["description"]],
   // The OpenSSF answers quote the count twice (test / test_most). Those are
   // read by bestpractices.dev off the default branch and become a public
   // assurance claim, which is the strongest reason of all to keep them true.
@@ -89,6 +89,13 @@ function rewriteClaims(source, expected, reportDrift) {
   return { after, count };
 }
 
+function fieldOwner(file, document) {
+  if (file !== ".claude-plugin/marketplace.json") return document;
+  if (!Array.isArray(document?.plugins)) return undefined;
+  const matches = document.plugins.filter(plugin => plugin?.name === "ai-architect-mcp-spec");
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
 function checkNamedClaims(file, before, proposed, required, expected) {
   const missing = [];
   const unresolved = [];
@@ -101,9 +108,11 @@ function checkNamedClaims(file, before, proposed, required, expected) {
     missing.push(`${file}: expected valid JSON for published test count claims`);
     return { missing, unresolved, fixSafe: false };
   }
-  const desired = { ...published };
+  const desired = structuredClone(published);
+  const target = fieldOwner(file, desired);
+  const proposedTarget = fieldOwner(file, rewritten);
   for (const field of required) {
-    const value = published?.[field];
+    const value = target?.[field];
     const fieldDrift = [];
     const { after, count } = rewriteClaims(typeof value === "string" ? value : "", expected, (num) => {
       fieldDrift.push(`${file}: ${field}: claims ${num}, suite has ${expected}`);
@@ -112,8 +121,8 @@ function checkNamedClaims(file, before, proposed, required, expected) {
       missing.push(`${file}: ${field}: expected a test count claim`);
       continue;
     }
-    desired[field] = after;
-    if (rewritten?.[field] !== after) unresolved.push(...fieldDrift);
+    target[field] = after;
+    if (proposedTarget?.[field] !== after) unresolved.push(...fieldDrift);
   }
   // Reuse the text patch only when it achieves all named corrections and
   // changes no other JSON value; never serialize the whole file for --fix.
@@ -142,14 +151,10 @@ function main() {
 
   for (const [file, requiredClaims] of CLAIM_FILES) {
     const before = readFileSync(file, "utf8");
-    const { after, count } = rewriteClaims(before, expected, (num) => {
+    const { after } = rewriteClaims(before, expected, (num) => {
       drifted.push(`${file}: claims ${num}, suite has ${expected}`);
     });
-    if (typeof requiredClaims === "number") {
-      if (count < requiredClaims) {
-        missing.push(`${file}: expected at least ${requiredClaims} test count claim(s), found ${count}`);
-      }
-    } else {
+    if (requiredClaims) {
       const checked = checkNamedClaims(file, before, after, requiredClaims, expected);
       missing.push(...checked.missing);
       drifted.push(...checked.unresolved);
