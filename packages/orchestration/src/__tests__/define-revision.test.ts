@@ -15,7 +15,7 @@ import { describe, expect, it } from "vitest";
 import {
   defineEnvelopeText, readHostedDefineReview, readReviewedDefine, readReviewedPlanReply, readPlanReviewRecord,
   ReviewedDefineFilesSchema,
-  claimIdsInJudgePrompt, makeCannedDispatcher, newPipelineState, PipelineStateSchema, readDefineHandoff, readReviewedPlan, step,
+  DoneActionSchema, claimIdsInJudgePrompt, makeCannedDispatcher, newPipelineState, PipelineStateSchema, readDefineHandoff, readReviewedPlan, step,
   type ActionResult, type NextAction, type PipelineState,
 } from "../index.js";
 import { draftRevision, revisionFileName, revisionNumber, revisionViolations } from "../define-revision.js";
@@ -904,6 +904,7 @@ describe("hosted Define from an accepted intent", () => {
 
   function reviewedSource() {
     const { state, action } = proceed({}, hosted());
+    expect(action).not.toHaveProperty("define_refusal_v1");
     const source = readDefineHandoff(state, action);
     const receipt = readHostedDefineReview(state, "delivery");
     if ("error" in source || "error" in receipt) throw new Error("Missing cleared Define");
@@ -1092,8 +1093,79 @@ describe("hosted Define from an accepted intent", () => {
     }
   });
 
+  it("accepts only closed diagnostics on a refused completion", () => {
+    const claim = { claim_type: "fr_traceability", claim_id: "FR-001", ordinal: 1, verdict: "FAIL" };
+    const accepted = (claims: unknown[], status = "needs_attention") => DoneActionSchema.safeParse({
+      kind: "done", summary: "", outcome: { status, reasons: [] }, define_refusal_v1: { blocked_claims: claims },
+    }).success;
+    for (const claim_id of ["AC-1", "FR-123456789", "NFR-0", null]) {
+      expect(accepted([{ ...claim, claim_id }])).toBe(true);
+    }
+    for (const claim_id of ["!AC-1", "AC-1!", "AC-", "AC-1234567890", "AC-a", "AC-:", "AC-/", "TEST-001-secret"]) {
+      expect(accepted([{ ...claim, claim_id }])).toBe(false);
+    }
+    expect(accepted([], "needs_attention")).toBe(false);
+    expect(accepted([claim], "passed")).toBe(false);
+    expect(DoneActionSchema.safeParse({
+      kind: "done", summary: "", define_refusal_v1: { blocked_claims: [claim] },
+    }).success).toBe(false);
+    for (const change of [{ ordinal: 0 }, { ordinal: 1.5 }, { rationale: "private" }, { verdict: "private" }]) {
+      expect(accepted([{ ...claim, ...change }])).toBe(false);
+    }
+  });
+
+  it("discloses only document coordinates, in document order, once per blocked verdict", () => {
+    const texts = { ...FIRST, testing: "function testPrivateName() {}" };
+    const state = gate([
+      { claim_id: "TEST-001-testPrivateName", verdict: "FAIL" }, FAILED, FAILED, { ...FAILED, verdict: "INCONCLUSIVE" },
+      { claim_id: "AC-999", verdict: "FAIL" }, { claim_id: "FR-001", verdict: "INCONCLUSIVE" },
+      ...passedAll(["FR-001", "AC-002"]),
+    ], {
+      planning_request: request, feature_description,
+      verification_policy: { block_on: ["INCONCLUSIVE", "FAIL"], min_subjective_sampled_ratio: 0,
+        on_unsampled_below_ratio: "warn", on_cross_model_disagreement: "warn" },
+    }, true, texts);
+    const { action } = afterReport(state);
+    expect(action).toHaveProperty("define_refusal_v1", { blocked_claims: [
+      { claim_type: "fr_traceability", claim_id: "FR-001", ordinal: 1, verdict: "INCONCLUSIVE" },
+      { claim_type: "acceptance_criteria_completeness", claim_id: "AC-002", ordinal: 4, verdict: "FAIL" },
+      { claim_type: "acceptance_criteria_completeness", claim_id: "AC-002", ordinal: 4, verdict: "INCONCLUSIVE" },
+      { claim_type: "test_coverage", claim_id: null, ordinal: 6, verdict: "FAIL" },
+    ] });
+  });
+
+  it("requires both a refusal and a matching verdict before disclosing coordinates", () => {
+    // Older checkpoints can omit the outcome or the verification summary independently.
+    const state = gate([FAILED], { planning_request: request, feature_description });
+    const pending = state.pending_completion!;
+    const refused = { status: "needs_attention" as const, reasons: ["another refusal"] };
+    for (const completion of [
+      { ...pending, outcome: undefined },
+      { ...pending, outcome: { status: "passed" as const, reasons: [] } },
+      { ...pending, outcome: refused, verification: undefined },
+      { ...pending, outcome: refused, verification: { ...pending.verification!, judge_verdicts: undefined } },
+    ]) {
+      const checkpoint = PipelineStateSchema.parse({ ...state, current_step: "finalize", pending_completion: completion });
+      const { action } = step({ state: checkpoint });
+      expect(action.kind).toBe("done");
+      expect(action).not.toHaveProperty("define_refusal_v1");
+      if (action.kind === "done") expect(action.outcome).toEqual(completion.outcome);
+    }
+
+    for (const extra of [[], [{ claim_id: "AC-999", verdict: "FAIL" }]]) {
+      const state = gate([...passedAll(), ...extra], { planning_request: request, feature_description });
+      const { action } = afterReport({ ...state, pending_completion: { ...state.pending_completion!,
+        outcome: { status: "needs_attention", reasons: ["another refusal"] } } });
+      expect(action).toMatchObject({ kind: "done", outcome: { status: "needs_attention" } });
+      expect(action).not.toHaveProperty("define_refusal_v1");
+    }
+  });
+
   it("reports an unresolved finding and finishes without publishing or waiting for an answer", () => {
     const { state, action, actions } = proceed(refuseAc2, hosted());
+    expect(action).toHaveProperty("define_refusal_v1", { blocked_claims: [
+      { claim_type: "acceptance_criteria_completeness", claim_id: "AC-002", ordinal: 4, verdict: "FAIL" },
+    ] });
     expect(action).toMatchObject({ kind: "done", outcome: { status: "needs_attention" } });
     expect(actions.some(a => a.kind === "ask_user")).toBe(false);
     expect(actions).toContainEqual(expect.objectContaining({ kind: "write_file", content: expect.stringContaining(REASON) }));
@@ -1118,6 +1190,7 @@ describe("the review a round records", () => {
     const ended = step({ state: remembered.state,
       result: { kind: "tool_result", correlation_id: remembered.action.correlation_id, success: true, data: {} } });
     expect(ended.action).toMatchObject({ kind: "done", outcome: REFUSED_OUTCOME });
+    expect(ended.action).not.toHaveProperty("define_refusal_v1");
     expect(ended.state.define_revision).toBeUndefined();
 
     // A self-check that did not pass refuses for another reason than the review: no question would settle it.
