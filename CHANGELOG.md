@@ -18,6 +18,8 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Define review inputs (#486).** Identical sources and routes now produce the same scope review prompt and section budgets across runs. The receipt and action IDs still bind to the original run. Different answers, drafts or model judgments can still produce different outcomes. Architect OS retains control of intent acceptance and Plan admission.
+
 - **Request boundaries (#491).** A period after a path, URL or email ends the sentence even when its last segment spells an abbreviation. CommonMark joins a plain title without punctuation to the next line, so “Add SSO login” followed by “It needs Google and GitHub, plus SAML.” triggers the interactive scope question. A blank line separates the two. Leading HTML blocks are skipped, tables read as paragraphs, and a valid YAML mapping such as `Note: …` between front matter delimiters is metadata. An accepted Architect OS intent keeps its original scope.
 
 - **Markdown parsing (#499).** A non-breaking space after a tag name or a complete inline tag can keep the first paragraph of a request visible. With markdown-it 15.1.0, tables share a limit of 100,000 automatically filled cells per document. Once exhausted, complete rows still count, but a row that needs another cell ends the table.

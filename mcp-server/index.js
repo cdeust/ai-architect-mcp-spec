@@ -58496,15 +58496,15 @@ function snapshot(state) {
   }
   const plan = state.planning_request;
   const planModels = plan && { drafter: plan.drafter, reviewer: plan.reviewer };
-  const evidence2 = {
-    run_id: state.run_id,
+  const material = {
     review_model: state.semantic_review_model,
     planModels,
     sources,
     policy_skills: policy && policyProof(policy),
     define_grounding_v1: plan?.define_grounding_v1
   };
-  const serialized = promptData(evidence2);
+  const evidence2 = { run_id: state.run_id, ...material };
+  const serialized = promptData(material);
   const digest = createHash3("sha256").update(JSON.stringify(evidence2)).digest("hex");
   const planned = prdSections(state.sections);
   const types = new Set(planned.map((section) => section.section_type));

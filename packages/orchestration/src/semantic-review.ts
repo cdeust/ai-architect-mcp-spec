@@ -58,14 +58,16 @@ function snapshot(state: PipelineState) {
       sources.push({ source_id: "policy:" + name, kind: "repository_policy", text });
     }
   }
-  // A planning run's routes are part of what was reviewed; other runs serialize as before.
+  // A planning run's routes are part of the review material.
   const plan = state.planning_request;
   const planModels = plan && { drafter: plan.drafter, reviewer: plan.reviewer };
-  const evidence = { run_id: state.run_id, review_model: state.semantic_review_model, planModels, sources,
+  const material = { review_model: state.semantic_review_model, planModels, sources,
     policy_skills: policy && policyProof(policy), define_grounding_v1: plan?.define_grounding_v1 };
-  // The digest names the evidence by its JSON, as the reviews recorded before its prompt was escaped did; the
-  // prompt carries the same evidence as prompt data, escaped so that no text in it reads as markup or a line end.
-  const serialized = promptData(evidence);
+  // The journal binds a review to its run. Its transport ID is not a review
+  // source and must not change the prompt or the space left for each draft.
+  // Keep the original key order for receipts saved before this separation.
+  const evidence = { run_id: state.run_id, ...material };
+  const serialized = promptData(material);
   const digest = createHash("sha256").update(JSON.stringify(evidence)).digest("hex");
   const planned = prdSections(state.sections);
   const types = new Set(planned.map(section => section.section_type));
@@ -75,7 +77,7 @@ function snapshot(state: PipelineState) {
   return { sources, serialized, digest, complete };
 }
 
-/** The digest of what a scope review reads for `state` (run, routes, operator sources, and sections). */
+/** Binds the scope review material to the run that produced it. */
 export function semanticReviewDigest(state: PipelineState): string {
   return snapshot(state).digest;
 }
