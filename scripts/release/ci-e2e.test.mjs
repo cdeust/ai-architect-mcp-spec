@@ -74,6 +74,9 @@ const posix = process.platform !== "win32";
 
 test.skipIf(!posix)("E2E builds once and tests manifest, portable runtime and staged MCPB in order", () => {
   expect(packageManager).toMatch(/^pnpm@\d+\.\d+\.\d+$/);
+  // Dependabot reads engines before guessing the writer from lockfileVersion.
+  // pnpm 11 drops the patch path that frozen pnpm 10 installs require (#498, #499).
+  expect(manifest.engines.pnpm).toBe("^" + packageManager.slice("pnpm@".length));
   for (const command of Object.values(ci).filter((value) => typeof value === "string")) {
     for (const [, declaration] of command.matchAll(installer)) {
       expect(declaration).toBe(packageManager);

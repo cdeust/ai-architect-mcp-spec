@@ -47,8 +47,6 @@ const EPIC_SIGNALS = [
 const ABBREVIATIONS = new Set(["a.k.a", "a.m", "cf", "e.g", "eg", "i.e", "ie", "incl", "p.m", "viz", "vs"]);
 /** An abbreviation of capitals, each with its period: "U.S", "E.U", "U.S.A". */
 const CAPITAL_ABBREVIATION = /^(\p{Lu}\.)+\p{Lu}$/u;
-/** The word a period ends, read backward from the period (lastIndex): only a standalone abbreviation can continue it. */
-const WORD_BEFORE = /(?<=(?:^|[\s\p{Ps}\p{Pi}\p{Pd}"'])([\p{L}.]+))/uy;
 /** A blank then a capital, read from where it starts (lastIndex). */
 const CAPITAL_AFTER = /\s+\p{Lu}/uy;
 
@@ -66,9 +64,11 @@ const CAPITAL_AFTER = /\s+\p{Lu}/uy;
  * overlap, and the cut of a line is linear in its length.
  */
 function endsSentence(line: string, end: number): boolean {
-  WORD_BEFORE.lastIndex = end;
-  // A suffix of a path, address or URL is not a word, even if it spells "i.e." or "U.S.".
-  const word = WORD_BEFORE.exec(line)?.[1];
+  // Read backward from this period. A suffix of a path, address or URL is not a
+  // standalone word, even if it spells "i.e." or "U.S.".
+  const wordBefore = /(?<=(?:^|[\s\p{Ps}\p{Pi}\p{Pd}"'])([\p{L}.]+))/uy;
+  wordBefore.lastIndex = end;
+  const word = wordBefore.exec(line)?.[1];
   if (word === undefined) return true;
   if (ABBREVIATIONS.has(word.toLowerCase())) return false;
   if (!CAPITAL_ABBREVIATION.test(word)) return true;

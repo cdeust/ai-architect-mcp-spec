@@ -245,6 +245,16 @@ describe("epic detection, measured: the trades", () => {
 });
 
 describe("feasibility-gate: the question", () => {
+  it.each([
+    ["Add SSO login\nIt needs Google and GitHub, plus SAML.", true],
+    ["Add SSO login\n\nIt needs Google and GitHub, plus SAML.", false],
+    ["Read src/a.b. Then add Google and GitHub, plus SAML.", false],
+  ] as const)("asks for a focus only when the statement joins features in %j", (text, asks) => {
+    const out = step({ state: stateAt(text) });
+    if (asks) expect(out.action).toMatchObject({ kind: "ask_user", question_id: "feasibility_focus" });
+    else expect(out.state.current_step).toBe("clarification");
+  });
+
   it("non-epic input advances to clarification with emit_message", () => {
     const out = step({ state: stateAt("simple OAuth login feature") });
     expect(out.action.kind).not.toBe("ask_user");
