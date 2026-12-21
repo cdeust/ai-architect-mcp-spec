@@ -18,7 +18,7 @@ import { entryPractices, markedCapabilities, practiceCoverage, validateSlice, vi
 import { renderFlow } from "./flow-view.mjs";
 import { STRUCTURE_PATH } from "./structure-view.mjs";
 import { layout, onBoundary, pathConflict, renderPlaybook, routeEdges } from "./playbook-view.mjs";
-import { BEGIN, END, LOOP_BEGIN, LOOP_END, markdownText, renderLoopBlock, renderReadmeBlock, withReadmeBlock, withReadmeBlocks } from "./readme-block.mjs";
+import { BEGIN, END, LOOP_BEGIN, LOOP_END, PLAYBOOK_BEGIN, PLAYBOOK_END, markdownText, renderLoopBlock, renderPlaybookBlock, renderReadmeBlock, withPlaybookBlock, withReadmeBlock, withReadmeBlocks } from "./readme-block.mjs";
 import { DIGEST_PATH, LOOP_PATH, LOOP_VIEW_DIGEST_PATH, REPOSITORIES, SHARED_FILES, checkDigests, sha256, validateLoop } from "./shared-data.mjs";
 import { PINNED_SELF, layoutDigest, loopLayout, renderLoop } from "./loop-view.mjs";
 import { LOOK, badge, esc, fit, measure, wrap } from "./svg-kit.mjs";
@@ -619,6 +619,30 @@ describe("the views follow the slice in both directions", () => {
       const line = block.split("\n").find((each) => each.startsWith(`| ${c.title} |`));
       expect(line.split(" | ")[2]).toBe(`\`${c.status}\``);
     }
+  });
+});
+
+describe("the playbook section of the README", () => {
+  it("lists what is not built under its practice, and nothing that is", () => {
+    const block = renderPlaybookBlock(SLICE);
+    const readme = REPO.read(README_PATH);
+    expect(readme.slice(readme.indexOf(PLAYBOOK_BEGIN), readme.indexOf(PLAYBOOK_END) + PLAYBOOK_END.length)).toBe(block);
+    expect(block).toContain("## Which of the playbook's practices does Spec cover, and where are its gaps?");
+    expect(block).toContain("- Evals: Live model eval run in CI with API key `next`.");
+    expect(block).not.toContain("Prompt eval harness");
+    expect(block).not.toContain("Architect OS returns its step record `ready`");
+  });
+
+  it("says so when every capability of a practice is built", () => {
+    const built = { ...SLICE, capabilities: SLICE.capabilities.filter((cap) => cap.status === "ready") };
+    const block = renderPlaybookBlock(built);
+    expect(block).toContain("Every capability of the practices Spec touches is built.");
+    expect(block).not.toContain("Not built yet");
+  });
+
+  it("refuses a README without exactly one playbook section", () => {
+    expect(() => withPlaybookBlock(`${PLAYBOOK_BEGIN} only`, SLICE)).toThrow("README_BLOCK_MISSING: README.md needs exactly one spec-playbook block");
+    expect(withPlaybookBlock(`a ${PLAYBOOK_BEGIN} old ${PLAYBOOK_END} b`, SLICE)).toBe(`a ${renderPlaybookBlock(SLICE)} b`);
   });
 });
 
