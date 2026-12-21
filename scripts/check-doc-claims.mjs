@@ -2,17 +2,13 @@
 /**
  * check-doc-claims.mjs — fail when a number the docs advertise stops being true.
  *
- * The test count is quoted in six user-facing places: the README badge, the
- * README summary line, the README `pnpm test` comment, package.json,
- * manifest.json, and both .claude-plugin descriptions. Every one of those is
- * read by a prospective user, and every one of them went stale twice within a
- * single working session — first at 877 while the suite was at 962, then at
- * 962 while it was at 1496. Correcting it by hand is what failed; this makes
- * the claim checkable instead.
+ * The distribution and OpenSSF files publish the count. Check those copies
+ * and any README claims on every Pipeline run, not only before a release.
  *
  * Usage:
- *   node scripts/check-doc-claims.mjs            # verify (exit 1 on drift)
- *   node scripts/check-doc-claims.mjs --fix      # rewrite the docs to match
+ *   node scripts/check-doc-claims.mjs                    # run the suite, then verify
+ *   node scripts/check-doc-claims.mjs --report report.json # reuse a successful suite's JSON
+ *   node scripts/check-doc-claims.mjs --fix               # rewrite stale claims
  *
  * The actual count comes from vitest's own JSON reporter rather than from
  * anything this script counts itself, so the number in the docs and the number
@@ -23,18 +19,19 @@ import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync, mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { isDeepStrictEqual, parseArgs } from "node:util";
 
-/** Files that quote the test count, with the shapes they quote it in. */
+/** Files that quote the test count and each required JSON field. */
 const CLAIM_FILES = [
-  "README.md",
-  "package.json",
-  "manifest.json",
-  ".claude-plugin/marketplace.json",
-  ".claude-plugin/plugin.json",
+  ["README.md", null],
+  ["package.json", ["description"]],
+  ["manifest.json", ["long_description"]],
+  [".claude-plugin/marketplace.json", ["description"]],
+  [".claude-plugin/plugin.json", ["description"]],
   // The OpenSSF answers quote the count twice (test / test_most). Those are
   // read by bestpractices.dev off the default branch and become a public
   // assurance claim, which is the strongest reason of all to keep them true.
-  ".bestpractices.json",
+  [".bestpractices.json", ["test_justification", "test_most_justification"]],
 ];
 
 /** Every phrasing the count appears in. `%d` stands in for the number. */
@@ -44,7 +41,20 @@ const PATTERNS = [
   /(\b)(\d+)( tests\b)/g,
 ];
 
-function actualTestCount() {
+function countFromReport(path) {
+  const report = JSON.parse(readFileSync(path, "utf8"));
+  if (
+    report?.success !== true ||
+    !Number.isSafeInteger(report.numTotalTests) ||
+    report.numTotalTests <= 0
+  ) {
+    throw new Error("expected a successful Vitest report with a positive integer numTotalTests");
+  }
+  return report.numTotalTests;
+}
+
+function actualTestCount(reportPath) {
+  if (reportPath !== undefined) return countFromReport(reportPath);
   const dir = mkdtempSync(join(tmpdir(), "doc-claims-"));
   const out = join(dir, "results.json");
   try {
@@ -57,40 +67,113 @@ function actualTestCount() {
         stdio: ["ignore", "ignore", "inherit"],
       });
     } catch {
-      console.error(
-        "Cannot check documented claims: the test suite did not pass, so the\n" +
-          "authoritative test count is unknown. Fix the suite first — the failing\n" +
-          "test is the real finding, not the documentation.",
-      );
-      process.exit(2);
+      throw new Error("the test suite did not pass, so the authoritative test count is unknown");
     }
-    const report = JSON.parse(readFileSync(out, "utf8"));
-    if (typeof report.numTotalTests !== "number") {
-      console.error("vitest JSON report has no numTotalTests — cannot verify doc claims.");
-      process.exit(2);
-    }
-    return report.numTotalTests;
+    return countFromReport(out);
   } finally {
     rmSync(dir, { recursive: true, force: true });
   }
 }
 
-function main() {
-  const fix = process.argv.includes("--fix");
-  const expected = actualTestCount();
-  const drifted = [];
+function rewriteClaims(source, expected, reportDrift) {
+  let after = source;
+  let count = 0;
+  for (const pattern of PATTERNS) {
+    after = after.replace(pattern, (whole, lead, num, tail) => {
+      count++;
+      if (Number(num) === expected) return whole;
+      reportDrift(num);
+      return `${lead}${expected}${tail}`;
+    });
+  }
+  return { after, count };
+}
 
-  for (const file of CLAIM_FILES) {
-    const before = readFileSync(file, "utf8");
-    let after = before;
-    for (const pattern of PATTERNS) {
-      after = after.replace(pattern, (whole, lead, num, tail) => {
-        if (Number(num) === expected) return whole;
-        drifted.push(`${file}: claims ${num}, suite has ${expected}`);
-        return `${lead}${expected}${tail}`;
-      });
+function fieldOwner(file, document) {
+  if (file !== ".claude-plugin/marketplace.json") return document;
+  if (!Array.isArray(document?.plugins)) return undefined;
+  const matches = document.plugins.filter(plugin => plugin?.name === "ai-architect-mcp-spec");
+  return matches.length === 1 ? matches[0] : undefined;
+}
+
+function checkNamedClaims(file, before, proposed, required, expected) {
+  const missing = [];
+  const unresolved = [];
+  let published;
+  let rewritten;
+  try {
+    published = JSON.parse(before);
+    rewritten = JSON.parse(proposed);
+  } catch {
+    missing.push(`${file}: expected valid JSON for published test count claims`);
+    return { missing, unresolved, fixSafe: false };
+  }
+  const desired = structuredClone(published);
+  const target = fieldOwner(file, desired);
+  const proposedTarget = fieldOwner(file, rewritten);
+  for (const field of required) {
+    const value = target?.[field];
+    const fieldDrift = [];
+    const { after, count } = rewriteClaims(typeof value === "string" ? value : "", expected, (num) => {
+      fieldDrift.push(`${file}: ${field}: claims ${num}, suite has ${expected}`);
+    });
+    if (count === 0) {
+      missing.push(`${file}: ${field}: expected a test count claim`);
+      continue;
     }
-    if (fix && after !== before) writeFileSync(file, after);
+    target[field] = after;
+    if (proposedTarget?.[field] !== after) unresolved.push(...fieldDrift);
+  }
+  // Reuse the text patch only when it achieves all named corrections and
+  // changes no other JSON value; never serialize the whole file for --fix.
+  return { missing, unresolved, fixSafe: isDeepStrictEqual(rewritten, desired) };
+}
+
+function main() {
+  let fix;
+  let expected;
+  try {
+    const { values } = parseArgs({
+      options: { fix: { type: "boolean" }, report: { type: "string" } },
+    });
+    fix = values.fix;
+    expected = actualTestCount(values.report);
+  } catch (error) {
+    console.error(`Cannot check documented test count: ${error.message}`);
+    process.exitCode = 2;
+    return;
+  }
+
+  const drifted = [];
+  const missing = [];
+  const manualFix = [];
+  const updates = new Map();
+
+  for (const [file, requiredClaims] of CLAIM_FILES) {
+    const before = readFileSync(file, "utf8");
+    const { after } = rewriteClaims(before, expected, (num) => {
+      drifted.push(`${file}: claims ${num}, suite has ${expected}`);
+    });
+    if (requiredClaims) {
+      const checked = checkNamedClaims(file, before, after, requiredClaims, expected);
+      missing.push(...checked.missing);
+      drifted.push(...checked.unresolved);
+      if (!checked.fixSafe) manualFix.push(file);
+    }
+    if (after !== before) updates.set(file, after);
+  }
+
+  if (missing.length > 0) {
+    console.error("Missing published test count claims:\n" + missing.join("\n"));
+    process.exitCode = 1;
+    return;
+  }
+
+  if (fix && manualFix.length > 0) {
+    console.error(`Documented test count requires a manual edit: ${manualFix.join(", ")}. No files rewritten.`);
+    for (const finding of new Set(drifted)) console.error(`  ${finding}`);
+    process.exitCode = 1;
+    return;
   }
 
   if (drifted.length === 0) {
@@ -99,14 +182,15 @@ function main() {
   }
 
   if (fix) {
+    for (const [file, after] of updates) writeFileSync(file, after);
     console.log(`updated ${drifted.length} stale claim(s) to ${expected}`);
     return;
   }
 
   console.error("Documented test count has drifted from the suite:\n");
   for (const d of new Set(drifted)) console.error(`  ${d}`);
-  console.error("\nRun `node scripts/check-doc-claims.mjs --fix` to correct them.");
-  process.exit(1);
+  console.error("\nRun `pnpm check:docs --fix` to correct them.");
+  process.exitCode = 1;
 }
 
 main();
