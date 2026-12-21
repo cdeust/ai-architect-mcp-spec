@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Structure views
+
+- `pnpm diagrams` now also draws how a run works (`docs/diagrams/spec-run.svg`) and the layers of the packages (`docs/diagrams/spec-architecture.svg`), from `docs/diagrams/spec-structure.json`. It refuses a package left out, a dependency that points upward in a `package.json`, and a step naming a file the repository does not hold. The README says what the hosted run of 21 December did and did not show.
+
 ### Hosted Define diagnostics
 
 - A refused hosted Define now returns the document position, type, safe numeric reference when available and verdict for each distinct blocking judgment. The host can report these coordinates without publishing draft text or judge explanations. The approval and handoff rules are unchanged.
