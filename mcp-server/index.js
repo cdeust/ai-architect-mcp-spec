@@ -59545,11 +59545,13 @@ var EPIC_SIGNALS = [
 ];
 var ABBREVIATIONS = /* @__PURE__ */ new Set(["a.k.a", "a.m", "cf", "e.g", "eg", "i.e", "ie", "incl", "p.m", "viz", "vs"]);
 var CAPITAL_ABBREVIATION = new RegExp("^(\\p{Lu}\\.)+\\p{Lu}$", "u");
-var WORD_BEFORE = /(?<=([\p{L}.]*))/uy;
 var CAPITAL_AFTER = new RegExp("\\s+\\p{Lu}", "uy");
 function endsSentence(line, end) {
-  WORD_BEFORE.lastIndex = end;
-  const word = WORD_BEFORE.exec(line)[1];
+  const wordBefore = /(?<=(?:^|[\s\p{Ps}\p{Pi}\p{Pd}"'])([\p{L}.]+))/uy;
+  wordBefore.lastIndex = end;
+  const word = wordBefore.exec(line)?.[1];
+  if (word === void 0)
+    return true;
   if (ABBREVIATIONS.has(word.toLowerCase()))
     return false;
   if (!CAPITAL_ABBREVIATION.test(word))

@@ -61,6 +61,11 @@ describe("withoutFrontMatter: no front matter", () => {
 describe("requestLead: the text of a title and a paragraph", () => {
   it.each([
     ["", {}],
+    ["Add SSO login\nIt needs Google and GitHub, plus SAML.", { paragraph: "Add SSO login It needs Google and GitHub, plus SAML." }],
+    ["<!-- form v2 -->Add SSO login.\n\nBody.", { paragraph: "Body." }],
+    ["<details>Scope</details>\n\nBody.", { paragraph: "Body." }],
+    ["| A | B |\n|---|---|\n| C | D |", { paragraph: "| A | B | |---|---| | C | D |" }],
+    ["---\nNote: keep this brief\n---\nBody.", { paragraph: "Body." }],
     ["Build X.", { paragraph: "Build X." }],
     ["42", { paragraph: "42" }],
     ["Build X\nand also Y", { paragraph: "Build X and also Y" }],

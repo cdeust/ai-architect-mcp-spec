@@ -94,6 +94,20 @@ describe("the statement of a request: each rule of the cut into sentences", () =
     ["Fix the overflow in x.c. Also add retries, plus logs.", "Fix the overflow in x.c."],
     ["Build FOO.C. then more. End.", "Build FOO.C."],
     ["Read A.BC. then more. End.", "Read A.BC."],
+    ["Fix src/a.b. Also add logging and alerts.", "Fix src/a.b."],
+    ["Fix https://x.io/v.c. Also add logging and alerts.", "Fix https://x.io/v.c."],
+    ["Fix a@b.c. Also add logging and alerts.", "Fix a@b.c."],
+    ["Read x/i.e. Also add logging and alerts.", "Read x/i.e."],
+    ["Read src/U.S. then add logging and alerts.", "Read src/U.S."],
+    ["Read https://x.io/vs. Then more.", "Read https://x.io/vs."],
+    ["Contact a@e.g. Then more.", "Contact a@e.g."],
+    ["Cf. RFC 9110. Then more.", "Cf. RFC 9110."],
+    ["Compare (Cf. RFC 9110) the APIs. Then more.", "Compare (Cf. RFC 9110) the APIs."],
+    ["See [cf. RFC] and also logs.", "See [cf. RFC] and also logs."],
+    ["See —cf. RFC. Then more.", "See —cf. RFC."],
+    ["See “cf. RFC”. Then more.", "See “cf. RFC”."],
+    ["See 'cf. RFC'. Then more.", "See 'cf. RFC'."],
+    ["See \"cf. RFC\". Then more.", "See \"cf. RFC\"."],
     ["Ship to the U.S.A. then more. End.", "Ship to the U.S.A. then more."],
   ]);
 });
@@ -231,6 +245,16 @@ describe("epic detection, measured: the trades", () => {
 });
 
 describe("feasibility-gate: the question", () => {
+  it.each([
+    ["Add SSO login\nIt needs Google and GitHub, plus SAML.", true],
+    ["Add SSO login\n\nIt needs Google and GitHub, plus SAML.", false],
+    ["Read src/a.b. Then add Google and GitHub, plus SAML.", false],
+  ] as const)("asks for a focus only when the statement joins features in %j", (text, asks) => {
+    const out = step({ state: stateAt(text) });
+    if (asks) expect(out.action).toMatchObject({ kind: "ask_user", question_id: "feasibility_focus" });
+    else expect(out.state.current_step).toBe("clarification");
+  });
+
   it("non-epic input advances to clarification with emit_message", () => {
     const out = step({ state: stateAt("simple OAuth login feature") });
     expect(out.action.kind).not.toBe("ask_user");

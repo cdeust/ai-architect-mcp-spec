@@ -18,6 +18,8 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ### Fixed
 
+- **Request boundaries (#491).** A period after a path, URL or email ends the sentence even when its last segment spells an abbreviation. CommonMark joins a plain title without punctuation to the next line, so “Add SSO login” followed by “It needs Google and GitHub, plus SAML.” triggers the interactive scope question. A blank line separates the two. Leading HTML blocks are skipped, tables read as paragraphs, and a valid YAML mapping such as `Note: …` between front matter delimiters is metadata. An accepted Architect OS intent keeps its original scope.
+
 - **Markdown parsing (#499).** A non-breaking space after a tag name or a complete inline tag can keep the first paragraph of a request visible. With markdown-it 15.1.0, tables share a limit of 100,000 automatically filled cells per document. Once exhausted, complete rows still count, but a row that needs another cell ends the table.
 
 - **Git fixture setup on Windows.** The two Gate repository fixtures now use the same per-process deadlines as the tests that use them. A series of successful Git commands could exceed Vitest’s separate setup deadline before any assertions ran.
