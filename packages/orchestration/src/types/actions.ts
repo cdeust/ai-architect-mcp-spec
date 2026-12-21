@@ -25,7 +25,7 @@ import { PlanModelSchema } from "./plan-review.js";
 // correlation ids); PRD context and section type are typed where they are
 // actually carried — state/core-state.ts (prd_context), state/section-status.ts
 // (section_type) — and parsed at handlers/context-detection.ts.
-import { VerdictSchema, JudgeVerdictSchema } from "@prd-gen/core";
+import { ClaimSchema, VerdictSchema, JudgeVerdictSchema } from "@prd-gen/core";
 
 // ─── Action 1: ask_user ─────────────────────────────────────────────────────
 
@@ -271,6 +271,18 @@ export const DoneOutcomeSchema = z.object({
 });
 export type DoneOutcome = z.infer<typeof DoneOutcomeSchema>;
 
+// Only numeric references from core's define-handoff.ts and jira-tickets.ts
+// can be printed. Other claim IDs can contain test names or schema text.
+export const PublicClaimIdSchema = z.string().regex(/^(?:AC|FR|NFR)-[0-9]{1,9}$/);
+const DefineRefusalSchema = z.strictObject({
+  blocked_claims: z.array(z.strictObject({
+    claim_type: ClaimSchema.shape.claim_type,
+    claim_id: PublicClaimIdSchema.nullable(),
+    ordinal: z.number().int().positive(),
+    verdict: VerdictSchema,
+  })).min(1),
+});
+
 export const DoneActionSchema = z.object({
   kind: z.literal("done"),
   summary: z.string(),
@@ -289,7 +301,9 @@ export const DoneActionSchema = z.object({
    * field — never regex-parse `summary`.
    */
   verification: VerificationSummarySchema.optional(),
-});
+  /** Public coordinates of blocked claims on a refused hosted Define only. */
+  define_refusal_v1: DefineRefusalSchema.optional(),
+}).refine(action => !action.define_refusal_v1 || action.outcome?.status === "needs_attention");
 export type DoneAction = z.infer<typeof DoneActionSchema>;
 
 // ─── Action 8: failed ───────────────────────────────────────────────────────

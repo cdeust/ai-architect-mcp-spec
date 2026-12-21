@@ -30,12 +30,16 @@
  * C). source: design-phases-3-5.md §2.2, §5 PR 3b — relocation.
  */
 
+import { extractClaimsFromDocument } from "@prd-gen/verification";
+import type { Verdict } from "@prd-gen/core";
+import { resolveVerificationPolicy } from "./verification-policy.js";
+import { PublicClaimIdSchema, type DoneAction } from "../types/actions.js";
 import { withPlanReview } from "../plan-outcome.js";
 import { readPlanReviewRecord } from "../define-handoff.js";
 import { appendError, type PipelineState } from "../types/state.js";
 import type { HandlerAction, NextAction } from "../types/actions.js";
 import type { StepHandler } from "../runner.js";
-import { prdSections, runRequestSize } from "../section-plan.js";
+import { documentSections, prdSections, runRequestSize } from "../section-plan.js";
 
 export const REMEMBER_CORRELATION_ID = "self_check_remember";
 
@@ -180,13 +184,40 @@ function completionSummary(state: PipelineState, pending: PendingCompletion): st
   return [headline, `Request size: ${runRequestSize(state)}.`, ...rest].join("\n");
 }
 
+/**
+ * Join judge receipts to the same deduplicated document as self-check. A
+ * judge-supplied ID alone cannot introduce a claim into the public record.
+ * The ordinal is one-based in the whole document, including passing claims.
+ */
+function blockedClaims(state: PipelineState, pending: PendingCompletion): DoneAction["define_refusal_v1"] {
+  const { block_on } = resolveVerificationPolicy(state.verification_policy);
+  const blocked = new Map<string, Set<Verdict>>();
+  for (const { claim_id, verdict } of pending.verification?.judge_verdicts ?? []) {
+    if (!block_on.includes(verdict)) continue;
+    const values = blocked.get(claim_id) ?? new Set<Verdict>();
+    values.add(verdict);
+    blocked.set(claim_id, values);
+  }
+  // Stryker disable next-line ConditionalExpression: equivalent: skipping this fast path only scans the document for an empty set.
+  if (!blocked.size) return;
+  const claims = extractClaimsFromDocument(documentSections(state.sections));
+  const blocked_claims = claims.flatMap(({ claim_type, claim_id }, index) =>
+    Array.from(blocked.get(claim_id) ?? [], verdict => ({
+      claim_type, claim_id: PublicClaimIdSchema.safeParse(claim_id).data ?? null, ordinal: index + 1, verdict,
+    })));
+  return blocked_claims.length ? { blocked_claims } : undefined;
+}
+
 function doneAction(state: PipelineState, pending: PendingCompletion): NextAction {
   const outcome = withPlanReview(pending.outcome, readPlanReviewRecord(state));
+  const refusal = state.planning_request?.planning_stage === "define" &&
+    outcome?.status === "needs_attention" && blockedClaims(state, pending);
   return {
     kind: "done",
     summary: completionSummary(state, pending),
     artifacts: pending.artifacts,
     verification: pending.verification,
+    ...(refusal && { define_refusal_v1: refusal }),
     ...(outcome ? { outcome } : {}),
   };
 }

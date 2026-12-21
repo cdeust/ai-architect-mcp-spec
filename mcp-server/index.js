@@ -55989,6 +55989,15 @@ var DoneOutcomeSchema = external_exports.object({
   status: external_exports.enum(["passed", "needs_attention"]),
   reasons: external_exports.array(external_exports.string())
 });
+var PublicClaimIdSchema = external_exports.string().regex(/^(?:AC|FR|NFR)-[0-9]{1,9}$/);
+var DefineRefusalSchema = external_exports.strictObject({
+  blocked_claims: external_exports.array(external_exports.strictObject({
+    claim_type: ClaimSchema.shape.claim_type,
+    claim_id: PublicClaimIdSchema.nullable(),
+    ordinal: external_exports.number().int().positive(),
+    verdict: VerdictSchema
+  })).min(1)
+});
 var DoneActionSchema = external_exports.object({
   kind: external_exports.literal("done"),
   summary: external_exports.string(),
@@ -56006,8 +56015,10 @@ var DoneActionSchema = external_exports.object({
    * input, etc.). When present, KPI extractors and tests MUST read this
    * field — never regex-parse `summary`.
    */
-  verification: VerificationSummarySchema.optional()
-});
+  verification: VerificationSummarySchema.optional(),
+  /** Public coordinates of blocked claims on a refused hosted Define only. */
+  define_refusal_v1: DefineRefusalSchema.optional()
+}).refine((action) => !action.define_refusal_v1 || action.outcome?.status === "needs_attention");
 var FailedActionSchema = external_exports.object({
   kind: external_exports.literal("failed"),
   reason: external_exports.string(),
@@ -62635,13 +62646,36 @@ function completionSummary(state, pending) {
   const [headline, ...rest] = pending.summary.split("\n");
   return [headline, `Request size: ${runRequestSize(state)}.`, ...rest].join("\n");
 }
+function blockedClaims(state, pending) {
+  const { block_on } = resolveVerificationPolicy(state.verification_policy);
+  const blocked = /* @__PURE__ */ new Map();
+  for (const { claim_id, verdict } of pending.verification?.judge_verdicts ?? []) {
+    if (!block_on.includes(verdict))
+      continue;
+    const values = blocked.get(claim_id) ?? /* @__PURE__ */ new Set();
+    values.add(verdict);
+    blocked.set(claim_id, values);
+  }
+  if (!blocked.size)
+    return;
+  const claims = extractClaimsFromDocument(documentSections(state.sections));
+  const blocked_claims = claims.flatMap(({ claim_type, claim_id }, index2) => Array.from(blocked.get(claim_id) ?? [], (verdict) => ({
+    claim_type,
+    claim_id: PublicClaimIdSchema.safeParse(claim_id).data ?? null,
+    ordinal: index2 + 1,
+    verdict
+  })));
+  return blocked_claims.length ? { blocked_claims } : void 0;
+}
 function doneAction(state, pending) {
   const outcome = withPlanReview(pending.outcome, readPlanReviewRecord(state));
+  const refusal3 = state.planning_request?.planning_stage === "define" && outcome?.status === "needs_attention" && blockedClaims(state, pending);
   return {
     kind: "done",
     summary: completionSummary(state, pending),
     artifacts: pending.artifacts,
     verification: pending.verification,
+    ...refusal3 && { define_refusal_v1: refusal3 },
     ...outcome ? { outcome } : {}
   };
 }

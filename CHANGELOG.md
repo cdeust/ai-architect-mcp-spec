@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Hosted Define diagnostics
+
+- A refused hosted Define now returns the document position, type, safe numeric reference when available and verdict for each distinct blocking judgment. The host can report these coordinates without publishing draft text or judge explanations. The approval and handoff rules are unchanged.
+
 ### Added
 
 - **Hosted Plan.** A host that verified a spec merge can give `start_pipeline` the two exact files in `reviewed_define_v1`. A fresh run drafts and independently reviews a Plan for the original Define without another clarification or acceptance round. The public scope receipt travels with the Plan. The host authenticates the files and the Git decision.

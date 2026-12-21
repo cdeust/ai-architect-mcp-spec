@@ -10,6 +10,7 @@
  * its judges refuse a criterion of the recorded document, and its drafter
  * return the recorded draft with that criterion corrected.
  */
+import { createHash } from "node:crypto";
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -85,9 +86,10 @@ function refusingHost(): (action: NextAction) => ActionResult {
 }
 
 /** Start a planning run and drive it with `respond` until `stop` holds for the pending action. */
-async function driveUntil(respond: (action: NextAction) => ActionResult, stop: (action: NextAction) => boolean) {
+async function driveUntil(respond: (action: NextAction) => ActionResult, stop: (action: NextAction) => boolean,
+  start: Record<string, unknown> = PLANNING_START) {
   for (const [name, value] of Object.entries(PLANNING_ENV)) vi.stubEnv(name, value);
-  let envelope = body(await call("start_pipeline", PLANNING_START)) as Envelope;
+  let envelope = body(await call("start_pipeline", start)) as Envelope;
   const { run_id } = envelope;
   const seen: NextAction[] = [];
   for (let turn = 0; turn < 300; turn++) {
@@ -100,6 +102,22 @@ async function driveUntil(respond: (action: NextAction) => ActionResult, stop: (
   }
   throw new Error("The planning run never reached the action");
 }
+
+it("returns the refused criterion to the hosted action reader without granting a Define", async () => {
+  const sha = createHash("sha256").update(PLANNING_START.feature_description).digest("hex");
+  const { run_id, action } = await driveUntil(refusingHost(), () => false, {
+    ...PLANNING_START, planning_stage: "define", accepted_intent_v1: { source_sha256: sha, feature_sha256: sha },
+  });
+  const page = body(await call("get_pipeline_state", { run_id, format: "action", invocation_offset: 0 }));
+  const diagnostic = { blocked_claims: [
+    { claim_type: "acceptance_criteria_completeness", claim_id: REFUSED, ordinal: expect.any(Number), verdict: "FAIL" },
+  ] };
+  expect(action).toMatchObject({ kind: "done", outcome: { status: "needs_attention" } });
+  expect(action).toHaveProperty("define_refusal_v1", diagnostic);
+  expect(page.action).toHaveProperty("define_refusal_v1", diagnostic);
+  const refused = await call("get_pipeline_state", { run_id, format: "define_handoff_v1" });
+  expect(refused.isError).toBe(true);
+});
 
 describe("a planning run whose review refuses a criterion (the shape of the real runs 3 and 4)", () => {
   it("asks the operator about the finding after its report, instead of ending", async () => {
