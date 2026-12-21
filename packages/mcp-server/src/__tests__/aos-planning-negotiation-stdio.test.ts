@@ -465,14 +465,16 @@ describe("architect-os drives a Define its review refuses through one revision",
   });
 
   it("replays the same grounded omission in two independent Define runs without granting a handoff", async () => {
-    const prompts: string[] = [];
     async function replay() {
+      const prompts: string[][] = [];
       const host = makePlanningHost();
       const { producer, run_id, outcome } = await hostedDefine(action => {
         const result = host(action);
-        if (action.kind !== "spawn_subagents" || !action.batch_id.startsWith("self_check_scope_coverage_") ||
+        if (action.kind !== "spawn_subagents") return result;
+        prompts.push(action.invocations.map(invocation => invocation.prompt));
+        if (!action.batch_id.startsWith("self_check_scope_coverage_") ||
             result.kind !== "subagent_batch_result") return result;
-        prompts.push(action.invocations[0]!.prompt);
+        expect(action.invocations[0]!.prompt).toContain("billing.ts::total");
         const finding = {
           scope_creep: { status: "clear", citations: [] },
           missing_edge_case: { status: "finding", citations: [{ source_id: "request", quote: "a commit already prepared" }] },
@@ -485,15 +487,13 @@ describe("architect-os drives a Define its review refuses through one revision",
         await expect(producer.call("get_pipeline_state", { run_id, format, plan_step: PLAN_STEP }))
           .rejects.toThrow('"code":"define_not_ready"');
       }
-      return { run_id, outcome };
+      return { run_id, outcome, prompts };
     }
     const first = await replay();
     const second = await replay();
     expect(second.run_id).not.toBe(first.run_id);
     expect(second.outcome).toEqual(first.outcome);
-    expect(prompts).toHaveLength(2);
-    expect(prompts[0]).toContain("billing.ts::total");
-    expect(prompts[1]).toBe(prompts[0]);
+    expect(second.prompts).toEqual(first.prompts);
   });
 
   it.each(["FAIL", "INCONCLUSIVE"])("hosted Define reports %s and withholds the handoff", async refusal => {
