@@ -58,7 +58,7 @@ function snapshot(state: PipelineState) {
       sources.push({ source_id: "policy:" + name, kind: "repository_policy", text });
     }
   }
-  // A planning run's routes are part of what was reviewed; other runs serialize as before.
+  // A planning run's routes are part of the review material.
   const plan = state.planning_request;
   const planModels = plan && { drafter: plan.drafter, reviewer: plan.reviewer };
   const material = { review_model: state.semantic_review_model, planModels, sources,
@@ -77,7 +77,7 @@ function snapshot(state: PipelineState) {
   return { sources, serialized, digest, complete };
 }
 
-/** The digest of what a scope review reads for `state` (run, routes, operator sources, and sections). */
+/** Binds the scope review material to the run that produced it. */
 export function semanticReviewDigest(state: PipelineState): string {
   return snapshot(state).digest;
 }

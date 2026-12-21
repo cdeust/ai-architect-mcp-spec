@@ -19,7 +19,7 @@ the architecture diagram.
 
 ## Dev setup
 
-**Prerequisites:** Node.js 26.11.1, the version every CI job pins (`actions/setup-node`, held by `scripts/tests/test_ci_node_pinned.py`), and pnpm v10+ (`corepack enable && corepack prepare pnpm@10`). The suite is the toolchain's: the counted complexity tests (`regexp-steps.ts`) read the regular-expression steps V8 traces, which a release build of Node 26 prints and one of Node 24 does not; on another Node they fail by name (`regexp step counter unavailable on node <version>`), never silently. What the server needs to run is another matter: `engines` says Node 20.19 or later (`markdown-it` 15 depends on `entities` 8, which requires Node 20.19.0), and the bundle targets node20; no CI job runs it on a Node below 26.
+**Prerequisites:** Node.js 26.11.1, the version every CI job pins (`actions/setup-node`, held by `scripts/tests/test_ci_node_pinned.py`), and pnpm 10.34.9 (`corepack enable && corepack prepare pnpm@10.34.9`). The suite is the toolchain's: the counted complexity tests (`regexp-steps.ts`) read the regular-expression steps V8 traces, which a release build of Node 26 prints and one of Node 24 does not; on another Node they fail by name (`regexp step counter unavailable on node <version>`), never silently. What the server needs to run is another matter: `engines` says Node 20.19 or later (`markdown-it` 15 depends on `entities` 8, which requires Node 20.19.0), and the bundle targets node20; no CI job runs it on a Node below 26.
 
 ```bash
 git clone https://github.com/cdeust/ai-architect-mcp-spec.git
@@ -28,6 +28,11 @@ pnpm install --frozen-lockfile
 pnpm build              # builds all 9 buildable packages
 pnpm test               # runs the full test suite (currently 258 tests + 2 integration skipped)
 ```
+
+Keep `engines.pnpm` aligned with the CI installer. [Dependabot reads that constraint](https://github.com/dependabot/dependabot-core/blob/main/npm_and_yarn/lib/dependabot/npm_and_yarn/package_manager.rb)
+before inferring a writer from the lockfile. Both pnpm 10 and 11 write lockfile version 9,
+but the hash-only patch entries in #498 and #499 lost the Zod patch path required by
+pnpm 10. Regenerate with the CI version and verify with a frozen install.
 
 The `pnpm verify` script runs install + build + test together — same as CI.
 

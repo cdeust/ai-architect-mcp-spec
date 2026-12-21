@@ -24,6 +24,16 @@ const question = step({ state: ninth.state, result: {
   }],
 } });
 
+it("composes round four from the prior answers independently of run IDs and timestamps", () => {
+  const clarifications = turns.slice(0, 3).map(turn => ({ ...turn, asked_at: "later" }));
+  const replay = { ...seed, run_id: "another-run", clarifications };
+  expect(fourth.action).toMatchObject({ kind: "spawn_subagents", batch_id: "clarification_compose_4" });
+  expect(step({ state: replay }).action).toEqual(fourth.action);
+
+  const revised = clarifications.map(turn => turn.round === 3 ? { ...turn, answer: "Include Symbol keys." } : turn);
+  expect(step({ state: { ...replay, clarifications: revised } }).action).not.toEqual(fourth.action);
+});
+
 describe.each([["proceed"], ["continue"]])("unsolicited %s", (choice) => {
   const checkpoints = [
     ["compose #1", first, false], ["compose #4", fourth, false], ["compose #9", ninth, false],

@@ -1,4 +1,4 @@
-import fc from "fast-check";
+import * as fc from "fast-check";
 import { expect, it, vi } from "vitest";
 import { projectDefineDocument } from "../define-handoff.js";
 import { DEFINE_REQUIREMENT_OPTIONS, proseLines, requirementDefinitions } from "../hard-output-rules/rules/requirement-definitions.js";
