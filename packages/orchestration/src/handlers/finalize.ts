@@ -190,9 +190,11 @@ function completionSummary(state: PipelineState, pending: PendingCompletion): st
  * The ordinal is one-based in the whole document, including passing claims.
  */
 function blockedClaims(state: PipelineState, pending: PendingCompletion): DoneAction["define_refusal_v1"] {
+  const verdicts = pending.verification?.judge_verdicts;
+  if (!verdicts) return;
   const { block_on } = resolveVerificationPolicy(state.verification_policy);
   const blocked = new Map<string, Set<Verdict>>();
-  for (const { claim_id, verdict } of pending.verification?.judge_verdicts ?? []) {
+  for (const { claim_id, verdict } of verdicts) {
     if (!block_on.includes(verdict)) continue;
     const values = blocked.get(claim_id) ?? new Set<Verdict>();
     values.add(verdict);

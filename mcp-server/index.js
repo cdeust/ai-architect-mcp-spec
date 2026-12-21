@@ -62647,9 +62647,12 @@ function completionSummary(state, pending) {
   return [headline, `Request size: ${runRequestSize(state)}.`, ...rest].join("\n");
 }
 function blockedClaims(state, pending) {
+  const verdicts = pending.verification?.judge_verdicts;
+  if (!verdicts)
+    return;
   const { block_on } = resolveVerificationPolicy(state.verification_policy);
   const blocked = /* @__PURE__ */ new Map();
-  for (const { claim_id, verdict } of pending.verification?.judge_verdicts ?? []) {
+  for (const { claim_id, verdict } of verdicts) {
     if (!block_on.includes(verdict))
       continue;
     const values = blocked.get(claim_id) ?? /* @__PURE__ */ new Set();

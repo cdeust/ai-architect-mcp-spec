@@ -1106,6 +1106,9 @@ describe("hosted Define from an accepted intent", () => {
     }
     expect(accepted([], "needs_attention")).toBe(false);
     expect(accepted([claim], "passed")).toBe(false);
+    expect(DoneActionSchema.safeParse({
+      kind: "done", summary: "", define_refusal_v1: { blocked_claims: [claim] },
+    }).success).toBe(false);
     for (const change of [{ ordinal: 0 }, { ordinal: 1.5 }, { rationale: "private" }, { verdict: "private" }]) {
       expect(accepted([{ ...claim, ...change }])).toBe(false);
     }
@@ -1131,7 +1134,24 @@ describe("hosted Define from an accepted intent", () => {
     ] });
   });
 
-  it("keeps a refusal without a matching blocked document claim free of invented coordinates", () => {
+  it("requires both a refusal and a matching verdict before disclosing coordinates", () => {
+    // Older checkpoints can omit the outcome or the verification summary independently.
+    const state = gate([FAILED], { planning_request: request, feature_description });
+    const pending = state.pending_completion!;
+    const refused = { status: "needs_attention" as const, reasons: ["another refusal"] };
+    for (const completion of [
+      { ...pending, outcome: undefined },
+      { ...pending, outcome: { status: "passed" as const, reasons: [] } },
+      { ...pending, outcome: refused, verification: undefined },
+      { ...pending, outcome: refused, verification: { ...pending.verification!, judge_verdicts: undefined } },
+    ]) {
+      const checkpoint = PipelineStateSchema.parse({ ...state, current_step: "finalize", pending_completion: completion });
+      const { action } = step({ state: checkpoint });
+      expect(action.kind).toBe("done");
+      expect(action).not.toHaveProperty("define_refusal_v1");
+      if (action.kind === "done") expect(action.outcome).toEqual(completion.outcome);
+    }
+
     for (const extra of [[], [{ claim_id: "AC-999", verdict: "FAIL" }]]) {
       const state = gate([...passedAll(), ...extra], { planning_request: request, feature_description });
       const { action } = afterReport({ ...state, pending_completion: { ...state.pending_completion!,
