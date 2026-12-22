@@ -297,6 +297,12 @@ describe("a planning run whose review refuses a criterion of its Define", () => 
     }
   });
 
+  it("asks its question on a kept state that names no planning request: only a hosted Define repairs itself", () => {
+    const at = asked();
+    const { planning_request: _dropped, ...kept } = at.state;
+    expect(step({ state: kept as PipelineState }).action).toEqual(at.action);
+  });
+
   it("ends as before when the review passes: no round, no question", () => {
     const { state, action } = proceed({}, begin());
     expect(action).toMatchObject({ kind: "done", outcome: { status: "passed", reasons: [] } });
