@@ -9,8 +9,9 @@
  * not JSON or a text does not fit its place (each reason printed), or the
  * arguments are not one of the two forms above. The views are
  * docs/diagrams/spec-in-the-loop.svg, docs/diagrams/spec-delivery-flow.svg,
- * docs/diagrams/spec-playbook.svg and the spec-loop and spec-slice blocks of
- * README.md; none is edited by hand.
+ * docs/diagrams/spec-playbook.svg, docs/diagrams/spec-architecture.svg,
+ * docs/diagrams/spec-run.svg and the spec-loop, spec-structure and spec-slice
+ * blocks of README.md; none is edited by hand.
  */
 
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
@@ -20,14 +21,17 @@ import { validateSlice } from "./slice-model.mjs";
 import { renderFlow } from "./flow-view.mjs";
 import { renderPlaybook } from "./playbook-view.mjs";
 import { layoutDigest, renderLoop } from "./loop-view.mjs";
-import { withReadmeBlocks } from "./readme-block.mjs";
+import { withReadmeBlocks, withStructureBlock } from "./readme-block.mjs";
 import { LOOP_PATH, LOOP_VIEW_DIGEST_PATH, checkDigests, validateLoop } from "./shared-data.mjs";
+import { STRUCTURE_PATH, renderArchitecture, renderRun, validateStructure } from "./structure-view.mjs";
 import { PAPER } from "./svg-kit.mjs";
 
 export const SLICE_PATH = "docs/diagrams/spec-slice.json";
 export const LOOP_VIEW_PATH = "docs/diagrams/spec-in-the-loop.svg";
 export const FLOW_PATH = "docs/diagrams/spec-delivery-flow.svg";
 export const PLAYBOOK_PATH = "docs/diagrams/spec-playbook.svg";
+export const ARCHITECTURE_PATH = "docs/diagrams/spec-architecture.svg";
+export const RUN_PATH = "docs/diagrams/spec-run.svg";
 export const README_PATH = "README.md";
 
 /** A reader of the repository at `root`: the text of a file (read once), or undefined; the files under a directory. */
@@ -81,11 +85,11 @@ export function fileRepo(root, readDirectory = readdirSync, inspectLink = statSy
 export function generate(repo) {
   const shared = checkDigests(repo);
   if (shared.length > 0) return { errors: shared, views: new Map() };
-  const sources = [SLICE_PATH, LOOP_PATH].map((path) => parsed(repo, path));
+  const sources = [SLICE_PATH, LOOP_PATH, STRUCTURE_PATH].map((path) => parsed(repo, path));
   const unreadable = sources.filter((source) => source.error).map((source) => source.error);
   if (unreadable.length > 0) return { errors: unreadable, views: new Map() };
-  const [slice, loop] = sources.map((source) => source.value);
-  const errors = [...validateLoop(loop, PAPER), ...validateSlice(slice, repo)];
+  const [slice, loop, structure] = sources.map((source) => source.value);
+  const errors = [...validateLoop(loop, PAPER), ...validateSlice(slice, repo), ...validateStructure(structure, repo)];
   if (errors.length > 0) return { errors, views: new Map() };
   // The digest Codebase's drawing gives too: a drawing that drifts from it is refused, with the digest it gives.
   const pinned = `${layoutDigest(loop)}  loop-view\n`;
@@ -96,7 +100,9 @@ export function generate(repo) {
     [LOOP_VIEW_PATH, renderLoop(loop)],
     [FLOW_PATH, renderFlow(slice)],
     [PLAYBOOK_PATH, renderPlaybook(slice)],
-    [README_PATH, withReadmeBlocks(repo.read(README_PATH), slice, loop)],
+    [ARCHITECTURE_PATH, renderArchitecture(structure, repo)],
+    [RUN_PATH, renderRun(structure)],
+    [README_PATH, withStructureBlock(withReadmeBlocks(repo.read(README_PATH), slice, loop), structure, repo)],
   ]);
   return { errors, views };
 }
