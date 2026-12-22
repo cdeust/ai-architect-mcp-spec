@@ -1,4 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1072" width="1600" height="1072" role="img" aria-labelledby="t d" font-family="Arial, Liberation Sans, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1055" width="1600" height="1055" role="img" aria-labelledby="t d" font-family="Arial, Liberation Sans, sans-serif">
 <!--
 Typography (SVG units)
 family = Arial, Liberation Sans, sans-serif
@@ -19,7 +19,7 @@ label = 12 mono
 <marker id="a" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M1 1L9 5L1 9" fill="none" stroke="#4b4038" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></marker>
 <marker id="m" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M1 1L9 5L1 9" fill="none" stroke="#84786f" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></marker>
 </defs>
-<rect x="0" y="0" width="1600" height="1072" fill="#f1eee7"/>
+<rect x="0" y="0" width="1600" height="1055" fill="#f1eee7"/>
 <text x="64" y="70" data-type-role="label" font-family="Menlo, Consolas, DejaVu Sans Mono, Liberation Mono, monospace" font-size="12" fill="#61554e">AI-ARCHITECT-MCP-SPEC · STATION 1, INTENT AND SPEC</text>
 <text x="64" y="124" data-type-role="diagram-title" font-family="Georgia, Times New Roman, serif" font-size="40" font-weight="600" fill="#261d17">From a request to a reviewed Plan</text>
 <path d="M64 146H180" fill="none" stroke="#cf6e39" stroke-width="2"/>
@@ -158,12 +158,11 @@ label = 12 mono
 <g class="badge" data-status="next"><rect x="582" y="821" width="12" height="14" rx="3" fill="none" stroke="#61554e" stroke-dasharray="3 2.5"/><text x="600" y="832" data-type-role="badge" font-family="Menlo, Consolas, DejaVu Sans Mono, Liberation Mono, monospace" font-size="12" font-weight="600" fill="#61554e">next</text></g>
 <text x="658" y="832" data-type-role="brick-text" font-size="15" fill="#261d17">Live model eval run in CI with API key</text>
 </g>
-<text x="64" y="896" data-type-role="legend" font-size="12" fill="#61554e">Spec&#39;s three stages run inside the first station of architect-os&#39;s loop, Intent and Spec. The stations after it are architect-os&#39;s: the loop view draws them from docs/diagrams/architect-os-loop.json, and their status is architect-os&#39;s; Spec&#39;s tests cannot prove them, so this view</text>
-<text x="64" y="913" data-type-role="legend" font-size="12" fill="#61554e">gives them none.</text>
-<text x="64" y="938" data-type-role="legend" font-size="12" fill="#61554e">Run live with real models on clsx-aos-demo#1 (2026-12-06, Spec 013204a3): Scope and edge-case review; Define handoff, validated; Plan reviewed by a second model. Record: cdeust/architect-os 35ea1edd, docs/design/journal/162-premiere-boucle-reelle-clsx.md. The</text>
-<text x="64" y="955" data-type-role="legend" font-size="12" fill="#61554e">record states Define clear and Plan clear. It does not say whether a Plan revision ran: a needs_attention verdict is redrafted, so a final clear can follow revisions. It records that D5 ran live in earlier trials on 3 December. No codebase graph ran (a planning run refuses</text>
-<text x="64" y="972" data-type-role="legend" font-size="12" fill="#61554e">codebase_path), and no review dossier was read (architect-os reviewed the Step itself).</text>
-<text x="64" y="997" data-type-role="legend" font-size="12" fill="#61554e">Run live with real models on run_mxhk7r8s_f403ym (2026-12-10, Spec c14b87d1): Scope and edge-case review; Define handoff, validated; Step proposal bound by SHA-256; Plan reviewed by a second model; Plan names its files and risks. Record: cdeust/architect-os</text>
-<text x="64" y="1014" data-type-role="legend" font-size="12" fill="#61554e">f0773e1c, docs/design/journal/233.md. Real Claude subscription sessions ran plan:spec through plan prepare and plan summary, and the files and risks of the drafted Plan reached the approval screen. No Plan approval, Step, Deliver, host gate or hosted CI ran, no codebase</text>
-<text x="64" y="1031" data-type-role="legend" font-size="12" fill="#61554e">graph, and no review dossier was read. The later local replay (architect-os journal 244) used scripted model replies.</text>
+<text x="64" y="896" data-type-role="legend" font-size="12" fill="#61554e">Spec&#39;s three stages run inside the first station of architect-os&#39;s loop, Intent and Spec. The stations after it are architect-os&#39;s: docs/diagrams/three-repositories.svg shows them, and their status is architect-os&#39;s; Spec&#39;s tests cannot prove them, so this view gives them none.</text>
+<text x="64" y="921" data-type-role="legend" font-size="12" fill="#61554e">Run live with real models on clsx-aos-demo#1 (2026-12-06, Spec 013204a3): Scope and edge-case review; Define handoff, validated; Plan reviewed by a second model. Record: cdeust/architect-os 35ea1edd, docs/design/journal/162-premiere-boucle-reelle-clsx.md. The</text>
+<text x="64" y="938" data-type-role="legend" font-size="12" fill="#61554e">record states Define clear and Plan clear. It does not say whether a Plan revision ran: a needs_attention verdict is redrafted, so a final clear can follow revisions. It records that D5 ran live in earlier trials on 3 December. No codebase graph ran (a planning run refuses</text>
+<text x="64" y="955" data-type-role="legend" font-size="12" fill="#61554e">codebase_path), and no review dossier was read (architect-os reviewed the Step itself).</text>
+<text x="64" y="980" data-type-role="legend" font-size="12" fill="#61554e">Run live with real models on run_mxhk7r8s_f403ym (2026-12-10, Spec c14b87d1): Scope and edge-case review; Define handoff, validated; Step proposal bound by SHA-256; Plan reviewed by a second model; Plan names its files and risks. Record: cdeust/architect-os</text>
+<text x="64" y="997" data-type-role="legend" font-size="12" fill="#61554e">f0773e1c, docs/design/journal/233.md. Real Claude subscription sessions ran plan:spec through plan prepare and plan summary, and the files and risks of the drafted Plan reached the approval screen. No Plan approval, Step, Deliver, host gate or hosted CI ran, no codebase</text>
+<text x="64" y="1014" data-type-role="legend" font-size="12" fill="#61554e">graph, and no review dossier was read. The later local replay (architect-os journal 244) used scripted model replies.</text>
 </svg>

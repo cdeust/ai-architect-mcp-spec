@@ -4,8 +4,8 @@
  * Spec's three stages, which run inside the first station of architect-os's
  * loop (Intent and Spec), then one row per capability of each stage with the
  * badge of its status, and the paired-loop items in their own band. The
- * stations after the first are architect-os's: the loop view draws them
- * (loop-view.mjs), and Spec's tests prove none of them, so no status of theirs
+ * stations after the first are architect-os's: the shared picture,
+ * docs/diagrams/three-repositories.svg, draws them, and Spec's tests prove none of them, so no status of theirs
  * is drawn here.
  */
 

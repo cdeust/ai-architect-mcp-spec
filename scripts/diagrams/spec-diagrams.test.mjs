@@ -12,14 +12,13 @@ import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, sy
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import {
-  FLOW_PATH, LOOP_VIEW_PATH, PLAYBOOK_PATH, README_PATH, SLICE_PATH, fileRepo, generate, isEntry, main, staleViews,
+  FLOW_PATH, PLAYBOOK_PATH, README_PATH, SLICE_PATH, fileRepo, generate, isEntry, main, staleViews,
 } from "./spec-diagrams.mjs";
 import { entryPractices, markedCapabilities, practiceCoverage, validateSlice, vitestProjects, witnessLine } from "./slice-model.mjs";
 import { renderFlow } from "./flow-view.mjs";
 import { layout, onBoundary, pathConflict, renderPlaybook, routeEdges } from "./playbook-view.mjs";
 import { BEGIN, END, LOOP_BEGIN, LOOP_END, markdownText, renderLoopBlock, renderReadmeBlock, withReadmeBlock, withReadmeBlocks } from "./readme-block.mjs";
-import { DIGEST_PATH, LOOP_PATH, LOOP_VIEW_DIGEST_PATH, REPOSITORIES, SHARED_FILES, checkDigests, sha256, validateLoop } from "./shared-data.mjs";
-import { PINNED_SELF, layoutDigest, loopLayout, renderLoop } from "./loop-view.mjs";
+import { DIGEST_PATH, SHARED_FILES, SHARED_VIEW_PATH, checkDigests, sha256, sharedDescription } from "./shared-data.mjs";
 import { LOOK, badge, esc, fit, measure, wrap } from "./svg-kit.mjs";
 
 // Vitest returns absolute module IDs with slash separators. Only convert the
@@ -38,7 +37,6 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const SHARED_PATHS = [DIGEST_PATH, ...SHARED_FILES.map((name) => `docs/diagrams/${name}`)];
 const REPO = fileRepo(ROOT);
 const SLICE = JSON.parse(REPO.read(SLICE_PATH));
-const LOOP = JSON.parse(REPO.read(LOOP_PATH));
 
 const copy = () => structuredClone(SLICE);
 const cap = (slice, id) => slice.capabilities.find((each) => each.id === id);
@@ -72,7 +70,7 @@ describe("the committed slice", () => {
   it("holds, and every view equals what it gives", () => {
     const { errors, views } = generate(REPO);
     expect(errors).toEqual([]);
-    expect([...views.keys()]).toEqual([LOOP_VIEW_PATH, FLOW_PATH, PLAYBOOK_PATH, README_PATH]);
+    expect([...views.keys()]).toEqual([FLOW_PATH, PLAYBOOK_PATH, README_PATH]);
     expect(staleViews(REPO, views)).toEqual([]);
   });
 
@@ -142,7 +140,7 @@ describe("a broken copy of the slice is refused by name and place", () => {
     ["a capability listed twice", (s) => { s.capabilities.push({ ...cap(s, "intent-artifact") }); }, "SLICE_DUPLICATE_ID", "capabilities:intent-artifact"],
     ["a practice listed twice", (s) => { s.practices.push({ ...s.practices[2] }); }, "SLICE_DUPLICATE_ID", "practices:skills"],
     ["a stage listed twice", (s) => { s.stages[2].id = "verify"; }, "SLICE_DUPLICATE_ID", "stages:verify"],
-    ["a stage of architect-os, whose stations the loop file holds", (s) => { s.stages[2].owner = "architect-os"; }, "SLICE_BAD_OWNER", "stages[2]"],
+    ["a stage of architect-os, whose stations the shared picture holds", (s) => { s.stages[2].owner = "architect-os"; }, "SLICE_BAD_OWNER", "stages[2]"],
     ["stages out of order", (s) => { s.stages[1].number = 3; }, "SLICE_STAGE_ORDER", "stages[1]"],
     ["a stage of a third owner", (s) => { s.stages[0].owner = "other"; }, "SLICE_BAD_OWNER", "stages[0]"],
     ["a stage with one line", (s) => { s.stages[0].text = ["one"]; }, "SLICE_MISSING_TEXT", "stages[0]"],
@@ -597,7 +595,7 @@ describe("the views follow the slice in both directions", () => {
   });
 
   it("keeps a status word inside its badge only", () => {
-    for (const svg of [REPO.read(LOOP_VIEW_PATH), REPO.read(FLOW_PATH), REPO.read(PLAYBOOK_PATH)]) {
+    for (const svg of [REPO.read(FLOW_PATH), REPO.read(PLAYBOOK_PATH)]) {
       const outside = svg.replace(/<g class="badge"[^>]*>.*?<\/g>/g, "");
       const texts = [...outside.matchAll(/<text[^>]*>([^<]*)<\/text>/g)].map((m) => m[1]);
       expect(texts.length).toBeGreaterThan(20);
@@ -636,7 +634,7 @@ describe("the command", () => {
     expect(main([], REPO, () => written.push("x"), (l) => lines.push(l))).toBe(0);
     expect(written).toEqual([]);
     expect(main(["--write"], REPO, (p, c) => written.push([p, c === REPO.read(p)]), (l) => lines.push(l))).toBe(0);
-    expect(written).toEqual([[LOOP_VIEW_PATH, true], [FLOW_PATH, true], [PLAYBOOK_PATH, true], [README_PATH, true]]);
+    expect(written).toEqual([[FLOW_PATH, true], [PLAYBOOK_PATH, true], [README_PATH, true]]);
     expect(lines).toEqual([]);
     const stale = overlay({ [FLOW_PATH]: "<svg/>" });
     expect(main([], stale, () => {}, (l) => lines.push(l))).toBe(1);
@@ -836,7 +834,7 @@ describe("the command", () => {
           return { status: error.status, stderr: String(error.stderr) };
         }
       };
-      const views = [LOOP_VIEW_PATH, FLOW_PATH, PLAYBOOK_PATH, README_PATH];
+      const views = [FLOW_PATH, PLAYBOOK_PATH, README_PATH];
       expect(run([])).toEqual({ status: 1, stderr: views.map((view) => `VIEW_STALE ${view}: run \`pnpm diagrams\`\n`).join("") });
       expect(run(["--write"])).toEqual({ status: 0, stderr: "" });
       const copied = fileRepo(dir);
@@ -1117,7 +1115,6 @@ describe("layout refusals", () => {
   };
 
   it("keeps a hostile title inside its SVG element", () => {
-    expect(wellFormed(REPO.read(LOOP_VIEW_PATH))).toBeNull();
     expect(wellFormed(REPO.read(FLOW_PATH))).toBeNull();
     expect(wellFormed(REPO.read(PLAYBOOK_PATH))).toBeNull();
     const slice = copy();
@@ -1144,51 +1141,32 @@ describe("layout refusals", () => {
 
   it("renders the same bytes twice, with LF line ends", () => {
     expect(renderFlow(SLICE)).toBe(renderFlow(copy()));
-    expect(renderLoop(LOOP)).toBe(renderLoop(structuredClone(LOOP)));
-    expect(renderLoop(LOOP)).not.toContain("\r");
     expect(renderPlaybook(SLICE)).not.toContain("\r");
   });
 });
 
-describe("the look and the loop are shared as data, byte for byte", () => {
+describe("the look and the picture are shared as data, byte for byte", () => {
   const DIGESTS = REPO.read(DIGEST_PATH);
   const LOOK_TEXT = REPO.read("docs/diagrams/paper-look.json");
-  const LOOP_TEXT = REPO.read(LOOP_PATH);
+  const PICTURE = REPO.read(SHARED_VIEW_PATH);
 
   it("records the SHA-256 of each shared file, in the order and format shasum -c reads", () => {
-    const pin = REPO.read(LOOP_VIEW_DIGEST_PATH);
-    expect(DIGESTS).toBe(`${sha256(LOOK_TEXT)}  paper-look.json\n${sha256(LOOP_TEXT)}  architect-os-loop.json\n${sha256(pin)}  loop-view.sha256\n`);
+    expect(DIGESTS).toBe(`${sha256(PICTURE)}  three-repositories.svg\n${sha256(LOOK_TEXT)}  paper-look.json\n`);
     expect(checkDigests(REPO)).toEqual([]);
     expect(sha256("abc")).toBe("ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad");
   });
 
-  it("pins the layout Codebase's drawing must give too, and refuses a drawing that drifts from it", () => {
-    expect(PINNED_SELF).toBe("ai-architect-mcp-codebase");
-    const pin = REPO.read(LOOP_VIEW_DIGEST_PATH);
-    expect(pin).toBe(`${layoutDigest(LOOP)}  loop-view\n`);
-    const { body, height, desc } = loopLayout(LOOP, PINNED_SELF);
-    expect(layoutDigest(LOOP)).toBe(sha256([desc, String(height), ...body].join("\n")));
-    expect(layoutDigest(LOOP, "ai-architect-mcp-spec")).not.toBe(layoutDigest(LOOP));
-    // A drawing that drifts: the pin and its record no longer agree with what this drawing gives.
-    const drifted = `${"0".repeat(64)}  loop-view\n`;
-    const record = DIGESTS.replace(sha256(pin), sha256(drifted));
-    const lines = [];
-    expect(main(["--write"], overlay({ [LOOP_VIEW_DIGEST_PATH]: drifted, [DIGEST_PATH]: record }), () => {}, (line) => lines.push(line))).toBe(2);
-    expect(lines).toEqual([`LOOP_VIEW_DRIFT ${LOOP_VIEW_DIGEST_PATH}: the layout gives ${pin.trim()}`]);
-  });
-
-  it("names the architect-os commit and files the look and the loop were read from", () => {
+  it("names the architect-os commit and files the look was read from", () => {
     expect(LOOK.source.repository).toBe("cdeust/architect-os");
     expect(LOOK.source.commit).toMatch(/^[0-9a-f]{40}$/);
     expect(LOOK.source.paths).toEqual(["features/support/paper-kit.ts", "features/scripts/architecture-loop.py"]);
-    expect(LOOP.source.commit).toBe(LOOK.source.commit);
-    expect(SLICE.architect_os.commit).toBe(LOOP.source.commit);
+    expect(SLICE.architect_os.commit).toBe(LOOK.source.commit);
   });
 
   const broken = [
     ["a look edited here alone", { "docs/diagrams/paper-look.json": LOOK_TEXT.replace("#cf6e39", "#cf6e3a") }, [{ code: "SHARED_FILE_CHANGED", where: "paper-look.json" }]],
-    ["a loop edited here alone", { [LOOP_PATH]: LOOP_TEXT.replace('"status": "next"', '"status": "ready"') }, [{ code: "SHARED_FILE_CHANGED", where: "architect-os-loop.json" }]],
-    ["a shared file removed", { [LOOP_PATH]: undefined }, [{ code: "SHARED_FILE_MISSING", where: "architect-os-loop.json" }]],
+    ["a picture edited here alone", { [SHARED_VIEW_PATH]: PICTURE.replace("three repositories", "four repositories") }, [{ code: "SHARED_FILE_CHANGED", where: "three-repositories.svg" }]],
+    ["a shared file removed", { [SHARED_VIEW_PATH]: undefined }, [{ code: "SHARED_FILE_MISSING", where: "three-repositories.svg" }]],
     ["no digest record", { [DIGEST_PATH]: undefined }, [{ code: "SHARED_DIGEST_MISSING", where: DIGEST_PATH }]],
     ["a record in another order", { [DIGEST_PATH]: DIGESTS.split("\n").reverse().join("\n") }, [{ code: "SHARED_DIGEST_MALFORMED", where: DIGEST_PATH }]],
     ["a record with one space", { [DIGEST_PATH]: DIGESTS.replace("  paper", " paper") }, [{ code: "SHARED_DIGEST_MALFORMED", where: DIGEST_PATH }]],
@@ -1205,96 +1183,7 @@ describe("the look and the loop are shared as data, byte for byte", () => {
   });
 });
 
-describe("a broken copy of the loop is refused by name and place", () => {
-  const loopCopy = () => structuredClone(LOOP);
-  const cases = [
-    ["a loop that is a list", (l) => [l], "LOOP_NOT_OBJECT", "loop"],
-    ["an unknown top key", (l) => { l.extra = 1; }, "LOOP_UNKNOWN_KEY", "loop.extra"],
-    ["no invariant", (l) => { delete l.invariant; }, "LOOP_MISSING_KEY", "loop.invariant"],
-    ["a blank invariant", (l) => { l.invariant = " "; }, "LOOP_BAD_TEXT", "invariant"],
-    ["a short commit", (l) => { l.source.commit = "39c87fb3"; }, "LOOP_BAD_COMMIT", "source.commit"],
-    ["a zone ink the look lacks", (l) => { l.zones.host.ink = "violet"; }, "LOOP_UNKNOWN_COLOUR", "zones.host"],
-    ["a zone sheet the look lacks", (l) => { l.zones.github.sheet = "white"; }, "LOOP_UNKNOWN_COLOUR", "zones.github"],
-    ["zones that are a list", (l) => { l.zones = []; }, "LOOP_NOT_OBJECT", "zones"],
-    ["stations that are not a list", (l) => { l.stations = {}; }, "LOOP_NOT_LIST", "stations"],
-    ["a station out of order", (l) => { l.stations[1].number = 3; }, "LOOP_STATION_ORDER", "stations[1]"],
-    ["a station listed twice", (l) => { l.stations[1].id = "intent-spec"; }, "LOOP_BAD_ID", "stations[1]"],
-    ["a station id in capitals", (l) => { l.stations[0].id = "Intent"; }, "LOOP_BAD_ID", "stations[0]"],
-    ["a station name that states a status", (l) => { l.stations[2].name = "Build, ready"; }, "LOOP_BAD_TEXT", "stations[2].name"],
-    ["a station in an unknown zone", (l) => { l.stations[2].zone = "cloud"; }, "LOOP_UNKNOWN_ZONE", "stations[2]"],
-    ["a station whose commands are text", (l) => { l.stations[0].commands = "plan:spec"; }, "LOOP_BAD_TEXT", "stations[0].commands"],
-    ["a station without its commands", (l) => { delete l.stations[0].commands; }, "LOOP_MISSING_KEY", "stations[0].commands"],
-    ["a fourth repository", (l) => { l.repositories.push({ id: "other", role: "x" }); }, "LOOP_REPOSITORIES", "repositories"],
-    ["the repositories in another order", (l) => { l.repositories.reverse(); }, "LOOP_REPOSITORIES", "repositories"],
-    ["a repository without its role", (l) => { l.repositories[1].role = ""; }, "LOOP_BAD_TEXT", "repositories[1].role"],
-    ["a link of architect-os itself", (l) => { l.links[0].repository = "architect-os"; }, "LOOP_UNKNOWN_REPOSITORY", "links[0]"],
-    ["a link to an unknown station", (l) => { l.links[0].station = "ship"; }, "LOOP_UNKNOWN_STATION", "links[0]"],
-    ["a link with another status", (l) => { l.links[0].status = "done"; }, "LOOP_BAD_STATUS", "links[0]"],
-    ["a link that cites no brick", (l) => { l.links[0].bricks = []; }, "LOOP_WITHOUT_BRICK", "links[0]"],
-    ["a link whose brick is not an id", (l) => { l.links[0].bricks = ["Plan Spec"]; }, "LOOP_WITHOUT_BRICK", "links[0]"],
-    ["a link that states a status in its words", (l) => { l.links[2].says = "its brief, next"; }, "LOOP_BAD_TEXT", "links[2].says"],
-    ["a null link", (l) => { l.links.push(null); }, "LOOP_NOT_OBJECT", `links[${LOOP.links.length}]`],
-    ["a seventh station", (l) => { l.stations.push({ ...l.stations[5], id: "reflect", number: 7, name: "Reflect" }); }, "LOOP_STATION_COUNT", "stations"],
-    ["five stations", (l) => { l.stations.pop(); }, "LOOP_STATION_COUNT", "stations"],
-  ];
-  it.each(cases)("%s", (_name, breakIt, code, where) => {
-    const loop = loopCopy();
-    const replaced = breakIt(loop);
-    expect(validateLoop(replaced ?? loop, LOOK.colours)).toContainEqual({ code, where });
-  });
-
-  it("holds as committed, and names each repository of the system", () => {
-    expect(validateLoop(LOOP, LOOK.colours)).toEqual([]);
-    expect(LOOP.repositories.map((repository) => repository.id)).toEqual(REPOSITORIES);
-  });
-});
-
-describe("the loop view follows the loop file", () => {
-  it("puts one square per link under the station it serves, in the link's status", () => {
-    const svg = renderLoop(LOOP);
-    for (const repository of REPOSITORIES) {
-      const lane = svg.slice(svg.indexOf(`<g id="lane-${repository}"`));
-      const links = LOOP.links.filter((link) => link.repository === repository);
-      const drawn = [...lane.slice(0, lane.indexOf('<g id="lane-', 10) === -1 ? undefined : lane.indexOf('<g id="lane-', 10)).matchAll(/<g data-status="(\w+)" data-to="([\w-]+)">/g)].map(([, status, to]) => `${to} ${status}`);
-      expect(drawn).toEqual(links.map((link) => `${link.station} ${link.status}`));
-    }
-    const turned = structuredClone(LOOP);
-    turned.links[3].status = "ready";
-    expect(renderLoop(turned)).toContain('<g data-status="ready" data-to="approve-admit">');
-    expect(renderLoop(LOOP)).not.toContain('<g data-status="ready" data-to="approve-admit">');
-  });
-
-  it("draws the six stations with architect-os's own names, in their zones", () => {
-    const svg = renderLoop(LOOP);
-    for (const station of LOOP.stations) {
-      const group = groupOf(svg, `station-${station.id}`);
-      expect(group).toContain(`>${esc(station.name)}</text>`);
-      expect(group).toContain(`>${LOOP.zones[station.zone].word}</text>`);
-      expect(group).toContain(`fill="${LOOK.colours[LOOP.zones[station.zone].sheet]}"`);
-    }
-  });
-
-  it("washes this repository's lane in the accent, and no other", () => {
-    const svg = renderLoop(LOOP);
-    const washed = [...svg.matchAll(/<g id="lane-([\w-]+)">\s*<path [^>]*\/>\s*<path [^>]*fill="(#[0-9a-f]{6})" stroke="(#[0-9a-f]{6})"/g)]
-      .map(([, id, fill, stroke]) => [id, fill === LOOK.colours.accentWash && stroke === LOOK.colours.accent]);
-    expect(washed).toEqual([["architect-os", false], ["ai-architect-mcp-spec", true], ["ai-architect-mcp-codebase", false]]);
-    expect(renderLoop(LOOP, "ai-architect-mcp-codebase")).toContain(`fill="${LOOK.colours.accentWash}" stroke="${LOOK.colours.accent}"`);
-    expect(renderLoop(LOOP, "ai-architect-mcp-codebase").match(/THIS REPOSITORY/g)).toHaveLength(1);
-  });
-
-  it("shows in its legend only the statuses its links use", () => {
-    const legend = (svg) => [...svg.slice(0, svg.indexOf('<g id="station-')).matchAll(/<g class="badge" data-status="(\w+)">/g)].map(([, s]) => s);
-    expect(legend(renderLoop(LOOP))).toEqual(["ready", "next"]);
-    const gap = structuredClone(LOOP);
-    gap.links[5].status = "gap";
-    expect(legend(renderLoop(gap))).toEqual(["ready", "next", "gap"]);
-    expect(renderLoop(gap)).toContain(">named as missing by architect-os</text>");
-    const ready = structuredClone(LOOP);
-    for (const link of ready.links) link.status = "ready";
-    expect(legend(renderLoop(ready))).toEqual(["ready"]);
-  });
-
+describe("the shared picture and the sources, as the command reads them", () => {
   it("refuses, by name and with exit 2, a source that is not JSON and a text that does not fit", () => {
     const run = (files) => { const lines = []; return [main([], overlay(files), () => {}, (line) => lines.push(line)), lines]; };
     expect(run({ [SLICE_PATH]: "{" })).toEqual([2, [`SOURCE_NOT_JSON ${SLICE_PATH}`]]);
@@ -1308,36 +1197,31 @@ describe("the loop view follows the loop file", () => {
     expect(run({ [README_PATH]: REPO.read(README_PATH).replace(LOOP_END, "") })).toEqual([2, ["README_BLOCK_MISSING: README.md needs exactly one spec-loop block"]]);
   });
 
-  it("refuses a link too wide for its column", () => {
-    const wide = structuredClone(LOOP);
-    wide.links[0].says = "x".repeat(26);
-    expect(() => renderLoop(wide)).toThrow("LAYOUT_TEXT_OVERFLOW: link ai-architect-mcp-spec intent-spec");
-    wide.links[0].says = "x".repeat(25);
-    expect(() => renderLoop(wide)).not.toThrow();
-  });
-
-  it("gives the README each repository's role and each link's status", () => {
-    const block = renderLoopBlock(LOOP);
-    expect(block.startsWith(LOOP_BEGIN) && block.endsWith(LOOP_END)).toBe(true);
-    expect(block).toContain("| [ai-architect-mcp-spec](https://github.com/cdeust/ai-architect-mcp-spec) (this repository) |");
-    expect(block).toContain("2 · Approve, admit: the Plan's files read against its graph `next`");
-    expect(block).toContain("| every station |");
+  it("shows the picture in the README under the description it holds", () => {
+    const picture = REPO.read(SHARED_VIEW_PATH);
+    const block = renderLoopBlock(picture);
+    expect(block).toBe(`${LOOP_BEGIN}\n![${markdownText(sharedDescription(picture))}](docs/diagrams/three-repositories.svg)\n${LOOP_END}`);
     const readme = REPO.read(README_PATH);
     expect(readme.slice(readme.indexOf(LOOP_BEGIN), readme.indexOf(LOOP_END) + LOOP_END.length)).toBe(block);
-    expect(() => withReadmeBlocks(readme.replace(LOOP_END, ""), SLICE, LOOP)).toThrow("README_BLOCK_MISSING: README.md needs exactly one spec-loop block");
+    expect(() => withReadmeBlocks(readme.replace(LOOP_END, ""), SLICE, picture)).toThrow("README_BLOCK_MISSING: README.md needs exactly one spec-loop block");
   });
 
-  it("refuses a loop view edited by hand", () => {
-    const { views } = generate(REPO);
-    const svg = REPO.read(LOOP_VIEW_PATH);
-    const edited = svg.replace('<g data-status="next" data-to="approve-admit">', '<g data-status="ready" data-to="approve-admit">');
-    expect(edited).not.toBe(svg);
-    expect(staleViews(overlay({ [LOOP_VIEW_PATH]: edited }), views)).toEqual([LOOP_VIEW_PATH]);
+  it("reads the description once, entities undone, and keeps it one inert Markdown text", () => {
+    expect(sharedDescription('<desc id="d">a &amp;lt; b &lt;i&gt; &quot;c&quot; it&apos;s it&#39;s</desc>')).toBe(`a &lt; b <i> "c" it's it's`);
+    expect(renderLoopBlock('<desc id="d">a](x) &lt;b&gt;</desc>')).toContain(`![${markdownText("a](x) <b>")}](`);
+  });
+
+  it("refuses a picture that says nothing, with exit 2", () => {
+    const picture = REPO.read(SHARED_VIEW_PATH).replace(/<desc id="d">[^<]+<\/desc>/, "");
+    const record = REPO.read(DIGEST_PATH).replace(sha256(REPO.read(SHARED_VIEW_PATH)), sha256(picture));
+    const lines = [];
+    expect(main([], overlay({ [SHARED_VIEW_PATH]: picture, [DIGEST_PATH]: record }), () => {}, (line) => lines.push(line))).toBe(2);
+    expect(lines).toEqual([`SHARED_VIEW_WITHOUT_DESCRIPTION: ${SHARED_VIEW_PATH}`]);
   });
 });
 
 describe("each view holds only what the paper look admits", () => {
-  const views = () => [LOOP_VIEW_PATH, FLOW_PATH, PLAYBOOK_PATH].map((path) => [path, REPO.read(path)]);
+  const views = () => [FLOW_PATH, PLAYBOOK_PATH].map((path) => [path, REPO.read(path)]);
 
   // Every colour the look names: its palette and the strokes, washes and words of its statuses.
   const PALETTE = new Set([...Object.values(LOOK.colours), ...Object.values(LOOK.status).flatMap((look) => [look.stroke, look.wash, look.word])]);
@@ -1360,7 +1244,7 @@ describe("each view holds only what the paper look admits", () => {
           if (key === "fill" || key === "stroke") expect(value === "none" || PALETTE.has(value), `${path}: ${key}="${value}"`).toBe(true);
         }
       }
-      expect(svg, path).toContain(`<!-- Generated by scripts/diagrams/spec-diagrams.mjs from ${path === LOOP_VIEW_PATH ? LOOP_PATH : SLICE_PATH}, in the look`);
+      expect(svg, path).toContain(`<!-- Generated by scripts/diagrams/spec-diagrams.mjs from ${SLICE_PATH}, in the look`);
       expect(svg).not.toMatch(/href|url\((?!#[am]\))|@import|<script|filter/);
     }
   });

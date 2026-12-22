@@ -19,8 +19,8 @@ import { parseSync } from "vite";
 
 export const STATUSES = ["ready", "gap", "next"];
 export const COLUMNS = ["Plan", "Design", "Build", "Test", "Deploy", "Maintain"];
-// Spec's stages only: the stations of architect-os are drawn from
-// docs/diagrams/architect-os-loop.json (shared-data.mjs), never as stages here.
+// Spec's stages only: the stations of architect-os are drawn in the picture
+// it generates, docs/diagrams/three-repositories.svg (shared-data.mjs), never as stages here.
 export const OWNERS = ["spec"];
 export const PAIRED_STAGE = "paired";
 export const PLAYBOOK_PAGES = 54;
