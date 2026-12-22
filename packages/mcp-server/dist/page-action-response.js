@@ -30,9 +30,9 @@
  * A page overshoots only when a single invocation, with the envelope around
  * it, does not fit. It is still returned whole (cutting it would hand the
  * judge a corrupt prompt), and the overshoot is observable: `final_chars >
- * budget_chars`. A planning run never sends one: its actions are bounded by
- * MODEL_ACTION_MAX_CHARS. A run without a planning request does not measure
- * the prompts of its judges, so a document near its full share can.
+ * budget_chars`. A planning run under a repository policy never sends one:
+ * it stops on an action over MODEL_ACTION_MAX_CHARS (runner.ts). Another run
+ * can, with a very long request or a document near its full share.
  */
 import { createHash } from "node:crypto";
 import { MAX_RESPONSE_CHARS } from "@prd-gen/orchestration";
