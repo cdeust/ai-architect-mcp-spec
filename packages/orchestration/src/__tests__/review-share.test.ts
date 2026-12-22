@@ -16,6 +16,7 @@ import { planJudges } from "../handlers/self-check-dispatch.js";
 import { CLAIM_PROBES, reviewChars, sectionOverrun, sectionShare } from "../section-share.js";
 import { reviewSemanticCoverage } from "../semantic-review.js";
 import { MODEL_ACTION_MAX_CHARS, MODEL_REPLY_MAX_CHARS } from "../types/state/bounded-io.js";
+import { drive, hostedState } from "./hosted-define-fixture.js";
 import { FEATURE, mostThat, planning, refused, revising } from "./planning-share-fixture.js";
 
 /** A request that takes what an action may hold more than a reply: what it leaves is less than a reply, so the actions alone bound the sections. */
@@ -318,6 +319,21 @@ describe("a section is one reply of its drafter", () => {
     const again = { ...revising(FR), sections: revising(FR).sections.map((section) =>
       section.section_type === "acceptance_criteria" ? { ...section, revises: prose(MODEL_REPLY_MAX_CHARS) } : section) };
     expect(sectionShare(again, "acceptance_criteria")).toBe(MODEL_REPLY_MAX_CHARS);
+  });
+
+  it("asks again, in a run, for tests one character longer than a reply, and takes them at its length", () => {
+    const tests = (size: number) => "Replay AC-001, AC-002 and AC-003 ".padEnd(size, "x");
+    const prompts: string[] = [];
+    const { state, action } = drive(hostedState(), { draft: (section, _state, prompt) => {
+      if (section !== "testing") return undefined;
+      prompts.push(prompt);
+      return tests(MODEL_REPLY_MAX_CHARS + (prompts.length === 1 ? 1 : 0));
+    } });
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toContain(`This section takes ${MODEL_REPLY_MAX_CHARS + 1} characters`);
+    expect(prompts[1]).toContain(", 1 more than it may; ");
+    expect(action).toMatchObject({ kind: "done", outcome: { status: "passed" } });
+    expect(state.sections.at(-1)).toMatchObject({ section_type: "testing", status: "passed", content: tests(MODEL_REPLY_MAX_CHARS) });
   });
 });
 
