@@ -9,10 +9,12 @@ can approve or hold a merge.
 """
 
 import json
+import os
 from pathlib import Path
 import re
 import runpy
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github/workflows/claude-security-review.yml"
@@ -77,6 +79,25 @@ class PublishTests(unittest.TestCase):
             with self.subTest(raw=raw[:40]), self.assertRaises(self.ns["Refused"]):
                 self.ns["parse"](raw)
 
+    def test_a_review_that_did_not_finish_is_not_called_refused(self):
+        for raw, notice in (("", "NO_ANSWER"), (" \n", "NO_ANSWER"), ("not json", "REFUSED")):
+            posted = []
+            self.ns["main"].__globals__["post"] = lambda body: posted.append(body) or 0
+            with self.subTest(raw=raw), mock.patch.dict(os.environ, {"PR": "7", "FINDINGS": raw}):
+                os.environ.pop("GITHUB_STEP_SUMMARY", None)
+                self.assertEqual(self.ns["main"](["post"]), 0)
+                self.assertEqual(posted, [self.ns[notice]])
+
+    def test_a_missing_answer_links_its_run_and_nothing_else(self):
+        run = "https://github.com/o/r/actions/runs/7"
+        for url, link in ((run, f"\n[Run]({run})\n"), ("https://evil.example/1", ""), (run + ") [x](y", "")):
+            posted = []
+            self.ns["main"].__globals__["post"] = lambda body: posted.append(body) or 0
+            with self.subTest(url=url), mock.patch.dict(os.environ, {"PR": "7", "FINDINGS": "", "RUN_URL": url}):
+                os.environ.pop("GITHUB_STEP_SUMMARY", None)
+                self.assertEqual(self.ns["main"](["post"]), 0)
+                self.assertEqual(posted, [self.ns["NO_ANSWER"] + link])
+
     def test_no_finding_says_so(self):
         self.assertIn("No security finding passed the filter.", self.render())
 
@@ -96,6 +117,72 @@ class WorkflowTests(unittest.TestCase):
         )
         self.assertIn(rule, review)
         self.assertIn(rule, job(security, "security-review"))
+
+    def test_the_reviewer_only_reads_the_default_branch(self):
+        reviewer = job(WORKFLOW.read_text(), "security-review")
+        checkouts = reviewer.split("uses: actions/checkout@")[1:]
+        self.assertEqual(len(checkouts), 2)
+        # The working directory: main. The other checkout takes the review files only, under its own path.
+        self.assertRegex(checkouts[0], r"^\S+ # v\S+\n        with:\n          ref: main\n")
+        self.assertNotIn("path:", checkouts[0].split("- name:")[0])
+        self.assertIn("ref: ${{ github.sha }}\n          path: review-config\n", checkouts[1])
+        self.assertIn("sparse-checkout: .github/claude-security-review\n", checkouts[1])
+        self.assertNotIn("pull_request.head.sha", reviewer)
+        self.assertNotIn("head_ref", reviewer)
+        permissions = reviewer.split("    permissions:\n", 1)[1].split("    outputs:\n", 1)[0]
+        self.assertEqual(re.findall(r"^      (\S+: \w+)", permissions, re.M),
+                         ["contents: read", "pull-requests: read"])
+
+    def test_the_reviewer_starts_only_restricted_to_reading(self):
+        reviewer = job(WORKFLOW.read_text(), "security-review")
+        engine = reviewer.split("        id: engine\n", 1)[1]
+        self.assertEqual(
+            engine.split("\n", 1)[0].strip(),
+            "if: steps.credential.outputs.present == 'true' && steps.settings.outcome == 'success'"
+            " && steps.bubblewrap.outcome == 'success'",
+        )
+        # The whole block: a flag given twice, or one that skips the permissions, would follow the first.
+        self.assertEqual(
+            [line.strip() for line in engine.split("          claude_args: |\n", 1)[1].split("\n      - name:", 1)[0].splitlines()],
+            ["--strict-mcp-config", "--permission-mode default", '--allowedTools "Read,Grep,Glob"',
+             '--model "claude-opus-5-6"', "--effort medium", "--json-schema '${{ steps.schema.outputs.json }}'"],
+        )
+        self.assertIn("CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1'\n", engine)
+        self.assertIn(
+            "review-config/.github/claude-security-review/managed-settings.json /etc/claude-code/managed-settings.json",
+            reviewer,
+        )
+        settings = json.loads(PUBLISH.with_name("managed-settings.json").read_text())
+        self.assertIs(settings["disableAllHooks"], True)
+        permissions = settings["permissions"]
+        self.assertEqual(
+            permissions["deny"],
+            ["Bash", "WebFetch", "WebSearch", "Write", "Edit", "NotebookEdit", "Read(.git/**)", "Read(//proc/**)",
+             "Read(~/.claude/**)", "Read(~/.config/gh/**)", "Read(~/.git-credentials)", "Read(~/.gitconfig)",
+             "Read(//home/runner/work/_temp/**)"],
+        )
+        self.assertNotIn("allow", permissions)
+        self.assertEqual(permissions["disableBypassPermissionsMode"], "disable")
+        self.assertEqual(permissions["disableAutoMode"], "disable")
+        self.assertIs(permissions["blockReadsOutsideWorkingDirectories"], True)
+
+    def test_the_secret_and_the_event_reach_no_script(self):
+        text = WORKFLOW.read_text()
+        self.assertIn("\non:\n  pull_request:\n", text)
+        self.assertNotIn("pull_request_target", text)
+        self.assertIn("\npermissions: {}\n", text)
+        checkouts = text.split("uses: actions/checkout@")[1:]
+        self.assertTrue(all("persist-credentials: false\n" in c.split("- name:")[0] for c in checkouts))
+        # The secret: asked for once, as a comparison, and given once, to the engine.
+        lines = [line.strip() for line in text.splitlines() if "secrets." in line]
+        self.assertEqual(lines, ["PRESENT: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN != '' }}",
+                                 "claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}"])
+        # An expression in a script is text the event could write; only the compact schema's file is read there.
+        for script in re.findall(r"^        run: (\|\n(?:          .*\n|\n)+|.*\n)", text, re.M):
+            self.assertNotIn("${{", script)
+        publisher = text.split("\n  publish:\n", 1)[1]
+        permissions = publisher.split("    permissions:\n", 1)[1].split("    steps:\n", 1)[0]
+        self.assertEqual(re.findall(r"^      (\S+: \w+)", permissions, re.M), ["pull-requests: write"])
 
     def test_the_reviewer_cannot_post_and_the_publisher_holds_no_secret(self):
         text = WORKFLOW.read_text()

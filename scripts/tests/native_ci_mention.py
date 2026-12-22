@@ -16,11 +16,15 @@ EXPECTED = {"mcp__candidate_files__" + name for name in (
     "write_file", "create_directory", "move_file",
 )}
 
+# What prepare.py asks for, read back from the requests the pinned CLI sends: a CLI that does
+# not know the model, or drops the effort, fails here and not in a paid run.
+REQUESTED = ("claude-sonnet-5-6", "medium")
+
 
 def stream(block):
     tool = block["type"] == "tool_use"
     message = {"id": "msg_fixture", "type": "message", "role": "assistant",
-               "model": "claude-sonnet-5-5", "content": [], "stop_reason": None,
+               "model": REQUESTED[0], "content": [], "stop_reason": None,
                "stop_sequence": None, "usage": {"input_tokens": 1, "output_tokens": 1}}
     start = {**block, "input": {}} if tool else {"type": "text", "text": ""}
     delta = ({"type": "input_json_delta", "partial_json": json.dumps(block["input"])}
@@ -41,6 +45,7 @@ def stream(block):
 def exercise(control):
     prepare = runpy.run_path(str(ROOT / "scripts/ci-mention/prepare.py"))["main"]
     catalogs = []
+    requested = []
     original = subprocess.run
     with tempfile.TemporaryDirectory() as directory:
         tmp = Path(directory)
@@ -62,6 +67,7 @@ def exercise(control):
                     self.send_error(404)
                     return
                 catalogs.append({item["name"] for item in data.get("tools", [])})
+                requested.append((data["model"], data.get("output_config", {}).get("effort")))
                 block = ({"type": "tool_use", "id": "toolu_fixture",
                           "name": "mcp__candidate_files__write_file",
                           "input": {"path": str(edited), "content": "fixture edit"}}
@@ -97,6 +103,8 @@ def exercise(control):
                 thread.join()
         if len(catalogs) != 2 or any(catalog != EXPECTED for catalog in catalogs):
             raise AssertionError(f"Unexpected model tool catalogs: {catalogs}")
+        if set(requested) != {REQUESTED}:
+            raise AssertionError(f"Unexpected model or effort on the wire: {requested}")
         if edited.read_text() != "fixture edit" or "Fixture complete." not in (tmp / "proposal/answer.md").read_text():
             raise AssertionError("The model's file operation or its final response did not complete")
         print(f"{len(EXPECTED)} file tools, a successful candidate edit and a final reply.")

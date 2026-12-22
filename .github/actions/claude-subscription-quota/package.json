@@ -2,6 +2,6 @@
   "name": "claude-subscription-quota",
   "private": true,
   "dependencies": {
-    "@anthropic-ai/claude-code": "2.1.328"
+    "@anthropic-ai/claude-code": "2.1.354"
   }
 }

@@ -23,6 +23,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 ### Changed
 
 - **One picture for the three repositories.** The README shows `docs/diagrams/three-repositories.svg`, the picture architect-os generates of one request that crosses architect-os, Codebase and Spec, copied byte for byte and refused when it differs from its recorded digest. No loop view is drawn here any more: its copied statuses no longer matched architect-os.
+- **The reviews of a pull request run Claude 5.6.** The review runs Claude Sonnet 5.6, the advisory security review Claude Opus 5.6, and the mention bot Claude Sonnet 5.6, on Claude Code 2.1.354, the first version that knows these models. The effort is now written, at `medium`, the level Claude Code gave these models by default, so that a later bump cannot move it unseen. `claude-code-action` is pinned to a commit of its `main`, since no release tag holds that version yet. Prices per token are those of the 5.5 models. The Claude Code 2.1.306 of the plugin installation test, which calls no model, does not change.
 
 ### Backlog
 
