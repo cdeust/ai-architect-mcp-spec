@@ -19,8 +19,8 @@ import { parseSync } from "vite";
 
 export const STATUSES = ["ready", "gap", "next"];
 export const COLUMNS = ["Plan", "Design", "Build", "Test", "Deploy", "Maintain"];
-// Spec's stages only: the stations of architect-os are drawn from
-// docs/diagrams/architect-os-loop.json (shared-data.mjs), never as stages here.
+// Spec's stages only: the stations of architect-os are drawn in the picture
+// it generates, docs/diagrams/three-repositories.svg (shared-data.mjs), never as stages here.
 export const OWNERS = ["spec"];
 export const PAIRED_STAGE = "paired";
 export const PLAYBOOK_PAGES = 54;
@@ -30,17 +30,14 @@ export const VITEST_ROOT = "vitest.config.mts";
 // architect-os journal section 226, ported): a title that carries one would
 // state a status the badge does not compute.
 export const STATUS_WORD = /\b(ready|gap|next)\b/i;
-// The shapes an arrow of the playbook view may take (playbook-view.mjs draws
-// each one); the file names one per edge, so no arrow is placed by a search.
-export const ROUTES = ["line", "elbow-hv", "elbow-vh", "gutter-left", "gutter-right", "lane"];
-export const MAX_ROUTE_OFFSET = 20;
 
 const KEYS = {
   slice: ["version", "playbook", "practices", "edges", "stages", "architect_os", "capabilities", "live_runs"],
   playbook: ["title", "pdf", "sha256", "figure", "outside_figure"],
-  practice: ["id", "title", "column", "row", "pages", "outside"],
-  edge: ["from", "to", "kind", "route", "offset"],
-  stage: ["id", "number", "title", "owner", "text"],
+  practice: ["id", "title", "column", "pages", "outside"],
+  edge: ["from", "to", "kind"],
+  stage: ["id", "number", "title", "owner", "text", "example"],
+  example: ["path", "title", "says"],
   architect_os: ["repository", "commit", "note"],
   capability: ["id", "stage", "title", "status", "practice", "page", "code", "tests", "gap", "absent", "roadmap"],
   absent: ["path", "symbol"],
@@ -98,7 +95,6 @@ function checkPractice(practice, index, errors) {
   const where = `practices[${index}]`;
   if (!isText(practice.id) || !isText(practice.title)) errors.push({ code: "SLICE_MISSING_TEXT", where });
   if (!COLUMNS.includes(practice.column)) errors.push({ code: "SLICE_BAD_COLUMN", where });
-  if (!Number.isInteger(practice.row) || practice.row < 0 || practice.row > 3) errors.push({ code: "SLICE_BAD_ROW", where });
   if (!pagesHold(practice.pages)) errors.push({ code: "SLICE_BAD_PAGES", where });
   if (practice.outside !== undefined && !isText(practice.outside)) errors.push({ code: "SLICE_MISSING_TEXT", where: `${where}.outside` });
 }
@@ -110,21 +106,36 @@ function checkEdges(slice, practiceIds, errors) {
     if (!practiceIds.has(edge.from) || !practiceIds.has(edge.to)) errors.push({ code: "SLICE_UNKNOWN_PRACTICE", where });
     if (edge.from === edge.to) errors.push({ code: "SLICE_SELF_EDGE", where });
     if (edge.kind !== "requires" && edge.kind !== "helps") errors.push({ code: "SLICE_BAD_EDGE_KIND", where });
-    const offsetOk = Number.isInteger(edge.offset) && Math.abs(edge.offset) <= MAX_ROUTE_OFFSET;
-    if (!ROUTES.includes(edge.route) || !offsetOk) errors.push({ code: "SLICE_BAD_ROUTE", where });
     const key = `${edge.from}>${edge.to}`;
     if (seen.has(key)) errors.push({ code: "SLICE_DUPLICATE_EDGE", where });
     seen.add(key);
   });
 }
 
-function checkStages(slice, errors) {
+/**
+ * An example shows words a file of the repository holds, never words written
+ * for the image: each row is who speaks and what they say, and `path` holds
+ * what they say as it is.
+ */
+export function checkExample(example, where, repo, errors) {
+  if (!keysOf("example", example, where, errors)) return;
+  const text = repo.read(example.path);
+  if (text === undefined) return errors.push({ code: "EXAMPLE_FILE_MISSING", where: `${where}:${example.path}` });
+  if (example.title !== undefined && !isText(example.title)) errors.push({ code: "SLICE_MISSING_TEXT", where: `${where}.title` });
+  const rows = isList(example.says) && example.says.length > 0 && example.says.every((row) => isList(row) && row.length === 2 && row.every(isText));
+  if (!rows) return errors.push({ code: "SLICE_MISSING_TEXT", where: `${where}.says` });
+  for (const [, says] of example.says) {
+    if (!text.includes(says)) errors.push({ code: "EXAMPLE_NOT_HELD", where: `${where}:${says}` });
+  }
+}
+
+function checkStages(slice, repo, errors) {
   slice.stages.forEach((stage, index) => {
     const where = `stages[${index}]`;
     if (stage.number !== index + 1) errors.push({ code: "SLICE_STAGE_ORDER", where });
     if (!OWNERS.includes(stage.owner)) errors.push({ code: "SLICE_BAD_OWNER", where });
-    const textOk = isText(stage.title) && isList(stage.text) && stage.text.length === 2 && stage.text.every(isText);
-    if (!textOk) errors.push({ code: "SLICE_MISSING_TEXT", where });
+    if (!isText(stage.title) || !isText(stage.text)) errors.push({ code: "SLICE_MISSING_TEXT", where });
+    checkExample(stage.example, `${where}.example`, repo, errors);
   });
   if (keysOf("architect_os", slice.architect_os, "architect_os", errors)) {
     if (!/^[0-9a-f]{40}$/.test(slice.architect_os.commit)) errors.push({ code: "SLICE_BAD_COMMIT", where: "architect_os.commit" });
@@ -334,8 +345,10 @@ function checkLiveRuns(slice, errors) {
   const ready = new Set(slice.capabilities.filter((cap) => cap.status === "ready").map((cap) => cap.id));
   slice.live_runs.forEach((run, index) => {
     const where = `live_runs[${index}]`;
-    if (keysOf("record", run.record, `${where}.record`, errors) && !/^[0-9a-f]{40}$/.test(run.record.commit)) {
-      errors.push({ code: "SLICE_BAD_COMMIT", where: `${where}.record.commit` });
+    if (keysOf("record", run.record, `${where}.record`, errors)) {
+      const { repository, commit, path } = run.record;
+      if (!/^[0-9a-f]{40}$/.test(commit)) errors.push({ code: "SLICE_BAD_COMMIT", where: `${where}.record.commit` });
+      if (!SAFE_PATH.test(repository) || !SAFE_PATH.test(path)) errors.push({ code: "SLICE_BAD_PATH", where: `${where}.record` });
     }
     if (!/^[0-9a-f]{40}$/.test(run.spec_commit)) errors.push({ code: "SLICE_BAD_COMMIT", where: `${where}.spec_commit` });
     if (!isText(run.not_exercised)) errors.push({ code: "SLICE_MISSING_TEXT", where: `${where}.not_exercised` });
@@ -364,7 +377,7 @@ export function validateSlice(slice, repo) {
   slice.practices.forEach((practice, index) => checkPractice(practice, index, errors));
   const practiceIds = unique(slice.practices, "practices", errors);
   checkEdges(slice, practiceIds, errors);
-  checkStages(slice, errors);
+  checkStages(slice, repo, errors);
   unique(slice.stages, "stages", errors);
   unique(slice.capabilities, "capabilities", errors);
   const specStages = new Set([...slice.stages.filter((s) => s.owner === "spec").map((s) => s.id), PAIRED_STAGE]);
@@ -389,10 +402,9 @@ export function practiceCoverage(slice) {
   for (const practice of slice.practices) {
     const caps = slice.capabilities.filter((cap) => cap.practice === practice.id);
     if (caps.length === 0) continue;
-    const gaps = caps.filter((cap) => cap.status === "gap").map((cap) => cap.id);
     const ready = caps.filter((cap) => cap.status === "ready").length;
-    const state = gaps.length > 0 ? "partial" : ready === caps.length ? "covered" : "planned";
-    coverage.set(practice.id, { state, gaps, ready, total: caps.length });
+    const state = caps.some((cap) => cap.status === "gap") ? "partial" : ready === caps.length ? "covered" : "planned";
+    coverage.set(practice.id, { state, ready, total: caps.length });
   }
   return coverage;
 }

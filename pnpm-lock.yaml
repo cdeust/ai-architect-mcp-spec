@@ -141,9 +141,6 @@ importers:
       '@prd-gen/core':
         specifier: workspace:*
         version: link:../core
-      '@prd-gen/ecosystem-adapters':
-        specifier: workspace:*
-        version: link:../ecosystem-adapters
       '@prd-gen/orchestration':
         specifier: workspace:*
         version: link:../orchestration

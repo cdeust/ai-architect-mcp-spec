@@ -6,9 +6,10 @@
  *
  * The look is data, not code: docs/diagrams/paper-look.json holds the colours,
  * the status looks, the families, the type scale (one family, size and weight
- * per role), the advance of each character in each family, the lockup and the
- * closed list of elements and attributes an image may hold. Its bytes are
- * copied into ai-architect-mcp-codebase; docs/diagrams/shared-data.sha256
+ * per role), the advance of each character in each family, the opening of a
+ * view and the closed list of elements and attributes an image may hold. The
+ * views of this repository are read on a phone, so they take the scale, the
+ * opening and the square of its `portrait` part. docs/diagrams/shared-data.sha256
  * records its digest, and the generator refuses a file that differs from its
  * record (shared-data.mjs).
  * Nothing here fetches a font: each family is a stack a reader's system holds,
@@ -22,7 +23,8 @@ export const LOOK_PATH = "docs/diagrams/paper-look.json";
 
 export const LOOK = JSON.parse(readFileSync(fileURLToPath(new URL(`../../${LOOK_PATH}`, import.meta.url)), "utf8"));
 export const PAPER = LOOK.colours;
-export const TYPE = LOOK.type;
+/** The scale of a view read on a phone; the landscape scale of the file serves the views of the other repositories. */
+export const TYPE = LOOK.portrait.type;
 export const FAMILY = LOOK.families;
 
 /** The status look each badge word takes: a practice's coverage reads as the status it summarises. */
@@ -61,11 +63,16 @@ export function fit(content, role, room, where) {
   return content;
 }
 
-/** Words of `content` in lines no wider than `room` in the role's font; refuses a word that alone does not fit. */
+/**
+ * The words of `content` in lines no wider than `room` in the role's font; a
+ * list is wrapped between its entries only, so a name never leaves its number.
+ * Refuses a word that alone does not fit.
+ */
 export function wrap(content, role, room, where = "wrap") {
   const lines = [];
   let line = "";
-  for (const word of String(content).split(/\s+/).filter((each) => each !== "")) {
+  const words = Array.isArray(content) ? content : String(content).split(/\s+/).filter((each) => each !== "");
+  for (const word of words) {
     fit(word, role, room, where);
     const candidate = line === "" ? word : `${line} ${word}`;
     if (measure(candidate, role) <= room) line = candidate;
@@ -99,50 +106,19 @@ export function say(x, y, role, content, { fill = PAPER.title, anchor = null } =
   return `<text ${attributes.join(" ")}>${esc(content)}</text>`;
 }
 
-/** The lockup that opens each view: the kicker in quiet labels, the title, then the accent rule and its dot. */
-export function lockup(left, kicker, title, room) {
-  const { kicker_y: kickerY, title_y: titleY, rule_y: ruleY, rule, dot, dot_r: dotR, rule_width: ruleWidth } = LOOK.lockup;
-  const end = left + rule;
-  return [
-    say(left, kickerY, "label", fit(kicker, "label", room, "kicker"), { fill: PAPER.quiet }),
-    say(left, titleY, "diagram-title", fit(title, "diagram-title", room, "title")),
-    `<path d="M${left} ${ruleY}H${end}" fill="none" stroke="${PAPER.accent}" stroke-width="${ruleWidth}"/>`,
-    `<circle cx="${end + dot}" cy="${ruleY}" r="${dotR}" fill="${PAPER.accent}"/>`,
-  ];
-}
-
-/** A path for a rectangle whose four corners each have their own radius (top left, top right, bottom right, bottom left). */
-export function sheetPath(x, y, w, h, [tl, tr, br, bl]) {
-  const n = round;
-  return (
-    `M${n(x + tl)} ${n(y)}H${n(x + w - tr)}Q${n(x + w)} ${n(y)} ${n(x + w)} ${n(y + tr)}V${n(y + h - br)}` +
-    `Q${n(x + w)} ${n(y + h)} ${n(x + w - br)} ${n(y + h)}H${n(x + bl)}Q${n(x)} ${n(y + h)} ${n(x)} ${n(y + h - bl)}` +
-    `V${n(y + tl)}Q${n(x)} ${n(y)} ${n(x + tl)} ${n(y)}Z`
-  );
-}
-
-/** A sheet of paper: its shadow, offset under it, then the sheet in its colour with a hairline. */
-export function sheet(x, y, w, h, radii, { fill = PAPER.sheet, stroke = PAPER.hair } = {}) {
-  const { shadow_dx: dx, shadow_dy: dy } = LOOK.sheet;
-  return [
-    `<path d="${sheetPath(x + dx, y + dy, w, h, radii)}" fill="${PAPER.shadow}"/>`,
-    `<path d="${sheetPath(x, y, w, h, radii)}" fill="${fill}" stroke="${stroke}"/>`,
-  ];
-}
+const { square: SQUARE } = LOOK.portrait;
+const BADGE_GAP = 10;
 
 /** The square of a status: filled when ready or a gap, a dashed outline when next. */
-export function square(x, y, status) {
-  const look = LOOK.status[status];
-  const { width, height, rx } = LOOK.square;
-  const fill = status === "next" ? "none" : look.stroke;
-  const dash = look.dash ? ` stroke-dasharray="${look.dash}"` : "";
-  return `<rect x="${round(x)}" y="${round(y)}" width="${width}" height="${height}" rx="${rx}" fill="${fill}" stroke="${look.stroke}"${dash}/>`;
+function square(x, y, status) {
+  const { stroke, dash } = LOOK.status[status];
+  const fill = status === "next" ? PAPER.white : stroke;
+  const dashed = dash ? ` stroke-dasharray="${dash}"` : "";
+  return `<rect x="${round(x)}" y="${round(y)}" width="${SQUARE.width}" height="${SQUARE.height}" rx="${SQUARE.rx}" fill="${fill}" stroke="${stroke}" stroke-width="${SQUARE.outline}"${dashed}/>`;
 }
 
-const BADGE_GAP = 6;
-
 export function badgeWidth(word) {
-  return LOOK.square.width + BADGE_GAP + measure(word, "badge");
+  return SQUARE.width + BADGE_GAP + measure(word, "badge");
 }
 
 /** The only mark that carries a status word (class "badge"): its square, then the word in its colour; `y` is the baseline. */
@@ -150,28 +126,10 @@ export function badge(word, x, y) {
   const status = BADGE_STATUS[word];
   return [
     `<g class="badge" data-status="${word}">`,
-    square(x, y - 11, status),
-    say(x + LOOK.square.width + BADGE_GAP, y, "badge", word, { fill: LOOK.status[status].word }),
+    square(x, y - 17, status),
+    say(x + SQUARE.width + BADGE_GAP, y, "badge", word, { fill: LOOK.status[status].word }),
     "</g>",
   ].join("");
-}
-
-/** Badges and their captions on one line from `x`; returns the marks and the width they take. */
-export function legendLine(x, y, items) {
-  const parts = [];
-  let at = x;
-  for (const [word, caption] of items) {
-    parts.push(badge(word, at, y), say(at + badgeWidth(word) + 8, y, "legend", caption, { fill: PAPER.quiet }));
-    at += badgeWidth(word) + 8 + measure(caption, "legend") + 28;
-  }
-  return { parts, width: at - x };
-}
-
-/** The arrowheads of the paper look, open and round: in the text ink (`a`) and in the ink of what is outside (`m`). */
-export function markers() {
-  const marker = (id, ink) =>
-    `<marker id="${id}" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M1 1L9 5L1 9" fill="none" stroke="${ink}" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></marker>`;
-  return ["<defs>", marker("a", PAPER.text), marker("m", LOOK.status["n/a"].stroke), "</defs>"].join("\n");
 }
 
 /** The typography comment a reader of the image (and its checks) reads first: the families and the scale. */
@@ -188,7 +146,6 @@ export function svgDocument({ width, height, title, desc, from, body }) {
     `<!-- Generated by scripts/diagrams/spec-diagrams.mjs from ${from}, in the look of docs/diagrams/paper-look.json. Do not edit: run \`pnpm diagrams\`. -->`,
     `<title id="t">${esc(title)}</title>`,
     `<desc id="d">${esc(desc)}</desc>`,
-    markers(),
     `<rect x="0" y="0" width="${width}" height="${height}" fill="${PAPER.desk}"/>`,
     ...body,
     "</svg>",

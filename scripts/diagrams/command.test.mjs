@@ -1,0 +1,183 @@
+/**
+ * The command checks, writes and refuses, run as a reader runs it: on this
+ * repository, on a stale copy and on a broken one. No view is edited by hand.
+ */
+
+import { describe, expect, it, vi } from "vitest";
+import { dirname, join } from "node:path";
+import { execFileSync } from "node:child_process";
+import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { pathToFileURL } from "node:url";
+import {
+  ARCHITECTURE_PATH, FLOW_PATH, PLAYBOOK_PATH, README_PATH, RUN_PATH, SLICE_PATH, fileRepo, generate, isEntry, main, staleViews,
+} from "./spec-diagrams.mjs";
+import { BEGIN, END, LOOP_END } from "./readme-block.mjs";
+import { REPO, ROOT, SLICE, SOURCES, copy, groupOf, overlay } from "./test-support.mjs";
+
+describe("a view edited by hand is refused", () => {
+  const edits = [
+    ["a next item redrawn ready", FLOW_PATH, (svg) => svg.replace(groupOf(svg, "cap-model-evals-live"), groupOf(svg, "cap-model-evals-live").replace(/>next</, ">ready<"))],
+    ["a planned practice redrawn covered", PLAYBOOK_PATH, (svg) => svg.replace('id="practice-evals" data-status="planned"', 'id="practice-evals" data-status="covered"')],
+    ["a README row turned ready", README_PATH, (md) => md.replace("| Live model eval run in CI with API key | Paired loop | `next`", "| Live model eval run in CI with API key | Paired loop | `ready`")],
+  ];
+  it.each(edits)("%s", (_name, path, edit) => {
+    const { views } = generate(REPO);
+    const edited = edit(REPO.read(path));
+    expect(edited).not.toBe(REPO.read(path));
+    expect(staleViews(overlay({ [path]: edited }), views)).toEqual([path]);
+  });
+});
+
+describe("the command", () => {
+  it("checks, writes, and refuses a broken slice with every reason", () => {
+    const written = [];
+    const lines = [];
+    expect(main([], REPO, () => written.push("x"), (l) => lines.push(l))).toBe(0);
+    expect(written).toEqual([]);
+    expect(main(["--write"], REPO, (p, c) => written.push([p, c === REPO.read(p)]), (l) => lines.push(l))).toBe(0);
+    expect(written).toEqual([FLOW_PATH, PLAYBOOK_PATH, ARCHITECTURE_PATH, RUN_PATH, README_PATH].map((path) => [path, true]));
+    expect(lines).toEqual([]);
+    const stale = overlay({ [FLOW_PATH]: "<svg/>" });
+    expect(main([], stale, () => {}, (l) => lines.push(l))).toBe(1);
+    expect(lines).toEqual([`VIEW_STALE ${FLOW_PATH}: run \`pnpm diagrams\``]);
+    const broken = copy();
+    broken.version = 2;
+    const refused = [];
+    const brokenRepo = overlay({ [SLICE_PATH]: JSON.stringify(broken) });
+    expect(main(["--write"], brokenRepo, () => refused.push("w"), (l) => refused.push(l))).toBe(2);
+    expect(refused).toEqual(["SLICE_BAD_VERSION version"]);
+    expect(generate(brokenRepo).views.size).toBe(0);
+  });
+
+  it("refuses to render without a README", () => {
+    expect(() => generate(overlay({ [README_PATH]: undefined }))).toThrow("README_BLOCK_MISSING");
+  });
+
+  it("knows when it runs as the command", () => {
+    const self = join(ROOT, "scripts/diagrams/spec-diagrams.mjs");
+    const url = pathToFileURL(self).href;
+    expect(isEntry(self, url)).toBe(true);
+    expect(isEntry(join(ROOT, "scripts/diagrams/../diagrams/spec-diagrams.mjs"), url)).toBe(true);
+    expect(isEntry(join(ROOT, "README.md"), url)).toBe(false);
+    expect(isEntry(undefined, url)).toBe(false);
+  });
+
+  it("dispatches a command through a directory alias but keeps an import inert", () => {
+    const dir = mkdtempSync(join(tmpdir(), "spec-entry-alias-"));
+    try {
+      // A Windows junction needs no elevated symlink privilege.
+      const alias = join(dir, "repo");
+      symlinkSync(ROOT, alias, "junction");
+      const script = join(alias, "scripts/diagrams/spec-diagrams.mjs");
+      let observed;
+      try { execFileSync(process.execPath, [script, "--ordinary-unknown"], { stdio: "pipe" }); }
+      catch (error) { observed = [error.status, String(error.stderr).trim()]; }
+      expect(observed).toEqual([2, "USAGE: node scripts/diagrams/spec-diagrams.mjs [--write]"]);
+      const imported = execFileSync(process.execPath, ["--input-type=module", "-e",
+        `await import(${JSON.stringify(pathToFileURL(script).href)}); console.log("imported")`], { encoding: "utf8" });
+      expect(imported.trim()).toBe("imported");
+      expect(isEntry(join(dir, "not-an-entry"), pathToFileURL(script).href)).toBe(false);
+    } finally { rmSync(dir, { recursive: true, force: true }); }
+  });
+
+  it("refuses any other arguments", () => {
+    for (const argv of [["--check"], ["--write", "--write"], ["node", "--write"]]) {
+      const lines = [];
+      expect(main(argv, REPO, () => lines.push("w"), (l) => lines.push(l))).toBe(2);
+      expect(lines).toEqual(["USAGE: node scripts/diagrams/spec-diagrams.mjs [--write]"]);
+    }
+  });
+
+  it("runs as a command: writes every view of a copy whose views are stale", () => {
+    const dir = mkdtempSync(join(tmpdir(), "spec-diagrams-"));
+    symlinkSync(join(ROOT, "node_modules"), join(dir, "node_modules"), "junction");
+    const files = [SLICE_PATH, "docs/ROADMAP.md", "vitest.config.mts", README_PATH, ...SOURCES,
+      ...SLICE.capabilities.flatMap((c) => [...(c.code ?? []), ...(c.tests ?? [])].map((e) => e.path)),
+      ...readdirSync(join(ROOT, "scripts/diagrams")).filter((n) => n.endsWith(".mjs")).map((n) => `scripts/diagrams/${n}`)];
+    try {
+      for (const path of files) {
+        mkdirSync(dirname(join(dir, path)), { recursive: true });
+        copyFileSync(join(ROOT, path), join(dir, path));
+      }
+      const readme = REPO.read(README_PATH);
+      writeFileSync(join(dir, README_PATH), `${readme.slice(0, readme.indexOf(BEGIN))}${BEGIN}${END}${readme.slice(readme.indexOf(END) + END.length)}`);
+      const script = join(dir, "scripts/diagrams/spec-diagrams.mjs");
+      const run = (args) => {
+        try {
+          execFileSync(process.execPath, [script, ...args], { stdio: "pipe" });
+          return { status: 0, stderr: "" };
+        } catch (error) {
+          return { status: error.status, stderr: String(error.stderr) };
+        }
+      };
+      const views = [FLOW_PATH, PLAYBOOK_PATH, ARCHITECTURE_PATH, RUN_PATH, README_PATH];
+      expect(run([])).toEqual({ status: 1, stderr: views.map((view) => `VIEW_STALE ${view}: run \`pnpm diagrams\`\n`).join("") });
+      expect(run(["--write"])).toEqual({ status: 0, stderr: "" });
+      const copied = fileRepo(dir);
+      for (const path of views) expect(copied.read(path)).toBe(REPO.read(path));
+      expect(run([])).toEqual({ status: 0, stderr: "" });
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("runs as a command: exit 2 and every reason for a refused slice", () => {
+    const dir = mkdtempSync(join(tmpdir(), "spec-diagrams-"));
+    symlinkSync(join(ROOT, "node_modules"), join(dir, "node_modules"), "junction");
+    try {
+      mkdirSync(join(dir, "scripts/diagrams"), { recursive: true });
+      mkdirSync(join(dir, "docs/diagrams"), { recursive: true });
+      for (const name of readdirSync(join(ROOT, "scripts/diagrams")).filter((n) => n.endsWith(".mjs"))) {
+        copyFileSync(join(ROOT, "scripts/diagrams", name), join(dir, "scripts/diagrams", name));
+      }
+      for (const path of [...SOURCES]) {
+        mkdirSync(dirname(join(dir, path)), { recursive: true });
+        copyFileSync(join(ROOT, path), join(dir, path));
+      }
+      const broken = copy();
+      broken.version = 2;
+      writeFileSync(join(dir, SLICE_PATH), JSON.stringify(broken));
+      let status = 0;
+      let stderr = "";
+      try {
+        execFileSync(process.execPath, [join(dir, "scripts/diagrams/spec-diagrams.mjs")], { stdio: "pipe" });
+      } catch (error) {
+        status = error.status;
+        stderr = String(error.stderr);
+      }
+      expect(status).toBe(2);
+      expect(stderr).toContain("SLICE_BAD_VERSION version");
+      expect(stderr).toContain("EVIDENCE_MISSING_FILE");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it("refuses, by name and with exit 2, a source that is not JSON and a text that does not fit", () => {
+    const run = (files) => { const lines = []; return [main([], overlay(files), () => {}, (line) => lines.push(line)), lines]; };
+    expect(run({ [SLICE_PATH]: "{" })).toEqual([2, [`SOURCE_NOT_JSON ${SLICE_PATH}`]]);
+    expect(run({ [SLICE_PATH]: undefined })).toEqual([2, [`SOURCE_MISSING ${SLICE_PATH}`]]);
+    const wide = structuredClone(SLICE);
+    wide.stages[0].title = "x".repeat(40);
+    const [code, lines] = run({ [SLICE_PATH]: JSON.stringify(wide) });
+    expect(code).toBe(2);
+    expect(lines).toHaveLength(1);
+    expect(lines[0]).toMatch(/^LAYOUT_TEXT_OVERFLOW: stage-analyse/);
+    expect(run({ [README_PATH]: REPO.read(README_PATH).replace(LOOP_END, "") })).toEqual([2, ["README_BLOCK_MISSING: README.md needs exactly one spec-loop block"]]);
+  });
+
+  it("refuses, by name and with exit 2, a view in which a reader would see marks run into each other", async () => {
+    vi.doMock("./figure-check.mjs", () => ({ figureDefects: (svg) => (svg.includes("Who does what in a run?</title>") ? ['"a" touches "b"'] : []) }));
+    vi.resetModules();
+    try {
+      const command = await import("./spec-diagrams.mjs");
+      const lines = [];
+      expect(command.main(["--write"], REPO, () => lines.push("written"), (line) => lines.push(line))).toBe(2);
+      expect(lines).toEqual([`FIGURE_DEFECT ${RUN_PATH}: "a" touches "b"`]);
+    } finally {
+      vi.doUnmock("./figure-check.mjs");
+      vi.resetModules();
+    }
+  });
+});

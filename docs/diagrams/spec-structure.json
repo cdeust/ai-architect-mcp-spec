@@ -1,83 +1,175 @@
 {
   "architecture": {
-    "title": "Spec's packages, and what each one may use",
-    "lead": "One row per layer. A package uses only packages of the rows below it; the generator reads each package.json and refuses a picture that says otherwise.",
+    "title": "Which package may use which?",
+    "lead": "Six layers. A package uses only packages of the layers below its own; the number after a name is its layer. One draft of a section shows the way down.",
     "layers": [
-      [
-        { "package": "mcp-server", "says": "The MCP tools over stdio: start a run, take each result, serve the handoffs." },
-        { "package": "skill", "says": "What a Claude Code host follows to run the actions the server emits." }
-      ],
-      [
-        { "package": "benchmark", "says": "Prompt evals, calibration and the pass-rate gate." },
-        { "package": "ecosystem-adapters", "says": "Adapters to the companion tools and the evidence store." }
-      ],
-      [
-        { "package": "orchestration", "says": "The pipeline reducer: from a state and a result to the next action." }
-      ],
-      [
-        { "package": "meta-prompting", "says": "Builds the prompts of the drafts and reviews." }
-      ],
-      [
-        { "package": "strategy", "says": "Chooses the reasoning strategy of a section." },
-        { "package": "validation", "says": "The deterministic rules a document must satisfy." },
-        { "package": "verification", "says": "Claims, judge panels and their consensus." }
-      ],
-      [
-        { "package": "core", "says": "Domain types and contracts. It uses no other package." }
-      ]
+      {
+        "title": "What a host runs",
+        "packages": [
+          { "package": "mcp-server", "says": "The MCP tools over stdio: start a run, take each result, serve the handoffs." },
+          { "package": "skill", "says": "What a Claude Code host follows to carry out the actions of the server." }
+        ],
+        "draft": { "says": "submit_action_result receives it from the host.", "path": "packages/mcp-server/src/tools/submit-action-result.ts", "symbol": "submit_action_result" }
+      },
+      {
+        "title": "Evals and companions",
+        "packages": [
+          { "package": "benchmark", "says": "Prompt evals, calibration and the pass-rate gate." },
+          { "package": "ecosystem-adapters", "says": "Clients for Codebase and Cortex, a judge's prompt, and the queue of model calls left to the host." }
+        ]
+      },
+      {
+        "title": "The pipeline",
+        "packages": [
+          { "package": "orchestration", "says": "step() turns the state of a run and a result into one action; it writes nothing and calls no service. Also a store of runs in memory." }
+        ],
+        "draft": { "says": "step() takes it in and has it checked.", "path": "packages/orchestration/src/runner.ts", "symbol": "export function step(" }
+      },
+      {
+        "title": "The prompts",
+        "packages": [
+          { "package": "meta-prompting", "says": "Builds the prompts of the questions, the section drafts and the Jira tickets." }
+        ],
+        "draft": { "says": "buildSectionPrompt() wrote the prompt that asked for it.", "path": "packages/meta-prompting/src/section-prompts.ts", "symbol": "export function buildSectionPrompt(" }
+      },
+      {
+        "title": "Strategy and checks",
+        "packages": [
+          { "package": "strategy", "says": "Chooses the way to reason about a claim, and records what worked." },
+          { "package": "validation", "says": "The fixed rules a document must satisfy." },
+          { "package": "verification", "says": "Claims, panels of judges and their consensus." }
+        ],
+        "draft": { "says": "validateSection() lists the rules it breaks.", "path": "packages/validation/src/hard-output-rules/index.ts", "symbol": "export function validateSection(" }
+      },
+      {
+        "title": "The common ground",
+        "packages": [
+          { "package": "core", "says": "Domain types, contracts and the local store." }
+        ],
+        "draft": { "says": "scorePenalty() gives each broken rule its weight.", "path": "packages/core/src/domain/hard-output-rule.ts", "symbol": "export function scorePenalty(" }
+      }
     ]
   },
   "run": {
-    "title": "How a run works",
-    "lead": "Spec decides the next action and records its result. The host runs every model call, question and write. Spec calls no model, no network and no Codebase.",
-    "lanes": ["Host", "Spec"],
-    "steps": [
+    "title": "Who does what in a run?",
+    "lead": "Spec decides one action at a time and the host carries it out. Every model call, question and document write is the host's. Spec calls no model and no other service; it keeps its runs and its own measures on the local disk.",
+    "parts": [
       {
-        "from": "Host",
-        "to": "Spec",
-        "says": "start_pipeline: the request; for a planning run also the Step, the accepted intent and, hosted, the Codebase observations.",
-        "path": "packages/mcp-server/src/tools/start-pipeline.ts"
+        "title": "The loop of every run",
+        "steps": [
+          {
+            "by": "Host", "title": "Start the run",
+            "says": "The host sends your request. For a planning run it adds the Step, and can add the accepted intent and what Codebase observed.",
+            "exchange": [{ "from": "Host", "carries": "start_pipeline" }],
+            "example": {
+              "path": "packages/mcp-server/src/__tests__/fixtures/define-delivery-command.json",
+              "says": [["You ask", "Specify npm run deliver -- <name> for a commit already prepared in the delivery worktree."]]
+            },
+            "stop": "a planning run's request is not its accepted intent",
+            "code": [
+              { "path": "packages/mcp-server/src/tools/start-pipeline.ts", "symbol": "\"start_pipeline\"" },
+              { "path": "packages/mcp-server/src/tools/start-pipeline.ts", "symbol": "plan_intent_mismatch" }
+            ]
+          },
+          {
+            "by": "Spec", "title": "Name one action",
+            "says": "Spec reads where the run stands and answers with one action, never two.",
+            "exchange": [{ "from": "Spec", "carries": "one action" }],
+            "actions": [
+              ["ask_user", "ask you a question"],
+              ["spawn_subagents", "run model sessions"],
+              ["call_pipeline_tool", "call Codebase"],
+              ["call_cortex_tool", "call Cortex, the memory"],
+              ["write_file", "write a file"],
+              ["done", "the run is over"],
+              ["failed", "the run stops, and why"]
+            ],
+            "code": [{ "path": "packages/orchestration/src/types/actions.ts", "symbol": "export const NextActionSchema" }]
+          },
+          {
+            "by": "Host", "title": "Do it, then report",
+            "says": "The host returns the result. Steps 2 and 3 repeat until Spec answers done or failed.",
+            "exchange": [{ "from": "Host", "carries": "submit_action_result" }],
+            "example": {
+              "path": "packages/mcp-server/src/__tests__/fixtures/define-delivery-command.json",
+              "says": [
+                ["Spec asks", "Which commit may the command deliver?"],
+                ["You answer", "Deliver only the exact commit accepted by the local gate and CI."]
+              ]
+            },
+            "code": [{ "path": "packages/mcp-server/src/tools/submit-action-result.ts", "symbol": "submit_action_result" }]
+          }
+        ]
       },
       {
-        "from": "Spec",
-        "to": "Host",
-        "says": "A NextAction: ask the operator, call a model, write a file, or done.",
-        "path": "packages/orchestration/src/runner.ts"
+        "title": "What the loop carries, in order",
+        "steps": [
+          {
+            "by": "Spec", "title": "Check each draft",
+            "says": "Fixed rules read every section, with no model. A section that still breaks one after its last attempt is marked failed.",
+            "chain": ["A model drafts", "Spec checks the rules", "Section kept"],
+            "back": "A broken rule sends it back: 3 attempts per version.",
+            "code": [
+              { "path": "packages/orchestration/src/handlers/section-generation/validate-and-advance.ts", "symbol": "validateSection(" },
+              { "path": "packages/orchestration/src/handlers/section-generation-constants.ts", "symbol": "MAX_ATTEMPTS = 3" }
+            ]
+          },
+          {
+            "by": "Host", "title": "Write the files",
+            "says": "Spec moves on only when the receipt names the file and the content it gave.",
+            "exchange": [{ "from": "Spec", "carries": "write_file" }, { "from": "Host", "carries": "file_written + SHA-256" }],
+            "code": [{ "path": "packages/orchestration/src/write-integrity.ts", "symbol": "file_written" }]
+          },
+          {
+            "by": "Host", "title": "Judge the document",
+            "says": "Separate model sessions judge the claims and Spec weighs their verdicts. Another looks for scope creep and missing edge cases: always in a planning run, on request in any other.",
+            "exchange": [{ "from": "Spec", "carries": "spawn_subagents" }, { "from": "Host", "carries": "their verdicts" }],
+            "chain": ["Sections drafted", "Document judged", "Document passed"],
+            "back": "In a planning run, a document its review refuses is drafted again: from your answers or, hosted, from the review alone, twice at most.",
+            "code": [
+              { "path": "packages/orchestration/src/handlers/self-check.ts", "symbol": "dispatchVerify(" },
+              { "path": "packages/orchestration/src/semantic-review.ts", "symbol": "Return one JSON object with keys scope_creep and missing_edge_case" },
+              { "path": "packages/orchestration/src/handlers/define-findings.ts", "symbol": "HOSTED_REVISIONS = 2" }
+            ]
+          }
+        ]
       },
       {
-        "from": "Host",
-        "to": "Spec",
-        "says": "submit_action_result: what the host did. Repeat until a terminal action.",
-        "path": "packages/mcp-server/src/pipeline-tools.ts"
-      },
-      {
-        "from": "Spec",
-        "says": "Each drafted section is checked by rules and drafted again when it breaks one.",
-        "path": "packages/orchestration/src/handlers/section-generation.ts"
-      },
-      {
-        "from": "Spec",
-        "to": "Host",
-        "says": "Independent reviewers judge the claims, the scope and the edge cases of the Define.",
-        "path": "packages/orchestration/src/semantic-review.ts"
-      },
-      {
-        "from": "Spec",
-        "to": "Host",
-        "says": "The operator accepts the Define, or the hosted Define job ends here with its two receipts.",
-        "path": "packages/orchestration/src/define-acceptance.ts"
-      },
-      {
-        "from": "Spec",
-        "to": "Host",
-        "says": "The Plan is drafted from that Define, then reviewed by a second model.",
-        "path": "packages/orchestration/src/reviewed-plan.ts"
-      },
-      {
-        "from": "Host",
-        "to": "Spec",
-        "says": "get_pipeline_state reads the Define, its review and the reviewed Plan, bound by SHA-256.",
-        "path": "packages/mcp-server/src/tools/get-pipeline-state.ts"
+        "title": "Only in a planning run",
+        "steps": [
+          {
+            "by": "You", "title": "Accept the Define",
+            "says": "The Define is the reviewed specification. The run waits until you have read it and answered. Hosted, nobody is asked: a Define that passes its review ends the job, served with that review.",
+            "example": {
+              "title": "Your two answers",
+              "path": "packages/orchestration/src/define-acceptance.ts",
+              "says": [
+                ["accept", "Draft the Plan from this specification"],
+                ["stop", "End this run; the specification is not accepted"]
+              ]
+            },
+            "code": [
+              { "path": "packages/orchestration/src/define-acceptance.ts", "symbol": "DEFINE_ACCEPTANCE_QUESTION" },
+              { "path": "packages/mcp-server/src/tools/get-pipeline-state.ts", "symbol": "define_review_v1" }
+            ]
+          },
+          {
+            "by": "Spec", "title": "Have the Plan reviewed",
+            "says": "The Plan comes from the Define you accepted. Its reviewer is another model, in a session of its own.",
+            "chain": ["Model A drafts", "Model B reviews", "Reviewed Plan"],
+            "back": "B's findings go back: 2 revisions at most.",
+            "code": [
+              { "path": "packages/orchestration/src/reviewed-plan.ts", "symbol": "revision < MAX_PLAN_REVISIONS" },
+              { "path": "packages/orchestration/src/types/plan-review.ts", "symbol": "MAX_PLAN_REVISIONS = 2" }
+            ]
+          },
+          {
+            "by": "Host", "title": "Read the results",
+            "says": "The Define, its review and the reviewed Plan, each bound by SHA-256.",
+            "exchange": [{ "from": "Host", "carries": "get_pipeline_state" }, { "from": "Spec", "carries": "Define, review, Plan" }],
+            "code": [{ "path": "packages/mcp-server/src/tools/get-pipeline-state.ts", "symbol": "define_handoff_v1" }]
+          }
+        ]
       }
     ]
   }
