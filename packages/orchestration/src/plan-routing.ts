@@ -217,16 +217,20 @@ export function withReceipts(state: PipelineState, receipts: ReadonlyMap<string,
 }
 
 /** Judges answer under the reviewer, every other model action under the drafter, unless a handler routed it. */
-export function routePlanAction(action: NextAction, request: PlanningRequest): NextAction {
-  if (action.kind !== "spawn_subagents") return action;
-  const route = action.purpose === "judge" ? request.reviewer : request.drafter;
+export function routeBatch(batch: Batch, request: PlanningRequest): Batch {
+  const route = batch.purpose === "judge" ? request.reviewer : request.drafter;
   return {
-    ...action,
-    invocations: action.invocations.map((invocation) => {
+    ...batch,
+    invocations: batch.invocations.map((invocation) => {
       const expected = invocation.model_route ?? route;
       return { ...invocation, model: expected.model, model_route: expected };
     }),
   };
+}
+
+/** The action a planning run sends its host: a model action on its routes (routeBatch), any other as it is. */
+export function routePlanAction(action: NextAction, request: PlanningRequest): NextAction {
+  return action.kind === "spawn_subagents" ? routeBatch(action, request) : action;
 }
 
 /** Why a planning run refuses a reply. */

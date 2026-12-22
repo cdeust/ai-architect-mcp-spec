@@ -126,6 +126,13 @@ export const VerificationPlanSnapshotSchema = z
      */
     sampled: z.boolean().default(false),
     /**
+     * The batch was split so that each of its actions fits one model action
+     * (self-check-dispatch.ts judgeIndex). Absent for a run without a
+     * planning request, and for a batch an earlier version dispatched: one
+     * invocation then carries every claim of a judge and a model.
+     */
+    fitted: z.literal(true).optional(),
+    /**
      * Set while a planning run asks its judges again: `count` retries were
      * asked, and `verdicts`, parallel to claim_ids, holds what was read so
      * far, null for each slot `batch_id` asks again.

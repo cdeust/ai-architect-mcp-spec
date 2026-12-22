@@ -6,10 +6,11 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
-### Judge replies
+### Judge replies and the room of the reviews
 
 - **A judge reply that cannot be read is no longer a refusal of the text.** In a planning run, a judge that answered prose, nothing, or left out a claim gave that claim an `INCONCLUSIVE` verdict, which opened a revision of a sound text and spent one of its two rounds. The judge is now asked once more, for the claims it left unread only, in a batch of its own (`_retry_1`). If they are still unread the run ends `failed` with `judge_reply_unreadable`, naming the judge, its model and the claims. An `INCONCLUSIVE` a judge gave is still a finding. Runs without `plan_step` keep reporting such a claim as `INCONCLUSIVE`.
-- A judge batch an earlier version saved mid-run is read as it was asked.
+- **The room of every reviewer is reserved before drafting.** Each section's share counted the scope review alone. The judges read the same PRD with the accepted request, the code observations and their claims, so a document at its full share could end `plan_policy_action_too_large` once every draft was paid for. In a planning run the share is now the tightest of what all its reviewers leave, measured on their own actions, and a judge whose claims do not fit one invocation gets several. Shares are smaller as a result. The scope review's own action, measured until now without its envelope, is counted whole.
+- A batch or a review an earlier version saved mid-run is read as it was asked.
 
 ### Structure views
 

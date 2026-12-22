@@ -145,10 +145,12 @@ export function planDocumentVerification(
   options: PlanOptions = {},
 ): VerificationPlan {
   const claims = extractClaimsFromDocument(sections);
-  const concatenated = sections
-    .map((s) => `## ${s.type}\n\n${s.content}`)
-    .join("\n\n");
-  return buildPlan(claims, options, concatenated);
+  return buildPlan(claims, options, documentExcerpt(sections));
+}
+
+/** The document as each of its judges reads it (`prd_excerpt`): every section under its name, in order. */
+export function documentExcerpt(sections: ReadonlyArray<{ type: SectionType; content: string }>): string {
+  return sections.map((s) => `## ${s.type}\n\n${s.content}`).join("\n\n");
 }
 
 /**

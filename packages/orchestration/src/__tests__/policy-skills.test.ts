@@ -68,8 +68,9 @@ describe("the host's bounded policy snapshot", () => {
   });
 
   it("measures each page individually, refusing a single oversize invocation anywhere in a panel", () => {
-    const ok = { prompt: "a".repeat(30000) };
-    const excess = { prompt: "b".repeat(MODEL_ACTION_MAX_CHARS) };
+    const sized = (chars: number) => ({ prompt: "a".repeat(chars - JSON.stringify({ invocations: [{ prompt: "" }] }).length) });
+    const ok = sized(MODEL_ACTION_MAX_CHARS);
+    const excess = sized(MODEL_ACTION_MAX_CHARS + 1);
     expect(policyBatchFits({ invocations: [ok, ok] })).toBe(true);
     expect(policyBatchFits({ invocations: [ok, excess] })).toBe(false);
     expect(policyBatchFits({ invocations: [excess, ok] })).toBe(false);

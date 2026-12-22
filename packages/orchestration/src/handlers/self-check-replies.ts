@@ -90,7 +90,7 @@ function answeredOnRoutes(routes: ReadonlyMap<string, PlanModel>, receipts: Read
 /** The verdicts of a planning run's judges, or its next move: ask again what stayed unread, or stop. */
 function readPlanningReplies(state: PipelineState, routing: PlanningRequest, plan: VerificationPlanSnapshot,
   slots: readonly JudgeSlot[], config: VerifyBudgetConfig, result: BatchResult, receipts: ReadonlyMap<string, PlanReceipt>) {
-  const index = judgeIndex(state, plan, slots);
+  const index = judgeIndex(state, plan, slots, config);
   if (!answeredOnRoutes(judgeRoutes(index, routing), receipts)) return refuseRoute(state, "route_mismatch");
   const read = readVerdicts(index, result);
   // Each slot the batch awaited takes its reading, in order; a slot read before keeps its verdict.
@@ -124,7 +124,7 @@ export function readJudgeReplies(state: PipelineState, plan: VerificationPlanSna
   if (!same) return { verdicts: mismatchedVerdicts(plan, requests) };
   const slots = judgeSlots(requests, config);
   return routing ? readPlanningReplies(state, routing, plan, slots, config, result, receipts)
-    : { verdicts: parseVerdicts(judgeIndex(state, plan, slots), result) };
+    : { verdicts: parseVerdicts(judgeIndex(state, plan, slots, config), result) };
 }
 
 /**

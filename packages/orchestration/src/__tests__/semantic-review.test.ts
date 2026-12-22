@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { DEFAULT_VERIFY_BUDGET } from "../handlers/self-check-verify-budget.js";
 import {
   clearScopeReview, QUOTE_MESSAGE_CHARS, reviewSemanticCoverage, semanticReviewDigest, semanticReviewFindings,
 } from "../semantic-review.js";
@@ -326,10 +327,16 @@ describe("scope and edge-case evidence", () => {
 
   it("keeps the complete invocation at the allocated request budget and rejects larger snapshots", () => {
     const { input, action } = request();
-    const remaining = MAX_RESPONSE_CHARS / 2 - JSON.stringify(action.invocations[0]!.prompt).length;
-    const feature_description = input.feature_description + "x".repeat(remaining);
+    // The whole action is held to the budget, not its prompt alone, with room for the longest id of a later attempt.
+    const longest = (JSON.stringify(action) as string).length + 2 * `_retry_${MAX_SCOPE_REVIEW_ATTEMPTS - 1}`.length;
+    const feature_description = input.feature_description + "x".repeat(MAX_RESPONSE_CHARS / 2 - longest);
     const atLimit = request({ ...input, feature_description });
-    expect(JSON.stringify(atLimit.action.invocations[0]!.prompt)).toHaveLength(MAX_RESPONSE_CHARS / 2);
+    // One already asked is not measured again: an earlier version, which measured the prompt alone, may have asked it.
+    const asked = reviewSemanticCoverage({ ...input, feature_description }, undefined).state;
+    const wider = { ...asked, verify_budget: { ...DEFAULT_VERIFY_BUDGET, judge_model: "m".repeat(100) } };
+    expect(reviewSemanticCoverage(wider, undefined).action?.kind).toBe("spawn_subagents");
+    expect(reviewSemanticCoverage({ ...wider, semantic_review: undefined }, undefined).action).toBeUndefined();
+    expect(JSON.stringify(atLimit.action)).toHaveLength(MAX_RESPONSE_CHARS / 2 - 2 * "_retry_5".length);
     expect(reviewSemanticCoverage({ ...input, feature_description: feature_description + "x" }, undefined))
       .toMatchObject({ state: { semantic_review: { digest: expect.stringMatching(/^[a-f0-9]{64}$/) } } });
     expect(reviewSemanticCoverage({ ...input, feature_description: feature_description + "x" }, undefined).action)

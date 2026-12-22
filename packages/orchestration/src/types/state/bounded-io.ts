@@ -38,6 +38,13 @@ export const MODEL_ACTION_MAX_CHARS = MAX_RESPONSE_CHARS / 2;
 export const MODEL_REPLY_MAX_CHARS = MAX_RESPONSE_CHARS / 2;
 /** Whether a model action's compact JSON fits one action. */
 export const fitsModelAction = (json: string): boolean => json.length <= MODEL_ACTION_MAX_CHARS;
+/**
+ * The characters of a batch's largest action. A host can page the invocations
+ * of a batch, never one of them, so an action is one invocation with the
+ * batch's own fields around it.
+ */
+export const largestActionChars = (batch: { readonly invocations: readonly object[] }): number =>
+  Math.max(...batch.invocations.map((invocation) => JSON.stringify({ ...batch, invocations: [invocation] }).length));
 /** Whether a model reply's text fits one reply: no longer one is read, or has its digest recorded. */
 export const fitsModelReplyText = (raw_text: string): boolean => raw_text.length <= MODEL_REPLY_MAX_CHARS;
 

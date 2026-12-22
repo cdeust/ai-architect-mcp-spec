@@ -87,7 +87,9 @@ export function judgeSlots(requests: readonly JudgeRequest[], config: VerifyBudg
  *                that share a judge and a model share one invocation_id
  *                (issue #119: one prompt per judge, the PRD embedded once),
  *                except that a new invocation opens when the open one already
- *                carries the claim, so none carries a claim twice.
+ *                carries the claim, so none carries a claim twice, or when
+ *                `fits` refuses the open one with this claim added. A claim
+ *                alone is never refused: splitting further cannot help it.
  *                Invocation ids are numbered in order of first appearance.
  *                `invocation_id`/`model` come from the SAME deterministic
  *                mapping used to build the dispatched spawn_subagents action,
@@ -99,6 +101,7 @@ export function judgeSlots(requests: readonly JudgeRequest[], config: VerifyBudg
 export function buildJudgeIndex(
   slots: readonly JudgeSlot[],
   suffix: string,
+  fits: (group: readonly JudgeIndexEntry[]) => boolean = () => true,
 ): readonly JudgeIndexEntry[] {
   const open = new Map<string, readonly JudgeIndexEntry[]>();
   let next = 0;
@@ -108,8 +111,11 @@ export function buildJudgeIndex(
     const group = open.get(key);
     if (group && group.every(({ request }) => request.claim.claim_id !== claim.claim_id)) {
       const entry = { ...slot, invocation_id: group[0].invocation_id };
-      open.set(key, [...group, entry]);
-      return entry;
+      const joined = [...group, entry];
+      if (fits(joined)) {
+        open.set(key, joined);
+        return entry;
+      }
     }
     const entry = { ...slot, invocation_id: invocationIdFor(next++, suffix) };
     open.set(key, [entry]);

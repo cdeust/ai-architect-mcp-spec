@@ -660,17 +660,16 @@ describe("a whole planning run", () => {
   });
 
   it("refuses an actual routed action that cannot carry its policy whole", () => {
-    // Small enough to leave each section a share of the scope review (sectionReviewShare stops a run whose policy fills
-    // the review before any draft), too large for a routed action that carries it beside a prompt: a draft with the
-    // sections before it, or the judges' batch. Which one comes first depends on the length of the prompts, not on
-    // the runner's rule, so the step is not pinned.
-    const full = { ...policy_skills, skills: ["a", "b", "c"].map(name => ({ name, text: "x".repeat(15000) })) };
+    // Small enough to leave each section a share of its reviews (sectionShare stops a run whose policy fills one before
+    // any draft), too large for a draft that carries it beside its prompt and the sections before it. The reviews
+    // themselves fit: their room is reserved.
+    const full = { ...policy_skills, skills: ["a", "b", "c"].map(name => ({ name, text: "x".repeat(14_900) })) };
     expect(policyFits(full)).toBe(true);
     const request = { ...declared, policy_skills: full };
     const { last, state } = run(request, honest);
     expect(state.error_kinds.at(-1)).toBe("structural");
     expect(last).toMatchObject({ kind: "failed", reason: "plan_policy_action_too_large" });
-    expect(["section_generation", "self_check"]).toContain((last as { step: string }).step);
+    expect((last as { step: string }).step).toBe("section_generation");
   });
 
   const allowed = new Set(["spawn_subagents", "ask_user", "write_file", "done", "failed"]);

@@ -27,7 +27,7 @@ import {
 import { deriveDefineDecisions, findDraftDecisionConflicts } from "../../define-decisions.js";
 import { revisionViolations } from "../../define-revision.js";
 import { defineDraftViolations, defineUnseenCharacters } from "../../define-draft.js";
-import { reviewChars, sectionReviewShare } from "../../semantic-review.js";
+import { reviewChars, sectionOverrun, sectionShare } from "../../section-share.js";
 import { validateSection } from "@prd-gen/validation";
 // SectionType is not imported: every section type in this module arrives as
 // SectionStatus.section_type, which state/section-status.ts already types via
@@ -248,12 +248,12 @@ export function validateAndAdvance(
     .map(message => `[sourced_publication_policy] ${message}`));
   // A section drafted again after a refused review keeps what the review accepted and changes what it refused.
   violations.push(...revisionViolations(state, active, draft));
-  // The whole PRD fits the review's one invocation when each section keeps to its share (#485).
-  const share = sectionReviewShare(state, active.section_type);
-  const size = reviewChars(draft);
-  if (share !== undefined && size > share) {
-    violations.push(`[review_share] This section takes ${size} characters of the independent review's invocation ` +
-      `(a line break counts 3, a double quote or a backslash 4, a "<" 7); its share is ${share}. Shorten it: state each item once.`);
+  // The whole PRD fits the invocation of each independent reviewer when each section fits here (#485, section-share.ts).
+  const over = sectionOverrun(state, active.section_type, draft);
+  if (over > 0) {
+    violations.push(`[review_share] This section takes ${reviewChars(draft)} characters of an independent reviewer's invocation ` +
+      `(a line break counts 3, a double quote or a backslash 4, a "<" 7), ${over} more than the rest of the PRD leaves it; ` +
+      `its share is ${sectionShare(state, active.section_type)}. Shorten it: state each item once.`);
   }
   // The Define a planning run delivers is refused here, where its section is drafted, not after every paid step (#485).
   violations.push(...defineDraftViolations(state, active.section_type, draft)

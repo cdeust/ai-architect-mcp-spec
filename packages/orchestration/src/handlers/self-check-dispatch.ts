@@ -6,6 +6,7 @@ import { groundingExcerpts } from "../impact-evidence.js";
 import { prdSections } from "../section-plan.js";
 import type { NextAction } from "../types/actions.js";
 import type { PipelineState, VerifyBudgetConfig } from "../types/state.js";
+import { largestActionChars, MODEL_ACTION_MAX_CHARS } from "../types/state/bounded-io.js";
 import type { VerificationPlanSnapshot } from "../types/state/verification-plan.js";
 import { buildJudgeIndex, groupJudgeIndex, judgeSlots, type JudgeIndexEntry, type JudgeSlot } from "./self-check-verdicts.js";
 
@@ -130,18 +131,28 @@ export function verifyAction(
 /**
  * The invocations of the batch `plan` names: every slot of the panel, or
  * those its retry asks again.
+ *
+ * postcondition: in a planning run, no action of the batch exceeds one model
+ *                action (MODEL_ACTION_MAX_CHARS) by the claims it groups: a
+ *                claim that would make it so opens the judge's next
+ *                invocation. The size is measured on the action itself. An
+ *                invocation of one claim fits because each section was
+ *                drafted within its share (section-share.ts).
  */
-export function judgeIndex(state: PipelineState, plan: VerificationPlanSnapshot, slots: readonly JudgeSlot[]): readonly JudgeIndexEntry[] {
-  const { retry } = plan;
+export function judgeIndex(state: PipelineState, plan: VerificationPlanSnapshot, slots: readonly JudgeSlot[],
+  config: VerifyBudgetConfig): readonly JudgeIndexEntry[] {
+  const { retry, batch_id } = plan;
   const awaited = retry ? slots.filter((_, slot) => retry.verdicts[slot] === null) : slots;
-  return buildJudgeIndex(awaited, verifyIds(state, retry?.count).invocation_suffix);
+  const fits = (group: readonly JudgeIndexEntry[]) =>
+    largestActionChars(verifyAction(group, config, state.planning_request, batch_id)) <= MODEL_ACTION_MAX_CHARS;
+  return buildJudgeIndex(awaited, verifyIds(state, retry?.count).invocation_suffix, plan.fitted && fits);
 }
 
 /** The batch `plan` names, asked of its judges, and the run that awaits it. */
 export function askJudges(state: PipelineState, plan: VerificationPlanSnapshot, slots: readonly JudgeSlot[], config: VerifyBudgetConfig) {
   return {
     state: { ...state, verification_plan: plan },
-    action: verifyAction(judgeIndex(state, plan, slots), config, state.planning_request, plan.batch_id),
+    action: verifyAction(judgeIndex(state, plan, slots, config), config, state.planning_request, plan.batch_id),
   };
 }
 
@@ -167,6 +178,7 @@ export function dispatchVerify(
     claim_ids: requests.map((r) => r.claim.claim_id),
     judges: requests.map((r) => r.judge),
     sampled,
+    ...(state.planning_request && { fitted: true as const }),
   }, judgeSlots(requests, config), config);
 }
 

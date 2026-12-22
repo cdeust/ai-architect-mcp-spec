@@ -36,9 +36,9 @@ export const VerifyBudgetConfigSchema = z.object({
    * handlers/self-check-verify-budget.ts:buildBudgetGateQuestion. Since
    * issue #119 one invocation carries every claim of a (judge, model) pair,
    * so the dispatched invocation count is at most the verdict count, which
-   * is at most this number unless the user chose "Full fleet". Nothing
-   * bounds how many claims one invocation carries: a cap would need a
-   * measured prompt size limit, which the repository does not have yet.
+   * is at most this number unless the user chose "Full fleet". In a
+   * planning run an invocation carries the claims that fit one model action
+   * (self-check-dispatch.ts judgeIndex); in any other, nothing bounds them.
    */
   invocation_cap: z.number().int().positive(),
   /**

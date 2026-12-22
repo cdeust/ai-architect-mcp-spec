@@ -30,7 +30,7 @@ import type { StepHandler } from "../runner.js";
 import { policyDraft } from "../policy-skills.js";
 import { groundingDraft } from "../impact-evidence.js";
 import { renderPlanClarification } from "../reviewed-plan.js";
-import { sectionReviewShare } from "../semantic-review.js";
+import { sectionShare } from "../section-share.js";
 import { MODEL_ACTION_MAX_CHARS } from "../types/state/bounded-io.js";
 import type { ActionResult, HandlerAction } from "../types/actions.js";
 import {
@@ -169,7 +169,7 @@ function draftAction(
     throw new Error(`section-generation reached without prd_context`);
   }
 
-  const share = sectionReviewShare(state, section.section_type);
+  const share = sectionShare(state, section.section_type);
   const prompt = buildSectionPrompt({
     ...(share !== undefined && { review_share: share }),
     section_type: section.section_type,
@@ -286,13 +286,13 @@ function chooseStrategyForSection(
  * Strategy assignment is materialized here (once per section) so retries
  * downstream reuse the SAME assignment.
  */
-/** Why a section of a run whose request, answers and policy fill the review's invocation is not drafted. */
-export const NO_REVIEW_SHARE = "review_share: the request, its answers, its policy and the sections drafted so far fill the " +
-  MODEL_ACTION_MAX_CHARS + " characters of the independent review's invocation, so the next section does not fit in it; shorten the request";
+/** Why a section is not drafted when what a reviewer reads beside the PRD fills its invocation (section-share.ts). */
+export const NO_REVIEW_SHARE = "review_share: the request, its answers, its policy, the observations of the code and the sections drafted so far fill the " +
+  MODEL_ACTION_MAX_CHARS + " characters of an independent reviewer's invocation, so the next section does not fit in it; shorten the request";
 
 function startRetrieving(init: PipelineState, active: SectionStatus) {
   // A section with no share of the review cannot pass: the run stops before its draft is paid for.
-  const share = sectionReviewShare(init, active.section_type);
+  const share = sectionShare(init, active.section_type);
   if (share !== undefined && share <= 0) {
     return {
       state: appendError({ ...init, current_step: "complete" as const }, NO_REVIEW_SHARE, "structural"),
