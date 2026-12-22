@@ -17,8 +17,9 @@
  * Each reader is measured on the action its own builder writes, with every
  * section one character long: what is left of the action is its room R,
  * which section-room.ts divides. A run without a planning request revises
- * nothing and sends its judges whole prompts, as before: only its scope
- * review counts.
+ * nothing, and only its scope review counts: the prompts of its judges are
+ * not measured, and one that reads a document near its full share may exceed
+ * an action. It is still served whole (page-action-response.ts).
  *
  * What a section will hold is not known before it is drafted. For each reader
  * the room is therefore divided in even shares e, one for each text it may

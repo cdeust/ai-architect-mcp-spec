@@ -4,7 +4,7 @@
  * from its saved state with this reducer).
  *
  * That run's review of revision 1 was refused with PLAN_ACTION_TOO_LARGE:
- * 57,772 characters against the 50,000 of one model action, because it
+ * 57,772 characters against the 50,000 one model action took then, because it
  * carried, beside the Define (19,057 of the action), the intent (3,240) and
  * the plan under review (18,245), the whole attempt sent back: its proposal
  * (13,542) and its verdict (1,924). The reviewer's instruction judges by the
