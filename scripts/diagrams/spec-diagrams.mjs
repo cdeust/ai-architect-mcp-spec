@@ -5,8 +5,9 @@
  *   node scripts/diagrams/spec-diagrams.mjs           # check: exit 1 when a view differs from the file
  *   node scripts/diagrams/spec-diagrams.mjs --write   # rewrite the views (`pnpm diagrams`)
  *
- * Exit 2 when the slice or a shared file is refused, a source is not JSON or a
- * text does not fit its place (each reason printed), or the arguments are not
+ * Exit 2 when a source or a shared file is refused, a source is not JSON, a
+ * text does not fit its place or a reader would see marks run into each other
+ * (figure-check.mjs; each reason printed), or the arguments are not
  * one of the two forms above. The views are
  * docs/diagrams/spec-delivery-flow.svg, docs/diagrams/spec-playbook.svg,
  * docs/diagrams/spec-architecture.svg, docs/diagrams/spec-run.svg and the
@@ -23,7 +24,10 @@ import { renderFlow } from "./flow-view.mjs";
 import { renderPlaybook } from "./playbook-view.mjs";
 import { withReadmeBlocks, withStructureBlock } from "./readme-block.mjs";
 import { SHARED_VIEW_PATH, checkDigests } from "./shared-data.mjs";
-import { STRUCTURE_PATH, renderArchitecture, renderRun, validateStructure } from "./structure-view.mjs";
+import { STRUCTURE_PATH, validateStructure } from "./structure-model.mjs";
+import { renderArchitecture } from "./architecture-view.mjs";
+import { renderRun } from "./run-view.mjs";
+import { figureDefects } from "./figure-check.mjs";
 
 export const SLICE_PATH = "docs/diagrams/spec-slice.json";
 export const FLOW_PATH = "docs/diagrams/spec-delivery-flow.svg";
@@ -96,7 +100,9 @@ export function generate(repo) {
     [RUN_PATH, renderRun(structure)],
     [README_PATH, withStructureBlock(withReadmeBlocks(repo.read(README_PATH), slice, repo.read(SHARED_VIEW_PATH)), structure, repo)],
   ]);
-  return { errors, views };
+  const defects = [...views].filter(([path]) => path.endsWith(".svg"))
+    .flatMap(([path, svg]) => figureDefects(svg).map((defect) => ({ code: "FIGURE_DEFECT", where: `${path}: ${defect}` })));
+  return defects.length > 0 ? { errors: defects, views: new Map() } : { errors, views };
 }
 
 /** A source read as JSON, or the reason it cannot be. */

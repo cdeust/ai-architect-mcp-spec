@@ -6,6 +6,15 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Views read on a phone
+
+- The four views of `pnpm diagrams` (`spec-run.svg`, `spec-architecture.svg`, `spec-delivery-flow.svg`, `spec-playbook.svg`) are portrait cards, 720 units wide with no text under 19 units, in the look of `three-repositories.svg`. At 1600 units their text fell to about 4 px on a phone. Each one answers one question: who does what in a run, which package may use which, how a request becomes a Plan, which practices Spec covers.
+  - **What moved to the README.** The two live runs with what they did not exercise, the reason and the links of each practice outside Spec (all 17 arrows of the playbook's figure 3), and the code each step of a run is read from. The blocks are generated, so nothing is stated twice by hand.
+  - **What was false and is corrected.** `ecosystem-adapters` holds no evidence store; `meta-prompting` builds no review prompt; a host receives seven kinds of action, not four; a section is drafted three times at most; a write counts only with its receipt.
+  - **New refusals.** `FIGURE_DEFECT` (`scripts/diagrams/figure-check.mjs`): a text that touches another, meets an edge, is covered, leaves the image or is under 10 px at 390 px wide. `STRUCTURE_SYMBOL_ABSENT`, `STRUCTURE_STEP_WITHOUT_CODE` and `STRUCTURE_ACTIONS_DIFFER`: a step that names code or a limit the repository does not hold, or a list of actions that is not `NextActionSchema`. `EXAMPLE_NOT_HELD`: an example that no file of the repository holds.
+  - **The look.** `docs/diagrams/paper-look.json` gains the portrait scale, opening and square of architect-os `b39977ca`, and white; `shared-data.sha256` records it. The landscape scale stays for ai-architect-mcp-codebase, whose copy does not have the new part yet.
+  - **Removed.** The arrows of the playbook view, with their `row`, `route` and `offset` in `spec-slice.json` and the code that placed them.
+
 ### Structure views
 
 - `pnpm diagrams` now also draws how a run works (`docs/diagrams/spec-run.svg`) and the layers of the packages (`docs/diagrams/spec-architecture.svg`), from `docs/diagrams/spec-structure.json`. It refuses a package left out, a dependency that points upward in a `package.json`, and a step naming a file the repository does not hold. The README says what the hosted run of 21 December did and did not show, and gives the playbook view its own section, with what is not built yet by practice.

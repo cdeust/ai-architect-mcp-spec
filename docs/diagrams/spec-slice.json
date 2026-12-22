@@ -8,56 +8,78 @@
     "outside_figure": "Auto mode (p. 21), Parallel sessions (p. 27) and Claude on call (p. 52) are plays outside figure 3; Spec's slice touches none of them."
   },
   "practices": [
-    { "id": "capture-intent", "title": "Capture intent", "column": "Plan", "row": 0, "pages": [11, 13] },
-    { "id": "requirements-design", "title": "Requirements & design", "column": "Design", "row": 0, "pages": [15, 17] },
-    { "id": "skills", "title": "Skills", "column": "Build", "row": 0, "pages": [25, 26],
+    { "id": "capture-intent", "title": "Capture intent", "column": "Plan", "pages": [11, 13] },
+    { "id": "requirements-design", "title": "Requirements & design", "column": "Design", "pages": [15, 17] },
+    { "id": "skills", "title": "Skills", "column": "Build", "pages": [25, 26],
       "outside": "Spec ships one host skill to drive its own pipeline; it neither writes nor loads an organization's skills. During planning, Requirements & design consumes policy data supplied by the host, not native skills." },
-    { "id": "claude-md", "title": "CLAUDE.md", "column": "Build", "row": 1, "pages": [23, 24],
+    { "id": "claude-md", "title": "CLAUDE.md", "column": "Build", "pages": [23, 24],
       "outside": "Spec gives no CLAUDE.md to the repositories it plans for. This repository's own CLAUDE.md is how the repository is run, not what Spec delivers." },
-    { "id": "subagents", "title": "Subagents", "column": "Build", "row": 2, "pages": [27, 29],
+    { "id": "subagents", "title": "Subagents", "column": "Build", "pages": [27, 29],
       "outside": "Spec emits model actions and the host runs them; defining a team's subagents belongs to the host." },
-    { "id": "plan-mode", "title": "Plan mode", "column": "Build", "row": 3, "pages": [19, 21] },
-    { "id": "evals", "title": "Evals", "column": "Test", "row": 1, "pages": [34, 35] },
-    { "id": "feedback-loop", "title": "Feedback loop", "column": "Test", "row": 2, "pages": [31, 33] },
-    { "id": "pr-review", "title": "PR review", "column": "Deploy", "row": 0, "pages": [37, 39] },
-    { "id": "ci-cd", "title": "CI/CD", "column": "Deploy", "row": 1, "pages": [44, 46],
+    { "id": "plan-mode", "title": "Plan mode", "column": "Build", "pages": [19, 21] },
+    { "id": "evals", "title": "Evals", "column": "Test", "pages": [34, 35] },
+    { "id": "feedback-loop", "title": "Feedback loop", "column": "Test", "pages": [31, 33] },
+    { "id": "pr-review", "title": "PR review", "column": "Deploy", "pages": [37, 39] },
+    { "id": "ci-cd", "title": "CI/CD", "column": "Deploy", "pages": [44, 46],
       "outside": "Building, gating and shipping the change are architect-os's Step and Deliver; Spec runs no pipeline of the target repository." },
-    { "id": "hooks", "title": "Hooks", "column": "Deploy", "row": 2, "pages": [40, 44],
+    { "id": "hooks", "title": "Hooks", "column": "Deploy", "pages": [40, 44],
       "outside": "Approval gates are architect-os's approval and admission, and the host's hooks; Spec holds no gate of the host." },
-    { "id": "closing-the-loop", "title": "Closing the loop", "column": "Maintain", "row": 1, "pages": [48, 51],
+    { "id": "closing-the-loop", "title": "Closing the loop", "column": "Maintain", "pages": [48, 51],
       "outside": "Spec reads no production signal; a new intent written from a breached control band is outside its slice." }
   ],
   "edges": [
-    { "from": "capture-intent", "to": "requirements-design", "kind": "requires", "route": "line", "offset": 0 },
-    { "from": "capture-intent", "to": "closing-the-loop", "kind": "requires", "route": "lane", "offset": 0 },
-    { "from": "skills", "to": "requirements-design", "kind": "requires", "route": "line", "offset": 0 },
-    { "from": "claude-md", "to": "skills", "kind": "requires", "route": "line", "offset": 0 },
-    { "from": "claude-md", "to": "subagents", "kind": "requires", "route": "line", "offset": 0 },
-    { "from": "claude-md", "to": "evals", "kind": "requires", "route": "line", "offset": 13 },
-    { "from": "claude-md", "to": "pr-review", "kind": "requires", "route": "gutter-right", "offset": 0 },
-    { "from": "feedback-loop", "to": "evals", "kind": "requires", "route": "line", "offset": 0 },
-    { "from": "pr-review", "to": "ci-cd", "kind": "requires", "route": "line", "offset": 0 },
-    { "from": "pr-review", "to": "closing-the-loop", "kind": "requires", "route": "gutter-right", "offset": 0 },
-    { "from": "hooks", "to": "ci-cd", "kind": "requires", "route": "line", "offset": 0 },
-    { "from": "hooks", "to": "closing-the-loop", "kind": "requires", "route": "elbow-hv", "offset": 0 },
-    { "from": "ci-cd", "to": "closing-the-loop", "kind": "requires", "route": "line", "offset": 13 },
-    { "from": "skills", "to": "pr-review", "kind": "helps", "route": "line", "offset": -13 },
-    { "from": "feedback-loop", "to": "subagents", "kind": "helps", "route": "line", "offset": 0 },
-    { "from": "requirements-design", "to": "plan-mode", "kind": "helps", "route": "elbow-vh", "offset": 0 },
-    { "from": "claude-md", "to": "plan-mode", "kind": "helps", "route": "gutter-left", "offset": -13 }
+    { "from": "capture-intent", "to": "requirements-design", "kind": "requires" },
+    { "from": "capture-intent", "to": "closing-the-loop", "kind": "requires" },
+    { "from": "skills", "to": "requirements-design", "kind": "requires" },
+    { "from": "claude-md", "to": "skills", "kind": "requires" },
+    { "from": "claude-md", "to": "subagents", "kind": "requires" },
+    { "from": "claude-md", "to": "evals", "kind": "requires" },
+    { "from": "claude-md", "to": "pr-review", "kind": "requires" },
+    { "from": "feedback-loop", "to": "evals", "kind": "requires" },
+    { "from": "pr-review", "to": "ci-cd", "kind": "requires" },
+    { "from": "pr-review", "to": "closing-the-loop", "kind": "requires" },
+    { "from": "hooks", "to": "ci-cd", "kind": "requires" },
+    { "from": "hooks", "to": "closing-the-loop", "kind": "requires" },
+    { "from": "ci-cd", "to": "closing-the-loop", "kind": "requires" },
+    { "from": "skills", "to": "pr-review", "kind": "helps" },
+    { "from": "feedback-loop", "to": "subagents", "kind": "helps" },
+    { "from": "requirements-design", "to": "plan-mode", "kind": "helps" },
+    { "from": "claude-md", "to": "plan-mode", "kind": "helps" }
   ],
   "stages": [
     { "id": "analyse", "number": 1, "title": "Analyse", "owner": "spec",
-      "text": ["Read the request;", "ask scope questions."] },
+      "text": "Spec reads the request and asks you what it leaves open.",
+      "example": {
+        "path": "packages/mcp-server/src/__tests__/fixtures/define-delivery-command.json",
+        "says": [
+          ["You ask", "Specify npm run deliver -- <name> for a commit already prepared in the delivery worktree."],
+          ["Spec asks", "Which commit may the command deliver?"],
+          ["You answer", "Deliver only the exact commit accepted by the local gate and CI."]
+        ]
+      } },
     { "id": "verify", "number": 2, "title": "Verify the PRD", "owner": "spec",
-      "text": ["Draft, check, judge", "and revise (D5)."] },
+      "text": "Each section is drafted, checked by rules, then judged by independent reviewers. You answer what they find.",
+      "example": {
+        "path": "packages/mcp-server/src/__tests__/fixtures/define-delivery-command.json",
+        "says": [
+          ["FR-001", "Publish only the commit accepted by the local gate and CI."],
+          ["AC-001", "Given a failing check, the command stops and publishes no commit (FR-001)."]
+        ]
+      } },
     { "id": "define-plan", "number": 3, "title": "Define and Plan", "owner": "spec",
-      "text": ["Export Define and a", "reviewed Step plan."] }
+      "text": "You accept the Define, the reviewed specification. One model drafts the Plan from it, and a second one reviews that Plan.",
+      "example": {
+        "path": "packages/mcp-server/src/__tests__/fixtures/planning-host.ts",
+        "says": [
+          ["Objective", "Deliver the verified commit."],
+          ["Proof", "Replay each acceptance criterion."]
+        ]
+      } }
   ],
   "architect_os": {
     "repository": "cdeust/architect-os",
     "commit": "39c87fb301584d6d660a78f45f85ac81c1385b70",
-    "note": "Spec's three stages run inside station 3 of docs/diagrams/three-repositories.svg. The other stations belong to architect-os and Codebase; Spec's tests cannot prove them, so this view gives them no status."
+    "note": "Spec's three stages run inside station 3 of docs/diagrams/three-repositories.svg. The other stations belong to architect-os and Codebase; Spec's tests cannot prove them, so no status of theirs is given here."
   },
   "capabilities": [
     {
