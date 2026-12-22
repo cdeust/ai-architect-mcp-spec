@@ -13,26 +13,21 @@ import { HOSTED_REVISIONS } from "../handlers/define-findings.js";
 import { plannedSections } from "../section-plan.js";
 import { MODEL_ACTION_MAX_CHARS } from "../types/state/bounded-io.js";
 import { batches, DRAFT, drive, hostedState, JUDGES, pass } from "./hosted-define-fixture.js";
-import { chars, grounding, id, largest, manyLines, policySkills, sent, toldShare } from "./full-share-fixture.js";
+import { chars, grounding, id, largest, manyLines, POLICY_TEXT, policySkills, revisionOf, sent, toldShare } from "./full-share-fixture.js";
 
 type Size = "tiny" | "standard";
 
-/**
- * A repository policy as long as the one of architect-os: 3,958 characters in 153 lines.
- * source: architect-os, .claude/skills/ub-mode/SKILL.md, 2026-12-22.
- */
-const POLICY_TEXT = Array.from({ length: 153 }, (_, n) => `- Rule ${id("R", n)}: keep it`).join("\n").padEnd(3_958, ".");
 const REASON = "r".repeat(400);
 
 interface Host {
   /** Fields of the planning request to change. */
   readonly planning?: object;
-  /** Whether the first draft of each revised section with claims keeps nothing the review accepted, and all it refused. */
-  readonly careless?: boolean;
+  /** The first draft of each revised section with claims, from the texts the review accepted and those it refused. */
+  readonly careless?: (accepted: string[], refused: string[]) => string;
 }
 
 /** A run with `policies` such policies, whose judges refuse, in the round of its place, each criterion of `refused`. */
-function revised(size: Size, policies: number, refused: ReadonlyArray<(claim: string) => boolean>, { planning = {}, careless = false }: Host = {}) {
+function revised(size: Size, policies: number, refused: ReadonlyArray<(claim: string) => boolean>, { planning = {}, careless }: Host = {}) {
   const names = Array.from({ length: policies }, (_, n) => `policy-${n}`);
   const drafts = new Map<string, string>();
   const prompts: string[] = [];
@@ -41,7 +36,7 @@ function revised(size: Size, policies: number, refused: ReadonlyArray<(claim: st
       const round = state.define_revision?.rounds.length ?? 0;
       if (round > 0) prompts.push(prompt);
       const { frozen = [], refused: back = [] } = round > 0 ? revisionOf(prompt) : {};
-      if (careless && frozen.length > 0 && !prompt.includes("<previous_attempt_failed")) return ["Rewritten.", ...back].join("\n");
+      if (careless && frozen.length > 0 && !prompt.includes("<previous_attempt_failed")) return careless(frozen, back);
       const text = round === 0 ? manyLines(section, toldShare(prompt), state, names) : repaired(drafts.get(section)!, state);
       drafts.set(section, text);
       return text;
@@ -56,12 +51,6 @@ function revised(size: Size, policies: number, refused: ReadonlyArray<(claim: st
 function repaired(text: string, state: PipelineState): string {
   const refused = new Set(state.define_revision!.rounds.at(-1)!.findings.flatMap(({ spans }) => spans.map(({ span }) => span)));
   return text.split("\n").map((line) => refused.has(line) ? line.replace(" (FR-", ", and the call says so (FR-") : line).join("\n");
-}
-
-/** The data of the revision a drafter reads in its prompt. */
-function revisionOf(prompt: string): { previous: string; frozen: string[]; refused: string[]; findings: Array<{ subject: string; verdicts: Array<{ reason: string }> }> } {
-  const block = prompt.slice(prompt.indexOf("<revision>\n"), prompt.indexOf("\n</revision>"));
-  return JSON.parse(block.split("\n").at(-1)!);
 }
 
 /** The criteria numbered from `first`, `count` of them. */
@@ -81,11 +70,12 @@ describe("a hosted Define drafted at the full share of each section, then refuse
     const sections = plannedSections("feature", size).length;
     expect(batches(actions, DRAFT)).toHaveLength(3 * sections);
     expect(state.define_revision!.rounds.map(({ findings }) => findings.length)).toEqual([count, count]);
-    // The drafter of the criteria reads every finding, and each whole; no other section holds a refused text.
+    // The drafter of the criteria and those of the sections before them read every finding, and each whole.
     expect(prompts).toHaveLength(2 * sections);
     const read = prompts.map((prompt) => revisionOf(prompt).findings).filter((findings) => findings.length > 0);
     expect(read.map((findings) => findings.map(({ subject }) => subject)))
-      .toEqual(refusals.map((_, round) => Array.from({ length: count }, (__, n) => id("AC", policies + 1 + round * count + n))));
+      .toEqual(refusals.flatMap((_, round) => Array(plannedSections("feature", size).indexOf("acceptance_criteria") + 1)
+        .fill(Array.from({ length: count }, (__, n) => id("AC", policies + 1 + round * count + n)))));
     expect(read.flat().every(({ verdicts }) => verdicts.length > 0 && verdicts.every(({ reason }) => reason === REASON))).toBe(true);
     // A drafter told to keep the accepted text as it is, is never told a share that text exceeds.
     expect(prompts.filter((prompt) => toldShare(prompt) < chars(revisionOf(prompt).previous))).toEqual([]);
@@ -95,18 +85,40 @@ describe("a hosted Define drafted at the full share of each section, then refuse
 describe("a revision whose first draft keeps nothing the review accepted", () => {
   it.each<[Size, number]>([["tiny", 1], ["tiny", 2], ["standard", 1], ["standard", 2]])(
     "is asked again for that draft within one model action, and passes: a %s run, %i policies", (size, policies) => {
-      const { state, action, actions, prompts } = revised(size, policies, [criteria(policies + 1, 12), criteria(policies + 13, 12)], { careless: true });
+      const { state, action, actions, prompts } = revised(size, policies, [criteria(policies + 1, 12), criteria(policies + 13, 12)],
+        { careless: (_, back) => ["Rewritten.", ...back].join("\n") });
       expect(action).toMatchObject({ kind: "done", outcome: { status: "passed" } });
       expect(state.define_revision!.rounds).toHaveLength(2);
       expect(Math.max(...sent(actions).map(largest))).toBeLessThanOrEqual(MODEL_ACTION_MAX_CHARS);
-      // The retry is told each accepted span it lost, and each refused one it brought back.
+      // The retry is told each accepted span it lost, and each refused one it brought back, by its number; their texts are in the prompt once.
       const again = prompts.filter((prompt) => prompt.includes("<previous_attempt_failed"));
       expect(again.length).toBeGreaterThanOrEqual(4);
       for (const prompt of again) {
         const { frozen, refused } = revisionOf(prompt);
         const told = prompt.slice(prompt.indexOf("<previous_attempt_failed"));
-        expect([...frozen, ...refused].filter((span) => !told.includes(JSON.stringify(span).slice(1, -1)))).toEqual([]);
+        const all = (spans: string[]) => spans.map((_, at) => at + 1).join(", ");
+        expect(told).toContain(`these items of \\"frozen\\" must stay verbatim: ${all(frozen)}"`);
+        if (refused.length > 0) expect(told).toContain(`these items of \\"refused\\" must change or go: ${all(refused)}"`);
+        expect([...frozen, ...refused].filter((span) => told.includes(JSON.stringify(span).slice(1, -1)))).toEqual([]);
       }
+    });
+
+  // source: the review of 1ec911ec, 2026-12-22: criteria of about 35 characters, one FAIL, and a paid draft that lost every reference;
+  // its retry, which named each criterion and each uncovered requirement in a sentence of its own, no longer fitted one model action.
+  it.each<[Size, number]>([["tiny", 1], ["standard", 5]])(
+    "is asked again when it lost the reference of every short criterion: a %s run, %i refused", (size, count) => {
+      const { action, actions, prompts } = revised(size, 1, [criteria(2, count)], {
+        careless: (accepted, back) => [...accepted, ...back].sort().map((line) => line.replace(/ \(FR-\d+\)\.$/, ", as required.")).join("\n"),
+      });
+      expect(action).toMatchObject({ kind: "done", outcome: { status: "passed" } });
+      expect(Math.max(...sent(actions).map(largest))).toBeLessThanOrEqual(MODEL_ACTION_MAX_CHARS);
+      const again = prompts.filter((prompt) => prompt.includes("names no requirement; end the criterion with a reference"));
+      expect(again).toHaveLength(1);
+      // One violation lists every criterion, then every requirement left without one.
+      const named = (kind: string, lines: number) => Array.from({ length: lines }, (_, n) => id(kind, n + 1)).join(", ");
+      const { previous } = revisionOf(again[0]!);
+      expect(again[0]).toContain(`[define_projection] acceptance ${named("AC", previous.split("\n").length)} requirement_ids: names no requirement`);
+      expect(again[0]).toMatch(/These requirements have no acceptance criterion: FR-001, FR-002, /);
     });
 });
 

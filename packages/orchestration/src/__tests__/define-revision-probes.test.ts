@@ -231,45 +231,22 @@ describe("Probe 1 (freeze): id-free source-span freezing across every claim kind
     const table = "| ID | Requirement | Priority |\n|---|---|---|\n| FR-001 | Keep the validated commit | Must |\n| FR-002 | Stop before publication | Must |";
     expect(checkDraft("requirements", table, ["FR-002"],
       "| ID | Requirement | Priority |\n|---|---|---|\n| FR-001 | Keep the validated commit | Won't |\n| FR-002 | Stop before any publication | Must |"))
-      .toEqual(["[define_revision] accepted text must stay verbatim: | FR-001 | Keep the validated commit | Must |"]);
+      .toEqual(['[define_revision] these items of "frozen" must stay verbatim: 1']);
 
     const multi = "- AC-001: Receipt kept\n  - Given a validated commit\n  - Then the receipt names it (FR-001)\n- AC-002: Stop reported (FR-002)";
     expect(checkDraft("acceptance_criteria", multi, ["AC-002"],
       "- AC-001: Receipt kept\n  - Given a validated commit\n  - Then the receipt names no commit (FR-001)\n- AC-002: Stop reported on standard output (FR-002)"))
-      .toEqual(["[define_revision] accepted text must stay verbatim: - AC-001: Receipt kept\n  - Given a validated commit\n  - Then the receipt names it (FR-001)"]);
+      .toEqual(['[define_revision] these items of "frozen" must stay verbatim: 1']);
 
     const dup = "- AC-001: Verify the saved commit (FR-001).\n- AC-001: Verify nothing (FR-001).\n- AC-002: Stop (FR-002).";
     expect(checkDraft("acceptance_criteria", dup, ["AC-002"],
       "- AC-001: Verify the saved commit (FR-001).\n- AC-001: Verify everything twice (FR-001).\n- AC-002: Stop now (FR-002)."))
-      .toEqual(["[define_revision] accepted text must stay verbatim: - AC-001: Verify nothing (FR-001)."]);
+      .toEqual(['[define_revision] these items of "frozen" must stay verbatim: 2']);
   });
 
-  it("acceptance_criteria: rejects a rewritten criterion that drops its trailing (FR-xxx)/(NFR-xxx) reference", () => {
-    const old = [
-      "- AC-001: Verify the saved commit (FR-001).",
-      "- AC-026: Stop with `--until ci` before publication (FR-013).",
-      "- AC-038: Respond within 200ms p95 (NFR-001).",
-    ].join("\n");
-    const dropped = [
-      "- AC-001: Verify the saved commit (FR-001).",
-      "- AC-026: Stop with `--until ci` before any publication and exit 0.",
-      "- AC-038: Respond within 200ms p95 measured by k6.",
-    ].join("\n");
-    expect(checkDraft("acceptance_criteria", old, ["AC-026", "AC-038"], dropped)).toEqual([
-      "[define_revision] acceptance criterion AC-026 must end with a requirement reference, e.g. (FR-001) or (NFR-001)",
-      "[define_revision] acceptance criterion AC-038 must end with a requirement reference, e.g. (FR-001) or (NFR-001)",
-    ]);
-
-    const preserved = [
-      "- AC-001: Verify the saved commit (FR-001).",
-      "- AC-026: Stop with `--until ci` before any publication and exit 0 (FR-013).",
-      "- AC-038: Respond within 200ms p95 measured by k6 (NFR-001).",
-    ].join("\n");
-    expect(checkDraft("acceptance_criteria", old, ["AC-026", "AC-038"], preserved)).toEqual([]);
-
-    // Non-acceptance_criteria sections mentioning AC-XXX bullets are not subject to AC trailing-reference checks.
-    const story = "As a user, I want fast stops.\n- AC-026: Stop before publication.";
-    expect(checkDraft("user_stories", story, [], story)).toEqual([]);
+  it("holds a section to its spans alone: what a criterion must name is the Define contract's to say (define-draft.ts)", () => {
+    const old = "- AC-001: Verify the saved commit (FR-001).\n- AC-026: Stop before publication (FR-013).";
+    expect(checkDraft("acceptance_criteria", old, ["AC-026"], old.replace("before publication (FR-013)", "and exit 0"))).toEqual([]);
   });
 
   it("containsSpan matches complete lines only", () => {
@@ -313,7 +290,7 @@ describe("Probe 2 (handoff): multi-line criterion continuation is frozen against
       violation_count: 0, last_violations: [], attempt_log: [], revises: old,
     };
     expect(revisionViolations(state, section, draft)).toEqual([
-      `[define_revision] accepted text must stay verbatim: ${ac1.span}`,
+      '[define_revision] these items of "frozen" must stay verbatim: 1',
     ]);
   });
 });
@@ -498,7 +475,7 @@ describe("Probe 4 (cycle / cycle2): A -> B -> A revision never repeats a batch",
     expect(repeats).toEqual([]);
     const ac = trace.state.sections.find((s) => s.section_type === "acceptance_criteria")!;
     expect(ac.status).toBe("failed");
-    expect(ac.last_violations).toEqual([`[define_revision] refused text must change or go: ${A}`]);
+    expect(ac.last_violations).toEqual(['[define_revision] these items of "refused" must change or go: 1']);
     expect(trace.action).toMatchObject({ kind: "done", outcome: { status: "needs_attention" } });
   });
 

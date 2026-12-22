@@ -7,6 +7,7 @@
 import type { NextAction, PipelineState } from "../index.js";
 import type { Batch } from "./hosted-define-fixture.js";
 
+export const id = (kind: string, n: number) => `${kind}-${String(n).padStart(3, "0")}`;
 export const policySkills = (skills: ReadonlyArray<{ name: string; text: string }>) => ({
   target_sha256: "0123456789abcdef".repeat(4), commit: "0123456789".repeat(4), skills: [...skills],
 });
@@ -18,12 +19,22 @@ export const grounding = (symbols: number) => ({
 
 /** A text's characters inside a JSON string of a prompt, itself inside the JSON of an action. */
 export const chars = (text: string) => JSON.stringify(JSON.stringify(text).replaceAll("<", "\\u003c")).length - JSON.stringify('""').length;
+/**
+ * A repository policy as long as the one of architect-os: 3,958 characters in 153 lines.
+ * source: architect-os, .claude/skills/ub-mode/SKILL.md, 2026-12-22.
+ */
+export const POLICY_TEXT = Array.from({ length: 153 }, (_, n) => `- Rule ${id("R", n)}: keep it`).join("\n").padEnd(3_958, ".");
+/** The data of the revision a drafter reads in its prompt, its accepted and refused texts in the order of their numbers. */
+export function revisionOf(prompt: string): { previous: string; frozen: string[]; refused: string[]; findings: Array<{ subject: string; verdicts: Array<{ reason: string }> }> } {
+  const block = prompt.slice(prompt.indexOf("<revision>\n"), prompt.indexOf("\n</revision>"));
+  const { frozen, refused, ...revision } = JSON.parse(block.split("\n").at(-1)!);
+  return { ...revision, frozen: Object.values(frozen), refused: Object.values(refused) };
+}
 export const toldShare = (prompt: string) => Number(/This section may take at most (-?\d+) characters/.exec(prompt)![1]);
 /** The characters of `action` as a host sends it: with its largest invocation alone. */
 export const largest = (action: Batch) => Math.max(...action.invocations.map((invocation) => JSON.stringify({ ...action, invocations: [invocation] }).length));
 export const sent = (actions: readonly NextAction[]) => actions.filter((each): each is Batch => each.kind === "spawn_subagents");
 
-export const id = (kind: string, n: number) => `${kind}-${String(n).padStart(3, "0")}`;
 const linesOf = (state: PipelineState, section: string) =>
   state.sections.find(({ section_type }) => section_type === section)?.content?.split("\n") ?? [];
 

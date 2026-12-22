@@ -48,10 +48,8 @@ function run(sections: Partial<Record<"requirements" | "acceptance_criteria", st
 describe("defineDraftViolations", () => {
   it("names every criterion a coverage table defines a second time, and its missing references", () => {
     expect(defineDraftViolations(run({ requirements: REQUIREMENTS }), "acceptance_criteria", CRITERIA + COVERAGE)).toEqual([
-      "acceptance AC-1 (definition 2) text: The definition states nothing in prose.",
-      "acceptance AC-1 (definition 2) requirement_ids: Too small: expected array to have >=1 items",
-      "acceptance AC-2 (definition 2) text: The definition states nothing in prose.",
-      "acceptance AC-2 (definition 2) requirement_ids: Too small: expected array to have >=1 items",
+      "acceptance AC-1 (definition 2), AC-2 (definition 2) text: The definition states nothing in prose.",
+      "acceptance AC-1 (definition 2), AC-2 (definition 2) requirement_ids: names no requirement; end the criterion with a reference, e.g. (FR-001) or (NFR-001)",
       "acceptance: Define identifiers must be unique: AC-1, AC-2.",
     ]);
   });
@@ -64,9 +62,8 @@ describe("defineDraftViolations", () => {
   it("names a requirement no criterion covers, and a reference to a requirement never defined", () => {
     expect(defineDraftViolations(run({ requirements: REQUIREMENTS }), "acceptance_criteria",
       "- **AC-1**: a Map with a truthy entry adds its key (FR-3).\n")).toEqual([
-      "AC-1 references unknown requirement FR-3.",
-      "FR-1 has no acceptance criterion.",
-      "FR-2 has no acceptance criterion.",
+      "These requirements are referenced and never defined: FR-3.",
+      "These requirements have no acceptance criterion: FR-1, FR-2.",
     ]);
   });
 

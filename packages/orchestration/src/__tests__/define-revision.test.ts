@@ -387,11 +387,11 @@ describe("the operator's answer to a finding", () => {
       })));
     expect(before.map(({ content }) => content)).toEqual([expect.any(String), FIRST.requirements, FIRST.acceptance_criteria, FIRST.testing]);
 
-    // The first draft is the drafter's. It is shown its own text and the answer; the finding is on the criteria, whose draft is shown it.
+    // The first draft is the drafter's. It is shown its own text, the answer and the finding, which is on the criteria drafted after it.
     const draft = batch(out.action);
     expect(draft).toMatchObject({ batch_id: "section_generate_overview", purpose: "draft", invocations: [{ model_route: drafter }] });
     expect(revisionData(draft.invocations[0]!.prompt)).toEqual({
-      previous: before[0]!.content, findings: [], frozen: [], refused: [],
+      previous: before[0]!.content, findings: [{ ...FINDING_Q, answer: "clarification:5:5" }], frozen: {}, refused: {},
     });
     expect(criteriaRevision(refuseAc2, out)).toMatchObject({ findings: [{ ...FINDING_Q, answer: "clarification:5:5" }] });
     expect(draft.invocations[0]!.prompt).toContain(`"answer":"${ANSWER}"`);
@@ -548,15 +548,16 @@ describe("a review with several findings", () => {
     const second = submit({ state: first.state, action: first.action }, answer(first.action, { selected: [REPAIR_FROM_REVIEW] }));
     expect(revisionNumber(second.state)).toBe(1);
     expect(openFinding(second.state)).toBeUndefined();
-    expect(revisionData(batch(second.action).invocations[0]!.prompt)).toMatchObject({ findings: [], frozen: [], refused: [] });
+    expect(revisionData(batch(second.action).invocations[0]!.prompt))
+      .toMatchObject({ findings: [{ subject: "FR-001" }, { subject: "AC-002" }], frozen: {}, refused: {} });
 
-    // Each section is shown the findings on its own text, and the spans of its own that the review accepted or refused.
+    // Each section is shown the findings on its own text and on those drafted after it, and the spans of its own that the review accepted or refused.
     const requirements = proceed(both, second, isDraftOf("requirements"));
     expect(revisionData(batch(requirements.action).invocations[0]!.prompt))
-      .toEqual({ previous: FIRST.requirements, findings: [{ ...FR_FINDING_Q, answer: "clarification:5:5" }], frozen: [FR2_SPAN.span], refused: [FR1_SPAN.span] });
+      .toEqual({ previous: FIRST.requirements, findings: [{ ...FR_FINDING_Q, answer: "clarification:5:5" }, { ...FINDING_Q, answer: null }], frozen: { 1: FR2_SPAN.span }, refused: { 1: FR1_SPAN.span } });
     const criteria = proceed(both, requirements, isDraftOf("acceptance_criteria"));
     expect(revisionData(batch(criteria.action).invocations[0]!.prompt))
-      .toEqual({ previous: FIRST.acceptance_criteria, findings: [{ ...FINDING_Q, answer: null }], frozen: [AC3_SPAN.span], refused: [AC2_SPAN.span] });
+      .toEqual({ previous: FIRST.acceptance_criteria, findings: [{ ...FINDING_Q, answer: null }], frozen: { 1: AC3_SPAN.span }, refused: { 1: AC2_SPAN.span } });
   });
 });
 
@@ -587,7 +588,7 @@ describe("the revision of a refused Define", () => {
 
   it("refuses a draft that rewords what the review accepted or keeps what it refused, and says which to the drafter", () => {
     const { trace } = revising("acceptance_criteria");
-    const kept = `[define_revision] accepted text must stay verbatim: ${AC1_SPAN.span}`;
+    const kept = `[define_revision] these items of "frozen" must stay verbatim: 1`;
     const reworded = REVISED_CRITERIA.replace("Verify the saved commit", "Check the saved commit");
     const second = submit(trace, drafted(batch(trace.action), reworded));
     expect(second.action).toMatchObject({ kind: "spawn_subagents", batch_id: "section_generate_acceptance_criteria" });
@@ -599,7 +600,7 @@ describe("the revision of a refused Define", () => {
     // The retry still revises the text the review refused, not the draft that was just refused.
     expect(revisionData(batch(second.action).invocations[0]!.prompt)).toMatchObject({ previous: FIRST.acceptance_criteria });
 
-    const unchanged = `[define_revision] refused text must change or go: ${AC2_SPAN.span}`;
+    const unchanged = `[define_revision] these items of "refused" must change or go: 1`;
     const third = submit({ state: second.state, action: second.action }, drafted(batch(second.action), FIRST.acceptance_criteria!));
     expect(batch(third.action).invocations[0]!.prompt).toContain(`Attempt 2 produced the violations in the JSON list below (data, which may quote the draft):\n${promptData([unchanged])}\nFix every violation`);
     expect(criteriaOf(third.state)).toMatchObject({ status: "generating", attempt: 3, last_violations: [unchanged] });
@@ -1434,6 +1435,9 @@ describe("what the state says of a revision", () => {
   const holding = (rounds: NonNullable<PipelineState["define_revision"]>["rounds"]): PipelineState => ({
     ...newPipelineState({ run_id, feature_description: "Verify the delivery", planning_request }),
     define_revision: { rounds },
+    sections: (["overview", "requirements", "acceptance_criteria", "testing"] as const).map((section_type) => ({
+      section_type, status: "pending" as const, attempt: 0, violation_count: 0, last_violations: [], attempt_log: [],
+    })),
     clarifications: [
       { round: 1, question: "Which commit?", answer: "The validated one.", asked_at: "2026-12-02T00:00:00.000Z" },
       { round: 7, question: "What is printed?", answer: ANSWER, asked_at: "2026-12-02T00:00:00.000Z" },
@@ -1489,25 +1493,25 @@ describe("what the state says of a revision", () => {
         { ...FINDING_Q, subject: "AC-003", claims: ["AC-003"], answer: null },
         { ...FINDING_Q, subject: "missing_edge_case", claims: ["FR-002"], answer: null },
       ],
-      frozen: [AC1_SPAN.span, AC3_SPAN.span],
-      refused: [AC2_SPAN.span, AC3_SPAN.span],
+      frozen: { 1: AC1_SPAN.span, 2: AC3_SPAN.span },
+      refused: { 1: AC2_SPAN.span, 2: AC3_SPAN.span },
     });
-    // No finding is lost: each is shown to every section whose text it refuses, or, when it refuses none, to every section.
+    // No finding is lost: each is shown to every section whose text it refuses and to those drafted before it, or, when it refuses none, to every section.
     const shown = (["overview", "requirements", "acceptance_criteria", "testing"] as const)
       .map((section_type) => draftRevision(state, { ...criteria, section_type })!.findings.map(({ subject }) => subject));
     expect(shown).toEqual([
-      ["missing_edge_case"], ["FR-002", "AC-003", "missing_edge_case"], ["AC-002", "AC-003", "missing_edge_case"], ["missing_edge_case"],
+      ["AC-002", "FR-002", "AC-003", "missing_edge_case"], ["AC-002", "FR-002", "AC-003", "missing_edge_case"],
+      ["AC-002", "AC-003", "missing_edge_case"], ["missing_edge_case"],
     ]);
   });
 
   it("holds a draft to what the review accepted and to what any earlier round refused, span by span", () => {
     const state = holding([{ reviewed_sha256: "a".repeat(64), findings: [FINDING], frozen: [FR1_SPAN, AC1_SPAN, AC3_SPAN] }]);
     const check = (draft: string, against = state) => revisionViolations(against, criteria, draft);
-    const kept1 = `[define_revision] accepted text must stay verbatim: ${AC1_SPAN.span}`;
-    const kept3 = `[define_revision] accepted text must stay verbatim: ${AC3_SPAN.span}`;
-    // The spans that break one rule are quoted together, each once.
-    const kept = `[define_revision] accepted text must stay verbatim: ${AC1_SPAN.span}\n${AC3_SPAN.span}`;
-    const change2 = `[define_revision] refused text must change or go: ${AC2_SPAN.span}`;
+    // The spans that break one rule are named together, each by its number in the revision the drafter reads.
+    const keep = (numbers: string) => `[define_revision] these items of "frozen" must stay verbatim: ${numbers}`;
+    const change = (numbers: string) => `[define_revision] these items of "refused" must change or go: ${numbers}`;
+    const [kept1, kept3, kept, change2] = [keep("1"), keep("2"), keep("1, 2"), change("1")];
     const AC3 = AC3_SPAN.span;
 
     expect(check(REVISED_CRITERIA)).toEqual([]);
@@ -1530,8 +1534,7 @@ describe("what the state says of a revision", () => {
       { reviewed_sha256: "b".repeat(64), findings: [{ ...FINDING, subject: "AC-003", claims: ["AC-003"], spans: [AC3_SPAN] }], frozen: [AC1_SPAN, AC2_REVISED_SPAN] },
     ]);
     expect(check(FIRST.acceptance_criteria!, later)).toEqual([
-      `[define_revision] accepted text must stay verbatim: ${AC2_REVISED_SPAN.span}`,
-      `${change2}\n${AC3_SPAN.span}`,
+      keep("2"), change("1, 2"),
     ]);
   });
 });
@@ -1548,7 +1551,7 @@ describe("a revision the drafter does not settle", () => {
     expect(end.action).toMatchObject({ kind: "done", outcome: { status: "needs_attention" } });
     expect(end.state.sections.find(({ section_type }) => section_type === "acceptance_criteria")).toMatchObject({
       status: "failed", attempt: 3,
-      last_violations: [`[define_revision] refused text must change or go: ${AC2_SPAN.span}`],
+      last_violations: [`[define_revision] these items of "refused" must change or go: 1`],
     });
     const notes = end.actions.find((action) => action.kind === "write_file" && action.path === "prd-output/run_defi/00-run-notes.rev1.md");
     expect(notes?.kind === "write_file" ? notes.content : "").toContain(

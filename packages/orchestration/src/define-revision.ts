@@ -12,11 +12,10 @@
  * revision may not reword are recorded on the state when the review is
  * refused (types/state/define-revision.ts).
  */
-import { projectDefineDocument } from "@prd-gen/validation";
 import { clarificationSourceId } from "./define-decisions.js";
 import { semanticReviewDigest } from "./semantic-review.js";
 import type { PipelineState, SectionStatus } from "./types/state.js";
-import type { ReviewFinding, ReviewRound, SourceSpan } from "./types/state/define-revision.js";
+import type { ReviewRound, SourceSpan } from "./types/state/define-revision.js";
 
 type Revised = Pick<PipelineState, "define_revision">;
 
@@ -66,42 +65,50 @@ function sectionSpans(spans: readonly SourceSpan[], sectionType: SectionStatus["
   return [...new Set(spans.filter(({ section }) => section === sectionType).map(({ span }) => span))];
 }
 
-/** The verbatim spans of a section any review of the run refused. */
-export const refusedSpans = (rounds: readonly ReviewRound[], sectionType: SectionStatus["section_type"]): string[] =>
-  sectionSpans(rounds.flatMap(({ findings }) => findings.flatMap(({ spans }) => spans)), sectionType);
+/** The verbatim spans of a section the last review accepted, and those any review of the run refused, each list in the order that numbers it. */
+const revisionSpans = (rounds: readonly ReviewRound[], sectionType: SectionStatus["section_type"]) => ({
+  frozen: sectionSpans(rounds.at(-1)!.frozen, sectionType),
+  refused: sectionSpans(rounds.flatMap(({ findings }) => findings.flatMap(({ spans }) => spans)), sectionType),
+});
 
-/**
- * Whether the draft of `sectionType` answers a finding: it holds a text the
- * finding refuses. One that refuses no span (what the Define leaves
- * undefined, two texts that conflict) names no section that must answer it,
- * so each does. A section that only cites a refused item reads its new text
- * among the sections before it.
- */
-const answersFinding = ({ spans }: ReviewFinding, sectionType: SectionStatus["section_type"]): boolean =>
-  spans.length === 0 || spans.some(({ section }) => section === sectionType);
+/** `spans` by number, from 1: a retry names the ones its draft broke by it (revisionSectionViolations). */
+const numbered = (spans: readonly string[]): Record<string, string> =>
+  Object.fromEntries(spans.map((span, at) => [at + 1, span]));
 
 /**
  * What the draft of a section under revision is shown, as data for its
  * prompt (buildSectionPrompt, `revision`): the text the review refused, the
- * findings it answers (answersFinding) with the source id of the operator's answer to each (or
+ * findings it answers with the source id of the operator's answer to each (or
  * null when the operator left the repair to the drafter), the verbatim spans
  * of this section the review accepted, and the verbatim spans refused in any
- * earlier round. Undefined for a section that is not under revision.
+ * earlier round, both by number. Undefined for a section that is not under
+ * revision.
+ *
+ * A section answers a finding that refuses a text of its own or of a section
+ * drafted after it: that text may contradict what this section says, and once
+ * the later one is drafted this one no longer changes. A section drafted
+ * after the refused text reads its new form among the sections before it. A
+ * finding that refuses no span (what the Define leaves undefined, two texts
+ * that conflict) names no section that must answer it, so each does.
  */
 export function draftRevision(state: PipelineState, section: SectionStatus) {
   const rounds = state.define_revision?.rounds;
   const round = rounds?.at(-1);
   if (section.revises === undefined || round === undefined) return undefined;
+  const order = state.sections.map(({ section_type }) => section_type);
+  const fromHere = order.slice(order.indexOf(section.section_type));
+  const answered = round.findings.filter(({ spans }) => spans.length === 0 || spans.some((span) => fromHere.includes(span.section)));
+  const { frozen, refused } = revisionSpans(rounds!, section.section_type);
   return {
     previous: section.revises,
-    findings: round.findings.filter((finding) => answersFinding(finding, section.section_type)).map(({ subject, text, verdicts, claims, resolution }) => ({
+    findings: answered.map(({ subject, text, verdicts, claims, resolution }) => ({
       subject, text, verdicts, claims,
       answer: resolution?.by === "operator"
         ? clarificationSourceId(state.clarifications[resolution.clarification]!.round, resolution.clarification)
         : null,
     })),
-    frozen: sectionSpans(round.frozen, section.section_type),
-    refused: refusedSpans(rounds!, section.section_type),
+    frozen: numbered(frozen),
+    refused: numbered(refused),
   };
 }
 
@@ -109,35 +116,29 @@ export function draftRevision(state: PipelineState, section: SectionStatus) {
  * What a draft of a section under revision did that the revision forbids,
  * checked by verbatim source span (id-free):
  *   - an accepted span of the latest review is missing or modified;
- *   - a span refused in ANY earlier round reappears verbatim;
- *   - an acceptance criterion in `acceptance_criteria` drops its trailing
- *     requirement reference (e.g. `(FR-001)` or `(NFR-001)`);
+ *   - a span refused in ANY earlier round reappears verbatim.
  *
  * One violation per broken rule, fed to the retry like a validation
- * violation; none for a section that is not under revision. The spans that
- * break a rule are quoted together, so what a retry is told of them is never
- * longer than the text they are cut from (section-share.ts reserves it).
+ * violation. It names the spans by the number they have in the revision the
+ * retry reads (draftRevision), so their text is in its prompt once.
+ *
+ * precondition: the run holds a refused review.
  */
 export function revisionSectionViolations(state: PipelineState, section: SectionStatus, draft: string): string[] {
-  const rounds = state.define_revision?.rounds;
-  const round = rounds?.at(-1);
-  if (section.revises === undefined || round === undefined) return [];
-  const violations: string[] = [];
-  const lost = sectionSpans(round.frozen, section.section_type).filter((span) => !containsSpan(draft, span));
-  if (lost.length > 0) violations.push(`[define_revision] accepted text must stay verbatim: ${lost.join("\n")}`);
-  const back = refusedSpans(rounds!, section.section_type).filter((span) => containsSpan(draft, span));
-  if (back.length > 0) violations.push(`[define_revision] refused text must change or go: ${back.join("\n")}`);
-  if (section.section_type === "acceptance_criteria") {
-    for (const { id, requirement_ids } of projectDefineDocument([{ type: "acceptance_criteria", content: draft }]).acceptance) {
-      if (requirement_ids.length === 0) {
-        violations.push(
-          `[define_revision] acceptance criterion ${id} must end with a requirement reference, e.g. (FR-001) or (NFR-001)`,
-        );
-      }
-    }
-  }
-  return violations;
+  const { frozen, refused } = revisionSpans(state.define_revision!.rounds, section.section_type);
+  const numbersOf = (spans: readonly string[], present: boolean) =>
+    spans.flatMap((span, at) => containsSpan(draft, span) === present ? [at + 1] : []).join(", ");
+  const lost = numbersOf(frozen, false);
+  const back = numbersOf(refused, true);
+  return [
+    ...(lost ? [`[define_revision] these items of "frozen" must stay verbatim: ${lost}`] : []),
+    ...(back ? [`[define_revision] these items of "refused" must change or go: ${back}`] : []),
+  ];
 }
+
+/** The draft of a revision that breaks the most of its rules: it brings back every span refused, and loses every other. */
+export const carelessRevision = (rounds: readonly ReviewRound[], sectionType: SectionStatus["section_type"]): string =>
+  revisionSpans(rounds, sectionType).refused.join("\n");
 
 /** Draft checks plus the no-repeat check when the whole revision is assembled. */
 export function revisionViolations(state: PipelineState, section: SectionStatus, draft: string): string[] {

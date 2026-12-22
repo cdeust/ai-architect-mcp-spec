@@ -26,8 +26,8 @@ import {
 } from "../../types/state.js";
 import { deriveDefineDecisions, findDraftDecisionConflicts } from "../../define-decisions.js";
 import { revisionViolations } from "../../define-revision.js";
-import { defineDraftViolations, defineUnseenCharacters } from "../../define-draft.js";
-import { reviewChars, sectionOverrun, sectionShare } from "../../section-share.js";
+import { defineUnseenCharacters, projectionViolation } from "../../define-draft.js";
+import { shareViolation } from "../../section-share.js";
 import { validateSection } from "@prd-gen/validation";
 // SectionType is not imported: every section type in this module arrives as
 // SectionStatus.section_type, which state/section-status.ts already types via
@@ -249,19 +249,9 @@ export function validateAndAdvance(
   // A section drafted again after a refused review keeps what the review accepted and changes what it refused.
   violations.push(...revisionViolations(state, active, draft));
   // Every model action that embeds the PRD fits when each section fits here (#485, section-share.ts).
-  const over = sectionOverrun(state, active.section_type, draft);
-  if (over > 0) {
-    violations.push(`[review_share] This section takes ${reviewChars(draft)} characters of a model action that reads the PRD ` +
-      `(a line break counts 3, a double quote or a backslash 4, a "<" 7), ${over} more than the rest of the PRD leaves it; ` +
-      `its share is ${sectionShare(state, active.section_type)}. Shorten it: state each item once.`);
-  }
+  violations.push(...shareViolation(state, active.section_type, draft));
   // The Define a planning run delivers is refused here, where its section is drafted, not after every paid step (#485).
-  // One violation holds them all: a draft without its criteria breaks the contract once per requirement, and a retry reads them all.
-  const projection = defineDraftViolations(state, active.section_type, draft);
-  if (projection.length > 0) {
-    violations.push(`[define_projection] ${projection.join(" ")} ` +
-      "Each identifier opens one definition: a line or a table row that starts with an identifier defines it again.");
-  }
+  violations.push(...projectionViolation(state, active.section_type, draft));
   // What the operator approves is what the model that builds the change reads: a Define text holds no character
   // either could miss (@prd-gen/core readable-text.ts, architect-os §282), refused here, by its code point and path.
   violations.push(...defineUnseenCharacters(state, active.section_type, draft)

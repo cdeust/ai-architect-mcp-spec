@@ -188,7 +188,7 @@ it("returns contract-level issues for present definitions with bad references", 
   const source = ready();
   source.sections[1]!.content = "- AC-001: Confirm the receipt (FR-002).";
   expect(readDefineHandoff(source, pending)).toMatchObject({
-    error: { code: "define_document_invalid", message: expect.stringContaining("AC-001 references unknown requirement FR-002.") },
+    error: { code: "define_document_invalid", message: expect.stringContaining("These requirements are referenced and never defined: FR-002.") },
   });
 });
 

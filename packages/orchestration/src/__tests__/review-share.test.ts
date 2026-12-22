@@ -13,15 +13,11 @@ import { NO_REVIEW_SHARE } from "../handlers/section-generation.js";
 import { validateAndAdvance } from "../handlers/section-generation/validate-and-advance.js";
 import { newPipelineState, plannedSections, SectionStatusSchema, step, type PipelineState, type SectionStatus } from "../index.js";
 import { planJudges } from "../handlers/self-check-dispatch.js";
-import { CLAIM_PROBES, revisionOverrun, reviewChars, sectionOverrun, sectionShare } from "../section-share.js";
-import { sectionDraft, sectionStrategy } from "../handlers/section-generation/section-draft.js";
-import { revisionRefusal } from "../handlers/define-findings.js";
-import { routeBatch } from "../plan-routing.js";
-import { reviewSemanticCoverage, scopeReviewChars } from "../semantic-review.js";
+import { CLAIM_PROBES, reviewChars, sectionOverrun, sectionShare } from "../section-share.js";
+import { reviewSemanticCoverage } from "../semantic-review.js";
 import { MODEL_ACTION_MAX_CHARS } from "../types/state/bounded-io.js";
-import type { ReviewFinding } from "../types/state/define-revision.js";
+import { FEATURE, planning, refused, revising } from "./planning-share-fixture.js";
 
-const FEATURE = "Let clsx accept a Map anywhere it accepts an object, including inside arrays.";
 
 /** A standard feature run with eight answered clarifications, its eleven sections planned, as a review reads it. */
 function standard(content: (section: string) => string | undefined, semantic_review = true): PipelineState {
@@ -58,18 +54,6 @@ function sized(section: string, chars: number, fill = "a"): string {
   const fills = Math.floor(room / reviewChars(fill));
   return head + fill.repeat(fills) + "a".repeat(room - fills * reviewChars(fill));
 }
-
-describe("reviewChars", () => {
-  // The prompt carries the evidence as prompt data: "<", U+2028 and U+2029 are escaped as \uXXXX, then once more.
-  it.each([["", 0], ["x", 1], ["\n", 3], ["\"", 4], ["\\", 4], ["é", 1], ["<", 7], ["\u2028", 7], ["\u2029", 7], [">", 1]] as const)("counts %j as %i", (text, chars) => {
-    expect(reviewChars(text)).toBe(chars);
-  });
-
-  it("adds up over a document", () => {
-    expect(reviewChars("a \"b\"\nc\\")).toBe(reviewChars("a ") + 2 * reviewChars("\"") + reviewChars("b") + reviewChars("\n") +
-      reviewChars("c") + reviewChars("\\"));
-  });
-});
 
 const N = plannedSections("feature", "standard").length;
 
@@ -148,18 +132,6 @@ describe("sectionShare", () => {
   });
 });
 
-/** A planning run of two sections, the requirements then the criteria, whose judges have room for them beside a claim. */
-function planning(requirements?: string, planning_request: object = {}): PipelineState {
-  const seed = newPipelineState({ run_id: "run_judge_share", feature_description: FEATURE, prd_context: "feature", planning_request: {
-    step: "delivery", drafter: { provider: "anthropic", model: "claude-sonnet-5-5" }, reviewer: { provider: "anthropic", model: "claude-opus-5-5" },
-    verdict_cap: 20, ...planning_request,
-  } });
-  const section = (section_type: "requirements" | "acceptance_criteria", content?: string) => SectionStatusSchema.parse({
-    section_type, status: content === undefined ? "pending" : "passed", attempt: 1, violation_count: 0, ...(content !== undefined && { content }),
-  });
-  return { ...seed, current_step: "section_generation", sections: [section("requirements", requirements), section("acceptance_criteria")] };
-}
-
 /** The size of the action that asks the judge of `claim` about it alone, under the ids of a retry, and that of the scope review. */
 function reviewed(state: PipelineState, criteria: string, claim: string) {
   const sections = state.sections.map((section) => ({ ...section, status: "passed" as const, content: section.content ?? criteria }));
@@ -177,17 +149,6 @@ function reviewed(state: PipelineState, criteria: string, claim: string) {
   } });
   return JSON.stringify(again).length;
 }
-
-/** A run once a review refused it: no share is kept for what a review may add. */
-function refused(state: PipelineState, findings: ReviewFinding[] = []): PipelineState {
-  return {
-    ...state, sections: state.sections.map((section) => ({ ...section, revises: "x" })),
-    define_revision: { rounds: [{ reviewed_sha256: "a".repeat(64), findings, frozen: [] }] },
-  };
-}
-
-/** The refused run whose requirements are drafted again, its criteria not yet. */
-const revising = (requirements: string, findings?: ReviewFinding[]) => refused(planning(requirements), findings);
 
 describe("the room of the judges of a planning run", () => {
   const FR = "- FR-001: Map entries add their keys.";
@@ -267,8 +228,8 @@ describe("the room of the judges of a planning run", () => {
     const most = 2 * share - over;
     expect(sectionOverrun(state, "requirements", long(most))).toBe(0);
     expect(sectionOverrun(state, "requirements", long(most + 1))).toBe(1);
-    // Nothing was drafted before them: the two sections share evenly, to the rounding of a third.
-    expect(Math.abs(sectionShare(planning(long(most)), "acceptance_criteria")! - share)).toBeLessThanOrEqual(3);
+    // Nothing was drafted before them: the two sections share evenly, to the rounding of a sixth.
+    expect(Math.abs(sectionShare(planning(long(most)), "acceptance_criteria")! - share)).toBeLessThan(6);
   });
 
   it("counts a costly claim already drafted against the sections after it", () => {
@@ -323,112 +284,6 @@ describe("the room of the judges of a planning run", () => {
     const state = planning(FR);
     expect(sectionOverrun(state, "testing", "a".repeat(MODEL_ACTION_MAX_CHARS))).toBe(0);
     expect(sectionOverrun({ ...state, semantic_review_requested: undefined }, "acceptance_criteria", "a".repeat(MODEL_ACTION_MAX_CHARS))).toBe(0);
-  });
-});
-
-const FR_LINE = "- FR-001: Map entries add their keys.";
-
-describe("the room of the drafter of a revision", () => {
-  const texts = { requirements: "- FR-001: Map entries add their keys.", acceptance_criteria: "- AC-001: a truthy entry adds its key (FR-001)." };
-  /** A run that has just opened a revision, for one finding on its criteria whose reason has `size` characters. */
-  const opened = (size: number): PipelineState => {
-    const state = revising(texts.requirements, [{
-      subject: "AC-001", text: "The key is added.", claims: ["AC-001"], spans: [{ section: "acceptance_criteria", span: texts.acceptance_criteria }],
-      verdicts: [{ reviewer: "genius:borges", verdict: "FAIL", reason: "r".repeat(size) }],
-    }]);
-    return { ...state, sections: state.sections.map((section) => {
-      const text = texts[section.section_type as keyof typeof texts];
-      return { ...section, status: "pending", content: text, revises: text };
-    }) };
-  };
-  const most = MODEL_ACTION_MAX_CHARS - revisionOverrun(opened(MODEL_ACTION_MAX_CHARS));
-
-  it("is measured on the draft a retry sends, with its findings and what it is told of them: exact, one character more does not fit", () => {
-    expect(most).toBeGreaterThan(20_000);
-    expect(revisionOverrun(opened(most))).toBe(0);
-    expect(revisionOverrun(opened(most + 1))).toBe(1);
-    // The requirements drafted again as they were, and the criteria once with the refused text: the draft asked for again
-    // is one whole model action. It is measured with a share of five digits, the longest there is, and may be told a shorter one.
-    const state = opened(most);
-    const [requirements, criteria] = state.sections;
-    const asked = step({ state: { ...state, sections: [{ ...requirements!, status: "passed" }, criteria!] } });
-    if (asked.action.kind !== "spawn_subagents") throw new Error(`Expected a draft, got ${asked.action.kind}`);
-    const [{ invocation_id, model_route }] = asked.action.invocations as [typeof asked.action.invocations[number]];
-    const { action } = step({ state: asked.state, dispatched: asked.action, result: { kind: "subagent_batch_result", batch_id: asked.action.batch_id,
-      responses: [{ invocation_id, raw_text: texts.acceptance_criteria, model_receipt: { ...model_route!, session_id: "revision-0" } }] } });
-    expect(action).toMatchObject({ kind: "spawn_subagents", batch_id: "section_generate_acceptance_criteria" });
-    expect(JSON.stringify(action)).toContain("[define_revision] refused text must change or go: ");
-    expect(JSON.stringify(action).length).toBeLessThanOrEqual(MODEL_ACTION_MAX_CHARS);
-    expect(JSON.stringify(action).length).toBeGreaterThan(MODEL_ACTION_MAX_CHARS - String(MODEL_ACTION_MAX_CHARS).length);
-  });
-
-  it("refuses the revision by name, with its excess, at the first character too many", () => {
-    expect(revisionRefusal(opened(most))).toBeUndefined();
-    expect(revisionRefusal(opened(most + 1))).toBe("define_revision: the findings of this review, their answers and the text to revise take " +
-      "1 characters more than the 50000 of one model action, so no revision was drafted");
-  });
-
-  it("is a sixth for each section of two when nothing is drafted, measured with one character of each", () => {
-    // The criteria's drafter reads the requirements, its own text three times, its findings and what a repair adds.
-    const state = planning();
-    const blank = { ...state.sections[1]!, status: "generating" as const, attempt: 1, revises: "", strategy_assignment: sectionStrategy(state, state.sections[1]!) };
-    const action = sectionDraft({
-      ...state, define_revision: { rounds: [{ reviewed_sha256: "", findings: [], frozen: [] }] },
-      sections: [{ ...state.sections[0]!, status: "passed", content: "" }, blank],
-    }, blank, { recall_summary: "", prior_violations: [], review_share: MODEL_ACTION_MAX_CHARS });
-    const room = MODEL_ACTION_MAX_CHARS - JSON.stringify(routeBatch(action, state.planning_request!)).length;
-    expect(sectionShare(state, "requirements")).toBe(room - 5 * Math.floor(room / 6));
-  });
-
-  it("counts the strategies a section was assigned", () => {
-    const state = planning();
-    const [requirements, criteria] = state.sections;
-    const assigned = sectionStrategy(state, criteria!);
-    const none = { ...assigned, required: [], optional: [], forbidden: [] };
-    const less = { ...state, sections: [requirements!, { ...criteria!, strategy_assignment: none }] };
-    expect(sectionShare(less, "requirements")).toBeGreaterThan(sectionShare(state, "requirements")!);
-  });
-
-  it("refuses a draft one character too long, however many times its reviser reads it", () => {
-    for (const padding of ["", "a", "aa"]) {
-      const state = planning(FR_LINE + padding);
-      const share = sectionShare(state, "acceptance_criteria")!;
-      expect(sectionOverrun(state, "acceptance_criteria", "a".repeat(share))).toBe(0);
-      expect(sectionOverrun(state, "acceptance_criteria", "a".repeat(share + 1))).toBe(1);
-    }
-  });
-
-  it("tells a section it may be as long as the text it revises, when a claim as long as its share would not fit", () => {
-    // Many lines, each a claim of its own: together they take more than a third of the judges' room.
-    const long = Array.from({ length: 340 }, (_, n) => `- AC-${String(n + 1).padStart(3, "0")}: it adds the key number ${n} (FR-001).`).join("\n");
-    const state = refused(planning(FR_LINE));
-    const again = { ...state, sections: [state.sections[0]!, { ...state.sections[1]!, revises: long }] };
-    expect(sectionOverrun(again, "acceptance_criteria", long)).toBe(0);
-    expect(sectionShare(state, "acceptance_criteria")).toBeLessThan(reviewChars(long));
-    expect(sectionShare(again, "acceptance_criteria")).toBe(reviewChars(long));
-  });
-
-  it("leaves the scope review its room when the operator's answers fill it before the judges' own", () => {
-    const answered = planning(FR_LINE);
-    const turns = Array.from({ length: 45 }, (_, n) => ({
-      round: n + 1, question: "q".repeat(200), answer: "a".repeat(200), asked_at: answered.started_at, answered_at: answered.started_at,
-    }));
-    const state = refused({ ...answered, clarifications: turns });
-    let size = 1;
-    for (let step = 16_384; step >= 1; step /= 2) {
-      if (sectionOverrun(state, "acceptance_criteria", "a".repeat(size + step)) === 0) size += step;
-    }
-    const drafted = (length: number): PipelineState => ({
-      ...state, sections: [state.sections[0]!, { ...state.sections[1]!, status: "passed", content: "a".repeat(length) }],
-    });
-    expect(scopeReviewChars(drafted(size))).toBe(MODEL_ACTION_MAX_CHARS);
-  });
-
-  it("leaves the section before it no character more than the text it revises, and tells it so", () => {
-    const state = opened(most);
-    expect(sectionShare(state, "requirements")).toBe(reviewChars(texts.requirements));
-    expect(sectionOverrun(state, "requirements", texts.requirements)).toBe(0);
-    expect(sectionOverrun(state, "requirements", texts.requirements + "a")).toBe(1);
   });
 });
 

@@ -6,6 +6,7 @@
 import { claimIdsInJudgePrompt } from "@prd-gen/verification";
 import { describe, expect, it } from "vitest";
 import { step, type NextAction } from "../index.js";
+import { reviewChars } from "../section-share.js";
 import { scopeReviewChars } from "../semantic-review.js";
 import { MODEL_ACTION_MAX_CHARS } from "../types/state/bounded-io.js";
 import { MAX_SCOPE_REVIEW_ATTEMPTS } from "../types/state/verification-plan.js";
@@ -111,5 +112,17 @@ describe("a judge's batch that would exceed one model action", () => {
     const read = step({ state: before, dispatched: whole, result: answer(whole, passing) });
     expect(read.action.kind).not.toBe("failed");
     expect(read.state.pending_completion!.verification!.judge_verdicts!.every(({ verdict, model }) => verdict === "PASS" && model === reviewer.model)).toBe(true);
+  });
+});
+
+describe("reviewChars", () => {
+  // The prompt carries the evidence as prompt data: "<", U+2028 and U+2029 are escaped as \uXXXX, then once more.
+  it.each([["", 0], ["x", 1], ["\n", 3], ["\"", 4], ["\\", 4], ["é", 1], ["<", 7], ["\u2028", 7], ["\u2029", 7], [">", 1]] as const)("counts %j as %i", (text, chars) => {
+    expect(reviewChars(text)).toBe(chars);
+  });
+
+  it("adds up over a document", () => {
+    expect(reviewChars("a \"b\"\nc\\")).toBe(reviewChars("a ") + 2 * reviewChars("\"") + reviewChars("b") + reviewChars("\n") +
+      reviewChars("c") + reviewChars("\\"));
   });
 });

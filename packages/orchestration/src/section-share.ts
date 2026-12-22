@@ -13,32 +13,30 @@
  *   text and the findings it answers (section-generation/section-draft.ts).
  * Each reader is measured on the action its own builder writes, with every
  * section one character long: what is left of the action is its room R,
- * which section-room.ts divides. A run
- * without a planning request revises nothing and sends its judges whole
- * prompts, as before: only its scope review counts.
+ * which section-room.ts divides. A run without a planning request revises
+ * nothing and sends its judges whole prompts, as before: only its scope
+ * review counts.
  *
  * What a section will hold is not known before it is drafted. For each reader
- * the room is therefore divided in even shares e, one for each time it may
- * embed a section, and one for each text a revision may add:
+ * the room is therefore divided in even shares e, one for each text it may
+ * hold:
  * - a judge's batch is split by claims (judgeIndex), so it reads the document
  *   with ONE claim. Its text and its evidence are each a slice of its section
  *   (claim-extractor.ts), so together at most twice that section, beside the
  *   words around them (CLAIM_PROBES): n + 2 shares for n sections;
  * - the drafter that revises section j reads the j - 1 before it, and its own
- *   text three times: as refused, in the spans the review accepted or refused,
- *   which are slices of it, and in what a retry is told of those spans
- *   (worstRevision): j + 2 shares;
+ *   as refused, then in the spans the review accepted or refused, which are
+ *   slices of it, with the numbers and identifiers that name them, in the
+ *   revision and in a retry: j + 2 shares;
  * - a revision repairs, so it adds: one share more is kept for the judges and
  *   for each drafter, and one for the findings a drafter reads. The scope
  *   review reads each section once and no claim, so what they keep leaves it
  *   more than its own share would.
- * A section of s characters is told a share that leaves every section after
- * it its even share, and a judge a claim of 2s. A claim already drafted is
- * known, and costs what its action measures.
  *
- * Once drafted, a section is held to what its own claims measure, not to the
- * bound: a section over its share whose claims are short passes when all
- * still fits, and one whose identifiers alone outgrow the bound (an
+ * Once drafted, a section is no guess: its claims are read from it, and it
+ * costs its judges and the drafter that would revise it what their actions
+ * measure (`repeated`). A section over its share whose claims are short passes
+ * when all still fits, and one whose identifiers alone outgrow the bound (an
  * identifier is repeated up to four times, and nothing limits its digits)
  * is refused there, where its drafter can shorten it.
  *
@@ -46,23 +44,27 @@
  * and each section still to draft again keeps the room of the text it
  * revises, most of which it must reproduce. A revision opens only when that
  * fits (revisionOverrun), so its findings are never found too large after a
- * draft.
+ * draft. Each draft of a revision is measured as its retry, with what
+ * worstRetry says; the violations of the other rules of a section
+ * (@prd-gen/validation) are not measured.
  */
 import type { SectionType } from "@prd-gen/core";
 import { promptData } from "@prd-gen/meta-prompting";
-import { documentExcerpt } from "@prd-gen/verification";
-import { refusedSpans, revisionSectionViolations } from "./define-revision.js";
+import { documentExcerpt, extractClaimSpansFromDocument } from "@prd-gen/verification";
+import { projectionViolation } from "./define-draft.js";
+import { carelessRevision, revisionSectionViolations } from "./define-revision.js";
 import { sectionDraft, sectionStrategy } from "./handlers/section-generation/section-draft.js";
 import { planJudges, planPanelBudget, verifyAction, verifyIds, type JudgedSection } from "./handlers/self-check-dispatch.js";
 import { invocationIdFor, judgeSlots } from "./handlers/self-check-verdicts.js";
 import { reduceJudgeRequests, resolveVerifyBudget } from "./handlers/self-check-verify-budget.js";
 import { routeBatch } from "./plan-routing.js";
 import { prdSections } from "./section-plan.js";
-import { excess, roomOf, type Reader, type Sizes } from "./section-room.js";
+import { excess, overrunOf, reads, roomOf, type Reader, type Sizes } from "./section-room.js";
 import { scopeReviewChars } from "./semantic-review.js";
 import type { PlanningRequest } from "./types/plan-review.js";
 import type { PipelineState, SectionStatus } from "./types/state.js";
 import { largestActionChars, MODEL_ACTION_MAX_CHARS } from "./types/state/bounded-io.js";
+import type { ReviewRound } from "./types/state/define-revision.js";
 import { REVIEW_REPLY_RETRIES } from "./types/state/verification-plan.js";
 
 /**
@@ -128,39 +130,70 @@ const sizesOf = ({ texts }: Draft): Sizes => texts.map((text) => text === undefi
 
 function scopeReader(state: PipelineState, { planned }: Draft): Reader {
   const blank = { ...state, sections: planned.map((section) => ({ ...section, status: "passed" as const, content: "x" })) };
-  const room = roomFor(scopeReviewChars(blank), planned.length);
-  return { room, embeds: planned.map(() => 1), repeats: 0, beside: room, kept: 0 };
+  return { room: roomFor(scopeReviewChars(blank), planned.length), embeds: planned.map(() => true), repeats: planned.map(() => 0), repeated: 0, kept: 0 };
 }
 
 function judgeReader(state: PipelineState, { planned, texts, revising }: Draft): Reader {
   const written = planned.flatMap(({ section_type }, at) => (texts[at] ? [{ type: section_type, content: texts[at] }] : []));
+  const room = roomBesideClaims(state, planned, CLAIM_PROBES);
   return {
-    room: roomBesideClaims(state, planned, CLAIM_PROBES), embeds: planned.map(() => 1), repeats: 2,
-    beside: roomBesideClaims(state, planned, written), kept: revising ? 0 : 1,
+    room, embeds: planned.map(() => true), repeats: planned.map(() => 2),
+    repeated: room - roomBesideClaims(state, planned, written), kept: revising ? 0 : 1,
   };
 }
 
-/** A round without a finding: what a first draft is measured with, since a review may refuse it. */
-const EMPTY_ROUND = { reviewed_sha256: "", findings: [], frozen: [] };
+/** What a drafter is told of a section too long: its characters, how many the rest of the PRD does not leave it, and its share. */
+const shareMessage = (chars: number, over: number, share: number): string =>
+  `[review_share] This section takes ${chars} characters of a model action that reads the PRD ` +
+  `(a line break counts 3, a double quote or a backslash 4, a "<" 7), ${over} more than the rest of the PRD leaves it; ` +
+  `its share is ${share}. Shorten it: state each item once.`;
 
-/** What a retry is told at most of the text its revision kept or refused: every span refused is back, every other is lost. */
-function worstRevision(state: PipelineState, section: SectionStatus): string[] {
-  const refused = refusedSpans(state.define_revision!.rounds, section.section_type);
-  return revisionSectionViolations(state, section, refused.join("\n"));
+/**
+ * What the retry of a revision is told when its draft broke each rule that
+ * names items for every item of the text it revises: the spans refused are
+ * all back, the others lost, no criterion names a requirement, and it is too
+ * long. `state` holds the sections before it as they are written. A section
+ * without a text yet is told what does not depend on it: its share counts the
+ * rest (the module, j + 2).
+ */
+function worstRetry(state: PipelineState, section: SectionStatus, revises: string): string[] {
+  return [
+    ...revisionSectionViolations(state, section, carelessRevision(state.define_revision!.rounds, section.section_type)),
+    shareMessage(MODEL_ACTION_MAX_CHARS, MODEL_ACTION_MAX_CHARS, MODEL_ACTION_MAX_CHARS),
+    ...(revises === "" ? [] : projectionViolation(state, section.section_type, revises.replace(/\(N?FR-[^)]*\)/g, ""))),
+  ];
 }
 
-/** The drafter that revises the section at `own`: in a revision, with the text it revises and its findings as they are. */
-function drafterReader(state: PipelineState, routing: PlanningRequest, { planned, revising }: Draft, own: number): Reader {
-  const section = planned[own]!;
-  const revised = { ...section, status: "generating" as const, attempt: 1,
-    revises: revising ? section.revises : "x", strategy_assignment: sectionStrategy(state, section) };
-  const before = planned.slice(0, own).map((prior) => ({ ...prior, status: "passed" as const, content: "x" }));
-  const action = sectionDraft(
-    { ...state, sections: [...before, revised], define_revision: revising ? state.define_revision : { rounds: [EMPTY_ROUND] } },
-    revised, { recall_summary: "", prior_violations: revising ? worstRevision(state, section) : [], review_share: MODEL_ACTION_MAX_CHARS });
-  const room = roomFor(largestActionChars(routeBatch(action, routing)), revising ? own : own + 1);
-  const itself = revising ? 0 : 3;
-  return { room, embeds: planned.map((_, at) => (at < own ? 1 : at === own ? itself : 0)), repeats: 0, beside: room, kept: revising ? 0 : 2 };
+/** The characters of the action that asks again for the section at `own` as a revision of `revises`, each section before it one character long. */
+function drafterChars(state: PipelineState, routing: PlanningRequest, { planned, texts }: Draft, own: number, revises: string, rounds: readonly ReviewRound[]): number {
+  const section = { ...planned[own]!, status: "generating" as const, attempt: 1, revises, strategy_assignment: sectionStrategy(state, planned[own]!) };
+  const holding = (text: (at: number) => string | undefined): PipelineState => ({
+    ...state, define_revision: { rounds: [...rounds] },
+    sections: planned.map((other, at) => at === own ? section
+      : { ...other, status: at < own ? "passed" : "pending", content: text(at) ?? "" }),
+  });
+  // The section whose share is asked has no text yet: in a revision, the one it revises is what those after it cite.
+  const prior_violations = worstRetry(holding((at) => texts[at] || planned[at]!.revises), section, revises);
+  return largestActionChars(routeBatch(sectionDraft(holding(() => "x"), section,
+    { recall_summary: "", prior_violations, review_share: MODEL_ACTION_MAX_CHARS }), routing));
+}
+
+/** A round without a finding: what a first draft is measured with, since a review may refuse it. */
+const roundOf = (frozen: ReviewRound["frozen"]): ReviewRound => ({ reviewed_sha256: "", findings: [], frozen });
+
+/** The drafter that revises the section at `own`: in a revision, its text and its findings as they are; before, the draft it has, as if accepted whole. */
+function drafterReader(state: PipelineState, routing: PlanningRequest, draft: Draft, own: number): Reader {
+  const { planned, texts, revising } = draft;
+  const { section_type } = planned[own]!;
+  const chars = (text: string, rounds: readonly ReviewRound[]) => drafterChars(state, routing, draft, own, text, rounds);
+  const blank = chars("", [roundOf([])]);
+  const text = texts[own];
+  const rounds = revising ? state.define_revision!.rounds : [roundOf(extractClaimSpansFromDocument([{ type: section_type, content: text ?? "" }])
+    .map(({ span }) => ({ section: section_type, span })))];
+  return {
+    room: roomFor(blank, own), embeds: planned.map((_, at) => at < own), repeats: planned.map((_, at) => at === own && !revising ? 3 : 0),
+    repeated: text ? chars(text, rounds) - blank : 0, kept: revising ? 0 : 2,
+  };
 }
 
 function readers(state: PipelineState, draft: Draft): readonly Reader[] {
@@ -182,9 +215,9 @@ function draftWith(state: PipelineState, section: SectionType, text: string): { 
   return { draft: { planned, texts, revising: planned[at]!.revises !== undefined }, at };
 }
 
-/** The readers of `draft` that embed the section at `at`. */
+/** The readers of `draft` that hold the section at `at`. */
 const readersOf = (state: PipelineState, { draft, at }: { draft: Draft; at: number }): readonly Reader[] =>
-  readers(state, draft).filter(({ embeds }) => embeds[at]! > 0);
+  readers(state, draft).filter((reader) => reads(reader, at));
 
 /**
  * The characters the draft of `section` may take, in reviewChars: the tightest
@@ -218,8 +251,13 @@ export function sectionShare(state: PipelineState, section: SectionType): number
 export function sectionOverrun(state: PipelineState, section: SectionType, text: string): number {
   const written = draftWith(state, section, text);
   if (!written) return 0;
-  // An action that embeds the section three times is relieved of three characters by each one the section loses.
-  return Math.max(...readersOf(state, written).map((reader) => Math.ceil(excess(reader, sizesOf(written.draft)) / reader.embeds[written.at]!)));
+  return Math.max(...readersOf(state, written).map((reader) => overrunOf(reader, sizesOf(written.draft), written.at)));
+}
+
+/** The violation of a draft of `section` that sectionOverrun refuses, as its retry reads it; none when it fits. */
+export function shareViolation(state: PipelineState, section: SectionType, draft: string): string[] {
+  const over = sectionOverrun(state, section, draft);
+  return over > 0 ? [shareMessage(reviewChars(draft), over, sectionShare(state, section)!)] : [];
 }
 
 /**

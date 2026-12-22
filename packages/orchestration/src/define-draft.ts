@@ -21,19 +21,29 @@ import type { PipelineState } from "./types/state.js";
 type Projection = ReturnType<typeof projectDefineDocument>;
 
 /**
- * An issue as the drafter reads it: the list, then the identifier of the
- * item it is about and which of its definitions when it has more than one,
- * then the field.
+ * An issue as the drafter reads it: the list and the rule it breaks (the
+ * field, then the message), and the identifier of the item it is about, with
+ * which of its definitions when it has more than one; none on the whole list.
  */
-function issueMessage(issue: z.core.$ZodIssue, projection: Projection, list?: keyof Projection): string {
+function readIssue(issue: z.core.$ZodIssue, projection: Projection, list?: keyof Projection): { head: string; item: string; rule: string } {
   const [head, index, field] = list === undefined ? issue.path : [list, ...issue.path];
-  if (head !== "requirements" && head !== "acceptance") return issue.message;
+  if (head !== "requirements" && head !== "acceptance") return { head: "", item: "", rule: issue.message };
+  const rule = `${typeof field === "string" ? ` ${field}` : ""}: ${issue.message}`;
   const items: readonly { id: string }[] = projection[head];
   // An issue on the whole list (a repeated identifier, too few items) has no index, so no item.
   const item = items.find((_, position) => position === index);
-  const nth = item && items.slice(0, index as number).filter(({ id }) => id === item.id).length + 1;
-  const where = item ? ` ${item.id}${nth! > 1 ? ` (definition ${nth})` : ""}` : "";
-  return `${head}${where}${typeof field === "string" ? ` ${field}` : ""}: ${issue.message}`;
+  if (!item) return { head, item: "", rule };
+  const nth = items.slice(0, index as number).filter(({ id }) => id === item.id).length + 1;
+  return { head, item: ` ${item.id}${nth > 1 ? ` (definition ${nth})` : ""}`, rule };
+}
+
+/** One message per broken rule, in the order of their first issue: the items that break it are named together. */
+function issueMessages(issues: readonly z.core.$ZodIssue[], projection: Projection, list?: keyof Projection): string[] {
+  const broken = new Map<string, { head: string; items: string[]; rule: string }>();
+  for (const { head, item, rule } of issues.map((issue) => readIssue(issue, projection, list))) {
+    broken.set(head + rule, { head, items: [...broken.get(head + rule)?.items ?? [], item], rule });
+  }
+  return [...broken.values()].map(({ head, items, rule }) => head + items.join(",") + rule);
 }
 
 /** The issues of the Define that `draft` of `section` projects, with the projection and the list they are read in. */
@@ -56,7 +66,7 @@ function draftIssues(state: PipelineState, section: SectionType, draft: string):
 /**
  * postcondition: the contract violations of the Define that `draft` of
  *                `section` projects, beside the other sections as the run
- *                holds them, one message per issue; none for a section
+ *                holds them, one message per broken rule; none for a section
  *                that writes no part of the Define, or outside a planning
  *                run. A requirements draft is held to the requirements part
  *                alone, since the criteria are drafted after it; a criteria
@@ -66,8 +76,14 @@ function draftIssues(state: PipelineState, section: SectionType, draft: string):
  */
 export function defineDraftViolations(state: PipelineState, section: SectionType, draft: string): string[] {
   const drafted = draftIssues(state, section, draft);
-  return drafted ? drafted.issues.filter((issue) => !isUnseenCharacterIssue(issue))
-    .map((issue) => issueMessage(issue, drafted.projection, drafted.list)) : [];
+  return drafted ? issueMessages(drafted.issues.filter((issue) => !isUnseenCharacterIssue(issue)), drafted.projection, drafted.list) : [];
+}
+
+/** defineDraftViolations as the one violation a retry reads; none when the draft breaks no rule. */
+export function projectionViolation(state: PipelineState, section: SectionType, draft: string): string[] {
+  const broken = defineDraftViolations(state, section, draft);
+  return broken.length === 0 ? [] : [`[define_projection] ${broken.join(" ")} ` +
+    "Each identifier opens one definition: a line or a table row that starts with an identifier defines it again."];
 }
 
 /**

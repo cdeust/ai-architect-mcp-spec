@@ -67,11 +67,25 @@ it.each([
   [{ acceptance: [criterion, criterion] }, "Define identifiers must be unique: AC-001."],
   [{ acceptance: [criterion, { ...criterion, id: "AC-002" }, criterion, { ...criterion, id: "AC-002" }, criterion] },
     "Define identifiers must be unique: AC-001, AC-002."],
-  [{ acceptance: [{ ...criterion, requirement_ids: ["FR-001", "FR-001"] }] }, "AC-001 repeats a requirement reference."],
-  [{ acceptance: [{ ...criterion, requirement_ids: ["FR-001", "FR-002"] }] }, "AC-001 references unknown requirement FR-002."],
-  [{ requirements: [requirement, { ...requirement, id: "NFR-002" }] }, "NFR-002 has no acceptance criterion."],
+  [{ acceptance: [{ ...criterion, requirement_ids: ["FR-001", "FR-001"] }] }, "These criteria repeat a requirement reference: AC-001."],
+  [{ acceptance: [{ ...criterion, requirement_ids: ["FR-001", "FR-002"] }] }, "These requirements are referenced and never defined: FR-002."],
+  [{ requirements: [requirement, { ...requirement, id: "NFR-002" }] }, "These requirements have no acceptance criterion: NFR-002."],
+  // One issue per rule, naming everything that breaks it.
+  [{ acceptance: [{ ...criterion, requirement_ids: ["FR-001", "FR-001"] }, { ...criterion, id: "AC-002" }, { ...criterion, id: "AC-003", requirement_ids: ["FR-001", "FR-001"] }] },
+    "These criteria repeat a requirement reference: AC-001, AC-003."],
+  [{ acceptance: [{ ...criterion, requirement_ids: ["FR-001", "FR-003", "FR-002"] }, { ...criterion, id: "AC-002", requirement_ids: ["FR-003"] }] },
+    "These requirements are referenced and never defined: FR-003, FR-002."],
+  [{ requirements: [requirement, { ...requirement, id: "NFR-002" }, { ...requirement, id: "FR-003" }] },
+    "These requirements have no acceptance criterion: NFR-002, FR-003."],
   [{ requirements: [{ ...requirement, text: "FR-001." }] }, "The definition states nothing in prose."],
 ] as const)("gives the contract diagnostic for %j", (change, message) => {
   const parsed = DefineHandoffV1Schema.safeParse({ ...handoff, ...change });
   expect(parsed.error?.issues).toContainEqual(expect.objectContaining({ code: "custom", message }));
+});
+
+it("says how a criterion names its requirement when it names none", () => {
+  const parsed = DefineHandoffV1Schema.safeParse({ ...handoff, acceptance: [{ ...criterion, requirement_ids: [] }] });
+  expect(parsed.error?.issues[0]).toMatchObject({
+    path: ["acceptance", 0, "requirement_ids"], message: "names no requirement; end the criterion with a reference, e.g. (FR-001) or (NFR-001)",
+  });
 });
