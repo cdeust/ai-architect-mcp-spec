@@ -125,7 +125,7 @@
             "says": "Separate model sessions judge the claims and Spec weighs their verdicts. Another looks for scope creep and missing edge cases: always in a planning run, on request in any other.",
             "exchange": [{ "from": "Spec", "carries": "spawn_subagents" }, { "from": "Host", "carries": "their verdicts" }],
             "chain": ["Sections drafted", "Document judged", "Document passed"],
-            "back": "In a planning run, a refused document is drafted again: from your answers or, hosted, from the review, twice at most.",
+            "back": "In a planning run, a document its review refuses is drafted again: from your answers or, hosted, from the review alone, twice at most.",
             "code": [
               { "path": "packages/orchestration/src/handlers/self-check.ts", "symbol": "dispatchVerify(" },
               { "path": "packages/orchestration/src/semantic-review.ts", "symbol": "Return one JSON object with keys scope_creep and missing_edge_case" },
