@@ -416,6 +416,9 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   every `pull_request` run (its ref is `refs/pull/<n>/merge`). Only
   `claude[bot]` may trigger the action (`allowed_bots`). There is no quota
   measurement, no routing between reviewers and no Codex review any more.
+  The review runs Claude Sonnet 5.6 and the security review Claude Opus 5.6,
+  both at effort `medium` and on the same commit of the action
+  (`scripts/tests/test_ci_review_claude_runtime.py`).
 - **The security review** (`claude-security-review.yml`, architect-os's
   design): advisory. The reviewer returns findings as JSON and posts
   nothing; the job `publish` validates them with

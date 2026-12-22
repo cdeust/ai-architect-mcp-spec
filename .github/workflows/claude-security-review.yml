@@ -84,7 +84,7 @@ jobs:
             echo 'Skipped: the repository secret CLAUDE_CODE_OAUTH_TOKEN is not set (CONTRIBUTING.md, "Continuous integration").'
           } >> "$GITHUB_STEP_SUMMARY"
       # Managed settings stand above every other source: no Bash, no web, no write, no hook, no read outside
-      # the working directory nor of .git (where the engine writes its token in the origin URL). A prompt
+      # the working directory nor of .git. A prompt
       # injected by the diff can make Claude read the checkout, not run a command, reach a host or read a
       # credential.
       - name: Restrict Claude Code to reading the checkout
@@ -126,8 +126,8 @@ jobs:
         if: steps.credential.outputs.present == 'true'
         run: echo "json=$(jq -c . review-config/.github/claude-security-review/findings.schema.json)" >> "$GITHUB_OUTPUT"
       # Claude Code refuses to start under CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 on Linux without bubblewrap (run
-      # 45771449067), and the action installs it only when allowed_non_write_users is set, in a step that may fail
-      # (action.yml at 4411a9e9, "Install subprocess isolation dependencies"). This step installs what that one
+      # 45771449067 of cdeust/architect-os), and the action installs it only when allowed_non_write_users is set, in a step that may fail
+      # (action.yml at 92108e37, "Install subprocess isolation dependencies"). This step installs what that one
       # installs and sets the sysctl that one sets: by default Ubuntu 24.04 gives an unprivileged program no user
       # namespace, and this is the way the action itself allows it. Then it creates a namespace, since a version
       # printed proves none. A runner where a line fails stops here, with the reason, before the model is called:
@@ -148,7 +148,7 @@ jobs:
       - name: Security review
         id: engine
         if: steps.credential.outputs.present == 'true' && steps.settings.outcome == 'success' && steps.bubblewrap.outcome == 'success'
-        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        uses: anthropics/claude-code-action@92108e372b32161ccd627db3f850fe4b36e58a10 # main of 2026-12-21, Claude Code 2.1.354; no release tag holds it yet
         env:
           CLAUDE_CODE_SUBPROCESS_ENV_SCRUB: '1'
         with:
@@ -170,7 +170,8 @@ jobs:
             --strict-mcp-config
             --permission-mode default
             --allowedTools "Read,Grep,Glob"
-            --model "claude-opus-5-5"
+            --model "claude-opus-5-6"
+            --effort medium
             --json-schema '${{ steps.schema.outputs.json }}'
       - name: Report the review
         if: always() && steps.engine.outcome != 'skipped'
