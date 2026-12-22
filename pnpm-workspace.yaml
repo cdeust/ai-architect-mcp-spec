@@ -34,9 +34,8 @@ overrides:
   # source: GHSA-ghv9-86vm-4v8m; first patched release 7.1.0.
   "cross-spawn": "^7.1.0"
   "fast-uri": "^3.1.8"
-  # source: GHSA-46wx-v44x-9hh2, four companion Hono advisories and
-  # GHSA-fchq-xxfc-3c5m (low); first release with none of them 4.13.26.
-  "hono": "^4.13.26"
+  # source: GHSA-46wx-v44x-9hh2 and four companion Hono advisories.
+  "hono": "^4.13.16"
   "ip-address": "^10.1.1"
   # source: GHSA-g3hv-75wg-m249 (11.0.1), GHSA-cf2h-pxjq-68xw (high, 11.0.7),
   # GHSA-c859-jr93-m5j4 and GHSA-hqmv-qgp3-jx75 (medium, 11.0.8) and

@@ -25,7 +25,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ### Hono without a known advisory
 
-- The lock file resolves `hono` to 4.13.27: GHSA-fchq-xxfc-3c5m (low) covers every 4.x release before 4.13.26. The override of `pnpm-workspace.yaml` now asks for 4.13.26 or later.
+- The lock file resolves `hono` to 4.13.27: GHSA-fchq-xxfc-3c5m (low) covers every release before 4.13.26.
 
 ### Views read on a phone
 
