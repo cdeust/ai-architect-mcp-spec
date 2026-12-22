@@ -80,6 +80,7 @@ export function buildJudgePrompt(req: JudgeRequest): BuiltJudgePrompt {
     `Constraints:`,
     `- Do NOT default to PASS. If you would assign PASS to every claim of this type, you are not doing your job.`,
     `- NFR claims (latency, throughput, fps, storage) MUST NOT receive PASS. Use SPEC-COMPLETE or NEEDS-RUNTIME.`,
+    ...codebaseRules(context),
     `- "rationale" must be specific to THIS claim, not a generic rubric.`,
     `- "confidence" reflects how sure you are about the verdict, not how confident you are about the claim.`,
   ].join("\n");
@@ -175,6 +176,7 @@ export function buildBatchedJudgePrompt(
     `- One object per claim_id listed above, no more, no less.`,
     `- Do NOT default to PASS. If you would assign PASS to every claim of a type, you are not doing your job.`,
     `- NFR claims (latency, throughput, fps, storage) MUST NOT receive PASS. Use SPEC-COMPLETE or NEEDS-RUNTIME.`,
+    ...codebaseRules(context),
     `- Each "rationale" must be specific to its claim, not a generic rubric.`,
     `- "confidence" reflects how sure you are about the verdict, not how confident you are about the claim.`,
   ].join("\n");
@@ -214,6 +216,21 @@ function claimBlock(claim: JudgeRequest["claim"]): string[] {
     `source_section: ${claim.source_section ?? "(unspecified)"}`,
     `text: ${promptData(claim.text)}`,
     `</claim>`,
+  ];
+}
+
+/**
+ * How a judge reads the codebase excerpts, when it is given some. Without
+ * these rules a claim that names existing code reads as one that "depends on
+ * an external factor", and an incomplete list reads as a proof of absence.
+ * Code the claim takes for granted and no excerpt shows stays unproven: the
+ * drafter then removes the name or says the change creates it.
+ */
+function codebaseRules({ codebase_excerpts }: JudgeRequest["context"]): string[] {
+  return codebase_excerpts.length === 0 ? [] : [
+    "- A file or declaration that <codebase_context> lists or states exists: relying on it is no reason for INCONCLUSIVE.",
+    "- <codebase_context> is incomplete: that it does not show a name proves nothing, and is no reason for FAIL.",
+    "- A claim that takes for existing a file or declaration <codebase_context> does not show gets the verdict INCONCLUSIVE, unless it is FAIL for another reason: name it in the rationale. A name the change creates needs no such proof.",
   ];
 }
 

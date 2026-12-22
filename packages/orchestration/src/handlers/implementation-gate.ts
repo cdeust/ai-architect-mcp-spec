@@ -8,7 +8,10 @@
  * the report of that review is written, the gate asks the operator about
  * each finding and, every finding settled, sends the run back to
  * `section_generation` to draft the Define again (define-findings.ts). The
- * revision comes back to this gate and is judged by the same projection.
+ * revision comes back to this gate and is judged by the same projection. A
+ * hosted Define has no operator: its drafter repairs every finding from the
+ * review, HOSTED_REVISIONS times at most, then the run ends refused with the
+ * report of each review.
  *
  * A planning run whose Define passed stops on the operator's acceptance
  * before its Plan is drafted (define-acceptance.ts); once accepted, a run
@@ -21,7 +24,8 @@ import { defineRefusalReasons, projectVerifiedDefine, withPassedDefine } from ".
 import { specVerificationQuestion, presentSpecAction } from "../architect-os-boundary.js";
 import { answerOptionQuestion } from "./match-offered-option.js";
 import {
-  FINDING_OPTIONS, STOP_REVISION, findingQuestion, openFinding, operatorWords, settleFinding, stopRevision, withReviewRound,
+  FINDING_OPTIONS, HOSTED_REVISIONS, STOP_REVISION, findingQuestion, openFinding, operatorWords, repairFromReview, settleFinding,
+  stopRevision, withReviewRound,
 } from "./define-findings.js";
 import { revisionFileName, revisionNumber } from "../define-revision.js";
 import type { StepHandler } from "../runner.js";
@@ -111,8 +115,9 @@ function revise(state: PipelineState): ReturnType<StepHandler> {
 }
 
 /**
- * After the report, hosted Define returns findings to its host. Only
- * interactive runs ask for a decision on an unsettled finding.
+ * After the report, a hosted Define goes back to its drafter with the
+ * findings, or, its revisions spent, to its host. Only interactive runs ask
+ * for a decision on an unsettled finding.
  *
  * Only an answer under the id of the open question is read: one that names
  * another question (another run, another document, another finding) changes
@@ -121,9 +126,11 @@ function revise(state: PipelineState): ReturnType<StepHandler> {
  * third ends the run as "Stop" does (answerOptionQuestion).
  */
 function reviseOrFinish(state: PipelineState, postSpecs: PostSpecsState, result: ActionResult | undefined): ReturnType<StepHandler> {
-  if (state.planning_request?.planning_stage) return finish(state, postSpecs);
   const open = openFinding(state);
   if (!open) return finish(state, postSpecs);
+  if (state.planning_request?.planning_stage) {
+    return revisionNumber(state) < HOSTED_REVISIONS ? revise(repairFromReview(state)) : finish(state, postSpecs);
+  }
   const question = findingQuestion(state, open);
   if (result?.kind !== "user_answer" || result.question_id !== question.question_id) return { state, action: question };
   const words = operatorWords(result);

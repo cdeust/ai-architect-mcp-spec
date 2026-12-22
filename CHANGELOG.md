@@ -19,6 +19,13 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 - `pnpm diagrams` now also draws how a run works (`docs/diagrams/spec-run.svg`) and the layers of the packages (`docs/diagrams/spec-architecture.svg`), from `docs/diagrams/spec-structure.json`. It refuses a package left out, a dependency that points upward in a `package.json`, and a step naming a file the repository does not hold. The README says what the hosted run of 21 December did and did not show, and gives the playbook view its own section, with what is not built yet by practice.
 
+### Hosted Define repairs from its review
+
+- **A refused hosted Define is repaired, not ended.** An interactive run sent each finding of its review back to the drafter; a hosted one ended at the first refused claim, so one FAIL or INCONCLUSIVE from one judge stopped the job with nothing repaired. The drafter now repairs every finding from the reviewer's reason, twice at most, and each revision is judged in full. The verdicts that block and the handoff rules are unchanged.
+- **The judges read the code observations.** The drafter and the scope review received `define_grounding_v1`; the judges of the claims did not, and could only call a claim that names existing code inconclusive. They now read the same observations and the accepted request. What these show exists; what they do not show proves nothing, and a claim that takes it for existing stays inconclusive.
+- **A host may show a refusal to those who can read its sources.** The README asked it to keep the report and the reasons private. It now limits them to the readers of the accepted intent and of the repository, so a host can keep the cause of a refusal where its team reads it.
+- The action of a revised draft names its revision: a host that refuses to answer the same batch twice is never given one.
+
 ### Hosted Define diagnostics
 
 - A refused hosted Define now returns the document position, type, safe numeric reference when available and verdict for each distinct blocking judgment. The host can report these coordinates without publishing draft text or judge explanations. The approval and handoff rules are unchanged.

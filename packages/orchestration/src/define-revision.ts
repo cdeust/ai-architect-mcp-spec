@@ -43,6 +43,17 @@ export function revisionFileName(state: Revised, filename: string): string {
   return revision === 0 ? filename : filename.replace(/(\.[^.]*)?$/, `.rev${revision}$1`);
 }
 
+/**
+ * How a draft's action names the document it is for: nothing for the first,
+ * ` (revision N)` for the others. A host refuses to run again a batch it has
+ * already answered (architect-os, SPEC_ACKNOWLEDGED_BATCH_REISSUED), and two
+ * revisions may ask for the same section from the same text and findings.
+ */
+export function revisionLabel(state: Revised): string {
+  const revision = revisionNumber(state);
+  return revision === 0 ? "" : ` (revision ${revision})`;
+}
+
 /** Whether `span` appears verbatim as complete line(s) in `content`. */
 export function containsSpan(content: string, span: string): boolean {
   const hay = content.split(/\r?\n/);

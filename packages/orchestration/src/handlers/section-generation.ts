@@ -25,7 +25,7 @@
  */
 
 import { renderDefineDecisions } from "../define-decisions.js";
-import { draftRevision } from "../define-revision.js";
+import { draftRevision, revisionLabel } from "../define-revision.js";
 import type { StepHandler } from "../runner.js";
 import { policyDraft } from "../policy-skills.js";
 import { groundingDraft } from "../impact-evidence.js";
@@ -223,7 +223,7 @@ function draftAction(
       {
         invocation_id: correlationFor(GENERATE_PREFIX, section.section_type),
         subagent_type: "zetetic-team-subagents:engineer",
-        description: `Draft section: ${display}`,
+        description: `Draft section: ${display}${revisionLabel(state)}`,
         prompt: prompt + renderPlanClarification(state) + policyDraft(state.planning_request?.policy_skills) +
           groundingDraft(state.planning_request?.define_grounding_v1),
         isolation: "none",
