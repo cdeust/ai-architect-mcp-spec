@@ -18,6 +18,7 @@
 import { agentDispatch } from "@prd-gen/core";
 import { DRAFT_INSTRUCTION } from "../plan-instructions.js";
 import { policyInstructions, policyProof, policyFits } from "../policy-skills.js";
+import { MODEL_ACTION_MAX_CHARS } from "../types/state/bounded-io.js";
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import {
@@ -661,7 +662,7 @@ describe("a whole planning run", () => {
   });
 
   // Accepted at the start (policyFits), and too large for a draft that carries it beside its prompt.
-  const full = { ...policy_skills, skills: ["a", "b", "c"].map(name => ({ name, text: "x".repeat(14_900) })) };
+  const full = { ...policy_skills, skills: ["a", "b", "c", "d", "e", "f"].map(name => ({ name, text: "x".repeat(Math.floor((MODEL_ACTION_MAX_CHARS - 5_300) / 6)) })) };
 
   it("stops before any draft when the policy leaves the PRD no room in the actions that carry both", () => {
     expect(policyFits(full)).toBe(true);

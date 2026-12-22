@@ -15,8 +15,8 @@
  * Proves: at those sizes the review of revision 1 is emitted and the plan is
  * served once it is clear; the review carries the verdict sent back and not
  * the proposal it was on; the redraft still carries that proposal; and the
- * action with that proposal put back is over the budget, the refusal the run
- * met.
+ * action with that proposal put back is over the budget the run had, the
+ * refusal it met. An action may take more since (MODEL_ACTION_MAX_CHARS).
  */
 import { describe, expect, it } from "vitest";
 import { promptData } from "@prd-gen/meta-prompting";
@@ -24,7 +24,6 @@ import { newPipelineState, type ActionResult, type NextAction, type PipelineStat
 import { readReviewedPlan, reviewPlan } from "../reviewed-plan.js";
 import { withReceipts } from "../plan-routing.js";
 import type { PlanReceipt } from "../types/plan-review.js";
-import { MODEL_ACTION_MAX_CHARS } from "../types/state/bounded-io.js";
 import { bindPlanProposal } from "../verified-plan.js";
 
 type BatchResult = Extract<ActionResult, { kind: "subagent_batch_result" }>;
@@ -47,6 +46,9 @@ const sized = <T>(key: string, share: number, make: (pad: number) => T): T => ma
 
 // source: the shares measured in the action of run_mxtmzi86_pt17pf (2026-12-19).
 const RUN_SHARE = { define: 19_057, intent: 3_240, priorProposal: 13_542, verdict: 1_924, plan: 18_245 } as const;
+
+/** What one model action could take when that run was refused. */
+const RUN_ACTION_MAX = 50_000;
 
 // 22 requirements and 31 criteria, as the run's Define had.
 const requirementIds = Array.from({ length: 22 }, (_, index) => `FR-${index + 1}`);
@@ -106,9 +108,9 @@ describe("the review of a Plan revision at the sizes of a real tiny run", () => 
     expect(prompt).not.toContain(firstProposal.verification);
     expect(prompt).not.toContain(firstProposal.objective);
     const size = JSON.stringify(review.action).length;
-    expect(size).toBeLessThanOrEqual(MODEL_ACTION_MAX_CHARS);
+    expect(size).toBeLessThanOrEqual(RUN_ACTION_MAX);
     // With the proposal sent back beside its verdict, the action is the one the run had refused.
-    expect(size + shareOf("proposal", firstProposal)).toBeGreaterThan(MODEL_ACTION_MAX_CHARS);
+    expect(size + shareOf("proposal", firstProposal)).toBeGreaterThan(RUN_ACTION_MAX);
 
     const served = answer(review.state, review.action!, clear, reviewReceipt);
     expect(served.reasons).toEqual([]);

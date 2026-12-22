@@ -9,7 +9,7 @@ import type { PlanReceipt } from "../types/plan-review.js";
 import {
   MAX_AXIS_CITATIONS, MAX_SCOPE_REVIEW_ATTEMPTS, REVIEW_REPLY_RETRIES, SemanticReviewStateFields,
 } from "../types/state/verification-plan.js";
-import { ERROR_MESSAGE_CHARS, MAX_RESPONSE_CHARS } from "../types/state/bounded-io.js";
+import { ERROR_MESSAGE_CHARS, MAX_RESPONSE_CHARS, MODEL_ACTION_MAX_CHARS, MODEL_REPLY_MAX_CHARS } from "../types/state/bounded-io.js";
 
 const boundary = "This feature must remain local.";
 const edge = "The clipboard may be unavailable.";
@@ -320,7 +320,7 @@ describe("scope and edge-case evidence", () => {
 
   it("accepts evidence at the allocated response budget and rejects the next character", () => {
     const { input, result } = request();
-    const atLimit = output().padEnd(MAX_RESPONSE_CHARS / 2);
+    const atLimit = output().padEnd(MODEL_REPLY_MAX_CHARS);
     expect(reviewSemanticCoverage(input, result(atLimit)).state.semantic_review?.axes).toEqual(JSON.parse(atLimit));
     expect(reviewSemanticCoverage(input, result(atLimit + " ")).state.semantic_review?.axes).toBeUndefined();
   });
@@ -329,14 +329,14 @@ describe("scope and edge-case evidence", () => {
     const { input, action } = request();
     // The whole action is held to the budget, not its prompt alone, with room for the longest id of a later attempt.
     const longest = (JSON.stringify(action) as string).length + 2 * `_retry_${MAX_SCOPE_REVIEW_ATTEMPTS - 1}`.length;
-    const feature_description = input.feature_description + "x".repeat(MAX_RESPONSE_CHARS / 2 - longest);
+    const feature_description = input.feature_description + "x".repeat(MODEL_ACTION_MAX_CHARS - longest);
     const atLimit = request({ ...input, feature_description });
     // One already asked is not measured again: an earlier version, which measured the prompt alone, may have asked it.
     const asked = reviewSemanticCoverage({ ...input, feature_description }, undefined).state;
     const wider = { ...asked, verify_budget: { ...DEFAULT_VERIFY_BUDGET, judge_model: "m".repeat(100) } };
     expect(reviewSemanticCoverage(wider, undefined).action?.kind).toBe("spawn_subagents");
     expect(reviewSemanticCoverage({ ...wider, semantic_review: undefined }, undefined).action).toBeUndefined();
-    expect(JSON.stringify(atLimit.action)).toHaveLength(MAX_RESPONSE_CHARS / 2 - 2 * "_retry_5".length);
+    expect(JSON.stringify(atLimit.action)).toHaveLength(MODEL_ACTION_MAX_CHARS - 2 * "_retry_5".length);
     expect(reviewSemanticCoverage({ ...input, feature_description: feature_description + "x" }, undefined))
       .toMatchObject({ state: { semantic_review: { digest: expect.stringMatching(/^[a-f0-9]{64}$/) } } });
     expect(reviewSemanticCoverage({ ...input, feature_description: feature_description + "x" }, undefined).action)
@@ -582,7 +582,7 @@ describe("scope and edge-case evidence", () => {
       const blocked = reviewSemanticCoverage(big, undefined);
       expect(blocked).toEqual({ state: { ...big, semantic_review: { digest: expect.any(String), refusal: "prompt_too_large" } } });
       expect(semanticReviewFindings(blocked.state)).toEqual([{ message:
-        "semantic_review: prompt_too_large: the PRD and its sources exceed the 50000 characters of one review invocation; " +
+        "semantic_review: prompt_too_large: the PRD and its sources exceed the " + MODEL_ACTION_MAX_CHARS + " characters of one review invocation; " +
         "shorten the request or the sections" }]);
       expect(reviewSemanticCoverage(blocked.state, undefined)).toEqual({ state: blocked.state });
     });

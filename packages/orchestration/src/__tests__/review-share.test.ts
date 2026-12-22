@@ -15,13 +15,15 @@ import { newPipelineState, plannedSections, SectionStatusSchema, step, type Pipe
 import { planJudges } from "../handlers/self-check-dispatch.js";
 import { CLAIM_PROBES, reviewChars, sectionOverrun, sectionShare } from "../section-share.js";
 import { reviewSemanticCoverage } from "../semantic-review.js";
-import { MODEL_ACTION_MAX_CHARS } from "../types/state/bounded-io.js";
-import { FEATURE, planning, refused, revising } from "./planning-share-fixture.js";
+import { MODEL_ACTION_MAX_CHARS, MODEL_REPLY_MAX_CHARS } from "../types/state/bounded-io.js";
+import { FEATURE, mostThat, planning, refused, revising } from "./planning-share-fixture.js";
 
+/** A request that takes what an action may hold more than a reply: what it leaves is less than a reply, so the actions alone bound the sections. */
+const LONG_FEATURE = FEATURE + "x".repeat(MODEL_ACTION_MAX_CHARS - MODEL_REPLY_MAX_CHARS);
 
 /** A standard feature run with eight answered clarifications, its eleven sections planned, as a review reads it. */
 function standard(content: (section: string) => string | undefined, semantic_review = true): PipelineState {
-  const seed = newPipelineState({ run_id: "run_review_share", feature_description: FEATURE, semantic_review });
+  const seed = newPipelineState({ run_id: "run_review_share", feature_description: LONG_FEATURE, semantic_review });
   return {
     ...seed,
     current_step: "section_generation",
@@ -193,7 +195,8 @@ describe("the room of the judges of a planning run", () => {
   });
 
   it("holds a draft to what its own claims take: exact, one character more does not fit", () => {
-    const state = revising(FR);
+    // The requirements take what an action may hold more than a reply, so the judges' action bounds the criteria, not their own reply.
+    const state = revising(FR + "\n\n\n" + "a".repeat(MODEL_ACTION_MAX_CHARS - MODEL_REPLY_MAX_CHARS));
     const share = sectionShare(state, "acceptance_criteria")!;
     // The criterion's evidence ends two lines after it, so the text that follows costs the document alone.
     const text = (size: number) => AC + "a".repeat(size - reviewChars(AC));
@@ -234,17 +237,17 @@ describe("the room of the judges of a planning run", () => {
 
   it("counts a costly claim already drafted against the sections after it", () => {
     const share = sectionShare(planning(), "requirements")!;
-    const one = FR + "a".repeat(share - reviewChars(FR));
-    const spread = FR + "\n\n\n" + "a".repeat(share - reviewChars(FR + "\n\n\n"));
+    const one = FR + "a".repeat(2 * share - reviewChars(FR));
+    const spread = FR + "\n\n\n" + "a".repeat(2 * share - reviewChars(FR + "\n\n\n"));
     const text = (size: number) => AC + "a".repeat(size - reviewChars(AC));
-    const over = (requirements: string) => sectionOverrun(revising(requirements), "acceptance_criteria", text(5 * share));
+    const over = (requirements: string) => sectionOverrun(revising(requirements), "acceptance_criteria", text(MODEL_REPLY_MAX_CHARS));
     expect(over(one) - over(spread)).toBeGreaterThan(share);
     expect(sectionShare(revising(one), "acceptance_criteria")).toBeLessThanOrEqual(sectionShare(revising(spread), "acceptance_criteria")!);
   });
 
   it("tells a section no more than a costly claim before it leaves", () => {
     // An identifier is repeated in its claim, so this claim costs more than the bound of its section, and still fits.
-    const named = "- FR-" + "1".repeat(8_000) + ": keys.";
+    const named = "- FR-" + "1".repeat(Math.floor(MODEL_ACTION_MAX_CHARS / 6)) + ": keys.";
     const state = revising(named);
     expect(sectionOverrun(state, "requirements", named)).toBe(0);
     const share = sectionShare(state, "acceptance_criteria")!;
@@ -265,14 +268,13 @@ describe("the room of the judges of a planning run", () => {
       () => ({ kind: "emit_message" as const, message: "again" }));
     expect(retried.state.sections[1]!.last_violations).toContain(
       `[review_share] This section takes ${reviewChars(draft)} characters of a model action that reads the PRD ` +
-        `(a line break counts 3, a double quote or a backslash 4, a "<" 7), ${over} more than the rest of the PRD leaves it; ` +
+        `(a line break counts 3, a double quote or a backslash 4, a "<" 7), ${over} more than it may; ` +
         `its share is ${share}. Shorten it: state each item once.`);
   });
 
   it("keeps, beside the costliest claim of a first draft, an even share for what a repair may add", () => {
     const named = (digits: number) => "- FR-" + "1".repeat(digits) + ": keys.";
-    let digits = 1;
-    for (let more = 8_192; more >= 1; more /= 2) if (sectionOverrun(planning(), "requirements", named(digits + more)) === 0) digits += more;
+    const digits = mostThat((count) => sectionOverrun(planning(), "requirements", named(count)) === 0);
     const state = planning(named(digits));
     const share = sectionShare(planning(), "requirements")!;
     // The criteria take their share too: the judge of that claim still has a share left.
@@ -284,6 +286,38 @@ describe("the room of the judges of a planning run", () => {
     const state = planning(FR);
     expect(sectionOverrun(state, "testing", "a".repeat(MODEL_ACTION_MAX_CHARS))).toBe(0);
     expect(sectionOverrun({ ...state, semantic_review_requested: undefined }, "acceptance_criteria", "a".repeat(MODEL_ACTION_MAX_CHARS))).toBe(0);
+  });
+});
+
+describe("a section is one reply of its drafter", () => {
+  const FR = "- FR-001: Map entries add their keys.";
+  const brief = { ...standard((section) => section === "testing" ? undefined : "Brief."), feature_description: FEATURE };
+  const testing = brief.sections.at(-1)!;
+
+  it("tells the last section one reply when the actions leave it more, and holds its draft to that", () => {
+    expect(sectionShare(brief, "testing")).toBe(MODEL_REPLY_MAX_CHARS);
+    const advance = (size: number) => {
+      const active = { ...testing, status: "generating" as const };
+      return validateAndAdvance({ ...brief, sections: [...brief.sections.slice(0, -1), active] }, active, "a".repeat(size),
+        () => ({ kind: "emit_message" as const, message: "again" })).state.sections.at(-1)!;
+    };
+    expect(advance(MODEL_REPLY_MAX_CHARS)).toMatchObject({ section_type: "testing", status: "passed" });
+    expect(advance(MODEL_REPLY_MAX_CHARS + 1)).toMatchObject({ status: "generating", last_violations: [
+      `[review_share] This section takes ${MODEL_REPLY_MAX_CHARS + 1} characters of a model action that reads the PRD ` +
+        `(a line break counts 3, a double quote or a backslash 4, a "<" 7), 1 more than it may; its share is ${MODEL_REPLY_MAX_CHARS}. Shorten it: state each item once.`,
+    ] });
+  });
+
+  it("holds a planning run's draft to it, past the share it was told, and a revision to the text it revises", () => {
+    // Prose costs each judge its own length alone, so the actions would hold more of it than a reply.
+    const prose = (size: number) => "a".repeat(size);
+    const state = planning(FR);
+    expect(sectionShare(state, "acceptance_criteria")).toBeLessThan(MODEL_REPLY_MAX_CHARS);
+    expect(sectionOverrun(state, "acceptance_criteria", prose(MODEL_REPLY_MAX_CHARS))).toBe(0);
+    expect(sectionOverrun(state, "acceptance_criteria", prose(MODEL_REPLY_MAX_CHARS + 1))).toBe(1);
+    const again = { ...revising(FR), sections: revising(FR).sections.map((section) =>
+      section.section_type === "acceptance_criteria" ? { ...section, revises: prose(MODEL_REPLY_MAX_CHARS) } : section) };
+    expect(sectionShare(again, "acceptance_criteria")).toBe(MODEL_REPLY_MAX_CHARS);
   });
 });
 
@@ -300,7 +334,7 @@ describe("a section over its share is drafted again, before the review is paid f
     expect(retried.state.sections[0]!.status).toBe("generating");
     expect(retried.state.sections[0]!.last_violations).toEqual([
       `[review_share] This section takes ${share + 1} characters of a model action that reads the PRD ` +
-        `(a line break counts 3, a double quote or a backslash 4, a "<" 7), 1 more than the rest of the PRD leaves it; its share is ${share}. Shorten it: state each item once.`,
+        `(a line break counts 3, a double quote or a backslash 4, a "<" 7), 1 more than it may; its share is ${share}. Shorten it: state each item once.`,
     ]);
     const within = validateAndAdvance(drafting, active, "a".repeat(share), draftAction);
     expect(within.state.sections[0]!.status).toBe("passed");
@@ -317,7 +351,7 @@ describe("a section over its share is drafted again, before the review is paid f
   it.each([0, -1])("stops the run before any draft when the request leaves a share of %i", (share) => {
     const state = standard(() => undefined);
     // Nothing drafted, the last section's share is the whole room: the request is padded until the room is `share`.
-    const filled = { ...state, feature_description: FEATURE + "a".repeat(sectionShare(state, "testing")! - share) };
+    const filled = { ...state, feature_description: state.feature_description + "a".repeat(sectionShare(state, "testing")! - share) };
     expect(sectionShare(filled, "overview")).toBe(share);
     const { state: next, action } = step({ state: filled });
     expect(action).toEqual({ kind: "failed", reason: NO_REVIEW_SHARE, step: "section_generation" });
@@ -328,7 +362,7 @@ describe("a section over its share is drafted again, before the review is paid f
 
   it("goes on to draft with a share of 1", () => {
     const state = standard(() => undefined);
-    const filled = { ...state, feature_description: FEATURE + "a".repeat(sectionShare(state, "testing")! - 1) };
+    const filled = { ...state, feature_description: state.feature_description + "a".repeat(sectionShare(state, "testing")! - 1) };
     expect(sectionShare(filled, "overview")).toBe(1);
     const { state: next, action } = step({ state: filled });
     expect(action.kind).not.toBe("failed");

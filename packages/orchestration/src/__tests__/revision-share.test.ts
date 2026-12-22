@@ -11,7 +11,7 @@ import { routeBatch } from "../plan-routing.js";
 import { revisionOverrun, reviewChars, sectionOverrun, sectionShare } from "../section-share.js";
 import { scopeReviewChars } from "../semantic-review.js";
 import { MODEL_ACTION_MAX_CHARS } from "../types/state/bounded-io.js";
-import { planning, refused, revising, TOO_LONG } from "./planning-share-fixture.js";
+import { mostThat, planning, refused, revising, TOO_LONG } from "./planning-share-fixture.js";
 
 const FR_LINE = "- FR-001: Map entries add their keys.";
 describe("the room of the drafter of a revision", () => {
@@ -101,15 +101,14 @@ describe("the room of the drafter of a revision", () => {
   it("asks a section nothing of the drafter who revises one before it", () => {
     // As many requirements as fit fill the action of the one who would revise them, not that of the criteria's.
     const lines = (count: number) => Array.from({ length: count }, (_, n) => `- FR-${String(n + 1).padStart(3, "0")}: it adds the key.`).join("\n");
-    let count = 1;
-    while (sectionOverrun(planning(), "requirements", lines(count + 1)) === 0) count += 1;
+    const count = mostThat((n) => sectionOverrun(planning(), "requirements", lines(n)) === 0);
     expect(sectionShare(planning(lines(count)), "acceptance_criteria")).toBeGreaterThan(1_000);
   });
 
   it("refuses the revision by name, with its excess, at the first character too many", () => {
     expect(revisionRefusal(opened(most))).toBeUndefined();
     expect(revisionRefusal(opened(most + 1))).toBe("define_revision: the findings of this review, their answers and the text to revise take " +
-      "1 characters more than the 50000 of one model action, so no revision was drafted");
+      `1 characters more than the ${MODEL_ACTION_MAX_CHARS} of one model action, so no revision was drafted`);
   });
 
   it("is a sixth for each section of two when nothing is drafted, measured with one character of each", () => {
@@ -137,8 +136,7 @@ describe("the room of the drafter of a revision", () => {
     const state = planning(FR_LINE);
     const lines = (count: number) => Array.from({ length: count }, (_, n) => `- AC-${String(n + 1).padStart(3, "0")}: it adds the key (FR-001).`).join("\n");
     const over = (text: string) => sectionOverrun(state, "acceptance_criteria", text);
-    let most = 1;
-    while (over(lines(most + 1)) === 0) most += 1;
+    const most = mostThat((count) => over(lines(count)) === 0);
     const share = sectionShare(state, "acceptance_criteria")!;
     expect(reviewChars(lines(most))).toBeGreaterThan(share);
     // Each criterion is read as refused, and as a span under its number, named by a retry: prose of the same length is read once.
@@ -156,7 +154,8 @@ describe("the room of the drafter of a revision", () => {
 
   it("tells a section it may be as long as the text it revises, when a claim as long as its share would not fit", () => {
     // Many lines, each a claim of its own: together they take more than a third of the judges' room.
-    const long = Array.from({ length: 340 }, (_, n) => `- AC-${String(n + 1).padStart(3, "0")}: it adds the key number ${n} (FR-001).`).join("\n");
+    const line = (n: number) => `- AC-${String(n + 1).padStart(3, "0")}: it adds the key number ${n} (FR-001).`;
+    const long = Array.from({ length: Math.ceil(MODEL_ACTION_MAX_CHARS / 3 / line(0).length) }, (_, n) => line(n)).join("\n");
     const state = refused(planning(FR_LINE));
     const again = { ...state, sections: [state.sections[0]!, { ...state.sections[1]!, revises: long }] };
     expect(sectionOverrun(again, "acceptance_criteria", long)).toBe(0);
@@ -167,13 +166,10 @@ describe("the room of the drafter of a revision", () => {
   it("leaves the scope review its room when the operator's answers fill it before the judges' own", () => {
     const answered = planning(FR_LINE);
     const turns = Array.from({ length: 45 }, (_, n) => ({
-      round: n + 1, question: "q".repeat(200), answer: "a".repeat(200), asked_at: answered.started_at, answered_at: answered.started_at,
+      round: n + 1, question: "q".repeat(600), answer: "a".repeat(600), asked_at: answered.started_at, answered_at: answered.started_at,
     }));
     const state = refused({ ...answered, clarifications: turns });
-    let size = 1;
-    for (let step = 16_384; step >= 1; step /= 2) {
-      if (sectionOverrun(state, "acceptance_criteria", "a".repeat(size + step)) === 0) size += step;
-    }
+    const size = mostThat((count) => sectionOverrun(state, "acceptance_criteria", "a".repeat(count)) === 0);
     const drafted = (length: number): PipelineState => ({
       ...state, sections: [state.sections[0]!, { ...state.sections[1]!, status: "passed", content: "a".repeat(length) }],
     });

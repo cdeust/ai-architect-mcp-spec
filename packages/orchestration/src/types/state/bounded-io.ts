@@ -17,6 +17,12 @@
  *   MAX_MCP_OUTPUT_TOKENS d4O=25000, estimator chars/4 → 100,000 char cap.
  *   Verified char-exact against a rejected 324,429-char response. Mirrors the
  *   Cortex sibling repo's MAX_RESPONSE_CHARS = 100_000.
+ *   Claude Code also saves a text result over 50,000 characters to a file,
+ *   unless its tool declares `_meta["anthropic/maxResultSizeChars"]`; a
+ *   declared limit then holds for text in place of the token limit. Each tool
+ *   held to MAX_RESPONSE_CHARS declares it (mcp-server bounded-result.ts).
+ *   source: https://code.claude.com/docs/en/mcp, "Character limit for text
+ *   results" and "Raise the limit for a specific tool", read 2026-12-22.
  */
 // source: Claude Code 2.1.170 binary cap (see block comment above).
 // Exported so the response boundary (mcp-server get_pipeline_state format:"full")
@@ -25,17 +31,34 @@
 export const MAX_RESPONSE_CHARS = 100_000;
 
 /**
- * The most characters one model action, and one model reply, may take: half
- * the MCP response budget, so either, with the page around it, fits one
- * response. Every model exchange of a run reads these two bounds only: the
- * Plan review's actions and replies (reviewed-plan.ts), the ledger's reply
- * digests (withReceipts, plan-routing.ts), the scope review's action and
- * reply (semantic-review.ts), and the actions of a planning run's section
- * drafts and judges (section-share.ts).
- * source: MAX_RESPONSE_CHARS / 2, the share the scope review first allotted
- * one invocation.
+ * The most characters the page of an action holds beside that action's
+ * compact JSON: its run id, its `__page` marker, and the indentation of an
+ * action of one invocation with every field of its contract.
+ * source: the page of get_pipeline_state format:"action" (mcp-server
+ * page-action-response.ts), counted under the longest run id and the largest
+ * numbers by mcp-server largest-action.test.ts, which fails when the page or
+ * the contract gains a field.
  */
-export const MODEL_ACTION_MAX_CHARS = MAX_RESPONSE_CHARS / 2;
+export const ACTION_PAGE_CHARS = 491;
+
+/**
+ * The most characters one model action may take: what its page leaves it. A
+ * host reads an action whole from that page and from nowhere else
+ * (start_pipeline and submit_action_result shed the prompts that do not fit),
+ * so this is the one bound of an action: of the Plan review (reviewed-plan.ts),
+ * of the scope review (semantic-review.ts), and of a planning run's section
+ * drafts and judges (section-share.ts).
+ */
+export const MODEL_ACTION_MAX_CHARS = MAX_RESPONSE_CHARS - ACTION_PAGE_CHARS;
+
+/**
+ * The most characters one model reply may take: that of the Plan review
+ * (reviewed-plan.ts), that of the scope review (semantic-review.ts), one
+ * whose digest the ledger records (withReceipts, plan-routing.ts), and the
+ * draft of a section (section-share.ts).
+ * source: MAX_RESPONSE_CHARS / 2, so a reply fits a page of the Plan review
+ * with the entry around it (mcp-server plan-review-page.ts).
+ */
 export const MODEL_REPLY_MAX_CHARS = MAX_RESPONSE_CHARS / 2;
 /** Whether a model action's compact JSON fits one action. */
 export const fitsModelAction = (json: string): boolean => json.length <= MODEL_ACTION_MAX_CHARS;

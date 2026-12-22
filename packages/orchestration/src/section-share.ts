@@ -11,6 +11,9 @@
  * - in a planning run, by the drafter of each section, which reads the
  *   sections before it and, when a review refused the Define, its own refused
  *   text and the findings it answers (section-generation/section-draft.ts).
+ * A section is also one reply of its drafter, which has a bound of its own
+ * (MODEL_REPLY_MAX_CHARS): that reply is read as one more reader, of a single
+ * section.
  * Each reader is measured on the action its own builder writes, with every
  * section one character long: what is left of the action is its room R,
  * which section-room.ts divides. A run without a planning request revises
@@ -63,7 +66,7 @@ import { excess, overrunOf, reads, roomOf, type Reader, type Sizes } from "./sec
 import { scopeReviewChars } from "./semantic-review.js";
 import type { PlanningRequest } from "./types/plan-review.js";
 import type { PipelineState, SectionStatus } from "./types/state.js";
-import { largestActionChars, MODEL_ACTION_MAX_CHARS } from "./types/state/bounded-io.js";
+import { largestActionChars, MODEL_ACTION_MAX_CHARS, MODEL_REPLY_MAX_CHARS } from "./types/state/bounded-io.js";
 import type { ReviewRound } from "./types/state/define-revision.js";
 import { REVIEW_REPLY_RETRIES } from "./types/state/verification-plan.js";
 
@@ -142,10 +145,10 @@ function judgeReader(state: PipelineState, { planned, texts, revising }: Draft):
   };
 }
 
-/** What a drafter is told of a section too long: its characters, how many the rest of the PRD does not leave it, and its share. */
+/** What a drafter is told of a section too long: its characters, how many are too many, and its share. */
 const shareMessage = (chars: number, over: number, share: number): string =>
   `[review_share] This section takes ${chars} characters of a model action that reads the PRD ` +
-  `(a line break counts 3, a double quote or a backslash 4, a "<" 7), ${over} more than the rest of the PRD leaves it; ` +
+  `(a line break counts 3, a double quote or a backslash 4, a "<" 7), ${over} more than it may; ` +
   `its share is ${share}. Shorten it: state each item once.`;
 
 /**
@@ -196,11 +199,15 @@ function drafterReader(state: PipelineState, routing: PlanningRequest, draft: Dr
   };
 }
 
+/** The reply that drafts the section at `own`: it holds no other text, and is no longer than one model reply. */
+const replyReader = ({ planned }: Draft, own: number): Reader =>
+  ({ room: MODEL_REPLY_MAX_CHARS, embeds: planned.map((_, at) => at === own), repeats: planned.map(() => 0), repeated: 0, kept: 0 });
+
 function readers(state: PipelineState, draft: Draft): readonly Reader[] {
   const routing = state.planning_request;
-  if (!routing) return [scopeReader(state, draft)];
-  const drafters = draft.planned.map((_, own) => drafterReader(state, routing, draft, own));
-  return [scopeReader(state, draft), judgeReader(state, draft), ...drafters];
+  const always = [scopeReader(state, draft), ...draft.planned.map((_, own) => replyReader(draft, own))];
+  if (!routing) return always;
+  return [...always, judgeReader(state, draft), ...draft.planned.map((_, own) => drafterReader(state, routing, draft, own))];
 }
 
 /** The draft of a run with `text` as that of `section`: undefined when its scope review is not requested, or it does not plan it. */

@@ -24,10 +24,12 @@ interface Host {
   readonly planning?: object;
   /** The first draft of each revised section with claims, from the texts the review accepted and those it refused. */
   readonly careless?: (accepted: string[], refused: string[]) => string;
+  /** What a judge says of each criterion it refuses. */
+  readonly reason?: string;
 }
 
 /** A run with `policies` such policies, whose judges refuse, in the round of its place, each criterion of `refused`. */
-function revised(size: Size, policies: number, refused: ReadonlyArray<(claim: string) => boolean>, { planning = {}, careless }: Host = {}) {
+function revised(size: Size, policies: number, refused: ReadonlyArray<(claim: string) => boolean>, { planning = {}, careless, reason = REASON }: Host = {}) {
   const names = Array.from({ length: policies }, (_, n) => `policy-${n}`);
   const drafts = new Map<string, string>();
   const prompts: string[] = [];
@@ -42,7 +44,7 @@ function revised(size: Size, policies: number, refused: ReadonlyArray<(claim: st
       return text;
     },
     judge: ({ prompt }, round) => JSON.stringify(claimIdsInJudgePrompt(prompt)
-      .map((claim) => refused[round]?.(claim) ? { ...pass(claim), verdict: "FAIL", rationale: REASON } : pass(claim))),
+      .map((claim) => refused[round]?.(claim) ? { ...pass(claim), verdict: "FAIL", rationale: reason } : pass(claim))),
   });
   return { ...run, prompts };
 }
@@ -135,7 +137,8 @@ describe("a revision whose first draft keeps nothing the review accepted", () =>
 });
 
 describe("a review whose findings do not fit the draft that answers them", () => {
-  const TOO_LARGE = /^define_revision: the findings of this review, their answers and the text to revise take \d+ characters more than the 50000 of one model action, so no revision was drafted$/;
+  const TOO_LARGE = new RegExp("^define_revision: the findings of this review, their answers and the text to revise take " +
+    `\\d+ characters more than the ${MODEL_ACTION_MAX_CHARS} of one model action, so no revision was drafted$`);
   const everyCriterion = (claim: string) => claim.startsWith("AC-");
   const reasonsOf = (state: PipelineState) => state.pending_completion?.outcome?.reasons ?? [];
 
@@ -153,6 +156,8 @@ describe("a review whose findings do not fit the draft that answers them", () =>
   it("asks an operator nothing about them, though turns are left for each, whatever the number of revisions before", () => {
     const { action, actions } = revised("tiny", 1, [criteria(2, 1), criteria(3, 1), criteria(4, 40)], {
       planning: { planning_stage: undefined, accepted_intent_v1: undefined, define_grounding_v1: undefined },
+      // The longest a reason can be in an action: a "<" counts 7 there.
+      reason: "<".repeat(400),
     });
     expect(action.kind === "done" ? action.outcome!.reasons.at(-1) : JSON.stringify(action)).toMatch(TOO_LARGE);
     const asked = new Set(actions.flatMap((each) => each.kind === "ask_user" && each.question_id.startsWith("define_finding_") ? [each.question_id] : []));

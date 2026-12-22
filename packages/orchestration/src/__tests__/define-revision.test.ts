@@ -29,6 +29,7 @@ import { withReceipts } from "../plan-routing.js";
 import { revisionOverrun } from "../section-share.js";
 import { reviewSemanticCoverage } from "../semantic-review.js";
 import { MAX_CLARIFICATION_TURNS, MAX_RESPONSE_CHARS, MODEL_ACTION_MAX_CHARS } from "../types/state/bounded-io.js";
+import { mostThat } from "./planning-share-fixture.js";
 import type { ReviewFinding, SourceSpan } from "../types/state/define-revision.js";
 import { selfCheckState } from "./verify-budget-fixture.js";
 
@@ -415,16 +416,15 @@ describe("the operator's answer to a finding", () => {
     const at = asked();
     // The answer is in every draft of the revision: a request that leaves it less than its 1,000 characters does not hold it.
     const padded = (size: number): PipelineState => ({ ...at.state, feature_description: at.state.feature_description + "a".repeat(size) });
-    let size = MODEL_ACTION_MAX_CHARS;
-    for (let over = size; over > 0; over = revisionOverrun(repairFromReview(padded(size)))) size -= Math.ceil(over / 8);
-    const full = { state: padded(size), action: at.action };
+    const most = mostThat((size) => revisionOverrun(repairFromReview(padded(size))) === 0);
+    const full = { state: padded(most), action: at.action };
 
     const repaired = submit(full, answer(at.action, { selected: [REPAIR_FROM_REVIEW] }));
     expect(JSON.stringify(batch(repaired.action)).length).toBeLessThanOrEqual(MODEL_ACTION_MAX_CHARS);
     const ended = submit(full, answer(at.action, { freeform: "a".repeat(1_000) }));
     expect(ended.action).toMatchObject({ kind: "done", outcome: { status: "needs_attention" } });
     expect(ended.action.kind === "done" ? ended.action.outcome!.reasons.at(-1) : "").toMatch(
-      /^define_revision: the findings of this review, their answers and the text to revise take \d+ characters more than the 50000 of one model action, so no revision was drafted$/);
+      new RegExp(`^define_revision: the findings of this review, their answers and the text to revise take \\d+ characters more than the ${MODEL_ACTION_MAX_CHARS} of one model action, so no revision was drafted$`));
     // The Define the review refused is kept as it is, and the run asks nothing more about it.
     expect(ended.state.define_revision!.stopped).toBe(true);
     expect(ended.state.sections).toEqual(full.state.sections);
