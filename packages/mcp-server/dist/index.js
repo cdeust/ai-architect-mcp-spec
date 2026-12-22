@@ -144,7 +144,7 @@ const toolListStrategies = server.tool("list_available_strategies", "List thinki
     };
 });
 // ─── Tools 6 and 7: validate_prd_section, validate_prd_document ──────────────
-const validationHandles = registerValidationTools(server);
+const { validate_prd_section: toolValidateSection, validate_prd_document: toolValidateDocument } = registerValidationTools(server);
 // ─── Tool 8: get_quality_history ─────────────────────────────────────────────
 const toolQualityHistory = server.tool("get_quality_history", "Get historical PRD quality scores from the evidence repository", {
     limit: z
@@ -231,7 +231,8 @@ const ALL_TOOL_HANDLES = {
     check_health: toolCheckHealth,
     get_prd_context_info: toolGetPrdContextInfo,
     list_available_strategies: toolListStrategies,
-    ...validationHandles,
+    validate_prd_section: toolValidateSection,
+    validate_prd_document: toolValidateDocument,
     get_quality_history: toolQualityHistory,
     get_strategy_effectiveness: toolStrategyEffectiveness,
     ...feedbackHandles,

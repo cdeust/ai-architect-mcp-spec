@@ -35,7 +35,7 @@ export interface ToolResponse {
 export interface StdioServer {
   listTools(): Promise<string[]>;
   call(name: string, args: Record<string, unknown>): Promise<ToolResponse>;
-  requestResult(method: "tools/list" | "tools/call", params: object): Promise<unknown>;
+  requestResult(method: "tools/list" | "tools/call" | "prompts/list" | "prompts/get", params: object): Promise<unknown>;
   /** Stops the server and removes its scratch directory. */
   close(): Promise<void>;
 }

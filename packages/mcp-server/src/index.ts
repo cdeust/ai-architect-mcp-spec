@@ -226,7 +226,7 @@ const toolListStrategies = server.tool(
 
 // ─── Tools 6 and 7: validate_prd_section, validate_prd_document ──────────────
 
-const validationHandles = registerValidationTools(server);
+const { validate_prd_section: toolValidateSection, validate_prd_document: toolValidateDocument } = registerValidationTools(server);
 
 // ─── Tool 8: get_quality_history ─────────────────────────────────────────────
 
@@ -339,7 +339,8 @@ const ALL_TOOL_HANDLES: Record<string, RegisteredTool> = {
   check_health: toolCheckHealth,
   get_prd_context_info: toolGetPrdContextInfo,
   list_available_strategies: toolListStrategies,
-  ...validationHandles,
+  validate_prd_section: toolValidateSection,
+  validate_prd_document: toolValidateDocument,
   get_quality_history: toolQualityHistory,
   get_strategy_effectiveness: toolStrategyEffectiveness,
   ...feedbackHandles,
