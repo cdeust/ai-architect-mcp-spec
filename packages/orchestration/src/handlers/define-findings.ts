@@ -23,12 +23,13 @@ import { extractClaimsFromDocument, extractClaimSpansFromDocument, type ClaimSpa
 import { projectJudgedDefine } from "../define-handoff.js";
 import type { ScopeFinding } from "../scope-review-findings.js";
 import { scopeReviewFindings } from "../semantic-review.js";
-import { revisionFileName } from "../define-revision.js";
+import { revisionFileName, revisionNumber } from "../define-revision.js";
 import { documentSections } from "../section-plan.js";
+import { revisionOverrun } from "../section-share.js";
 import { reusableDefinePrefix } from "../define-reuse.js";
 import type { AskUserAction, UserAnswer } from "../types/actions.js";
 import type { ClarificationTurn, PipelineState } from "../types/state.js";
-import { CLARIFICATION_TURN_CHARS, MAX_CLARIFICATION_TURNS } from "../types/state/bounded-io.js";
+import { CLARIFICATION_TURN_CHARS, MAX_CLARIFICATION_TURNS, MODEL_ACTION_MAX_CHARS } from "../types/state/bounded-io.js";
 import type { ReviewFinding, ReviewRound, SourceSpan } from "../types/state/define-revision.js";
 import { matchOfferedOption } from "./match-offered-option.js";
 import { evaluatePolicy, resolveVerificationPolicy } from "./verification-policy.js";
@@ -53,6 +54,17 @@ export const HOSTED_REVISIONS = 2;
  * (the measured budget of an MCP response, types/state/bounded-io.ts).
  */
 export const TURNS_SPENT = `define_revision: the ${MAX_CLARIFICATION_TURNS} operator turns of this run are spent`;
+
+/**
+ * Why a revision is not opened: its draft actions, with the findings and the
+ * operator's answers they carry, do not all fit one model action
+ * (section-share.ts revisionOverrun). Undefined when they do.
+ */
+export function revisionRefusal(opened: PipelineState): string | undefined {
+  const over = revisionOverrun(opened);
+  return over === 0 ? undefined : `define_revision: the findings of this review, their answers and the text to revise take ${over} characters more ` +
+    `than the ${MODEL_ACTION_MAX_CHARS} of one model action, so no revision was drafted`;
+}
 
 /** The two options of a finding's question. Neither passes a Define. */
 export const FINDING_OPTIONS = [
@@ -164,6 +176,11 @@ function acceptedSpans(state: PipelineState, findings: readonly ReviewFinding[],
     .map(({ section_type, span }) => ({ section: section_type, span })));
 }
 
+/** Whether a refused review opens a revision: always for an operator to decide, HOSTED_REVISIONS times for a hosted Define. */
+export function mayRevise(state: PipelineState): boolean {
+  return !state.planning_request?.planning_stage || revisionNumber(state) < HOSTED_REVISIONS;
+}
+
 /**
  * Record the review that refuses a planning run's Define, when the review
  * is all that refuses it: the Define was judged in full
@@ -175,8 +192,11 @@ function acceptedSpans(state: PipelineState, findings: readonly ReviewFinding[],
  *
  * postcondition: the state with one more round, its findings unsettled; or
  *                the state unchanged, with `refusal` when findings exist
- *                and the run has no operator turn left for them. A hosted
- *                Define takes no operator turn, so none can be missing.
+ *                and the run has no operator turn left for them, or when
+ *                the revision they open does not fit (revisionRefusal), so
+ *                that no draft is paid for and no operator is asked for
+ *                nothing. A hosted Define takes no operator turn, so none
+ *                can be missing.
  */
 export function withReviewRound(state: PipelineState): { state: PipelineState; refusal?: string } {
   if (state.define_revision?.stopped || !state.planning_request || "error" in projectJudgedDefine(state)) return { state };
@@ -190,7 +210,9 @@ export function withReviewRound(state: PipelineState): { state: PipelineState; r
   const round: ReviewRound = {
     reviewed_sha256: state.semantic_review!.digest, findings, frozen: acceptedSpans(state, findings, allSpans),
   };
-  return { state: { ...state, define_revision: { rounds: [...(state.define_revision?.rounds ?? []), round] } } };
+  const reviewed = { ...state, define_revision: { rounds: [...(state.define_revision?.rounds ?? []), round] } };
+  const refusal = mayRevise(state) ? revisionRefusal(repairFromReview(reviewed)) : undefined;
+  return refusal === undefined ? { state: reviewed } : { state, refusal };
 }
 
 export interface OpenFinding {

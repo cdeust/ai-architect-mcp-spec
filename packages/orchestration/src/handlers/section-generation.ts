@@ -165,7 +165,7 @@ function advanceToJira(init: PipelineState) {
  */
 /** Why a section is not drafted when what a model action holds beside the PRD fills it (section-share.ts). */
 export const NO_REVIEW_SHARE = "review_share: the request, its answers, its policy, the observations of the code and the sections drafted so far fill the " +
-  MODEL_ACTION_MAX_CHARS + " characters of an independent reviewer's invocation, so the next section does not fit in it; shorten the request";
+  MODEL_ACTION_MAX_CHARS + " characters of a model action that reads the PRD, so the next section does not fit in it; shorten the request";
 
 function startRetrieving(init: PipelineState, active: SectionStatus) {
   // A section with no share of the review cannot pass: the run stops before its draft is paid for.

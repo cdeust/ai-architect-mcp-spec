@@ -26,6 +26,7 @@ import {
   type ActionResult, type NextAction, type PipelineState,
 } from "../index.js";
 import { judgeReply, latestReceipt, observedReceipts, replyDigest, soleReceipt, routePlanAction, routeRefusedReason, withReceipts, type RouteRefusal } from "../plan-routing.js";
+import { NO_REVIEW_SHARE } from "../handlers/section-generation.js";
 import { PLANNING_CODEBASE_REFUSED, PLANNING_TOOL_REFUSED } from "../runner.js";
 import { DEFINE_FINDING_PREFIX } from "../handlers/define-findings.js";
 import { clearScopeReview, semanticReviewDigest, semanticReviewFindings } from "../semantic-review.js";
@@ -659,17 +660,27 @@ describe("a whole planning run", () => {
     expect(state.planning).toBeUndefined();
   });
 
-  it("refuses an actual routed action that cannot carry its policy whole", () => {
-    // Small enough to leave each section a share of its reviews (sectionShare stops a run whose policy fills one before
-    // any draft), too large for a draft that carries it beside its prompt and the sections before it. The reviews
-    // themselves fit: their room is reserved.
-    const full = { ...policy_skills, skills: ["a", "b", "c"].map(name => ({ name, text: "x".repeat(14_900) })) };
+  // Accepted at the start (policyFits), and too large for a draft that carries it beside its prompt.
+  const full = { ...policy_skills, skills: ["a", "b", "c"].map(name => ({ name, text: "x".repeat(14_900) })) };
+
+  it("stops before any draft when the policy leaves the PRD no room in the actions that carry both", () => {
     expect(policyFits(full)).toBe(true);
-    const request = { ...declared, policy_skills: full };
-    const { last, state } = run(request, honest);
+    const { last, state, actions } = run({ ...declared, policy_skills: full }, honest);
     expect(state.error_kinds.at(-1)).toBe("structural");
-    expect(last).toMatchObject({ kind: "failed", reason: "plan_policy_action_too_large" });
-    expect((last as { step: string }).step).toBe("section_generation");
+    expect(last).toEqual({ kind: "failed", reason: NO_REVIEW_SHARE, step: "section_generation" });
+    expect(actions.filter((action) => action.kind === "spawn_subagents" && action.batch_id.startsWith("section_generate_"))).toEqual([]);
+  });
+
+  it("refuses an actual routed action that cannot carry its policy whole", () => {
+    // A run saved while it drafted a section under this policy: the draft it is asked again for does not fit.
+    const drafting: PipelineState[] = [];
+    run(declared, honest, true, undefined, {}, undefined, undefined, (state, action) => {
+      if (action.kind === "spawn_subagents" && action.batch_id === "section_generate_testing") drafting.push(state);
+    });
+    const [state] = drafting;
+    const refused = step({ state: { ...state!, planning_request: { ...state!.planning_request!, policy_skills: full } } });
+    expect(refused.state.error_kinds.at(-1)).toBe("structural");
+    expect(refused.action).toEqual({ kind: "failed", reason: "plan_policy_action_too_large", step: "section_generation" });
   });
 
   const allowed = new Set(["spawn_subagents", "ask_user", "write_file", "done", "failed"]);

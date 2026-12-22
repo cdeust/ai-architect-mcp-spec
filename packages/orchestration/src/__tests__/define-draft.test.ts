@@ -128,8 +128,11 @@ describe("a planning run drafts its criteria again when they project an invalid 
     const section = retried.state.sections.find(({ section_type }) => section_type === "acceptance_criteria")!;
     expect(section.status).toBe("generating");
     expect(section.attempt).toBe(2);
-    expect(section.last_violations).toContain("[define_projection] acceptance: Define identifiers must be unique: AC-1, AC-2. " +
-      "Each identifier opens one definition: a line or a table row that starts with an identifier defines it again.");
+    // All of them in one violation, which says once what an identifier opens.
+    const found = defineDraftViolations(state, "acceptance_criteria", CRITERIA + COVERAGE);
+    expect(found.length).toBeGreaterThan(1);
+    expect(section.last_violations).toEqual([`[define_projection] ${found.join(" ")} ` +
+      "Each identifier opens one definition: a line or a table row that starts with an identifier defines it again."]);
     expect(retried.action).toMatchObject({ kind: "emit_message" });
     const passed = validateAndAdvance(retried.state, section, CRITERIA, draftAction);
     expect(passed.state.sections.find(({ section_type }) => section_type === "acceptance_criteria")!.status).toBe("passed");

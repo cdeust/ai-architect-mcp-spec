@@ -29,8 +29,9 @@ export const MAX_RESPONSE_CHARS = 100_000;
  * the MCP response budget, so either, with the page around it, fits one
  * response. Every model exchange of a run reads these two bounds only: the
  * Plan review's actions and replies (reviewed-plan.ts), the ledger's reply
- * digests (withReceipts, plan-routing.ts) and the scope review's action and
- * reply (semantic-review.ts).
+ * digests (withReceipts, plan-routing.ts), the scope review's action and
+ * reply (semantic-review.ts), and the actions of a planning run's section
+ * drafts and judges (section-share.ts).
  * source: MAX_RESPONSE_CHARS / 2, the share the scope review first allotted
  * one invocation.
  */

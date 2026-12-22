@@ -16,7 +16,7 @@ import { projectDefineDocument } from "@prd-gen/validation";
 import { clarificationSourceId } from "./define-decisions.js";
 import { semanticReviewDigest } from "./semantic-review.js";
 import type { PipelineState, SectionStatus } from "./types/state.js";
-import type { SourceSpan } from "./types/state/define-revision.js";
+import type { ReviewFinding, ReviewRound, SourceSpan } from "./types/state/define-revision.js";
 
 type Revised = Pick<PipelineState, "define_revision">;
 
@@ -66,10 +66,24 @@ function sectionSpans(spans: readonly SourceSpan[], sectionType: SectionStatus["
   return [...new Set(spans.filter(({ section }) => section === sectionType).map(({ span }) => span))];
 }
 
+/** The verbatim spans of a section any review of the run refused. */
+export const refusedSpans = (rounds: readonly ReviewRound[], sectionType: SectionStatus["section_type"]): string[] =>
+  sectionSpans(rounds.flatMap(({ findings }) => findings.flatMap(({ spans }) => spans)), sectionType);
+
+/**
+ * Whether the draft of `sectionType` answers a finding: it holds a text the
+ * finding refuses. One that refuses no span (what the Define leaves
+ * undefined, two texts that conflict) names no section that must answer it,
+ * so each does. A section that only cites a refused item reads its new text
+ * among the sections before it.
+ */
+const answersFinding = ({ spans }: ReviewFinding, sectionType: SectionStatus["section_type"]): boolean =>
+  spans.length === 0 || spans.some(({ section }) => section === sectionType);
+
 /**
  * What the draft of a section under revision is shown, as data for its
  * prompt (buildSectionPrompt, `revision`): the text the review refused, the
- * review's findings with the source id of the operator's answer to each (or
+ * findings it answers (answersFinding) with the source id of the operator's answer to each (or
  * null when the operator left the repair to the drafter), the verbatim spans
  * of this section the review accepted, and the verbatim spans refused in any
  * earlier round. Undefined for a section that is not under revision.
@@ -80,14 +94,14 @@ export function draftRevision(state: PipelineState, section: SectionStatus) {
   if (section.revises === undefined || round === undefined) return undefined;
   return {
     previous: section.revises,
-    findings: round.findings.map(({ subject, text, verdicts, claims, resolution }) => ({
+    findings: round.findings.filter((finding) => answersFinding(finding, section.section_type)).map(({ subject, text, verdicts, claims, resolution }) => ({
       subject, text, verdicts, claims,
       answer: resolution?.by === "operator"
         ? clarificationSourceId(state.clarifications[resolution.clarification]!.round, resolution.clarification)
         : null,
     })),
     frozen: sectionSpans(round.frozen, section.section_type),
-    refused: sectionSpans(rounds!.flatMap(({ findings }) => findings.flatMap(({ spans }) => spans)), section.section_type),
+    refused: refusedSpans(rounds!, section.section_type),
   };
 }
 
@@ -100,23 +114,19 @@ export function draftRevision(state: PipelineState, section: SectionStatus) {
  *     requirement reference (e.g. `(FR-001)` or `(NFR-001)`);
  *
  * One violation per broken rule, fed to the retry like a validation
- * violation; none for a section that is not under revision.
+ * violation; none for a section that is not under revision. The spans that
+ * break a rule are quoted together, so what a retry is told of them is never
+ * longer than the text they are cut from (section-share.ts reserves it).
  */
 export function revisionSectionViolations(state: PipelineState, section: SectionStatus, draft: string): string[] {
   const rounds = state.define_revision?.rounds;
   const round = rounds?.at(-1);
   if (section.revises === undefined || round === undefined) return [];
   const violations: string[] = [];
-  for (const span of sectionSpans(round.frozen, section.section_type)) {
-    if (!containsSpan(draft, span)) {
-      violations.push(`[define_revision] accepted text must stay verbatim: ${span}`);
-    }
-  }
-  for (const span of sectionSpans(rounds!.flatMap(({ findings }) => findings.flatMap(({ spans }) => spans)), section.section_type)) {
-    if (containsSpan(draft, span)) {
-      violations.push(`[define_revision] refused text must change or go: ${span}`);
-    }
-  }
+  const lost = sectionSpans(round.frozen, section.section_type).filter((span) => !containsSpan(draft, span));
+  if (lost.length > 0) violations.push(`[define_revision] accepted text must stay verbatim: ${lost.join("\n")}`);
+  const back = refusedSpans(rounds!, section.section_type).filter((span) => containsSpan(draft, span));
+  if (back.length > 0) violations.push(`[define_revision] refused text must change or go: ${back.join("\n")}`);
   if (section.section_type === "acceptance_criteria") {
     for (const { id, requirement_ids } of projectDefineDocument([{ type: "acceptance_criteria", content: draft }]).acceptance) {
       if (requirement_ids.length === 0) {

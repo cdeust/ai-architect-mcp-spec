@@ -248,16 +248,20 @@ export function validateAndAdvance(
     .map(message => `[sourced_publication_policy] ${message}`));
   // A section drafted again after a refused review keeps what the review accepted and changes what it refused.
   violations.push(...revisionViolations(state, active, draft));
-  // The whole PRD fits the invocation of each independent reviewer when each section fits here (#485, section-share.ts).
+  // Every model action that embeds the PRD fits when each section fits here (#485, section-share.ts).
   const over = sectionOverrun(state, active.section_type, draft);
   if (over > 0) {
-    violations.push(`[review_share] This section takes ${reviewChars(draft)} characters of an independent reviewer's invocation ` +
+    violations.push(`[review_share] This section takes ${reviewChars(draft)} characters of a model action that reads the PRD ` +
       `(a line break counts 3, a double quote or a backslash 4, a "<" 7), ${over} more than the rest of the PRD leaves it; ` +
       `its share is ${sectionShare(state, active.section_type)}. Shorten it: state each item once.`);
   }
   // The Define a planning run delivers is refused here, where its section is drafted, not after every paid step (#485).
-  violations.push(...defineDraftViolations(state, active.section_type, draft)
-    .map((message) => `[define_projection] ${message} Each identifier opens one definition: a line or a table row that starts with an identifier defines it again.`));
+  // One violation holds them all: a draft without its criteria breaks the contract once per requirement, and a retry reads them all.
+  const projection = defineDraftViolations(state, active.section_type, draft);
+  if (projection.length > 0) {
+    violations.push(`[define_projection] ${projection.join(" ")} ` +
+      "Each identifier opens one definition: a line or a table row that starts with an identifier defines it again.");
+  }
   // What the operator approves is what the model that builds the change reads: a Define text holds no character
   // either could miss (@prd-gen/core readable-text.ts, architect-os §282), refused here, by its code point and path.
   violations.push(...defineUnseenCharacters(state, active.section_type, draft)
