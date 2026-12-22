@@ -204,10 +204,6 @@ function drafterReader(state: PipelineState, routing: PlanningRequest, draft: Dr
 const replyReader = ({ planned }: Draft, own: number): Reader =>
   ({ room: MODEL_REPLY_MAX_CHARS, embeds: planned.map((_, at) => at === own), repeats: planned.map(() => 0), repeated: 0, kept: 0 });
 
-/** The readers that hold every section: the scope review and, in a planning run, the judges. */
-const wholeReaders = (state: PipelineState, draft: Draft): readonly Reader[] =>
-  [scopeReader(state, draft), ...(state.planning_request ? [judgeReader(state, draft)] : [])];
-
 /** The drafters that would revise the sections from the place `first` on: none without a planning request. */
 function drafterReaders(state: PipelineState, draft: Draft, first: number): readonly Reader[] {
   const routing = state.planning_request;
@@ -232,7 +228,8 @@ function draftWith(state: PipelineState, section: SectionType, text: string): { 
  * its own, and its own unless the revision under way is in its measure.
  */
 const readersOf = (state: PipelineState, { draft, at }: { draft: Draft; at: number }): readonly Reader[] =>
-  [...wholeReaders(state, draft), replyReader(draft, at), ...drafterReaders(state, draft, draft.revising ? at + 1 : at)];
+  [scopeReader(state, draft), replyReader(draft, at), ...(state.planning_request ? [judgeReader(state, draft)] : []),
+    ...drafterReaders(state, draft, draft.revising ? at + 1 : at)];
 
 /**
  * The characters the draft of `section` may take, in reviewChars: the tightest
@@ -279,11 +276,12 @@ export function shareViolation(state: PipelineState, section: SectionType, draft
  * By how many characters the actions of the revision `state` has just opened
  * exceed one model action, with each section as long as the text it revises:
  * its findings, the answers to them and the refused text do not fit. 0 when
- * every section can be drafted again, and reviewed. That one reply holds each
- * text needs no measure: it was one.
+ * every section can be drafted again, and its scope reviewed. The judges and
+ * the replies are not measured again: each text was held to both as a draft
+ * (sectionOverrun), and neither reads the findings or the answers.
  */
 export function revisionOverrun(state: PipelineState): number {
   const planned = prdSections(state.sections);
   const draft: Draft = { planned, texts: planned.map(({ content }) => content), revising: true };
-  return Math.max(...[...wholeReaders(state, draft), ...drafterReaders(state, draft, 0)].map((reader) => excess(reader, sizesOf(draft))));
+  return Math.max(...[scopeReader(state, draft), ...drafterReaders(state, draft, 0)].map((reader) => excess(reader, sizesOf(draft))));
 }
