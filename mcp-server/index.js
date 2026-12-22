@@ -55178,6 +55178,48 @@ var ReliabilityObservationRecordSchema = external_exports.object({
   external_grounding: ClaimSchema.shape.external_grounding
 });
 
+// packages/meta-prompting/dist/codebase-grounding-block.js
+var GROUNDING_MAX_SYMBOLS = 15;
+var GROUNDING_MAX_COMMUNITY_NAMES = 10;
+var GROUNDING_MAX_PROCESS_NAMES = 10;
+function renderGroundingBlock(grounding) {
+  if (!grounding)
+    return "";
+  const symbols = grounding.matched_symbols ?? [];
+  const communities = grounding.impacted_communities ?? [];
+  const processes = grounding.impacted_processes ?? [];
+  const stats = grounding.graph_stats;
+  const summary = grounding.finding_summary?.trim() ?? "";
+  const hasStats = !!stats && [stats.nodes, stats.edges, stats.communities, stats.processes].some((n) => typeof n === "number");
+  const hasContent = symbols.length > 0 || communities.length > 0 || processes.length > 0 || summary.length > 0 || hasStats;
+  if (!hasContent)
+    return "";
+  const lines = [];
+  if (summary)
+    lines.push(summary);
+  if (hasStats && stats) {
+    lines.push(`Graph: ${stats.nodes ?? "?"} nodes, ${stats.edges ?? "?"} edges, ${stats.communities ?? "?"} communities, ${stats.processes ?? "?"} processes.`);
+  }
+  if (symbols.length > 0) {
+    lines.push(`Matched symbols (showing ${Math.min(symbols.length, GROUNDING_MAX_SYMBOLS)} of ${symbols.length}):`);
+    for (const s of symbols.slice(0, GROUNDING_MAX_SYMBOLS)) {
+      const label = s.name ?? s.qualified_name ?? "(unnamed)";
+      const file2 = s.file_path ? ` \u2014 ${s.file_path}` : "";
+      const community = s.community_id !== void 0 ? ` (community ${s.community_id})` : "";
+      lines.push(`  - ${label}${file2}${community}`);
+    }
+  }
+  if (communities.length > 0) {
+    const shown = communities.slice(0, GROUNDING_MAX_COMMUNITY_NAMES);
+    lines.push(`Impacted communities (${communities.length}): ${shown.join(", ")}`);
+  }
+  if (processes.length > 0) {
+    const shown = processes.slice(0, GROUNDING_MAX_PROCESS_NAMES);
+    lines.push(`Impacted processes (${processes.length}): ${shown.join(", ")}`);
+  }
+  return dataBlock("codebase_grounding", lines.join("\n"));
+}
+
 // packages/meta-prompting/dist/section-prompts.js
 var COMMON_RULES = [
   "1. Output ONLY the section body. No surrounding prose, no JSON, no fences.",
@@ -55250,46 +55292,6 @@ function renderStrategiesBlock(assignment) {
   lines.push(`Assignment confidence: ${(assignment.assignmentConfidence * 100).toFixed(1)}%`);
   lines.push(`</strategies>`);
   return lines.join("\n");
-}
-var GROUNDING_MAX_SYMBOLS = 15;
-var GROUNDING_MAX_COMMUNITY_NAMES = 10;
-var GROUNDING_MAX_PROCESS_NAMES = 10;
-function renderGroundingBlock(grounding) {
-  if (!grounding)
-    return "";
-  const symbols = grounding.matched_symbols ?? [];
-  const communities = grounding.impacted_communities ?? [];
-  const processes = grounding.impacted_processes ?? [];
-  const stats = grounding.graph_stats;
-  const summary = grounding.finding_summary?.trim() ?? "";
-  const hasStats = !!stats && [stats.nodes, stats.edges, stats.communities, stats.processes].some((n) => typeof n === "number");
-  const hasContent = symbols.length > 0 || communities.length > 0 || processes.length > 0 || summary.length > 0 || hasStats;
-  if (!hasContent)
-    return "";
-  const lines = [];
-  if (summary)
-    lines.push(summary);
-  if (hasStats && stats) {
-    lines.push(`Graph: ${stats.nodes ?? "?"} nodes, ${stats.edges ?? "?"} edges, ${stats.communities ?? "?"} communities, ${stats.processes ?? "?"} processes.`);
-  }
-  if (symbols.length > 0) {
-    lines.push(`Matched symbols (showing ${Math.min(symbols.length, GROUNDING_MAX_SYMBOLS)} of ${symbols.length}):`);
-    for (const s of symbols.slice(0, GROUNDING_MAX_SYMBOLS)) {
-      const label = s.name ?? s.qualified_name ?? "(unnamed)";
-      const file2 = s.file_path ? ` \u2014 ${s.file_path}` : "";
-      const community = s.community_id !== void 0 ? ` (community ${s.community_id})` : "";
-      lines.push(`  - ${label}${file2}${community}`);
-    }
-  }
-  if (communities.length > 0) {
-    const shown = communities.slice(0, GROUNDING_MAX_COMMUNITY_NAMES);
-    lines.push(`Impacted communities (${communities.length}): ${shown.join(", ")}`);
-  }
-  if (processes.length > 0) {
-    const shown = processes.slice(0, GROUNDING_MAX_PROCESS_NAMES);
-    lines.push(`Impacted processes (${processes.length}): ${shown.join(", ")}`);
-  }
-  return dataBlock("codebase_grounding", lines.join("\n"));
 }
 function renderAffectedSymbolsInstruction(sectionType) {
   if (sectionType !== "technical_specification")

@@ -1,9 +1,12 @@
 export {
   buildSectionPrompt,
   type SectionPromptInput,
+} from "./section-prompts.js";
+
+export {
   type CodebaseGrounding,
   type GroundedSymbol,
-} from "./section-prompts.js";
+} from "./codebase-grounding-block.js";
 
 export {
   buildClarificationPrompt,
