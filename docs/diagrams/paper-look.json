@@ -39,7 +39,8 @@
     "gap": "#845b00",
     "gapWash": "#eae4d5",
     "na": "#84786f",
-    "naWash": "#eae7e2"
+    "naWash": "#eae7e2",
+    "white": "#ffffff"
   },
   "status": {
     "ready": {
@@ -169,6 +170,72 @@
     "width": 12,
     "height": 14,
     "rx": 3
+  },
+  "portrait": {
+    "about": "The scale and the opening of a view read on a phone: 720 units wide, so that its smallest text shows at 10 px or more on a screen of 390.",
+    "source": {
+      "repository": "cdeust/architect-os",
+      "commit": "b39977ca96b341fcef0ff8ba28d5501417f6f06f",
+      "paths": ["features/support/paper-kit.ts", "features/support/card-kit.ts"],
+      "journal": ["docs/design/journal/409.md", "docs/design/journal/410.md"]
+    },
+    "width": 720,
+    "phone": 390,
+    "floor": 10,
+    "type": {
+      "diagram-title": {
+        "family": "serif",
+        "size": 50,
+        "bold": true
+      },
+      "section-title": {
+        "family": "serif",
+        "size": 32,
+        "bold": true
+      },
+      "brick-name": {
+        "family": "serif",
+        "size": 24,
+        "bold": true
+      },
+      "brick-text": {
+        "family": "sans",
+        "size": 20,
+        "bold": false
+      },
+      "badge": {
+        "family": "mono",
+        "size": 19,
+        "bold": true
+      },
+      "legend": {
+        "family": "sans",
+        "size": 20,
+        "bold": true
+      },
+      "label": {
+        "family": "mono",
+        "size": 19,
+        "bold": false
+      }
+    },
+    "lockup": {
+      "left": 32,
+      "kicker_y": 52,
+      "title_y": 112,
+      "title_line": 56,
+      "rule_gap": 26,
+      "rule_end": 170,
+      "rule_width": 3,
+      "dot_x": 178,
+      "dot_r": 4.5
+    },
+    "square": {
+      "width": 20,
+      "height": 22,
+      "rx": 5,
+      "outline": 2
+    }
   },
   "motion_style": "@media (prefers-reduced-motion:reduce){.motion{display:none}}",
   "closed": {
