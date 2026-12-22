@@ -34,7 +34,8 @@ const READ = {
   path: ["d", ...PAINT],
 };
 const PLACE = { rect: ["x", "y", "width", "height"], circle: ["cx", "cy", "r"], path: [] };
-const TAG = /<(\/?)([\w:-]+)((?:\s+[\w:-]+="[^"]*")*)\s*(\/?)>([^<]*)/g;
+// A comment, or a tag and the text after it, each read where the one before it ends.
+const TOKEN = /<!--[\s\S]*?-->\s*|<(\/?)([\w:-]+)((?:\s+[\w:-]+="[^"]*")*)\s*\/?>([^<]*)/gy;
 const NUMBER = /^-?\d+(\.\d+)?$/;
 const SHARE = { start: 0, middle: 0.5, end: 1 };
 const NAMED = { "&lt;": "<", "&gt;": ">", "&quot;": '"', "&#39;": "'", "&amp;": "&" };
@@ -108,11 +109,10 @@ function readShape(tag, read, at) {
 function readFigure(svg) {
   const found = { texts: [], shapes: [], defects: [] };
   let end = 0;
-  for (const match of svg.matchAll(TAG)) {
-    if (match.index !== end) break;
-    const [whole, closes, tag, written, , content] = match;
+  for (const match of svg.matchAll(TOKEN)) {
+    const [whole, closes, tag, written, content] = match;
     end += whole.length;
-    if (closes) continue;
+    if (tag === undefined || closes) continue;
     const read = Object.fromEntries([...written.matchAll(/([\w:-]+)="([^"]*)"/g)].map(([, key, value]) => [key, value]));
     const unread = Object.keys(read).find((key) => !READ[tag]?.includes(key));
     if (!(tag in READ)) found.defects.push(`the figure holds "${tag}", which this check does not read`);
@@ -148,6 +148,6 @@ export function figureDefects(svg) {
   const view = /^<svg [^>]*viewBox="0 0 (\d+) (\d+)"/.exec(svg);
   if (view === null) return ["the figure has no viewBox from 0 0"];
   const image = { width: Number(view[1]), height: Number(view[2]) };
-  const { texts, shapes, defects } = readFigure(svg.replace(/<!--[\s\S]*?-->/g, ""));
+  const { texts, shapes, defects } = readFigure(svg);
   return [...defects, ...texts.flatMap((text, i) => textDefects(text, texts.slice(i + 1), shapes, image))];
 }

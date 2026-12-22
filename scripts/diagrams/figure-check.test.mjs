@@ -109,4 +109,11 @@ describe("one fault at a time", () => {
     expect(figureDefects(figure(`<!-- <image/> -->${text(100, 100, "a &lt;b&gt; &amp; &quot;c&quot; &#39;d&#39;")}\n${text(100, 102, "yyyyy")}`)))
       .toEqual([`"a <b> & "c" 'd'" touches "yyyyy"`]);
   });
+
+  it("reads a comment where it stands: what is around one is never joined", () => {
+    const joined = "<!<!-- -->-- <image/> -->";
+    expect(figureDefects(figure(joined))).toEqual([`this check does not read "${figure(joined).slice(figure(joined).indexOf(joined)).slice(0, 40)}"`]);
+    expect(figureDefects(figure("<!-- a --> words"))).toEqual(['this check does not read "words\n</svg>\n"']);
+    expect(figureDefects(figure("<!-- a -->\n<!-- b -->\n" + text(100, 100)))).toEqual([]);
+  });
 });
