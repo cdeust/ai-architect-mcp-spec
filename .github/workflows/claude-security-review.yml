@@ -84,7 +84,7 @@ jobs:
             echo 'Skipped: the repository secret CLAUDE_CODE_OAUTH_TOKEN is not set (CONTRIBUTING.md, "Continuous integration").'
           } >> "$GITHUB_STEP_SUMMARY"
       # Managed settings stand above every other source: no Bash, no web, no write, no hook, no read outside
-      # the working directory nor of .git (where the engine writes its token in the origin URL). A prompt
+      # the working directory nor of .git. A prompt
       # injected by the diff can make Claude read the checkout, not run a command, reach a host or read a
       # credential.
       - name: Restrict Claude Code to reading the checkout
@@ -126,7 +126,7 @@ jobs:
         if: steps.credential.outputs.present == 'true'
         run: echo "json=$(jq -c . review-config/.github/claude-security-review/findings.schema.json)" >> "$GITHUB_OUTPUT"
       # Claude Code refuses to start under CLAUDE_CODE_SUBPROCESS_ENV_SCRUB=1 on Linux without bubblewrap (run
-      # 45771449067), and the action installs it only when allowed_non_write_users is set, in a step that may fail
+      # 45771449067 of cdeust/architect-os), and the action installs it only when allowed_non_write_users is set, in a step that may fail
       # (action.yml at 92108e37, "Install subprocess isolation dependencies"). This step installs what that one
       # installs and sets the sysctl that one sets: by default Ubuntu 24.04 gives an unprivileged program no user
       # namespace, and this is the way the action itself allows it. Then it creates a namespace, since a version

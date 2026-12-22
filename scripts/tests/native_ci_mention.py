@@ -18,7 +18,7 @@ EXPECTED = {"mcp__candidate_files__" + name for name in (
 
 # What prepare.py asks for, read back from the requests the pinned CLI sends: a CLI that does
 # not know the model, or drops the effort, fails here and not in a paid run.
-REQUESTED = ("claude-sonnet-5-6", "high")
+REQUESTED = ("claude-sonnet-5-6", "medium")
 
 
 def stream(block):

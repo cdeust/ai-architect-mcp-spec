@@ -18,7 +18,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ### Changed
 
-- **The reviews of a pull request run Claude 5.6.** The review runs Claude Sonnet 5.6, the advisory security review Claude Opus 5.6, and the mention bot Claude Sonnet 5.6, on Claude Code 2.1.354, the first version that knows these models. The effort is now written: the default of Sonnet went from `high` (5.5) to `medium` (5.6), so the model alone would have lowered the review. `claude-code-action` is pinned to a commit of its `main`, since no release tag holds that version yet. Prices per token are those of the 5.5 models. The Claude Code 2.1.306 of the plugin installation test, which calls no model, does not change.
+- **The reviews of a pull request run Claude 5.6.** The review runs Claude Sonnet 5.6, the advisory security review Claude Opus 5.6, and the mention bot Claude Sonnet 5.6, on Claude Code 2.1.354, the first version that knows these models. The effort is now written, at `medium`, the level Claude Code gave these models by default, so that a later bump cannot move it unseen. `claude-code-action` is pinned to a commit of its `main`, since no release tag holds that version yet. Prices per token are those of the 5.5 models. The Claude Code 2.1.306 of the plugin installation test, which calls no model, does not change.
 
 ### Backlog
 
