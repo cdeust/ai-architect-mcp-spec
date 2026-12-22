@@ -53,7 +53,7 @@ describe("the room of the drafter of a revision", () => {
     const action = sectionDraft({ ...state, sections: [{ ...state.sections[0]!, status: "passed" }, criteria] }, criteria, {
       recall_summary: "", review_share: MODEL_ACTION_MAX_CHARS, prior_violations: [
         '[define_revision] these items of "refused" must change or go: 1', TOO_LONG,
-        "[define_projection] acceptance AC-001 requirement_ids: names no requirement; end the criterion with a reference, e.g. (FR-001) or (NFR-001) " +
+        "[define_projection] acceptance AC-001 text: The definition states nothing in prose. acceptance AC-001 requirement_ids: names no requirement; end the criterion with a reference, e.g. (FR-001) or (NFR-001) " +
           "These requirements have no acceptance criterion: FR-001. Each identifier opens one definition: a line or a table row that starts with an identifier defines it again.",
       ] });
     expect(JSON.stringify(routeBatch(action, state.planning_request!)).length).toBe(MODEL_ACTION_MAX_CHARS);
@@ -86,8 +86,8 @@ describe("the room of the drafter of a revision", () => {
     const asked = step({ state: full(room) });
     if (asked.action.kind !== "spawn_subagents") throw new Error(`Expected a draft, got ${asked.action.kind}`);
     const [{ invocation_id, model_route }] = asked.action.invocations as [typeof asked.action.invocations[number]];
-    // The refused criterion as it was, every other without its requirement, and prose that makes it too long.
-    const raw_text = [criteria[0], ...criteria.slice(1).map((line) => line.replace(/ \(FR-\d+\)/, "")), "", "a".repeat(60_000)].join("\n");
+    // The refused criterion as it was, every other emptied, and prose that makes it too long.
+    const raw_text = [criteria[0], ...criteria.slice(1).map((line) => line.replace(/:.*/, ":")), "", "a".repeat(60_000)].join("\n");
     const { action } = step({ state: asked.state, dispatched: asked.action, result: { kind: "subagent_batch_result", batch_id: asked.action.batch_id,
       responses: [{ invocation_id, raw_text, model_receipt: { ...model_route!, session_id: "revision-0" } }] } });
     const retry = JSON.stringify(action);

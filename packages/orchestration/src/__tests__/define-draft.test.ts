@@ -10,7 +10,7 @@
  * requirement references their list item carried.
  */
 import { describe, expect, it } from "vitest";
-import { defineDraftViolations, defineUnseenCharacters } from "../define-draft.js";
+import { defineDraftViolations, defineUnseenCharacters, emptiedDefinitions } from "../define-draft.js";
 import { MAX_ATTEMPTS } from "../handlers/section-generation-constants.js";
 import { validateAndAdvance } from "../handlers/section-generation/validate-and-advance.js";
 import { newPipelineState, SectionStatusSchema, type PipelineState, type SectionStatus } from "../index.js";
@@ -46,11 +46,23 @@ function run(sections: Partial<Record<"requirements" | "acceptance_criteria", st
 }
 
 describe("defineDraftViolations", () => {
-  it("names every criterion a coverage table defines a second time, and its missing references", () => {
+  it("names every criterion a coverage table defines a second time, once: what the table leaves out goes with it", () => {
     expect(defineDraftViolations(run({ requirements: REQUIREMENTS }), "acceptance_criteria", CRITERIA + COVERAGE)).toEqual([
-      "acceptance AC-1 (definition 2), AC-2 (definition 2) text: The definition states nothing in prose.",
-      "acceptance AC-1 (definition 2), AC-2 (definition 2) requirement_ids: names no requirement; end the criterion with a reference, e.g. (FR-001) or (NFR-001)",
       "acceptance: Define identifiers must be unique: AC-1, AC-2.",
+    ]);
+  });
+
+  it("names a requirement defined a second time without a statement for the repetition alone", () => {
+    expect(defineDraftViolations(run({}), "requirements", REQUIREMENTS + "- **FR-1**:\n"))
+      .toEqual(["requirements: Define identifiers must be unique: FR-1."]);
+  });
+
+  it("names together the criteria that break one rule, beside one defined twice", () => {
+    expect(defineDraftViolations(run({ requirements: REQUIREMENTS }), "acceptance_criteria",
+      "- AC-1: a truthy entry adds its key (FR-1).\n- AC-2:\n- AC-3: adds nothing.\n- AC-1: again (FR-2).")).toEqual([
+      "acceptance AC-2 text: The definition states nothing in prose.",
+      "acceptance AC-2, AC-3 requirement_ids: names no requirement; end the criterion with a reference, e.g. (FR-001) or (NFR-001)",
+      "acceptance: Define identifiers must be unique: AC-1.",
     ]);
   });
 
@@ -110,6 +122,16 @@ describe("defineDraftViolations", () => {
   });
 });
 
+describe("emptiedDefinitions", () => {
+  it("keeps every identifier a section defines and nothing of what it says, so that each breaks every rule on its own", () => {
+    expect(emptiedDefinitions("requirements", REQUIREMENTS)).toBe("- FR-1:\n- FR-2:");
+    expect(emptiedDefinitions("acceptance_criteria", CRITERIA)).toBe("- AC-1:\n- AC-2:");
+    expect(emptiedDefinitions("overview", REQUIREMENTS + CRITERIA)).toBe("");
+    expect(defineDraftViolations(run({}), "requirements", emptiedDefinitions("requirements", REQUIREMENTS)))
+      .toEqual(["requirements FR-1, FR-2 text: The definition states nothing in prose."]);
+  });
+});
+
 describe("a planning run drafts its criteria again when they project an invalid Define", () => {
   const draftAction = (_state: PipelineState, section: SectionStatus, _recall: string, prior: readonly string[]) =>
     ({ kind: "emit_message" as const, message: `${section.section_type} again: ${prior.join(" | ")}` });
@@ -120,13 +142,14 @@ describe("a planning run drafts its criteria again when they project an invalid 
   }
 
   it("retries with each violation as feedback, then passes the repaired draft", () => {
+    const broken = "- **AC-3**: it adds nothing.\n" + CRITERIA + COVERAGE;
     const { state, active } = drafting(run({ requirements: REQUIREMENTS }));
-    const retried = validateAndAdvance(state, active, CRITERIA + COVERAGE, draftAction);
+    const retried = validateAndAdvance(state, active, broken, draftAction);
     const section = retried.state.sections.find(({ section_type }) => section_type === "acceptance_criteria")!;
     expect(section.status).toBe("generating");
     expect(section.attempt).toBe(2);
     // All of them in one violation, which says once what an identifier opens.
-    const found = defineDraftViolations(state, "acceptance_criteria", CRITERIA + COVERAGE);
+    const found = defineDraftViolations(state, "acceptance_criteria", broken);
     expect(found.length).toBeGreaterThan(1);
     expect(section.last_violations).toEqual([`[define_projection] ${found.join(" ")} ` +
       "Each identifier opens one definition: a line or a table row that starts with an identifier defines it again."]);

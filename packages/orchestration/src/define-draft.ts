@@ -20,30 +20,31 @@ import type { PipelineState } from "./types/state.js";
 
 type Projection = ReturnType<typeof projectDefineDocument>;
 
-/**
- * An issue as the drafter reads it: the list and the rule it breaks (the
- * field, then the message), and the identifier of the item it is about, with
- * which of its definitions when it has more than one; none on the whole list.
- */
-function readIssue(issue: z.core.$ZodIssue, projection: Projection, list?: keyof Projection): { head: string; item: string; rule: string } {
+/** An issue as the drafter reads it: the list and the rule it breaks (the field, then the message), and the identifier of the item it is about, if any. */
+function readIssue(issue: z.core.$ZodIssue, projection: Projection, list?: keyof Projection): { head: string; id?: string; rule: string } {
   const [head, index, field] = list === undefined ? issue.path : [list, ...issue.path];
-  if (head !== "requirements" && head !== "acceptance") return { head: "", item: "", rule: issue.message };
-  const rule = `${typeof field === "string" ? ` ${field}` : ""}: ${issue.message}`;
+  if (head !== "requirements" && head !== "acceptance") return { head: "", rule: issue.message };
   const items: readonly { id: string }[] = projection[head];
   // An issue on the whole list (a repeated identifier, too few items) has no index, so no item.
-  const item = items.find((_, position) => position === index);
-  if (!item) return { head, item: "", rule };
-  const nth = items.slice(0, index as number).filter(({ id }) => id === item.id).length + 1;
-  return { head, item: ` ${item.id}${nth > 1 ? ` (definition ${nth})` : ""}`, rule };
+  const id = items.find((_, position) => position === index)?.id;
+  return { head, ...(id !== undefined && { id }), rule: `${typeof field === "string" ? ` ${field}` : ""}: ${issue.message}` };
 }
 
-/** One message per broken rule, in the order of their first issue: the items that break it are named together. */
+/**
+ * One message per broken rule, in the order of their first issue: the items
+ * that break it are named together. An identifier defined more than once is
+ * named for that alone: what its other definition lacks (a coverage table
+ * states nothing and names no requirement) goes with it.
+ */
 function issueMessages(issues: readonly z.core.$ZodIssue[], projection: Projection, list?: keyof Projection): string[] {
-  const broken = new Map<string, { head: string; items: string[]; rule: string }>();
-  for (const { head, item, rule } of issues.map((issue) => readIssue(issue, projection, list))) {
-    broken.set(head + rule, { head, items: [...broken.get(head + rule)?.items ?? [], item], rule });
+  const ids = [...projection.requirements, ...projection.acceptance].map(({ id }) => id);
+  const repeated = new Set<string | undefined>(ids.filter((id, at) => ids.indexOf(id) !== at));
+  const broken = new Map<string, { head: string; ids: string[]; rule: string }>();
+  for (const { head, id, rule } of issues.map((issue) => readIssue(issue, projection, list))) {
+    if (repeated.has(id)) continue;
+    broken.set(head + rule, { head, ids: [...broken.get(head + rule)?.ids ?? [], ...(id === undefined ? [] : [id])], rule });
   }
-  return [...broken.values()].map(({ head, items, rule }) => head + items.join(",") + rule);
+  return [...broken.values()].map(({ head, ids: named, rule }) => `${head}${named.length > 0 ? ` ${named.join(", ")}` : ""}${rule}`);
 }
 
 /** The issues of the Define that `draft` of `section` projects, with the projection and the list they are read in. */
@@ -113,4 +114,10 @@ export function defineUnseenCharacters(state: PipelineState, section: SectionTyp
     const item = head === "requirements" || head === "acceptance" ? drafted.projection[head][index as number] : undefined;
     return `${issue.message} at ${path.map(String).join(".")}${item ? ` (${item.id})` : ""}`;
   })];
+}
+
+/** The draft of `section` that names each item `text` defines in the most rules: every identifier kept, with no statement and no reference. */
+export function emptiedDefinitions(section: SectionType, text: string): string {
+  const { requirements, acceptance } = projectDefineDocument([{ type: section, content: text }]);
+  return [...requirements, ...acceptance].map(({ id }) => `- ${id}:`).join("\n");
 }

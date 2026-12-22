@@ -103,6 +103,18 @@ describe("a revision whose first draft keeps nothing the review accepted", () =>
       }
     });
 
+  // source: run_mxsas2x9_3116kp (#485), a coverage table after the criteria, on the short criteria of the review of 1ec911ec, 2026-12-22.
+  it.each<[Size, number]>([["tiny", 16], ["standard", 22]])(
+    "is asked again when a table defines every item a second time: a %s run, %i refused", (size, count) => {
+      const { action, actions, prompts } = revised(size, 1, [criteria(2, count)], {
+        careless: (accepted, back) => [...accepted, ...back, "", "| AC | FR |", "|---|---|",
+          ...[...accepted, ...back].flatMap((line) => /(?:AC|FR)-\d+/.exec(line)?.slice(0, 1) ?? []).map((name) => `| ${name} | FR-001 |`)].join("\n"),
+      });
+      expect(action).toMatchObject({ kind: "done", outcome: { status: "passed" } });
+      expect(Math.max(...sent(actions).map(largest))).toBeLessThanOrEqual(MODEL_ACTION_MAX_CHARS);
+      expect(prompts.filter((prompt) => prompt.includes("[define_projection] acceptance: Define identifiers must be unique: AC-"))).toHaveLength(1);
+    });
+
   // source: the review of 1ec911ec, 2026-12-22: criteria of about 35 characters, one FAIL, and a paid draft that lost every reference;
   // its retry, which named each criterion and each uncovered requirement in a sentence of its own, no longer fitted one model action.
   it.each<[Size, number]>([["tiny", 1], ["standard", 5]])(

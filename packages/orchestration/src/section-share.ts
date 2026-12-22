@@ -51,7 +51,7 @@
 import type { SectionType } from "@prd-gen/core";
 import { promptData } from "@prd-gen/meta-prompting";
 import { documentExcerpt, extractClaimSpansFromDocument } from "@prd-gen/verification";
-import { projectionViolation } from "./define-draft.js";
+import { emptiedDefinitions, projectionViolation } from "./define-draft.js";
 import { carelessRevision, revisionSectionViolations } from "./define-revision.js";
 import { sectionDraft, sectionStrategy } from "./handlers/section-generation/section-draft.js";
 import { planJudges, planPanelBudget, verifyAction, verifyIds, type JudgedSection } from "./handlers/self-check-dispatch.js";
@@ -149,10 +149,10 @@ const shareMessage = (chars: number, over: number, share: number): string =>
   `its share is ${share}. Shorten it: state each item once.`;
 
 /**
- * What the retry of a revision is told when its draft broke each rule that
- * names items for every item of the text it revises: the spans refused are
- * all back, the others lost, no criterion names a requirement, and it is too
- * long. `state` holds the sections before it as they are written. A section
+ * The most the retry of a revision is told of the items of the text it
+ * revises: the spans refused are all back, the others lost, each definition
+ * is empty, and the draft is too long. Items a draft invents are not counted.
+ * `state` holds the sections before it as they are written. A section
  * without a text yet is told what does not depend on it: its share counts the
  * rest (the module, j + 2).
  */
@@ -160,7 +160,7 @@ function worstRetry(state: PipelineState, section: SectionStatus, revises: strin
   return [
     ...revisionSectionViolations(state, section, carelessRevision(state.define_revision!.rounds, section.section_type)),
     shareMessage(MODEL_ACTION_MAX_CHARS, MODEL_ACTION_MAX_CHARS, MODEL_ACTION_MAX_CHARS),
-    ...(revises === "" ? [] : projectionViolation(state, section.section_type, revises.replace(/\(N?FR-[^)]*\)/g, ""))),
+    ...(revises === "" ? [] : projectionViolation(state, section.section_type, emptiedDefinitions(section.section_type, revises))),
   ];
 }
 
