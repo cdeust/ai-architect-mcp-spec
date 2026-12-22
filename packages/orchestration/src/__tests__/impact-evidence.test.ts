@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
-import { DefineGroundingSchema, groundingDraft, groundingProof, ImpactEvidenceInputSchema, projectImpact } from "../impact-evidence.js";
+import { DefineGroundingSchema, groundingDraft, groundingExcerpts, groundingProof, ImpactEvidenceInputSchema, projectImpact } from "../impact-evidence.js";
 
 describe("hosted Define observations", () => {
   const symbol = { qualified_name: "billing.ts::total", file_path: "billing.ts", match_mode: "exact_name" };
@@ -27,9 +27,10 @@ describe("hosted Define observations", () => {
     expect(DefineGroundingSchema.safeParse(bounded).success).toBe(false);
   });
 
-  it("leaves a draft and its proof untouched when no observations were supplied", () => {
+  it("leaves a draft, its proof and what the judges read untouched when no observations were supplied", () => {
     expect(groundingDraft()).toBe("");
     expect(groundingProof()).toBeUndefined();
+    expect(groundingExcerpts("Add a total to the bill.")).toEqual([]);
   });
 
   it("allows an empty observation without converting a candidate into a match", () => {
