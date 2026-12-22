@@ -1,18 +1,18 @@
 /**
  * flow-view.mjs — docs/diagrams/spec-delivery-flow.svg, from the slice alone.
  *
- * Spec's three stages, which run inside the first station of architect-os's
- * loop (Intent and Spec), then one row per capability of each stage with the
- * badge of its status, and the paired-loop items in their own band. The
- * stations after the first are architect-os's: the shared picture,
- * docs/diagrams/three-repositories.svg, draws them, and Spec's tests prove none of them, so no status of theirs
- * is drawn here.
+ * Spec's three stages, which run inside station 3 of the picture the three
+ * repositories share (docs/diagrams/three-repositories.svg), then one row per
+ * capability of each stage with the badge of its status, and the paired-loop
+ * items in their own band. The other stations belong to architect-os and
+ * Codebase: Spec's tests prove none of them, so no status of theirs is drawn
+ * here.
  */
 
 import { PAIRED_STAGE, statusCounts } from "./slice-model.mjs";
 import { PAPER, badge, esc, fit, legendLine, lockup, say, sheet, svgDocument, wrap } from "./svg-kit.mjs";
 
-const KICKER = "AI-ARCHITECT-MCP-SPEC · STATION 1, INTENT AND SPEC";
+const KICKER = "AI-ARCHITECT-MCP-SPEC · STATION 3, SPEC AND PLAN";
 const TITLE = "From a request to a reviewed Plan";
 
 // The geometry of this view, in SVG units. source: provisional layout, laid out
@@ -106,7 +106,7 @@ function notes(slice, top) {
 
 export function flowDescription(slice) {
   const counts = statusCounts(slice);
-  return `Spec's three stages, inside the first station of architect-os's loop, Intent and Spec. Each row is one capability with the badge its record in docs/diagrams/spec-slice.json computes: ${counts.ready} built and tested, ${counts.gap} named gaps, ${counts.next} on the roadmap. The stations after it are architect-os's and carry no status here. Generated, not drawn by hand.`;
+  return `Spec's three stages, inside station 3 of the loop of architect-os. Each row is one capability with the badge its record in docs/diagrams/spec-slice.json computes: ${counts.ready} built and tested, ${counts.gap} named gaps, ${counts.next} on the roadmap. The stations after it are architect-os's and carry no status here. Generated, not drawn by hand.`;
 }
 
 export function renderFlow(slice) {

@@ -57,7 +57,7 @@
   "architect_os": {
     "repository": "cdeust/architect-os",
     "commit": "39c87fb301584d6d660a78f45f85ac81c1385b70",
-    "note": "Spec's three stages run inside the first station of architect-os's loop, Intent and Spec. The stations after it are architect-os's: docs/diagrams/three-repositories.svg shows them, and their status is architect-os's; Spec's tests cannot prove them, so this view gives them none."
+    "note": "Spec's three stages run inside station 3 of docs/diagrams/three-repositories.svg. The other stations belong to architect-os and Codebase; Spec's tests cannot prove them, so this view gives them no status."
   },
   "capabilities": [
     {

@@ -1197,6 +1197,12 @@ describe("the shared picture and the sources, as the command reads them", () => 
     expect(run({ [README_PATH]: REPO.read(README_PATH).replace(LOOP_END, "") })).toEqual([2, ["README_BLOCK_MISSING: README.md needs exactly one spec-loop block"]]);
   });
 
+  it("holds a passive picture: no script, no link, nothing loaded from elsewhere", () => {
+    const active = /href|url\(|@import|<script|<foreignObject|<image|\son[a-z]+=/i;
+    expect(REPO.read(SHARED_VIEW_PATH)).not.toMatch(active);
+    for (const held of ['<a href="x">', '<style>@import "x"</style>', "<script>", "<foreignObject>", '<image x="0"/>', '<g onload="x">', 'fill="url(#x)"']) expect(held).toMatch(active);
+  });
+
   it("shows the picture in the README under the description it holds", () => {
     const picture = REPO.read(SHARED_VIEW_PATH);
     const block = renderLoopBlock(picture);
