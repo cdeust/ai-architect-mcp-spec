@@ -57887,7 +57887,7 @@ function codebaseRules({ codebase_excerpts }) {
   return codebase_excerpts.length === 0 ? [] : [
     "- A file or declaration that <codebase_context> lists or states exists: relying on it is no reason for INCONCLUSIVE.",
     "- <codebase_context> is incomplete: that it does not show a name proves nothing, and is no reason for FAIL.",
-    "- A claim that takes for existing a file or declaration <codebase_context> does not show is INCONCLUSIVE on that point: name it in the rationale. A name the change creates needs no such proof."
+    "- A claim that takes for existing a file or declaration <codebase_context> does not show gets the verdict INCONCLUSIVE, unless it is FAIL for another reason: name it in the rationale. A name the change creates needs no such proof."
   ];
 }
 function contextSections(context) {
