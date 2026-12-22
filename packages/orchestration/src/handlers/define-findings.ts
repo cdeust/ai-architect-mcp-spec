@@ -40,6 +40,14 @@ export const REPAIR_FROM_REVIEW = "Repair from the review";
 /** The Define stays refused and the run ends. */
 export const STOP_REVISION = "Stop";
 /**
+ * How many times a hosted Define is drafted again from its reviews before it
+ * is left refused. It has no operator to ask: the drafter repairs each
+ * finding from the reviewer's reason alone, and every revision is judged in
+ * full by the same gate. The bound is the one architect-os gives a refused
+ * Step, two relaunches: past it, a person reads the reports.
+ */
+export const HOSTED_REVISIONS = 2;
+/**
  * Why a refused review is not asked about: each finding may take one
  * operator turn, and a run keeps at most MAX_CLARIFICATION_TURNS of them
  * (the measured budget of an MCP response, types/state/bounded-io.ts).
@@ -167,14 +175,17 @@ function acceptedSpans(state: PipelineState, findings: readonly ReviewFinding[],
  *
  * postcondition: the state with one more round, its findings unsettled; or
  *                the state unchanged, with `refusal` when findings exist
- *                and the run has no operator turn left for them.
+ *                and the run has no operator turn left for them. A hosted
+ *                Define takes no operator turn, so none can be missing.
  */
 export function withReviewRound(state: PipelineState): { state: PipelineState; refusal?: string } {
   if (state.define_revision?.stopped || !state.planning_request || "error" in projectJudgedDefine(state)) return { state };
   const allSpans = extractClaimSpansFromDocument(documentSections(state.sections));
   const findings = [...judgedFindings(state, allSpans), ...scopeRoundFindings(state, allSpans)];
   if (findings.length === 0) return { state };
-  if (state.clarifications.length + findings.length > MAX_CLARIFICATION_TURNS) return { state, refusal: TURNS_SPENT };
+  if (!state.planning_request.planning_stage && state.clarifications.length + findings.length > MAX_CLARIFICATION_TURNS) {
+    return { state, refusal: TURNS_SPENT };
+  }
   // A Define judged in full has a current scope review (projectDefineState), whose digest names what was reviewed.
   const round: ReviewRound = {
     reviewed_sha256: state.semantic_review!.digest, findings, frozen: acceptedSpans(state, findings, allSpans),
@@ -320,6 +331,20 @@ export function settleFinding(state: PipelineState, { round, index }: OpenFindin
     define_revision: { rounds: [...state.define_revision!.rounds.slice(0, -1), settled] },
   };
   return settled.findings.every((each) => each.resolution !== undefined) ? openRevision(next) : next;
+}
+
+/**
+ * Leave every open finding of the last review to the drafter: what a hosted
+ * Define does where an interactive run asks its operator.
+ *
+ * precondition:  the last round has an unsettled finding (openFinding).
+ * postcondition: the revision is open, as after the last answer of an
+ *                interactive run; no clarification is added.
+ */
+export function repairFromReview(state: PipelineState): PipelineState {
+  let next = state;
+  for (let open = openFinding(next); open; open = openFinding(next)) next = settleFinding(next, open);
+  return next;
 }
 
 /** The operator ended the run on a finding: the round keeps its unsettled findings, and the Define stays refused. */

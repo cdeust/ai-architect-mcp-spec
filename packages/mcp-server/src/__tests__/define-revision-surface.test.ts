@@ -66,11 +66,22 @@ const REASON = "The criterion does not say what the command prints when it stops
 
 type Verdict = { claim_id: string; verdict: string; rationale: string };
 
-/** The planning host, whose judges give `REFUSED` a FAIL while the document they read holds `REFUSED_LINE`. */
-function refusingHost(): (action: NextAction) => ActionResult {
+/**
+ * The planning host, whose judges give `REFUSED` a FAIL while the document
+ * they read holds `refused`. The drafter of a revision rewords the criterion
+ * after its first words, never the reviewer's objection.
+ */
+function refusingHost(refused = REFUSED_LINE): (action: NextAction) => ActionResult {
   const host = makePlanningHost();
+  let revision = 0;
   return (action) => {
     const result = host(action);
+    if (action.kind === "spawn_subagents" && action.batch_id === "section_generate_acceptance_criteria" &&
+        result.kind === "subagent_batch_result" && action.invocations[0]!.prompt.includes("<revision>")) {
+      const reworded = REFUSED_LINE.replace("publication", `publication, attempt ${++revision}`);
+      return { ...result, responses: result.responses.map((response) =>
+        ({ ...response, raw_text: response.raw_text!.replace(REFUSED_LINE, reworded) })) };
+    }
     if (action.kind !== "spawn_subagents" || !action.batch_id.startsWith("self_check_verify") ||
         result.kind !== "subagent_batch_result") return result;
     return {
@@ -78,7 +89,7 @@ function refusingHost(): (action: NextAction) => ActionResult {
       responses: result.responses.map((response, index) => ({
         ...response,
         raw_text: JSON.stringify((JSON.parse(response.raw_text!) as Verdict[]).map((verdict) =>
-          verdict.claim_id === REFUSED && action.invocations[index]!.prompt.includes(REFUSED_LINE)
+          verdict.claim_id === REFUSED && action.invocations[index]!.prompt.includes(refused)
             ? { ...verdict, verdict: "FAIL", rationale: REASON } : verdict)),
       })),
     };
@@ -105,10 +116,12 @@ async function driveUntil(respond: (action: NextAction) => ActionResult, stop: (
 
 it("returns the refused criterion to the hosted action reader without granting a Define", async () => {
   const sha = createHash("sha256").update(PLANNING_START.feature_description).digest("hex");
-  const { run_id, action } = await driveUntil(refusingHost(), () => false, {
+  const { run_id, action, seen } = await driveUntil(refusingHost("- AC-002: Given `--until ci`"), () => false, {
     ...PLANNING_START, planning_stage: "define", accepted_intent_v1: { source_sha256: sha, feature_sha256: sha },
   });
   const page = body(await call("get_pipeline_state", { run_id, format: "action", invocation_offset: 0 }));
+  // Its drafter repaired from the review twice before the finding came back to the host.
+  expect(seen.filter((done) => done.kind === "write_file" && done.path.includes("10-verification-report"))).toHaveLength(3);
   const diagnostic = { blocked_claims: [
     { claim_type: "acceptance_criteria_completeness", claim_id: REFUSED, ordinal: expect.any(Number), verdict: "FAIL" },
   ] };
