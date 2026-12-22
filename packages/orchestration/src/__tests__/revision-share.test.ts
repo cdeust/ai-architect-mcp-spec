@@ -16,10 +16,11 @@ import { mostThat, planning, refused, revising, TOO_LONG } from "./planning-shar
 const FR_LINE = "- FR-001: Map entries add their keys.";
 describe("the room of the drafter of a revision", () => {
   const texts = { requirements: "- FR-001: Map entries add their keys.", acceptance_criteria: "- AC-001: a truthy entry adds its key (FR-001)." };
-  /** A run that has just opened a revision, for one finding on its criteria whose reason has `size` characters. */
-  const opened = (size: number): PipelineState => {
+  /** A run that has just opened a revision, for one finding on `section`, its criteria if none is named, whose reason has `size` characters. */
+  const opened = (size: number, section: keyof typeof texts = "acceptance_criteria"): PipelineState => {
+    const subject = section === "requirements" ? "FR-001" : "AC-001";
     const state = revising(texts.requirements, [{
-      subject: "AC-001", text: "The key is added.", claims: ["AC-001"], spans: [{ section: "acceptance_criteria", span: texts.acceptance_criteria }],
+      subject, text: "The key is added.", claims: [subject], spans: [{ section, span: texts[section] }],
       verdicts: [{ reviewer: "genius:borges", verdict: "FAIL", reason: "r".repeat(size) }],
     }]);
     return { ...state, sections: state.sections.map((section) => {
@@ -111,6 +112,12 @@ describe("the room of the drafter of a revision", () => {
       `1 characters more than the ${MODEL_ACTION_MAX_CHARS} of one model action, so no revision was drafted`);
   });
 
+  it("counts the draft of the first section, the only one that reads a finding on it", () => {
+    const fits = MODEL_ACTION_MAX_CHARS - revisionOverrun(opened(MODEL_ACTION_MAX_CHARS, "requirements"));
+    expect(fits).toBeGreaterThan(20_000);
+    expect([0, 1].map((more) => revisionOverrun(opened(fits + more, "requirements")))).toEqual([0, 1]);
+  });
+
   it("is a sixth for each section of two when nothing is drafted, measured with one character of each", () => {
     // The criteria's drafter reads the requirements, its own text three times, its findings and what a repair adds.
     const state = planning();
@@ -174,6 +181,9 @@ describe("the room of the drafter of a revision", () => {
       ...state, sections: [state.sections[0]!, { ...state.sections[1]!, status: "passed", content: "a".repeat(length) }],
     });
     expect(scopeReviewChars(drafted(size))).toBe(MODEL_ACTION_MAX_CHARS);
+    // No drafter needs as much: only the review of the revision says that one character more does not fit.
+    const revised = (length: number) => ({ ...state, sections: drafted(length).sections.map((section) => ({ ...section, status: "pending" as const, revises: section.content })) });
+    expect([0, 1].map((more) => revisionOverrun(revised(size + more)))).toEqual([0, 1]);
   });
 
   it("leaves the section before it what the draft after it does not take, and tells it so", () => {

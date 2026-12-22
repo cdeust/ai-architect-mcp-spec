@@ -63,7 +63,7 @@ import { invocationIdFor, judgeSlots } from "./handlers/self-check-verdicts.js";
 import { reduceJudgeRequests, resolveVerifyBudget } from "./handlers/self-check-verify-budget.js";
 import { routeBatch } from "./plan-routing.js";
 import { prdSections } from "./section-plan.js";
-import { excess, overrunOf, reads, roomOf, type Reader, type Sizes } from "./section-room.js";
+import { excess, overrunOf, roomOf, type Reader, type Sizes } from "./section-room.js";
 import { scopeReviewChars } from "./semantic-review.js";
 import type { PlanningRequest } from "./types/plan-review.js";
 import type { PipelineState, SectionStatus } from "./types/state.js";
@@ -204,11 +204,14 @@ function drafterReader(state: PipelineState, routing: PlanningRequest, draft: Dr
 const replyReader = ({ planned }: Draft, own: number): Reader =>
   ({ room: MODEL_REPLY_MAX_CHARS, embeds: planned.map((_, at) => at === own), repeats: planned.map(() => 0), repeated: 0, kept: 0 });
 
-function readers(state: PipelineState, draft: Draft): readonly Reader[] {
+/** The readers that hold every section: the scope review and, in a planning run, the judges. */
+const wholeReaders = (state: PipelineState, draft: Draft): readonly Reader[] =>
+  [scopeReader(state, draft), ...(state.planning_request ? [judgeReader(state, draft)] : [])];
+
+/** The drafters that would revise the sections from the place `first` on: none without a planning request. */
+function drafterReaders(state: PipelineState, draft: Draft, first: number): readonly Reader[] {
   const routing = state.planning_request;
-  const always = [scopeReader(state, draft), ...draft.planned.map((_, own) => replyReader(draft, own))];
-  if (!routing) return always;
-  return [...always, judgeReader(state, draft), ...draft.planned.map((_, own) => drafterReader(state, routing, draft, own))];
+  return routing ? draft.planned.flatMap((_, own) => own < first ? [] : [drafterReader(state, routing, draft, own)]) : [];
 }
 
 /** The draft of a run with `text` as that of `section`: undefined when its scope review is not requested, or it does not plan it. */
@@ -223,9 +226,13 @@ function draftWith(state: PipelineState, section: SectionType, text: string): { 
   return { draft: { planned, texts, revising: planned[at]!.revises !== undefined }, at };
 }
 
-/** The readers of `draft` that hold the section at `at`. */
+/**
+ * The readers of `draft` that hold the section at `at`, and no other: each is
+ * an action built whole to be measured. A drafter holds the sections before
+ * its own, and its own unless the revision under way is in its measure.
+ */
 const readersOf = (state: PipelineState, { draft, at }: { draft: Draft; at: number }): readonly Reader[] =>
-  readers(state, draft).filter((reader) => reads(reader, at));
+  [...wholeReaders(state, draft), replyReader(draft, at), ...drafterReaders(state, draft, draft.revising ? at + 1 : at)];
 
 /**
  * The characters the draft of `section` may take, in reviewChars: the tightest
@@ -272,10 +279,11 @@ export function shareViolation(state: PipelineState, section: SectionType, draft
  * By how many characters the actions of the revision `state` has just opened
  * exceed one model action, with each section as long as the text it revises:
  * its findings, the answers to them and the refused text do not fit. 0 when
- * every section can be drafted again, and reviewed.
+ * every section can be drafted again, and reviewed. That one reply holds each
+ * text needs no measure: it was one.
  */
 export function revisionOverrun(state: PipelineState): number {
   const planned = prdSections(state.sections);
   const draft: Draft = { planned, texts: planned.map(({ content }) => content), revising: true };
-  return Math.max(...readers(state, draft).map((reader) => excess(reader, sizesOf(draft))));
+  return Math.max(...[...wholeReaders(state, draft), ...drafterReaders(state, draft, 0)].map((reader) => excess(reader, sizesOf(draft))));
 }

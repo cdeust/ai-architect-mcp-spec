@@ -1,6 +1,6 @@
 /** The division of one model action's room among the sections it embeds: numbers chosen by hand, no action built. */
 import { describe, expect, it } from "vitest";
-import { excess, overrunOf, reads, roomOf, type Reader } from "../section-room.js";
+import { excess, overrunOf, roomOf, type Reader } from "../section-room.js";
 
 /** A judge of three sections: 700 characters, one share each, two for a claim, one kept for a repair: shares of 116. */
 const judge: Reader = { room: 700, embeds: [true, true, true], repeats: [2, 2, 2], repeated: -Infinity, kept: 1 };
@@ -55,9 +55,5 @@ describe("what sections exceed", () => {
     expect(overrunOf(over, [161, 150, undefined], 1)).toBe(31);
     // Over without it, as when the draft is empty: the whole of it.
     expect(overrunOf(drafter, [460, 0, undefined], 1)).toBe(60);
-  });
-
-  it("is asked of the readers that hold the section, embedded or repeated", () => {
-    expect([0, 1, 2].map((at) => reads(drafter, at))).toEqual([true, true, false]);
   });
 });

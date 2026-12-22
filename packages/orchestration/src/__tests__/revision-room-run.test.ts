@@ -7,13 +7,18 @@
  * is paid for.
  */
 import { claimIdsInJudgePrompt } from "@prd-gen/verification";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { PipelineState } from "../index.js";
 import { HOSTED_REVISIONS } from "../handlers/define-findings.js";
 import { plannedSections } from "../section-plan.js";
 import { MODEL_ACTION_MAX_CHARS } from "../types/state/bounded-io.js";
 import { batches, DRAFT, drive, hostedState, JUDGES, pass } from "./hosted-define-fixture.js";
 import { chars, grounding, id, largest, manyLines, POLICY_TEXT, policySkills, revisionOf, sent, toldShare } from "./full-share-fixture.js";
+
+// A case drives a whole run in this process, up to three times every section at its full share. The drive is bounded by
+// its count of turns (300, hosted-define-fixture.ts), so the cases have no wall-clock bound of their own. Measured on
+// 2026-12-22 with coverage: a case takes at most 1.4 s here, and eight took over 5 s on the hosted runner (#508).
+vi.setConfig({ testTimeout: 0 });
 
 type Size = "tiny" | "standard";
 

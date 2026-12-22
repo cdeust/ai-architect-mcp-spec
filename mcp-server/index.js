@@ -60744,7 +60744,6 @@ function left({ room, embeds, repeats, repeated, kept }, sizes) {
   const toCome = repeats.flatMap((times, at) => sizes[at] === void 0 ? [times * even] : []);
   return { total, besideRepeated: total - Math.max(repeated, ...toCome) };
 }
-var reads = ({ embeds, repeats }, at) => embeds[at] || repeats[at] > 0;
 function roomOf(reader, sizes, at) {
   const { total, besideRepeated } = left(reader, sizes);
   return Math.min(besideRepeated, Math.floor(total / (Number(reader.embeds[at]) + reader.repeats[at])));
@@ -60830,12 +60829,10 @@ function drafterReader(state, routing, draft, own2) {
   };
 }
 var replyReader = ({ planned }, own2) => ({ room: MODEL_REPLY_MAX_CHARS, embeds: planned.map((_, at) => at === own2), repeats: planned.map(() => 0), repeated: 0, kept: 0 });
-function readers(state, draft) {
+var wholeReaders = (state, draft) => [scopeReader(state, draft), ...state.planning_request ? [judgeReader(state, draft)] : []];
+function drafterReaders(state, draft, first) {
   const routing = state.planning_request;
-  const always = [scopeReader(state, draft), ...draft.planned.map((_, own2) => replyReader(draft, own2))];
-  if (!routing)
-    return always;
-  return [...always, judgeReader(state, draft), ...draft.planned.map((_, own2) => drafterReader(state, routing, draft, own2))];
+  return routing ? draft.planned.flatMap((_, own2) => own2 < first ? [] : [drafterReader(state, routing, draft, own2)]) : [];
 }
 function draftWith(state, section, text3) {
   const planned = prdSections(state.sections);
@@ -60845,7 +60842,7 @@ function draftWith(state, section, text3) {
   const texts = planned.map(({ status, content, revises }, place) => place > at ? revises : place === at ? text3 : status === "passed" ? content : "");
   return { draft: { planned, texts, revising: planned[at].revises !== void 0 }, at };
 }
-var readersOf = (state, { draft, at }) => readers(state, draft).filter((reader) => reads(reader, at));
+var readersOf = (state, { draft, at }) => [...wholeReaders(state, draft), replyReader(draft, at), ...drafterReaders(state, draft, draft.revising ? at + 1 : at)];
 function sectionShare(state, section) {
   const blank = draftWith(state, section, "");
   if (!blank)
@@ -60867,7 +60864,7 @@ function shareViolation(state, section, draft) {
 function revisionOverrun(state) {
   const planned = prdSections(state.sections);
   const draft = { planned, texts: planned.map(({ content }) => content), revising: true };
-  return Math.max(...readers(state, draft).map((reader) => excess(reader, sizesOf(draft))));
+  return Math.max(...[...wholeReaders(state, draft), ...drafterReaders(state, draft, 0)].map((reader) => excess(reader, sizesOf(draft))));
 }
 
 // packages/orchestration/dist/handlers/section-generation/validate-and-advance.js

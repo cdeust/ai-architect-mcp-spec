@@ -31,9 +31,6 @@ function left({ room, embeds, repeats, repeated, kept }: Reader, sizes: Sizes): 
   return { total, besideRepeated: total - Math.max(repeated, ...toCome) };
 }
 
-/** Whether `reader` holds the text of the section at `at`. */
-export const reads = ({ embeds, repeats }: Reader, at: number): boolean => embeds[at]! || repeats[at]! > 0;
-
 /** The size the section at `at`, which `reader` reads, may take: `sizes` counts it as empty. */
 export function roomOf(reader: Reader, sizes: Sizes, at: number): number {
   const { total, besideRepeated } = left(reader, sizes);
