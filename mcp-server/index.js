@@ -39188,15 +39188,15 @@ var REQUEST_SIZE_CONFIGS = {
     }
   }
 };
-function requestSizePlan(context, declared) {
-  const plan = REQUEST_SIZE_CONFIGS[declared].plan;
+function requestSizePlan(context, declared2) {
+  const plan = REQUEST_SIZE_CONFIGS[declared2].plan;
   return plan === null || plan.notFor.includes(context) ? null : plan;
 }
-function effectiveRequestSize(context, declared) {
-  return requestSizePlan(context, declared) === null ? REQUEST_SIZE_DEFAULT : declared;
+function effectiveRequestSize(context, declared2) {
+  return requestSizePlan(context, declared2) === null ? REQUEST_SIZE_DEFAULT : declared2;
 }
-function clarificationRangeFor(context, declared) {
-  return requestSizePlan(context, declared)?.clarificationRange ?? PRD_CONTEXT_CONFIGS[context].clarificationRange;
+function clarificationRangeFor(context, declared2) {
+  return requestSizePlan(context, declared2)?.clarificationRange ?? PRD_CONTEXT_CONFIGS[context].clarificationRange;
 }
 
 // packages/core/dist/domain/section-type.js
@@ -53938,16 +53938,6 @@ function requestLead(markdown) {
   return title === void 0 ? {} : { title };
 }
 
-// packages/mcp-server/dist/symbol-check.js
-var MAX_KNOWN_SYMBOLS = 2e5;
-var MAX_SYMBOL_LENGTH = 512;
-var KnownSymbolsSchema = external_exports.array(external_exports.string().max(MAX_SYMBOL_LENGTH)).max(MAX_KNOWN_SYMBOLS).optional().describe("Optional symbol names from the host's code graph (plain, or qualified with ., ::, # or -> (read as .); a signature such as (email:), generic arguments and trailing ?/! are ignored). When given, the report gains `symbolExistence` {checkedSymbols, knownSymbols, unresolvedSymbols[]}: the code symbols named in inline code spans outside fenced blocks that none of these resolve \u2014 each is either introduced by the PRD or fabricated. Not scored. Checked spans: calls on a bare name or a receiver starting upper-case, ::/# paths, Upper.member. Skipped: lower-case receivers, JS built-ins, std:: paths, # after anything but one PascalCase name (anchors), file names. Rust relative roots (crate::, self::, super::, Self::) are dropped and the rest is checked; a non-call left with one name (Self::CONST, crate::Foo) is not checked. [] means an empty graph: omit the field when the graph lookup failed.");
-function withSymbolCheck(report, content, knownSymbols) {
-  if (knownSymbols === void 0)
-    return report;
-  return { ...report, symbolExistence: checkSymbolExistence(content, knownSymbols) };
-}
-
 // packages/orchestration/dist/types/state/pipeline-step.js
 var PipelineStepSchema = external_exports.enum([
   "banner",
@@ -55177,39 +55167,30 @@ var GROUNDING_MAX_PROCESS_NAMES = 10;
 function renderGroundingBlock(grounding) {
   if (!grounding)
     return "";
-  const symbols = grounding.matched_symbols ?? [];
-  const communities = grounding.impacted_communities ?? [];
-  const processes = grounding.impacted_processes ?? [];
-  const stats = grounding.graph_stats;
-  const summary = grounding.finding_summary?.trim() ?? "";
-  const hasStats = !!stats && [stats.nodes, stats.edges, stats.communities, stats.processes].some((n) => typeof n === "number");
-  const hasContent = symbols.length > 0 || communities.length > 0 || processes.length > 0 || summary.length > 0 || hasStats;
-  if (!hasContent)
-    return "";
   const lines = [];
+  const summary = grounding.finding_summary?.trim();
   if (summary)
     lines.push(summary);
-  if (hasStats && stats) {
-    lines.push(`Graph: ${stats.nodes ?? "?"} nodes, ${stats.edges ?? "?"} edges, ${stats.communities ?? "?"} communities, ${stats.processes ?? "?"} processes.`);
+  const { nodes, edges, communities, processes } = grounding.graph_stats ?? {};
+  if ([nodes, edges, communities, processes].some((n) => typeof n === "number")) {
+    lines.push(`Graph: ${nodes ?? "?"} nodes, ${edges ?? "?"} edges, ${communities ?? "?"} communities, ${processes ?? "?"} processes.`);
   }
+  const symbols = grounding.matched_symbols ?? [];
   if (symbols.length > 0) {
-    lines.push(`Matched symbols (showing ${Math.min(symbols.length, GROUNDING_MAX_SYMBOLS)} of ${symbols.length}):`);
-    for (const s of symbols.slice(0, GROUNDING_MAX_SYMBOLS)) {
-      const label = s.name ?? s.qualified_name ?? "(unnamed)";
-      const file2 = s.file_path ? ` \u2014 ${s.file_path}` : "";
-      const community = s.community_id !== void 0 ? ` (community ${s.community_id})` : "";
-      lines.push(`  - ${label}${file2}${community}`);
-    }
+    const shown = symbols.slice(0, GROUNDING_MAX_SYMBOLS);
+    lines.push(`Matched symbols (showing ${shown.length} of ${symbols.length}):`, ...shown.map(symbolLine));
   }
-  if (communities.length > 0) {
-    const shown = communities.slice(0, GROUNDING_MAX_COMMUNITY_NAMES);
-    lines.push(`Impacted communities (${communities.length}): ${shown.join(", ")}`);
-  }
-  if (processes.length > 0) {
-    const shown = processes.slice(0, GROUNDING_MAX_PROCESS_NAMES);
-    lines.push(`Impacted processes (${processes.length}): ${shown.join(", ")}`);
-  }
-  return dataBlock("codebase_grounding", lines.join("\n"));
+  lines.push(...namesLine("communities", grounding.impacted_communities, GROUNDING_MAX_COMMUNITY_NAMES));
+  lines.push(...namesLine("processes", grounding.impacted_processes, GROUNDING_MAX_PROCESS_NAMES));
+  return lines.length === 0 ? "" : dataBlock("codebase_grounding", lines.join("\n"));
+}
+function symbolLine({ name: name325, qualified_name, file_path, community_id }) {
+  const file2 = file_path ? ` \u2014 ${file_path}` : "";
+  const community = community_id !== void 0 ? ` (community ${community_id})` : "";
+  return `  - ${name325 ?? qualified_name ?? "(unnamed)"}${file2}${community}`;
+}
+function namesLine(kind, names, most) {
+  return names?.length ? [`Impacted ${kind} (${names.length}): ${names.slice(0, most).join(", ")}`] : [];
 }
 
 // packages/meta-prompting/dist/section-prompts.js
@@ -63699,6 +63680,42 @@ function reportPageResult(report, offset) {
   const page = pageValidationReport(report, offset ?? 0);
   const content = [{ type: "text", text: reportWireText(page) }];
   return "error" in page ? { content, isError: true } : { content };
+}
+
+// packages/mcp-server/dist/symbol-check.js
+var MAX_KNOWN_SYMBOLS = 2e5;
+var MAX_SYMBOL_LENGTH = 512;
+var KnownSymbolsSchema = external_exports.array(external_exports.string().max(MAX_SYMBOL_LENGTH)).max(MAX_KNOWN_SYMBOLS).optional().describe("Optional symbol names from the host's code graph (plain, or qualified with ., ::, # or -> (read as .); a signature such as (email:), generic arguments and trailing ?/! are ignored). When given, the report gains `symbolExistence` {checkedSymbols, knownSymbols, unresolvedSymbols[]}: the code symbols named in inline code spans outside fenced blocks that none of these resolve \u2014 each is either introduced by the PRD or fabricated. Not scored. Checked spans: calls on a bare name or a receiver starting upper-case, ::/# paths, Upper.member. Skipped: lower-case receivers, JS built-ins, std:: paths, # after anything but one PascalCase name (anchors), file names. Rust relative roots (crate::, self::, super::, Self::) are dropped and the rest is checked; a non-call left with one name (Self::CONST, crate::Foo) is not checked. [] means an empty graph: omit the field when the graph lookup failed.");
+function withSymbolCheck(report, content, knownSymbols) {
+  if (knownSymbols === void 0)
+    return report;
+  return { ...report, symbolExistence: checkSymbolExistence(content, knownSymbols) };
+}
+
+// packages/mcp-server/dist/validation-tools.js
+var ItemOffsetSchema = external_exports.number().int().min(0).default(0).describe("Index of the first report item (violations, then unresolved symbols) of the page to return");
+var declared = { annotations: { readOnlyHint: true }, _meta: BOUNDED_RESULT };
+function registerValidationTools(server2) {
+  const section = server2.registerTool("validate_prd_section", {
+    ...declared,
+    description: "Run deterministic Hard Output Rules validation on a single PRD section. Returns violations found \u2014 zero LLM calls, pure regex/parsing." + REPORT_PAGING_DESCRIPTION,
+    inputSchema: {
+      content: external_exports.string().describe("The markdown content of the PRD section"),
+      section_type: SectionTypeSchema.describe("The type of PRD section being validated"),
+      known_symbols: KnownSymbolsSchema,
+      item_offset: ItemOffsetSchema
+    }
+  }, async ({ content, section_type, known_symbols, item_offset }) => reportPageResult(withSymbolCheck(validateSection(content, section_type), content, known_symbols), item_offset));
+  const document = server2.registerTool("validate_prd_document", {
+    ...declared,
+    description: "Run full document validation including cross-section checks (SP arithmetic, AC numbering, FR-AC coverage, test traceability). Returns comprehensive validation report." + REPORT_PAGING_DESCRIPTION,
+    inputSchema: {
+      sections: external_exports.array(external_exports.object({ type: SectionTypeSchema.describe("Section type"), content: external_exports.string().describe("Section content") })).describe("Array of PRD sections to validate"),
+      known_symbols: KnownSymbolsSchema,
+      item_offset: ItemOffsetSchema
+    }
+  }, async ({ sections, known_symbols, item_offset }) => reportPageResult(withSymbolCheck(validateDocument(sections), sections.map(({ content }) => content), known_symbols), item_offset));
+  return { validate_prd_section: section, validate_prd_document: document };
 }
 
 // packages/mcp-server/dist/failure-mapper.js
@@ -109609,41 +109626,7 @@ var toolListStrategies = server.tool("list_available_strategies", "List thinking
     ]
   };
 });
-var ItemOffsetSchema = external_exports.number().int().min(0).default(0).describe("Index of the first report item (violations, then unresolved symbols) of the page to return");
-var toolValidateSection = server.registerTool("validate_prd_section", {
-  description: "Run deterministic Hard Output Rules validation on a single PRD section. Returns violations found \u2014 zero LLM calls, pure regex/parsing." + REPORT_PAGING_DESCRIPTION,
-  inputSchema: {
-    content: external_exports.string().describe("The markdown content of the PRD section"),
-    section_type: SectionTypeSchema.describe("The type of PRD section being validated"),
-    known_symbols: KnownSymbolsSchema,
-    item_offset: ItemOffsetSchema
-  },
-  annotations: { readOnlyHint: true },
-  _meta: BOUNDED_RESULT
-}, async ({ content, section_type, known_symbols, item_offset }) => {
-  const report = withSymbolCheck(validateSection(content, section_type), content, known_symbols);
-  return reportPageResult(report, item_offset);
-});
-var toolValidateDocument = server.registerTool("validate_prd_document", {
-  description: "Run full document validation including cross-section checks (SP arithmetic, AC numbering, FR-AC coverage, test traceability). Returns comprehensive validation report." + REPORT_PAGING_DESCRIPTION,
-  inputSchema: {
-    sections: external_exports.array(external_exports.object({
-      // Validate at MCP boundary so the cast at the call site is
-      // unnecessary. Pre-fix: `z.string()` + `s.type as SectionType`.
-      // Cross-audit code-reviewer H5 (Phase 3+4, 2026-04).
-      type: SectionTypeSchema.describe("Section type"),
-      content: external_exports.string().describe("Section content")
-    })).describe("Array of PRD sections to validate"),
-    known_symbols: KnownSymbolsSchema,
-    item_offset: ItemOffsetSchema
-  },
-  annotations: { readOnlyHint: true },
-  _meta: BOUNDED_RESULT
-}, async ({ sections, known_symbols, item_offset }) => {
-  const contents = sections.map((s) => s.content);
-  const report = withSymbolCheck(validateDocument(sections), contents, known_symbols);
-  return reportPageResult(report, item_offset);
-});
+var validationHandles = registerValidationTools(server);
 var toolQualityHistory = server.tool("get_quality_history", "Get historical PRD quality scores from the evidence repository", {
   limit: external_exports.number().int().min(1).max(200).default(20).describe("Maximum number of records to return")
 }, { readOnlyHint: true }, async ({ limit }) => {
@@ -109707,8 +109690,7 @@ var ALL_TOOL_HANDLES = {
   check_health: toolCheckHealth,
   get_prd_context_info: toolGetPrdContextInfo,
   list_available_strategies: toolListStrategies,
-  validate_prd_section: toolValidateSection,
-  validate_prd_document: toolValidateDocument,
+  ...validationHandles,
   get_quality_history: toolQualityHistory,
   get_strategy_effectiveness: toolStrategyEffectiveness,
   ...feedbackHandles,

@@ -20,6 +20,7 @@ import {
   type PipelineState,
   type ActionResult,
 } from "../index.js";
+import { sectionDraft } from "../handlers/section-generation/section-draft.js";
 import { failSection } from "../handlers/section-generation/validate-and-advance.js";
 
 /**
@@ -199,6 +200,16 @@ describe("section-generation — codebase_grounding flows into the draft prompt"
     );
     expect(prompt).toContain("<codebase_grounding>");
     expect(prompt).toContain("loginHandler");
+  });
+
+  it.each([null, "none", 0])("reads the flat grounding beside a .prd_context that is no object: %j", (prd_context) => {
+    expect(draftPromptWithGrounding("grounding-beside", { ...PRD_CONTEXT_GROUNDING, prd_context })).toContain("loginHandler");
+  });
+
+  it("asks for no draft before the kind of PRD is known", () => {
+    const { state } = driveToSectionRecall("no-context");
+    expect(() => sectionDraft({ ...state, prd_context: null }, state.sections[0]!, { recall_summary: "", prior_violations: [], review_share: undefined }))
+      .toThrow("section-generation reached without prd_context");
   });
 });
 

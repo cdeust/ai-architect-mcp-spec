@@ -113,6 +113,12 @@ describe("a hosted Define whose judge reply cannot be read", () => {
       "genius:borges on claude-opus-5-5 (parse_error) gave no readable verdict on AC-003 in 2 replies.") });
   });
 
+  it("names only the judge still unread when the other answered the second time", () => {
+    const { action } = drive(hostedState(), { judge: (invocation, round) => round === 1 && asksAbout(invocation, "FR-002") ? passing(invocation) : "?" });
+    expect(action).toMatchObject({ kind: "failed", reason: "judge_reply_unreadable: genius:borges on claude-opus-5-5 (parse_error) gave no readable " +
+      "verdict on AC-001, AC-002, AC-003 in 2 replies. The text was not judged on these claims, so nothing was revised." });
+  });
+
   it("keeps a verdict it read, and the reason it stops, within what a saved run holds", () => {
     const long = ({ prompt }: Invocation) =>
       JSON.stringify(claimIdsInJudgePrompt(prompt).filter((id) => id !== "AC-002").map((id) => ({ ...pass(id), rationale: "r".repeat(5_000) })));
@@ -227,8 +233,21 @@ describe("the judge batch a host resumes", () => {
     const again = step({ state: held });
     expect(again.action).toEqual(action);
     expect(again.state.verification_plan).toEqual(state.verification_plan);
-    const late = step({ state: held, result: { kind: "subagent_batch_result", batch_id: action.batch_id, responses: [] } });
-    expect(judged(late.state).map(({ caveats }) => caveats)).toEqual(Array(3).fill(["plan_mismatch", "mismatch_kind:content_mutation"]));
+    const changed = (claims: { claim_ids: string[]; judges: typeof judges }) => judged(step({
+      state: { ...state, verification_plan: { ...state.verification_plan!, ...claims } },
+      result: { kind: "subagent_batch_result", batch_id: action.batch_id, responses: [] },
+    }).state);
+    const unmatched = (claim_id: string, judge: unknown, kind: string) => expect.objectContaining({
+      claim_id, judge, verdict: "INCONCLUSIVE", caveats: ["plan_mismatch", `mismatch_kind:${kind}`], confidence: 0,
+      rationale: "Plan mismatch between Phase A and Phase B — original verdict cannot be parsed without JudgeRequest context",
+    });
+    const more = { claim_ids: [...claim_ids, "FR-003"], judges: [...judges, judges[0]!] };
+    expect(changed(more)).toEqual(more.claim_ids.map((claim, slot) => unmatched(claim, more.judges[slot], "content_mutation")));
+    // As many claims, one of them another; then the same claims in another order.
+    const other = [claim_ids[0]!, "FR-003"];
+    expect(changed({ claim_ids: other, judges })).toEqual(other.map((claim, slot) => unmatched(claim, judges[slot], "content_mutation")));
+    const reversed = [...claim_ids].reverse();
+    expect(changed({ claim_ids: reversed, judges })).toEqual(reversed.map((claim, slot) => unmatched(claim, judges[slot], "ordering_regression")));
   });
 
   it("is not asked again in a run without a planning request: the claim is reported unjudged, as before", () => {

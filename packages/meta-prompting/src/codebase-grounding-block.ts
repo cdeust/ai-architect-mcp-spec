@@ -72,64 +72,35 @@ export function renderGroundingBlock(
   grounding: CodebaseGrounding | undefined,
 ): string {
   if (!grounding) return "";
-
-  const symbols = grounding.matched_symbols ?? [];
-  const communities = grounding.impacted_communities ?? [];
-  const processes = grounding.impacted_processes ?? [];
-  const stats = grounding.graph_stats;
-  const summary = grounding.finding_summary?.trim() ?? "";
-
-  const hasStats =
-    !!stats &&
-    [stats.nodes, stats.edges, stats.communities, stats.processes].some(
-      (n) => typeof n === "number",
-    );
-  const hasContent =
-    symbols.length > 0 ||
-    communities.length > 0 ||
-    processes.length > 0 ||
-    summary.length > 0 ||
-    hasStats;
-  if (!hasContent) return "";
-
   const lines: string[] = [];
 
+  const summary = grounding.finding_summary?.trim();
   if (summary) lines.push(summary);
 
-  if (hasStats && stats) {
-    lines.push(
-      `Graph: ${stats.nodes ?? "?"} nodes, ${stats.edges ?? "?"} edges, ` +
-        `${stats.communities ?? "?"} communities, ${stats.processes ?? "?"} processes.`,
-    );
+  const { nodes, edges, communities, processes } = grounding.graph_stats ?? {};
+  if ([nodes, edges, communities, processes].some((n) => typeof n === "number")) {
+    lines.push(`Graph: ${nodes ?? "?"} nodes, ${edges ?? "?"} edges, ${communities ?? "?"} communities, ${processes ?? "?"} processes.`);
   }
 
+  const symbols = grounding.matched_symbols ?? [];
   if (symbols.length > 0) {
-    lines.push(
-      `Matched symbols (showing ${Math.min(symbols.length, GROUNDING_MAX_SYMBOLS)} of ${symbols.length}):`,
-    );
-    for (const s of symbols.slice(0, GROUNDING_MAX_SYMBOLS)) {
-      const label = s.name ?? s.qualified_name ?? "(unnamed)";
-      const file = s.file_path ? ` — ${s.file_path}` : "";
-      const community =
-        s.community_id !== undefined ? ` (community ${s.community_id})` : "";
-      lines.push(`  - ${label}${file}${community}`);
-    }
+    const shown = symbols.slice(0, GROUNDING_MAX_SYMBOLS);
+    lines.push(`Matched symbols (showing ${shown.length} of ${symbols.length}):`, ...shown.map(symbolLine));
   }
-
-  if (communities.length > 0) {
-    const shown = communities.slice(0, GROUNDING_MAX_COMMUNITY_NAMES);
-    lines.push(
-      `Impacted communities (${communities.length}): ${shown.join(", ")}`,
-    );
-  }
-
-  if (processes.length > 0) {
-    const shown = processes.slice(0, GROUNDING_MAX_PROCESS_NAMES);
-    lines.push(
-      `Impacted processes (${processes.length}): ${shown.join(", ")}`,
-    );
-  }
+  lines.push(...namesLine("communities", grounding.impacted_communities, GROUNDING_MAX_COMMUNITY_NAMES));
+  lines.push(...namesLine("processes", grounding.impacted_processes, GROUNDING_MAX_PROCESS_NAMES));
 
   // Names, paths and summaries come from the repository's index: data.
-  return dataBlock("codebase_grounding", lines.join("\n"));
+  return lines.length === 0 ? "" : dataBlock("codebase_grounding", lines.join("\n"));
+}
+
+function symbolLine({ name, qualified_name, file_path, community_id }: GroundedSymbol): string {
+  const file = file_path ? ` — ${file_path}` : "";
+  const community = community_id !== undefined ? ` (community ${community_id})` : "";
+  return `  - ${name ?? qualified_name ?? "(unnamed)"}${file}${community}`;
+}
+
+/** The impacted `kind`, counted whole and named up to `most`; no line without one. */
+function namesLine(kind: string, names: readonly string[] | undefined, most: number): string[] {
+  return names?.length ? [`Impacted ${kind} (${names.length}): ${names.slice(0, most).join(", ")}`] : [];
 }

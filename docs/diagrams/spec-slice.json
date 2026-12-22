@@ -125,7 +125,7 @@
     {
       "id": "portable-verifier", "stage": "verify", "title": "Portable verifier tools",
       "status": "ready", "practice": "feedback-loop", "page": 32,
-      "code": [{ "path": "packages/mcp-server/src/index.ts", "symbol": "validate_prd_document" }],
+      "code": [{ "path": "packages/mcp-server/src/validation-tools.ts", "symbol": "validate_prd_document" }],
       "tests": [{ "path": "packages/mcp-server/src/__tests__/validation-response-budget.test.ts",
         "title": "validate_prd_document pages the report of a whole document",
         "mentions": "validate_prd_document" }]
