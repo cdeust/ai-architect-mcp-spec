@@ -1,0 +1,84 @@
+{
+  "architecture": {
+    "title": "Spec's packages, and what each one may use",
+    "lead": "One row per layer. A package uses only packages of the rows below it; the generator reads each package.json and refuses a picture that says otherwise.",
+    "layers": [
+      [
+        { "package": "mcp-server", "says": "The MCP tools over stdio: start a run, take each result, serve the handoffs." },
+        { "package": "skill", "says": "What a Claude Code host follows to run the actions the server emits." }
+      ],
+      [
+        { "package": "benchmark", "says": "Prompt evals, calibration and the pass-rate gate." },
+        { "package": "ecosystem-adapters", "says": "Adapters to the companion tools and the evidence store." }
+      ],
+      [
+        { "package": "orchestration", "says": "The pipeline reducer: from a state and a result to the next action." }
+      ],
+      [
+        { "package": "meta-prompting", "says": "Builds the prompts of the drafts and reviews." }
+      ],
+      [
+        { "package": "strategy", "says": "Chooses the reasoning strategy of a section." },
+        { "package": "validation", "says": "The deterministic rules a document must satisfy." },
+        { "package": "verification", "says": "Claims, judge panels and their consensus." }
+      ],
+      [
+        { "package": "core", "says": "Domain types and contracts. It uses no other package." }
+      ]
+    ]
+  },
+  "run": {
+    "title": "How a run works",
+    "lead": "Spec decides the next action and records its result. The host runs every model call, question and write. Spec calls no model, no network and no Codebase.",
+    "lanes": ["Host", "Spec"],
+    "steps": [
+      {
+        "from": "Host",
+        "to": "Spec",
+        "says": "start_pipeline: the request; for a planning run also the Step, the accepted intent and, hosted, the Codebase observations.",
+        "path": "packages/mcp-server/src/tools/start-pipeline.ts"
+      },
+      {
+        "from": "Spec",
+        "to": "Host",
+        "says": "A NextAction: ask the operator, call a model, write a file, or done.",
+        "path": "packages/orchestration/src/runner.ts"
+      },
+      {
+        "from": "Host",
+        "to": "Spec",
+        "says": "submit_action_result: what the host did. Repeat until a terminal action.",
+        "path": "packages/mcp-server/src/pipeline-tools.ts"
+      },
+      {
+        "from": "Spec",
+        "says": "Each drafted section is checked by rules and drafted again when it breaks one.",
+        "path": "packages/orchestration/src/handlers/section-generation.ts"
+      },
+      {
+        "from": "Spec",
+        "to": "Host",
+        "says": "Independent reviewers judge the claims, the scope and the edge cases of the Define.",
+        "path": "packages/orchestration/src/semantic-review.ts"
+      },
+      {
+        "from": "Spec",
+        "to": "Host",
+        "says": "The operator accepts the Define, or the hosted Define job ends here with its two receipts.",
+        "path": "packages/orchestration/src/define-acceptance.ts"
+      },
+      {
+        "from": "Spec",
+        "to": "Host",
+        "says": "The Plan is drafted from that Define, then reviewed by a second model.",
+        "path": "packages/orchestration/src/reviewed-plan.ts"
+      },
+      {
+        "from": "Host",
+        "to": "Spec",
+        "says": "get_pipeline_state reads the Define, its review and the reviewed Plan, bound by SHA-256.",
+        "path": "packages/mcp-server/src/tools/get-pipeline-state.ts"
+      }
+    ]
+  }
+}

@@ -12,12 +12,13 @@ import { copyFileSync, mkdirSync, mkdtempSync, readdirSync, rmSync, statSync, sy
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import {
-  FLOW_PATH, PLAYBOOK_PATH, README_PATH, SLICE_PATH, fileRepo, generate, isEntry, main, staleViews,
+  ARCHITECTURE_PATH, FLOW_PATH, PLAYBOOK_PATH, README_PATH, RUN_PATH, SLICE_PATH, fileRepo, generate, isEntry, main, staleViews,
 } from "./spec-diagrams.mjs";
 import { entryPractices, markedCapabilities, practiceCoverage, validateSlice, vitestProjects, witnessLine } from "./slice-model.mjs";
 import { renderFlow } from "./flow-view.mjs";
+import { STRUCTURE_PATH } from "./structure-view.mjs";
 import { layout, onBoundary, pathConflict, renderPlaybook, routeEdges } from "./playbook-view.mjs";
-import { BEGIN, END, LOOP_BEGIN, LOOP_END, markdownText, renderLoopBlock, renderReadmeBlock, withReadmeBlock, withReadmeBlocks } from "./readme-block.mjs";
+import { BEGIN, END, LOOP_BEGIN, LOOP_END, PLAYBOOK_BEGIN, PLAYBOOK_END, markdownText, renderLoopBlock, renderPlaybookBlock, renderReadmeBlock, withPlaybookBlock, withReadmeBlock, withReadmeBlocks } from "./readme-block.mjs";
 import { DIGEST_PATH, SHARED_FILES, SHARED_VIEW_PATH, checkDigests, sha256, sharedDescription } from "./shared-data.mjs";
 import { LOOK, badge, esc, fit, measure, wrap } from "./svg-kit.mjs";
 
@@ -36,6 +37,12 @@ function uniquelyCollected(rows, file, title, line) {
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../..");
 const SHARED_PATHS = [DIGEST_PATH, ...SHARED_FILES.map((name) => `docs/diagrams/${name}`)];
 const REPO = fileRepo(ROOT);
+/** What the structure views read: their file, each package manifest and the file of each step. */
+const STRUCTURE_SOURCES = [
+  STRUCTURE_PATH,
+  ...REPO.list("packages").filter((path) => /^packages\/[^/]+\/package\.json$/.test(path)),
+  ...JSON.parse(REPO.read(STRUCTURE_PATH)).run.steps.map((step) => step.path),
+];
 const SLICE = JSON.parse(REPO.read(SLICE_PATH));
 
 const copy = () => structuredClone(SLICE);
@@ -70,7 +77,7 @@ describe("the committed slice", () => {
   it("holds, and every view equals what it gives", () => {
     const { errors, views } = generate(REPO);
     expect(errors).toEqual([]);
-    expect([...views.keys()]).toEqual([FLOW_PATH, PLAYBOOK_PATH, README_PATH]);
+    expect([...views.keys()]).toEqual([FLOW_PATH, PLAYBOOK_PATH, ARCHITECTURE_PATH, RUN_PATH, README_PATH]);
     expect(staleViews(REPO, views)).toEqual([]);
   });
 
@@ -613,6 +620,30 @@ describe("the views follow the slice in both directions", () => {
   });
 });
 
+describe("the playbook section of the README", () => {
+  it("lists what is not built under its practice, and nothing that is", () => {
+    const block = renderPlaybookBlock(SLICE);
+    const readme = REPO.read(README_PATH);
+    expect(readme.slice(readme.indexOf(PLAYBOOK_BEGIN), readme.indexOf(PLAYBOOK_END) + PLAYBOOK_END.length)).toBe(block);
+    expect(block).toContain("## Which of the playbook's practices does Spec cover, and where are its gaps?");
+    expect(block).toContain("- Evals: Live model eval run in CI with API key `next`.");
+    expect(block).not.toContain("Prompt eval harness");
+    expect(block).not.toContain("Architect OS returns its step record `ready`");
+  });
+
+  it("says so when every capability of a practice is built", () => {
+    const built = { ...SLICE, capabilities: SLICE.capabilities.filter((cap) => cap.status === "ready") };
+    const block = renderPlaybookBlock(built);
+    expect(block).toContain("Every capability of the practices Spec touches is built.");
+    expect(block).not.toContain("Not built yet");
+  });
+
+  it("refuses a README without exactly one playbook section", () => {
+    expect(() => withPlaybookBlock(`${PLAYBOOK_BEGIN} only`, SLICE)).toThrow("README_BLOCK_MISSING: README.md needs exactly one spec-playbook block");
+    expect(withPlaybookBlock(`a ${PLAYBOOK_BEGIN} old ${PLAYBOOK_END} b`, SLICE)).toBe(`a ${renderPlaybookBlock(SLICE)} b`);
+  });
+});
+
 describe("a view edited by hand is refused", () => {
   const edits = [
     ["a next item redrawn ready", FLOW_PATH, (svg) => svg.replace(groupOf(svg, "cap-model-evals-live"), groupOf(svg, "cap-model-evals-live").replace(/>next</, ">ready<"))],
@@ -634,7 +665,7 @@ describe("the command", () => {
     expect(main([], REPO, () => written.push("x"), (l) => lines.push(l))).toBe(0);
     expect(written).toEqual([]);
     expect(main(["--write"], REPO, (p, c) => written.push([p, c === REPO.read(p)]), (l) => lines.push(l))).toBe(0);
-    expect(written).toEqual([[FLOW_PATH, true], [PLAYBOOK_PATH, true], [README_PATH, true]]);
+    expect(written).toEqual([FLOW_PATH, PLAYBOOK_PATH, ARCHITECTURE_PATH, RUN_PATH, README_PATH].map((path) => [path, true]));
     expect(lines).toEqual([]);
     const stale = overlay({ [FLOW_PATH]: "<svg/>" });
     expect(main([], stale, () => {}, (l) => lines.push(l))).toBe(1);
@@ -815,7 +846,7 @@ describe("the command", () => {
   it("runs as a command: writes every view of a copy whose views are stale", () => {
     const dir = mkdtempSync(join(tmpdir(), "spec-diagrams-"));
     symlinkSync(join(ROOT, "node_modules"), join(dir, "node_modules"), "junction");
-    const files = [SLICE_PATH, "docs/ROADMAP.md", "vitest.config.mts", README_PATH, ...SHARED_PATHS,
+    const files = [SLICE_PATH, "docs/ROADMAP.md", "vitest.config.mts", README_PATH, ...SHARED_PATHS, ...STRUCTURE_SOURCES,
       ...SLICE.capabilities.flatMap((c) => [...(c.code ?? []), ...(c.tests ?? [])].map((e) => e.path)),
       ...readdirSync(join(ROOT, "scripts/diagrams")).filter((n) => n.endsWith(".mjs")).map((n) => `scripts/diagrams/${n}`)];
     try {
@@ -834,7 +865,7 @@ describe("the command", () => {
           return { status: error.status, stderr: String(error.stderr) };
         }
       };
-      const views = [FLOW_PATH, PLAYBOOK_PATH, README_PATH];
+      const views = [FLOW_PATH, PLAYBOOK_PATH, ARCHITECTURE_PATH, RUN_PATH, README_PATH];
       expect(run([])).toEqual({ status: 1, stderr: views.map((view) => `VIEW_STALE ${view}: run \`pnpm diagrams\`\n`).join("") });
       expect(run(["--write"])).toEqual({ status: 0, stderr: "" });
       const copied = fileRepo(dir);
@@ -854,7 +885,10 @@ describe("the command", () => {
       for (const name of readdirSync(join(ROOT, "scripts/diagrams")).filter((n) => n.endsWith(".mjs"))) {
         copyFileSync(join(ROOT, "scripts/diagrams", name), join(dir, "scripts/diagrams", name));
       }
-      for (const path of SHARED_PATHS) copyFileSync(join(ROOT, path), join(dir, path));
+      for (const path of [...SHARED_PATHS, ...STRUCTURE_SOURCES]) {
+        mkdirSync(dirname(join(dir, path)), { recursive: true });
+        copyFileSync(join(ROOT, path), join(dir, path));
+      }
       const broken = copy();
       broken.version = 2;
       writeFileSync(join(dir, SLICE_PATH), JSON.stringify(broken));

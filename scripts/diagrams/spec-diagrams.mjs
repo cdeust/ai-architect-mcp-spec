@@ -8,9 +8,11 @@
  * Exit 2 when the slice or a shared file is refused, a source is not JSON or a
  * text does not fit its place (each reason printed), or the arguments are not
  * one of the two forms above. The views are
- * docs/diagrams/spec-delivery-flow.svg, docs/diagrams/spec-playbook.svg and the
- * spec-loop and spec-slice blocks of README.md; none is edited by hand.
- * docs/diagrams/three-repositories.svg is architect-os's, copied with its digest.
+ * docs/diagrams/spec-delivery-flow.svg, docs/diagrams/spec-playbook.svg,
+ * docs/diagrams/spec-architecture.svg, docs/diagrams/spec-run.svg and the
+ * spec-loop, spec-structure and spec-slice blocks of README.md; none is edited
+ * by hand. docs/diagrams/three-repositories.svg is architect-os's, copied with
+ * its digest.
  */
 
 import { existsSync, readFileSync, readdirSync, realpathSync, statSync, writeFileSync } from "node:fs";
@@ -19,12 +21,15 @@ import { fileURLToPath } from "node:url";
 import { validateSlice } from "./slice-model.mjs";
 import { renderFlow } from "./flow-view.mjs";
 import { renderPlaybook } from "./playbook-view.mjs";
-import { withReadmeBlocks } from "./readme-block.mjs";
+import { withReadmeBlocks, withStructureBlock } from "./readme-block.mjs";
 import { SHARED_VIEW_PATH, checkDigests } from "./shared-data.mjs";
+import { STRUCTURE_PATH, renderArchitecture, renderRun, validateStructure } from "./structure-view.mjs";
 
 export const SLICE_PATH = "docs/diagrams/spec-slice.json";
 export const FLOW_PATH = "docs/diagrams/spec-delivery-flow.svg";
 export const PLAYBOOK_PATH = "docs/diagrams/spec-playbook.svg";
+export const ARCHITECTURE_PATH = "docs/diagrams/spec-architecture.svg";
+export const RUN_PATH = "docs/diagrams/spec-run.svg";
 export const README_PATH = "README.md";
 
 /** A reader of the repository at `root`: the text of a file (read once), or undefined; the files under a directory. */
@@ -78,15 +83,18 @@ export function fileRepo(root, readDirectory = readdirSync, inspectLink = statSy
 export function generate(repo) {
   const shared = checkDigests(repo);
   if (shared.length > 0) return { errors: shared, views: new Map() };
-  const source = parsed(repo, SLICE_PATH);
-  if (source.error) return { errors: [source.error], views: new Map() };
-  const slice = source.value;
-  const errors = validateSlice(slice, repo);
+  const sources = [SLICE_PATH, STRUCTURE_PATH].map((path) => parsed(repo, path));
+  const unreadable = sources.filter((source) => source.error).map((source) => source.error);
+  if (unreadable.length > 0) return { errors: unreadable, views: new Map() };
+  const [slice, structure] = sources.map((source) => source.value);
+  const errors = [...validateSlice(slice, repo), ...validateStructure(structure, repo)];
   if (errors.length > 0) return { errors, views: new Map() };
   const views = new Map([
     [FLOW_PATH, renderFlow(slice)],
     [PLAYBOOK_PATH, renderPlaybook(slice)],
-    [README_PATH, withReadmeBlocks(repo.read(README_PATH), slice, repo.read(SHARED_VIEW_PATH))],
+    [ARCHITECTURE_PATH, renderArchitecture(structure, repo)],
+    [RUN_PATH, renderRun(structure)],
+    [README_PATH, withStructureBlock(withReadmeBlocks(repo.read(README_PATH), slice, repo.read(SHARED_VIEW_PATH)), structure, repo)],
   ]);
   return { errors, views };
 }
