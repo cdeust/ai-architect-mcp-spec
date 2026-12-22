@@ -21,7 +21,7 @@
       {
         "title": "The pipeline",
         "packages": [
-          { "package": "orchestration", "says": "From the state of a run and a result to one action. It keeps nothing and calls nothing." }
+          { "package": "orchestration", "says": "step() turns the state of a run and a result into one action; it writes nothing and calls no service. Also a store of runs in memory." }
         ],
         "draft": { "says": "step() takes it in and has it checked.", "path": "packages/orchestration/src/runner.ts", "symbol": "export function step(" }
       },
@@ -52,20 +52,20 @@
   },
   "run": {
     "title": "Who does what in a run?",
-    "lead": "Spec decides one action at a time and the host carries it out. Every model call, question and write is the host's: Spec calls no model and no other service.",
+    "lead": "Spec decides one action at a time and the host carries it out. Every model call, question and document write is the host's. Spec calls no model and no other service; it keeps its runs and its own measures on the local disk.",
     "parts": [
       {
         "title": "The loop of every run",
         "steps": [
           {
             "by": "Host", "title": "Start the run",
-            "says": "The host sends your request. For a planning run it adds the Step, the accepted intent and, hosted, what Codebase observed.",
+            "says": "The host sends your request. For a planning run it adds the Step, and can add the accepted intent and what Codebase observed.",
             "exchange": [{ "from": "Host", "carries": "start_pipeline" }],
             "example": {
               "path": "packages/mcp-server/src/__tests__/fixtures/define-delivery-command.json",
               "says": [["You ask", "Specify npm run deliver -- <name> for a commit already prepared in the delivery worktree."]]
             },
-            "stop": "the request is not the accepted intent",
+            "stop": "a planning run's request is not its accepted intent",
             "code": [
               { "path": "packages/mcp-server/src/tools/start-pipeline.ts", "symbol": "\"start_pipeline\"" },
               { "path": "packages/mcp-server/src/tools/start-pipeline.ts", "symbol": "plan_intent_mismatch" }
@@ -108,7 +108,7 @@
             "by": "Spec", "title": "Check each draft",
             "says": "Fixed rules read every section, with no model. A section that still breaks one after its last attempt is marked failed.",
             "chain": ["A model drafts", "Spec checks the rules", "Section kept"],
-            "back": "A broken rule sends it back: 3 attempts in all.",
+            "back": "A broken rule sends it back: 3 attempts per version.",
             "code": [
               { "path": "packages/orchestration/src/handlers/section-generation/validate-and-advance.ts", "symbol": "validateSection(" },
               { "path": "packages/orchestration/src/handlers/section-generation-constants.ts", "symbol": "MAX_ATTEMPTS = 3" }
@@ -122,11 +122,14 @@
           },
           {
             "by": "Host", "title": "Judge the document",
-            "says": "Separate model sessions judge the claims and Spec weighs their verdicts. In a planning run, another looks for scope creep and missing edge cases.",
+            "says": "Separate model sessions judge the claims and Spec weighs their verdicts. Another looks for scope creep and missing edge cases: always in a planning run, on request in any other.",
             "exchange": [{ "from": "Spec", "carries": "spawn_subagents" }, { "from": "Host", "carries": "their verdicts" }],
+            "chain": ["Sections drafted", "Document judged", "Document passed"],
+            "back": "In a planning run, a refused document is drafted again: from your answers or, hosted, from the review, twice at most.",
             "code": [
               { "path": "packages/orchestration/src/handlers/self-check.ts", "symbol": "dispatchVerify(" },
-              { "path": "packages/orchestration/src/semantic-review.ts", "symbol": "Return one JSON object with keys scope_creep and missing_edge_case" }
+              { "path": "packages/orchestration/src/semantic-review.ts", "symbol": "Return one JSON object with keys scope_creep and missing_edge_case" },
+              { "path": "packages/orchestration/src/handlers/define-findings.ts", "symbol": "HOSTED_REVISIONS = 2" }
             ]
           }
         ]
@@ -136,7 +139,7 @@
         "steps": [
           {
             "by": "You", "title": "Accept the Define",
-            "says": "The Define is the reviewed specification. The run waits until you have read it and answered. Hosted, the job ends here with its two receipts.",
+            "says": "The Define is the reviewed specification. The run waits until you have read it and answered. Hosted, nobody is asked: a Define that passes its review ends the job, served with that review.",
             "example": {
               "title": "Your two answers",
               "path": "packages/orchestration/src/define-acceptance.ts",

@@ -58,7 +58,7 @@
         ]
       } },
     { "id": "verify", "number": 2, "title": "Verify the PRD", "owner": "spec",
-      "text": "Each section is drafted, checked by rules, then judged by independent reviewers. You answer what they find.",
+      "text": "Each section is drafted, checked by rules, then judged by independent reviewers. A planning run asks you about each finding; hosted, the drafter repairs them, twice at most.",
       "example": {
         "path": "packages/mcp-server/src/__tests__/fixtures/define-delivery-command.json",
         "says": [
