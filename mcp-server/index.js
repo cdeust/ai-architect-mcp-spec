@@ -59940,17 +59940,28 @@ function defineUnseenCharacters(state, section, draft) {
   const drafted = draftIssues(state, section, draft);
   if (!drafted)
     return [];
-  const carriageReturn = draft.includes("\r") ? [`${UNSEEN_CHARACTER_REFUSAL}: ${codePointName("\r")} at ${section}`] : [];
+  const carriageReturn = draft.includes("\r") ? [`${section} ${codePointName("\r")}`] : [];
   return [...carriageReturn, ...drafted.issues.filter(isUnseenCharacterIssue).map((issue2) => {
     const path2 = drafted.list === void 0 ? issue2.path : [drafted.list, ...issue2.path];
     const [head, index2] = path2;
     const item = head === "requirements" || head === "acceptance" ? drafted.projection[head][index2] : void 0;
-    return `${issue2.message} at ${path2.map(String).join(".")}${item ? ` (${item.id})` : ""}`;
+    return `${item?.id ?? path2.map(String).join(".")} ${issue2.message.slice(`${UNSEEN_CHARACTER_REFUSAL}: `.length)}`;
   })];
+}
+var NAMED_UNSEEN = 3;
+function unseenViolation(state, section, draft) {
+  const found = defineUnseenCharacters(state, section, draft);
+  const others = found.length - NAMED_UNSEEN;
+  const named = found.slice(0, NAMED_UNSEEN).join(", ") + (others > 0 ? ` and ${others} more` : "");
+  return found.length === 0 ? [] : [`[unseen_character] ${UNSEEN_CHARACTER_REFUSAL}: ${named}. Write plain text: no invisible character, no tab, no carriage return alone, and no emoji presentation selector U+FE0F after an emoji.`];
 }
 function emptiedDefinitions(section, text3) {
   const { requirements, acceptance } = projectDefineDocument([{ type: section, content: text3 }]);
   return [...requirements, ...acceptance].map(({ id }) => `- ${id}:`).join("\n");
+}
+function unseenDefinitions(section, text3) {
+  const { requirements, acceptance } = projectDefineDocument([{ type: section, content: text3 }]);
+  return [...requirements, ...acceptance].map(({ id }) => `- ${id}: x\u{10FFFF}`).join("\n") + "\r";
 }
 
 // packages/orchestration/dist/define-revision.js
@@ -60644,7 +60655,8 @@ var PLAIN_IDS = { batch_id: VERIFY_BATCH_ID, invocation_suffix: "" };
 function verifyIds(state, retries = 0) {
   if (!state.planning_request)
     return PLAIN_IDS;
-  const document = createHash5("sha256").update(JSON.stringify({ run_id: state.run_id, sections: gatherSections(state) })).digest("hex");
+  const refusals = state.define_revision?.rounds.length;
+  const document = createHash5("sha256").update(JSON.stringify({ run_id: state.run_id, sections: gatherSections(state), refusals })).digest("hex");
   const ending = `_${document}${retries === 0 ? "" : `_retry_${retries}`}`;
   return { batch_id: VERIFY_BATCH_ID + ending, invocation_suffix: ending };
 }
@@ -60780,7 +60792,10 @@ function worstRetry(state, section, revises) {
   return [
     ...revisionSectionViolations(state, section, carelessRevision(state.define_revision.rounds, section.section_type)),
     shareMessage(MODEL_ACTION_MAX_CHARS, MODEL_ACTION_MAX_CHARS, MODEL_ACTION_MAX_CHARS),
-    ...revises === "" ? [] : projectionViolation(state, section.section_type, emptiedDefinitions(section.section_type, revises))
+    ...revises === "" ? [] : [
+      ...projectionViolation(state, section.section_type, emptiedDefinitions(section.section_type, revises)),
+      ...unseenViolation(state, section.section_type, unseenDefinitions(section.section_type, revises))
+    ]
   ];
 }
 function drafterChars(state, routing, { planned, texts }, own2, revises, rounds) {
@@ -60926,7 +60941,7 @@ function validateAndAdvance(state, active, draft, draftActionFn) {
   violations.push(...revisionViolations(state, active, draft));
   violations.push(...shareViolation(state, active.section_type, draft));
   violations.push(...projectionViolation(state, active.section_type, draft));
-  violations.push(...defineUnseenCharacters(state, active.section_type, draft).map((refusal3) => `[unseen_character] ${refusal3}. Write plain text: no invisible character, no tab, no carriage return alone, and no emoji presentation selector U+FE0F after an emoji.`));
+  violations.push(...unseenViolation(state, active.section_type, draft));
   const advisories = report.violations.filter((v) => !isBlockingViolation(v)).map((v) => `[${v.rule}] ${v.message}`);
   const { violationsForNextAttempt, attemptLogEntry } = applyRetryArmPolicy(state, active, violations);
   const activeWithLog = {
