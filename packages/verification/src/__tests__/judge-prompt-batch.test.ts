@@ -104,8 +104,9 @@ describe("a judge's context is one data block per kind, and none when empty", ()
       '<memory_context>\n["m"]\n</memory_context>\n\n';
     expect(prompt).toContain(blocks);
     // The rules that say how to read the codebase excerpts come with them.
-    const rules = "- A file or declaration listed in <codebase_context> exists at the commit it names: relying on it is no reason for INCONCLUSIVE.\n" +
-      "- <codebase_context> is incomplete: that it does not list a name is, on its own, no reason for INCONCLUSIVE or FAIL.\n";
+    const rules = "- A file or declaration that <codebase_context> lists or states exists: relying on it is no reason for INCONCLUSIVE.\n" +
+      "- <codebase_context> is incomplete: that it does not show a name proves nothing, and is no reason for FAIL.\n" +
+      "- A claim that takes for existing a file or declaration <codebase_context> does not show is INCONCLUSIVE on that point: name it in the rationale. A name the change creates needs no such proof.\n";
     expect(prompt).toContain(rules);
     // Without context the prompt is the same, less these blocks and rules, and nothing put in their place.
     expect(build({ prd_excerpt: "", codebase_excerpts: [], memory_excerpts: [] })).toBe(prompt.replace(blocks, "").replace(rules, ""));

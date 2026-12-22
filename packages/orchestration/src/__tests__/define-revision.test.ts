@@ -56,6 +56,8 @@ interface Script {
   readonly draft?: (section: string, prompt: string) => string | undefined;
   /** A judge's verdict on a claim, from the prompt it was asked in; PASS by default. */
   readonly judge?: (claim: string, prompt: string) => { verdict: string; rationale: string } | undefined;
+  /** The words of the request the scope review cites for an edge the Define misses; none by default. */
+  readonly missingEdge?: string;
   /** The operator's answer to a finding's question; without one the drive stops at the question. */
   readonly operator?: (question: Ask) => { selected?: string[]; freeform?: string } | undefined;
 }
@@ -86,7 +88,8 @@ function modelText(script: Script, action: Batch, invocation: Batch["invocations
   }
   if (action.batch_id.startsWith("self_check_scope_coverage_")) {
     const clear = { status: "clear", citations: [] };
-    return JSON.stringify({ scope_creep: clear, missing_edge_case: clear });
+    const missing = script.missingEdge && { status: "finding", citations: [{ source_id: "request", quote: script.missingEdge }] };
+    return JSON.stringify({ scope_creep: clear, missing_edge_case: missing || clear });
   }
   if (action.batch_id.startsWith("self_check_verify")) {
     return JSON.stringify(claimIdsInJudgePrompt(prompt).map((claim_id) => ({
@@ -142,9 +145,15 @@ function begin(init: Partial<Parameters<typeof newPipelineState>[0]> = {}): Out 
 function proceed(script: Script, out: Pick<Out, "state" | "action"> & Partial<Pick<Out, "messages">>,
   stop: (action: NextAction) => boolean = () => false): Trace {
   const trace: Trace = { state: out.state, action: out.action, actions: [out.action], messages: [...(out.messages ?? [])] };
+  const answered = new Set<string>();
   for (let turn = 0; turn < 300; turn++) {
     const { action } = trace;
     if (action.kind === "done" || action.kind === "failed" || stop(action)) return trace;
+    if (action.kind === "spawn_subagents") {
+      // architect-os, drive-spec.ts: SPEC_ACKNOWLEDGED_BATCH_REISSUED ends the run on a batch it already answered.
+      if (answered.has(sha(action))) throw new Error(`Batch reissued: ${action.batch_id}`);
+      answered.add(sha(action));
+    }
     const result = respond(script, action);
     if (result === undefined) return trace;
     const next = step({ state: trace.state, result, dispatched: action });
@@ -892,7 +901,9 @@ describe("hosted Define from an accepted intent", () => {
     const judged = actions.flatMap(a => a.kind === "spawn_subagents" && a.batch_id.startsWith("self_check_verify")
       ? a.invocations.map(invocation => invocation.prompt) : []);
     expect(judged.length).toBeGreaterThan(0);
-    for (const prompt of judged) expect(prompt).toContain(dataBlock("codebase_context", [JSON.stringify({ define_grounding_v1 })]));
+    // With them, the accepted request: it may state that a file exists where no declaration is listed.
+    const read = dataBlock("codebase_context", [JSON.stringify({ define_grounding_v1 }), JSON.stringify({ accepted_request: state.feature_description })]);
+    for (const prompt of judged) expect(prompt).toContain(read);
     const proof = readHostedDefineReview(state, "delivery");
     expect(proof).toHaveProperty("define_grounding_sha256", digest(JSON.stringify(define_grounding_v1)));
     expect(JSON.stringify(proof)).not.toContain("reader.ts");
@@ -1214,6 +1225,29 @@ describe("hosted Define from an accepted intent", () => {
     expect(openFinding(state)?.round.findings[0]?.subject).toBe("AC-002");
     expect(readDefineHandoff(state, action)).toHaveProperty("error.code", "define_not_ready");
     expect(readHostedDefineReview(state, "delivery")).toEqual(unavailable);
+  });
+
+  it("asks for no batch twice when two reviews make the same finding", () => {
+    // The first sections never change and the review repeats its finding: without the number of the revision,
+    // their drafts of revision 2 would be the batches of revision 1, which the host has already answered.
+    let revision = 0;
+    const draft: Script["draft"] = (section, prompt) => {
+      if (section !== "testing" || !prompt.includes("<revision>")) return undefined;
+      return `${FIRST.testing} Record attempt ${++revision}.`;
+    };
+    const { action, actions } = proceed({ draft, missingEdge: "OAuth login" }, hosted());
+    expect(revision).toBe(2);
+    expect(reports(actions)).toHaveLength(3);
+    expect(action).toMatchObject({ kind: "done", outcome: { status: "needs_attention" } });
+    const drafts = actions.filter(isDraftOf("overview")).map(a => batch(a).invocations[0]!.description);
+    expect(drafts[0]).not.toContain("revision");
+    expect(drafts.slice(1).map(text => text.replace(drafts[0]!, ""))).toEqual([" (revision 1)", " (revision 2)"]);
+  });
+
+  it("names the revision in the draft of the tickets, whose sources can return to an earlier text", () => {
+    const { actions } = proceed(refuseAc2, hosted());
+    const tickets = actions.flatMap(a => a.kind === "spawn_subagents" && a.batch_id.startsWith("jira") ? [a.invocations[0]!.description] : []);
+    expect(tickets).toEqual(["Generate JIRA tickets from PRD", "Generate JIRA tickets from PRD (revision 1)"]);
   });
 
   it("records every finding of its review: it spends no operator turn", () => {

@@ -232,7 +232,7 @@ function handleSelfCheckPhaseA(
     return finalize(state);
   }
 
-  const plan = planDocumentVerification(sections, { codebase_excerpts: groundingExcerpts(state.planning_request?.define_grounding_v1) });
+  const plan = planDocumentVerification(sections, { codebase_excerpts: groundingExcerpts(state.feature_description, state.planning_request?.define_grounding_v1) });
   // Mechanical-tier claims (claim-tier.ts) never enter judge_requests — they
   // get a rule-tier verdict directly, regardless of which fast-path/dispatch
   // branch the subjective-tier claims below take.

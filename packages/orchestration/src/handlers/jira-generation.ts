@@ -20,6 +20,7 @@
 import type { StepHandler } from "../runner.js";
 import type { JiraResult, SectionType } from "@prd-gen/core";
 import { appendError, type PipelineState } from "../types/state.js";
+import { revisionLabel } from "../define-revision.js";
 import { buildJiraPrompt } from "@prd-gen/meta-prompting";
 import { projectDefineDocument } from "@prd-gen/validation";
 import { documentSections } from "../section-plan.js";
@@ -187,7 +188,7 @@ function ticketsAction(state: PipelineState, sources: ReturnType<typeof gatherSo
   const invocation = {
     invocation_id: INVOCATION_ID,
     subagent_type: "zetetic-team-subagents:engineer",
-    description: "Generate JIRA tickets from PRD",
+    description: `Generate JIRA tickets from PRD${revisionLabel(state)}`,
     prompt: ticketsPrompt(state, sources),
     isolation: "none" as const,
   };
