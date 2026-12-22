@@ -58771,6 +58771,79 @@ function deterministicViolationsLine({ violations }) {
   return `${DETERMINISTIC_VIOLATIONS_PREFIX}${violations.length} in the whole document (${blocking.length} blocking, ${critical} of them critical; ${advisory} advisory, which block nothing)`;
 }
 
+// packages/orchestration/dist/decisions/policy-status.table.js
+var POLICY_STATUS_TABLE = {
+  "false/false/quiet/quiet": "pass",
+  "false/false/quiet/warn": "pass",
+  "false/false/quiet/ask": "needs_attention",
+  "false/false/quiet/block": "blocked",
+  "false/false/warn/quiet": "pass",
+  "false/false/warn/warn": "pass",
+  "false/false/warn/ask": "needs_attention",
+  "false/false/warn/block": "blocked",
+  "false/false/ask/quiet": "needs_attention",
+  "false/false/ask/warn": "needs_attention",
+  "false/false/ask/ask": "needs_attention",
+  "false/false/ask/block": "blocked",
+  "false/false/block/quiet": "blocked",
+  "false/false/block/warn": "blocked",
+  "false/false/block/ask": "blocked",
+  "false/false/block/block": "blocked",
+  "false/true/quiet/quiet": "blocked",
+  "false/true/quiet/warn": "blocked",
+  "false/true/quiet/ask": "blocked",
+  "false/true/quiet/block": "blocked",
+  "false/true/warn/quiet": "blocked",
+  "false/true/warn/warn": "blocked",
+  "false/true/warn/ask": "blocked",
+  "false/true/warn/block": "blocked",
+  "false/true/ask/quiet": "blocked",
+  "false/true/ask/warn": "blocked",
+  "false/true/ask/ask": "blocked",
+  "false/true/ask/block": "blocked",
+  "false/true/block/quiet": "blocked",
+  "false/true/block/warn": "blocked",
+  "false/true/block/ask": "blocked",
+  "false/true/block/block": "blocked",
+  "true/false/quiet/quiet": "blocked",
+  "true/false/quiet/warn": "blocked",
+  "true/false/quiet/ask": "blocked",
+  "true/false/quiet/block": "blocked",
+  "true/false/warn/quiet": "blocked",
+  "true/false/warn/warn": "blocked",
+  "true/false/warn/ask": "blocked",
+  "true/false/warn/block": "blocked",
+  "true/false/ask/quiet": "blocked",
+  "true/false/ask/warn": "blocked",
+  "true/false/ask/ask": "blocked",
+  "true/false/ask/block": "blocked",
+  "true/false/block/quiet": "blocked",
+  "true/false/block/warn": "blocked",
+  "true/false/block/ask": "blocked",
+  "true/false/block/block": "blocked",
+  "true/true/quiet/quiet": "blocked",
+  "true/true/quiet/warn": "blocked",
+  "true/true/quiet/ask": "blocked",
+  "true/true/quiet/block": "blocked",
+  "true/true/warn/quiet": "blocked",
+  "true/true/warn/warn": "blocked",
+  "true/true/warn/ask": "blocked",
+  "true/true/warn/block": "blocked",
+  "true/true/ask/quiet": "blocked",
+  "true/true/ask/warn": "blocked",
+  "true/true/ask/ask": "blocked",
+  "true/true/ask/block": "blocked",
+  "true/true/block/quiet": "blocked",
+  "true/true/block/warn": "blocked",
+  "true/true/block/ask": "blocked",
+  "true/true/block/block": "blocked"
+};
+
+// packages/orchestration/dist/decisions/policy-status.js
+function policyStatus(seen) {
+  return POLICY_STATUS_TABLE[`${seen.hasDefineFinding}/${seen.hasBlockingClaim}/${seen.unsampled}/${seen.disagreement}`];
+}
+
 // packages/orchestration/dist/handlers/verification-policy.js
 var DEFAULT_VERIFICATION_POLICY = {
   block_on: ["FAIL"],
@@ -58814,7 +58887,7 @@ function crossModelDisagreements(verdicts) {
   }
   return out;
 }
-function evaluatePolicy(verification, policy) {
+function evaluatePolicy(verification, policy, hasDefineFinding = false) {
   const verdicts = verification?.judge_verdicts ?? [];
   const totalSubjective = verification?.total_subjective_claims ?? 0;
   const blockSet = new Set(policy.block_on);
@@ -58831,42 +58904,31 @@ function evaluatePolicy(verification, policy) {
   const unsampledRatio = totalSubjective > 0 ? 1 - sampledRatio : 0;
   const ratioBreached = totalSubjective > 0 && sampledRatio < policy.min_subjective_sampled_ratio;
   const disagreements = crossModelDisagreements(verdicts);
-  const reasons = [];
-  let status = "pass";
-  if (blockingClaims.length > 0) {
-    status = "blocked";
-    reasons.push(`${blockingClaims.length} claim(s) carry a blocked verdict (${policy.block_on.join(", ")}): ${blockingClaims.join(", ")}.`);
-  }
-  if (ratioBreached) {
-    const msg = `Only ${(sampledRatio * 100).toFixed(0)}% of subjective claims received a judge verdict (threshold: ${(policy.min_subjective_sampled_ratio * 100).toFixed(0)}%).`;
-    if (policy.on_unsampled_below_ratio === "block") {
-      status = "blocked";
-      reasons.push(msg);
-    } else if (policy.on_unsampled_below_ratio === "ask") {
-      if (status !== "blocked")
-        status = "needs_attention";
-      reasons.push(msg);
-    } else {
-      reasons.push(`(warn only) ${msg}`);
-    }
-  }
-  if (disagreements.length > 0) {
-    const msg = `${disagreements.length} claim(s) show cross-model judge disagreement: ${disagreements.join(", ")}.`;
-    if (policy.on_cross_model_disagreement === "ask") {
-      if (status !== "blocked")
-        status = "needs_attention";
-      reasons.push(msg);
-    } else {
-      reasons.push(`(warn only) ${msg}`);
-    }
-  }
+  const unsampled = ratioBreached ? policy.on_unsampled_below_ratio : "quiet";
+  const disagreement2 = disagreements.length > 0 ? policy.on_cross_model_disagreement : "quiet";
   return {
-    status,
+    status: policyStatus({
+      hasDefineFinding,
+      hasBlockingClaim: blockingClaims.length > 0,
+      unsampled,
+      disagreement: disagreement2
+    }),
     blocking_claims: blockingClaims,
     unsampled_ratio: unsampledRatio,
     disagreements,
-    reasons
+    reasons: [
+      ...blockingClaims.length === 0 ? [] : [
+        `${blockingClaims.length} claim(s) carry a blocked verdict (${policy.block_on.join(", ")}): ${blockingClaims.join(", ")}.`
+      ],
+      ...reasonFor(unsampled, `Only ${(sampledRatio * 100).toFixed(0)}% of subjective claims received a judge verdict (threshold: ${(policy.min_subjective_sampled_ratio * 100).toFixed(0)}%).`),
+      ...reasonFor(disagreement2, `${disagreements.length} claim(s) show cross-model judge disagreement: ${disagreements.join(", ")}.`)
+    ]
   };
+}
+function reasonFor(signal, message) {
+  if (signal === "quiet")
+    return [];
+  return [signal === "warn" ? `(warn only) ${message}` : message];
 }
 function defineFindings(state) {
   const sections = documentSections(state.sections);
@@ -58878,14 +58940,8 @@ function defineFindings(state) {
   ];
 }
 function evaluateRunPolicy(state, findings = defineFindings(state)) {
-  const verdict = evaluatePolicy(state.pending_completion?.verification, resolveVerificationPolicy(state.verification_policy));
-  if (findings.length === 0)
-    return verdict;
-  return {
-    ...verdict,
-    status: "blocked",
-    reasons: [...findings.map(({ message }) => message), ...verdict.reasons]
-  };
+  const verdict = evaluatePolicy(state.pending_completion?.verification, resolveVerificationPolicy(state.verification_policy), findings.length > 0);
+  return { ...verdict, reasons: [...findings.map(({ message }) => message), ...verdict.reasons] };
 }
 function onOneLine(reason) {
   return reason.split("\n").map((line) => line.trim()).filter((line) => line !== "").join(" ");

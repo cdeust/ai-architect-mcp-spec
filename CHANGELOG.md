@@ -19,6 +19,13 @@ adheres to [Semantic Versioning](https://semver.org/).
 - **A Define judged again word for word is judged under its own batch.** When the operator answers a finding that refuses no text, the next Define may keep every word. Its judge batch then had the identifier of the first one, which a host never runs twice: the old verdicts were read as the new ones. The digest that ends the identifier now counts the reviews that refused the Define.
 - **A refusal for unseen characters has a bounded length, and its room is reserved.** Each requirement and criterion that held one added a violation of about 200 characters to the retry of its section, which nothing counted: a paid draft with many could end the run `plan_policy_action_too_large`. The section now gets one violation, which names three of them by identifier and code point and counts the others (`TEXT_UNSEEN_CHARACTER: FR-1 U+00AD, FR-2 U+200D and 4 more`).
 - A batch or a review an earlier version saved mid-run is read as it was asked. A planning run saved while it drafted its sections may stop on `review_share`, or have a section refused for it: the sections it drafted under the earlier shares, which counted the scope review alone, may leave the next ones no room. Start it again.
+### A proved decision for the status of a run
+
+- **The status of the verification policy comes from a decision table that a program proved with [Rattle](https://github.com/anthropics/rattle) prints.** `rattle/policy_status` proves that a finding of the Define, a blocked claim or a check the policy blocks on always blocks and that nothing else does, that one more demand never makes the status milder, and that the status is a pass exactly when nothing is demanded. `evaluatePolicy` establishes the facts and looks the status up in 64 rows; it holds no rule of its own. Statuses and reasons do not change. `regression` proves the program again, compares its output with the table byte for byte and requires Rattle to refuse a weakened program. [The decision and its limits](docs/design/proved-policy-status.md). `rattle/MODULE.bazel.lock` fixes each Bazel module by its digest.
+
+### Hono without a known advisory
+
+- The lock file resolves `hono` to 4.13.27: GHSA-fchq-xxfc-3c5m (low) covers every 4.x release before 4.13.26. The override of `pnpm-workspace.yaml` now asks for 4.13.26 or later.
 
 ### Views read on a phone
 
