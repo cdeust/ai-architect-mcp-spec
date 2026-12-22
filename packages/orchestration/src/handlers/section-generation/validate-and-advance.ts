@@ -253,7 +253,7 @@ export function validateAndAdvance(
   // The Define a planning run delivers is refused here, where its section is drafted, not after every paid step (#485).
   violations.push(...projectionViolation(state, active.section_type, draft));
   // What the operator approves is what the model that builds the change reads: a Define text holds no character
-  // either could miss (@prd-gen/core readable-text.ts, architect-os §282), refused here, by its code point and path.
+  // either could miss (@prd-gen/core readable-text.ts, architect-os §282), refused here, by its identifier and code point.
   violations.push(...unseenViolation(state, active.section_type, draft));
   const advisories = report.violations
     .filter((v) => !isBlockingViolation(v))

@@ -7,8 +7,8 @@
  * 2271b2b0): a Define or a Plan that holds one is refused after Spec signed
  * it, and the run that paid for it is lost. Spec holds the same class to the
  * same fields where each is drafted (@prd-gen/core readable-text.ts): a reply
- * that holds one is refused by name, with the code point and the path, and
- * drafted again before anything is signed. A reply that ends its lines with
+ * that holds one is refused by name, with the code point and the identifier of
+ * the text (in a Plan, its path), and drafted again before anything is signed. A reply that ends its lines with
  * CRLF is read with LF. Legitimate text (accents, typographic quotes, dashes,
  * arrows, a no-break space, CJK, emoji without a presentation selector,
  * skin tones, flags) passes on the first draft.
@@ -166,9 +166,9 @@ describe("a reply with a character a person cannot see is refused by name and dr
     });
 
     expect(run.requirementPrompts).toHaveLength(2);
-    expect(run.requirementPrompts[1]).toContain(`TEXT_UNSEEN_CHARACTER: ${codePoint} at ${markdownCr ? "requirements" : "requirements.0.text"}`);
+    expect(run.requirementPrompts[1]).toContain(`TEXT_UNSEEN_CHARACTER: ${markdownCr ? "requirements" : "FR-001"} ${codePoint}. Write plain text`);
     expect(run.criterionPrompts).toHaveLength(2);
-    expect(run.criterionPrompts[1]).toContain(`TEXT_UNSEEN_CHARACTER: ${codePoint} at ${markdownCr ? "acceptance_criteria" : "acceptance.0.text"}`);
+    expect(run.criterionPrompts[1]).toContain(`TEXT_UNSEEN_CHARACTER: ${markdownCr ? "acceptance_criteria" : "AC-001"} ${codePoint}. Write plain text`);
     expect(run.planDrafts).toHaveLength(2);
     expect(new Set(run.planDrafts.map(({ batch_id }) => batch_id)).size).toBe(2);
     expect(planData(run.planDrafts[0]!.prompt).refused_drafts).toBeUndefined();
