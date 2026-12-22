@@ -105,13 +105,16 @@ const handleConcludeVerification: ToolCallback<ReturnType<typeof concludeVerific
   };
 
 export function registerConcludeVerification(server: McpServer): RegisteredTool {
-  return server.tool(
+  return server.registerTool(
     "conclude_verification",
-    "Aggregate JudgeVerdict[] from spawned subagents into a VerificationReport (consensus + dissent). " +
-    "IMPORTANT: omitting claim_types when a reliability repository is open suppresses observation flushing " +
-    "for this batch — the calibration data will be missing for these runs (one-sided censoring).",
-    concludeVerificationInput(),
-    { destructiveHint: true },
+    {
+      description:
+        "Aggregate JudgeVerdict[] from spawned subagents into a VerificationReport (consensus + dissent). " +
+        "IMPORTANT: omitting claim_types when a reliability repository is open suppresses observation flushing " +
+        "for this batch — the calibration data will be missing for these runs (one-sided censoring).",
+      inputSchema: concludeVerificationInput(),
+      annotations: { destructiveHint: true },
+    },
     handleConcludeVerification,
   );
 }

@@ -179,7 +179,9 @@ export type PreparePrdInputRequest = z.infer<typeof PreparePrdInputRequestSchema
  *   MAX_MCP_OUTPUT_TOKENS d4O=25000, estimator chars/4 → 100,000 char cap.
  *   Verified char-exact against a rejected 324,429-char response.
  *   Mirrors the Cortex sibling repo's MAX_RESPONSE_CHARS = 100_000
- *   (mcp_server/core/response_budget.py).
+ *   (mcp_server/core/response_budget.py). Since then Claude Code has a second
+ *   limit, which the server of the tool raises: see bounded-io.ts in
+ *   @prd-gen/orchestration.
  *
  * Whole-bundle target: BUNDLE_BUDGET_CHARS = 100,000 chars. The five fields
  * get proportional shares of that budget based on how much each contributes to

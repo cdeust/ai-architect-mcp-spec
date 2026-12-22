@@ -97,6 +97,9 @@ exports[`lists the complete MCP tool descriptors 1`] = `
       "name": "list_available_strategies",
     },
     {
+      "_meta": {
+        "anthropic/maxResultSizeChars": 100000,
+      },
       "annotations": {
         "readOnlyHint": true,
       },
@@ -160,6 +163,9 @@ exports[`lists the complete MCP tool descriptors 1`] = `
       "name": "validate_prd_section",
     },
     {
+      "_meta": {
+        "anthropic/maxResultSizeChars": 100000,
+      },
       "annotations": {
         "readOnlyHint": true,
       },
@@ -456,6 +462,9 @@ exports[`lists the complete MCP tool descriptors 1`] = `
       "name": "map_failure_to_retrieval",
     },
     {
+      "_meta": {
+        "anthropic/maxResultSizeChars": 100000,
+      },
       "annotations": {
         "destructiveHint": true,
       },
@@ -891,6 +900,9 @@ exports[`lists the complete MCP tool descriptors 1`] = `
       "name": "start_pipeline",
     },
     {
+      "_meta": {
+        "anthropic/maxResultSizeChars": 100000,
+      },
       "annotations": {
         "destructiveHint": true,
       },
@@ -1035,6 +1047,9 @@ exports[`lists the complete MCP tool descriptors 1`] = `
       "name": "submit_action_result",
     },
     {
+      "_meta": {
+        "anthropic/maxResultSizeChars": 100000,
+      },
       "annotations": {
         "readOnlyHint": true,
       },
@@ -1104,6 +1119,9 @@ exports[`lists the complete MCP tool descriptors 1`] = `
       "name": "get_pipeline_state",
     },
     {
+      "_meta": {
+        "anthropic/maxResultSizeChars": 100000,
+      },
       "annotations": {
         "readOnlyHint": true,
       },
@@ -1169,6 +1187,9 @@ exports[`lists the complete MCP tool descriptors 1`] = `
       "name": "plan_section_verification",
     },
     {
+      "_meta": {
+        "anthropic/maxResultSizeChars": 100000,
+      },
       "annotations": {
         "readOnlyHint": true,
       },

@@ -17,36 +17,14 @@ import { z } from "zod";
 import { buildVerifiedPlan, MAX_RESPONSE_CHARS, newPipelineState, PipelineStateSchema, type NextAction } from "@prd-gen/orchestration";
 import { RUNS_DIR, RunFiles } from "../run-files.js";
 import { prepareImplementationReview } from "../implementation-review.js";
+import { capturePipelineTools, type CapturedTool } from "./captured-tools.js";
 
 vi.mock("../implementation-review.js", () => ({ prepareImplementationReview: vi.fn() }));
 
-type ToolHandler = (args: Record<string, unknown>) => Promise<{
-  content: Array<{ type: string; text: string }>;
-  isError?: boolean;
-}>;
-
-interface CapturingServer {
-  tool(name: string, ...rest: unknown[]): void;
-}
-
-let handlers: Map<string, ToolHandler>;
-let descriptions: Map<string, unknown>;
-let schemas: Map<string, z.ZodRawShape>;
+let tools: Map<string, CapturedTool>;
 
 beforeAll(async () => {
-  const { registerPipelineTools } = await import("../pipeline-tools.js");
-  handlers = new Map();
-  descriptions = new Map();
-  schemas = new Map();
-  const server: CapturingServer = {
-    tool(name, ...rest) {
-      descriptions.set(name, rest[0]);
-      schemas.set(name, rest[1] as z.ZodRawShape);
-      const handler = rest[rest.length - 1] as ToolHandler;
-      handlers.set(name, handler);
-    },
-  };
-  registerPipelineTools(server as unknown as Parameters<typeof registerPipelineTools>[0]);
+  tools = await capturePipelineTools();
 });
 
 function parse(res: { content: Array<{ text: string }> }): Record<string, unknown> {
@@ -55,20 +33,20 @@ function parse(res: { content: Array<{ text: string }> }): Record<string, unknow
 
 it("keeps the supplied codebase and performs preflight by default", async () => {
   const codebase_path = "/fixtures/copy-example";
-  const response = await handlers.get("start_pipeline")!({
+  const response = await tools.get("start_pipeline")!.handler({
     feature_description: "Add a copy button", codebase_path,
   });
   expect(response.isError, response.content[0]?.text).toBeFalsy();
   const started = parse(response);
   expect(started.action).toMatchObject({ kind: "call_cortex_tool", correlation_id: "preflight_cortex_probe" });
   const { run_id } = started;
-  const saved = await handlers.get("get_pipeline_state")!({ run_id, format: "full" });
+  const saved = await tools.get("get_pipeline_state")!.handler({ run_id, format: "full" });
   expect(parse(saved)).toMatchObject({ state: { codebase_path, preflight_status: null } });
 });
 
 describe("get_pipeline_state format:'action'", () => {
   it("every start_pipeline/submit_action_result envelope carries a __bounded marker (empty applied when under budget)", async () => {
-    const start = handlers.get("start_pipeline")!;
+    const start = tools.get("start_pipeline")!.handler;
     const res = await start({
       feature_description: "OAuth login for the mobile app",
       skip_preflight: true,
@@ -81,8 +59,8 @@ describe("get_pipeline_state format:'action'", () => {
   });
 
   it("returns the exact last action (including full content) for a known run_id", async () => {
-    const start = handlers.get("start_pipeline")!;
-    const getState = handlers.get("get_pipeline_state")!;
+    const start = tools.get("start_pipeline")!.handler;
+    const getState = tools.get("get_pipeline_state")!.handler;
 
     const startRes = parse(await start({
       feature_description: "OAuth login for the mobile app",
@@ -101,8 +79,8 @@ describe("get_pipeline_state format:'action'", () => {
   });
 
   it("format:'action' with an invocation_offset past the last action returns a structured error", async () => {
-    const start = handlers.get("start_pipeline")!;
-    const getState = handlers.get("get_pipeline_state")!;
+    const start = tools.get("start_pipeline")!.handler;
+    const getState = tools.get("get_pipeline_state")!.handler;
     const runId = parse(await start({
       feature_description: "OAuth login for the mobile app",
       skip_preflight: true,
@@ -113,7 +91,7 @@ describe("get_pipeline_state format:'action'", () => {
   });
 
   it("serves the current implementation policy for a pending saved question", async () => {
-    expect(descriptions.get("get_pipeline_state")).toEqual(
+    expect(tools.get("get_pipeline_state")!.description).toEqual(
       expect.stringContaining("refreshing a pending verification question"),
     );
     const run_id = "run_legacy_gate";
@@ -129,7 +107,7 @@ describe("get_pipeline_state format:'action'", () => {
       kind: "ask_user", question_id: "implementation_gate", header: "Implement?",
       description: "Old decision", multi_select: false, options: [{ label: "PRD only" }, { label: "Implement" }],
     });
-    const response = await handlers.get("get_pipeline_state")!({ run_id, format: "action" });
+    const response = await tools.get("get_pipeline_state")!.handler({ run_id, format: "action" });
     const body = parse(response);
     expect(response.isError, JSON.stringify(body)).not.toBe(true);
     expect(body.action).toMatchObject({
@@ -137,13 +115,13 @@ describe("get_pipeline_state format:'action'", () => {
       question_id: "implementation_gate",
       options: [expect.objectContaining({ label: "PRD only" }), expect.objectContaining({ label: "Review verification findings" })],
     });
-    const refused = await handlers.get("get_pipeline_state")!({ run_id, format: "define_handoff_v1" });
+    const refused = await tools.get("get_pipeline_state")!.handler({ run_id, format: "define_handoff_v1" });
     expect(refused.isError).toBe(true);
     expect(parse(refused)).toMatchObject({ error: { code: "define_document_invalid" } });
   });
 
   it("format:'action' on an unknown run_id returns a structured error, not a crash", async () => {
-    const getState = handlers.get("get_pipeline_state")!;
+    const getState = tools.get("get_pipeline_state")!.handler;
     const res = await getState({ run_id: "run_never_started", format: "action" });
     expect(res.isError).toBe(true);
     const body = parse(res);
@@ -152,14 +130,14 @@ describe("get_pipeline_state format:'action'", () => {
 });
 
 it("preserves the existing state formats when the v1 selector is added", () => {
-  const args = z.object(schemas.get("get_pipeline_state")!);
+  const args = z.object(tools.get("get_pipeline_state")!.inputSchema);
   for (const format of ["full", "summary", "grounding", "validation", "action", "define_handoff_v1", "verified_plan_v1", "implementation_review_v1"]) {
     expect(args.parse({ run_id: "run_define_small", format }).format).toBe(format);
   }
   expect(args.parse({ run_id: "run_define_small" }).format).toBe("summary");
-  expect(schemas.get("get_pipeline_state")?.plan_step).toHaveProperty("description", expect.stringContaining("Step name"));
-  expect(schemas.get("get_pipeline_state")?.review_id).toHaveProperty("description", expect.stringContaining("review dossier"));
-  expect(descriptions.get("get_pipeline_state")).toEqual(expect.stringContaining("format:'implementation_review_v1'"));
+  expect(tools.get("get_pipeline_state")!.inputSchema.plan_step).toHaveProperty("description", expect.stringContaining("Step name"));
+  expect(tools.get("get_pipeline_state")!.inputSchema.review_id).toHaveProperty("description", expect.stringContaining("review dossier"));
+  expect(tools.get("get_pipeline_state")!.description).toEqual(expect.stringContaining("format:'implementation_review_v1'"));
 });
 
 function saveReadyDefine(
@@ -203,7 +181,7 @@ it.each([
   { format: "verified_plan_v1", size: MAX_RESPONSE_CHARS + 1 },
   { format: "verified_plan_v1", size: MAX_RESPONSE_CHARS + 1, oversizedSource: true },
 ])("enforces the complete $format response at $size chars (oversized source: $oversizedSource)", async ({ format, size, oversizedSource }) => {
-  expect(descriptions.get("get_pipeline_state")).toEqual(expect.stringContaining(`format:'${format}'`));
+  expect(tools.get("get_pipeline_state")!.description).toEqual(expect.stringContaining(`format:'${format}'`));
   const oversized = size > MAX_RESPONSE_CHARS;
   const plan = format === "verified_plan_v1";
   const run_id = oversizedSource ? "run_plan_cross" : `run_${plan ? "plan" : "define"}_${oversized ? "large" : "small"}`;
@@ -226,7 +204,7 @@ it.each([
     expect(JSON.stringify({ handoff })).toHaveLength(MAX_RESPONSE_CHARS + 1);
     expect(JSON.stringify(buildVerifiedPlan(handoff, intent, plan_step)).length).toBeLessThan(MAX_RESPONSE_CHARS);
   }
-  const response = await handlers.get("get_pipeline_state")!({ run_id, format, plan_step: plan ? plan_step : undefined });
+  const response = await tools.get("get_pipeline_state")!.handler({ run_id, format, plan_step: plan ? plan_step : undefined });
   expect(response.isError).toBe(oversized);
   if (oversized) {
     expect(parse(response)).toEqual({
@@ -238,7 +216,7 @@ it.each([
     expect(response.content[0]?.text).toHaveLength(MAX_RESPONSE_CHARS);
     expect(parse(response)).toMatchObject({ [plan ? "verified_plan" : "handoff"]: { version: 1, run_id } });
     if (plan) {
-      const missingStep = await handlers.get("get_pipeline_state")!({ run_id, format });
+      const missingStep = await tools.get("get_pipeline_state")!.handler({ run_id, format });
       expect(missingStep.isError).toBe(true);
       expect(parse(missingStep)).toMatchObject({ error: { code: "plan_step_invalid" } });
     }
@@ -270,7 +248,7 @@ it("bounds the implementation review response independently from its plan", asyn
     const fixed = JSON.stringify(dossier).length;
     dossier.implementation_review.diff = "x".repeat(MAX_RESPONSE_CHARS - fixed);
     prepare.mockResolvedValueOnce(dossier);
-    const fits = await handlers.get("get_pipeline_state")!(request);
+    const fits = await tools.get("get_pipeline_state")!.handler(request);
     expect(fits.isError).toBe(false);
     expect(fits.content[0]?.text).toBe(JSON.stringify(dossier));
     expect(prepare).toHaveBeenLastCalledWith({
@@ -281,20 +259,20 @@ it("bounds the implementation review response independently from its plan", asyn
 
     dossier.implementation_review.diff += "x";
     prepare.mockResolvedValueOnce(dossier);
-    const tooLarge = await handlers.get("get_pipeline_state")!(request);
+    const tooLarge = await tools.get("get_pipeline_state")!.handler(request);
     expect(tooLarge.isError).toBe(true);
     expect(parse(tooLarge)).toEqual({ error: {
       code: "review_response_too_large", message: "The complete implementation review exceeds the MCP response budget.",
     } });
 
-    const invalidPlan = await handlers.get("get_pipeline_state")!({ ...request, plan_step: "" });
+    const invalidPlan = await tools.get("get_pipeline_state")!.handler({ ...request, plan_step: "" });
     expect(invalidPlan.isError).toBe(true);
     expect(parse(invalidPlan)).toMatchObject({ error: { code: "plan_step_invalid" } });
     expect(prepare).toHaveBeenCalledTimes(2);
 
     const error = { code: "review_authority_unavailable", message: "The implementation review dossier could not be prepared." };
     prepare.mockResolvedValueOnce({ error });
-    const refused = await handlers.get("get_pipeline_state")!(request);
+    const refused = await tools.get("get_pipeline_state")!.handler(request);
     expect(refused.isError).toBe(true);
     expect(parse(refused)).toEqual({ error });
   } finally {
@@ -306,7 +284,7 @@ it("bounds the implementation review response independently from its plan", asyn
 it("preserves a Define refusal when a verified plan is requested before the gate", async () => {
   const run_id = "run_plan_pending";
   new RunFiles(RUNS_DIR).write(newPipelineState({ run_id, feature_description: "Verify receipts" }), null);
-  const response = await handlers.get("get_pipeline_state")!({ run_id, format: "verified_plan_v1", plan_step: "delivery" });
+  const response = await tools.get("get_pipeline_state")!.handler({ run_id, format: "verified_plan_v1", plan_step: "delivery" });
   expect(response.isError).toBe(true);
   expect(parse(response)).toMatchObject({ error: { code: "define_not_pending" } });
 });
@@ -322,14 +300,14 @@ it.each([
     description: "Saved question", options: [{ label: "PRD only" }, { label: "Implement" }], multi_select: false,
   });
   if (current_step === "implementation") {
-    const recovered = await handlers.get("get_pipeline_state")!({ run_id, format: "action", invocation_offset: 1 });
+    const recovered = await tools.get("get_pipeline_state")!.handler({ run_id, format: "action", invocation_offset: 1 });
     expect(recovered.isError).toBe(true);
     expect(parse(recovered)).toEqual({ error: {
       code: "architect_os_required",
       message: "Implementation belongs to architect-os. Use a validated Define handoff and an independently approved execution plan.",
     } });
   }
-  const response = await handlers.get("submit_action_result")!({ run_id, result: {
+  const response = await tools.get("submit_action_result")!.handler({ run_id, result: {
     kind: "user_answer", question_id: "implementation_gate", selected,
   } });
   expect(response.isError).toBe(true);
@@ -346,11 +324,11 @@ it("stores a legacy handoff refusal through the in-process MCP tools", async () 
     description: "Old verification policy", options: [{ label: "PRD only" }, { label: "Override policy (explicit)" }],
     multi_select: false,
   });
-  const submit = await handlers.get("submit_action_result")!({ run_id, result: {
+  const submit = await tools.get("submit_action_result")!.handler({ run_id, result: {
     kind: "user_answer", question_id: "implementation_gate", selected: ["Review verification findings"],
   } });
   expect(submit.isError).toBeFalsy();
-  const state = await handlers.get("get_pipeline_state")!({ run_id, format: "full" });
+  const state = await tools.get("get_pipeline_state")!.handler({ run_id, format: "full" });
   expect(parse(state)).toMatchObject({ state: { post_specs: { legacy_define_refusal: true, decision: "pending" } } });
 });
 
@@ -362,12 +340,12 @@ it("keeps the terminal automatic outcome after a duplicate submission", async ()
     outcome: { status: "needs_attention", reasons: ["Indeterminate scope"] },
   };
   new RunFiles(RUNS_DIR).write({ ...source, current_step: "complete" }, action);
-  const reply = parse(await handlers.get("submit_action_result")!({
+  const reply = parse(await tools.get("submit_action_result")!.handler({
     run_id, result: { kind: "subagent_batch_result", batch_id: "old", responses: [] },
   }));
   expect(reply.action).toEqual(action);
   expect(reply.messages).toEqual([]);
-  const saved = parse(await handlers.get("get_pipeline_state")!({ run_id, format: "action" }));
+  const saved = parse(await tools.get("get_pipeline_state")!.handler({ run_id, format: "action" }));
   expect(saved.action).toEqual(action);
 });
 
@@ -381,7 +359,7 @@ it("still consumes the pending completion action of a running automatic review",
     ...state, current_step: "finalize",
     pending_completion: { summary: "Recorded verification", artifacts: [] },
   }, saved);
-  const reply = parse(await handlers.get("submit_action_result")!({
+  const reply = parse(await tools.get("submit_action_result")!.handler({
     run_id, result: { kind: "tool_result", correlation_id: saved.correlation_id, success: true },
   }));
   expect(reply).toMatchObject({ current_step: "complete", action: { kind: "done" } });
@@ -393,7 +371,7 @@ it("keeps the response for a legacy completed run", async () => {
   new RunFiles(RUNS_DIR).write({ ...state, current_step: "complete" }, {
     kind: "done", summary: "The earlier completion message.", artifacts: [],
   });
-  const reply = parse(await handlers.get("submit_action_result")!({
+  const reply = parse(await tools.get("submit_action_result")!.handler({
     run_id, result: { kind: "subagent_batch_result", batch_id: "old", responses: [] },
   }));
   expect(reply).toMatchObject({
@@ -414,7 +392,7 @@ it("reads the summary, grounding and validation independently of the saved actio
     ...source, codebase_grounding, prd_validation, sections: [section],
   });
   new RunFiles(RUNS_DIR).write(state, null);
-  const getState = handlers.get("get_pipeline_state")!;
+  const getState = tools.get("get_pipeline_state")!.handler;
 
   expect(parse(await getState({ run_id, format: "grounding" }))).toEqual({
     run_id, codebase_grounding, prd_validation, __bounded: { budget_chars: MAX_RESPONSE_CHARS, applied: [] },
@@ -430,7 +408,7 @@ it("reads the summary, grounding and validation independently of the saved actio
 
 it("refuses unknown submissions and distinguishes an unreadable run file", async () => {
   const run_id = "run_unreadable_state";
-  const submit = handlers.get("submit_action_result")!;
+  const submit = tools.get("submit_action_result")!.handler;
   const result = { kind: "subagent_batch_result", batch_id: "prior", responses: [] };
   const unknown = await submit({ run_id, result });
   expect(unknown.isError).toBe(true);
@@ -448,9 +426,9 @@ it("refuses unknown submissions and distinguishes an unreadable run file", async
 it("rejects a second submission during the first lookup and releases the guard afterward", async () => {
   const { runs } = await import("../pipeline-runs.js");
   const run_id = "run_reentrant_submission";
-  const submit = handlers.get("submit_action_result")!;
+  const submit = tools.get("submit_action_result")!.handler;
   const args = { run_id, result: { kind: "subagent_batch_result", batch_id: "prior", responses: [] } };
-  let competing: ReturnType<ToolHandler> | undefined;
+  let competing: ReturnType<CapturedTool["handler"]> | undefined;
   const find = vi.spyOn(runs, "find").mockImplementationOnce(() => {
     competing = submit(args);
     return { kind: "unknown" };
@@ -480,7 +458,7 @@ describe("format:'action' on a pending write_file over the budget (review of #43
   it("serves the content by content_offset in responses within the budget, which append to the content exactly", async () => {
     const run_id = "run_report_pages";
     saveRun(run_id);
-    const getState = handlers.get("get_pipeline_state")!;
+    const getState = tools.get("get_pipeline_state")!.handler;
     let offset: number | null = 0;
     let text = "";
     let pages = 0;
@@ -503,7 +481,7 @@ describe("format:'action' on a pending write_file over the budget (review of #43
   it("refuses an invocation_offset for it, and a content_offset for an action that is not a write_file", async () => {
     const run_id = "run_report_offsets";
     saveRun(run_id);
-    const getState = handlers.get("get_pipeline_state")!;
+    const getState = tools.get("get_pipeline_state")!.handler;
     const wrong = await getState({ run_id, format: "action", invocation_offset: 1 });
     expect(wrong.isError).toBe(true);
     expect(parse(wrong)).toEqual({ error: "invocation_offset 1 out of range: the last action is a write_file, paged by content_offset" });
