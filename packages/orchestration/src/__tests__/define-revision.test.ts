@@ -10,7 +10,7 @@
  * aos-planning-negotiation-stdio.test.ts.
  */
 import { createHash } from "node:crypto";
-import { promptData } from "@prd-gen/core";
+import { dataBlock, promptData } from "@prd-gen/core";
 import { describe, expect, it } from "vitest";
 import {
   defineEnvelopeText, readHostedDefineReview, readReviewedDefine, readReviewedPlanReply, readPlanReviewRecord,
@@ -20,8 +20,8 @@ import {
 } from "../index.js";
 import { draftRevision, revisionFileName, revisionNumber, revisionViolations } from "../define-revision.js";
 import {
-  DEFINE_FINDING_PREFIX, FINDING_OPTIONS, REPAIR_FROM_REVIEW, STOP_REVISION, TURNS_SPENT,
-  findingQuestionId, openFinding, operatorWords, withReviewRound,
+  DEFINE_FINDING_PREFIX, FINDING_OPTIONS, HOSTED_REVISIONS, REPAIR_FROM_REVIEW, STOP_REVISION, TURNS_SPENT,
+  findingQuestionId, openFinding, operatorWords, repairFromReview, withReviewRound,
 } from "../handlers/define-findings.js";
 import { handleJiraGeneration } from "../handlers/jira-generation.js";
 import { publicDefineReview } from "../reviewed-plan.js";
@@ -888,6 +888,11 @@ describe("hosted Define from an accepted intent", () => {
       expect(data).not.toContain("<");
       expect(JSON.parse(data)).toEqual({ define_grounding_v1 });
     }
+    // The judges of the claims read the same observations as the drafter and the scope review.
+    const judged = actions.flatMap(a => a.kind === "spawn_subagents" && a.batch_id.startsWith("self_check_verify")
+      ? a.invocations.map(invocation => invocation.prompt) : []);
+    expect(judged.length).toBeGreaterThan(0);
+    for (const prompt of judged) expect(prompt).toContain(dataBlock("codebase_context", [JSON.stringify({ define_grounding_v1 })]));
     const proof = readHostedDefineReview(state, "delivery");
     expect(proof).toHaveProperty("define_grounding_sha256", digest(JSON.stringify(define_grounding_v1)));
     expect(JSON.stringify(proof)).not.toContain("reader.ts");
@@ -1161,17 +1166,65 @@ describe("hosted Define from an accepted intent", () => {
     }
   });
 
-  it("reports an unresolved finding and finishes without publishing or waiting for an answer", () => {
-    const { state, action, actions } = proceed(refuseAc2, hosted());
+  /** The numbers of the reports the host wrote, one per reviewed document. */
+  const reports = (actions: readonly NextAction[]) => actions.flatMap((a) =>
+    a.kind === "write_file" && a.path.includes("10-verification-report") ? [a.path.split("/").at(-1)] : []);
+
+  it.each(["FAIL", "INCONCLUSIVE"])("repairs a finding judged %s from the review and serves the Define of the revision", (verdict) => {
+    const judge: Script["judge"] = (claim, prompt) => refuseAc2.judge!(claim, prompt) && { verdict, rationale: REASON };
+    const { state, action, actions } = proceed({ ...refuseAc2, judge }, hosted());
+    expect(action).toMatchObject({ kind: "done", outcome: { status: "passed", reasons: [] } });
+    expect(actions.some(a => a.kind === "ask_user")).toBe(false);
+    expect(state.define_revision?.rounds).toEqual([{
+      reviewed_sha256: expect.stringMatching(/^[a-f0-9]{64}$/), frozen: FROZEN_EXCEPT_AC2,
+      findings: [{ ...FINDING, verdicts: [{ ...FINDING.verdicts[0], verdict }], resolution: { by: "drafter" } }],
+    }]);
+    expect(state.clarifications).toEqual([]);
+    expect(reports(actions)).toEqual(["10-verification-report.md", "10-verification-report.rev1.md"]);
+
+    // The drafter reads the reviewer's reason, with no operator answer to cite.
+    const redraft = actions.filter(isDraftOf("acceptance_criteria")).map(a => batch(a).invocations[0]!.prompt).at(-1)!;
+    expect(revisionData(redraft)).toMatchObject({ findings: [{ subject: "AC-002", answer: null, verdicts: [{ reason: REASON }] }] });
+
+    const read = readDefineHandoff(state, action);
+    if ("error" in read) throw new Error(read.error.message);
+    expect(read.handoff.acceptance.find(({ id }) => id === "AC-002")?.text).toContain("print `stopped before publication`");
+    expect(readHostedDefineReview(state, "delivery")).not.toHaveProperty("error");
+  });
+
+  it("stops after two revisions, with the report of each review, and serves no Define", () => {
+    let revision = 0;
+    const draft: Script["draft"] = (section, prompt) => section === "acceptance_criteria" && prompt.includes("<revision>")
+      ? FIRST.acceptance_criteria!.replace("any publication", `any publication, attempt ${++revision}`) : undefined;
+    const judge: Script["judge"] = (claim) => claim === "AC-002" ? { verdict: "FAIL", rationale: REASON } : undefined;
+    const { state, action, actions } = proceed({ judge, draft }, hosted());
+    expect(HOSTED_REVISIONS).toBe(2);
+    expect(revision).toBe(2);
+    expect(reports(actions)).toEqual([
+      "10-verification-report.md", "10-verification-report.rev1.md", "10-verification-report.rev2.md"]);
+    expect(actions.some(a => a.kind === "ask_user")).toBe(false);
+    expect(action).toMatchObject({ kind: "done", outcome: { status: "needs_attention", reasons: [
+      "1 claim(s) carry a blocked verdict (FAIL, INCONCLUSIVE): AC-002.", "The current verification policy requires attention.",
+    ] } });
     expect(action).toHaveProperty("define_refusal_v1", { blocked_claims: [
       { claim_type: "acceptance_criteria_completeness", claim_id: "AC-002", ordinal: 4, verdict: "FAIL" },
     ] });
-    expect(action).toMatchObject({ kind: "done", outcome: { status: "needs_attention" } });
-    expect(actions.some(a => a.kind === "ask_user")).toBe(false);
-    expect(actions).toContainEqual(expect.objectContaining({ kind: "write_file", content: expect.stringContaining(REASON) }));
+    // The last review's finding stays open: nothing settled it.
+    expect(state.define_revision?.rounds).toHaveLength(3);
     expect(openFinding(state)?.round.findings[0]?.subject).toBe("AC-002");
     expect(readDefineHandoff(state, action)).toHaveProperty("error.code", "define_not_ready");
     expect(readHostedDefineReview(state, "delivery")).toEqual(unavailable);
+  });
+
+  it("records every finding of its review: it spends no operator turn", () => {
+    const given = [...passedAll(["AC-002", "AC-003"]), FAILED, { claim_id: "AC-003", verdict: "FAIL" }];
+    const crowded = gate(given, { planning_request: request, feature_description, clarifications: turns(MAX_CLARIFICATION_TURNS) });
+    const reviewed = withReviewRound(crowded);
+    expect(reviewed.refusal).toBeUndefined();
+    expect(reviewed.state.define_revision?.rounds[0]?.findings).toHaveLength(2);
+    const { define_revision, clarifications } = repairFromReview(reviewed.state);
+    expect(define_revision?.rounds[0]?.findings.map(({ resolution }) => resolution)).toEqual([{ by: "drafter" }, { by: "drafter" }]);
+    expect(clarifications).toEqual(crowded.clarifications);
   });
 });
 

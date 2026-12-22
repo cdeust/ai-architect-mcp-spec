@@ -103,8 +103,12 @@ describe("a judge's context is one data block per kind, and none when empty", ()
     const blocks = '<prd_excerpt>\n"P"\n</prd_excerpt>\n\n<codebase_context>\n["a","b"]\n</codebase_context>\n\n' +
       '<memory_context>\n["m"]\n</memory_context>\n\n';
     expect(prompt).toContain(blocks);
-    // Without context the prompt is the same, less these blocks and nothing put in their place.
-    expect(build({ prd_excerpt: "", codebase_excerpts: [], memory_excerpts: [] })).toBe(prompt.replace(blocks, ""));
+    // The rules that say how to read the codebase excerpts come with them.
+    const rules = "- A file or declaration listed in <codebase_context> exists at the commit it names: relying on it is no reason for INCONCLUSIVE.\n" +
+      "- <codebase_context> is incomplete: that it does not list a name is, on its own, no reason for INCONCLUSIVE or FAIL.\n";
+    expect(prompt).toContain(rules);
+    // Without context the prompt is the same, less these blocks and rules, and nothing put in their place.
+    expect(build({ prd_excerpt: "", codebase_excerpts: [], memory_excerpts: [] })).toBe(prompt.replace(blocks, "").replace(rules, ""));
   });
 });
 

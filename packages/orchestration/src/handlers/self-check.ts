@@ -38,6 +38,7 @@ import {
 import { VERIFY_BUDGET_QUESTION_ID } from "./protocol-ids.js";
 import { documentSections, prdSections } from "../section-plan.js";
 import { reviewSemanticCoverage } from "../semantic-review.js";
+import { groundingExcerpts } from "../impact-evidence.js";
 import {
   resolveVerifyBudget,
   reduceJudgeRequests,
@@ -231,7 +232,7 @@ function handleSelfCheckPhaseA(
     return finalize(state);
   }
 
-  const plan = planDocumentVerification(sections);
+  const plan = planDocumentVerification(sections, { codebase_excerpts: groundingExcerpts(state.planning_request?.define_grounding_v1) });
   // Mechanical-tier claims (claim-tier.ts) never enter judge_requests — they
   // get a rule-tier verdict directly, regardless of which fast-path/dispatch
   // branch the subjective-tier claims below take.

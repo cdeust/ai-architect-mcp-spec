@@ -468,7 +468,7 @@ describe("architect-os drives a Define its review refuses through one revision",
     async function replay() {
       const prompts: string[][] = [];
       const host = makePlanningHost();
-      const { producer, run_id, outcome } = await hostedDefine(action => {
+      const { producer, run_id, report, outcome } = await hostedDefine(action => {
         const result = host(action);
         if (action.kind !== "spawn_subagents") return result;
         prompts.push(action.invocations.map(invocation => invocation.prompt));
@@ -482,10 +482,13 @@ describe("architect-os drives a Define its review refuses through one revision",
         return { ...result, responses: result.responses.map(r => ({ ...r, raw_text: JSON.stringify(finding) })) };
       });
       expect(outcome.status).toBe("needs_attention");
-      expect(outcome.reasons.join("\n")).toContain("missing_edge_case");
+      expect(report).toContain("missing_edge_case");
+      // This drafter answers each revision with the refused text: the run ends on the section it left unrepaired.
+      expect(prompts.flat().some(prompt => prompt.includes("<revision>"))).toBe(true);
+      expect(outcome.reasons[0]).toBe("1 section(s) failed validation");
       for (const format of ["define_handoff_v1", "define_review_v1"]) {
         await expect(producer.call("get_pipeline_state", { run_id, format, plan_step: PLAN_STEP }))
-          .rejects.toThrow('"code":"define_not_ready"');
+          .rejects.toThrow('"code":"define_document_invalid"');
       }
       return { run_id, outcome, prompts };
     }
@@ -496,15 +499,14 @@ describe("architect-os drives a Define its review refuses through one revision",
     expect(second.prompts).toEqual(first.prompts);
   });
 
-  it.each(["FAIL", "INCONCLUSIVE"])("hosted Define reports %s and withholds the handoff", async refusal => {
+  it.each(["FAIL", "INCONCLUSIVE"])("hosted Define repairs %s from the review and serves the revision", async refusal => {
     const { producer, run_id, report, outcome } = await hostedDefine(revisingHost(refusal));
-    expect(outcome.status).toBe("needs_attention");
-    expect(outcome.reasons.join("\n")).toContain("AC-002");
+    expect(outcome).toEqual({ status: "passed", reasons: [] });
     expect(report).toContain(REASON);
-    for (const format of ["define_handoff_v1", "define_review_v1"]) {
-      await expect(producer.call("get_pipeline_state", { run_id, format, plan_step: PLAN_STEP }))
-        .rejects.toThrow('"code":"define_not_ready"');
-    }
+    const read = (format: string) => producer.call("get_pipeline_state", { run_id, format, plan_step: PLAN_STEP });
+    const define = await read("define_handoff_v1");
+    expect(define).toContain("prints `stopped before publication`");
+    expect(JSON.parse(await read("define_review_v1"))).toHaveProperty("define_review.define_sha256", digest(define + "\n"));
   });
 
   it("asks about the finding, takes the operator's answer, and serves the Define and the plan of the revision", async () => {
