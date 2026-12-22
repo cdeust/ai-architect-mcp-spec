@@ -59998,10 +59998,9 @@ function defineUnseenCharacters(state, section, draft) {
     return [];
   const carriageReturn = draft.includes("\r") ? [`${section} ${codePointName("\r")}`] : [];
   return [...carriageReturn, ...drafted.issues.filter(isUnseenCharacterIssue).map((issue2) => {
-    const path2 = drafted.list === void 0 ? issue2.path : [drafted.list, ...issue2.path];
-    const [head, index2] = path2;
+    const [head, index2] = drafted.list === void 0 ? issue2.path : [drafted.list, ...issue2.path];
     const item = head === "requirements" || head === "acceptance" ? drafted.projection[head][index2] : void 0;
-    return `${item?.id ?? path2.map(String).join(".")} ${issue2.message.slice(`${UNSEEN_CHARACTER_REFUSAL}: `.length)}`;
+    return `${item?.id ?? String(head)} ${issue2.message.slice(`${UNSEEN_CHARACTER_REFUSAL}: `.length)}`;
   })];
 }
 var NAMED_UNSEEN = 3;

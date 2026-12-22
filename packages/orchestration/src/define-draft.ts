@@ -107,10 +107,9 @@ export function defineUnseenCharacters(state: PipelineState, section: SectionTyp
   if (!drafted) return [];
   const carriageReturn = draft.includes("\r") ? [`${section} ${codePointName("\r")}`] : [];
   return [...carriageReturn, ...drafted.issues.filter(isUnseenCharacterIssue).map((issue) => {
-    const path = drafted.list === undefined ? issue.path : [drafted.list, ...issue.path];
-    const [head, index] = path;
+    const [head, index] = drafted.list === undefined ? issue.path : [drafted.list, ...issue.path];
     const item = head === "requirements" || head === "acceptance" ? drafted.projection[head][index as number] : undefined;
-    return `${item?.id ?? path.map(String).join(".")} ${issue.message.slice(`${UNSEEN_CHARACTER_REFUSAL}: `.length)}`;
+    return `${item?.id ?? String(head)} ${issue.message.slice(`${UNSEEN_CHARACTER_REFUSAL}: `.length)}`;
   })];
 }
 
