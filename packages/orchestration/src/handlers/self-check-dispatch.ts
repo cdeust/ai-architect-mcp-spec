@@ -1,13 +1,21 @@
 import { createHash } from "node:crypto";
-import { agentSubagentType, type JudgeRequest } from "@prd-gen/core";
+import { agentSubagentType, type JudgeRequest, type SectionType } from "@prd-gen/core";
 import type { PlanModel, PlanningRequest } from "../types/plan-review.js";
-import { buildBatchedJudgePrompt } from "@prd-gen/verification";
+import { buildBatchedJudgePrompt, planDocumentVerification } from "@prd-gen/verification";
+import { groundingExcerpts } from "../impact-evidence.js";
 import { prdSections } from "../section-plan.js";
 import type { NextAction } from "../types/actions.js";
 import type { PipelineState, VerifyBudgetConfig } from "../types/state.js";
-import { buildJudgeIndex, groupJudgeIndex } from "./self-check-verdicts.js";
+import type { VerificationPlanSnapshot } from "../types/state/verification-plan.js";
+import { buildJudgeIndex, groupJudgeIndex, judgeSlots, type JudgeIndexEntry, type JudgeSlot } from "./self-check-verdicts.js";
 
 export const VERIFY_BATCH_ID = "self_check_verify";
+
+/** A section as its judges read it. */
+export interface JudgedSection {
+  readonly type: SectionType;
+  readonly content: string;
+}
 
 /**
  * postcondition: the sections whose claims self-check judges — every section
@@ -21,11 +29,26 @@ export const VERIFY_BATCH_ID = "self_check_verify";
  *                reported: finalize() counts failed sections and sets
  *                outcome "needs_attention".
  */
-export function gatherSections(state: PipelineState) {
+export function gatherSections(state: PipelineState): JudgedSection[] {
   return prdSections(state.sections)
     .filter((s) => s.content && s.status !== "failed")
     .map((s) => ({ type: s.section_type, content: s.content! }));
 }
+
+/**
+ * The claims of the document a run holds (or of `sections`), each with the judges it may have
+ * and what they read beside the document: the host's observations of the code
+ * and the accepted request (impact-evidence.ts groundingExcerpts). Every phase
+ * of the self-check derives its judges from here, so a batch asked again, or
+ * read back, is the one that was asked.
+ */
+export function planJudges(state: PipelineState, sections: readonly JudgedSection[] = gatherSections(state)) {
+  return planDocumentVerification(sections, {
+    codebase_excerpts: groundingExcerpts(state.feature_description, state.planning_request?.define_grounding_v1),
+  });
+}
+
+type JudgeBatch = Extract<NextAction, { kind: "spawn_subagents" }>;
 
 /** The id of a run's judge batch and the ending of its invocation ids. */
 export interface VerifyIds {
@@ -36,52 +59,60 @@ export interface VerifyIds {
 const PLAIN_IDS: VerifyIds = { batch_id: VERIFY_BATCH_ID, invocation_suffix: "" };
 
 /**
- * The ids of the judge batch of the document a run holds. A planning run
- * may judge more than one document (a Define drafted again after a refused
- * review, handlers/define-findings.ts): its ids end with the digest of the
- * run and of the sections the judges read, as the ids of its scope review
- * and of its Plan end with the digest of their inputs. A reply to the batch
- * of one document is then never read as the verdicts of another (step()
- * sets a reply to another batch aside), and the run's ledger names, by
- * invocation, which sessions judged which document. Any other run judges
- * one document and keeps the plain ids.
+ * The ids of the judge batch of the document a run holds, asked again
+ * `retries` times. A planning run may judge more than one document (a Define
+ * drafted again after a refused review, handlers/define-findings.ts): its ids
+ * end with the digest of the run and of the sections the judges read, as the
+ * ids of its scope review and of its Plan end with the digest of their
+ * inputs. A reply to the batch of one document is then never read as the
+ * verdicts of another (step() sets a reply to another batch aside), and the
+ * run's ledger names, by invocation, which sessions judged which document. A
+ * retry adds its rank, as the scope review's does: the ledger holds one entry
+ * per id, and a host never runs again a batch it answered. No document is
+ * judged twice in a run: a revision that changes nothing is refused
+ * (define-revision.ts revisionViolations). Any other run judges one document,
+ * once, and keeps the plain ids.
  */
-export function verifyIds(state: PipelineState): VerifyIds {
+export function verifyIds(state: PipelineState, retries = 0): VerifyIds {
   if (!state.planning_request) return PLAIN_IDS;
   const document = createHash("sha256")
     .update(JSON.stringify({ run_id: state.run_id, sections: gatherSections(state) })).digest("hex");
-  return { batch_id: `${VERIFY_BATCH_ID}_${document}`, invocation_suffix: `_${document}` };
+  const ending = `_${document}${retries === 0 ? "" : `_retry_${retries}`}`;
+  return { batch_id: VERIFY_BATCH_ID + ending, invocation_suffix: ending };
+}
+
+/** The judge batch the run awaits a reply to, when it is one of the document it holds. */
+export function pendingVerification(state: PipelineState): VerificationPlanSnapshot | undefined {
+  const plan = state.verification_plan;
+  return plan && plan.batch_id === verifyIds(state, plan.retry?.count).batch_id ? plan : undefined;
 }
 
 /**
- * precondition:  `requests` is the FINAL request set — already reduced
- *                (reduceJudgeRequests) and, if the budget gate fired,
- *                sampled or explicitly overridden. This function performs
- *                no further filtering.
- * postcondition: one spawn_subagents invocation per (judge, model) batch of
- *                buildJudgeIndex, in order of first appearance: the judge
- *                sees all its claims in one prompt that embeds the PRD once
- *                (issue #119). Each invocation carries `model`/`effort` —
- *                `model` comes from assignJudgeModels (architecture claims
- *                cycle through `config.diversity_models`; every other claim
- *                dispatches under `config.diversity_models[0]`) — no judge
- *                invocation is dispatched under the session model by default
- *                (source: measured e2e run run_mrlqa0aj_u2rh15; see
- *                self-check-verify-budget.ts module doc).
+ * precondition:  `index` is non-empty (buildJudgeIndex output).
+ * postcondition: one spawn_subagents invocation per group of `index`, in
+ *                order of first appearance: the judge sees all the claims of
+ *                the group in one prompt that embeds the PRD once (issue
+ *                #119). Each invocation carries `model`/`effort`: the model
+ *                of its slots (assignJudgeModels: architecture claims cycle
+ *                through `config.diversity_models`, every other claim takes
+ *                `config.diversity_models[0]`), so no judge invocation is
+ *                dispatched under the session model by default (source:
+ *                measured e2e run run_mrlqa0aj_u2rh15; see
+ *                self-check-verify-budget.ts module doc). In a planning run
+ *                each also carries its route.
  */
-export function buildVerifyAction(
-  requests: readonly JudgeRequest[],
+export function verifyAction(
+  index: readonly JudgeIndexEntry[],
   config: VerifyBudgetConfig,
   routing: PlanningRequest | undefined,
-  ids: VerifyIds = PLAIN_IDS,
-): NextAction {
+  batch_id: string,
+): JudgeBatch {
   return {
     kind: "spawn_subagents",
     purpose: "judge",
-    batch_id: ids.batch_id,
-    invocations: groupJudgeIndex(buildJudgeIndex(requests, config, ids.invocation_suffix)).map((group) => {
+    batch_id,
+    invocations: groupJudgeIndex(index).map((group) => {
       const built = buildBatchedJudgePrompt(group.map((e) => e.request));
-      const route = routing && judgeRoute(routing, group[0].model);
       return {
         invocation_id: group[0].invocation_id,
         subagent_type: agentSubagentType(group[0].request.judge),
@@ -89,7 +120,7 @@ export function buildVerifyAction(
         prompt: built.prompt,
         isolation: "none" as const,
         model: group[0].model,
-        ...(route ? { model_route: route } : {}),
+        ...(routing ? { model_route: judgeRoute(routing, group[0].model) } : {}),
         effort: config.judge_effort,
       };
     }),
@@ -97,9 +128,29 @@ export function buildVerifyAction(
 }
 
 /**
+ * The invocations of the batch `plan` names: every slot of the panel, or
+ * those its retry asks again.
+ */
+export function judgeIndex(state: PipelineState, plan: VerificationPlanSnapshot, slots: readonly JudgeSlot[]): readonly JudgeIndexEntry[] {
+  const { retry } = plan;
+  const awaited = retry ? slots.filter((_, slot) => retry.verdicts[slot] === null) : slots;
+  return buildJudgeIndex(awaited, verifyIds(state, retry?.count).invocation_suffix);
+}
+
+/** The batch `plan` names, asked of its judges, and the run that awaits it. */
+export function askJudges(state: PipelineState, plan: VerificationPlanSnapshot, slots: readonly JudgeSlot[], config: VerifyBudgetConfig) {
+  return {
+    state: { ...state, verification_plan: plan },
+    action: verifyAction(judgeIndex(state, plan, slots), config, state.planning_request, plan.batch_id),
+  };
+}
+
+/**
  * Assemble the snapshot + spawn_subagents action for a final invocation set.
  *
- * precondition:  `requests` is non-empty and already reduced/sampled.
+ * precondition:  `requests` is non-empty and already reduced (reduceJudgeRequests)
+ *                and, if the budget gate fired, sampled or explicitly
+ *                overridden. No further filtering is done here.
  * postcondition: verification_plan.claim_ids/judges are parallel arrays,
  *                index-aligned with the final request set (invariant enforced
  *                by VerificationPlanSnapshotSchema's refine); several requests
@@ -111,19 +162,12 @@ export function dispatchVerify(
   config: VerifyBudgetConfig,
   sampled: boolean,
 ) {
-  const ids = verifyIds(state);
-  return {
-    state: {
-      ...state,
-      verification_plan: {
-        batch_id: ids.batch_id,
-        claim_ids: requests.map((r) => r.claim.claim_id),
-        judges: requests.map((r) => r.judge),
-        sampled,
-      },
-    },
-    action: buildVerifyAction(requests, config, state.planning_request, ids),
-  };
+  return askJudges(state, {
+    batch_id: verifyIds(state).batch_id,
+    claim_ids: requests.map((r) => r.claim.claim_id),
+    judges: requests.map((r) => r.judge),
+    sampled,
+  }, judgeSlots(requests, config), config);
 }
 
 /**
@@ -160,10 +204,7 @@ function judgeRoute(routing: PlanningRequest, model: string): PlanModel {
   return model === routing.panel_reviewer?.model ? routing.panel_reviewer : routing.reviewer;
 }
 
-/** The route of each judge invocation buildVerifyAction dispatches for a planning run, without building its prompt. */
-export function judgeRoutes(requests: readonly JudgeRequest[], config: VerifyBudgetConfig, routing: PlanningRequest,
-  ids: VerifyIds): ReadonlyMap<string, PlanModel> {
-  return new Map(groupJudgeIndex(buildJudgeIndex(requests, config, ids.invocation_suffix))
-    .map((group) => [group[0].invocation_id, judgeRoute(routing, group[0].model)]));
+/** The route each judge invocation of a planning run must be answered on. */
+export function judgeRoutes(index: readonly JudgeIndexEntry[], routing: PlanningRequest): ReadonlyMap<string, PlanModel> {
+  return new Map(index.map(({ invocation_id, model }) => [invocation_id, judgeRoute(routing, model)]));
 }
-

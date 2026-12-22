@@ -210,7 +210,7 @@ The handlers currently emit `tool_name: "recall"` for section-context retrieval.
 ```
 
 For a successful agent: include `raw_text` (the full reply string). The runner extracts JSON from it.
-For a failed agent: include `error`. The runner records an `INCONCLUSIVE` verdict for that claim.
+For a failed agent: include `error`. The runner records an `INCONCLUSIVE` verdict for each claim that agent was asked about. A run started with `plan_step` never does: it stops on a failed agent, and asks a judge whose reply cannot be read once more, in a new batch (`_retry_1`) that you dispatch like any other.
 
 ---
 

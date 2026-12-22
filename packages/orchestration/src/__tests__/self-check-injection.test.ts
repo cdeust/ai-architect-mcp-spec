@@ -34,7 +34,7 @@ describe("VerificationPlanSnapshot positional invariant", () => {
     expect(tooFewJudges.error?.issues).toEqual([expect.objectContaining({
       path: ["judges"],
       message: "VerificationPlanSnapshot: claim_ids and judges must have the same length " +
-        "(positional invariant — see self-check.ts:parseVerdictsFromSnapshot).",
+        "(positional invariant — see self-check-replies.ts:mismatchedVerdicts).",
     })]);
 
     const tooManyJudges = VerificationPlanSnapshotSchema.safeParse({
@@ -46,6 +46,20 @@ describe("VerificationPlanSnapshot positional invariant", () => {
       ],
     });
     expect(tooManyJudges.success).toBe(false);
+  });
+
+  it("VerificationPlanSnapshotSchema bounds the retries of a batch and keeps one reading per claim", async () => {
+    const { VerificationPlanSnapshotSchema } = await import("../types/state.js");
+    const judge = { kind: "genius", name: "fermi" };
+    const read = { judge, claim_id: "C-1", verdict: "PASS", rationale: "Checked.", caveats: [], confidence: 1 };
+    const parse = (retry: object) => VerificationPlanSnapshotSchema.safeParse({ batch_id: "b", claim_ids: ["C-1", "C-2"], judges: [judge, judge], retry });
+    expect(parse({ count: 1, verdicts: [read, null] }).success).toBe(true);
+    for (const count of [0, 2, 0.5]) expect(parse({ count, verdicts: [read, null] }).success).toBe(false);
+    for (const verdicts of [[read], [read, null, null]]) {
+      expect(parse({ count: 1, verdicts }).error?.issues).toEqual([expect.objectContaining({
+        path: ["retry"], message: "VerificationPlanSnapshot: retry.verdicts must have one entry per claim_ids slot.",
+      })]);
+    }
   });
 });
 

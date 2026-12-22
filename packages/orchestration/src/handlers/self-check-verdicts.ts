@@ -1,30 +1,18 @@
 /**
- * Judge-verdict parsing + rule-tier verdict computation for self-check's
- * Phase A/B multi-judge verification batch. Extracted from self-check.ts
- * (§4.1 500-line file cap) — this module owns ONE concern: turning raw
- * `subagent_batch_result` responses (plus the claim/judge/model context
- * that produced each invocation) into typed `JudgeVerdict[]`, and
- * synthesizing the rule-tier verdicts for mechanical-tier claims
- * (claim-tier.ts) that never received an invocation at all.
- *
- * self-check.ts owns phase sequencing, dispatch, and snapshot bookkeeping;
- * this module owns the pure parsing/synthesis functions. Both are
- * "self-check's own files" — no other handler imports from here.
+ * Judge-verdict parsing for self-check's multi-judge verification batch:
+ * which claims each invocation carries, and what a raw
+ * `subagent_batch_result` response says of each, as pure functions. What a
+ * run does with a reply that cannot be read is self-check-replies.ts's.
  */
 
 import { z } from "zod";
 import type { ActionResult } from "../types/actions.js";
 import type { VerifyBudgetConfig } from "../types/state/verify-budget.js";
 import {
-  planDocumentVerification,
-  buildMechanicalVerdicts,
-} from "@prd-gen/verification";
-import {
   VerdictSchema,
   extractJsonValue,
   type JudgeRequest,
   type JudgeVerdict,
-  type SectionType,
 } from "@prd-gen/core";
 import { SELF_CHECK_JUDGE_INV_PREFIX } from "./protocol-ids.js";
 import { assignJudgeModels } from "./self-check-verify-budget.js";
@@ -66,12 +54,15 @@ const RawVerdictSchema = z.object({
 
 const RawBatchedVerdictSchema = RawVerdictSchema.extend({ claim_id: z.string() });
 
-export interface JudgeIndexEntry {
-  request: JudgeRequest;
+/** One verdict to ask for: a claim, its judge, and the model that answers (assignJudgeModels). */
+export interface JudgeSlot {
+  readonly request: JudgeRequest;
+  readonly model: string;
+}
+
+export interface JudgeIndexEntry extends JudgeSlot {
   /** The invocation that carries this request: shared by every request of one batch. */
-  invocation_id: string;
-  /** Model this invocation was (or would be) dispatched under — assignJudgeModels(). */
-  model: string;
+  readonly invocation_id: string;
 }
 
 export function invocationIdFor(idx: number, suffix: string): string {
@@ -80,12 +71,23 @@ export function invocationIdFor(idx: number, suffix: string): string {
 
 /**
  * precondition:  `requests` is the FINAL request set (post-reduction,
- *                post-sampling) — same precondition as buildVerifyAction.
- * postcondition: result.length === requests.length, index-aligned. Requests
+ *                post-sampling), the whole of it: the model of an
+ *                architecture claim's judge depends on its rank among them.
+ * postcondition: one slot per request, in order.
+ */
+export function judgeSlots(requests: readonly JudgeRequest[], config: VerifyBudgetConfig): readonly JudgeSlot[] {
+  const models = assignJudgeModels(requests, config);
+  return requests.map((request, idx) => ({ request, model: models[idx] }));
+}
+
+/**
+ * precondition:  `slots` are slots of judgeSlots, in order: all of them, or
+ *                those a retry asks again.
+ * postcondition: result.length === slots.length, index-aligned. Slots
  *                that share a judge and a model share one invocation_id
  *                (issue #119: one prompt per judge, the PRD embedded once),
- *                so one invocation never carries the same claim twice: a
- *                repeated (judge, model, claim) opens a new invocation.
+ *                except that a new invocation opens when the open one already
+ *                carries the claim, so none carries a claim twice.
  *                Invocation ids are numbered in order of first appearance.
  *                `invocation_id`/`model` come from the SAME deterministic
  *                mapping used to build the dispatched spawn_subagents action,
@@ -95,22 +97,23 @@ export function invocationIdFor(idx: number, suffix: string): string {
  *                (self-check-dispatch.ts verifyIds).
  */
 export function buildJudgeIndex(
-  requests: readonly JudgeRequest[],
-  config: VerifyBudgetConfig,
+  slots: readonly JudgeSlot[],
   suffix: string,
 ): readonly JudgeIndexEntry[] {
-  const models = assignJudgeModels(requests, config);
-  const open = new Map<string, { invocation_id: string; claims: Set<string> }>();
+  const open = new Map<string, readonly JudgeIndexEntry[]>();
   let next = 0;
-  return requests.map((request, idx) => {
-    const key = `${request.judge.kind}:${request.judge.name}|${models[idx]}`;
-    let batch = open.get(key);
-    if (!batch || batch.claims.has(request.claim.claim_id)) {
-      batch = { invocation_id: invocationIdFor(next++, suffix), claims: new Set() };
-      open.set(key, batch);
+  return slots.map((slot) => {
+    const { judge, claim } = slot.request;
+    const key = `${judge.kind}:${judge.name}|${slot.model}`;
+    const group = open.get(key);
+    if (group && group.every(({ request }) => request.claim.claim_id !== claim.claim_id)) {
+      const entry = { ...slot, invocation_id: group[0].invocation_id };
+      open.set(key, [...group, entry]);
+      return entry;
     }
-    batch.claims.add(request.claim.claim_id);
-    return { request, invocation_id: batch.invocation_id, model: models[idx] };
+    const entry = { ...slot, invocation_id: invocationIdFor(next++, suffix) };
+    open.set(key, [entry]);
+    return entry;
   });
 }
 
@@ -211,22 +214,27 @@ function readJudgeResponse(
   return out;
 }
 
+/** A slot whose judge gave no verdict that can be read: why, as the caveat of its verdict names it, and the detail. */
+export interface UnreadVerdict {
+  readonly unread: "judge_invocation_failed" | "parse_error";
+  readonly detail: string;
+}
+
 /**
  * precondition:  `index` is the dispatched invocation index for the batch
  *                `batchResult` responds to (buildJudgeIndex output).
- * postcondition: result.length === index.length, index-aligned; a missing/
- *                errored/unparseable response, or a claim the judge's array
- *                does not answer, degrades to an INCONCLUSIVE verdict rather
- *                than throwing — see caveats for the reason
- *                ("judge_invocation_failed" | "parse_error").
+ * postcondition: result.length === index.length, index-aligned: the verdict
+ *                the judge gave, or why none can be read (a missing, errored
+ *                or unparseable response, or a claim the judge's array does
+ *                not answer once and validly). Never throws.
  */
-export function parseVerdicts(
+export function readVerdicts(
   index: ReadonlyArray<JudgeIndexEntry>,
   batchResult: Extract<ActionResult, { kind: "subagent_batch_result" }>,
-): JudgeVerdict[] {
+): Array<JudgeVerdict | UnreadVerdict> {
   // Detect duplicate invocation_ids — silent overwrite would lose verdicts.
   // Replace any duplicate with an explicit error response so the affected
-  // claims surface as INCONCLUSIVE rather than silently keeping last-write.
+  // claims surface as unread rather than silently keeping last-write.
   const byId = new Map<string, (typeof batchResult.responses)[number]>();
   for (const r of batchResult.responses) {
     if (byId.has(r.invocation_id)) {
@@ -248,30 +256,15 @@ export function parseVerdicts(
       read.set(group[0].invocation_id, { failure: (err as Error).message });
     }
   }
-  return index.map((entry): JudgeVerdict => {
-    const base = { judge: entry.request.judge, claim_id: entry.request.claim.claim_id, model: entry.model };
+  return index.map((entry): JudgeVerdict | UnreadVerdict => {
     const response = read.get(entry.invocation_id);
     if (response === undefined) {
-      return {
-        ...base,
-        verdict: "INCONCLUSIVE",
-        rationale: byId.get(entry.invocation_id)?.error ?? "no response",
-        caveats: ["judge_invocation_failed"],
-        confidence: 0,
-      };
+      return { unread: "judge_invocation_failed", detail: byId.get(entry.invocation_id)?.error ?? "no response" };
     }
-    const parsed = "failure" in response ? response : response.get(base.claim_id)!;
-    if ("failure" in parsed) {
-      return {
-        ...base,
-        verdict: "INCONCLUSIVE",
-        rationale: `parse failure: ${parsed.failure}`,
-        caveats: ["parse_error"],
-        confidence: 0,
-      };
-    }
+    const parsed = "failure" in response ? response : response.get(entry.request.claim.claim_id)!;
+    if ("failure" in parsed) return { unread: "parse_error", detail: `parse failure: ${parsed.failure}` };
     return {
-      ...base,
+      ...judgeOf(entry),
       verdict: parsed.verdict,
       rationale: parsed.rationale,
       caveats: parsed.caveats,
@@ -280,27 +273,21 @@ export function parseVerdicts(
   });
 }
 
+const judgeOf = ({ request, model }: JudgeSlot) => ({ judge: request.judge, claim_id: request.claim.claim_id, model });
+
 /**
- * Rule-tier verdicts for claims classified "mechanical" (claim-tier.ts) —
- * synthesized directly, never dispatched as a judge invocation. Recomputed
- * (not persisted in the snapshot) because it is a pure function of
- * `sections`, the same rederivation strategy self-check.ts's
- * parseVerdictsFromSnapshot already relies on for the subjective-tier plan.
- * Called from BOTH Phase A's fast-paths (zero subjective claims to dispatch)
- * and Phase B (merged alongside the judge-parsed subjective verdicts) so
- * mechanical claims are present in `judge_verdicts` on every exit path, not
- * only when a judge panel also ran.
- *
- * precondition:  `sections` is the claim-rich section list (self-check.ts's
- *                gatherSections output — content-bearing, non-jira_tickets).
- * postcondition: one JudgeVerdict per mechanical claim, verdict
- *                "SPEC-COMPLETE", judge=RULE_TIER_JUDGE (mechanical-verdict.ts).
+ * postcondition: readVerdicts, each unread slot reported as an INCONCLUSIVE
+ *                verdict that carries why as its caveat. For a run that only
+ *                reports its verdicts; a planning run acts on them, so it
+ *                asks again instead (self-check-replies.ts).
  */
-export function computeMechanicalVerdicts(
-  sections: ReadonlyArray<{ type: SectionType; content: string }>,
-): readonly JudgeVerdict[] {
-  const plan = planDocumentVerification(sections);
-  return buildMechanicalVerdicts(plan.mechanical_claims);
+export function parseVerdicts(
+  index: ReadonlyArray<JudgeIndexEntry>,
+  batchResult: Extract<ActionResult, { kind: "subagent_batch_result" }>,
+): JudgeVerdict[] {
+  return readVerdicts(index, batchResult).map((read, slot) => "unread" in read
+    ? { ...judgeOf(index[slot]), verdict: "INCONCLUSIVE", rationale: read.detail, caveats: [read.unread], confidence: 0 }
+    : read);
 }
 
 /**

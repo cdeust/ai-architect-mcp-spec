@@ -9,7 +9,7 @@ import {
   clipChars, ERROR_MESSAGE_CHARS, fitsModelAction, fitsModelReplyText, MODEL_ACTION_MAX_CHARS,
 } from "./types/state/bounded-io.js";
 import {
-  MAX_AXIS_CITATIONS, MAX_SCOPE_REVIEW_ATTEMPTS, SEMANTIC_REVIEW_RETRIES, SemanticReplyRefusalSchema, SemanticReviewAxisNameSchema,
+  MAX_AXIS_CITATIONS, MAX_SCOPE_REVIEW_ATTEMPTS, REVIEW_REPLY_RETRIES, SemanticReplyRefusalSchema, SemanticReviewAxisNameSchema,
   SemanticReviewReplySchema,
 } from "./types/state/verification-plan.js";
 import { matchesPlanModel, sharesSession, type PlanModel, type PlanReceipt } from "./types/plan-review.js";
@@ -344,7 +344,7 @@ const attemptRecord = (digest: string, attempt: number) => ({ digest, ...(attemp
  * reply, under the id it was asked with: step() adds the reply's receipt to
  * the ledger before this reads it, so the id cannot be derived from the
  * ledger again. A refused reply is asked again, under the next unused id,
- * SEMANTIC_REVIEW_RETRIES times; then the refusal is final. A record that
+ * REVIEW_REPLY_RETRIES times; then the refusal is final. A record that
  * settles its digest is never asked again; any other is, once (firstAttempt).
  */
 export function reviewSemanticCoverage(state: PipelineState, result: ActionResult | undefined,
@@ -377,7 +377,7 @@ export function reviewSemanticCoverage(state: PipelineState, result: ActionResul
   const judged = judgeReview(state, result, receipts, action.batch_id, current.sources);
   const answered = attemptRecord(digest, ask.attempt);
   if ("axes" in judged) return { state: withRecord(state, { ...answered, axes: judged.axes }) };
-  const retry = ask.retries < SEMANTIC_REVIEW_RETRIES ? unusedAttempt(state, digest, ask.attempt + 1) : undefined;
+  const retry = ask.retries < REVIEW_REPLY_RETRIES ? unusedAttempt(state, digest, ask.attempt + 1) : undefined;
   if (retry !== undefined) {
     const retrying = withRecord(state, { digest, attempt: retry, pending: ask.retries + 1, reply_refusal: judged.refused });
     return { state: retrying, action: semanticAction(state, digest, prompt, retry) };

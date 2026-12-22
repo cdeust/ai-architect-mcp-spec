@@ -152,7 +152,7 @@ export function sampleWithinCap(
  * `diversity_models` is empty — defensive; the schema requires length >= 1).
  *
  * precondition:  `requests` is the FINAL invocation set (post-reduction,
- *                post-sampling) — same precondition as buildVerifyAction/
+ *                post-sampling) — same precondition as judgeSlots/
  *                dispatchVerify. Same-claim requests remain CONTIGUOUS in
  *                `requests` (reduceJudgeRequests/sampleWithinCap only ever
  *                drop entries, never reorder — see their own postcondition

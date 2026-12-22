@@ -6,7 +6,7 @@ import { newPipelineState, PipelineStateSchema, type PipelineState } from "../ty
 import { withReceipts } from "../plan-routing.js";
 import type { PlanReceipt } from "../types/plan-review.js";
 import {
-  MAX_AXIS_CITATIONS, MAX_SCOPE_REVIEW_ATTEMPTS, SEMANTIC_REVIEW_RETRIES, SemanticReviewStateFields,
+  MAX_AXIS_CITATIONS, MAX_SCOPE_REVIEW_ATTEMPTS, REVIEW_REPLY_RETRIES, SemanticReviewStateFields,
 } from "../types/state/verification-plan.js";
 import { ERROR_MESSAGE_CHARS, MAX_RESPONSE_CHARS } from "../types/state/bounded-io.js";
 
@@ -723,7 +723,7 @@ describe("scope and edge-case evidence", () => {
     it("bounds the persisted attempt and names only known reasons", () => {
       const schema = SemanticReviewStateFields.semantic_review;
       const digest = "a".repeat(64);
-      expect(SEMANTIC_REVIEW_RETRIES).toBe(1);
+      expect(REVIEW_REPLY_RETRIES).toBe(1);
       expect(MAX_SCOPE_REVIEW_ATTEMPTS).toBe(6);
       const record = { digest, attempt: 1, refusal: "reply_refused", reply_refusal: "reply_error" };
       expect(schema.parse(record)).toEqual(record);
@@ -735,7 +735,7 @@ describe("scope and edge-case evidence", () => {
       ]) {
         expect(schema.safeParse({ digest, reply_refusal }).success).toBe(true);
       }
-      for (const good of [{ attempt: MAX_SCOPE_REVIEW_ATTEMPTS - 1 }, { pending: 0 }, { pending: SEMANTIC_REVIEW_RETRIES }]) {
+      for (const good of [{ attempt: MAX_SCOPE_REVIEW_ATTEMPTS - 1 }, { pending: 0 }, { pending: REVIEW_REPLY_RETRIES }]) {
         expect(schema.safeParse({ digest, ...good }).success).toBe(true);
       }
       const axes = (count: number) => ({
@@ -744,7 +744,7 @@ describe("scope and edge-case evidence", () => {
       expect(schema.safeParse({ digest, axes: axes(MAX_AXIS_CITATIONS) }).success).toBe(true);
       for (const bad of [
         { attempt: 0 }, { attempt: MAX_SCOPE_REVIEW_ATTEMPTS }, { attempt: 1.5 }, { pending: -1 },
-        { pending: SEMANTIC_REVIEW_RETRIES + 1 }, { pending: 0.5 }, { refusal: "refused" }, { reply_refusal: "late" },
+        { pending: REVIEW_REPLY_RETRIES + 1 }, { pending: 0.5 }, { refusal: "refused" }, { reply_refusal: "late" },
         { axes: axes(MAX_AXIS_CITATIONS + 1) },
       ]) {
         expect(schema.safeParse({ digest, ...bad }).success).toBe(false);

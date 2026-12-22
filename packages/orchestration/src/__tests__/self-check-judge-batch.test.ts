@@ -7,8 +7,10 @@
 import { describe, it, expect } from "vitest";
 import type { ActionResult } from "../types/actions.js";
 import type { JudgeRequest } from "@prd-gen/core";
-import { buildJudgeIndex, groupJudgeIndex, parseVerdicts } from "../handlers/self-check-verdicts.js";
+import { buildJudgeIndex as indexOf, groupJudgeIndex, judgeSlots, parseVerdicts } from "../handlers/self-check-verdicts.js";
 import { DEFAULT_VERIFY_BUDGET } from "../handlers/self-check-verify-budget.js";
+
+const buildJudgeIndex = (requests: readonly JudgeRequest[], config = DEFAULT_VERIFY_BUDGET, suffix = "") => indexOf(judgeSlots(requests, config), suffix);
 
 function request(claim_id: string, judgeName = "fermi", claim_type: "fr_traceability" | "architecture" = "fr_traceability"): JudgeRequest {
   return {
@@ -57,6 +59,9 @@ describe("buildJudgeIndex batches requests per (judge, model)", () => {
   it("opens a new invocation rather than asking one judge about the same claim twice", () => {
     const index = buildJudgeIndex([request("FR-001"), request("FR-001")], DEFAULT_VERIFY_BUDGET, "");
     expect(index[0].invocation_id).not.toBe(index[1].invocation_id);
+    const [first, second, repeated] = buildJudgeIndex([request("FR-001"), request("FR-002"), request("FR-001")]);
+    expect(second.invocation_id).toBe(first.invocation_id);
+    expect(repeated.invocation_id).not.toBe(first.invocation_id);
   });
 });
 

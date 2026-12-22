@@ -6,6 +6,11 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Judge replies
+
+- **A judge reply that cannot be read is no longer a refusal of the text.** In a planning run, a judge that answered prose, nothing, or left out a claim gave that claim an `INCONCLUSIVE` verdict, which opened a revision of a sound text and spent one of its two rounds. The judge is now asked once more, for the claims it left unread only, in a batch of its own (`_retry_1`). If they are still unread the run ends `failed` with `judge_reply_unreadable`, naming the judge, its model and the claims. An `INCONCLUSIVE` a judge gave is still a finding. Runs without `plan_step` keep reporting such a claim as `INCONCLUSIVE`.
+- A judge batch an earlier version saved mid-run is read as it was asked.
+
 ### Structure views
 
 - `pnpm diagrams` now also draws how a run works (`docs/diagrams/spec-run.svg`) and the layers of the packages (`docs/diagrams/spec-architecture.svg`), from `docs/diagrams/spec-structure.json`. It refuses a package left out, a dependency that points upward in a `package.json`, and a step naming a file the repository does not hold. The README says what the hosted run of 21 December did and did not show, and gives the playbook view its own section, with what is not built yet by practice.
