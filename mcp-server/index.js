@@ -3203,13 +3203,13 @@ var require_utils = __commonJS({
     function normalizeIPv6Address(input2) {
       const compression = input2.indexOf("::");
       if (compression !== -1 && input2.indexOf("::", compression + 1) !== -1) return void 0;
-      const left = compression === -1 ? input2.split(":") : input2.slice(0, compression).split(":");
+      const left2 = compression === -1 ? input2.split(":") : input2.slice(0, compression).split(":");
       const right = compression === -1 ? [] : input2.slice(compression + 2).split(":");
       if (compression !== -1) {
-        if (left.length === 1 && left[0] === "") left.length = 0;
+        if (left2.length === 1 && left2[0] === "") left2.length = 0;
         if (right.length === 1 && right[0] === "") right.length = 0;
       }
-      const parts = left.concat(right);
+      const parts = left2.concat(right);
       let hextetCount = 0;
       for (let i2 = 0; i2 < parts.length; i2++) {
         const part = parts[i2];
@@ -3228,9 +3228,9 @@ var require_utils = __commonJS({
         return compressIPv6ZeroRun(parts);
       }
       if (hextetCount >= 8) return void 0;
-      const expanded = parts.slice(0, left.length);
+      const expanded = parts.slice(0, left2.length);
       for (let i2 = hextetCount; i2 < 8; i2++) expanded.push("0");
-      for (let i2 = left.length; i2 < parts.length; i2++) expanded.push(parts[i2]);
+      for (let i2 = left2.length; i2 < parts.length; i2++) expanded.push(parts[i2]);
       return compressIPv6ZeroRun(expanded);
     }
     function normalizeIPv6(host) {
@@ -12539,7 +12539,7 @@ var ZodIntersection = class extends ZodType {
           path: ctx.path,
           parent: ctx
         })
-      ]).then(([left, right]) => handleParsed(left, right));
+      ]).then(([left2, right]) => handleParsed(left2, right));
     } else {
       return handleParsed(this._def.left._parseSync({
         data: ctx.data,
@@ -12553,9 +12553,9 @@ var ZodIntersection = class extends ZodType {
     }
   }
 };
-ZodIntersection.create = (left, right, params) => {
+ZodIntersection.create = (left2, right, params) => {
   return new ZodIntersection({
-    left,
+    left: left2,
     right,
     typeName: ZodFirstPartyTypeKind.ZodIntersection,
     ...processCreateParams(params)
@@ -17256,15 +17256,15 @@ var $ZodIntersection = /* @__PURE__ */ $constructor("$ZodIntersection", (inst, d
   $ZodType.init(inst, def);
   inst._zod.parse = (payload, ctx) => {
     const input2 = payload.value;
-    const left = def.left._zod.run({ value: input2, issues: [] }, ctx);
+    const left2 = def.left._zod.run({ value: input2, issues: [] }, ctx);
     const right = def.right._zod.run({ value: input2, issues: [] }, ctx);
-    const async = left instanceof Promise || right instanceof Promise;
+    const async = left2 instanceof Promise || right instanceof Promise;
     if (async) {
-      return Promise.all([left, right]).then(([left2, right2]) => {
-        return handleIntersectionResults(payload, left2, right2);
+      return Promise.all([left2, right]).then(([left3, right2]) => {
+        return handleIntersectionResults(payload, left3, right2);
       });
     }
-    return handleIntersectionResults(payload, left, right);
+    return handleIntersectionResults(payload, left2, right);
   };
 });
 function mergeValues2(a, b) {
@@ -17315,7 +17315,7 @@ function mergeValues2(a, b) {
   }
   return { valid: false, mergeErrorPath: [] };
 }
-function handleIntersectionResults(result, left, right) {
+function handleIntersectionResults(result, left2, right) {
   const unrecKeys = /* @__PURE__ */ new Map();
   let unrecIssue;
   const keyIssues = /* @__PURE__ */ new Map();
@@ -17339,7 +17339,7 @@ function handleIntersectionResults(result, left, right) {
     }
     return true;
   };
-  for (const iss of left.issues) {
+  for (const iss of left2.issues) {
     if (!collect(iss, "l"))
       result.issues.push(iss);
   }
@@ -17357,7 +17357,7 @@ function handleIntersectionResults(result, left, right) {
         result.issues.push(keyIssues.get(k));
     }
   }
-  const merged = mergeValues2(left.value, right.value);
+  const merged = mergeValues2(left2.value, right.value);
   if (!merged.valid) {
     if (aborted(result))
       return result;
@@ -18037,19 +18037,19 @@ var $ZodPipe = /* @__PURE__ */ $constructor("$ZodPipe", (inst, def) => {
       }
       return handlePipeResult(right, def.in, ctx);
     }
-    const left = def.in._zod.run(payload, ctx);
-    if (left instanceof Promise) {
-      return left.then((left2) => handlePipeResult(left2, def.out, ctx));
+    const left2 = def.in._zod.run(payload, ctx);
+    if (left2 instanceof Promise) {
+      return left2.then((left3) => handlePipeResult(left3, def.out, ctx));
     }
-    return handlePipeResult(left, def.out, ctx);
+    return handlePipeResult(left2, def.out, ctx);
   };
 });
-function handlePipeResult(left, next, ctx) {
-  if (left.issues.some((iss) => iss.code !== "unrecognized_keys")) {
-    left.aborted = true;
-    return left;
+function handlePipeResult(left2, next, ctx) {
+  if (left2.issues.some((iss) => iss.code !== "unrecognized_keys")) {
+    left2.aborted = true;
+    return left2;
   }
-  return next._zod.run({ value: left.value, issues: left.issues }, ctx);
+  return next._zod.run({ value: left2.value, issues: left2.issues }, ctx);
 }
 var $ZodCodec = /* @__PURE__ */ $constructor("$ZodCodec", (inst, def) => {
   $ZodType.init(inst, def);
@@ -18060,11 +18060,11 @@ var $ZodCodec = /* @__PURE__ */ $constructor("$ZodCodec", (inst, def) => {
   inst._zod.parse = (payload, ctx) => {
     const direction = ctx.direction || "forward";
     if (direction === "forward") {
-      const left = def.in._zod.run(payload, ctx);
-      if (left instanceof Promise) {
-        return left.then((left2) => handleCodecAResult(left2, def, ctx));
+      const left2 = def.in._zod.run(payload, ctx);
+      if (left2 instanceof Promise) {
+        return left2.then((left3) => handleCodecAResult(left3, def, ctx));
       }
-      return handleCodecAResult(left, def, ctx);
+      return handleCodecAResult(left2, def, ctx);
     } else {
       const right = def.out._zod.run(payload, ctx);
       if (right instanceof Promise) {
@@ -18094,12 +18094,12 @@ function handleCodecAResult(result, def, ctx) {
     return handleCodecTxResult(result, transformed, def.in, ctx);
   }
 }
-function handleCodecTxResult(left, value, nextSchema, ctx) {
-  if (left.issues.length) {
-    left.aborted = true;
-    return left;
+function handleCodecTxResult(left2, value, nextSchema, ctx) {
+  if (left2.issues.length) {
+    left2.aborted = true;
+    return left2;
   }
-  return nextSchema._zod.run({ value, issues: left.issues }, ctx);
+  return nextSchema._zod.run({ value, issues: left2.issues }, ctx);
 }
 var $ZodPreprocess = /* @__PURE__ */ $constructor("$ZodPreprocess", (inst, def) => {
   $ZodPipe.init(inst, def);
@@ -28592,10 +28592,10 @@ function _discriminatedUnion(Class2, discriminator, options, params) {
   });
 }
 // @__NO_SIDE_EFFECTS__
-function _intersection(Class2, left, right) {
+function _intersection(Class2, left2, right) {
   return new Class2({
     type: "intersection",
-    left,
+    left: left2,
     right
   });
 }
@@ -32119,10 +32119,10 @@ var ZodIntersection2 = /* @__PURE__ */ $constructor("ZodIntersection", (inst, de
   ZodType2.init(inst, def);
   inst._zod.processJSONSchema = (ctx, json2, params) => intersectionProcessor(inst, ctx, json2, params);
 });
-function intersection(left, right) {
+function intersection(left2, right) {
   return new ZodIntersection2({
     type: "intersection",
-    left,
+    left: left2,
     right
   });
 }
@@ -48616,8 +48616,8 @@ function* readPublicationPolicies(content, type = "overview") {
       yield { label, statement, policy, source: source2 };
   }
 }
-function publicationPoliciesConflict(left, right) {
-  return left.key === right.key && left.direction !== right.direction && (left.direction === "publish" ? left.automatic || !right.automatic : right.automatic || !left.automatic);
+function publicationPoliciesConflict(left2, right) {
+  return left2.key === right.key && left2.direction !== right.direction && (left2.direction === "publish" ? left2.automatic || !right.automatic : right.automatic || !left2.automatic);
 }
 function oppositeSource(observed, publication, section) {
   const { key, direction } = publication;
@@ -54055,6 +54055,7 @@ var MAX_RESPONSE_CHARS = 1e5;
 var MODEL_ACTION_MAX_CHARS = MAX_RESPONSE_CHARS / 2;
 var MODEL_REPLY_MAX_CHARS = MAX_RESPONSE_CHARS / 2;
 var fitsModelAction = (json2) => json2.length <= MODEL_ACTION_MAX_CHARS;
+var largestActionChars = (batch) => Math.max(...batch.invocations.map((invocation) => JSON.stringify({ ...batch, invocations: [invocation] }).length));
 var fitsModelReplyText = (raw_text) => raw_text.length <= MODEL_REPLY_MAX_CHARS;
 var CLARIFICATION_TURN_CHARS = 1e3;
 var MAX_CLARIFICATION_TURNS = Math.floor(MAX_RESPONSE_CHARS / 2 / CLARIFICATION_TURN_CHARS);
@@ -54830,8 +54831,8 @@ var SectionStatusSchema = external_exports.object({
 
 // packages/orchestration/dist/types/state/verification-plan.js
 var MAX_AXIS_CITATIONS = 8;
-var SEMANTIC_REVIEW_RETRIES = 1;
-var MAX_SCOPE_REVIEW_ATTEMPTS = 3 * (SEMANTIC_REVIEW_RETRIES + 1);
+var REVIEW_REPLY_RETRIES = 1;
+var MAX_SCOPE_REVIEW_ATTEMPTS = 3 * (REVIEW_REPLY_RETRIES + 1);
 var SemanticReviewCitationsSchema = external_exports.array(external_exports.strictObject({ source_id: external_exports.string(), quote: external_exports.string() }));
 var axisSchema = (citations) => external_exports.strictObject({
   status: external_exports.enum(["clear", "finding", "inconclusive"]),
@@ -54870,7 +54871,7 @@ var SemanticReviewStateFields = {
     // or whose reply gave the axes or the final refusal; absent, attempt 0.
     attempt: external_exports.number().int().min(1).max(MAX_SCOPE_REVIEW_ATTEMPTS - 1).optional(),
     // The attempt is asked and awaits its reply; the value counts the retries of its ask before it (0, the first).
-    pending: external_exports.number().int().min(0).max(SEMANTIC_REVIEW_RETRIES).optional(),
+    pending: external_exports.number().int().min(0).max(REVIEW_REPLY_RETRIES).optional(),
     refusal: SemanticReviewRefusalSchema.optional(),
     reply_refusal: SemanticReplyRefusalSchema.optional()
   }).optional()
@@ -54885,7 +54886,7 @@ var VerificationPlanSnapshotSchema = external_exports.object({
    * True when the dispatched set was produced by
    * `sampleWithinCap` (handlers/self-check-verify-budget.ts) rather than
    * the plain per-claim reduction. Phase B's rederivation
-   * (self-check.ts:parseVerdictsFromSnapshot) MUST apply the same
+   * (self-check.ts handleSelfCheckPhaseB) MUST apply the same
    * transform the snapshot was built with, or the rederived plan will
    * never match and every claim falls back to INCONCLUSIVE via the
    * plan-mismatch path. Defaults false for backward compatibility with
@@ -54893,10 +54894,29 @@ var VerificationPlanSnapshotSchema = external_exports.object({
    *
    * source: self-check budget gate (2026-07-15) — see verify-budget.ts.
    */
-  sampled: external_exports.boolean().default(false)
+  sampled: external_exports.boolean().default(false),
+  /**
+   * The batch was split so that each of its actions fits one model action
+   * (self-check-dispatch.ts judgeIndex). Absent for a run without a
+   * planning request, and for a batch an earlier version dispatched: one
+   * invocation then carries every claim of a judge and a model.
+   */
+  fitted: external_exports.literal(true).optional(),
+  /**
+   * Set while a planning run asks its judges again: `count` retries were
+   * asked, and `verdicts`, parallel to claim_ids, holds what was read so
+   * far, null for each slot `batch_id` asks again.
+   */
+  retry: external_exports.strictObject({
+    count: external_exports.number().int().min(1).max(REVIEW_REPLY_RETRIES),
+    verdicts: external_exports.array(JudgeVerdictSchema.nullable())
+  }).optional()
 }).refine((s) => s.claim_ids.length === s.judges.length, {
-  message: "VerificationPlanSnapshot: claim_ids and judges must have the same length (positional invariant \u2014 see self-check.ts:parseVerdictsFromSnapshot).",
+  message: "VerificationPlanSnapshot: claim_ids and judges must have the same length (positional invariant \u2014 see self-check-replies.ts:mismatchedVerdicts).",
   path: ["judges"]
+}).refine(({ claim_ids, retry }) => retry === void 0 || retry.verdicts.length === claim_ids.length, {
+  message: "VerificationPlanSnapshot: retry.verdicts must have one entry per claim_ids slot.",
+  path: ["retry"]
 });
 
 // packages/orchestration/dist/types/state/post-specs-state.js
@@ -55033,9 +55053,9 @@ var VerifyBudgetConfigSchema = external_exports.object({
    * handlers/self-check-verify-budget.ts:buildBudgetGateQuestion. Since
    * issue #119 one invocation carries every claim of a (judge, model) pair,
    * so the dispatched invocation count is at most the verdict count, which
-   * is at most this number unless the user chose "Full fleet". Nothing
-   * bounds how many claims one invocation carries: a cap would need a
-   * measured prompt size limit, which the repository does not have yet.
+   * is at most this number unless the user chose "Full fleet". In a
+   * planning run an invocation carries the claims that fit one model action
+   * (self-check-dispatch.ts judgeIndex); in any other, nothing bounds them.
    */
   invocation_cap: external_exports.number().int().positive(),
   /**
@@ -55570,7 +55590,7 @@ function policyFits(policy) {
   return fitsModelAction(JSON.stringify({ prompt: policyDraft(policy) }));
 }
 function policyBatchFits(batch) {
-  return batch.invocations.every((invocation) => fitsModelAction(JSON.stringify({ ...batch, invocations: [invocation] })));
+  return largestActionChars(batch) <= MODEL_ACTION_MAX_CHARS;
 }
 function missingPolicy(policy, acceptance) {
   return policy.skills.find(({ name: name325 }) => {
@@ -55962,8 +55982,8 @@ var VerificationSummarySchema = external_exports.object({
    * fact already carried above).
    *
    * source: e2e run_mrlqa0aj_u2rh15 (2026-07-15) — self-check's finalize()
-   * (self-check.ts) computes JudgeVerdict[] via parseVerdicts/
-   * parseVerdictsFromSnapshot but only forwards concludeDocument's
+   * (self-check.ts) computes JudgeVerdict[] via parseVerdicts
+   * but only forwards concludeDocument's
    * DISTRIBUTION counts to pending_completion.verification; the per-claim
    * array itself is never exported to a file or surfaced to the user.
    */
@@ -56687,8 +56707,9 @@ function newPipelineState(input2) {
     feature_description: input2.feature_description,
     ...input2.semantic_review || input2.planning_request ? { semantic_review_requested: true, semantic_review_model: input2.semantic_review_model } : {},
     ...input2.planning_request ? { planning_request: input2.planning_request } : {},
-    // An unanswered claim becomes INCONCLUSIVE (self-check-verdicts). Hosted Define has
-    // no operator who could settle one, so require a verdict for every subjective claim.
+    // INCONCLUSIVE is what a judge answered: a reply that cannot be read stops a planning run
+    // instead (self-check-replies.ts). Hosted Define has no operator who could settle one, so
+    // require a verdict for every subjective claim.
     ...input2.planning_request?.planning_stage && {
       verification_policy: { block_on: ["FAIL", "INCONCLUSIVE"], min_subjective_sampled_ratio: 1 }
     },
@@ -57674,10 +57695,12 @@ function planSectionVerification(sectionType, content, options = {}) {
 }
 function planDocumentVerification(sections, options = {}) {
   const claims = extractClaimsFromDocument(sections);
-  const concatenated = sections.map((s) => `## ${s.type}
+  return buildPlan(claims, options, documentExcerpt(sections));
+}
+function documentExcerpt(sections) {
+  return sections.map((s) => `## ${s.type}
 
 ${s.content}`).join("\n\n");
-  return buildPlan(claims, options, concatenated);
 }
 function buildPlan(claims, options, prdExcerpt) {
   const mechanical_claims = [];
@@ -58099,8 +58122,8 @@ function jiraTicketsRefusal(state) {
 
 // packages/orchestration/dist/define-decisions.js
 var DECISION_SOURCE_ID = /\b(?:user-request|scope-decision|clarification:\d+:\d+)\b/g;
-function samePublicationValue(left, right) {
-  return left.direction === right.direction && left.automatic === right.automatic;
+function samePublicationValue(left2, right) {
+  return left2.direction === right.direction && left2.automatic === right.automatic;
 }
 var SCOPE_DECISION_SOURCE_ID = "scope-decision";
 function clarificationSourceId(round3, index2) {
@@ -58298,17 +58321,18 @@ function withReceipts(state, receipts, result) {
   }
   return { ...state, model_receipts: ledger };
 }
-function routePlanAction(action, request) {
-  if (action.kind !== "spawn_subagents")
-    return action;
-  const route = action.purpose === "judge" ? request.reviewer : request.drafter;
+function routeBatch(batch, request) {
+  const route = batch.purpose === "judge" ? request.reviewer : request.drafter;
   return {
-    ...action,
-    invocations: action.invocations.map((invocation) => {
+    ...batch,
+    invocations: batch.invocations.map((invocation) => {
       const expected = invocation.model_route ?? route;
       return { ...invocation, model: expected.model, model_route: expected };
     })
   };
+}
+function routePlanAction(action, request) {
+  return action.kind === "spawn_subagents" ? routeBatch(action, request) : action;
 }
 function authorizedRoutes(batch, request) {
   if (batch.purpose !== "judge")
@@ -58556,25 +58580,6 @@ function reviewPrompt(state, serialized) {
   const grounding = state.planning_request?.define_grounding_v1 ? groundingInstructions : "";
   return policy + grounding + REVIEW_INSTRUCTIONS + "\n\n" + serialized;
 }
-function reviewChars(text3) {
-  return JSON.stringify(promptData(text3)).length - JSON.stringify(promptData("")).length;
-}
-function sectionsReviewRoom(state, planned) {
-  const placeholder = { ...state, sections: state.sections.map((section) => ({ ...section, status: "passed", content: "x" })) };
-  return MODEL_ACTION_MAX_CHARS - (JSON.stringify(reviewPrompt(placeholder, snapshot(placeholder).serialized)).length - planned);
-}
-function sectionReviewShare(state, section) {
-  if (!state.semantic_review_requested)
-    return void 0;
-  const planned = prdSections(state.sections);
-  const index2 = planned.findIndex(({ section_type }) => section_type === section);
-  if (index2 < 0)
-    return void 0;
-  const room = sectionsReviewRoom(state, planned.length);
-  const even = Math.floor(Math.max(room, 0) / planned.length);
-  const before = planned.slice(0, index2).reduce((taken, { status, content }) => taken + (status === "passed" && content ? reviewChars(content) : 0), 0);
-  return room - before - (planned.length - index2 - 1) * even;
-}
 function scopeReviewId(digest, attempt) {
   return SCOPE_REVIEW_PREFIX + digest + (attempt === 0 ? "" : "_retry_" + attempt);
 }
@@ -58595,6 +58600,14 @@ function semanticAction(state, digest, prompt, attempt) {
       effort: budget.judge_effort
     }]
   };
+}
+function reviewActionChars(state, digest, prompt) {
+  const action = semanticAction(state, digest, prompt, MAX_SCOPE_REVIEW_ATTEMPTS - 1);
+  return largestActionChars(state.planning_request ? routeBatch(action, state.planning_request) : action);
+}
+function scopeReviewChars(state) {
+  const { digest, serialized } = snapshot(state);
+  return reviewActionChars(state, digest, reviewPrompt(state, serialized));
 }
 function resolveCitation(sources, citation) {
   const source2 = sources.find((s) => s.source_id === citation.source_id);
@@ -58687,7 +58700,7 @@ function reviewSemanticCoverage(state, result, receipts) {
   if (record2 && settles(record2))
     return { state };
   const prompt = reviewPrompt(state, current.serialized);
-  if (!fitsModelAction(JSON.stringify(prompt)))
+  if (record2?.pending === void 0 && reviewActionChars(state, digest, prompt) > MODEL_ACTION_MAX_CHARS)
     return { state: withRecord(state, { digest, refusal: "prompt_too_large" }) };
   let asking = state;
   let ask2;
@@ -58707,7 +58720,7 @@ function reviewSemanticCoverage(state, result, receipts) {
   const answered = attemptRecord(digest, ask2.attempt);
   if ("axes" in judged)
     return { state: withRecord(state, { ...answered, axes: judged.axes }) };
-  const retry = ask2.retries < SEMANTIC_REVIEW_RETRIES ? unusedAttempt(state, digest, ask2.attempt + 1) : void 0;
+  const retry = ask2.retries < REVIEW_REPLY_RETRIES ? unusedAttempt(state, digest, ask2.attempt + 1) : void 0;
   if (retry !== void 0) {
     const retrying = withRecord(state, { digest, attempt: retry, pending: ask2.retries + 1, reply_refusal: judged.refused });
     return { state: retrying, action: semanticAction(state, digest, prompt, retry) };
@@ -60364,6 +60377,302 @@ function publicDefineReview(state, define_sha256) {
   };
 }
 
+// packages/orchestration/dist/handlers/self-check-dispatch.js
+import { createHash as createHash5 } from "node:crypto";
+
+// packages/orchestration/dist/handlers/self-check-verdicts.js
+var JUDGE_VERDICT_RATIONALE_TRUNCATE_CHARS = 500;
+var JUDGE_VERDICT_RATIONALE_TRUNCATION_MARKER = "...";
+function truncateJudgeVerdictRationale(v) {
+  return v.rationale.length > JUDGE_VERDICT_RATIONALE_TRUNCATE_CHARS ? {
+    ...v,
+    rationale: v.rationale.slice(0, JUDGE_VERDICT_RATIONALE_TRUNCATE_CHARS) + JUDGE_VERDICT_RATIONALE_TRUNCATION_MARKER
+  } : v;
+}
+var RawVerdictSchema = external_exports.object({
+  verdict: VerdictSchema,
+  rationale: external_exports.string(),
+  caveats: external_exports.array(external_exports.string()).default([]),
+  confidence: external_exports.number().min(0).max(1)
+});
+var RawBatchedVerdictSchema = RawVerdictSchema.extend({ claim_id: external_exports.string() });
+function invocationIdFor(idx, suffix) {
+  return `${SELF_CHECK_JUDGE_INV_PREFIX}${idx.toString().padStart(4, "0")}${suffix}`;
+}
+function judgeSlots(requests, config6) {
+  const models = assignJudgeModels(requests, config6);
+  return requests.map((request, idx) => ({ request, model: models[idx] }));
+}
+function buildJudgeIndex(slots, suffix, fits = () => true) {
+  const open2 = /* @__PURE__ */ new Map();
+  let next = 0;
+  return slots.map((slot) => {
+    const { judge, claim: claim2 } = slot.request;
+    const key = `${judge.kind}:${judge.name}|${slot.model}`;
+    const group = open2.get(key);
+    if (group && group.every(({ request }) => request.claim.claim_id !== claim2.claim_id)) {
+      const entry2 = { ...slot, invocation_id: group[0].invocation_id };
+      const joined = [...group, entry2];
+      if (fits(joined)) {
+        open2.set(key, joined);
+        return entry2;
+      }
+    }
+    const entry = { ...slot, invocation_id: invocationIdFor(next++, suffix) };
+    open2.set(key, [entry]);
+    return entry;
+  });
+}
+function groupJudgeIndex(index2) {
+  const groups = /* @__PURE__ */ new Map();
+  for (const entry of index2) {
+    const group = groups.get(entry.invocation_id);
+    if (group)
+      group.push(entry);
+    else
+      groups.set(entry.invocation_id, [entry]);
+  }
+  return [...groups.values()];
+}
+function isVerdictShaped(value) {
+  const isObject3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
+  const answers = (v) => isObject3(v) && ("verdict" in v || "claim_id" in v);
+  return Array.isArray(value) ? value.length > 0 && value.every(isObject3) && value.some(answers) : answers(value);
+}
+function readJudgeResponse(rawText, claimIds) {
+  const value = extractJsonValue(rawText, isVerdictShaped);
+  const out = /* @__PURE__ */ new Map();
+  if (!Array.isArray(value)) {
+    if (claimIds.length !== 1) {
+      throw new Error(`expected a JSON array of ${claimIds.length} verdicts, got one object`);
+    }
+    const parsed = RawBatchedVerdictSchema.parse(value);
+    if (parsed.claim_id !== claimIds[0]) {
+      throw new Error(`verdict for claim_id ${parsed.claim_id}, expected ${claimIds[0]}`);
+    }
+    out.set(claimIds[0], parsed);
+    return out;
+  }
+  const wanted = new Set(claimIds);
+  const seen = /* @__PURE__ */ new Set();
+  for (const item of value) {
+    const parsed = RawBatchedVerdictSchema.safeParse(item);
+    const id = parsed.success ? parsed.data.claim_id : typeof item?.claim_id === "string" ? item.claim_id : void 0;
+    if (id === void 0 || !wanted.has(id))
+      continue;
+    if (seen.has(id)) {
+      out.set(id, { failure: `two verdicts for claim_id ${id}` });
+      continue;
+    }
+    seen.add(id);
+    out.set(id, parsed.success ? parsed.data : { failure: `invalid verdict for claim_id ${id}: ${parsed.error.message}` });
+  }
+  for (const id of claimIds) {
+    if (!out.has(id))
+      out.set(id, { failure: `no verdict for claim_id ${id} in the judge's array` });
+  }
+  return out;
+}
+function readVerdicts(index2, batchResult) {
+  const byId = /* @__PURE__ */ new Map();
+  for (const r of batchResult.responses) {
+    if (byId.has(r.invocation_id)) {
+      byId.set(r.invocation_id, {
+        invocation_id: r.invocation_id,
+        error: `duplicate invocation_id in batch: ${r.invocation_id}`
+      });
+    } else {
+      byId.set(r.invocation_id, r);
+    }
+  }
+  const read = /* @__PURE__ */ new Map();
+  for (const group of groupJudgeIndex(index2)) {
+    const response = byId.get(group[0].invocation_id);
+    if (!response || response.error || !response.raw_text)
+      continue;
+    try {
+      read.set(group[0].invocation_id, readJudgeResponse(response.raw_text, group.map((e3) => e3.request.claim.claim_id)));
+    } catch (err) {
+      read.set(group[0].invocation_id, { failure: err.message });
+    }
+  }
+  return index2.map((entry) => {
+    const response = read.get(entry.invocation_id);
+    if (response === void 0) {
+      return { unread: "judge_invocation_failed", detail: byId.get(entry.invocation_id)?.error ?? "no response" };
+    }
+    const parsed = "failure" in response ? response : response.get(entry.request.claim.claim_id);
+    if ("failure" in parsed)
+      return { unread: "parse_error", detail: `parse failure: ${parsed.failure}` };
+    return {
+      ...judgeOf(entry),
+      verdict: parsed.verdict,
+      rationale: parsed.rationale,
+      caveats: parsed.caveats,
+      confidence: parsed.confidence
+    };
+  });
+}
+var judgeOf = ({ request, model }) => ({ judge: request.judge, claim_id: request.claim.claim_id, model });
+function parseVerdicts(index2, batchResult) {
+  return readVerdicts(index2, batchResult).map((read, slot) => "unread" in read ? { ...judgeOf(index2[slot]), verdict: "INCONCLUSIVE", rationale: read.detail, caveats: [read.unread], confidence: 0 } : read);
+}
+function countSubjectiveClaims(requests) {
+  return new Set(requests.map((r) => r.claim.claim_id)).size;
+}
+
+// packages/orchestration/dist/handlers/self-check-dispatch.js
+var VERIFY_BATCH_ID = "self_check_verify";
+function gatherSections(state) {
+  return prdSections(state.sections).filter((s) => s.content && s.status !== "failed").map((s) => ({ type: s.section_type, content: s.content }));
+}
+function planJudges(state, sections = gatherSections(state)) {
+  return planDocumentVerification(sections, {
+    codebase_excerpts: groundingExcerpts(state.feature_description, state.planning_request?.define_grounding_v1)
+  });
+}
+var PLAIN_IDS = { batch_id: VERIFY_BATCH_ID, invocation_suffix: "" };
+function verifyIds(state, retries = 0) {
+  if (!state.planning_request)
+    return PLAIN_IDS;
+  const document = createHash5("sha256").update(JSON.stringify({ run_id: state.run_id, sections: gatherSections(state) })).digest("hex");
+  const ending = `_${document}${retries === 0 ? "" : `_retry_${retries}`}`;
+  return { batch_id: VERIFY_BATCH_ID + ending, invocation_suffix: ending };
+}
+function pendingVerification(state) {
+  const plan = state.verification_plan;
+  return plan && plan.batch_id === verifyIds(state, plan.retry?.count).batch_id ? plan : void 0;
+}
+function verifyAction(index2, config6, routing, batch_id) {
+  return {
+    kind: "spawn_subagents",
+    purpose: "judge",
+    batch_id,
+    invocations: groupJudgeIndex(index2).map((group) => {
+      const built = buildBatchedJudgePrompt(group.map((e3) => e3.request));
+      return {
+        invocation_id: group[0].invocation_id,
+        subagent_type: agentSubagentType(group[0].request.judge),
+        description: built.description,
+        prompt: built.prompt,
+        isolation: "none",
+        model: group[0].model,
+        ...routing ? { model_route: judgeRoute(routing, group[0].model) } : {},
+        effort: config6.judge_effort
+      };
+    })
+  };
+}
+function judgeIndex(state, plan, slots, config6) {
+  const { retry, batch_id } = plan;
+  const awaited = retry ? slots.filter((_, slot) => retry.verdicts[slot] === null) : slots;
+  const fits = (group) => largestActionChars(verifyAction(group, config6, state.planning_request, batch_id)) <= MODEL_ACTION_MAX_CHARS;
+  return buildJudgeIndex(awaited, verifyIds(state, retry?.count).invocation_suffix, plan.fitted && fits);
+}
+function askJudges(state, plan, slots, config6) {
+  return {
+    state: { ...state, verification_plan: plan },
+    action: verifyAction(judgeIndex(state, plan, slots, config6), config6, state.planning_request, plan.batch_id)
+  };
+}
+function dispatchVerify(state, requests, config6, sampled) {
+  return askJudges(state, {
+    batch_id: verifyIds(state).batch_id,
+    claim_ids: requests.map((r) => r.claim.claim_id),
+    judges: requests.map((r) => r.judge),
+    sampled,
+    ...state.planning_request && { fitted: true }
+  }, judgeSlots(requests, config6), config6);
+}
+function planPanelBudget(state, config6) {
+  const route = state.planning_request;
+  if (!route)
+    return config6;
+  const panel = route.panel_reviewer;
+  return {
+    ...config6,
+    invocation_cap: route.verdict_cap,
+    diversity_models: panel ? [route.reviewer.model, panel.model] : [route.reviewer.model]
+  };
+}
+function missingPanelRoute(state, requests) {
+  const route = state.planning_request;
+  if (!route || route.panel_reviewer)
+    return void 0;
+  const architecture = requests.filter(({ claim: claim2 }) => claim2.claim_type === "architecture").map(({ claim: claim2 }) => claim2.claim_id);
+  return new Set(architecture).size < architecture.length ? "architecture_panel_route_required: configure a second independent review model for the architecture panel." : void 0;
+}
+function judgeRoute(routing, model) {
+  return model === routing.panel_reviewer?.model ? routing.panel_reviewer : routing.reviewer;
+}
+function judgeRoutes(index2, routing) {
+  return new Map(index2.map(({ invocation_id, model }) => [invocation_id, judgeRoute(routing, model)]));
+}
+
+// packages/orchestration/dist/section-share.js
+function reviewChars(text3) {
+  return JSON.stringify(promptData(text3)).length - JSON.stringify(promptData("")).length;
+}
+var CLAIM_PROBES = [
+  { type: "api_specification", content: "- FR-001: x" },
+  { type: "user_stories", content: "total: 1" },
+  { type: "technical_specification", content: "ports and adapters" },
+  { type: "acceptance_criteria", content: "- AC-001: x" },
+  { type: "data_model", content: `CREATE TABLE ${"x".repeat(32)} (id int);` },
+  { type: "security_considerations", content: "authentication" },
+  { type: "performance_requirements", content: "1 rps" },
+  { type: "testing", content: `def test_${"x".repeat(27)}(` },
+  { type: "risks", content: "- a risk x" }
+];
+function roomBesideClaims(state, planned, sections) {
+  const config6 = planPanelBudget(state, resolveVerifyBudget(state.verify_budget));
+  const { batch_id, invocation_suffix } = verifyIds(state, REVIEW_REPLY_RETRIES);
+  const invocation_id = invocationIdFor(0, invocation_suffix);
+  const prd_excerpt = documentExcerpt(planned.map(({ section_type }) => ({ type: section_type, content: "x" })));
+  const alone = judgeSlots(reduceJudgeRequests(planJudges(state, sections).judge_requests, config6), config6).map(({ request, model }) => largestActionChars(verifyAction([{ request: { ...request, context: { ...request.context, prd_excerpt } }, model, invocation_id }], config6, state.planning_request, batch_id)));
+  return roomFor(planned, Math.max(...alone));
+}
+var roomFor = (planned, chars) => MODEL_ACTION_MAX_CHARS - (chars - planned.length);
+function readers(state, planned, drafted) {
+  const blank = { ...state, sections: planned.map((section) => ({ ...section, status: "passed", content: "x" })) };
+  const room = roomFor(planned, scopeReviewChars(blank));
+  const scope2 = { room, repeats: 0, beside: room };
+  if (!state.planning_request)
+    return [scope2];
+  return [scope2, { room: roomBesideClaims(state, planned, CLAIM_PROBES), repeats: 2, beside: roomBesideClaims(state, planned, drafted) }];
+}
+var evenShare = ({ room, repeats }, count3) => Math.floor(Math.max(room, 0) / (count3 + repeats));
+function left(reader, { planned, after }, drafted) {
+  const even = evenShare(reader, planned.length);
+  const total = reader.room - after * even - drafted.reduce((sum3, { content }) => sum3 + reviewChars(content), 0);
+  const claims = Math.max(reader.room - reader.beside, after > 0 ? reader.repeats * even : -Infinity);
+  return { total, besideClaims: total - claims };
+}
+function placeOf(state, section) {
+  const planned = prdSections(state.sections);
+  const index2 = planned.findIndex(({ section_type }) => section_type === section);
+  if (!state.semantic_review_requested || index2 < 0)
+    return void 0;
+  const before = planned.slice(0, index2).flatMap(({ section_type, status, content }) => status === "passed" && content ? [{ type: section_type, content }] : []);
+  return { planned, before, after: planned.length - index2 - 1 };
+}
+function sectionShare(state, section) {
+  const place = placeOf(state, section);
+  if (!place)
+    return void 0;
+  return Math.min(...readers(state, place.planned, place.before).map((reader) => {
+    const { total, besideClaims } = left(reader, place, place.before);
+    return Math.min(besideClaims, Math.floor(total / (1 + reader.repeats)));
+  }));
+}
+function sectionOverrun(state, section, draft) {
+  const place = placeOf(state, section);
+  if (!place)
+    return 0;
+  const drafted = [...place.before, { type: section, content: draft }];
+  return Math.max(0, ...readers(state, place.planned, drafted).map((reader) => -left(reader, place, drafted).besideClaims));
+}
+
 // packages/orchestration/dist/define-draft.js
 function issueMessage(issue2, projection, list2) {
   const [head, index2, field] = list2 === void 0 ? issue2.path : [list2, ...issue2.path];
@@ -60477,10 +60786,9 @@ function validateAndAdvance(state, active, draft, draftActionFn) {
   const violations = report.violations.filter(isBlockingViolation).map((v) => `[${v.rule}] ${v.message}`);
   violations.push(...findDraftDecisionConflicts(deriveDefineDecisions(state), { type: active.section_type, content: draft }).map((message) => `[sourced_publication_policy] ${message}`));
   violations.push(...revisionViolations(state, active, draft));
-  const share = sectionReviewShare(state, active.section_type);
-  const size2 = reviewChars(draft);
-  if (share !== void 0 && size2 > share) {
-    violations.push(`[review_share] This section takes ${size2} characters of the independent review's invocation (a line break counts 3, a double quote or a backslash 4, a "<" 7); its share is ${share}. Shorten it: state each item once.`);
+  const over = sectionOverrun(state, active.section_type, draft);
+  if (over > 0) {
+    violations.push(`[review_share] This section takes ${reviewChars(draft)} characters of an independent reviewer's invocation (a line break counts 3, a double quote or a backslash 4, a "<" 7), ${over} more than the rest of the PRD leaves it; its share is ${sectionShare(state, active.section_type)}. Shorten it: state each item once.`);
   }
   violations.push(...defineDraftViolations(state, active.section_type, draft).map((message) => `[define_projection] ${message} Each identifier opens one definition: a line or a table row that starts with an identifier defines it again.`));
   violations.push(...defineUnseenCharacters(state, active.section_type, draft).map((refusal3) => `[unseen_character] ${refusal3}. Write plain text: no invisible character, no tab, no carriage return alone, and no emoji presentation selector U+FE0F after an emoji.`));
@@ -60590,7 +60898,7 @@ function draftAction(state, section, recall_summary, prior_violations) {
   if (!state.prd_context) {
     throw new Error(`section-generation reached without prd_context`);
   }
-  const share = sectionReviewShare(state, section.section_type);
+  const share = sectionShare(state, section.section_type);
   const prompt = buildSectionPrompt({
     ...share !== void 0 && { review_share: share },
     section_type: section.section_type,
@@ -60675,9 +60983,9 @@ function chooseStrategyForSection(state, section_type) {
     hasCodebase: state.codebase_indexed
   });
 }
-var NO_REVIEW_SHARE = "review_share: the request, its answers, its policy and the sections drafted so far fill the " + MODEL_ACTION_MAX_CHARS + " characters of the independent review's invocation, so the next section does not fit in it; shorten the request";
+var NO_REVIEW_SHARE = "review_share: the request, its answers, its policy, the observations of the code and the sections drafted so far fill the " + MODEL_ACTION_MAX_CHARS + " characters of an independent reviewer's invocation, so the next section does not fit in it; shorten the request";
 function startRetrieving(init, active) {
-  const share = sectionReviewShare(init, active.section_type);
+  const share = sectionShare(init, active.section_type);
   if (share !== void 0 && share <= 0) {
     return {
       state: appendError({ ...init, current_step: "complete" }, NO_REVIEW_SHARE, "structural"),
@@ -61338,224 +61646,82 @@ function concludeWithObservations(verdicts, judgedClaims) {
   return { report, observations };
 }
 
-// packages/orchestration/dist/handlers/self-check-verdicts.js
-var JUDGE_VERDICT_RATIONALE_TRUNCATE_CHARS = 500;
-var JUDGE_VERDICT_RATIONALE_TRUNCATION_MARKER = "...";
-function truncateJudgeVerdictRationale(v) {
-  return v.rationale.length > JUDGE_VERDICT_RATIONALE_TRUNCATE_CHARS ? {
-    ...v,
-    rationale: v.rationale.slice(0, JUDGE_VERDICT_RATIONALE_TRUNCATE_CHARS) + JUDGE_VERDICT_RATIONALE_TRUNCATION_MARKER
-  } : v;
+// packages/orchestration/dist/handlers/self-check-replies.js
+function asksSameClaims(plan, requests) {
+  return requests.length === plan.claim_ids.length && requests.every(({ claim: claim2 }, slot) => claim2.claim_id === plan.claim_ids[slot]);
 }
-var RawVerdictSchema = external_exports.object({
-  verdict: VerdictSchema,
-  rationale: external_exports.string(),
-  caveats: external_exports.array(external_exports.string()).default([]),
-  confidence: external_exports.number().min(0).max(1)
-});
-var RawBatchedVerdictSchema = RawVerdictSchema.extend({ claim_id: external_exports.string() });
-function invocationIdFor(idx, suffix) {
-  return `${SELF_CHECK_JUDGE_INV_PREFIX}${idx.toString().padStart(4, "0")}${suffix}`;
+function mismatchedVerdicts({ claim_ids, judges }, requests) {
+  const asked = new Set(claim_ids);
+  const sameSet = requests.length === claim_ids.length && requests.every(({ claim: claim2 }) => asked.has(claim2.claim_id));
+  return claim_ids.map((claim_id, slot) => ({
+    judge: judges[slot],
+    claim_id,
+    verdict: "INCONCLUSIVE",
+    rationale: "Plan mismatch between Phase A and Phase B \u2014 original verdict cannot be parsed without JudgeRequest context",
+    caveats: ["plan_mismatch", `mismatch_kind:${sameSet ? "ordering_regression" : "content_mutation"}`],
+    confidence: 0
+  }));
 }
-function buildJudgeIndex(requests, config6, suffix) {
-  const models = assignJudgeModels(requests, config6);
-  const open2 = /* @__PURE__ */ new Map();
+function stopUnread(state, why) {
+  const reason = clipChars(`judge_reply_unreadable: ${why}`, ERROR_MESSAGE_CHARS);
+  return {
+    state: touch(appendError({ ...state, current_step: "complete" }, reason, "upstream_failure")),
+    action: { kind: "failed", step: "self_check", reason }
+  };
+}
+var PLAN_MISMATCH = "the claims of this document are no longer those its judges were asked about (plan_mismatch), so no verdict can be matched to a claim. Start the run again.";
+function unreadReason(index2, read) {
+  const silent = /* @__PURE__ */ new Map();
+  index2.forEach(({ request, model, invocation_id }, slot) => {
+    const verdict = read[slot];
+    if (!("unread" in verdict))
+      return;
+    const { judge, claim: claim2 } = request;
+    const named = silent.get(invocation_id) ?? { judge: `${judge.kind}:${judge.name} on ${model} (${verdict.unread})`, claims: [] };
+    named.claims.push(claim2.claim_id);
+    silent.set(invocation_id, named);
+  });
+  const judges = [...silent.values()].map(({ judge, claims }) => `${judge} gave no readable verdict on ${claims.join(", ")} in ${REVIEW_REPLY_RETRIES + 1} replies`);
+  return judges.join("; ") + ". The text was not judged on these claims, so nothing was revised.";
+}
+function answeredOnRoutes(routes, receipts) {
+  return receipts.size === routes.size && [...routes].every(([invocation_id, route]) => {
+    const receipt2 = receipts.get(invocation_id);
+    return receipt2 !== void 0 && matchesPlanModel(receipt2, route);
+  });
+}
+function readPlanningReplies(state, routing, plan, slots, config6, result, receipts) {
+  const index2 = judgeIndex(state, plan, slots, config6);
+  if (!answeredOnRoutes(judgeRoutes(index2, routing), receipts))
+    return refuseRoute(state, "route_mismatch");
+  const read = readVerdicts(index2, result);
   let next = 0;
-  return requests.map((request, idx) => {
-    const key = `${request.judge.kind}:${request.judge.name}|${models[idx]}`;
-    let batch = open2.get(key);
-    if (!batch || batch.claims.has(request.claim.claim_id)) {
-      batch = { invocation_id: invocationIdFor(next++, suffix), claims: /* @__PURE__ */ new Set() };
-      open2.set(key, batch);
-    }
-    batch.claims.add(request.claim.claim_id);
-    return { request, invocation_id: batch.invocation_id, model: models[idx] };
+  const verdicts = slots.map((_, slot) => {
+    const kept = plan.retry?.verdicts[slot];
+    if (kept)
+      return kept;
+    const verdict = read[next++];
+    return "unread" in verdict ? null : truncateJudgeVerdictRationale(verdict);
   });
+  if (verdicts.every((verdict) => verdict !== null))
+    return { verdicts };
+  const count3 = (plan.retry?.count ?? 0) + 1;
+  if (count3 > REVIEW_REPLY_RETRIES)
+    return stopUnread(state, unreadReason(index2, read));
+  return askJudges(state, { ...plan, batch_id: verifyIds(state, count3).batch_id, retry: { count: count3, verdicts } }, slots, config6);
 }
-function groupJudgeIndex(index2) {
-  const groups = /* @__PURE__ */ new Map();
-  for (const entry of index2) {
-    const group = groups.get(entry.invocation_id);
-    if (group)
-      group.push(entry);
-    else
-      groups.set(entry.invocation_id, [entry]);
-  }
-  return [...groups.values()];
+function readJudgeReplies(state, plan, requests, config6, result, receipts) {
+  const routing = state.planning_request;
+  const same = asksSameClaims(plan, requests);
+  if (routing && !same)
+    return stopUnread(state, PLAN_MISMATCH);
+  if (!same)
+    return { verdicts: mismatchedVerdicts(plan, requests) };
+  const slots = judgeSlots(requests, config6);
+  return routing ? readPlanningReplies(state, routing, plan, slots, config6, result, receipts) : { verdicts: parseVerdicts(judgeIndex(state, plan, slots, config6), result) };
 }
-function isVerdictShaped(value) {
-  const isObject3 = (v) => typeof v === "object" && v !== null && !Array.isArray(v);
-  const answers = (v) => isObject3(v) && ("verdict" in v || "claim_id" in v);
-  return Array.isArray(value) ? value.length > 0 && value.every(isObject3) && value.some(answers) : answers(value);
-}
-function readJudgeResponse(rawText, claimIds) {
-  const value = extractJsonValue(rawText, isVerdictShaped);
-  const out = /* @__PURE__ */ new Map();
-  if (!Array.isArray(value)) {
-    if (claimIds.length !== 1) {
-      throw new Error(`expected a JSON array of ${claimIds.length} verdicts, got one object`);
-    }
-    const parsed = RawBatchedVerdictSchema.parse(value);
-    if (parsed.claim_id !== claimIds[0]) {
-      throw new Error(`verdict for claim_id ${parsed.claim_id}, expected ${claimIds[0]}`);
-    }
-    out.set(claimIds[0], parsed);
-    return out;
-  }
-  const wanted = new Set(claimIds);
-  const seen = /* @__PURE__ */ new Set();
-  for (const item of value) {
-    const parsed = RawBatchedVerdictSchema.safeParse(item);
-    const id = parsed.success ? parsed.data.claim_id : typeof item?.claim_id === "string" ? item.claim_id : void 0;
-    if (id === void 0 || !wanted.has(id))
-      continue;
-    if (seen.has(id)) {
-      out.set(id, { failure: `two verdicts for claim_id ${id}` });
-      continue;
-    }
-    seen.add(id);
-    out.set(id, parsed.success ? parsed.data : { failure: `invalid verdict for claim_id ${id}: ${parsed.error.message}` });
-  }
-  for (const id of claimIds) {
-    if (!out.has(id))
-      out.set(id, { failure: `no verdict for claim_id ${id} in the judge's array` });
-  }
-  return out;
-}
-function parseVerdicts(index2, batchResult) {
-  const byId = /* @__PURE__ */ new Map();
-  for (const r of batchResult.responses) {
-    if (byId.has(r.invocation_id)) {
-      byId.set(r.invocation_id, {
-        invocation_id: r.invocation_id,
-        error: `duplicate invocation_id in batch: ${r.invocation_id}`
-      });
-    } else {
-      byId.set(r.invocation_id, r);
-    }
-  }
-  const read = /* @__PURE__ */ new Map();
-  for (const group of groupJudgeIndex(index2)) {
-    const response = byId.get(group[0].invocation_id);
-    if (!response || response.error || !response.raw_text)
-      continue;
-    try {
-      read.set(group[0].invocation_id, readJudgeResponse(response.raw_text, group.map((e3) => e3.request.claim.claim_id)));
-    } catch (err) {
-      read.set(group[0].invocation_id, { failure: err.message });
-    }
-  }
-  return index2.map((entry) => {
-    const base = { judge: entry.request.judge, claim_id: entry.request.claim.claim_id, model: entry.model };
-    const response = read.get(entry.invocation_id);
-    if (response === void 0) {
-      return {
-        ...base,
-        verdict: "INCONCLUSIVE",
-        rationale: byId.get(entry.invocation_id)?.error ?? "no response",
-        caveats: ["judge_invocation_failed"],
-        confidence: 0
-      };
-    }
-    const parsed = "failure" in response ? response : response.get(base.claim_id);
-    if ("failure" in parsed) {
-      return {
-        ...base,
-        verdict: "INCONCLUSIVE",
-        rationale: `parse failure: ${parsed.failure}`,
-        caveats: ["parse_error"],
-        confidence: 0
-      };
-    }
-    return {
-      ...base,
-      verdict: parsed.verdict,
-      rationale: parsed.rationale,
-      caveats: parsed.caveats,
-      confidence: parsed.confidence
-    };
-  });
-}
-function computeMechanicalVerdicts(sections) {
-  const plan = planDocumentVerification(sections);
-  return buildMechanicalVerdicts(plan.mechanical_claims);
-}
-function countSubjectiveClaims(requests) {
-  return new Set(requests.map((r) => r.claim.claim_id)).size;
-}
-
-// packages/orchestration/dist/handlers/self-check-dispatch.js
-import { createHash as createHash5 } from "node:crypto";
-var VERIFY_BATCH_ID = "self_check_verify";
-function gatherSections(state) {
-  return prdSections(state.sections).filter((s) => s.content && s.status !== "failed").map((s) => ({ type: s.section_type, content: s.content }));
-}
-var PLAIN_IDS = { batch_id: VERIFY_BATCH_ID, invocation_suffix: "" };
-function verifyIds(state) {
-  if (!state.planning_request)
-    return PLAIN_IDS;
-  const document = createHash5("sha256").update(JSON.stringify({ run_id: state.run_id, sections: gatherSections(state) })).digest("hex");
-  return { batch_id: `${VERIFY_BATCH_ID}_${document}`, invocation_suffix: `_${document}` };
-}
-function buildVerifyAction(requests, config6, routing, ids = PLAIN_IDS) {
-  return {
-    kind: "spawn_subagents",
-    purpose: "judge",
-    batch_id: ids.batch_id,
-    invocations: groupJudgeIndex(buildJudgeIndex(requests, config6, ids.invocation_suffix)).map((group) => {
-      const built = buildBatchedJudgePrompt(group.map((e3) => e3.request));
-      const route = routing && judgeRoute(routing, group[0].model);
-      return {
-        invocation_id: group[0].invocation_id,
-        subagent_type: agentSubagentType(group[0].request.judge),
-        description: built.description,
-        prompt: built.prompt,
-        isolation: "none",
-        model: group[0].model,
-        ...route ? { model_route: route } : {},
-        effort: config6.judge_effort
-      };
-    })
-  };
-}
-function dispatchVerify(state, requests, config6, sampled) {
-  const ids = verifyIds(state);
-  return {
-    state: {
-      ...state,
-      verification_plan: {
-        batch_id: ids.batch_id,
-        claim_ids: requests.map((r) => r.claim.claim_id),
-        judges: requests.map((r) => r.judge),
-        sampled
-      }
-    },
-    action: buildVerifyAction(requests, config6, state.planning_request, ids)
-  };
-}
-function planPanelBudget(state, config6) {
-  const route = state.planning_request;
-  if (!route)
-    return config6;
-  const panel = route.panel_reviewer;
-  return {
-    ...config6,
-    invocation_cap: route.verdict_cap,
-    diversity_models: panel ? [route.reviewer.model, panel.model] : [route.reviewer.model]
-  };
-}
-function missingPanelRoute(state, requests) {
-  const route = state.planning_request;
-  if (!route || route.panel_reviewer)
-    return void 0;
-  const architecture = requests.filter(({ claim: claim2 }) => claim2.claim_type === "architecture").map(({ claim: claim2 }) => claim2.claim_id);
-  return new Set(architecture).size < architecture.length ? "architecture_panel_route_required: configure a second independent review model for the architecture panel." : void 0;
-}
-function judgeRoute(routing, model) {
-  return model === routing.panel_reviewer?.model ? routing.panel_reviewer : routing.reviewer;
-}
-function judgeRoutes(requests, config6, routing, ids) {
-  return new Map(groupJudgeIndex(buildJudgeIndex(requests, config6, ids.invocation_suffix)).map((group) => [group[0].invocation_id, judgeRoute(routing, group[0].model)]));
+function resumeJudges(state, plan, requests, config6) {
+  return asksSameClaims(plan, requests) ? askJudges(state, plan, judgeSlots(requests, config6), config6) : stopUnread(state, PLAN_MISMATCH);
 }
 
 // packages/orchestration/dist/handlers/self-check.js
@@ -61649,7 +61815,7 @@ function handleSelfCheckPhaseA(state, result) {
   if (sections.length === 0) {
     return finalize2(state);
   }
-  const plan = planDocumentVerification(sections, { codebase_excerpts: groundingExcerpts(state.feature_description, state.planning_request?.define_grounding_v1) });
+  const plan = planJudges(state);
   const mechanicalVerdicts = buildMechanicalVerdicts(plan.mechanical_claims);
   const totalSubjectiveClaims = countSubjectiveClaims(plan.judge_requests);
   if (plan.judge_requests.length === 0) {
@@ -61691,24 +61857,23 @@ function handleSelfCheckPhaseA(state, result) {
       return dispatchVerify(answered, reduced, config6, false);
     }, VERIFY_BUDGET_OPTION_SAMPLE);
   }
-  return dispatchVerify(state, reduced, config6, false);
+  const pending = state.planning_request && pendingVerification(state);
+  return pending ? resumeJudges(state, pending, reduced, config6) : dispatchVerify(state, reduced, config6, false);
 }
 function handleSelfCheckPhaseB(state, result, receipts) {
-  const sections = gatherSections(state);
-  const judgeRequests = planDocumentVerification(sections).judge_requests;
-  const totalSubjectiveClaims = countSubjectiveClaims(judgeRequests);
-  const snapshot3 = state.verification_plan;
-  const ids = verifyIds(state);
-  if (!snapshot3 || snapshot3.batch_id !== ids.batch_id) {
-    return finalize2(state, computeMechanicalVerdicts(sections), totalSubjectiveClaims);
-  }
-  const derived2 = rederiveRequests(state, snapshot3);
-  const routing = state.planning_request;
-  if (routing && !answeredOnRoutes(judgeRoutes(derived2.rederived, derived2.config, routing, ids), receipts)) {
-    return refuseRoute(state, "route_mismatch");
-  }
-  const verdicts = parseVerdictsFromSnapshot(snapshot3, derived2, result, ids);
-  const mechanicalVerdicts = computeMechanicalVerdicts(gatherSections(state));
+  const plan = planJudges(state);
+  const totalSubjectiveClaims = countSubjectiveClaims(plan.judge_requests);
+  const mechanicalVerdicts = buildMechanicalVerdicts(plan.mechanical_claims);
+  const snapshot3 = pendingVerification(state);
+  if (!snapshot3)
+    return finalize2(state, mechanicalVerdicts, totalSubjectiveClaims);
+  const config6 = planPanelBudget(state, resolveVerifyBudget(state.verify_budget));
+  const reduced = reduceJudgeRequests(plan.judge_requests, config6);
+  const requests = snapshot3.sampled ? sampleWithinCap(reduced, config6.invocation_cap) : reduced;
+  const read = readJudgeReplies(state, snapshot3, requests, config6, result, receipts);
+  if ("action" in read)
+    return read;
+  const { verdicts } = read;
   let stateAfter = { ...state, verification_plan: null };
   const mismatchSeen = /* @__PURE__ */ new Set();
   for (const v of verdicts) {
@@ -61719,7 +61884,7 @@ function handleSelfCheckPhaseB(state, result, receipts) {
       }
     }
   }
-  const judgedClaims = judgeRequests.map((request) => request.claim);
+  const judgedClaims = plan.judge_requests.map((request) => request.claim);
   return finalize2(stateAfter, [...mechanicalVerdicts, ...verdicts], totalSubjectiveClaims, judgedClaims);
 }
 var handleSelfCheck = ({ state, result, receipts }) => {
@@ -61731,47 +61896,11 @@ var handleSelfCheck = ({ state, result, receipts }) => {
   if (semantic.action)
     return { state: semantic.state, action: semantic.action };
   const stateAfterValidation = semantic.state;
-  if (result?.kind === "subagent_batch_result" && result.batch_id === verifyIds(stateAfterValidation).batch_id) {
+  if (result?.kind === "subagent_batch_result" && result.batch_id === (pendingVerification(stateAfterValidation) ?? verifyIds(stateAfterValidation)).batch_id) {
     return handleSelfCheckPhaseB(stateAfterValidation, result, receipts);
   }
   return handleSelfCheckPhaseA(stateAfterValidation, result);
 };
-function rederiveRequests(state, snapshot3) {
-  const config6 = planPanelBudget(state, resolveVerifyBudget(state.verify_budget));
-  const reduced = reduceJudgeRequests(planDocumentVerification(gatherSections(state)).judge_requests, config6);
-  return { config: config6, rederived: snapshot3.sampled ? sampleWithinCap(reduced, config6.invocation_cap) : reduced };
-}
-function answeredOnRoutes(routes, receipts) {
-  return receipts.size === routes.size && [...routes].every(([invocation_id, route]) => {
-    const receipt2 = receipts.get(invocation_id);
-    return receipt2 !== void 0 && matchesPlanModel(receipt2, route);
-  });
-}
-function parseVerdictsFromSnapshot(snapshot3, { config: config6, rederived }, batchResult, ids) {
-  const sameLength = rederived.length === snapshot3.claim_ids.length;
-  const sameOrder = sameLength && rederived.every((r, i2) => r.claim.claim_id === snapshot3.claim_ids[i2]);
-  if (sameOrder) {
-    return parseVerdicts(buildJudgeIndex(rederived, config6, ids.invocation_suffix), batchResult);
-  }
-  const snapshotSet = new Set(snapshot3.claim_ids);
-  const rederivedIds = rederived.map((r) => r.claim.claim_id);
-  const sameSet = sameLength && rederivedIds.every((id) => snapshotSet.has(id));
-  const mismatchKind = sameSet ? "ordering_regression" : "content_mutation";
-  const out = [];
-  for (let idx = 0; idx < snapshot3.claim_ids.length; idx++) {
-    const claim_id = snapshot3.claim_ids[idx];
-    const judge = snapshot3.judges[idx];
-    out.push({
-      judge,
-      claim_id,
-      verdict: "INCONCLUSIVE",
-      rationale: "Plan mismatch between Phase A and Phase B \u2014 original verdict cannot be parsed without JudgeRequest context",
-      caveats: ["plan_mismatch", `mismatch_kind:${mismatchKind}`],
-      confidence: 0
-    });
-  }
-  return out;
-}
 
 // packages/orchestration/dist/define-acceptance.js
 import { isDeepStrictEqual as isDeepStrictEqual3 } from "node:util";
@@ -99583,13 +99712,13 @@ var createMedian = /* @__PURE__ */ factory(name262, dependencies262, (_ref) => {
       if (num2 % 2 === 0) {
         var mid = num2 / 2 - 1;
         var right = partitionSelect2(array2, mid + 1);
-        var left = array2[mid];
+        var left2 = array2[mid];
         for (var i2 = 0; i2 < mid; ++i2) {
-          if (compare2(array2[i2], left) > 0) {
-            left = array2[i2];
+          if (compare2(array2[i2], left2) > 0) {
+            left2 = array2[i2];
           }
         }
-        var sum3 = add3(left, right);
+        var sum3 = add3(left2, right);
         return divide3(sum3, typeof sum3 === "bigint" ? 2n : 2);
       } else {
         var m = partitionSelect2(array2, (num2 - 1) / 2);
@@ -99786,21 +99915,21 @@ var createQuantileSeq = /* @__PURE__ */ factory(name265, dependencies265, (_ref)
     if (isInteger4(index2)) {
       return sorted ? flat[index2] : partitionSelect2(flat, isNumber2(prob) ? index2 : index2.valueOf());
     }
-    var left;
+    var left2;
     var right;
     if (sorted) {
-      left = flat[integerPart];
+      left2 = flat[integerPart];
       right = flat[integerPart + 1];
     } else {
       right = partitionSelect2(flat, integerPart + 1);
-      left = flat[integerPart];
+      left2 = flat[integerPart];
       for (var i2 = 0; i2 < integerPart; ++i2) {
-        if (compare2(flat[i2], left) > 0) {
-          left = flat[i2];
+        if (compare2(flat[i2], left2) > 0) {
+          left2 = flat[i2];
         }
       }
     }
-    return add3(multiply2(left, subtract2(1, fracPart)), multiply2(right, fracPart));
+    return add3(multiply2(left2, subtract2(1, fracPart)), multiply2(right, fracPart));
   }
 });
 
@@ -101647,13 +101776,13 @@ var createSimplify = /* @__PURE__ */ factory(name286, dependencies286, (_ref) =>
       }
     } else {
       for (var _i = 1; _i < node2.args.length; _i++) {
-        var left = node2.args[0];
+        var left2 = node2.args[0];
         if (_i > 1) {
-          left = makeNode(node2.args.slice(0, _i));
+          left2 = makeNode(node2.args.slice(0, _i));
         }
         rightArgs = node2.args.slice(_i);
         right = rightArgs.length === 1 ? rightArgs[0] : makeNode(rightArgs);
-        res.push(makeNode([left, right]));
+        res.push(makeNode([left2, right]));
       }
     }
     return res;
@@ -104568,12 +104697,12 @@ var createNullishTransform = /* @__PURE__ */ factory(name320, dependencies320, (
     deepEqual: deepEqual2
   });
   function nullishTransform(args, math2, scope2) {
-    var left = args[0].compile().evaluate(scope2);
-    if (!isCollection(left) && left != null && left !== void 0) {
-      return left;
+    var left2 = args[0].compile().evaluate(scope2);
+    if (!isCollection(left2) && left2 != null && left2 !== void 0) {
+      return left2;
     }
     var right = args[1].compile().evaluate(scope2);
-    return nullish4(left, right);
+    return nullish4(left2, right);
   }
   nullishTransform.rawArgs = true;
   return nullishTransform;
@@ -108348,8 +108477,8 @@ var GIT_NULL_PATH = "/dev/null";
 var MAX_REVIEW_BYTES = 4 * MAX_RESPONSE_CHARS;
 var MAX_GIT_MARKER_BYTES = 1 << 20;
 var utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
-function sameFile(left, right) {
-  return left.dev === right.dev && left.ino === right.ino;
+function sameFile(left2, right) {
+  return left2.dev === right.dev && left2.ino === right.ino;
 }
 function identity2(path2) {
   return statSync2(path2, { bigint: true });
