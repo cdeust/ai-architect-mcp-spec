@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { SectionTypeSchema } from "@prd-gen/core";
 import { planSectionVerification, planDocumentVerification } from "@prd-gen/verification";
+import { BOUNDED_RESULT } from "../bounded-result.js";
 import { PLAN_PAGING_DESCRIPTION, planPageResult } from "../page-plan-response.js";
 // ─── plan_section_verification ─────────────────────────────────────────────
 const planSectionInput = () => ({
@@ -39,10 +40,20 @@ const handlePlanDocument = async ({ sections, codebase_excerpts, memory_excerpts
     return planPageResult(plan, request_offset);
 };
 export function registerPlanVerificationTools(server) {
-    const planSectionVerificationTool = server.tool("plan_section_verification", "Extract claims from a PRD section and select judges. Returns JudgeRequest[] the host must execute via Agent tool in parallel. " +
-        PLAN_PAGING_DESCRIPTION, planSectionInput(), { readOnlyHint: true }, handlePlanSection);
-    const planDocumentVerificationTool = server.tool("plan_document_verification", "Same as plan_section_verification but across all sections of a document. " +
-        PLAN_PAGING_DESCRIPTION, planDocumentInput(), { readOnlyHint: true }, handlePlanDocument);
+    const planSectionVerificationTool = server.registerTool("plan_section_verification", {
+        description: "Extract claims from a PRD section and select judges. Returns JudgeRequest[] the host must execute via Agent tool in parallel. " +
+            PLAN_PAGING_DESCRIPTION,
+        inputSchema: planSectionInput(),
+        annotations: { readOnlyHint: true },
+        _meta: BOUNDED_RESULT,
+    }, handlePlanSection);
+    const planDocumentVerificationTool = server.registerTool("plan_document_verification", {
+        description: "Same as plan_section_verification but across all sections of a document. " +
+            PLAN_PAGING_DESCRIPTION,
+        inputSchema: planDocumentInput(),
+        annotations: { readOnlyHint: true },
+        _meta: BOUNDED_RESULT,
+    }, handlePlanDocument);
     return {
         plan_section_verification: planSectionVerificationTool,
         plan_document_verification: planDocumentVerificationTool,

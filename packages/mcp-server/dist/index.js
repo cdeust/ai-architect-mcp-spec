@@ -10,6 +10,7 @@ import { CAPABILITIES, STRATEGY_TIERS, SectionTypeSchema, } from "@prd-gen/core"
 import { getEvidenceRepo } from "./evidence-db-path.js";
 import { validateSection, validateDocument } from "@prd-gen/validation";
 import { KnownSymbolsSchema, withSymbolCheck } from "./symbol-check.js";
+import { BOUNDED_RESULT } from "./bounded-result.js";
 import { REPORT_PAGING_DESCRIPTION, reportPageResult } from "./page-validation-report.js";
 import { registerFeedbackTools } from "./feedback-tools.js";
 import { registerContextTools } from "./context-tools.js";
@@ -153,13 +154,18 @@ const ItemOffsetSchema = z
     .min(0)
     .default(0)
     .describe("Index of the first report item (violations, then unresolved symbols) of the page to return");
-const toolValidateSection = server.tool("validate_prd_section", "Run deterministic Hard Output Rules validation on a single PRD section. Returns violations found — zero LLM calls, pure regex/parsing." +
-    REPORT_PAGING_DESCRIPTION, {
-    content: z.string().describe("The markdown content of the PRD section"),
-    section_type: SectionTypeSchema.describe("The type of PRD section being validated"),
-    known_symbols: KnownSymbolsSchema,
-    item_offset: ItemOffsetSchema,
-}, { readOnlyHint: true }, async ({ content, section_type, known_symbols, item_offset }) => {
+const toolValidateSection = server.registerTool("validate_prd_section", {
+    description: "Run deterministic Hard Output Rules validation on a single PRD section. Returns violations found — zero LLM calls, pure regex/parsing." +
+        REPORT_PAGING_DESCRIPTION,
+    inputSchema: {
+        content: z.string().describe("The markdown content of the PRD section"),
+        section_type: SectionTypeSchema.describe("The type of PRD section being validated"),
+        known_symbols: KnownSymbolsSchema,
+        item_offset: ItemOffsetSchema,
+    },
+    annotations: { readOnlyHint: true },
+    _meta: BOUNDED_RESULT,
+}, async ({ content, section_type, known_symbols, item_offset }) => {
     // section_type is already validated by SectionTypeSchema at the MCP
     // boundary above. No cast required (cross-audit code-reviewer H5,
     // Phase 3+4, 2026-04).
@@ -168,20 +174,25 @@ const toolValidateSection = server.tool("validate_prd_section", "Run determinist
     return reportPageResult(report, item_offset);
 });
 // ─── Tool 7: validate_prd_document ───────────────────────────────────────────
-const toolValidateDocument = server.tool("validate_prd_document", "Run full document validation including cross-section checks (SP arithmetic, AC numbering, FR-AC coverage, test traceability). Returns comprehensive validation report." +
-    REPORT_PAGING_DESCRIPTION, {
-    sections: z
-        .array(z.object({
-        // Validate at MCP boundary so the cast at the call site is
-        // unnecessary. Pre-fix: `z.string()` + `s.type as SectionType`.
-        // Cross-audit code-reviewer H5 (Phase 3+4, 2026-04).
-        type: SectionTypeSchema.describe("Section type"),
-        content: z.string().describe("Section content"),
-    }))
-        .describe("Array of PRD sections to validate"),
-    known_symbols: KnownSymbolsSchema,
-    item_offset: ItemOffsetSchema,
-}, { readOnlyHint: true }, async ({ sections, known_symbols, item_offset }) => {
+const toolValidateDocument = server.registerTool("validate_prd_document", {
+    description: "Run full document validation including cross-section checks (SP arithmetic, AC numbering, FR-AC coverage, test traceability). Returns comprehensive validation report." +
+        REPORT_PAGING_DESCRIPTION,
+    inputSchema: {
+        sections: z
+            .array(z.object({
+            // Validate at MCP boundary so the cast at the call site is
+            // unnecessary. Pre-fix: `z.string()` + `s.type as SectionType`.
+            // Cross-audit code-reviewer H5 (Phase 3+4, 2026-04).
+            type: SectionTypeSchema.describe("Section type"),
+            content: z.string().describe("Section content"),
+        }))
+            .describe("Array of PRD sections to validate"),
+        known_symbols: KnownSymbolsSchema,
+        item_offset: ItemOffsetSchema,
+    },
+    annotations: { readOnlyHint: true },
+    _meta: BOUNDED_RESULT,
+}, async ({ sections, known_symbols, item_offset }) => {
     const contents = sections.map((s) => s.content);
     const report = withSymbolCheck(validateDocument(sections), contents, known_symbols);
     // Paged under MAX_RESPONSE_CHARS (#125). source: page-validation-report.ts.

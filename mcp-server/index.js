@@ -54043,7 +54043,8 @@ var PipelineStepSchema = external_exports.enum([
 
 // packages/orchestration/dist/types/state/bounded-io.js
 var MAX_RESPONSE_CHARS = 1e5;
-var MODEL_ACTION_MAX_CHARS = MAX_RESPONSE_CHARS / 2;
+var ACTION_PAGE_CHARS = 491;
+var MODEL_ACTION_MAX_CHARS = MAX_RESPONSE_CHARS - ACTION_PAGE_CHARS;
 var MODEL_REPLY_MAX_CHARS = MAX_RESPONSE_CHARS / 2;
 var fitsModelAction = (json2) => json2.length <= MODEL_ACTION_MAX_CHARS;
 var largestActionChars = (batch) => Math.max(...batch.invocations.map((invocation) => JSON.stringify({ ...batch, invocations: [invocation] }).length));
@@ -60794,7 +60795,7 @@ function judgeReader(state, { planned, texts, revising }) {
     kept: revising ? 0 : 1
   };
 }
-var shareMessage = (chars, over, share) => `[review_share] This section takes ${chars} characters of a model action that reads the PRD (a line break counts 3, a double quote or a backslash 4, a "<" 7), ${over} more than the rest of the PRD leaves it; its share is ${share}. Shorten it: state each item once.`;
+var shareMessage = (chars, over, share) => `[review_share] This section takes ${chars} characters of a model action that reads the PRD (a line break counts 3, a double quote or a backslash 4, a "<" 7), ${over} more than it may; its share is ${share}. Shorten it: state each item once.`;
 function worstRetry(state, section, revises) {
   return [
     ...revisionSectionViolations(state, section, carelessRevision(state.define_revision.rounds, section.section_type)),
@@ -60828,12 +60829,13 @@ function drafterReader(state, routing, draft, own2) {
     kept: revising ? 0 : 2
   };
 }
+var replyReader = ({ planned }, own2) => ({ room: MODEL_REPLY_MAX_CHARS, embeds: planned.map((_, at) => at === own2), repeats: planned.map(() => 0), repeated: 0, kept: 0 });
 function readers(state, draft) {
   const routing = state.planning_request;
+  const always = [scopeReader(state, draft), ...draft.planned.map((_, own2) => replyReader(draft, own2))];
   if (!routing)
-    return [scopeReader(state, draft)];
-  const drafters = draft.planned.map((_, own2) => drafterReader(state, routing, draft, own2));
-  return [scopeReader(state, draft), judgeReader(state, draft), ...drafters];
+    return always;
+  return [...always, judgeReader(state, draft), ...draft.planned.map((_, own2) => drafterReader(state, routing, draft, own2))];
 }
 function draftWith(state, section, text3) {
   const planned = prdSections(state.sections);
@@ -63610,6 +63612,9 @@ function readReviewAuthority(value, reviewId2, plan) {
     return void 0;
   return authority;
 }
+
+// packages/mcp-server/dist/bounded-result.js
+var BOUNDED_RESULT = { "anthropic/maxResultSizeChars": MAX_RESPONSE_CHARS };
 
 // packages/mcp-server/dist/fit-page.js
 function selfMeasuredChars(zeroChars) {
@@ -108493,7 +108498,12 @@ function configuredPlanRoutes(step2) {
   return parsed.success ? parsed.data : null;
 }
 function registerStartPipeline(server2) {
-  return server2.tool("start_pipeline", "Initialize a new PRD pipeline run. Returns run_id and the first NextAction the host must execute.", startPipelineInput(), { destructiveHint: true }, handleStartPipeline);
+  return server2.registerTool("start_pipeline", {
+    description: "Initialize a new PRD pipeline run. Returns run_id and the first NextAction the host must execute.",
+    inputSchema: startPipelineInput(),
+    annotations: { destructiveHint: true },
+    _meta: BOUNDED_RESULT
+  }, handleStartPipeline);
 }
 
 // packages/mcp-server/dist/tools/submit-action-result.js
@@ -108554,7 +108564,12 @@ var handleSubmitActionResult = async ({ run_id, result }) => {
   }
 };
 function registerSubmitActionResult(server2) {
-  return server2.tool("submit_action_result", "Feed an ActionResult to the pipeline runner; receive the next NextAction.", submitActionResultInput(), { destructiveHint: true }, handleSubmitActionResult);
+  return server2.registerTool("submit_action_result", {
+    description: "Feed an ActionResult to the pipeline runner; receive the next NextAction.",
+    inputSchema: submitActionResultInput(),
+    annotations: { destructiveHint: true },
+    _meta: BOUNDED_RESULT
+  }, handleSubmitActionResult);
 }
 
 // packages/mcp-server/dist/implementation-review.js
@@ -109131,7 +109146,12 @@ var handleGetPipelineState = async ({ run_id, format: format6, invocation_offset
   };
 };
 function registerGetPipelineState(server2) {
-  return server2.tool("get_pipeline_state", "Read the current pipeline state by run_id. format:'summary' (default) returns the lightweight envelope; format:'full' returns the whole state, bounded to the Claude Code 100,000-char MCP response budget by shedding least-relevant detail first (observable __bounded markers; full grounding re-fetchable via format:'grounding'); format:'grounding' returns the codebase_grounding (+ prd_validation when it fits) blobs format:'full' sheds first; format:'validation' returns prd_validation alone (the blob format:'grounding' sheds when the pair overshoots); format:'action' returns the last action (refreshing a pending verification question) with full spawn_subagents prompts \u2014 the recovery path when a start_pipeline/submit_action_result response's __bounded.applied records action.invocations[].prompt: the prompts from that record's next_offset on are omitted stubs, and next_offset is the invocation_offset to read them from. It is paged under the same budget: each page holds whole invocations from invocation_offset (default 0), and __page.next_offset is the offset of the next page, null on the last one; when __page.action_sha256 changes between pages, restart from offset 0. A write_file whose content does not fit is shed the same way (__bounded.applied records action.content): its content is paged by content_offset (default 0); append each page's action.content until __page.next_offset is null, then check the SHA-256 of its UTF-8 bytes against action.content_sha256. format:'plan_review' returns the model replies the Plan review keeps (the parent run's question and proposal a clarification answers, each attempt's proposal and verdict, a refused revision's proposal; oldest first) with its diagnosis, at any point of the run: the re-fetch path for what format:'full' sheds of planning. It is paged by whole replies under the same budget from entry_offset (default 0); __page.next_offset is the offset of the next page, null on the last one; when __page.record_sha256 changes between pages, restart from entry_offset 0. format:'define_handoff_v1' returns validated planning data, with the generated tickets' estimates, prerequisites and criteria (structurally checked, not judged) when the run generated them, from the pending specification question, from the pending define_acceptance question, at the end of a passed hosted Define (which serves no Plan), or, once the gate advanced, from the Define it kept while the checkpoint still projects it (until the finished run is dropped); a run started with plan_step serves it after that question only when it is the Define the operator accepted (define_not_accepted otherwise), and serves no plan format while the question is pending. format:'define_review_v1' returns the hosted Define review bound to the handoff and plan_step. format:'verified_plan_v1' derives and verifies a one-Step plan from that checkpoint. format:'reviewed_plan_v1' returns, for plan_step, the plan a run started with plan_step drafted, its independent clear review and the clear scope and edge-case review of its Define, each role named by provider and model. format:'implementation_review_v1' reads the operator-approved plan and its pinned Git comparison for review.", getPipelineStateInput(), { readOnlyHint: true }, handleGetPipelineState);
+  return server2.registerTool("get_pipeline_state", {
+    description: "Read the current pipeline state by run_id. format:'summary' (default) returns the lightweight envelope; format:'full' returns the whole state, bounded to the Claude Code 100,000-char MCP response budget by shedding least-relevant detail first (observable __bounded markers; full grounding re-fetchable via format:'grounding'); format:'grounding' returns the codebase_grounding (+ prd_validation when it fits) blobs format:'full' sheds first; format:'validation' returns prd_validation alone (the blob format:'grounding' sheds when the pair overshoots); format:'action' returns the last action (refreshing a pending verification question) with full spawn_subagents prompts \u2014 the recovery path when a start_pipeline/submit_action_result response's __bounded.applied records action.invocations[].prompt: the prompts from that record's next_offset on are omitted stubs, and next_offset is the invocation_offset to read them from. It is paged under the same budget: each page holds whole invocations from invocation_offset (default 0), and __page.next_offset is the offset of the next page, null on the last one; when __page.action_sha256 changes between pages, restart from offset 0. A write_file whose content does not fit is shed the same way (__bounded.applied records action.content): its content is paged by content_offset (default 0); append each page's action.content until __page.next_offset is null, then check the SHA-256 of its UTF-8 bytes against action.content_sha256. format:'plan_review' returns the model replies the Plan review keeps (the parent run's question and proposal a clarification answers, each attempt's proposal and verdict, a refused revision's proposal; oldest first) with its diagnosis, at any point of the run: the re-fetch path for what format:'full' sheds of planning. It is paged by whole replies under the same budget from entry_offset (default 0); __page.next_offset is the offset of the next page, null on the last one; when __page.record_sha256 changes between pages, restart from entry_offset 0. format:'define_handoff_v1' returns validated planning data, with the generated tickets' estimates, prerequisites and criteria (structurally checked, not judged) when the run generated them, from the pending specification question, from the pending define_acceptance question, at the end of a passed hosted Define (which serves no Plan), or, once the gate advanced, from the Define it kept while the checkpoint still projects it (until the finished run is dropped); a run started with plan_step serves it after that question only when it is the Define the operator accepted (define_not_accepted otherwise), and serves no plan format while the question is pending. format:'define_review_v1' returns the hosted Define review bound to the handoff and plan_step. format:'verified_plan_v1' derives and verifies a one-Step plan from that checkpoint. format:'reviewed_plan_v1' returns, for plan_step, the plan a run started with plan_step drafted, its independent clear review and the clear scope and edge-case review of its Define, each role named by provider and model. format:'implementation_review_v1' reads the operator-approved plan and its pinned Git comparison for review.",
+    inputSchema: getPipelineStateInput(),
+    annotations: { readOnlyHint: true },
+    _meta: BOUNDED_RESULT
+  }, handleGetPipelineState);
 }
 
 // packages/mcp-server/dist/page-plan-response.js
@@ -109208,8 +109228,18 @@ var handlePlanDocument = async ({ sections, codebase_excerpts, memory_excerpts, 
   return planPageResult(plan, request_offset);
 };
 function registerPlanVerificationTools(server2) {
-  const planSectionVerificationTool = server2.tool("plan_section_verification", "Extract claims from a PRD section and select judges. Returns JudgeRequest[] the host must execute via Agent tool in parallel. " + PLAN_PAGING_DESCRIPTION, planSectionInput(), { readOnlyHint: true }, handlePlanSection);
-  const planDocumentVerificationTool = server2.tool("plan_document_verification", "Same as plan_section_verification but across all sections of a document. " + PLAN_PAGING_DESCRIPTION, planDocumentInput(), { readOnlyHint: true }, handlePlanDocument);
+  const planSectionVerificationTool = server2.registerTool("plan_section_verification", {
+    description: "Extract claims from a PRD section and select judges. Returns JudgeRequest[] the host must execute via Agent tool in parallel. " + PLAN_PAGING_DESCRIPTION,
+    inputSchema: planSectionInput(),
+    annotations: { readOnlyHint: true },
+    _meta: BOUNDED_RESULT
+  }, handlePlanSection);
+  const planDocumentVerificationTool = server2.registerTool("plan_document_verification", {
+    description: "Same as plan_section_verification but across all sections of a document. " + PLAN_PAGING_DESCRIPTION,
+    inputSchema: planDocumentInput(),
+    annotations: { readOnlyHint: true },
+    _meta: BOUNDED_RESULT
+  }, handlePlanDocument);
   return {
     plan_section_verification: planSectionVerificationTool,
     plan_document_verification: planDocumentVerificationTool
@@ -109286,7 +109316,11 @@ var handleConcludeVerification = async ({ scope: scope2, section_type, verdicts,
   };
 };
 function registerConcludeVerification(server2) {
-  return server2.tool("conclude_verification", "Aggregate JudgeVerdict[] from spawned subagents into a VerificationReport (consensus + dissent). IMPORTANT: omitting claim_types when a reliability repository is open suppresses observation flushing for this batch \u2014 the calibration data will be missing for these runs (one-sided censoring).", concludeVerificationInput(), { destructiveHint: true }, handleConcludeVerification);
+  return server2.registerTool("conclude_verification", {
+    description: "Aggregate JudgeVerdict[] from spawned subagents into a VerificationReport (consensus + dissent). IMPORTANT: omitting claim_types when a reliability repository is open suppresses observation flushing for this batch \u2014 the calibration data will be missing for these runs (one-sided censoring).",
+    inputSchema: concludeVerificationInput(),
+    annotations: { destructiveHint: true }
+  }, handleConcludeVerification);
 }
 
 // packages/mcp-server/dist/pipeline-tools.js
@@ -109575,26 +109609,36 @@ var toolListStrategies = server.tool("list_available_strategies", "List thinking
   };
 });
 var ItemOffsetSchema = external_exports.number().int().min(0).default(0).describe("Index of the first report item (violations, then unresolved symbols) of the page to return");
-var toolValidateSection = server.tool("validate_prd_section", "Run deterministic Hard Output Rules validation on a single PRD section. Returns violations found \u2014 zero LLM calls, pure regex/parsing." + REPORT_PAGING_DESCRIPTION, {
-  content: external_exports.string().describe("The markdown content of the PRD section"),
-  section_type: SectionTypeSchema.describe("The type of PRD section being validated"),
-  known_symbols: KnownSymbolsSchema,
-  item_offset: ItemOffsetSchema
-}, { readOnlyHint: true }, async ({ content, section_type, known_symbols, item_offset }) => {
+var toolValidateSection = server.registerTool("validate_prd_section", {
+  description: "Run deterministic Hard Output Rules validation on a single PRD section. Returns violations found \u2014 zero LLM calls, pure regex/parsing." + REPORT_PAGING_DESCRIPTION,
+  inputSchema: {
+    content: external_exports.string().describe("The markdown content of the PRD section"),
+    section_type: SectionTypeSchema.describe("The type of PRD section being validated"),
+    known_symbols: KnownSymbolsSchema,
+    item_offset: ItemOffsetSchema
+  },
+  annotations: { readOnlyHint: true },
+  _meta: BOUNDED_RESULT
+}, async ({ content, section_type, known_symbols, item_offset }) => {
   const report = withSymbolCheck(validateSection(content, section_type), content, known_symbols);
   return reportPageResult(report, item_offset);
 });
-var toolValidateDocument = server.tool("validate_prd_document", "Run full document validation including cross-section checks (SP arithmetic, AC numbering, FR-AC coverage, test traceability). Returns comprehensive validation report." + REPORT_PAGING_DESCRIPTION, {
-  sections: external_exports.array(external_exports.object({
-    // Validate at MCP boundary so the cast at the call site is
-    // unnecessary. Pre-fix: `z.string()` + `s.type as SectionType`.
-    // Cross-audit code-reviewer H5 (Phase 3+4, 2026-04).
-    type: SectionTypeSchema.describe("Section type"),
-    content: external_exports.string().describe("Section content")
-  })).describe("Array of PRD sections to validate"),
-  known_symbols: KnownSymbolsSchema,
-  item_offset: ItemOffsetSchema
-}, { readOnlyHint: true }, async ({ sections, known_symbols, item_offset }) => {
+var toolValidateDocument = server.registerTool("validate_prd_document", {
+  description: "Run full document validation including cross-section checks (SP arithmetic, AC numbering, FR-AC coverage, test traceability). Returns comprehensive validation report." + REPORT_PAGING_DESCRIPTION,
+  inputSchema: {
+    sections: external_exports.array(external_exports.object({
+      // Validate at MCP boundary so the cast at the call site is
+      // unnecessary. Pre-fix: `z.string()` + `s.type as SectionType`.
+      // Cross-audit code-reviewer H5 (Phase 3+4, 2026-04).
+      type: SectionTypeSchema.describe("Section type"),
+      content: external_exports.string().describe("Section content")
+    })).describe("Array of PRD sections to validate"),
+    known_symbols: KnownSymbolsSchema,
+    item_offset: ItemOffsetSchema
+  },
+  annotations: { readOnlyHint: true },
+  _meta: BOUNDED_RESULT
+}, async ({ sections, known_symbols, item_offset }) => {
   const contents = sections.map((s) => s.content);
   const report = withSymbolCheck(validateDocument(sections), contents, known_symbols);
   return reportPageResult(report, item_offset);
