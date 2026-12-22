@@ -18,7 +18,6 @@
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@prd-gen/benchmark": "workspace:*",
     "@prd-gen/core": "workspace:*",
-    "@prd-gen/ecosystem-adapters": "workspace:*",
     "@prd-gen/orchestration": "workspace:*",
     "@prd-gen/strategy": "workspace:*",
     "@prd-gen/validation": "workspace:*",

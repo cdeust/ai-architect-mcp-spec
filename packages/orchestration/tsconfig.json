@@ -9,7 +9,6 @@
   "exclude": ["src/**/__tests__/**", "src/**/*.test.ts"],
   "references": [
     { "path": "../core" },
-    { "path": "../ecosystem-adapters" },
     { "path": "../meta-prompting" },
     { "path": "../validation" },
     { "path": "../verification" }

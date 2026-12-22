@@ -7,7 +7,6 @@
   "references": [
     { "path": "../benchmark" },
     { "path": "../core" },
-    { "path": "../ecosystem-adapters" },
     { "path": "../orchestration" },
     { "path": "../strategy" },
     { "path": "../validation" },

@@ -15,6 +15,10 @@ adheres to [Semantic Versioning](https://semver.org/).
   - **The look.** `docs/diagrams/paper-look.json` gains the portrait scale, opening and square of architect-os `b39977ca`, and white; `shared-data.sha256` records it. The landscape scale stays for ai-architect-mcp-codebase, whose copy does not have the new part yet.
   - **Removed.** The arrows of the playbook view, with their `row`, `route` and `offset` in `spec-slice.json` and the code that placed them.
 
+### A dependency nobody used
+
+- `mcp-server` no longer declares `@prd-gen/ecosystem-adapters`: no source, test or line of the bundle imports it, and the bundle is byte for byte the same without it. The `tsconfig.json` references to it from `mcp-server`, `orchestration` and `verification` go too; the last two pointed to a higher layer.
+
 ### Structure views
 
 - `pnpm diagrams` now also draws how a run works (`docs/diagrams/spec-run.svg`) and the layers of the packages (`docs/diagrams/spec-architecture.svg`), from `docs/diagrams/spec-structure.json`. It refuses a package left out, a dependency that points upward in a `package.json`, and a step naming a file the repository does not hold. The README says what the hosted run of 21 December did and did not show, and gives the playbook view its own section, with what is not built yet by practice.
