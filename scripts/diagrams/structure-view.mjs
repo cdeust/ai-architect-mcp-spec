@@ -10,10 +10,15 @@ import { PAPER, fit, lockup, say, sheet, svgDocument, wrap } from "./svg-kit.mjs
 
 export const STRUCTURE_PATH = "docs/diagrams/spec-structure.json";
 
-// The geometry, in SVG units, at the width of the other views of the system.
+// The geometry of these two views, in SVG units. source: provisional layout. The
+// width (1600), the margin, the content width (1464) and the line of the lead
+// (184) are those of loop-view.mjs, itself laid out to the width of architect-os's
+// overview. The column of words and the lanes were placed by eye and checked on a
+// Chrome rendering; any text that no longer fits is refused by fit() and wrap().
 const WIDTH = 1600;
 const LEFT = 64;
 const INNER = 1464;
+const LEAD_Y = 184;
 const LINE = 20;
 const GAP = 24;
 const RADII = [[12, 30, 10, 28], [28, 12, 34, 10], [10, 28, 12, 30]];
@@ -87,8 +92,8 @@ export function runDescription(structure) {
 function opening(view) {
   const body = lockup(LEFT, "AI-ARCHITECT-MCP-SPEC", view.title, INNER);
   const lead = wrap(view.lead, "brick-text", INNER, "lead");
-  lead.forEach((line, i) => body.push(say(LEFT, 184 + i * LINE, "brick-text", line, { fill: PAPER.text })));
-  return { body, top: 184 + lead.length * LINE + GAP };
+  lead.forEach((line, i) => body.push(say(LEFT, LEAD_Y + i * LINE, "brick-text", line, { fill: PAPER.text })));
+  return { body, top: LEAD_Y + lead.length * LINE + GAP };
 }
 
 export function renderArchitecture(structure, repo) {
