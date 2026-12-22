@@ -43,29 +43,21 @@ export const DefineHandoffV1Schema = z.strictObject({
   acceptance: z.array(z.strictObject({
     id: AcceptanceIdSchema,
     text: Statement,
-    requirement_ids: z.array(RequirementId).min(1),
+    requirement_ids: z.array(RequirementId).min(1, "names no requirement; end the criterion with a reference, e.g. (FR-001) or (NFR-001)"),
   })).min(1).superRefine(uniqueIds),
   tickets: HandoffTicketsSchema.optional(),
 }).superRefine(({ requirements, acceptance, tickets }, ctx) => {
   const allRequirements = new Set(requirements.map(({ id }) => id));
   const allAcceptance = new Set(acceptance.map(({ id }) => id));
-  const covered = new Set<string>();
-  for (const { id, requirement_ids } of acceptance) {
-    if (new Set(requirement_ids).size !== requirement_ids.length) {
-      ctx.addIssue({ code: "custom", message: `${id} repeats a requirement reference.` });
-    }
-    for (const requirement of requirement_ids) {
-      if (!allRequirements.has(requirement)) {
-        ctx.addIssue({ code: "custom", message: `${id} references unknown requirement ${requirement}.` });
-      }
-      covered.add(requirement);
-    }
-  }
-  for (const requirement of allRequirements) {
-    if (!covered.has(requirement)) {
-      ctx.addIssue({ code: "custom", message: `${requirement} has no acceptance criterion.` });
-    }
-  }
+  const covered = new Set(acceptance.flatMap(({ requirement_ids }) => requirement_ids));
+  // One issue per broken rule, naming what breaks it: a drafter told of them reads each rule once, whatever their number.
+  const refuse = (rule: string, broken: readonly string[]) => {
+    if (broken.length > 0) ctx.addIssue({ code: "custom", message: `${rule}: ${broken.join(", ")}.` });
+  };
+  refuse("These criteria repeat a requirement reference",
+    acceptance.filter(({ requirement_ids }) => new Set(requirement_ids).size !== requirement_ids.length).map(({ id }) => id));
+  refuse("These requirements are referenced and never defined", [...covered].filter((requirement) => !allRequirements.has(requirement)));
+  refuse("These requirements have no acceptance criterion", [...allRequirements].filter((requirement) => !covered.has(requirement)));
   const unknown = tickets && unknownTicketCriterion(tickets, allAcceptance);
   if (unknown) ctx.addIssue({ code: "custom", path: ["tickets"], message: unknown });
 });

@@ -14,13 +14,17 @@ import { z } from "zod";
 export const MAX_AXIS_CITATIONS = 8;
 
 /**
- * Replies a scope review asks again for one digest after a refused one: a
- * reply that is unreadable, breaks the citation rules, errs or answers
- * another invocation is asked once more under its own invocation id, then
- * the refusal is final. source: provisional heuristic; one retry absorbs a
- * malformed reply without letting a reviewer that keeps failing loop the run.
+ * How often an independent reviewer is asked again after a reply that cannot
+ * be used, each time under an invocation id of its own; then the refusal is
+ * final. The scope review asks again after a reply that is unreadable, breaks
+ * the citation rules, errs or answers another invocation
+ * (semantic-review.ts); a judge of a planning run, after a reply that gives
+ * no readable verdict on a claim it was asked about
+ * (handlers/self-check-replies.ts). source: provisional heuristic; one retry
+ * absorbs a malformed reply without letting a reviewer that keeps failing
+ * loop the run.
  */
-export const SEMANTIC_REVIEW_RETRIES = 1;
+export const REVIEW_REPLY_RETRIES = 1;
 
 /**
  * Invocation ids one digest's scope review may use in one run, retries
@@ -34,7 +38,7 @@ export const SEMANTIC_REVIEW_RETRIES = 1;
  * run's asks without limit. source: provisional heuristic; three asks of a
  * digest, each with its retry.
  */
-export const MAX_SCOPE_REVIEW_ATTEMPTS = 3 * (SEMANTIC_REVIEW_RETRIES + 1);
+export const MAX_SCOPE_REVIEW_ATTEMPTS = 3 * (REVIEW_REPLY_RETRIES + 1);
 
 const SemanticReviewCitationsSchema = z.array(z.strictObject({ source_id: z.string(), quote: z.string() }));
 const axisSchema = (citations: typeof SemanticReviewCitationsSchema) => z.strictObject({
@@ -76,12 +80,12 @@ export const SemanticReviewStateFields = {
     // or whose reply gave the axes or the final refusal; absent, attempt 0.
     attempt: z.number().int().min(1).max(MAX_SCOPE_REVIEW_ATTEMPTS - 1).optional(),
     // The attempt is asked and awaits its reply; the value counts the retries of its ask before it (0, the first).
-    pending: z.number().int().min(0).max(SEMANTIC_REVIEW_RETRIES).optional(),
+    pending: z.number().int().min(0).max(REVIEW_REPLY_RETRIES).optional(),
     refusal: SemanticReviewRefusalSchema.optional(),
     reply_refusal: SemanticReplyRefusalSchema.optional(),
   }).optional(),
 };
-import { AgentIdentitySchema } from "@prd-gen/core";
+import { AgentIdentitySchema, JudgeVerdictSchema } from "@prd-gen/core";
 
 /**
  * Snapshot of the verification plan dispatched in self-check Phase A.
@@ -94,7 +98,7 @@ import { AgentIdentitySchema } from "@prd-gen/core";
  * plan-mismatch fallback path — Bayesian reliability lookups remain correct.
  *
  * INVARIANT (load-bearing): `claim_ids.length === judges.length`. The
- * fallback path in self-check.ts:parseVerdictsFromSnapshot uses positional
+ * fallback path in self-check-replies.ts:mismatchedVerdicts uses positional
  * lookups (`snapshot.judges[idx]` with `idx < snapshot.claim_ids.length`).
  * If lengths diverge, an out-of-bounds read returns `undefined`, which
  * later fails `agentKey()` in consensus.ts. Enforced via Zod refinement.
@@ -112,7 +116,7 @@ export const VerificationPlanSnapshotSchema = z
      * True when the dispatched set was produced by
      * `sampleWithinCap` (handlers/self-check-verify-budget.ts) rather than
      * the plain per-claim reduction. Phase B's rederivation
-     * (self-check.ts:parseVerdictsFromSnapshot) MUST apply the same
+     * (self-check.ts handleSelfCheckPhaseB) MUST apply the same
      * transform the snapshot was built with, or the rederived plan will
      * never match and every claim falls back to INCONCLUSIVE via the
      * plan-mismatch path. Defaults false for backward compatibility with
@@ -121,11 +125,31 @@ export const VerificationPlanSnapshotSchema = z
      * source: self-check budget gate (2026-07-15) — see verify-budget.ts.
      */
     sampled: z.boolean().default(false),
+    /**
+     * The batch was split so that each of its actions fits one model action
+     * (self-check-dispatch.ts judgeIndex). Absent for a run without a
+     * planning request, and for a batch an earlier version dispatched: one
+     * invocation then carries every claim of a judge and a model.
+     */
+    fitted: z.literal(true).optional(),
+    /**
+     * Set while a planning run asks its judges again: `count` retries were
+     * asked, and `verdicts`, parallel to claim_ids, holds what was read so
+     * far, null for each slot `batch_id` asks again.
+     */
+    retry: z.strictObject({
+      count: z.number().int().min(1).max(REVIEW_REPLY_RETRIES),
+      verdicts: z.array(JudgeVerdictSchema.nullable()),
+    }).optional(),
   })
   .refine((s) => s.claim_ids.length === s.judges.length, {
     message:
-      "VerificationPlanSnapshot: claim_ids and judges must have the same length (positional invariant — see self-check.ts:parseVerdictsFromSnapshot).",
+      "VerificationPlanSnapshot: claim_ids and judges must have the same length (positional invariant — see self-check-replies.ts:mismatchedVerdicts).",
     path: ["judges"],
+  })
+  .refine(({ claim_ids, retry }) => retry === undefined || retry.verdicts.length === claim_ids.length, {
+    message: "VerificationPlanSnapshot: retry.verdicts must have one entry per claim_ids slot.",
+    path: ["retry"],
   });
 export type VerificationPlanSnapshot = z.infer<
   typeof VerificationPlanSnapshotSchema

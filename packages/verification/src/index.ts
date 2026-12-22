@@ -40,6 +40,7 @@ export {
 export {
   planSectionVerification,
   planDocumentVerification,
+  documentExcerpt,
   concludeSection,
   concludeDocument,
   type VerificationPlan,

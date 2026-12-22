@@ -13,6 +13,7 @@ import {
   // the shape and a separate type import would be a second source of truth.
 } from "@prd-gen/orchestration";
 import { drainEvidenceQueues } from "../evidence-drain.js";
+import { BOUNDED_RESULT } from "../bounded-result.js";
 import { boundEnvelopeResponse } from "../bound-envelope-action.js";
 import { inFlight, runs, runNotFound, architectOsRequired, envelope } from "../pipeline-runs.js";
 
@@ -98,11 +99,14 @@ const handleSubmitActionResult: ToolCallback<ReturnType<typeof submitActionResul
   };
 
 export function registerSubmitActionResult(server: McpServer): RegisteredTool {
-  return server.tool(
+  return server.registerTool(
     "submit_action_result",
-    "Feed an ActionResult to the pipeline runner; receive the next NextAction.",
-    submitActionResultInput(),
-    { destructiveHint: true },
+    {
+      description: "Feed an ActionResult to the pipeline runner; receive the next NextAction.",
+      inputSchema: submitActionResultInput(),
+      annotations: { destructiveHint: true },
+      _meta: BOUNDED_RESULT,
+    },
     handleSubmitActionResult,
   );
 }

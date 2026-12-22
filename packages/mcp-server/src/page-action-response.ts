@@ -30,8 +30,9 @@
  * A page overshoots only when a single invocation, with the envelope around
  * it, does not fit. It is still returned whole (cutting it would hand the
  * judge a corrupt prompt), and the overshoot is observable: `final_chars >
- * budget_chars`. Judge prompts measured ~37k chars (e2e run_mrlqa0aj_u2rh15),
- * so this does not happen with the shipped prompt builder.
+ * budget_chars`. A planning run under a repository policy never sends one:
+ * it stops on an action over MODEL_ACTION_MAX_CHARS (runner.ts). Another run
+ * can, with a very long request or a document near its full share.
  */
 
 import { createHash } from "node:crypto";

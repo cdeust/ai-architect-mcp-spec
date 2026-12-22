@@ -223,8 +223,8 @@ export const VerificationSummarySchema = z.object({
    * fact already carried above).
    *
    * source: e2e run_mrlqa0aj_u2rh15 (2026-07-15) — self-check's finalize()
-   * (self-check.ts) computes JudgeVerdict[] via parseVerdicts/
-   * parseVerdictsFromSnapshot but only forwards concludeDocument's
+   * (self-check.ts) computes JudgeVerdict[] via parseVerdicts
+   * but only forwards concludeDocument's
    * DISTRIBUTION counts to pending_completion.verification; the per-claim
    * array itself is never exported to a file or surfaced to the user.
    */

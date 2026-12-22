@@ -5,6 +5,7 @@ import { ImpactEvidenceInputSchema, projectImpact, PolicySkillsSchema, policyFit
 import { PRDContextSchema, RequestSizeSchema, REQUEST_SIZE_CONFIGS, REQUEST_SIZE_DEFAULT } from "@prd-gen/core";
 import { drainEvidenceQueues } from "../evidence-drain.js";
 import { withRetryPolicy } from "../retry-policy-wiring.js";
+import { BOUNDED_RESULT } from "../bounded-result.js";
 import { boundEnvelopeResponse } from "../bound-envelope-action.js";
 import { MAX_CONCURRENT_RUNS, runs, generateRunId, envelope, planRefusal } from "../pipeline-runs.js";
 
@@ -215,11 +216,14 @@ function configuredPlanRoutes(step: string) {
 }
 
 export function registerStartPipeline(server: McpServer): RegisteredTool {
-  return server.tool(
+  return server.registerTool(
     "start_pipeline",
-    "Initialize a new PRD pipeline run. Returns run_id and the first NextAction the host must execute.",
-    startPipelineInput(),
-    { destructiveHint: true },
+    {
+      description: "Initialize a new PRD pipeline run. Returns run_id and the first NextAction the host must execute.",
+      inputSchema: startPipelineInput(),
+      annotations: { destructiveHint: true },
+      _meta: BOUNDED_RESULT,
+    },
     handleStartPipeline,
   );
 }

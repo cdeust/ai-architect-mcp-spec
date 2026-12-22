@@ -16,6 +16,7 @@ import {
 } from "@prd-gen/orchestration";
 import { prepareImplementationReview } from "../implementation-review.js";
 import { boundFullStateResponse, boundGroundingResponse } from "../bound-full-state.js";
+import { BOUNDED_RESULT } from "../bounded-result.js";
 import { pageLastAction } from "../page-action-response.js";
 import { pagePlanReview } from "../plan-review-page.js";
 import { runs, runNotFound, planningSizeError, architectOsRequired, envelope } from "../pipeline-runs.js";
@@ -174,41 +175,45 @@ const handleGetPipelineState: ToolCallback<ReturnType<typeof getPipelineStateInp
   };
 
 export function registerGetPipelineState(server: McpServer): RegisteredTool {
-  return server.tool(
+  return server.registerTool(
     "get_pipeline_state",
-    "Read the current pipeline state by run_id. format:'summary' (default) returns " +
-    "the lightweight envelope; format:'full' returns the whole state, bounded to the " +
-    "Claude Code 100,000-char MCP response budget by shedding least-relevant detail " +
-    "first (observable __bounded markers; full grounding re-fetchable via " +
-    "format:'grounding'); format:'grounding' returns the codebase_grounding (+ " +
-    "prd_validation when it fits) blobs format:'full' sheds first; format:'validation' " +
-    "returns prd_validation alone (the blob format:'grounding' sheds when the pair " +
-    "overshoots); format:'action' returns the last action (refreshing a pending verification question) with " +
-    "full spawn_subagents prompts — the recovery path when a start_pipeline/" +
-    "submit_action_result response's __bounded.applied records action.invocations[]." +
-    "prompt: the prompts from that record's next_offset on are omitted stubs, and " +
-    "next_offset is the invocation_offset to read them from. It is " +
-    "paged under the same budget: each page holds whole invocations from " +
-    "invocation_offset (default 0), and __page.next_offset is the offset of the next " +
-    "page, null on the last one; when __page.action_sha256 changes between pages, restart from offset 0. A write_file whose " +
-    "content does not fit is shed the same way (__bounded.applied records action.content): its content is paged by " +
-    "content_offset (default 0); append each page's action.content until __page.next_offset is null, then check the SHA-256 " +
-    "of its UTF-8 bytes against action.content_sha256. format:'plan_review' returns the model replies the Plan review keeps (the parent run's question " +
-    "and proposal a clarification answers, each attempt's proposal and verdict, a refused revision's proposal; oldest first) with " +
-    "its diagnosis, at any point of the run: the re-fetch path for what format:'full' sheds of planning. It is paged by whole " +
-    "replies under the same budget from entry_offset (default 0); __page.next_offset is the offset of the next page, null on " +
-    "the last one; when __page.record_sha256 changes between pages, restart from entry_offset 0. format:'define_handoff_v1' returns validated planning data, with the generated tickets' estimates, prerequisites and criteria " +
-    "(structurally checked, not judged) when the run generated them, from the pending specification question, from the pending " +
-    "define_acceptance question, at the end of a passed hosted Define (which serves no Plan), or, once the gate advanced, " +
-    "from the Define it kept while the checkpoint still projects it (until the finished run is dropped); a run started with plan_step " +
-    "serves it after that question only when it is the Define the operator accepted (define_not_accepted otherwise), and serves no plan " +
-    "format while the question is pending. format:'define_review_v1' returns the hosted Define review bound to the handoff and plan_step. " +
-    "format:'verified_plan_v1' derives and verifies a one-Step plan from that checkpoint. " +
-    "format:'reviewed_plan_v1' returns, for plan_step, the plan a run started with plan_step drafted, its independent clear review " +
-    "and the clear scope and edge-case review of its Define, each role named by provider and model. " +
-    "format:'implementation_review_v1' reads the operator-approved plan and its pinned Git comparison for review.",
-    getPipelineStateInput(),
-    { readOnlyHint: true },
+    {
+      description:
+        "Read the current pipeline state by run_id. format:'summary' (default) returns " +
+        "the lightweight envelope; format:'full' returns the whole state, bounded to the " +
+        "Claude Code 100,000-char MCP response budget by shedding least-relevant detail " +
+        "first (observable __bounded markers; full grounding re-fetchable via " +
+        "format:'grounding'); format:'grounding' returns the codebase_grounding (+ " +
+        "prd_validation when it fits) blobs format:'full' sheds first; format:'validation' " +
+        "returns prd_validation alone (the blob format:'grounding' sheds when the pair " +
+        "overshoots); format:'action' returns the last action (refreshing a pending verification question) with " +
+        "full spawn_subagents prompts — the recovery path when a start_pipeline/" +
+        "submit_action_result response's __bounded.applied records action.invocations[]." +
+        "prompt: the prompts from that record's next_offset on are omitted stubs, and " +
+        "next_offset is the invocation_offset to read them from. It is " +
+        "paged under the same budget: each page holds whole invocations from " +
+        "invocation_offset (default 0), and __page.next_offset is the offset of the next " +
+        "page, null on the last one; when __page.action_sha256 changes between pages, restart from offset 0. A write_file whose " +
+        "content does not fit is shed the same way (__bounded.applied records action.content): its content is paged by " +
+        "content_offset (default 0); append each page's action.content until __page.next_offset is null, then check the SHA-256 " +
+        "of its UTF-8 bytes against action.content_sha256. format:'plan_review' returns the model replies the Plan review keeps (the parent run's question " +
+        "and proposal a clarification answers, each attempt's proposal and verdict, a refused revision's proposal; oldest first) with " +
+        "its diagnosis, at any point of the run: the re-fetch path for what format:'full' sheds of planning. It is paged by whole " +
+        "replies under the same budget from entry_offset (default 0); __page.next_offset is the offset of the next page, null on " +
+        "the last one; when __page.record_sha256 changes between pages, restart from entry_offset 0. format:'define_handoff_v1' returns validated planning data, with the generated tickets' estimates, prerequisites and criteria " +
+        "(structurally checked, not judged) when the run generated them, from the pending specification question, from the pending " +
+        "define_acceptance question, at the end of a passed hosted Define (which serves no Plan), or, once the gate advanced, " +
+        "from the Define it kept while the checkpoint still projects it (until the finished run is dropped); a run started with plan_step " +
+        "serves it after that question only when it is the Define the operator accepted (define_not_accepted otherwise), and serves no plan " +
+        "format while the question is pending. format:'define_review_v1' returns the hosted Define review bound to the handoff and plan_step. " +
+        "format:'verified_plan_v1' derives and verifies a one-Step plan from that checkpoint. " +
+        "format:'reviewed_plan_v1' returns, for plan_step, the plan a run started with plan_step drafted, its independent clear review " +
+        "and the clear scope and edge-case review of its Define, each role named by provider and model. " +
+        "format:'implementation_review_v1' reads the operator-approved plan and its pinned Git comparison for review.",
+      inputSchema: getPipelineStateInput(),
+      annotations: { readOnlyHint: true },
+      _meta: BOUNDED_RESULT,
+    },
     handleGetPipelineState,
   );
 }

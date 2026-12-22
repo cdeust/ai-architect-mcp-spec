@@ -19,6 +19,7 @@
  * `validate_prd_document` 514,288, `get_pipeline_state` format "full"
  * 100,003 at the file_export step of the run below.
  */
+import type { ListToolsResult } from "@modelcontextprotocol/sdk/types.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   PRDContextSchema,
@@ -53,6 +54,14 @@ interface Measure {
   readonly label: string;
   readonly chars: number;
 }
+
+/**
+ * The longest text result Claude Code shows the model of a tool that declares
+ * no limit of its own; it saves a longer one to a file.
+ * source: https://code.claude.com/docs/en/mcp, "Character limit for text
+ * results", read 2026-12-22.
+ */
+const UNDECLARED_RESULT_CHARS = 50_000;
 
 const measures: Measure[] = [];
 let server: StdioServer;
@@ -107,6 +116,13 @@ beforeAll(async () => {
 afterAll(async () => {
   await server?.close();
 });
+
+/** What Claude Code shows whole of a tool's text result. */
+async function shownWhole(tool: string): Promise<number> {
+  const { tools } = await server.requestResult("tools/list", {}) as ListToolsResult;
+  const declared = tools.find(({ name }) => name === tool)?._meta?.["anthropic/maxResultSizeChars"];
+  return typeof declared === "number" ? declared : UNDECLARED_RESULT_CHARS;
+}
 
 /** Calls a tool and records the size of what it answered. */
 async function measured(tool: string, label: string, args: Record<string, unknown>): Promise<ToolResponse> {
@@ -376,6 +392,8 @@ describe("every tool: every response within the declared budget (#125)", () => {
       const mine = measures.filter((m) => m.tool === tool);
       expect(mine.length, `no response of ${tool} was measured`).toBeGreaterThan(0);
       expect(mine.filter((m) => m.chars > MAX_RESPONSE_CHARS)).toEqual([]);
+      const whole = await shownWhole(tool);
+      expect(mine.filter((m) => m.chars > whole)).toEqual([]);
     },
     TEST_TIMEOUT_MS,
   );

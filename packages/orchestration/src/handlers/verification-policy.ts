@@ -89,7 +89,7 @@ function distinctSampledSubjectiveClaimIds(
  *                `JudgeVerdict.model` values were assigned different
  *                verdicts for the SAME claim_id. Rule-tier verdicts
  *                (`judge.kind === "rule"`, `model` always undefined — see
- *                self-check-verdicts.ts computeMechanicalVerdicts) and
+ *                buildMechanicalVerdicts, @prd-gen/verification) and
  *                verdicts missing a `model` are excluded — they carry no
  *                cross-model signal.
  */

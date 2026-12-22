@@ -27,10 +27,7 @@ import {
   type PipelineState,
 } from "../types/state.js";
 import { validateDocument } from "@prd-gen/validation";
-import {
-  planDocumentVerification,
-  buildMechanicalVerdicts,
-} from "@prd-gen/verification";
+import { buildMechanicalVerdicts } from "@prd-gen/verification";
 import {
   type Claim,
   type JudgeVerdict,
@@ -38,7 +35,6 @@ import {
 import { VERIFY_BUDGET_QUESTION_ID } from "./protocol-ids.js";
 import { documentSections, prdSections } from "../section-plan.js";
 import { reviewSemanticCoverage } from "../semantic-review.js";
-import { groundingExcerpts } from "../impact-evidence.js";
 import {
   resolveVerifyBudget,
   reduceJudgeRequests,
@@ -51,19 +47,12 @@ import { handlePrdValidation } from "./self-check-prd-validation.js";
 import { deterministicViolationsLine } from "./deterministic-violations.js";
 import { withDocumentScore } from "./self-check-quality-score.js";
 import { concludeWithObservations } from "./self-check-observations.js";
+import { countSubjectiveClaims, truncateJudgeVerdictRationale } from "./self-check-verdicts.js";
 import {
-  buildJudgeIndex,
-  parseVerdicts,
-  computeMechanicalVerdicts,
-  countSubjectiveClaims,
-  truncateJudgeVerdictRationale,
-} from "./self-check-verdicts.js";
-
-import {
-  dispatchVerify, gatherSections, judgeRoutes, missingPanelRoute, planPanelBudget, verifyIds, type VerifyIds,
+  dispatchVerify, gatherSections, missingPanelRoute, pendingVerification, planJudges, planPanelBudget, verifyIds,
 } from "./self-check-dispatch.js";
-import { refuseRoute } from "../plan-routing.js";
-import { matchesPlanModel, type PlanModel, type PlanReceipt } from "../types/plan-review.js";
+import { readJudgeReplies, resumeJudges } from "./self-check-replies.js";
+import type { PlanReceipt } from "../types/plan-review.js";
 
 /**
  * precondition:  the three counts come from the same finalize() call;
@@ -232,7 +221,7 @@ function handleSelfCheckPhaseA(
     return finalize(state);
   }
 
-  const plan = planDocumentVerification(sections, { codebase_excerpts: groundingExcerpts(state.feature_description, state.planning_request?.define_grounding_v1) });
+  const plan = planJudges(state);
   // Mechanical-tier claims (claim-tier.ts) never enter judge_requests — they
   // get a rule-tier verdict directly, regardless of which fast-path/dispatch
   // branch the subjective-tier claims below take.
@@ -280,7 +269,8 @@ function handleSelfCheckPhaseA(
       return dispatchVerify(answered, reduced, config, false);
     }, VERIFY_BUDGET_OPTION_SAMPLE);
   }
-  return dispatchVerify(state, reduced, config, false);
+  const pending = state.planning_request && pendingVerification(state);
+  return pending ? resumeJudges(state, pending, reduced, config) : dispatchVerify(state, reduced, config, false);
 }
 
 /**
@@ -298,30 +288,27 @@ function handleSelfCheckPhaseB(
   result: Extract<ActionResult, { kind: "subagent_batch_result" }>,
   receipts: ReadonlyMap<string, PlanReceipt>,
 ) {
-  const sections = gatherSections(state);
-  // Recomputed (not persisted in the snapshot) — pure function of
-  // `state.sections`, unchanged since Phase A, same rederivation strategy
-  // `parseVerdictsFromSnapshot` already relies on below.
-  const judgeRequests = planDocumentVerification(sections).judge_requests;
-  const totalSubjectiveClaims = countSubjectiveClaims(judgeRequests);
-  const snapshot = state.verification_plan;
-  const ids = verifyIds(state);
-  if (!snapshot || snapshot.batch_id !== ids.batch_id) {
-    return finalize(state, computeMechanicalVerdicts(sections), totalSubjectiveClaims);
-  }
-  const derived = rederiveRequests(state, snapshot);
-  // A planning run reads judge replies only from the exact route Phase A gave
-  // each invocation (step() checked the role against the saved action).
-  const routing = state.planning_request;
-  if (routing && !answeredOnRoutes(judgeRoutes(derived.rederived, derived.config, routing, ids), receipts)) {
-    return refuseRoute(state, "route_mismatch");
-  }
-  const verdicts = parseVerdictsFromSnapshot(snapshot, derived, result, ids);
+  // Recomputed (not persisted in the snapshot) — pure functions of
+  // `state.sections`, unchanged since Phase A.
+  const plan = planJudges(state);
+  const totalSubjectiveClaims = countSubjectiveClaims(plan.judge_requests);
+  const mechanicalVerdicts = buildMechanicalVerdicts(plan.mechanical_claims);
+  const snapshot = pendingVerification(state);
+  if (!snapshot) return finalize(state, mechanicalVerdicts, totalSubjectiveClaims);
+  // The final request set Phase A dispatched, under the same config:
+  // `state.verify_budget` does not change within a run (composition-root-
+  // injected once, before start_pipeline), so the reduction and the sampling
+  // are pure functions of (sections, config, snapshot.sampled). The
+  // authoritative order is the snapshot's claim_ids (readJudgeReplies).
+  const config = planPanelBudget(state, resolveVerifyBudget(state.verify_budget));
+  const reduced = reduceJudgeRequests(plan.judge_requests, config);
+  const requests = snapshot.sampled ? sampleWithinCap(reduced, config.invocation_cap) : reduced;
+  const read = readJudgeReplies(state, snapshot, requests, config, result, receipts);
+  if ("action" in read) return read;
+  const { verdicts } = read;
   // Mechanical-tier claims (claim-tier.ts) were excluded from the dispatched
-  // panel entirely (Phase A) — recompute their rule-tier verdicts here (pure
-  // function of state.sections, unchanged since Phase A) so they're present
-  // in `judge_verdicts` alongside the judge-parsed subjective verdicts.
-  const mechanicalVerdicts = computeMechanicalVerdicts(gatherSections(state));
+  // panel entirely (Phase A): their rule-tier verdicts join the judge-parsed
+  // subjective verdicts in `judge_verdicts` below.
 
   // Surface plan-mismatch diagnostics into state.errors so they're
   // observable to operators and tests. The caveats carry the mismatchKind
@@ -347,7 +334,7 @@ function handleSelfCheckPhaseB(
   // The claims that went to judges, with their types: what the orchestrator
   // needs to hand one observation per judge verdict to the reliability
   // store (#121). The other paths to finalize() carry no judge verdict.
-  const judgedClaims = judgeRequests.map((request) => request.claim);
+  const judgedClaims = plan.judge_requests.map((request) => request.claim);
   return finalize(stateAfter, [...mechanicalVerdicts, ...verdicts], totalSubjectiveClaims, judgedClaims);
 }
 
@@ -371,97 +358,9 @@ export const handleSelfCheck: StepHandler = ({ state, result, receipts }) => {
 
   if (
     result?.kind === "subagent_batch_result" &&
-    result.batch_id === verifyIds(stateAfterValidation).batch_id
+    result.batch_id === (pendingVerification(stateAfterValidation) ?? verifyIds(stateAfterValidation)).batch_id
   ) {
     return handleSelfCheckPhaseB(stateAfterValidation, result, receipts);
   }
   return handleSelfCheckPhaseA(stateAfterValidation, result);
 };
-
-/**
- * Phase B verdict parsing using the persisted snapshot. We re-run
- * planDocumentVerification + the SAME budget reduction (and, when
- * snapshot.sampled is true, the SAME sampleWithinCap transform) Phase A
- * applied, only to recover the JudgeRequest objects (judge identities and
- * claim metadata); the AUTHORITATIVE ordering comes from the snapshot's
- * claim_ids array. If the re-derived plan no longer matches, we fall back to
- * constructing minimal JudgeVerdicts from the snapshot ids.
- *
- * Rederiving with the SAME config the snapshot was built under is load-
- * bearing: `state.verify_budget` does not change within a run (composition-
- * root-injected once, before start_pipeline), so `resolveVerifyBudget`
- * returns the identical config Phase A used — the reduction/sampling
- * transform is therefore a pure, deterministic function of (sections,
- * config, snapshot.sampled), reproducible here without persisting the
- * intermediate JudgeRequest objects themselves.
- *
- * The snapshot now also carries judges[], so attribution survives the
- * fallback path without needing to invent a synthetic identity.
- */
-/** The final request set Phase A dispatched, rederived under the same config (see below). */
-function rederiveRequests(state: PipelineState, snapshot: NonNullable<PipelineState["verification_plan"]>) {
-  const config = planPanelBudget(state, resolveVerifyBudget(state.verify_budget));
-  const reduced = reduceJudgeRequests(planDocumentVerification(gatherSections(state)).judge_requests, config);
-  return { config, rederived: snapshot.sampled ? sampleWithinCap(reduced, config.invocation_cap) : reduced };
-}
-
-/** Whether every judge invocation has an accepted receipt on its own route, and no other invocation was answered. */
-function answeredOnRoutes(routes: ReadonlyMap<string, PlanModel>, receipts: ReadonlyMap<string, PlanReceipt>): boolean {
-  return receipts.size === routes.size &&
-    [...routes].every(([invocation_id, route]) => {
-      const receipt = receipts.get(invocation_id);
-      return receipt !== undefined && matchesPlanModel(receipt, route);
-    });
-}
-
-function parseVerdictsFromSnapshot(
-  snapshot: NonNullable<PipelineState["verification_plan"]>,
-  { config, rederived }: ReturnType<typeof rederiveRequests>,
-  batchResult: Extract<ActionResult, { kind: "subagent_batch_result" }>,
-  ids: VerifyIds,
-): JudgeVerdict[] {
-
-  const sameLength = rederived.length === snapshot.claim_ids.length;
-  const sameOrder =
-    sameLength &&
-    rederived.every((r, i) => r.claim.claim_id === snapshot.claim_ids[i]);
-
-  if (sameOrder) {
-    return parseVerdicts(buildJudgeIndex(rederived, config, ids.invocation_suffix), batchResult);
-  }
-
-  // Diagnose the mismatch reason — set vs order — for the caller to persist.
-  // The mismatchKind is encoded in each verdict's caveats so the consensus
-  // engine + the caller's state.errors append (in handleSelfCheck) can both
-  // surface the diagnostic. Curie A5 (pass-2): the previous `void mismatchKind`
-  // discarded the info entirely, blocking the K=200 plan-mismatch
-  // investigation in Phase 4.3.
-  const snapshotSet = new Set(snapshot.claim_ids);
-  const rederivedIds = rederived.map((r) => r.claim.claim_id);
-  const sameSet =
-    sameLength && rederivedIds.every((id) => snapshotSet.has(id));
-  const mismatchKind: "ordering_regression" | "content_mutation" = sameSet
-    ? "ordering_regression"
-    : "content_mutation";
-
-  // Mutation occurred between phases — degrade gracefully. We still know the
-  // exact judge identity for each slot (snapshot.judges[idx]), so attribution
-  // in ConsensusVerdict.judges and Bayesian reliability lookups remain correct.
-  // The batch an index fell in depends on the claims Phase A dispatched, which
-  // no longer rederive, so no response can be matched to a slot here.
-  const out: JudgeVerdict[] = [];
-  for (let idx = 0; idx < snapshot.claim_ids.length; idx++) {
-    const claim_id = snapshot.claim_ids[idx];
-    const judge = snapshot.judges[idx];
-    out.push({
-      judge,
-      claim_id,
-      verdict: "INCONCLUSIVE",
-      rationale:
-        "Plan mismatch between Phase A and Phase B — original verdict cannot be parsed without JudgeRequest context",
-      caveats: ["plan_mismatch", `mismatch_kind:${mismatchKind}`],
-      confidence: 0,
-    });
-  }
-  return out;
-}

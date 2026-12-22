@@ -229,6 +229,15 @@ describe("self-check judge-panel budget gate — over-cap decisions", () => {
     const claimIds = out.state.verification_plan!.claim_ids;
     expect(claimIds.some((id) => id.startsWith("FR-"))).toBe(true);
     expect(claimIds.some((id) => id.startsWith("ARCH-"))).toBe(true);
+
+    // The reply is read against the sample that was asked, not against every claim.
+    const { action } = out;
+    const read = dispatchAction(out.state, { kind: "subagent_batch_result", batch_id: action.batch_id,
+      responses: action.invocations.map(({ invocation_id, prompt }) => ({ invocation_id, raw_text: JSON.stringify(
+        claimIdsInJudgePrompt(prompt).map((claim_id) => ({ claim_id, verdict: "PASS", rationale: "Checked.", caveats: [], confidence: 1 }))) })) });
+    const verdicts = read.state.pending_completion!.verification!.judge_verdicts!;
+    expect(verdicts.map(({ claim_id }) => claim_id)).toEqual(claimIds);
+    expect(verdicts.every(({ verdict }) => verdict === "PASS")).toBe(true);
   });
 });
 

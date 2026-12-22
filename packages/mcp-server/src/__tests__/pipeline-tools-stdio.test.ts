@@ -1,5 +1,5 @@
 import { type CallToolResult, type ListToolsResult } from "@modelcontextprotocol/sdk/types.js";
-import { makeCannedDispatcher, NextActionSchema } from "@prd-gen/orchestration";
+import { makeCannedDispatcher, MAX_RESPONSE_CHARS, NextActionSchema } from "@prd-gen/orchestration";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { startStdioServer, type StdioServer } from "./stdio-server.js";
 
@@ -35,6 +35,20 @@ it("lists the complete MCP tool descriptors", async () => {
   const result = await server.requestResult("tools/list", {}) as ListToolsResult;
   expect(result.tools).toHaveLength(16);
   expect(result).toMatchSnapshot();
+});
+
+it("declares the response budget of each tool held to it, and of no other", async () => {
+  const { tools } = await server.requestResult("tools/list", {}) as ListToolsResult;
+  const declared = tools.filter(({ _meta }) => _meta !== undefined);
+  expect(Object.fromEntries(declared.map(({ name, _meta }) => [name, _meta]))).toEqual(Object.fromEntries([
+    "start_pipeline",
+    "submit_action_result",
+    "get_pipeline_state",
+    "plan_section_verification",
+    "plan_document_verification",
+    "validate_prd_section",
+    "validate_prd_document",
+  ].map((name) => [name, { "anthropic/maxResultSizeChars": MAX_RESPONSE_CHARS }])));
 });
 
 it("starts, reads and advances the same run through stdio", async () => {

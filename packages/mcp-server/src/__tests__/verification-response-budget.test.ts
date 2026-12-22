@@ -18,25 +18,16 @@
 import { beforeAll, describe, expect, it } from "vitest";
 import { MAX_RESPONSE_CHARS } from "@prd-gen/orchestration";
 import { planDocumentVerification, planSectionVerification } from "@prd-gen/verification";
+import { capturePipelineTools, type CapturedTool, type CapturedResponse } from "./captured-tools.js";
 import { largePrd } from "./large-inputs.js";
 
-type ToolResult = { content: Array<{ type: string; text: string }>; isError?: boolean };
-type ToolHandler = (args: Record<string, unknown>) => Promise<ToolResult>;
-
-let handlers: Map<string, ToolHandler>;
+let tools: Map<string, CapturedTool>;
 
 beforeAll(async () => {
-  const { registerPipelineTools } = await import("../pipeline-tools.js");
-  handlers = new Map();
-  const server = {
-    tool(name: string, ...rest: unknown[]) {
-      handlers.set(name, rest[rest.length - 1] as ToolHandler);
-    },
-  };
-  registerPipelineTools(server as unknown as Parameters<typeof registerPipelineTools>[0]);
+  tools = await capturePipelineTools();
 });
 
-function parse<T>(res: ToolResult): T {
+function parse<T>(res: CapturedResponse): T {
   return JSON.parse(res.content[0].text) as T;
 }
 
@@ -49,7 +40,7 @@ it.each(["plan_section_verification", "plan_document_verification"])(
     const args = tool === "plan_section_verification"
       ? { section_type: section.type, content: section.content }
       : { sections: [section] };
-    const response = await handlers.get(tool)!({ ...args, codebase_excerpts, memory_excerpts });
+    const response = await tools.get(tool)!.handler({ ...args, codebase_excerpts, memory_excerpts });
     expect(response.isError).toBeFalsy();
     const { judge_requests } = parse<{ judge_requests: Array<{ context: unknown }> }>(response);
     expect(judge_requests.length).toBeGreaterThan(0);
@@ -82,7 +73,7 @@ async function walk(tool: string, args: Record<string, unknown>): Promise<string
   const texts: string[] = [];
   let offset: number | null = 0;
   while (offset !== null) {
-    const res: ToolResult = await handlers.get(tool)!({ ...args, request_offset: offset });
+    const res: CapturedResponse = await tools.get(tool)!.handler({ ...args, request_offset: offset });
     expect(res.isError).toBeFalsy();
     texts.push(res.content[0].text);
     const page = (JSON.parse(res.content[0].text) as PlanPageBody).__page;
@@ -159,7 +150,7 @@ describe("verification stage: every response within the declared budget (#125)",
       caveats: [],
       confidence: 0.8,
     }));
-    const res = await handlers.get("conclude_verification")!({
+    const res = await tools.get("conclude_verification")!.handler({
       scope: "document",
       verdicts,
       consensus_strategy: "weighted_average",
@@ -176,7 +167,7 @@ describe("verification stage: every response within the declared budget (#125)",
       memory_excerpts: [],
       include_prd_excerpt: true,
     });
-    const res = await handlers.get("plan_document_verification")!({ sections });
+    const res = await tools.get("plan_document_verification")!.handler({ sections });
     const body = parse<PlanPageBody>(res);
     expect(body.claims).toEqual(whole.claims);
     expect(body.judge_requests).toEqual(whole.judge_requests);
@@ -193,7 +184,7 @@ describe("verification stage: every response within the declared budget (#125)",
 
   it("rejects a request_offset past the end of the plan with a structured error", async () => {
     const sections = largePrd(600).slice(0, 1);
-    const res = await handlers.get("plan_document_verification")!({ sections, request_offset: 10_000 });
+    const res = await tools.get("plan_document_verification")!.handler({ sections, request_offset: 10_000 });
     expect(res.isError).toBe(true);
     expect(parse<{ error: string }>(res).error).toContain("out of range");
   });

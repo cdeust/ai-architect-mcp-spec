@@ -24,13 +24,8 @@
  * source: coding-standards §4.1 (500-line file limit).
  */
 
-import { renderDefineDecisions } from "../define-decisions.js";
-import { draftRevision, revisionLabel } from "../define-revision.js";
 import type { StepHandler } from "../runner.js";
-import { policyDraft } from "../policy-skills.js";
-import { groundingDraft } from "../impact-evidence.js";
-import { renderPlanClarification } from "../reviewed-plan.js";
-import { sectionReviewShare } from "../semantic-review.js";
+import { sectionShare } from "../section-share.js";
 import { MODEL_ACTION_MAX_CHARS } from "../types/state/bounded-io.js";
 import type { ActionResult, HandlerAction } from "../types/actions.js";
 import {
@@ -38,22 +33,14 @@ import {
   type PipelineState,
   type SectionStatus,
 } from "../types/state.js";
-import {
-  SECTION_DISPLAY_NAMES,
-  CAPABILITIES,
-  type SectionType,
-} from "@prd-gen/core";
-import {
-  buildSectionPrompt,
-  type CodebaseGrounding,
-} from "@prd-gen/meta-prompting";
-import { selectStrategy, type StrategyAssignment } from "@prd-gen/strategy";
+import { CAPABILITIES, type SectionType } from "@prd-gen/core";
 import { plannedSections, SECTION_RECALL_TEMPLATES } from "../section-plan.js";
 import {
   replaceSection,
   failSection,
   validateAndAdvance,
 } from "./section-generation/validate-and-advance.js";
+import { sectionDraft, sectionStrategy } from "./section-generation/section-draft.js";
 import { summarizeCortexRecall } from "./cortex-recall-summary.js";
 
 /**
@@ -129,107 +116,14 @@ function recallAction(
   };
 }
 
-/**
- * Normalize the opaque `state.codebase_grounding` into the grounding shape the
- * section prompt renders.
- *
- * AP's feature-mode `prepare_prd_input` returns a RESPONSE object that CONTAINS
- * the grounding under `.prd_context`. `state.codebase_grounding` is stored as
- * that whole response (the orchestration layer is a pure passthrough — see
- * state.ts), so the grounding is `state.codebase_grounding.prd_context`. Fall
- * back to the object itself if `.prd_context` is absent (already-flat payloads),
- * and to `undefined` when no grounding exists at all.
- *
- * precondition: `raw` is `state.codebase_grounding` (Record<string, unknown> | null).
- * postcondition: returns a CodebaseGrounding (possibly empty-but-typed) when a
- *   grounding object is present, else `undefined`. An `undefined` result makes
- *   `renderGroundingBlock` emit nothing → byte-identical pre-grounding prompt.
- *
- * source: AP feature-mode prepare_prd_input contract — response carries
- * `prd_context` (the grounding); shipped 2026-06.
- */
-function normalizeGrounding(
-  raw: Record<string, unknown> | null | undefined,
-): CodebaseGrounding | undefined {
-  if (!raw) return undefined;
-  const nested = (raw as { prd_context?: unknown }).prd_context;
-  const grounding =
-    nested && typeof nested === "object" ? nested : raw;
-  return grounding as CodebaseGrounding;
-}
-
+/** The draft of `section`, told the share its readers leave it (section-share.ts). */
 function draftAction(
   state: PipelineState,
   section: SectionStatus,
   recall_summary: string,
   prior_violations: readonly string[],
 ): HandlerAction {
-  const display = SECTION_DISPLAY_NAMES[section.section_type];
-  if (!state.prd_context) {
-    throw new Error(`section-generation reached without prd_context`);
-  }
-
-  const share = sectionReviewShare(state, section.section_type);
-  const prompt = buildSectionPrompt({
-    ...(share !== undefined && { review_share: share }),
-    section_type: section.section_type,
-    feature_description: state.feature_description,
-    prd_context: state.prd_context,
-    recall_summary,
-    decision_register: renderDefineDecisions(state),
-    prior_violations: [...prior_violations],
-    attempt: section.attempt,
-    // Phase 4 strategy-wiring (2026-04): pass the persisted assignment
-    // so every retry uses the SAME strategies the selector chose at the
-    // pending → retrieving transition.
-    strategy_assignment: section.strategy_assignment,
-    // Thread AP's code-graph grounding (state.codebase_grounding, possibly
-    // wrapped in a prepare_prd_input response) into the prompt so drafts
-    // reference real symbols/files/communities/processes. `undefined` when no
-    // codebase grounding exists → prompt is byte-identical to before.
-    codebase_grounding: normalizeGrounding(state.codebase_grounding),
-    // Run-level Cortex memory recall (Phase 1a, fetched once in
-    // input_analysis on feature_description), distinct from `recall_summary`
-    // above (per-section, template-driven). `undefined`/"" when Cortex
-    // returned nothing or the run predates the field → prompt is
-    // byte-identical to before.
-    global_recall_summary: state.global_recall_summary ?? undefined,
-    // git-historian investigation report (Phase 2, fetched once in
-    // input_analysis after code-graph grounding settles). `undefined`/""
-    // when no codebase, the investigation returned nothing, or the run
-    // predates the field → prompt is byte-identical to before.
-    git_history_summary: state.git_history_summary ?? undefined,
-    // The sections already passed, which this one must stay consistent with
-    // (an AC traces the FR IDs Requirements defined). None before the first
-    // pass → prompt is byte-identical to before. The section being drafted is
-    // never passed, and a passed section always holds its content
-    // (SectionStatusSchema: "populated after generation passes validation").
-    prior_sections: state.sections
-      .filter((prior) => prior.status === "passed")
-      .map(({ section_type, content }) => ({ section_type, content: content! })),
-    // A planning run drafting its Define again after a refused review: the
-    // text the review refused, its findings with the operator's answers, and
-    // the claims of this section the review accepted, which the draft keeps
-    // as they are (validate-and-advance.ts checks it). Undefined for any
-    // other draft → prompt is byte-identical to before.
-    revision: draftRevision(state, section),
-  });
-
-  return {
-    kind: "spawn_subagents",
-    purpose: "draft",
-    batch_id: correlationFor(GENERATE_PREFIX, section.section_type),
-    invocations: [
-      {
-        invocation_id: correlationFor(GENERATE_PREFIX, section.section_type),
-        subagent_type: "zetetic-team-subagents:engineer",
-        description: `Draft section: ${display}${revisionLabel(state)}`,
-        prompt: prompt + renderPlanClarification(state) + policyDraft(state.planning_request?.policy_skills) +
-          groundingDraft(state.planning_request?.define_grounding_v1),
-        isolation: "none",
-      },
-    ],
-  };
+  return sectionDraft(state, section, { recall_summary, prior_violations, review_share: sectionShare(state, section.section_type) });
 }
 
 /**
@@ -264,43 +158,25 @@ function advanceToJira(init: PipelineState) {
 }
 
 /**
- * Select a strategy assignment for the section based on its claim signal.
- *
- * source: Phase 4 strategy-wiring (2026-04).
- */
-function chooseStrategyForSection(
-  state: PipelineState,
-  section_type: SectionType,
-): StrategyAssignment {
-  const display = SECTION_DISPLAY_NAMES[section_type];
-  return selectStrategy({
-    claim: `${display}: ${state.feature_description}`,
-    context: section_type,
-    hasCodebase: state.codebase_indexed,
-  });
-}
-
-/**
  * pending → retrieving: kick off the Cortex recall for the active section.
  *
  * Strategy assignment is materialized here (once per section) so retries
  * downstream reuse the SAME assignment.
  */
-/** Why a section of a run whose request, answers and policy fill the review's invocation is not drafted. */
-export const NO_REVIEW_SHARE = "review_share: the request, its answers, its policy and the sections drafted so far fill the " +
-  MODEL_ACTION_MAX_CHARS + " characters of the independent review's invocation, so the next section does not fit in it; shorten the request";
+/** Why a section is not drafted when what a model action holds beside the PRD fills it (section-share.ts). */
+export const NO_REVIEW_SHARE = "review_share: the request, its answers, its policy, the observations of the code and the sections drafted so far fill the " +
+  MODEL_ACTION_MAX_CHARS + " characters of a model action that reads the PRD, so the next section does not fit in it; shorten the request";
 
 function startRetrieving(init: PipelineState, active: SectionStatus) {
   // A section with no share of the review cannot pass: the run stops before its draft is paid for.
-  const share = sectionReviewShare(init, active.section_type);
+  const share = sectionShare(init, active.section_type);
   if (share !== undefined && share <= 0) {
     return {
       state: appendError({ ...init, current_step: "complete" as const }, NO_REVIEW_SHARE, "structural"),
       action: { kind: "failed" as const, reason: NO_REVIEW_SHARE, step: "section_generation" as const },
     };
   }
-  const assignment =
-    active.strategy_assignment ?? chooseStrategyForSection(init, active.section_type);
+  const assignment = sectionStrategy(init, active);
   const next = {
     ...active,
     status: "retrieving" as const,

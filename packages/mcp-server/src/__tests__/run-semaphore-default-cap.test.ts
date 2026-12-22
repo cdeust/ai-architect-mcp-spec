@@ -7,27 +7,17 @@
  * removed before the import and restored afterwards.
  */
 import { afterAll, beforeAll, expect, it } from "vitest";
+import { capturePipelineTools, type CapturedTool } from "./captured-tools.js";
 
 const DEFAULT_CAP = 8;
 
-type ToolHandler = (args: Record<string, unknown>) => Promise<{
-  content: Array<{ type: string; text: string }>;
-  isError?: boolean;
-}>;
-
-const handlers = new Map<string, ToolHandler>();
+let tools: Map<string, CapturedTool>;
 let savedCap: string | undefined;
 
 beforeAll(async () => {
   savedCap = process.env.PRD_MAX_CONCURRENT_RUNS;
   delete process.env.PRD_MAX_CONCURRENT_RUNS;
-  const { registerPipelineTools } = await import("../pipeline-tools.js");
-  const server = {
-    tool(name: string, ...rest: unknown[]) {
-      handlers.set(name, rest[rest.length - 1] as ToolHandler);
-    },
-  };
-  registerPipelineTools(server as unknown as Parameters<typeof registerPipelineTools>[0]);
+  tools = await capturePipelineTools();
 });
 
 afterAll(() => {
@@ -36,7 +26,7 @@ afterAll(() => {
 });
 
 it("accepts eight runs in flight with no variable set, then refuses the ninth", async () => {
-  const start = handlers.get("start_pipeline")!;
+  const start = tools.get("start_pipeline")!.handler;
   for (let i = 0; i < DEFAULT_CAP; i += 1) {
     const res = await start({ feature_description: `feature ${i}`, skip_preflight: true });
     expect(res.isError).toBeFalsy();

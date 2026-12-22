@@ -1,19 +1,19 @@
 import { policyInstructions, policyProof } from "./policy-skills.js";
 import { groundingInstructions } from "./impact-evidence.js";
 import { createHash } from "node:crypto";
-import { agentSubagentType, type SectionType } from "@prd-gen/core";
+import { agentSubagentType } from "@prd-gen/core";
 import { promptData } from "@prd-gen/meta-prompting";
 import { isNormativeDefineQuote } from "@prd-gen/validation";
 import { documentSections, prdSections } from "./section-plan.js";
 import {
-  clipChars, ERROR_MESSAGE_CHARS, fitsModelAction, fitsModelReplyText, MODEL_ACTION_MAX_CHARS,
+  clipChars, ERROR_MESSAGE_CHARS, fitsModelReplyText, largestActionChars, MODEL_ACTION_MAX_CHARS,
 } from "./types/state/bounded-io.js";
 import {
-  MAX_AXIS_CITATIONS, MAX_SCOPE_REVIEW_ATTEMPTS, SEMANTIC_REVIEW_RETRIES, SemanticReplyRefusalSchema, SemanticReviewAxisNameSchema,
+  MAX_AXIS_CITATIONS, MAX_SCOPE_REVIEW_ATTEMPTS, REVIEW_REPLY_RETRIES, SemanticReplyRefusalSchema, SemanticReviewAxisNameSchema,
   SemanticReviewReplySchema,
 } from "./types/state/verification-plan.js";
 import { matchesPlanModel, sharesSession, type PlanModel, type PlanReceipt } from "./types/plan-review.js";
-import { boundReply, latestReceipt, observedReceipts, undigestedReceipt } from "./plan-routing.js";
+import { boundReply, latestReceipt, observedReceipts, routeBatch, undigestedReceipt } from "./plan-routing.js";
 import { SECTION_GENERATE_INV_PREFIX } from "./handlers/protocol-ids.js";
 import { pairsOf, scopeFindings, type AxisName, type ReviewCitation, type ScopeFinding } from "./scope-review-findings.js";
 
@@ -108,59 +108,6 @@ function reviewPrompt(state: PipelineState, serialized: string): string {
 }
 
 /**
- * The characters a section's text adds to the scope review's action. The
- * prompt embeds the evidence as prompt data (snapshot, promptData), and the
- * action is measured as JSON again (fitsModelAction): a character counts as
- * it is escaped twice, so a line break counts 3, a double quote or a
- * backslash 4, and a "<" 7. Escaping is per character, so the count of a
- * document is the sum of the counts of its sections.
- */
-export function reviewChars(text: string): number {
-  return JSON.stringify(promptData(text)).length - JSON.stringify(promptData("")).length;
-}
-
-/**
- * What the scope review's action (MODEL_ACTION_MAX_CHARS) leaves for the
- * `planned` sections it reads, in reviewChars: the action is measured with each
- * section one character long ("x", one review character), so each source's
- * JSON wrapper is counted once, and those characters are given back. A
- * standard PRD of eleven sections drafted with no bound exceeded the action
- * once every paid step was done (architect-os rehearsal of 2026-12-18, run
- * run_mxsas2x9_3116kp, #485).
- */
-function sectionsReviewRoom(state: PipelineState, planned: number): number {
-  const placeholder = { ...state, sections: state.sections.map((section) => ({ ...section, status: "passed" as const, content: "x" })) };
-  return MODEL_ACTION_MAX_CHARS - (JSON.stringify(reviewPrompt(placeholder, snapshot(placeholder).serialized)).length - planned);
-}
-
-/**
- * The share of the review's action the draft of `section` may take, in
- * reviewChars: the room (sectionsReviewRoom) less what the sections planned
- * before it take, less an even share of the room for each section planned
- * after it. A section may so take what the sections before it left, never
- * the even share of a section after it. Undefined for a run whose scope
- * review is not requested, or for a section the run does not plan.
- *
- * postcondition: when the sections are drafted in plan order and each
- *                takes at most its share, the PRD fits the review's action:
- *                after section i, the sections take at most the room less
- *                the even shares of the n - i - 1 sections after it, so at
- *                most the room after the last.
- */
-export function sectionReviewShare(state: PipelineState, section: SectionType): number | undefined {
-  if (!state.semantic_review_requested) return undefined;
-  const planned = prdSections(state.sections);
-  const index = planned.findIndex(({ section_type }) => section_type === section);
-  if (index < 0) return undefined;
-  const room = sectionsReviewRoom(state, planned.length);
-  // A room below zero reserves nothing for the sections after: no share is then above zero.
-  const even = Math.floor(Math.max(room, 0) / planned.length);
-  const before = planned.slice(0, index)
-    .reduce((taken, { status, content }) => taken + (status === "passed" && content ? reviewChars(content) : 0), 0);
-  return room - before - (planned.length - index - 1) * even;
-}
-
-/**
  * The invocation id of attempt `attempt` (0, the first) of the review of
  * `digest`. The first keeps the id it had before retries existed; every
  * other attempt, a retry or a later ask of the same digest, has its own,
@@ -194,6 +141,22 @@ function semanticAction(
       effort: budget.judge_effort,
     }],
   };
+}
+
+/**
+ * The characters of the scope review's action, as a run sends it to its host:
+ * on its route in a planning run, and under the longest id an attempt may
+ * take, so that a document which fits is not refused on a later attempt.
+ */
+function reviewActionChars(state: PipelineState, digest: string, prompt: string): number {
+  const action = semanticAction(state, digest, prompt, MAX_SCOPE_REVIEW_ATTEMPTS - 1);
+  return largestActionChars(state.planning_request ? routeBatch(action, state.planning_request) : action);
+}
+
+/** reviewActionChars of the document `state` holds (section-share.ts). */
+export function scopeReviewChars(state: PipelineState): number {
+  const { digest, serialized } = snapshot(state);
+  return reviewActionChars(state, digest, reviewPrompt(state, serialized));
 }
 
 type ReviewSource = ReturnType<typeof reviewSources>[number];
@@ -344,7 +307,7 @@ const attemptRecord = (digest: string, attempt: number) => ({ digest, ...(attemp
  * reply, under the id it was asked with: step() adds the reply's receipt to
  * the ledger before this reads it, so the id cannot be derived from the
  * ledger again. A refused reply is asked again, under the next unused id,
- * SEMANTIC_REVIEW_RETRIES times; then the refusal is final. A record that
+ * REVIEW_REPLY_RETRIES times; then the refusal is final. A record that
  * settles its digest is never asked again; any other is, once (firstAttempt).
  */
 export function reviewSemanticCoverage(state: PipelineState, result: ActionResult | undefined,
@@ -358,9 +321,10 @@ export function reviewSemanticCoverage(state: PipelineState, result: ActionResul
   // A pending ask holds neither axes nor a refusal: it never settles.
   if (record && settles(record)) return { state };
   // A single oversized invocation cannot be paged without losing the evidence for an omission. Each section is
-  // drafted within its share of this bound (sectionReviewShare), so a refusal here means a state built another way.
+  // drafted within its share of this bound (section-share.ts), so a refusal here means a state built another way.
+  // One already asked is not measured again: its reply is read.
   const prompt = reviewPrompt(state, current.serialized);
-  if (!fitsModelAction(JSON.stringify(prompt))) return { state: withRecord(state, { digest, refusal: "prompt_too_large" }) };
+  if (record?.pending === undefined && reviewActionChars(state, digest, prompt) > MODEL_ACTION_MAX_CHARS) return { state: withRecord(state, { digest, refusal: "prompt_too_large" }) };
 
   let asking = state;
   let ask: Ask;
@@ -377,7 +341,7 @@ export function reviewSemanticCoverage(state: PipelineState, result: ActionResul
   const judged = judgeReview(state, result, receipts, action.batch_id, current.sources);
   const answered = attemptRecord(digest, ask.attempt);
   if ("axes" in judged) return { state: withRecord(state, { ...answered, axes: judged.axes }) };
-  const retry = ask.retries < SEMANTIC_REVIEW_RETRIES ? unusedAttempt(state, digest, ask.attempt + 1) : undefined;
+  const retry = ask.retries < REVIEW_REPLY_RETRIES ? unusedAttempt(state, digest, ask.attempt + 1) : undefined;
   if (retry !== undefined) {
     const retrying = withRecord(state, { digest, attempt: retry, pending: ask.retries + 1, reply_refusal: judged.refused });
     return { state: retrying, action: semanticAction(state, digest, prompt, retry) };

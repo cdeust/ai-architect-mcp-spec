@@ -243,7 +243,7 @@ describe("a scope creep pair that cites an accepted requirement", () => {
     expect(revisionSectionViolations(revising, section, draft).filter(v => v.includes("must stay verbatim"))).toEqual([]);
     const other = round.frozen.find(({ section: type }) => type === "requirements")!.span;
     expect(revisionSectionViolations(revising, section, draft.replace(other, "")))
-      .toContain(`[define_revision] accepted text must stay verbatim: ${other}`);
+      .toContain('[define_revision] these items of "frozen" must stay verbatim: 1');
   });
 });
 

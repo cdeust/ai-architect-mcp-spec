@@ -9,10 +9,11 @@
  * Strategy: the production registerPipelineTools, with getEvidenceRepo()
  * replaced by a repository whose recordQualityScore throws; a canned run is
  * played through the captured start_pipeline / submit_action_result handlers
- * (the capturing server of run-semaphore.test.ts).
+ * (captured-tools.ts).
  */
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { makeCannedDispatcher, type NextAction } from "@prd-gen/orchestration";
+import { capturePipelineTools, type CapturedTool } from "./captured-tools.js";
 
 const refused: Array<{ prdId: string; auditFlagsRaised: number | null }> = [];
 
@@ -28,27 +29,15 @@ vi.mock("../evidence-db-path.js", async (importOriginal) => ({
   }),
 }));
 
-type ToolHandler = (args: Record<string, unknown>) => Promise<{
-  content: Array<{ type: string; text: string }>;
-  isError?: boolean;
-}>;
-
 interface Envelope {
   readonly run_id: string;
   readonly action: { readonly kind: string };
 }
 
-let handlers: Map<string, ToolHandler>;
+let tools: Map<string, CapturedTool>;
 
 beforeAll(async () => {
-  const { registerPipelineTools } = await import("../pipeline-tools.js");
-  handlers = new Map();
-  const server = {
-    tool(name: string, ...rest: unknown[]) {
-      handlers.set(name, rest[rest.length - 1] as ToolHandler);
-    },
-  };
-  registerPipelineTools(server as unknown as Parameters<typeof registerPipelineTools>[0]);
+  tools = await capturePipelineTools();
 });
 
 afterEach(() => {
@@ -56,7 +45,7 @@ afterEach(() => {
 });
 
 async function envelopeOf(tool: string, args: Record<string, unknown>): Promise<Envelope> {
-  const response = await handlers.get(tool)!(args);
+  const response = await tools.get(tool)!.handler(args);
   expect(response.isError, response.content[0]!.text).toBeFalsy();
   return JSON.parse(response.content[0]!.text) as Envelope;
 }

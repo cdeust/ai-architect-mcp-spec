@@ -24,8 +24,8 @@ import { defineRefusalReasons, projectVerifiedDefine, withPassedDefine } from ".
 import { specVerificationQuestion, presentSpecAction } from "../architect-os-boundary.js";
 import { answerOptionQuestion } from "./match-offered-option.js";
 import {
-  FINDING_OPTIONS, HOSTED_REVISIONS, STOP_REVISION, findingQuestion, openFinding, operatorWords, repairFromReview, settleFinding,
-  stopRevision, withReviewRound,
+  FINDING_OPTIONS, STOP_REVISION, findingQuestion, mayRevise, openFinding, operatorWords, repairFromReview, revisionRefusal,
+  settleFinding, stopRevision, withReviewRound,
 } from "./define-findings.js";
 import { revisionFileName, revisionNumber } from "../define-revision.js";
 import type { StepHandler } from "../runner.js";
@@ -100,18 +100,24 @@ function finishAnswer(state: PipelineState, postSpecs: PostSpecsState, policyVer
   return finish(state, decided);
 }
 
-/** After a finding is settled: the next one is asked, or, the revision now open, the sections are drafted again. */
-function revise(state: PipelineState): ReturnType<StepHandler> {
-  const next = openFinding(state);
-  return next
-    ? { state, action: findingQuestion(state, next) }
-    : {
-        state,
-        action: {
-          kind: "emit_message",
-          message: `Revision ${revisionNumber(state)} of the Define: every section is drafted again from the review's findings.`,
-        },
-      };
+/**
+ * After a finding is settled: the next one is asked, or, the revision now
+ * open, the sections are drafted again. The operator's answers are in every
+ * draft of it: when they make it too large, the run ends refused, by name,
+ * before any is paid for.
+ */
+function revise(refused: PipelineState, settled: PipelineState, postSpecs: PostSpecsState): ReturnType<StepHandler> {
+  const next = openFinding(settled);
+  if (next) return { state: settled, action: findingQuestion(settled, next) };
+  const refusal = revisionRefusal(settled);
+  if (refusal !== undefined) return finish(refreshDefineOutcome(stopRevision(refused), [{ message: refusal }]), postSpecs);
+  return {
+    state: settled,
+    action: {
+      kind: "emit_message",
+      message: `Revision ${revisionNumber(settled)} of the Define: every section is drafted again from the review's findings.`,
+    },
+  };
 }
 
 /**
@@ -129,15 +135,15 @@ function reviseOrFinish(state: PipelineState, postSpecs: PostSpecsState, result:
   const open = openFinding(state);
   if (!open) return finish(state, postSpecs);
   if (state.planning_request?.planning_stage) {
-    return revisionNumber(state) < HOSTED_REVISIONS ? revise(repairFromReview(state)) : finish(state, postSpecs);
+    return mayRevise(state) ? revise(state, repairFromReview(state), postSpecs) : finish(state, postSpecs);
   }
   const question = findingQuestion(state, open);
   if (result?.kind !== "user_answer" || result.question_id !== question.question_id) return { state, action: question };
   const words = operatorWords(result);
-  if (words !== undefined && "text" in words) return revise(settleFinding(state, open, words.text));
+  if (words !== undefined && "text" in words) return revise(state, settleFinding(state, open, words.text), postSpecs);
   const asked = words === undefined ? question : { ...question, description: `${question.description}\n\n${words.refused}` };
   return answerOptionQuestion(state, asked, FINDING_OPTIONS, result, (answered, label) =>
-    label === STOP_REVISION ? finish(stopRevision(answered), postSpecs) : revise(settleFinding(answered, open)),
+    label === STOP_REVISION ? finish(stopRevision(answered), postSpecs) : revise(answered, settleFinding(answered, open), postSpecs),
     STOP_REVISION);
 }
 

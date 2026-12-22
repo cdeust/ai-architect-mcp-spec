@@ -22,6 +22,7 @@ import {
 import { boundFullStateResponse } from "../bound-full-state.js";
 import { pagePlanReview, type PlanReviewEntry, type PlanReviewPage } from "../plan-review-page.js";
 import { RUNS_DIR, RunFiles } from "../run-files.js";
+import { capturePipelineTools, type CapturedTool } from "./captured-tools.js";
 
 const digest = "b".repeat(64);
 /** The longest diagnosis a refused revision keeps. */
@@ -255,12 +256,9 @@ it("serves one empty page for a run with no Plan review, and refuses an offset o
 });
 
 describe("get_pipeline_state format:'plan_review'", () => {
-  type Handler = (args: Record<string, unknown>) => Promise<{ content: Array<{ text: string }>; isError?: boolean }>;
-  let handler: Handler;
+  let handler: CapturedTool["handler"];
   beforeAll(async () => {
-    const { registerPipelineTools } = await import("../pipeline-tools.js");
-    const server = { tool(name: string, ...rest: unknown[]) { if (name === "get_pipeline_state") handler = rest.at(-1) as Handler; } };
-    registerPipelineTools(server as unknown as Parameters<typeof registerPipelineTools>[0]);
+    handler = (await capturePipelineTools()).get("get_pipeline_state")!.handler;
   });
 
   it("serves the saved run's replies from entry_offset, compact, and refuses an offset out of range", async () => {

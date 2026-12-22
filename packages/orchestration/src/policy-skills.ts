@@ -7,7 +7,7 @@
 import { promptData } from "@prd-gen/meta-prompting";
 import { z } from "zod";
 import { contentSha256 } from "./write-integrity.js";
-import { fitsModelAction } from "./types/state/bounded-io.js";
+import { fitsModelAction, largestActionChars, MODEL_ACTION_MAX_CHARS } from "./types/state/bounded-io.js";
 
 // Source: architect-os §222, target-skills.ts, review-policy.ts and launcher-delivery-target.ts.
 const name = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
@@ -42,9 +42,8 @@ export function policyFits(policy: PolicySkills): boolean {
   return fitsModelAction(JSON.stringify({ prompt: policyDraft(policy) }));
 }
 
-// The host can page a panel, but not a single invocation. Include the batch's metadata on every page.
 export function policyBatchFits(batch: { invocations: readonly { prompt: string }[] }): boolean {
-  return batch.invocations.every(invocation => fitsModelAction(JSON.stringify({ ...batch, invocations: [invocation] })));
+  return largestActionChars(batch) <= MODEL_ACTION_MAX_CHARS;
 }
 
 /** Mechanical attribution, not semantic proof. The independent reviewers judge the actual behavior. */

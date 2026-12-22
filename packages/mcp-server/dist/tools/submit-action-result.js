@@ -5,6 +5,7 @@ import { isLegacyExecutionCheckpoint, isRetiredImplementationAnswer, judgeFileWr
 // the shape and a separate type import would be a second source of truth.
  } from "@prd-gen/orchestration";
 import { drainEvidenceQueues } from "../evidence-drain.js";
+import { BOUNDED_RESULT } from "../bounded-result.js";
 import { boundEnvelopeResponse } from "../bound-envelope-action.js";
 import { inFlight, runs, runNotFound, architectOsRequired, envelope } from "../pipeline-runs.js";
 const submitActionResultInput = () => ({
@@ -85,6 +86,11 @@ const handleSubmitActionResult = async ({ run_id, result }) => {
     }
 };
 export function registerSubmitActionResult(server) {
-    return server.tool("submit_action_result", "Feed an ActionResult to the pipeline runner; receive the next NextAction.", submitActionResultInput(), { destructiveHint: true }, handleSubmitActionResult);
+    return server.registerTool("submit_action_result", {
+        description: "Feed an ActionResult to the pipeline runner; receive the next NextAction.",
+        inputSchema: submitActionResultInput(),
+        annotations: { destructiveHint: true },
+        _meta: BOUNDED_RESULT,
+    }, handleSubmitActionResult);
 }
 //# sourceMappingURL=submit-action-result.js.map

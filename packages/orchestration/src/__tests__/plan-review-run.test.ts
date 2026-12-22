@@ -18,6 +18,7 @@
 import { agentDispatch } from "@prd-gen/core";
 import { DRAFT_INSTRUCTION } from "../plan-instructions.js";
 import { policyInstructions, policyProof, policyFits } from "../policy-skills.js";
+import { MODEL_ACTION_MAX_CHARS } from "../types/state/bounded-io.js";
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import {
@@ -26,6 +27,7 @@ import {
   type ActionResult, type NextAction, type PipelineState,
 } from "../index.js";
 import { judgeReply, latestReceipt, observedReceipts, replyDigest, soleReceipt, routePlanAction, routeRefusedReason, withReceipts, type RouteRefusal } from "../plan-routing.js";
+import { NO_REVIEW_SHARE } from "../handlers/section-generation.js";
 import { PLANNING_CODEBASE_REFUSED, PLANNING_TOOL_REFUSED } from "../runner.js";
 import { DEFINE_FINDING_PREFIX } from "../handlers/define-findings.js";
 import { clearScopeReview, semanticReviewDigest, semanticReviewFindings } from "../semantic-review.js";
@@ -659,18 +661,27 @@ describe("a whole planning run", () => {
     expect(state.planning).toBeUndefined();
   });
 
-  it("refuses an actual routed action that cannot carry its policy whole", () => {
-    // Small enough to leave each section a share of the scope review (sectionReviewShare stops a run whose policy fills
-    // the review before any draft), too large for a routed action that carries it beside a prompt: a draft with the
-    // sections before it, or the judges' batch. Which one comes first depends on the length of the prompts, not on
-    // the runner's rule, so the step is not pinned.
-    const full = { ...policy_skills, skills: ["a", "b", "c"].map(name => ({ name, text: "x".repeat(15000) })) };
+  // Accepted at the start (policyFits), and too large for a draft that carries it beside its prompt.
+  const full = { ...policy_skills, skills: ["a", "b", "c", "d", "e", "f"].map(name => ({ name, text: "x".repeat(Math.floor((MODEL_ACTION_MAX_CHARS - 5_300) / 6)) })) };
+
+  it("stops before any draft when the policy leaves the PRD no room in the actions that carry both", () => {
     expect(policyFits(full)).toBe(true);
-    const request = { ...declared, policy_skills: full };
-    const { last, state } = run(request, honest);
+    const { last, state, actions } = run({ ...declared, policy_skills: full }, honest);
     expect(state.error_kinds.at(-1)).toBe("structural");
-    expect(last).toMatchObject({ kind: "failed", reason: "plan_policy_action_too_large" });
-    expect(["section_generation", "self_check"]).toContain((last as { step: string }).step);
+    expect(last).toEqual({ kind: "failed", reason: NO_REVIEW_SHARE, step: "section_generation" });
+    expect(actions.filter((action) => action.kind === "spawn_subagents" && action.batch_id.startsWith("section_generate_"))).toEqual([]);
+  });
+
+  it("refuses an actual routed action that cannot carry its policy whole", () => {
+    // A run saved while it drafted a section under this policy: the draft it is asked again for does not fit.
+    const drafting: PipelineState[] = [];
+    run(declared, honest, true, undefined, {}, undefined, undefined, (state, action) => {
+      if (action.kind === "spawn_subagents" && action.batch_id === "section_generate_testing") drafting.push(state);
+    });
+    const [state] = drafting;
+    const refused = step({ state: { ...state!, planning_request: { ...state!.planning_request!, policy_skills: full } } });
+    expect(refused.state.error_kinds.at(-1)).toBe("structural");
+    expect(refused.action).toEqual({ kind: "failed", reason: "plan_policy_action_too_large", step: "section_generation" });
   });
 
   const allowed = new Set(["spawn_subagents", "ask_user", "write_file", "done", "failed"]);
