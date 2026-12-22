@@ -12,8 +12,9 @@ export const STRUCTURE_PATH = "docs/diagrams/spec-structure.json";
 
 // The geometry of these two views, in SVG units. source: provisional layout. The
 // width (1600), the margin, the content width (1464) and the line of the lead
-// (184) are those of architect-os's overview. The column of words and the lanes were placed by eye and checked on a
-// Chrome rendering; any text that no longer fits is refused by fit() and wrap().
+// (184) are those of architect-os's overview. The column of words and the lanes
+// were placed by eye and checked on a Chrome rendering; any text that no longer
+// fits is refused by fit() and wrap().
 const WIDTH = 1600;
 const LEFT = 64;
 const INNER = 1464;
