@@ -93,6 +93,16 @@ describe("a hosted Define whose judge reply cannot be read", () => {
     expect(state.sections.map(({ content }) => content)).toEqual(Object.values(DOCUMENT));
   });
 
+  it("stops an interactive run too, without asking its operator about the text", () => {
+    const interactive = hostedState({ planning_stage: undefined, accepted_intent_v1: undefined });
+    const { state, action, actions } = drive(interactive, { judge: criteria("Not a verdict.", "Still not one.") });
+    expect(action).toMatchObject({ kind: "failed", step: "self_check", reason: expect.stringMatching(/^judge_reply_unreadable: genius:borges /) });
+    expect(batches(actions, JUDGES)).toHaveLength(2);
+    const asked = actions.slice(actions.findIndex(isBatch(JUDGES))).filter(({ kind }) => kind === "ask_user");
+    expect(asked).toEqual([]);
+    expect(state.define_revision).toBeUndefined();
+  });
+
   it("names each judge that stayed unread and why, and no claim that was read", () => {
     const { action } = drive(hostedState(), {
       judge: (invocation, round) => asksAbout(invocation, "FR-002") ? (round === 0 ? "?" : undefined)

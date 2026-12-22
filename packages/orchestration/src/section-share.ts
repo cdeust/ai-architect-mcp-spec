@@ -59,18 +59,22 @@ export function reviewChars(text: string): number {
  * For each kind of claim, the shortest section that yields it: read by the
  * real extractor and prompted by the real builder, they measure the words
  * around a claim (its identifiers, its type, its section, its label) at their
- * longest. Where a kind has several labels, names or sections, the longest is
- * taken.
+ * longest. Where a kind has several labels or sections, the longest is taken;
+ * where the text names the claim, a name as long as its identifier keeps
+ * (testClaimId, 32 characters) or as PostgreSQL does (63 bytes,
+ * source: https://www.postgresql.org/docs/current/limits.html, "identifier
+ * length"). They only set the share a drafter is told: its draft is held to
+ * what its own claims measure (sectionOverrun).
  */
 export const CLAIM_PROBES: readonly JudgedSection[] = [
   { type: "api_specification", content: "- FR-001: x" },
   { type: "user_stories", content: "total: 1" },
   { type: "technical_specification", content: "ports and adapters" },
   { type: "acceptance_criteria", content: "- AC-001: x" },
-  { type: "data_model", content: `CREATE TABLE ${"x".repeat(32)} (id int);` },
+  { type: "data_model", content: `CREATE TABLE ${"x".repeat(63)} (id int);` },
   { type: "security_considerations", content: "authentication" },
   { type: "performance_requirements", content: "1 rps" },
-  { type: "testing", content: `def test_${"x".repeat(27)}(` },
+  { type: "testing", content: `def ${"test_".padEnd(32, "x")}(` },
   { type: "risks", content: "- a risk x" },
 ];
 

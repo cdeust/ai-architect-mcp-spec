@@ -156,6 +156,8 @@ A run started with `plan_step` needs three settings in the server's environment:
 
 When the review judges every claim and refuses some, or when its scope review finds a condition the Define declares and leaves undefined (`missing_edge_case`) or an exclusion that conflicts with a requirement (`scope_creep`), the run does not end there. After the verification report it returns one `ask_user` per finding, under the id `define_finding_<sha256>`. The question holds the refused claim, each verdict with its judge and model, and the reviewer's reason; for a finding of the scope review, the axis, the review's message with its citations, and the reviewing model. A requirement or criterion that a scope finding cites may change in the revision; every other claim the judges accepted is kept. The id is a digest of the run, of what the review read and of the finding. Only an answer under the id of the open question is read: an answer kept from another run, from an earlier document of the run or from another finding changes nothing.
 
+A reply that gives no readable verdict on a claim refuses nothing: that judge is asked once more for the claim, and if its second reply cannot be read either the run ends `failed` with `judge_reply_unreadable`, without a question to the operator.
+
 The operator answers each finding in one of three ways:
 
 - **Their own words** (`freeform`, at most 1,000 characters, nothing selected): a decision, or a fact the draft cannot see. The answer is recorded as a clarification of the run, so every later draft and the scope review read it as an operator source.

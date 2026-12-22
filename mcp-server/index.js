@@ -60618,10 +60618,10 @@ var CLAIM_PROBES = [
   { type: "user_stories", content: "total: 1" },
   { type: "technical_specification", content: "ports and adapters" },
   { type: "acceptance_criteria", content: "- AC-001: x" },
-  { type: "data_model", content: `CREATE TABLE ${"x".repeat(32)} (id int);` },
+  { type: "data_model", content: `CREATE TABLE ${"x".repeat(63)} (id int);` },
   { type: "security_considerations", content: "authentication" },
   { type: "performance_requirements", content: "1 rps" },
-  { type: "testing", content: `def test_${"x".repeat(27)}(` },
+  { type: "testing", content: `def ${"test_".padEnd(32, "x")}(` },
   { type: "risks", content: "- a risk x" }
 ];
 function roomBesideClaims(state, planned, sections) {

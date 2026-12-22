@@ -235,8 +235,8 @@ describe("the room of the judges of a planning run", () => {
     const line = (size: number) => "- AC-001: " + "a".repeat(size - 10);
     expect(sectionOverrun(state, "acceptance_criteria", line(share))).toBe(0);
     // The bound is close: past it by the words the probes measure at their longest, the claim no longer fits.
-    expect(sectionOverrun(state, "acceptance_criteria", line(share + 100))).toBeGreaterThan(0);
-    expect(reviewed(state, line(share), "AC-001")).toBeGreaterThan(MODEL_ACTION_MAX_CHARS - 300);
+    expect(sectionOverrun(state, "acceptance_criteria", line(share + 200))).toBeGreaterThan(0);
+    expect(reviewed(state, line(share), "AC-001")).toBeGreaterThan(MODEL_ACTION_MAX_CHARS - 400);
   });
 
   it("keeps for each section after it an even share and the claims it may hold", () => {
