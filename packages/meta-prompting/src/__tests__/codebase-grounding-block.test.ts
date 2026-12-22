@@ -21,7 +21,7 @@ describe("renderGroundingBlock", () => {
     ["the other three counts", { graph_stats: { nodes: 4, edges: 3, communities: 2 } }, ["Graph: 4 nodes, 3 edges, 2 communities, ? processes."]],
     ["a symbol by its name, its file and its community", {
       matched_symbols: [
-        { name: "login", qualified_name: "auth.ts::login", file_path: "auth.ts", community_id: 0 }, { qualified_name: "auth.ts::Session" }, { file_path: "x.ts" },
+        { name: "login", qualified_name: "auth.ts::login", file_path: "auth.ts", community_id: 0 }, { qualified_name: "auth.ts::Session", file_path: "" }, { file_path: "x.ts" },
       ],
     }, ["Matched symbols (showing 3 of 3):", "  - login — auth.ts (community 0)", "  - auth.ts::Session", "  - (unnamed) — x.ts"]],
     ["fifteen symbols at most", { matched_symbols: names("s", 16).map((name) => ({ name })) },

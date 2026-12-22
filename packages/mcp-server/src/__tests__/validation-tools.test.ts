@@ -48,7 +48,8 @@ const unchecked = <T extends object>({ checkedAt: _checkedAt, __page: _page, sym
 describe("the validation tools, over MCP", () => {
   it("are registered under their names, read-only, with the size of their longest result", async () => {
     const { tools } = await client.listTools();
-    expect(Object.keys(handles)).toEqual(["validate_prd_section", "validate_prd_document"]);
+    // Each handle is the tool of its name: the prompts read its description there.
+    expect(Object.entries(handles).map(([name, { description }]) => [name, description])).toEqual(tools.map(({ name, description }) => [name, description]));
     const paging = {
       known_symbols: expect.objectContaining({ type: "array", description: KnownSymbolsSchema.description }),
       item_offset: expect.objectContaining({
