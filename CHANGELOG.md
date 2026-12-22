@@ -8,7 +8,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ### A proved decision for the status of a run
 
-- **The status of the verification policy comes from a decision table that a program proved with [Rattle](https://github.com/anthropics/rattle) prints.** `rattle/policy_status` proves that a finding of the Define or a blocked claim always blocks, that one more demand never makes the status milder, and that a pass means no demand at all. `evaluatePolicy` establishes the facts and looks the status up in 64 rows; it holds no rule of its own. Statuses and reasons do not change. `regression` proves the program again, compares its output with the table byte for byte and requires Rattle to refuse a weakened program. [The decision and its limits](docs/design/proved-policy-status.md).
+- **The status of the verification policy comes from a decision table that a program proved with [Rattle](https://github.com/anthropics/rattle) prints.** `rattle/policy_status` proves that a finding of the Define, a blocked claim or a check the policy blocks on always blocks and that nothing else does, that one more demand never makes the status milder, and that the status is a pass exactly when nothing is demanded. `evaluatePolicy` establishes the facts and looks the status up in 64 rows; it holds no rule of its own. Statuses and reasons do not change. `regression` proves the program again, compares its output with the table byte for byte and requires Rattle to refuse a weakened program. [The decision and its limits](docs/design/proved-policy-status.md).
 
 ### Views read on a phone
 

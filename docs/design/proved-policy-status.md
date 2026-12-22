@@ -21,9 +21,10 @@ it cannot prove this TypeScript.
 ## Decision
 
 1. **The rule is a proved program, `rattle/policy_status`.** It decides the most severe
-   demand of the four checks. Its properties are proved too: a finding of the Define or a
-   blocked claim always blocks, one more demand never makes the status milder, and a pass
-   means that no check demanded anything.
+   demand of the four checks. Its properties are proved too: a finding of the Define, a
+   blocked claim or a check that the policy blocks on always blocks, and nothing else does;
+   one more demand never makes the status milder; the status is a pass exactly when no
+   check demanded anything.
 2. **The program prints its whole decision, and that output is committed**: 64 rows, in
    `packages/orchestration/src/decisions/policy-status.table.ts`.
 3. **Spec holds no second rule.** `evaluatePolicy` establishes the facts and looks the
@@ -57,6 +58,14 @@ of ai-architect-mcp-codebase, where the program was written): the theorem and th
 properties are proved, the program prints the committed table byte for byte, and Rattle
 refuses the weakened program. The script takes 12 min 44 s, which `regression` now adds
 to each pull request.
+
+The review of the same work in ai-architect-mcp-codebase then found that its properties
+held one direction only. The four of this program had the same gap: Rattle accepted a
+policy that always blocks, and one where a failed check of coverage or of agreement never
+blocks, each written in both the specification and the program. `unsampled_blocks`,
+`disagreement_blocks`, `blocks_only_on_block` and `quiet_passes` were added. Measured the
+same day in a Linux container of 4 CPUs: the whole script passes with the eight
+properties, and Rattle refuses both policies.
 
 A change of the policy now starts in `rattle/policy_status`: the specification, the
 program and its properties, then the output committed as the new table.

@@ -3,7 +3,7 @@
 from Prim.Native.Nat use ◌≤◌
 from Rattle.policy_status.specs use
     decide, demand, demand_of_fact, demand_of_signal, severity, status_of
-from Rattle.policy_status.types use Blocked, Evidence, Pass
+from Rattle.policy_status.types use Block, Blocked, Evidence, Pass
 from std.Bool use false, true
 from std.Path use ◌≡◌
 
@@ -20,6 +20,31 @@ finding_blocks seen found = grind_qf
 -- So does a claim that the policy blocks on.
 pub claim_blocks : (seen : Evidence) → seen.blocking_claim ≡ true → decide seen ≡ Blocked
 claim_blocks seen found = grind_qf
+
+-- So does a check of coverage or of agreement that the policy blocks on.
+pub unsampled_blocks : (seen : Evidence) → seen.unsampled ≡ Block → decide seen ≡ Blocked
+unsampled_blocks seen failed = grind_qf
+
+pub disagreement_blocks : (seen : Evidence) → seen.disagreement ≡ Block → decide seen ≡ Blocked
+disagreement_blocks seen failed = grind_qf
+
+-- Nothing else blocks.
+pub blocks_only_on_block : (seen : Evidence)
+    → seen.define_finding ≡ false
+    → seen.blocking_claim ≡ false
+    → demand_of_signal seen.unsampled ≤ 1
+    → demand_of_signal seen.disagreement ≤ 1
+    → severity (decide seen) ≤ 1
+blocks_only_on_block seen no_finding no_claim unsampled disagreement = grind_qf
+
+-- When no check demands anything, the status is a pass.
+pub quiet_passes : (seen : Evidence)
+    → seen.define_finding ≡ false
+    → seen.blocking_claim ≡ false
+    → demand_of_signal seen.unsampled ≡ 0
+    → demand_of_signal seen.disagreement ≡ 0
+    → decide seen ≡ Pass
+quiet_passes seen no_finding no_claim unsampled disagreement = grind_qf
 
 -- A pass means that no check demanded anything.
 pub passes_only_quiet : (seen : Evidence)
