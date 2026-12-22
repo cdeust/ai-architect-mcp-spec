@@ -24,7 +24,17 @@ function repairTargets(state: PipelineState) {
 /** Every draft receives all earlier passed sections. Keep only the checked
  * prefix before the first affected section; redraft its entire dependent
  * suffix. New decisions or incomplete footing fall back to a full redraft.
- * This never accepts the assembled revision; the ordinary review still runs. */
+ * This never accepts the assembled revision; the ordinary review still runs.
+ *
+ * This is the older rule on purpose: here a finding affects its own section
+ * and those after it, while in an ordinary revision the sections before it
+ * answer it too (draftRevision, define-revision.ts). Under that rule no
+ * prefix is ever unaffected, so this arm would redraft everything, as the arm
+ * it is measured against does. The pair exists to measure what reuse saves
+ * and which defects it lets through, cross-section ones included
+ * (docs/ROADMAP.md, issue #460).
+ * Only the benchmark sets `define_revision_experiment` (run-bench.ts); a run
+ * started by start_pipeline cannot carry it (planning-surface.test.ts). */
 export function reusableDefinePrefix(state: PipelineState) {
   const planning = state.planning_request;
   if (!planning || !state.define_revision_experiment) return [];

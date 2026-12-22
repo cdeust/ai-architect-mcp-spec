@@ -627,6 +627,14 @@ describe("a planning run driven over MCP", () => {
     expect([...legacyRun.written.keys()].some(path => path.endsWith("intent.md"))).toBe(false);
   });
 
+  it("never carries the benchmark's arm that reuses a reviewed prefix of the Define, even asked for by name", async () => {
+    const { run_id } = await drive(undefined, { ...PLANNING_START, define_revision_experiment: "reuse-reviewed-prefix-v1" });
+    const found = runs.find(run_id);
+    if (found.kind !== "found") throw new Error("The run was not kept");
+    expect(found.run.state).toMatchObject({ current_step: "complete", planning_request: { step: PLAN_STEP } });
+    expect(found.run.state).not.toHaveProperty("define_revision_experiment");
+  });
+
   it("serves the Define and no plan format while the operator's acceptance waits, then the same Define at done", async () => {
     configure({});
     const respond = makePlanningHost();
