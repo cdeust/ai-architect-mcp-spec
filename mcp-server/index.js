@@ -59917,21 +59917,21 @@ var handleBudget = ({ state }) => {
 function readIssue(issue2, projection, list2) {
   const [head, index2, field] = list2 === void 0 ? issue2.path : [list2, ...issue2.path];
   if (head !== "requirements" && head !== "acceptance")
-    return { head: "", item: "", rule: issue2.message };
-  const rule = `${typeof field === "string" ? ` ${field}` : ""}: ${issue2.message}`;
+    return { head: "", rule: issue2.message };
   const items = projection[head];
-  const item = items.find((_, position) => position === index2);
-  if (!item)
-    return { head, item: "", rule };
-  const nth = items.slice(0, index2).filter(({ id }) => id === item.id).length + 1;
-  return { head, item: ` ${item.id}${nth > 1 ? ` (definition ${nth})` : ""}`, rule };
+  const id = items.find((_, position) => position === index2)?.id;
+  return { head, ...id !== void 0 && { id }, rule: `${typeof field === "string" ? ` ${field}` : ""}: ${issue2.message}` };
 }
 function issueMessages(issues, projection, list2) {
+  const ids = [...projection.requirements, ...projection.acceptance].map(({ id }) => id);
+  const repeated = new Set(ids.filter((id, at) => ids.indexOf(id) !== at));
   const broken = /* @__PURE__ */ new Map();
-  for (const { head, item, rule } of issues.map((issue2) => readIssue(issue2, projection, list2))) {
-    broken.set(head + rule, { head, items: [...broken.get(head + rule)?.items ?? [], item], rule });
+  for (const { head, id, rule } of issues.map((issue2) => readIssue(issue2, projection, list2))) {
+    if (repeated.has(id))
+      continue;
+    broken.set(head + rule, { head, ids: [...broken.get(head + rule)?.ids ?? [], ...id === void 0 ? [] : [id]], rule });
   }
-  return [...broken.values()].map(({ head, items, rule }) => head + items.join(",") + rule);
+  return [...broken.values()].map(({ head, ids: named, rule }) => `${head}${named.length > 0 ? ` ${named.join(", ")}` : ""}${rule}`);
 }
 function draftIssues(state, section, draft) {
   if (!state.planning_request || section !== "requirements" && section !== "acceptance_criteria")
@@ -59965,6 +59965,10 @@ function defineUnseenCharacters(state, section, draft) {
     const item = head === "requirements" || head === "acceptance" ? drafted.projection[head][index2] : void 0;
     return `${issue2.message} at ${path2.map(String).join(".")}${item ? ` (${item.id})` : ""}`;
   })];
+}
+function emptiedDefinitions(section, text3) {
+  const { requirements, acceptance } = projectDefineDocument([{ type: section, content: text3 }]);
+  return [...requirements, ...acceptance].map(({ id }) => `- ${id}:`).join("\n");
 }
 
 // packages/orchestration/dist/define-revision.js
@@ -60795,7 +60799,7 @@ function worstRetry(state, section, revises) {
   return [
     ...revisionSectionViolations(state, section, carelessRevision(state.define_revision.rounds, section.section_type)),
     shareMessage(MODEL_ACTION_MAX_CHARS, MODEL_ACTION_MAX_CHARS, MODEL_ACTION_MAX_CHARS),
-    ...revises === "" ? [] : projectionViolation(state, section.section_type, revises.replace(/\(N?FR-[^)]*\)/g, ""))
+    ...revises === "" ? [] : projectionViolation(state, section.section_type, emptiedDefinitions(section.section_type, revises))
   ];
 }
 function drafterChars(state, routing, { planned, texts }, own2, revises, rounds) {
