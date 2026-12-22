@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### A proved decision for the status of a run
+
+- **The status of the verification policy comes from a decision table that a program proved with [Rattle](https://github.com/anthropics/rattle) prints.** `rattle/policy_status` proves that a finding of the Define or a blocked claim always blocks, that one more demand never makes the status milder, and that a pass means no demand at all. `evaluatePolicy` establishes the facts and looks the status up in 64 rows; it holds no rule of its own. Statuses and reasons do not change. `regression` proves the program again, compares its output with the table byte for byte and requires Rattle to refuse a weakened program. [The decision and its limits](docs/design/proved-policy-status.md).
+
 ### Views read on a phone
 
 - The four views of `pnpm diagrams` (`spec-run.svg`, `spec-architecture.svg`, `spec-delivery-flow.svg`, `spec-playbook.svg`) are portrait cards, 720 units wide with no text under 19 units, in the look of `three-repositories.svg`. At 1600 units their text fell to about 4 px on a phone. Each one answers one question: who does what in a run, which package may use which, how a request becomes a Plan, which practices Spec covers.
