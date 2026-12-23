@@ -10,7 +10,7 @@ Refused: proof_record/src/main.rt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -41,5 +41,5 @@
+@@ -44,5 +44,5 @@
          return Kind::Missing;
      }
 -    if it.completed && it.succeeded { Kind::Passed } else { Kind::NotPassed }

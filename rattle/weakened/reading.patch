@@ -6,9 +6,9 @@ proof_record: entry has the name of another section.
 Refused: merge_hold/proofs/Reading.antt
 Refused: proof_record/proofs/Reading.antt
 
---- a/merge_hold/src/main.rt
-+++ b/merge_hold/src/main.rt
-@@ -268,5 +268,5 @@
+--- a/merge_hold/src/tables.rt
++++ b/merge_hold/src/tables.rt
+@@ -66,5 +66,5 @@
      #[total]
      fn name() -> &'static str {
 -        "check\t"
