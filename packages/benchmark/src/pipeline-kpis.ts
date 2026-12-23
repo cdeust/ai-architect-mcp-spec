@@ -124,8 +124,7 @@ export interface PipelineKpis {
  * ever, and the loop ends there instead of at a number of steps.
  */
 export function movesNothing(before: StepOutput | null, after: StepOutput): boolean {
-  return before !== null && before.action.kind === after.action.kind &&
-    isDeepStrictEqual(before.action, after.action) &&
+  return before !== null && isDeepStrictEqual(before.action, after.action) &&
     isDeepStrictEqual({ ...before.state, updated_at: "" }, { ...after.state, updated_at: "" });
 }
 
