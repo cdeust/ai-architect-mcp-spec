@@ -444,9 +444,13 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   cancels the job after 15 to 31 minutes in the queue and the run is red with
   nothing wrong in the commit. That job starts again by itself, with the jobs
   that depend on it and no other, on `main` and on the head of an open pull
-  request; do not push for it. A job that failed on its machine stays failed:
-  several jobs without a machine start together when nothing else is wrong
-  with the run, and one at a time beside another failure. It is known by what GitHub writes: cancelled,
+  request; do not push for it. A job that failed on its machine is not
+  started again, unless it depends on one that is: several jobs without a
+  machine start together when nothing else is wrong with the run, and one at
+  a time beside another failure. A job that needs others and runs whatever
+  became of them (`always()`) asks for them in its first step, named
+  `Require …`: that failure is theirs, and keeps none of them apart. A job
+  without a machine is known by what GitHub writes: cancelled,
   no machine, no step, and the annotation "The job was not acquired by
   Runner". A run that a person or a newer commit cancelled stays as it is.
   The end of each run that asks for macOS wakes it, and an hourly schedule

@@ -43,11 +43,18 @@ def at(**ago):
 
 def job(identity, name="gate-macos", conclusion="cancelled", runner=0, steps=0, note=LOST, ended=6):
     return {"id": identity, "name": name, "conclusion": conclusion, "runner_id": runner,
-            "completed_at": at(minutes=ended), "steps": [{"name": "Checkout"}] * steps, "note": note}
+            "completed_at": at(minutes=ended), "note": note,
+            "steps": [{"name": "Checkout", "conclusion": "success"}] * steps}
 
 
-def ran(identity, name="gate-linux", conclusion="success", note=None):
-    return job(identity, name, conclusion, runner=7, steps=3, note=note)
+def ran(identity, name="gate-linux", conclusion="success", note=None, failed=None):
+    """A job a machine ran, which failed at the steps of `failed`."""
+    one = job(identity, name, conclusion, runner=7, steps=3, note=note)
+    return {**one, "steps": one["steps"] + [{"name": step, "conclusion": "failure"} for step in failed or ()]}
+
+
+def judge(identity, name="gate-linux", failed=("Require all producers",)):
+    return ran(identity, name, "failure", failed=failed)
 
 
 def run(identity, jobs, **changed):
@@ -175,6 +182,23 @@ class WhatStartsAgain(unittest.TestCase):
         others = [ran(10), ran(13, conclusion="skipped"), ran(14, conclusion="neutral")]
         jobs = [job(11, "environment (macos-latest)"), *others, job(12, "install (macos-latest)")]
         self.started([run(1, jobs)], ["actions/runs/1/rerun-failed-jobs"])
+
+    def test_a_job_that_failed_for_want_of_them_does_not_keep_them_apart(self):
+        # The job that needs every lane is red when one had no machine, and so with each run of lanes.
+        lanes = [job(11, "gate-lane-1"), job(12, "gate-lane-2"), ran(13, "gate-lane-3")]
+        self.started([run(1, [*lanes, judge(10)])], ["actions/runs/1/rerun-failed-jobs"])
+        self.started([run(1, [lanes[0], lanes[2], judge(10)])], ["actions/jobs/11/rerun"])
+
+    def test_a_job_that_failed_at_its_own_work_keeps_them_apart(self):
+        lanes = [job(11, "gate-lane-1", ended=9), job(12, "gate-lane-2")]
+        for name, others in (
+            ("a lane red with the job that needs it", [ran(13, "gate-lane-3", "failure", failed=["Run the lane"]), judge(10)]),
+            ("a judge that had what it needs", [judge(10, failed=["Judge the lanes"])]),
+            ("a judge whose own step came first", [judge(10, failed=["Judge the lanes", "Require all producers"])]),
+            ("a judge cancelled on its machine", [ran(10, conclusion="cancelled")]),
+        ):
+            with self.subTest(name):
+                self.started([run(1, [*lanes, *others])], ["actions/jobs/11/rerun"])
 
     def test_beside_any_other_bad_job_the_one_that_waited_longest_starts_alone(self):
         # The request that starts them together would start the other one too.
@@ -429,6 +453,26 @@ def wakes(condition, event, conclusion):
     return any(values[part[1]] == part[2] for part in parts)
 
 
+def judges(name, all_documents):
+    """The jobs of that file, and of those it calls, that run whatever became of the jobs they need."""
+    for identity, one in all_documents[name]["jobs"].items():
+        if "always()" in str(one.get("if")) and "needs" in one:
+            yield f"{name}: {identity}", one["steps"]
+        called = re.search(r"\.github/workflows/([\w.-]+\.yml)", one.get("uses", ""))
+        if called:
+            yield from judges(called[1], all_documents)
+
+
+def refuses_first(steps):
+    """True when the first step refuses to go on without the jobs it needs, reads nothing else, and no other
+    step has a name of that kind."""
+    asks, *others = steps
+    needed = re.compile(r"\$\{\{ needs\.[\w-]+\.result \}\}")
+    return (asks.get("name", "").startswith(retry.REQUIRES) and "env" in asks
+            and all(needed.fullmatch(value) for value in asks["env"].values())
+            and not any(step.get("name", "").startswith(retry.REQUIRES) for step in others))
+
+
 STEPS = [
     {
         "name": "Checkout trusted default branch",
@@ -486,6 +530,22 @@ class Wiring(unittest.TestCase):
     def test_the_workflows_that_ask_for_macos_are_found_through_the_files_they_call(self):
         asks = {name for name in self.all if asks_for_macos(name, self.all)}
         self.assertEqual(asks, {"gate.yml", "pipeline.yml", "pipeline-after-merge.yml", "pipeline-post-merge.yml"})
+
+    def test_a_job_that_waits_for_others_whatever_became_of_them_asks_for_them_first(self):
+        found = {where: steps for name in self.all if asks_for_macos(name, self.all)
+                 for where, steps in judges(name, self.all)}
+        self.assertEqual(set(found), {"gate.yml: gate-linux", "pipeline.yml: merge"})
+        for where, steps in found.items():
+            with self.subTest(where):
+                self.assertTrue(refuses_first(steps))
+                first, *others = steps
+                for copied in (
+                    [{**first, "name": "Judge"}, *others],
+                    [{"name": "Checkout"}, *steps],
+                    [{**first, "env": {"HEAD": "${{ github.sha }}"}}, *others],
+                    [first, {"name": "Require the tests to pass", "run": "npm test"}],
+                ):
+                    self.assertFalse(refuses_first(copied))
 
     def test_a_copy_that_differs_is_rejected(self):
         events = triggers(self.document)

@@ -318,7 +318,7 @@ function toolDouble(mutants) {
     const listed = changed.flatMap(([file, ranges]) =>
       (mutants[file] ?? []).filter(({ location }) => touches(ranges, location)).map(({ location, mutatorName, replacement }) => ({ file, ...location, mutator: mutatorName, replacement })),
     );
-    return { mutants: inOrder(listed), ends: Object.fromEntries(changed.map(([file]) => [file, { line: 99, column: 0 }])) };
+    return { mutants: inOrder(listed) };
   };
   const run = () => ({ files: Object.fromEntries(work[SHARE].mutants.map(({ file }) => [file, { mutants: mutants[file] }])) });
   return { work, writeWork: (name, text) => void (work[name] = JSON.parse(text)), read: (path) => (path === LISTED ? list() : run()) };
@@ -468,30 +468,18 @@ describe("strykerRanges", () => {
 describe("laneIgnorer", () => {
   const LEFT_OUT = "not of this lane";
   /** A node of the tool's tree: lines from 1, columns from 0. */
-  const nodeAt = (startLine, startColumn, endLine, endColumn, type = "Expression") => ({ type, loc: { start: { line: startLine, column: startColumn }, end: { line: endLine, column: endColumn } } });
-  const programOf = (line, column) => nodeAt(1, 0, line, column, "Program");
+  const nodeAt = (startLine, startColumn, endLine, endColumn) => ({ loc: { start: { line: startLine, column: startColumn }, end: { line: endLine, column: endColumn } } });
 
   it("keeps a node that is a mutant of the share or holds one, and leaves out every other", () => {
-    const why = laneIgnorer({ mutants: [listedAt("a", 5, span(5, 3, 6, 4))], ends: { a: { line: 9, column: 2 } } });
-    expect(why(programOf(9, 2))).toBeUndefined();
-    expect(why(nodeAt(5, 2, 6, 3))).toBeUndefined();
-    expect(why(nodeAt(4, 0, 7, 0))).toBeUndefined();
-    for (const node of [nodeAt(5, 3, 6, 3), nodeAt(5, 2, 6, 2), nodeAt(5, 2, 5, 9), nodeAt(1, 0, 2, 0), nodeAt(7, 0, 8, 0)]) expect(why(node)).toBe(LEFT_OUT);
+    const why = laneIgnorer({ mutants: [listedAt("a", 5, span(5, 3, 6, 4))] });
+    for (const node of [nodeAt(1, 0, 9, 2), nodeAt(5, 2, 6, 3), nodeAt(4, 0, 7, 0)]) expect(why("a", node)).toBeUndefined();
+    for (const node of [nodeAt(5, 3, 6, 3), nodeAt(5, 2, 6, 2), nodeAt(5, 2, 5, 9), nodeAt(1, 0, 2, 0), nodeAt(7, 0, 8, 0)]) expect(why("a", node)).toBe(LEFT_OUT);
   });
 
-  it("asks a file about its own mutants, told by the end of its program", () => {
-    const ends = { a: { line: 9, column: 2 }, b: { line: 9, column: 3 }, c: { line: 9, column: 3 } };
-    const why = laneIgnorer({ mutants: [listedAt("a", 5), listedAt("b", 6), listedAt("c", 7)], ends });
-    const kept = () => [5, 6, 7].filter((line) => why(nodeAt(line, 0, line, 8)) === undefined);
-    // Before a program is seen nothing is asked.
-    expect(kept()).toEqual([]);
-    why(programOf(9, 2));
-    expect(kept()).toEqual([5]);
-    // Two files that end at one position are read as one, and an end that is not recorded as all: more is kept, never less.
-    why(programOf(9, 3));
-    expect(kept()).toEqual([6, 7]);
-    why(programOf(1, 0));
-    expect(kept()).toEqual([5, 6, 7]);
+  it("asks a file about its own mutants, and one the share does not name about none", () => {
+    const why = laneIgnorer({ mutants: [listedAt("a", 5), listedAt("b", 6), listedAt("a", 7)] });
+    const kept = (file) => [5, 6, 7].filter((line) => why(file, nodeAt(line, 0, line, 8)) === undefined);
+    expect(["a", "b", "c"].map(kept)).toEqual([[5, 7], [6], []]);
   });
 });
 
@@ -1184,7 +1172,7 @@ describe("runGate", () => {
     ]);
     expect(w.tool.work).toEqual({
       [CHANGES]: { "src/a.ts": [[5, 5]] },
-      [SHARE]: { mutants: [{ file: "src/a.ts", ...killed.location, mutator: "Bool", replacement: "true\nmore" }], ends: { "src/a.ts": { line: 99, column: 0 } } },
+      [SHARE]: { mutants: [{ file: "src/a.ts", ...killed.location, mutator: "Bool", replacement: "true\nmore" }] },
     });
     expect(w.verdicts).toEqual([
       ["T1", { tree: "T1", passed: true, gate: "G", at: "2026-11-18T00:00:00.000Z", checks: ["build", "unit"], mutated_files: ["src/a.ts"], mutants_judged: 1 }],
@@ -1394,6 +1382,7 @@ const PROCESS = { encoding: "utf8", env: GIT_ENV, timeout: 30_000 };
 const BOUNDED_BY_ITS_PROCESSES = { timeout: 0 };
 
 describe("mutants.mjs and lane-ignorer.mjs, with the tool itself", BOUNDED_BY_ITS_PROCESSES, () => {
+  // Two files of one length that differ, so that nothing but its name tells one from the other.
   const SOURCE = ["export const small = (a) => a + 1;", "export function big(a, b) {", "  if (a > b && b > 0) {", '    return "x";', "  }", "  return a - b;", "}", ""].join("\n");
   let dir;
   const inDir = (...argv) => spawnSync(process.execPath, argv, { ...PROCESS, cwd: dir });
@@ -1407,13 +1396,13 @@ describe("mutants.mjs and lane-ignorer.mjs, with the tool itself", BOUNDED_BY_IT
     dir = realpathSync(mkdtempSync(join(tmpdir(), "gate-mutants-")));
     mkdirSync(join(dir, "src"));
     writeFileSync(join(dir, "src/a.ts"), SOURCE);
+    writeFileSync(join(dir, "src/b.ts"), SOURCE.replace("a + 1", "a - 1").replace("a > b", "a < b"));
     writeFileSync(join(dir, "src/types.ts"), "export type A = 1;\n");
     symlinkSync(join(ROOT, "node_modules"), join(dir, "node_modules"));
   });
 
-  it("lists every mutant whose span overlaps a changed line, those that start above it included, and the end of each file", () => {
-    const { mutants, ends } = listOf({ "src/a.ts": [[4, 4]], "src/types.ts": [[1, 1]] });
-    expect(ends).toEqual({ "src/a.ts": { line: 8, column: 0 }, "src/types.ts": { line: 2, column: 0 } });
+  it("lists every mutant whose span overlaps a changed line, those that start above it included", () => {
+    const { mutants } = listOf({ "src/a.ts": [[4, 4]], "src/types.ts": [[1, 1]] });
     expect(mutants.map(({ start, end, mutator, replacement }) => `${start.line}:${start.column}-${end.line}:${end.column} ${mutator} ${replacement}`)).toEqual([
       "2:27-7:2 BlockStatement {}",
       "3:23-5:4 BlockStatement {}",
@@ -1424,22 +1413,26 @@ describe("mutants.mjs and lane-ignorer.mjs, with the tool itself", BOUNDED_BY_IT
   });
 
   it("makes of a share, in the tool, the mutants of the share and no other, and the shares of any count of lanes make each mutant once", () => {
-    const list = listOf({ "src/a.ts": [[1, 7]] });
+    // The changed lines of the two files differ: what a lane makes of one file beyond its share would show.
+    const list = listOf({ "src/a.ts": [[1, 3]], "src/b.ts": [[3, 7]] });
     const made = (share) => {
-      writeFileSync(join(dir, SHARE), JSON.stringify({ mutants: share, ends: list.ends }));
+      writeFileSync(join(dir, SHARE), JSON.stringify({ mutants: share }));
       const script = `
-        import { createRequire } from "node:module"; import { readFileSync, realpathSync } from "node:fs"; import { pathToFileURL } from "node:url";
+        import { createRequire } from "node:module"; import { readFileSync, realpathSync } from "node:fs"; import { resolve } from "node:path"; import { pathToFileURL } from "node:url";
         const core = createRequire(realpathSync("node_modules/@stryker-mutator/core/package.json"));
         const load = (name) => import(pathToFileURL(core.resolve(name)).href);
         const { createInstrumenter } = await load("@stryker-mutator/instrumenter"); const { commonTokens } = await load("@stryker-mutator/api/plugin"); const { createInjector } = await load("typed-inject");
         const { strykerPlugins: [plugin] } = await import(process.argv[1]);
         // As its core reads a range of its configuration: lines from 1 and columns from 0 there, both from 0 here.
         const place = (line, column) => ({ line: line - 1, column: Number(column) });
-        const mutate = JSON.parse(process.argv[2]).map((range) => /^src\\/a\\.ts:(\\d+):(\\d+)-(\\d+):(\\d+)$/.exec(range)).map(([, a, b, c, d]) => ({ start: place(a, b), end: place(c, d) }));
+        const mutate = Map.groupBy(JSON.parse(process.argv[2]).map((range) => /^(.+):(\\d+):(\\d+)-(\\d+):(\\d+)$/.exec(range)), ([, file]) => file);
+        // Each file under its absolute name, as its core gives it.
+        const files = [...mutate].map(([file, ranges]) => ({ name: resolve(file), mutate: ranges.map(([, , a, b, c, d]) => ({ start: place(a, b), end: place(c, d) })), content: readFileSync(file, "utf8") }));
+        const names = new Map([...mutate.keys()].map((file) => [resolve(file), file]));
         const silent = new Proxy({}, { get: () => () => undefined });
-        const { mutants } = await createInjector().provideValue(commonTokens.logger, silent).injectFunction(createInstrumenter).instrument([{ name: "src/a.ts", mutate, content: readFileSync("src/a.ts", "utf8") }], { excludedMutations: [], ignorers: [plugin.value], plugins: null });
+        const { mutants } = await createInjector().provideValue(commonTokens.logger, silent).injectFunction(createInstrumenter).instrument(files, { excludedMutations: [], ignorers: [plugin.value], plugins: null });
         const from1 = ({ line, column }) => ({ line: line + 1, column: column + 1 });
-        console.log(JSON.stringify({ plugin: [plugin.kind, plugin.name], made: mutants.filter((mutant) => mutant.status !== "Ignored").map(({ location, mutatorName: mutator, replacement }) => ({ file: "src/a.ts", start: from1(location.start), end: from1(location.end), mutator, replacement })) }));`;
+        console.log(JSON.stringify({ plugin: [plugin.kind, plugin.name], made: mutants.filter((mutant) => mutant.status !== "Ignored").map(({ fileName, location, mutatorName: mutator, replacement }) => ({ file: names.get(fileName), start: from1(location.start), end: from1(location.end), mutator, replacement })) }));`;
       const out = inDir("--input-type=module", "-e", script, "--", pathToFileURL(join(HERE, "lane-ignorer.mjs")).href, JSON.stringify(strykerRanges({ mutants: share })));
       expect(out.status, out.stderr).toBe(0);
       const said = JSON.parse(out.stdout);
@@ -1459,7 +1452,7 @@ describe("mutants.mjs and lane-ignorer.mjs, with the tool itself", BOUNDED_BY_IT
   });
 
   it("configures the tool with the settings of the repository and the share: what to mutate, and the ignorer", () => {
-    writeFileSync(join(dir, SHARE), JSON.stringify({ mutants: [listedAt("src/a.ts", 4)], ends: {} }));
+    writeFileSync(join(dir, SHARE), JSON.stringify({ mutants: [listedAt("src/a.ts", 4)] }));
     const out = inDir("--input-type=module", "-e", 'console.log(JSON.stringify((await import(process.argv[1])).default))', "--", pathToFileURL(join(HERE, "stryker.lane.mjs")).href);
     expect(out.status, out.stderr).toBe(0);
     const base = readJson(ROOT, "stryker.config.json");
@@ -2026,7 +2019,7 @@ process.exit(out.status ?? 1);
 
     // Stand-ins, run in the copy: one lists a mutant on the first changed line of each file (but types.js), the other
     // reports each mutant of the share killed.
-    const LISTS = `const fs=require("fs");const c=JSON.parse(fs.readFileSync("${CHANGES}","utf8"));const mutants=Object.entries(c).filter(([file])=>!file.endsWith("types.js")).map(([file,[[line]]])=>({file,start:{line,column:1},end:{line,column:2},mutator:"M",replacement:"r"}));fs.writeFileSync("${LISTED}",JSON.stringify({mutants,ends:{}}))`;
+    const LISTS = `const fs=require("fs");const c=JSON.parse(fs.readFileSync("${CHANGES}","utf8"));const mutants=Object.entries(c).filter(([file])=>!file.endsWith("types.js")).map(([file,[[line]]])=>({file,start:{line,column:1},end:{line,column:2},mutator:"M",replacement:"r"}));fs.writeFileSync("${LISTED}",JSON.stringify({mutants}))`;
     const KILLS = `const fs=require("fs");const files={};for(const m of JSON.parse(fs.readFileSync("${SHARE}","utf8")).mutants)(files[m.file]??={mutants:[]}).mutants.push({location:{start:m.start,end:m.end},mutatorName:m.mutator,replacement:m.replacement,status:"Killed"});fs.mkdirSync("reports/mutation",{recursive:true});fs.writeFileSync("reports/mutation/mutation.json",JSON.stringify({files}))`;
     const mutationWith = (over) => ({ production: "^src/.*\\.js$", list: node(LISTS), command: node(KILLS), report: "reports/mutation/mutation.json", profile: "loopback", ...over });
 
@@ -2740,7 +2733,7 @@ describe("the producers and the judge of the hosted gate", () => {
     });
 
     it("refuses a lane of a change to production files with no readable report", () => {
-      const unreadable = [null, "null", "{}", '{"files":{}}', '{"listed":"","files":{}}', '{"listed":[],"files":{}}', ...["null", "[]", '"x"', '""', "0", '{"a":null}', '{"a":{"mutants":1}}', '{"a":{"mutants":[null]}}', '{"a":{"mutants":[{"location":{"start":{"line":1,"column":1}}}]}}', '{"a":{"mutants":[{"location":{"start":{"line":"1","column":1},"end":{"line":1,"column":2}}}]}}', '{"a":{"mutants":[{"location":{"start":{"line":1},"end":{"line":1,"column":2}}}]}}'].map((files) => `{"listed":"d","files":${files}}`)];
+      const unreadable = [null, "null", "{}", '{"files":{}}', '{"listed":"","files":{}}', '{"listed":[],"files":{}}', ...["null", "[]", '"x"', '""', "0", '{"a":null}', '{"a":{"mutants":1}}', '{"a":{"mutants":[null]}}', '{"a":{"mutants":[{"location":{"start":{"line":1,"column":1}}}]}}', '{"a":{"mutants":[{"location":{"start":{"line":"1","column":1},"end":{"line":1,"column":2}}}]}}', '{"a":{"mutants":[{"location":{"start":{"line":1},"end":{"line":1,"column":2}}}]}}', ...[[0, 1, 1, 2], [1, 0, 1, 2], [-1, 1, 1, 2], [1, 1, 0, 2], [1, 1, 1, -2], [1, 1.5, 1, 2], [2, 1, 1, 9], [1, 3, 1, 2]].map((places) => JSON.stringify({ a: { mutants: [{ location: span(...places) }] } }))].map((files) => `{"listed":"d","files":${files}}`)];
       for (const text of unreadable) {
         const w = world();
         w.producers["gate-lane-1"]["report.json"] = text;

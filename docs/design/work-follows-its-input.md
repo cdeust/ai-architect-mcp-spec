@@ -64,8 +64,10 @@ job was not acquired by Runner of type hosted even after multiple attempts".
 2. **The mutants are the unit of the share, not the files.** A mutant and those inside it stay
    together up to an even share, and the mutants of one span always do: the tool runs all it
    makes of a span, or none. The largest group goes first, to the lane with the fewest. So the
-   tool runs the mutants of a share and no other. `shareMutants` carries the argument; the
-   tests check it on 60 trees of expressions and with the tool itself.
+   tool runs the mutants of a share and no other. The plugin knows a file by the name the tool
+   gives it, so two files of one lane never lend each other a mutant. `shareMutants` carries the
+   argument; the tests check it on 60 trees of expressions, and with the tool itself on two files
+   of the same length.
 3. **The count of lanes follows the change:** the changed production lines, times 2.06 s, over
    223 s, rounded up. 223 s is what is left of the longest job that is not divided
    (`gate-macos`, 408 s) once the 185 s of a lane are taken. 2.06 s is measured: 2.93 s for a
@@ -98,9 +100,12 @@ still judged with 15 lanes and whole files.
 other (`scripts/ci_job_retry.py`, `.github/workflows/job-retry.yml`, the machine part of what
 architect-os runs). It starts at once: it waited already, and a place in the queue costs nothing.
 
-- *With which others.* None that failed on its machine. GitHub takes one request for a run that
-  has ended: for one job, or for every failed one. When each bad job of the run had no machine
-  they start together. Beside any other, they start one at a time, the one that has waited longest
+- *With which others.* None that failed on its machine, but those that depend on it, which GitHub
+  starts with it. GitHub takes one request for a run that has ended: for one job, or for every
+  failed one. When each bad job of the run had no machine they start together, and a job that
+  failed only for want of them does not count: `gate-linux` is red when a lane had no machine, and
+  would have made the lanes start one after the other. It is known by its first step, which asks
+  for the jobs it needs and is named `Require …`. Beside any other, they start one at a time, the one that has waited longest
   first, and the end of each attempt wakes the program for the next. GitHub lists the jobs an
   attempt did not run as copies, without the annotation (run 51194495549 of architect-os,
   attempts 1 and 2), so the program reads the original's.

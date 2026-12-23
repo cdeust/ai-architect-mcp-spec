@@ -99,7 +99,12 @@ the hosted judges. The rules are deterministic: what they refuse does not depend
     whose cells were `ID` and `SP` refused a document without such a column. The headers now
     come from the block tree the requirement definitions are read from
     (`section-tables.ts`), which knows a table by its delimiter row and leaves fenced blocks
-    out. The names of an identifier column are an explicit list (`IDENTIFIER_HEADERS`).
+    out. So do those that spell the unit out: a requirement that says "the board shows the
+    Story Points of a sprint" was refused for its own words, a table written without its outer
+    bars was not read, and an indented example was. A column `ID` does not make a table one of
+    requirements, since a table of services with a numeric `SP` has one too: a header of
+    `REQUIREMENT_HEADERS`, or a row that defines an `FR` or an `NFR`, does (review of pull
+    request 518).
 
 An interactive run is not changed at the draft: its operator reads the report and decides.
 

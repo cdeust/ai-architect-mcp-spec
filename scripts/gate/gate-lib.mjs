@@ -278,28 +278,16 @@ export function strykerRanges({ mutants }) {
 }
 
 /**
- * The question of lane-ignorer.mjs for `share` ({ mutants, ends }): why a
- * node of the tool's tree (loc: lines from 1, columns from 0) is left out, or
- * undefined when it holds a mutant of the share or is one.
- *
- * The tool names no file to an ignorer. It asks first about the program of a
- * file, whose end mutants.mjs recorded, so the end tells the file. Two files
- * that end at the same position are read as one, and a program with another
- * end is asked about every mutant: both can only keep more.
+ * The question of lane-ignorer.mjs for `share` ({ mutants }): why a node of
+ * the tool's tree of `file` (loc: lines from 1, columns from 0) is left out,
+ * or undefined when it holds a mutant of the share or is one. Nothing is asked
+ * of a file the share does not name.
  */
-export function laneIgnorer({ mutants, ends }) {
-  const end = ({ line, column }) => `${line}:${column}`;
-  const spans = new Map();
-  for (const mutant of mutants) {
-    const file = end(ends[mutant.file]);
-    if (!spans.has(file)) spans.set(file, []);
-    spans.get(file).push(mutant);
-  }
-  let asked = [];
-  return ({ type, loc }) => {
-    if (type === "Program") asked = spans.get(end(loc.end)) ?? mutants;
+export function laneIgnorer({ mutants }) {
+  const asked = Map.groupBy(mutants, ({ file }) => file);
+  return (file, { loc }) => {
     const span = { start: { line: loc.start.line, column: loc.start.column + 1 }, end: { line: loc.end.line, column: loc.end.column + 1 } };
-    return asked.some((mutant) => holds(span, mutant)) ? undefined : "not of this lane";
+    return asked.get(file)?.some((mutant) => holds(span, mutant)) ? undefined : "not of this lane";
   };
 }
 
@@ -801,9 +789,9 @@ function runTool(config, command, path, what, label, ports) {
 
 /**
  * precondition:  `changes` maps each changed production file to its hunkRanges.
- * postcondition: { mutants, ends } as mutants.mjs gives them, read in the
- *                sandbox: the mutants the change is judged on, inOrder. null,
- *                said under `label`, when they could not be listed.
+ * postcondition: { mutants } as mutants.mjs gives them, read in the sandbox:
+ *                the mutants the change is judged on, inOrder. null, said
+ *                under `label`, when they could not be listed.
  */
 function listMutants(config, changes, label, ports) {
   ports.writeWork(CHANGES, JSON.stringify(Object.fromEntries(changes)));
@@ -811,14 +799,14 @@ function listMutants(config, changes, label, ports) {
 }
 
 /**
- * precondition:  `share` holds mutants of the list whose `ends` are given.
+ * precondition:  `share` holds mutants of the list.
  * postcondition: their results, file by file (reportOfShare), read in the
  *                sandbox; null, said under `label`, when the tool did not run
  *                to its report or the report leaves out one of them.
  */
-function runShare(config, share, ends, label, ports) {
+function runShare(config, share, label, ports) {
   if (share.length === 0) return {};
-  ports.writeWork(SHARE, JSON.stringify({ mutants: share, ends }));
+  ports.writeWork(SHARE, JSON.stringify({ mutants: share }));
   const report = runTool(config, config.mutation.command, config.mutation.report, "mutation testing did not run to its report", label, ports);
   if (report === null) return null;
   const { files, missing } = reportOfShare(report, share);
@@ -920,7 +908,7 @@ export async function runGate(config, ports) {
       const list = listMutants(config, changes, "mutation", ports);
       if (list === null) return 1;
       log(`[gate] mutation: ${list.mutants.length} mutant(s) on the changed lines`);
-      const ran = runShare(config, list.mutants, list.ends, "mutation", ports);
+      const ran = runShare(config, list.mutants, "mutation", ports);
       if (ran === null) return 1;
       const verdict = judgeReport(changes, { files: ran }, ports);
       if (verdict === null) return 1;
@@ -1172,7 +1160,7 @@ export async function runLane(config, number, ports) {
     await proveSandboxes(before.map((check) => check.profile).filter((one) => one !== profile), ports);
     if (!before.every((check) => checkPasses(check, ports))) return 1;
     const started = Date.parse(ports.now());
-    const files = runShare(config, share, list.ends, `lane ${lane}`, ports);
+    const files = runShare(config, share, `lane ${lane}`, ports);
     if (files === null) return 1;
     write(files);
     const seconds = Math.round((Date.parse(ports.now()) - started) / 1000);
@@ -1243,7 +1231,9 @@ export function collectHosted(config, announced, ports) {
   return 0;
 }
 
-const isPosition = (value) => Number.isInteger(value?.line) && Number.isInteger(value.column);
+/** A place of a text as a report writes it: lines and columns from 1. */
+const isPosition = (value) => [value?.line, value?.column].every((at) => Number.isInteger(at) && at > 0);
+const isSpan = (value) => isPosition(value?.start) && isPosition(value.end) && before(value.start, value.end) <= 0;
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 
 /** The { listed, files } of the report of the lane at `index`, its text read; a Refusal when it is not one. */
@@ -1254,7 +1244,7 @@ function laneReport(text, index) {
   } catch {
     throw new Refusal(`lane ${index + 1} has a mutation report that is not JSON`);
   }
-  const isRead = (file) => Array.isArray(file?.mutants) && file.mutants.every((mutant) => isPosition(mutant?.location?.start) && isPosition(mutant.location.end));
+  const isRead = (file) => Array.isArray(file?.mutants) && file.mutants.every((mutant) => isSpan(mutant?.location));
   if (!isText(report?.listed) || !isRecord(report.files) || !Object.values(report.files).every(isRead)) {
     throw new Refusal(`lane ${index + 1} has no readable mutation report`);
   }
