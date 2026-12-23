@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
+import { makeCannedDispatcher, type ActionResult, type NextAction } from "@prd-gen/orchestration";
 import {
   cpuMillis,
   measurePipeline,
@@ -129,9 +130,10 @@ describe("pipeline KPIs", () => {
       feature_description: "build a feature for OAuth login",
     });
 
-    // mean_section_attempts is bounded by [0, MAX_ATTEMPTS=3].
-    expect(kpis.mean_section_attempts).toBeGreaterThanOrEqual(0);
-    expect(kpis.mean_section_attempts).toBeLessThanOrEqual(3);
+    // The canned dispatcher drafts a section the same way each time: its
+    // second draft brings no progress over the first, and no section gets a third.
+    expect(kpis.mean_section_attempts).toBeGreaterThanOrEqual(1);
+    expect(kpis.mean_section_attempts).toBeLessThanOrEqual(2);
   });
 
   it("structural_error_count is 0 on the canned baseline (no code-layer bugs)", () => {
@@ -165,6 +167,41 @@ describe("pipeline KPIs", () => {
     expect(kpis.safety_cap_hit).toBe(true);
     expect(kpis.iteration_count).toBe(1);
     expect(kpis.final_action_kind).not.toBe("done");
+  });
+
+  it.each([
+    ["measurePipeline", async (craftResult: (action: NextAction) => ActionResult) =>
+      measurePipeline({ run_id: "kpi_stall", feature_description: "build a feature for OAuth login", craftResult })],
+    ["measurePipelineAsync", (craftResult: (action: NextAction) => ActionResult) =>
+      measurePipelineAsync({ run_id: "kpi_stall", feature_description: "build a feature for OAuth login", dispatch: async (action) => craftResult(action) })],
+  ])("%s stops at the first step that moves nothing, with no cap given", async (_name, measure) => {
+    // An answer to a question that was not asked is refused, and the same
+    // action comes back in the same state: asked again, it would be refused again.
+    let calls = 0;
+    const kpis = await measure(() => {
+      calls += 1;
+      return { kind: "user_answer", question_id: "not_asked", selected: ["proceed"] };
+    });
+    expect(kpis.safety_cap_hit).toBe(true);
+    expect(kpis.final_action_kind).not.toBe("failed");
+    expect(kpis.iteration_count).toBe(calls + 1);
+    expect(calls).toBeLessThan(5);
+  });
+
+  it("follows a run of more than 200 steps to its end", () => {
+    // 210 rounds of questions, then the usual run.
+    const canned = makeCannedDispatcher();
+    let rounds = 0;
+    const kpis = measurePipeline({
+      run_id: "kpi_long",
+      feature_description: "build a feature for OAuth login",
+      craftResult: (action) => action.kind === "ask_user" && action.question_id === "clarification_continue" && ++rounds <= 210
+        ? { kind: "user_answer", question_id: action.question_id, selected: ["continue"] }
+        : canned(action),
+    });
+    expect(rounds).toBeGreaterThan(210);
+    expect(kpis).toMatchObject({ safety_cap_hit: false, final_action_kind: "done" });
+    expect(kpis.iteration_count).toBeGreaterThan(400);
   });
 
   it("iteration_count is exact on early dispatch refusal", () => {

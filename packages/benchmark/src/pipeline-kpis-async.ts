@@ -24,10 +24,8 @@ import {
   type StepOutput,
 } from "@prd-gen/orchestration";
 import type { PipelineKpis, PipelineKpiInput } from "./pipeline-kpis.js";
-import { cpuMillis } from "./pipeline-kpis.js";
+import { cpuMillis, movesNothing } from "./pipeline-kpis.js";
 import { extractMismatchEvents } from "./instrumentation.js";
-
-const DEFAULT_SAFETY_CAP = 200;
 
 /**
  * Async dispatcher contract — mirror of the sync craftResult, but Promise-bearing.
@@ -55,7 +53,7 @@ export async function measurePipelineAsync(
   if (input.dispatch == null) {
     throw new Error("measurePipelineAsync: dispatch is required");
   }
-  const cap = input.safety_cap ?? DEFAULT_SAFETY_CAP;
+  const cap = input.safety_cap ?? Infinity;
   const seed = newPipelineState({
     run_id: input.run_id,
     feature_description: input.feature_description,
@@ -81,7 +79,7 @@ export async function measurePipelineAsync(
     run_id: input.run_id,
     final_action_kind: loop.lastOutput?.action.kind ?? "failed",
     current_step: loop.state.current_step,
-    iteration_count: loop.safety_cap_hit ? cap : loop.iterations,
+    iteration_count: loop.iterations,
     wall_time_ms,
     cpu_time_ms,
     section_pass_rate: sectionKpis.pass_rate,
@@ -119,9 +117,11 @@ async function runAsyncPipelineLoop(
 
   for (let i = 0; i < cap; i++) {
     const out = step({ state, result: pendingResult });
+    const stopped = movesNothing(lastOutput, out);
     lastOutput = out;
     state = out.state;
     iterations = i + 1;
+    if (stopped) return { state, lastOutput, iterations, safety_cap_hit: true };
 
     if (out.action.kind === "done" || out.action.kind === "failed") {
       return { state, lastOutput, iterations, safety_cap_hit: false };

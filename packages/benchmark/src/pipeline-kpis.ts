@@ -39,6 +39,7 @@
  */
 
 import { performance } from "node:perf_hooks";
+import { isDeepStrictEqual } from "node:util";
 
 /** CPU time this process has run, user and system, in ms (process.cpuUsage). */
 export function cpuMillis(): number {
@@ -69,7 +70,11 @@ export interface PipelineKpiInput {
    * default; pass a custom dispatcher to drive against a real ecosystem.
    */
   readonly craftResult?: (action: NextAction) => ActionResult | undefined;
-  /** Defense against runaway loops. Default 200. */
+  /**
+   * The most steps the caller lets this run take. Absent, the run goes on to
+   * its terminal action, whatever its length, unless a step moves nothing
+   * (`movesNothing`).
+   */
   readonly safety_cap?: number;
 }
 
@@ -113,10 +118,16 @@ export interface PipelineKpis {
 }
 
 /**
- * source: provisional heuristic; equals the K=200 study size in Phase 4.3 by
- * convention. Tune from production telemetry once we observe iteration depth.
+ * Whether a step left the run where it was: the same action, in the same
+ * state but for the time it was read at. The reducer is deterministic, so a
+ * dispatcher that answers the same way would be asked the same thing for
+ * ever, and the loop ends there instead of at a number of steps.
  */
-const DEFAULT_SAFETY_CAP = 200;
+export function movesNothing(before: StepOutput | null, after: StepOutput): boolean {
+  return before !== null && before.action.kind === after.action.kind &&
+    isDeepStrictEqual(before.action, after.action) &&
+    isDeepStrictEqual({ ...before.state, updated_at: "" }, { ...after.state, updated_at: "" });
+}
 
 // ─── measurePipeline (orchestration) ─────────────────────────────────────────
 
@@ -128,7 +139,7 @@ const DEFAULT_SAFETY_CAP = 200;
  * 50-line cap and to make each concern individually testable.
  */
 export function measurePipeline(input: PipelineKpiInput): PipelineKpis {
-  const cap = input.safety_cap ?? DEFAULT_SAFETY_CAP;
+  const cap = input.safety_cap ?? Infinity;
   const dispatch = input.craftResult ?? defaultBenchmarkDispatcher;
   const seed = newPipelineState({
     run_id: input.run_id,
@@ -162,7 +173,6 @@ export function measurePipeline(input: PipelineKpiInput): PipelineKpis {
   return buildKpis({
     input,
     loop,
-    cap,
     wall_time_ms,
     cpu_time_ms,
     sectionKpis,
@@ -175,7 +185,6 @@ export function measurePipeline(input: PipelineKpiInput): PipelineKpis {
 interface KpiAssemblyInput {
   readonly input: PipelineKpiInput;
   readonly loop: LoopOutcome;
-  readonly cap: number;
   readonly wall_time_ms: number;
   readonly cpu_time_ms: number;
   readonly sectionKpis: ReturnType<typeof extractSectionKpis>;
@@ -194,7 +203,6 @@ function buildKpis(args: KpiAssemblyInput): PipelineKpis {
   const {
     input,
     loop,
-    cap,
     wall_time_ms,
     cpu_time_ms,
     sectionKpis,
@@ -211,7 +219,7 @@ function buildKpis(args: KpiAssemblyInput): PipelineKpis {
     // the count is `cap`, not `cap + 1`. Break path: i is the break index;
     // count is `i + 1`. Same for the `pendingResult === undefined` exit
     // (which the new code reports as a distinct exit reason).
-    iteration_count: loop.safety_cap_hit ? cap : loop.iterations,
+    iteration_count: loop.iterations,
     wall_time_ms,
     cpu_time_ms,
     section_pass_rate: sectionKpis.pass_rate,
@@ -250,9 +258,11 @@ function runPipelineLoop(
 
   for (let i = 0; i < cap; i++) {
     const out = step({ state, result: pendingResult });
+    const stopped = movesNothing(lastOutput, out);
     lastOutput = out;
     state = out.state;
     iterations = i + 1;
+    if (stopped) return { state, lastOutput, iterations, safety_cap_hit: true };
 
     if (out.action.kind === "done" || out.action.kind === "failed") {
       return { state, lastOutput, iterations, safety_cap_hit: false };
@@ -430,8 +440,9 @@ export const KPI_GATES = {
    */
   error_count_max: 5,
   /**
-   * source: derived. safety_cap_hit means a runaway loop was caught; this is
-   * always a defect. No tuning required.
+   * source: derived. safety_cap_hit means that a loop was stopped before its
+   * terminal action, at a step that moved nothing or at the caller's cap;
+   * this is always a defect. No tuning required.
    */
   safety_cap_hit_allowed: false,
   /**

@@ -169,13 +169,8 @@ function generateReport(summary: BenchmarkSummary): string {
     if (result.horReport.violations.length > 0) {
       lines.push("");
       lines.push("**Violations:**");
-      for (const v of result.horReport.violations.slice(0, 10)) {
+      for (const v of result.horReport.violations) {
         lines.push(`- \`${v.rule}\`: ${v.message}`);
-      }
-      if (result.horReport.violations.length > 10) {
-        lines.push(
-          `- ... and ${result.horReport.violations.length - 10} more`,
-        );
       }
     }
 

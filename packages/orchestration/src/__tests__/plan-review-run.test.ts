@@ -427,14 +427,14 @@ describe("routes of a planning run's model actions", () => {
 
   it.each([
     ["a space", "session one"], ["a NUL", "s\u0000"], ["a zero-width space", "s\u200b"], ["an accent", "s\u00e9"],
-    ["an empty id", ""], ["129 characters", "s".repeat(129)], ["a number", 7],
+    ["an empty id", ""], ["a number", 7],
   ])("refuses a session id with %s", (_, session_id) => {
     expect(judgeReply(state, withPanel, routed, answers(good[0]!, { invocation_id: "c", model_receipt: { ...panel, session_id } })))
       .toEqual({ refused: "receipt_malformed" });
   });
 
-  it("accepts a printable ASCII session id of 128 characters", () => {
-    const session_id = "!~" + "s".repeat(126);
+  it("accepts a printable ASCII session id of any length", () => {
+    const session_id = "!~" + "s".repeat(1_000);
     expect(judgeReply(state, withPanel, routed, answers(good[0]!, { invocation_id: "c", model_receipt: { ...panel, session_id } })))
       .toHaveProperty("receipts");
   });

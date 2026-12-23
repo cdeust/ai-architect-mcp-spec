@@ -18,6 +18,7 @@ import { buildVerifiedPlan, MAX_RESPONSE_CHARS, newPipelineState, PipelineStateS
 import { RUNS_DIR, RunFiles } from "../run-files.js";
 import { prepareImplementationReview } from "../implementation-review.js";
 import { capturePipelineTools, type CapturedTool } from "./captured-tools.js";
+import { readText } from "./helpers/read-text.js";
 
 vi.mock("../implementation-review.js", () => ({ prepareImplementationReview: vi.fn() }));
 
@@ -180,7 +181,7 @@ it.each([
   { format: "verified_plan_v1", size: MAX_RESPONSE_CHARS },
   { format: "verified_plan_v1", size: MAX_RESPONSE_CHARS + 1 },
   { format: "verified_plan_v1", size: MAX_RESPONSE_CHARS + 1, oversizedSource: true },
-])("enforces the complete $format response at $size chars (oversized source: $oversizedSource)", async ({ format, size, oversizedSource }) => {
+])("serves the complete $format response at $size chars (oversized source: $oversizedSource)", async ({ format, size, oversizedSource }) => {
   expect(tools.get("get_pipeline_state")!.description).toEqual(expect.stringContaining(`format:'${format}'`));
   const oversized = size > MAX_RESPONSE_CHARS;
   const plan = format === "verified_plan_v1";
@@ -204,26 +205,29 @@ it.each([
     expect(JSON.stringify({ handoff })).toHaveLength(MAX_RESPONSE_CHARS + 1);
     expect(JSON.stringify(buildVerifiedPlan(handoff, intent, plan_step)).length).toBeLessThan(MAX_RESPONSE_CHARS);
   }
-  const response = await tools.get("get_pipeline_state")!.handler({ run_id, format, plan_step: plan ? plan_step : undefined });
-  expect(response.isError).toBe(oversized);
-  if (oversized) {
-    expect(parse(response)).toEqual({
-      error: plan && !oversizedSource
-        ? { code: "plan_response_too_large", message: "The complete verified plan exceeds the MCP response budget." }
-        : { code: "define_response_too_large", message: "The complete Define result exceeds the MCP response budget." },
-    });
-  } else {
-    expect(response.content[0]?.text).toHaveLength(MAX_RESPONSE_CHARS);
-    expect(parse(response)).toMatchObject({ [plan ? "verified_plan" : "handoff"]: { version: 1, run_id } });
-    if (plan) {
-      const missingStep = await tools.get("get_pipeline_state")!.handler({ run_id, format });
-      expect(missingStep.isError).toBe(true);
-      expect(parse(missingStep)).toMatchObject({ error: { code: "plan_step_invalid" } });
-    }
+  const get = tools.get("get_pipeline_state")!.handler;
+  const request = { run_id, format, plan_step: plan ? plan_step : undefined };
+  const response = await get(request);
+  expect(response.isError).toBe(false);
+  const long = oversized && !oversizedSource;
+  if (long) {
+    const { text, value, pages } = await readText(get, request);
+    expect(text).toHaveLength(size);
+    expect(value).toMatchObject({ [plan ? "verified_plan" : "handoff"]: { version: 1, run_id } });
+    expect(pages).toBe(2);
+    return;
+  }
+  // A plan that fits is served whole whatever the size of the Define it is drawn from.
+  if (!oversizedSource) expect(response.content[0]?.text).toHaveLength(MAX_RESPONSE_CHARS);
+  expect(parse(response)).toMatchObject({ [plan ? "verified_plan" : "handoff"]: { version: 1, run_id } });
+  if (plan) {
+    const missingStep = await get({ run_id, format });
+    expect(missingStep.isError).toBe(true);
+    expect(parse(missingStep)).toMatchObject({ error: { code: "plan_step_invalid" } });
   }
 });
 
-it("bounds the implementation review response independently from its plan", async () => {
+it("serves the implementation review whole in one response, and by pages of its text past it", async () => {
   const run_id = "run_review_budget";
   const intent = "Keep receipts";
   const requirements = [{ id: "FR-001", text: "Keep a receipt." }];
@@ -258,17 +262,15 @@ it("bounds the implementation review response independently from its plan", asyn
     expect.objectContaining({ run_id, requirements, acceptance }));
 
     dossier.implementation_review.diff += "x";
-    prepare.mockResolvedValueOnce(dossier);
-    const tooLarge = await tools.get("get_pipeline_state")!.handler(request);
-    expect(tooLarge.isError).toBe(true);
-    expect(parse(tooLarge)).toEqual({ error: {
-      code: "review_response_too_large", message: "The complete implementation review exceeds the MCP response budget.",
-    } });
+    prepare.mockResolvedValue(dossier);
+    const { value, pages } = await readText(tools.get("get_pipeline_state")!.handler, request);
+    expect(value).toEqual(dossier);
+    expect(pages).toBe(2);
 
     const invalidPlan = await tools.get("get_pipeline_state")!.handler({ ...request, plan_step: "" });
     expect(invalidPlan.isError).toBe(true);
     expect(parse(invalidPlan)).toMatchObject({ error: { code: "plan_step_invalid" } });
-    expect(prepare).toHaveBeenCalledTimes(2);
+    expect(prepare).toHaveBeenCalledTimes(3);
 
     const error = { code: "review_authority_unavailable", message: "The implementation review dossier could not be prepared." };
     prepare.mockResolvedValueOnce({ error });

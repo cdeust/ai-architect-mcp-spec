@@ -164,22 +164,21 @@ it("distinguishes repository identity, dossier identity and revision refusals", 
   expect(await review()).toMatchObject({ error: { code: "review_revision_invalid" } });
 });
 
-it("refuses repository-controlled authority and an oversized diff", async () => {
+it("refuses repository-controlled authority", async () => {
   const substituted = join(candidate.repo, "authority.json");
   writeFileSync(substituted, JSON.stringify(authority));
   expect(await review({ ...paths, authority: substituted })).toMatchObject({ error: { code: "review_authority_invalid" } });
-  save({ ...authority, reviewed_revision: candidate.large });
-  expect(await review()).toMatchObject({ error: { code: "review_response_too_large" } });
-  writeFileSync(paths.authority!, " ".repeat(MAX_RESPONSE_CHARS + 1) + JSON.stringify(authority));
-  expect(await review()).toMatchObject({ error: { code: "review_authority_invalid" } });
 });
 
-it("returns a sizable complete diff within the process and response budgets", async () => {
-  save({ ...authority, reviewed_revision: candidate.moderate });
+it.each([["moderate", 3_000], ["large", 50_000]] as const)("returns the diff of a %s revision whole, and accepts a long authority", async (revision, lines) => {
+  save({ ...authority, reviewed_revision: candidate[revision] });
+  writeFileSync(paths.authority!, " ".repeat(5 * MAX_RESPONSE_CHARS) + readFileSync(paths.authority!, "utf8"));
   const dossier = await review();
   if (!("implementation_review" in dossier)) throw new Error("Dossier expected");
-  expect(dossier.implementation_review.diff).toContain("+++ b/moderate.txt");
-  expect(dossier.implementation_review.diff.length).toBeGreaterThan(MAX_RESPONSE_CHARS / 4);
+  const { diff, diff_sha256 } = dossier.implementation_review;
+  expect(diff).toContain(`+++ b/${revision}.txt`);
+  expect(diff.match(/^\+(record|large) line$/gm)!.length).toBeGreaterThanOrEqual(lines);
+  expect(diff_sha256).toBe(digest(diff));
 });
 
 it("refuses a path that Git resolves to a different checkout root", async () => {
@@ -234,15 +233,6 @@ it("runs only the pinned host Git commands with the isolated comparison environm
   ]));
 });
 
-it("accepts an authority at the exact character limit and refuses one character more", async () => {
-  const json = JSON.stringify(authority);
-  const atLimit = " ".repeat(MAX_RESPONSE_CHARS - json.length) + json;
-  writeFileSync(paths.authority!, atLimit);
-  expect(await review()).toMatchObject({ implementation_review: { status: "ready_for_review" } });
-  writeFileSync(paths.authority!, atLimit + " ");
-  expect(await review()).toMatchObject({ error: { code: "review_authority_invalid" } });
-});
-
 it("refuses directories, BOMs and malformed UTF-8 authority", async () => {
   expect(await review({ ...paths, authority: root })).toMatchObject({
     error: { code: "review_authority_invalid" },
@@ -257,12 +247,6 @@ it("refuses directories, BOMs and malformed UTF-8 authority", async () => {
   ]);
   writeFileSync(paths.authority!, invalid);
   expect(await review()).toMatchObject({ error: { code: "review_evidence_unavailable" } });
-
-  const byteBoundary = Buffer.alloc(MAX_RESPONSE_CHARS * 4, 0xff);
-  writeFileSync(paths.authority!, byteBoundary);
-  expect(await review()).toMatchObject({ error: { code: "review_evidence_unavailable" } });
-  writeFileSync(paths.authority!, Buffer.concat([byteBoundary, Buffer.from([0xff])]));
-  expect(await review()).toMatchObject({ error: { code: "review_authority_invalid" } });
 });
 
 it("checks the commit object type even when its annotated tag resolves to the approved revision", async () => {

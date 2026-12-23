@@ -19,6 +19,8 @@
  *   - __bounded is present on EVERY envelope (empty `applied` under budget),
  *     and `final_chars` is the size of the response as shipped (#125).
  *   - An under-budget envelope is returned with content unchanged.
+ *   - Any other action over budget, and a batch whose names alone are, is one
+ *     stub that keeps its kind: no action makes a response the host cannot read.
  *
  * source for the #125 cases: measured 2026-11-13 on main @ efd9e2e, before
  * the change. A host needed 3 calls to hold the prompts of 3 invocations of
@@ -88,9 +90,25 @@ function unevenBatchEnvelope(invocationCount: number): EnvelopePayload {
   const base = judgeBatchEnvelope(invocationCount, 1);
   const invocations = invocationsOf(base).map((inv, i) => ({
     ...inv,
-    prompt: `claim ${i} "quoted"\n` + String.fromCharCode(97 + (i % 26)).repeat(350 + ((i * 397) % 23) * 90),
+    prompt: `claim ${i} "quoted"\n` + String.fromCharCode(97 + (i % 26)).repeat(700 + ((i * 397) % 23) * 90),
   }));
   return { ...base, action: { ...(base.action as object), invocations } };
+}
+
+/** The size of the smallest response that still names every invocation of the batch. */
+function everyPromptShed(payload: EnvelopePayload): number {
+  let over = 1;
+  let fits = MAX_RESPONSE_CHARS;
+  const named = (budget: number) => "invocations" in (boundEnvelopeResponse(payload, budget).action as object);
+  expect(named(over)).toBe(false);
+  while (fits - over > 1) {
+    const mid = (over + fits) >>> 1;
+    if (named(mid)) fits = mid;
+    else over = mid;
+  }
+  const bounded = boundEnvelopeResponse(payload, fits);
+  expect(promptOmission(bounded).next_offset).toBe(0);
+  return bounded.__bounded.final_chars;
 }
 
 /**
@@ -188,19 +206,58 @@ describe("boundEnvelopeResponse — spawn_subagents envelope bounding", () => {
     expect(rest).toEqual(payload);
   });
 
-  it("leaves non-spawn_subagents actions unbounded but observes the overshoot (no bounding strategy applies)", () => {
+  it.each([
+    ["a report", { kind: "done", summary: bigString(MAX_RESPONSE_CHARS + 1_000), artifacts: [] }],
+    ["a question", { kind: "ask_user", question_id: "q", header: "h", description: bigString(MAX_RESPONSE_CHARS), options: null, multi_select: false }],
+    ["a failure", { kind: "failed", reason: bigString(3 * MAX_RESPONSE_CHARS), step: "self_check" }],
+  ])("sheds %s over the budget whole, with its kind and where to read it", (_name, action) => {
+    const payload: EnvelopePayload = { run_id: "run_other", current_step: "self_check", messages: ["m"], action, state_summary: { errors: 1 } };
+    const bounded = boundEnvelopeResponse(payload);
+    const chars = JSON.stringify(action, null, 2).length;
+    expect(bounded).toMatchObject({ run_id: "run_other", messages: ["m"], state_summary: { errors: 1 } });
+    expect(bounded.action).toEqual({
+      kind: action.kind, omitted: true, chars, hint: expect.stringMatching(/format:"action"\).*text_offset: 0/),
+    });
+    expect(bounded.__bounded.applied).toEqual([{ field: "action", kind: "omitted", reclaimed_chars: chars, next_offset: 0 }]);
+    expect(bounded.__bounded.final_chars).toBe(shippedChars(bounded));
+    expect(bounded.__bounded.final_chars).toBeLessThan(2_000);
+  });
+
+  it("keeps a small action when it is not what overshoots, and says the size", () => {
     const payload: EnvelopePayload = {
-      run_id: "run_no_strategy",
-      current_step: "done",
-      messages: [],
-      action: { kind: "done", summary: bigString(MAX_RESPONSE_CHARS + 1_000), artifacts: [] },
-      state_summary: {},
+      run_id: "run_messages", current_step: "done", messages: [bigString(MAX_RESPONSE_CHARS)], action: { kind: "done" }, state_summary: {},
     };
     const bounded = boundEnvelopeResponse(payload);
-    // No shedding strategy for `done` — content preserved, overshoot recorded.
+    expect(bounded.action).toEqual({ kind: "done" });
     expect(bounded.__bounded.applied).toEqual([]);
-    expect(bounded.__bounded.final_chars).toBeGreaterThan(MAX_RESPONSE_CHARS);
     expect(bounded.__bounded.final_chars).toBe(shippedChars(bounded));
+    expect(bounded.__bounded.final_chars).toBeGreaterThan(MAX_RESPONSE_CHARS);
+  });
+
+  it("fits a batch of 1,000 invocations, whose names alone are over the budget", () => {
+    const payload = judgeBatchEnvelope(1_000, 900);
+    const bounded = boundEnvelopeResponse(payload);
+    expect(bounded.action).toMatchObject({ kind: "spawn_subagents", omitted: true });
+    expect(bounded.__bounded.applied).toMatchObject([{ field: "action", next_offset: 0 }]);
+    expect(shippedChars(bounded)).toBeLessThanOrEqual(MAX_RESPONSE_CHARS);
+    // Its pages give every prompt back, whole and in order.
+    const prompts: unknown[] = [];
+    for (let offset: number | null = 0; offset !== null;) {
+      const page = pageActionResponse(payload.run_id, payload.action, offset, MAX_RESPONSE_CHARS) as ActionPage;
+      prompts.push(...invocationsOf(page).map((inv) => inv.prompt));
+      offset = page.__page.next_offset;
+    }
+    expect(prompts).toEqual(invocationsOf(payload).map((inv) => inv.prompt));
+  });
+
+  it("leaves a prompt shorter than its stub in place", () => {
+    const base = judgeBatchEnvelope(4, 40_000);
+    const invocations = invocationsOf(base).map((inv, i) => (i === 3 ? { ...inv, prompt: "short" } : inv));
+    const payload: EnvelopePayload = { ...base, action: { ...(base.action as object), invocations } };
+    const bounded = boundEnvelopeResponse(payload);
+    expect(promptOmission(bounded).next_offset).toBe(2);
+    expect(invocationsOf(bounded)[2].prompt).toMatchObject({ omitted: true });
+    expect(invocationsOf(bounded)[3].prompt).toBe("short");
   });
 });
 
@@ -237,7 +294,7 @@ describe("boundEnvelopeResponse — prompts in the normal response (#125)", () =
   it("at every budget the response is within it, reports its own size, and keeps a prefix", () => {
     const payload = unevenBatchEnvelope(14);
     const original = invocationsOf(payload).map((inv) => inv.prompt);
-    const stubbed = boundEnvelopeResponse(payload, 1).__bounded.final_chars;
+    const stubbed = everyPromptShed(payload);
     const whole = boundEnvelopeResponse(payload, Number.MAX_SAFE_INTEGER).__bounded.final_chars;
     let previousKept = 0;
     const seen = new Set<number>();
@@ -272,7 +329,7 @@ describe("boundEnvelopeResponse — prompts in the normal response (#125)", () =
       const bounded = boundEnvelopeResponse(payload, budget);
       return bounded.__bounded.applied.length === 0 ? 14 : promptOmission(bounded).next_offset;
     };
-    let low = boundEnvelopeResponse(payload, 1).__bounded.final_chars + 6;
+    let low = everyPromptShed(payload) + 6;
     const top = boundEnvelopeResponse(payload, Number.MAX_SAFE_INTEGER).__bounded.final_chars + 6;
     expect(keptAt(low)).toBe(0);
     for (let target = 1; target <= 14; target++) {
@@ -316,15 +373,15 @@ describe("boundEnvelopeResponse — prompts in the normal response (#125)", () =
     expect(boundEnvelopeResponse(judgeBatchEnvelope(1, 99_347)).__bounded.applied).toHaveLength(1);
   });
 
-  it("sheds every prompt and shows the overshoot when the stubs alone are over the budget", () => {
+  it("sheds the action whole one character below the size at which every invocation is still named", () => {
     const payload = judgeBatchEnvelope(40, 900);
-    const stubbed = boundEnvelopeResponse(payload, 1);
-    const budget = stubbed.__bounded.final_chars - 500;
-    const bounded = boundEnvelopeResponse(payload, budget);
-    expect(promptOmission(bounded).next_offset).toBe(0);
-    for (const inv of invocationsOf(bounded)) expect((inv.prompt as { omitted?: unknown }).omitted).toBe(true);
-    expect(bounded.__bounded.final_chars).toBe(shippedChars(bounded));
-    expect(bounded.__bounded.final_chars).toBeGreaterThan(budget);
+    const smallest = everyPromptShed(payload);
+    const named = boundEnvelopeResponse(payload, smallest);
+    for (const inv of invocationsOf(named)) expect((inv.prompt as { omitted?: unknown }).omitted).toBe(true);
+    const shed = boundEnvelopeResponse(payload, smallest - 1);
+    expect(shed.action).toMatchObject({ kind: "spawn_subagents", omitted: true });
+    expect(shed.__bounded.final_chars).toBe(shippedChars(shed));
+    expect(shed.__bounded.final_chars).toBeLessThan(smallest);
   });
 
   it("leaves an empty or non-string prompt in place: there is nothing to refetch for it", () => {

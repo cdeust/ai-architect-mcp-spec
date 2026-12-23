@@ -610,6 +610,11 @@ This closes the Wave D / Wave E / Wave F **triple-pattern**:
 
 ## 4.2 — MAX_ATTEMPTS calibration
 
+> **2026-12-23.** The server no longer holds a `MAX_ATTEMPTS`: a section is drafted again
+> while a draft brings progress ([decision](design/work-follows-its-input.md)). This
+> pre-registration is unchanged. A calibration run sets the count it measures in
+> `retry_policy.maxAttempts`, and its result says how much a retry gains, not a cap to ship.
+
 ### PRE-REGISTRATION (mandatory before implementation) — REVISED for C1
 
 **Status.** Methodology + Kaplan-Meier math layer + Schoenfeld sample-size +

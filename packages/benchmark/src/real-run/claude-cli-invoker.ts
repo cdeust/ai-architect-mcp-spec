@@ -3,7 +3,7 @@ import { resolve } from "node:path";
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
 import { SemanticReviewReplySchema } from "@prd-gen/orchestration";
 import { z } from "zod";
-import { appendStderr, settleOutput, type readResult } from "./claude-result.js";
+import { settleOutput, type readResult } from "./claude-result.js";
 export { parseClaudeResult } from "./claude-result.js";
 import type { Ports, Row, Settings } from "./types.js";
 
@@ -99,7 +99,7 @@ export function collectOutput(child: ChildProcessWithoutNullStreams, timeoutMs: 
       if (exited) read(false);
     });
     child.stderr.setEncoding("utf8").on("data", chunk => {
-      stderr = appendStderr(stderr, chunk);
+      stderr += chunk;
     });
     child.once("error", finish);
     child.stdin.on("error", error => {

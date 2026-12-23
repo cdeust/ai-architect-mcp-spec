@@ -58514,14 +58514,14 @@ var SCOPE_REVIEW_PREFIX = "self_check_scope_coverage_";
 function operatorTurns(state) {
   const { scope_decision: scope2, plan_revision: revision, plan_revision_context: revised } = state;
   return [
-    ...scope2 ? [{ question_id: "scope-question", answer_id: "scope-answer", question: scope2.question, answer: scope2.answer }] : [],
+    ...scope2 ? [{ question_source: "scope-question", answer_source: "scope-answer", question: scope2.question, answer: scope2.answer }] : [],
     ...revision && revised ? [{
-      question_id: "plan-revision-question",
-      answer_id: "plan-revision-answer",
+      question_source: "plan-revision-question",
+      answer_source: "plan-revision-answer",
       question: revised.acceptance.text + "\n" + revised.question,
       answer: revision.clarification
     }] : [],
-    ...state.clarifications.flatMap(({ question, answer }, index2) => answer?.trim() ? [{ question_id: "question-" + index2, answer_id: "answer-" + index2, question, answer }] : [])
+    ...state.clarifications.flatMap(({ question, answer }, index2) => answer?.trim() ? [{ question_source: "question-" + index2, answer_source: "answer-" + index2, question, answer }] : [])
   ];
 }
 function operatorAnswers(state) {
@@ -58530,9 +58530,9 @@ function operatorAnswers(state) {
 function reviewSources(state) {
   return [
     { source_id: "request", kind: "operator", text: state.feature_description },
-    ...operatorTurns(state).flatMap(({ question_id, answer_id, question, answer }) => [
-      { source_id: question_id, kind: "clarification_question", text: question },
-      { source_id: answer_id, kind: "operator", text: answer }
+    ...operatorTurns(state).flatMap(({ question_source, answer_source, question, answer }) => [
+      { source_id: question_source, kind: "clarification_question", text: question },
+      { source_id: answer_source, kind: "operator", text: answer }
     ]),
     ...documentSections(state.sections).map(({ type, content }, index2) => ({
       source_id: "section-" + index2,
@@ -63340,6 +63340,9 @@ function readReviewAuthority(value, reviewId2, plan) {
   return authority;
 }
 
+// packages/mcp-server/dist/bounded-result.js
+var BOUNDED_RESULT = { "anthropic/maxResultSizeChars": MAX_RESPONSE_CHARS };
+
 // packages/mcp-server/dist/fit-page.js
 function selfMeasuredChars(zeroChars) {
   for (let digits2 = 1; ; digits2++) {
@@ -63398,9 +63401,6 @@ function qualityHistoryPage(repo, { limit, before }) {
   };
   return page(rows.length === 0 ? 0 : largestFittingCount((count3) => page(count3).length, rows.length, MAX_RESPONSE_CHARS));
 }
-
-// packages/mcp-server/dist/bounded-result.js
-var BOUNDED_RESULT = { "anthropic/maxResultSizeChars": MAX_RESPONSE_CHARS };
 
 // packages/mcp-server/dist/page-validation-report.js
 function reportWireText(value) {
@@ -63739,11 +63739,8 @@ function generateReport(summary) {
     if (result.horReport.violations.length > 0) {
       lines.push("");
       lines.push("**Violations:**");
-      for (const v of result.horReport.violations.slice(0, 10)) {
+      for (const v of result.horReport.violations) {
         lines.push(`- \`${v.rule}\`: ${v.message}`);
-      }
-      if (result.horReport.violations.length > 10) {
-        lines.push(`- ... and ${result.horReport.violations.length - 10} more`);
       }
     }
     lines.push("");
@@ -107735,7 +107732,7 @@ function withActionShed(payload, whole, seal) {
     kind: payload.action?.kind,
     omitted: true,
     chars,
-    hint: `re-fetch via get_pipeline_state(run_id, format:"action"), which serves it whole; with text_offset: 0, by pages of its text`
+    hint: `re-fetch via get_pipeline_state(run_id, format:"action"), which serves it whole, a batch by pages of whole invocations (follow __page.next_offset as invocation_offset until it is null); with text_offset: 0, by pages of its text`
   };
   const shed = seal({ ...payload, action: stub }, [{ field: "action", kind: "omitted", reclaimed_chars: chars, next_offset: 0 }]);
   return shed.__bounded.final_chars < whole.__bounded.final_chars ? shed : whole;
@@ -107744,15 +107741,20 @@ function batchOf(payload, action) {
   const promptChars = action.invocations.map((inv2) => typeof inv2.prompt === "string" && inv2.prompt.length > 0 ? wireChars2(inv2.prompt) : 0);
   return { payload, action, promptChars };
 }
+function stubChars(stub) {
+  const text3 = JSON.stringify(stub, null, 2);
+  return text3.length + (text3.split("\n").length - 1) * 4 * 2;
+}
 function withPromptsKept(batch, kept, seal) {
   const { payload, action, promptChars } = batch;
   let reclaimed = 0;
   const invocations = action.invocations.map((inv2, index2) => {
     const chars = promptChars[index2];
-    if (index2 < kept || chars === 0)
+    const stub = stubFor(chars, kept);
+    if (index2 < kept || chars <= stubChars(stub))
       return inv2;
     reclaimed += chars;
-    return { ...inv2, prompt: stubFor(chars, kept) };
+    return { ...inv2, prompt: stub };
   });
   if (reclaimed === 0)
     return null;
@@ -107778,8 +107780,8 @@ function boundEnvelopeResponse(payload, budgetChars = MAX_RESPONSE_CHARS) {
   const batch = batchOf(payload, action);
   const bounded = (kept2) => withPromptsKept(batch, kept2, seal);
   const noPrompt = bounded(0);
-  if (noPrompt === null)
-    return whole;
+  if (noPrompt === null || noPrompt.__bounded.final_chars > budgetChars)
+    return withActionShed(payload, whole, seal);
   const last = action.invocations.length - 1;
   if (last < 1)
     return noPrompt;
@@ -109417,10 +109419,15 @@ var toolListStrategies = server.tool("list_available_strategies", "List thinking
   };
 });
 var { validate_prd_section: toolValidateSection, validate_prd_document: toolValidateDocument } = registerValidationTools(server);
-var toolQualityHistory = server.tool("get_quality_history", "Get historical PRD quality scores from the evidence repository, newest first, by pages: {records, __page: {count, total, next_before}}. While next_before is not null, call again with before: next_before.", {
-  limit: external_exports.number().int().min(1).default(20).describe("How many records to return, as far as one response holds them"),
-  before: external_exports.number().int().min(1).optional().describe("The next_before of the page before; absent for the newest records")
-}, { readOnlyHint: true }, async ({ limit, before }) => {
+var toolQualityHistory = server.registerTool("get_quality_history", {
+  description: "Get historical PRD quality scores from the evidence repository, newest first, by pages: {records, __page: {count, total, next_before}}. While next_before is not null, call again with before: next_before.",
+  inputSchema: {
+    limit: external_exports.number().int().min(1).default(20).describe("How many records to return, as far as one response holds them"),
+    before: external_exports.number().int().min(1).optional().describe("The next_before of the page before; absent for the newest records")
+  },
+  annotations: { readOnlyHint: true },
+  _meta: BOUNDED_RESULT
+}, async ({ limit, before }) => {
   const repo = getEvidenceRepo();
   if (!repo) {
     return {

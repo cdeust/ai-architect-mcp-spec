@@ -48,6 +48,7 @@ it("declares the response budget of each tool held to it, and of no other", asyn
     "plan_document_verification",
     "validate_prd_section",
     "validate_prd_document",
+    "get_quality_history",
   ].map((name) => [name, { "anthropic/maxResultSizeChars": MAX_RESPONSE_CHARS }])));
 });
 

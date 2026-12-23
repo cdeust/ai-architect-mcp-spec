@@ -46,8 +46,8 @@ import { startStdioServer, type StdioServer, type ToolResponse } from "./stdio-s
 // each validator page is a call on a section of about 100,000 chars.
 const TEST_TIMEOUT_MS = 120_000;
 
-/** Rows of the evidence store behind get_quality_history (its `limit` maximum). */
-const QUALITY_ROWS = 200;
+/** Rows of the evidence store behind get_quality_history: a year of three runs a day, more than one response holds. */
+const QUALITY_ROWS = 1_000;
 
 interface Measure {
   readonly tool: string;
@@ -322,11 +322,25 @@ const CASES: Record<string, () => Promise<void>> = {
     expect(pages).toBeGreaterThan(1);
   },
   get_quality_history: async () => {
-    const response = await measured("get_quality_history", `limit ${QUALITY_ROWS}`, { limit: QUALITY_ROWS });
     // Without better-sqlite3 the tool answers its "unavailable" error, which
     // is measured all the same.
-    expect(response.isError).toBe(!storeFilled);
-    if (storeFilled) expect(JSON.parse(response.text)).toHaveLength(QUALITY_ROWS);
+    const seen: string[] = [];
+    let pages = 0;
+    for (let before: number | null | undefined; before !== null;) {
+      const response = await measured("get_quality_history", `limit ${QUALITY_ROWS}, before ${before}`, { limit: QUALITY_ROWS, before });
+      expect(response.isError).toBe(!storeFilled);
+      if (!storeFilled) return;
+      const { records, __page } = JSON.parse(response.text) as {
+        records: Array<{ prdId: string }>; __page: { count: number; total: number; next_before: number | null; final_chars: number };
+      };
+      expect(__page).toMatchObject({ count: records.length, total: QUALITY_ROWS, final_chars: response.text.length });
+      seen.push(...records.map(({ prdId }) => prdId));
+      before = __page.next_before;
+      pages++;
+    }
+    expect(pages).toBeGreaterThan(1);
+    // Every score once, newest first.
+    expect(seen).toEqual(Array.from({ length: QUALITY_ROWS }, (_, i) => `run_mrlqa0aj_${String(QUALITY_ROWS - 1 - i).padStart(6, "0")}`));
   },
   get_strategy_effectiveness: async () => {
     const response = await measured("get_strategy_effectiveness", "every strategy", { min_executions: 1 });

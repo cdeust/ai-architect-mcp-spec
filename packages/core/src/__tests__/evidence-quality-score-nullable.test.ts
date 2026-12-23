@@ -142,7 +142,7 @@ describe.skipIf(Raw === null)("quality scores without audit flags (#121)", { tim
     const history = repo.getQualityHistory(10);
     repo.close();
     expect(history).toHaveLength(2);
-    expect(history.find((h) => h.prdId === "run_a")).toEqual(score());
+    expect(history.find((h) => h.prdId === "run_a")).toEqual({ ...score(), id: 1 });
     expect(history.find((h) => h.prdId === "run_b")!.auditFlagsRaised).toBe(4);
   });
 
@@ -165,6 +165,7 @@ describe.skipIf(Raw === null)("quality scores without audit flags (#121)", { tim
     repo.close();
 
     expect(history.find((h) => h.prdId === "run_old")).toEqual({
+      id: 1,
       prdId: "run_old",
       prdContext: "bug",
       rulesChecked: 7,

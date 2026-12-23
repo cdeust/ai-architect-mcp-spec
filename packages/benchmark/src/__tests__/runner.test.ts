@@ -69,7 +69,9 @@ describe("runBenchmark", () => {
   it("lists violations in the report when sections break rules", async () => {
     const sc = join(dir, "bad");
     mkdirSync(sc);
-    writeFileSync(join(sc, "t.md"), "TODO placeholder\n".repeat(5));
+    // Twenty criteria nothing refers to, each its own violation.
+    writeFileSync(join(sc, "t.md"), "TODO placeholder\n".repeat(5) +
+      Array.from({ length: 20 }, (_, i) => `- FR-${String(i + 1).padStart(3, "0")}: This requirement depends on FR-${String(i + 1).padStart(3, "0")}.\n`).join(""));
     writeFileSync(
       join(sc, "manifest.json"),
       JSON.stringify({
@@ -86,8 +88,8 @@ describe("runBenchmark", () => {
     const out = join(dir, "out.md");
     const s = await runBenchmark(dir, out);
     const report = readFileSync(out, "utf-8");
-    const n = s.scenarios[0]!.horReport.violations.length;
-    expect(report.includes("**Violations:**")).toBe(n > 0);
-    expect(report.includes(`... and ${n - 10} more`)).toBe(n > 10);
+    const { violations } = s.scenarios[0]!.horReport;
+    expect(violations.length).toBeGreaterThan(10);
+    expect(report).toContain("**Violations:**\n" + violations.map(({ rule, message }) => `- \`${rule}\`: ${message}`).join("\n"));
   });
 });

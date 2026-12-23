@@ -1,9 +1,10 @@
 /**
- * A model action is served whole exactly when its page fits the response
- * budget: MODEL_ACTION_MAX_CHARS is MAX_RESPONSE_CHARS less what the page of
+ * An action of MODEL_ACTION_MAX_CHARS characters is the largest whose page
+ * fits one response: MAX_RESPONSE_CHARS less what the page of
  * `get_pipeline_state(format:"action")` adds to one invocation, at its most
- * (ACTION_PAGE_CHARS). The start and submit envelopes set no bound of their
- * own: over budget they shed the prompt, and the host reads it from the page.
+ * (ACTION_PAGE_CHARS). A batch of judges is divided at that size. An action
+ * that cannot be divided (one prompt that holds a long request) is asked
+ * whatever its size: its page is served whole, or by pages of its text.
  */
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
@@ -17,6 +18,7 @@ import { boundEnvelopeResponse } from "../bound-envelope-action.js";
 import { pageLastAction, type ActionPage } from "../page-action-response.js";
 import { generateRunId, runs } from "../pipeline-runs.js";
 import { registerPipelineTools } from "../pipeline-tools.js";
+import { readText } from "./helpers/read-text.js";
 import { drafter, makePlanningHost, PLANNING_ENV, PLANNING_START } from "./fixtures/planning-host.js";
 
 /** An action with every field an invocation may have, of `chars` characters of compact JSON. */
@@ -76,7 +78,7 @@ describe("ACTION_PAGE_CHARS", () => {
   });
 });
 
-describe("the largest model action", () => {
+describe("a model action", () => {
   it("is whole on its page, whatever the messages of the envelope that shed its prompt", () => {
     const action = fullestAction(MODEL_ACTION_MAX_CHARS);
     const text = "A long message. ".repeat(1_000);
@@ -110,10 +112,7 @@ describe("the largest model action", () => {
       return result.content[0]!.text;
     }
 
-    /**
-     * What submit_action_result answers with the first model action that holds the request, of `chars` characters: the
-     * composition of a question. A run under a policy stops on an action too large.
-     */
+    /** The composition of a question on a request of `chars` characters: the first model action that holds it. */
     async function asked(chars: number) {
       for (const [name, value] of Object.entries({ ...PLANNING_ENV, PRD_GEN_PLAN_PANEL_REVIEWER: undefined })) vi.stubEnv(name, value);
       const policy_skills = { target_sha256: "a".repeat(64), commit: "b".repeat(40), skills: [{ name: "dates-iso", text: "ISO 8601." }] };
@@ -130,17 +129,21 @@ describe("the largest model action", () => {
       return found.run.action;
     }
 
-    it("is asked at MODEL_ACTION_MAX_CHARS, read whole from its page, and never asked one character longer", async () => {
-      const room = MODEL_ACTION_MAX_CHARS - largestActionChars((await asked(1)).action);
-      const { run_id, action } = await asked(1 + room);
-      expect(action.invocations[0]!.prompt).toMatchObject({ omitted: true });
-      const text = await call("get_pipeline_state", { run_id, format: "action" });
-      const page = JSON.parse(text) as ActionPage;
-      expect(page.action).toEqual(kept(run_id));
-      expect(JSON.stringify(page.action)).toHaveLength(MODEL_ACTION_MAX_CHARS);
-      expect(page.__page).toMatchObject({ offset: 0, count: 1, total: 1, next_offset: null });
-      expect(text.length).toBeLessThanOrEqual(MAX_RESPONSE_CHARS);
-      expect((await asked(2 + room)).action).toMatchObject({ kind: "failed", reason: "plan_policy_action_too_large" });
-    });
+    it.each([["at", 0], ["one character past", 1], ["five times", 4 * MODEL_ACTION_MAX_CHARS]])(
+      "is asked %s MODEL_ACTION_MAX_CHARS, and read whole", async (_name, past) => {
+        const room = MODEL_ACTION_MAX_CHARS - largestActionChars((await asked(1)).action);
+        const { run_id, action } = await asked(1 + room + past);
+        expect(action.invocations[0]!.prompt).toMatchObject({ omitted: true });
+        const text = await call("get_pipeline_state", { run_id, format: "action" });
+        const page = JSON.parse(text) as ActionPage;
+        expect(page.action).toEqual(kept(run_id));
+        expect(JSON.stringify(page.action)).toHaveLength(MODEL_ACTION_MAX_CHARS + past);
+        expect(page.__page).toMatchObject({ offset: 0, count: 1, total: 1, next_offset: null });
+        if (past === 0) expect(text.length).toBeLessThanOrEqual(MAX_RESPONSE_CHARS);
+        // The same page, for a host that takes no result over the budget.
+        const paged = await readText(async (args) => ({ content: [{ type: "text", text: await call("get_pipeline_state", args) }] }),
+          { run_id, format: "action", text_offset: 0 });
+        expect(paged.text).toBe(text);
+      });
   });
 });

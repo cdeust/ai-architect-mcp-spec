@@ -49,11 +49,12 @@ the hosted judges. The rules are deterministic: what they refuse does not depend
    counts: the rule applies.
 3. **The other rules run on each draft of a planning run**, beside the sections that passed
    before it. A violation goes back to the drafter of the section that brings it, like those
-   of its own rules, within its three attempts. It is found before the next section is paid
+   of its own rules, while its drafts bring progress. It is found before the next section is paid
    for. The finished document is still checked whole.
-4. **The room of these messages is reserved** in the share of each section, like those of
-   the Define projection, on a draft that breaks the most of them. A retry never outgrows one
-   model action.
+4. **A retry carries these messages whole**, whatever their length. Until 2026-12-23 their
+   room was reserved in a share of each section; the shares are gone, since a draft longer
+   than one response is read by pages
+   ([work-follows-its-input.md](work-follows-its-input.md)).
 5. **`validate_prd_document` accepts the kind of the PRD** (`prd_context`), so a proposal
    checked by hand gets the answer its run gets. Without it, every rule applies, as before.
 6. **User stories no longer ask for criteria.** Their guidance asked for an "AC-XXX list per
@@ -83,17 +84,32 @@ the hosted judges. The rules are deterministic: what they refuse does not depend
    - "The interface is minimal; only admins can open it" still passes. A pattern cannot tell
      whose set "only" names, and cutting at the sentence would refuse again "Minimal edit.
      Nothing else changes.", which is measurable. A false pass is still read by the judges of
-     the claim; a false refusal costs the section an attempt and has no reader.
+     the claim; a false refusal costs the section a draft and has no reader.
 
 9. **The notes of the second review** close what point 7 left open.
    - The pass of the deployment section read `ac_numbering` too: a rollout that watches
      `AC-001` and `AC-004` was refused for the two between. A deployment cites criteria and
      numbers none, so the rule leaves its list.
    - `sp_not_in_fr_table` knew the column as "Story Points" only, so a wrong total under a
-     header `SP` was read by no pass once the tables were no longer joined. `SP` beside an
-     `ID` header is now that column. Elsewhere it is not: SAML calls a service provider `SP`.
+     header `SP` was read by no pass once the tables were no longer joined. `SP` is now that
+     column in the header of a requirements table whose column holds amounts, and nowhere
+     else: SAML calls a service provider `SP`.
 
-An interactive run is not changed at the draft: its operator reads the report and decides.
+10. **A rule about tables reads tables** (2026-12-23, issue #512). The rule of point 9 took
+    any line shaped like a row for a header: a data row, or a line of a fenced example,
+    whose cells were `ID` and `SP` refused a document without such a column. The headers now
+    come from the block tree the requirement definitions are read from
+    (`section-tables.ts`), which knows a table by its delimiter row and leaves fenced blocks
+    out. The names of an identifier column are an explicit list (`IDENTIFIER_HEADERS`).
+    Eight other rules read lines the same way; they now read the same tree, or the lines
+    outside fences: `fr_traceability`,
+    `risk_mitigation_completeness`, `duplicate_requirement_ids`, `no_self_referencing_deps`,
+    `sp_arithmetic`, `uneven_sp_distribution`, and the matrix rows and definitions of
+    `test_traceability_integrity` and `fr_to_ac_coverage`.
+
+What runs at the draft in a planning run is point 3 alone. The rules themselves, as points 1,
+2 and 6 to 10 state them, are those of every run: an interactive one applies them to each
+section it drafts, and to the finished document, whose report its operator reads.
 
 ### What was rejected
 

@@ -123,8 +123,9 @@ function withContentShed(payload, action, seal) {
 }
 /**
  * The envelope of any other action, shed whole: a question that quotes every
- * finding of a review, or a report that names every claim. Its kind stays, so
- * the host knows what it is reading. The larger envelope is kept when the
+ * finding of a review, a report that names every claim, a batch of hundreds
+ * of invocations whose names alone fill a response. Its kind stays, so the
+ * host knows what it is reading. The larger envelope is kept when the
  * overshoot is not the action's.
  */
 function withActionShed(payload, whole, seal) {
@@ -133,7 +134,8 @@ function withActionShed(payload, whole, seal) {
         kind: payload.action?.kind,
         omitted: true,
         chars,
-        hint: `re-fetch via get_pipeline_state(run_id, format:"action"), which serves it whole; with text_offset: 0, by pages of its text`,
+        hint: `re-fetch via get_pipeline_state(run_id, format:"action"), which serves it whole, a batch by pages of whole invocations ` +
+            `(follow __page.next_offset as invocation_offset until it is null); with text_offset: 0, by pages of its text`,
     };
     const shed = seal({ ...payload, action: stub }, [{ field: "action", kind: "omitted", reclaimed_chars: chars, next_offset: 0 }]);
     return shed.__bounded.final_chars < whole.__bounded.final_chars ? shed : whole;
@@ -143,21 +145,32 @@ function batchOf(payload, action) {
     return { payload, action, promptChars };
 }
 /**
+ * What a stub takes in place of a prompt. JSON.stringify indents each line of
+ * it four levels deeper than `wireChars` measures it alone: action,
+ * invocations, the invocation, prompt.
+ */
+function stubChars(stub) {
+    const text = JSON.stringify(stub, null, 2);
+    return text.length + (text.split("\n").length - 1) * 4 * 2;
+}
+/**
  * precondition:  0 <= kept <= batch.action.invocations.length.
  * postcondition: the envelope whose invocations [0, kept) are unchanged and
- *                whose later invocations carry a stub in place of a non-empty
- *                string prompt; `null` when no later invocation has such a
- *                prompt (nothing would be shed).
+ *                whose later invocations carry a stub in place of a prompt
+ *                longer than that stub (a shorter one stays: replacing it
+ *                would make the response larger); `null` when no later
+ *                invocation has such a prompt (nothing would be shed).
  */
 function withPromptsKept(batch, kept, seal) {
     const { payload, action, promptChars } = batch;
     let reclaimed = 0;
     const invocations = action.invocations.map((inv, index) => {
         const chars = promptChars[index];
-        if (index < kept || chars === 0)
+        const stub = stubFor(chars, kept);
+        if (index < kept || chars <= stubChars(stub))
             return inv;
         reclaimed += chars;
-        return { ...inv, prompt: stubFor(chars, kept) };
+        return { ...inv, prompt: stub };
     });
     if (reclaimed === 0)
         return null;
@@ -180,14 +193,11 @@ function withPromptsKept(batch, kept, seal) {
  *                result. It is `<= budgetChars` whenever the payload fits
  *                with its marker (returned unchanged, `applied` empty), or
  *                the action is `spawn_subagents` and the envelope fits once
- *                every non-empty prompt is a stub. In that second case the
- *                prompts of the invocations [0, next_offset) are the
- *                payload's own and every later non-empty prompt is a stub;
- *                `next_offset` is the largest such prefix the page search
- *                finds, which is the largest that fits when no shed prompt
- *                is shorter than its stub (a stub is about 320 chars in
- *                place, a judge prompt is multi-KB). The full action stays
- *                recoverable via
+ *                every prompt longer than its stub is a stub. In that second
+ *                case the prompts of the invocations [0, next_offset) are the
+ *                payload's own, every later prompt longer than its stub is
+ *                one, and `next_offset` is the largest such prefix that fits.
+ *                The full action stays recoverable via
  *                `get_pipeline_state(run_id, format:"action")`, paged by
  *                `invocation_offset`.
  *                A `write_file` over budget has its content shed whole
@@ -199,11 +209,12 @@ function withPromptsKept(batch, kept, seal) {
  *                `final_chars`): the response is smaller, and the content
  *                is read back whole from the pages, never cut with the
  *                rest of an oversized response.
- *                Any other action is shed whole (field `action`), its kind
- *                kept, when that makes the response smaller.
- *                Otherwise the overshoot is NOT hidden: `final_chars >
- *                budget_chars`. That is an envelope over budget with its
- *                action shed, or a batch with no prompt to shed.
+ *                Any other action, and a batch of so many invocations that
+ *                its stubs alone are over the budget, is shed whole (field
+ *                `action`), its kind kept, when that makes the response
+ *                smaller. Otherwise the overshoot is NOT hidden:
+ *                `final_chars > budget_chars`. It is then that of the
+ *                messages or of the state summary.
  */
 export function boundEnvelopeResponse(payload, budgetChars = MAX_RESPONSE_CHARS) {
     const originalChars = wireChars(payload);
@@ -219,8 +230,8 @@ export function boundEnvelopeResponse(payload, budgetChars = MAX_RESPONSE_CHARS)
     const batch = batchOf(payload, action);
     const bounded = (kept) => withPromptsKept(batch, kept, seal);
     const noPrompt = bounded(0);
-    if (noPrompt === null)
-        return whole;
+    if (noPrompt === null || noPrompt.__bounded.final_chars > budgetChars)
+        return withActionShed(payload, whole, seal);
     // The search needs at least one prefix to try: a batch of one has none.
     const last = action.invocations.length - 1;
     if (last < 1)

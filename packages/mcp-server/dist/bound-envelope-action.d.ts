@@ -104,14 +104,11 @@ export interface BoundedEnvelope extends EnvelopePayload {
  *                result. It is `<= budgetChars` whenever the payload fits
  *                with its marker (returned unchanged, `applied` empty), or
  *                the action is `spawn_subagents` and the envelope fits once
- *                every non-empty prompt is a stub. In that second case the
- *                prompts of the invocations [0, next_offset) are the
- *                payload's own and every later non-empty prompt is a stub;
- *                `next_offset` is the largest such prefix the page search
- *                finds, which is the largest that fits when no shed prompt
- *                is shorter than its stub (a stub is about 320 chars in
- *                place, a judge prompt is multi-KB). The full action stays
- *                recoverable via
+ *                every prompt longer than its stub is a stub. In that second
+ *                case the prompts of the invocations [0, next_offset) are the
+ *                payload's own, every later prompt longer than its stub is
+ *                one, and `next_offset` is the largest such prefix that fits.
+ *                The full action stays recoverable via
  *                `get_pipeline_state(run_id, format:"action")`, paged by
  *                `invocation_offset`.
  *                A `write_file` over budget has its content shed whole
@@ -123,11 +120,12 @@ export interface BoundedEnvelope extends EnvelopePayload {
  *                `final_chars`): the response is smaller, and the content
  *                is read back whole from the pages, never cut with the
  *                rest of an oversized response.
- *                Any other action is shed whole (field `action`), its kind
- *                kept, when that makes the response smaller.
- *                Otherwise the overshoot is NOT hidden: `final_chars >
- *                budget_chars`. That is an envelope over budget with its
- *                action shed, or a batch with no prompt to shed.
+ *                Any other action, and a batch of so many invocations that
+ *                its stubs alone are over the budget, is shed whole (field
+ *                `action`), its kind kept, when that makes the response
+ *                smaller. Otherwise the overshoot is NOT hidden:
+ *                `final_chars > budget_chars`. It is then that of the
+ *                messages or of the state summary.
  */
 export declare function boundEnvelopeResponse(payload: EnvelopePayload, budgetChars?: number): BoundedEnvelope;
 //# sourceMappingURL=bound-envelope-action.d.ts.map

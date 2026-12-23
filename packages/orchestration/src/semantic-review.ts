@@ -20,11 +20,11 @@ import { resolveVerifyBudget } from "./handlers/self-check-verify-budget.js";
 function operatorTurns(state: PipelineState) {
   const { scope_decision: scope, plan_revision: revision, plan_revision_context: revised } = state;
   return [
-    ...(scope ? [{ question_id: "scope-question", answer_id: "scope-answer", question: scope.question, answer: scope.answer }] : []),
-    ...(revision && revised ? [{ question_id: "plan-revision-question", answer_id: "plan-revision-answer",
+    ...(scope ? [{ question_source: "scope-question", answer_source: "scope-answer", question: scope.question, answer: scope.answer }] : []),
+    ...(revision && revised ? [{ question_source: "plan-revision-question", answer_source: "plan-revision-answer",
       question: revised.acceptance.text + "\n" + revised.question, answer: revision.clarification }] : []),
     ...state.clarifications.flatMap(({ question, answer }, index) => answer?.trim()
-      ? [{ question_id: "question-" + index, answer_id: "answer-" + index, question, answer }] : []),
+      ? [{ question_source: "question-" + index, answer_source: "answer-" + index, question, answer }] : []),
   ];
 }
 
@@ -36,9 +36,9 @@ export function operatorAnswers(state: PipelineState): OperatorAnswer[] {
 function reviewSources(state: PipelineState) {
   return [
     { source_id: "request", kind: "operator", text: state.feature_description },
-    ...operatorTurns(state).flatMap(({ question_id, answer_id, question, answer }) => [
-      { source_id: question_id, kind: "clarification_question", text: question },
-      { source_id: answer_id, kind: "operator", text: answer },
+    ...operatorTurns(state).flatMap(({ question_source, answer_source, question, answer }) => [
+      { source_id: question_source, kind: "clarification_question", text: question },
+      { source_id: answer_source, kind: "operator", text: answer },
     ]),
     ...documentSections(state.sections).map(({ type, content }, index) => ({
       source_id: "section-" + index, kind: type, text: content,

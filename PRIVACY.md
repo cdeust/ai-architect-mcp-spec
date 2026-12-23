@@ -70,10 +70,9 @@ synced or uploaded anywhere.
   The file of a finished run is removed 30 minutes after the run was last
   read or advanced, while the server that ran it is still running. A server
   that starts removes the files of finished runs written more than 30
-  minutes earlier. If more than 64 files are left, it removes the oldest
-  finished runs, and after them the oldest runs that were never finished,
-  until 64 are left. A run that was never finished stays until that cap
-  removes it, or until you delete it.
+  minutes earlier. The file of a run that was never finished is removed 30
+  days after it was last written, or when you delete it. No number of files
+  removes one earlier.
 
 `reliability.db` and the log are not written when the optional
 `better-sqlite3` addon cannot be loaded. The run files do not need it.

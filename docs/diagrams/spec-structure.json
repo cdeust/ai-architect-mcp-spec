@@ -106,12 +106,12 @@
         "steps": [
           {
             "by": "Spec", "title": "Check each draft",
-            "says": "Fixed rules read every section, with no model. A section that still breaks one after its last attempt is marked failed.",
+            "says": "Fixed rules read every section, with no model. A section whose drafts stop bringing progress is marked failed.",
             "chain": ["A model drafts", "Spec checks the rules", "Section kept"],
-            "back": "A broken rule sends it back: 3 attempts per version.",
+            "back": "A broken rule sends it back, as long as a draft brings progress.",
             "code": [
               { "path": "packages/orchestration/src/handlers/section-generation/validate-and-advance.ts", "symbol": "validateSection(" },
-              { "path": "packages/orchestration/src/handlers/section-generation-constants.ts", "symbol": "MAX_ATTEMPTS = 3" }
+              { "path": "packages/orchestration/src/progress.ts", "symbol": "export function bringsProgress" }
             ]
           },
           {
@@ -125,11 +125,11 @@
             "says": "Separate model sessions judge the claims and Spec weighs their verdicts. Another looks for scope creep and missing edge cases: always in a planning run, on request in any other.",
             "exchange": [{ "from": "Spec", "carries": "spawn_subagents" }, { "from": "Host", "carries": "their verdicts" }],
             "chain": ["Sections drafted", "Document judged", "Document passed"],
-            "back": "In a planning run, a document its review refuses is drafted again: from your answers or, hosted, from the review alone, twice at most.",
+            "back": "In a planning run, a document its review refuses is drafted again: from your answers or, hosted, from the review alone, as long as a review brings progress.",
             "code": [
               { "path": "packages/orchestration/src/handlers/self-check.ts", "symbol": "dispatchVerify(" },
               { "path": "packages/orchestration/src/semantic-review.ts", "symbol": "Return one JSON object with keys scope_creep and missing_edge_case" },
-              { "path": "packages/orchestration/src/handlers/define-findings.ts", "symbol": "HOSTED_REVISIONS = 2" }
+              { "path": "packages/orchestration/src/handlers/define-findings.ts", "symbol": "mayRevise(" }
             ]
           }
         ]
@@ -157,10 +157,10 @@
             "by": "Spec", "title": "Have the Plan reviewed",
             "says": "The Plan comes from the Define you accepted. Its reviewer is another model, in a session of its own.",
             "chain": ["Model A drafts", "Model B reviews", "Reviewed Plan"],
-            "back": "B's findings go back: 2 revisions at most.",
+            "back": "B's findings go back, as long as a review brings progress.",
             "code": [
-              { "path": "packages/orchestration/src/reviewed-plan.ts", "symbol": "revision < MAX_PLAN_REVISIONS" },
-              { "path": "packages/orchestration/src/types/plan-review.ts", "symbol": "MAX_PLAN_REVISIONS = 2" }
+              { "path": "packages/orchestration/src/reviewed-plan.ts", "symbol": "sentForRepair(" },
+              { "path": "packages/orchestration/src/plan-progress.ts", "symbol": "export function sentForRepair" }
             ]
           },
           {

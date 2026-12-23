@@ -47,13 +47,10 @@ export type PlanModel = z.infer<typeof PlanModelSchema>;
  * served model and the session may not (owner decision of 2026-11-30).
  * The session is an opaque identifier compared byte for byte, so it is held
  * to printable ASCII without spaces: no control or invisible character, no
- * Unicode form that two hosts could normalize differently, and a bounded
- * length.
+ * Unicode form that two hosts could normalize differently.
  */
-// source: provisional heuristic. A UUID session id is 36 characters; 128 leaves room for a host prefix.
-const SESSION_ID_MAX = 128;
 export const PlanReceiptSchema = PlanModelSchema.extend({
-  session_id: z.string().regex(new RegExp(`^[\\x21-\\x7e]{1,${SESSION_ID_MAX}}$`)),
+  session_id: z.string().regex(/^[\x21-\x7e]+$/),
 });
 export type PlanReceipt = z.infer<typeof PlanReceiptSchema>;
 

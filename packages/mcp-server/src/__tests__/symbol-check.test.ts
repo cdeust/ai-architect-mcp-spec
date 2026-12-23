@@ -35,6 +35,10 @@ describe("KnownSymbolsSchema", () => {
     expect(KnownSymbolsSchema.parse(undefined)).toBeUndefined();
     expect(KnownSymbolsSchema.parse(["A.b"])).toEqual(["A.b"]);
     expect(KnownSymbolsSchema.safeParse([1]).success).toBe(false);
-    expect(KnownSymbolsSchema.safeParse(["a".repeat(513)]).success).toBe(false);
+  });
+
+  it("takes as many names as the graph has, each whole", () => {
+    const names = [...Array.from({ length: 25_000 }, (_, i) => `Type${i}.member`), "a".repeat(5_000)];
+    expect(KnownSymbolsSchema.parse(names)).toEqual(names);
   });
 });

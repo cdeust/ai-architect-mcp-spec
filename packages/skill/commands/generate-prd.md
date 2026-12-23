@@ -92,8 +92,8 @@ If `submit_action_result` itself returns `isError: true`:
 - Display the error string from the response to the user.
 - Do not retry. Stop the loop.
 - If the message says "concurrent submission rejected", you have a host-side bug in your loop logic. Fix the loop before re-running.
-- If the message says "unknown run_id", the server holds no run under that id and has no file for it: a run is kept in `~/.prd-gen/runs/` and survives a restart of the server, so the id is wrong, the run is a finished one the server dropped 30 minutes after its last use, or its file was deleted. Begin a new run with `start_pipeline`.
-- If the message says the state kept for the run "cannot be read", the file of the run is damaged. Tell the user which file, and begin a new run.
+- If the message says "unknown run_id", the server holds no run under that id and has no file for it: a run is kept in `~/.prd-gen/runs/` and survives a restart of the server, so the id is wrong, the run is a finished one the server dropped 30 minutes after its last use or one nobody advanced for 30 days, or its file was deleted. Begin a new run with `start_pipeline`.
+- If the message says the state kept for the run "cannot be read", the file of the run is damaged, or an earlier version wrote it. Tell the user which file, and begin a new run.
 - If the server restarted while a run was in progress (the connection dropped, or the plugin was reloaded), do not begin a new run. Call `get_pipeline_state({ run_id, format: "action" })` first: it returns the action the run is waiting on, in pages when it does not fit one response. Follow `__page.next_offset` until it is `null` (`invocation_offset` for a `spawn_subagents` batch, `content_offset` for a `write_file`, as described under `__bounded` below), put the action together, then execute it and submit its result. Do not resubmit the result you were sending when the connection dropped without that check: the server may have stored it before it stopped, and the run would then take it as the answer to the next action. If that call answers "unknown run_id", the server is one that keeps runs in memory only (the packaged server up to 0.9.0): the run is lost; begin a new run.
 
 ---
@@ -152,6 +152,15 @@ the response is paged by whole invocations under the same budget. Call again wit
 `invocation_offset: __page.next_offset` until `next_offset` is `null`, then
 dispatch the full batch: the invocations whose prompts the response carried,
 followed by those of every page, in that order.
+
+When `applied` records `action`, the whole action (a long question, a report, a
+batch of hundreds of invocations) is one `omitted` stub that keeps its `kind`:
+read it with `get_pipeline_state({ run_id, format: "action" })`. Any reply of
+`get_pipeline_state` over the budget that is neither a batch nor a file content
+comes by pages of its text, `{ run_id, text, __page }`: append each `text`, call
+again with the same arguments and `text_offset: __page.next_offset` until it is
+`null`, check the SHA-256 of the whole against `__page.text_sha256`, then parse
+it.
 
 When `applied` records `action.content`, a `write_file` did not fit the budget
 (the verification report keeps every finding of every review): its `content` is

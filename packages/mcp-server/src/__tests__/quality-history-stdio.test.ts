@@ -56,7 +56,11 @@ afterAll(async () => {
 async function history(): Promise<Score[]> {
   const response = await server!.call("get_quality_history", { limit: 200 });
   expect(response.isError, response.text).toBe(false);
-  return JSON.parse(response.text) as Score[];
+  const { records, __page } = JSON.parse(response.text) as { records: Score[]; __page: Record<string, unknown> };
+  expect(__page).toEqual({
+    count: records.length, total: records.length, next_before: null, final_chars: response.text.length, budget_chars: 100_000,
+  });
+  return records;
 }
 
 async function okEnvelope(tool: string, args: Record<string, unknown>): Promise<Envelope> {

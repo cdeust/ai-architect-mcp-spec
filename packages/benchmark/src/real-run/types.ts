@@ -25,7 +25,7 @@ export function planningEvalSchema() {
     drafter: PlanModelSchema,
     reviewer: PlanModelSchema,
     panel_reviewer: PlanModelSchema.optional(),
-    verdict_cap: z.int().positive(),
+    verdict_cap: z.int().positive().optional(),
   }).refine(
     ({ drafter, reviewer, panel_reviewer }) =>
       drafter.model !== reviewer.model &&
