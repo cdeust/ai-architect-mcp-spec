@@ -167,9 +167,9 @@ describe("evidence repository wiring", () => {
 
   it("the composition root and its pipeline modules take the repository from getEvidenceRepo()", () => {
     // Exact call counts: one remaining call must not hide a removed one
-    // (index.ts: check_health, get_quality_history, get_strategy_effectiveness;
-    // pipeline-runs.ts: eviction prune; evidence-drain.ts: strategy-execution
-    // tracker and quality scores, #121).
+    // (index.ts: check_health, get_strategy_effectiveness, and it hands the
+    // function itself to quality-history-tool.ts; pipeline-runs.ts: eviction
+    // prune; evidence-drain.ts: strategy-execution tracker and quality scores, #121).
     const callsByFile: Record<string, number> = {};
     for (const f of readdirSync(SRC_DIR, { recursive: true }) as string[]) {
       if (!f.endsWith(".ts") || f.includes("__tests__")) continue;
@@ -182,7 +182,8 @@ describe("evidence repository wiring", () => {
       const calls = code.match(/\bgetEvidenceRepo\s*\(/g)?.length ?? 0;
       if (calls > 0) callsByFile[f] = calls;
     }
-    expect(callsByFile).toEqual({ "index.ts": 3, "pipeline-runs.ts": 1, "evidence-drain.ts": 2 });
+    expect(callsByFile).toEqual({ "index.ts": 2, "pipeline-runs.ts": 1, "evidence-drain.ts": 2 });
+    expect(readFileSync(join(SRC_DIR, "index.ts"), "utf-8")).toContain("registerQualityHistoryTool(server, getEvidenceRepo)");
   });
 
   // Real server over stdio (the built entry point, as `pnpm build && pnpm

@@ -9,6 +9,7 @@ import { startStdioServer, type StdioServer, type StdioServerOptions } from "./s
 import fixture from "./fixtures/define-delivery-command.json";
 import { digest, makeReviewAuthority, makeReviewRepo } from "./fixtures/review-dossier.js";
 import { RunFiles } from "../run-files.js";
+import { readText } from "./helpers/read-text.js";
 
 type ReviewInvocation = Extract<NextAction, { kind: "spawn_subagents" }>;
 type ReviewEvidence = { status: "clear" | "inconclusive" | "finding"; citations: { source_id: string; quote: string }[] };
@@ -104,7 +105,7 @@ const SEMANTIC_ISSUE_CASES = [
   ["missing_edge_case", "missing_edge_case (finding)", true],
   ["scope_creep", "scope_creep (finding)", false],
   ["missing_edge_case", "missing_edge_case (finding)", false],
-  ["invented_quote", "reply_refused (citations_invalid): the reviewer's last reply was refused, and this content is not reviewed again in this run", false],
+  ["invented_quote", "reply_refused (citations_invalid): the reviewer's last reply was refused as an earlier one was, and this content is not reviewed again in this run", false],
   ["clean", null, false],
   ["covered", null, false],
   ["inconclusive", "missing_edge_case (inconclusive)", false],
@@ -652,8 +653,16 @@ it("prepares a review of the operator-approved revisions through the packaged to
     await assertReviewRefusal(server, args, "review_authority_invalid");
     save({ base_revision: candidate.large });
     await assertReviewRefusal(server, args, "review_revision_invalid");
+    // A diff longer than one response is read by the pages of the reply's text.
     save({ reviewed_revision: candidate.large });
-    await assertReviewRefusal(server, args, "review_response_too_large");
+    const paged = await readText(async (request) => {
+      const { text, isError } = await server!.call("get_pipeline_state", request);
+      return { content: [{ type: "text", text }], isError };
+    }, args);
+    const { implementation_review: long } = paged.value as { implementation_review: { diff: string; diff_sha256: string } };
+    expect(paged.pages).toBeGreaterThan(5);
+    expect(long.diff.split("\n+large line")).toHaveLength(50_001);
+    expect(long.diff_sha256).toBe(digest(long.diff));
     await server.close();
     save();
     const fork = join(output, "other-repository");

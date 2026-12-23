@@ -203,14 +203,4 @@ describe("submit_action_result and a file_written", () => {
     expect(refused).toEqual({ isError: true, body: { error: expect.objectContaining({ code: "no_pending_write", pending_action: null }) } });
     expect(kept("run_wrnull_disk")).toEqual(before);
   });
-
-  it("gives a write kept by an earlier version, read back from disk, the digest of its content", async () => {
-    const run_id = "run_wrlegacy_disk";
-    const { state, write } = keepRun("run_wrlegacy_seed");
-    const { content_sha256: _dropped, ...legacy } = write;
-    new RunFiles(RUNS_DIR).write({ ...state, run_id }, legacy);
-    expect(kept(run_id).action).toEqual({ ...legacy, content_sha256: contentSha256(write.content) });
-    const accepted = await submit(run_id, { kind: "file_written", path: write.path, bytes: 1, content_sha256: contentSha256(write.content) });
-    expect(accepted.isError).toBe(false);
-  });
 });

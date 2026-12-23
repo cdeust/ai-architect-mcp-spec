@@ -2,24 +2,41 @@
  * The runs of the server (#121): in memory while they are used, and each in
  * a file of its own, so that a restart of the server does not lose them.
  *
- * The memory side is the run store as it was (TTL and cap on finished runs,
- * run-store.ts) with the pending action of each run beside it. The file side
- * (run-files.ts) follows it: a run is written each time it is kept, read when
- * a tool names a run the memory does not hold, and removed when the run store
- * drops the run. The first use applies the run store's two bounds to the
- * files left by earlier server processes.
+ * The files are the store and the memory is a cache of it: no count bounds
+ * either. A run nobody named for IDLE_RUN_MS leaves the memory. When it is
+ * finished its file goes with it; when it is not, its file stays and the run
+ * is read back from there the next time a tool names it. A file nobody wrote
+ * to for ABANDONED_RUN_MS is that of a run its host will not come back to,
+ * and goes too. So the memory holds the runs of the last half hour, and the
+ * directory those of the last thirty days, however many there have been.
+ *
+ * Until 2026-12-23 both held at most 64 runs, and the 65th file removed a run
+ * in progress (docs/design/work-follows-its-input.md).
  */
-import {
-  InMemoryRunStore,
-  RUN_STORE_MAX_RUNS,
-  RUN_STORE_TTL_MS,
-  isTerminalRun,
-  withContentDigest,
-  type Clock,
-  type NextAction,
-  type PipelineState,
-} from "@prd-gen/orchestration";
+import { isTerminalRun, type NextAction, type PipelineState } from "@prd-gen/orchestration";
 import type { KeptRun, RunFiles } from "./run-files.js";
+
+/**
+ * How long a run stays in memory, and a finished one on disk, after a tool
+ * last named it. It is a delay and not a limit on the work: past it a run in
+ * progress is read from its file, and a finished run has been written to the
+ * user's files by its own last steps. It is the retention PRIVACY.md states
+ * for the text of a finished run.
+ *
+ * source: PRIVACY.md, "What is stored", `~/.prd-gen/runs/` (#121).
+ */
+export const IDLE_RUN_MS = 30 * 60 * 1_000;
+
+/**
+ * How long the file of a run in progress stays after it was last written. A
+ * run is driven by a conversation, which holds its id; Claude Code deletes a
+ * conversation nobody used for 30 days, and nothing can name the run then.
+ *
+ * source: https://code.claude.com/docs/en/data-usage (read 2026-12-23):
+ * session transcripts are kept "for 30 days by default to enable session
+ * resumption" (`cleanupPeriodDays`).
+ */
+export const ABANDONED_RUN_MS = 30 * 24 * 60 * 60 * 1_000;
 
 export type FoundRun =
   | { readonly kind: "found"; readonly run: KeptRun }
@@ -27,35 +44,32 @@ export type FoundRun =
   | { readonly kind: "unreadable"; readonly reason: string };
 
 export interface KeptRunsOptions {
-  /** Called once per run dropped from memory, after its file is removed. */
+  /** Called once per run dropped for good, after its file is removed. */
   readonly onDrop?: (runId: string) => void;
   /** Where a state that could not be written is reported. */
   readonly warn?: (message: string) => void;
-  readonly ttlMs?: number;
-  readonly maxRuns?: number;
-  readonly clock?: Clock;
+  /** Injected so that a test passes time without sleeping. */
+  readonly clock?: () => number;
+}
+
+interface Entry {
+  readonly run: KeptRun;
+  /** Whether the file of the run holds this state: false when it could not be written. */
+  readonly written: boolean;
+  usedAt: number;
 }
 
 export class KeptRuns {
-  private readonly store: InMemoryRunStore;
-  private readonly actions = new Map<string, NextAction>();
+  private readonly runs = new Map<string, Entry>();
   private readonly warned = new Set<string>();
-  private swept = false;
+  private readonly clock: () => number;
+  private sweptAt = Number.NEGATIVE_INFINITY;
 
   constructor(
     private readonly files: RunFiles,
     private readonly options: KeptRunsOptions = {},
   ) {
-    this.store = new InMemoryRunStore({
-      ttlMs: options.ttlMs,
-      maxRuns: options.maxRuns,
-      clock: options.clock,
-      onEvict: (runId) => {
-        this.actions.delete(runId);
-        this.files.remove(runId);
-        options.onDrop?.(runId);
-      },
-    });
+    this.clock = options.clock ?? Date.now;
   }
 
   /**
@@ -65,14 +79,15 @@ export class KeptRuns {
    *                said once per cause, and the run stays in memory only.
    */
   keep(state: PipelineState, action: NextAction): void {
-    this.sweepOnce();
-    this.store.set(state);
-    this.actions.set(state.run_id, action);
+    this.sweep();
+    let written = true;
     try {
       this.files.write(state, action);
     } catch (error) {
+      written = false;
       this.warnOnce(String((error as NodeJS.ErrnoException).code ?? error), state.run_id, error);
     }
+    this.runs.set(state.run_id, { run: { state, action }, written, usedAt: this.clock() });
   }
 
   /**
@@ -84,43 +99,69 @@ export class KeptRuns {
    *                `unknown`: the file is left for whoever looks into it.
    */
   find(runId: string): FoundRun {
-    this.sweepOnce();
-    const state = this.store.get(runId);
-    if (state !== undefined) return { kind: "found", run: { state, action: this.actions.get(runId) ?? null } };
+    this.sweep();
+    const entry = this.runs.get(runId);
+    if (entry !== undefined) {
+      entry.usedAt = this.clock();
+      return { kind: "found", run: entry.run };
+    }
     const read = this.files.read(runId);
     if (read.kind === "absent") return { kind: "unknown" };
-    if (read.kind === "unreadable") return read;
-    this.store.set(read.run.state);
-    if (read.run.action === null) return read;
-    // A write kept by an earlier version has no digest: give it the digest of
-    // its content, so the pages served from it carry what the host checks.
-    const action = withContentDigest(read.run.action);
-    this.actions.set(runId, action);
-    return { kind: "found", run: { state: read.run.state, action } };
+    if (read.kind === "found") this.runs.set(runId, { run: read.run, written: true, usedAt: this.clock() });
+    return read;
   }
 
   /** The runs in memory that have not reached their last step. */
   inFlightCount(): number {
-    return this.store.list().filter((state) => !isTerminalRun(state)).length;
+    this.sweep();
+    return [...this.runs.values()].filter(({ run }) => !isTerminalRun(run.state)).length;
   }
 
-  private sweepOnce(): void {
-    if (this.swept) return;
-    this.swept = true;
-    this.files.sweep({
-      ttlMs: this.options.ttlMs ?? RUN_STORE_TTL_MS,
-      maxRuns: this.options.maxRuns ?? RUN_STORE_MAX_RUNS,
-      now: (this.options.clock ?? Date.now)(),
-    });
+  /**
+   * postcondition: no run idle for IDLE_RUN_MS is in memory, except one in
+   *                progress whose file could not be written, which nothing
+   *                else holds; the finished ones have no file either. The
+   *                files are looked through at the first use, for those of
+   *                earlier servers, and then at most once per IDLE_RUN_MS.
+   */
+  private sweep(): void {
+    const now = this.clock();
+    for (const [runId, { run, written, usedAt }] of this.runs) {
+      if (now - usedAt < IDLE_RUN_MS) continue;
+      const finished = isTerminalRun(run.state);
+      if (!finished && !written) continue;
+      this.runs.delete(runId);
+      if (!finished) continue;
+      this.files.remove(runId);
+      this.dropped(runId);
+    }
+    if (now - this.sweptAt < IDLE_RUN_MS) return;
+    this.sweptAt = now;
+    const held = (runId: string) => this.runs.has(runId);
+    for (const runId of this.files.sweep({ finishedMs: IDLE_RUN_MS, abandonedMs: ABANDONED_RUN_MS, now, held })) {
+      this.dropped(runId);
+    }
+  }
+
+  /** What else belongs to the run goes too, best effort: a cleanup that fails must not fail the tool call it runs in. */
+  private dropped(runId: string): void {
+    try {
+      this.options.onDrop?.(runId);
+    } catch (error) {
+      this.warn(`[prd-gen] what run ${runId} left behind could not be removed (${String(error)}).`);
+    }
   }
 
   private warnOnce(cause: string, runId: string, error: unknown): void {
     if (this.warned.has(cause)) return;
     this.warned.add(cause);
-    const warn = this.options.warn ?? ((message: string) => console.error(message));
-    warn(
+    this.warn(
       `[prd-gen] the state of run ${runId} could not be written (${String(error)}); ` +
         "runs stay in memory only and do not survive a restart of the server.",
     );
+  }
+
+  private warn(message: string): void {
+    (this.options.warn ?? ((text: string) => console.error(text)))(message);
   }
 }

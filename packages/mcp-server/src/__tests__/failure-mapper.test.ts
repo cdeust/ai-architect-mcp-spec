@@ -57,7 +57,7 @@ describe("mapFailuresToRetrievals", () => {
     expect(r.correctiveRetrievals).toHaveLength(6);
     for (const c of r.correctiveRetrievals) {
       expect(c.query.length).toBeGreaterThan(0);
-      expect(c.maxResults).toBeGreaterThan(0);
+      expect(c, "how many memories answer is Cortex's to decide").not.toHaveProperty("maxResults");
     }
   });
 

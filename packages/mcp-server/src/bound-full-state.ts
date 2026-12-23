@@ -3,26 +3,22 @@
  *
  * THE BUG THIS FIXES
  * ------------------
- * Phase 1c capped the unbounded *input* arrays individually, each derived as a
- * SHARE of the 100,000-char Claude Code MCP response budget:
- *   - codebase_grounding bundle fields  ≈ 90k  (PrdInputBundleSchema)
- *   - clarifications (50 turns × ~1k)    ≈ 50k
- *   - errors+error_kinds (50 × ~500)     ≈ 25k
- * The shares were computed independently and OVERLAP. A single state sitting at
- * all three caps serializes to 90k + 50k + 25k + (sections, prd_validation,
- * scalars) ≈ 165k+ — well over the 100,000-char ceiling — so the Claude Code
- * host REJECTS the whole response. The per-field caps bound each array in
- * isolation but never the AGGREGATE serialized state.
+ * A state is as large as what the run was given and wrote: the code graph, the
+ * answers of the operator, the sections, the reviews, the errors. Phase 1c
+ * bounded some of its arrays each to a share of the 100,000-char Claude Code
+ * MCP response budget; the shares overlapped, so the whole could still be
+ * rejected by the host, and what was past a share was dropped or refused.
  *
  * THE FIX
  * -------
- * Bound at the response boundary, not by shrinking the input contracts (the
- * inputs are legitimately that large; the contracts are correct). Measure the
+ * Bound at the response boundary, not by shrinking what a run holds. Measure the
  * serialized payload and, if it exceeds the budget, DEGRADE GRACEFULLY in
  * priority order — shed the least caller-relevant detail first, iteratively,
  * until it fits. Every shed is OBSERVABLE in the payload (omitted/elided flags
- * with original sizes) and the full detail stays reachable via a narrower
- * format selector — dynamic loading, never silent data loss.
+ * with original sizes) and the full detail stays reachable, via a narrower
+ * format selector or the pages of the whole state (`text_offset: 0`) — dynamic
+ * loading, never silent data loss. When what is never shed does not fit by
+ * itself, the caller serves those pages (get-pipeline-state.ts readFullState).
  *
  *   This mirrors ai-prd-builder ContextDecomposer's allocation (commit
  *   462de01): shed lowest-priority slots first until the assembled context
@@ -53,8 +49,7 @@
  * detail-escalation path on top of that. Ranked by caller value:
  *
  *   keep   1. scalar state + flags + counts   — tiny, the diagnostic skeleton.
- *   keep   2. errors[] / error_kinds[]         — THE documented purpose; already
- *                                                FIFO-capped at 50 (~25k worst).
+ *   keep   2. errors[] / error_kinds[]         — THE documented purpose.
  *   keep      a failed jira_result               — small, and its cause is a
  *                                                diagnosis.
  *   shed-3b   planning.revisions, then         — the Plan review's replies:
@@ -73,13 +68,13 @@
  *                                                estimates and links are in
  *                                                format:"define_handoff_v1",
  *                                                which also re-reads the kept
- *                                                Define. Generated prose has no
- *                                                input cap, so it is shed, after
- *                                                section content.
+ *                                                Define. Shed after section
+ *                                                content.
  *   shed-3 3. sections[] content               — work product; large only when
  *                                                many sections carry full
  *                                                markdown. Re-derivable from the
- *                                                exported PRD files.
+ *                                                exported PRD files, or read in
+ *                                                the pages of the state.
  *   shed-2 4. clarifications[] (oldest first)  — historical Q&A; the NEWEST turn
  *                                                is the most relevant, so elide
  *                                                from the front.
@@ -105,7 +100,7 @@
  */
 
 import { MAX_RESPONSE_CHARS, type PipelineState } from "@prd-gen/orchestration";
-import { selfMeasuredChars } from "./fit-page.js";
+import { largestFittingCount, selfMeasuredChars } from "./fit-page.js";
 
 /**
  * A shed marker left in place of an omitted blob field. Observable: the caller
@@ -129,7 +124,12 @@ export interface Degradation {
   readonly reclaimed_chars: number;
   /** For elision: how many array elements were dropped. */
   readonly dropped?: number;
+  /** For elision: how to read the elements dropped. */
+  readonly hint?: string;
 }
+
+/** Where everything a response shed is read whole, at any point of the run. */
+const WHOLE_STATE = `the pages of the whole state, via get_pipeline_state(run_id, format:"full", text_offset: 0)`;
 
 /**
  * The bounded full-state payload. `__bounded` is present and `applied`
@@ -174,24 +174,22 @@ function wireChars(payload: unknown): number {
 }
 
 /**
- * Bound a PipelineState for format:"full" so its pretty-printed serialization
- * never exceeds the Claude Code 100,000-char MCP response budget.
+ * Fit a PipelineState for format:"full" to the Claude Code 100,000-char MCP
+ * response budget, by its pretty-printed serialization.
  *
  * Precondition: `state` is a valid PipelineState (already schema-parsed).
  * Postcondition:
  *   - wireChars(result.state + result.__bounded) <= MAX_RESPONSE_CHARS, OR
  *     every tier has been shed and the fields no tier sheds still exceed it:
- *     the diagnostic skeleton (errors ≤ ~25k under the Phase 1c caps) and the
- *     fields without an input cap or a tier, such as feature_description,
- *     the planning ledger, the criterion of a clarification and the
- *     operator's answer (plan_revision.clarification). That floor is returned with all
- *     sheds recorded (observable), never a silent pass, and final_chars says
- *     it is over the budget.
+ *     the diagnostic skeleton (errors) and the fields without a tier, such as
+ *     feature_description, the planning ledger, the criterion of a
+ *     clarification and the operator's answer (plan_revision.clarification).
+ *     final_chars then says so, and the caller serves the pages of the whole
+ *     state instead of this floor.
  *   - every field removed/truncated is recorded in __bounded.applied with the
- *     chars it reclaimed, and the full detail is reachable via the hint's
+ *     chars it reclaimed, and the full detail is reachable via the hint: a
  *     narrower format (grounding, define_handoff_v1, and plan_review for the
- *     Plan review's model text at any point of the run) or the exported
- *     files (section content, 07-jira-tickets.md).
+ *     Plan review's model text), or the pages of the whole state.
  *   - the irreducible diagnostic skeleton (scalars, flags, counts, errors[],
  *     error_kinds[]) is NEVER shed.
  *
@@ -266,29 +264,25 @@ export function boundFullStateResponse(state: PipelineState): BoundedFullState {
 
   // ── Shed 2: clarifications[] — elide OLDEST first, keep newest ──────────────
   // The most recent turn is the most relevant; drop from the front until fit.
-  if (!fits() && Array.isArray(work.clarifications) && work.clarifications.length > 0) {
-    const full = work.clarifications as unknown[];
-    const before = serializedChars(full);
-    let kept = full.slice();
-    // Binary-free linear shrink: drop oldest one at a time until it fits or
-    // only the newest turn remains. At most MAX_CLARIFICATION_TURNS (50)
-    // iterations — bounded, terminates.
-    while (kept.length > 1) {
-      work.clarifications = kept;
-      if (fits()) break;
-      kept = kept.slice(1); // drop oldest
-    }
-    work.clarifications = kept;
-    const dropped = full.length - kept.length;
-    if (dropped > 0) {
-      const reclaimed = before - serializedChars(kept);
-      applied.push({
+  // At least one is kept, so that the answer the run stands on is read.
+  const turns = work.clarifications as unknown[];
+  if (!fits() && turns.length > 1) {
+    const before = serializedChars(turns);
+    const shed = applied.length;
+    // The size of the response with the newest `count` turns and the record of the others.
+    const keep = (count: number): number => {
+      work.clarifications = turns.slice(-count);
+      applied.splice(shed, 1, {
         field: "clarifications",
         kind: "elided",
-        reclaimed_chars: reclaimed,
-        dropped,
+        reclaimed_chars: before - serializedChars(work.clarifications),
+        dropped: turns.length - count,
+        hint: WHOLE_STATE,
       });
-    }
+      return shippedChars();
+    };
+    // All of them do not fit: the largest count that does leaves one out at least.
+    keep(largestFittingCount(keep, turns.length, budget));
   }
 
   // ── Shed 3: sections[] content — strip markdown bodies, keep status rows ────
@@ -311,7 +305,7 @@ export function boundFullStateResponse(state: PipelineState): BoundedFullState {
           [field]: {
             omitted: true,
             chars: serializedChars(text),
-            hint: "section markdown is in the exported PRD file (written_files)",
+            hint: `section markdown is in the exported PRD file (written_files), or in ${WHOLE_STATE}`,
           } satisfies OmittedStub,
         };
       }
@@ -343,8 +337,7 @@ export function boundFullStateResponse(state: PipelineState): BoundedFullState {
 
 /**
  * Shed 3b: the model text of the independent Plan review, each field whole.
- * The attempts sent back (`planning.revisions`, up to MAX_PLAN_REVISIONS
- * proposals and verdicts, each up to MODEL_REPLY_MAX_CHARS) go first, then the
+ * The attempts sent back (`planning.revisions`) go first, then the
  * proposal of a refused revision, the parent run's question and proposal a
  * clarification answers (`plan_revision_context`), then the current proposal
  * and the current verdict. Every one is served back, at any point of the run,
@@ -419,20 +412,18 @@ export interface BoundedGrounding {
  *
  * WHY THIS IS BOUNDED TOO
  * -----------------------
- * codebase_grounding (input-capped ≈ 90k via PrdInputBundleSchema) and
- * prd_validation (input-capped ≈ 10k) each fit the 100,000-char budget ALONE,
- * but at their caps TOGETHER they reach ~100,257 wire chars — over budget. So
+ * codebase_grounding and prd_validation can each fit the 100,000-char budget
+ * and overshoot it together (100,257 wire chars, measured 2026-06-10). So
  * this narrow selector cannot blindly ship both. codebase_grounding is the
  * NAMED purpose of format:"grounding", so it is kept; prd_validation is shed to
  * a stub pointing at format:"validation" only when the pair overshoots.
- *   source: measured 2026-06-10 — both blobs at input caps serialize to 100,257
- *   wire chars > MAX_RESPONSE_CHARS (100,000).
  *
  * Precondition: `state` is a valid PipelineState.
- * Postcondition: wireChars(result) <= MAX_RESPONSE_CHARS (codebase_grounding
- *   alone is ≤ ~90k, so keeping it + shedding prd_validation always fits); any
- *   shed is recorded in __bounded.applied and the shed blob is re-fetchable via
- *   the stub hint (format:"validation").
+ * Postcondition: wireChars(result) <= MAX_RESPONSE_CHARS unless
+ *   codebase_grounding is over it by itself, in which case the caller pages
+ *   the text of the reply (text-page.ts); any shed is recorded in
+ *   __bounded.applied and the shed blob is re-fetchable via the stub hint
+ *   (format:"validation").
  */
 export function boundGroundingResponse(state: PipelineState): BoundedGrounding {
   const applied: Degradation[] = [];

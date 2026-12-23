@@ -236,10 +236,18 @@ describe("architect-os starts a reviewed planning run on the built bundle", () =
     ["no drafter", { PRD_GEN_PLAN_DRAFTER: "" }],
     ["a route of three parts", { PRD_GEN_PLAN_REVIEWER: "anthropic/claude/extra" }],
     ["one model for both roles", { PRD_GEN_PLAN_REVIEWER: routeEnv({ ...reviewer, model: drafter.model }) }],
-    ["no verdict cap", { PRD_GEN_PLAN_VERDICT_CAP: "" }],
+    ["a verdict cap of zero", { PRD_GEN_PLAN_VERDICT_CAP: "0" }],
   ])("refuses to start a planning run with %s configured", async (_name, env) => {
     const producer = await connect(env);
     await expect(producer.call("start_pipeline", START)).rejects.toThrow('"code":"plan_models_unavailable"');
+  });
+
+  it("starts a planning run with no verdict cap configured, which bounds no verdict", async () => {
+    const producer = await connect({ PRD_GEN_PLAN_VERDICT_CAP: "" });
+    const { run_id } = JSON.parse(await producer.call("start_pipeline", START)) as { run_id: string };
+    const { state } = JSON.parse(await producer.call("get_pipeline_state", { run_id, format: "full" }));
+    expect(state.planning_request).toMatchObject({ step: PLAN_STEP });
+    expect(state.planning_request).not.toHaveProperty("verdict_cap");
   });
 
   it("carries only the two Git files between two independent stdio servers", async () => {

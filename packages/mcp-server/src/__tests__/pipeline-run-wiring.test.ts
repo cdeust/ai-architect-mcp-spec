@@ -1,7 +1,7 @@
-import { getRetryArmForRun, MAX_ATTEMPTS_BASELINE } from "@prd-gen/benchmark";
-import { newPipelineState, RUN_STORE_TTL_MS } from "@prd-gen/orchestration";
+import { getRetryArmForRun } from "@prd-gen/benchmark";
+import { newPipelineState } from "@prd-gen/orchestration";
 import { afterEach, expect, it, vi } from "vitest";
-import type { KeptRunsOptions } from "../kept-runs.js";
+import { IDLE_RUN_MS, type KeptRunsOptions } from "../kept-runs.js";
 import type { RunFiles } from "../run-files.js";
 import { withRetryPolicy } from "../retry-policy-wiring.js";
 
@@ -40,7 +40,7 @@ it("releases the evidence for an expired completed run and tolerates an absent r
   runs.keep({ ...finished, current_step: "complete" }, { kind: "done", summary: "Saved", artifacts: [] });
   expect(pruneRunEvidence).not.toHaveBeenCalled();
 
-  now += RUN_STORE_TTL_MS;
+  now += IDLE_RUN_MS;
   expect(runs.find(run_id)).toEqual({ kind: "unknown" });
   expect(pruneRunEvidence).toHaveBeenCalledExactlyOnceWith(run_id);
 
@@ -56,16 +56,16 @@ it("builds a run id from the base-36 clock and the first six base-36 digits of t
   expect(generateRunId()).toBe("run_loyw3v28_4fzzzx");
 });
 
-it("assigns the baseline retry budget and the run's benchmark arm", () => {
+it("assigns the run's benchmark arm, and no number of attempts", () => {
   const state = newPipelineState({ run_id: "run_retry_defaults", feature_description: "Keep a receipt" });
   expect(withRetryPolicy(state)).toEqual({
     ...state,
-    retry_policy: { maxAttempts: MAX_ATTEMPTS_BASELINE, arm: getRetryArmForRun(state.run_id) },
+    retry_policy: { arm: getRetryArmForRun(state.run_id) },
   });
   expect(state.retry_policy).toBeNull();
 });
 
-it("keeps an already configured retry budget and arm", () => {
+it("keeps an already configured retry policy", () => {
   const state = newPipelineState({ run_id: "run_retry_resume", feature_description: "Keep a receipt" });
   const resumed = { ...state, retry_policy: { maxAttempts: 12, arm: "without_prior_violations" as const } };
   expect(withRetryPolicy(resumed)).toBe(resumed);
@@ -83,10 +83,10 @@ it.each(["run_mx5b3wbc_opsv4e", "run_mx5b7mcd_4bel3w"])(
     };
     const planning = newPipelineState({ run_id, feature_description: "Keep a receipt", planning_request });
     expect(withRetryPolicy(planning)).toEqual({
-      ...planning, retry_policy: { maxAttempts: MAX_ATTEMPTS_BASELINE, arm: "with_prior_violations" },
+      ...planning, retry_policy: { arm: "with_prior_violations" },
     });
     // The same id outside a planning run keeps the arm it drew: the ablation is unchanged.
     const other = newPipelineState({ run_id, feature_description: "Keep a receipt" });
-    expect(withRetryPolicy(other).retry_policy).toEqual({ maxAttempts: MAX_ATTEMPTS_BASELINE, arm: "without_prior_violations" });
+    expect(withRetryPolicy(other).retry_policy).toEqual({ arm: "without_prior_violations" });
   },
 );

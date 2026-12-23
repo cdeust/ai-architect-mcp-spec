@@ -120,8 +120,8 @@ it("returns the refused criterion to the hosted action reader without granting a
     ...PLANNING_START, planning_stage: "define", accepted_intent_v1: { source_sha256: sha, feature_sha256: sha },
   });
   const page = body(await call("get_pipeline_state", { run_id, format: "action", invocation_offset: 0 }));
-  // Its drafter repaired from the review twice before the finding came back to the host.
-  expect(seen.filter((done) => done.kind === "write_file" && done.path.includes("10-verification-report"))).toHaveLength(3);
+  // Its drafter repaired from the review once; the same finding came back, and with it the host's turn.
+  expect(seen.filter((done) => done.kind === "write_file" && done.path.includes("10-verification-report"))).toHaveLength(2);
   const diagnostic = { blocked_claims: [
     { claim_type: "acceptance_criteria_completeness", claim_id: REFUSED, ordinal: expect.any(Number), verdict: "FAIL" },
   ] };

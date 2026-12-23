@@ -17,8 +17,8 @@ import {
   awaitsDefineAcceptance, DEFINE_ACCEPTANCE_QUESTION, NextActionSchema, PipelineStateSchema, readDefineHandoff, type PipelineState,
 } from "@prd-gen/orchestration";
 import { runs } from "../pipeline-runs.js";
-import * as bounds from "../bound-full-state.js";
 import { registerPipelineTools } from "../pipeline-tools.js";
+import { readText } from "./helpers/read-text.js";
 import { drafter, makePlanningHost, panel, PLAN_STEP, PLANNING_ENV, PLANNING_START, PLANNING_VERDICT_CAP, reviewer, routeEnv } from "./fixtures/planning-host.js";
 
 let client: Client;
@@ -70,11 +70,12 @@ const REFUSALS = {
   plan_define_mismatch: "Hosted Plan requires the exact reviewed Define files for this intent, Step, policy and route pair.",
   plan_stage_incomplete: "Hosted Define requires plan_step, prd_context and an accepted, nonblank intent.",
   plan_policy_requires_step: "Policy skills require a planning run.",
-  plan_policy_too_large: "The complete policy input exceeds the model action budget.",
+  plan_grounding_requires_step: "Codebase observations require a planning run.",
   plan_intent_mismatch: "An accepted intent requires plan_step and the exact feature_description accepted by the host.",
   plan_external_codebase_unsupported: "A planning run connects Architect OS to Spec only: it takes no codebase_path.",
   plan_models_unavailable:
-    "Configure PRD_GEN_PLAN_DRAFTER and PRD_GEN_PLAN_REVIEWER (provider/model) with different models for plan drafting and review, and PRD_GEN_PLAN_VERDICT_CAP (a positive whole number) for its self-check verdicts.",
+    "Configure PRD_GEN_PLAN_DRAFTER and PRD_GEN_PLAN_REVIEWER (provider/model) with different models for plan drafting and review. " +
+    "PRD_GEN_PLAN_VERDICT_CAP, when it is set, is a positive whole number: the most self-check verdicts the operator pays for. Unset, every claim is judged.",
   cortex_mode_unsupported: "A run with plan_step makes no Cortex call (cortex_enabled false); any other run calls Cortex (cortex_enabled true).",
   plan_panel_route_required:
     "This planning run may draft a section whose architecture claims need a second, independent judge: configure PRD_GEN_PLAN_PANEL_REVIEWER (provider/model) with a model other than the drafter's and the reviewer's, or declare a prd_context and request_size that plan no such section.",
@@ -144,7 +145,7 @@ async function finish(envelope: { run_id: string; action: unknown }, respond: Re
   throw new Error("The planning run never ended");
 }
 
-describe("hosted Define from Codebase observations", () => {
+describe("a Define from Codebase observations", () => {
   const symbol = { qualified_name: "src/reader.ts::read<T>", file_path: "src/reader.ts", match_mode: "exact_name" };
   const grounding = {
     commit: "a".repeat(40), tree: "b".repeat(40),
@@ -188,16 +189,81 @@ describe("hosted Define from Codebase observations", () => {
     expect(changed.isError).toBe(true);
   });
 
-  it("refuses grounding outside hosted Define and rejects unfiltered or incompatible observations", async () => {
+  it("refuses grounding outside a planning run and rejects unfiltered or incompatible observations", async () => {
     configure({});
-    await refused({ ...start, planning_stage: undefined }, "plan_stage_incomplete");
+    await refused({ feature_description: start.feature_description, define_grounding_v1: grounding }, "plan_grounding_requires_step");
+    await refused({ ...start, plan_step: undefined }, "plan_grounding_requires_step");
     for (const bad of [
       { ...start, define_grounding_v1: { ...grounding, tree: "b".repeat(64) } },
       { ...start, define_grounding_v1: { ...grounding, candidate_symbols: [] } },
       { ...start, define_grounding_v1: { ...grounding, matched_symbols: [{ ...symbol, match_mode: "lexical" }] } },
       { ...start, define_grounding_v1: { ...grounding, matched_symbols: [{ ...symbol, file_path: "../outside" }] } },
       { ...start, define_grounding_v1: { ...grounding, matched_symbols: [symbol, symbol] } },
+      { ...start, planning_stage: undefined, define_grounding_v1: { ...grounding, matched_symbols: [symbol, symbol] } },
     ]) expect((await call("start_pipeline", bad)).isError).toBe(true);
+  });
+
+  it("carries the same observations through a run that asks its operator, up to the reviewed plan", async () => {
+    configure({});
+    const observed = {
+      ...grounding,
+      matched_paths: ["src/reader.ts"],
+      unresolved_references: [{ reference: "src/gone.ts", reason: "no_path" }],
+    };
+    const interactive = { ...PLANNING_START, define_grounding_v1: observed };
+    const result = await call("start_pipeline", interactive);
+    expect(result.isError, result.content[0]?.text).toBeFalsy();
+    const first = body(result) as { run_id: string; action: unknown };
+    const digest = hash(JSON.stringify(observed));
+    expect(first).toHaveProperty("state_summary.define_grounding_sha256", digest);
+    expect(first).not.toHaveProperty("state_summary.planning_stage");
+    expect(result.content[0]!.text.slice(result.content[0]!.text.indexOf("state_summary"))).not.toContain("unresolved_references");
+
+    const packet = JSON.stringify(observed).replaceAll("<", "\\u003c");
+    const answers: string[] = [];
+    const held = new Map<string, Set<boolean>>();
+    let accepted_question = 0;
+    const host = makePlanningHost();
+    const end = await finish(first, (action) => {
+      if (action.kind === "ask_user" && action.question_id === "define_acceptance") accepted_question++;
+      if (action.kind === "spawn_subagents") {
+        const role = /^(clarification_compose|section_generate|self_check_scope_coverage|spec_plan_draft|spec_plan_review)/.exec(action.batch_id)?.[0]
+          ?? "judge";
+        const seen = held.get(role) ?? new Set();
+        for (const { prompt } of action.invocations) {
+          expect(prompt).not.toContain("read<T>");
+          seen.add(prompt.includes(packet));
+          // A judge weighs what the operator answered beside what the graph shows.
+          if (role === "judge" && prompt.includes("operator_answers")) answers.push(prompt);
+        }
+        held.set(role, seen);
+      }
+      return host(action);
+    });
+    expect(end.action).toMatchObject({ kind: "done", outcome: { status: "passed", reasons: [] } });
+    expect(accepted_question).toBe(1);
+    for (const role of ["clarification_compose", "section_generate", "self_check_scope_coverage"]) {
+      expect([role, [...held.get(role)!]]).toEqual([role, [true]]);
+    }
+    expect(answers.length).toBeGreaterThan(0);
+
+    const get = (format: string) => call("get_pipeline_state", { run_id: first.run_id, format, plan_step: PLAN_STEP });
+    const summary = body(await get("summary"));
+    expect(summary).toHaveProperty("state_summary.define_grounding_sha256", digest);
+    const reviewed = body(await get("reviewed_plan_v1"));
+    expect(reviewed).toMatchObject({ reviewed_plan: { run_id: first.run_id, verdict: { status: "clear" } } });
+    expect(body(await get("define_handoff_v1"))).toHaveProperty("handoff.run_id", first.run_id);
+    // The hosted receipt is the hosted stage's alone.
+    expect(body(await get("define_review_v1"))).toHaveProperty("error.code", "define_review_unavailable");
+
+    // Other observations, or none, are not those the Define was reviewed on: neither it nor its plan is served.
+    const found = runs.find(first.run_id);
+    if (found.kind !== "found" || found.run.action?.kind !== "done") throw new Error("Missing run");
+    for (const define_grounding_v1 of [{ ...observed, tree: "c".repeat(40) }, undefined]) {
+      const planning_request = { ...found.run.state.planning_request, define_grounding_v1 };
+      runs.keep(PipelineStateSchema.parse({ ...found.run.state, planning_request }), found.run.action);
+      expect(body(await get("reviewed_plan_v1"))).toHaveProperty("error.code", "define_not_ready");
+    }
   });
 });
 
@@ -262,62 +328,44 @@ describe("planning policy on the MCP surface", () => {
     }
   });
 
-  it("returns a stable, machine-readable refusal for the private state", async () => {
-    // Read the table at module initialization, as a fresh stdio process does.
-    vi.resetModules();
-    const { planningSizeError } = await import("../pipeline-runs.js");
-    expect(planningSizeError("policy_state")).toEqual({
-      isError: true, content: [{ type: "text", text: JSON.stringify({ error: {
-        code: "policy_state_too_large",
-        message: "The complete policy state exceeds the MCP response budget. Request summary or action.",
-      } }) }],
-    });
-  });
-
-  it("refuses an oversized private diagnostic floor, preserving the narrow recovery path", async () => {
+  it("reads a state whose undroppable part is over the budget by the pages of the whole state", async () => {
     configure({});
     const start = await call("start_pipeline", { ...PLANNING_START, policy_skills });
-    const envelope = body(start) as { run_id: string; action: unknown };
-    const { run_id } = envelope;
+    const { run_id } = body(start) as { run_id: string };
     const saved = runs.find(run_id);
-    if (saved.kind !== "found") throw Error("The new run was not kept");
+    if (saved.kind !== "found" || !saved.run.action) throw Error("The new run was not kept");
     const { state, action } = saved.run;
-    if (!action) throw Error("The new action was not kept");
-    const large = { ...state, feature_description: "x".repeat(100_001) };
+    const large = { ...state, feature_description: "x".repeat(250_000) };
     runs.keep(large, action);
-    const full = () => call("get_pipeline_state", { run_id, format: "full" });
-    expect(body(await full())).toEqual({ error: {
-      code: "policy_state_too_large",
-      message: "The complete policy state exceeds the MCP response budget. Request summary or action.",
-    } });
+    const get = (args: Record<string, unknown>) => call("get_pipeline_state", args);
+    // No page was asked for: the reply is the first one all the same, and not a refusal.
+    const { value, pages } = await readText(get, { run_id, format: "full" });
+    expect(value).toEqual(JSON.parse(JSON.stringify(large)));
+    expect(pages).toBe(3);
     for (const format of ["action", "summary"]) {
-      const result = await call("get_pipeline_state", { run_id, format });
+      const result = await get({ run_id, format });
       expect(result.isError).toBeFalsy();
       expect(result.content[0]!.text.length).toBeLessThanOrEqual(100_000);
     }
-    // A real self-measured payload goes from 99,999 to 100,001 (the sixth
-    // digit of final_chars); exercise the inclusive contract at the seam.
-    const real = bounds.boundFullStateResponse;
-    const measured = vi.spyOn(bounds, "boundFullStateResponse").mockImplementationOnce(state => {
-      const bounded = real({ ...state, feature_description: "short" });
-      return { ...bounded, __bounded: { ...bounded.__bounded, final_chars: 100_000 } };
-    });
-    try {
-      expect(body(await full())).toHaveProperty("__bounded.final_chars", 100_000);
-    } finally {
-      measured.mockRestore();
-    }
-    runs.keep({ ...large, planning_request: undefined }, action);
-    expect(body(await full())).toHaveProperty("state.feature_description", large.feature_description);
-    runs.keep(state, action);
-    await finish(envelope, makePlanningHost());
+    // At the end of the text there is no page left to give.
+    const past = await get({ run_id, format: "full", text_offset: JSON.stringify(large).length });
+    expect(past.isError).toBe(true);
+    expect(past.content[0]!.text).toMatch(/text_offset \d+ out of range/);
   });
 
-  it("refuses policies outside planning, malformed policies and an oversized snapshot before any invocation", async () => {
+  it("starts with a policy longer than one response, whole", async () => {
+    configure({});
+    const skills = Array.from({ length: 40 }, (_, i) => ({ name: "iso-" + i, text: "x".repeat(16_385) }));
+    const started = await call("start_pipeline", { ...PLANNING_START, policy_skills: { ...policy_skills, skills } });
+    expect(started.isError, started.content[0]?.text).toBeFalsy();
+    const { run_id } = body(started) as { run_id: string };
+    const { value } = await readText(get => call("get_pipeline_state", get), { run_id, format: "full", text_offset: 0 });
+    expect(value).toHaveProperty("planning_request.policy_skills.skills", skills);
+  });
+
+  it("refuses policies outside planning and malformed policies before any invocation", async () => {
     configure({});
     await refused({ feature_description: "Dates", policy_skills }, "plan_policy_requires_step");
-    await refused({ ...PLANNING_START, policy_skills: { ...policy_skills, skills: Array.from({ length: 8 },
-      (_, i) => ({ name: "iso-" + i, text: "x".repeat(16384) })) } }, "plan_policy_too_large");
     for (const patch of [{ skills: [] }, { skills: [skill, skill] }, { commit: "main" }, { path: "local" }]) {
       expect((await call("start_pipeline", { ...PLANNING_START, policy_skills: { ...policy_skills, ...patch } })).isError)
         .toBe(true);
@@ -381,7 +429,6 @@ describe("start_pipeline for a planning run", () => {
     ["one model for both roles", { PRD_GEN_PLAN_REVIEWER: routeEnv({ ...reviewer, model: drafter.model }) }],
     ["a panel route of three parts", { PRD_GEN_PLAN_PANEL_REVIEWER: "google/gemini-3-pro/extra" }],
     ["a panel under the reviewer's model", { PRD_GEN_PLAN_PANEL_REVIEWER: routeEnv({ ...panel, model: reviewer.model }) }],
-    ["no verdict cap", { PRD_GEN_PLAN_VERDICT_CAP: undefined }],
     ["a verdict cap of zero", { PRD_GEN_PLAN_VERDICT_CAP: "0" }],
     ["a verdict cap with a sign", { PRD_GEN_PLAN_VERDICT_CAP: "+30" }],
     ["a verdict cap with a leading zero", { PRD_GEN_PLAN_VERDICT_CAP: "030" }],
@@ -412,6 +459,12 @@ describe("start_pipeline for a planning run", () => {
     configure({ PRD_GEN_PLAN_PANEL_REVIEWER: routeEnv(panel) });
     const { state } = await startedState({ ...PLANNING_START, request_size: "standard" });
     expect(state.planning_request).toEqual({ step: PLAN_STEP, drafter, reviewer, panel_reviewer: panel, verdict_cap: PLANNING_VERDICT_CAP });
+  });
+
+  it.each([["unset", undefined], ["empty", ""]])("judges every claim when the verdict cap is %s", async (_name, value) => {
+    configure({ PRD_GEN_PLAN_VERDICT_CAP: value });
+    const { state } = await startedState(PLANNING_START);
+    expect(state.planning_request).toStrictEqual({ step: PLAN_STEP, drafter, reviewer });
   });
 
   it("takes a verdict cap of any number of digits", async () => {
@@ -511,6 +564,11 @@ describe("a planning run driven over MCP", () => {
       { reviewed_define_v1: { define_handoff_v1, define_review_v1: define_review_v1.trimEnd() } },
       { reviewed_define_v1: { define_handoff_v1: "not JSON", define_review_v1 } },
       { plan_step: undefined, accepted_intent_v1: undefined, cortex_enabled: undefined },
+      { define_grounding_v1: {
+        commit: "a".repeat(40), tree: "b".repeat(40), producer: { version: "0.15.0", binary_sha256: hash("Codebase") },
+        graph_stats: { nodes: 3, edges: 2, communities: 1, processes: 0 },
+        matched_symbols: [{ qualified_name: "src/a.ts::a", file_path: "src/a.ts", match_mode: "exact_name" }],
+      } },
     ]) await refused({ ...start, ...change }, "plan_define_mismatch");
     await refused({ ...start, feature_description: "Changed" }, "plan_intent_mismatch");
     const missing = await call("start_pipeline", { ...start, reviewed_define_v1: { define_handoff_v1 } });
