@@ -18,8 +18,10 @@ STARTS = (*DATA, "scripts/**/*.sh", *(f".github/**/*.{kind}" for kind in ("sh", 
 # A program that is started where its workflow or its script has put it, by what it is in this repository.
 PUT = {"/etc/claude-code/": ".github/claude-review/", "$scratch/judge/${JUDGES[0]}": "scripts/rattle_record.py"}
 # The name of Python where a command begins, and what it is given. In a comment, or in the text of a program, it is no
-# command. The validators of Codex are alone in a folder that their script has just made.
-COMMAND = re.compile(r"""(?<![`\w.-])(?:/[\w/.]+/)?python3?[ \t]+(?!"\$scratch/[\w.]+\.py")(?=([^\n]*))""")
+# command.
+COMMAND = re.compile(r"""(?<![`\w.-])(?:/[\w/.]+/)?python3?[ \t]+(?=([^\n]*))""")
+# The programs that a script fetches at a digest, into a folder that it has just made: those of no file of ours.
+FETCHED = "$scratch/"
 PLANTED = "raise SystemExit(f'planted {__name__}')\n"
 # Those of every system: `subprocess` looks for `msvcrt`, which Linux has not. And the one that is installed.
 # source: https://docs.python.org/3/library/sys.html#sys.stdlib_module_names
@@ -63,6 +65,8 @@ def program_of(rest, after, code):
     name = rest.split()[0].strip("\"';)")
     for there, here in PUT.items():
         name = name.replace(there, here)
+    if name.startswith(FETCHED):
+        return (name,)
     parts = name.split("/")
     [file, *_] = [one for at in range(len(parts)) if (ROOT / (one := "/".join(parts[at:]))).is_file()]
     return (file,)
@@ -99,6 +103,8 @@ class PlantedTests(unittest.TestCase):
         for options, program in sorted(self.programs):
             with self.subTest(program=program[-1].strip()[:60]):
                 self.assertIn("-I", options)
+                if program[0].startswith(FETCHED):
+                    continue
                 said = self.started_among_planted(options, program)
                 self.assertNotRegex(said, "planted|ModuleNotFoundError")
                 # Whatever it reads as it starts is there, so that it came to the last of its modules.
@@ -111,13 +117,14 @@ class PlantedTests(unittest.TestCase):
         script = """
             # python3 commented.py
             echo "python3: here" && python3 -B scripts/rattle_record.py ask; x="$(/usr/bin/python3 -I -m pip install)"
-            python3 "$scratch/validate.py" . || python3 -I - "$1" <<'END'
+            python3 -B "$scratch/validate.py" . || python3 -I - "$1" <<'END'
             import json
             END
         """
         found = [
             (("-B",), ("scripts/rattle_record.py",)),
             (("-I",), ("-m", "pip")),
+            (("-B",), ("$scratch/validate.py",)),
             (("-I",), ("-c", "            import json")),
         ]
         self.assertEqual(list(started_in(script)), found)

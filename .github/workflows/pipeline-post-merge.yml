@@ -847,11 +847,12 @@ jobs:
 
   # The success of `proofs` says that the decisions of some commit are proved. A proved table says whether that is the
   # commit that is about to be tagged. It is a job apart: the one that tags holds a key that writes, and checks nothing
-  # out. This one takes the script from the commit of the run, which is one of main.
+  # out. This one takes the script from the commit of the run, which is one of main. A merge that waits, or that another
+  # run tests, leaves no commit to prove: the run then ends green, with this job skipped as the others are.
   proof-stands:
     name: proof of the tested commit
     needs: [contract, proofs]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && needs.contract.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read

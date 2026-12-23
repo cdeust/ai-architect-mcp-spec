@@ -12,8 +12,10 @@ from resolver_played import (
     MERGED,
     OLD_HEAD,
     PR,
+    PROVED,
     REPO,
     FakeGitHub,
+    called,
     comment,
     event,
     gate_jobs,
@@ -99,6 +101,46 @@ class OneSourceTests(unittest.TestCase):
                         self.merges(**how)
                     else:
                         self.refused("^source merge gate requires completed gate-linux$", **how)
+
+    def judged(self, *calls):
+        return {"gate_runs": [gate_run(referenced_workflows=list(calls))]}
+
+    def test_what_the_gate_judged_is_said_by_github_and_not_by_the_gate(self):
+        """The gate.yml of another branch names its jobs as it likes, and calls the proof of the commit that it likes."""
+        gates = f"{REPO}/.github/workflows/"
+        ours = called(PROVED, "gate-lane.yml", "gate-proof.yml")
+        self.merges(**self.judged(*ours))
+        self.merges(**self.judged(ours[1]))
+        chosen = {"path": f"{gates}gate-proof.yml@{PROVED}", "sha": PROVED}
+        elsewhere = "source gate calls a workflow that is not of the commit that it ran on"
+        for name, calls in {
+            "of a chosen digest, which has no ref": [chosen],
+            "of a chosen digest, beside one of its own": [chosen, *ours],
+            "of a branch": [{**chosen, "path": f"{gates}gate-proof.yml@main", "ref": "refs/heads/main"}],
+            # The workflow that it calls so calls the proof with `./`, from the commit of that pull request.
+            "of the merge of another pull request, which calls the proof": [
+                {"path": f"{gates}around.yml@refs/pull/8/merge", "sha": PROVED, "ref": "refs/pull/8/merge"},
+                *called(PROVED, "gate-proof.yml", ref="refs/pull/8/merge"),
+            ],
+            "of a branch, which calls the proof": [
+                {"path": f"{gates}around.yml@next", "sha": PROVED, "ref": "refs/heads/next"},
+                *called(PROVED, "gate-proof.yml", ref="refs/heads/next"),
+            ],
+            "of another repository": [{**ours[1], "path": ours[1]["path"].replace(REPO, "somebody/a-fork")}],
+            "of two commits": [*ours, *called(OLD_HEAD, "gate-proof.yml")],
+        }.items():
+            with self.subTest(name):
+                self.refused(elsewhere, **self.judged(*calls))
+        for calls in (ours[:1], [], None):
+            with self.subTest(calls=calls):
+                unproved = "^source gate proved no decision, .* Merge main into the branch, or push to it"
+                self.refused(unproved, gate_runs=[gate_run(referenced_workflows=calls)])
+        for sha in (None, "main", PROVED[:39]):
+            with self.subTest(sha):
+                self.refused("^GitHub did not return a full commit SHA$", **self.judged({**ours[1], "sha": sha}))
+        # GitHub says one commit, and a job has the name of another: the proof is not of what was judged.
+        self.refused(f"requires exactly one job gate-linux-proofs of {OLD_HEAD} / proof$",
+                     **self.judged(*called(OLD_HEAD, "gate-lane.yml", "gate-proof.yml")))
 
     def test_the_run_of_a_pull_request_names_it_or_its_head_does(self):
         """GitHub can leave the list of a run empty. The pull requests of its commit then say which one it is."""

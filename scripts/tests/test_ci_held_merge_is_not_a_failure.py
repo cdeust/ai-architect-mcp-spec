@@ -12,6 +12,8 @@ from types import SimpleNamespace
 import unittest
 import unittest.mock
 
+import yaml
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from resolver_played import ROOT, given, resolver
 
@@ -53,6 +55,47 @@ def run_main(outcome, attempt="1", woken_by="workflow_run"):
         ):
             code = ns["main"]()
         return code, out.getvalue(), err.getvalue(), output.read_text()
+
+
+# What GitHub has for a run that the gate of a pull request woke, once that gate passed.
+WOKEN = {
+    "github.event_name": "workflow_run",
+    "github.event.workflow_run.event": "pull_request",
+    "github.event.workflow_run.conclusion": "success",
+}
+OPERATORS = {"&&": " and ", "||": " or ", "!cancelled()": " True "}
+
+
+def holds(condition, known):
+    """Whether the `if:` of a job holds, for what is `known`; it fails on what it does not know how to read."""
+
+    def word(match):
+        name = match[0]
+        if name.startswith("'") or name in ("==", "!="):
+            return name
+        return OPERATORS[name] if name in OPERATORS else repr(known[name])
+
+    condition = condition.strip().removeprefix("${{").removesuffix("}}")
+    return eval(re.sub(r"'[^']*'|&&|\|\||[=!]=|!cancelled\(\)|[a-z][\w.-]*", word, condition), {"__builtins__": {}})
+
+
+def jobs_that_run(outputs, failed=()):
+    """The jobs of the workflow that GitHub runs when the resolver ends green with these outputs. One without a status
+    check of its own runs only when all that it needs succeeded.
+    source: docs.github.com, "Evaluate expressions in workflows and actions", "Status check functions"."""
+    results, known = {}, dict(WOKEN)
+    for name, job in yaml.safe_load(ENGINE.read_text())["jobs"].items():
+        needs = job.get("needs", [])
+        needs = [needs] if isinstance(needs, str) else needs
+        condition = job.get("if", "")
+        due = "!cancelled()" in condition or all(results[need] == "success" for need in needs)
+        runs = due and (not condition or holds(condition, known))
+        results[name] = ("failure" if name in failed else "success") if runs else "skipped"
+        known[f"needs.{name}.result"] = results[name]
+        # A job that wrote no output, and one that did not run, has the empty string for each.
+        for output in job.get("outputs", {"proved": None}):
+            known[f"needs.{name}.outputs.{output}"] = outputs.get(output, "")
+    return [name for name, result in results.items() if result != "skipped"]
 
 
 WAITS = (
@@ -165,11 +208,19 @@ class HeldMergeTests(unittest.TestCase):
                 self.assertIn("pr_number=7\n", outputs)
 
     def test_no_job_runs_after_a_waiting_resolver(self):
-        text = ENGINE.read_text()
-        closer = text.split("\n  close-issues:\n", 1)[1].split("\n    runs-on:", 1)[0]
-        self.assertIn("needs.resolve.outputs.pr_number != ''", closer)
-        contract = text.split("\n  contract:\n", 1)[1].split("\n    runs-on:", 1)[0]
-        self.assertIn("needs.resolve.outputs.run_tests == 'true'", contract)
+        """Whatever its place in the file: one that ran would find nothing to test, and end the run red."""
+        self.assertEqual(jobs_that_run({}), ["resolve"])
+        merged = {"pr_number": "7", "run_tests": "false"}
+        self.assertEqual(jobs_that_run(merged), ["resolve", "close-issues"])
+        every = list(yaml.safe_load(ENGINE.read_text())["jobs"])
+        self.assertEqual(jobs_that_run({**merged, "run_tests": "true"}), [it for it in every if it != "proof-record"])
+
+    def test_a_proof_that_failed_is_said_and_tags_nothing(self):
+        ran = jobs_that_run({"pr_number": "7", "run_tests": "true"}, failed=("proofs",))
+        self.assertIn("proof-stands", ran)
+        # That job ends red: it is given the result of the proof (test_ci_rattle_workflows.py).
+        ran = jobs_that_run({"pr_number": "7", "run_tests": "true"}, failed=("proofs", "proof-stands"))
+        self.assertNotIn("tag", ran)
 
 
 if __name__ == "__main__":

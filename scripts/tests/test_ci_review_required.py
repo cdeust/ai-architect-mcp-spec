@@ -21,8 +21,7 @@ def completed_jobs(*extra):
 
 class ReviewIsNotRequiredTests(unittest.TestCase):
     def test_resolver_accepts_the_gate_jobs_without_any_review_job(self):
-        # They say which commit the decisions were proved of.
-        self.assertEqual(resolver()["validate_jobs"](completed_jobs()), PROVED)
+        resolver()["validate_jobs"](completed_jobs(), PROVED)
 
     def test_resolver_ignores_the_review_job_in_every_state(self):
         namespace = resolver()
@@ -32,7 +31,7 @@ class ReviewIsNotRequiredTests(unittest.TestCase):
                     jobs = completed_jobs("review")
                     review = next(job for job in jobs if job["name"] == "review")
                     review.update(status=status, conclusion=conclusion)
-                    namespace["validate_jobs"](jobs)
+                    namespace["validate_jobs"](jobs, PROVED)
 
     def test_a_red_gate_job_still_blocks_with_a_green_review(self):
         namespace = resolver()
@@ -46,24 +45,24 @@ class ReviewIsNotRequiredTests(unittest.TestCase):
                     next(job for job in jobs if job["name"] == name)["conclusion"] = (
                         conclusion
                     )
-                    namespace["validate_jobs"](jobs)
+                    namespace["validate_jobs"](jobs, PROVED)
 
     def test_a_missing_or_doubled_gate_job_blocks(self):
         namespace = resolver()
         for name in REQUIRED:
             with self.subTest(missing=name), self.assertRaises(namespace["PostMergeError"]):
                 namespace["validate_jobs"](
-                    [job for job in completed_jobs() if job["name"] != name]
+                    [job for job in completed_jobs() if job["name"] != name], PROVED
                 )
             with self.subTest(doubled=name), self.assertRaises(namespace["PostMergeError"]):
-                namespace["validate_jobs"](completed_jobs(name))
+                namespace["validate_jobs"](completed_jobs(name), PROVED)
 
     def test_a_gate_job_still_running_blocks(self):
         namespace = resolver()
         jobs = completed_jobs()
         jobs[0].update(status="in_progress")
         with self.assertRaises(namespace["PostMergeError"]):
-            namespace["validate_jobs"](jobs)
+            namespace["validate_jobs"](jobs, PROVED)
 
     def test_what_reads_the_jobs_of_the_gate_names_no_review_job(self):
         source = (ROOT / ".github/claude-review/gate_run.py").read_text()

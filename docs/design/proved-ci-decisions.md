@@ -144,8 +144,8 @@ refuses the merge in two places:
 - **The resolver requires it by name.** A pull request runs its own `gate.yml`. One without the job,
   an older one included, is not merged by the resolver, which runs from `main`. It reads the jobs of
   the head of the pull request, so the proof of another head counts for nothing. The name says which
-  commit was proved, `gate-linux-proofs of <commit>`: GitHub writes it from the event when the job
-  starts, before anything of the pull request runs.
+  commit was proved, `gate-linux-proofs of <commit>`, and it has to be the one that GitHub says the
+  gate judged ([where it is read](#the-gate-that-judged)).
 
 What says which proofs run, and how, is held for the owner's hand
 ([below](#a-pull-request-does-not-judge-itself)). A change to a program, a theorem or a table is
@@ -252,22 +252,36 @@ merge that nothing allowed. Two
 pull requests that change only documents or other code never wait for each other, since neither
 changes what decides. A conflict holds the merge too, with the names of the files.
 
-**The gate that judged is one of main's.** The gate that runs is the one of the base
+<a id="the-gate-that-judged"></a>**The gate that judged is one of main's.** The gate that runs is the one of the base
 (`.github/gate/judge.sh`), and so are the four files that say whether to prove. A pull request can
 be opened on another branch, whose gate accepts more, judged there, and then turned to `main`: its
 runs still count for its head. What the list has in the result does not always say so: when the pull
 request changes nothing of it, the result has what `main` has, whichever gate judged. So one more
 fact is read: whether the commit that the gate merged the head into is in the history of `main`
 (`git merge-base --is-ancestor`, which says yes with 0, no with 1, and nothing with another status:
-that is an error of the run). GitHub writes the number of the judged commit in the name of the job,
-and that commit has the base as its first parent and the head as its second. When it is no merge of
-this head, nothing says which gate judged. The merge is held then, and when the base is none of
-`main`, whatever the two other facts say, and for a low-risk update of a dependency too; the notice
-says to merge `main` into the branch, or to push to it, so that the gate runs again. The base is not
-compared with the tip of `main`: a gate of an older `main` counts for this fact. What the merge
-gives `main` is another fact, and that one can hold a pull request because `main` went on: when both
-changed what decides. architect-os needs no such fact: its signed receipt names the base, and its
-resolver requires `main`.
+that is an error of the run). The judged commit has the base as its first parent and the head as its
+second. When it is no merge of this head, nothing says which gate judged. The merge is held then, and
+when the base is none of `main`, whatever the two other facts say, and for a low-risk update of a
+dependency too; the notice says to merge `main` into the branch, or to push to it, so that the gate
+runs again. The base is not compared with the tip of `main`: a gate of an older `main` counts for this
+fact. What the merge gives `main` is another fact, and that one can hold a pull request because `main`
+went on: when both changed what decides. architect-os needs no such fact: its signed receipt names the
+base, and its resolver requires `main`.
+
+**GitHub says which commit was judged, and not the gate.** The `gate.yml` of another branch gives its
+jobs the names that it likes, and can call the proof of a commit that it chooses. So a name says
+nothing. GitHub keeps with each run the workflows that it called and the commit of each
+(`referenced_workflows`), and no step can write there. `gate.yml` calls with `./`, so from the commit
+that it ran on: GitHub then has that commit in `path` and `sha`, and `refs/pull/<number>/merge` in
+`ref`. A call of a digest has no `ref`; one of a branch, or of the merge of another pull request, has
+its name in `path`. The resolver takes the commit when every call of the run is of the first kind, and
+of one commit. Otherwise nothing is merged, and the run ends red with the way out: merge `main` into
+the branch, or push to it.
+The proof has to be one of these calls, and its job has to have the name of that commit. The first
+version read the commit in the name alone. Its test shows the merge that this allowed
+(`scripts/tests/test_ci_resolver_reads_one_pull_request.py`). Source: the schema
+`referenced-workflow` and the example `workflow-run` of GitHub's description of its API (npm
+`@octokit/openapi` 24.0.0), and what GitHub kept of run 51464334149 of this repository.
 
 **Why the result, and not what moved.** The first design asked whether the pull request brings a
 change of what decides, and whether `main` had one since. Two ordinary histories defeat it. `main`
@@ -623,7 +637,7 @@ commits. The certificate says the first of these, and the signed manifest the la
 | `rattle/surface.json` names all that decides | The list, held to the repository by a test that looks for names and follows them. A file that is reached by a name put together when a program runs would be missed | What is compared, and what a proof rests on |
 | Which files are at fault for each of the nine facts | `rattle_export.py` | The facts of a commit |
 | The signature of a record, its certificate and its subject | `gh attestation verify`, Sigstore, and GitHub, which gives each run its identity | The facts of a record. That the run which signed also proved is what the workflows of `main` do, held by tests |
-| Which commit the gate of a pull request judged, and that its proof succeeded | GitHub's record of the run: the name and the result of the job | The commit whose files are compared with the result of the merge, and whose first parent is the base of the gate |
+| Which commit the gate of a pull request judged, and that its proof succeeded | GitHub's record of the run: the workflows that it called, and the name and the result of the job | The commit whose files are compared with the result of the merge, and whose first parent is the base of the gate |
 | `main` is, when GitHub merges, what git read one request before | [The resolver merges one at a time](#one-merge-at-a-time) | That the result which was judged is the one that `main` gets |
 | The claim of a program, and what printing is | Two texts, held by their SHA-256 in `rattle-tools.json`. That they say what this page says of them is read, not proved | That a proved program does nothing to the machine that runs it |
 | What proves a pull request | Its own `gate.yml`, `gate-proof.yml`, `ci-rattle.sh`, `pinned-fetch.sh`, `rattle_export.py`, `rattle-tools.json` and `MODULE.bazel.lock`. The gate runs them as the pull request has them, the first step with the token, and the resolver holds a change to any of them for the owner's hand | That everything is proved, or that `main` is asked |
@@ -722,7 +736,8 @@ own.
 - A change of one of these rules starts in its program: the specification, the code, the properties,
   then the output committed as the new table.
 - An open pull request needs a run of the gate that started after this change is on `main`: its
-  earlier runs have no `gate-linux-proofs`, or one that does not say which commit it proved.
+  earlier runs have no `gate-linux-proofs`, or one that does not say which commit it proved. The
+  resolver that such a run wakes ends red, and says to merge `main` into the branch or to push to it.
 - A pull request that changes what decides waits, when `main` changed it too since its gate, until
   `main` is merged into its branch. That is one more run of its gate and of its review.
 - A new file that asks a table goes on the list, `rattle/surface.json`, or a test fails.

@@ -82,7 +82,13 @@ def resolver(says=given()):
     return played
 
 
-def gate_run(**changes):
+def called(commit, *files, ref=f"refs/pull/{PR}/merge"):
+    """What GitHub keeps of the workflows that a run called with `./`: each file, at the commit of the run."""
+    path = f"{REPO}/.github/workflows/"
+    return [{"path": f"{path}{file}@{commit}", "sha": commit, "ref": ref} for file in files]
+
+
+def gate_run(judged=PROVED, **changes):
     run = {
         "id": GATE_RUN,
         "run_attempt": 1,
@@ -95,6 +101,7 @@ def gate_run(**changes):
         "head_sha": HEAD,
         "head_repository": {"full_name": REPO},
         "pull_requests": [{"number": PR}],
+        "referenced_workflows": called(judged, "gate-lane.yml", "gate-proof.yml"),
     }
     return {**run, **changes}
 
@@ -153,15 +160,16 @@ class FakeGitHub:
         gate_runs=None,
         threads=((),),
         head=HEAD,
+        judged=PROVED,
         events=(),
         pushes=(),
         pulls=(),
     ):
-        self.jobs = gate_jobs(head=head) if jobs is None else jobs
+        self.jobs = gate_jobs(head=head, proved=judged) if jobs is None else jobs
         self.reviews = [review_run(head_sha=head)] if reviews is None else reviews
         self.reviewed = set(reviewed)
         self.comments = list(comments)
-        self.gate_runs = [gate_run(head_sha=head)] if gate_runs is None else gate_runs
+        self.gate_runs = [gate_run(judged, head_sha=head)] if gate_runs is None else gate_runs
         self.pr = {
             "number": PR,
             "state": "open",

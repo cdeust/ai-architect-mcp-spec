@@ -492,9 +492,8 @@ merge_stages it =
 abbrev pub table : List ℕ
 table =
     tables
-      [ held_section, check_section, thread_section, file_section, review_run_section,
-        result_section, request_section, review_section, landing_section, push_run_section,
-        after_section ]
+      [ held_section, check_section, thread_section, file_section, review_run_section, result_section,
+        request_section, review_section, landing_section, push_run_section, after_section ]
 
 -- The committed file is the table itself.
 abbrev pub output : List ℕ

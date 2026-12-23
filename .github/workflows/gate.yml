@@ -238,8 +238,8 @@ jobs:
       lane: ${{ matrix.lane }}
 
   gate-linux-proofs:
-    # The merge commit that this event judges, in the name that GitHub writes when the job starts, before anything of the
-    # pull request runs. The resolver reads it there: with git, it says what was proved (scripts/lib/surface.py).
+    # The merge commit that this event judges. The resolver takes it from GitHub, which keeps the commit of a workflow
+    # called with `./`, and requires the job of that name: with git, it says what was proved (scripts/lib/surface.py).
     name: gate-linux-proofs of ${{ github.sha }}
     permissions:
       contents: read
