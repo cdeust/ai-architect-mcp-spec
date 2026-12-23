@@ -6,6 +6,16 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### The gate takes the time of a small change, whatever the change
+
+- **A mutation lane runs the mutants that are judged, and no others.** Whole files were mutated and only the mutants on changed lines were judged: 9,729 run for 1,308 judged on the four last pull requests. The lanes now share the mutants themselves, listed with the tool's own instrumenter (`scripts/gate/mutants.mjs`), and a plugin of the tool leaves out what another lane runs. On the change of pull request 511 the 34 mutants judged have the same results in 52 s as in the 872 s of whole files.
+- **The count of lanes follows the change.** `hosted.maxLanes: 15` is gone from `delivery-gate.json`. The lanes are the changed production lines times a measured cost, over the time of the longest job that is not divided. A change the size of pull request 508 is expected in about 7 minutes of lanes instead of 58. The 256 jobs of a matrix are GitHub's limit: past them the plan says that each lane runs longer.
+- **The judge refuses lanes that did not share one list.** Each report carries the digest of the list its lane shared. [The decision, its measures and what was rejected](docs/design/work-follows-its-input.md).
+
+### A job that GitHub gave no machine starts again by itself
+
+- **A red run with nothing wrong in it no longer waits for a person.** GitHub cancelled 27 macOS jobs of this repository between 16 and 23 December 2026, after a quarter of an hour or more in the queue, ten of them between a merge and its release tag. `job-retry.yml` starts such a job again, alone with those that depend on it, on `main` and on the head of an open pull request, until GitHub's own end (30 days, 50 times). [The decision and its measures](docs/design/work-follows-its-input.md).
+
 ### Rules on the whole document, without false refusals
 
 - **"Minimal" is measurable beside a set named whole.** `measurable_requirements` refused "Minimal edit: only the `LAUNCHER_CHECKOUT` calculation and the imports it needs change", whose bound is that set, and with it a hosted Define whose 31 claims had all been accepted. *Only*, *nothing else*, *no other*, *uniquement*, *aucun autre* and their like now bound an extent, and no other quality: "fast, only for admins" is still refused.
