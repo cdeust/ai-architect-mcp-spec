@@ -38,8 +38,7 @@ export interface ClarificationPromptInput {
    * git-historian investigation report for the feature's zone
    * (state.git_history_summary). Optional — absent/empty when no codebase,
    * pre-Phase-2 callers, or the investigation returned nothing. Rendered
-   * truncated to 2000 chars, matching `recall_summary`'s existing
-   * `<codebase_context>` truncation below.
+   * whole, as `recall_summary` is.
    *
    * source: Phase 2 (2026-07-14) — git-historian stage.
    */
@@ -55,6 +54,7 @@ export function buildClarificationPrompt(
   // turn's round is assigned as `state.clarifications.length + 1` at append
   // time). The round of the entry at index `idx` is therefore `idx + 1`.
   // Questions are a model's, answers the operator's: both are data.
+  const [fewest, most] = clarificationRangeFor(input.prd_context, input.request_size ?? REQUEST_SIZE_DEFAULT);
   const priorQa = input.prior_qa.map((qa, idx) => ({ round: idx + 1, question: qa.question, answer: qa.answer ?? null }));
 
   return [
@@ -64,15 +64,15 @@ export function buildClarificationPrompt(
     dataBlock("feature", input.feature_description),
     "",
     ...scopeDecisionBlock(input.scope_decision, "ask only within it."),
-    `<round>${input.round} of ${clarificationRangeFor(input.prd_context, input.request_size ?? REQUEST_SIZE_DEFAULT)[1]}</round>`,
+    `<round>${input.round}, of ${fewest} to ${most} as a rule</round>`,
     "",
     dataBlock("prior_questions_and_answers", priorQa),
     "",
     input.recall_summary
-      ? dataBlock("codebase_context", input.recall_summary.slice(0, 2000))
+      ? dataBlock("codebase_context", input.recall_summary)
       : "",
     input.git_history_summary
-      ? dataBlock("git_history", input.git_history_summary.slice(0, 2000))
+      ? dataBlock("git_history", input.git_history_summary)
       : "",
     "",
     `<task>`,

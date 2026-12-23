@@ -1,15 +1,16 @@
 /**
- * A finding names the first identifiers it found and counts the rest (#125).
+ * A finding names every identifier it found, a run of them by its two ends (#125).
  *
  * source: measured 2026-11-13 on main @ a2c2fb6. A 23-char section holding
  * `AC-1` and `AC-20000` gave one `ac_numbering` violation of 189,076 chars; a
  * section holding `AC-1` and `AC-2000000`, one of 22.9 MB in 253 ms; with
  * `AC-2000000000` the rule threw `RangeError: Invalid array length`. The MCP
- * server declares a 100,000-char budget for a whole response.
+ * server declares a 100,000-char budget for a whole response. Until 2026-12-23
+ * a finding named the first twenty and counted the others.
  */
 import { describe, expect, it } from "vitest";
 import { validateDocument, validateSection } from "../hard-output-rules/index.js";
-import { MAX_LISTED_IDS, listedIds, missingNumbers } from "../hard-output-rules/rules/listed-ids.js";
+import { missingIds, presentIds } from "../hard-output-rules/rules/listed-ids.js";
 
 /** The serialized size of the largest violation of a report. */
 function largestViolation(report: { violations: unknown[] }): number {
@@ -22,61 +23,48 @@ function messageOf(report: { violations: Array<{ rule: string; message: string }
   return found!.message;
 }
 
-describe("listedIds", () => {
-  it("names every identifier of a short list, as before", () => {
-    expect(listedIds(["FR-1", "FR-2", "FR-3"])).toBe("FR-1, FR-2, FR-3");
-    const twenty = Array.from({ length: MAX_LISTED_IDS }, (_, i) => `FR-${i}`);
-    expect(listedIds(twenty)).toBe(twenty.join(", "));
+describe("presentIds", () => {
+  it.each<[number[], string]>([
+    [[], ""],
+    [[7], "FR-7"],
+    [[1, 2], "FR-1, FR-2"],
+    [[1, 2, 3], "FR-1 to FR-3"],
+    [[1, 2, 3, 5, 7, 8, 20, 21, 22, 23], "FR-1 to FR-3, FR-5, FR-7, FR-8, FR-20 to FR-23"],
+  ])("names %j by its runs", (numbers, text) => {
+    expect(presentIds("FR", numbers)).toBe(text);
   });
 
-  it("names the first ones of a long list and counts the rest", () => {
-    const ids = Array.from({ length: MAX_LISTED_IDS + 5 }, (_, i) => `FR-${i}`);
-    expect(listedIds(ids)).toBe(`${ids.slice(0, MAX_LISTED_IDS).join(", ")} and 5 more`);
-  });
-
-  it("counts against the total a caller states, when it holds only the first ones", () => {
-    expect(listedIds(["AC-2", "AC-3"], 19_998)).toBe("AC-2, AC-3 and 19996 more");
-  });
-
-  it("is empty for an empty list", () => {
-    expect(listedIds([])).toBe("");
+  it("names five hundred that have no neighbour, each of them", () => {
+    const odd = Array.from({ length: 500 }, (_, i) => 2 * i + 1);
+    expect(presentIds("AC", odd)).toBe(odd.map((n) => `AC-${n}`).join(", "));
   });
 });
 
-describe("missingNumbers", () => {
-  it("finds what is missing between consecutive numbers", () => {
-    expect(missingNumbers([1, 2, 5, 6, 9])).toEqual({ first: [3, 4, 7, 8], count: 4 });
-    expect(missingNumbers([1, 2, 3])).toEqual({ first: [], count: 0 });
-    expect(missingNumbers([7])).toEqual({ first: [], count: 0 });
-    expect(missingNumbers([])).toEqual({ first: [], count: 0 });
-  });
-
-  it("counts a wide gap without walking it, and keeps the smallest numbers", () => {
-    const missing = missingNumbers([1, 2_000_000_000, 2_000_000_003]);
-    expect(missing.count).toBe(1_999_999_998 + 2);
-    expect(missing.first).toEqual(Array.from({ length: MAX_LISTED_IDS }, (_, i) => i + 2));
-  });
-
-  it("takes the first numbers across several gaps, in order", () => {
-    const missing = missingNumbers([1, 13, 30]);
-    expect(missing.count).toBe(11 + 16);
-    expect(missing.first).toEqual([2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 15, 16, 17, 18, 19, 20, 21, 22]);
+describe("missingIds", () => {
+  it.each<[number[], string]>([
+    [[], ""],
+    [[7], ""],
+    [[1, 2, 3], ""],
+    [[1, 2, 4], "AC-3"],
+    [[1, 2, 5, 6, 9], "AC-3, AC-4, AC-7, AC-8"],
+    [[1, 13, 15], "AC-2 to AC-12, AC-14"],
+    [[1, 2_000_000_000, 2_000_000_003], "AC-2 to AC-1999999999, AC-2000000001, AC-2000000002"],
+  ])("names what is missing in %j", (numbers, text) => {
+    expect(missingIds("AC", numbers)).toBe(text);
   });
 });
 
 describe("numbering rules on a wide gap", () => {
-  it("ac_numbering names twenty missing numbers and counts the others", () => {
+  it("ac_numbering names the missing numbers by the two ends of the gap", () => {
     const report = validateSection("- AC-1: a\n- AC-20000: b", "acceptance_criteria");
-    expect(messageOf(report, "ac_numbering")).toBe(
-      "AC numbering has gaps: missing AC-2, AC-3, AC-4, AC-5, AC-6, AC-7, AC-8, AC-9, AC-10, AC-11, " +
-        "AC-12, AC-13, AC-14, AC-15, AC-16, AC-17, AC-18, AC-19, AC-20, AC-21 and 19978 more",
-    );
+    expect(messageOf(report, "ac_numbering")).toBe("AC numbering has gaps: missing AC-2 to AC-19999");
     expect(largestViolation(report)).toBeLessThan(1_000);
   });
 
   it("fr_numbering_gaps does the same", () => {
     const report = validateSection("- FR-1: a\n- FR-20000: b", "requirements");
-    expect(messageOf(report, "fr_numbering_gaps")).toMatch(/^FR numbering has gaps: missing FR-2, .*FR-21 and 19978 more$/);
+    expect(messageOf(report, "fr_numbering_gaps")).toBe("FR numbering has gaps: missing FR-2 to FR-19999");
+    expect(report.violations.find((v) => v.rule === "fr_numbering_gaps")?.offendingContent).toBe("Found: FR-1, FR-20000");
     expect(largestViolation(report)).toBeLessThan(1_000);
   });
 
@@ -85,16 +73,17 @@ describe("numbering rules on a wide gap", () => {
     // a gap of two billion threw `RangeError: Invalid array length` after
     // about 2 s. Nine digits is the longest number read as an identifier.
     const report = validateSection("- AC-1: a\n- AC-999999999: b", "acceptance_criteria");
-    expect(messageOf(report, "ac_numbering")).toMatch(/AC-21 and 999999977 more$/);
+    expect(messageOf(report, "ac_numbering")).toBe("AC numbering has gaps: missing AC-2 to AC-999999998");
   });
 
-  it("the document-level rule is bounded too", () => {
+  it("the document-level rule does the same", () => {
     const report = validateDocument([
       { type: "acceptance_criteria", content: "- AC-1: a\n- AC-20000: b" },
       { type: "requirements", content: "- FR-1: a\n- FR-20000: b" },
     ]);
     expect(report.violations.length).toBeGreaterThan(1);
     expect(largestViolation(report)).toBeLessThan(1_000);
+    expect(report.violations.map(({ offendingContent }) => offendingContent)).toContain("Found across document: AC-1, AC-20000");
   });
 
   it("names a short gap in full, as before", () => {
@@ -128,7 +117,7 @@ describe("identifier numbers past nine digits", () => {
 
   it("still reads a nine-digit identifier", () => {
     const report = validateSection("- AC-999999998: a\n- AC-999999999: b\n- AC-999999990: c", "acceptance_criteria");
-    expect(messageOf(report, "ac_numbering")).toMatch(/^AC numbering has gaps: missing AC-999999991, .*AC-999999997$/);
+    expect(messageOf(report, "ac_numbering")).toBe("AC numbering has gaps: missing AC-999999991 to AC-999999997");
   });
 
   it("applies to requirements and to the document rule", () => {
@@ -143,23 +132,41 @@ describe("identifier numbers past nine digits", () => {
 });
 
 describe("lists of found identifiers", () => {
-  it("names the first identifiers found and counts the rest", () => {
+  it("names every identifier found", () => {
     // 300 consecutive ACs, then one far away: one gap finding, 301 found.
     const content = Array.from({ length: 300 }, (_, i) => `- AC-${i + 1}: criterion ${i + 1}`).join("\n") + "\n- AC-400: last";
     const violation = validateSection(content, "acceptance_criteria").violations.find((v) => v.rule === "ac_numbering")!;
-    expect(violation.offendingContent).toMatch(/^Found: AC-1, AC-2, .*AC-20 and 281 more$/);
+    expect(violation.offendingContent).toBe("Found: AC-1 to AC-300, AC-400");
   });
 
-  it("fr_to_ac_coverage names twenty uncovered requirements of three hundred", () => {
+  it("fr_to_ac_coverage names each of a thousand uncovered requirements", () => {
     // The rule reads the requirements defined in a table.
+    const ids = Array.from({ length: 1_000 }, (_, i) => `FR-${1_000 + i}`);
     const requirements =
-      "| ID | Requirement |\n|---|---|\n" +
-      Array.from({ length: 300 }, (_, i) => `| FR-${String(i + 1).padStart(3, "0")} | The system does thing ${i + 1}. |`).join("\n");
+      "| ID | Requirement |\n|---|---|\n" + ids.map((id) => `| ${id} | The system does thing ${id}. |`).join("\n");
     const report = validateDocument([
       { type: "requirements", content: requirements },
       { type: "acceptance_criteria", content: "- AC-001: Nothing here names a requirement." },
     ]);
     const message = messageOf(report, "fr_to_ac_coverage");
-    expect(message).toMatch(/^300 FR\(s\) have no acceptance criteria: FR-001, FR-002, .*FR-020 and 280 more$/);
+    expect(message).toBe(`1000 FR(s) have no acceptance criteria: ${ids.join(", ")}`);
+    expect(report.violations.find((v) => v.rule === "fr_to_ac_coverage")?.offendingContent).toBe(`Uncovered: ${ids.join(", ")}`);
+  });
+
+  it("ac_to_test_coverage names each of a thousand criteria no test covers", () => {
+    const ids = Array.from({ length: 1_000 }, (_, i) => `AC-${1_000 + i}`);
+    const report = validateDocument([
+      { type: "acceptance_criteria", content: ids.map((id) => `- ${id}: criterion ${id}`).join("\n") },
+      { type: "testing", content: "Nothing here names a criterion." },
+    ]);
+    const violation = report.violations.find((v) => v.rule === "ac_to_test_coverage")!;
+    expect(violation.message).toBe(`1000 AC(s) have no test coverage: ${ids.join(", ")}`);
+    expect(violation.offendingContent).toBe(`Uncovered: ${ids.join(", ")}`);
+  });
+
+  it("uneven_sp_distribution names the points of each of forty sprints", () => {
+    const rows = Array.from({ length: 40 }, (_, i) => `| Sprint ${i + 1} | 5 SP |`).join("\n");
+    const violation = validateSection(rows, "timeline").violations.find((v) => v.rule === "uneven_sp_distribution")!;
+    expect(violation.offendingContent).toBe(`Sprint SP values: ${Array(40).fill("5").join(", ")}`);
   });
 });

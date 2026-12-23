@@ -6,6 +6,46 @@ import {
   makeAdvisoryViolation,
   makeViolation,
 } from "./helpers.js";
+import { linesOutsideFences } from "./fenced-blocks.js";
+import { sectionTables } from "./section-tables.js";
+
+/**
+ * What the self-reference rule reads in a statement, in the order of the text:
+ * a work item, a word that makes what follows a dependency, the end of a
+ * sentence. An identifier is read whole: `FR-1` is not in `FR-10`.
+ */
+const DEPENDENCY_TOKENS =
+  /\b(?<id>(?:STORY|US|EPIC|N?FR)-\d+)\b|\b(?<verb>depends[ \t]+on|blocked[ \t]+by|requires)\b|(?<stop>[.;](?=\s))/gi;
+
+/**
+ * The identifiers `statement` makes depend on themselves: named before a
+ * dependency word and again after it, in one sentence. A sentence that names
+ * nothing before the word ("Depends on: FR-001.") speaks of the item the
+ * statement opens with. The text is walked once, whatever its length.
+ */
+function selfDependencies(statement: string): Set<string> {
+  const found = new Set<string>();
+  /** For each identifier of the sentence, how many dependency words came before it was first named. */
+  const named = new Map<string, number>();
+  let opening = "";
+  let verbs = 0;
+  for (const { groups } of statement.matchAll(DEPENDENCY_TOKENS)) {
+    const id = groups!.id?.toUpperCase();
+    if (groups!.stop !== undefined) named.clear();
+    else if (id === undefined) {
+      if (named.size === 0) named.set(opening, verbs);
+      verbs++;
+    } else {
+      opening ||= id;
+      if (!named.has(id)) named.set(id, verbs);
+      else if (named.get(id)! < verbs) found.add(id);
+    }
+  }
+  return found;
+}
+
+/** A table row whose first cell holds one identifier and nothing else, and the rest of the row. */
+const WORK_ITEM_ROW = /^\s*\|\s*(?<id>(?:STORY|US|EPIC|FR)-\d+)\s*\|(?<rest>.*)/;
 
 // Rule 2: No Self-Referencing Dependencies
 //
@@ -13,63 +53,32 @@ import {
 // twice within ONE row (markdown table) or ONE prose sentence — not across
 // row or paragraph boundaries.
 //
-// source: bug found 2026-04-26 during the wiki-grooming PRD run. The prior
-// regex used `[^|]*` between the two `\1` anchors, which still matches
-// newlines — so any FR-NNN appearing in column 1 of one row AND in
-// "Depends On" of any LATER row falsely flagged the first row as a
-// self-reference. Two fixes below:
-//
-//   1. Anchor the table-pattern to a single line. Use `[^|\n]*` (excludes
-//      both pipes and newlines) so the regex stops at row end and cannot
-//      walk forward into another row's cells.
-//   2. Anchor the prose pattern to a single sentence/line. Same swap to
-//      `[^|\n]*` plus a small bound on cross-clause distance so the regex
-//      cannot spuriously match an identifier that appears far away in a
-//      different paragraph.
+// source: bug found 2026-04-26 during the wiki-grooming PRD run: a pattern
+// whose classes matched newlines flagged a row for the "Depends On" cell of a
+// later one. Until 2026-12-23 the two names also had to stand within 200
+// characters of the dependency word, and were compared as text, so a
+// dependency of FR-1 on FR-10 was reported.
 export function checkNoSelfReferencingDeps(
   content: string,
   sectionType: SectionType,
 ): HardOutputRuleViolation[] {
   const violations: HardOutputRuleViolation[] = [];
+  const reported = new Set<string>();
+  const report = (id: string, message: string, text: string) => {
+    reported.add(id);
+    violations.push(makeViolation("no_self_referencing_deps", sectionType, message, text));
+  };
 
-  // Prose pattern: <ID> ... (depends on|blocked by|requires) ... <SAME ID>,
-  // all within one line (no `\n` allowed between the two occurrences).
-  const pattern =
-    /((?:STORY|US|EPIC|FR)-\d+)[^|\n]{0,200}?(?:depends\s+on|blocked\s+by|requires)[^|\n]{0,200}?\1/gi;
-  let match: RegExpExecArray | null;
-  while ((match = pattern.exec(content)) !== null) {
-    const storyId = match[1];
-    const matchText = match[0].substring(0, 120);
-    violations.push(
-      makeViolation(
-        "no_self_referencing_deps",
-        sectionType,
-        `${storyId} references itself in dependencies`,
-        matchText,
-      ),
-    );
+  const lines = linesOutsideFences(content);
+  for (const statement of lines.flatMap((line) => line.split("|"))) {
+    for (const id of selfDependencies(statement)) report(id, `${id} references itself in dependencies`, statement.trim());
   }
 
-  // Markdown-table pattern: | <ID> | ... | <SAME ID> | ... |, all on one
-  // physical line. `[^|\n]*` cannot walk past a row boundary because every
-  // row ends with a `\n` immediately followed by `|` of the next row.
-  const tablePattern =
-    /^\s*\|\s*((?:STORY|US|EPIC|FR)-\d+)\s*\|(?:[^|\n]*\|)*[^|\n]*\1[^|\n]*\|/gm;
-  while ((match = tablePattern.exec(content)) !== null) {
-    const storyId = match[1];
-    const alreadyReported = violations.some(
-      (v) => v.offendingContent?.includes(storyId) === true,
-    );
-    if (!alreadyReported) {
-      violations.push(
-        makeViolation(
-          "no_self_referencing_deps",
-          sectionType,
-          `${storyId} appears to reference itself in table row`,
-          storyId,
-        ),
-      );
-    }
+  // Markdown-table row: | <ID> | ... | <SAME ID> | ... |, on one physical line.
+  for (const line of lines) {
+    const { id, rest } = WORK_ITEM_ROW.exec(line)?.groups ?? {};
+    if (id === undefined || reported.has(id)) continue;
+    if (rest!.match(/\b[A-Z]+-\d+\b/g)?.includes(id)) report(id, `${id} appears to reference itself in table row`, id);
   }
 
   return violations;
@@ -184,68 +193,22 @@ export function checkRiskMitigationCompleteness(
   content: string,
   sectionType: SectionType,
 ): HardOutputRuleViolation[] {
-  // Header detection is a per-line substring question, so ask it that way.
-  // The previous regex chained three `[^\n]*` runs, which backtrack against
-  // each other and made match time polynomial in line length
-  // (js/polynomial-redos). This input is LLM-generated PRD text, so a
-  // pathological line stalls the validation pipeline rather than merely being
-  // slow. Splitting on lines and testing membership is linear and reads as
-  // what the rule actually means.
-  const RISK_WORDS = ["risk", "threat"];
-  const ACTION_WORDS = ["mitigation", "response", "action"];
-  const hasRiskHeader = content.split("\n").some((line) => {
-    const trimmed = line.trimStart();
-    if (!trimmed.startsWith("|")) return false;
-    const lower = trimmed.toLowerCase();
-    return (
-      RISK_WORDS.some((w) => lower.includes(w)) &&
-      ACTION_WORDS.some((w) => lower.includes(w))
-    );
-  });
-  if (!hasRiskHeader) return [];
-
-  const rowPattern = /^\s*\|(?!\s*[-:]+\s*\|)(.+)\|/gm;
-  const violations: HardOutputRuleViolation[] = [];
-  // `^\s*(...)?\s*$` puts two unbounded `\s*` runs either side of an optional
-  // group: on a whitespace-only cell the engine can split the run at every
-  // position, which is the ' ' repetition CodeQL flagged. A trim plus a set
-  // membership test is linear, and states the rule plainly: the cell is empty
-  // or one of the placeholder tokens.
+  // Until issue #512 any row that named a risk and an action was the header,
+  // and the last cell of every other row of the section its mitigation: a table
+  // of owners, or an empty `Owner` cell, was refused as an empty mitigation.
+  const names = (cell: string, words: readonly string[]) => words.some((word) => cell.toLowerCase().includes(word));
   const PLACEHOLDER_MITIGATIONS = new Set(["", "-", "n/a", "na", "tbd", "todo", "none"]);
-  const isPlaceholderMitigation = (cell: string): boolean =>
-    PLACEHOLDER_MITIGATIONS.has(cell.trim().toLowerCase());
 
-  let index = 0;
-  let match: RegExpExecArray | null;
-  while ((match = rowPattern.exec(content)) !== null) {
-    index++;
-    if (index === 1) continue; // skip header
-
-    const rowText = match[1];
-    const cells = rowText.split("|").map((c) => c.trim());
-
-    const isSeparator = cells.every((cell) =>
-      [...cell].every((ch) => ch === "-" || ch === ":" || ch === " "),
-    );
-    if (isSeparator) continue;
-
-    const lastCell = cells[cells.length - 1];
-    if (lastCell === undefined) continue;
-
-    if (isPlaceholderMitigation(lastCell)) {
-      const riskDescription = cells[0] ?? "Unknown";
-      violations.push(
-        makeViolation(
-          "risk_mitigation_completeness",
-          sectionType,
-          `Risk '${riskDescription.substring(0, 60)}' has empty or placeholder mitigation`,
-          `Mitigation: ${lastCell.length === 0 ? "(empty)" : lastCell}`,
-        ),
-      );
-    }
-  }
-
-  return violations;
+  return sectionTables(content).filter(({ header }) => header.some((cell) => names(cell, ["risk", "threat"]))).flatMap(({ header, rows }) => {
+    const actions = [...header.keys()].filter((at) => names(header[at]!, ["mitigation", "response", "action"]));
+    if (actions.length === 0) return [];
+    return rows.filter((row) => actions.every((at) => PLACEHOLDER_MITIGATIONS.has(row[at]!.toLowerCase()))).map((row) => makeViolation(
+      "risk_mitigation_completeness",
+      sectionType,
+      `Risk '${row[0]}' has empty or placeholder mitigation`,
+      `Mitigation: ${row[actions[0]!] || "(empty)"}`,
+    ));
+  });
 }
 
 // Rule 24: Deployment Rollback Plan

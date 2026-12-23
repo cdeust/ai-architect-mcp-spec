@@ -106,8 +106,9 @@ describe("symbolFromSpan — only code-shaped spans are references", () => {
     "f(a))",
     "f((a)",
     "f(a) + g(b)",
+    "User.guide#setup",
+    "  ",
     "",
-    `${"a".repeat(201)}()`,
   ])("does not read %s as a symbol", (span) => {
     expect(symbolFromSpan(span)).toBeNull();
   });
@@ -412,7 +413,7 @@ describe("checkSymbolExistence — ninth review round", () => {
   });
 
   it("keeps every segment a reference can walk (r4501882470)", () => {
-    const tail = ".a".repeat(98); // 199 characters with "()": 99 segments, under MAX_SPAN_LENGTH
+    const tail = ".a".repeat(5_000);
     expect(syms(`\`R${tail}()\``, [`Q${tail}`])).toEqual([`R${tail}`]);
     expect(syms(`\`R${tail}()\``, [`P.R${tail}`])).toEqual([]);
   });

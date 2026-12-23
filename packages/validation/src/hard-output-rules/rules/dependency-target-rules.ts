@@ -3,7 +3,6 @@ import type {
   SectionType,
 } from "@prd-gen/core";
 import { makeViolation } from "./helpers.js";
-import { listedIds } from "./listed-ids.js";
 import { LINE_BREAK, linesOutsideFences } from "./fenced-blocks.js";
 
 // Document-Level Rule: Dependency Targets Defined
@@ -54,10 +53,10 @@ function idKey(id: string): string {
 
 /**
  * A prose dependency clause: `depends on` / `blocked by`, read up to the end
- * of the clause (a pipe, a newline, a period or a semicolon). Bounded, so the
- * scan is linear in the line length.
+ * of the clause (a pipe, a newline, a period or a semicolon). The next search
+ * starts where the clause ends, so the scan is linear in the line length.
  */
-const PROSE_DEPENDENCY_PATTERN = /\b(?:depends[ \t]+on|blocked[ \t]+by)\b([^|\n.;]{0,200})/gi;
+const PROSE_DEPENDENCY_PATTERN = /\b(?:depends[ \t]+on|blocked[ \t]+by)\b([^|\n.;]*)/gi;
 
 /** A table header cell that names a dependency column. */
 const DEPENDENCY_HEADER = /^(?:depends[ \t]+on|dependencies|dependency|blocked[ \t]+by)$/i;
@@ -169,8 +168,7 @@ export function checkDocumentDependencyTargetsDefined(
     .sort();
 
   if (undefinedTargets.length === 0) return [];
-  // The first targets are named, the rest counted (listed-ids.ts).
-  const names = listedIds(undefinedTargets);
+  const names = undefinedTargets.join(", ");
   return [
     makeViolation(
       "dependency_targets_defined",

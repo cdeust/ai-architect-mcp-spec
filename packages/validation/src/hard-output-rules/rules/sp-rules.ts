@@ -3,7 +3,6 @@ import type {
   SectionType,
 } from "@prd-gen/core";
 import { makeViolation } from "./helpers.js";
-import { listedIds } from "./listed-ids.js";
 import { linesOutsideFences } from "./fenced-blocks.js";
 
 // Rule 9: Uneven SP Distribution
@@ -25,7 +24,7 @@ export function checkUnevenSPDistribution(
   const spCell = /\|\s*(\d+)\s*(?:SP|story\s*points?)/i;
 
   const spValues: number[] = [];
-  for (const line of content.split("\n")) {
+  for (const line of linesOutsideFences(content)) {
     if (!sprintLabel.test(line)) continue;
     const match = spCell.exec(line);
     if (!match) continue;
@@ -42,7 +41,7 @@ export function checkUnevenSPDistribution(
         "uneven_sp_distribution",
         sectionType,
         `All ${spValues.length} sprints have identical SP (${spValues[0]}) — real projects have uneven complexity`,
-        `Sprint SP values: ${listedIds(spValues.map(String))}`,
+        `Sprint SP values: ${spValues.map(String).join(", ")}`,
       ),
     ];
   }
@@ -255,10 +254,13 @@ export function checkSPArithmetic(
   const totalRowPattern = new RegExp(TOTAL_ROW_SOURCE, "gimu");
   const dataRowPattern = new RegExp(DATA_ROW_SOURCE, "gimu");
 
+  // What a fenced block shows is no row of the roadmap.
+  const text = linesOutsideFences(content).join("\n");
+
   // Collect individual SP values from data rows
   const individualSPs: number[] = [];
   let dataMatch: RegExpExecArray | null;
-  while ((dataMatch = dataRowPattern.exec(content)) !== null) {
+  while ((dataMatch = dataRowPattern.exec(text)) !== null) {
     const rowSP = trailingNumberIn(dataMatch[2]);
     if (rowSP !== null) {
       individualSPs.push(rowSP);
@@ -268,7 +270,7 @@ export function checkSPArithmetic(
   // Check total rows
   const violations: HardOutputRuleViolation[] = [];
   let totalMatch: RegExpExecArray | null;
-  while ((totalMatch = totalRowPattern.exec(content)) !== null) {
+  while ((totalMatch = totalRowPattern.exec(text)) !== null) {
     const totalValue = trailingNumberIn(totalMatch[1]);
     if (totalValue === null) continue;
 

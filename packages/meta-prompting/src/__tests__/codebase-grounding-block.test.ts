@@ -23,13 +23,13 @@ describe("renderGroundingBlock", () => {
       matched_symbols: [
         { name: "login", qualified_name: "auth.ts::login", file_path: "auth.ts", community_id: 0 }, { qualified_name: "auth.ts::Session", file_path: "" }, { file_path: "x.ts" },
       ],
-    }, ["Matched symbols (showing 3 of 3):", "  - login — auth.ts (community 0)", "  - auth.ts::Session", "  - (unnamed) — x.ts"]],
-    ["fifteen symbols at most", { matched_symbols: names("s", 16).map((name) => ({ name })) },
-      ["Matched symbols (showing 15 of 16):", ...names("s", 15).map((name) => `  - ${name}`)]],
-    ["ten communities at most", { impacted_communities: names("c", 11) }, [`Impacted communities (11): ${names("c", 10).join(", ")}`]],
-    ["ten processes at most", { impacted_processes: names("p", 11) }, [`Impacted processes (11): ${names("p", 10).join(", ")}`]],
+    }, ["Matched symbols (3):", "  - login — auth.ts (community 0)", "  - auth.ts::Session", "  - (unnamed) — x.ts"]],
+    ["a thousand symbols, each by its name", { matched_symbols: names("s", 1_000).map((name) => ({ name })) },
+      ["Matched symbols (1000):", ...names("s", 1_000).map((name) => `  - ${name}`)]],
+    ["a thousand communities", { impacted_communities: names("c", 1_000) }, [`Impacted communities (1000): ${names("c", 1_000).join(", ")}`]],
+    ["a thousand processes", { impacted_processes: names("p", 1_000) }, [`Impacted processes (1000): ${names("p", 1_000).join(", ")}`]],
     ["each in its order", { impacted_processes: ["p"], impacted_communities: ["c"], matched_symbols: [{ name: "s" }], graph_stats: { nodes: 1 }, finding_summary: "f" },
-      ["f", "Graph: 1 nodes, ? edges, ? communities, ? processes.", "Matched symbols (showing 1 of 1):", "  - s", "Impacted communities (1): c", "Impacted processes (1): p"]],
+      ["f", "Graph: 1 nodes, ? edges, ? communities, ? processes.", "Matched symbols (1):", "  - s", "Impacted communities (1): c", "Impacted processes (1): p"]],
   ])("writes %s", (_name, grounding, lines) => {
     expect(renderGroundingBlock(grounding)).toBe(dataBlock("codebase_grounding", lines.join("\n")));
   });

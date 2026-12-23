@@ -3,7 +3,6 @@ import type {
   SectionType,
 } from "@prd-gen/core";
 import { makeViolation } from "./helpers.js";
-import { listedIds } from "./listed-ids.js";
 import { phrases } from "./lexicon.js";
 import { asciiDigits, folded, isMinuteDigits, wordOf } from "./minute-digits.js";
 import { requirementDefinitions } from "./requirement-definitions.js";
@@ -232,13 +231,6 @@ export function digitsValue(spelling: string): string {
   }
   const value = Number(normalized);
   return Number.isFinite(value) ? String(value) : token;
-}
-
-/** The longest spelling a finding quotes; a longer one is cut and ends with "…". */
-const MAX_QUOTED_CHARS = 24;
-
-export function quoted(spelling: string): string {
-  return spelling.length > MAX_QUOTED_CHARS ? `${spelling.slice(0, MAX_QUOTED_CHARS)}…` : spelling;
 }
 
 /** A statement cut into its form, with a slot for each number, and the numbers. */
@@ -493,13 +485,13 @@ export function checkDocumentContradictoryRequirements(
         const at = contradictionAt(cut, ref.cut);
         if (at === -1) continue;
         flagged.add(id);
-        named.push(`${id} ("${quoted(cut.spellings[at]!)}", against ${ref.id}: "${quoted(ref.cut.spellings[at]!)}")`);
+        named.push(`${id} ("${cut.spellings[at]!}", against ${ref.id}: "${ref.cut.spellings[at]!}")`);
         break;
       }
     }
   }
   if (flagged.size === 0) return [];
-  const names = listedIds(named);
+  const names = named.join(", ");
   return [
     makeViolation(
       "contradictory_requirements",

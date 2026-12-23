@@ -1,5 +1,5 @@
 /**
- * Bounded-I/O retention tests for EvidenceRepository (Phase 3).
+ * Retention tests for EvidenceRepository.
  *
  * Stakes: High — persistence layer that accumulates one row per strategy
  * execution per run and, before this change, grew without bound. Full
@@ -9,9 +9,6 @@
  *   - pruneRunEvidence(runId) releases exactly the strategy_executions rows
  *     written with session_id = runId (evidence tied to an evicted run is
  *     freed) and reports the deleted count (observable).
- *   - pruneToRetention(maxRows) bounds standalone growth, keeping the newest
- *     rows and reporting the deleted count.
- *   - MAX_EVIDENCE_ROWS is the documented default.
  *
  * Test strategy mirrors reliability-repository.test.ts: real better-sqlite3
  * against per-test temp files under os.tmpdir(), cleaned in afterEach. If
@@ -26,7 +23,6 @@ import { join } from "node:path";
 import { rmSync, existsSync } from "node:fs";
 import {
   tryCreateEvidenceRepository,
-  MAX_EVIDENCE_ROWS,
   type StrategyExecution,
 } from "../index.js";
 
@@ -70,11 +66,7 @@ const repoProbe = tryCreateEvidenceRepository(tempDb("probe"));
 const hasSqlite = repoProbe !== null;
 repoProbe?.close();
 
-describe.skipIf(!hasSqlite)("EvidenceRepository — retention (bounded-I/O)", () => {
-  it("MAX_EVIDENCE_ROWS has the documented default", () => {
-    expect(MAX_EVIDENCE_ROWS).toBe(10_000);
-  });
-
+describe.skipIf(!hasSqlite)("EvidenceRepository — retention", () => {
   it("pruneRunEvidence releases exactly the rows for the given run_id", () => {
     const repo = tryCreateEvidenceRepository(tempDb("prune-run"))!;
     repo.recordStrategyExecution(exec(), "run_A");
@@ -93,27 +85,6 @@ describe.skipIf(!hasSqlite)("EvidenceRepository — retention (bounded-I/O)", ()
     repo.recordStrategyExecution(exec(), "run_A");
     expect(repo.pruneRunEvidence("run_ZZZ")).toBe(0);
     expect(repo.pruneRunEvidence("")).toBe(0);
-    expect(repo.strategyExecutionCount()).toBe(1);
-    repo.close();
-  });
-
-  it("pruneToRetention keeps the newest rows and bounds the table", () => {
-    const repo = tryCreateEvidenceRepository(tempDb("prune-retention"))!;
-    for (let i = 0; i < 10; i += 1) {
-      repo.recordStrategyExecution(exec(), `run_${i}`);
-    }
-    expect(repo.strategyExecutionCount()).toBe(10);
-
-    const deleted = repo.pruneToRetention(4);
-    expect(deleted).toBe(6);
-    expect(repo.strategyExecutionCount()).toBe(4);
-    repo.close();
-  });
-
-  it("pruneToRetention is a no-op when already under the cap", () => {
-    const repo = tryCreateEvidenceRepository(tempDb("prune-noop"))!;
-    repo.recordStrategyExecution(exec(), "run_A");
-    expect(repo.pruneToRetention(100)).toBe(0);
     expect(repo.strategyExecutionCount()).toBe(1);
     repo.close();
   });

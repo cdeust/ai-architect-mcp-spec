@@ -1,12 +1,12 @@
 /**
- * What the rule of the story-point column reads as the header of a table is
- * the header of a table: the row above a Markdown delimiter row, outside a
- * fenced block. A data row or a fenced example that holds the same words is
- * not refused (docs/design/document-rules-at-the-draft.md, issue #512).
+ * What a rule reads as the header of a table is the header of a table: the
+ * row above a Markdown delimiter row, outside a fenced block. A data row or a
+ * fenced example that holds the same words is refused by none of them
+ * (docs/design/document-rules-at-the-draft.md, issue #512).
  */
 import { describe, expect, it } from "vitest";
 import type { SectionType } from "@prd-gen/core";
-import { validateSection } from "../index.js";
+import { validateDocument, validateSection } from "../index.js";
 
 const refusals = (rule: string, content: string, section: SectionType = "requirements") =>
   validateSection(content, section).violations.filter((violation) => violation.rule === rule);
@@ -71,13 +71,9 @@ describe("sp_not_in_fr_table reads the header of a table", () => {
     expect(refusals("sp_not_in_fr_table", `| ID | Requirement | ${name} |\n|---|---|---|\n| FR-001 | Sign in | 5 |`)).toHaveLength(count);
   });
 
-  it("quotes a header by its start and its length", () => {
-    const header = `| Requirement ${"x".repeat(200)} | Story Points |`;
-    const quoted = evidence("sp_not_in_fr_table", `${header}\n|---|---|\n| FR-001 | 5 |`);
-    expect(quoted).toEqual([`${header.slice(0, 120)}… (${header.length} characters)`]);
-    const short = `| ${"x".repeat(100)} | Story Points |`;
-    expect(short).toHaveLength(119);
-    for (const whole of [short, `${short} `]) expect(evidence("sp_not_in_fr_table", `${whole}\n|---|---|\n| FR-001 | 5 |`)).toEqual([whole]);
+  it("quotes a header whole, however long", () => {
+    const header = `| Requirement ${"x".repeat(2_000)} | Story Points |`;
+    expect(evidence("sp_not_in_fr_table", `${header}\n|---|---|\n| FR-001 | 5 |`)).toEqual([header]);
   });
 
   it("refuses it when the header has emphasis, with spaces inside the marks", () => {
@@ -125,5 +121,67 @@ describe("sp_not_in_fr_table reads the header of a table", () => {
   it("refuses a header that names the unit both ways once", () => {
     const header = "| ID | Story Points | SP |";
     expect(evidence("sp_not_in_fr_table", `${header}\n|---|---|---|\n| FR-001 | 5 | 5 |`)).toEqual([header]);
+  });
+});
+
+describe("the other rules that read a table", () => {
+  const untraced = REQUIREMENTS.replaceAll(" Source |", " Priority |").replace("user request", "P0");
+
+  it("fr_traceability reads the headers of the tables", () => {
+    expect(refusals("fr_traceability", untraced)).toHaveLength(1);
+    expect(refusals("fr_traceability", REQUIREMENTS)).toEqual([]);
+    // A data row that speaks of an ID and of a description is no header, nor is one that speaks of a source.
+    const row = "| Term | Meaning |\n|---|---|\n| Session | The ID and the description of a visit |";
+    expect(refusals("fr_traceability", `- FR-001: Sign in.\n\n${row}`)).toEqual([]);
+    // A table without identifiers is asked for no source; one of owners beside the requirements excuses none.
+    expect(refusals("fr_traceability", "| Term | Description |\n|---|---|\n| Session | A visit |")).toEqual([]);
+    expect(refusals("fr_traceability", `${untraced}\n\n| ID | Owner |\n|---|---|\n| FR-001 | Ann |`)).toHaveLength(1);
+    expect(refusals("fr_traceability", `${untraced}\n| FR-002 | The ID of the source is shown. | P1 |`)).toHaveLength(1);
+  });
+
+  it.each(fenced(untraced))("fr_traceability passes an example fenced with %s", (_, block) =>
+    expect(refusals("fr_traceability", `- FR-001: Sign in.\n\n${block}`)).toEqual([]));
+
+  it("risk_mitigation_completeness reads the mitigation of the risks, by its column", () => {
+    const risks = "| Risk | Mitigation | Owner |\n|---|---|---|\n";
+    const rule = (content: string) => refusals("risk_mitigation_completeness", content, "risks").map(({ message }) => message);
+    expect(evidence("risk_mitigation_completeness", `${risks}| Loss | TBD | Ann |\n| Theft |  | Bob |`, "risks")).toEqual([
+      "Mitigation: TBD", "Mitigation: (empty)"]);
+    expect(rule(`${risks}| Loss | Back up daily. | - |`)).toEqual([]);
+    expect(rule(`${risks}| Loss | TBD | Ann |\n| Theft |  | Bob |`)).toEqual([
+      "Risk 'Loss' has empty or placeholder mitigation", "Risk 'Theft' has empty or placeholder mitigation"]);
+    // Another table of the section, a row before the risks, and a row that only speaks of a risk.
+    expect(rule(`| Owner | Phone |\n|---|---|\n| Ann | - |\n\n${risks}| Loss | Back up daily. | Ann |`)).toEqual([]);
+    expect(rule("| Incident | Action |\n|---|---|\n| Outage | - |")).toEqual([]);
+    expect(rule("| Risk | Owner |\n|---|---|\n| Loss | - |")).toEqual([]);
+    expect(rule("| Term | Meaning |\n|---|---|\n| Risk response | What is done |\n| Owner | - |")).toEqual([]);
+    // Two columns that say what is done: one that is filled is enough.
+    expect(rule("| Threat | Response | Action |\n|---|---|---|\n| Loss | - | Back up. |\n| Theft | - | n/a |")).toEqual([
+      "Risk 'Theft' has empty or placeholder mitigation"]);
+    for (const [name, block] of fenced(`${risks}| Loss | TBD | Ann |`)) expect(rule(block), name).toEqual([]);
+  });
+
+  it.each([
+    ["duplicate_requirement_ids", "requirements", "| FR-001 | Sign in |", "| FR-001 | Sign out |"],
+    ["no_self_referencing_deps", "requirements", "", "| FR-001 | Sign in | FR-001 |"],
+    ["sp_arithmetic", "timeline", "| Story | SP |\n|---|---|\n| US-1 | 3 |\n| Total | 3 |", "| US-1 | 2 |\n| Total | 9 |"],
+    ["uneven_sp_distribution", "timeline", "", "| Sprint 1 | 5 SP |\n| Sprint 2 | 5 SP |\n| Sprint 3 | 5 SP |"],
+    ["test_traceability_integrity", "testing", "", "| test_sign_in | AC-001 |"],
+  ] as const)("%s passes in a fenced example what it refuses in the text", (rule, section, text, example) => {
+    expect(refusals(rule, `${text}\n${example}`, section).length).toBeGreaterThan(0);
+    for (const [name, block] of fenced(example)) expect(refusals(rule, `${text}\n\n${block}`, section), name).toEqual([]);
+  });
+
+  it("test_traceability_integrity still reads the code of the tests in its fenced block", () => {
+    const code = "```bash\ntest_sign_in() {\n  true\n}\n```";
+    expect(refusals("test_traceability_integrity", `| test_sign_in | AC-001 |\n\n${code}`, "testing")).toEqual([]);
+  });
+
+  it("fr_to_ac_coverage asks no criterion for a requirement of a fenced example", () => {
+    const covered = (content: string) => validateDocument([
+      { type: "requirements", content }, { type: "acceptance_criteria", content: "```gherkin\nAC-001: Sign in (FR-001).\n```" },
+    ]).violations.filter(({ rule }) => rule === "fr_to_ac_coverage").map(({ message }) => message);
+    expect(covered(`${REQUIREMENTS}\n| FR-009 | Sign out. | user request |`)).toEqual(["1 FR(s) have no acceptance criteria: FR-009"]);
+    for (const [name, block] of fenced("| FR-009 | Sign out. | user request |")) expect(covered(`${REQUIREMENTS}\n\n${block}`), name).toEqual([]);
   });
 });

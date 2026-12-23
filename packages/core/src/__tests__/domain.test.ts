@@ -36,18 +36,11 @@ it.each(["missing_prd_definitions", "contradictory_publication_policy"])(
 
 describe("Capabilities", () => {
   it("exposes the full pipeline feature set (no tier gating)", () => {
-    expect(CAPABILITIES.maxStrategies).toBe(16);
-    expect(CAPABILITIES.maxClarificationRounds).toBe(Infinity);
-    expect(CAPABILITIES.maxSections).toBe(11);
+    expect(CAPABILITIES.allowedStrategies.length).toBe(16);
     expect(CAPABILITIES.verificationLevel).toBe("full");
     expect(CAPABILITIES.allowedContextTypes.length).toBe(8);
   });
 
-  it("maxStrategies equals allowedStrategies.length (Darwin difficulty-book invariant)", () => {
-    // Pre-fix the trial tier declared maxStrategies=17 while
-    // allowedStrategies.length=16. This invariant catches off-by-one drift.
-    expect(CAPABILITIES.maxStrategies).toBe(CAPABILITIES.allowedStrategies.length);
-  });
 
   it("allows all 8 PRD contexts", () => {
     const expected = ["proposal", "feature", "bug", "incident", "poc", "mvp", "release", "cicd"];

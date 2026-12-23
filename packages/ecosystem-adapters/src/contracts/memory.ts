@@ -16,7 +16,8 @@ export const RecallRequestSchema = z.object({
   domain: z.string().optional(),
   directory: z.string().optional(),
   agent_topic: z.string().optional(),
-  max_results: z.number().int().min(1).max(50).default(10),
+  /** Absent: as many as Cortex answers by itself. */
+  max_results: z.number().int().min(1).optional(),
   min_heat: z.number().min(0).max(1).default(0.05),
 });
 export type RecallRequest = z.infer<typeof RecallRequestSchema>;

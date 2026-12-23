@@ -47,6 +47,36 @@ function extractIds(content: string, sectionName: string): IdOccurrence[] {
   return occurrences;
 }
 
+const DEPENDENT_ID = /\b(?:FR|US|STORY|AC)-\d+\b/g;
+/** An identifier that opens its line, after the marks of a heading, a list item, a cell or emphasis. */
+const OPENING_ID = /^[\s#>|*_+-]*(?:\d+[.)]\s+)?[*_`]*((?:FR|US|STORY|AC)-\d+)\b/;
+
+/**
+ * Adds to `adjacency` what each "Depends on" of `content` names, under the
+ * item it is written for: the last identifier before it on its line, else the
+ * item the text stands under, however long its description is. That item is
+ * the last one that opened a line since the last heading, else the last one
+ * named since then. Until 2026-12-23 it was looked for in the 200 characters
+ * before the line, so a longer description lost the dependency, and the cycle.
+ * A text that stands under no item is put under the empty name: nothing
+ * depends on it, so it closes no cycle.
+ */
+function addDependencies(content: string, adjacency: Map<string, Set<string>>): void {
+  let opened = "";
+  let named = opened;
+  for (const line of content.split(/\r?\n/)) {
+    if (/^ {0,3}#{1,6}\s/.test(line)) opened = named = "";
+    opened = OPENING_ID.exec(line)?.[1] ?? opened;
+    for (const match of line.matchAll(/Depends\s*(?:On|on)([^|]*)/g)) {
+      const owner = line.slice(0, match.index).match(DEPENDENT_ID)?.at(-1) ?? (opened || named);
+      const dependencies = adjacency.get(owner) ?? new Set();
+      for (const [id] of match[1].matchAll(DEPENDENT_ID)) dependencies.add(id);
+      adjacency.set(owner, dependencies);
+    }
+    named = line.match(DEPENDENT_ID)?.at(-1) ?? named;
+  }
+}
+
 function detectCycles(adjacency: Map<string, Set<string>>): string[][] {
   const cycles: string[][] = [];
   const visited = new Set<string>();
@@ -153,33 +183,8 @@ export function validateCrossReferences(
       reason: "Defined but not referenced in other sections",
     }));
 
-  // Build dependency graph and detect cycles
-  const dependsOnPattern = /Depends\s*(?:On|on)[:\s]*([^\n|]+)/g;
   const adjacency = new Map<string, Set<string>>();
-
-  for (const section of sections) {
-    let match: RegExpExecArray | null;
-    const regex = new RegExp(dependsOnPattern.source, dependsOnPattern.flags);
-    while ((match = regex.exec(section.content)) !== null) {
-      const depList = match[1];
-      const ids = depList.match(/(?:FR|US|STORY|AC)-\d+/g) ?? [];
-      // Find which ID this dependency belongs to
-      const lineStart = section.content.lastIndexOf("\n", match.index);
-      const lineBefore = section.content.slice(
-        Math.max(0, lineStart - 200),
-        match.index,
-      );
-      const ownerMatch = lineBefore.match(/(?:FR|US|STORY|AC)-\d+/g);
-      const owner = ownerMatch?.[ownerMatch.length - 1];
-      if (owner) {
-        if (!adjacency.has(owner)) adjacency.set(owner, new Set());
-        for (const dep of ids) {
-          adjacency.get(owner)!.add(dep);
-        }
-      }
-    }
-  }
-
+  for (const section of sections) addDependencies(section.content, adjacency);
   const cycles = detectCycles(adjacency);
 
   // Check numbering continuity

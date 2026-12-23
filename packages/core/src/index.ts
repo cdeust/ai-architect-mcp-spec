@@ -136,9 +136,9 @@ export { dataBlock, PROMPT_DATA_NOTICE, promptData } from "./utils/prompt-data.j
 export {
   EvidenceRepository,
   tryCreateEvidenceRepository,
-  MAX_EVIDENCE_ROWS,
   type StrategyExecution,
   type PRDQualityScore,
+  type RecordedQualityScore,
   type AdaptiveThreshold,
   type StrategyPerformanceSummary,
 } from "./persistence/evidence-repository.js";

@@ -17,6 +17,8 @@ vi.mock("../transport/stdio-mcp-client.js", () => ({
 }));
 
 import { AiArchitectCodebaseClient } from "../clients/ai-architect-codebase-client.js";
+import { GetImpactRequestSchema } from "../contracts/codebase.js";
+import { PrdInputBundleSchema } from "../index.js";
 
 describe("AiArchitectCodebaseClient", () => {
   let c: AiArchitectCodebaseClient;
@@ -50,7 +52,7 @@ describe("AiArchitectCodebaseClient", () => {
   });
 
   it("rejects out-of-range requests before calling the server", async () => {
-    await expect(c.getContext({ graph_id: "g", symbol_fqn: "x", hops: 9 } as never)).rejects.toThrow();
+    await expect(c.getContext({ graph_id: "g", symbol_fqn: "x", hops: -1 } as never)).rejects.toThrow();
     await expect(c.searchCodebase({ graph_id: "g", query: "q", limit: 0 } as never)).rejects.toThrow();
     await expect(c.getImpact({ graph_id: "g", changed_symbols: [] } as never)).rejects.toThrow();
     await expect(c.preparePrdInput({ graph_id: "g" } as never)).rejects.toThrow();
@@ -59,6 +61,21 @@ describe("AiArchitectCodebaseClient", () => {
     await expect(c.indexCodebase({ path: "/p" } as never)).rejects.toThrow();
     await expect(c.analyzeCodebase({ path: "/p" } as never)).rejects.toThrow();
     expect(callTool).not.toHaveBeenCalled();
+  });
+
+  it("asks for the impact at any depth from one, two unless the caller says", () => {
+    const depth = (asked?: number) => GetImpactRequestSchema.parse({ graph_id: "g", changed_symbols: ["a.ts::f"], depth: asked }).depth;
+    expect([depth(), depth(1), depth(40)]).toEqual([2, 1, 40]);
+    expect(() => depth(0)).toThrow();
+  });
+
+  it("asks for as much as the caller wants, and takes a bundle of any size", async () => {
+    callTool.mockResolvedValue([]);
+    await c.searchCodebase({ graph_id: "g", query: "q", limit: 5_000 } as never);
+    expect(callTool).toHaveBeenLastCalledWith("search_codebase", { graph_id: "g", query: "q", mode: "hybrid", limit: 5_000 });
+    const symbols = Array.from({ length: 1_000 }, (_, i) => ({ fqn: `src/f${i}.ts::s${i}`, body: "x".repeat(500) }));
+    const bundle = { finding: { text: "f".repeat(200_000) }, matched_symbols: symbols, impacted_communities: symbols, impacted_processes: symbols, graph_stats: { nodes: 1 } };
+    expect(PrdInputBundleSchema.parse(bundle)).toEqual(bundle);
   });
 
   it("searchCodebase accepts either a bare array or a { hits } envelope", async () => {

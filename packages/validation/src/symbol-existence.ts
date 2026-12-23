@@ -63,13 +63,6 @@ export interface SymbolExistenceReport {
   readonly unresolvedSymbols: readonly UnresolvedSymbol[];
 }
 
-/**
- * Longest inline code span read. A symbol reference is short; a longer span
- * is a code fragment, not a name, and the cap keeps the per-span regexes on
- * bounded input. source: provisional heuristic.
- */
-const MAX_SPAN_LENGTH = 200;
-
 const IDENT = "[A-Za-z_$][\\w$]*";
 /**
  * `a`, `a.b`, `A::b`, `A#b`, optionally followed by an argument list. The
@@ -192,7 +185,7 @@ const RELATIVE_ROOTS: ReadonlySet<string> = new Set(["Self", "self", "super", "c
  * dotted path or file name (`CONTRIBUTING.md#setup`) before `#` is read as a
  * markdown anchor, not a method.
  */
-const PASCAL_OWNER = /^[A-Z][A-Za-z0-9_]*[a-z][A-Za-z0-9_]*$/;
+const PASCAL_OWNER = /^[A-Z][A-Z0-9_]*[a-z][A-Za-z0-9_]*$/;
 
 /** Last segments that make a dotted span a file name, not a member access. */
 const FILE_EXTENSIONS: ReadonlySet<string> = new Set([
@@ -210,9 +203,7 @@ function segments(path: string): string[] {
 
 /** The symbol a span names, or null when the span is not code-shaped. */
 export function symbolFromSpan(span: string): string | null {
-  const text = span.trim();
-  if (text.length === 0 || text.length > MAX_SPAN_LENGTH) return null;
-  const match = SYMBOL_SHAPE.exec(text);
+  const match = SYMBOL_SHAPE.exec(span.trim());
   if (match === null) return null;
   const isCall = match[2] !== undefined;
   if (isCall && !balancedParens(match[3])) return null;

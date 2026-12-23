@@ -1,4 +1,5 @@
 import type { HardOutputRuleViolation, SectionType } from "@prd-gen/core";
+import { linesOutsideFences } from "./fenced-blocks.js";
 import { findPatternViolations, makeViolation } from "./helpers.js";
 
 const PLACEHOLDER_MESSAGE =
@@ -86,7 +87,7 @@ export function checkNoPlaceholderTests(
 
   const finding = (start: number, endExclusive: number) => makeViolation(
     "no_placeholder_tests", sectionType, PLACEHOLDER_MESSAGE,
-    content.slice(start, endExclusive).substring(0, 120),
+    content.slice(start, endExclusive),
   );
 
   for (const { start, bodyStart } of swiftTestHeaders(content)) {
@@ -119,8 +120,9 @@ export function checkTestTraceabilityIntegrity(
   const matrixRowPattern = /^\s*\|\s*(test\w+)\s*\|/gm;
   const matrixTestNames: string[] = [];
 
+  const matrix = linesOutsideFences(content).join("\n");
   let match: RegExpExecArray | null;
-  while ((match = matrixRowPattern.exec(content)) !== null) {
+  while ((match = matrixRowPattern.exec(matrix)) !== null) {
     matrixTestNames.push(match[1]);
   }
 

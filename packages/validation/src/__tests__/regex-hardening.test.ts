@@ -278,11 +278,11 @@ describe("placeholder-test detection", () => {
     expect(placeholderViolations(source)).toEqual([]);
   });
 
-  it("preserves the placeholder message and the 120-character excerpt reported to callers", () => {
+  it("reports the placeholder message and the whole test", () => {
     const source = 'func testInvoice() { // TODO verify paid and unpaid invoices, tax adjustments, and the monthly billing summary against the ledger. }';
     const [finding] = placeholderViolations(source);
     expect(finding?.message).toBe("Found placeholder test with empty or TODO-only body");
-    expect(finding?.offendingContent).toBe(source.slice(0, 120));
+    expect(finding?.offendingContent).toBe(source);
   });
 
   it("keeps a declaration without a body from taking the next test's placeholder", () => {

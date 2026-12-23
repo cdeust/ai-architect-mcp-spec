@@ -2,8 +2,8 @@ import type {
   HardOutputRuleViolation,
   SectionType,
 } from "@prd-gen/core";
+import { linesOutsideFences } from "./fenced-blocks.js";
 import { makeViolation } from "./helpers.js";
-import { listedIds } from "./listed-ids.js";
 
 // Document-Level Rule 19: FR-to-AC Coverage
 export function checkDocumentFRToACCoverage(
@@ -14,7 +14,7 @@ export function checkDocumentFRToACCoverage(
 
   if (reqSections.length === 0) return [];
 
-  const reqContent = reqSections.map((s) => s.content).join("\n\n");
+  const reqContent = reqSections.flatMap((s) => linesOutsideFences(s.content)).join("\n");
   const frPattern = /^\s*\|\s*(FR-\d+)\s*\|/gm;
 
   const definedFRs = new Set<string>();
@@ -42,8 +42,8 @@ export function checkDocumentFRToACCoverage(
       makeViolation(
         "fr_to_ac_coverage",
         null,
-        `${uncoveredFRs.length} FR(s) have no acceptance criteria: ${listedIds(uncoveredFRs)}`,
-        `Uncovered: ${listedIds(uncoveredFRs)}`,
+        `${uncoveredFRs.length} FR(s) have no acceptance criteria: ${uncoveredFRs.join(", ")}`,
+        `Uncovered: ${uncoveredFRs.join(", ")}`,
       ),
     ];
   }
@@ -88,8 +88,8 @@ export function checkDocumentACToTestCoverage(
       makeViolation(
         "ac_to_test_coverage",
         null,
-        `${uncoveredACs.length} AC(s) have no test coverage: ${listedIds(uncoveredACs)}`,
-        `Uncovered: ${listedIds(uncoveredACs)}`,
+        `${uncoveredACs.length} AC(s) have no test coverage: ${uncoveredACs.join(", ")}`,
+        `Uncovered: ${uncoveredACs.join(", ")}`,
       ),
     ];
   }

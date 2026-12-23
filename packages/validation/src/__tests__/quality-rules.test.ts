@@ -45,6 +45,36 @@ describe("checkNoSelfReferencingDeps", () => {
   it("returns nothing for empty content", () => {
     expect(checkNoSelfReferencingDeps("", REQ)).toEqual([]);
   });
+
+  const read = (content: string) => checkNoSelfReferencingDeps(content, REQ).map(({ message, offendingContent }) => [message, offendingContent]);
+
+  it.each([
+    ["the item a sentence names", "FR-001 depends on FR-001"],
+    ["words a tab or two spaces apart", "FR-001 depends  on FR-001"],
+    ["words a tab or two spaces apart, blocked", "FR-001 is blocked \t by FR-001"],
+    ["the item the statement opens with", "FR-001: Sign in. Depends on: FR-001"],
+    ["any case", "fr-001 REQUIRES fr-001"],
+  ])("flags %s", (_, statement) =>
+    expect(read(`  ${statement}  `)).toEqual([["FR-001 references itself in dependencies", statement]]));
+
+  it("flags an item of a later sentence that depends on itself", () =>
+    expect(read("FR-001 is done. FR-002 depends on FR-002")).toEqual([
+      ["FR-002 references itself in dependencies", "FR-001 is done. FR-002 depends on FR-002"]]));
+
+  it("does not flag the item a statement opens with when a later sentence names another one first", () =>
+    expect(read("FR-001 is done. FR-002 depends on FR-001")).toEqual([]));
+
+  it("flags a row once, whether a cell or the row says it", () => {
+    expect(read("| FR-001 | FR-001 requires FR-001 |")).toEqual([["FR-001 references itself in dependencies", "FR-001 requires FR-001"]]);
+    expect(read("  |  FR-001  | Sign in | FR-002, FR-001 |")).toEqual([["FR-001 appears to reference itself in table row", "FR-001"]]);
+  });
+
+  it.each([
+    ["a text before the row", "See | FR-001 | Sign in | FR-001 |"],
+    ["a first cell that says more", "| FR-001 and others | FR-001 |"],
+    ["a longer identifier", "| FR-001 | FR-0011 | XFR-001 |"],
+    ["a row of one cell", "| FR-001"],
+  ])("does not flag %s", (_, line) => expect(read(line)).toEqual([]));
 });
 
 describe("checkMetricsDisclaimer", () => {

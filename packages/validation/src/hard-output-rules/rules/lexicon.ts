@@ -46,6 +46,7 @@ import { DATA_PROTECTION_LEXICON } from "./lexicon-data-protection.js";
 import { OBSERVABILITY_LEXICON } from "./lexicon-observability.js";
 import { RESILIENCE_LEXICON } from "./lexicon-resilience.js";
 import { QUALITY_LEXICON } from "./lexicon-quality.js";
+import { textBlocks } from "./text-blocks.js";
 
 export type { LexiconConcept } from "./lexicon-types.js";
 
@@ -101,9 +102,6 @@ export function matchesAny(content: string, ids: ConceptId[]): boolean {
   return phrases(...ids).some((p) => lowered.includes(p));
 }
 
-/** Window (characters) searched around a topic mention for an opt-out marker. */
-const OPT_OUT_WINDOW = 240;
-
 /**
  * Detect explicit "N/A" / "by construction" opt-outs for a rule's topic.
  *
@@ -118,9 +116,11 @@ const OPT_OUT_WINDOW = 240;
  * Precondition: topicIds is non-empty for a meaningful check (empty always
  * returns false — no topic mention can be matched).
  * Postcondition: returns true iff content mentions at least one phrase from
- * the union of `topicIds`' concepts AND, within ±OPT_OUT_WINDOW characters
- * of that mention, at least one `optOut` marker phrase appears (either
- * language, independent of the mention's language).
+ * the union of `topicIds`' concepts AND what speaks of the block that holds
+ * the mention (text-blocks.ts) has at least one `optOut` marker phrase (either
+ * language, independent of the mention's language). Until 2026-12-23 it was
+ * looked for 240 characters around the mention: a longer justification was
+ * not read, and the marker of the next topic counted for this one.
  *
  * source: bug found 2026-04-26 during the wiki-grooming PRD run on the
  * Cortex repo (see git history for the original English-only version in
@@ -133,20 +133,9 @@ export function hasExplicitOptOut(
   topicIds: ConceptId[],
 ): boolean {
   if (topicIds.length === 0) return false;
-  const lowered = content.toLowerCase();
-  const topicPhrases = phrases(...topicIds);
-  const optOutPhrases = phrases("optOut");
-  for (const topic of topicPhrases) {
-    let idx = lowered.indexOf(topic);
-    while (idx !== -1) {
-      const start = Math.max(0, idx - OPT_OUT_WINDOW);
-      const end = Math.min(lowered.length, idx + topic.length + OPT_OUT_WINDOW);
-      const window = lowered.substring(start, end);
-      for (const marker of optOutPhrases) {
-        if (window.includes(marker)) return true;
-      }
-      idx = lowered.indexOf(topic, idx + topic.length);
-    }
-  }
-  return false;
+  const topics = phrases(...topicIds);
+  const markers = phrases("optOut");
+  return textBlocks(content.toLowerCase()).some(
+    ({ text, scope }) => topics.some((topic) => text.includes(topic)) && markers.some((marker) => scope.includes(marker)),
+  );
 }

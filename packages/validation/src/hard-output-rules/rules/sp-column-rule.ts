@@ -1,5 +1,5 @@
 import type { HardOutputRuleViolation, SectionType } from "@prd-gen/core";
-import { excerpt, makeViolation } from "./helpers.js";
+import { makeViolation } from "./helpers.js";
 import { sectionTables, type SectionTable } from "./section-tables.js";
 
 /** A cell of a table as it reads, without its emphasis. */
@@ -67,6 +67,6 @@ export function checkSPNotInFRTable(
     "sp_not_in_fr_table",
     sectionType,
     "FR table contains Story Points column — SP belongs only in Implementation Roadmap",
-    excerpt(headerLine),
+    headerLine,
   ));
 }

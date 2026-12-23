@@ -4,7 +4,9 @@ import type {
   SectionType,
 } from "@prd-gen/core";
 import { makeViolation } from "./helpers.js";
-import { listedIds, missingNumbers } from "./listed-ids.js";
+import { linesOutsideFences } from "./fenced-blocks.js";
+import { missingIds, presentIds } from "./listed-ids.js";
+import { sectionTables } from "./section-tables.js";
 
 /**
  * The number of an identifier: at most nine digits, not followed by another.
@@ -17,11 +19,6 @@ import { listedIds, missingNumbers } from "./listed-ids.js";
  * `AC-12a`, and `FR-5` inside `NFR-5`, as they did before.
  */
 const ID_NUMBER = String.raw`(\d{1,9})(?!\d)`;
-
-/** `PREFIX-n` for each number, the form the findings name identifiers in. */
-function idsOf(prefix: string, numbers: readonly number[]): string[] {
-  return numbers.map((n) => `${prefix}-${n}`);
-}
 
 // Rule 3: AC Numbering
 export function checkACNumbering(
@@ -39,15 +36,15 @@ export function checkACNumbering(
   if (acNumbers.length === 0) return [];
 
   const sorted = [...new Set(acNumbers)].sort((a, b) => a - b);
-  const gaps = missingNumbers(sorted);
+  const gaps = missingIds("AC", sorted);
 
-  if (gaps.count > 0) {
+  if (gaps !== "") {
     return [
       makeViolation(
         "ac_numbering",
         sectionType,
-        `AC numbering has gaps: missing ${listedIds(idsOf("AC", gaps.first), gaps.count)}`,
-        `Found: ${listedIds(idsOf("AC", sorted))}`,
+        `AC numbering has gaps: missing ${gaps}`,
+        `Found: ${presentIds("AC", sorted)}`,
       ),
     ];
   }
@@ -60,20 +57,12 @@ export function checkFRTraceability(
   content: string,
   sectionType: SectionType,
 ): HardOutputRuleViolation[] {
-  // Both header probes previously chained three `[^\n]*` runs, which backtrack
-  // against one another and made match time polynomial in line length
-  // (js/polynomial-redos) on LLM-generated PRD text. Asked per line instead:
-  // a header row is a table row that mentions ID and the other column word.
-  // `\bID\b` is kept as a word-boundary regex so "GRID"/"IDENTIFIER" still do
-  // not count as an ID column; only the unbounded `[^\n]*` runs are gone.
-  const ID_WORD = /\bID\b/i;
-  const isTableRow = (line: string): boolean => line.trimStart().startsWith("|");
-  const hasHeaderWith = (words: readonly string[]): boolean =>
-    content.split("\n").some((line) => {
-      if (!isTableRow(line) || !ID_WORD.test(line)) return false;
-      const lower = line.toLowerCase();
-      return words.some((w) => lower.includes(w));
-    });
+  // Asked of the header of each table: until issue #512 a data row that spoke
+  // of an ID and of a description was read as one, so a section whose
+  // requirements are a list was refused. `\bID\b` keeps a word boundary, so
+  // "GRID"/"IDENTIFIER" do not count as an ID column.
+  const headers = sectionTables(content).map(({ header }) => header.join(" | ").toLowerCase()).filter((header) => /\bid\b/.test(header));
+  const hasHeaderWith = (words: readonly string[]): boolean => headers.some((header) => words.some((word) => header.includes(word)));
 
   if (!hasHeaderWith(["requirement", "description"])) return [];
 
@@ -99,7 +88,8 @@ export function checkDuplicateRequirementIds(
 
   const seenIds = new Map<string, number>();
   let match: RegExpExecArray | null;
-  while ((match = idPattern.exec(content)) !== null) {
+  const text = linesOutsideFences(content).join("\n");
+  while ((match = idPattern.exec(text)) !== null) {
     const id = match[1];
     seenIds.set(id, (seenIds.get(id) ?? 0) + 1);
   }
@@ -149,15 +139,15 @@ function checkIdNumberingGaps(
   if (numbers.length === 0) return [];
 
   const sorted = [...new Set(numbers)].sort((a, b) => a - b);
-  const gaps = missingNumbers(sorted);
+  const gaps = missingIds(prefix, sorted);
 
-  if (gaps.count > 0) {
+  if (gaps !== "") {
     return [
       makeViolation(
         rule,
         sectionType,
-        `${prefix} numbering has gaps: missing ${listedIds(idsOf(prefix, gaps.first), gaps.count)}`,
-        `Found: ${listedIds(idsOf(prefix, sorted))}`,
+        `${prefix} numbering has gaps: missing ${gaps}`,
+        `Found: ${presentIds(prefix, sorted)}`,
       ),
     ];
   }
@@ -190,15 +180,15 @@ export function checkDocumentACConsistency(
   if (acNumbers.length <= 1) return [];
 
   const sorted = [...new Set(acNumbers)].sort((a, b) => a - b);
-  const gaps = missingNumbers(sorted);
+  const gaps = missingIds("AC", sorted);
 
-  if (gaps.count > 0) {
+  if (gaps !== "") {
     return [
       makeViolation(
         "ac_numbering",
         null,
-        `Document-level AC numbering has gaps: missing ${listedIds(idsOf("AC", gaps.first), gaps.count)}`,
-        `Found across document: ${listedIds(idsOf("AC", sorted))}`,
+        `Document-level AC numbering has gaps: missing ${gaps}`,
+        `Found across document: ${presentIds("AC", sorted)}`,
       ),
     ];
   }
