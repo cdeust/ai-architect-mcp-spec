@@ -1,0 +1,28 @@
+-- The fact `blocking_claim`: some verdict is one that the policy blocks on, over any number of either.
+
+from Prim.Native.Nat use ℕ
+from Rattle.row_search.specs use Among, finds
+from Rattle.row_search.specs.Lemmas.Search use found_is_some_row, some_row_is_found
+from Rattle.verification_policy.specs use Verdict, is_listed
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use true
+from std.List use List
+from std.Path use refl, subst, sym, ◌≡◌
+
+pub blocking_is_some_listed : (block_on : List ℕ) (verdicts : List Verdict)
+    → finds (λ it. is_listed block_on it.said) verdicts ≡ true
+    → (it : Verdict) × Among it verdicts × Among it.said block_on
+blocking_is_some_listed block_on verdicts is =
+    let one = found_is_some_row (λ it. is_listed block_on it.said) verdicts is in
+    let word = found_is_some_row (eqb one.0.said) block_on one.2 in
+    (one.0, one.1,
+      subst (λ it. Among it block_on) (sym ((eqb-eq-true_iff one.0.said word.0).0 word.2)) word.1)
+
+pub some_listed_is_blocking : (block_on : List ℕ) (verdicts : List Verdict) (it : Verdict)
+    → Among it verdicts
+    → Among it.said block_on
+    → finds (λ one. is_listed block_on one.said) verdicts ≡ true
+some_listed_is_blocking block_on verdicts it among listed =
+    some_row_is_found (λ one. is_listed block_on one.said) verdicts it among
+      (some_row_is_found (eqb it.said) block_on it.said listed
+        ((eqb-eq-true_iff it.said it.said).1 refl))

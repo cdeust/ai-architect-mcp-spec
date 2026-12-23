@@ -1,9 +1,10 @@
-import type { HardOutputRuleViolation, SectionType } from "@prd-gen/core";
+import { cell, provedTable, type HardOutputRuleViolation, type SectionType } from "@prd-gen/core";
 import { makeViolation } from "./helpers.js";
 import { sectionTables, type SectionTable } from "./section-tables.js";
+import { STORY_POINTS_TABLE } from "./story-points.table.js";
 
 /** A cell of a table as it reads, without its emphasis. */
-const plainCell = (cell: string) => cell.replace(/[*_]/g, "").trim();
+const plainCell = (text: string) => text.replace(/[*_]/g, "").trim();
 /** A header that names the column in words, whole ones: a `History pointer` is none. A cell does not wrap: horizontal space only. */
 const STORY_POINTS = /\bStory[ \t]*Points?\b/i;
 /** A header that names the column by its unit alone, singular or plural. */
@@ -34,21 +35,30 @@ const REQUIREMENT_HEADERS: ReadonlySet<string> = new Set([
  */
 const REQUIREMENT_CELL = /^`?(?:FR|NFR(?:-[A-Z0-9]+)*)-\d+`?$/;
 
-const isOfRequirements = ({ header, rows }: SectionTable) =>
-  header.some((cell) => REQUIREMENT_HEADERS.has(plainCell(cell).toUpperCase())) ||
-  rows.some(([first]) => REQUIREMENT_CELL.test(first!));
+const proved = provedTable("the column of story points", STORY_POINTS_TABLE);
+const some = <Row>(rows: Iterable<Row>, counts: (row: Row) => boolean) => proved.select(rows, counts).found;
 
 /**
  * Whether a table has a column of story points. In words, the header says it.
  * `SP` also abbreviates other words (the service provider of SAML, a service
  * priority): it is read in a table of requirements, over a column that holds
  * amounts, where a column of service providers holds names.
+ *
+ * The patterns above read the cells; what follows from what they read is the
+ * table's, which `rattle/story_points` proves for any number of columns and
+ * rows (`proofs/Columns.antt`, docs/design/proved-ci-decisions.md).
  */
-function hasStoryPoints(table: SectionTable): boolean {
-  const { header, rows } = table;
-  if (header.some((cell) => STORY_POINTS.test(plainCell(cell)))) return true;
-  const units = [...header.keys()].filter((at) => SP_ALONE.test(plainCell(header[at]!)));
-  return isOfRequirements(table) && rows.some((row) => units.some((at) => POINTS.test(plainCell(row[at]!))));
+function hasStoryPoints({ header, rows }: SectionTable): boolean {
+  const names = header.map(plainCell);
+  const isAmount = (row: readonly string[], at: number) =>
+    proved.answer(`amount\t${cell(SP_ALONE.test(names[at]!))}${cell(POINTS.test(plainCell(row[at]!)))}`) === "1";
+  const facts = [
+    some(names, (name) => STORY_POINTS.test(name)),
+    some(names, (name) => REQUIREMENT_HEADERS.has(name.toUpperCase())),
+    some(rows, ([first]) => REQUIREMENT_CELL.test(first!)),
+    some(rows, (row) => some(names.keys(), (at) => isAmount(row, at))),
+  ];
+  return proved.answer(`story_points\t${facts.map(cell).join("")}`) === "present";
 }
 
 /**

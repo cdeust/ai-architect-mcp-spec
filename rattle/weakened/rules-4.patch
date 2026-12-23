@@ -1,0 +1,26 @@
+The code of each rule is no longer what its `specs` say.
+
+gate_acceptance: rule of gate: a change is accepted when the mutation did not run.
+merge_hold: rule of merge: a pull request is merged that no review of its head approves.
+
+Refused: gate_acceptance/src/main.rt
+Refused: merge_hold/src/main.rt
+
+--- a/gate_acceptance/src/main.rt
++++ b/gate_acceptance/src/main.rt
+@@ -134,5 +134,5 @@
+     }
+     if it.mutation_off {
+-        return Outcome::MutationOff;
++        return Outcome::Accepted;
+     }
+     if it.undetected { Outcome::Undetected } else { Outcome::Accepted }
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -134,5 +134,5 @@
+     }
+     if !it.low_risk && !it.approved {
+-        return Outcome::Unapproved;
++        return Outcome::Merged;
+     }
+     if it.open_thread { Outcome::OpenThread } else { Outcome::Merged }

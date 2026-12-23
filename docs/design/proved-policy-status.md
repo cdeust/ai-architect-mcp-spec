@@ -3,6 +3,9 @@
 - **Date:** 2026-12-22
 - **Decided by:** cdeust, who asked for Rattle to back the decisions of Spec and of
   ai-architect-mcp-codebase.
+- **Amended on 2026-12-23** by [Every fact behind the policy status comes from a proof](proved-verification-policy.md):
+  the rows "the printing of the table" and "the four facts are right" below no longer hold,
+  and the program is now `rattle/verification_policy`.
 - **Same design:** [ADR-0059 of ai-architect-mcp-codebase](https://github.com/cdeust/ai-architect-mcp-codebase/blob/main/docs/adr/ADR-0059-proved-verdict-table.md),
   for the verdict of `codebase_verify`.
 

@@ -1,0 +1,61 @@
+-- The reader gets each decision itself from the printed table.
+
+from Rattle.decision_table.specs use Fits, is_in_line, read
+from Rattle.decision_table.specs.Lemmas.Reading use reads_back
+from Rattle.story_points.specs use
+    amount, amount_cells, amount_of, amount_section, story_points, story_points_cells,
+    story_points_name, story_points_of, story_points_section, table
+from Rattle.story_points.types use
+    Absent, Cell, Column, Present, Table
+from Rattle.row_search.specs use answer_name, held, held_cells, held_section
+from Rattle.row_search.specs.Lemmas.Search use answer_name_fits, held_fits
+from Rattle.row_search.types use Tally
+from std.Bool use Bool, true
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+story_points_name_fits : (it : Column) → is_in_line (story_points_name it) ≡ true
+story_points_name_fits Absent = refl
+story_points_name_fits Present = refl
+
+amount_fits : Fits amount_section
+amount_fits =
+    (refl, refl, refl, λ (cells : List Bool). answer_name_fits (amount (amount_of cells)))
+
+story_points_fits : Fits story_points_section
+story_points_fits =
+    (refl, refl, refl, λ (cells : List Bool). story_points_name_fits (story_points (story_points_of cells)))
+
+pub reads_held : (it : Tally)
+    → read held_section.name (held_cells it) table ≡ some (answer_name (held it))
+reads_held it =
+    reads_back
+      []
+      held_section
+      [ amount_section, story_points_section ]
+      (held_cells it)
+      tt
+      held_fits refl
+
+pub reads_amount : (it : Cell)
+    → read amount_section.name (amount_cells it) table ≡ some (answer_name (amount it))
+reads_amount it =
+    reads_back
+      [ held_section ]
+      amount_section
+      [ story_points_section ]
+      (amount_cells it)
+      ((refl, held_fits), tt)
+      amount_fits refl
+
+pub reads_story_points : (it : Table)
+    → read story_points_section.name (story_points_cells it) table ≡ some (story_points_name (story_points it))
+reads_story_points it =
+    reads_back
+      [ held_section, amount_section ]
+      story_points_section
+      []
+      (story_points_cells it)
+      ((refl, held_fits), ((refl, amount_fits), tt))
+      story_points_fits refl

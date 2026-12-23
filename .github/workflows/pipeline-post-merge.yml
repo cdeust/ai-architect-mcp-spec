@@ -55,13 +55,17 @@ jobs:
       pr_number: ${{ steps.resolve.outputs.pr_number }}
     steps:
       # The local reusable workflow and its caller share the immutable workflow
-      # revision. Only its receipt reader is checked out, never a PR head.
-      - name: Checkout the resolver's receipt policy
+      # revision. Only what the resolver reads is checked out, never a PR head.
+      - name: Checkout the resolver's receipt policy and the proved table of its merge
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.workflow_sha }}
           persist-credentials: false
-          sparse-checkout: .github/claude-review/receipt.py
+          sparse-checkout: |
+            .github/claude-review/receipt.py
+            .github/claude-review/merge_hold.py
+            .github/claude-review/merge-hold.table.tsv
+            scripts/lib/proved_table.py
           sparse-checkout-cone-mode: false
       - name: Resolve protected merge
         id: resolve
@@ -187,25 +191,26 @@ jobs:
 
 
           # The required checks of main (docs/design/ruleset-main.json), the two jobs of
-          # .github/workflows/gate.yml, as architect-os's resolver requires its own.
-          REQUIRED_JOBS = ("gate-linux", "gate-macos")
+          # .github/workflows/gate.yml, as architect-os's resolver requires its own; and the job
+          # that proves the decision tables of the head (docs/design/proved-ci-decisions.md).
+          # gate-linux needs that one already: named here, a gate.yml without it merges nothing.
+          REQUIRED_JOBS = ("gate-linux", "gate-macos", "gate-linux-proofs")
+
+
+          def _merge_hold():
+              """The facts and the proved table of a merge, checked out at the commit of this workflow."""
+              return runpy.run_path(".github/claude-review/merge_hold.py")
 
 
           def _validate_jobs(jobs):
               # Owner decision 2026-11-30: Spec's CI mirrors architect-os. The required
-              # jobs are the two gate jobs; the Claude verdict is read by
-              # _review_approves. Overall success alone accepts skipped jobs.
+              # jobs are those of the gate; the Claude verdict is read by
+              # _review_refusal. Overall success alone accepts skipped jobs.
+              check_outcome = _merge_hold()["check_outcome"]
               for name in REQUIRED_JOBS:
-                  matching = [job for job in jobs if job.get("name") == name]
-                  require(
-                      len(matching) == 1, f"source merge gate requires exactly one {name} job"
-                  )
-                  job = matching[0]
-                  allowed = job.get("conclusion") == "success"
-                  require(
-                      job.get("status") == "completed" and allowed,
-                      f"source merge gate requires completed {name}",
-                  )
+                  outcome = check_outcome(name, jobs)
+                  require(outcome != "missing", f"source merge gate requires exactly one {name} job")
+                  require(outcome == "passed", f"source merge gate requires completed {name}")
 
 
           def _pr_identity(pr, repository, head):
@@ -388,8 +393,8 @@ jobs:
               )
 
 
-          def _review_approves(number, head, repository, api):
-              """The Claude review of this exact head decides the merge (ADR-1121).
+          def _review_refusal(number, head, repository, api):
+              """Why the Claude review of this exact head does not approve; None when it does (ADR-1121).
 
               A verdict counts only when its comment links the run id of a claude-review.yml
               run of this head whose `PR Review` step succeeded. A review of an older head
@@ -406,7 +411,8 @@ jobs:
                   if run.get("head_sha") == head and run.get("conclusion") == "success"
               ]
               reviewed = [run for run in runs if _ran_the_review(run, prefix, api)]
-              require(reviewed, "merge held: no Claude review ran on this head")
+              if not reviewed:
+                  return "merge held: no Claude review ran on this head"
               ids = {str(run["id"]) for run in reviewed}
               comment_verdict = runpy.run_path(".github/claude-review/receipt.py")["comment_verdict"]
               verdicts = []
@@ -414,8 +420,9 @@ jobs:
                   verdict = comment_verdict(comment, repository, ids)
                   if verdict is not None:
                       verdicts.append((comment["updated_at"], verdict))
-              require(verdicts, "merge held: Claude has not posted a verdict on this head")
-              require(max(verdicts)[1] == "approve", "merge held: Claude review verdict is block")
+              if not verdicts:
+                  return "merge held: Claude has not posted a verdict on this head"
+              return None if max(verdicts)[1] == "approve" else "merge held: Claude review verdict is block"
 
 
           # The ci.json key that names the files a low-risk dependency update may touch
@@ -540,32 +547,6 @@ jobs:
               return files
 
 
-          def _hand_merged(files):
-              """The paths of `files` that change what judges a pull request, in order.
-
-              A pull request runs its own gate workflows (.github/workflows/gate*.yml) and
-              its own .github/gate/; pnpm-workspace.yaml says which dependencies build, and
-              an .npmrc (at the root or below) sets how the install lays them out:
-              a green gate of such a pull request is the gate it wrote. Its own
-              claude-review.yml runs its review, with the review's secret. The owner merges
-              it by hand (CONTRIBUTING.md, "Continuous integration").
-              """
-              return sorted(
-                  name
-                  for name in files
-                  if re.fullmatch(r"\.github/workflows/gate[^/]*\.ya?ml", name)
-                  or name.startswith(".github/gate/")
-                  or name == ".github/workflows/claude-review.yml"
-                  or name == "pnpm-workspace.yaml"
-                  or name == ".npmrc"
-                  or name.endswith("/.npmrc")
-              )
-
-
-          # The author associations of the people the repository's owner lets in. Anyone can
-          # comment on a public pull request, and a stranger's comment holds nothing.
-          # source: https://docs.github.com/en/graphql/reference/enums#commentauthorassociation
-          REVIEWERS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
           # source: REST has no state of a review thread; GraphQL has `isResolved`,
           # https://docs.github.com/en/graphql/reference/objects#pullrequestreviewthread
           REVIEW_THREADS = """
@@ -582,8 +563,8 @@ jobs:
           """
 
 
-          def _open_threads(number, repository, api):
-              """Where a reviewer of the repository opened a thread that is not resolved, page by page."""
+          def _review_threads(number, repository, api):
+              """The review threads of the pull request, page by page."""
               owner, name = repository.split("/")
               after = None
               while True:
@@ -597,50 +578,61 @@ jobs:
                   except (KeyError, TypeError) as exc:
                       # GraphQL answers an error with HTTP 200, `errors` and no data.
                       raise PostMergeError("GitHub returned no review threads") from exc
-                  for thread in nodes:
-                      first = next(iter(thread["comments"]["nodes"]), {})
-                      if not thread["isResolved"] and first.get("authorAssociation") in REVIEWERS:
-                          yield f"{thread['path']}:{thread['line'] or 'outdated'}"
+                  yield from nodes
                   if not page["hasNextPage"]:
                       return
                   after = page["endCursor"]
 
 
-          def _no_open_thread(number, repository, api):
-              """A finding a person left on the pull request is settled before it merges.
+          def _merge_hold_of(pr, head, api, repository):
+              """Why the pull request is not merged now, or None when nothing holds it.
 
-              The Claude review and the gate can both pass while a person's finding is open:
-              pull request 513 merged that way 41 minutes after four of them, and its defects
-              became issues 514 to 517. Whoever settles a finding resolves its thread.
+              The table of merge_hold.py decides, a proved one: merged exactly when every condition
+              allows it. A finding a person left open is one of them: pull request 513 merged 41
+              minutes after four of them, which became issues 514 to 517, with a gate and a review
+              that had passed. Whoever settles a finding resolves its thread.
               """
-              found = list(_open_threads(number, repository, api))
-              require(not found, f"merge held: {len(found)} open review thread(s): " + ", ".join(found))
+              rules = _merge_hold()
+              number, found = pr["number"], {}
+
+              def files():
+                  found["files"] = _pr_files(pr, repository, api)
+                  return found["files"]
+
+              def is_low_risk():
+                  low = _is_low_risk(pr, repository, api)
+                  if low:
+                      print("post-merge: low-risk dependency update, no review required")
+                  return low
+
+              def is_approved():
+                  found["refusal"] = _review_refusal(number, head, repository, api)
+                  return found["refusal"] is None
+
+              def threads():
+                  found["threads"] = list(_review_threads(number, repository, api))
+                  return found["threads"]
+
+              outcome = rules["merge_outcome"](pr, files, is_low_risk, is_approved, threads)
+              judging = sorted(filter(rules["judges_the_pull_request"], found.get("files", ())))
+              settling = [f"{one['path']}:{one['line'] or 'outdated'}"
+                          for one in found.get("threads", ()) if rules["thread_holds"](one)]
+              return {
+                  "merged": None,
+                  "closed": "PR is closed or draft",
+                  "draft": "PR is closed or draft",
+                  "title": "PR title holds merge",
+                  "label": "PR label holds merge",
+                  "by_hand": "merge held: the PR changes what judges it, and the owner merges it by hand: "
+                  + ", ".join(judging),
+                  "unapproved": found.get("refusal"),
+                  "open_thread": f"merge held: {len(settling)} open review thread(s): " + ", ".join(settling),
+              }[outcome]
 
 
           def _merge_open_pr(pr, merge_path, head, api, repository):
-              require(
-                  pr.get("state") == "open" and pr.get("draft") is False,
-                  "PR is closed or draft",
-              )
-              require("do not merge" not in pr.get("title", "").lower(), "PR title holds merge")
-              require(
-                  not any(
-                      label.get("name", "").lower() in ("hold", "do-not-merge")
-                      for label in pr.get("labels", [])
-                  ),
-                  "PR label holds merge",
-              )
-              judging = _hand_merged(_pr_files(pr, repository, api))
-              require(
-                  not judging,
-                  "merge held: the PR changes what judges it, and the owner merges it by hand: "
-                  + ", ".join(judging),
-              )
-              if _is_low_risk(pr, repository, api):
-                  print("post-merge: low-risk dependency update, no review required")
-              else:
-                  _review_approves(pr["number"], head, repository, api)
-              _no_open_thread(pr["number"], repository, api)
+              hold = _merge_hold_of(pr, head, api, repository)
+              require(hold is None, hold)
               try:
                   result = api.request(
                       "PUT",
@@ -1442,6 +1434,10 @@ jobs:
       && needs.contract.result == 'success'
       && needs.unit.result == 'success'
     runs-on: ubuntu-latest
+    # actions: read lets the command look for a record that a run on main left.
+    permissions:
+      contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1468,9 +1464,24 @@ jobs:
             cargo-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain', 'rust-toolchain.toml', '.cargo/config', '.cargo/config.toml', 'ci.json') }}-
 
       - name: Run the regression command
+        id: regression
         env:
           CI_COMMAND: ${{ needs.contract.outputs.regression }}
+          GH_TOKEN: ${{ github.token }}
         run: bash -eo pipefail -c "$CI_COMMAND"
+
+      # A long check whose answer depends on some files alone can name a record of
+      # them, so that later runs with the same files need not repeat it. Only a run on
+      # main leaves one: a pull request must not vouch for itself. An artifact, and not
+      # a cache: a run that follows a merge is a workflow_run, which cannot write one.
+      # https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#cache-access-for-low-trust-workflow-triggers
+      - name: Keep the record of a long check
+        if: github.ref == 'refs/heads/main' && steps.regression.outputs.record != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.regression.outputs.record }}
+          path: ${{ runner.temp }}/record.txt
+          if-no-files-found: error
 
       - name: Exercise the owner mention tool catalog
         run: |

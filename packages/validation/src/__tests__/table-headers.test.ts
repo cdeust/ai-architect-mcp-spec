@@ -7,6 +7,7 @@
 import { describe, expect, it } from "vitest";
 import type { SectionType } from "@prd-gen/core";
 import { validateDocument, validateSection } from "../index.js";
+import { sectionTables } from "../hard-output-rules/rules/section-tables.js";
 
 const refusals = (rule: string, content: string, section: SectionType = "requirements") =>
   validateSection(content, section).violations.filter((violation) => violation.rule === rule);
@@ -49,6 +50,32 @@ describe("sp_not_in_fr_table reads the header of a table", () => {
     expect(refusals("sp_not_in_fr_table", `${REQUIREMENTS}\n\n${quoted}`)).toEqual([]);
     expect(evidence("sp_not_in_fr_table", `${quoted}\n\n${rows.join("\n")}`)).toEqual([rows[0]]);
   });
+
+  // Review of pull request 519: an HTML quotation cites as a Markdown one does, whatever stands between its tags and the table.
+  it.each([
+    ["on the lines beside the table", (table: string) => `<blockquote>\n${table}\n</blockquote>`],
+    ["with blank lines", (table: string) => `<blockquote>\n\n${table}\n\n</blockquote>`],
+    ["in a wrapper", (table: string) => `<div>\n<blockquote cite="x">\n\n${table}\n\n</blockquote>\n</div>`],
+    ["around a wrapper", (table: string) => `<BLOCKQUOTE>\n<div>\n\n${table}\n\n</div>\n</BLOCKQUOTE>`],
+    ["that holds another", (table: string) => `<blockquote>\n<blockquote>\n\nIt says:\n\n</blockquote>\n\n${table}\n\n</blockquote>`],
+    ["around a Markdown one", (table: string) => `<blockquote>\n\n${table.replace(/^/gm, "> ")}\n\n</blockquote>`],
+  ])("passes an example in an HTML quotation %s, and refuses the table under it", (_, quotation) => {
+    for (const name of ["SP", "Story Points"]) {
+      const rows = [`| ID | Requirement | ${name} |`, "|---|---|---|", "| FR-001 | Sign in | 5 |"];
+      const quoted = quotation(rows.join("\n"));
+      expect(sectionTables(quoted)).toEqual([]);
+      expect(refusals("sp_not_in_fr_table", `${REQUIREMENTS}\n\n${quoted}`)).toEqual([]);
+      expect(evidence("sp_not_in_fr_table", `${quoted}\n\n${rows.join("\n")}`)).toEqual([rows[0]]);
+    }
+  });
+
+  it.each([
+    ["in a wrapper that is no quotation", `<div>\n${POINTS}\n</div>`],
+    ["under a tag that nothing closes", `<blockquote>\n\n${POINTS}`],
+    ["with a quotation in a cell of its header", POINTS.replace("Requirement", "<blockquote>Requirement</blockquote>")],
+    ["with a cell of its header left empty", POINTS.replace("| ID |", "| |")],
+    ["with a quotation in a cell of its body", POINTS.replace("Sign in", "<blockquote>Sign in</blockquote>")],
+  ])("refuses a table %s", (_, content) => expect(refusals("sp_not_in_fr_table", content)).toHaveLength(1));
 
   it.each(["Requirement", "**Requirements**", "FR ID", "nfr id", "FR", "NFR", "Requirement ID"])("refuses the unit alone beside the header %s", (name) => {
     const header = `| ID | ${name} | SP |`;

@@ -59,14 +59,11 @@ def comment(
 
 class ReviewDictatesMergeTests(unittest.TestCase):
     def check(self, runs, comments, ran=(100,)):
-        ns = resolver()
-        ns["_review_approves"](7, HEAD, REPO, FakeApi(runs, comments, ran))
+        self.assertIsNone(resolver()["_review_refusal"](7, HEAD, REPO, FakeApi(runs, comments, ran)))
 
     def held(self, runs, comments, fragment, ran=(100,)):
-        ns = resolver()
-        with self.assertRaises(ns["PostMergeError"]) as caught:
-            ns["_review_approves"](7, HEAD, REPO, FakeApi(runs, comments, ran))
-        self.assertIn(fragment, str(caught.exception))
+        refusal = resolver()["_review_refusal"](7, HEAD, REPO, FakeApi(runs, comments, ran))
+        self.assertRegex(refusal, f"^merge held: .*{fragment}")
 
     def test_approve_on_this_head_allows_the_merge(self):
         self.check([run()], [comment("Blockers: none.\n\nVerdict: approve")])
@@ -182,7 +179,9 @@ class ReviewDictatesMergeTests(unittest.TestCase):
         body = text.split("def _merge_open_pr", 1)[1].split("def _confirm_pr_merge", 1)[
             0
         ]
-        self.assertLess(body.index("_review_approves("), body.index('"PUT"'))
+        self.assertLess(body.index("_merge_hold_of("), body.index('"PUT"'))
+        before = text.split("def _merge_hold_of", 1)[1].split("def _merge_open_pr", 1)[0]
+        self.assertIn("_review_refusal(", before)
 
 
 if __name__ == "__main__":

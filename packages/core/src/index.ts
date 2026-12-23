@@ -131,6 +131,7 @@ export {
 // Utils
 export { extractJsonObject, extractJsonValue } from "./utils/json-extract.js";
 export { dataBlock, PROMPT_DATA_NOTICE, promptData } from "./utils/prompt-data.js";
+export { cell, provedTable, type ProvedTable, type Selection } from "./utils/proved-table.js";
 
 // Persistence
 export {

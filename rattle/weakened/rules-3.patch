@@ -1,0 +1,48 @@
+The code of each rule is no longer what its `specs` say.
+
+gate_acceptance: rule of mutant: a mutant may end after the text.
+job_retry: rule of again: every failed job is started again beside one that failed by itself.
+merge_hold: rule of file: what says which dependencies build is a file like any other.
+verification_policy: rule of heard: the verdict of a rule is a judge's.
+
+Refused: gate_acceptance/src/main.rt
+Refused: job_retry/src/main.rt
+Refused: merge_hold/src/main.rt
+Refused: verification_policy/src/main.rt
+
+--- a/gate_acceptance/src/main.rt
++++ b/gate_acceptance/src/main.rt
+@@ -88,5 +88,5 @@
+         return Verdict::IsElsewhere;
+     }
+-    if !it.start_in_text || !it.end_in_text || !it.begins_by_end {
++    if !it.start_in_text || !it.begins_by_end {
+         return Verdict::HasNoPlace;
+     }
+--- a/job_retry/src/main.rt
++++ b/job_retry/src/main.rt
+@@ -109,5 +109,5 @@
+         return Request::Person;
+     }
+-    if it.several_stopped && !it.some_broken { Request::AllFailed } else { Request::OneJob }
++    if it.several_stopped { Request::AllFailed } else { Request::OneJob }
+ }
+ 
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -80,5 +80,5 @@
+         return Answer::Yes;
+     }
+-    if it.workspace || it.npmrc || it.proof { Answer::Yes } else { Answer::No }
++    if it.npmrc || it.proof { Answer::Yes } else { Answer::No }
+ }
+ 
+--- a/verification_policy/src/main.rt
++++ b/verification_policy/src/main.rt
+@@ -101,5 +101,5 @@
+             return Heard::OneVoice;
+         }
+-        return if it.judged || !it.by_rule { Heard::Judged } else { Heard::Nothing };
++        return Heard::Judged;
+     }
+     let other_model = it.other_model || (of_model && !it.same_model);

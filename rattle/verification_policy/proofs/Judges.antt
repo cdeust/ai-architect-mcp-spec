@@ -1,0 +1,446 @@
+-- What one pass over the verdicts comes to, for any number of claims, judges and verdicts.
+
+from Prim.Native.Nat use ℕ
+from Rattle.row_search.specs use Among, finds
+from Rattle.row_search.specs.Lemmas.Search use found_is_some_row, some_row_is_found
+from Rattle.verification_policy.specs use
+    Memory, ModelsDiffer, Verdict, differs, disagree, has_model, has_other_model,
+    has_other_verdict, hear, hear_all, heard, is_disagreement, is_judged, is_of_model, judged,
+    listen, nothing_yet, of_model, voices
+from Rattle.verification_policy.types use Judged, Nothing
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, cond, false, false≢true, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use none, some
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+ap2 : {A B C : Type 0} (f : A → B → C) {x y : A} {u v : B} → x ≡ y → u ≡ v → f x u ≡ f y v
+ap2 f {x} {y} {u} {v} first second = ap (λ it. f it u) first ∙ ap (f y) second
+
+-- ---- One claim
+
+abbrev hear_one : (claim : ℕ) → Memory → Verdict → Memory
+hear_one claim memory it = cond (eqb claim it.claim) (listen memory it) memory
+
+abbrev listen_all : (claim : ℕ) → Memory → List Verdict → Memory
+listen_all claim memory [] = memory
+listen_all claim memory (it ∷ later) = listen_all claim (hear_one claim memory it) later
+
+-- What is kept of a claim depends on the verdicts on it, and not on those between them.
+pub claims_are_apart : (claims : ℕ → Memory) (verdicts : List Verdict) (claim : ℕ)
+    → hear_all claims verdicts claim ≡ listen_all claim (claims claim) verdicts
+claims_are_apart claims [] claim = refl
+claims_are_apart claims (it ∷ later) claim = claims_are_apart (hear claims it) later claim
+
+-- ---- After the first verdict of a model
+
+abbrev or : Bool → Bool → Bool
+or x y = cond x true y
+
+abbrev any : (Verdict → Bool) → List Verdict → Bool
+any _ [] = false
+any rule (it ∷ later) = or (rule it) (any rule later)
+
+abbrev counts : (claim : ℕ) → Verdict → Bool
+counts claim it = cond (eqb claim it.claim) (of_model it) false
+
+abbrev is_other : (part : Verdict → ℕ) (first : Verdict) (claim : ℕ) → Verdict → Bool
+is_other part first claim it = differs (counts claim it) (eqb (part it) (part first))
+
+abbrev heard_first : (first : Verdict) (other_model other_verdict : Bool) → Memory
+heard_first first other_model other_verdict = record {
+  first = some first;
+  so_far = voices other_model other_verdict;
+}
+
+abbrev model_of : Verdict → ℕ
+model_of it = it.model
+
+abbrev said_by : Verdict → ℕ
+said_by it = it.said
+
+or_false : (x : Bool) → or x false ≡ x
+or_false true = refl
+or_false false = refl
+
+heard_is : (x y by_rule names_model same_model same_verdict : Bool)
+    → heard (record {
+        judged = is_judged (voices x y);
+        some_model = has_model (voices x y);
+        other_model = has_other_model (voices x y);
+        other_verdict = has_other_verdict (voices x y);
+        by_rule = by_rule;
+        names_model = names_model;
+        same_model = same_model;
+        same_verdict = same_verdict;
+      })
+      ≡ voices (or x (differs (is_of_model by_rule names_model) same_model))
+        (or y (differs (is_of_model by_rule names_model) same_verdict))
+heard_is true true _ _ _ _ = refl
+heard_is true false _ _ _ _ = refl
+heard_is false true _ _ _ _ = refl
+heard_is false false _ _ _ _ = refl
+
+one_more : (claim : ℕ) (first : Verdict) (x y : Bool) (it : Verdict)
+    → hear_one claim (heard_first first x y) it
+      ≡ heard_first first (or x (is_other model_of first claim it)) (or y (is_other said_by first claim it))
+one_more claim first x y it = by_claim (eqb claim it.claim) where
+  by_claim : (on_it : Bool)
+      → cond on_it (listen (heard_first first x y) it) (heard_first first x y)
+        ≡ heard_first first
+          (or x (differs (cond on_it (of_model it) false) (eqb it.model first.model)))
+          (or y (differs (cond on_it (of_model it) false) (eqb it.said first.said)))
+  by_claim true =
+      ap (λ answer. record { first = some first; so_far = answer; })
+        (heard_is x y it.by_rule it.names_model (eqb it.model first.model) (eqb it.said first.said))
+  by_claim false = sym (ap2 (heard_first first) (or_false x) (or_false y))
+
+or_then : (x y z : Bool) → or (or x y) z ≡ or x (or y z)
+or_then true _ _ = refl
+or_then false _ _ = refl
+
+after_first : (claim : ℕ) (first : Verdict) (x y : Bool) (verdicts : List Verdict)
+    → listen_all claim (heard_first first x y) verdicts
+      ≡ heard_first first (or x (any (is_other model_of first claim) verdicts))
+        (or y (any (is_other said_by first claim) verdicts))
+after_first claim first x y [] = sym (ap2 (heard_first first) (or_false x) (or_false y))
+after_first claim first x y (it ∷ later) =
+    let of_model = is_other model_of first claim it in
+    let of_verdict = is_other said_by first claim it in
+    ap (λ memory. listen_all claim memory later) (one_more claim first x y it)
+    ∙ after_first claim first (or x of_model) (or y of_verdict) later
+    ∙ ap2 (heard_first first) (or_then x of_model (any (is_other model_of first claim) later))
+      (or_then y of_verdict (any (is_other said_by first claim) later))
+
+-- ---- From the first verdict of a model on
+
+-- With two others than the first, the claim is one of disagreement, and it is not without them.
+both_is : (x y : Bool) → is_disagreement (voices x y) ≡ cond x y false
+both_is true true = refl
+both_is true false = refl
+both_is false true = refl
+both_is false false = refl
+
+-- A verdict in the list that a rule finds.
+abbrev Found : (Verdict → Bool) → List Verdict → Type 0
+Found rule verdicts = (it : Verdict) × Among it verdicts × (rule it ≡ true)
+
+any_is_found : (rule : Verdict → Bool) (verdicts : List Verdict)
+    → any rule verdicts ≡ true
+    → Found rule verdicts
+any_is_found rule [] is = absurd (false≢true is)
+any_is_found rule (it ∷ later) is = by_first (rule it) refl is (any_is_found rule later) where
+  by_first : (this : Bool)
+      → rule it ≡ this
+      → or this (any rule later) ≡ true
+      → (any rule later ≡ true → Found rule later)
+      → Found rule (it ∷ later)
+  by_first true this _ _ = (it, inl refl, this)
+  by_first false _ is others = let found = others is in (found.0, inr found.1, found.2)
+
+found_is_any : (rule : Verdict → Bool) (verdicts : List Verdict)
+    → Found rule verdicts
+    → any rule verdicts ≡ true
+found_is_any rule [] (_, nowhere, _) = absurd nowhere
+found_is_any rule (it ∷ later) (one, inl is, found) =
+    ap (λ this. or this (any rule later)) (sym (ap rule is) ∙ found)
+found_is_any rule (it ∷ later) (one, inr among, found) =
+    ap (or (rule it)) (found_is_any rule later (one, among, found)) ∙ or_true (rule it) where
+  or_true : (x : Bool) → or x true ≡ true
+  or_true true = refl
+  or_true false = refl
+
+-- Two of the verdicts that models gave on this claim differ in this part.
+abbrev TwoDiffer : (part : Verdict → ℕ) (claim : ℕ) → List Verdict → Type 0
+TwoDiffer part claim verdicts =
+    (one : Verdict) × (other : Verdict)
+    × Among one verdicts × Among other verdicts
+    × (one.claim ≡ claim) × (other.claim ≡ claim)
+    × (of_model one ≡ true) × (of_model other ≡ true)
+    × (part one ≡ part other → ⊥)
+
+on_the_claim : (claim : ℕ) (it : Verdict)
+    → counts claim it ≡ true
+    → (it.claim ≡ claim) × (of_model it ≡ true)
+on_the_claim claim it is = grind_qf (eqb-eq-true_iff claim it.claim)
+
+is_another : (part : Verdict → ℕ) (claim : ℕ) (first it : Verdict)
+    → is_other part first claim it ≡ true
+    → (it.claim ≡ claim) × (of_model it ≡ true) × (part first ≡ part it → ⊥)
+is_another part claim first it is =
+    grind_qf (eqb-eq-true_iff claim it.claim, eqb-eq-true_iff (part it) (part first))
+
+another_is : (part : Verdict → ℕ) (claim : ℕ) (first it : Verdict)
+    → it.claim ≡ claim
+    → of_model it ≡ true
+    → eqb (part it) (part first) ≡ false
+    → is_other part first claim it ≡ true
+another_is part claim first it on_it of_model differs =
+    grind_qf (eqb-eq-true_iff claim it.claim)
+
+-- The first with another one from the rest are two that differ,
+pair_of : (part : Verdict → ℕ) (claim : ℕ) (first : Verdict) (later : List Verdict)
+    → counts claim first ≡ true
+    → any (is_other part first claim) later ≡ true
+    → TwoDiffer part claim (first ∷ later)
+pair_of part claim first later is found =
+    let mine = on_the_claim claim first is in
+    let one = any_is_found (is_other part first claim) later found in
+    let its = is_another part claim first one.0 one.2 in
+    (first, one.0, inl refl, inr one.1, mine.0, its.0, mine.1, its.1, its.2)
+
+elsewhere : (part : Verdict → ℕ) (claim : ℕ) (first it : Verdict) (later : List Verdict)
+    → Among it (first ∷ later)
+    → it.claim ≡ claim
+    → of_model it ≡ true
+    → eqb (part it) (part first) ≡ false
+    → any (is_other part first claim) later ≡ true
+elsewhere part claim first it later (inl is) _ _ differs =
+    absurd (false≢true (sym differs ∙ (eqb-eq-true_iff (part it) (part first)).1 (ap part is)))
+elsewhere part claim first it later (inr among) on_it of_model differs =
+    found_is_any (is_other part first claim) later
+      (it, among, another_is part claim first it on_it of_model differs)
+
+-- and of two that differ, one is not as the first.
+one_of_two : (part : Verdict → ℕ) (claim : ℕ) (first : Verdict) (later : List Verdict)
+    → TwoDiffer part claim (first ∷ later)
+    → any (is_other part first claim) later ≡ true
+one_of_two part claim first later (one, other, one_in, other_in, one_on, other_on, one_of, other_of, differ) =
+    by_one (eqb (part one) (part first)) refl (eqb (part other) (part first)) refl where
+  by_one : (same : Bool)
+      → eqb (part one) (part first) ≡ same
+      → (other_same : Bool)
+      → eqb (part other) (part first) ≡ other_same
+      → any (is_other part first claim) later ≡ true
+  by_one false is _ _ = elsewhere part claim first one later one_in one_on one_of is
+  by_one true _ false is = elsewhere part claim first other later other_in other_on other_of is
+  by_one true one_is true other_is =
+      absurd (differ
+        ((eqb-eq-true_iff (part one) (part first)).0 one_is
+        ∙ sym ((eqb-eq-true_iff (part other) (part first)).0 other_is)))
+
+-- ---- One pass
+
+-- Before it: whether judges that name no model were heard.
+abbrev unnamed : Bool → Memory
+unnamed heard_one = record { first = none; so_far = cond heard_one Judged Nothing; }
+
+abbrev judges : (claim : ℕ) → Verdict → Bool
+judges claim it = cond (eqb claim it.claim) (cond it.by_rule false true) false
+
+begins : (claim : ℕ) (x : Bool) (it : Verdict)
+    → counts claim it ≡ true
+    → hear_one claim (unnamed x) it ≡ heard_first it false false
+begins claim true it is = grind_qf
+begins claim false it is = grind_qf
+
+waits : (claim : ℕ) (x : Bool) (it : Verdict)
+    → counts claim it ≡ false
+    → hear_one claim (unnamed x) it ≡ unnamed (or x (judges claim it))
+waits claim true it is = grind_qf
+waits claim false it is = grind_qf
+
+abbrev after_all : (claim : ℕ) → Memory → List Verdict → Bool
+after_all claim memory verdicts = is_disagreement (listen_all claim memory verdicts).so_far
+
+-- From the first verdict of a model on, two questions are left: another model, and another verdict.
+from_first : (claim : ℕ) (x : Bool) (it : Verdict) (later : List Verdict)
+    → counts claim it ≡ true
+    → after_all claim (unnamed x) (it ∷ later)
+      ≡ cond (any (is_other model_of it claim) later) (any (is_other said_by it claim) later) false
+from_first claim x it later is =
+    ap (λ memory. after_all claim memory later) (begins claim x it is)
+    ∙ ap (λ memory. is_disagreement memory.so_far) (after_first claim it false false later)
+    ∙ both_is (any (is_other model_of it claim) later) (any (is_other said_by it claim) later)
+
+both_are : (x y : Bool) → cond x y false ≡ true → (x ≡ true) × (y ≡ true)
+both_are true y is = (refl, is)
+both_are false y is = absurd (false≢true is)
+
+among_later : (part : Verdict → ℕ) (claim : ℕ) (it : Verdict) (later : List Verdict)
+    → TwoDiffer part claim later
+    → TwoDiffer part claim (it ∷ later)
+among_later part claim it later (one, other, one_in, other_in, one_on, other_on, one_of, other_of, differ) =
+    (one, other, inr one_in, inr other_in, one_on, other_on, one_of, other_of, differ)
+
+not_the_first : (claim : ℕ) (it one : Verdict) (later : List Verdict)
+    → counts claim it ≡ false
+    → Among one (it ∷ later)
+    → one.claim ≡ claim
+    → of_model one ≡ true
+    → Among one later
+not_the_first claim it one later silent (inl is) on_it of_model =
+    absurd (false≢true (sym silent ∙ ap (counts claim) (sym is) ∙ grind_qf (eqb-eq-true_iff claim one.claim)))
+not_the_first claim it one later silent (inr among) _ _ = among
+
+among_the_rest : (part : Verdict → ℕ) (claim : ℕ) (it : Verdict) (later : List Verdict)
+    → counts claim it ≡ false
+    → TwoDiffer part claim (it ∷ later)
+    → TwoDiffer part claim later
+among_the_rest part claim it later silent (one, other, one_in, other_in, one_on, other_on, one_of, other_of, differ) =
+    (one, other, not_the_first claim it one later silent one_in one_on one_of,
+      not_the_first claim it other later silent other_in other_on other_of, one_on, other_on, one_of, other_of,
+      differ)
+
+two_and_two : (claim : ℕ) (x : Bool) (verdicts : List Verdict)
+    → after_all claim (unnamed x) verdicts ≡ true
+    → TwoDiffer model_of claim verdicts × TwoDiffer said_by claim verdicts
+two_and_two claim true [] is = absurd (false≢true is)
+two_and_two claim false [] is = absurd (false≢true is)
+two_and_two claim x (it ∷ later) is =
+    by_first (counts claim it) refl (two_and_two claim (or x (judges claim it)) later) where
+  by_first : (this : Bool)
+      → counts claim it ≡ this
+      → (after_all claim (unnamed (or x (judges claim it))) later ≡ true
+        → TwoDiffer model_of claim later × TwoDiffer said_by claim later)
+      → TwoDiffer model_of claim (it ∷ later) × TwoDiffer said_by claim (it ∷ later)
+  by_first true counted _ =
+      let both = both_are _ _ (sym (from_first claim x it later counted) ∙ is) in
+      (pair_of model_of claim it later counted both.0, pair_of said_by claim it later counted both.1)
+  by_first false silent others =
+      let both = others (ap (λ memory. after_all claim memory later) (sym (waits claim x it silent)) ∙ is) in
+      (among_later model_of claim it later both.0, among_later said_by claim it later both.1)
+
+from_two_and_two : (claim : ℕ) (x : Bool) (verdicts : List Verdict)
+    → TwoDiffer model_of claim verdicts
+    → TwoDiffer said_by claim verdicts
+    → after_all claim (unnamed x) verdicts ≡ true
+from_two_and_two claim x [] (_, _, nowhere, _, _, _, _, _, _) _ = absurd nowhere
+from_two_and_two claim x (it ∷ later) models words =
+    by_first (counts claim it) refl (from_two_and_two claim (or x (judges claim it)) later) where
+  by_first : (this : Bool)
+      → counts claim it ≡ this
+      → (TwoDiffer model_of claim later
+        → TwoDiffer said_by claim later
+        → after_all claim (unnamed (or x (judges claim it))) later ≡ true)
+      → after_all claim (unnamed x) (it ∷ later) ≡ true
+  by_first true counted _ =
+      from_first claim x it later counted
+      ∙ ap2 (λ x y. cond x y false) (one_of_two model_of claim it later models)
+        (one_of_two said_by claim it later words)
+  by_first false silent others =
+      ap (λ memory. after_all claim memory later) (waits claim x it silent)
+      ∙ others (among_the_rest model_of claim it later silent models)
+        (among_the_rest said_by claim it later silent words)
+
+-- Of two models and two verdicts, some two judges differ in both.
+in_both : (claim : ℕ) (verdicts : List Verdict)
+    → TwoDiffer model_of claim verdicts
+    → TwoDiffer said_by claim verdicts
+    → ModelsDiffer claim verdicts
+in_both claim verdicts (a, b, a_in, b_in, a_on, b_on, a_of, b_of, models)
+    (c, d, c_in, d_in, c_on, d_on, c_of, d_of, words) =
+    by_said (eqb a.said b.said) refl (eqb c.said a.said) refl (eqb c.model a.model) refl
+      (eqb d.model a.model) refl where
+  same : (x y : ℕ) → eqb x y ≡ true → x ≡ y
+  same x y = (eqb-eq-true_iff x y).0
+  apart : (x y : ℕ) → eqb x y ≡ false → x ≡ y → ⊥
+  apart x y is equal = false≢true (sym is ∙ (eqb-eq-true_iff x y).1 equal)
+  by_said : (x : Bool)
+      → eqb a.said b.said ≡ x
+      → (y : Bool)
+      → eqb c.said a.said ≡ y
+      → (z : Bool)
+      → eqb c.model a.model ≡ z
+      → (w : Bool)
+      → eqb d.model a.model ≡ w
+      → ModelsDiffer claim verdicts
+  by_said false x _ _ _ _ _ _ =
+      (a, b, a_in, b_in, a_on, b_on, a_of, b_of, models, apart a.said b.said x)
+  -- The first two say the same, and `c` says something else: one of them is of another model than `c`.
+  by_said true _ false y false z _ _ =
+      (c, a, c_in, a_in, c_on, a_on, c_of, a_of, apart c.model a.model z, apart c.said a.said y)
+  by_said true x false y true z _ _ =
+      (c, b, c_in, b_in, c_on, b_on, c_of, b_of,
+        λ is. models (sym (same c.model a.model z) ∙ is),
+        λ is. apart c.said a.said y (is ∙ sym (same a.said b.said x)))
+  -- `c` says the same as they do, so that `d` says something else.
+  by_said true _ true y _ _ false w =
+      (d, a, d_in, a_in, d_on, a_on, d_of, a_of, apart d.model a.model w,
+        λ is. words (same c.said a.said y ∙ sym is))
+  by_said true x true y _ _ true w =
+      (d, b, d_in, b_in, d_on, b_on, d_of, b_of,
+        λ is. models (sym (same d.model a.model w) ∙ is),
+        λ is. words (same c.said a.said y ∙ same a.said b.said x ∙ sym is))
+
+-- The fact `disagreement`, over any number of claims, judges and verdicts, in any order: judges disagree on a claim
+-- exactly when two models gave different verdicts on it.
+pub disagree_is_two_models : (verdicts : List Verdict) (claim : ℕ)
+    → disagree verdicts claim ≡ true
+    → ModelsDiffer claim verdicts
+disagree_is_two_models verdicts claim is =
+    let both =
+      two_and_two claim false verdicts
+        (ap (λ memory. is_disagreement memory.so_far)
+          (sym (claims_are_apart (λ _. nothing_yet) verdicts claim))
+        ∙ is) in
+    in_both claim verdicts both.0 both.1
+
+pub two_models_disagree : (verdicts : List Verdict) (claim : ℕ)
+    → ModelsDiffer claim verdicts
+    → disagree verdicts claim ≡ true
+two_models_disagree verdicts claim (a, b, a_in, b_in, a_on, b_on, a_of, b_of, models, words) =
+    ap (λ memory. is_disagreement memory.so_far) (claims_are_apart (λ _. nothing_yet) verdicts claim)
+    ∙ from_two_and_two claim false verdicts (a, b, a_in, b_in, a_on, b_on, a_of, b_of, models)
+      (a, b, a_in, b_in, a_on, b_on, a_of, b_of, words)
+
+-- The fact of a run: the search over its claims finds one exactly when two models gave different verdicts on some
+-- claim.
+pub disagreement_is_two_models : (verdicts : List Verdict)
+    → finds (λ it. disagree verdicts it.claim) verdicts ≡ true
+    → (claim : ℕ) × ModelsDiffer claim verdicts
+disagreement_is_two_models verdicts is =
+    let one = found_is_some_row (λ it. disagree verdicts it.claim) verdicts is in
+    (one.0.claim, disagree_is_two_models verdicts one.0.claim one.2)
+
+pub two_models_are_a_disagreement : (verdicts : List Verdict) (claim : ℕ)
+    → ModelsDiffer claim verdicts
+    → finds (λ it. disagree verdicts it.claim) verdicts ≡ true
+two_models_are_a_disagreement verdicts claim differ =
+    some_row_is_found (λ it. disagree verdicts it.claim) verdicts differ.0 differ.2
+      (ap (disagree verdicts) differ.4 ∙ two_models_disagree verdicts claim differ)
+
+-- ---- Which claims were judged
+
+judged_step : (memory : Memory) (it : Verdict)
+    → is_judged (listen memory it).so_far ≡ or (is_judged memory.so_far) (cond it.by_rule false true)
+judged_step memory it = grind_qf
+
+judged_later : (claim : ℕ) (memory : Memory) (verdicts : List Verdict)
+    → is_judged (listen_all claim memory verdicts).so_far
+      ≡ or (is_judged memory.so_far) (any (judges claim) verdicts)
+judged_later claim memory [] = sym (or_false _)
+judged_later claim memory (it ∷ later) =
+    judged_later claim (hear_one claim memory it) later
+    ∙ ap (λ this. or this (any (judges claim) later)) (by_claim (eqb claim it.claim))
+    ∙ or_then (is_judged memory.so_far) (judges claim it) (any (judges claim) later) where
+  by_claim : (on_it : Bool)
+      → is_judged (cond on_it (listen memory it) memory).so_far
+        ≡ or (is_judged memory.so_far) (cond on_it (cond it.by_rule false true) false)
+  by_claim true = judged_step memory it
+  by_claim false = sym (or_false _)
+
+-- A claim is judged exactly when some verdict on it is not a rule's.
+pub judged_is_by_a_judge : (verdicts : List Verdict) (claim : ℕ)
+    → judged verdicts claim ≡ true
+    → (it : Verdict) × Among it verdicts × (it.claim ≡ claim) × (it.by_rule ≡ false)
+judged_is_by_a_judge verdicts claim is =
+    let one =
+      any_is_found (judges claim) verdicts
+        (sym (judged_later claim nothing_yet verdicts)
+        ∙ ap (λ memory. is_judged memory.so_far) (sym (claims_are_apart (λ _. nothing_yet) verdicts claim))
+        ∙ is) in
+    let its = by_a_judge one.0 one.2 in
+    (one.0, one.1, its.0, its.1) where
+  by_a_judge : (it : Verdict) → judges claim it ≡ true → (it.claim ≡ claim) × (it.by_rule ≡ false)
+  by_a_judge it is = grind_qf (eqb-eq-true_iff claim it.claim)
+
+pub by_a_judge_is_judged : (verdicts : List Verdict) (it : Verdict)
+    → Among it verdicts
+    → it.by_rule ≡ false
+    → judged verdicts it.claim ≡ true
+by_a_judge_is_judged verdicts it among by_judge =
+    ap (λ memory. is_judged memory.so_far) (claims_are_apart (λ _. nothing_yet) verdicts it.claim)
+    ∙ judged_later it.claim nothing_yet verdicts
+    ∙ found_is_any (judges it.claim) verdicts (it, among, grind_qf (eqb-eq-true_iff it.claim it.claim))

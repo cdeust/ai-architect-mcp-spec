@@ -1,0 +1,328 @@
+//! Whether the resolver merges a pull request, each decision for every combination of what it reads.
+//!
+//! `check` says what a required check of the judged head is, `thread` whether a review thread holds the merge, `file`
+//! whether the owner merges a change of that file by hand, and `merge` what becomes of the pull request. Each is proved
+//! to be its specification. `proofs/Holds.antt` says what they come to together, over any number of checks, of labels,
+//! of files and of threads: the pull request is merged exactly when every one of them allows it.
+//!
+//! `main` is proved to write `specs.output` and nothing else. `.github/claude-review/merge-hold.table.tsv` is that
+//! output, and `.github/claude-review/merge_hold.py` reads each decision from there.
+
+#![targets("x86_64-linux")]
+
+use decision_table::{Decision, print, push_table};
+use row_search::{Answer, TallyTable, answer_name};
+
+/// What a required check is.
+#[derive(Clone, Copy)]
+pub enum Kind {
+    Missing,
+    NotPassed,
+    Passed,
+}
+
+/// What GitHub says of a required check, in the run of the judged head.
+#[derive(Clone, Copy)]
+pub struct Check {
+    /// One job of the run has its name, and no other.
+    is_there_once: bool,
+    completed: bool,
+    succeeded: bool,
+}
+
+#[total]
+pub fn check(it: Check) -> Kind
+    ensures { result ≡ specs.check it }
+{
+    if !it.is_there_once {
+        return Kind::Missing;
+    }
+    if it.completed && it.succeeded { Kind::Passed } else { Kind::NotPassed }
+}
+
+/// Whether a review thread holds the merge.
+#[derive(Clone, Copy)]
+pub struct Thread {
+    resolved: bool,
+    /// The author of its first comment is the owner of the repository.
+    by_owner: bool,
+    by_member: bool,
+    by_collaborator: bool,
+}
+
+#[total]
+pub fn thread(it: Thread) -> Answer
+    ensures { result ≡ specs.thread it }
+{
+    if !it.resolved && (it.by_owner || it.by_member || it.by_collaborator) { Answer::Yes } else { Answer::No }
+}
+
+/// Whether a change of this file is a change of what judges the pull request.
+#[derive(Clone, Copy)]
+pub struct File {
+    /// A workflow of the gate, which a pull request runs as it writes it.
+    gate_workflow: bool,
+    gate_script: bool,
+    review_workflow: bool,
+    /// It says which dependencies build.
+    workspace: bool,
+    /// It says how the install lays them out.
+    npmrc: bool,
+    /// It says how the programs of `rattle/` are proved, and with which tools.
+    proof: bool,
+}
+
+#[total]
+pub fn file(it: File) -> Answer
+    ensures { result ≡ specs.file it }
+{
+    if it.gate_workflow || it.gate_script || it.review_workflow {
+        return Answer::Yes;
+    }
+    if it.workspace || it.npmrc || it.proof { Answer::Yes } else { Answer::No }
+}
+
+/// What becomes of the pull request: the first thing that holds it, or the merge.
+#[derive(Clone, Copy)]
+pub enum Outcome {
+    Closed,
+    Draft,
+    Title,
+    Label,
+    ByHand,
+    Unapproved,
+    OpenThread,
+    Merged,
+}
+
+/// What the resolver read of the pull request.
+#[derive(Clone, Copy)]
+pub struct Pull {
+    is_open: bool,
+    is_draft: bool,
+    title_holds: bool,
+    /// Some label holds it.
+    label_holds: bool,
+    /// Some file is one that the owner merges by hand.
+    changes_its_judge: bool,
+    /// It is a small update of the dependencies by their bot, which merges without a review.
+    low_risk: bool,
+    /// The review of this very head approves it.
+    approved: bool,
+    /// Some thread holds it.
+    open_thread: bool,
+}
+
+#[total]
+pub fn merge(it: Pull) -> Outcome
+    ensures { result ≡ specs.merge it }
+{
+    if !it.is_open {
+        return Outcome::Closed;
+    }
+    if it.is_draft {
+        return Outcome::Draft;
+    }
+    if it.title_holds {
+        return Outcome::Title;
+    }
+    if it.label_holds {
+        return Outcome::Label;
+    }
+    if it.changes_its_judge {
+        return Outcome::ByHand;
+    }
+    if !it.low_risk && !it.approved {
+        return Outcome::Unapproved;
+    }
+    if it.open_thread { Outcome::OpenThread } else { Outcome::Merged }
+}
+
+#[total]
+fn check_name(it: Kind) -> &'static str
+    ensures { result.now ≡ specs.check_name it }
+{
+    match it {
+        Kind::Missing => "missing",
+        Kind::NotPassed => "not_passed",
+        Kind::Passed => "passed",
+    }
+}
+
+#[total]
+fn merge_name(it: Outcome) -> &'static str
+    ensures { result.now ≡ specs.merge_name it }
+{
+    match it {
+        Outcome::Closed => "closed",
+        Outcome::Draft => "draft",
+        Outcome::Title => "title",
+        Outcome::Label => "label",
+        Outcome::ByHand => "by_hand",
+        Outcome::Unapproved => "unapproved",
+        Outcome::OpenThread => "open_thread",
+        Outcome::Merged => "merged",
+    }
+}
+
+struct CheckTable;
+
+impl Decision for CheckTable {
+    ghost name = { specs.check_section.name };
+    ghost title = { specs.check_section.title };
+    ghost columns = { 3 };
+    ghost answer = { specs.check_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "check\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "is_there_once\tcompleted\tsucceeded\tcheck"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        3
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        check_name(check(Check {
+            is_there_once: cells[0],
+            completed: cells[1],
+            succeeded: cells[2],
+        }))
+    }
+}
+
+struct ThreadTable;
+
+impl Decision for ThreadTable {
+    ghost name = { specs.thread_section.name };
+    ghost title = { specs.thread_section.title };
+    ghost columns = { 4 };
+    ghost answer = { specs.thread_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "thread\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "resolved\tby_owner\tby_member\tby_collaborator\tthread"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        4
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        answer_name(thread(Thread {
+            resolved: cells[0],
+            by_owner: cells[1],
+            by_member: cells[2],
+            by_collaborator: cells[3],
+        }))
+    }
+}
+
+struct FileTable;
+
+impl Decision for FileTable {
+    ghost name = { specs.file_section.name };
+    ghost title = { specs.file_section.title };
+    ghost columns = { 6 };
+    ghost answer = { specs.file_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "file\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "gate_workflow\tgate_script\treview_workflow\tworkspace\tnpmrc\tproof\tfile"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        6
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        answer_name(file(File {
+            gate_workflow: cells[0],
+            gate_script: cells[1],
+            review_workflow: cells[2],
+            workspace: cells[3],
+            npmrc: cells[4],
+            proof: cells[5],
+        }))
+    }
+}
+
+struct PullTable;
+
+impl Decision for PullTable {
+    ghost name = { specs.merge_section.name };
+    ghost title = { specs.merge_section.title };
+    ghost columns = { 8 };
+    ghost answer = { specs.merge_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "merge\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "is_open\tis_draft\ttitle_holds\tlabel_holds\tchanges_its_judge\tlow_risk\tapproved\topen_thread\tmerge"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        8
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        merge_name(merge(Pull {
+            is_open: cells[0],
+            is_draft: cells[1],
+            title_holds: cells[2],
+            label_holds: cells[3],
+            changes_its_judge: cells[4],
+            low_risk: cells[5],
+            approved: cells[6],
+            open_thread: cells[7],
+        }))
+    }
+}
+
+#[total]
+fn output() -> Vec<u8>
+    ensures { result ≡ specs.output }
+{
+    let mut text = Vec::new();
+    push_table::<TallyTable>(&mut text);
+    push_table::<CheckTable>(&mut text);
+    push_table::<ThreadTable>(&mut text);
+    push_table::<FileTable>(&mut text);
+    push_table::<PullTable>(&mut text);
+    text
+}
+
+#[never_panics]
+fn main() -> u8
+    always io { specs.Own (specs.Printing specs.output) io.log }
+    ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
+{
+    print(&output())
+}
