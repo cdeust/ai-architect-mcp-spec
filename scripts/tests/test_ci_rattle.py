@@ -338,6 +338,24 @@ class RecordTests(unittest.TestCase):
                 )
                 self.assertEqual(upload["with"]["path"], "${{ runner.temp }}/record.txt")
 
+    def test_only_the_pipeline_of_a_pull_request_leaves_the_proof_to_the_gate(self):
+        """The run after a merge and the tested receipt prove for themselves."""
+        workflows = ROOT / ".github/workflows"
+        named = {path.name: path.read_text().count("gate-linux-proofs' || ''") for path in workflows.glob("*.yml")}
+        self.assertEqual({name: count for name, count in named.items() if count}, {"pipeline.yml": 1})
+        self.assertIn("PROVED_BY: ${{ github.event_name == 'pull_request' && 'gate-linux-proofs' || '' }}\n",
+                      (workflows / "pipeline.yml").read_text())
+        [prove] = re.findall(r"\{ [^{}]*scripts/ci-rattle\.sh; \}", json.loads((ROOT / "ci.json").read_text())["regression"])
+        with tempfile.TemporaryDirectory() as folder:
+            (Path(folder) / "scripts").mkdir()
+            (Path(folder) / "scripts/ci-rattle.sh").write_text("echo proved\n")
+            for by, said in (("gate-linux-proofs", ""), ("", "proved\n"), ("another", "proved\n"), (None, "proved\n")):
+                with self.subTest(by):
+                    env = {"PATH": os.environ["PATH"], **({} if by is None else {"PROVED_BY": by})}
+                    run = subprocess.run(["bash", "-eo", "pipefail", "-c", prove], cwd=folder, env=env,
+                                         capture_output=True, text=True, check=True)
+                    self.assertEqual(run.stdout, said)
+
 
 class SourceTests(unittest.TestCase):
     """The programs, the tables and the weakened sets of this repository."""

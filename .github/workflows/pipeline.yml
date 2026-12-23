@@ -644,6 +644,8 @@ jobs:
         env:
           CI_COMMAND: ${{ needs.contract.outputs.regression }}
           GH_TOKEN: ${{ github.token }}
+          # The gate of a pull request proves its decisions, in a job that the merge requires.
+          PROVED_BY: ${{ github.event_name == 'pull_request' && 'gate-linux-proofs' || '' }}
         run: bash -eo pipefail -c "$CI_COMMAND"
 
       # A long check whose answer depends on some files alone can name a record of
