@@ -120,7 +120,7 @@ which are regular expressions.
 | No length splits a block, or hides what a heading or a lead says of its items | Proved, any number of lines and blocks | `no_length_splits_a_block`, `a_heading_an_item_or_a_row_begins_a_block`, `after_a_gap_a_block_begins`, `a_heading_speaks_of_its_whole_part`, `a_lead_speaks_of_its_whole_list`, `any_other_block_speaks_of_itself`, `nothing_speaks_over_a_heading`, `a_lead_speaks_of_its_paragraph` |
 | An opt-out counts exactly when its block names the topic | Proved, any number of blocks | `an_opt_out_speaks_of_its_topic`, `no_length_hides_an_opt_out` |
 | A dependency belongs to the item it is written under, however far; a heading ends the item | Proved, any number of lines | `no_length_leaves_an_item`, `a_heading_leaves_every_item`, `an_identifier_opens_its_item`, `the_nearest_name_is_the_owner`, `else_the_item_it_stands_under`, `only_a_text_without_an_item_has_no_owner` |
-| An item that a dependency word is said of, and that is named after it, needs itself, whatever other names stand between them. One that no word is said of needs nothing, so two items may need the same third one | Proved, any number of names and words | `no_number_of_names_hides_it`, `a_dependency_on_itself_is_said`, `a_word_after_and_is_said_of_the_same_item`, `a_loop_through_another_item_is_said`, `a_sentence_without_a_name_speaks_of_the_opening_item`; `only_an_item_with_a_word_needs_itself`, `two_items_may_need_the_same_one`, `an_item_may_begin_the_next_clause`, `the_next_sentence_starts_anew` |
+| An item that a dependency word is said of, and that is named after it, needs itself, whatever other names stand between them. One that no word is said of needs nothing, so two items may need the same third one | Proved, any number of names and words | `no_number_of_names_hides_it`, `a_dependency_on_itself_is_said`, `a_word_after_and_is_said_of_the_same_item`, `a_loop_through_another_item_is_said`, `a_sentence_without_a_name_speaks_of_the_opening_item`; `only_an_item_with_a_word_needs_itself`, `two_items_may_need_the_same_one`, `an_item_may_begin_the_next_clause`, `a_sentence_about_something_else_says_nothing_of_it`, `the_next_sentence_starts_anew` |
 | Every missing number is told, and no wide gap is cut | Proved, any numbers | `every_number_of_a_run_is_told`, `no_missing_number_is_left_out` |
 | One answer completes a risk; without a column of answers, or of sources, only what the rule is about is refused | Proved, any number of cells | `one_answer_completes_a_risk`, `no_answer_is_said`, `no_column_refuses_nothing`, `a_requirement_without_a_source_is_said`, `only_a_table_of_requirements_needs_a_source` |
 | A judge reads the whole item of a claim, and two lines after a row | Proved, any number of lines | `no_length_ends_an_item`, `an_item_is_given_whole`, `a_row_is_given_two_lines`, `a_heading_ends_an_item`, `another_claim_ends_an_item` |
@@ -161,8 +161,9 @@ that were there pass. Three answers are new:
   FR-001, and US-002 depends on FR-001" blocked its section, on `main` as well: the rule refused an
   item that stands before some dependency word and after it. The first version of `stated_dependencies`
   proved that very rule. A test for a mutant that lived showed the sentence, and the rule is now
-  about the item that a word is said of. A proof holds a rule to its specification; that the
-  specification is the right one is still read in its examples.
+  about the item that a word is said of. A sentence that begins with something else ("FR-001: Sign in.
+  The audit trail requires FR-001") no longer speaks of the item before it either. A proof holds a
+  rule to its specification; that the specification is the right one is still read in its examples.
 
 **A checker that accepts anything would be seen.** The fourteen weakened sets name 139 files, 80 of
 them in these programs, and Rattle refused each where its set names it. One was not at first: "a page
@@ -172,7 +173,12 @@ theorem said that the next page is further. `a_next_page_is_further` was added f
 **Changed lines have no surviving mutant,** apart from those that a comment in the source shows to be
 equivalent. Most of these are a fact that the table does not need in that case.
 
-TIMES
+**Time.** The fourteen refusals took 836 s of building, one after the other, on 23 December 2026 in a
+Linux container whose four CPUs other work shared (load average 18 to 21). The steps that have to wait
+for each other add up to 333 s, which is what a runner of its own cannot go below. There are as many
+sets as before, each longer, since it weakens more programs: with six programs instead of fourteen
+the whole script took [5 min 16 s](proved-ci-decisions.md). The job that runs it is beside the lanes
+of the mutants, and proves nothing again when no input of a proof changed.
 
 ## Consequences
 

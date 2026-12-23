@@ -52,7 +52,7 @@ stands_after before (it ∷ later) = stands_after (stands before (line it)) late
 
 -- ---- Any number of names and words of a sentence, as one item reads them
 
--- `Same` names the item, `Other` another one. A dependency word begins a clause (`Plain`), goes on with
+-- `Same` names the item, `Other` another one, or something that is no item. A dependency word begins a clause (`Plain`), goes on with
 -- the one before it (`Shares`), or speaks of the item it follows (`Relative`). `Stop` ends the sentence.
 pub data Token : Type 0 where
   Same : Token

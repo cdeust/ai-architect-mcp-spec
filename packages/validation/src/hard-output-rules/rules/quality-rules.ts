@@ -15,16 +15,17 @@ import { isOnItself, isSaidOf } from "../../stated-dependencies.js";
  * What the self-reference rule reads in a statement, in the order of the text:
  * a work item, a word that makes what follows a dependency, the end of a
  * sentence, what joins such a word to the text before it, what may stand
- * between the two, and any other text. An identifier is read whole: `FR-1` is
+ * between the two, and any other text or sign. An identifier is read whole: `FR-1` is
  * not in `FR-10`.
  */
 const STATEMENT_PARTS =
-  /\b(?<id>(?:STORY|US|EPIC|N?FR)-\d+)\b|\b(?<word>depends[ \t]+on|blocked[ \t]+by|requires)\b|(?<stop>[.;](?=\s))|(?<shares>,|\b(?:and|or|but)\b)|\b(?<relative>which|that)\b|\b(?<between>is|are|also|then)\b|\w+|\S/gi;
+  /\b(?<id>(?:STORY|US|EPIC|N?FR)-\d+)\b|\b(?<word>depends[ \t]+on|blocked[ \t]+by|requires)\b|(?<stop>[.;](?=\s))|(?<shares>,|\b(?:and|or|but)\b)|\b(?<relative>which|that)\b|\b(?<between>is|are|also|then|it|this)\b|(?<text>\w+)|\S/gi;
 
-/** An item, a dependency word or, when neither is there, the end of a sentence. */
+/** An item, a dependency word, what a sentence begins with when that is no item, or the end of a sentence. */
 interface DependencyToken {
   readonly id?: string;
   readonly word?: string;
+  readonly text?: string;
   /** What stands before it, and joins a dependency word to the one before. */
   readonly link?: "shares" | "relative";
 }
@@ -32,9 +33,13 @@ interface DependencyToken {
 function dependencyTokens(statement: string): DependencyToken[] {
   const tokens: DependencyToken[] = [];
   let link: DependencyToken["link"];
+  let begins = true;
   for (const { groups } of statement.matchAll(STATEMENT_PARTS)) {
-    const { id, word, stop, shares, relative, between } = groups!;
-    if ((id ?? word ?? stop) !== undefined) tokens.push({ id: id?.toUpperCase(), word, link });
+    const { id, word, stop, shares, relative, between, text } = groups!;
+    if ((id ?? word ?? stop ?? (begins ? text : undefined)) !== undefined) {
+      tokens.push({ id: id?.toUpperCase(), word, text, link });
+      begins = stop !== undefined;
+    }
     if (shares !== undefined) link = "shares";
     else if (relative !== undefined) link = "relative";
     else if (between === undefined) link = undefined;
@@ -46,9 +51,9 @@ function dependencyTokens(statement: string): DependencyToken[] {
  * The identifiers `statement` makes depend on themselves: a dependency word is
  * said of the item, and the item is named after it, in one sentence. Which
  * item a word is said of, and which mention is a dependency, is read from a
- * proved table (stated-dependencies.ts). A sentence that names nothing before
- * its word ("Depends on: FR-001.") speaks of the item the statement opens
- * with. The text is walked once, whatever its length.
+ * proved table (stated-dependencies.ts). A sentence that begins with its word
+ * ("Depends on: FR-001.", "It requires FR-001.") speaks of the item the
+ * statement opens with. The text is walked once, whatever its length.
  *
  * Until 2026-12-23 an item named before some dependency word and again after
  * it was refused, so that of two items that need the same third one, the third
@@ -57,13 +62,14 @@ function dependencyTokens(statement: string): DependencyToken[] {
 function selfDependencies(statement: string): Set<string> {
   const found = new Set<string>();
   const tokens = dependencyTokens(statement);
-  const opening = tokens.find(({ id }) => id !== undefined)?.id;
+  const opening = tokens.find(({ id, word }) => (id ?? word) !== undefined)?.id;
   /** The items that the last dependency word is said of. */
   const needing = new Set<string | undefined>();
   let nearest: string | undefined;
+  // Stryker disable next-line BooleanLiteral: equivalent: nothing needs an item before a word is said of it.
   let first = false;
   let hasWord = false;
-  tokens.forEach(({ id, word, link }, at) => {
+  tokens.forEach(({ id, word, text, link }, at) => {
     if (word !== undefined) {
       const clause = { shares: link === "shares" && hasWord, relative: link === "relative" };
       const saidOfNearest = isSaidOf({ ...clause, nearest: true, before: needing.has(nearest) });
@@ -75,6 +81,8 @@ function selfDependencies(statement: string): Set<string> {
       if (isOnItself({ needs: needing.has(id), first, opens: next?.word !== undefined && next.link === undefined })) found.add(id);
       nearest = id;
       first = false;
+    } else if (text !== undefined) {
+      nearest = undefined;
     } else {
       nearest = opening;
       needing.clear();

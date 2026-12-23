@@ -59,6 +59,11 @@ describe("checkNoSelfReferencingDeps", () => {
 
   it.each([
     ["beside other items", "FR-001 depends on FR-002, FR-003 and FR-001"],
+    ["beside other items, before a word that a comma joins to the one before", "FR-001 depends on FR-002 and FR-001, blocked by FR-003"],
+    ["beside other items, before a word that speaks of it", "FR-001 depends on FR-002 and FR-001, which requires FR-003"],
+    ["in a sentence that begins with the word", "FR-001: Sign in. Depends on: FR-001"],
+    ["in a sentence about \"it\"", "The item FR-001 is for the sign in. It is also blocked by FR-001"],
+    ["in a sentence that begins with a sign", "FR-001: Sign in. **Depends on:** FR-001"],
     ["before other items", "FR-001 depends on FR-001, FR-002 and FR-003"],
     ["before a word that speaks of it as well", "FR-001 depends on FR-001 and requires FR-002"],
     ["before another clause", "FR-001 depends on FR-001, and FR-002 depends on FR-003"],
@@ -86,6 +91,9 @@ describe("checkNoSelfReferencingDeps", () => {
     ["an item needs one, and another needs it", "FR-001 is blocked by FR-002, and FR-003 is blocked by FR-001"],
     ["an item needs two others, in two clauses", "FR-001 depends on FR-002, and FR-001 depends on FR-003"],
     ["an item needs the same one twice", "FR-002 depends on FR-001 and requires FR-001"],
+    ["the sentence begins with a word, and another names the same item", "Depends on FR-001. Blocked by FR-001"],
+    ["the sentence is about something that has no identifier", "FR-001: Sign in. The audit trail requires FR-001"],
+    ["the sentence after a dependency is about something that has no identifier", "FR-001 depends on FR-002. The page requires FR-001"],
     ["the word is said of something that has no identifier", "FR-002 depends on FR-001. The page requires FR-001"],
     ["a word joined to the sentence before is said of its own item", "FR-001 requires FR-002. FR-003, blocked by FR-001"],
   ])("does not flag an item when %s", (_, statement) => expect(read(statement)).toEqual([]));

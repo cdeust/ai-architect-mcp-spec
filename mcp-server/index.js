@@ -53451,14 +53451,17 @@ var isSaidOf = ({ shares, relative, nearest, before }) => decide5("word", [share
 var isOnItself = ({ needs, first, opens }) => decide5("mention", [needs, first, opens]) === "on_itself";
 
 // packages/validation/dist/hard-output-rules/rules/quality-rules.js
-var STATEMENT_PARTS = /\b(?<id>(?:STORY|US|EPIC|N?FR)-\d+)\b|\b(?<word>depends[ \t]+on|blocked[ \t]+by|requires)\b|(?<stop>[.;](?=\s))|(?<shares>,|\b(?:and|or|but)\b)|\b(?<relative>which|that)\b|\b(?<between>is|are|also|then)\b|\w+|\S/gi;
+var STATEMENT_PARTS = /\b(?<id>(?:STORY|US|EPIC|N?FR)-\d+)\b|\b(?<word>depends[ \t]+on|blocked[ \t]+by|requires)\b|(?<stop>[.;](?=\s))|(?<shares>,|\b(?:and|or|but)\b)|\b(?<relative>which|that)\b|\b(?<between>is|are|also|then|it|this)\b|(?<text>\w+)|\S/gi;
 function dependencyTokens(statement) {
   const tokens = [];
   let link2;
+  let begins = true;
   for (const { groups } of statement.matchAll(STATEMENT_PARTS)) {
-    const { id, word, stop, shares, relative, between } = groups;
-    if ((id ?? word ?? stop) !== void 0)
-      tokens.push({ id: id?.toUpperCase(), word, link: link2 });
+    const { id, word, stop, shares, relative, between, text: text3 } = groups;
+    if ((id ?? word ?? stop ?? (begins ? text3 : void 0)) !== void 0) {
+      tokens.push({ id: id?.toUpperCase(), word, text: text3, link: link2 });
+      begins = stop !== void 0;
+    }
     if (shares !== void 0)
       link2 = "shares";
     else if (relative !== void 0)
@@ -53471,12 +53474,12 @@ function dependencyTokens(statement) {
 function selfDependencies(statement) {
   const found = /* @__PURE__ */ new Set();
   const tokens = dependencyTokens(statement);
-  const opening = tokens.find(({ id }) => id !== void 0)?.id;
+  const opening = tokens.find(({ id, word }) => (id ?? word) !== void 0)?.id;
   const needing = /* @__PURE__ */ new Set();
   let nearest;
   let first = false;
   let hasWord = false;
-  tokens.forEach(({ id, word, link: link2 }, at) => {
+  tokens.forEach(({ id, word, text: text3, link: link2 }, at) => {
     if (word !== void 0) {
       const clause = { shares: link2 === "shares" && hasWord, relative: link2 === "relative" };
       const saidOfNearest = isSaidOf({ ...clause, nearest: true, before: needing.has(nearest) });
@@ -53491,6 +53494,8 @@ function selfDependencies(statement) {
         found.add(id);
       nearest = id;
       first = false;
+    } else if (text3 !== void 0) {
+      nearest = void 0;
     } else {
       nearest = opening;
       needing.clear();

@@ -103,6 +103,12 @@ pub an_item_may_begin_the_next_clause : (opening nearest : Bool) (later : List T
       ≡ depends_on_itself opening true true true later
 an_item_may_begin_the_next_clause opening nearest later = refl
 
+-- "A: a description. The audit trail requires A": the second sentence speaks of something else.
+pub a_sentence_about_something_else_says_nothing_of_it : (opening nearest needs first : Bool) (later : List Token)
+    → depends_on_itself opening nearest needs first (Stop ∷ (Other ∷ (Plain ∷ later)))
+      ≡ depends_on_itself opening false false true later
+a_sentence_about_something_else_says_nothing_of_it opening nearest needs first later = refl
+
 -- What one sentence names says nothing of the next one.
 pub the_next_sentence_starts_anew : (opening nearest needs first : Bool) (later : List Token)
     → depends_on_itself opening nearest needs first (Stop ∷ later)
