@@ -98,20 +98,21 @@ ratio, same reasons. One order may differ. The claims with a disagreement are li
 order of their first verdict, and before it was the order of their first verdict by a named
 model.
 
-**A checker that accepts anything would be seen.** The stage made the sources of this program
-wrong in twelve ways, `rattle/weakened/`, and required Rattle to refuse each at the file that the
-patch names; the sets of today cover [the seven programs](proved-ci-decisions.md). They are: each rule against its specification, each meaning (rule and specification changed together), the
-reading, the printing, the claim of `main`, and the library's code and meaning.
+**A checker that accepts anything would be seen.** The stage made the sources of this program wrong
+in twelve ways, `rattle/weakened/`, and required Rattle to refuse each at the file that the patch
+names; the sets of today cover [the seven programs](proved-ci-decisions.md). They are: each rule
+against its specification, each meaning (rule and specification changed together), the reading, the
+printing, the claim of `main`, and the library's code and meaning.
 
-**Time**, with this program alone. Measured on 23 December 2026 in a Linux container with 4 CPUs that other work was
-using. The whole script took 5 min 16 s, with the proofs of Rattle's own library taken from a
-cache that was filled at the same pins: 53 s for the build, which proved the two crates of this
-repository, and 1 min 45 s for the twelve refusals. The rest went on fetching the tools and
+**Time**, with this program alone. Measured on 23 December 2026 in a Linux container with 4 CPUs
+that other work was using. The whole script took 5 min 16 s, with the proofs of Rattle's own library
+taken from a cache that was filled at the same pins: 53 s for the build, which proved the two crates
+of this repository, and 1 min 45 s for the twelve refusals. The rest went on fetching the tools and
 removing the files. The library was not proved again there: that needs up to 9.0 GB of memory, and
 other work was running in the same 16 GB. It was proved from clean the same day for
 ai-architect-mcp-codebase, in 29 min 11 s with the ten programs of that repository (its ADR-0062).
-On `ubuntu-latest`, the stage took 12 min 44 s for the first version of this program.
-[The decisions of the CI](proved-ci-decisions.md#results) have the time of all the programs.
+On `ubuntu-latest`, the stage took 12 min 44 s for the first version of this program. [The decisions
+of the CI](proved-ci-decisions.md#results) have the time of all the programs.
 
 `evaluatePolicy` takes 2 ms for 100 verdicts, 26 ms for 1,000 and 188 ms for 10,000, in the same
 container. Each verdict costs a call to a model first.
@@ -120,8 +121,8 @@ container. Each verdict costs a call to a model first.
 
 - A change of the policy starts in `rattle/verification_policy`: the specification, the
   program, its properties, then the output committed as the new table.
-- The jobs that prove, `gate-linux-proofs` and `proofs`, ask GitHub for the signed records of the same
-  files, in a step that runs no program. Their token has `attestations: read` and `contents: read` for
-  it. If GitHub doesn't answer, everything is proved.
+- The jobs that prove, `gate-linux-proofs` and `proofs`, ask GitHub for the signed records of the
+  same files, in a step that runs no program. Their token has `attestations: read` and `contents:
+  read` for it. If GitHub doesn't answer, everything is proved.
 
 **Rollback:** revert the pull request. The table and the rules are only in this repository.
