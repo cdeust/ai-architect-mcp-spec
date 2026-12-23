@@ -32,7 +32,11 @@ statements about any number of rounds, pages and claims, so they are proved for 
    one in their own words; `reply_pages` decides for all. The two loops of the benchmark share one
    end of a run. One search finds how many items fit a page (`largestFittingCount`), for the pages
    and for the prompts that an envelope keeps.
-5. **Nothing of the CI changes.** `scripts/ci-rattle.sh` proves every program that `rattle/` holds and
+5. **The tables of the server are beside those of the run,** in `decisions/` of orchestration, which
+   has the budget of a response as well. The compiled output of `packages/mcp-server` is committed, so
+   a table there would have a second copy that no program prints, and `scripts/ci-rattle.sh` refuses
+   such a file.
+6. **Nothing of the CI changes.** `scripts/ci-rattle.sh` proves every program that `rattle/` holds and
    compares every table that `rattle/tables.tsv` lists. The weakenings of these programs are in the
    eleven numbered sets that were there, so the script runs no more sets than before.
 
@@ -42,8 +46,8 @@ statements about any number of rounds, pages and claims, so they are proved for 
 |---|---|---|---|
 | `asked_again` | What follows a review, a reply, a drafted Plan, a drafted section | `packages/orchestration/src/decisions/asked-again.table.ts` | `asked-again.ts` |
 | `work_size` | Whether every claim is judged; whether a claim joins the open invocation; whether the user is asked another question; whether a benchmark drives a run on | `packages/orchestration/src/decisions/work-size.table.ts` | `work-size.ts` |
-| `server_runs` | Whether a run starts; whether it reads the observations of the code; when it leaves the memory; when its file goes | `packages/mcp-server/src/server-runs.table.ts` | `server-runs.ts` |
-| `reply_pages` | Whether an answer is given in one; whether a page starts at an offset; whether another follows; what is left out of an envelope | `packages/mcp-server/src/reply-pages.table.ts` | `reply-pages.ts` |
+| `server_runs` | Whether a run starts; whether it reads the observations of the code; when it leaves the memory; when its file goes | `packages/orchestration/src/decisions/server-runs.table.ts` | `server-runs.ts` |
+| `reply_pages` | Whether an answer is given in one; whether a page starts at an offset; whether another follows; what is left out of an envelope | `packages/orchestration/src/decisions/reply-pages.table.ts` | `reply-pages.ts` |
 | `text_blocks` | Which lines are one block; which blocks a heading or a lead speaks of; whether a block opts out of a topic | `packages/validation/src/hard-output-rules/rules/text-blocks.table.ts` | `text-blocks.ts` |
 | `stated_dependencies` | The item that a dependency is written for; whether it is on itself | `packages/validation/src/stated-dependencies.table.ts` | `stated-dependencies.ts` |
 | `table_findings` | How missing numbers are named; whether a risk has no answer; whether requirements have no source | `packages/validation/src/hard-output-rules/rules/table-findings.table.ts` | `table-findings.ts` |
@@ -110,7 +114,7 @@ which are regular expressions.
 | Without a limit every run starts; with one, there are never more in progress than it says | Proved, any number of starts and ends | `without_a_limit_every_run_starts`, `a_limit_that_is_no_number_is_said`, `with_room_a_run_starts`, `never_more_than_the_limit` |
 | Observations are read on every planning run, on no other, and never dropped in silence | Proved | `any_planning_run_reads_its_grounding`, `only_a_planning_run_reads_a_grounding`, `a_grounding_not_read_is_refused` |
 | A run in use stays; one that leaves is in its file; no other run and no other file, however many, removes one | Proved, any number of runs and files | `a_run_in_use_stays`, `a_dropped_run_is_finished`, `a_run_that_leaves_is_in_its_file`, `an_idle_run_that_is_written_leaves`, `an_idle_finished_run_is_dropped`, `a_removed_file_is_old`, `an_old_file_is_removed`, `no_other_run_removes_one`, `no_other_file_removes_one` |
-| The pages of a text, joined, are the text; the last one comes; the offset that a page names is one that is served | Proved, any length, any size of page | `the_pages_are_the_text`, `the_pages_end`, `a_next_page_starts`, `an_offset_outside_is_said`, `an_empty_page_has_nothing_to_hold`, `nothing_is_one_empty_page` |
+| The pages of a text, joined, are the text; the last one comes; the offset that a page names is one that is served, and further | Proved, any length, any size of page | `the_pages_are_the_text`, `the_pages_end`, `a_next_page_starts`, `a_next_page_is_further`, `an_offset_outside_is_said`, `an_empty_page_has_nothing_to_hold`, `nothing_is_one_empty_page` |
 | A refusal is never cut in pages; what fits is whole; what is too long is never refused | Proved | `a_refusal_is_read_in_one`, `a_page_that_is_asked_is_given`, `too_long_is_given_by_pages`, `what_fits_is_given_in_one` |
 | An envelope that keeps something fits, and leaves out no more than it has to | Proved | `only_what_fits_is_untouched`, `what_fits_is_untouched`, `only_a_file_leaves_its_content`, `what_keeps_prompts_fits`, `no_prompt_is_left_out_that_fits`, `the_action_is_left_out_last` |
 | No length splits a block, or hides what a heading or a lead says of its items | Proved, any number of lines and blocks | `no_length_splits_a_block`, `a_heading_an_item_or_a_row_begins_a_block`, `after_a_gap_a_block_begins`, `a_heading_speaks_of_its_whole_part`, `a_lead_speaks_of_its_whole_list`, `any_other_block_speaks_of_itself`, `nothing_speaks_over_a_heading`, `a_lead_speaks_of_its_paragraph` |

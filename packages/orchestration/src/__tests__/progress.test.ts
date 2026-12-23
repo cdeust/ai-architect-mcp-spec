@@ -9,6 +9,7 @@ import type { PipelineState } from "../types/state.js";
 describe("bringsProgress", () => {
   it.each<[string, string[][], number, boolean]>([
     ["a first round with a finding", [["a"]], 0, true],
+    ["a first round of many findings", [Array.from({ length: 100 }, (_, n) => `f${n}`)], 0, true],
     ["a first round with none", [[]], 9, false],
     ["a later round with none", [["a"], []], 9, false],
     ["fewer findings than ever, all of them known", [["a", "b"], ["a"]], 0, true],

@@ -43,10 +43,9 @@
  */
 
 import type { ValidationReport } from "@prd-gen/core";
-import { MAX_RESPONSE_CHARS } from "@prd-gen/orchestration";
+import { MAX_RESPONSE_CHARS, nextOffset, offsetRefusal } from "@prd-gen/orchestration";
 import type { SymbolExistenceReport } from "@prd-gen/validation";
 import { largestFittingPage, selfMeasuredChars } from "./fit-page.js";
-import { nextOffset, offsetRefusal } from "./reply-pages.js";
 
 /** What the validators return: the report, plus the symbol check when asked. */
 export type CheckedReport = ValidationReport & { symbolExistence?: SymbolExistenceReport };

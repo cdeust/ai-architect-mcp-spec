@@ -1,6 +1,6 @@
 import type { McpServer, RegisteredTool, ToolCallback } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { DefineGroundingSchema, readReviewedDefine, ReviewedDefineFilesSchema } from "@prd-gen/orchestration";
+import { DefineGroundingSchema, readReviewedDefine, ReviewedDefineFilesSchema, admission, observations } from "@prd-gen/orchestration";
 import { ImpactEvidenceInputSchema, projectImpact, PolicySkillsSchema, AcceptedIntentV1Schema, contentSha256, newPipelineState, plansArchitectureClaims, step, PlanStepNameSchema, PlanningRequestSchema, type NextAction } from "@prd-gen/orchestration";
 import { PRDContextSchema, RequestSizeSchema, REQUEST_SIZE_CONFIGS, REQUEST_SIZE_DEFAULT } from "@prd-gen/core";
 import { drainEvidenceQueues } from "../evidence-drain.js";
@@ -8,7 +8,6 @@ import { withRetryPolicy } from "../retry-policy-wiring.js";
 import { BOUNDED_RESULT } from "../bounded-result.js";
 import { boundEnvelopeResponse } from "../bound-envelope-action.js";
 import { runLimit, runs, generateRunId, envelope, planRefusal } from "../pipeline-runs.js";
-import { admission, observations } from "../server-runs.js";
 
 /**
  * postcondition: one sentence per size that changes a run, built from

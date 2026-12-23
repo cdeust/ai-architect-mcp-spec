@@ -370,6 +370,7 @@ function boundRecord(state: PipelineState, define: DefineHandoffV1, request: Pla
       ? { current } : undefined;
   }
   return revision_refused === undefined && redrafted(state, input_sha256, sentBack, draft_refusals) &&
+    // Stryker disable next-line ArrayDeclaration: equivalent: what follows a draft that holds a proposal does not depend on the refusals.
     (proposal === undefined || (afterDraft(sentBack, [], proposal) === "reviewed" &&
       isDrafted(state, define, request, input_sha256, sentBack, draft_refusals ?? [], proposal))) ? {} : undefined;
 }

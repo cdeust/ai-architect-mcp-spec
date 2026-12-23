@@ -42,10 +42,9 @@
  * long as the host repeats the same arguments.
  */
 
-import { MAX_RESPONSE_CHARS } from "@prd-gen/orchestration";
+import { MAX_RESPONSE_CHARS, nextOffset, offsetRefusal } from "@prd-gen/orchestration";
 import type { VerificationPlan } from "@prd-gen/verification";
 import { largestFittingPage, selfMeasuredChars } from "./fit-page.js";
-import { nextOffset, offsetRefusal } from "./reply-pages.js";
 
 export interface PlanPageMarker {
   /** Index in the full plan of the first judge request on this page. */

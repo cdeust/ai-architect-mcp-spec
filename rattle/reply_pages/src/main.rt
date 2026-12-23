@@ -4,8 +4,8 @@
 //! whether another page follows, and `envelope` what an answer with an action leaves to be read by pages. Nothing is
 //! refused for its size.
 //!
-//! `main` is proved to write `specs.output` and nothing else. `packages/mcp-server/src/reply-pages.table.ts` is that
-//! output, and `reply-pages.ts` reads each decision from there.
+//! `main` is proved to write `specs.output` and nothing else. `packages/orchestration/src/decisions/reply-
+//! pages.table.ts` is that output, and `reply-pages.ts` reads each decision from there.
 
 #![targets("x86_64-linux")]
 

@@ -81,6 +81,17 @@ a_next_page_starts text offset count is =
     starts_inside (asked_at text (offset + count)) refl
       (when_another (end_at text offset count) (ap goes_on is))
 
+when_followed : (it : PageEnd) → next it ≡ Another → it.holds_items ≡ true
+when_followed it is = grind_qf
+
+-- It is further in the text, so that a host that follows the pages never reads one of them again.
+pub a_next_page_is_further : (text : List ℕ) (offset count : ℕ)
+    → next (end_at text offset count) ≡ Another
+    → offset < offset + count
+a_next_page_is_further text offset count is =
+    let some_held = (ltb-eq-true_iff 0 count).0 (when_followed (end_at text offset count) is) in
+    omega (some_held)
+
 -- An offset outside of the text is said to be, never answered by an empty page. Zero always has an answer.
 pub an_offset_outside_is_said : (it : Position)
     → it.inside ≡ false

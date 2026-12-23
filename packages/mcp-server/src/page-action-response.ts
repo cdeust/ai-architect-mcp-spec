@@ -37,9 +37,8 @@
  */
 
 import { createHash } from "node:crypto";
-import { MAX_RESPONSE_CHARS } from "@prd-gen/orchestration";
+import { MAX_RESPONSE_CHARS, nextOffset, offsetRefusal } from "@prd-gen/orchestration";
 import { largestFittingPage, selfMeasuredChars } from "./fit-page.js";
-import { nextOffset, offsetRefusal } from "./reply-pages.js";
 
 /**
  * Where a page sits in the action. For a batch the unit is one invocation;

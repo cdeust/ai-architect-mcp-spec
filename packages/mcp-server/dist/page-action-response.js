@@ -36,9 +36,8 @@
  * stopped on such an action instead (`plan_policy_action_too_large`).
  */
 import { createHash } from "node:crypto";
-import { MAX_RESPONSE_CHARS } from "@prd-gen/orchestration";
+import { MAX_RESPONSE_CHARS, nextOffset, offsetRefusal } from "@prd-gen/orchestration";
 import { largestFittingPage, selfMeasuredChars } from "./fit-page.js";
-import { nextOffset, offsetRefusal } from "./reply-pages.js";
 /** The exact wire format pipeline-tools.ts ships (pretty-printed JSON). */
 function wireChars(value) {
     return JSON.stringify(value, null, 2).length;

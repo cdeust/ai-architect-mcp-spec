@@ -31,7 +31,9 @@ const repeats = (sentBack: readonly PlanAttempt[], proposal: PlanProposal): bool
 export const afterDraft = (sentBack: readonly PlanAttempt[], refusals: readonly string[], proposal: PlanProposal | undefined,
   refusal?: string): AfterPlanDraft => afterPlanDraft({
   covered: proposal !== undefined,
+  // Stryker disable next-line ConditionalExpression: equivalent: no attempt holds an undefined proposal, so no proposal repeats none.
   sentBack: proposal !== undefined && repeats(sentBack, proposal),
   namesRefusal: refusal !== undefined,
+  // Stryker disable next-line ConditionalExpression: equivalent: `refusals` holds strings alone, so it never includes undefined.
   heardBefore: refusal !== undefined && refusals.includes(refusal),
 });

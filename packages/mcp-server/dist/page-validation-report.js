@@ -41,9 +41,8 @@
  * call, so the pages of one report are consistent as long as the host
  * repeats the same arguments.
  */
-import { MAX_RESPONSE_CHARS } from "@prd-gen/orchestration";
+import { MAX_RESPONSE_CHARS, nextOffset, offsetRefusal } from "@prd-gen/orchestration";
 import { largestFittingPage, selfMeasuredChars } from "./fit-page.js";
-import { nextOffset, offsetRefusal } from "./reply-pages.js";
 /** The exact wire format index.ts ships (pretty-printed JSON). */
 export function reportWireText(value) {
     return JSON.stringify(value, null, 2);

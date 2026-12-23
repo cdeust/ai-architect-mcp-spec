@@ -176,7 +176,10 @@ function handleProceedOrContinue(
   const question = continueQuestion(state.clarifications.length, range);
   return answerOptionQuestion(state, question, question.options, result, (answered, choice) => {
     const after = afterClarification({
-      asked: true, proceeds: choice === PROCEED_LABEL, belowMinimum: state.clarifications.length < range.min,
+      asked: true,
+      proceeds: choice === PROCEED_LABEL,
+      // Stryker disable next-line ConditionalExpression,EqualityOperator: equivalent: the table gives a user who was asked one answer whatever this fact is.
+      belowMinimum: state.clarifications.length < range.min,
     });
     if (after === "proceed") {
       return {
@@ -211,7 +214,13 @@ function recordAnswerAndDispatch(
   clarifications[clarifications.length - 1] = updatedTurn;
   const completed = clarifications.length;
 
-  if (afterClarification({ asked: false, proceeds: false, belowMinimum: completed < range.min }) === "question") {
+  const after = afterClarification({
+    asked: false,
+    // Stryker disable next-line BooleanLiteral: equivalent: the table gives one answer whatever a user who was not asked wants.
+    proceeds: false,
+    belowMinimum: completed < range.min,
+  });
+  if (after === "question") {
     return {
       state: { ...state, clarifications },
       action: composeAction({ ...state, clarifications }, completed + 1),

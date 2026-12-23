@@ -1,8 +1,8 @@
 /** The tables of `rattle/server_runs` and `rattle/reply_pages`, and what reads them (docs/design/proved-limits.md). */
 import { describe, expect, it, vi } from "vitest";
 import { describeReaders, describeTable } from "../../../validation/src/__tests__/decision-tables.js";
-import { REPLY_PAGES_TABLE } from "../reply-pages.table.js";
-import { SERVER_RUNS_TABLE } from "../server-runs.table.js";
+import { REPLY_PAGES_TABLE } from "../decisions/reply-pages.table.js";
+import { SERVER_RUNS_TABLE } from "../decisions/server-runs.table.js";
 
 type Rule = (...facts: boolean[]) => string;
 
@@ -22,7 +22,7 @@ const file: Rule = (partial, inUse, ended, abandoned) =>
   ((partial ? abandoned : !inUse && (ended || abandoned)) ? "removed" : "kept");
 
 describeTable("the runs of the server", {
-  file: new URL("../server-runs.table.ts", import.meta.url), text: SERVER_RUNS_TABLE,
+  file: new URL("../decisions/server-runs.table.ts", import.meta.url), text: SERVER_RUNS_TABLE,
   decisions: {
     start: { columns: "limited is_number has_room", rule: start },
     grounding: { columns: "given planning", rule: grounding },
@@ -33,9 +33,9 @@ describeTable("the runs of the server", {
 
 describeReaders("the runs of the server", SERVER_RUNS_TABLE, async (text) => {
   vi.resetModules();
-  vi.doMock("../server-runs.table.js", () => ({ SERVER_RUNS_TABLE: text }));
-  const module = await import("../server-runs.js");
-  vi.doUnmock("../server-runs.table.js");
+  vi.doMock("../decisions/server-runs.table.js", () => ({ SERVER_RUNS_TABLE: text }));
+  const module = await import("../decisions/server-runs.js");
+  vi.doUnmock("../decisions/server-runs.table.js");
   return {
     start: { facts: 3, expected: start, read: ([limited, isNumber, hasRoom]) =>
       module.admission({ limited: limited!, isNumber: isNumber!, hasRoom: hasRoom! }) },
@@ -63,7 +63,7 @@ const envelope: Rule = (fits, isFile, isBatch, fitsBare, fitsWithOne) => {
 };
 
 describeTable("the pages of a reply", {
-  file: new URL("../reply-pages.table.ts", import.meta.url), text: REPLY_PAGES_TABLE,
+  file: new URL("../decisions/reply-pages.table.ts", import.meta.url), text: REPLY_PAGES_TABLE,
   decisions: {
     reply: { columns: "refusal page_asked served_whole fits", rule: reply },
     page: { columns: "whole_number inside at_start nothing", rule: page },
@@ -74,9 +74,9 @@ describeTable("the pages of a reply", {
 
 describeReaders("the pages of a reply", REPLY_PAGES_TABLE, async (text) => {
   vi.resetModules();
-  vi.doMock("../reply-pages.table.js", () => ({ REPLY_PAGES_TABLE: text }));
-  const module = await import("../reply-pages.js");
-  vi.doUnmock("../reply-pages.table.js");
+  vi.doMock("../decisions/reply-pages.table.js", () => ({ REPLY_PAGES_TABLE: text }));
+  const module = await import("../decisions/reply-pages.js");
+  vi.doUnmock("../decisions/reply-pages.table.js");
   return {
     reply: { facts: 4, expected: (...facts) => reply(...facts) === "one", read: ([refusal, pageAsked, servedWhole, fits]) =>
       module.isGivenInOne({ refusal: refusal!, pageAsked: pageAsked!, servedWhole: servedWhole!, fits: fits! }) },
@@ -91,9 +91,9 @@ describeReaders("the pages of a reply", REPLY_PAGES_TABLE, async (text) => {
 describe("the refusal of an offset", () => {
   const withTable = async (text: string) => {
     vi.resetModules();
-    vi.doMock("../reply-pages.table.js", () => ({ REPLY_PAGES_TABLE: text }));
-    const { offsetRefusal } = await import("../reply-pages.js");
-    vi.doUnmock("../reply-pages.table.js");
+    vi.doMock("../decisions/reply-pages.table.js", () => ({ REPLY_PAGES_TABLE: text }));
+    const { offsetRefusal } = await import("../decisions/reply-pages.js");
+    vi.doUnmock("../decisions/reply-pages.table.js");
     return (offset: number, total: number) => offsetRefusal({ name: "text_offset", offset, total, holds: "the text holds them" })?.error;
   };
 

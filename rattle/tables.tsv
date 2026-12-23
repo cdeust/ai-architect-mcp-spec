@@ -4,8 +4,8 @@ gate_acceptance	scripts/gate/gate-acceptance.table.mjs
 job_retry	scripts/ci_job_retry.table.tsv
 lane_shares	scripts/gate/lane-shares.table.mjs
 merge_hold	.github/claude-review/merge-hold.table.tsv
-reply_pages	packages/mcp-server/src/reply-pages.table.ts
-server_runs	packages/mcp-server/src/server-runs.table.ts
+reply_pages	packages/orchestration/src/decisions/reply-pages.table.ts
+server_runs	packages/orchestration/src/decisions/server-runs.table.ts
 stated_dependencies	packages/validation/src/stated-dependencies.table.ts
 story_points	packages/validation/src/hard-output-rules/rules/story-points.table.ts
 table_findings	packages/validation/src/hard-output-rules/rules/table-findings.table.ts

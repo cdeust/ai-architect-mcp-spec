@@ -1,6 +1,5 @@
-import { MAX_RESPONSE_CHARS } from "@prd-gen/orchestration";
+import { MAX_RESPONSE_CHARS, isAnotherPage } from "@prd-gen/orchestration";
 import { largestFittingCount, selfMeasuredChars } from "./fit-page.js";
-import { isAnotherPage } from "./reply-pages.js";
 /** The shortest record there is, so that a page never reads more rows than it can show. */
 const SHORTEST_RECORD = JSON.stringify({
     id: 0, prdId: "", prdContext: "", rulesChecked: 0, rulesPassed: 0, criticalViolations: 0, totalScore: 0, auditFlagsRaised: 0,

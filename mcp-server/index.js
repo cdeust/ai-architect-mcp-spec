@@ -60557,6 +60557,7 @@ function handleProceedOrContinue(state, result, range2) {
     const after = afterClarification({
       asked: true,
       proceeds: choice === PROCEED_LABEL,
+      // Stryker disable next-line ConditionalExpression,EqualityOperator: equivalent: the table gives a user who was asked one answer whatever this fact is.
       belowMinimum: state.clarifications.length < range2.min
     });
     if (after === "proceed") {
@@ -60586,7 +60587,13 @@ function recordAnswerAndDispatch(state, result, range2) {
   const clarifications = [...state.clarifications];
   clarifications[clarifications.length - 1] = updatedTurn;
   const completed = clarifications.length;
-  if (afterClarification({ asked: false, proceeds: false, belowMinimum: completed < range2.min }) === "question") {
+  const after = afterClarification({
+    asked: false,
+    // Stryker disable next-line BooleanLiteral: equivalent: the table gives one answer whatever a user who was not asked wants.
+    proceeds: false,
+    belowMinimum: completed < range2.min
+  });
+  if (after === "question") {
     return {
       state: { ...state, clarifications },
       action: composeAction({ ...state, clarifications }, completed + 1)
@@ -60908,6 +60915,7 @@ function afterDraft(state, section, rules) {
   return afterSectionDraft({
     passes: rounds.at(-1).length === 0,
     calibrated: calibrated !== void 0,
+    // Stryker disable next-line ConditionalExpression: equivalent: no number is below undefined, so the comparison alone gives the same fact.
     attemptLeft: calibrated !== void 0 && section.attempt < calibrated,
     progress: bringsProgress(rounds, rules)
   });
@@ -61115,8 +61123,10 @@ function sentForRepair(define2, sentBack, verdict) {
 var repeats = (sentBack, proposal) => sentBack.some((attempt) => JSON.stringify(attempt.proposal) === JSON.stringify(proposal));
 var afterDraft2 = (sentBack, refusals, proposal, refusal4) => afterPlanDraft({
   covered: proposal !== void 0,
+  // Stryker disable next-line ConditionalExpression: equivalent: no attempt holds an undefined proposal, so no proposal repeats none.
   sentBack: proposal !== void 0 && repeats(sentBack, proposal),
   namesRefusal: refusal4 !== void 0,
+  // Stryker disable next-line ConditionalExpression: equivalent: `refusals` holds strings alone, so it never includes undefined.
   heardBefore: refusal4 !== void 0 && refusals.includes(refusal4)
 });
 
@@ -61303,7 +61313,8 @@ function boundRecord(state, define2, request, prior) {
     const current = boundAttempt(state, define2, request, input_sha256, { proposal, verdict, draft_refusals }, sentBack);
     return current && (!revision_refused || boundRefusal(state, define2, request, input_sha256, revision_refused, [...sentBack, current.attempt])) ? { current } : void 0;
   }
-  return revision_refused === void 0 && redrafted(state, input_sha256, sentBack, draft_refusals) && (proposal === void 0 || afterDraft2(sentBack, [], proposal) === "reviewed" && isDrafted(state, define2, request, input_sha256, sentBack, draft_refusals ?? [], proposal)) ? {} : void 0;
+  return revision_refused === void 0 && redrafted(state, input_sha256, sentBack, draft_refusals) && // Stryker disable next-line ArrayDeclaration: equivalent: what follows a draft that holds a proposal does not depend on the refusals.
+  (proposal === void 0 || afterDraft2(sentBack, [], proposal) === "reviewed" && isDrafted(state, define2, request, input_sha256, sentBack, draft_refusals ?? [], proposal)) ? {} : void 0;
 }
 function planReviewRecord(state, define2) {
   const planning = state.planning;
@@ -62435,7 +62446,9 @@ function readPlanningReplies(state, routing, plan, slots, config6, result, recei
   const count3 = (plan.retry?.count ?? 0) + 1;
   const after = afterRound({
     nothingOpen: false,
+    // Stryker disable next-line BooleanLiteral: equivalent: a round is charged only when it brings something new as well.
     allowanceLeft: false,
+    // Stryker disable next-line BooleanLiteral: equivalent: a round is charged only when some allowance is left as well.
     bringsNew: false,
     fewer: plan.retry === void 0 || unreadCount(verdicts) < unreadCount(plan.retry.verdicts)
   });
@@ -62567,6 +62580,7 @@ function handleSelfCheckPhaseA(state, result) {
   }
   const { invocation_cap = reduced.length } = config6;
   const judged = judging({
+    // Stryker disable next-line ConditionalExpression: equivalent: without a cap `invocation_cap` is the count itself, which it does not exceed.
     capped: config6.invocation_cap !== void 0,
     exceeds: reduced.length > invocation_cap,
     automatic: state.semantic_review_requested === true
@@ -63745,6 +63759,149 @@ function invoke(input2) {
   }
 }
 
+// packages/orchestration/dist/decisions/reply-pages.table.js
+var REPLY_PAGES_TABLE = `reply	refusal	page_asked	served_whole	fits	reply
+reply	0	0	0	0	page
+reply	0	0	0	1	one
+reply	0	0	1	0	one
+reply	0	0	1	1	one
+reply	0	1	0	0	page
+reply	0	1	0	1	page
+reply	0	1	1	0	page
+reply	0	1	1	1	page
+reply	1	0	0	0	one
+reply	1	0	0	1	one
+reply	1	0	1	0	one
+reply	1	0	1	1	one
+reply	1	1	0	0	one
+reply	1	1	0	1	one
+reply	1	1	1	0	one
+reply	1	1	1	1	one
+page	whole_number	inside	at_start	nothing	page
+page	0	0	0	0	no_number
+page	0	0	0	1	no_number
+page	0	0	1	0	no_number
+page	0	0	1	1	no_number
+page	0	1	0	0	no_number
+page	0	1	0	1	no_number
+page	0	1	1	0	no_number
+page	0	1	1	1	no_number
+page	1	0	0	0	past_the_end
+page	1	0	0	1	past_the_end
+page	1	0	1	0	past_the_end
+page	1	0	1	1	empty
+page	1	1	0	0	page
+page	1	1	0	1	page
+page	1	1	1	0	page
+page	1	1	1	1	page
+next	holds_items	more_left	next
+next	0	0	last
+next	0	1	last
+next	1	0	last
+next	1	1	another
+envelope	fits	is_file	is_batch	fits_bare	fits_with_one	envelope
+envelope	0	0	0	0	0	action
+envelope	0	0	0	0	1	action
+envelope	0	0	0	1	0	action
+envelope	0	0	0	1	1	action
+envelope	0	0	1	0	0	action
+envelope	0	0	1	0	1	action
+envelope	0	0	1	1	0	prompts
+envelope	0	0	1	1	1	later_prompts
+envelope	0	1	0	0	0	content
+envelope	0	1	0	0	1	content
+envelope	0	1	0	1	0	content
+envelope	0	1	0	1	1	content
+envelope	0	1	1	0	0	content
+envelope	0	1	1	0	1	content
+envelope	0	1	1	1	0	content
+envelope	0	1	1	1	1	content
+envelope	1	0	0	0	0	nothing
+envelope	1	0	0	0	1	nothing
+envelope	1	0	0	1	0	nothing
+envelope	1	0	0	1	1	nothing
+envelope	1	0	1	0	0	nothing
+envelope	1	0	1	0	1	nothing
+envelope	1	0	1	1	0	nothing
+envelope	1	0	1	1	1	nothing
+envelope	1	1	0	0	0	nothing
+envelope	1	1	0	0	1	nothing
+envelope	1	1	0	1	0	nothing
+envelope	1	1	0	1	1	nothing
+envelope	1	1	1	0	0	nothing
+envelope	1	1	1	0	1	nothing
+envelope	1	1	1	1	0	nothing
+envelope	1	1	1	1	1	nothing
+`;
+
+// packages/orchestration/dist/decisions/reply-pages.js
+var { decide: decide7 } = provedTable("the pages of a reply", REPLY_PAGES_TABLE);
+var isGivenInOne = ({ refusal: refusal4, pageAsked, servedWhole, fits }) => decide7("reply", [refusal4, pageAsked, servedWhole, fits]) === "one";
+function offsetRefusal({ name: name325, offset, total, holds }) {
+  const start = decide7("page", [Number.isSafeInteger(offset) && offset >= 0, offset < total, offset === 0, total === 0]);
+  if (start === "no_number")
+    return { error: `${name325} ${offset} is not a non-negative integer` };
+  if (start === "past_the_end")
+    return { error: `${name325} ${offset} out of range: ${holds}` };
+  return void 0;
+}
+var isAnotherPage = ({ holdsItems, moreLeft }) => decide7("next", [holdsItems, moreLeft]) === "another";
+function nextOffset(offset, count3, total) {
+  const end = offset + count3;
+  return isAnotherPage({ holdsItems: count3 > 0, moreLeft: end < total }) ? end : null;
+}
+var leftOut = ({ fits, isFile, isBatch, fitsBare, fitsWithOne }) => decide7("envelope", [fits, isFile, isBatch, fitsBare, fitsWithOne]);
+
+// packages/orchestration/dist/decisions/server-runs.table.js
+var SERVER_RUNS_TABLE = `start	limited	is_number	has_room	start
+start	0	0	0	starts
+start	0	0	1	starts
+start	0	1	0	starts
+start	0	1	1	starts
+start	1	0	0	run_limit_invalid
+start	1	0	1	run_limit_invalid
+start	1	1	0	run_capacity_exceeded
+start	1	1	1	starts
+grounding	given	planning	grounding
+grounding	0	0	absent
+grounding	0	1	absent
+grounding	1	0	plan_grounding_requires_step
+grounding	1	1	read
+memory	idle	finished	written	memory
+memory	0	0	0	stays
+memory	0	0	1	stays
+memory	0	1	0	stays
+memory	0	1	1	stays
+memory	1	0	0	stays
+memory	1	0	1	leaves
+memory	1	1	0	dropped
+memory	1	1	1	dropped
+file	partial	in_use	ended	abandoned	file
+file	0	0	0	0	kept
+file	0	0	0	1	removed
+file	0	0	1	0	removed
+file	0	0	1	1	removed
+file	0	1	0	0	kept
+file	0	1	0	1	kept
+file	0	1	1	0	kept
+file	0	1	1	1	kept
+file	1	0	0	0	kept
+file	1	0	0	1	removed
+file	1	0	1	0	kept
+file	1	0	1	1	removed
+file	1	1	0	0	kept
+file	1	1	0	1	removed
+file	1	1	1	0	kept
+file	1	1	1	1	removed
+`;
+
+// packages/orchestration/dist/decisions/server-runs.js
+var { decide: decide8 } = provedTable("the runs of the server", SERVER_RUNS_TABLE);
+var admission = ({ limited, isNumber: isNumber3, hasRoom }) => decide8("start", [limited, isNumber3, hasRoom]);
+var observations = ({ given, planning }) => decide8("grounding", [given, planning]);
+var holding = ({ idle, finished, written }) => decide8("memory", [idle, finished, written]);
+var isRemoved = ({ partial: partial2, inUse, ended: ended2, abandoned }) => decide8("file", [partial2, inUse, ended2, abandoned]) === "removed";
+
 // packages/orchestration/dist/terminal-run.js
 function isTerminalRun(state) {
   return state.current_step === "complete";
@@ -64182,99 +64339,6 @@ function largestFittingCount(sizeOf, remaining, budgetChars) {
 function largestFittingPage(build, remaining, budgetChars) {
   return build(largestFittingCount((count3) => build(count3).__page.final_chars, remaining, budgetChars));
 }
-
-// packages/mcp-server/dist/reply-pages.table.js
-var REPLY_PAGES_TABLE = `reply	refusal	page_asked	served_whole	fits	reply
-reply	0	0	0	0	page
-reply	0	0	0	1	one
-reply	0	0	1	0	one
-reply	0	0	1	1	one
-reply	0	1	0	0	page
-reply	0	1	0	1	page
-reply	0	1	1	0	page
-reply	0	1	1	1	page
-reply	1	0	0	0	one
-reply	1	0	0	1	one
-reply	1	0	1	0	one
-reply	1	0	1	1	one
-reply	1	1	0	0	one
-reply	1	1	0	1	one
-reply	1	1	1	0	one
-reply	1	1	1	1	one
-page	whole_number	inside	at_start	nothing	page
-page	0	0	0	0	no_number
-page	0	0	0	1	no_number
-page	0	0	1	0	no_number
-page	0	0	1	1	no_number
-page	0	1	0	0	no_number
-page	0	1	0	1	no_number
-page	0	1	1	0	no_number
-page	0	1	1	1	no_number
-page	1	0	0	0	past_the_end
-page	1	0	0	1	past_the_end
-page	1	0	1	0	past_the_end
-page	1	0	1	1	empty
-page	1	1	0	0	page
-page	1	1	0	1	page
-page	1	1	1	0	page
-page	1	1	1	1	page
-next	holds_items	more_left	next
-next	0	0	last
-next	0	1	last
-next	1	0	last
-next	1	1	another
-envelope	fits	is_file	is_batch	fits_bare	fits_with_one	envelope
-envelope	0	0	0	0	0	action
-envelope	0	0	0	0	1	action
-envelope	0	0	0	1	0	action
-envelope	0	0	0	1	1	action
-envelope	0	0	1	0	0	action
-envelope	0	0	1	0	1	action
-envelope	0	0	1	1	0	prompts
-envelope	0	0	1	1	1	later_prompts
-envelope	0	1	0	0	0	content
-envelope	0	1	0	0	1	content
-envelope	0	1	0	1	0	content
-envelope	0	1	0	1	1	content
-envelope	0	1	1	0	0	content
-envelope	0	1	1	0	1	content
-envelope	0	1	1	1	0	content
-envelope	0	1	1	1	1	content
-envelope	1	0	0	0	0	nothing
-envelope	1	0	0	0	1	nothing
-envelope	1	0	0	1	0	nothing
-envelope	1	0	0	1	1	nothing
-envelope	1	0	1	0	0	nothing
-envelope	1	0	1	0	1	nothing
-envelope	1	0	1	1	0	nothing
-envelope	1	0	1	1	1	nothing
-envelope	1	1	0	0	0	nothing
-envelope	1	1	0	0	1	nothing
-envelope	1	1	0	1	0	nothing
-envelope	1	1	0	1	1	nothing
-envelope	1	1	1	0	0	nothing
-envelope	1	1	1	0	1	nothing
-envelope	1	1	1	1	0	nothing
-envelope	1	1	1	1	1	nothing
-`;
-
-// packages/mcp-server/dist/reply-pages.js
-var { decide: decide7 } = provedTable("the pages of a reply", REPLY_PAGES_TABLE);
-var isGivenInOne = ({ refusal: refusal4, pageAsked, servedWhole, fits }) => decide7("reply", [refusal4, pageAsked, servedWhole, fits]) === "one";
-function offsetRefusal({ name: name325, offset, total, holds }) {
-  const start = decide7("page", [Number.isSafeInteger(offset) && offset >= 0, offset < total, offset === 0, total === 0]);
-  if (start === "no_number")
-    return { error: `${name325} ${offset} is not a non-negative integer` };
-  if (start === "past_the_end")
-    return { error: `${name325} ${offset} out of range: ${holds}` };
-  return void 0;
-}
-var isAnotherPage = ({ holdsItems, moreLeft }) => decide7("next", [holdsItems, moreLeft]) === "another";
-function nextOffset(offset, count3, total) {
-  const end = offset + count3;
-  return isAnotherPage({ holdsItems: count3 > 0, moreLeft: end < total }) ? end : null;
-}
-var leftOut = ({ fits, isFile, isBatch, fitsBare, fitsWithOne }) => decide7("envelope", [fits, isFile, isBatch, fitsBare, fitsWithOne]);
 
 // packages/mcp-server/dist/quality-history-page.js
 var SHORTEST_RECORD = JSON.stringify({
@@ -65157,7 +65221,7 @@ function computeBatchedFireRates(runs2) {
   }
   return rates;
 }
-function decide8(fires, ci, trials) {
+function decide9(fires, ci, trials) {
   if (trials < PRIMARY_K) {
     return {
       decision: "underpowered",
@@ -65203,7 +65267,7 @@ function analyze(runs2) {
   const perContext = computePerContext(runs2);
   const batchedRates = computeBatchedFireRates(runs2);
   const xmr = batchedRates.length >= XMR_BASELINE_BATCHES ? xmrAnalyze(batchedRates, XMR_BASELINE_BATCHES) : null;
-  const { decision, rationale, fallbackK3000UpperBound } = decide8(fires, overallCI, trials);
+  const { decision, rationale, fallbackK3000UpperBound } = decide9(fires, overallCI, trials);
   return {
     trials,
     fires,
@@ -108647,56 +108711,6 @@ function boundEnvelopeResponse(payload, budgetChars = MAX_RESPONSE_CHARS) {
       return withKept(largestFittingCount(sizeOf, batch.action.invocations.length - 1, budgetChars));
   }
 }
-
-// packages/mcp-server/dist/server-runs.table.js
-var SERVER_RUNS_TABLE = `start	limited	is_number	has_room	start
-start	0	0	0	starts
-start	0	0	1	starts
-start	0	1	0	starts
-start	0	1	1	starts
-start	1	0	0	run_limit_invalid
-start	1	0	1	run_limit_invalid
-start	1	1	0	run_capacity_exceeded
-start	1	1	1	starts
-grounding	given	planning	grounding
-grounding	0	0	absent
-grounding	0	1	absent
-grounding	1	0	plan_grounding_requires_step
-grounding	1	1	read
-memory	idle	finished	written	memory
-memory	0	0	0	stays
-memory	0	0	1	stays
-memory	0	1	0	stays
-memory	0	1	1	stays
-memory	1	0	0	stays
-memory	1	0	1	leaves
-memory	1	1	0	dropped
-memory	1	1	1	dropped
-file	partial	in_use	ended	abandoned	file
-file	0	0	0	0	kept
-file	0	0	0	1	removed
-file	0	0	1	0	removed
-file	0	0	1	1	removed
-file	0	1	0	0	kept
-file	0	1	0	1	kept
-file	0	1	1	0	kept
-file	0	1	1	1	kept
-file	1	0	0	0	kept
-file	1	0	0	1	removed
-file	1	0	1	0	kept
-file	1	0	1	1	removed
-file	1	1	0	0	kept
-file	1	1	0	1	removed
-file	1	1	1	0	kept
-file	1	1	1	1	removed
-`;
-
-// packages/mcp-server/dist/server-runs.js
-var { decide: decide9 } = provedTable("the runs of the server", SERVER_RUNS_TABLE);
-var admission = ({ limited, isNumber: isNumber3, hasRoom }) => decide9("start", [limited, isNumber3, hasRoom]);
-var observations = ({ given, planning }) => decide9("grounding", [given, planning]);
-var holding = ({ idle, finished, written }) => decide9("memory", [idle, finished, written]);
-var isRemoved = ({ partial: partial2, inUse, ended: ended2, abandoned }) => decide9("file", [partial2, inUse, ended2, abandoned]) === "removed";
 
 // packages/mcp-server/dist/kept-runs.js
 var IDLE_RUN_MS = 30 * 60 * 1e3;

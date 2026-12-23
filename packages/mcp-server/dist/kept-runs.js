@@ -12,11 +12,11 @@
  *
  * Until 2026-12-23 both held at most 64 runs, and the 65th file removed a run
  * in progress (docs/design/work-follows-its-input.md). What becomes of a run
- * is read from a proved table (server-runs.ts): a run in progress leaves the
- * memory only when its file holds it, and no number of runs removes one.
+ * is read from a proved table (`decisions/server-runs.ts` of orchestration): a
+ * run in progress leaves the memory only when its file holds it, and no number
+ * of runs removes one.
  */
-import { isTerminalRun } from "@prd-gen/orchestration";
-import { holding } from "./server-runs.js";
+import { holding, isTerminalRun } from "@prd-gen/orchestration";
 /**
  * How long a run stays in memory, and a finished one on disk, after a tool
  * last named it. It is a delay and not a limit on the work: past it a run in

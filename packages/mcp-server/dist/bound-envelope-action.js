@@ -54,9 +54,8 @@
  * was added afterwards: a 99,904-char payload shipped as 100,027 chars with
  * an empty `applied` (measured 2026-11-13 on main @ efd9e2e).
  */
-import { MAX_RESPONSE_CHARS } from "@prd-gen/orchestration";
+import { MAX_RESPONSE_CHARS, leftOut } from "@prd-gen/orchestration";
 import { largestFittingCount, selfMeasuredChars } from "./fit-page.js";
-import { leftOut } from "./reply-pages.js";
 import { isWriteFileAction } from "./page-action-response.js";
 /**
  * Measure the payload the way the host will — `JSON.stringify(payload, null, 2)`

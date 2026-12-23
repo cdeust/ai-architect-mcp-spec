@@ -220,6 +220,7 @@ function afterDraft(state: PipelineState, section: SectionStatus, rules: number)
   return afterSectionDraft({
     passes: rounds.at(-1)!.length === 0,
     calibrated: calibrated !== undefined,
+    // Stryker disable next-line ConditionalExpression: equivalent: no number is below undefined, so the comparison alone gives the same fact.
     attemptLeft: calibrated !== undefined && section.attempt < calibrated,
     progress: bringsProgress(rounds, rules),
   });

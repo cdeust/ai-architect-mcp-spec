@@ -42,10 +42,9 @@
  */
 
 import { createHash } from "node:crypto";
-import { MAX_RESPONSE_CHARS } from "@prd-gen/orchestration";
+import { MAX_RESPONSE_CHARS, nextOffset, offsetRefusal } from "@prd-gen/orchestration";
 import type { PipelineState } from "@prd-gen/orchestration";
 import { largestFittingPage, selfMeasuredChars } from "./fit-page.js";
-import { nextOffset, offsetRefusal } from "./reply-pages.js";
 
 type Planning = NonNullable<PipelineState["planning"]>;
 type Proposal = NonNullable<Planning["proposal"]>;

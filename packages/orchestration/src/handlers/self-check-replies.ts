@@ -114,8 +114,14 @@ function readPlanningReplies(state: PipelineState, routing: PlanningRequest, pla
   if (verdicts.every((verdict) => verdict !== null)) return { verdicts };
   const count = (plan.retry?.count ?? 0) + 1;
   // A judge that stays silent says nothing new, so only fewer unread claims are progress (progress.ts, the same table).
-  const after = afterRound({ nothingOpen: false, allowanceLeft: false, bringsNew: false,
-    fewer: plan.retry === undefined || unreadCount(verdicts) < unreadCount(plan.retry.verdicts) });
+  const after = afterRound({
+    nothingOpen: false,
+    // Stryker disable next-line BooleanLiteral: equivalent: a round is charged only when it brings something new as well.
+    allowanceLeft: false,
+    // Stryker disable next-line BooleanLiteral: equivalent: a round is charged only when some allowance is left as well.
+    bringsNew: false,
+    fewer: plan.retry === undefined || unreadCount(verdicts) < unreadCount(plan.retry.verdicts),
+  });
   if (after === "ended") return stopUnread(state, unreadReason(index, read, count));
   return askJudges(state, { ...plan, batch_id: verifyIds(state, count).batch_id, retry: { count, verdicts } }, slots, config);
 }

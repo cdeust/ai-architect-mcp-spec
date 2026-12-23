@@ -15,10 +15,9 @@
  * is byte for byte what one response would have held.
  */
 import { createHash } from "node:crypto";
-import { MAX_RESPONSE_CHARS } from "@prd-gen/orchestration";
+import { MAX_RESPONSE_CHARS, isGivenInOne, nextOffset, offsetRefusal } from "@prd-gen/orchestration";
 import { largestFittingPage, selfMeasuredChars } from "./fit-page.js";
 import { contentEnd } from "./page-action-response.js";
-import { isGivenInOne, nextOffset, offsetRefusal } from "./reply-pages.js";
 /**
  * precondition:  `text` is not empty; `offset` is an integer >= 0, not
  *                between the halves of a surrogate pair (a `next_offset`

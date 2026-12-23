@@ -2,7 +2,7 @@
  * Page fitting under a response budget, shared by every paged response: the
  * search is stated here once, on sizes alone, so that a pager only says how
  * large a page of `count` items is. Where a page may start and whether one
- * follows is decided in reply-pages.ts.
+ * follows is decided in orchestration (decisions/reply-pages.ts).
  */
 
 /**

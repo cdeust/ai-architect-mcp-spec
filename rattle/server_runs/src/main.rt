@@ -5,8 +5,8 @@
 //! the server holds in memory, and `file` one file of the directory of the runs. A run is kept or dropped for what it
 //! is, never for how many others there are.
 //!
-//! `main` is proved to write `specs.output` and nothing else. `packages/mcp-server/src/server-runs.table.ts` is that
-//! output, and `server-runs.ts` reads each decision from there.
+//! `main` is proved to write `specs.output` and nothing else. `packages/orchestration/src/decisions/server-
+//! runs.table.ts` is that output, and `server-runs.ts` reads each decision from there.
 
 #![targets("x86_64-linux")]
 

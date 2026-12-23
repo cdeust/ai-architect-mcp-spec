@@ -78,7 +78,7 @@ export function describeReaders(name: string, text: string, load: (text: string)
     it("has no answer of its own for a line that is missing", async () => {
       for (const [section, { facts: count, read }] of Object.entries(await load(""))) {
         for (const facts of combinations(count)) {
-          expect(() => read(facts), `${section} ${facts.join(" ")}`).toThrow("has no line that begins with");
+          expect(() => read(facts), `${section} ${facts.join(" ")}`).toThrow(`the table of ${name} has no line that begins with`);
         }
       }
     });

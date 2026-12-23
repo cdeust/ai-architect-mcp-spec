@@ -251,8 +251,12 @@ function handleSelfCheckPhaseA(
 
   // Without a cap set by the operator, every claim is judged, in as many invocations as the claims need.
   const { invocation_cap = reduced.length } = config;
-  const judged = judging({ capped: config.invocation_cap !== undefined, exceeds: reduced.length > invocation_cap,
-    automatic: state.semantic_review_requested === true });
+  const judged = judging({
+    // Stryker disable next-line ConditionalExpression: equivalent: without a cap `invocation_cap` is the count itself, which it does not exceed.
+    capped: config.invocation_cap !== undefined,
+    exceeds: reduced.length > invocation_cap,
+    automatic: state.semantic_review_requested === true,
+  });
   if (judged === "refused") {
     return {
       state: { ...state, current_step: "complete" as const },

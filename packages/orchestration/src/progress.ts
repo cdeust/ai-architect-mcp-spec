@@ -35,6 +35,7 @@ export function bringsProgress<T>(rounds: readonly (readonly T[])[], statements:
   same: (earlier: T, later: T) => boolean = Object.is): boolean {
   const sent: (readonly T[])[] = [];
   let charged = 0;
+  // Stryker disable next-line StringLiteral: equivalent: `rounds` holds one round at least, which gives `next` its answer.
   let next: AfterRound = "settled";
   for (const round of rounds) {
     const before = sent.flat();

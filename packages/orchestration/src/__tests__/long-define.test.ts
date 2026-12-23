@@ -6,6 +6,9 @@
  */
 import { claimIdsInJudgePrompt } from "@prd-gen/verification";
 import { describe, expect, it, vi } from "vitest";
+import { judgeIndex, planJudges, planPanelBudget, verifyAction } from "../handlers/self-check-dispatch.js";
+import { judgeSlots } from "../handlers/self-check-verdicts.js";
+import { DEFAULT_VERIFY_BUDGET, reduceJudgeRequests } from "../handlers/self-check-verify-budget.js";
 import { step, type NextAction, type PipelineState } from "../index.js";
 import { plannedSections } from "../section-plan.js";
 import { MODEL_ACTION_MAX_CHARS } from "../types/state/bounded-io.js";
@@ -80,16 +83,30 @@ describe("a judge's batch that would exceed one page of the server", () => {
     const state = selfCheckState(claims, false, planned ? { planning_request } : {});
     const [requirements] = state.sections;
     const content = `${requirements!.content}\n\n\n\n${"a".repeat(padding)}`;
-    const { action } = step({ state: { ...state, sections: [{ ...requirements!, content }] } });
-    return { size: largest(action as Batch), claims: byJudge(action).map(([, each]) => each) };
+    const { state: asked, action } = step({ state: { ...state, sections: [{ ...requirements!, content }] } });
+    return { asked, read: { size: largest(action as Batch), claims: byJudge(action).map(([, each]) => each) } };
   };
 
   it("holds the claims that fit beside a document over half a page, and as many characters of claims as of document", () => {
-    const room = MODEL_ACTION_MAX_CHARS - padded(0, true).size;
-    expect(padded(room, true)).toEqual({ size: MODEL_ACTION_MAX_CHARS, claims: [["FR-001", "FR-002"]] });
+    const room = MODEL_ACTION_MAX_CHARS - padded(0, true).read.size;
+    expect(padded(room, true).read).toEqual({ size: MODEL_ACTION_MAX_CHARS, claims: [["FR-001", "FR-002"]] });
     // Longer than a page with its first claim, a document is not embedded once more for each claim.
-    expect(padded(10 * MODEL_ACTION_MAX_CHARS, true, 1_000).claims).toHaveLength(1);
-    expect(padded(MODEL_ACTION_MAX_CHARS, false).claims).toEqual([["FR-001", "FR-002"]]);
+    expect(padded(10 * MODEL_ACTION_MAX_CHARS, true, 1_000).read.claims).toHaveLength(1);
+    expect(padded(MODEL_ACTION_MAX_CHARS, false).read.claims).toEqual([["FR-001", "FR-002"]]);
+  });
+
+  it("holds as many characters of claims as of document, to the last one", () => {
+    const COUNT = 1_000;
+    const { asked: state } = padded(1, true, COUNT);
+    const config = planPanelBudget(state, DEFAULT_VERIFY_BUDGET);
+    const entries = judgeIndex(state, state.verification_plan!, judgeSlots(reduceJudgeRequests(planJudges(state).judge_requests, config), config), config);
+    const size = (count: number) => largest(verifyAction(entries.slice(0, count).map((entry) => ({ ...entry, invocation_id: entries[0]!.invocation_id })),
+      config, state.planning_request, state.verification_plan!.batch_id));
+    // A character that nobody claims is once in the invocation of every claim, and once in that of the first alone.
+    const more = size(COUNT) - 2 * size(1);
+    expect(size(COUNT) + more).toBeGreaterThan(MODEL_ACTION_MAX_CHARS);
+    expect(padded(1 + more, true, COUNT).read).toMatchObject({ size: 2 * (size(1) + more), claims: { length: 1 } });
+    expect(padded(more, true, COUNT).read.claims.map(({ length }) => length)).toEqual([COUNT - 1, 1]);
   });
 
   it("fills one page to its last character before it opens another invocation", () => {

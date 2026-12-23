@@ -41,9 +41,8 @@
  * measured as shipped.
  */
 import { createHash } from "node:crypto";
-import { MAX_RESPONSE_CHARS } from "@prd-gen/orchestration";
+import { MAX_RESPONSE_CHARS, nextOffset, offsetRefusal } from "@prd-gen/orchestration";
 import { largestFittingPage, selfMeasuredChars } from "./fit-page.js";
-import { nextOffset, offsetRefusal } from "./reply-pages.js";
 /** The replies the run keeps, oldest first. */
 export function planReviewEntries(state) {
     const context = state.plan_revision_context;

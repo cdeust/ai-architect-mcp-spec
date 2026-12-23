@@ -55,10 +55,9 @@
  * an empty `applied` (measured 2026-11-13 on main @ efd9e2e).
  */
 
-import { MAX_RESPONSE_CHARS } from "@prd-gen/orchestration";
+import { MAX_RESPONSE_CHARS, leftOut } from "@prd-gen/orchestration";
 import type { Degradation, OmittedStub } from "./bound-full-state.js";
 import { largestFittingCount, selfMeasuredChars } from "./fit-page.js";
-import { leftOut } from "./reply-pages.js";
 import { isWriteFileAction, type WriteFileAction } from "./page-action-response.js";
 
 export interface EnvelopePayload {

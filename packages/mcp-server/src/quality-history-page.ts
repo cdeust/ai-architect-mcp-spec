@@ -1,8 +1,7 @@
 /** One page of the quality history: as many of the newest scores as one MCP response holds, and where the next page starts. */
 import type { EvidenceRepository, RecordedQualityScore } from "@prd-gen/core";
-import { MAX_RESPONSE_CHARS } from "@prd-gen/orchestration";
+import { MAX_RESPONSE_CHARS, isAnotherPage } from "@prd-gen/orchestration";
 import { largestFittingCount, selfMeasuredChars } from "./fit-page.js";
-import { isAnotherPage } from "./reply-pages.js";
 
 /** The shortest record there is, so that a page never reads more rows than it can show. */
 const SHORTEST_RECORD = JSON.stringify({

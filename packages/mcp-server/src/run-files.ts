@@ -24,8 +24,8 @@ import {
   isTerminalRun,
   type NextAction,
   type PipelineState,
+  isRemoved,
 } from "@prd-gen/orchestration";
-import { isRemoved } from "./server-runs.js";
 
 /** Where the server keeps its runs: beside its databases. */
 export const RUNS_DIR = join(homedir(), ".prd-gen", "runs");

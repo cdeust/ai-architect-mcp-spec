@@ -12,8 +12,9 @@
  *
  * Until 2026-12-23 both held at most 64 runs, and the 65th file removed a run
  * in progress (docs/design/work-follows-its-input.md). What becomes of a run
- * is read from a proved table (server-runs.ts): a run in progress leaves the
- * memory only when its file holds it, and no number of runs removes one.
+ * is read from a proved table (`decisions/server-runs.ts` of orchestration): a
+ * run in progress leaves the memory only when its file holds it, and no number
+ * of runs removes one.
  */
 import { type NextAction, type PipelineState } from "@prd-gen/orchestration";
 import type { KeptRun, RunFiles } from "./run-files.js";

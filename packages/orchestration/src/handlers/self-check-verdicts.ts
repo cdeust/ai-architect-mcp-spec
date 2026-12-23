@@ -78,6 +78,7 @@ export function judgeSlots(requests: readonly JudgeRequest[], config: VerifyBudg
 export function buildJudgeIndex(
   slots: readonly JudgeSlot[],
   suffix: string,
+  // Stryker disable next-line BooleanLiteral: equivalent: a claim joins when either fact holds, so one of them is enough.
   sizeOf: (group: readonly JudgeIndexEntry[]) => InvocationSize = () => ({ withinAction: true, withinTwice: true }),
 ): readonly JudgeIndexEntry[] {
   const open = new Map<string, readonly JudgeIndexEntry[]>();
@@ -86,6 +87,7 @@ export function buildJudgeIndex(
     const { judge, claim } = slot.request;
     const key = `${judge.kind}:${judge.name}|${slot.model}`;
     const group = open.get(key) ?? [];
+    // Stryker disable next-line StringLiteral: equivalent: nothing joins an invocation that is not open, so this entry is then dropped.
     const added = { ...slot, invocation_id: group[0]?.invocation_id ?? "" };
     const joined = [...group, added];
     const joins = joinsInvocation({

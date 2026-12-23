@@ -16,10 +16,9 @@
  */
 
 import { createHash } from "node:crypto";
-import { MAX_RESPONSE_CHARS } from "@prd-gen/orchestration";
+import { MAX_RESPONSE_CHARS, isGivenInOne, nextOffset, offsetRefusal } from "@prd-gen/orchestration";
 import { largestFittingPage, selfMeasuredChars } from "./fit-page.js";
 import { contentEnd } from "./page-action-response.js";
-import { isGivenInOne, nextOffset, offsetRefusal } from "./reply-pages.js";
 
 export interface TextPage {
   readonly run_id: string;
