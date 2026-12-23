@@ -1,41 +1,29 @@
 /**
- * The default cap of concurrent runs is 8 when PRD_MAX_CONCURRENT_RUNS is not
- * set (pipeline-runs.ts). run-semaphore.test.ts pins the mechanism with an
- * explicit cap of 3; this file pins the shipped default, with no variable.
+ * No number of runs in progress is refused unless the operator sets
+ * PRD_MAX_CONCURRENT_RUNS: a run is a few files and one state in memory, and
+ * the host drives it, not the server. run-semaphore.test.ts holds the limit
+ * an operator sets.
  *
- * The cap is read when pipeline-runs.ts is first imported, so the variable is
- * removed before the import and restored afterwards.
+ * Until 2026-12-23 the ninth run was refused (docs/design/work-follows-its-input.md).
  */
-import { afterAll, beforeAll, expect, it } from "vitest";
-import { capturePipelineTools, type CapturedTool } from "./captured-tools.js";
+import { afterEach, expect, it, vi } from "vitest";
+import { capturePipelineTools } from "./captured-tools.js";
 
-const DEFAULT_CAP = 8;
-
-let tools: Map<string, CapturedTool>;
-let savedCap: string | undefined;
-
-beforeAll(async () => {
-  savedCap = process.env.PRD_MAX_CONCURRENT_RUNS;
-  delete process.env.PRD_MAX_CONCURRENT_RUNS;
-  tools = await capturePipelineTools();
+afterEach(() => {
+  vi.unstubAllEnvs();
 });
 
-afterAll(() => {
-  if (savedCap === undefined) delete process.env.PRD_MAX_CONCURRENT_RUNS;
-  else process.env.PRD_MAX_CONCURRENT_RUNS = savedCap;
-});
-
-it("accepts eight runs in flight with no variable set, then refuses the ninth", async () => {
-  const start = tools.get("start_pipeline")!.handler;
-  for (let i = 0; i < DEFAULT_CAP; i += 1) {
-    const res = await start({ feature_description: `feature ${i}`, skip_preflight: true });
-    expect(res.isError).toBeFalsy();
+it.each([["not set", undefined], ["empty", ""]])("starts and serves 100 runs in progress when the limit is %s", async (_name, value) => {
+  vi.stubEnv("PRD_MAX_CONCURRENT_RUNS", value);
+  const tools = await capturePipelineTools();
+  const ids: string[] = [];
+  for (let i = 0; i < 100; i += 1) {
+    const started = await tools.get("start_pipeline")!.handler({ feature_description: `feature ${i}`, skip_preflight: true });
+    expect(started.isError, started.content[0]!.text).toBeFalsy();
+    ids.push((JSON.parse(started.content[0]!.text) as { run_id: string }).run_id);
   }
-  const rejected = await start({ feature_description: "overflow", skip_preflight: true });
-  expect(rejected.isError).toBe(true);
-  expect(JSON.parse(rejected.content[0].text)).toMatchObject({
-    error: "run_capacity_exceeded",
-    in_flight: DEFAULT_CAP,
-    max_concurrent_runs: DEFAULT_CAP,
-  });
+  for (const run_id of ids) {
+    const read = await tools.get("get_pipeline_state")!.handler({ run_id });
+    expect(read.isError, run_id).toBeFalsy();
+  }
 });

@@ -2,14 +2,13 @@
  * Aggregate-overshoot bounding tests for get_pipeline_state format:"full"
  * (Phase 1d).
  *
- * Proves the fix for the real bug: the Phase 1c per-field input caps each take
- * a SHARE of the 100,000-char budget, but the shares overlap — a state at all
- * three caps serializes to ~165k+, which the Claude Code host rejects.
+ * A state is as large as what its run was given and wrote, and a host rejects
+ * a response over 100,000 characters.
  * boundFullStateResponse measures the pretty-printed payload and, when over
  * budget, sheds least-relevant detail first (grounding → clarifications →
  * section content) until it fits, recording every shed observably.
  *
- *   - A worst-case all-caps-full state serializes ≤ 100,000 chars.
+ *   - A large state serializes ≤ 100,000 chars.
  *   - Degradations are OBSERVABLE (__bounded.applied + omitted/elided flags).
  *   - The diagnostic skeleton (scalars + errors[]) is never shed.
  *   - Shed grounding stays reachable (omitted stub carries the re-fetch hint).
@@ -20,8 +19,6 @@ import {
   PipelineStateSchema,
   newPipelineState,
   appendError,
-  MAX_CLARIFICATION_TURNS,
-  MAX_PIPELINE_ERRORS,
   MAX_RESPONSE_CHARS,
   PLAN_REVIEW_REFUSED,
   SectionTypeSchema,
@@ -37,12 +34,16 @@ function bigString(n: number): string {
   return "x".repeat(n);
 }
 
+/** How many turns and how many errors the large state holds. */
+const TURNS = 60;
+const ERRORS = 60;
+
 /**
- * A worst-case state sitting at every Phase 1c input cap simultaneously:
- *   - codebase_grounding ≈ 90k (the PrdInputBundleSchema field budgets)
+ * A large state in every part at once:
+ *   - codebase_grounding ≈ 90k
  *   - prd_validation     ≈ 10k
- *   - clarifications      = 50 turns (cap), each padded toward ~1k
- *   - errors/error_kinds  = 50 entries (cap), each padded toward ~500
+ *   - clarifications      = TURNS turns of ~1k
+ *   - errors/error_kinds  = ERRORS entries of ~500
  *   - sections            = several with full markdown content
  * Serializes far past 100,000 chars before bounding.
  */
@@ -53,8 +54,6 @@ function worstCaseState(): PipelineState {
     skip_preflight: true,
   });
 
-  // Grounding blob ≈ 90k (matched_symbols 30k + impacted_communities 20k +
-  // impacted_processes 20k + graph_stats 10k + finding 10k = 90k input cap).
   const grounding: Record<string, unknown> = {
     matched_symbols: bigString(30_000),
     impacted_communities: bigString(20_000),
@@ -67,9 +66,8 @@ function worstCaseState(): PipelineState {
     findings: bigString(10_000),
   };
 
-  // 50 clarification turns at cap, each ~1k chars.
   const clarifications = Array.from(
-    { length: MAX_CLARIFICATION_TURNS },
+    { length: TURNS },
     (_, i) => ({
       round: i + 1,
       question: bigString(450),
@@ -101,8 +99,7 @@ function worstCaseState(): PipelineState {
     sections,
   });
 
-  // 50 errors at cap via appendError (FIFO, lockstep).
-  for (let i = 0; i < MAX_PIPELINE_ERRORS; i++) {
+  for (let i = 0; i < ERRORS; i++) {
     state = appendError(state, bigString(450), "section_failure");
   }
   return state;
@@ -174,7 +171,7 @@ describe("boundFullStateResponse — aggregate overshoot fix", () => {
       // round (highest round number), proving front-drop not back-drop.
       const kept = bounded.state.clarifications as Array<{ round: number }>;
       const rounds = kept.map((t) => t.round);
-      expect(Math.max(...rounds)).toBe(MAX_CLARIFICATION_TURNS);
+      expect(Math.max(...rounds)).toBe(TURNS);
       expect(elision.dropped).toBeGreaterThan(0);
     }
   });
@@ -363,7 +360,8 @@ describe("boundFullStateResponse — aggregate overshoot fix", () => {
       content, ...(revises === undefined ? {} : { revises }),
     });
     const stub = (text: string) => ({
-      omitted: true, chars: JSON.stringify(text).length, hint: "section markdown is in the exported PRD file (written_files)",
+      omitted: true, chars: JSON.stringify(text).length, hint: "section markdown is in the exported PRD file (written_files), or in the pages of the whole state, " +
+        'via get_pipeline_state(run_id, format:"full", text_offset: 0)',
     });
     const sectionsOf = (out: ReturnType<typeof boundFullStateResponse>) => out.state.sections as Array<Record<string, unknown>>;
 

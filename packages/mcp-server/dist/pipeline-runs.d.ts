@@ -102,6 +102,7 @@ export declare function architectOsRequired(): {
 declare const planRefusals: {
     readonly plan_define_mismatch: "Hosted Plan requires the exact reviewed Define files for this intent, Step, policy and route pair.";
     readonly plan_stage_incomplete: "Hosted Define requires plan_step, prd_context and an accepted, nonblank intent.";
+    readonly plan_grounding_requires_step: "Codebase observations require a planning run.";
     readonly plan_policy_requires_step: "Policy skills require a planning run.";
     readonly plan_intent_mismatch: "An accepted intent requires plan_step and the exact feature_description accepted by the host.";
     readonly plan_external_codebase_unsupported: "A planning run connects Architect OS to Spec only: it takes no codebase_path.";

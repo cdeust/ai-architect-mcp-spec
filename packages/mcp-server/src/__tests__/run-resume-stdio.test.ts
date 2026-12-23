@@ -9,10 +9,10 @@
  * self-check are pending, the point at which the state carries the most.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { makeCannedDispatcher, newPipelineState, step, type NextAction } from "@prd-gen/orchestration";
+import { makeCannedDispatcher, newPipelineState, type NextAction } from "@prd-gen/orchestration";
 import { RunFiles } from "../run-files.js";
 import { startStdioServer, type StdioServer } from "./stdio-server.js";
 
@@ -175,40 +175,20 @@ describe("a pipeline run and a restart of the server (#121)", () => {
   );
 });
 
-it.each(["continuation", "compose"] as const)(
-  "uses the saved %s action in a markerless clarification checkpoint", async (pending) => {
-    const own = join(scratch, `home-legacy-${pending}`);
-    const run_id = `run_legacy_${pending}`;
-    const state = newPipelineState({ run_id, feature_description: "x", prd_context: "feature" });
-    state.current_step = "clarification";
-    state.clarifications = Array.from({ length: 8 }, (_, i) => ({
-      round: i + 1, asked_at: "then", question: "Detail?", answer: i < 7 ? "given" : undefined,
-    }));
-    const decision = step({ state, result: {
-      kind: "user_answer", question_id: "clarification_answer", selected: ["new detail"],
-    } });
-    const compose = step({ state: decision.state, result: {
-      kind: "user_answer", question_id: "clarification_continue", selected: ["continue"],
-    } });
-    const saved = pending === "continuation" ? decision : compose;
-    delete saved.state.clarification_continue_pending;
-    new RunFiles(join(own, ".prd-gen", "runs")).write(saved.state, saved.action);
+it("names the file of a run an earlier version wrote, and leaves it where it is", async () => {
+  const own = join(scratch, "home-earlier");
+  const run_id = "run_mwemwsre_earlier";
+  const state = newPipelineState({ run_id, feature_description: "x", prd_context: "feature" });
+  const files = new RunFiles(join(own, ".prd-gen", "runs"));
+  files.write(state, null);
+  const path = files.pathOf(run_id)!;
+  const earlier = JSON.stringify({ version: 1, state, action: null });
+  writeFileSync(path, earlier);
 
-    const server = await start(own);
-    const dispatch = makeCannedDispatcher();
-    const composeResult = dispatch(compose.action);
-    const unexpected = pending === "continuation" ? composeResult : {
-      kind: "user_answer", question_id: "clarification_continue", selected: ["proceed"],
-    };
-    const resumed = await ok(server, "submit_action_result", { run_id, result: unexpected });
-    expect(resumed.action).toEqual(saved.action);
-    const expected = pending === "continuation" ? {
-      kind: "user_answer", question_id: "clarification_continue", selected: ["continue"],
-    } : composeResult;
-    const next = await ok(server, "submit_action_result", { run_id, result: expected });
-    expect(next.action).toMatchObject(pending === "continuation"
-      ? { kind: "spawn_subagents", batch_id: "clarification_compose_9" }
-      : { kind: "ask_user", question_id: "clarification_answer" });
-    await server.close();
-  }, TEST_TIMEOUT_MS,
-);
+  const server = await start(own);
+  const read = await server.call("get_pipeline_state", { run_id, format: "summary" });
+  expect(read.isError).toBe(true);
+  expect(read.text).toContain("not a run file of version 2");
+  await server.close();
+  expect(readFileSync(path, "utf8")).toBe(earlier);
+}, TEST_TIMEOUT_MS);
