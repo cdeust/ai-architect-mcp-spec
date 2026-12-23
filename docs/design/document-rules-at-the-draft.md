@@ -106,9 +106,9 @@ the hosted judges. The rules are deterministic: what they refuse does not depend
     Story Points of a sprint" was refused for its own words, a table written without its outer
     bars was not read, and an indented example was. A column `ID` does not make a table one of
     requirements, since a table of services with a numeric `SP` has one too: a header of
-    `REQUIREMENT_HEADERS`, or a row that names an `FR` or an `NFR`, does (review of pull
-    request 518). `NFR-LATENCY-01` names one too; `FR-PARIS-01` does not, since `FR` is also the
-    code of France.
+    `REQUIREMENT_HEADERS`, or a row whose first cell identifies an `FR` or an `NFR`, does
+    (review of pull request 518). `NFR-LATENCY-01` identifies one too; `FR-PARIS-01` does not,
+    since `FR` is also the code of France.
 
 An interactive run is not changed at the draft: its operator reads the report and decides.
 

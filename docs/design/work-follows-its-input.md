@@ -80,7 +80,7 @@ job was not acquired by Runner of type hosted even after multiple attempts".
    mutant, times 1,012 mutants on 1,440 lines. They are in `delivery-gate.json` with their
    derivation, and each lane prints its measured seconds beside the planned ones.
    **Its mutants decide how many of those lanes work.** The plan reads git, which knows lines and
-   not mutants, and a comment outside every function is a line without one. So a lane lists the
+   not mutants, and a comment that no mutant spans is on a line without one. So a lane lists the
    mutants before it builds anything, as many lanes as the mutants fill (2.93 s each, over 223 s)
    share them, and one past those ends there. A lane reaches that point 25 s after it starts (run 51280247626).
 4. **The 256 jobs of a matrix are GitHub's limit**, so past them the plan says on its log that
