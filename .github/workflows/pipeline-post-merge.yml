@@ -3,7 +3,7 @@ name: Pipeline post-merge tests
 
 # The single CI of docs/superpowers/specs/2026-10-22-single-ci-design.md:
 # contract, unit, regression, e2e, environment, install, merge on a
-# pull request; five tests then tag on main or a resolved merge SHA. Rendered at first by
+# pull request; the proofs and five tests then tag on main or a resolved merge SHA. Rendered at first by
 # zetetic-team-subagents `scripts/setup.sh render-ci`; diverged since (#214 took Cortex's
 # workflows, #402 and #410 edited them here), and on 2026-11-30 `git diff` against
 # templates/ci/pipeline.yml of that repository (0e44d63) was 1073 lines for pipeline.yml.
@@ -43,6 +43,14 @@ jobs:
       github.event_name == 'workflow_run'
       && github.event.workflow_run.event == 'pull_request'
       && github.event.workflow_run.conclusion == 'success'
+    # One merge at a time, in the order the runs came: each completion of a check starts a run of its own, and two pull
+    # requests can complete at once. Each then judges what the one before it left. Without `queue: max` GitHub cancels
+    # the merge that waits when another arrives. With it a hundred wait, and GitHub cancels one more: starting that run
+    # again takes it up.
+    # source: docs.github.com, "Workflow syntax", `jobs.<job_id>.concurrency`; "Actions limits".
+    concurrency:
+      group: merge-into-main
+      queue: max
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -673,7 +681,7 @@ jobs:
           RECEIPT_PREDICATE = "https://github.com/cdeust/ai-architect-mcp-spec/tested-receipt/v1"
           RECEIPT_ISSUER = "https://token.actions.githubusercontent.com"
           # source: the job names of tested-receipt.yml, on the default branch.
-          RECEIPT_JOBS = ("unit", "regression", "e2e")
+          RECEIPT_JOBS = ("proofs", "unit", "regression", "e2e")
           # Each GitHub read and the attestation check of the observation are bounded.
           RECEIPT_TIMEOUT_S = 20
 
@@ -1427,26 +1435,64 @@ jobs:
               sys.exit(main(sys.argv[1:]))
           PY
 
+  proofs:
+    # A run says by this name which commit it proved, the one that the checkout below takes: the `head_sha` of a run
+    # that follows a merge is the one main had before it (scripts/rattle_record.py).
+    name: proofs of ${{ needs.contract.outputs.tested_sha }}
+    needs: contract
+    runs-on: ubuntu-24.04
+    # source: operational cap, that of gate-linux-proofs in gate.yml, which does the same.
+    timeout-minutes: 60
+    permissions:
+      contents: read
+      # Look for the record that a run on main left of these very files (scripts/ci-rattle.sh).
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.contract.outputs.tested_sha }}
+          # Its parent says whether main has proved the same.
+          fetch-depth: 2
+          persist-credentials: false
+
+      # The only step with the token of the job. It runs no program of rattle/.
+      - name: Name what is to be proved, and the run of main that proved it
+        id: name
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci-rattle.sh name "$RUNNER_TEMP/rattle"
+
+      # It builds and runs the programs: the job takes nothing that this step writes, only that it succeeded.
+      - name: Prove the decisions
+        id: proof
+        if: steps.name.outputs.run == ''
+        run: bash scripts/ci-rattle.sh prove "$RUNNER_TEMP/rattle"
+
+      # So that a later run need not prove the same files again. Its name says which run to look at, and nothing in it is
+      # believed. Only a run on main leaves one: a pull request must not vouch for itself. An artifact, and not a cache:
+      # a run that follows a merge is a workflow_run, which cannot write one.
+      # https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#cache-access-for-low-trust-workflow-triggers
+      - name: Keep the record of what main proved
+        if: github.ref == 'refs/heads/main' && steps.proof.outcome == 'success' && steps.name.outputs.record != ''
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ steps.name.outputs.record }}
+          path: rattle/tables.tsv
+          if-no-files-found: error
+          # The run started again proves again and leaves the same name, which GitHub refuses without this.
+          overwrite: true
+
   regression:
-    # The commit of the checkout below: a run says which commit its proof is of by this name, since the `head_sha` of
-    # a run that follows a merge is the one main had before it (scripts/rattle_record.py).
-    name: regression of ${{ needs.contract.outputs.tested_sha }}
     needs: [contract, unit]
     if: >-
       !cancelled()
       && needs.contract.result == 'success'
       && needs.unit.result == 'success'
     runs-on: ubuntu-latest
-    # actions: read lets the command look for a record that a run on main left.
-    permissions:
-      contents: read
-      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.contract.outputs.tested_sha }}
-          # Its parent says whether main has proved the same (scripts/ci-rattle.sh).
-          fetch-depth: 2
           persist-credentials: false
 
       - name: Set up the pinned Node
@@ -1469,27 +1515,9 @@ jobs:
             cargo-${{ runner.os }}-${{ runner.arch }}-${{ github.job }}-${{ hashFiles('rust-toolchain', 'rust-toolchain.toml', '.cargo/config', '.cargo/config.toml', 'ci.json') }}-
 
       - name: Run the regression command
-        id: regression
         env:
           CI_COMMAND: ${{ needs.contract.outputs.regression }}
-          GH_TOKEN: ${{ github.token }}
         run: bash -eo pipefail -c "$CI_COMMAND"
-
-      # A long check whose answer depends on some files alone can name a record of
-      # them, so that later runs with the same files need not repeat it. Only a run on
-      # main leaves one: a pull request must not vouch for itself. An artifact, and not
-      # a cache: a run that follows a merge is a workflow_run, which cannot write one.
-      # https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#cache-access-for-low-trust-workflow-triggers
-      - name: Keep the record of a long check
-        if: github.ref == 'refs/heads/main' && steps.regression.outputs.record != ''
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ steps.regression.outputs.record }}
-          path: ${{ runner.temp }}/record.txt
-          if-no-files-found: error
-          # A step after this one can fail. The job is then no proof, and the next attempt proves again and leaves the
-          # same name in the same run, which GitHub refuses without this.
-          overwrite: true
 
       - name: Exercise the owner mention tool catalog
         run: |
@@ -1632,12 +1660,13 @@ jobs:
         run: bash -eo pipefail -c "$CI_COMMAND"
 
   tag:
-    # Publish only after all five categories pass on the actual merge commit.
-    needs: [contract, unit, regression, e2e, environment, install]
+    # Publish only after the proofs and all five categories pass on the actual merge commit.
+    needs: [contract, proofs, unit, regression, e2e, environment, install]
     if: >-
       !cancelled()
       && github.event_name == 'workflow_run'
       && needs.contract.result == 'success'
+      && needs.proofs.result == 'success'
       && needs.unit.result == 'success'
       && needs.regression.result == 'success'
       && needs.e2e.result == 'success'

@@ -1,47 +1,47 @@
-"""scripts/ci-rattle.sh, the workflows that run it, and what it proves (docs/design/proved-ci-decisions.md).
+"""scripts/ci-rattle.sh, and what it proves (docs/design/proved-ci-decisions.md).
 
-The real proof takes minutes and runs in `gate-linux-proofs` and in `regression`. Here a stand-in
-for Bazel plays each answer the script must act on, so that a script which
-ignores a failed proof, a table that differs or a checker that accepts a weakened
-program fails a test. Nothing is fetched. test_ci_rattle_record.py is about the inputs and the record.
+The real proof takes minutes and runs in the jobs `gate-linux-proofs` and `proofs`. Here a stand-in for Bazel plays each
+answer the script must act on, so that a script which ignores a failed proof, a table that differs or a checker that
+accepts a weakened program fails a test. Nothing is fetched. test_ci_rattle_record.py is about the inputs and the
+record, test_ci_rattle_claims.py about what a program and a weakened set may do, test_ci_rattle_workflows.py about
+where the script runs.
 """
 
 import json
 import os
 from pathlib import Path
 import re
-import runpy
 import subprocess
 import tempfile
 import unittest
 
-import yaml
-
-from rattle_played import BUILD, PROGRAMS, RATTLE_COMMIT, TABLES, WEAKENING, Played, git, listed
+from rattle_played import PROGRAMS, RATTLE_COMMIT, TABLES, WEAKENING, Place, Played, a_program, listed
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "scripts"
-WORKFLOWS = ROOT / ".github/workflows"
 
 
 class ProofScriptTests(unittest.TestCase):
     def test_proved_programs_that_print_their_tables_pass(self):
-        played = Played()
-        self.assertEqual(played.result.returncode, 0, played.result.stderr)
-        self.assertIn("every table compared, every weakened set refused", played.result.stdout)
-        self.assertTrue(any(RATTLE_COMMIT in call and "fetch" in call for call in played.calls))
-        self.assertEqual(
-            [re.sub(r"=\S+", "=", call).split()[1:6] for call in played.calls if call.startswith("bazel")],
-            [
-                ["--nosystem_rc", "--nohome_rc", "--noworkspace_rc", "--output_user_root=", command]
-                for command in ("build", "build", "shutdown")
-            ],
-        )
-        builds = [call for call in played.calls if " build " in call]
-        self.assertTrue(all("--lockfile_mode=error" in call for call in builds))
-        self.assertEqual(played.left, [])
-        self.assertTrue(played.is_unchanged)
-        self.assertEqual(played.outputs["commit"], played.commit)
+        for alone in (False, True):
+            with self.subTest(alone=alone):
+                played = Played(alone=alone)
+                self.assertEqual(played.result.returncode, 0, played.result.stderr)
+                self.assertIn("every table compared, every weakened set refused", played.result.stdout)
+                self.assertTrue(any(RATTLE_COMMIT in call and "fetch" in call for call in played.calls))
+                self.assertEqual(
+                    [re.sub(r"=\S+", "=", call).split()[1:6] for call in played.calls if call.startswith("bazel")],
+                    [
+                        ["--nosystem_rc", "--nohome_rc", "--noworkspace_rc", "--output_user_root=", command]
+                        for command in ("build", "build", "shutdown")
+                    ],
+                )
+                builds = [call for call in played.calls if " build " in call]
+                self.assertTrue(all("--lockfile_mode=error" in call for call in builds))
+                self.assertEqual(played.left, [])
+                self.assertTrue(played.is_unchanged)
+                # On this machine nobody asks, and there is nothing to leave.
+                self.assertEqual(played.outputs, {"commit": played.commit, "record": "", "run": ""})
 
     def test_the_list_of_the_tables_may_end_without_a_newline(self):
         played = Played(files={TABLES: listed(PROGRAMS).rstrip("\n")})
@@ -61,10 +61,7 @@ class ProofScriptTests(unittest.TestCase):
             "there is no list": ({"files": {TABLES: None}}, TABLES),
             "a table has no program": ({"files": {"packages/gamma.table.ts": ""}}, "gamma.table.ts"),
             "a program has no table": ({"files": {PROGRAMS["beta_rule"]: None}}, "beta-rule"),
-            "a program is not listed": (
-                {"files": {"rattle/delta/src/main.rt": "", "rattle/delta/BUILD.bazel": BUILD.format("delta")}},
-                "delta",
-            ),
+            "a program is not listed": ({"files": a_program("delta")}, "delta"),
             "a program listed is not there": (
                 {"files": {TABLES: listed({**PROGRAMS, "epsilon": "a.table.tsv"}), "a.table.tsv": ""}},
                 "epsilon",
@@ -89,122 +86,61 @@ class ProofScriptTests(unittest.TestCase):
                 self.assertEqual(played.result.returncode, 1, played.result.stderr)
                 self.assertIn(message, played.result.stderr)
                 self.assertNotIn("every table compared", played.result.stdout)
-                self.assertEqual((played.left, played.outputs, played.kept), ([], {}, {}))
+                self.assertEqual((played.left, played.given), ([], {}))
 
+    def test_each_weakened_set_is_applied_to_the_sources_of_the_commit(self):
+        """The same set twice: on what the first left, the second would not apply."""
+        played = Played(files={"rattle/weakened/the_same.patch": WEAKENING})
+        self.assertEqual(played.result.returncode, 0, played.result.stderr)
+        self.assertEqual(len([call for call in played.calls if " build " in call]), 3)
 
-class WorkflowTests(unittest.TestCase):
-    """Where the script runs, and what is done with what it gives."""
-
-    RECORD = runpy.run_path(str(SCRIPTS / "rattle_record.py"))
-
-    def test_only_a_run_on_main_uploads_the_record(self):
-        for name in ("pipeline", "pipeline-post-merge"):
-            with self.subTest(name):
-                text = (ROOT / f".github/workflows/{name}.yml").read_text()
-                self.assertEqual(text.count("steps.regression.outputs.record }}"), 1)
-                job = yaml.safe_load(text)["jobs"]["regression"]
-                self.assertEqual(job["permissions"], {"contents": "read", "actions": "read"})
-                command = next(it for it in job["steps"] if it.get("id") == "regression")
-                [upload] = [it for it in job["steps"] if it.get("name") == self.RECORD["KEEPS"]]
-                self.assertEqual(command["env"]["GH_TOKEN"], "${{ github.token }}")
-                self.assertEqual(
-                    upload["if"],
-                    "github.ref == 'refs/heads/main' && steps.regression.outputs.record != ''",
-                )
-                self.assertEqual(
-                    upload["with"],
-                    {
-                        "name": "${{ steps.regression.outputs.record }}",
-                        "path": "${{ runner.temp }}/record.txt",
-                        "if-no-files-found": "error",
-                        "overwrite": True,
-                    },
-                )
-
-    def test_the_decisions_are_proved_on_the_commit_that_is_judged(self):
-        job = yaml.safe_load((ROOT / ".github/workflows/gate.yml").read_text())["jobs"]["gate-linux-proofs"]
-        # No condition and no producer before it: nothing leaves it out.
-        self.assertEqual(sorted(job), ["name", "outputs", "permissions", "runs-on", "steps", "timeout-minutes"])
-        self.assertEqual(job["outputs"], {"commit": "${{ steps.proofs.outputs.commit }}"})
-        self.assertEqual(job["permissions"], {"contents": "read", "actions": "read"})
-        checkout, prove = job["steps"]
-        # The commit of the event, whole: no `ref`, no part of the tree.
-        self.assertRegex(checkout["uses"], r"^actions/checkout@[0-9a-f]{40}$")
-        # With its parents: main, the first of them, says whether the proof was made before.
-        self.assertEqual(checkout["with"], {"fetch-depth": 2, "persist-credentials": False})
-        self.assertEqual(
-            {key: prove[key] for key in prove if key != "name"},
-            {"id": "proofs", "env": {"GH_TOKEN": "${{ github.token }}"}, "run": "bash scripts/ci-rattle.sh"},
-        )
-
-    def test_the_gate_refuses_the_proof_of_another_commit(self):
-        steps = yaml.safe_load((WORKFLOWS / "gate.yml").read_text())["jobs"]["gate-linux"]["steps"]
-        producers, checkout, refuse = steps[:3]
-        self.assertEqual((producers["name"], checkout["name"]), ("Require all producers", "Checkout"))
-        self.assertEqual(sorted(refuse), ["env", "name", "run"])
-        self.assertEqual(refuse["env"], {"PROVED_COMMIT": "${{ needs.gate-linux-proofs.outputs.commit }}"})
+    def test_what_is_proved_is_what_the_first_step_wrote(self):
+        """Its programs, its tables, its pins: the working tree has none of them any more."""
         with tempfile.TemporaryDirectory() as folder:
-            git(folder, "init", "--quiet")
-            commits = []
-            for message in ("before", "judged"):
-                git(folder, "commit", "--quiet", "--allow-empty", "--message", message)
-                commits.append(git(folder, "rev-parse", "HEAD").strip())
-            before, judged = commits
-            for proved, status in ((judged, 0), (before, 1), ("", 1)):
-                with self.subTest(proved):
-                    env = {"PATH": os.environ["PATH"], "PROVED_COMMIT": proved}
-                    run = subprocess.run(["bash", "-eo", "pipefail", "-c", refuse["run"]], cwd=folder, env=env)
-                    self.assertEqual(run.returncode, status)
+            place = Place(folder)
+            script = ("bash", "scripts/ci-rattle.sh")
+            written = str(place.folder / "runner/rattle")
+            self.assertEqual(place.run(*script, "name", written)[0].returncode, 0)
+            for path in (place.root / "scripts/rattle-tools.json", place.root / TABLES, place.root / PROGRAMS["alpha"]):
+                path.unlink()
+            result, _ = place.run(*script, "prove", written)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("every program proved", result.stdout)
 
-    def test_the_name_of_the_job_says_the_commit_that_it_checks_out(self):
-        """scripts/rattle_record.py believes that name, and the workflow that the event of a run starts."""
-        jobs = self.RECORD["JOBS"]
-        self.assertEqual(sorted(jobs), ["push", "workflow_run"])
-        after = yaml.safe_load((ROOT / jobs["workflow_run"][0]).read_text())
-        # Unquoted, the key `on` is read as true.
-        self.assertIn("workflow_run", after[True])
-        self.assertEqual(after["jobs"]["pipeline"]["uses"], "./.github/workflows/pipeline-post-merge.yml")
-        self.assertNotIn("name", after["jobs"]["pipeline"])
-        pushed = yaml.safe_load((ROOT / jobs["push"][0]).read_text())
-        self.assertEqual(pushed[True]["push"], {"branches": ["main"]})
-        called = yaml.safe_load((WORKFLOWS / "pipeline-post-merge.yml").read_text())
-        tested = "${{ needs.contract.outputs.tested_sha }}"
-        for event, workflow, calls in (("push", pushed, ""), ("workflow_run", called, "pipeline / ")):
-            with self.subTest(event):
-                job = workflow["jobs"]["regression"]
-                self.assertEqual(calls + job["name"], jobs[event][1] + tested)
-                [checkout] = [step for step in job["steps"] if step.get("uses", "").startswith("actions/checkout@")]
-                self.assertEqual(checkout["with"], {"ref": tested, "fetch-depth": 2, "persist-credentials": False})
-                # Before anything else, and no command of the job checks out another.
-                self.assertIs(job["steps"][0], checkout)
-                self.assertNotRegex(" ".join(step.get("run", "") for step in job["steps"]), r"\bgit\b")
+    def test_a_program_finds_nothing_of_the_step_that_runs_it(self):
+        played = Played(GH_TOKEN="a token", ANOTHER="a value")
+        self.assertEqual(played.result.returncode, 0, played.result.stderr)
+        # What the shell of the stand-in sets for itself.
+        self.assertEqual({line.partition("=")[0] for line in played.seen} - {"_", "OLDPWD", "SHLVL"}, {"PWD"})
 
-    def test_only_the_pipeline_of_a_pull_request_leaves_the_proof_to_the_gate(self):
-        """The run after a merge and the tested receipt prove for themselves."""
-        named = {path.name: path.read_text().count("gate-linux-proofs' || ''") for path in WORKFLOWS.glob("*.yml")}
-        self.assertEqual({name: count for name, count in named.items() if count}, {"pipeline.yml": 1})
-        self.assertIn(
-            "PROVED_BY: ${{ github.event_name == 'pull_request' && 'gate-linux-proofs' || '' }}\n",
-            (WORKFLOWS / "pipeline.yml").read_text(),
-        )
-        [prove] = re.findall(
-            r"\{ [^{}]*scripts/ci-rattle\.sh; \}", json.loads((ROOT / "ci.json").read_text())["regression"]
-        )
+    def played_with_main(self, answer, **env):
+        """What main is asked, it says: the name of the record, then that answer. It needs a module of Python."""
+        says = f"import hashlib, sys\nprint({{'name': 'a-record', 'ask': {answer!r}}}[sys.argv[1]])\n"
+        played = Played(parent={"scripts/rattle_record.py": says}, GITHUB_REPOSITORY="owner/server", **env)
+        self.assertEqual(played.result.returncode, 0, played.result.stderr)
+        self.assertEqual(played.outputs["record"], "a-record")
+        return played
+
+    def test_only_the_number_of_a_run_leaves_the_proof_out(self):
+        for answer in ("", "needed", "7 more", "7\nneeded", "-7"):
+            with self.subTest(answer):
+                played = self.played_with_main(answer)
+                self.assertIn("every program proved", played.result.stdout)
+                self.assertEqual(played.outputs["run"], "")
+
+    def test_no_folder_that_the_machine_names_gives_python_a_module(self):
         with tempfile.TemporaryDirectory() as folder:
-            (Path(folder) / "scripts").mkdir()
-            (Path(folder) / "scripts/ci-rattle.sh").write_text("echo proved\n")
-            for by, said in (("gate-linux-proofs", ""), ("", "proved\n"), ("another", "proved\n"), (None, "proved\n")):
-                with self.subTest(by):
-                    env = {"PATH": os.environ["PATH"], **({} if by is None else {"PROVED_BY": by})}
-                    run = subprocess.run(
-                        ["bash", "-eo", "pipefail", "-c", prove],
-                        cwd=folder,
-                        env=env,
-                        capture_output=True,
-                        text=True,
-                        check=True,
-                    )
-                    self.assertEqual(run.stdout, said)
+            Path(folder, "hashlib.py").write_text("raise SystemExit(7)\n")
+            self.assertEqual(self.played_with_main("7", PYTHONPATH=folder).outputs["run"], "7")
+
+    def test_another_command_does_nothing(self):
+        for arguments in (["name"], ["prove"], ["other", "folder"], ["name", "folder", "x"], ["folder"], [""]):
+            with self.subTest(arguments), tempfile.TemporaryDirectory() as folder:
+                command = ["bash", str(SCRIPTS / "ci-rattle.sh"), *arguments]
+                run = subprocess.run(command, cwd=folder, capture_output=True, text=True)
+                self.assertEqual((run.returncode, run.stdout), (2, ""))
+                self.assertIn("usage: ci-rattle.sh", run.stderr)
+                self.assertEqual(os.listdir(folder), [])
 
 
 class SourceTests(unittest.TestCase):
@@ -261,8 +197,8 @@ class PinTests(unittest.TestCase):
         self.assertRegex(rattle["commit"], r"^[0-9a-f]{40}$")
         self.assertEqual(rattle["source"], "https://github.com/anthropics/rattle.git")
         self.assertIn(f"/rattle-toolchain-{rattle['commit'][:8]}/", rattle["url"])
-        for pin in pins.values():
-            self.assertRegex(pin["sha256"], r"^[0-9a-f]{64}$")
+        for digest in (pins["bazel"]["sha256"], rattle["sha256"], *pins["claim"].values()):
+            self.assertRegex(digest, r"^[0-9a-f]{64}$")
 
     def test_bazel_is_the_version_the_workspace_names(self):
         version = (ROOT / "rattle" / ".bazelversion").read_text().strip()

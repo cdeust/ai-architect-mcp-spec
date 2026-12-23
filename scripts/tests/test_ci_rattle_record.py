@@ -9,7 +9,20 @@ import re
 import tempfile
 import unittest
 
-from rattle_played import BUILD, PROGRAMS, RECORD_TABLE, SCRIPTS, TABLES, WEAKENING, Place, Played, listed
+from rattle_played import (
+    BUILD,
+    LIBRARY,
+    PROGRAMS,
+    RECORD_TABLE,
+    SCRIPTS,
+    TABLES,
+    WEAKENING,
+    Place,
+    Played,
+    a_program,
+    listed,
+    refusal,
+)
 
 ROOT = SCRIPTS.parent
 RECORD = ("python3", "-I", "scripts/rattle_record.py")
@@ -19,8 +32,8 @@ OTHER = "c" * 40
 BEFORE = "d" * 40
 PUSHED = ".github/workflows/pipeline.yml"
 MERGED = ".github/workflows/pipeline-after-merge.yml"
-JOB = f"regression of {MAIN}"
-AFTER_MERGE = f"pipeline / regression of {MAIN}"
+JOB = f"proofs of {MAIN}"
+AFTER_MERGE = f"pipeline / proofs of {MAIN}"
 SOURCE = "rattle/alpha/src/main.rt"
 PROVED = "every program proved"
 KNOWN = "run 7 of main has proved these very files"
@@ -47,7 +60,7 @@ def artifact(run=7, branch="main", repository=1, expired=False):
 
 def job(name=JOB, conclusion="success", record="success"):
     """A job of the proof. `record` is what became of the step that leaves its record."""
-    steps = [("Run the regression command", conclusion), ("Keep the record of a long check", record)]
+    steps = [("Prove the decisions", conclusion), ("Keep the record of what main proved", record)]
     return {"name": name, "conclusion": conclusion, "steps": [dict(zip(("name", "conclusion"), it)) for it in steps]}
 
 
@@ -123,7 +136,11 @@ class RecordTests(unittest.TestCase):
         self.assertIn(KNOWN, played.result.stdout)
         # Nothing is fetched, built or uploaded, and the gate gets the commit that it compares with its own.
         self.assertEqual([call for call in played.calls if not call.startswith("gh ")], [])
-        self.assertEqual((played.outputs, played.kept, played.left), ({"commit": played.commit}, {}, []))
+        self.assertEqual(played.outputs, {"commit": played.commit, "record": self.record, "run": "7"})
+        self.assertEqual(played.left, [])
+        # The script alone, on a machine that can ask.
+        alone = Played(held=held(), alone=True, GITHUB_REPOSITORY="owner/server")
+        self.assertEqual((alone.result.stdout, alone.outputs["run"], alone.left), (played.result.stdout, "7", []))
 
     def test_a_run_names_the_record_of_what_it_proved(self):
         for answers in (held(artifacts=[]), held(jobs=[]), None):
@@ -131,10 +148,8 @@ class RecordTests(unittest.TestCase):
             self.assertEqual(played.result.returncode, 0, played.result.stderr)
             self.assertIn(PROVED, played.result.stdout)
             self.assertRegex(self.record, r"^rattle-proof-[0-9a-f]{64}$")
-            self.assertEqual(played.outputs, {"record": self.record, "commit": played.commit})
-            self.assertEqual(played.kept, {"record.txt": f"{self.record}: proved at {played.commit}\n"})
-        # On this machine nobody asks, and there is nothing to leave.
-        self.assertEqual(sorted(Played(held=held()).outputs), ["commit"])
+            self.assertEqual(played.outputs, {"commit": played.commit, "record": self.record, "run": ""})
+            self.assertEqual(played.given, {})
 
     def test_a_commit_does_not_say_that_it_is_proved(self):
         """Its table, its reader and its program say so here, and what main has of them does not."""
@@ -167,7 +182,7 @@ class RecordTests(unittest.TestCase):
                     self.assertEqual(played.result.returncode, 0, played.result.stderr)
                     self.assertIn(PROVED, played.result.stdout)
                     # No later run would look for the record of a commit that nothing judged.
-                    self.assertEqual(played.outputs, {"commit": played.commit})
+                    self.assertEqual(played.outputs, {"commit": played.commit, "record": "", "run": ""})
 
     def test_no_table_gives_a_proof_without_a_run_that_counts(self):
         """Not even that of main."""
@@ -191,10 +206,11 @@ class RecordTests(unittest.TestCase):
             "a push": held(),
             "a merge by the resolver": held(jobs=[job("pipeline / resolve"), job(AFTER_MERGE)], **by_the_resolver),
             "a branch left one too": held(artifacts=[artifact(6, branch="a-branch"), artifact()]),
+            "a run that was deleted left one too": held(artifacts=[{**artifact(), "workflow_run": None}, artifact()]),
             "the job failed first": held(jobs=[job(conclusion="failure"), job()]),
             "the record failed first": held(jobs=[job(conclusion="failure", record="failure"), job()]),
             "it took that proof when it was started again": held(jobs=[job(), job(record="skipped")]),
-            "it proved another commit too": also(OTHER, held(jobs=[job(f"regression of {OTHER}"), job()])),
+            "it proved another commit too": also(OTHER, held(jobs=[job(f"proofs of {OTHER}"), job()])),
             "the file of the record is gone": held(artifacts=[artifact(expired=True)]),
             "main had another file elsewhere": held(
                 tree=lambda rows: [*rows, {"path": "README.md", "mode": "120000", "type": "blob", "sha": MAIN}]
@@ -229,11 +245,11 @@ class RecordTests(unittest.TestCase):
                 held(jobs=[job(conclusion="failure"), job(record="skipped")]),
                 jobs,
             ),
-            "the job names no commit": (held(jobs=[job("regression")]), jobs),
+            "the job names no commit": (held(jobs=[job("proofs")]), jobs),
             "the job names more than a commit": (held(jobs=[job(f"{JOB} ")]), jobs),
             "a job of another name says so": (held(jobs=[job(AFTER_MERGE)]), jobs),
             "the receipt of a merge says so": (
-                held(event="workflow_run", path=MERGED, jobs=[job(f"receipt / regression of {MAIN}")]),
+                held(event="workflow_run", path=MERGED, jobs=[job(f"receipt / proofs of {MAIN}")]),
                 jobs,
             ),
             "a program was another": (held(tree=change(SOURCE, sha=OTHER)), trees),
@@ -279,6 +295,7 @@ class InputTests(unittest.TestCase):
             "a source": {"rattle/alpha/proofs/Lib.antt": "-- another"},
             "a name": {"rattle/alpha/proofs/Other.antt": "-- another"},
             "a weakened set": {"rattle/weakened/rule.patch": f"Also {WEAKENING}"},
+            "a set with another name": {"rattle/weakened/rule.patch": None, "rattle/weakened/rules.patch": WEAKENING},
             "a table": {PROGRAMS["alpha"]: "another", PROGRAMS["beta_rule"]: "another"},
             "the place of a table": {
                 PROGRAMS["alpha"]: None,
@@ -344,14 +361,7 @@ class InputTests(unittest.TestCase):
         }
         for name, (arguments, message) in cases.items():
             with self.subTest(name):
-                self.assertIn(message, self.refusal(**arguments))
-
-    def refusal(self, **arguments):
-        """What the script says when it stops before it fetches, asks, proves or leaves anything."""
-        played = Played(**arguments, GITHUB_REPOSITORY="owner/server")
-        self.assertEqual(played.result.returncode, 1, played.result.stderr)
-        self.assertEqual((played.calls, played.outputs, played.kept, played.left), ([], {}, {}, []))
-        return played.result.stderr
+                self.assertIn(message, refusal(**arguments))
 
     def test_a_file_that_nobody_expects_beside_the_programs_stops_the_stage(self):
         """Bazel reads some of them for itself, wherever they are."""
@@ -367,7 +377,7 @@ class InputTests(unittest.TestCase):
             "alpha/tables.tsv",
             "alpha/src/x.rt.bzl",
         ]
-        said = self.refusal(files={f"rattle/{path}": "" for path in strays})
+        said = refusal(files={f"rattle/{path}": "" for path in strays})
         self.assertEqual(said.strip().partition(" sets, not ")[2].split(", "), sorted(strays))
 
     def test_a_build_file_that_could_prove_less_stops_the_stage(self):
@@ -389,21 +399,28 @@ class InputTests(unittest.TestCase):
         for name, (path, body) in cases.items():
             with self.subTest(name):
                 self.assertNotIn(body, (build, module))
-                said = self.refusal(files={f"rattle/{path}": body})
+                said = refusal(files={f"rattle/{path}": body})
                 self.assertIn(f"rattle/{path} is not what proves the programs", said)
                 # It says what is.
                 self.assertIn(build if "alpha" in path else module, said)
+
+    def test_the_build_file_of_a_library_says_nothing_more_either(self):
+        library = BUILD.format("gamma").replace("_binary", "_library")
+        library = library.replace("    deps", '    visibility = ["//visibility:public"],\n    deps')
+        files = {"rattle/gamma/src/lib.rt": "", "rattle/gamma/BUILD.bazel": library}
+        self.assertEqual(Played(files=files).result.returncode, 0)
+        for name in ("gamma/BUILD.bazel", LIBRARY):
+            less = library.replace("gamma", name.partition("/")[0])
+            less = less.replace("    deps", "    proved = False,\n    deps")
+            said = refusal(files={**files, f"rattle/{name}": less})
+            self.assertIn(f"rattle/{name} is not what proves the programs", said)
 
     def test_the_programs_of_this_repository_are_proved_whole(self):
         paths = [ROOT / TABLES, *(path for path in (ROOT / "rattle").rglob("*") if path.is_file())]
         paths += [ROOT / line.split("\t")[1] for line in (ROOT / TABLES).read_text().splitlines()]
         real = {path.relative_to(ROOT).as_posix(): path.read_text() for path in paths}
         self.assertGreater(len([name for name in real if name.endswith("/BUILD.bazel")]), len(PROGRAMS))
-        played = {
-            name: None
-            for program in PROGRAMS
-            for name in (f"rattle/{program}/src/main.rt", f"rattle/{program}/BUILD.bazel", "rattle/weakened/rule.patch")
-        }
+        played = {name: None for program in PROGRAMS for name in (*a_program(program), "rattle/weakened/rule.patch")}
         with tempfile.TemporaryDirectory() as folder:
             place = Place(folder, files={**played, **real})
             result, _ = place.run(*RECORD, "export", f"{folder}/exported")

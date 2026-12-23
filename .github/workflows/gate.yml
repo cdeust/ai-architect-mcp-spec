@@ -248,7 +248,7 @@ jobs:
     timeout-minutes: 60
     outputs:
       # The commit whose decisions are proved: gate-linux refuses another one.
-      commit: ${{ steps.proofs.outputs.commit }}
+      commit: ${{ steps.name.outputs.commit }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -257,14 +257,20 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
-      # Nothing of the pull request runs before this but the script itself: the resolver holds a change to it, to what
-      # it runs, to the versions it pins or to what Bazel reads for itself for the owner's hand (CONTRIBUTING.md,
-      # "Continuous integration").
-      - name: Prove the decisions
-        id: proofs
+      # The only step with the token of the job. It runs no program of rattle/, and nothing of the pull request but the
+      # script and what that runs: the resolver holds a change to those, to the versions and the claims it pins or to what
+      # Bazel reads for itself for the owner's hand (CONTRIBUTING.md, "Continuous integration").
+      - name: Name what is to be proved, and the run of main that proved it
+        id: name
         env:
           GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci-rattle.sh
+        run: bash scripts/ci-rattle.sh name "$RUNNER_TEMP/rattle"
+
+      # It builds and runs the programs: the job takes nothing that this step writes, only that it succeeded.
+      - name: Prove the decisions
+        id: proof
+        if: steps.name.outputs.run == ''
+        run: bash scripts/ci-rattle.sh prove "$RUNNER_TEMP/rattle"
 
   gate-linux:
     name: gate-linux

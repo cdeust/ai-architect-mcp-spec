@@ -8,5 +8,9 @@
     "commit": "3237c1496bb7566637d2bacf51c67d8c984d4e56",
     "url": "https://github.com/cdeust/ai-architect-mcp-codebase/releases/download/rattle-toolchain-3237c149/rattle-x86_64-linux.zst",
     "sha256": "06f61d58f406da134f0331a2fb943449ceb1175abb30b3ff5e1871f53c768c6d"
+  },
+  "claim": {
+    "program": "a8bf99b8690647952c3cdd1ad63d55aba532eef83fc7d1fbb294d75f2be0bd6c",
+    "printing": "2caaf4e65612b9a64a852f5d078e05462320321f5b941081841d1136f1ae776c"
   }
 }

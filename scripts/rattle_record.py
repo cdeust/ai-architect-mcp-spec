@@ -1,18 +1,19 @@
 """What scripts/ci-rattle.sh proves, the name of its record, and whether main has proved it already.
 
   rattle_record.py export <folder>   refuses inputs that git holds as anything but files, that differ
-                                     from the commit, or that could leave a proof out; writes those
-                                     of the commit there
+                                     from the commit, or that could leave a proof out, let a program do
+                                     more than print, or make a weakened set change more than sources;
+                                     writes those of the commit there
   rattle_record.py name              prints the name of the record of the commit
   rattle_record.py ask <name>        prints the number of the run of main that proved what has that
                                      name, or nothing
 
 Each is about the repository of the working directory, at HEAD. The inputs are all that can change
 the answer of ci-rattle.sh: rattle/, the tables that rattle/tables.tsv lists, the script, what it
-fetches with, the versions it pins, this program, its table and the reader of that table. The name is a
-digest of what git says of each at the commit: its mode, its path and the digest of its bytes. What is
-proved is written from those same bytes, so that no attribute, filter or file beside the commit comes
-between the name and the proof.
+fetches with, the versions and the claims it pins, this program, its table and the reader of that
+table. The name is a digest of what git says of each at the commit: its mode, its path and the digest of
+its bytes. What is proved is written from those same bytes, so that no attribute, filter or file beside
+the commit comes between the name and the proof.
 
 A commit does not say of itself that it was proved. ci-rattle.sh runs `name` and `ask` with this program,
 its table and their reader as the first parent of the commit has them: for a pull request, the commit of
@@ -61,8 +62,9 @@ PROVED = runpy.run_path(str(OWN / READER))["ProvedTable"](OWN / TABLE)
 
 PROGRAMS = "rattle/"
 TABLES = "rattle/tables.tsv"
+TOOLS = "scripts/rattle-tools.json"
 # Beside the programs and their tables.
-OTHERS = JUDGES | {"scripts/ci-rattle.sh", "scripts/lib/pinned-fetch.sh", "scripts/rattle-tools.json"}
+OTHERS = JUDGES | {"scripts/ci-rattle.sh", "scripts/lib/pinned-fetch.sh", TOOLS}
 
 # All that rattle/ may hold. Bazel reads a file of another name for itself, `.bazelrc` or a rule in a `.bzl`.
 KNOWN = re.compile(
@@ -78,14 +80,27 @@ local_path_override(
 )
 """
 
+# A program is proved to keep the claim of its own proofs, so that text is held: it writes its table on the
+# standard output, and makes no other call to the system. scripts/rattle-tools.json has the SHA-256 of the
+# claim, with `<program>` for the name, which no source can hold, and of the text that defines printing.
+# The proofs of a program begin with these lines, without which nothing would check its claim.
+CLAIM = "{}/proofs/Guarantee.antt"
+PRINTING = "decision_table/specs/Lib.antt"
+PROOFS = """\
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+mod Guarantee
+"""
+
 # The step of that job which leaves the record. A run that takes an earlier proof skips it.
-KEEPS = "Keep the record of a long check"
+KEEPS = "Keep the record of what main proved"
 # The runs of main that prove: for each event, the workflow that it starts and what the name of its job
 # of the proof begins with. A merge by hand is a push. One by the resolver starts no push, and the proof
 # is in the run that made it, which GitHub names after the job that calls pipeline-post-merge.yml.
 JOBS = {
-    "push": (".github/workflows/pipeline.yml", "regression of "),
-    "workflow_run": (".github/workflows/pipeline-after-merge.yml", "pipeline / regression of "),
+    "push": (".github/workflows/pipeline.yml", "proofs of "),
+    "workflow_run": (".github/workflows/pipeline-after-merge.yml", "pipeline / proofs of "),
 }
 
 
@@ -150,12 +165,16 @@ def build_file(name: str, is_program: bool, crates: Iterable[str]) -> str:
     return "\n".join([*head, *visibility, *listed, ")", ""])
 
 
+def programs_of(files: Iterable[str]) -> set[str]:
+    return {path.partition("/")[0] for path in files if path.endswith("/src/main.rt")}
+
+
 def refuse_what_proves_less(files: dict[str, bytes]) -> None:
     """Of rattle/, what could leave a proof out: a file that nobody expects, or that asks Bazel for less."""
     if others := sorted(path for path in files if not KNOWN.fullmatch(path)):
         sys.exit(f"rattle: {PROGRAMS} is for programs, proofs and weakened sets, not {', '.join(others)}")
     crates = {path.partition("/")[0] for path in files if path.endswith((".rt", ".antt", "/BUILD.bazel"))}
-    programs = {it for it in crates if f"{it}/src/main.rt" in files}
+    programs = programs_of(files)
     expected = {"MODULE.bazel": MODULE}
     for name in crates:
         path = f"{name}/BUILD.bazel"
@@ -164,6 +183,33 @@ def refuse_what_proves_less(files: dict[str, bytes]) -> None:
     for path, text in sorted(expected.items()):
         if files.get(path) != text.encode():
             sys.exit(f"rattle: {PROGRAMS}{path} is not what proves the programs. This is:\n{text}")
+
+
+def refuse_other_claims(files: dict[str, bytes], claim: dict[str, str]) -> None:
+    """A program runs once it is proved. Proved to keep a weaker claim, it could do anything here."""
+    texts = {PRINTING: (files.get(PRINTING, b"").decode(), claim["printing"])}
+    for name in programs_of(files):
+        path, proofs = CLAIM.format(name), f"{name}/proofs/Lib.antt"
+        text = files.get(path, b"").decode().replace(f" Rattle.{name}.", " Rattle.<program>.")
+        texts[path] = (text, claim["program"])
+        if not files.get(proofs, b"").decode().startswith(PROOFS):
+            sys.exit(f"rattle: {PROGRAMS}{proofs} doesn't check the claim of its program. It begins with:\n{PROOFS}")
+    for path, (text, expected) in sorted(texts.items()):
+        if hashlib.sha256(text.encode()).hexdigest() != expected:
+            sys.exit(f"rattle: {PROGRAMS}{path} is not the claim of {TOOLS}: a program prints its table, and no more")
+
+
+def refuse_other_changes(folder: Path, sources: set[str]) -> None:
+    """A weakened set changes sources that the commit has, and nothing that decides how they are built. `git apply` says
+    here what it would do, and does nothing."""
+    for patch in sorted((folder / PROGRAMS / "weakened").iterdir()):
+        apply = ("-C", str(folder / PROGRAMS), "apply")
+        rows = git(*apply, "--numstat", "-z", str(patch)).decode().split("\0")
+        changed = {row.rpartition("\t")[2] for row in rows if row}
+        # A file that is made, removed or renamed, or that gets another mode.
+        made = git(*apply, "--summary", str(patch)).decode()
+        if made or not changed <= sources:
+            sys.exit(f"rattle: {patch.name} changes more than sources: {', '.join(sorted(changed))}\n{made}")
 
 
 def export(folder: Path) -> None:
@@ -176,13 +222,14 @@ def export(folder: Path) -> None:
     if changed := git(*status).decode():
         sys.exit(f"rattle: the proof is that of a commit, and these are not in it:\n{changed}")
     files = {it.path: git("cat-file", "blob", it.blob) for it in inputs}
-    refuse_what_proves_less(
-        {path.removeprefix(PROGRAMS): body for path, body in files.items() if path.startswith(PROGRAMS)}
-    )
+    programs = {path.removeprefix(PROGRAMS): body for path, body in files.items() if path.startswith(PROGRAMS)}
+    refuse_what_proves_less(programs)
+    refuse_other_claims(programs, json.loads(files[TOOLS])["claim"])
     for path, body in files.items():
         file = folder / path
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_bytes(body)
+    refuse_other_changes(folder.resolve(), {path for path in programs if path.endswith((".rt", ".antt"))})
 
 
 class Actions:

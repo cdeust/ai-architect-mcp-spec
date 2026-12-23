@@ -13,6 +13,7 @@ import sys
 import tempfile
 
 SCRIPTS = Path(__file__).resolve().parents[1]
+RATTLE = SCRIPTS.parent / "rattle"
 RATTLE_COMMIT = "a" * 40
 # The programs of the repository that the script plays in, and their tables. The first is the script's own.
 RECORD_TABLE = "scripts/rattle-record.table.tsv"
@@ -22,6 +23,8 @@ PROGRAMS = {
     "beta_rule": "scripts/beta-rule.table.tsv",
 }
 TABLES = "rattle/tables.tsv"
+# The library that says what printing is.
+LIBRARY, PRINTING = "decision_table/BUILD.bazel", "decision_table/specs/Lib.antt"
 # A program that depends on the library of Rattle alone.
 BUILD = """load("@rattle//bazel:rules.bzl", "rattle_binary")
 
@@ -30,6 +33,19 @@ rattle_binary(
     deps = ["@rattle//library/std"],
 )
 """
+
+
+def a_program(name):
+    """The files of a program, but for its sources, whose text is `right`. What it is proved to claim is what each of
+    this repository claims."""
+    claim = (RATTLE / "proof_record/proofs/Guarantee.antt").read_text()
+    proofs = (RATTLE / "proof_record/proofs/Lib.antt").read_text()
+    return {
+        f"rattle/{name}/src/main.rt": "right\n",
+        f"rattle/{name}/BUILD.bazel": BUILD.format(name),
+        f"rattle/{name}/proofs/Guarantee.antt": claim.replace(" Rattle.proof_record.", f" Rattle.{name}."),
+        f"rattle/{name}/proofs/Lib.antt": f"{proofs.partition('mod Guarantee')[0]}mod Guarantee\n",
+    }
 
 
 def listed(programs):
@@ -60,7 +76,7 @@ fi
 if [ "${PROOF:-holds}" = fails ]; then refuse alpha; fi
 for name in alpha beta_rule; do
   mkdir -p "bazel-bin/$name"
-  printf '#!/bin/sh\\nprintf "%s"\\n' "${PRINTS:-the table}" > "bazel-bin/$name/$name"
+  printf '#!/bin/sh\\nenv >> "%s"\\nprintf "%s"\\n' "$BODIES/environment" "${PRINTS:-the table}" > "bazel-bin/$name/$name"
   chmod +x "bazel-bin/$name/$name"
 done
 mkdir -p bazel-bin/proof_record
@@ -147,6 +163,7 @@ def the_files():
             "url": "https://example.test/rattle.zst",
             "sha256": sha("packed"),
         },
+        "claim": json.loads((SCRIPTS / "rattle-tools.json").read_text())["claim"],
     }
     own = ("ci-rattle.sh", "lib/pinned-fetch.sh", "rattle_record.py", "rattle-record.table.tsv", "lib/proved_table.py")
     return {
@@ -155,9 +172,8 @@ def the_files():
         "scripts/rattle-tools.json": json.dumps(pins),
         "rattle/weakened/rule.patch": WEAKENING,
         TABLES: listed(PROGRAMS),
-        "rattle/MODULE.bazel": (SCRIPTS.parent / "rattle/MODULE.bazel").read_text(),
-        **{f"rattle/{name}/src/main.rt": "right\n" for name in PROGRAMS},
-        **{f"rattle/{name}/BUILD.bazel": BUILD.format(name) for name in PROGRAMS},
+        **{f"rattle/{name}": (RATTLE / name).read_text() for name in ("MODULE.bazel", LIBRARY, PRINTING)},
+        **{path: body for name in PROGRAMS for path, body in a_program(name).items()},
     }
 
 
@@ -231,6 +247,8 @@ class Place:
         (self.folder / "bodies/github.json").write_text(json.dumps(held(*trees) if held else {}))
         log = self.folder / "tools.log"
         log.write_text("")
+        # GitHub gives each step a file of its own.
+        (self.folder / "output").write_text("")
         result = subprocess.run(
             command,
             capture_output=True,
@@ -249,19 +267,43 @@ class Place:
         )
         return result, log.read_text().splitlines()
 
+    def outputs(self):
+        """What the last command gave to the steps after it."""
+        return dict(line.split("=", 1) for line in (self.folder / "output").read_text().splitlines())
+
 
 class Played:
-    """What one run of the script did, in a place of its own."""
+    """What the two steps of a job did, in a place of its own: `name`, then `prove` if no run of main has proved the
+    same. `alone` is the script with no argument, which does both."""
 
-    def __init__(self, files=None, beside=None, modules=None, parent=None, held=None, **environment):
+    def __init__(self, files=None, beside=None, modules=None, parent=None, held=None, alone=False, **environment):
         with tempfile.TemporaryDirectory() as folder:
             place = Place(folder, files, beside, modules, parent)
-            before = place.working_tree()
-            self.result, self.calls = place.run("bash", "scripts/ci-rattle.sh", held=held, **environment)
-            self.commit = place.commit
-            output = place.folder / "output"
-            lines = output.read_text().splitlines() if output.exists() else []
-            self.outputs = dict(line.split("=", 1) for line in lines)
-            self.kept = {path.name: path.read_text() for path in (place.folder / "runner").iterdir()}
+            before, rattle = place.working_tree(), place.folder / "runner/rattle"
+
+            def script(*arguments, held=None):
+                return place.run("bash", "scripts/ci-rattle.sh", *arguments, held=held, **environment)
+
+            self.result, self.calls = script(*([] if alone else ["name", str(rattle)]), held=held)
+            self.commit, self.outputs = place.commit, place.outputs()
+            # What the step that runs the programs gave.
+            self.given = {}
+            if not alone and self.result.returncode == 0 and not self.outputs["run"]:
+                self.result, calls = script("prove", str(rattle))
+                self.calls += calls
+                self.given = place.outputs()
+                # It removes what `name` wrote, whatever it says.
+                assert not rattle.exists()
+            seen = place.folder / "bodies/environment"
+            # What the programs found around them.
+            self.seen = seen.read_text().splitlines() if seen.exists() else []
             self.left = list((place.folder / "scratch").iterdir())
             self.is_unchanged = before == place.working_tree()
+
+
+def refusal(**arguments):
+    """What the script says when it stops before it fetches, asks, proves or leaves anything."""
+    played = Played(**arguments, GITHUB_REPOSITORY="owner/server")
+    did = (played.result.returncode, played.calls, played.outputs, played.left)
+    assert did == (1, [], {}, []), (did, played.result.stderr)
+    return played.result.stderr
