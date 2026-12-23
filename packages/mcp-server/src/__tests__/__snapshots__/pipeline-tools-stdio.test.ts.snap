@@ -193,7 +193,7 @@ exports[`lists the complete MCP tool descriptors 1`] = `
             "type": "array",
           },
           "prd_context": {
-            "description": "The kind of the PRD. A cross-section check that only a section this kind does not have can satisfy is left out: a proposal or a poc has no testing section, so its criteria name no test. Without it, every check applies.",
+            "description": "The kind of the PRD. A cross-section check that only a section this kind does not have can satisfy is left out, unless the document holds that section: a proposal or a poc has no testing section, so its criteria name no test. Without it, every check applies.",
             "enum": [
               "proposal",
               "feature",

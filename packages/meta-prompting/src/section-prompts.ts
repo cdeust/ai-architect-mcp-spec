@@ -160,7 +160,7 @@ const PER_SECTION_GUIDANCE: Partial<Record<SectionType, string>> = {
   goals:
     "Bulleted list of measurable goals. Each goal: outcome verb + target + measurement.",
   requirements:
-    "Markdown table: | ID | Requirement | Priority | Depends On | Source |. SP column FORBIDDEN here. No acceptance criteria here: they are drafted in their own section.",
+    "Markdown table: | ID | Requirement | Priority | Depends On | Source |. SP column FORBIDDEN here. Depends On names IDs this table defines, or —: no later section is written yet. No acceptance criteria here: they are drafted in their own section.",
   user_stories:
     "Each story: As a <role>, I want <action>, so that <outcome>. Name the FR-XXX and NFR-XXX IDs the story serves. No acceptance criteria here: they are drafted in their own section.",
   technical_specification:

@@ -5,7 +5,7 @@
  */
 import { describe, expect, it } from "vitest";
 import { isBlockingViolation, SectionTypeSchema } from "@prd-gen/core";
-import { applicableDocumentRules, checkDocumentRule, validateDocument } from "../index.js";
+import { applicableDocumentRules, checkDocumentRule, validateDocument, validateSection } from "../index.js";
 import { DOCUMENT_LEVEL_RULES } from "../hard-output-rules/rule-mapping.js";
 
 const REQUIREMENTS = { type: "requirements" as const, content: "| ID | Requirement | Source |\n|---|---|---|\n| FR-001 | The button copies the text. | user-request |" };
@@ -33,12 +33,21 @@ describe("the document-level rules, on what one section writes and another does 
     expect(spTotals([PRIORITISED, ROLLOUT, timeline(14)])).toEqual(["timeline: SP total row shows 14 but individual rows sum to 13"]);
   });
 
+  it("the total of a deployment is still read, in its own section", () => {
+    const steps = (total: number) => ({ type: "deployment" as const, content: `| Story | SP |\n|---|---|\n| Canary | 3 |\n| Rollback | 2 |\n| Total | ${total} |` });
+    expect(spTotals([PRIORITISED, steps(5), timeline(13)])).toEqual([]);
+    expect(spTotals([PRIORITISED, steps(6), timeline(13)])).toEqual(["deployment: SP total row shows 6 but individual rows sum to 5"]);
+  });
+
   it("an `AC-17` cited outside the criteria and their tests numbers no criterion", () => {
     const criteria = { ...CRITERIA, content: `${CRITERIA.content}\n- AC-002: Given a page, when it opens, then it shows the count (FR-001).` };
     const control = { type: "security_considerations" as const, content: "Remote access follows NIST AC-17." };
     expect(checkDocumentRule("ac_numbering", [control, criteria])).toEqual([]);
     expect(checkDocumentRule("ac_numbering", [criteria, { ...TESTING, content: "Replay AC-001, AC-002 and AC-004." }]).map(({ message }) => message))
       .toEqual(["Document-level AC numbering has gaps: missing AC-3"]);
+    // A deployment cites the criteria its rollout watches: it numbers none.
+    const cited = validateSection("Canary: watch AC-001 and AC-004, then roll back on a failure.", "deployment");
+    expect(cited.violations.filter(({ rule }) => rule === "ac_numbering")).toEqual([]);
   });
 });
 

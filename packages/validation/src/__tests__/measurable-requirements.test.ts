@@ -971,7 +971,7 @@ describe("measurable_requirements (#118)", () => {
     // The first text is NFR-002 of a Define refused for it: docs/design/document-rules-at-the-draft.md.
     for (const bounded of [
       "Minimal edit: in `step-admission.ts`, only the `LAUNCHER_CHECKOUT` calculation and the imports it needs change.",
-      "The diff stays minimal: nothing else than the import changes.", "Modification minimal, l'import uniquement.",
+      "The diff stays minimal: nothing else than the import changes.", "Modification minimal, l'import uniquement.", "Minimal edit. Nothing else changes.",
       "Le changement est minimal : aucune autre ligne ne change.", "A minimal, truly minimal edit of the import alone, and no other file.",
     ]) expect(unboundedTermIn(bounded), bounded).toBeNull();
     for (const [unbounded, term] of [

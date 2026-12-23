@@ -72,6 +72,27 @@ the hosted judges. The rules are deterministic: what they refuse does not depend
    - `ac_numbering` read `AC-17` of "NIST AC-17", in any section, as the seventeenth
      criterion. It now reads the sections that define the criteria and test them.
 
+8. **The three notes of the same review** are decided here.
+   - `validate_prd_document` counts the sections it is given beside those of the kind. A
+     `tiny` run plans a testing section for a `proposal`, whose own plan has none: the check
+     by hand left `ac_to_test_coverage` out where the run applied it.
+   - `dependency_targets_defined` refuses a requirement that depends on an item a later
+     section would define. The rule is kept: when the requirements are drafted no later
+     section exists, so its identifier is a guess, right by chance. The guidance of the
+     requirements now says it: *Depends On* names the identifiers of its own table.
+   - "The interface is minimal; only admins can open it" still passes. A pattern cannot tell
+     whose set "only" names, and cutting at the sentence would refuse again "Minimal edit.
+     Nothing else changes.", which is measurable. A false pass is still read by the judges of
+     the claim; a false refusal costs the section an attempt and has no reader.
+
+9. **The notes of the second review** close what point 7 left open.
+   - The pass of the deployment section read `ac_numbering` too: a rollout that watches
+     `AC-001` and `AC-004` was refused for the two between. A deployment cites criteria and
+     numbers none, so the rule leaves its list.
+   - `sp_not_in_fr_table` knew the column as "Story Points" only, so a wrong total under a
+     header `SP` was read by no pass once the tables were no longer joined. `SP` beside an
+     `ID` header is now that column. Elsewhere it is not: SAML calls a service provider `SP`.
+
 An interactive run is not changed at the draft: its operator reads the report and decides.
 
 ### What was rejected
@@ -101,11 +122,11 @@ Measured on the example of review 1 (two requirements, one of them `P1`; phases 
 |---|---|---|
 | A timeline whose total says 13, the right one | refused ("sum to 14") | no violation |
 | The same after a deployment step of "10 minutes" | refused | no violation |
-| A timeline whose total says 14 | refused, twice | refused, once, by the timeline |
+| A timeline whose total says 14 | refused, by the timeline alone: the joined rows sum to 14 | refused, by the timeline |
 | Criteria `AC-001` and `AC-002` after "NIST AC-17" in another section | refused (14 criteria missing) | no violation |
 
 What is no longer read: a story-point total in a requirements table, where `sp_not_in_fr_table`
-forbids a story-point column, and the numbering of criteria written outside their section.
+forbids the column, and the numbering of criteria written outside their section.
 
 What this does not show: how often a hosted drafter breaks one of these rules, and how many
 attempts it needs to repair it. The attempt log of each section records it.

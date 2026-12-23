@@ -117,7 +117,6 @@ const SECTION_RULES: Record<SectionType, readonly HardOutputRule[]> = {
   ],
   deployment: [
     "sp_arithmetic",
-    "ac_numbering",
     "deployment_rollback_plan",
     "structured_logging",
     "distributed_tracing",

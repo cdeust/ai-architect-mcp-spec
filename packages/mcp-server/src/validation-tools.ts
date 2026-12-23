@@ -8,7 +8,7 @@
  * MAX_RESPONSE_CHARS (#125, page-validation-report.ts).
  */
 import type { McpServer, RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { PRDContextSchema, SectionTypeSchema, type PRDContext } from "@prd-gen/core";
+import { PRDContextSchema, SectionTypeSchema, type PRDContext, type SectionType } from "@prd-gen/core";
 import { SECTIONS_BY_CONTEXT } from "@prd-gen/orchestration";
 import { applicableDocumentRules, validateDocument, validateSection } from "@prd-gen/validation";
 import { z } from "zod";
@@ -25,11 +25,17 @@ const ItemOffsetSchema = z
   .describe("Index of the first report item (violations, then unresolved symbols) of the page to return");
 
 const PRDKindSchema = PRDContextSchema.optional().describe(
-  "The kind of the PRD. A cross-section check that only a section this kind does not have can satisfy is left out: a proposal or a poc has no testing section, so its criteria name no test. Without it, every check applies.",
+  "The kind of the PRD. A cross-section check that only a section this kind does not have can satisfy is left out, unless the document holds that section: a proposal or a poc has no testing section, so its criteria name no test. Without it, every check applies.",
 );
 
-/** The document-level rules a PRD of kind `context` is held to: every rule when its kind is not told. */
-const rulesOf = (context: PRDContext | undefined) => applicableDocumentRules(context ? SECTIONS_BY_CONTEXT[context] : SectionTypeSchema.options);
+/**
+ * The document-level rules a PRD of kind `context` that holds sections of
+ * `types` is held to: every rule when its kind is not told. A section it
+ * holds counts beside those of its kind: a `tiny` run plans a testing
+ * section for a proposal, whose plan has none.
+ */
+const rulesOf = (context: PRDContext | undefined, types: readonly SectionType[]) =>
+  applicableDocumentRules(context ? [...SECTIONS_BY_CONTEXT[context], ...types] : SectionTypeSchema.options);
 
 const declared = { annotations: { readOnlyHint: true }, _meta: BOUNDED_RESULT };
 
@@ -72,7 +78,7 @@ export function registerValidationTools(server: McpServer): Record<"validate_prd
       },
     },
     async ({ sections, prd_context, known_symbols, item_offset }) =>
-      reportPageResult(withSymbolCheck(validateDocument(sections, rulesOf(prd_context)), sections.map(({ content }) => content), known_symbols), item_offset),
+      reportPageResult(withSymbolCheck(validateDocument(sections, rulesOf(prd_context, sections.map(({ type }) => type))), sections.map(({ content }) => content), known_symbols), item_offset),
   );
   return { validate_prd_section: section, validate_prd_document: document };
 }
