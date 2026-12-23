@@ -45,7 +45,7 @@ Refused: verification_policy/src/main.rt
      if it.misplaced {
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -61,5 +61,5 @@
+@@ -64,5 +64,5 @@
      ensures { result ≡ specs.thread it }
  {
 -    if !it.resolved && (it.by_owner || it.by_member || it.by_collaborator) { Answer::Yes } else { Answer::No }

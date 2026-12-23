@@ -3,6 +3,10 @@
 # request, and gate-linux and the resolver require its success. pipeline.yml and pipeline-post-merge.yml call it for each
 # commit of main.
 #
+# The commit is that of the run, so no caller chooses it: the merge that GitHub made of a pull request, or what a push
+# gave main. The run that follows a merge is the one exception. GitHub gives it the commit that main had before, so its
+# caller names the merge, and the job looks for it in the history of main and nowhere else.
+#
 # It signs nothing: a job that runs programs of the commit gets no right to. What it gives was named before it ran any of
 # them, and proof-record.yml signs that in a job apart, on main alone.
 name: gate proof
@@ -10,10 +14,9 @@ name: gate proof
 on:
   workflow_call:
     inputs:
-      commit:
-        description: The commit to prove, the one of the event when none is given
+      merge:
+        description: The merge commit of main to prove, for a run whose own commit is the one before it
         type: string
-        default: ""
     outputs:
       commit:
         description: The commit whose decisions are proved
@@ -58,13 +61,25 @@ jobs:
       attempt: ${{ github.run_attempt }}
       job: ${{ job.check_run_id }}
     steps:
-      - name: Checkout the commit that is proved
+      - name: Checkout the commit of the run
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ inputs.commit }}
           # With its parents: the first of them says whether main has proved the same.
           fetch-depth: 2
           persist-credentials: false
+
+      # A run in the context of main runs the programs of commits of main alone. The checkout above has one of them, and
+      # this adds the history of main to it and no other: a commit that main does not have is unknown to git, whoever
+      # names it.
+      # source: https://github.com/github/codeql, the queries `actions/cache-poisoning/poisonable-step` (CWE-349) and
+      # `actions/untrusted-checkout/medium` (CWE-829).
+      - name: Take the merge to prove from the history of main
+        if: inputs.merge != ''
+        env:
+          MERGE: ${{ inputs.merge }}
+        run: |
+          git fetch --quiet --no-tags --unshallow origin refs/heads/main
+          git checkout --quiet --detach "$MERGE"
 
       # How the proof is started is part of what is proved. After a merge that is not the file of the commit above, but
       # that of the main that the run began on.

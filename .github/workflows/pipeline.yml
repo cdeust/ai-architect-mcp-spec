@@ -613,8 +613,6 @@ jobs:
       contents: read
       attestations: read
     uses: ./.github/workflows/gate-proof.yml
-    with:
-      commit: ${{ needs.contract.outputs.tested_sha }}
 
   # So that a later run need not prove the same files again. Only a run on main leaves a record that counts: a pull
   # request must not vouch for itself. Without it nothing is lost but the time of the next proof, and no job needs it.

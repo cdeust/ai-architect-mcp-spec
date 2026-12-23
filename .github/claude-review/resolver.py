@@ -1,0 +1,255 @@
+"""Merges a pull request that its gate and its review let in, and names the commit that the same run then tests.
+
+pipeline-post-merge.yml starts this file and decides nothing of the merge. Its job waits for its turn, one merge at a
+time, and only then takes the commit that main has: what decides, this file included, is what main has when the merge
+is asked, not what it had when the run began (docs/design/proved-ci-decisions.md, "One merge at a time"). The merge is
+asked once, right after the last answer that it rests on, with no polling and no bypass of a rule.
+
+Sources:
+https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run
+https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request
+"""
+
+from functools import cached_property
+import json
+import os
+from pathlib import Path
+import sys
+
+# Python leaves out the folder of the script that it runs with -I.
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from claude_verdict import reviews_of, verdict_of
+from gate_run import source_run
+from github_rest import GitHub, PostMergeError, full_sha, require
+from low_risk import is_low_risk
+from merge_hold import Asked, Wake, judges_the_pull_request, merge_outcome, review_counts, tester_of, thread_holds
+from merge_result import GitError, Merge, given
+from pull_request import pr_files, pr_identity, pull_request_of, review_threads
+from tested_receipt import observe_after_decision
+
+# All that a merge is judged by: this folder, the list of what decides and what reads the two.
+RULE_FILES = (".github/claude-review", "rattle/surface.json", "scripts/lib")
+# Where git reads main and the head: the server, before the name of the repository.
+SERVER = "https://github.com/"
+# What a push to the branch asks for, said wherever the remedy is one.
+NEW_HEAD = (
+    "The new head then needs a gate and a Claude review of its own, with its approval: the push starts both, and a "
+    'branch that has had its three reviews goes on as a new one (docs/agent-guidance.md, "CI contract for agents and '
+    'routines", rule 3)'
+)
+# What the run does next for each answer of the table: whether it tests the commit of the merge, and why.
+TESTED_BY = {
+    "this_run": ("true", "Test the confirmed protected merge commit"),
+    "the_push": ("false", "An exact-SHA main push Pipeline already exists"),
+    "the_merge": ("false", "Already merged when the review completed"),
+}
+
+
+def merge_given(repository, head, judged):
+    """What git says of the merge of `head` into main as it is now."""
+    merge = Merge(head, judged, full_sha(os.environ.get("RULES_COMMIT")), RULE_FILES)
+    return given(f"{SERVER}{repository}.git", merge)
+
+
+class Judged:
+    """What GitHub and git say of one pull request, each thing asked once, when the table needs it."""
+
+    def __init__(self, pr, run, api, repository):
+        self.pr, self.run, self.api, self.repository = pr, run, api, repository
+
+    @cached_property
+    def files(self):
+        return pr_files(self.pr, self.repository, self.api)
+
+    @cached_property
+    def is_low_risk(self):
+        low = is_low_risk(self.pr, self.repository, self.api)
+        if low:
+            print("post-merge: low-risk dependency update, no review required")
+        return low
+
+    @cached_property
+    def reviews(self):
+        return reviews_of(self.pr["number"], self.run["head_sha"], self.repository, self.api)
+
+    @cached_property
+    def verdict(self):
+        return verdict_of(self.reviews, self.pr["number"], self.repository, self.api)
+
+    @cached_property
+    def threads(self):
+        return list(review_threads(self.pr["number"], self.repository, self.api))
+
+    @cached_property
+    def given(self):
+        return merge_given(self.repository, self.run["head_sha"], self.run["proved_commit"])
+
+    def asked(self):
+        return Asked(
+            files=lambda: self.files,
+            is_low_risk=lambda: self.is_low_risk,
+            reviews=lambda: self.reviews,
+            is_approved=lambda: self.verdict == "approve",
+            threads=lambda: self.threads,
+            has_old_rules=lambda: bool(self.given.old_rules),
+            has_other_base=lambda: bool(self.given.other_base),
+            result=lambda: (self.given.is_judged, self.given.is_mains),
+        )
+
+    def judging(self):
+        return ", ".join(sorted(filter(judges_the_pull_request, self.files)))
+
+    def settling(self):
+        places = [f"{one['path']}:{one['line'] or 'outdated'}" for one in self.threads if thread_holds(one)]
+        return f"{len(places)} open review thread(s): {', '.join(places)}"
+
+    def refusal(self):
+        """Why the Claude review of this head does not approve it."""
+        if any(map(review_counts, self.reviews)):
+            says = self.verdict
+            return f"Claude review verdict is {says}" if says else "Claude has not posted a verdict on this head"
+        if any(review_counts(review._replace(same_base=True)) for review in self.reviews):
+            return (
+                "the base of the pull request changed after the Claude review of this head began, so it read another "
+                f"change. Push to the branch. {NEW_HEAD}"
+            )
+        return "no Claude review ran on this head"
+
+
+# What is said of each answer of the table but "merged". A merge that waits starts with "merge held:" (WAITING).
+HOLDS = {
+    "closed": lambda it: "PR is closed or draft",
+    "draft": lambda it: "PR is closed or draft",
+    "title": lambda it: "PR title holds merge",
+    "label": lambda it: "PR label holds merge",
+    "by_hand": lambda it: f"merge held: the PR changes what judges it, and the owner merges it by hand: {it.judging()}",
+    "unapproved": lambda it: f"merge held: {it.refusal()}",
+    "open_thread": lambda it: f"merge held: {it.settling()}",
+    # No other run may come for this head, so this one ends red.
+    "old_rules": lambda it: (
+        "main judges a merge by other rules since this job took those that it had: "
+        f"{', '.join(it.given.old_rules)}. Run this job again: it takes those that main has then"
+    ),
+    "other_base": lambda it: (
+        f"merge held: {it.given.other_base}. Only a gate of main judges what main gets: merge main into the branch, or "
+        f"push to it, and the gate runs again on main. {NEW_HEAD}"
+    ),
+    "stale": lambda it: (
+        f"merge held: {it.given.why}. Merge main into the branch: the gate then judges the two together. {NEW_HEAD}"
+    ),
+}
+
+
+def merge_open_pr(judged: Judged):
+    """Asks GitHub for the merge, unless something holds it, and gives its commit.
+
+    The table of merge_hold.py decides, a proved one: merged exactly when every condition allows it. A finding a person
+    left open is one of them: pull request 513 merged 41 minutes after four of them, which became issues 514 to 517,
+    with a gate and a review that had passed. Whoever settles a finding resolves its thread."""
+    outcome = merge_outcome(judged.pr, judged.asked())
+    if outcome != "merged":
+        raise PostMergeError(HOLDS[outcome](judged))
+    try:
+        result = judged.api.request(
+            "PUT",
+            f"/repos/{judged.repository}/pulls/{judged.pr['number']}/merge",
+            {"sha": judged.run["head_sha"], "merge_method": "squash"},
+        )
+    except PostMergeError as exc:
+        # 405: GitHub refuses the merge while a required status check of main
+        # is pending or missing (the Pipeline's `merge` until the ruleset is
+        # applied). Held: the completion of that check wakes the resolver again.
+        # source: https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request
+        # ("405 Method not allowed if merge cannot be performed")
+        if str(exc).endswith(": HTTP 405"):
+            raise PostMergeError(f"merge held: GitHub refused the merge ({exc})") from exc
+        raise
+    require(result.get("merged") is True, "GitHub did not confirm a completed merge")
+    return full_sha(result.get("sha"))
+
+
+def _confirm_pr_merge(pr_path, original_pr, sha, api):
+    # REST merge constrains only head SHA, not base ref. Re-read after PUT:
+    # the PR must report this exact merge commit and the head that was tested.
+    # https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request
+    repository = original_pr["base"]["repo"]["full_name"]
+    pr = api.request("GET", pr_path)
+    pr_identity(pr, repository, original_pr["head"]["sha"])
+    require(
+        pr.get("merged") is True and pr.get("merge_commit_sha") == sha, "PR does not confirm the returned merge commit"
+    )
+
+
+def pushes_of(repository, sha, api):
+    """The runs of the Pipeline that a push of `sha` started. A merge by hand normally has one already. They are read
+    once: one that is not there yet can cause the same tests twice, and never none."""
+    return api.records(
+        f"/repos/{repository}/actions/workflows/pipeline.yml/runs?event=push&head_sha={sha}", "workflow_runs"
+    )
+
+
+def resolve(event, repository: str, api: GitHub, started_again: bool):
+    """Merges the pull request of the run that woke this one, unless something holds it, and says who tests it."""
+    run = source_run(event, repository, api)
+    number, pr = pull_request_of(run, repository, api)
+    merged_before = pr.get("merged") is True
+    sha = full_sha(pr.get("merge_commit_sha")) if merged_before else merge_open_pr(Judged(pr, run, api, repository))
+    _confirm_pr_merge(f"/repos/{repository}/pulls/{number}", pr, sha, api)
+    wake = Wake(merged_before, lambda: pushes_of(repository, sha, api), run["woken_by_review"], started_again)
+    run_tests, reason = TESTED_BY[tester_of(sha, wake)]
+    return {"tested_sha": sha, "run_tests": run_tests, "pr_number": str(number), "reason": reason}
+
+
+# A merge that waits is not a failure of main: the review or the gate of
+# this head is not there yet, or a newer head has its own run. The run that
+# brings the missing part wakes the resolver again (ADR-1127), so these end
+# green with a notice instead of a red run on the default branch (ADR-1128).
+WAITING = ("merge held:", "PR head advanced after testing")
+
+
+def _one_line(cause):
+    """What is printed of a cause. It can name files of the pull request, and a name can have a line break and, after
+    it, what the runner takes for a command, an output of this step among them.
+    source: https://github.com/actions/toolkit/blob/main/packages/core/src/command.ts, escapeData
+    """
+    return str(cause).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+
+
+def main():
+    status = _decide()
+    observe_after_decision()
+    return status
+
+
+def _decide():
+    try:
+        require(os.environ.get("GITHUB_EVENT_NAME") == "workflow_run", "resolver requires workflow_run")
+        event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
+        result = resolve(
+            event,
+            os.environ["GITHUB_REPOSITORY"],
+            GitHub(os.environ.get("GH_TOKEN", "")),
+            # 1, then one more each time that the run is started again.
+            # source: docs.github.com, "Variables reference", `GITHUB_RUN_ATTEMPT`.
+            os.environ["GITHUB_RUN_ATTEMPT"] != "1",
+        )
+        with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+            for key, value in result.items():
+                output.write(f"{key}={value}\n")
+        print(f"PR #{result['pr_number']}: {result['reason']}; SHA {result['tested_sha']}")
+        return 0
+    except PostMergeError as exc:
+        if str(exc).startswith(WAITING):
+            # No output is written: no downstream job runs, the run is green.
+            print(f"::notice title=Merge not made::{_one_line(exc)}")
+            return 0
+        print(f"post-merge: {_one_line(exc)}", file=sys.stderr)
+        return 1
+    except (GitError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        print(f"post-merge: {_one_line(exc)}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())

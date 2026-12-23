@@ -1,7 +1,7 @@
 """What a merge would give main, and what the resolver knows of it.
 
 git makes the merge, with main as it is just before the request, in a repository of its own. Four facts are read
-from it, for the proved table that merge_hold.py asks: whether main still has the rules by which the run that asks
+from it, for the proved table that merge_hold.py asks: whether main still has the rules by which the job that asks
 judges, whether the gate that judged the head is one that main had, whether what decides in the result
 (rattle/surface.json) is what that gate judged, and whether it is what main has already. Nothing is decided here
 (docs/design/proved-ci-decisions.md).
@@ -29,8 +29,13 @@ CONFLICT = 1
 NO_ANCESTOR = 1
 
 
-class GitError(ValueError):
-    """git did not do what it was asked."""
+class GitError(Exception):
+    """git did not do what it was asked. That is a fault of the run and says nothing of the pull request: no new head
+    changes it, so a merge must not wait for one."""
+
+
+class Conflict(ValueError):
+    """main and the head can't be merged as they are."""
 
 
 class Merge(NamedTuple):
@@ -39,7 +44,7 @@ class Merge(NamedTuple):
     head: str
     # The commit that the gate of the head judged: GitHub made it of the head and the main of that moment.
     judged: str
-    # The commit of main that the run that asks took its rules from, and the files that they are.
+    # The commit of main that the job that asks took its rules from, and the files that they are.
     rules: str
     rule_files: tuple[str, ...]
 
@@ -47,7 +52,7 @@ class Merge(NamedTuple):
 class Given(NamedTuple):
     is_judged: bool
     is_mains: bool
-    # The files by which the run judges, where main has others now.
+    # The files by which the job judges, where main has others now.
     old_rules: list[str]
     # Why the gate that judged the head is not known to be one that main had, and nothing when it is.
     other_base: str
@@ -58,7 +63,7 @@ class Given(NamedTuple):
 def succeeded(done: "subprocess.CompletedProcess[bytes]", command: str) -> "subprocess.CompletedProcess[bytes]":
     if done.returncode:
         said = done.stderr.decode(errors="replace").strip().splitlines() or [f"exit {done.returncode}"]
-        raise GitError(f"git {command}: {said[-1]}")
+        raise GitError(f"git {command}: {said[-1]}. Run this job again")
     return done
 
 
@@ -90,7 +95,7 @@ class Repository:
         done = self.run("merge-tree", "--write-tree", "-z", "--name-only", "--no-messages", MAIN, head)
         tree, *files = done.stdout.decode().rstrip("\0").split("\0")
         if done.returncode == CONFLICT:
-            raise GitError(f"main and this head conflict in {', '.join(files)}")
+            raise Conflict(f"main and this head conflict in {', '.join(files)}")
         succeeded(done, "merge-tree")
         return tree
 
@@ -123,9 +128,12 @@ def other_base(repository: Repository, merge: Merge) -> str:
     turned to main keeps the gate of that branch. One of an older main is one of main."""
     try:
         repository.fetch(merge.judged)
-        parents = repository.parents(merge.judged)
     except GitError as cause:
-        return f"nothing says which gate judged this head: {cause}"
+        # No branch has that commit, so the server can have dropped it.
+        raise GitError(
+            f"{cause}, and if it ends the same way push to the branch: a new gate judges a new one"
+        ) from cause
+    parents = repository.parents(merge.judged)
     if parents[1:] != [merge.head]:
         return f"the gate of this head judged {merge.judged}, which is no merge of it into a base"
     if not repository.main_had(parents[0]):
@@ -134,12 +142,15 @@ def other_base(repository: Repository, merge: Merge) -> str:
 
 
 def result_of(repository: Repository, merge: Merge) -> tuple[bool, bool, str]:
-    """Whether what decides in the result is what was judged, whether it is what main has, and why neither holds."""
+    """Whether what decides in the result is what was judged, whether it is what main has, and why neither holds.
+
+    A commit can lack the list of what decides, or have one that says nothing. That of main can't: it is an error."""
+    mains = repository.surface(MAIN)
     try:
         result = repository.surface(repository.merged(merge.head))
-        is_mains = result == repository.surface(MAIN)
     except ValueError as cause:
         return False, False, f"nothing says what the merge would give main: {cause}"
+    is_mains = result == mains
     try:
         judged = repository.surface(merge.judged)
     except ValueError as cause:
@@ -151,8 +162,7 @@ def result_of(repository: Repository, merge: Merge) -> tuple[bool, bool, str]:
 def given(url: str, merge: Merge) -> Given:
     """What git says of the merge of `merge.head` into the main of `url`, as both are now.
 
-    It raises GitError when git cannot read main, the head or the commit of the rules: that is a fault of the run, and
-    no state of the pull request."""
+    It raises GitError when git can't read one of the commits, for whatever reason: only an answer is one."""
     with tempfile.TemporaryDirectory() as folder:
         repository = Repository(folder, url)
         repository.fetch(f"+{MAIN}:{MAIN}", merge.head, merge.rules)

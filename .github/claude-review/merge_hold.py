@@ -1,10 +1,9 @@
 """What a pull request is merged on: the facts that the proved table of its merge asks for.
 
-The resolver of pipeline-post-merge.yml checks this file out at the commit of the workflow, with
-its table and its reader, so no pull request can change what decides its own merge. The rule is in
-rattle/merge_hold, a proved program that prints the table: a pull request is merged exactly when
-nothing holds it, whatever the number of its files and of its review threads
-(docs/design/proved-ci-decisions.md). Nothing is decided here.
+The resolver (resolver.py) reads this file, its table and its reader on main, so no pull request can change what decides
+its own merge. The rule is in rattle/merge_hold, a proved program that prints the table: a pull request is merged
+exactly when nothing holds it, whatever the number of its files, of its reviews and of its review threads, and somebody
+tests what it gives main (docs/design/proved-ci-decisions.md). Nothing is decided here.
 """
 
 from collections.abc import Callable, Iterable
@@ -27,6 +26,11 @@ PROVES = frozenset(json.loads((HERE.parents[1] / "rattle/surface.json").read_tex
 # https://bazel.build/run/bazelrc
 BUILDS = re.compile(r"rattle/(.*/)?(BUILD|WORKSPACE[^/]*|\.bazel[^/]*|[^/]*\.(bazel|bazel\.lock|bzl))", re.DOTALL)
 
+# A run that has not ended, and one that ended and says whether the commit passed.
+# source: https://docs.github.com/en/rest/actions/workflow-runs, `status` and `conclusion`.
+TO_COME = ("queued", "in_progress", "waiting", "pending", "requested")
+SAID = (("completed", "success"), ("completed", "failure"))
+
 
 def check_outcome(name: "re.Pattern[str]", jobs: list[Record]) -> str:
     """What the job that a merge requires, of this whole name, came to: "passed", "not_passed" or "missing"."""
@@ -35,9 +39,7 @@ def check_outcome(name: "re.Pattern[str]", jobs: list[Record]) -> str:
     def every(field: str, value: str) -> bool:
         return all(job.get(field) == value for job in matching)
 
-    return PROVED.answer(
-        "check", len(matching) == 1, every("status", "completed"), every("conclusion", "success")
-    )
+    return PROVED.answer("check", len(matching) == 1, every("status", "completed"), every("conclusion", "success"))
 
 
 def judges_the_pull_request(name: str) -> bool:
@@ -67,9 +69,25 @@ def thread_holds(thread: Record) -> bool:
     """
     first = next(iter(thread["comments"]["nodes"]), {})
     by = first.get("authorAssociation")
-    return PROVED.holds(
-        "thread", thread["isResolved"], by == "OWNER", by == "MEMBER", by == "COLLABORATOR"
-    )
+    return PROVED.holds("thread", thread["isResolved"], by == "OWNER", by == "MEMBER", by == "COLLABORATOR")
+
+
+class Review(NamedTuple):
+    """A run of the workflow that reviews a pull request."""
+
+    run: int
+    # It is of the head that is judged.
+    same_head: bool
+    succeeded: bool
+    # It began after the pull request had the base that it has.
+    same_base: bool
+    # Its step that reviews ran. It costs a request.
+    reviewed: Callable[[], bool]
+
+
+def review_counts(review: Review) -> bool:
+    """Whether this run read what would be merged: this head, against this base, to its end."""
+    return PROVED.holds("review_run", review.same_head, review.succeeded, review.same_base, review.reviewed)
 
 
 class Asked(NamedTuple):
@@ -78,6 +96,8 @@ class Asked(NamedTuple):
 
     files: Callable[[], Iterable[str]]
     is_low_risk: Callable[[], bool]
+    reviews: Callable[[], Iterable[Review]]
+    # Whether the last verdict of the reviews that count is to merge it.
     is_approved: Callable[[], bool]
     threads: Callable[[], Iterable[Record]]
     # Whether the run that asks judges by rules that main has no more.
@@ -91,7 +111,7 @@ class Asked(NamedTuple):
 def merge_outcome(pr: Record, asked: Asked) -> str:
     """What becomes of the pull request: "merged", or the first thing that holds it.
 
-    It is asked in the stages of the program: what the pull request says of itself, what its files, its review and
+    It is asked in the stages of the program: what the pull request says of itself, what its files, its reviews and
     its threads say, and what main says just before the merge."""
     labels = [label.get("name", "").lower() for label in pr.get("labels", [])]
     return PROVED.decide(
@@ -106,6 +126,7 @@ def merge_outcome(pr: Record, asked: Asked) -> str:
             "review",
             lambda: PROVED.some(asked.files(), judges_the_pull_request),
             asked.is_low_risk,
+            lambda: PROVED.some(asked.reviews(), review_counts),
             asked.is_approved,
             lambda: PROVED.some(asked.threads(), thread_holds),
         ),
@@ -115,4 +136,40 @@ def merge_outcome(pr: Record, asked: Asked) -> str:
             asked.has_other_base,
             lambda: PROVED.answer("result", *asked.result()) == "stale",
         ),
+    )
+
+
+def push_tests(push: Record, commit: str) -> bool:
+    """Whether this run of a push to main tests `commit`."""
+    return PROVED.holds(
+        "push_run",
+        push.get("event") == "push",
+        push.get("head_sha") == commit,
+        push.get("path") == ".github/workflows/pipeline.yml",
+        push.get("head_branch") == "main",
+        push.get("status") in TO_COME,
+        (push.get("status"), push.get("conclusion")) in SAID,
+    )
+
+
+class Wake(NamedTuple):
+    """What a run of the resolver finds, once the pull request is merged."""
+
+    # Another run merged it, or a person, or this run before it was started again.
+    merged_before: bool
+    # The runs that a push of the commit started. They cost a request.
+    pushes: Callable[[], Iterable[Record]]
+    # The end of a review or of a Pipeline of the pull request started it, and not the end of its gate.
+    woken_by_review: bool
+    started_again: bool
+
+
+def tester_of(commit: str, wake: Wake) -> str:
+    """Who tests the commit of the merge: "this_run", "the_push", or "the_merge" for the run that merged it."""
+    return PROVED.answer(
+        "after",
+        wake.merged_before,
+        lambda: PROVED.some(wake.pushes(), lambda push: push_tests(push, commit)),
+        wake.woken_by_review,
+        wake.started_again,
     )

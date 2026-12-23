@@ -322,6 +322,21 @@ class ManifestTests(unittest.TestCase):
         # The list is the commit's.
         self.assertIn(f'"{moved}"', manifests["the place of a table"])
 
+    def test_a_file_that_is_gone_can_not_leave_the_manifest_as_it_was(self):
+        """Each path that is there has its line, and the list of the paths has one: with the same lines the list is the
+        same, and so is what it lacks. A commit that lacks one of its list is refused before it has a manifest."""
+        before = json.loads(self.of())
+        proof = [path for part in ("proves", "proved") for path in json.loads(surface(*PROGRAMS.values()))[part]]
+        lines = [path for _, path, _ in before["judged"]]
+        self.assertEqual([path for path in proof if path != "rattle" and path not in lines], [])
+        said = record(manifest=before)
+        # The first starts the others, and without the workflow there is no job.
+        for path in [path for path in proof if path not in ("scripts/ci-rattle.sh", "rattle")]:
+            with self.subTest(path):
+                it = Played(held=[said], files={path: None}, GITHUB_REPOSITORY="owner/server")
+                self.assertNotEqual(it.result.returncode, 0)
+                self.assertEqual((it.calls, it.outputs, it.given), ([], {}, {}))
+
     def test_there_is_none_without_the_workflow_of_the_run(self):
         """A record could not say how the proof was started, nor a later run compare it."""
         with tempfile.TemporaryDirectory() as folder:

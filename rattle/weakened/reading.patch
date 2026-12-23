@@ -72,7 +72,7 @@ Refused: verification_policy/proofs/Reading.antt
    columns = 3;
 --- a/merge_hold/src/tables.rt
 +++ b/merge_hold/src/tables.rt
-@@ -66,5 +66,5 @@
+@@ -77,5 +77,5 @@
      #[total]
      fn name() -> &'static str {
 -        "check\t"
@@ -81,7 +81,7 @@ Refused: verification_policy/proofs/Reading.antt
  
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -196,5 +196,5 @@
+@@ -249,5 +249,5 @@
  abbrev pub check_section : Section
  check_section = record {
 -  name = ascii "check\t";

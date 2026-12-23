@@ -1,7 +1,7 @@
 //! The sections of the table, one for each decision: its name, its columns, and the word for each answer.
 
-use crate::{Check, File, Given, Judged, Kind, Landing, Outcome, Said, Surface, Thread};
-use crate::{check, file, landing, request, result, review, thread};
+use crate::{Check, File, Given, Judged, Kind, Landed, Landing, Outcome, PushRun, ReviewRun, Said, Surface, Tester};
+use crate::{Thread, after, check, file, landing, push_run, request, result, review, review_run, thread};
 use decision_table::Decision;
 use row_search::answer_name;
 
@@ -52,6 +52,17 @@ fn surface_name(it: Surface) -> &'static str
     match it {
         Surface::Proved => "proved",
         Surface::Stale => "stale",
+    }
+}
+
+#[total]
+fn tester_name(it: Tester) -> &'static str
+    ensures { result.now ≡ specs.tester_name it }
+{
+    match it {
+        Tester::ThisRun => "this_run",
+        Tester::ThePush => "the_push",
+        Tester::TheMerge => "the_merge",
     }
 }
 
@@ -158,6 +169,40 @@ impl Decision for FileTable {
     }
 }
 
+pub struct ReviewRunTable;
+
+impl Decision for ReviewRunTable {
+    ghost name = { specs.review_run_section.name };
+    ghost title = { specs.review_run_section.title };
+    ghost columns = { 4 };
+    ghost answer = { specs.review_run_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "review_run\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "same_head\tsucceeded\tsame_base\treviewed\treview_run"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        4
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        answer_name(review_run(ReviewRun {
+            same_head: cells[0],
+            succeeded: cells[1],
+            same_base: cells[2],
+            reviewed: cells[3],
+        }))
+    }
+}
+
 pub struct ResultTable;
 
 impl Decision for ResultTable {
@@ -229,7 +274,7 @@ pub struct ReviewTable;
 impl Decision for ReviewTable {
     ghost name = { specs.review_section.name };
     ghost title = { specs.review_section.title };
-    ghost columns = { 4 };
+    ghost columns = { 5 };
     ghost answer = { specs.review_answer };
 
     #[total]
@@ -239,12 +284,12 @@ impl Decision for ReviewTable {
 
     #[total]
     fn title() -> &'static str {
-        "changes_its_judge\tlow_risk\tapproved\topen_thread\treview"
+        "changes_its_judge\tlow_risk\treviewed\tapproved\topen_thread\treview"
     }
 
     #[total]
     fn columns() -> usize {
-        4
+        5
     }
 
     #[total]
@@ -252,8 +297,9 @@ impl Decision for ReviewTable {
         stage_name(review(Judged {
             changes_its_judge: cells[0],
             low_risk: cells[1],
-            approved: cells[2],
-            open_thread: cells[3],
+            reviewed: cells[2],
+            approved: cells[3],
+            open_thread: cells[4],
         }))
     }
 }
@@ -287,6 +333,76 @@ impl Decision for LandingTable {
             old_rules: cells[0],
             other_base: cells[1],
             is_stale: cells[2],
+        }))
+    }
+}
+
+pub struct PushRunTable;
+
+impl Decision for PushRunTable {
+    ghost name = { specs.push_run_section.name };
+    ghost title = { specs.push_run_section.title };
+    ghost columns = { 6 };
+    ghost answer = { specs.push_run_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "push_run\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "by_push\tsame_commit\tof_pipeline\ton_main\tto_come\tsaid\tpush_run"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        6
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        answer_name(push_run(PushRun {
+            by_push: cells[0],
+            same_commit: cells[1],
+            of_pipeline: cells[2],
+            on_main: cells[3],
+            to_come: cells[4],
+            said: cells[5],
+        }))
+    }
+}
+
+pub struct AfterTable;
+
+impl Decision for AfterTable {
+    ghost name = { specs.after_section.name };
+    ghost title = { specs.after_section.title };
+    ghost columns = { 4 };
+    ghost answer = { specs.after_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "after\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "merged_before\tpush_covers\twoken_by_review\tstarted_again\tafter"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        4
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        tester_name(after(Landed {
+            merged_before: cells[0],
+            push_covers: cells[1],
+            woken_by_review: cells[2],
+            started_again: cells[3],
         }))
     }
 }

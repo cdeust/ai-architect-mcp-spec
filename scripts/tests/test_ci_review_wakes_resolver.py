@@ -6,7 +6,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from resolver_played import HEAD, PROVED, REPO, resolver
+from resolver_played import HEAD, PROVED, REPO, REVIEW_RUN, comment, resolver, review_run
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github/workflows"
@@ -37,12 +37,12 @@ class FakeApi:
 class ReviewWakesResolverTests(unittest.TestCase):
     def pipeline_of(self, source, pipelines):
         api = FakeApi(pipelines)
-        return resolver()["_pipeline_of_review"](source, REPO, api), api
+        return resolver()["pipeline_of_review"](source, REPO, api), api
 
     def held(self, source, pipelines, message):
         ns = resolver()
         with self.assertRaises(ns["PostMergeError"]) as caught:
-            ns["_pipeline_of_review"](source, REPO, FakeApi(pipelines))
+            ns["pipeline_of_review"](source, REPO, FakeApi(pipelines))
         self.assertIn(message, str(caught.exception))
 
     def test_the_newest_successful_gate_of_the_head_is_the_source(self):
@@ -73,16 +73,6 @@ class ReviewWakesResolverTests(unittest.TestCase):
             self.held(review(**change), [], "did not complete successfully")
         fork = review(head_repository={"full_name": "someone/Cortex"})
         self.held(fork, [], "head repository differs")
-
-    def test_a_pr_merged_before_the_review_ended_is_not_tested_twice(self):
-        text = (WORKFLOWS / "pipeline-post-merge.yml").read_text()
-        body = text.split("def resolve(event", 1)[1].split("def main", 1)[0]
-        held = body.split('run.get("woken_by_review")', 1)[1].split("return {", 2)[1]
-        self.assertIn('"run_tests": "false"', held)
-        self.assertLess(
-            body.index('run.get("woken_by_review")'),
-            body.index('"run_tests": "true"'),
-        )
 
     def test_the_gate_the_review_and_the_pipeline_wake_the_resolver(self):
         caller = (WORKFLOWS / "pipeline-after-merge.yml").read_text()
@@ -121,21 +111,28 @@ class ReviewWakesResolverTests(unittest.TestCase):
                 raise error(f"GitHub PUT {path}: HTTP {self.code}")
 
             def records(self, path, key=None):
-                assert path == "/repos/o/r/pulls/7/files"
-                return [{"filename": "README.md"}]
+                return {
+                    "/repos/o/r/pulls/7/files": [{"filename": "README.md"}],
+                    "/repos/o/r/issues/7/comments": [{**comment("approve"), "body": body}],
+                    "/repos/o/r/issues/7/events": [],
+                    f"/repos/o/r/actions/workflows/claude-review.yml/runs?head_sha={HEAD}": [review_run()],
+                    f"/repos/o/r/actions/runs/{REVIEW_RUN}/jobs": [
+                        {"name": "Claude review", "steps": [{"name": "PR Review", "conclusion": "success"}]}
+                    ],
+                }[path]
 
         pr = {"state": "open", "draft": False, "title": "t", "labels": [], "number": 7,
               "user": {"login": "someone", "type": "User"}, "changed_files": 1}
-        ns["_review_refusal"] = lambda *_: None
-        ns["_review_threads"] = lambda *_: ()
+        body = comment("approve")["body"].replace(REPO, "o/r")
+        ns["review_threads"] = lambda *_: ()
         run = {"head_sha": HEAD, "proved_commit": PROVED}
         with self.assertRaises(error) as caught:
-            ns["_merge_open_pr"](pr, "/repos/o/r/pulls/7/merge", run, Refusing(405), "o/r")
+            ns["merge_open_pr"](ns["Judged"](pr, run, Refusing(405), "o/r"))
         self.assertTrue(str(caught.exception).startswith(ns["WAITING"]), caught.exception)
         for code in (403, 409, 422, 500):
             with self.subTest(code=code):
                 with self.assertRaises(error) as other:
-                    ns["_merge_open_pr"](pr, "/repos/o/r/pulls/7/merge", run, Refusing(code), "o/r")
+                    ns["merge_open_pr"](ns["Judged"](pr, run, Refusing(code), "o/r"))
                 self.assertFalse(str(other.exception).startswith(ns["WAITING"]), other.exception)
 
 

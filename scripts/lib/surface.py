@@ -38,7 +38,10 @@ def rows(git: Git, commit: str, paths: Iterable[str], *options: str) -> list[Row
 
 
 def paths(git: Git, commit: str, parts: Iterable[str] = PARTS) -> list[str]:
-    """The paths of `parts` in the list of `commit`."""
+    """The paths of `parts` in the list of `commit`. A commit without a list, or with one that is none, is a ValueError;
+    an error of git is one of git."""
+    if not rows(git, commit, [LIST]):
+        raise ValueError(f"{commit} has no {LIST}")
     listed = json.loads(git("cat-file", "blob", f"{commit}:{LIST}"))
     if not (isinstance(listed, dict) and sorted(listed) == sorted(PARTS) and all(map(_are_paths, listed.values()))):
         raise ValueError(f"{LIST} at {commit} is not {', '.join(PARTS)}, each a list of paths")

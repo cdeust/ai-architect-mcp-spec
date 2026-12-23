@@ -1,0 +1,15 @@
+The code of each rule is no longer what its `specs` say.
+
+merge_hold: rule of after: a run that merged, stopped and is started again tests nothing.
+
+Refused: merge_hold/src/main.rt
+
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -294,5 +294,5 @@
+         return Tester::ThePush;
+     }
+-    if it.woken_by_review && !it.started_again { Tester::TheMerge } else { Tester::ThisRun }
++    if it.woken_by_review { Tester::TheMerge } else { Tester::ThisRun }
+ }
+ 

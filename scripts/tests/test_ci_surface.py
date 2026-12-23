@@ -13,7 +13,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rattle_played import git, write
-from resolver_played import ROOT, WORKFLOWS, resolver
+from resolver_played import REPO, ROOT, WORKFLOWS, resolver
 
 SURFACE = runpy.run_path(str(ROOT / "scripts/lib/surface.py"))
 LISTED = json.loads((ROOT / SURFACE["LIST"]).read_text())
@@ -62,6 +62,39 @@ def covers(path):
 def is_missed(path, text):
     """Whether a file names what decides, is no document and no test, and is not on the list."""
     return NAMES.search(text) is not None and not APART.fullmatch(path) and not covers(path)
+
+
+def texts_of(path):
+    """What a file says, or each file of a folder."""
+    return [(ROOT / it).read_text(encoding="utf-8") for it in files_of(path)]
+
+
+def files_of(path):
+    return [it for it in the_files() if it == path or it.startswith(f"{path}/")]
+
+
+def calls_of(text):
+    """The workflows of this repository that one calls, by either name that GitHub knows them by.
+    source: docs.github.com, "Reuse workflows", `jobs.<job_id>.uses`.
+    """
+    used = [job.get("uses", "") for job in (yaml.safe_load(text) or {}).get("jobs", {}).values()]
+    named = (re.fullmatch(rf"(?:\./|{REPO}/)(\.github/workflows/[^@]+)(?:@.*)?", one) for one in used)
+    return {match[1] for match in named if match}
+
+
+def callers_of(names, texts):
+    """Each workflow that starts one of `names`, itself or through others."""
+    calls = {path: calls_of(text) for path, text in texts.items()}
+    reached = set(names)
+    while more := {path for path, called in calls.items() if called & reached} - reached:
+        reached |= more
+    return reached - set(names)
+
+
+WORKFLOW_TEXTS = {f".github/workflows/{path.name}": path.read_text() for path in WORKFLOWS.glob("*.yml")}
+# The workflows that name what decides, and those that only start one of them, with what they give it.
+NAMING = {path for path, text in WORKFLOW_TEXTS.items() if NAMES.search(text)}
+STARTERS = callers_of(NAMING, WORKFLOW_TEXTS) - NAMING
 
 
 class ListTests(unittest.TestCase):
@@ -119,28 +152,38 @@ class ListTests(unittest.TestCase):
     def test_every_table_is_proved_and_every_program_that_asks_one_names_it(self):
         self.assertEqual(sorted({"rattle", *TABLES} - {"scripts/rattle-record.table.tsv"}), LISTED["proved"])
         self.assertIn("scripts/rattle-record.table.tsv", LISTED["proves"])
-        idle = [path for path in LISTED["asks"] if not NAMES.search((ROOT / path).read_text())]
+        idle = [path for path in LISTED["asks"] if not any(map(NAMES.search, texts_of(path))) and path not in STARTERS]
         self.assertEqual(idle, [])
 
+    def test_every_workflow_that_starts_one_of_the_list_is_on_it(self):
+        """What starts it says when, on which commit and with what rights: tested-receipt-pilot.yml does, and names no
+        table."""
+        self.assertEqual({path for path in STARTERS if not covers(path)}, set())
+        self.assertEqual(STARTERS, {".github/workflows/tested-receipt-pilot.yml"})
+        started = callers_of([path for path in EVERY if path in WORKFLOW_TEXTS], WORKFLOW_TEXTS)
+        self.assertEqual({path for path in started if not covers(path)}, set())
+
+    def test_a_workflow_that_starts_one_through_others_is_found(self):
+        def calls(*used):
+            return yaml.safe_dump({"jobs": {f"a{number}": {"uses": one} for number, one in enumerate(used)}})
+
+        folder = ".github/workflows"
+        texts = {
+            f"{folder}/proof.yml": yaml.safe_dump({"jobs": {"a": {"runs-on": "x", "steps": []}}}),
+            f"{folder}/one.yml": calls(f"./{folder}/proof.yml"),
+            f"{folder}/two.yml": calls("another/server/.github/workflows/x.yml@main", f"{REPO}/{folder}/one.yml@main"),
+            f"{folder}/three.yml": calls(f"./{folder}/two.yml"),
+            # Two that call each other, and one of another repository that has the name of one of these.
+            f"{folder}/round.yml": calls(f"./{folder}/about.yml"),
+            f"{folder}/about.yml": calls(f"./{folder}/round.yml"),
+            f"{folder}/apart.yml": calls(f"another/server/{folder}/proof.yml@main"),
+        }
+        self.assertEqual(
+            callers_of([f"{folder}/proof.yml"], texts), {f"{folder}/{name}.yml" for name in ("one", "two", "three")}
+        )
+
     def test_what_the_resolver_judges_by_is_on_it(self):
-        """Its two workflows, and what its job checks out: a run that began with others merges nothing."""
-        name = "pipeline-post-merge.yml"
-        [checkout] = [
-            step["with"]
-            for step in yaml.safe_load((WORKFLOWS / name).read_text())["jobs"]["resolve"]["steps"]
-            if step.get("uses", "").startswith("actions/checkout@")
-        ]
-        calls = [
-            path.name for path in WORKFLOWS.glob("*.yml") if f"uses: ./.github/workflows/{name}" in path.read_text()
-        ]
-        self.assertEqual(
-            sorted(resolver()["RULE_FILES"]),
-            sorted([*(f".github/workflows/{it}" for it in (name, *calls)), *checkout["sparse-checkout"].split()]),
-        )
-        # receipt.py says which comment is a verdict: a fact, read before any table is asked.
-        self.assertEqual(
-            [path for path in resolver()["RULE_FILES"] if not covers(path)], [".github/claude-review/receipt.py"]
-        )
+        self.assertEqual([path for path in resolver()["RULE_FILES"] if not all(map(covers, files_of(path)))], [])
 
 
 class SurfaceTests(unittest.TestCase):
