@@ -177,7 +177,7 @@ that were there pass. Four answers are new:
   The audit trail requires FR-001") no longer speaks of the item before it either. A proof holds a
   rule to its specification; that the specification is the right one is still read in its examples.
 
-**A checker that accepts anything would be seen.** The fourteen weakened sets name 139 files, 80 of
+**A checker that accepts anything would be seen.** The eighteen weakened sets name 147 files, 88 of
 them in these programs, and Rattle refused each where its set names it. One was not at first: "a page
 that holds nothing is followed by itself" passed, and a host that follows such pages never ends. No
 theorem said that the next page is further. `a_next_page_is_further` was added for it.
@@ -185,12 +185,13 @@ theorem said that the next page is further. `a_next_page_is_further` was added f
 **Changed lines have no surviving mutant,** apart from those that a comment in the source shows to be
 equivalent. Most of these are a fact that the table does not need in that case.
 
-**Time.** The fourteen refusals took 782 s of building, one after the other, on 23 December 2026 in a
-Linux container whose four CPUs other work shared (load average 14 to 21). The steps that have to wait
-for each other add up to 295 s, which is what a runner of its own cannot go below. There are as many
-sets as before, each longer, since it weakens more programs: with six programs instead of fourteen
-the whole script took [5 min 16 s](proved-ci-decisions.md). The job that runs it is beside the lanes
-of the mutants, and proves nothing again when no input of a proof changed.
+**Time.** The eighteen refusals took 1,524 s of building, one after the other, on 23 December 2026 in a
+Linux container whose four CPUs other work shared (load average 17 to 25). The steps that have to wait
+for each other add up to 606 s. An hour earlier, at a load of 14 to 21, the first fourteen took 782 s, with
+295 s of such steps: the machine decides more than the programs do, and a runner of its own is still to
+be measured. The four sets for the fifth and sixth sections are 64 s of the 1,524. With six programs
+instead of fourteen the whole script took [5 min 16 s](proved-ci-decisions.md). The job that runs it is
+beside the lanes of the mutants, and proves nothing again when no input of a proof changed.
 
 ## Consequences
 
