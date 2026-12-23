@@ -84,7 +84,7 @@ class HeldMergeTests(unittest.TestCase):
         # threads with their count and their places (f-strings).
         self.assertEqual(held, {r for r in WAITS if r.startswith("merge held:")}
                          | {"merge held: GitHub refused the merge ({exc})",
-                            "merge held: {len(found)} open review thread(s): "})
+                            "merge held: {len(settling)} open review thread(s): "})
 
     def test_any_other_refusal_still_fails(self):
         for reason in (

@@ -1,11 +1,12 @@
 """The review job is not a required job of the gate run the resolver reads (owner rule 2026-10-29);
-the two gate jobs are (owner decision 2026-11-30)."""
+the two gate jobs are (owner decision 2026-11-30), and the job that proves the decisions of the head."""
 
 from pathlib import Path
 import textwrap
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
+REQUIRED = ("gate-linux", "gate-macos", "gate-linux-proofs")
 
 
 def resolver():
@@ -19,15 +20,15 @@ def resolver():
 
 
 def completed_jobs(*extra):
-    # Source: the jobs of .github/workflows/gate.yml, the required checks of main.
-    names = ["gate-linux", "gate-macos", *extra]
+    # Source: the jobs of .github/workflows/gate.yml, the required checks of main and the proofs.
+    names = [*REQUIRED, *extra]
     return [
         {"name": name, "status": "completed", "conclusion": "success"} for name in names
     ]
 
 
 class ReviewIsNotRequiredTests(unittest.TestCase):
-    def test_resolver_accepts_the_two_gate_jobs_without_any_review_job(self):
+    def test_resolver_accepts_the_gate_jobs_without_any_review_job(self):
         namespace = resolver()
         namespace["_validate_jobs"](completed_jobs())
 
@@ -43,7 +44,7 @@ class ReviewIsNotRequiredTests(unittest.TestCase):
 
     def test_a_red_gate_job_still_blocks_with_a_green_review(self):
         namespace = resolver()
-        for name in ("gate-linux", "gate-macos"):
+        for name in REQUIRED:
             for conclusion in ("failure", "cancelled", "skipped", None):
                 with (
                     self.subTest(name=name, conclusion=conclusion),
@@ -57,7 +58,7 @@ class ReviewIsNotRequiredTests(unittest.TestCase):
 
     def test_a_missing_or_doubled_gate_job_blocks(self):
         namespace = resolver()
-        for name in ("gate-linux", "gate-macos"):
+        for name in REQUIRED:
             with self.subTest(missing=name), self.assertRaises(namespace["PostMergeError"]):
                 namespace["_validate_jobs"](
                     [job for job in completed_jobs() if job["name"] != name]
