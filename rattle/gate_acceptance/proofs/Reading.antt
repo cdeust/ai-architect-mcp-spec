@@ -1,0 +1,103 @@
+-- The reader gets each decision itself from the printed table.
+
+from Rattle.decision_table.specs use Fits, is_in_line, read
+from Rattle.decision_table.specs.Lemmas.Reading use reads_back
+from Rattle.gate_acceptance.specs use
+    accounted_for, accounted_for_cells, accounted_for_of, accounted_for_section, gate, gate_cells,
+    gate_name, gate_of, gate_section, mutant, mutant_cells, mutant_name, mutant_of, mutant_section,
+    table, touches, touches_cells, touches_of, touches_section
+from Rattle.gate_acceptance.types use
+    Accepted, AnotherList, Elsewhere, Evidence, HasNoPlace, IsElsewhere, IsPassed, IsUndetected,
+    MutationOff, NoPlace, Outcome, Overlap, Report, Status, Undetected, Verdict
+from Rattle.row_search.specs use answer_name, held, held_cells, held_section
+from Rattle.row_search.specs.Lemmas.Search use answer_name_fits, held_fits
+from Rattle.row_search.types use Tally
+from std.Bool use Bool, true
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+mutant_name_fits : (it : Verdict) → is_in_line (mutant_name it) ≡ true
+mutant_name_fits IsElsewhere = refl
+mutant_name_fits HasNoPlace = refl
+mutant_name_fits IsUndetected = refl
+mutant_name_fits IsPassed = refl
+
+gate_name_fits : (it : Outcome) → is_in_line (gate_name it) ≡ true
+gate_name_fits Elsewhere = refl
+gate_name_fits NoPlace = refl
+gate_name_fits AnotherList = refl
+gate_name_fits MutationOff = refl
+gate_name_fits Undetected = refl
+gate_name_fits Accepted = refl
+
+touches_fits : Fits touches_section
+touches_fits =
+    (refl, refl, refl, λ (cells : List Bool). answer_name_fits (touches (touches_of cells)))
+
+accounted_for_fits : Fits accounted_for_section
+accounted_for_fits =
+    (refl, refl, refl, λ (cells : List Bool). answer_name_fits (accounted_for (accounted_for_of cells)))
+
+mutant_fits : Fits mutant_section
+mutant_fits =
+    (refl, refl, refl, λ (cells : List Bool). mutant_name_fits (mutant (mutant_of cells)))
+
+gate_fits : Fits gate_section
+gate_fits =
+    (refl, refl, refl, λ (cells : List Bool). gate_name_fits (gate (gate_of cells)))
+
+pub reads_held : (it : Tally)
+    → read held_section.name (held_cells it) table ≡ some (answer_name (held it))
+reads_held it =
+    reads_back
+      []
+      held_section
+      [ touches_section, accounted_for_section, mutant_section, gate_section ]
+      (held_cells it)
+      tt
+      held_fits refl
+
+pub reads_touches : (it : Overlap)
+    → read touches_section.name (touches_cells it) table ≡ some (answer_name (touches it))
+reads_touches it =
+    reads_back
+      [ held_section ]
+      touches_section
+      [ accounted_for_section, mutant_section, gate_section ]
+      (touches_cells it)
+      ((refl, held_fits), tt)
+      touches_fits refl
+
+pub reads_accounted_for : (it : Status)
+    → read accounted_for_section.name (accounted_for_cells it) table ≡ some (answer_name (accounted_for it))
+reads_accounted_for it =
+    reads_back
+      [ held_section, touches_section ]
+      accounted_for_section
+      [ mutant_section, gate_section ]
+      (accounted_for_cells it)
+      ((refl, held_fits), ((refl, touches_fits), tt))
+      accounted_for_fits refl
+
+pub reads_mutant : (it : Report)
+    → read mutant_section.name (mutant_cells it) table ≡ some (mutant_name (mutant it))
+reads_mutant it =
+    reads_back
+      [ held_section, touches_section, accounted_for_section ]
+      mutant_section
+      [ gate_section ]
+      (mutant_cells it)
+      ((refl, held_fits), ((refl, touches_fits), ((refl, accounted_for_fits), tt)))
+      mutant_fits refl
+
+pub reads_gate : (it : Evidence)
+    → read gate_section.name (gate_cells it) table ≡ some (gate_name (gate it))
+reads_gate it =
+    reads_back
+      [ held_section, touches_section, accounted_for_section, mutant_section ]
+      gate_section
+      []
+      (gate_cells it)
+      ((refl, held_fits), ((refl, touches_fits), ((refl, accounted_for_fits), ((refl, mutant_fits), tt))))
+      gate_fits refl

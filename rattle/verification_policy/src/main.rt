@@ -1,0 +1,246 @@
+//! The decisions of the verification policy, each for every combination of what it reads.
+//!
+//! `status` is the outcome of a run. `heard` is the step of a loop of the server: what the judges of a claim said so
+//! far. Each is proved to be its specification. `proofs/Properties.antt` says what the status guarantees, and
+//! `proofs/Judges.antt` what the loop comes to over any number of verdicts. `row_search` has the step of the other
+//! loop, whether some row counts: `proofs/Search.antt` says what the server finds with it.
+//!
+//! `main` is proved to write `specs.output` and nothing else: the tables as a constant of TypeScript.
+//! `packages/orchestration/src/decisions/verification-policy.table.ts` is that output, and the server reads each
+//! decision from there.
+
+#![targets("x86_64-linux")]
+
+use decision_table::{Decision, print, push_table};
+use row_search::TallyTable;
+
+/// The outcome of a run.
+#[derive(Clone, Copy)]
+pub enum Status {
+    Pass,
+    NeedsAttention,
+    Blocked,
+}
+
+/// What the judges of one claim said so far. Its name is the first four cells of the next step.
+#[derive(Clone, Copy)]
+pub enum Heard {
+    Nothing,
+    /// Judges that name no model.
+    Judged,
+    /// One model, one verdict.
+    OneVoice,
+    /// Several models, one verdict.
+    Repeated,
+    /// One model, several verdicts.
+    Wavering,
+    /// Several models and several verdicts.
+    Disagreement,
+}
+
+/// What a run found, and what its policy asks for when a check of coverage or of agreement fails.
+#[derive(Clone, Copy)]
+pub struct Evidence {
+    /// A rule of the Define refused the document.
+    define_finding: bool,
+    /// A claim has a verdict that the policy blocks on.
+    blocking_claim: bool,
+    /// Too few of the claims were judged.
+    unsampled: bool,
+    unsampled_asks: bool,
+    unsampled_blocks: bool,
+    /// Judges of different models disagree on a claim.
+    disagreement: bool,
+    disagreement_asks: bool,
+    disagreement_blocks: bool,
+}
+
+#[total]
+pub fn status(it: Evidence) -> Status
+    ensures { result ≡ specs.status it }
+{
+    if it.define_finding || it.blocking_claim {
+        return Status::Blocked;
+    }
+    if (it.unsampled && it.unsampled_blocks) || (it.disagreement && it.disagreement_blocks) {
+        return Status::Blocked;
+    }
+    if (it.unsampled && it.unsampled_asks) || (it.disagreement && it.disagreement_asks) {
+        return Status::NeedsAttention;
+    }
+    Status::Pass
+}
+
+/// What the judges of a claim said so far, and one more verdict, compared with the first of a model.
+#[derive(Clone, Copy)]
+pub struct Voice {
+    /// A judge gave a verdict before this one, and not a rule.
+    judged: bool,
+    /// A verdict of a model was heard before this one.
+    some_model: bool,
+    /// One of them was of another model than the first.
+    other_model: bool,
+    /// One of them said something else than the first.
+    other_verdict: bool,
+    /// This verdict is a rule's, and not a judge's.
+    by_rule: bool,
+    names_model: bool,
+    /// It is of the model of the first.
+    same_model: bool,
+    /// It says what the first said.
+    same_verdict: bool,
+}
+
+#[total]
+pub fn heard(it: Voice) -> Heard
+    ensures { result ≡ specs.heard it }
+{
+    let of_model = !it.by_rule && it.names_model;
+    if !it.some_model {
+        if of_model {
+            return Heard::OneVoice;
+        }
+        return if it.judged || !it.by_rule { Heard::Judged } else { Heard::Nothing };
+    }
+    let other_model = it.other_model || (of_model && !it.same_model);
+    let other_verdict = it.other_verdict || (of_model && !it.same_verdict);
+    match (other_model, other_verdict) {
+        (false, false) => Heard::OneVoice,
+        (true, false) => Heard::Repeated,
+        (false, true) => Heard::Wavering,
+        (true, true) => Heard::Disagreement,
+    }
+}
+
+#[total]
+fn status_name(it: Status) -> &'static str
+    ensures { result.now ≡ specs.status_name it }
+{
+    match it {
+        Status::Pass => "pass",
+        Status::NeedsAttention => "needs_attention",
+        Status::Blocked => "blocked",
+    }
+}
+
+#[total]
+fn heard_name(it: Heard) -> &'static str
+    ensures { result.now ≡ specs.heard_name it }
+{
+    match it {
+        Heard::Nothing => "0\t0\t0\t0",
+        Heard::Judged => "1\t0\t0\t0",
+        Heard::OneVoice => "1\t1\t0\t0",
+        Heard::Repeated => "1\t1\t1\t0",
+        Heard::Wavering => "1\t1\t0\t1",
+        Heard::Disagreement => "1\t1\t1\t1",
+    }
+}
+
+struct EvidenceTable;
+
+impl Decision for EvidenceTable {
+    ghost name = { specs.status_section.name };
+    ghost title = { specs.status_section.title };
+    ghost columns = { 8 };
+    ghost answer = { specs.status_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "status\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "define_finding\tblocking_claim\tunsampled\tunsampled_asks\tunsampled_blocks\tdisagreement\tdisagreement_asks\tdisagreement_blocks\tstatus"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        8
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        status_name(status(Evidence {
+            define_finding: cells[0],
+            blocking_claim: cells[1],
+            unsampled: cells[2],
+            unsampled_asks: cells[3],
+            unsampled_blocks: cells[4],
+            disagreement: cells[5],
+            disagreement_asks: cells[6],
+            disagreement_blocks: cells[7],
+        }))
+    }
+}
+
+struct VoiceTable;
+
+impl Decision for VoiceTable {
+    ghost name = { specs.heard_section.name };
+    ghost title = { specs.heard_section.title };
+    ghost columns = { 8 };
+    ghost answer = { specs.heard_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "heard\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "judged\tsome_model\tother_model\tother_verdict\tby_rule\tnames_model\tsame_model\tsame_verdict\theard"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        8
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        heard_name(heard(Voice {
+            judged: cells[0],
+            some_model: cells[1],
+            other_model: cells[2],
+            other_verdict: cells[3],
+            by_rule: cells[4],
+            names_model: cells[5],
+            same_model: cells[6],
+            same_verdict: cells[7],
+        }))
+    }
+}
+
+#[total]
+fn push_text(text: &mut Vec<u8>, more: &str)
+    ensures { text.new ≡ text.old ++ more.now }
+{
+    text.extend_from_slice(more.as_bytes());
+}
+
+/// The table as a constant of TypeScript.
+#[total]
+fn output() -> Vec<u8>
+    ensures { result ≡ specs.output }
+{
+    let mut text = Vec::new();
+    push_text(
+        &mut text,
+        "// Written by rattle/verification_policy, a proved program. Do not edit: CI proves it, runs it and compares.\nexport const VERIFICATION_POLICY_TABLE = `",
+    );
+    push_table::<EvidenceTable>(&mut text);
+    push_table::<TallyTable>(&mut text);
+    push_table::<VoiceTable>(&mut text);
+    push_text(&mut text, "`;\n");
+    text
+}
+
+#[never_panics]
+fn main() -> u8
+    always io { specs.Own (specs.Printing specs.output) io.log }
+    ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
+{
+    print(&output())
+}

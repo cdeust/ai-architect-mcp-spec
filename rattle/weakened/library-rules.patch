@@ -1,0 +1,26 @@
+The code of the libraries is no longer what their `specs` say.
+
+decision_table: every cell of a row is 1.
+row_search: rule of held: a row that counted is forgotten.
+
+Refused: decision_table/src/lib.rt
+Refused: row_search/src/lib.rt
+
+--- a/decision_table/src/lib.rt
++++ b/decision_table/src/lib.rt
+@@ -83,5 +83,5 @@
+ {
+     for &cell in cells {
+-        text.push(if cell { 49 } else { 48 });
++        text.push(if cell { 49 } else { 49 });
+         text.push(9);
+     }
+--- a/row_search/src/lib.rt
++++ b/row_search/src/lib.rt
+@@ -29,5 +29,5 @@
+     ensures { result ≡ specs.held it }
+ {
+-    if it.before || it.counts { Answer::Yes } else { Answer::No }
++    if it.counts { Answer::Yes } else { Answer::No }
+ }
+ 

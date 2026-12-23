@@ -1,0 +1,84 @@
+The code and its `specs` say the same, and a theorem about them is false.
+
+gate_acceptance: meaning of mutant: a mutant may end after the text.
+job_retry: meaning of again: every failed job is started again beside one that failed by itself.
+merge_hold: meaning of file: what says which dependencies build is a file like any other.
+verification_policy: meaning of heard: the verdict of a rule is a judge's.
+
+Refused: gate_acceptance/proofs/Acceptance.antt
+Refused: job_retry/proofs/Requests.antt
+Refused: merge_hold/proofs/Holds.antt
+Refused: verification_policy/proofs/Judges.antt
+
+--- a/gate_acceptance/src/main.rt
++++ b/gate_acceptance/src/main.rt
+@@ -88,5 +88,5 @@
+         return Verdict::IsElsewhere;
+     }
+-    if !it.start_in_text || !it.end_in_text || !it.begins_by_end {
++    if !it.start_in_text || !it.begins_by_end {
+         return Verdict::HasNoPlace;
+     }
+--- a/gate_acceptance/specs/Lib.antt
++++ b/gate_acceptance/specs/Lib.antt
+@@ -37,5 +37,5 @@
+ mutant it =
+     cond it.on_changed_line
+-      (cond (both it.start_in_text (both it.end_in_text it.begins_by_end)) (cond it.accounted_for IsPassed IsUndetected)
++      (cond (both it.start_in_text it.begins_by_end) (cond it.accounted_for IsPassed IsUndetected)
+         HasNoPlace)
+       IsElsewhere
+--- a/job_retry/src/main.rt
++++ b/job_retry/src/main.rt
+@@ -109,5 +109,5 @@
+         return Request::Person;
+     }
+-    if it.several_stopped && !it.some_broken { Request::AllFailed } else { Request::OneJob }
++    if it.several_stopped { Request::AllFailed } else { Request::OneJob }
+ }
+ 
+--- a/job_retry/specs/Lib.antt
++++ b/job_retry/specs/Lib.antt
+@@ -38,5 +38,5 @@
+     cond it.some_stopped
+       (cond (cond it.too_old true it.no_attempt_left) Person
+-        (cond (both it.several_stopped (cond it.some_broken false true)) AllFailed OneJob))
++        (cond it.several_stopped AllFailed OneJob))
+       Nothing
+ 
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -80,5 +80,5 @@
+         return Answer::Yes;
+     }
+-    if it.workspace || it.npmrc || it.proof { Answer::Yes } else { Answer::No }
++    if it.npmrc || it.proof { Answer::Yes } else { Answer::No }
+ }
+ 
+--- a/merge_hold/specs/Lib.antt
++++ b/merge_hold/specs/Lib.antt
+@@ -29,5 +29,5 @@
+ file it =
+     cond (or it.gate_workflow (or it.gate_script (or it.review_workflow
+-      (or it.workspace (or it.npmrc it.proof))))) Yes No
++      (or it.npmrc it.proof)))) Yes No
+ 
+ abbrev pub merge : Pull → Outcome
+--- a/verification_policy/src/main.rt
++++ b/verification_policy/src/main.rt
+@@ -101,5 +101,5 @@
+             return Heard::OneVoice;
+         }
+-        return if it.judged || !it.by_rule { Heard::Judged } else { Heard::Nothing };
++        return Heard::Judged;
+     }
+     let other_model = it.other_model || (of_model && !it.same_model);
+--- a/verification_policy/specs/Lib.antt
++++ b/verification_policy/specs/Lib.antt
+@@ -64,5 +64,5 @@
+       (voices (cond it.other_model true (differs of_model it.same_model))
+         (cond it.other_verdict true (differs of_model it.same_verdict)))
+-      (cond of_model OneVoice (cond (cond it.judged true (cond it.by_rule false true)) Judged Nothing))
++      (cond of_model OneVoice Judged)
+ 
+ -- ---- The loops of the server, over any number of rows

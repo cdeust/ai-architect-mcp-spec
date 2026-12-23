@@ -3,6 +3,9 @@
 - **Date:** 2026-12-22
 - **Decided by:** cdeust, who asked for Rattle to back the decisions of Spec and of
   ai-architect-mcp-codebase.
+- **Amended on 2026-12-23** by [Every fact behind the policy status comes from a proof](proved-verification-policy.md):
+  the rows "the printing of the table" and "the four facts are right" below no longer hold,
+  and the program is now `rattle/verification_policy`.
 - **Same design:** [ADR-0059 of ai-architect-mcp-codebase](https://github.com/cdeust/ai-architect-mcp-codebase/blob/main/docs/adr/ADR-0059-proved-verdict-table.md),
   for the verdict of `codebase_verify`.
 
@@ -30,7 +33,8 @@ it cannot prove this TypeScript.
 3. **Spec holds no second rule.** `evaluatePolicy` establishes the facts and looks the
    status up. The type of the key lists every combination, so the compiler refuses a
    table that lacks one. The reasons stay in TypeScript: they decide nothing.
-4. **`regression` proves the program again on every pull request**
+4. **`regression` proves the program again on every pull request** (since
+   [the decisions of the CI](proved-ci-decisions.md), the job `gate-linux-proofs` of the gate does)
    (`scripts/ci-rattle.sh`), compares its output with the table byte for byte, then
    requires Rattle to refuse a weakened program.
 5. **The compiler comes from the release of ai-architect-mcp-codebase**, which builds it

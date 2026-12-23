@@ -1,0 +1,114 @@
+-- When a pull request is merged, with any number of checks, labels, files and threads.
+
+from Rattle.merge_hold.specs use
+    Request, holds, is_by_hand, is_let_in, is_merged, is_not_passed, merge, or, pull_of
+from Rattle.merge_hold.types use Check, File, Pull, Thread
+from Rattle.row_search.specs use Among, finds
+from Rattle.row_search.specs.Lemmas.Search use none_counts, none_is_found
+from std.Bool use Bool, cond, false, true
+from std.List use List
+from std.Path use ◌≡◌
+
+-- Every one of them allows the merge.
+abbrev pub AllAllow : Request → Type 0
+AllAllow it =
+    ((one : Check) → Among one it.checks
+      → (one.is_there_once ≡ true) × (one.completed ≡ true) × (one.succeeded ≡ true))
+    × (it.is_open ≡ true) × (it.is_draft ≡ false) × (it.title_holds ≡ false)
+    × ((label : Bool) → Among label it.labels → label ≡ false)
+    × ((one : File) → Among one it.files → is_by_hand one ≡ false)
+    × (or it.low_risk it.approved ≡ true)
+    × ((one : Thread) → Among one it.threads → holds one ≡ false)
+
+let_in : (stopped : Bool) (it : Pull)
+    → cond stopped false (is_merged (merge it)) ≡ true
+    → (stopped ≡ false) × (it.is_open ≡ true) × (it.is_draft ≡ false) × (it.title_holds ≡ false)
+      × (it.label_holds ≡ false) × (it.changes_its_judge ≡ false)
+      × (or it.low_risk it.approved ≡ true) × (it.open_thread ≡ false)
+let_in stopped it is = grind_qf
+
+lets_in : (stopped : Bool) (it : Pull)
+    → stopped ≡ false
+    → it.is_open ≡ true
+    → it.is_draft ≡ false
+    → it.title_holds ≡ false
+    → it.label_holds ≡ false
+    → it.changes_its_judge ≡ false
+    → or it.low_risk it.approved ≡ true
+    → it.open_thread ≡ false
+    → cond stopped false (is_merged (merge it)) ≡ true
+lets_in stopped it on opened ready titled labelled judged reviewed settled = grind_qf
+
+has_passed : (it : Check)
+    → is_not_passed it ≡ false
+    → (it.is_there_once ≡ true) × (it.completed ≡ true) × (it.succeeded ≡ true)
+has_passed it is = grind_qf
+
+passes : (it : Check)
+    → it.is_there_once ≡ true
+    → it.completed ≡ true
+    → it.succeeded ≡ true
+    → is_not_passed it ≡ false
+passes it once ended well = grind_qf
+
+-- A pull request is merged only if every one allows it. One that doesn't, anywhere, holds it.
+pub merged_only_if_all_allow : (it : Request) → is_let_in it ≡ true → AllAllow it
+merged_only_if_all_allow it is =
+    let (passed, opened, ready, titled, labelled, judged, reviewed, settled) =
+        let_in (finds is_not_passed it.checks) (pull_of it) is in
+    (λ one among. has_passed one (none_counts is_not_passed it.checks one passed among),
+      opened, ready, titled,
+      λ label among. none_counts (λ (this : Bool). this) it.labels label labelled among,
+      λ one among. none_counts is_by_hand it.files one judged among,
+      reviewed,
+      λ one among. none_counts holds it.threads one settled among)
+
+-- And if every one allows it, it is merged.
+pub merged_if_all_allow : (it : Request) → AllAllow it → is_let_in it ≡ true
+merged_if_all_allow it (passed, opened, ready, titled, labelled, judged, reviewed, settled) =
+    lets_in (finds is_not_passed it.checks) (pull_of it)
+      (none_is_found is_not_passed it.checks
+        (λ one among.
+          let (once, ended, well) = passed one among in
+          passes one once ended well))
+      opened ready titled
+      (none_is_found (λ (this : Bool). this) it.labels labelled)
+      (none_is_found is_by_hand it.files judged)
+      reviewed
+      (none_is_found holds it.threads settled)
+
+-- ---- What allows it, for one file and for one thread
+
+-- A file allows it exactly when it is none of those that judge.
+pub a_file_that_judges_nothing : (it : File)
+    → is_by_hand it ≡ false
+    → (it.gate_workflow ≡ false) × (it.gate_script ≡ false) × (it.review_workflow ≡ false)
+      × (it.workspace ≡ false) × (it.npmrc ≡ false) × (it.proof ≡ false)
+a_file_that_judges_nothing it is = grind_qf
+
+pub any_other_file_allows : (it : File)
+    → it.gate_workflow ≡ false
+    → it.gate_script ≡ false
+    → it.review_workflow ≡ false
+    → it.workspace ≡ false
+    → it.npmrc ≡ false
+    → it.proof ≡ false
+    → is_by_hand it ≡ false
+any_other_file_allows it a b c d e f = grind_qf
+
+-- A thread allows it if it is resolved, or if a stranger opened it, and never otherwise.
+pub a_resolved_thread_allows : (it : Thread) → it.resolved ≡ true → holds it ≡ false
+a_resolved_thread_allows it is = grind_qf
+
+pub a_stranger_holds_nothing : (it : Thread)
+    → it.by_owner ≡ false
+    → it.by_member ≡ false
+    → it.by_collaborator ≡ false
+    → holds it ≡ false
+a_stranger_holds_nothing it a b c = grind_qf
+
+pub an_open_thread_holds : (it : Thread)
+    → it.resolved ≡ false
+    → or it.by_owner (or it.by_member it.by_collaborator) ≡ true
+    → holds it ≡ true
+an_open_thread_holds it is by = grind_qf

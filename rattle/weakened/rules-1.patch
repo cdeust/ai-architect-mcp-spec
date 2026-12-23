@@ -1,0 +1,70 @@
+The code of each rule is no longer what its `specs` say.
+
+gate_acceptance: rule of touches: a place that ends before a changed line touches it.
+job_retry: rule of job: a job that somebody cancelled before it had a runner is stopped.
+lane_shares: rule of misplaced: two mutants of one span may be in two lanes.
+merge_hold: rule of check: a check that failed is one that passed.
+story_points: rule of amount: an amount counts under any header.
+verification_policy: rule of status: a check that the policy asks about has no effect when it fails.
+
+Refused: gate_acceptance/src/main.rt
+Refused: job_retry/src/main.rt
+Refused: lane_shares/src/main.rt
+Refused: merge_hold/src/main.rt
+Refused: story_points/src/main.rt
+Refused: verification_policy/src/main.rt
+
+--- a/gate_acceptance/src/main.rt
++++ b/gate_acceptance/src/main.rt
+@@ -28,5 +28,5 @@
+     ensures { result ≡ specs.touches it }
+ {
+-    if it.begins_by_last && it.ends_from_first { Answer::Yes } else { Answer::No }
++    if it.begins_by_last { Answer::Yes } else { Answer::No }
+ }
+ 
+--- a/job_retry/src/main.rt
++++ b/job_retry/src/main.rt
+@@ -54,5 +54,5 @@
+         return if it.only_waited { Kind::Waited } else { Kind::Broken };
+     }
+-    if it.cancelled && it.has_no_runner && it.has_no_step && it.no_machine { Kind::Stopped } else { Kind::Broken }
++    if it.cancelled && it.has_no_runner && it.has_no_step { Kind::Stopped } else { Kind::Broken }
+ }
+ 
+--- a/lane_shares/src/main.rt
++++ b/lane_shares/src/main.rt
+@@ -30,5 +30,5 @@
+     ensures { result ≡ specs.misplaced it }
+ {
+-    if !it.listed || it.placed_before || it.span_elsewhere { Answer::Yes } else { Answer::No }
++    if !it.listed || it.placed_before { Answer::Yes } else { Answer::No }
+ }
+ 
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -38,5 +38,5 @@
+         return Kind::Missing;
+     }
+-    if it.completed && it.succeeded { Kind::Passed } else { Kind::NotPassed }
++    if it.completed { Kind::Passed } else { Kind::NotPassed }
+ }
+ 
+--- a/story_points/src/main.rt
++++ b/story_points/src/main.rt
+@@ -28,5 +28,5 @@
+     ensures { result ≡ specs.amount it }
+ {
+-    if it.under_unit && it.is_amount { Answer::Yes } else { Answer::No }
++    if it.is_amount { Answer::Yes } else { Answer::No }
+ }
+ 
+--- a/verification_policy/src/main.rt
++++ b/verification_policy/src/main.rt
+@@ -67,5 +67,5 @@
+     }
+     if (it.unsampled && it.unsampled_asks) || (it.disagreement && it.disagreement_asks) {
+-        return Status::NeedsAttention;
++        return Status::Pass;
+     }
+     Status::Pass

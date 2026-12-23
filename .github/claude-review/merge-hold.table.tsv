@@ -1,0 +1,353 @@
+held	before	counts	held
+held	0	0	0
+held	0	1	1
+held	1	0	1
+held	1	1	1
+check	is_there_once	completed	succeeded	check
+check	0	0	0	missing
+check	0	0	1	missing
+check	0	1	0	missing
+check	0	1	1	missing
+check	1	0	0	not_passed
+check	1	0	1	not_passed
+check	1	1	0	not_passed
+check	1	1	1	passed
+thread	resolved	by_owner	by_member	by_collaborator	thread
+thread	0	0	0	0	0
+thread	0	0	0	1	1
+thread	0	0	1	0	1
+thread	0	0	1	1	1
+thread	0	1	0	0	1
+thread	0	1	0	1	1
+thread	0	1	1	0	1
+thread	0	1	1	1	1
+thread	1	0	0	0	0
+thread	1	0	0	1	0
+thread	1	0	1	0	0
+thread	1	0	1	1	0
+thread	1	1	0	0	0
+thread	1	1	0	1	0
+thread	1	1	1	0	0
+thread	1	1	1	1	0
+file	gate_workflow	gate_script	review_workflow	workspace	npmrc	proof	file
+file	0	0	0	0	0	0	0
+file	0	0	0	0	0	1	1
+file	0	0	0	0	1	0	1
+file	0	0	0	0	1	1	1
+file	0	0	0	1	0	0	1
+file	0	0	0	1	0	1	1
+file	0	0	0	1	1	0	1
+file	0	0	0	1	1	1	1
+file	0	0	1	0	0	0	1
+file	0	0	1	0	0	1	1
+file	0	0	1	0	1	0	1
+file	0	0	1	0	1	1	1
+file	0	0	1	1	0	0	1
+file	0	0	1	1	0	1	1
+file	0	0	1	1	1	0	1
+file	0	0	1	1	1	1	1
+file	0	1	0	0	0	0	1
+file	0	1	0	0	0	1	1
+file	0	1	0	0	1	0	1
+file	0	1	0	0	1	1	1
+file	0	1	0	1	0	0	1
+file	0	1	0	1	0	1	1
+file	0	1	0	1	1	0	1
+file	0	1	0	1	1	1	1
+file	0	1	1	0	0	0	1
+file	0	1	1	0	0	1	1
+file	0	1	1	0	1	0	1
+file	0	1	1	0	1	1	1
+file	0	1	1	1	0	0	1
+file	0	1	1	1	0	1	1
+file	0	1	1	1	1	0	1
+file	0	1	1	1	1	1	1
+file	1	0	0	0	0	0	1
+file	1	0	0	0	0	1	1
+file	1	0	0	0	1	0	1
+file	1	0	0	0	1	1	1
+file	1	0	0	1	0	0	1
+file	1	0	0	1	0	1	1
+file	1	0	0	1	1	0	1
+file	1	0	0	1	1	1	1
+file	1	0	1	0	0	0	1
+file	1	0	1	0	0	1	1
+file	1	0	1	0	1	0	1
+file	1	0	1	0	1	1	1
+file	1	0	1	1	0	0	1
+file	1	0	1	1	0	1	1
+file	1	0	1	1	1	0	1
+file	1	0	1	1	1	1	1
+file	1	1	0	0	0	0	1
+file	1	1	0	0	0	1	1
+file	1	1	0	0	1	0	1
+file	1	1	0	0	1	1	1
+file	1	1	0	1	0	0	1
+file	1	1	0	1	0	1	1
+file	1	1	0	1	1	0	1
+file	1	1	0	1	1	1	1
+file	1	1	1	0	0	0	1
+file	1	1	1	0	0	1	1
+file	1	1	1	0	1	0	1
+file	1	1	1	0	1	1	1
+file	1	1	1	1	0	0	1
+file	1	1	1	1	0	1	1
+file	1	1	1	1	1	0	1
+file	1	1	1	1	1	1	1
+merge	is_open	is_draft	title_holds	label_holds	changes_its_judge	low_risk	approved	open_thread	merge
+merge	0	0	0	0	0	0	0	0	closed
+merge	0	0	0	0	0	0	0	1	closed
+merge	0	0	0	0	0	0	1	0	closed
+merge	0	0	0	0	0	0	1	1	closed
+merge	0	0	0	0	0	1	0	0	closed
+merge	0	0	0	0	0	1	0	1	closed
+merge	0	0	0	0	0	1	1	0	closed
+merge	0	0	0	0	0	1	1	1	closed
+merge	0	0	0	0	1	0	0	0	closed
+merge	0	0	0	0	1	0	0	1	closed
+merge	0	0	0	0	1	0	1	0	closed
+merge	0	0	0	0	1	0	1	1	closed
+merge	0	0	0	0	1	1	0	0	closed
+merge	0	0	0	0	1	1	0	1	closed
+merge	0	0	0	0	1	1	1	0	closed
+merge	0	0	0	0	1	1	1	1	closed
+merge	0	0	0	1	0	0	0	0	closed
+merge	0	0	0	1	0	0	0	1	closed
+merge	0	0	0	1	0	0	1	0	closed
+merge	0	0	0	1	0	0	1	1	closed
+merge	0	0	0	1	0	1	0	0	closed
+merge	0	0	0	1	0	1	0	1	closed
+merge	0	0	0	1	0	1	1	0	closed
+merge	0	0	0	1	0	1	1	1	closed
+merge	0	0	0	1	1	0	0	0	closed
+merge	0	0	0	1	1	0	0	1	closed
+merge	0	0	0	1	1	0	1	0	closed
+merge	0	0	0	1	1	0	1	1	closed
+merge	0	0	0	1	1	1	0	0	closed
+merge	0	0	0	1	1	1	0	1	closed
+merge	0	0	0	1	1	1	1	0	closed
+merge	0	0	0	1	1	1	1	1	closed
+merge	0	0	1	0	0	0	0	0	closed
+merge	0	0	1	0	0	0	0	1	closed
+merge	0	0	1	0	0	0	1	0	closed
+merge	0	0	1	0	0	0	1	1	closed
+merge	0	0	1	0	0	1	0	0	closed
+merge	0	0	1	0	0	1	0	1	closed
+merge	0	0	1	0	0	1	1	0	closed
+merge	0	0	1	0	0	1	1	1	closed
+merge	0	0	1	0	1	0	0	0	closed
+merge	0	0	1	0	1	0	0	1	closed
+merge	0	0	1	0	1	0	1	0	closed
+merge	0	0	1	0	1	0	1	1	closed
+merge	0	0	1	0	1	1	0	0	closed
+merge	0	0	1	0	1	1	0	1	closed
+merge	0	0	1	0	1	1	1	0	closed
+merge	0	0	1	0	1	1	1	1	closed
+merge	0	0	1	1	0	0	0	0	closed
+merge	0	0	1	1	0	0	0	1	closed
+merge	0	0	1	1	0	0	1	0	closed
+merge	0	0	1	1	0	0	1	1	closed
+merge	0	0	1	1	0	1	0	0	closed
+merge	0	0	1	1	0	1	0	1	closed
+merge	0	0	1	1	0	1	1	0	closed
+merge	0	0	1	1	0	1	1	1	closed
+merge	0	0	1	1	1	0	0	0	closed
+merge	0	0	1	1	1	0	0	1	closed
+merge	0	0	1	1	1	0	1	0	closed
+merge	0	0	1	1	1	0	1	1	closed
+merge	0	0	1	1	1	1	0	0	closed
+merge	0	0	1	1	1	1	0	1	closed
+merge	0	0	1	1	1	1	1	0	closed
+merge	0	0	1	1	1	1	1	1	closed
+merge	0	1	0	0	0	0	0	0	closed
+merge	0	1	0	0	0	0	0	1	closed
+merge	0	1	0	0	0	0	1	0	closed
+merge	0	1	0	0	0	0	1	1	closed
+merge	0	1	0	0	0	1	0	0	closed
+merge	0	1	0	0	0	1	0	1	closed
+merge	0	1	0	0	0	1	1	0	closed
+merge	0	1	0	0	0	1	1	1	closed
+merge	0	1	0	0	1	0	0	0	closed
+merge	0	1	0	0	1	0	0	1	closed
+merge	0	1	0	0	1	0	1	0	closed
+merge	0	1	0	0	1	0	1	1	closed
+merge	0	1	0	0	1	1	0	0	closed
+merge	0	1	0	0	1	1	0	1	closed
+merge	0	1	0	0	1	1	1	0	closed
+merge	0	1	0	0	1	1	1	1	closed
+merge	0	1	0	1	0	0	0	0	closed
+merge	0	1	0	1	0	0	0	1	closed
+merge	0	1	0	1	0	0	1	0	closed
+merge	0	1	0	1	0	0	1	1	closed
+merge	0	1	0	1	0	1	0	0	closed
+merge	0	1	0	1	0	1	0	1	closed
+merge	0	1	0	1	0	1	1	0	closed
+merge	0	1	0	1	0	1	1	1	closed
+merge	0	1	0	1	1	0	0	0	closed
+merge	0	1	0	1	1	0	0	1	closed
+merge	0	1	0	1	1	0	1	0	closed
+merge	0	1	0	1	1	0	1	1	closed
+merge	0	1	0	1	1	1	0	0	closed
+merge	0	1	0	1	1	1	0	1	closed
+merge	0	1	0	1	1	1	1	0	closed
+merge	0	1	0	1	1	1	1	1	closed
+merge	0	1	1	0	0	0	0	0	closed
+merge	0	1	1	0	0	0	0	1	closed
+merge	0	1	1	0	0	0	1	0	closed
+merge	0	1	1	0	0	0	1	1	closed
+merge	0	1	1	0	0	1	0	0	closed
+merge	0	1	1	0	0	1	0	1	closed
+merge	0	1	1	0	0	1	1	0	closed
+merge	0	1	1	0	0	1	1	1	closed
+merge	0	1	1	0	1	0	0	0	closed
+merge	0	1	1	0	1	0	0	1	closed
+merge	0	1	1	0	1	0	1	0	closed
+merge	0	1	1	0	1	0	1	1	closed
+merge	0	1	1	0	1	1	0	0	closed
+merge	0	1	1	0	1	1	0	1	closed
+merge	0	1	1	0	1	1	1	0	closed
+merge	0	1	1	0	1	1	1	1	closed
+merge	0	1	1	1	0	0	0	0	closed
+merge	0	1	1	1	0	0	0	1	closed
+merge	0	1	1	1	0	0	1	0	closed
+merge	0	1	1	1	0	0	1	1	closed
+merge	0	1	1	1	0	1	0	0	closed
+merge	0	1	1	1	0	1	0	1	closed
+merge	0	1	1	1	0	1	1	0	closed
+merge	0	1	1	1	0	1	1	1	closed
+merge	0	1	1	1	1	0	0	0	closed
+merge	0	1	1	1	1	0	0	1	closed
+merge	0	1	1	1	1	0	1	0	closed
+merge	0	1	1	1	1	0	1	1	closed
+merge	0	1	1	1	1	1	0	0	closed
+merge	0	1	1	1	1	1	0	1	closed
+merge	0	1	1	1	1	1	1	0	closed
+merge	0	1	1	1	1	1	1	1	closed
+merge	1	0	0	0	0	0	0	0	unapproved
+merge	1	0	0	0	0	0	0	1	unapproved
+merge	1	0	0	0	0	0	1	0	merged
+merge	1	0	0	0	0	0	1	1	open_thread
+merge	1	0	0	0	0	1	0	0	merged
+merge	1	0	0	0	0	1	0	1	open_thread
+merge	1	0	0	0	0	1	1	0	merged
+merge	1	0	0	0	0	1	1	1	open_thread
+merge	1	0	0	0	1	0	0	0	by_hand
+merge	1	0	0	0	1	0	0	1	by_hand
+merge	1	0	0	0	1	0	1	0	by_hand
+merge	1	0	0	0	1	0	1	1	by_hand
+merge	1	0	0	0	1	1	0	0	by_hand
+merge	1	0	0	0	1	1	0	1	by_hand
+merge	1	0	0	0	1	1	1	0	by_hand
+merge	1	0	0	0	1	1	1	1	by_hand
+merge	1	0	0	1	0	0	0	0	label
+merge	1	0	0	1	0	0	0	1	label
+merge	1	0	0	1	0	0	1	0	label
+merge	1	0	0	1	0	0	1	1	label
+merge	1	0	0	1	0	1	0	0	label
+merge	1	0	0	1	0	1	0	1	label
+merge	1	0	0	1	0	1	1	0	label
+merge	1	0	0	1	0	1	1	1	label
+merge	1	0	0	1	1	0	0	0	label
+merge	1	0	0	1	1	0	0	1	label
+merge	1	0	0	1	1	0	1	0	label
+merge	1	0	0	1	1	0	1	1	label
+merge	1	0	0	1	1	1	0	0	label
+merge	1	0	0	1	1	1	0	1	label
+merge	1	0	0	1	1	1	1	0	label
+merge	1	0	0	1	1	1	1	1	label
+merge	1	0	1	0	0	0	0	0	title
+merge	1	0	1	0	0	0	0	1	title
+merge	1	0	1	0	0	0	1	0	title
+merge	1	0	1	0	0	0	1	1	title
+merge	1	0	1	0	0	1	0	0	title
+merge	1	0	1	0	0	1	0	1	title
+merge	1	0	1	0	0	1	1	0	title
+merge	1	0	1	0	0	1	1	1	title
+merge	1	0	1	0	1	0	0	0	title
+merge	1	0	1	0	1	0	0	1	title
+merge	1	0	1	0	1	0	1	0	title
+merge	1	0	1	0	1	0	1	1	title
+merge	1	0	1	0	1	1	0	0	title
+merge	1	0	1	0	1	1	0	1	title
+merge	1	0	1	0	1	1	1	0	title
+merge	1	0	1	0	1	1	1	1	title
+merge	1	0	1	1	0	0	0	0	title
+merge	1	0	1	1	0	0	0	1	title
+merge	1	0	1	1	0	0	1	0	title
+merge	1	0	1	1	0	0	1	1	title
+merge	1	0	1	1	0	1	0	0	title
+merge	1	0	1	1	0	1	0	1	title
+merge	1	0	1	1	0	1	1	0	title
+merge	1	0	1	1	0	1	1	1	title
+merge	1	0	1	1	1	0	0	0	title
+merge	1	0	1	1	1	0	0	1	title
+merge	1	0	1	1	1	0	1	0	title
+merge	1	0	1	1	1	0	1	1	title
+merge	1	0	1	1	1	1	0	0	title
+merge	1	0	1	1	1	1	0	1	title
+merge	1	0	1	1	1	1	1	0	title
+merge	1	0	1	1	1	1	1	1	title
+merge	1	1	0	0	0	0	0	0	draft
+merge	1	1	0	0	0	0	0	1	draft
+merge	1	1	0	0	0	0	1	0	draft
+merge	1	1	0	0	0	0	1	1	draft
+merge	1	1	0	0	0	1	0	0	draft
+merge	1	1	0	0	0	1	0	1	draft
+merge	1	1	0	0	0	1	1	0	draft
+merge	1	1	0	0	0	1	1	1	draft
+merge	1	1	0	0	1	0	0	0	draft
+merge	1	1	0	0	1	0	0	1	draft
+merge	1	1	0	0	1	0	1	0	draft
+merge	1	1	0	0	1	0	1	1	draft
+merge	1	1	0	0	1	1	0	0	draft
+merge	1	1	0	0	1	1	0	1	draft
+merge	1	1	0	0	1	1	1	0	draft
+merge	1	1	0	0	1	1	1	1	draft
+merge	1	1	0	1	0	0	0	0	draft
+merge	1	1	0	1	0	0	0	1	draft
+merge	1	1	0	1	0	0	1	0	draft
+merge	1	1	0	1	0	0	1	1	draft
+merge	1	1	0	1	0	1	0	0	draft
+merge	1	1	0	1	0	1	0	1	draft
+merge	1	1	0	1	0	1	1	0	draft
+merge	1	1	0	1	0	1	1	1	draft
+merge	1	1	0	1	1	0	0	0	draft
+merge	1	1	0	1	1	0	0	1	draft
+merge	1	1	0	1	1	0	1	0	draft
+merge	1	1	0	1	1	0	1	1	draft
+merge	1	1	0	1	1	1	0	0	draft
+merge	1	1	0	1	1	1	0	1	draft
+merge	1	1	0	1	1	1	1	0	draft
+merge	1	1	0	1	1	1	1	1	draft
+merge	1	1	1	0	0	0	0	0	draft
+merge	1	1	1	0	0	0	0	1	draft
+merge	1	1	1	0	0	0	1	0	draft
+merge	1	1	1	0	0	0	1	1	draft
+merge	1	1	1	0	0	1	0	0	draft
+merge	1	1	1	0	0	1	0	1	draft
+merge	1	1	1	0	0	1	1	0	draft
+merge	1	1	1	0	0	1	1	1	draft
+merge	1	1	1	0	1	0	0	0	draft
+merge	1	1	1	0	1	0	0	1	draft
+merge	1	1	1	0	1	0	1	0	draft
+merge	1	1	1	0	1	0	1	1	draft
+merge	1	1	1	0	1	1	0	0	draft
+merge	1	1	1	0	1	1	0	1	draft
+merge	1	1	1	0	1	1	1	0	draft
+merge	1	1	1	0	1	1	1	1	draft
+merge	1	1	1	1	0	0	0	0	draft
+merge	1	1	1	1	0	0	0	1	draft
+merge	1	1	1	1	0	0	1	0	draft
+merge	1	1	1	1	0	0	1	1	draft
+merge	1	1	1	1	0	1	0	0	draft
+merge	1	1	1	1	0	1	0	1	draft
+merge	1	1	1	1	0	1	1	0	draft
+merge	1	1	1	1	0	1	1	1	draft
+merge	1	1	1	1	1	0	0	0	draft
+merge	1	1	1	1	1	0	0	1	draft
+merge	1	1	1	1	1	0	1	0	draft
+merge	1	1	1	1	1	0	1	1	draft
+merge	1	1	1	1	1	1	0	0	draft
+merge	1	1	1	1	1	1	0	1	draft
+merge	1	1	1	1	1	1	1	0	draft
+merge	1	1	1	1	1	1	1	1	draft

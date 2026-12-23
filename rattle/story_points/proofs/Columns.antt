@@ -1,0 +1,118 @@
+-- When a table has a column of story points, for any number of columns and of rows.
+
+from Rattle.row_search.specs use Among, finds
+from Rattle.row_search.specs.Lemmas.Search use found_is_some_row, some_row_is_found
+from Rattle.story_points.specs use
+    Document, Header, Row, cells_of, column, is_counted, story_points, table_of
+from Rattle.story_points.types use Cell, Present, Table
+from std.Bool use Bool, cond, false, true
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, ◌≡◌
+
+-- Some header names story points in words.
+abbrev pub IsNamed : Document → Type 0
+IsNamed it = (header : Header) × Among header it.headers × (header.names_story_points ≡ true)
+
+-- Some header is one of requirements only, or some row begins with a requirement.
+abbrev pub IsOfRequirements : Document → Type 0
+IsOfRequirements it =
+    ((header : Header) × Among header it.headers × (header.names_a_requirement ≡ true))
+    ⊎ ((row : Row) × Among row it.rows × (row.begins_with_a_requirement ≡ true))
+
+-- Some row has an amount in a column whose header is the unit alone.
+abbrev pub HasAmount : Document → Type 0
+HasAmount it =
+    (row : Row) × Among row it.rows
+    × (cell : Cell) × Among cell (cells_of it.headers row.amounts)
+    × (cell.under_unit ≡ true) × (cell.is_amount ≡ true)
+
+counted : (it : Cell) → is_counted it ≡ true → (it.under_unit ≡ true) × (it.is_amount ≡ true)
+counted it is = grind_qf
+
+counts : (it : Cell) → it.under_unit ≡ true → it.is_amount ≡ true → is_counted it ≡ true
+counts it unit is = grind_qf
+
+unnamed : (it : Table)
+    → story_points it ≡ Present
+    → it.named_in_words ≡ false
+    → (cond it.requirement_header true it.requirement_row ≡ true) × (it.has_amount ≡ true)
+unnamed it is without = grind_qf
+
+headed : (it : Table)
+    → cond it.requirement_header true it.requirement_row ≡ true
+    → it.requirement_header ≡ false
+    → it.requirement_row ≡ true
+headed it is without = grind_qf
+
+named_is_present : (it : Table) → it.named_in_words ≡ true → story_points it ≡ Present
+named_is_present it is = grind_qf
+
+counted_is_present : (it : Table)
+    → cond it.requirement_header true it.requirement_row ≡ true
+    → it.has_amount ≡ true
+    → story_points it ≡ Present
+counted_is_present it of has = grind_qf
+
+by_either : (one other : Bool) → (one ≡ true) ⊎ (other ≡ true) → cond one true other ≡ true
+by_either one other (inl is) = grind_qf
+by_either one other (inr is) = grind_qf
+
+of_requirements : (it : Document)
+    → cond (table_of it).requirement_header true (table_of it).requirement_row ≡ true
+    → IsOfRequirements it
+of_requirements it is =
+    by_header (table_of it).requirement_header refl where
+  by_header : (this : Bool) → (table_of it).requirement_header ≡ this → IsOfRequirements it
+  by_header true found =
+      inl (found_is_some_row (λ (header : Header). header.names_a_requirement) it.headers found)
+  by_header false none =
+      inr
+        (found_is_some_row (λ (row : Row). row.begins_with_a_requirement) it.rows
+          (headed (table_of it) is none))
+
+-- A column that is found is there.
+pub a_found_column_is_there : (it : Document)
+    → column it ≡ Present
+    → IsNamed it ⊎ (IsOfRequirements it × HasAmount it)
+a_found_column_is_there it is =
+    by_words (table_of it).named_in_words refl where
+  by_words : (this : Bool)
+      → (table_of it).named_in_words ≡ this
+      → IsNamed it ⊎ (IsOfRequirements it × HasAmount it)
+  by_words true found =
+      inl (found_is_some_row (λ (header : Header). header.names_story_points) it.headers found)
+  by_words false none =
+      let (of, has) = unnamed (table_of it) is none in
+      let row =
+          found_is_some_row (λ (row : Row). finds is_counted (cells_of it.headers row.amounts))
+            it.rows has in
+      let cell = found_is_some_row is_counted (cells_of it.headers row.0.amounts) row.2 in
+      let (unit, amount) = counted cell.0 cell.2 in
+      inr
+        (of_requirements it of,
+          (row.0, row.1, cell.0, cell.1, unit, amount))
+
+-- And one that is there is found.
+pub a_column_named_in_words_is_found : (it : Document) → IsNamed it → column it ≡ Present
+a_column_named_in_words_is_found it (header, among, is) =
+    named_is_present (table_of it)
+      (some_row_is_found (λ (one : Header). one.names_story_points) it.headers header among is)
+
+pub a_column_of_amounts_is_found : (it : Document)
+    → IsOfRequirements it
+    → HasAmount it
+    → column it ≡ Present
+a_column_of_amounts_is_found it of (row, among, cell, inside, unit, is) =
+    counted_is_present (table_of it)
+      (by_either (table_of it).requirement_header (table_of it).requirement_row (told of))
+      (some_row_is_found (λ (one : Row). finds is_counted (cells_of it.headers one.amounts))
+        it.rows row among
+        (some_row_is_found is_counted (cells_of it.headers row.amounts) cell inside
+          (counts cell unit is))) where
+  told : IsOfRequirements it
+      → ((table_of it).requirement_header ≡ true) ⊎ ((table_of it).requirement_row ≡ true)
+  told (inl (header, there, names)) =
+      inl
+        (some_row_is_found (λ (one : Header). one.names_a_requirement) it.headers header there names)
+  told (inr (first, there, begins)) =
+      inr (some_row_is_found (λ (one : Row). one.begins_with_a_requirement) it.rows first there begins)

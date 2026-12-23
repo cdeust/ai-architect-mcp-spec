@@ -5,6 +5,8 @@
   works for one user and not for 1,000, the code is bad". The same holds for time: a run on
   GitHub must not take days, nor a release hours, and both must last.
 - **Applies to:** the hosted gate, and the runs of GitHub.
+- **Proved by:** [the decisions of the CI](proved-ci-decisions.md). What the judge refuses, whether
+  the shares are whole and what is started again are read from tables that proved programs print.
 
 ## Context
 
@@ -68,16 +70,17 @@ job was not acquired by Runner of type hosted even after multiple attempts".
    together up to an even share, and the mutants of one span always do: the tool runs all it
    makes of a span, or none. The largest group goes first, to the lane with the fewest. So the
    tool runs the mutants of a share and no other. The plugin knows a file by the name the tool
-   gives it, so two files of one lane never lend each other a mutant. `shareMutants` carries the
-   argument; the tests check it on 60 trees of expressions, and with the tool itself on two files
-   of the same length.
+   gives it, so two files of one lane never lend each other a mutant. `evenShares` of
+   `scripts/gate/shares.mjs` carries the argument; the tests check it on 60 trees of expressions,
+   and with the tool itself on two files of the same length. Whatever it makes is checked before a
+   lane runs: each mutant in one lane, once, and those of a span together (`rattle/lane_shares`).
 3. **The count of lanes follows the change:** the changed production lines, times 2.06 s, over
    223 s, rounded up. 223 s is what is left of the longest job that is not divided
    (`gate-macos`, 408 s) once the 185 s of a lane are taken. 2.06 s is measured: 2.93 s for a
    mutant, times 1,012 mutants on 1,440 lines. They are in `delivery-gate.json` with their
    derivation, and each lane prints its measured seconds beside the planned ones.
    **Its mutants decide how many of those lanes work.** The plan reads git, which knows lines and
-   not mutants, and a comment outside every function is a line without one. So a lane lists the
+   not mutants, and a comment that no mutant spans is on a line without one. So a lane lists the
    mutants before it builds anything, as many lanes as the mutants fill (2.93 s each, over 223 s)
    share them, and one past those ends there. A lane reaches that point 25 s after it starts (run 51280247626).
 4. **The 256 jobs of a matrix are GitHub's limit**, so past them the plan says on its log that
@@ -94,7 +97,7 @@ job was not acquired by Runner of type hosted even after multiple attempts".
    pilot of `tested-receipt.yml` does this. The gain is 2.5 minutes at most, and until the
    receipt is required, a release that trusts an unproved artifact would weaken the check.
 
-No held file changes: `gate.yml` already asks the plan for its lanes. The gate that judges a
+`gate.yml` already asked the plan for its lanes. The gate that judges a
 pull request is the one of its first parent, so the pull request that brings this change is
 still judged with 15 lanes and whole files.
 

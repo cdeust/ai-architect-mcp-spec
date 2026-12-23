@@ -26,8 +26,9 @@ What the resolver cannot merge, the owner merges by hand, as architect-os docume
 (docs/infrastructure.md there, "Denial of service: a pull request that nothing merges"): a
 pull request from a fork (no review is made of it), a Dependabot update that is not low-risk
 (Dependabot's own get no review), and a pull request that changes what judges pull requests
-(the gate workflows, `.github/gate/`, `claude-review.yml`, `pnpm-workspace.yaml`, any `.npmrc`,
-or a file listing GitHub may have cut at 3000, held by the resolver; the
+(the Claude reviews with every file they load, `REVIEW.md`, `CLAUDE.md`, this file, `.claude/`,
+the merge workflows, the gate workflows, `.github/gate/`, `pnpm-workspace.yaml`, any `.npmrc`,
+what runs the proofs, or a file listing GitHub may have cut at 3000, held by the resolver; the
 lockfile entry of better-sqlite3, `onlyBuiltDependencies` or the hosted lanes, refused by the
 gate: CONTRIBUTING.md, "Continuous integration"). No agent merges, by hand or otherwise.
 CI is the authority: it exists to catch regressions and enforce the engineering standards.
@@ -42,7 +43,8 @@ the prompt was written before the contract, and the repository's own standards a
 1. **The gate and the Claude review of the head decide the merge** (owner decision of
    30 November 2026: this CI mirrors the one of `cdeust/architect-os`). The resolver merges
    a pull request when the jobs `gate-linux` and `gate-macos` of `gate.yml`, the required
-   checks of `main`, succeeded on its head, and the last Claude review of that same head ended
+   checks of `main`, and `gate-linux-proofs`, which proves the decisions of the CI and of the
+   policy (docs/design/proved-ci-decisions.md), succeeded on its head, and the last Claude review of that same head ended
    with the step `Verdict approve`. The review runs from the files of `main`
    ([decision](design/reviews-of-any-size.md)); the resolver reads the step and never a
    comment, those of the review included. The review has no size limit: a large diff is
@@ -90,7 +92,7 @@ the prompt was written before the contract, and the repository's own standards a
    the gate of the first parent; `gate-macos` runs that gate whole; CONTRIBUTING.md,
    "Continuous integration") and the Pipeline judge the head of every pull request. A run
    of a head that a later push superseded is cancelled, and that head cannot merge: the
-   resolver requires `gate-linux` and `gate-macos` on the exact head it merges. The pull
+   resolver requires `gate-linux`, `gate-linux-proofs` and `gate-macos` on the exact head it merges. The pull
    request body says what the change proves and which hosted checks prove it. A local run
    (`pnpm gate`, one command of `ci.json`) stays a tool, to learn sooner or to diagnose a
    hosted failure its log does not explain; it is never a condition of a push, with one
@@ -123,7 +125,7 @@ the prompt was written before the contract, and the repository's own standards a
     local, so the branch diverged. Owner decision of 19 November 2026: sessions
     work in small batches.
     Mark the pull request ready once a successful run of `gate.yml` on the current head has
-    `gate-linux` and `gate-macos` passing. Marking it ready starts the Claude review of that
+    `gate-linux` and `gate-macos` passing (`gate-linux` needs the proofs). Marking it ready starts the Claude review of that
     head, a reviewer other than its author (`ready_for_review`, in
     `.github/workflows/claude-review-request.yml`).
     Make each batch worth a hosted run, such as one pass or one slice.

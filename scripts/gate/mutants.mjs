@@ -3,7 +3,7 @@
  * Lists the mutants a change is judged on, in the copy of the judged tree and
  * in its sandbox: `node mutants.mjs`, started from the root of the copy.
  *
- * Reads CHANGES (gate-lib.mjs), the changed lines of each production file as
+ * Reads CHANGES (shares.mjs), the changed lines of each production file as
  * the gate read them from git, and writes LISTED: every mutant the mutation
  * tool makes of those files whose span overlaps a changed line. The mutants
  * are those of the tool itself: its instrumenter, the one installed in the
@@ -14,7 +14,8 @@ import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
-import { CHANGES, LISTED, inOrder, mutantKey, touches } from "./gate-lib.mjs";
+import { touches } from "./acceptance.mjs";
+import { CHANGES, LISTED, inOrder, mutantKey } from "./shares.mjs";
 
 // The tool's own packages, as the tool resolves them: the instrumenter is a dependency of its core, not of the repository.
 const core = createRequire(realpathSync(resolve("node_modules/@stryker-mutator/core/package.json")));

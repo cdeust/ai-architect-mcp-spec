@@ -46,6 +46,7 @@ class WiringTests(unittest.TestCase):
             "gate-linux-plan": "gate-linux-plan",
             "gate-linux-check": "gate-linux-check-${{ matrix.check }}",
             "gate-linux-lane": "gate-linux-lane-${{ matrix.lane }}",
+            "gate-linux-proofs": "gate-linux-proofs",
             "gate-linux": "gate-linux",
             "gate-macos": "gate-macos",
         })
@@ -53,7 +54,7 @@ class WiringTests(unittest.TestCase):
 
     def test_the_judge_requires_the_success_of_every_producer_and_runs_whatever_they_did(self):
         judge = self.jobs["gate-linux"]
-        self.assertEqual(judge["needs"], ["gate-linux-plan", "gate-linux-check", "gate-linux-lane"])
+        self.assertEqual(judge["needs"], ["gate-linux-plan", "gate-linux-check", "gate-linux-lane", "gate-linux-proofs"])
         self.assertEqual(judge["if"], "${{ always() }}")
         first = judge["steps"][0]
         self.assertEqual(first["name"], "Require all producers")
@@ -61,20 +62,17 @@ class WiringTests(unittest.TestCase):
             "PLAN_RESULT": "${{ needs.gate-linux-plan.result }}",
             "CHECKS_RESULT": "${{ needs.gate-linux-check.result }}",
             "LANES_RESULT": "${{ needs.gate-linux-lane.result }}",
+            "PROOFS_RESULT": "${{ needs.gate-linux-proofs.result }}",
         })
         # Each result must be success: failure, cancelled and skipped are red.
         self.assertEqual(first["run"], 'test "$PLAN_RESULT" = success && test "$CHECKS_RESULT" = success '
-                                       '&& test "$LANES_RESULT" = success')
+                                       '&& test "$LANES_RESULT" = success && test "$PROOFS_RESULT" = success')
         script = Path(tempfile.mkdtemp(dir=SCRATCH.name)) / "require.sh"
         script.write_text(first["run"])
-        for results, status in (
-            (("success",) * 3, 0),
-            (("success", "success", "skipped"), 1),
-            (("success", "failure", "success"), 1),
-            (("cancelled", "skipped", "skipped"), 1),
-            (("success", "success", ""), 1),
-        ):
-            env = dict(zip(("PLAN_RESULT", "CHECKS_RESULT", "LANES_RESULT"), results))
+        names = ("PLAN_RESULT", "CHECKS_RESULT", "LANES_RESULT", "PROOFS_RESULT")
+        red = [{name: result} for name in names for result in ("failure", "cancelled", "skipped", "")]
+        for results, status in ([({}, 0)] + [(one, 1) for one in red]):
+            env = {**dict.fromkeys(names, "success"), **results}
             out = subprocess.run(["sh", str(script)], env={"PATH": os.environ["PATH"], **env})
             self.assertEqual(out.returncode, status, results)
 
@@ -98,7 +96,8 @@ class WiringTests(unittest.TestCase):
     def test_every_job_runs_the_gate_written_out_of_the_first_parent_from_a_copy_outside_the_home(self):
         jobs = dict(self.jobs)
         jobs["lane mutation"] = load("gate-lane.yml")["jobs"]["mutation"]
-        del jobs["gate-linux-lane"]
+        # The first calls that file, and the second runs no gate.
+        del jobs["gate-linux-lane"], jobs["gate-linux-proofs"]
         for key, job in jobs.items():
             text = runs(job)
             self.assertEqual(job["env"]["GATE_JUDGE"], "1", key)
@@ -387,6 +386,7 @@ class JudgeOfTheEventTests(unittest.TestCase):
             "delivery-gate.json": json.dumps(weaker),
             "scripts/gate/gate.mjs": "process.exit(0);\n",
             "scripts/gate/gate-lib.mjs": "export const runGate = () => 0;\n",
+            "scripts/gate/gate-acceptance.table.mjs": "export const GATE_ACCEPTANCE_TABLE = '';\n",
             "stryker.config.json": "{}\n",
         })
         out, dest = self.judge(repo)
@@ -395,6 +395,7 @@ class JudgeOfTheEventTests(unittest.TestCase):
         base = git(repo.path, "rev-parse", "HEAD^1")
         self.assertIn(f"of {base}", out.stdout)
         for name in ("delivery-gate.json", "scripts/gate/gate.mjs", "scripts/gate/gate-lib.mjs", "stryker.config.json",
+                     "scripts/gate/acceptance.mjs", "scripts/gate/gate-acceptance.table.mjs",
                      "scripts/gate/canary.mjs", "scripts/gate/profiles/offline.json"):
             self.assertEqual((dest / name).read_bytes(), (ROOT / name).read_bytes(), name)
         self.assertFalse((dest / "README.md").exists())

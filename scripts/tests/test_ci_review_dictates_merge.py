@@ -65,14 +65,12 @@ class FakeApi:
 class ReviewDictatesMergeTests(unittest.TestCase):
     def check(self, runs, jobs):
         api = FakeApi(runs, jobs)
-        resolver()["_review_approves"](PR, HEAD, REPO, api)
+        self.assertIsNone(resolver()["_review_refusal"](PR, HEAD, REPO, api))
         return api
 
     def held(self, runs, jobs, fragment):
-        ns = resolver()
-        with self.assertRaises(ns["PostMergeError"]) as caught:
-            ns["_review_approves"](PR, HEAD, REPO, FakeApi(runs, jobs))
-        self.assertIn(fragment, str(caught.exception))
+        refusal = resolver()["_review_refusal"](PR, HEAD, REPO, FakeApi(runs, jobs))
+        self.assertRegex(refusal, f"^merge held: .*{fragment}")
 
     def test_approve_on_this_head_allows_the_merge(self):
         self.check([run()], {100: [verdict_job("approve")]})
@@ -142,7 +140,9 @@ class ReviewDictatesMergeTests(unittest.TestCase):
     def test_merge_calls_the_review_gate_before_the_put(self):
         text = (ROOT / ".github/workflows/pipeline-post-merge.yml").read_text()
         body = text.split("def _merge_open_pr", 1)[1].split("def _confirm_pr_merge", 1)[0]
-        self.assertLess(body.index("_review_approves("), body.index('"PUT"'))
+        self.assertLess(body.index("_merge_hold_of("), body.index('"PUT"'))
+        before = text.split("def _merge_hold_of", 1)[1].split("def _merge_open_pr", 1)[0]
+        self.assertIn("_review_refusal(", before)
 
     def test_no_comment_is_read(self):
         text = (ROOT / ".github/workflows/pipeline-post-merge.yml").read_text()

@@ -1,0 +1,211 @@
+-- When the resolver merges a pull request.
+
+from Prim.Native.Nat use ℕ
+pub from Rattle.decision_table.specs use Exits, Own, Printing, all_calls
+from Rattle.decision_table.specs use Section, ascii, tables
+from Rattle.row_search.specs use answer_name, finds, held_section, is_yes
+from Rattle.row_search.types use Answer, No, Yes
+from native.List use get_or
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from Rattle.merge_hold.types use
+    ByHand, Check, Closed, Draft, File, Kind, Label, Merged, Missing, NotPassed, OpenThread,
+    Outcome, Passed, Pull, Thread, Title, Unapproved
+-- MEANING
+-- ---- One row
+
+abbrev pub or : Bool → Bool → Bool
+or a b = cond a true b
+
+abbrev pub check : Check → Kind
+check it =
+    cond it.is_there_once (cond it.completed (cond it.succeeded Passed NotPassed) NotPassed) Missing
+
+-- Anyone can comment on a public pull request. Only a thread of the people of the repository holds it.
+abbrev pub thread : Thread → Answer
+thread it = cond it.resolved No (cond (or it.by_owner (or it.by_member it.by_collaborator)) Yes No)
+
+abbrev pub file : File → Answer
+file it =
+    cond (or it.gate_workflow (or it.gate_script (or it.review_workflow
+      (or it.workspace (or it.npmrc it.proof))))) Yes No
+
+abbrev pub merge : Pull → Outcome
+merge it =
+    cond it.is_open (cond it.is_draft Draft (cond it.title_holds Title (cond it.label_holds Label
+      (cond it.changes_its_judge ByHand
+        (cond (or it.low_risk it.approved) (cond it.open_thread OpenThread Merged) Unapproved)))))
+      Closed
+
+-- ---- The whole pull request, with any number of checks, labels, files and threads
+
+abbrev pub is_not_passed : Check → Bool
+is_not_passed it = elim (check it) [ Missing ↦ true | NotPassed ↦ true | Passed ↦ false ]
+
+abbrev pub holds : Thread → Bool
+holds it = is_yes (thread it)
+
+abbrev pub is_by_hand : File → Bool
+is_by_hand it = is_yes (file it)
+
+abbrev pub is_merged : Outcome → Bool
+is_merged it = elim it [
+  | Closed ↦ false
+  | Draft ↦ false
+  | Title ↦ false
+  | Label ↦ false
+  | ByHand ↦ false
+  | Unapproved ↦ false
+  | OpenThread ↦ false
+  | Merged ↦ true
+]
+
+pub record Request : Type 0 where
+  -- The required checks, in the run of the judged head.
+  pub checks : List Check
+  pub is_open : Bool
+  pub is_draft : Bool
+  pub title_holds : Bool
+  -- For each label, whether it holds a merge.
+  pub labels : List Bool
+  pub files : List File
+  pub low_risk : Bool
+  pub approved : Bool
+  pub threads : List Thread
+
+abbrev pub pull_of : Request → Pull
+pull_of it = record {
+  is_open = it.is_open;
+  is_draft = it.is_draft;
+  title_holds = it.title_holds;
+  label_holds = finds (λ label. label) it.labels;
+  changes_its_judge = finds is_by_hand it.files;
+  low_risk = it.low_risk;
+  approved = it.approved;
+  open_thread = finds holds it.threads;
+}
+
+-- The resolver asks for the checks first, and goes no further if one has not passed.
+abbrev pub is_let_in : Request → Bool
+is_let_in it = cond (finds is_not_passed it.checks) false (is_merged (merge (pull_of it)))
+
+-- ---- The table
+
+abbrev pub check_name : Kind → List ℕ
+check_name Missing = ascii "missing"
+check_name NotPassed = ascii "not_passed"
+check_name Passed = ascii "passed"
+
+abbrev pub check_cells : Check → List Bool
+check_cells it = [ it.is_there_once, it.completed, it.succeeded ]
+
+abbrev pub check_of : (cells : List Bool) → Check
+check_of cells = record {
+  is_there_once = get_or cells 0 false;
+  completed = get_or cells 1 false;
+  succeeded = get_or cells 2 false;
+}
+
+abbrev pub check_answer : (cells : List Bool) → List ℕ
+check_answer cells = check_name (check (check_of cells))
+
+abbrev pub check_section : Section
+check_section = record {
+  name = ascii "check\t";
+  title = ascii "is_there_once\tcompleted\tsucceeded\tcheck";
+  columns = 3;
+  answer = check_answer;
+}
+
+abbrev pub thread_cells : Thread → List Bool
+thread_cells it = [ it.resolved, it.by_owner, it.by_member, it.by_collaborator ]
+
+abbrev pub thread_of : (cells : List Bool) → Thread
+thread_of cells = record {
+  resolved = get_or cells 0 false;
+  by_owner = get_or cells 1 false;
+  by_member = get_or cells 2 false;
+  by_collaborator = get_or cells 3 false;
+}
+
+abbrev pub thread_answer : (cells : List Bool) → List ℕ
+thread_answer cells = answer_name (thread (thread_of cells))
+
+abbrev pub thread_section : Section
+thread_section = record {
+  name = ascii "thread\t";
+  title = ascii "resolved\tby_owner\tby_member\tby_collaborator\tthread";
+  columns = 4;
+  answer = thread_answer;
+}
+
+abbrev pub file_cells : File → List Bool
+file_cells it =
+    [ it.gate_workflow, it.gate_script, it.review_workflow, it.workspace, it.npmrc, it.proof ]
+
+abbrev pub file_of : (cells : List Bool) → File
+file_of cells = record {
+  gate_workflow = get_or cells 0 false;
+  gate_script = get_or cells 1 false;
+  review_workflow = get_or cells 2 false;
+  workspace = get_or cells 3 false;
+  npmrc = get_or cells 4 false;
+  proof = get_or cells 5 false;
+}
+
+abbrev pub file_answer : (cells : List Bool) → List ℕ
+file_answer cells = answer_name (file (file_of cells))
+
+abbrev pub file_section : Section
+file_section = record {
+  name = ascii "file\t";
+  title = ascii "gate_workflow\tgate_script\treview_workflow\tworkspace\tnpmrc\tproof\tfile";
+  columns = 6;
+  answer = file_answer;
+}
+
+abbrev pub merge_name : Outcome → List ℕ
+merge_name Closed = ascii "closed"
+merge_name Draft = ascii "draft"
+merge_name Title = ascii "title"
+merge_name Label = ascii "label"
+merge_name ByHand = ascii "by_hand"
+merge_name Unapproved = ascii "unapproved"
+merge_name OpenThread = ascii "open_thread"
+merge_name Merged = ascii "merged"
+
+abbrev pub merge_cells : Pull → List Bool
+merge_cells it =
+    [ it.is_open, it.is_draft, it.title_holds, it.label_holds, it.changes_its_judge, it.low_risk,
+      it.approved, it.open_thread ]
+
+abbrev pub merge_of : (cells : List Bool) → Pull
+merge_of cells = record {
+  is_open = get_or cells 0 false;
+  is_draft = get_or cells 1 false;
+  title_holds = get_or cells 2 false;
+  label_holds = get_or cells 3 false;
+  changes_its_judge = get_or cells 4 false;
+  low_risk = get_or cells 5 false;
+  approved = get_or cells 6 false;
+  open_thread = get_or cells 7 false;
+}
+
+abbrev pub merge_answer : (cells : List Bool) → List ℕ
+merge_answer cells = merge_name (merge (merge_of cells))
+
+abbrev pub merge_section : Section
+merge_section = record {
+  name = ascii "merge\t";
+  title =
+    ascii "is_open\tis_draft\ttitle_holds\tlabel_holds\tchanges_its_judge\tlow_risk\tapproved\topen_thread\tmerge";
+  columns = 8;
+  answer = merge_answer;
+}
+
+abbrev pub table : List ℕ
+table = tables [ held_section, check_section, thread_section, file_section, merge_section ]
+
+-- The committed file is the table itself.
+abbrev pub output : List ℕ
+output = table

@@ -1,0 +1,337 @@
+//! What the delivery gate makes of the mutants that the lanes report, each decision for every combination of what it
+//! reads.
+//!
+//! `touches` says whether a mutant lies on lines that the change touches, `accounted_for` whether a status leaves
+//! nothing to do, `mutant` what one mutant is to the gate, and `gate` whether the change is accepted. Each is proved to
+//! be its specification. `proofs/Acceptance.antt` says what they come to together, over any number of mutants, of lanes
+//! and of files: the change is accepted exactly when nothing at all is wrong.
+//!
+//! `main` is proved to write `specs.output` and nothing else. `scripts/gate/gate-acceptance.table.mjs` is that output,
+//! and `scripts/gate/acceptance.mjs` reads each decision from there.
+
+#![targets("x86_64-linux")]
+
+use decision_table::{Decision, print, push_table};
+use row_search::{Answer, TallyTable, answer_name};
+
+/// The lines of a mutant against the lines of one place that the change touches.
+#[derive(Clone, Copy)]
+pub struct Overlap {
+    /// The mutant begins on the last of those lines, or before it.
+    begins_by_last: bool,
+    /// It ends on the first of them, or after it.
+    ends_from_first: bool,
+}
+
+#[total]
+pub fn touches(it: Overlap) -> Answer
+    ensures { result ≡ specs.touches it }
+{
+    if it.begins_by_last && it.ends_from_first { Answer::Yes } else { Answer::No }
+}
+
+/// The status that the mutation tool gives a mutant. A status that is none of these has no cell that holds.
+#[derive(Clone, Copy)]
+pub struct Status {
+    /// A test failed on it.
+    killed: bool,
+    timed_out: bool,
+    /// The code did not load with it, which no run of the suite survives.
+    not_loaded: bool,
+    /// Nor did it compile.
+    not_compiled: bool,
+    /// The source says to leave it out.
+    ignored: bool,
+    /// The source gives the reason, which is that no test can tell it from the original.
+    called_equivalent: bool,
+}
+
+#[total]
+pub fn accounted_for(it: Status) -> Answer
+    ensures { result ≡ specs.accounted_for it }
+{
+    if it.killed || it.timed_out || it.not_loaded || it.not_compiled {
+        return Answer::Yes;
+    }
+    if it.ignored && it.called_equivalent { Answer::Yes } else { Answer::No }
+}
+
+/// What one mutant is to the gate.
+#[derive(Clone, Copy)]
+pub enum Verdict {
+    /// It is of another change.
+    IsElsewhere,
+    /// It is of another text.
+    HasNoPlace,
+    IsUndetected,
+    IsPassed,
+}
+
+/// What a lane reports of one mutant.
+#[derive(Clone, Copy)]
+pub struct Report {
+    on_changed_line: bool,
+    /// The file of the change has the place where it begins.
+    start_in_text: bool,
+    /// It has the place where it ends.
+    end_in_text: bool,
+    /// It does not end before it begins.
+    begins_by_end: bool,
+    accounted_for: bool,
+}
+
+#[total]
+pub fn mutant(it: Report) -> Verdict
+    ensures { result ≡ specs.mutant it }
+{
+    if !it.on_changed_line {
+        return Verdict::IsElsewhere;
+    }
+    if !it.start_in_text || !it.end_in_text || !it.begins_by_end {
+        return Verdict::HasNoPlace;
+    }
+    if it.accounted_for { Verdict::IsPassed } else { Verdict::IsUndetected }
+}
+
+/// What the gate says of a change: the first thing that is wrong, or that nothing is.
+#[derive(Clone, Copy)]
+pub enum Outcome {
+    Elsewhere,
+    NoPlace,
+    AnotherList,
+    MutationOff,
+    Undetected,
+    Accepted,
+}
+
+/// What the lanes report together.
+#[derive(Clone, Copy)]
+pub struct Evidence {
+    /// Some mutant is on no line that the change touches.
+    elsewhere: bool,
+    /// Some mutant is at a place that its file has not.
+    no_place: bool,
+    /// Some lane shared out another list of mutants than the one reported.
+    another_list: bool,
+    /// Some file turns the tool off for more than a line.
+    mutation_off: bool,
+    /// Some mutant is not accounted for.
+    undetected: bool,
+}
+
+#[total]
+pub fn gate(it: Evidence) -> Outcome
+    ensures { result ≡ specs.gate it }
+{
+    if it.elsewhere {
+        return Outcome::Elsewhere;
+    }
+    if it.no_place {
+        return Outcome::NoPlace;
+    }
+    if it.another_list {
+        return Outcome::AnotherList;
+    }
+    if it.mutation_off {
+        return Outcome::MutationOff;
+    }
+    if it.undetected { Outcome::Undetected } else { Outcome::Accepted }
+}
+
+#[total]
+fn mutant_name(it: Verdict) -> &'static str
+    ensures { result.now ≡ specs.mutant_name it }
+{
+    match it {
+        Verdict::IsElsewhere => "elsewhere",
+        Verdict::HasNoPlace => "no_place",
+        Verdict::IsUndetected => "undetected",
+        Verdict::IsPassed => "passed",
+    }
+}
+
+#[total]
+fn gate_name(it: Outcome) -> &'static str
+    ensures { result.now ≡ specs.gate_name it }
+{
+    match it {
+        Outcome::Elsewhere => "elsewhere",
+        Outcome::NoPlace => "no_place",
+        Outcome::AnotherList => "another_list",
+        Outcome::MutationOff => "mutation_off",
+        Outcome::Undetected => "undetected",
+        Outcome::Accepted => "accepted",
+    }
+}
+
+struct OverlapTable;
+
+impl Decision for OverlapTable {
+    ghost name = { specs.touches_section.name };
+    ghost title = { specs.touches_section.title };
+    ghost columns = { 2 };
+    ghost answer = { specs.touches_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "touches\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "begins_by_last\tends_from_first\ttouches"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        2
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        answer_name(touches(Overlap {
+            begins_by_last: cells[0],
+            ends_from_first: cells[1],
+        }))
+    }
+}
+
+struct StatusTable;
+
+impl Decision for StatusTable {
+    ghost name = { specs.accounted_for_section.name };
+    ghost title = { specs.accounted_for_section.title };
+    ghost columns = { 6 };
+    ghost answer = { specs.accounted_for_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "accounted_for\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "killed\ttimed_out\tnot_loaded\tnot_compiled\tignored\tcalled_equivalent\taccounted_for"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        6
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        answer_name(accounted_for(Status {
+            killed: cells[0],
+            timed_out: cells[1],
+            not_loaded: cells[2],
+            not_compiled: cells[3],
+            ignored: cells[4],
+            called_equivalent: cells[5],
+        }))
+    }
+}
+
+struct ReportTable;
+
+impl Decision for ReportTable {
+    ghost name = { specs.mutant_section.name };
+    ghost title = { specs.mutant_section.title };
+    ghost columns = { 5 };
+    ghost answer = { specs.mutant_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "mutant\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "on_changed_line\tstart_in_text\tend_in_text\tbegins_by_end\taccounted_for\tmutant"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        5
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        mutant_name(mutant(Report {
+            on_changed_line: cells[0],
+            start_in_text: cells[1],
+            end_in_text: cells[2],
+            begins_by_end: cells[3],
+            accounted_for: cells[4],
+        }))
+    }
+}
+
+struct EvidenceTable;
+
+impl Decision for EvidenceTable {
+    ghost name = { specs.gate_section.name };
+    ghost title = { specs.gate_section.title };
+    ghost columns = { 5 };
+    ghost answer = { specs.gate_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "gate\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "elsewhere\tno_place\tanother_list\tmutation_off\tundetected\tgate"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        5
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        gate_name(gate(Evidence {
+            elsewhere: cells[0],
+            no_place: cells[1],
+            another_list: cells[2],
+            mutation_off: cells[3],
+            undetected: cells[4],
+        }))
+    }
+}
+
+#[total]
+fn push_text(text: &mut Vec<u8>, more: &str)
+    ensures { text.new ≡ text.old ++ more.now }
+{
+    text.extend_from_slice(more.as_bytes());
+}
+
+/// The table as a constant of JavaScript.
+#[total]
+fn output() -> Vec<u8>
+    ensures { result ≡ specs.output }
+{
+    let mut text = Vec::new();
+    push_text(
+        &mut text,
+        "// Written by rattle/gate_acceptance, a proved program. Do not edit: CI proves it, runs it and compares.\nexport const GATE_ACCEPTANCE_TABLE = `",
+    );
+    push_table::<TallyTable>(&mut text);
+    push_table::<OverlapTable>(&mut text);
+    push_table::<StatusTable>(&mut text);
+    push_table::<ReportTable>(&mut text);
+    push_table::<EvidenceTable>(&mut text);
+    push_text(&mut text, "`;\n");
+    text
+}
+
+#[never_panics]
+fn main() -> u8
+    always io { specs.Own (specs.Printing specs.output) io.log }
+    ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
+{
+    print(&output())
+}

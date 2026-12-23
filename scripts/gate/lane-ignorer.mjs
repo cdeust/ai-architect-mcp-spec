@@ -11,7 +11,7 @@
  */
 import { readFileSync } from "node:fs";
 import { relative, sep } from "node:path";
-import { SHARE, laneIgnorer } from "./gate-lib.mjs";
+import { SHARE, laneIgnorer } from "./shares.mjs";
 
 /** The file of a node, as the gate names it: the tool hands its name to Babel, which keeps it on the path. */
 const fileOf = (path) => relative(process.cwd(), path.hub.file.opts.filename).replaceAll(sep, "/");

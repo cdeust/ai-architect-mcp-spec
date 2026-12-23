@@ -12,15 +12,20 @@
 #                            production files in lanes (one when there are none); its output only decides what starts.
 #   gate-linux-check-<name>  one job per check, in its sandbox; leaves a receipt bound to the head and the base.
 #   gate-linux-lane-<n>      gate-lane.yml: Stryker on the files of lane n; leaves its manifest and its report.
+#   gate-linux-proofs        proves the programs of rattle/ on the commit that is judged, holds to what they print the
+#                            decision tables that the CI and Spec read, and sees a weakened copy of each refused
+#                            (scripts/ci-rattle.sh, docs/design/proved-ci-decisions.md).
 #   gate-linux               requires every producer's success (any other result is red), derives the plan again
 #                            from its own checkout, refuses an announced plan that differs from it text for text and
 #                            a receipt missing, outside the plan or bound to another head, base or slice, then judges
-#                            the merged reports on the changed lines (scripts/gate/gate-lib.mjs, collectHosted).
+#                            the merged reports on the changed lines (scripts/gate/gate-lib.mjs, collectHosted; scripts/gate/acceptance.mjs).
 # gate-macos runs every sandboxed check on macOS without re-running monolithic mutation testing
 # (already sharded across parallel lanes by gate-linux), matching architect-os.
-# The required checks stay gate-linux and gate-macos (docs/design/ruleset-main.json); no producer is required.
+# The required checks stay gate-linux and gate-macos (docs/design/ruleset-main.json); no producer is required there.
+# The resolver of the merge asks for gate-linux-proofs by name too, so that a gate.yml without it merges nothing.
 #
-# No secret, no cache. The token is the automatic one, restricted to contents: read. The receipts travel as
+# No secret, no cache. The token is the automatic one, restricted to contents: read, and to actions: read for the job
+# that looks for the proofs that a run on main has recorded. The receipts travel as
 # artifacts of this run (gate-check-<name>, gate-lane-<n>), uploaded and downloaded by the pinned artifact actions.
 # Not taken from architect-os, with the reason: its replay job per lane (Spec's gate has no replay of Stryker's
 # verdicts: a lane's report is judged as the local gate judges its one report), its attempt-scoped artifact proofs
@@ -42,7 +47,7 @@
 # what its install writes as the job's user, and the tests the gate runs. A change to the lockfile entries of
 # better-sqlite3, to onlyBuiltDependencies, to package.json's packageManager or pnpm field, or to the hosted lanes is
 # refused by the gate of main (headRefusals); the resolver holds a change to those workflow files, .github/gate/,
-# pnpm-workspace.yaml or an .npmrc for the owner's hand.
+# pnpm-workspace.yaml, an .npmrc or what runs the proofs for the owner's hand.
 name: gate
 
 on:
@@ -231,9 +236,32 @@ jobs:
     with:
       lane: ${{ matrix.lane }}
 
+  gate-linux-proofs:
+    name: gate-linux-proofs
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      # Look for the record that a run on main left of these very files (scripts/ci-rattle.sh).
+      actions: read
+    # source: operational cap, the one the whole gate had in one job. The programs, their proofs and the library they
+    # stand on took 12 min 44 s on a hosted runner (2026-12-23, docs/design/proved-verification-policy.md).
+    timeout-minutes: 60
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Nothing of the pull request runs before this but the script itself: the resolver holds a change to it, to what
+      # it fetches with or to the versions it pins for the owner's hand (CONTRIBUTING.md, "Continuous integration").
+      - name: Prove the decisions
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash scripts/ci-rattle.sh
+
   gate-linux:
     name: gate-linux
-    needs: [gate-linux-plan, gate-linux-check, gate-linux-lane]
+    needs: [gate-linux-plan, gate-linux-check, gate-linux-lane, gate-linux-proofs]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     env:
@@ -250,7 +278,8 @@ jobs:
           PLAN_RESULT: ${{ needs.gate-linux-plan.result }}
           CHECKS_RESULT: ${{ needs.gate-linux-check.result }}
           LANES_RESULT: ${{ needs.gate-linux-lane.result }}
-        run: test "$PLAN_RESULT" = success && test "$CHECKS_RESULT" = success && test "$LANES_RESULT" = success
+          PROOFS_RESULT: ${{ needs.gate-linux-proofs.result }}
+        run: test "$PLAN_RESULT" = success && test "$CHECKS_RESULT" = success && test "$LANES_RESULT" = success && test "$PROOFS_RESULT" = success
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

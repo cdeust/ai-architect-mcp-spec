@@ -1,0 +1,244 @@
+-- What the delivery gate accepts.
+
+from Prim.Native.Nat use ℕ
+pub from Rattle.decision_table.specs use Exits, Own, Printing, all_calls
+from Rattle.decision_table.specs use Section, ascii, tables
+from Rattle.row_search.specs use answer_name, finds, held_section, is_yes
+from Rattle.row_search.types use Answer, No, Yes
+from native.Bool use eqb, leb
+from native.List use get_or
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from Rattle.gate_acceptance.types use
+    Accepted, AnotherList, Elsewhere, Evidence, HasNoPlace, IsElsewhere, IsPassed, IsUndetected,
+    MutationOff, NoPlace, Outcome, Overlap, Report, Status, Undetected, Verdict
+-- MEANING
+-- ---- One row
+
+abbrev pub both : Bool → Bool → Bool
+both a b = cond a b false
+
+abbrev pub not : Bool → Bool
+not a = cond a false true
+
+abbrev pub answer : Bool → Answer
+answer holds = cond holds Yes No
+
+abbrev pub touches : Overlap → Answer
+touches it = answer (both it.begins_by_last it.ends_from_first)
+
+-- A test saw it, or the source says why no test can.
+abbrev pub accounted_for : Status → Answer
+accounted_for it =
+    answer (cond it.killed true (cond it.timed_out true (cond it.not_loaded true
+      (cond it.not_compiled true (both it.ignored it.called_equivalent)))))
+
+abbrev pub mutant : Report → Verdict
+mutant it =
+    cond it.on_changed_line
+      (cond (both it.start_in_text (both it.end_in_text it.begins_by_end)) (cond it.accounted_for IsPassed IsUndetected)
+        HasNoPlace)
+      IsElsewhere
+
+abbrev pub gate : Evidence → Outcome
+gate it =
+    cond it.elsewhere Elsewhere (cond it.no_place NoPlace (cond it.another_list AnotherList
+      (cond it.mutation_off MutationOff (cond it.undetected Undetected Accepted))))
+
+-- ---- The whole report, of any size
+
+-- Lines from the first to the last.
+pub record Lines : Type 0 where
+  pub first : ℕ
+  pub last : ℕ
+
+-- The numbers are what the caller compares.
+abbrev pub overlap_of : (it place : Lines) → Overlap
+overlap_of it place = record {
+  begins_by_last = leb it.first place.last;
+  ends_from_first = leb place.first it.last;
+}
+
+-- Some place that the change touches has a line of these.
+abbrev pub is_on_change : (change : List Lines) → (it : Lines) → Bool
+is_on_change change it = finds (λ place. is_yes (touches (overlap_of it place))) change
+
+pub record Mutant : Type 0 where
+  -- What the change touches of its file: no place at all if the change has not the file.
+  pub change : List Lines
+  pub lines : Lines
+  pub start_in_text : Bool
+  pub end_in_text : Bool
+  pub begins_by_end : Bool
+  pub status : Status
+
+abbrev pub report_of : Mutant → Report
+report_of it = record {
+  on_changed_line = is_on_change it.change it.lines;
+  start_in_text = it.start_in_text;
+  end_in_text = it.end_in_text;
+  begins_by_end = it.begins_by_end;
+  accounted_for = is_yes (accounted_for it.status);
+}
+
+abbrev pub is_elsewhere : Verdict → Bool
+is_elsewhere IsElsewhere = true
+is_elsewhere HasNoPlace = false
+is_elsewhere IsUndetected = false
+is_elsewhere IsPassed = false
+
+abbrev pub has_no_place : Verdict → Bool
+has_no_place IsElsewhere = false
+has_no_place HasNoPlace = true
+has_no_place IsUndetected = false
+has_no_place IsPassed = false
+
+abbrev pub is_undetected : Verdict → Bool
+is_undetected IsElsewhere = false
+is_undetected HasNoPlace = false
+is_undetected IsUndetected = true
+is_undetected IsPassed = false
+
+pub record Change : Type 0 where
+  -- Every mutant that the lanes report.
+  pub mutants : List Mutant
+  -- The digest of all of them, and the one that each lane gives of the list it shared out.
+  pub digest : ℕ
+  pub lanes : List ℕ
+  -- For each file, whether it turns the tool off for more than a line.
+  pub files : List Bool
+
+abbrev pub evidence_of : Change → Evidence
+evidence_of it = record {
+  elsewhere = finds (λ one. is_elsewhere (mutant (report_of one))) it.mutants;
+  no_place = finds (λ one. has_no_place (mutant (report_of one))) it.mutants;
+  another_list = finds (λ lane. not (eqb lane it.digest)) it.lanes;
+  mutation_off = finds (λ file. file) it.files;
+  undetected = finds (λ one. is_undetected (mutant (report_of one))) it.mutants;
+}
+
+abbrev pub outcome : Change → Outcome
+outcome it = gate (evidence_of it)
+
+-- ---- The table
+
+abbrev pub touches_cells : Overlap → List Bool
+touches_cells it = [ it.begins_by_last, it.ends_from_first ]
+
+abbrev pub touches_of : (cells : List Bool) → Overlap
+touches_of cells = record {
+  begins_by_last = get_or cells 0 false;
+  ends_from_first = get_or cells 1 false;
+}
+
+abbrev pub touches_answer : (cells : List Bool) → List ℕ
+touches_answer cells = answer_name (touches (touches_of cells))
+
+abbrev pub touches_section : Section
+touches_section = record {
+  name = ascii "touches\t";
+  title = ascii "begins_by_last\tends_from_first\ttouches";
+  columns = 2;
+  answer = touches_answer;
+}
+
+abbrev pub accounted_for_cells : Status → List Bool
+accounted_for_cells it =
+    [ it.killed, it.timed_out, it.not_loaded, it.not_compiled, it.ignored, it.called_equivalent ]
+
+abbrev pub accounted_for_of : (cells : List Bool) → Status
+accounted_for_of cells = record {
+  killed = get_or cells 0 false;
+  timed_out = get_or cells 1 false;
+  not_loaded = get_or cells 2 false;
+  not_compiled = get_or cells 3 false;
+  ignored = get_or cells 4 false;
+  called_equivalent = get_or cells 5 false;
+}
+
+abbrev pub accounted_for_answer : (cells : List Bool) → List ℕ
+accounted_for_answer cells = answer_name (accounted_for (accounted_for_of cells))
+
+abbrev pub accounted_for_section : Section
+accounted_for_section = record {
+  name = ascii "accounted_for\t";
+  title =
+    ascii "killed\ttimed_out\tnot_loaded\tnot_compiled\tignored\tcalled_equivalent\taccounted_for";
+  columns = 6;
+  answer = accounted_for_answer;
+}
+
+abbrev pub mutant_name : Verdict → List ℕ
+mutant_name IsElsewhere = ascii "elsewhere"
+mutant_name HasNoPlace = ascii "no_place"
+mutant_name IsUndetected = ascii "undetected"
+mutant_name IsPassed = ascii "passed"
+
+abbrev pub mutant_cells : Report → List Bool
+mutant_cells it =
+    [ it.on_changed_line, it.start_in_text, it.end_in_text, it.begins_by_end, it.accounted_for ]
+
+abbrev pub mutant_of : (cells : List Bool) → Report
+mutant_of cells = record {
+  on_changed_line = get_or cells 0 false;
+  start_in_text = get_or cells 1 false;
+  end_in_text = get_or cells 2 false;
+  begins_by_end = get_or cells 3 false;
+  accounted_for = get_or cells 4 false;
+}
+
+abbrev pub mutant_answer : (cells : List Bool) → List ℕ
+mutant_answer cells = mutant_name (mutant (mutant_of cells))
+
+abbrev pub mutant_section : Section
+mutant_section = record {
+  name = ascii "mutant\t";
+  title =
+    ascii "on_changed_line\tstart_in_text\tend_in_text\tbegins_by_end\taccounted_for\tmutant";
+  columns = 5;
+  answer = mutant_answer;
+}
+
+abbrev pub gate_name : Outcome → List ℕ
+gate_name Elsewhere = ascii "elsewhere"
+gate_name NoPlace = ascii "no_place"
+gate_name AnotherList = ascii "another_list"
+gate_name MutationOff = ascii "mutation_off"
+gate_name Undetected = ascii "undetected"
+gate_name Accepted = ascii "accepted"
+
+abbrev pub gate_cells : Evidence → List Bool
+gate_cells it =
+    [ it.elsewhere, it.no_place, it.another_list, it.mutation_off, it.undetected ]
+
+abbrev pub gate_of : (cells : List Bool) → Evidence
+gate_of cells = record {
+  elsewhere = get_or cells 0 false;
+  no_place = get_or cells 1 false;
+  another_list = get_or cells 2 false;
+  mutation_off = get_or cells 3 false;
+  undetected = get_or cells 4 false;
+}
+
+abbrev pub gate_answer : (cells : List Bool) → List ℕ
+gate_answer cells = gate_name (gate (gate_of cells))
+
+abbrev pub gate_section : Section
+gate_section = record {
+  name = ascii "gate\t";
+  title = ascii "elsewhere\tno_place\tanother_list\tmutation_off\tundetected\tgate";
+  columns = 5;
+  answer = gate_answer;
+}
+
+abbrev pub table : List ℕ
+table = tables [ held_section, touches_section, accounted_for_section, mutant_section, gate_section ]
+
+-- The committed file: the table as a constant of JavaScript. The table has no backquote, no backslash and no
+-- dollar sign, so that the constant is the table itself.
+abbrev pub output_begins : List ℕ
+output_begins =
+    ascii "// Written by rattle/gate_acceptance, a proved program. Do not edit: CI proves it, runs it and compares.\nexport const GATE_ACCEPTANCE_TABLE = `"
+
+abbrev pub output : List ℕ
+output = output_begins ++ (table ++ ascii "`;\n")
