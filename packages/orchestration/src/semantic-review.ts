@@ -1,5 +1,5 @@
 import { policyInstructions, policyProof } from "./policy-skills.js";
-import { groundingInstructions } from "./impact-evidence.js";
+import { groundingInstructions, type OperatorAnswer } from "./impact-evidence.js";
 import { createHash } from "node:crypto";
 import { agentSubagentType } from "@prd-gen/core";
 import { promptData } from "@prd-gen/meta-prompting";
@@ -16,24 +16,30 @@ import type { ActionResult, NextAction } from "./types/actions.js";
 import type { PipelineState } from "./types/state.js";
 import { resolveVerifyBudget } from "./handlers/self-check-verify-budget.js";
 
+/** Each question the operator answered in this run, under the ids the scope review cites the two by. */
+function operatorTurns(state: PipelineState) {
+  const { scope_decision: scope, plan_revision: revision, plan_revision_context: revised } = state;
+  return [
+    ...(scope ? [{ question_id: "scope-question", answer_id: "scope-answer", question: scope.question, answer: scope.answer }] : []),
+    ...(revision && revised ? [{ question_id: "plan-revision-question", answer_id: "plan-revision-answer",
+      question: revised.acceptance.text + "\n" + revised.question, answer: revision.clarification }] : []),
+    ...state.clarifications.flatMap(({ question, answer }, index) => answer?.trim()
+      ? [{ question_id: "question-" + index, answer_id: "answer-" + index, question, answer }] : []),
+  ];
+}
+
+/** What the operator answered in this run, for a reader that needs no id to cite it by. */
+export function operatorAnswers(state: PipelineState): OperatorAnswer[] {
+  return operatorTurns(state).map(({ question, answer }) => ({ question, answer }));
+}
+
 function reviewSources(state: PipelineState) {
   return [
     { source_id: "request", kind: "operator", text: state.feature_description },
-    ...(state.scope_decision ? [
-      { source_id: "scope-question", kind: "clarification_question", text: state.scope_decision.question },
-      { source_id: "scope-answer", kind: "operator", text: state.scope_decision.answer },
-    ] : []),
-    ...(state.plan_revision && state.plan_revision_context ? [
-      { source_id: "plan-revision-question", kind: "clarification_question",
-        text: state.plan_revision_context.acceptance.text + "\n" + state.plan_revision_context.question },
-      { source_id: "plan-revision-answer", kind: "operator", text: state.plan_revision.clarification },
-    ] : []),
-    ...state.clarifications.flatMap((turn, index) => turn.answer?.trim()
-      ? [
-        { source_id: "question-" + index, kind: "clarification_question", text: turn.question },
-        { source_id: "answer-" + index, kind: "operator", text: turn.answer },
-      ]
-      : []),
+    ...operatorTurns(state).flatMap(({ question_id, answer_id, question, answer }) => [
+      { source_id: question_id, kind: "clarification_question", text: question },
+      { source_id: answer_id, kind: "operator", text: answer },
+    ]),
     ...documentSections(state.sections).map(({ type, content }, index) => ({
       source_id: "section-" + index, kind: type, text: content,
     })),

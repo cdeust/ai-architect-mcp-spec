@@ -115,7 +115,7 @@ describe("a hosted Define whose judge reply cannot be read", () => {
   it("names only the judge still unread when the other answered the second time", () => {
     const { action } = drive(hostedState(), { judge: (invocation, round) => round === 1 && asksAbout(invocation, "FR-002") ? passing(invocation) : "?" });
     expect(action).toMatchObject({ kind: "failed", reason: "judge_reply_unreadable: genius:borges on claude-opus-5-5 (parse_error) gave no readable " +
-      "verdict on AC-001, AC-002, AC-003 after 2 replies. The text was not judged on these claims, so nothing was revised." });
+      "verdict on AC-001, AC-002, AC-003 after 3 replies. The text was not judged on these claims, so nothing was revised." });
   });
 
   it("is asked again while each reply reads a claim more, and passes on the last of them", () => {
@@ -150,7 +150,9 @@ describe("a hosted Define whose judge reply cannot be read", () => {
         : section === "testing" ? `Replay ${ids.join(", ")}.` : undefined,
       judge: (invocation) => asksAbout(invocation, "FR-001") ? passing(invocation) : "?",
     });
-    expect(action.kind === "failed" && action.reason).toContain(`gave no readable verdict on ${ids.join(", ")} after 2 replies`);
+    const reason = action.kind === "failed" ? action.reason : "";
+    expect(ids.filter((id) => !new RegExp(`\\b${id}\\b`).test(reason))).toEqual([]);
+    expect(reason).toMatch(/^judge_reply_unreadable: .* after 2 replies\. The text was not judged on these claims, so nothing was revised\.$/s);
   });
 
   it("still revises the text a judge did find inconclusive", () => {

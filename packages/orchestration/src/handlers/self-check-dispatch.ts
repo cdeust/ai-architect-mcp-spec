@@ -3,6 +3,7 @@ import { agentSubagentType, type JudgeRequest, type SectionType } from "@prd-gen
 import type { PlanModel, PlanningRequest } from "../types/plan-review.js";
 import { buildBatchedJudgePrompt, planDocumentVerification } from "@prd-gen/verification";
 import { groundingExcerpts } from "../impact-evidence.js";
+import { operatorAnswers } from "../semantic-review.js";
 import { prdSections } from "../section-plan.js";
 import type { NextAction } from "../types/actions.js";
 import type { PipelineState, VerifyBudgetConfig } from "../types/state.js";
@@ -39,13 +40,13 @@ export function gatherSections(state: PipelineState): JudgedSection[] {
 /**
  * The claims of the document a run holds (or of `sections`), each with the judges it may have
  * and what they read beside the document: the host's observations of the code
- * and the accepted request (impact-evidence.ts groundingExcerpts). Every phase
+ * and what the operator said (impact-evidence.ts groundingExcerpts). Every phase
  * of the self-check derives its judges from here, so a batch asked again, or
  * read back, is the one that was asked.
  */
 export function planJudges(state: PipelineState, sections: readonly JudgedSection[] = gatherSections(state)) {
   return planDocumentVerification(sections, {
-    codebase_excerpts: groundingExcerpts(state.feature_description, state.planning_request?.define_grounding_v1),
+    codebase_excerpts: groundingExcerpts(state.feature_description, operatorAnswers(state), state.planning_request?.define_grounding_v1),
   });
 }
 

@@ -33,7 +33,7 @@ const startPipelineInput = () => ({
   reviewed_define_v1: ReviewedDefineFilesSchema.optional()
     .describe("Start Plan alone from the host-accepted Define. Supply both exact compact JSON files with terminal LF, plan_step and accepted_intent_v1. The host verifies the Git merge."),
   define_grounding_v1: DefineGroundingSchema.optional()
-    .describe("Hosted Define only. Host-supplied Codebase graph counts, exact matches, cited paths and unresolved references at the selected commit."),
+    .describe("For plan_step only, with or without planning_stage: host-supplied Codebase graph counts, exact matches, cited paths and unresolved references at the selected commit. A run started with reviewed_define_v1 takes none: the receipt of its Define carries their digest."),
   planning_stage: z.literal("define").optional()
     .describe("Run Define alone from a complete accepted_intent_v1 with plan_step and prd_context. Ends after independent review without asking questions or drafting a Plan."),
   impact_evidence_v1: ImpactEvidenceInputSchema.optional()
@@ -117,7 +117,7 @@ const handleStartPipeline: ToolCallback<ReturnType<typeof startPipelineInput>> =
 
     // A planning run talks to its host alone (runner.ts): no codebase, no Cortex.
     const planningRun = plan_step !== undefined;
-    if (define_grounding_v1 && !planning_stage) return planRefusal("plan_stage_incomplete");
+    if (define_grounding_v1 && !planningRun) return planRefusal("plan_grounding_requires_step");
     if (planning_stage && (!accepted_intent_v1 || !prd_context || !feature_description.trim())) {
       return planRefusal("plan_stage_incomplete");
     }

@@ -5,6 +5,7 @@ import { ASK_USER_MIN_OPTIONS, ASK_USER_MAX_OPTIONS, type ActionResult, type Han
 import { appendError, type ClarificationTurn, type PipelineState } from "../types/state.js";
 import { clarificationRangeFor, extractJsonObject } from "@prd-gen/core";
 import { buildClarificationPrompt } from "@prd-gen/meta-prompting";
+import { groundingDraft } from "../impact-evidence.js";
 
 /**
  * Clarification loop (SKILL.md Rule 1).
@@ -119,7 +120,8 @@ function composeAction(state: PipelineState, round: number): HandlerAction {
         invocation_id: composeInvocationId(round),
         subagent_type: "zetetic-team-subagents:engineer",
         description: `Compose clarification question (round ${round})`,
-        prompt,
+        // What the code graph answered: a name several declarations share is for the operator to settle.
+        prompt: prompt + groundingDraft(state.planning_request?.define_grounding_v1),
         isolation: "none",
       },
     ],

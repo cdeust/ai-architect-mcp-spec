@@ -233,7 +233,9 @@ export const PlanningRequestSchema = z.strictObject({
    * in as many invocations as the claims need (self-check-dispatch.ts).
    */
   verdict_cap: z.number().int().positive().safe().optional(),
-}).refine(request => !request.define_grounding_v1 || request.planning_stage === "define")
+})
+// A Plan drawn from a reviewed Define takes its observations from that Define's receipt, never a second set.
+.refine(request => !request.define_grounding_v1 || !request.reviewed_define_v1)
 .refine(({ drafter, reviewer, panel_reviewer }) =>
   drafter.model !== reviewer.model &&
   (!panel_reviewer || (panel_reviewer.model !== drafter.model && panel_reviewer.model !== reviewer.model)));

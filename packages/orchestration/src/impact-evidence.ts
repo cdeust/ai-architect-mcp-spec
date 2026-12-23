@@ -86,7 +86,7 @@ function reasonsOf(value: DefineGrounding): Partial<Record<Reason, string>> | un
   return held.size === 0 ? undefined : Object.fromEntries([...held].map(reason => [reason, REASONS[reason]]));
 }
 
-/** How the drafter and the scope review read the observations; nothing without observations. */
+/** How the models that write and the scope review read the observations; nothing without observations. */
 export function groundingInstructions(value?: DefineGrounding): string {
   if (!value) return "";
   const reasons = reasonsOf(value);
@@ -94,18 +94,23 @@ export function groundingInstructions(value?: DefineGrounding): string {
     (reasons ? `What the reason of an unresolved reference says: ${JSON.stringify(reasons)}\n` : "");
 }
 
+/** What the operator decided beside the request: each question answered, with its answer. */
+export type OperatorAnswer = { readonly question: string; readonly answer: string };
+
 /**
  * What the judges of the claims read about the code: the host's observations,
- * which the drafter and the scope review already read, and the accepted
- * request, which may state that a file exists when no declaration is listed.
+ * which the drafter and the scope review already read, and what the operator
+ * said, which may state that a file exists when no declaration is listed: the
+ * accepted request, and, in a run that asked questions, their answers.
  */
-export function groundingExcerpts(accepted_request: string, value?: DefineGrounding): string[] {
+export function groundingExcerpts(accepted_request: string, answers: readonly OperatorAnswer[], value?: DefineGrounding): string[] {
   if (!value) return [];
   const reasons = reasonsOf(value);
   return [
     JSON.stringify({ define_grounding_v1: value }),
     ...(reasons ? [JSON.stringify({ reasons_of_unresolved_references: reasons })] : []),
     JSON.stringify({ accepted_request }),
+    ...(answers.length > 0 ? [JSON.stringify({ operator_answers: answers })] : []),
   ];
 }
 export function groundingDraft(value?: DefineGrounding): string {
