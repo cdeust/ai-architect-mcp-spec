@@ -82,7 +82,11 @@ import {
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** The checkout this gate belongs to: its files judge, they are not judged. */
 const LAUNCHER = realpathSync(resolve(HERE, "..", ".."));
-const GATE_FILES = ["delivery-gate.json", "stryker.config.json", "scripts/gate/gate.mjs", "scripts/gate/gate-lib.mjs", "scripts/gate/canary.mjs"];
+const GATE_FILES = [
+  "delivery-gate.json",
+  "stryker.config.json",
+  ...["gate.mjs", "gate-lib.mjs", "canary.mjs", "mutants.mjs", "stryker.lane.mjs", "lane-ignorer.mjs"].map((name) => `scripts/gate/${name}`),
+];
 const PROFILES = join(HERE, "profiles");
 
 const inside = (path, root) => path === root || path.startsWith(root + sep);
@@ -609,7 +613,7 @@ function gitPorts(git, commit, base) {
     status: () => git(["status", "--porcelain", "--untracked-files=all"]).trimEnd(),
     changedFiles: () => diff("--name-only", "--diff-filter=d", "-z").split("\0").filter((name) => name !== ""),
     fileDiff: (_, file) => diff("-U0", "--", file),
-    sizeOf: (file) => Number(git(["cat-file", "-s", `${commit}:${file}`]).trim()),
+
     head: commit,
     base,
   };
@@ -623,6 +627,12 @@ function ports(config, { git, common }, { prepare, dispose, sandboxed, proveIsol
     proveIsolation,
     sandboxed,
     readSource: (file) => readFileSync(inCopy(file), "utf8"),
+    // At the root of the copy, on a name it frees first: a link a check left there is removed, never followed.
+    writeWork: (name, text) => {
+      const path = inCopy(".") + sep + name;
+      rmSync(path, { recursive: true, force: true });
+      writeFileSync(path, text, { flag: "wx" });
+    },
     removeReport: (path) => rmSync(inCopy(path), { force: true }),
     readReport: (path) => {
       const real = inCopy(path);
