@@ -234,6 +234,34 @@ describe("boundEnvelopeResponse — spawn_subagents envelope bounding", () => {
     expect(bounded.__bounded.final_chars).toBeGreaterThan(MAX_RESPONSE_CHARS);
   });
 
+  it("leaves an action of null as it is: a run kept without one has nothing to shed", () => {
+    const payload: EnvelopePayload = { run_id: "run_none", current_step: "done", messages: [bigString(MAX_RESPONSE_CHARS)], action: null, state_summary: {} };
+    const bounded = boundEnvelopeResponse(payload);
+    expect([bounded.action, bounded.__bounded.applied]).toEqual([null, []]);
+  });
+
+  /** The first length at which `sent` is replaced by a stub, and the size of the response at it and one character before. */
+  const replacedAt = (payloadOf: (length: number) => EnvelopePayload, sent: (bounded: BoundedEnvelope) => unknown) => {
+    const isStub = (length: number) => (sent(boundEnvelopeResponse(payloadOf(length))) as { omitted?: true }).omitted === true;
+    let length = 1;
+    while (!isStub(length)) length++;
+    return [length, length - 1].map((each) => shippedChars(boundEnvelopeResponse(payloadOf(each))));
+  };
+
+  it("sheds an action, or a prompt, from the character at which the stub is shorter", () => {
+    const messages = [bigString(MAX_RESPONSE_CHARS)];
+    const [shed, kept] = replacedAt(
+      (length) => ({ run_id: "run_edge", current_step: "done", messages, action: { kind: "done", summary: bigString(length) }, state_summary: {} }),
+      ({ action }) => action);
+    expect(shed).toBe(kept);
+    const base = judgeBatchEnvelope(3, 60_000);
+    const [stub, prompt] = replacedAt((length) => {
+      const invocations = invocationsOf(base).map((inv, i) => (i === 2 ? { ...inv, prompt: bigString(length) } : inv));
+      return { ...base, action: { ...(base.action as object), invocations } };
+    }, (bounded) => invocationsOf(bounded)[2].prompt);
+    expect(stub).toBe(prompt);
+  });
+
   it("fits a batch of 1,000 invocations, whose names alone are over the budget", () => {
     const payload = judgeBatchEnvelope(1_000, 900);
     const bounded = boundEnvelopeResponse(payload);

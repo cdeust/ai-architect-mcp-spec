@@ -33,5 +33,6 @@ export function qualityHistoryPage(
     });
     return text(selfMeasuredChars(text(0).length));
   };
-  return page(rows.length === 0 ? 0 : largestFittingCount((count) => page(count).length, rows.length, MAX_RESPONSE_CHARS));
+  // A page of one is that of none when there is no row left.
+  return page(largestFittingCount((count) => page(count).length, Math.max(1, rows.length), MAX_RESPONSE_CHARS));
 }

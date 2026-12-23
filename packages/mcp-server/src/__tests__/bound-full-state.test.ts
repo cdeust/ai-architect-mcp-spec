@@ -176,6 +176,46 @@ describe("boundFullStateResponse — aggregate overshoot fix", () => {
     }
   });
 
+  describe("clarifications that overshoot alone", () => {
+    const clarified = (turns: number, chars: number) => ({
+      ...newPipelineState({ run_id: "run_turns", feature_description: "tiny", skip_preflight: true }),
+      clarifications: Array.from({ length: turns }, (_, n) => ({ round: n + 1, asked_at: "now", question: "Detail?", answer: bigString(chars) })),
+    });
+
+    it("keep the newest turns the response holds, and say how many went, their size and where they are read", () => {
+      const state = clarified(300, 1_000);
+      const bounded = boundFullStateResponse(state);
+      const kept = bounded.state.clarifications as unknown[];
+      expect(kept).toEqual(state.clarifications.slice(-kept.length));
+      const size = (value: unknown) => JSON.stringify(value).length;
+      expect(bounded.__bounded.applied).toEqual([{
+        field: "clarifications", kind: "elided", dropped: 300 - kept.length, reclaimed_chars: expect.any(Number),
+        hint: `the pages of the whole state, via get_pipeline_state(run_id, format:"full", text_offset: 0)`,
+      }]);
+      // Both sizes are taken alike, whatever the indentation: what went is what the whole held beyond what stayed.
+      const [{ reclaimed_chars }] = bounded.__bounded.applied;
+      expect(reclaimed_chars).toBeGreaterThanOrEqual(size(state.clarifications) - size(kept));
+      expect(reclaimed_chars).toBeLessThan(1.2 * (size(state.clarifications) - size(kept)));
+      // One turn more, as deep as it stands in the response, would not have fitted.
+      expect(wireChars(bounded)).toBeLessThanOrEqual(MAX_RESPONSE_CHARS);
+      expect(wireChars(bounded) + wireChars([[[kept[0]]]])).toBeGreaterThan(MAX_RESPONSE_CHARS);
+    });
+
+    it("keep the only turn there is, whatever its size", () => {
+      const bounded = boundFullStateResponse(clarified(1, 2 * MAX_RESPONSE_CHARS));
+      expect(bounded.state.clarifications).toHaveLength(1);
+      expect(bounded.__bounded.applied.map(({ field }) => field)).not.toContain("clarifications");
+      expect(bounded.__bounded.final_chars).toBe(wireChars(bounded));
+    });
+
+    it("keep the newest turn when even it does not fit", () => {
+      const state = clarified(3, 2 * MAX_RESPONSE_CHARS);
+      const bounded = boundFullStateResponse(state);
+      expect(bounded.state.clarifications).toEqual([state.clarifications[2]]);
+      expect(bounded.__bounded.applied).toContainEqual(expect.objectContaining({ field: "clarifications", dropped: 2 }));
+    });
+  });
+
   it("leaves an under-budget state untouched with an empty applied list", () => {
     const small = newPipelineState({
       run_id: "run_small",

@@ -67,8 +67,10 @@ describe("the runs a server keeps (#121)", () => {
   it("says so when the file of a run cannot be read as that run, and leaves the file", () => {
     server().keep(FIRST.state, FIRST.action);
     writeFileSync(join(dir, `${RUN}.json`), "{");
-    const found = server().find(RUN);
-    expect(found.kind).toBe("unreadable");
+    const runs = server();
+    // Asked again, the same: a file that is not read puts no run in memory.
+    for (const _ of [1, 2]) expect(runs.find(RUN).kind).toBe("unreadable");
+    expect(runs.inFlightCount()).toBe(0);
     expect(readdirSync(dir)).toEqual([`${RUN}.json`]);
   });
 
@@ -123,6 +125,9 @@ describe("the runs a server keeps (#121)", () => {
     expect(runs.find(RUN).kind).toBe("found");
     now += IDLE_RUN_MS - 1;
     expect(runs.inFlightCount()).toBe(1);
+    // Read back, it is still held by its file, and leaves the memory again.
+    now += 1;
+    expect(runs.inFlightCount()).toBe(0);
     expect(onDrop).not.toHaveBeenCalled();
   });
 
@@ -153,10 +158,13 @@ describe("the runs a server keeps (#121)", () => {
     runs.keep({ ...LAST.state, run_id: "run_a_used" }, LAST.action);
     // Another server's finished run, whose file is written after the first look.
     server().keep({ ...LAST.state, run_id: "run_b_other" }, LAST.action);
+    const at = new Date(now - DAY);
+    utimesSync(join(dir, "run_b_other.json"), at, at);
     now += IDLE_RUN_MS - 1;
     runs.find("run_a_used");
     expect(readdirSync(dir)).toHaveLength(2);
-    now += IDLE_RUN_MS - 1;
+    // At the delay exactly.
+    now += 1;
     expect(runs.find("run_a_used").kind).toBe("found");
     expect(readdirSync(dir)).toEqual(["run_a_used.json"]);
   });
@@ -169,6 +177,25 @@ describe("the runs a server keeps (#121)", () => {
     now = IDLE_RUN_MS;
     expect(runs.find(RUN)).toEqual({ kind: "unknown" });
     expect(warn.mock.calls).toEqual([[`[prd-gen] what run ${RUN} left behind could not be removed (Error: locked).`]]);
+  });
+
+  it("needs no one to tell of a run dropped, and warns on stderr when no one else is named", () => {
+    let now = 0;
+    const stderr = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const quiet = server({ clock: () => now });
+      quiet.keep(LAST.state, LAST.action);
+      now = IDLE_RUN_MS;
+      expect(quiet.find(RUN)).toEqual({ kind: "unknown" });
+      expect(stderr).not.toHaveBeenCalled();
+      const failing = server({ clock: () => now, onDrop: () => { throw new Error("locked"); } });
+      failing.keep(LAST.state, LAST.action);
+      now += IDLE_RUN_MS;
+      expect(failing.find(RUN)).toEqual({ kind: "unknown" });
+      expect(stderr.mock.calls).toEqual([[`[prd-gen] what run ${RUN} left behind could not be removed (Error: locked).`]]);
+    } finally {
+      stderr.mockRestore();
+    }
   });
 
   it("goes on in memory when the file cannot be written, and says it once", () => {
