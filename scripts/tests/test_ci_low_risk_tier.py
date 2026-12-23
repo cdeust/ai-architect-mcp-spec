@@ -75,7 +75,7 @@ class FakeApi:
     def records(self, path, key=None):
         if path.endswith("/commits"):
             return self.commits
-        assert "/claude-review.yml/runs" in path or path.endswith("/artifacts?name=claude-review-of-7"), path
+        assert "/claude-review-request.yml/runs" in path or path.endswith("/artifacts?name=claude-review-of-7"), path
         return []
 
     def request(self, method, path, body=None):

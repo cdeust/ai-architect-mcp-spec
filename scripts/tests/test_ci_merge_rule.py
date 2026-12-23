@@ -153,8 +153,8 @@ class FakeGitHub:
         prefix = f"/repos/{REPO}"
         if path.startswith(f"{prefix}/actions/workflows/gate.yml/runs?"):
             return [run for run in self.gate_runs if run["conclusion"] == "success"]
-        if path.startswith(f"{prefix}/actions/workflows/claude-review.yml/runs?"):
-            return [run for run in self.reviews if path.endswith(f"&status={run['status']}")]
+        if path == f"{prefix}/actions/workflows/claude-review-request.yml/runs?event=pull_request&head_sha={HEAD}":
+            return []
         if path == f"{prefix}/actions/artifacts?name=claude-review-of-{PR}":
             return [{"workflow_run": {"id": run["id"]}} for run in self.reviews]
         if path == f"{prefix}/pulls?state=open&base=main&head={REPO.split('/')[0]}:ci%2Fchange":
@@ -334,7 +334,7 @@ class MergeRuleTests(unittest.TestCase):
 
     def test_a_review_that_has_not_ended_holds(self):
         running = review_run(id=REVIEW_RUN + 1, status="in_progress", conclusion=None)
-        self.held(FakeGitHub(reviews=[running, review_run()]), "a Claude review of this head has not ended")
+        self.held(FakeGitHub(reviews=[running, review_run()]), "a Claude review asked for this head has not ended")
 
     def test_a_block_of_the_security_review_does_not_hold(self):
         # It has a title and a file of its own; its run is not a run of claude-review.yml.
