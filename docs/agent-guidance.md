@@ -65,10 +65,13 @@ the prompt was written before the contract, and the repository's own standards a
 4. **No comparison with the main branch.** Do not measure how far a branch is behind, do
    not rebase a pull request branch onto the main branch, do not use the branch-update
    button or its API, and do not write that a pull request is late: a late pull request
-   merges. The only exception is a real conflict (`mergeable_state` is `dirty`): merge the
-   main branch into the branch with a merge commit, resolve it, check that the merge did
-   not change the meaning of either side, and push normally: the hosted checks judge the
-   merge (rule 8).
+   merges. There are two exceptions, and for both merge the main branch into the branch with a
+   merge commit, check that the merge did not change the meaning of either side, and push
+   normally: the hosted checks judge the merge (rule 8). One is a real conflict
+   (`mergeable_state` is `dirty`): resolve it. The other is the resolver's notice "Merge main
+   into the branch: the gate then judges the two together": what decides would be, once merged,
+   what nobody proved together (docs/design/proved-ci-decisions.md, "A merge is judged on its
+   result"). git says so of the merge itself; do not measure anything beforehand.
 5. **One pull request in flight.** A pull request is in flight while a check runs on it, a
    review runs on it, or an approve waits for the merge. While one is in flight, open no
    other pull request (issue, relaunch or next slice) and push to no other branch.
@@ -92,7 +95,7 @@ the prompt was written before the contract, and the repository's own standards a
    (`pnpm gate`, one command of `ci.json`) stays a tool, to learn sooner or to diagnose a
    hosted failure its log does not explain; it is never a condition of a push, with one
    exception: rule 9's replay, because the earlier validator runs only in the Pipeline
-   after the merge and no hosted check of the pull request plays it. After a conflict merge
+   after the merge and no hosted check of the pull request plays it. After a merge of main
    under rule 4, push the merge and let the hosted checks judge it. A changelog or
    documentation entry is pushed with the change it records; documentation is pushed alone
    only to fix a blocker.

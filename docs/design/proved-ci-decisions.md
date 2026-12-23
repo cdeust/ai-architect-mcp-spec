@@ -3,12 +3,14 @@
 - **Date:** 2026-12-23
 - **Decided by:** cdeust: "a proof is never postponed, it must precede the delivery". Pull
   request 519 changes what the gate accepts, what is started again, how the lanes share their
-  work, what a column of story points is, what a merge waits for, and when a proof made before is
-  taken for this one. It is not delivered until these decisions are proved.
+  work, what a column of story points is, what a merge waits for, what of a commit can be proved, and
+  when a proof made before is taken for this one. It is not delivered until these decisions are
+  proved.
 - **Same method:** [the verification policy](proved-verification-policy.md), and ADR-0062 of
   ai-architect-mcp-codebase.
-- **Code:** `rattle/`; `scripts/ci-rattle.sh`; the job `gate-linux-proofs` of
-  `.github/workflows/gate.yml`.
+- **Code:** `rattle/`; `scripts/ci-rattle.sh`; `.github/workflows/gate-proof.yml`, which the job
+  `gate-linux-proofs` of `gate.yml` calls; `.github/workflows/proof-record.yml`;
+  `.github/claude-review/merge_result.py`. The list of all that decides is `rattle/surface.json`.
 
 ## Context
 
@@ -53,21 +55,40 @@ later change, so a mistake in one is not caught by another check.
 | `lane_shares` | Whether the shares hold each mutant once, and whether one matrix starts the lanes | `scripts/gate/lane-shares.table.mjs` | `scripts/gate/shares.mjs`, in each lane and in the plan |
 | `job_retry` | What a job was to its run, whether somebody waits for the run, what is asked for it | `scripts/ci_job_retry.table.tsv` | `scripts/ci_job_retry.py` |
 | `story_points` | Whether a table has a column of story points | `packages/validation/src/hard-output-rules/rules/story-points.table.ts` | `sp-column-rule.ts` |
-| `merge_hold` | Whether a required job passed, whether a file judges the pull request, whether a thread holds, whether to merge | `.github/claude-review/merge-hold.table.tsv` | `.github/claude-review/merge_hold.py`, for the resolver |
-| `proof_record` | Which paths are an input of the proof, what the record of a run is worth, whether to prove | `scripts/rattle-record.table.tsv` | `scripts/rattle_record.py`, for `ci-rattle.sh` |
+| `merge_hold` | Whether a required job passed, whether a file judges the pull request, whether a thread holds, whether what the merge gives main was proved, whether to merge | `.github/claude-review/merge-hold.table.tsv` | `.github/claude-review/merge_hold.py`, for the resolver |
+| `proof_record` | Which paths are an input of the proof, whether the commit can be proved, what a record is worth, whether to prove | `scripts/rattle-record.table.tsv` | `scripts/rattle_export.py` and `scripts/rattle_record.py`, for `ci-rattle.sh` |
 | `verification_policy` | The status of a run | `packages/orchestration/src/decisions/verification-policy.table.ts` | [Its own record](proved-verification-policy.md) |
 
-`rattle/tables.tsv` says which program prints which file. The script refuses a program without a
-row, a row without a program, and a file named `*.table.*` that no row names. It reads every row,
-whether or not a newline ends the last one: the first version skipped that row, and its table was
-compared with nothing.
+`rattle/tables.tsv` says which program prints which file, one row for each. The script reads every
+row, whether or not a newline ends the last one: the first version skipped that row, and its table
+was compared with nothing.
+
+### What decides is one list
+
+`rattle/surface.json` names the paths that turn a fact into a decision, in three parts: `proves`,
+what says which programs are proved, with what, and when not again; `proved`, the programs and their
+tables; `asks`, each reader of a table, each program that asks one, and the workflows that start the
+proof or that merge. The resolver, the script and the record of a proof read this one list, where
+each had its own. What a commit has of it is what `git ls-tree` says of these paths: the mode, the
+path and the digest of each file, or of each folder with all that is in it. Each commit is read with
+its own list, and the list is on it.
+
+A test (`scripts/tests/test_ci_surface.py`) goes over every file of the repository but documents and
+tests. One that names `rattle/`, a table, a reader of tables, a module that asks one or a script of
+the proof is on the list, or the test fails. It found one that had been forgotten:
+`packages/orchestration/src/handlers/finalize.ts`, which asks the verification policy whether a run
+is blocked. **One file is left out on purpose**, and the test names it: `mcp-server/index.js`, the
+bundle. It is built from the files of the list. The first check of the gate builds it again and
+refuses another (`scripts/check-dist-in-sync.mjs --rebuild`), so it can decide nothing that they do
+not. Thirty-two of the 54 commits of `main` since 20 November 2026 changed it, most of them for
+other code, and each would have asked every open pull request that changes it too for another proof.
 
 ### The required check
 
-`gate-linux-proofs` is a job of `gate.yml`. It checks out the commit of the event, the one that the
-rest of the gate judges, takes Bazel and Rattle at the digests of `scripts/rattle-tools.json`, and
-runs `scripts/ci-rattle.sh`: every theorem, every table byte for byte, and each weakened set
-refused. It does so in two steps, and the job believes only the first
+The job `gate-linux-proofs` of `gate.yml` calls `gate-proof.yml`. That checks out the commit of the
+event, the one that the rest of the gate judges, takes Bazel and Rattle at the digests of
+`scripts/rattle-tools.json`, and runs `scripts/ci-rattle.sh`: every theorem, every table byte for
+byte, and each weakened set refused. It does so in two steps, and the job believes only the first
 ([why](#what-a-program-may-do-while-it-is-proved)). A failed, cancelled, skipped or missing proof
 refuses the merge in two places:
 
@@ -78,28 +99,24 @@ refuses the merge in two places:
   them.
 - **The resolver requires it by name.** A pull request runs its own `gate.yml`. One without the job,
   an older one included, is not merged by the resolver, which runs from `main`. It reads the jobs of
-  the head of the pull request, so the proof of another head counts for nothing.
+  the head of the pull request, so the proof of another head counts for nothing. The name says which
+  commit was proved, `gate-linux-proofs of <commit>`: GitHub writes it from the event when the job
+  starts, before anything of the pull request runs.
 
-What says which proofs run, and how, is held for the owner's hand like the gate itself:
+What says which proofs run, and how, is held for the owner's hand like the gate itself: the part
+`proves` of `rattle/surface.json`, that list among it, and every file that Bazel reads for itself,
+wherever it is in `rattle/` (`BUILD`, `*.bazel`, `*.bzl`, `.bazel*`, `MODULE.bazel.lock` and
+`WORKSPACE*`). A change to a program, a theorem or a table is not held: the proof judges it, and the
+review reads it. A new program comes with a `BUILD.bazel` and a row of `tables.tsv`, so the owner
+merges it.
 
-- the script `scripts/ci-rattle.sh`, what it fetches with (`scripts/lib/pinned-fetch.sh`), and the
-  versions and the claim that `scripts/rattle-tools.json` pins;
-- what decides that a proof is left out: `scripts/rattle_record.py`, its table
-  `scripts/rattle-record.table.tsv` and the reader of that table, `scripts/lib/proved_table.py`;
-- the list of the tables, `rattle/tables.tsv`: a row that goes takes a comparison with it;
-- every file that Bazel reads for itself, wherever it is in `rattle/`: `BUILD`, `*.bazel`, `*.bzl`,
-  `.bazel*`, `MODULE.bazel.lock` and `WORKSPACE*`.
-
-A change to a program, a theorem or a table is not held: the proof judges it, and the review reads
-it. A new program comes with a `BUILD.bazel` and a row of the list, so the owner merges it.
-
-After a merge, `main` proves in a job of the same two steps, `proofs`, in the Pipeline that a push
-starts and in the one that follows a merge by the resolver. The release tag waits for it. It runs
-beside the tests, so it no longer adds its time to theirs: in run
+After a merge, `main` proves with the same `gate-proof.yml`, in the job `proofs` of the Pipeline that
+a push starts and of the one that follows a merge by the resolver. The release tag waits for it. It
+runs beside the tests, so it no longer adds its time to theirs: in run
 [51288264914](https://github.com/cdeust/ai-architect-mcp-spec/actions/runs/51288264914) the job
 `regression`, with the proof of one program in it, took 12 min 27 s of a chain of jobs that wait for
 one another. The Pipeline of a pull request leaves the job out, since the gate proves. The tested
-receipt has a job `proofs` too. It has no permission to ask what another run proved, and proves
+receipt has a job `proofs` too, which runs the script with no argument: it asks nobody and proves
 everything.
 
 ### What a program may do while it is proved
@@ -113,13 +130,17 @@ use the network ([Bazel's documentation](https://bazel.build/docs/sandboxing)). 
 rests on that sandbox:
 
 - **The token is in another step.** `ci-rattle.sh name` has it. It writes what the commit holds,
-  names the record and asks GitHub, and it builds and runs no program. `ci-rattle.sh prove` has no
-  token in its environment. To unset it in one script would not do: Linux keeps the environment that
-  a process started with in `/proc/<pid>/environ`, where another process of the same user reads it
+  names what the proof rests on and asks GitHub, and it builds and runs no program. `ci-rattle.sh
+  prove` has no token in its environment. To unset it in one script would not do: Linux keeps the
+  environment that a process started with in `/proc/<pid>/environ`, where another process of the
+  same user reads it
   ([proc_pid_environ(5)](https://man7.org/linux/man-pages/man5/proc_pid_environ.5.html)).
-- **The second step has no word to say.** The commit, the name of the record and the run that proved
-  come from the first. The job takes one thing from the second: whether it succeeded
-  (`steps.proof.outcome`). Whatever a program writes to the outputs of its step, nothing reads it.
+- **The second step has no word to say.** The commit, the commit that judges it, the manifest and
+  the run that proved come from the first, and the number of the job and of the attempt from GitHub.
+  The job takes one thing from the second: whether it succeeded (`steps.proof.outcome`). Whatever a
+  program writes to the outputs of its step, nothing reads it.
+- **No job that runs a program can sign.** `gate-proof.yml` has the rights to read the repository and
+  its attestations. Who signs is [below](#when-a-proof-is-not-made-again).
 - **A program has one claim.** Rattle proves that a program keeps its own claim, which its author
   writes. One that claims less could do anything once it is proved, and Rattle's threat model says
   not to rely on the author's text ([its
@@ -138,6 +159,42 @@ rests on that sandbox:
   script. A set could otherwise change a build file, and be refused for that. `git apply` then
   applies it, with no fuzz. The first version used GNU `patch`, and looked at no set beforehand.
 
+### A merge is judged on its result
+
+A gate judges a pull request merged into the `main` of that moment. When two pull requests change
+what decides, each can be proved with the other's old files, and nobody has proved the two together.
+So just before it asks for the merge, the resolver makes it: `git merge-tree --write-tree` of `main`
+as it is then and the head, in a repository of its own (`.github/claude-review/merge_result.py`). The
+proved table has two facts about what the list has in the result:
+
+- it is what the gate of this head judged, in the commit that the name of its job says;
+- it is what `main` has already.
+
+Either is enough. With neither, the merge is held. The run is green, and its notice names the files
+and says what to do: merge `main` into the branch, so that the gate judges the two together. Two
+pull requests that change only documents or other code never wait for each other, since neither
+changes what decides. A conflict holds the merge too, with the names of the files. So does a commit
+that git cannot read, by its name, unless the other fact holds.
+
+**Why the result, and not what moved.** The first design asked whether the pull request brings a
+change of what decides, and whether `main` had one since. Two ordinary histories defeat it. `main`
+takes a change that the pull request has too, then takes it back: the pull request brought nothing
+when it was judged, and the merge gives the change again. Or `main` moves a file into a folder that
+decides while the pull request edits it under its old name. Both are tests, with real repositories
+(`scripts/tests/test_ci_merge_result.py`).
+
+**Why not the merge that GitHub keeps of a pull request.** It can be one with an older `main`: on 23
+December 2026 that of pull request 509 had the parent 925e395d while `main` was at 71765c94, and to
+read the pull request again did not renew it.
+
+The repository of git has the commits and the trees (`--filter=blob:none`), and it fetches the bytes
+of a file only when both sides changed it. On the real repository the whole question took 0.8 s. The
+token comes from `gh`, through git's own way to ask for one: no argument and no file has it.
+
+What is left open is the time between git's answer and the merge itself, one request later. GitHub's
+request names the head and not the commit of `main`, so nothing can close it from here. The resolver
+merges [one at a time](#one-merge-at-a-time), so only a merge by hand can fall in it.
+
 ### One merge at a time
 
 Each end of the gate, of the review or of the Pipeline starts a run of the resolver, so two pull
@@ -147,75 +204,121 @@ repository, in the order the runs came (`concurrency`, group `merge-into-main`).
 them wait: without it, GitHub keeps one waiting job and cancels it when another comes. With it,
 GitHub lets a hundred wait and cancels the next ([the
 syntax](https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax), [the
-limits](https://docs.github.com/en/actions/reference/limits)). To start a cancelled run again takes
-it up. The job took 12 s in run 51288264914, and the tests that follow a merge are not in the group.
+limits](https://docs.github.com/en/actions/reference/limits)). The job took 12 s in run 51288264914,
+and the tests that follow a merge are not in the group.
+
+**What becomes of a job that GitHub cancelled in the queue.** It merged nothing. What judges again is
+a new run of the resolver: the next gate, review or Pipeline of that head that completes starts one.
+
+**A run keeps the rules that it began with**, those of its commit of `main`, however long it waits and
+when it is started again ([GitHub's
+documentation](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)).
+So another fact of the table is whether `main` has the same rules now: the two workflows of the
+resolver and each file that it checks out, compared by git in the same repository. When one has
+changed, the run merges nothing, and its notice says so and says what starts a new run.
+
+architect-os has a shorter rule: a run that is started again merges nothing. It would not do here.
+`scripts/ci_job_retry.py` starts the jobs of the resolver again when GitHub had no machine for them
+([its record](work-follows-its-input.md#machines-1)), and the pull request of such a run may have nothing left to
+complete, so that no new run would come. The fact asked here is the reason of that rule, and it also
+covers what the rule does not: a run that waited in the queue while `main` changed the rules.
+
+**A cause is printed on one line.** What holds a merge can name files of the pull request. A name can
+have a line break in it, and after that what the runner takes for a command: one that sets an output
+of the step, for instance, such as the commit that was merged. The resolver now writes `%`, the return
+and the line feed as the runner's own library does
+([`escapeData`](https://github.com/actions/toolkit/blob/main/packages/core/src/command.ts)). The
+resolver of `main` prints the names of the files that judge a pull request as they are.
 
 ### What is proved is what the commit holds
 
-`scripts/rattle_record.py` lists the inputs as git has them at the commit: `rattle/`, the tables,
-and the files of the list above. Each must be a file, of mode 100644 or 100755. A link or a commit
-of another repository says where bytes are and not which they are, so it stops the script. An input
-that the commit lacks, or that differs from it in the working tree, stops it too. The programs and
-the tables that are proved are written from the blobs of the commit to a folder of its own. Nothing
-is copied from the working tree. The first version did copy it, and passed over links in silence.
+`scripts/rattle_export.py` writes what the parts `proves` and `proved` of the list have at the commit,
+from the blobs that git names, to a folder of its own. Nothing is copied from the working tree: the
+first version did copy it, and passed over links in silence. Whether the commit is proved then is a
+decision of the table, `exported` exactly when each of nine facts holds:
 
-`rattle/` holds sources (`src/*.rt`), specifications and proofs (`specs/`, `proofs/`, `*.antt`),
-`weakened/*.patch`, `tables.tsv` and the files that Bazel needs. Any other path stops the script: a
-`.bazelrc` could add an option, and a `.bzl` file a rule. The rules of Rattle take `proved = False`,
-`unproved` and `axioms`, which leave a part of the proof out. So each `BUILD.bazel` has to be, byte
-for byte, what `rattle_record.py` writes for a crate with nothing but its name and what it depends
-on, and `MODULE.bazel` what it writes for the sources of Rattle that the script fetched. Bazel runs
-with `--nosystem_rc`, `--nohome_rc` and `--noworkspace_rc`, so no file adds an option to those of
-the script. The first version believed the build files, and left them to the review.
+| Fact | What it asks |
+|---|---|
+| `only_files` | Each path is a file, of mode 100644 or 100755. A link or a commit of another repository says where bytes are and not which they are |
+| `none_missing` | The commit has every path of the list |
+| `committed` | None of them differs in the working tree, or is there beside the commit |
+| `only_known` | `rattle/` holds sources, specifications, proofs, weakened sets, the two lists and the files that Bazel needs. A `.bazelrc` could add an option, and a `.bzl` file a rule |
+| `tables_match` | Each program has one table and each table one program, and the list names each table |
+| `builds_prove` | Each `BUILD.bazel` is, byte for byte, the one of a crate with nothing but its name and what it depends on, and `MODULE.bazel` the one of the sources that the script fetched. The rules of Rattle take `proved = False`, `unproved` and `axioms`, which leave a part of the proof out |
+| `tools_pinned` | Each part of the toolchain has its address and its digest, and the two claims have theirs |
+| `claims_print` | Each program claims to print its table, and nothing else ([above](#what-a-program-may-do-while-it-is-proved)) |
+| `weaken_sources` | Each weakened set changes sources that the commit has, and says which are to be refused |
 
-Python runs with `-I` in every script and workflow of the repository that gives it a program as a
-text, or a module (`-m`). Without it, Python looks for `hashlib` or `json` in the working directory
-first, so a file `hashlib.py` in a pull request could have written the digest of its choice
-([the `-I` option](https://docs.python.org/3/using/cmdline.html#cmdoption-I)). One test plants such
-files, and another reads every command.
+Each fact is worked out over every file, whatever the others came to, and a refusal names every file at
+fault, those that are missing included. The first version stopped at the first one, and none of this
+was in a table: what is refused before a proof decides as much as the proof.
+
+Bazel runs with `--nosystem_rc`, `--nohome_rc` and `--noworkspace_rc`, so no file adds an option to
+those of the script. Python runs with `-I` in every script and workflow of the repository that gives
+it a program as a text, or a module (`-m`). Without it, Python looks for `hashlib` or `json` in the
+working directory first, so a file `hashlib.py` in a pull request could have written the digest of its
+choice ([the `-I` option](https://docs.python.org/3/using/cmdline.html#cmdoption-I)). One test plants
+such files, and another reads every command.
 
 ### When a proof is not made again
 
-**The commit that is judged has no say in it.** `ci-rattle.sh` asks `rattle_record.py`, with its
-table and the reader of that table, as the first parent of the commit has them, `HEAD^1`: for a pull
-request, the commit of `main` that it merges into. They are written from git to a folder outside the
-tree. The first version asked the files of the commit itself. A pull request that changed `proof 0
+**The commit that is judged has no say in it.** `ci-rattle.sh` asks `rattle_record.py`, with its table
+and the two files that it reads them with, as the first parent of the commit has them, `HEAD^1`: for a
+pull request, the commit of `main` that it merges into. They are written from git to a folder outside
+the tree. The first version asked the files of the commit itself. A pull request that changed `proof 0
 needed` to `proof 0 done` in the table would have had a green job, with no proof and nothing to
 compare its table with. Three more things hold, whatever the tables say:
 
-- When the first parent lacks one of the three, everything is proved. This pull request adds them.
-- The answer is the number of a run, that GitHub lists and that counted. Without one, everything is
-  proved, even if the table of `main` says `done`.
+- When the first parent lacks one of the four, everything is proved. This pull request adds them.
+- The answer is the number of a run whose record counted. Without one, everything is proved, even if
+  the table of `main` says `done`.
 - After an error of any kind, everything is proved.
 
-The name of a record is the SHA-256 of the mode, the blob and the path of every input, and of the
-three files that judge, as the first parent has them. Any run can leave an artifact of any name, so
-an artifact only says which run to look at. What is in it is never read. A run counts when GitHub
-says all of this, asked in this order:
+**What a proof stands for is a manifest**: canonical JSON of two lists of files, each with its mode,
+its path and its digest. `judged` has the parts `proves` and `proved` of the list, at the commit.
+`judging` has the four files that say whether to prove, as the first parent has them, and
+`gate-proof.yml` as the run has it, since that is how the proof is started. After a merge that
+workflow is the one of the `main` that the run began on, not the one of the commit; GitHub names its
+commit (`job.workflow_sha`, [the contexts of a
+job](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts)).
 
-1. the artifact comes from this repository, and from the branch `main`;
-2. the run was started by a push, or by the end of another workflow, and it is the run of the
-   workflow that proves on `main` after such an event: `pipeline.yml` for a push,
-   `pipeline-after-merge.yml` for the other;
-3. in one of its attempts, its job of the proof succeeded, and so did the step of that job which
-   leaves the record. That step runs only if the step that proves succeeded, so a record never rests
-   on another;
-4. the commit that this job proved and its first parent, listed from the trees that GitHub gives for
-   them, have the same name. A tree that GitHub cuts is an error.
+**A record is that manifest, signed.** It is an attestation
+([GitHub's documentation](https://docs.github.com/en/actions/concepts/security/artifact-attestations)):
+its subject is the manifest, and it says the manifest, the commit that was proved, the commit that
+judged it, and the run, the attempt and the job that proved. The certificate that comes with it is
+GitHub's own word about the run that asked, and no run can choose what is in it. `gh attestation
+verify` checks the signature, for one signer, one kind of statement and GitHub's own machines. Then
+six facts are asked, and the table keeps a record exactly when all hold:
 
-The facts of the first line are in the answer that lists the artifacts. Each of the others costs
-requests, made only when those before it hold.
+1. it is a statement of this kind;
+2. `proof-record.yml` of `main` had it signed;
+3. for a run of `main`. Any pull request can call that file of `main`, with whatever it likes to say:
+   its certificate then names the same file, and the ref of the pull request;
+4. it says all that it has to, each in its form, and nothing else;
+5. the run that signed is the run that it names, at the attempt that proved or a later one: a run that
+   is started again keeps the jobs that succeeded;
+6. its subject and what it says are the manifest that is asked about.
 
-**The commit is not the `head_sha` of the run.** A merge by the resolver starts no push run, since
-its token starts none. Its tests run in the `workflow_run` run that merged it, and that run has the
-head that `main` had before. Run
-[51288264914](https://github.com/cdeust/ai-architect-mcp-spec/actions/runs/51288264914) has the
-`head_sha` 22cad6d3, and the log of its job shows the checkout of 71765c94, the merge of pull
-request 513, made 15 s after the run began. Six other runs of this kind, from 51253297461 back to
-50900280906, are alike: none has the `head_sha` of the commit it tested. So the job says it in its
-name, `proofs of <commit>`: GitHub fills that name in when the job starts, from the workflow of
-`main` and from the same expression as the checkout. A test holds the two expressions to each other,
-and the names of the jobs and of the step to what `rattle_record.py` looks for.
+**Who can sign.** `proof-record.yml` is called on `main` alone, after a proof that the run made itself.
+Its one job is the only one here with the right to sign a proof. It checks out nothing, downloads
+nothing, and runs nothing of what was proved: what it is given was named before any program of the
+proof ran.
+
+**The gate of a pull request signs nothing, and why.** The certificate of its run names the files of
+the pull request (`refs/pull/<number>/merge`), which it wrote, so nothing that it signs can be told
+from what a changed copy signs. Only a file of `main` that both proves and signs, called by its name
+there, would give a signer to believe. It is not on `main` before this pull request is merged, and
+GitHub starts no run that calls a workflow it cannot reach ([its
+documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/reusing-workflow-configurations)).
+What the resolver reads instead is GitHub's word too: the record of the run, with the name of the job,
+which has the commit, and its success, in a workflow of the gate that the pull request has not changed
+(one that it has changed waits for the owner's hand). What that commit holds is then read by git, by
+its digest.
+
+**The record that this replaces** was an artifact, whose name was the digest of the inputs. Anyone who
+can start a run can leave an artifact of any name, so everything was read again from GitHub: the
+branch, the event and the workflow of the run, the name and the steps of its jobs, the trees of two
+commits. The certificate says the first of these, and the signed manifest the last, in one request.
 
 ### What was not chosen
 
@@ -228,9 +331,11 @@ and the names of the jobs and of the step to what `rattle_record.py` looks for.
   could leave the record it needs. And a run that follows a merge can't write the caches of `main`
   ([GitHub's
   documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#cache-access-for-low-trust-workflow-triggers)).
-- **To believe the name, the branch and the event of a record.** The first version did. It never
-  asked whether the job of the proof had succeeded, on which commit, or with which files.
-- **The commit from the artifact.** It is what the run says of itself.
+- **To keep every pull request up to date with `main` before it merges**, which GitHub can require.
+  Each merge would start the gate of every open one again. Only those that change what decides, when
+  `main` did too, are asked for it.
+- **The commit of `main` in the name of the gate's job**, to compare later mains with. The merge
+  commit that the gate judged has it as a parent, and it is the result that is compared.
 - **The script of `main` for the whole proof.** A change of the script, or of the versions it pins,
   would be proved by the ones it replaces, and first run after its merge. The script of the pull
   request proves, and the owner's hand holds a change to it. What it asks of `main` is only whether
@@ -259,10 +364,14 @@ and the names of the jobs and of the step to what `rattle_record.py` looks for.
 | One request or none: every failed job, or one job with those that depend on it, never both | Proved: the answer is one of four, and the program prints no other | `its_claim`, with the four theorems above |
 | No job without a machine is forgotten: it is started, or a person is asked | Proved | `nothing_is_forgotten`, `a_person_is_asked_at_the_end` |
 | A column of story points is found exactly when a header says so in words, or the unit stands over an amount in a table of requirements | Proved, any number of columns and rows | `a_found_column_is_there`, `a_column_named_in_words_is_found`, `a_column_of_amounts_is_found` |
-| A pull request is merged exactly when each required job passed, it is open and no draft, neither title nor label holds it, no file judges it, it is low-risk or approved, and no thread holds it | Proved, any number of files and threads | `merged_only_if_all_allow`, `merged_if_all_allow` |
+| A pull request is merged exactly when each required job passed, it is open and no draft, neither title nor label holds it, no file judges it, it is low-risk or approved, no thread holds it, `main` has the rules of the run, and what it gives `main` was proved | Proved, any number of jobs, labels, files and threads | `merged_only_if_all_allow`, `merged_if_all_allow` |
+| What the merge gives `main` to decide by was proved exactly when it is what the gate judged, or what `main` has | Proved; each alone is enough, and neither is not | `proved_is_judged_or_mains`, `what_was_judged_is_proved`, `what_main_has_is_proved`, `neither_is_stale` |
+| What nobody proved is never merged, and neither is anything by a run whose rules `main` has no more | Proved, whatever the rest says | `what_nobody_proved_never_merges`, `old_rules_merge_nothing` |
 | A file judges the pull request, or a thread holds it, exactly for the reasons listed | Proved | `a_file_that_judges_nothing`, `any_other_file_allows`, `a_resolved_thread_allows`, `a_stranger_holds_nothing`, `an_open_thread_holds` |
 | An input of the proof is a file, and any other path is refused | Proved | `a_counted_path_is_a_file`, `any_other_path_is_refused` |
-| The proof is left out exactly when a run counts: this repository, `main`, the event and the workflow that prove there, a job of the proof that succeeded, the same files | Proved, any number of runs | `what_is_left_out_was_proved`, `what_was_proved_is_left_out`, `what_others_leave_is_nothing`, `one_is_enough` |
+| A commit is proved exactly when the nine facts of it hold, and so exactly when no file is at fault for any of them | Proved, any number of files | `exported_only_if_all_hold`, `exported_if_all_hold`, `one_fault_refuses`, `exported_only_without_a_fault`, `without_a_fault_it_is_exported` |
+| A record is kept exactly when it is of this kind, of this signer, of a run on `main`, whole, of the run that it names and of the same manifest | Proved | `a_record_kept_is_a_proof`, `a_proof_is_kept` |
+| The proof is left out exactly when a record is kept | Proved, any number of records | `what_is_left_out_was_proved`, `what_was_proved_is_left_out`, `what_others_leave_is_nothing`, `one_is_enough`, `without_a_record_it_is_needed` |
 | Whether some row of a list counts | Proved, any number of rows | `found_is_some_row`, `some_row_is_found`, `none_counts`, `none_is_found` |
 | Each program writes its table and does nothing else | Proved, for each of the seven. The text of this claim is held by its digest | `its_claim` |
 | How each section is read back | Proved for the rule of the readers | `reads_<section>`, on `reads_back` of `decision_table` |
@@ -287,12 +396,14 @@ and the names of the jobs and of the step to what `rattle_record.py` looks for.
 | Whether a dependency update is low-risk | `_is_low_risk`: Dependabot's identity, a minor or patch version, the files of `ci.json` | The fact "low-risk" |
 | The files of the pull request, refused when GitHub's list may be partial | `_pr_files` | The names |
 | The review threads | GitHub's GraphQL answer, `_review_threads` | Whether each is resolved, and what its author is to the repository |
-| What git says of the commit: modes, blobs, paths | `rattle_record.py` | The inputs. A blob has git's own digest, SHA-1 with the detection of collisions, and GitHub names it the same way |
-| What GitHub says of the run that left a record, of its jobs, and the tree of a commit | `rattle_record.py` | The six facts of a run |
-| Two lists of inputs are the same | `name_of`, SHA-256 | Equal digests are taken for equal lists |
-| The job named `proofs of <commit>` ran the proof on that commit, and its step left the record because of it | The workflows of `main`, held by tests. They are not in the name of the record | The commit whose files are compared |
+| What git says of a commit: modes, blobs, trees, paths, and what a merge comes to | `scripts/lib/surface.py`, `rattle_export.py`, `merge_result.py` | The files that decide, at each commit. A blob and a tree have git's own digest, SHA-1 with the detection of collisions |
+| `rattle/surface.json` names all that decides | The list, held to the repository by a test that looks for names. A file that decides and names none of them would be missed | What is compared, and what a proof rests on |
+| Which files are at fault for each of the nine facts | `rattle_export.py` | The facts of a commit |
+| The signature of a record, its certificate and its subject | `gh attestation verify`, Sigstore, and GitHub, which gives each run its identity | The facts of a record. That the run which signed also proved is what the workflows of `main` do, held by tests |
+| Which commit the gate of a pull request judged, and that its proof succeeded | GitHub's record of the run: the name and the result of the job | The commit whose files are compared with the result of the merge |
+| `main` is, when GitHub merges, what git read one request before | [The resolver merges one at a time](#one-merge-at-a-time) | That the result which was judged is the one that `main` gets |
 | The claim of a program, and what printing is | Two texts, held by their SHA-256 in `rattle-tools.json`. That they say what this page says of them is read, not proved | That a proved program does nothing to the machine that runs it |
-| What proves a pull request | Its own `gate.yml`, `ci-rattle.sh`, `pinned-fetch.sh`, `rattle_record.py` for what it writes and refuses, `rattle-tools.json` and `MODULE.bazel.lock`. The gate runs them as the pull request has them, the first step with the token, and the resolver holds a change to any of them for the owner's hand | That everything is proved, or that `main` is asked |
+| What proves a pull request | Its own `gate.yml`, `gate-proof.yml`, `ci-rattle.sh`, `pinned-fetch.sh`, `rattle_export.py`, `rattle-tools.json` and `MODULE.bazel.lock`. The gate runs them as the pull request has them, the first step with the token, and the resolver holds a change to any of them for the owner's hand | That everything is proved, or that `main` is asked |
 
 **What the callers do between a fact and a table.** The JavaScript, the TypeScript and the Python
 name the cells and go through the lists. Their tests compare them with the rule written a second way
@@ -301,8 +412,8 @@ changed production lines survives (JavaScript and TypeScript). The mutation tool
 Python or shell. There, 115 changes made by hand in `rattle_record.py`, `ci-rattle.sh`,
 `proved_table.py` and `merge_hold.py` each fail a test. One more changes nothing: a run whose jobs
 name no commit is refused by its own fact, and would be refused by the next, since there are no
-files to compare. The three jobs that prove and the job that merges are read by a test, which sees
-each of 12 broken copies of the first and 4 of the second.
+files to compare. The workflow that proves, the job that signs and the one that merges are read
+by tests, which see each of 20 broken copies of the first and 4 of the last.
 
 **Changes of pull request 519 that decide nothing.** `excerpt` shortens what a violation quotes,
 and gives its length. `lane-ignorer.mjs` leaves out of a lane what another lane runs: a mistake
@@ -323,10 +434,11 @@ there pass, with the wording of some messages changed. Four answers are new:
 - A gate whose proof is of another commit, or names none, is red.
 
 Two more things are red: a program that claims anything but to print its table, and a weakened set
-that changes more than sources.
+that changes more than sources. Two more hold a merge: what it would give `main` was not proved, and
+the run judges by rules that `main` has no more.
 
-**A checker that accepts anything would be seen.** The script makes the sources wrong in fourteen
-sets, `rattle/weakened/`, and requires Rattle to refuse each of the 68 files that they name. Each
+**A checker that accepts anything would be seen.** The script makes the sources wrong in eighteen
+sets, `rattle/weakened/`, and requires Rattle to refuse each of the 76 files that they name. Each
 section of each table is wrong once in its rule alone (the code against its specification) and once
 in its meaning (rule and specification changed together, so that only a theorem of
 `proofs/` can see it). So are the reading, the printing and the claim of each program, and the code
@@ -343,7 +455,7 @@ cause; it was not measured apart. Rattle's own library and proofs already made c
 filled at the same pins, which a copy of the script was given for these runs. Proved one after the
 other with that library alone, the first six programs take 62 s (6.5 s to 17 s each). The sets
 weaken several programs at once and Rattle refuses them side by side, so a new program adds to the
-sets and not to their number. On a hosted runner, with nothing cached, `gate-linux-proofs` took 11
+sets and not to their number. The program with the most ways to be wrong says how many there are. On a hosted runner, with nothing cached, `gate-linux-proofs` took 11
 min 57 s for the first six programs ([run
 51339328045](https://github.com/cdeust/ai-architect-mcp-spec/actions/runs/51339328045)): 9 min 23 s
 for the build, which proves Rattle's own library too, and 2 min 11 s for the fourteen refusals. The
@@ -361,15 +473,20 @@ own.
 - A change of one of these rules starts in its program: the specification, the code, the properties,
   then the output committed as the new table.
 - An open pull request needs a run of the gate that started after this change is on `main`: its
-  earlier runs have no `gate-linux-proofs`.
+  earlier runs have no `gate-linux-proofs`, or one that does not say which commit it proved.
+- A pull request that changes what decides waits, when `main` changed it too since its gate, until
+  `main` is merged into its branch. That is one more run of its gate and of its review.
+- A new file that asks a table goes on the list, `rattle/surface.json`, or a test fails.
 - This change edits `gate.yml` and the resolver, so the owner merges it by hand.
-- No run of `main` has left a record that counts. The first run after the merge has a parent that
-  lacks what judges: it proves everything and leaves none. The next one proves everything and leaves
-  the first. A later change of one of the three files that judge has the same effect. Until then the
-  path that finds a record is tested with GitHub replaced
-  (`scripts/tests/test_ci_rattle_record.py`).
-- An artifact lives 90 days, unless the repository says less. If no input changes for that long, the
-  next run on `main` proves again and leaves a new record.
+- No run of `main` has signed a proof yet, and none can before these files are on `main`. The first
+  run after the merge has a parent that lacks what judges: it proves everything and signs nothing.
+  The next one proves everything and signs the first record. A later change of one of the files that
+  judge has the same effect. Until then, that GitHub signs what `proof-record.yml` gives it is
+  known from the tested receipt alone, which has its statements signed the same way; what is
+  signed, and what is believed of it, are tested with GitHub's answer replaced
+  (`scripts/tests/test_ci_rattle_workflows.py`, `scripts/tests/test_ci_rattle_record.py`).
+- When the job that signs fails, its run is red and the release tag is not held: the next proof of the
+  same files is made again.
 
 **Rollback:** revert the pull request. The tables, the programs and their callers are only in
 this repository.

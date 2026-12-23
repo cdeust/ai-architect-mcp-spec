@@ -35,7 +35,8 @@ pnpm verify    # install + build + test, same as CI
   hand, as in architect-os.
 - The proof of a decision comes before its delivery (`docs/design/proved-ci-decisions.md`). One that
   is read from a table of `rattle/tables.tsv` changes in its program first; commit what the program
-  prints, and write no rule beside the table.
+  prints, and write no rule beside the table. What reads or asks a table is on the list
+  `rattle/surface.json`.
 - Issues: no issue waits for the owner (`docs/agent-guidance.md`, "Issues: no issue waits
   for the owner"). Decide, write the decision and its reason, deliver; hold only for the
   irreversible, a missing access, a named open dependency or the attempt cap.

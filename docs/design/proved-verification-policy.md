@@ -41,9 +41,9 @@ finite number of combinations, so a table alone cannot hold it.
    library of ai-architect-mcp-codebase, word for word. Its proof is made again here, so a
    copy that drifts is still proved. The step `held` and its theorems are in `rattle/row_search`,
    which the seven programs use.
-6. **What is proved is not proved again.** The digest of all the inputs of the proof
-   (`rattle/`, the tables, the pins, the scripts) names a record. A run takes the proof that a run
-   of `main` made of the very same files, and any change of an input proves everything.
+6. **What is proved is not proved again.** A run takes the proof that a run of `main` made, and had
+   signed, of the very same files (`rattle/`, the tables, the pins, the scripts, the workflow), and
+   any change of one proves everything.
    [What is believed of a record](proved-ci-decisions.md#when-a-proof-is-not-made-again) is itself
    a proved decision.
 
@@ -53,7 +53,7 @@ finite number of combinations, so a table alone cannot hold it.
   loop that the server compiles from the proved text. Rattle's text does not compile to
   TypeScript, so the loop here goes through a table, and the theorem has to be about the steps
   of that table.
-- **A cache of the CI for the record.** The record is an artifact:
+- **A cache of the CI for the record.** The record is signed:
   [the reasons](proved-ci-decisions.md#what-was-not-chosen).
 - **The record for the tested receipt.** `tested-receipt.yml` gives its test jobs no permission
   but to read the code, and says that the tests ran on a commit. It proves everything each time.
@@ -120,8 +120,8 @@ container. Each verdict costs a call to a model first.
 
 - A change of the policy starts in `rattle/verification_policy`: the specification, the
   program, its properties, then the output committed as the new table.
-- The jobs that prove, `gate-linux-proofs` and `proofs`, read the list of artifacts, a run, its
-  jobs, a commit and its tree, in a step that runs no program. Their token has `actions: read` and `contents: read` for it. If
-  GitHub doesn't answer, everything is proved.
+- The jobs that prove, `gate-linux-proofs` and `proofs`, ask GitHub for the signed records of the same
+  files, in a step that runs no program. Their token has `attestations: read` and `contents: read` for
+  it. If GitHub doesn't answer, everything is proved.
 
 **Rollback:** revert the pull request. The table and the rules are only in this repository.

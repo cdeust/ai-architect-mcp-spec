@@ -351,18 +351,25 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   it took 146 s on macOS in run 46535340162 (build 6.6 s, perf 10.7 s,
   ci-contract 8.5 s), less than one lane. The timeouts of the jobs find a job
   that hangs; they are not raised to let more work in.
-  `gate-linux-proofs` runs `scripts/ci-rattle.sh` on the commit of the event:
+  `gate-linux-proofs` calls `gate-proof.yml`, which runs `scripts/ci-rattle.sh`
+  on the commit of the event, the one that the name of the job says:
   it proves the programs of `rattle/` with the toolchain that
   `scripts/rattle-tools.json` pins, holds each table that the CI and Spec read
   to what its program prints, and sees every weakened copy refused. What it
-  proves is what git holds at that commit, so commit before you run it. A new
+  proves is what git holds at that commit, so commit before you run it. It
+  proves nothing when a file is at fault, and names each one that is
+  (`scripts/rattle_export.py`). A new
   program needs the `BUILD.bazel` that it prints when it finds another, and the
   `proofs/Guarantee.antt` of the others with its own name: a program prints its
   table and does nothing else. A weakened set changes `.rt` and `.antt` files that
   the commit has, and nothing else. The job has two steps, and only the one that
   builds and runs nothing has the token. When a
-  run of `main` has proved the very same files, it does not prove them again:
-  the files of `main` say so, never those of the pull request.
+  run of `main` had a proof of the very same files signed (`proof-record.yml`,
+  `gh attestation verify`), it does not prove them again:
+  the files of `main` say so, never those of the pull request. A file that asks
+  a table, reads one or says how the proof is made goes on the list
+  `rattle/surface.json`; `scripts/tests/test_ci_surface.py` finds one that does
+  not.
   `gate-linux` needs it and compares its commit with the one judged, so a
   decision whose proof fails, is left out or is of another commit is a red gate
   ([`docs/design/proved-ci-decisions.md`](docs/design/proved-ci-decisions.md)).
@@ -403,6 +410,16 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   finding (pull request 513 merged so, and issues 514 to 517 came of it).
   The job that merges runs once at a time, in the order the runs came
   (`concurrency` with `queue: max`), so each reads what the one before it left.
+  Last, just before it asks for the merge, git makes it from the head and `main` as
+  it is then. What the result has of the list `rattle/surface.json` must be what
+  the gate of this head judged, or what `main` has already. When both the pull
+  request and `main` changed it since, nobody has proved the two together, and the
+  notice says "Merge main into the branch: the gate then judges the two together".
+  A conflict holds the merge too. So does a run whose rules `main` has no more: it
+  keeps those of the commit it began with, however long it waited in the queue and
+  when it is started again. A job that GitHub cancelled in the queue merged
+  nothing. What judges again is a new run of the resolver, which the next gate,
+  review or Pipeline of the head starts.
   Whoever settles a finding resolves its thread, right after the push that
   settles it. A thread resolved without a push wakes nothing: run the Pipeline
   of the head again, whose end wakes the resolver.
@@ -429,10 +446,7 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   gate workflows (`.github/workflows/gate*.yml`), `.github/gate/`,
   `claude-review.yml`, `pnpm-workspace.yaml` or an `.npmrc` (at the root or
   below, which sets how the install lays packages out), or what runs the
-  proofs (`scripts/ci-rattle.sh`, `scripts/lib/pinned-fetch.sh`,
-  `scripts/rattle-tools.json`; `scripts/rattle_record.py`, its table
-  `scripts/rattle-record.table.tsv` and the reader
-  `scripts/lib/proved_table.py`; `rattle/tables.tsv` and, anywhere in
+  proofs (the part `proves` of `rattle/surface.json` and, anywhere in
   `rattle/`, the files that Bazel reads for itself: `BUILD`, `*.bazel`,
   `*.bzl`, `.bazel*`, `MODULE.bazel.lock`, `WORKSPACE*`), which the resolver
   holds with "the PR changes what judges it, and the owner merges it by
