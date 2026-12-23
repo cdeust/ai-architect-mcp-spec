@@ -118,6 +118,16 @@ describe("dependency cycles", () => {
     expect(r.cycles.length).toBeGreaterThan(0);
   });
 
+  it.each<[string, string, string[][]]>([
+    ["under a heading of one mark, which ends the item before it", "FR-1 first\nDepends on FR-2\n# Notes\nDepends on FR-1\nFR-2 second", []],
+    ["under a heading of three marks", "FR-1 first\nDepends on FR-2\n### Notes\nDepends on FR-1\nFR-2 second", []],
+    ["after a mark that opens no heading", "FR-2 second\nDepends on FR-1\nFR-1 first\n#tag\nDepends on FR-2", [["FR-2", "FR-1"]]],
+    ["after a number sign inside its line", "FR-2 second\nDepends on FR-1\nFR-1 first\nSee point # 4 of it.\nDepends on FR-2", [["FR-2", "FR-1"]]],
+    ["after an item named in the text, when none opened a line", "# Rules\nThe rule FR-1 holds.\nDepends on FR-2\n# Others\nThe rule FR-2 holds.\nDepends on FR-1", [["FR-1", "FR-2"]]],
+    ["with no blank, or several, between its words", "FR-1 first\nDependsOn FR-2\nFR-2 second\nDepends   On FR-1", [["FR-1", "FR-2"]]],
+    ["on nothing", "FR-1 first\nDepends on none\nFR-2 second\nDepends on FR-1", []],
+  ])("reads a dependency %s", (_, content, cycles) => expect(validateCrossReferences([s("req", content)]).cycles).toEqual(cycles));
+
   it("reports no cycle when nothing declares a dependency", () => {
     const r = validateCrossReferences([s("req", "FR-1 a\nFR-2 b")]);
     expect(r.cycles).toEqual([]);

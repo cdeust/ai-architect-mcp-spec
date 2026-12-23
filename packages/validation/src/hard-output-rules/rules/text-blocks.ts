@@ -61,9 +61,8 @@ export function textBlocks(content: string): TextBlock[] {
   let over: { text: string; until: number }[] = [];
   return blocks.map((text, at) => {
     const until = introducedUntil(closed, at);
-    over = over.filter((block) => at < block.until);
     const scope = [...over.map((block) => block.text), ...blocks.slice(at, until)].join("\n");
-    over.push({ text, until });
+    over = [...over, { text, until }].filter((block) => at + 1 < block.until);
     return { text, scope };
   });
 }

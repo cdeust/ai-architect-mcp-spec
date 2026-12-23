@@ -63,14 +63,14 @@ const OPENING_ID = /^[\s#>|*_+-]*(?:\d+[.)]\s+)?[*_`]*((?:FR|US|STORY|AC)-\d+)\b
  */
 function addDependencies(content: string, adjacency: Map<string, Set<string>>): void {
   let opened = "";
-  let named = "";
+  let named = opened;
   for (const line of content.split(/\r?\n/)) {
     if (/^ {0,3}#{1,6}\s/.test(line)) opened = named = "";
     opened = OPENING_ID.exec(line)?.[1] ?? opened;
     for (const match of line.matchAll(/Depends\s*(?:On|on)([^|]*)/g)) {
       const owner = line.slice(0, match.index).match(DEPENDENT_ID)?.at(-1) ?? (opened || named);
       const dependencies = adjacency.get(owner) ?? new Set();
-      for (const id of match[1].match(DEPENDENT_ID) ?? []) dependencies.add(id);
+      for (const [id] of match[1].matchAll(DEPENDENT_ID)) dependencies.add(id);
       adjacency.set(owner, dependencies);
     }
     named = line.match(DEPENDENT_ID)?.at(-1) ?? named;
