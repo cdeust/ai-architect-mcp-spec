@@ -3,7 +3,7 @@
  * requirements and its criteria, a repository policy, and the observations of
  * the code.
  */
-import type { NextAction, PipelineState } from "../index.js";
+import type { PipelineState } from "../index.js";
 import type { Batch } from "./hosted-define-fixture.js";
 
 export const id = (kind: string, n: number) => `${kind}-${String(n).padStart(3, "0")}`;
@@ -29,7 +29,6 @@ export function revisionOf(prompt: string): { previous: string; frozen: string[]
 }
 /** The characters of `action` as a host sends it: with its largest invocation alone. */
 export const largest = (action: Batch) => Math.max(...action.invocations.map((invocation) => JSON.stringify({ ...action, invocations: [invocation] }).length));
-export const sent = (actions: readonly NextAction[]) => actions.filter((each): each is Batch => each.kind === "spawn_subagents");
 
 /** The start of a section, its criteria one for each of `policies`. */
 export function head(section: string, policies: readonly string[]): string {
