@@ -30,7 +30,9 @@ class FakeApi:
                 {"name": "Checkout repository", "conclusion": "success"},
                 {"name": "PR Review", "conclusion": outcome},
             ]
-            return [{"name": "Claude review", "steps": steps}]
+            # A step of that name in another job is no review.
+            another = {"name": "another job", "steps": [{"name": "PR Review", "conclusion": "success"}]}
+            return [another, {"name": "Claude review", "steps": steps}]
         return self.comments
 
 

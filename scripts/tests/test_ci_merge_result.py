@@ -359,6 +359,17 @@ class ResultTests(unittest.TestCase):
                 took = now
         self.merges(judged)
 
+    def test_a_rule_that_only_one_of_the_two_has_is_another_rule(self):
+        self.server.pull({"docs/a.md": FIRST})
+        judged, before = self.server.gate(), self.server.rules
+        for body in (None, TEXT):
+            with self.subTest(body):
+                now = self.server.main({"tools/helper.py": body})
+                merge = RESULT["Merge"](self.server.head, judged, before, ("docs/a.md", "tools/helper.py"))
+                given = RESULT["given"](f"{self.server.url}{REPO}.git", merge)
+                self.assertEqual(given.old_rules, ["tools/helper.py"])
+                before = now
+
     def test_what_main_got_since_the_job_took_its_rules_does_not_matter_beside_them(self):
         self.server.pull({"reads.py": FIRST})
         judged, took = self.server.gate(), self.server.rules

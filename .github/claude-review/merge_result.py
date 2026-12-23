@@ -165,7 +165,7 @@ def given(url: str, merge: Merge) -> Given:
     It raises GitError when git can't read one of the commits, for whatever reason: only an answer is one."""
     with tempfile.TemporaryDirectory() as folder:
         repository = Repository(folder, url)
-        repository.fetch(f"+{MAIN}:{MAIN}", merge.head, merge.rules)
+        repository.fetch(f"+{MAIN}:{MAIN}", merge.head)
         base = other_base(repository, merge)
         is_judged, is_mains, why = result_of(repository, merge)
         return Given(is_judged, is_mains, repository.changed(MAIN, merge.rules, merge.rule_files), base, why)

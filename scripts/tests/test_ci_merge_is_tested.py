@@ -75,9 +75,11 @@ class MergeIsTestedTests(unittest.TestCase):
                 # It merges nothing more.
                 self.assertEqual(len(api.writes), 1)
 
-    def test_a_review_that_ends_after_the_merge_tests_nothing_again(self):
+    def test_what_ends_after_the_merge_and_is_no_gate_tests_nothing_again(self):
         """The run that the gate woke merged it, and tests. Two suites of one commit would wait for each other."""
-        self.assertEqual(self.of(merged(), review_run()), BY_THE_MERGE)
+        for source in (review_run(), review_run(name="Pipeline", path=".github/workflows/pipeline.yml")):
+            with self.subTest(source["name"]):
+                self.assertEqual(self.of(merged(), source), BY_THE_MERGE)
 
     def test_a_merge_by_hand_that_no_push_tests_is_tested(self):
         self.assertEqual(self.of(merged()), TESTS)
