@@ -1,0 +1,224 @@
+-- What the gate accepts, over any number of mutants, of lanes and of files.
+
+from Prim.Native.Nat use ℕ, ◌≤◌
+from Rattle.gate_acceptance.specs use
+    Change, Lines, Mutant, accounted_for, both, evidence_of, gate, has_no_place, is_elsewhere,
+    is_on_change, is_undetected, mutant, not, outcome, overlap_of, report_of, touches
+from Rattle.gate_acceptance.types use Accepted, Evidence, Report, Status
+from Rattle.row_search.specs use Among, finds, is_yes
+from Rattle.row_search.specs.Lemmas.Search use
+    found_is_some_row, none_counts, none_is_found, some_row_is_found
+from native.Bool use eqb, leb
+from std.Bool use Bool, cond, false, true
+from std.List use List
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, ◌≡◌
+
+-- ---- The lines of a mutant
+
+abbrev pub IsIn : (line : ℕ) → Lines → Type 0
+IsIn line it = (it.first ≤ line) × (line ≤ it.last)
+
+-- A mutant is on a changed line exactly when it has a line that the change touches.
+pub on_change_has_a_changed_line : (change : List Lines) (it : Lines)
+    → it.first ≤ it.last
+    → ((place : Lines) → Among place change → place.first ≤ place.last)
+    → is_on_change change it ≡ true
+    → (place : Lines) × Among place change × (line : ℕ) × IsIn line it × IsIn line place
+on_change_has_a_changed_line change it ordered all_ordered is =
+    let one = found_is_some_row (λ place. is_yes (touches (overlap_of it place))) change is in
+    let place = one.0 in
+    let common = larger_is_in it place ordered (all_ordered place one.1) one.2 in
+    (place, one.1, common.0, common.1, common.2) where
+  larger_is_in : (it place : Lines)
+      → it.first ≤ it.last
+      → place.first ≤ place.last
+      → is_yes (touches (overlap_of it place)) ≡ true
+      → (line : ℕ) × IsIn line it × IsIn line place
+  larger_is_in it place ordered place_ordered is =
+      (cond (leb it.first place.first) place.first it.first, (grind_qf, grind_qf),
+        (grind_qf, grind_qf))
+
+pub a_changed_line_is_on_change : (change : List Lines) (it place : Lines) (line : ℕ)
+    → Among place change
+    → IsIn line it
+    → IsIn line place
+    → is_on_change change it ≡ true
+a_changed_line_is_on_change change it place line among in_it in_place =
+    some_row_is_found (λ one. is_yes (touches (overlap_of it one))) change place among
+      (meet it place line in_it in_place) where
+  meet : (it place : Lines) (line : ℕ)
+      → IsIn line it
+      → IsIn line place
+      → is_yes (touches (overlap_of it place)) ≡ true
+  meet it place line in_it in_place = grind_qf
+
+-- ---- Nothing is wrong with it
+
+-- A test saw it, or it did not load or compile, or the source says why no test can tell it from the original.
+abbrev pub IsAccountedFor : Status → Type 0
+IsAccountedFor it =
+    (it.killed ≡ true)
+    ⊎ ((it.timed_out ≡ true)
+      ⊎ ((it.not_loaded ≡ true)
+        ⊎ ((it.not_compiled ≡ true) ⊎ ((it.ignored ≡ true) × (it.called_equivalent ≡ true)))))
+
+either : (a b : Bool) → cond a true b ≡ true → (a ≡ true) ⊎ (b ≡ true)
+either true _ _ = inl refl
+either false _ is = inr is
+
+known : (it : Status)
+    → is_yes (accounted_for it) ≡ true
+    → cond it.killed true (cond it.timed_out true (cond it.not_loaded true
+      (cond it.not_compiled true (both it.ignored it.called_equivalent)))) ≡ true
+known it is = grind_qf
+
+both_are : (a b : Bool) → both a b ≡ true → (a ≡ true) × (b ≡ true)
+both_are a b is = grind_qf
+
+fourth : (it : Status)
+    → (it.not_compiled ≡ true) ⊎ (both it.ignored it.called_equivalent ≡ true)
+    → (it.not_compiled ≡ true) ⊎ ((it.ignored ≡ true) × (it.called_equivalent ≡ true))
+fourth it (inl is) = inl is
+fourth it (inr is) = inr (both_are it.ignored it.called_equivalent is)
+
+third : (it : Status)
+    → (it.not_loaded ≡ true)
+      ⊎ (cond it.not_compiled true (both it.ignored it.called_equivalent) ≡ true)
+    → (it.not_loaded ≡ true)
+      ⊎ ((it.not_compiled ≡ true) ⊎ ((it.ignored ≡ true) × (it.called_equivalent ≡ true)))
+third it (inl is) = inl is
+third it (inr is) =
+    inr (fourth it (either it.not_compiled (both it.ignored it.called_equivalent) is))
+
+second : (it : Status)
+    → (it.timed_out ≡ true)
+      ⊎ (cond it.not_loaded true (cond it.not_compiled true
+        (both it.ignored it.called_equivalent)) ≡ true)
+    → (it.timed_out ≡ true)
+      ⊎ ((it.not_loaded ≡ true)
+        ⊎ ((it.not_compiled ≡ true) ⊎ ((it.ignored ≡ true) × (it.called_equivalent ≡ true))))
+second it (inl is) = inl is
+second it (inr is) =
+    inr
+      (third it
+        (either it.not_loaded (cond it.not_compiled true (both it.ignored it.called_equivalent)) is))
+
+pub accounted_for_is_known : (it : Status) → is_yes (accounted_for it) ≡ true → IsAccountedFor it
+accounted_for_is_known it is =
+    first
+      (either it.killed
+        (cond it.timed_out true (cond it.not_loaded true
+          (cond it.not_compiled true (both it.ignored it.called_equivalent))))
+        (known it is)) where
+  first :
+      (it.killed ≡ true)
+      ⊎ (cond it.timed_out true (cond it.not_loaded true
+        (cond it.not_compiled true (both it.ignored it.called_equivalent))) ≡ true)
+      → IsAccountedFor it
+  first (inl killed) = inl killed
+  first (inr rest) =
+      inr
+        (second it
+          (either it.timed_out
+            (cond it.not_loaded true (cond it.not_compiled true
+              (both it.ignored it.called_equivalent))) rest))
+
+pub known_is_accounted_for : (it : Status) → IsAccountedFor it → is_yes (accounted_for it) ≡ true
+known_is_accounted_for it (inl is) = grind_qf
+known_is_accounted_for it (inr (inl is)) = grind_qf
+known_is_accounted_for it (inr (inr (inl is))) = grind_qf
+known_is_accounted_for it (inr (inr (inr (inl is)))) = grind_qf
+known_is_accounted_for it (inr (inr (inr (inr is)))) = by_reason is.0 is.1 where
+  by_reason : it.ignored ≡ true → it.called_equivalent ≡ true → is_yes (accounted_for it) ≡ true
+  by_reason ignored called = grind_qf
+
+abbrev pub IsAnsweredFor : Mutant → Type 0
+IsAnsweredFor it =
+    (is_on_change it.change it.lines ≡ true) × (it.start_in_text ≡ true)
+    × (it.end_in_text ≡ true) × (it.begins_by_end ≡ true) × IsAccountedFor it.status
+
+-- Every mutant is of the change and of its text, and is accounted for; every lane shared out the list that the
+-- lanes report together; no file turns the tool off.
+abbrev pub NothingIsWrong : Change → Type 0
+NothingIsWrong it =
+    ((one : Mutant) → Among one it.mutants → IsAnsweredFor one)
+    × ((lane : ℕ) → Among lane it.lanes → lane ≡ it.digest)
+    × ((file : Bool) → Among file it.files → file ≡ false)
+
+quiet : (it : Evidence)
+    → gate it ≡ Accepted
+    → (it.elsewhere ≡ false) × (it.no_place ≡ false) × (it.another_list ≡ false)
+      × (it.mutation_off ≡ false) × (it.undetected ≡ false)
+quiet it is = grind_qf
+
+accepts : (it : Evidence)
+    → it.elsewhere ≡ false
+    → it.no_place ≡ false
+    → it.another_list ≡ false
+    → it.mutation_off ≡ false
+    → it.undetected ≡ false
+    → gate it ≡ Accepted
+accepts it here placed same on seen = grind_qf
+
+answered : (it : Report)
+    → is_elsewhere (mutant it) ≡ false
+    → has_no_place (mutant it) ≡ false
+    → is_undetected (mutant it) ≡ false
+    → (it.on_changed_line ≡ true) × (it.start_in_text ≡ true) × (it.end_in_text ≡ true)
+      × (it.begins_by_end ≡ true) × (it.accounted_for ≡ true)
+answered it here placed seen = grind_qf
+
+unobjectionable : (it : Report)
+    → it.on_changed_line ≡ true
+    → it.start_in_text ≡ true
+    → it.end_in_text ≡ true
+    → it.begins_by_end ≡ true
+    → it.accounted_for ≡ true
+    → (is_elsewhere (mutant it) ≡ false) × (has_no_place (mutant it) ≡ false)
+      × (is_undetected (mutant it) ≡ false)
+unobjectionable it here starts ends ordered seen = grind_qf
+
+same_digest : (a b : ℕ) → not (eqb a b) ≡ false → a ≡ b
+same_digest a b is = grind_qf
+
+no_other : (a b : ℕ) → a ≡ b → not (eqb a b) ≡ false
+no_other a b is = grind_qf
+
+-- One thing wrong anywhere, in a report of any size, and the change is not accepted.
+pub accepted_has_nothing_wrong : (it : Change) → outcome it ≡ Accepted → NothingIsWrong it
+accepted_has_nothing_wrong it is =
+    let (here, placed, same, on, seen) = quiet (evidence_of it) is in
+    (λ one among.
+      let (on_line, starts, ends, ordered, known) =
+          answered (report_of one)
+            (none_counts (λ row. is_elsewhere (mutant (report_of row))) it.mutants one here among)
+            (none_counts (λ row. has_no_place (mutant (report_of row))) it.mutants one placed among)
+            (none_counts (λ row. is_undetected (mutant (report_of row))) it.mutants one seen among) in
+      (on_line, starts, ends, ordered, accounted_for_is_known one.status known),
+      λ lane among.
+        same_digest lane it.digest
+          (none_counts (λ row. not (eqb row it.digest)) it.lanes lane same among),
+      λ file among. none_counts (λ row. row) it.files file on among)
+
+fine : (one : Mutant)
+    → IsAnsweredFor one
+    → (is_elsewhere (mutant (report_of one)) ≡ false)
+      × (has_no_place (mutant (report_of one)) ≡ false)
+      × (is_undetected (mutant (report_of one)) ≡ false)
+fine one (here, starts, ends, ordered, seen) =
+    unobjectionable (report_of one) here starts ends ordered (known_is_accounted_for one.status seen)
+
+-- And a change with nothing wrong is accepted.
+pub nothing_wrong_is_accepted : (it : Change) → NothingIsWrong it → outcome it ≡ Accepted
+nothing_wrong_is_accepted it (good, same, on) =
+    accepts (evidence_of it)
+      (none_is_found (λ row. is_elsewhere (mutant (report_of row))) it.mutants
+        (λ one among. (fine one (good one among)).0))
+      (none_is_found (λ row. has_no_place (mutant (report_of row))) it.mutants
+        (λ one among. (fine one (good one among)).1))
+      (none_is_found (λ row. not (eqb row it.digest)) it.lanes
+        (λ lane among. no_other lane it.digest (same lane among)))
+      (none_is_found (λ row. row) it.files on)
+      (none_is_found (λ row. is_undetected (mutant (report_of row))) it.mutants
+        (λ one among. (fine one (good one among)).2))

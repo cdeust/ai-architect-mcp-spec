@@ -1,0 +1,104 @@
+-- The reader gets each decision itself from the printed table.
+
+from Rattle.decision_table.specs use Fits, is_in_line, read
+from Rattle.decision_table.specs.Lemmas.Reading use reads_back
+from Rattle.merge_hold.specs use
+    check, check_cells, check_name, check_of, check_section, file, file_cells, file_of,
+    file_section, merge, merge_cells, merge_name, merge_of, merge_section, table, thread,
+    thread_cells, thread_of, thread_section
+from Rattle.merge_hold.types use
+    ByHand, Check, Closed, Draft, File, Kind, Label, Merged, Missing, NotPassed, OpenThread,
+    Outcome, Passed, Pull, Thread, Title, Unapproved
+from Rattle.row_search.specs use answer_name, held, held_cells, held_section
+from Rattle.row_search.specs.Lemmas.Search use answer_name_fits, held_fits
+from Rattle.row_search.types use Tally
+from std.Bool use Bool, true
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+check_name_fits : (it : Kind) → is_in_line (check_name it) ≡ true
+check_name_fits Missing = refl
+check_name_fits NotPassed = refl
+check_name_fits Passed = refl
+
+merge_name_fits : (it : Outcome) → is_in_line (merge_name it) ≡ true
+merge_name_fits Closed = refl
+merge_name_fits Draft = refl
+merge_name_fits Title = refl
+merge_name_fits Label = refl
+merge_name_fits ByHand = refl
+merge_name_fits Unapproved = refl
+merge_name_fits OpenThread = refl
+merge_name_fits Merged = refl
+
+check_fits : Fits check_section
+check_fits =
+    (refl, refl, refl, λ (cells : List Bool). check_name_fits (check (check_of cells)))
+
+thread_fits : Fits thread_section
+thread_fits =
+    (refl, refl, refl, λ (cells : List Bool). answer_name_fits (thread (thread_of cells)))
+
+file_fits : Fits file_section
+file_fits =
+    (refl, refl, refl, λ (cells : List Bool). answer_name_fits (file (file_of cells)))
+
+merge_fits : Fits merge_section
+merge_fits =
+    (refl, refl, refl, λ (cells : List Bool). merge_name_fits (merge (merge_of cells)))
+
+pub reads_held : (it : Tally)
+    → read held_section.name (held_cells it) table ≡ some (answer_name (held it))
+reads_held it =
+    reads_back
+      []
+      held_section
+      [ check_section, thread_section, file_section, merge_section ]
+      (held_cells it)
+      tt
+      held_fits refl
+
+pub reads_check : (it : Check)
+    → read check_section.name (check_cells it) table ≡ some (check_name (check it))
+reads_check it =
+    reads_back
+      [ held_section ]
+      check_section
+      [ thread_section, file_section, merge_section ]
+      (check_cells it)
+      ((refl, held_fits), tt)
+      check_fits refl
+
+pub reads_thread : (it : Thread)
+    → read thread_section.name (thread_cells it) table ≡ some (answer_name (thread it))
+reads_thread it =
+    reads_back
+      [ held_section, check_section ]
+      thread_section
+      [ file_section, merge_section ]
+      (thread_cells it)
+      ((refl, held_fits), ((refl, check_fits), tt))
+      thread_fits refl
+
+pub reads_file : (it : File)
+    → read file_section.name (file_cells it) table ≡ some (answer_name (file it))
+reads_file it =
+    reads_back
+      [ held_section, check_section, thread_section ]
+      file_section
+      [ merge_section ]
+      (file_cells it)
+      ((refl, held_fits), ((refl, check_fits), ((refl, thread_fits), tt)))
+      file_fits refl
+
+pub reads_merge : (it : Pull)
+    → read merge_section.name (merge_cells it) table ≡ some (merge_name (merge it))
+reads_merge it =
+    reads_back
+      [ held_section, check_section, thread_section, file_section ]
+      merge_section
+      []
+      (merge_cells it)
+      ((refl, held_fits), ((refl, check_fits), ((refl, thread_fits), ((refl, file_fits), tt))))
+      merge_fits refl

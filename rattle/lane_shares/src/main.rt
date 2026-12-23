@@ -1,0 +1,183 @@
+//! Whether the shares of the lanes are the mutants of the change, each exactly once.
+//!
+//! The gate shares the mutants out in JavaScript, by an algorithm that looks for even shares and that nothing here
+//! proves. It then checks the shares it got: `misplaced` for each mutant of each share, and `shares` for all of them.
+//! That is a certificate (McConnell, Mehlhorn, Näher, Schweitzer, "Certifying algorithms", Computer Science Review 5(2),
+//! 2011, doi:10.1016/j.cosrev.2010.09.009): whatever the algorithm did, shares that pass are right.
+//! `proofs/Certificate.antt` says so for any number of mutants and of lanes.
+//!
+//! `main` is proved to write `specs.output` and nothing else. `scripts/gate/lane-shares.table.mjs` is that output, and
+//! `scripts/gate/shares.mjs` reads each decision from there.
+
+#![targets("x86_64-linux")]
+
+use decision_table::{Decision, print, push_table};
+use row_search::{Answer, TallyTable, answer_name};
+
+/// One mutant of one share, the shares being read one after the other.
+#[derive(Clone, Copy)]
+pub struct Place {
+    /// It is a mutant of the change.
+    listed: bool,
+    /// It was read before, in this share or in another.
+    placed_before: bool,
+    /// A mutant of the same span was read before in another share. The tool runs all it makes of a span, or none.
+    span_elsewhere: bool,
+}
+
+#[total]
+pub fn misplaced(it: Place) -> Answer
+    ensures { result ≡ specs.misplaced it }
+{
+    if !it.listed || it.placed_before || it.span_elsewhere { Answer::Yes } else { Answer::No }
+}
+
+/// What the shares are: the first thing that is wrong, or the whole change.
+#[derive(Clone, Copy)]
+pub enum Outcome {
+    NoLane,
+    TooManyLanes,
+    Misplaced,
+    LeftOut,
+    Whole,
+}
+
+/// What the check of all the shares found.
+#[derive(Clone, Copy)]
+pub struct Evidence {
+    no_lane: bool,
+    /// There are more lanes than jobs that one matrix starts.
+    too_many_lanes: bool,
+    /// Some mutant is misplaced.
+    misplaced: bool,
+    /// Some mutant of the change is in no share.
+    left_out: bool,
+}
+
+#[total]
+pub fn shares(it: Evidence) -> Outcome
+    ensures { result ≡ specs.shares it }
+{
+    if it.no_lane {
+        return Outcome::NoLane;
+    }
+    if it.too_many_lanes {
+        return Outcome::TooManyLanes;
+    }
+    if it.misplaced {
+        return Outcome::Misplaced;
+    }
+    if it.left_out { Outcome::LeftOut } else { Outcome::Whole }
+}
+
+#[total]
+fn shares_name(it: Outcome) -> &'static str
+    ensures { result.now ≡ specs.shares_name it }
+{
+    match it {
+        Outcome::NoLane => "no_lane",
+        Outcome::TooManyLanes => "too_many_lanes",
+        Outcome::Misplaced => "misplaced",
+        Outcome::LeftOut => "left_out",
+        Outcome::Whole => "whole",
+    }
+}
+
+struct PlaceTable;
+
+impl Decision for PlaceTable {
+    ghost name = { specs.misplaced_section.name };
+    ghost title = { specs.misplaced_section.title };
+    ghost columns = { 3 };
+    ghost answer = { specs.misplaced_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "misplaced\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "listed\tplaced_before\tspan_elsewhere\tmisplaced"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        3
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        answer_name(misplaced(Place {
+            listed: cells[0],
+            placed_before: cells[1],
+            span_elsewhere: cells[2],
+        }))
+    }
+}
+
+struct EvidenceTable;
+
+impl Decision for EvidenceTable {
+    ghost name = { specs.shares_section.name };
+    ghost title = { specs.shares_section.title };
+    ghost columns = { 4 };
+    ghost answer = { specs.shares_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "shares\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "no_lane\ttoo_many_lanes\tmisplaced\tleft_out\tshares"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        4
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        shares_name(shares(Evidence {
+            no_lane: cells[0],
+            too_many_lanes: cells[1],
+            misplaced: cells[2],
+            left_out: cells[3],
+        }))
+    }
+}
+
+#[total]
+fn push_text(text: &mut Vec<u8>, more: &str)
+    ensures { text.new ≡ text.old ++ more.now }
+{
+    text.extend_from_slice(more.as_bytes());
+}
+
+/// The table as a constant of JavaScript.
+#[total]
+fn output() -> Vec<u8>
+    ensures { result ≡ specs.output }
+{
+    let mut text = Vec::new();
+    push_text(
+        &mut text,
+        "// Written by rattle/lane_shares, a proved program. Do not edit: CI proves it, runs it and compares.\nexport const LANE_SHARES_TABLE = `",
+    );
+    push_table::<TallyTable>(&mut text);
+    push_table::<PlaceTable>(&mut text);
+    push_table::<EvidenceTable>(&mut text);
+    push_text(&mut text, "`;\n");
+    text
+}
+
+#[never_panics]
+fn main() -> u8
+    always io { specs.Own (specs.Printing specs.output) io.log }
+    ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
+{
+    print(&output())
+}

@@ -3,14 +3,14 @@
 from Prim.Native.Nat use ℕ
 pub from Rattle.decision_table.specs use Exits, Own, Printing, all_calls
 from Rattle.decision_table.specs use Section, ascii, tables
+from Rattle.row_search.specs use Among, finds, held_section
 from Rattle.verification_policy.types use
-    Blocked, Disagreement, Evidence, Heard, Held, Judged, NeedsAttention, No, Nothing, OneVoice,
-    Pass, Repeated, Status, Tally, Voice, Wavering, Yes
+    Blocked, Disagreement, Evidence, Heard, Judged, NeedsAttention, Nothing, OneVoice, Pass,
+    Repeated, Status, Voice, Wavering
 from native.Bool use eqb, leb
 from native.List use get_or
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
-from std.Logic use ◌⊎◌
 from std.Option use Option, none, some
 from std.Path use ◌≡◌
 
@@ -55,10 +55,6 @@ voices other_model other_verdict =
 abbrev pub status : Evidence → Status
 status it = outcome (demand it)
 
--- A row that counts is not forgotten.
-abbrev pub held : Tally → Held
-held it = cond it.before Yes (cond it.counts Yes No)
-
 -- The first verdict of a model is one voice. A later one can only add another model or another
 -- verdict. Before it, a verdict of a judge that names no model is not forgotten.
 abbrev pub heard : Voice → Heard
@@ -71,27 +67,9 @@ heard it =
 
 -- ---- The loops of the server, over any number of rows
 
-abbrev pub is_yes : Held → Bool
-is_yes No = false
-is_yes Yes = true
-
--- The search for a row that counts: each answer is the first cell of the next step.
-abbrev pub search : (so_far : Held) → (rows : List Bool) → Held
-search so_far [] = so_far
-search so_far (this ∷ later) =
-    search (held (record { before = is_yes so_far; counts = this; })) later
-
-abbrev pub each : {A : Type 0} → (A → Bool) → List A → List Bool
-each _ [] = []
-each rule (row ∷ later) = rule row ∷ each rule later
-
-abbrev pub Among : {A : Type 0} → A → List A → Type 0
-Among _ [] = ⊥
-Among it (row ∷ later) = (it ≡ row) ⊎ Among it later
-
 -- The verdict is one of those that the policy blocks on.
 abbrev pub is_listed : (block_on : List ℕ) → (verdict : ℕ) → Bool
-is_listed block_on verdict = is_yes (search No (each (eqb verdict) block_on))
+is_listed block_on verdict = finds (eqb verdict) block_on
 
 -- What one judge said of one claim. The names are numbers here: the server only asks whether two are the same.
 pub record Verdict : Type 0 where
@@ -214,10 +192,6 @@ status_name Pass = ascii "pass"
 status_name NeedsAttention = ascii "needs_attention"
 status_name Blocked = ascii "blocked"
 
-abbrev pub held_name : Held → List ℕ
-held_name No = ascii "0"
-held_name Yes = ascii "1"
-
 abbrev pub heard_name : Heard → List ℕ
 heard_name Nothing = ascii "0\t0\t0\t0"
 heard_name Judged = ascii "1\t0\t0\t0"
@@ -253,26 +227,6 @@ status_section = record {
     ascii "define_finding\tblocking_claim\tunsampled\tunsampled_asks\tunsampled_blocks\tdisagreement\tdisagreement_asks\tdisagreement_blocks\tstatus";
   columns = 8;
   answer = status_answer;
-}
-
-abbrev pub held_cells : Tally → List Bool
-held_cells it = [ it.before, it.counts ]
-
-abbrev pub held_of : (cells : List Bool) → Tally
-held_of cells = record {
-  before = get_or cells 0 false;
-  counts = get_or cells 1 false;
-}
-
-abbrev pub held_answer : (cells : List Bool) → List ℕ
-held_answer cells = held_name (held (held_of cells))
-
-abbrev pub held_section : Section
-held_section = record {
-  name = ascii "held\t";
-  title = ascii "before\tcounts\theld";
-  columns = 2;
-  answer = held_answer;
 }
 
 abbrev pub heard_cells : Voice → List Bool

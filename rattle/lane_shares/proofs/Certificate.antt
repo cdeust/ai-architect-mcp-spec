@@ -1,0 +1,222 @@
+-- What shares that pass the check are, for any number of mutants and of lanes.
+
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌≤◌
+from Rattle.lane_shares.specs use
+    Placed, Shares, evidence_of, is_apart, is_misplaced, is_placed, misplaced, not, outcome,
+    place_of, places, shares, times
+from Rattle.lane_shares.types use Evidence, Place, Whole
+from Rattle.row_search.specs use Among, finds, is_yes
+from Rattle.row_search.specs.Lemmas.Search use
+    first_is_quiet, found_is_some_row, none_counts, others_are_quiet
+from native.Bool use eqb, eqb-eq-true_iff, ltb
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- One row
+
+quiet : (it : Evidence)
+    → shares it ≡ Whole
+    → (it.no_lane ≡ false) × (it.too_many_lanes ≡ false) × (it.misplaced ≡ false)
+      × (it.left_out ≡ false)
+quiet it is = grind_qf
+
+in_place : (it : Place)
+    → is_misplaced it ≡ false
+    → (it.listed ≡ true) × (it.placed_before ≡ false) × (it.span_elsewhere ≡ false)
+in_place it is = grind_qf
+
+denied : (a : Bool) → not a ≡ false → a ≡ true
+denied a is = grind_qf
+
+same_lane : (span : ℕ → ℕ) (it one : Placed)
+    → is_apart span it one ≡ false
+    → span one.mutant ≡ span it.mutant
+    → one.lane ≡ it.lane
+same_lane span it one is same = grind_qf
+
+-- ---- Each once
+
+none_is_no_time : (mutant : ℕ) (placed : List Placed)
+    → finds (is_placed mutant) placed ≡ false
+    → times mutant placed ≡ 0
+none_is_no_time mutant [] _ = refl
+none_is_no_time mutant (it ∷ later) none =
+    ap (λ is. cond is (suc (times mutant later)) (times mutant later))
+      (first_is_quiet (is_placed mutant) it later none)
+    ∙ none_is_no_time mutant later (others_are_quiet (is_placed mutant) it later none)
+
+counted : (mutant : ℕ) (it : Placed) (list : List Placed)
+    → is_placed mutant it ≡ true
+    → times mutant (it ∷ list) ≡ suc (times mutant list)
+counted mutant it list is = ap (λ one. cond one (suc (times mutant list)) (times mutant list)) is
+
+passed : (mutant : ℕ) (it : Placed) (list : List Placed)
+    → is_placed mutant it ≡ false
+    → times mutant (it ∷ list) ≡ times mutant list
+passed mutant it list is = ap (λ one. cond one (suc (times mutant list)) (times mutant list)) is
+
+-- What was read before and what is still to read hold a mutant once at most.
+at_most_once : (listed : List ℕ) (span : ℕ → ℕ) (earlier placed : List Placed) (mutant : ℕ)
+    → finds is_misplaced (places listed span earlier placed) ≡ false
+    → times mutant earlier ≤ 1
+    → times mutant earlier + times mutant placed ≤ 1
+at_most_once listed span earlier [] mutant _ before = omega before
+at_most_once listed span earlier (it ∷ later) mutant none before =
+    let row = place_of listed span earlier it in
+    let rows = places listed span (it ∷ earlier) later in
+    by_first (is_placed mutant it) refl
+      (in_place row (first_is_quiet is_misplaced row rows none)).1
+      (at_most_once listed span (it ∷ earlier) later mutant
+        (others_are_quiet is_misplaced row rows none)) where
+  by_first : (this : Bool)
+      → is_placed mutant it ≡ this
+      → finds (is_placed it.mutant) earlier ≡ false
+      → (times mutant (it ∷ earlier) ≤ 1 → times mutant (it ∷ earlier) + times mutant later ≤ 1)
+      → times mutant earlier + times mutant (it ∷ later) ≤ 1
+  by_first true is new rest =
+      let same : it.mutant ≡ mutant = (eqb-eq-true_iff it.mutant mutant).0 is in
+      let nowhere : times mutant earlier ≡ 0 =
+          none_is_no_time mutant earlier
+            (subst (λ one. finds (is_placed one) earlier ≡ false) same new) in
+      let once = counted mutant it earlier is in
+      let again = counted mutant it later is in
+      let total = rest (omega (nowhere, once)) in
+      omega (nowhere, once, again, total)
+  by_first false is _ rest =
+      let once = passed mutant it earlier is in
+      let again = passed mutant it later is in
+      let total = rest (omega (before, once)) in
+      omega (once, again, total)
+
+some_time : (mutant : ℕ) (placed : List Placed) (it : Placed)
+    → Among it placed
+    → is_placed mutant it ≡ true
+    → 1 ≤ times mutant placed
+some_time mutant [] it among _ = absurd among
+some_time mutant (first ∷ later) it (inl is) placed =
+    omega (counted mutant first later (ap (is_placed mutant) (sym is) ∙ placed))
+some_time mutant (first ∷ later) it (inr among) placed =
+    by_first (is_placed mutant first) refl (some_time mutant later it among placed) where
+  by_first : (this : Bool)
+      → is_placed mutant first ≡ this
+      → 1 ≤ times mutant later
+      → 1 ≤ times mutant (first ∷ later)
+  by_first true is _ = omega (counted mutant first later is)
+  by_first false is rest = omega (passed mutant first later is, rest)
+
+-- ---- One span, one lane
+
+-- What is read later agrees with what was read before.
+agrees_later : (listed : List ℕ) (span : ℕ → ℕ) (earlier placed : List Placed) (one it : Placed)
+    → finds is_misplaced (places listed span earlier placed) ≡ false
+    → Among one earlier
+    → Among it placed
+    → span one.mutant ≡ span it.mutant
+    → one.lane ≡ it.lane
+agrees_later listed span earlier [] one it _ _ among _ = absurd among
+agrees_later listed span earlier (first ∷ later) one it none before (inl is) same =
+    let row = place_of listed span earlier first in
+    let rows = places listed span (first ∷ earlier) later in
+    let nowhere = (in_place row (first_is_quiet is_misplaced row rows none)).2 in
+    let apart = none_counts (is_apart span first) earlier one nowhere before in
+    same_lane span first one apart (same ∙ ap (λ place. span place.mutant) is)
+    ∙ sym (ap (λ place. place.lane) is)
+agrees_later listed span earlier (first ∷ later) one it none before (inr among) same =
+    let row = place_of listed span earlier first in
+    let rows = places listed span (first ∷ earlier) later in
+    agrees_later listed span (first ∷ earlier) later one it
+      (others_are_quiet is_misplaced row rows none) (inr before) among same
+
+agree : (listed : List ℕ) (span : ℕ → ℕ) (earlier placed : List Placed) (one it : Placed)
+    → finds is_misplaced (places listed span earlier placed) ≡ false
+    → Among one placed
+    → Among it placed
+    → span one.mutant ≡ span it.mutant
+    → one.lane ≡ it.lane
+agree listed span earlier [] one it _ among _ _ = absurd among
+agree listed span earlier (first ∷ later) one it none (inl is) (inl also) _ =
+    ap (λ place. place.lane) (is ∙ sym also)
+agree listed span earlier (first ∷ later) one it none (inl is) (inr among) same =
+    let row = place_of listed span earlier first in
+    let rows = places listed span (first ∷ earlier) later in
+    agrees_later listed span (first ∷ earlier) later one it
+      (others_are_quiet is_misplaced row rows none) (inl is) among same
+agree listed span earlier (first ∷ later) one it none (inr among) (inl is) same =
+    let row = place_of listed span earlier first in
+    let rows = places listed span (first ∷ earlier) later in
+    sym
+      (agrees_later listed span (first ∷ earlier) later it one
+        (others_are_quiet is_misplaced row rows none) (inl is) among (sym same))
+agree listed span earlier (first ∷ later) one it none (inr among) (inr also) same =
+    let row = place_of listed span earlier first in
+    let rows = places listed span (first ∷ earlier) later in
+    agree listed span (first ∷ earlier) later one it
+      (others_are_quiet is_misplaced row rows none) among also same
+
+all_listed : (listed : List ℕ) (span : ℕ → ℕ) (earlier placed : List Placed) (it : Placed)
+    → finds is_misplaced (places listed span earlier placed) ≡ false
+    → Among it placed
+    → Among it.mutant listed
+all_listed listed span earlier [] it _ among = absurd among
+all_listed listed span earlier (first ∷ later) it none (inl is) =
+    let row = place_of listed span earlier first in
+    let rows = places listed span (first ∷ earlier) later in
+    let found = (in_place row (first_is_quiet is_misplaced row rows none)).0 in
+    let one = found_is_some_row (eqb first.mutant) listed found in
+    let same = ap (λ place. place.mutant) is ∙ (eqb-eq-true_iff first.mutant one.0).0 one.2 in
+    subst (λ mutant. Among mutant listed) (sym same) one.1
+all_listed listed span earlier (first ∷ later) it none (inr among) =
+    let row = place_of listed span earlier first in
+    let rows = places listed span (first ∷ earlier) later in
+    all_listed listed span (first ∷ earlier) later it
+      (others_are_quiet is_misplaced row rows none) among
+
+-- ---- The certificate
+
+-- Each mutant of the change is in the shares exactly once.
+pub each_mutant_has_one_lane : (it : Shares) (mutant : ℕ)
+    → outcome it ≡ Whole
+    → Among mutant it.listed
+    → times mutant it.placed ≡ 1
+each_mutant_has_one_lane it mutant whole among =
+    let (_, _, placed, left) = quiet (evidence_of it) whole in
+    let found =
+        denied (finds (is_placed mutant) it.placed)
+          (none_counts (λ one. not (finds (is_placed one) it.placed)) it.listed mutant left among) in
+    let one = found_is_some_row (is_placed mutant) it.placed found in
+    let some = some_time mutant it.placed one.0 one.1 one.2 in
+    let most = at_most_once it.listed it.span [] it.placed mutant placed omega in
+    omega (some, most)
+
+-- Nothing else is in them.
+pub nothing_else_has_a_lane : (it : Shares) (one : Placed)
+    → outcome it ≡ Whole
+    → Among one it.placed
+    → Among one.mutant it.listed
+nothing_else_has_a_lane it one whole =
+    let (_, _, placed, _) = quiet (evidence_of it) whole in
+    all_listed it.listed it.span [] it.placed one placed
+
+-- Two mutants of one span are in the same lane.
+pub one_span_has_one_lane : (it : Shares) (one other : Placed)
+    → outcome it ≡ Whole
+    → Among one it.placed
+    → Among other it.placed
+    → it.span one.mutant ≡ it.span other.mutant
+    → one.lane ≡ other.lane
+one_span_has_one_lane it one other whole =
+    let (_, _, placed, _) = quiet (evidence_of it) whole in
+    agree it.listed it.span [] it.placed one other placed
+
+bounded : (lanes most : ℕ) → eqb lanes 0 ≡ false → ltb most lanes ≡ false → (1 ≤ lanes) × (lanes ≤ most)
+bounded lanes most some few = grind_qf
+
+-- There is a lane, and one matrix starts them all.
+pub one_matrix_starts_the_lanes : (it : Shares)
+    → outcome it ≡ Whole
+    → (1 ≤ it.lanes) × (it.lanes ≤ it.most)
+one_matrix_starts_the_lanes it whole =
+    let (some, few, _, _) = quiet (evidence_of it) whole in
+    bounded it.lanes it.most some few

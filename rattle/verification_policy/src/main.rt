@@ -1,9 +1,9 @@
 //! The decisions of the verification policy, each for every combination of what it reads.
 //!
-//! `status` is the outcome of a run. `held` and `heard` are the steps of two loops of the server: whether some
-//! row counts, and what the judges of a claim said so far. Each is proved to be its specification.
-//! `proofs/Properties.antt` says what the status guarantees. `proofs/Search.antt` and `proofs/Judges.antt` say what
-//! the two loops come to over any number of verdicts.
+//! `status` is the outcome of a run. `heard` is the step of a loop of the server: what the judges of a claim said so
+//! far. Each is proved to be its specification. `proofs/Properties.antt` says what the status guarantees, and
+//! `proofs/Judges.antt` what the loop comes to over any number of verdicts. `row_search` has the step of the other
+//! loop, whether some row counts: `proofs/Search.antt` says what the server finds with it.
 //!
 //! `main` is proved to write `specs.output` and nothing else: the tables as a constant of TypeScript.
 //! `packages/orchestration/src/decisions/verification-policy.table.ts` is that output, and the server reads each
@@ -12,6 +12,7 @@
 #![targets("x86_64-linux")]
 
 use decision_table::{Decision, print, push_table};
+use row_search::TallyTable;
 
 /// The outcome of a run.
 #[derive(Clone, Copy)]
@@ -19,13 +20,6 @@ pub enum Status {
     Pass,
     NeedsAttention,
     Blocked,
-}
-
-/// Whether some row counted so far. Its name is the cell of the next step.
-#[derive(Clone, Copy)]
-pub enum Held {
-    No,
-    Yes,
 }
 
 /// What the judges of one claim said so far. Its name is the first four cells of the next step.
@@ -75,22 +69,6 @@ pub fn status(it: Evidence) -> Status
         return Status::NeedsAttention;
     }
     Status::Pass
-}
-
-/// One step of the search for a row that counts.
-#[derive(Clone, Copy)]
-pub struct Tally {
-    /// A row before this one counted.
-    before: bool,
-    /// This one does.
-    counts: bool,
-}
-
-#[total]
-pub fn held(it: Tally) -> Held
-    ensures { result ≡ specs.held it }
-{
-    if it.before || it.counts { Held::Yes } else { Held::No }
 }
 
 /// What the judges of a claim said so far, and one more verdict, compared with the first of a model.
@@ -146,16 +124,6 @@ fn status_name(it: Status) -> &'static str
 }
 
 #[total]
-fn held_name(it: Held) -> &'static str
-    ensures { result.now ≡ specs.held_name it }
-{
-    match it {
-        Held::No => "0",
-        Held::Yes => "1",
-    }
-}
-
-#[total]
 fn heard_name(it: Heard) -> &'static str
     ensures { result.now ≡ specs.heard_name it }
 {
@@ -203,38 +171,6 @@ impl Decision for EvidenceTable {
             disagreement: cells[5],
             disagreement_asks: cells[6],
             disagreement_blocks: cells[7],
-        }))
-    }
-}
-
-struct TallyTable;
-
-impl Decision for TallyTable {
-    ghost name = { specs.held_section.name };
-    ghost title = { specs.held_section.title };
-    ghost columns = { 2 };
-    ghost answer = { specs.held_answer };
-
-    #[total]
-    fn name() -> &'static str {
-        "held\t"
-    }
-
-    #[total]
-    fn title() -> &'static str {
-        "before\tcounts\theld"
-    }
-
-    #[total]
-    fn columns() -> usize {
-        2
-    }
-
-    #[total]
-    fn answer(cells: &[bool]) -> &'static str {
-        held_name(held(Tally {
-            before: cells[0],
-            counts: cells[1],
         }))
     }
 }

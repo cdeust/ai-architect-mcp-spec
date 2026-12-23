@@ -1,0 +1,64 @@
+What the build would claim of the program is less than it says.
+
+gate_acceptance: `main` no longer says that it never panics.
+job_retry: `main` no longer says that it never panics.
+lane_shares: `main` no longer says that it never panics.
+merge_hold: `main` no longer says that it never panics.
+story_points: `main` no longer says that it never panics.
+verification_policy: `main` no longer says that it never panics.
+
+Refused: gate_acceptance/proofs/Guarantee.antt
+Refused: job_retry/proofs/Guarantee.antt
+Refused: lane_shares/proofs/Guarantee.antt
+Refused: merge_hold/proofs/Guarantee.antt
+Refused: story_points/proofs/Guarantee.antt
+Refused: verification_policy/proofs/Guarantee.antt
+
+--- a/gate_acceptance/src/main.rt
++++ b/gate_acceptance/src/main.rt
+@@ -329,5 +329,4 @@
+ }
+ 
+-#[never_panics]
+ fn main() -> u8
+     always io { specs.Own (specs.Printing specs.output) io.log }
+--- a/job_retry/src/main.rt
++++ b/job_retry/src/main.rt
+@@ -253,5 +253,4 @@
+ }
+ 
+-#[never_panics]
+ fn main() -> u8
+     always io { specs.Own (specs.Printing specs.output) io.log }
+--- a/lane_shares/src/main.rt
++++ b/lane_shares/src/main.rt
+@@ -175,5 +175,4 @@
+ }
+ 
+-#[never_panics]
+ fn main() -> u8
+     always io { specs.Own (specs.Printing specs.output) io.log }
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -320,5 +320,4 @@
+ }
+ 
+-#[never_panics]
+ fn main() -> u8
+     always io { specs.Own (specs.Printing specs.output) io.log }
+--- a/story_points/src/main.rt
++++ b/story_points/src/main.rt
+@@ -161,5 +161,4 @@
+ }
+ 
+-#[never_panics]
+ fn main() -> u8
+     always io { specs.Own (specs.Printing specs.output) io.log }
+--- a/verification_policy/src/main.rt
++++ b/verification_policy/src/main.rt
+@@ -238,5 +238,4 @@
+ }
+ 
+-#[never_panics]
+ fn main() -> u8
+     always io { specs.Own (specs.Printing specs.output) io.log }

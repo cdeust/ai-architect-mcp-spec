@@ -1,12 +1,13 @@
 -- What one pass over the verdicts comes to, for any number of claims, judges and verdicts.
 
 from Prim.Native.Nat use ℕ
-from Rattle.verification_policy.crate.proofs.Search use found_is_some_row, some_row_is_found
+from Rattle.row_search.specs use Among, finds
+from Rattle.row_search.specs.Lemmas.Search use found_is_some_row, some_row_is_found
 from Rattle.verification_policy.specs use
-    Among, Memory, ModelsDiffer, Verdict, differs, disagree, each, has_model, has_other_model,
+    Memory, ModelsDiffer, Verdict, differs, disagree, has_model, has_other_model,
     has_other_verdict, hear, hear_all, heard, is_disagreement, is_judged, is_of_model, judged,
-    listen, nothing_yet, of_model, search, voices
-from Rattle.verification_policy.types use Judged, No, Nothing, Yes
+    listen, nothing_yet, of_model, voices
+from Rattle.verification_policy.types use Judged, Nothing
 from native.Bool use eqb, eqb-eq-true_iff
 from std.Bool use Bool, cond, false, false≢true, true
 from std.List use List, [], ◌∷◌
@@ -387,7 +388,7 @@ two_models_disagree verdicts claim (a, b, a_in, b_in, a_on, b_on, a_of, b_of, mo
 -- The fact of a run: the search over its claims finds one exactly when two models gave different verdicts on some
 -- claim.
 pub disagreement_is_two_models : (verdicts : List Verdict)
-    → search No (each (λ it. disagree verdicts it.claim) verdicts) ≡ Yes
+    → finds (λ it. disagree verdicts it.claim) verdicts ≡ true
     → (claim : ℕ) × ModelsDiffer claim verdicts
 disagreement_is_two_models verdicts is =
     let one = found_is_some_row (λ it. disagree verdicts it.claim) verdicts is in
@@ -395,7 +396,7 @@ disagreement_is_two_models verdicts is =
 
 pub two_models_are_a_disagreement : (verdicts : List Verdict) (claim : ℕ)
     → ModelsDiffer claim verdicts
-    → search No (each (λ it. disagree verdicts it.claim) verdicts) ≡ Yes
+    → finds (λ it. disagree verdicts it.claim) verdicts ≡ true
 two_models_are_a_disagreement verdicts claim differ =
     some_row_is_found (λ it. disagree verdicts it.claim) verdicts differ.0 differ.2
       (ap (disagree verdicts) differ.4 ∙ two_models_disagree verdicts claim differ)

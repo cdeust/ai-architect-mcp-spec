@@ -1,0 +1,122 @@
+-- Whether a table has a column of story points.
+
+from Prim.Native.Nat use ℕ
+pub from Rattle.decision_table.specs use Exits, Own, Printing, all_calls
+from Rattle.decision_table.specs use Section, ascii, tables
+from Rattle.row_search.specs use answer_name, finds, held_section, is_yes
+from Rattle.row_search.types use Answer, No, Yes
+from native.List use get_or
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from Rattle.story_points.types use
+    Absent, Cell, Column, Present, Table
+-- MEANING
+-- ---- One row
+
+abbrev pub amount : Cell → Answer
+amount it = cond it.under_unit (cond it.is_amount Yes No) No
+
+abbrev pub story_points : Table → Column
+story_points it =
+    cond it.named_in_words Present
+      (cond (cond it.requirement_header true it.requirement_row) (cond it.has_amount Present Absent)
+        Absent)
+
+-- ---- The whole table, of any number of columns and rows
+
+-- What a header says. Reading it is the caller's.
+pub record Header : Type 0 where
+  pub names_story_points : Bool
+  pub names_a_requirement : Bool
+  pub is_unit : Bool
+
+pub record Row : Type 0 where
+  pub begins_with_a_requirement : Bool
+  -- For each cell, whether it holds an amount.
+  pub amounts : List Bool
+
+-- Each cell with the header of its column.
+abbrev pub cells_of : List Header → List Bool → List Cell
+cells_of [] _ = []
+cells_of (_ ∷ _) [] = []
+cells_of (header ∷ headers) (is_amount ∷ amounts) =
+    record { under_unit = header.is_unit; is_amount = is_amount; } ∷ cells_of headers amounts
+
+abbrev pub is_counted : Cell → Bool
+is_counted it = is_yes (amount it)
+
+pub record Document : Type 0 where
+  pub headers : List Header
+  pub rows : List Row
+
+abbrev pub table_of : Document → Table
+table_of it = record {
+  named_in_words = finds (λ header. header.names_story_points) it.headers;
+  requirement_header = finds (λ header. header.names_a_requirement) it.headers;
+  requirement_row = finds (λ row. row.begins_with_a_requirement) it.rows;
+  has_amount = finds (λ row. finds is_counted (cells_of it.headers row.amounts)) it.rows;
+}
+
+abbrev pub column : Document → Column
+column it = story_points (table_of it)
+
+-- ---- The table
+
+abbrev pub amount_cells : Cell → List Bool
+amount_cells it = [ it.under_unit, it.is_amount ]
+
+abbrev pub amount_of : (cells : List Bool) → Cell
+amount_of cells = record {
+  under_unit = get_or cells 0 false;
+  is_amount = get_or cells 1 false;
+}
+
+abbrev pub amount_answer : (cells : List Bool) → List ℕ
+amount_answer cells = answer_name (amount (amount_of cells))
+
+abbrev pub amount_section : Section
+amount_section = record {
+  name = ascii "amount\t";
+  title = ascii "under_unit\tis_amount\tamount";
+  columns = 2;
+  answer = amount_answer;
+}
+
+abbrev pub story_points_name : Column → List ℕ
+story_points_name Absent = ascii "absent"
+story_points_name Present = ascii "present"
+
+abbrev pub story_points_cells : Table → List Bool
+story_points_cells it =
+    [ it.named_in_words, it.requirement_header, it.requirement_row, it.has_amount ]
+
+abbrev pub story_points_of : (cells : List Bool) → Table
+story_points_of cells = record {
+  named_in_words = get_or cells 0 false;
+  requirement_header = get_or cells 1 false;
+  requirement_row = get_or cells 2 false;
+  has_amount = get_or cells 3 false;
+}
+
+abbrev pub story_points_answer : (cells : List Bool) → List ℕ
+story_points_answer cells = story_points_name (story_points (story_points_of cells))
+
+abbrev pub story_points_section : Section
+story_points_section = record {
+  name = ascii "story_points\t";
+  title = ascii "named_in_words\trequirement_header\trequirement_row\thas_amount\tstory_points";
+  columns = 4;
+  answer = story_points_answer;
+}
+
+abbrev pub table : List ℕ
+table = tables [ held_section, amount_section, story_points_section ]
+
+-- The committed file: the table as a constant of TypeScript. The table has no backquote, no backslash and no
+-- dollar sign, so that the constant is the table itself.
+abbrev pub output_begins : List ℕ
+output_begins =
+    ascii "// Written by rattle/story_points, a proved program. Do not edit: CI proves it, runs it and compares.\nexport const STORY_POINTS_TABLE = `"
+
+abbrev pub output : List ℕ
+output = output_begins ++ (table ++ ascii "`;\n")

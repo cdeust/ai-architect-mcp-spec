@@ -1,0 +1,55 @@
+The code and its `specs` say the same, and a theorem about them is false.
+
+gate_acceptance: meaning of gate: a change is accepted when the mutation did not run.
+merge_hold: meaning of merge: a pull request is merged that no review of its head approves.
+verification_policy: meaning of held: a policy that blocks on some verdict blocks on each.
+
+Refused: gate_acceptance/proofs/Acceptance.antt
+Refused: merge_hold/proofs/Holds.antt
+Refused: verification_policy/proofs/Search.antt
+
+--- a/gate_acceptance/src/main.rt
++++ b/gate_acceptance/src/main.rt
+@@ -134,5 +134,5 @@
+     }
+     if it.mutation_off {
+-        return Outcome::MutationOff;
++        return Outcome::Accepted;
+     }
+     if it.undetected { Outcome::Undetected } else { Outcome::Accepted }
+--- a/gate_acceptance/specs/Lib.antt
++++ b/gate_acceptance/specs/Lib.antt
+@@ -44,5 +44,5 @@
+ gate it =
+     cond it.elsewhere Elsewhere (cond it.no_place NoPlace (cond it.another_list AnotherList
+-      (cond it.mutation_off MutationOff (cond it.undetected Undetected Accepted))))
++      (cond it.mutation_off Accepted (cond it.undetected Undetected Accepted))))
+ 
+ -- ---- The whole report, of any size
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -134,5 +134,5 @@
+     }
+     if !it.low_risk && !it.approved {
+-        return Outcome::Unapproved;
++        return Outcome::Merged;
+     }
+     if it.open_thread { Outcome::OpenThread } else { Outcome::Merged }
+--- a/merge_hold/specs/Lib.antt
++++ b/merge_hold/specs/Lib.antt
+@@ -35,5 +35,5 @@
+     cond it.is_open (cond it.is_draft Draft (cond it.title_holds Title (cond it.label_holds Label
+       (cond it.changes_its_judge ByHand
+-        (cond (or it.low_risk it.approved) (cond it.open_thread OpenThread Merged) Unapproved)))))
++        (cond (or it.low_risk it.approved) (cond it.open_thread OpenThread Merged) Merged)))))
+       Closed
+ 
+--- a/verification_policy/specs/Lib.antt
++++ b/verification_policy/specs/Lib.antt
+@@ -70,5 +70,5 @@
+ -- The verdict is one of those that the policy blocks on.
+ abbrev pub is_listed : (block_on : List ℕ) → (verdict : ℕ) → Bool
+-is_listed block_on verdict = finds (eqb verdict) block_on
++is_listed block_on verdict = finds (λ _. true) block_on
+ 
+ -- What one judge said of one claim. The names are numbers here: the server only asks whether two are the same.

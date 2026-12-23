@@ -1,4 +1,6 @@
-A row has the answer of other cells in `specs`, so that reading a table no longer gives what it should.
+The code of a library and its `specs` say the same, and a theorem about them is false.
+
+decision_table: a row has the answer of other cells.
 
 Refused: decision_table/specs/Lemmas/Reading.antt
 

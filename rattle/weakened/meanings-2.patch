@@ -1,0 +1,124 @@
+The code and its `specs` say the same, and a theorem about them is false.
+
+gate_acceptance: meaning of accounted_for: a mutant that anything ignored needs no reason.
+job_retry: meaning of run: a run that the last sweep saw is read again.
+lane_shares: meaning of shares: there may be more lanes than one matrix starts.
+merge_hold: meaning of thread: the open thread of a collaborator holds nothing.
+story_points: meaning of story_points: a row that begins with a requirement makes no table of requirements.
+verification_policy: meaning of heard: one model that says two things is a disagreement.
+
+Refused: gate_acceptance/proofs/Acceptance.antt
+Refused: job_retry/proofs/Requests.antt
+Refused: lane_shares/proofs/Certificate.antt
+Refused: merge_hold/proofs/Holds.antt
+Refused: story_points/proofs/Columns.antt
+Refused: verification_policy/proofs/Judges.antt
+
+--- a/gate_acceptance/src/main.rt
++++ b/gate_acceptance/src/main.rt
+@@ -54,5 +54,5 @@
+         return Answer::Yes;
+     }
+-    if it.ignored && it.called_equivalent { Answer::Yes } else { Answer::No }
++    if it.ignored { Answer::Yes } else { Answer::No }
+ }
+ 
+--- a/gate_acceptance/specs/Lib.antt
++++ b/gate_acceptance/specs/Lib.antt
+@@ -32,5 +32,5 @@
+ accounted_for it =
+     answer (cond it.killed true (cond it.timed_out true (cond it.not_loaded true
+-      (cond it.not_compiled true (both it.ignored it.called_equivalent)))))
++      (cond it.not_compiled true it.ignored))))
+ 
+ abbrev pub mutant : Report → Verdict
+--- a/job_retry/src/main.rt
++++ b/job_retry/src/main.rt
+@@ -71,5 +71,5 @@
+     ensures { result ≡ specs.run it }
+ {
+-    if it.swept_before || (it.of_pull_request && !it.on_open_pull) { Answer::No } else { Answer::Yes }
++    if it.of_pull_request && !it.on_open_pull { Answer::No } else { Answer::Yes }
+ }
+ 
+--- a/job_retry/specs/Lib.antt
++++ b/job_retry/specs/Lib.antt
+@@ -32,5 +32,5 @@
+ 
+ abbrev pub run : Run → Answer
+-run it = cond it.swept_before No (cond it.of_pull_request (cond it.on_open_pull Yes No) Yes)
++run it = cond it.of_pull_request (cond it.on_open_pull Yes No) Yes
+ 
+ abbrev pub again : Evidence → Request
+--- a/lane_shares/src/main.rt
++++ b/lane_shares/src/main.rt
+@@ -63,5 +63,5 @@
+     }
+     if it.too_many_lanes {
+-        return Outcome::TooManyLanes;
++        return Outcome::Whole;
+     }
+     if it.misplaced {
+--- a/lane_shares/specs/Lib.antt
++++ b/lane_shares/specs/Lib.antt
+@@ -23,5 +23,5 @@
+ abbrev pub shares : Evidence → Outcome
+ shares it =
+-    cond it.no_lane NoLane (cond it.too_many_lanes TooManyLanes
++    cond it.no_lane NoLane (cond it.too_many_lanes Whole
+       (cond it.misplaced Misplaced (cond it.left_out LeftOut Whole)))
+ 
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -55,5 +55,5 @@
+     ensures { result ≡ specs.thread it }
+ {
+-    if !it.resolved && (it.by_owner || it.by_member || it.by_collaborator) { Answer::Yes } else { Answer::No }
++    if !it.resolved && (it.by_owner || it.by_member) { Answer::Yes } else { Answer::No }
+ }
+ 
+--- a/merge_hold/specs/Lib.antt
++++ b/merge_hold/specs/Lib.antt
+@@ -24,5 +24,5 @@
+ -- Anyone can comment on a public pull request. Only a thread of the people of the repository holds it.
+ abbrev pub thread : Thread → Answer
+-thread it = cond it.resolved No (cond (or it.by_owner (or it.by_member it.by_collaborator)) Yes No)
++thread it = cond it.resolved No (cond (or it.by_owner it.by_member) Yes No)
+ 
+ abbrev pub file : File → Answer
+--- a/story_points/src/main.rt
++++ b/story_points/src/main.rt
+@@ -58,5 +58,5 @@
+         return Column::Present;
+     }
+-    if (it.requirement_header || it.requirement_row) && it.has_amount { Column::Present } else { Column::Absent }
++    if it.requirement_header && it.has_amount { Column::Present } else { Column::Absent }
+ }
+ 
+--- a/story_points/specs/Lib.antt
++++ b/story_points/specs/Lib.antt
+@@ -20,5 +20,5 @@
+ story_points it =
+     cond it.named_in_words Present
+-      (cond (cond it.requirement_header true it.requirement_row) (cond it.has_amount Present Absent)
++      (cond it.requirement_header (cond it.has_amount Present Absent)
+         Absent)
+ 
+--- a/verification_policy/src/main.rt
++++ b/verification_policy/src/main.rt
+@@ -108,5 +108,5 @@
+         (false, false) => Heard::OneVoice,
+         (true, false) => Heard::Repeated,
+-        (false, true) => Heard::Wavering,
++        (false, true) => Heard::Disagreement,
+         (true, true) => Heard::Disagreement,
+     }
+--- a/verification_policy/specs/Lib.antt
++++ b/verification_policy/specs/Lib.antt
+@@ -50,5 +50,5 @@
+ abbrev pub voices : (other_model other_verdict : Bool) → Heard
+ voices other_model other_verdict =
+-    cond other_model (cond other_verdict Disagreement Repeated) (cond other_verdict Wavering OneVoice)
++    cond other_model (cond other_verdict Disagreement Repeated) (cond other_verdict Disagreement OneVoice)
+ 
+ -- The most severe demand of the four checks.

@@ -1,0 +1,66 @@
+-- What the search for a row that counts says.
+
+pub mod Lemmas
+
+from Prim.Native.Nat use ℕ
+from Rattle.decision_table.specs use Section, ascii
+from Rattle.row_search.types use Answer, No, Tally, Yes
+from native.List use get_or
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ◌≡◌
+
+-- A row that counts is not forgotten.
+abbrev pub held : Tally → Answer
+held it = cond it.before Yes (cond it.counts Yes No)
+
+abbrev pub is_yes : Answer → Bool
+is_yes No = false
+is_yes Yes = true
+
+-- ---- The loop of the callers, over any number of rows
+
+-- Each answer is the first cell of the next step.
+abbrev pub search : (so_far : Answer) → (rows : List Bool) → Answer
+search so_far [] = so_far
+search so_far (this ∷ later) =
+    search (held (record { before = is_yes so_far; counts = this; })) later
+
+abbrev pub each : {A : Type 0} → (A → Bool) → List A → List Bool
+each _ [] = []
+each rule (row ∷ later) = rule row ∷ each rule later
+
+-- The rule finds some row.
+abbrev pub finds : {A : Type 0} → (A → Bool) → List A → Bool
+finds rule rows = is_yes (search No (each rule rows))
+
+abbrev pub Among : {A : Type 0} → A → List A → Type 0
+Among _ [] = ⊥
+Among it (row ∷ later) = (it ≡ row) ⊎ Among it later
+
+-- ---- The table
+
+abbrev pub answer_name : Answer → List ℕ
+answer_name No = ascii "0"
+answer_name Yes = ascii "1"
+
+abbrev pub held_cells : Tally → List Bool
+held_cells it = [ it.before, it.counts ]
+
+abbrev pub held_of : (cells : List Bool) → Tally
+held_of cells = record {
+  before = get_or cells 0 false;
+  counts = get_or cells 1 false;
+}
+
+abbrev pub held_answer : (cells : List Bool) → List ℕ
+held_answer cells = answer_name (held (held_of cells))
+
+abbrev pub held_section : Section
+held_section = record {
+  name = ascii "held\t";
+  title = ascii "before\tcounts\theld";
+  columns = 2;
+  answer = held_answer;
+}

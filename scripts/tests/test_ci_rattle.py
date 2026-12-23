@@ -1,6 +1,6 @@
-"""scripts/ci-rattle.sh with Bazel, Rattle, git, curl and GitHub replaced (docs/design/proved-verification-policy.md).
+"""scripts/ci-rattle.sh with Bazel, Rattle, git, curl and GitHub replaced (docs/design/proved-ci-decisions.md).
 
-The real proof takes minutes and runs in the `regression` stage. Here a stand-in
+The real proof takes minutes and runs in `gate-linux-proofs` and in `regression`. Here a stand-in
 for Bazel plays each answer the script must act on, so that a script which
 ignores a failed proof, a table that differs, a checker that accepts a weakened
 program or a record that a pull request left fails a test. Nothing is fetched.
@@ -22,8 +22,13 @@ ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "scripts"
 COMMIT = "a" * 40
 # The programs of the repository that the script plays in, and their tables.
-DECISIONS = "packages/orchestration/src/decisions"
-PROGRAMS = {"alpha": f"{DECISIONS}/alpha.table.ts", "beta_rule": f"{DECISIONS}/beta-rule.table.ts"}
+PROGRAMS = {"alpha": "packages/alpha/alpha.table.ts", "beta_rule": "scripts/beta-rule.table.tsv"}
+TABLES = "rattle/tables.tsv"
+
+
+def listed(programs):
+    return "".join(f"{name}\t{table}\n" for name, table in programs.items())
+
 
 # Bazel's three answers: the build of the workspace, the build of the weakened
 # one, and the shutdown. PROOF and WEAKENED choose how each build ends.
@@ -74,6 +79,7 @@ Refused: beta_rule/src/main.rt
 GIT = """#!/usr/bin/env bash
 printf 'git %s\\n' "$*" >> "$TOOL_LOG"
 if [ "$1" = init ]; then mkdir -p "${@: -1}"; fi
+if [ "$3" = ls-files ]; then cd "$2" && find . -name "${@: -1}" | cut -c 3-; fi
 """
 
 CURL = """#!/usr/bin/env bash
@@ -121,7 +127,11 @@ def write_repository(root):
             "sha256": sha("packed"),
         },
     }
-    files = {"scripts/rattle-tools.json": json.dumps(pins), "rattle/weakened/rule.patch": WEAKENING}
+    files = {
+        "scripts/rattle-tools.json": json.dumps(pins),
+        "rattle/weakened/rule.patch": WEAKENING,
+        TABLES: listed(PROGRAMS),
+    }
     for name, table in PROGRAMS.items():
         files[f"rattle/{name}/src/main.rt"] = "right\n"
         files[table] = "the table"
@@ -210,8 +220,11 @@ class ProofScriptTests(unittest.TestCase):
         cases = {
             "a proof fails": ({"PROOF": "fails"}, "Checking the theorem"),
             "a table differs": ({"PRINTS": "another table"}, "commit its output"),
-            "a table has no program": ({"files": {f"{DECISIONS}/gamma.table.ts": ""}}, "gamma"),
+            "a table has no program": ({"files": {"packages/gamma.table.ts": ""}}, "gamma.table.ts"),
             "a program has no table": ({"files": {PROGRAMS["beta_rule"]: None}}, "beta-rule"),
+            "a program is not listed": ({"files": {"rattle/delta/src/main.rt": ""}}, "delta"),
+            "a program listed is not there": ({"files": {TABLES: listed({**PROGRAMS, "epsilon": "a"})}}, "epsilon"),
+            "a table is listed twice": ({"files": {TABLES: listed({**PROGRAMS, "beta_rule": PROGRAMS["alpha"]})}}, "says"),
             "a weakened set is accepted": ({"WEAKENED": "accepted"}, "did not refuse"),
             "one of its programs is accepted": ({"WEAKENED": "partly"}, "did not refuse beta_rule"),
             "it is refused at another place": ({"AT": "BUILD.bazel"}, "did not refuse alpha"),
@@ -258,7 +271,9 @@ class RecordTests(unittest.TestCase):
                 played = Played(artifacts=found, runs={7: event}, **self.ON_GITHUB)
                 self.assertEqual(played.result.returncode, 0, played.result.stderr)
                 self.assertIn("a run on main has proved these very files", played.result.stdout)
-                self.assertTrue(all(call.startswith("gh") for call in played.calls))
+                # GitHub is asked, and git for the tables of the repository: nothing is fetched, built or run.
+                asked = [call for call in played.calls if not re.match(r"gh |git -C \S+ ls-files ", call)]
+                self.assertEqual(asked, [])
                 self.assertEqual(played.output, "")
 
     def test_no_other_record_counts(self):
@@ -285,11 +300,16 @@ class RecordTests(unittest.TestCase):
         fetch = (SCRIPTS / "lib/pinned-fetch.sh").read_text() + "# another\n"
         changes = {
             "nothing": {},
-            "another file": {f"{DECISIONS}/verification-policy.ts": "export {};"},
+            "another file": {"packages/alpha/alpha.ts": "export {};"},
             "a source": {"rattle/alpha/proofs/Lib.antt": "-- another"},
             "a name": {"rattle/alpha/proofs/Other.antt": "-- another"},
             "a weakened set": {"rattle/weakened/rule.patch": f"Also {WEAKENING}"},
             "a table": dict.fromkeys(PROGRAMS.values(), "another"),
+            "the place of a table": {
+                PROGRAMS["alpha"]: None,
+                "packages/other.table.ts": "the table",
+                TABLES: listed({**PROGRAMS, "alpha": "packages/other.table.ts"}),
+            },
             "the script": {"scripts/ci-rattle.sh": script},
             "what it fetches with": {"scripts/lib/pinned-fetch.sh": fetch},
         }
@@ -324,24 +344,40 @@ class SourceTests(unittest.TestCase):
 
     RATTLE = ROOT / "rattle"
 
-    def refused(self):
-        lines = [line for path in (self.RATTLE / "weakened").glob("*.patch") for line in path.read_text().splitlines()]
-        return {line.removeprefix("Refused: ") for line in lines if line.startswith("Refused: ")}
+    def in_weakened_sets(self, pattern):
+        texts = [path.read_text() for path in (self.RATTLE / "weakened").glob("*.patch")]
+        return [found for text in texts for found in re.findall(pattern, text, re.M)]
 
     def test_each_program_and_each_proof_about_one_is_weakened(self):
         named = {path.relative_to(self.RATTLE).as_posix() for path in self.RATTLE.glob("*/src/*.rt")}
         for program in self.RATTLE.glob("*/src/main.rt"):
             proofs = program.parents[1].glob("proofs/*.antt")
             named |= {path.relative_to(self.RATTLE).as_posix() for path in proofs}
-        # The one theorem of the library that no code of it needs: how a table is read back.
-        named.add("decision_table/specs/Lemmas/Reading.antt")
-        self.assertEqual(self.refused(), named)
+        # The theorems of the libraries that no code of theirs needs: how a table is read back, what a search finds.
+        named |= {"decision_table/specs/Lemmas/Reading.antt", "row_search/specs/Lemmas/Search.antt"}
+        self.assertEqual(set(self.in_weakened_sets(r"^Refused: (.+)$")), named)
 
     def test_each_section_is_weakened_in_its_rule_and_in_its_meaning(self):
-        table = (ROOT / DECISIONS / "verification-policy.table.ts").read_text()
-        sections = set(re.findall(r"^`?(\w+)\t", table.split("= ", 1)[1], re.M))
-        sets = {path.stem for path in (self.RATTLE / "weakened").glob("*.patch")}
-        self.assertLessEqual({f"{kind}-{name}" for kind in ("rule", "meaning") for name in sections}, sets)
+        sections = {("row_search", "held")}
+        for line in (ROOT / TABLES).read_text().splitlines():
+            name, path = line.split("\t")
+            rows = (ROOT / path).read_text().split("= `")[-1]
+            sections |= {(name, section) for section in re.findall(r"^(\w+)\t", rows, re.M) if section != "held"}
+        self.assertGreater(len(sections), 10)
+        for kind in ("rule", "meaning"):
+            weakened = set(self.in_weakened_sets(rf"^(\w+): {kind} of (\w+): "))
+            self.assertLessEqual(sections, weakened, kind)
+
+    def test_a_set_weakens_a_program_once(self):
+        """So that each refusal is of the one change that the set describes."""
+        for path in (self.RATTLE / "weakened").glob("*.patch"):
+            with self.subTest(path.name):
+                text = path.read_text()
+                described = re.findall(r"^(\w+): ", text.split("Refused: ")[0], re.M)
+                refused = re.findall(r"^Refused: (\w+)/", text, re.M)
+                changed = re.findall(r"^\+\+\+ b/(\w+)/", text, re.M)
+                self.assertEqual(len(set(refused)), len(refused))
+                self.assertEqual((described, set(changed)), (refused, set(refused)))
 
     def test_no_proof_leaves_a_goal_or_takes_an_axiom(self):
         for path in self.RATTLE.rglob("*"):

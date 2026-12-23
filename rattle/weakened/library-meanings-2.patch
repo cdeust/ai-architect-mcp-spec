@@ -1,0 +1,24 @@
+The code of a library and its `specs` say the same, and a theorem about them is false.
+
+row_search: meaning of held: a row that counted is forgotten.
+
+Refused: row_search/specs/Lemmas/Search.antt
+
+--- a/row_search/src/lib.rt
++++ b/row_search/src/lib.rt
+@@ -29,5 +29,5 @@
+     ensures { result ≡ specs.held it }
+ {
+-    if it.before || it.counts { Answer::Yes } else { Answer::No }
++    if it.counts { Answer::Yes } else { Answer::No }
+ }
+ 
+--- a/row_search/specs/Lib.antt
++++ b/row_search/specs/Lib.antt
+@@ -14,5 +14,5 @@
+ -- A row that counts is not forgotten.
+ abbrev pub held : Tally → Answer
+-held it = cond it.before Yes (cond it.counts Yes No)
++held it = cond it.counts Yes No
+ 
+ abbrev pub is_yes : Answer → Bool

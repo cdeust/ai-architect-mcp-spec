@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Proves the programs of rattle/ again and compares what they print with the
-# tables that Spec reads (docs/design/proved-verification-policy.md). The
-# `regression` stage runs this.
+# tables that Spec and its CI read (docs/design/proved-ci-decisions.md). The job
+# `gate-linux-proofs` of gate.yml runs this on the head of a pull request, and the
+# `regression` stage on main.
 #
 # A table is accepted only when the theorems are proved in this run and the
-# program of its name prints the committed file byte for byte. The checker is then
+# program that rattle/tables.tsv names prints the committed file byte for byte. The checker is then
 # made to refuse each weakened set of sources, rattle/weakened/*.patch: a checker
 # that accepts one would prove nothing here.
 #
@@ -18,19 +19,21 @@ pins="$here/rattle-tools.json"
 # shellcheck source=scripts/lib/pinned-fetch.sh
 source "$here/lib/pinned-fetch.sh"
 
-# rattle/a_policy prints a-policy.table.ts here.
-DECISIONS=packages/orchestration/src/decisions
+# Which file each program of rattle/ prints: a program, a tab, a path of the
+# repository. Every file named *.table.* is one of them.
+TABLES=rattle/tables.tsv
 
 # `digest_inputs`: one SHA-256 of all that the answer of this script depends on,
 # with the name and the size of each file.
 digest_inputs() {
-  python3 - "$root" "$DECISIONS" <<'PY'
+  python3 - "$root" "$TABLES" <<'PY'
 import hashlib
 import pathlib
 import sys
 
 root = pathlib.Path(sys.argv[1])
-found = [*(root / "rattle").rglob("*"), *(root / sys.argv[2]).glob("*.table.ts")]
+tables = (root / sys.argv[2]).read_text().splitlines()
+found = [*(root / "rattle").rglob("*"), *(root / line.split("\t")[1] for line in tables)]
 found += [root / "scripts" / name for name in ("ci-rattle.sh", "lib/pinned-fetch.sh", "rattle-tools.json")]
 digest = hashlib.sha256()
 for name, path in sorted((path.relative_to(root).as_posix(), path) for path in found):
@@ -100,27 +103,29 @@ prove() {
     --noshow_progress --sandbox_default_allow_network=false --lockfile_mode=error "$@"
 }
 
-# `compare_tables`: what each proved program prints is the committed table of its
-# name, and there is no table that no program prints.
-compare_tables() {
-  local source table name printed programs tables
-  programs="$(for source in */src/main.rt; do echo "${source%%/*}"; done | tr _ - | sort)"
-  tables="$(for table in "$root/$DECISIONS"/*.table.ts; do basename "$table" .table.ts; done | sort)"
-  if [[ "$programs" != "$tables" ]]; then
-    printf 'The programs of rattle/ are\n%s\nand the tables of %s/ are\n%s\n' \
-      "$programs" "$DECISIONS" "$tables" >&2
+# `match_tables`: TABLES gives each program of rattle/ one table, and git has no
+# other table.
+match_tables() {
+  local programs tables
+  programs="$(cd "$root/rattle" && for source in */src/main.rt; do echo "${source%%/*}"; done | sort)"
+  tables="$(git -C "$root" ls-files --cached --others --exclude-standard -- '*.table.*' | sort)"
+  if [[ "$programs" != "$(cut -f 1 "$root/$TABLES" | sort)" || "$tables" != "$(cut -f 2 "$root/$TABLES" | sort)" ]]; then
+    printf 'The programs of rattle/ are\n%s\nthe tables of the repository are\n%s\nand %s says\n%s\n' \
+      "$programs" "$tables" "$TABLES" "$(<"$root/$TABLES")" >&2
     return 1
   fi
-  for source in */src/main.rt; do
-    name="${source%%/*}"
-    table="$DECISIONS/$(tr _ - <<<"$name").table.ts"
-    printed="$scratch/printed"
+}
+
+# `compare_tables`: what each proved program prints is its committed table.
+compare_tables() {
+  local name table printed="$scratch/printed"
+  while IFS=$'\t' read -r name table; do
     "bazel-bin/$name/$name" >"$printed"
     if ! cmp "$printed" "$root/$table"; then
       echo "$table is not what rattle/$name prints: commit its output" >&2
       return 1
     fi
-  done
+  done <"$root/$TABLES"
 }
 
 # `refuse <patch>`: the sources with this change fail, each crate that the patch
@@ -166,6 +171,7 @@ prove_all() {
 main() {
   local system record
   root="$(dirname "$here")"
+  match_tables
   record="rattle-proof-$(digest_inputs)"
   if is_recorded "$record"; then
     echo "rattle: a run on main has proved these very files ($record)"

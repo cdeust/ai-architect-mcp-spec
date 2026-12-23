@@ -2,13 +2,15 @@
 
 from Rattle.decision_table.specs use Fits, ascii, cells_text, is_in_line, read
 from Rattle.decision_table.specs.Lemmas.Reading use reads_back
+from Rattle.row_search.specs use answer_name, held, held_cells, held_section
+from Rattle.row_search.specs.Lemmas.Search use held_fits
+from Rattle.row_search.types use Tally
 from Rattle.verification_policy.specs use
     has_model, has_other_model, has_other_verdict, heard, heard_cells, heard_name, heard_of,
-    heard_section, held, held_cells, held_name, held_of, held_section, is_judged, is_yes, status,
-    status_cells, status_name, status_of, status_section, table
+    heard_section, is_judged, status, status_cells, status_name, status_of, status_section, table
 from Rattle.verification_policy.types use
-    Blocked, Disagreement, Evidence, Heard, Held, Judged, NeedsAttention, No, Nothing, OneVoice,
-    Pass, Repeated, Status, Tally, Voice, Wavering, Yes
+    Blocked, Disagreement, Evidence, Heard, Judged, NeedsAttention, Nothing, OneVoice, Pass,
+    Repeated, Status, Voice, Wavering
 from std.Bool use Bool, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Option use some
@@ -18,10 +20,6 @@ status_name_fits : (it : Status) → is_in_line (status_name it) ≡ true
 status_name_fits Pass = refl
 status_name_fits NeedsAttention = refl
 status_name_fits Blocked = refl
-
-held_name_fits : (it : Held) → is_in_line (held_name it) ≡ true
-held_name_fits No = refl
-held_name_fits Yes = refl
 
 heard_name_fits : (it : Heard) → is_in_line (heard_name it) ≡ true
 heard_name_fits Nothing = refl
@@ -33,9 +31,6 @@ heard_name_fits Disagreement = refl
 
 status_fits : Fits status_section
 status_fits = (refl, refl, refl, λ (cells : List Bool). status_name_fits (status (status_of cells)))
-
-held_fits : Fits held_section
-held_fits = (refl, refl, refl, λ (cells : List Bool). held_name_fits (held (held_of cells)))
 
 heard_fits : Fits heard_section
 heard_fits = (refl, refl, refl, λ (cells : List Bool). heard_name_fits (heard (heard_of cells)))
@@ -52,7 +47,7 @@ reads_status it =
       status_fits refl
 
 pub reads_held : (it : Tally)
-    → read held_section.name (held_cells it) table ≡ some (held_name (held it))
+    → read held_section.name (held_cells it) table ≡ some (answer_name (held it))
 reads_held it =
     reads_back
       [ status_section ]
@@ -73,11 +68,7 @@ reads_heard it =
       ((refl, status_fits), ((refl, held_fits), tt))
       heard_fits refl
 
--- The server gives an answer of `held` or `heard` and a tab to the next step. Those are its first cells.
-pub held_goes_on : (it : Held) → held_name it ++ ascii "\t" ≡ cells_text [ is_yes it ]
-held_goes_on No = refl
-held_goes_on Yes = refl
-
+-- The server gives an answer of `heard` and a tab to the next step. Those are its first cells.
 pub heard_goes_on : (it : Heard)
     → heard_name it ++ ascii "\t"
       ≡ cells_text [ is_judged it, has_model it, has_other_model it, has_other_verdict it ]
