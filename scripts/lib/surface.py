@@ -4,15 +4,17 @@ The list is data, in three parts:
 
   proves   what says which programs are proved, with what, and when not again
   proved   the programs, and the tables that they print
-  asks     each reader of a table, each program that asks one, and the workflows that start the
-           proof or that merge
+  asks     each reader of a table, each program that asks one, the workflows that start the
+           proof or that merge, and what a merge is judged by beside the tables: the files that an
+           update may change without a review, the review with its policy, and what runs the gate
 
 A path is a file or a folder. git gives a folder the digest of its tree, which is that of every file below it, and
 opens it only when the list names a path below it too: rattle/ is a line for each program and for each file beside
 them, however many files the programs have. Each commit has its own list, and the list is on it, so two commits that
 have the same of all this have the same list too.
 
-scripts/tests/test_ci_surface.py holds the list to the repository: whatever names a table, a reader or rattle/ is on it.
+scripts/tests/test_ci_surface.py holds the list to the repository: whatever names a table, a reader or rattle/ is on
+it, and whatever the resolver or the review names.
 Source: https://git-scm.com/docs/git-ls-tree
 """
 

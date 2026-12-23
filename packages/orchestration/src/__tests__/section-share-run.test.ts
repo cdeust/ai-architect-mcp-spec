@@ -4,7 +4,7 @@
  * told is reviewed to the end (full-share-fixture.ts).
  */
 import { claimIdsInJudgePrompt } from "@prd-gen/verification";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { step, type NextAction } from "../index.js";
 import { reviewChars } from "../section-share.js";
 import { scopeReviewChars } from "../semantic-review.js";
@@ -13,6 +13,10 @@ import { MAX_SCOPE_REVIEW_ATTEMPTS } from "../types/state/verification-plan.js";
 import { answer, batches, drafter, drive, hostedState, isBatch, JUDGES, passing, reviewer, type Batch } from "./hosted-define-fixture.js";
 import { chars, grounding, head, id, largest, manyLines, policySkills, sent, toldShare } from "./full-share-fixture.js";
 import { selfCheckState } from "./verify-budget-fixture.js";
+
+// Every case computes, in this process, and waits for nothing outside it: Vitest's default of 5 s cannot end one and
+// would only read how fast the host is.
+vi.setConfig({ testTimeout: 0 });
 
 const POLICIES = ["dates"];
 const policy_skills = policySkills([{ name: "dates", text: "Use ISO 8601. ".repeat(20) }]);

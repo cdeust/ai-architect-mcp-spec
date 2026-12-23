@@ -30,6 +30,7 @@ fn merge_name(it: Outcome) -> &'static str
         Outcome::OpenThread => "open_thread",
         Outcome::OldRules => "old_rules",
         Outcome::OtherBase => "other_base",
+        Outcome::OtherJudges => "other_judges",
         Outcome::StaleResult => "stale",
         Outcome::Merged => "merged",
     }
@@ -138,7 +139,7 @@ pub struct FileTable;
 impl Decision for FileTable {
     ghost name = { specs.file_section.name };
     ghost title = { specs.file_section.title };
-    ghost columns = { 6 };
+    ghost columns = { 7 };
     ghost answer = { specs.file_answer };
 
     #[total]
@@ -148,12 +149,12 @@ impl Decision for FileTable {
 
     #[total]
     fn title() -> &'static str {
-        "gate_workflow\tgate_script\treview_workflow\tworkspace\tnpmrc\tproof\tfile"
+        "gate_workflow\tgate_script\treview_workflow\tworkspace\tnpmrc\tproof\tcompiled\tfile"
     }
 
     #[total]
     fn columns() -> usize {
-        6
+        7
     }
 
     #[total]
@@ -165,6 +166,7 @@ impl Decision for FileTable {
             workspace: cells[3],
             npmrc: cells[4],
             proof: cells[5],
+            compiled: cells[6],
         }))
     }
 }
@@ -274,7 +276,7 @@ pub struct ReviewTable;
 impl Decision for ReviewTable {
     ghost name = { specs.review_section.name };
     ghost title = { specs.review_section.title };
-    ghost columns = { 5 };
+    ghost columns = { 4 };
     ghost answer = { specs.review_answer };
 
     #[total]
@@ -284,22 +286,21 @@ impl Decision for ReviewTable {
 
     #[total]
     fn title() -> &'static str {
-        "changes_its_judge\tlow_risk\treviewed\tapproved\topen_thread\treview"
+        "low_risk\treviewed\tapproved\topen_thread\treview"
     }
 
     #[total]
     fn columns() -> usize {
-        5
+        4
     }
 
     #[total]
     fn answer(cells: &[bool]) -> &'static str {
         stage_name(review(Judged {
-            changes_its_judge: cells[0],
-            low_risk: cells[1],
-            reviewed: cells[2],
-            approved: cells[3],
-            open_thread: cells[4],
+            low_risk: cells[0],
+            reviewed: cells[1],
+            approved: cells[2],
+            open_thread: cells[3],
         }))
     }
 }
@@ -309,7 +310,7 @@ pub struct LandingTable;
 impl Decision for LandingTable {
     ghost name = { specs.landing_section.name };
     ghost title = { specs.landing_section.title };
-    ghost columns = { 3 };
+    ghost columns = { 5 };
     ghost answer = { specs.landing_answer };
 
     #[total]
@@ -319,12 +320,12 @@ impl Decision for LandingTable {
 
     #[total]
     fn title() -> &'static str {
-        "old_rules\tother_base\tis_stale\tlanding"
+        "old_rules\tother_base\tchanges_its_judge\tother_judges\tis_stale\tlanding"
     }
 
     #[total]
     fn columns() -> usize {
-        3
+        5
     }
 
     #[total]
@@ -332,7 +333,9 @@ impl Decision for LandingTable {
         merge_name(landing(Landing {
             old_rules: cells[0],
             other_base: cells[1],
-            is_stale: cells[2],
+            changes_its_judge: cells[2],
+            other_judges: cells[3],
+            is_stale: cells[4],
         }))
     }
 }

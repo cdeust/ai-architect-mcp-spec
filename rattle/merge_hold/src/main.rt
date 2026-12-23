@@ -5,10 +5,11 @@
 //! whether the owner merges a change of that file by hand, `review_run` whether a run of the review read what would be
 //! merged, and `result` whether somebody proved the decisions that the merge would give main. What becomes of the pull
 //! request is asked in three stages, `request`, `review` and `landing`: the first that holds it says why, and the last
-//! merges it. `after` says who tests the commit of the merge, and `push_run` whether a run of a push to main does. Each is proved to be its specification.
-//! `proofs/Holds.antt` says that the three together are the rule of the whole pull request, and what that comes to
-//! over any number of checks, of labels, of files, of reviews and of threads: it is merged exactly when every one of
-//! them allows it, and never when nobody proved what it gives main. `proofs/After.antt` says that a merge is tested.
+//! merges it. `after` says who tests the commit of the merge, and `push_run` whether a run of a push to main does.
+//! Each is proved to be its specification. `proofs/Holds.antt` says that the three together are the rule of the whole
+//! pull request, and what that comes to over any number of checks, of labels, of files, of reviews and of threads: it is
+//! merged exactly when every one of them allows it, and never when nobody proved what it gives main.
+//! `proofs/After.antt` says that a merge is tested.
 //!
 //! `main` is proved to write `specs.output` and nothing else. `.github/claude-review/merge-hold.table.tsv` is that
 //! output, and `.github/claude-review/merge_hold.py` reads each decision from there.
@@ -79,6 +80,8 @@ pub struct File {
     npmrc: bool,
     /// It says how the programs of `rattle/` are proved, and with which tools.
     proof: bool,
+    /// Python can run it in place of the source beside it, and no review can read it.
+    compiled: bool,
 }
 
 #[total]
@@ -88,7 +91,7 @@ pub fn file(it: File) -> Answer
     if it.gate_workflow || it.gate_script || it.review_workflow {
         return Answer::Yes;
     }
-    if it.workspace || it.npmrc || it.proof { Answer::Yes } else { Answer::No }
+    if it.workspace || it.npmrc || it.proof || it.compiled { Answer::Yes } else { Answer::No }
 }
 
 /// A run of the workflow that reviews a pull request.
@@ -144,11 +147,12 @@ pub enum Outcome {
     Draft,
     Title,
     Label,
-    ByHand,
     Unapproved,
     OpenThread,
     OldRules,
     OtherBase,
+    ByHand,
+    OtherJudges,
     StaleResult,
     Merged,
 }
@@ -180,11 +184,9 @@ pub fn request(it: Said) -> Option<Outcome>
     if it.label_holds { Some(Outcome::Label) } else { None }
 }
 
-/// What its files, its review and its threads say.
+/// What its review and its threads say.
 #[derive(Clone, Copy)]
 pub struct Judged {
-    /// Some file is one that the owner merges by hand.
-    changes_its_judge: bool,
     /// It is a small update of the dependencies by their bot, which merges without a review.
     low_risk: bool,
     /// Some run of the review read what would be merged.
@@ -200,9 +202,6 @@ pub struct Judged {
 pub fn review(it: Judged) -> Option<Outcome>
     ensures { result ≡ specs.review it }
 {
-    if it.changes_its_judge {
-        return Some(Outcome::ByHand);
-    }
     if !it.low_risk && !(it.reviewed && it.approved) {
         return Some(Outcome::Unapproved);
     }
@@ -218,6 +217,12 @@ pub struct Landing {
     /// The gate that judged the head was that of a base that main never had. It says nothing for main: that gate was
     /// written there, and so were the rules of its mutation tests, which no comparison of the result sees.
     other_base: bool,
+    /// The merge would change a file of main that judges pull requests. The owner merges it by hand.
+    changes_its_judge: bool,
+    /// The commit that the gate judged had such a file otherwise than the main that it was made with, so the gate ran
+    /// by it: a pull request runs its own copy of what starts its proof. With `other_base` false, that main is one
+    /// that was there. Main can have the same file by now, and then the merge changes none.
+    other_judges: bool,
     /// Nobody proved the decisions that it would give main.
     is_stale: bool,
 }
@@ -231,6 +236,12 @@ pub fn landing(it: Landing) -> Outcome
     }
     if it.other_base {
         return Outcome::OtherBase;
+    }
+    if it.changes_its_judge {
+        return Outcome::ByHand;
+    }
+    if it.other_judges {
+        return Outcome::OtherJudges;
     }
     if it.is_stale { Outcome::StaleResult } else { Outcome::Merged }
 }
@@ -281,8 +292,8 @@ pub enum Tester {
     TheMerge,
 }
 
-/// A run that merged and then stopped finds, when it is started again, a pull request that is merged: the commit is then
-/// its own, and nobody else tests it.
+/// A run that merged and then stopped finds, when it is started again, a pull request that is merged: the commit is
+/// then its own, and nobody else tests it.
 #[total]
 pub fn after(it: Landed) -> Tester
     ensures { result ≡ specs.after it }

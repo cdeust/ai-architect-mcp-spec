@@ -26,6 +26,12 @@ PROVES = frozenset(json.loads((HERE.parents[1] / "rattle/surface.json").read_tex
 # https://bazel.build/run/bazelrc
 BUILDS = re.compile(r"rattle/(.*/)?(BUILD|WORKSPACE[^/]*|\.bazel[^/]*|[^/]*\.(bazel|bazel\.lock|bzl))", re.DOTALL)
 
+# What Python runs in place of the source beside it: a file of this folder, which can say not to look at the source, or
+# one with an ending of a library. The review reads no line of one.
+# source: https://docs.python.org/3/reference/import.html#cached-bytecode-invalidation, "unchecked hash-based .pycs"
+CACHE = "__pycache__"
+COMPILED = (".pyc", ".pyd", ".so")
+
 # A run that has not ended, and one that ended and says whether the commit passed.
 # source: https://docs.github.com/en/rest/actions/workflow-runs, `status` and `conclusion`.
 TO_COME = ("queued", "in_progress", "waiting", "pending", "requested")
@@ -46,10 +52,12 @@ def judges_the_pull_request(name: str) -> bool:
     """Whether the file at `name` changes what judges the pull request that touches it.
 
     A pull request runs its own gate workflows (.github/workflows/gate*.yml), its own .github/gate/
-    and the proofs of its head; pnpm-workspace.yaml says which dependencies build, and an .npmrc (at
-    the root or below) sets how the install lays them out: a green gate of such a pull request is the
-    gate it wrote. Its own claude-review.yml runs its review, with the review's secret. The owner
-    merges it by hand (CONTRIBUTING.md, "Continuous integration").
+    and its own launcher of the proofs (the part "proves" of rattle/surface.json); pnpm-workspace.yaml
+    says which dependencies build, and an .npmrc (at the root or below) sets how the install lays them
+    out: a green gate of such a pull request is the gate it wrote. Its own claude-review.yml runs its
+    review, with the review's secret. A compiled file can be what runs in place of one that was
+    reviewed. The owner merges it by hand (CONTRIBUTING.md, "Continuous
+    integration").
     """
     return PROVED.holds(
         "file",
@@ -59,6 +67,7 @@ def judges_the_pull_request(name: str) -> bool:
         name == "pnpm-workspace.yaml",
         name.rpartition("/")[2] == ".npmrc",
         name in PROVES or BUILDS.fullmatch(name) is not None,
+        CACHE in name.split("/") or name.endswith(COMPILED),
     )
 
 
@@ -91,10 +100,9 @@ def review_counts(review: Review) -> bool:
 
 
 class Asked(NamedTuple):
-    """What a request to GitHub says of the pull request. Each is asked in this order, and only while the
-    answer depends on it."""
+    """What GitHub and git say of the pull request. Each is asked in this order, and only while the answer
+    depends on it."""
 
-    files: Callable[[], Iterable[str]]
     is_low_risk: Callable[[], bool]
     reviews: Callable[[], Iterable[Review]]
     # Whether the last verdict of the reviews that count is to merge it.
@@ -104,6 +112,10 @@ class Asked(NamedTuple):
     has_old_rules: Callable[[], bool]
     # Whether the gate that judged the head is not known to be one that main had.
     has_other_base: Callable[[], bool]
+    # The files that the merge changes in main, and those that the judged commit had otherwise than the main that it was
+    # made with.
+    files: Callable[[], Iterable[str]]
+    judged_files: Callable[[], Iterable[str]]
     # Whether what the merge gives main to decide by is what was judged, and whether it is what main has.
     result: Callable[[], tuple[bool, bool]]
 
@@ -111,8 +123,8 @@ class Asked(NamedTuple):
 def merge_outcome(pr: Record, asked: Asked) -> str:
     """What becomes of the pull request: "merged", or the first thing that holds it.
 
-    It is asked in the stages of the program: what the pull request says of itself, what its files, its reviews and
-    its threads say, and what main says just before the merge."""
+    It is asked in the stages of the program: what the pull request says of itself, what its reviews and its threads
+    say, and what git says of it and main just before the merge."""
     labels = [label.get("name", "").lower() for label in pr.get("labels", [])]
     return PROVED.decide(
         (
@@ -124,7 +136,6 @@ def merge_outcome(pr: Record, asked: Asked) -> str:
         ),
         (
             "review",
-            lambda: PROVED.some(asked.files(), judges_the_pull_request),
             asked.is_low_risk,
             lambda: PROVED.some(asked.reviews(), review_counts),
             asked.is_approved,
@@ -134,6 +145,8 @@ def merge_outcome(pr: Record, asked: Asked) -> str:
             "landing",
             asked.has_old_rules,
             asked.has_other_base,
+            lambda: PROVED.some(asked.files(), judges_the_pull_request),
+            lambda: PROVED.some(asked.judged_files(), judges_the_pull_request),
             lambda: PROVED.answer("result", *asked.result()) == "stale",
         ),
     )

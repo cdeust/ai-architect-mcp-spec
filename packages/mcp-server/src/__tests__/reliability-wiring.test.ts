@@ -7,6 +7,10 @@ vi.mock("@prd-gen/core", async (importOriginal) => ({
   tryCreateReliabilityRepository: core.create,
 }));
 
+// Each case loads the module again, for a state of its own: loading waits for no one and has no clock, as the load of
+// a test file has none.
+vi.setConfig({ hookTimeout: 0 });
+
 type Wiring = typeof import("../reliability-wiring.js");
 
 function fakeRepo(over: Record<string, unknown> = {}) {

@@ -1,0 +1,16 @@
+The code of each rule is no longer what its `specs` say.
+
+merge_hold: rule of landing: a gate that ran by files of the pull request counts.
+
+Refused: merge_hold/src/main.rt
+
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -241,7 +241,4 @@
+         return Outcome::ByHand;
+     }
+-    if it.other_judges {
+-        return Outcome::OtherJudges;
+-    }
+     if it.is_stale { Outcome::StaleResult } else { Outcome::Merged }
+ }

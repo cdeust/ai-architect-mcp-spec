@@ -112,7 +112,6 @@ class ReviewWakesResolverTests(unittest.TestCase):
 
             def records(self, path, key=None):
                 return {
-                    "/repos/o/r/pulls/7/files": [{"filename": "README.md"}],
                     "/repos/o/r/issues/7/comments": [{**comment("approve"), "body": body}],
                     "/repos/o/r/issues/7/events": [],
                     f"/repos/o/r/actions/workflows/claude-review.yml/runs?head_sha={HEAD}": [review_run()],
@@ -122,7 +121,7 @@ class ReviewWakesResolverTests(unittest.TestCase):
                 }[path]
 
         pr = {"state": "open", "draft": False, "title": "t", "labels": [], "number": 7,
-              "user": {"login": "someone", "type": "User"}, "changed_files": 1}
+              "user": {"login": "someone", "type": "User"}}
         body = comment("approve")["body"].replace(REPO, "o/r")
         ns["review_threads"] = lambda *_: ()
         run = {"head_sha": HEAD, "proved_commit": PROVED}

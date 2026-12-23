@@ -45,7 +45,7 @@ Refused: verification_policy/src/main.rt
      if it.misplaced {
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -64,5 +64,5 @@
+@@ -65,5 +65,5 @@
      ensures { result ≡ specs.thread it }
  {
 -    if !it.resolved && (it.by_owner || it.by_member || it.by_collaborator) { Answer::Yes } else { Answer::No }
@@ -54,7 +54,7 @@ Refused: verification_policy/src/main.rt
  
 --- a/proof_record/src/main.rt
 +++ b/proof_record/src/main.rt
-@@ -144,5 +144,5 @@
+@@ -159,5 +159,5 @@
      ensures { result ≡ specs.receipt it }
  {
 -    if it.known_kind && it.known_signer && it.of_main && it.whole && it.same_run && it.same_manifest {

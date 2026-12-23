@@ -4,8 +4,9 @@ from Prim.Native.Nat use ℕ
 pub from Rattle.decision_table.specs use Exits, Own, Printing, all_calls, stage_name
 from Rattle.decision_table.specs use Section, ascii, or_next, tables
 from Rattle.proof_record.types use
-    Built, Claimed, Counted, Done, Entry, Evidence, Export, Exported, Kept, Listed, Mode, Needed,
-    NotExported, PassedOver, Proof, Receipt, Record, Refused
+    AnotherCommit, Built, Claimed, Counted, Done, Entry, Evidence, Export, Exported, Kept, Listed,
+    Mode, Needed, NoneProved, NoneTested, NotExported, NotGreen, PassedOver, Proof, Receipt, Record,
+    Refused, Standing, Stands, Tested
 from Rattle.row_search.specs use finds, held_section
 from native.List use get_or
 from std.Bool use Bool, cond, false, true
@@ -93,6 +94,15 @@ receipt it =
 abbrev pub proof : Evidence → Proof
 proof it = cond it.kept Done Needed
 
+-- ---- The proof of a run, and the commit that the same run tested
+
+abbrev pub tested : Tested → Standing
+tested it =
+    cond it.is_green
+      (cond it.names_tested
+        (cond it.names_proved (cond it.same_commit Stands AnotherCommit) NoneProved) NoneTested)
+      NotGreen
+
 -- ---- Every file that the commit gives or lacks, and every record
 
 abbrev pub is_at_fault : Bool → Bool
@@ -162,6 +172,13 @@ receipt_name PassedOver = ascii "passed_over"
 abbrev pub proof_name : Proof → List ℕ
 proof_name Done = ascii "done"
 proof_name Needed = ascii "needed"
+
+abbrev pub standing_name : Standing → List ℕ
+standing_name Stands = ascii "stands"
+standing_name NotGreen = ascii "not_green"
+standing_name NoneTested = ascii "none_tested"
+standing_name NoneProved = ascii "none_proved"
+standing_name AnotherCommit = ascii "another_commit"
 
 abbrev pub entry_cells : Mode → List Bool
 entry_cells it = [ it.is_file, it.is_program ]
@@ -290,6 +307,28 @@ proof_section = record {
   answer = proof_answer;
 }
 
+abbrev pub tested_cells : Tested → List Bool
+tested_cells it = [ it.is_green, it.names_tested, it.names_proved, it.same_commit ]
+
+abbrev pub tested_of : (cells : List Bool) → Tested
+tested_of cells = record {
+  is_green = get_or cells 0 false;
+  names_tested = get_or cells 1 false;
+  names_proved = get_or cells 2 false;
+  same_commit = get_or cells 3 false;
+}
+
+abbrev pub tested_answer : (cells : List Bool) → List ℕ
+tested_answer cells = standing_name (tested (tested_of cells))
+
+abbrev pub tested_section : Section
+tested_section = record {
+  name = ascii "tested\t";
+  title = ascii "is_green\tnames_tested\tnames_proved\tsame_commit\tanswer";
+  columns = 4;
+  answer = tested_answer;
+}
+
 -- What the reader asks for a commit, in this order, and no more of it than up to the stage that decides.
 abbrev pub export_stages : Commit → List (List ℕ × List Bool)
 export_stages it =
@@ -301,7 +340,7 @@ abbrev pub table : List ℕ
 table =
     tables
       [ held_section, entry_section, listed_section, built_section, claimed_section,
-        receipt_section, proof_section ]
+        receipt_section, proof_section, tested_section ]
 
 abbrev pub output : List ℕ
 output = table

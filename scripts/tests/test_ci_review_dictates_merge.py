@@ -30,7 +30,9 @@ class FakeApi:
                 {"name": "Checkout repository", "conclusion": "success"},
                 {"name": "PR Review", "conclusion": outcome},
             ]
-            return [{"name": "Claude review", "steps": steps}]
+            # A step of that name in another job is no review.
+            another = {"name": "another job", "steps": [{"name": "PR Review", "conclusion": "success"}]}
+            return [another, {"name": "Claude review", "steps": steps}]
         return self.comments
 
 
@@ -42,7 +44,7 @@ def refusal(api):
     """What the resolver says of a pull request that nothing holds but its review; None when it merges it."""
     ns = resolver()
     ns["review_threads"] = lambda *_: ()
-    pr = {"number": 7, "state": "open", "draft": False, "title": "t", "labels": [], "changed_files": 0}
+    pr = {"number": 7, "state": "open", "draft": False, "title": "t", "labels": []}
     judged = ns["Judged"](pr, {"head_sha": HEAD, "proved_commit": PROVED}, api, REPO)
     outcome = ns["merge_outcome"](pr, judged.asked())
     return None if outcome == "merged" else ns["HOLDS"][outcome](judged)
@@ -140,7 +142,8 @@ class ReviewDictatesMergeTests(unittest.TestCase):
 
     def test_a_verdict_quoted_or_inline_on_any_earlier_line_holds(self):
         # Review N4 of #419: only the last line may hold `Verdict:`; a quote of an earlier block is not an approve.
-        for first in ("> Verdict: block", "> > Verdict: approve", "The previous Verdict: block stands.", "`Verdict: block`"):
+        said = "The previous Verdict: block stands."
+        for first in ("> Verdict: block", "> > Verdict: approve", said, "`Verdict: block`"):
             with self.subTest(first=first):
                 self.held([run()], [comment(f"{first}\n\nVerdict: approve")], "has not posted a verdict")
 
@@ -225,7 +228,17 @@ class BaseTests(unittest.TestCase):
 
     def test_a_review_that_would_not_count_anyway_is_not_said_to_have_another_base(self):
         api = FakeApi([run(conclusion="failure")], [], (100,), self.of_base("2026-11-04T10:30:00Z"))
-        self.assertEqual(refusal(api), "merge held: no Claude review ran on this head")
+        self.assertTrue(refusal(api).startswith("merge held: no Claude review ran on this head. "))
+
+    def test_a_head_without_a_review_is_told_what_starts_one(self):
+        self.assertEqual(
+            refusal(FakeApi([], [])),
+            "merge held: no Claude review ran on this head. The end of one that runs starts this job again. If none "
+            "runs, push to the branch. The new head then needs a gate and a Claude review of its own, with its "
+            "approval: the push starts both, and a branch that has had its three reviews goes on as a new one "
+            '(docs/agent-guidance.md, "CI contract for agents and routines", rule 3). None runs on a pull request that '
+            "changes .github/workflows/claude-review.yml: the owner merges that one by hand",
+        )
 
 
 if __name__ == "__main__":

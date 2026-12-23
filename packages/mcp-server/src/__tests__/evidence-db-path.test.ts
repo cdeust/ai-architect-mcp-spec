@@ -187,7 +187,9 @@ describe("evidence repository wiring", () => {
 
   // Real server over stdio (the built entry point, as `pnpm build && pnpm
   // test` runs in CI): a tool backed by the evidence repository creates the
-  // database at PRD_GEN_EVIDENCE_DB.
+  // database at PRD_GEN_EVIDENCE_DB. The client bounds each request (60 s, the
+  // SDK's DEFAULT_REQUEST_TIMEOUT_MSEC) and names it: the case has no clock of
+  // its own, which timed the cold start of the server on a loaded machine.
   it.skipIf(!sqliteAvailable)(
     "the running server creates the database at PRD_GEN_EVIDENCE_DB",
     async () => {
@@ -219,6 +221,6 @@ describe("evidence repository wiring", () => {
       expect(existsSync(dbPath)).toBe(true);
       expect(existsSync(join(fakeHome, ".prd-gen", "evidence.db"))).toBe(false);
     },
-    30_000,
+    0,
   );
 });

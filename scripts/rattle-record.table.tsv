@@ -107,3 +107,20 @@ receipt	1	1	1	1	1	1	kept
 proof	kept	answer
 proof	0	needed
 proof	1	done
+tested	is_green	names_tested	names_proved	same_commit	answer
+tested	0	0	0	0	not_green
+tested	0	0	0	1	not_green
+tested	0	0	1	0	not_green
+tested	0	0	1	1	not_green
+tested	0	1	0	0	not_green
+tested	0	1	0	1	not_green
+tested	0	1	1	0	not_green
+tested	0	1	1	1	not_green
+tested	1	0	0	0	none_tested
+tested	1	0	0	1	none_tested
+tested	1	0	1	0	none_tested
+tested	1	0	1	1	none_tested
+tested	1	1	0	0	none_proved
+tested	1	1	0	1	none_proved
+tested	1	1	1	0	another_commit
+tested	1	1	1	1	stands

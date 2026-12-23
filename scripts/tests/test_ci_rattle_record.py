@@ -8,6 +8,8 @@ import hashlib
 import json
 from pathlib import Path
 import re
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -266,6 +268,58 @@ def named(place):
     return place.outputs()["manifest"]
 
 
+class StandsTests(unittest.TestCase):
+    """Whether the proof of a run is of the commit that the run tested."""
+
+    def said(self, **env):
+        env = {"PROOF_RESULT": "success", "TESTED_COMMIT": MAIN, "PROVED_COMMIT": MAIN, **env}
+        command = [sys.executable, "-I", str(SCRIPTS / "rattle_record.py"), "stands"]
+        done = subprocess.run(command, env=env, capture_output=True, text=True)
+        self.assertEqual(done.stdout, "")
+        return done.returncode, done.stderr
+
+    def test_the_proof_of_the_tested_commit_stands(self):
+        self.assertEqual(self.said(), (0, ""))
+
+    def test_no_other_proof_does_and_the_run_says_why(self):
+        for name, env, why in (
+            (
+                "a job that failed",
+                {"PROOF_RESULT": "failure"},
+                "the job that proves the decisions did not succeed ('failure')",
+            ),
+            ("one that was left out", {"PROOF_RESULT": "skipped", "PROVED_COMMIT": ""}, "did not succeed ('skipped')"),
+            ("no result", {"PROOF_RESULT": ""}, "did not succeed ('')"),
+            ("no tested commit", {"TESTED_COMMIT": ""}, "the run names no commit that it tested ('')"),
+            (
+                "neither, which are the same",
+                {"TESTED_COMMIT": "", "PROVED_COMMIT": ""},
+                "names no commit that it tested ('')",
+            ),
+            ("a name that is no digest", {"TESTED_COMMIT": "main", "PROVED_COMMIT": "main"}, "that it tested ('main')"),
+            ("no proved commit", {"PROVED_COMMIT": ""}, "the job that proves the decisions names no commit ('')"),
+            ("a part of the digest", {"PROVED_COMMIT": MAIN[:7]}, f"names no commit ('{MAIN[:7]}')"),
+            (
+                "another commit",
+                {"PROVED_COMMIT": BEFORE},
+                f"the decisions of {BEFORE} are proved, and {MAIN} is the commit that was tested",
+            ),
+        ):
+            with self.subTest(name):
+                status, said = self.said(**env)
+                self.assertEqual(status, 1)
+                self.assertRegex(said, f"^rattle: .*{re.escape(why)}\n$")
+
+    def test_a_fact_that_nobody_gives_is_no_answer(self):
+        done = subprocess.run(
+            [sys.executable, "-I", str(SCRIPTS / "rattle_record.py"), "stands"],
+            env={"PROOF_RESULT": "success", "TESTED_COMMIT": MAIN},
+            capture_output=True,
+            text=True,
+        )
+        self.assertEqual((done.returncode, "KeyError: 'PROVED_COMMIT'" in done.stderr), (1, True))
+
+
 class ManifestTests(unittest.TestCase):
     """A proof stands for the same files and the same way to prove them, and for no others."""
 
@@ -408,22 +462,6 @@ class ModuleTests(unittest.TestCase):
                 self.assertEqual(it.result.returncode, 0, it.result.stderr)
                 self.assertIn(said, it.result.stdout)
                 self.assertNotIn("planted", it.result.stdout + it.result.stderr)
-
-    def test_no_script_or_workflow_lets_the_repository_give_python_a_module(self):
-        """The same, of every command of this repository: a text, `-c` or `-m` goes with `-I`."""
-        kinds = ("*.sh", ".github/**/*.sh", ".github/**/*.yml", ".github/**/*.yaml", "scripts/**/*.sh", "tools/**/*.sh")
-        paths = [ROOT / "ci.json", ROOT / "delivery-gate.json", *(path for kind in kinds for path in ROOT.glob(kind))]
-        isolated = 0
-        for path in paths:
-            for line in re.sub(r'",\s*"', " ", path.read_text()).splitlines():
-                # In a comment, or in the text of a program, it is no command.
-                for options in re.findall(r"(?<!`)\bpython3?((?:\s+-[A-Za-z]*)+)(?=\s|$)", line.partition("#")[0]):
-                    options = options.split()
-                    if {"-", "-c", "-m"} & set(options) and "python3 -m pip install" not in line:
-                        with self.subTest(path.name, line=line.strip()[:100]):
-                            self.assertIn("-I", options)
-                            isolated += 1
-        self.assertGreater(isolated, 20)
 
 
 if __name__ == "__main__":

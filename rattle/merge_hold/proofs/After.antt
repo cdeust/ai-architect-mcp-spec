@@ -45,8 +45,8 @@ pub what_it_merges_is_tested : (it : Wake)
     → after (landed_of it) ≡ ThisRun
 what_it_merges_is_tested it is = merges (landed_of it) is
 
--- A run that is started again tests the commit too, for it may be the one that merged it and stopped. Only a push of main
--- that tests it lets it off.
+-- A run that is started again tests the commit too, for it may be the one that merged it and stopped. Only a push of
+-- main that tests it lets it off.
 pub started_again_it_tests : (it : Wake)
     → it.started_again ≡ true
     → ((one : PushRun) → Among one it.pushes → covers one ≡ false)

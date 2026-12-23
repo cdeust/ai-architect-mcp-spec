@@ -23,23 +23,34 @@
     "scripts/gate/lane-shares.table.mjs"
   ],
   "asks": [
+    ".claude",
     ".github/claude-review",
+    ".github/gate",
+    ".github/workflows/claude-review.yml",
+    ".github/workflows/gate-lane.yml",
     ".github/workflows/gate.yml",
     ".github/workflows/pipeline-after-merge.yml",
     ".github/workflows/pipeline-post-merge.yml",
     ".github/workflows/pipeline.yml",
     ".github/workflows/tested-receipt-pilot.yml",
     ".github/workflows/tested-receipt.yml",
+    "CLAUDE.md",
+    "CONTRIBUTING.md",
+    "REVIEW.md",
+    "ci.json",
     "delivery-gate.json",
+    "docs/ASSURANCE-CASE.md",
+    "docs/agent-guidance.md",
     "packages/core/src/index.ts",
     "packages/core/src/utils/proved-table.ts",
     "packages/orchestration/src/decisions/verification-policy.ts",
     "packages/orchestration/src/handlers/finalize.ts",
     "packages/orchestration/src/handlers/verification-policy.ts",
     "packages/validation/src/hard-output-rules/rules/sp-column-rule.ts",
+    "pnpm-workspace.yaml",
     "scripts/ci_job_retry.py",
-    "scripts/gate/acceptance.mjs",
-    "scripts/gate/proved-table.mjs",
-    "scripts/gate/shares.mjs"
+    "scripts/ci_review_budget.py",
+    "scripts/gate",
+    "stryker.config.json"
   ]
 }

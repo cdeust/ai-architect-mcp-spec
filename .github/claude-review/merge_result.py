@@ -1,17 +1,21 @@
 """What a merge would give main, and what the resolver knows of it.
 
-git makes the merge, with main as it is just before the request, in a repository of its own. Four facts are read
-from it, for the proved table that merge_hold.py asks: whether main still has the rules by which the job that asks
-judges, whether the gate that judged the head is one that main had, whether what decides in the result
-(rattle/surface.json) is what that gate judged, and whether it is what main has already. Nothing is decided here
+git makes the merge, with main as it is just before the request, in a repository of its own. What is read from it is
+for the proved table that merge_hold.py asks: whether main still has the rules by which the job that asks judges,
+whether the gate that judged the head is one that main had, which files the merge changes in main, which ones the
+commit that the gate judged had otherwise than that main, whether what decides in the result (rattle/surface.json) is
+what that gate judged, and whether it is what main has already. Nothing is decided here
 (docs/design/proved-ci-decisions.md).
+
+Each list of files is that of git, which has no last page: GitHub gives 3,000 files of a pull request and no more.
 
 The merge is not read from GitHub: the test merge that it keeps of a pull request can be with an older main. Nor is it
 asked what moved since the gate: main can take a change and take it back, or move a file into a folder that decides,
 and only the result says what comes of it.
 
 The repository has the commits and the trees. git fetches the bytes of a file when both sides changed it.
-Sources: https://git-scm.com/docs/git-merge-tree, https://git-scm.com/docs/partial-clone
+Sources: https://git-scm.com/docs/git-merge-tree, https://git-scm.com/docs/git-diff-tree,
+https://git-scm.com/docs/partial-clone, https://docs.github.com/en/rest/pulls/pulls#list-pull-requests-files
 """
 
 import os
@@ -52,6 +56,11 @@ class Merge(NamedTuple):
 class Given(NamedTuple):
     is_judged: bool
     is_mains: bool
+    # What the merge changes in main, and what the judged commit had otherwise than the main that it was made with. The
+    # first is empty when the two conflict, and the second when that commit was not made with a main: the table then
+    # has another reason to hold the merge.
+    files: list[str]
+    judged_files: list[str]
     # The files by which the job judges, where main has others now.
     old_rules: list[str]
     # Why the gate that judged the head is not known to be one that main had, and nothing when it is.
@@ -107,6 +116,11 @@ class Repository:
         done = self.run("merge-base", "--is-ancestor", commit, MAIN)
         return done.returncode != NO_ANCESTOR and succeeded(done, "merge-base").returncode == 0
 
+    def changes(self, one: str, other: str) -> list[str]:
+        """The files that are not the same at two commits or trees, one that moved under both of its names."""
+        listed = self.git("diff-tree", "-r", "-z", "--name-only", "--no-renames", one, other)
+        return [os.fsdecode(name) for name in listed.split(b"\0") if name]
+
     def surface(self, tree: str) -> set[tuple[str, ...]]:
         return {tuple(row) for row in SURFACE["surface"](self.git, tree)}
 
@@ -141,22 +155,25 @@ def other_base(repository: Repository, merge: Merge) -> str:
     return ""
 
 
-def result_of(repository: Repository, merge: Merge) -> tuple[bool, bool, str]:
-    """Whether what decides in the result is what was judged, whether it is what main has, and why neither holds.
+def result_of(repository: Repository, merge: Merge) -> tuple[bool, bool, list[str], str]:
+    """Whether what decides in the result is what was judged, whether it is what main has, the files that the merge
+    changes in main, and why neither holds.
 
     A commit can lack the list of what decides, or have one that says nothing. That of main can't: it is an error."""
-    mains = repository.surface(MAIN)
+    mains, files = repository.surface(MAIN), []
     try:
-        result = repository.surface(repository.merged(merge.head))
+        tree = repository.merged(merge.head)
+        files = repository.changes(MAIN, tree)
+        result = repository.surface(tree)
     except ValueError as cause:
-        return False, False, f"nothing says what the merge would give main: {cause}"
+        return False, False, files, f"nothing says what the merge would give main: {cause}"
     is_mains = result == mains
     try:
         judged = repository.surface(merge.judged)
     except ValueError as cause:
-        return False, is_mains, f"nothing says what the gate of this head judged: {cause}"
+        return False, is_mains, files, f"nothing says what the gate of this head judged: {cause}"
     changed = ", ".join(names(result ^ judged))
-    return result == judged, is_mains, f"nobody proved together what this head and main decide: {changed}"
+    return result == judged, is_mains, files, f"nobody proved together what this head and main decide: {changed}"
 
 
 def given(url: str, merge: Merge) -> Given:
@@ -165,7 +182,18 @@ def given(url: str, merge: Merge) -> Given:
     It raises GitError when git can't read one of the commits, for whatever reason: only an answer is one."""
     with tempfile.TemporaryDirectory() as folder:
         repository = Repository(folder, url)
-        repository.fetch(f"+{MAIN}:{MAIN}", merge.head, merge.rules)
+        repository.fetch(f"+{MAIN}:{MAIN}", merge.head)
         base = other_base(repository, merge)
-        is_judged, is_mains, why = result_of(repository, merge)
-        return Given(is_judged, is_mains, repository.changed(MAIN, merge.rules, merge.rule_files), base, why)
+        judged_files = [] if base else repository.changes(f"{merge.judged}^1", merge.judged)
+        is_judged, is_mains, files, why = result_of(repository, merge)
+        old_rules = repository.changed(MAIN, merge.rules, merge.rule_files)
+        return Given(is_judged, is_mains, files, judged_files, old_rules, base, why)
+
+
+def files_of(url: str, head: str) -> list[str]:
+    """The files that `head` changes since it left the main of `url`, whatever main made of them meanwhile."""
+    with tempfile.TemporaryDirectory() as folder:
+        repository = Repository(folder, url)
+        repository.fetch(f"+{MAIN}:{MAIN}", head)
+        left = repository.git("merge-base", MAIN, head).decode().strip()
+        return repository.changes(left, head)

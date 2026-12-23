@@ -14,6 +14,10 @@ import {
   type ReportPage,
 } from "../page-validation-report.js";
 
+// A case that computes much, in this process, waits for nothing outside it: Vitest's default of 5 s cannot end it and
+// would only read how fast the host is.
+const NO_CLOCK = { timeout: 0 };
+
 function violation(i: number, contentChars: number) {
   return {
     rule: "no_self_referencing_deps" as const,
@@ -104,7 +108,7 @@ describe("pageValidationReport", () => {
     expect(page.__page).toMatchObject({ offset: 0, count: 0, total: 0, next_offset: null });
   });
 
-  it("fills every page and visits every item once, violations then unresolved symbols, for page sizes 1 to 17", () => {
+  it("fills every page and visits every item once, violations then unresolved symbols, for page sizes 1 to 17", NO_CLOCK, () => {
     const budget = 10_000;
     const empty = (pageValidationReport(report(0, 0, 0), 0) as ReportPage).__page.final_chars;
     const seenCounts = new Set<number>();

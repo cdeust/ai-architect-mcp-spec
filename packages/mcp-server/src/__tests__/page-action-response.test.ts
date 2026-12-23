@@ -7,9 +7,13 @@
  * declares. These tests hold every page to that budget and prove that walking
  * `next_offset` returns every invocation, prompt intact, exactly once.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MAX_RESPONSE_CHARS } from "@prd-gen/orchestration";
 import { pageActionResponse, selfMeasuredChars, type ActionPage } from "../page-action-response.js";
+
+// Every case computes, in this process, and waits for nothing outside it: Vitest's default of 5 s cannot end one and
+// would only read how fast the host is.
+vi.setConfig({ testTimeout: 0 });
 
 function judgeBatch(count: number, promptChars: number) {
   return {

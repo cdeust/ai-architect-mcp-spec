@@ -13,12 +13,12 @@ import unittest
 import unittest.mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from resolver_played import ROOT, resolver
+from resolver_played import ROOT, given, resolver
 
 ENGINE = ROOT / ".github/workflows/pipeline-post-merge.yml"
 
 
-def run_main(outcome, attempt="1"):
+def run_main(outcome, attempt="1", woken_by="workflow_run"):
     """Exit code, stdout, stderr and outputs of main() when resolve() ends in outcome."""
     ns = resolver()
     if outcome == "git":
@@ -38,7 +38,7 @@ def run_main(outcome, attempt="1"):
         event.write_text(json.dumps({}))
         output.write_text("")
         env = {
-            "GITHUB_EVENT_NAME": "workflow_run",
+            "GITHUB_EVENT_NAME": woken_by,
             "GITHUB_EVENT_PATH": str(event),
             "GITHUB_REPOSITORY": "o/r",
             "GH_TOKEN": "t",
@@ -61,7 +61,6 @@ WAITS = (
     "merge held: Claude has not posted a verdict on this head",
     "merge held: Claude review verdict is block",
     "merge held: the PR changes what judges it, and the owner merges it by hand: ",
-    "merge held: GitHub lists the PR's files only in part, and the owner merges it by hand",
     "PR head advanced after testing",
 )
 
@@ -77,23 +76,20 @@ class HeldMergeTests(unittest.TestCase):
 
     def test_every_waiting_reason_of_the_resolver_is_covered(self):
         ns = resolver()
-        given = SimpleNamespace(why="why", other_base="another base", old_rules=["a.py", "b"])
-        it = SimpleNamespace(
-            given=given, judging=lambda: "a, b", settling=lambda: "1 open review thread(s): a:1", refusal=lambda: "no"
-        )
+        says = given(why="why", other_base="another base", old_rules=["a.py", "b"])
+        it = SimpleNamespace(given=says, settling=lambda: "1 open review thread(s): a:1", refusal=lambda: "no")
         says = {outcome: say(it) for outcome, say in ns["HOLDS"].items()}
         self.assertEqual(
             {outcome for outcome, said in says.items() if said.startswith(ns["WAITING"])},
-            {"by_hand", "unapproved", "open_thread", "other_base", "stale"},
+            {"by_hand", "unapproved", "open_thread", "other_base", "other_judges", "stale"},
         )
-        # Beside what the table says, three things that GitHub says hold a merge.
+        # Beside what the table says, two things that GitHub says hold a merge.
         source = ns.source()
         table = source[source.index("HOLDS = {") : source.index("\n}\n", source.index("HOLDS = {"))]
         self.assertEqual(
             set(re.findall(r'"(merge held: [^"{]*)', source.replace(table, ""))),
             {
                 "merge held: gate has not succeeded on this head",
-                "merge held: GitHub lists the PR's files only in part, and the owner merges it by hand",
                 "merge held: GitHub refused the merge (",
             },
         )
@@ -103,8 +99,8 @@ class HeldMergeTests(unittest.TestCase):
     def test_what_asks_for_a_new_head_says_all_that_it_needs(self):
         """One who pushes and waits for the gate alone would wait for ever: the approval was of the head before."""
         ns = resolver()
-        it = SimpleNamespace(given=SimpleNamespace(why="why", other_base="another base", old_rules=[]))
-        for outcome in ("stale", "other_base"):
+        it = SimpleNamespace(given=given(why="why", other_base="another base"))
+        for outcome in ("stale", "other_base", "other_judges"):
             with self.subTest(outcome):
                 said = ns["HOLDS"][outcome](it)
                 self.assertIn("erge main into the branch", said)
@@ -114,6 +110,15 @@ class HeldMergeTests(unittest.TestCase):
         self.assertIn("\n## CI contract for agents and routines\n", guidance)
         self.assertIn("\n2. **Three reviews per branch.**", guidance)
         self.assertIn("\n3. **Budget spent without an approve on the head: a new branch.**", guidance)
+
+    def test_only_the_end_of_a_run_wakes_it(self):
+        """The event of any other names no run of a gate or of a review."""
+        merged = {"tested_sha": "d" * 40, "run_tests": "true", "pr_number": "7", "reason": "why"}
+        for woken_by, code in (("workflow_run", 0), ("push", 1), ("workflow_dispatch", 1)):
+            with self.subTest(woken_by):
+                ended, _, err, outputs = run_main(merged, woken_by=woken_by)
+                self.assertEqual((ended, bool(outputs)), (code, code == 0))
+                self.assertEqual("resolver requires workflow_run" in err, code == 1)
 
     def test_a_name_with_a_line_break_is_no_command_of_the_runner(self):
         # A name of a file of the pull request: what follows a line break would be read as an output of the step.
