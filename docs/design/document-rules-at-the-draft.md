@@ -60,6 +60,18 @@ the hosted judges. The rules are deterministic: what they refuse does not depend
    story" while the common rules say to define each identifier once: a drafter that obeyed
    both could not. The guidance now asks for the requirements a story serves.
 
+7. **A rule charges a section with nothing another section wrote.** Two rules joined the text
+   of the sections before they read it, so the text of one counted in the other. Review 1 of
+   pull request 510 found both; each was then reproduced.
+   - `sp_arithmetic` added the last number of every requirements and deployment row to the
+     story points of the timeline. With a priority `P1` and phases of 8 and 5, the total 13
+     was refused ("sum to 14") and 14 broke the rule of the section: no total passed. A
+     table total is now read by the pass of its own section alone, which already read it.
+     The pass over the document keeps the prose total of the user stories, which no section
+     reads.
+   - `ac_numbering` read `AC-17` of "NIST AC-17", in any section, as the seventeenth
+     criterion. It now reads the sections that define the criteria and test them.
+
 An interactive run is not changed at the draft: its operator reads the report and decides.
 
 ### What was rejected
@@ -68,6 +80,8 @@ An interactive run is not changed at the draft: its operator reads the report an
   price of the review, for a defect a pattern finds in the draft.
 - *Removing "minimal" from the lexicon.* "The interface is minimal" states nothing a reader
   can decide. The rule is right there.
+- *Leaving out the requirements rows alone*, as review 1 proposed. A rollout step of
+  "10 minutes" in the deployment table counts in the total of the timeline the same way.
 - *Making these findings advisory.* A requirement without a criterion then reaches the
   operator as a finished Define.
 
@@ -80,6 +94,18 @@ Measured on the texts of the same replay, with this change:
 | The 11 sections, each checked when drafted | not checked | no violation |
 | The finished document | refused (`measurable_requirements`) | no blocking violation |
 | The same requirements and criteria as a `proposal` or a `poc` | refused (`ac_to_test_coverage`) | no blocking violation |
+
+Measured on the example of review 1 (two requirements, one of them `P1`; phases of 8 and 5):
+
+| Text | Before | After |
+|---|---|---|
+| A timeline whose total says 13, the right one | refused ("sum to 14") | no violation |
+| The same after a deployment step of "10 minutes" | refused | no violation |
+| A timeline whose total says 14 | refused, twice | refused, once, by the timeline |
+| Criteria `AC-001` and `AC-002` after "NIST AC-17" in another section | refused (14 criteria missing) | no violation |
+
+What is no longer read: a story-point total in a requirements table, where `sp_not_in_fr_table`
+forbids a story-point column, and the numbering of criteria written outside their section.
 
 What this does not show: how often a hosted drafter breaks one of these rules, and how many
 attempts it needs to repair it. The attempt log of each section records it.

@@ -479,26 +479,21 @@ export function checkProseSPTotal(
   ];
 }
 
-// Document-Level SP Arithmetic
+/**
+ * Document-Level SP Arithmetic: what no section reads for itself, the prose
+ * total of a story list.
+ *
+ * The total row of a table is read by the pass of its own section (timeline,
+ * deployment), beside the rows it closes. It was read here a second time over
+ * the requirements, deployment and timeline tables joined, so the `1` of a
+ * `P1` or of a `10 minutes` rollout step counted in the total of the
+ * timeline: 13 over phases of 8 and 5 "summed to 14", and writing 14 broke
+ * the rule of the section (review 1 of #510).
+ */
 export function checkDocumentSPArithmetic(
   sections: ReadonlyArray<{ type: SectionType; content: string }>,
 ): HardOutputRuleViolation[] {
-  const spSections = sections.filter(
-    (s) =>
-      s.type === "timeline" ||
-      s.type === "deployment" ||
-      s.type === "requirements",
-  );
-
-  const violations =
-    spSections.length === 0
-      ? []
-      : checkSPArithmetic(spSections.map((s) => s.content).join("\n\n"), "timeline");
-
-  // The prose total of a story list, read per section: user stories carry no
-  // section-level sp_arithmetic pass, so it is reported once, here.
-  for (const s of sections) {
-    if (s.type === "user_stories") violations.push(...checkProseSPTotal(s.content, s.type));
-  }
-  return violations;
+  return sections
+    .filter(({ type }) => type === "user_stories")
+    .flatMap(({ type, content }) => checkProseSPTotal(content, type));
 }

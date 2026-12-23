@@ -36,7 +36,7 @@ export type DocumentSections = ReadonlyArray<{ readonly type: SectionType; reado
  */
 const DOCUMENT_LEVEL_CHECKS: Readonly<Record<DocumentLevelRule, (sections: DocumentSections) => HardOutputRuleViolation[]>> = {
   sp_arithmetic: checkDocumentSPArithmetic,
-  ac_numbering: (sections) => checkDocumentACConsistency(sections.map(({ content }) => content).join("\n\n")),
+  ac_numbering: checkDocumentACConsistency,
   honest_verification_verdicts: checkDocumentVerificationVerdicts,
   test_traceability_integrity: checkDocumentTestTraceability,
   fr_to_ac_coverage: checkDocumentFRToACCoverage,

@@ -53193,7 +53193,9 @@ function checkIdNumberingGaps(content, prefix, rule, sectionType) {
   }
   return [];
 }
-function checkDocumentACConsistency(content) {
+var CRITERIA_SECTIONS = /* @__PURE__ */ new Set(["acceptance_criteria", "testing"]);
+function checkDocumentACConsistency(sections) {
+  const content = sections.filter(({ type }) => CRITERIA_SECTIONS.has(type)).map((s) => s.content).join("\n\n");
   const acPattern = new RegExp(`AC-${ID_NUMBER}`, "g");
   const acNumbers = [];
   let match;
@@ -53476,13 +53478,7 @@ function checkProseSPTotal(content, sectionType) {
   ];
 }
 function checkDocumentSPArithmetic(sections) {
-  const spSections = sections.filter((s) => s.type === "timeline" || s.type === "deployment" || s.type === "requirements");
-  const violations = spSections.length === 0 ? [] : checkSPArithmetic(spSections.map((s) => s.content).join("\n\n"), "timeline");
-  for (const s of sections) {
-    if (s.type === "user_stories")
-      violations.push(...checkProseSPTotal(s.content, s.type));
-  }
-  return violations;
+  return sections.filter(({ type }) => type === "user_stories").flatMap(({ type, content }) => checkProseSPTotal(content, type));
 }
 
 // packages/validation/dist/hard-output-rules/rules/test-rules.js
@@ -53662,7 +53658,7 @@ function checkDocumentTestableAcceptanceCriteria(sections) {
 // packages/validation/dist/hard-output-rules/document-checks.js
 var DOCUMENT_LEVEL_CHECKS = {
   sp_arithmetic: checkDocumentSPArithmetic,
-  ac_numbering: (sections) => checkDocumentACConsistency(sections.map(({ content }) => content).join("\n\n")),
+  ac_numbering: checkDocumentACConsistency,
   honest_verification_verdicts: checkDocumentVerificationVerdicts,
   test_traceability_integrity: checkDocumentTestTraceability,
   fr_to_ac_coverage: checkDocumentFRToACCoverage,

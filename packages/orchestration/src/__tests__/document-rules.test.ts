@@ -69,6 +69,18 @@ describe("the document-level rules, on a draft", () => {
     expect(documentRuleViolations(failed, "acceptance_criteria", AC_1)).toEqual([]);
   });
 
+  it("charge a section with nothing the sections before it wrote (review 1 of #510)", () => {
+    const prioritised = [
+      "| ID | Requirement | Priority | Depends On | Source |", "|---|---|---|---|---|",
+      "| FR-001 | The page shows a \"Copy\" button. | P0 | — | user-request |", "| FR-002 | The button copies the text. | P1 | FR-001 | user-request |",
+    ].join("\n");
+    const total = (sum: number) => `| Phase | SP |\n|---|---|\n| Phase 1 | 8 |\n| Phase 2 | 5 |\n| Total | ${sum} |`;
+    const release = run({ requirements: prioritised, acceptance_criteria: AC_1, testing: "Replay AC-001.", deployment: "| Step | Wait |\n|---|---|\n| Canary | 10 minutes |" }, "release");
+    expect(documentRuleViolations(release, "timeline", total(13))).toEqual([]);
+    const cited = run({ requirements: prioritised, technical_specification: "Remote access follows NIST AC-17." });
+    expect(documentRuleViolations(cited, "acceptance_criteria", AC_1)).toEqual([]);
+  });
+
   it("are checked in a planning run alone: an interactive run shows them to its operator", () => {
     const fast = requirements("| FR-001 | Copying must be fast. | — |");
     expect(documentRuleViolations(run({}), "requirements", fast)).toHaveLength(1);

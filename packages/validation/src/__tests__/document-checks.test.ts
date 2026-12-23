@@ -13,6 +13,35 @@ const CRITERIA = { type: "acceptance_criteria" as const, content: "- AC-001: Giv
 const TESTING = { type: "testing" as const, content: "Replay AC-001." };
 const without = (...rules: string[]) => DOCUMENT_LEVEL_RULES.filter((rule) => !rules.includes(rule));
 
+/** A timeline of two phases, 8 and 5, whose total row says `total`. */
+const timeline = (total: number) =>
+  ({ type: "timeline" as const, content: `| Phase | SP |\n|---|---|\n| Phase 1 | 8 |\n| Phase 2 | 5 |\n| Total | ${total} |` });
+const spTotals = (sections: Parameters<typeof validateDocument>[0]) =>
+  validateDocument(sections).violations.filter(({ rule }) => rule === "sp_arithmetic").map(({ sectionType, message }) => `${sectionType}: ${message}`);
+
+describe("the document-level rules, on what one section writes and another does not mean (review 1 of #510)", () => {
+  // The numbers of the review: `P1` and `FR-001` end two rows, the wait of a rollout step a third.
+  const PRIORITISED = { type: "requirements" as const, content: [
+    "| ID | Requirement | Priority | Depends On | Source |", "|---|---|---|---|---|",
+    "| FR-001 | Shows a button. | P0 | — | user-request |", "| FR-002 | Copies the text. | P1 | FR-001 | user-request |",
+  ].join("\n") };
+  const ROLLOUT = { type: "deployment" as const, content: "| Step | Wait |\n|---|---|\n| Canary | 10 minutes |" };
+
+  it("the total of a timeline is that of its own rows, whatever the tables before it count", () => {
+    expect(spTotals([PRIORITISED, ROLLOUT, timeline(13)])).toEqual([]);
+    expect(checkDocumentRule("sp_arithmetic", [PRIORITISED, ROLLOUT, timeline(13)])).toEqual([]);
+    expect(spTotals([PRIORITISED, ROLLOUT, timeline(14)])).toEqual(["timeline: SP total row shows 14 but individual rows sum to 13"]);
+  });
+
+  it("an `AC-17` cited outside the criteria and their tests numbers no criterion", () => {
+    const criteria = { ...CRITERIA, content: `${CRITERIA.content}\n- AC-002: Given a page, when it opens, then it shows the count (FR-001).` };
+    const control = { type: "security_considerations" as const, content: "Remote access follows NIST AC-17." };
+    expect(checkDocumentRule("ac_numbering", [control, criteria])).toEqual([]);
+    expect(checkDocumentRule("ac_numbering", [criteria, { ...TESTING, content: "Replay AC-001, AC-002 and AC-004." }]).map(({ message }) => message))
+      .toEqual(["Document-level AC numbering has gaps: missing AC-3"]);
+  });
+});
+
 describe("the document-level rules of a document that lacks a section", () => {
   it("leave out what only that section can satisfy, and keep every other rule in its order", () => {
     expect(applicableDocumentRules([])).toEqual(without("ac_numbering", "fr_to_ac_coverage", "ac_to_test_coverage"));
