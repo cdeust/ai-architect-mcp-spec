@@ -4,12 +4,13 @@
 - **Decided by:** cdeust. A limit set by hand is a cause of failure at scale: "if the solution
   works for one user and not for 1,000, the code is bad". The same holds for time: a run on
   GitHub must not take days, nor a release hours, and both must last.
-- **Applies to:** every package, past code included, and the hosted gate.
+- **Applies to:** every package, past code included, the hosted gate, and the runs of GitHub.
 
 ## Context
 
-This decision has two parts. A run of the pipeline stopped, or dropped data, at numbers that
-somebody chose. And a run of the gate grew with the change it judged.
+This decision has three parts. A run of the pipeline stopped, or dropped data, at numbers that
+somebody chose. A run of the gate grew with the change it judged. And a run that GitHub gave no
+machine stayed red until a person came.
 
 ### Limits: what a run lost at a number
 
@@ -61,6 +62,14 @@ Three causes were found:
 2. **At most 15 lanes.** Past it, a lane held several files, and its time grew with the change.
 3. **Files were shared by their size in bytes**, which does not predict their cost: 70 to 99 %
    of the mutants of the slow lanes were static ones, which run the whole suite each.
+
+### Machines: what a run lost in a queue
+
+GitHub cancels a job for which it finds no machine. In the red runs of this repository from 16
+to 23 December 2026, 27 jobs ended so, all of them on macOS, after 15 to 28 minutes in the
+queue: 11 in the gate, 6 in the Pipeline, and 10 after a merge, before the job that tags the
+release. Nothing started them again. Each has `runner_id` 0, no step, and the annotation "The
+job was not acquired by Runner of type hosted even after multiple attempts".
 
 ## Decision
 
@@ -200,6 +209,30 @@ No held file changes: `gate.yml` already asks the plan for its lanes. The gate t
 pull request is the one of its first parent, so the pull request that brings this change is
 still judged with 15 lanes and whole files.
 
+### Machines
+
+**A job that no machine ran starts again by itself**, with the jobs that depend on it and no
+other (`scripts/ci_job_retry.py`, `.github/workflows/job-retry.yml`, the machine part of what
+architect-os runs). It starts at once: it waited already, and a place in the queue costs nothing.
+
+- *Which job.* The three facts above, together. A job that ran has a machine and steps, so no
+  failure of the code passes for one. A run cancelled whole, by a person or for a newer commit,
+  ends `cancelled` and not `failure`, and is left as it is.
+- *Which run.* Those of `main`, and those of the head of an open pull request.
+- *When it ends.* No number of ours: GitHub runs a run again for 30 days and 50 times (class B),
+  then the log names the run and says that a person starts a new one.
+- *What wakes it.* The end of every run of a workflow that asks for a macOS machine, and an
+  hourly schedule for an end that was lost. Asked for every two hours in architect-os, GitHub
+  gave a schedule every 7.7 hours in the median, so it cannot be the only one.
+- *What it costs.* A run is looked into once for each attempt, so the history adds nothing but
+  the pages of its list.
+
+**No verdict here reads an output of a workflow it calls.** GitHub gives none when the called run
+ends cancelled, and architect-os lost a green Linux verdict to that. `gate-linux` reads the result
+of its producers and the plan of `gate-linux-plan`, a job of the same file, and `gate-macos` reads
+nothing. The one reader is `receipt` in `pipeline-after-merge.yml`: it needs the called workflow
+to succeed, and starts again with it.
+
 ### What was rejected
 
 - *Higher numbers.* A larger N fails on a larger input, and no measure says which N is right.
@@ -218,6 +251,11 @@ still judged with 15 lanes and whole files.
   request 508, against 1,012 with whole groups.
 - *Incremental reports of the tool kept between runs.* They would have to be trusted across
   pull requests, and a stale one would hide a survivor.
+- *Running every failed job of the run again.* It would run a test that failed on its merits a
+  second time. That happens only when several jobs of one run had no machine: GitHub refuses a
+  second start while the run is in progress, so they start together with whatever else failed.
+- *Another image or a longer wait for macOS.* The images are pinned already, and the wait is
+  GitHub's.
 - *A measured time per file, kept in the repository.* It is wrong at the next change of the
   suite, and nothing would say so.
 
@@ -247,7 +285,17 @@ same places and the same results in both, all detected.
 Expected: changed lines x 2.06 / lanes + 185 s. The lanes start together while the account has
 free machines (20 jobs at once on the smallest plan); past them they wait their turn.
 
+### Machines
+
+`scripts/tests/test_ci_job_retry.py` runs the program against runs, jobs, annotations and pull
+requests in the shape of GitHub's API, with 6,000 runs in the month in one case. That GitHub
+starts the job alone was seen on the runs a person started again: attempt 2 of run 51253860173
+ran `gate-macos` and kept the 11 other jobs. That the end of a run started by a job's own token
+wakes the next workflow was measured in architect-os (run 51251761392).
+
 ## What this does not show
+
+- `job-retry.yml` has not run here: GitHub serves both its events from `main` only.
 
 - No live model ran on the new loops. The tests play scripted drafters and reviewers, so they
   show when a loop goes on and when it stops, not how many rounds a real model needs. The

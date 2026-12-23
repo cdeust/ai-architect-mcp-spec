@@ -429,6 +429,19 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   The review runs Claude Sonnet 5.6 and the security review Claude Opus 5.6,
   both at effort `medium` and on the same commit of the action
   (`scripts/tests/test_ci_review_claude_runtime.py`).
+- **A job without a machine** (`job-retry.yml`, `scripts/ci_job_retry.py`,
+  the machine part of architect-os's): when GitHub finds no macOS machine, it
+  cancels the job after 15 to 31 minutes in the queue and the run is red with
+  nothing wrong in the commit. That job starts again by itself, with the jobs
+  that depend on it and no other, on `main` and on the head of an open pull
+  request; do not push for it. It is known by what GitHub writes: cancelled,
+  no machine, no step, and the annotation "The job was not acquired by
+  Runner". A run that a person or a newer commit cancelled stays as it is.
+  The end of each run that asks for macOS wakes it, and an hourly schedule
+  catches an end that was lost. It has no count of its own: GitHub runs a run
+  again for 30 days and 50 times, and past that the log says that a person
+  starts a new one. `scripts/tests/test_ci_job_retry.py` holds the list of
+  the workflows it listens to against those that ask for macOS.
 - **The security review** (`claude-security-review.yml`, architect-os's
   design): advisory. The reviewer returns findings as JSON and posts
   nothing; the job `publish` validates them with
