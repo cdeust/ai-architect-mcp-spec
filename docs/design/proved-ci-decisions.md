@@ -244,9 +244,10 @@ and that commit has the base as its first parent and the head as its second. Whe
 this head, nothing says which gate judged. The merge is held then, and when the base is none of
 `main`, whatever the two other facts say, and for a low-risk update of a dependency too; the notice
 says to merge `main` into the branch, or to push to it, so that the gate runs again. The base is not
-compared with the tip of `main`: a gate of an older `main` counts, and no pull request waits because
-`main` went on. architect-os needs no such fact: its signed receipt names the base, and its resolver
-requires `main`.
+compared with the tip of `main`: a gate of an older `main` counts for this fact. What the merge
+gives `main` is another fact, and that one can hold a pull request because `main` went on: when both
+changed what decides. architect-os needs no such fact: its signed receipt names the base, and its
+resolver requires `main`.
 
 **Why the result, and not what moved.** The first design asked whether the pull request brings a
 change of what decides, and whether `main` had one since. Two ordinary histories defeat it. `main`
@@ -323,7 +324,9 @@ that no Linux has: `subprocess` tries `msvcrt`, so a `msvcrt.py` in that folder,
 names, ran in the job that merges. The folder is on no path now. The resolver names its nine modules
 (`BESIDE`) and gives Python those and no other, each from its text: no folder of that name, no
 library and no compiled file. A test plants each of these beside it, and five of them ran before.
-Another test holds every command of the workflows and of the scripts to `-I`. The programs of the
+Another starts every Python program that a workflow or a script starts, 27 of them with the texts
+and the modules (`-c`, `-m`), with a file planted for each module of Python beside it and in the
+working directory. None is taken, and without `-I` one is, for each of the 27. The programs of the
 gate that judge are for Node: they take modules of Node's own (`node:`) and one another by path, and
 a test refuses a bare name, which the `node_modules` of a pull request could answer. What runs in
 the sandbox asks the tools of the checkout, as it has to, and judges nothing.
@@ -637,10 +640,11 @@ So are the printing and the claim of each program, how each table that Python re
 and the code and the meaning of the two libraries. All were refused.
 
 **Time.** Measured on 23 December 2026 on the files of this change, in a Linux container with 4 CPUs
-that other work was using (load average 7 to 18). The first step took 5.0 s, with a request to
-GitHub that this container's network refused. The second took 9 min 13 s: 21 s for the build, and
-most of the rest for the 33 refusals. Rattle's own library and proofs already made came from a cache
-filled at the same pins, which a copy of the script was given for this run.
+that other work was using (load average 7 to 18). The first step took 3.9 s, with a request to
+GitHub that this container's network refused. The second took 12 min 16 s, and 9 min 13 s another
+time: 18 s and 21 s for the build, and most of the rest for the 33 refusals. Rattle's own library
+and proofs already made came from a cache filled at the same pins, which a copy of the script was
+given for this run.
 
 On a hosted runner, with nothing cached, `gate-linux-proofs` took 11 min 57 s for six programs and
 fourteen sets ([run
