@@ -334,7 +334,7 @@ class MergeRuleTests(unittest.TestCase):
 
     def test_a_review_that_has_not_ended_holds(self):
         running = review_run(id=REVIEW_RUN + 1, status="in_progress", conclusion=None)
-        self.held(FakeGitHub(reviews=[running, review_run()]), "a Claude review asked for this head has not ended")
+        self.held(FakeGitHub(reviews=[running, review_run()]), "a Claude review of this head has not ended")
 
     def test_a_block_of_the_security_review_does_not_hold(self):
         # It has a title and a file of its own; its run is not a run of claude-review.yml.
