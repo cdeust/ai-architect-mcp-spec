@@ -1,11 +1,12 @@
 //! Whether the resolver merges a pull request, each decision for every combination of what it reads.
 //!
 //! `check` says what a required check of the judged head is, `thread` whether a review thread holds the merge, `file`
-//! whether the owner merges a change of that file by hand, `result` whether somebody proved the decisions that the
-//! merge would give main, and `merge` what becomes of the pull request. Each is proved to be its specification.
-//! `proofs/Holds.antt` says what they come to together, over any number of checks, of labels, of files and of
-//! threads: the pull request is merged exactly when every one of them allows it, and never when nobody proved what it
-//! gives main.
+//! whether the owner merges a change of that file by hand, and `result` whether somebody proved the decisions that
+//! the merge would give main. What becomes of the pull request is asked in three stages, `request`, `review` and
+//! `landing`: the first that holds it says why, and the last merges it. Each is proved to be its specification.
+//! `proofs/Holds.antt` says that the three together are the rule of the whole pull request, and what that comes to
+//! over any number of checks, of labels, of files and of threads: it is merged exactly when every one of them allows
+//! it, and never when nobody proved what it gives main.
 //!
 //! `main` is proved to write `specs.output` and nothing else. `.github/claude-review/merge-hold.table.tsv` is that
 //! output, and `.github/claude-review/merge_hold.py` reads each decision from there.
@@ -121,18 +122,41 @@ pub enum Outcome {
     Unapproved,
     OpenThread,
     OldRules,
+    OtherBase,
     StaleResult,
     Merged,
 }
 
-/// What the resolver read of the pull request.
+/// What the pull request says of itself.
 #[derive(Clone, Copy)]
-pub struct Pull {
+pub struct Said {
     is_open: bool,
     is_draft: bool,
     title_holds: bool,
     /// Some label holds it.
     label_holds: bool,
+}
+
+/// Nothing if the next stage is asked.
+#[total]
+pub fn request(it: Said) -> Option<Outcome>
+    ensures { result ≡ specs.request it }
+{
+    if !it.is_open {
+        return Some(Outcome::Closed);
+    }
+    if it.is_draft {
+        return Some(Outcome::Draft);
+    }
+    if it.title_holds {
+        return Some(Outcome::Title);
+    }
+    if it.label_holds { Some(Outcome::Label) } else { None }
+}
+
+/// What its files, its review and its threads say.
+#[derive(Clone, Copy)]
+pub struct Judged {
     /// Some file is one that the owner merges by hand.
     changes_its_judge: bool,
     /// It is a small update of the dependencies by their bot, which merges without a review.
@@ -141,40 +165,44 @@ pub struct Pull {
     approved: bool,
     /// Some thread holds it.
     open_thread: bool,
+}
+
+/// Nothing if the next stage is asked.
+#[total]
+pub fn review(it: Judged) -> Option<Outcome>
+    ensures { result ≡ specs.review it }
+{
+    if it.changes_its_judge {
+        return Some(Outcome::ByHand);
+    }
+    if !it.low_risk && !it.approved {
+        return Some(Outcome::Unapproved);
+    }
+    if it.open_thread { Some(Outcome::OpenThread) } else { None }
+}
+
+/// What main says, just before the request to merge.
+#[derive(Clone, Copy)]
+pub struct Landing {
     /// The run that asks judges by rules that main has no more. It keeps those of the commit that it began with,
     /// however long it waits, and when it is started again.
     old_rules: bool,
+    /// The gate that judged the head was that of a base that main never had. It says nothing for main: that gate was
+    /// written there, and so were the rules of its mutation tests, which no comparison of the result sees.
+    other_base: bool,
     /// Nobody proved the decisions that it would give main.
     is_stale: bool,
 }
 
 #[total]
-pub fn merge(it: Pull) -> Outcome
-    ensures { result ≡ specs.merge it }
+pub fn landing(it: Landing) -> Outcome
+    ensures { result ≡ specs.landing it }
 {
-    if !it.is_open {
-        return Outcome::Closed;
-    }
-    if it.is_draft {
-        return Outcome::Draft;
-    }
-    if it.title_holds {
-        return Outcome::Title;
-    }
-    if it.label_holds {
-        return Outcome::Label;
-    }
-    if it.changes_its_judge {
-        return Outcome::ByHand;
-    }
-    if !it.low_risk && !it.approved {
-        return Outcome::Unapproved;
-    }
-    if it.open_thread {
-        return Outcome::OpenThread;
-    }
     if it.old_rules {
         return Outcome::OldRules;
+    }
+    if it.other_base {
+        return Outcome::OtherBase;
     }
     if it.is_stale { Outcome::StaleResult } else { Outcome::Merged }
 }
@@ -203,8 +231,19 @@ fn merge_name(it: Outcome) -> &'static str
         Outcome::Unapproved => "unapproved",
         Outcome::OpenThread => "open_thread",
         Outcome::OldRules => "old_rules",
+        Outcome::OtherBase => "other_base",
         Outcome::StaleResult => "stale",
         Outcome::Merged => "merged",
+    }
+}
+
+#[total]
+fn stage_name(it: Option<Outcome>) -> &'static str
+    ensures { result.now ≡ specs.stage_name specs.merge_name it }
+{
+    match it {
+        None => "next",
+        Some(held) => merge_name(held),
     }
 }
 
@@ -353,42 +392,103 @@ impl Decision for ResultTable {
     }
 }
 
-struct PullTable;
+struct RequestTable;
 
-impl Decision for PullTable {
-    ghost name = { specs.merge_section.name };
-    ghost title = { specs.merge_section.title };
-    ghost columns = { 10 };
-    ghost answer = { specs.merge_answer };
+impl Decision for RequestTable {
+    ghost name = { specs.request_section.name };
+    ghost title = { specs.request_section.title };
+    ghost columns = { 4 };
+    ghost answer = { specs.request_answer };
 
     #[total]
     fn name() -> &'static str {
-        "merge\t"
+        "request\t"
     }
 
     #[total]
     fn title() -> &'static str {
-        "is_open\tis_draft\ttitle_holds\tlabel_holds\tchanges_its_judge\tlow_risk\tapproved\topen_thread\told_rules\tis_stale\tmerge"
+        "is_open\tis_draft\ttitle_holds\tlabel_holds\trequest"
     }
 
     #[total]
     fn columns() -> usize {
-        10
+        4
     }
 
     #[total]
     fn answer(cells: &[bool]) -> &'static str {
-        merge_name(merge(Pull {
+        stage_name(request(Said {
             is_open: cells[0],
             is_draft: cells[1],
             title_holds: cells[2],
             label_holds: cells[3],
-            changes_its_judge: cells[4],
-            low_risk: cells[5],
-            approved: cells[6],
-            open_thread: cells[7],
-            old_rules: cells[8],
-            is_stale: cells[9],
+        }))
+    }
+}
+
+struct ReviewTable;
+
+impl Decision for ReviewTable {
+    ghost name = { specs.review_section.name };
+    ghost title = { specs.review_section.title };
+    ghost columns = { 4 };
+    ghost answer = { specs.review_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "review\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "changes_its_judge\tlow_risk\tapproved\topen_thread\treview"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        4
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        stage_name(review(Judged {
+            changes_its_judge: cells[0],
+            low_risk: cells[1],
+            approved: cells[2],
+            open_thread: cells[3],
+        }))
+    }
+}
+
+struct LandingTable;
+
+impl Decision for LandingTable {
+    ghost name = { specs.landing_section.name };
+    ghost title = { specs.landing_section.title };
+    ghost columns = { 3 };
+    ghost answer = { specs.landing_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "landing\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "old_rules\tother_base\tis_stale\tlanding"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        3
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        merge_name(landing(Landing {
+            old_rules: cells[0],
+            other_base: cells[1],
+            is_stale: cells[2],
         }))
     }
 }
@@ -403,7 +503,9 @@ fn output() -> Vec<u8>
     push_table::<ThreadTable>(&mut text);
     push_table::<FileTable>(&mut text);
     push_table::<ResultTable>(&mut text);
-    push_table::<PullTable>(&mut text);
+    push_table::<RequestTable>(&mut text);
+    push_table::<ReviewTable>(&mut text);
+    push_table::<LandingTable>(&mut text);
     text
 }
 

@@ -24,15 +24,17 @@ main-returns known _ ends =
     })
 
 -- What the text has after each addition to it.
-joined : {s0 s1 s2 s3 s4 s5 t1 t2 t3 t4 t5 : List ℕ}
+joined : {s0 s1 s2 s3 s4 s5 s6 s7 t1 t2 t3 t4 t5 t6 t7 : List ℕ}
     → s0 ≡ []
     → s1 ≡ s0 ++ t1
     → s2 ≡ s1 ++ t2
     → s3 ≡ s2 ++ t3
     → s4 ≡ s3 ++ t4
     → s5 ≡ s4 ++ t5
-    → s5 ≡ (t1 ++ (t2 ++ (t3 ++ (t4 ++ (t5 ++ [])))))
-joined is0 is1 is2 is3 is4 is5 = grind default_tactic
+    → s6 ≡ s5 ++ t6
+    → s7 ≡ s6 ++ t7
+    → s7 ≡ (t1 ++ (t2 ++ (t3 ++ (t4 ++ (t5 ++ (t6 ++ (t7 ++ [])))))))
+joined is0 is1 is2 is3 is4 is5 is6 is7 = grind default_tactic
 
 pub output-returns {𝓁} : output-returns-goal {𝓁}
 output-returns known =
@@ -43,3 +45,5 @@ output-returns known =
       known.push_table-3.ensures.value
       known.push_table-4.ensures.value
       known.push_table-5.ensures.value
+      known.push_table-6.ensures.value
+      known.push_table-7.ensures.value

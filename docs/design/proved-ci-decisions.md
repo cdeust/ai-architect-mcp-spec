@@ -5,6 +5,9 @@
   519 changes what the gate accepts, what is started again, how the lanes share their work, what a
   column of story points is, what a merge waits for, what of a commit can be proved, and when a
   proof made before is taken for this one. It is not delivered until these decisions are proved.
+- **Delivered in two parts:** first the gate of the proofs, with `merge_hold`, `proof_record` and
+  the status of the policy; then the five other programs, each with the change that it proves. A
+  decision could not wait for its proof if nothing on `main` required one.
 - **Same method:** [the verification policy](proved-verification-policy.md), and ADR-0062 of
   ai-architect-mcp-codebase.
 - **Code:** `rattle/`; `scripts/ci-rattle.sh`; `.github/workflows/gate-proof.yml`, which the job
@@ -43,7 +46,18 @@ later change, so a mistake in one is not caught by another check.
    hold it. An error of that request would have held the merge.
 5. **The proof runs on the commit that is judged, and the merge requires it.** See "The required
    check".
-6. **The search of a list is proved once.** `rattle/row_search` is the library of the step
+6. **A decision of many facts is asked in stages.** A table has two rows for each fact more. What
+   holds a merge is now asked of eleven facts, which would be 2,048 rows, and whether a commit can
+   be proved of nine, 512 rows. Each is divided into three sections, whose rows add up: 40 for the
+   merge (`request`, `review`, `landing`) and 28 for the commit (`listed`, `built`, `claimed`). A
+   stage says what it decides, or `next`, and then the one after it is asked (`decide` of
+   `scripts/lib/proved_table.py`). The specification still has the whole rule, over all the facts at
+   once, and the theorems are about that rule: `the_stages_are_the_rule` says that the three
+   together are it, for every combination, and `reads_merge` and `reads_export` that a reader which
+   goes on while it is told to gets it from the text of the table. No fact of a later stage is asked
+   before that stage is reached. The first version had one row for each combination, in tables of
+   1,126 and 591 lines; they have 144 and 109.
+7. **The search of a list is proved once.** `rattle/row_search` is the library of the step
    `held`: whether some row counts, for any number of rows. The seven programs use it.
 
 ### The programs
@@ -164,7 +178,7 @@ A gate judges a pull request merged into the `main` of that moment. When two pul
 what decides, each can be proved with the other's old files, and nobody has proved the two together.
 So just before it asks for the merge, the resolver makes it: `git merge-tree --write-tree` of `main`
 as it is then and the head, in a repository of its own (`.github/claude-review/merge_result.py`).
-The proved table has two facts about what the list has in the result:
+The proved table has two facts about what the list has in the result (the section `result`):
 
 - it is what the gate of this head judged, in the commit that the name of its job says;
 - it is what `main` has already.
@@ -172,8 +186,23 @@ The proved table has two facts about what the list has in the result:
 Either is enough. With neither, the merge is held. The run is green, and its notice names the files
 and says what to do: merge `main` into the branch, so that the gate judges the two together. Two
 pull requests that change only documents or other code never wait for each other, since neither
-changes what decides. A conflict holds the merge too, with the names of the files. So does a commit
-that git cannot read, by its name, unless the other fact holds.
+changes what decides. A conflict holds the merge too, with the names of the files.
+
+**The gate that judged is one of main's.** The gate that runs is the one of the base
+(`.github/gate/judge.sh`), and so are the four files that say whether to prove. A pull request can
+be opened on another branch, whose gate accepts more, judged there, and then turned to `main`: its
+runs still count for its head. What the list has in the result says nothing of it, since the files
+of the gate (`scripts/gate/`, `delivery-gate.json`) are not all on the list. So one more fact is
+read: whether the commit that the gate merged the head into is in the history of `main` (`git
+merge-base --is-ancestor`, which says yes with 0, no with 1, and nothing with another status: that
+is an error of the run). GitHub writes the number of the judged commit in the name of the job, and
+that commit has the base as its first parent and the head as its second. When git cannot read it, or
+it is no merge of this head, nothing says which gate judged. In each of these cases the merge is
+held, whatever the two other facts say, and for a low-risk update of a dependency too; the notice
+says to merge `main` into the branch, or to push to it, so that the gate runs again. The base is not
+compared with the tip of `main`: a gate of an older `main` counts, and no pull request waits because
+`main` went on. architect-os needs no such fact: its signed receipt names the base, and its resolver
+requires `main`.
 
 **Why the result, and not what moved.** The first design asked whether the pull request brings a
 change of what decides, and whether `main` had one since. Two ordinary histories defeat it. `main`
@@ -236,19 +265,20 @@ resolver of `main` prints the names of the files that judge a pull request as th
 `scripts/rattle_export.py` writes what the parts `proves` and `proved` of the list have at the
 commit, from the blobs that git names, to a folder of its own. Nothing is copied from the working
 tree: the first version did copy it, and passed over links in silence. Whether the commit is proved
-then is a decision of the table, `exported` exactly when each of nine facts holds:
+then is a decision of the table, `exported` exactly when each of nine facts holds. It is asked in
+three stages, and every fact is worked out whichever stage decides:
 
-| Fact | What it asks |
-|---|---|
-| `only_files` | Each path is a file, of mode 100644 or 100755. A link or a commit of another repository says where bytes are and not which they are |
-| `none_missing` | The commit has every path of the list |
-| `committed` | None of them differs in the working tree, or is there beside the commit |
-| `only_known` | `rattle/` holds sources, specifications, proofs, weakened sets, the two lists and the files that Bazel needs. A `.bazelrc` could add an option, and a `.bzl` file a rule |
-| `tables_match` | Each program has one table and each table one program, and the list names each table |
-| `builds_prove` | Each `BUILD.bazel` is, byte for byte, the one of a crate with nothing but its name and what it depends on, and `MODULE.bazel` the one of the sources that the script fetched. The rules of Rattle take `proved = False`, `unproved` and `axioms`, which leave a part of the proof out |
-| `tools_pinned` | Each part of the toolchain has its address and its digest, and the two claims have theirs |
-| `claims_print` | Each program claims to print its table, and nothing else ([above](#what-a-program-may-do-while-it-is-proved)) |
-| `weaken_sources` | Each weakened set changes sources that the commit has, and says which are to be refused |
+| Stage | Fact | What it asks |
+|---|---|---|
+| `listed` | `only_files` | Each path is a file, of mode 100644 or 100755. A link or a commit of another repository says where bytes are and not which they are |
+| `listed` | `none_missing` | The commit has every path of the list |
+| `listed` | `committed` | None of them differs in the working tree, or is there beside the commit |
+| `listed` | `only_known` | `rattle/` holds sources, specifications, proofs, weakened sets, the two lists and the files that Bazel needs. A `.bazelrc` could add an option, and a `.bzl` file a rule |
+| `built` | `tables_match` | Each program has one table and each table one program, and the list names each table |
+| `built` | `builds_prove` | Each `BUILD.bazel` is, byte for byte, the one of a crate with nothing but its name and what it depends on, and `MODULE.bazel` the one of the sources that the script fetched. The rules of Rattle take `proved = False`, `unproved` and `axioms`, which leave a part of the proof out |
+| `built` | `tools_pinned` | Each part of the toolchain has its address and its digest, and the two claims have theirs |
+| `claimed` | `claims_print` | Each program claims to print its table, and nothing else ([above](#what-a-program-may-do-while-it-is-proved)) |
+| `claimed` | `weaken_sources` | Each weakened set changes sources that the commit has, and says which are to be refused |
 
 Each fact is worked out over every file, whatever the others came to, and a refusal names every file
 at fault, those that are missing included. The first version stopped at the first one, and none of
@@ -270,7 +300,8 @@ a folder outside the tree. The first version asked the files of the commit itsel
 that changed `proof 0 needed` to `proof 0 done` in the table would have had a green job, with no
 proof and nothing to compare its table with. Three more things hold, whatever the tables say:
 
-- When the first parent lacks one of the four, everything is proved. This pull request adds them.
+- When the first parent lacks one of the four, everything is proved, as for the change that added
+  them.
 - The answer is the number of a run whose record counted. Without one, everything is proved, even if
   the table of `main` says `done`.
 - After an error of any kind, everything is proved.
@@ -365,9 +396,10 @@ commits. The certificate says the first of these, and the signed manifest the la
 | One request or none: every failed job, or one job with those that depend on it, never both | Proved: the answer is one of four, and the program prints no other | `its_claim`, with the four theorems above |
 | No job without a machine is forgotten: it is started, or a person is asked | Proved | `nothing_is_forgotten`, `a_person_is_asked_at_the_end` |
 | A column of story points is found exactly when a header says so in words, or the unit stands over an amount in a table of requirements | Proved, any number of columns and rows | `a_found_column_is_there`, `a_column_named_in_words_is_found`, `a_column_of_amounts_is_found` |
-| A pull request is merged exactly when each required job passed, it is open and no draft, neither title nor label holds it, no file judges it, it is low-risk or approved, no thread holds it, `main` has the rules of the run, and what it gives `main` was proved | Proved, any number of jobs, labels, files and threads | `merged_only_if_all_allow`, `merged_if_all_allow` |
+| A pull request is merged exactly when each required job passed, it is open and no draft, neither title nor label holds it, no file judges it, it is low-risk or approved, no thread holds it, `main` has the rules of the run and had the gate that judged it, and what it gives `main` was proved | Proved, any number of jobs, labels, files and threads | `merged_only_if_all_allow`, `merged_if_all_allow` |
 | What the merge gives `main` to decide by was proved exactly when it is what the gate judged, or what `main` has | Proved; each alone is enough, and neither is not | `proved_is_judged_or_mains`, `what_was_judged_is_proved`, `what_main_has_is_proved`, `neither_is_stale` |
-| What nobody proved is never merged, and neither is anything by a run whose rules `main` has no more | Proved, whatever the rest says | `what_nobody_proved_never_merges`, `old_rules_merge_nothing` |
+| What nobody proved is never merged, and neither is anything by a run whose rules `main` has no more, or after a gate that `main` never had | Proved, whatever the rest says | `what_nobody_proved_never_merges`, `old_rules_merge_nothing`, `another_base_merges_nothing` |
+| The stages of a decision, asked in their order, are its whole rule | Proved, for the merge and for the commit | `the_stages_are_the_rule`, `reads_merge`, `reads_export` |
 | A file judges the pull request, or a thread holds it, exactly for the reasons listed | Proved | `a_file_that_judges_nothing`, `any_other_file_allows`, `a_resolved_thread_allows`, `a_stranger_holds_nothing`, `an_open_thread_holds` |
 | An input of the proof is a file, and any other path is refused | Proved | `a_counted_path_is_a_file`, `any_other_path_is_refused` |
 | A commit is proved exactly when the nine facts of it hold, and so exactly when no file is at fault for any of them | Proved, any number of files | `exported_only_if_all_hold`, `exported_if_all_hold`, `one_fault_refuses`, `exported_only_without_a_fault`, `without_a_fault_it_is_exported` |
@@ -401,7 +433,7 @@ commits. The certificate says the first of these, and the signed manifest the la
 | `rattle/surface.json` names all that decides | The list, held to the repository by a test that looks for names. A file that decides and names none of them would be missed | What is compared, and what a proof rests on |
 | Which files are at fault for each of the nine facts | `rattle_export.py` | The facts of a commit |
 | The signature of a record, its certificate and its subject | `gh attestation verify`, Sigstore, and GitHub, which gives each run its identity | The facts of a record. That the run which signed also proved is what the workflows of `main` do, held by tests |
-| Which commit the gate of a pull request judged, and that its proof succeeded | GitHub's record of the run: the name and the result of the job | The commit whose files are compared with the result of the merge |
+| Which commit the gate of a pull request judged, and that its proof succeeded | GitHub's record of the run: the name and the result of the job | The commit whose files are compared with the result of the merge, and whose first parent is the base of the gate |
 | `main` is, when GitHub merges, what git read one request before | [The resolver merges one at a time](#one-merge-at-a-time) | That the result which was judged is the one that `main` gets |
 | The claim of a program, and what printing is | Two texts, held by their SHA-256 in `rattle-tools.json`. That they say what this page says of them is read, not proved | That a proved program does nothing to the machine that runs it |
 | What proves a pull request | Its own `gate.yml`, `gate-proof.yml`, `ci-rattle.sh`, `pinned-fetch.sh`, `rattle_export.py`, `rattle-tools.json` and `MODULE.bazel.lock`. The gate runs them as the pull request has them, the first step with the token, and the resolver holds a change to any of them for the owner's hand | That everything is proved, or that `main` is asked |
@@ -410,11 +442,12 @@ commits. The certificate says the first of these, and the signed manifest the la
 name the cells and go through the lists. Their tests compare them with the rule written a second way
 or with examples of each answer, and check that another table gives another result. No mutant of the
 changed production lines survives (JavaScript and TypeScript). The mutation tool does not read
-Python or shell. There, 229 changes made by hand in `rattle_export.py`, `rattle_record.py`,
+Python or shell. There, 257 changes made by hand in `rattle_export.py`, `rattle_record.py`,
 `surface.py`, `proved_table.py`, `ci-rattle.sh`, `merge_result.py`, `merge_hold.py`, the resolver of
-`pipeline-post-merge.yml` and `proof-record.yml` each fail a test. Two more change nothing: `git
-status --short` for `--porcelain`, which say the same with `-z`, and a record whose manifest is no
-object, which the comparison with this one refuses too. The workflow that proves, the job that signs
+`pipeline-post-merge.yml` and `proof-record.yml` each fail a test. Three more change nothing: `git
+status --short` for `--porcelain`, which say the same with `-z`, a record whose manifest is no
+object, which the comparison with this one refuses too, and `== "refused"` for `!= "exported"`,
+the two words there are. The workflow that proves, the job that signs
 and the one that merges are read by tests, which see each of 20 broken copies of the first and 4 of
 the last.
 
@@ -437,11 +470,12 @@ there pass, with the wording of some messages changed. Four answers are new:
 - A gate whose proof is of another commit, or names none, is red.
 
 Two more things are red: a program that claims anything but to print its table, and a weakened set
-that changes more than sources. Two more hold a merge: what it would give `main` was not proved, and
-the run judges by rules that `main` has no more.
+that changes more than sources. Three more hold a merge: what it would give `main` was not proved,
+the run judges by rules that `main` has no more, and the gate that judged is one that `main` never
+had.
 
-**A checker that accepts anything would be seen.** The script makes the sources wrong in eighteen
-sets, `rattle/weakened/`, and requires Rattle to refuse each of the 76 files that they name. Each
+**A checker that accepts anything would be seen.** The script makes the sources wrong in 23
+sets, `rattle/weakened/`, and requires Rattle to refuse each of the 85 files that they name. Each
 section of each table is wrong once in its rule alone (the code against its specification) and once
 in its meaning (rule and specification changed together, so that only a theorem of
 `proofs/` can see it). So are the reading, the printing and the claim of each program, and the code
@@ -483,12 +517,13 @@ own.
   `main` is merged into its branch. That is one more run of its gate and of its review.
 - A new file that asks a table goes on the list, `rattle/surface.json`, or a test fails.
 - This change edits `gate.yml` and the resolver, so the owner merges it by hand.
-- No run of `main` has signed a proof yet, and none can before these files are on `main`. The first
-  run after the merge has a parent that lacks what judges: it proves everything and signs nothing.
-  The next one proves everything and signs the first record. A later change of one of the files that
-  judge has the same effect. Until then, that GitHub signs what `proof-record.yml` gives it is
-  known from the tested receipt alone, which has its statements signed the same way; what is
-  signed, and what is believed of it, are tested with GitHub's answer replaced
+- On 23 December 2026 no run of `main` had signed a proof, and none could before the files that
+  judge are on `main`. The first run after the merge that brings them has a parent that lacks them:
+  it proves everything and signs nothing. The next one proves everything and signs the first record.
+  A later change of one of the files that judge has the same effect. Until then, that GitHub signs
+  what `proof-record.yml` gives it is known from the tested receipt alone, which has its statements
+  signed the same way; what is signed, and what is believed of it, are tested with GitHub's answer
+  replaced
   (`scripts/tests/test_ci_rattle_workflows.py`, `scripts/tests/test_ci_rattle_record.py`).
 - When the job that signs fails, its run is red and the release tag is not held: the next proof of
   the same files is made again.

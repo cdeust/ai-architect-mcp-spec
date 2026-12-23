@@ -268,6 +268,9 @@ class ExportTests(unittest.TestCase):
                 for path in Path(folder, "exported").rglob("*")
                 if path.is_file()
             }
+            # A folder may be named from where the script runs.
+            result, _ = place.run("python3", "-I", "scripts/rattle_export.py", "../beside")
+            self.assertEqual((result.returncode, result.stderr), (0, ""))
         self.assertLessEqual(real.items(), exported.items())
 
     def test_nothing_is_proved_without_a_weakened_set(self):

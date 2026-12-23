@@ -68,10 +68,11 @@ the prompt was written before the contract, and the repository's own standards a
    merges. There are two exceptions, and for both merge the main branch into the branch with a
    merge commit, check that the merge did not change the meaning of either side, and push
    normally: the hosted checks judge the merge (rule 8). One is a real conflict
-   (`mergeable_state` is `dirty`): resolve it. The other is the resolver's notice "Merge main
-   into the branch: the gate then judges the two together": what decides would be, once merged,
-   what nobody proved together (docs/design/proved-ci-decisions.md, "A merge is judged on its
-   result"). git says so of the merge itself; do not measure anything beforehand.
+   (`mergeable_state` is `dirty`): resolve it. The other is a notice of the resolver that says to
+   merge main into the branch: what decides would be, once merged, what nobody proved together,
+   or the gate that judged the head was the one of another branch than main
+   (docs/design/proved-ci-decisions.md, "A merge is judged on its result"). git says so of the
+   merge itself; do not measure anything beforehand.
 5. **One pull request in flight.** A pull request is in flight while a check runs on it, a
    review runs on it, or an approve waits for the merge. While one is in flight, open no
    other pull request (issue, relaunch or next slice) and push to no other branch.

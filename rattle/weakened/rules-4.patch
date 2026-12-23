@@ -2,7 +2,7 @@ The code of each rule is no longer what its `specs` say.
 
 gate_acceptance: rule of gate: a change is accepted when the mutation did not run.
 merge_hold: rule of result: what nobody proved is what main has.
-proof_record: rule of export: a commit is proved whose tables are not those that its programs print.
+proof_record: rule of built: a commit is proved whose tables are not those that its programs print.
 
 Refused: gate_acceptance/src/main.rt
 Refused: merge_hold/src/main.rt
@@ -19,7 +19,7 @@ Refused: proof_record/src/main.rt
      if it.undetected { Outcome::Undetected } else { Outcome::Accepted }
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -108,5 +108,5 @@
+@@ -109,5 +109,5 @@
      ensures { result ≡ specs.result it }
  {
 -    if it.is_judged || it.is_mains { Surface::Proved } else { Surface::Stale }
@@ -28,9 +28,10 @@ Refused: proof_record/src/main.rt
  
 --- a/proof_record/src/main.rt
 +++ b/proof_record/src/main.rt
-@@ -95,5 +95,4 @@
-         && it.committed
-         && it.only_known
--        && it.tables_match
-         && it.builds_prove
-         && it.tools_pinned
+@@ -104,5 +104,5 @@
+     ensures { result ≡ specs.built it }
+ {
+-    if it.tables_match && it.builds_prove && it.tools_pinned { None } else { Some(Export::NotExported) }
++    if it.builds_prove && it.tools_pinned { None } else { Some(Export::NotExported) }
+ }
+ 

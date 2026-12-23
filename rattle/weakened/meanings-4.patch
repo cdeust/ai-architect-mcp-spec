@@ -2,7 +2,7 @@ The code and its `specs` say the same, and a theorem about them is false.
 
 gate_acceptance: meaning of gate: a change is accepted when the mutation did not run.
 merge_hold: meaning of result: what nobody proved is what main has.
-proof_record: meaning of export: a commit is proved whose tables are not those that its programs print.
+proof_record: meaning of built: a commit is proved whose tables are not those that its programs print.
 verification_policy: meaning of held: a policy that blocks on some verdict blocks on each.
 
 Refused: gate_acceptance/proofs/Acceptance.antt
@@ -30,7 +30,7 @@ Refused: verification_policy/proofs/Search.antt
  -- ---- The whole report, of any size
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -108,5 +108,5 @@
+@@ -109,5 +109,5 @@
      ensures { result ≡ specs.result it }
  {
 -    if it.is_judged || it.is_mains { Surface::Proved } else { Surface::Stale }
@@ -39,32 +39,31 @@ Refused: verification_policy/proofs/Search.antt
  
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -35,5 +35,5 @@
+@@ -36,5 +36,5 @@
  -- what it had already.
  abbrev pub result : Given → Surface
 -result it = cond (or it.is_judged it.is_mains) Proved Stale
 +result it = cond (or it.is_judged it.is_mains) Proved Proved
  
- abbrev pub merge : Pull → Outcome
+ -- ---- What becomes of a pull request
 --- a/proof_record/src/main.rt
 +++ b/proof_record/src/main.rt
-@@ -95,5 +95,4 @@
-         && it.committed
-         && it.only_known
--        && it.tables_match
-         && it.builds_prove
-         && it.tools_pinned
+@@ -104,5 +104,5 @@
+     ensures { result ≡ specs.built it }
+ {
+-    if it.tables_match && it.builds_prove && it.tools_pinned { None } else { Some(Export::NotExported) }
++    if it.builds_prove && it.tools_pinned { None } else { Some(Export::NotExported) }
+ }
+ 
 --- a/proof_record/specs/Lib.antt
 +++ b/proof_record/specs/Lib.antt
-@@ -23,6 +23,6 @@
-     cond
-       (and it.only_files (and it.none_missing (and it.committed (and it.only_known
--        (and it.tables_match (and it.builds_prove (and it.tools_pinned
--          (and it.claims_print it.weaken_sources))))))))
-+        (and it.builds_prove (and it.tools_pinned
-+          (and it.claims_print it.weaken_sources)))))))
-       Exported NotExported
+@@ -51,5 +51,5 @@
+ abbrev pub built : Built → Option Export
+ built it =
+-    cond (and it.tables_match (and it.builds_prove it.tools_pinned)) none (some NotExported)
++    cond (and it.builds_prove it.tools_pinned) none (some NotExported)
  
+ abbrev pub claimed : Claimed → Export
 --- a/verification_policy/specs/Lib.antt
 +++ b/verification_policy/specs/Lib.antt
 @@ -70,5 +70,5 @@

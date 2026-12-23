@@ -1,18 +1,19 @@
 -- When the resolver merges a pull request.
 
 from Prim.Native.Nat use ℕ
-pub from Rattle.decision_table.specs use Exits, Own, Printing, all_calls
-from Rattle.decision_table.specs use Section, ascii, tables
+pub from Rattle.decision_table.specs use Exits, Own, Printing, all_calls, stage_name
+from Rattle.decision_table.specs use Section, ascii, or_next, tables
 from Rattle.row_search.specs use answer_name, finds, held_section, is_yes
 from Rattle.row_search.types use Answer, No, Yes
 from native.List use get_or
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
 from Rattle.merge_hold.types use
-    ByHand, Check, Closed, Draft, File, Given, Kind, Label, Merged, Missing, NotPassed, OldRules,
-    OpenThread, Outcome, Passed, Proved, Pull, Stale, StaleResult, Surface, Thread, Title,
-    Unapproved
--- MEANING
+    ByHand, Check, Closed, Draft, File, Given, Judged, Kind, Label, Landing, Merged, Missing,
+    NotPassed, OldRules, OpenThread, OtherBase, Outcome, Passed, Proved, Said, Stale, StaleResult,
+    Surface, Thread, Title, Unapproved
+
 -- ---- One row
 
 abbrev pub or : Bool → Bool → Bool
@@ -36,14 +37,75 @@ file it =
 abbrev pub result : Given → Surface
 result it = cond (or it.is_judged it.is_mains) Proved Stale
 
+-- ---- What becomes of a pull request
+
+-- All that the resolver reads of it.
+pub record Pull : Type 0 where
+  pub is_open : Bool
+  pub is_draft : Bool
+  pub title_holds : Bool
+  pub label_holds : Bool
+  pub changes_its_judge : Bool
+  pub low_risk : Bool
+  pub approved : Bool
+  pub open_thread : Bool
+  pub old_rules : Bool
+  pub other_base : Bool
+  pub is_stale : Bool
+
+-- The whole rule, over all of it: the first thing that holds the pull request, or the merge.
 abbrev pub merge : Pull → Outcome
 merge it =
     cond it.is_open (cond it.is_draft Draft (cond it.title_holds Title (cond it.label_holds Label
       (cond it.changes_its_judge ByHand
         (cond (or it.low_risk it.approved)
           (cond it.open_thread OpenThread
-            (cond it.old_rules OldRules (cond it.is_stale StaleResult Merged))) Unapproved)))))
+            (cond it.old_rules OldRules (cond it.other_base OtherBase
+              (cond it.is_stale StaleResult Merged)))) Unapproved)))))
       Closed
+
+-- The same in stages. The first two leave it to the next one, or say what holds it.
+abbrev pub request : Said → Option Outcome
+request it =
+    cond it.is_open (cond it.is_draft (some Draft) (cond it.title_holds (some Title)
+      (cond it.label_holds (some Label) none))) (some Closed)
+
+abbrev pub review : Judged → Option Outcome
+review it =
+    cond it.changes_its_judge (some ByHand)
+      (cond (or it.low_risk it.approved) (cond it.open_thread (some OpenThread) none)
+        (some Unapproved))
+
+abbrev pub landing : Landing → Outcome
+landing it =
+    cond it.old_rules OldRules (cond it.other_base OtherBase (cond it.is_stale StaleResult Merged))
+
+abbrev pub its_request : Pull → Said
+its_request it = record {
+  is_open = it.is_open;
+  is_draft = it.is_draft;
+  title_holds = it.title_holds;
+  label_holds = it.label_holds;
+}
+
+abbrev pub its_review : Pull → Judged
+its_review it = record {
+  changes_its_judge = it.changes_its_judge;
+  low_risk = it.low_risk;
+  approved = it.approved;
+  open_thread = it.open_thread;
+}
+
+abbrev pub its_landing : Pull → Landing
+its_landing it = record {
+  old_rules = it.old_rules;
+  other_base = it.other_base;
+  is_stale = it.is_stale;
+}
+
+abbrev pub by_stages : Pull → Outcome
+by_stages it =
+    or_next (request (its_request it)) (or_next (review (its_review it)) (landing (its_landing it)))
 
 -- ---- The whole pull request, with any number of checks, labels, files and threads
 
@@ -69,6 +131,7 @@ is_merged it = elim it [
   | Unapproved ↦ false
   | OpenThread ↦ false
   | OldRules ↦ false
+  | OtherBase ↦ false
   | StaleResult ↦ false
   | Merged ↦ true
 ]
@@ -87,6 +150,8 @@ pub record Request : Type 0 where
   pub threads : List Thread
   -- The run that asks judges by rules that main has no more.
   pub old_rules : Bool
+  -- The gate that judged the head was that of a base that main never had.
+  pub other_base : Bool
   pub given : Given
 
 abbrev pub pull_of : Request → Pull
@@ -100,6 +165,7 @@ pull_of it = record {
   approved = it.approved;
   open_thread = finds holds it.threads;
   old_rules = it.old_rules;
+  other_base = it.other_base;
   is_stale = is_stale it.given;
 }
 
@@ -215,44 +281,87 @@ merge_name ByHand = ascii "by_hand"
 merge_name Unapproved = ascii "unapproved"
 merge_name OpenThread = ascii "open_thread"
 merge_name OldRules = ascii "old_rules"
+merge_name OtherBase = ascii "other_base"
 merge_name StaleResult = ascii "stale"
 merge_name Merged = ascii "merged"
 
-abbrev pub merge_cells : Pull → List Bool
-merge_cells it =
-    [ it.is_open, it.is_draft, it.title_holds, it.label_holds, it.changes_its_judge, it.low_risk,
-      it.approved, it.open_thread, it.old_rules, it.is_stale ]
+abbrev pub request_cells : Said → List Bool
+request_cells it = [ it.is_open, it.is_draft, it.title_holds, it.label_holds ]
 
-abbrev pub merge_of : (cells : List Bool) → Pull
-merge_of cells = record {
+abbrev pub request_of : (cells : List Bool) → Said
+request_of cells = record {
   is_open = get_or cells 0 false;
   is_draft = get_or cells 1 false;
   title_holds = get_or cells 2 false;
   label_holds = get_or cells 3 false;
-  changes_its_judge = get_or cells 4 false;
-  low_risk = get_or cells 5 false;
-  approved = get_or cells 6 false;
-  open_thread = get_or cells 7 false;
-  old_rules = get_or cells 8 false;
-  is_stale = get_or cells 9 false;
 }
 
-abbrev pub merge_answer : (cells : List Bool) → List ℕ
-merge_answer cells = merge_name (merge (merge_of cells))
+abbrev pub request_answer : (cells : List Bool) → List ℕ
+request_answer cells = stage_name merge_name (request (request_of cells))
 
-abbrev pub merge_section : Section
-merge_section = record {
-  name = ascii "merge\t";
-  title =
-    ascii "is_open\tis_draft\ttitle_holds\tlabel_holds\tchanges_its_judge\tlow_risk\tapproved\topen_thread\told_rules\tis_stale\tmerge";
-  columns = 10;
-  answer = merge_answer;
+abbrev pub request_section : Section
+request_section = record {
+  name = ascii "request\t";
+  title = ascii "is_open\tis_draft\ttitle_holds\tlabel_holds\trequest";
+  columns = 4;
+  answer = request_answer;
 }
+
+abbrev pub review_cells : Judged → List Bool
+review_cells it = [ it.changes_its_judge, it.low_risk, it.approved, it.open_thread ]
+
+abbrev pub review_of : (cells : List Bool) → Judged
+review_of cells = record {
+  changes_its_judge = get_or cells 0 false;
+  low_risk = get_or cells 1 false;
+  approved = get_or cells 2 false;
+  open_thread = get_or cells 3 false;
+}
+
+abbrev pub review_answer : (cells : List Bool) → List ℕ
+review_answer cells = stage_name merge_name (review (review_of cells))
+
+abbrev pub review_section : Section
+review_section = record {
+  name = ascii "review\t";
+  title = ascii "changes_its_judge\tlow_risk\tapproved\topen_thread\treview";
+  columns = 4;
+  answer = review_answer;
+}
+
+abbrev pub landing_cells : Landing → List Bool
+landing_cells it = [ it.old_rules, it.other_base, it.is_stale ]
+
+abbrev pub landing_of : (cells : List Bool) → Landing
+landing_of cells = record {
+  old_rules = get_or cells 0 false;
+  other_base = get_or cells 1 false;
+  is_stale = get_or cells 2 false;
+}
+
+abbrev pub landing_answer : (cells : List Bool) → List ℕ
+landing_answer cells = merge_name (landing (landing_of cells))
+
+abbrev pub landing_section : Section
+landing_section = record {
+  name = ascii "landing\t";
+  title = ascii "old_rules\tother_base\tis_stale\tlanding";
+  columns = 3;
+  answer = landing_answer;
+}
+
+-- What the reader asks for a pull request, in this order, and no more of it than up to the stage that decides.
+abbrev pub merge_stages : Pull → List (List ℕ × List Bool)
+merge_stages it =
+    [ (request_section.name, request_cells (its_request it)),
+      (review_section.name, review_cells (its_review it)),
+      (landing_section.name, landing_cells (its_landing it)) ]
 
 abbrev pub table : List ℕ
 table =
     tables
-      [ held_section, check_section, thread_section, file_section, result_section, merge_section ]
+      [ held_section, check_section, thread_section, file_section, result_section,
+        request_section, review_section, landing_section ]
 
 -- The committed file is the table itself.
 abbrev pub output : List ℕ

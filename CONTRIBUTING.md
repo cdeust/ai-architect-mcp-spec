@@ -415,9 +415,12 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   the gate of this head judged, or what `main` has already. When both the pull
   request and `main` changed it since, nobody has proved the two together, and the
   notice says "Merge main into the branch: the gate then judges the two together".
-  A conflict holds the merge too. So does a run whose rules `main` has no more: it
-  keeps those of the commit it began with, however long it waited in the queue and
-  when it is started again. A job that GitHub cancelled in the queue merged
+  A conflict holds the merge too. So does a gate that ran on another base than
+  `main`: it was then the gate of that base. A pull request opened on another
+  branch and turned to `main` needs a new run, so merge `main` into the branch, or
+  push to it. A gate of an older `main` counts. A run whose rules `main` has no
+  more merges nothing: it keeps those of the commit it began with, however long it
+  waited in the queue and when it is started again. A job that GitHub cancelled in the queue merged
   nothing. What judges again is a new run of the resolver, which the next gate,
   review or Pipeline of the head starts.
   Whoever settles a finding resolves its thread, right after the push that

@@ -85,6 +85,37 @@ first_after beginning (line ∷ later) = or_else (after beginning line) (first_a
 abbrev pub read : (name : List ℕ) (cells : List Bool) (text : List ℕ) → Option (List ℕ)
 read name cells text = first_after (name ++ cells_text cells) (lines text)
 
+-- ---- The reader of a decision in stages
+
+-- A table doubles with each fact. A decision of many facts is asked in stages, each a section with facts of its own,
+-- so that their rows add up. A stage that leaves the decision to the one after it says this.
+abbrev pub next : List ℕ
+next = ascii "next"
+
+abbrev pub same : List ℕ → List ℕ → Bool
+same [] [] = true
+same [] (_ ∷ _) = false
+same (_ ∷ _) [] = false
+same (x ∷ a) (y ∷ b) = cond (eqb x y) (same a b) false
+
+abbrev pub stage_name : {A : Type 0} → (A → List ℕ) → Option A → List ℕ
+stage_name _ none = next
+stage_name name_of (some it) = name_of it
+
+-- What the stage says, and if it says nothing, what those after it say.
+abbrev pub or_next : {A : Type 0} → Option A → A → A
+or_next none later = later
+or_next (some it) _ = it
+
+abbrev pub unless_next : (found : List ℕ) (later : Option (List ℕ)) → Option (List ℕ)
+unless_next found later = cond (same found next) later (some found)
+
+-- The answer of the first stage that does not say `next`: the rule of the reader, by the name and the cells of each.
+abbrev pub read_on : List (List ℕ × List Bool) → (text : List ℕ) → Option (List ℕ)
+read_on [] _ = none
+read_on ((name, cells) ∷ later) text =
+    elim (read name cells text) [ none ↦ none | some found ↦ unless_next found (read_on later text) ]
+
 -- What the reader needs of a decision: no line feed in its names, and a header that no combination begins.
 abbrev pub is_in_line : List ℕ → Bool
 is_in_line [] = true

@@ -48,7 +48,7 @@ PROVED_FILES = ("rattle/merge_hold/src/main.rt", "rattle/merge_hold/proofs/Lib.a
                 "rattle/BUILD.md", "rattle/bazelrc", "rattle/a-bazel", "rattle/a-bzl", "rattle/aBUILD",
                 "rattle/x.bazel.lock.md", "docs/BUILD.bazel", "docs/rattle/tables.tsv",
                 "scripts/ci-rattle.sh.md", "scripts/lib/rattle_record.py", "BUILD.bazel",
-                "scripts/ci_job_retry.table.tsv")
+                "scripts/a.table.tsv")
 
 
 class MergeRuleTests(unittest.TestCase):
@@ -85,7 +85,7 @@ class MergeRuleTests(unittest.TestCase):
             (("pnpm-workspace.yaml", "packages/core/src/a.ts"), "pnpm-workspace.yaml"),
             ((".github/workflows/claude-review.yml",), ".github/workflows/claude-review.yml"),
             # Beside others, those alone are named.
-            (("rattle/job_retry/src/main.rt", "scripts/rattle-tools.json", "rattle/tables.tsv"),
+            (("rattle/merge_hold/src/main.rt", "scripts/rattle-tools.json", "rattle/tables.tsv"),
              "rattle/tables.tsv, scripts/rattle-tools.json"),
             *(((name,), name) for name in PROOF_FILES),
         ):
@@ -243,6 +243,7 @@ class MergeRuleTests(unittest.TestCase):
         # The order is the table's: what costs a request is asked while nothing before it holds.
         for name, change, asked in (
             ("a draft", {"draft": True}, []),
+            ("one that GitHub does not say is none", {"draft": None}, []),
             ("a closed one", {"state": "closed"}, []),
             ("a title", {"title": "Do not merge"}, []),
             ("a label", {"labels": [{"name": "Hold"}]}, []),

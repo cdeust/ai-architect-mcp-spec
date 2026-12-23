@@ -1,9 +1,10 @@
 """What a merge would give main, and what the resolver knows of it.
 
-git makes the merge, with main as it is just before the request, in a repository of its own. Three facts are read
-from it, for the proved table that merge_hold.py asks: whether what decides in the result (rattle/surface.json) is
-what the gate of the head judged, whether it is what main has already, and whether main still has the rules by which
-the run that asks judges. Nothing is decided here (docs/design/proved-ci-decisions.md).
+git makes the merge, with main as it is just before the request, in a repository of its own. Four facts are read
+from it, for the proved table that merge_hold.py asks: whether main still has the rules by which the run that asks
+judges, whether the gate that judged the head is one that main had, whether what decides in the result
+(rattle/surface.json) is what that gate judged, and whether it is what main has already. Nothing is decided here
+(docs/design/proved-ci-decisions.md).
 
 The merge is not read from GitHub: the test merge that it keeps of a pull request can be with an older main. Nor is it
 asked what moved since the gate: main can take a change and take it back, or move a file into a folder that decides,
@@ -24,6 +25,8 @@ SURFACE = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/lib/
 MAIN = "refs/heads/main"
 # source: https://git-scm.com/docs/git-merge-tree, "EXIT STATUS": the merge has conflicts.
 CONFLICT = 1
+# source: https://git-scm.com/docs/git-merge-base, "--is-ancestor": it is none. Any other is an error.
+NO_ANCESTOR = 1
 
 
 class GitError(ValueError):
@@ -46,6 +49,8 @@ class Given(NamedTuple):
     is_mains: bool
     # The files by which the run judges, where main has others now.
     old_rules: list[str]
+    # Why the gate that judged the head is not known to be one that main had, and nothing when it is.
+    other_base: str
     # What nobody proved together, or why nothing can be said of it.
     why: str
 
@@ -89,6 +94,14 @@ class Repository:
         succeeded(done, "merge-tree")
         return tree
 
+    def parents(self, commit: str) -> list[str]:
+        return self.git("rev-parse", f"{commit}^@").decode().split()
+
+    def main_had(self, commit: str) -> bool:
+        """Whether `commit` is in the history of main."""
+        done = self.run("merge-base", "--is-ancestor", commit, MAIN)
+        return done.returncode != NO_ANCESTOR and succeeded(done, "merge-base").returncode == 0
+
     def surface(self, tree: str) -> set[tuple[str, ...]]:
         return {tuple(row) for row in SURFACE["surface"](self.git, tree)}
 
@@ -102,6 +115,24 @@ def names(rows: set[tuple[str, ...]]) -> list[str]:
     return sorted({path for _, path, _ in rows})
 
 
+def other_base(repository: Repository, merge: Merge) -> str:
+    """Why the gate that judged the head is not known to be one that main had, and nothing when it is.
+
+    The gate that runs is that of the base (.github/gate/judge.sh), and the commit that it judged says which: GitHub
+    makes it of the base, its first parent, and of the head. A pull request that was opened on another branch and then
+    turned to main keeps the gate of that branch. One of an older main is one of main."""
+    try:
+        repository.fetch(merge.judged)
+        parents = repository.parents(merge.judged)
+    except GitError as cause:
+        return f"nothing says which gate judged this head: {cause}"
+    if parents[1:] != [merge.head]:
+        return f"the gate of this head judged {merge.judged}, which is no merge of it into a base"
+    if not repository.main_had(parents[0]):
+        return f"the gate that judged this head is that of {parents[0]}, which main never had"
+    return ""
+
+
 def result_of(repository: Repository, merge: Merge) -> tuple[bool, bool, str]:
     """Whether what decides in the result is what was judged, whether it is what main has, and why neither holds."""
     try:
@@ -110,7 +141,6 @@ def result_of(repository: Repository, merge: Merge) -> tuple[bool, bool, str]:
     except ValueError as cause:
         return False, False, f"nothing says what the merge would give main: {cause}"
     try:
-        repository.fetch(merge.judged)
         judged = repository.surface(merge.judged)
     except ValueError as cause:
         return False, is_mains, f"nothing says what the gate of this head judged: {cause}"
@@ -126,5 +156,6 @@ def given(url: str, merge: Merge) -> Given:
     with tempfile.TemporaryDirectory() as folder:
         repository = Repository(folder, url)
         repository.fetch(f"+{MAIN}:{MAIN}", merge.head, merge.rules)
+        base = other_base(repository, merge)
         is_judged, is_mains, why = result_of(repository, merge)
-        return Given(is_judged, is_mains, repository.changed(MAIN, merge.rules, merge.rule_files), why)
+        return Given(is_judged, is_mains, repository.changed(MAIN, merge.rules, merge.rule_files), base, why)

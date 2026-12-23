@@ -1,11 +1,13 @@
 //! What the programs beside this one are proved from, and when they are not proved again: each decision for every
 //! combination of what git and GitHub say.
 //!
-//! `entry` says which paths may be an input of the proof, `export` whether a commit gives what can be proved,
-//! `receipt` what a signed record of a proof is worth, and `proof` whether there is anything left to prove. Each is
-//! proved to be its specification. `proofs/Properties.antt` says what they come to together, over any number of files
-//! and of records: nothing is proved from a commit with one file at fault, and the proof is left out only when a run
-//! of main signed that it proved these very files.
+//! `entry` says which paths may be an input of the proof, `receipt` what a signed record of a proof is worth, and
+//! `proof` whether there is anything left to prove. Whether a commit gives what can be proved is asked in three
+//! stages, `listed`, `built` and `claimed`: the first that finds something refuses the commit, and the last exports
+//! it. Each is proved to be its specification. `proofs/Properties.antt` says that the three together are the rule of
+//! the whole commit, and what they all come to over any number of files and of records: nothing is proved from a
+//! commit with one file at fault, and the proof is left out only when a run of main signed that it proved these very
+//! files.
 //!
 //! `main` is proved to write `specs.output` and nothing else. `scripts/rattle-record.table.tsv` is that output, and
 //! `scripts/rattle_record.py` reads each decision from there.
@@ -63,9 +65,10 @@ pub fn entry(it: Mode) -> Entry
     if it.is_file || it.is_program { Entry::Counted } else { Entry::Refused }
 }
 
-/// What a commit gives. Each holds when no file is at fault, among all that it gives and all that it lacks.
+/// Which files the commit gives. Each fact of a commit, here and below, holds when no file is at fault, among all
+/// that it gives and all that it lacks.
 #[derive(Clone, Copy)]
-pub struct Commit {
+pub struct Listed {
     /// Each input is counted (`entry`).
     only_files: bool,
     /// Each path that `rattle/surface.json` names is there.
@@ -74,12 +77,38 @@ pub struct Commit {
     committed: bool,
     /// Bazel finds no file that it would read for itself.
     only_known: bool,
+}
+
+/// Nothing if the next stage is asked.
+#[total]
+pub fn listed(it: Listed) -> Option<Export>
+    ensures { result ≡ specs.listed it }
+{
+    if it.only_files && it.none_missing && it.committed && it.only_known { None } else { Some(Export::NotExported) }
+}
+
+/// How the programs are built, and what holds the tables to them.
+#[derive(Clone, Copy)]
+pub struct Built {
     /// Each program has its table, and each table its program.
     tables_match: bool,
     /// Each build file and the modules leave no part of a proof out.
     builds_prove: bool,
     /// Each part of the toolchain has its source and its digest.
     tools_pinned: bool,
+}
+
+/// Nothing if the next stage is asked.
+#[total]
+pub fn built(it: Built) -> Option<Export>
+    ensures { result ≡ specs.built it }
+{
+    if it.tables_match && it.builds_prove && it.tools_pinned { None } else { Some(Export::NotExported) }
+}
+
+/// What is proved of the programs, and what would show that nothing is.
+#[derive(Clone, Copy)]
+pub struct Claimed {
     /// Each program is held to print its table, and to do no more.
     claims_print: bool,
     /// Each weakened set changes sources alone, and says which of them the checker must refuse.
@@ -87,23 +116,10 @@ pub struct Commit {
 }
 
 #[total]
-pub fn export(it: Commit) -> Export
-    ensures { result ≡ specs.export it }
+pub fn claimed(it: Claimed) -> Export
+    ensures { result ≡ specs.claimed it }
 {
-    if it.only_files
-        && it.none_missing
-        && it.committed
-        && it.only_known
-        && it.tables_match
-        && it.builds_prove
-        && it.tools_pinned
-        && it.claims_print
-        && it.weaken_sources
-    {
-        Export::Exported
-    } else {
-        Export::NotExported
-    }
+    if it.claims_print && it.weaken_sources { Export::Exported } else { Export::NotExported }
 }
 
 /// What a record says, and the certificate that GitHub gave to the run that signed it.
@@ -169,6 +185,16 @@ fn export_name(it: Export) -> &'static str
 }
 
 #[total]
+fn stage_name(it: Option<Export>) -> &'static str
+    ensures { result.now ≡ specs.stage_name specs.export_name it }
+{
+    match it {
+        None => "next",
+        Some(said) => export_name(said),
+    }
+}
+
+#[total]
 fn receipt_name(it: Receipt) -> &'static str
     ensures { result.now ≡ specs.receipt_name it }
 {
@@ -220,41 +246,101 @@ impl Decision for EntryTable {
     }
 }
 
-struct ExportTable;
+struct ListedTable;
 
-impl Decision for ExportTable {
-    ghost name = { specs.export_section.name };
-    ghost title = { specs.export_section.title };
-    ghost columns = { 9 };
-    ghost answer = { specs.export_answer };
+impl Decision for ListedTable {
+    ghost name = { specs.listed_section.name };
+    ghost title = { specs.listed_section.title };
+    ghost columns = { 4 };
+    ghost answer = { specs.listed_answer };
 
     #[total]
     fn name() -> &'static str {
-        "export\t"
+        "listed\t"
     }
 
     #[total]
     fn title() -> &'static str {
-        "only_files\tnone_missing\tcommitted\tonly_known\ttables_match\tbuilds_prove\ttools_pinned\tclaims_print\tweaken_sources\tanswer"
+        "only_files\tnone_missing\tcommitted\tonly_known\tanswer"
     }
 
     #[total]
     fn columns() -> usize {
-        9
+        4
     }
 
     #[total]
     fn answer(cells: &[bool]) -> &'static str {
-        export_name(export(Commit {
+        stage_name(listed(Listed {
             only_files: cells[0],
             none_missing: cells[1],
             committed: cells[2],
             only_known: cells[3],
-            tables_match: cells[4],
-            builds_prove: cells[5],
-            tools_pinned: cells[6],
-            claims_print: cells[7],
-            weaken_sources: cells[8],
+        }))
+    }
+}
+
+struct BuiltTable;
+
+impl Decision for BuiltTable {
+    ghost name = { specs.built_section.name };
+    ghost title = { specs.built_section.title };
+    ghost columns = { 3 };
+    ghost answer = { specs.built_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "built\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "tables_match\tbuilds_prove\ttools_pinned\tanswer"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        3
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        stage_name(built(Built {
+            tables_match: cells[0],
+            builds_prove: cells[1],
+            tools_pinned: cells[2],
+        }))
+    }
+}
+
+struct ClaimedTable;
+
+impl Decision for ClaimedTable {
+    ghost name = { specs.claimed_section.name };
+    ghost title = { specs.claimed_section.title };
+    ghost columns = { 2 };
+    ghost answer = { specs.claimed_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "claimed\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "claims_print\tweaken_sources\tanswer"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        2
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        export_name(claimed(Claimed {
+            claims_print: cells[0],
+            weaken_sources: cells[1],
         }))
     }
 }
@@ -333,7 +419,9 @@ fn output() -> Vec<u8>
     let mut text = Vec::new();
     push_table::<TallyTable>(&mut text);
     push_table::<EntryTable>(&mut text);
-    push_table::<ExportTable>(&mut text);
+    push_table::<ListedTable>(&mut text);
+    push_table::<BuiltTable>(&mut text);
+    push_table::<ClaimedTable>(&mut text);
     push_table::<ReceiptTable>(&mut text);
     push_table::<ProofTable>(&mut text);
     text

@@ -104,7 +104,7 @@ class ListTests(unittest.TestCase):
                     "packages/a/src/a.test.ts",
                     "packages/a/src/__tests__/a.ts",
                     "rattle/new/src/main.rt",
-                    "scripts/ci_job_retry.py",
+                    ".github/claude-review/merge_hold.py",
                 ):
                     self.assertFalse(is_missed(apart, text))
         self.assertFalse(is_missed("scripts/new.py", "a rattlesnake, a table, a merge"))

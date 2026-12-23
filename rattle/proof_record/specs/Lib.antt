@@ -1,15 +1,16 @@
 -- What the programs of this folder are proved from, and when they are not proved again.
 
 from Prim.Native.Nat use ℕ
-pub from Rattle.decision_table.specs use Exits, Own, Printing, all_calls
-from Rattle.decision_table.specs use Section, ascii, tables
+pub from Rattle.decision_table.specs use Exits, Own, Printing, all_calls, stage_name
+from Rattle.decision_table.specs use Section, ascii, or_next, tables
 from Rattle.proof_record.types use
-    Commit, Counted, Done, Entry, Evidence, Export, Exported, Kept, Mode, Needed, NotExported,
-    PassedOver, Proof, Receipt, Record, Refused
+    Built, Claimed, Counted, Done, Entry, Evidence, Export, Exported, Kept, Listed, Mode, Needed,
+    NotExported, PassedOver, Proof, Receipt, Record, Refused
 from Rattle.row_search.specs use finds, held_section
 from native.List use get_or
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
 
 -- A link, or a commit of another repository, says where the bytes are and not which they are.
 abbrev pub entry : Mode → Entry
@@ -18,6 +19,21 @@ entry it = cond it.is_file Counted (cond it.is_program Counted Refused)
 abbrev pub and : Bool → Bool → Bool
 and a b = cond a b false
 
+-- ---- What becomes of a commit
+
+-- All that is asked of it.
+pub record Commit : Type 0 where
+  pub only_files : Bool
+  pub none_missing : Bool
+  pub committed : Bool
+  pub only_known : Bool
+  pub tables_match : Bool
+  pub builds_prove : Bool
+  pub tools_pinned : Bool
+  pub claims_print : Bool
+  pub weaken_sources : Bool
+
+-- The whole rule, over all of it.
 abbrev pub export : Commit → Export
 export it =
     cond
@@ -25,6 +41,46 @@ export it =
         (and it.tables_match (and it.builds_prove (and it.tools_pinned
           (and it.claims_print it.weaken_sources))))))))
       Exported NotExported
+
+-- The same in stages. The first two refuse the commit, or leave it to the next one.
+abbrev pub listed : Listed → Option Export
+listed it =
+    cond (and it.only_files (and it.none_missing (and it.committed it.only_known))) none
+      (some NotExported)
+
+abbrev pub built : Built → Option Export
+built it =
+    cond (and it.tables_match (and it.builds_prove it.tools_pinned)) none (some NotExported)
+
+abbrev pub claimed : Claimed → Export
+claimed it = cond (and it.claims_print it.weaken_sources) Exported NotExported
+
+abbrev pub its_listed : Commit → Listed
+its_listed it = record {
+  only_files = it.only_files;
+  none_missing = it.none_missing;
+  committed = it.committed;
+  only_known = it.only_known;
+}
+
+abbrev pub its_built : Commit → Built
+its_built it = record {
+  tables_match = it.tables_match;
+  builds_prove = it.builds_prove;
+  tools_pinned = it.tools_pinned;
+}
+
+abbrev pub its_claimed : Commit → Claimed
+its_claimed it = record {
+  claims_print = it.claims_print;
+  weaken_sources = it.weaken_sources;
+}
+
+abbrev pub by_stages : Commit → Export
+by_stages it =
+    or_next (listed (its_listed it)) (or_next (built (its_built it)) (claimed (its_claimed it)))
+
+-- ---- One record
 
 -- Anyone who can run a workflow can sign something: what counts is who signed, and only then what is said.
 abbrev pub receipt : Record → Receipt
@@ -127,34 +183,67 @@ entry_section = record {
   answer = entry_answer;
 }
 
-abbrev pub export_cells : Commit → List Bool
-export_cells it =
-    [ it.only_files, it.none_missing, it.committed, it.only_known, it.tables_match,
-      it.builds_prove, it.tools_pinned, it.claims_print, it.weaken_sources ]
+abbrev pub listed_cells : Listed → List Bool
+listed_cells it = [ it.only_files, it.none_missing, it.committed, it.only_known ]
 
-abbrev pub export_of : (cells : List Bool) → Commit
-export_of cells = record {
+abbrev pub listed_of : (cells : List Bool) → Listed
+listed_of cells = record {
   only_files = get_or cells 0 false;
   none_missing = get_or cells 1 false;
   committed = get_or cells 2 false;
   only_known = get_or cells 3 false;
-  tables_match = get_or cells 4 false;
-  builds_prove = get_or cells 5 false;
-  tools_pinned = get_or cells 6 false;
-  claims_print = get_or cells 7 false;
-  weaken_sources = get_or cells 8 false;
 }
 
-abbrev pub export_answer : (cells : List Bool) → List ℕ
-export_answer cells = export_name (export (export_of cells))
+abbrev pub listed_answer : (cells : List Bool) → List ℕ
+listed_answer cells = stage_name export_name (listed (listed_of cells))
 
-abbrev pub export_section : Section
-export_section = record {
-  name = ascii "export\t";
-  title =
-    ascii "only_files\tnone_missing\tcommitted\tonly_known\ttables_match\tbuilds_prove\ttools_pinned\tclaims_print\tweaken_sources\tanswer";
-  columns = 9;
-  answer = export_answer;
+abbrev pub listed_section : Section
+listed_section = record {
+  name = ascii "listed\t";
+  title = ascii "only_files\tnone_missing\tcommitted\tonly_known\tanswer";
+  columns = 4;
+  answer = listed_answer;
+}
+
+abbrev pub built_cells : Built → List Bool
+built_cells it = [ it.tables_match, it.builds_prove, it.tools_pinned ]
+
+abbrev pub built_of : (cells : List Bool) → Built
+built_of cells = record {
+  tables_match = get_or cells 0 false;
+  builds_prove = get_or cells 1 false;
+  tools_pinned = get_or cells 2 false;
+}
+
+abbrev pub built_answer : (cells : List Bool) → List ℕ
+built_answer cells = stage_name export_name (built (built_of cells))
+
+abbrev pub built_section : Section
+built_section = record {
+  name = ascii "built\t";
+  title = ascii "tables_match\tbuilds_prove\ttools_pinned\tanswer";
+  columns = 3;
+  answer = built_answer;
+}
+
+abbrev pub claimed_cells : Claimed → List Bool
+claimed_cells it = [ it.claims_print, it.weaken_sources ]
+
+abbrev pub claimed_of : (cells : List Bool) → Claimed
+claimed_of cells = record {
+  claims_print = get_or cells 0 false;
+  weaken_sources = get_or cells 1 false;
+}
+
+abbrev pub claimed_answer : (cells : List Bool) → List ℕ
+claimed_answer cells = export_name (claimed (claimed_of cells))
+
+abbrev pub claimed_section : Section
+claimed_section = record {
+  name = ascii "claimed\t";
+  title = ascii "claims_print\tweaken_sources\tanswer";
+  columns = 2;
+  answer = claimed_answer;
 }
 
 abbrev pub receipt_cells : Record → List Bool
@@ -201,10 +290,18 @@ proof_section = record {
   answer = proof_answer;
 }
 
+-- What the reader asks for a commit, in this order, and no more of it than up to the stage that decides.
+abbrev pub export_stages : Commit → List (List ℕ × List Bool)
+export_stages it =
+    [ (listed_section.name, listed_cells (its_listed it)),
+      (built_section.name, built_cells (its_built it)),
+      (claimed_section.name, claimed_cells (its_claimed it)) ]
+
 abbrev pub table : List ℕ
 table =
     tables
-      [ held_section, entry_section, export_section, receipt_section, proof_section ]
+      [ held_section, entry_section, listed_section, built_section, claimed_section,
+        receipt_section, proof_section ]
 
 abbrev pub output : List ℕ
 output = table

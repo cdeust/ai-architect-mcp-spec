@@ -21,6 +21,7 @@ import subprocess
 import sys
 from collections import Counter
 from collections.abc import Iterable, Iterator
+from functools import partial
 from pathlib import Path
 from typing import NamedTuple
 
@@ -239,20 +240,16 @@ def export(folder: Path) -> None:
         file = folder / path
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_bytes(body)
-    # In the order of the columns of the table.
-    checks = (
-        only_files,
-        none_missing,
-        is_committed,
-        only_known,
-        tables_match,
-        builds_prove,
-        tools_pinned,
-        claims_print,
-    )
-    found = [*(list(check(commit)) for check in checks), list(weaken_sources(commit, folder.resolve()))]
-    if PROVED.answer("export", *(not faults for faults in found)) != "exported":
-        named = "\n".join(f"  {path} {why}" for faults in found for path, why in faults)
+    # The stages of the decision, each with its checks in the order of its columns. Every check is made, whichever
+    # stage decides, so that every file at fault is named.
+    stages = {
+        "listed": (only_files, none_missing, is_committed, only_known),
+        "built": (tables_match, builds_prove, tools_pinned),
+        "claimed": (claims_print, partial(weaken_sources, folder=folder.resolve())),
+    }
+    found = {stage: [list(check(commit)) for check in checks] for stage, checks in stages.items()}
+    if PROVED.decide(*((stage, *(not faults for faults in of)) for stage, of in found.items())) != "exported":
+        named = "\n".join(f"  {path} {why}" for of in found.values() for faults in of for path, why in faults)
         sys.exit(f"rattle: these files of the commit are at fault, and it is not proved:\n{named}")
 
 

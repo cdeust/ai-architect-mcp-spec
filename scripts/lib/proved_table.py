@@ -11,6 +11,8 @@ from typing import Any
 
 Fact = bool | Callable[[], bool]
 CELLS = {False: "0", True: "1"}
+# What a stage of a decision answers when it leaves it to the one after it.
+NEXT = "next"
 
 
 class ProvedTable:
@@ -45,6 +47,15 @@ class ProvedTable:
                 fact = sides["0"] != sides["1"] and fact()
             answers = sides[CELLS[fact]]
         return answers[""]
+
+    def decide(self, *stages: "tuple[str, *tuple[Fact, ...]]") -> str:
+        """What the stages of one decision say, each a section with its facts: the answer of the first that does not
+        leave it to the one after it (`read_on` of rattle/decision_table). No fact of a later stage is asked."""
+        for section, *facts in stages:
+            answer = self.answer(section, *facts)
+            if answer != NEXT:
+                return answer
+        raise LookupError(f"no stage of the proved table decides: {', '.join(section for section, *_ in stages)}")
 
     def holds(self, section: str, *facts: Fact) -> bool:
         return self.answer(section, *facts) == "1"

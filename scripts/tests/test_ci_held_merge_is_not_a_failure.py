@@ -90,6 +90,7 @@ class HeldMergeTests(unittest.TestCase):
                             # What git says of the merge (test_ci_merge_result.py).
                             "merge held: {given().why}. Merge main into the branch: the gate then judges the two "
                             "together",
+                            "merge held: {given().other_base}. Only a gate of main judges what main gets: merge ",
                             "merge held: main judges a merge by other rules since this run began, which keeps those it "})
 
     def test_a_name_with_a_line_break_is_no_command_of_the_runner(self):

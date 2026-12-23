@@ -1,24 +1,61 @@
 The code and its `specs` say the same, and a theorem about them is false.
 
-merge_hold: meaning of merge: a run merges by rules that main has no more.
+merge_hold: meaning of landing: a run merges by rules that main has no more.
+proof_record: meaning of listed: a commit is proved with a file that differs from the one it has.
 
 Refused: merge_hold/proofs/Holds.antt
+Refused: proof_record/proofs/Properties.antt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -175,5 +175,5 @@
-     }
+@@ -200,5 +200,5 @@
+ {
      if it.old_rules {
 -        return Outcome::OldRules;
 +        return Outcome::Merged;
      }
-     if it.is_stale { Outcome::StaleResult } else { Outcome::Merged }
+     if it.other_base {
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -43,5 +43,5 @@
+@@ -61,5 +61,5 @@
          (cond (or it.low_risk it.approved)
            (cond it.open_thread OpenThread
--            (cond it.old_rules OldRules (cond it.is_stale StaleResult Merged))) Unapproved)))))
-+            (cond it.old_rules Merged (cond it.is_stale StaleResult Merged))) Unapproved)))))
+-            (cond it.old_rules OldRules (cond it.other_base OtherBase
++            (cond it.old_rules Merged (cond it.other_base OtherBase
+               (cond it.is_stale StaleResult Merged)))) Unapproved)))))
        Closed
+@@ -79,5 +79,5 @@
+ abbrev pub landing : Landing → Outcome
+ landing it =
+-    cond it.old_rules OldRules (cond it.other_base OtherBase (cond it.is_stale StaleResult Merged))
++    cond it.old_rules Merged (cond it.other_base OtherBase (cond it.is_stale StaleResult Merged))
+ 
+ abbrev pub its_request : Pull → Said
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -85,5 +85,5 @@
+     ensures { result ≡ specs.listed it }
+ {
+-    if it.only_files && it.none_missing && it.committed && it.only_known { None } else { Some(Export::NotExported) }
++    if it.only_files && it.none_missing && it.only_known { None } else { Some(Export::NotExported) }
+ }
+ 
+--- a/proof_record/specs/Lib.antt
++++ b/proof_record/specs/Lib.antt
+@@ -38,7 +38,7 @@
+ export it =
+     cond
+-      (and it.only_files (and it.none_missing (and it.committed (and it.only_known
++      (and it.only_files (and it.none_missing (and it.only_known
+         (and it.tables_match (and it.builds_prove (and it.tools_pinned
+-          (and it.claims_print it.weaken_sources))))))))
++          (and it.claims_print it.weaken_sources)))))))
+       Exported NotExported
+ 
+@@ -46,5 +46,5 @@
+ abbrev pub listed : Listed → Option Export
+ listed it =
+-    cond (and it.only_files (and it.none_missing (and it.committed it.only_known))) none
++    cond (and it.only_files (and it.none_missing it.only_known)) none
+       (some NotExported)
  

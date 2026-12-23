@@ -39,7 +39,7 @@ KNOWN = "run 7 of main has proved these very files"
 BELIEVING = """
 class Believing(ProvedTable):
     def answer(self, section, *facts):
-        return {"entry": "counted", "export": "exported", "receipt": "kept"}.get(section, "done")
+        return {"entry": "counted", "listed": "exported", "receipt": "kept"}.get(section, "done")
 
     def some(self, rows, counts):
         return True

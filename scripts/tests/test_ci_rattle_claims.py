@@ -8,7 +8,7 @@ import json
 import re
 import unittest
 
-from rattle_played import PRINTING, PROGRAMS, RATTLE, SCRIPTS, WEAKENING, Played, a_program, refusal
+from rattle_played import PRINTING, RATTLE, SCRIPTS, WEAKENING, Played, a_program, refusal
 
 ALPHA = a_program("alpha")
 CLAIM, PROOFS = "rattle/alpha/proofs/Guarantee.antt", "rattle/alpha/proofs/Lib.antt"
@@ -108,6 +108,13 @@ class WeakenedSetTests(unittest.TestCase):
     def test_a_set_that_changes_nothing_stops_the_stage(self):
         self.assertIn("No valid patches", refusal(files={PATCH: "Refused: alpha/src/main.rt\n"}))
 
+    def test_each_set_at_fault_is_named(self):
+        said = refusal(
+            files={PATCH: "Refused: alpha/src/main.rt\n", "rattle/weakened/the_last.patch": "Refused: none\n"}
+        )
+        for name in ("rule", "the_last"):
+            self.assertIn(f"rattle/weakened/{name}.patch is no change that git reads: ", said)
+
     def test_a_set_says_which_sources_are_to_be_refused(self):
         """Without it, any refusal would do, and so would none."""
         for said, named in (("", ""), ("Refused: alpha/src/lib.rt", "alpha/src/lib.rt"), (" Refused: alpha", "")):
@@ -136,7 +143,10 @@ class RepositoryTests(unittest.TestCase):
             {path.parts[-3] for path in RATTLE.glob("*/src/main.rt")},
             {path.parts[-3] for path in RATTLE.glob("*/proofs/Guarantee.antt")},
         )
-        self.assertGreater(len(list(RATTLE.glob("*/src/main.rt"))), len(PROGRAMS))
+        self.assertEqual(
+            {path.parts[-3] for path in RATTLE.glob("*/src/main.rt")},
+            {row.split("\t")[0] for row in (RATTLE / "tables.tsv").read_text().splitlines()},
+        )
 
 
 if __name__ == "__main__":

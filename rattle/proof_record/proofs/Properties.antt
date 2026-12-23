@@ -1,11 +1,10 @@
 -- What is proved, and what leaving out the proof rests on, for any number of files and of records.
 
 from Rattle.proof_record.specs use
-    Files, commit_of, entry, evidence_of, export, is_at_fault, is_kept, is_refused, none_of, proof,
-    receipt
+    Commit, Files, by_stages, commit_of, entry, evidence_of, export, is_at_fault, is_kept,
+    is_refused, none_of, proof, receipt
 from Rattle.proof_record.types use
-    Commit, Counted, Done, Evidence, Exported, Kept, Mode, Needed, NotExported, PassedOver, Record,
-    Refused
+    Counted, Done, Evidence, Exported, Kept, Mode, Needed, NotExported, PassedOver, Record, Refused
 from Rattle.row_search.specs use Among, finds
 from Rattle.row_search.specs.Lemmas.Search use
     found_is_some_row, none_counts, none_is_found, some_row_is_found
@@ -41,6 +40,10 @@ AllHold it =
     (it.only_files ≡ true) × (it.none_missing ≡ true) × (it.committed ≡ true)
     × (it.only_known ≡ true) × (it.tables_match ≡ true) × (it.builds_prove ≡ true)
     × (it.tools_pinned ≡ true) × (it.claims_print ≡ true) × (it.weaken_sources ≡ true)
+
+-- Each stage reads some of it, and together they are the rule of the whole.
+pub the_stages_are_the_rule : (it : Commit) → by_stages it ≡ export it
+the_stages_are_the_rule it = grind_qf
 
 pub exported_only_if_all_hold : (it : Commit) → export it ≡ Exported → AllHold it
 exported_only_if_all_hold it is = grind_qf

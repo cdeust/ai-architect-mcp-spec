@@ -82,23 +82,37 @@ class Asked(NamedTuple):
     threads: Callable[[], Iterable[Record]]
     # Whether the run that asks judges by rules that main has no more.
     has_old_rules: Callable[[], bool]
+    # Whether the gate that judged the head is not known to be one that main had.
+    has_other_base: Callable[[], bool]
     # Whether what the merge gives main to decide by is what was judged, and whether it is what main has.
     result: Callable[[], tuple[bool, bool]]
 
 
 def merge_outcome(pr: Record, asked: Asked) -> str:
-    """What becomes of the pull request: "merged", or the first thing that holds it."""
+    """What becomes of the pull request: "merged", or the first thing that holds it.
+
+    It is asked in the stages of the program: what the pull request says of itself, what its files, its review and
+    its threads say, and what main says just before the merge."""
     labels = [label.get("name", "").lower() for label in pr.get("labels", [])]
-    return PROVED.answer(
-        "merge",
-        pr.get("state") == "open",
-        pr.get("draft") is not False,
-        "do not merge" in pr.get("title", "").lower(),
-        any(label in ("hold", "do-not-merge") for label in labels),
-        lambda: PROVED.some(asked.files(), judges_the_pull_request),
-        asked.is_low_risk,
-        asked.is_approved,
-        lambda: PROVED.some(asked.threads(), thread_holds),
-        asked.has_old_rules,
-        lambda: PROVED.answer("result", *asked.result()) == "stale",
+    return PROVED.decide(
+        (
+            "request",
+            pr.get("state") == "open",
+            pr.get("draft") is not False,
+            "do not merge" in pr.get("title", "").lower(),
+            any(label in ("hold", "do-not-merge") for label in labels),
+        ),
+        (
+            "review",
+            lambda: PROVED.some(asked.files(), judges_the_pull_request),
+            asked.is_low_risk,
+            asked.is_approved,
+            lambda: PROVED.some(asked.threads(), thread_holds),
+        ),
+        (
+            "landing",
+            asked.has_old_rules,
+            asked.has_other_base,
+            lambda: PROVED.answer("result", *asked.result()) == "stale",
+        ),
     )

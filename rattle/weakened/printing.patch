@@ -47,7 +47,7 @@ Refused: verification_policy/proofs/Lib.antt
  }
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -413,4 +413,5 @@
+@@ -515,4 +515,5 @@
      ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
  {
 -    print(&output())
@@ -57,7 +57,7 @@ Refused: verification_policy/proofs/Lib.antt
 +}
 --- a/proof_record/src/main.rt
 +++ b/proof_record/src/main.rt
-@@ -345,4 +345,5 @@
+@@ -433,4 +433,5 @@
      ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
  {
 -    print(&output())

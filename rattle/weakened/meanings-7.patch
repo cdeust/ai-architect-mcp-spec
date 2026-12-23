@@ -1,0 +1,54 @@
+The code and its `specs` say the same, and a theorem about them is false.
+
+merge_hold: meaning of landing: the gate of a base that main never had counts for main.
+proof_record: meaning of claimed: a program that claims less than to print its table is proved.
+
+Refused: merge_hold/proofs/Holds.antt
+Refused: proof_record/proofs/Properties.antt
+
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -202,7 +202,4 @@
+         return Outcome::OldRules;
+     }
+-    if it.other_base {
+-        return Outcome::OtherBase;
+-    }
+     if it.is_stale { Outcome::StaleResult } else { Outcome::Merged }
+ }
+--- a/merge_hold/specs/Lib.antt
++++ b/merge_hold/specs/Lib.antt
+@@ -61,6 +61,6 @@
+         (cond (or it.low_risk it.approved)
+           (cond it.open_thread OpenThread
+-            (cond it.old_rules OldRules (cond it.other_base OtherBase
+-              (cond it.is_stale StaleResult Merged)))) Unapproved)))))
++            (cond it.old_rules OldRules
++              (cond it.is_stale StaleResult Merged))) Unapproved)))))
+       Closed
+ 
+@@ -79,5 +79,5 @@
+ abbrev pub landing : Landing → Outcome
+ landing it =
+-    cond it.old_rules OldRules (cond it.other_base OtherBase (cond it.is_stale StaleResult Merged))
++    cond it.old_rules OldRules (cond it.is_stale StaleResult Merged)
+ 
+ abbrev pub its_request : Pull → Said
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -120,5 +120,5 @@
+     ensures { result ≡ specs.claimed it }
+ {
+-    if it.claims_print && it.weaken_sources { Export::Exported } else { Export::NotExported }
++    if it.weaken_sources { Export::Exported } else { Export::NotExported }
+ }
+ 
+--- a/proof_record/specs/Lib.antt
++++ b/proof_record/specs/Lib.antt
+@@ -54,5 +54,5 @@
+ 
+ abbrev pub claimed : Claimed → Export
+-claimed it = cond (and it.claims_print it.weaken_sources) Exported NotExported
++claimed it = cond it.weaken_sources Exported NotExported
+ 
+ abbrev pub its_listed : Commit → Listed

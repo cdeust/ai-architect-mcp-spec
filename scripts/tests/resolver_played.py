@@ -21,7 +21,7 @@ SECURITY_RUN = 700
 
 
 # What decides in the merge is what was judged, and what main has.
-GIVEN = SimpleNamespace(is_judged=True, is_mains=True, old_rules=[], why="")
+GIVEN = SimpleNamespace(is_judged=True, is_mains=True, old_rules=[], other_base="", why="")
 
 
 def resolver(given=GIVEN):

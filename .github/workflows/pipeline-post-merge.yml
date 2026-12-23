@@ -663,7 +663,8 @@ jobs:
 
               outcome = rules["merge_outcome"](pr, rules["Asked"](
                   files, is_low_risk, is_approved, threads,
-                  lambda: bool(given().old_rules), lambda: (given().is_judged, given().is_mains),
+                  lambda: bool(given().old_rules), lambda: bool(given().other_base),
+                  lambda: (given().is_judged, given().is_mains),
               ))
               judging = sorted(filter(rules["judges_the_pull_request"], found.get("files", ())))
               settling = [f"{one['path']}:{one['line'] or 'outdated'}"
@@ -682,6 +683,8 @@ jobs:
                       "old_rules": "merge held: main judges a merge by other rules since this run began, which keeps those it "
                       f"began with, started again too: {', '.join(given().old_rules)}. A new run of the resolver judges by "
                       "them: a gate, a review or a Pipeline of this head that completes starts one",
+                      "other_base": f"merge held: {given().other_base}. Only a gate of main judges what main gets: merge "
+                      "main into the branch, or push to it, and the gate runs again on main",
                       "stale": f"merge held: {given().why}. Merge main into the branch: the gate then judges the two together",
                   }),
               }[outcome]
