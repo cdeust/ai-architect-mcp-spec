@@ -387,6 +387,7 @@ class JudgeOfTheEventTests(unittest.TestCase):
             "delivery-gate.json": json.dumps(weaker),
             "scripts/gate/gate.mjs": "process.exit(0);\n",
             "scripts/gate/gate-lib.mjs": "export const runGate = () => 0;\n",
+            "scripts/gate/gate-acceptance.table.mjs": "export const GATE_ACCEPTANCE_TABLE = '';\n",
             "stryker.config.json": "{}\n",
         })
         out, dest = self.judge(repo)
@@ -395,6 +396,7 @@ class JudgeOfTheEventTests(unittest.TestCase):
         base = git(repo.path, "rev-parse", "HEAD^1")
         self.assertIn(f"of {base}", out.stdout)
         for name in ("delivery-gate.json", "scripts/gate/gate.mjs", "scripts/gate/gate-lib.mjs", "stryker.config.json",
+                     "scripts/gate/acceptance.mjs", "scripts/gate/gate-acceptance.table.mjs",
                      "scripts/gate/canary.mjs", "scripts/gate/profiles/offline.json"):
             self.assertEqual((dest / name).read_bytes(), (ROOT / name).read_bytes(), name)
         self.assertFalse((dest / "README.md").exists())

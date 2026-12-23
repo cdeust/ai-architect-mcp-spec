@@ -58,7 +58,7 @@
     }
   ],
   "mutation": {
-    "production": "^(?:packages/[^/]+/src/(?!.*__tests__/).*(?<!\\.d)\\.ts|scripts/gate/gate-lib\\.mjs)$",
+    "production": "^(?:packages/[^/]+/src/(?!.*__tests__/).*(?<!\\.d)\\.ts|scripts/gate/(?:acceptance|gate-lib|proved-table|shares)\\.mjs)$",
     "list": [
       "node",
       "${launcher}/scripts/gate/mutants.mjs"
