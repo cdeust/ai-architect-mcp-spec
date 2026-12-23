@@ -8,7 +8,7 @@ Refused: proof_record/proofs/Properties.antt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -135,5 +135,5 @@
+@@ -136,5 +136,5 @@
      ensures { result ≡ specs.result it }
  {
 -    if it.is_judged || it.is_mains { Surface::Proved } else { Surface::Stale }
@@ -26,7 +26,7 @@ Refused: proof_record/proofs/Properties.antt
  -- ---- What becomes of a pull request
 --- a/proof_record/src/main.rt
 +++ b/proof_record/src/main.rt
-@@ -104,5 +104,5 @@
+@@ -119,5 +119,5 @@
      ensures { result ≡ specs.built it }
  {
 -    if it.tables_match && it.builds_prove && it.tools_pinned { None } else { Some(Export::NotExported) }
@@ -35,7 +35,7 @@ Refused: proof_record/proofs/Properties.antt
  
 --- a/proof_record/specs/Lib.antt
 +++ b/proof_record/specs/Lib.antt
-@@ -51,5 +51,5 @@
+@@ -52,5 +52,5 @@
  abbrev pub built : Built → Option Export
  built it =
 -    cond (and it.tables_match (and it.builds_prove it.tools_pinned)) none (some NotExported)

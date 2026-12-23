@@ -1,0 +1,34 @@
+The code and its `specs` say the same, and a theorem about them is false.
+
+merge_hold: meaning of landing: a gate that ran by files of the pull request counts.
+
+Refused: merge_hold/proofs/Holds.antt
+
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -239,7 +239,4 @@
+         return Outcome::ByHand;
+     }
+-    if it.other_judges {
+-        return Outcome::OtherJudges;
+-    }
+     if it.is_stale { Outcome::StaleResult } else { Outcome::Merged }
+ }
+--- a/merge_hold/specs/Lib.antt
++++ b/merge_hold/specs/Lib.antt
+@@ -72,6 +72,6 @@
+         (cond it.open_thread OpenThread
+           (cond it.old_rules OldRules (cond it.other_base OtherBase
+-            (cond it.changes_its_judge ByHand (cond it.other_judges OtherJudges
+-              (cond it.is_stale StaleResult Merged)))))) Unapproved))))
++            (cond it.changes_its_judge ByHand
++              (cond it.is_stale StaleResult Merged))))) Unapproved))))
+       Closed
+ 
+@@ -90,5 +90,5 @@
+ landing it =
+     cond it.old_rules OldRules (cond it.other_base OtherBase (cond it.changes_its_judge ByHand
+-      (cond it.other_judges OtherJudges (cond it.is_stale StaleResult Merged))))
++      (cond it.is_stale StaleResult Merged)))
+ 
+ abbrev pub its_request : Pull → Said

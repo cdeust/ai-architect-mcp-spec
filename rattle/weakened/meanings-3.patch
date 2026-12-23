@@ -8,7 +8,7 @@ Refused: proof_record/proofs/Properties.antt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -89,5 +89,5 @@
+@@ -90,5 +90,5 @@
          return Answer::Yes;
      }
 -    if it.workspace || it.npmrc || it.proof { Answer::Yes } else { Answer::No }
@@ -26,7 +26,7 @@ Refused: proof_record/proofs/Properties.antt
  -- A review says something of what would be merged if it read this head, against this base, to its end.
 --- a/proof_record/src/main.rt
 +++ b/proof_record/src/main.rt
-@@ -162,5 +162,5 @@
+@@ -177,5 +177,5 @@
      ensures { result ≡ specs.proof it }
  {
 -    if it.kept { Proof::Done } else { Proof::Needed }
@@ -35,10 +35,10 @@ Refused: proof_record/proofs/Properties.antt
  
 --- a/proof_record/specs/Lib.antt
 +++ b/proof_record/specs/Lib.antt
-@@ -92,5 +92,5 @@
+@@ -93,5 +93,5 @@
  
  abbrev pub proof : Evidence → Proof
 -proof it = cond it.kept Done Needed
 +proof it = cond it.kept Done Done
  
- -- ---- Every file that the commit gives or lacks, and every record
+ -- ---- The proof of a run, and the commit that the same run tested

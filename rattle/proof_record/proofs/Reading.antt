@@ -10,10 +10,12 @@ from Rattle.proof_record.specs use
     claimed_section, entry, entry_cells, entry_name, entry_of, entry_section, export, export_name,
     export_stages, its_built, its_claimed, its_listed, listed, listed_cells, listed_of,
     listed_section, proof, proof_cells, proof_name, proof_of, proof_section, receipt, receipt_cells,
-    receipt_name, receipt_of, receipt_section, table
+    receipt_name, receipt_of, receipt_section, standing_name, table, tested, tested_cells,
+    tested_of, tested_section
 from Rattle.proof_record.types use
-    Built, Claimed, Counted, Done, Entry, Evidence, Export, Exported, Kept, Listed, Mode, Needed,
-    NotExported, PassedOver, Proof, Receipt, Record, Refused
+    AnotherCommit, Built, Claimed, Counted, Done, Entry, Evidence, Export, Exported, Kept, Listed,
+    Mode, Needed, NoneProved, NoneTested, NotExported, NotGreen, PassedOver, Proof, Receipt, Record,
+    Refused, Standing, Stands, Tested
 from Rattle.row_search.specs use answer_name, held, held_cells, held_section
 from Rattle.row_search.specs.Lemmas.Search use held_fits
 from Rattle.row_search.types use Tally
@@ -37,6 +39,13 @@ receipt_name_fits PassedOver = refl
 proof_name_fits : (it : Proof) → is_in_line (proof_name it) ≡ true
 proof_name_fits Done = refl
 proof_name_fits Needed = refl
+
+standing_name_fits : (it : Standing) → is_in_line (standing_name it) ≡ true
+standing_name_fits Stands = refl
+standing_name_fits NotGreen = refl
+standing_name_fits NoneTested = refl
+standing_name_fits NoneProved = refl
+standing_name_fits AnotherCommit = refl
 
 entry_fits : Fits entry_section
 entry_fits =
@@ -72,6 +81,11 @@ proof_fits =
     (refl, refl, refl, λ (cells : List Bool).
       proof_name_fits (proof (proof_of cells)))
 
+tested_fits : Fits tested_section
+tested_fits =
+    (refl, refl, refl, λ (cells : List Bool).
+      standing_name_fits (tested (tested_of cells)))
+
 pub reads_held : (it : Tally)
     → read held_section.name (held_cells it) table ≡ some (answer_name (held it))
 reads_held it =
@@ -79,7 +93,7 @@ reads_held it =
       []
       held_section
       [ entry_section, listed_section, built_section, claimed_section, receipt_section,
-        proof_section ]
+        proof_section, tested_section ]
       (held_cells it)
       tt
       held_fits refl
@@ -90,7 +104,8 @@ reads_entry it =
     reads_back
       [ held_section ]
       entry_section
-      [ listed_section, built_section, claimed_section, receipt_section, proof_section ]
+      [ listed_section, built_section, claimed_section, receipt_section, proof_section,
+        tested_section ]
       (entry_cells it)
       ((refl, held_fits), tt)
       entry_fits refl
@@ -101,7 +116,7 @@ reads_listed it =
     reads_back
       [ held_section, entry_section ]
       listed_section
-      [ built_section, claimed_section, receipt_section, proof_section ]
+      [ built_section, claimed_section, receipt_section, proof_section, tested_section ]
       (listed_cells it)
       ((refl, held_fits), ((refl, entry_fits), tt))
       listed_fits refl
@@ -112,7 +127,7 @@ reads_built it =
     reads_back
       [ held_section, entry_section, listed_section ]
       built_section
-      [ claimed_section, receipt_section, proof_section ]
+      [ claimed_section, receipt_section, proof_section, tested_section ]
       (built_cells it)
       ((refl, held_fits), ((refl, entry_fits), ((refl, listed_fits), tt)))
       built_fits refl
@@ -123,7 +138,7 @@ reads_claimed it =
     reads_back
       [ held_section, entry_section, listed_section, built_section ]
       claimed_section
-      [ receipt_section, proof_section ]
+      [ receipt_section, proof_section, tested_section ]
       (claimed_cells it)
       ((refl, held_fits), ((refl, entry_fits), ((refl, listed_fits), ((refl, built_fits), tt))))
       claimed_fits refl
@@ -134,7 +149,7 @@ reads_receipt it =
     reads_back
       [ held_section, entry_section, listed_section, built_section, claimed_section ]
       receipt_section
-      [ proof_section ]
+      [ proof_section, tested_section ]
       (receipt_cells it)
       ((refl, held_fits), ((refl, entry_fits), ((refl, listed_fits), ((refl, built_fits),
         ((refl, claimed_fits), tt)))))
@@ -147,11 +162,24 @@ reads_proof it =
       [ held_section, entry_section, listed_section, built_section, claimed_section,
         receipt_section ]
       proof_section
-      []
+      [ tested_section ]
       (proof_cells it)
       ((refl, held_fits), ((refl, entry_fits), ((refl, listed_fits), ((refl, built_fits),
         ((refl, claimed_fits), ((refl, receipt_fits), tt))))))
       proof_fits refl
+
+pub reads_tested : (it : Tested)
+    → read tested_section.name (tested_cells it) table ≡ some (standing_name (tested it))
+reads_tested it =
+    reads_back
+      [ held_section, entry_section, listed_section, built_section, claimed_section,
+        receipt_section, proof_section ]
+      tested_section
+      []
+      (tested_cells it)
+      ((refl, held_fits), ((refl, entry_fits), ((refl, listed_fits), ((refl, built_fits),
+        ((refl, claimed_fits), ((refl, receipt_fits), ((refl, proof_fits), tt)))))))
+      tested_fits refl
 
 -- The reader that goes on to the next stage while it is told to gets the rule of the whole commit.
 decides : (it : Export) → same (export_name it) next ≡ false

@@ -10,6 +10,7 @@ import os
 from pathlib import Path
 import re
 import runpy
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -23,6 +24,9 @@ WORKFLOWS = ROOT / ".github/workflows"
 RECORD = runpy.run_path(str(SCRIPTS / "rattle_record.py"))
 TOKEN = "${{ github.token }}"
 TESTED = "${{ needs.contract.outputs.tested_sha }}"
+# What says whether the proof of a run is of the commit that it tested, and what the job that proves tells it.
+STANDS = "python3 -I scripts/rattle_record.py stands"
+PROOF = {"PROOF_RESULT": "result", "PROVED_COMMIT": "outputs.commit"}
 CHECKOUT = r"^actions/checkout@[0-9a-f]{40}$"
 READS = {"contents": "read", "attestations": "read"}
 SIGNS = {"id-token": "write", "attestations": "write"}
@@ -265,9 +269,16 @@ class PlaceTests(unittest.TestCase):
     def test_the_gate_refuses_the_proof_of_another_commit(self):
         producers, checkout, refuse = workflow("gate")["jobs"]["gate-linux"]["steps"][:3]
         self.assertEqual((producers["name"], checkout["name"]), ("Require all producers", "Checkout"))
-        self.assertEqual(sorted(refuse), ["env", "name", "run"])
-        self.assertEqual(refuse["env"], {"PROVED_COMMIT": "${{ needs.gate-linux-proofs.outputs.commit }}"})
+        self.assertEqual(
+            refuse,
+            {
+                "name": "Refuse the proof of another commit",
+                "env": {name: f"${{{{ needs.gate-linux-proofs.{it} }}}}" for name, it in PROOF.items()},
+                "run": f"TESTED_COMMIT=$(git rev-parse HEAD) {STANDS}",
+            },
+        )
         with tempfile.TemporaryDirectory() as folder:
+            shutil.copytree(SCRIPTS, Path(folder, "scripts"))
             git(folder, "init", "--quiet")
             commits = []
             for message in ("before", "judged"):
@@ -276,9 +287,12 @@ class PlaceTests(unittest.TestCase):
             before, judged = commits
             for proved, status in ((judged, 0), (before, 1), ("", 1)):
                 with self.subTest(proved):
-                    env = {"PATH": os.environ["PATH"], "PROVED_COMMIT": proved}
-                    run = subprocess.run(["bash", "-eo", "pipefail", "-c", refuse["run"]], cwd=folder, env=env)
-                    self.assertEqual(run.returncode, status)
+                    self.assertEqual(self.ends(folder, refuse, PROOF_RESULT="success", PROVED_COMMIT=proved), status)
+
+    def ends(self, folder, step, **env):
+        env = {"PATH": os.environ["PATH"], **env}
+        done = subprocess.run(["bash", "-eo", "pipefail", "-c", step["run"]], cwd=folder, env=env, capture_output=True)
+        return done.returncode
 
     def test_main_proves_after_each_merge_and_tags_nothing_without(self):
         """A pull request is proved in the gate, and its Pipeline leaves the job out."""
@@ -291,9 +305,62 @@ class PlaceTests(unittest.TestCase):
                 self.assertEqual(
                     job, {"name": "proofs", "needs": "contract", "permissions": READS, "uses": f"./{WORKFLOW}"}
                 )
-                tag = workflow(name)["jobs"]["tag"]
-                self.assertIn("proofs", tag["needs"])
-                self.assertIn("&& needs.proofs.result == 'success'", tag["if"])
+
+    def test_main_tags_no_commit_but_the_one_that_is_proved(self):
+        same = "a" * 40
+        for name, event in (("pipeline", " && github.event_name == 'push'"), ("pipeline-post-merge", "")):
+            with self.subTest(name):
+                jobs = workflow(name)["jobs"]
+                stands = jobs["proof-stands"]
+                checkout, refuse = stands.pop("steps")
+                self.assertEqual(
+                    stands,
+                    {
+                        "name": "proof of the tested commit",
+                        "needs": ["contract", "proofs"],
+                        # It runs when the proof failed, too, and says so.
+                        "if": f"${{{{ !cancelled(){event} }}}}",
+                        "runs-on": "ubuntu-latest",
+                        "permissions": {"contents": "read"},
+                    },
+                )
+                # The script is that of the run's own commit, one of main, whichever commit was tested.
+                self.assertRegex(checkout["uses"], CHECKOUT)
+                self.assertEqual(checkout["with"], {"persist-credentials": False, "sparse-checkout": "scripts"})
+                self.assertEqual(
+                    refuse,
+                    {
+                        "name": "Refuse the proof of another commit",
+                        "env": {it: f"${{{{ needs.proofs.{PROOF[it]} }}}}" for it in PROOF} | {"TESTED_COMMIT": TESTED},
+                        "run": STANDS,
+                    },
+                )
+                for result, proved, tested, status in (
+                    ("success", same, same, 0),
+                    ("failure", same, same, 1),
+                    ("success", "b" * 40, same, 1),
+                    ("success", "", "", 1),
+                ):
+                    env = {"PROOF_RESULT": result, "PROVED_COMMIT": proved, "TESTED_COMMIT": tested}
+                    self.assertEqual(self.ends(ROOT, refuse, **env), status, env)
+                tag = jobs["tag"]
+                self.assertIn("proof-stands", tag["needs"])
+                self.assertIn("&& needs.proof-stands.result == 'success'", tag["if"])
+
+    def test_the_same_script_says_so_wherever_a_proof_lets_something_through(self):
+        """Another comparison of the two would be a decision that nobody proved."""
+        body = {path.name: path.read_text() for path in WORKFLOWS.glob("*.yml")}
+        self.assertEqual(
+            {name: text.count(STANDS) for name, text in body.items() if STANDS in text},
+            {"gate.yml": 1, "pipeline.yml": 1, "pipeline-post-merge.yml": 1},
+        )
+        for name, text in body.items():
+            self.assertNotRegex(text, r"(test|\[+) .*PROVED_COMMIT", name)
+        # Each workflow that has the decisions proved lets something through by it. The receipt has no commit of its own
+        # to compare: its job takes the tested commit, and proves what it took.
+        self.assertEqual(sorted(callers()), ["gate", "pipeline", "pipeline-post-merge"])
+        proves = [name for name, text in body.items() if WORKFLOW in text and name != Path(WORKFLOW).name]
+        self.assertEqual(sorted(proves), ["gate.yml", "pipeline-post-merge.yml", "pipeline.yml"])
 
 
 class SignerTests(unittest.TestCase):

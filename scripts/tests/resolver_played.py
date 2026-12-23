@@ -23,8 +23,12 @@ OLD_REVIEW_RUN = 590
 SECURITY_RUN = 700
 
 
-# What decides in the merge is what was judged, and what main has.
-GIVEN = SimpleNamespace(is_judged=True, is_mains=True, old_rules=[], other_base="", why="")
+def given(**changes):
+    """What git says of a merge. Unless `changes` say otherwise, it holds nothing: what decides is what was judged, and
+    what main has."""
+    files = ["packages/core/src/a.ts"]
+    nothing = {"files": files, "judged_files": files, "old_rules": [], "other_base": "", "why": ""}
+    return SimpleNamespace(**{"is_judged": True, "is_mains": True, **nothing, **changes})
 
 
 class Played:
@@ -55,14 +59,14 @@ class Played:
         return "\n".join(Path(module.__file__).read_text() for module in self.modules)
 
 
-def resolver(given=GIVEN):
-    """The resolver, loaded anew, for which git says `given` of the merge; with None, it asks git."""
+def resolver(says=given()):
+    """The resolver, loaded anew, for which git says this of the merge; with None, it asks git."""
     # Its own first: another file can have a name of it too, such as `main`.
     names = ["resolver", *(path.stem for path in RESOLVER.glob("*_*.py")), "receipt"]
     before = {name: sys.modules.pop(name) for name in names if name in sys.modules}
     path = list(sys.path)
     try:
-        sys.path.insert(0, str(RESOLVER))
+        sys.path.append(str(RESOLVER))
         importlib.import_module("resolver")
         played = Played([sys.modules[name] for name in names])
     finally:
@@ -70,8 +74,9 @@ def resolver(given=GIVEN):
         for name in names:
             sys.modules.pop(name, None)
         sys.modules.update(before)
-    if given is not None:
-        played["merge_given"] = lambda *_: given
+    if says is not None:
+        played["merge_given"] = lambda *_: says
+        played["head_files"] = lambda *_: says.files
     return played
 
 
@@ -144,7 +149,6 @@ class FakeGitHub:
         comments=(),
         labels=(),
         gate_runs=None,
-        files=("packages/core/src/a.ts",),
         threads=((),),
         head=HEAD,
         events=(),
@@ -166,9 +170,7 @@ class FakeGitHub:
             "user": {"login": "cdeust", "type": "User"},
             "head": {"sha": head, "repo": {"full_name": REPO}},
             "base": {"ref": "main", "repo": {"full_name": REPO}},
-            "changed_files": len(files),
         }
-        self.files = list(files)
         self.threads = threads  # one tuple of review threads per page
         self.events, self.pushes, self.pulls = list(events), list(pushes), list(pulls)
         self.writes = []
@@ -226,8 +228,6 @@ class FakeGitHub:
             return self.pushes
         if path == f"{prefix}/issues/{PR}/comments":
             return self.comments
-        if path == f"{prefix}/pulls/{PR}/files":
-            return [{"filename": name} for name in self.files]
         raise AssertionError(f"unexpected records {path}")
 
 

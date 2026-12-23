@@ -10,7 +10,7 @@ Refused: proof_record/src/main.rt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -47,5 +47,5 @@
+@@ -48,5 +48,5 @@
          return Kind::Missing;
      }
 -    if it.completed && it.succeeded { Kind::Passed } else { Kind::NotPassed }
@@ -28,7 +28,7 @@ Refused: proof_record/src/main.rt
      }
 --- a/proof_record/src/main.rt
 +++ b/proof_record/src/main.rt
-@@ -63,5 +63,5 @@
+@@ -78,5 +78,5 @@
      ensures { result ≡ specs.entry it }
  {
 -    if it.is_file || it.is_program { Entry::Counted } else { Entry::Refused }

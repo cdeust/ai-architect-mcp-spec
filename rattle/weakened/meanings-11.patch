@@ -1,25 +1,36 @@
 The code and its `specs` say the same, and a theorem about them is false.
 
-merge_hold: meaning of push_run: a run of a push that was cancelled tests the commit.
+merge_hold: meaning of landing: a change of what judges a pull request is merged by the resolver.
 
-Refused: merge_hold/proofs/After.antt
+Refused: merge_hold/proofs/Holds.antt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -254,5 +254,5 @@
-     ensures { result ≡ specs.push_run it }
- {
--    if it.by_push && it.same_commit && it.of_pipeline && it.on_main && (it.to_come || it.said) {
-+    if it.by_push && it.same_commit && it.of_pipeline && it.on_main {
-         Answer::Yes
-     } else {
+@@ -236,7 +236,4 @@
+         return Outcome::OtherBase;
+     }
+-    if it.changes_its_judge {
+-        return Outcome::ByHand;
+-    }
+     if it.other_judges {
+         return Outcome::OtherJudges;
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -196,6 +196,5 @@
- push_run it =
-     cond
--      (and it.by_push (and it.same_commit (and it.of_pipeline (and it.on_main
--        (or it.to_come it.said)))))
-+      (and it.by_push (and it.same_commit (and it.of_pipeline it.on_main)))
-       Yes No
+@@ -72,6 +72,6 @@
+         (cond it.open_thread OpenThread
+           (cond it.old_rules OldRules (cond it.other_base OtherBase
+-            (cond it.changes_its_judge ByHand (cond it.other_judges OtherJudges
+-              (cond it.is_stale StaleResult Merged)))))) Unapproved))))
++            (cond it.other_judges OtherJudges
++              (cond it.is_stale StaleResult Merged))))) Unapproved))))
+       Closed
  
+@@ -89,6 +89,6 @@
+ abbrev pub landing : Landing → Outcome
+ landing it =
+-    cond it.old_rules OldRules (cond it.other_base OtherBase (cond it.changes_its_judge ByHand
+-      (cond it.other_judges OtherJudges (cond it.is_stale StaleResult Merged))))
++    cond it.old_rules OldRules (cond it.other_base OtherBase
++      (cond it.other_judges OtherJudges (cond it.is_stale StaleResult Merged)))
+ 
+ abbrev pub its_request : Pull → Said

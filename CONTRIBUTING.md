@@ -362,9 +362,10 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   `gh attestation verify`), it does not prove them again:
   the files of `main` say so, never those of the pull request. A file that asks
   a table, reads one or says how the proof is made goes on the list
-  `rattle/surface.json`; `scripts/tests/test_ci_surface.py` finds one that does
-  not.
-  `gate-linux` needs it and compares its commit with the one judged, so a
+  `rattle/surface.json`, and so does one that the resolver or the review names;
+  `scripts/tests/test_ci_surface.py` finds one that does not.
+  `gate-linux` needs it and asks whether the proof is of the commit judged
+  (`scripts/rattle_record.py stands`, which reads that from a proved table), so a
   decision whose proof fails, is left out or is of another commit is a red gate
   ([`docs/design/proved-ci-decisions.md`](docs/design/proved-ci-decisions.md)).
   `gate-macos` (macOS 26) stays one job that runs the whole gate, as
@@ -453,14 +454,19 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   proofs (the part `proves` of `rattle/surface.json` and, anywhere in
   `rattle/`, the files that Bazel reads for itself: `BUILD`, `*.bazel`,
   `*.bzl`, `.bazel*`, `MODULE.bazel.lock`, `WORKSPACE*`), which the resolver
-  holds with "the PR changes what judges it, and the owner merges it by
-  hand"; one whose file listing may be partial (GitHub lists 3000 files at
-  most; the listing must hold exactly the PR's `changed_files`); and
-  one the gate refuses for a change to `onlyBuiltDependencies`, to the
+  holds with "the PR changes what judges it, and the owner merges it by hand";
+  and one the gate refuses for a change to `onlyBuiltDependencies`, to the
   lockfile entries of a dependency it lists (a Dependabot update of
-  better-sqlite3 included) or to the hosted lanes. No agent merges. A
-  release tag waits for the tests after the merge and for the proofs, and the
-  SEC-009 receipt names both.
+  better-sqlite3 included) or to the hosted lanes. No agent merges. git says
+  which files the merge changes in `main`, and there is no limit to their
+  number, as there is to those that GitHub lists. It says too which ones the
+  judged commit had otherwise than the `main` that it was made with. When one
+  of those judges a pull request, the gate ran by files of the pull request,
+  so the merge is held even if `main` has the same by now: merge `main` into
+  the branch, and the gate runs by those of `main`. A release tag waits for
+  the tests after the merge and for the proofs, which must be of the commit
+  that was tested (the job `proof-stands`), and the SEC-009 receipt names
+  both.
 - A successful Claude action alone is not a completed review (#361). After the
   action succeeds, its job must observe a published receipt of this run, using
   the resolver's parser from the trusted default branch. Either `approve` or

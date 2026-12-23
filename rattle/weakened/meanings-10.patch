@@ -6,7 +6,7 @@ Refused: merge_hold/proofs/After.antt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -294,5 +294,5 @@
+@@ -303,5 +303,5 @@
          return Tester::ThePush;
      }
 -    if it.woken_by_review && !it.started_again { Tester::TheMerge } else { Tester::ThisRun }
@@ -15,7 +15,7 @@ Refused: merge_hold/proofs/After.antt
  
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -206,5 +206,5 @@
+@@ -204,5 +204,5 @@
      cond it.merged_before
        (cond it.push_covers ThePush
 -        (cond it.woken_by_review (cond it.started_again ThisRun TheMerge) ThisRun))

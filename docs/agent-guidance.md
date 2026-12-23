@@ -28,10 +28,10 @@ pull request that edits `claude-review.yml` (the action refuses to review a work
 that differs from main's, so no verdict comes), a pull request from a fork (no review job
 runs for it), a Dependabot update that is not low-risk (Dependabot's runs get no
 review secret), and a pull request that changes what judges it (the gate workflows,
-`.github/gate/`, `claude-review.yml`, `pnpm-workspace.yaml`, any `.npmrc`, what runs the
-proofs, or a file listing GitHub may have cut at 3000, held by the resolver; the lockfile
-entry of better-sqlite3, `onlyBuiltDependencies` or the hosted lanes, refused by the gate:
-CONTRIBUTING.md, "Continuous integration"). No agent merges, by hand or otherwise.
+`.github/gate/`, `claude-review.yml`, `pnpm-workspace.yaml`, any `.npmrc` or what runs the
+proofs, held by the resolver; the lockfile entry of better-sqlite3,
+`onlyBuiltDependencies` or the hosted lanes, refused by the gate: CONTRIBUTING.md,
+"Continuous integration"). No agent merges, by hand or otherwise.
 CI is the authority: it exists to catch regressions and enforce the engineering standards.
 
 ## CI contract for agents and routines

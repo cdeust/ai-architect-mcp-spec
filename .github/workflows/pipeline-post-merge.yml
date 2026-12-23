@@ -845,14 +845,36 @@ jobs:
           CLAUDE_CONFIG_DIR: ${{ env.CI_WORK }}/claude
         run: bash -eo pipefail -c "$CI_COMMAND"
 
+  # The success of `proofs` says that the decisions of some commit are proved. A proved table says whether that is the
+  # commit that is about to be tagged. It is a job apart: the one that tags holds a key that writes, and checks nothing
+  # out. This one takes the script from the commit of the run, which is one of main.
+  proof-stands:
+    name: proof of the tested commit
+    needs: [contract, proofs]
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Refuse the proof of another commit
+        env:
+          PROOF_RESULT: ${{ needs.proofs.result }}
+          PROVED_COMMIT: ${{ needs.proofs.outputs.commit }}
+          TESTED_COMMIT: ${{ needs.contract.outputs.tested_sha }}
+        run: python3 -I scripts/rattle_record.py stands
+
   tag:
     # Publish only after the proofs and all five categories pass on the actual merge commit.
-    needs: [contract, proofs, unit, regression, e2e, environment, install]
+    needs: [contract, proof-stands, unit, regression, e2e, environment, install]
     if: >-
       !cancelled()
       && github.event_name == 'workflow_run'
       && needs.contract.result == 'success'
-      && needs.proofs.result == 'success'
+      && needs.proof-stands.result == 'success'
       && needs.unit.result == 'success'
       && needs.regression.result == 'success'
       && needs.e2e.result == 'success'

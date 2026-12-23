@@ -275,12 +275,13 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
 
-      # The success of the job says that the decisions of some commit are proved. When it says of none, the commit is
-      # empty, and no commit has that name.
+      # The success of the job says that the decisions of some commit are proved. A proved table says whether that is
+      # the commit that is judged here (docs/design/proved-ci-decisions.md).
       - name: Refuse the proof of another commit
         env:
+          PROOF_RESULT: ${{ needs.gate-linux-proofs.result }}
           PROVED_COMMIT: ${{ needs.gate-linux-proofs.outputs.commit }}
-        run: test "$PROVED_COMMIT" = "$(git rev-parse HEAD)"
+        run: TESTED_COMMIT=$(git rev-parse HEAD) python3 -I scripts/rattle_record.py stands
 
       - name: Point the base of the gate at the first parent of the commit this event judges
         env:

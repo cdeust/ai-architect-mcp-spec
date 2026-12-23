@@ -8,8 +8,8 @@ Refused: proof_record/src/main.rt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -205,5 +205,5 @@
-     }
+@@ -202,5 +202,5 @@
+ {
      if !it.low_risk && !(it.reviewed && it.approved) {
 -        return Some(Outcome::Unapproved);
 +        return None;
@@ -17,7 +17,7 @@ Refused: proof_record/src/main.rt
      if it.open_thread { Some(Outcome::OpenThread) } else { None }
 --- a/proof_record/src/main.rt
 +++ b/proof_record/src/main.rt
-@@ -144,5 +144,5 @@
+@@ -159,5 +159,5 @@
      ensures { result ≡ specs.receipt it }
  {
 -    if it.known_kind && it.known_signer && it.of_main && it.whole && it.same_run && it.same_manifest {

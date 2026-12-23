@@ -1,0 +1,15 @@
+The code of each rule is no longer what its `specs` say.
+
+merge_hold: rule of push_run: a run of a push that was cancelled tests the commit.
+
+Refused: merge_hold/src/main.rt
+
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -263,5 +263,5 @@
+     ensures { result ≡ specs.push_run it }
+ {
+-    if it.by_push && it.same_commit && it.of_pipeline && it.on_main && (it.to_come || it.said) {
++    if it.by_push && it.same_commit && it.of_pipeline && it.on_main {
+         Answer::Yes
+     } else {

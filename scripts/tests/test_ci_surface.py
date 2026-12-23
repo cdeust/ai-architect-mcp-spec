@@ -1,6 +1,7 @@
 """rattle/surface.json, the list of what turns a fact into a decision, against the repository, and what a commit has
 of it (scripts/lib/surface.py, docs/design/proved-ci-decisions.md)."""
 
+import ast
 import json
 from pathlib import Path
 import re
@@ -97,7 +98,91 @@ NAMING = {path for path, text in WORKFLOW_TEXTS.items() if NAMES.search(text)}
 STARTERS = callers_of(NAMING, WORKFLOW_TEXTS) - NAMING
 
 
+def strings_of(path):
+    """What a program says to others, and what a workflow runs and says, neither with what it tells of itself."""
+    text = (ROOT / path).read_text()
+    if not path.endswith(".py"):
+        return strings_in(yaml.safe_load(text))
+    tree = ast.parse(text)
+    alone = {id(it.value) for it in ast.walk(tree) if isinstance(it, ast.Expr)}
+    strings = (it for it in ast.walk(tree) if isinstance(it, ast.Constant) and id(it) not in alone)
+    return [it.value for it in strings if isinstance(it.value, str)]
+
+
+def strings_in(value):
+    if isinstance(value, dict | list):
+        return [one for it in (value.values() if isinstance(value, dict) else value) for one in strings_in(it)]
+    return [value] if isinstance(value, str) else []
+
+
+def named_in(strings, files):
+    """The files and the folders that these name: whole, or after what stands before them, as in /contents/ci.json.
+    A command that begins with a slash is the file that Claude Code runs for it.
+    source: https://code.claude.com/docs/en/slash-commands, "Project commands".
+    """
+    there = {str(one) for path in files for one in (Path(path), *Path(path).parents)}
+    named = set()
+    for word in (word for one in strings for word in re.findall(r"[\w./-]+", one.replace("\\", ""))):
+        parts = word.strip("/").rstrip(".").split("/")
+        ends = ("/".join(parts[at:]) for at in range(len(parts)))
+        named |= {next((end for end in ends if end in there - {"."}), None), f".claude/commands{word}.md"} & there
+    return named
+
+
+# What a merge is judged by beside the tables: what the resolver names, and what the review names, which it counts.
+# tested_receipt.py decides nothing, and docs/ is where a message sends its reader.
+REVIEWED_BY = ".github/workflows/claude-review.yml"
+JUDGED_BY = sorted({REVIEWED_BY, *files_of(".github/claude-review")} - {".github/claude-review/tested_receipt.py"})
+POLICY = {
+    path
+    for one in JUDGED_BY
+    if one.endswith((".py", ".yml"))
+    for path in named_in(strings_of(one), the_files())
+    if not path.startswith("docs/")
+}
+
+
 class ListTests(unittest.TestCase):
+    def test_whatever_the_merge_is_judged_by_is_on_it(self):
+        """A pull request can change one of them while main changes another, and nobody judged the two together."""
+        self.assertLessEqual(
+            {"ci.json", REVIEWED_BY, "REVIEW.md", "CLAUDE.md", ".claude/commands/review-pr.md", ".github/gate"}
+            | {"scripts/ci_review_budget.py", "pnpm-workspace.yaml", "rattle/surface.json", "scripts/lib"},
+            POLICY,
+        )
+        # A folder is, when each file of it is.
+        self.assertEqual({it for path in POLICY for it in files_of(path) if not covers(it)}, set())
+        # The agents that the command starts, by a name of theirs that is no path.
+        self.assertTrue(covers(".claude/agents"))
+
+    def test_whatever_the_owner_merges_by_hand_is_on_it(self):
+        judges = resolver()["judges_the_pull_request"]
+        by_hand = [path for path in the_files() if judges(path)]
+        self.assertIn(".github/workflows/gate-lane.yml", by_hand)
+        self.assertEqual([path for path in by_hand if not covers(path)], [])
+
+    def test_a_path_is_found_however_it_is_named(self):
+        files = ["ci.json", "docs/a.md", "scripts/a_b.py", ".github/x/y.yml", ".claude/commands/look.md"]
+        for text, named in (
+            ("/repos/{repository}/contents/ci.json", {"ci.json"}),
+            ("python3 -I scripts/a_b.py && x", {"scripts/a_b.py"}),
+            ("./scripts/a_b.py", {"scripts/a_b.py"}),
+            ("review-config/.github/x/", {".github/x"}),
+            (r"\.github/x/y\.yml", {".github/x/y.yml"}),
+            ("See docs/a.md.", {"docs/a.md"}),
+            ("/look at: 7", {".claude/commands/look.md"}),
+            ("scripts", {"scripts"}),
+            ("a script, ci-json, my.json and . or /", set()),
+        ):
+            with self.subTest(text):
+                self.assertEqual(named_in([text], files), named)
+
+    def test_what_a_program_tells_of_itself_names_nothing(self):
+        said = strings_of(".github/claude-review/low_risk.py")
+        self.assertIn("low_risk_files", said)
+        self.assertFalse([one for one in said if "Dependabot minor or patch" in one])
+        self.assertEqual(strings_in({"a": ["x", {"b": "y", "c": 7}], "d": None}), ["x", "y"])
+
     def test_every_file_that_names_what_decides_is_on_it(self):
         files = the_files()
         self.assertLessEqual({SURFACE["LIST"], BUILT, *TABLES}, {*files})
@@ -152,7 +237,13 @@ class ListTests(unittest.TestCase):
     def test_every_table_is_proved_and_every_program_that_asks_one_names_it(self):
         self.assertEqual(sorted({"rattle", *TABLES} - {"scripts/rattle-record.table.tsv"}), LISTED["proved"])
         self.assertIn("scripts/rattle-record.table.tsv", LISTED["proves"])
-        idle = [path for path in LISTED["asks"] if not any(map(NAMES.search, texts_of(path))) and path not in STARTERS]
+        judges = resolver()["judges_the_pull_request"]
+        by_hand = {path for path in the_files() if judges(path)}
+
+        def is_asked(path):
+            return path in STARTERS or bool({path, *files_of(path)} & (POLICY | by_hand))
+
+        idle = [path for path in LISTED["asks"] if not any(map(NAMES.search, texts_of(path))) and not is_asked(path)]
         self.assertEqual(idle, [])
 
     def test_every_workflow_that_starts_one_of_the_list_is_on_it(self):

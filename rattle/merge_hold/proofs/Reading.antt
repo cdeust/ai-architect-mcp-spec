@@ -14,9 +14,9 @@ from Rattle.merge_hold.specs use
     surface_name, table, tester_name, thread, thread_cells, thread_of, thread_section
 from Rattle.merge_hold.types use
     ByHand, Check, Closed, Draft, File, Given, Judged, Kind, Label, Landed, Landing, Merged,
-    Missing, NotPassed, OldRules, OpenThread, OtherBase, Outcome, Passed, Proved, PushRun,
-    ReviewRun, Said, Stale, StaleResult, Surface, Tester, TheMerge, ThePush, ThisRun, Thread,
-    Title, Unapproved
+    Missing, NotPassed, OldRules, OpenThread, OtherBase, OtherJudges, Outcome, Passed, Proved,
+    PushRun, ReviewRun, Said, Stale, StaleResult, Surface, Tester, TheMerge, ThePush, ThisRun,
+    Thread, Title, Unapproved
 from Rattle.row_search.specs use answer_name, held, held_cells, held_section
 from Rattle.row_search.specs.Lemmas.Search use answer_name_fits, held_fits
 from Rattle.row_search.types use Tally
@@ -41,6 +41,7 @@ merge_name_fits Unapproved = refl
 merge_name_fits OpenThread = refl
 merge_name_fits OldRules = refl
 merge_name_fits OtherBase = refl
+merge_name_fits OtherJudges = refl
 merge_name_fits StaleResult = refl
 merge_name_fits Merged = refl
 
@@ -248,6 +249,7 @@ decides Unapproved = refl
 decides OpenThread = refl
 decides OldRules = refl
 decides OtherBase = refl
+decides OtherJudges = refl
 decides StaleResult = refl
 decides Merged = refl
 

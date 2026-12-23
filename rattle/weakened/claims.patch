@@ -10,7 +10,7 @@ Refused: proof_record/proofs/Guarantee.antt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -316,5 +316,4 @@
+@@ -325,5 +325,4 @@
  }
  
 -#[never_panics]
@@ -26,7 +26,7 @@ Refused: proof_record/proofs/Guarantee.antt
      always io { specs.Own (specs.Printing specs.output) io.log }
 --- a/proof_record/src/main.rt
 +++ b/proof_record/src/main.rt
-@@ -428,5 +428,4 @@
+@@ -225,5 +225,4 @@
  }
  
 -#[never_panics]

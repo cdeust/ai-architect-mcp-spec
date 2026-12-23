@@ -18,10 +18,11 @@ AllAllow it =
       → (one.is_there_once ≡ true) × (one.completed ≡ true) × (one.succeeded ≡ true))
     × (it.is_open ≡ true) × (it.is_draft ≡ false) × (it.title_holds ≡ false)
     × ((label : Bool) → Among label it.labels → label ≡ false)
-    × ((one : File) → Among one it.files → is_by_hand one ≡ false)
     × (or it.low_risk (and (finds read_it it.reviews) it.approved) ≡ true)
     × ((one : Thread) → Among one it.threads → holds one ≡ false)
     × (it.old_rules ≡ false) × (it.other_base ≡ false)
+    × ((one : File) → Among one it.files → is_by_hand one ≡ false)
+    × ((one : File) → Among one it.judged_files → is_by_hand one ≡ false)
     × ((it.given.is_judged ≡ true) ⊎ (it.given.is_mains ≡ true))
 
 -- Each stage reads some of it, and together they are the rule of the whole.
@@ -31,9 +32,9 @@ the_stages_are_the_rule it = grind_qf
 let_in : (stopped : Bool) (it : Pull)
     → cond stopped false (is_merged (merge it)) ≡ true
     → (stopped ≡ false) × (it.is_open ≡ true) × (it.is_draft ≡ false) × (it.title_holds ≡ false)
-      × (it.label_holds ≡ false) × (it.changes_its_judge ≡ false)
-      × (or it.low_risk (and it.reviewed it.approved) ≡ true) × (it.open_thread ≡ false)
-      × (it.old_rules ≡ false) × (it.other_base ≡ false) × (it.is_stale ≡ false)
+      × (it.label_holds ≡ false) × (or it.low_risk (and it.reviewed it.approved) ≡ true)
+      × (it.open_thread ≡ false) × (it.old_rules ≡ false) × (it.other_base ≡ false)
+      × (it.changes_its_judge ≡ false) × (it.other_judges ≡ false) × (it.is_stale ≡ false)
 let_in stopped it is = grind_qf
 
 lets_in : (stopped : Bool) (it : Pull)
@@ -42,14 +43,16 @@ lets_in : (stopped : Bool) (it : Pull)
     → it.is_draft ≡ false
     → it.title_holds ≡ false
     → it.label_holds ≡ false
-    → it.changes_its_judge ≡ false
     → or it.low_risk (and it.reviewed it.approved) ≡ true
     → it.open_thread ≡ false
     → it.old_rules ≡ false
     → it.other_base ≡ false
+    → it.changes_its_judge ≡ false
+    → it.other_judges ≡ false
     → it.is_stale ≡ false
     → cond stopped false (is_merged (merge it)) ≡ true
-lets_in stopped it on opened ready titled labelled judged reviewed settled ruled based fresh =
+lets_in stopped it on opened ready titled labelled reviewed settled ruled based kept judged
+    fresh =
     grind_qf
 
 asks_a_review : (stopped : Bool) (it : Pull)
@@ -72,6 +75,11 @@ refuses_the_gate : (stopped : Bool) (it : Pull)
     → it.other_base ≡ true
     → cond stopped false (is_merged (merge it)) ≡ false
 refuses_the_gate stopped it is = grind_qf
+
+keeps_its_judges : (stopped : Bool) (it : Pull)
+    → or it.changes_its_judge it.other_judges ≡ true
+    → cond stopped false (is_merged (merge it)) ≡ false
+keeps_its_judges stopped it is = grind_qf
 
 has_passed : (it : Check)
     → is_not_passed it ≡ false
@@ -142,25 +150,37 @@ pub another_base_merges_nothing : (it : Request)
 another_base_merges_nothing it is =
     refuses_the_gate (finds is_not_passed it.checks) (pull_of it) is
 
+-- Nor does a pull request that chose what judged it, however many other files it changed: whether the merge would give
+-- main one of those that judge, or the gate ran by another than main had then.
+pub another_judge_merges_nothing : (it : Request)
+    → or (finds is_by_hand it.files) (finds is_by_hand it.judged_files) ≡ true
+    → is_let_in it ≡ false
+another_judge_merges_nothing it is =
+    keeps_its_judges (finds is_not_passed it.checks) (pull_of it) is
+
 -- ---- The whole pull request
 
 -- A pull request is merged only if every one allows it. One that doesn't, anywhere, holds it.
 pub merged_only_if_all_allow : (it : Request) → is_let_in it ≡ true → AllAllow it
 merged_only_if_all_allow it is =
-    let (passed, opened, ready, titled, labelled, judged, reviewed, settled, ruled, based, fresh) =
+    let (passed, opened, ready, titled, labelled, reviewed, settled, ruled, based, kept, judged,
+          fresh) =
         let_in (finds is_not_passed it.checks) (pull_of it) is in
     (λ one among. has_passed one (none_counts is_not_passed it.checks one passed among),
       opened, ready, titled,
       λ label among. none_counts (λ (this : Bool). this) it.labels label labelled among,
-      λ one among. none_counts is_by_hand it.files one judged among,
       reviewed,
       λ one among. none_counts holds it.threads one settled among,
-      ruled, based, fresh_is_proved it.given fresh)
+      ruled, based,
+      λ one among. none_counts is_by_hand it.files one kept among,
+      λ one among. none_counts is_by_hand it.judged_files one judged among,
+      fresh_is_proved it.given fresh)
 
 -- And if every one allows it, it is merged.
 pub merged_if_all_allow : (it : Request) → AllAllow it → is_let_in it ≡ true
 merged_if_all_allow it
-    (passed, opened, ready, titled, labelled, judged, reviewed, settled, ruled, based, proved) =
+    (passed, opened, ready, titled, labelled, reviewed, settled, ruled, based, kept, judged,
+      proved) =
     lets_in (finds is_not_passed it.checks) (pull_of it)
       (none_is_found is_not_passed it.checks
         (λ one among.
@@ -168,10 +188,12 @@ merged_if_all_allow it
           passes one once ended well))
       opened ready titled
       (none_is_found (λ (this : Bool). this) it.labels labelled)
-      (none_is_found is_by_hand it.files judged)
       reviewed
       (none_is_found holds it.threads settled)
-      ruled based (proved_is_fresh it.given proved)
+      ruled based
+      (none_is_found is_by_hand it.files kept)
+      (none_is_found is_by_hand it.judged_files judged)
+      (proved_is_fresh it.given proved)
 
 -- ---- The review
 
@@ -189,8 +211,8 @@ pub such_a_review_counts : (it : ReviewRun)
     → read_it it ≡ true
 such_a_review_counts it head ended base read = grind_qf
 
--- Nothing but a small update of the dependencies is merged without such a review, however many others there are: those of
--- an older head, or of this one against the base that it had before.
+-- Nothing but a small update of the dependencies is merged without such a review, however many others there are: those
+-- of an older head, or of this one against the base that it had before.
 pub merged_on_a_review_of_it : (it : Request)
     → is_let_in it ≡ true
     → it.low_risk ≡ false

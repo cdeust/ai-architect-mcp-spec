@@ -28,7 +28,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from resolver_played import (
     HEAD, MERGED, OLD_HEAD, OLD_REVIEW_RUN, PR, PROVED, REPO, REVIEW_RUN, SECURITY_RUN, FakeGitHub, comment, event,
-    gate_jobs, gate_run, resolver, review_run, thread,
+    gate_jobs, gate_run, given, resolver, review_run, thread,
 )
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -56,12 +56,12 @@ PROVED_FILES = ("rattle/merge_hold/src/main.rt", "rattle/merge_hold/proofs/Lib.a
 class MergeRuleTests(unittest.TestCase):
     """Scenario -> outcome. A merge is the one PUT; a hold or a refusal writes nothing."""
 
-    def resolve(self, api, source=None):
-        ns = resolver()
+    def resolve(self, api, source=None, says=given()):
+        ns = resolver(says)
         return ns, ns["resolve"](event(source or gate_run()), REPO, api, False)
 
-    def held(self, api, fragment, source=None):
-        ns = resolver()
+    def held(self, api, fragment, source=None, says=given()):
+        ns = resolver(says)
         with self.assertRaises(ns["PostMergeError"]) as caught:
             ns["resolve"](event(source or gate_run()), REPO, api, False)
         self.assertIn(fragment, str(caught.exception))
@@ -92,39 +92,51 @@ class MergeRuleTests(unittest.TestCase):
             *(((name,), name) for name in PROOF_FILES),
         ):
             with self.subTest(files=files):
-                message, _ = self.held(FakeGitHub(comments=[comment("approve")], files=files),
-                                       "merge held: the PR changes what judges it, and the owner merges it by hand: ")
-                self.assertTrue(message.endswith(named), message)
+                said = f"merge held: the PR changes what judges it, and the owner merges it by hand: {named}"
+                # Whether its own gate ran by them or not: a file can come back that main took and gave back.
+                for judged_files in (files, ["README.md"], []):
+                    message = self.held_by_git(files=files, judged_files=judged_files)
+                    self.assertEqual(message, said)
+                # Main has them by now, so the merge changes none.
+                message = self.held_by_git(files=["README.md"], judged_files=files)
+                self.assertEqual(message, (
+                    "merge held: the gate of this head ran by files that the PR changed, and not by those that main "
+                    f"had: {named}. Merge main into the branch: the gate then runs by those of main. "
+                    f"{resolver()['NEW_HEAD']}"
+                ))
+
+    def held_by_git(self, **says):
+        return self.held(FakeGitHub(comments=[comment("approve")]), "merge held: ", says=given(**says))[0]
 
     def test_an_npmrc_anywhere_is_held_for_the_owner_s_hand(self):
         # Review L2 of #419: the install reads the PR's .npmrc (modules-dir, virtual-store-dir).
         for files in ((".npmrc",), ("packages/core/.npmrc",)):
             with self.subTest(files=files):
-                message, _ = self.held(FakeGitHub(comments=[comment("approve")], files=files),
-                                       "merge held: the PR changes what judges it")
+                message = self.held_by_git(files=files)
+                self.assertTrue(message.startswith("merge held: the PR changes what judges it"), message)
                 self.assertTrue(message.endswith(files[0]), message)
 
-    def test_a_listing_that_may_be_partial_is_held(self):
-        # Review L1 of #419: GitHub lists 3000 files at most; a gate workflow beyond them would go unseen.
-        many = [f"docs/f{i}.md" for i in range(3000)]
-        api = FakeGitHub(comments=[comment("approve")], files=many)
-        self.held(api, "merge held: GitHub lists the PR's files only in part, and the owner merges it by hand")
-        api = FakeGitHub(comments=[comment("approve")], files=many[:2999])
-        self.resolve(api)
-        self.assertEqual(len(api.writes), 1)
-        for listed, declared in ((1, 2), (2, 1), (1, None)):
-            with self.subTest(listed=listed, declared=declared):
-                api = FakeGitHub(comments=[comment("approve")], files=many[:listed])
-                api.pr["changed_files"] = declared
-                self.held(api, "merge held: GitHub lists the PR's files only in part")
+    def test_its_own_modules_never_stand_for_those_of_python(self):
+        """A file of its folder that has the name of one would otherwise be what `import tempfile` gives."""
+        with tempfile.TemporaryDirectory() as directory:
+            shutil.copytree(ROOT / ".github/claude-review", Path(directory, ".github/claude-review"))
+            for path in ("rattle/surface.json", "scripts/lib/proved_table.py", "scripts/lib/surface.py"):
+                Path(directory, path).parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy(ROOT / path, Path(directory, path))
+            for name in ("tempfile", "json", "runpy"):
+                planted = Path(directory, f".github/claude-review/{name}.py")
+                planted.write_text("raise SystemExit('not that of Python')\n")
+            done = subprocess.run([sys.executable, "-I", ".github/claude-review/resolver.py"], cwd=directory,
+                                  env={"PATH": os.environ["PATH"]}, capture_output=True, text=True)
+        self.assertEqual((done.returncode, done.stderr.strip()), (1, "post-merge: resolver requires workflow_run"))
 
     def test_a_pr_that_does_not_touch_what_judges_it_merges_on_its_review(self):
         for files in ((".github/workflows/pipeline.yml",), (".github/workflows/agate.yml",),
                       ("docs/gate.yml",), ("scripts/gate/gate-lib.mjs",), ("packages/x/pnpm-workspace.yaml",),
                       ("docs/npmrc.md",), ("x.npmrc",), *((name,) for name in PROVED_FILES)):
             with self.subTest(files=files):
-                api = FakeGitHub(comments=[comment("approve")], files=files)
-                self.resolve(api)
+                api = FakeGitHub(comments=[comment("approve")])
+                self.resolve(api, says=given(files=files, judged_files=files))
                 self.assertEqual(len(api.writes), 1)
 
     def test_the_review_finishing_last_merges_on_the_gate_of_the_same_head(self):
@@ -252,14 +264,13 @@ class MergeRuleTests(unittest.TestCase):
             ("a closed one", {"state": "closed"}, []),
             ("a title", {"title": "Do not merge"}, []),
             ("a label", {"labels": [{"name": "Hold"}]}, []),
-            ("a gate file", {"files": (".github/workflows/gate.yml",)}, ["files"]),
-            ("no review", {}, ["files", "review"]),
+            ("no review", {}, ["review"]),
         ):
             with self.subTest(name):
-                api = FakeGitHub(files=change.get("files", ("a.ts",)))
-                api.pr.update({key: value for key, value in change.items() if key != "files"})
+                api = FakeGitHub()
+                api.pr.update(change)
                 calls, records = [], api.records
-                kinds = {"/files": "files", "/comments": "review", "/commits": "commits"}
+                kinds = {"/comments": "review", "/commits": "commits"}
                 api.records = lambda path, key=None: (
                     calls.extend(kind for end, kind in kinds.items() if path.endswith(end)), records(path, key))[1]
                 api.page_of_threads = lambda _: self.fail("the threads were read")

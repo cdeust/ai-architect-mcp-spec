@@ -1,12 +1,14 @@
 The code and its `specs` say the same, and a theorem about them is false.
 
 merge_hold: meaning of request: a draft is merged.
+proof_record: meaning of claimed: a program that claims less than to print its table is proved.
 
 Refused: merge_hold/proofs/Holds.antt
+Refused: proof_record/proofs/Properties.antt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -172,7 +172,4 @@
+@@ -174,7 +174,4 @@
          return Some(Outcome::Closed);
      }
 -    if it.is_draft {
@@ -16,20 +18,20 @@ Refused: merge_hold/proofs/Holds.antt
          return Some(Outcome::Title);
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -67,10 +67,10 @@
+@@ -68,10 +68,10 @@
  abbrev pub merge : Pull → Outcome
  merge it =
 -    cond it.is_open (cond it.is_draft Draft (cond it.title_holds Title (cond it.label_holds Label
 +    cond it.is_open (cond it.title_holds Title (cond it.label_holds Label
-       (cond it.changes_its_judge ByHand
-         (cond (or it.low_risk (and it.reviewed it.approved))
-           (cond it.open_thread OpenThread
-             (cond it.old_rules OldRules (cond it.other_base OtherBase
--              (cond it.is_stale StaleResult Merged)))) Unapproved)))))
-+              (cond it.is_stale StaleResult Merged)))) Unapproved))))
+       (cond (or it.low_risk (and it.reviewed it.approved))
+         (cond it.open_thread OpenThread
+           (cond it.old_rules OldRules (cond it.other_base OtherBase
+             (cond it.changes_its_judge ByHand (cond it.other_judges OtherJudges
+-              (cond it.is_stale StaleResult Merged)))))) Unapproved))))
++              (cond it.is_stale StaleResult Merged)))))) Unapproved)))
        Closed
  
-@@ -78,6 +78,6 @@
+@@ -79,6 +79,6 @@
  abbrev pub request : Said → Option Outcome
  request it =
 -    cond it.is_open (cond it.is_draft (some Draft) (cond it.title_holds (some Title)
@@ -38,3 +40,21 @@ Refused: merge_hold/proofs/Holds.antt
 +      (cond it.label_holds (some Label) none)) (some Closed)
  
  abbrev pub review : Judged → Option Outcome
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -135,5 +135,5 @@
+     ensures { result ≡ specs.claimed it }
+ {
+-    if it.claims_print && it.weaken_sources { Export::Exported } else { Export::NotExported }
++    if it.weaken_sources { Export::Exported } else { Export::NotExported }
+ }
+ 
+--- a/proof_record/specs/Lib.antt
++++ b/proof_record/specs/Lib.antt
+@@ -55,5 +55,5 @@
+ 
+ abbrev pub claimed : Claimed → Export
+-claimed it = cond (and it.claims_print it.weaken_sources) Exported NotExported
++claimed it = cond it.weaken_sources Exported NotExported
+ 
+ abbrev pub its_listed : Commit → Listed

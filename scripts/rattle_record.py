@@ -6,6 +6,9 @@
                                    as the commit that it runs from has it
   rattle_record.py ask <file>      prints the number of the run of main that signed that it proved what
                                    the manifest in that file says, or nothing
+  rattle_record.py stands          fails unless the proof of this run is of the commit that the run
+                                   tested: PROOF_RESULT is the result of the job that proves,
+                                   PROVED_COMMIT the commit that it names, and TESTED_COMMIT the other
 
 A commit does not say of itself that it was proved. ci-rattle.sh runs this program, its table and what it reads with as
 the first parent of the commit has them: for a pull request, the commit of main that it merges into. They are what the
@@ -161,11 +164,29 @@ def ask(file: Path, repository: str) -> int | None:
     return kept[0] if kept and is_proved else None
 
 
+# What keeps a proof from being that of the tested commit, by the answers of the table.
+FALLS = {
+    "not_green": "the job that proves the decisions did not succeed ({result!r})",
+    "none_tested": "the run names no commit that it tested ({tested!r})",
+    "none_proved": "the job that proves the decisions names no commit ({proved!r})",
+    "another_commit": "the decisions of {proved} are proved, and {tested} is the commit that was tested",
+}
+
+
+def stands(result: str, tested: str, proved: str) -> str:
+    """Why the proof of a run is not of the commit that the run tested, and nothing when it is."""
+    answer = PROVED.answer("tested", result == "success", is_commit(tested), is_commit(proved), proved == tested)
+    return "" if answer == "stands" else FALLS[answer].format(result=result, tested=tested, proved=proved)
+
+
 if __name__ == "__main__":
     match sys.argv[1:]:
         case ["name", folder]:
             sys.stdout.write(name(folder))
         case ["ask", file]:
             print(ask(Path(file), os.environ["GITHUB_REPOSITORY"]) or "")
+        case ["stands"]:
+            said = stands(*(os.environ[it] for it in ("PROOF_RESULT", "TESTED_COMMIT", "PROVED_COMMIT")))
+            sys.exit(f"rattle: {said}" if said else 0)
         case _:
             sys.exit(__doc__)

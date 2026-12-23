@@ -19,14 +19,23 @@
     "rattle"
   ],
   "asks": [
+    ".claude",
     ".github/claude-review",
+    ".github/gate",
+    ".github/workflows/claude-review.yml",
+    ".github/workflows/gate-lane.yml",
     ".github/workflows/gate.yml",
     ".github/workflows/pipeline-after-merge.yml",
     ".github/workflows/pipeline-post-merge.yml",
     ".github/workflows/pipeline.yml",
     ".github/workflows/tested-receipt-pilot.yml",
     ".github/workflows/tested-receipt.yml",
+    "CLAUDE.md",
+    "REVIEW.md",
+    "ci.json",
     "packages/orchestration/src/decisions/policy-status.ts",
-    "packages/orchestration/src/handlers/verification-policy.ts"
+    "packages/orchestration/src/handlers/verification-policy.ts",
+    "pnpm-workspace.yaml",
+    "scripts/ci_review_budget.py"
   ]
 }

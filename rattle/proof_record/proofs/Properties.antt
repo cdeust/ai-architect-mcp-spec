@@ -1,10 +1,12 @@
--- What is proved, and what leaving out the proof rests on, for any number of files and of records.
+-- What is proved, what leaving out the proof rests on, and which commit a proof lets through, for any number of files and
+-- of records.
 
 from Rattle.proof_record.specs use
     Commit, Files, by_stages, commit_of, entry, evidence_of, export, is_at_fault, is_kept,
-    is_refused, none_of, proof, receipt
+    is_refused, none_of, proof, receipt, tested
 from Rattle.proof_record.types use
-    Counted, Done, Evidence, Exported, Kept, Mode, Needed, NotExported, PassedOver, Record, Refused
+    AnotherCommit, Counted, Done, Evidence, Exported, Kept, Mode, Needed, NotExported, PassedOver,
+    Record, Refused, Stands, Tested
 from Rattle.row_search.specs use Among, finds
 from Rattle.row_search.specs.Lemmas.Search use
     found_is_some_row, none_counts, none_is_found, some_row_is_found
@@ -175,3 +177,23 @@ what_others_leave_is_nothing records all =
 
 pub without_a_record_it_is_needed : proof (evidence_of []) ≡ Needed
 without_a_record_it_is_needed = refl
+
+-- ---- The proof of a run, and the commit that the same run tested
+
+abbrev pub IsOfTheTested : Tested → Type 0
+IsOfTheTested it =
+    (it.is_green ≡ true) × (it.names_tested ≡ true) × (it.names_proved ≡ true)
+    × (it.same_commit ≡ true)
+
+-- A commit goes through exactly when a green job proved it, and it is the one that was tested.
+pub what_stands_is_of_the_tested : (it : Tested) → tested it ≡ Stands → IsOfTheTested it
+what_stands_is_of_the_tested it is = grind_qf
+
+pub the_proof_of_the_tested_stands : (it : Tested) → IsOfTheTested it → tested it ≡ Stands
+the_proof_of_the_tested_stands it (green, tests, proves, same) = grind_qf
+
+-- Two commits, each named, that are not one: the proof is good, and of something else.
+pub the_proof_of_another_is_named_so : (it : Tested)
+    → tested it ≡ AnotherCommit
+    → (it.names_tested ≡ true) × (it.names_proved ≡ true) × (it.same_commit ≡ false)
+the_proof_of_another_is_named_so it is = grind_qf

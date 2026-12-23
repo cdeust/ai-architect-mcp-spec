@@ -1,11 +1,7 @@
-"""The pull request that the resolver judges, as GitHub gives it: its identity, its base, its files and its threads."""
+"""The pull request that the resolver judges, as GitHub gives it: its identity, its base and its threads."""
 
 from github_rest import PostMergeError, require
 
-
-# source: GitHub REST "List pull requests files": "Responses include a maximum of
-# 3000 files."
-PR_FILES_LISTED_AT_MOST = 3000
 
 # source: REST has no state of a review thread; GraphQL has `isResolved`,
 # https://docs.github.com/en/graphql/reference/objects#pullrequestreviewthread
@@ -51,25 +47,6 @@ def pull_request_of(run, repository, api):
     pr = api.request("GET", f"{prefix}/pulls/{number}")
     pr_identity(pr, repository, run["head_sha"])
     return number, pr
-
-
-def pr_files(pr, repository, api):
-    """The paths a PR touches; a rename counts under both of its names.
-
-    Held when the listing may be partial: GitHub lists 3000 files at most, and
-    a file beyond them (a gate workflow) would go unseen. The listing must hold
-    exactly the PR's `changed_files`, fewer than that bound.
-    """
-    files = set()
-    rows = 0
-    for row in api.records(f"/repos/{repository}/pulls/{pr['number']}/files"):
-        rows += 1
-        files |= {row.get("filename"), row.get("previous_filename")} - {None}
-    require(
-        rows < PR_FILES_LISTED_AT_MOST and rows == pr.get("changed_files"),
-        "merge held: GitHub lists the PR's files only in part, and the owner merges it by hand",
-    )
-    return files
 
 
 def review_threads(number, repository, api):

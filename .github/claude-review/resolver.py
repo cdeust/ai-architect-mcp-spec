@@ -10,26 +10,28 @@ https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-t
 https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request
 """
 
-from functools import cached_property
+from functools import cached_property, partial
 import json
 import os
 from pathlib import Path
 import sys
 
-# Python leaves out the folder of the script that it runs with -I.
-sys.path.insert(0, str(Path(__file__).resolve().parent))
+# Python leaves out the folder of the script that it runs with -I. Last, so that no file of it stands for a module of
+# Python's own, such as tempfile.
+sys.path.append(str(Path(__file__).resolve().parent))
 
 from claude_verdict import reviews_of, verdict_of
 from gate_run import source_run
 from github_rest import GitHub, PostMergeError, full_sha, require
 from low_risk import is_low_risk
 from merge_hold import Asked, Wake, judges_the_pull_request, merge_outcome, review_counts, tester_of, thread_holds
-from merge_result import GitError, Merge, given
-from pull_request import pr_files, pull_request_of, review_threads
+from merge_result import GitError, Merge, files_of, given
+from pull_request import pull_request_of, review_threads
 from tested_receipt import observe_after_decision
 
-# All that a merge is judged by: this folder, the list of what decides and what reads the two.
-RULE_FILES = (".github/claude-review", "rattle/surface.json", "scripts/lib")
+# All that a merge is judged by: this folder, the files that an update may change without a review, the list of what
+# decides, and what reads the two.
+RULE_FILES = (".github/claude-review", "ci.json", "rattle/surface.json", "scripts/lib")
 # Where git reads main and the head: the server, before the name of the repository.
 SERVER = "https://github.com/"
 # What a push to the branch asks for, said wherever the remedy is one.
@@ -37,6 +39,11 @@ NEW_HEAD = (
     "The new head then needs a gate and a Claude review of its own, with its approval: the push starts both, and a "
     'branch that has had its three reviews goes on as a new one (docs/agent-guidance.md, "CI contract for agents and '
     'routines", rule 3)'
+)
+NO_REVIEW = (
+    "no Claude review ran on this head. The end of one that runs starts this job again. If none runs, push to the "
+    f"branch. {NEW_HEAD}. None runs on a pull request that changes .github/workflows/claude-review.yml: the owner "
+    "merges that one by hand"
 )
 # What the run does next for each answer of the table: whether it tests the commit of the merge, and why.
 TESTED_BY = {
@@ -52,6 +59,11 @@ def merge_given(repository, head, judged):
     return given(f"{SERVER}{repository}.git", merge)
 
 
+def head_files(repository, head):
+    """The files that git says `head` changes, whatever main does meanwhile."""
+    return files_of(f"{SERVER}{repository}.git", head)
+
+
 class Judged:
     """What GitHub and git say of one pull request, each thing asked once, when the table needs it."""
 
@@ -59,12 +71,9 @@ class Judged:
         self.pr, self.run, self.api, self.repository = pr, run, api, repository
 
     @cached_property
-    def files(self):
-        return pr_files(self.pr, self.repository, self.api)
-
-    @cached_property
     def is_low_risk(self):
-        low = is_low_risk(self.pr, self.repository, self.api)
+        files = partial(head_files, self.repository, self.run["head_sha"])
+        low = is_low_risk(self.pr, files, self.repository, self.api)
         if low:
             print("post-merge: low-risk dependency update, no review required")
         return low
@@ -87,18 +96,16 @@ class Judged:
 
     def asked(self):
         return Asked(
-            files=lambda: self.files,
             is_low_risk=lambda: self.is_low_risk,
             reviews=lambda: self.reviews,
             is_approved=lambda: self.verdict == "approve",
             threads=lambda: self.threads,
             has_old_rules=lambda: bool(self.given.old_rules),
             has_other_base=lambda: bool(self.given.other_base),
+            files=lambda: self.given.files,
+            judged_files=lambda: self.given.judged_files,
             result=lambda: (self.given.is_judged, self.given.is_mains),
         )
-
-    def judging(self):
-        return ", ".join(sorted(filter(judges_the_pull_request, self.files)))
 
     def settling(self):
         places = [f"{one['path']}:{one['line'] or 'outdated'}" for one in self.threads if thread_holds(one)]
@@ -114,7 +121,11 @@ class Judged:
                 "the base of the pull request changed after the Claude review of this head began, so it read another "
                 f"change. Push to the branch. {NEW_HEAD}"
             )
-        return "no Claude review ran on this head"
+        return NO_REVIEW
+
+
+def judging(files):
+    return ", ".join(sorted(filter(judges_the_pull_request, files)))
 
 
 # What is said of each answer of the table but "merged". A merge that waits starts with "merge held:" (WAITING).
@@ -123,7 +134,6 @@ HOLDS = {
     "draft": lambda it: "PR is closed or draft",
     "title": lambda it: "PR title holds merge",
     "label": lambda it: "PR label holds merge",
-    "by_hand": lambda it: f"merge held: the PR changes what judges it, and the owner merges it by hand: {it.judging()}",
     "unapproved": lambda it: f"merge held: {it.refusal()}",
     "open_thread": lambda it: f"merge held: {it.settling()}",
     # No other run may come for this head, so this one ends red.
@@ -134,6 +144,13 @@ HOLDS = {
     "other_base": lambda it: (
         f"merge held: {it.given.other_base}. Only a gate of main judges what main gets: merge main into the branch, or "
         f"push to it, and the gate runs again on main. {NEW_HEAD}"
+    ),
+    "by_hand": lambda it: (
+        f"merge held: the PR changes what judges it, and the owner merges it by hand: {judging(it.given.files)}"
+    ),
+    "other_judges": lambda it: (
+        "merge held: the gate of this head ran by files that the PR changed, and not by those that main had: "
+        f"{judging(it.given.judged_files)}. Merge main into the branch: the gate then runs by those of main. {NEW_HEAD}"
     ),
     "stale": lambda it: (
         f"merge held: {it.given.why}. Merge main into the branch: the gate then judges the two together. {NEW_HEAD}"

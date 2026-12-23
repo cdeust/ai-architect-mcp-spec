@@ -10,7 +10,7 @@ Refused: proof_record/proofs/Properties.antt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -47,5 +47,5 @@
+@@ -48,5 +48,5 @@
          return Kind::Missing;
      }
 -    if it.completed && it.succeeded { Kind::Passed } else { Kind::NotPassed }
@@ -46,7 +46,7 @@ Refused: proof_record/proofs/Properties.antt
  
 --- a/proof_record/src/main.rt
 +++ b/proof_record/src/main.rt
-@@ -63,5 +63,5 @@
+@@ -78,5 +78,5 @@
      ensures { result ≡ specs.entry it }
  {
 -    if it.is_file || it.is_program { Entry::Counted } else { Entry::Refused }
@@ -55,7 +55,7 @@ Refused: proof_record/proofs/Properties.antt
  
 --- a/proof_record/specs/Lib.antt
 +++ b/proof_record/specs/Lib.antt
-@@ -15,5 +15,5 @@
+@@ -16,5 +16,5 @@
  -- A link, or a commit of another repository, says where the bytes are and not which they are.
  abbrev pub entry : Mode → Entry
 -entry it = cond it.is_file Counted (cond it.is_program Counted Refused)

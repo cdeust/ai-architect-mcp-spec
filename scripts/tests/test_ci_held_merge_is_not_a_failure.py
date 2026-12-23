@@ -13,7 +13,7 @@ import unittest
 import unittest.mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from resolver_played import ROOT, resolver
+from resolver_played import ROOT, given, resolver
 
 ENGINE = ROOT / ".github/workflows/pipeline-post-merge.yml"
 
@@ -61,7 +61,6 @@ WAITS = (
     "merge held: Claude has not posted a verdict on this head",
     "merge held: Claude review verdict is block",
     "merge held: the PR changes what judges it, and the owner merges it by hand: ",
-    "merge held: GitHub lists the PR's files only in part, and the owner merges it by hand",
     "PR head advanced after testing",
 )
 
@@ -77,23 +76,20 @@ class HeldMergeTests(unittest.TestCase):
 
     def test_every_waiting_reason_of_the_resolver_is_covered(self):
         ns = resolver()
-        given = SimpleNamespace(why="why", other_base="another base", old_rules=["a.py", "b"])
-        it = SimpleNamespace(
-            given=given, judging=lambda: "a, b", settling=lambda: "1 open review thread(s): a:1", refusal=lambda: "no"
-        )
+        says = given(why="why", other_base="another base", old_rules=["a.py", "b"])
+        it = SimpleNamespace(given=says, settling=lambda: "1 open review thread(s): a:1", refusal=lambda: "no")
         says = {outcome: say(it) for outcome, say in ns["HOLDS"].items()}
         self.assertEqual(
             {outcome for outcome, said in says.items() if said.startswith(ns["WAITING"])},
-            {"by_hand", "unapproved", "open_thread", "other_base", "stale"},
+            {"by_hand", "unapproved", "open_thread", "other_base", "other_judges", "stale"},
         )
-        # Beside what the table says, three things that GitHub says hold a merge.
+        # Beside what the table says, two things that GitHub says hold a merge.
         source = ns.source()
         table = source[source.index("HOLDS = {") : source.index("\n}\n", source.index("HOLDS = {"))]
         self.assertEqual(
             set(re.findall(r'"(merge held: [^"{]*)', source.replace(table, ""))),
             {
                 "merge held: gate has not succeeded on this head",
-                "merge held: GitHub lists the PR's files only in part, and the owner merges it by hand",
                 "merge held: GitHub refused the merge (",
             },
         )
@@ -103,8 +99,8 @@ class HeldMergeTests(unittest.TestCase):
     def test_what_asks_for_a_new_head_says_all_that_it_needs(self):
         """One who pushes and waits for the gate alone would wait for ever: the approval was of the head before."""
         ns = resolver()
-        it = SimpleNamespace(given=SimpleNamespace(why="why", other_base="another base", old_rules=[]))
-        for outcome in ("stale", "other_base"):
+        it = SimpleNamespace(given=given(why="why", other_base="another base"))
+        for outcome in ("stale", "other_base", "other_judges"):
             with self.subTest(outcome):
                 said = ns["HOLDS"][outcome](it)
                 self.assertIn("erge main into the branch", said)

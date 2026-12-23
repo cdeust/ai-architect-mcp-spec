@@ -6,7 +6,7 @@ Refused: merge_hold/src/main.rt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -109,5 +109,5 @@
+@@ -110,5 +110,5 @@
      ensures { result ≡ specs.review_run it }
  {
 -    if it.same_head && it.succeeded && it.same_base && it.reviewed { Answer::Yes } else { Answer::No }
