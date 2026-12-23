@@ -1,0 +1,45 @@
+{
+  "proves": [
+    ".github/workflows/gate-proof.yml",
+    ".github/workflows/proof-record.yml",
+    "rattle/surface.json",
+    "rattle/tables.tsv",
+    "scripts/ci-rattle.sh",
+    "scripts/lib/pinned-fetch.sh",
+    "scripts/lib/proved_table.py",
+    "scripts/lib/surface.py",
+    "scripts/rattle-record.table.tsv",
+    "scripts/rattle-tools.json",
+    "scripts/rattle_export.py",
+    "scripts/rattle_record.py"
+  ],
+  "proved": [
+    ".github/claude-review/merge-hold.table.tsv",
+    "packages/orchestration/src/decisions/verification-policy.table.ts",
+    "packages/validation/src/hard-output-rules/rules/story-points.table.ts",
+    "rattle",
+    "scripts/ci_job_retry.table.tsv",
+    "scripts/gate/gate-acceptance.table.mjs",
+    "scripts/gate/lane-shares.table.mjs"
+  ],
+  "asks": [
+    ".github/claude-review/merge_hold.py",
+    ".github/claude-review/merge_result.py",
+    ".github/workflows/gate.yml",
+    ".github/workflows/pipeline-after-merge.yml",
+    ".github/workflows/pipeline-post-merge.yml",
+    ".github/workflows/pipeline.yml",
+    ".github/workflows/tested-receipt.yml",
+    "delivery-gate.json",
+    "packages/core/src/index.ts",
+    "packages/core/src/utils/proved-table.ts",
+    "packages/orchestration/src/decisions/verification-policy.ts",
+    "packages/orchestration/src/handlers/finalize.ts",
+    "packages/orchestration/src/handlers/verification-policy.ts",
+    "packages/validation/src/hard-output-rules/rules/sp-column-rule.ts",
+    "scripts/ci_job_retry.py",
+    "scripts/gate/acceptance.mjs",
+    "scripts/gate/proved-table.mjs",
+    "scripts/gate/shares.mjs"
+  ]
+}

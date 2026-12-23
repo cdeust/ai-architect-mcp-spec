@@ -72,7 +72,7 @@ Refused: verification_policy/proofs/Reading.antt
    columns = 3;
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -176,5 +176,5 @@
+@@ -229,5 +229,5 @@
      #[total]
      fn name() -> &'static str {
 -        "check\t"
@@ -81,7 +81,7 @@ Refused: verification_policy/proofs/Reading.antt
  
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -112,5 +112,5 @@
+@@ -130,5 +130,5 @@
  abbrev pub check_section : Section
  check_section = record {
 -  name = ascii "check\t";
@@ -90,7 +90,7 @@ Refused: verification_policy/proofs/Reading.antt
    columns = 3;
 --- a/proof_record/src/main.rt
 +++ b/proof_record/src/main.rt
-@@ -137,5 +137,5 @@
+@@ -199,5 +199,5 @@
      #[total]
      fn name() -> &'static str {
 -        "entry\t"
@@ -99,7 +99,7 @@ Refused: verification_policy/proofs/Reading.antt
  
 --- a/proof_record/specs/Lib.antt
 +++ b/proof_record/specs/Lib.antt
-@@ -66,5 +66,5 @@
+@@ -122,5 +122,5 @@
  abbrev pub entry_section : Section
  entry_section = record {
 -  name = ascii "entry\t";

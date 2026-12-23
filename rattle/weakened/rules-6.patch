@@ -1,0 +1,15 @@
+The code of each rule is no longer what its `specs` say.
+
+merge_hold: rule of merge: a run merges by rules that main has no more.
+
+Refused: merge_hold/src/main.rt
+
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -175,5 +175,5 @@
+     }
+     if it.old_rules {
+-        return Outcome::OldRules;
++        return Outcome::Merged;
+     }
+     if it.is_stale { Outcome::StaleResult } else { Outcome::Merged }

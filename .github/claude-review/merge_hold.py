@@ -8,6 +8,7 @@ nothing holds it, whatever the number of its files and of its review threads
 """
 
 from collections.abc import Callable, Iterable
+import json
 from pathlib import Path
 import re
 import runpy
@@ -19,22 +20,17 @@ PROVED = runpy.run_path(str(HERE.parents[1] / "scripts/lib/proved_table.py"))["P
     HERE / "merge-hold.table.tsv"
 )
 
-# What says which proofs run on the head that is judged, with which versions, and whether they run at all: the script,
-# what it fetches with, its pins, and the program that finds a record, with the table and the reader that it decides by;
-# the list of the tables; and every file that Bazel reads for itself, wherever it is in rattle/.
+# What says which proofs run on the head that is judged, with what, and whether they run at all.
+PROVES = frozenset(json.loads((HERE.parents[1] / "rattle/surface.json").read_text(encoding="utf-8"))["proves"])
+# Every file that Bazel reads for itself, wherever it is in rattle/, says it too.
 # sources: https://bazel.build/concepts/build-files, https://bazel.build/external/overview,
 # https://bazel.build/run/bazelrc
-PROOF = re.compile(
-    r"scripts/(ci-rattle\.sh|lib/pinned-fetch\.sh|rattle-tools\.json|rattle_record\.py"
-    r"|rattle-record\.table\.tsv|lib/proved_table\.py)"
-    r"|rattle/(tables\.tsv|(.*/)?(BUILD|WORKSPACE[^/]*|\.bazel[^/]*|[^/]*\.(bazel|bazel\.lock|bzl)))",
-    re.DOTALL,
-)
+BUILDS = re.compile(r"rattle/(.*/)?(BUILD|WORKSPACE[^/]*|\.bazel[^/]*|[^/]*\.(bazel|bazel\.lock|bzl))", re.DOTALL)
 
 
-def check_outcome(name: str, jobs: list[Record]) -> str:
-    """What the job that a merge requires came to: "passed", "not_passed" or "missing"."""
-    matching = [job for job in jobs if job.get("name") == name]
+def check_outcome(name: "re.Pattern[str]", jobs: list[Record]) -> str:
+    """What the job that a merge requires, of this whole name, came to: "passed", "not_passed" or "missing"."""
+    matching = [job for job in jobs if name.fullmatch(job["name"])]
 
     def every(field: str, value: str) -> bool:
         return all(job.get(field) == value for job in matching)
@@ -60,7 +56,7 @@ def judges_the_pull_request(name: str) -> bool:
         name == ".github/workflows/claude-review.yml",
         name == "pnpm-workspace.yaml",
         name.rpartition("/")[2] == ".npmrc",
-        PROOF.fullmatch(name) is not None,
+        name in PROVES or BUILDS.fullmatch(name) is not None,
     )
 
 
@@ -84,6 +80,10 @@ class Asked(NamedTuple):
     is_low_risk: Callable[[], bool]
     is_approved: Callable[[], bool]
     threads: Callable[[], Iterable[Record]]
+    # Whether the run that asks judges by rules that main has no more.
+    has_old_rules: Callable[[], bool]
+    # Whether what the merge gives main to decide by is what was judged, and whether it is what main has.
+    result: Callable[[], tuple[bool, bool]]
 
 
 def merge_outcome(pr: Record, asked: Asked) -> str:
@@ -99,4 +99,6 @@ def merge_outcome(pr: Record, asked: Asked) -> str:
         asked.is_low_risk,
         asked.is_approved,
         lambda: PROVED.some(asked.threads(), thread_holds),
+        asked.has_old_rules,
+        lambda: PROVED.answer("result", *asked.result()) == "stale",
     )

@@ -72,7 +72,7 @@ Refused: verification_policy/proofs/Properties.antt
  abbrev pub shares : Evidence → Outcome
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -38,5 +38,5 @@
+@@ -40,5 +40,5 @@
          return Kind::Missing;
      }
 -    if it.completed && it.succeeded { Kind::Passed } else { Kind::NotPassed }
@@ -81,7 +81,7 @@ Refused: verification_policy/proofs/Properties.antt
  
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -20,5 +20,5 @@
+@@ -21,5 +21,5 @@
  abbrev pub check : Check → Kind
  check it =
 -    cond it.is_there_once (cond it.completed (cond it.succeeded Passed NotPassed) NotPassed) Missing
@@ -90,7 +90,7 @@ Refused: verification_policy/proofs/Properties.antt
  -- Anyone can comment on a public pull request. Only a thread of the people of the repository holds it.
 --- a/proof_record/src/main.rt
 +++ b/proof_record/src/main.rt
-@@ -52,5 +52,5 @@
+@@ -61,5 +61,5 @@
      ensures { result ≡ specs.entry it }
  {
 -    if it.is_file || it.is_program { Entry::Counted } else { Entry::Refused }
@@ -99,13 +99,13 @@ Refused: verification_policy/proofs/Properties.antt
  
 --- a/proof_record/specs/Lib.antt
 +++ b/proof_record/specs/Lib.antt
-@@ -13,5 +13,5 @@
+@@ -14,5 +14,5 @@
  -- A link, or a commit of another repository, says where the bytes are and not which they are.
  abbrev pub entry : Mode → Entry
 -entry it = cond it.is_file Counted (cond it.is_program Counted Refused)
 +entry it = cond it.is_file Counted (cond it.is_program Counted Counted)
  
- -- Any run can leave a record of any name: the run is what counts, and never what it wrote.
+ abbrev pub and : Bool → Bool → Bool
 --- a/story_points/src/main.rt
 +++ b/story_points/src/main.rt
 @@ -28,5 +28,5 @@

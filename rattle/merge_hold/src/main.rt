@@ -1,9 +1,11 @@
 //! Whether the resolver merges a pull request, each decision for every combination of what it reads.
 //!
 //! `check` says what a required check of the judged head is, `thread` whether a review thread holds the merge, `file`
-//! whether the owner merges a change of that file by hand, and `merge` what becomes of the pull request. Each is proved
-//! to be its specification. `proofs/Holds.antt` says what they come to together, over any number of checks, of labels,
-//! of files and of threads: the pull request is merged exactly when every one of them allows it.
+//! whether the owner merges a change of that file by hand, `result` whether somebody proved the decisions that the
+//! merge would give main, and `merge` what becomes of the pull request. Each is proved to be its specification.
+//! `proofs/Holds.antt` says what they come to together, over any number of checks, of labels, of files and of
+//! threads: the pull request is merged exactly when every one of them allows it, and never when nobody proved what it
+//! gives main.
 //!
 //! `main` is proved to write `specs.output` and nothing else. `.github/claude-review/merge-hold.table.tsv` is that
 //! output, and `.github/claude-review/merge_hold.py` reads each decision from there.
@@ -82,6 +84,32 @@ pub fn file(it: File) -> Answer
     if it.workspace || it.npmrc || it.proof { Answer::Yes } else { Answer::No }
 }
 
+/// The decision surface of what the merge would give main: the mode and the object of each path that turns a fact
+/// into a decision (`rattle/surface.json`). git makes that merge, with main as it is just before the request.
+#[derive(Clone, Copy)]
+pub struct Given {
+    /// It is that of the commit that the gate of the head judged.
+    is_judged: bool,
+    /// It is the one that main has.
+    is_mains: bool,
+}
+
+#[derive(Clone, Copy)]
+pub enum Surface {
+    Proved,
+    /// Nobody proved these decisions together.
+    Stale,
+}
+
+/// What the decisions that the merge gives main are worth. Neither what moved on main nor what the pull request
+/// brings is asked: a change that main made and took back moves nothing, and is still there once merged.
+#[total]
+pub fn result(it: Given) -> Surface
+    ensures { result ≡ specs.result it }
+{
+    if it.is_judged || it.is_mains { Surface::Proved } else { Surface::Stale }
+}
+
 /// What becomes of the pull request: the first thing that holds it, or the merge.
 #[derive(Clone, Copy)]
 pub enum Outcome {
@@ -92,6 +120,8 @@ pub enum Outcome {
     ByHand,
     Unapproved,
     OpenThread,
+    OldRules,
+    StaleResult,
     Merged,
 }
 
@@ -111,6 +141,11 @@ pub struct Pull {
     approved: bool,
     /// Some thread holds it.
     open_thread: bool,
+    /// The run that asks judges by rules that main has no more. It keeps those of the commit that it began with,
+    /// however long it waits, and when it is started again.
+    old_rules: bool,
+    /// Nobody proved the decisions that it would give main.
+    is_stale: bool,
 }
 
 #[total]
@@ -135,7 +170,13 @@ pub fn merge(it: Pull) -> Outcome
     if !it.low_risk && !it.approved {
         return Outcome::Unapproved;
     }
-    if it.open_thread { Outcome::OpenThread } else { Outcome::Merged }
+    if it.open_thread {
+        return Outcome::OpenThread;
+    }
+    if it.old_rules {
+        return Outcome::OldRules;
+    }
+    if it.is_stale { Outcome::StaleResult } else { Outcome::Merged }
 }
 
 #[total]
@@ -161,7 +202,19 @@ fn merge_name(it: Outcome) -> &'static str
         Outcome::ByHand => "by_hand",
         Outcome::Unapproved => "unapproved",
         Outcome::OpenThread => "open_thread",
+        Outcome::OldRules => "old_rules",
+        Outcome::StaleResult => "stale",
         Outcome::Merged => "merged",
+    }
+}
+
+#[total]
+fn surface_name(it: Surface) -> &'static str
+    ensures { result.now ≡ specs.surface_name it }
+{
+    match it {
+        Surface::Proved => "proved",
+        Surface::Stale => "stale",
     }
 }
 
@@ -268,12 +321,44 @@ impl Decision for FileTable {
     }
 }
 
+struct ResultTable;
+
+impl Decision for ResultTable {
+    ghost name = { specs.result_section.name };
+    ghost title = { specs.result_section.title };
+    ghost columns = { 2 };
+    ghost answer = { specs.result_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "result\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "is_judged\tis_mains\tresult"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        2
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        surface_name(result(Given {
+            is_judged: cells[0],
+            is_mains: cells[1],
+        }))
+    }
+}
+
 struct PullTable;
 
 impl Decision for PullTable {
     ghost name = { specs.merge_section.name };
     ghost title = { specs.merge_section.title };
-    ghost columns = { 8 };
+    ghost columns = { 10 };
     ghost answer = { specs.merge_answer };
 
     #[total]
@@ -283,12 +368,12 @@ impl Decision for PullTable {
 
     #[total]
     fn title() -> &'static str {
-        "is_open\tis_draft\ttitle_holds\tlabel_holds\tchanges_its_judge\tlow_risk\tapproved\topen_thread\tmerge"
+        "is_open\tis_draft\ttitle_holds\tlabel_holds\tchanges_its_judge\tlow_risk\tapproved\topen_thread\told_rules\tis_stale\tmerge"
     }
 
     #[total]
     fn columns() -> usize {
-        8
+        10
     }
 
     #[total]
@@ -302,6 +387,8 @@ impl Decision for PullTable {
             low_risk: cells[5],
             approved: cells[6],
             open_thread: cells[7],
+            old_rules: cells[8],
+            is_stale: cells[9],
         }))
     }
 }
@@ -315,6 +402,7 @@ fn output() -> Vec<u8>
     push_table::<CheckTable>(&mut text);
     push_table::<ThreadTable>(&mut text);
     push_table::<FileTable>(&mut text);
+    push_table::<ResultTable>(&mut text);
     push_table::<PullTable>(&mut text);
     text
 }

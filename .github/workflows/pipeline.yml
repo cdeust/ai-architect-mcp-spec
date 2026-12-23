@@ -603,54 +603,35 @@ jobs:
               sys.exit(main(sys.argv[1:]))
           PY
 
+  # Each commit of main is proved before it is tagged, or has the proof that a run of main signed for the same files.
   proofs:
-    # A run says by this name which commit it proved, the one that the checkout below takes: the `head_sha` of a run
-    # that follows a merge is the one main had before it (scripts/rattle_record.py).
-    name: proofs of ${{ needs.contract.outputs.tested_sha }}
+    name: proofs
     needs: contract
     # The gate proves a pull request, in a job that the merge requires (gate-linux-proofs).
     if: github.event_name == 'push'
-    runs-on: ubuntu-24.04
-    # source: operational cap, that of gate-linux-proofs in gate.yml, which does the same.
-    timeout-minutes: 60
     permissions:
       contents: read
-      # Look for the record that a run on main left of these very files (scripts/ci-rattle.sh).
-      actions: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.contract.outputs.tested_sha }}
-          # Its parent says whether main has proved the same.
-          fetch-depth: 2
-          persist-credentials: false
+      attestations: read
+    uses: ./.github/workflows/gate-proof.yml
+    with:
+      commit: ${{ needs.contract.outputs.tested_sha }}
 
-      # The only step with the token of the job. It runs no program of rattle/.
-      - name: Name what is to be proved, and the run of main that proved it
-        id: name
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci-rattle.sh name "$RUNNER_TEMP/rattle"
-
-      # It builds and runs the programs: the job takes nothing that this step writes, only that it succeeded.
-      - name: Prove the decisions
-        id: proof
-        if: steps.name.outputs.run == ''
-        run: bash scripts/ci-rattle.sh prove "$RUNNER_TEMP/rattle"
-
-      # So that a later run need not prove the same files again. Its name says which run to look at, and nothing in it is
-      # believed. Only a run on main leaves one: a pull request must not vouch for itself. An artifact, and not a cache:
-      # a run that follows a merge is a workflow_run, which cannot write one.
-      # https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#cache-access-for-low-trust-workflow-triggers
-      - name: Keep the record of what main proved
-        if: github.ref == 'refs/heads/main' && steps.proof.outcome == 'success' && steps.name.outputs.record != ''
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ steps.name.outputs.record }}
-          path: rattle/tables.tsv
-          if-no-files-found: error
-          # The run started again proves again and leaves the same name, which GitHub refuses without this.
-          overwrite: true
+  # So that a later run need not prove the same files again. Only a run on main leaves a record that counts: a pull
+  # request must not vouch for itself. Without it nothing is lost but the time of the next proof, and no job needs it.
+  proof-record:
+    name: proof record
+    needs: proofs
+    if: needs.proofs.outputs.proved == 'true'
+    permissions:
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/proof-record.yml
+    with:
+      commit: ${{ needs.proofs.outputs.commit }}
+      judge: ${{ needs.proofs.outputs.judge }}
+      manifest: ${{ needs.proofs.outputs.manifest }}
+      attempt: ${{ needs.proofs.outputs.attempt }}
+      job: ${{ needs.proofs.outputs.job }}
 
   regression:
     needs: [contract, unit]

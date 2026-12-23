@@ -1,41 +1,29 @@
-"""What scripts/ci-rattle.sh proves, the name of its record, and whether main has proved it already.
+"""Whether a run of main has proved already what scripts/ci-rattle.sh is about to prove.
 
-  rattle_record.py export <folder>   refuses inputs that git holds as anything but files, that differ
-                                     from the commit, or that could leave a proof out, let a program do
-                                     more than print, or make a weakened set change more than sources;
-                                     writes those of the commit there
-  rattle_record.py name              prints the name of the record of the commit
-  rattle_record.py ask <name>        prints the number of the run of main that proved what has that
-                                     name, or nothing
+  rattle_record.py name <folder>   prints the manifest of the proof of HEAD: canonical JSON of the files
+                                   that judge it and of those that are judged, each with its mode, its
+                                   path and its digest. <folder> has the workflow that runs the proof,
+                                   as the commit that it runs from has it
+  rattle_record.py ask <file>      prints the number of the run of main that signed that it proved what
+                                   the manifest in that file says, or nothing
 
-Each is about the repository of the working directory, at HEAD. The inputs are all that can change
-the answer of ci-rattle.sh: rattle/, the tables that rattle/tables.tsv lists, the script, what it
-fetches with, the versions and the claims it pins, this program, its table and the reader of that
-table. The name is a digest of what git says of each at the commit: its mode, its path and the digest of
-its bytes. What is proved is written from those same bytes, so that no attribute, filter or file beside
-the commit comes between the name and the proof.
+A commit does not say of itself that it was proved. ci-rattle.sh runs this program, its table and what it reads with as
+the first parent of the commit has them: for a pull request, the commit of main that it merges into. They are what the
+manifest calls `judging`, with the workflow of the proof, which says how the proof is started. What it calls `judged` is
+all that a proof rests on, as rattle/surface.json lists it.
 
-A commit does not say of itself that it was proved. ci-rattle.sh runs `name` and `ask` with this program,
-its table and their reader as the first parent of the commit has them: for a pull request, the commit of
-main that it merges into. The name covers those three too, as that parent has them.
+A record is an attestation: a statement about the manifest, which GitHub signs for the run that asks
+(.github/workflows/proof-record.yml). The certificate is GitHub's own word, and no run can choose what is in it: the
+workflow that asked, the ref of its run, the run and its attempt. Anyone who can start a run in this repository can have
+something signed, so what counts is who signed, and only then what was said. A pull request's run is of its own ref,
+whichever workflow it calls, and stands for nothing.
 
-Any run can leave an artifact of any name: a record only says which run to look at, and nothing in
-it is read. GitHub says where that run comes from, whether its job of the proof succeeded, made the
-proof itself and on which commit, and the trees of that commit and of its first parent, which are named
-here as this one is.
-
-The commit is the one in the name of the job, never the `head_sha` of the run. A run that follows a
-merge has the head that main had before it: run 51288264914 of this repository has the `head_sha`
-22cad6d3, and its job of the proof checked out 71765c94, the merge. GitHub writes the name of a job
-from the workflow of main when the job starts, with the same expression as its checkout has.
-
-What each of these decides is in rattle-record.table.tsv, which a proved program printed
-(rattle/proof_record, docs/design/proved-ci-decisions.md). Only the standard library, and always
-`python3 -I`: without it, Python imports a file of the working directory first.
-Sources: https://docs.github.com/en/rest/actions/artifacts#list-artifacts-for-a-repository
-https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run
-https://docs.github.com/en/rest/git/commits#get-a-commit-object
-https://docs.github.com/en/rest/git/trees#get-a-tree
+What each of these comes to is in rattle-record.table.tsv, which a proved program printed (rattle/proof_record,
+docs/design/proved-ci-decisions.md). `gh` checks the signature. Only the standard library, and always `python3 -I`:
+without it, Python imports a file of the working directory first.
+Sources: https://cli.github.com/manual/gh_attestation_verify
+https://docs.github.com/en/actions/concepts/security/artifact-attestations
+https://github.com/sigstore/fulcio/blob/main/docs/oid-info.md
 """
 
 from __future__ import annotations
@@ -47,69 +35,45 @@ import re
 import runpy
 import subprocess
 import sys
-from collections.abc import Iterable, Iterator
-from functools import cache
+from collections.abc import Callable
 from pathlib import Path
-from typing import Any, NamedTuple
+from typing import Any
 
 Record = dict[str, Any]
-READER = "scripts/lib/proved_table.py"
-TABLE = "scripts/rattle-record.table.tsv"
-# What says that a proof is not made again. It reads the table and the reader that lie beside it.
-JUDGES = frozenset({"scripts/rattle_record.py", READER, TABLE})
-OWN = Path(__file__).resolve().parents[1]
-PROVED = runpy.run_path(str(OWN / READER))["ProvedTable"](OWN / TABLE)
+HERE = Path(__file__).resolve().parent
+PROVED = runpy.run_path(str(HERE / "lib/proved_table.py"))["ProvedTable"](HERE / "rattle-record.table.tsv")
+SURFACE = runpy.run_path(str(HERE / "lib/surface.py"))
 
-PROGRAMS = "rattle/"
-TABLES = "rattle/tables.tsv"
-TOOLS = "scripts/rattle-tools.json"
-# Beside the programs and their tables.
-OTHERS = JUDGES | {"scripts/ci-rattle.sh", "scripts/lib/pinned-fetch.sh", TOOLS}
-
-# All that rattle/ may hold. Bazel reads a file of another name for itself, `.bazelrc` or a rule in a `.bzl`.
-KNOWN = re.compile(
-    r"\.bazelversion|MODULE\.bazel|MODULE\.bazel\.lock|tables\.tsv|weakened/[\w-]+\.patch"
-    r"|[a-z][a-z0-9_]*/(BUILD\.bazel|src/[\w/]+\.rt|(specs|proofs)/[\w/]+\.antt)"
+# What says that a proof is not made again: this program, and what it finds beside itself.
+JUDGES = (
+    "scripts/lib/proved_table.py",
+    "scripts/lib/surface.py",
+    "scripts/rattle-record.table.tsv",
+    "scripts/rattle_record.py",
 )
-# Where the rules come from: the sources of Rattle that ci-rattle.sh fetches.
-MODULE = """\
-bazel_dep(name = "rattle")
-local_path_override(
-    module_name = "rattle",
-    path = "../build/rattle-upstream/rattle",
-)
-"""
+# The workflow whose job runs the proof, and the one of main whose job signs.
+WORKFLOW = ".github/workflows/gate-proof.yml"
+SIGNER = ".github/workflows/proof-record.yml"
+MAIN = "refs/heads/main"
 
-# A program is proved to keep the claim of its own proofs, so that text is held: it writes its table on the
-# standard output, and makes no other call to the system. scripts/rattle-tools.json has the SHA-256 of the
-# claim, with `<program>` for the name, which no source can hold, and of the text that defines printing.
-# The proofs of a program begin with these lines, without which nothing would check its claim.
-CLAIM = "{}/proofs/Guarantee.antt"
-PRINTING = "decision_table/specs/Lib.antt"
-PROOFS = """\
-from RattleGenerated.Prelude use ThisTarget
-mod proofs ⦃this_target : ThisTarget⦄ where
 
-mod Guarantee
-"""
+def is_commit(it: Any) -> bool:
+    return isinstance(it, str) and re.fullmatch("[0-9a-f]{40}", it) is not None
 
-# The step of that job which leaves the record. A run that takes an earlier proof skips it.
-KEEPS = "Keep the record of what main proved"
-# The runs of main that prove: for each event, the workflow that it starts and what the name of its job
-# of the proof begins with. A merge by hand is a push. One by the resolver starts no push, and the proof
-# is in the run that made it, which GitHub names after the job that calls pipeline-post-merge.yml.
-JOBS = {
-    "push": (".github/workflows/pipeline.yml", "proofs of "),
-    "workflow_run": (".github/workflows/pipeline-after-merge.yml", "pipeline / proofs of "),
+
+def is_number(it: Any) -> bool:
+    return type(it) is int and it > 0
+
+
+# All that a record says.
+SAYS: dict[str, Callable[[Any], bool]] = {
+    "attempt": is_number,
+    "commit": is_commit,
+    "job": is_number,
+    "judge": is_commit,
+    "manifest": lambda it: isinstance(it, dict),
+    "run": is_number,
 }
-
-
-class Entry(NamedTuple):
-    """A path of a commit, as git lists it."""
-
-    path: str
-    mode: str
-    blob: str
 
 
 def git(*arguments: str) -> bytes:
@@ -117,209 +81,90 @@ def git(*arguments: str) -> bytes:
     return subprocess.run(command, stdout=subprocess.PIPE, check=True).stdout
 
 
-def committed(revision: str) -> list[Entry]:
-    """Every path of a commit but the folders. Each line is `<mode> <type> <digest>`, a tab and the path."""
-    rows = git("ls-tree", "-r", "-z", "--full-tree", revision).decode().split("\0")
-    listed = (row.partition("\t") for row in rows if row)
-    return [Entry(path, *said.split(" ")[::2]) for said, _, path in listed]
+def canonical(manifest: Record) -> str:
+    return json.dumps(manifest, sort_keys=True, separators=(",", ":"))
 
 
-def refuse_all_but_files(entries: Iterable[Entry]) -> None:
-    for path, mode, _ in entries:
-        if PROVED.answer("entry", mode == "100644", mode == "100755") != "counted":
-            sys.exit(f"rattle: {path} has the mode {mode}: an input of the proof is a file")
+def name(folder: str) -> str:
+    rows = SURFACE["rows"]
+    workflow = rows(lambda *arguments: git("-C", folder, *arguments), "HEAD", [WORKFLOW])
+    judging = [*rows(git, "HEAD^1", JUDGES), *workflow]
+    if len(judging) != len(JUDGES) + 1:
+        sys.exit(f"rattle: {WORKFLOW} or one of {', '.join(JUDGES)} is not there")
+    return canonical({"judged": rows(git, "HEAD", SURFACE["paths"](git, "HEAD", SURFACE["PROOF"])), "judging": judging})
 
 
-@cache
-def tables() -> frozenset[str]:
-    """The paths that the list of the commit gives to the programs."""
-    rows = git("cat-file", "blob", f"HEAD:{TABLES}").decode().split("\n")
-    return frozenset(row.partition("\t")[2] for row in rows if row)
+def is_whole(predicate: Any) -> bool:
+    return (
+        isinstance(predicate, dict)
+        and sorted(predicate) == sorted(SAYS)
+        and all(has_form(predicate[it]) for it, has_form in SAYS.items())
+    )
 
 
-def is_input(path: str) -> bool:
-    return path.startswith(PROGRAMS) or path in OTHERS or path in tables()
+class Asked:
+    """What GitHub has signed about one manifest."""
 
+    def __init__(self, file: Path, repository: str) -> None:
+        self.file, self.repository = file, f"https://github.com/{repository}"
+        self.manifest = file.read_bytes()
+        self.kind = f"{self.repository}/proof-record/v1"
+        self.signer = f"{self.repository}/{SIGNER}@{MAIN}"
 
-def name_of(parent: Iterable[Entry], commit: Iterable[Entry]) -> str:
-    """The name for what the first parent of a commit judges with, and what the commit gives to be proved."""
-    judges = (it for it in parent if it.path in JUDGES)
-    inputs = (it for it in commit if is_input(it.path))
-    # The inputs begin with a path of rattle/ or one before it, never with one that judges: the end of the first
-    # list is where the second begins.
-    rows = [*sorted(judges), *sorted(inputs)]
-    text = "".join(f"{mode} {blob} {path}\0" for path, mode, blob in rows)
-    return f"rattle-proof-{hashlib.sha256(text.encode()).hexdigest()}"
+    def records(self) -> list[Record]:
+        """Each statement whose signature, signer and subject `gh` has checked."""
+        command = ["gh", "attestation", "verify", str(self.file), "--repo", self.repository.partition(".com/")[2]]
+        command += ["--cert-identity", self.signer, "--source-ref", MAIN, "--predicate-type", self.kind]
+        command += ["--deny-self-hosted-runners", "--format", "json"]
+        said = json.loads(subprocess.run(command, stdout=subprocess.PIPE, check=True).stdout)
+        return [it["verificationResult"] for it in said]
 
+    def is_same_run(self, certificate: Record, predicate: Record) -> bool:
+        """The run that signed is the one that proved. Started again, a run keeps the jobs that succeeded, so that the
+        proof of an attempt can be signed in a later one."""
+        run = re.escape(f"{self.repository}/actions/runs/{predicate['run']}/attempts/")
+        signed = re.fullmatch(f"{run}([0-9]+)", certificate["runInvocationURI"])
+        return signed is not None and int(signed[1]) >= predicate["attempt"]
 
-def build_file(name: str, is_program: bool, crates: Iterable[str]) -> str:
-    """The BUILD.bazel of a crate with nothing but its name and what it depends on. The rules of Rattle take more:
-    `proved = False`, `unproved` or `axioms` leave a part of the proof out."""
-    rule = "rattle_binary" if is_program else "rattle_library"
-    visibility = [] if is_program else ['    visibility = ["//visibility:public"],']
-    deps = [*(f'"//{it}"' for it in sorted(crates)), '"@rattle//library/std"']
-    listed = [f"    deps = [{deps[0]}],"]
-    if len(deps) > 1:
-        listed = ["    deps = [", *(f"        {it}," for it in deps), "    ],"]
-    head = [f'load("@rattle//bazel:rules.bzl", "{rule}")', "", f"{rule}(", f'    name = "{name}",']
-    return "\n".join([*head, *visibility, *listed, ")", ""])
+    def is_same_manifest(self, statement: Record) -> bool:
+        digest = hashlib.sha256(self.manifest).hexdigest()
+        named = [it["digest"].get("sha256") for it in statement["subject"]]
+        return named == [digest] and canonical(statement["predicate"]["manifest"]).encode() == self.manifest
 
-
-def programs_of(files: Iterable[str]) -> set[str]:
-    return {path.partition("/")[0] for path in files if path.endswith("/src/main.rt")}
-
-
-def refuse_what_proves_less(files: dict[str, bytes]) -> None:
-    """Of rattle/, what could leave a proof out: a file that nobody expects, or that asks Bazel for less."""
-    if others := sorted(path for path in files if not KNOWN.fullmatch(path)):
-        sys.exit(f"rattle: {PROGRAMS} is for programs, proofs and weakened sets, not {', '.join(others)}")
-    crates = {path.partition("/")[0] for path in files if path.endswith((".rt", ".antt", "/BUILD.bazel"))}
-    programs = programs_of(files)
-    expected = {"MODULE.bazel": MODULE}
-    for name in crates:
-        path = f"{name}/BUILD.bazel"
-        needs = (it for it in crates - programs if f'"//{it}"'.encode() in files.get(path, b""))
-        expected[path] = build_file(name, name in programs, needs)
-    for path, text in sorted(expected.items()):
-        if files.get(path) != text.encode():
-            sys.exit(f"rattle: {PROGRAMS}{path} is not what proves the programs. This is:\n{text}")
-
-
-def refuse_other_claims(files: dict[str, bytes], claim: dict[str, str]) -> None:
-    """A program runs once it is proved. Proved to keep a weaker claim, it could do anything here."""
-    texts = {PRINTING: (files.get(PRINTING, b"").decode(), claim["printing"])}
-    for name in programs_of(files):
-        path, proofs = CLAIM.format(name), f"{name}/proofs/Lib.antt"
-        text = files.get(path, b"").decode().replace(f" Rattle.{name}.", " Rattle.<program>.")
-        texts[path] = (text, claim["program"])
-        if not files.get(proofs, b"").decode().startswith(PROOFS):
-            sys.exit(f"rattle: {PROGRAMS}{proofs} doesn't check the claim of its program. It begins with:\n{PROOFS}")
-    for path, (text, expected) in sorted(texts.items()):
-        if hashlib.sha256(text.encode()).hexdigest() != expected:
-            sys.exit(f"rattle: {PROGRAMS}{path} is not the claim of {TOOLS}: a program prints its table, and no more")
-
-
-def refuse_other_changes(folder: Path, sources: set[str]) -> None:
-    """A weakened set changes sources that the commit has, and nothing that decides how they are built. `git apply` says
-    here what it would do, and does nothing."""
-    for patch in sorted((folder / PROGRAMS / "weakened").iterdir()):
-        apply = ("-C", str(folder / PROGRAMS), "apply")
-        rows = git(*apply, "--numstat", "-z", str(patch)).decode().split("\0")
-        changed = {row.rpartition("\t")[2] for row in rows if row}
-        # A file that is made, removed or renamed, or that gets another mode.
-        made = git(*apply, "--summary", str(patch)).decode()
-        if made or not changed <= sources:
-            sys.exit(f"rattle: {patch.name} changes more than sources: {', '.join(sorted(changed))}\n{made}")
-
-
-def export(folder: Path) -> None:
-    inputs = [it for it in committed("HEAD") if is_input(it.path)]
-    refuse_all_but_files(inputs)
-    named = OTHERS | tables()
-    if missing := sorted(named - {it.path for it in inputs}):
-        sys.exit(f"rattle: the commit has no {', no '.join(missing)}")
-    status = ("status", "--porcelain", "--untracked-files=all", "--", PROGRAMS, *sorted(named))
-    if changed := git(*status).decode():
-        sys.exit(f"rattle: the proof is that of a commit, and these are not in it:\n{changed}")
-    files = {it.path: git("cat-file", "blob", it.blob) for it in inputs}
-    programs = {path.removeprefix(PROGRAMS): body for path, body in files.items() if path.startswith(PROGRAMS)}
-    refuse_what_proves_less(programs)
-    refuse_other_claims(programs, json.loads(files[TOOLS])["claim"])
-    for path, body in files.items():
-        file = folder / path
-        file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_bytes(body)
-    refuse_other_changes(folder.resolve(), {path for path in programs if path.endswith((".rt", ".antt"))})
-
-
-class Actions:
-    """The runs of the repository, through `gh`."""
-
-    def __init__(self, repository: str) -> None:
-        self.repository = repository
-
-    def get(self, path: str) -> Any:
-        command = ["gh", "api", f"repos/{self.repository}/{path}"]
-        return json.loads(subprocess.run(command, stdout=subprocess.PIPE, check=True).stdout)
-
-    def pages(self, path: str, key: str) -> Iterator[Record]:
-        page = 1
-        while listed := self.get(f"actions/{path}&per_page=100&page={page}")[key]:
-            yield from listed
-            page += 1
-
-    def files(self, commit: str) -> list[Entry]:
-        """What `committed` says of a commit that is here."""
-        tree = self.get(f"git/trees/{commit}?recursive=1")
-        if tree["truncated"]:
-            sys.exit(f"rattle: GitHub gives a part of the tree of {commit}")
-        return [Entry(it["path"], it["mode"], it["sha"]) for it in tree["tree"] if it["type"] != "tree"]
-
-    def has_name(self, commit: str, name: str) -> bool:
-        """Whether what was judged at that commit, and what judged it, are what has this name."""
-        parent = self.get(f"git/commits/{commit}")["parents"][0]["sha"]
-        return name_of(self.files(parent), self.files(commit)) == name
-
-    def proved_by(self, run: int, begins: str) -> set[str]:
-        """The commits that a job of the proof of that run proved: in one attempt, it succeeded and left the record,
-        which a job that takes an earlier proof does not."""
-        named = re.compile(re.escape(begins) + "([0-9a-f]{40})")
-        jobs = self.pages(f"runs/{run}/jobs?filter=all", "jobs")
-        proofs = (
-            named.fullmatch(it["name"])
-            for it in jobs
-            if it["conclusion"] == "success"
-            and any(step["name"] == KEEPS and step["conclusion"] == "success" for step in it["steps"])
-        )
-        return {it[1] for it in proofs if it}
-
-    def is_kept(self, origin: Record, name: str) -> bool:
-        """Whether the run that left the record proved these files. What costs a request is a function."""
-
-        @cache
-        def run() -> Record:
-            return self.get(f"actions/runs/{origin['id']}")
-
-        @cache
-        def commits() -> set[str]:
-            return self.proved_by(origin["id"], JOBS[run()["event"]][1])
-
+    def is_kept(self, record: Record) -> bool:
+        statement, certificate = record["statement"], record["signature"]["certificate"]
         answer = PROVED.answer(
             "receipt",
-            origin["head_repository_id"] == origin["repository_id"],
-            origin["head_branch"] == "main",
-            lambda: run()["event"] in JOBS,
-            lambda: run()["path"] == JOBS[run()["event"]][0],
-            lambda: bool(commits()),
-            lambda: PROVED.some(commits(), lambda commit: self.has_name(commit, name)),
+            statement["predicateType"] == self.kind,
+            certificate["subjectAlternativeName"] == self.signer,
+            certificate["sourceRepositoryRef"] == MAIN,
+            is_whole(statement["predicate"]),
+            # What a record that is not whole does not have to answer.
+            lambda: self.is_same_run(certificate, statement["predicate"]),
+            lambda: self.is_same_manifest(statement),
         )
         return answer == "kept"
 
 
-def ask(name: str, repository: str) -> int | None:
-    """The run of main whose proof stands for this one. No table gives one: it is a run that was kept."""
-    actions = Actions(repository)
-    left = (it["workflow_run"] for it in actions.pages(f"artifacts?name={name}", "artifacts"))
-    # GitHub keeps no run beside an artifact whose run was deleted.
-    runs = {it["id"]: it for it in left if it}
+def ask(file: Path, repository: str) -> int | None:
+    """The run of main whose proof stands for this one. No table gives one: it is a run whose record was kept."""
+    asked = Asked(file, repository)
     kept: list[int] = []
 
-    def counts(origin: Record) -> bool:
-        if actions.is_kept(origin, name):
-            kept.append(origin["id"])
+    def counts(record: Record) -> bool:
+        if asked.is_kept(record):
+            kept.append(record["statement"]["predicate"]["run"])
         return bool(kept)
 
-    is_proved = PROVED.answer("proof", PROVED.some(runs.values(), counts)) == "done"
+    is_proved = PROVED.answer("proof", PROVED.some(asked.records(), counts)) == "done"
     return kept[0] if kept and is_proved else None
 
 
 if __name__ == "__main__":
     match sys.argv[1:]:
-        case ["export", folder]:
-            export(Path(folder))
-        case ["name"]:
-            print(name_of(committed("HEAD^1"), committed("HEAD")))
-        case ["ask", name]:
-            print(ask(name, os.environ["GITHUB_REPOSITORY"]) or "")
+        case ["name", folder]:
+            sys.stdout.write(name(folder))
+        case ["ask", file]:
+            print(ask(Path(file), os.environ["GITHUB_REPOSITORY"]) or "")
         case _:
             sys.exit(__doc__)

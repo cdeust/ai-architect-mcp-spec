@@ -1,4 +1,4 @@
-"""Where scripts/ci-rattle.sh runs, with what, and what is done with what it gives.
+"""Where scripts/ci-rattle.sh runs, with what, what is done with what it gives, and who signs it.
 
 docs/design/proved-ci-decisions.md says why. A program of the commit that is judged runs on the machine of the job, and
 Bazel keeps nothing from it there but files: so what the job believes, and the token, are out of its reach.
@@ -7,6 +7,7 @@ Bazel keeps nothing from it there but files: so what the job believes, and the t
 import copy
 import json
 import os
+from pathlib import Path
 import re
 import runpy
 import subprocess
@@ -15,135 +16,183 @@ import unittest
 
 import yaml
 
-from rattle_played import SCRIPTS, git
+from rattle_played import SCRIPTS, WORKFLOW, git
 
 ROOT = SCRIPTS.parent
 WORKFLOWS = ROOT / ".github/workflows"
 RECORD = runpy.run_path(str(SCRIPTS / "rattle_record.py"))
 TOKEN = "${{ github.token }}"
 TESTED = "${{ needs.contract.outputs.tested_sha }}"
+CHECKOUT = r"^actions/checkout@[0-9a-f]{40}$"
+READS = {"contents": "read", "attestations": "read"}
+SIGNS = {"id-token": "write", "attestations": "write"}
 # The two steps, but for what they are called.
 STEPS = {
-    "name": {"id": "name", "env": {"GH_TOKEN": TOKEN}, "run": 'bash scripts/ci-rattle.sh name "$RUNNER_TEMP/rattle"'},
+    "name": {
+        "id": "name",
+        "env": {"GH_TOKEN": TOKEN},
+        "run": 'bash scripts/ci-rattle.sh name "$RUNNER_TEMP/rattle" "$GITHUB_WORKSPACE/workflow"',
+    },
     "proof": {
         "id": "proof",
         "if": "steps.name.outputs.run == ''",
         "run": 'bash scripts/ci-rattle.sh prove "$RUNNER_TEMP/rattle"',
     },
 }
-BELIEVED = {"name.outputs.commit", "name.outputs.record", "name.outputs.run", "proof.outcome"}
+# What the job gives. Each is said by GitHub, or by the first step.
+GIVES = {
+    "commit": "${{ steps.name.outputs.commit }}",
+    "judge": "${{ steps.name.outputs.judge }}",
+    "manifest": "${{ steps.name.outputs.manifest }}",
+    "proved": "${{ steps.proof.outcome == 'success' && steps.name.outputs.manifest != '' }}",
+    "attempt": "${{ github.run_attempt }}",
+    "job": "${{ job.check_run_id }}",
+}
 
 
 def workflow(name):
     return yaml.safe_load((WORKFLOWS / f"{name}.yml").read_text())
 
 
-def jobs():
-    """The jobs that prove and may leave a proof out."""
+def on(workflow):
+    """What starts it. Unquoted, the key `on` is read as true."""
+    return workflow[True]
+
+
+def callers():
+    """The jobs that have the decisions proved, each in its workflow."""
     named = {"gate": "gate-linux-proofs", "pipeline": "proofs", "pipeline-post-merge": "proofs"}
     return {name: workflow(name)["jobs"][job] for name, job in named.items()}
 
 
-def faults(job):
+def faults(it):
     """What would let a program of the judged commit have the token of the job, or a say in what it gives."""
+    job = it["jobs"]["proof"]
     steps = {step["id"]: {key: step[key] for key in step if key != "name"} for step in job["steps"] if "id" in step}
     beside = json.dumps({**job, "steps": [step for step in job["steps"] if step.get("id") != "name"]})
-    [checkout] = [step for step in job["steps"] if step.get("uses", "").startswith("actions/checkout@")]
+    checkouts = [step for step in job["steps"] if re.match(CHECKOUT, step.get("uses", ""))]
     held = {
         "the steps are not those two": steps == STEPS,
         "another step can have the token": not re.search(r"github\.token|github\[|\(github\)|secrets", beside)
-        and checkout["with"]["persist-credentials"] is False,
-        "it can do more than read": job["permissions"] == {"contents": "read", "actions": "read"},
-        "the second step has a say": set(re.findall(r"steps\.([\w.]+)", beside)) <= BELIEVED,
-        "something runs before them": job["steps"][0] is checkout and job["steps"][1].get("id") == "name",
+        and all(step["with"]["persist-credentials"] is False for step in checkouts),
+        "it can do more than read": it["permissions"] == READS and "permissions" not in job,
+        "the second step has a say": job["outputs"] == GIVES,
+        "something else runs": [step.get("id") for step in job["steps"]] == [None, None, "name", "proof"]
+        and job["steps"][:2] == checkouts,
     }
     return [fault for fault, is_held in held.items() if not is_held]
 
 
-def step(job, name):
-    [found] = [it for it in job["steps"] if it.get("id") == name]
+def step(it, name):
+    [found] = [step for step in it["jobs"]["proof"]["steps"] if step.get("id") == name]
     return found
 
 
 class TokenTests(unittest.TestCase):
     def test_no_program_that_is_judged_has_the_token_or_a_say(self):
-        for name, job in jobs().items():
-            with self.subTest(name):
-                self.assertEqual(faults(job), [])
+        self.assertEqual(faults(workflow("gate-proof")), [])
 
     def test_each_broken_copy_is_seen(self):
+        def job(change):
+            return lambda it: change(it["jobs"]["proof"])
+
         steps, token = "the steps are not those two", "another step can have the token"
-        say = "the second step has a say"
+        say, more, runs = "the second step has a say", "it can do more than read", "something else runs"
         one = {"id": "proof", "env": {"GH_TOKEN": TOKEN}, "run": "bash scripts/ci-rattle.sh"}
         copies = {
             "the step that proves has it": (
                 lambda it: step(it, "proof").update(env={"GH_TOKEN": TOKEN}),
                 [steps, token],
             ),
-            "the whole job has it": (lambda it: it.update(env={"GH_TOKEN": TOKEN}), [token]),
-            "the whole context is there": (lambda it: it.update(env={"ALL": "${{ toJSON(github) }}"}), [token]),
-            "a secret is there": (lambda it: it.update(env={"KEY": "${{ secrets.KEY }}"}), [token]),
-            "the checkout keeps it": (lambda it: it["steps"][0]["with"].update({"persist-credentials": True}), [token]),
-            "one step does both": (lambda it: it.update(steps=[it["steps"][0], one]), [steps, token]),
+            "the whole job has it": (job(lambda it: it.update(env={"GH_TOKEN": TOKEN})), [token]),
+            "the whole context is there": (job(lambda it: it.update(env={"ALL": "${{ toJSON(github) }}"})), [token]),
+            "a secret is there": (job(lambda it: it.update(env={"KEY": "${{ secrets.KEY }}"})), [token]),
+            "a checkout keeps it": (job(lambda it: it["steps"][1]["with"].pop("persist-credentials")), KeyError),
+            "a checkout is told to": (
+                job(lambda it: it["steps"][0]["with"].update({"persist-credentials": True})),
+                [token],
+            ),
+            "one step does both": (job(lambda it: it.update(steps=[*it["steps"][:2], one])), [steps, token, runs]),
             "a failed proof passes": (lambda it: step(it, "proof").update({"continue-on-error": True}), [steps]),
             "the proof is left out for another reason": (
                 lambda it: step(it, "proof").update({"if": "steps.name.outputs.run != 'x'"}),
                 [steps],
             ),
-            "it says its commit itself": (
-                lambda it: it.update(outputs={"commit": "${{ steps.proof.outputs.commit }}"}),
-                [say],
-            ),
-            "it names its record itself": (
-                lambda it: it["steps"].append({"uses": "x", "with": {"name": "${{ steps.proof.outputs.record }}"}}),
-                [say],
-            ),
-            "it may write": (lambda it: it["permissions"].update(actions="write"), ["it can do more than read"]),
-            "a command of the commit runs first": (
-                lambda it: it["steps"].insert(1, {"run": "npm ci"}),
-                ["something runs before them"],
-            ),
+            **{
+                f"the step that proves says its {name}": (
+                    job(lambda it, name=name: it["outputs"].update({name: f"${{{{ steps.proof.outputs.{name} }}}}"})),
+                    [say],
+                )
+                for name in GIVES
+            },
+            "it may write": (lambda it: it["permissions"].update(contents="write"), [more]),
+            "it may sign": (lambda it: it["permissions"].update(SIGNS), [more]),
+            "its job says that it may": (job(lambda it: it.update(permissions=SIGNS)), [more]),
+            "a command of the commit runs first": (job(lambda it: it["steps"].insert(2, {"run": "npm ci"})), [runs]),
+            "one runs after": (job(lambda it: it["steps"].append({"run": "npm ci"})), [runs]),
         }
-        for place, job in jobs().items():
-            for name, (breaks, found) in copies.items():
-                with self.subTest(place, copy=name):
-                    broken = copy.deepcopy(job)
-                    breaks(broken)
-                    seen = faults(broken)
-                    # A copy with no first step has more to say.
-                    self.assertLessEqual(set(found), set(seen))
-                    self.assertTrue(seen)
+        for name, (breaks, found) in copies.items():
+            with self.subTest(name):
+                broken = copy.deepcopy(workflow("gate-proof"))
+                breaks(broken)
+                if found is KeyError:
+                    self.assertRaises(KeyError, faults, broken)
+                else:
+                    self.assertEqual(faults(broken), found)
 
     def test_nothing_else_runs_the_script_but_the_receipt_which_has_no_token(self):
         text = {path.name: path.read_text() for path in WORKFLOWS.glob("*.yml")}
         runs = {name: len(re.findall(r"run: .*ci-rattle\.sh", body)) for name, body in text.items()}
         self.assertEqual(
-            {name: count for name, count in runs.items() if count},
-            {"gate.yml": 2, "pipeline.yml": 2, "pipeline-post-merge.yml": 2, "tested-receipt.yml": 1},
+            {name: count for name, count in runs.items() if count}, {"gate-proof.yml": 2, "tested-receipt.yml": 1}
         )
         self.assertNotIn("ci-rattle.sh", (ROOT / "ci.json").read_text())
         job = workflow("tested-receipt")["jobs"]["proofs"]
         self.assertEqual(job["permissions"], {"contents": "read"})
         self.assertNotRegex(json.dumps(job), r"github\.token|secrets|GH_TOKEN")
         checkout, prove = job["steps"]
-        # Without its parent, no commit is said to be proved: this run proves for itself.
         self.assertEqual(
             checkout["with"], {"ref": "${{ needs.recipes.outputs.tested_sha }}", "persist-credentials": False}
         )
+        # Without an argument it asks nobody: this run proves for itself.
         self.assertEqual(prove, {"name": "Prove the decisions", "run": "bash scripts/ci-rattle.sh"})
 
 
 class PlaceTests(unittest.TestCase):
     def test_the_decisions_are_proved_on_the_commit_that_is_judged(self):
-        job = jobs()["gate"]
-        # No condition and no producer before it: nothing leaves it out.
-        self.assertEqual(sorted(job), ["name", "outputs", "permissions", "runs-on", "steps", "timeout-minutes"])
-        self.assertEqual(job["outputs"], {"commit": "${{ steps.name.outputs.commit }}"})
-        self.assertEqual(len(job["steps"]), 3)
-        # The commit of the event, whole: no `ref`, no part of the tree. With its parents: main, the first of them,
-        # says whether the proof was made before.
-        self.assertEqual(job["steps"][0]["with"], {"fetch-depth": 2, "persist-credentials": False})
-        self.assertRegex(job["steps"][0]["uses"], r"^actions/checkout@[0-9a-f]{40}$")
+        # No condition and no producer before it: nothing leaves it out. It gives no commit: that of the event is taken.
+        gate = callers()["gate"]
+        self.assertEqual(
+            gate, {"name": "gate-linux-proofs of ${{ github.sha }}", "permissions": READS, "uses": f"./{WORKFLOW}"}
+        )
+        # source: docs.github.com, "Events that trigger workflows", pull_request: GITHUB_SHA is the merge commit.
+        self.assertEqual(sorted(on(workflow("gate"))), ["pull_request"])
+        called = workflow("gate-proof")
+        self.assertEqual(on(called)["workflow_call"]["inputs"]["commit"]["default"], "")
+        commit, itself = called["jobs"]["proof"]["steps"][:2]
+        # The whole commit, no part of the tree. With its parents: main, the first of them, says whether the proof was
+        # made before.
+        self.assertEqual(
+            commit["with"], {"ref": "${{ inputs.commit }}", "fetch-depth": 2, "persist-credentials": False}
+        )
+        # And how the proof is started, as this run has it.
+        self.assertEqual(
+            itself["with"],
+            {
+                "ref": "${{ job.workflow_sha }}",
+                "path": "workflow",
+                "persist-credentials": False,
+                "sparse-checkout": WORKFLOW,
+                "sparse-checkout-cone-mode": False,
+            },
+        )
+
+    def test_a_workflow_gives_what_its_job_gives(self):
+        outputs = on(workflow("gate-proof"))["workflow_call"]["outputs"]
+        self.assertEqual(
+            {name: it["value"] for name, it in outputs.items()},
+            {name: f"${{{{ jobs.proof.outputs.{name} }}}}" for name in GIVES},
+        )
 
     def test_the_gate_refuses_the_proof_of_another_commit(self):
         producers, checkout, refuse = workflow("gate")["jobs"]["gate-linux"]["steps"][:3]
@@ -163,56 +212,110 @@ class PlaceTests(unittest.TestCase):
                     run = subprocess.run(["bash", "-eo", "pipefail", "-c", refuse["run"]], cwd=folder, env=env)
                     self.assertEqual(run.returncode, status)
 
-    def test_only_a_run_on_main_that_proved_leaves_the_record(self):
-        for name in ("pipeline", "pipeline-post-merge"):
-            with self.subTest(name):
-                [upload] = jobs()[name]["steps"][3:]
-                self.assertEqual(upload["name"], RECORD["KEEPS"])
-                self.assertEqual(
-                    upload["if"],
-                    "github.ref == 'refs/heads/main' && steps.proof.outcome == 'success'"
-                    " && steps.name.outputs.record != ''",
-                )
-                self.assertEqual(
-                    upload["with"],
-                    {
-                        "name": "${{ steps.name.outputs.record }}",
-                        "path": "rattle/tables.tsv",
-                        "if-no-files-found": "error",
-                        "overwrite": True,
-                    },
-                )
-
-    def test_the_name_of_the_job_says_the_commit_that_it_checks_out(self):
-        """scripts/rattle_record.py believes that name, and the workflow that the event of a run starts."""
-        named = RECORD["JOBS"]
-        self.assertEqual(sorted(named), ["push", "workflow_run"])
-        after = yaml.safe_load((ROOT / named["workflow_run"][0]).read_text())
-        # Unquoted, the key `on` is read as true.
-        self.assertIn("workflow_run", after[True])
-        self.assertEqual(after["jobs"]["pipeline"]["uses"], "./.github/workflows/pipeline-post-merge.yml")
-        self.assertNotIn("name", after["jobs"]["pipeline"])
-        pushed = yaml.safe_load((ROOT / named["push"][0]).read_text())
-        self.assertEqual(pushed[True]["push"], {"branches": ["main"]})
-        self.assertEqual(pushed["jobs"]["proofs"], jobs()["pipeline"])
-        for event, name, calls in (("push", "pipeline", ""), ("workflow_run", "pipeline-post-merge", "pipeline / ")):
-            with self.subTest(event):
-                job = jobs()[name]
-                self.assertEqual(calls + job["name"], named[event][1] + TESTED)
-                self.assertEqual(
-                    job["steps"][0]["with"], {"ref": TESTED, "fetch-depth": 2, "persist-credentials": False}
-                )
-
     def test_main_proves_after_each_merge_and_tags_nothing_without(self):
         """A pull request is proved in the gate, and its Pipeline leaves the job out."""
-        self.assertEqual(jobs()["pipeline"]["if"], "github.event_name == 'push'")
-        self.assertNotIn("if", jobs()["pipeline-post-merge"])
         for name in ("pipeline", "pipeline-post-merge"):
             with self.subTest(name):
-                self.assertEqual(jobs()[name]["needs"], "contract")
+                job = callers()[name]
+                self.assertEqual(job.pop("if", None), "github.event_name == 'push'" if name == "pipeline" else None)
+                self.assertEqual(
+                    job,
+                    {
+                        "name": "proofs",
+                        "needs": "contract",
+                        "permissions": READS,
+                        "uses": f"./{WORKFLOW}",
+                        "with": {"commit": TESTED},
+                    },
+                )
                 tag = workflow(name)["jobs"]["tag"]
                 self.assertIn("proofs", tag["needs"])
                 self.assertIn("&& needs.proofs.result == 'success'", tag["if"])
+
+
+class SignerTests(unittest.TestCase):
+    """Who has the right to sign that main proved, and what it signs."""
+
+    def test_only_a_job_of_main_that_proved_calls_the_one_that_signs(self):
+        calls = {}
+        for path in WORKFLOWS.glob("*.yml"):
+            for name, job in yaml.safe_load(path.read_text())["jobs"].items():
+                if job.get("uses", "").partition("@")[0].endswith("proof-record.yml"):
+                    calls[path.stem] = (name, job)
+        self.assertEqual(sorted(calls), ["pipeline", "pipeline-post-merge"])
+        for name, job in calls.values():
+            self.assertEqual(name, "proof-record")
+            self.assertEqual(
+                job,
+                {
+                    "name": "proof record",
+                    "needs": "proofs",
+                    # Of a pull request that job is left out, and gives nothing.
+                    "if": "needs.proofs.outputs.proved == 'true'",
+                    "permissions": SIGNS,
+                    "uses": f"./{RECORD['SIGNER']}",
+                    "with": {
+                        name: f"${{{{ needs.proofs.outputs.{name} }}}}"
+                        for name in ("commit", "judge", "manifest", "attempt", "job")
+                    },
+                },
+            )
+        self.assertEqual(on(workflow("pipeline"))["push"], {"branches": ["main"]})
+        # The one that is called after a merge has the rights of its caller, and no more.
+        after = workflow("pipeline-after-merge")
+        self.assertIn("workflow_run", on(after))
+        self.assertEqual(after["jobs"]["pipeline"]["uses"], "./.github/workflows/pipeline-post-merge.yml")
+        self.assertLessEqual(SIGNS.items(), after["jobs"]["pipeline"]["permissions"].items())
+        for name, job in workflow("pipeline-post-merge")["jobs"].items():
+            with self.subTest(name):
+                self.assertEqual("id-token" in job.get("permissions", {}), name == "proof-record")
+
+    def test_the_job_that_signs_runs_nothing_and_reads_nothing_of_what_was_proved(self):
+        called = workflow("proof-record")
+        self.assertEqual(list(on(called)), ["workflow_call"])
+        self.assertEqual((called["permissions"], list(called["jobs"])), ({}, ["sign"]))
+        job = called["jobs"]["sign"]
+        self.assertEqual(job["permissions"], SIGNS)
+        write, attest = job["steps"]
+        self.assertRegex(attest["uses"], r"^actions/attest@[0-9a-f]{40}$")
+        # What it is given is data: no word of it is in a command.
+        self.assertNotIn("${{", write["run"])
+        self.assertNotRegex(json.dumps(called), r"secrets|github\.token|checkout|artifact@")
+
+    def test_what_it_signs_is_what_a_later_run_believes(self):
+        write, attest = workflow("proof-record")["jobs"]["sign"]["steps"]
+        manifest = RECORD["canonical"]({"judged": [["100644", "\u00e9", "a" * 40]], "judging": []})
+        given = {"commit": "b" * 40, "judge": "c" * 40, "manifest": manifest, "attempt": "2", "job": "5"}
+        self.assertEqual(
+            write["env"],
+            {name.upper(): f"${{{{ inputs.{name} }}}}" for name in ("commit", "judge", "manifest")}
+            | {"ATTEMPT": "${{ inputs.attempt }}", "JOB": "${{ inputs.job }}"},
+        )
+        with tempfile.TemporaryDirectory() as folder:
+            env = {name.upper(): value for name, value in given.items()}
+            env |= {"PATH": os.environ["PATH"], "RUNNER_TEMP": folder, "GITHUB_RUN_ID": "7"}
+            subprocess.run(["bash", "-eo", "pipefail", "-c", write["run"]], env=env, cwd=folder, check=True)
+            subject = Path(attest["with"]["subject-path"].replace("${{ runner.temp }}", folder))
+            predicate = json.loads(
+                Path(attest["with"]["predicate-path"].replace("${{ runner.temp }}", folder)).read_text()
+            )
+            self.assertEqual(subject.read_text(), manifest)
+            asked = RECORD["Asked"](subject, "owner/server")
+            kind = attest["with"]["predicate-type"].replace("${{ github.server_url }}", "https://github.com")
+            self.assertEqual(kind.replace("${{ github.repository }}", "owner/server"), asked.kind)
+            self.assertEqual(sorted(predicate), sorted(RECORD["SAYS"]))
+            certificate = {
+                "subjectAlternativeName": asked.signer,
+                "sourceRepositoryRef": "refs/heads/main",
+                "runInvocationURI": "https://github.com/owner/server/actions/runs/7/attempts/2",
+            }
+            digest = RECORD["hashlib"].sha256(subject.read_bytes()).hexdigest()
+            statement = {
+                "predicateType": asked.kind,
+                "predicate": predicate,
+                "subject": [{"digest": {"sha256": digest}}],
+            }
+            self.assertTrue(asked.is_kept({"signature": {"certificate": certificate}, "statement": statement}))
 
 
 def merge_faults(job):

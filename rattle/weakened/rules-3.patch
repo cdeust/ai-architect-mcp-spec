@@ -32,7 +32,7 @@ Refused: verification_policy/src/main.rt
  
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -80,5 +80,5 @@
+@@ -82,5 +82,5 @@
          return Answer::Yes;
      }
 -    if it.workspace || it.npmrc || it.proof { Answer::Yes } else { Answer::No }
@@ -41,7 +41,7 @@ Refused: verification_policy/src/main.rt
  
 --- a/proof_record/src/main.rt
 +++ b/proof_record/src/main.rt
-@@ -94,5 +94,5 @@
+@@ -146,5 +146,5 @@
      ensures { result ≡ specs.proof it }
  {
 -    if it.kept { Proof::Done } else { Proof::Needed }

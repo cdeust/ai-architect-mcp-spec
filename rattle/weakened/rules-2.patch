@@ -4,7 +4,7 @@ gate_acceptance: rule of accounted_for: a mutant that anything ignored needs no 
 job_retry: rule of run: a run that the last sweep saw is read again.
 lane_shares: rule of shares: there may be more lanes than one matrix starts.
 merge_hold: rule of thread: the open thread of a collaborator holds nothing.
-proof_record: rule of receipt: a run of main that proved other files is believed.
+proof_record: rule of receipt: a record of the proof of other files is believed.
 story_points: rule of story_points: a row that begins with a requirement makes no table of requirements.
 verification_policy: rule of heard: one model that says two things is a disagreement.
 
@@ -45,7 +45,7 @@ Refused: verification_policy/src/main.rt
      if it.misplaced {
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -55,5 +55,5 @@
+@@ -57,5 +57,5 @@
      ensures { result ≡ specs.thread it }
  {
 -    if !it.resolved && (it.by_owner || it.by_member || it.by_collaborator) { Answer::Yes } else { Answer::No }
@@ -54,11 +54,11 @@ Refused: verification_policy/src/main.rt
  
 --- a/proof_record/src/main.rt
 +++ b/proof_record/src/main.rt
-@@ -76,5 +76,5 @@
+@@ -128,5 +128,5 @@
      ensures { result ≡ specs.receipt it }
  {
--    if it.same_repository && it.same_branch && it.known_event && it.known_workflow && it.proved && it.same_files {
-+    if it.same_repository && it.same_branch && it.known_event && it.known_workflow && it.proved {
+-    if it.known_kind && it.known_signer && it.of_main && it.whole && it.same_run && it.same_manifest {
++    if it.known_kind && it.known_signer && it.of_main && it.whole && it.same_run {
          Receipt::Kept
      } else {
 --- a/story_points/src/main.rt

@@ -1,0 +1,24 @@
+The code and its `specs` say the same, and a theorem about them is false.
+
+merge_hold: meaning of merge: a run merges by rules that main has no more.
+
+Refused: merge_hold/proofs/Holds.antt
+
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -175,5 +175,5 @@
+     }
+     if it.old_rules {
+-        return Outcome::OldRules;
++        return Outcome::Merged;
+     }
+     if it.is_stale { Outcome::StaleResult } else { Outcome::Merged }
+--- a/merge_hold/specs/Lib.antt
++++ b/merge_hold/specs/Lib.antt
+@@ -43,5 +43,5 @@
+         (cond (or it.low_risk it.approved)
+           (cond it.open_thread OpenThread
+-            (cond it.old_rules OldRules (cond it.is_stale StaleResult Merged))) Unapproved)))))
++            (cond it.old_rules Merged (cond it.is_stale StaleResult Merged))) Unapproved)))))
+       Closed
+ 

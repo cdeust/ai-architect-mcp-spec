@@ -50,7 +50,7 @@ Refused: verification_policy/proofs/Judges.antt
  
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -80,5 +80,5 @@
+@@ -82,5 +82,5 @@
          return Answer::Yes;
      }
 -    if it.workspace || it.npmrc || it.proof { Answer::Yes } else { Answer::No }
@@ -59,16 +59,16 @@ Refused: verification_policy/proofs/Judges.antt
  
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -29,5 +29,5 @@
+@@ -30,5 +30,5 @@
  file it =
      cond (or it.gate_workflow (or it.gate_script (or it.review_workflow
 -      (or it.workspace (or it.npmrc it.proof))))) Yes No
 +      (or it.npmrc it.proof)))) Yes No
  
- abbrev pub merge : Pull → Outcome
+ -- The merge is judged on what it gives main, and not on what moved: main has what the gate of the head proved, or
 --- a/proof_record/src/main.rt
 +++ b/proof_record/src/main.rt
-@@ -94,5 +94,5 @@
+@@ -146,5 +146,5 @@
      ensures { result ≡ specs.proof it }
  {
 -    if it.kept { Proof::Done } else { Proof::Needed }
@@ -77,13 +77,13 @@ Refused: verification_policy/proofs/Judges.antt
  
 --- a/proof_record/specs/Lib.antt
 +++ b/proof_record/specs/Lib.antt
-@@ -29,5 +29,5 @@
+@@ -36,5 +36,5 @@
  
  abbrev pub proof : Evidence → Proof
 -proof it = cond it.kept Done Needed
 +proof it = cond it.kept Done Done
  
- abbrev pub is_kept : Run → Bool
+ -- ---- Every file that the commit gives or lacks, and every record
 --- a/verification_policy/src/main.rt
 +++ b/verification_policy/src/main.rt
 @@ -101,5 +101,5 @@

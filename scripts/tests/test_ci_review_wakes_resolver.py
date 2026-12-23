@@ -2,23 +2,14 @@
 which of the review and the gate finishes first (ADR-1127)."""
 
 from pathlib import Path
-import textwrap
+import sys
 import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from resolver_played import HEAD, PROVED, REPO, resolver
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github/workflows"
-REPO = "cdeust/ai-architect-mcp-spec"
-HEAD = "a" * 40
-
-
-def resolver():
-    text = (WORKFLOWS / "pipeline-post-merge.yml").read_text()
-    source = text.split("          python3 -I - <<'PY'\n", 1)[1].split(
-        "\n          PY", 1
-    )[0]
-    namespace = {"__name__": "resolver_test"}
-    exec(compile(textwrap.dedent(source), "trusted_resolver", "exec"), namespace)
-    return namespace
 
 
 def review(**changes):
@@ -137,13 +128,14 @@ class ReviewWakesResolverTests(unittest.TestCase):
               "user": {"login": "someone", "type": "User"}, "changed_files": 1}
         ns["_review_refusal"] = lambda *_: None
         ns["_review_threads"] = lambda *_: ()
+        run = {"head_sha": HEAD, "proved_commit": PROVED}
         with self.assertRaises(error) as caught:
-            ns["_merge_open_pr"](pr, "/repos/o/r/pulls/7/merge", HEAD, Refusing(405), "o/r")
+            ns["_merge_open_pr"](pr, "/repos/o/r/pulls/7/merge", run, Refusing(405), "o/r")
         self.assertTrue(str(caught.exception).startswith(ns["WAITING"]), caught.exception)
         for code in (403, 409, 422, 500):
             with self.subTest(code=code):
                 with self.assertRaises(error) as other:
-                    ns["_merge_open_pr"](pr, "/repos/o/r/pulls/7/merge", HEAD, Refusing(code), "o/r")
+                    ns["_merge_open_pr"](pr, "/repos/o/r/pulls/7/merge", run, Refusing(code), "o/r")
                 self.assertFalse(str(other.exception).startswith(ns["WAITING"]), other.exception)
 
 

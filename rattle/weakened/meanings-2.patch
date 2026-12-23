@@ -4,7 +4,7 @@ gate_acceptance: meaning of accounted_for: a mutant that anything ignored needs 
 job_retry: meaning of run: a run that the last sweep saw is read again.
 lane_shares: meaning of shares: there may be more lanes than one matrix starts.
 merge_hold: meaning of thread: the open thread of a collaborator holds nothing.
-proof_record: meaning of receipt: a run of main that proved other files is believed.
+proof_record: meaning of receipt: a record of the proof of other files is believed.
 story_points: meaning of story_points: a row that begins with a requirement makes no table of requirements.
 verification_policy: meaning of heard: one model that says two things is a disagreement.
 
@@ -72,7 +72,7 @@ Refused: verification_policy/proofs/Judges.antt
  
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -55,5 +55,5 @@
+@@ -57,5 +57,5 @@
      ensures { result ≡ specs.thread it }
  {
 -    if !it.resolved && (it.by_owner || it.by_member || it.by_collaborator) { Answer::Yes } else { Answer::No }
@@ -81,7 +81,7 @@ Refused: verification_policy/proofs/Judges.antt
  
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -24,5 +24,5 @@
+@@ -25,5 +25,5 @@
  -- Anyone can comment on a public pull request. Only a thread of the people of the repository holds it.
  abbrev pub thread : Thread → Answer
 -thread it = cond it.resolved No (cond (or it.by_owner (or it.by_member it.by_collaborator)) Yes No)
@@ -90,22 +90,22 @@ Refused: verification_policy/proofs/Judges.antt
  abbrev pub file : File → Answer
 --- a/proof_record/src/main.rt
 +++ b/proof_record/src/main.rt
-@@ -76,5 +76,5 @@
+@@ -128,5 +128,5 @@
      ensures { result ≡ specs.receipt it }
  {
--    if it.same_repository && it.same_branch && it.known_event && it.known_workflow && it.proved && it.same_files {
-+    if it.same_repository && it.same_branch && it.known_event && it.known_workflow && it.proved {
+-    if it.known_kind && it.known_signer && it.of_main && it.whole && it.same_run && it.same_manifest {
++    if it.known_kind && it.known_signer && it.of_main && it.whole && it.same_run {
          Receipt::Kept
      } else {
 --- a/proof_record/specs/Lib.antt
 +++ b/proof_record/specs/Lib.antt
-@@ -22,5 +22,5 @@
-         (cond it.known_event
-           (cond it.known_workflow
--            (cond it.proved (cond it.same_files Kept PassedOver) PassedOver)
-+            (cond it.proved Kept PassedOver)
-             PassedOver)
-           PassedOver)
+@@ -32,5 +32,5 @@
+     cond
+       (and it.known_kind (and it.known_signer (and it.of_main (and it.whole
+-        (and it.same_run it.same_manifest)))))
++        it.same_run))))
+       Kept PassedOver
+ 
 --- a/story_points/src/main.rt
 +++ b/story_points/src/main.rt
 @@ -58,5 +58,5 @@

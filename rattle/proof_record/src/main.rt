@@ -1,10 +1,11 @@
-//! When the programs beside this one are not proved again, each decision for every combination of what git and GitHub
-//! say.
+//! What the programs beside this one are proved from, and when they are not proved again: each decision for every
+//! combination of what git and GitHub say.
 //!
-//! `entry` says which paths may be an input of the proof, `receipt` what the record that a run left is worth, and
-//! `proof` whether there is anything left to prove. Each is proved to be its specification. `proofs/Properties.antt` says
-//! what they come to together, over any number of runs: the proof is left out only after a run of main whose job of the
-//! proof succeeded on these very files.
+//! `entry` says which paths may be an input of the proof, `export` whether a commit gives what can be proved,
+//! `receipt` what a signed record of a proof is worth, and `proof` whether there is anything left to prove. Each is
+//! proved to be its specification. `proofs/Properties.antt` says what they come to together, over any number of files
+//! and of records: nothing is proved from a commit with one file at fault, and the proof is left out only when a run
+//! of main signed that it proved these very files.
 //!
 //! `main` is proved to write `specs.output` and nothing else. `scripts/rattle-record.table.tsv` is that output, and
 //! `scripts/rattle_record.py` reads each decision from there.
@@ -23,7 +24,15 @@ pub enum Entry {
     Refused,
 }
 
-/// What the record that a run left is worth.
+/// What becomes of a commit whose programs are to be proved.
+#[derive(Clone, Copy)]
+pub enum Export {
+    /// Its programs are proved.
+    Exported,
+    NotExported,
+}
+
+/// What a signed record of a proof is worth.
 #[derive(Clone, Copy)]
 pub enum Receipt {
     Kept,
@@ -33,7 +42,7 @@ pub enum Receipt {
 /// Whether the programs are proved.
 #[derive(Clone, Copy)]
 pub enum Proof {
-    /// A run has proved these very files.
+    /// A run of main has proved these very files.
     Done,
     Needed,
 }
@@ -54,38 +63,81 @@ pub fn entry(it: Mode) -> Entry
     if it.is_file || it.is_program { Entry::Counted } else { Entry::Refused }
 }
 
-/// What GitHub says of a run that left a record, the cheapest to ask first.
+/// What a commit gives. Each holds when no file is at fault, among all that it gives and all that it lacks.
 #[derive(Clone, Copy)]
-pub struct Run {
-    /// And not a fork, which can have a branch of the same name.
-    same_repository: bool,
-    same_branch: bool,
-    /// A pull request runs a workflow file that it can change.
-    known_event: bool,
-    /// The one that runs the proof on that branch for that event.
-    known_workflow: bool,
-    /// Its job of the proof succeeded, and made the proof itself: it took no earlier one.
-    proved: bool,
-    /// The paths, the modes and the bytes at the commit that the job names are those of this one, and so are those of
-    /// what judged it, at the first parent of each.
-    same_files: bool,
+pub struct Commit {
+    /// Each input is counted (`entry`).
+    only_files: bool,
+    /// Each path that `rattle/surface.json` names is there.
+    none_missing: bool,
+    /// The folder has nothing else than the commit.
+    committed: bool,
+    /// Bazel finds no file that it would read for itself.
+    only_known: bool,
+    /// Each program has its table, and each table its program.
+    tables_match: bool,
+    /// Each build file and the modules leave no part of a proof out.
+    builds_prove: bool,
+    /// Each part of the toolchain has its source and its digest.
+    tools_pinned: bool,
+    /// Each program is held to print its table, and to do no more.
+    claims_print: bool,
+    /// Each weakened set changes sources alone, and says which of them the checker must refuse.
+    weaken_sources: bool,
 }
 
 #[total]
-pub fn receipt(it: Run) -> Receipt
+pub fn export(it: Commit) -> Export
+    ensures { result ≡ specs.export it }
+{
+    if it.only_files
+        && it.none_missing
+        && it.committed
+        && it.only_known
+        && it.tables_match
+        && it.builds_prove
+        && it.tools_pinned
+        && it.claims_print
+        && it.weaken_sources
+    {
+        Export::Exported
+    } else {
+        Export::NotExported
+    }
+}
+
+/// What a record says, and the certificate that GitHub gave to the run that signed it.
+#[derive(Clone, Copy)]
+pub struct Record {
+    /// It is a record of a proof, and no other attestation.
+    known_kind: bool,
+    /// The workflow of main that signs the records signed it.
+    known_signer: bool,
+    /// In a run of main. A pull request can call that workflow too, with whatever it likes to say.
+    of_main: bool,
+    /// It says what was proved, on which commit, who judged it, and in which run, attempt and job.
+    whole: bool,
+    /// The run that signed it is the one that proved, in that attempt or a later one.
+    same_run: bool,
+    /// What it proved is what is to be proved here: the same files, judged by the same.
+    same_manifest: bool,
+}
+
+#[total]
+pub fn receipt(it: Record) -> Receipt
     ensures { result ≡ specs.receipt it }
 {
-    if it.same_repository && it.same_branch && it.known_event && it.known_workflow && it.proved && it.same_files {
+    if it.known_kind && it.known_signer && it.of_main && it.whole && it.same_run && it.same_manifest {
         Receipt::Kept
     } else {
         Receipt::PassedOver
     }
 }
 
-/// What the runs come to.
+/// What the records come to.
 #[derive(Clone, Copy)]
 pub struct Evidence {
-    /// The record of some run is kept.
+    /// Some record is kept.
     kept: bool,
 }
 
@@ -103,6 +155,16 @@ fn entry_name(it: Entry) -> &'static str
     match it {
         Entry::Counted => "counted",
         Entry::Refused => "refused",
+    }
+}
+
+#[total]
+fn export_name(it: Export) -> &'static str
+    ensures { result.now ≡ specs.export_name it }
+{
+    match it {
+        Export::Exported => "exported",
+        Export::NotExported => "refused",
     }
 }
 
@@ -158,6 +220,45 @@ impl Decision for EntryTable {
     }
 }
 
+struct ExportTable;
+
+impl Decision for ExportTable {
+    ghost name = { specs.export_section.name };
+    ghost title = { specs.export_section.title };
+    ghost columns = { 9 };
+    ghost answer = { specs.export_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "export\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "only_files\tnone_missing\tcommitted\tonly_known\ttables_match\tbuilds_prove\ttools_pinned\tclaims_print\tweaken_sources\tanswer"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        9
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        export_name(export(Commit {
+            only_files: cells[0],
+            none_missing: cells[1],
+            committed: cells[2],
+            only_known: cells[3],
+            tables_match: cells[4],
+            builds_prove: cells[5],
+            tools_pinned: cells[6],
+            claims_print: cells[7],
+            weaken_sources: cells[8],
+        }))
+    }
+}
+
 struct ReceiptTable;
 
 impl Decision for ReceiptTable {
@@ -173,7 +274,7 @@ impl Decision for ReceiptTable {
 
     #[total]
     fn title() -> &'static str {
-        "same_repository\tsame_branch\tknown_event\tknown_workflow\tproved\tsame_files\tanswer"
+        "known_kind\tknown_signer\tof_main\twhole\tsame_run\tsame_manifest\tanswer"
     }
 
     #[total]
@@ -183,13 +284,13 @@ impl Decision for ReceiptTable {
 
     #[total]
     fn answer(cells: &[bool]) -> &'static str {
-        receipt_name(receipt(Run {
-            same_repository: cells[0],
-            same_branch: cells[1],
-            known_event: cells[2],
-            known_workflow: cells[3],
-            proved: cells[4],
-            same_files: cells[5],
+        receipt_name(receipt(Record {
+            known_kind: cells[0],
+            known_signer: cells[1],
+            of_main: cells[2],
+            whole: cells[3],
+            same_run: cells[4],
+            same_manifest: cells[5],
         }))
     }
 }
@@ -232,6 +333,7 @@ fn output() -> Vec<u8>
     let mut text = Vec::new();
     push_table::<TallyTable>(&mut text);
     push_table::<EntryTable>(&mut text);
+    push_table::<ExportTable>(&mut text);
     push_table::<ReceiptTable>(&mut text);
     push_table::<ProofTable>(&mut text);
     text

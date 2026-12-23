@@ -1,18 +1,22 @@
 #!/usr/bin/env bash
 # Proves the programs of rattle/ again and compares what they print with the
-# tables that Spec and its CI read (docs/design/proved-ci-decisions.md). The job
-# `gate-linux-proofs` of gate.yml runs this on a pull request, and the job
-# `proofs` of the Pipeline and of the tested receipt on main.
+# tables that Spec and its CI read (docs/design/proved-ci-decisions.md). The
+# workflow gate-proof.yml runs this for the gate of a pull request and for the
+# Pipeline of main, and the job `proofs` of tested-receipt.yml runs it too.
 #
-#   ci-rattle.sh name <folder>    writes there what the commit gives to be proved, and
-#                                 says its commit, the name of its record, and the run
-#                                 of main that has proved the very same, if one has
-#   ci-rattle.sh prove <folder>   proves what `name` wrote there, and removes the folder
-#   ci-rattle.sh                  both, the second only if no run of main has
+#   ci-rattle.sh name <folder> <workflow>
+#       writes to <folder> what the commit gives to be proved, and says its commit, the
+#       commit that judges it, the manifest of the proof, and the run of main that has
+#       proved the very same, if one has. <workflow> is a checkout with gate-proof.yml
+#       as the run has it
+#   ci-rattle.sh prove <folder>
+#       proves what `name` wrote there, and removes the folder
+#   ci-rattle.sh
+#       proves the commit, whoever has proved the same
 #
-# In a workflow that has a token these are two steps, and the first alone gets it.
-# It runs no program of rattle/. The second builds and runs them, and the job takes
-# nothing from it but whether it succeeded.
+# In a workflow these are two steps, and the first alone gets a token. It runs no
+# program of rattle/. The second builds and runs them, and the job takes nothing from
+# it but whether it succeeded.
 #
 # A table is accepted only when the theorems are proved in this run and the program
 # that rattle/tables.tsv names prints the committed file byte for byte. The checker
@@ -20,11 +24,11 @@
 # checker that accepts one would prove nothing here.
 #
 # What is proved is what git holds at the commit, never a file beside it:
-# rattle_record.py writes it to a folder of its own, and refuses what could leave
-# a proof out or let a program do more than print. When a run of main has proved
-# the very same, it is not proved again. The commit itself has no say in that: its
-# first parent has, the commit of main that a pull request merges into. Any doubt,
-# or any error, proves everything.
+# rattle_export.py writes it to a folder of its own, and refuses what could leave
+# a proof out or let a program do more than print. When a run of main has signed
+# that it proved the very same, it is not proved again (rattle_record.py). The commit
+# itself has no say in that: its first parent has, the commit of main that a pull
+# request merges into. Any doubt, or any error, proves everything.
 set -euo pipefail
 
 here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -35,9 +39,9 @@ source "$here/lib/pinned-fetch.sh"
 # repository. Every file named *.table.* is one of them.
 TABLES=rattle/tables.tsv
 
-# What says whether a run of main has proved the same: rattle_record.py, with the
-# reader and the table that it looks for beside itself.
-JUDGES=(scripts/rattle_record.py scripts/lib/proved_table.py scripts/rattle-record.table.tsv)
+# What says whether a run of main has proved the same: rattle_record.py, with what it
+# looks for beside itself.
+JUDGES=(scripts/rattle_record.py scripts/lib/proved_table.py scripts/lib/surface.py scripts/rattle-record.table.tsv)
 
 # `output <name> <value>`: what the step gives to the ones after it.
 output() {
@@ -96,23 +100,10 @@ prove() {
     --noshow_progress --sandbox_default_allow_network=false --lockfile_mode=error "$@"
 }
 
-# `match_tables`: the programs of rattle/ are those of TABLES, and the tables of
-# the commit too, each on one row: none is missing on either side.
-match_tables() {
-  local programs tables list="$files/$TABLES"
-  programs="$(cd "$files/rattle" && for source in */src/main.rt; do echo "${source%%/*}"; done | sort)"
-  tables="$(git -C "$root" ls-tree -r --name-only --full-tree HEAD | sed -n '/\.table\./p' | sort)"
-  if [[ "$programs" != "$(cut -f 1 "$list" | sort)" || "$tables" != "$(cut -f 2 "$list" | sort)" ]]; then
-    printf 'The programs of rattle/ are\n%s\nthe tables of the repository are\n%s\nand %s says\n%s\n' \
-      "$programs" "$tables" "$TABLES" "$(<"$list")" >&2
-    return 1
-  fi
-}
-
 # `compare_tables`: what each proved program prints is its committed table. A
 # here-string ends its last row, whether the file does or not: `read` gives up on
 # one that no newline ends. A program runs only once it is proved, and
-# rattle_record.py admits no claim but this: it writes its table, and makes no
+# rattle_export.py admits no claim but this: it writes its table, and makes no
 # other call to the system.
 compare_tables() {
   local name table printed="$scratch/printed"
@@ -129,11 +120,8 @@ compare_tables() {
 # names on its theorem or its contracts, and at the file that the patch names.
 refuse() {
   local patch="$1" output status=0 names file crate
+  # rattle_export.py admits no patch that names none.
   names="$(sed -n 's/^Refused: //p' "$patch")"
-  if [[ -z "$names" ]]; then
-    echo "$patch doesn't say which files are to be refused" >&2
-    return 1
-  fi
   git apply "$patch"
   output="$(prove --keep_going //... 2>&1)" || status=$?
   git apply --reverse "$patch"
@@ -166,25 +154,27 @@ take() {
   files="$scratch/files"
 }
 
-# `name`: what is to be proved, checked and written. It sets `run` to the run of
-# main that has proved the same, or to nothing.
+# `name <workflow>`: what is to be proved, checked and written. It sets `run` to the
+# run of main that has proved the same, or to nothing. The manifest is given even when
+# no run has: it is what a run of main that proves it signs.
 name() {
-  local record=""
+  local manifest="" judge=""
   run=""
-  (cd "$root" && python3 -I scripts/rattle_record.py export "$files")
-  match_tables
-  if [[ -n "${GITHUB_REPOSITORY:-}" ]] &&
-    ! { take_judges && record="$(judge name)" && run="$(judge ask "$record")"; }; then
+  (cd "$root" && python3 -I scripts/rattle_export.py "$files")
+  if ! { take_judges && manifest="$(judge name "$1")" && judge="$(git -C "$root" rev-parse HEAD^1)"; }; then
+    echo "rattle: the commit before this one does not say what its proof rests on" >&2
+    manifest="" judge=""
+  elif printf '%s' "$manifest" >"$scratch/manifest" && ! run="$(judge ask "$scratch/manifest")"; then
     echo "rattle: nothing says that a run of main has proved these files" >&2
-    run=""
   fi
   if [[ "$run" =~ ^[0-9]+$ ]]; then
-    echo "rattle: run $run of main has proved these very files ($record)"
+    echo "rattle: run $run of main has proved these very files"
   else
     run=""
   fi
   output commit "$(git -C "$root" rev-parse HEAD)"
-  output record "$record"
+  output judge "$judge"
+  output manifest "$manifest"
   output run "$run"
 }
 
@@ -209,9 +199,9 @@ prove_all() {
 main() {
   root="$(dirname "$here")"
   case "$#:${1:-}" in
-    2:name)
+    3:name)
       take "$2"
-      name
+      name "$3"
       ;;
     2:prove)
       take "$2"
@@ -221,11 +211,11 @@ main() {
     0:)
       take "$(mktemp -d "${TMPDIR:-/tmp}/rattle.XXXXXX")"
       trap clean_up EXIT
-      name
-      if [[ -z "$run" ]]; then prove_all; fi
+      (cd "$root" && python3 -I scripts/rattle_export.py "$files")
+      prove_all
       ;;
     *)
-      echo "usage: ci-rattle.sh [name <folder> | prove <folder>]" >&2
+      echo "usage: ci-rattle.sh [name <folder> <workflow> | prove <folder>]" >&2
       return 2
       ;;
   esac

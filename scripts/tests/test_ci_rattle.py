@@ -2,9 +2,9 @@
 
 The real proof takes minutes and runs in the jobs `gate-linux-proofs` and `proofs`. Here a stand-in for Bazel plays each
 answer the script must act on, so that a script which ignores a failed proof, a table that differs or a checker that
-accepts a weakened program fails a test. Nothing is fetched. test_ci_rattle_record.py is about the inputs and the
-record, test_ci_rattle_claims.py about what a program and a weakened set may do, test_ci_rattle_workflows.py about
-where the script runs.
+accepts a weakened program fails a test. Nothing is fetched. test_ci_rattle_export.py is about what is proved,
+test_ci_rattle_claims.py about what a program and a weakened set may do, test_ci_rattle_record.py about what a run of
+main has proved already, test_ci_rattle_workflows.py about where the script runs.
 """
 
 import json
@@ -25,7 +25,7 @@ class ProofScriptTests(unittest.TestCase):
     def test_proved_programs_that_print_their_tables_pass(self):
         for alone in (False, True):
             with self.subTest(alone=alone):
-                played = Played(alone=alone)
+                played = Played(alone=alone, GITHUB_REPOSITORY="owner/server")
                 self.assertEqual(played.result.returncode, 0, played.result.stderr)
                 self.assertIn("every table compared, every weakened set refused", played.result.stdout)
                 self.assertTrue(any(RATTLE_COMMIT in call and "fetch" in call for call in played.calls))
@@ -40,16 +40,16 @@ class ProofScriptTests(unittest.TestCase):
                 self.assertTrue(all("--lockfile_mode=error" in call for call in builds))
                 self.assertEqual(played.left, [])
                 self.assertTrue(played.is_unchanged)
-                # On this machine nobody asks, and there is nothing to leave.
-                self.assertEqual(played.outputs, {"commit": played.commit, "record": "", "run": ""})
+                # The script alone asks nobody and gives nothing. The step that proves gives nothing either.
+                self.assertEqual(sorted(played.outputs), [] if alone else ["commit", "judge", "manifest", "run"])
+                self.assertEqual([call for call in played.calls if call.startswith("gh ")] == [], alone)
+                self.assertEqual(played.given, {})
 
     def test_the_list_of_the_tables_may_end_without_a_newline(self):
         played = Played(files={TABLES: listed(PROGRAMS).rstrip("\n")})
         self.assertEqual(played.result.returncode, 0, played.result.stderr)
 
     def test_every_other_answer_stops_the_stage(self):
-        patch, source = "rattle/weakened/rule.patch", "rattle/beta_rule/src/main.rt"
-        unnamed = WEAKENING.replace("Refused", "Changed")
         cases = {
             "a proof fails": ({"PROOF": "fails"}, "Checking the theorem"),
             "a table differs": ({"PRINTS": "another table"}, "commit its output"),
@@ -57,25 +57,11 @@ class ProofScriptTests(unittest.TestCase):
                 {"files": {TABLES: listed(PROGRAMS).rstrip("\n"), PROGRAMS["beta_rule"]: "another"}},
                 "commit its output",
             ),
-            "no table is listed": ({"files": {TABLES: ""}}, "says"),
-            "there is no list": ({"files": {TABLES: None}}, TABLES),
-            "a table has no program": ({"files": {"packages/gamma.table.ts": ""}}, "gamma.table.ts"),
-            "a program has no table": ({"files": {PROGRAMS["beta_rule"]: None}}, "beta-rule"),
-            "a program is not listed": ({"files": a_program("delta")}, "delta"),
-            "a program listed is not there": (
-                {"files": {TABLES: listed({**PROGRAMS, "epsilon": "a.table.tsv"}), "a.table.tsv": ""}},
-                "epsilon",
-            ),
-            "a table is listed twice": (
-                {"files": {TABLES: listed({**PROGRAMS, "beta_rule": PROGRAMS["alpha"]})}},
-                "says",
-            ),
+            "a file of it is at fault": ({"files": a_program("delta")}, "rattle/delta is a program, and has 0 rows"),
             "a weakened set is accepted": ({"WEAKENED": "accepted"}, "did not refuse"),
             "one of its programs is accepted": ({"WEAKENED": "partly"}, "did not refuse beta_rule"),
             "it is refused at another place": ({"AT": "BUILD.bazel"}, "did not refuse alpha"),
             "its build fails elsewhere": ({"WEAKENED": "crashes"}, "did not refuse"),
-            "a patch no longer applies": ({"files": {source: "other\n"}}, ""),
-            "a patch names no file": ({"files": {patch: unnamed}}, "are to be refused"),
             "the compiler is not the pinned one": ({"BODY": "other"}, "pinned body changed"),
             "the system is not Linux": ({"SYSTEM": "Darwin"}, "not Darwin x86_64"),
             "the machine is not x86-64": ({"MACHINE": "aarch64"}, "not Linux aarch64"),
@@ -100,7 +86,7 @@ class ProofScriptTests(unittest.TestCase):
             place = Place(folder)
             script = ("bash", "scripts/ci-rattle.sh")
             written = str(place.folder / "runner/rattle")
-            self.assertEqual(place.run(*script, "name", written)[0].returncode, 0)
+            self.assertEqual(place.run(*script, "name", written, str(place.workflow))[0].returncode, 0)
             for path in (place.root / "scripts/rattle-tools.json", place.root / TABLES, place.root / PROGRAMS["alpha"]):
                 path.unlink()
             result, _ = place.run(*script, "prove", written)
@@ -114,15 +100,15 @@ class ProofScriptTests(unittest.TestCase):
         self.assertEqual({line.partition("=")[0] for line in played.seen} - {"_", "OLDPWD", "SHLVL"}, {"PWD"})
 
     def played_with_main(self, answer, **env):
-        """What main is asked, it says: the name of the record, then that answer. It needs a module of Python."""
-        says = f"import hashlib, sys\nprint({{'name': 'a-record', 'ask': {answer!r}}}[sys.argv[1]])\n"
+        """What main is asked, it says: the manifest, then that answer. It needs a module of Python."""
+        says = f"import hashlib, sys\nprint({{'name': 'a manifest', 'ask': {answer!r}}}[sys.argv[1]])\n"
         played = Played(parent={"scripts/rattle_record.py": says}, GITHUB_REPOSITORY="owner/server", **env)
         self.assertEqual(played.result.returncode, 0, played.result.stderr)
-        self.assertEqual(played.outputs["record"], "a-record")
+        self.assertEqual(played.outputs["manifest"], "a manifest")
         return played
 
     def test_only_the_number_of_a_run_leaves_the_proof_out(self):
-        for answer in ("", "needed", "7 more", "7\nneeded", "-7"):
+        for answer in ("", "needed", "7 more", "7\nneeded", "7\n8", "-7"):
             with self.subTest(answer):
                 played = self.played_with_main(answer)
                 self.assertIn("every program proved", played.result.stdout)
@@ -134,7 +120,7 @@ class ProofScriptTests(unittest.TestCase):
             self.assertEqual(self.played_with_main("7", PYTHONPATH=folder).outputs["run"], "7")
 
     def test_another_command_does_nothing(self):
-        for arguments in (["name"], ["prove"], ["other", "folder"], ["name", "folder", "x"], ["folder"], [""]):
+        for arguments in (["name"], ["name", "a"], ["name", *"abc"], ["prove"], ["prove", *"ab"], ["other", "a"], [""]):
             with self.subTest(arguments), tempfile.TemporaryDirectory() as folder:
                 command = ["bash", str(SCRIPTS / "ci-rattle.sh"), *arguments]
                 run = subprocess.run(command, cwd=folder, capture_output=True, text=True)

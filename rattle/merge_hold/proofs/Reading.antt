@@ -4,11 +4,12 @@ from Rattle.decision_table.specs use Fits, is_in_line, read
 from Rattle.decision_table.specs.Lemmas.Reading use reads_back
 from Rattle.merge_hold.specs use
     check, check_cells, check_name, check_of, check_section, file, file_cells, file_of,
-    file_section, merge, merge_cells, merge_name, merge_of, merge_section, table, thread,
-    thread_cells, thread_of, thread_section
+    file_section, merge, merge_cells, merge_name, merge_of, merge_section, result, result_cells,
+    result_of, result_section, surface_name, table, thread, thread_cells, thread_of, thread_section
 from Rattle.merge_hold.types use
-    ByHand, Check, Closed, Draft, File, Kind, Label, Merged, Missing, NotPassed, OpenThread,
-    Outcome, Passed, Pull, Thread, Title, Unapproved
+    ByHand, Check, Closed, Draft, File, Given, Kind, Label, Merged, Missing, NotPassed, OldRules,
+    OpenThread, Outcome, Passed, Proved, Pull, Stale, StaleResult, Surface, Thread, Title,
+    Unapproved
 from Rattle.row_search.specs use answer_name, held, held_cells, held_section
 from Rattle.row_search.specs.Lemmas.Search use answer_name_fits, held_fits
 from Rattle.row_search.types use Tally
@@ -30,6 +31,8 @@ merge_name_fits Label = refl
 merge_name_fits ByHand = refl
 merge_name_fits Unapproved = refl
 merge_name_fits OpenThread = refl
+merge_name_fits OldRules = refl
+merge_name_fits StaleResult = refl
 merge_name_fits Merged = refl
 
 check_fits : Fits check_section
@@ -44,6 +47,14 @@ file_fits : Fits file_section
 file_fits =
     (refl, refl, refl, λ (cells : List Bool). answer_name_fits (file (file_of cells)))
 
+surface_name_fits : (it : Surface) → is_in_line (surface_name it) ≡ true
+surface_name_fits Proved = refl
+surface_name_fits Stale = refl
+
+result_fits : Fits result_section
+result_fits =
+    (refl, refl, refl, λ (cells : List Bool). surface_name_fits (result (result_of cells)))
+
 merge_fits : Fits merge_section
 merge_fits =
     (refl, refl, refl, λ (cells : List Bool). merge_name_fits (merge (merge_of cells)))
@@ -54,7 +65,7 @@ reads_held it =
     reads_back
       []
       held_section
-      [ check_section, thread_section, file_section, merge_section ]
+      [ check_section, thread_section, file_section, result_section, merge_section ]
       (held_cells it)
       tt
       held_fits refl
@@ -65,7 +76,7 @@ reads_check it =
     reads_back
       [ held_section ]
       check_section
-      [ thread_section, file_section, merge_section ]
+      [ thread_section, file_section, result_section, merge_section ]
       (check_cells it)
       ((refl, held_fits), tt)
       check_fits refl
@@ -76,7 +87,7 @@ reads_thread it =
     reads_back
       [ held_section, check_section ]
       thread_section
-      [ file_section, merge_section ]
+      [ file_section, result_section, merge_section ]
       (thread_cells it)
       ((refl, held_fits), ((refl, check_fits), tt))
       thread_fits refl
@@ -87,18 +98,30 @@ reads_file it =
     reads_back
       [ held_section, check_section, thread_section ]
       file_section
-      [ merge_section ]
+      [ result_section, merge_section ]
       (file_cells it)
       ((refl, held_fits), ((refl, check_fits), ((refl, thread_fits), tt)))
       file_fits refl
+
+pub reads_result : (it : Given)
+    → read result_section.name (result_cells it) table ≡ some (surface_name (result it))
+reads_result it =
+    reads_back
+      [ held_section, check_section, thread_section, file_section ]
+      result_section
+      [ merge_section ]
+      (result_cells it)
+      ((refl, held_fits), ((refl, check_fits), ((refl, thread_fits), ((refl, file_fits), tt))))
+      result_fits refl
 
 pub reads_merge : (it : Pull)
     → read merge_section.name (merge_cells it) table ≡ some (merge_name (merge it))
 reads_merge it =
     reads_back
-      [ held_section, check_section, thread_section, file_section ]
+      [ held_section, check_section, thread_section, file_section, result_section ]
       merge_section
       []
       (merge_cells it)
-      ((refl, held_fits), ((refl, check_fits), ((refl, thread_fits), ((refl, file_fits), tt))))
+      ((refl, held_fits), ((refl, check_fits), ((refl, thread_fits), ((refl, file_fits),
+        ((refl, result_fits), tt)))))
       merge_fits refl

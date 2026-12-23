@@ -2,21 +2,13 @@
 the two gate jobs are (owner decision 2026-11-30), and the job that proves the decisions of the head."""
 
 from pathlib import Path
-import textwrap
+import sys
 import unittest
 
-ROOT = Path(__file__).resolve().parents[2]
-REQUIRED = ("gate-linux", "gate-macos", "gate-linux-proofs")
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from resolver_played import PROVED, ROOT, resolver
 
-
-def resolver():
-    text = (ROOT / ".github/workflows/pipeline-post-merge.yml").read_text()
-    source = text.split("          python3 -I - <<'PY'\n", 1)[1].split(
-        "\n          PY", 1
-    )[0]
-    namespace = {"__name__": "resolver_test"}
-    exec(compile(textwrap.dedent(source), "trusted_resolver", "exec"), namespace)
-    return namespace
+REQUIRED = ("gate-linux", "gate-macos", f"gate-linux-proofs of {PROVED} / proof")
 
 
 def completed_jobs(*extra):
@@ -29,8 +21,8 @@ def completed_jobs(*extra):
 
 class ReviewIsNotRequiredTests(unittest.TestCase):
     def test_resolver_accepts_the_gate_jobs_without_any_review_job(self):
-        namespace = resolver()
-        namespace["_validate_jobs"](completed_jobs())
+        # They say which commit the decisions were proved of.
+        self.assertEqual(resolver()["_validate_jobs"](completed_jobs()), PROVED)
 
     def test_resolver_ignores_the_review_job_in_every_state(self):
         namespace = resolver()

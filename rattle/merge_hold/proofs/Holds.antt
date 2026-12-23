@@ -1,12 +1,14 @@
 -- When a pull request is merged, with any number of checks, labels, files and threads.
 
 from Rattle.merge_hold.specs use
-    Request, holds, is_by_hand, is_let_in, is_merged, is_not_passed, merge, or, pull_of
-from Rattle.merge_hold.types use Check, File, Pull, Thread
+    Request, holds, is_by_hand, is_let_in, is_merged, is_not_passed, is_stale, merge, or, pull_of,
+    result
+from Rattle.merge_hold.types use Check, File, Given, Proved, Pull, Stale, Thread
 from Rattle.row_search.specs use Among, finds
 from Rattle.row_search.specs.Lemmas.Search use none_counts, none_is_found
 from std.Bool use Bool, cond, false, true
 from std.List use List
+from std.Logic use ◌⊎◌
 from std.Path use ◌≡◌
 
 -- Every one of them allows the merge.
@@ -19,12 +21,14 @@ AllAllow it =
     × ((one : File) → Among one it.files → is_by_hand one ≡ false)
     × (or it.low_risk it.approved ≡ true)
     × ((one : Thread) → Among one it.threads → holds one ≡ false)
+    × (it.old_rules ≡ false) × ((it.given.is_judged ≡ true) ⊎ (it.given.is_mains ≡ true))
 
 let_in : (stopped : Bool) (it : Pull)
     → cond stopped false (is_merged (merge it)) ≡ true
     → (stopped ≡ false) × (it.is_open ≡ true) × (it.is_draft ≡ false) × (it.title_holds ≡ false)
       × (it.label_holds ≡ false) × (it.changes_its_judge ≡ false)
-      × (or it.low_risk it.approved ≡ true) × (it.open_thread ≡ false)
+      × (or it.low_risk it.approved ≡ true) × (it.open_thread ≡ false) × (it.old_rules ≡ false)
+      × (it.is_stale ≡ false)
 let_in stopped it is = grind_qf
 
 lets_in : (stopped : Bool) (it : Pull)
@@ -36,8 +40,20 @@ lets_in : (stopped : Bool) (it : Pull)
     → it.changes_its_judge ≡ false
     → or it.low_risk it.approved ≡ true
     → it.open_thread ≡ false
+    → it.old_rules ≡ false
+    → it.is_stale ≡ false
     → cond stopped false (is_merged (merge it)) ≡ true
-lets_in stopped it on opened ready titled labelled judged reviewed settled = grind_qf
+lets_in stopped it on opened ready titled labelled judged reviewed settled ruled fresh = grind_qf
+
+stops : (stopped : Bool) (it : Pull)
+    → it.is_stale ≡ true
+    → cond stopped false (is_merged (merge it)) ≡ false
+stops stopped it is = grind_qf
+
+waits : (stopped : Bool) (it : Pull)
+    → it.old_rules ≡ true
+    → cond stopped false (is_merged (merge it)) ≡ false
+waits stopped it is = grind_qf
 
 has_passed : (it : Check)
     → is_not_passed it ≡ false
@@ -51,21 +67,74 @@ passes : (it : Check)
     → is_not_passed it ≡ false
 passes it once ended well = grind_qf
 
+-- ---- What it would give main
+
+-- What is proved is what the gate of the head judged or what main has, and nothing else.
+pub proved_is_judged_or_mains : (it : Given)
+    → result it ≡ Proved
+    → (it.is_judged ≡ true) ⊎ (it.is_mains ≡ true)
+proved_is_judged_or_mains it is = grind_qf
+
+-- Each of the two alone is enough, however far main has moved.
+pub what_was_judged_is_proved : (it : Given) → it.is_judged ≡ true → result it ≡ Proved
+what_was_judged_is_proved it is = grind_qf
+
+pub what_main_has_is_proved : (it : Given) → it.is_mains ≡ true → result it ≡ Proved
+what_main_has_is_proved it is = grind_qf
+
+pub neither_is_stale : (it : Given)
+    → it.is_judged ≡ false
+    → it.is_mains ≡ false
+    → result it ≡ Stale
+neither_is_stale it judged mains = grind_qf
+
+fresh_is_proved : (it : Given)
+    → is_stale it ≡ false
+    → (it.is_judged ≡ true) ⊎ (it.is_mains ≡ true)
+fresh_is_proved it is = grind_qf
+
+proved_is_fresh : (it : Given)
+    → (it.is_judged ≡ true) ⊎ (it.is_mains ≡ true)
+    → is_stale it ≡ false
+proved_is_fresh it one = grind_qf
+
+stale_holds : (it : Given) → it.is_judged ≡ false → it.is_mains ≡ false → is_stale it ≡ true
+stale_holds it judged mains = grind_qf
+
+-- Decisions that nobody proved together never reach main, whatever else allows the merge.
+pub what_nobody_proved_never_merges : (it : Request)
+    → it.given.is_judged ≡ false
+    → it.given.is_mains ≡ false
+    → is_let_in it ≡ false
+what_nobody_proved_never_merges it judged mains =
+    stops (finds is_not_passed it.checks) (pull_of it) (stale_holds it.given judged mains)
+
+-- A run that began with other rules than main has now merges nothing, whatever it finds by them.
+pub old_rules_merge_nothing : (it : Request)
+    → it.old_rules ≡ true
+    → is_let_in it ≡ false
+old_rules_merge_nothing it is =
+    waits (finds is_not_passed it.checks) (pull_of it) is
+
+-- ---- The whole pull request
+
 -- A pull request is merged only if every one allows it. One that doesn't, anywhere, holds it.
 pub merged_only_if_all_allow : (it : Request) → is_let_in it ≡ true → AllAllow it
 merged_only_if_all_allow it is =
-    let (passed, opened, ready, titled, labelled, judged, reviewed, settled) =
+    let (passed, opened, ready, titled, labelled, judged, reviewed, settled, ruled, fresh) =
         let_in (finds is_not_passed it.checks) (pull_of it) is in
     (λ one among. has_passed one (none_counts is_not_passed it.checks one passed among),
       opened, ready, titled,
       λ label among. none_counts (λ (this : Bool). this) it.labels label labelled among,
       λ one among. none_counts is_by_hand it.files one judged among,
       reviewed,
-      λ one among. none_counts holds it.threads one settled among)
+      λ one among. none_counts holds it.threads one settled among,
+      ruled, fresh_is_proved it.given fresh)
 
 -- And if every one allows it, it is merged.
 pub merged_if_all_allow : (it : Request) → AllAllow it → is_let_in it ≡ true
-merged_if_all_allow it (passed, opened, ready, titled, labelled, judged, reviewed, settled) =
+merged_if_all_allow it
+    (passed, opened, ready, titled, labelled, judged, reviewed, settled, ruled, proved) =
     lets_in (finds is_not_passed it.checks) (pull_of it)
       (none_is_found is_not_passed it.checks
         (λ one among.
@@ -76,6 +145,7 @@ merged_if_all_allow it (passed, opened, ready, titled, labelled, judged, reviewe
       (none_is_found is_by_hand it.files judged)
       reviewed
       (none_is_found holds it.threads settled)
+      ruled (proved_is_fresh it.given proved)
 
 -- ---- What allows it, for one file and for one thread
 

@@ -9,8 +9,9 @@ from native.List use get_or
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌∷◌
 from Rattle.merge_hold.types use
-    ByHand, Check, Closed, Draft, File, Kind, Label, Merged, Missing, NotPassed, OpenThread,
-    Outcome, Passed, Pull, Thread, Title, Unapproved
+    ByHand, Check, Closed, Draft, File, Given, Kind, Label, Merged, Missing, NotPassed, OldRules,
+    OpenThread, Outcome, Passed, Proved, Pull, Stale, StaleResult, Surface, Thread, Title,
+    Unapproved
 -- MEANING
 -- ---- One row
 
@@ -30,11 +31,18 @@ file it =
     cond (or it.gate_workflow (or it.gate_script (or it.review_workflow
       (or it.workspace (or it.npmrc it.proof))))) Yes No
 
+-- The merge is judged on what it gives main, and not on what moved: main has what the gate of the head proved, or
+-- what it had already.
+abbrev pub result : Given → Surface
+result it = cond (or it.is_judged it.is_mains) Proved Stale
+
 abbrev pub merge : Pull → Outcome
 merge it =
     cond it.is_open (cond it.is_draft Draft (cond it.title_holds Title (cond it.label_holds Label
       (cond it.changes_its_judge ByHand
-        (cond (or it.low_risk it.approved) (cond it.open_thread OpenThread Merged) Unapproved)))))
+        (cond (or it.low_risk it.approved)
+          (cond it.open_thread OpenThread
+            (cond it.old_rules OldRules (cond it.is_stale StaleResult Merged))) Unapproved)))))
       Closed
 
 -- ---- The whole pull request, with any number of checks, labels, files and threads
@@ -48,6 +56,9 @@ holds it = is_yes (thread it)
 abbrev pub is_by_hand : File → Bool
 is_by_hand it = is_yes (file it)
 
+abbrev pub is_stale : Given → Bool
+is_stale it = elim (result it) [ Proved ↦ false | Stale ↦ true ]
+
 abbrev pub is_merged : Outcome → Bool
 is_merged it = elim it [
   | Closed ↦ false
@@ -57,6 +68,8 @@ is_merged it = elim it [
   | ByHand ↦ false
   | Unapproved ↦ false
   | OpenThread ↦ false
+  | OldRules ↦ false
+  | StaleResult ↦ false
   | Merged ↦ true
 ]
 
@@ -72,6 +85,9 @@ pub record Request : Type 0 where
   pub low_risk : Bool
   pub approved : Bool
   pub threads : List Thread
+  -- The run that asks judges by rules that main has no more.
+  pub old_rules : Bool
+  pub given : Given
 
 abbrev pub pull_of : Request → Pull
 pull_of it = record {
@@ -83,6 +99,8 @@ pull_of it = record {
   low_risk = it.low_risk;
   approved = it.approved;
   open_thread = finds holds it.threads;
+  old_rules = it.old_rules;
+  is_stale = is_stale it.given;
 }
 
 -- The resolver asks for the checks first, and goes no further if one has not passed.
@@ -164,6 +182,30 @@ file_section = record {
   answer = file_answer;
 }
 
+abbrev pub surface_name : Surface → List ℕ
+surface_name Proved = ascii "proved"
+surface_name Stale = ascii "stale"
+
+abbrev pub result_cells : Given → List Bool
+result_cells it = [ it.is_judged, it.is_mains ]
+
+abbrev pub result_of : (cells : List Bool) → Given
+result_of cells = record {
+  is_judged = get_or cells 0 false;
+  is_mains = get_or cells 1 false;
+}
+
+abbrev pub result_answer : (cells : List Bool) → List ℕ
+result_answer cells = surface_name (result (result_of cells))
+
+abbrev pub result_section : Section
+result_section = record {
+  name = ascii "result\t";
+  title = ascii "is_judged\tis_mains\tresult";
+  columns = 2;
+  answer = result_answer;
+}
+
 abbrev pub merge_name : Outcome → List ℕ
 merge_name Closed = ascii "closed"
 merge_name Draft = ascii "draft"
@@ -172,12 +214,14 @@ merge_name Label = ascii "label"
 merge_name ByHand = ascii "by_hand"
 merge_name Unapproved = ascii "unapproved"
 merge_name OpenThread = ascii "open_thread"
+merge_name OldRules = ascii "old_rules"
+merge_name StaleResult = ascii "stale"
 merge_name Merged = ascii "merged"
 
 abbrev pub merge_cells : Pull → List Bool
 merge_cells it =
     [ it.is_open, it.is_draft, it.title_holds, it.label_holds, it.changes_its_judge, it.low_risk,
-      it.approved, it.open_thread ]
+      it.approved, it.open_thread, it.old_rules, it.is_stale ]
 
 abbrev pub merge_of : (cells : List Bool) → Pull
 merge_of cells = record {
@@ -189,6 +233,8 @@ merge_of cells = record {
   low_risk = get_or cells 5 false;
   approved = get_or cells 6 false;
   open_thread = get_or cells 7 false;
+  old_rules = get_or cells 8 false;
+  is_stale = get_or cells 9 false;
 }
 
 abbrev pub merge_answer : (cells : List Bool) → List ℕ
@@ -198,13 +244,15 @@ abbrev pub merge_section : Section
 merge_section = record {
   name = ascii "merge\t";
   title =
-    ascii "is_open\tis_draft\ttitle_holds\tlabel_holds\tchanges_its_judge\tlow_risk\tapproved\topen_thread\tmerge";
-  columns = 8;
+    ascii "is_open\tis_draft\ttitle_holds\tlabel_holds\tchanges_its_judge\tlow_risk\tapproved\topen_thread\told_rules\tis_stale\tmerge";
+  columns = 10;
   answer = merge_answer;
 }
 
 abbrev pub table : List ℕ
-table = tables [ held_section, check_section, thread_section, file_section, merge_section ]
+table =
+    tables
+      [ held_section, check_section, thread_section, file_section, result_section, merge_section ]
 
 -- The committed file is the table itself.
 abbrev pub output : List ℕ

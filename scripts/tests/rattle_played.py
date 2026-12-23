@@ -15,6 +15,9 @@ import tempfile
 SCRIPTS = Path(__file__).resolve().parents[1]
 RATTLE = SCRIPTS.parent / "rattle"
 RATTLE_COMMIT = "a" * 40
+# What says which files a proof rests on, how it is made, and in which workflow.
+SURFACE, WORKFLOW = "rattle/surface.json", ".github/workflows/gate-proof.yml"
+PROVES = json.loads((SCRIPTS.parent / SURFACE).read_text())["proves"]
 # The programs of the repository that the script plays in, and their tables. The first is the script's own.
 RECORD_TABLE = "scripts/rattle-record.table.tsv"
 PROGRAMS = {
@@ -52,6 +55,11 @@ def listed(programs):
     return "".join(f"{name}\t{table}\n" for name, table in programs.items())
 
 
+def surface(*tables, proves=PROVES):
+    """The list of what a proof rests on, with these tables beside the one of the script."""
+    return json.dumps({"proves": proves, "proved": ["rattle", *tables], "asks": []})
+
+
 # Bazel's three answers: the build of the workspace, the build of the weakened
 # one, and the shutdown. PROOF and WEAKENED choose how each build ends.
 BAZEL = """#!/usr/bin/env bash
@@ -75,9 +83,10 @@ if grep -q wrong */src/main.rt; then
 fi
 if [ "${PROOF:-holds}" = fails ]; then refuse alpha; fi
 for name in alpha beta_rule; do
-  mkdir -p "bazel-bin/$name"
-  printf '#!/bin/sh\\nenv >> "%s"\\nprintf "%s"\\n' "$BODIES/environment" "${PRINTS:-the table}" > "bazel-bin/$name/$name"
-  chmod +x "bazel-bin/$name/$name"
+  program="bazel-bin/$name/$name"
+  mkdir -p "${program%/*}"
+  printf '#!/bin/sh\\nenv >> "%s"\\nprintf "%s"\\n' "$BODIES/environment" "${PRINTS:-the table}" > "$program"
+  chmod +x "$program"
 done
 mkdir -p bazel-bin/proof_record
 printf '#!/bin/sh\\ncat ../scripts/rattle-record.table.tsv\\n' > bazel-bin/proof_record/proof_record
@@ -120,27 +129,30 @@ UNAME = """#!/usr/bin/env bash
 case "$1" in -s) echo "${SYSTEM:-Linux}" ;; -m) echo "${MACHINE:-x86_64}" ;; esac
 """
 
-# What GitHub holds is in one file, in pages of the size asked for. Anything else is a 404. It lists the jobs of the last
-# attempt, here one job, unless it is asked for those of all.
+# What GitHub has signed is in one file, a list of what `gh attestation verify --format json` gives; without the file,
+# gh fails, as it does when there is nothing. A text in it that is `<manifest>` is what the file that was asked about
+# says, and `<digest>` its digest. Nothing is checked here: what gh lets through is what the program has to look at.
 GH = f"""#!{sys.executable} -I
-import json, os, sys
-from urllib.parse import parse_qs, urlsplit
+import hashlib, json, os, sys
 
-path = sys.argv[2].removeprefix("repos/owner/server/")
 with open(os.environ["TOOL_LOG"], "a") as log:
-    print("gh", path, file=log)
-asked = urlsplit(path)
-with open(os.path.join(os.environ["BODIES"], "github.json")) as held:
-    found = json.load(held).get(asked.path)
-if found is None:
-    sys.exit("gh: Not Found (HTTP 404)")
-if isinstance(found, list):
-    query = parse_qs(asked.query)
-    if asked.path.endswith("/jobs") and query.get("filter") != ["all"]:
-        found = found[-1:]
-    size, page = int(query["per_page"][0]), int(query["page"][0])
-    found = {{asked.path.rpartition("/")[2]: found[(page - 1) * size : page * size]}}
-print(json.dumps(found))
+    print("gh", *sys.argv[1:], file=log)
+try:
+    with open(os.path.join(os.environ["BODIES"], "signed.json")) as held, open(sys.argv[3], "rb") as asked:
+        body = asked.read()
+        held = json.load(held)
+except OSError:
+    sys.exit("gh: HTTP 404: Not Found")
+known = {{"<manifest>": json.loads(body), "<digest>": hashlib.sha256(body).hexdigest()}}
+
+
+def told(it):
+    if isinstance(it, dict):
+        return {{key: told(value) for key, value in it.items()}}
+    return [told(one) for one in it] if isinstance(it, list) else known.get(it, it) if isinstance(it, str) else it
+
+
+print(json.dumps(told(held)))
 """
 
 ZSTD = """#!/usr/bin/env bash
@@ -165,10 +177,11 @@ def the_files():
         },
         "claim": json.loads((SCRIPTS / "rattle-tools.json").read_text())["claim"],
     }
-    own = ("ci-rattle.sh", "lib/pinned-fetch.sh", "rattle_record.py", "rattle-record.table.tsv", "lib/proved_table.py")
+    own = {name: (SCRIPTS.parent / name).read_text() for name in PROVES}
     return {
         **dict.fromkeys(PROGRAMS.values(), "the table"),
-        **{f"scripts/{name}": (SCRIPTS / name).read_text() for name in own},
+        **own,
+        SURFACE: surface(*(table for table in PROGRAMS.values() if table != RECORD_TABLE)),
         "scripts/rattle-tools.json": json.dumps(pins),
         "rattle/weakened/rule.patch": WEAKENING,
         TABLES: listed(PROGRAMS),
@@ -201,19 +214,13 @@ def git(root, *arguments):
     return subprocess.run(command, env=surroundings(), check=True, capture_output=True, text=True).stdout
 
 
-def rows_of(root, commit):
-    """The tree of a commit as GitHub gives it: every path, the folders too."""
-    lines = git(root, "ls-tree", "-r", "-t", "-z", commit).split("\0")
-    said = (line.partition("\t") for line in lines if line)
-    return [dict(zip(("mode", "type", "sha"), about.split(" ")), path=path) for about, _, path in said]
-
-
 class Place:
     """A folder with the repository, the tools and what they answer."""
 
-    def __init__(self, folder, files=None, beside=None, modules=None, parent=None):
+    def __init__(self, folder, files=None, beside=None, modules=None, parent=None, workflow=None):
         """`files` changes the commit and `parent` the one before it, `modules` gives the commit those of other
-        repositories and `beside` changes the working tree after it."""
+        repositories and `beside` changes the working tree after it. `workflow` is the text of the workflow that runs
+        the proof, where the run has it from."""
         self.folder, self.root = Path(folder).resolve(), Path(folder).resolve() / "repository"
         write(self.root, {**the_files(), **(parent or {})})
         git(self.root, "init", "--quiet")
@@ -228,6 +235,11 @@ class Place:
         git(self.root, "commit", "--quiet", "--allow-empty", "--message", "a commit")
         self.commit = git(self.root, "rev-parse", "HEAD").strip()
         write(self.root, beside or {})
+        self.workflow = self.folder / "workflow"
+        write(self.workflow, {WORKFLOW: workflow or (SCRIPTS.parent / WORKFLOW).read_text()})
+        git(self.workflow, "init", "--quiet")
+        git(self.workflow, "add", "--all")
+        git(self.workflow, "commit", "--quiet", "--message", "the workflow of the run")
         for name in ("bin", "bodies", "scratch", "runner"):
             (self.folder / name).mkdir()
         (self.folder / "bodies/bazel").write_text(BAZEL)
@@ -241,10 +253,10 @@ class Place:
         return {path: path.read_bytes() for path in paths if path.is_file()}
 
     def run(self, *command, held=None, **environment):
-        """`held` says what GitHub holds, from the tree of the commit and that of its parent. Gives the process and the
-        calls of the tools."""
-        trees = (rows_of(self.root, commit) for commit in ("HEAD", "HEAD^1"))
-        (self.folder / "bodies/github.json").write_text(json.dumps(held(*trees) if held else {}))
+        """`held` is what GitHub has signed. Gives the process and the calls of the tools."""
+        (self.folder / "bodies/signed.json").unlink(missing_ok=True)
+        if held is not None:
+            (self.folder / "bodies/signed.json").write_text(json.dumps(held))
         log = self.folder / "tools.log"
         log.write_text("")
         # GitHub gives each step a file of its own.
@@ -274,18 +286,21 @@ class Place:
 
 class Played:
     """What the two steps of a job did, in a place of its own: `name`, then `prove` if no run of main has proved the
-    same. `alone` is the script with no argument, which does both."""
+    same. `alone` is the script with no argument, which proves whoever has."""
 
-    def __init__(self, files=None, beside=None, modules=None, parent=None, held=None, alone=False, **environment):
+    def __init__(
+        self, held=None, alone=False, files=None, beside=None, modules=None, parent=None, workflow=None, **env
+    ):
         with tempfile.TemporaryDirectory() as folder:
-            place = Place(folder, files, beside, modules, parent)
+            place = Place(folder, files, beside, modules, parent, workflow)
             before, rattle = place.working_tree(), place.folder / "runner/rattle"
 
             def script(*arguments, held=None):
-                return place.run("bash", "scripts/ci-rattle.sh", *arguments, held=held, **environment)
+                return place.run("bash", "scripts/ci-rattle.sh", *arguments, held=held, **env)
 
-            self.result, self.calls = script(*([] if alone else ["name", str(rattle)]), held=held)
-            self.commit, self.outputs = place.commit, place.outputs()
+            named = [] if alone else ["name", str(rattle), str(place.workflow)]
+            self.result, self.calls = script(*named, held=held)
+            self.commit, self.outputs, self.said = place.commit, place.outputs(), self.result.stderr
             # What the step that runs the programs gave.
             self.given = {}
             if not alone and self.result.returncode == 0 and not self.outputs["run"]:

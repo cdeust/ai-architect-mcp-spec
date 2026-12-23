@@ -45,8 +45,9 @@ jobs:
       && github.event.workflow_run.conclusion == 'success'
     # One merge at a time, in the order the runs came: each completion of a check starts a run of its own, and two pull
     # requests can complete at once. Each then judges what the one before it left. Without `queue: max` GitHub cancels
-    # the merge that waits when another arrives. With it a hundred wait, and GitHub cancels one more: starting that run
-    # again takes it up.
+    # the merge that waits when another arrives. With it a hundred wait, and GitHub cancels one more, which merged
+    # nothing: the next gate, review or Pipeline of its head that completes judges it, and so does that run, started
+    # again, as long as main has the rules that it began with (RULE_FILES).
     # source: docs.github.com, "Workflow syntax", `jobs.<job_id>.concurrency`; "Actions limits".
     concurrency:
       group: merge-into-main
@@ -72,8 +73,11 @@ jobs:
           sparse-checkout: |
             .github/claude-review/receipt.py
             .github/claude-review/merge_hold.py
+            .github/claude-review/merge_result.py
             .github/claude-review/merge-hold.table.tsv
+            rattle/surface.json
             scripts/lib/proved_table.py
+            scripts/lib/surface.py
           sparse-checkout-cone-mode: false
       - name: Resolve protected merge
         id: resolve
@@ -201,8 +205,28 @@ jobs:
           # The required checks of main (docs/design/ruleset-main.json), the two jobs of
           # .github/workflows/gate.yml, as architect-os's resolver requires its own; and the job
           # that proves the decision tables of the head (docs/design/proved-ci-decisions.md).
-          # gate-linux needs that one already: named here, a gate.yml without it merges nothing.
-          REQUIRED_JOBS = ("gate-linux", "gate-macos", "gate-linux-proofs")
+          # gate-linux needs that one already: named here, a gate.yml without it merges nothing. Its
+          # name has the commit that it proved, which GitHub writes from the event before the job
+          # starts: nothing that the job runs says it.
+          REQUIRED_JOBS = {
+              "gate-linux": re.compile("gate-linux"),
+              "gate-macos": re.compile("gate-macos"),
+              "gate-linux-proofs": re.compile("gate-linux-proofs of (?P<commit>[0-9a-f]{40}) / proof"),
+          }
+          # All that a merge is judged by: the two workflows of this run, and what it checks out.
+          RULE_FILES = (
+              ".github/workflows/pipeline-after-merge.yml",
+              ".github/workflows/pipeline-post-merge.yml",
+              ".github/claude-review/receipt.py",
+              ".github/claude-review/merge_hold.py",
+              ".github/claude-review/merge_result.py",
+              ".github/claude-review/merge-hold.table.tsv",
+              "rattle/surface.json",
+              "scripts/lib/proved_table.py",
+              "scripts/lib/surface.py",
+          )
+          # Where git reads main and the head: the server, before the name of the repository.
+          SERVER = "https://github.com/"
 
 
           def _merge_hold():
@@ -210,15 +234,25 @@ jobs:
               return runpy.run_path(".github/claude-review/merge_hold.py")
 
 
+          def _merge_given(repository, head, judged):
+              """What git says of the merge of `head` into main as it is now."""
+              result = runpy.run_path(".github/claude-review/merge_result.py")
+              merge = result["Merge"](head, judged, full_sha(os.environ.get("GITHUB_WORKFLOW_SHA")), RULE_FILES)
+              return result["given"](f"{SERVER}{repository}.git", merge)
+
+
           def _validate_jobs(jobs):
+              """The commit whose decisions the gate proved, when every job that a merge requires passed."""
               # Owner decision 2026-11-30: Spec's CI mirrors architect-os. The required
               # jobs are those of the gate; the Claude verdict is read by
               # _review_refusal. Overall success alone accepts skipped jobs.
               check_outcome = _merge_hold()["check_outcome"]
-              for name in REQUIRED_JOBS:
-                  outcome = check_outcome(name, jobs)
+              for name, whole_name in REQUIRED_JOBS.items():
+                  outcome = check_outcome(whole_name, jobs)
                   require(outcome != "missing", f"source merge gate requires exactly one {name} job")
                   require(outcome == "passed", f"source merge gate requires completed {name}")
+              named = (REQUIRED_JOBS["gate-linux-proofs"].fullmatch(job["name"]) for job in jobs)
+              return next(match["commit"] for match in named if match)
 
 
           def _pr_identity(pr, repository, head):
@@ -333,7 +367,7 @@ jobs:
               jobs = _effective_jobs(
                   api.records(f"{prefix}/actions/runs/{run['id']}/jobs?filter=all", "jobs"), run
               )
-              _validate_jobs(jobs)
+              run["proved_commit"] = _validate_jobs(jobs)
               return run
 
 
@@ -592,7 +626,7 @@ jobs:
                   after = page["endCursor"]
 
 
-          def _merge_hold_of(pr, head, api, repository):
+          def _merge_hold_of(pr, run, api, repository):
               """Why the pull request is not merged now, or None when nothing holds it.
 
               The table of merge_hold.py decides, a proved one: merged exactly when every condition
@@ -601,7 +635,7 @@ jobs:
               that had passed. Whoever settles a finding resolves its thread.
               """
               rules = _merge_hold()
-              number, found = pr["number"], {}
+              number, head, found = pr["number"], run["head_sha"], {}
 
               def files():
                   found["files"] = _pr_files(pr, repository, api)
@@ -621,7 +655,16 @@ jobs:
                   found["threads"] = list(_review_threads(number, repository, api))
                   return found["threads"]
 
-              outcome = rules["merge_outcome"](pr, rules["Asked"](files, is_low_risk, is_approved, threads))
+              def given():
+                  # Last, just before the request: main can move while the rest is asked.
+                  if "given" not in found:
+                      found["given"] = _merge_given(repository, head, run["proved_commit"])
+                  return found["given"]
+
+              outcome = rules["merge_outcome"](pr, rules["Asked"](
+                  files, is_low_risk, is_approved, threads,
+                  lambda: bool(given().old_rules), lambda: (given().is_judged, given().is_mains),
+              ))
               judging = sorted(filter(rules["judges_the_pull_request"], found.get("files", ())))
               settling = [f"{one['path']}:{one['line'] or 'outdated'}"
                           for one in found.get("threads", ()) if rules["thread_holds"](one)]
@@ -635,17 +678,23 @@ jobs:
                   + ", ".join(judging),
                   "unapproved": found.get("refusal"),
                   "open_thread": f"merge held: {len(settling)} open review thread(s): " + ", ".join(settling),
+                  **({} if "given" not in found else {
+                      "old_rules": "merge held: main judges a merge by other rules since this run began, which keeps those it "
+                      f"began with, started again too: {', '.join(given().old_rules)}. A new run of the resolver judges by "
+                      "them: a gate, a review or a Pipeline of this head that completes starts one",
+                      "stale": f"merge held: {given().why}. Merge main into the branch: the gate then judges the two together",
+                  }),
               }[outcome]
 
 
-          def _merge_open_pr(pr, merge_path, head, api, repository):
-              hold = _merge_hold_of(pr, head, api, repository)
+          def _merge_open_pr(pr, merge_path, run, api, repository):
+              hold = _merge_hold_of(pr, run, api, repository)
               require(hold is None, hold)
               try:
                   result = api.request(
                       "PUT",
                       merge_path,
-                      {"sha": head, "merge_method": "squash"},
+                      {"sha": run["head_sha"], "merge_method": "squash"},
                   )
               except PostMergeError as exc:
                   # 405: GitHub refuses the merge while a required status check of main
@@ -786,7 +835,7 @@ jobs:
               if already_merged:
                   sha = full_sha(pr.get("merge_commit_sha"))
               else:
-                  sha = _merge_open_pr(pr, pr_path + "/merge", run["head_sha"], api, repository)
+                  sha = _merge_open_pr(pr, pr_path + "/merge", run, api, repository)
               _confirm_pr_merge(pr_path, pr, sha, api)
               if already_merged and _has_push_pipeline(repository, sha, api):
                   return {
@@ -816,6 +865,14 @@ jobs:
           # brings the missing part wakes the resolver again (ADR-1127), so these end
           # green with a notice instead of a red run on the default branch (ADR-1128).
           WAITING = ("merge held:", "PR head advanced after testing")
+
+
+          def _one_line(cause):
+              """What is printed of a cause. It can name files of the pull request, and a name can have a line break and, after
+              it, what the runner takes for a command, an output of this step among them.
+              source: https://github.com/actions/toolkit/blob/main/packages/core/src/command.ts, escapeData
+              """
+              return str(cause).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
 
 
           def _observe_after_decision():
@@ -860,9 +917,9 @@ jobs:
               except PostMergeError as exc:
                   if str(exc).startswith(WAITING):
                       # No output is written: no downstream job runs, the run is green.
-                      print(f"::notice title=Merge not made::{exc}")
+                      print(f"::notice title=Merge not made::{_one_line(exc)}")
                       return 0
-                  print(f"post-merge: {exc}", file=sys.stderr)
+                  print(f"post-merge: {_one_line(exc)}", file=sys.stderr)
                   return 1
               except (
                   OSError,
@@ -871,7 +928,7 @@ jobs:
                   TypeError,
                   AttributeError,
               ) as exc:
-                  print(f"post-merge: {exc}", file=sys.stderr)
+                  print(f"post-merge: {_one_line(exc)}", file=sys.stderr)
                   return 1
 
 
@@ -1435,52 +1492,33 @@ jobs:
               sys.exit(main(sys.argv[1:]))
           PY
 
+  # Each commit of main is proved before it is tagged, or has the proof that a run of main signed for the same files.
   proofs:
-    # A run says by this name which commit it proved, the one that the checkout below takes: the `head_sha` of a run
-    # that follows a merge is the one main had before it (scripts/rattle_record.py).
-    name: proofs of ${{ needs.contract.outputs.tested_sha }}
+    name: proofs
     needs: contract
-    runs-on: ubuntu-24.04
-    # source: operational cap, that of gate-linux-proofs in gate.yml, which does the same.
-    timeout-minutes: 60
     permissions:
       contents: read
-      # Look for the record that a run on main left of these very files (scripts/ci-rattle.sh).
-      actions: read
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          ref: ${{ needs.contract.outputs.tested_sha }}
-          # Its parent says whether main has proved the same.
-          fetch-depth: 2
-          persist-credentials: false
+      attestations: read
+    uses: ./.github/workflows/gate-proof.yml
+    with:
+      commit: ${{ needs.contract.outputs.tested_sha }}
 
-      # The only step with the token of the job. It runs no program of rattle/.
-      - name: Name what is to be proved, and the run of main that proved it
-        id: name
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: bash scripts/ci-rattle.sh name "$RUNNER_TEMP/rattle"
-
-      # It builds and runs the programs: the job takes nothing that this step writes, only that it succeeded.
-      - name: Prove the decisions
-        id: proof
-        if: steps.name.outputs.run == ''
-        run: bash scripts/ci-rattle.sh prove "$RUNNER_TEMP/rattle"
-
-      # So that a later run need not prove the same files again. Its name says which run to look at, and nothing in it is
-      # believed. Only a run on main leaves one: a pull request must not vouch for itself. An artifact, and not a cache:
-      # a run that follows a merge is a workflow_run, which cannot write one.
-      # https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#cache-access-for-low-trust-workflow-triggers
-      - name: Keep the record of what main proved
-        if: github.ref == 'refs/heads/main' && steps.proof.outcome == 'success' && steps.name.outputs.record != ''
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        with:
-          name: ${{ steps.name.outputs.record }}
-          path: rattle/tables.tsv
-          if-no-files-found: error
-          # The run started again proves again and leaves the same name, which GitHub refuses without this.
-          overwrite: true
+  # So that a later run need not prove the same files again. Only a run on main leaves a record that counts: a pull
+  # request must not vouch for itself. Without it nothing is lost but the time of the next proof, and no job needs it.
+  proof-record:
+    name: proof record
+    needs: proofs
+    if: needs.proofs.outputs.proved == 'true'
+    permissions:
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/proof-record.yml
+    with:
+      commit: ${{ needs.proofs.outputs.commit }}
+      judge: ${{ needs.proofs.outputs.judge }}
+      manifest: ${{ needs.proofs.outputs.manifest }}
+      attempt: ${{ needs.proofs.outputs.attempt }}
+      job: ${{ needs.proofs.outputs.job }}
 
   regression:
     needs: [contract, unit]
