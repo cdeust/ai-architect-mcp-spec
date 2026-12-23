@@ -1,0 +1,202 @@
+-- The reader gets each decision itself from the printed table.
+
+from Rattle.decision_table.specs use
+    Fits, is_in_line, next, or_next, read, read_on, same, stage_name
+from Rattle.decision_table.specs.Lemmas.Reading use reads_back, reads_last, reads_stage
+from Rattle.merge_hold.crate.proofs.Holds use the_stages_are_the_rule
+from Rattle.merge_hold.specs use
+    Pull, check, check_cells, check_name, check_of, check_section, file, file_cells, file_of,
+    file_section, its_landing, its_request, its_review, landing, landing_cells, landing_of,
+    landing_section, merge, merge_name, merge_stages, request, request_cells, request_of,
+    request_section, result, result_cells, result_of, result_section, review, review_cells,
+    review_of, review_section, surface_name, table, thread, thread_cells, thread_of,
+    thread_section
+from Rattle.merge_hold.types use
+    ByHand, Check, Closed, Draft, File, Given, Judged, Kind, Label, Landing, Merged, Missing,
+    NotPassed, OldRules, OpenThread, OtherBase, Outcome, Passed, Proved, Said, Stale, StaleResult,
+    Surface, Thread, Title, Unapproved
+from Rattle.row_search.specs use answer_name, held, held_cells, held_section
+from Rattle.row_search.specs.Lemmas.Search use answer_name_fits, held_fits
+from Rattle.row_search.types use Tally
+from Prim.Native.Nat use ℕ
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+check_name_fits : (it : Kind) → is_in_line (check_name it) ≡ true
+check_name_fits Missing = refl
+check_name_fits NotPassed = refl
+check_name_fits Passed = refl
+
+merge_name_fits : (it : Outcome) → is_in_line (merge_name it) ≡ true
+merge_name_fits Closed = refl
+merge_name_fits Draft = refl
+merge_name_fits Title = refl
+merge_name_fits Label = refl
+merge_name_fits ByHand = refl
+merge_name_fits Unapproved = refl
+merge_name_fits OpenThread = refl
+merge_name_fits OldRules = refl
+merge_name_fits OtherBase = refl
+merge_name_fits StaleResult = refl
+merge_name_fits Merged = refl
+
+check_fits : Fits check_section
+check_fits =
+    (refl, refl, refl, λ (cells : List Bool). check_name_fits (check (check_of cells)))
+
+thread_fits : Fits thread_section
+thread_fits =
+    (refl, refl, refl, λ (cells : List Bool). answer_name_fits (thread (thread_of cells)))
+
+file_fits : Fits file_section
+file_fits =
+    (refl, refl, refl, λ (cells : List Bool). answer_name_fits (file (file_of cells)))
+
+surface_name_fits : (it : Surface) → is_in_line (surface_name it) ≡ true
+surface_name_fits Proved = refl
+surface_name_fits Stale = refl
+
+result_fits : Fits result_section
+result_fits =
+    (refl, refl, refl, λ (cells : List Bool). surface_name_fits (result (result_of cells)))
+
+stage_name_fits : (it : Option Outcome) → is_in_line (stage_name merge_name it) ≡ true
+stage_name_fits none = refl
+stage_name_fits (some it) = merge_name_fits it
+
+request_fits : Fits request_section
+request_fits =
+    (refl, refl, refl, λ (cells : List Bool). stage_name_fits (request (request_of cells)))
+
+review_fits : Fits review_section
+review_fits =
+    (refl, refl, refl, λ (cells : List Bool). stage_name_fits (review (review_of cells)))
+
+landing_fits : Fits landing_section
+landing_fits =
+    (refl, refl, refl, λ (cells : List Bool). merge_name_fits (landing (landing_of cells)))
+
+pub reads_held : (it : Tally)
+    → read held_section.name (held_cells it) table ≡ some (answer_name (held it))
+reads_held it =
+    reads_back
+      []
+      held_section
+      [ check_section, thread_section, file_section, result_section, request_section,
+        review_section, landing_section ]
+      (held_cells it)
+      tt
+      held_fits refl
+
+pub reads_check : (it : Check)
+    → read check_section.name (check_cells it) table ≡ some (check_name (check it))
+reads_check it =
+    reads_back
+      [ held_section ]
+      check_section
+      [ thread_section, file_section, result_section, request_section, review_section,
+        landing_section ]
+      (check_cells it)
+      ((refl, held_fits), tt)
+      check_fits refl
+
+pub reads_thread : (it : Thread)
+    → read thread_section.name (thread_cells it) table ≡ some (answer_name (thread it))
+reads_thread it =
+    reads_back
+      [ held_section, check_section ]
+      thread_section
+      [ file_section, result_section, request_section, review_section, landing_section ]
+      (thread_cells it)
+      ((refl, held_fits), ((refl, check_fits), tt))
+      thread_fits refl
+
+pub reads_file : (it : File)
+    → read file_section.name (file_cells it) table ≡ some (answer_name (file it))
+reads_file it =
+    reads_back
+      [ held_section, check_section, thread_section ]
+      file_section
+      [ result_section, request_section, review_section, landing_section ]
+      (file_cells it)
+      ((refl, held_fits), ((refl, check_fits), ((refl, thread_fits), tt)))
+      file_fits refl
+
+pub reads_result : (it : Given)
+    → read result_section.name (result_cells it) table ≡ some (surface_name (result it))
+reads_result it =
+    reads_back
+      [ held_section, check_section, thread_section, file_section ]
+      result_section
+      [ request_section, review_section, landing_section ]
+      (result_cells it)
+      ((refl, held_fits), ((refl, check_fits), ((refl, thread_fits), ((refl, file_fits), tt))))
+      result_fits refl
+
+pub reads_request : (it : Said)
+    → read request_section.name (request_cells it) table ≡ some (stage_name merge_name (request it))
+reads_request it =
+    reads_back
+      [ held_section, check_section, thread_section, file_section, result_section ]
+      request_section
+      [ review_section, landing_section ]
+      (request_cells it)
+      ((refl, held_fits), ((refl, check_fits), ((refl, thread_fits), ((refl, file_fits),
+        ((refl, result_fits), tt)))))
+      request_fits refl
+
+pub reads_review : (it : Judged)
+    → read review_section.name (review_cells it) table ≡ some (stage_name merge_name (review it))
+reads_review it =
+    reads_back
+      [ held_section, check_section, thread_section, file_section, result_section, request_section ]
+      review_section
+      [ landing_section ]
+      (review_cells it)
+      ((refl, held_fits), ((refl, check_fits), ((refl, thread_fits), ((refl, file_fits),
+        ((refl, result_fits), ((refl, request_fits), tt))))))
+      review_fits refl
+
+pub reads_landing : (it : Landing)
+    → read landing_section.name (landing_cells it) table ≡ some (merge_name (landing it))
+reads_landing it =
+    reads_back
+      [ held_section, check_section, thread_section, file_section, result_section,
+        request_section, review_section ]
+      landing_section
+      []
+      (landing_cells it)
+      ((refl, held_fits), ((refl, check_fits), ((refl, thread_fits), ((refl, file_fits),
+        ((refl, result_fits), ((refl, request_fits), ((refl, review_fits), tt)))))))
+      landing_fits refl
+
+-- The reader that goes on to the next stage while it is told to gets the rule of the whole pull request.
+decides : (it : Outcome) → same (merge_name it) next ≡ false
+decides Closed = refl
+decides Draft = refl
+decides Title = refl
+decides Label = refl
+decides ByHand = refl
+decides Unapproved = refl
+decides OpenThread = refl
+decides OldRules = refl
+decides OtherBase = refl
+decides StaleResult = refl
+decides Merged = refl
+
+pub reads_merge : (it : Pull) → read_on (merge_stages it) table ≡ some (merge_name (merge it))
+reads_merge it =
+    let said = its_request it in
+    let judged = its_review it in
+    let last = its_landing it in
+    let third : List ℕ × List Bool = (landing_section.name, landing_cells last) in
+    let second : List ℕ × List Bool = (review_section.name, review_cells judged) in
+    reads_stage merge_name request_section.name (request_cells said) [ second, third ] table
+      (request said) (or_next (review judged) (landing last)) decides (reads_request said)
+      (reads_stage merge_name review_section.name (review_cells judged) [ third ] table
+        (review judged) (landing last) decides (reads_review judged)
+        (reads_last merge_name landing_section.name (landing_cells last) table (landing last)
+          (decides (landing last)) (reads_landing last)))
+    ∙ ap (λ one. some (merge_name one)) (the_stages_are_the_rule it)

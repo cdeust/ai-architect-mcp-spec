@@ -1,0 +1,37 @@
+The code of each rule is no longer what its `specs` say.
+
+merge_hold: rule of thread: the open thread of a collaborator holds nothing.
+policy_status: rule of decide: a check that the policy blocks on asks for attention only.
+proof_record: rule of receipt: a record of the proof of other files is believed.
+
+Refused: merge_hold/src/main.rt
+Refused: policy_status/src/main.rt
+Refused: proof_record/src/main.rt
+
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -58,5 +58,5 @@
+     ensures { result ≡ specs.thread it }
+ {
+-    if !it.resolved && (it.by_owner || it.by_member || it.by_collaborator) { Answer::Yes } else { Answer::No }
++    if !it.resolved && (it.by_owner || it.by_member) { Answer::Yes } else { Answer::No }
+ }
+ 
+--- a/policy_status/src/main.rt
++++ b/policy_status/src/main.rt
+@@ -42,5 +42,5 @@
+     }
+     match (seen.unsampled, seen.disagreement) {
+-        (Signal::Block, _) | (_, Signal::Block) => Status::Blocked,
++        (Signal::Block, _) | (_, Signal::Block) => Status::NeedsAttention,
+         (Signal::Ask, _) | (_, Signal::Ask) => Status::NeedsAttention,
+         _ => Status::Pass,
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -144,5 +144,5 @@
+     ensures { result ≡ specs.receipt it }
+ {
+-    if it.known_kind && it.known_signer && it.of_main && it.whole && it.same_run && it.same_manifest {
++    if it.known_kind && it.known_signer && it.of_main && it.whole && it.same_run {
+         Receipt::Kept
+     } else {

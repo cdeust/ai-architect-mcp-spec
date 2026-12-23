@@ -1,10 +1,13 @@
--- What the verification policy decides: the most severe demand of its four checks.
+-- What the verification policy decides, the most severe demand of its four checks, and the text of its table.
 
 from Prim.Native.Nat use ℕ
+pub from Rattle.decision_table.specs use Exits, Own, Printing, all_calls
+from Rattle.decision_table.specs use ascii
 from Rattle.policy_status.types use
     Ask, Block, Blocked, Evidence, NeedsAttention, Pass, Quiet, Signal, Status, Warn
 from native.Bool use leb
-from std.Bool use Bool, cond
+from std.Bool use Bool, cond, false, true
+from std.List use List, ◌++◌
 
 abbrev pub demand_of_signal : Signal → ℕ
 demand_of_signal Quiet = 0
@@ -34,3 +37,53 @@ abbrev pub severity : Status → ℕ
 severity Pass = 0
 severity NeedsAttention = 1
 severity Blocked = 2
+
+-- ---- The text of the table: a constant of TypeScript, with a key for each combination
+
+abbrev pub fact_name : Bool → List ℕ
+fact_name holds = cond holds (ascii "true") (ascii "false")
+
+abbrev pub signal_name : Signal → List ℕ
+signal_name Quiet = ascii "quiet"
+signal_name Warn = ascii "warn"
+signal_name Ask = ascii "ask"
+signal_name Block = ascii "block"
+
+abbrev pub status_name : Status → List ℕ
+status_name Pass = ascii "pass"
+status_name NeedsAttention = ascii "needs_attention"
+status_name Blocked = ascii "blocked"
+
+abbrev pub row : Evidence → List ℕ
+row seen =
+    ascii "  \"" ++ (fact_name seen.define_finding
+      ++ (ascii "/" ++ (fact_name seen.blocking_claim
+        ++ (ascii "/" ++ (signal_name seen.unsampled
+          ++ (ascii "/" ++ (signal_name seen.disagreement
+            ++ (ascii "\": \"" ++ (status_name (decide seen) ++ ascii "\",\n")))))))))
+
+abbrev pub disagreements : (define_finding blocking_claim : Bool) (unsampled : Signal) → List ℕ
+disagreements finding claim signal =
+    let with : Signal → List ℕ = λ it. row (record {
+      define_finding = finding;
+      blocking_claim = claim;
+      unsampled = signal;
+      disagreement = it;
+    }) in
+    with Quiet ++ (with Warn ++ (with Ask ++ with Block))
+
+abbrev pub checks : (define_finding blocking_claim : Bool) → List ℕ
+checks finding claim =
+    disagreements finding claim Quiet
+    ++ (disagreements finding claim Warn
+      ++ (disagreements finding claim Ask ++ disagreements finding claim Block))
+
+abbrev pub output_begins : List ℕ
+output_begins =
+    ascii "// Written by rattle/policy_status, a proved program. Do not edit: CI proves it, runs it and compares.\nexport const POLICY_STATUS_TABLE = {\n"
+
+abbrev pub output : List ℕ
+output =
+    output_begins
+    ++ (checks false false
+      ++ (checks false true ++ (checks true false ++ (checks true true ++ ascii "} as const;\n"))))

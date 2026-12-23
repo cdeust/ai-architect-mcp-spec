@@ -1,0 +1,74 @@
+//! Whether some row counts, whatever their number.
+//!
+//! The callers are TypeScript, JavaScript and Python, which can't compile a proved loop. So each step of the loop is
+//! a table: an answer of `held` is the first cell of the next step. `specs/Lemmas/Search.antt` says what the loop
+//! comes to over any number of rows. A program that needs it prints `TallyTable` beside its own decisions.
+
+#![targets("x86_64-linux")]
+
+use decision_table::Decision;
+
+/// No or yes. As an answer of `held` it says whether some row counted so far, and is the first cell of the next step.
+#[derive(Clone, Copy)]
+pub enum Answer {
+    No,
+    Yes,
+}
+
+/// One step of the search for a row that counts.
+#[derive(Clone, Copy)]
+pub struct Tally {
+    /// A row before this one counted.
+    before: bool,
+    /// This one does.
+    counts: bool,
+}
+
+#[total]
+pub fn held(it: Tally) -> Answer
+    ensures { result ≡ specs.held it }
+{
+    if it.before || it.counts { Answer::Yes } else { Answer::No }
+}
+
+#[total]
+pub fn answer_name(it: Answer) -> &'static str
+    ensures { result.now ≡ specs.answer_name it }
+{
+    match it {
+        Answer::No => "0",
+        Answer::Yes => "1",
+    }
+}
+
+pub struct TallyTable;
+
+impl Decision for TallyTable {
+    ghost name = { specs.held_section.name };
+    ghost title = { specs.held_section.title };
+    ghost columns = { 2 };
+    ghost answer = { specs.held_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "held\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "before\tcounts\theld"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        2
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        answer_name(held(Tally {
+            before: cells[0],
+            counts: cells[1],
+        }))
+    }
+}

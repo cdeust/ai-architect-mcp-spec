@@ -1,0 +1,3 @@
+merge_hold	.github/claude-review/merge-hold.table.tsv
+policy_status	packages/orchestration/src/decisions/policy-status.table.ts
+proof_record	scripts/rattle-record.table.tsv

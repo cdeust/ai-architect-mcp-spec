@@ -1,151 +1,54 @@
 """The merge rule of architect-os, here (owner decision 2026-11-30).
 
 The resolver of pipeline-post-merge.yml merges a pull request when the two jobs of
-gate.yml, gate-linux and gate-macos, succeeded on its head and the Claude review of that
-same head approves (`_review_approves`). Everything else holds or refuses: a block, a
+gate.yml, gate-linux and gate-macos, and the one that proves the decisions of the head,
+gate-linux-proofs, succeeded on its head and the Claude review of that same head approves
+(`_review_refusal`). Everything else holds or refuses: a block, a
 verdict of another head, a verdict no review run of the head links, a red gate, a missing
-review, a veto label. The advisory security review (claude-security-review.yml) is never
-read. The two job names are the required checks of docs/design/ruleset-main.json.
+review, a veto label, a finding left open. The rule itself is a table that a proved program
+prints (rattle/merge_hold): these tests hold the facts that the resolver reads and what it
+says of each outcome. The advisory security review (claude-security-review.yml) is never
+read. The two first names are the required checks of docs/design/ruleset-main.json.
 
 Each scenario drives resolve() from the workflow_run event to the PUT of the merge, with
 a fake GitHub that answers the reads the resolver makes and records the writes.
 """
 
 import json
+import os
 from pathlib import Path
-import re
-import textwrap
+import sys
+import tempfile
 import unittest
 
 import yaml
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from resolver_played import (
+    HEAD, MERGED, OLD_HEAD, OLD_REVIEW_RUN, PR, PROVED, REPO, REVIEW_RUN, SECURITY_RUN, FakeGitHub, comment, event,
+    gate_jobs, gate_run, resolver, review_run, thread,
+)
+
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github/workflows"
-REPO = "cdeust/ai-architect-mcp-spec"
-HEAD = "a" * 40
-OLD_HEAD = "b" * 40
-MERGED = "c" * 40
-PR = 7
-GATE_RUN = 500
-REVIEW_RUN = 600
-OLD_REVIEW_RUN = 590
-SECURITY_RUN = 700
-
-
-def resolver():
-    text = (WORKFLOWS / "pipeline-post-merge.yml").read_text()
-    source = text.split("          python3 - <<'PY'\n", 1)[1].split("\n          PY", 1)[0]
-    namespace = {"__name__": "resolver_test"}
-    exec(compile(textwrap.dedent(source), "trusted_resolver", "exec"), namespace)
-    return namespace
-
-
-def gate_run(**changes):
-    run = {
-        "id": GATE_RUN,
-        "run_attempt": 1,
-        "name": "gate",
-        "path": ".github/workflows/gate.yml",
-        "event": "pull_request",
-        "status": "completed",
-        "conclusion": "success",
-        "head_branch": "ci/change",
-        "head_sha": HEAD,
-        "head_repository": {"full_name": REPO},
-        "pull_requests": [{"number": PR}],
-    }
-    return {**run, **changes}
-
-
-def review_run(**changes):
-    run = {
-        "id": REVIEW_RUN,
-        "run_attempt": 1,
-        "name": "PR Review",
-        "path": ".github/workflows/claude-review.yml",
-        "event": "pull_request",
-        "status": "completed",
-        "conclusion": "success",
-        "head_sha": HEAD,
-        "head_repository": {"full_name": REPO},
-    }
-    return {**run, **changes}
-
-
-def gate_jobs(linux="success", macos="success"):
-    return [
-        {"id": 1, "run_id": GATE_RUN, "run_attempt": 1, "head_sha": HEAD,
-         "name": "gate-linux", "status": "completed", "conclusion": linux},
-        {"id": 2, "run_id": GATE_RUN, "run_attempt": 1, "head_sha": HEAD,
-         "name": "gate-macos", "status": "completed", "conclusion": macos},
-    ]
-
-
-def comment(verdict, run_id=REVIEW_RUN, login="claude[bot]", kind="Bot",
-            updated="2026-11-30T10:00:00Z", link=True):
-    lines = ["Review done.", ""]
-    if link:
-        lines.append(f"[View job run](https://github.com/{REPO}/actions/runs/{run_id})")
-    lines.append(f"Verdict: {verdict}")
-    return {"user": {"login": login, "type": kind}, "body": "\n".join(lines), "updated_at": updated}
-
-
-class FakeGitHub:
-    """The GitHub the resolver reads: one pull request, its gate run, its review runs."""
-
-    def __init__(self, *, jobs=None, reviews=None, reviewed=(REVIEW_RUN,), comments=(),
-                 labels=(), gate_runs=None, files=("packages/core/src/a.ts",)):
-        self.jobs = gate_jobs() if jobs is None else jobs
-        self.reviews = [review_run()] if reviews is None else reviews
-        self.reviewed = set(reviewed)
-        self.comments = list(comments)
-        self.gate_runs = [gate_run()] if gate_runs is None else gate_runs
-        self.pr = {
-            "number": PR, "state": "open", "draft": False, "merged": False,
-            "title": "ci: a change", "labels": [{"name": name} for name in labels],
-            "user": {"login": "cdeust", "type": "User"},
-            "head": {"sha": HEAD, "repo": {"full_name": REPO}},
-            "base": {"ref": "main", "repo": {"full_name": REPO}},
-            "changed_files": len(files),
-        }
-        self.files = list(files)
-        self.writes = []
-
-    def request(self, method, path, body=None):
-        prefix = f"/repos/{REPO}"
-        if method == "PUT" and path == f"{prefix}/pulls/{PR}/merge":
-            self.writes.append((method, path, body))
-            self.pr.update(merged=True, merge_commit_sha=MERGED)
-            return {"merged": True, "sha": MERGED}
-        if method == "GET" and path == f"{prefix}/pulls/{PR}":
-            return dict(self.pr)
-        match = re.fullmatch(re.escape(prefix) + r"/actions/runs/(\d+)", path)
-        if method == "GET" and match:
-            return next(run for run in self.gate_runs if run["id"] == int(match[1]))
-        raise AssertionError(f"unexpected request {method} {path}")
-
-    def records(self, path, key=None):
-        prefix = f"/repos/{REPO}"
-        if path.startswith(f"{prefix}/actions/workflows/gate.yml/runs?"):
-            return [run for run in self.gate_runs if run["conclusion"] == "success"]
-        if path.startswith(f"{prefix}/actions/workflows/claude-review.yml/runs?"):
-            return self.reviews
-        if path == f"{prefix}/actions/runs/{GATE_RUN}/jobs?filter=all":
-            return self.jobs
-        match = re.fullmatch(re.escape(prefix) + r"/actions/runs/(\d+)/jobs", path)
-        if match:
-            outcome = "success" if int(match[1]) in self.reviewed else "skipped"
-            return [{"name": "Claude review",
-                     "steps": [{"name": "PR Review", "conclusion": outcome}]}]
-        if path == f"{prefix}/issues/{PR}/comments":
-            return self.comments
-        if path == f"{prefix}/pulls/{PR}/files":
-            return [{"filename": name} for name in self.files]
-        raise AssertionError(f"unexpected records {path}")
-
-
-def event(source):
-    return {"repository": {"full_name": REPO}, "workflow_run": source}
+# What says which proofs run on a head, and how: the owner merges a pull request that touches one.
+PROOF_FILES = (
+    ".github/workflows/proof-record.yml",
+    *(f"scripts/{name}" for name in ("ci-rattle.sh", "lib/pinned-fetch.sh", "rattle-tools.json", "rattle_record.py",
+                                     "rattle_export.py", "rattle-record.table.tsv", "lib/proved_table.py",
+                                     "lib/surface.py")),
+    *(f"rattle/{name}" for name in ("tables.tsv", "surface.json", ".bazelrc", ".bazelignore", ".bazelversion",
+                                    "MODULE.bazel", "MODULE.bazel.lock", "REPO.bazel", "WORKSPACE", "WORKSPACE.bazel",
+                                    "WORKSPACE.bzlmod", "BUILD", "BUILD.bazel", "rules.bzl", "merge_hold/BUILD",
+                                    "merge_hold/BUILD.bazel", "merge_hold/src/rules.bzl", "a/b/.bazelrc",
+                                    "a\nb/BUILD.bazel")),
+)
+# What is proved, and what only looks like the files above.
+PROVED_FILES = ("rattle/merge_hold/src/main.rt", "rattle/merge_hold/proofs/Lib.antt", "rattle/weakened/rules-1.patch",
+                "rattle/BUILD.md", "rattle/bazelrc", "rattle/a-bazel", "rattle/a-bzl", "rattle/aBUILD",
+                "rattle/x.bazel.lock.md", "docs/BUILD.bazel", "docs/rattle/tables.tsv",
+                "scripts/ci-rattle.sh.md", "scripts/lib/rattle_record.py", "BUILD.bazel",
+                "scripts/a.table.tsv")
 
 
 class MergeRuleTests(unittest.TestCase):
@@ -176,10 +79,15 @@ class MergeRuleTests(unittest.TestCase):
         for files, named in (
             ((".github/workflows/gate.yml",), ".github/workflows/gate.yml"),
             ((".github/workflows/gate-lane.yml", "README.md"), ".github/workflows/gate-lane.yml"),
+            ((".github/workflows/gate-proof.yml",), ".github/workflows/gate-proof.yml"),
             ((".github/gate/judge.sh",), ".github/gate/judge.sh"),
             ((".github/gate/linux-host/action.yml",), ".github/gate/linux-host/action.yml"),
             (("pnpm-workspace.yaml", "packages/core/src/a.ts"), "pnpm-workspace.yaml"),
             ((".github/workflows/claude-review.yml",), ".github/workflows/claude-review.yml"),
+            # Beside others, those alone are named.
+            (("rattle/merge_hold/src/main.rt", "scripts/rattle-tools.json", "rattle/tables.tsv"),
+             "rattle/tables.tsv, scripts/rattle-tools.json"),
+            *(((name,), name) for name in PROOF_FILES),
         ):
             with self.subTest(files=files):
                 message, _ = self.held(FakeGitHub(comments=[comment("approve")], files=files),
@@ -211,7 +119,7 @@ class MergeRuleTests(unittest.TestCase):
     def test_a_pr_that_does_not_touch_what_judges_it_merges_on_its_review(self):
         for files in ((".github/workflows/pipeline.yml",), (".github/workflows/agate.yml",),
                       ("docs/gate.yml",), ("scripts/gate/gate-lib.mjs",), ("packages/x/pnpm-workspace.yaml",),
-                      ("docs/npmrc.md",), ("x.npmrc",)):
+                      ("docs/npmrc.md",), ("x.npmrc",), *((name,) for name in PROVED_FILES)):
             with self.subTest(files=files):
                 api = FakeGitHub(comments=[comment("approve")], files=files)
                 self.resolve(api)
@@ -239,13 +147,31 @@ class MergeRuleTests(unittest.TestCase):
                 self.held(FakeGitHub(comments=[unlinked]), "has not posted a verdict")
 
     def test_an_approve_with_a_failed_gate_job_does_not_merge(self):
-        for linux, macos in (("failure", "success"), ("success", "failure"),
-                             ("cancelled", "success"), ("success", "skipped")):
-            with self.subTest(linux=linux, macos=macos):
-                api = FakeGitHub(jobs=gate_jobs(linux, macos), comments=[comment("approve")])
+        for results in (("failure", "success", "success"), ("success", "failure", "success"),
+                        ("cancelled", "success", "success"), ("success", "skipped", "success"),
+                        ("success", "success", "failure"), ("success", "success", "skipped")):
+            with self.subTest(results=results):
+                api = FakeGitHub(jobs=gate_jobs(*results), comments=[comment("approve")])
                 message, ns = self.held(api, "source merge gate requires completed")
                 # A red gate is a refusal, not a wait: the run ends red.
                 self.assertFalse(message.startswith(ns["WAITING"]))
+
+    def test_a_gate_that_does_not_prove_the_decisions_of_the_head_does_not_merge(self):
+        # A pull request runs its own gate.yml: one without the job, or an older one, merges nothing.
+        api = FakeGitHub(jobs=gate_jobs()[:2], comments=[comment("approve")])
+        self.held(api, "source merge gate requires exactly one gate-linux-proofs job")
+        for name in ("gate-linux-proofs", "gate-linux-proofs / proof", f"gate-linux-proofs of {PROVED[:39]} / proof",
+                     f"gate-linux-proofs of {PROVED} / proof / proof", f"a gate-linux-proofs of {PROVED} / proof",
+                     f"gate-linux-proofs of {PROVED}"):
+            with self.subTest(name=name):
+                jobs = [*gate_jobs()[:2], {**gate_jobs()[2], "name": name}]
+                self.held(FakeGitHub(jobs=jobs, comments=[comment("approve")]),
+                          "source merge gate requires exactly one gate-linux-proofs job")
+
+    def test_a_gate_that_proves_two_commits_does_not_merge(self):
+        jobs = [*gate_jobs(), {**gate_jobs(proved=OLD_HEAD)[2], "id": 4}]
+        self.held(FakeGitHub(jobs=jobs, comments=[comment("approve")]),
+                  "source merge gate requires exactly one gate-linux-proofs job")
 
     def test_an_approve_without_a_green_gate_of_this_head_holds(self):
         # Woken by the review, the resolver finds no successful gate run of the head.
@@ -292,6 +218,82 @@ class MergeRuleTests(unittest.TestCase):
         api.pr["title"] = "ci: x (do not merge)"
         self.held(api, "PR title holds merge")
 
+    def test_a_finding_a_reviewer_left_open_holds_a_green_approved_pull_request(self):
+        """Pull request 513 merged with four of them open."""
+        for association in ("OWNER", "MEMBER", "COLLABORATOR"):
+            with self.subTest(association=association):
+                self.held(FakeGitHub(threads=[[thread(association)]], comments=[comment("approve")]),
+                          "merge held: 1 open review thread(s): scripts/a.py:12")
+        moved = [[thread(), thread(path="scripts/b.py", line=None)]]
+        self.held(FakeGitHub(threads=moved, comments=[comment("approve")]),
+                  "2 open review thread(s): scripts/a.py:12, scripts/b.py:outdated")
+
+    def test_a_finding_past_the_first_page_holds(self):
+        pages = [[thread(resolved=True)] * 100, [thread("NONE")] * 100, [thread(path="scripts/c.py")]]
+        self.held(FakeGitHub(threads=pages, comments=[comment("approve")]), "scripts/c.py:12")
+
+    def test_a_settled_finding_and_a_stranger_s_comment_hold_nothing(self):
+        threads = [[thread(resolved=True), thread("NONE"), thread("CONTRIBUTOR"),
+                    {**thread(), "comments": {"nodes": []}}]]
+        api = FakeGitHub(threads=threads, comments=[comment("approve")])
+        self.resolve(api)
+        self.assertEqual(len(api.writes), 1)
+
+    def test_it_asks_nothing_of_github_once_the_answer_is_known(self):
+        # The order is the table's: what costs a request is asked while nothing before it holds.
+        for name, change, asked in (
+            ("a draft", {"draft": True}, []),
+            ("one that GitHub does not say is none", {"draft": None}, []),
+            ("a closed one", {"state": "closed"}, []),
+            ("a title", {"title": "Do not merge"}, []),
+            ("a label", {"labels": [{"name": "Hold"}]}, []),
+            ("a gate file", {"files": (".github/workflows/gate.yml",)}, ["files"]),
+            ("no review", {}, ["files", "review"]),
+        ):
+            with self.subTest(name):
+                api = FakeGitHub(files=change.get("files", ("a.ts",)))
+                api.pr.update({key: value for key, value in change.items() if key != "files"})
+                calls, records = [], api.records
+                kinds = {"/files": "files", "/comments": "review", "/commits": "commits"}
+                api.records = lambda path, key=None: (
+                    calls.extend(kind for end, kind in kinds.items() if path.endswith(end)), records(path, key))[1]
+                api.page_of_threads = lambda _: self.fail("the threads were read")
+                self.held(api, "")
+                self.assertEqual(calls, asked)
+
+    def test_what_decides_is_read_at_the_commit_of_the_workflow(self):
+        step = yaml.safe_load((WORKFLOWS / "pipeline-post-merge.yml").read_text())["jobs"]["resolve"]["steps"][0]
+        self.assertEqual(step["with"], {
+            "ref": "${{ github.workflow_sha }}", "persist-credentials": False, "sparse-checkout-cone-mode": False,
+            "sparse-checkout": "".join(f"{path}\n" for path in (
+                ".github/claude-review/receipt.py", ".github/claude-review/merge_hold.py",
+                ".github/claude-review/merge_result.py", ".github/claude-review/merge-hold.table.tsv",
+                "rattle/surface.json", "scripts/lib/proved_table.py", "scripts/lib/surface.py"))})
+        # A run that began before one of these changed judges by rules that main has no more (test_ci_merge_result.py).
+        workflows = [f".github/workflows/pipeline-{name}.yml" for name in ("after-merge", "post-merge")]
+        self.assertEqual(resolver()["RULE_FILES"], (*workflows, *step["with"]["sparse-checkout"].split()))
+        # Those files are all that it reads: the resolver runs beside them and nothing else.
+        with tempfile.TemporaryDirectory() as directory:
+            for path in step["with"]["sparse-checkout"].split():
+                target = Path(directory) / path
+                target.parent.mkdir(parents=True, exist_ok=True)
+                target.write_bytes((ROOT / path).read_bytes())
+            here = os.getcwd()
+            os.chdir(directory)
+            try:
+                api = FakeGitHub(comments=[comment("approve")])
+                self.resolve(api)
+            finally:
+                os.chdir(here)
+            self.assertEqual(len(api.writes), 1)
+
+    def test_an_answer_without_threads_does_not_merge(self):
+        for answer in ({"errors": [{"message": "no"}]}, {"data": None}, {"data": {"repository": None}}):
+            with self.subTest(answer=answer):
+                api = FakeGitHub(comments=[comment("approve")])
+                api.page_of_threads = lambda _, answer=answer: answer
+                self.held(api, "GitHub returned no review threads")
+
     def test_a_head_that_advanced_after_its_gate_holds(self):
         api = FakeGitHub(comments=[comment("approve")])
         api.pr["head"]["sha"] = OLD_HEAD
@@ -311,7 +313,7 @@ def gate_job_names():
 
 
 class RequiredChecksTests(unittest.TestCase):
-    def test_ruleset_gate_and_resolver_name_the_same_two_checks(self):
+    def test_ruleset_gate_and_resolver_name_the_same_two_checks_and_the_resolver_the_proofs(self):
         ruleset = json.loads((ROOT / "docs/design/ruleset-main.json").read_text())
         checks = [
             check["context"]
@@ -323,7 +325,19 @@ class RequiredChecksTests(unittest.TestCase):
         self.assertEqual(checks, ["gate-linux", "gate-macos"])
         self.assertEqual(names, checks)
         self.assertEqual(keys, checks)
-        self.assertEqual(required, checks)
+        self.assertEqual(required, [*checks, "gate-linux-proofs"])
+        jobs = yaml.safe_load((WORKFLOWS / "gate.yml").read_text())["jobs"]
+        self.assertIn("gate-linux-proofs", jobs["gate-linux"]["needs"])
+
+    def test_the_name_of_the_job_that_proves_says_which_commit(self):
+        # GitHub names a job of a called workflow `<the job that calls> / <the job>`, and writes github.sha itself.
+        jobs = yaml.safe_load((WORKFLOWS / "gate.yml").read_text())["jobs"]
+        called = yaml.safe_load((ROOT / jobs["gate-linux-proofs"]["uses"]).read_text())["jobs"]
+        names = [f"{jobs['gate-linux-proofs']['name']} / {job['name']}" for job in called.values()]
+        self.assertEqual(names, ["gate-linux-proofs of ${{ github.sha }} / proof"])
+        self.assertNotIn("with", jobs["gate-linux-proofs"])
+        written = names[0].replace("${{ github.sha }}", PROVED)
+        self.assertEqual(resolver()["REQUIRED_JOBS"]["gate-linux-proofs"].fullmatch(written)["commit"], PROVED)
 
     def test_the_ruleset_is_architect_os_s(self):
         # source: gh api repos/cdeust/architect-os/rulesets/27467434, read 2026-11-30.

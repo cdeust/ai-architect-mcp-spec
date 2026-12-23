@@ -1,0 +1,144 @@
+held	before	counts	held
+held	0	0	0
+held	0	1	1
+held	1	0	1
+held	1	1	1
+check	is_there_once	completed	succeeded	check
+check	0	0	0	missing
+check	0	0	1	missing
+check	0	1	0	missing
+check	0	1	1	missing
+check	1	0	0	not_passed
+check	1	0	1	not_passed
+check	1	1	0	not_passed
+check	1	1	1	passed
+thread	resolved	by_owner	by_member	by_collaborator	thread
+thread	0	0	0	0	0
+thread	0	0	0	1	1
+thread	0	0	1	0	1
+thread	0	0	1	1	1
+thread	0	1	0	0	1
+thread	0	1	0	1	1
+thread	0	1	1	0	1
+thread	0	1	1	1	1
+thread	1	0	0	0	0
+thread	1	0	0	1	0
+thread	1	0	1	0	0
+thread	1	0	1	1	0
+thread	1	1	0	0	0
+thread	1	1	0	1	0
+thread	1	1	1	0	0
+thread	1	1	1	1	0
+file	gate_workflow	gate_script	review_workflow	workspace	npmrc	proof	file
+file	0	0	0	0	0	0	0
+file	0	0	0	0	0	1	1
+file	0	0	0	0	1	0	1
+file	0	0	0	0	1	1	1
+file	0	0	0	1	0	0	1
+file	0	0	0	1	0	1	1
+file	0	0	0	1	1	0	1
+file	0	0	0	1	1	1	1
+file	0	0	1	0	0	0	1
+file	0	0	1	0	0	1	1
+file	0	0	1	0	1	0	1
+file	0	0	1	0	1	1	1
+file	0	0	1	1	0	0	1
+file	0	0	1	1	0	1	1
+file	0	0	1	1	1	0	1
+file	0	0	1	1	1	1	1
+file	0	1	0	0	0	0	1
+file	0	1	0	0	0	1	1
+file	0	1	0	0	1	0	1
+file	0	1	0	0	1	1	1
+file	0	1	0	1	0	0	1
+file	0	1	0	1	0	1	1
+file	0	1	0	1	1	0	1
+file	0	1	0	1	1	1	1
+file	0	1	1	0	0	0	1
+file	0	1	1	0	0	1	1
+file	0	1	1	0	1	0	1
+file	0	1	1	0	1	1	1
+file	0	1	1	1	0	0	1
+file	0	1	1	1	0	1	1
+file	0	1	1	1	1	0	1
+file	0	1	1	1	1	1	1
+file	1	0	0	0	0	0	1
+file	1	0	0	0	0	1	1
+file	1	0	0	0	1	0	1
+file	1	0	0	0	1	1	1
+file	1	0	0	1	0	0	1
+file	1	0	0	1	0	1	1
+file	1	0	0	1	1	0	1
+file	1	0	0	1	1	1	1
+file	1	0	1	0	0	0	1
+file	1	0	1	0	0	1	1
+file	1	0	1	0	1	0	1
+file	1	0	1	0	1	1	1
+file	1	0	1	1	0	0	1
+file	1	0	1	1	0	1	1
+file	1	0	1	1	1	0	1
+file	1	0	1	1	1	1	1
+file	1	1	0	0	0	0	1
+file	1	1	0	0	0	1	1
+file	1	1	0	0	1	0	1
+file	1	1	0	0	1	1	1
+file	1	1	0	1	0	0	1
+file	1	1	0	1	0	1	1
+file	1	1	0	1	1	0	1
+file	1	1	0	1	1	1	1
+file	1	1	1	0	0	0	1
+file	1	1	1	0	0	1	1
+file	1	1	1	0	1	0	1
+file	1	1	1	0	1	1	1
+file	1	1	1	1	0	0	1
+file	1	1	1	1	0	1	1
+file	1	1	1	1	1	0	1
+file	1	1	1	1	1	1	1
+result	is_judged	is_mains	result
+result	0	0	stale
+result	0	1	proved
+result	1	0	proved
+result	1	1	proved
+request	is_open	is_draft	title_holds	label_holds	request
+request	0	0	0	0	closed
+request	0	0	0	1	closed
+request	0	0	1	0	closed
+request	0	0	1	1	closed
+request	0	1	0	0	closed
+request	0	1	0	1	closed
+request	0	1	1	0	closed
+request	0	1	1	1	closed
+request	1	0	0	0	next
+request	1	0	0	1	label
+request	1	0	1	0	title
+request	1	0	1	1	title
+request	1	1	0	0	draft
+request	1	1	0	1	draft
+request	1	1	1	0	draft
+request	1	1	1	1	draft
+review	changes_its_judge	low_risk	approved	open_thread	review
+review	0	0	0	0	unapproved
+review	0	0	0	1	unapproved
+review	0	0	1	0	next
+review	0	0	1	1	open_thread
+review	0	1	0	0	next
+review	0	1	0	1	open_thread
+review	0	1	1	0	next
+review	0	1	1	1	open_thread
+review	1	0	0	0	by_hand
+review	1	0	0	1	by_hand
+review	1	0	1	0	by_hand
+review	1	0	1	1	by_hand
+review	1	1	0	0	by_hand
+review	1	1	0	1	by_hand
+review	1	1	1	0	by_hand
+review	1	1	1	1	by_hand
+landing	old_rules	other_base	is_stale	landing
+landing	0	0	0	merged
+landing	0	0	1	stale
+landing	0	1	0	other_base
+landing	0	1	1	other_base
+landing	1	0	0	old_rules
+landing	1	0	1	old_rules
+landing	1	1	0	old_rules
+landing	1	1	1	old_rules

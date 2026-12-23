@@ -4,27 +4,19 @@ review; every other change keeps the reviewed path (ADR-1126)."""
 import base64
 import json
 from pathlib import Path
-import textwrap
+import sys
 import unittest
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from resolver_played import HEAD, PROVED, REPO, resolver
+
 ROOT = Path(__file__).resolve().parents[2]
-REPO = "cdeust/ai-architect-mcp-spec"
-HEAD = "a" * 40
+RUN = {"head_sha": HEAD, "proved_commit": PROVED}
 MINOR = "version-update:semver-minor"
 PATCH = "version-update:semver-patch"
 MAJOR = "version-update:semver-major"
 # source: ci.json at the repository root, `low_risk_files` (ADR-1131).
 LISTED = json.loads((ROOT / "ci.json").read_text())["low_risk_files"]
-
-
-def resolver():
-    text = (ROOT / ".github/workflows/pipeline-post-merge.yml").read_text()
-    source = text.split("          python3 - <<'PY'\n", 1)[1].split(
-        "\n          PY", 1
-    )[0]
-    namespace = {"__name__": "resolver_test"}
-    exec(compile(textwrap.dedent(source), "trusted_resolver", "exec"), namespace)
-    return namespace
 
 
 def commit(
@@ -56,9 +48,10 @@ def pull(login="dependabot[bot]", kind="Bot"):
 
 class FakeApi:
     def __init__(self, commits, files):
-        self.commits, self.files, self.puts = commits, files, []
+        self.commits, self.files, self.puts, self.asked = commits, files, [], []
 
     def records(self, path, key=None):
+        self.asked.append(path)
         if path.endswith("/commits"):
             return self.commits
         if path.endswith("/files"):
@@ -72,6 +65,9 @@ class FakeApi:
         if (method, path) == ("GET", f"/repos/{REPO}/contents/ci.json"):
             content = json.dumps({"low_risk_files": LISTED}).encode()
             return {"encoding": "base64", "content": base64.b64encode(content).decode()}
+        if (method, path) == ("POST", "/graphql"):
+            threads = {"pageInfo": {"hasNextPage": False}, "nodes": []}
+            return {"data": {"repository": {"pullRequest": {"reviewThreads": threads}}}}
         self.puts.append((method, path, body))
         return {"merged": True, "sha": "c" * 40}
 
@@ -138,10 +134,12 @@ class LowRiskTierTests(unittest.TestCase):
     def test_a_low_risk_pr_merges_without_a_review(self):
         api = FakeApi([commit()], ("pnpm-lock.yaml",))
         merge = resolver()["_merge_open_pr"]
-        self.assertEqual(merge(pull(), "/merge", HEAD, api, REPO), "c" * 40)
+        self.assertEqual(merge(pull(), "/merge", RUN, api, REPO), "c" * 40)
         self.assertEqual(
             api.puts, [("PUT", "/merge", {"sha": HEAD, "merge_method": "squash"})]
         )
+        # Nor is it held by an error of what lists the runs of the review or the comments: neither is asked for.
+        self.assertEqual({path.rpartition("/")[2] for path in api.asked}, {"files", "commits"})
 
     def test_any_other_pr_still_needs_the_review(self):
         ns = resolver()
@@ -150,7 +148,7 @@ class LowRiskTierTests(unittest.TestCase):
             FakeApi([commit()], (".github/workflows/pipeline.yml",)),
         ):
             with self.assertRaises(ns["PostMergeError"]) as caught:
-                ns["_merge_open_pr"](pull(), "/merge", HEAD, api, REPO)
+                ns["_merge_open_pr"](pull(), "/merge", RUN, api, REPO)
             self.assertIn("no Claude review ran on this head", str(caught.exception))
             self.assertEqual(api.puts, [])
 
@@ -159,7 +157,7 @@ class LowRiskTierTests(unittest.TestCase):
         pr = {**pull(), "labels": [{"name": "hold"}]}
         api = FakeApi([commit()], ("pnpm-lock.yaml",))
         with self.assertRaises(ns["PostMergeError"]):
-            ns["_merge_open_pr"](pr, "/merge", HEAD, api, REPO)
+            ns["_merge_open_pr"](pr, "/merge", RUN, api, REPO)
         self.assertEqual(api.puts, [])
 
 

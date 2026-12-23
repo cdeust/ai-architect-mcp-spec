@@ -1,0 +1,84 @@
+# Signs that a run of main proved the decisions of rattle/ (docs/design/proved-ci-decisions.md), so that a later run need
+# not prove the same files again. scripts/rattle_record.py says what a record is worth.
+#
+# A job apart, the only one with the right to sign. It checks out nothing, reads no artifact and runs nothing of what was
+# proved: what it is given was named before any program of the proof ran (gate-proof.yml). Anyone who can start a run here
+# can call this file, with whatever it likes to say. The certificate then names the ref of that run, and only the records
+# of main count.
+#
+# A file apart, too: a workflow that is called gets no more rights than its caller has, and one whose job asks for more
+# than that does not start. The gate of a pull request calls gate-proof.yml, and must have no right to sign.
+# source: docs.github.com, "Reusing workflow configurations", permissions.
+name: proof record
+
+on:
+  workflow_call:
+    inputs:
+      commit:
+        description: The commit whose decisions were proved
+        type: string
+        required: true
+      judge:
+        description: The commit whose files said that no run had proved them
+        type: string
+        required: true
+      manifest:
+        description: What the proof rests on, the subject that is signed
+        type: string
+        required: true
+      attempt:
+        description: The attempt of this run that proved, this one or one before it
+        type: string
+        required: true
+      job:
+        description: The number of the job that proved
+        type: string
+        required: true
+
+permissions: {}
+
+jobs:
+  sign:
+    name: sign
+    runs-on: ubuntu-24.04
+    # source: operational cap, that of the job that signs in architect-os; one short program and one request.
+    timeout-minutes: 10
+    permissions:
+      id-token: write
+      attestations: write
+    steps:
+      - name: Write the record
+        env:
+          COMMIT: ${{ inputs.commit }}
+          JUDGE: ${{ inputs.judge }}
+          MANIFEST: ${{ inputs.manifest }}
+          ATTEMPT: ${{ inputs.attempt }}
+          JOB: ${{ inputs.job }}
+        run: |
+          python3 -I - "$RUNNER_TEMP/proof-manifest.json" "$RUNNER_TEMP/proof-record.json" <<'PY'
+          import json, os, sys
+
+          said = os.environ
+          record = {
+              "attempt": int(said["ATTEMPT"]),
+              "commit": said["COMMIT"],
+              "job": int(said["JOB"]),
+              "judge": said["JUDGE"],
+              "manifest": json.loads(said["MANIFEST"]),
+              "run": int(said["GITHUB_RUN_ID"]),
+          }
+          # The very bytes that were named: a later proof looks for their digest.
+          for path, text in zip(sys.argv[1:], (said["MANIFEST"], json.dumps(record, sort_keys=True)), strict=True):
+              with open(path, "w", encoding="utf-8") as out:
+                  out.write(text)
+          PY
+
+      - name: Attest the record
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: ${{ runner.temp }}/proof-manifest.json
+          predicate-type: ${{ github.server_url }}/${{ github.repository }}/proof-record/v1
+          predicate-path: ${{ runner.temp }}/proof-record.json
+          # A storage record describes a published artifact and needs
+          # artifact-metadata: write; a record of a proof is not one.
+          create-storage-record: false

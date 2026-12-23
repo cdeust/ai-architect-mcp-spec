@@ -1,0 +1,39 @@
+The end of the program says nothing of what it wrote.
+
+merge_hold: it reports success, whatever it wrote.
+policy_status: it reports success, whatever it wrote.
+proof_record: it reports success, whatever it wrote.
+
+Refused: merge_hold/proofs/Lib.antt
+Refused: policy_status/proofs/Lib.antt
+Refused: proof_record/proofs/Lib.antt
+
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -515,4 +515,5 @@
+     ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
+ {
+-    print(&output())
+-}
++    print(&output());
++    0
++}
+--- a/policy_status/src/main.rt
++++ b/policy_status/src/main.rt
+@@ -146,4 +146,5 @@
+     ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
+ {
+-    print(&output())
++    print(&output());
++    0
+ }
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -433,4 +433,5 @@
+     ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
+ {
+-    print(&output())
+-}
++    print(&output());
++    0
++}

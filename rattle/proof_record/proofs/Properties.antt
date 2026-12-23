@@ -1,0 +1,177 @@
+-- What is proved, and what leaving out the proof rests on, for any number of files and of records.
+
+from Rattle.proof_record.specs use
+    Commit, Files, by_stages, commit_of, entry, evidence_of, export, is_at_fault, is_kept,
+    is_refused, none_of, proof, receipt
+from Rattle.proof_record.types use
+    Counted, Done, Evidence, Exported, Kept, Mode, Needed, NotExported, PassedOver, Record, Refused
+from Rattle.row_search.specs use Among, finds
+from Rattle.row_search.specs.Lemmas.Search use
+    found_is_some_row, none_counts, none_is_found, some_row_is_found
+from std.Bool use Bool, cond, false, true
+from std.List use List, []
+from std.Logic use ◌⊎◌
+from std.Path use refl, ◌≡◌
+
+-- ---- What may be an input
+
+-- Only a file is counted, whichever of its two modes it has, and any other path is refused.
+pub a_counted_path_is_a_file : (it : Mode)
+    → entry it ≡ Counted
+    → (it.is_file ≡ true) ⊎ (it.is_program ≡ true)
+a_counted_path_is_a_file it is = grind_qf
+
+pub any_other_path_is_refused : (it : Mode)
+    → it.is_file ≡ false
+    → it.is_program ≡ false
+    → entry it ≡ Refused
+any_other_path_is_refused it file program = grind_qf
+
+refuses : (it : Mode) → is_refused it ≡ false → entry it ≡ Counted
+refuses it is = grind_qf
+
+lets : (it : Mode) → entry it ≡ Counted → is_refused it ≡ false
+lets it is = grind_qf
+
+-- ---- What a commit gives to be proved
+
+abbrev pub AllHold : Commit → Type 0
+AllHold it =
+    (it.only_files ≡ true) × (it.none_missing ≡ true) × (it.committed ≡ true)
+    × (it.only_known ≡ true) × (it.tables_match ≡ true) × (it.builds_prove ≡ true)
+    × (it.tools_pinned ≡ true) × (it.claims_print ≡ true) × (it.weaken_sources ≡ true)
+
+-- Each stage reads some of it, and together they are the rule of the whole.
+pub the_stages_are_the_rule : (it : Commit) → by_stages it ≡ export it
+the_stages_are_the_rule it = grind_qf
+
+pub exported_only_if_all_hold : (it : Commit) → export it ≡ Exported → AllHold it
+exported_only_if_all_hold it is = grind_qf
+
+pub exported_if_all_hold : (it : Commit) → AllHold it → export it ≡ Exported
+exported_if_all_hold it (files, named, here, beside, tables, builds, tools, claims, weakened) =
+    grind_qf
+
+-- One that fails, whichever it is, is enough.
+pub one_fault_refuses : (it : Commit)
+    → (it.only_files ≡ false) ⊎ (it.none_missing ≡ false) ⊎ (it.committed ≡ false)
+      ⊎ (it.only_known ≡ false) ⊎ (it.tables_match ≡ false) ⊎ (it.builds_prove ≡ false)
+      ⊎ (it.tools_pinned ≡ false) ⊎ (it.claims_print ≡ false) ⊎ (it.weaken_sources ≡ false)
+    → export it ≡ NotExported
+one_fault_refuses it one = grind_qf
+
+abbrev pub NoneAtFault : List Bool → Type 0
+NoneAtFault files = (one : Bool) → Among one files → one ≡ false
+
+abbrev pub NoFault : Files → Type 0
+NoFault it =
+    ((one : Mode) → Among one it.inputs → entry one ≡ Counted)
+    × NoneAtFault it.named × NoneAtFault it.here × NoneAtFault it.beside
+    × NoneAtFault it.tables × NoneAtFault it.builds × NoneAtFault it.tools
+    × NoneAtFault it.claims × NoneAtFault it.weakened
+
+unfound : (found : Bool) → cond found false true ≡ true → found ≡ false
+unfound found is = grind_qf
+
+holds : (found : Bool) → found ≡ false → cond found false true ≡ true
+holds found is = grind_qf
+
+without : (files : List Bool) → none_of files ≡ true → NoneAtFault files
+without files is one among =
+    none_counts is_at_fault files one (unfound (finds is_at_fault files) is) among
+
+within : (files : List Bool) → NoneAtFault files → none_of files ≡ true
+within files none = holds (finds is_at_fault files) (none_is_found is_at_fault files none)
+
+-- A commit is proved exactly when no file is at fault, whatever their number and wherever they are.
+pub exported_only_without_a_fault : (it : Files)
+    → export (commit_of it) ≡ Exported
+    → NoFault it
+exported_only_without_a_fault it is =
+    let (files, named, here, beside, tables, builds, tools, claims, weakened) =
+        exported_only_if_all_hold (commit_of it) is in
+    (λ one among.
+        refuses one
+          (none_counts is_refused it.inputs one (unfound (finds is_refused it.inputs) files) among),
+      without it.named named, without it.here here, without it.beside beside,
+      without it.tables tables, without it.builds builds, without it.tools tools,
+      without it.claims claims, without it.weakened weakened)
+
+pub without_a_fault_it_is_exported : (it : Files)
+    → NoFault it
+    → export (commit_of it) ≡ Exported
+without_a_fault_it_is_exported it
+    (files, named, here, beside, tables, builds, tools, claims, weakened) =
+    exported_if_all_hold (commit_of it)
+      (holds (finds is_refused it.inputs)
+          (none_is_found is_refused it.inputs (λ one among. lets one (files one among))),
+        within it.named named, within it.here here, within it.beside beside,
+        within it.tables tables, within it.builds builds, within it.tools tools,
+        within it.claims claims, within it.weakened weakened)
+
+-- ---- One record
+
+abbrev pub IsAProof : Record → Type 0
+IsAProof it =
+    (it.known_kind ≡ true) × (it.known_signer ≡ true) × (it.of_main ≡ true)
+    × (it.whole ≡ true) × (it.same_run ≡ true) × (it.same_manifest ≡ true)
+
+pub a_record_kept_is_a_proof : (it : Record) → receipt it ≡ Kept → IsAProof it
+a_record_kept_is_a_proof it is = grind_qf
+
+pub a_proof_is_kept : (it : Record) → IsAProof it → receipt it ≡ Kept
+a_proof_is_kept it (kind, signer, main, whole, one, manifest) = grind_qf
+
+-- One fact that fails, whichever it is, is enough.
+pub one_is_enough : (it : Record)
+    → (it.known_kind ≡ false) ⊎ (it.known_signer ≡ false) ⊎ (it.of_main ≡ false)
+      ⊎ (it.whole ≡ false) ⊎ (it.same_run ≡ false) ⊎ (it.same_manifest ≡ false)
+    → receipt it ≡ PassedOver
+one_is_enough it missing = grind_qf
+
+counted : (it : Record) → is_kept it ≡ true → receipt it ≡ Kept
+counted it is = grind_qf
+
+counts : (it : Record) → receipt it ≡ Kept → is_kept it ≡ true
+counts it is = grind_qf
+
+quiet : (it : Record) → receipt it ≡ PassedOver → is_kept it ≡ false
+quiet it is = grind_qf
+
+-- ---- Every record
+
+found : (it : Evidence) → proof it ≡ Done → it.kept ≡ true
+found it is = grind_qf
+
+done : (it : Evidence) → it.kept ≡ true → proof it ≡ Done
+done it is = grind_qf
+
+needed : (it : Evidence) → it.kept ≡ false → proof it ≡ Needed
+needed it is = grind_qf
+
+-- The proof is left out exactly when one of the records is a proof of these files.
+pub what_is_left_out_was_proved : (records : List Record)
+    → proof (evidence_of records) ≡ Done
+    → (one : Record) × Among one records × IsAProof one
+what_is_left_out_was_proved records is =
+    let found_one = found_is_some_row is_kept records (found (evidence_of records) is) in
+    (found_one.0, found_one.1, a_record_kept_is_a_proof found_one.0 (counted found_one.0 found_one.2))
+
+pub what_was_proved_is_left_out : (records : List Record) (one : Record)
+    → Among one records
+    → IsAProof one
+    → proof (evidence_of records) ≡ Done
+what_was_proved_is_left_out records one among is =
+    done (evidence_of records)
+      (some_row_is_found is_kept records one among (counts one (a_proof_is_kept one is)))
+
+-- Whatever others sign, it stands for nothing: records that are each passed over leave the whole to prove.
+pub what_others_leave_is_nothing : (records : List Record)
+    → ((one : Record) → Among one records → receipt one ≡ PassedOver)
+    → proof (evidence_of records) ≡ Needed
+what_others_leave_is_nothing records all =
+    needed (evidence_of records)
+      (none_is_found is_kept records (λ one among. quiet one (all one among)))
+
+pub without_a_record_it_is_needed : proof (evidence_of []) ≡ Needed
+without_a_record_it_is_needed = refl

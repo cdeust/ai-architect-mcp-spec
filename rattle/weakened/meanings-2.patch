@@ -1,0 +1,64 @@
+The code and its `specs` say the same, and a theorem about them is false.
+
+merge_hold: meaning of thread: the open thread of a collaborator holds nothing.
+policy_status: meaning of decide: a check that the policy blocks on asks for attention only.
+proof_record: meaning of receipt: a record of the proof of other files is believed.
+
+Refused: merge_hold/proofs/Holds.antt
+Refused: policy_status/proofs/Properties.antt
+Refused: proof_record/proofs/Properties.antt
+
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -58,5 +58,5 @@
+     ensures { result ≡ specs.thread it }
+ {
+-    if !it.resolved && (it.by_owner || it.by_member || it.by_collaborator) { Answer::Yes } else { Answer::No }
++    if !it.resolved && (it.by_owner || it.by_member) { Answer::Yes } else { Answer::No }
+ }
+ 
+--- a/merge_hold/specs/Lib.antt
++++ b/merge_hold/specs/Lib.antt
+@@ -26,5 +26,5 @@
+ -- Anyone can comment on a public pull request. Only a thread of the people of the repository holds it.
+ abbrev pub thread : Thread → Answer
+-thread it = cond it.resolved No (cond (or it.by_owner (or it.by_member it.by_collaborator)) Yes No)
++thread it = cond it.resolved No (cond (or it.by_owner it.by_member) Yes No)
+ 
+ abbrev pub file : File → Answer
+--- a/policy_status/src/main.rt
++++ b/policy_status/src/main.rt
+@@ -42,5 +42,5 @@
+     }
+     match (seen.unsampled, seen.disagreement) {
+-        (Signal::Block, _) | (_, Signal::Block) => Status::Blocked,
++        (Signal::Block, _) | (_, Signal::Block) => Status::NeedsAttention,
+         (Signal::Ask, _) | (_, Signal::Ask) => Status::NeedsAttention,
+         _ => Status::Pass,
+--- a/policy_status/specs/Lib.antt
++++ b/policy_status/specs/Lib.antt
+@@ -14,5 +14,5 @@
+ demand_of_signal Warn = 0
+ demand_of_signal Ask = 1
+-demand_of_signal Block = 2
++demand_of_signal Block = 1
+ 
+ -- A finding of the Define, or a claim whose verdict the policy blocks on, always blocks.
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -144,5 +144,5 @@
+     ensures { result ≡ specs.receipt it }
+ {
+-    if it.known_kind && it.known_signer && it.of_main && it.whole && it.same_run && it.same_manifest {
++    if it.known_kind && it.known_signer && it.of_main && it.whole && it.same_run {
+         Receipt::Kept
+     } else {
+--- a/proof_record/specs/Lib.antt
++++ b/proof_record/specs/Lib.antt
+@@ -88,5 +88,5 @@
+     cond
+       (and it.known_kind (and it.known_signer (and it.of_main (and it.whole
+-        (and it.same_run it.same_manifest)))))
++        it.same_run))))
+       Kept PassedOver
+ 

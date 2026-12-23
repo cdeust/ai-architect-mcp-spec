@@ -10,7 +10,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github/workflows"
 # source: the heredoc opener of the ci.json validator in pipeline.yml.
-VALIDATOR = "          python3 - \"$GITHUB_WORKSPACE\" --github-output <<'PY'\n"
+VALIDATOR = "          python3 -I - \"$GITHUB_WORKSPACE\" --github-output <<'PY'\n"
 # source: ci.json of this repository. What reads these paths in the environment
 # and install commands: two tests that `pnpm test` runs, the frozen-baseline
 # guard (scripts/tests/test_frozen_baseline_is_provenance.py scans the text

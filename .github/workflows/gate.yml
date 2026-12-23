@@ -12,15 +12,21 @@
 #                            production files in lanes (one when there are none); its output only decides what starts.
 #   gate-linux-check-<name>  one job per check, in its sandbox; leaves a receipt bound to the head and the base.
 #   gate-linux-lane-<n>      gate-lane.yml: Stryker on the files of lane n; leaves its manifest and its report.
+#   gate-linux-proofs of <commit>  gate-proof.yml: proves the programs of rattle/ on the commit that is judged, holds to
+#                            what they print the decision tables that the CI and Spec read, and sees a weakened copy of
+#                            each refused (scripts/ci-rattle.sh, docs/design/proved-ci-decisions.md).
 #   gate-linux               requires every producer's success (any other result is red), derives the plan again
 #                            from its own checkout, refuses an announced plan that differs from it text for text and
 #                            a receipt missing, outside the plan or bound to another head, base or slice, then judges
 #                            the merged reports on the changed lines (scripts/gate/gate-lib.mjs, collectHosted).
 # gate-macos runs every sandboxed check on macOS without re-running monolithic mutation testing
 # (already sharded across parallel lanes by gate-linux), matching architect-os.
-# The required checks stay gate-linux and gate-macos (docs/design/ruleset-main.json); no producer is required.
+# The required checks stay gate-linux and gate-macos (docs/design/ruleset-main.json); no producer is required there.
+# The resolver of the merge asks for gate-linux-proofs by name too, so that a gate.yml without it merges nothing, and
+# reads in that name which commit was proved: it merges only what gives main decisions that were proved together.
 #
-# No secret, no cache. The token is the automatic one, restricted to contents: read. The receipts travel as
+# No secret, no cache. The token is the automatic one, restricted to contents: read, and to attestations: read for the job
+# that looks for the proofs that a run on main had signed. The receipts travel as
 # artifacts of this run (gate-check-<name>, gate-lane-<n>), uploaded and downloaded by the pinned artifact actions.
 # Not taken from architect-os, with the reason: its replay job per lane (Spec's gate has no replay of Stryker's
 # verdicts: a lane's report is judged as the local gate judges its one report), its attempt-scoped artifact proofs
@@ -42,7 +48,7 @@
 # what its install writes as the job's user, and the tests the gate runs. A change to the lockfile entries of
 # better-sqlite3, to onlyBuiltDependencies, to package.json's packageManager or pnpm field, or to the hosted lanes is
 # refused by the gate of main (headRefusals); the resolver holds a change to those workflow files, .github/gate/,
-# pnpm-workspace.yaml or an .npmrc for the owner's hand.
+# pnpm-workspace.yaml, an .npmrc or what runs the proofs for the owner's hand.
 name: gate
 
 on:
@@ -231,9 +237,18 @@ jobs:
     with:
       lane: ${{ matrix.lane }}
 
+  gate-linux-proofs:
+    # The merge commit that this event judges, in the name that GitHub writes when the job starts, before anything of the
+    # pull request runs. The resolver reads it there: with git, it says what was proved (scripts/lib/surface.py).
+    name: gate-linux-proofs of ${{ github.sha }}
+    permissions:
+      contents: read
+      attestations: read
+    uses: ./.github/workflows/gate-proof.yml
+
   gate-linux:
     name: gate-linux
-    needs: [gate-linux-plan, gate-linux-check, gate-linux-lane]
+    needs: [gate-linux-plan, gate-linux-check, gate-linux-lane, gate-linux-proofs]
     if: ${{ always() }}
     runs-on: ubuntu-24.04
     env:
@@ -250,7 +265,8 @@ jobs:
           PLAN_RESULT: ${{ needs.gate-linux-plan.result }}
           CHECKS_RESULT: ${{ needs.gate-linux-check.result }}
           LANES_RESULT: ${{ needs.gate-linux-lane.result }}
-        run: test "$PLAN_RESULT" = success && test "$CHECKS_RESULT" = success && test "$LANES_RESULT" = success
+          PROOFS_RESULT: ${{ needs.gate-linux-proofs.result }}
+        run: test "$PLAN_RESULT" = success && test "$CHECKS_RESULT" = success && test "$LANES_RESULT" = success && test "$PROOFS_RESULT" = success
 
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -258,6 +274,13 @@ jobs:
           # The whole history: judge.sh reads every version of delivery-gate.json in it.
           fetch-depth: 0
           persist-credentials: false
+
+      # The success of the job says that the decisions of some commit are proved. When it says of none, the commit is
+      # empty, and no commit has that name.
+      - name: Refuse the proof of another commit
+        env:
+          PROVED_COMMIT: ${{ needs.gate-linux-proofs.outputs.commit }}
+        run: test "$PROVED_COMMIT" = "$(git rev-parse HEAD)"
 
       - name: Point the base of the gate at the first parent of the commit this event judges
         env:

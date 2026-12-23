@@ -1,0 +1,46 @@
+The code and its `specs` say the same, and a theorem about them is false.
+
+merge_hold: meaning of review: a pull request is merged that no review of its head approves.
+proof_record: meaning of receipt: what a run of a pull request signed is believed.
+
+Refused: merge_hold/proofs/Holds.antt
+Refused: proof_record/proofs/Properties.antt
+
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -177,5 +177,5 @@
+     }
+     if !it.low_risk && !it.approved {
+-        return Some(Outcome::Unapproved);
++        return None;
+     }
+     if it.open_thread { Some(Outcome::OpenThread) } else { None }
+--- a/merge_hold/specs/Lib.antt
++++ b/merge_hold/specs/Lib.antt
+@@ -75,5 +75,5 @@
+     cond it.changes_its_judge (some ByHand)
+       (cond (or it.low_risk it.approved) (cond it.open_thread (some OpenThread) none)
+-        (some Unapproved))
++        none)
+ 
+ abbrev pub landing : Landing → Outcome
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -144,5 +144,5 @@
+     ensures { result ≡ specs.receipt it }
+ {
+-    if it.known_kind && it.known_signer && it.of_main && it.whole && it.same_run && it.same_manifest {
++    if it.known_kind && it.known_signer && it.whole && it.same_run && it.same_manifest {
+         Receipt::Kept
+     } else {
+--- a/proof_record/specs/Lib.antt
++++ b/proof_record/specs/Lib.antt
+@@ -87,6 +87,6 @@
+ receipt it =
+     cond
+-      (and it.known_kind (and it.known_signer (and it.of_main (and it.whole
+-        (and it.same_run it.same_manifest)))))
++      (and it.known_kind (and it.known_signer (and it.whole
++        (and it.same_run it.same_manifest))))
+       Kept PassedOver
+ 

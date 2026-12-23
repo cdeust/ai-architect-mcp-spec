@@ -1,0 +1,64 @@
+The code and its `specs` say the same, and a theorem about them is false.
+
+merge_hold: meaning of check: a check that failed is one that passed.
+policy_status: meaning of decide: a claim that the policy blocks on does not block.
+proof_record: meaning of entry: a path is counted whatever its mode.
+
+Refused: merge_hold/proofs/Holds.antt
+Refused: policy_status/proofs/Properties.antt
+Refused: proof_record/proofs/Properties.antt
+
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -41,5 +41,5 @@
+         return Kind::Missing;
+     }
+-    if it.completed && it.succeeded { Kind::Passed } else { Kind::NotPassed }
++    if it.completed { Kind::Passed } else { Kind::NotPassed }
+ }
+ 
+--- a/merge_hold/specs/Lib.antt
++++ b/merge_hold/specs/Lib.antt
+@@ -22,5 +22,5 @@
+ abbrev pub check : Check → Kind
+ check it =
+-    cond it.is_there_once (cond it.completed (cond it.succeeded Passed NotPassed) NotPassed) Missing
++    cond it.is_there_once (cond it.completed Passed NotPassed) Missing
+ 
+ -- Anyone can comment on a public pull request. Only a thread of the people of the repository holds it.
+--- a/policy_status/src/main.rt
++++ b/policy_status/src/main.rt
+@@ -38,5 +38,5 @@
+     ensures { result ≡ specs.decide seen }
+ {
+-    if seen.define_finding || seen.blocking_claim {
++    if seen.define_finding {
+         return Status::Blocked;
+     }
+--- a/policy_status/specs/Lib.antt
++++ b/policy_status/specs/Lib.antt
+@@ -25,5 +25,5 @@
+ abbrev pub demand : Evidence → ℕ
+ demand seen =
+-    larger (larger (demand_of_fact seen.define_finding) (demand_of_fact seen.blocking_claim))
++    larger (demand_of_fact seen.define_finding)
+       (larger (demand_of_signal seen.unsampled) (demand_of_signal seen.disagreement))
+ 
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -63,5 +63,5 @@
+     ensures { result ≡ specs.entry it }
+ {
+-    if it.is_file || it.is_program { Entry::Counted } else { Entry::Refused }
++    if it.is_file || it.is_program { Entry::Counted } else { Entry::Counted }
+ }
+ 
+--- a/proof_record/specs/Lib.antt
++++ b/proof_record/specs/Lib.antt
+@@ -15,5 +15,5 @@
+ -- A link, or a commit of another repository, says where the bytes are and not which they are.
+ abbrev pub entry : Mode → Entry
+-entry it = cond it.is_file Counted (cond it.is_program Counted Refused)
++entry it = cond it.is_file Counted (cond it.is_program Counted Counted)
+ 
+ abbrev pub and : Bool → Bool → Bool

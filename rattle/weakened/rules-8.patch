@@ -1,0 +1,16 @@
+The code of each rule is no longer what its `specs` say.
+
+merge_hold: rule of request: a draft is merged.
+
+Refused: merge_hold/src/main.rt
+
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -146,7 +146,4 @@
+         return Some(Outcome::Closed);
+     }
+-    if it.is_draft {
+-        return Some(Outcome::Draft);
+-    }
+     if it.title_holds {
+         return Some(Outcome::Title);

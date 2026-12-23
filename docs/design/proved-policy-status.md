@@ -5,6 +5,9 @@
   ai-architect-mcp-codebase.
 - **Same design:** [ADR-0059 of ai-architect-mcp-codebase](https://github.com/cdeust/ai-architect-mcp-codebase/blob/main/docs/adr/ADR-0059-proved-verdict-table.md),
   for the verdict of `codebase_verify`.
+- **Amended on 2026-12-23** by [the decisions of the CI](proved-ci-decisions.md): the program is
+  proved to print its table and to do nothing else, and the gate proves it before a merge, where
+  `regression` did beside it.
 
 ## Context
 
@@ -30,9 +33,9 @@ it cannot prove this TypeScript.
 3. **Spec holds no second rule.** `evaluatePolicy` establishes the facts and looks the
    status up. The type of the key lists every combination, so the compiler refuses a
    table that lacks one. The reasons stay in TypeScript: they decide nothing.
-4. **`regression` proves the program again on every pull request**
-   (`scripts/ci-rattle.sh`), compares its output with the table byte for byte, then
-   requires Rattle to refuse a weakened program.
+4. **The job `gate-linux-proofs` of the gate proves the program again** (`scripts/ci-rattle.sh`;
+   it was `regression` before [the decisions of the CI](proved-ci-decisions.md)), compares its
+   output with the table byte for byte, then requires Rattle to refuse weakened programs.
 5. **The compiler comes from the release of ai-architect-mcp-codebase**, which builds it
    from Rattle's sources. `scripts/rattle-tools.json` pins its digest. It is a tool of the
    CI: no install downloads it. `rattle/MODULE.bazel.lock` fixes each Bazel module by its
@@ -43,9 +46,9 @@ it cannot prove this TypeScript.
 
 | Step | Assurance |
 |---|---|
-| The rule, for the 64 combinations | Proved by Rattle, again in each run |
-| The printing of the table | Not proved: `main` is outside the theorem. A test reads the 64 rows against the policy written a second way |
-| The committed table is the printed one | Compared byte for byte in `regression` |
+| The rule, for the 64 combinations | Proved by Rattle |
+| The printing of the table, and that the program does nothing else | Proved: `main-returns`, by the claim of `proofs/Guarantee.antt`. A test also reads the 64 rows against the policy written a second way |
+| The committed table is the printed one | Compared byte for byte in `gate-linux-proofs` |
 | The four facts are right | Not proved: counting claims and comparing judges stay in TypeScript, with their own tests |
 | The verdicts of the judges | Not proved: they are answers of a model |
 | The compiler | Trusted at a pinned digest. Its authors say that no theorem covers it |

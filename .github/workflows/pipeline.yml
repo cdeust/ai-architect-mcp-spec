@@ -3,7 +3,7 @@ name: Pipeline
 
 # The single CI of docs/superpowers/specs/2026-10-22-single-ci-design.md:
 # contract, unit, regression, e2e, environment, install, merge on a
-# pull request; five tests then tag on main or a resolved merge SHA. Rendered at first by
+# pull request; the proofs and five tests then tag on main or a resolved merge SHA. Rendered at first by
 # zetetic-team-subagents `scripts/setup.sh render-ci`; diverged since (#214 took Cortex's
 # workflows, #402 and #410 edited them here), and on 2026-11-30 `git diff` against
 # templates/ci/pipeline.yml of that repository (0e44d63) was 1073 lines for pipeline.yml.
@@ -66,12 +66,12 @@ jobs:
           echo "tested_sha=$actual" >> "$GITHUB_OUTPUT"
 
       - name: Guard - no comparison against main (owner rule 2026-10-29)
-        run: python3 -m unittest discover -s scripts/tests -p test_no_main_comparison.py -v
+        run: python3 -I -m unittest discover -s scripts/tests -p test_no_main_comparison.py -v
 
       - name: Validate ci.json
         id: commands
         run: |
-          python3 - "$GITHUB_WORKSPACE" --github-output <<'PY'
+          python3 -I - "$GITHUB_WORKSPACE" --github-output <<'PY'
           #!/usr/bin/env python3
           """ci_contract.py -- validates a repository's ``ci.json`` before any test runs.
 
@@ -346,7 +346,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          python3 - "$GITHUB_WORKSPACE" --platforms <<'PY'
+          python3 -I - "$GITHUB_WORKSPACE" --platforms <<'PY'
           """ci_platforms.py -- the systems the environment and install jobs run on.
 
           ADR-1133: a pull request whose every changed path lies under an entry of
@@ -520,7 +520,7 @@ jobs:
 
       - name: Enforce the coverage floor
         run: |
-          python3 - coverage.xml --min 90 <<'PY'
+          python3 -I - coverage.xml --min 90 <<'PY'
           #!/usr/bin/env python3
           """ci_coverage.py -- reads a Cobertura report and fails under a line threshold.
 
@@ -602,6 +602,36 @@ jobs:
           if __name__ == "__main__":
               sys.exit(main(sys.argv[1:]))
           PY
+
+  # Each commit of main is proved before it is tagged, or has the proof that a run of main signed for the same files.
+  proofs:
+    name: proofs
+    needs: contract
+    # The gate proves a pull request, in a job that the merge requires (gate-linux-proofs).
+    if: github.event_name == 'push'
+    permissions:
+      contents: read
+      attestations: read
+    uses: ./.github/workflows/gate-proof.yml
+    with:
+      commit: ${{ needs.contract.outputs.tested_sha }}
+
+  # So that a later run need not prove the same files again. Only a run on main leaves a record that counts: a pull
+  # request must not vouch for itself. Without it nothing is lost but the time of the next proof, and no job needs it.
+  proof-record:
+    name: proof record
+    needs: proofs
+    if: needs.proofs.outputs.proved == 'true'
+    permissions:
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/proof-record.yml
+    with:
+      commit: ${{ needs.proofs.outputs.commit }}
+      judge: ${{ needs.proofs.outputs.judge }}
+      manifest: ${{ needs.proofs.outputs.manifest }}
+      attempt: ${{ needs.proofs.outputs.attempt }}
+      job: ${{ needs.proofs.outputs.job }}
 
   regression:
     needs: [contract, unit]
@@ -820,12 +850,13 @@ jobs:
   # pushed atomically over the deploy key so the tag-triggered release
   # workflows fire.
   tag:
-    # Publish only after all five categories pass on the actual merge commit.
-    needs: [contract, unit, regression, e2e, environment, install]
+    # Publish only after the proofs and all five categories pass on the actual merge commit.
+    needs: [contract, proofs, unit, regression, e2e, environment, install]
     if: >-
       !cancelled()
       && github.event_name == 'push' && github.ref == 'refs/heads/main'
       && needs.contract.result == 'success'
+      && needs.proofs.result == 'success'
       && needs.unit.result == 'success'
       && needs.regression.result == 'success'
       && needs.e2e.result == 'success'
@@ -933,7 +964,7 @@ jobs:
           # Only the agent's identity and GitHub's fetched host keys take part: no
           # configuration file, key file or known-hosts file of the runner does.
           export GIT_SSH_COMMAND='ssh -F /dev/null -o BatchMode=yes -o IdentityFile=none -o GlobalKnownHostsFile=/dev/null -o "UserKnownHostsFile=\"$RUNNER_TEMP/release-known-hosts\"" -o StrictHostKeyChecking=yes'
-          python3 - <<'PY' &
+          python3 -I - <<'PY' &
           #!/usr/bin/env python3
           """Publish validated package versions without overwriting an existing tag.
 

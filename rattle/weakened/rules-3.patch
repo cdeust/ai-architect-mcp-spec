@@ -1,0 +1,26 @@
+The code of each rule is no longer what its `specs` say.
+
+merge_hold: rule of file: what says which dependencies build is a file like any other.
+proof_record: rule of proof: the proof is left out when no record is kept.
+
+Refused: merge_hold/src/main.rt
+Refused: proof_record/src/main.rt
+
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -83,5 +83,5 @@
+         return Answer::Yes;
+     }
+-    if it.workspace || it.npmrc || it.proof { Answer::Yes } else { Answer::No }
++    if it.npmrc || it.proof { Answer::Yes } else { Answer::No }
+ }
+ 
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -162,5 +162,5 @@
+     ensures { result ≡ specs.proof it }
+ {
+-    if it.kept { Proof::Done } else { Proof::Needed }
++    if it.kept { Proof::Done } else { Proof::Done }
+ }
+ 

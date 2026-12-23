@@ -351,6 +351,28 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   unprivileged user namespaces (`.github/gate/linux-host`), as architect-os
   does; PyYAML comes from a place outside the home on both systems, for the
   `ci-contract` check. Every job copies the checkout to `/tmp/gate-work` and
+  `gate-linux-proofs` calls `gate-proof.yml`, which runs `scripts/ci-rattle.sh`
+  on the commit of the event, the one that the name of the job says:
+  it proves the programs of `rattle/` with the toolchain that
+  `scripts/rattle-tools.json` pins, holds each table that the CI and Spec read
+  to what its program prints, and sees every weakened copy refused. What it
+  proves is what git holds at that commit, so commit before you run it. It
+  proves nothing when a file is at fault, and names each one that is
+  (`scripts/rattle_export.py`). A new
+  program needs the `BUILD.bazel` that it prints when it finds another, and the
+  `proofs/Guarantee.antt` of the others with its own name: a program prints its
+  table and does nothing else. A weakened set changes `.rt` and `.antt` files that
+  the commit has, and nothing else. The job has two steps, and only the one that
+  builds and runs nothing has the token. When a
+  run of `main` had a proof of the very same files signed (`proof-record.yml`,
+  `gh attestation verify`), it does not prove them again:
+  the files of `main` say so, never those of the pull request. A file that asks
+  a table, reads one or says how the proof is made goes on the list
+  `rattle/surface.json`; `scripts/tests/test_ci_surface.py` finds one that does
+  not.
+  `gate-linux` needs it and compares its commit with the one judged, so a
+  decision whose proof fails, is left out or is of another commit is a red gate
+  ([`docs/design/proved-ci-decisions.md`](docs/design/proved-ci-decisions.md)).
   runs there: the sandbox denies the home, where a runner's workspace lies,
   and a check that reads above its copy (vitest does) then fails on EPERM.
   These two jobs become the required checks of `main` when the ruleset of
@@ -360,11 +382,13 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   requires the Pipeline's `merge` check and nothing else. The session
   applies the ruleset after the pull request that brings this gate (#419)
   is green and merged; until then the resolver itself requires
-  `gate-linux` and `gate-macos` before it merges.
+  `gate-linux` and `gate-macos` before it merges. It always requires
+  `gate-linux-proofs` by name: a pull request runs its own `gate.yml`, and one
+  without the proofs is not merged.
 - **The merge** (`pipeline-after-merge.yml`, resolver in
   `pipeline-post-merge.yml`): woken by the completion of the gate or of the
-  Claude review, in either order, it merges a pull request when `gate-linux`
-  and `gate-macos` succeeded on its head and the latest Claude verdict that
+  Claude review, in either order, it merges a pull request when `gate-linux`,
+  `gate-linux-proofs` and `gate-macos` succeeded on its head and the latest Claude verdict that
   links a `claude-review.yml` run of that same head, whose `PR Review` step
   ran, is `Verdict: approve`, posted by `claude[bot]` (type Bot). The
   verdict counts only in the form the review's prompt prescribes: the two
@@ -381,6 +405,30 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   Pipeline's completion wakes the resolver again.
   A Dependabot minor or patch update that touches only the files ci.json
   lists under `low_risk_files` merges on a green gate without a review
+  So does a review thread that a person with a role on the repository opened
+  and nobody resolved: the gate and the Claude review can both pass beside a
+  finding (pull request 513 merged so, and issues 514 to 517 came of it).
+  The job that merges runs once at a time, in the order the runs came
+  (`concurrency` with `queue: max`), so each reads what the one before it left.
+  Last, just before it asks for the merge, git makes it from the head and `main` as
+  it is then. What the result has of the list `rattle/surface.json` must be what
+  the gate of this head judged, or what `main` has already. When both the pull
+  request and `main` changed it since, nobody has proved the two together, and the
+  notice says "Merge main into the branch: the gate then judges the two together".
+  A conflict holds the merge too. So does a gate that ran on another base than
+  `main`: it was then the gate of that base. A pull request opened on another
+  branch and turned to `main` needs a new run, so merge `main` into the branch, or
+  push to it. A gate of an older `main` counts. A run whose rules `main` has no
+  more merges nothing: it keeps those of the commit it began with, however long it
+  waited in the queue and when it is started again. A job that GitHub cancelled in the queue merged
+  nothing. What judges again is a new run of the resolver, which the next gate,
+  review or Pipeline of the head starts.
+  Whoever settles a finding resolves its thread, right after the push that
+  settles it. A thread resolved without a push wakes nothing: run the Pipeline
+  of the head again, whose end wakes the resolver.
+  What holds a merge is read from a table that a proved program prints
+  (`rattle/merge_hold`), checked out with its reader
+  (`.github/claude-review/merge_hold.py`) at the commit of the workflow.
   (ADR-1126; architect-os keeps the same path, with its own file list).
   The files are matched by their whole path from the root, as architect-os
   does: the root's `package.json` and `pnpm-lock.yaml`, never the manifest
@@ -394,15 +442,18 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   is not low-risk, and a pull request that changes what judges it: the
   gate workflows (`.github/workflows/gate*.yml`), `.github/gate/`,
   `claude-review.yml`, `pnpm-workspace.yaml` or an `.npmrc` (at the root or
-  below, which sets how the install lays packages out), which the resolver
+  below, which sets how the install lays packages out), or what runs the
+  proofs (the part `proves` of `rattle/surface.json` and, anywhere in
+  `rattle/`, the files that Bazel reads for itself: `BUILD`, `*.bazel`,
+  `*.bzl`, `.bazel*`, `MODULE.bazel.lock`, `WORKSPACE*`), which the resolver
   holds with "the PR changes what judges it, and the owner merges it by
   hand"; one whose file listing may be partial (GitHub lists 3000 files at
   most; the listing must hold exactly the PR's `changed_files`); and
   one the gate refuses for a change to `onlyBuiltDependencies`, to the
   lockfile entries of a dependency it lists (a Dependabot update of
-  better-sqlite3 included) or to the hosted lanes. No agent merges. The
-  tests after the merge, the release tags and the SEC-009 receipt are
-  unchanged.
+  better-sqlite3 included) or to the hosted lanes. No agent merges. A
+  release tag waits for the tests after the merge and for the proofs, and the
+  SEC-009 receipt names both.
 - A successful Claude action alone is not a completed review (#361). After the
   action succeeds, its job must observe a published receipt of this run, using
   the resolver's parser from the trusted default branch. Either `approve` or
@@ -454,8 +505,8 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   regression, e2e, environment, install, merge) still runs, and its `merge`
   job is the check the branch protection of `main` requires until that
   protection is replaced by `docs/design/ruleset-main.json`; the resolver
-  does not read it. On a push to `main` it runs the five categories and
-  publishes the release tags, as before.
+  does not read it. On a push to `main` it runs the five categories, proves the
+  decisions (`proofs`) and publishes the release tags.
 
 What is only proven on hosted runners: the sandbox runtime on Ubuntu 24.04
 (bubblewrap, the AppArmor setting), that the packages and PyYAML resolve

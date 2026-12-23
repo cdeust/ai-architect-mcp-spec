@@ -1,0 +1,44 @@
+The code and its `specs` say the same, and a theorem about them is false.
+
+merge_hold: meaning of file: what says which dependencies build is a file like any other.
+proof_record: meaning of proof: the proof is left out when no record is kept.
+
+Refused: merge_hold/proofs/Holds.antt
+Refused: proof_record/proofs/Properties.antt
+
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -83,5 +83,5 @@
+         return Answer::Yes;
+     }
+-    if it.workspace || it.npmrc || it.proof { Answer::Yes } else { Answer::No }
++    if it.npmrc || it.proof { Answer::Yes } else { Answer::No }
+ }
+ 
+--- a/merge_hold/specs/Lib.antt
++++ b/merge_hold/specs/Lib.antt
+@@ -31,5 +31,5 @@
+ file it =
+     cond (or it.gate_workflow (or it.gate_script (or it.review_workflow
+-      (or it.workspace (or it.npmrc it.proof))))) Yes No
++      (or it.npmrc it.proof)))) Yes No
+ 
+ -- The merge is judged on what it gives main, and not on what moved: main has what the gate of the head proved, or
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -162,5 +162,5 @@
+     ensures { result ≡ specs.proof it }
+ {
+-    if it.kept { Proof::Done } else { Proof::Needed }
++    if it.kept { Proof::Done } else { Proof::Done }
+ }
+ 
+--- a/proof_record/specs/Lib.antt
++++ b/proof_record/specs/Lib.antt
+@@ -92,5 +92,5 @@
+ 
+ abbrev pub proof : Evidence → Proof
+-proof it = cond it.kept Done Needed
++proof it = cond it.kept Done Done
+ 
+ -- ---- Every file that the commit gives or lacks, and every record

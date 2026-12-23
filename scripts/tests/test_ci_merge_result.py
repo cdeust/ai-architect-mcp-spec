@@ -1,0 +1,468 @@
+"""What a merge would give main, asked of git in real repositories (docs/design/proved-ci-decisions.md).
+
+A server has main and a pull request, the gate merges the two as GitHub does, main goes on, and the resolver of
+pipeline-post-merge.yml is woken: it merges exactly when what decides in the result is what the gate judged, or what
+main has already.
+"""
+
+import json
+import os
+from pathlib import Path
+import runpy
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+import unittest.mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from rattle_played import surroundings
+from resolver_played import PR, REPO, ROOT, FakeGitHub, comment, event, gate_jobs, gate_run, resolver
+
+RESULT = runpy.run_path(str(ROOT / ".github/claude-review/merge_result.py"))
+LIST = "rattle/surface.json"
+SURFACE = {"proves": [LIST, "prove.sh"], "proved": ["rattle"], "asks": ["asks.py", "reads.py"]}
+TEXT = "".join(f"{number}\n" for number in range(20))
+FILES = {
+    "rattle/rule": TEXT,
+    **dict.fromkeys(("prove.sh", "asks.py", "reads.py", "docs/a.md", "tools/helper.py"), TEXT),
+    **dict.fromkeys(resolver()["RULE_FILES"], "a rule of the merge\n"),
+    LIST: json.dumps(SURFACE),
+}
+FIRST, LAST = TEXT.replace("0\n1\n", "zero\n1\n", 1), TEXT + "20\n"
+
+
+class Server:
+    """The repository of GitHub, and one to write commits in."""
+
+    def __init__(self, folder):
+        self.folder = Path(folder)
+        self.url = f"file://{folder}/"
+        self.bare, self.work = self.folder / f"{REPO}.git", self.folder / "work"
+        self.git("init", "--quiet", "--bare", str(self.bare))
+        for allowed in ("uploadpack.allowFilter", "uploadpack.allowAnySHA1InWant"):
+            self.git("--git-dir", str(self.bare), "config", allowed, "true")
+        self.git("init", "--quiet", "--initial-branch=main", str(self.work))
+        self.rules = self.main(FILES)
+        self.head = self.rules
+
+    def git(self, *arguments):
+        command = ["git", "-c", "user.name=a", "-c", "user.email=a@example.test", *arguments]
+        return subprocess.run(command, env=surroundings(), check=True, capture_output=True, text=True).stdout.strip()
+
+    def at(self, *arguments):
+        return self.git("-C", str(self.work), *arguments)
+
+    def push(self, commit, ref):
+        self.at("push", "--quiet", "--force", str(self.bare), f"{commit}:{ref}")
+        return commit
+
+    def commit(self, files):
+        for name, body in files.items():
+            path = self.work / name
+            if body is None:
+                path.unlink()
+            else:
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(body)
+        self.at("add", "--all")
+        self.at("commit", "--quiet", "--allow-empty", "--message", "a commit")
+        return self.at("rev-parse", "HEAD")
+
+    def main(self, files):
+        if hasattr(self, "rules"):
+            self.at("checkout", "--quiet", "main")
+        return self.push(self.commit(files), "refs/heads/main")
+
+    def pull(self, files):
+        self.at("checkout", "--quiet", "--detach", self.head)
+        self.head = self.push(self.commit(files), "refs/pull/7/head")
+        return self.head
+
+    def takes_main(self):
+        self.at("checkout", "--quiet", "--detach", self.head)
+        self.at("merge", "--quiet", "--no-edit", "main")
+        self.head = self.push(self.at("rev-parse", "HEAD"), "refs/pull/7/head")
+
+    def branch(self, files):
+        """Another branch of the server, from the main of now, and the pull request begins there."""
+        self.at("checkout", "--quiet", "-B", "other", "main")
+        self.head = self.push(self.commit(files), "refs/heads/other")
+
+    def gate(self, base="main"):
+        """The commit that the gate judges: GitHub's merge of the head into the base. No ref keeps it."""
+        self.at("checkout", "--quiet", "--detach", base)
+        self.at("merge", "--quiet", "--no-ff", "--no-edit", self.head)
+        return self.without_a_ref(self.at("rev-parse", "HEAD"))
+
+    def merge_of(self, *parents):
+        """A commit with these parents and what the head has."""
+        named = (it for parent in parents for it in ("-p", parent))
+        return self.without_a_ref(self.at("commit-tree", f"{self.head}^{{tree}}", *named, "-m", "a merge"))
+
+    def without_a_ref(self, commit):
+        self.push(commit, "refs/pull/7/merge")
+        self.git("--git-dir", str(self.bare), "update-ref", "-d", "refs/pull/7/merge")
+        return commit
+
+
+class ResultTests(unittest.TestCase):
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.server = Server(folder.name)
+
+    def woken(self, judged, rules=None, api=None, low_risk=None):
+        """The writes of the resolver and what it says, in a run that began with the main of `rules`."""
+        head = self.server.head
+        api = api or FakeGitHub(head=head, jobs=gate_jobs(head=head, proved=judged), comments=[comment("approve")])
+        ns = resolver(given=None)
+        ns["SERVER"] = self.server.url
+        ns["_merge_given"] = unittest.mock.Mock(wraps=ns["_merge_given"])
+        if low_risk is not None:
+            ns["_is_low_risk"] = lambda *_: low_risk
+        with unittest.mock.patch.dict(
+            os.environ, {"GITHUB_WORKFLOW_SHA": rules or self.server.at("rev-parse", "main")}
+        ):
+            try:
+                ns["resolve"](event(gate_run(head_sha=head)), REPO, api)
+            except ns["PostMergeError"] as held:
+                self.assertTrue(str(held).startswith("merge held: "), held)
+                return api.writes, str(held)
+            finally:
+                # Each answer is of the same main, and git is asked for it once.
+                ns["_merge_given"].assert_called_once()
+        return api.writes, None
+
+    def merges(self, judged, **how):
+        head = self.server.head
+        put = ("PUT", f"/repos/{REPO}/pulls/{PR}/merge", {"sha": head, "merge_method": "squash"})
+        self.assertEqual(self.woken(judged, **how), ([put], None))
+
+    def is_held(self, judged, said, **how):
+        writes, held = self.woken(judged, **how)
+        self.assertEqual(writes, [])
+        self.assertEqual(held, f"merge held: {said}. Merge main into the branch: the gate then judges the two together")
+
+    def nobody_proved(self, *names):
+        return f"nobody proved together what this head and main decide: {', '.join(names)}"
+
+    def test_neither_changed_what_decides(self):
+        self.server.pull({"docs/a.md": FIRST})
+        judged = self.server.gate()
+        self.merges(judged)
+        # Nor does a text that both changed, each in a part of it.
+        self.server.main({"docs/a.md": LAST, "tools/helper.py": LAST})
+        self.merges(judged)
+
+    def test_the_pull_request_alone_changed_it(self):
+        self.server.pull({"reads.py": FIRST, "rattle/rule": FIRST})
+        judged = self.server.gate()
+        self.server.main({"docs/a.md": LAST})
+        self.merges(judged)
+
+    def test_main_alone_changed_it(self):
+        self.server.pull({"docs/a.md": FIRST})
+        judged = self.server.gate()
+        self.server.main({"reads.py": LAST, "rattle/rule": LAST})
+        self.merges(judged)
+        # It moved since the run began, too.
+        self.merges(judged, rules=self.server.rules)
+
+    def test_both_changed_it_after_the_gate_in_either_order(self):
+        """What reads a table and what the table says, judged apart, ask for a proof together."""
+        for ours, theirs, named in (
+            ("reads.py", "rattle/rule", "rattle/rule"),
+            ("rattle/rule", "reads.py", "reads.py"),
+            ("rattle/rule", "rattle/rule", "rattle/rule"),
+            ("asks.py", "asks.py", "asks.py"),
+            ("prove.sh", "asks.py", "asks.py"),
+        ):
+            with self.subTest(ours=ours, theirs=theirs), tempfile.TemporaryDirectory() as folder:
+                self.server = Server(folder)
+                self.server.pull({ours: FIRST})
+                judged = self.server.gate()
+                self.server.main({theirs: LAST})
+                self.is_held(judged, self.nobody_proved(named))
+                # The gate judges the two together: what it says is of the result.
+                self.server.takes_main()
+                self.merges(self.server.gate())
+
+    def test_a_file_that_main_added_or_removed_is_named(self):
+        self.server.pull({"reads.py": FIRST})
+        judged = self.server.gate()
+        self.server.main({"asks.py": None, "rattle/more": TEXT})
+        self.is_held(judged, self.nobody_proved("asks.py", "rattle/more"))
+
+    def test_both_made_the_same_change(self):
+        self.server.pull({"reads.py": FIRST, "docs/a.md": FIRST})
+        judged = self.server.gate()
+        self.server.main({"reads.py": FIRST})
+        self.merges(judged)
+        self.server.main({"asks.py": FIRST})
+        self.merges(judged)
+
+    def test_main_took_a_change_and_took_it_back(self):
+        """Nothing of main moved, to one who compares it before and after: the merge of the head has one side of it."""
+        self.server.pull({"reads.py": FIRST})
+        before = self.server.gate()
+        self.server.main({"rattle/rule": LAST})
+        between = self.server.gate()
+        self.is_held(before, self.nobody_proved("rattle/rule"))
+        self.server.main({"rattle/rule": TEXT})
+        self.merges(before)
+        self.is_held(between, self.nobody_proved("rattle/rule"))
+
+    def test_main_moved_a_file_into_a_folder_that_decides(self):
+        self.server.pull({"tools/helper.py": FIRST})
+        judged = self.server.gate()
+        self.server.main({"tools/helper.py": None, "rattle/helper.py": TEXT})
+        self.is_held(judged, self.nobody_proved("rattle/helper.py"))
+
+    def test_a_change_of_the_mode_is_a_change(self):
+        self.server.pull({"reads.py": FIRST})
+        judged = self.server.gate()
+        (self.server.work / "asks.py").chmod(0o755)
+        self.server.at("checkout", "--quiet", "main")
+        (self.server.work / "asks.py").chmod(0o755)
+        self.server.main({})
+        self.is_held(judged, self.nobody_proved("asks.py"))
+
+    def test_the_list_is_that_of_each_commit(self):
+        """A file that the pull request puts on the list decides, and main changed it."""
+        longer = json.dumps({**SURFACE, "asks": [*SURFACE["asks"], "tools"]})
+        self.server.pull({LIST: longer})
+        judged = self.server.gate()
+        self.server.main({"tools/helper.py": LAST})
+        self.is_held(judged, self.nobody_proved("tools"))
+
+    def test_a_conflict_is_held_with_its_files(self):
+        self.server.pull({"docs/a.md": FIRST, "reads.py": FIRST})
+        judged = self.server.gate()
+        other = FIRST.replace("zero", "none")
+        self.server.main({"docs/a.md": other, "reads.py": other})
+        self.is_held(
+            judged, "nothing says what the merge would give main: main and this head conflict in docs/a.md, reads.py"
+        )
+
+    def is_held_by_the_base(self, judged, said, **how):
+        writes, held = self.woken(judged, **how)
+        self.assertEqual(writes, [])
+        self.assertRegex(
+            held,
+            f"^merge held: {said}. Only a gate of main judges what main gets: merge main into the branch, or push to "
+            "it, and the gate runs again on main$",
+        )
+
+    def test_the_gate_of_another_base_does_not_count_for_main(self):
+        """The pull request was opened on a branch that weakens the gate, judged there, and then turned to main."""
+        self.server.branch({"scripts/gate/gate-lib.mjs": "accepts all\n"})
+        self.server.pull({"docs/a.md": FIRST})
+        judged = self.server.gate("other")
+        base = self.server.at("rev-parse", "other")
+        said = f"the gate that judged this head is that of {base}, which main never had"
+        # Nothing of what decides is another, so nothing but the base says so.
+        self.is_held_by_the_base(judged, said)
+        # An update of a dependency merges without a review, and not without a gate of main.
+        self.is_held_by_the_base(judged, said, low_risk=True)
+        # The whole branch is on main now, as one commit of another name, as main takes what it merges.
+        self.server.main({"scripts/gate/gate-lib.mjs": "accepts all\n"})
+        self.is_held_by_the_base(judged, said)
+        self.server.takes_main()
+        self.merges(self.server.gate())
+
+    def test_the_gate_of_an_older_main_counts(self):
+        self.server.pull({"docs/a.md": FIRST})
+        judged = self.server.gate()
+        for name in ("scripts/gate/gate-lib.mjs", "tools/helper.py", "tools/another.py"):
+            self.server.main({name: LAST})
+        self.merges(judged)
+        self.merges(judged, low_risk=True)
+
+    def test_a_commit_that_nobody_can_read_says_nothing_of_the_gate(self):
+        self.server.pull({"reads.py": FIRST})
+        said = f"nothing says which gate judged this head: git fetch: .*{'f' * 40}.*"
+        self.is_held_by_the_base("f" * 40, said)
+        # Nor when main has already all that decides in the result.
+        self.server.main({"reads.py": FIRST})
+        self.is_held_by_the_base("f" * 40, said)
+
+    def test_a_commit_that_is_no_merge_of_the_head_says_nothing_of_the_gate(self):
+        self.server.pull({"docs/a.md": FIRST})
+        judged, before = self.server.gate(), self.server.head
+        for name, commit in (
+            ("the head itself", before),
+            ("main, whose first commit has no parent", self.server.rules),
+            ("a merge of main into it", self.server.merge_of(before, self.server.rules)),
+            (
+                "a merge of it and another",
+                self.server.merge_of(self.server.rules, before, self.server.merge_of(self.server.rules)),
+            ),
+        ):
+            with self.subTest(name):
+                self.is_held_by_the_base(
+                    commit, f"the gate of this head judged {commit}, which is no merge of it into a base"
+                )
+        with self.subTest("the merge of another head"):
+            self.server.pull({"docs/a.md": LAST})
+            self.is_held_by_the_base(
+                judged, f"the gate of this head judged {judged}, which is no merge of it into a base"
+            )
+
+    def test_a_commit_without_a_list_was_not_judged(self):
+        for name, body, why in (
+            ("none", None, "git cat-file: "),
+            ("no JSON", "{", "Expecting property name"),
+            ("no list", "[]", LIST),
+            ("a part less", json.dumps({"proves": [LIST]}), "is not proves, proved, asks, each a list of paths"),
+            ("a text for a list", json.dumps({**SURFACE, "asks": "rattle"}), "each a list of paths"),
+            ("a number for a path", json.dumps({**SURFACE, "asks": [7]}), "each a list of paths"),
+            ("an empty path", json.dumps({**SURFACE, "asks": [""]}), "each a list of paths"),
+            ("not itself", json.dumps({**SURFACE, "proves": ["prove.sh"]}), "does not name itself"),
+        ):
+            with self.subTest(name), tempfile.TemporaryDirectory() as folder:
+                self.server = Server(folder)
+                self.server.pull({LIST: body})
+                writes, held = self.woken(self.server.gate())
+                self.assertEqual(writes, [])
+                self.assertIn("merge held: nothing says what the merge would give main: ", held)
+                self.assertIn(why, held)
+
+    def test_a_gate_from_before_the_list_does_not_say_what_was_judged(self):
+        older = self.server.main({LIST: None})
+        self.server.takes_main()
+        self.server.pull({"docs/a.md": FIRST})
+        judged = self.server.gate()
+        self.server.main({LIST: json.dumps(SURFACE)})
+        # What main has already needs no gate to say so.
+        self.merges(judged)
+        self.server.pull({"reads.py": FIRST})
+        writes, held = self.woken(self.server.gate(base=older))
+        self.assertEqual(writes, [])
+        self.assertIn("merge held: nothing says what the gate of this head judged: git cat-file: ", held)
+
+    def test_a_run_that_began_with_other_rules_merges_nothing(self):
+        """One that waited in the queue, or that is started again: it has the rules of the main that it began with."""
+        self.server.pull({"docs/a.md": FIRST})
+        judged, began = self.server.gate(), self.server.rules
+        changed = [".github/claude-review/merge_hold.py", ".github/workflows/pipeline-after-merge.yml"]
+        # One rule is another, then gone, then there again.
+        for body in ("another rule\n", None, "a rule of the merge\n"):
+            with self.subTest(body):
+                now = self.server.main({changed[0]: f"{body}\n", changed[1]: body})
+                writes, held = self.woken(judged, rules=began)
+                self.assertEqual(writes, [])
+                self.assertEqual(
+                    held,
+                    "merge held: main judges a merge by other rules since this run began, which keeps those "
+                    f"it began with, started again too: {', '.join(changed)}. A new run of the resolver judges by "
+                    "them: a gate, a review or a Pipeline of this head that completes starts one",
+                )
+                began = now
+        self.merges(judged)
+
+    def test_a_run_that_is_started_again_merges_while_its_rules_are_those_of_main(self):
+        """GitHub cancelled its job in the queue, or gave it no machine (scripts/ci_job_retry.py starts that one)."""
+        self.server.pull({"reads.py": FIRST})
+        judged, began = self.server.gate(), self.server.rules
+        self.server.main({"docs/a.md": LAST, "tools/helper.py": LAST})
+        self.merges(judged, rules=began)
+
+    def test_main_is_read_last(self):
+        """Main moves while the resolver asks for the review and its threads."""
+        self.server.pull({"reads.py": FIRST})
+        judged, head = self.server.gate(), self.server.head
+        api = FakeGitHub(head=head, jobs=gate_jobs(head=head, proved=judged), comments=[comment("approve")])
+        threads = api.page_of_threads
+        api.page_of_threads = lambda asked: (self.server.main({"rattle/rule": LAST}), threads(asked))[1]
+        self.is_held(judged, self.nobody_proved("rattle/rule"), api=api)
+
+    def test_git_is_not_asked_of_a_pull_request_that_something_else_holds(self):
+        self.server.pull({"reads.py": FIRST})
+        shutil.rmtree(self.server.bare)
+        for change in ({"comments": []}, {"labels": ("hold",)}, {"files": (".github/workflows/gate.yml",)}):
+            with self.subTest(change):
+                head = self.server.head
+                api = FakeGitHub(**{"head": head, "comments": [comment("approve")], **change})
+                ns = resolver(given=None)
+                with self.assertRaises(ns["PostMergeError"]):
+                    ns["resolve"](event(gate_run(head_sha=head)), REPO, api)
+                self.assertEqual(api.writes, [])
+
+    def test_a_server_that_does_not_answer_is_a_fault_of_the_run(self):
+        """It is no state of the pull request, which nothing would wake: the run ends red."""
+        self.server.pull({"docs/a.md": FIRST})
+        judged = self.server.gate()
+        rules = self.server.rules
+        shutil.rmtree(self.server.bare)
+        with self.assertRaisesRegex(ValueError, "^git fetch: "):
+            self.woken(judged, rules=rules)
+
+
+class RepositoryTests(unittest.TestCase):
+    """What git answers, and what is no answer."""
+
+    def setUp(self):
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.folder = Path(folder.name)
+
+    def test_it_fetches_no_text_that_it_does_not_read(self):
+        server = Server(self.folder)
+        server.pull({"docs/a.md": FIRST, "reads.py": FIRST})
+        judged = server.gate()
+        server.main({"docs/a.md": LAST, "tools/helper.py": LAST})
+        clone = self.folder / "clone"
+        clone.mkdir()
+        repository = RESULT["Repository"](str(clone), f"{server.url}{REPO}.git")
+        repository.fetch("+refs/heads/main:refs/heads/main", server.head, server.rules)
+        merge = RESULT["Merge"](server.head, judged, server.rules, ())
+        self.assertEqual(RESULT["other_base"](repository, merge), "")
+        self.assertEqual(RESULT["result_of"](repository, merge)[:2], (True, False))
+        objects = repository.git("cat-file", "--batch-all-objects", "--batch-check=%(objecttype) %(objectname)")
+        texts = {line.split()[1] for line in objects.decode().splitlines() if line.startswith("blob")}
+        # The list, the two texts of docs/a.md and the one that they come from, and what the merge makes of them.
+        self.assertEqual(len(texts), 5)
+
+    def test_a_history_that_git_cannot_read_is_a_fault_of_the_run(self):
+        """`git merge-base --is-ancestor` says yes with 0 and no with 1. With another status it has said neither."""
+        server = Server(self.folder)
+        server.pull({"docs/a.md": FIRST})
+        merge = RESULT["Merge"](server.head, server.gate(), server.rules, ())
+        clone = self.folder / "clone"
+        clone.mkdir()
+        repository = RESULT["Repository"](str(clone), f"{server.url}{REPO}.git")
+        # It has no main to look in.
+        with self.assertRaisesRegex(RESULT["GitError"], "^git merge-base: "):
+            RESULT["other_base"](repository, merge)
+        repository.fetch("+refs/heads/main:refs/heads/main")
+        self.assertEqual(RESULT["other_base"](repository, merge), "")
+
+    def test_git_gets_the_token_from_gh_and_asks_nobody(self):
+        tools = self.folder / "bin"
+        tools.mkdir()
+        (tools / "gh").write_text(
+            '#!/bin/sh\n[ "$*" = "auth git-credential get" ] && printf "username=x\\npassword=$GH_TOKEN\\n"\n'
+        )
+        (tools / "gh").chmod(0o755)
+        path = f"{tools}:{os.environ['PATH']}"
+        with unittest.mock.patch.dict(os.environ, {**surroundings(), "PATH": path, "GH_TOKEN": "a-token"}, clear=True):
+            repository = RESULT["Repository"](str(self.folder), "https://example.test/a.git")
+            asked = ("-c", "alias.asked=!printf 'protocol=https\\nhost=example.test\\n\\n' | git credential fill")
+            self.assertIn(b"password=a-token", repository.git(*asked, "asked"))
+            self.assertEqual(repository.git("-c", "alias.seen=!printenv GIT_TERMINAL_PROMPT", "seen"), b"0\n")
+            self.assertNotIn("a-token", (self.folder / "config").read_text())
+
+    def test_what_git_says_last_is_the_cause(self):
+        repository = RESULT["Repository"](str(self.folder), "file:///nowhere")
+        for command, said in (
+            (("cat-file", "blob", "HEAD:a"), "^git cat-file: fatal: "),
+            (("-c", "alias.no=!exit 3", "no"), "^git -c: exit 3$"),
+        ):
+            with self.subTest(command), self.assertRaisesRegex(RESULT["GitError"], said):
+                repository.git(*command)
+
+
+if __name__ == "__main__":
+    unittest.main()

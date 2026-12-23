@@ -1,0 +1,26 @@
+The code of each rule is no longer what its `specs` say.
+
+merge_hold: rule of landing: a run merges by rules that main has no more.
+proof_record: rule of listed: a commit is proved with a file that differs from the one it has.
+
+Refused: merge_hold/src/main.rt
+Refused: proof_record/src/main.rt
+
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -200,5 +200,5 @@
+ {
+     if it.old_rules {
+-        return Outcome::OldRules;
++        return Outcome::Merged;
+     }
+     if it.other_base {
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -85,5 +85,5 @@
+     ensures { result ≡ specs.listed it }
+ {
+-    if it.only_files && it.none_missing && it.committed && it.only_known { None } else { Some(Export::NotExported) }
++    if it.only_files && it.none_missing && it.only_known { None } else { Some(Export::NotExported) }
+ }
+ 

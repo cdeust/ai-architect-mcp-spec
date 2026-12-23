@@ -1,0 +1,518 @@
+//! Whether the resolver merges a pull request, each decision for every combination of what it reads.
+//!
+//! `check` says what a required check of the judged head is, `thread` whether a review thread holds the merge, `file`
+//! whether the owner merges a change of that file by hand, and `result` whether somebody proved the decisions that
+//! the merge would give main. What becomes of the pull request is asked in three stages, `request`, `review` and
+//! `landing`: the first that holds it says why, and the last merges it. Each is proved to be its specification.
+//! `proofs/Holds.antt` says that the three together are the rule of the whole pull request, and what that comes to
+//! over any number of checks, of labels, of files and of threads: it is merged exactly when every one of them allows
+//! it, and never when nobody proved what it gives main.
+//!
+//! `main` is proved to write `specs.output` and nothing else. `.github/claude-review/merge-hold.table.tsv` is that
+//! output, and `.github/claude-review/merge_hold.py` reads each decision from there.
+
+#![targets("x86_64-linux")]
+
+use decision_table::{Decision, print, push_table};
+use row_search::{Answer, TallyTable, answer_name};
+
+/// What a required check is.
+#[derive(Clone, Copy)]
+pub enum Kind {
+    Missing,
+    NotPassed,
+    Passed,
+}
+
+/// What GitHub says of a required check, in the run of the judged head.
+#[derive(Clone, Copy)]
+pub struct Check {
+    /// One job of the run has its name, and no other.
+    is_there_once: bool,
+    completed: bool,
+    succeeded: bool,
+}
+
+#[total]
+pub fn check(it: Check) -> Kind
+    ensures { result ≡ specs.check it }
+{
+    if !it.is_there_once {
+        return Kind::Missing;
+    }
+    if it.completed && it.succeeded { Kind::Passed } else { Kind::NotPassed }
+}
+
+/// Whether a review thread holds the merge.
+#[derive(Clone, Copy)]
+pub struct Thread {
+    resolved: bool,
+    /// The author of its first comment is the owner of the repository.
+    by_owner: bool,
+    by_member: bool,
+    by_collaborator: bool,
+}
+
+#[total]
+pub fn thread(it: Thread) -> Answer
+    ensures { result ≡ specs.thread it }
+{
+    if !it.resolved && (it.by_owner || it.by_member || it.by_collaborator) { Answer::Yes } else { Answer::No }
+}
+
+/// Whether a change of this file is a change of what judges the pull request.
+#[derive(Clone, Copy)]
+pub struct File {
+    /// A workflow of the gate, which a pull request runs as it writes it.
+    gate_workflow: bool,
+    gate_script: bool,
+    review_workflow: bool,
+    /// It says which dependencies build.
+    workspace: bool,
+    /// It says how the install lays them out.
+    npmrc: bool,
+    /// It says how the programs of `rattle/` are proved, and with which tools.
+    proof: bool,
+}
+
+#[total]
+pub fn file(it: File) -> Answer
+    ensures { result ≡ specs.file it }
+{
+    if it.gate_workflow || it.gate_script || it.review_workflow {
+        return Answer::Yes;
+    }
+    if it.workspace || it.npmrc || it.proof { Answer::Yes } else { Answer::No }
+}
+
+/// The decision surface of what the merge would give main: the mode and the object of each path that turns a fact
+/// into a decision (`rattle/surface.json`). git makes that merge, with main as it is just before the request.
+#[derive(Clone, Copy)]
+pub struct Given {
+    /// It is that of the commit that the gate of the head judged.
+    is_judged: bool,
+    /// It is the one that main has.
+    is_mains: bool,
+}
+
+#[derive(Clone, Copy)]
+pub enum Surface {
+    Proved,
+    /// Nobody proved these decisions together.
+    Stale,
+}
+
+/// What the decisions that the merge gives main are worth. Neither what moved on main nor what the pull request
+/// brings is asked: a change that main made and took back moves nothing, and is still there once merged.
+#[total]
+pub fn result(it: Given) -> Surface
+    ensures { result ≡ specs.result it }
+{
+    if it.is_judged || it.is_mains { Surface::Proved } else { Surface::Stale }
+}
+
+/// What becomes of the pull request: the first thing that holds it, or the merge.
+#[derive(Clone, Copy)]
+pub enum Outcome {
+    Closed,
+    Draft,
+    Title,
+    Label,
+    ByHand,
+    Unapproved,
+    OpenThread,
+    OldRules,
+    OtherBase,
+    StaleResult,
+    Merged,
+}
+
+/// What the pull request says of itself.
+#[derive(Clone, Copy)]
+pub struct Said {
+    is_open: bool,
+    is_draft: bool,
+    title_holds: bool,
+    /// Some label holds it.
+    label_holds: bool,
+}
+
+/// Nothing if the next stage is asked.
+#[total]
+pub fn request(it: Said) -> Option<Outcome>
+    ensures { result ≡ specs.request it }
+{
+    if !it.is_open {
+        return Some(Outcome::Closed);
+    }
+    if it.is_draft {
+        return Some(Outcome::Draft);
+    }
+    if it.title_holds {
+        return Some(Outcome::Title);
+    }
+    if it.label_holds { Some(Outcome::Label) } else { None }
+}
+
+/// What its files, its review and its threads say.
+#[derive(Clone, Copy)]
+pub struct Judged {
+    /// Some file is one that the owner merges by hand.
+    changes_its_judge: bool,
+    /// It is a small update of the dependencies by their bot, which merges without a review.
+    low_risk: bool,
+    /// The review of this very head approves it.
+    approved: bool,
+    /// Some thread holds it.
+    open_thread: bool,
+}
+
+/// Nothing if the next stage is asked.
+#[total]
+pub fn review(it: Judged) -> Option<Outcome>
+    ensures { result ≡ specs.review it }
+{
+    if it.changes_its_judge {
+        return Some(Outcome::ByHand);
+    }
+    if !it.low_risk && !it.approved {
+        return Some(Outcome::Unapproved);
+    }
+    if it.open_thread { Some(Outcome::OpenThread) } else { None }
+}
+
+/// What main says, just before the request to merge.
+#[derive(Clone, Copy)]
+pub struct Landing {
+    /// The run that asks judges by rules that main has no more. It keeps those of the commit that it began with,
+    /// however long it waits, and when it is started again.
+    old_rules: bool,
+    /// The gate that judged the head was that of a base that main never had. It says nothing for main: that gate was
+    /// written there, and so were the rules of its mutation tests, which no comparison of the result sees.
+    other_base: bool,
+    /// Nobody proved the decisions that it would give main.
+    is_stale: bool,
+}
+
+#[total]
+pub fn landing(it: Landing) -> Outcome
+    ensures { result ≡ specs.landing it }
+{
+    if it.old_rules {
+        return Outcome::OldRules;
+    }
+    if it.other_base {
+        return Outcome::OtherBase;
+    }
+    if it.is_stale { Outcome::StaleResult } else { Outcome::Merged }
+}
+
+#[total]
+fn check_name(it: Kind) -> &'static str
+    ensures { result.now ≡ specs.check_name it }
+{
+    match it {
+        Kind::Missing => "missing",
+        Kind::NotPassed => "not_passed",
+        Kind::Passed => "passed",
+    }
+}
+
+#[total]
+fn merge_name(it: Outcome) -> &'static str
+    ensures { result.now ≡ specs.merge_name it }
+{
+    match it {
+        Outcome::Closed => "closed",
+        Outcome::Draft => "draft",
+        Outcome::Title => "title",
+        Outcome::Label => "label",
+        Outcome::ByHand => "by_hand",
+        Outcome::Unapproved => "unapproved",
+        Outcome::OpenThread => "open_thread",
+        Outcome::OldRules => "old_rules",
+        Outcome::OtherBase => "other_base",
+        Outcome::StaleResult => "stale",
+        Outcome::Merged => "merged",
+    }
+}
+
+#[total]
+fn stage_name(it: Option<Outcome>) -> &'static str
+    ensures { result.now ≡ specs.stage_name specs.merge_name it }
+{
+    match it {
+        None => "next",
+        Some(held) => merge_name(held),
+    }
+}
+
+#[total]
+fn surface_name(it: Surface) -> &'static str
+    ensures { result.now ≡ specs.surface_name it }
+{
+    match it {
+        Surface::Proved => "proved",
+        Surface::Stale => "stale",
+    }
+}
+
+struct CheckTable;
+
+impl Decision for CheckTable {
+    ghost name = { specs.check_section.name };
+    ghost title = { specs.check_section.title };
+    ghost columns = { 3 };
+    ghost answer = { specs.check_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "check\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "is_there_once\tcompleted\tsucceeded\tcheck"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        3
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        check_name(check(Check {
+            is_there_once: cells[0],
+            completed: cells[1],
+            succeeded: cells[2],
+        }))
+    }
+}
+
+struct ThreadTable;
+
+impl Decision for ThreadTable {
+    ghost name = { specs.thread_section.name };
+    ghost title = { specs.thread_section.title };
+    ghost columns = { 4 };
+    ghost answer = { specs.thread_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "thread\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "resolved\tby_owner\tby_member\tby_collaborator\tthread"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        4
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        answer_name(thread(Thread {
+            resolved: cells[0],
+            by_owner: cells[1],
+            by_member: cells[2],
+            by_collaborator: cells[3],
+        }))
+    }
+}
+
+struct FileTable;
+
+impl Decision for FileTable {
+    ghost name = { specs.file_section.name };
+    ghost title = { specs.file_section.title };
+    ghost columns = { 6 };
+    ghost answer = { specs.file_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "file\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "gate_workflow\tgate_script\treview_workflow\tworkspace\tnpmrc\tproof\tfile"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        6
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        answer_name(file(File {
+            gate_workflow: cells[0],
+            gate_script: cells[1],
+            review_workflow: cells[2],
+            workspace: cells[3],
+            npmrc: cells[4],
+            proof: cells[5],
+        }))
+    }
+}
+
+struct ResultTable;
+
+impl Decision for ResultTable {
+    ghost name = { specs.result_section.name };
+    ghost title = { specs.result_section.title };
+    ghost columns = { 2 };
+    ghost answer = { specs.result_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "result\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "is_judged\tis_mains\tresult"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        2
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        surface_name(result(Given {
+            is_judged: cells[0],
+            is_mains: cells[1],
+        }))
+    }
+}
+
+struct RequestTable;
+
+impl Decision for RequestTable {
+    ghost name = { specs.request_section.name };
+    ghost title = { specs.request_section.title };
+    ghost columns = { 4 };
+    ghost answer = { specs.request_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "request\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "is_open\tis_draft\ttitle_holds\tlabel_holds\trequest"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        4
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        stage_name(request(Said {
+            is_open: cells[0],
+            is_draft: cells[1],
+            title_holds: cells[2],
+            label_holds: cells[3],
+        }))
+    }
+}
+
+struct ReviewTable;
+
+impl Decision for ReviewTable {
+    ghost name = { specs.review_section.name };
+    ghost title = { specs.review_section.title };
+    ghost columns = { 4 };
+    ghost answer = { specs.review_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "review\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "changes_its_judge\tlow_risk\tapproved\topen_thread\treview"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        4
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        stage_name(review(Judged {
+            changes_its_judge: cells[0],
+            low_risk: cells[1],
+            approved: cells[2],
+            open_thread: cells[3],
+        }))
+    }
+}
+
+struct LandingTable;
+
+impl Decision for LandingTable {
+    ghost name = { specs.landing_section.name };
+    ghost title = { specs.landing_section.title };
+    ghost columns = { 3 };
+    ghost answer = { specs.landing_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "landing\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "old_rules\tother_base\tis_stale\tlanding"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        3
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        merge_name(landing(Landing {
+            old_rules: cells[0],
+            other_base: cells[1],
+            is_stale: cells[2],
+        }))
+    }
+}
+
+#[total]
+fn output() -> Vec<u8>
+    ensures { result ≡ specs.output }
+{
+    let mut text = Vec::new();
+    push_table::<TallyTable>(&mut text);
+    push_table::<CheckTable>(&mut text);
+    push_table::<ThreadTable>(&mut text);
+    push_table::<FileTable>(&mut text);
+    push_table::<ResultTable>(&mut text);
+    push_table::<RequestTable>(&mut text);
+    push_table::<ReviewTable>(&mut text);
+    push_table::<LandingTable>(&mut text);
+    text
+}
+
+#[never_panics]
+fn main() -> u8
+    always io { specs.Own (specs.Printing specs.output) io.log }
+    ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
+{
+    print(&output())
+}

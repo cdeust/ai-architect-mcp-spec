@@ -39,9 +39,10 @@ class WiringTests(unittest.TestCase):
         job = yaml.safe_load((WORKFLOWS / "pipeline-post-merge.yml").read_text())["jobs"]["resolve"]
         checkout, resolve = job["steps"][:2]
         self.assertRegex(checkout["uses"], "^actions/checkout@[a-f0-9]{40}$")
+        # The other files of the checkout are those of the merge's own table (test_ci_merge_rule.py).
+        self.assertIn(RECEIPT, checkout["with"].pop("sparse-checkout").splitlines())
         self.assertEqual(checkout["with"], {"ref": "${{ github.workflow_sha }}",
-                         "persist-credentials": False, "sparse-checkout": RECEIPT,
-                         "sparse-checkout-cone-mode": False})
+                         "persist-credentials": False, "sparse-checkout-cone-mode": False})
         self.assertIn('runpy.run_path(".github/claude-review/receipt.py")["comment_verdict"]', resolve["run"])
         self.assertNotIn('def _final_verdict(', resolve["run"])
 

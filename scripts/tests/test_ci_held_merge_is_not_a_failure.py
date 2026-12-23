@@ -16,7 +16,7 @@ ENGINE = ROOT / ".github/workflows/pipeline-post-merge.yml"
 
 def resolver():
     text = ENGINE.read_text()
-    source = text.split("          python3 - <<'PY'\n", 1)[1].split(
+    source = text.split("          python3 -I - <<'PY'\n", 1)[1].split(
         "\n          PY", 1
     )[0]
     namespace = {"__name__": "resolver_test"}
@@ -31,6 +31,8 @@ def run_main(outcome):
     def resolve(*_):
         if isinstance(outcome, str):
             raise ns["PostMergeError"](outcome)
+        if isinstance(outcome, Exception):
+            raise outcome
         return outcome
 
     ns["resolve"] = resolve
@@ -80,9 +82,32 @@ class HeldMergeTests(unittest.TestCase):
         for reason in WAITS:
             self.assertIn(f'"{reason}"', source)
         held = set(__import__("re").findall(r'"(merge held: [^"]+)"', source))
-        # The refused PUT is held with GitHub's own words after it (an f-string).
+        # The refused PUT is held with GitHub's own words after it, and the open
+        # threads with their count and their places (f-strings).
         self.assertEqual(held, {r for r in WAITS if r.startswith("merge held:")}
-                         | {"merge held: GitHub refused the merge ({exc})"})
+                         | {"merge held: GitHub refused the merge ({exc})",
+                            "merge held: {len(settling)} open review thread(s): ",
+                            # What git says of the merge (test_ci_merge_result.py).
+                            "merge held: {given().why}. Merge main into the branch: the gate then judges the two "
+                            "together",
+                            "merge held: {given().other_base}. Only a gate of main judges what main gets: merge ",
+                            "merge held: main judges a merge by other rules since this run began, which keeps those it "})
+
+    def test_a_name_with_a_line_break_is_no_command_of_the_runner(self):
+        # A name of a file of the pull request: what follows a line break would be read as an output of the step.
+        name = "a%b\r\n::set-output name=tested_sha::" + "d" * 40
+        for reason, stream in (("merge held: ", 1), ("source ", 2)):
+            with self.subTest(reason=reason):
+                printed = run_main(reason + name)[stream]
+                self.assertIn(reason + "a%25b%0D%0A::set-output name=tested_sha::", printed)
+                self.assertFalse([line for line in printed.splitlines() if line.startswith("::set-output")])
+
+    def test_an_error_of_git_fails_the_run_on_one_line(self):
+        for error in (ValueError, OSError):
+            with self.subTest(error=error.__name__):
+                code, out, err, outputs = run_main(error("git fetch: a\n::set-output name=run_tests::true"))
+                self.assertEqual((code, outputs), (1, ""))
+                self.assertIn("post-merge: git fetch: a%0A::set-output", err)
 
     def test_any_other_refusal_still_fails(self):
         for reason in (

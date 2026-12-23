@@ -72,7 +72,8 @@ class TestedReceipt(unittest.TestCase):
 
     def subject(self, sha=HEAD, run_id=500, attempt=1, **jobs):
         subject = {"repository": REPO, "tested_sha": sha, "run_id": run_id, "run_attempt": attempt,
-                   "jobs": {"unit": "success", "regression": "success", "e2e": "success", **jobs}}
+                   "jobs": {"proofs": "success", "unit": "success", "regression": "success", "e2e": "success",
+                            **jobs}}
         return json.dumps(subject, sort_keys=True, separators=(",", ":")).encode()
 
     def observe(self, runs, registry):
@@ -261,7 +262,7 @@ class ReceiptWorkflows(unittest.TestCase):
         producer = (self.ROOT / "tested-receipt.yml").read_text()
         self.assertIn("\npermissions: {}\n", producer)
         jobs = self.jobs(producer)
-        self.assertEqual(set(jobs), {"recipes", "unit", "regression", "e2e", "sign"})
+        self.assertEqual(set(jobs), {"recipes", "proofs", "unit", "regression", "e2e", "sign"})
         for name, job in jobs.items():
             signing = "id-token: write" in job or "attestations: write" in job
             self.assertEqual(signing, name == "sign", name)

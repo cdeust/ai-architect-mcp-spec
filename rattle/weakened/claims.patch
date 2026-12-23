@@ -1,0 +1,34 @@
+What the build would claim of the program is less than it says.
+
+merge_hold: `main` no longer says that it never panics.
+policy_status: `main` no longer says that it never panics.
+proof_record: `main` no longer says that it never panics.
+
+Refused: merge_hold/proofs/Guarantee.antt
+Refused: policy_status/proofs/Guarantee.antt
+Refused: proof_record/proofs/Guarantee.antt
+
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -510,5 +510,4 @@
+ }
+ 
+-#[never_panics]
+ fn main() -> u8
+     always io { specs.Own (specs.Printing specs.output) io.log }
+--- a/policy_status/src/main.rt
++++ b/policy_status/src/main.rt
+@@ -141,5 +141,4 @@
+ }
+ 
+-#[never_panics]
+ fn main() -> u8
+     always io { specs.Own (specs.Printing specs.output) io.log }
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -428,5 +428,4 @@
+ }
+ 
+-#[never_panics]
+ fn main() -> u8
+     always io { specs.Own (specs.Printing specs.output) io.log }

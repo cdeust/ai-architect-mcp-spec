@@ -1,7 +1,7 @@
 /**
- * The proof of `rattle/policy_status` stops at its decision: that the program
- * printed each status in the right row is checked here, against the policy
- * written a second way.
+ * `rattle/policy_status` is proved to print this table and nothing else. That
+ * the server finds each status in the right row is checked here, against the
+ * policy written a second way.
  */
 
 import { expect, it } from "vitest";

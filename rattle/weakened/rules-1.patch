@@ -1,0 +1,37 @@
+The code of each rule is no longer what its `specs` say.
+
+merge_hold: rule of check: a check that failed is one that passed.
+policy_status: rule of decide: a claim that the policy blocks on does not block.
+proof_record: rule of entry: a path is counted whatever its mode.
+
+Refused: merge_hold/src/main.rt
+Refused: policy_status/src/main.rt
+Refused: proof_record/src/main.rt
+
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -41,5 +41,5 @@
+         return Kind::Missing;
+     }
+-    if it.completed && it.succeeded { Kind::Passed } else { Kind::NotPassed }
++    if it.completed { Kind::Passed } else { Kind::NotPassed }
+ }
+ 
+--- a/policy_status/src/main.rt
++++ b/policy_status/src/main.rt
+@@ -38,5 +38,5 @@
+     ensures { result ≡ specs.decide seen }
+ {
+-    if seen.define_finding || seen.blocking_claim {
++    if seen.define_finding {
+         return Status::Blocked;
+     }
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -63,5 +63,5 @@
+     ensures { result ≡ specs.entry it }
+ {
+-    if it.is_file || it.is_program { Entry::Counted } else { Entry::Refused }
++    if it.is_file || it.is_program { Entry::Counted } else { Entry::Counted }
+ }
+ 

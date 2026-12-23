@@ -1,0 +1,44 @@
+Two sections of the table have one name, so that a reader gets the answer of the other.
+
+merge_hold: check has the name of another section.
+proof_record: entry has the name of another section.
+
+Refused: merge_hold/proofs/Reading.antt
+Refused: proof_record/proofs/Reading.antt
+
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -268,5 +268,5 @@
+     #[total]
+     fn name() -> &'static str {
+-        "check\t"
++        "held\t"
+     }
+ 
+--- a/merge_hold/specs/Lib.antt
++++ b/merge_hold/specs/Lib.antt
+@@ -196,5 +196,5 @@
+ abbrev pub check_section : Section
+ check_section = record {
+-  name = ascii "check\t";
++  name = ascii "held\t";
+   title = ascii "is_there_once\tcompleted\tsucceeded\tcheck";
+   columns = 3;
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -225,5 +225,5 @@
+     #[total]
+     fn name() -> &'static str {
+-        "entry\t"
++        "held\t"
+     }
+ 
+--- a/proof_record/specs/Lib.antt
++++ b/proof_record/specs/Lib.antt
+@@ -178,5 +178,5 @@
+ abbrev pub entry_section : Section
+ entry_section = record {
+-  name = ascii "entry\t";
++  name = ascii "held\t";
+   title = ascii "is_file\tis_program\tanswer";
+   columns = 2;
