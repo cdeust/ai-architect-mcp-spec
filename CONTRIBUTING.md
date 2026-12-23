@@ -519,8 +519,8 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   The end of each run that asks for macOS wakes it, and an hourly schedule
   catches an end that was lost. It has no count of its own: GitHub runs a run
   again for 30 days and 50 times, and past that the log says that a person
-  starts a new one. `scripts/tests/test_ci_job_retry.py` holds the list of
-  the workflows it listens to against those that ask for macOS.
+  starts a new one. `scripts/tests/test_ci_job_retry_workflow.py` holds the
+  list of the workflows it listens to against those that ask for macOS.
 - **The security review** (`claude-security-review.yml`, architect-os's
   design): advisory. The reviewer returns findings as JSON and posts
   nothing; the job `publish` validates them with

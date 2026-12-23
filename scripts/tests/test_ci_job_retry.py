@@ -12,6 +12,7 @@ from datetime import datetime, timedelta, timezone
 from io import StringIO
 import json
 from pathlib import Path
+import re
 import subprocess
 import sys
 import tempfile
@@ -42,9 +43,10 @@ def job(identity, name="gate-macos", conclusion="cancelled", runner=0, steps=0, 
 
 
 def ran(identity, name="gate-linux", conclusion="success", note=None, failed=None):
-    """A job a machine ran, which failed at the steps of `failed`."""
+    """A job a machine ran, which failed at the steps of `failed` and skipped the one after them."""
     one = job(identity, name, conclusion, runner=7, steps=3, note=note)
-    return {**one, "steps": one["steps"] + [{"name": step, "conclusion": "failure"} for step in failed or ()]}
+    ends = [(step, "failure") for step in failed or ()] + [("Say what was judged", "skipped")]
+    return {**one, "steps": one["steps"] + [{"name": step, "conclusion": end} for step, end in ends]}
 
 
 def judge(identity, name="gate-linux", failed=("Require all producers",), **changed):
@@ -76,12 +78,12 @@ class GitHub:
         self.sweeps = [{"created_at": at(minutes=1), "conclusion": "failure", "head_branch": "main"}]
         if swept:
             self.sweeps.append({"created_at": swept, "conclusion": "success", "head_branch": "main"})
-        self.started, self.calls = [], 0
+        self.started, self.asked = [], []
 
     def __call__(self, args):
-        self.calls += 1
-        url = urlsplit(args[0])
-        path = url.path.removeprefix(f"repos/{REPO}/").split("/")
+        self.asked.append(args[0].removeprefix(f"repos/{REPO}/"))
+        url = urlsplit(self.asked[-1])
+        path = url.path.split("/")
         if "--method" in args:
             return self.post("/".join(path), args)
         query = {name: values[-1] for name, values in parse_qs(url.query).items()}
@@ -107,7 +109,7 @@ class GitHub:
         return ""
 
     def rows(self, path, query):
-        if path[:2] == ["actions", "workflows"]:
+        if path == ["actions", "workflows", "job-retry.yml", "runs"]:
             return "workflow_runs", self.search(self.sweeps, query, True)
         if path == ["actions", "runs"]:
             found = self.search(self.runs, query, self.filters)
@@ -175,7 +177,9 @@ class WhatStartsAgain(unittest.TestCase):
         # A second call would be refused: the run is in progress after the first.
         others = [ran(10), ran(13, conclusion="skipped"), ran(14, conclusion="neutral")]
         jobs = [job(11, "environment (macos-latest)"), *others, job(12, "install (macos-latest)")]
-        self.started([run(1, jobs)], ["actions/runs/1/rerun-failed-jobs"])
+        api = GitHub([run(1, jobs)])
+        self.assertEqual(swept(api), ["run 1: attempt 2 started, GitHub gave a job no machine"])
+        self.assertEqual(api.started, ["actions/runs/1/rerun-failed-jobs"])
 
     def test_a_job_that_failed_for_want_of_them_does_not_keep_them_apart(self):
         # The job that needs every lane is red when one had no machine, and so with each run of lanes.
@@ -211,6 +215,7 @@ class WhatStartsAgain(unittest.TestCase):
             ("a test that failed", ran(10, conclusion="failure")),
             ("one that ran past its time", ran(10, conclusion="timed_out")),
             ("one cancelled on its machine", ran(10, conclusion="cancelled")),
+            ("one that asks for a person", ran(10, conclusion="action_required")),
             ("one a person took out of the queue", job(10, "e2e", note="The run was canceled by @someone.")),
         ):
             with self.subTest(name):
@@ -240,6 +245,23 @@ class WhatStartsAgain(unittest.TestCase):
         ):
             with self.subTest(name):
                 self.started([run(1, [copied], run_attempt=2, before=[original])], expected)
+
+    def test_what_is_known_of_a_job_is_not_asked_again(self):
+        copies = [job(20, "install", note=None, ended=9), job(21, "environment", note=None)]
+        before = [job(11, "install", ended=9), job(12, "environment")]
+        for name, one, expected in (
+            ("a first attempt holds no copy", run(1, [job(11, note="canceled")]), ["latest", "11"]),
+            ("the jobs of every attempt are read once", run(1, copies, run_attempt=2, before=before),
+             ["latest", "20", "all", "11", "21", "12"]),
+            ("a copy is no original of itself",
+             run(1, copies[:1], run_attempt=2, before=[job(11, "install", note="canceled", ended=9)]),
+             ["latest", "20", "all", "11"]),
+        ):
+            with self.subTest(name):
+                api = GitHub([one])
+                swept(api)
+                asked = [re.search(r"jobs\?filter=(\w+)|check-runs/(\d+)/", path) for path in api.asked]
+                self.assertEqual([found[1] or found[2] for found in asked if found], expected)
 
     def test_the_proved_table_decides_and_a_question_it_does_not_answer_is_an_error(self):
         # rattle/job_retry proves the table; what the program asks for is what the table says.
@@ -288,7 +310,6 @@ class WhatStartsAgain(unittest.TestCase):
     def test_the_open_one_of_several_pull_requests_is_found(self):
         self.started([run(1, [job(11)])], ["actions/jobs/11/rerun"], pulls=[pull("closed")] * 150 + [pull()])
 
-
     def test_a_job_whose_answer_has_no_list_of_steps(self):
         # "steps" is optional in the schema of a job (docs.github.com, "REST API endpoints for workflow jobs").
         self.started([run(1, [job(11, steps=None)])], ["actions/jobs/11/rerun"])
@@ -305,6 +326,9 @@ class WhatDoesNot(unittest.TestCase):
             ("cancelled after a step", job(11, steps=1)),
             ("failed, with the words", job(11, conclusion="failure")),
             ("skipped, with the words", job(11, conclusion="skipped")),
+            ("past its time, with the words", job(11, conclusion="timed_out")),
+            # GitHub gives 0 for the machine of a job that found none (run 51082036587).
+            ("cancelled, with nothing said of its machine", job(11, runner=None)),
         ):
             with self.subTest(name):
                 api = GitHub([run(1, [one]), on_main(2, [{**one, "id": 12}])])
@@ -395,7 +419,7 @@ class Scale(unittest.TestCase):
         swept(api)
         self.assertEqual(sorted(api.started), ["actions/jobs/11/rerun", "actions/jobs/12/rerun"])
         # Two calls for each half of the period that is read, seven for a run that is looked into.
-        self.assertLess(api.calls, 60)
+        self.assertLess(len(api.asked), 60)
 
     def test_a_run_in_the_second_two_halves_share_is_started_once(self):
         middle = at(days=15)

@@ -79,6 +79,9 @@ job was not acquired by Runner of type hosted even after multiple attempts".
    (`gate-macos`, 408 s) once the 185 s of a lane are taken. 2.06 s is measured: 2.93 s for a
    mutant, times 1,012 mutants on 1,440 lines. They are in `delivery-gate.json` with their
    derivation, and each lane prints its measured seconds beside the planned ones.
+   The job that proves the decisions, `gate-linux-proofs`, came after this measure. It takes about 12
+   minutes when it proves, and the lanes are not sized on it: it proves only what no run of `main`
+   has signed ([proved-ci-decisions.md](proved-ci-decisions.md)).
    **Its mutants decide how many of those lanes work.** The plan reads git, which knows lines and
    not mutants, and a comment that no mutant spans is on a line without one. So a lane lists the
    mutants before it builds anything, as many lanes as the mutants fill (2.93 s each, over 223 s)
@@ -175,6 +178,13 @@ same places and the same results in both, all detected.
 Expected: changed lines x 2.06 / lanes + 185 s. The lanes start together while the account has
 free machines (20 jobs at once on the smallest plan); past them they wait their turn.
 
+Measured since, in the gate of pull request 519
+([run 51339328045](https://github.com/cdeust/ai-architect-mcp-spec/actions/runs/51339328045), 23
+December 2026): 1,046 changed lines, ten lanes, 480 mutants, 48 in each, all detected. The lanes
+spent 1,801 s on their mutants, for 2,150 s planned. They share the mutants by number, and one takes
+longer than another: a lane spent from 35 s to 446 s on its 48, and the longest lasted 9 min 35 s,
+for 6.7 min expected.
+
 ### Machines
 
 `scripts/tests/test_ci_job_retry.py` runs the program against runs, jobs, annotations and pull
@@ -183,8 +193,14 @@ starts the job alone was seen on the runs a person started again: attempt 2 of r
 ran `gate-macos` and kept the 11 other jobs. That the end of a run started by a job's own token
 wakes the next workflow was measured in architect-os (run 51251761392).
 
+On `main` since 09:06 UTC on 23 December 2026, the first version had started 22 runs again by 23:38,
+67 times in all, in 56 sweeps that all succeeded (their logs). Ten of these runs are green since.
+The twelve others ended on something that the program leaves as it is, as a job that failed on its
+machine or a commit that is no longer the head of an open pull request.
+
 ## What this does not show
 
-- `job-retry.yml` has not run here: GitHub serves both its events from `main` only.
-- The expected times of the gate are computed from measured lanes. The first run of the gate
-  under this policy will be on the pull request after the one that brings it.
+- One job at a time beside a failure, and a run that ended in the second of the last sweep, have
+  run against the tests' GitHub only: it serves both events of `job-retry.yml` from `main`.
+- The expected time of a lane is an average. The time of a mutant is not known before it runs, so
+  the longest lane can last longer, as above.

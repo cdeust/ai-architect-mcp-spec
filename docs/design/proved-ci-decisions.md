@@ -2,12 +2,15 @@
 
 - **Date:** 2026-12-23
 - **Decided by:** cdeust: "a proof is never postponed, it must precede the delivery". Pull request
-  519 changes what the gate accepts, what is started again, how the lanes share their work, what a
+  519 changed what the gate accepts, what is started again, how the lanes share their work, what a
   column of story points is, what a merge waits for, what of a commit can be proved, and when a
-  proof made before is taken for this one. It is not delivered until these decisions are proved.
-- **Delivered in two parts:** first the gate of the proofs, with `merge_hold`, `proof_record` and
-  the status of the policy; then the five other programs, each with the change that it proves. A
-  decision could not wait for its proof if nothing on `main` required one.
+  proof made before is taken for this one. It was held until these decisions were proved, and closed
+  for the two parts below, since it was too large to be reviewed whole.
+- **Delivered in two parts:** first the gate of the proofs (pull request 520), with `merge_hold`,
+  `proof_record` and the status of the policy; then `gate_acceptance`, `lane_shares`, `job_retry`
+  and `story_points`, each with the change that it proves, and `verification_policy`, which takes
+  the place of the program for the status and proves the facts behind it too. A decision could not
+  wait for its proof if nothing on `main` required one.
 - **Same method:** [the verification policy](proved-verification-policy.md), and ADR-0062 of
   ai-architect-mcp-codebase.
 - **Code:** `rattle/`; `scripts/ci-rattle.sh`; `.github/workflows/gate-proof.yml`, which the job
@@ -20,7 +23,9 @@
 Each of these decisions was JavaScript, TypeScript or Python, with tests of examples. A test
 shows that a case is right. It doesn't show that one bad mutant among any number of them refuses
 a change, or that no order of jobs makes a run start twice. Some of these decisions judge every
-later change, so a mistake in one is not caught by another check.
+later change, so a mistake in one is not caught by another check. Pull request 513 was merged with
+four findings of a reviewer still open, since nothing read the threads (issues 514 to 517). Each is
+a case that the examples had left out.
 
 ## Decision
 
@@ -626,20 +631,24 @@ commits. The certificate says the first of these, and the signed manifest the la
 **What the callers do between a fact and a table.** The JavaScript, the TypeScript and the Python
 name the cells and go through the lists. Their tests compare them with the rule written a second way
 or with examples of each answer, and check that another table gives another result. No mutant of the
-changed production lines survives (JavaScript and TypeScript). The mutation tool of the gate does
-not read Python or shell. There, changes were made by hand. In the first version, 257 of them in
-`rattle_export.py`, `rattle_record.py`, `surface.py`, `proved_table.py`, `ci-rattle.sh`,
-`merge_result.py`, `merge_hold.py`, the resolver of `pipeline-post-merge.yml` and `proof-record.yml`
-each fail a test. Three more change nothing: `git status --short` for `--porcelain`, which say the
-same with `-z`, a record whose manifest is no object, which the comparison with this one refuses
-too, and `== "refused"` for `!= "exported"`, the two words there are. After the findings on the
-merge and on the list, 340 more in the resolver, its nine modules, `rattle_record.py`, the workflows
-and `surface.json` each fail a test, and one changes nothing: the head that a merge names is fetched
-with `main`, and git would fetch it when it is read. The workflow that proves, the job that signs
-and the one that merges are read by tests, which see each of 20 broken copies of the first and 4 of
-the last.
+changed production lines survives (JavaScript and TypeScript): all 480 were detected in [run
+51339328045](https://github.com/cdeust/ai-architect-mcp-spec/actions/runs/51339328045), and these
+files have not changed since. The mutation tool of the gate does not read Python or shell. There,
+changes were made by hand. In the first version, 257 of them in `rattle_export.py`,
+`rattle_record.py`, `surface.py`, `proved_table.py`, `ci-rattle.sh`, `merge_result.py`,
+`merge_hold.py`, the resolver of `pipeline-post-merge.yml` and `proof-record.yml` each fail a test.
+Three more change nothing: `git status --short` for `--porcelain`, which say the same with `-z`, a
+record whose manifest is no object, which the comparison with this one refuses too, and `==
+"refused"` for `!= "exported"`, the two words there are. After the findings on the merge and on the
+list, 340 more in the resolver, its nine modules, `rattle_record.py`, the workflows and
+`surface.json` each fail a test, and one changes nothing: the head that a merge names is fetched
+with `main`, and git would fetch it when it is read. In `ci_job_retry.py` and `job-retry.yml`, 94
+each fail a test. Ten of these failed none at first: they changed how a job ended, what of it is
+known, or how often GitHub is asked, and the tests now have these cases. The workflow that proves,
+the job that signs and the one that merges are read by tests, which see each of 20 broken copies of
+the first and 4 of the last.
 
-**Changes of pull request 519 that decide nothing.** `excerpt` shortens what a violation quotes,
+**Changes delivered with these that decide nothing.** `excerpt` shortens what a violation quotes,
 and gives its length. `lane-ignorer.mjs` leaves out of a lane what another lane runs: a mistake
 there changes the digest, and the change is refused. `job-retry.yml` says when the program runs.
 
@@ -649,8 +658,9 @@ say that no theorem covers them), the engines of JavaScript and of Python, git, 
 ## Results
 
 **The answers.** The tests of the gate, of the retry, of the rule, of the policy and of the resolver
-that were there pass, with the wording of some messages changed. Six answers are new:
+that were there pass, with the wording of some messages changed. Seven answers are new:
 
+- An open review thread of a person with a role on the repository holds the merge.
 - A lane that reports a span which ends before it begins, or a place that is no whole number, is
   refused as evidence of another change. It was refused as an unreadable report.
 - A pull request that changes what runs the proofs is merged by the owner's hand.
@@ -684,12 +694,12 @@ and the meaning of the two libraries. All were refused. One was not at first: a 
 `known_is_accounted_for` were added for it.
 
 **Time.** Measured on 23 December 2026 on the files of this change, in a Linux container with 4 CPUs
-that other work was using (load average 13 to 21). The first step took 4.3 s, with a request to
-GitHub that this container's network refused. The second took 11 min 42 s: 25 s for the build, 10
-min 12 s for the 23 refusals, the rest for the tools and for removing the files. The gate of the
-proofs alone, with three programs and as many sets, took 9 min 18 s the same way: 34 s and 7 min 21
-s. Rattle's own library and proofs already made came from a cache filled at the same pins, which a
-copy of the script was given for these runs.
+that other work was using (load average 7 to 12). The first step took 4.0 s, with a request to
+GitHub that this container's network refused. The second took 7 min 30 s: 10 s for the build, 6 min
+55 s for the 33 refusals, the rest for the tools and for removing the files. The gate of the proofs
+alone, with three programs and as many sets, had taken 12 min 16 s, and 9 min 13 s another time
+(load average 7 to 18). Rattle's own library and proofs already made came from a cache filled at the
+same pins, which a copy of the script was given for these runs.
 
 On a hosted runner, with nothing cached, `gate-linux-proofs` took 11 min 57 s for six programs and
 fourteen sets ([run
