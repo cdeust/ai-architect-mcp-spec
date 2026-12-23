@@ -562,6 +562,61 @@ jobs:
               )
 
 
+          # The author associations of the people the repository's owner lets in. Anyone can
+          # comment on a public pull request, and a stranger's comment holds nothing.
+          # source: https://docs.github.com/en/graphql/reference/enums#commentauthorassociation
+          REVIEWERS = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
+          # source: REST has no state of a review thread; GraphQL has `isResolved`,
+          # https://docs.github.com/en/graphql/reference/objects#pullrequestreviewthread
+          REVIEW_THREADS = """
+          query($owner: String!, $name: String!, $number: Int!, $after: String) {
+            repository(owner: $owner, name: $name) {
+              pullRequest(number: $number) {
+                reviewThreads(first: 100, after: $after) {
+                  pageInfo { hasNextPage endCursor }
+                  nodes { isResolved path line comments(first: 1) { nodes { authorAssociation } } }
+                }
+              }
+            }
+          }
+          """
+
+
+          def _open_threads(number, repository, api):
+              """Where a reviewer of the repository opened a thread that is not resolved, page by page."""
+              owner, name = repository.split("/")
+              after = None
+              while True:
+                  answer = api.request("POST", "/graphql", {
+                      "query": REVIEW_THREADS,
+                      "variables": {"owner": owner, "name": name, "number": number, "after": after},
+                  })
+                  try:
+                      threads = answer["data"]["repository"]["pullRequest"]["reviewThreads"]
+                      page, nodes = threads["pageInfo"], threads["nodes"]
+                  except (KeyError, TypeError) as exc:
+                      # GraphQL answers an error with HTTP 200, `errors` and no data.
+                      raise PostMergeError("GitHub returned no review threads") from exc
+                  for thread in nodes:
+                      first = next(iter(thread["comments"]["nodes"]), {})
+                      if not thread["isResolved"] and first.get("authorAssociation") in REVIEWERS:
+                          yield f"{thread['path']}:{thread['line'] or 'outdated'}"
+                  if not page["hasNextPage"]:
+                      return
+                  after = page["endCursor"]
+
+
+          def _no_open_thread(number, repository, api):
+              """A finding a person left on the pull request is settled before it merges.
+
+              The Claude review and the gate can both pass while a person's finding is open:
+              pull request 513 merged that way 41 minutes after four of them, and its defects
+              became issues 514 to 517. Whoever settles a finding resolves its thread.
+              """
+              found = list(_open_threads(number, repository, api))
+              require(not found, f"merge held: {len(found)} open review thread(s): " + ", ".join(found))
+
+
           def _merge_open_pr(pr, merge_path, head, api, repository):
               require(
                   pr.get("state") == "open" and pr.get("draft") is False,
@@ -585,6 +640,7 @@ jobs:
                   print("post-merge: low-risk dependency update, no review required")
               else:
                   _review_approves(pr["number"], head, repository, api)
+              _no_open_thread(pr["number"], repository, api)
               try:
                   result = api.request(
                       "PUT",

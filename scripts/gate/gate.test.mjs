@@ -54,6 +54,7 @@ import {
   safePath,
   shareMutants,
   strykerRanges,
+  toolRanges,
   touches,
   unsafeNames,
   validateConfig,
@@ -177,6 +178,24 @@ describe("hunkRanges", () => {
 
   it("gives nothing for an empty diff", () => {
     expect(hunkRanges("")).toEqual([]);
+  });
+});
+
+describe("toolRanges", () => {
+  it("gives the changed lines of git as the lines of the mutation tool, which ends one at more characters", () => {
+    // Lines 2 and 3 of git are lines 2, then 3 and 4, of the tool when a line of the text holds one more end for it.
+    expect(toolRanges([[1, 1], [2, 2], [3, 3]], "a\nb\nc\u2028d")).toEqual([[1, 1], [2, 2], [3, 4]]);
+    for (const end of ["\r", "\u2028", "\u2029"]) {
+      expect(toolRanges([[1, 1], [2, 2], [3, 3]], `a${end}b\nc\nd${end}e\n`), JSON.stringify(end)).toEqual([[1, 2], [3, 3], [4, 5]]);
+      expect(toolRanges([[1, 3]], `a${end}b\nc\nd${end}e\n`), JSON.stringify(end)).toEqual([[1, 5]]);
+    }
+    for (const end of ["\n", "\r\n"]) expect(toolRanges([[1, 1], [2, 3]], ["a", "b", "c"].join(end)), JSON.stringify(end)).toEqual([[1, 1], [2, 3]]);
+    expect(toolRanges([], "a")).toEqual([]);
+  });
+
+  it("refuses a change past the end of the text: it is the change of another one", () => {
+    expect(toolRanges([[2, 3]], "a\nb\n")).toEqual([[2, 3]]);
+    expect(() => toolRanges([[1, 1], [2, 4]], "a\nb\n")).toThrow(new Refusal("git gives a change at line 4 of a text of 3"));
   });
 });
 
@@ -318,7 +337,7 @@ function toolDouble(mutants) {
     const listed = changed.flatMap(([file, ranges]) =>
       (mutants[file] ?? []).filter(({ location }) => touches(ranges, location)).map(({ location, mutatorName, replacement }) => ({ file, ...location, mutator: mutatorName, replacement })),
     );
-    return { mutants: inOrder(listed), ends: Object.fromEntries(changed.map(([file]) => [file, { line: 99, column: 0 }])) };
+    return { mutants: inOrder(listed) };
   };
   const run = () => ({ files: Object.fromEntries(work[SHARE].mutants.map(({ file }) => [file, { mutants: mutants[file] }])) });
   return { work, writeWork: (name, text) => void (work[name] = JSON.parse(text)), read: (path) => (path === LISTED ? list() : run()) };
@@ -410,6 +429,42 @@ describe("shareMutants", () => {
     expect(shareMutants(list, 5).map((share) => share.length)).toEqual([2, 2, 2, 2, 2]);
   });
 
+  it("keeps the mutants of one span in one lane, however few a lane holds: the tool runs all it makes of a span, or none", () => {
+    const same = (line, count) => Array.from({ length: count }, (_, index) => ({ ...listedAt("a", line), replacement: String(index) }));
+    expect(lines(shareMutants(same(1, 2), 2))).toEqual([[1, 1], []]);
+    expect(lines(shareMutants([...same(1, 5), ...same(2, 1), ...same(3, 1)], 7).filter((share) => share.length > 0))).toEqual([[1, 1, 1, 1, 1], [2], [3]]);
+    // Inside a larger expression too, which is divided between its spans.
+    const outer = listedAt("a", 1, span(1, 1, 9, 9));
+    expect(lines(shareMutants([outer, ...same(2, 3), ...same(3, 2)], 3))).toEqual([[1, 2, 2, 2], [3, 3], []]);
+  });
+
+  it("gives shares of which the tool runs every mutant and no other, whatever the expressions and the count of lanes", () => {
+    // What the tool runs of a share: what a range of it holds (strykerRanges) and holds a mutant of it (laneIgnorer).
+    const within = (outer, inner) => {
+      const place = ({ line, column }) => line * 1_000 + column;
+      return outer.file === inner.file && place(outer.start) <= place(inner.start) && place(outer.end) >= place(inner.end);
+    };
+    // Expressions that nest as trees do, by a fixed sequence: a span is divided in pieces, each with one to three mutants.
+    let state = 7;
+    const next = (below) => (state = (state * 48_271) % 2_147_483_647) % below;
+    const tree = (file, first, last) => {
+      const own = Array.from({ length: 1 + next(3) }, (_, index) => ({ ...listedAt(file, 1, span(1, first, 1, last)), replacement: String(index) }));
+      const cut = first + 1 + next(Math.max(1, last - first));
+      return last - first < 4 ? own : [...own, ...tree(file, first + 1, Math.min(cut, last - 1)), ...(cut + 1 < last - 1 ? tree(file, cut + 1, last - 1) : [])];
+    };
+    for (let round = 0; round < 60; round += 1) {
+      const list = inOrder(["a", "b"].flatMap((file) => tree(file, 1, 8 + next(60))));
+      for (const lanes of [1, 2, 3, 5, 16, list.length, 2 * list.length]) {
+        const shares = shareMutants(list, lanes);
+        for (const share of shares) {
+          const run = list.filter((one) => share.some((outer) => within(outer, one)) && share.some((inner) => within(one, inner)));
+          expect(run.map(mutantKey), `round ${round}, ${lanes} lanes`).toEqual(share.map(mutantKey));
+        }
+        expect(mutantsDigest(shares.flat())).toBe(mutantsDigest(list));
+      }
+    }
+  });
+
   it("holds each of 100,000 mutants once in 256 lanes that differ by one at most", () => {
     const list = flat(100_000);
     const shares = shareMutants(list, 256);
@@ -432,30 +487,18 @@ describe("strykerRanges", () => {
 describe("laneIgnorer", () => {
   const LEFT_OUT = "not of this lane";
   /** A node of the tool's tree: lines from 1, columns from 0. */
-  const nodeAt = (startLine, startColumn, endLine, endColumn, type = "Expression") => ({ type, loc: { start: { line: startLine, column: startColumn }, end: { line: endLine, column: endColumn } } });
-  const programOf = (line, column) => nodeAt(1, 0, line, column, "Program");
+  const nodeAt = (startLine, startColumn, endLine, endColumn) => ({ loc: { start: { line: startLine, column: startColumn }, end: { line: endLine, column: endColumn } } });
 
   it("keeps a node that is a mutant of the share or holds one, and leaves out every other", () => {
-    const why = laneIgnorer({ mutants: [listedAt("a", 5, span(5, 3, 6, 4))], ends: { a: { line: 9, column: 2 } } });
-    expect(why(programOf(9, 2))).toBeUndefined();
-    expect(why(nodeAt(5, 2, 6, 3))).toBeUndefined();
-    expect(why(nodeAt(4, 0, 7, 0))).toBeUndefined();
-    for (const node of [nodeAt(5, 3, 6, 3), nodeAt(5, 2, 6, 2), nodeAt(5, 2, 5, 9), nodeAt(1, 0, 2, 0), nodeAt(7, 0, 8, 0)]) expect(why(node)).toBe(LEFT_OUT);
+    const why = laneIgnorer({ mutants: [listedAt("a", 5, span(5, 3, 6, 4))] });
+    for (const node of [nodeAt(1, 0, 9, 2), nodeAt(5, 2, 6, 3), nodeAt(4, 0, 7, 0)]) expect(why("a", node)).toBeUndefined();
+    for (const node of [nodeAt(5, 3, 6, 3), nodeAt(5, 2, 6, 2), nodeAt(5, 2, 5, 9), nodeAt(1, 0, 2, 0), nodeAt(7, 0, 8, 0)]) expect(why("a", node)).toBe(LEFT_OUT);
   });
 
-  it("asks a file about its own mutants, told by the end of its program", () => {
-    const ends = { a: { line: 9, column: 2 }, b: { line: 9, column: 3 }, c: { line: 9, column: 3 } };
-    const why = laneIgnorer({ mutants: [listedAt("a", 5), listedAt("b", 6), listedAt("c", 7)], ends });
-    const kept = () => [5, 6, 7].filter((line) => why(nodeAt(line, 0, line, 8)) === undefined);
-    // Before a program is seen nothing is asked.
-    expect(kept()).toEqual([]);
-    why(programOf(9, 2));
-    expect(kept()).toEqual([5]);
-    // Two files that end at one position are read as one, and an end that is not recorded as all: more is kept, never less.
-    why(programOf(9, 3));
-    expect(kept()).toEqual([6, 7]);
-    why(programOf(1, 0));
-    expect(kept()).toEqual([5, 6, 7]);
+  it("asks a file about its own mutants, and one the share does not name about none", () => {
+    const why = laneIgnorer({ mutants: [listedAt("a", 5), listedAt("b", 6), listedAt("a", 7)] });
+    const kept = (file) => [5, 6, 7].filter((line) => why(file, nodeAt(line, 0, line, 8)) === undefined);
+    expect(["a", "b", "c"].map(kept)).toEqual([[5, 7], [6], []]);
   });
 });
 
@@ -1058,6 +1101,9 @@ describe("guardHook", () => {
 
 // ─── The run ────────────────────────────────────────────────────────────────
 
+/** A file of 64 lines of 12 characters. */
+const SOURCE = Array(64).fill("const x = 1;").join("\n");
+
 describe("runGate", () => {
   const config = {
     base: "origin/main",
@@ -1100,6 +1146,7 @@ describe("runGate", () => {
       status: () => w.dirty,
       changedFiles: (base) => (w.calls.push(`changed ${base}`), w.files),
       fileDiff: (base, file) => (w.calls.push(`diff ${base} ${file}`), w.diffs[file] ?? ""),
+      committedSource: (file) => (w.calls.push(`committed ${file}`), SOURCE),
       prepare: () => w.calls.push("prepare"),
       dispose: () => w.calls.push("dispose"),
       proveIsolation: async (profile) => {
@@ -1130,6 +1177,7 @@ describe("runGate", () => {
     expect(w.calls).toEqual([
       "changed origin/main",
       "diff origin/main src/a.ts",
+      "committed src/a.ts",
       "prepare",
       "prove offline",
       "prove loopback",
@@ -1148,7 +1196,7 @@ describe("runGate", () => {
     ]);
     expect(w.tool.work).toEqual({
       [CHANGES]: { "src/a.ts": [[5, 5]] },
-      [SHARE]: { mutants: [{ file: "src/a.ts", ...killed.location, mutator: "Bool", replacement: "true\nmore" }], ends: { "src/a.ts": { line: 99, column: 0 } } },
+      [SHARE]: { mutants: [{ file: "src/a.ts", ...killed.location, mutator: "Bool", replacement: "true\nmore" }] },
     });
     expect(w.verdicts).toEqual([
       ["T1", { tree: "T1", passed: true, gate: "G", at: "2026-11-18T00:00:00.000Z", checks: ["build", "unit"], mutated_files: ["src/a.ts"], mutants_judged: 1 }],
@@ -1159,7 +1207,7 @@ describe("runGate", () => {
       "[gate] build: pnpm build  (sandbox: offline)",
       "[gate] unit: pnpm test ${launcher}/x  (sandbox: loopback)",
       "[gate] mutation: node /l/list.mjs  (sandbox: loopback)",
-      "[gate] mutation: 1 of the 1 mutant(s) on the changed lines",
+      "[gate] mutation: 1 mutant(s) on the changed lines",
       "[gate] mutation: stryker run /l/s.mjs  (sandbox: loopback)",
       "[gate] mutation: 1 mutant(s) on the changed lines, all detected",
       "[gate] passed, recorded for tree T1",
@@ -1184,7 +1232,7 @@ describe("runGate", () => {
   it("refuses to run anything when a sandbox does not hold, and removes the copy", async () => {
     const w = world({ isolation: { loopback: "the sandbox does not hold" } });
     await expect(runGate(config, w.ports)).rejects.toThrow(new Refusal("the sandbox does not hold"));
-    expect(w.calls).toEqual(["changed origin/main", "diff origin/main src/a.ts", "prepare", "prove offline", "prove loopback", "dispose"]);
+    expect(w.calls).toEqual(["changed origin/main", "diff origin/main src/a.ts", "committed src/a.ts", "prepare", "prove offline", "prove loopback", "dispose"]);
     expect(w.verdicts).toEqual([]);
   });
 
@@ -1253,7 +1301,7 @@ describe("runGate", () => {
     expect(await runGate(config, w.ports)).toBe(0);
     expect(w.calls.some((call) => call.includes("stryker") || call === `work ${SHARE}`)).toBe(false);
     expect(w.lines.slice(-4)).toEqual([
-      "[gate] mutation: 0 of the 0 mutant(s) on the changed lines",
+      "[gate] mutation: 0 mutant(s) on the changed lines",
       "[gate] mutation: 0 mutant(s) on the changed lines, all detected",
       "[gate] mutation: no mutant on the changed lines of src/a.ts",
       "[gate] passed, recorded for tree T1",
@@ -1358,7 +1406,10 @@ const PROCESS = { encoding: "utf8", env: GIT_ENV, timeout: 30_000 };
 const BOUNDED_BY_ITS_PROCESSES = { timeout: 0 };
 
 describe("mutants.mjs and lane-ignorer.mjs, with the tool itself", BOUNDED_BY_ITS_PROCESSES, () => {
+  // Two files of one length that differ, so that nothing but its name tells one from the other.
   const SOURCE = ["export const small = (a) => a + 1;", "export function big(a, b) {", "  if (a > b && b > 0) {", '    return "x";', "  }", "  return a - b;", "}", ""].join("\n");
+  /** Three lines for git, five for the tool. */
+  const ENDS = 'export const text = "\u2028\u2029";\nexport const yes = true;\r\nexport const last = "x";\n';
   let dir;
   const inDir = (...argv) => spawnSync(process.execPath, argv, { ...PROCESS, cwd: dir });
   const listOf = (changes) => {
@@ -1371,13 +1422,14 @@ describe("mutants.mjs and lane-ignorer.mjs, with the tool itself", BOUNDED_BY_IT
     dir = realpathSync(mkdtempSync(join(tmpdir(), "gate-mutants-")));
     mkdirSync(join(dir, "src"));
     writeFileSync(join(dir, "src/a.ts"), SOURCE);
+    writeFileSync(join(dir, "src/b.ts"), SOURCE.replace("a + 1", "a - 1").replace("a > b", "a < b"));
     writeFileSync(join(dir, "src/types.ts"), "export type A = 1;\n");
+    writeFileSync(join(dir, "src/ends.ts"), ENDS);
     symlinkSync(join(ROOT, "node_modules"), join(dir, "node_modules"));
   });
 
-  it("lists every mutant whose span overlaps a changed line, those that start above it included, and the end of each file", () => {
-    const { mutants, ends } = listOf({ "src/a.ts": [[4, 4]], "src/types.ts": [[1, 1]] });
-    expect(ends).toEqual({ "src/a.ts": { line: 8, column: 0 }, "src/types.ts": { line: 2, column: 0 } });
+  it("lists every mutant whose span overlaps a changed line, those that start above it included", () => {
+    const { mutants } = listOf({ "src/a.ts": [[4, 4]], "src/types.ts": [[1, 1]] });
     expect(mutants.map(({ start, end, mutator, replacement }) => `${start.line}:${start.column}-${end.line}:${end.column} ${mutator} ${replacement}`)).toEqual([
       "2:27-7:2 BlockStatement {}",
       "3:23-5:4 BlockStatement {}",
@@ -1387,35 +1439,52 @@ describe("mutants.mjs and lane-ignorer.mjs, with the tool itself", BOUNDED_BY_IT
     expect(listOf({}).mutants).toEqual([]);
   });
 
-  it("makes of a share, in the tool, the mutants of the share: the ignorer never leaves one out", () => {
-    const list = listOf({ "src/a.ts": [[1, 7]] });
+  it("counts the lines as the tool does: the list holds the mutants of the line git gives as changed", () => {
+    const on = (line) => listOf({ "src/ends.ts": toolRanges([[line, line]], ENDS) }).mutants.map(({ start, replacement }) => `${start.line} ${replacement}`);
+    expect([on(1), on(2), on(3)]).toEqual([['1 ""'], ["4 false"], ['5 ""']]);
+  });
+
+  it("makes of a share, in the tool, the mutants of the share and no other, and the shares of any count of lanes make each mutant once", () => {
+    // The changed lines of the two files differ: what a lane makes of one file beyond its share would show.
+    const list = listOf({ "src/a.ts": [[1, 3]], "src/b.ts": [[3, 7]] });
     const made = (share) => {
-      writeFileSync(join(dir, SHARE), JSON.stringify({ mutants: share, ends: list.ends }));
+      writeFileSync(join(dir, SHARE), JSON.stringify({ mutants: share }));
       const script = `
-        import { createRequire } from "node:module"; import { readFileSync, realpathSync } from "node:fs"; import { pathToFileURL } from "node:url";
+        import { createRequire } from "node:module"; import { readFileSync, realpathSync } from "node:fs"; import { resolve } from "node:path"; import { pathToFileURL } from "node:url";
         const core = createRequire(realpathSync("node_modules/@stryker-mutator/core/package.json"));
         const load = (name) => import(pathToFileURL(core.resolve(name)).href);
         const { createInstrumenter } = await load("@stryker-mutator/instrumenter"); const { commonTokens } = await load("@stryker-mutator/api/plugin"); const { createInjector } = await load("typed-inject");
         const { strykerPlugins: [plugin] } = await import(process.argv[1]);
+        // As its core reads a range of its configuration: lines from 1 and columns from 0 there, both from 0 here.
+        const place = (line, column) => ({ line: line - 1, column: Number(column) });
+        const mutate = Map.groupBy(JSON.parse(process.argv[2]).map((range) => /^(.+):(\\d+):(\\d+)-(\\d+):(\\d+)$/.exec(range)), ([, file]) => file);
+        // Each file under its absolute name, as its core gives it.
+        const files = [...mutate].map(([file, ranges]) => ({ name: resolve(file), mutate: ranges.map(([, , a, b, c, d]) => ({ start: place(a, b), end: place(c, d) })), content: readFileSync(file, "utf8") }));
+        const names = new Map([...mutate.keys()].map((file) => [resolve(file), file]));
         const silent = new Proxy({}, { get: () => () => undefined });
-        const { mutants } = await createInjector().provideValue(commonTokens.logger, silent).injectFunction(createInstrumenter).instrument([{ name: "src/a.ts", mutate: true, content: readFileSync("src/a.ts", "utf8") }], { excludedMutations: [], ignorers: [plugin.value], plugins: null });
+        const { mutants } = await createInjector().provideValue(commonTokens.logger, silent).injectFunction(createInstrumenter).instrument(files, { excludedMutations: [], ignorers: [plugin.value], plugins: null });
         const from1 = ({ line, column }) => ({ line: line + 1, column: column + 1 });
-        console.log(JSON.stringify({ plugin: [plugin.kind, plugin.name], made: mutants.filter((mutant) => mutant.status !== "Ignored").map(({ location, mutatorName: mutator, replacement }) => ({ file: "src/a.ts", start: from1(location.start), end: from1(location.end), mutator, replacement })) }));`;
-      const out = inDir("--input-type=module", "-e", script, "--", pathToFileURL(join(HERE, "lane-ignorer.mjs")).href);
+        console.log(JSON.stringify({ plugin: [plugin.kind, plugin.name], made: mutants.filter((mutant) => mutant.status !== "Ignored").map(({ fileName, location, mutatorName: mutator, replacement }) => ({ file: names.get(fileName), start: from1(location.start), end: from1(location.end), mutator, replacement })) }));`;
+      const out = inDir("--input-type=module", "-e", script, "--", pathToFileURL(join(HERE, "lane-ignorer.mjs")).href, JSON.stringify(strykerRanges({ mutants: share })));
       expect(out.status, out.stderr).toBe(0);
       const said = JSON.parse(out.stdout);
       expect(said.plugin).toEqual(["Ignore", "lane"]);
-      return said.made.map(mutantKey);
+      return said.made.map(mutantKey).sort();
     };
-    for (const share of shareMutants(list.mutants, 3)) expect(made(share)).toEqual(expect.arrayContaining(share.map(mutantKey)));
-    // The last mutant of the text alone: what is around it is not run.
-    const last = list.mutants.at(-1);
-    expect(made([last]).length).toBeLessThan(list.mutants.length);
-    expect(made(list.mutants).sort()).toEqual(list.mutants.map(mutantKey).sort());
+    const keys = (mutants) => mutants.map(mutantKey).sort();
+    expect(new Set(list.mutants.map(({ start, end }) => JSON.stringify([start, end]))).size).toBeLessThan(list.mutants.length);
+    for (const lanes of [1, 2, 3, list.mutants.length]) {
+      const raw = shareMutants(list.mutants, lanes).filter((share) => share.length > 0).map((share) => {
+        const ran = made(share);
+        expect(ran, `${lanes} lanes`).toEqual(keys(share));
+        return ran;
+      });
+      expect(raw.flat().sort()).toEqual(keys(list.mutants));
+    }
   });
 
   it("configures the tool with the settings of the repository and the share: what to mutate, and the ignorer", () => {
-    writeFileSync(join(dir, SHARE), JSON.stringify({ mutants: [listedAt("src/a.ts", 4)], ends: {} }));
+    writeFileSync(join(dir, SHARE), JSON.stringify({ mutants: [listedAt("src/a.ts", 4)] }));
     const out = inDir("--input-type=module", "-e", 'console.log(JSON.stringify((await import(process.argv[1])).default))', "--", pathToFileURL(join(HERE, "stryker.lane.mjs")).href);
     expect(out.status, out.stderr).toBe(0);
     const base = readJson(ROOT, "stryker.config.json");
@@ -1982,7 +2051,7 @@ process.exit(out.status ?? 1);
 
     // Stand-ins, run in the copy: one lists a mutant on the first changed line of each file (but types.js), the other
     // reports each mutant of the share killed.
-    const LISTS = `const fs=require("fs");const c=JSON.parse(fs.readFileSync("${CHANGES}","utf8"));const mutants=Object.entries(c).filter(([file])=>!file.endsWith("types.js")).map(([file,[[line]]])=>({file,start:{line,column:1},end:{line,column:2},mutator:"M",replacement:"r"}));fs.writeFileSync("${LISTED}",JSON.stringify({mutants,ends:{}}))`;
+    const LISTS = `const fs=require("fs");const c=JSON.parse(fs.readFileSync("${CHANGES}","utf8"));const mutants=Object.entries(c).filter(([file])=>!file.endsWith("types.js")).map(([file,[[line]]])=>({file,start:{line,column:1},end:{line,column:2},mutator:"M",replacement:"r"}));fs.writeFileSync("${LISTED}",JSON.stringify({mutants}))`;
     const KILLS = `const fs=require("fs");const files={};for(const m of JSON.parse(fs.readFileSync("${SHARE}","utf8")).mutants)(files[m.file]??={mutants:[]}).mutants.push({location:{start:m.start,end:m.end},mutatorName:m.mutator,replacement:m.replacement,status:"Killed"});fs.mkdirSync("reports/mutation",{recursive:true});fs.writeFileSync("reports/mutation/mutation.json",JSON.stringify({files}))`;
     const mutationWith = (over) => ({ production: "^src/.*\\.js$", list: node(LISTS), command: node(KILLS), report: "reports/mutation/mutation.json", profile: "loopback", ...over });
 
@@ -1991,7 +2060,7 @@ process.exit(out.status ?? 1);
       commitInWork("src/types.js", "// no code\n");
       commitInWork("src/a.js", "export const a = 1;\n");
       const out = runGateIn();
-      expect(out.stderr).toContain("[gate] mutation: 1 of the 1 mutant(s) on the changed lines");
+      expect(out.stderr).toContain("[gate] mutation: 1 mutant(s) on the changed lines");
       expect(out.stderr).toContain("[gate] mutation: no mutant on the changed lines of src/types.js");
       expect(out.status, out.stderr).toBe(0);
       expect(verdictOf()).toMatchObject({ mutated_files: ["src/a.js", "src/types.js"], mutants_judged: 1 });
@@ -2225,7 +2294,7 @@ describe.skipIf(process.env.STRYKER_MUTATOR_WORKER !== undefined)(".claude/setti
 describe("hostedConfig", () => {
   const config = (hosted, checks = [{ name: "build" }, { name: "ci-contract" }]) => ({ checks, hosted });
 
-  const LANE = { mutationSeconds: 200, secondsPerChangedLine: 0.5 };
+  const LANE = { mutationSeconds: 200, secondsPerChangedLine: 0.5, secondsPerMutant: 2 };
 
   it("gives the measures the lanes are counted with and the checks run first, and nothing else", () => {
     expect(hostedConfig(config({ lane: { ...LANE, note: "x" }, before: ["build"], source: "why" }))).toEqual({ lane: LANE, before: ["build"] });
@@ -2250,13 +2319,14 @@ describe("hostedConfig", () => {
   });
 
   it("refuses a measure that is not a number above 0: nothing divides the work by it", () => {
-    const refusal = new Refusal("delivery-gate.json: hosted.lane must give mutationSeconds and secondsPerChangedLine, each a number above 0");
-    for (const lane of [undefined, null, 15, {}, { mutationSeconds: 200 }, { secondsPerChangedLine: 1 }]) {
+    const refusal = new Refusal("delivery-gate.json: hosted.lane must give mutationSeconds, secondsPerChangedLine and secondsPerMutant, each a number above 0");
+    for (const lane of [undefined, null, 15, {}, ...Object.keys(LANE).map((left) => ({ ...LANE, [left]: undefined }))]) {
       expect(() => hostedConfig(config({ lane, before: [] })), String(lane)).toThrow(refusal);
     }
     for (const measure of [0, -1, "2", Infinity, NaN, null]) {
-      expect(() => hostedConfig(config({ lane: { ...LANE, mutationSeconds: measure }, before: [] })), String(measure)).toThrow(refusal);
-      expect(() => hostedConfig(config({ lane: { ...LANE, secondsPerChangedLine: measure }, before: [] })), String(measure)).toThrow(refusal);
+      for (const name of Object.keys(LANE)) {
+        expect(() => hostedConfig(config({ lane: { ...LANE, [name]: measure }, before: [] })), `${name} ${measure}`).toThrow(refusal);
+      }
     }
   });
 
@@ -2279,23 +2349,25 @@ describe("hostedConfig", () => {
 });
 
 describe("laneCount", () => {
-  const lane = { mutationSeconds: 10, secondsPerChangedLine: 2 };
+  const lane = { mutationSeconds: 10 };
 
-  it("is one lane when no line changed, and then as many as hold the work", () => {
-    expect([0, 1, 5, 6, 10, 11].map((lines) => laneCount(lines, lane))).toEqual([1, 1, 1, 2, 2, 3]);
+  it("is one lane when there is no work, and then as many as hold it", () => {
+    expect([0, 2, 10, 12, 20, 22].map((seconds) => laneCount(seconds, lane))).toEqual([1, 1, 1, 2, 2, 3]);
   });
 
-  it("follows the size of the change with no other bound: what a lane holds does not grow with it", () => {
-    for (const lines of [100, 1_000, 10_000, 1_000_000]) {
-      const lanes = laneCount(lines, lane);
-      expect((lines * lane.secondsPerChangedLine) / lanes).toBeLessThanOrEqual(lane.mutationSeconds);
-      expect((lines * lane.secondsPerChangedLine) / (lanes - 1)).toBeGreaterThan(lane.mutationSeconds);
+  it("follows the size of the work with no other bound: what a lane holds does not grow with it", () => {
+    for (const seconds of [200, 2_000, 20_000, 2_000_000]) {
+      const lanes = laneCount(seconds, lane);
+      expect(seconds / lanes).toBeLessThanOrEqual(lane.mutationSeconds);
+      expect(seconds / (lanes - 1)).toBeGreaterThan(lane.mutationSeconds);
     }
   });
 
-  it("gives the pull requests it was measured on these lanes", () => {
-    // Changed production lines of pull requests 511, 507, 510 and 508. source: delivery-gate.json, hosted.source.
-    expect([24, 81, 422, 1_440].map((lines) => laneCount(lines, CONFIG.hosted.lane))).toEqual([1, 1, 4, 14]);
+  it("gives the pull requests it was measured on these lanes, by their lines and by their mutants", () => {
+    // Changed production lines, then mutants, of pull requests 511, 507, 510 and 508. source: delivery-gate.json, hosted.source.
+    const { lane: measured } = CONFIG.hosted;
+    expect([24, 81, 422, 1_440].map((lines) => laneCount(lines * measured.secondsPerChangedLine, measured))).toEqual([1, 1, 4, 14]);
+    expect([34, 57, 205, 1_012].map((mutants) => laneCount(mutants * measured.secondsPerMutant, measured))).toEqual([1, 1, 3, 14]);
   });
 });
 
@@ -2313,7 +2385,7 @@ describe("the producers and the judge of the hosted gate", () => {
       report: "r.json",
       profile: "loopback",
     },
-    hosted: { lane: { mutationSeconds: 5, secondsPerChangedLine: 2 }, before: ["build"] },
+    hosted: { lane: { mutationSeconds: 5, secondsPerChangedLine: 2, secondsPerMutant: 2.5 }, before: ["build"] },
   };
   const at = (line, status = "Killed") => ({
     location: { start: { line, column: 1 }, end: { line, column: 9 } },
@@ -2325,7 +2397,7 @@ describe("the producers and the judge of the hosted gate", () => {
   const receipt = (check, head = "H", base = "B") => `{"check":"${check}","head":"${head}","base":"${base}"}\n`;
   const FILES = ["src/c.ts", "src/a.ts", "src/b.ts"];
   const manifest = (lane, { lanes = 2, files = FILES, head = "H", base = "B" } = {}) => `${JSON.stringify({ lane, lanes, head, base, files })}\n`;
-  const DIFFS = FILES.map((file) => `diff origin/main ${file}`);
+  const DIFFS = FILES.flatMap((file) => [`diff origin/main ${file}`, `committed ${file}`]);
   /** The mutants on the changed lines of the world, in their order, and the report of a lane that ran some of them. */
   const LIST = [listedAt("src/a.ts", 2), listedAt("src/b.ts", 1), listedAt("src/b.ts", 3)];
   const LIST_DIGEST = mutantsDigest(LIST);
@@ -2363,7 +2435,8 @@ describe("the producers and the judge of the hosted gate", () => {
       status: () => (w.calls.push("status"), w.dirty),
       changedFiles: (base) => (w.calls.push(`changed ${base}`), w.files),
       fileDiff: (base, file) => (w.calls.push(`diff ${base} ${file}`), w.diffs[file] ?? ""),
-      readSource: (file) => (w.calls.push(`source ${file}`), w.sources[file] ?? "const x = 1;"),
+      committedSource: (file) => (w.calls.push(`committed ${file}`), w.sources[file] ?? SOURCE),
+      readSource: (file) => (w.calls.push(`source ${file}`), w.sources[file] ?? SOURCE),
       head: "H",
       base: "B",
       prepare: () => w.calls.push("prepare"),
@@ -2401,7 +2474,8 @@ describe("the producers and the judge of the hosted gate", () => {
   it("starts more lanes for a larger change, whether its lines are in one file or in many, up to the 256 jobs of a matrix, and says so past them", () => {
     const planOf = (files, linesEach) => {
       const names = Array.from({ length: files }, (_, index) => `src/f${index}.ts`);
-      const w = world({ files: names, diffs: Object.fromEntries(names.map((name) => [name, `@@ -0,0 +1,${linesEach} @@`])) });
+      const of = (text) => Object.fromEntries(names.map((name) => [name, text]));
+      const w = world({ files: names, diffs: of(`@@ -0,0 +1,${linesEach} @@`), sources: of("x\n".repeat(linesEach)) });
       return { lanes: JSON.parse(hostedPlan(config, w.ports)).lanes, lines: w.lines };
     };
     // 2 s a line and 5 s a lane: 100 lines are 40 lanes, in one file or in 100.
@@ -2517,13 +2591,13 @@ describe("the producers and the judge of the hosted gate", () => {
         "changed origin/main",
         ...DIFFS,
         "prepare",
-        "prove offline",
         "prove loopback",
-        "run[offline] pnpm build",
         `work ${CHANGES}`,
         `remove ${LISTED}`,
         "run[loopback] node /l/list.mjs",
         `read ${LISTED}`,
+        "prove offline",
+        "run[offline] pnpm build",
         `work ${SHARE}`,
         "remove r.json",
         "run[loopback] stryker run /l/s.mjs",
@@ -2536,21 +2610,59 @@ describe("the producers and the judge of the hosted gate", () => {
       // The tool also reported line 3 of the file: another lane answers for it.
       expect(w.written).toEqual({ "gate-lane-2": { "manifest.json": manifest(2), "report.json": laneReport({ "src/b.ts": [at(1, "Timeout")] }) } });
       expect(w.lines).toEqual([
-        "[gate] sandbox offline: proof of offline",
         "[gate] sandbox loopback: proof of loopback",
-        "[gate] build: pnpm build  (sandbox: offline)",
         "[gate] lane 2: node /l/list.mjs  (sandbox: loopback)",
-        "[gate] lane 2: 1 of the 3 mutant(s) on the changed lines",
+        "[gate] lane 2: 1 of the 3 mutant(s) on the changed lines, which fill 2 of the 2 lane(s)",
+        "[gate] sandbox offline: proof of offline",
+        "[gate] build: pnpm build  (sandbox: offline)",
         "[gate] lane 2: stryker run /l/s.mjs  (sandbox: loopback)",
-        "[gate] lane 2: its report is written, 90 s with the tool's own start, 5 s of mutants planned",
+        "[gate] lane 2: its report is written, 90 s with the tool's own start, 3 s of mutants planned",
       ]);
     });
 
-    it("writes a report with no mutant, and does not start the tool, when its share is empty", async () => {
+    it("ends before it builds anything, with a report of no mutant, when the mutants fill the lanes before it", async () => {
       const w = world({ mutants: { "src/a.ts": [at(2)] } });
       expect(await runLane(config, "2", w.ports)).toBe(0);
-      expect(w.calls.some((call) => call.includes("stryker"))).toBe(false);
-      expect(w.written["gate-lane-2"]["report.json"]).toBe(laneReport({}, mutantsDigest([LIST[0]])));
+      expect(w.calls.filter((call) => /^(?:prove|run|write)/.test(call))).toEqual(["prove loopback", "run[loopback] node /l/list.mjs", "write gate-lane-2"]);
+      expect(w.calls.at(-1)).toBe("dispose");
+      expect(w.written["gate-lane-2"]).toEqual({ "manifest.json": manifest(2), "report.json": laneReport({}, mutantsDigest([LIST[0]])) });
+      expect(w.lines.at(-1)).toBe("[gate] lane 2: 0 of the 1 mutant(s) on the changed lines, which fill 1 of the 2 lane(s)");
+    });
+
+    it("builds in as many lanes as the mutants fill, whatever the count of lines: 27,605 lines of comments cost no build, and hold no mutant back", async () => {
+      // source: the review of pull request 513, which measured that change against 256 lanes that each built first.
+      const comments = { files: ["src/a.ts"], diffs: { "src/a.ts": "@@ -0,0 +1,27605 @@" }, sources: { "src/a.ts": "const x = 1;\n".repeat(27_605) } };
+      const ran = async (mutants, lane) => {
+        const w = world({ ...comments, mutants: { "src/a.ts": mutants } });
+        expect(await runLane(config, String(lane), w.ports)).toBe(0);
+        const report = JSON.parse(w.written[`gate-lane-${lane}`]["report.json"]);
+        return { built: w.calls.includes("run[offline] pnpm build"), count: Object.values(report.files).flatMap((file) => file.mutants).length };
+      };
+      expect(JSON.parse(hostedPlan(config, world(comments).ports)).lanes).toHaveLength(256);
+      for (const lane of [1, 2, 256]) expect(await ran([], lane)).toEqual({ built: false, count: 0 });
+      // 2.5 s a mutant and 5 s a lane: five mutants fill three lanes.
+      const five = [1, 2, 3, 4, 5].map((line) => at(line));
+      expect(await Promise.all([1, 2, 3, 4, 256].map((lane) => ran(five, lane)))).toEqual([
+        { built: true, count: 2 },
+        { built: true, count: 2 },
+        { built: true, count: 1 },
+        { built: false, count: 0 },
+        { built: false, count: 0 },
+      ]);
+    });
+
+    it("writes nothing and fails when the mutants could not be listed", async () => {
+      const w = world({ failing: ["/l/list.mjs"] });
+      expect(await runLane(config, "1", w.ports)).toBe(1);
+      expect(w.written).toEqual({});
+      expect(w.lines.at(-1)).toBe("[gate] FAILED: the mutants of the change could not be listed");
+    });
+
+    it("proves a sandbox once when the checks to run first use the one of the mutation", async () => {
+      const w = world();
+      const shared = { ...config, checks: [{ ...config.checks[0], profile: "loopback" }, config.checks[1]] };
+      expect(await runLane(shared, "1", w.ports)).toBe(0);
+      expect(w.calls.filter((call) => call.startsWith("prove"))).toEqual(["prove loopback"]);
     });
 
     it("writes its manifest alone and runs nothing when the change touches no production file", async () => {
@@ -2575,10 +2687,14 @@ describe("the producers and the judge of the hosted gate", () => {
       expect(w.calls).toEqual(["status"]);
     });
 
-    it("does not run the mutation tool, and writes nothing, when a check to run first failed", async () => {
+    it("does not run the mutation tool, and writes nothing, when one of the checks to run first failed", async () => {
+      const second = world({ failing: ["test"] });
+      expect(await runLane({ ...config, hosted: { ...config.hosted, before: ["build", "unit"] } }, "1", second.ports)).toBe(1);
+      expect(second.calls.filter((call) => call.startsWith("run"))).toEqual(["run[loopback] node /l/list.mjs", "run[offline] pnpm build", "run[loopback] pnpm test /l/x"]);
+      expect(second.written).toEqual({});
       const w = world({ failing: ["build"] });
       expect(await runLane(config, "1", w.ports)).toBe(1);
-      expect(w.calls.some((call) => call.startsWith("run[loopback]"))).toBe(false);
+      expect(w.calls.filter((call) => call.startsWith("run"))).toEqual(["run[loopback] node /l/list.mjs", "run[offline] pnpm build"]);
       expect(w.written).toEqual({});
       expect(w.calls.at(-1)).toBe("dispose");
     });
@@ -2608,10 +2724,25 @@ describe("the producers and the judge of the hosted gate", () => {
       expect(w.calls).toEqual([
         "changed origin/main",
         ...DIFFS,
-        "source src/c.ts",
-        "source src/a.ts",
-        "source src/b.ts",
+        // The files with a mutant, for the places of the mutants; then each file, for what turns mutation off.
+        ...["a", "b", "c", "a", "b"].map((file) => `source src/${file}.ts`),
       ]);
+    });
+
+    it("says that a changed file has no mutant when a lane names it with none", () => {
+      const w = world();
+      w.producers["gate-lane-1"]["report.json"] = laneReport({ "src/a.ts": [at(2)], "src/b.ts": [at(3)], "src/c.ts": [] });
+      expect(collectHosted(config, PLAN, w.ports)).toBe(0);
+      expect(w.lines).toContain("[gate] mutation: no mutant on the changed lines of src/c.ts");
+    });
+
+    it("reads a mutant that spans no character: it stands where it starts", () => {
+      const w = world();
+      const empty = { ...at(2), location: span(2, 1, 2, 1) };
+      const listed = mutantsDigest([listedAt("src/a.ts", 2, { end: { line: 2, column: 1 } }), ...LIST.slice(1)]);
+      w.producers["gate-lane-1"]["report.json"] = laneReport({ "src/a.ts": [empty], "src/b.ts": [at(3)] }, listed);
+      w.producers["gate-lane-2"]["report.json"] = laneReport({ "src/b.ts": [at(1, "Timeout")] }, listed);
+      expect(collectHosted(config, PLAN, w.ports)).toBe(0);
     });
 
     it("refuses an announced plan that is not, text for text, the plan it derives from its own checkout", () => {
@@ -2655,7 +2786,7 @@ describe("the producers and the judge of the hosted gate", () => {
     });
 
     it("refuses a lane of a change to production files with no readable report", () => {
-      const unreadable = [null, "null", "{}", '{"files":{}}', '{"listed":"","files":{}}', '{"listed":[],"files":{}}', ...["null", "[]", '"x"', '""', "0", '{"a":null}', '{"a":{"mutants":1}}'].map((files) => `{"listed":"d","files":${files}}`)];
+      const unreadable = [null, "null", "{}", '{"files":{}}', '{"listed":"","files":{}}', '{"listed":[],"files":{}}', ...["null", "[]", '"x"', '""', "0", '{"a":null}', '{"a":{"mutants":1}}', '{"a":{"mutants":[null]}}', '{"a":{"mutants":[{"location":{"start":{"line":1,"column":1}}}]}}', '{"a":{"mutants":[{"location":{"start":{"line":"1","column":1},"end":{"line":1,"column":2}}}]}}', '{"a":{"mutants":[{"location":{"start":{"line":1},"end":{"line":1,"column":2}}}]}}', ...[[0, 1, 1, 2], [1, 0, 1, 2], [-1, 1, 1, 2], [1, 1, 0, 2], [1, 1, 1, -2], [1, 1.5, 1, 2], [2, 1, 1, 9], [1, 3, 1, 2]].map((places) => JSON.stringify({ a: { mutants: [{ location: span(...places) }] } })), JSON.stringify({ a: { mutants: [at(1), null] } })].map((files) => `{"listed":"d","files":${files}}`)];
       for (const text of unreadable) {
         const w = world();
         w.producers["gate-lane-1"]["report.json"] = text;
@@ -2676,8 +2807,54 @@ describe("the producers and the judge of the hosted gate", () => {
       expect(second({})).toThrow(refusal(1, 2));
       expect(second({ "src/b.ts": [at(1), at(3)] })).toThrow(refusal(1, 4));
       expect(second({ "src/b.ts": [at(2)] })).toThrow(refusal(1, 3));
-      expect(second({ "src/c.ts": [at(1)] })).toThrow(refusal(1, 3));
+      expect(second({ "src/c.ts": [at(4)] })).toThrow(refusal(1, 3));
       expect(second({ "src/b.ts": [at(1)] }, mutantsDigest(LIST.slice(1)))).toThrow(refusal(2, 3));
+    });
+
+    it("refuses evidence of another change: a mutant of a file this checkout does not change, or on a line it does not touch, even when every lane agrees on it", () => {
+      for (const [file, line] of [["src/other.ts", 1], ["README.md", 1], ["src/a.ts", 3], ["src/c.ts", 3], ["toString", 1]]) {
+        const other = listedAt(file, line);
+        const agreed = mutantsDigest([...LIST, other]);
+        const w = world();
+        w.producers["gate-lane-1"]["report.json"] = laneReport({ "src/a.ts": [at(2)], "src/b.ts": [at(3)] }, agreed);
+        w.producers["gate-lane-2"]["report.json"] = laneReport({ "src/b.ts": [at(1, "Timeout")], [file]: [at(line)] }, agreed);
+        expect(() => collectHosted(config, PLAN, w.ports), file).toThrow(new Refusal(`the lanes report a mutant on ${file}:${line}, which is on no line this change touches`));
+        expect(w.lines).toEqual([]);
+      }
+    });
+
+    it("refuses a mutant at a place the text of its file has not, and takes one up to the end of a line", () => {
+      const judged = (places, source) => {
+        const [start, end] = [{ line: places[0], column: places[1] }, { line: places[2], column: places[3] }];
+        // The change is the whole file, however many of its lines git sees; and two lines of another, for five in all.
+        const diffs = { "src/a.ts": `@@ -0,0 +1,${source.split("\n").length} @@`, "src/b.ts": "@@ -1 +1 @@\n@@ -3 +3 @@" };
+        const w = world({ sources: { "src/a.ts": source }, diffs });
+        const listed = mutantsDigest([listedAt("src/a.ts", 2, { start, end }), ...LIST.slice(1)]);
+        w.producers["gate-lane-1"]["report.json"] = laneReport({ "src/a.ts": [{ ...at(2), location: { start, end } }], "src/b.ts": [at(3)] }, listed);
+        w.producers["gate-lane-2"]["report.json"] = laneReport({ "src/b.ts": [at(1, "Timeout")] }, listed);
+        return () => collectHosted(config, PLAN, w.ports);
+      };
+      // The parser of the tool ends a line at each of these; `é` is one column, and `𝒳` two.
+      for (const source of ["é\nab𝒳\ncd", "é\r\nab𝒳\r\ncd", "é\rab𝒳\rcd", "é\u2028ab𝒳\u2029cd"]) {
+        for (const places of [[2, 1, 2, 5], [2, 5, 2, 5], [1, 2, 2, 5], [2, 5, 3, 3], [1, 1, 3, 3]]) expect(judged(places, source)(), `${places}`).toBe(0);
+        for (const places of [[2, 1, 2, 6], [2, 6, 2, 6], [1, 3, 2, 5], [2, 6, 3, 1], [2, 1, 3, 4], [2, 1, 4, 1]]) {
+          expect(judged(places, source), `${places}`).toThrow(new Refusal(`the lanes report a mutant on src/a.ts:${places[0]}, at a place the file of this checkout does not have`));
+        }
+      }
+    });
+
+    it("judges a mutant on the line the change touches, when an end of a line above it is one for the tool alone", () => {
+      // Line 2 of git is line 3 of the tool.
+      const sources = { "src/a.ts": 'const a = "\u2028";\nconst x = 1;\nconst y = 1;\n' };
+      const judged = (line, status) => {
+        const w = world({ sources });
+        const digest = mutantsDigest([listedAt("src/a.ts", line), ...LIST.slice(1)]);
+        w.producers["gate-lane-1"]["report.json"] = laneReport({ "src/a.ts": [at(line, status)], "src/b.ts": [at(3)] }, digest);
+        w.producers["gate-lane-2"]["report.json"] = laneReport({ "src/b.ts": [at(1, "Timeout")] }, digest);
+        return collectHosted(config, PLAN, w.ports);
+      };
+      expect([judged(3, "Killed"), judged(3, "Survived")]).toEqual([0, 1]);
+      for (const line of [2, 4]) expect(() => judged(line)).toThrow(new Refusal(`the lanes report a mutant on src/a.ts:${line}, which is on no line this change touches`));
     });
 
     it("judges a change of 1,024 lines and as many mutants from the reports of 256 lanes, and names the one no test saw", async () => {
@@ -2720,7 +2897,7 @@ describe("the producers and the judge of the hosted gate", () => {
     });
 
     it("fails on a file that turns mutation off for more than one line", () => {
-      const w = world({ sources: { "src/c.ts": "// Stryker disable all\nx" } });
+      const w = world({ sources: { "src/c.ts": "// Stryker disable all\n\n\nx" } });
       expect(collectHosted(config, PLAN, w.ports)).toBe(1);
       expect(w.lines.at(-1)).toMatch(/^\[gate\] FAILED: mutation is turned off for more than one line at src\/c\.ts:1\./);
       expect(w.lines.some((line) => line.includes("mutant(s)"))).toBe(false);

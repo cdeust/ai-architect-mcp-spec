@@ -60,20 +60,34 @@ job was not acquired by Runner of type hosted even after multiple attempts".
 1. **A lane runs the mutants that are judged, and no others.** `scripts/gate/mutants.mjs`
    lists the mutants on changed lines with the tool's own instrumenter, and a plugin of the
    tool (`lane-ignorer.mjs`) leaves out of a lane what another lane runs. A mutant that
-   nobody judged before is no longer run; one that was judged still is.
+   nobody judged before is no longer run; one that was judged still is. A changed line is
+   counted as the tool counts it (`toolRanges`): git ends a line at a line feed alone, and the
+   parser of the tool also at a lone carriage return, at U+2028 and at U+2029 (ECMA-262 §12.3),
+   so that one such character moved every line under it (review of pull request 519).
 2. **The mutants are the unit of the share, not the files.** A mutant and those inside it stay
-   together up to an even share, since the tool ignores a whole piece of code. The largest
-   group goes first, to the lane with the fewest.
+   together up to an even share, and the mutants of one span always do: the tool runs all it
+   makes of a span, or none. The largest group goes first, to the lane with the fewest. So the
+   tool runs the mutants of a share and no other. The plugin knows a file by the name the tool
+   gives it, so two files of one lane never lend each other a mutant. `shareMutants` carries the
+   argument; the tests check it on 60 trees of expressions, and with the tool itself on two files
+   of the same length.
 3. **The count of lanes follows the change:** the changed production lines, times 2.06 s, over
    223 s, rounded up. 223 s is what is left of the longest job that is not divided
    (`gate-macos`, 408 s) once the 185 s of a lane are taken. 2.06 s is measured: 2.93 s for a
-   mutant, times 1,012 mutants on 1,440 lines. Both are in `delivery-gate.json` with their
+   mutant, times 1,012 mutants on 1,440 lines. They are in `delivery-gate.json` with their
    derivation, and each lane prints its measured seconds beside the planned ones.
+   **Its mutants decide how many of those lanes work.** The plan reads git, which knows lines and
+   not mutants, and a comment outside every function is a line without one. So a lane lists the
+   mutants before it builds anything, as many lanes as the mutants fill (2.93 s each, over 223 s)
+   share them, and one past those ends there. A lane reaches that point 25 s after it starts (run 51280247626).
 4. **The 256 jobs of a matrix are GitHub's limit**, so past them the plan says on its log that
    each lane runs longer. No lane is dropped. The former bound of 15 is gone.
 5. **The judge does not trust the lanes.** Each lane reports a digest of the list it shared.
    The judge refuses reports whose digests differ, or do not match the mutants they hold: a
-   lane that skipped its share cannot pass for one that had none.
+   lane that skipped its share cannot pass for one that had none. It refuses a mutant on a line
+   its own checkout does not change, or at a place the committed text of its file has not: that
+   is evidence of another change. It cannot make the list again, since the tool is not installed
+   where it judges; it holds every lane to the same one.
 6. **No time limit is raised.** The 60 minutes of a lane job stay, to find one that hangs.
 7. **The release stays as it is.** It builds and tests the tag again, in 2.5 minutes. To
    publish what the gate tested, a receipt must first bind that artifact to the commit: the
@@ -90,6 +104,17 @@ still judged with 15 lanes and whole files.
 other (`scripts/ci_job_retry.py`, `.github/workflows/job-retry.yml`, the machine part of what
 architect-os runs). It starts at once: it waited already, and a place in the queue costs nothing.
 
+- *With which others.* None that failed on its machine, but those that depend on it, which GitHub
+  starts with it. GitHub takes one request for a run that has ended: for one job, or for every
+  failed one. When each bad job of the run had no machine they start together, and a job that
+  failed only for want of them does not count: `gate-linux` is red when a lane had no machine, and
+  would have made the lanes start one after the other. It is known by its workflow, its name and
+  its first step, which asks for the jobs it needs, and by no other step having failed
+  (`AGGREGATES`). The first version knew it by a step whose name begins with `Require`: any check
+  may have one (review of pull request 518). Beside any other, they start one at a time, the one
+  that has waited longest first, and the end of each attempt wakes the program for the next. GitHub
+  lists the jobs an attempt did not run as copies, without the annotation (run 51194495549 of
+  architect-os, attempts 1 and 2), so the program reads the original's.
 - *Which job.* The three facts above, together. A job that ran has a machine and steps, so no
   failure of the code passes for one. A run cancelled whole, by a person or for a newer commit,
   ends `cancelled` and not `failure`, and is left as it is.
@@ -119,8 +144,12 @@ to succeed, and starts again with it.
 - *Incremental reports of the tool kept between runs.* They would have to be trusted across
   pull requests, and a stale one would hide a survivor.
 - *Running every failed job of the run again.* It would run a test that failed on its merits a
-  second time. That happens only when several jobs of one run had no machine: GitHub refuses a
-  second start while the run is in progress, so they start together with whatever else failed.
+  second time, and a failure of the code must stay one.
+- *Fewer lanes for a change that looks large.* A person who may start the runs of a pull request
+  can write 27,605 lines, and 256 lanes start. The judged mutants of a real change of that size
+  need them, and lines are all the plan can read. What such a change of comments costs went from
+  256 builds to 256 jobs of about half a minute; who may start a run is GitHub's approval of
+  outside contributors, not a number here.
 - *Another image or a longer wait for macOS.* The images are pinned already, and the wait is
   GitHub's.
 - *A measured time per file, kept in the repository.* It is wrong at the next change of the

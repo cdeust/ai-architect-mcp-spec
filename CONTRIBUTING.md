@@ -323,10 +323,13 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   (`gate-lane.yml`, reported as `gate-linux-lane-<n> / mutation`) derives
   the plan again, refuses a number outside it, lists every mutant whose span
   overlaps a changed line with Stryker's own instrumenter
-  (`scripts/gate/mutants.mjs`), runs its share of that list and leaves its
+  (`scripts/gate/mutants.mjs`), then runs its share of that list and leaves its
   manifest (lane, lanes, head, base, files), the digest of the list and the
   report of its share. The mutants that are judged are those that run: a
-  file is not mutated whole for the lines that did not change. Each
+  file is not mutated whole for the lines that did not change. The plan
+  counts lines, and a comment has no mutant: as many lanes as the mutants
+  fill (`hosted.lane.secondsPerMutant`) share them, and one past those ends
+  before it builds anything. Each
   producer first runs, in its own copy, the checks of `hosted.before`
   (`build`), as the whole gate runs them first in its one: the `dist/` of
   the packages is not committed, and unit, perf and Stryker resolve
@@ -335,12 +338,13 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   judge `gate-linux` requires the success of every producer (any other
   result is red), derives the plan from its own checkout, refuses an
   announced plan that differs from it text for text, a receipt missing,
-  outside the plan or not byte for byte the one of its part, and lane
+  outside the plan or not byte for byte the one of its part, a lane report
+  with a mutant on no line its own checkout changes, and lane
   reports that are not, together, the list every lane read (a mutant no lane
   ran, or two did, gives another digest), and then judges the merged reports
   as the local gate judges its one (`collectHosted` in
   `scripts/gate/gate-lib.mjs`). Every lane says how long its mutants took
-  beside what was planned: when the two part, measure the two numbers of
+  beside what was planned: when the two part, measure the numbers of
   `hosted.lane` again as its `source` says. The unit suite is not sharded:
   it took 146 s on macOS in run 46535340162 (build 6.6 s, perf 10.7 s,
   ci-contract 8.5 s), less than one lane. The timeouts of the jobs find a job
@@ -375,6 +379,12 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   a missing or failed review, a verdict of another head or one that links
   no review run of the head holds the merge; a red gate refuses it; a
   `hold` or `do-not-merge` label, or "do not merge" in the title, holds it.
+  So does a review thread that a person with a role on the repository opened
+  and nobody resolved: the gate and the Claude review can both pass beside a
+  finding (pull request 513 merged so, and issues 514 to 517 came of it).
+  Whoever settles a finding resolves its thread, right after the push that
+  settles it. A thread resolved without a push wakes nothing: run the Pipeline
+  of the head again, whose end wakes the resolver.
   The Pipeline of pull requests wakes it too, and a merge GitHub refuses
   with HTTP 405 (a required check of `main` pending: the Pipeline's `merge`
   while the branch protection requires it) is held, not failed: the
@@ -434,7 +444,14 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   cancels the job after 15 to 31 minutes in the queue and the run is red with
   nothing wrong in the commit. That job starts again by itself, with the jobs
   that depend on it and no other, on `main` and on the head of an open pull
-  request; do not push for it. It is known by what GitHub writes: cancelled,
+  request; do not push for it. A job that failed on its machine is not
+  started again, unless it depends on one that is: several jobs without a
+  machine start together when nothing else is wrong with the run, and one at
+  a time beside another failure. A job that needs others and runs whatever
+  became of them (`always()`) asks for them in its first step: failed there
+  and nowhere else, it failed for them, and keeps none of them apart. The
+  program names these jobs and that step (`AGGREGATES`), and a test holds the
+  list to the workflows. A job without a machine is known by what GitHub writes: cancelled,
   no machine, no step, and the annotation "The job was not acquired by
   Runner". A run that a person or a newer commit cancelled stays as it is.
   The end of each run that asks for macOS wakes it, and an hourly schedule

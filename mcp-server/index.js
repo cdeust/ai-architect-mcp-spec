@@ -44930,6 +44930,10 @@ var DOCUMENT_LEVEL_RULES = [
 ];
 
 // packages/validation/dist/hard-output-rules/rules/helpers.js
+var QUOTED = 120;
+function excerpt(text3) {
+  return text3.length > QUOTED ? `${text3.slice(0, QUOTED)}\u2026 (${text3.length} characters)` : text3;
+}
 function findPatternViolations(pattern, content, rule, sectionType, message) {
   const matches = content.match(pattern);
   if (!matches)
@@ -44938,7 +44942,7 @@ function findPatternViolations(pattern, content, rule, sectionType, message) {
     rule,
     sectionType,
     message,
-    offendingContent: match.length > 0 ? match.substring(0, 120) : null,
+    offendingContent: excerpt(match),
     location: null,
     isCritical: isCriticalRule(rule),
     scorePenalty: scorePenalty(rule)
@@ -51969,6 +51973,7 @@ var DEFINE_REQUIREMENT_OPTIONS = {
   readSource: true,
   excludeBlockQuotes: true
 };
+var sectionLeaves = (content, excludeBlockQuotes) => leavesOf(content, excludeBlockQuotes ? htmlAsText : parser, void 0, void 0, excludeBlockQuotes);
 function leavesOf(content, md = parser, lineAt = (line) => line, rootEnd = Infinity, excludeBlockQuotes) {
   const tokens = excludeBlockQuotes ? parseWithoutHtmlQuotes(content, md) : md.parse(content, {});
   const leaves = [];
@@ -52171,15 +52176,14 @@ function headingBody(leaves, at, ids) {
   return lines.join("\n");
 }
 function* proseLines(content, excludeBlockQuotes) {
-  for (const leaf of leavesOf(content, excludeBlockQuotes ? htmlAsText : parser, void 0, void 0, excludeBlockQuotes)) {
+  for (const leaf of sectionLeaves(content, excludeBlockQuotes)) {
     if (leaf.type === "paragraph")
       yield* leaf.inline.split("\n");
   }
 }
 function requirementDefinitions(content, prefixes = REQUIREMENT_PREFIXES, options) {
   const ids = definitionIds(prefixes);
-  const parserForDefinitions = options?.excludeBlockQuotes ? htmlAsText : parser;
-  const leaves = leavesOf(content, parserForDefinitions, void 0, void 0, options?.excludeBlockQuotes);
+  const leaves = sectionLeaves(content, options?.excludeBlockQuotes);
   const out = [];
   leaves.forEach((leaf, at) => {
     if (leaf.type === "table") {
@@ -53339,25 +53343,6 @@ function checkDeploymentRollbackPlan(content, sectionType) {
 }
 
 // packages/validation/dist/hard-output-rules/rules/sp-rules.js
-var TABLE_ROW_START = /^[ \t]*\|/;
-var SP_CELL = /Story[ \t]*Points?/i;
-function namesSPColumn(cells) {
-  if (cells.some((cell2) => SP_CELL.test(cell2)))
-    return true;
-  const labels = cells.map((cell2) => cell2.replace(/[*_\s]/g, "").toUpperCase());
-  return labels.includes("ID") && (labels.includes("SP") || labels.includes("SPS"));
-}
-function checkSPNotInFRTable(content, sectionType) {
-  const violations = [];
-  for (const line of content.split("\n")) {
-    if (!TABLE_ROW_START.test(line))
-      continue;
-    if (!namesSPColumn(line.split("|")))
-      continue;
-    violations.push(makeViolation("sp_not_in_fr_table", sectionType, "FR table contains Story Points column \u2014 SP belongs only in Implementation Roadmap", line.substring(0, 120)));
-  }
-  return violations;
-}
 function checkUnevenSPDistribution(content, sectionType) {
   const sprintLabel = /(?:sprint|iteration)\s*\d+/i;
   const spCell = /\|\s*(\d+)\s*(?:SP|story\s*points?)/i;
@@ -53689,6 +53674,43 @@ function applicableDocumentRules(types) {
     const satisfier = SATISFIED_BY[rule];
     return satisfier === void 0 || types.includes(satisfier);
   });
+}
+
+// packages/validation/dist/hard-output-rules/rules/section-tables.js
+var LINE_END = /\r\n?|\n/;
+function sectionTables(content) {
+  const lines = content.split(LINE_END);
+  return sectionLeaves(content, true).filter(({ type }) => type === "table").map((table2) => {
+    const [header, ...rows] = table2.rows.map(cellTexts);
+    return { headerLine: lines[table2.map[0]], header, rows };
+  }).filter(({ header }) => header.some(Boolean));
+}
+
+// packages/validation/dist/hard-output-rules/rules/sp-column-rule.js
+var plainCell = (cell2) => cell2.replace(/[*_]/g, "").trim();
+var STORY_POINTS = /\bStory[ \t]*Points?\b/i;
+var SP_ALONE = /^SPs?$/i;
+var POINTS = /^~?\d+(?:\.\d+)?(?:[ \t]*[-–][ \t]*\d+(?:\.\d+)?)?[ \t]*(?:SPs?|pts?|points?)?$/i;
+var REQUIREMENT_HEADERS = /* @__PURE__ */ new Set([
+  "FR",
+  "NFR",
+  "FR ID",
+  "NFR ID",
+  "REQUIREMENT ID",
+  "REQUIREMENT",
+  "REQUIREMENTS"
+]);
+var REQUIREMENT_CELL = /^`?(?:FR|NFR(?:-[A-Z0-9]+)*)-\d+`?$/;
+var isOfRequirements = ({ header, rows }) => header.some((cell2) => REQUIREMENT_HEADERS.has(plainCell(cell2).toUpperCase())) || rows.some(([first]) => REQUIREMENT_CELL.test(first));
+function hasStoryPoints(table2) {
+  const { header, rows } = table2;
+  if (header.some((cell2) => STORY_POINTS.test(plainCell(cell2))))
+    return true;
+  const units = [...header.keys()].filter((at) => SP_ALONE.test(plainCell(header[at])));
+  return isOfRequirements(table2) && rows.some((row2) => units.some((at) => POINTS.test(plainCell(row2[at]))));
+}
+function checkSPNotInFRTable(content, sectionType) {
+  return sectionTables(content).filter(hasStoryPoints).map(({ headerLine }) => makeViolation("sp_not_in_fr_table", sectionType, "FR table contains Story Points column \u2014 SP belongs only in Implementation Roadmap", excerpt(headerLine)));
 }
 
 // packages/validation/dist/hard-output-rules/rules/database-rules.js
