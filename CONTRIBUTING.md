@@ -311,15 +311,22 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   `gate-linux` (Ubuntu 24.04) is split as architect-os splits its own
   (docs/design/platform-v3-srt.md §7 there): `gate-linux-plan` derives the
   plan from the commit, `{"checks":[…],"lanes":[1,…,n]}`: the checks of
-  `delivery-gate.json`, and the changed production files in lanes, one per
-  file up to `hosted.maxLanes` (15: GitHub's 20 concurrent jobs less the
-  four checks and `gate-macos`), the largest first to the lightest lane past
-  it, and one lane with no file when there are none. Then, at the same time,
+  `delivery-gate.json`, and as many mutation lanes as the change asks for:
+  its changed production lines times the measured cost of one
+  (`hosted.lane.secondsPerChangedLine`), over the time a lane should run
+  mutants (`hosted.lane.mutationSeconds`), and one lane when there are none.
+  A larger change starts more lanes, not longer ones, up to the 256 jobs of
+  a matrix; past them the plan says that each lane runs longer
+  (docs/design/work-follows-its-input.md). Then, at the same time,
   `gate-linux-check-<name>` runs one check in its sandbox and leaves a
   receipt bound to the head and the base, and `gate-linux-lane-<n>`
   (`gate-lane.yml`, reported as `gate-linux-lane-<n> / mutation`) derives
-  the plan again, refuses a number outside it, runs Stryker on its files
-  and leaves its manifest (lane, head, base, files) and the report. Each
+  the plan again, refuses a number outside it, lists every mutant whose span
+  overlaps a changed line with Stryker's own instrumenter
+  (`scripts/gate/mutants.mjs`), runs its share of that list and leaves its
+  manifest (lane, lanes, head, base, files), the digest of the list and the
+  report of its share. The mutants that are judged are those that run: a
+  file is not mutated whole for the lines that did not change. Each
   producer first runs, in its own copy, the checks of `hosted.before`
   (`build`), as the whole gate runs them first in its one: the `dist/` of
   the packages is not committed, and unit, perf and Stryker resolve
@@ -328,13 +335,16 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   judge `gate-linux` requires the success of every producer (any other
   result is red), derives the plan from its own checkout, refuses an
   announced plan that differs from it text for text, a receipt missing,
-  outside the plan or not byte for byte the one of its part, a lane report
-  that names a file outside its slice, and then judges the merged reports
+  outside the plan or not byte for byte the one of its part, and lane
+  reports that are not, together, the list every lane read (a mutant no lane
+  ran, or two did, gives another digest), and then judges the merged reports
   as the local gate judges its one (`collectHosted` in
-  `scripts/gate/gate-lib.mjs`). The unit suite is not sharded: it took
-  146 s on macOS in run 46535340162 (build 6.6 s, perf 10.7 s, ci-contract
-  8.5 s), and every lane with files runs that whole suite as Stryker's dry
-  run, so a lane is the longest path of a change to production code.
+  `scripts/gate/gate-lib.mjs`). Every lane says how long its mutants took
+  beside what was planned: when the two part, measure the two numbers of
+  `hosted.lane` again as its `source` says. The unit suite is not sharded:
+  it took 146 s on macOS in run 46535340162 (build 6.6 s, perf 10.7 s,
+  ci-contract 8.5 s), less than one lane. The timeouts of the jobs find a job
+  that hangs; they are not raised to let more work in.
   `gate-macos` (macOS 26) stays one job that runs the whole gate, as
   architect-os keeps its own. On Linux the jobs that run a sandbox install
   bubblewrap, socat and ripgrep from the Ubuntu archive and allow
