@@ -51,7 +51,7 @@ the prompt was written before the contract, and the repository's own standards a
    comment, those of the review included. The review has no size limit: a large diff is
    reviewed in parts, and each part must be approved. A
    block, a missing review, a last review without a verdict or a verdict of another head or of
-   another diff holds the merge, and so does a
+   another diff holds the merge, and so do a run started again that finds something after it and a
    review thread that a person with a role on the repository opened and nobody resolved; the
    advisory security review never does. Resolve a thread only when its finding is settled. See CONTRIBUTING.md, "Continuous integration".
 2. **Three reviews per branch.** A push to a pull request ready for review triggers review
@@ -59,7 +59,7 @@ the prompt was written before the contract, and the repository's own standards a
    model. The same head is not reviewed twice. The `claude-rereview` label grants one more
    review, of the same head too; it is the owner's to set, and the next push or a re-run uses
    it. A later review reads what the last one has not read of each file, and answers for the
-   Blockers it left open. When the result of an earlier review cannot be read, the review
+   Blockers the reviews before left open. When the result of an earlier review cannot be read, the review
    blocks, names that run and says what to do.
    Push once per verdict, with every blocker of that
    verdict fixed, and never while a `PR Review` run is in progress on the pull request:

@@ -157,6 +157,8 @@ class FakeGitHub:
             return [run for run in self.gate_runs if run["conclusion"] == "success"]
         if path.startswith(f"{prefix}/actions/workflows/claude-review.yml/runs?"):
             return self.reviews
+        if path == f"{prefix}/pulls?state=open&base=main&head={REPO.split('/')[0]}:ci%2Fchange":
+            return [self.pr]
         if path == f"{prefix}/actions/runs/{GATE_RUN}/jobs?filter=all":
             return self.jobs
         match = re.fullmatch(re.escape(prefix) + r"/actions/runs/(\d+)/jobs\?filter=all", path)
@@ -273,6 +275,15 @@ class MergeRuleTests(unittest.TestCase):
         _, result = self.resolve(api, source=review_run())
         self.assertEqual(len(api.writes), 1)
         self.assertEqual(result["tested_sha"], MERGED)
+
+    def test_a_review_of_an_older_head_that_ends_last_merges_the_present_one(self):
+        # Its session was started again, and the merge of the present head waited for what it says.
+        older = review_run(head=OLD_HEAD, id=OLD_REVIEW_RUN)
+        api = FakeGitHub(reviews=[review_run(), older], said={REVIEW_RUN: "approve", OLD_REVIEW_RUN: "approve"})
+        self.resolve(api, source=older)
+        self.assertEqual([body["sha"] for _, _, body in api.writes], [HEAD])
+        blocks = FakeGitHub(reviews=api.reviews, said={REVIEW_RUN: "approve", OLD_REVIEW_RUN: "block"})
+        self.held(blocks, "a Claude review of another head", source=older)
 
     def test_a_block_verdict_holds(self):
         message, ns = self.held(FakeGitHub(said={REVIEW_RUN: "block"}), "verdict is block")

@@ -386,7 +386,8 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   writes. An attempt whose budget admits no review is passed over, and what
   the run said before stands; a last review that gave no verdict holds the
   merge, and no older one stands in for it. So does a verdict on another diff
-  than the one the merge makes. No comment is read. A block, a review that is
+  than the one the merge makes, and a run started again that finds something
+  after that review. No comment is read. A block, a review that is
   still running, a missing one, or one of another head holds the merge; a red
   gate refuses it; a `hold` or `do-not-merge` label, or "do not merge" in the
   title, holds it.
@@ -455,7 +456,7 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   `github-actions[bot]` in as many comments as needed, and ends with the
   verdict. A file that can be neither shown to the sessions nor recognised as
   an image or a font blocks. A later review reads what the last one has not
-  read, and answers for the Blockers it left open; when the result of an
+  read, and answers for the Blockers still open; when the result of an
   earlier review cannot be read, it blocks, names that run and says what to
   do. The OAuth secret is a repository secret: "What differs" in the decision
   says why. Only `claude[bot]` may trigger the action (`allowed_bots`). There
