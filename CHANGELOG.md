@@ -6,6 +6,14 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### The Claude reviews read a pull request of any size, from the files of `main`
+
+- **A pull request no longer changes its own review.** It only starts `claude-review-request.yml`, which holds nothing. Both reviews run on `workflow_run`, from the files of `main`.
+- **No ceiling on the size of a change.** A job writes the input once with git: the 300 files and 20,000 lines that GitHub presents no longer bound a review. The diff is divided into parts of 512 KiB, one session answers for each, and every part must be approved. The security review keeps every finding.
+- **The verdict is a step, not a comment.** The sessions have no shell, no web access and nothing to post with. A job without a model posts their answers and ends with `Verdict approve` or `Verdict block`, which the resolver reads. The comment hook, the receipt parser and the rewriting of the owner mention's answers are gone with the comments they watched.
+- **A later review reads what the last one has not read, and forgets no Blocker.** It is decided for each file on both of its versions, from the record of what the last review was shown, so a merge that undoes `main` is read, and so is an image that becomes a script. The Blockers of an earlier review stay open until a session says why they are settled; a review whose result cannot be read blocks the next one.
+- **No byte hides a file.** A file git takes for binary is shown as text, or named when it is an image or a font. One that can be neither shown nor recognised blocks. [The decision, its bounds and what was rejected](docs/design/reviews-of-any-size.md).
+
 ### The gate takes the time of a small change, whatever the change
 
 - **A mutation lane runs the mutants that are judged, and no others.** Whole files were mutated and only the mutants on changed lines were judged: 9,729 run for 1,308 judged on the four last pull requests. The lanes now share the mutants themselves, listed with the tool's own instrumenter (`scripts/gate/mutants.mjs`), and a plugin of the tool leaves out what another lane runs. On the change of pull request 511 the 34 mutants judged have the same results in 52 s as in the 872 s of whole files.

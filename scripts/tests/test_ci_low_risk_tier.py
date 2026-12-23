@@ -19,7 +19,7 @@ LISTED = json.loads((ROOT / "ci.json").read_text())["low_risk_files"]
 
 def resolver():
     text = (ROOT / ".github/workflows/pipeline-post-merge.yml").read_text()
-    source = text.split("          python3 - <<'PY'\n", 1)[1].split(
+    source = text.split("          python3 -I - <<'PY'\n", 1)[1].split(
         "\n          PY", 1
     )[0]
     namespace = {"__name__": "resolver_test"}
@@ -46,6 +46,8 @@ def pull(login="dependabot[bot]", kind="Bot"):
         "number": 7,
         "state": "open",
         "draft": False,
+        "created_at": "2026-12-01T00:00:00Z",
+        "head": {"ref": "dependabot/npm_and_yarn/x", "sha": HEAD},
         "title": "deps: bump x",
         "labels": [],
         "user": {"login": login, "type": kind},
@@ -66,7 +68,7 @@ class FakeApi:
                 name if isinstance(name, dict) else {"filename": name}
                 for name in self.files
             ]
-        return []  # no review run, no comment: the reviewed path holds
+        return []  # no review run: the reviewed path holds
 
     def request(self, method, path, body=None):
         if (method, path) == ("GET", f"/repos/{REPO}/contents/ci.json"):

@@ -218,6 +218,16 @@ class ObservationNeverDecides(unittest.TestCase):
                     self.assertEqual(ns["main"](), decision)
         self.assertEqual(len(reached), 2, "the bounded verifier was reached")
 
+    def test_the_receipt_of_a_review_is_that_of_the_head_it_reviewed(self):
+        # A review is a run of main: its head_sha is main's commit, its title names the head.
+        asked = []
+        self.ns.update(_decide=lambda: 0, observe_receipt=lambda _, sha, __: asked.append(sha) or "line")
+        source = {"event": "workflow_run", "head_branch": "main", "path": ".github/workflows/claude-review.yml",
+                  "display_title": f"PR Review feat/x {HEAD}", "head_sha": OLD_HEAD}
+        (self.dir / "event.json").write_text(json.dumps({"workflow_run": source}))
+        self.ns["main"]()
+        self.assertEqual(asked, [HEAD])
+
     def test_a_valid_receipt_is_published_after_the_decision(self):
         order = []
         self.ns.update(_decide=lambda: order.append("decide") or 0,

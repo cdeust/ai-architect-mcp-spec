@@ -24,12 +24,10 @@ Conventional commits, staged file-by-file. One PR per concern. A pull request me
 CI is green and a review verdict is posted on it; the owner does not gate merges by hand.
 What the resolver cannot merge, the owner merges by hand, as architect-os documents
 (docs/infrastructure.md there, "Denial of service: a pull request that nothing merges"): a
-pull request that edits `claude-review.yml` (the action refuses to review a workflow file
-that differs from main's, so no verdict comes), a pull request from a fork (no review job
-runs for it), a Dependabot update that is not low-risk (Dependabot's runs get no
-review secret), and a pull request that changes what judges it (the gate workflows,
-`.github/gate/`, `claude-review.yml`, `pnpm-workspace.yaml`, any `.npmrc`, or a file listing
-GitHub may have cut at 3000, held by the resolver; the
+pull request from a fork (no review is made of it), a Dependabot update that is not low-risk
+(Dependabot's own get no review), and a pull request that changes what judges pull requests
+(the gate workflows, `.github/gate/`, `claude-review.yml`, `pnpm-workspace.yaml`, any `.npmrc`,
+or a file listing GitHub may have cut at 3000, held by the resolver; the
 lockfile entry of better-sqlite3, `onlyBuiltDependencies` or the hosted lanes, refused by the
 gate: CONTRIBUTING.md, "Continuous integration"). No agent merges, by hand or otherwise.
 CI is the authority: it exists to catch regressions and enforce the engineering standards.
@@ -44,15 +42,21 @@ the prompt was written before the contract, and the repository's own standards a
 1. **The gate and the Claude review of the head decide the merge** (owner decision of
    30 November 2026: this CI mirrors the one of `cdeust/architect-os`). The resolver merges
    a pull request when the jobs `gate-linux` and `gate-macos` of `gate.yml`, the required
-   checks of `main`, succeeded on its head, and the latest verdict `claude[bot]` posted
-   with the link of a `claude-review.yml` run of that same head is `Verdict: approve`. A
+   checks of `main`, succeeded on its head, and the last Claude review of that same head ended
+   with the step `Verdict approve`. The review runs from the files of `main`
+   ([decision](design/reviews-of-any-size.md)); the resolver reads the step and never a
+   comment, those of the review included. The review has no size limit: a large diff is
+   reviewed in parts, and each part must be approved. A
    block, a missing review or a verdict of another head holds the merge, and so does a
    review thread that a person with a role on the repository opened and nobody resolved; the
    advisory security review never does. Resolve a thread only when its finding is settled. See CONTRIBUTING.md, "Continuous integration".
 2. **Three reviews per branch.** A push to a pull request ready for review triggers review
-   admission. The budget counts successful workflow runs for that pull request and branch
-   whose review action step succeeded. Its final receipt check must observe a published
-   verdict of the run; an action that stops at its progress comment spends no round.
+   admission. The budget counts the review runs of the pull request whose every part ran the
+   model. The same head is not reviewed twice. The `claude-rereview` label grants one more
+   review, of the same head too; it is the owner's to set, and the next push or a re-run uses
+   it. A later review reads what the last one has not read of each file, and answers for the
+   Blockers it left open. When the result of an earlier review cannot be read, the review
+   blocks, names that run and says what to do.
    Push once per verdict, with every blocker of that
    verdict fixed, and never while a `PR Review` run is in progress on the pull request:
    the review would land on a commit that is no longer the head.
@@ -112,17 +116,16 @@ the prompt was written before the contract, and the repository's own standards a
    `ci.json` after the validator stopped requiring it.
 10. **Work in small batches, in a draft.** Open a draft pull request as soon as the first
     commit exists, and push each batch to it. Routines leave drafts alone
-    (rule 7), and draft pushes spend none of rule 2's three reviews because the review
-    jobs skip drafts ([budget job](../.github/workflows/claude-review.yml#L31),
-    [review job](../.github/workflows/claude-review.yml#L70)). In
+    (rule 7), and draft pushes spend none of rule 2's three reviews because the budget
+    job admits no draft (`scripts/ci_review_runs.py`, `pull_of`). In
     [PR #374](https://github.com/cdeust/ai-architect-mcp-spec/pull/374) (2026-11-19),
     the autopilot pushed its own fix (`42423f2`) while the session's commits were still
     local, so the branch diverged. Owner decision of 19 November 2026: sessions
     work in small batches.
     Mark the pull request ready once a successful run of `gate.yml` on the current head has
     `gate-linux` and `gate-macos` passing. Marking it ready starts the Claude review of that
-    head, a reviewer other than its author
-    ([`ready_for_review`](../.github/workflows/claude-review.yml#L10)).
+    head, a reviewer other than its author (`ready_for_review`, in
+    `.github/workflows/claude-review-request.yml`).
     Make each batch worth a hosted run, such as one pass or one slice.
     Run `git fetch` before working on the branch and before every push. Read and
     integrate commits pushed by another author, including the autopilot, before pushing.
@@ -151,10 +154,9 @@ API, on any machine; it does not ask for a local verdict.
 A job that checks out `main` to read a trusted file (the budget script of the
 review, a composite action) cannot use one a pull request introduces until it
 has landed there. Land the file and its locked dependencies before the pull
-request that makes a job read it. The credential-bearing jobs read the default
-branch: `claude-review.yml` checks out `.github/claude-review/` from `main`
-(`ref: main`), never from the pull request. `.github/claude-security-review/`
-is still read from the commit GitHub runs the workflow from.
+request that makes a job read it. Both Claude reviews are served from the default
+branch whole, workflow file included, so a pull request that changes them is reviewed
+by the files it replaces, and its own take effect once it has landed.
 [Installation failure on #391](https://github.com/cdeust/ai-architect-mcp-spec/actions/runs/45016524062)
 
 `.github/actions/claude-subscription-quota/` no longer measures a quota (owner

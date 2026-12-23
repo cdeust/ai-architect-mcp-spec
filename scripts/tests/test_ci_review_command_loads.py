@@ -49,12 +49,12 @@ class ReviewCommandLoads(unittest.TestCase):
     def test_the_review_runs_no_shell_and_the_command_asks_for_none(self):
         # Owner decision 2026-11-30: the review is architect-os's. The managed settings it
         # installs deny Bash; the diff reaches the reviewer as files (review-input/), so the
-        # command must not send it to gh.
+        # command must not send it to gh. It returns its findings and posts nothing.
         workflow = REVIEW.read_text()
         match = re.search(r'--allowedTools\s+("[^"]*")', workflow)
         self.assertIsNotNone(match, "claude-review.yml passes no --allowedTools")
         allowed = shlex.split(match.group(1))[0].split(",")
-        self.assertEqual(allowed, ["mcp__github_inline_comment__create_inline_comment"])
+        self.assertEqual(allowed, ["Read", "Grep", "Glob"])
         settings = json.loads((ROOT / ".github/claude-review/managed-settings.json").read_text())
         self.assertIn("Bash", settings["permissions"]["deny"])
         command = COMMAND.read_text()
@@ -82,7 +82,9 @@ class ReviewCommandLoads(unittest.TestCase):
             self.assertIn(generated, text)
 
     def test_the_review_command_applies_review_md(self):
-        self.assertIn("REVIEW.md", COMMAND.read_text())
+        # The working directory of the review is main: the pull request's copy is under review-input/head/.
+        self.assertIn("In CI, your working directory is the destination branch: read `REVIEW.md` there.", COMMAND.read_text())
+        self.assertNotIn("review-input", COMMAND.read_text())
 
 
 if __name__ == "__main__":

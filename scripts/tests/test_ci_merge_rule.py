@@ -3,9 +3,11 @@
 The resolver of pipeline-post-merge.yml merges a pull request when the two jobs of
 gate.yml, gate-linux and gate-macos, succeeded on its head and the Claude review of that
 same head approves (`_review_approves`). Everything else holds or refuses: a block, a
-verdict of another head, a verdict no review run of the head links, a red gate, a missing
-review, a veto label. The advisory security review (claude-security-review.yml) is never
-read. The two job names are the required checks of docs/design/ruleset-main.json.
+verdict of another head, a run that is no review of the default branch's file, a red gate,
+a missing review, a veto label. No comment is read, and the advisory security review
+(claude-security-review.yml) is not either. How a run is bound to a head is in
+test_ci_review_dictates_merge.py. The two job names are the required checks of
+docs/design/ruleset-main.json.
 
 Each scenario drives resolve() from the workflow_run event to the PUT of the merge, with
 a fake GitHub that answers the reads the resolver makes and records the writes.
@@ -34,7 +36,7 @@ SECURITY_RUN = 700
 
 def resolver():
     text = (WORKFLOWS / "pipeline-post-merge.yml").read_text()
-    source = text.split("          python3 - <<'PY'\n", 1)[1].split("\n          PY", 1)[0]
+    source = text.split("          python3 -I - <<'PY'\n", 1)[1].split("\n          PY", 1)[0]
     namespace = {"__name__": "resolver_test"}
     exec(compile(textwrap.dedent(source), "trusted_resolver", "exec"), namespace)
     return namespace
@@ -57,17 +59,22 @@ def gate_run(**changes):
     return {**run, **changes}
 
 
-def review_run(**changes):
+def review_run(head=HEAD, branch="ci/change", **changes):
+    """A review as GitHub lists it: a run of main, whose title names what it reviewed."""
+    title = f"PR Review {branch} {head}"
     run = {
         "id": REVIEW_RUN,
         "run_attempt": 1,
-        "name": "PR Review",
+        "name": title,
+        "display_title": title,
         "path": ".github/workflows/claude-review.yml",
-        "event": "pull_request",
+        "event": "workflow_run",
         "status": "completed",
         "conclusion": "success",
-        "head_sha": HEAD,
+        "head_branch": "main",
+        "head_sha": "d" * 40,
         "head_repository": {"full_name": REPO},
+        "created_at": "2026-11-30T10:00:00Z",
     }
     return {**run, **changes}
 
@@ -81,30 +88,24 @@ def gate_jobs(linux="success", macos="success"):
     ]
 
 
-def comment(verdict, run_id=REVIEW_RUN, login="claude[bot]", kind="Bot",
-            updated="2026-11-30T10:00:00Z", link=True):
-    lines = ["Review done.", ""]
-    if link:
-        lines.append(f"[View job run](https://github.com/{REPO}/actions/runs/{run_id})")
-    lines.append(f"Verdict: {verdict}")
-    return {"user": {"login": login, "type": kind}, "body": "\n".join(lines), "updated_at": updated}
-
-
 class FakeGitHub:
-    """The GitHub the resolver reads: one pull request, its gate run, its review runs."""
+    """The GitHub the resolver reads: one pull request, its gate run, its review runs.
 
-    def __init__(self, *, jobs=None, reviews=None, reviewed=(REVIEW_RUN,), comments=(),
-                 labels=(), gate_runs=None, files=("packages/core/src/a.ts",), threads=((),)):
+    `said` is the verdict of each review run, by its id; a run without one made no review.
+    """
+
+    def __init__(self, *, jobs=None, reviews=None, said=None, labels=(), gate_runs=None,
+                 files=("packages/core/src/a.ts",), threads=((),)):
         self.jobs = gate_jobs() if jobs is None else jobs
         self.reviews = [review_run()] if reviews is None else reviews
-        self.reviewed = set(reviewed)
-        self.comments = list(comments)
+        self.said = {REVIEW_RUN: "approve"} if said is None else said
         self.gate_runs = [gate_run()] if gate_runs is None else gate_runs
         self.pr = {
             "number": PR, "state": "open", "draft": False, "merged": False,
             "title": "ci: a change", "labels": [{"name": name} for name in labels],
             "user": {"login": "cdeust", "type": "User"},
-            "head": {"sha": HEAD, "repo": {"full_name": REPO}},
+            "created_at": "2026-11-30T09:00:00Z",
+            "head": {"sha": HEAD, "ref": "ci/change", "repo": {"full_name": REPO}},
             "base": {"ref": "main", "repo": {"full_name": REPO}},
             "changed_files": len(files),
         }
@@ -144,13 +145,12 @@ class FakeGitHub:
             return self.reviews
         if path == f"{prefix}/actions/runs/{GATE_RUN}/jobs?filter=all":
             return self.jobs
-        match = re.fullmatch(re.escape(prefix) + r"/actions/runs/(\d+)/jobs", path)
+        match = re.fullmatch(re.escape(prefix) + r"/actions/runs/(\d+)/jobs\?filter=all", path)
         if match:
-            outcome = "success" if int(match[1]) in self.reviewed else "skipped"
-            return [{"name": "Claude review",
-                     "steps": [{"name": "PR Review", "conclusion": outcome}]}]
-        if path == f"{prefix}/issues/{PR}/comments":
-            return self.comments
+            verdict = self.said.get(int(match[1]))
+            return [{"name": "Claude review verdict", "run_attempt": 1, "steps": [
+                {"name": f"Verdict {word}", "conclusion": "success" if word == verdict else "skipped"}
+                for word in ("approve", "block")]}] if verdict else []
         if path == f"{prefix}/pulls/{PR}/files":
             return [{"filename": name} for name in self.files]
         raise AssertionError(f"unexpected records {path}")
@@ -182,7 +182,7 @@ class MergeRuleTests(unittest.TestCase):
         return str(caught.exception), ns
 
     def test_green_gate_and_an_approve_of_this_head_merge(self):
-        api = FakeGitHub(comments=[comment("approve")])
+        api = FakeGitHub()
         _, result = self.resolve(api)
         self.assertEqual(api.writes, [("PUT", f"/repos/{REPO}/pulls/{PR}/merge",
                                        {"sha": HEAD, "merge_method": "squash"})])
@@ -200,29 +200,29 @@ class MergeRuleTests(unittest.TestCase):
             ((".github/workflows/claude-review.yml",), ".github/workflows/claude-review.yml"),
         ):
             with self.subTest(files=files):
-                message, _ = self.held(FakeGitHub(comments=[comment("approve")], files=files),
-                                       "merge held: the PR changes what judges it, and the owner merges it by hand: ")
+                message, _ = self.held(FakeGitHub(files=files),
+                                       "merge held: the PR changes what judges pull requests, and the owner merges it by hand: ")
                 self.assertTrue(message.endswith(named), message)
 
     def test_an_npmrc_anywhere_is_held_for_the_owner_s_hand(self):
         # Review L2 of #419: the install reads the PR's .npmrc (modules-dir, virtual-store-dir).
         for files in ((".npmrc",), ("packages/core/.npmrc",)):
             with self.subTest(files=files):
-                message, _ = self.held(FakeGitHub(comments=[comment("approve")], files=files),
-                                       "merge held: the PR changes what judges it")
+                message, _ = self.held(FakeGitHub(files=files),
+                                       "merge held: the PR changes what judges pull requests")
                 self.assertTrue(message.endswith(files[0]), message)
 
     def test_a_listing_that_may_be_partial_is_held(self):
         # Review L1 of #419: GitHub lists 3000 files at most; a gate workflow beyond them would go unseen.
         many = [f"docs/f{i}.md" for i in range(3000)]
-        api = FakeGitHub(comments=[comment("approve")], files=many)
+        api = FakeGitHub(files=many)
         self.held(api, "merge held: GitHub lists the PR's files only in part, and the owner merges it by hand")
-        api = FakeGitHub(comments=[comment("approve")], files=many[:2999])
+        api = FakeGitHub(files=many[:2999])
         self.resolve(api)
         self.assertEqual(len(api.writes), 1)
         for listed, declared in ((1, 2), (2, 1), (1, None)):
             with self.subTest(listed=listed, declared=declared):
-                api = FakeGitHub(comments=[comment("approve")], files=many[:listed])
+                api = FakeGitHub(files=many[:listed])
                 api.pr["changed_files"] = declared
                 self.held(api, "merge held: GitHub lists the PR's files only in part")
 
@@ -231,82 +231,81 @@ class MergeRuleTests(unittest.TestCase):
                       ("docs/gate.yml",), ("scripts/gate/gate-lib.mjs",), ("packages/x/pnpm-workspace.yaml",),
                       ("docs/npmrc.md",), ("x.npmrc",)):
             with self.subTest(files=files):
-                api = FakeGitHub(comments=[comment("approve")], files=files)
+                api = FakeGitHub(files=files)
                 self.resolve(api)
                 self.assertEqual(len(api.writes), 1)
 
     def test_the_review_finishing_last_merges_on_the_gate_of_the_same_head(self):
-        api = FakeGitHub(comments=[comment("approve")])
+        api = FakeGitHub()
         _, result = self.resolve(api, source=review_run())
         self.assertEqual(len(api.writes), 1)
         self.assertEqual(result["tested_sha"], MERGED)
 
     def test_a_block_verdict_holds(self):
-        message, ns = self.held(FakeGitHub(comments=[comment("block")]), "verdict is block")
+        message, ns = self.held(FakeGitHub(said={REVIEW_RUN: "block"}), "verdict is block")
         self.assertTrue(message.startswith(ns["WAITING"]))
 
     def test_an_approve_of_an_older_head_holds(self):
-        # The older head's review run is not a run of this head: its link counts for nothing.
-        older = comment("approve", run_id=OLD_REVIEW_RUN)
-        self.held(FakeGitHub(comments=[older]), "has not posted a verdict on this head")
-
-    def test_a_verdict_not_linked_to_the_review_run_is_ignored(self):
-        for unlinked in (comment("approve", link=False),
-                         comment("approve", run_id=REVIEW_RUN * 10 + 1)):
-            with self.subTest(body=unlinked["body"]):
-                self.held(FakeGitHub(comments=[unlinked]), "has not posted a verdict")
+        older = review_run(head=OLD_HEAD, id=OLD_REVIEW_RUN)
+        self.held(FakeGitHub(reviews=[older], said={OLD_REVIEW_RUN: "approve"}),
+                  "no Claude review ran on this head")
 
     def test_an_approve_with_a_failed_gate_job_does_not_merge(self):
         for linux, macos in (("failure", "success"), ("success", "failure"),
                              ("cancelled", "success"), ("success", "skipped")):
             with self.subTest(linux=linux, macos=macos):
-                api = FakeGitHub(jobs=gate_jobs(linux, macos), comments=[comment("approve")])
+                api = FakeGitHub(jobs=gate_jobs(linux, macos))
                 message, ns = self.held(api, "source merge gate requires completed")
                 # A red gate is a refusal, not a wait: the run ends red.
                 self.assertFalse(message.startswith(ns["WAITING"]))
 
     def test_an_approve_without_a_green_gate_of_this_head_holds(self):
         # Woken by the review, the resolver finds no successful gate run of the head.
-        api = FakeGitHub(gate_runs=[gate_run(conclusion="failure")],
-                         comments=[comment("approve")])
+        api = FakeGitHub(gate_runs=[gate_run(conclusion="failure")])
         self.held(api, "gate has not succeeded on this head", source=review_run())
 
     def test_a_missing_or_skipped_review_holds(self):
-        self.held(FakeGitHub(reviews=[], comments=[comment("approve")]),
+        self.held(FakeGitHub(reviews=[]), "no Claude review ran on this head")
+        self.held(FakeGitHub(said={}), "no Claude review ran on this head")
+        self.held(FakeGitHub(reviews=[review_run(conclusion="failure")], said={}),
                   "no Claude review ran on this head")
-        self.held(FakeGitHub(reviewed=(), comments=[comment("approve")]),
-                  "no Claude review ran on this head")
-        self.held(FakeGitHub(reviews=[review_run(conclusion="failure")],
-                             comments=[comment("approve")]),
-                  "no Claude review ran on this head")
-        self.held(FakeGitHub(), "has not posted a verdict on this head")
+
+    def test_a_review_that_has_not_ended_holds(self):
+        running = review_run(id=REVIEW_RUN + 1, status="in_progress", conclusion=None)
+        self.held(FakeGitHub(reviews=[running, review_run()]), "a Claude review of this head has not ended")
 
     def test_a_block_of_the_security_review_does_not_hold(self):
-        # The security review posts as github-actions[bot] and links its own run, never a
-        # run of claude-review.yml; the resolver reads neither (claude-security-review.yml).
-        security = [
-            comment("block", run_id=SECURITY_RUN, login="github-actions[bot]"),
-            comment("block", run_id=REVIEW_RUN, login="github-actions[bot]",
-                    updated="2026-11-30T11:00:00Z"),
-            comment("block", run_id=SECURITY_RUN, updated="2026-11-30T11:00:00Z"),
-        ]
-        api = FakeGitHub(comments=[comment("approve"), *security])
+        # It has a title and a file of its own; its run is not a run of claude-review.yml.
+        security = review_run(id=SECURITY_RUN, path=".github/workflows/claude-security-review.yml")
+        api = FakeGitHub(reviews=[security, review_run()], said={SECURITY_RUN: "block", REVIEW_RUN: "approve"})
         self.resolve(api)
         self.assertEqual(len(api.writes), 1)
 
-    def test_only_an_authenticated_claude_bot_comment_is_a_verdict(self):
-        for login, kind in (("cdeust", "User"), ("claude[bot]", "User"),
-                            ("claude", "Bot"), ("github-actions[bot]", "Bot")):
-            with self.subTest(login=login, kind=kind):
-                forged = comment("approve", login=login, kind=kind)
-                self.held(FakeGitHub(comments=[forged]), "has not posted a verdict")
+    def test_no_comment_is_read(self):
+        # The fake GitHub has none to give, so a read of the comments would fail each scenario above.
+        jobs = yaml.safe_load((WORKFLOWS / "pipeline-post-merge.yml").read_text())["jobs"]
+        self.assertFalse(re.search(r"/comments\b", jobs["resolve"]["steps"][0]["run"]), "the resolver reads comments")
+
+    def test_the_pipeline_finishing_last_merges_on_the_gate_of_the_same_head(self):
+        pipeline = gate_run(id=800, name="Pipeline", path=".github/workflows/pipeline.yml")
+        api = FakeGitHub()
+        self.resolve(api, source=pipeline)
+        self.assertEqual(len(api.writes), 1)
+        fork = {**pipeline, "head_repository": {"full_name": "someone/fork"}}
+        self.held(FakeGitHub(), "source head repository differs", source=fork)
+
+    def test_a_run_that_is_no_review_of_main_s_file_wakes_nothing(self):
+        for changes in ({"event": "pull_request"}, {"head_branch": "ci/change"},
+                        {"path": ".github/workflows/other.yml"}, {"display_title": "PR Review"}):
+            with self.subTest(**changes):
+                self.held(FakeGitHub(), "", source=review_run(**changes))
 
     def test_a_veto_holds_a_green_approved_pull_request(self):
         for labels in (("hold",), ("do-not-merge",), ("HOLD",)):
             with self.subTest(labels=labels):
-                self.held(FakeGitHub(labels=labels, comments=[comment("approve")]),
+                self.held(FakeGitHub(labels=labels),
                           "PR label holds merge")
-        api = FakeGitHub(comments=[comment("approve")])
+        api = FakeGitHub()
         api.pr["title"] = "ci: x (do not merge)"
         self.held(api, "PR title holds merge")
 
@@ -314,32 +313,32 @@ class MergeRuleTests(unittest.TestCase):
         """Pull request 513 merged with four of them open."""
         for association in ("OWNER", "MEMBER", "COLLABORATOR"):
             with self.subTest(association=association):
-                self.held(FakeGitHub(threads=[[thread(association)]], comments=[comment("approve")]),
+                self.held(FakeGitHub(threads=[[thread(association)]]),
                           "merge held: 1 open review thread(s): scripts/a.py:12")
         moved = [[thread(), thread(path="scripts/b.py", line=None)]]
-        self.held(FakeGitHub(threads=moved, comments=[comment("approve")]),
+        self.held(FakeGitHub(threads=moved),
                   "2 open review thread(s): scripts/a.py:12, scripts/b.py:outdated")
 
     def test_a_finding_past_the_first_page_holds(self):
         pages = [[thread(resolved=True)] * 100, [thread("NONE")] * 100, [thread(path="scripts/c.py")]]
-        self.held(FakeGitHub(threads=pages, comments=[comment("approve")]), "scripts/c.py:12")
+        self.held(FakeGitHub(threads=pages), "scripts/c.py:12")
 
     def test_a_settled_finding_and_a_stranger_s_comment_hold_nothing(self):
         threads = [[thread(resolved=True), thread("NONE"), thread("CONTRIBUTOR"),
                     {**thread(), "comments": {"nodes": []}}]]
-        api = FakeGitHub(threads=threads, comments=[comment("approve")])
+        api = FakeGitHub(threads=threads)
         self.resolve(api)
         self.assertEqual(len(api.writes), 1)
 
     def test_an_answer_without_threads_does_not_merge(self):
         for answer in ({"errors": [{"message": "no"}]}, {"data": None}, {"data": {"repository": None}}):
             with self.subTest(answer=answer):
-                api = FakeGitHub(comments=[comment("approve")])
+                api = FakeGitHub()
                 api.page_of_threads = lambda _, answer=answer: answer
                 self.held(api, "GitHub returned no review threads")
 
     def test_a_head_that_advanced_after_its_gate_holds(self):
-        api = FakeGitHub(comments=[comment("approve")])
+        api = FakeGitHub()
         api.pr["head"]["sha"] = OLD_HEAD
         self.held(api, "PR head advanced after testing")
 

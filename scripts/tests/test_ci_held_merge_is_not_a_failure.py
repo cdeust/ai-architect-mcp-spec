@@ -16,7 +16,7 @@ ENGINE = ROOT / ".github/workflows/pipeline-post-merge.yml"
 
 def resolver():
     text = ENGINE.read_text()
-    source = text.split("          python3 - <<'PY'\n", 1)[1].split(
+    source = text.split("          python3 -I - <<'PY'\n", 1)[1].split(
         "\n          PY", 1
     )[0]
     namespace = {"__name__": "resolver_test"}
@@ -58,9 +58,9 @@ def run_main(outcome):
 WAITS = (
     "merge held: gate has not succeeded on this head",
     "merge held: no Claude review ran on this head",
-    "merge held: Claude has not posted a verdict on this head",
+    "merge held: a Claude review of this head has not ended",
     "merge held: Claude review verdict is block",
-    "merge held: the PR changes what judges it, and the owner merges it by hand: ",
+    "merge held: the PR changes what judges pull requests, and the owner merges it by hand: ",
     "merge held: GitHub lists the PR's files only in part, and the owner merges it by hand",
     "PR head advanced after testing",
 )
