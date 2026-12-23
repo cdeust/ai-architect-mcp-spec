@@ -31,7 +31,7 @@ const startPipelineInput = () => ({
     reviewed_define_v1: ReviewedDefineFilesSchema.optional()
         .describe("Start Plan alone from the host-accepted Define. Supply both exact compact JSON files with terminal LF, plan_step and accepted_intent_v1. The host verifies the Git merge."),
     define_grounding_v1: DefineGroundingSchema.optional()
-        .describe("Hosted Define only. Host-supplied Codebase graph counts and exact matches at the selected commit."),
+        .describe("Hosted Define only. Host-supplied Codebase graph counts, exact matches, cited paths and unresolved references at the selected commit."),
     planning_stage: z.literal("define").optional()
         .describe("Run Define alone from a complete accepted_intent_v1 with plan_step and prd_context. Ends after independent review without asking questions or drafting a Plan."),
     impact_evidence_v1: ImpactEvidenceInputSchema.optional()
