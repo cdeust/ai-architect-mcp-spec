@@ -29,10 +29,16 @@ describe("PipelineState", () => {
   it("holds a thousand errors, each with its kind, in their order", () => {
     const long = "x".repeat(200_000);
     let state = freshState();
-    for (let i = 0; i < 1_000; i++) state = appendError(state, `error ${i}`, i % 2 ? "structural" : "section_failure");
+    const kinds = ["section_failure", "structural", "upstream_failure"] as const;
+    for (let i = 0; i < 1_000; i++) state = appendError(state, `error ${i}`, kinds[i % 3]!);
     const parsed = PipelineStateSchema.parse(appendError(state, long, "section_failure"));
     expect(parsed.errors).toEqual([...Array.from({ length: 1_000 }, (_, i) => `error ${i}`), long]);
-    expect(parsed.error_kinds).toEqual(parsed.errors.map((_, i) => i % 2 ? "structural" : "section_failure"));
+    expect(parsed.error_kinds).toEqual([...Array.from({ length: 1_000 }, (_, i) => kinds[i % 3]), "section_failure"]);
+  });
+
+  it("holds neither before the first of them", () => {
+    const { clarifications: _asked, errors: _errors, error_kinds: _kinds, ...started } = freshState();
+    expect(PipelineStateSchema.parse(started)).toMatchObject({ clarifications: [], errors: [], error_kinds: [] });
   });
 });
 
