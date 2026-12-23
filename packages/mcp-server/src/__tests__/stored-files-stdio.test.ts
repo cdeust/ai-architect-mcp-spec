@@ -19,7 +19,6 @@ import { tryCreateEvidenceRepository } from "@prd-gen/core";
 import { startStdioServer, type StdioServer } from "./stdio-server.js";
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), "..", "..", "..", "..");
-const TEST_TIMEOUT_MS = 60_000;
 
 // Skipped when better-sqlite3 cannot be loaded here: the server then opens
 // neither database and flushes no observation (same contract as
@@ -49,7 +48,7 @@ beforeAll(async () => {
     // os.homedir() reads HOME on POSIX and USERPROFILE on Windows.
     env: { HOME: home, USERPROFILE: home },
   });
-}, TEST_TIMEOUT_MS);
+});
 
 afterAll(async () => {
   await server?.close();
@@ -101,6 +100,5 @@ describe.skipIf(!sqliteAvailable)("what the server writes, and where (#243)", ()
       const privacy = readFileSync(join(REPO, "PRIVACY.md"), "utf-8");
       for (const name of stored) expect(privacy, `PRIVACY.md does not name ${name}`).toContain(`~/.prd-gen/${name}`);
     },
-    TEST_TIMEOUT_MS,
   );
 });

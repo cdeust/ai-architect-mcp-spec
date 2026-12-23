@@ -29,16 +29,16 @@ import { persistedReview } from "./review-dispatch.js";
 import type { DefineHandoffV1 } from "@prd-gen/core";
 import {
   matchesPlanModel, PLAN_DRAFT_REFUSED, PLAN_DRAFT_REPEATED, PLAN_RECORD_UNBOUND, PLAN_REVIEW_REFUSED, PLAN_REVIEW_REQUIRED,
-  PLAN_REVIEW_STALE, PlanProposalSchema, PlanVerdictSchema, sharesSession,
+  PLAN_REVIEW_STALE, PlanProposalSchema, PlanVerdictSchema,
   type PlanAttempt, type PlanModel, type PlanningRequest, type PlanProposal, type PlanReceipt, type PlanRevision, type PlanRevisionContext,
   type PlanError, type PlanRevisionError, type PlanVerdict,
 } from "./types/plan-review.js";
-import { boundReply, hasReply, observedReceipts, soleReceipt } from "./plan-routing.js";
+import { boundReply, hasReply, ledgerSharesSession, soleReceipt } from "./plan-routing.js";
 import { clearScopeReview } from "./semantic-review.js";
 import type { ActionResult, NextAction } from "./types/actions.js";
 import type { PipelineState } from "./types/state.js";
 import { planReviewReasons } from "./plan-outcome.js";
-import { afterDraft, sentForRepair } from "./plan-progress.js";
+import { afterDraft, allSentForRepair, sentForRepair } from "./plan-progress.js";
 import { bindPlanProposal, fileSha256, matchesAcceptanceOrder } from "./verified-plan.js";
 
 type BatchResult = Extract<ActionResult, { kind: "subagent_batch_result" }>;
@@ -277,19 +277,19 @@ function recordPlanVerdict(state: PipelineState, define: DefineHandoffV1, prior:
  * The receipts of one attempt, derived from the run's ledger as
  * observedReceipts parses it (the host hands the state back, so a ledger that
  * does not parse serves nothing): the draft's, whose reply was `proposal`,
- * and the review's, whose reply was `verdict` (boundReply), for these inputs
+ * and the review's, whose reply was `verdict` (boundReply) on that proposal
+ * (boundAttempt compares the digest it names with the plan's), for these inputs
  * after the attempts `sentBack`; each the only entry of its invocation (each
  * is read once, so a second entry is a replay), each on its configured route,
  * under two models, and no session of the ledger serving two models (so the
  * two Plan sessions differ); undefined otherwise, and always without a
  * ledger.
  */
-function attemptReceipts(state: PipelineState, define: DefineHandoffV1, request: PlanningRequest, input_sha256: string,
+function attemptReceipts(state: PipelineState, request: PlanningRequest, input_sha256: string,
   { proposal, verdict, draft_refusals }: PlanAttempt, sentBack: readonly PlanAttempt[]): BoundAttempt["receipts"] | undefined {
   const drafter = boundReply(state, draftId(input_sha256, sentBack, draft_refusals ?? []), request.drafter, proposal);
-  const reviewer = boundReply(state, reviewId(input_sha256, bindPlanProposal(define, proposal, request.policy_skills).plan_sha256, sentBack),
-    request.reviewer, verdict);
-  return drafter && reviewer && drafter.model !== reviewer.model && !sharesSession(observedReceipts(state))
+  const reviewer = boundReply(state, reviewId(input_sha256, verdict.plan_sha256, sentBack), request.reviewer, verdict);
+  return drafter && reviewer && drafter.model !== reviewer.model && !ledgerSharesSession(state)
     ? { drafter, reviewer } : undefined;
 }
 
@@ -314,7 +314,7 @@ function boundAttempt(state: PipelineState, define: DefineHandoffV1, request: Pl
   const plan = bindPlanProposal(define, proposal, request.policy_skills);
   if (verdict.plan_sha256 !== plan.plan_sha256 ||
       !verdict.findings.every(({ acceptance_id }) => define.acceptance.some(({ id }) => id === acceptance_id))) return undefined;
-  const receipts = attemptReceipts(state, define, request, input_sha256, attempt, sentBack);
+  const receipts = attemptReceipts(state, request, input_sha256, attempt, sentBack);
   return receipts && { attempt, plan, receipts };
 }
 
@@ -358,9 +358,8 @@ function boundRecord(state: PipelineState, define: DefineHandoffV1, request: Pla
   { current?: BoundAttempt } | undefined {
   const { input_sha256, proposal, verdict, revision_refused, draft_refusals } = prior;
   const sentBack = prior.revisions ?? [];
-  if (!sentBack.every((attempt, revision) =>
-    sentForRepair(define, sentBack.slice(0, revision), attempt.verdict) &&
-      boundAttempt(state, define, request, input_sha256, attempt, sentBack.slice(0, revision)) !== undefined)) return undefined;
+  if (!allSentForRepair(define, sentBack) || !sentBack.every((attempt, revision) =>
+    boundAttempt(state, define, request, input_sha256, attempt, sentBack.slice(0, revision)) !== undefined)) return undefined;
   if (verdict) {
     // A verdict the reducer sends back settles only on the refusal of its redraft, and only such a verdict has one.
     if (sentForRepair(define, sentBack, verdict) !== (revision_refused !== undefined)) return undefined;

@@ -41,6 +41,10 @@ import {
 } from "../handlers/self-check-verify-budget.js";
 import type { JudgeRequest } from "@prd-gen/core";
 
+// A case that computes much, in this process, waits for nothing outside it: Vitest's default of 5 s cannot end it and
+// would only read how fast the host is (docs/design/no-admitted-failure.md).
+const NO_CLOCK = { timeout: 0 };
+
 const VERIFY_BATCH_ID = "self_check_verify";
 
 // ─── Fixtures ───────────────────────────────────────────────────────────────
@@ -181,7 +185,7 @@ describe("self-check judge-panel budget gate — model-diversity slots (arXiv:26
 });
 
 describe("self-check judge-panel without a cap", () => {
-  it("judges each of a thousand claims, and asks nobody", () => {
+  it("judges each of a thousand claims, and asks nobody", NO_CLOCK, () => {
     for (const semantic_review_requested of [undefined, true as const]) {
       const out = dispatchAction({ ...selfCheckState(1_000, true), semantic_review_requested });
       if (out.action.kind !== "spawn_subagents") throw new Error(JSON.stringify(out.action));

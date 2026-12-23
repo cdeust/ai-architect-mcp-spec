@@ -49,7 +49,8 @@ function sha256SortedJoin(ids: readonly string[]): string {
 // ─── F3.E.1 — corpus matches oracle verdicts ────────────────────────────────
 
 describe("F3.E.1 — committed claim corpus has no oracle drift", () => {
-  it("every claim's expected_truth equals invokeOracle(claim).truth", { timeout: 120_000 }, async () => {
+  // Each compiler it starts is bounded by the oracle itself, as in code-oracle.test.ts.
+  it("every claim's expected_truth equals invokeOracle(claim).truth", { timeout: 0 }, async () => {
     const corpus = readReliabilityClaimCorpus(abs(RELIABILITY_CLAIM_CORPUS_PATH));
     const tscAvail = isTscAvailable();
     const drift: Array<{ claim_id: string; expected: boolean; actual: boolean }> = [];

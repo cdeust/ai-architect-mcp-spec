@@ -1,4 +1,4 @@
-import { expect, test } from "vitest";
+import { expect, test, vi } from "vitest";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { delimiter, join } from "node:path";
@@ -6,6 +6,11 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const smoke = fileURLToPath(new URL("./smoke-mcpb.sh", import.meta.url));
+
+// Each process a case starts is bounded by this guard; a case has no clock of its own (docs/design/no-admitted-failure.md).
+// source: a hang guard, not a cost: the guard of a real process, as in scripts/gate/gate.test.mjs.
+const PROCESS = { encoding: "utf8", timeout: 30_000 };
+vi.setConfig({ testTimeout: 0 });
 
 // The shim models the Windows process launch limit without relying on a host's
 // ability to start Git Bash. The real bundle also runs on Windows in Pipeline.
@@ -50,8 +55,8 @@ cp server.cjs "$1/server.cjs"
     ].map((entry) => JSON.stringify(entry)).join("\n");
     writeFileSync(join(root, "server.cjs"), `process.stdout.write(${JSON.stringify(output + "\n")});\n`);
     const result = spawnSync("/bin/bash", [smoke], {
+      ...PROCESS,
       cwd: root,
-      encoding: "utf8",
       env: {
         ...process.env,
         TMPDIR: stageTemp,

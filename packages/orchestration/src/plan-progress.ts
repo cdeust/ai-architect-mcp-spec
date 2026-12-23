@@ -1,8 +1,11 @@
 /** When the independent Plan review (reviewed-plan.ts) sends a plan back to its drafter, and when it stops. */
 import type { DefineHandoffV1 } from "@prd-gen/core";
 import { afterPlanDraft, type AfterPlanDraft } from "./decisions/asked-again.js";
-import { bringsProgress } from "./progress.js";
+import { bringsProgress, sentRounds } from "./progress.js";
 import type { PlanAttempt, PlanProposal, PlanVerdict } from "./types/plan-review.js";
+
+/** The criteria a verdict leaves open. */
+const openCriteria = ({ findings }: PlanVerdict): string[] => findings.map(({ acceptance_id }) => acceptance_id);
 
 /**
  * Whether a verdict given after the attempts `sentBack` goes back to the
@@ -13,9 +16,14 @@ import type { PlanAttempt, PlanProposal, PlanVerdict } from "./types/plan-review
  * refused before: at most twice as many redrafts as the Define has criteria.
  */
 export function sentForRepair(define: DefineHandoffV1, sentBack: readonly PlanAttempt[], verdict: PlanVerdict): boolean {
-  return verdict.status === "needs_attention" && bringsProgress(
-    [...sentBack.map((attempt) => attempt.verdict), verdict].map(({ findings }) => findings.map(({ acceptance_id }) => acceptance_id)),
-    define.acceptance.length);
+  return verdict.status === "needs_attention" &&
+    bringsProgress([...sentBack.map((attempt) => attempt.verdict), verdict].map(openCriteria), define.acceptance.length);
+}
+
+/** Whether the verdict of each attempt went back to the drafter after the attempts before it (sentForRepair), in one pass. */
+export function allSentForRepair(define: DefineHandoffV1, attempts: readonly PlanAttempt[]): boolean {
+  const sent = sentRounds(attempts.map(({ verdict }) => openCriteria(verdict)), define.acceptance.length);
+  return attempts.every(({ verdict }, revision) => verdict.status === "needs_attention" && sent[revision]);
 }
 
 /** Whether a drafted proposal is one the review already sent back: its reviewer would read the same bytes again. */

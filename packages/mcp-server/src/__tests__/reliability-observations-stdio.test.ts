@@ -18,8 +18,6 @@ import { tryCreateReliabilityRepository } from "@prd-gen/core";
 import { makeCannedDispatcher, type NextAction } from "@prd-gen/orchestration";
 import { startStdioServer, type StdioServer } from "./stdio-server.js";
 
-const TEST_TIMEOUT_MS = 120_000;
-
 interface Envelope {
   readonly run_id: string;
   readonly current_step: string;
@@ -53,7 +51,7 @@ beforeAll(async () => {
   mkdirSync(home);
   if (!sqliteAvailable) return;
   server = await startStdioServer(undefined, { cwd: project, env: { HOME: home, USERPROFILE: home } });
-}, TEST_TIMEOUT_MS);
+});
 
 afterAll(async () => {
   await server?.close();
@@ -118,6 +116,5 @@ describe.skipIf(!sqliteAvailable)("the reliability observations of a pipeline ru
       // Nothing is written where the host started the server (#243).
       expect(readdirSync(project)).toEqual([]);
     },
-    TEST_TIMEOUT_MS,
   );
 });

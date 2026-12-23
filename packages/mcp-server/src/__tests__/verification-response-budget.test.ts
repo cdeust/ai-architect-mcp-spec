@@ -15,17 +15,13 @@
  * chars with the same claims in 4,800 chars of sections: the response grows
  * as judge requests × document.
  */
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import { MAX_RESPONSE_CHARS } from "@prd-gen/orchestration";
 import { planDocumentVerification, planSectionVerification } from "@prd-gen/verification";
 import { capturePipelineTools, type CapturedTool, type CapturedResponse } from "./captured-tools.js";
 import { largePrd } from "./large-inputs.js";
 
-let tools: Map<string, CapturedTool>;
-
-beforeAll(async () => {
-  tools = await capturePipelineTools();
-});
+const tools: Map<string, CapturedTool> = capturePipelineTools();
 
 function parse<T>(res: CapturedResponse): T {
   return JSON.parse(res.content[0].text) as T;

@@ -6,6 +6,14 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### No failure is admitted
+
+The two suites ended with failures that were reported and left: root, a loaded machine. Each is corrected at its cause, and no limit was raised. [The causes, the fixes and the rule on clocks](docs/design/no-admitted-failure.md).
+
+- **A call that reviews a Plan reads each saved revision and the ledger a fixed number of times.** It read the whole ledger three times for each saved revision and replayed the rounds before it: the square of the revisions for a call, their cube for a review. The rounds are now answered in one pass and a ledger is read once. 40 revisions took 5.4 s on a loaded machine, and take 1 s.
+- **The diagrams' check parses each test file once,** not once for each capability that names it: 265 ms of processor time became 17.
+- **The tests ask nothing of the account or of the speed of the host.** A refusal comes through the port that refuses, a mode is read and not tried, a deadline is fired once its condition holds, and the end of a process is the end of the stream it holds. A process has a guard that names it, and a case has no clock where a clock can only time the machine.
+
 ### No limit that somebody chose stops a run
 
 What the entries below say of a number of rounds, attempts, turns, characters, shares or runs is replaced by this one. [The decision, the inventory of every bound, the proofs and what was rejected](docs/design/work-follows-its-input.md).

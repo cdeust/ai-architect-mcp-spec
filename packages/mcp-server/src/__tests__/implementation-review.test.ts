@@ -6,12 +6,17 @@ import { afterAll, beforeAll, expect, it, vi } from "vitest";
 import { DefineHandoffV1Schema } from "@prd-gen/core";
 import { buildVerifiedPlan, MAX_RESPONSE_CHARS } from "@prd-gen/orchestration";
 import { prepareImplementationReview } from "../implementation-review.js";
-import { digest, makeReviewAuthority, makeReviewRepo } from "./fixtures/review-dossier.js";
+import { digest, makeReviewAuthority, makeReviewRepo, PROCESS_GUARD_MS } from "./fixtures/review-dossier.js";
 
 vi.mock("node:fs", async importOriginal => {
   const fs = await importOriginal<typeof import("node:fs")>();
   return { ...fs, fstatSync: vi.fn(fs.fstatSync), openSync: vi.fn(fs.openSync), readSync: vi.fn(fs.readSync), statSync: vi.fn(fs.statSync) };
 });
+
+// The hook builds the repository with git commands that wait one for another, each bounded by its own guard
+// (review-dossier.ts): it has no clock of its own (docs/design/no-admitted-failure.md). A case keeps Vitest's, which
+// names a git of the product that does not answer.
+vi.setConfig({ hookTimeout: 0 });
 
 const define = DefineHandoffV1Schema.parse({
   version: 1, run_id: "run_review_fixture",
@@ -312,7 +317,7 @@ it("refuses an incomplete authority read and closes the opened descriptor", asyn
 it("does not block on a non-regular authority", async () => {
   if (process.platform === "win32") return;
   const fifo = join(root, "authority.pipe");
-  execFileSync("/usr/bin/mkfifo", [fifo]);
+  execFileSync("/usr/bin/mkfifo", [fifo], { timeout: PROCESS_GUARD_MS });
   expect(await review({ ...paths, authority: fifo })).toMatchObject({ error: { code: "review_authority_invalid" } });
 });
 

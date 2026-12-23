@@ -7,8 +7,8 @@ import { isNormativeDefineQuote } from "@prd-gen/validation";
 import { afterReply } from "./decisions/asked-again.js";
 import { documentSections, prdSections } from "./section-plan.js";
 import { SemanticReplyRefusalSchema, SemanticReviewAxisNameSchema, SemanticReviewReplySchema } from "./types/state/verification-plan.js";
-import { matchesPlanModel, sharesSession, type PlanModel, type PlanReceipt } from "./types/plan-review.js";
-import { boundReply, latestReceipt, observedReceipts, undigestedReceipt } from "./plan-routing.js";
+import { matchesPlanModel, type PlanModel, type PlanReceipt } from "./types/plan-review.js";
+import { boundReply, latestReceipt, ledgerSharesSession, observedReceipts, undigestedReceipt } from "./plan-routing.js";
 import { SECTION_GENERATE_INV_PREFIX } from "./handlers/protocol-ids.js";
 import { pairsOf, scopeFindings, type AxisName, type ReviewCitation, type ScopeFinding } from "./scope-review-findings.js";
 
@@ -338,7 +338,7 @@ function boundReview(state: PipelineState, record: ReviewRecord, route: PlanMode
 function reviewedByRoute(state: PipelineState, record: ReviewRecord, route: PlanModel): boolean {
   const receipt = boundReview(state, record, route) ??
     undigestedReceipt(state, scopeReviewId(record.digest, record.attempt ?? 0), route);
-  return receipt !== undefined && !sharesSession(observedReceipts(state));
+  return receipt !== undefined && !ledgerSharesSession(state);
 }
 
 const REVIEW_REQUIRED = "semantic_review: current, complete scope and edge-case evidence is required";

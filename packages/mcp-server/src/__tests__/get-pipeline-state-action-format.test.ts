@@ -12,9 +12,10 @@
  */
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { describe, expect, it, beforeAll, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { z } from "zod";
 import { buildVerifiedPlan, MAX_RESPONSE_CHARS, newPipelineState, PipelineStateSchema, type NextAction } from "@prd-gen/orchestration";
+import { runs } from "../pipeline-runs.js";
 import { RUNS_DIR, RunFiles } from "../run-files.js";
 import { prepareImplementationReview } from "../implementation-review.js";
 import { capturePipelineTools, type CapturedTool } from "./captured-tools.js";
@@ -22,11 +23,7 @@ import { readText } from "./helpers/read-text.js";
 
 vi.mock("../implementation-review.js", () => ({ prepareImplementationReview: vi.fn() }));
 
-let tools: Map<string, CapturedTool>;
-
-beforeAll(async () => {
-  tools = await capturePipelineTools();
-});
+const tools: Map<string, CapturedTool> = capturePipelineTools();
 
 function parse(res: { content: Array<{ text: string }> }): Record<string, unknown> {
   return JSON.parse(res.content[0].text);
@@ -449,7 +446,6 @@ it("refuses unknown submissions and distinguishes an unreadable run file", async
 });
 
 it("rejects a second submission during the first lookup and releases the guard afterward", async () => {
-  const { runs } = await import("../pipeline-runs.js");
   const run_id = "run_reentrant_submission";
   const submit = tools.get("submit_action_result")!.handler;
   const args = { run_id, result: { kind: "subagent_batch_result", batch_id: "prior", responses: [] } };

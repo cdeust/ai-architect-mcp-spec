@@ -14,6 +14,10 @@ import {
 } from "../claim-spans.js";
 import * as verification from "../index.js";
 
+// A case that computes much, in this process, waits for nothing outside it: Vitest's default of 5 s cannot end it and
+// would only read how fast the host is (docs/design/no-admitted-failure.md).
+const NO_CLOCK = { timeout: 0 };
+
 describe("ARCHITECTURE_CLAIM_SECTIONS", () => {
   // A planning run refuses to start without a panel reviewer when it plans one of these sections (#484): the list
   // must be exactly the sections whose claims can be typed "architecture", or the refusal comes too late or too often.
@@ -545,7 +549,7 @@ describe("identifierWords", () => {
   // The pattern identifierWords replaced (CodeQL js/polynomial-redos), kept here as the oracle of its words.
   const FORMER_WORD_RE = /[A-Z]+(?![a-z])|[A-Z]?[a-z]+|[0-9]+/g;
 
-  it("cuts every name of up to 6 characters over A, B, a, b, 1, _ and é into the words the former pattern gave", () => {
+  it("cuts every name of up to 6 characters over A, B, a, b, 1, _ and é into the words the former pattern gave", NO_CLOCK, () => {
     const alphabet = ["A", "B", "a", "b", "1", "_", "é"];
     let names = [""];
     let compared = 0;

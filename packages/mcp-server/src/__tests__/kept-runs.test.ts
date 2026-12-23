@@ -13,6 +13,10 @@ import { ABANDONED_RUN_MS, IDLE_RUN_MS, KeptRuns } from "../kept-runs.js";
 import { RunFiles } from "../run-files.js";
 import { cannedRun } from "./canned-run.js";
 
+// A case that computes much, in this process, waits for nothing outside it: Vitest's default of 5 s cannot end it and
+// would only read how fast the host is (docs/design/no-admitted-failure.md).
+const NO_CLOCK = { timeout: 0 };
+
 const RUN = "run_mwemwsre_a3bsp0";
 const STEPS = cannedRun(RUN);
 const FIRST = STEPS[0]!;
@@ -94,7 +98,7 @@ describe("the runs a server keeps (#121)", () => {
     expect([IDLE_RUN_MS, ABANDONED_RUN_MS]).toEqual([30 * MINUTE, 30 * DAY]);
   });
 
-  it("finds every run, however many were started after it", () => {
+  it("finds every run, however many were started after it", NO_CLOCK, () => {
     const runs = server();
     const ids = Array.from({ length: 300 }, (_, at) => `run_${at.toString(36)}_many`);
     for (const [at, run_id] of ids.entries()) {

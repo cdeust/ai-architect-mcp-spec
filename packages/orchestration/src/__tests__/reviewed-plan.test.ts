@@ -30,6 +30,10 @@ type BatchResult = Extract<ActionResult, { kind: "subagent_batch_result" }>;
 import { ACTION_PAGE_CHARS, MAX_RESPONSE_CHARS } from "../types/state/bounded-io.js";
 import { bindPlanProposal } from "../verified-plan.js";
 
+// A case that computes much, in this process, waits for nothing outside it: Vitest's default of 5 s cannot end it and
+// would only read how fast the host is (docs/design/no-admitted-failure.md).
+const NO_CLOCK = { timeout: 0 };
+
 // Claude only: one provider, two models, each answering in its own session.
 const drafter = { provider: "anthropic", model: "claude-opus-5-5" } as const;
 const reviewer = { provider: "anthropic", model: "claude-sonnet-5" } as const;
@@ -819,9 +823,9 @@ describe("the Plan revision loop", () => {
     });
   });
 
-  it("goes on for as many revisions as each brings something new, past any number of them", () => {
-    // Forty criteria: the review refuses each in turn, one per round, then clears the plan.
-    const ids = Array.from({ length: 40 }, (_, at) => `AC-${at + 1}`);
+  /** A review of `count` criteria that refuses each in turn, one per round: the state after the last, its plan drafted again. */
+  function refusedInTurn(count: number) {
+    const ids = Array.from({ length: count }, (_, at) => `AC-${at + 1}`);
     const wide = { ...define, acceptance: ids.map((id) => ({ id, text: `Criterion ${id} (FR-1).`, requirement_ids: ["FR-1"] })) };
     const drafted = (round: number) => ({ ...proposal, objective: `Objective ${round}.`, acceptance_ids: ids });
     const judged = (round: number, findings: object[]) => ({ plan_sha256: bindPlanProposal(wide, drafted(round)).plan_sha256,
@@ -837,7 +841,12 @@ describe("the Plan revision loop", () => {
       at = step(review.state, reply(review.action!, judged(round, [{ acceptance_id: id, detail: `Repair ${id}.` }]), reviewReceipt));
       expect(at.action?.purpose, id).toBe("draft");
     }
-    const review = step(at.state, reply(at.action!, drafted(40), draftReceipt));
+    return { wide, judged, step, review: step(at.state, reply(at.action!, drafted(count), draftReceipt)) };
+  }
+
+  it("goes on for as many revisions as each brings something new, past any number of them", NO_CLOCK, () => {
+    // Forty criteria: the review refuses each in turn, one per round, then clears the plan.
+    const { wide, judged, step, review } = refusedInTurn(40);
     // The state of forty revisions is one the host can hand back.
     expect(PipelineStateSchema.safeParse(review.state).success).toBe(true);
     const settled = step(review.state, reply(review.action!, judged(40, [{ acceptance_id: "AC-7", detail: "Repair AC-7 once more." }]), reviewReceipt));
@@ -846,6 +855,27 @@ describe("the Plan revision loop", () => {
     const cleared = step(review.state, reply(review.action!, judged(40, []), reviewReceipt));
     expect(cleared.reasons).toEqual([]);
     expect(readReviewedPlan(cleared.state, wide, "delivery")).toHaveProperty("reviewed_plan.proposal.objective", "Objective 40.");
+  });
+
+  it("reads the revisions and the ledger of a state a fixed number of times, however many they are", () => {
+    // Counted, not timed: how often a call reads their fields says how its work grows, on any machine.
+    const readsOf = (revisions: number) => {
+      const { review, step } = refusedInTurn(revisions);
+      let reads = 0;
+      const counted = <T extends object>(value: T): T => new Proxy(value, {
+        get(target, key, receiver) {
+          if (!Array.isArray(target)) reads += 1;
+          const member: unknown = Reflect.get(target, key, receiver);
+          return member !== null && typeof member === "object" ? counted(member) : member;
+        },
+      });
+      const { planning, model_receipts } = review.state;
+      const out = step({ ...review.state, planning: { ...planning!, revisions: counted(planning!.revisions!) }, model_receipts: counted(model_receipts!) });
+      expect(out.action).toEqual(review.action);
+      return reads;
+    };
+    // Four times the revisions, and the receipts, for four times the reads at most.
+    expect(readsOf(16)).toBeLessThanOrEqual(4 * readsOf(4));
   });
 
   it("refuses to clarify a review saved before the revision loop: a needs_attention verdict at revision 0, unbound replies", () => {

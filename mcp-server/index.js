@@ -58652,12 +58652,35 @@ import { createHash as createHash3 } from "node:crypto";
 // packages/orchestration/dist/plan-routing.js
 import { createHash as createHash2 } from "node:crypto";
 var LedgerSchema = external_exports.array(PlanLedgerEntrySchema);
+var ledgers = /* @__PURE__ */ new WeakMap();
+function readLedger(saved) {
+  const parsed = LedgerSchema.safeParse(saved);
+  const entries = parsed.success ? parsed.data : [];
+  const byInvocation = /* @__PURE__ */ new Map();
+  for (const entry of entries) {
+    const same = byInvocation.get(entry.invocation_id);
+    if (same)
+      same.push(entry);
+    else
+      byInvocation.set(entry.invocation_id, [entry]);
+  }
+  return { entries, byInvocation, sharesSession: sharesSession(entries) };
+}
+function ledgerOf({ model_receipts }) {
+  if (!isContainer(model_receipts))
+    return readLedger(model_receipts);
+  const ledger = ledgers.get(model_receipts) ?? readLedger(model_receipts);
+  ledgers.set(model_receipts, ledger);
+  return ledger;
+}
 function observedReceipts(state) {
-  const parsed = LedgerSchema.safeParse(state.model_receipts);
-  return parsed.success ? parsed.data : [];
+  return ledgerOf(state).entries;
+}
+function ledgerSharesSession(state) {
+  return ledgerOf(state).sharesSession;
 }
 function entriesOf(state, invocation_id) {
-  return observedReceipts(state).filter((candidate) => candidate.invocation_id === invocation_id);
+  return ledgerOf(state).byInvocation.get(invocation_id) ?? [];
 }
 function onRoute(entry, route) {
   return entry && matchesPlanModel(entry, route) ? { provider: entry.provider, model: entry.model, session_id: entry.session_id } : void 0;
@@ -59139,7 +59162,7 @@ function boundReview(state, record2, route) {
 }
 function reviewedByRoute(state, record2, route) {
   const receipt2 = boundReview(state, record2, route) ?? undigestedReceipt(state, scopeReviewId(record2.digest, record2.attempt ?? 0), route);
-  return receipt2 !== void 0 && !sharesSession(observedReceipts(state));
+  return receipt2 !== void 0 && !ledgerSharesSession(state);
 }
 var REVIEW_REQUIRED = "semantic_review: current, complete scope and edge-case evidence is required";
 var INCOMPLETE_EVIDENCE = "semantic_review: incomplete_evidence: the scope review reads a PRD only once every planned section passed, requirements and acceptance criteria included, each drafted by the drafting route in a planning run";
@@ -60975,23 +60998,24 @@ function unseenViolation(state, section, draft) {
 }
 
 // packages/orchestration/dist/progress.js
-function bringsProgress(rounds, statements, same = Object.is) {
-  const sent = [];
+var isSent = (next) => next === "fewer" || next === "charged";
+function sentRounds(rounds, statements, same = Object.is) {
   let charged = 0;
-  let next = "settled";
-  for (const round3 of rounds) {
-    const before = sent.flat();
-    next = afterRound({
+  return rounds.map((round3, at) => {
+    const before = rounds.slice(0, at);
+    const next = afterRound({
       nothingOpen: round3.length === 0,
-      fewer: !some(sent, (earlier) => earlier.length <= round3.length),
+      fewer: !some(before, (earlier) => earlier.length <= round3.length),
       allowanceLeft: charged < statements,
-      bringsNew: some(round3, (finding) => !before.some((earlier) => same(earlier, finding)))
+      bringsNew: some(round3, (finding) => !before.some((earlier) => earlier.some((known) => same(known, finding))))
     });
     if (next === "charged")
       charged += 1;
-    sent.push(round3);
-  }
-  return next === "fewer" || next === "charged";
+    return isSent(next);
+  });
+}
+function bringsProgress(rounds, statements, same) {
+  return sentRounds(rounds, statements, same).at(-1) === true;
 }
 
 // packages/orchestration/dist/handlers/section-generation/validate-and-advance.js
@@ -61270,8 +61294,13 @@ function withPlanReview(define2, planning) {
 }
 
 // packages/orchestration/dist/plan-progress.js
+var openCriteria = ({ findings }) => findings.map(({ acceptance_id }) => acceptance_id);
 function sentForRepair(define2, sentBack, verdict) {
-  return verdict.status === "needs_attention" && bringsProgress([...sentBack.map((attempt) => attempt.verdict), verdict].map(({ findings }) => findings.map(({ acceptance_id }) => acceptance_id)), define2.acceptance.length);
+  return verdict.status === "needs_attention" && bringsProgress([...sentBack.map((attempt) => attempt.verdict), verdict].map(openCriteria), define2.acceptance.length);
+}
+function allSentForRepair(define2, attempts) {
+  const sent = sentRounds(attempts.map(({ verdict }) => openCriteria(verdict)), define2.acceptance.length);
+  return attempts.every(({ verdict }, revision) => verdict.status === "needs_attention" && sent[revision]);
 }
 var repeats = (sentBack, proposal) => sentBack.some((attempt) => JSON.stringify(attempt.proposal) === JSON.stringify(proposal));
 var afterDraft2 = (sentBack, refusals, proposal, refusal4) => afterPlanDraft({
@@ -61431,10 +61460,10 @@ function recordPlanVerdict(state, define2, prior, plan, reply) {
   }
   return reviewPlan(store(state, { ...prior, verdict: parsed.data }), define2, void 0, void 0);
 }
-function attemptReceipts(state, define2, request, input_sha256, { proposal, verdict, draft_refusals }, sentBack) {
+function attemptReceipts(state, request, input_sha256, { proposal, verdict, draft_refusals }, sentBack) {
   const drafter = boundReply(state, draftId(input_sha256, sentBack, draft_refusals ?? []), request.drafter, proposal);
-  const reviewer = boundReply(state, reviewId(input_sha256, bindPlanProposal(define2, proposal, request.policy_skills).plan_sha256, sentBack), request.reviewer, verdict);
-  return drafter && reviewer && drafter.model !== reviewer.model && !sharesSession(observedReceipts(state)) ? { drafter, reviewer } : void 0;
+  const reviewer = boundReply(state, reviewId(input_sha256, verdict.plan_sha256, sentBack), request.reviewer, verdict);
+  return drafter && reviewer && drafter.model !== reviewer.model && !ledgerSharesSession(state) ? { drafter, reviewer } : void 0;
 }
 function boundAttempt(state, define2, request, input_sha256, { proposal, verdict, draft_refusals }, sentBack) {
   if (!isCovered(define2, request.step, proposal) || !redrafted(state, input_sha256, sentBack, draft_refusals))
@@ -61443,7 +61472,7 @@ function boundAttempt(state, define2, request, input_sha256, { proposal, verdict
   const plan = bindPlanProposal(define2, proposal, request.policy_skills);
   if (verdict.plan_sha256 !== plan.plan_sha256 || !verdict.findings.every(({ acceptance_id }) => define2.acceptance.some(({ id }) => id === acceptance_id)))
     return void 0;
-  const receipts = attemptReceipts(state, define2, request, input_sha256, attempt, sentBack);
+  const receipts = attemptReceipts(state, request, input_sha256, attempt, sentBack);
   return receipts && { attempt, plan, receipts };
 }
 function boundRefusal(state, define2, request, input_sha256, { error: error62, proposal, draft_refusals }, sentBack) {
@@ -61458,7 +61487,7 @@ function boundRefusal(state, define2, request, input_sha256, { error: error62, p
 function boundRecord(state, define2, request, prior) {
   const { input_sha256, proposal, verdict, revision_refused, draft_refusals } = prior;
   const sentBack = prior.revisions ?? [];
-  if (!sentBack.every((attempt, revision) => sentForRepair(define2, sentBack.slice(0, revision), attempt.verdict) && boundAttempt(state, define2, request, input_sha256, attempt, sentBack.slice(0, revision)) !== void 0))
+  if (!allSentForRepair(define2, sentBack) || !sentBack.every((attempt, revision) => boundAttempt(state, define2, request, input_sha256, attempt, sentBack.slice(0, revision)) !== void 0))
     return void 0;
   if (verdict) {
     if (sentForRepair(define2, sentBack, verdict) !== (revision_refused !== void 0))

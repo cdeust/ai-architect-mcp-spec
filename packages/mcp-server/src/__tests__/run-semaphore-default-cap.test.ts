@@ -9,13 +9,14 @@
 import { afterEach, expect, it, vi } from "vitest";
 import { capturePipelineTools } from "./captured-tools.js";
 
+const tools = capturePipelineTools();
+
 afterEach(() => {
   vi.unstubAllEnvs();
 });
 
 it.each([["not set", undefined], ["empty", ""]])("starts and serves 100 runs in progress when the limit is %s", async (_name, value) => {
   vi.stubEnv("PRD_MAX_CONCURRENT_RUNS", value);
-  const tools = await capturePipelineTools();
   const ids: string[] = [];
   for (let i = 0; i < 100; i += 1) {
     const started = await tools.get("start_pipeline")!.handler({ feature_description: `feature ${i}`, skip_preflight: true });

@@ -22,31 +22,39 @@
  */
 import { afterRound, some, type AfterRound } from "./decisions/asked-again.js";
 
+/** Whether the findings of a round are sent for repair, from what follows it. */
+const isSent = (next: AfterRound): boolean => next === "fewer" || next === "charged";
+
 /**
- * Whether the findings of the last of `rounds` are sent for repair.
+ * Whether the findings of each of `rounds` are sent for repair after the
+ * rounds before it, each compared once with those: a reader that asks of
+ * every round does not replay the whole loop for each of them.
  *
- * precondition:  `rounds` holds every round of the loop, one at least, oldest
- *                first, and each round before the last was sent for repair.
- * postcondition: false for a last round without findings; true for a first
+ * precondition:  `rounds` holds every round of the loop, oldest first.
+ * postcondition: for each round, false without findings; true for a first
  *                round with some; otherwise as the module's rule says, `same`
- *                telling whether two findings are one that came back.
+ *                telling whether two findings are one that came back. The
+ *                answer for a round is right when each round before it was
+ *                sent for repair.
  */
-export function bringsProgress<T>(rounds: readonly (readonly T[])[], statements: number,
-  same: (earlier: T, later: T) => boolean = Object.is): boolean {
-  const sent: (readonly T[])[] = [];
+export function sentRounds<T>(rounds: readonly (readonly T[])[], statements: number,
+  same: (earlier: T, later: T) => boolean = Object.is): boolean[] {
   let charged = 0;
-  // Stryker disable next-line StringLiteral: equivalent: `rounds` holds one round at least, which gives `next` its answer.
-  let next: AfterRound = "settled";
-  for (const round of rounds) {
-    const before = sent.flat();
-    next = afterRound({
+  return rounds.map((round, at) => {
+    const before = rounds.slice(0, at);
+    const next = afterRound({
       nothingOpen: round.length === 0,
-      fewer: !some(sent, (earlier) => earlier.length <= round.length),
+      fewer: !some(before, (earlier) => earlier.length <= round.length),
       allowanceLeft: charged < statements,
-      bringsNew: some(round, (finding) => !before.some((earlier) => same(earlier, finding))),
+      bringsNew: some(round, (finding) => !before.some((earlier) => earlier.some((known) => same(known, finding)))),
     });
     if (next === "charged") charged += 1;
-    sent.push(round);
-  }
-  return next === "fewer" || next === "charged";
+    return isSent(next);
+  });
+}
+
+/** Whether the findings of the last of `rounds`, one at least, are sent for repair (sentRounds). */
+export function bringsProgress<T>(rounds: readonly (readonly T[])[], statements: number,
+  same?: (earlier: T, later: T) => boolean): boolean {
+  return sentRounds(rounds, statements, same).at(-1) === true;
 }

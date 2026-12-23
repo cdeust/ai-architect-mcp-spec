@@ -14,6 +14,10 @@ import {
 } from "../decisions/verification-policy.js";
 import { VERIFICATION_POLICY_TABLE } from "../decisions/verification-policy.table.js";
 
+// A case that computes much, in this process, waits for nothing outside it: Vitest's default of 5 s cannot end it and
+// would only read how fast the host is (docs/design/no-admitted-failure.md).
+const NO_CLOCK = { timeout: 0 };
+
 const BOOLEANS = [false, true];
 
 /** Every list of these items, up to this length. */
@@ -92,7 +96,7 @@ describe("hearJudges", () => {
   it.each([
     { claims: ["FR-001"], length: 4 },
     { claims: ["FR-001", "FR-002"], length: 3 },
-  ])("finds two models with different verdicts in every list of up to $length verdicts on $claims", ({ claims, length }) => {
+  ])("finds two models with different verdicts in every list of up to $length verdicts on $claims", NO_CLOCK, ({ claims, length }) => {
     const wrong = lists(saying(claims), length).filter(verdicts =>
       JSON.stringify(hearJudges(verdicts)) !== JSON.stringify(secondWay(verdicts)));
     expect(wrong).toEqual([]);

@@ -14,6 +14,10 @@ import {
   actionSha256, contentEnd, pageLastAction, pageWriteContent, type ActionPage, type ActionPageError,
 } from "../page-action-response.js";
 
+// A case that computes much, in this process, waits for nothing outside it: Vitest's default of 5 s cannot end it and
+// would only read how fast the host is (docs/design/no-admitted-failure.md).
+const NO_CLOCK = { timeout: 0 };
+
 const run_id = "run_write";
 
 function envelopeOf(content: string): EnvelopePayload {
@@ -117,7 +121,7 @@ describe("the pages of a write_file content", () => {
     for (const size of sizes) expect(size).toBeLessThanOrEqual(MAX_RESPONSE_CHARS);
   });
 
-  it("give back a content of many small findings full of escaped characters exactly, every page within the budget", () => {
+  it("give back a content of many small findings full of escaped characters exactly, every page within the budget", NO_CLOCK, () => {
     // Each `"`, `\` and newline doubles on the wire: the page search measures the escaped size, not the length.
     const content = report(20_000, 'a "quoted" \\ path\tand a\nbreak');
     const budget = 20_000;

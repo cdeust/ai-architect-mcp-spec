@@ -12,6 +12,10 @@ import {
 } from "./hosted-define-fixture.js";
 import { selfCheckState } from "./verify-budget-fixture.js";
 
+// A case that computes much, in this process, waits for nothing outside it: Vitest's default of 5 s cannot end it and
+// would only read how fast the host is (docs/design/no-admitted-failure.md).
+const NO_CLOCK = { timeout: 0 };
+
 const CLAIMS = ["FR-001", "FR-002", "AC-001", "AC-002", "AC-003"];
 const askedIn = (batch: Batch) => batch.invocations.flatMap(({ prompt }) => claimIdsInJudgePrompt(prompt));
 const asksAbout = (invocation: Invocation, claim: string) => claimIdsInJudgePrompt(invocation.prompt).includes(claim);
@@ -136,7 +140,7 @@ describe("a hosted Define whose judge reply cannot be read", () => {
       "verdict on AC-003 after 3 replies. The text was not judged on these claims, so nothing was revised." });
   });
 
-  it("keeps a verdict it read, and every claim in the reason it stops, whole", () => {
+  it("keeps a verdict it read, and every claim in the reason it stops, whole", NO_CLOCK, () => {
     const rationale = "r".repeat(5_000);
     const long = ({ prompt }: Invocation) =>
       JSON.stringify(claimIdsInJudgePrompt(prompt).filter((id) => id !== "AC-002").map((id) => ({ ...pass(id), rationale })));

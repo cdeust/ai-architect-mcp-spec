@@ -15,7 +15,7 @@
  * source: D3.1-D3.6 brief (Wave D K≥100 calibration runner).
  */
 
-import { describe, it, expect, afterEach } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import {
   mkdtempSync,
   rmSync,
@@ -36,6 +36,10 @@ import {
 import { computeGateStats, percentile } from "../gate-stats.js";
 import { measureEventRate } from "../event-rate.js";
 import { KPI_GATES, type PipelineKpis } from "../../src/pipeline-kpis.js";
+
+// Every case computes, in this process, and waits for nothing outside it: Vitest's default of 5 s cannot end one and
+// would only read how fast the host is (docs/design/no-admitted-failure.md).
+vi.setConfig({ testTimeout: 0 });
 
 // `mkdtempSync`, not a name built from pid+timestamp+counter: a composed name
 // is PREDICTABLE, so between the `mkdirSync` and the first `writeFileSync`

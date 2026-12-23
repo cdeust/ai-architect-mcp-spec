@@ -5,11 +5,14 @@ import { join } from "node:path";
 
 export const digest = (text: string) => createHash("sha256").update(text).digest("hex");
 
+/** Ends a process that does not answer, and names it. source: a hang guard, not a cost: each takes some milliseconds. */
+export const PROCESS_GUARD_MS = 30_000;
+
 function reviewGitPath(): string {
   const windows = process.platform === "win32";
   const command = windows ? "where.exe" : "/bin/sh";
   const args = windows ? ["git.exe"] : ["-c", "command -v git"];
-  return execFileSync(command, args, { encoding: "utf8" }).trim().split(/\r?\n/)[0]!;
+  return execFileSync(command, args, { encoding: "utf8", timeout: PROCESS_GUARD_MS }).trim().split(/\r?\n/)[0]!;
 }
 
 export function makeReviewRepo(root: string) {
@@ -18,6 +21,7 @@ export function makeReviewRepo(root: string) {
   mkdirSync(repo);
   const git = (...args: string[]) => execFileSync(gitExecutable, ["-C", repo, "-c", "user.name=Test", "-c", "user.email=test@example.invalid", ...args], {
     encoding: "utf8",
+    timeout: PROCESS_GUARD_MS,
     stdio: ["ignore", "pipe", "pipe"],
     env: { SystemRoot: process.env.SystemRoot, GIT_CONFIG_GLOBAL: "/dev/null", GIT_CONFIG_NOSYSTEM: "1" },
   }).trim();

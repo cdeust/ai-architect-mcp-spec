@@ -217,6 +217,5 @@ describe("self-check handler fires mismatch diagnostics (C3 / Popper AP-4)", () 
       // diagnostic, not a fatal crash.
       expect(phaseBOutput.action.kind).not.toBe("failed");
     },
-    30_000,
   );
 });

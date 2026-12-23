@@ -1,4 +1,5 @@
 import type { z } from "zod";
+import { registerPipelineTools } from "../pipeline-tools.js";
 
 export interface CapturedResponse {
   readonly content: Array<{ type: string; text: string }>;
@@ -13,11 +14,12 @@ export interface CapturedTool {
 
 /**
  * The pipeline tools as production registers them, called without a transport.
- * The module is imported here, not above: it reads its environment once, when
- * it loads, so a test sets that environment first.
+ * They load with the test file, before any case: the graph under them takes
+ * seconds to transform on a loaded machine, and no case or hook times that.
+ * What they read of the environment they read at each call, so a case sets it
+ * itself (vi.stubEnv).
  */
-export async function capturePipelineTools(): Promise<Map<string, CapturedTool>> {
-  const { registerPipelineTools } = await import("../pipeline-tools.js");
+export function capturePipelineTools(): Map<string, CapturedTool> {
   const tools = new Map<string, CapturedTool>();
   const server = {
     registerTool(name: string, config: Omit<CapturedTool, "handler">, handler: CapturedTool["handler"]) {

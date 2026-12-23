@@ -16,7 +16,6 @@ import { makeCannedDispatcher, newPipelineState, type NextAction } from "@prd-ge
 import { RunFiles } from "../run-files.js";
 import { startStdioServer, type StdioServer } from "./stdio-server.js";
 
-const TEST_TIMEOUT_MS = 120_000;
 const EARLY_RESTART_AFTER_STEPS = 5;
 
 interface Envelope {
@@ -110,7 +109,6 @@ describe("a pipeline run and a restart of the server (#121)", () => {
       expect(resumed.last.action.kind).toBe("done");
       expect(resumed.steps).toEqual(control.steps);
     },
-    TEST_TIMEOUT_MS,
   );
 
   it(
@@ -123,7 +121,6 @@ describe("a pipeline run and a restart of the server (#121)", () => {
       expect(readdirSync(join(own, ".prd-gen", "runs"))).toEqual([`${envelope.run_id}.json`]);
       expect(readdirSync(project)).toEqual([]);
     },
-    TEST_TIMEOUT_MS,
   );
 
   it(
@@ -151,7 +148,6 @@ describe("a pipeline run and a restart of the server (#121)", () => {
       // The file is left for whoever looks into it.
       expect(readdirSync(join(own, ".prd-gen", "runs"))).toEqual([`${envelope.run_id}.json`]);
     },
-    TEST_TIMEOUT_MS,
   );
 
   it(
@@ -171,7 +167,6 @@ describe("a pipeline run and a restart of the server (#121)", () => {
       await server.close();
       expect(existsSync(outside)).toBe(false);
     },
-    TEST_TIMEOUT_MS,
   );
 });
 
@@ -191,4 +186,4 @@ it("names the file of a run an earlier version wrote, and leaves it where it is"
   expect(read.text).toContain("not a run file of version 2");
   await server.close();
   expect(readFileSync(path, "utf8")).toBe(earlier);
-}, TEST_TIMEOUT_MS);
+});

@@ -24,10 +24,6 @@ import {
 } from "./large-inputs.js";
 import { startStdioServer, type StdioServer } from "./stdio-server.js";
 
-// Above vitest's 5 s default: each page is a validator call on a section of
-// about 100,000 chars, in a server shared by the file.
-const TEST_TIMEOUT_MS = 60_000;
-
 let server: StdioServer;
 
 beforeAll(async () => {
@@ -97,7 +93,7 @@ describe("validators: every response within the declared budget (#125)", () => {
     const texts = await walk("validate_prd_section", { content: STORIES, section_type: "user_stories" });
     expectPagesToBe(texts, whole);
     expect(JSON.parse(texts[0])).not.toHaveProperty("symbolExistence");
-  }, TEST_TIMEOUT_MS);
+  });
 
   it("validate_prd_section pages 4,000 unresolved symbols after the violations", async () => {
     const report = validateSection(SYMBOLS, "technical_specification");
@@ -111,7 +107,7 @@ describe("validators: every response within the declared budget (#125)", () => {
     expectPagesToBe(texts, whole);
     // The violations come first: they are all on the first page here.
     expect((JSON.parse(texts[0]) as ReportPage).violations).toEqual(whole.violations);
-  }, TEST_TIMEOUT_MS);
+  });
 
   // spec-slice: portable-verifier (docs/diagrams/spec-slice.json: this test proves the capability)
   it("validate_prd_document pages the report of a whole document", async () => {
@@ -133,7 +129,7 @@ describe("validators: every response within the declared budget (#125)", () => {
       known_symbols: ["Service7.run", "Service8"],
     });
     expectPagesToBe(texts, whole);
-  }, TEST_TIMEOUT_MS);
+  });
 
   it("returns a report that fits as one page with the fields of the report", async () => {
     const content = "- STORY-1: as a user I want to sign in — 2 SP. Depends On: STORY-1";
@@ -150,7 +146,7 @@ describe("validators: every response within the declared budget (#125)", () => {
       next_offset: null,
       final_chars: response.text.length,
     });
-  }, TEST_TIMEOUT_MS);
+  });
 
   it("refuses an item_offset past the end of the report", async () => {
     const response = await server.call("validate_prd_section", {
@@ -160,5 +156,5 @@ describe("validators: every response within the declared budget (#125)", () => {
     });
     expect(response.isError).toBe(true);
     expect(JSON.parse(response.text).error).toContain("item_offset 10000 out of range");
-  }, TEST_TIMEOUT_MS);
+  });
 });

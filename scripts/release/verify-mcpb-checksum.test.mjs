@@ -13,7 +13,7 @@ import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } fr
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   ChecksumMismatchError,
   assertChecksumMatches,
@@ -21,6 +21,11 @@ import {
   sha256Hex,
   namesThisScript,
 } from "./verify-mcpb-checksum.mjs";
+
+// Each process a case starts is bounded by this guard; a case has no clock of its own (docs/design/no-admitted-failure.md).
+// source: a hang guard, not a cost: the guard of a real process, as in scripts/gate/gate.test.mjs.
+const PROCESS = { encoding: "utf8", timeout: 30_000 };
+vi.setConfig({ testTimeout: 0 });
 
 const REAL = "d6f0ce83456f65ffd7663966362612fa2224c7670dbc419d72db7cfccfc10815";
 const serverJson = (sha) => ({
@@ -106,7 +111,7 @@ describe("run as a command", () => {
     const dir = mkdtempSync(join(tmpdir(), "verify mcpb "));
     try {
       const script = copyWithEntryHelper(dir);
-      const run = spawnSync(process.execPath, [script], { encoding: "utf8" });
+      const run = spawnSync(process.execPath, [script], PROCESS);
       expect(run.status).toBe(2);
       expect(run.stderr).toContain("usage: verify-mcpb-checksum.mjs");
     } finally {
@@ -126,9 +131,7 @@ describe("run as a command", () => {
       mkdirSync(real);
       symlinkSync(real, link, process.platform === "win32" ? "junction" : "dir");
       const script = copyWithEntryHelper(real);
-      const run = spawnSync(process.execPath, [join(link, relative(real, script))], {
-        encoding: "utf8",
-      });
+      const run = spawnSync(process.execPath, [join(link, relative(real, script))], PROCESS);
       expect(run.status).toBe(2);
       expect(run.stderr).toContain("usage: verify-mcpb-checksum.mjs");
     } finally {
@@ -160,15 +163,11 @@ describe("never exits 0 without verifying", () => {
       const bytes = Buffer.from("the bundle");
       writeFileSync(join(dir, "x.mcpb"), bytes);
       writeFileSync(join(dir, "server.json"), JSON.stringify(serverJson(sha256Hex(bytes))));
-      const run = spawnSync(process.execPath, [SCRIPT, join(dir, "x.mcpb"), join(dir, "server.json")], {
-        encoding: "utf8",
-      });
+      const run = spawnSync(process.execPath, [SCRIPT, join(dir, "x.mcpb"), join(dir, "server.json")], PROCESS);
       expect(run.status).toBe(0);
       expect(run.stdout).toMatch(/^OK: server\.json checksum matches /);
       writeFileSync(join(dir, "server.json"), JSON.stringify(serverJson(REAL)));
-      const bad = spawnSync(process.execPath, [SCRIPT, join(dir, "x.mcpb"), join(dir, "server.json")], {
-        encoding: "utf8",
-      });
+      const bad = spawnSync(process.execPath, [SCRIPT, join(dir, "x.mcpb"), join(dir, "server.json")], PROCESS);
       expect(bad.status).toBe(1);
       expect(bad.stdout).toBe("");
     } finally {
@@ -182,9 +181,7 @@ describe("never exits 0 without verifying", () => {
     const code =
       `process.argv[1] = "/no/such/dir/verify-mcpb-checksum.mjs";` +
       `await import(${JSON.stringify(SCRIPT_URL)});`;
-    const run = spawnSync(process.execPath, ["--input-type=module", "-e", code], {
-      encoding: "utf8",
-    });
+    const run = spawnSync(process.execPath, ["--input-type=module", "-e", code], PROCESS);
     expect(run.status).toBe(2);
     expect(run.stdout).toBe("");
     expect(run.stderr).toContain("nothing was verified");

@@ -5,7 +5,7 @@
  * in flight and once it has settled; that a reply longer than a response is
  * read by the pages of its text; and that the format is wired in the tool.
  */
-import { beforeAll, describe, expect, it } from "vitest";
+import { describe, expect, it } from "vitest";
 import {
   MAX_RESPONSE_CHARS,
   newPipelineState,
@@ -247,10 +247,7 @@ it("serves one empty page for a run with no Plan review, and refuses an offset o
 });
 
 describe("get_pipeline_state format:'plan_review'", () => {
-  let handler: CapturedTool["handler"];
-  beforeAll(async () => {
-    handler = (await capturePipelineTools()).get("get_pipeline_state")!.handler;
-  });
+  const { handler }: CapturedTool = capturePipelineTools().get("get_pipeline_state")!;
 
   it("serves the saved run's replies from entry_offset, compact, and refuses an offset out of range", async () => {
     const state = { ...planningRun(30_000, true), run_id: "run_planreview_page" };

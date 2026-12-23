@@ -21,11 +21,9 @@ import { existsSync } from "node:fs";
 import { codeOracle, isTscAvailable, tscCandidates } from "../code-oracle.js";
 import { OracleUnavailableError } from "../oracle-errors.js";
 
-// Real-tsc subprocess tests measure 0.3–3.9s solo (2026-07-22, darwin arm64);
-// under full-suite parallel load they exceeded vitest's 5000ms default and
-// failed as timeouts, not as code failures. 30s keeps the same order of
-// magnitude of headroom CI enjoys without masking a hung compiler.
-vi.setConfig({ testTimeout: 30_000 });
+// Each compiler a case starts is bounded by the oracle itself (TSC_PROBE_TIMEOUT_MS, TSC_TIMEOUT_MS, code-oracle.ts),
+// which names it; a case has no clock of its own: one timed the host (docs/design/no-admitted-failure.md).
+vi.setConfig({ testTimeout: 0 });
 
 const SIMPLE_VALID_SNIPPET = `
 const x: number = 42;

@@ -20,6 +20,40 @@ import { matchesPlanModel, PlanLedgerEntrySchema, PlanReceiptSchema, sharesSessi
 
 const LedgerSchema = z.array(PlanLedgerEntrySchema);
 
+/** A ledger as it is read: its entries, the same by invocation, oldest first, and whether a session served two models. */
+interface Ledger {
+  readonly entries: readonly PlanLedgerEntry[];
+  readonly byInvocation: ReadonlyMap<string, readonly PlanLedgerEntry[]>;
+  readonly sharesSession: boolean;
+}
+
+/**
+ * The ledgers read so far, by the array a state holds. A state is never
+ * changed in place (each step returns a new one, and a host hands back
+ * another), so an array is read once: a review checks each of its revisions
+ * against the ledger, and read it whole again three times for each.
+ */
+const ledgers = new WeakMap<object, Ledger>();
+
+function readLedger(saved: PipelineState["model_receipts"]): Ledger {
+  const parsed = LedgerSchema.safeParse(saved);
+  const entries = parsed.success ? parsed.data : [];
+  const byInvocation = new Map<string, PlanLedgerEntry[]>();
+  for (const entry of entries) {
+    const same = byInvocation.get(entry.invocation_id);
+    if (same) same.push(entry);
+    else byInvocation.set(entry.invocation_id, [entry]);
+  }
+  return { entries, byInvocation, sharesSession: sharesSession(entries) };
+}
+
+function ledgerOf({ model_receipts }: PipelineState): Ledger {
+  if (!isContainer(model_receipts)) return readLedger(model_receipts);
+  const ledger = ledgers.get(model_receipts) ?? readLedger(model_receipts);
+  ledgers.set(model_receipts, ledger);
+  return ledger;
+}
+
 /**
  * Every receipt the run accepted, by invocation: the ledger the session rule
  * reads, and the one reader of it. The host hands the state back, so the
@@ -27,13 +61,17 @@ const LedgerSchema = z.array(PlanLedgerEntrySchema);
  * extra field) yields no entry, so nothing derived from it is served.
  */
 export function observedReceipts(state: PipelineState): readonly PlanLedgerEntry[] {
-  const parsed = LedgerSchema.safeParse(state.model_receipts);
-  return parsed.success ? parsed.data : [];
+  return ledgerOf(state).entries;
+}
+
+/** Whether a session of the run's ledger served two models (sharesSession). */
+export function ledgerSharesSession(state: PipelineState): boolean {
+  return ledgerOf(state).sharesSession;
 }
 
 /** The ledger's entries for `invocation_id`, oldest first. */
 function entriesOf(state: PipelineState, invocation_id: string): readonly PlanLedgerEntry[] {
-  return observedReceipts(state).filter((candidate) => candidate.invocation_id === invocation_id);
+  return ledgerOf(state).byInvocation.get(invocation_id) ?? [];
 }
 
 /** The receipt of a ledger entry, when it names `route`. */

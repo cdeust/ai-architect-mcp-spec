@@ -7,6 +7,10 @@ import { isBinaryExpression, isPropertyAccessExpression, isPropertyAssignment, i
 import { expect, it } from "vitest";
 import { loadArms } from "../real-run/plan-file.js";
 
+// A case that computes much, in this process, waits for nothing outside it: Vitest's default of 5 s cannot end it and
+// would only read how fast the host is (docs/design/no-admitted-failure.md).
+const NO_CLOCK = { timeout: 0 };
+
 const handlers = fileURLToPath(new URL("../../../orchestration/src/handlers/", import.meta.url));
 const orchestration = join(handlers, "../..");
 // The reducer this file runs is the built package (`@prd-gen/orchestration` resolves to dist/), so the
@@ -95,7 +99,7 @@ function emittedQuestionIds({ root, config, sources }: { root: string; config: s
   return ids;
 }
 
-it.each(["pilot", "smoke"])("%s arms register all reachable handler questions", async name => {
+it.each(["pilot", "smoke"])("%s arms register all reachable handler questions", NO_CLOCK, async name => {
   const arms = await loadArms(fileURLToPath(new URL(`../../real-run/plans/${name}.json`, import.meta.url)));
   const emitted = await builtQuestionIds();
   for (const id of unreachable.keys()) expect(emitted).toContain(id);

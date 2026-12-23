@@ -21,9 +21,6 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const DIST_ENTRY = join(HERE, "..", "..", "dist", "index.js");
 const REPO = resolve(HERE, "..", "..", "..", "..");
 
-// A cold start of the bundle, after the bundling itself.
-const TEST_TIMEOUT_MS = 120_000;
-
 interface Health {
   readonly configAvailable: boolean;
   readonly skillAvailable: boolean;
@@ -46,7 +43,7 @@ beforeAll(async () => {
     outfile: bundle,
     logLevel: "silent",
   });
-}, TEST_TIMEOUT_MS);
+});
 
 afterAll(() => {
   rmSync(scratch, { recursive: true, force: true });
@@ -90,7 +87,6 @@ describe("the bundle in the layout of the .mcpb, no variable set (#240)", () => 
       expect(report.configAvailable).toBe(true);
       expect(report.skillAvailable).toBe(false);
     },
-    TEST_TIMEOUT_MS,
   );
 
   it(
@@ -100,6 +96,5 @@ describe("the bundle in the layout of the .mcpb, no variable set (#240)", () => 
       expect(report.configAvailable).toBe(true);
       expect(report.skillAvailable).toBe(true);
     },
-    TEST_TIMEOUT_MS,
   );
 });

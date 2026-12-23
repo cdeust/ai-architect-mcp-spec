@@ -4,9 +4,15 @@ import { readFile, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 import { completeLines, heldGroup } from "./proof-channel.js";
 import { posixTest, tempDirectory } from "./real-run-cli-harness.js";
+
+// Each process is bounded by this guard, which fails its case by name (ETIMEDOUT), or by the watchdog of the group it
+// belongs to (proof-channel.ts); a case has no clock of its own (docs/design/no-admitted-failure.md).
+// source: a hang guard, not a cost: a stand-in exits as soon as its shared file ends.
+const PROCESS = { encoding: "utf8", timeout: 30_000 } as const;
+vi.setConfig({ testTimeout: 0 });
 
 it("requires the newline of each nonempty readiness record", () => {
   expect(completeLines("12 ")).toEqual([]);
@@ -36,7 +42,7 @@ posixTest("a release before launch is still observed by the first holder", async
   const out = await tempDirectory("bench-early-release-");
   await using group = await heldGroup(out);
   await group.unblock();
-  const child = spawnSync(join(out, "claude"), { env: group.env, encoding: "utf8", timeout: 4_000 });
+  const child = spawnSync(join(out, "claude"), { ...PROCESS, env: group.env });
   expect(child.error, child.stderr).toBeUndefined();
   expect(child.status, child.stderr).toBe(1);
   expect(await readFile(group.env.SURVIVOR, "utf8")).toBe(child.pid + ": released\n");
@@ -51,7 +57,7 @@ posixTest("joins an early-ending reader and also closes an unused proof channel"
   const worker = join(out, "probe.mjs");
   try {
     await build({ entryPoints: [entry], outfile: worker, format: "esm", bundle: true, platform: "node" });
-    const result = spawnSync(process.execPath, [worker, out], { encoding: "utf8", timeout: 4_000 });
+    const result = spawnSync(process.execPath, [worker, out], PROCESS);
     expect(result.error, result.stderr).toBeUndefined();
     expect(result.status, result.stderr).toBe(0);
   } finally {

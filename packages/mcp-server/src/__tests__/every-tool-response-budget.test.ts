@@ -42,10 +42,6 @@ import {
 } from "./large-inputs.js";
 import { startStdioServer, type StdioServer, type ToolResponse } from "./stdio-server.js";
 
-// Above vitest's 5 s default: the run is about 400 calls to one server, and
-// each validator page is a call on a section of about 100,000 chars.
-const TEST_TIMEOUT_MS = 120_000;
-
 /** Rows of the evidence store behind get_quality_history: a year of three runs a day, more than one response holds. */
 const QUALITY_ROWS = 1_000;
 
@@ -409,7 +405,6 @@ describe("every tool: every response within the declared budget (#125)", () => {
       const whole = await shownWhole(tool);
       expect(mine.filter((m) => m.chars > whole)).toEqual([]);
     },
-    TEST_TIMEOUT_MS,
   );
 
   it("measures every tool the server lists", async () => {

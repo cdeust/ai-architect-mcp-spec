@@ -28,7 +28,7 @@
  * the refetch); a 99,904-char payload shipped as 100,027 chars with an empty
  * `applied`.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MAX_RESPONSE_CHARS } from "@prd-gen/orchestration";
 import {
   boundEnvelopeResponse,
@@ -37,6 +37,10 @@ import {
   type ActionOmission,
 } from "../bound-envelope-action.js";
 import { pageActionResponse, type ActionPage } from "../page-action-response.js";
+
+// Every case computes, in this process, and waits for nothing outside it: Vitest's default of 5 s cannot end one and
+// would only read how fast the host is (docs/design/no-admitted-failure.md).
+vi.setConfig({ testTimeout: 0 });
 
 /** Build a string of exactly `n` chars. */
 function bigString(n: number): string {

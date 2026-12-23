@@ -14,10 +14,6 @@ import { tryCreateEvidenceRepository } from "@prd-gen/core";
 import { makeCannedDispatcher, type NextAction } from "@prd-gen/orchestration";
 import { startStdioServer, type StdioServer } from "./stdio-server.js";
 
-// A cold start of the built server plus a whole canned run; see
-// stdio-server.ts for the per-response bound.
-const TEST_TIMEOUT_MS = 120_000;
-
 interface Envelope {
   readonly run_id: string;
   readonly current_step: string;
@@ -47,7 +43,7 @@ let server: StdioServer | undefined;
 
 beforeAll(async () => {
   if (sqliteAvailable) server = await startStdioServer();
-}, TEST_TIMEOUT_MS);
+});
 
 afterAll(async () => {
   await server?.close();
@@ -115,5 +111,5 @@ describe.skipIf(!sqliteAvailable)("get_quality_history returns the score of a ru
     expect(afterSecond).toHaveLength(2);
     expect(afterSecond.map((s) => s.prdId).sort()).toEqual([first.runId, second.runId].sort());
     expect(afterSecond.find((s) => s.prdId === first.runId)).toEqual(score);
-  }, TEST_TIMEOUT_MS);
+  });
 });

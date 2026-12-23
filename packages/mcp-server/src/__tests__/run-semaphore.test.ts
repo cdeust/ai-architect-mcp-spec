@@ -16,16 +16,12 @@
  *
  * No limit applies unless the operator sets one: run-semaphore-default-cap.test.ts.
  */
-import { describe, it, expect, afterEach, beforeAll, vi } from "vitest";
+import { describe, it, expect, afterEach, vi } from "vitest";
 import { capturePipelineTools, type CapturedTool } from "./captured-tools.js";
 
 const CAP = 3;
 
-let tools: Map<string, CapturedTool>;
-
-beforeAll(async () => {
-  tools = await capturePipelineTools();
-});
+const tools: Map<string, CapturedTool> = capturePipelineTools();
 
 afterEach(() => {
   vi.unstubAllEnvs();

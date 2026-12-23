@@ -18,19 +18,13 @@ import { dirname, join } from "node:path";
 import { tryCreateEvidenceRepository, type PRDQualityScore } from "../index.js";
 import { makeAuditFlagsNullable } from "../persistence/quality-score-migration.js";
 
-// The other server waits up to 10 s for this one, and this one up to 10 s for
-// it; better-sqlite3's busy timeout is 5 s. The default of vitest, 5 s, would
-// end the test before either gave its own reason.
-const TWO_PROCESS_TIMEOUT_MS = 30_000;
-// Every test here but the two-process one creates a database file, writes it
-// and reads it back, in a single thread: its time is that of the file system
-// and of the migration (a legacy table is copied, dropped, renamed and its
-// indexes rebuilt). On a hosted Windows runner under the load of the whole
-// suite, the rebuild of one row took 7.3 s on 9 December 2026 (the file, 12.9 s
-// for its seven tests), past the default of vitest, 5 s. What in those 7.3 s
-// is the file system and what is the migration was not measured. The bound is
-// a fuse against a test that never ends, not a measure of the code.
-const DISK_TIMEOUT_MS = 30_000;
+// Every test here but the two-process one creates a database file, writes it and reads it back, in a single thread:
+// Vitest's clock cannot end it, and would only read how fast the file system is (on a hosted Windows runner the rebuild
+// of one row took 7.3 s on 9 December 2026). The other process has its own guard, which ends it if it neither takes
+// the lock nor exits (docs/design/no-admitted-failure.md).
+// source: a hang guard, not a cost: the two-process test takes 0.2 s.
+const OTHER_SERVER_GUARD_MS = 30_000;
+vi.setConfig({ testTimeout: 0 });
 
 interface RawDatabase {
   exec(sql: string): void;
@@ -94,17 +88,17 @@ function notNullOf(db: RawDatabase, column: string): number {
 
 /**
  * Another server opening the same database: it takes the write lock, says
- * so by creating argv[3], waits until argv[5] exists, rebuilds the table as
+ * so on its output, waits until argv[4] exists, rebuilds the table as
  * makeAuditFlagsNullable does, commits, and writes the schema version it
- * leaves to argv[4]. argv[1] is the better-sqlite3 module, argv[2] the
- * database. It gives up after 10 s without argv[5].
+ * leaves to argv[3]. argv[1] is the better-sqlite3 module, argv[2] the
+ * database. It gives up after 10 s without argv[4].
  */
 const OTHER_SERVER = `
   const fs = require("node:fs");
-  const [modulePath, dbPath, holding, versionFile, go] = process.argv.slice(1);
+  const [modulePath, dbPath, versionFile, go] = process.argv.slice(1);
   const db = new (require(modulePath))(dbPath);
   db.exec("BEGIN IMMEDIATE");
-  fs.writeFileSync(holding, "");
+  fs.writeSync(1, "holding");
   const pause = new Int32Array(new SharedArrayBuffer(4));
   for (let waited = 0; !fs.existsSync(go); waited += 10) {
     if (waited >= 10000) process.exit(3);
@@ -134,7 +128,7 @@ function schemaVersionOf(path: string): number {
   return rows[0]!.schema_version;
 }
 
-describe.skipIf(Raw === null)("quality scores without audit flags (#121)", { timeout: DISK_TIMEOUT_MS }, () => {
+describe.skipIf(Raw === null)("quality scores without audit flags (#121)", () => {
   it("records and returns a score whose audit flags are absent", () => {
     const repo = tryCreateEvidenceRepository(tempDb())!;
     repo.recordQualityScore(score());
@@ -253,20 +247,19 @@ describe.skipIf(Raw === null)("quality scores without audit flags (#121)", { tim
       before.close();
 
       const files = dirname(path);
-      const [holding, versionFile, go] = ["holding", "schema-version", "go"].map((name) => join(files, name));
+      const [versionFile, go] = ["schema-version", "go"].map((name) => join(files, name));
       const sqlite = createRequire(import.meta.url).resolve("better-sqlite3");
-      const other = spawn(process.execPath, ["-e", OTHER_SERVER, sqlite, path, holding, versionFile, go], {
-        stdio: ["ignore", "ignore", "pipe"],
+      const other = spawn(process.execPath, ["-e", OTHER_SERVER, sqlite, path, versionFile, go], {
+        stdio: ["ignore", "pipe", "pipe"],
+        timeout: OTHER_SERVER_GUARD_MS,
       });
       let otherStderr = "";
       other.stderr!.on("data", (chunk: Buffer) => (otherStderr += chunk.toString()));
       const exited = new Promise<number | null>((resolve) => other.once("exit", (code) => resolve(code)));
+      const holding = new Promise<string>((resolve) => other.stdout!.once("data", (chunk: Buffer) => resolve(chunk.toString())));
       const mine = new Raw!(path);
       try {
-        for (let waited = 0; !existsSync(holding) && waited < 10_000; waited += 20) {
-          await new Promise((resolve) => setTimeout(resolve, 20));
-        }
-        expect(existsSync(holding), `the other server did not take the lock: ${otherStderr}`).toBe(true);
+        expect(await Promise.race([holding, exited]), `the other server did not take the lock: ${otherStderr}`).toBe("holding");
 
         // The other server rebuilds only once this one has made its first
         // check: the race is the one of the review of #239, on every run,
@@ -305,7 +298,6 @@ describe.skipIf(Raw === null)("quality scores without audit flags (#121)", { tim
       // The table is the one the other server left: this one did not rebuild it.
       expect(schemaVersionOf(path)).toBe(Number(readFileSync(versionFile, "utf-8")));
     },
-    TWO_PROCESS_TIMEOUT_MS,
   );
 
   it("opens a database that needs no rebuild while another connection is writing", () => {

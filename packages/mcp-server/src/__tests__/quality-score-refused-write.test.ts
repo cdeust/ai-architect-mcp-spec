@@ -11,7 +11,7 @@
  * played through the captured start_pipeline / submit_action_result handlers
  * (captured-tools.ts).
  */
-import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { makeCannedDispatcher, type NextAction } from "@prd-gen/orchestration";
 import { capturePipelineTools, type CapturedTool } from "./captured-tools.js";
 
@@ -34,11 +34,7 @@ interface Envelope {
   readonly action: { readonly kind: string };
 }
 
-let tools: Map<string, CapturedTool>;
-
-beforeAll(async () => {
-  tools = await capturePipelineTools();
-});
+const tools: Map<string, CapturedTool> = capturePipelineTools();
 
 afterEach(() => {
   vi.restoreAllMocks();
