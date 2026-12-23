@@ -587,12 +587,15 @@ commits. The certificate says the first of these, and the signed manifest the la
 **What the callers do between a fact and a table.** The Python names the cells and goes through the
 lists. Its tests compare it with the rule written a second way or with examples of each answer, and
 check that another table gives another result. The mutation tool of the gate does not read Python or
-shell. There, 257 changes made by hand in `rattle_export.py`, `rattle_record.py`,
-`surface.py`, `proved_table.py`, `ci-rattle.sh`, `merge_result.py`, `merge_hold.py`, the resolver of
-`pipeline-post-merge.yml` and `proof-record.yml` each fail a test. Three more change nothing: `git
-status --short` for `--porcelain`, which say the same with `-z`, a record whose manifest is no
-object, which the comparison with this one refuses too, and `== "refused"` for `!= "exported"`,
-the two words there are. The workflow that proves, the job that signs
+shell. There, changes were made by hand. In the first version, 257 of them in `rattle_export.py`,
+`rattle_record.py`, `surface.py`, `proved_table.py`, `ci-rattle.sh`, `merge_result.py`,
+`merge_hold.py`, the resolver of `pipeline-post-merge.yml` and `proof-record.yml` each fail a test.
+Three more change nothing: `git status --short` for `--porcelain`, which say the same with `-z`, a
+record whose manifest is no object, which the comparison with this one refuses too, and `==
+"refused"` for `!= "exported"`, the two words there are. After the findings on the merge and on the
+list, 340 more in the resolver, its nine modules, `rattle_record.py`, the workflows and
+`surface.json` each fail a test, and one changes nothing: the head that a merge names is fetched
+with `main`, and git would fetch it when it is read. The workflow that proves, the job that signs
 and the one that merges are read by tests, which see each of 20 broken copies of the first and 4 of
 the last.
 
@@ -634,11 +637,10 @@ So are the printing and the claim of each program, how each table that Python re
 and the code and the meaning of the two libraries. All were refused.
 
 **Time.** Measured on 23 December 2026 on the files of this change, in a Linux container with 4 CPUs
-that other work was using (load average 15 to 19). The first step took 5.6 s, with a request to
-GitHub that this container's network refused. The second took 9 min 18 s: 34 s for the build, 7 min
-21 s for the 23 refusals, the rest for the tools and for removing the files. Rattle's own library
-and proofs already made came from a cache filled at the same pins, which a copy of the script was
-given for this run.
+that other work was using (load average 7 to 18). The first step took 5.0 s, with a request to
+GitHub that this container's network refused. The second took 9 min 13 s: 21 s for the build, and
+most of the rest for the 33 refusals. Rattle's own library and proofs already made came from a cache
+filled at the same pins, which a copy of the script was given for this run.
 
 On a hosted runner, with nothing cached, `gate-linux-proofs` took 11 min 57 s for six programs and
 fourteen sets ([run

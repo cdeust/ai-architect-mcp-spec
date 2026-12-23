@@ -189,7 +189,7 @@ class MergeRuleTests(unittest.TestCase):
     def test_a_pr_that_does_not_touch_what_judges_it_merges_on_its_review(self):
         for files in ((".github/workflows/pipeline.yml",), (".github/workflows/agate.yml",),
                       ("docs/gate.yml",), ("scripts/gate/gate-lib.mjs",), ("packages/x/pnpm-workspace.yaml",),
-                      ("docs/npmrc.md",), ("x.npmrc",), *((name,) for name in PROVED_FILES)):
+                      ("docs/npmrc.md",), ("x.npmrc",), ("docs/__pycache__.md",), *((name,) for name in PROVED_FILES)):
             with self.subTest(files=files):
                 api = FakeGitHub(comments=[comment("approve")])
                 self.resolve(api, says=given(files=files, judged_files=files))
