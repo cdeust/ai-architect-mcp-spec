@@ -51973,6 +51973,7 @@ var DEFINE_REQUIREMENT_OPTIONS = {
   readSource: true,
   excludeBlockQuotes: true
 };
+var sectionLeaves = (content, excludeBlockQuotes) => leavesOf(content, excludeBlockQuotes ? htmlAsText : parser, void 0, void 0, excludeBlockQuotes);
 function leavesOf(content, md = parser, lineAt = (line) => line, rootEnd = Infinity, excludeBlockQuotes) {
   const tokens = excludeBlockQuotes ? parseWithoutHtmlQuotes(content, md) : md.parse(content, {});
   const leaves = [];
@@ -52175,15 +52176,14 @@ function headingBody(leaves, at, ids) {
   return lines.join("\n");
 }
 function* proseLines(content, excludeBlockQuotes) {
-  for (const leaf of leavesOf(content, excludeBlockQuotes ? htmlAsText : parser, void 0, void 0, excludeBlockQuotes)) {
+  for (const leaf of sectionLeaves(content, excludeBlockQuotes)) {
     if (leaf.type === "paragraph")
       yield* leaf.inline.split("\n");
   }
 }
 function requirementDefinitions(content, prefixes = REQUIREMENT_PREFIXES, options) {
   const ids = definitionIds(prefixes);
-  const parserForDefinitions = options?.excludeBlockQuotes ? htmlAsText : parser;
-  const leaves = leavesOf(content, parserForDefinitions, void 0, void 0, options?.excludeBlockQuotes);
+  const leaves = sectionLeaves(content, options?.excludeBlockQuotes);
   const out = [];
   leaves.forEach((leaf, at) => {
     if (leaf.type === "table") {
@@ -53680,10 +53680,10 @@ function applicableDocumentRules(types) {
 var LINE_END = /\r\n?|\n/;
 function sectionTables(content) {
   const lines = content.split(LINE_END);
-  return leavesOf(content, void 0, void 0, void 0, true).filter(({ type }) => type === "table").map((table2) => {
+  return sectionLeaves(content, true).filter(({ type }) => type === "table").map((table2) => {
     const [header, ...rows] = table2.rows.map(cellTexts);
     return { headerLine: lines[table2.map[0]], header, rows };
-  });
+  }).filter(({ header }) => header.some(Boolean));
 }
 
 // packages/validation/dist/hard-output-rules/rules/sp-column-rule.js

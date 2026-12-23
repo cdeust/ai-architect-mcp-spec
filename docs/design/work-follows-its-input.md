@@ -60,7 +60,10 @@ job was not acquired by Runner of type hosted even after multiple attempts".
 1. **A lane runs the mutants that are judged, and no others.** `scripts/gate/mutants.mjs`
    lists the mutants on changed lines with the tool's own instrumenter, and a plugin of the
    tool (`lane-ignorer.mjs`) leaves out of a lane what another lane runs. A mutant that
-   nobody judged before is no longer run; one that was judged still is.
+   nobody judged before is no longer run; one that was judged still is. A changed line is
+   counted as the tool counts it (`toolRanges`): git ends a line at a line feed alone, and the
+   parser of the tool also at a lone carriage return, at U+2028 and at U+2029 (ECMA-262 §12.3),
+   so that one such character moved every line under it (review of pull request 519).
 2. **The mutants are the unit of the share, not the files.** A mutant and those inside it stay
    together up to an even share, and the mutants of one span always do: the tool runs all it
    makes of a span, or none. The largest group goes first, to the lane with the fewest. So the

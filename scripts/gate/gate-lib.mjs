@@ -107,6 +107,26 @@ export function hunkRanges(diff) {
   return ranges;
 }
 
+/** The ends of a line for the parser of the mutation tool. source: ECMA-262 §12.3, LineTerminatorSequence. */
+const LINE_END = /\r\n?|[\n\u2028\u2029]/;
+
+/**
+ * precondition:  `ranges` are the hunkRanges of the file whose text is
+ *                `source`: git ends a line at "\n" and nowhere else.
+ * postcondition: the same places in the lines of the mutation tool, which
+ *                ends one at each LINE_END: the lines a mutant is told by, in
+ *                the list and in a report. A Refusal when a range is past the
+ *                end of the text: it is the change of another one.
+ */
+export function toolRanges(ranges, source) {
+  const starts = [1];
+  for (const line of source.split("\n")) starts.push(starts.at(-1) + `${line}\n`.split(LINE_END).length - 1);
+  return ranges.map(([first, last]) => {
+    if (last >= starts.length) throw new Refusal(`git gives a change at line ${last} of a text of ${starts.length - 1}`);
+    return [starts[first - 1], starts[last] - 1];
+  });
+}
+
 /** The names among `names` that are production code. */
 export function productionFiles(names, production) {
   const isProduction = new RegExp(production);
@@ -150,7 +170,7 @@ const EQUIVALENT = /^equivalent: \S/;
 /**
  * precondition:  `report` is a mutation-testing-report-schema document, its
  *                file paths relative to the repository; `changes` maps each
- *                changed production file to its hunkRanges.
+ *                changed production file to its toolRanges.
  * postcondition: `judged` counts the mutants that touch a changed line;
  *                `undetected` lists those no test saw, as { file, line,
  *                mutator, status, replacement }, in report order. A mutant
@@ -752,9 +772,10 @@ function changedProduction(config, ports) {
   return files;
 }
 
-/** The changed production files (changedProduction), each with the lines the change touches in it (hunkRanges). */
+/** The changed production files (changedProduction), each with the lines the change touches in it (toolRanges). */
 function changedLines(config, ports) {
-  return new Map(changedProduction(config, ports).map((file) => [file, hunkRanges(ports.fileDiff(config.base, file))]));
+  const linesOf = (file) => toolRanges(hunkRanges(ports.fileDiff(config.base, file)), ports.committedSource(file));
+  return new Map(changedProduction(config, ports).map((file) => [file, linesOf(file)]));
 }
 
 /** One check in its sandbox, said before it runs: true when it passed, else false and said. */
@@ -788,7 +809,7 @@ function runTool(config, command, path, what, label, ports) {
 }
 
 /**
- * precondition:  `changes` maps each changed production file to its hunkRanges.
+ * precondition:  `changes` maps each changed production file to its toolRanges.
  * postcondition: { mutants } as mutants.mjs gives them, read in the sandbox:
  *                the mutants the change is judged on, inOrder. null, said
  *                under `label`, when they could not be listed.
@@ -863,6 +884,7 @@ function judgeReport(changes, report, ports) {
  *   status()                      `git status --porcelain`, "" when clean
  *   changedFiles(base)            the files the commits add or modify
  *   fileDiff(base, file)          `git diff -U0` of one file
+ *   committedSource(file)         the text of one file of the commit
  *   prepare()                     make the copy of the committed tree
  *   dispose()                     remove it
  *   proveIsolation(profile)       resolves to what the canary proved; rejects
@@ -1065,7 +1087,7 @@ const checkReceipt = (name, head, base) => `${JSON.stringify({ check: name, head
 const laneManifest = (lane, { lanes, files }, head, base) => `${JSON.stringify({ lane, lanes, head, base, files })}\n`;
 
 /**
- * The plan job. ports: changedFiles(base), fileDiff(base, file), log(line).
+ * The plan job. ports: changedFiles(base), fileDiff(base, file), committedSource(file), log(line).
  * postcondition: the text { checks, lanes } the matrices start from, with the
  *                size of the change and what each lane holds said; a Refusal
  *                on a configuration with no hosted lanes, or on a file name
@@ -1179,7 +1201,7 @@ const named = (names) => (names.length > 0 ? names.join(", ") : "none");
 
 /**
  * The judge. `announced` is the plan the plan job announced, text.
- * ports: changedFiles, fileDiff, readSource (the committed files), head,
+ * ports: changedFiles, fileDiff, committedSource, readSource (the same), head,
  * base, producers() (the names of the receipts collected),
  * readProducer(name, file) (its text, or null), log.
  * postcondition: a Refusal, before any judgment, when `announced` is not the
@@ -1237,8 +1259,6 @@ export function collectHosted(config, announced, ports) {
 const isPosition = (value) => [value?.line, value?.column].every((at) => Number.isInteger(at) && at > 0);
 const isSpan = (value) => isPosition(value?.start) && isPosition(value.end) && before(value.start, value.end) <= 0;
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
-/** The ends of a line for the parser of the mutation tool. source: ECMA-262 §12.3, LineTerminatorSequence. */
-const LINE_END = /\r\n?|[\n\u2028\u2029]/;
 /** Whether the two ends of a span are in a text, given by its lines: a column goes up to the one after the last character. */
 const isInText = (lines, { start, end }) => [start, end].every(({ line, column }) => column <= lines[line - 1]?.length + 1);
 
@@ -1260,7 +1280,7 @@ function laneReport(text, index) {
 /**
  * precondition:  `reports` are those of the lanes, in their order; `changes`
  *                maps each changed production file of the judge's own
- *                checkout to its hunkRanges.
+ *                checkout to its toolRanges.
  * postcondition: { files }, every mutant of the change with its result. A
  *                Refusal when a report holds a mutant that is on no changed
  *                line of this checkout, or at a place the text of its file

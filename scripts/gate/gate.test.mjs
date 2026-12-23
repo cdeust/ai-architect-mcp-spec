@@ -54,6 +54,7 @@ import {
   safePath,
   shareMutants,
   strykerRanges,
+  toolRanges,
   touches,
   unsafeNames,
   validateConfig,
@@ -177,6 +178,24 @@ describe("hunkRanges", () => {
 
   it("gives nothing for an empty diff", () => {
     expect(hunkRanges("")).toEqual([]);
+  });
+});
+
+describe("toolRanges", () => {
+  it("gives the changed lines of git as the lines of the mutation tool, which ends one at more characters", () => {
+    // Lines 2 and 3 of git are lines 2, then 3 and 4, of the tool when a line of the text holds one more end for it.
+    expect(toolRanges([[1, 1], [2, 2], [3, 3]], "a\nb\nc\u2028d")).toEqual([[1, 1], [2, 2], [3, 4]]);
+    for (const end of ["\r", "\u2028", "\u2029"]) {
+      expect(toolRanges([[1, 1], [2, 2], [3, 3]], `a${end}b\nc\nd${end}e\n`), JSON.stringify(end)).toEqual([[1, 2], [3, 3], [4, 5]]);
+      expect(toolRanges([[1, 3]], `a${end}b\nc\nd${end}e\n`), JSON.stringify(end)).toEqual([[1, 5]]);
+    }
+    for (const end of ["\n", "\r\n"]) expect(toolRanges([[1, 1], [2, 3]], ["a", "b", "c"].join(end)), JSON.stringify(end)).toEqual([[1, 1], [2, 3]]);
+    expect(toolRanges([], "a")).toEqual([]);
+  });
+
+  it("refuses a change past the end of the text: it is the change of another one", () => {
+    expect(toolRanges([[2, 3]], "a\nb\n")).toEqual([[2, 3]]);
+    expect(() => toolRanges([[1, 1], [2, 4]], "a\nb\n")).toThrow(new Refusal("git gives a change at line 4 of a text of 3"));
   });
 });
 
@@ -1082,6 +1101,9 @@ describe("guardHook", () => {
 
 // ─── The run ────────────────────────────────────────────────────────────────
 
+/** A file of 64 lines of 12 characters. */
+const SOURCE = Array(64).fill("const x = 1;").join("\n");
+
 describe("runGate", () => {
   const config = {
     base: "origin/main",
@@ -1124,6 +1146,7 @@ describe("runGate", () => {
       status: () => w.dirty,
       changedFiles: (base) => (w.calls.push(`changed ${base}`), w.files),
       fileDiff: (base, file) => (w.calls.push(`diff ${base} ${file}`), w.diffs[file] ?? ""),
+      committedSource: (file) => (w.calls.push(`committed ${file}`), SOURCE),
       prepare: () => w.calls.push("prepare"),
       dispose: () => w.calls.push("dispose"),
       proveIsolation: async (profile) => {
@@ -1154,6 +1177,7 @@ describe("runGate", () => {
     expect(w.calls).toEqual([
       "changed origin/main",
       "diff origin/main src/a.ts",
+      "committed src/a.ts",
       "prepare",
       "prove offline",
       "prove loopback",
@@ -1208,7 +1232,7 @@ describe("runGate", () => {
   it("refuses to run anything when a sandbox does not hold, and removes the copy", async () => {
     const w = world({ isolation: { loopback: "the sandbox does not hold" } });
     await expect(runGate(config, w.ports)).rejects.toThrow(new Refusal("the sandbox does not hold"));
-    expect(w.calls).toEqual(["changed origin/main", "diff origin/main src/a.ts", "prepare", "prove offline", "prove loopback", "dispose"]);
+    expect(w.calls).toEqual(["changed origin/main", "diff origin/main src/a.ts", "committed src/a.ts", "prepare", "prove offline", "prove loopback", "dispose"]);
     expect(w.verdicts).toEqual([]);
   });
 
@@ -1384,6 +1408,8 @@ const BOUNDED_BY_ITS_PROCESSES = { timeout: 0 };
 describe("mutants.mjs and lane-ignorer.mjs, with the tool itself", BOUNDED_BY_ITS_PROCESSES, () => {
   // Two files of one length that differ, so that nothing but its name tells one from the other.
   const SOURCE = ["export const small = (a) => a + 1;", "export function big(a, b) {", "  if (a > b && b > 0) {", '    return "x";', "  }", "  return a - b;", "}", ""].join("\n");
+  /** Three lines for git, five for the tool. */
+  const ENDS = 'export const text = "\u2028\u2029";\nexport const yes = true;\r\nexport const last = "x";\n';
   let dir;
   const inDir = (...argv) => spawnSync(process.execPath, argv, { ...PROCESS, cwd: dir });
   const listOf = (changes) => {
@@ -1398,6 +1424,7 @@ describe("mutants.mjs and lane-ignorer.mjs, with the tool itself", BOUNDED_BY_IT
     writeFileSync(join(dir, "src/a.ts"), SOURCE);
     writeFileSync(join(dir, "src/b.ts"), SOURCE.replace("a + 1", "a - 1").replace("a > b", "a < b"));
     writeFileSync(join(dir, "src/types.ts"), "export type A = 1;\n");
+    writeFileSync(join(dir, "src/ends.ts"), ENDS);
     symlinkSync(join(ROOT, "node_modules"), join(dir, "node_modules"));
   });
 
@@ -1410,6 +1437,11 @@ describe("mutants.mjs and lane-ignorer.mjs, with the tool itself", BOUNDED_BY_IT
     ]);
     expect(listOf({ "src/a.ts": [[1, 7]] }).mutants.length).toBeGreaterThan(mutants.length);
     expect(listOf({}).mutants).toEqual([]);
+  });
+
+  it("counts the lines as the tool does: the list holds the mutants of the line git gives as changed", () => {
+    const on = (line) => listOf({ "src/ends.ts": toolRanges([[line, line]], ENDS) }).mutants.map(({ start, replacement }) => `${start.line} ${replacement}`);
+    expect([on(1), on(2), on(3)]).toEqual([['1 ""'], ["4 false"], ['5 ""']]);
   });
 
   it("makes of a share, in the tool, the mutants of the share and no other, and the shares of any count of lanes make each mutant once", () => {
@@ -2362,12 +2394,10 @@ describe("the producers and the judge of the hosted gate", () => {
     status,
   });
   const PLAN = '{"checks":["build","unit"],"lanes":[1,2]}';
-  /** A file of 64 lines of 12 characters. */
-  const SOURCE = Array(64).fill("const x = 1;").join("\n");
   const receipt = (check, head = "H", base = "B") => `{"check":"${check}","head":"${head}","base":"${base}"}\n`;
   const FILES = ["src/c.ts", "src/a.ts", "src/b.ts"];
   const manifest = (lane, { lanes = 2, files = FILES, head = "H", base = "B" } = {}) => `${JSON.stringify({ lane, lanes, head, base, files })}\n`;
-  const DIFFS = FILES.map((file) => `diff origin/main ${file}`);
+  const DIFFS = FILES.flatMap((file) => [`diff origin/main ${file}`, `committed ${file}`]);
   /** The mutants on the changed lines of the world, in their order, and the report of a lane that ran some of them. */
   const LIST = [listedAt("src/a.ts", 2), listedAt("src/b.ts", 1), listedAt("src/b.ts", 3)];
   const LIST_DIGEST = mutantsDigest(LIST);
@@ -2405,6 +2435,7 @@ describe("the producers and the judge of the hosted gate", () => {
       status: () => (w.calls.push("status"), w.dirty),
       changedFiles: (base) => (w.calls.push(`changed ${base}`), w.files),
       fileDiff: (base, file) => (w.calls.push(`diff ${base} ${file}`), w.diffs[file] ?? ""),
+      committedSource: (file) => (w.calls.push(`committed ${file}`), w.sources[file] ?? SOURCE),
       readSource: (file) => (w.calls.push(`source ${file}`), w.sources[file] ?? SOURCE),
       head: "H",
       base: "B",
@@ -2443,7 +2474,8 @@ describe("the producers and the judge of the hosted gate", () => {
   it("starts more lanes for a larger change, whether its lines are in one file or in many, up to the 256 jobs of a matrix, and says so past them", () => {
     const planOf = (files, linesEach) => {
       const names = Array.from({ length: files }, (_, index) => `src/f${index}.ts`);
-      const w = world({ files: names, diffs: Object.fromEntries(names.map((name) => [name, `@@ -0,0 +1,${linesEach} @@`])) });
+      const of = (text) => Object.fromEntries(names.map((name) => [name, text]));
+      const w = world({ files: names, diffs: of(`@@ -0,0 +1,${linesEach} @@`), sources: of("x\n".repeat(linesEach)) });
       return { lanes: JSON.parse(hostedPlan(config, w.ports)).lanes, lines: w.lines };
     };
     // 2 s a line and 5 s a lane: 100 lines are 40 lanes, in one file or in 100.
@@ -2599,7 +2631,7 @@ describe("the producers and the judge of the hosted gate", () => {
 
     it("builds in as many lanes as the mutants fill, whatever the count of lines: 27,605 lines of comments cost no build, and hold no mutant back", async () => {
       // source: the review of pull request 513, which measured that change against 256 lanes that each built first.
-      const comments = { files: ["src/a.ts"], diffs: { "src/a.ts": "@@ -0,0 +1,27605 @@" } };
+      const comments = { files: ["src/a.ts"], diffs: { "src/a.ts": "@@ -0,0 +1,27605 @@" }, sources: { "src/a.ts": "const x = 1;\n".repeat(27_605) } };
       const ran = async (mutants, lane) => {
         const w = world({ ...comments, mutants: { "src/a.ts": mutants } });
         expect(await runLane(config, String(lane), w.ports)).toBe(0);
@@ -2794,7 +2826,9 @@ describe("the producers and the judge of the hosted gate", () => {
     it("refuses a mutant at a place the text of its file has not, and takes one up to the end of a line", () => {
       const judged = (places, source) => {
         const [start, end] = [{ line: places[0], column: places[1] }, { line: places[2], column: places[3] }];
-        const w = world({ sources: { "src/a.ts": source } });
+        // The change is the whole file, however many of its lines git sees; and two lines of another, for five in all.
+        const diffs = { "src/a.ts": `@@ -0,0 +1,${source.split("\n").length} @@`, "src/b.ts": "@@ -1 +1 @@\n@@ -3 +3 @@" };
+        const w = world({ sources: { "src/a.ts": source }, diffs });
         const listed = mutantsDigest([listedAt("src/a.ts", 2, { start, end }), ...LIST.slice(1)]);
         w.producers["gate-lane-1"]["report.json"] = laneReport({ "src/a.ts": [{ ...at(2), location: { start, end } }], "src/b.ts": [at(3)] }, listed);
         w.producers["gate-lane-2"]["report.json"] = laneReport({ "src/b.ts": [at(1, "Timeout")] }, listed);
@@ -2807,6 +2841,20 @@ describe("the producers and the judge of the hosted gate", () => {
           expect(judged(places, source), `${places}`).toThrow(new Refusal(`the lanes report a mutant on src/a.ts:${places[0]}, at a place the file of this checkout does not have`));
         }
       }
+    });
+
+    it("judges a mutant on the line the change touches, when an end of a line above it is one for the tool alone", () => {
+      // Line 2 of git is line 3 of the tool.
+      const sources = { "src/a.ts": 'const a = "\u2028";\nconst x = 1;\nconst y = 1;\n' };
+      const judged = (line, status) => {
+        const w = world({ sources });
+        const digest = mutantsDigest([listedAt("src/a.ts", line), ...LIST.slice(1)]);
+        w.producers["gate-lane-1"]["report.json"] = laneReport({ "src/a.ts": [at(line, status)], "src/b.ts": [at(3)] }, digest);
+        w.producers["gate-lane-2"]["report.json"] = laneReport({ "src/b.ts": [at(1, "Timeout")] }, digest);
+        return collectHosted(config, PLAN, w.ports);
+      };
+      expect([judged(3, "Killed"), judged(3, "Survived")]).toEqual([0, 1]);
+      for (const line of [2, 4]) expect(() => judged(line)).toThrow(new Refusal(`the lanes report a mutant on src/a.ts:${line}, which is on no line this change touches`));
     });
 
     it("judges a change of 1,024 lines and as many mutants from the reports of 256 lanes, and names the one no test saw", async () => {
@@ -2849,7 +2897,7 @@ describe("the producers and the judge of the hosted gate", () => {
     });
 
     it("fails on a file that turns mutation off for more than one line", () => {
-      const w = world({ sources: { "src/c.ts": "// Stryker disable all\nx" } });
+      const w = world({ sources: { "src/c.ts": "// Stryker disable all\n\n\nx" } });
       expect(collectHosted(config, PLAN, w.ports)).toBe(1);
       expect(w.lines.at(-1)).toMatch(/^\[gate\] FAILED: mutation is turned off for more than one line at src\/c\.ts:1\./);
       expect(w.lines.some((line) => line.includes("mutant(s)"))).toBe(false);

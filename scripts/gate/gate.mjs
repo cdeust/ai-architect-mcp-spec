@@ -613,7 +613,7 @@ function gitPorts(git, commit, base) {
     status: () => git(["status", "--porcelain", "--untracked-files=all"]).trimEnd(),
     changedFiles: () => diff("--name-only", "--diff-filter=d", "-z").split("\0").filter((name) => name !== ""),
     fileDiff: (_, file) => diff("-U0", "--", file),
-
+    committedSource: (file) => git(["show", `${commit}:${file}`]),
     head: commit,
     base,
   };
@@ -729,9 +729,10 @@ async function collect() {
       closeSync(fd);
     }
   };
+  const committed = gitPorts(repo.git, commit, base);
   return collectHosted(config, announced, {
-    ...gitPorts(repo.git, commit, base),
-    readSource: (file) => repo.git(["show", `${commit}:${file}`]),
+    ...committed,
+    readSource: committed.committedSource,
     producers: () => (existsSync(dir) ? readdirSync(dir) : []),
     readProducer,
   });

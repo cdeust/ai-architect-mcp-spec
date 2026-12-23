@@ -99,7 +99,10 @@ the hosted judges. The rules are deterministic: what they refuse does not depend
     whose cells were `ID` and `SP` refused a document without such a column. The headers now
     come from the block tree the requirement definitions are read from
     (`section-tables.ts`), which knows a table by its delimiter row and leaves fenced blocks and
-    quotations out: a quoted table is what the document cites (review of pull request 519). So do those that spell the unit out: a requirement that says "the board shows the
+    quotations out, in Markdown or between the tags of an HTML one: a quoted table is what the
+    document cites (review of pull request 519). A table is quoted when the quotation holds
+    its whole header; one inside a cell leaves the table a table. So do
+    those that spell the unit out: a requirement that says "the board shows the
     Story Points of a sprint" was refused for its own words, a table written without its outer
     bars was not read, and an indented example was. A column `ID` does not make a table one of
     requirements, since a table of services with a numeric `SP` has one too: a header of

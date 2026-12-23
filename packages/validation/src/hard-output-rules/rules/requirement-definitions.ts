@@ -134,6 +134,10 @@ interface Leaf {
   readonly opensItem: boolean;
 }
 
+/** The leaves of a section. To exclude quotations is to read HTML as text: the blocks between its tags are the quotation. */
+export const sectionLeaves = (content: string, excludeBlockQuotes?: boolean): Leaf[] =>
+  leavesOf(content, excludeBlockQuotes ? htmlAsText : parser, undefined, undefined, excludeBlockQuotes);
+
 /**
  * The leaf blocks of a section in document order, read in one pass over
  * markdown-it's token stream. Code, HTML comments and thematic breaks hold
@@ -144,7 +148,7 @@ interface Leaf {
  * primitives: on a long section of nested lists, an object per token made
  * the growth allocation-bound, near the perf ceiling.
  */
-export function leavesOf(content: string, md = parser, lineAt = (line: number): number => line, rootEnd = Infinity, excludeBlockQuotes?: boolean): Leaf[] {
+function leavesOf(content: string, md = parser, lineAt = (line: number): number => line, rootEnd = Infinity, excludeBlockQuotes?: boolean): Leaf[] {
   const tokens = excludeBlockQuotes ? parseWithoutHtmlQuotes(content, md) : md.parse(content, {});
   const leaves: Leaf[] = [];
   const at = (map: [number, number] | null): [number, number] => {
@@ -453,7 +457,7 @@ function headingBody(leaves: readonly Leaf[], at: number, ids: DefinitionIds): s
 
 /** Raw paragraph lines, excluding fenced and indented code blocks. */
 export function* proseLines(content: string, excludeBlockQuotes?: boolean): Generator<string> {
-  for (const leaf of leavesOf(content, excludeBlockQuotes ? htmlAsText : parser, undefined, undefined, excludeBlockQuotes)) {
+  for (const leaf of sectionLeaves(content, excludeBlockQuotes)) {
     if (leaf.type === "paragraph") yield* leaf.inline.split("\n");
   }
 }
@@ -470,8 +474,7 @@ export function requirementDefinitions(
   options?: { readonly readSource?: boolean; readonly excludeBlockQuotes?: boolean },
 ): RequirementDefinition[] {
   const ids = definitionIds(prefixes);
-  const parserForDefinitions = options?.excludeBlockQuotes ? htmlAsText : parser;
-  const leaves = leavesOf(content, parserForDefinitions, undefined, undefined, options?.excludeBlockQuotes);
+  const leaves = sectionLeaves(content, options?.excludeBlockQuotes);
   const out: RequirementDefinition[] = [];
   leaves.forEach((leaf, at) => {
     if (leaf.type === "table") {
