@@ -44892,7 +44892,6 @@ var SECTION_RULES = {
   ],
   deployment: [
     "sp_arithmetic",
-    "ac_numbering",
     "deployment_rollback_plan",
     "structured_logging",
     "distributed_tracing",
@@ -53342,12 +53341,18 @@ function checkDeploymentRollbackPlan(content, sectionType) {
 // packages/validation/dist/hard-output-rules/rules/sp-rules.js
 var TABLE_ROW_START = /^[ \t]*\|/;
 var SP_CELL = /Story[ \t]*Points?/i;
+function namesSPColumn(cells) {
+  if (cells.some((cell) => SP_CELL.test(cell)))
+    return true;
+  const labels = cells.map((cell) => cell.replace(/[*_\s]/g, "").toUpperCase());
+  return labels.includes("ID") && (labels.includes("SP") || labels.includes("SPS"));
+}
 function checkSPNotInFRTable(content, sectionType) {
   const violations = [];
   for (const line of content.split("\n")) {
     if (!TABLE_ROW_START.test(line))
       continue;
-    if (!line.split("|").some((cell) => SP_CELL.test(cell)))
+    if (!namesSPColumn(line.split("|")))
       continue;
     violations.push(makeViolation("sp_not_in_fr_table", sectionType, "FR table contains Story Points column \u2014 SP belongs only in Implementation Roadmap", line.substring(0, 120)));
   }
