@@ -182,20 +182,22 @@ function parseRunFile(runId, text) {
 }
 /** Whether the file at `path` is one of this version that holds a finished run. */
 function isFinishedRunFile(path) {
+    let finished = false;
     try {
         const file = openSync(path, "r");
         try {
             const head = Buffer.alloc(FINISHED_HEAD.length);
             readSync(file, head, 0, head.length, 0);
-            return head.equals(FINISHED_HEAD);
+            finished = head.equals(FINISHED_HEAD);
         }
         finally {
             closeSync(file);
         }
     }
     catch {
-        return false;
+        // A file that does not open, or does not read, has the longer delay.
     }
+    return finished;
 }
 /** Removes the file at `path`; false when the file system refuses, or when another server removed it since it was listed. */
 function removed(path) {

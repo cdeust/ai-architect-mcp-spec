@@ -46686,9 +46686,8 @@ function textBlocks(content) {
   let over = [];
   return blocks3.map((text3, at) => {
     const until = introducedUntil(closed, at);
-    over = over.filter((block2) => at < block2.until);
     const scope2 = [...over.map((block2) => block2.text), ...blocks3.slice(at, until)].join("\n");
-    over.push({ text: text3, until });
+    over = [...over, { text: text3, until }].filter((block2) => at + 1 < block2.until);
     return { text: text3, scope: scope2 };
   });
 }
@@ -54920,7 +54919,7 @@ var DEPENDENT_ID = /\b(?:FR|US|STORY|AC)-\d+\b/g;
 var OPENING_ID = /^[\s#>|*_+-]*(?:\d+[.)]\s+)?[*_`]*((?:FR|US|STORY|AC)-\d+)\b/;
 function addDependencies(content, adjacency) {
   let opened = "";
-  let named = "";
+  let named = opened;
   for (const line of content.split(/\r?\n/)) {
     if (/^ {0,3}#{1,6}\s/.test(line))
       opened = named = "";
@@ -54928,7 +54927,7 @@ function addDependencies(content, adjacency) {
     for (const match of line.matchAll(/Depends\s*(?:On|on)([^|]*)/g)) {
       const owner = line.slice(0, match.index).match(DEPENDENT_ID)?.at(-1) ?? (opened || named);
       const dependencies325 = adjacency.get(owner) ?? /* @__PURE__ */ new Set();
-      for (const id of match[1].match(DEPENDENT_ID) ?? [])
+      for (const [id] of match[1].matchAll(DEPENDENT_ID))
         dependencies325.add(id);
       adjacency.set(owner, dependencies325);
     }
@@ -61513,12 +61512,9 @@ function judgeIndex(state, plan, slots, config6) {
   const { retry, batch_id } = plan;
   const awaited = retry ? slots.filter((_, slot) => retry.verdicts[slot] === null) : slots;
   const charsOf = (group) => largestActionChars(verifyAction(group, config6, state.planning_request, batch_id));
-  const room = /* @__PURE__ */ new Map();
   const fits = (group) => {
-    const [first] = group;
-    const most = room.get(first.invocation_id) ?? Math.max(MODEL_ACTION_MAX_CHARS, 2 * charsOf([first]));
-    room.set(first.invocation_id, most);
-    return charsOf(group) <= most;
+    const size2 = charsOf(group);
+    return size2 <= MODEL_ACTION_MAX_CHARS || size2 <= 2 * charsOf(group.slice(0, 1));
   };
   return buildJudgeIndex(awaited, verifyIds(state, retry?.count).invocation_suffix, plan.fitted && fits);
 }
@@ -108043,18 +108039,19 @@ function parseRunFile(runId, text3) {
   return { kind: "found", run: { state: state.data, action: action.data } };
 }
 function isFinishedRunFile(path2) {
+  let finished = false;
   try {
     const file2 = openSync(path2, "r");
     try {
       const head = Buffer.alloc(FINISHED_HEAD.length);
       readSync(file2, head, 0, head.length, 0);
-      return head.equals(FINISHED_HEAD);
+      finished = head.equals(FINISHED_HEAD);
     } finally {
       closeSync(file2);
     }
   } catch {
-    return false;
   }
+  return finished;
 }
 function removed(path2) {
   try {

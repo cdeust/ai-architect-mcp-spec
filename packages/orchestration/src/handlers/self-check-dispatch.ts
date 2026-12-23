@@ -152,10 +152,8 @@ export function judgeIndex(state: PipelineState, plan: VerificationPlanSnapshot,
   const { retry, batch_id } = plan;
   const awaited = retry ? slots.filter((_, slot) => retry.verdicts[slot] === null) : slots;
   const charsOf = (group: readonly JudgeIndexEntry[]) => largestActionChars(verifyAction(group, config, state.planning_request, batch_id));
-  const fits = (group: readonly JudgeIndexEntry[]) => {
-    const size = charsOf(group);
-    return size <= MODEL_ACTION_MAX_CHARS || size <= 2 * charsOf(group.slice(0, 1));
-  };
+  const fits = (group: readonly JudgeIndexEntry[]) =>
+    charsOf(group) <= Math.max(MODEL_ACTION_MAX_CHARS, 2 * charsOf(group.slice(0, 1)));
   return buildJudgeIndex(awaited, verifyIds(state, retry?.count).invocation_suffix, plan.fitted && fits);
 }
 
