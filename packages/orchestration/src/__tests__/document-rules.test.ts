@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import type { PRDContext, SectionType } from "@prd-gen/core";
 import { projectJudgedDefine } from "../define-handoff.js";
-import { documentRuleViolations, runDocumentReport, unruledDefinitions } from "../document-rules.js";
+import { documentRuleViolations, runDocumentReport } from "../document-rules.js";
 import { validateAndAdvance } from "../handlers/section-generation/validate-and-advance.js";
 import { newPipelineState, plannedSections, SectionStatusSchema, type PipelineState, type SectionStatus } from "../index.js";
 
@@ -131,24 +131,5 @@ describe("the document-level rules, on the finished document", () => {
     const refusalOf = (kind: PRDContext) => projectJudgedDefine(run(contents, kind));
     expect(refusalOf("bug")).toEqual({ error: { code: "define_document_invalid", message: "ac_to_test_coverage: 1 AC(s) have no test coverage: AC-001" } });
     expect(refusalOf("proposal")).toMatchObject({ error: { code: "define_not_ready" } });
-  });
-});
-
-describe("the draft that breaks the most of these rules", () => {
-  it("names each item the section defines in every rule that can name it, beside those before it", () => {
-    const state = run({ requirements: requirements(FR_1, FR_2) });
-    const named = (type: SectionType, text: string) => documentRuleViolations(state, type, unruledDefinitions(type, text)).map((violation) => violation.split(":")[0]);
-    expect(named("requirements", requirements(FR_1, FR_2))).toEqual([
-      "[dependency_targets_defined] 2 dependency target(s) are defined nowhere in the document",
-      "[measurable_requirements] 2 requirement(s) state an unbounded quality with no number",
-      "[contradictory_requirements] 1 requirement(s) state a quantity an earlier requirement states differently",
-    ]);
-    expect(named("acceptance_criteria", `${AC_1}\n${AC_1.replace("001", "002")}`)).toEqual([
-      "[fr_to_ac_coverage] 2 FR(s) have no acceptance criteria",
-      "[dependency_targets_defined] 2 dependency target(s) are defined nowhere in the document",
-      "[testable_acceptance_criteria] 2 acceptance criterion(s) state how a person feels, which no test can observe",
-      "[consistent_control_names] 2 acceptance criterion(s) name a control no requirement names",
-    ]);
-    expect(unruledDefinitions("testing", "Replay AC-001.")).toBe("");
   });
 });

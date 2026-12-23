@@ -24,6 +24,7 @@ describe("jira_generation", () => {
           attempt: 3,
           violation_count: 1,
           last_violations: ["too short"],
+          attempt_log: [],
           // No content field → gatherSourceSections filters it out
         },
       ],
@@ -143,6 +144,7 @@ describe("section_generation retry", () => {
           attempt: 1,
           violation_count: 0,
           last_violations: [],
+          attempt_log: [],
         },
       ],
     };

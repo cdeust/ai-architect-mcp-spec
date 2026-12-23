@@ -8,8 +8,8 @@ const TABLE_ROW_START = /^[ \t]*\|/;
 /** A cell names the SP column. Horizontal space only — a cell cannot wrap. */
 const SP_CELL = /Story[ \t]*Points?/i;
 
-/** A cell of a table as it reads, without its emphasis and its outer space. */
-const plainCell = (cell: string) => cell.replace(/[*_]/g, "").trim();
+/** A cell of a table as it reads, without its emphasis. */
+const plainCell = (cell: string) => cell.replace(/[*_]/g, "");
 /** A cell that holds an amount of story points: `5`, `5 SP`, `3-5`, `~8 points`. */
 const POINTS = /^~?\d+(?:\.\d+)?(?:[ \t]*[-–][ \t]*\d+(?:\.\d+)?)?[ \t]*(?:SPs?|pts?|points?)?$/i;
 /** The unit alone, singular or plural. */
@@ -39,7 +39,6 @@ const REQUIREMENT_CELL = /^`?(?:FR|NFR)-\d+`?$/;
 function headersOfPoints(content: string): string[] {
   return sectionTables(content).filter(({ header, rows }) => {
     const points = [...header.keys()].filter((at) => SP_ALONE.test(plainCell(header[at]!)));
-    if (points.length === 0) return false;
     const ofRequirements = header.some((cell) => IDENTIFIER_HEADERS.has(plainCell(cell).toUpperCase())) ||
       rows.some(([first]) => REQUIREMENT_CELL.test(first!));
     return ofRequirements && rows.some((row) => points.some((at) => POINTS.test(plainCell(row[at]!))));

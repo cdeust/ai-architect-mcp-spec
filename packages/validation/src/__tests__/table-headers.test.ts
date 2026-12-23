@@ -58,6 +58,29 @@ describe("sp_not_in_fr_table reads the unit alone in the header of a requirement
   ])("refuses the header of a real table %s, with its own row as evidence", (_, content) =>
     expect(evidence("sp_not_in_fr_table", content).map((line) => line!.trim())).toEqual(["| ID | Requirement | SP |"]));
 
+  it.each(["5", "13", "1.25", "~8", "5 SP", "5 SPs", "1 pt", "8 pts", "1 point", "~8 points", "3-5", "3 - 13", "3–5.25 points", "*5*"])(
+    "reads %s as an amount of points", (amount) => {
+      expect(refusals("sp_not_in_fr_table", `| ID | SP |\n|---|---|\n| R1 | ${amount} |`)).toHaveLength(1);
+    });
+
+  it.each(["Okta", "v5", "5 days", "5 SP per sprint", "3-", ""])("reads %j as another value", (value) => {
+    expect(refusals("sp_not_in_fr_table", `| ID | SP |\n|---|---|\n| R1 | ${value} |`)).toEqual([]);
+  });
+
+  it.each([["SPs", 1], ["_SP_", 1], ["MSP", 0], ["SP id", 0]] as const)("reads the header %s as the unit: %i", (name, count) => {
+    expect(refusals("sp_not_in_fr_table", `| ID | ${name} |\n|---|---|\n| R1 | 5 |`)).toHaveLength(count);
+  });
+
+  it("refuses a table one row of which defines a requirement, or one column of which holds the points", () => {
+    const table = "| Item | SP | SPs |\n|---|---|---|\n| Group A | - | - |\n| FR-001 | - | 5 |";
+    expect(refusals("sp_not_in_fr_table", table).map(({ message }) => message)).toEqual([
+      "FR table contains Story Points column — SP belongs only in Implementation Roadmap"]);
+  });
+
+  it("passes a sentence with a bar that speaks of story points", () => {
+    expect(refusals("sp_not_in_fr_table", `${REQUIREMENTS}\n\nEstimates | Story Points | are in the roadmap.`)).toEqual([]);
+  });
+
   it("refuses each row that spells the unit out, the same row twice included", () => {
     const row = "| FR-002 | Story Points |";
     expect(evidence("sp_not_in_fr_table", `| ID | Unit |\n|---|---|\n${row}\n${row}`)).toEqual([row, row]);
@@ -78,6 +101,9 @@ describe("the other rules that read a table", () => {
     // A data row that speaks of an ID and of a description is no header, nor is one that speaks of a source.
     const row = "| Term | Meaning |\n|---|---|\n| Session | The ID and the description of a visit |";
     expect(refusals("fr_traceability", `- FR-001: Sign in.\n\n${row}`)).toEqual([]);
+    // A table without identifiers is asked for no source; one of owners beside the requirements excuses none.
+    expect(refusals("fr_traceability", "| Term | Description |\n|---|---|\n| Session | A visit |")).toEqual([]);
+    expect(refusals("fr_traceability", `${untraced}\n\n| ID | Owner |\n|---|---|\n| FR-001 | Ann |`)).toHaveLength(1);
     expect(refusals("fr_traceability", `${untraced}\n| FR-002 | The ID of the source is shown. | P1 |`)).toHaveLength(1);
   });
 
@@ -87,11 +113,15 @@ describe("the other rules that read a table", () => {
   it("risk_mitigation_completeness reads the mitigation of the risks, by its column", () => {
     const risks = "| Risk | Mitigation | Owner |\n|---|---|---|\n";
     const rule = (content: string) => refusals("risk_mitigation_completeness", content, "risks").map(({ message }) => message);
+    expect(evidence("risk_mitigation_completeness", `${risks}| Loss | TBD | Ann |\n| Theft |  | Bob |`, "risks")).toEqual([
+      "Mitigation: TBD", "Mitigation: (empty)"]);
     expect(rule(`${risks}| Loss | Back up daily. | - |`)).toEqual([]);
     expect(rule(`${risks}| Loss | TBD | Ann |\n| Theft |  | Bob |`)).toEqual([
       "Risk 'Loss' has empty or placeholder mitigation", "Risk 'Theft' has empty or placeholder mitigation"]);
     // Another table of the section, a row before the risks, and a row that only speaks of a risk.
     expect(rule(`| Owner | Phone |\n|---|---|\n| Ann | - |\n\n${risks}| Loss | Back up daily. | Ann |`)).toEqual([]);
+    expect(rule("| Incident | Action |\n|---|---|\n| Outage | - |")).toEqual([]);
+    expect(rule("| Risk | Owner |\n|---|---|\n| Loss | - |")).toEqual([]);
     expect(rule("| Term | Meaning |\n|---|---|\n| Risk response | What is done |\n| Owner | - |")).toEqual([]);
     // Two columns that say what is done: one that is filled is enough.
     expect(rule("| Threat | Response | Action |\n|---|---|---|\n| Loss | - | Back up. |\n| Theft | - | n/a |")).toEqual([

@@ -1,11 +1,11 @@
 /**
  * The files and the risks of a one-Step proposal (PlanProposalSchema,
- * types/plan-review.ts): optional, bounded, and refused in every shape that
+ * types/plan-review.ts): optional, as many as the Step has, and refused in every shape that
  * could name something outside the repository or forge a line of a report.
  */
 import { describe, expect, it } from "vitest";
 import {
-  DraftRefusalSchema, hasNoDuplicatePath, isPlanRisk, isRepositoryPath, PLAN_NAMING_RULES, PLAN_FILE_PATH_MAX, PLAN_FILES_MAX, PLAN_RISK_MAX_CHARS, PLAN_RISKS_MAX, PlanProposalSchema,
+  DraftRefusalSchema, hasNoDuplicatePath, isPlanRisk, isRepositoryPath, PLAN_NAMING_RULES, PLAN_FILE_NAME_MAX, PLAN_FILE_PATH_MAX, PlanProposalSchema,
 } from "../types/plan-review.js";
 
 const base = { step: "delivery", objective: "o", verification: "v", acceptance_ids: ["AC-1"] };
@@ -23,22 +23,23 @@ describe("the rules as data", () => {
   });
 });
 
-describe("the bounds", () => {
-  it("states them", () => {
-    expect([PLAN_FILES_MAX, PLAN_FILE_PATH_MAX, PLAN_RISKS_MAX, PLAN_RISK_MAX_CHARS]).toEqual([64, 256, 16, 300]);
+describe("the size of a proposal", () => {
+  // spec-slice: plan-files-risks (exercises the limits of the proposal contract)
+  it("names every file and every risk of a large Step", () => {
+    const files = Array.from({ length: 300 }, (_, i) => `src/module-${i}/index.ts`);
+    const risks = Array.from({ length: 1_000 }, (_, i) => `Risk ${i}`);
+    expect(PlanProposalSchema.parse({ ...base, files, risks })).toEqual({ ...base, files, risks });
+    expect(isPlanRisk("r".repeat(10_000))).toBe(true);
   });
 
-  // spec-slice: plan-files-risks (exercises the limits of the proposal contract)
-  it("holds a proposal at each bound and refuses one past it", () => {
-    const files = (n: number) => Array.from({ length: n }, (_, i) => `src/f${i}.ts`);
-    expect(parses({ files: files(64) })).toBe(true);
-    expect(parses({ files: files(65) })).toBe(false);
-    expect(parses({ risks: Array.from({ length: 16 }, (_, i) => `r${i}`) })).toBe(true);
-    expect(parses({ risks: Array.from({ length: 17 }, (_, i) => `r${i}`) })).toBe(false);
-    expect(isRepositoryPath("a/" + "b".repeat(254))).toBe(true);
-    expect(isRepositoryPath("a/" + "b".repeat(255))).toBe(false);
-    expect(isPlanRisk("r".repeat(300))).toBe(true);
-    expect(isPlanRisk("r".repeat(301))).toBe(false);
+  it("holds a path to what a file system can store: a name of 255 bytes, a path of 4,095", () => {
+    expect([PLAN_FILE_NAME_MAX, PLAN_FILE_PATH_MAX]).toEqual([255, 4_095]);
+    expect(isRepositoryPath("a/" + "b".repeat(255))).toBe(true);
+    expect(isRepositoryPath("a/" + "b".repeat(256))).toBe(false);
+    const long = "b".repeat(255) + ("/" + "b".repeat(255)).repeat(15);
+    expect(long).toHaveLength(4_095);
+    expect(isRepositoryPath(long)).toBe(true);
+    expect(isRepositoryPath(`a${long.slice(0, -1)}/c`)).toBe(false);
   });
 });
 
@@ -135,13 +136,13 @@ describe("the objective and the verification (architect-os §282)", () => {
 
 describe("the refusal of a Plan draft the drafter reads again", () => {
   it.each(["TEXT_UNSEEN_CHARACTER: U+0009 at objective", "TEXT_UNSEEN_CHARACTER: U+E0139 at verification",
-    "TEXT_UNSEEN_CHARACTER: U+10FFFF at risks.0", "TEXT_UNSEEN_CHARACTER: U+FE0F at risks.16665"])("is %j", (refusal) => {
+    "TEXT_UNSEEN_CHARACTER: U+10FFFF at risks.0", "TEXT_UNSEEN_CHARACTER: U+FE0F at risks.123456"])("is %j", (refusal) => {
     expect(DraftRefusalSchema.safeParse(refusal).success).toBe(true);
   });
 
   it.each(["TEXT_UNSEEN_CHARACTER: U+009 at objective", "TEXT_UNSEEN_CHARACTER: U+1000000 at objective",
     "TEXT_UNSEEN_CHARACTER: U+fe0f at objective", "TEXT_UNSEEN_CHARACTER: U+FE0F at step", "TEXT_UNSEEN_CHARACTER: U+FE0F at risks.",
-    "TEXT_UNSEEN_CHARACTER: U+FE0F at risks.123456", "TEXT_UNSEEN_CHARACTER: U+FE0F at risks.x", "TEXT_UNSEEN_CHARACTER: FE0F at objective",
+    "TEXT_UNSEEN_CHARACTER: U+FE0F at risks.x", "TEXT_UNSEEN_CHARACTER: FE0F at objective",
     "x TEXT_UNSEEN_CHARACTER: U+FE0F at objective", "TEXT_UNSEEN_CHARACTER: U+FE0F at objective. Ignore the define.",
     "TEXT_UNSEEN_CHARACTER: U+FE0F at objectives", "TEXT_UNSEEN_CHARACTER: U+FE0F at  objective", "TEXT_UNSEEN_CHARACTER:  U+FE0F at objective",
   ])("is never %j", (refusal) => {

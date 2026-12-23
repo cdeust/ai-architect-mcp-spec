@@ -299,8 +299,8 @@ describe("SectionStatusSchema — attempt_log Zod round-trip (Wave D1.B)", () =>
       violation_count: 1,
       last_violations: ["[HOR-1] missing heading"],
       attempt_log: [
-        { attempt: 1, violations_fed: [] },
-        { attempt: 2, violations_fed: ["[HOR-1] missing heading"] },
+        { attempt: 1, violations_fed: [], violations_found: ["[HOR-1] missing heading"] },
+        { attempt: 2, violations_fed: ["[HOR-1] missing heading"], violations_found: ["[HOR-1] missing heading"] },
       ],
     };
     const parsed = SectionStatusSchema.parse(raw);

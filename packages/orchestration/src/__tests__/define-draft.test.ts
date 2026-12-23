@@ -125,7 +125,7 @@ describe("unseenViolation", () => {
   it("names every definition that holds a character of the class in one violation, however many there are", () => {
     const ids = Array.from({ length: 1_000 }, (_, index) => `FR-${index + 1}`);
     const violations = unseenViolation(run({}), "requirements", ids.map((id) => `- ${id}: clsx adds a\u00ad key.`).join("\n"));
-    expect(violations).toEqual(["[unseen_character] TEXT_UNSEEN_CHARACTER: FR-1 U+00AD, FR-2 U+00AD, FR-3 U+00AD and 997 more. " +
+    expect(violations).toEqual([`[unseen_character] TEXT_UNSEEN_CHARACTER: ${ids.map((id) => `${id} U+00AD`).join(", ")}. ` +
       "Write plain text: no invisible character, no tab, no carriage return alone, and no emoji presentation selector U+FE0F after an emoji."]);
     expect(unseenViolation(run({}), "requirements", REQUIREMENTS)).toEqual([]);
   });

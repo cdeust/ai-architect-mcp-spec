@@ -55,10 +55,8 @@ describe("input_analysis Phase 1a — global recall (nominal)", () => {
     if (out.action.kind !== "call_cortex_tool") return;
     expect(out.action.tool_name).toBe("recall");
     expect(out.action.correlation_id).toBe(GLOBAL_RECALL_CORRELATION_ID);
-    expect(out.action.arguments).toHaveProperty("query", "build OAuth login");
-    // source: reuses the section-level recall budget (8) for consistency —
-    // see input-analysis.ts:GLOBAL_RECALL_MAX_RESULTS.
-    expect(out.action.arguments).toHaveProperty("max_results", 8);
+    // The query alone: how many memories answer it is Cortex's to decide.
+    expect(out.action.arguments).toEqual({ query: "build OAuth login" });
     // Not yet consumed the .prd-gen/.gitignore write or analyze_codebase.
     expect(out.state.global_recall_done).toBe(false);
     expect(out.state.codebase_gitignore_written).toBe(false);
