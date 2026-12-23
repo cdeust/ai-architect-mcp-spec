@@ -1,0 +1,13 @@
+A claim that the policy blocks on has no effect. The code is no longer what `specs` say.
+
+Refused: verification_policy/src/main.rt
+
+--- a/verification_policy/src/main.rt
++++ b/verification_policy/src/main.rt
+@@ -66,5 +66,5 @@
+     ensures { result ≡ specs.status it }
+ {
+-    if it.define_finding || it.blocking_claim {
++    if it.define_finding {
+         return Status::Blocked;
+     }

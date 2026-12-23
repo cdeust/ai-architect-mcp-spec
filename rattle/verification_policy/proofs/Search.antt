@@ -1,0 +1,72 @@
+-- What the search for a row that counts comes to, over any number of rows.
+
+from Prim.Native.Nat use ℕ
+from Rattle.verification_policy.specs use Among, Verdict, each, is_listed, is_yes, search
+from Rattle.verification_policy.types use No, Yes
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- A row that counted is not forgotten.
+stays : (rows : List Bool) → search Yes rows ≡ Yes
+stays [] = refl
+stays (_ ∷ later) = stays later
+
+-- The search says yes exactly when the rule finds some row.
+pub found_is_some_row : {A : Type 0} (rule : A → Bool) (rows : List A)
+    → search No (each rule rows) ≡ Yes
+    → (row : A) × Among row rows × (rule row ≡ true)
+found_is_some_row rule [] is = absurd grind_qf
+found_is_some_row {A} rule (row ∷ later) is =
+    by_first (rule row) refl is (found_is_some_row rule later) where
+  by_first : (this : Bool)
+      → rule row ≡ this
+      → search No (this ∷ each rule later) ≡ Yes
+      → (search No (each rule later) ≡ Yes → (one : A) × Among one later × (rule one ≡ true))
+      → (one : A) × Among one (row ∷ later) × (rule one ≡ true)
+  by_first true it _ _ = (row, inl refl, it)
+  by_first false _ found others = let one = others found in (one.0, inr one.1, one.2)
+
+pub some_row_is_found : {A : Type 0} (rule : A → Bool) (rows : List A) (row : A)
+    → Among row rows
+    → rule row ≡ true
+    → search No (each rule rows) ≡ Yes
+some_row_is_found rule [] row among _ = absurd among
+some_row_is_found rule (first ∷ later) row (inl is) counts =
+    by_first (rule first) (sym (ap rule is) ∙ counts) where
+  by_first : (this : Bool) → this ≡ true → search No (this ∷ each rule later) ≡ Yes
+  by_first true _ = stays (each rule later)
+  by_first false it = absurd grind_qf
+some_row_is_found rule (first ∷ later) row (inr among) counts =
+    by_first (rule first) (some_row_is_found rule later row among counts) where
+  by_first : (this : Bool)
+      → search No (each rule later) ≡ Yes
+      → search No (this ∷ each rule later) ≡ Yes
+  by_first true _ = stays (each rule later)
+  by_first false found = found
+
+-- The fact `blocking_claim`: some verdict is one that the policy blocks on.
+yes_is : (it : _) → is_yes it ≡ true → it ≡ Yes
+yes_is No is = absurd grind_qf
+yes_is Yes _ = refl
+
+pub blocking_is_some_listed : (block_on : List ℕ) (verdicts : List Verdict)
+    → search No (each (λ it. is_listed block_on it.said) verdicts) ≡ Yes
+    → (it : Verdict) × Among it verdicts × Among it.said block_on
+blocking_is_some_listed block_on verdicts is =
+    let one = found_is_some_row (λ it. is_listed block_on it.said) verdicts is in
+    let word = found_is_some_row (eqb one.0.said) block_on (yes_is _ one.2) in
+    (one.0, one.1,
+      subst (λ it. Among it block_on) (sym ((eqb-eq-true_iff one.0.said word.0).0 word.2)) word.1)
+
+pub some_listed_is_blocking : (block_on : List ℕ) (verdicts : List Verdict) (it : Verdict)
+    → Among it verdicts
+    → Among it.said block_on
+    → search No (each (λ one. is_listed block_on one.said) verdicts) ≡ Yes
+some_listed_is_blocking block_on verdicts it among listed =
+    some_row_is_found (λ one. is_listed block_on one.said) verdicts it among
+      (ap is_yes
+        (some_row_is_found (eqb it.said) block_on it.said listed
+          ((eqb-eq-true_iff it.said it.said).1 refl)))

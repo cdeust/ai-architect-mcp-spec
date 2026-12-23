@@ -1,0 +1,14 @@
+The program reports success, whatever it wrote.
+
+Refused: verification_policy/proofs/Lib.antt
+
+--- a/verification_policy/src/main.rt
++++ b/verification_policy/src/main.rt
+@@ -307,4 +307,5 @@
+     ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
+ {
+-    print(&output())
+-}
++    print(&output());
++    0
++}

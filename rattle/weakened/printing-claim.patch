@@ -1,0 +1,12 @@
+`main` no longer says that it never panics. It would still be proved, for a weaker claim.
+
+Refused: verification_policy/proofs/Guarantee.antt
+
+--- a/verification_policy/src/main.rt
++++ b/verification_policy/src/main.rt
+@@ -302,5 +302,4 @@
+ }
+ 
+-#[never_panics]
+ fn main() -> u8
+     always io { specs.Own (specs.Printing specs.output) io.log }

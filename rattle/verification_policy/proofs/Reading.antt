@@ -1,0 +1,89 @@
+-- The server's reader gets each decision itself from the printed table.
+
+from Rattle.decision_table.specs use Fits, ascii, cells_text, is_in_line, read
+from Rattle.decision_table.specs.Lemmas.Reading use reads_back
+from Rattle.verification_policy.specs use
+    has_model, has_other_model, has_other_verdict, heard, heard_cells, heard_name, heard_of,
+    heard_section, held, held_cells, held_name, held_of, held_section, is_judged, is_yes, status,
+    status_cells, status_name, status_of, status_section, table
+from Rattle.verification_policy.types use
+    Blocked, Disagreement, Evidence, Heard, Held, Judged, NeedsAttention, No, Nothing, OneVoice,
+    Pass, Repeated, Status, Tally, Voice, Wavering, Yes
+from std.Bool use Bool, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+status_name_fits : (it : Status) → is_in_line (status_name it) ≡ true
+status_name_fits Pass = refl
+status_name_fits NeedsAttention = refl
+status_name_fits Blocked = refl
+
+held_name_fits : (it : Held) → is_in_line (held_name it) ≡ true
+held_name_fits No = refl
+held_name_fits Yes = refl
+
+heard_name_fits : (it : Heard) → is_in_line (heard_name it) ≡ true
+heard_name_fits Nothing = refl
+heard_name_fits Judged = refl
+heard_name_fits OneVoice = refl
+heard_name_fits Repeated = refl
+heard_name_fits Wavering = refl
+heard_name_fits Disagreement = refl
+
+status_fits : Fits status_section
+status_fits = (refl, refl, refl, λ (cells : List Bool). status_name_fits (status (status_of cells)))
+
+held_fits : Fits held_section
+held_fits = (refl, refl, refl, λ (cells : List Bool). held_name_fits (held (held_of cells)))
+
+heard_fits : Fits heard_section
+heard_fits = (refl, refl, refl, λ (cells : List Bool). heard_name_fits (heard (heard_of cells)))
+
+pub reads_status : (it : Evidence)
+    → read status_section.name (status_cells it) table ≡ some (status_name (status it))
+reads_status it =
+    reads_back
+      []
+      status_section
+      [ held_section, heard_section ]
+      (status_cells it)
+      tt
+      status_fits refl
+
+pub reads_held : (it : Tally)
+    → read held_section.name (held_cells it) table ≡ some (held_name (held it))
+reads_held it =
+    reads_back
+      [ status_section ]
+      held_section
+      [ heard_section ]
+      (held_cells it)
+      ((refl, status_fits), tt)
+      held_fits refl
+
+pub reads_heard : (it : Voice)
+    → read heard_section.name (heard_cells it) table ≡ some (heard_name (heard it))
+reads_heard it =
+    reads_back
+      [ status_section, held_section ]
+      heard_section
+      []
+      (heard_cells it)
+      ((refl, status_fits), ((refl, held_fits), tt))
+      heard_fits refl
+
+-- The server gives an answer of `held` or `heard` and a tab to the next step. Those are its first cells.
+pub held_goes_on : (it : Held) → held_name it ++ ascii "\t" ≡ cells_text [ is_yes it ]
+held_goes_on No = refl
+held_goes_on Yes = refl
+
+pub heard_goes_on : (it : Heard)
+    → heard_name it ++ ascii "\t"
+      ≡ cells_text [ is_judged it, has_model it, has_other_model it, has_other_verdict it ]
+heard_goes_on Nothing = refl
+heard_goes_on Judged = refl
+heard_goes_on OneVoice = refl
+heard_goes_on Repeated = refl
+heard_goes_on Wavering = refl
+heard_goes_on Disagreement = refl

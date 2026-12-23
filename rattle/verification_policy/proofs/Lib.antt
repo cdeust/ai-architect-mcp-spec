@@ -1,0 +1,47 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+mod Guarantee
+mod Properties
+mod Reading
+mod Judges
+mod Search
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.std.specs.Lemmas.Claims use only_own
+from Rattle.verification_policy.crate.needs use main-returns-goal, output-returns-goal
+from Rattle.verification_policy.specs use Exits, output
+from std.List use List, [], append-nil, append_assoc, ◌++◌
+from Prim.Native.Nat use ℕ
+from std.Path use subst, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+pub main-returns {𝓁} : main-returns-goal {𝓁}
+main-returns known _ ends =
+    let is : known.deref.result.now ≡ output = known.deref.ensures.value ∙ known.output.ensures.value in
+    rw (only_own ends) (record {
+      plain = tt;
+      io = subst (λ it. Exits it known.print.result known.print.io) is known.print.ensures.io;
+    })
+
+-- Five additions to an empty text.
+joined : {a b c d e f first x y z last : List ℕ}
+    → a ≡ []
+    → b ≡ a ++ first
+    → c ≡ b ++ x
+    → d ≡ c ++ y
+    → e ≡ d ++ z
+    → f ≡ e ++ last
+    → f ≡ first ++ ((x ++ (y ++ (z ++ []))) ++ last)
+joined is_a is_b is_c is_d is_e is_f = grind default_tactic
+
+pub output-returns {𝓁} : output-returns-goal {𝓁}
+output-returns known =
+    joined
+      known.new-text.ensures.value
+      known.push_text.ensures.value
+      known.push_table.ensures.value
+      known.push_table-2.ensures.value
+      known.push_table-3.ensures.value
+      known.push_text-2.ensures.value

@@ -1,0 +1,13 @@
+A row has the answer of other cells in `specs`, so that reading a table no longer gives what it should.
+
+Refused: decision_table/specs/Lemmas/Reading.antt
+
+--- a/decision_table/specs/Lib.antt
++++ b/decision_table/specs/Lib.antt
+@@ -44,5 +44,5 @@
+ abbrev pub rows :
+     (name : List ℕ) (answer : List Bool → List ℕ) (cells : List Bool) (left : ℕ) → List ℕ
+-rows name answer cells zero = name ++ (cells_text cells ++ (answer cells ++ [ line_feed ]))
++rows name answer cells zero = name ++ (cells_text cells ++ (answer [] ++ [ line_feed ]))
+ rows name answer cells (suc left) =
+     rows name answer (cells ++ [ false ]) left ++ rows name answer (cells ++ [ true ]) left

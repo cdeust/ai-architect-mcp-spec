@@ -11,7 +11,6 @@
  * source: design-phases-3-5.md §7; e2e run run_mrlqa0aj_u2rh15 (2026-07-15).
  */
 
-import type { JudgeVerdict } from "@prd-gen/core";
 import { jiraTicketsRefusal } from "../jira-refusal.js";
 import { validateDefineReadiness } from "@prd-gen/validation";
 import { runDocumentReport } from "../document-rules.js";
@@ -21,7 +20,9 @@ import { semanticReviewFindings } from "../semantic-review.js";
 import { DETERMINISTIC_VIOLATIONS_PREFIX, deterministicViolationsLine } from "./deterministic-violations.js";
 import type { VerificationSummary } from "../types/actions.js";
 import type { PipelineState } from "../types/state.js";
-import { policyStatus, type PolicySignal, type PolicyStatus } from "../decisions/policy-status.js";
+import {
+  blocksOn, hearJudges, policyStatus, select, type PolicyCheck, type PolicyStatus,
+} from "../decisions/verification-policy.js";
 import type { VerificationPolicyConfig } from "../types/state/verification-policy.js";
 
 /**
@@ -68,63 +69,13 @@ export interface PolicyVerdict {
 }
 
 /**
- * precondition:  `verdicts` is `verification.judge_verdicts` (may be empty).
- * postcondition: distinct claim_ids carrying at least one NON-rule-tier
- *                (i.e. actually judge-dispatched) verdict. Rule-tier
- *                (mechanical) verdicts are excluded — they were never
- *                subject to sampling (claim-tier.ts) and are not part of
- *                the subjective-sampled-ratio denominator or numerator.
- */
-function distinctSampledSubjectiveClaimIds(
-  verdicts: readonly JudgeVerdict[],
-): ReadonlySet<string> {
-  const out = new Set<string>();
-  for (const v of verdicts) {
-    if (v.judge.kind !== "rule") out.add(v.claim_id);
-  }
-  return out;
-}
-
-/**
- * precondition:  `verdicts` is `verification.judge_verdicts` (may be empty).
- * postcondition: claim_ids (dedup'd, first-seen order) where >=2 distinct
- *                `JudgeVerdict.model` values were assigned different
- *                verdicts for the SAME claim_id. Rule-tier verdicts
- *                (`judge.kind === "rule"`, `model` always undefined — see
- *                buildMechanicalVerdicts, @prd-gen/verification) and
- *                verdicts missing a `model` are excluded — they carry no
- *                cross-model signal.
- */
-function crossModelDisagreements(verdicts: readonly JudgeVerdict[]): readonly string[] {
-  const verdictsByModelPerClaim = new Map<string, Map<string, Set<string>>>();
-  for (const v of verdicts) {
-    if (v.judge.kind === "rule" || !v.model) continue;
-    const byModel = verdictsByModelPerClaim.get(v.claim_id) ?? new Map<string, Set<string>>();
-    const verdictSet = byModel.get(v.model) ?? new Set<string>();
-    verdictSet.add(v.verdict);
-    byModel.set(v.model, verdictSet);
-    verdictsByModelPerClaim.set(v.claim_id, byModel);
-  }
-  const out: string[] = [];
-  for (const [claimId, byModel] of verdictsByModelPerClaim) {
-    if (byModel.size < 2) continue; // only one model judged this claim
-    const distinctVerdicts = new Set<string>();
-    for (const verdictSet of byModel.values()) {
-      for (const verdict of verdictSet) distinctVerdicts.add(verdict);
-    }
-    if (distinctVerdicts.size > 1) out.push(claimId);
-  }
-  return out;
-}
-
-/**
  * precondition:  none — `verification` may be undefined (no judge phase ran
  *                for this run: zero-claim short-circuit, or "Skip
  *                verification" chosen at the budget gate).
  *                `hasDefineFinding` is true when a rule of the Define refused
  *                the document, whatever its judges said.
- * postcondition: pure function. `status` is the one that the proved decision
- *                table gives to these findings (decisions/policy-status.ts).
+ * postcondition: pure function. The facts and `status` are the answers of the
+ *                proved decision tables (decisions/verification-policy.ts).
  *                `"warn"`-configured gates never change `status` — they are
  *                still surfaced via `reasons` (prefixed `(warn only)`) so
  *                the report can render them without escalating the gate.
@@ -137,35 +88,28 @@ export function evaluatePolicy(
   const verdicts = verification?.judge_verdicts ?? [];
   const totalSubjective = verification?.total_subjective_claims ?? 0;
 
-  const blockSet = new Set(policy.block_on);
-  const blockingClaims: string[] = [];
-  const seenBlocking = new Set<string>();
-  for (const v of verdicts) {
-    if (blockSet.has(v.verdict) && !seenBlocking.has(v.claim_id)) {
-      seenBlocking.add(v.claim_id);
-      blockingClaims.push(v.claim_id);
-    }
-  }
+  const blocking = select(verdicts, ({ verdict }) => blocksOn(policy.block_on, verdict));
+  const blockingClaims = [...new Set(blocking.rows.map(({ claim_id }) => claim_id))];
 
-  const sampledSubjective = distinctSampledSubjectiveClaimIds(verdicts);
-  const sampledRatio = totalSubjective > 0 ? sampledSubjective.size / totalSubjective : 1;
-  const unsampledRatio = totalSubjective > 0 ? 1 - sampledRatio : 0;
-  const ratioBreached = totalSubjective > 0 && sampledRatio < policy.min_subjective_sampled_ratio;
-
-  const disagreements = crossModelDisagreements(verdicts);
-  const unsampled: PolicySignal = ratioBreached ? policy.on_unsampled_below_ratio : "quiet";
-  const disagreement: PolicySignal = disagreements.length > 0 ? policy.on_cross_model_disagreement : "quiet";
+  const { judged, disagreements } = hearJudges(verdicts);
+  // A run without such claims has judged them all.
+  const sampledRatio = totalSubjective > 0 ? judged / totalSubjective : 1;
+  const unsampled: PolicyCheck = {
+    fails: sampledRatio < policy.min_subjective_sampled_ratio,
+    demand: policy.on_unsampled_below_ratio,
+  };
+  const disagreement: PolicyCheck = { fails: disagreements.found, demand: policy.on_cross_model_disagreement };
 
   return {
     status: policyStatus({
       hasDefineFinding,
-      hasBlockingClaim: blockingClaims.length > 0,
+      hasBlockingClaim: blocking.found,
       unsampled,
       disagreement,
     }),
     blocking_claims: blockingClaims,
-    unsampled_ratio: unsampledRatio,
-    disagreements,
+    unsampled_ratio: 1 - sampledRatio,
+    disagreements: disagreements.rows,
     reasons: [
       ...(blockingClaims.length === 0 ? [] : [
         `${blockingClaims.length} claim(s) carry a blocked verdict (${policy.block_on.join(", ")}): ${blockingClaims.join(", ")}.`,
@@ -175,15 +119,15 @@ export function evaluatePolicy(
         `Only ${(sampledRatio * 100).toFixed(0)}% of subjective claims received a judge verdict ` +
           `(threshold: ${(policy.min_subjective_sampled_ratio * 100).toFixed(0)}%).`,
       ),
-      ...reasonFor(disagreement, `${disagreements.length} claim(s) show cross-model judge disagreement: ${disagreements.join(", ")}.`),
+      ...reasonFor(disagreement, `${disagreements.rows.length} claim(s) show cross-model judge disagreement: ${disagreements.rows.join(", ")}.`),
     ],
   };
 }
 
 /** What a check that failed says, none when it did not. One that only warns says so: it does not explain the status. */
-function reasonFor(signal: PolicySignal, message: string): readonly string[] {
-  if (signal === "quiet") return [];
-  return [signal === "warn" ? `(warn only) ${message}` : message];
+function reasonFor({ fails, demand }: PolicyCheck, message: string): readonly string[] {
+  if (!fails) return [];
+  return [demand === "warn" ? `(warn only) ${message}` : message];
 }
 
 /** The gate and its report share the same verdict, including for old pending runs. */

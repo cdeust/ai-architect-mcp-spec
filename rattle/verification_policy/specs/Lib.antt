@@ -1,0 +1,316 @@
+-- What the verification policy decides.
+
+from Prim.Native.Nat use ℕ
+pub from Rattle.decision_table.specs use Exits, Own, Printing, all_calls
+from Rattle.decision_table.specs use Section, ascii, tables
+from Rattle.verification_policy.types use
+    Blocked, Disagreement, Evidence, Heard, Held, Judged, NeedsAttention, No, Nothing, OneVoice,
+    Pass, Repeated, Status, Tally, Voice, Wavering, Yes
+from native.Bool use eqb, leb
+from native.List use get_or
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Option use Option, none, some
+from std.Path use ◌≡◌
+
+-- What a check that fails asks for. A demand to block is the stronger one.
+abbrev pub demand_of_check : (fails asks blocks : Bool) → ℕ
+demand_of_check fails asks blocks = cond fails (cond blocks 2 (cond asks 1 0)) 0
+
+-- A finding of the Define, or a claim whose verdict the policy blocks on, always blocks.
+abbrev pub demand_of_fact : Bool → ℕ
+demand_of_fact holds = cond holds 2 0
+
+abbrev pub larger : ℕ → ℕ → ℕ
+larger x y = cond (leb x y) y x
+
+abbrev pub demand : Evidence → ℕ
+demand it =
+    larger (larger (demand_of_fact it.define_finding) (demand_of_fact it.blocking_claim))
+      (larger (demand_of_check it.unsampled it.unsampled_asks it.unsampled_blocks)
+        (demand_of_check it.disagreement it.disagreement_asks it.disagreement_blocks))
+
+abbrev pub outcome : ℕ → Status
+outcome demanded = cond (leb 2 demanded) Blocked (cond (leb 1 demanded) NeedsAttention Pass)
+
+abbrev pub severity : Status → ℕ
+severity Pass = 0
+severity NeedsAttention = 1
+severity Blocked = 2
+
+-- A model gave the verdict: a judge that is no rule, and that names its model.
+abbrev pub is_of_model : (by_rule names_model : Bool) → Bool
+is_of_model by_rule names_model = cond by_rule false names_model
+
+-- The verdict of a model that is not the same as the first.
+abbrev pub differs : (of_model same : Bool) → Bool
+differs of_model same = cond of_model (cond same false true) false
+
+abbrev pub voices : (other_model other_verdict : Bool) → Heard
+voices other_model other_verdict =
+    cond other_model (cond other_verdict Disagreement Repeated) (cond other_verdict Wavering OneVoice)
+
+-- The most severe demand of the four checks.
+abbrev pub status : Evidence → Status
+status it = outcome (demand it)
+
+-- A row that counts is not forgotten.
+abbrev pub held : Tally → Held
+held it = cond it.before Yes (cond it.counts Yes No)
+
+-- The first verdict of a model is one voice. A later one can only add another model or another
+-- verdict. Before it, a verdict of a judge that names no model is not forgotten.
+abbrev pub heard : Voice → Heard
+heard it =
+    let of_model = is_of_model it.by_rule it.names_model in
+    cond it.some_model
+      (voices (cond it.other_model true (differs of_model it.same_model))
+        (cond it.other_verdict true (differs of_model it.same_verdict)))
+      (cond of_model OneVoice (cond (cond it.judged true (cond it.by_rule false true)) Judged Nothing))
+
+-- ---- The loops of the server, over any number of rows
+
+abbrev pub is_yes : Held → Bool
+is_yes No = false
+is_yes Yes = true
+
+-- The search for a row that counts: each answer is the first cell of the next step.
+abbrev pub search : (so_far : Held) → (rows : List Bool) → Held
+search so_far [] = so_far
+search so_far (this ∷ later) =
+    search (held (record { before = is_yes so_far; counts = this; })) later
+
+abbrev pub each : {A : Type 0} → (A → Bool) → List A → List Bool
+each _ [] = []
+each rule (row ∷ later) = rule row ∷ each rule later
+
+abbrev pub Among : {A : Type 0} → A → List A → Type 0
+Among _ [] = ⊥
+Among it (row ∷ later) = (it ≡ row) ⊎ Among it later
+
+-- The verdict is one of those that the policy blocks on.
+abbrev pub is_listed : (block_on : List ℕ) → (verdict : ℕ) → Bool
+is_listed block_on verdict = is_yes (search No (each (eqb verdict) block_on))
+
+-- What one judge said of one claim. The names are numbers here: the server only asks whether two are the same.
+pub record Verdict : Type 0 where
+  pub claim : ℕ
+  pub by_rule : Bool
+  pub names_model : Bool
+  pub model : ℕ
+  pub said : ℕ
+
+-- What the server keeps of a claim: the first verdict of a model, and the last answer.
+pub record Memory : Type 0 where
+  pub first : Option Verdict
+  pub so_far : Heard
+
+abbrev pub nothing_yet : Memory
+nothing_yet = record { first = none; so_far = Nothing; }
+
+abbrev pub of_model : Verdict → Bool
+of_model it = is_of_model it.by_rule it.names_model
+
+-- Compared with itself if there is no first one yet: the answer doesn't depend on it.
+abbrev pub is_same : (part : Verdict → ℕ) → Option Verdict → Verdict → Bool
+is_same part (some first) it = eqb (part it) (part first)
+is_same _ none _ = true
+
+-- The cells that the last answer gives to the next step.
+abbrev pub is_judged : Heard → Bool
+is_judged Nothing = false
+is_judged Judged = true
+is_judged OneVoice = true
+is_judged Repeated = true
+is_judged Wavering = true
+is_judged Disagreement = true
+
+abbrev pub has_model : Heard → Bool
+has_model Nothing = false
+has_model Judged = false
+has_model OneVoice = true
+has_model Repeated = true
+has_model Wavering = true
+has_model Disagreement = true
+
+abbrev pub has_other_model : Heard → Bool
+has_other_model Nothing = false
+has_other_model Judged = false
+has_other_model OneVoice = false
+has_other_model Repeated = true
+has_other_model Wavering = false
+has_other_model Disagreement = true
+
+abbrev pub has_other_verdict : Heard → Bool
+has_other_verdict Nothing = false
+has_other_verdict Judged = false
+has_other_verdict OneVoice = false
+has_other_verdict Repeated = false
+has_other_verdict Wavering = true
+has_other_verdict Disagreement = true
+
+abbrev pub answer_to : Memory → Verdict → Heard
+answer_to memory it =
+    heard (record {
+      judged = is_judged memory.so_far;
+      some_model = has_model memory.so_far;
+      other_model = has_other_model memory.so_far;
+      other_verdict = has_other_verdict memory.so_far;
+      by_rule = it.by_rule;
+      names_model = it.names_model;
+      same_model = is_same (λ one. one.model) memory.first it;
+      same_verdict = is_same (λ one. one.said) memory.first it;
+    })
+
+-- The verdict after which a model was heard is the first of a model.
+abbrev pub first_of : Option Verdict → Verdict → Heard → Option Verdict
+first_of (some first) _ _ = some first
+first_of none it answer = cond (has_model answer) (some it) none
+
+abbrev pub listen : Memory → Verdict → Memory
+listen memory it = record {
+  first = first_of memory.first it (answer_to memory it);
+  so_far = answer_to memory it;
+}
+
+-- One pass over the verdicts of all claims. Each changes only what is kept of its own claim.
+abbrev pub hear : (claims : ℕ → Memory) → Verdict → (claim : ℕ) → Memory
+hear claims it claim = cond (eqb claim it.claim) (listen (claims claim) it) (claims claim)
+
+abbrev pub hear_all : (claims : ℕ → Memory) → List Verdict → (claim : ℕ) → Memory
+hear_all claims [] = claims
+hear_all claims (it ∷ later) = hear_all (hear claims it) later
+
+-- The fact `disagreement` for one claim.
+abbrev pub is_disagreement : Heard → Bool
+is_disagreement Nothing = false
+is_disagreement Judged = false
+is_disagreement OneVoice = false
+is_disagreement Repeated = false
+is_disagreement Wavering = false
+is_disagreement Disagreement = true
+
+abbrev pub disagree : List Verdict → (claim : ℕ) → Bool
+disagree verdicts claim = is_disagreement (hear_all (λ _. nothing_yet) verdicts claim).so_far
+
+-- Whether a claim was judged at all, for the share of the claims that the policy asks for.
+abbrev pub judged : List Verdict → (claim : ℕ) → Bool
+judged verdicts claim = is_judged (hear_all (λ _. nothing_yet) verdicts claim).so_far
+
+-- Two models gave different verdicts on this claim.
+abbrev pub ModelsDiffer : (claim : ℕ) → List Verdict → Type 0
+ModelsDiffer claim verdicts =
+    (one : Verdict) × (other : Verdict)
+    × Among one verdicts × Among other verdicts
+    × (one.claim ≡ claim) × (other.claim ≡ claim)
+    × (of_model one ≡ true) × (of_model other ≡ true)
+    × (one.model ≡ other.model → ⊥) × (one.said ≡ other.said → ⊥)
+
+-- ---- The table
+
+abbrev pub status_name : Status → List ℕ
+status_name Pass = ascii "pass"
+status_name NeedsAttention = ascii "needs_attention"
+status_name Blocked = ascii "blocked"
+
+abbrev pub held_name : Held → List ℕ
+held_name No = ascii "0"
+held_name Yes = ascii "1"
+
+abbrev pub heard_name : Heard → List ℕ
+heard_name Nothing = ascii "0\t0\t0\t0"
+heard_name Judged = ascii "1\t0\t0\t0"
+heard_name OneVoice = ascii "1\t1\t0\t0"
+heard_name Repeated = ascii "1\t1\t1\t0"
+heard_name Wavering = ascii "1\t1\t0\t1"
+heard_name Disagreement = ascii "1\t1\t1\t1"
+
+abbrev pub status_cells : Evidence → List Bool
+status_cells it =
+    [ it.define_finding, it.blocking_claim, it.unsampled, it.unsampled_asks,
+      it.unsampled_blocks, it.disagreement, it.disagreement_asks, it.disagreement_blocks ]
+
+abbrev pub status_of : (cells : List Bool) → Evidence
+status_of cells = record {
+  define_finding = get_or cells 0 false;
+  blocking_claim = get_or cells 1 false;
+  unsampled = get_or cells 2 false;
+  unsampled_asks = get_or cells 3 false;
+  unsampled_blocks = get_or cells 4 false;
+  disagreement = get_or cells 5 false;
+  disagreement_asks = get_or cells 6 false;
+  disagreement_blocks = get_or cells 7 false;
+}
+
+abbrev pub status_answer : (cells : List Bool) → List ℕ
+status_answer cells = status_name (status (status_of cells))
+
+abbrev pub status_section : Section
+status_section = record {
+  name = ascii "status\t";
+  title =
+    ascii "define_finding\tblocking_claim\tunsampled\tunsampled_asks\tunsampled_blocks\tdisagreement\tdisagreement_asks\tdisagreement_blocks\tstatus";
+  columns = 8;
+  answer = status_answer;
+}
+
+abbrev pub held_cells : Tally → List Bool
+held_cells it = [ it.before, it.counts ]
+
+abbrev pub held_of : (cells : List Bool) → Tally
+held_of cells = record {
+  before = get_or cells 0 false;
+  counts = get_or cells 1 false;
+}
+
+abbrev pub held_answer : (cells : List Bool) → List ℕ
+held_answer cells = held_name (held (held_of cells))
+
+abbrev pub held_section : Section
+held_section = record {
+  name = ascii "held\t";
+  title = ascii "before\tcounts\theld";
+  columns = 2;
+  answer = held_answer;
+}
+
+abbrev pub heard_cells : Voice → List Bool
+heard_cells it =
+    [ it.judged, it.some_model, it.other_model, it.other_verdict, it.by_rule, it.names_model,
+      it.same_model, it.same_verdict ]
+
+abbrev pub heard_of : (cells : List Bool) → Voice
+heard_of cells = record {
+  judged = get_or cells 0 false;
+  some_model = get_or cells 1 false;
+  other_model = get_or cells 2 false;
+  other_verdict = get_or cells 3 false;
+  by_rule = get_or cells 4 false;
+  names_model = get_or cells 5 false;
+  same_model = get_or cells 6 false;
+  same_verdict = get_or cells 7 false;
+}
+
+abbrev pub heard_answer : (cells : List Bool) → List ℕ
+heard_answer cells = heard_name (heard (heard_of cells))
+
+abbrev pub heard_section : Section
+heard_section = record {
+  name = ascii "heard\t";
+  title = ascii "judged\tsome_model\tother_model\tother_verdict\tby_rule\tnames_model\tsame_model\tsame_verdict\theard";
+  columns = 8;
+  answer = heard_answer;
+}
+
+abbrev pub table : List ℕ
+table = tables [ status_section, held_section, heard_section ]
+
+-- The committed file: the table as a constant of TypeScript. The table has no backquote, no backslash and no
+-- dollar sign, so that the constant is the table itself.
+abbrev pub output_begins : List ℕ
+output_begins =
+    ascii "// Written by rattle/verification_policy, a proved program. Do not edit: CI proves it, runs it and compares.\nexport const VERIFICATION_POLICY_TABLE = `"
+
+abbrev pub output : List ℕ
+output = output_begins ++ (table ++ ascii "`;\n")

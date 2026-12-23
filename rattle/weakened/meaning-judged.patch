@@ -1,0 +1,22 @@
+The verdict of a rule counts as a judge's, and `specs` say the same.
+
+Refused: verification_policy/proofs/Judges.antt
+
+--- a/verification_policy/src/main.rt
++++ b/verification_policy/src/main.rt
+@@ -123,5 +123,5 @@
+             return Heard::OneVoice;
+         }
+-        return if it.judged || !it.by_rule { Heard::Judged } else { Heard::Nothing };
++        return Heard::Judged;
+     }
+     let other_model = it.other_model || (of_model && !it.same_model);
+--- a/verification_policy/specs/Lib.antt
++++ b/verification_policy/specs/Lib.antt
+@@ -68,5 +68,5 @@
+       (voices (cond it.other_model true (differs of_model it.same_model))
+         (cond it.other_verdict true (differs of_model it.same_verdict)))
+-      (cond of_model OneVoice (cond (cond it.judged true (cond it.by_rule false true)) Judged Nothing))
++      (cond of_model OneVoice Judged)
+ 
+ -- ---- The loops of the server, over any number of rows

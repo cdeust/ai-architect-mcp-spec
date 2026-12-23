@@ -1,0 +1,22 @@
+A check that the policy asks about has no effect when it fails, and `specs` say the same.
+
+Refused: verification_policy/proofs/Properties.antt
+
+--- a/verification_policy/src/main.rt
++++ b/verification_policy/src/main.rt
+@@ -73,5 +73,5 @@
+     }
+     if (it.unsampled && it.unsampled_asks) || (it.disagreement && it.disagreement_asks) {
+-        return Status::NeedsAttention;
++        return Status::Pass;
+     }
+     Status::Pass
+--- a/verification_policy/specs/Lib.antt
++++ b/verification_policy/specs/Lib.antt
+@@ -17,5 +17,5 @@
+ -- What a check that fails asks for. A demand to block is the stronger one.
+ abbrev pub demand_of_check : (fails asks blocks : Bool) → ℕ
+-demand_of_check fails asks blocks = cond fails (cond blocks 2 (cond asks 1 0)) 0
++demand_of_check fails asks blocks = cond fails (cond blocks 2 0) 0
+ 
+ -- A finding of the Define, or a claim whose verdict the policy blocks on, always blocks.

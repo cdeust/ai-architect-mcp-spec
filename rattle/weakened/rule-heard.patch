@@ -1,0 +1,13 @@
+Two models with two verdicts are no disagreement. The code is no longer what `specs` say.
+
+Refused: verification_policy/src/main.rt
+
+--- a/verification_policy/src/main.rt
++++ b/verification_policy/src/main.rt
+@@ -131,5 +131,5 @@
+         (true, false) => Heard::Repeated,
+         (false, true) => Heard::Wavering,
+-        (true, true) => Heard::Disagreement,
++        (true, true) => Heard::Repeated,
+     }
+ }

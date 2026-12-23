@@ -33,6 +33,7 @@
 import { extractClaimsFromDocument } from "@prd-gen/verification";
 import type { Verdict } from "@prd-gen/core";
 import { resolveVerificationPolicy } from "./verification-policy.js";
+import { blocksOn } from "../decisions/verification-policy.js";
 import { PublicClaimIdSchema, type DoneAction } from "../types/actions.js";
 import { withPlanReview } from "../plan-outcome.js";
 import { readPlanReviewRecord } from "../define-handoff.js";
@@ -195,7 +196,7 @@ function blockedClaims(state: PipelineState, pending: PendingCompletion): DoneAc
   const { block_on } = resolveVerificationPolicy(state.verification_policy);
   const blocked = new Map<string, Set<Verdict>>();
   for (const { claim_id, verdict } of verdicts) {
-    if (!block_on.includes(verdict)) continue;
+    if (!blocksOn(block_on, verdict)) continue;
     const values = blocked.get(claim_id) ?? new Set<Verdict>();
     values.add(verdict);
     blocked.set(claim_id, values);
