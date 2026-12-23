@@ -62,11 +62,22 @@
    of the last result it can read, reads the whole pull request again, blocks, and says which
    run lost its result and what to do. The review after it starts from there. A review that
    could not be published hands the loss on, and the next one says it.
+10. **The owner merges by hand what changes the judge.** A pull request cannot change its own
+   verdict, but the resolver held only `claude-review.yml`: it could have merged a change of the
+   scripts that every later verdict comes from. It now holds a pull request that changes one of
+   these, and names it: both reviews (their workflows, programs, prompts, shapes and settings),
+   what they tell a session to read (`REVIEW.md`, `CLAUDE.md`, `docs/agent-guidance.md`,
+   `.claude/`, where Claude Code also finds its settings), and the merge (its two workflows, its
+   table and what reads it). The list is `JUDGES`, in `.github/claude-review/merge_hold.py`. It
+   gives the third fact of the question `file` of the proved table, `review_workflow`, whose rule
+   does not change. A test finds the files again, from the workflows and from what their programs
+   load, and fails when one is not in the list. From 1 November to 23 December 2026, 11 of the 54
+   commits of `main` touched one of these files.
 
 ### Decisions, each a function of named facts
 
 `scripts/ci_review_decisions.py` holds all but the last and asks nothing of anybody. The last
-is in the resolver, which runs without a checkout. The facts are booleans, so each function is
+is in the resolver. The facts are booleans, so each function is
 a finite table that a proved program can print, as in
 [the status of the verification policy](proved-policy-status.md).
 
@@ -143,9 +154,9 @@ From ai-architect-mcp-codebase:
   its working directory. The copy of the pull request is under `review-input/`, as data.
 - **A failed session says why.** One fixed word (`RATE_LIMIT`, `AUTH`, …) reaches the public log,
   never the trace, which can hold prompts. It was here before, and stays.
-- **`claude-review.yml` stays held for the owner.** The reason changed. The action no longer
-  refuses it, since it now runs from `main`; but the file decides how every later pull request
-  is reviewed, and the only review of a change to it is the one it replaces.
+- **The hold of a changed judge reads the list of files.** It was here for `claude-review.yml`,
+  with a proved table, and now covers every file of the judge. In ai-architect-mcp-codebase there
+  was none, and it compares the two sides of the merge that GitHub made.
 - **Only `claude[bot]` may trigger the action**, as before.
 
 ### What was removed
@@ -197,8 +208,9 @@ tests are the same here.
 | A loss nobody was told of | Run 1 loses its result; the answers of run 2 are refused; run 3 finds the result of run 2 and approves | The result of run 2 did not say what was lost. It names those runs now, and run 3 blocks, or takes their result when they give one again |
 | An image made a script | The last review saw `x.png` as an image, by its name. A push makes it a program, or changes one line and with it its type. What was pushed shows that one line, so the others count as read | What was pushed was asked whether it shows its lines, the review before it was not. `reading` has the fact `before_shown` too |
 | A file that counts as shown because it would be today | The scripts learn to show a kind of file between two reviews. The diff of the last review, made again, shows it, so what no session was given counts as read | The fact was worked out again instead of recorded. The result holds it now, for each file, with the versions compared |
+| A change of the judge merged by the resolver | `publish.py` loads `scripts/ci_review_decisions.py`. A pull request changes that table, the review approves, and the resolver merges it: every later verdict comes from the new table | The list named one workflow. `JUDGES` has every file, and a test finds them in the workflows |
 
-- The last five were found in the fixes of those before them, the last one by the rule that a
+- The fifth to the ninth were found in the fixes of those before them, the ninth by the rule that a
   decision takes what the reader was shown and never what it should have been. A file with another
   name was read whole already, since a change is known by its name. So was one the last review
   could not show: its input was not whole, and nothing starts from it.
@@ -214,6 +226,7 @@ tests are the same here.
 | **S** A run of a pull request passes for a review | Four facts it cannot write: the event, the default branch, the path of the file and the title that file gives |
 | **T** A file is hidden from the reviewer | No attribute of the pull request is read; GitHub's list must agree with the diff; a file that cannot be shown is named, and blocks unless it is an image or a font |
 | **T** A change is slipped under a review already made | Both versions of each file are compared with those the last review records as shown |
+| **T** The resolver merges a change of the judge | It leaves a pull request that touches a file of the judge to the owner |
 | **T** An answer of another input is published | The name of an answer holds the number of the input it answers for |
 | **R** An open Blocker is lost with its run | The result is kept before anything is posted; a result that cannot be read blocks, until a published review says so |
 | **R** A part was not reviewed | No verdict without an answer for every part; each part is named in the comment |
@@ -243,6 +256,8 @@ The tests run on real git repositories, without a model and without the network:
 - `test_ci_review_decisions.py`: every row of the ten tables of the scripts.
   `test_ci_review_dictates_merge.py`: every row of the resolver's, forged runs, and a review found
   behind 2,500 others.
+- `test_ci_review_judges.py`: the search for the files that judge, and none missing from the list.
+  `test_ci_merge_rule.py`: the resolver holds a pull request that touches one, and names it.
 - `test_ci_review_workflow.py`, `test_ci_review_policy.py`: permissions, secrets, checkouts and
   names of both files; the policy; the word a failed session leaves.
 
@@ -263,6 +278,10 @@ of 5,000 files and 500,000 lines (23 MB) takes 1.2 seconds, without the network,
   would run it is in the diff, and the sessions are told its name.
 - That a session reads its part to the end is asked of it, not proved. A file is recorded as shown
   when a session was given its lines and every session answered.
+- **A branch and `main` that each took commits of the other have two merge bases.** GitHub gives
+  one, for its list of files and for the diff that the review reads. What only the other shows is
+  not read. It takes a merge commit on `main`: the resolver squashes, and `main` has none. Allowing
+  squash merges only, in the settings, rules it out.
 - A defect visible only across two parts depends on what a session reads in the whole diff.
 
 ## Consequences
@@ -270,6 +289,7 @@ of 5,000 files and 500,000 lines (23 MB) takes 1.2 seconds, without the network,
 - The pull request that brings this change is not reviewed by it: the file on `main` does not run on
   the new request, and the resolver on `main` still reads comments. It also changes
   `claude-review.yml`, which the resolver holds. The owner merges it by hand.
+- From then on, a pull request that changes a judge waits for the owner, approved or not.
 - A pull request open at the merge gets a review of the new kind at its next push. Reviews of the old
   kind do not count in its budget.
 - **Rollback:** revert the merge commit. The old review and the old resolver come back together.

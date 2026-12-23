@@ -204,7 +204,12 @@ class MergeRuleTests(unittest.TestCase):
             ((".github/gate/judge.sh",), ".github/gate/judge.sh"),
             ((".github/gate/linux-host/action.yml",), ".github/gate/linux-host/action.yml"),
             (("pnpm-workspace.yaml", "packages/core/src/a.ts"), "pnpm-workspace.yaml"),
+            # What every later verdict comes from. test_ci_review_judges.py finds that no file is missing.
             ((".github/workflows/claude-review.yml",), ".github/workflows/claude-review.yml"),
+            (("scripts/ci_review_new.py", "scripts/ci_job_retry.py"), "scripts/ci_review_new.py"),
+            ((".github/claude/answer.py", "REVIEW.md"), ".github/claude/answer.py, REVIEW.md"),
+            ((".claude/commands/review-pr.md", "docs/REVIEW.md"), ".claude/commands/review-pr.md"),
+            ((".github/workflows/pipeline-post-merge.yml",), ".github/workflows/pipeline-post-merge.yml"),
             # What runs the proofs of the head, with the versions it runs them with.
             (("scripts/ci-rattle.sh",), "scripts/ci-rattle.sh"),
             (("scripts/lib/pinned-fetch.sh",), "scripts/lib/pinned-fetch.sh"),

@@ -45,20 +45,40 @@ def check_outcome(name: str, jobs: list[Record]) -> str:
     )
 
 
+# What every later verdict and merge comes from: the reviews with all that they load, what they tell a session to read,
+# where Claude Code also finds its settings, and the merge. test_ci_review_judges.py finds these files in the
+# workflows and in what their programs load, and fails when one is not here.
+JUDGES = (
+    ".claude/",
+    ".github/claude/",
+    ".github/claude-review/",
+    ".github/claude-security-review/",
+    ".github/workflows/claude-",
+    ".github/workflows/pipeline-after-merge.yml",
+    ".github/workflows/pipeline-post-merge.yml",
+    "CLAUDE.md",
+    "REVIEW.md",
+    "docs/agent-guidance.md",
+    "scripts/ci_review_",
+    "scripts/lib/proved_table.py",
+)
+
+
 def judges_the_pull_request(name: str) -> bool:
-    """Whether the file at `name` changes what judges the pull request that touches it.
+    """Whether the file at `name` changes what judges the pull request that touches it, or the ones after it.
 
     A pull request runs its own gate workflows (.github/workflows/gate*.yml), its own .github/gate/
     and the proofs of its head; pnpm-workspace.yaml says which dependencies build, and an .npmrc (at
     the root or below) sets how the install lays them out: a green gate of such a pull request is the
-    gate it wrote. Its own claude-review.yml runs its review, with the review's secret. The owner
+    gate it wrote. The reviews and the merge run from the default branch, so a pull request that
+    changes one of JUDGES changes the verdict of every later one, not its own. The owner
     merges it by hand (CONTRIBUTING.md, "Continuous integration").
     """
     return PROVED.holds(
         "file",
         re.fullmatch(r"\.github/workflows/gate[^/]*\.ya?ml", name) is not None,
         name.startswith(".github/gate/"),
-        name == ".github/workflows/claude-review.yml",
+        name.startswith(JUDGES),
         name == "pnpm-workspace.yaml",
         name.rpartition("/")[2] == ".npmrc",
         name in PROOF,
