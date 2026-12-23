@@ -42296,7 +42296,7 @@ var REASONS = {
   too_many_references: "the request cites too many references: none was looked up"
 };
 var count = external_exports.number().int().nonnegative();
-var distinct = (values) => new Set(values).size === values.length;
+var distinct = (values) => new Set(values).size === (values?.length ?? 0);
 var DefineGroundingSchema = external_exports.strictObject({
   commit: oid,
   tree: oid,
@@ -42315,7 +42315,7 @@ var DefineGroundingSchema = external_exports.strictObject({
   })).optional(),
   // How many answers the host left out for the packet to hold in its bytes: a cut list says so.
   omitted_references: count.positive().optional()
-}).refine((value) => value.commit.length === value.tree.length && distinct(value.matched_symbols.map((symbol2) => symbol2.qualified_name)) && distinct(value.matched_paths ?? []) && distinct((value.unresolved_references ?? []).map(({ reference: reference2 }) => reference2)) && Buffer.byteLength(JSON.stringify(value)) <= 8 * 1024);
+}).refine((value) => value.commit.length === value.tree.length && distinct(value.matched_symbols.map((symbol2) => symbol2.qualified_name)) && distinct(value.matched_paths) && distinct(value.unresolved_references?.map(({ reference: reference2 }) => reference2)) && Buffer.byteLength(JSON.stringify(value)) <= 8 * 1024);
 function groundingProof(value) {
   return value && { define_grounding_sha256: contentSha256(JSON.stringify(value)) };
 }

@@ -56,7 +56,7 @@ type Reason = keyof typeof REASONS;
 // request cites, within the existing impact evidence envelope. No lexical candidates or local
 // graph path. A producer before ADR-0060 names no path and no reason: the two lists are then absent.
 const count = z.number().int().nonnegative();
-const distinct = (values: readonly string[]) => new Set(values).size === values.length;
+const distinct = (values?: readonly string[]) => new Set(values).size === (values?.length ?? 0);
 export const DefineGroundingSchema = z.strictObject({
   commit: oid, tree: oid, producer,
   graph_stats: z.strictObject({ nodes: count, edges: count, communities: count, processes: count }),
@@ -73,8 +73,8 @@ export const DefineGroundingSchema = z.strictObject({
 }).refine(value =>
   value.commit.length === value.tree.length &&
   distinct(value.matched_symbols.map(symbol => symbol.qualified_name)) &&
-  distinct(value.matched_paths ?? []) &&
-  distinct((value.unresolved_references ?? []).map(({ reference }) => reference)) &&
+  distinct(value.matched_paths) &&
+  distinct(value.unresolved_references?.map(({ reference }) => reference)) &&
   Buffer.byteLength(JSON.stringify(value)) <= 8 * 1024);
 type DefineGrounding = z.infer<typeof DefineGroundingSchema>;
 
