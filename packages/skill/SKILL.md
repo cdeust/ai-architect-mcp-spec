@@ -32,7 +32,7 @@ You (the host) drive a loop:
 1. Call `start_pipeline` with `semantic_review: true` → receive an envelope with `{ run_id, messages, action, ... }`.
    Declare what you know and the server does not. You have the whole conversation; the server has only `feature_description`.
    - `prd_context`: the kind of PRD. Omit it and the server reads the kind from the words of the description, or asks the user.
-   - `request_size`: `"tiny"` for a small, self-contained change. It is the fast path: 4 sections (overview, requirements, acceptance criteria, testing) and 4 to 5 clarification rounds, in place of those of the kind. What it leaves out: every other section of the kind (for a feature: goals, user stories, the technical specification, the data model, the API specification, security and performance; for a release or a CI/CD change, deployment and the timeline too); with them the affected-symbols file (`stage-5.affected_symbols.json`), so on a codebase the PRD-versus-graph check reads the PRD text alone and planning receives no affected-symbols sidecar on that path; and the quality score of the run, which is not filed in the history of its kind. An incident keeps the plan of its kind whatever the size, when the run knows it is one: declare `prd_context` whenever you declare `request_size: "tiny"`. A kind the server reads from the words can miss an incident ("checkout returns 500 since the deploy" reads as a bug), and the run would then take the fast path. The server never reads a size from the description: omit `request_size` and the run has the rounds and sections of its kind.
+   - `request_size`: `"tiny"` for a small, self-contained change. It is the fast path: 4 sections (overview, requirements, acceptance criteria, testing) and 4 to 5 clarification rounds as a rule, in place of those of the kind. What it leaves out: every other section of the kind (for a feature: goals, user stories, the technical specification, the data model, the API specification, security and performance; for a release or a CI/CD change, deployment and the timeline too); with them the affected-symbols file (`stage-5.affected_symbols.json`), so on a codebase the PRD-versus-graph check reads the PRD text alone and planning receives no affected-symbols sidecar on that path; and the quality score of the run, which is not filed in the history of its kind. An incident keeps the plan of its kind whatever the size, when the run knows it is one: declare `prd_context` whenever you declare `request_size: "tiny"`. A kind the server reads from the words can miss an incident ("checkout returns 500 since the deploy" reads as a bug), and the run would then take the fast path. The server never reads a size from the description: omit `request_size` and the run has the rounds and sections of its kind.
    - These two choices set the cost of the whole run. Make them the way you commit to an approach: in Claude Code with an advisor configured, that is a point where you consult it.
 2. Display every entry in `messages` to the user.
 3. Execute `action` per the dispatch table below.
@@ -236,12 +236,14 @@ For a failed agent: include `error`. The runner records an `INCONCLUSIVE` verdic
 
 ### Reading an action back (`get_pipeline_state`, `format: "action"`)
 
-A response of `start_pipeline` or `submit_action_result` carries a `__bounded` marker. When its `applied` list records `action.invocations[].prompt` (a `spawn_subagents` batch) or `action.content` (a `write_file`), part of the action did not fit the 100,000-character budget and was replaced by `omitted` stubs. After a restart of the server, `format: "action"` is also how the pending action is read. Either way, read the whole action before executing it:
+A response of `start_pipeline` or `submit_action_result` carries a `__bounded` marker. When its `applied` list records `action.invocations[].prompt` (a `spawn_subagents` batch) or `action.content` (a `write_file`), part of the action did not fit the 100,000-character budget and was replaced by `omitted` stubs. When it records `action`, the whole action (a long question, a report, a batch of hundreds of invocations) is one stub that keeps its `kind`. After a restart of the server, `format: "action"` is also how the pending action is read. Either way, read the whole action before executing it:
 
-1. Call `get_pipeline_state({ run_id, format: "action" })`, with `invocation_offset: next_offset` for a batch whose `applied` record gives a `next_offset`, or `content_offset: 0` for a file content.
+1. Call `get_pipeline_state({ run_id, format: "action" })`, with `invocation_offset: next_offset` for a batch whose `applied` record gives a `next_offset`, or `content_offset: 0` for a file content. For an action omitted whole, no offset is needed: the reply is the action, a batch by pages.
 2. Each response is one page with a `__page` marker. A batch page holds whole invocations from `invocation_offset`; a `write_file` page holds a slice of `content` from `content_offset`. For a file, `offset`, `count` and `total` count UTF-16 code units of `content` (JavaScript's `string.length`), not bytes; a stub's `chars` is the size the field took in the response, JSON-escaped, so it is not `__page.total`.
 3. While `__page.next_offset` is not `null`, call again with that value as the same offset (`invocation_offset` for a batch, `content_offset` for a file). Every page of one action carries the same `__page.action_sha256`: if it changes, the action was replaced while you read it; discard what you read and restart from offset 0.
 4. Put the action together. For a batch: the invocations the first response carried whole (none when you are recovering after a restart and started from offset 0), then those of every page, in order, each invocation once. For a file: the slices of `content` appended in order, starting with the page at `content_offset` 0; check that the SHA-256 of the result's UTF-8 bytes is `action.content_sha256`, and read it again from 0 if not. Only then execute it.
+
+Any other reply of `get_pipeline_state` longer than the budget comes by pages of its own text: `{run_id, text, __page}`, without `action` or the field of its format. Append each `text`, call again with the same arguments and `text_offset: __page.next_offset` until it is `null`, check that the SHA-256 of the UTF-8 bytes of the whole is `__page.text_sha256`, then parse it. A digest that changes between pages means the run moved: restart from `text_offset: 0`. A single invocation longer than the budget comes whole; `text_offset: 0` reads it by pages when your client saves or cuts a result over its limit.
 
 A page is never the whole action while `__page.next_offset` is not `null`: executing it alone dispatches part of a batch or writes part of a file.
 
@@ -293,8 +295,8 @@ Execution requires a separately approved plan in architect-os.
 |---|---|
 | `architect_os_required` | The saved action belongs to the retired execution loop. Inspect the historical run using `format: "full"` and continue execution in architect-os. |
 | Concurrent submission rejected — you called `submit_action_result` for the same `run_id` while a previous call was still in flight | The host implementation has a bug. Wait for the in-flight call to return, then submit ONCE. Do not retry blindly. |
-| Unknown `run_id` | The server holds no run under that id and has no file for it. A run is kept in `~/.prd-gen/runs/` and survives a restart of the server, so the id is wrong, the run is a finished one the server dropped 30 minutes after its last use, or its file was deleted. Call `start_pipeline` to begin a new run. |
-| The state kept for the `run_id` cannot be read | The file of the run is damaged. Tell the user which run, and call `start_pipeline` to begin a new run. |
+| Unknown `run_id` | The server holds no run under that id and has no file for it. A run is kept in `~/.prd-gen/runs/` and survives a restart of the server, so the id is wrong, the run is a finished one the server dropped 30 minutes after its last use, the file of a run nobody advanced for 30 days, or its file was deleted. Call `start_pipeline` to begin a new run. |
+| The state kept for the `run_id` cannot be read | The file of the run is damaged, or an earlier version wrote it. Tell the user which run, and call `start_pipeline` to begin a new run. |
 
 In these cases, display the `error` field from the response to the user and stop.
 
@@ -358,7 +360,7 @@ Cortex is the persistent memory engine. The pipeline uses it on two surfaces —
 
 ### What recall pulls IN (during section generation)
 
-Each section's `pending → retrieving` transition emits `call_cortex_tool({ tool_name: "recall", arguments: { query: "<section-specific>", max_results: 8 } })`. The query template is per-section-type (see `packages/orchestration/src/section-plan.ts:SECTION_RECALL_TEMPLATES`):
+Each section's `pending → retrieving` transition emits `call_cortex_tool({ tool_name: "recall", arguments: { query: "<section-specific>" } })`. How many memories answer is Cortex's to decide. The query template is per-section-type (see `packages/orchestration/src/section-plan.ts:SECTION_RECALL_TEMPLATES`):
 
 | Section type | Recall query shape | What's recalled |
 |---|---|---|
@@ -370,14 +372,14 @@ Each section's `pending → retrieving` transition emits `call_cortex_tool({ too
 | `performance_requirements` | `performance NFR <feature> latency throughput SLA` | Past p95/p99 targets, measurement methods, capacity decisions |
 | `testing` | `testing strategy <feature> coverage e2e integration` | Test patterns, coverage decisions, anti-patterns to avoid |
 
-The recall results land in the engineer subagent's prompt as `<codebase_context>...</codebase_context>` (truncated to 800 chars per result; max 8 results per section — see `RECALL_MAX_RESULTS_INCLUDED` in `section-generation.ts`). The engineer is instructed to weight recall content but not blindly copy it.
+The recall results land in the engineer subagent's prompt as `<codebase_context>...</codebase_context>` (every result whole, see `cortex-recall-summary.ts`). The engineer is instructed to weight recall content but not blindly copy it.
 
 ### What's worth storing OUT (for future PRDs)
 
 When this PRD reaches `done`, the Cortex `SessionEnd` hook captures session content automatically. The most valuable artifacts to store:
 
 1. **Clarification answers.** The Q&A turns in `state.clarifications` — these are the user's load-bearing decisions. Tag: `decision`, `feature:<feature_description>`.
-2. **Section-failure violations.** Each entry in `state.errors` with `error_kind: "section_failure"` represents a validator violation the engineer couldn't fix in 3 attempts. These are anti-patterns worth remembering. Tag: `lesson`, `failure-mode:<rule>`.
+2. **Section-failure violations.** Each entry in `state.errors` with `error_kind: "section_failure"` represents a validator violation the engineer's drafts stopped making progress on. These are anti-patterns worth remembering. Tag: `lesson`, `failure-mode:<rule>`.
 3. **Strategy effectiveness.** Each `state.strategy_executions` entry records `(strategy, claim_characteristics, wasCompliant, actualConfidenceGain)`. This is the closed feedback loop — recorded automatically via `EffectivenessTracker.recordExecution` into the project's `EvidenceRepository` (separate from Cortex; SQLite-backed). Cortex is NOT the storage for this signal — it lives in `~/.prd-gen/evidence.db` by default, or at the absolute path in `PRD_GEN_EVIDENCE_DB` when set.
 4. **Multi-judge verdict patterns.** `done.verification.distribution` per claim. A `distribution_suspicious=true` flag is itself worth remembering — it indicates the panel was likely too soft on this kind of claim. Tag: `lesson`, `verification:confirmatory-bias`.
 
@@ -385,7 +387,7 @@ The host does NOT explicitly call `cortex.remember(...)` from the dispatch loop 
 
 ### Verification of recall freshness
 
-If a section's recall returns content stale enough to mislead the engineer, the validator catches it via `fr_traceability` / `architecture` / etc., the section retries, and a new draft emerges without the stale guidance. The retry budget (`MAX_ATTEMPTS=3`) is the safety bound on bad-recall propagation.
+If a section's recall returns content stale enough to mislead the engineer, the validator catches it via `fr_traceability` / `architecture` / etc., the section retries, and a new draft emerges without the stale guidance. A draft that repeats the violations of an earlier one ends the section, so a bad recall cannot keep it retrying.
 
 ---
 

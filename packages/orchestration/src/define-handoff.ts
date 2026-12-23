@@ -240,7 +240,7 @@ export function projectVerifiedDefine(state: PipelineState): Projection {
 function projectDefineState(state: PipelineState): Projection {
   const document = projectDefineContent(state);
   if ("error" in document) return document;
-  // Every finding of the review is named: each is one bounded message (semantic-review.ts), at most twelve.
+  // Every finding of the review is named: each is one message, with its quotes whole (semantic-review.ts).
   const semanticFindings = semanticReviewFindings(state);
   if (semanticFindings.length > 0) return refusal("define_not_ready", findingsMessage(semanticFindings));
   return document;

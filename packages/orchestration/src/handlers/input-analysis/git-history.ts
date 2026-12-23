@@ -31,24 +31,6 @@ import { GIT_HISTORY_INV_ID } from "../protocol-ids.js";
 const GIT_HISTORY_BATCH_ID = GIT_HISTORY_INV_ID;
 
 /**
- * Defensive char cap for the git-historian report, in case the subagent's
- * output exceeds the ≤400-word instruction in buildGitHistoryPrompt. Uses
- * the same chars/token derivation basis as cortex-recall-summary.ts's
- * RECALL_RESULT_TRUNCATE_CHARS (800 chars ≈ 200 tokens ⇒ 4 chars/token):
- * 400 words × ~0.75 tokens/word (common English tokenizer heuristic) ≈ 533
- * tokens ⇒ 533 × 4 ≈ 2,132 chars; rounded up to 2,400 for headroom.
- * source: same derivation basis as cortex-recall-summary.ts.
- */
-const GIT_HISTORY_TRUNCATE_CHARS = 2_400;
-const GIT_HISTORY_TRUNCATION_MARKER = "...";
-
-function truncateGitHistoryReport(text: string): string {
-  return text.length > GIT_HISTORY_TRUNCATE_CHARS
-    ? text.slice(0, GIT_HISTORY_TRUNCATE_CHARS) + GIT_HISTORY_TRUNCATION_MARKER
-    : text;
-}
-
-/**
  * Derive a compact scope hint for the git-historian prompt from the AP
  * code-graph grounding, when present. Tolerates the same
  * possibly-`prd_context`-wrapped shape as section-generation.ts's
@@ -174,7 +156,7 @@ export function isGitHistoryResult(
  * forever.
  *
  * precondition:  isGitHistoryResult(result) === true.
- * postcondition: git_history_summary set (truncated report, or "" on
+ * postcondition: git_history_summary set (the report whole, or "" on
  *                failure/empty response) and git_history_done === true;
  *                routes through completeCodebaseAnalysis to advance.
  *                A failure/empty response is tolerated (this covers the
@@ -202,9 +184,8 @@ export function handleGitHistoryResult(
       "warn",
     );
   }
-  const summary = truncateGitHistoryReport(response.raw_text.trim());
   return completeCodebaseAnalysis(
-    { ...state, git_history_summary: summary, git_history_done: true },
+    { ...state, git_history_summary: response.raw_text.trim(), git_history_done: true },
     "Git history context gathered.",
   );
 }

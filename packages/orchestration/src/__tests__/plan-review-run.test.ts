@@ -17,7 +17,7 @@
  */
 import { agentDispatch } from "@prd-gen/core";
 import { DRAFT_INSTRUCTION } from "../plan-instructions.js";
-import { policyInstructions, policyProof, policyFits } from "../policy-skills.js";
+import { policyInstructions, policyProof } from "../policy-skills.js";
 import { MODEL_ACTION_MAX_CHARS } from "../types/state/bounded-io.js";
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
@@ -27,11 +27,10 @@ import {
   type ActionResult, type NextAction, type PipelineState,
 } from "../index.js";
 import { judgeReply, latestReceipt, observedReceipts, replyDigest, soleReceipt, routePlanAction, routeRefusedReason, withReceipts, type RouteRefusal } from "../plan-routing.js";
-import { NO_REVIEW_SHARE } from "../handlers/section-generation.js";
 import { PLANNING_CODEBASE_REFUSED, PLANNING_TOOL_REFUSED } from "../runner.js";
 import { DEFINE_FINDING_PREFIX } from "../handlers/define-findings.js";
 import { clearScopeReview, semanticReviewDigest, semanticReviewFindings } from "../semantic-review.js";
-import { MAX_PLAN_REVISIONS, PLAN_RECORD_UNBOUND, PLAN_REVIEW_REFUSED } from "../reviewed-plan.js";
+import { PLAN_RECORD_UNBOUND, PLAN_REVIEW_REFUSED } from "../reviewed-plan.js";
 import { DEFINE_ACCEPTANCE_QUESTION } from "../define-acceptance.js";
 import { batch, drafted, drafter, judged, planning_request, reply, reviewer, run_id, scopeReviewed, served, type Batch } from "./helpers/planning-gate.js";
 
@@ -139,26 +138,23 @@ describe("the automatic Define gate of a planning run", () => {
   });
 
   it("completes with the review's reasons after Define's, and Define stays readable", () => {
-    let { reviewing, review } = toReview();
-    let settled!: ReturnType<typeof step>;
-    for (let rev = 0; rev <= MAX_PLAN_REVISIONS; rev++) {
-      const plan_sha256 = JSON.parse(review.invocations[0]!.prompt.split("\n\n")[1]!).plan.plan_sha256;
-      const verdict = { plan_sha256, status: "needs_attention", findings: [{ acceptance_id: "AC-001", detail: "Which commit?" }] };
-      settled = step({ state: reviewing.state, result: reply(review, verdict, judged), dispatched: review });
-      if (rev < MAX_PLAN_REVISIONS) {
-        const nextDraft = batch(settled);
-        expect(nextDraft.purpose).toBe("draft");
-        reviewing = step({ state: settled.state, result: reply(nextDraft, proposal, drafted), dispatched: nextDraft });
-        review = batch(reviewing);
-      }
-    }
+    // The finding comes back on the redraft: the reviewer asks what only the operator can say.
+    const { reviewing, review } = toReview();
+    const refusing = (at: ReturnType<typeof step>, asked: Batch) => step({ state: at.state, dispatched: asked, result: reply(asked, {
+      plan_sha256: JSON.parse(asked.invocations[0]!.prompt.split("\n\n")[1]!).plan.plan_sha256, status: "needs_attention",
+      findings: [{ acceptance_id: "AC-001", detail: "Which commit?" }] }, judged) });
+    const sentBack = refusing(reviewing, review);
+    const redraft = batch(sentBack);
+    expect(redraft.purpose).toBe("draft");
+    const revised = { ...proposal, objective: "Verify the commit that was saved." };
+    const reviewingAgain = step({ state: sentBack.state, result: reply(redraft, revised, drafted), dispatched: redraft });
+    const settled = refusing(reviewingAgain, batch(reviewingAgain));
     const reason = "plan_review: needs_attention AC-001: Which commit?";
     const { report, done } = complete(settled.state);
-    const described = "delivery: Verify the saved commit. (verification: Replay AC-001.; acceptance: AC-001)";
-    expect(report).toContain(`## Independent Plan Review\n\nProposal reviewed: ${described}\n\n- ${reason}\n\n` +
+    const described = (objective: string) => `delivery: ${objective} (verification: Replay AC-001.; acceptance: AC-001)`;
+    expect(report).toContain(`## Independent Plan Review\n\nProposal reviewed: ${described(revised.objective)}\n\n- ${reason}\n\n` +
       "Earlier attempts sent back to the drafter:\n\n" +
-      `- revision 0 proposed ${described}\n- revision 0: needs_attention AC-001: Which commit?\n` +
-      `- revision 1 proposed ${described}\n- revision 1: needs_attention AC-001: Which commit?\n\n`);
+      `- revision 0 proposed ${described(proposal.objective)}\n- revision 0: needs_attention AC-001: Which commit?\n\n`);
     expect(report).not.toContain("The independently reviewed proposal is clear.");
     expect(done.action).toMatchObject({ kind: "done", outcome: { status: "needs_attention", reasons: [reason] } });
     const define = readDefineHandoff(done.state, done.action);
@@ -431,14 +427,14 @@ describe("routes of a planning run's model actions", () => {
 
   it.each([
     ["a space", "session one"], ["a NUL", "s\u0000"], ["a zero-width space", "s\u200b"], ["an accent", "s\u00e9"],
-    ["an empty id", ""], ["129 characters", "s".repeat(129)], ["a number", 7],
+    ["an empty id", ""], ["a number", 7],
   ])("refuses a session id with %s", (_, session_id) => {
     expect(judgeReply(state, withPanel, routed, answers(good[0]!, { invocation_id: "c", model_receipt: { ...panel, session_id } })))
       .toEqual({ refused: "receipt_malformed" });
   });
 
-  it("accepts a printable ASCII session id of 128 characters", () => {
-    const session_id = "!~" + "s".repeat(126);
+  it("accepts a printable ASCII session id of any length", () => {
+    const session_id = "!~" + "s".repeat(1_000);
     expect(judgeReply(state, withPanel, routed, answers(good[0]!, { invocation_id: "c", model_receipt: { ...panel, session_id } })))
       .toHaveProperty("receipts");
   });
@@ -661,27 +657,17 @@ describe("a whole planning run", () => {
     expect(state.planning).toBeUndefined();
   });
 
-  // Accepted at the start (policyFits), and too large for a draft that carries it beside its prompt.
-  const full = { ...policy_skills, skills: ["a", "b", "c", "d", "e", "f"].map(name => ({ name, text: "x".repeat(Math.floor((MODEL_ACTION_MAX_CHARS - 5_300) / 6)) })) };
-
-  it("stops before any draft when the policy leaves the PRD no room in the actions that carry both", () => {
-    expect(policyFits(full)).toBe(true);
-    const { last, state, actions } = run({ ...declared, policy_skills: full }, honest);
-    expect(state.error_kinds.at(-1)).toBe("structural");
-    expect(last).toEqual({ kind: "failed", reason: NO_REVIEW_SHARE, step: "section_generation" });
-    expect(actions.filter((action) => action.kind === "spawn_subagents" && action.batch_id.startsWith("section_generate_"))).toEqual([]);
-  });
-
-  it("refuses an actual routed action that cannot carry its policy whole", () => {
-    // A run saved while it drafted a section under this policy: the draft it is asked again for does not fit.
-    const drafting: PipelineState[] = [];
-    run(declared, honest, true, undefined, {}, undefined, undefined, (state, action) => {
-      if (action.kind === "spawn_subagents" && action.batch_id === "section_generate_testing") drafting.push(state);
-    });
-    const [state] = drafting;
-    const refused = step({ state: { ...state!, planning_request: { ...state!.planning_request!, policy_skills: full } } });
-    expect(refused.state.error_kinds.at(-1)).toBe("structural");
-    expect(refused.action).toEqual({ kind: "failed", reason: "plan_policy_action_too_large", step: "section_generation" });
+  it("carries a policy larger than one model action to every model it holds, whole", () => {
+    const text = `Use ISO 8601. ${"x".repeat(2 * MODEL_ACTION_MAX_CHARS)}`;
+    const large = { ...policy_skills, skills: policy_skills.skills.map((skill) => ({ ...skill, text })) };
+    const { state, last, actions } = run({ ...declared, policy_skills: large }, honest);
+    // The sections of this run cite no policy, which is the one thing its outcome says.
+    expect(last).toMatchObject({ kind: "done", outcome: { status: "needs_attention", reasons: ["Missing acceptance criterion for policy: dates-iso"] } });
+    const quoted = JSON.stringify(text);
+    const drafts = actions.filter((action): action is Batch => action.kind === "spawn_subagents" && action.batch_id.startsWith("section_generate_"));
+    expect(drafts.length).toBeGreaterThan(0);
+    for (const { invocations } of drafts) expect(invocations[0]!.prompt).toContain(quoted);
+    expect(PipelineStateSchema.safeParse(state).success).toBe(true);
   });
 
   const allowed = new Set(["spawn_subagents", "ask_user", "write_file", "done", "failed"]);

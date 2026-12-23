@@ -25,6 +25,7 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { newPipelineState, step, type PipelineState } from "../index.js";
+import { summarizeCortexRecall } from "../handlers/cortex-recall-summary.js";
 
 /** Must match input-analysis.ts:GLOBAL_RECALL_CORRELATION_ID. */
 const GLOBAL_RECALL_CORRELATION_ID = "input_analysis_global_recall";
@@ -55,10 +56,8 @@ describe("input_analysis Phase 1a — global recall (nominal)", () => {
     if (out.action.kind !== "call_cortex_tool") return;
     expect(out.action.tool_name).toBe("recall");
     expect(out.action.correlation_id).toBe(GLOBAL_RECALL_CORRELATION_ID);
-    expect(out.action.arguments).toHaveProperty("query", "build OAuth login");
-    // source: reuses the section-level recall budget (8) for consistency —
-    // see input-analysis.ts:GLOBAL_RECALL_MAX_RESULTS.
-    expect(out.action.arguments).toHaveProperty("max_results", 8);
+    // The query alone: how many memories answer it is Cortex's to decide.
+    expect(out.action.arguments).toEqual({ query: "build OAuth login" });
     // Not yet consumed the .prd-gen/.gitignore write or analyze_codebase.
     expect(out.state.global_recall_done).toBe(false);
     expect(out.state.codebase_gitignore_written).toBe(false);
@@ -97,6 +96,19 @@ describe("input_analysis Phase 1a — global recall (nominal)", () => {
     }
   });
 
+  it("keeps the 1,000 memories recalled, each whole, in the order Cortex ranked them", () => {
+    const issued = step({ state: stateAtInputAnalysis({ codebasePath: null }) });
+    if (issued.action.kind !== "call_cortex_tool") throw new Error(`expected the recall, got ${issued.action.kind}`);
+    const memories = Array.from({ length: 1_000 }, (_, i) => `decision ${i}: ${"because ".repeat(150)}so ${i}`);
+    const out = step({
+      state: issued.state,
+      result: { kind: "tool_result", correlation_id: issued.action.correlation_id, success: true,
+        data: { results: memories.map((content) => ({ content })), total: memories.length } },
+    });
+
+    expect(out.state.global_recall_summary?.split("\n---\n")).toEqual(memories);
+  });
+
   it("replay (global_recall_done already true) skips straight to the codebase flow", () => {
     const s: PipelineState = {
       ...stateAtInputAnalysis({ codebasePath: "/tmp/gr3" }),
@@ -109,6 +121,11 @@ describe("input_analysis Phase 1a — global recall (nominal)", () => {
 });
 
 describe("input_analysis Phase 1a — global recall (empty result)", () => {
+  it("joins the contents recalled and leaves out a result without one", () => {
+    const results = [{ content: "use JWT" }, null, { content: "" }, { content: 7 }, {}, { content: "rotate keys" }];
+    expect(summarizeCortexRecall({ results })).toBe("use JWT\n---\nrotate keys");
+  });
+
   it("empty results array: summary is '', cortex_recall_empty_count increments, run proceeds", () => {
     const issued = step({ state: stateAtInputAnalysis({ codebasePath: null }) });
     const cid =

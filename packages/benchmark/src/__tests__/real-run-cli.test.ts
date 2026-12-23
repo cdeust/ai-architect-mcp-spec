@@ -248,7 +248,7 @@ it.each([["tiny-as-emitted"], ["summary.md"], ["tiny-as-emitted", "summary.md"]]
   },
 );
 
-posixTest("journals mixed-model billing and bounded stderr from an unsuccessful CLI", async () => {
+posixTest("journals mixed-model billing and the whole stderr of an unsuccessful CLI", async () => {
   const out = await tempDirectory("bench-cli-error-");
   try {
     const fixture = JSON.parse(await readFile(join(cwd, "src/__tests__/fixtures/claude-cli-result.json"), "utf8"));
@@ -266,7 +266,7 @@ posixTest("journals mixed-model billing and bounded stderr from an unsuccessful 
     const row = JSON.parse(await readFile(join(out, "smoke/rows.jsonl"), "utf8"));
     expect((await readdir(join(out, "smoke"))).filter(name => name.startsWith("call-"))).toEqual([]);
     for (const message of ["error_during_execution", "provider message", "retry detail"]) expect(row.error).toContain(message);
-    expect(row.error).not.toContain("end-marker");
+    expect(row.error).toContain("x".repeat(12000) + "end-marker");
     expect(row.usage.per_model.other).toEqual(fixture.modelUsage.other);
     expect(row.usage.cost_usd).toBe(fixture.total_cost_usd);
     const summary = await readFile(join(out, "summary.md"), "utf8");

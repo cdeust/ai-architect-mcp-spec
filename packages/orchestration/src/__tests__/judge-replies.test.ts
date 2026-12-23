@@ -10,7 +10,6 @@ import {
   answer, batches, DOCUMENT, DRAFT, drafter, drive, hostedState, isBatch, JUDGES, panel_reviewer, pass, passing, reviewer,
   type Batch, type Invocation,
 } from "./hosted-define-fixture.js";
-import { ERROR_MESSAGE_CHARS } from "../types/state/bounded-io.js";
 import { selfCheckState } from "./verify-budget-fixture.js";
 
 const CLAIMS = ["FR-001", "FR-002", "AC-001", "AC-002", "AC-003"];
@@ -81,7 +80,7 @@ describe("a hosted Define whose judge reply cannot be read", () => {
   it("stops by name when the reply still cannot be read: no finding, no question, no revision", () => {
     const { state, action, actions } = drive(hostedState(), { judge: criteria("Not a verdict.", "Still not one.") });
     const reason = "judge_reply_unreadable: genius:borges on claude-opus-5-5 (parse_error) gave no readable verdict on " +
-      "AC-001, AC-002, AC-003 in 2 replies. The text was not judged on these claims, so nothing was revised.";
+      "AC-001, AC-002, AC-003 after 2 replies. The text was not judged on these claims, so nothing was revised.";
     expect(action).toEqual({ kind: "failed", step: "self_check", reason });
     expect(state.current_step).toBe("complete");
     expect([state.errors.at(-1), state.error_kinds.at(-1)]).toEqual([reason, "upstream_failure"]);
@@ -109,31 +108,51 @@ describe("a hosted Define whose judge reply cannot be read", () => {
         : round === 0 ? without("AC-003")(invocation) : "[]",
     });
     expect(action).toMatchObject({ kind: "failed", reason: expect.stringContaining(
-      "genius:aristotle on claude-opus-5-5 (judge_invocation_failed) gave no readable verdict on FR-001, FR-002 in 2 replies; " +
-      "genius:borges on claude-opus-5-5 (parse_error) gave no readable verdict on AC-003 in 2 replies.") });
+      "genius:aristotle on claude-opus-5-5 (judge_invocation_failed) gave no readable verdict on FR-001, FR-002 after 2 replies; " +
+      "genius:borges on claude-opus-5-5 (parse_error) gave no readable verdict on AC-003 after 2 replies.") });
   });
 
   it("names only the judge still unread when the other answered the second time", () => {
     const { action } = drive(hostedState(), { judge: (invocation, round) => round === 1 && asksAbout(invocation, "FR-002") ? passing(invocation) : "?" });
     expect(action).toMatchObject({ kind: "failed", reason: "judge_reply_unreadable: genius:borges on claude-opus-5-5 (parse_error) gave no readable " +
-      "verdict on AC-001, AC-002, AC-003 in 2 replies. The text was not judged on these claims, so nothing was revised." });
+      "verdict on AC-001, AC-002, AC-003 after 3 replies. The text was not judged on these claims, so nothing was revised." });
   });
 
-  it("keeps a verdict it read, and the reason it stops, within what a saved run holds", () => {
+  it("is asked again while each reply reads a claim more, and passes on the last of them", () => {
+    const { state, action, actions } = drive(hostedState(), { judge: ({ prompt }) => JSON.stringify(claimIdsInJudgePrompt(prompt).slice(0, 1).map(pass)) });
+    expect(action).toMatchObject({ kind: "done", outcome: { status: "passed" } });
+    // FR-001 and AC-001 are read first, then FR-002 and AC-002, then AC-003.
+    expect(batches(actions, JUDGES).map(askedIn)).toEqual([CLAIMS, ["FR-002", "AC-002", "AC-003"], ["AC-003"]]);
+    expect(judged(state).map(({ claim_id, verdict }) => [claim_id, verdict])).toEqual(CLAIMS.map((id) => [id, "PASS"]));
+  });
+
+  it("stops at the first reply that reads no claim more, however many it read before", () => {
+    const reads = [1, 1, 0];
+    const { action, actions } = drive(hostedState(), {
+      judge: (invocation, round) => asksAbout(invocation, "AC-003") ? JSON.stringify(claimIdsInJudgePrompt(invocation.prompt).slice(0, reads[round]).map(pass)) : passing(invocation),
+    });
+    expect(batches(actions, JUDGES)).toHaveLength(3);
+    expect(action).toMatchObject({ kind: "failed", reason: "judge_reply_unreadable: genius:borges on claude-opus-5-5 (parse_error) gave no readable " +
+      "verdict on AC-003 after 3 replies. The text was not judged on these claims, so nothing was revised." });
+  });
+
+  it("keeps a verdict it read, and every claim in the reason it stops, whole", () => {
+    const rationale = "r".repeat(5_000);
     const long = ({ prompt }: Invocation) =>
-      JSON.stringify(claimIdsInJudgePrompt(prompt).filter((id) => id !== "AC-002").map((id) => ({ ...pass(id), rationale: "r".repeat(5_000) })));
+      JSON.stringify(claimIdsInJudgePrompt(prompt).filter((id) => id !== "AC-002").map((id) => ({ ...pass(id), rationale })));
     let judges = 0;
     const { state } = drive(hostedState(), { judge: criteria(long) }, (action) => isBatch(JUDGES)(action) && judges++ === 1);
-    const kept = state.verification_plan!.retry!.verdicts.find((verdict) => verdict?.claim_id === "AC-001")!;
-    expect(kept.rationale).toMatch(/^r{500}\D/);
-    expect(kept.rationale.length).toBeLessThan(600);
+    expect(state.verification_plan!.retry!.verdicts.find((verdict) => verdict?.claim_id === "AC-001")).toMatchObject({ rationale });
 
-    const acceptance_criteria = Array.from({ length: 80 }, (_, n) => `- AC-${String(n + 1).padStart(3, "0")}: Stop when asked (FR-00${1 + n % 2}).`).join("\n");
+    const ids = Array.from({ length: 400 }, (_, n) => `AC-${String(n + 1).padStart(3, "0")}`);
     const { action } = drive(hostedState(), {
-      draft: (section) => section === "acceptance_criteria" ? acceptance_criteria : undefined, judge: criteria("?", "?"),
+      draft: (section) => section === "acceptance_criteria" ? ids.map((id, n) => `- ${id}: Stop when asked (FR-00${1 + n % 2}).`).join("\n")
+        : section === "testing" ? `Replay ${ids.join(", ")}.` : undefined,
+      judge: (invocation) => asksAbout(invocation, "FR-001") ? passing(invocation) : "?",
     });
-    expect(action.kind === "failed" && action.reason).toMatch(/^judge_reply_unreadable: genius:borges .*AC-001, AC-002/);
-    expect(action.kind === "failed" && action.reason.length).toBe(ERROR_MESSAGE_CHARS);
+    const reason = action.kind === "failed" ? action.reason : "";
+    expect(ids.filter((id) => !new RegExp(`\\b${id}\\b`).test(reason))).toEqual([]);
+    expect(reason).toMatch(/^judge_reply_unreadable: .* after 2 replies\. The text was not judged on these claims, so nothing was revised\.$/s);
   });
 
   it("still revises the text a judge did find inconclusive", () => {
@@ -181,7 +200,7 @@ describe("the judge batch a host resumes", () => {
       .toMatchObject({ kind: "failed", reason: expect.stringContaining("route_refused (route_mismatch)") });
   });
 
-  const plan = { step: "delivery", drafter, reviewer, panel_reviewer, verdict_cap: 20 };
+  const plan = { step: "delivery", drafter, reviewer, panel_reviewer };
   const dispatched = (state: PipelineState) => {
     const out = step({ state });
     if (out.action.kind !== "spawn_subagents") throw new Error(`Expected judges, got ${out.action.kind}`);

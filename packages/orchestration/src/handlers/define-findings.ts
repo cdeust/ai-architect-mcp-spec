@@ -23,13 +23,12 @@ import { extractClaimsFromDocument, extractClaimSpansFromDocument, type ClaimSpa
 import { projectJudgedDefine } from "../define-handoff.js";
 import type { ScopeFinding } from "../scope-review-findings.js";
 import { scopeReviewFindings } from "../semantic-review.js";
-import { revisionFileName, revisionNumber } from "../define-revision.js";
+import { revisionFileName } from "../define-revision.js";
+import { bringsProgress } from "../progress.js";
 import { documentSections } from "../section-plan.js";
-import { revisionOverrun } from "../section-share.js";
 import { reusableDefinePrefix } from "../define-reuse.js";
 import type { AskUserAction, UserAnswer } from "../types/actions.js";
 import type { ClarificationTurn, PipelineState } from "../types/state.js";
-import { CLARIFICATION_TURN_CHARS, MAX_CLARIFICATION_TURNS, MODEL_ACTION_MAX_CHARS } from "../types/state/bounded-io.js";
 import type { ReviewFinding, ReviewRound, SourceSpan } from "../types/state/define-revision.js";
 import { matchOfferedOption } from "./match-offered-option.js";
 import { evaluatePolicy, resolveVerificationPolicy } from "./verification-policy.js";
@@ -40,31 +39,6 @@ export const DEFINE_FINDING_PREFIX = "define_finding_";
 export const REPAIR_FROM_REVIEW = "Repair from the review";
 /** The Define stays refused and the run ends. */
 export const STOP_REVISION = "Stop";
-/**
- * How many times a hosted Define is drafted again from its reviews before it
- * is left refused. It has no operator to ask: the drafter repairs each
- * finding from the reviewer's reason alone, and every revision is judged in
- * full by the same gate. The bound is the one architect-os gives a refused
- * Step, two relaunches: past it, a person reads the reports.
- */
-export const HOSTED_REVISIONS = 2;
-/**
- * Why a refused review is not asked about: each finding may take one
- * operator turn, and a run keeps at most MAX_CLARIFICATION_TURNS of them
- * (the measured budget of an MCP response, types/state/bounded-io.ts).
- */
-export const TURNS_SPENT = `define_revision: the ${MAX_CLARIFICATION_TURNS} operator turns of this run are spent`;
-
-/**
- * Why a revision is not opened: its draft actions, with the findings and the
- * operator's answers they carry, do not all fit one model action
- * (section-share.ts revisionOverrun). Undefined when they do.
- */
-export function revisionRefusal(opened: PipelineState): string | undefined {
-  const over = revisionOverrun(opened);
-  return over === 0 ? undefined : `define_revision: the findings of this review, their answers and the text to revise take ${over} characters more ` +
-    `than the ${MODEL_ACTION_MAX_CHARS} of one model action, so no revision was drafted`;
-}
 
 /** The two options of a finding's question. Neither passes a Define. */
 export const FINDING_OPTIONS = [
@@ -127,9 +101,10 @@ const SCOPE_REASONS: Record<ScopeFinding["axis"], string> = {
 
 /**
  * The findings of the scope review on the content (scopeReviewFindings), as
- * findings of the round: the axis, the review's message, its verdict, and
- * the judged claims whose text holds a cited quote, which the revision may
- * have to change, so they are not kept verbatim (acceptedSpans). A finding
+ * findings of the round: the axis, the texts it cites, its verdict, the
+ * judged claims whose text holds a cited quote, which the revision may
+ * have to change, so they are not kept verbatim (acceptedSpans), and the
+ * citation that tells whether the finding came back (sameFinding). A finding
  * refuses no verbatim span: what it asks for is a behavior the Define does
  * not define, or one of two texts that conflict.
  *
@@ -145,10 +120,12 @@ function scopeRoundFindings(state: PipelineState, allSpans: readonly ClaimSpan[]
     const cited = citations.map(({ source_id, quote }) => ({ type: sections.get(source_id), quote }));
     const claims = [...new Set(allSpans.filter(({ section_type, span }) => cited.some(({ type, quote }) => type === section_type && span.includes(quote)))
       .map(({ claim_id }) => claim_id))];
-    // Two citations whose messages clip to the same text, naming the same claims, are one question
-    // to the operator, under one id (findingQuestionId): they are asked once.
+    // Two citations of the same text, naming the same claims, are one question to the operator,
+    // under one id (findingQuestionId): they are asked once.
     findings.set(JSON.stringify([axis, message, claims]), {
       subject: axis, text: message, verdicts: [{ reviewer, verdict: "finding", reason: SCOPE_REASONS[axis] }], claims, spans: [],
+      // The condition left undefined, or the exclusion of the pair: the cited text a repair answers.
+      cited: citations[0]!,
     });
   }
   return [...findings.values()];
@@ -176,9 +153,35 @@ function acceptedSpans(state: PipelineState, findings: readonly ReviewFinding[],
     .map(({ section_type, span }) => ({ section: section_type, span })));
 }
 
-/** Whether a refused review opens a revision: always for an operator to decide, HOSTED_REVISIONS times for a hosted Define. */
+const words = (quote: string): string => quote.replace(/\s+/g, " ").trim();
+
+/**
+ * Whether two findings are one that came back after its repair, whatever the
+ * reviewer's words: a judged finding by its claim, a finding of the scope
+ * review by its axis and the text it cites, a longer or shorter quote of one
+ * text being the same.
+ */
+export function sameFinding(earlier: ReviewFinding, later: ReviewFinding): boolean {
+  if (earlier.subject !== later.subject) return false;
+  if (!earlier.cited || !later.cited) return earlier.cited === later.cited;
+  const [before, after] = [words(earlier.cited.quote), words(later.cited.quote)];
+  return earlier.cited.source_id === later.cited.source_id && (before.includes(after) || after.includes(before));
+}
+
+/**
+ * Whether a refused review of a hosted Define opens a revision. It has no
+ * operator to ask: the drafter repairs each finding from the reviewer's
+ * reason alone, and every revision is judged in full by the same gate. It is
+ * drafted again while its reviews bring progress (progress.ts), never a
+ * number of times fixed beforehand; the statements the first review accepted
+ * or refused bound the revisions that only find something else.
+ *
+ * precondition: the run holds the round of that review.
+ */
 export function mayRevise(state: PipelineState): boolean {
-  return !state.planning_request?.planning_stage || revisionNumber(state) < HOSTED_REVISIONS;
+  const rounds = state.define_revision!.rounds;
+  const first = rounds[0]!;
+  return bringsProgress(rounds.map(({ findings }) => findings), first.frozen.length + first.findings.length, sameFinding);
 }
 
 /**
@@ -187,32 +190,22 @@ export function mayRevise(state: PipelineState): boolean {
  * (projectJudgedDefine) and the policy flags claims, or the scope review
  * found a condition the Define leaves undefined or two texts that conflict.
  * The round is recorded with the report of that review, before any
- * question: a finding of either kind is asked about while the run has
- * operator turns for it, never left as the end of the run.
+ * question: a finding of either kind is asked about, never left as the end
+ * of the run.
  *
  * postcondition: the state with one more round, its findings unsettled; or
- *                the state unchanged, with `refusal` when findings exist
- *                and the run has no operator turn left for them, or when
- *                the revision they open does not fit (revisionRefusal), so
- *                that no draft is paid for and no operator is asked for
- *                nothing. A hosted Define takes no operator turn, so none
- *                can be missing.
+ *                the state unchanged when no finding can be asked about.
  */
-export function withReviewRound(state: PipelineState): { state: PipelineState; refusal?: string } {
-  if (state.define_revision?.stopped || !state.planning_request || "error" in projectJudgedDefine(state)) return { state };
+export function withReviewRound(state: PipelineState): PipelineState {
+  if (state.define_revision?.stopped || !state.planning_request || "error" in projectJudgedDefine(state)) return state;
   const allSpans = extractClaimSpansFromDocument(documentSections(state.sections));
   const findings = [...judgedFindings(state, allSpans), ...scopeRoundFindings(state, allSpans)];
-  if (findings.length === 0) return { state };
-  if (!state.planning_request.planning_stage && state.clarifications.length + findings.length > MAX_CLARIFICATION_TURNS) {
-    return { state, refusal: TURNS_SPENT };
-  }
+  if (findings.length === 0) return state;
   // A Define judged in full has a current scope review (projectDefineState), whose digest names what was reviewed.
   const round: ReviewRound = {
     reviewed_sha256: state.semantic_review!.digest, findings, frozen: acceptedSpans(state, findings, allSpans),
   };
-  const reviewed = { ...state, define_revision: { rounds: [...(state.define_revision?.rounds ?? []), round] } };
-  const refusal = mayRevise(state) ? revisionRefusal(repairFromReview(reviewed)) : undefined;
-  return refusal === undefined ? { state: reviewed } : { state, refusal };
+  return { ...state, define_revision: { rounds: [...(state.define_revision?.rounds ?? []), round] } };
 }
 
 export interface OpenFinding {
@@ -264,8 +257,7 @@ export function findingQuestion(state: PipelineState, { round, index }: OpenFind
       "",
       findingText(finding),
       "",
-      "Answer in your own words with a decision, or with a fact the draft cannot see, in at most " +
-        `${CLARIFICATION_TURN_CHARS} characters: it is recorded as your answer to this finding. ` +
+      "Answer in your own words with a decision, or with a fact the draft cannot see: it is recorded as your answer to this finding. " +
         `Or choose "${REPAIR_FROM_REVIEW}" or "${STOP_REVISION}". ` +
         "When every finding has its answer, " +
         (state.define_revision_experiment ? "the revision may retain a checked prefix, " : "each section is drafted again, ") +
@@ -278,21 +270,14 @@ export function findingQuestion(state: PipelineState, { round, index }: OpenFind
 
 /**
  * The operator's own words in an answer to a finding's question: text with
- * no option chosen, within the bound of one clarification field.
- *
- * postcondition: `{ text }` for such an answer; `{ refused }`, the reason,
- *                when the words are too long; undefined when the answer
- *                chooses an option, says nothing, or says words beside a
- *                selection (the option question decides those).
+ * no option chosen, whatever its length. Undefined when the answer chooses an
+ * option, says nothing, or says words beside a selection (the option question
+ * decides those).
  */
-export function operatorWords(answer: Pick<UserAnswer, "selected" | "freeform">): { text: string } | { refused: string } | undefined {
+export function operatorWords(answer: Pick<UserAnswer, "selected" | "freeform">): string | undefined {
   if (matchOfferedOption(FINDING_OPTIONS, answer) !== undefined) return undefined;
   const text = answer.freeform?.trim() ?? "";
-  if (text === "" || answer.selected.some((label) => label.trim() !== "")) return undefined;
-  if (text.length > CLARIFICATION_TURN_CHARS) {
-    return { refused: `Your answer has ${text.length} UTF-16 code units (maximum ${CLARIFICATION_TURN_CHARS}).` };
-  }
-  return { text };
+  return text === "" || answer.selected.some((label) => label.trim() !== "") ? undefined : text;
 }
 
 /** Redraft everything except a verified prefix in an explicit benchmark arm. */
@@ -332,7 +317,7 @@ function answerTurn(state: PipelineState, finding: ReviewFinding, words: string)
  * later draft and of the scope review), or, without words, by the
  * operator's choice to leave the repair to the drafter.
  *
- * postcondition: the finding has its resolution and the question's count of
+ * postcondition: the finding has its resolution and the question's list of
  *                unmatched answers is gone. When it was the last unsettled
  *                finding of the review, the revision is open: every section
  *                is pending and the run is back at `section_generation`.
@@ -345,10 +330,10 @@ export function settleFinding(state: PipelineState, { round, index }: OpenFindin
   const settled: ReviewRound = {
     ...round, findings: round.findings.map((each, at) => (at === index ? { ...each, resolution } : each)),
   };
-  const { [findingQuestionId(state.run_id, round.reviewed_sha256, finding)]: _answered, ...unmatched_answers } = state.unmatched_answers;
+  const { [findingQuestionId(state.run_id, round.reviewed_sha256, finding)]: _answered, ...unmatched_replies } = state.unmatched_replies;
   const next: PipelineState = {
     ...state,
-    unmatched_answers,
+    unmatched_replies,
     clarifications: words === undefined ? state.clarifications : [...state.clarifications, answerTurn(state, finding, words)],
     define_revision: { rounds: [...state.define_revision!.rounds.slice(0, -1), settled] },
   };

@@ -9,7 +9,8 @@
  * Covers (engineer task B1/B2, 2026-07-15):
  *   - default panel size: 1 judge/claim, 2 for architecture claims
  *   - model/effort present on every judge invocation
- *   - cap trigger emits ask_user with the 3 budget options
+ *   - no cap by default: every claim is judged, whatever their number
+ *   - an operator's cap, once passed, emits ask_user with the 3 budget options
  *   - deterministic sampling (repeat calls produce the identical set;
  *     every claim_type present in the plan is covered)
  *   - a host-skipped judge (response.error set) maps to INCONCLUSIVE
@@ -29,6 +30,7 @@ import {
   type PipelineState,
 } from "../index.js";
 import { VERIFY_BUDGET_QUESTION_ID } from "../handlers/protocol-ids.js";
+import { planPanelBudget } from "../handlers/self-check-dispatch.js";
 import {
   VERIFY_BUDGET_OPTION_SAMPLE,
   VERIFY_BUDGET_OPTION_FULL,
@@ -43,6 +45,10 @@ const VERIFY_BATCH_ID = "self_check_verify";
 
 // ─── Fixtures ───────────────────────────────────────────────────────────────
 
+const CAP = 20;
+/** A document of `fr_count` requirements and one architecture claim whose operator allows CAP judge verdicts. */
+const capped = (fr_count: number) => selfCheckState(fr_count, true, { verify_budget: { ...DEFAULT_VERIFY_BUDGET, invocation_cap: CAP } });
+
 function dispatchAction(state: PipelineState, result?: ActionResult) {
   return step({ state, result });
 }
@@ -50,9 +56,8 @@ function dispatchAction(state: PipelineState, result?: ActionResult) {
 // ─── Tests ──────────────────────────────────────────────────────────────────
 
 describe("self-check judge-panel budget gate", () => {
-  it("dispatches 1 judge/claim by default, 2 for an architecture claim (under cap)", () => {
-    // 2 FR claims + 1 architecture claim: 2*1 + 1*2 = 4 verdicts requested —
-    // well under DEFAULT_VERIFY_BUDGET.invocation_cap (20), so no gate fires.
+  it("dispatches 1 judge/claim by default, 2 for an architecture claim", () => {
+    // 2 FR claims + 1 architecture claim: 2*1 + 1*2 = 4 verdicts requested.
     const state = selfCheckState(2, true);
     const out = dispatchAction(state);
 
@@ -156,7 +161,7 @@ describe("self-check judge-panel budget gate — model-diversity slots (arXiv:26
     // 18 FR claims (18*1) + 1 architecture claim (1*2) = 20 == cap exactly —
     // no gate fires; the architecture claim's 2 diversity-model slots were
     // already counted in the 20, not added on top of it.
-    const state = selfCheckState(18, true);
+    const state = capped(18);
     const out = dispatchAction(state);
     expect(out.action.kind).toBe("spawn_subagents");
     if (out.action.kind !== "spawn_subagents") throw new Error("unreachable");
@@ -175,9 +180,22 @@ describe("self-check judge-panel budget gate — model-diversity slots (arXiv:26
   });
 });
 
+describe("self-check judge-panel without a cap", () => {
+  it("judges each of a thousand claims, and asks nobody", () => {
+    for (const semantic_review_requested of [undefined, true as const]) {
+      const out = dispatchAction({ ...selfCheckState(1_000, true), semantic_review_requested });
+      if (out.action.kind !== "spawn_subagents") throw new Error(JSON.stringify(out.action));
+      const asked = out.action.invocations.flatMap(({ prompt }) => claimIdsInJudgePrompt(prompt));
+      expect(asked).toHaveLength(1_002);
+      expect(new Set(asked).size).toBe(1_001);
+      expect(out.state.verification_plan).toMatchObject({ sampled: false });
+    }
+  });
+});
+
 describe("self-check judge-panel budget gate — over-cap decisions", () => {
   it("refuses to exceed the configured cap or ask an operator during automatic review", () => {
-    const state = { ...selfCheckState(28, true), semantic_review_requested: true as const };
+    const state = { ...capped(28), semantic_review_requested: true as const };
     const out = dispatchAction(state);
     expect(out.action).toEqual({
       kind: "failed", step: "self_check",
@@ -190,7 +208,7 @@ describe("self-check judge-panel budget gate — over-cap decisions", () => {
   it("emits ask_user with the 3 budget options when the reduced count exceeds the cap", () => {
     // 28 FR claims (28*1) + 1 architecture claim (1*2) = 30 > cap (20) —
     // mirrors the e2e run_mrlqa0aj_u2rh15 scenario (29 claims).
-    const state = selfCheckState(28, true);
+    const state = capped(28);
     const out = dispatchAction(state);
 
     expect(out.action.kind).toBe("ask_user");
@@ -209,7 +227,7 @@ describe("self-check judge-panel budget gate — over-cap decisions", () => {
   });
 
   it("'Reduced sample' answer dispatches a batch within the cap, covering every claim type", () => {
-    const state = selfCheckState(28, true);
+    const state = capped(28);
     const gated = dispatchAction(state);
     expect(gated.action.kind).toBe("ask_user");
 
@@ -223,7 +241,7 @@ describe("self-check judge-panel budget gate — over-cap decisions", () => {
     expect(out.action.kind).toBe("spawn_subagents");
     if (out.action.kind !== "spawn_subagents") throw new Error("unreachable");
     expect(out.state.verification_plan!.claim_ids.length).toBeLessThanOrEqual(
-      DEFAULT_VERIFY_BUDGET.invocation_cap,
+      CAP,
     );
     expect(out.state.verification_plan?.sampled).toBe(true);
     const claimIds = out.state.verification_plan!.claim_ids;
@@ -243,7 +261,7 @@ describe("self-check judge-panel budget gate — over-cap decisions", () => {
 
 describe("self-check judge-panel budget gate — 'Full fleet' / 'Skip' decisions", () => {
   it("'Full fleet' answer dispatches the full reduced (uncapped) set", () => {
-    const state = selfCheckState(28, true);
+    const state = capped(28);
     const gated = dispatchAction(state);
 
     const answer: ActionResult = {
@@ -262,7 +280,7 @@ describe("self-check judge-panel budget gate — 'Full fleet' / 'Skip' decisions
   });
 
   it("'Skip verification' answer finalizes with zero verdicts, no batch dispatched", () => {
-    const state = selfCheckState(28, true);
+    const state = capped(28);
     const gated = dispatchAction(state);
 
     const answer: ActionResult = {
@@ -289,7 +307,7 @@ describe("self-check judge-panel budget gate — 'Full fleet' / 'Skip' decisions
  *                (so the mismatch test can drop one and still have signal).
  */
 function dispatchSampledBatch() {
-  const state = selfCheckState(28, true);
+  const state = capped(28);
   const gated = dispatchAction(state);
   expect(gated.action.kind).toBe("ask_user");
 
@@ -409,6 +427,7 @@ describe("self-check judge-panel budget gate — sampling determinism & host-ski
     expect(first.length).toBe(cap);
     const coveredTypes = new Set(first.map((r) => r.claim.claim_type));
     expect(coveredTypes).toEqual(new Set(["fr_traceability", "architecture", "performance"]));
+    expect([sampleWithinCap(requests, requests.length), sampleWithinCap(requests, undefined)]).toEqual([requests, requests]);
   });
 
   it("a host-skipped judge (response.error set) maps to INCONCLUSIVE without failing the run", () => {
@@ -440,9 +459,29 @@ describe("self-check judge-panel budget gate — sampling determinism & host-ski
   });
 });
 
+it("names the cap and the verdicts asked in the question and in its options", () => {
+  const { action } = step({ state: capped(22) });
+  expect(action).toMatchObject({ kind: "ask_user", description: expect.stringContaining(`above the ${CAP}-verdict budget.`) });
+  if (action.kind !== "ask_user") throw new Error(action.kind);
+  expect(action.options!.map(({ description }) => description).slice(0, 2)).toEqual([
+    `Sample down to ${CAP} verdicts, covering every claim type at least once.`,
+    "Request all 24 verdicts despite the budget (explicit override).",
+  ]);
+});
+
+it("judges a planning run under the cap of its request, else under the one of the run", () => {
+  const budget = { ...DEFAULT_VERIFY_BUDGET, invocation_cap: CAP };
+  const reviewer = { model: "opus", effort: "high" };
+  const planned = (verdict_cap?: number) => ({ ...capped(1), planning_request: { step: "delivery", drafter: reviewer, reviewer, verdict_cap } }) as unknown as PipelineState;
+  expect(planPanelBudget(capped(1), budget).invocation_cap).toBe(CAP);
+  expect(planPanelBudget(planned(), budget).invocation_cap).toBe(CAP);
+  expect(planPanelBudget(planned(3), budget).invocation_cap).toBe(3);
+  expect(planPanelBudget(planned(), DEFAULT_VERIFY_BUDGET).invocation_cap).toBeUndefined();
+});
+
 it.each(["not full", "don't skip", "full", "skip", "", undefined, "unknown"])(
   "repeats the budget question without dispatching for %s", (freeform) => {
-    const issued = step({ state: selfCheckState(22, true) });
+    const issued = step({ state: capped(22) });
     const out = step({ state: issued.state, result: { kind: "user_answer", question_id: VERIFY_BUDGET_QUESTION_ID, selected: [], freeform } });
     expectOptionRetry(out.action, issued.action);
     expect(out.state.verification_plan).toBeNull();
@@ -453,9 +492,9 @@ it("accepts the complete typed skip label only when the budget question is offer
   const result: ActionResult = {
     kind: "user_answer", question_id: VERIFY_BUDGET_QUESTION_ID, selected: [], freeform: " SKIP   verification ",
   };
-  const gated = step({ state: selfCheckState(22, true) });
+  const gated = step({ state: capped(22) });
   const skipped = step({ state: gated.state, result });
   expect(skipped.state.pending_completion?.verification?.claims_evaluated).toBe(0);
-  const underCap = step({ state: selfCheckState(2, true), result });
+  const underCap = step({ state: capped(2), result });
   expect(underCap.action).toMatchObject({ kind: "spawn_subagents", batch_id: VERIFY_BATCH_ID });
 });

@@ -104,7 +104,7 @@ it("dispatches and requires semantic evidence before a self-check can pass", () 
   expect(rejected.state.pending_completion?.outcome).toMatchObject({
     status: "needs_attention",
     reasons: expect.arrayContaining([
-      "semantic_review: reply_refused (reply_unreadable): the reviewer's last reply was refused, and this content is not reviewed again in this run",
+      "semantic_review: reply_refused (reply_unreadable): the reviewer's last reply was refused as an earlier one was, and this content is not reviewed again in this run",
     ]),
   });
 });

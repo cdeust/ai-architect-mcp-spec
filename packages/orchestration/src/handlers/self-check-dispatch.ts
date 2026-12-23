@@ -3,6 +3,7 @@ import { agentSubagentType, type JudgeRequest, type SectionType } from "@prd-gen
 import type { PlanModel, PlanningRequest } from "../types/plan-review.js";
 import { buildBatchedJudgePrompt, planDocumentVerification } from "@prd-gen/verification";
 import { groundingExcerpts } from "../impact-evidence.js";
+import { operatorAnswers } from "../semantic-review.js";
 import { prdSections } from "../section-plan.js";
 import type { NextAction } from "../types/actions.js";
 import type { PipelineState, VerifyBudgetConfig } from "../types/state.js";
@@ -39,13 +40,13 @@ export function gatherSections(state: PipelineState): JudgedSection[] {
 /**
  * The claims of the document a run holds (or of `sections`), each with the judges it may have
  * and what they read beside the document: the host's observations of the code
- * and the accepted request (impact-evidence.ts groundingExcerpts). Every phase
+ * and what the operator said (impact-evidence.ts groundingExcerpts). Every phase
  * of the self-check derives its judges from here, so a batch asked again, or
  * read back, is the one that was asked.
  */
 export function planJudges(state: PipelineState, sections: readonly JudgedSection[] = gatherSections(state)) {
   return planDocumentVerification(sections, {
-    codebase_excerpts: groundingExcerpts(state.feature_description, state.planning_request?.define_grounding_v1),
+    codebase_excerpts: groundingExcerpts(state.feature_description, operatorAnswers(state), state.planning_request?.define_grounding_v1),
   });
 }
 
@@ -135,19 +136,24 @@ export function verifyAction(
  * The invocations of the batch `plan` names: every slot of the panel, or
  * those its retry asks again.
  *
- * postcondition: in a planning run, no action of the batch exceeds one model
- *                action (MODEL_ACTION_MAX_CHARS) by the claims it groups: a
- *                claim that would make it so opens the judge's next
- *                invocation. The size is measured on the action itself. An
- *                invocation of one claim fits because each section was
- *                drafted within its share (section-share.ts).
+ * postcondition: a claim that would make an action exceed one page of the
+ *                server (MODEL_ACTION_MAX_CHARS) opens the judge's next
+ *                invocation. Each invocation embeds the whole document, so
+ *                one whose document takes more than half a page may be twice
+ *                as long as it is with its first claim, and is read by
+ *                pages: every invocation of a judge but the last then holds
+ *                as many characters of claims as of document, and all of
+ *                them together at most twice the claims and one document,
+ *                whatever the size of either. The sizes are measured on the
+ *                action itself.
  */
 export function judgeIndex(state: PipelineState, plan: VerificationPlanSnapshot, slots: readonly JudgeSlot[],
   config: VerifyBudgetConfig): readonly JudgeIndexEntry[] {
   const { retry, batch_id } = plan;
   const awaited = retry ? slots.filter((_, slot) => retry.verdicts[slot] === null) : slots;
+  const charsOf = (group: readonly JudgeIndexEntry[]) => largestActionChars(verifyAction(group, config, state.planning_request, batch_id));
   const fits = (group: readonly JudgeIndexEntry[]) =>
-    largestActionChars(verifyAction(group, config, state.planning_request, batch_id)) <= MODEL_ACTION_MAX_CHARS;
+    charsOf(group) <= Math.max(MODEL_ACTION_MAX_CHARS, 2 * charsOf(group.slice(0, 1)));
   return buildJudgeIndex(awaited, verifyIds(state, retry?.count).invocation_suffix, plan.fitted && fits);
 }
 
@@ -181,20 +187,21 @@ export function dispatchVerify(
     claim_ids: requests.map((r) => r.claim.claim_id),
     judges: requests.map((r) => r.judge),
     sampled,
-    ...(state.planning_request && { fitted: true as const }),
+    fitted: true as const,
   }, judgeSlots(requests, config), config);
 }
 
 /**
  * The judge budget of a planning run: its reviewer, and its panel reviewer
  * for the second judge of an architecture claim, as the judge models, and the
- * operator's `verdict_cap` as the cap on verdicts. Other runs keep `config`.
+ * operator's `verdict_cap`, when one is set, as the cap on verdicts. Other
+ * runs keep `config`.
  */
 export function planPanelBudget(state: PipelineState, config: VerifyBudgetConfig): VerifyBudgetConfig {
   const route = state.planning_request;
   if (!route) return config;
   const panel = route.panel_reviewer;
-  return { ...config, invocation_cap: route.verdict_cap,
+  return { ...config, invocation_cap: route.verdict_cap ?? config.invocation_cap,
     diversity_models: panel ? [route.reviewer.model, panel.model] : [route.reviewer.model] };
 }
 

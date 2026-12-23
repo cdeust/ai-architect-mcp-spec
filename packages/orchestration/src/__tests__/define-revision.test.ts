@@ -21,22 +21,20 @@ import {
 } from "../index.js";
 import { draftRevision, revisionFileName, revisionNumber, revisionViolations } from "../define-revision.js";
 import {
-  DEFINE_FINDING_PREFIX, FINDING_OPTIONS, HOSTED_REVISIONS, REPAIR_FROM_REVIEW, STOP_REVISION, TURNS_SPENT,
+  DEFINE_FINDING_PREFIX, FINDING_OPTIONS, REPAIR_FROM_REVIEW, STOP_REVISION,
   findingQuestionId, openFinding, operatorWords, repairFromReview, withReviewRound,
 } from "../handlers/define-findings.js";
 import { handleJiraGeneration } from "../handlers/jira-generation.js";
 import { publicDefineReview } from "../reviewed-plan.js";
 import { withReceipts } from "../plan-routing.js";
-import { revisionOverrun } from "../section-share.js";
 import { reviewSemanticCoverage } from "../semantic-review.js";
-import { MAX_CLARIFICATION_TURNS, MAX_RESPONSE_CHARS, MODEL_ACTION_MAX_CHARS } from "../types/state/bounded-io.js";
-import { mostThat } from "./planning-share-fixture.js";
+import { MAX_RESPONSE_CHARS } from "../types/state/bounded-io.js";
 import type { ReviewFinding, SourceSpan } from "../types/state/define-revision.js";
 import { selfCheckState } from "./verify-budget-fixture.js";
 
 const drafter = { provider: "anthropic", model: "claude-sonnet-5-5" } as const;
 const reviewer = { provider: "anthropic", model: "claude-opus-5-5" } as const;
-const planning_request = { step: "delivery", drafter, reviewer, verdict_cap: 20 };
+const planning_request = { step: "delivery", drafter, reviewer };
 const run_id = "run_define_revision";
 
 type Batch = Extract<NextAction, { kind: "spawn_subagents" }>;
@@ -212,7 +210,7 @@ const DESCRIPTION = [
   "",
   FINDING_TEXT,
   "",
-  "Answer in your own words with a decision, or with a fact the draft cannot see, in at most 1000 characters: " +
+  "Answer in your own words with a decision, or with a fact the draft cannot see: " +
     "it is recorded as your answer to this finding. Or choose \"Repair from the review\" or \"Stop\". " +
     "When every finding has its answer, each section is drafted again, the claims the review accepted are kept as they are, " +
     "and the whole Define is judged again. No answer passes a Define.",
@@ -374,7 +372,7 @@ describe("the operator's answer to a finding", () => {
       findings: [{ ...FINDING, resolution: { by: "operator", clarification: 4 } }],
     }] });
     expect(revisionNumber(out.state)).toBe(1);
-    expect(out.state.unmatched_answers).toEqual({});
+    expect(out.state.unmatched_replies).toEqual({});
     expect(out.state.post_specs).toBeNull();
     expect(out.state.current_step).toBe("section_generation");
     expect(out.messages).toContainEqual({ level: "info", text: "Revision 1 of the Define: every section is drafted again from the review's findings." });
@@ -413,25 +411,6 @@ describe("the operator's answer to a finding", () => {
     expect(criteriaRevision(refuseAc2, out)).toMatchObject({ findings: [{ ...FINDING_Q, answer: null }] });
   });
 
-  it("ends the run by name when the operator's answer leaves the revision no room, before a draft of it is paid for", () => {
-    const at = asked();
-    // The answer is in every draft of the revision: a request that leaves it less than its 1,000 characters does not hold it.
-    const padded = (size: number): PipelineState => ({ ...at.state, feature_description: at.state.feature_description + "a".repeat(size) });
-    const most = mostThat((size) => revisionOverrun(repairFromReview(padded(size))) === 0);
-    const full = { state: padded(most), action: at.action };
-
-    const repaired = submit(full, answer(at.action, { selected: [REPAIR_FROM_REVIEW] }));
-    expect(JSON.stringify(batch(repaired.action)).length).toBeLessThanOrEqual(MODEL_ACTION_MAX_CHARS);
-    const ended = submit(full, answer(at.action, { freeform: "a".repeat(1_000) }));
-    expect(ended.action).toMatchObject({ kind: "done", outcome: { status: "needs_attention" } });
-    expect(ended.action.kind === "done" ? ended.action.outcome!.reasons.at(-1) : "").toMatch(
-      new RegExp(`^define_revision: the findings of this review, their answers and the text to revise take \\d+ characters more than the ${MODEL_ACTION_MAX_CHARS} of one model action, so no revision was drafted$`));
-    // The Define the review refused is kept as it is, and the run asks nothing more about it.
-    expect(ended.state.define_revision!.stopped).toBe(true);
-    expect(ended.state.sections).toEqual(full.state.sections);
-    expect(revisionNumber(ended.state)).toBe(0);
-  });
-
   it.each([
     ["chosen", { selected: [STOP_REVISION] }],
     ["typed", { freeform: "stop" }],
@@ -448,53 +427,49 @@ describe("the operator's answer to a finding", () => {
     expect(out.messages.filter(({ level }) => level !== "info")).toEqual([]);
   });
 
-  it("counts an answer that says no words and chooses no option, and stops at the third", () => {
+  it("asks again after each new answer that says no words and chooses no option, and stops on one given twice", () => {
     const at = asked();
     const id = at.action.question_id;
     const reasked = { ...at.action, description: DESCRIPTION + NOT_AN_OPTION };
+    // Neither blanks, nor an unknown option, nor words beside a selection is an answer in words or a choice.
+    const given = [
+      { freeform: "  " },
+      { selected: ["Accept the Define anyway"] },
+      { selected: [REPAIR_FROM_REVIEW], freeform: ANSWER },
+      { selected: ["Accept it"] },
+      { selected: ["Pass"] },
+    ];
+    let open: Pick<Trace, "state" | "action"> = at;
+    for (const [index, words] of given.entries()) {
+      open = submit(open, answer(at.action, words));
+      expect(open.action).toEqual(reasked);
+      expect(open.state.unmatched_replies[id]).toHaveLength(index + 1);
+      expect(open.state.define_revision).toEqual(at.state.define_revision);
+      expect(open.state.clarifications).toEqual(at.state.clarifications);
+    }
 
-    const blank = submit(at, answer(at.action, { freeform: "  " }));
-    expect(blank.action).toEqual(reasked);
-    expect(blank.state.unmatched_answers).toEqual({ [id]: 1 });
-    expect(blank.state.define_revision).toEqual(at.state.define_revision);
-    expect(blank.state.clarifications).toEqual(at.state.clarifications);
-
-    const unknown = submit({ state: blank.state, action: blank.action }, answer(at.action, { selected: ["Accept the Define anyway"] }));
-    expect(unknown.action).toEqual(reasked);
-    expect(unknown.state.unmatched_answers).toEqual({ [id]: 2 });
-
-    // Words beside a selection are neither an answer in words nor a choice.
-    const both = submit({ state: unknown.state, action: unknown.action },
-      answer(at.action, { selected: [REPAIR_FROM_REVIEW], freeform: ANSWER }));
-    expect(both.action).toMatchObject({ kind: "done", outcome: REFUSED_OUTCOME });
-    expect(both.messages).toContainEqual({ level: "warn", text: `${id}: 3 unmatched answers. Using "Stop".` });
-    expect(both.state.define_revision).toEqual({ rounds: at.state.define_revision!.rounds, stopped: true });
-    expect(both.state.unmatched_answers).toEqual({});
-    expect(both.state.clarifications).toEqual(at.state.clarifications);
+    const ended = submit(open, answer(at.action, { selected: ["accept the define  anyway"] }));
+    expect(ended.action).toMatchObject({ kind: "done", outcome: REFUSED_OUTCOME });
+    expect(ended.messages).toContainEqual({ level: "warn", text: `${id}: the same unmatched answer was given twice. Using "Stop".` });
+    expect(ended.state.define_revision).toEqual({ rounds: at.state.define_revision!.rounds, stopped: true });
+    expect(ended.state.unmatched_replies).toEqual({});
+    expect(ended.state.clarifications).toEqual(at.state.clarifications);
   });
 
-  it("takes words up to the bound of one clarification field, and says why longer ones are not taken", () => {
+  it("records an answer whole, however long, and drops the ones that were not taken", () => {
     const at = asked();
-    const long = submit(at, answer(at.action, { freeform: "x".repeat(1001) }));
-    expect(long.action).toEqual({
-      ...at.action,
-      description: DESCRIPTION + "\n\nYour answer has 1001 UTF-16 code units (maximum 1000)." + NOT_AN_OPTION,
-    });
-    expect(long.state.unmatched_answers).toEqual({ [at.action.question_id]: 1 });
-    expect(long.state.clarifications).toEqual(at.state.clarifications);
-
-    // The count of the refused answer goes with the answer that is taken.
-    const taken = submit({ state: long.state, action: long.action }, answer(at.action, { freeform: ` ${"x".repeat(1000)} ` }));
-    expect(taken.state.clarifications[4]!.answer).toBe("x".repeat(1000));
-    expect(taken.state.unmatched_answers).toEqual({});
+    const blank = submit(at, answer(at.action, { freeform: " " }));
+    const words = "Print the reason of the stop. ".repeat(4_000).trim();
+    const taken = submit(blank, answer(at.action, { freeform: ` ${words} ` }));
+    expect(taken.state.clarifications[4]!.answer).toBe(words);
+    expect(taken.state.unmatched_replies).toEqual({});
+    const { action } = proceed(refuseAc2, taken, isDraftOf("acceptance_criteria"));
+    expect(batch(action).invocations[0]!.prompt).toContain(`"answer":"${words}"`);
   });
 
   it("reads the words of an answer apart from a choice", () => {
-    expect(operatorWords({ selected: [], freeform: ` ${ANSWER} ` })).toEqual({ text: ANSWER });
-    expect(operatorWords({ selected: [" "], freeform: ANSWER })).toEqual({ text: ANSWER });
-    expect(operatorWords({ selected: [], freeform: "x".repeat(1000) })).toEqual({ text: "x".repeat(1000) });
-    expect(operatorWords({ selected: [], freeform: "x".repeat(1001) }))
-      .toEqual({ refused: "Your answer has 1001 UTF-16 code units (maximum 1000)." });
+    expect(operatorWords({ selected: [], freeform: ` ${ANSWER} ` })).toBe(ANSWER);
+    expect(operatorWords({ selected: [" "], freeform: ANSWER })).toBe(ANSWER);
     for (const none of [
       { selected: [] }, { selected: [], freeform: "" }, { selected: [], freeform: " \n" },
       { selected: [STOP_REVISION] }, { selected: [], freeform: "Stop" }, { selected: [], freeform: REPAIR_FROM_REVIEW },
@@ -910,7 +885,7 @@ describe("hosted Define from an accepted intent", () => {
     code: "define_review_unavailable", message: "A clear hosted Define review for this Step is required.",
   } };
 
-  it("binds the supplied observations to the reviewed draft and refuses them on an interactive checkpoint", () => {
+  it("binds the supplied observations to the reviewed draft and refuses them beside a Define already reviewed", () => {
     const define_grounding_v1 = {
       commit: "a".repeat(40), tree: "b".repeat(40),
       producer: { version: "0.15.0", binary_sha256: digest("Codebase") },
@@ -925,7 +900,7 @@ describe("hosted Define from an accepted intent", () => {
     const checkpoint = PipelineStateSchema.parse(JSON.parse(JSON.stringify(start.state)));
     expect(checkpoint.planning_request).toEqual(grounded);
     expect(PipelineStateSchema.safeParse({
-      ...checkpoint, planning_request: { ...grounded, planning_stage: undefined },
+      ...checkpoint, planning_request: { ...grounded, planning_stage: undefined, reviewed_define_v1: { define_handoff_v1: "", define_review_v1: "" } },
     }).success).toBe(false);
 
     const { state, action, actions } = proceed({}, { ...start, state: checkpoint });
@@ -952,13 +927,10 @@ describe("hosted Define from an accepted intent", () => {
     expect(JSON.stringify(proof)).not.toContain("reader.ts");
   });
 
-  it("allows one complete MCP reply and exactly its file terminator in each imported field", () => {
-    const file = "x".repeat(MAX_RESPONSE_CHARS) + "\n";
+  it("takes the two files of a Define whatever their size, past what one MCP reply holds", () => {
+    const file = "x".repeat(20 * MAX_RESPONSE_CHARS) + "\n";
     const files = { define_handoff_v1: file, define_review_v1: file };
     expect(ReviewedDefineFilesSchema.parse(files)).toEqual(files);
-    for (const key of Object.keys(files)) {
-      expect(ReviewedDefineFilesSchema.safeParse({ ...files, [key]: file + "\n" }).success).toBe(false);
-    }
   });
 
   function reviewedSource() {
@@ -1246,16 +1218,14 @@ describe("hosted Define from an accepted intent", () => {
     expect(readHostedDefineReview(state, "delivery")).not.toHaveProperty("error");
   });
 
-  it("stops after two revisions, with the report of each review, and serves no Define", () => {
+  it("stops when a finding comes back after its repair, with the report of each review, and serves no Define", () => {
     let revision = 0;
     const draft: Script["draft"] = (section, prompt) => section === "acceptance_criteria" && prompt.includes("<revision>")
       ? FIRST.acceptance_criteria!.replace("any publication", `any publication, attempt ${++revision}`) : undefined;
     const judge: Script["judge"] = (claim) => claim === "AC-002" ? { verdict: "FAIL", rationale: REASON } : undefined;
     const { state, action, actions } = proceed({ judge, draft }, hosted());
-    expect(HOSTED_REVISIONS).toBe(2);
-    expect(revision).toBe(2);
-    expect(reports(actions)).toEqual([
-      "10-verification-report.md", "10-verification-report.rev1.md", "10-verification-report.rev2.md"]);
+    expect(revision).toBe(1);
+    expect(reports(actions)).toEqual(["10-verification-report.md", "10-verification-report.rev1.md"]);
     expect(actions.some(a => a.kind === "ask_user")).toBe(false);
     expect(action).toMatchObject({ kind: "done", outcome: { status: "needs_attention", reasons: [
       "1 claim(s) carry a blocked verdict (FAIL, INCONCLUSIVE): AC-002.", "The current verification policy requires attention.",
@@ -1264,24 +1234,25 @@ describe("hosted Define from an accepted intent", () => {
       { claim_type: "acceptance_criteria_completeness", claim_id: "AC-002", ordinal: 4, verdict: "FAIL" },
     ] });
     // The last review's finding stays open: nothing settled it.
-    expect(state.define_revision?.rounds).toHaveLength(3);
+    expect(state.define_revision?.rounds).toHaveLength(2);
     expect(openFinding(state)?.round.findings[0]?.subject).toBe("AC-002");
     expect(readDefineHandoff(state, action)).toHaveProperty("error.code", "define_not_ready");
     expect(readHostedDefineReview(state, "delivery")).toEqual(unavailable);
   });
 
-  it("asks for no batch twice when two reviews make the same finding", () => {
-    // The first sections never change and the review repeats its finding: without the number of the revision,
-    // their drafts of revision 2 would be the batches of revision 1, which the host has already answered.
+  it("asks for no batch twice when two revisions keep a section word for word", () => {
+    // The first sections never change: without the number of the revision, their drafts of revision 2
+    // would be the batches of revision 1, which the host has already answered.
     let revision = 0;
     const draft: Script["draft"] = (section, prompt) => {
       if (section !== "testing" || !prompt.includes("<revision>")) return undefined;
       return `${FIRST.testing} Record attempt ${++revision}.`;
     };
-    const { action, actions } = proceed({ draft, missingEdge: "OAuth login" }, hosted());
+    // Each review names another edge of the request, and the third none.
+    const { action, actions } = proceed({ draft, get missingEdge() { return ["OAuth login", "web app"][revision]; } }, hosted());
     expect(revision).toBe(2);
     expect(reports(actions)).toHaveLength(3);
-    expect(action).toMatchObject({ kind: "done", outcome: { status: "needs_attention" } });
+    expect(action).toMatchObject({ kind: "done", outcome: { status: "passed" } });
     const drafts = actions.filter(isDraftOf("overview")).map(a => batch(a).invocations[0]!.description);
     expect(drafts[0]).not.toContain("revision");
     expect(drafts.slice(1).map(text => text.replace(drafts[0]!, ""))).toEqual([" (revision 1)", " (revision 2)"]);
@@ -1295,11 +1266,10 @@ describe("hosted Define from an accepted intent", () => {
 
   it("records every finding of its review: it spends no operator turn", () => {
     const given = [...passedAll(["AC-002", "AC-003"]), FAILED, { claim_id: "AC-003", verdict: "FAIL" }];
-    const crowded = gate(given, { planning_request: request, feature_description, clarifications: turns(MAX_CLARIFICATION_TURNS) });
+    const crowded = gate(given, { planning_request: request, feature_description, clarifications: turns(1_000) });
     const reviewed = withReviewRound(crowded);
-    expect(reviewed.refusal).toBeUndefined();
-    expect(reviewed.state.define_revision?.rounds[0]?.findings).toHaveLength(2);
-    const { define_revision, clarifications } = repairFromReview(reviewed.state);
+    expect(reviewed.define_revision?.rounds[0]?.findings).toHaveLength(2);
+    const { define_revision, clarifications } = repairFromReview(reviewed);
     expect(define_revision?.rounds[0]?.findings.map(({ resolution }) => resolution)).toEqual([{ by: "drafter" }, { by: "drafter" }]);
     expect(clarifications).toEqual(crowded.clarifications);
   });
@@ -1308,12 +1278,12 @@ describe("hosted Define from an accepted intent", () => {
 describe("the review a round records", () => {
   it("is asked about only when the review is all that refuses the Define", () => {
     const refused = gate([...passedAll(["AC-002"]), FAILED]);
-    expect(withReviewRound(refused).state.define_revision?.rounds).toHaveLength(1);
+    expect(withReviewRound(refused).define_revision?.rounds).toHaveLength(1);
     expect(afterReport(refused).action).toMatchObject({ kind: "ask_user", header: "Review finding 1 of 1: AC-002 FAIL" });
 
     // A run that is not a planning run ends as before: its report, its Cortex remember, then done.
     const automatic = gate([...passedAll(["AC-002"]), FAILED], {}, false);
-    expect(withReviewRound(automatic)).toEqual({ state: automatic });
+    expect(withReviewRound(automatic)).toBe(automatic);
     const remembered = afterReport(automatic);
     expect(remembered.report).not.toContain("Review Findings and Revisions");
     if (remembered.action.kind !== "call_cortex_tool") throw new Error(`Expected the remember, got ${remembered.action.kind}`);
@@ -1325,14 +1295,14 @@ describe("the review a round records", () => {
 
     // A self-check that did not pass refuses for another reason than the review: no question would settle it.
     const unsound = { ...refused, pending_completion: { ...refused.pending_completion!, outcome: { status: "needs_attention" as const, reasons: ["hard-output score is 0.00"] } } };
-    expect(withReviewRound(unsound)).toEqual({ state: unsound });
+    expect(withReviewRound(unsound)).toBe(unsound);
     expect(afterReport(unsound).action).toMatchObject({ kind: "done", outcome: { status: "needs_attention" } });
 
     // A policy that refuses without naming a claim leaves nothing to ask about.
     const unsampled = gate(passedAll());
     const thin = { ...unsampled, pending_completion: { ...unsampled.pending_completion!,
       verification: { ...unsampled.pending_completion!.verification!, total_subjective_claims: 100 } } };
-    expect(withReviewRound(thin)).toEqual({ state: thin });
+    expect(withReviewRound(thin)).toBe(thin);
     const thinEnd = afterReport(thin);
     expect(thinEnd.action).toMatchObject({ kind: "done", outcome: { status: "needs_attention", reasons: [
       "Only 5% of subjective claims received a judge verdict (threshold: 50%).", "The current verification policy requires attention.",
@@ -1341,22 +1311,11 @@ describe("the review a round records", () => {
     expect(openFinding(thinEnd.state)).toBeUndefined();
   });
 
-  it("is not asked about when the run has no operator turn left for each of its findings, and says so", () => {
-    expect(MAX_CLARIFICATION_TURNS).toBe(50);
-    expect(TURNS_SPENT).toBe("define_revision: the 50 operator turns of this run are spent");
+  it("is asked about whatever the operator answered before it", () => {
     const given = [...passedAll(["AC-002", "AC-003"]), FAILED, { claim_id: "AC-003", verdict: "FAIL" }];
-    const room = gate(given, { clarifications: turns(48) });
-    expect(withReviewRound(room).refusal).toBeUndefined();
-    expect(withReviewRound(room).state.define_revision?.rounds[0]?.findings).toHaveLength(2);
-
-    const spent = gate(given, { clarifications: turns(49) });
-    expect(withReviewRound(spent)).toEqual({ state: spent, refusal: TURNS_SPENT });
-    const ended = afterReport(spent);
-    expect(ended.report).toContain(`- ${TURNS_SPENT}\n`);
-    expect(ended.action).toMatchObject({ kind: "done", outcome: { status: "needs_attention", reasons: [
-      "2 claim(s) carry a blocked verdict (FAIL): AC-002, AC-003.", "The current verification policy requires attention.", TURNS_SPENT,
-    ] } });
-    expect(ended.state.define_revision).toBeUndefined();
+    const late = gate(given, { clarifications: turns(1_000) });
+    expect(withReviewRound(late).define_revision?.rounds[0]?.findings).toHaveLength(2);
+    expect(afterReport(late).action).toMatchObject({ kind: "ask_user", header: "Review finding 1 of 2: AC-002 FAIL" });
   });
 
   it("holds each claim the policy flags once, with every verdict it was given", () => {
@@ -1364,7 +1323,7 @@ describe("the review a round records", () => {
     const popper = { kind: "genius" as const, name: "popper" };
     // A cross-model disagreement the policy asks about, without any blocking verdict.
     const split = gate([...passedAll(), { claim_id: "FR-001", verdict: "INCONCLUSIVE", model: haiku, judge: popper, rationale: "Which commit?" }]);
-    expect(withReviewRound(split).state.define_revision!.rounds[0]).toMatchObject({
+    expect(withReviewRound(split).define_revision!.rounds[0]).toMatchObject({
       findings: [{ subject: "FR-001", text: "Functional requirement: Keep the validated commit.", claims: ["FR-001"], spans: [FR1_SPAN], verdicts: [
         { reviewer: "genius:borges, claude-opus-5-5", verdict: "PASS", reason: REASON },
         { reviewer: "genius:popper, claude-haiku-5", verdict: "INCONCLUSIVE", reason: "Which commit?" },
@@ -1377,7 +1336,7 @@ describe("the review a round records", () => {
     // Blocking and disagreed at once: one finding; two FAIL of one claim: one verdict word in the header.
     const twice = gate([...passedAll(["AC-002"]), FAILED, { claim_id: "AC-002", verdict: "PASS", model: haiku, judge: popper },
       { claim_id: "AC-003", verdict: "FAIL" }, { claim_id: "AC-003", verdict: "FAIL", judge: popper }]);
-    const round = withReviewRound(twice).state.define_revision!.rounds[0]!;
+    const round = withReviewRound(twice).define_revision!.rounds[0]!;
     expect(round.findings.map(({ subject, verdicts }) => [subject, verdicts.map(({ verdict }) => verdict)]))
       .toEqual([["AC-002", ["FAIL", "PASS"]], ["AC-003", ["PASS", "FAIL", "FAIL"]]]);
     expect(round.frozen).toEqual([FR1_SPAN, FR2_SPAN, AC1_SPAN]);
@@ -1391,7 +1350,7 @@ describe("the review a round records", () => {
     const warned = gate([...passedAll(["AC-002"]), FAILED, { claim_id: "FR-001", verdict: "INCONCLUSIVE", model: haiku, judge: popper }], {
       verification_policy: { block_on: ["FAIL"], min_subjective_sampled_ratio: 0.5, on_unsampled_below_ratio: "ask", on_cross_model_disagreement: "warn" },
     });
-    expect(withReviewRound(warned).state.define_revision!.rounds[0]!.findings.map(({ subject }) => subject)).toEqual(["AC-002"]);
+    expect(withReviewRound(warned).define_revision!.rounds[0]!.findings.map(({ subject }) => subject)).toEqual(["AC-002"]);
   });
 
   it("freezes and refuses the verbatim spans of prose criteria starting with a literal pipe", () => {
@@ -1399,7 +1358,7 @@ describe("the review a round records", () => {
     const refused = "- AC-002: | marks a stopped run (FR-002).";
     const acceptance_criteria = [kept, refused, AC3_SPAN.span].join("\n");
     const state = gate([...passedAll(["AC-002"]), FAILED], {}, true, { ...FIRST, acceptance_criteria });
-    const round = withReviewRound(state).state.define_revision!.rounds[0]!;
+    const round = withReviewRound(state).define_revision!.rounds[0]!;
     expect(round.frozen).toContainEqual({ section: "acceptance_criteria", span: kept });
     expect(round.findings).toHaveLength(1);
     expect(round.findings[0]).toMatchObject({
@@ -1411,12 +1370,12 @@ describe("the review a round records", () => {
     const criteria = FIRST.acceptance_criteria!.replace("standard output (FR-002)", "standard output (FR-001, FR-002)");
     const state = gate([...passedAll(["FR-001"]), { claim_id: "FR-001", verdict: "FAIL" }], {}, true, { ...FIRST, acceptance_criteria: criteria });
     // AC-001 cites FR-001 alone and AC-003 cites it with FR-002: both may follow it. AC-002 cites FR-002 alone.
-    expect(withReviewRound(state).state.define_revision!.rounds[0]!.frozen).toEqual([FR2_SPAN, AC2_SPAN]);
+    expect(withReviewRound(state).define_revision!.rounds[0]!.frozen).toEqual([FR2_SPAN, AC2_SPAN]);
   });
 
   it("names a judge without a model by its identity, and gives no text to a claim the document does not hold", () => {
     const state = gate([...passedAll(["AC-002"]), { ...FAILED, model: null }, { claim_id: "AC-009", verdict: "FAIL" }]);
-    expect(withReviewRound(state).state.define_revision!.rounds[0]!.findings).toEqual([
+    expect(withReviewRound(state).define_revision!.rounds[0]!.findings).toEqual([
       { ...FINDING, verdicts: [{ reviewer: "genius:borges", verdict: "FAIL", reason: REASON }] },
       { subject: "AC-009", text: "", claims: ["AC-009"], spans: [], verdicts: [{ reviewer: "genius:borges, claude-opus-5-5", verdict: "FAIL", reason: REASON }] },
     ]);
@@ -1425,7 +1384,7 @@ describe("the review a round records", () => {
   it("keeps the rounds before it", () => {
     const earlier = { reviewed_sha256: "a".repeat(64), frozen: [], findings: [{ ...FINDING, resolution: { by: "drafter" as const } }] };
     const state = gate([...passedAll(["AC-002"]), FAILED], { define_revision: { rounds: [earlier] } });
-    const { rounds } = withReviewRound(state).state.define_revision!;
+    const { rounds } = withReviewRound(state).define_revision!;
     expect(rounds).toHaveLength(2);
     expect(rounds[0]).toBe(earlier);
     expect(rounds[1]).toMatchObject({ reviewed_sha256: state.semantic_review!.digest, findings: [FINDING] });
@@ -1561,12 +1520,12 @@ describe("a revision the drafter does not settle", () => {
     const end = proceed(stubborn, opened);
     expect(end.action).toMatchObject({ kind: "done", outcome: { status: "needs_attention" } });
     expect(end.state.sections.find(({ section_type }) => section_type === "acceptance_criteria")).toMatchObject({
-      status: "failed", attempt: 3,
+      status: "failed", attempt: 2,
       last_violations: [`[define_revision] these items of "refused" must change or go: 1`],
     });
     const notes = end.actions.find((action) => action.kind === "write_file" && action.path === "prd-output/run_defi/00-run-notes.rev1.md");
     expect(notes?.kind === "write_file" ? notes.content : "").toContain(
-      "- **Acceptance Criteria** (`01-prd.rev1.md`, `05-testing.rev1.md`, `07-jira-tickets.rev1.md`): failed after 3 attempt(s) with 1 violation(s).");
+      "- **Acceptance Criteria** (`01-prd.rev1.md`, `05-testing.rev1.md`, `07-jira-tickets.rev1.md`): failed after 2 attempt(s) with 1 violation(s).");
     // A failed section is not a finding of the review: nothing more is asked.
     expect(end.actions.filter((action) => action.kind === "ask_user")).toEqual([]);
     expect(end.state.define_revision!.rounds).toHaveLength(1);

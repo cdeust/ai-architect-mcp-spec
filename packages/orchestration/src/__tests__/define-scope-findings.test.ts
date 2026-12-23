@@ -17,11 +17,10 @@ import { step } from "../index.js";
 import type { ActionResult, NextAction, PipelineState } from "../index.js";
 import { projectJudgedDefine, projectVerifiedDefine, readDefineHandoff } from "../define-handoff.js";
 import { revisionSectionViolations } from "../define-revision.js";
-import { DEFINE_FINDING_PREFIX, REPAIR_FROM_REVIEW, STOP_REVISION, TURNS_SPENT, withReviewRound } from "../handlers/define-findings.js";
+import { DEFINE_FINDING_PREFIX, REPAIR_FROM_REVIEW, STOP_REVISION } from "../handlers/define-findings.js";
 import { deterministicViolationsLine } from "../handlers/deterministic-violations.js";
 import { replyDigest } from "../plan-routing.js";
 import { documentSections } from "../section-plan.js";
-import { MAX_CLARIFICATION_TURNS } from "../types/state/bounded-io.js";
 import { PipelineStateSchema } from "../types/state.js";
 
 const fixture = JSON.parse(readFileSync(new URL("./fixtures/rehearsal-2026-12-18-gate.json", import.meta.url), "utf8")) as {
@@ -34,6 +33,10 @@ const FINDINGS = {
     "\"Indexing in progress, or a partial or failed run:** the intent does not decide what the counts reflect in these cases\" (section-1)",
   r2: "semantic_review: missing_edge_case (finding): no requirement or acceptance criterion defines the behavior for " +
     "\"the recorded answers do not say whether a language column that contains only whitespace is \"empty\"\" (section-1)",
+} as const;
+const CITED = {
+  r1: { source_id: "section-1", quote: "Indexing in progress, or a partial or failed run:** the intent does not decide what the counts reflect in these cases" },
+  r2: { source_id: "section-1", quote: "the recorded answers do not say whether a language column that contains only whitespace is \"empty\"" },
 } as const;
 const REVIEWER_REASON = "A concrete condition is declared, and no requirement or acceptance criterion defines its expected behavior.";
 
@@ -77,6 +80,7 @@ describe("a scope review finding on the rehearsal's Define", () => {
       findings: [{
         subject: "missing_edge_case", text: FINDINGS[label], claims: [], spans: [],
         verdicts: [{ reviewer: "scope_review, claude-opus-5-5", verdict: "finding", reason: REVIEWER_REASON }],
+        cited: CITED[label],
       }],
       frozen: expect.any(Array),
     }]);
@@ -114,18 +118,17 @@ describe("a scope review finding on the rehearsal's Define", () => {
     }
   });
 
-  it("ends the run, saying why, when the run has no operator turn left for the finding", () => {
+  it("asks the operator about it after any number of turns", () => {
     // Unanswered turns are not sources of the review: its digest, and so its record, holds.
     const unanswered = { round: 1, question: "q", asked_at: "2026-12-18T08:00:00.000Z" };
     const state = run("r1");
-    const full = { ...state, clarifications: [...state.clarifications, ...Array(MAX_CLARIFICATION_TURNS - state.clarifications.length).fill(unanswered)] };
-    expect(withReviewRound(full).refusal).toBe(TURNS_SPENT);
-    const { written, reported } = throughReport(full);
-    expect(written.state.pending_completion?.outcome?.reasons).toEqual([FINDINGS.r1, TURNS_SPENT]);
-    expect(written.state.define_revision).toBeUndefined();
-    expect(reported.action.kind).toBe("done");
-    const last = { ...full, clarifications: full.clarifications.slice(1) };
-    expect(withReviewRound({ ...last, pending_completion: written.state.pending_completion }).refusal).toBeUndefined();
+    const long = { ...state, clarifications: [...state.clarifications, ...Array<typeof unanswered>(1_000).fill(unanswered)] };
+    const { written, reported } = throughReport(long);
+    expect(written.state.pending_completion?.outcome?.reasons).toEqual([FINDINGS.r1]);
+    expect(reported.action).toMatchObject({ kind: "ask_user", header: "Review finding 1 of 1: missing_edge_case finding" });
+    const revised = step({ state: reported.state, result: answer(reported.action, { freeform: "The counts are those already written." }) });
+    expect(revised.state.current_step).toBe("section_generation");
+    expect(revised.state.clarifications).toHaveLength(long.clarifications.length + 1);
   });
 });
 
@@ -175,12 +178,12 @@ describe("what no repair round answers", () => {
   });
 });
 
-describe("two citations the operator could not tell apart", () => {
-  it("are asked as one question, under one id, when their messages clip to the same text", () => {
+describe("two citations of one passage", () => {
+  it("are two findings, each asked with its quote whole", () => {
     const state = run("r1");
     const content = documentSections(state.sections)[1]!.content;
     const start = content.indexOf("Indexing in progress");
-    // Both quotes appear once and differ past the clipped length of a message (QUOTE_MESSAGE_CHARS).
+    // Both quotes appear once, and one goes further than the other.
     const quotes = [content.slice(start, start + 170), content.slice(start, start + 185)];
     expect(quotes.map(quote => content.split(quote).length)).toEqual([2, 2]);
     const axes = {
@@ -189,11 +192,15 @@ describe("two citations the operator could not tell apart", () => {
     };
     const { written, reported } = throughReport(reviewed(state, axes));
     expect(written.state.pending_completion!.outcome!.reasons).toHaveLength(2);
-    expect(new Set(written.state.pending_completion!.outcome!.reasons).size).toBe(1);
-    expect(reported.state.define_revision!.rounds[0]!.findings).toHaveLength(1);
-    expect(reported.action).toMatchObject({ kind: "ask_user", header: "Review finding 1 of 1: missing_edge_case finding" });
-    const revising = step({ state: reported.state, result: answer(reported.action, { selected: [REPAIR_FROM_REVIEW] }) });
-    expect(revising.state.current_step).toBe("section_generation");
+    expect(new Set(written.state.pending_completion!.outcome!.reasons).size).toBe(2);
+    expect(reported.state.define_revision!.rounds[0]!.findings.map(({ cited }) => cited?.quote)).toEqual(quotes);
+    let at = reported;
+    for (const [index, quote] of quotes.entries()) {
+      expect(at.action).toMatchObject({ kind: "ask_user", header: `Review finding ${index + 1} of 2: missing_edge_case finding`,
+        description: expect.stringContaining(`"${quote}"`) });
+      at = step({ state: at.state, result: answer(at.action, { selected: [REPAIR_FROM_REVIEW] }) });
+    }
+    expect(at.state.current_step).toBe("section_generation");
   });
 });
 

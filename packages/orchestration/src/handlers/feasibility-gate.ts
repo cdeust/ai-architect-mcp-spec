@@ -1,6 +1,5 @@
 import { requestLead } from "@prd-gen/validation";
 import type { StepHandler } from "../runner.js";
-import { CLARIFICATION_TURN_CHARS } from "../types/state/bounded-io.js";
 
 /**
  * Feasibility gate (SKILL.md Rule 0).
@@ -33,8 +32,7 @@ const QUESTION_ID = "feasibility_focus";
 const HEADER = "This looks like an epic. Pick one focus.";
 const DESCRIPTION =
   "Generating one PRD for multiple features at once produces shallow output. Which single piece should this PRD cover? " +
-  `Answer in at most ${CLARIFICATION_TURN_CHARS} characters: your answer is recorded beside the request as your scope ` +
-  "decision, and the request itself is kept whole. Answer with nothing to keep the request as it is.";
+  "Your answer is recorded beside the request as your scope decision, and the request itself is kept whole. Answer with nothing to keep the request as it is.";
 const EPIC_SIGNALS = [
   / and /i,
   / & /,
@@ -105,9 +103,6 @@ export function looksEpic(text: string): boolean {
   return EPIC_SIGNALS.filter((re) => re.test(statement)).length >= 2;
 }
 
-function ask(description: string) {
-  return { kind: "ask_user" as const, question_id: QUESTION_ID, header: HEADER, description, options: null, multi_select: false };
-}
 
 export const handleFeasibilityGate: StepHandler = ({ state, result }) => {
   if (state.planning_request?.accepted_intent_v1) {
@@ -118,12 +113,7 @@ export const handleFeasibilityGate: StepHandler = ({ state, result }) => {
   }
   if (result?.kind === "user_answer" && result.question_id === QUESTION_ID) {
     const answer = result.freeform?.trim() || result.selected[0]?.trim() || "";
-    if (answer.length > CLARIFICATION_TURN_CHARS) {
-      return {
-        state,
-        action: ask(`${DESCRIPTION}\n\nYour answer has ${answer.length} UTF-16 code units (maximum ${CLARIFICATION_TURN_CHARS}).`),
-      };
-    }
+
     if (answer === "") {
       return {
         state: { ...state, current_step: "clarification" },
@@ -137,7 +127,10 @@ export const handleFeasibilityGate: StepHandler = ({ state, result }) => {
   }
 
   if (looksEpic(state.feature_description)) {
-    return { state, action: ask(DESCRIPTION) };
+    return {
+      state,
+      action: { kind: "ask_user", question_id: QUESTION_ID, header: HEADER, description: DESCRIPTION, options: null, multi_select: false },
+    };
   }
 
   return {

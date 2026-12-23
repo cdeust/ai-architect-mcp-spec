@@ -9,13 +9,8 @@
  */
 import { isBlockingViolation, type SectionType } from "@prd-gen/core";
 import { applicableDocumentRules, checkDocumentRule, validateDocument } from "@prd-gen/validation";
-import { definedIds } from "./define-draft.js";
 import { documentSections } from "./section-plan.js";
 import type { PipelineState } from "./types/state.js";
-
-/** Identifiers of nine digits, the longest a definition is read with (requirement-definitions.ts), so that none is shorter than the text's. */
-// source: `\d{1,9}` in definitionIds, @prd-gen/validation requirement-definitions.ts.
-const NOWHERE_DEFINED = 900_000_000;
 
 const typesOf = (sections: PipelineState["sections"]): SectionType[] => sections.map(({ section_type }) => section_type);
 
@@ -40,19 +35,4 @@ export function documentRuleViolations(state: PipelineState, section: SectionTyp
   // Stryker disable next-line MethodExpression: equivalent: no rule of the whole document is advisory today, so the filter drops none.
   return applicableDocumentRules(written.map(({ type }) => type)).flatMap((rule) => checkDocumentRule(rule, written))
     .filter(isBlockingViolation).map(({ rule, message }) => `[${rule}] ${message}`);
-}
-
-/**
- * The draft of `section` that breaks the most of these rules with the items
- * `text` defines: each states an unbounded quality, a feeling, a control no
- * requirement names, a dependency nothing defines and a quantity the item
- * before it states differently, and covers nothing. A section that defines
- * no item covers nothing either.
- */
-export function unruledDefinitions(section: SectionType, text: string): string {
-  return definedIds(section, text).flatMap((id, at) => [
-    // Stryker disable next-line ArithmeticOperator: equivalent: either sign gives each item a number of nine digits that nothing defines, and a rule counts them.
-    `- ${id}: must be fast, so that readers love the Unnamed button; depends on FR-${NOWHERE_DEFINED + at}.`,
-    `- ${id}: ends within ${at} seconds.`,
-  ]).join("\n");
 }

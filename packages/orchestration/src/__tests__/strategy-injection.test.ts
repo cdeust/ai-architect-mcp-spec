@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { newPipelineState, type PipelineState } from "../index.js";
 import type { SectionType } from "@prd-gen/core";
+import { validateSection } from "@prd-gen/validation";
 import { stepOnce } from "./helpers/step-once.js";
 
 describe("strategy wiring (Phase 4 closure)", () => {
@@ -26,6 +27,7 @@ describe("strategy wiring (Phase 4 closure)", () => {
           attempt: 0,
           violation_count: 0,
           last_violations: [],
+          attempt_log: [],
         },
       ],
     };
@@ -65,6 +67,7 @@ describe("strategy wiring (Phase 4 closure)", () => {
           attempt: 0,
           violation_count: 0,
           last_violations: [],
+          attempt_log: [],
         },
       ],
     };
@@ -114,6 +117,7 @@ describe("strategy wiring (Phase 4 closure)", () => {
           attempt: 1,
           violation_count: 0,
           last_violations: [],
+          attempt_log: [],
           strategy_assignment: {
             required: ["chain_of_thought", "verified_reasoning"],
             optional: [],
@@ -191,6 +195,16 @@ describe("strategy wiring (Phase 4 closure)", () => {
       run_id: "wire_strategy_exec_fail",
       feature_description: "build a feature for OAuth login",
     });
+    // Draft that will FAIL validation (FR-numbering gap).
+    const failingDraft =
+      "## Requirements\n\n" +
+      "| ID | Requirement | Priority | Source |\n" +
+      "|----|-------------|----------|--------|\n" +
+      "| FR-001 | login | P0 | u |\n" +
+      "| FR-099 | reset | P1 | u |\n";
+    const repeated = validateSection(failingDraft, "requirements").violations
+      .filter(({ isScoreOnly }) => !isScoreOnly).map(({ rule, message }) => `[${rule}] ${message}`);
+    expect(repeated.length).toBeGreaterThan(0);
     const stateAtFinalAttempt: PipelineState = {
       ...seed,
       current_step: "section_generation",
@@ -200,9 +214,14 @@ describe("strategy wiring (Phase 4 closure)", () => {
         {
           section_type: "requirements",
           status: "generating",
-          attempt: 3, // MAX_ATTEMPTS — next failure is terminal
+          attempt: 3,
           violation_count: 1,
-          last_violations: ["[fr_numbering_gaps] FR-099 missing predecessors"],
+          last_violations: repeated,
+          // Two drafts left the violation the third one holds again: no progress, so its failure is terminal.
+          attempt_log: [
+            { attempt: 1, violations_fed: [], violations_found: repeated },
+            { attempt: 2, violations_fed: repeated, violations_found: repeated },
+          ],
           strategy_assignment: {
             required: ["chain_of_thought"],
             optional: [],
@@ -221,14 +240,6 @@ describe("strategy wiring (Phase 4 closure)", () => {
         },
       ],
     };
-
-    // Draft that will FAIL validation (FR-numbering gap).
-    const failingDraft =
-      "## Requirements\n\n" +
-      "| ID | Requirement | Priority | Source |\n" +
-      "|----|-------------|----------|--------|\n" +
-      "| FR-001 | login | P0 | u |\n" +
-      "| FR-099 | reset | P1 | u |\n";
 
     const out = stepOnce(stateAtFinalAttempt, {
       kind: "subagent_batch_result",
@@ -273,6 +284,7 @@ describe("strategy wiring (Phase 4 closure)", () => {
             attempt: 0,
             violation_count: 0,
             last_violations: [],
+          attempt_log: [],
           },
         ],
       };
@@ -317,6 +329,7 @@ describe("strategy wiring (Phase 4 closure)", () => {
           attempt: 0,
           violation_count: 0,
           last_violations: [],
+          attempt_log: [],
         },
       ],
     });

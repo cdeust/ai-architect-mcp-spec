@@ -11,7 +11,6 @@ import { describe, expect, it } from "vitest";
 import { newPipelineState, type ActionResult, type PipelineState } from "../index.js";
 import { boundReply, replyDigest, undigestedReceipt, withReceipts } from "../plan-routing.js";
 import { type PlanReceipt } from "../types/plan-review.js";
-import { MODEL_REPLY_MAX_CHARS } from "../types/state/bounded-io.js";
 
 type BatchResult = Extract<ActionResult, { kind: "subagent_batch_result" }>;
 
@@ -185,21 +184,13 @@ describe("replyDigest on a value JSON has not", () => {
   });
 });
 
-describe("withReceipts on a reply longer than a Plan reply", () => {
-  it("records the digest of a reply of MODEL_REPLY_MAX_CHARS, and the digest of no value for a longer one, which parseReply never reads", () => {
-    const fits = JSON.stringify("a".repeat(MODEL_REPLY_MAX_CHARS - 2));
-    expect(fits).toHaveLength(MODEL_REPLY_MAX_CHARS);
-    const kept = withReceipts(base, new Map([["inv", receipt]]), answered("inv", fits));
-    expect(kept.model_receipts).toStrictEqual([{ invocation_id: "inv", ...receipt, reply_sha256: replyDigest(JSON.parse(fits)) }]);
-    const longer = withReceipts(base, new Map([["inv", receipt]]), answered("inv", `${fits} `));
-    // The longer reply is never parsed: its entry carries the digest of no value, not the one of the value it would read as.
-    expect(longer.model_receipts).toStrictEqual([{ invocation_id: "inv", ...receipt, reply_sha256: expect.stringMatching(/^[a-f0-9]{64}$/) }]);
-    expect(boundReply(longer, "inv", receipt, JSON.parse(fits))).toBeUndefined();
-    // Nor does a longer reply already in canonical form bind to its value: the hashed text is the one of no value.
-    const canonical = JSON.stringify("a".repeat(MODEL_REPLY_MAX_CHARS - 1));
-    const unread = withReceipts(base, new Map([["inv", receipt]]), answered("inv", canonical));
-    expect(unread.model_receipts![0]!.reply_sha256).not.toBe(replyDigest(JSON.parse(canonical)));
-    expect(boundReply(unread, "inv", receipt, JSON.parse(canonical))).toBeUndefined();
+describe("withReceipts on a long reply", () => {
+  it("records the digest of a reply of any length, which the record then binds", () => {
+    const long = "a".repeat(1_000_000);
+    const kept = withReceipts(base, new Map([["inv", receipt]]), answered("inv", `${JSON.stringify(long)} `));
+    expect(kept.model_receipts).toStrictEqual([{ invocation_id: "inv", ...receipt, reply_sha256: replyDigest(long) }]);
+    expect(boundReply(kept, "inv", receipt, long)).toBeDefined();
+    expect(boundReply(kept, "inv", receipt, `${long}a`)).toBeUndefined();
   });
 });
 

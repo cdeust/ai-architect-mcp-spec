@@ -652,7 +652,7 @@ describe("define_revision.stopped handling", () => {
     const stopped = stopRevision(at.state);
 
     expect(openFinding(stopped)).toBeUndefined();
-    expect(withReviewRound(stopped)).toEqual({ state: stopped });
+    expect(withReviewRound(stopped)).toBe(stopped);
 
     const report = buildVerificationReportFile(stopped);
     expect(report).not.toBeNull();
@@ -729,7 +729,7 @@ describe("define_revision.stopped handling", () => {
       ],
       semantic_review: { digest: secDigest, axes: { scope_creep: { status: "clear", citations: [] }, missing_edge_case: { status: "clear", citations: [] } } },
     };
-    const secRound = withReviewRound(secReady).state.define_revision!.rounds[0]!;
+    const secRound = withReviewRound(secReady).define_revision!.rounds[0]!;
     expect(secRound.frozen.filter((s) => s.section === "security_considerations")).toEqual([
       { section: "security_considerations", span: "Encrypt secrets with AES." },
     ]);

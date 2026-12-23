@@ -16,7 +16,6 @@
       "freeform": "Use OAuth 2.0 authorization code flow with PKCE against one identity provider, Google; sessions last 24 hours; no social account linking; web only."
     },
     "clarification_continue": { "selected": ["proceed"] },
-    "self_check_verify_budget": { "selected": ["Reduced sample"] },
     "implementation_gate": { "selected": ["PRD only"] },
     "define_acceptance": { "selected": ["accept"] }
   },
@@ -51,8 +50,7 @@
       "planning": {
         "step": "delivery",
         "drafter": { "provider": "anthropic", "model": "claude-sonnet-4-6" },
-        "reviewer": { "provider": "anthropic", "model": "claude-opus-4-6" },
-        "verdict_cap": 30
+        "reviewer": { "provider": "anthropic", "model": "claude-opus-4-6" }
       },
       "pass_criteria": {
         "expected_outcome": "passed",

@@ -20,8 +20,6 @@ interface DraftInput {
   readonly recall_summary: string;
   /** The violations of the attempt before this one, each said to the drafter. */
   readonly prior_violations: readonly string[];
-  /** The characters the section may take (section-share.ts); undefined says nothing of it. */
-  readonly review_share: number | undefined;
 }
 
 /**
@@ -74,13 +72,14 @@ function normalizeGrounding(
 
 /**
  * The action that asks a drafter for `section`, as the state holds it. It is
- * the only builder of a draft: section-generation.ts sends what it returns,
- * and section-share.ts measures it before a section is drafted.
+ * the only builder of a draft. A prompt larger than one response of the
+ * server is read by pages of it (mcp-server page-action-response.ts), so
+ * nothing here depends on its length.
  */
 export function sectionDraft(
   state: PipelineState,
   section: SectionStatus,
-  { recall_summary, prior_violations, review_share }: DraftInput,
+  { recall_summary, prior_violations }: DraftInput,
 ): DraftBatch {
   const display = SECTION_DISPLAY_NAMES[section.section_type];
   if (!state.prd_context) {
@@ -88,7 +87,6 @@ export function sectionDraft(
   }
 
   const prompt = buildSectionPrompt({
-    ...(review_share !== undefined && { review_share }),
     section_type: section.section_type,
     feature_description: state.feature_description,
     prd_context: state.prd_context,

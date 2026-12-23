@@ -6,8 +6,8 @@
  *      OR advisory failure), input_analysis emits spawn_subagents for
  *      zetetic-team-subagents:git-historian BEFORE advancing to
  *      feasibility_gate.
- *   2. A successful investigation stores git_history_summary (truncated
- *      defensively) and sets git_history_done, then advances.
+ *   2. A successful investigation stores git_history_summary whole
+ *      and sets git_history_done, then advances.
  *   3. A subagent error, or an empty/missing raw_text response, is tolerated:
  *      git_history_summary = "" (covers the "not a git repository" case,
  *      which the SUBAGENT determines and reports as prose — this pure
@@ -88,7 +88,7 @@ describe("input_analysis Phase 2 — git-historian (nominal)", () => {
           {
             invocation_id: GIT_HISTORY_INV_ID,
             raw_text:
-              "Commit a1b2c3d introduced the auth module; no prior attempts found.",
+              "\n Commit a1b2c3d introduced the auth module; no prior attempts found. \n",
           },
         ],
       },
@@ -103,22 +103,21 @@ describe("input_analysis Phase 2 — git-historian (nominal)", () => {
     expect(out.state.errors.length).toBe(0);
   });
 
-  it("defensively truncates an oversized report (GIT_HISTORY_TRUNCATE_CHARS)", () => {
+  it("keeps a report of any length whole", () => {
     const issued = step({ state: stateReadyForGitHistory("/tmp/git-history-3") });
     const batch_id =
       issued.action.kind === "spawn_subagents" ? issued.action.batch_id : "";
-    const oversized = "x".repeat(5_000);
+    const long = "x".repeat(150_000) + " end";
     const out = step({
       state: issued.state,
       result: {
         kind: "subagent_batch_result",
         batch_id,
-        responses: [{ invocation_id: GIT_HISTORY_INV_ID, raw_text: oversized }],
+        responses: [{ invocation_id: GIT_HISTORY_INV_ID, raw_text: long }],
       },
     });
 
-    expect(out.state.git_history_summary!.length).toBeLessThan(5_000);
-    expect(out.state.git_history_summary!.endsWith("...")).toBe(true);
+    expect(out.state.git_history_summary).toBe(long);
     expect(out.state.git_history_done).toBe(true);
   });
 

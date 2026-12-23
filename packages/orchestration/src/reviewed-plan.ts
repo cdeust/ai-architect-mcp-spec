@@ -9,17 +9,17 @@
  * current inputs and on the exact drafted bytes.
  *
  * A `needs_attention` verdict sends the plan back to the drafter, with that
- * proposal and verdict as `prior_review`, at most MAX_PLAN_REVISIONS times;
- * the reviewer of the redraft sees that verdict as `prior_review`, not the
- * proposal it was on. Each revision has
+ * proposal and verdict as `prior_review`, while the verdicts bring progress
+ * (plan-progress.ts); the reviewer of the redraft sees that verdict
+ * as `prior_review`, not the proposal it was on. Each revision has
  * its own draft and review invocation ids, so its receipts are single-use
  * like the first. The attempts sent back are kept in order (`revisions`). A
- * `blocked` verdict, or the last revision's `needs_attention`, settles the
- * review for the operator. A revision that is refused (an oversized action, a
- * draft or a review that is not valid evidence) settles on the attempt before
- * it, whose verdict stays open to clarification, and records why
- * (`revision_refused`). A draft that holds a character of the unseen class is
- * drafted again first, by name (plan-actions.ts, `draft_refusals`).
+ * `blocked` verdict, or a `needs_attention` that brings no progress, settles
+ * the review for the operator. A revision that is refused (a draft or a review
+ * that is not valid evidence, a redraft that repeats a proposal sent back)
+ * settles on the attempt before it, whose verdict stays open to clarification,
+ * and records why (`revision_refused`). A draft that holds a character of the
+ * unseen class is drafted again first, by name (plan-actions.ts, `draft_refusals`).
  */
 import { readReviewedDefine } from "./reviewed-define.js";
 import { promptData } from "@prd-gen/meta-prompting";
@@ -28,8 +28,8 @@ import { DRAFT, draftId, draftRefusal, planAction, redrafted, REVIEW, reviewId, 
 import { persistedReview } from "./review-dispatch.js";
 import type { DefineHandoffV1 } from "@prd-gen/core";
 import {
-  matchesPlanModel, MAX_PLAN_DRAFT_REDOS, MAX_PLAN_REVISIONS, ModelPlanProposalSchema, PLAN_ACTION_TOO_LARGE, PLAN_DRAFT_REFUSED, PLAN_RECORD_UNBOUND,
-  PLAN_REVIEW_REFUSED, PLAN_REVIEW_REQUIRED, PLAN_REVIEW_STALE, PlanVerdictSchema, sharesSession,
+  matchesPlanModel, PLAN_DRAFT_REFUSED, PLAN_DRAFT_REPEATED, PLAN_RECORD_UNBOUND, PLAN_REVIEW_REFUSED, PLAN_REVIEW_REQUIRED,
+  PLAN_REVIEW_STALE, PlanProposalSchema, PlanVerdictSchema, sharesSession,
   type PlanAttempt, type PlanModel, type PlanningRequest, type PlanProposal, type PlanReceipt, type PlanRevision, type PlanRevisionContext,
   type PlanError, type PlanRevisionError, type PlanVerdict,
 } from "./types/plan-review.js";
@@ -38,8 +38,8 @@ import { clearScopeReview } from "./semantic-review.js";
 import type { ActionResult, NextAction } from "./types/actions.js";
 import type { PipelineState } from "./types/state.js";
 import { planReviewReasons } from "./plan-outcome.js";
+import { repeats, sentForRepair } from "./plan-progress.js";
 import { bindPlanProposal, fileSha256, matchesAcceptanceOrder } from "./verified-plan.js";
-import { fitsModelAction, fitsModelReplyText } from "./types/state/bounded-io.js";
 
 type BatchResult = Extract<ActionResult, { kind: "subagent_batch_result" }>;
 type PlanState = NonNullable<PipelineState["planning"]>;
@@ -53,8 +53,7 @@ export interface PlanReviewStep {
   readonly reasons?: readonly string[];
 }
 
-export { MAX_PLAN_REVISIONS };
-export { PLAN_ACTION_TOO_LARGE, PLAN_DRAFT_REFUSED, PLAN_RECORD_UNBOUND, PLAN_REVIEW_REFUSED };
+export { PLAN_DRAFT_REFUSED, PLAN_DRAFT_REPEATED, PLAN_RECORD_UNBOUND, PLAN_REVIEW_REFUSED };
 
 /**
  * The JSON of the single reply to `action` and its receipt, when step()
@@ -66,8 +65,7 @@ function parseReply(result: BatchResult, action: ReviewBatch, expected: PlanMode
   if (reply === undefined || others.length > 0) return undefined;
   const receipt = receipts?.get(reply.invocation_id);
   if (receipt === undefined || !matchesPlanModel(receipt, expected)) return undefined;
-  if (reply.invocation_id !== action.batch_id || reply.error !== undefined ||
-      !reply.raw_text || !fitsModelReplyText(reply.raw_text)) return undefined;
+  if (reply.invocation_id !== action.batch_id || reply.error !== undefined || !reply.raw_text) return undefined;
   let value: unknown;
   try {
     value = JSON.parse(reply.raw_text);
@@ -78,11 +76,11 @@ function parseReply(result: BatchResult, action: ReviewBatch, expected: PlanMode
 }
 
 /**
- * A drafted proposal for `step`, within one model reply, that states an
- * objective and a verification and names each acceptance ID once in Define order.
+ * A drafted proposal for `step` that states an objective and a verification
+ * and names each acceptance ID once in Define order.
  */
 function coveredProposal(define: DefineHandoffV1, step: string, value: unknown): PlanProposal | undefined {
-  const parsed = ModelPlanProposalSchema.safeParse(value);
+  const parsed = PlanProposalSchema.safeParse(value);
   if (!parsed.success) return undefined;
   const proposal = parsed.data;
   if (proposal.step !== step || !proposal.objective.trim() || !proposal.verification.trim() ||
@@ -156,9 +154,6 @@ function nextPlanAction(state: PipelineState, define: DefineHandoffV1, request: 
       { ...context, step: request.step, prior_review, ...(refusals.length > 0 && { refused_drafts: refusals }) }) };
 }
 
-/** Whether a model action is over the budget of one action. */
-const overBudget = (action: ReviewBatch): boolean => !fitsModelAction(JSON.stringify(action));
-
 /**
  * Every input of the review: a change to any of them starts a fresh draft.
  * A hosted Plan reuses the Define run id in the published binding. Scope its
@@ -185,8 +180,8 @@ function refuse(state: PipelineState, prior: PlanState, error: PlanError): PlanR
  * sent back before it, whose receipts are already in the ledger, so its
  * `needs_attention` verdict stays the run's and open to clarification. A
  * proposal the refused revision had drafted (its review was the refused
- * step) is kept in `revision_refused`: it is a reply of the drafter, never
- * reviewed, and serves nothing but the record.
+ * step, or it repeats one sent back) is kept in `revision_refused`: it is a
+ * reply of the drafter, and serves nothing but the record.
  */
 function refuseRevision(state: PipelineState, prior: PlanState, error: PlanRevisionError): PlanReviewStep {
   const revisions = prior.revisions ?? [];
@@ -235,8 +230,8 @@ export function reviewPlan(state: PipelineState, define: DefineHandoffV1, result
   if (prior.error !== undefined || prior.verdict) return settled(store(state, prior));
 
   const refusals = prior.draft_refusals ?? [];
-  const { action, plan } = nextPlanAction(state, define, request, input_sha256, prior.revisions ?? [], prior.proposal, refusals);
-  if (overBudget(action)) return refuseRevision(state, prior, PLAN_ACTION_TOO_LARGE);
+  const sentBack = prior.revisions ?? [];
+  const { action, plan } = nextPlanAction(state, define, request, input_sha256, sentBack, prior.proposal, refusals);
   const answered = result?.kind === "subagent_batch_result" && result.batch_id === action.batch_id &&
     persistedReview(dispatched, action) !== undefined;
   if (!answered) return { state: store(state, prior), action };
@@ -244,12 +239,15 @@ export function reviewPlan(state: PipelineState, define: DefineHandoffV1, result
   const draft = parseReply(result, action, request.drafter, receipts);
   const proposal = draft && coveredProposal(define, request.step, draft.value);
   if (!proposal) {
-    // A draft that holds a character of the unseen class is drafted again, by name, while the bound allows.
-    const refusal = draft && refusals.length < MAX_PLAN_DRAFT_REDOS ? draftRefusal(draft.value) : undefined;
-    return refusal === undefined ? refuseRevision(state, prior, PLAN_DRAFT_REFUSED)
+    // A draft that holds a character of the unseen class is drafted again, by name, unless the drafter already read
+    // that refusal: a redraft names a code point and a field no redraft of this revision named, and Unicode ends.
+    const refusal = draft && draftRefusal(draft.value);
+    return refusal === undefined || refusals.includes(refusal) ? refuseRevision(state, prior, PLAN_DRAFT_REFUSED)
       : reviewPlan(store(state, { ...prior, draft_refusals: [...refusals, refusal] }), define, undefined, undefined);
   }
-  return reviewPlan(store(state, { ...prior, proposal }), define, undefined, undefined);
+  const drafted = { ...prior, proposal };
+  return repeats(sentBack, proposal) ? refuseRevision(state, drafted, PLAN_DRAFT_REPEATED)
+    : reviewPlan(store(state, drafted), define, undefined, undefined);
 }
 
 /**
@@ -261,14 +259,13 @@ function recordPlanVerdict(state: PipelineState, define: DefineHandoffV1, prior:
   reply: { value: unknown; receipt: PlanReceipt } | undefined): PlanReviewStep {
   const parsed = PlanVerdictSchema.safeParse(reply?.value);
   const revisions = prior.revisions ?? [];
-  const revision = revisions.length;
   const drafter = soleReceipt(state, draftId(prior.input_sha256, revisions, prior.draft_refusals ?? []), state.planning_request!.drafter);
   if (!reply || !parsed.success || parsed.data.plan_sha256 !== plan.plan_sha256 ||
       !drafter || drafter.model === reply.receipt.model ||
       parsed.data.findings.some(({ acceptance_id }) => !define.acceptance.some(({ id }) => id === acceptance_id))) {
     return refuseRevision(state, prior, PLAN_REVIEW_REFUSED);
   }
-  if (parsed.data.status === "needs_attention" && revision < MAX_PLAN_REVISIONS) {
+  if (sentForRepair(define, revisions, parsed.data)) {
     return reviewPlan(store(state, {
       input_sha256: prior.input_sha256, revisions: [...revisions,
         { proposal: plan.proposal, verdict: parsed.data, ...(prior.draft_refusals && { draft_refusals: prior.draft_refusals }) }],
@@ -324,32 +321,32 @@ function boundAttempt(state: PipelineState, define: DefineHandoffV1, request: Pl
 
 /**
  * Whether a refused revision is one the reducer recorded, after the attempts
- * `sentBack` (the saved attempt last): an oversized action is the action the
- * review asks next, recomputed, over the budget; a refused review has the
- * drafted proposal, the reply of its draft receipt, and a reply to its review
- * in the ledger; a refused draft has a reply to its draft in the ledger and
- * no proposal. What a refused reply said is not kept, so it is not checked.
+ * `sentBack` (the saved attempt last): a repeated draft has the drafted
+ * proposal, the reply of its draft receipt, among those sent back; a refused
+ * review has another one and a reply to its review in the ledger; a refused
+ * draft has a reply to its draft in the ledger and no proposal. What a
+ * refused reply said is not kept, so it is not checked.
  */
 function boundRefusal(state: PipelineState, define: DefineHandoffV1, request: PlanningRequest, input_sha256: string,
   { error, proposal, draft_refusals }: NonNullable<PlanState["revision_refused"]>, sentBack: readonly PlanAttempt[]): boolean {
   const refusals = draft_refusals ?? [];
   if (!redrafted(state, input_sha256, sentBack, refusals) ||
       (proposal !== undefined && !isDrafted(state, define, request, input_sha256, sentBack, refusals, proposal))) return false;
-  const drafted = proposal;
-  const { action } = nextPlanAction(state, define, request, input_sha256, sentBack, drafted, refusals);
-  if (error === PLAN_ACTION_TOO_LARGE) return overBudget(action);
-  return !overBudget(action) && (error === PLAN_REVIEW_REFUSED) === (drafted !== undefined) && hasReply(state, action.batch_id);
+  const expected = proposal === undefined ? PLAN_DRAFT_REFUSED : repeats(sentBack, proposal) ? PLAN_DRAFT_REPEATED : PLAN_REVIEW_REFUSED;
+  if (error !== expected) return false;
+  return error === PLAN_DRAFT_REPEATED ||
+    hasReply(state, nextPlanAction(state, define, request, input_sha256, sentBack, proposal, refusals).action.batch_id);
 }
 
 /**
  * Whether the saved record is one the reducer wrote, every model reply in it
- * bound to the receipt it came with (boundReply): each attempt sent back, at
- * most MAX_PLAN_REVISIONS, is bound (boundAttempt) after the attempts before
- * it; a current proposal is the reply of the current revision's draft
- * receipt; a current verdict, the reply of the review receipt of that
- * proposal (boundAttempt), and a `needs_attention` one only where the
- * reducer settles it (the last revision, or a refused one); a refused
- * revision is bound after the current attempt (boundRefusal). Every receipt is itself a line of the state the
+ * bound to the receipt it came with (boundReply): each attempt sent back is
+ * bound (boundAttempt) after the attempts before it, and its verdict is one
+ * the reducer sends back there (sentForRepair); a current proposal is the
+ * reply of the current revision's draft receipt; a current verdict, the
+ * reply of the review receipt of that proposal (boundAttempt), and one the
+ * reducer sends back only before a refused revision, which is bound after it
+ * (boundRefusal). Every receipt is itself a line of the state the
  * server keeps, so this is consistency, not proof against a writer of that
  * state: such a writer can write the ledger entries too.
  *
@@ -361,20 +358,20 @@ function boundRecord(state: PipelineState, define: DefineHandoffV1, request: Pla
   { current?: BoundAttempt } | undefined {
   const { input_sha256, proposal, verdict, revision_refused, draft_refusals } = prior;
   const sentBack = prior.revisions ?? [];
-  if (sentBack.length > MAX_PLAN_REVISIONS ||
-      !sentBack.every((attempt, revision) =>
-        attempt.verdict.status === "needs_attention" &&
-        boundAttempt(state, define, request, input_sha256, attempt, sentBack.slice(0, revision)) !== undefined)) return undefined;
+  if (!sentBack.every((attempt, revision) =>
+    sentForRepair(define, sentBack.slice(0, revision), attempt.verdict) &&
+      boundAttempt(state, define, request, input_sha256, attempt, sentBack.slice(0, revision)) !== undefined)) return undefined;
   if (verdict) {
-    // A needs_attention verdict is sent back while a revision remains: it settles only at the last one, or on a refusal.
-    if (verdict.status === "needs_attention" && !revision_refused && sentBack.length < MAX_PLAN_REVISIONS) return undefined;
+    // A verdict the reducer sends back settles only on the refusal of its redraft, and only such a verdict has one.
+    if (sentForRepair(define, sentBack, verdict) !== (revision_refused !== undefined)) return undefined;
     const current = boundAttempt(state, define, request, input_sha256, { proposal, verdict, draft_refusals }, sentBack);
     return current &&
       (!revision_refused || boundRefusal(state, define, request, input_sha256, revision_refused, [...sentBack, current.attempt]))
       ? { current } : undefined;
   }
   return revision_refused === undefined && redrafted(state, input_sha256, sentBack, draft_refusals) &&
-    (proposal === undefined || isDrafted(state, define, request, input_sha256, sentBack, draft_refusals ?? [], proposal)) ? {} : undefined;
+    (proposal === undefined || (!repeats(sentBack, proposal) &&
+      isDrafted(state, define, request, input_sha256, sentBack, draft_refusals ?? [], proposal))) ? {} : undefined;
 }
 
 /**

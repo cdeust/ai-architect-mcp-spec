@@ -26,7 +26,6 @@ import { projectDefineDocument } from "@prd-gen/validation";
 import { documentSections } from "../section-plan.js";
 import { JIRA_GENERATION_INV_ID as INVOCATION_ID } from "./protocol-ids.js";
 import { parseJiraDraft } from "./jira-ticket-draft.js";
-import { clipChars, ERROR_MESSAGE_CHARS } from "../types/state/bounded-io.js";
 
 /** The batch of the structured ticket request. */
 export const JIRA_BATCH_ID = "jira_generation_tickets";
@@ -65,17 +64,16 @@ export const JIRA_FAILED_PREFIX = "[jira_generation] failed";
 type Failure = Extract<JiraResult, { status: "failed" }>;
 
 function refuse(state: PipelineState, cause: Failure["cause"], detail: string, message: string) {
-  const bounded = clipChars(detail, ERROR_MESSAGE_CHARS);
   const withError = appendError(
     state,
-    `${JIRA_FAILED_PREFIX}: ${cause}: ${bounded}`,
+    `${JIRA_FAILED_PREFIX}: ${cause}: ${detail}`,
     // The handler tolerates this (warns + continues to file_export): a
     // subagent flake or a refused reply, not a structural error of the run
     // (cross-audit curie H1, Phase 3+4 follow-up, 2026-04).
     "upstream_failure",
   );
   return {
-    state: { ...withError, jira_result: { status: "failed" as const, cause, detail: bounded }, current_step: "file_export" as const },
+    state: { ...withError, jira_result: { status: "failed" as const, cause, detail }, current_step: "file_export" as const },
     action: { kind: "emit_message" as const, level: "warn" as const, message },
   };
 }

@@ -10,8 +10,7 @@
  * requirement references their list item carried.
  */
 import { describe, expect, it } from "vitest";
-import { defineDraftViolations, defineUnseenCharacters, emptiedDefinitions, unseenDefinitions, unseenViolation } from "../define-draft.js";
-import { MAX_ATTEMPTS } from "../handlers/section-generation-constants.js";
+import { defineDraftViolations, defineUnseenCharacters, unseenViolation } from "../define-draft.js";
 import { validateAndAdvance } from "../handlers/section-generation/validate-and-advance.js";
 import { newPipelineState, SectionStatusSchema, type PipelineState, type SectionStatus } from "../index.js";
 
@@ -27,7 +26,7 @@ function run(sections: Partial<Record<"requirements" | "acceptance_criteria", st
     run_id: "run_define_draft",
     feature_description: "Let clsx accept a Map.",
     ...(planning && {
-      planning_request: { step: "map", drafter: route("claude-fable-5-2"), reviewer: route("claude-opus-5-5"), verdict_cap: 60 },
+      planning_request: { step: "map", drafter: route("claude-fable-5-2"), reviewer: route("claude-opus-5-5") },
     }),
   });
   return {
@@ -122,27 +121,13 @@ describe("defineDraftViolations", () => {
   });
 });
 
-describe("emptiedDefinitions", () => {
-  it("keeps every identifier a section defines and nothing of what it says, so that each breaks every rule on its own", () => {
-    expect(emptiedDefinitions("requirements", REQUIREMENTS)).toBe("- FR-1:\n- FR-2:");
-    expect(emptiedDefinitions("acceptance_criteria", CRITERIA)).toBe("- AC-1:\n- AC-2:");
-    expect(emptiedDefinitions("overview", REQUIREMENTS + CRITERIA)).toBe("");
-    expect(defineDraftViolations(run({}), "requirements", emptiedDefinitions("requirements", REQUIREMENTS)))
-      .toEqual(["requirements FR-1, FR-2 text: The definition states nothing in prose."]);
-  });
-});
-
-describe("unseenDefinitions", () => {
-  it("has every identifier a section defines refused in one violation, with the longest name of the class, and the carriage return", () => {
-    const rule = "Write plain text: no invisible character, no tab, no carriage return alone, and no emoji presentation selector U+FE0F after an emoji.";
-    expect(unseenViolation(run({}), "requirements", unseenDefinitions("requirements", REQUIREMENTS)))
-      .toEqual([`[unseen_character] TEXT_UNSEEN_CHARACTER: requirements U+000D, FR-1 U+10FFFF, FR-2 U+10FFFF. ${rule}`]);
-    expect(unseenViolation(run({ requirements: REQUIREMENTS }), "acceptance_criteria", unseenDefinitions("acceptance_criteria", CRITERIA)))
-      .toEqual([`[unseen_character] TEXT_UNSEEN_CHARACTER: acceptance_criteria U+000D, AC-1 U+10FFFF, AC-2 U+10FFFF. ${rule}`]);
+describe("unseenViolation", () => {
+  it("names every definition that holds a character of the class in one violation, however many there are", () => {
+    const ids = Array.from({ length: 1_000 }, (_, index) => `FR-${index + 1}`);
+    const violations = unseenViolation(run({}), "requirements", ids.map((id) => `- ${id}: clsx adds a\u00ad key.`).join("\n"));
+    expect(violations).toEqual([`[unseen_character] TEXT_UNSEEN_CHARACTER: ${ids.map((id) => `${id} U+00AD`).join(", ")}. ` +
+      "Write plain text: no invisible character, no tab, no carriage return alone, and no emoji presentation selector U+FE0F after an emoji."]);
     expect(unseenViolation(run({}), "requirements", REQUIREMENTS)).toEqual([]);
-    const third = "- **FR-3**: a WeakMap is refused.\n";
-    expect(unseenViolation(run({}), "requirements", unseenDefinitions("requirements", REQUIREMENTS + third)))
-      .toEqual([`[unseen_character] TEXT_UNSEEN_CHARACTER: requirements U+000D, FR-1 U+10FFFF, FR-2 U+10FFFF and 1 more. ${rule}`]);
   });
 });
 
@@ -232,15 +217,20 @@ describe("a planning run drafts its section again when a Define text holds a cha
     expect(passed.state.sections.find(({ section_type }) => section_type === "requirements")!.status).toBe("passed");
   });
 
-  it("fails the section, and serves no Define, when its last draft still holds one", () => {
-    const state = run({});
-    const last = { ...state.sections.find(({ section_type }) => section_type === "requirements")!, status: "generating" as const,
-      attempt: MAX_ATTEMPTS };
-    const drafting = { ...state, sections: state.sections.map((s) => s.section_type === "requirements" ? last : s) };
-    const failed = validateAndAdvance(drafting, last, REQUIREMENTS.replace("truthy", "truthy\u00ad"), draftAction);
-    expect(failed.state.sections.find(({ section_type }) => section_type === "requirements")).toMatchObject({
+  it("drafts again while each draft holds another one, and fails the section on a draft that brings one back", () => {
+    const requirements = (state: PipelineState) => state.sections.find(({ section_type }) => section_type === "requirements")!;
+    const begun = run({});
+    let state: PipelineState = { ...begun, sections: begun.sections.map((s) =>
+      s.section_type === "requirements" ? { ...s, status: "generating" as const } : s) };
+    const draft = (character: string) => {
+      state = validateAndAdvance(state, requirements(state), REQUIREMENTS.replace("truthy", "truthy" + character), draftAction).state;
+      return requirements(state);
+    };
+    const found = ["\u00ad", "\u200b", "\u200c", "\u200d", "\u2060", "\ufeff"];
+    for (const [index, character] of found.entries()) expect(draft(character)).toMatchObject({ status: "generating", attempt: index + 2 });
+    expect(draft(found[0]!)).toMatchObject({
       status: "failed", last_violations: [expect.stringMatching(/^\[unseen_character\] TEXT_UNSEEN_CHARACTER: FR-1 U\+00AD\. /)],
     });
-    expect(failed.state.error_kinds.at(-1)).toBe("section_failure");
+    expect(state.error_kinds.at(-1)).toBe("section_failure");
   });
 });

@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { handleJiraGeneration } from "../handlers/jira-generation.js";
 import { parseJiraDraft, renderJiraTickets } from "../handlers/jira-ticket-draft.js";
-import { ERROR_MESSAGE_CHARS } from "../types/state/bounded-io.js";
 import { buildJiraPrompt } from "@prd-gen/meta-prompting";
 import { newPipelineState } from "../index.js";
 
@@ -147,32 +146,25 @@ describe("Jira generation contract", () => {
       .toMatchObject({ status: "failed", detail: expect.stringContaining("total_sp") });
   });
 
-  it("bounds the refusal of a large malformed reply to one error entry", () => {
+  it("names every issue of a large malformed reply, each message whole", () => {
     const wrong = Array.from({ length: 300 }, (_, index) => ({ id: `TICKET-${String(index).padStart(3, "0")}`, points: 3, summary: "x" }));
     const refused = submit(JSON.stringify({ tickets: wrong })).state;
     if (refused.jira_result?.status !== "failed") throw new Error("Expected a refusal");
-    expect(refused.jira_result.detail.length).toBeLessThanOrEqual(ERROR_MESSAGE_CHARS);
-    expect(refused.jira_result.detail).toMatch(/\(and \d+ more issue\(s\)\)$/);
-    expect(refused.errors.every(error => error.length <= ERROR_MESSAGE_CHARS)).toBe(true);
-    const empty = (id: string) => ({ ...first, id, title: "" });
-    const three = submit(JSON.stringify({ tickets: [empty("TICKET-001"), empty("TICKET-002"), empty("TICKET-003")] })).state.jira_result;
-    expect(three).toMatchObject({ detail: expect.not.stringContaining("more issue") });
-    const four = submit(JSON.stringify({ tickets: ["TICKET-001", "TICKET-002", "TICKET-003", "TICKET-004"].map(empty) })).state.jira_result;
-    expect(four).toMatchObject({ detail: expect.stringMatching(/\n\(and 1 more issue\(s\)\)$/) });
-    // A few issues can still be long: a refused key is named in full by the validator.
+    // Neither key of these tickets is one the contract knows.
+    const { detail } = refused.jira_result;
+    expect(wrong.filter((_, index) => !detail.includes(`at tickets[${index}].title`))).toEqual([]);
+    // One issue can be long: a refused key is named in full by the validator.
     const longKey = submit(JSON.stringify({ tickets: [{ ...first, ["k".repeat(2_000)]: 1 }] })).state;
-    expect(longKey.jira_result).toMatchObject({ detail: expect.stringContaining("kkkk") });
-    if (longKey.jira_result?.status !== "failed") throw new Error("Expected a refusal");
-    expect(longKey.jira_result.detail).toHaveLength(ERROR_MESSAGE_CHARS);
+    expect(longKey.jira_result).toMatchObject({ detail: expect.stringContaining("k".repeat(2_000)) });
     const timeout = handleJiraGeneration({ state, result: {
       kind: "subagent_batch_result", batch_id: "jira_generation_tickets",
       responses: [{ invocation_id: "jira_generation_engineer", error: "e".repeat(2_000) }],
     } }).state.jira_result;
-    expect(timeout).toEqual({ status: "failed", cause: "missing", detail: "e".repeat(ERROR_MESSAGE_CHARS) });
+    expect(timeout).toEqual({ status: "failed", cause: "missing", detail: "e".repeat(2_000) });
   });
 
   it("never echoes a malformed prerequisite from the graph check", () => {
-    const long = `TICKET-${"9".repeat(5_000)}`;
+    const long = `ticket-${"9".repeat(5_000)}`;
     const refused = submit(JSON.stringify({ tickets: [{ ...first, depends_on: [long] }] })).state.jira_result;
     expect(refused).toMatchObject({ status: "failed", detail: expect.stringContaining("tickets[0].depends_on[0]") });
     if (refused?.status !== "failed") throw new Error("Expected a refusal");
@@ -192,7 +184,7 @@ describe("Jira generation contract", () => {
     expect(refused).toMatchObject({ status: "failed", detail: "TICKET_ACCEPTANCE_UNKNOWN: TICKET-001 → AC-002" });
   });
 
-  it.each(["TICKET-001", "TICKET-999"])("accepts the ticket ID %s", id => {
+  it.each(["TICKET-001", "TICKET-999", "TICKET-1000", "TICKET-12345"])("accepts the ticket ID %s", id => {
     expect(submit(JSON.stringify({ tickets: [{ ...first, id }] })).state.jira_result).toMatchObject({ status: "passed" });
   });
 
@@ -254,14 +246,6 @@ describe("Jira generation contract", () => {
       responses: [{ invocation_id: "jira_generation_engineer", error: "" }],
     } });
     expect(empty.state.jira_result).toEqual({ status: "failed", cause: "missing", detail: "no response" });
-  });
-
-  it("cuts a long detail without splitting a character", () => {
-    const astral = handleJiraGeneration({ state, result: {
-      kind: "subagent_batch_result", batch_id: "jira_generation_tickets",
-      responses: [{ invocation_id: "jira_generation_engineer", error: "e".repeat(ERROR_MESSAGE_CHARS - 1) + "😀😀" }],
-    } }).state.jira_result;
-    expect(astral).toEqual({ status: "failed", cause: "missing", detail: "e".repeat(ERROR_MESSAGE_CHARS - 1) });
   });
 
   it("accepts a diamond graph", () => {

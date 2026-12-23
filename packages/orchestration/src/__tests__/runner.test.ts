@@ -300,7 +300,7 @@ describe("pipeline runner — emit_message coalescing", () => {
     // The step allocates nothing and does not say it does (#120); the recall
     // that follows asks what the pipeline asks for every section.
     expect(out.messages.map((m) => m.text)).toEqual(["Starting section generation."]);
-    expect(out.action.kind === "call_cortex_tool" ? out.action.arguments : null).toMatchObject({ max_results: 8 });
+    expect(out.action.kind === "call_cortex_tool" ? out.action.arguments : null).toEqual({ query: "high-level architecture domain context for x" });
   });
 
   it("failed action surfaces in messages even when emit_message coalesces", () => {

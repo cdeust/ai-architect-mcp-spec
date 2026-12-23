@@ -28,7 +28,7 @@ import { deriveDefineDecisions, findDraftDecisionConflicts } from "../../define-
 import { revisionViolations } from "../../define-revision.js";
 import { projectionViolation, unseenViolation } from "../../define-draft.js";
 import { documentRuleViolations } from "../../document-rules.js";
-import { shareViolation } from "../../section-share.js";
+import { bringsProgress } from "../../progress.js";
 import { validateSection } from "@prd-gen/validation";
 // SectionType is not imported: every section type in this module arrives as
 // SectionStatus.section_type, which state/section-status.ts already types via
@@ -39,7 +39,6 @@ import {
   type PRDContext,
 } from "@prd-gen/core";
 import type { StrategyAssignment, ExecutionResult } from "@prd-gen/strategy";
-import { MAX_ATTEMPTS } from "../section-generation-constants.js";
 
 // ─── replaceSection ───────────────────────────────────────────────────────────
 
@@ -114,7 +113,7 @@ export function buildExecutionResults(
  *
  * Precondition:  state.retry_policy is null OR has a valid arm.
  * Postcondition: returns violations for the next attempt and the attempt_log
- *   entry for the current attempt.
+ *   entry for the current attempt: what its prompt was told, and what its draft broke.
  *   - arm "without_prior_violations": violationsForNextAttempt = [].
  *   - arm "with_prior_violations" (default): violationsForNextAttempt = [...violations].
  *
@@ -131,11 +130,12 @@ export function applyRetryArmPolicy(
   violations: readonly string[],
 ): {
   violationsForNextAttempt: readonly string[];
-  attemptLogEntry: { attempt: number; violations_fed: readonly string[] };
+  attemptLogEntry: SectionStatus["attempt_log"][number];
 } {
   const attemptLogEntry = {
     attempt: active.attempt,
     violations_fed: [...active.last_violations],
+    violations_found: [...violations],
   };
 
   const arm = state.retry_policy?.arm ?? "with_prior_violations";
@@ -200,27 +200,45 @@ export function failSection(
   };
 }
 
+/**
+ * Whether a refused draft is drafted again: while the drafts of the section
+ * bring progress (progress.ts), each leaving fewer violations than those
+ * before it, or breaking something none of them broke. Violations are
+ * compared as written, so a draft that repeats an earlier one, or that swaps
+ * one broken rule for another and back, ends the section. The allowance for
+ * new violations is `rules`, the count of rules the section is held to.
+ *
+ * A calibration run (retry_policy.maxAttempts, never set by the server)
+ * counts attempts instead: that number is what it measures.
+ *
+ * precondition: the attempt log of `section` ends with the draft refused.
+ */
+function draftedAgain(state: PipelineState, section: SectionStatus, rules: number): boolean {
+  const calibrated = state.retry_policy?.maxAttempts;
+  return calibrated === undefined
+    ? bringsProgress(section.attempt_log.map(({ violations_found }) => violations_found), rules)
+    : section.attempt < calibrated;
+}
+
 // ─── validateAndAdvance ───────────────────────────────────────────────────────
 
 /**
  * Validate a freshly-generated section draft and emit the next action.
  *
  * Precondition:  active.status === "generating".
- * Precondition:  active.attempt ∈ [1, effectiveMaxAttempts]. The first attempt
- *                is counted at the retrieving→generating transition, so the
- *                first call to validateAndAdvance has active.attempt = 1.
+ * Precondition:  active.attempt >= 1. The first attempt is counted at the
+ *                retrieving→generating transition, so the first call to
+ *                validateAndAdvance has active.attempt = 1.
  * Postcondition: exactly one of three outcomes is produced:
  *                 (a) validation succeeded (no blocking violation; advisory
  *                     ones are reported in the message) → status="passed",
  *                     content set.
- *                 (b) validation failed AND active.attempt >= effectiveMaxAttempts
- *                     → status="failed", error appended.
- *                 (c) validation failed AND active.attempt < effectiveMaxAttempts
- *                     → status="generating", attempt = active.attempt + 1
- *                     (STRICT increase — termination argument).
- * Invariant:    `attempt` is the loop variant; it strictly increases on every
- *               retry; effectiveMaxAttempts bounds total attempts. If this
- *               contract breaks, section_generation does not terminate.
+ *                 (b) validation failed and the draft brings no progress
+ *                     (draftedAgain) → status="failed", error appended.
+ *                 (c) validation failed and it brings some
+ *                     → status="generating", attempt = active.attempt + 1.
+ * Termination:  bringsProgress is true at most 1 + (violations of the first
+ *               draft) + (rules of the section) times (progress.ts).
  *
  * source: dijkstra cross-audit H2 (Phase 3+4, 2026-04).
  * source: Wave D B6 remediation (Extract Function).
@@ -249,8 +267,7 @@ export function validateAndAdvance(
     .map(message => `[sourced_publication_policy] ${message}`));
   // A section drafted again after a refused review keeps what the review accepted and changes what it refused.
   violations.push(...revisionViolations(state, active, draft));
-  // Every model action that embeds the PRD fits when each section fits here (#485, section-share.ts).
-  violations.push(...shareViolation(state, active.section_type, draft));
+
   // The Define a planning run delivers is refused here, where its section is drafted, not after every paid step (#485).
   violations.push(...projectionViolation(state, active.section_type, draft));
   // A rule on the whole document is held to the section that breaks it, while its drafter can still repair it.
@@ -272,7 +289,7 @@ export function validateAndAdvance(
 
   const activeWithLog: SectionStatus = {
     ...active,
-    attempt_log: [...(active.attempt_log ?? []), attemptLogEntry],
+    attempt_log: [...active.attempt_log, attemptLogEntry],
   };
 
   if (violations.length === 0) {
@@ -306,21 +323,16 @@ export function validateAndAdvance(
     };
   }
 
-  // Read the effective max-attempts from the injected retry policy (D1.C).
-  const effectiveMaxAttempts =
-    state.retry_policy?.maxAttempts ?? MAX_ATTEMPTS;
-
-  if (activeWithLog.attempt >= effectiveMaxAttempts) {
+  if (!draftedAgain(state, activeWithLog, report.rulesChecked.length)) {
     return failSection(
       state,
       activeWithLog,
-      `Failed validation after ${effectiveMaxAttempts} attempts. Violations: ${violations.join("; ")}`,
+      `Failed validation: draft ${active.attempt} brings no progress over the ones before it. Violations: ${violations.join("; ")}`,
       { draft, violations },
     );
   }
 
-  // Retry: increment attempt and re-draft with violations as feedback.
-  // attempt is the loop variant — it MUST increase here.
+  // Retry: count the attempt and re-draft with violations as feedback.
   const next: SectionStatus = {
     ...activeWithLog,
     status: "generating",

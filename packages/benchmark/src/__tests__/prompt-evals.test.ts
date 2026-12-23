@@ -63,7 +63,6 @@ describe("prompt-evals harness and pass-rate gate", () => {
       step: "delivery",
       drafter: { provider: "anthropic", model: "claude-sonnet-4-6" },
       reviewer: { provider: "anthropic", model: "claude-opus-4-6" },
-      verdict_cap: 30,
     });
 
     const sameModel = structuredClone(raw);

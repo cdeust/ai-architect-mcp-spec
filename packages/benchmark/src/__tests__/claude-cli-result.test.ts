@@ -1,4 +1,4 @@
-import { appendStderr, readResult, settleOutput } from "../real-run/claude-result.js";
+import { readResult, settleOutput } from "../real-run/claude-result.js";
 import { readFileSync } from "node:fs";
 import { expect, it } from "vitest";
 import { claudeArgs, parseClaudeResult } from "../real-run/claude-cli-invoker.js";
@@ -96,11 +96,9 @@ it("waits for incomplete data and includes diagnostics only for failures", () =>
   expect(settleOutput(fixture, " detail ", "exit 9", true)).toEqual({ ...parseClaudeResult(fixture), error: "exit 9: detail" });
 });
 
-it("keeps exactly the first 4000 diagnostic characters across chunks", () => {
-  const first = "a".repeat(3998);
-  const full = appendStderr(first, "bcde");
-  expect(full).toBe(first + "bc");
-  expect(appendStderr(full, "later")).toBe(full);
+it("keeps the whole diagnostic of a failed call", () => {
+  const diagnostic = "line of a stack trace\n".repeat(1_000).trim();
+  expect(settleOutput(fixture, diagnostic, "exit 9", true)).toMatchObject({ error: "exit 9: " + diagnostic });
 });
 
 it("reads narrative output by default even if the envelope also has a structured field", () => {

@@ -24,6 +24,7 @@ describe("jira_generation", () => {
           attempt: 3,
           violation_count: 1,
           last_violations: ["too short"],
+          attempt_log: [],
           // No content field → gatherSourceSections filters it out
         },
       ],
@@ -126,7 +127,7 @@ describe("section_generation retry", () => {
     // Postcondition: when validateSection returns violations on the draft,
     // the handler increments `attempt` and re-spawns the engineer with the
     // violations passed in as `prior_violations`. We exercise the retry
-    // once (attempt 1 → 2), not the full MAX_ATTEMPTS loop.
+    // once (attempt 1 → 2), not a whole loop.
     const seed = newPipelineState({
       run_id: "inj_section_retry",
       feature_description: "build a feature for OAuth login",
@@ -143,6 +144,7 @@ describe("section_generation retry", () => {
           attempt: 1,
           violation_count: 0,
           last_violations: [],
+          attempt_log: [],
         },
       ],
     };

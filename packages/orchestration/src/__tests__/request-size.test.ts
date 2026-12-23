@@ -117,7 +117,7 @@ describe("clarification bounds of a size (#119)", () => {
     expect(action.kind).toBe("ask_user");
     if (action.kind !== "ask_user") return;
     expect(action.options?.map((o) => o.label)).toEqual(["proceed", "continue"]);
-    expect(action.description).toBe("Min for this run: 4. Max: 5. 'proceed' to generate the PRD, 'continue' for more questions.");
+    expect(action.description).toBe("Min for this run: 4. Usually at most: 5. 'proceed' to generate the PRD, 'continue' for more questions.");
   });
 
   it("reports four completed rounds when the user proceeds", () => {
@@ -154,9 +154,9 @@ describe("clarification bounds of a size (#119)", () => {
         prior_qa: [],
         recall_summary: "",
       });
-    expect(prompt("tiny")).toContain("<round>1 of 5</round>");
-    expect(prompt("standard")).toContain("<round>1 of 10</round>");
-    expect(prompt()).toContain("<round>1 of 10</round>");
+    expect(prompt("tiny")).toContain("<round>1, of 4 to 5 as a rule</round>");
+    expect(prompt("standard")).toContain("<round>1, of 8 to 10 as a rule</round>");
+    expect(prompt()).toContain("<round>1, of 8 to 10 as a rule</round>");
   });
 
   it("hands the size of the run to the question composer", () => {
@@ -167,7 +167,7 @@ describe("clarification bounds of a size (#119)", () => {
     const action = step({ state }).action;
     expect(action.kind).toBe("spawn_subagents");
     if (action.kind !== "spawn_subagents") return;
-    expect(action.invocations[0].prompt).toContain("<round>1 of 5</round>");
+    expect(action.invocations[0].prompt).toContain("<round>1, of 4 to 5 as a rule</round>");
   });
 });
 

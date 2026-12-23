@@ -299,8 +299,8 @@ describe("SectionStatusSchema — attempt_log Zod round-trip (Wave D1.B)", () =>
       violation_count: 1,
       last_violations: ["[HOR-1] missing heading"],
       attempt_log: [
-        { attempt: 1, violations_fed: [] },
-        { attempt: 2, violations_fed: ["[HOR-1] missing heading"] },
+        { attempt: 1, violations_fed: [], violations_found: ["[HOR-1] missing heading"] },
+        { attempt: 2, violations_fed: ["[HOR-1] missing heading"], violations_found: ["[HOR-1] missing heading"] },
       ],
     };
     const parsed = SectionStatusSchema.parse(raw);
@@ -494,6 +494,42 @@ it.each(["with_prior_violations", "without_prior_violations"] as const)("enforce
   else expect(prompt).toContain(finding);
   expect(prompt).toContain('"direction":"refuse","automatic":false,"sources":["user-request"]');
   expect(draft(retry, stop).state.sections[0]?.status).toBe("passed");
+});
+
+describe("when a refused section is drafted again", () => {
+  // Two rules broken: the operator's decision, and one id for two requirements.
+  const publish = "| ID | Requirement |\n|---|---|\n| FR-001 | With `--until ci`, publish the verified commit automatically. |\n| FR-001 | Keep the log. |";
+  const stop = "| ID | Requirement |\n|---|---|\n| FR-001 | With `--until ci`, never publish the verified commit. |";
+  /** The section after each of `drafts`, as long as the run asks for one. */
+  const sectionAfter = (drafts: readonly string[], retry_policy: PipelineState["retry_policy"]) => {
+    let out = step({ state: {
+      ...newPipelineState({ run_id: "run_redraft", feature_description: "With `--until ci`, never publish the verified commit." }),
+      current_step: "section_generation", prd_context: "feature", retry_policy,
+      sections: [SectionStatusSchema.parse({ section_type: "requirements", status: "generating", attempt: 1, violation_count: 0 })],
+    } });
+    let read = 0;
+    for (const raw_text of drafts) {
+      if (out.action.kind !== "spawn_subagents" || !out.action.invocations[0]!.invocation_id.includes("requirements")) break;
+      const { batch_id, invocations } = out.action;
+      out = step({ state: out.state,
+        result: { kind: "subagent_batch_result", batch_id, responses: [{ invocation_id: invocations[0]!.invocation_id, raw_text }] } });
+      read += 1;
+    }
+    return { read, section: out.state.sections[0]!, messages: out.messages.map(({ text }) => text) };
+  };
+  const calibrated = (maxAttempts: number) => ({ maxAttempts, arm: "with_prior_violations" as const });
+
+  it("ends at the draft that breaks the same rule in the same words, and says which", () => {
+    const { read, section, messages } = sectionAfter([publish, publish, publish], null);
+    expect({ read, status: section.status }).toEqual({ read: 2, status: "failed" });
+    expect(section.last_violations.length).toBeGreaterThan(1);
+    expect(messages.join()).toContain(`Failed validation: draft 2 brings no progress over the ones before it. Violations: ${section.last_violations.join("; ")}`);
+  });
+
+  it("counts attempts alone in a calibration run, whether they bring progress or not", () => {
+    expect(sectionAfter([publish, publish, publish, publish], calibrated(3))).toMatchObject({ read: 3, section: { status: "failed" } });
+    expect(sectionAfter([publish, stop], calibrated(1))).toMatchObject({ read: 1, section: { status: "failed" } });
+  });
 });
 
 it("reads a draft whose lines end with CRLF with LF, before any check, and keeps no CR", () => {

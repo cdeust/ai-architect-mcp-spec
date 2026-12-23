@@ -1,10 +1,9 @@
 /**
- * What a hosted Define holds when its drafter fills every share it is told:
- * the host reads the share from the prompt, as a model does. The request
- * carries what a real one does: a repository policy and observations of the
- * code, at most the 32 symbols of DefineGroundingSchema.
+ * A hosted Define as long as a test asks: many short claims in its
+ * requirements and its criteria, a repository policy, and the observations of
+ * the code.
  */
-import type { NextAction, PipelineState } from "../index.js";
+import type { PipelineState } from "../index.js";
 import type { Batch } from "./hosted-define-fixture.js";
 
 export const id = (kind: string, n: number) => `${kind}-${String(n).padStart(3, "0")}`;
@@ -17,8 +16,6 @@ export const grounding = (symbols: number) => ({
   matched_symbols: Array.from({ length: symbols }, (_, i) => ({ qualified_name: `src/reader.ts::read<${i}>`, file_path: "src/reader.ts", match_mode: "exact_name" as const })),
 });
 
-/** A text's characters inside a JSON string of a prompt, itself inside the JSON of an action. */
-export const chars = (text: string) => JSON.stringify(JSON.stringify(text).replaceAll("<", "\\u003c")).length - JSON.stringify('""').length;
 /**
  * A repository policy as long as the one of architect-os: 3,958 characters in 153 lines.
  * source: architect-os, .claude/skills/ub-mode/SKILL.md, 2026-12-22.
@@ -30,13 +27,8 @@ export function revisionOf(prompt: string): { previous: string; frozen: string[]
   const { frozen, refused, ...revision } = JSON.parse(block.split("\n").at(-1)!);
   return { ...revision, frozen: Object.values(frozen), refused: Object.values(refused) };
 }
-export const toldShare = (prompt: string) => Number(/This section may take at most (-?\d+) characters/.exec(prompt)![1]);
 /** The characters of `action` as a host sends it: with its largest invocation alone. */
 export const largest = (action: Batch) => Math.max(...action.invocations.map((invocation) => JSON.stringify({ ...action, invocations: [invocation] }).length));
-export const sent = (actions: readonly NextAction[]) => actions.filter((each): each is Batch => each.kind === "spawn_subagents");
-
-const linesOf = (state: PipelineState, section: string) =>
-  state.sections.find(({ section_type }) => section_type === section)?.content?.split("\n") ?? [];
 
 /** The start of a section, its criteria one for each of `policies`. */
 export function head(section: string, policies: readonly string[]): string {
@@ -46,16 +38,12 @@ export function head(section: string, policies: readonly string[]): string {
   return policies.map((name, n) => `- ${id("AC", n + 1)}: [policy:${name}] a truthy entry adds its key (FR-001).`).join("\n");
 }
 
-/** The head of a section, then as many short lines as `share` holds: many short claims in the requirements and the criteria. */
-export function manyLines(section: string, share: number, state: PipelineState, policies: readonly string[]): string {
-  const requirements = linesOf(state, "requirements").length;
+/** A section with `count` more short claims after its head, one a line: requirements, or criteria that each cover one; any other holds a sentence. */
+export function manyClaims(section: string, count: number, state: PipelineState, policies: readonly string[]): string {
+  const criteria = state.sections.find(({ section_type }) => section_type === "acceptance_criteria")?.content?.split("\n") ?? [];
   // Every criterion has its test: a Define whose tests leave one out is refused for that, not by its judges.
-  let text = section === "testing" ? `Replay ${linesOf(state, "acceptance_criteria").map((_, n) => id("AC", n + 1)).join(", ")}.` : head(section, policies);
-  for (let n = 2; ; n += 1) {
-    const line = section === "requirements" ? `\n- ${id("FR", n)}: Map entries add keys number ${n} to the list of classes the call returns.`
-      : section === "acceptance_criteria" ? `\n- ${id("AC", policies.length + n - 1)}: it adds the key (${id("FR", n <= requirements ? n : 1)}).`
-        : "\nPlain sentence that says one more thing about the change.";
-    if (chars(text + line) > share) return text;
-    text += line;
-  }
+  if (section === "testing") return `Replay ${criteria.map((_, n) => id("AC", n + 1)).join(", ")}.`;
+  const line = section === "requirements" ? (n: number) => `- ${id("FR", n + 1)}: Map entries add keys number ${n + 1} to the list of classes the call returns.`
+    : section === "acceptance_criteria" ? (n: number) => `- ${id("AC", policies.length + n)}: it adds the key (${id("FR", n + 1)}).` : undefined;
+  return [head(section, policies), ...(line ? Array.from({ length: count }, (_, n) => line(n + 1)) : [])].join("\n");
 }

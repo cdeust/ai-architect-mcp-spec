@@ -59,9 +59,6 @@ export function parseClaudeResult(stdout: string, structured = false) {
   };
 }
 
-// Same diagnostic excerpt budget as scripts/check-health-stdio.mjs.
-const STDERR_LIMIT = 4_000;
-
 export function readResult(stdout: string, stderr: string, failure?: string, structured = false) {
   let result;
   try {
@@ -74,10 +71,6 @@ export function readResult(stdout: string, stderr: string, failure?: string, str
     error.push(stderr);
   }
   return { ...result, error: error.join(": ") || undefined };
-}
-
-export function appendStderr(stderr: string, chunk: string): string {
-  return stderr + chunk.slice(0, STDERR_LIMIT - stderr.length);
 }
 
 export function settleOutput(stdout: string, stderr: string, failure: string | undefined, final: boolean, structured = false) {

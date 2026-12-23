@@ -10,22 +10,24 @@
  * session. Attacks: the same model for both roles, the drafter's session on the
  * review, a receipt with no session or naming another route, a tampered saved
  * receipt, a verdict on another plan, a finding on an unknown criterion, a
- * stale reply after a change of inputs or a clarification, an oversized action
- * or reply.
+ * stale reply after a change of inputs or a clarification. Scale: the review
+ * goes on while each round brings something new and stops when one does not,
+ * whatever the number of rounds, and no size of an input, a reply or an
+ * action ends it (docs/design/work-follows-its-input.md).
  */
 import { describe, expect, it } from "vitest";
 import { createHash } from "node:crypto";
 import { newPipelineState, PipelineStateSchema, type ActionResult, type NextAction, type PipelineState } from "../index.js";
 import {
-  acceptPlanClarification, MAX_PLAN_REVISIONS, PLAN_ACTION_TOO_LARGE, PLAN_DRAFT_REFUSED, PLAN_RECORD_UNBOUND, PLAN_REVIEW_REFUSED,
+  acceptPlanClarification, PLAN_DRAFT_REFUSED, PLAN_DRAFT_REPEATED, PLAN_RECORD_UNBOUND, PLAN_REVIEW_REFUSED,
   planReviewRecord, readReviewedPlan, renderPlanClarification, reviewPlan,
 } from "../reviewed-plan.js";
 import {
-  MAX_PLAN_DRAFT_REDOS, PlanningRequestSchema, PlanRevisionContextSchema, PlanRevisionSchema, type PlanLedgerEntry, type PlanReceipt,
+  PlanningRequestSchema, PlanRevisionContextSchema, PlanRevisionSchema, type PlanLedgerEntry, type PlanReceipt,
 } from "../types/plan-review.js";
 import { observedReceipts, replyDigest, withReceipts } from "../plan-routing.js";
 type BatchResult = Extract<ActionResult, { kind: "subagent_batch_result" }>;
-import { MODEL_ACTION_MAX_CHARS, MODEL_REPLY_MAX_CHARS } from "../types/state/bounded-io.js";
+import { ACTION_PAGE_CHARS, MAX_RESPONSE_CHARS } from "../types/state/bounded-io.js";
 import { bindPlanProposal } from "../verified-plan.js";
 
 // Claude only: one provider, two models, each answering in its own session.
@@ -49,10 +51,11 @@ const proposal = {
 };
 const request = { step: proposal.step, drafter, reviewer, verdict_cap: 20 };
 const seed = newPipelineState({ run_id: define.run_id, feature_description: "Retain the build manifest", planning_request: request });
-/** A run whose intent leaves a model action the room of one reply, less what is written around both: a reply at its longest does not fit beside it. */
-const wide: PipelineState = { ...seed, feature_description: "i".repeat(MODEL_ACTION_MAX_CHARS - MODEL_REPLY_MAX_CHARS) };
 const bound = bindPlanProposal(define, proposal);
 const verdict = { plan_sha256: bound.plan_sha256, status: "clear", findings: [] };
+/** The plan drafted before `proposal`, when a scenario needs an attempt sent back. */
+const firstProposal = { ...proposal, objective: "Capture a manifest." };
+const firstBound = bindPlanProposal(define, firstProposal);
 const attention = {
   plan_sha256: bound.plan_sha256, status: "needs_attention",
   findings: [{ acceptance_id: "AC-1", detail: "Which build is canonical?" }],
@@ -116,16 +119,16 @@ function reviewed(body: unknown = verdict) {
   return run(review.state, reply(review.action, body, reviewReceipt));
 }
 
-/** Drive `needs_attention` through all `MAX_PLAN_REVISIONS + 1` attempts until the review settles. */
-function exhausted(body: unknown = attention) {
-  let step = run(seed);
-  let lastReviewAction!: NextAction;
-  for (let rev = 0; rev <= MAX_PLAN_REVISIONS; rev++) {
-    const revStep = run(step.state, reply(step.action!, proposal, draftReceipt));
-    lastReviewAction = revStep.action!;
-    step = run(revStep.state, reply(revStep.action!, body, reviewReceipt));
-  }
-  return { ...step, lastReviewAction };
+/**
+ * Drive a review whose verdict `body` on the first plan comes back on its
+ * redraft: the same findings twice, so the review settles on `proposal`.
+ */
+function exhausted(body: object = attention) {
+  const draft = run(seed);
+  const first = run(draft.state, reply(draft.action!, firstProposal, draftReceipt));
+  const redraft = run(first.state, reply(first.action!, { ...body, plan_sha256: firstBound.plan_sha256 }, reviewReceipt));
+  const review = run(redraft.state, reply(redraft.action!, proposal, draftReceipt));
+  return { ...run(review.state, reply(review.action!, body, reviewReceipt)), lastReviewAction: review.action! };
 }
 
 describe("the drafted plan and its independent review", () => {
@@ -144,13 +147,12 @@ describe("the drafted plan and its independent review", () => {
     expect(prompt).toContain("Write a planning proposal. Return only JSON with step, objective, verification, " +
       "acceptance_ids, files and risks. Include each Define acceptance ID exactly once in define.acceptance order, and state an explicit, concrete check in " +
       "verification for every acceptance criterion in define.acceptance without summarizing or omitting any. In files, " +
-      "list each repository path the step expects to touch, once, at most 64: relative to the repository root, " +
-      "with / between segments, printable ASCII, at most 256 characters, no backslash, no colon, no leading /, " +
+      "list every repository path the step expects to touch, once: relative to the repository root, " +
+      "with / between segments, printable ASCII, at most 4095 characters and 255 in one segment, no backslash, no colon, no leading /, " +
       "no . or .. segment, no .git segment or alias of it (.git. or .git~1), no segment that begins with -, and no two " +
-      "paths that differ only by case. In risks, list what could go wrong, at most 16, each one line of at most " +
-      "300 characters with a letter or number. Objective, verification and risks are plain text: no " +
+      "paths that differ only by case. In risks, list what could go wrong, each on one line with a letter or number. Objective, verification and risks are plain text: no " +
       "invisible character, tab, carriage return or emoji variation selector (write \u26a0 not \u26a0\ufe0f). A draft holding one is " +
-      "redone (refused_drafts names it), at most 2 times; a risk breaking another rule stops the review. Name at least one risk when a file is on a security, data or contract path " +
+      "redone (refused_drafts names it), unless it repeats a refusal it already read; a risk breaking another rule stops the review. Name at least one risk when a file is on a security, data or contract path " +
       "(authentication, secrets, permissions, persistence, migrations, schemas, public interfaces). When " +
       "prior_review is present, address every finding from prior_review.verdict.findings while keeping all acceptance " +
       "criteria covered. A finding that only the operator can answer stays open: do not answer it by an assumption " +
@@ -246,18 +248,16 @@ describe("attacks on the review evidence", () => {
     ["another invocation", { invocation_id: "other" }],
     ["no text", { raw_text: undefined }],
     ["an empty text", { raw_text: "" }],
-    ["a reply over the budget", { raw_text: " ".repeat(MODEL_REPLY_MAX_CHARS - JSON.stringify(verdict).length + 1) + JSON.stringify(verdict) }],
   ])("refuses a review reply with %s", (_, extra) => {
     const review = dispatchedReview();
     const result = run(review.state, reply(review.action, verdict, reviewReceipt, extra));
     expect(result.reasons).toEqual([PLAN_REVIEW_REFUSED]);
   });
 
-  it("reads a reply at the budget", () => {
+  it("reads a reply of any length", () => {
     const review = dispatchedReview();
-    const text = " ".repeat(MODEL_REPLY_MAX_CHARS - JSON.stringify(verdict).length) + JSON.stringify(verdict);
-    expect(run(review.state, reply(review.action, verdict, reviewReceipt, { raw_text: text })).reasons)
-      .toEqual([]);
+    const text = " ".repeat(10 * MAX_RESPONSE_CHARS) + JSON.stringify(verdict);
+    expect(run(review.state, reply(review.action, verdict, reviewReceipt, { raw_text: text })).reasons).toEqual([]);
   });
 
   it("refuses a batch with no reply, for the draft and for the review", () => {
@@ -424,10 +424,14 @@ describe("attacks on the review evidence", () => {
   });
 
   it.each([
-    ["absent", {}], ["zero", { verdict_cap: 0 }], ["negative", { verdict_cap: -1 }], ["fractional", { verdict_cap: 1.5 }],
+    ["zero", { verdict_cap: 0 }], ["negative", { verdict_cap: -1 }], ["fractional", { verdict_cap: 1.5 }],
     ["unsafe", { verdict_cap: Number.MAX_SAFE_INTEGER + 1 }], ["a string", { verdict_cap: "20" }],
-  ])("refuses a verdict cap that is %s: the operator's bound, required, with no default", (_, cap) => {
+  ])("refuses a verdict cap that is %s", (_, cap) => {
     expect(PlanningRequestSchema.safeParse({ step: "delivery", drafter, reviewer, ...cap }).success).toBe(false);
+  });
+
+  it("accepts a request without a verdict cap: every claim is judged", () => {
+    expect(PlanningRequestSchema.parse({ step: "delivery", drafter, reviewer })).not.toHaveProperty("verdict_cap");
   });
 
   it("accepts a verdict cap of one and of the largest safe whole number", () => {
@@ -531,19 +535,14 @@ describe("attacks on the review evidence", () => {
       .toEqual([PLAN_DRAFT_REFUSED]);
   });
 
-  it("refuses an action over the budget and accepts one at it", () => {
-    const sample = drafting().action;
-    const remaining = MODEL_ACTION_MAX_CHARS - JSON.stringify(sample).length;
-    const atLimit = { ...seed, feature_description: seed.feature_description + "x".repeat(remaining) };
-    const emitted = run(atLimit);
-    expect(JSON.stringify(emitted.action)).toHaveLength(MODEL_ACTION_MAX_CHARS);
-    const over = { ...atLimit, feature_description: atLimit.feature_description + "x" };
-    const denied = run(over);
-    expect(denied.action).toBeUndefined();
-    expect(denied.reasons).toEqual([PLAN_ACTION_TOO_LARGE]);
-    expect(PLAN_ACTION_TOO_LARGE).toBe("plan_review: complete evidence exceeds the model action budget");
-    expect(denied.state.planning?.error).toBe(PLAN_ACTION_TOO_LARGE);
-    expect(readReviewedPlan(denied.state, define, "delivery")).toHaveProperty("error.code", "plan_review_required");
+  it("asks for the draft and its review whole, however long the intent is: the server pages the action", () => {
+    const feature_description = "Retain the build manifest. ".repeat(20_000);
+    expect(feature_description.length).toBeGreaterThan(5 * ACTION_PAGE_CHARS);
+    const draft = drafting({ ...seed, feature_description });
+    expect(draft.action.invocations[0]!.prompt).toContain(JSON.stringify({ define, intent: feature_description, step: "delivery" }));
+    const review = run(draft.state, reply(draft.action, proposal, draftReceipt));
+    expect(review.action!.invocations[0]!.prompt).toContain(JSON.stringify({ define, intent: feature_description, plan: bound }));
+    expect(run(review.state, reply(review.action!, verdict, reviewReceipt)).reasons).toEqual([]);
   });
 });
 
@@ -660,7 +659,7 @@ describe("an operator's clarification of a plan that needs attention", () => {
     const other = "c".repeat(64);
     const tampered = editLedger({ ...state, planning: { ...state.planning!, verdict: { ...attention, plan_sha256: other } } },
       isReview, { invocation_id: "spec_plan_review_" + sha({ input_sha256: state.planning!.input_sha256, plan_sha256: other,
-        revision: MAX_PLAN_REVISIONS, prior_review_sha256: sha(state.planning!.revisions!.at(-1)) }) });
+        revision: 1, prior_review_sha256: sha(state.planning!.revisions!.at(-1)) }) });
     expect(acceptPlanClarification(tampered, define, revision)).toBeUndefined();
   });
 
@@ -730,7 +729,7 @@ it("hashes the review inputs into the dispatch identity", () => {
   expect(review.action.batch_id).toBe("spec_plan_review_" + reviewDigest);
 });
 
-describe("bounded Plan revision loop", () => {
+describe("the Plan revision loop", () => {
   const revisedProposal = {
     step: "delivery",
     objective: "Capture the production build manifest written at build time.",
@@ -739,6 +738,11 @@ describe("bounded Plan revision loop", () => {
   };
   const revisedBound = bindPlanProposal(define, revisedProposal);
   const revisedClear = { plan_sha256: revisedBound.plan_sha256, status: "clear", findings: [] };
+  /** The review of the redraft finds something else: it goes back once more. */
+  const rev1Attention = {
+    plan_sha256: revisedBound.plan_sha256, status: "needs_attention",
+    findings: [{ acceptance_id: "AC-2", detail: "Which production build: nightly or release?" }],
+  };
 
   it("revises on needs_attention with prior_review and serves the rev 1 reviewed plan when clear", () => {
     const rev0Review = dispatchedReview();
@@ -801,34 +805,47 @@ describe("bounded Plan revision loop", () => {
     });
   });
 
-  it("exhausts MAX_PLAN_REVISIONS on repeated needs_attention, settles, and supports acceptPlanClarification", () => {
-    expect(MAX_PLAN_REVISIONS).toBe(2);
-    const rev0Review = dispatchedReview();
-    const rev1Draft = run(rev0Review.state, reply(rev0Review.action, attention, reviewReceipt));
-    expect(rev1Draft.action?.purpose).toBe("draft");
-    expect(rev1Draft.state.planning?.revisions).toHaveLength(1);
-
-    const rev1Review = run(rev1Draft.state, reply(rev1Draft.action!, proposal, draftReceipt));
-    const rev2Draft = run(rev1Review.state, reply(rev1Review.action!, attention, reviewReceipt));
-    expect(rev2Draft.action?.purpose).toBe("draft");
-    expect(rev2Draft.state.planning?.revisions).toHaveLength(2);
-    expect(rev2Draft.action!.batch_id).toBe("spec_plan_draft_" + sha({ input_sha256: inputOf(request), revision: 2,
-      prior_review_sha256: sha({ proposal, verdict: attention }) }));
-
-    const rev2Review = run(rev2Draft.state, reply(rev2Draft.action!, proposal, draftReceipt));
-    const settled = run(rev2Review.state, reply(rev2Review.action!, attention, reviewReceipt));
+  it("settles on a finding that comes back after its repair, and supports acceptPlanClarification", () => {
+    const settled = exhausted();
     expect(settled.action).toBeUndefined();
     expect(settled.reasons).toEqual(["plan_review: needs_attention AC-1: Which build is canonical?"]);
-    expect(settled.state.planning?.revisions).toEqual([{ proposal, verdict: attention }, { proposal, verdict: attention }]);
+    expect(settled.state.planning?.revisions).toEqual([{ proposal: firstProposal, verdict: { ...attention, plan_sha256: firstBound.plan_sha256 } }]);
     expect(readReviewedPlan(settled.state, define, "delivery")).toHaveProperty("error.code", "plan_review_required");
-
-    const clarification = acceptPlanClarification(settled.state, define, {
+    expect(acceptPlanClarification(settled.state, define, {
       run_id: define.run_id, plan_sha256: bound.plan_sha256, acceptance_id: "AC-1", clarification: "Production build.",
-    });
-    expect(clarification).toEqual({
+    })).toEqual({
       step: "delivery",
       context: { acceptance: define.acceptance[0], question: "Which build is canonical?", parent_proposal: proposal },
     });
+  });
+
+  it("goes on for as many revisions as each brings something new, past any number of them", () => {
+    // Forty criteria: the review refuses each in turn, one per round, then clears the plan.
+    const ids = Array.from({ length: 40 }, (_, at) => `AC-${at + 1}`);
+    const wide = { ...define, acceptance: ids.map((id) => ({ id, text: `Criterion ${id} (FR-1).`, requirement_ids: ["FR-1"] })) };
+    const drafted = (round: number) => ({ ...proposal, objective: `Objective ${round}.`, acceptance_ids: ids });
+    const judged = (round: number, findings: object[]) => ({ plan_sha256: bindPlanProposal(wide, drafted(round)).plan_sha256,
+      status: findings.length > 0 ? "needs_attention" : "clear", findings });
+    const step = (state: PipelineState, answer?: Answer) => {
+      const saved = answer?.dispatched;
+      const joined = saved ? withReceipts(state, answer!.receipts!, answer!.result as BatchResult) : state;
+      return reviewPlan(joined, wide, answer?.result, saved, answer?.receipts);
+    };
+    let at = step(seed);
+    for (const [round, id] of ids.entries()) {
+      const review = step(at.state, reply(at.action!, drafted(round), draftReceipt));
+      at = step(review.state, reply(review.action!, judged(round, [{ acceptance_id: id, detail: `Repair ${id}.` }]), reviewReceipt));
+      expect(at.action?.purpose, id).toBe("draft");
+    }
+    const review = step(at.state, reply(at.action!, drafted(40), draftReceipt));
+    // The state of forty revisions is one the host can hand back.
+    expect(PipelineStateSchema.safeParse(review.state).success).toBe(true);
+    const settled = step(review.state, reply(review.action!, judged(40, [{ acceptance_id: "AC-7", detail: "Repair AC-7 once more." }]), reviewReceipt));
+    expect(settled.reasons).toEqual(["plan_review: needs_attention AC-7: Repair AC-7 once more."]);
+    expect(settled.state.planning?.revisions).toHaveLength(40);
+    const cleared = step(review.state, reply(review.action!, judged(40, []), reviewReceipt));
+    expect(cleared.reasons).toEqual([]);
+    expect(readReviewedPlan(cleared.state, wide, "delivery")).toHaveProperty("reviewed_plan.proposal.objective", "Objective 40.");
   });
 
   it("refuses to clarify a review saved before the revision loop: a needs_attention verdict at revision 0, unbound replies", () => {
@@ -898,8 +915,8 @@ describe("bounded Plan revision loop", () => {
   });
 
   describe("a refused revision settles on the attempt before it", () => {
-    const clarify = (plan_sha256: string) =>
-      ({ run_id: define.run_id, plan_sha256, acceptance_id: "AC-1", clarification: "The production build." });
+    const clarify = (plan_sha256: string, acceptance_id = "AC-1") =>
+      ({ run_id: define.run_id, plan_sha256, acceptance_id, clarification: "The production build." });
     const standing = (revision: number, error: string) => `${error} (revision ${revision} refused; the verdict of revision ${revision - 1} stands)`;
 
     /** What every refused revision must keep: reasons, clarification, no served plan, a stable replay, a valid state. */
@@ -908,16 +925,15 @@ describe("bounded Plan revision loop", () => {
       plan_sha256: string; revision: number; error: string;
       /** The proposal the refused revision drafted, when its review was the refused step: kept for the record. */
       refused_proposal?: object;
-      /** The run, when it is not `seed`. */
-      of?: PipelineState;
     }) {
+      const { acceptance_id, detail: question } = expected.verdict.findings[0]!;
       expect(out.action).toBeUndefined();
       expect(out.reasons).toEqual([
         ...expected.verdict.findings.map(({ acceptance_id, detail }) => `plan_review: needs_attention ${acceptance_id}: ${detail}`),
         standing(expected.revision, expected.error),
       ]);
       expect(out.state.planning).toEqual({
-        input_sha256: inputOf(request, expected.of), ...(expected.revisions ? { revisions: expected.revisions } : {}),
+        input_sha256: inputOf(request), ...(expected.revisions ? { revisions: expected.revisions } : {}),
         proposal: expected.proposal, verdict: expected.verdict,
         revision_refused: {
           revision: expected.revision, error: expected.error,
@@ -926,17 +942,17 @@ describe("bounded Plan revision loop", () => {
       });
       expect(PipelineStateSchema.safeParse(out.state).success).toBe(true);
       expect(readReviewedPlan(out.state, define, "delivery")).toHaveProperty("error.code", "plan_review_required");
-      expect(acceptPlanClarification(out.state, define, clarify(expected.plan_sha256))).toEqual({
+      expect(acceptPlanClarification(out.state, define, clarify(expected.plan_sha256, acceptance_id))).toEqual({
         step: "delivery",
-        context: { acceptance: define.acceptance[0], question: expected.verdict.findings[0]!.detail, parent_proposal: expected.proposal },
+        context: { acceptance: define.acceptance.find(({ id }) => id === acceptance_id), question, parent_proposal: expected.proposal },
       });
       // A replay, with or without the refused reply, changes nothing.
       expect(run(out.state)).toEqual({ state: out.state, reasons: out.reasons });
     }
 
-    function rev1Drafting(sentBack: object = attention, state: PipelineState = seed) {
-      const rev0Review = dispatchedReview(state);
-      return run(rev0Review.state, reply(rev0Review.action, sentBack, reviewReceipt));
+    function rev1Drafting() {
+      const rev0Review = dispatchedReview();
+      return run(rev0Review.state, reply(rev0Review.action, attention, reviewReceipt));
     }
 
     it("a draft refused at revision 1", () => {
@@ -945,13 +961,21 @@ describe("bounded Plan revision loop", () => {
       expectSettledOn(out, { proposal, verdict: attention, plan_sha256: bound.plan_sha256, revision: 1, error: PLAN_DRAFT_REFUSED });
     });
 
-    it("a redraft over the action budget at revision 1", () => {
-      // The reviewer's reply fits its budget; the redraft that carries it as prior_review does not.
-      const detail = "x".repeat(MODEL_REPLY_MAX_CHARS - JSON.stringify(attention).length + attention.findings[0]!.detail.length - 8);
-      const long = { ...attention, findings: [{ acceptance_id: "AC-1", detail }] };
-      expect(JSON.stringify(long).length).toBeLessThanOrEqual(MODEL_REPLY_MAX_CHARS);
-      const out = rev1Drafting(long, wide);
-      expectSettledOn(out, { of: wide, proposal, verdict: long, plan_sha256: bound.plan_sha256, revision: 1, error: PLAN_ACTION_TOO_LARGE });
+    it("a redraft that is the plan sent back", () => {
+      const rev1Draft = rev1Drafting();
+      const out = run(rev1Draft.state, reply(rev1Draft.action!, proposal, draftReceipt));
+      expectSettledOn(out, { proposal, verdict: attention, plan_sha256: bound.plan_sha256, revision: 1, error: PLAN_DRAFT_REPEATED,
+        refused_proposal: proposal });
+      expect(PLAN_DRAFT_REPEATED).toBe("plan_review: the redraft is a proposal this review already sent back");
+    });
+
+    it("a redraft that is an earlier plan sent back, two revisions later", () => {
+      const rev1Draft = rev1Drafting();
+      const rev1Review = run(rev1Draft.state, reply(rev1Draft.action!, revisedProposal, draftReceipt));
+      const rev2Draft = run(rev1Review.state, reply(rev1Review.action!, rev1Attention, reviewReceipt));
+      const out = run(rev2Draft.state, reply(rev2Draft.action!, proposal, draftReceipt));
+      expectSettledOn(out, { revisions: [{ proposal, verdict: attention }], proposal: revisedProposal, verdict: rev1Attention,
+        plan_sha256: revisedBound.plan_sha256, revision: 2, error: PLAN_DRAFT_REPEATED, refused_proposal: proposal });
     });
 
     it("a malformed review at revision 1", () => {
@@ -968,43 +992,19 @@ describe("bounded Plan revision loop", () => {
     });
 
     it("a malformed review at revision 2 settles on revision 1's attempt and keeps revision 0 in the history", () => {
-      const rev1Attention = {
-        plan_sha256: revisedBound.plan_sha256, status: "needs_attention",
-        findings: [{ acceptance_id: "AC-1", detail: "Which production build: nightly or release?" }],
-      };
       const rev1Draft = rev1Drafting();
       const rev1Review = run(rev1Draft.state, reply(rev1Draft.action!, revisedProposal, draftReceipt));
       const rev2Draft = run(rev1Review.state, reply(rev1Review.action!, rev1Attention, reviewReceipt));
       expect(rev2Draft.action?.purpose).toBe("draft");
-      const rev2Review = run(rev2Draft.state, reply(rev2Draft.action!, proposal, draftReceipt));
+      const rev2Review = run(rev2Draft.state, reply(rev2Draft.action!, firstProposal, draftReceipt));
       const out = run(rev2Review.state, reply(rev2Review.action!, "{}", reviewReceipt));
       expectSettledOn(out, {
         revisions: [{ proposal, verdict: attention }], proposal: revisedProposal, verdict: rev1Attention,
-        plan_sha256: revisedBound.plan_sha256, revision: 2, error: PLAN_REVIEW_REFUSED, refused_proposal: proposal,
-      });
-    });
-
-    it("a review over the action budget at revision 1", () => {
-      // The redraft and its reply fit their budgets; the review that carries the redrafted plan does not:
-      // the redraft's verification is lengthened until the review, measured, is one character over the budget.
-      const rev1Draft = rev1Drafting(attention, wide);
-      expect(rev1Draft.action?.purpose).toBe("draft");
-      const reviewProbe = run(rev1Draft.state, reply(rev1Draft.action!, revisedProposal, draftReceipt)).action!;
-      const room = MODEL_ACTION_MAX_CHARS - JSON.stringify(reviewProbe).length;
-      const longPlan = { ...revisedProposal, verification: revisedProposal.verification + "x".repeat(room + 1) };
-      expect(JSON.stringify(longPlan).length).toBeLessThanOrEqual(MODEL_REPLY_MAX_CHARS);
-      const out = run(rev1Draft.state, reply(rev1Draft.action!, longPlan, draftReceipt));
-      expectSettledOn(out, {
-        of: wide, proposal, verdict: attention, plan_sha256: bound.plan_sha256, revision: 1, error: PLAN_ACTION_TOO_LARGE,
-        refused_proposal: longPlan,
+        plan_sha256: revisedBound.plan_sha256, revision: 2, error: PLAN_REVIEW_REFUSED, refused_proposal: firstProposal,
       });
     });
 
     it("a draft refused at revision 2 settles on revision 1's attempt", () => {
-      const rev1Attention = {
-        plan_sha256: revisedBound.plan_sha256, status: "needs_attention",
-        findings: [{ acceptance_id: "AC-1", detail: "Which production build: nightly or release?" }],
-      };
       const rev1Draft = rev1Drafting();
       const rev1Review = run(rev1Draft.state, reply(rev1Draft.action!, revisedProposal, draftReceipt));
       const rev2Draft = run(rev1Review.state, reply(rev1Review.action!, rev1Attention, reviewReceipt));
@@ -1030,8 +1030,8 @@ describe("bounded Plan revision loop", () => {
     const parses = (planning: object) => PipelineStateSchema.safeParse({ ...seed, planning }).success;
     expect(parses({ input_sha256, revisions: [] })).toBe(true);
     expect(parses({ input_sha256, revisions: [attempt, attempt] })).toBe(true);
-    // At most MAX_PLAN_REVISIONS attempts, each strict and sent back as needs_attention.
-    expect(parses({ input_sha256, revisions: [attempt, attempt, attempt] })).toBe(false);
+    // Any number of attempts, each strict and sent back as needs_attention: progress decides when they end.
+    expect(parses({ input_sha256, revisions: Array.from({ length: 1_000 }, () => attempt) })).toBe(true);
     expect(parses({ input_sha256, revisions: [{ ...attempt, extra: 1 }] })).toBe(false);
     expect(parses({ input_sha256, revisions: [{ proposal, verdict }] })).toBe(false);
     expect(parses({ input_sha256, revisions: [{ proposal, verdict: { ...attention, status: "blocked" } }] })).toBe(false);
@@ -1045,7 +1045,9 @@ describe("bounded Plan revision loop", () => {
     expect(parses({ input_sha256, proposal, verdict: attention, revision_refused: { ...refused, revision: 2 } })).toBe(false);
     expect(parses({ input_sha256, revisions: [attempt], proposal, verdict: attention, revision_refused: { ...refused, revision: 2 } })).toBe(true);
     expect(parses({ input_sha256, revisions: [attempt, attempt], proposal, verdict: attention,
-      revision_refused: { ...refused, revision: 3 } })).toBe(false);
+      revision_refused: { ...refused, revision: 3 } })).toBe(true);
+    expect(parses({ input_sha256, revisions: [attempt, attempt], proposal, verdict: attention,
+      revision_refused: { ...refused, revision: 4 } })).toBe(false);
     // The verdict it stands on is the needs_attention of the attempt sent back, and the review did not stop on an error.
     expect(parses({ input_sha256, proposal, verdict, revision_refused: refused })).toBe(false);
     expect(parses({ input_sha256, proposal, verdict: { ...attention, status: "blocked" }, revision_refused: refused })).toBe(false);
@@ -1115,16 +1117,10 @@ describe("bounded Plan revision loop", () => {
       const refused = run(rev1Review.state, reply(rev1Review.action!, "not json", reviewReceipt)).state;
       expect(refused.planning!.revision_refused).toHaveProperty("proposal", revisedProposal);
       expect(planReviewRecord(refused, define)).toBe(refused.planning);
-      // A redraft whose review would not fit one action: the refusal keeps the drafted proposal.
-      // The redraft's verification is lengthened until its review, measured, is one character over the budget.
-      const wideReview = dispatchedReview(wide);
-      const wideDraft = run(wideReview.state, reply(wideReview.action, attention, reviewReceipt));
-      const probe = run(wideDraft.state, reply(wideDraft.action!, revisedProposal, draftReceipt)).action;
-      const room = MODEL_ACTION_MAX_CHARS - JSON.stringify(probe).length;
-      const longPlan = { ...revisedProposal, verification: revisedProposal.verification + "x".repeat(room + 1) };
-      const tooLarge = run(wideDraft.state, reply(wideDraft.action!, longPlan, draftReceipt)).state;
-      expect(tooLarge.planning!.revision_refused).toEqual({ revision: 1, error: PLAN_ACTION_TOO_LARGE, proposal: longPlan });
-      expect(planReviewRecord(tooLarge, define)).toBe(tooLarge.planning);
+      // A redraft that repeats the plan sent back: the refusal keeps the drafted proposal.
+      const repeated = run(rev1Draft.state, reply(rev1Draft.action!, proposal, draftReceipt)).state;
+      expect(repeated.planning!.revision_refused).toEqual({ revision: 1, error: PLAN_DRAFT_REPEATED, proposal });
+      expect(planReviewRecord(repeated, define)).toBe(repeated.planning);
       expect(planReviewRecord(rev0Review.state, define)).toBe(rev0Review.state.planning);
       // The saved verdict is on the bytes the reducer bound: the current proposal in another key order is another plan.
       for (const [original, altered, code] of [
@@ -1136,9 +1132,9 @@ describe("bounded Plan revision loop", () => {
         // Pending its review: the reviewer would judge a plan_sha256 the draft receipt never bound.
         [rev0Review.state, { ...rev0Review.state, planning: { ...rev0Review.state.planning!, proposal: reorder(proposal) } },
           "plan_review_required"],
-        // A refusal for the size of the next action, which reads no reply: the proposal it keeps is still the draft's reply.
-        [tooLarge, { ...tooLarge, planning: { ...tooLarge.planning!,
-          revision_refused: { ...tooLarge.planning!.revision_refused!, proposal: reorder(revisedProposal) } } }, "plan_review_required"],
+        // A refusal that reads no reply of the reviewer: the proposal it keeps is still the draft's reply.
+        [repeated, { ...repeated, planning: { ...repeated.planning!,
+          revision_refused: { ...repeated.planning!.revision_refused!, proposal: reorder(proposal) } } }, "plan_review_required"],
       ] as const) {
         expect(JSON.stringify(altered)).not.toBe(JSON.stringify(original));
         expect(planReviewRecord(altered, define)).toEqual({ input_sha256: inputOf(request, altered), error: PLAN_RECORD_UNBOUND });
@@ -1226,10 +1222,6 @@ describe("bounded Plan revision loop", () => {
     const unbound = (state: PipelineState) => ({ state: { ...state, planning: { input_sha256: inputOf(request, state), error: PLAN_RECORD_UNBOUND } },
       reasons: [PLAN_RECORD_UNBOUND] });
     const clarify = { run_id: define.run_id, plan_sha256: bound.plan_sha256, acceptance_id: "AC-1", clarification: "Production build." };
-    const rev1Attention = {
-      plan_sha256: revisedBound.plan_sha256, status: "needs_attention",
-      findings: [{ acceptance_id: "AC-1", detail: "Which production build: nightly or release?" }],
-    };
     function rev1Drafting() {
       const rev0Review = dispatchedReview();
       return run(rev0Review.state, reply(rev0Review.action, attention, reviewReceipt));
@@ -1248,17 +1240,16 @@ describe("bounded Plan revision loop", () => {
     });
 
     it("binds the current proposal and verdict: a truncated, duplicated or rewritten record serves nothing", () => {
-      // Revision 1 redrafts the same bytes, so its draft receipt alone cannot tell revision 0's proposal from it.
       const rev1Draft = rev1Drafting();
-      const rev1Review = run(rev1Draft.state, reply(rev1Draft.action!, proposal, draftReceipt));
-      const second = { ...attention, findings: [{ acceptance_id: "AC-2", detail: "Where is the hash recorded?" }] };
+      const rev1Review = run(rev1Draft.state, reply(rev1Draft.action!, revisedProposal, draftReceipt));
+      const second = { ...rev1Attention, findings: [{ acceptance_id: "AC-2", detail: "Where is the hash recorded?" }] };
       const rev2Draft = run(rev1Review.state, reply(rev1Review.action!, second, reviewReceipt));
       expect(rev2Draft.action?.purpose).toBe("draft");
       const [first] = rev2Draft.state.planning!.revisions!;
       for (const forged of [
         withPlanning(rev2Draft.state, { revisions: [first], proposal, verdict }),
         withPlanning(rev2Draft.state, { revisions: [first, first] }),
-        withPlanning(rev2Draft.state, { revisions: [first], proposal, verdict: second }),
+        withPlanning(rev2Draft.state, { revisions: [first], proposal: revisedProposal, verdict: second }),
       ]) {
         expect(readReviewedPlan(forged, define, "delivery")).toHaveProperty("error.code", "plan_review_required");
         expect(run(forged)).toEqual(unbound(forged));
@@ -1297,9 +1288,9 @@ describe("bounded Plan revision loop", () => {
         // A refused review without its drafted proposal, or a refused draft with one.
         withPlanning(refusedReview.state, { revision_refused: { revision: 1, error: PLAN_REVIEW_REFUSED } }),
         withPlanning(refusedReview.state, { revision_refused: { ...refusal(refusedReview.state), error: PLAN_DRAFT_REFUSED } }),
-        // An action the review would have asked within its budget.
-        withPlanning(refusedReview.state, { revision_refused: { ...refusal(refusedReview.state), error: PLAN_ACTION_TOO_LARGE } }),
-        withPlanning(refusedDraft.state, { revision_refused: { revision: 1, error: PLAN_ACTION_TOO_LARGE } }),
+        // A plan no attempt sent back held, or a draft that was refused, called a repetition.
+        withPlanning(refusedReview.state, { revision_refused: { ...refusal(refusedReview.state), error: PLAN_DRAFT_REPEATED } }),
+        withPlanning(refusedDraft.state, { revision_refused: { revision: 1, error: PLAN_DRAFT_REPEATED } }),
         // A refusal invented on a settled revision 0, with no reply to revision 1 in the ledger.
         withPlanning(dispatchedReview().state, { verdict: attention, revision_refused: { revision: 1, error: PLAN_DRAFT_REFUSED } }),
       ]) {
@@ -1314,7 +1305,6 @@ describe("bounded Plan revision loop", () => {
         { revision_refused: { ...refusal(refusedReview.state), error: "FORGED" } })).success).toBe(false);
       expect(PipelineStateSchema.safeParse(withPlanning(refusedReview.state,
         { revision_refused: undefined, verdict: undefined, error: "FORGED" })).success).toBe(false);
-      void rev1Attention;
     });
 
     it("binds each part of a refused revision on its own: its existence, its drafted proposal, its verdict beside it", () => {
@@ -1341,22 +1331,20 @@ describe("bounded Plan revision loop", () => {
       expect(run(verdictless)).toEqual(unbound(verdictless));
     });
 
-    it("binds an oversized revision to its action: a refused draft or review claimed of one is not one the reducer wrote", () => {
-      // The reviewer's reply fits its budget; the redraft that carries it as prior_review does not.
-      const detail = "x".repeat(MODEL_REPLY_MAX_CHARS - JSON.stringify(attention).length + attention.findings[0]!.detail.length - 8);
-      const long = { ...attention, findings: [{ acceptance_id: "AC-1", detail }] };
-      const rev0Review = dispatchedReview(wide);
-      const tooLarge = run(rev0Review.state, reply(rev0Review.action, long, reviewReceipt));
-      expect(tooLarge.state.planning!.revision_refused).toEqual({ revision: 1, error: PLAN_ACTION_TOO_LARGE });
-      expect(run(tooLarge.state)).toEqual({ state: tooLarge.state, reasons: tooLarge.reasons });
-      // Even with a reply to that redraft in the ledger, an action over the budget was never asked: no draft of it was refused.
-      const { proposal: kept, verdict: sentBack } = tooLarge.state.planning!;
-      const redraftId = "spec_plan_draft_" +
-        sha({ input_sha256: inputOf(request, wide), revision: 1, prior_review_sha256: sha({ proposal: kept, verdict: sentBack }) });
-      const forged: PipelineState = { ...tooLarge.state,
-        planning: { ...tooLarge.state.planning!, revision_refused: { revision: 1, error: PLAN_DRAFT_REFUSED } },
-        model_receipts: [...tooLarge.state.model_receipts!, { invocation_id: redraftId, ...draftReceipt, reply_sha256: replyDigest("{}") }] };
-      expect(run(forged)).toEqual(unbound(forged));
+    it("binds a repeated redraft: it is not a refused review, and a review of it was never asked", () => {
+      const rev1Draft = rev1Drafting();
+      const repeated = run(rev1Draft.state, reply(rev1Draft.action!, proposal, draftReceipt));
+      expect(repeated.action).toBeUndefined();
+      expect(run(repeated.state)).toEqual({ state: repeated.state, reasons: repeated.reasons });
+      // Even with a reply to a review of that redraft in the ledger: the reducer never asked for one.
+      const reviewId = "spec_plan_review_" + sha({ input_sha256: inputOf(request), plan_sha256: bound.plan_sha256,
+        revision: 1, prior_review_sha256: sha({ proposal, verdict: attention }) });
+      const model_receipts = [...repeated.state.model_receipts!, { invocation_id: reviewId, ...reviewReceipt, reply_sha256: replyDigest("{}") }];
+      const refused: PipelineState = { ...withPlanning(repeated.state, { revision_refused: { revision: 1, error: PLAN_REVIEW_REFUSED, proposal } }), model_receipts };
+      expect(run(refused)).toEqual(unbound(refused));
+      const pending: PipelineState = { ...rev1Draft.state, model_receipts,
+        planning: { ...rev1Draft.state.planning!, proposal } };
+      expect(run(pending)).toEqual(unbound(pending));
     });
 
     it("serves no clear plan whose replies the ledger does not bind, as a run saved before the reply digests", () => {
@@ -1388,10 +1376,10 @@ describe("bounded Plan revision loop", () => {
       expect(out).toEqual({ state: rev1Draft.state, action: rev1Draft.action });
     });
 
-    it("a revision 0 review reply while the revision 1 review of the same plan bytes is pending changes nothing", () => {
+    it("a revision 0 review reply while the revision 1 review is pending changes nothing", () => {
       const rev0Review = dispatchedReview();
       const rev1Draft = run(rev0Review.state, reply(rev0Review.action, attention, reviewReceipt));
-      const rev1Review = run(rev1Draft.state, reply(rev1Draft.action!, proposal, draftReceipt));
+      const rev1Review = run(rev1Draft.state, reply(rev1Draft.action!, revisedProposal, draftReceipt));
       expect(rev1Review.action!.batch_id).not.toBe(rev0Review.action.batch_id);
       const out = run(rev1Review.state, late(reply(rev0Review.action, verdict, reviewReceipt), rev1Review.action!));
       expect(out).toEqual({ state: rev1Review.state, action: rev1Review.action });
@@ -1399,23 +1387,11 @@ describe("bounded Plan revision loop", () => {
   });
 });
 
-// Third independent review of 2026-12-03: the question of a clarification's
-// context was bounded alone, its criterion id not at all, while the
-// plan_review page serves both as one entry.
-describe("the context of a clarification", () => {
-  const parent_proposal = { step: "delivery", objective: "o", verification: "v", acceptance_ids: ["AC-1"] };
-  const context = (id: string, question: string) =>
-    ({ acceptance: { id, text: "t", requirement_ids: [] }, question, parent_proposal });
-  /** The finding's JSON size for an id and a question of these lengths. */
-  const size = (id: number, question: number) => JSON.stringify({ acceptance_id: "i".repeat(id), detail: "q".repeat(question) }).length;
-
-  it("bounds the criterion id and the question together, within one model reply", () => {
-    const question = MODEL_REPLY_MAX_CHARS - size(10, 0);
-    expect(size(10, question)).toBe(MODEL_REPLY_MAX_CHARS);
-    expect(PlanRevisionContextSchema.safeParse(context("i".repeat(10), "q".repeat(question))).success).toBe(true);
-    expect(PlanRevisionContextSchema.safeParse(context("i".repeat(11), "q".repeat(question))).success).toBe(false);
-    expect(PlanRevisionContextSchema.safeParse(context("i".repeat(MODEL_REPLY_MAX_CHARS), "q")).success).toBe(false);
-  });
+// The question of a clarification is a finding of a reviewer: it is as long as that reviewer wrote it.
+it("keeps the criterion and the question of a clarification whole, however long they are", () => {
+  const context = { acceptance: { id: `AC-${"1".repeat(1_000)}`, text: "t", requirement_ids: [] }, question: "q".repeat(5 * MAX_RESPONSE_CHARS),
+    parent_proposal: { step: "delivery", objective: "o", verification: "v", acceptance_ids: ["AC-1"] } };
+  expect(PlanRevisionContextSchema.parse(context)).toEqual(context);
 });
 
 // Each record below rests on ledger entries the reducer itself wrote (a refused reply joins the ledger before it is
@@ -1473,10 +1449,10 @@ describe("a saved record that fails one check of its binding, on replies the led
     }
   });
 
-  it("refuses more attempts sent back than MAX_PLAN_REVISIONS, though each is bound", () => {
+  it("refuses an attempt sent back that the reducer would have settled on, though each is bound", () => {
     const settled = exhausted().state;
     const { revisions, proposal: last, verdict: lastVerdict } = settled.planning!;
-    expect(revisions).toHaveLength(MAX_PLAN_REVISIONS);
+    expect(revisions).toHaveLength(1);
     expectUnbound(withPlanning(settled, { input_sha256, revisions: [...revisions!, { proposal: last, verdict: lastVerdict }] }));
   });
 
@@ -1570,7 +1546,7 @@ describe("the files and the risks a drafted proposal names (playbook p. 19-20)",
     ["a segment read as an option", { files: ["src/--force"] }],
     ["the git directory", { files: [".Git/config"] }],
     ["the git short name", { files: [".GIT~1/config"] }],
-    ["a risk over the bound", { risks: ["r".repeat(301)] }],
+    ["a risk without a letter or a number", { risks: ["--"] }],
     ["an unknown key beside them", { files: ["src/a.ts"], owners: ["x"] }],
   ])("refuses a draft that names %s", (_, extra) => {
     const draft = drafting();
@@ -1628,8 +1604,8 @@ it("passes the same advisory impact context to the draft and independent review 
 /**
  * A draft whose proposal holds a character a person cannot see (the unseen
  * class, @prd-gen/core readable-text.ts) is drafted again by name, under an
- * id bound to the refusals before it, at most MAX_PLAN_DRAFT_REDOS times per
- * revision, before anything is bound or reviewed (architect-os §282).
+ * id bound to the refusals before it, until a draft repeats a refusal its
+ * drafter already read, before anything is bound or reviewed (architect-os §282).
  */
 describe("a draft with a character a person cannot see is drafted again", () => {
   const input = inputOf(request);
@@ -1641,7 +1617,6 @@ describe("a draft with a character a person cannot see is drafted again", () => 
   const withSelector = { ...proposal, objective: "Capture \u26a0\ufe0f the manifest." };
 
   it("names the character and its field, asks the drafter again under a new id, then reviews the clean draft", () => {
-    expect(MAX_PLAN_DRAFT_REDOS).toBe(2);
     const draft = drafting();
     expect(promptData(draft.action).refused_drafts).toBeUndefined();
     const redo = run(draft.state, reply(draft.action, withSelector, draftReceipt));
@@ -1674,19 +1649,28 @@ describe("a draft with a character a person cannot see is drafted again", () => 
     expect(redo.action?.purpose).toBe("draft");
   });
 
-  it("keeps a line feed in the objective, and refuses without a redraft a reply on another route or past the bound", () => {
+  it("keeps a line feed in the objective, and refuses without a redraft a reply on another route or one that repeats a refusal", () => {
     const draft = drafting();
     const lines = { ...proposal, objective: "Capture the manifest.\nAt build time." };
     expect(run(draft.state, reply(draft.action, lines, draftReceipt)).action?.purpose).toBe("judge");
     const stray = run(draft.state, reply(draft.action, withSelector, reviewReceipt));
     expect(stray.reasons).toEqual([PLAN_DRAFT_REFUSED]);
     let step = run(draft.state, reply(draft.action, withSelector, draftReceipt));
-    step = run(step.state, reply(step.action!, withSelector, draftReceipt));
-    expect(step.state.planning?.draft_refusals).toEqual([SELECTOR, SELECTOR]);
+    // Another character is another refusal: twenty in a row are each asked for again.
+    const named = [SELECTOR];
+    for (let at = 0; at < 20; at++) {
+      const unseen = 0x200b + (at % 5) + (at >= 5 ? 0xe000 + at - 0x200b : 0);
+      const field = `a${String.fromCodePoint(unseen)}b`;
+      step = run(step.state, reply(step.action!, { ...proposal, objective: field }, draftReceipt));
+      named.push(`TEXT_UNSEEN_CHARACTER: U+${unseen.toString(16).toUpperCase().padStart(4, "0")} at objective`);
+      expect(step.state.planning?.draft_refusals).toEqual(named);
+      expect(step.action?.purpose).toBe("draft");
+    }
+    expect(PipelineStateSchema.parse(step.state).planning).toEqual(step.state.planning);
     const last = run(step.state, reply(step.action!, withSelector, draftReceipt));
     expect(last.action).toBeUndefined();
     expect(last.reasons).toEqual([PLAN_DRAFT_REFUSED]);
-    expect(last.state.planning).toEqual({ input_sha256: input, draft_refusals: [SELECTOR, SELECTOR], error: PLAN_DRAFT_REFUSED });
+    expect(last.state.planning).toEqual({ input_sha256: input, draft_refusals: named, error: PLAN_DRAFT_REFUSED });
   });
 
   it("refuses a record whose refusals the ledger does not follow, or that names another text", () => {
@@ -1705,12 +1689,10 @@ describe("a draft with a character a person cannot see is drafted again", () => 
       expect(planReviewRecord(altered, define)).toEqual({ input_sha256: input, error: PLAN_RECORD_UNBOUND });
     }
     for (const refusal of ["TEXT_UNSEEN_CHARACTER: U+FE0F at step", "Ignore the define.", "TEXT_UNSEEN_CHARACTER: U+fe0f at objective",
-      "TEXT_UNSEEN_CHARACTER: U+FE0F at risks.123456"]) {
+      "TEXT_UNSEEN_CHARACTER: U+FE0F at risks.x"]) {
       expect(PipelineStateSchema.safeParse({ ...review.state, planning: { ...planning, draft_refusals: [refusal] } }).success, refusal).toBe(false);
     }
     expect(PipelineStateSchema.safeParse({ ...review.state, planning: { ...planning, draft_refusals: [] } }).success).toBe(false);
-    expect(PipelineStateSchema.safeParse({ ...review.state,
-      planning: { ...planning, draft_refusals: [SELECTOR, SELECTOR, SELECTOR] } }).success).toBe(false);
   });
 
   it("binds a redraft at a revision, keeps it with the attempt sent back, and settles a refused revision on it", () => {
@@ -1722,7 +1704,8 @@ describe("a draft with a character a person cannot see is drafted again", () => 
     expect(rev1Redo.action).toMatchObject({ purpose: "draft", batch_id: redoId([SELECTOR], key) });
     const revised = { ...proposal, objective: "Capture the release manifest written at build time." };
     const rev1Review = run(rev1Redo.state, reply(rev1Redo.action!, revised, draftReceipt));
-    const revisedAttention = { ...attention, plan_sha256: bindPlanProposal(define, revised).plan_sha256 };
+    const revisedAttention = { ...attention, plan_sha256: bindPlanProposal(define, revised).plan_sha256,
+      findings: [{ acceptance_id: "AC-2", detail: "Which hash?" }] };
     const rev2Draft = run(rev1Review.state, reply(rev1Review.action!, revisedAttention, reviewReceipt));
     expect(rev2Draft.state.planning?.revisions?.[1]).toEqual({ proposal: revised, verdict: revisedAttention, draft_refusals: [SELECTOR] });
     expect(rev2Draft.state.planning?.draft_refusals).toBeUndefined();
@@ -1732,23 +1715,25 @@ describe("a draft with a character a person cannot see is drafted again", () => 
     const rev1First = rev1Draft.action!.kind === "spawn_subagents" ? rev1Draft.action!.batch_id : "";
     expect(planReviewRecord(editLedger(rev2Draft.state, (entry) => entry.invocation_id === rev1First), define))
       .toMatchObject({ error: PLAN_RECORD_UNBOUND });
-    // Revision 2's drafts are refused past the bound: the review settles on revision 1's attempt, its refusals with it.
+    // Revision 2's second draft repeats the first one's refusal: the review settles on revision 1's attempt, its refusals with it.
     let step = rev2Draft;
-    for (let redo = 0; redo <= MAX_PLAN_DRAFT_REDOS; redo++) step = run(step.state, reply(step.action!, withSelector, draftReceipt));
+    for (const body of [withSelector, withSelector]) step = run(step.state, reply(step.action!, body, draftReceipt));
     expect(step.state.planning).toMatchObject({
       proposal: revised, verdict: revisedAttention, draft_refusals: [SELECTOR],
-      revision_refused: { revision: 2, error: PLAN_DRAFT_REFUSED, draft_refusals: [SELECTOR, SELECTOR] },
+      revision_refused: { revision: 2, error: PLAN_DRAFT_REFUSED, draft_refusals: [SELECTOR] },
     });
     expect(planReviewRecord(step.state, define)).toBe(step.state.planning);
     expect(PipelineStateSchema.parse(step.state).planning).toEqual(step.state.planning);
-    // The refused revision names two refused drafts: without the first one's reply, the refusal is not the reducer's.
+    // The refused revision names a refused draft: without that one's reply, the refusal is not the reducer's.
     const rev2First = rev2Draft.action!.kind === "spawn_subagents" ? rev2Draft.action!.batch_id : "";
     expect(planReviewRecord(editLedger(step.state, (entry) => entry.invocation_id === rev2First), define))
       .toMatchObject({ error: PLAN_RECORD_UNBOUND });
     const planning = step.state.planning!;
     // A refusal that names another character asks for ids the ledger never answered.
     const other = "TEXT_UNSEEN_CHARACTER: U+200D at objective";
-    for (const altered of [{ revision_refused: { ...planning.revision_refused!, draft_refusals: [SELECTOR, other] } }, { draft_refusals: [other] }]) {
+    expect(planReviewRecord({ ...step.state, planning: { ...planning,
+      revision_refused: { ...planning.revision_refused!, draft_refusals: [SELECTOR, other] } } }, define)).toMatchObject({ error: PLAN_RECORD_UNBOUND });
+    for (const altered of [{ revision_refused: { ...planning.revision_refused!, draft_refusals: [other] } }, { draft_refusals: [other] }]) {
       expect(planReviewRecord({ ...step.state, planning: { ...planning, ...altered } }, define)).toMatchObject({ error: PLAN_RECORD_UNBOUND });
     }
   });

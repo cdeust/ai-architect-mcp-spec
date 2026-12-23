@@ -1,7 +1,7 @@
 /**
  * A Define as long as a real one, refused on one requirement whose false
- * statement the Overview makes too, then drafted again: every section fits as
- * it was drafted, and no section keeps what the review refused.
+ * statement the Overview makes too, then drafted again: every section is taken
+ * as it was drafted, and no section keeps what the review refused.
  *
  * source: architect-os run_mxhk, a Define accepted in a real run, whose
  * FR-010 names the link its Overview names, and which does not exist. The
@@ -11,9 +11,8 @@
 import { claimIdsInJudgePrompt } from "@prd-gen/verification";
 import { describe, expect, it } from "vitest";
 import { plannedSections } from "../section-plan.js";
-import { MODEL_ACTION_MAX_CHARS } from "../types/state/bounded-io.js";
 import { batches, DRAFT, drive, hostedState, pass } from "./hosted-define-fixture.js";
-import { grounding, head, id, largest, POLICY_TEXT, policySkills, revisionOf, sent } from "./full-share-fixture.js";
+import { grounding, head, id, POLICY_TEXT, policySkills, revisionOf } from "./long-define-fixture.js";
 
 const FALSE_LINK = "SECURITY.md#authority";
 const TRUE_LINK = "../SECURITY.md#authority";
@@ -61,10 +60,9 @@ describe.each(["tiny", "standard"] as const)("a real Define of a %s run, refused
   const { state, action, actions, reads } = run(size);
   const sections = plannedSections("feature", size);
 
-  it("fits as it was drafted, first and again: no section is asked to be shorter", () => {
+  it("is drafted once a round: no section is asked to be shorter", () => {
     expect(action).toMatchObject({ kind: "done", outcome: { status: "passed" } });
     expect(batches(actions, DRAFT)).toHaveLength(2 * sections.length);
-    expect(Math.max(...sent(actions).map(largest))).toBeLessThanOrEqual(MODEL_ACTION_MAX_CHARS);
   });
 
   it("gives the finding to the requirements and to each section drafted before them, and leaves the refused link nowhere", () => {

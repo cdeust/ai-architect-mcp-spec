@@ -136,7 +136,8 @@
      "attempt_log": [
       {
        "attempt": 1,
-       "violations_fed": []
+       "violations_fed": [],
+       "violations_found": []
       }
      ],
      "strategy_assignment": {
@@ -193,7 +194,8 @@
      "attempt_log": [
       {
        "attempt": 1,
-       "violations_fed": []
+       "violations_fed": [],
+       "violations_found": []
       }
      ],
      "strategy_assignment": {
@@ -254,7 +256,8 @@
      "attempt_log": [
       {
        "attempt": 1,
-       "violations_fed": []
+       "violations_fed": [],
+       "violations_found": []
       }
      ],
      "strategy_assignment": {
@@ -311,7 +314,8 @@
      "attempt_log": [
       {
        "attempt": 1,
-       "violations_fed": []
+       "violations_fed": [],
+       "violations_found": []
       }
      ],
      "strategy_assignment": {
@@ -1088,7 +1092,8 @@
      "attempt_log": [
       {
        "attempt": 1,
-       "violations_fed": []
+       "violations_fed": [],
+       "violations_found": []
       }
      ],
      "strategy_assignment": {
@@ -1145,7 +1150,8 @@
      "attempt_log": [
       {
        "attempt": 1,
-       "violations_fed": []
+       "violations_fed": [],
+       "violations_found": []
       }
      ],
      "strategy_assignment": {
@@ -1206,7 +1212,8 @@
      "attempt_log": [
       {
        "attempt": 1,
-       "violations_fed": []
+       "violations_fed": [],
+       "violations_found": []
       }
      ],
      "strategy_assignment": {
@@ -1263,7 +1270,8 @@
      "attempt_log": [
       {
        "attempt": 1,
-       "violations_fed": []
+       "violations_fed": [],
+       "violations_found": []
       }
      ],
      "strategy_assignment": {
