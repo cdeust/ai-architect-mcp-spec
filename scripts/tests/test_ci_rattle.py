@@ -32,8 +32,10 @@ class ProofScriptTests(unittest.TestCase):
         self.assertTrue(any(RATTLE_COMMIT in call and "fetch" in call for call in played.calls))
         self.assertEqual(
             [re.sub(r"=\S+", "=", call).split()[1:6] for call in played.calls if call.startswith("bazel")],
-            [["--nosystem_rc", "--nohome_rc", "--noworkspace_rc", "--output_user_root=", command]
-             for command in ("build", "build", "shutdown")],
+            [
+                ["--nosystem_rc", "--nohome_rc", "--noworkspace_rc", "--output_user_root=", command]
+                for command in ("build", "build", "shutdown")
+            ],
         )
         builds = [call for call in played.calls if " build " in call]
         self.assertTrue(all("--lockfile_mode=error" in call for call in builds))
@@ -52,16 +54,25 @@ class ProofScriptTests(unittest.TestCase):
             "a proof fails": ({"PROOF": "fails"}, "Checking the theorem"),
             "a table differs": ({"PRINTS": "another table"}, "commit its output"),
             "the last table differs, and no newline ends its row": (
-                {"files": {TABLES: listed(PROGRAMS).rstrip("\n"), PROGRAMS["beta_rule"]: "another"}}, "commit its output"),
+                {"files": {TABLES: listed(PROGRAMS).rstrip("\n"), PROGRAMS["beta_rule"]: "another"}},
+                "commit its output",
+            ),
             "no table is listed": ({"files": {TABLES: ""}}, "says"),
             "there is no list": ({"files": {TABLES: None}}, TABLES),
             "a table has no program": ({"files": {"packages/gamma.table.ts": ""}}, "gamma.table.ts"),
             "a program has no table": ({"files": {PROGRAMS["beta_rule"]: None}}, "beta-rule"),
             "a program is not listed": (
-                {"files": {"rattle/delta/src/main.rt": "", "rattle/delta/BUILD.bazel": BUILD.format("delta")}}, "delta"),
+                {"files": {"rattle/delta/src/main.rt": "", "rattle/delta/BUILD.bazel": BUILD.format("delta")}},
+                "delta",
+            ),
             "a program listed is not there": (
-                {"files": {TABLES: listed({**PROGRAMS, "epsilon": "a.table.tsv"}), "a.table.tsv": ""}}, "epsilon"),
-            "a table is listed twice": ({"files": {TABLES: listed({**PROGRAMS, "beta_rule": PROGRAMS["alpha"]})}}, "says"),
+                {"files": {TABLES: listed({**PROGRAMS, "epsilon": "a.table.tsv"}), "a.table.tsv": ""}},
+                "epsilon",
+            ),
+            "a table is listed twice": (
+                {"files": {TABLES: listed({**PROGRAMS, "beta_rule": PROGRAMS["alpha"]})}},
+                "says",
+            ),
             "a weakened set is accepted": ({"WEAKENED": "accepted"}, "did not refuse"),
             "one of its programs is accepted": ({"WEAKENED": "partly"}, "did not refuse beta_rule"),
             "it is refused at another place": ({"AT": "BUILD.bazel"}, "did not refuse alpha"),
@@ -100,9 +111,15 @@ class WorkflowTests(unittest.TestCase):
                     upload["if"],
                     "github.ref == 'refs/heads/main' && steps.regression.outputs.record != ''",
                 )
-                self.assertEqual(upload["with"], {"name": "${{ steps.regression.outputs.record }}",
-                                                  "path": "${{ runner.temp }}/record.txt",
-                                                  "if-no-files-found": "error", "overwrite": True})
+                self.assertEqual(
+                    upload["with"],
+                    {
+                        "name": "${{ steps.regression.outputs.record }}",
+                        "path": "${{ runner.temp }}/record.txt",
+                        "if-no-files-found": "error",
+                        "overwrite": True,
+                    },
+                )
 
     def test_the_decisions_are_proved_on_the_commit_that_is_judged(self):
         job = yaml.safe_load((ROOT / ".github/workflows/gate.yml").read_text())["jobs"]["gate-linux-proofs"]
@@ -115,8 +132,10 @@ class WorkflowTests(unittest.TestCase):
         self.assertRegex(checkout["uses"], r"^actions/checkout@[0-9a-f]{40}$")
         # With its parents: main, the first of them, says whether the proof was made before.
         self.assertEqual(checkout["with"], {"fetch-depth": 2, "persist-credentials": False})
-        self.assertEqual({key: prove[key] for key in prove if key != "name"},
-                         {"id": "proofs", "env": {"GH_TOKEN": "${{ github.token }}"}, "run": "bash scripts/ci-rattle.sh"})
+        self.assertEqual(
+            {key: prove[key] for key in prove if key != "name"},
+            {"id": "proofs", "env": {"GH_TOKEN": "${{ github.token }}"}, "run": "bash scripts/ci-rattle.sh"},
+        )
 
     def test_the_gate_refuses_the_proof_of_another_commit(self):
         steps = yaml.safe_load((WORKFLOWS / "gate.yml").read_text())["jobs"]["gate-linux"]["steps"]
@@ -164,17 +183,27 @@ class WorkflowTests(unittest.TestCase):
         """The run after a merge and the tested receipt prove for themselves."""
         named = {path.name: path.read_text().count("gate-linux-proofs' || ''") for path in WORKFLOWS.glob("*.yml")}
         self.assertEqual({name: count for name, count in named.items() if count}, {"pipeline.yml": 1})
-        self.assertIn("PROVED_BY: ${{ github.event_name == 'pull_request' && 'gate-linux-proofs' || '' }}\n",
-                      (WORKFLOWS / "pipeline.yml").read_text())
-        [prove] = re.findall(r"\{ [^{}]*scripts/ci-rattle\.sh; \}", json.loads((ROOT / "ci.json").read_text())["regression"])
+        self.assertIn(
+            "PROVED_BY: ${{ github.event_name == 'pull_request' && 'gate-linux-proofs' || '' }}\n",
+            (WORKFLOWS / "pipeline.yml").read_text(),
+        )
+        [prove] = re.findall(
+            r"\{ [^{}]*scripts/ci-rattle\.sh; \}", json.loads((ROOT / "ci.json").read_text())["regression"]
+        )
         with tempfile.TemporaryDirectory() as folder:
             (Path(folder) / "scripts").mkdir()
             (Path(folder) / "scripts/ci-rattle.sh").write_text("echo proved\n")
             for by, said in (("gate-linux-proofs", ""), ("", "proved\n"), ("another", "proved\n"), (None, "proved\n")):
                 with self.subTest(by):
                     env = {"PATH": os.environ["PATH"], **({} if by is None else {"PROVED_BY": by})}
-                    run = subprocess.run(["bash", "-eo", "pipefail", "-c", prove], cwd=folder, env=env,
-                                         capture_output=True, text=True, check=True)
+                    run = subprocess.run(
+                        ["bash", "-eo", "pipefail", "-c", prove],
+                        cwd=folder,
+                        env=env,
+                        capture_output=True,
+                        text=True,
+                        check=True,
+                    )
                     self.assertEqual(run.stdout, said)
 
 

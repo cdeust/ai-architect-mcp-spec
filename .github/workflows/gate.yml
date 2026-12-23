@@ -243,8 +243,8 @@ jobs:
       contents: read
       # Look for the record that a run on main left of these very files (scripts/ci-rattle.sh).
       actions: read
-    # source: operational cap, the one the whole gate had in one job. The programs, their proofs and the library they
-    # stand on took 12 min 44 s on a hosted runner (2026-12-23, docs/design/proved-verification-policy.md).
+    # source: operational cap, the one the whole gate had in one job. Six programs, their proofs and the library they
+    # stand on took 11 min 57 s on this runner (run 51339328045, docs/design/proved-ci-decisions.md).
     timeout-minutes: 60
     outputs:
       # The commit whose decisions are proved: gate-linux refuses another one.

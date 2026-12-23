@@ -104,7 +104,8 @@ UNAME = """#!/usr/bin/env bash
 case "$1" in -s) echo "${SYSTEM:-Linux}" ;; -m) echo "${MACHINE:-x86_64}" ;; esac
 """
 
-# What GitHub holds is in one file, in pages of the size asked for. Anything else is a 404.
+# What GitHub holds is in one file, in pages of the size asked for. Anything else is a 404. It lists the jobs of the last
+# attempt, here one job, unless it is asked for those of all.
 GH = f"""#!{sys.executable} -I
 import json, os, sys
 from urllib.parse import parse_qs, urlsplit
@@ -119,6 +120,8 @@ if found is None:
     sys.exit("gh: Not Found (HTTP 404)")
 if isinstance(found, list):
     query = parse_qs(asked.query)
+    if asked.path.endswith("/jobs") and query.get("filter") != ["all"]:
+        found = found[-1:]
     size, page = int(query["per_page"][0]), int(query["page"][0])
     found = {{asked.path.rpartition("/")[2]: found[(page - 1) * size : page * size]}}
 print(json.dumps(found))

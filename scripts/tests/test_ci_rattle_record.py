@@ -56,8 +56,8 @@ def the_same(rows):
 
 
 def held(artifacts=None, event="push", path=PUSHED, jobs=None, tree=the_same, before=the_same, part=None):
-    """What GitHub holds: by default a run of main that proved the files of the commit that is judged, judged by those of
-    its first parent. `tree` and `before` change the two, and GitHub gives only a part of the tree of `part`."""
+    """What GitHub holds: by default a run of main that proved the files of the commit that is judged, which those of
+    its first parent judged. `tree` and `before` change the two, and GitHub gives only a part of the tree of `part`."""
 
     def answers(rows, parent):
         trees = {MAIN: tree(rows), BEFORE: before(parent)}
@@ -110,7 +110,7 @@ class RecordTests(unittest.TestCase):
         cls.record = cls.place.run(*RECORD, "name")[0].stdout.strip()
 
     def ask(self, held):
-        """The run that the program names, whether it failed, and what it asked GitHub after the list of the artifacts."""
+        """The run that the program names, whether it failed, and what it asked after the list of the artifacts."""
         result, calls = self.place.run(*RECORD, "ask", self.record, held=held, GITHUB_REPOSITORY="owner/server")
         listed_by = f"gh actions/artifacts?name={self.record}&per_page=100&page="
         requests = [call for call in calls if not call.startswith(listed_by)]
@@ -176,8 +176,12 @@ class RecordTests(unittest.TestCase):
             self.assertIn(f"{row}\n", table)
             table = table.replace(row, f"{row.rpartition(chr(9))[0]}\t{'done' if 'proof' in row else 1}")
         for answers in (held(artifacts=[]), held(artifacts=[artifact(branch="a-branch")])):
-            played = Played(files={RECORD_TABLE: table}, parent={RECORD_TABLE: table}, held=answers,
-                            GITHUB_REPOSITORY="owner/server")
+            played = Played(
+                files={RECORD_TABLE: table},
+                parent={RECORD_TABLE: table},
+                held=answers,
+                GITHUB_REPOSITORY="owner/server",
+            )
             self.assertEqual(played.result.returncode, 0, played.result.stderr)
             self.assertIn(PROVED, played.result.stdout)
 
@@ -189,14 +193,17 @@ class RecordTests(unittest.TestCase):
             "a branch left one too": held(artifacts=[artifact(6, branch="a-branch"), artifact()]),
             "the job failed first": held(jobs=[job(conclusion="failure"), job()]),
             "the record failed first": held(jobs=[job(conclusion="failure", record="failure"), job()]),
+            "it took that proof when it was started again": held(jobs=[job(), job(record="skipped")]),
             "it proved another commit too": also(OTHER, held(jobs=[job(f"regression of {OTHER}"), job()])),
             "the file of the record is gone": held(artifacts=[artifact(expired=True)]),
             "main had another file elsewhere": held(
-                tree=lambda rows: [*rows, {"path": "README.md", "mode": "120000", "type": "blob", "sha": MAIN}]),
+                tree=lambda rows: [*rows, {"path": "README.md", "mode": "120000", "type": "blob", "sha": MAIN}]
+            ),
             "main was proved by the same, and had other programs": held(before=change(SOURCE, sha=OTHER)),
-            "GitHub gives the tree in another order": held(tree=lambda rows: rows[::-1]),
+            "GitHub gives a tree in another order": held(tree=lambda rows: rows[::-1], before=lambda rows: rows[::-1]),
             "GitHub lists it on a second page": held(
-                artifacts=[*(artifact(6, branch=f"b{number}") for number in range(100)), artifact()]),
+                artifacts=[*(artifact(6, branch=f"b{number}") for number in range(100)), artifact()]
+            ),
         }
         for name, answers in cases.items():
             with self.subTest(name):
@@ -219,12 +226,16 @@ class RecordTests(unittest.TestCase):
             "the proof has not ended": (held(jobs=[job(conclusion=None)]), jobs),
             "it took the proof of an earlier run": (held(jobs=[job(record="skipped")]), jobs),
             "it took that after an attempt that failed": (
-                held(jobs=[job(conclusion="failure"), job(record="skipped")]), jobs),
+                held(jobs=[job(conclusion="failure"), job(record="skipped")]),
+                jobs,
+            ),
             "the job names no commit": (held(jobs=[job("regression")]), jobs),
             "the job names more than a commit": (held(jobs=[job(f"{JOB} ")]), jobs),
             "a job of another name says so": (held(jobs=[job(AFTER_MERGE)]), jobs),
             "the receipt of a merge says so": (
-                held(event="workflow_run", path=MERGED, jobs=[job(f"receipt / regression of {MAIN}")]), jobs),
+                held(event="workflow_run", path=MERGED, jobs=[job(f"receipt / regression of {MAIN}")]),
+                jobs,
+            ),
             "a program was another": (held(tree=change(SOURCE, sha=OTHER)), trees),
             "a weakened set was another": (held(tree=change("rattle/weakened/rule.patch", sha=OTHER)), trees),
             "a table was a link": (held(tree=change(PROGRAMS["alpha"], mode="120000")), trees),
@@ -232,7 +243,9 @@ class RecordTests(unittest.TestCase):
             "the script was another": (held(tree=change("scripts/ci-rattle.sh", sha=OTHER)), trees),
             "a file was not there": (held(tree=less("rattle/beta_rule/src/main.rt")), trees),
             "there was one more": (
-                held(tree=lambda rows: [*rows, {"path": "rattle/x", "mode": "100644", "type": "blob", "sha": MAIN}]), trees),
+                held(tree=lambda rows: [*rows, {"path": "rattle/x", "mode": "100644", "type": "blob", "sha": MAIN}]),
+                trees,
+            ),
             **{f"another {name} judged it": (held(before=change(name, sha=OTHER)), trees) for name in JUDGES},
             "nothing judged it": (held(before=less(JUDGES[0])), trees),
             "GitHub doesn't give the whole of its tree": (held(part=MAIN), trees),
@@ -254,8 +267,10 @@ class InputTests(unittest.TestCase):
     """What is proved is what the commit holds, and its record has a name of its own."""
 
     def test_each_file_that_can_change_the_answer_changes_the_record(self):
-        files = {name: (ROOT / name).read_text() for name in
-                 ("scripts/ci-rattle.sh", "scripts/lib/pinned-fetch.sh", *JUDGES[:2])}
+        files = {
+            name: (ROOT / name).read_text()
+            for name in ("scripts/ci-rattle.sh", "scripts/lib/pinned-fetch.sh", *JUDGES[:2])
+        }
         judges = {f"{name}, as main has it": {name: f"{body}\n# another\n"} for name, body in files.items()}
         changes = {
             "nothing": {},
@@ -280,83 +295,124 @@ class InputTests(unittest.TestCase):
                 self.assertRegex(result.stdout, r"^rattle-proof-[0-9a-f]{64}\n$", result.stderr)
                 records[name] = result.stdout
         # Of the commit before, only what judges counts.
-        others = ("another file", "a link that is no input", *(f"{name}, as main has it" for name in
-                  ("scripts/ci-rattle.sh", "scripts/lib/pinned-fetch.sh")))
+        others = (
+            "another file",
+            "a link that is no input",
+            *(f"{name}, as main has it" for name in ("scripts/ci-rattle.sh", "scripts/lib/pinned-fetch.sh")),
+        )
         self.assertEqual({records.pop(name) for name in others}, {records["nothing"]})
         self.assertEqual(len(set(records.values())), len(records))
 
     def test_an_input_that_is_no_file_of_the_commit_stops_the_stage(self):
-        table = PROGRAMS["alpha"]
+        table, pins, reader = PROGRAMS["alpha"], "scripts/rattle-tools.json", JUDGES[1]
         cases = {
-            "a table is a link": ({"files": {table: Path("other"), "packages/alpha/other": "the table"}},
-                                  f"{table} has the mode 120000"),
-            "a source is a link": ({"files": {SOURCE: Path("../../other"), "rattle/other": "right\n"}},
-                                   f"{SOURCE} has the mode 120000"),
-            "the list is a link": ({"files": {TABLES: Path("other"), "rattle/other": listed(PROGRAMS)}},
-                                   f"{TABLES} has the mode 120000"),
-            "the pins are a link": ({"files": {"scripts/rattle-tools.json": Path("other")}},
-                                    "scripts/rattle-tools.json has the mode 120000"),
-            "a program is another repository": ({"modules": {"rattle/gamma": OTHER}}, "rattle/gamma has the mode 160000"),
-            **{f"{name} is in {folder}": ({"files": {f"rattle/{folder}{name}": ""}}, f"not {folder}{name}")
-               for folder in ("", "alpha/", "alpha/src/")
-               for name in (".bazelrc", "rules.bzl", "BUILD", "WORKSPACE", "x.bazelrc", "REPO.bazel")},
-            "a rule of Bazel is named as a proof": ({"files": {"rattle/alpha/proofs/x.bzl": ""}}, "not alpha/proofs/x.bzl"),
-            "a proof is beside the proofs": ({"files": {"rattle/alpha/Lib.antt": ""}}, "not alpha/Lib.antt"),
-            "a patch is beside the weakened sets": ({"files": {"rattle/rule.patch": ""}}, "not rule.patch"),
-            "a program has no build file": ({"files": {"rattle/alpha/BUILD.bazel": None}}, "alpha/BUILD.bazel is not what"),
-            "no module says where the rules are": ({"files": {"rattle/MODULE.bazel": None}}, "MODULE.bazel is not what"),
-            "the rules are from elsewhere": (
-                {"files": {"rattle/MODULE.bazel": (ROOT / "rattle/MODULE.bazel").read_text().replace("../build", "x")}},
-                "MODULE.bazel is not what"),
-            **{f"a build file says {less}": (
-                {"files": {"rattle/alpha/BUILD.bazel": BUILD.format("alpha").replace("    deps", f"    {less},\n    deps")}},
-                "alpha/BUILD.bazel is not what") for less in
-               ("proved = False", 'axioms = ["Prim.Axiom.lem"]', 'unproved = ["main"]', "proves_on_build = False")},
-            "a program is built as a library": (
-                {"files": {"rattle/alpha/BUILD.bazel": BUILD.format("alpha").replace("_binary", "_library")}},
-                "alpha/BUILD.bazel is not what"),
-            "a program is built under another name": (
-                {"files": {"rattle/alpha/BUILD.bazel": BUILD.format("beta_rule")}}, "alpha/BUILD.bazel is not what"),
-            "a program depends on a program": (
-                {"files": {"rattle/alpha/BUILD.bazel": BUILD.format("alpha").replace(
-                    '["', '[\n        "//beta_rule",\n        "').replace('"],', '",\n    ],')}},
-                "alpha/BUILD.bazel is not what"),
+            "a table is a link": (
+                {"files": {table: Path("other"), "packages/alpha/other": "the table"}},
+                f"{table} has the mode 120000",
+            ),
+            "a source is a link": (
+                {"files": {SOURCE: Path("../../other"), "rattle/other": "right\n"}},
+                f"{SOURCE} has the mode 120000",
+            ),
+            "the list is a link": (
+                {"files": {TABLES: Path("other"), "rattle/other": listed(PROGRAMS)}},
+                f"{TABLES} has the mode 120000",
+            ),
+            "the pins are a link": ({"files": {pins: Path("other")}}, f"{pins} has the mode 120000"),
+            "a program is another repository": (
+                {"modules": {"rattle/gamma": OTHER}},
+                "rattle/gamma has the mode 160000",
+            ),
             "a table is another repository": (
-                {"files": {TABLES: listed({**PROGRAMS, "gamma": "packages/gamma"})}, "modules": {"packages/gamma": OTHER}},
-                "packages/gamma has the mode 160000"),
-            "the pins are not in the commit": ({"files": {"scripts/rattle-tools.json": None}},
-                                               "the commit has no scripts/rattle-tools.json"),
+                {
+                    "files": {TABLES: listed({**PROGRAMS, "gamma": "packages/gamma"})},
+                    "modules": {"packages/gamma": OTHER},
+                },
+                "packages/gamma has the mode 160000",
+            ),
+            "the pins are not in the commit": ({"files": {pins: None}}, f"the commit has no {pins}"),
             "a table is not in the commit": ({"files": {table: None}}, f"the commit has no {table}"),
             "a source is beside the commit": ({"beside": {"rattle/alpha/x": ""}}, "?? rattle/alpha/x"),
             "a source differs from the commit": ({"beside": {SOURCE: "right \n"}}, f" M {SOURCE}"),
             "a source of the commit is gone": ({"beside": {SOURCE: None}}, f" D {SOURCE}"),
             "a table differs from the commit": ({"beside": {table: "other"}}, f" M {table}"),
-            "the pins differ from the commit": ({"beside": {"scripts/rattle-tools.json": "{}"}},
-                                                " M scripts/rattle-tools.json"),
+            "the pins differ from the commit": ({"beside": {pins: "{}"}}, f" M {pins}"),
             "the reader differs from the commit": (
-                {"beside": {"scripts/lib/proved_table.py": f"{(SCRIPTS / 'lib/proved_table.py').read_text()}\n"}},
-                " M scripts/lib/proved_table.py"),
+                {"beside": {reader: f"{(ROOT / reader).read_text()}\n"}},
+                f" M {reader}",
+            ),
         }
         for name, (arguments, message) in cases.items():
             with self.subTest(name):
-                played = Played(**arguments, GITHUB_REPOSITORY="owner/server")
-                self.assertEqual(played.result.returncode, 1, played.result.stderr)
-                self.assertIn(message, played.result.stderr)
-                self.assertEqual((played.calls, played.outputs, played.kept, played.left), ([], {}, {}, []))
+                self.assertIn(message, self.refusal(**arguments))
+
+    def refusal(self, **arguments):
+        """What the script says when it stops before it fetches, asks, proves or leaves anything."""
+        played = Played(**arguments, GITHUB_REPOSITORY="owner/server")
+        self.assertEqual(played.result.returncode, 1, played.result.stderr)
+        self.assertEqual((played.calls, played.outputs, played.kept, played.left), ([], {}, {}, []))
+        return played.result.stderr
+
+    def test_a_file_that_nobody_expects_beside_the_programs_stops_the_stage(self):
+        """Bazel reads some of them for itself, wherever they are."""
+        read_by_bazel = (".bazelrc", "rules.bzl", "BUILD", "WORKSPACE", "x.bazelrc", "REPO.bazel")
+        strays = [
+            f"{folder}{name}" for folder in ("", "alpha/", "alpha/src/", "alpha/proofs/") for name in read_by_bazel
+        ]
+        strays += [
+            "alpha/Lib.antt",
+            "alpha/main.rt",
+            "rule.patch",
+            "weakened/x/rule.patch",
+            "alpha/tables.tsv",
+            "alpha/src/x.rt.bzl",
+        ]
+        said = self.refusal(files={f"rattle/{path}": "" for path in strays})
+        self.assertEqual(said.strip().partition(" sets, not ")[2].split(", "), sorted(strays))
+
+    def test_a_build_file_that_could_prove_less_stops_the_stage(self):
+        build = BUILD.format("alpha")
+        module = (ROOT / "rattle/MODULE.bazel").read_text()
+        less = ("proved = False", 'axioms = ["Prim.Axiom.lem"]', 'unproved = ["main"]', "proves_on_build = False")
+        two = build.replace('["', '[\n        "//beta_rule",\n        "').replace('"],', '",\n    ],')
+        cases = {
+            "a program has none": ("alpha/BUILD.bazel", None),
+            **{
+                f"it says {it}": ("alpha/BUILD.bazel", build.replace("    deps", f"    {it},\n    deps")) for it in less
+            },
+            "a program is a library": ("alpha/BUILD.bazel", build.replace("_binary", "_library")),
+            "a program has another name": ("alpha/BUILD.bazel", BUILD.format("beta_rule")),
+            "a program depends on a program": ("alpha/BUILD.bazel", two),
+            "nothing says where the rules are": ("MODULE.bazel", None),
+            "the rules are from elsewhere": ("MODULE.bazel", module.replace("../build", "x")),
+        }
+        for name, (path, body) in cases.items():
+            with self.subTest(name):
+                self.assertNotIn(body, (build, module))
+                said = self.refusal(files={f"rattle/{path}": body})
+                self.assertIn(f"rattle/{path} is not what proves the programs", said)
+                # It says what is.
+                self.assertIn(build if "alpha" in path else module, said)
 
     def test_the_programs_of_this_repository_are_proved_whole(self):
         paths = [ROOT / TABLES, *(path for path in (ROOT / "rattle").rglob("*") if path.is_file())]
         paths += [ROOT / line.split("\t")[1] for line in (ROOT / TABLES).read_text().splitlines()]
         real = {path.relative_to(ROOT).as_posix(): path.read_text() for path in paths}
         self.assertGreater(len([name for name in real if name.endswith("/BUILD.bazel")]), len(PROGRAMS))
-        played = {name: None for program in PROGRAMS for name in
-                  (f"rattle/{program}/src/main.rt", f"rattle/{program}/BUILD.bazel", "rattle/weakened/rule.patch")}
+        played = {
+            name: None
+            for program in PROGRAMS
+            for name in (f"rattle/{program}/src/main.rt", f"rattle/{program}/BUILD.bazel", "rattle/weakened/rule.patch")
+        }
         with tempfile.TemporaryDirectory() as folder:
             place = Place(folder, files={**played, **real})
             result, _ = place.run(*RECORD, "export", f"{folder}/exported")
             self.assertEqual((result.returncode, result.stderr), (0, ""))
-            exported = {path.relative_to(f"{folder}/exported").as_posix(): path.read_text()
-                        for path in Path(folder, "exported").rglob("*") if path.is_file()}
+            exported = {
+                path.relative_to(f"{folder}/exported").as_posix(): path.read_text()
+                for path in Path(folder, "exported").rglob("*")
+                if path.is_file()
+            }
         self.assertLessEqual(real.items(), exported.items())
 
     def test_what_the_commit_does_not_hold_is_not_proved(self):
@@ -364,8 +420,12 @@ class InputTests(unittest.TestCase):
         # the one it holds. A copy of the working tree would have a program too many, and another table.
         table = PROGRAMS["alpha"]
         played = Played(
-            files={".gitignore": "ignored/\n", ".gitattributes": "*.table.* text\n",
-                   table: "the table\r\n", PROGRAMS["beta_rule"]: "the table\n"},
+            files={
+                ".gitignore": "ignored/\n",
+                ".gitattributes": "*.table.* text\n",
+                table: "the table\r\n",
+                PROGRAMS["beta_rule"]: "the table\n",
+            },
             beside={"rattle/ignored/src/main.rt": "wrong\n"},
             PRINTS="the table\\n",
         )
@@ -374,9 +434,23 @@ class InputTests(unittest.TestCase):
 
     def test_no_module_of_the_repository_is_read_for_one_of_python(self):
         """Python looks first in the working directory for what a program given as a text, or a module, imports."""
-        modules = ("collections", "functools", "hashlib", "json", "os", "pathlib", "re", "runpy", "subprocess", "typing")
-        planted = {f"{folder}{name}.py": 'raise SystemExit("planted")\n'
-                   for name in modules for folder in ("", "scripts/", "scripts/lib/")}
+        modules = (
+            "collections",
+            "functools",
+            "hashlib",
+            "json",
+            "os",
+            "pathlib",
+            "re",
+            "runpy",
+            "subprocess",
+            "typing",
+        )
+        planted = {
+            f"{folder}{name}.py": 'raise SystemExit("planted")\n'
+            for name in modules
+            for folder in ("", "scripts/", "scripts/lib/")
+        }
         for answers, said in ((held(), KNOWN), (held(artifacts=[]), PROVED)):
             with self.subTest(said):
                 played = Played(files=planted, held=answers, GITHUB_REPOSITORY="owner/server")

@@ -130,8 +130,9 @@ def name_of(parent: Iterable[Entry], commit: Iterable[Entry]) -> str:
     """The name for what the first parent of a commit judges with, and what the commit gives to be proved."""
     judges = (it for it in parent if it.path in JUDGES)
     inputs = (it for it in commit if is_input(it.path))
-    # No row is empty: an empty one ends the first list.
-    rows = [*sorted(judges), Entry("", "", ""), *sorted(inputs)]
+    # The inputs begin with a path of rattle/ or one before it, never with one that judges: the end of the first
+    # list is where the second begins.
+    rows = [*sorted(judges), *sorted(inputs)]
     text = "".join(f"{mode} {blob} {path}\0" for path, mode, blob in rows)
     return f"rattle-proof-{hashlib.sha256(text.encode()).hexdigest()}"
 
