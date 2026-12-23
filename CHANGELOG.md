@@ -6,6 +6,11 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### The decisions of the CI are proved before they are delivered
+
+- **What the gate accepts, what is started again, how the lanes share their work, what a story-point column is and what a merge waits for are proved with [Rattle](https://github.com/anthropics/rattle).** Five programs of `rattle/` print a table each, and the gate, `ci_job_retry.py`, the resolver and `sp_not_in_fr_table` read it instead of a rule of their own. The theorems hold for any number of mutants, lanes, jobs, files, threads, columns and rows. How the lanes share the mutants stays an algorithm: its result is checked against a proved certificate before a lane runs. A question that a table does not answer is an error.
+- **The gate proves them, on the commit it judges.** The new job `gate-linux-proofs` runs `scripts/ci-rattle.sh` with the pinned toolchain; `gate-linux` needs it, and the resolver requires it by name, so that a pull request without it is not merged. A change to what runs the proofs is merged by the owner's hand. [The decisions, what is proved and what is not](docs/design/proved-ci-decisions.md).
+
 ### The gate takes the time of a small change, whatever the change
 
 - **A mutation lane runs the mutants that are judged, and no others.** Whole files were mutated and only the mutants on changed lines were judged: 9,729 run for 1,308 judged on the four last pull requests. The lanes now share the mutants themselves, listed with the tool's own instrumenter (`scripts/gate/mutants.mjs`), and a plugin of the tool leaves out what another lane runs. On the change of pull request 511 the 34 mutants judged have the same results in 52 s as in the 872 s of whole files.
@@ -48,7 +53,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 ### A proved decision for the status of a run
 
 - **The status of the verification policy, and every fact behind it, come from decisions proved with [Rattle](https://github.com/anthropics/rattle).** `rattle/verification_policy` proves that a finding of the Define, a claim whose verdict the policy blocks on or a check that it blocks on always blocks and that nothing else does, that one more demand never makes the status milder, and that the status is a pass exactly when nothing is demanded. It proves the facts for any number of verdicts: a claim is blocking when some verdict of it is in the policy's list, judged when a judge that is no rule gave one, and in disagreement exactly when two models gave it different verdicts. The program is also proved to write the committed table and nothing else, and the reader's rule to give each decision back. `evaluatePolicy` looks the answers up and holds no rule of its own; `finalize` asks the same table instead of a copy of the rule. Statuses and reasons do not change. [The decision and its limits](docs/design/proved-verification-policy.md).
-- **`regression` proves again only what changed.** It proves the programs of `rattle/`, compares the table byte for byte and requires Rattle to refuse twelve weakened sets of sources, each at the file that the set names. A green run on `main` leaves a record under the digest of all that the answer depends on, and a run that finds one does not repeat the proof. `rattle/MODULE.bazel.lock` fixes each Bazel module by its digest.
+- **Only what changed is proved again.** `scripts/ci-rattle.sh` proves the programs of `rattle/`, compares each table byte for byte and requires Rattle to refuse weakened sets of their sources, each at the file that the set names. A green run on `main` leaves a record under the digest of all that the answer depends on, and a run that finds one does not repeat the proof. `rattle/MODULE.bazel.lock` fixes each Bazel module by its digest.
 
 ### Hono without a known advisory
 

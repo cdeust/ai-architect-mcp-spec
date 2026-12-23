@@ -33,7 +33,8 @@ it cannot prove this TypeScript.
 3. **Spec holds no second rule.** `evaluatePolicy` establishes the facts and looks the
    status up. The type of the key lists every combination, so the compiler refuses a
    table that lacks one. The reasons stay in TypeScript: they decide nothing.
-4. **`regression` proves the program again on every pull request**
+4. **`regression` proves the program again on every pull request** (since
+   [the decisions of the CI](proved-ci-decisions.md), the job `gate-linux-proofs` of the gate does)
    (`scripts/ci-rattle.sh`), compares its output with the table byte for byte, then
    requires Rattle to refuse a weakened program.
 5. **The compiler comes from the release of ai-architect-mcp-codebase**, which builds it
