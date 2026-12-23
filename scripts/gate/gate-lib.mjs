@@ -837,10 +837,11 @@ function judgeReport(changes, report, ports) {
     return null;
   }
   log(`[gate] mutation: ${verdict.judged} mutant(s) on the changed lines, all detected`);
-  // A changed file the report does not name has nothing the tool mutates on
+  // A changed file the report names no mutant of has nothing the tool mutates on
   // its changed lines (types, comments, re-exports), or was left out by the
   // tool: it is said, so that the second case is seen.
-  const unreported = [...changes.keys()].filter((file) => !Object.hasOwn(report.files, file));
+  const reported = new Set(Object.entries(report.files).flatMap(([file, { mutants }]) => mutants.map(() => file)));
+  const unreported = [...changes.keys()].filter((file) => !reported.has(file));
   if (unreported.length > 0) log(`[gate] mutation: no mutant on the changed lines of ${unreported.join(", ")}`);
   return { judged: verdict.judged };
 }
@@ -1123,10 +1124,11 @@ export async function runCheck(config, name, ports) {
  *                measure they are counted with, so that the measure can be
  *                taken again from any run.
  *
- *                The plan counts lines, which is all git tells: a comment is
- *                a line with no mutant. A lane lists the mutants before it
- *                builds anything, and as many lanes as the mutants fill share
- *                them: one past those ends there, with nothing to run.
+ *                The plan counts lines, which is all git tells: a comment
+ *                outside every function is a line with no mutant. A lane
+ *                lists the mutants before it builds anything, and as many
+ *                lanes as the mutants fill share them: one past those ends
+ *                there, with nothing to run.
  */
 export async function runLane(config, number, ports) {
   refuseUncommitted(ports);
@@ -1219,7 +1221,7 @@ export function collectHosted(config, announced, ports) {
   const texts = lanes.map((lane) => ports.readProducer(laneName(lane), REPORT));
   // A change with no file to mutate has one lane.
   if (plan.files.length === 0 && texts[0] !== null) throw new Refusal("a lane has a report and no file to mutate");
-  const report = plan.files.length === 0 ? null : mergedShares(texts.map(laneReport), plan.changes);
+  const report = plan.files.length === 0 ? null : mergedShares(texts.map(laneReport), plan.changes, ports);
   log(`[gate] collected ${config.checks.length} check(s) and ${lanes.length} lane(s), each bound to head ${head}, base ${base} and this plan`);
   if (report === null) {
     log(NO_PRODUCTION_LINE);
@@ -1235,6 +1237,10 @@ export function collectHosted(config, announced, ports) {
 const isPosition = (value) => [value?.line, value?.column].every((at) => Number.isInteger(at) && at > 0);
 const isSpan = (value) => isPosition(value?.start) && isPosition(value.end) && before(value.start, value.end) <= 0;
 const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+/** The ends of a line for the parser of the mutation tool. source: ECMA-262 §12.3, LineTerminatorSequence. */
+const LINE_END = /\r\n?|[\n\u2028\u2029]/;
+/** Whether the two ends of a span are in a text, given by its lines: a column goes up to the one after the last character. */
+const isInText = (lines, { start, end }) => [start, end].every(({ line, column }) => column <= lines[line - 1]?.length + 1);
 
 /** The { listed, files } of the report of the lane at `index`, its text read; a Refusal when it is not one. */
 function laneReport(text, index) {
@@ -1257,20 +1263,24 @@ function laneReport(text, index) {
  *                checkout to its hunkRanges.
  * postcondition: { files }, every mutant of the change with its result. A
  *                Refusal when a report holds a mutant that is on no changed
- *                line of this checkout: it is evidence of another change. And
- *                one when a lane read another list of mutants than the one
- *                the lanes report together: a mutant that no lane ran, or
- *                that two did, gives another digest. The judge has not the
- *                tool to make the list again: it holds each lane, which made
- *                it, to the same one. The list is read once, from the
+ *                line of this checkout, or at a place the text of its file
+ *                has not: it is evidence of another change. And one when a
+ *                lane read another list of mutants than the one the lanes
+ *                report together: a mutant that no lane ran, or that two did,
+ *                gives another digest. The judge has not the tool to make the
+ *                list again: it holds each lane, which made it, to the same
+ *                one. The list is read once, from the
  *                reports, however many lanes there are.
  */
-function mergedShares(reports, changes) {
+function mergedShares(reports, changes, ports) {
   const entries = reports.flatMap((report) => Object.entries(report.files));
   const reported = entries.flatMap(([file, { mutants }]) => mutants.map((mutant) => mutantOf(file, mutant)));
   const isOfChange = (mutant) => changes.has(mutant.file) && touches(changes.get(mutant.file), mutant);
   const strange = reported.find((mutant) => !isOfChange(mutant));
   if (strange !== undefined) throw new Refusal(`the lanes report a mutant on ${strange.file}:${strange.start.line}, which is on no line this change touches`);
+  const texts = new Map([...new Set(reported.map(({ file }) => file))].map((file) => [file, ports.readSource(file).split(LINE_END)]));
+  const outside = reported.find((mutant) => !isInText(texts.get(mutant.file), mutant));
+  if (outside !== undefined) throw new Refusal(`the lanes report a mutant on ${outside.file}:${outside.start.line}, at a place the file of this checkout does not have`);
   const digest = mutantsDigest(reported);
   const other = reports.findIndex((report) => report.listed !== digest);
   if (other !== -1) throw new Refusal(`lane ${other + 1} read other mutants on the changed lines than the ${reported.length} the lanes report together`);

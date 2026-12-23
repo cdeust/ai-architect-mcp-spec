@@ -161,7 +161,7 @@ def last_sweep(gh: Gh, repo: str) -> datetime | None:
 def jobs_of(gh: Gh, repo: str, run: Record, attempts: str) -> list[Record]:
     """The jobs of the run: of its last attempt ("latest"), or of every one ("all")."""
     fields = "id, workflow_name, name, conclusion, runner_id, completed_at, steps: (.steps | length)"
-    fields += ', failed: [.steps[] | select(.conclusion == "failure") | .name]'
+    fields += ', failed: [.steps[]? | select(.conclusion == "failure") | .name]'
     jq = f".jobs[] | {{{fields}}}"
     endpoint = f"repos/{repo}/actions/runs/{run['id']}/jobs?filter={attempts}&per_page={PER_PAGE}"
     found = rows(gh([endpoint, "--paginate", "--jq", jq]))

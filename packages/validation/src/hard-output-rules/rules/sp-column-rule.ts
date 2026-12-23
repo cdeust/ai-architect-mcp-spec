@@ -27,8 +27,12 @@ const POINTS = /^~?\d+(?:\.\d+)?(?:[ \t]*[-–][ \t]*\d+(?:\.\d+)?)?[ \t]*(?:SPs
 const REQUIREMENT_HEADERS: ReadonlySet<string> = new Set([
   "FR", "NFR", "FR ID", "NFR ID", "REQUIREMENT ID", "REQUIREMENT", "REQUIREMENTS",
 ]);
-/** A first cell that defines a requirement. */
-const REQUIREMENT_CELL = /^`?(?:FR|NFR)-\d+`?$/;
+/**
+ * A first cell that names a requirement: `FR-001`, `NFR-002`, or `NFR-LATENCY-01`,
+ * the form the audit log knows (PRIVACY.md). `FR` with a word is no evidence: it is
+ * also the code of France, in `FR-PARIS-01`.
+ */
+const REQUIREMENT_CELL = /^`?(?:FR|NFR(?:-[A-Z0-9]+)*)-\d+`?$/;
 
 const isOfRequirements = ({ header, rows }: SectionTable) =>
   header.some((cell) => REQUIREMENT_HEADERS.has(plainCell(cell).toUpperCase())) ||
@@ -51,7 +55,7 @@ function hasStoryPoints(table: SectionTable): boolean {
  * Rule 8: no story-point column in the requirements.
  *
  * Reads headers alone, those of the tables of the section (section-tables.ts):
- * a requirement that speaks of story points, a fenced or an indented example
+ * a requirement that speaks of story points, a fenced, indented or quoted example
  * and a line that only looks like a row name no column. One violation for each
  * table, with its header as the evidence.
  */

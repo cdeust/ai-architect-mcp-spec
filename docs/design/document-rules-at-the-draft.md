@@ -98,13 +98,14 @@ the hosted judges. The rules are deterministic: what they refuse does not depend
     any line shaped like a row for a header: a data row, or a line of a fenced example,
     whose cells were `ID` and `SP` refused a document without such a column. The headers now
     come from the block tree the requirement definitions are read from
-    (`section-tables.ts`), which knows a table by its delimiter row and leaves fenced blocks
-    out. So do those that spell the unit out: a requirement that says "the board shows the
+    (`section-tables.ts`), which knows a table by its delimiter row and leaves fenced blocks and
+    quotations out: a quoted table is what the document cites (review of pull request 519). So do those that spell the unit out: a requirement that says "the board shows the
     Story Points of a sprint" was refused for its own words, a table written without its outer
     bars was not read, and an indented example was. A column `ID` does not make a table one of
     requirements, since a table of services with a numeric `SP` has one too: a header of
-    `REQUIREMENT_HEADERS`, or a row that defines an `FR` or an `NFR`, does (review of pull
-    request 518).
+    `REQUIREMENT_HEADERS`, or a row that names an `FR` or an `NFR`, does (review of pull
+    request 518). `NFR-LATENCY-01` names one too; `FR-PARIS-01` does not, since `FR` is also the
+    code of France.
 
 An interactive run is not changed at the draft: its operator reads the report and decides.
 

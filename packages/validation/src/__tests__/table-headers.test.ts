@@ -42,6 +42,14 @@ describe("sp_not_in_fr_table reads the header of a table", () => {
   it.each(fenced("| ID | Story Points |\n|---|---|\n| FR-001 | 5 |"))("passes an example that spells the unit out, fenced with %s", (_, block) =>
     expect(refusals("sp_not_in_fr_table", `${REQUIREMENTS}\n\n${block}`)).toEqual([]));
 
+  // Review of pull request 519: a quoted table is what the document cites, not what it states.
+  it.each(["SP", "Story Points"])("passes a quoted example, and refuses the table under it: %s", (name) => {
+    const rows = [`| ID | Requirement | ${name} |`, "|---|---|---|", "| FR-001 | Sign in | 5 |"];
+    const quoted = rows.map((row) => `> ${row}`).join("\n");
+    expect(refusals("sp_not_in_fr_table", `${REQUIREMENTS}\n\n${quoted}`)).toEqual([]);
+    expect(evidence("sp_not_in_fr_table", `${quoted}\n\n${rows.join("\n")}`)).toEqual([rows[0]]);
+  });
+
   it.each(["Requirement", "**Requirements**", "FR ID", "nfr id", "FR", "NFR", "Requirement ID"])("refuses the unit alone beside the header %s", (name) => {
     const header = `| ID | ${name} | SP |`;
     expect(evidence("sp_not_in_fr_table", `${header}\n|---|---|---|\n| R1 | Sign in | 5 |`)).toEqual([header]);
@@ -79,8 +87,8 @@ describe("sp_not_in_fr_table reads the header of a table", () => {
 
   it("refuses it under any name of the identifier column when a row defines a requirement", () => {
     const table = (id: string) => `| Exigence | Description | SP |\n|---|---|---|\n| ${id} | Sign in | 5 |`;
-    for (const id of ["FR-001", "`NFR-002`", "**FR-003**", "** FR-004 **"]) expect(refusals("sp_not_in_fr_table", table(id)), id).toHaveLength(1);
-    for (const id of ["Europe", "AC-001", "FR-001 to FR-009"]) expect(refusals("sp_not_in_fr_table", table(id)), id).toEqual([]);
+    for (const id of ["FR-001", "`NFR-002`", "**FR-003**", "** FR-004 **", "NFR-LATENCY-01", "`NFR-API-V2-10`"]) expect(refusals("sp_not_in_fr_table", table(id)), id).toHaveLength(1);
+    for (const id of ["Europe", "AC-001", "FR-001 to FR-009", "FR-PARIS-01", "NFR-LATENCY", "NFRLATENCY-01", "NFR--01"]) expect(refusals("sp_not_in_fr_table", table(id)), id).toEqual([]);
   });
 
   it.each([

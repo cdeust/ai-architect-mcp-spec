@@ -74,16 +74,17 @@ job was not acquired by Runner of type hosted even after multiple attempts".
    mutant, times 1,012 mutants on 1,440 lines. They are in `delivery-gate.json` with their
    derivation, and each lane prints its measured seconds beside the planned ones.
    **Its mutants decide how many of those lanes work.** The plan reads git, which knows lines and
-   not mutants, and a comment is a line without one. So a lane lists the mutants before it builds
-   anything, as many lanes as the mutants fill (2.93 s each, over 223 s) share them, and one past
-   those ends there. A lane reaches that point 25 s after it starts (run 51280247626).
+   not mutants, and a comment outside every function is a line without one. So a lane lists the
+   mutants before it builds anything, as many lanes as the mutants fill (2.93 s each, over 223 s)
+   share them, and one past those ends there. A lane reaches that point 25 s after it starts (run 51280247626).
 4. **The 256 jobs of a matrix are GitHub's limit**, so past them the plan says on its log that
    each lane runs longer. No lane is dropped. The former bound of 15 is gone.
 5. **The judge does not trust the lanes.** Each lane reports a digest of the list it shared.
    The judge refuses reports whose digests differ, or do not match the mutants they hold: a
    lane that skipped its share cannot pass for one that had none. It refuses a mutant on a line
-   its own checkout does not change: that is evidence of another change. It cannot make the list
-   again, since the tool is not installed where it judges; it holds every lane to the same one.
+   its own checkout does not change, or at a place the committed text of its file has not: that
+   is evidence of another change. It cannot make the list again, since the tool is not installed
+   where it judges; it holds every lane to the same one.
 6. **No time limit is raised.** The 60 minutes of a lane job stay, to find one that hangs.
 7. **The release stays as it is.** It builds and tests the tag again, in 2.5 minutes. To
    publish what the gate tested, a receipt must first bind that artifact to the commit: the

@@ -2362,6 +2362,8 @@ describe("the producers and the judge of the hosted gate", () => {
     status,
   });
   const PLAN = '{"checks":["build","unit"],"lanes":[1,2]}';
+  /** A file of 64 lines of 12 characters. */
+  const SOURCE = Array(64).fill("const x = 1;").join("\n");
   const receipt = (check, head = "H", base = "B") => `{"check":"${check}","head":"${head}","base":"${base}"}\n`;
   const FILES = ["src/c.ts", "src/a.ts", "src/b.ts"];
   const manifest = (lane, { lanes = 2, files = FILES, head = "H", base = "B" } = {}) => `${JSON.stringify({ lane, lanes, head, base, files })}\n`;
@@ -2403,7 +2405,7 @@ describe("the producers and the judge of the hosted gate", () => {
       status: () => (w.calls.push("status"), w.dirty),
       changedFiles: (base) => (w.calls.push(`changed ${base}`), w.files),
       fileDiff: (base, file) => (w.calls.push(`diff ${base} ${file}`), w.diffs[file] ?? ""),
-      readSource: (file) => (w.calls.push(`source ${file}`), w.sources[file] ?? "const x = 1;"),
+      readSource: (file) => (w.calls.push(`source ${file}`), w.sources[file] ?? SOURCE),
       head: "H",
       base: "B",
       prepare: () => w.calls.push("prepare"),
@@ -2690,10 +2692,16 @@ describe("the producers and the judge of the hosted gate", () => {
       expect(w.calls).toEqual([
         "changed origin/main",
         ...DIFFS,
-        "source src/c.ts",
-        "source src/a.ts",
-        "source src/b.ts",
+        // The files with a mutant, for the places of the mutants; then each file, for what turns mutation off.
+        ...["a", "b", "c", "a", "b"].map((file) => `source src/${file}.ts`),
       ]);
+    });
+
+    it("says that a changed file has no mutant when a lane names it with none", () => {
+      const w = world();
+      w.producers["gate-lane-1"]["report.json"] = laneReport({ "src/a.ts": [at(2)], "src/b.ts": [at(3)], "src/c.ts": [] });
+      expect(collectHosted(config, PLAN, w.ports)).toBe(0);
+      expect(w.lines).toContain("[gate] mutation: no mutant on the changed lines of src/c.ts");
     });
 
     it("reads a mutant that spans no character: it stands where it starts", () => {
@@ -2780,6 +2788,24 @@ describe("the producers and the judge of the hosted gate", () => {
         w.producers["gate-lane-2"]["report.json"] = laneReport({ "src/b.ts": [at(1, "Timeout")], [file]: [at(line)] }, agreed);
         expect(() => collectHosted(config, PLAN, w.ports), file).toThrow(new Refusal(`the lanes report a mutant on ${file}:${line}, which is on no line this change touches`));
         expect(w.lines).toEqual([]);
+      }
+    });
+
+    it("refuses a mutant at a place the text of its file has not, and takes one up to the end of a line", () => {
+      const judged = (places, source) => {
+        const [start, end] = [{ line: places[0], column: places[1] }, { line: places[2], column: places[3] }];
+        const w = world({ sources: { "src/a.ts": source } });
+        const listed = mutantsDigest([listedAt("src/a.ts", 2, { start, end }), ...LIST.slice(1)]);
+        w.producers["gate-lane-1"]["report.json"] = laneReport({ "src/a.ts": [{ ...at(2), location: { start, end } }], "src/b.ts": [at(3)] }, listed);
+        w.producers["gate-lane-2"]["report.json"] = laneReport({ "src/b.ts": [at(1, "Timeout")] }, listed);
+        return () => collectHosted(config, PLAN, w.ports);
+      };
+      // The parser of the tool ends a line at each of these; `é` is one column, and `𝒳` two.
+      for (const source of ["é\nab𝒳\ncd", "é\r\nab𝒳\r\ncd", "é\rab𝒳\rcd", "é\u2028ab𝒳\u2029cd"]) {
+        for (const places of [[2, 1, 2, 5], [2, 5, 2, 5], [1, 2, 2, 5], [2, 5, 3, 3], [1, 1, 3, 3]]) expect(judged(places, source)(), `${places}`).toBe(0);
+        for (const places of [[2, 1, 2, 6], [2, 6, 2, 6], [1, 3, 2, 5], [2, 6, 3, 1], [2, 1, 3, 4], [2, 1, 4, 1]]) {
+          expect(judged(places, source), `${places}`).toThrow(new Refusal(`the lanes report a mutant on src/a.ts:${places[0]}, at a place the file of this checkout does not have`));
+        }
       }
     });
 

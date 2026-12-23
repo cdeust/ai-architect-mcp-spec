@@ -53680,7 +53680,7 @@ function applicableDocumentRules(types) {
 var LINE_END = /\r\n?|\n/;
 function sectionTables(content) {
   const lines = content.split(LINE_END);
-  return leavesOf(content).filter(({ type }) => type === "table").map((table2) => {
+  return leavesOf(content, void 0, void 0, void 0, true).filter(({ type }) => type === "table").map((table2) => {
     const [header, ...rows] = table2.rows.map(cellTexts);
     return { headerLine: lines[table2.map[0]], header, rows };
   });
@@ -53700,7 +53700,7 @@ var REQUIREMENT_HEADERS = /* @__PURE__ */ new Set([
   "REQUIREMENT",
   "REQUIREMENTS"
 ]);
-var REQUIREMENT_CELL = /^`?(?:FR|NFR)-\d+`?$/;
+var REQUIREMENT_CELL = /^`?(?:FR|NFR(?:-[A-Z0-9]+)*)-\d+`?$/;
 var isOfRequirements = ({ header, rows }) => header.some((cell) => REQUIREMENT_HEADERS.has(plainCell(cell).toUpperCase())) || rows.some(([first]) => REQUIREMENT_CELL.test(first));
 function hasStoryPoints(table2) {
   const { header, rows } = table2;

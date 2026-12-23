@@ -44,7 +44,7 @@ def at(**ago):
 def job(identity, name="gate-macos", conclusion="cancelled", runner=0, steps=0, note=LOST, ended=6):
     return {"id": identity, "workflow_name": "gate", "name": name, "conclusion": conclusion, "runner_id": runner,
             "completed_at": at(minutes=ended), "note": note,
-            "steps": [{"name": "Checkout", "conclusion": "success"}] * steps}
+            "steps": None if steps is None else [{"name": "Checkout", "conclusion": "success"}] * steps}
 
 
 def ran(identity, name="gate-linux", conclusion="success", note=None, failed=None):
@@ -267,6 +267,11 @@ class WhatStartsAgain(unittest.TestCase):
 
     def test_the_open_one_of_several_pull_requests_is_found(self):
         self.started([run(1, [job(11)])], ["actions/jobs/11/rerun"], pulls=[pull("closed")] * 150 + [pull()])
+
+
+    def test_a_job_whose_answer_has_no_list_of_steps(self):
+        # "steps" is optional in the schema of a job (docs.github.com, "REST API endpoints for workflow jobs").
+        self.started([run(1, [job(11, steps=None)])], ["actions/jobs/11/rerun"])
 
 
 class WhatDoesNot(unittest.TestCase):
