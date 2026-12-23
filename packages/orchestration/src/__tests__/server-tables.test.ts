@@ -87,6 +87,14 @@ describeReaders("the pages of a reply", REPLY_PAGES_TABLE, async (text) => {
   };
 });
 
+it("the page after a page begins where it ends, and there is none after the last nor after an empty one", async () => {
+  vi.resetModules();
+  const { nextOffset } = await import("../decisions/reply-pages.js");
+  for (const [offset, count, total, after] of [[0, 1, 3, 1], [1, 1, 3, 2], [2, 1, 3, null], [0, 3, 3, null], [0, 0, 3, null], [0, 0, 0, null]] as const) {
+    expect(nextOffset(offset, count, total), `${count} from ${offset} of ${total}`).toBe(after);
+  }
+});
+
 // `page` has its facts from an offset and a total, so every kind of offset is given in place of every combination.
 describe("the refusal of an offset", () => {
   const withTable = async (text: string) => {

@@ -188,6 +188,45 @@ describe("pipeline KPIs", () => {
     expect(calls).toBeLessThan(5);
   });
 
+  describe("both ways of measuring a run", () => {
+    const canned = makeCannedDispatcher();
+    type Answers = (action: NextAction) => ActionResult | undefined;
+    /** What each measures, but for the times, and the actions it asked an answer for. */
+    const measured = async (craftResult: Answers, safety_cap?: number) => {
+      const run = { run_id: "kpi_both", feature_description: "build a feature for OAuth login", safety_cap };
+      const asked: { sync: string[]; async: string[] } = { sync: [], async: [] };
+      const sync = measurePipeline({ ...run, craftResult: (action) => { asked.sync.push(action.kind); return craftResult(action); } });
+      const other = await measurePipelineAsync({ ...run, dispatch: async (action) => { asked.async.push(action.kind); return craftResult(action); } });
+      const timeless = { wall_time_ms: 0, cpu_time_ms: 0 };
+      expect({ ...other, ...timeless }).toEqual({ ...sync, ...timeless });
+      expect(asked.async).toEqual(asked.sync);
+      return { kpis: sync, asked: asked.sync };
+    };
+    /** The agents a run needs are not installed. */
+    const withoutAgents: Answers = (action) => action.kind === "spawn_subagents"
+      ? { kind: "subagent_batch_result", batch_id: action.batch_id,
+        responses: action.invocations.map(({ invocation_id }) => ({ invocation_id, error: "not installed" })) }
+      : canned(action);
+
+    it.each([["done", canned], ["failed", withoutAgents]] as const)("ends at %s, and asks nothing for it", async (kind, answers) => {
+      const { kpis, asked } = await measured(answers);
+      expect(kpis).toMatchObject({ final_action_kind: kind, safety_cap_hit: false });
+      expect(asked).toHaveLength(kpis.iteration_count - 1);
+      // The last step of a run that may take no more is its end, not a stop.
+      expect((await measured(answers, kpis.iteration_count)).kpis).toEqual({
+        ...kpis, wall_time_ms: expect.any(Number), cpu_time_ms: expect.any(Number) });
+    });
+
+    it("stop at the cap that is given", async () => {
+      const { kpis, asked } = await measured(canned, 2);
+      expect(kpis).toMatchObject({ iteration_count: 2, safety_cap_hit: true });
+      expect(asked).toHaveLength(1);
+    });
+
+    it("stop where no answer is given", async () =>
+      expect((await measured(() => undefined)).kpis).toMatchObject({ iteration_count: 1, safety_cap_hit: false }));
+  });
+
   it("follows a run of more than 200 steps to its end", () => {
     // 210 rounds of questions, then the usual run.
     const canned = makeCannedDispatcher();

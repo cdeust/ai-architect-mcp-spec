@@ -6,7 +6,7 @@ job_retry: meaning of again: every failed job is started again beside one that f
 merge_hold: meaning of file: what says which dependencies build is a file like any other.
 reply_pages: meaning of next: a page that holds nothing is followed by itself.
 server_runs: meaning of memory: a run leaves the memory that no file holds.
-stated_dependencies: meaning of mention: no item depends on itself.
+stated_dependencies: meaning of word: a word after `and` is said of the item before it.
 table_findings: meaning of traceability: a table without requirements needs a source.
 text_blocks: meaning of opt_out: a block that names no topic says that the topic does not apply.
 verification_policy: meaning of heard: the verdict of a rule is a judge's.
@@ -143,26 +143,28 @@ Refused: work_size/proofs/Questions.antt
  abbrev pub file : StoredFile → Storing
 --- a/stated_dependencies/src/main.rt
 +++ b/stated_dependencies/src/main.rt
-@@ -116,8 +116,5 @@
-     ensures { result ≡ specs.mention it }
+@@ -119,8 +119,5 @@
+     ensures { result ≡ specs.word it }
  {
--    if !it.named {
--        return Meaning::First;
+-    if it.before && (it.shares || it.relative) {
+-        return Subject::OfIt;
 -    }
--    if it.word_since { Meaning::OnItself } else { Meaning::Again }
-+    if !it.named { Meaning::First } else { Meaning::Again }
+-    if it.nearest && !it.shares { Subject::OfIt } else { Subject::OfAnother }
++    if it.nearest { Subject::OfIt } else { Subject::OfAnother }
  }
  
 --- a/stated_dependencies/specs/Lib.antt
 +++ b/stated_dependencies/specs/Lib.antt
-@@ -29,6 +29,5 @@
- mention it =
-     cond (cond it.named false true) First
--      (cond it.word_since OnItself
--      Again)
-+      Again
+@@ -28,7 +28,6 @@
+ abbrev pub word : Clause → Subject
+ word it =
+-    cond (cond it.before (cond it.shares true it.relative) false) OfIt
+-      (cond (cond it.nearest (cond it.shares false true) false) OfIt
+-      OfAnother)
++    cond it.nearest OfIt
++      OfAnother
  
- -- ---- Any number of lines
+ abbrev pub mention : Mention → Meaning
 --- a/table_findings/src/main.rt
 +++ b/table_findings/src/main.rt
 @@ -113,5 +113,5 @@

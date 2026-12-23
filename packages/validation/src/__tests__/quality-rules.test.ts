@@ -57,6 +57,39 @@ describe("checkNoSelfReferencingDeps", () => {
   ])("flags %s", (_, statement) =>
     expect(read(`  ${statement}  `)).toEqual([["FR-001 references itself in dependencies", statement]]));
 
+  it.each([
+    ["beside other items", "FR-001 depends on FR-002, FR-003 and FR-001"],
+    ["before other items", "FR-001 depends on FR-001, FR-002 and FR-003"],
+    ["before a word that speaks of it as well", "FR-001 depends on FR-001 and requires FR-002"],
+    ["before another clause", "FR-001 depends on FR-001, and FR-002 depends on FR-003"],
+    ["after a word that `and` joins to the one before", "FR-001 depends on FR-002 and is also blocked by FR-001"],
+    ["after a word that `or` joins to the one before", "FR-001 depends on FR-002 or requires FR-001"],
+    ["after a word that `but` joins to the one before", "FR-001 depends on FR-002, but then requires FR-001"],
+    ["after a word that a comma joins to the one before", "FR-001 depends on FR-002, blocked by FR-001"],
+    ["through the item it depends on", "FR-001 depends on FR-002, which requires FR-001"],
+    ["through the item it depends on, said with `that`", "FR-001 requires FR-002 that is blocked by FR-001"],
+    ["through an item of the second word", "FR-001 depends on FR-002 and requires FR-003, which depends on FR-001"],
+    ["after a comma that joins its first word to nothing", "FR-001, blocked by FR-001"],
+    ["after a word of the sentence before", "FR-002 requires FR-003. FR-001, blocked by FR-001"],
+    ["after an item that is spoken of first", "FR-002 and FR-001 that depends on FR-001"],
+  ])("flags an item that needs itself %s", (_, statement) =>
+    expect(read(statement)).toEqual([["FR-001 references itself in dependencies", statement]]));
+
+  it("flags the item in the middle of a chain that names it again", () =>
+    expect(read("FR-001 depends on FR-002, which requires FR-003, which requires FR-002").map(([message]) => message)).toEqual([
+      "FR-002 references itself in dependencies"]));
+
+  // Until 2026-12-23 each of these blocked its section: the item stands on both sides of a dependency word.
+  it.each([
+    ["two items need the same one", "FR-002 depends on FR-001, and FR-003 depends on FR-001"],
+    ["three items need the same one", "FR-002 requires FR-001, FR-003 requires FR-001 and FR-004 is blocked by FR-001"],
+    ["an item needs one, and another needs it", "FR-001 is blocked by FR-002, and FR-003 is blocked by FR-001"],
+    ["an item needs two others, in two clauses", "FR-001 depends on FR-002, and FR-001 depends on FR-003"],
+    ["an item needs the same one twice", "FR-002 depends on FR-001 and requires FR-001"],
+    ["the word is said of something that has no identifier", "FR-002 depends on FR-001. The page requires FR-001"],
+    ["a word joined to the sentence before is said of its own item", "FR-001 requires FR-002. FR-003, blocked by FR-001"],
+  ])("does not flag an item when %s", (_, statement) => expect(read(statement)).toEqual([]));
+
   it("flags an item of a later sentence that depends on itself", () =>
     expect(read("FR-001 is done. FR-002 depends on FR-002")).toEqual([
       ["FR-002 references itself in dependencies", "FR-001 is done. FR-002 depends on FR-002"]]));

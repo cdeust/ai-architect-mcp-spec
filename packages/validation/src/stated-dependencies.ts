@@ -34,8 +34,31 @@ export type Owner = "on_line" | "opened" | "named" | "nobody";
 
 export const ownerOf = ({ onLine, opened, named }: Written): Owner => decide("owner", [onLine, opened, named]) as Owner;
 
-/** An identifier of a sentence: whether the sentence named its item before, and a dependency word stands between. */
-export type Meaning = "first" | "again" | "on_itself";
+/** A dependency word of a sentence ("depends on", "blocked by", "requires"), as one item reads it. */
+export interface Clause {
+  /** It follows `and`, `or`, `but` or a comma, and another dependency word of the sentence. */
+  readonly shares: boolean;
+  /** It follows `which` or `that`. */
+  readonly relative: boolean;
+  /** The item was named last. */
+  readonly nearest: boolean;
+  /** The dependency word before it was said of the item. */
+  readonly before: boolean;
+}
 
-export const meaningOf = ({ named, wordSince }: { readonly named: boolean; readonly wordSince: boolean }): Meaning =>
-  decide("mention", [named, wordSince]) as Meaning;
+/** Whether the word is said of the item. */
+export const isSaidOf = ({ shares, relative, nearest, before }: Clause): boolean =>
+  decide("word", [shares, relative, nearest, before]) === "of_it";
+
+/** An identifier of a sentence. */
+export interface Mention {
+  /** The last dependency word was said of this item. */
+  readonly needs: boolean;
+  /** No item was named since that word. */
+  readonly first: boolean;
+  /** Another dependency word is said of it, and begins a clause. */
+  readonly opens: boolean;
+}
+
+/** Whether it makes its item depend on itself. */
+export const isOnItself = ({ needs, first, opens }: Mention): boolean => decide("mention", [needs, first, opens]) === "on_itself";

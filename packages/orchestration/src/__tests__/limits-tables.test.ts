@@ -1,5 +1,5 @@
 /** The tables of `rattle/asked_again` and `rattle/work_size`, and what reads them (docs/design/proved-limits.md). */
-import { vi } from "vitest";
+import { expect, it, vi } from "vitest";
 import { describeReaders, describeTable } from "../../../validation/src/__tests__/decision-tables.js";
 import { ASKED_AGAIN_TABLE } from "../decisions/asked-again.table.js";
 import { WORK_SIZE_TABLE } from "../decisions/work-size.table.js";
@@ -40,6 +40,15 @@ describeReaders("what is asked again", ASKED_AGAIN_TABLE, async (text) => {
     section_draft: { facts: 4, expected: sectionDraft, read: ([passes, calibrated, attemptLeft, progress]) =>
       module.afterSectionDraft({ passes: passes!, calibrated: calibrated!, attemptLeft: attemptLeft!, progress: progress! }) },
   };
+});
+
+it("some row counts when one does, wherever it stands", async () => {
+  vi.resetModules();
+  const { some } = await import("../decisions/asked-again.js");
+  const odd = (row: number) => row % 2 === 1;
+  for (const [rows, found] of [[[], false], [[2], false], [[1], true], [[1, 2], true], [[2, 1], true], [[2, 4], false]] as const) {
+    expect(some(rows, odd), String(rows)).toBe(found);
+  }
 });
 
 const verdicts = (capped: boolean, exceeds: boolean, automatic: boolean) => first(!(capped && exceeds) && "all", automatic && "refused", "asked");

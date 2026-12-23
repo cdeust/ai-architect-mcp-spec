@@ -176,7 +176,7 @@ Refused: work_size/proofs/Reading.antt
    columns = 2;
 --- a/stated_dependencies/src/main.rt
 +++ b/stated_dependencies/src/main.rt
-@@ -175,5 +175,5 @@
+@@ -218,5 +218,5 @@
      #[total]
      fn name() -> &'static str {
 -        "owner\t"
@@ -185,7 +185,7 @@ Refused: work_size/proofs/Reading.antt
  
 --- a/stated_dependencies/specs/Lib.antt
 +++ b/stated_dependencies/specs/Lib.antt
-@@ -123,5 +123,5 @@
+@@ -163,5 +163,5 @@
  abbrev pub owner_section : Section
  owner_section = record {
 -  name = ascii "owner\t";

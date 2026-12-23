@@ -19,6 +19,7 @@ What the entries below say of a number of rounds, attempts, turns, characters, s
 - **Runs are kept by date, not by count.** The 65th file removed a run in progress. An unfinished run now stays 30 days after it was last written, a finished one half an hour. `PRD_MAX_CONCURRENT_RUNS` is optional; without it any number of runs may be in progress. **A run started by an earlier version cannot be resumed:** its file is answered as unreadable, and a new run has to be started.
 - **`get_quality_history` answers by pages.** `limit` has no maximum, `before` reads older records, each record has its `id`, and no record is deleted for its rank.
 - **Findings name every item.** Lists stopped at 20 identifiers. A rule that read 200 or 240 characters around a word now reads the block that holds it, so a long description no longer hides a dependency or a waiver.
+- **Two items may need the same third one.** "US-001 depends on FR-001, and US-002 depends on FR-001" blocked its section with "FR-001 references itself in dependencies". `no_self_referencing_deps` now reads which item each "depends on", "blocked by" or "requires" is said of, and refuses an item only when it is named after a word that is said of it.
 - **Records of a run.** `retry_policy.maxAttempts` is optional and set by calibration runs alone, `attempt_log` holds the violations of each draft, `unmatched_answers` is now `unmatched_replies`, `errors_dropped` is gone. The benchmark follows a run to its end and keeps whole diagnostics.
 
 ### An interactive planning run reads the code observations

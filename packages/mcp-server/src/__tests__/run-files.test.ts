@@ -156,8 +156,12 @@ describe("the sweep of the run files (#121)", () => {
     aged("run_d_finishedatthedelay", 30, LAST);
     aged("run_e_abandoned", 30 * DAY);
     const kept = [aged("run_b_finishedyoung", 29, LAST), aged("run_c_inflightold", 30 * DAY - 1)];
+    // Whatever else stands in the directory is not the server's to remove, however old.
+    const note = join(dir, "notes.txt");
+    writeFileSync(note, "kept by its owner");
+    utimesSync(note, new Date(0), new Date(0));
     expect(files.sweep(AGES).sort()).toEqual(["run_a_finishedold", "run_d_finishedatthedelay", "run_e_abandoned"]);
-    expect(readdirSync(dir).sort()).toEqual(kept.sort());
+    expect(readdirSync(dir).sort()).toEqual([...kept, "notes.txt"].sort());
   });
 
   it("leaves the file of a run in use, whatever its age", () => {

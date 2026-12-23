@@ -135,6 +135,7 @@ describe("pagePlanResponse", () => {
           expect(page.__page.final_chars).toBeLessThanOrEqual(budget);
           expect(page.__page.budget_chars).toBe(budget);
           const { offset, count, next_offset } = page.__page;
+          expect(count).toBe(page.judge_requests.length);
           if (next_offset === null) continue;
           const bigger = { ...page, judge_requests: p.judge_requests.slice(offset, offset + count + 1) };
           expect(planWireText(bigger).length).toBeGreaterThan(budget);
@@ -165,9 +166,7 @@ describe("pagePlanResponse", () => {
   it("rejects NaN, negative, fractional and out-of-range offsets", () => {
     const p = plan(3, 10);
     for (const bad of [Number.NaN, -1, 1.5, Number.MAX_SAFE_INTEGER + 2]) {
-      expect(pagePlanResponse(p, bad)).toMatchObject({
-        error: expect.stringContaining("is not a non-negative integer"),
-      });
+      expect(pagePlanResponse(p, bad)).toEqual({ error: `request_offset ${bad} is not a non-negative integer` });
     }
     expect(pagePlanResponse(p, 3)).toMatchObject({
       error: expect.stringContaining("the plan has 3 judge requests"),

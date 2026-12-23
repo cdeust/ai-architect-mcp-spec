@@ -160,6 +160,8 @@ describe("the other rules that read a table", () => {
     // A data row that speaks of an ID and of a description is no header, nor is one that speaks of a source.
     const row = "| Term | Meaning |\n|---|---|\n| Session | The ID and the description of a visit |";
     expect(refusals("fr_traceability", `- FR-001: Sign in.\n\n${row}`)).toEqual([]);
+    // A table of identifiers that holds no requirement is asked for no source.
+    expect(refusals("fr_traceability", "| ID | Owner |\n|---|---|\n| FR-001 | Ann |")).toEqual([]);
     // A table without identifiers is asked for no source; one of owners beside the requirements excuses none.
     expect(refusals("fr_traceability", "| Term | Description |\n|---|---|\n| Session | A visit |")).toEqual([]);
     expect(refusals("fr_traceability", `${untraced}\n\n| ID | Owner |\n|---|---|\n| FR-001 | Ann |`)).toHaveLength(1);

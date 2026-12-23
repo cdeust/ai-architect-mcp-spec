@@ -7,8 +7,8 @@ from native.List use get_or
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from Rattle.stated_dependencies.types use
-    Again, First, Line, Meaning, Mention, Named, NoItem, Nobody, OnItself, OnLine, Opened, Owner,
-    SameItem, ThisItem, Under, Written
+    Clause, Line, Meaning, Mention, Named, Names, NoItem, Nobody, OfAnother, OfIt, OnItself, OnLine,
+    Opened, Owner, SameItem, Subject, ThisItem, Under, Written
 -- MEANING
 -- ---- One row
 
@@ -25,11 +25,18 @@ owner it =
       (cond it.named Named
       Nobody))
 
+abbrev pub word : Clause → Subject
+word it =
+    cond (cond it.before (cond it.shares true it.relative) false) OfIt
+      (cond (cond it.nearest (cond it.shares false true) false) OfIt
+      OfAnother)
+
 abbrev pub mention : Mention → Meaning
 mention it =
-    cond (cond it.named false true) First
-      (cond it.word_since OnItself
-      Again)
+    cond (cond it.needs false true) Names
+      (cond it.first OnItself
+      (cond it.opens Names
+      OnItself))
 
 -- ---- Any number of lines
 
@@ -43,34 +50,67 @@ abbrev pub stands_after : (before : Bool) → List Line → Bool
 stands_after before [] = before
 stands_after before (it ∷ later) = stands_after (stands before (line it)) later
 
--- ---- Any number of words of a sentence, as one item reads them
+-- ---- Any number of names and words of a sentence, as one item reads them
 
--- `Same` names the item, `Word` makes what follows a dependency, `Stop` ends the sentence, `Other` is anything else.
-pub data Word : Type 0 where
-  Same : Word
-  Depends : Word
-  Stop : Word
-  Other : Word
+-- `Same` names the item, `Other` another one. A dependency word begins a clause (`Plain`), goes on with
+-- the one before it (`Shares`), or speaks of the item it follows (`Relative`). `Stop` ends the sentence.
+pub data Token : Type 0 where
+  Same : Token
+  Other : Token
+  Plain : Token
+  Shares : Token
+  Relative : Token
+  Stop : Token
 
-abbrev pub is_depends : Word → Bool
-is_depends Depends = true
-is_depends Same = false
-is_depends Stop = false
-is_depends Other = false
+abbrev pub begins_a_clause : List Token → Bool
+begins_a_clause [] = false
+begins_a_clause (Same ∷ later) = false
+begins_a_clause (Other ∷ later) = false
+begins_a_clause (Plain ∷ later) = true
+begins_a_clause (Shares ∷ later) = false
+begins_a_clause (Relative ∷ later) = false
+begins_a_clause (Stop ∷ later) = false
+
+abbrev pub is_of_it : Subject → Bool
+is_of_it OfIt = true
+is_of_it OfAnother = false
 
 abbrev pub is_on_itself : Meaning → Bool
-is_on_itself First = false
-is_on_itself Again = false
+is_on_itself Names = false
 is_on_itself OnItself = true
 
-abbrev pub depends_on_itself : (named since : Bool) → List Word → Bool
-depends_on_itself named since [] = false
-depends_on_itself named since (Other ∷ later) = depends_on_itself named since later
-depends_on_itself named since (Stop ∷ later) = depends_on_itself false false later
-depends_on_itself named since (Depends ∷ later) = depends_on_itself named named later
-depends_on_itself named since (Same ∷ later) =
-    cond (is_on_itself (mention (record { named = named; word_since = since; }))) true
-      (depends_on_itself true since later)
+-- `opening`: the statement opens with the item, so a sentence that names nothing before its word speaks of it.
+abbrev pub depends_on_itself : (opening nearest needs first : Bool) → List Token → Bool
+depends_on_itself opening nearest needs first [] = false
+depends_on_itself opening nearest needs first (Stop ∷ later) =
+    depends_on_itself opening opening false false later
+depends_on_itself opening nearest needs first (Other ∷ later) =
+    depends_on_itself opening false needs false later
+depends_on_itself opening nearest needs first (Plain ∷ later) =
+    depends_on_itself opening nearest
+      (is_of_it (word (record { shares = false; relative = false; nearest = nearest; before = needs; })))
+      true later
+depends_on_itself opening nearest needs first (Shares ∷ later) =
+    depends_on_itself opening nearest
+      (is_of_it (word (record { shares = true; relative = false; nearest = nearest; before = needs; })))
+      true later
+depends_on_itself opening nearest needs first (Relative ∷ later) =
+    depends_on_itself opening nearest
+      (is_of_it (word (record { shares = false; relative = true; nearest = nearest; before = needs; })))
+      true later
+depends_on_itself opening nearest needs first (Same ∷ later) =
+    cond (is_on_itself (mention (record { needs = needs; first = first; opens = begins_a_clause later; }))) true
+      (depends_on_itself opening true needs false later)
+
+-- Whether a word is said of the item because it was named last.
+abbrev pub has_a_word : (opening nearest : Bool) → List Token → Bool
+has_a_word opening nearest [] = false
+has_a_word opening nearest (Stop ∷ later) = has_a_word opening opening later
+has_a_word opening nearest (Other ∷ later) = has_a_word opening false later
+has_a_word opening nearest (Same ∷ later) = has_a_word opening true later
+has_a_word opening nearest (Shares ∷ later) = has_a_word opening nearest later
+has_a_word opening nearest (Plain ∷ later) = cond nearest true (has_a_word opening nearest later)
+has_a_word opening nearest (Relative ∷ later) = cond nearest true (has_a_word opening nearest later)
 
 -- ---- The table
 
@@ -128,19 +168,46 @@ owner_section = record {
   answer = owner_answer;
 }
 
+abbrev pub word_name : Subject → List ℕ
+word_name OfIt = ascii "of_it"
+word_name OfAnother = ascii "of_another"
+
+abbrev pub word_cells : Clause → List Bool
+word_cells it =
+    [ it.shares, it.relative, it.nearest, it.before ]
+
+abbrev pub word_of : (cells : List Bool) → Clause
+word_of cells = record {
+  shares = get_or cells 0 false;
+  relative = get_or cells 1 false;
+  nearest = get_or cells 2 false;
+  before = get_or cells 3 false;
+}
+
+abbrev pub word_answer : (cells : List Bool) → List ℕ
+word_answer cells = word_name (word (word_of cells))
+
+abbrev pub word_section : Section
+word_section = record {
+  name = ascii "word\t";
+  title = ascii "shares\trelative\tnearest\tbefore\tword";
+  columns = 4;
+  answer = word_answer;
+}
+
 abbrev pub mention_name : Meaning → List ℕ
-mention_name First = ascii "first"
-mention_name Again = ascii "again"
+mention_name Names = ascii "names"
 mention_name OnItself = ascii "on_itself"
 
 abbrev pub mention_cells : Mention → List Bool
 mention_cells it =
-    [ it.named, it.word_since ]
+    [ it.needs, it.first, it.opens ]
 
 abbrev pub mention_of : (cells : List Bool) → Mention
 mention_of cells = record {
-  named = get_or cells 0 false;
-  word_since = get_or cells 1 false;
+  needs = get_or cells 0 false;
+  first = get_or cells 1 false;
+  opens = get_or cells 2 false;
 }
 
 abbrev pub mention_answer : (cells : List Bool) → List ℕ
@@ -149,14 +216,14 @@ mention_answer cells = mention_name (mention (mention_of cells))
 abbrev pub mention_section : Section
 mention_section = record {
   name = ascii "mention\t";
-  title = ascii "named\tword_since\tmention";
-  columns = 2;
+  title = ascii "needs\tfirst\topens\tmention";
+  columns = 3;
   answer = mention_answer;
 }
 
 abbrev pub table : List ℕ
 table =
-    tables [ line_section, owner_section, mention_section ]
+    tables [ line_section, owner_section, word_section, mention_section ]
 
 -- The committed file: the table as a constant of TypeScript. The table has no backquote, no backslash and no
 -- dollar sign, so that the constant is the table itself.

@@ -43491,7 +43491,10 @@ context	1	1	two
 // packages/verification/dist/claim-evidence.js
 var { decide } = provedTable("the evidence of a claim", CLAIM_EVIDENCE_TABLE);
 var belongsToItem = ({ blank, heading: heading2, deeper, beginsClaim }) => decide("line", [blank, heading2, deeper, beginsClaim]) === "belongs";
-var linesGiven = ({ isRow, itemLines }) => decide("context", [isRow, itemLines > 2]) === "item" ? itemLines : 2;
+var linesGiven = ({ isRow, itemLines }) => (
+  // Stryker disable next-line EqualityOperator: equivalent: an item of two lines gives two either way.
+  decide("context", [isRow, itemLines > 2]) === "item" ? itemLines : 2
+);
 
 // packages/verification/dist/claim-definition.js
 var FR_LINE_RE = /^\s*(?:[-*|]\s*)?(FR-\d{3,})\s*([|:\-–—])/i;
@@ -53412,43 +53415,88 @@ owner	1	0	0	on_line
 owner	1	0	1	on_line
 owner	1	1	0	on_line
 owner	1	1	1	on_line
-mention	named	word_since	mention
-mention	0	0	first
-mention	0	1	first
-mention	1	0	again
-mention	1	1	on_itself
+word	shares	relative	nearest	before	word
+word	0	0	0	0	of_another
+word	0	0	0	1	of_another
+word	0	0	1	0	of_it
+word	0	0	1	1	of_it
+word	0	1	0	0	of_another
+word	0	1	0	1	of_it
+word	0	1	1	0	of_it
+word	0	1	1	1	of_it
+word	1	0	0	0	of_another
+word	1	0	0	1	of_it
+word	1	0	1	0	of_another
+word	1	0	1	1	of_it
+word	1	1	0	0	of_another
+word	1	1	0	1	of_it
+word	1	1	1	0	of_another
+word	1	1	1	1	of_it
+mention	needs	first	opens	mention
+mention	0	0	0	names
+mention	0	0	1	names
+mention	0	1	0	names
+mention	0	1	1	names
+mention	1	0	0	on_itself
+mention	1	0	1	names
+mention	1	1	0	on_itself
+mention	1	1	1	on_itself
 `;
 
 // packages/validation/dist/stated-dependencies.js
 var { decide: decide5 } = provedTable("the dependencies of a text", STATED_DEPENDENCIES_TABLE);
 var standsUnder = ({ heading: heading2, opensItem }) => decide5("line", [heading2, opensItem]);
 var ownerOf = ({ onLine, opened, named }) => decide5("owner", [onLine, opened, named]);
-var meaningOf = ({ named, wordSince }) => decide5("mention", [named, wordSince]);
+var isSaidOf = ({ shares, relative, nearest, before }) => decide5("word", [shares, relative, nearest, before]) === "of_it";
+var isOnItself = ({ needs, first, opens }) => decide5("mention", [needs, first, opens]) === "on_itself";
 
 // packages/validation/dist/hard-output-rules/rules/quality-rules.js
-var DEPENDENCY_TOKENS = /\b(?<id>(?:STORY|US|EPIC|N?FR)-\d+)\b|\b(?<verb>depends[ \t]+on|blocked[ \t]+by|requires)\b|(?<stop>[.;](?=\s))/gi;
+var STATEMENT_PARTS = /\b(?<id>(?:STORY|US|EPIC|N?FR)-\d+)\b|\b(?<word>depends[ \t]+on|blocked[ \t]+by|requires)\b|(?<stop>[.;](?=\s))|(?<shares>,|\b(?:and|or|but)\b)|\b(?<relative>which|that)\b|\b(?<between>is|are|also|then)\b|\w+|\S/gi;
+function dependencyTokens(statement) {
+  const tokens = [];
+  let link2;
+  for (const { groups } of statement.matchAll(STATEMENT_PARTS)) {
+    const { id, word, stop, shares, relative, between } = groups;
+    if ((id ?? word ?? stop) !== void 0)
+      tokens.push({ id: id?.toUpperCase(), word, link: link2 });
+    if (shares !== void 0)
+      link2 = "shares";
+    else if (relative !== void 0)
+      link2 = "relative";
+    else if (between === void 0)
+      link2 = void 0;
+  }
+  return tokens;
+}
 function selfDependencies(statement) {
   const found = /* @__PURE__ */ new Set();
-  const named = /* @__PURE__ */ new Map();
-  let opening = "";
-  let verbs = 0;
-  for (const { groups } of statement.matchAll(DEPENDENCY_TOKENS)) {
-    const id = groups.id?.toUpperCase();
-    if (groups.stop !== void 0)
-      named.clear();
-    else if (id === void 0) {
-      if (named.size === 0)
-        named.set(opening, verbs);
-      verbs++;
-    } else {
-      opening ||= id;
-      const meaning = meaningOf({ named: named.has(id), wordSince: (named.get(id) ?? verbs) < verbs });
-      if (meaning === "first")
-        named.set(id, verbs);
-      if (meaning === "on_itself")
+  const tokens = dependencyTokens(statement);
+  const opening = tokens.find(({ id }) => id !== void 0)?.id;
+  const needing = /* @__PURE__ */ new Set();
+  let nearest;
+  let first = false;
+  let hasWord = false;
+  tokens.forEach(({ id, word, link: link2 }, at) => {
+    if (word !== void 0) {
+      const clause = { shares: link2 === "shares" && hasWord, relative: link2 === "relative" };
+      const saidOfNearest = isSaidOf({ ...clause, nearest: true, before: needing.has(nearest) });
+      if (!isSaidOf({ ...clause, nearest: false, before: true }))
+        needing.clear();
+      if (saidOfNearest)
+        needing.add(nearest);
+      first = hasWord = true;
+    } else if (id !== void 0) {
+      const next = tokens[at + 1];
+      if (isOnItself({ needs: needing.has(id), first, opens: next?.word !== void 0 && next.link === void 0 }))
         found.add(id);
+      nearest = id;
+      first = false;
+    } else {
+      nearest = opening;
+      needing.clear();
+      hasWord = false;
     }
-  }
+  });
   return found;
 }
 var WORK_ITEM_ROW = /^\s*\|\s*(?<id>(?:STORY|US|EPIC|FR)-\d+)\s*\|(?<rest>.*)/;
@@ -55195,17 +55243,23 @@ function extractIds(content, sectionName) {
 }
 var DEPENDENT_ID = /\b(?:FR|US|STORY|AC)-\d+\b/g;
 var OPENING_ID = /^[\s#>|*_+-]*(?:\d+[.)]\s+)?[*_`]*((?:FR|US|STORY|AC)-\d+)\b/;
+var NOBODY = "";
 function addDependencies(content, adjacency) {
-  const items = { on_line: "", opened: "", named: "", nobody: "" };
+  const items = { on_line: NOBODY, opened: NOBODY, named: NOBODY, nobody: NOBODY };
   for (const line of content.split(/\r?\n/)) {
     const heading2 = /^ {0,3}#{1,6}\s/.test(line);
-    const opens = OPENING_ID.exec(line)?.[1] ?? "";
+    const opens = OPENING_ID.exec(line)?.[1] ?? NOBODY;
     if (heading2)
-      items.named = "";
-    items.opened = { this: opens, none: "", same: items.opened }[standsUnder({ heading: heading2, opensItem: opens !== "" })];
+      items.named = NOBODY;
+    items.opened = { this: opens, none: NOBODY, same: items.opened }[standsUnder({ heading: heading2, opensItem: opens !== NOBODY })];
     for (const match of line.matchAll(/Depends\s*(?:On|on)([^|]*)/g)) {
-      items.on_line = line.slice(0, match.index).match(DEPENDENT_ID)?.at(-1) ?? "";
-      const owner = items[ownerOf({ onLine: items.on_line !== "", opened: items.opened !== "", named: items.named !== "" })];
+      items.on_line = line.slice(0, match.index).match(DEPENDENT_ID)?.at(-1) ?? NOBODY;
+      const owner = items[ownerOf({
+        onLine: items.on_line !== NOBODY,
+        opened: items.opened !== NOBODY,
+        // Stryker disable next-line ConditionalExpression: equivalent: when no item was named, the last one that was is nobody.
+        named: items.named !== NOBODY
+      })];
       const dependencies325 = adjacency.get(owner) ?? /* @__PURE__ */ new Set();
       for (const [id] of match[1].matchAll(DEPENDENT_ID))
         dependencies325.add(id);
@@ -108676,8 +108730,6 @@ function withPromptsKept(batch, kept, seal) {
     reclaimed += chars;
     return { ...inv2, prompt: stub };
   });
-  if (reclaimed === 0)
-    return void 0;
   const omission = {
     field: "action.invocations[].prompt",
     kind: "omitted",
@@ -108694,10 +108746,17 @@ function boundEnvelopeResponse(payload, budgetChars = MAX_RESPONSE_CHARS) {
   const fits = whole.__bounded.final_chars <= budgetChars;
   const file2 = isWriteFileAction(action) && action.content.length > 0 ? action : void 0;
   const batch = !fits && isSpawnAction2(action) ? batchOf(payload, action) : void 0;
-  const withKept = (kept) => (batch && withPromptsKept(batch, kept, seal)) ?? whole;
+  const withKept = (kept) => batch ? withPromptsKept(batch, kept, seal) : whole;
   const sizeOf = (kept) => withKept(kept).__bounded.final_chars;
   const fitsWith = (kept) => sizeOf(kept) <= budgetChars;
-  switch (leftOut({ fits, isFile: file2 !== void 0, isBatch: batch !== void 0, fitsBare: fitsWith(0), fitsWithOne: fitsWith(1) })) {
+  switch (leftOut({
+    fits,
+    isFile: file2 !== void 0,
+    // Stryker disable next-line ConditionalExpression: equivalent: any other action too long to fit does not fit bare either.
+    isBatch: batch !== void 0,
+    fitsBare: fitsWith(0),
+    fitsWithOne: fitsWith(1)
+  })) {
     case "nothing":
       return whole;
     case "content":
@@ -108706,9 +108765,8 @@ function boundEnvelopeResponse(payload, budgetChars = MAX_RESPONSE_CHARS) {
       return withActionShed(payload, whole, seal);
     case "prompts":
       return withKept(0);
-    // With every prompt the envelope is `whole`, which is over the budget.
     case "later_prompts":
-      return withKept(largestFittingCount(sizeOf, batch.action.invocations.length - 1, budgetChars));
+      return withKept(largestFittingCount(sizeOf, batch.action.invocations.length, budgetChars));
   }
 }
 

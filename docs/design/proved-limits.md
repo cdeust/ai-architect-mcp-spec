@@ -49,7 +49,7 @@ statements about any number of rounds, pages and claims, so they are proved for 
 | `server_runs` | Whether a run starts; whether it reads the observations of the code; when it leaves the memory; when its file goes | `packages/orchestration/src/decisions/server-runs.table.ts` | `server-runs.ts` |
 | `reply_pages` | Whether an answer is given in one; whether a page starts at an offset; whether another follows; what is left out of an envelope | `packages/orchestration/src/decisions/reply-pages.table.ts` | `reply-pages.ts` |
 | `text_blocks` | Which lines are one block; which blocks a heading or a lead speaks of; whether a block opts out of a topic | `packages/validation/src/hard-output-rules/rules/text-blocks.table.ts` | `text-blocks.ts` |
-| `stated_dependencies` | The item that a dependency is written for; whether it is on itself | `packages/validation/src/stated-dependencies.table.ts` | `stated-dependencies.ts` |
+| `stated_dependencies` | The item that a dependency is written for; the item that a dependency word is said of; whether an item needs itself | `packages/validation/src/stated-dependencies.table.ts` | `stated-dependencies.ts` |
 | `table_findings` | How missing numbers are named; whether a risk has no answer; whether requirements have no source | `packages/validation/src/hard-output-rules/rules/table-findings.table.ts` | `table-findings.ts` |
 | `claim_evidence` | How far the item of a claim goes; how much of it a judge reads | `packages/verification/src/claim-evidence.table.ts` | `claim-evidence.ts` |
 
@@ -78,7 +78,7 @@ The facts of each are the columns of its table.
 | What an envelope leaves out to fit | `bound-envelope-action.ts` | nothing, content, action, later_prompts, prompts | Finite |
 | The text that speaks of a block, and an opt-out in it | `text-blocks.ts`, `lexicon.ts` `hasExplicitOptOut` | gap, joins, begins; part, list, next, itself; opts_out, nothing | Finite, and lists of lines and blocks |
 | The item that "Depends on" belongs to | `cross-ref-validator.ts` `addDependencies` | this, none, same; on_line, opened, named, nobody | Finite, and a list of lines |
-| A sentence says that an item depends on itself | `quality-rules.ts` `selfDependencies` | first, again, on_itself | Finite, and a list of words |
+| A sentence says that an item depends on itself | `quality-rules.ts` `selfDependencies` | of_it, of_another; names, on_itself | Finite, and a list of names and words |
 | How missing numbers are named | `listed-ids.ts` | nothing, one, both, ends | Finite, and a list of numbers |
 | A risk has no mitigation; requirements have no source | `quality-rules.ts`, `numbering-rules.ts` | complete, missing; traced, untraced | Finite, and a list of cells |
 | The evidence of a claim | `claim-definition.ts` `itemEnd`, `claim-extractor.ts` | belongs, ends; item, two | Finite, and a list of lines |
@@ -120,7 +120,7 @@ which are regular expressions.
 | No length splits a block, or hides what a heading or a lead says of its items | Proved, any number of lines and blocks | `no_length_splits_a_block`, `a_heading_an_item_or_a_row_begins_a_block`, `after_a_gap_a_block_begins`, `a_heading_speaks_of_its_whole_part`, `a_lead_speaks_of_its_whole_list`, `any_other_block_speaks_of_itself`, `nothing_speaks_over_a_heading`, `a_lead_speaks_of_its_paragraph` |
 | An opt-out counts exactly when its block names the topic | Proved, any number of blocks | `an_opt_out_speaks_of_its_topic`, `no_length_hides_an_opt_out` |
 | A dependency belongs to the item it is written under, however far; a heading ends the item | Proved, any number of lines | `no_length_leaves_an_item`, `a_heading_leaves_every_item`, `an_identifier_opens_its_item`, `the_nearest_name_is_the_owner`, `else_the_item_it_stands_under`, `only_a_text_without_an_item_has_no_owner` |
-| No length of a sentence hides a dependency on itself; two mentions alone are none | Proved, any number of words | `no_length_hides_a_dependency_on_itself`, `names_alone_are_no_dependency`, `the_next_sentence_starts_anew` |
+| An item that a dependency word is said of, and that is named after it, needs itself, whatever other names stand between them. One that no word is said of needs nothing, so two items may need the same third one | Proved, any number of names and words | `no_number_of_names_hides_it`, `a_dependency_on_itself_is_said`, `a_word_after_and_is_said_of_the_same_item`, `a_loop_through_another_item_is_said`, `a_sentence_without_a_name_speaks_of_the_opening_item`; `only_an_item_with_a_word_needs_itself`, `two_items_may_need_the_same_one`, `an_item_may_begin_the_next_clause`, `the_next_sentence_starts_anew` |
 | Every missing number is told, and no wide gap is cut | Proved, any numbers | `every_number_of_a_run_is_told`, `no_missing_number_is_left_out` |
 | One answer completes a risk; without a column of answers, or of sources, only what the rule is about is refused | Proved, any number of cells | `one_answer_completes_a_risk`, `no_answer_is_said`, `no_column_refuses_nothing`, `a_requirement_without_a_source_is_said`, `only_a_table_of_requirements_needs_a_source` |
 | A judge reads the whole item of a claim, and two lines after a row | Proved, any number of lines | `no_length_ends_an_item`, `an_item_is_given_whole`, `a_row_is_given_two_lines`, `a_heading_ends_an_item`, `another_claim_ends_an_item` |
@@ -137,7 +137,7 @@ which are regular expressions.
 | How many items a page holds | `largestFittingCount`, a search by halves | That it is at least one. The tests give it an item of any size |
 | The end of a page of text does not cut a pair of UTF-16 units | `contentEnd` | The pages are the text in any case; this keeps each page a valid text |
 | Clocks, dates of files, the operator's variables | `kept-runs.ts`, `run-files.ts`, `pipeline-runs.ts` | "Idle", "ended", "abandoned", "a positive whole number" |
-| What a line is: a heading, an item, a row, a lead, an opt-out, a dependency word, an identifier | The patterns of `text-blocks.ts`, `lexicon.ts`, `cross-ref-validator.ts`, `quality-rules.ts`, `claim-definition.ts` | One fact of a line each. A growth test holds each pattern to a linear number of steps |
+| What a line is: a heading, an item, a row, a lead, an opt-out, a dependency word and what joins it to the text before, an identifier | The patterns of `text-blocks.ts`, `lexicon.ts`, `cross-ref-validator.ts`, `quality-rules.ts`, `claim-definition.ts` | One fact of a line each. A growth test holds each pattern to a linear number of steps |
 | The numbers that a section uses, in order | `listed-ids.ts` `missingIds` | `no_missing_number_is_left_out` is about a list in ascending order |
 | The end of a sentence, and of the text of a section | `quality-rules.ts`, `cross-ref-validator.ts` | Where a list of words or of lines ends |
 
@@ -147,3 +147,40 @@ they give it a table with the contrary answers, which it has to follow, and an e
 has to refuse (`packages/validation/src/__tests__/decision-tables.ts`).
 
 **The trusted base** is the one of [the decisions of the CI](proved-ci-decisions.md).
+
+## Results
+
+**The answers.** The tests of the loops, of the panel, of the pages, of the kept runs and of the rules
+that were there pass. Three answers are new:
+
+- A `text_offset` that is no whole number of zero or more is said to be that, as each other offset
+  was. It was said to be out of range.
+- A benchmark takes one step at least. A cap of zero took none, and reported a run that failed
+  without one.
+- Two items that need the same third one no longer say that the third needs itself. "US-001 depends on
+  FR-001, and US-002 depends on FR-001" blocked its section, on `main` as well: the rule refused an
+  item that stands before some dependency word and after it. The first version of `stated_dependencies`
+  proved that very rule. A test for a mutant that lived showed the sentence, and the rule is now
+  about the item that a word is said of. A proof holds a rule to its specification; that the
+  specification is the right one is still read in its examples.
+
+**A checker that accepts anything would be seen.** The fourteen weakened sets name 139 files, 80 of
+them in these programs, and Rattle refused each where its set names it. One was not at first: "a page
+that holds nothing is followed by itself" passed, and a host that follows such pages never ends. No
+theorem said that the next page is further. `a_next_page_is_further` was added for it.
+
+**Changed lines have no surviving mutant,** apart from those that a comment in the source shows to be
+equivalent. Most of these are a fact that the table does not need in that case.
+
+TIMES
+
+## Consequences
+
+- A change of one of these rules starts in its program: the specification, the code, the
+  properties, then the output committed as the new table.
+- A new loop, a new pager or a new cap has to say what makes it end, or whom it refuses, in a theorem
+  about any size.
+- `packages/mcp-server` holds no table: a decision of the server goes in `decisions/` of orchestration.
+
+**Rollback:** revert the pull request. The tables, the programs and their callers are only in this
+repository.

@@ -5,6 +5,7 @@ gate_acceptance: meaning of gate: a change is accepted when the mutation did not
 merge_hold: meaning of merge: a pull request is merged that no review of its head approves.
 reply_pages: meaning of envelope: an action is kept that is too long without any prompt.
 server_runs: meaning of file: the file of a run in use is removed.
+stated_dependencies: meaning of mention: an item that begins the next clause depends on itself.
 verification_policy: meaning of held: a policy that blocks on some verdict blocks on each.
 work_size: meaning of drive: a run that no longer moves is driven on.
 
@@ -13,6 +14,7 @@ Refused: gate_acceptance/proofs/Acceptance.antt
 Refused: merge_hold/proofs/Holds.antt
 Refused: reply_pages/proofs/Responses.antt
 Refused: server_runs/proofs/Kept.antt
+Refused: stated_dependencies/proofs/Sentences.antt
 Refused: verification_policy/proofs/Search.antt
 Refused: work_size/proofs/Steps.antt
 
@@ -106,6 +108,32 @@ Refused: work_size/proofs/Steps.antt
 +      (cond it.partial Kept
        (cond (cond it.ended true it.abandoned) Removed
        Kept))
+--- a/stated_dependencies/src/main.rt
++++ b/stated_dependencies/src/main.rt
+@@ -157,11 +157,5 @@
+     ensures { result ≡ specs.mention it }
+ {
+-    if !it.needs {
+-        return Meaning::Names;
+-    }
+-    if it.first {
+-        return Meaning::OnItself;
+-    }
+-    if it.opens { Meaning::Names } else { Meaning::OnItself }
++    if !it.needs { Meaning::Names } else { Meaning::OnItself }
+ }
+ 
+--- a/stated_dependencies/specs/Lib.antt
++++ b/stated_dependencies/specs/Lib.antt
+@@ -35,7 +35,5 @@
+ mention it =
+     cond (cond it.needs false true) Names
+-      (cond it.first OnItself
+-      (cond it.opens Names
+-      OnItself))
++      OnItself
+ 
+ -- ---- Any number of lines
 --- a/verification_policy/specs/Lib.antt
 +++ b/verification_policy/specs/Lib.antt
 @@ -70,5 +70,5 @@

@@ -24,7 +24,7 @@ import {
   type StepOutput,
 } from "@prd-gen/orchestration";
 import type { PipelineKpis, PipelineKpiInput } from "./pipeline-kpis.js";
-import { afterStepOf, cpuMillis } from "./pipeline-kpis.js";
+import { afterStepOf, cpuMillis, extractSectionKpis, parseSummaryKpis } from "./pipeline-kpis.js";
 import { extractMismatchEvents } from "./instrumentation.js";
 
 /**
@@ -68,8 +68,8 @@ export async function measurePipelineAsync(
   // process did during the awaits counts too.
   const cpu_time_ms = cpuMillis() - c0;
 
-  const sectionKpis = extractAsyncSectionKpis(loop.state);
-  const summaryKpis = parseAsyncSummaryKpis(loop.lastOutput.action);
+  const sectionKpis = extractSectionKpis(loop.state);
+  const summaryKpis = parseSummaryKpis(loop.lastOutput.action);
   const structural_error_count = loop.state.error_kinds.filter(
     (k) => k === "structural",
   ).length;
@@ -124,59 +124,4 @@ async function runAsyncPipelineLoop(
     if (pendingResult === undefined) return { state, lastOutput, iterations, safety_cap_hit: false };
     before = lastOutput;
   }
-}
-
-// Section-KPI helpers duplicate the (private) sync versions in pipeline-kpis.ts.
-// Justified by §2.2: the sync helpers are not exported, and re-exporting them
-// would broaden pipeline-kpis.ts's public surface for one async sibling.
-// The two implementations are mechanically identical and exercised by the
-// async-runner round-trip test.
-
-interface SectionKpis {
-  readonly pass_rate: number;
-  readonly fail_count: number;
-  readonly fail_ids: ReadonlyArray<PipelineKpis["section_fail_ids"][number]>;
-  readonly mean_attempts: number;
-}
-
-function extractAsyncSectionKpis(state: PipelineState): SectionKpis {
-  const sections = state.sections.filter(
-    (s) => s.section_type !== "jira_tickets",
-  );
-  const passed = sections.filter((s) => s.status === "passed").length;
-  const failed = sections.filter((s) => s.status === "failed");
-  const planned = sections.length;
-  return {
-    pass_rate: planned > 0 ? passed / planned : 0,
-    fail_count: failed.length,
-    fail_ids: failed.map((s) => s.section_type),
-    mean_attempts:
-      planned > 0
-        ? sections.reduce((sum, s) => sum + s.attempt, 0) / planned
-        : 0,
-  };
-}
-
-interface SummaryKpis {
-  readonly claims_evaluated: number;
-  readonly distribution_pass_rate: number;
-  readonly has_verification: boolean;
-}
-
-function parseAsyncSummaryKpis(action: NextAction): SummaryKpis {
-  if (action.kind !== "done" || !action.verification) {
-    return {
-      claims_evaluated: 0,
-      distribution_pass_rate: 0,
-      has_verification: false,
-    };
-  }
-  const v = action.verification;
-  const claims = v.claims_evaluated;
-  const passVotes = v.distribution.PASS ?? 0;
-  return {
-    claims_evaluated: claims,
-    distribution_pass_rate: claims > 0 ? passVotes / claims : 0,
-    has_verification: true,
-  };
 }

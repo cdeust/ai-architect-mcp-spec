@@ -32,4 +32,5 @@ export const belongsToItem = ({ blank, heading, deeper, beginsClaim }: NextLine)
  * whole, however many lines it takes.
  */
 export const linesGiven = ({ isRow, itemLines }: { readonly isRow: boolean; readonly itemLines: number }): number =>
+  // Stryker disable next-line EqualityOperator: equivalent: an item of two lines gives two either way.
   decide("context", [isRow, itemLines > 2]) === "item" ? itemLines : 2;

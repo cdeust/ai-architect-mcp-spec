@@ -282,7 +282,7 @@ interface SectionKpis {
   readonly mean_attempts: number;
 }
 
-function extractSectionKpis(state: PipelineState): SectionKpis {
+export function extractSectionKpis(state: PipelineState): SectionKpis {
   // Exclude the synthetic jira_tickets bucket from the denominator — it is
   // appended by handleJiraGeneration outside the section-generation loop.
   const sections = state.sections.filter(
@@ -327,15 +327,16 @@ interface SummaryKpis {
  *
  * Postcondition: claims_evaluated >= 0; distribution_pass_rate ∈ [0, 1].
  */
-function parseSummaryKpis(action: NextAction): SummaryKpis {
-  if (action.kind !== "done" || !action.verification) {
+export function parseSummaryKpis(action: NextAction): SummaryKpis {
+  // Stryker disable next-line ConditionalExpression: equivalent: no other action holds a verification.
+  const v = action.kind === "done" ? action.verification : undefined;
+  if (!v) {
     return {
       claims_evaluated: 0,
       distribution_pass_rate: 0,
       has_verification: false,
     };
   }
-  const v = action.verification;
   const claims = v.claims_evaluated;
   const passVotes = v.distribution.PASS ?? 0;
   return {

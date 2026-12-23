@@ -110,7 +110,7 @@ Refused: work_size/proofs/Lib.antt
 +}
 --- a/stated_dependencies/src/main.rt
 +++ b/stated_dependencies/src/main.rt
-@@ -259,4 +259,5 @@
+@@ -338,4 +338,5 @@
      ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
  {
 -    print(&output())

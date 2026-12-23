@@ -13,9 +13,30 @@ owner	1	0	0	on_line
 owner	1	0	1	on_line
 owner	1	1	0	on_line
 owner	1	1	1	on_line
-mention	named	word_since	mention
-mention	0	0	first
-mention	0	1	first
-mention	1	0	again
-mention	1	1	on_itself
+word	shares	relative	nearest	before	word
+word	0	0	0	0	of_another
+word	0	0	0	1	of_another
+word	0	0	1	0	of_it
+word	0	0	1	1	of_it
+word	0	1	0	0	of_another
+word	0	1	0	1	of_it
+word	0	1	1	0	of_it
+word	0	1	1	1	of_it
+word	1	0	0	0	of_another
+word	1	0	0	1	of_it
+word	1	0	1	0	of_another
+word	1	0	1	1	of_it
+word	1	1	0	0	of_another
+word	1	1	0	1	of_it
+word	1	1	1	0	of_another
+word	1	1	1	1	of_it
+mention	needs	first	opens	mention
+mention	0	0	0	names
+mention	0	0	1	names
+mention	0	1	0	names
+mention	0	1	1	names
+mention	1	0	0	on_itself
+mention	1	0	1	names
+mention	1	1	0	on_itself
+mention	1	1	1	on_itself
 `;

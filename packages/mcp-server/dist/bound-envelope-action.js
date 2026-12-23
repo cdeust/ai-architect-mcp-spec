@@ -154,12 +154,13 @@ function stubChars(stub) {
     return text.length + (text.split("\n").length - 1) * 4 * 2;
 }
 /**
- * precondition:  0 <= kept <= batch.action.invocations.length.
+ * precondition:  0 <= kept.
  * postcondition: the envelope whose invocations [0, kept) are unchanged and
  *                whose later invocations carry a stub in place of a prompt
  *                longer than that stub (a shorter one stays: replacing it
- *                would make the response larger); undefined when no later
- *                invocation has such a prompt (nothing would be shed).
+ *                would make the response larger). When no later invocation
+ *                has such a prompt it sheds nothing, and is longer than the
+ *                whole envelope by what it says of the omission.
  */
 function withPromptsKept(batch, kept, seal) {
     const { payload, action, promptChars } = batch;
@@ -172,8 +173,6 @@ function withPromptsKept(batch, kept, seal) {
         reclaimed += chars;
         return { ...inv, prompt: stub };
     });
-    if (reclaimed === 0)
-        return undefined;
     const omission = {
         field: "action.invocations[].prompt",
         kind: "omitted",
@@ -225,17 +224,22 @@ export function boundEnvelopeResponse(payload, budgetChars = MAX_RESPONSE_CHARS)
     const file = isWriteFileAction(action) && action.content.length > 0 ? action : undefined;
     // The prompts of a batch are measured only when it is too long with them.
     const batch = !fits && isSpawnAction(action) ? batchOf(payload, action) : undefined;
-    // An envelope that sheds nothing is `whole`.
-    const withKept = (kept) => (batch && withPromptsKept(batch, kept, seal)) ?? whole;
+    const withKept = (kept) => (batch ? withPromptsKept(batch, kept, seal) : whole);
     const sizeOf = (kept) => withKept(kept).__bounded.final_chars;
     const fitsWith = (kept) => sizeOf(kept) <= budgetChars;
-    switch (leftOut({ fits, isFile: file !== undefined, isBatch: batch !== undefined, fitsBare: fitsWith(0), fitsWithOne: fitsWith(1) })) {
+    switch (leftOut({
+        fits,
+        isFile: file !== undefined,
+        // Stryker disable next-line ConditionalExpression: equivalent: any other action too long to fit does not fit bare either.
+        isBatch: batch !== undefined,
+        fitsBare: fitsWith(0),
+        fitsWithOne: fitsWith(1),
+    })) {
         case "nothing": return whole;
         case "content": return withContentShed(payload, file, seal);
         case "action": return withActionShed(payload, whole, seal);
         case "prompts": return withKept(0);
-        // With every prompt the envelope is `whole`, which is over the budget.
-        case "later_prompts": return withKept(largestFittingCount(sizeOf, batch.action.invocations.length - 1, budgetChars));
+        case "later_prompts": return withKept(largestFittingCount(sizeOf, batch.action.invocations.length, budgetChars));
     }
 }
 //# sourceMappingURL=bound-envelope-action.js.map

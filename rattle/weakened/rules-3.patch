@@ -6,7 +6,7 @@ job_retry: rule of again: every failed job is started again beside one that fail
 merge_hold: rule of file: what says which dependencies build is a file like any other.
 reply_pages: rule of next: a page that holds nothing is followed by itself.
 server_runs: rule of memory: a run leaves the memory that no file holds.
-stated_dependencies: rule of mention: no item depends on itself.
+stated_dependencies: rule of word: a word after `and` is said of the item before it.
 table_findings: rule of traceability: a table without requirements needs a source.
 text_blocks: rule of opt_out: a block that names no topic says that the topic does not apply.
 verification_policy: rule of heard: the verdict of a rule is a judge's.
@@ -84,14 +84,14 @@ Refused: work_size/src/main.rt
  
 --- a/stated_dependencies/src/main.rt
 +++ b/stated_dependencies/src/main.rt
-@@ -116,8 +116,5 @@
-     ensures { result ≡ specs.mention it }
+@@ -119,8 +119,5 @@
+     ensures { result ≡ specs.word it }
  {
--    if !it.named {
--        return Meaning::First;
+-    if it.before && (it.shares || it.relative) {
+-        return Subject::OfIt;
 -    }
--    if it.word_since { Meaning::OnItself } else { Meaning::Again }
-+    if !it.named { Meaning::First } else { Meaning::Again }
+-    if it.nearest && !it.shares { Subject::OfIt } else { Subject::OfAnother }
++    if it.nearest { Subject::OfIt } else { Subject::OfAnother }
  }
  
 --- a/table_findings/src/main.rt

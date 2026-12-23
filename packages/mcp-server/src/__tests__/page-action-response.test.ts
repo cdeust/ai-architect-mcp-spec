@@ -128,9 +128,7 @@ describe("pageActionResponse", () => {
   it("rejects NaN, negative and fractional offsets instead of dropping or misplacing invocations", () => {
     const action = judgeBatch(3, 37_000);
     for (const bad of [Number.NaN, -1, 1.5, Number.MAX_SAFE_INTEGER + 2]) {
-      expect(pageActionResponse("run_page", action, bad)).toMatchObject({
-        error: expect.stringContaining("is not a non-negative integer"),
-      });
+      expect(pageActionResponse("run_page", action, bad)).toEqual({ error: `invocation_offset ${bad} is not a non-negative integer` });
     }
   });
 

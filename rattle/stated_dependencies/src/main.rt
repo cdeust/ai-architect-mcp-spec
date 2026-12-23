@@ -94,20 +94,61 @@ fn owner_name(it: Owner) -> &'static str
     }
 }
 
+/// A dependency word of a sentence, as one item reads it.
+#[derive(Clone, Copy)]
+pub struct Clause {
+    /// It follows `and`, `or`, `but` or a comma, and another word of the sentence.
+    shares: bool,
+    /// It follows `which` or `that`.
+    relative: bool,
+    /// The item was named last.
+    nearest: bool,
+    /// The word before it was said of the item.
+    before: bool,
+}
+
+/// The item that the word is said of.
+#[derive(Clone, Copy)]
+pub enum Subject {
+    OfIt,
+    OfAnother,
+}
+
+#[total]
+pub fn word(it: Clause) -> Subject
+    ensures { result ≡ specs.word it }
+{
+    if it.before && (it.shares || it.relative) {
+        return Subject::OfIt;
+    }
+    if it.nearest && !it.shares { Subject::OfIt } else { Subject::OfAnother }
+}
+
+#[total]
+fn word_name(it: Subject) -> &'static str
+    ensures { result.now ≡ specs.word_name it }
+{
+    match it {
+        Subject::OfIt => "of_it",
+        Subject::OfAnother => "of_another",
+    }
+}
+
 /// An identifier of a sentence.
 #[derive(Clone, Copy)]
 pub struct Mention {
-    /// The sentence named this item before.
-    named: bool,
-    /// A dependency word stands between.
-    word_since: bool,
+    /// The last dependency word was said of this item.
+    needs: bool,
+    /// No item was named since that word.
+    first: bool,
+    /// Another dependency word is said of it, and begins a clause.
+    opens: bool,
 }
 
 /// What it says of its item.
 #[derive(Clone, Copy)]
 pub enum Meaning {
-    First,
-    Again,
+    Names,
     OnItself,
 }
 
@@ -115,10 +156,13 @@ pub enum Meaning {
 pub fn mention(it: Mention) -> Meaning
     ensures { result ≡ specs.mention it }
 {
-    if !it.named {
-        return Meaning::First;
+    if !it.needs {
+        return Meaning::Names;
     }
-    if it.word_since { Meaning::OnItself } else { Meaning::Again }
+    if it.first {
+        return Meaning::OnItself;
+    }
+    if it.opens { Meaning::Names } else { Meaning::OnItself }
 }
 
 #[total]
@@ -126,8 +170,7 @@ fn mention_name(it: Meaning) -> &'static str
     ensures { result.now ≡ specs.mention_name it }
 {
     match it {
-        Meaning::First => "first",
-        Meaning::Again => "again",
+        Meaning::Names => "names",
         Meaning::OnItself => "on_itself",
     }
 }
@@ -197,12 +240,46 @@ impl Decision for WrittenTable {
     }
 }
 
+struct ClauseTable;
+
+impl Decision for ClauseTable {
+    ghost name = { specs.word_section.name };
+    ghost title = { specs.word_section.title };
+    ghost columns = { 4 };
+    ghost answer = { specs.word_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "word\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "shares\trelative\tnearest\tbefore\tword"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        4
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        word_name(word(Clause {
+            shares: cells[0],
+            relative: cells[1],
+            nearest: cells[2],
+            before: cells[3],
+        }))
+    }
+}
+
 struct MentionTable;
 
 impl Decision for MentionTable {
     ghost name = { specs.mention_section.name };
     ghost title = { specs.mention_section.title };
-    ghost columns = { 2 };
+    ghost columns = { 3 };
     ghost answer = { specs.mention_answer };
 
     #[total]
@@ -212,19 +289,20 @@ impl Decision for MentionTable {
 
     #[total]
     fn title() -> &'static str {
-        "named\tword_since\tmention"
+        "needs\tfirst\topens\tmention"
     }
 
     #[total]
     fn columns() -> usize {
-        2
+        3
     }
 
     #[total]
     fn answer(cells: &[bool]) -> &'static str {
         mention_name(mention(Mention {
-            named: cells[0],
-            word_since: cells[1],
+            needs: cells[0],
+            first: cells[1],
+            opens: cells[2],
         }))
     }
 }
@@ -248,6 +326,7 @@ fn output() -> Vec<u8>
     );
     push_table::<LineTable>(&mut text);
     push_table::<WrittenTable>(&mut text);
+    push_table::<ClauseTable>(&mut text);
     push_table::<MentionTable>(&mut text);
     push_text(&mut text, "`;\n");
     text

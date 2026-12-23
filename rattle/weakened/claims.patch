@@ -96,7 +96,7 @@ Refused: work_size/proofs/Guarantee.antt
      always io { specs.Own (specs.Printing specs.output) io.log }
 --- a/stated_dependencies/src/main.rt
 +++ b/stated_dependencies/src/main.rt
-@@ -254,5 +254,4 @@
+@@ -333,5 +333,4 @@
  }
  
 -#[never_panics]

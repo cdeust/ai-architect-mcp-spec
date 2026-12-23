@@ -16,17 +16,19 @@ const owner: Rule = (onLine, opened, named) => {
   if (opened) return "opened";
   return named ? "named" : "nobody";
 };
-const mention: Rule = (named, wordSince) => {
-  if (!named) return "first";
-  return wordSince ? "on_itself" : "again";
+const word: Rule = (shares, relative, nearest, before) => {
+  if (before && (shares || relative)) return "of_it";
+  return nearest && !shares ? "of_it" : "of_another";
 };
+const mention: Rule = (needs, first, opens) => (needs && (first || !opens) ? "on_itself" : "names");
 
 describeTable("the dependencies of a text", {
   file: new URL("../stated-dependencies.table.ts", import.meta.url), text: STATED_DEPENDENCIES_TABLE,
   decisions: {
     line: { columns: "heading opens_item", rule: under },
     owner: { columns: "on_line opened named", rule: owner },
-    mention: { columns: "named word_since", rule: mention },
+    word: { columns: "shares relative nearest before", rule: word },
+    mention: { columns: "needs first opens", rule: mention },
   },
 });
 
@@ -39,7 +41,10 @@ describeReaders("the dependencies of a text", STATED_DEPENDENCIES_TABLE, async (
     line: { facts: 2, expected: under, read: ([heading, opensItem]) => module.standsUnder({ heading: heading!, opensItem: opensItem! }) },
     owner: { facts: 3, expected: owner, read: ([onLine, opened, named]) =>
       module.ownerOf({ onLine: onLine!, opened: opened!, named: named! }) },
-    mention: { facts: 2, expected: mention, read: ([named, wordSince]) => module.meaningOf({ named: named!, wordSince: wordSince! }) },
+    word: { facts: 4, expected: (...facts) => word(...facts) === "of_it", read: ([shares, relative, nearest, before]) =>
+      module.isSaidOf({ shares: shares!, relative: relative!, nearest: nearest!, before: before! }) },
+    mention: { facts: 3, expected: (...facts) => mention(...facts) === "on_itself", read: ([needs, isFirst, opens]) =>
+      module.isOnItself({ needs: needs!, first: isFirst!, opens: opens! }) },
   };
 });
 

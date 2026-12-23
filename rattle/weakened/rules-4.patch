@@ -5,6 +5,7 @@ gate_acceptance: rule of gate: a change is accepted when the mutation did not ru
 merge_hold: rule of merge: a pull request is merged that no review of its head approves.
 reply_pages: rule of envelope: an action is kept that is too long without any prompt.
 server_runs: rule of file: the file of a run in use is removed.
+stated_dependencies: rule of mention: an item that begins the next clause depends on itself.
 work_size: rule of drive: a run that no longer moves is driven on.
 
 Refused: asked_again/src/main.rt
@@ -12,6 +13,7 @@ Refused: gate_acceptance/src/main.rt
 Refused: merge_hold/src/main.rt
 Refused: reply_pages/src/main.rt
 Refused: server_runs/src/main.rt
+Refused: stated_dependencies/src/main.rt
 Refused: work_size/src/main.rt
 
 --- a/asked_again/src/main.rt
@@ -59,6 +61,21 @@ Refused: work_size/src/main.rt
 +    if it.partial {
          return Storing::Kept;
      }
+--- a/stated_dependencies/src/main.rt
++++ b/stated_dependencies/src/main.rt
+@@ -157,11 +157,5 @@
+     ensures { result ≡ specs.mention it }
+ {
+-    if !it.needs {
+-        return Meaning::Names;
+-    }
+-    if it.first {
+-        return Meaning::OnItself;
+-    }
+-    if it.opens { Meaning::Names } else { Meaning::OnItself }
++    if !it.needs { Meaning::Names } else { Meaning::OnItself }
+ }
+ 
 --- a/work_size/src/main.rt
 +++ b/work_size/src/main.rt
 @@ -155,7 +155,4 @@

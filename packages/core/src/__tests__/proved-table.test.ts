@@ -3,7 +3,7 @@ import { describe, expect, it } from "vitest";
 import { cell, provedTable } from "../index.js";
 
 const HELD = "held\tbefore\tcounts\theld\nheld\t0\t0\t0\nheld\t0\t1\t1\nheld\t1\t0\t1\nheld\t1\t1\t1\n";
-const { answer, select } = provedTable("the example", HELD);
+const { answer, decide, select } = provedTable("the example", HELD);
 
 describe("provedTable", () => {
   it("writes a fact as the tables do", () => expect([cell(false), cell(true)]).toEqual(["0\t", "1\t"]));
@@ -11,6 +11,11 @@ describe("provedTable", () => {
   it("gives the rest of the line that begins with the facts", () => {
     expect(answer("held\t0\t1\t")).toBe("1");
     expect(answer("held\tbefore\t")).toBe("counts\theld");
+  });
+
+  it("reads the answer of a decision from its name and its facts", () => {
+    expect([decide("held", [false, false]), decide("held", [false, true])]).toEqual(["0", "1"]);
+    expect(() => decide("kept", [true])).toThrow('has no line that begins with "kept\t1\t"');
   });
 
   it("has an error for a line that the table lacks, never a default", () => {

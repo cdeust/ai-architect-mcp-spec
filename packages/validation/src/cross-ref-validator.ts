@@ -52,6 +52,10 @@ const DEPENDENT_ID = /\b(?:FR|US|STORY|AC)-\d+\b/g;
 /** An identifier that opens its line, after the marks of a heading, a list item, a cell or emphasis. */
 const OPENING_ID = /^[\s#>|*_+-]*(?:\d+[.)]\s+)?[*_`]*((?:FR|US|STORY|AC)-\d+)\b/;
 
+/** The name of no item. No text gives it, so nothing depends on it. */
+// Stryker disable next-line StringLiteral: equivalent: an owner that nothing depends on closes no cycle, whatever its name.
+const NOBODY = "";
+
 /**
  * Adds to `adjacency` what each "Depends on" of `content` names, under the
  * item it is written for: the last identifier before it on its line, else the
@@ -59,19 +63,23 @@ const OPENING_ID = /^[\s#>|*_+-]*(?:\d+[.)]\s+)?[*_`]*((?:FR|US|STORY|AC)-\d+)\b
  * the last one that opened a line since the last heading, else the last one
  * named since then. Until 2026-12-23 it was looked for in the 200 characters
  * before the line, so a longer description lost the dependency, and the cycle.
- * A text that stands under no item is put under the empty name: nothing
- * depends on it, so it closes no cycle.
+ * What a text that stands under no item depends on closes no cycle.
  */
 function addDependencies(content: string, adjacency: Map<string, Set<string>>): void {
-  const items = { on_line: "", opened: "", named: "", nobody: "" };
+  const items = { on_line: NOBODY, opened: NOBODY, named: NOBODY, nobody: NOBODY };
   for (const line of content.split(/\r?\n/)) {
     const heading = /^ {0,3}#{1,6}\s/.test(line);
-    const opens = OPENING_ID.exec(line)?.[1] ?? "";
-    if (heading) items.named = "";
-    items.opened = { this: opens, none: "", same: items.opened }[standsUnder({ heading, opensItem: opens !== "" })];
+    const opens = OPENING_ID.exec(line)?.[1] ?? NOBODY;
+    if (heading) items.named = NOBODY;
+    items.opened = { this: opens, none: NOBODY, same: items.opened }[standsUnder({ heading, opensItem: opens !== NOBODY })];
     for (const match of line.matchAll(/Depends\s*(?:On|on)([^|]*)/g)) {
-      items.on_line = line.slice(0, match.index).match(DEPENDENT_ID)?.at(-1) ?? "";
-      const owner = items[ownerOf({ onLine: items.on_line !== "", opened: items.opened !== "", named: items.named !== "" })];
+      items.on_line = line.slice(0, match.index).match(DEPENDENT_ID)?.at(-1) ?? NOBODY;
+      const owner = items[ownerOf({
+        onLine: items.on_line !== NOBODY,
+        opened: items.opened !== NOBODY,
+        // Stryker disable next-line ConditionalExpression: equivalent: when no item was named, the last one that was is nobody.
+        named: items.named !== NOBODY,
+      })];
       const dependencies = adjacency.get(owner) ?? new Set();
       for (const [id] of match[1].matchAll(DEPENDENT_ID)) dependencies.add(id);
       adjacency.set(owner, dependencies);

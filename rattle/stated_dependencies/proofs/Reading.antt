@@ -4,10 +4,11 @@ from Rattle.decision_table.specs use Fits, is_in_line, read
 from Rattle.decision_table.specs.Lemmas.Reading use reads_back
 from Rattle.stated_dependencies.specs use
     line, line_cells, line_name, line_of, line_section, mention, mention_cells, mention_name,
-    mention_of, mention_section, owner, owner_cells, owner_name, owner_of, owner_section, table
+    mention_of, mention_section, owner, owner_cells, owner_name, owner_of, owner_section, table,
+    word, word_cells, word_name, word_of, word_section
 from Rattle.stated_dependencies.types use
-    Again, First, Line, Meaning, Mention, Named, NoItem, Nobody, OnItself, OnLine, Opened, Owner,
-    SameItem, ThisItem, Under, Written
+    Clause, Line, Meaning, Mention, Named, Names, NoItem, Nobody, OfAnother, OfIt, OnItself, OnLine,
+    Opened, Owner, SameItem, Subject, ThisItem, Under, Written
 from std.Bool use Bool, true
 from std.List use List, [], ◌∷◌
 from std.Option use some
@@ -32,9 +33,16 @@ owner_fits : Fits owner_section
 owner_fits =
     (refl, refl, refl, λ (cells : List Bool). owner_name_fits (owner (owner_of cells)))
 
+word_name_fits : (it : Subject) → is_in_line (word_name it) ≡ true
+word_name_fits OfIt = refl
+word_name_fits OfAnother = refl
+
+word_fits : Fits word_section
+word_fits =
+    (refl, refl, refl, λ (cells : List Bool). word_name_fits (word (word_of cells)))
+
 mention_name_fits : (it : Meaning) → is_in_line (mention_name it) ≡ true
-mention_name_fits First = refl
-mention_name_fits Again = refl
+mention_name_fits Names = refl
 mention_name_fits OnItself = refl
 
 mention_fits : Fits mention_section
@@ -47,7 +55,7 @@ reads_line it =
     reads_back
       []
       line_section
-      [ owner_section, mention_section ]
+      [ owner_section, word_section, mention_section ]
       (line_cells it)
       tt
       line_fits refl
@@ -58,18 +66,29 @@ reads_owner it =
     reads_back
       [ line_section ]
       owner_section
-      [ mention_section ]
+      [ word_section, mention_section ]
       (owner_cells it)
       ((refl, line_fits), tt)
       owner_fits refl
+
+pub reads_word : (it : Clause)
+    → read word_section.name (word_cells it) table ≡ some (word_name (word it))
+reads_word it =
+    reads_back
+      [ line_section, owner_section ]
+      word_section
+      [ mention_section ]
+      (word_cells it)
+      ((refl, line_fits), ((refl, owner_fits), tt))
+      word_fits refl
 
 pub reads_mention : (it : Mention)
     → read mention_section.name (mention_cells it) table ≡ some (mention_name (mention it))
 reads_mention it =
     reads_back
-      [ line_section, owner_section ]
+      [ line_section, owner_section, word_section ]
       mention_section
       []
       (mention_cells it)
-      ((refl, line_fits), ((refl, owner_fits), tt))
+      ((refl, line_fits), ((refl, owner_fits), ((refl, word_fits), tt)))
       mention_fits refl
