@@ -789,6 +789,7 @@ describe("buildGitHistoryPrompt", () => {
     expect(out).toContain("build OAuth login");
     expect(out).toContain("not inside a git repository");
     expect(out).not.toContain("code_graph_hint");
+    expect(out).toContain("<output_format>\nPlain prose: each finding once, with its commit, and nothing else.\nNo JSON, no code fences.\n");
   });
 
   it("includes the grounding_summary hint when provided", () => {

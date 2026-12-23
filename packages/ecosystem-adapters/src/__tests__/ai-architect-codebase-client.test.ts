@@ -17,6 +17,7 @@ vi.mock("../transport/stdio-mcp-client.js", () => ({
 }));
 
 import { AiArchitectCodebaseClient } from "../clients/ai-architect-codebase-client.js";
+import { GetImpactRequestSchema } from "../contracts/codebase.js";
 import { PrdInputBundleSchema } from "../index.js";
 
 describe("AiArchitectCodebaseClient", () => {
@@ -60,6 +61,12 @@ describe("AiArchitectCodebaseClient", () => {
     await expect(c.indexCodebase({ path: "/p" } as never)).rejects.toThrow();
     await expect(c.analyzeCodebase({ path: "/p" } as never)).rejects.toThrow();
     expect(callTool).not.toHaveBeenCalled();
+  });
+
+  it("asks for the impact at any depth from one, two unless the caller says", () => {
+    const depth = (asked?: number) => GetImpactRequestSchema.parse({ graph_id: "g", changed_symbols: ["a.ts::f"], depth: asked }).depth;
+    expect([depth(), depth(1), depth(40)]).toEqual([2, 1, 40]);
+    expect(() => depth(0)).toThrow();
   });
 
   it("asks for as much as the caller wants, and takes a bundle of any size", async () => {

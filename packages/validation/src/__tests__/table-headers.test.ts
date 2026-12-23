@@ -44,6 +44,9 @@ describe("sp_not_in_fr_table reads the unit alone in the header of a requirement
     expect(evidence("sp_not_in_fr_table", `${header}\n|---|---|---|\n| R1 | Sign in | 5 |`)).toEqual([header]);
   });
 
+  it("refuses it when the header is bold, with spaces inside the marks", () =>
+    expect(refusals("sp_not_in_fr_table", "| ** ID ** | Requirement | ** SP ** |\n|---|---|---|\n| FR-001 | Sign in | 5 |")).toHaveLength(1));
+
   it("refuses it under any name of the identifier column when a row defines a requirement", () => {
     const table = (id: string) => `| Exigence | Description | SP |\n|---|---|---|\n| ${id} | Sign in | 5 |`;
     for (const id of ["FR-001", "`NFR-002`", "**FR-003**"]) expect(refusals("sp_not_in_fr_table", table(id)), id).toHaveLength(1);

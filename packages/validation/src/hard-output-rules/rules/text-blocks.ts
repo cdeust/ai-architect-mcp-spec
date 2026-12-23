@@ -15,6 +15,8 @@ const HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
 const ENTRY = /^[ \t]*(?:[-*+][ \t]|\d+[.)][ \t]|\|)/;
 /** A block that introduces the next one: it ends with a colon, or it is bold and nothing else. */
 const LEAD = /:(?:\*\*|__)?[ \t]*$|^[ \t]*(?:\*\*|__)[^*_]+(?:\*\*|__)[ \t]*$/;
+/** What follows the last block: the end of a text closes what stands open, as a heading does. */
+const END_OF_TEXT = "#";
 
 /** The lines of `content` as blocks: a heading, a list item, a table row, or a run of other lines. */
 function blocksOf(content: string): string[] {
@@ -31,32 +33,37 @@ function blocksOf(content: string): string[] {
   return blocks;
 }
 
-/** The end of what the block at `at` introduces: for a heading, all up to the next one; for a lead, the list or table that follows, or the one block. */
+/**
+ * The end of what the block at `at` introduces: for a heading, all up to the
+ * next one; for a lead, the list or table that follows, or the one block.
+ * precondition: `blocks` ends with END_OF_TEXT, and `at` is before it.
+ */
 function introducedUntil(blocks: readonly string[], at: number): number {
   let end = at + 1;
   if (HEADING.test(blocks[at])) {
-    while (end < blocks.length && !HEADING.test(blocks[end])) end++;
+    while (!HEADING.test(blocks[end])) end++;
     return end;
   }
-  if (!LEAD.test(blocks[at]) || end === blocks.length || HEADING.test(blocks[end])) return end;
+  if (!LEAD.test(blocks[at]) || HEADING.test(blocks[end])) return end;
   if (!ENTRY.test(blocks[end])) return end + 1;
-  while (end < blocks.length && ENTRY.test(blocks[end])) end++;
+  while (ENTRY.test(blocks[end])) end++;
   return end;
 }
 
 /**
  * postcondition: every block of `content` in order, each with its scope: the
- *                heading it stands under, the lead that introduces it, the
+ *                heading it stands under, the leads that introduce it, the
  *                block, and what it introduces.
  */
 export function textBlocks(content: string): TextBlock[] {
   const blocks = blocksOf(content);
-  const heading = { text: "", until: 0 };
-  const lead = { text: "", until: 0 };
+  const closed = [...blocks, END_OF_TEXT];
+  let over: { text: string; until: number }[] = [];
   return blocks.map((text, at) => {
-    const end = introducedUntil(blocks, at);
-    const over = [heading, lead].filter(({ until }) => at < until).map((block) => block.text);
-    if (end > at + 1) Object.assign(HEADING.test(text) ? heading : lead, { text, until: end });
-    return { text, scope: [...over, ...blocks.slice(at, end)].join("\n") };
+    const until = introducedUntil(closed, at);
+    over = over.filter((block) => at < block.until);
+    const scope = [...over.map((block) => block.text), ...blocks.slice(at, until)].join("\n");
+    over.push({ text, until });
+    return { text, scope };
   });
 }

@@ -45,6 +45,10 @@ describe("dependency_targets_defined", () => {
     expect(messages([section])).toEqual([]);
   });
 
+  it.each(["Depends  on", "depends\t on", "Blocked  by", "blocked \tby"])("reads the clause %j, whatever blanks part its words", (clause) =>
+    expect(messages([{ type: "user_stories", content: `- STORY-1: As a reader, I copy a sample. ${clause} STORY-7.` }])).toEqual([
+      "1 dependency target(s) are defined nowhere in the document: STORY-7"]));
+
   it("reports a prose dependency on an undefined identifier", () => {
     const section: Section = {
       type: "user_stories",

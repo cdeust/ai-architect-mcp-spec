@@ -203,9 +203,7 @@ function segments(path: string): string[] {
 
 /** The symbol a span names, or null when the span is not code-shaped. */
 export function symbolFromSpan(span: string): string | null {
-  const text = span.trim();
-  if (text.length === 0) return null;
-  const match = SYMBOL_SHAPE.exec(text);
+  const match = SYMBOL_SHAPE.exec(span.trim());
   if (match === null) return null;
   const isCall = match[2] !== undefined;
   if (isCall && !balancedParens(match[3])) return null;

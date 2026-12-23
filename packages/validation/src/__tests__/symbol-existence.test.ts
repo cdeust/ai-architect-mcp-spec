@@ -106,6 +106,8 @@ describe("symbolFromSpan — only code-shaped spans are references", () => {
     "f(a))",
     "f((a)",
     "f(a) + g(b)",
+    "User.guide#setup",
+    "  ",
     "",
   ])("does not read %s as a symbol", (span) => {
     expect(symbolFromSpan(span)).toBeNull();

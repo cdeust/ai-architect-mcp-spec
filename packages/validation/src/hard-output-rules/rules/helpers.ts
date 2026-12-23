@@ -6,7 +6,7 @@ import type {
 import { isCriticalRule, scorePenalty } from "@prd-gen/core";
 
 /**
- * Find all matches of a pattern and return a violation for each.
+ * Find all matches of a pattern, which matches no empty text, and return a violation for each.
  * Ported from HardOutputRulesValidator+Evaluation.swift findPatternViolations.
  */
 export function findPatternViolations(
@@ -23,7 +23,7 @@ export function findPatternViolations(
     rule,
     sectionType,
     message,
-    offendingContent: match.length > 0 ? match : null,
+    offendingContent: match,
     location: null,
     isCritical: isCriticalRule(rule),
     scorePenalty: scorePenalty(rule),

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { SectionTypeSchema } from "@prd-gen/core";
+import { itemEnd } from "../claim-definition.js";
 import {
   ARCHITECTURE_CLAIM_SECTIONS,
   extractClaims,
@@ -530,6 +531,14 @@ AC-010 : Étant donné le code source, quand on l'inspecte, alors aucune fonctio
     ].join("\n");
     expect(extractClaims("testing", content)[0]!.evidence).toBe(content.split("\n").slice(0, 6).join("\n"));
   });
+});
+
+describe("itemEnd", () => {
+  it.each([
+    ["a heading of any level, up to three spaces in", "- AC-001: First\n  - Given x\n   ## Next", 2],
+    ["no line that only begins with a number sign", "- AC-001: First\n  #42 tells why\n  - Given x", 3],
+    ["no line that holds a number sign", "- AC-001: First\n  see issue # 42\n  - Given x", 3],
+  ])("ends an item at %s", (_, text, end) => expect(itemEnd(text.split("\n"), 0)).toBe(end));
 });
 
 describe("identifierWords", () => {

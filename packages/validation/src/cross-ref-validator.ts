@@ -58,16 +58,17 @@ const OPENING_ID = /^[\s#>|*_+-]*(?:\d+[.)]\s+)?[*_`]*((?:FR|US|STORY|AC)-\d+)\b
  * the last one that opened a line since the last heading, else the last one
  * named since then. Until 2026-12-23 it was looked for in the 200 characters
  * before the line, so a longer description lost the dependency, and the cycle.
+ * A text that stands under no item is put under the empty name: nothing
+ * depends on it, so it closes no cycle.
  */
 function addDependencies(content: string, adjacency: Map<string, Set<string>>): void {
-  let opened: string | undefined;
-  let named: string | undefined;
+  let opened = "";
+  let named = "";
   for (const line of content.split(/\r?\n/)) {
-    if (/^ {0,3}#{1,6}\s/.test(line)) opened = named = undefined;
+    if (/^ {0,3}#{1,6}\s/.test(line)) opened = named = "";
     opened = OPENING_ID.exec(line)?.[1] ?? opened;
-    for (const match of line.matchAll(/Depends\s*(?:On|on)[:\s]*([^|]+)/g)) {
-      const owner = line.slice(0, match.index).match(DEPENDENT_ID)?.at(-1) ?? opened ?? named;
-      if (owner === undefined) continue;
+    for (const match of line.matchAll(/Depends\s*(?:On|on)([^|]*)/g)) {
+      const owner = line.slice(0, match.index).match(DEPENDENT_ID)?.at(-1) ?? (opened || named);
       const dependencies = adjacency.get(owner) ?? new Set();
       for (const id of match[1].match(DEPENDENT_ID) ?? []) dependencies.add(id);
       adjacency.set(owner, dependencies);

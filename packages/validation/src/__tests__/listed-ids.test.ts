@@ -64,6 +64,7 @@ describe("numbering rules on a wide gap", () => {
   it("fr_numbering_gaps does the same", () => {
     const report = validateSection("- FR-1: a\n- FR-20000: b", "requirements");
     expect(messageOf(report, "fr_numbering_gaps")).toBe("FR numbering has gaps: missing FR-2 to FR-19999");
+    expect(report.violations.find((v) => v.rule === "fr_numbering_gaps")?.offendingContent).toBe("Found: FR-1, FR-20000");
     expect(largestViolation(report)).toBeLessThan(1_000);
   });
 
@@ -149,5 +150,23 @@ describe("lists of found identifiers", () => {
     ]);
     const message = messageOf(report, "fr_to_ac_coverage");
     expect(message).toBe(`1000 FR(s) have no acceptance criteria: ${ids.join(", ")}`);
+    expect(report.violations.find((v) => v.rule === "fr_to_ac_coverage")?.offendingContent).toBe(`Uncovered: ${ids.join(", ")}`);
+  });
+
+  it("ac_to_test_coverage names each of a thousand criteria no test covers", () => {
+    const ids = Array.from({ length: 1_000 }, (_, i) => `AC-${1_000 + i}`);
+    const report = validateDocument([
+      { type: "acceptance_criteria", content: ids.map((id) => `- ${id}: criterion ${id}`).join("\n") },
+      { type: "testing", content: "Nothing here names a criterion." },
+    ]);
+    const violation = report.violations.find((v) => v.rule === "ac_to_test_coverage")!;
+    expect(violation.message).toBe(`1000 AC(s) have no test coverage: ${ids.join(", ")}`);
+    expect(violation.offendingContent).toBe(`Uncovered: ${ids.join(", ")}`);
+  });
+
+  it("uneven_sp_distribution names the points of each of forty sprints", () => {
+    const rows = Array.from({ length: 40 }, (_, i) => `| Sprint ${i + 1} | 5 SP |`).join("\n");
+    const violation = validateSection(rows, "timeline").violations.find((v) => v.rule === "uneven_sp_distribution")!;
+    expect(violation.offendingContent).toBe(`Sprint SP values: ${Array(40).fill("5").join(", ")}`);
   });
 });
