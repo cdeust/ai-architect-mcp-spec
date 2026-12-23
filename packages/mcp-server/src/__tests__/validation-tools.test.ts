@@ -88,7 +88,7 @@ describe("the validation tools, over MCP", () => {
             },
             prd_context: {
               type: "string", enum: [...PRDContextSchema.options],
-              description: "The kind of the PRD. A cross-section check that only a section this kind does not have can satisfy is left out: a proposal or a poc has no testing section, so its criteria name no test. Without it, every check applies.",
+              description: "The kind of the PRD. A cross-section check that only a section this kind does not have can satisfy is left out, unless the document holds that section: a proposal or a poc has no testing section, so its criteria name no test. Without it, every check applies.",
             },
             ...paging,
           },
@@ -116,11 +116,15 @@ describe("the validation tools, over MCP", () => {
       { type: "requirements", content: "| ID | Requirement |\n|---|---|\n| FR-001 | The button copies the text. |\n| FR-002 | The page shows the count. |" },
       { type: "acceptance_criteria", content: "- AC-001: Given a text, when the user copies it, then the clipboard holds it (FR-001)." },
     ];
-    const coverage = async (kind: object) => (await reportOf("validate_prd_document", { sections, ...kind })).violations
-      .map(({ rule }: { rule: string }) => rule).filter((rule: string) => rule.endsWith("_coverage"));
+    const coverage = async (args: object) => (await reportOf("validate_prd_document", { sections, ...args })).violations
+      .map(({ rule }: { rule: string }) => rule).filter((rule: string) => rule.endsWith("_to_ac_coverage") || rule.endsWith("_to_test_coverage"));
     expect(await coverage({ prd_context: "proposal" })).toEqual(["fr_to_ac_coverage"]);
     expect(await coverage({ prd_context: "feature" })).toEqual(["fr_to_ac_coverage", "ac_to_test_coverage"]);
     expect(await coverage({})).toEqual(["fr_to_ac_coverage", "ac_to_test_coverage"]);
+    // A `tiny` run plans a testing section whatever the kind: the document that holds one is held to it.
+    const tested = (content: string) => coverage({ prd_context: "proposal", sections: [...sections, { type: "testing", content }] });
+    expect(await tested("Replay the copy.")).toEqual(["fr_to_ac_coverage", "ac_to_test_coverage"]);
+    expect(await tested("Replay AC-001.")).toEqual(["fr_to_ac_coverage"]);
   });
 
   it.each(cases)("%s answers the page asked for, and refuses an offset no report has", async (name, args) => {

@@ -536,7 +536,7 @@ describe("buildSectionPrompt", () => {
   it.each([
     [
       "requirements",
-      "Markdown table: | ID | Requirement | Priority | Depends On | Source |. SP column FORBIDDEN here. No acceptance criteria here: they are drafted in their own section.",
+      "Markdown table: | ID | Requirement | Priority | Depends On | Source |. SP column FORBIDDEN here. Depends On names IDs this table defines, or —: no later section is written yet. No acceptance criteria here: they are drafted in their own section.",
     ],
     [
       "user_stories",
