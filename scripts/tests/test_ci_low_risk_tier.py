@@ -111,6 +111,7 @@ class LowRiskTierTests(unittest.TestCase):
     def test_another_author_or_an_unsigned_commit_is_not(self):
         self.assertFalse(self.low(pr=pull(login="cdeust", kind="User")))
         self.assertFalse(self.low(pr=pull(kind="User")))
+        self.assertFalse(self.low(pr=pull(login="another[bot]")))
         self.assertFalse(self.low([commit(author="cdeust")]))
         self.assertFalse(self.low([commit(verified=False)]))
 

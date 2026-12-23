@@ -111,6 +111,10 @@ class ResolverReadsCiJsonTests(unittest.TestCase):
         api.request = lambda *_: [{"name": "ci.json", "type": "dir"}]
         with self.assertRaises(self.ns["PostMergeError"]):
             self.ns["low_risk_files"](REPO, api)
+        # What GitHub answers for a file of more than 1 MB, and no JSON of ours.
+        api.request = lambda *_: {"encoding": "none", "content": ""}
+        with self.assertRaisesRegex(self.ns["PostMergeError"], "^ci.json: not a file on the default branch$"):
+            self.ns["low_risk_files"](REPO, api)
         api.request = lambda *_: {"encoding": "base64", "content": "bm90IGpzb24="}
         with self.assertRaises(self.ns["PostMergeError"]) as caught:
             self.ns["low_risk_files"](REPO, api)

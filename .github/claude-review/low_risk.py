@@ -89,10 +89,8 @@ def is_low_risk(pr, repository, api):
     if updates is None or not set(updates) <= LOW_RISK_UPDATES:
         return False
     files = pr_files(pr, repository, api)
-    # A workflow or action directory never holds a dependency manifest.
-    if any(name.startswith(".github/") for name in files):
-        return False
     # By whole path from the root, as architect-os (LOW_RISK_FILES): the
     # manifest of a workspace package is not the root's, and an update that
-    # touches one is reviewed.
+    # touches one is reviewed. So is one of a workflow: no name that is allowed
+    # has a folder.
     return bool(files) and files <= allowed
