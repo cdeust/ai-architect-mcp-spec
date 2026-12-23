@@ -3,14 +3,14 @@
  *
  * `verification-policy.table.ts` is the output of `rattle/verification_policy`,
  * a program that is proved to print its decisions and nothing else. This module
- * holds no rule of its own. It gives the cells of a line and takes the rest of
- * that line as the answer, which is the reading that `reads_back` proves right.
+ * holds no rule of its own: it gives the facts, and the one reader of the proved
+ * tables gives the answer (`provedTable` of @prd-gen/core).
  * What the two loops come to over any number of verdicts is proved in
  * `proofs/Search.antt` and `proofs/Judges.antt`
  * (docs/design/proved-verification-policy.md).
  */
 
-import type { JudgeVerdict, Verdict } from "@prd-gen/core";
+import { cell, provedTable, type JudgeVerdict, type Selection, type Verdict } from "@prd-gen/core";
 import { VERIFICATION_POLICY_TABLE } from "./verification-policy.table.js";
 
 export type PolicyStatus = "pass" | "needs_attention" | "blocked";
@@ -32,18 +32,7 @@ export interface PolicyEvidence {
   readonly disagreement: PolicyCheck;
 }
 
-const LINES = VERIFICATION_POLICY_TABLE.split("\n");
-
-/** What follows `beginning` on the first line that begins with it. There is no default answer. */
-export function answer(beginning: string): string {
-  const line = LINES.find(text => text.startsWith(beginning));
-  if (line === undefined) throw new Error(`the table of the verification policy has no line that begins with "${beginning}"`);
-  return line.slice(beginning.length);
-}
-
-function cell(holds: boolean): string {
-  return holds ? "1\t" : "0\t";
-}
+export const { answer, select } = provedTable("the verification policy", VERIFICATION_POLICY_TABLE);
 
 function checkCells({ fails, demand }: PolicyCheck): string {
   return cell(fails) + cell(demand === "ask") + cell(demand === "block");
@@ -53,24 +42,6 @@ export function policyStatus(seen: PolicyEvidence): PolicyStatus {
   const facts = cell(seen.hasDefineFinding) + cell(seen.hasBlockingClaim);
   // The program prints no other answer: `status_name` has these three.
   return answer(`status\t${facts}${checkCells(seen.unsampled)}${checkCells(seen.disagreement)}`) as PolicyStatus;
-}
-
-/** The rows that count, and whether there is one. */
-export interface Selection<Row> {
-  readonly rows: readonly Row[];
-  readonly found: boolean;
-}
-
-/** Each answer is the first cell of the next step. */
-export function select<Row>(rows: readonly Row[], counts: (row: Row) => boolean): Selection<Row> {
-  const kept: Row[] = [];
-  let found = "0";
-  for (const row of rows) {
-    const isCounted = counts(row);
-    found = answer(`held\t${found}\t${cell(isCounted)}`);
-    if (isCounted) kept.push(row);
-  }
-  return { rows: kept, found: found === "1" };
 }
 
 /** Whether the policy blocks on this verdict. */

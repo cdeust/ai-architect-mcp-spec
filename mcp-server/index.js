@@ -39953,6 +39953,34 @@ ${promptData(value)}
 </${tag2}>`;
 }
 
+// packages/core/dist/utils/proved-table.js
+function cell(holds) {
+  return holds ? "1	" : "0	";
+}
+function provedTable(name325, text3) {
+  const lines = text3.split("\n");
+  const answer2 = (beginning) => {
+    const line = lines.find((it) => it.startsWith(beginning));
+    if (line === void 0)
+      throw new Error(`the table of ${name325} has no line that begins with "${beginning}"`);
+    return line.slice(beginning.length);
+  };
+  return {
+    answer: answer2,
+    select(rows, counts) {
+      const kept = [];
+      let found = "0";
+      for (const row2 of rows) {
+        const isCounted = counts(row2);
+        found = answer2(`held	${found}	${cell(isCounted)}`);
+        if (isCounted)
+          kept.push(row2);
+      }
+      return { rows: kept, found: found === "1" };
+    }
+  };
+}
+
 // packages/core/dist/persistence/evidence-repository.js
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
@@ -53686,8 +53714,38 @@ function sectionTables(content) {
   }).filter(({ header }) => header.some(Boolean));
 }
 
+// packages/validation/dist/hard-output-rules/rules/story-points.table.js
+var STORY_POINTS_TABLE = `held	before	counts	held
+held	0	0	0
+held	0	1	1
+held	1	0	1
+held	1	1	1
+amount	under_unit	is_amount	amount
+amount	0	0	0
+amount	0	1	0
+amount	1	0	0
+amount	1	1	1
+story_points	named_in_words	requirement_header	requirement_row	has_amount	story_points
+story_points	0	0	0	0	absent
+story_points	0	0	0	1	absent
+story_points	0	0	1	0	absent
+story_points	0	0	1	1	present
+story_points	0	1	0	0	absent
+story_points	0	1	0	1	present
+story_points	0	1	1	0	absent
+story_points	0	1	1	1	present
+story_points	1	0	0	0	present
+story_points	1	0	0	1	present
+story_points	1	0	1	0	present
+story_points	1	0	1	1	present
+story_points	1	1	0	0	present
+story_points	1	1	0	1	present
+story_points	1	1	1	0	present
+story_points	1	1	1	1	present
+`;
+
 // packages/validation/dist/hard-output-rules/rules/sp-column-rule.js
-var plainCell = (cell2) => cell2.replace(/[*_]/g, "").trim();
+var plainCell = (text3) => text3.replace(/[*_]/g, "").trim();
 var STORY_POINTS = /\bStory[ \t]*Points?\b/i;
 var SP_ALONE = /^SPs?$/i;
 var POINTS = /^~?\d+(?:\.\d+)?(?:[ \t]*[-–][ \t]*\d+(?:\.\d+)?)?[ \t]*(?:SPs?|pts?|points?)?$/i;
@@ -53701,13 +53759,18 @@ var REQUIREMENT_HEADERS = /* @__PURE__ */ new Set([
   "REQUIREMENTS"
 ]);
 var REQUIREMENT_CELL = /^`?(?:FR|NFR(?:-[A-Z0-9]+)*)-\d+`?$/;
-var isOfRequirements = ({ header, rows }) => header.some((cell2) => REQUIREMENT_HEADERS.has(plainCell(cell2).toUpperCase())) || rows.some(([first]) => REQUIREMENT_CELL.test(first));
-function hasStoryPoints(table2) {
-  const { header, rows } = table2;
-  if (header.some((cell2) => STORY_POINTS.test(plainCell(cell2))))
-    return true;
-  const units = [...header.keys()].filter((at) => SP_ALONE.test(plainCell(header[at])));
-  return isOfRequirements(table2) && rows.some((row2) => units.some((at) => POINTS.test(plainCell(row2[at]))));
+var proved = provedTable("the column of story points", STORY_POINTS_TABLE);
+var some = (rows, counts) => proved.select(rows, counts).found;
+function hasStoryPoints({ header, rows }) {
+  const names = header.map(plainCell);
+  const isAmount = (row2, at) => proved.answer(`amount	${cell(SP_ALONE.test(names[at]))}${cell(POINTS.test(plainCell(row2[at])))}`) === "1";
+  const facts = [
+    some(names, (name325) => STORY_POINTS.test(name325)),
+    some(names, (name325) => REQUIREMENT_HEADERS.has(name325.toUpperCase())),
+    some(rows, ([first]) => REQUIREMENT_CELL.test(first)),
+    some(rows, (row2) => some(names.keys(), (at) => isAmount(row2, at)))
+  ];
+  return proved.answer(`story_points	${facts.map(cell).join("")}`) === "present";
 }
 function checkSPNotInFRTable(content, sectionType) {
   return sectionTables(content).filter(hasStoryPoints).map(({ headerLine }) => makeViolation("sp_not_in_fr_table", sectionType, "FR table contains Story Points column \u2014 SP belongs only in Implementation Roadmap", excerpt(headerLine)));
@@ -59446,33 +59509,13 @@ heard	1	1	1	1	1	1	1	1	1	1	1	1
 `;
 
 // packages/orchestration/dist/decisions/verification-policy.js
-var LINES = VERIFICATION_POLICY_TABLE.split("\n");
-function answer(beginning) {
-  const line = LINES.find((text3) => text3.startsWith(beginning));
-  if (line === void 0)
-    throw new Error(`the table of the verification policy has no line that begins with "${beginning}"`);
-  return line.slice(beginning.length);
-}
-function cell(holds) {
-  return holds ? "1	" : "0	";
-}
+var { answer, select } = provedTable("the verification policy", VERIFICATION_POLICY_TABLE);
 function checkCells({ fails, demand }) {
   return cell(fails) + cell(demand === "ask") + cell(demand === "block");
 }
 function policyStatus(seen) {
   const facts = cell(seen.hasDefineFinding) + cell(seen.hasBlockingClaim);
   return answer(`status	${facts}${checkCells(seen.unsampled)}${checkCells(seen.disagreement)}`);
-}
-function select(rows, counts) {
-  const kept = [];
-  let found = "0";
-  for (const row2 of rows) {
-    const isCounted = counts(row2);
-    found = answer(`held	${found}	${cell(isCounted)}`);
-    if (isCounted)
-      kept.push(row2);
-  }
-  return { rows: kept, found: found === "1" };
 }
 function blocksOn(blockOn, verdict) {
   return select(blockOn, (listed) => listed === verdict).found;

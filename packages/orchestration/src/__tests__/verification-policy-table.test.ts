@@ -10,7 +10,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import type { JudgeVerdict, Verdict } from "@prd-gen/core";
 import {
-  answer, blocksOn, hearJudges, policyStatus, select, type PolicyCheck,
+  answer, blocksOn, hearJudges, policyStatus, type PolicyCheck,
 } from "../decisions/verification-policy.js";
 import { VERIFICATION_POLICY_TABLE } from "../decisions/verification-policy.table.js";
 
@@ -36,8 +36,7 @@ describe("the table", () => {
     expect(new Set(lines).size).toBe(lines.length);
   });
 
-  it("gives the rest of a line, and an error for a line that it lacks", () => {
-    expect(answer("held\t0\t1\t")).toBe("1");
+  it("is the one that an error names", () => {
     expect(() => answer("held\t2\t")).toThrow('the table of the verification policy has no line that begins with "held\t2\t"');
   });
 });
@@ -59,14 +58,7 @@ describe("policyStatus", () => {
   });
 });
 
-describe("select", () => {
-  it("keeps the rows that count, and finds one exactly when there is one", () => {
-    for (const rows of lists([1, 2, 3], 4)) {
-      const odd = rows.filter(row => row % 2 === 1);
-      expect(select(rows, row => row % 2 === 1)).toEqual({ rows: odd, found: odd.length > 0 });
-    }
-  });
-
+describe("blocksOn", () => {
   it("blocks on the verdicts of the list and no other", () => {
     const blockOn: Verdict[] = ["FAIL", "INCONCLUSIVE"];
     expect((["PASS", "FAIL", "INCONCLUSIVE"] as const).map(verdict => blocksOn(blockOn, verdict))).toEqual([false, true, true]);
