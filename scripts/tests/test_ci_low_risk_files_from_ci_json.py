@@ -43,15 +43,14 @@ def commit():
 
 
 class FakeApi:
-    """document: what the default branch's ci.json parses to; files: the PR's."""
+    """document: what the default branch's ci.json parses to."""
 
-    def __init__(self, document, files=()):
-        self.document, self.files, self.gets = document, files, []
+    def __init__(self, document):
+        self.document, self.gets = document, []
 
     def records(self, path, key=None):
-        if path.endswith("/commits"):
-            return [commit()]
-        return [{"filename": name} for name in self.files]
+        assert path.endswith("/commits"), path
+        return [commit()]
 
     def request(self, method, path, body=None):
         self.gets.append((method, path))
@@ -65,8 +64,7 @@ class ResolverReadsCiJsonTests(unittest.TestCase):
         self.pr = {"number": 7, "user": {"login": "dependabot[bot]", "type": "Bot"}}
 
     def low(self, listed, files):
-        api = FakeApi({"low_risk_files": listed}, files)
-        return self.ns["_is_low_risk"]({**self.pr, "changed_files": len(files)}, REPO, api)
+        return self.ns["_is_low_risk"](self.pr, REPO, FakeApi({"low_risk_files": listed}), files)
 
     def test_the_names_come_from_the_default_branch_ci_json(self):
         api = FakeApi({"low_risk_files": ["Cargo.lock"]})
@@ -88,9 +86,7 @@ class ResolverReadsCiJsonTests(unittest.TestCase):
         for document in ({}, {"unit": "true"}, ["uv.lock"], None):
             with self.subTest(document=document):
                 with self.assertRaises(self.ns["PostMergeError"]) as caught:
-                    self.ns["_is_low_risk"](
-                        self.pr, REPO, FakeApi(document, ("uv.lock",))
-                    )
+                    self.ns["_is_low_risk"](self.pr, REPO, FakeApi(document), ("uv.lock",))
                 self.assertIn("low_risk_files: missing", str(caught.exception))
 
     def test_a_missing_key_is_not_a_merge_that_waits(self):
@@ -137,7 +133,7 @@ class ResolverReadsCiJsonTests(unittest.TestCase):
     def test_a_person_s_pull_request_does_not_read_ci_json(self):
         api = FakeApi({})
         person = {"number": 7, "user": {"login": "someone", "type": "User"}}
-        self.assertFalse(self.ns["_is_low_risk"](person, REPO, api))
+        self.assertFalse(self.ns["_is_low_risk"](person, REPO, api, ("uv.lock",)))
         self.assertEqual(api.gets, [])
 
 

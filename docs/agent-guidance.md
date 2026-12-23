@@ -26,9 +26,10 @@ What the resolver cannot merge, the owner merges by hand, as architect-os docume
 (docs/infrastructure.md there, "Denial of service: a pull request that nothing merges"): a
 pull request from a fork (no review is made of it), a Dependabot update that is not low-risk
 (Dependabot's own get no review), and a pull request that changes what judges pull requests
-(the Claude reviews with every file they load, `REVIEW.md`, `CLAUDE.md`, this file, `.claude/`,
-the merge workflows, the gate workflows, `.github/gate/`, `pnpm-workspace.yaml`, any `.npmrc`,
-what runs the proofs, or a file listing GitHub may have cut at 3000, held by the resolver; the
+(the Claude reviews with every file they load and the documents they name, this file included;
+`CLAUDE.md`, `AGENTS.md` and `.claude/` in any folder; `low_risk_files` in `ci.json`; the merge
+workflows, the gate workflows, `.github/gate/`, `pnpm-workspace.yaml`, any `.npmrc` and what runs
+the proofs, held by the resolver; the
 lockfile entry of better-sqlite3, `onlyBuiltDependencies` or the hosted lanes, refused by the
 gate: CONTRIBUTING.md, "Continuous integration"). No agent merges, by hand or otherwise.
 CI is the authority: it exists to catch regressions and enforce the engineering standards.
@@ -49,7 +50,8 @@ the prompt was written before the contract, and the repository's own standards a
    ([decision](design/reviews-of-any-size.md)); the resolver reads the step and never a
    comment, those of the review included. The review has no size limit: a large diff is
    reviewed in parts, and each part must be approved. A
-   block, a missing review or a verdict of another head holds the merge, and so does a
+   block, a missing review, a last review without a verdict or a verdict of another head or of
+   another diff holds the merge, and so does a
    review thread that a person with a role on the repository opened and nobody resolved; the
    advisory security review never does. Resolve a thread only when its finding is settled. See CONTRIBUTING.md, "Continuous integration".
 2. **Three reviews per branch.** A push to a pull request ready for review triggers review

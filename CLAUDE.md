@@ -31,9 +31,10 @@ pnpm verify    # install + build + test, same as CI
   review of that head approves, as in architect-os (CONTRIBUTING.md, "Continuous integration"). No
   agent merges by hand; what the
   resolver cannot merge (a fork's PR, a Dependabot update that is not low-risk, a PR that
-  changes what judges pull requests: the Claude reviews with every file they load, this file,
-  `docs/agent-guidance.md`, the merge workflows, the gate workflows, `.github/gate/`,
-  `pnpm-workspace.yaml`, an `.npmrc`, what runs the proofs, or a file listing GitHub may have cut)
+  changes what judges pull requests: the Claude reviews with every file they load and the documents
+  they name, `CLAUDE.md`, `AGENTS.md` and `.claude/` in any folder, `low_risk_files` in `ci.json`,
+  the merge workflows, the gate workflows, `.github/gate/`, `pnpm-workspace.yaml`, an `.npmrc` or
+  what runs the proofs)
   the owner merges by hand, as in architect-os.
 - The proof of a decision comes before its delivery (`docs/design/proved-ci-decisions.md`). One that
   is read from a table of `rattle/tables.tsv` changes in its program first; commit what the program

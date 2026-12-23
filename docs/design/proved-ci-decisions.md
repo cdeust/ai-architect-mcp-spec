@@ -127,7 +127,8 @@ the gate. The run after a merge and the tested receipt still prove for themselve
 | What a header or a cell says | Five patterns of `sp-column-rule.ts` | The facts of a cell |
 | The verdict of the Claude review on this head | `_review_refusal`, from the steps of its run ([decision](reviews-of-any-size.md)) | The fact "approved" |
 | Whether a dependency update is low-risk | `_is_low_risk`: Dependabot's identity, a minor or patch version, the files of `ci.json` | The fact "low-risk" |
-| The files of the pull request, refused when GitHub's list may be partial | `_pr_files` | The names |
+| The files the merge changes in `main` as it is now, held when the head conflicts with it | `_changed`, `git merge-tree` ([decision](reviews-of-any-size.md)) | The names |
+| Which files judge pull requests, beside those the question `file` names | `_judges` of `merge_hold.py`, held to the workflows by a test | The third fact of `file` |
 | The review threads | GitHub's GraphQL answer, `_review_threads` | Whether each is resolved, and what its author is to the repository |
 
 **What the callers do between a fact and a table.** The JavaScript, the TypeScript and the Python
@@ -172,8 +173,8 @@ number. On `ubuntu-latest`, with nothing cached, the first version with one prog
 12 min 44 s; the first run of `gate-linux-proofs` will give the figure for six. It runs beside the
 lanes and `gate-macos`, not before them.
 
-The tables are small: the resolver reads what holds a pull request of 3,000 files, the most GitHub
-lists, in 0.22 s, and `sp_not_in_fr_table` reads a table of 10,000 rows in 0.17 s.
+The tables are small: the resolver reads what holds a pull request of 3,000 files in 0.22 s, and
+`sp_not_in_fr_table` reads a table of 10,000 rows in 0.17 s.
 
 **Size.** `gate-lib.mjs` went from 1,406 to 1,208 lines. Its new parts are files of their own.
 

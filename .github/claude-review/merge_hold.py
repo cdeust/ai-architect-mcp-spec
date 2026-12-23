@@ -45,23 +45,38 @@ def check_outcome(name: str, jobs: list[Record]) -> str:
     )
 
 
-# What every later verdict and merge comes from: the reviews with all that they load, what they tell a session to read,
-# where Claude Code also finds its settings, and the merge. test_ci_review_judges.py finds these files in the
-# workflows and in what their programs load, and fails when one is not here.
+# What every later verdict and merge comes from: the reviews with all that they load, what they tell a session to read
+# and the documents those name, and the merge. test_ci_review_judge_list.py finds these files in the workflows, in
+# what their programs load and in those documents, and fails when one is not here.
 JUDGES = (
-    ".claude/",
     ".github/claude/",
     ".github/claude-review/",
     ".github/claude-security-review/",
     ".github/workflows/claude-",
     ".github/workflows/pipeline-after-merge.yml",
     ".github/workflows/pipeline-post-merge.yml",
-    "CLAUDE.md",
+    "CONTRIBUTING.md",
     "REVIEW.md",
+    "SECURITY.md",
+    "docs/ASSURANCE-CASE.md",
     "docs/agent-guidance.md",
+    "docs/design/proved-ci-decisions.md",
+    "docs/design/reviews-of-any-size.md",
     "scripts/ci_review_",
     "scripts/lib/proved_table.py",
 )
+# What Claude Code reads by itself, at the top of the repository and in each folder below it, whether main has the file
+# or not. source: https://code.claude.com/docs/en/memory and .../settings, and its version 2.1.357, whose own text says
+# "CLAUDE.md, CLAUDE.local.md and AGENTS.md in the project root and its ancestor and nested directories".
+MEMORY = ("CLAUDE.md", "CLAUDE.local.md", "AGENTS.md")
+SETTINGS = ".claude"
+# A value and no file: the files a low-risk update may touch, which the resolver reads in ci.json and compares itself.
+LOW_RISK = "ci.json, low_risk_files"
+
+
+def _judges(name: str) -> bool:
+    parts = name.split("/")
+    return name.startswith(JUDGES) or parts[-1] in MEMORY or SETTINGS in parts or name == LOW_RISK
 
 
 def judges_the_pull_request(name: str) -> bool:
@@ -71,14 +86,15 @@ def judges_the_pull_request(name: str) -> bool:
     and the proofs of its head; pnpm-workspace.yaml says which dependencies build, and an .npmrc (at
     the root or below) sets how the install lays them out: a green gate of such a pull request is the
     gate it wrote. The reviews and the merge run from the default branch, so a pull request that
-    changes one of JUDGES changes the verdict of every later one, not its own. The owner
-    merges it by hand (CONTRIBUTING.md, "Continuous integration").
+    changes one of JUDGES, or what Claude Code reads by itself in any folder, changes the verdict
+    of every later one, not its own. The owner merges it by hand (CONTRIBUTING.md, "Continuous
+    integration").
     """
     return PROVED.holds(
         "file",
         re.fullmatch(r"\.github/workflows/gate[^/]*\.ya?ml", name) is not None,
         name.startswith(".github/gate/"),
-        name.startswith(JUDGES),
+        _judges(name),
         name == "pnpm-workspace.yaml",
         name.rpartition("/")[2] == ".npmrc",
         name in PROOF,

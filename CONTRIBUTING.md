@@ -380,13 +380,16 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   `pipeline-post-merge.yml`): woken by the completion of the gate or of the
   Claude review, in either order, it merges a pull request when `gate-linux`,
   `gate-linux-proofs` and `gate-macos` succeeded on its head and the last
-  Claude review of that head that gave a verdict ended with the step
-  `Verdict approve`. The review counts only when it ran from `main`'s file,
-  on `workflow_run`, and when its title names the branch and the head of the
-  pull request, which that file writes. No comment is read. A block, a review
-  that is still running, a missing or failed one, or one of another head holds
-  the merge; a red gate refuses it; a `hold` or `do-not-merge` label, or "do
-  not merge" in the title, holds it.
+  Claude review of that head ended with the step `Verdict approve`. The review
+  counts only when it ran from `main`'s file, on `workflow_run`, and when its
+  title names the branch and the head of the pull request, which that file
+  writes. An attempt whose budget admits no review is passed over, and what
+  the run said before stands; a last review that gave no verdict holds the
+  merge, and no older one stands in for it. So does a verdict on another diff
+  than the one the merge makes. No comment is read. A block, a review that is
+  still running, a missing one, or one of another head holds the merge; a red
+  gate refuses it; a `hold` or `do-not-merge` label, or "do not merge" in the
+  title, holds it.
   So does a review thread that a person with a role on the repository opened
   and nobody resolved: the gate and the Claude review can both pass beside a
   finding (pull request 513 merged so, and issues 514 to 517 came of it).
@@ -412,9 +415,13 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   Claude reviews with every file they load (`.github/workflows/claude-*`,
   `.github/claude/`, `.github/claude-review/`,
   `.github/claude-security-review/`, `scripts/ci_review_*`), what they tell a
-  session to read (`REVIEW.md`, `CLAUDE.md`, `docs/agent-guidance.md`,
-  `.claude/`), the merge itself (`pipeline-after-merge.yml`,
-  `pipeline-post-merge.yml`, `scripts/lib/proved_table.py`), the
+  session to read and the documents that names (`REVIEW.md`, this file,
+  `SECURITY.md`, `docs/ASSURANCE-CASE.md`, `docs/agent-guidance.md`,
+  `docs/design/proved-ci-decisions.md`, `docs/design/reviews-of-any-size.md`),
+  what Claude Code reads by itself in any folder (`CLAUDE.md`,
+  `CLAUDE.local.md`, `AGENTS.md`, `.claude/`), the merge itself
+  (`pipeline-after-merge.yml`, `pipeline-post-merge.yml`,
+  `scripts/lib/proved_table.py`, `low_risk_files` in `ci.json`), the
   gate workflows (`.github/workflows/gate*.yml`), `.github/gate/`,
   `pnpm-workspace.yaml` or an `.npmrc` (at the root or
   below, which sets how the install lays packages out), or what runs the
@@ -422,9 +429,8 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   `scripts/rattle-tools.json` and, in `rattle/`, `.bazelrc`, `.bazelversion`,
   `MODULE.bazel` and its lock file), which the resolver
   holds with "the PR changes what judges pull requests, and the owner
-  merges it by hand"; one whose file listing may be partial (GitHub lists
-  3000 files at most; the listing must hold exactly the PR's
-  `changed_files`); and
+  merges it by hand", from what the merge changes in `main` as it is then,
+  whatever the number of files; and
   one the gate refuses for a change to `onlyBuiltDependencies`, to the
   lockfile entries of a dependency it lists (a Dependabot update of
   better-sqlite3 included) or to the hosted lanes. No agent merges. The

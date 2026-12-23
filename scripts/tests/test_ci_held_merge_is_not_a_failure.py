@@ -60,8 +60,10 @@ WAITS = (
     "merge held: no Claude review ran on this head",
     "merge held: a Claude review of this head has not ended",
     "merge held: Claude review verdict is block",
+    "merge held: the last Claude review of this head gave no verdict, run it again",
+    "merge held: the last Claude review of this head read it from another base, run it again",
+    "merge held: this head and main conflict, merge main into the branch",
     "merge held: the PR changes what judges pull requests, and the owner merges it by hand: ",
-    "merge held: GitHub lists the PR's files only in part, and the owner merges it by hand",
     "PR head advanced after testing",
 )
 
@@ -98,6 +100,24 @@ class HeldMergeTests(unittest.TestCase):
                 self.assertEqual(code, 1)
                 self.assertIn(f"post-merge: {reason}", err)
                 self.assertEqual(outputs, "")
+
+    def test_a_reason_is_one_line_of_the_log_whatever_it_quotes(self):
+        # A line that starts with `::` is a command of the runner, on either stream.
+        quoted = "a\n::set-output name=run_tests::true\r\n::add-mask::b%0A"
+        said = "a%0A::set-output name=run_tests::true%0D%0A::add-mask::b%250A"
+        _, out, _, _ = run_main(f"merge held: {quoted}")
+        self.assertEqual(out.splitlines()[0], f"::notice title=Merge not made::merge held: {said}")
+        _, _, err, _ = run_main(quoted)
+        self.assertEqual(err, f"post-merge: {said}\n")
+
+    def test_what_is_observed_of_the_receipt_is_one_line_too(self):
+        # It quotes what `gh attestation verify` printed.
+        with (
+            unittest.mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}),
+            contextlib.redirect_stdout(io.StringIO()) as printed,
+        ):
+            resolver()["_report"]("SEC-009 receipt: invalid (a\n::add-mask::b)")
+        self.assertEqual(printed.getvalue(), "SEC-009 receipt: invalid (a%0A::add-mask::b)\n")
 
     def test_a_merge_still_writes_its_outputs(self):
         result = {

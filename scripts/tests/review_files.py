@@ -5,6 +5,7 @@ Nothing here is a list to keep: a workflow says which it calls, listens to and s
 
 from pathlib import Path
 import ast
+import posixpath
 import re
 import subprocess
 
@@ -16,14 +17,21 @@ WORKFLOWS = ".github/workflows/"
 MERGES = WORKFLOWS + "pipeline-after-merge.yml"
 # source: https://code.claude.com/docs/en/settings, the project settings, and .../memory, the project's CLAUDE.md:
 # Claude Code reads both in its working directory, which is a checkout of the default branch, without being told.
-READ_BY_CLAUDE_CODE = {"CLAUDE.md", ".claude/settings.json"}
+# AGENTS.md is read in the place of an absent CLAUDE.md, or beside it by an option (its version 2.1.357).
+READ_BY_CLAUDE_CODE = {"CLAUDE.md", "AGENTS.md", ".claude/settings.json"}
+DOCUMENTS = (".md", ".txt")
+LISTS = {"JUDGES", "MEMORY"}  # where merge_hold.py keeps the names it holds
 # Named by them, and holding no merge: why, for each.
 RUN_BY_THE_PULL_REQUEST = "what the tests of a pull request are: it runs its own, and the review reads a change of them"
 ASIDE = {
     WORKFLOWS + "gate.yml": RUN_BY_THE_PULL_REQUEST + "; held as a gate workflow (test_ci_merge_rule.py)",
     WORKFLOWS + "pipeline.yml": RUN_BY_THE_PULL_REQUEST,
-    "ci.json": RUN_BY_THE_PULL_REQUEST,
+    "ci.json": "the same, but for the list the resolver reads in it, which the resolver compares by its value",
     WORKFLOWS + "tested-receipt.yml": "its receipt is observed, and holds nothing (SEC-009, phase B)",
+    "README.md": "REVIEW.md names its generated blocks as what is not to be reported, and takes no rule from it",
+}
+# Held, and followed no further: named to say where a rule is written, so a session is not told to follow what they name.
+SAY_WHY = {
     "CONTRIBUTING.md": "where a message sends a person",
     "docs/design/reviews-of-any-size.md": "where the prompt says that a rule comes from",
 }
@@ -78,11 +86,18 @@ def in_text(text, files):
     return found.union(*(in_program("", program, files) for program in programs[::2]))
 
 
+def assigned(node):
+    return {target.id for target in node.targets if isinstance(target, ast.Name)}
+
+
 def in_program(path, text, files):
     """The files a Python program names: what it imports, and each string or joined path that ends as a file does."""
     folder = path.rpartition("/")[0]
     words = set()
-    for node in ast.walk(ast.parse(text)):
+    program = ast.parse(text)
+    # What the search is held against: a name of the list is no proof that something reads the file.
+    program.body = [node for node in program.body if not (isinstance(node, ast.Assign) and LISTS & assigned(node))]
+    for node in ast.walk(program):
         if isinstance(node, ast.Import):
             words |= {alias.name for alias in node.names}
         elif isinstance(node, ast.ImportFrom) and node.module:
@@ -98,8 +113,18 @@ def in_program(path, text, files):
     return (words | beside) & files
 
 
+def in_document(path, files):
+    """The documents a document names, by their path from the top of the repository or from its own folder."""
+    words = re.findall(r"[\w./-]+", (ROOT / path).read_text())
+    folder = path.rpartition("/")[0]
+    named_here = {posixpath.normpath(posixpath.join(at, word.rstrip("."))) for word in words for at in ("", folder)}
+    return {file for file in named_here & files if file.endswith(DOCUMENTS)}
+
+
 def judges(aside=ASIDE):
-    """Every file a merge by the resolver, or the review it reads, depends on."""
+    """Every file a merge by the resolver, or the review it reads, depends on. The documents a session is given or told
+    to read send it to others, which hold rules too: those are followed one step, since the ones they name in turn are
+    all the documentation. What else a document names, a program or a page of settings, is what it speaks of."""
     files = tracked() - set(aside)
     found, left = set(), {MERGES} | reviews(files) | (READ_BY_CLAUDE_CODE & files)
     while left:
@@ -112,4 +137,4 @@ def judges(aside=ASIDE):
             left |= {file for text in strings(read) for file in in_text(text, files)} - found
         elif path.endswith(".py"):
             left |= in_program(path, (ROOT / path).read_text(), files) - found
-    return found
+    return found.union(*(in_document(path, files) for path in found - set(SAY_WHY) if path.endswith(DOCUMENTS)))

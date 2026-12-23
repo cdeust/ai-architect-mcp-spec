@@ -3,9 +3,9 @@
 
 Decision: docs/design/reviews-of-any-size.md.
 
-Runs in the job `Claude review verdict` of .github/workflows/claude-review.yml, after the review, with no model and no
-secret but the job's token, from the files of the default branch's commit. The reviewer posts nothing itself: each
-session returns JSON (`--json-schema`), which is untrusted, since a prompt injected by the diff can shape it. This
+Runs in the last job of .github/workflows/claude-review.yml, `Claude review verdict of the diff from …`, with no model
+and no secret but the job's token, from the files of the default branch's commit. The reviewer posts nothing itself:
+each session returns JSON (`--json-schema`), which is untrusted, since a prompt injected by the diff can shape it. This
 script
 
   - checks it against review.schema.json (beside this file), with the checker of the security review's publisher;
@@ -168,9 +168,9 @@ def unknown(env) -> str:
     links = ", ".join(f"[run {run}]({env['RUN_URL'].rpartition('/')[0]}/{run})" for run in runs)
     return (
         f"\nThe result of an earlier review cannot be read ({links}): the Blockers it left open are not known, so "
-        "this review read the whole pull request again, and blocks.\n\nTo go on, run the job `Claude review verdict` "
-        "of that run again, which gives its result, then all the jobs of this run. Or ask for one more review with "
-        "the label `claude-rereview`: it starts from this one.\n"
+        "this review read the whole pull request again, and blocks.\n\nTo go on, run the last job of that run "
+        "(`Claude review verdict of the diff from …`) again, which gives its result, then all the jobs of this run. Or "
+        "ask for one more review with the label `claude-rereview`: it starts from this one.\n"
     )
 
 

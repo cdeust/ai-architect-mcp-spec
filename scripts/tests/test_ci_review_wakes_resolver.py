@@ -3,6 +3,7 @@ which of the review and the gate finishes first (ADR-1127)."""
 
 from pathlib import Path
 import textwrap
+from types import SimpleNamespace
 import unittest
 
 import yaml
@@ -157,20 +158,22 @@ class ReviewWakesResolverTests(unittest.TestCase):
         ns = resolver()
         error = ns["PostMergeError"]
 
+        side = {"repo": {"full_name": "o/r"}}
+        pr = {"state": "open", "draft": False, "title": "t", "labels": [], "number": 7,
+              "user": {"login": "someone", "type": "User"}, "head": {**side, "sha": HEAD}, "base": {**side, "ref": "main"}}
+
         class Refusing:
+            token = "a token"
+
             def __init__(self, code):
                 self.code = code
 
             def request(self, method, path, body=None):
-                assert method == "PUT"
-                raise error(f"GitHub PUT {path}: HTTP {self.code}")
+                if method == "GET":
+                    return pr
+                raise error(f"GitHub {method} {path}: HTTP {self.code}")
 
-            def records(self, path, key=None):
-                assert path == "/repos/o/r/pulls/7/files"
-                return [{"filename": "README.md"}]
-
-        pr = {"state": "open", "draft": False, "title": "t", "labels": [], "number": 7,
-              "user": {"login": "someone", "type": "User"}, "changed_files": 1}
+        ns["Git"] = lambda *_: SimpleNamespace(merged=lambda head: "a tree", changed=lambda tree: ["README.md"])
         ns["_review_refusal"] = lambda *_: None
         ns["_review_threads"] = lambda *_: ()
         with self.assertRaises(error) as caught:

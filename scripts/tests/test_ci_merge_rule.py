@@ -13,7 +13,8 @@ test_ci_review_dictates_merge.py. The two first names are the required checks of
 docs/design/ruleset-main.json.
 
 Each scenario drives resolve() from the workflow_run event to the PUT of the merge, with
-a fake GitHub that answers the reads the resolver makes and records the writes.
+a fake GitHub that answers the reads the resolver makes and records the writes, and a fake git
+that says what the merge changes (test_ci_review_judges.py asks the real one).
 """
 
 import json
@@ -22,6 +23,7 @@ from pathlib import Path
 import re
 import tempfile
 import textwrap
+from types import SimpleNamespace
 import unittest
 
 import yaml
@@ -32,6 +34,7 @@ REPO = "cdeust/ai-architect-mcp-spec"
 HEAD = "a" * 40
 OLD_HEAD = "b" * 40
 MERGED = "c" * 40
+START = "e" * 40  # where the head leaves main
 PR = 7
 GATE_RUN = 500
 REVIEW_RUN = 600
@@ -80,6 +83,7 @@ def review_run(head=HEAD, branch="ci/change", **changes):
         "head_sha": "d" * 40,
         "head_repository": {"full_name": REPO},
         "created_at": "2026-11-30T10:00:00Z",
+        "run_started_at": "2026-11-30T10:00:00Z",
     }
     return {**run, **changes}
 
@@ -98,8 +102,11 @@ def gate_jobs(linux="success", macos="success", proofs="success"):
 class FakeGitHub:
     """The GitHub the resolver reads: one pull request, its gate run, its review runs.
 
-    `said` is the verdict of each review run, by its id; a run without one made no review.
+    `said` is the verdict of each review run, by its id; a run without one was passed over by its
+    budget. `files` is what the merge changes in main, which git says.
     """
+
+    token = "a token"
 
     def __init__(self, *, jobs=None, reviews=None, said=None, labels=(), gate_runs=None,
                  files=("packages/core/src/a.ts",), threads=((),)):
@@ -114,9 +121,9 @@ class FakeGitHub:
             "created_at": "2026-11-30T09:00:00Z",
             "head": {"sha": HEAD, "ref": "ci/change", "repo": {"full_name": REPO}},
             "base": {"ref": "main", "repo": {"full_name": REPO}},
-            "changed_files": len(files),
         }
-        self.files = list(files)
+        self.git = SimpleNamespace(
+            start=lambda head: START, merged=lambda head: "a tree", changed=lambda tree: list(files))
         self.threads = threads  # one tuple of review threads per page
         self.writes = []
 
@@ -155,11 +162,11 @@ class FakeGitHub:
         match = re.fullmatch(re.escape(prefix) + r"/actions/runs/(\d+)/jobs\?filter=all", path)
         if match:
             verdict = self.said.get(int(match[1]))
-            return [{"name": "Claude review verdict", "run_attempt": 1, "steps": [
+            made = [("Claude review budget", "success"), ("Claude review input", "success" if verdict else "skipped")]
+            jobs = [{"name": name, "conclusion": ended, "run_attempt": 1, "steps": []} for name, ended in made]
+            return jobs + ([{"name": f"Claude review verdict of the diff from {START}", "run_attempt": 1, "steps": [
                 {"name": f"Verdict {word}", "conclusion": "success" if word == verdict else "skipped"}
-                for word in ("approve", "block")]}] if verdict else []
-        if path == f"{prefix}/pulls/{PR}/files":
-            return [{"filename": name} for name in self.files]
+                for word in ("approve", "block")]}] if verdict else [])
         raise AssertionError(f"unexpected records {path}")
 
 
@@ -176,12 +183,17 @@ def event(source):
 class MergeRuleTests(unittest.TestCase):
     """Scenario -> outcome. A merge is the one PUT; a hold or a refusal writes nothing."""
 
-    def resolve(self, api, source=None):
+    def resolver(self, api):
         ns = resolver()
+        ns["Git"] = lambda folder, repository, token: api.git
+        return ns
+
+    def resolve(self, api, source=None):
+        ns = self.resolver(api)
         return ns, ns["resolve"](event(source or gate_run()), REPO, api)
 
     def held(self, api, fragment, source=None):
-        ns = resolver()
+        ns = self.resolver(api)
         with self.assertRaises(ns["PostMergeError"]) as caught:
             ns["resolve"](event(source or gate_run()), REPO, api)
         self.assertIn(fragment, str(caught.exception))
@@ -209,6 +221,9 @@ class MergeRuleTests(unittest.TestCase):
             (("scripts/ci_review_new.py", "scripts/ci_job_retry.py"), "scripts/ci_review_new.py"),
             ((".github/claude/answer.py", "REVIEW.md"), ".github/claude/answer.py, REVIEW.md"),
             ((".claude/commands/review-pr.md", "docs/REVIEW.md"), ".claude/commands/review-pr.md"),
+            # What Claude Code reads by itself in any folder.
+            (("docs/CLAUDE.md", "packages/core/.claude/settings.json"), "docs/CLAUDE.md, packages/core/.claude/settings.json"),
+            (("AGENTS.md", "packages/CLAUDE.local.md"), "AGENTS.md, packages/CLAUDE.local.md"),
             ((".github/workflows/pipeline-post-merge.yml",), ".github/workflows/pipeline-post-merge.yml"),
             # What runs the proofs of the head, with the versions it runs them with.
             (("scripts/ci-rattle.sh",), "scripts/ci-rattle.sh"),
@@ -220,7 +235,7 @@ class MergeRuleTests(unittest.TestCase):
             with self.subTest(files=files):
                 message, _ = self.held(FakeGitHub(files=files),
                                        "merge held: the PR changes what judges pull requests, and the owner merges it by hand: ")
-                self.assertTrue(message.endswith(named), message)
+                self.assertTrue(message.endswith(": " + ", ".join(map(json.dumps, named.split(", ")))), message)
 
     def test_an_npmrc_anywhere_is_held_for_the_owner_s_hand(self):
         # Review L2 of #419: the install reads the PR's .npmrc (modules-dir, virtual-store-dir).
@@ -228,21 +243,21 @@ class MergeRuleTests(unittest.TestCase):
             with self.subTest(files=files):
                 message, _ = self.held(FakeGitHub(files=files),
                                        "merge held: the PR changes what judges pull requests")
-                self.assertTrue(message.endswith(files[0]), message)
+                self.assertTrue(message.endswith(json.dumps(files[0])), message)
 
-    def test_a_listing_that_may_be_partial_is_held(self):
-        # Review L1 of #419: GitHub lists 3000 files at most; a gate workflow beyond them would go unseen.
-        many = [f"docs/f{i}.md" for i in range(3000)]
+    def test_a_gate_file_is_found_among_any_number_of_files(self):
+        # Review L1 of #419: GitHub lists 3000 files at most, and a gate workflow beyond them went unseen.
+        many = [f"docs/f{i}.md" for i in range(3001)]
         api = FakeGitHub(files=many)
-        self.held(api, "merge held: GitHub lists the PR's files only in part, and the owner merges it by hand")
-        api = FakeGitHub(files=many[:2999])
         self.resolve(api)
         self.assertEqual(len(api.writes), 1)
-        for listed, declared in ((1, 2), (2, 1), (1, None)):
-            with self.subTest(listed=listed, declared=declared):
-                api = FakeGitHub(files=many[:listed])
-                api.pr["changed_files"] = declared
-                self.held(api, "merge held: GitHub lists the PR's files only in part")
+        message, _ = self.held(FakeGitHub(files=[*many, ".github/workflows/gate-z.yml"]), "merge held: ")
+        self.assertTrue(message.endswith(': ".github/workflows/gate-z.yml"'), message)
+
+    def test_a_head_that_conflicts_with_main_is_held(self):
+        api = FakeGitHub()
+        api.git.merged = lambda head: None
+        self.held(api, "merge held: this head and main conflict, merge main into the branch")
 
     def test_a_pr_that_does_not_touch_what_judges_it_merges_on_its_review(self):
         for files in ((".github/workflows/pipeline.yml",), (".github/workflows/agate.yml",),
@@ -291,8 +306,20 @@ class MergeRuleTests(unittest.TestCase):
     def test_a_missing_or_skipped_review_holds(self):
         self.held(FakeGitHub(reviews=[]), "no Claude review ran on this head")
         self.held(FakeGitHub(said={}), "no Claude review ran on this head")
-        self.held(FakeGitHub(reviews=[review_run(conclusion="failure")], said={}),
-                  "no Claude review ran on this head")
+
+    def test_a_review_that_gave_no_verdict_holds_and_an_older_approve_does_not_stand_in(self):
+        later = review_run(id=REVIEW_RUN + 1, conclusion="failure")
+        self.held(FakeGitHub(reviews=[later, review_run()], said={REVIEW_RUN: "approve", REVIEW_RUN + 1: "none"}),
+                  "the last Claude review of this head gave no verdict, run it again")
+        # One that its budget passed over takes nothing back.
+        api = FakeGitHub(reviews=[later, review_run()])
+        self.resolve(api)
+        self.assertEqual(len(api.writes), 1)
+
+    def test_an_approve_of_another_diff_holds(self):
+        api = FakeGitHub()
+        api.git.start = lambda head: OLD_HEAD
+        self.held(api, "the last Claude review of this head read it from another base, run it again")
 
     def test_a_review_that_has_not_ended_holds(self):
         running = review_run(id=REVIEW_RUN + 1, status="in_progress", conclusion=None)
@@ -339,14 +366,16 @@ class MergeRuleTests(unittest.TestCase):
         for association in ("OWNER", "MEMBER", "COLLABORATOR"):
             with self.subTest(association=association):
                 self.held(FakeGitHub(threads=[[thread(association)]]),
-                          "merge held: 1 open review thread(s): scripts/a.py:12")
+                          'merge held: 1 open review thread(s): "scripts/a.py":12')
         moved = [[thread(), thread(path="scripts/b.py", line=None)]]
         self.held(FakeGitHub(threads=moved),
-                  "2 open review thread(s): scripts/a.py:12, scripts/b.py:outdated")
+                  '2 open review thread(s): "scripts/a.py":12, "scripts/b.py":outdated')
+        # The path is a name the pull request chose: it ends no line of the log.
+        self.held(FakeGitHub(threads=[[thread(path="a\n::add-mask::b")]]), json.dumps("a\n::add-mask::b") + ":12")
 
     def test_a_finding_past_the_first_page_holds(self):
         pages = [[thread(resolved=True)] * 100, [thread("NONE")] * 100, [thread(path="scripts/c.py")]]
-        self.held(FakeGitHub(threads=pages), "scripts/c.py:12")
+        self.held(FakeGitHub(threads=pages), '"scripts/c.py":12')
 
     def test_a_settled_finding_and_a_stranger_s_comment_hold_nothing(self):
         threads = [[thread(resolved=True), thread("NONE"), thread("CONTRIBUTOR"),
@@ -368,8 +397,9 @@ class MergeRuleTests(unittest.TestCase):
             with self.subTest(name):
                 api = FakeGitHub(files=change.get("files", ("a.ts",)), said={})
                 api.pr.update({key: value for key, value in change.items() if key != "files"})
-                calls, records = [], api.records
-                kinds = {"/files": "files", "/claude-review.yml/runs": "review", "/commits": "commits"}
+                calls, records, changed = [], api.records, api.git.changed
+                api.git.changed = lambda tree: (calls.append("files"), changed(tree))[1]
+                kinds = {"/claude-review.yml/runs": "review", "/commits": "commits"}
                 api.records = lambda path, key=None: (
                     calls.extend(kind for end, kind in kinds.items() if path.partition("?")[0].endswith(end)),
                     records(path, key))[1]
