@@ -62,6 +62,12 @@ describe.each(cases)("an answer to $id", ({ id, state, label, other, fallback })
     if (id === "self_check_verify_budget") expect(out.state.verification_plan?.sampled).toBe(true);
   });
 
+  it("reads an answer without a typed text as one whose typed text is empty", () => {
+    const once = submit(state, ["unknown"]).state;
+    expect(submit(once, ["unknown"], "").state.unmatched_replies).toEqual(fallback ? {} : once.unmatched_replies);
+    expect(submit(once, ["unknown"], "wait").state.unmatched_replies[id]).toHaveLength(2);
+  });
+
   it.each(["", " \t "])("accepts a single label alongside %j with explicit undefined freeform", (blank) => {
     const out = submit(state, [label, blank]);
     expect(out.state.unmatched_replies).toEqual({});

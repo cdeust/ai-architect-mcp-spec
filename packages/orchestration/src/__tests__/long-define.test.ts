@@ -92,6 +92,23 @@ describe("a judge's batch that would exceed one page of the server", () => {
     expect(padded(MODEL_ACTION_MAX_CHARS, false).claims).toEqual([["FR-001", "FR-002"]]);
   });
 
+  it("fills one page to its last character before it opens another invocation", () => {
+    /** Two claims, the second of `length` characters, and `rest` characters nobody claims. */
+    const judges = (length: number, rest: number) => {
+      const state = selfCheckState(2, false, { planning_request: { step: "delivery", drafter, reviewer } });
+      const [requirements] = state.sections;
+      const { action } = step({ state: { ...state, sections: [{ ...requirements!, content: `${requirements!.content} ${"a".repeat(length)}\n\n\n\n${"b".repeat(rest)}` }] } });
+      return { size: largest(action as Batch), claims: byJudge(action).map(([, each]) => each) };
+    };
+    // Each character of the claim is in the document and in the claims read beside it, one nobody claims in the document alone.
+    const short = judges(1_000, 1).size;
+    const each = (judges(2_000, 1).size - short) / 1_000;
+    const room = MODEL_ACTION_MAX_CHARS - short;
+    const [length, rest] = [1_000 + Math.floor(room / each), 1 + room % each];
+    expect(judges(length, rest)).toEqual({ size: MODEL_ACTION_MAX_CHARS, claims: [["FR-001", "FR-002"]] });
+    expect(judges(length, rest + 1).claims).toEqual([["FR-001"], ["FR-002"]]);
+  });
+
   it("is asked again for the one invocation that stayed unread", () => {
     const { state, action } = judged(COUNT);
     const lost = (action as Batch).invocations.at(-1)!;

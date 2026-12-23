@@ -30,6 +30,7 @@ import {
   type PipelineState,
 } from "../index.js";
 import { VERIFY_BUDGET_QUESTION_ID } from "../handlers/protocol-ids.js";
+import { planPanelBudget } from "../handlers/self-check-dispatch.js";
 import {
   VERIFY_BUDGET_OPTION_SAMPLE,
   VERIFY_BUDGET_OPTION_FULL,
@@ -426,6 +427,7 @@ describe("self-check judge-panel budget gate — sampling determinism & host-ski
     expect(first.length).toBe(cap);
     const coveredTypes = new Set(first.map((r) => r.claim.claim_type));
     expect(coveredTypes).toEqual(new Set(["fr_traceability", "architecture", "performance"]));
+    expect([sampleWithinCap(requests, requests.length), sampleWithinCap(requests, undefined)]).toEqual([requests, requests]);
   });
 
   it("a host-skipped judge (response.error set) maps to INCONCLUSIVE without failing the run", () => {
@@ -455,6 +457,26 @@ describe("self-check judge-panel budget gate — sampling determinism & host-ski
     expect(verification!.distribution.INCONCLUSIVE).toBe(2);
     expect(verification!.distribution.FAIL).toBe(0);
   });
+});
+
+it("names the cap and the verdicts asked in the question and in its options", () => {
+  const { action } = step({ state: capped(22) });
+  expect(action).toMatchObject({ kind: "ask_user", description: expect.stringContaining(`above the ${CAP}-verdict budget.`) });
+  if (action.kind !== "ask_user") throw new Error(action.kind);
+  expect(action.options!.map(({ description }) => description).slice(0, 2)).toEqual([
+    `Sample down to ${CAP} verdicts, covering every claim type at least once.`,
+    "Request all 24 verdicts despite the budget (explicit override).",
+  ]);
+});
+
+it("judges a planning run under the cap of its request, else under the one of the run", () => {
+  const budget = { ...DEFAULT_VERIFY_BUDGET, invocation_cap: CAP };
+  const reviewer = { model: "opus", effort: "high" };
+  const planned = (verdict_cap?: number) => ({ ...capped(1), planning_request: { step: "delivery", drafter: reviewer, reviewer, verdict_cap } }) as unknown as PipelineState;
+  expect(planPanelBudget(capped(1), budget).invocation_cap).toBe(CAP);
+  expect(planPanelBudget(planned(), budget).invocation_cap).toBe(CAP);
+  expect(planPanelBudget(planned(3), budget).invocation_cap).toBe(3);
+  expect(planPanelBudget(planned(), DEFAULT_VERIFY_BUDGET).invocation_cap).toBeUndefined();
 });
 
 it.each(["not full", "don't skip", "full", "skip", "", undefined, "unknown"])(

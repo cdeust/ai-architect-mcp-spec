@@ -302,6 +302,11 @@ it("names every finding of the scope review in the refusal of the Define", () =>
   if (action?.kind !== "spawn_subagents") throw new Error("Expected an independent reviewer");
   const source_id = JSON.parse(action.invocations[0]!.prompt.split("\n\n")[1]!).sources
     .find((source: { text: string }) => source.text === conditions.join("\n")).source_id;
+  // A reply refused for the first time is asked again with its one reason, whether the ask was recorded or not.
+  const unread = reviewSemanticCoverage(declared, {
+    kind: "subagent_batch_result", batch_id: action.batch_id, responses: [{ invocation_id: action.batch_id, raw_text: "Unavailable" }],
+  });
+  expect(unread.state.semantic_review).toMatchObject({ attempt: 1, pending: ["reply_unreadable"] });
   const reviewed = reviewSemanticCoverage(declared, {
     kind: "subagent_batch_result", batch_id: action.batch_id,
     responses: [{ invocation_id: action.batch_id, raw_text: JSON.stringify({

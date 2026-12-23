@@ -98,8 +98,7 @@ export function reduceJudgeRequests(
  * necessarily partial — the first `cap` distinct types win, still
  * deterministic).
  *
- * precondition:  `cap` is the operator's, undefined when none is set: then
- *                nothing is left out.
+ * precondition:  `cap` is the operator's; without one, nothing is left out.
  * postcondition: result.length === min(requests.length, cap); result is a
  *                subsequence of `requests` (original relative order
  *                preserved); every claim_type present in `requests` is
@@ -115,10 +114,8 @@ export function reduceJudgeRequests(
  */
 export function sampleWithinCap(
   requests: readonly JudgeRequest[],
-  cap: number | undefined,
+  cap: number = requests.length,
 ): readonly JudgeRequest[] {
-  if (cap === undefined || requests.length <= cap) return requests;
-
   const included = new Set<JudgeRequest>();
   const seenTypes = new Set<string>();
 

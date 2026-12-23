@@ -88,7 +88,7 @@ describe("input_analysis Phase 2 — git-historian (nominal)", () => {
           {
             invocation_id: GIT_HISTORY_INV_ID,
             raw_text:
-              "Commit a1b2c3d introduced the auth module; no prior attempts found.",
+              "\n Commit a1b2c3d introduced the auth module; no prior attempts found. \n",
           },
         ],
       },

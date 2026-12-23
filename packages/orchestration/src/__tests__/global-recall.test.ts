@@ -25,6 +25,7 @@
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { newPipelineState, step, type PipelineState } from "../index.js";
+import { summarizeCortexRecall } from "../handlers/cortex-recall-summary.js";
 
 /** Must match input-analysis.ts:GLOBAL_RECALL_CORRELATION_ID. */
 const GLOBAL_RECALL_CORRELATION_ID = "input_analysis_global_recall";
@@ -120,6 +121,11 @@ describe("input_analysis Phase 1a — global recall (nominal)", () => {
 });
 
 describe("input_analysis Phase 1a — global recall (empty result)", () => {
+  it("joins the contents recalled and leaves out a result without one", () => {
+    const results = [{ content: "use JWT" }, null, { content: "" }, { content: 7 }, {}, { content: "rotate keys" }];
+    expect(summarizeCortexRecall({ results })).toBe("use JWT\n---\nrotate keys");
+  });
+
   it("empty results array: summary is '', cortex_recall_empty_count increments, run proceeds", () => {
     const issued = step({ state: stateAtInputAnalysis({ codebasePath: null }) });
     const cid =

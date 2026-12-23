@@ -234,6 +234,9 @@ function judgeReview(state: PipelineState, result: Extract<ActionResult, { kind:
   return parseAxes(reply.raw_text, sources);
 }
 
+/** The attempt asked, by its id's index (scopeReviewId), and why each earlier reply of its ask was refused. */
+type Ask = { readonly attempt: number; readonly refused: readonly ReplyRefusal[] };
+
 /**
  * The first attempt from `from` whose invocation id the run's ledger does
  * not hold: there is one, since the ledger is finite. A digest is asked again
@@ -275,9 +278,9 @@ const attemptRecord = (digest: string, attempt: number) => ({ digest, ...(attemp
  * `receipts` are those step() accepted for the reply, by invocation, in a
  * planning run; a planning run reads axes only when the reviewing route (not
  * the panel reviewer) answered. Every ask is recorded as pending before its
- * reply, under the id it was asked with, and a reply is read to a recorded
- * ask only: step() adds the reply's receipt to the ledger before this reads
- * it, so the id cannot be derived from the ledger again. A refused reply is asked again, under the next unused id,
+ * reply, under the id it was asked with: step() adds the reply's receipt to
+ * the ledger before this reads it, so the id cannot be derived from the
+ * ledger again. A refused reply is asked again, under the next unused id,
  * while its reason is new to the ask; a reason that comes back is final, so
  * an ask ends after at most one attempt per reason and one more. A record
  * that settles its digest is never asked again; any other is, once
@@ -296,19 +299,17 @@ export function reviewSemanticCoverage(state: PipelineState, result: ActionResul
   // The review reads the whole document at once: an omission shows only against all of it, so its evidence is never
   // split. A host reads a prompt longer than one response in slices (get_pipeline_state, text_offset).
   const prompt = reviewPrompt(state, current.serialized);
-  if (record?.pending === undefined) {
-    const attempt = unusedAttempt(state, digest, firstAttempt(record));
-    return { state: withRecord(state, { ...attemptRecord(digest, attempt), pending: [] }), action: semanticAction(state, digest, prompt, attempt) };
-  }
-  const { attempt = 0, pending } = record;
-  const action = semanticAction(state, digest, prompt, attempt);
-  if (result?.kind !== "subagent_batch_result" || result.batch_id !== action.batch_id) return { state, action };
+  const ask: Ask = record?.pending !== undefined ? { attempt: record.attempt ?? 0, refused: record.pending }
+    : { attempt: unusedAttempt(state, digest, firstAttempt(record)), refused: [] };
+  const asking = record?.pending !== undefined ? state : withRecord(state, { ...attemptRecord(digest, ask.attempt), pending: [] });
+  const action = semanticAction(state, digest, prompt, ask.attempt);
+  if (result?.kind !== "subagent_batch_result" || result.batch_id !== action.batch_id) return { state: asking, action };
   const judged = judgeReview(state, result, receipts, action.batch_id, current.sources);
-  const answered = attemptRecord(digest, attempt);
+  const answered = attemptRecord(digest, ask.attempt);
   if ("axes" in judged) return { state: withRecord(state, { ...answered, axes: judged.axes }) };
-  if (!pending.includes(judged.refused)) {
-    const retry = unusedAttempt(state, digest, attempt + 1);
-    const retrying = withRecord(state, { digest, attempt: retry, pending: [...pending, judged.refused], reply_refusal: judged.refused });
+  if (!ask.refused.includes(judged.refused)) {
+    const retry = unusedAttempt(state, digest, ask.attempt + 1);
+    const retrying = withRecord(state, { digest, attempt: retry, pending: [...ask.refused, judged.refused], reply_refusal: judged.refused });
     return { state: retrying, action: semanticAction(state, digest, prompt, retry) };
   }
   return { state: withRecord(state, { ...answered, refusal: "reply_refused", reply_refusal: judged.refused }) };

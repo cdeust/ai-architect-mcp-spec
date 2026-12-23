@@ -206,7 +206,7 @@ export function planPanelBudget(state: PipelineState, config: VerifyBudgetConfig
   const route = state.planning_request;
   if (!route) return config;
   const panel = route.panel_reviewer;
-  return { ...config, ...(route.verdict_cap !== undefined && { invocation_cap: route.verdict_cap }),
+  return { ...config, invocation_cap: route.verdict_cap ?? config.invocation_cap,
     diversity_models: panel ? [route.reviewer.model, panel.model] : [route.reviewer.model] };
 }
 

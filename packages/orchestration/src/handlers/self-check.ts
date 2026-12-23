@@ -249,8 +249,8 @@ function handleSelfCheckPhaseA(
   }
 
   // Without a cap set by the operator, every claim is judged, in as many invocations as the claims need.
-  const { invocation_cap } = config;
-  if (invocation_cap !== undefined && reduced.length > invocation_cap) {
+  const { invocation_cap = reduced.length } = config;
+  if (reduced.length > invocation_cap) {
     if (state.semantic_review_requested) {
       return {
         state: { ...state, current_step: "complete" as const },
