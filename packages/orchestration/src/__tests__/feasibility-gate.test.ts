@@ -27,7 +27,7 @@ const rehearsal = JSON.parse(readFileSync(new URL("./fixtures/rehearsal-2026-12-
 const HEADER = "This looks like an epic. Pick one focus.";
 const DESCRIPTION =
   "Generating one PRD for multiple features at once produces shallow output. Which single piece should this PRD cover? " +
-  "Answer in at most 1000 characters: your answer is recorded beside the request as your scope decision, and the " +
+  "Your answer is recorded beside the request as your scope decision, and the " +
   "request itself is kept whole. Answer with nothing to keep the request as it is.";
 
 function stateAt(feature_description: string, partial?: Partial<PipelineState>): PipelineState {
@@ -308,23 +308,18 @@ describe("feasibility-gate: the answer", () => {
 
 });
 
-describe("feasibility-gate: the bound of the answer", () => {
-  it("takes an answer of 1000 characters and asks again, saying why, for 1001", () => {
-    expect(step({ state: stateAt(EPIC), result: answer("x".repeat(1000)) }).state.scope_decision?.answer).toHaveLength(1000);
-    const out = step({ state: stateAt(EPIC), result: answer("x".repeat(1001)) });
-    expect(out.action).toMatchObject({
-      kind: "ask_user", question_id: "feasibility_focus",
-      description: `${DESCRIPTION}\n\nYour answer has 1001 UTF-16 code units (maximum 1000).`,
-    });
-    expect(out.state.scope_decision).toBeUndefined();
-    expect(out.state.current_step).toBe("feasibility_gate");
+describe("feasibility-gate: the size of the answer", () => {
+  it("records an answer of any length, whole", () => {
+    const long = "x".repeat(200_000);
+    const out = step({ state: stateAt(EPIC), result: answer(long) });
+    expect(out.state.scope_decision?.answer).toBe(long);
+    expect(out.state.current_step).toBe("clarification");
+    expect(PipelineStateSchema.parse(out.state).scope_decision).toEqual(out.state.scope_decision);
   });
 
-  it("refuses a saved scope decision that is empty or over the bound of one turn", () => {
+  it("refuses a saved scope decision that is empty or holds another field", () => {
     const seed = stateAt(EPIC);
-    for (const text of ["", "x".repeat(1001)]) {
-      expect(PipelineStateSchema.safeParse({ ...seed, scope_decision: { question: "q", answer: text } }).success).toBe(false);
-    }
+    expect(PipelineStateSchema.safeParse({ ...seed, scope_decision: { question: "q", answer: "" } }).success).toBe(false);
     expect(PipelineStateSchema.safeParse({ ...seed, scope_decision: { question: "q", answer: "a", extra: 1 } }).success).toBe(false);
   });
 });
@@ -333,7 +328,7 @@ describe("an accepted intent", () => {
   // Its scope was accepted at the terminal: an answer here could only widen it with no check.
   const feature = "Implement printing and export, plus preview.";
   const planning_request = {
-    step: "print", verdict_cap: 10,
+    step: "print",
     drafter: { provider: "openai", model: "draft" },
     reviewer: { provider: "openai", model: "judge" },
     accepted_intent_v1: { source_sha256: contentSha256(feature + "\n"), feature_sha256: contentSha256(feature) },

@@ -48,7 +48,7 @@ export function hostedState(planning: object = {}, request_size: "tiny" | "stand
   return newPipelineState({
     run_id: "run_hosted_judges", feature_description: FEATURE, prd_context: "feature", skip_preflight: true, request_size,
     planning_request: {
-      step: "delivery", drafter, reviewer, panel_reviewer, verdict_cap: 1_000, planning_stage: "define",
+      step: "delivery", drafter, reviewer, panel_reviewer, planning_stage: "define",
       accepted_intent_v1: { source_sha256: SHA, feature_sha256: SHA }, ...planning,
     },
   });
@@ -78,7 +78,7 @@ export function drive(state: PipelineState, script: HostScript = {}, stop: (acti
   let out = step({ state });
   const actions: NextAction[] = [out.action];
   while (out.action.kind !== "done" && out.action.kind !== "failed" && !stop(out.action)) {
-    if (actions.length > 300) throw new Error("The run did not reach its end");
+    if (actions.length > 2_000) throw new Error("The run did not reach its end");
     const { action } = out;
     let result = canned(action);
     if (action.kind === "spawn_subagents") {

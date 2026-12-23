@@ -8,7 +8,7 @@ const turns = Array.from({ length: 8 }, (_, i) => ({
 const seed: PipelineState = {
   ...newPipelineState({ run_id: "resume", feature_description: "x", prd_context: "feature" }),
   current_step: "clarification",
-  unmatched_answers: { clarification_continue: 2, other: 1 },
+  unmatched_replies: { clarification_continue: ["a", "b"], other: ["c"] },
 };
 function decision(state: PipelineState, choice: string) {
   return step({ state, result: { kind: "user_answer", question_id: "clarification_continue", selected: [choice] } });
@@ -40,7 +40,7 @@ describe.each([["proceed"], ["continue"]])("unsolicited %s", (choice) => {
     ["question #9", question, false], ["legacy compose #1", first, true],
     ["legacy compose #4", fourth, true], ["markerless question #9", question, true],
   ] as const;
-  it.each(checkpoints)("reissues %s without spending an attempt", (_, issued, legacy) => {
+  it.each(checkpoints)("reissues %s without counting an answer", (_, issued, legacy) => {
     const saved = PipelineStateSchema.parse(issued.state);
     if (legacy) delete saved.clarification_continue_pending;
     let out = decision(saved, choice);
@@ -49,7 +49,7 @@ describe.each([["proceed"], ["continue"]])("unsolicited %s", (choice) => {
     expect(out.state.current_step).toBe("clarification");
     expect(out.state.proceed_signal).toBe(false);
     expect(out.state.clarifications).toEqual(saved.clarifications);
-    expect(out.state.unmatched_answers).toEqual({ clarification_continue: 2, other: 1 });
+    expect(out.state.unmatched_replies).toEqual({ clarification_continue: ["a", "b"], other: ["c"] });
     for (let i = 0; out.state.current_step === "clarification" && i < 20; i++) {
       out = step({ state: out.state, result: dispatch(out.action) });
     }
@@ -72,7 +72,7 @@ describe.each([true, undefined])("pending continuation with marker %s", (marker)
   it.each(["proceed", "continue"])("accepts %s", (choice) => {
     const saved = { ...seed, clarifications: turns, clarification_continue_pending: marker };
     const out = decision(saved, choice);
-    expect(out.state.unmatched_answers).toEqual({ other: 1 });
+    expect(out.state.unmatched_replies).toEqual({ other: ["c"] });
     expect(out.state.clarification_continue_pending).toBe(false);
     if (choice === "proceed") {
       expect(out.messages).toContainEqual({ level: "info", text: "Clarification complete (8 rounds)." });
@@ -97,14 +97,14 @@ it.each(["stale compose batch", "next compose batch", "no result on resume"] as 
       "no result on resume": undefined,
     };
     expect(issued.action).toMatchObject({ kind: "ask_user", question_id: "clarification_continue" });
-    expect(saved.unmatched_answers).toEqual({ other: 1 });
+    expect(saved.unmatched_replies).toEqual({ other: ["c"] });
 
     const out = step({ state: saved, result: results[scenario] });
     expect(out.action).toEqual(issued.action);
     expect(out.messages).toEqual([]);
     expect(out.state.clarification_continue_pending).toBe(true);
     expect(out.state.clarifications).toEqual(saved.clarifications);
-    expect(out.state.unmatched_answers).toEqual(saved.unmatched_answers);
+    expect(out.state.unmatched_replies).toEqual(saved.unmatched_replies);
     expect(decision(out.state, "continue").action).toEqual(next);
   });
 

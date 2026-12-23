@@ -205,7 +205,8 @@ export function boundFullStateResponse(state) {
     const turns = work.clarifications;
     if (!fits() && turns.length > 1) {
         const before = serializedChars(turns);
-        // The state with its newest `count` turns, and the record of the others: true when it fits.
+        const shed = applied.length;
+        // The size of the response with the newest `count` turns and the record of the others.
         const keep = (count) => {
             work.clarifications = turns.slice(-count);
             applied.splice(shed, 1, {
@@ -217,7 +218,6 @@ export function boundFullStateResponse(state) {
             });
             return shippedChars();
         };
-        const shed = applied.length;
         keep(largestFittingCount(keep, turns.length - 1, budget));
     }
     // ── Shed 3: sections[] content — strip markdown bodies, keep status rows ────

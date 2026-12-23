@@ -29,7 +29,8 @@ export function matchOfferedOption<Label extends string>(
 }
 
 /** An answer as one text: two that say the same, whatever their case and spacing, are one. */
-const answerText = ({ selected, freeform }: Answer): string => normalize(JSON.stringify([selected, freeform ?? ""]));
+const answerText = ({ selected, freeform }: Answer): string =>
+  JSON.stringify([selected, freeform ?? ""], (_, value) => typeof value === "string" ? normalize(value) : value);
 
 /**
  * Route the label the answer names, or ask the question again with its

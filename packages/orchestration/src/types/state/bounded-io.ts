@@ -39,7 +39,7 @@ export const ACTION_PAGE_CHARS = 491;
  * The most characters an action takes when its page holds it whole: what
  * the size of a judge batch is split by. An action larger than it by itself
  * (one invocation whose document is longer) is read by pages of its prompt
- * (get_pipeline_state, `prompt_offset`).
+ * (get_pipeline_state, `text_offset`).
  */
 export const MODEL_ACTION_MAX_CHARS = MAX_RESPONSE_CHARS - ACTION_PAGE_CHARS;
 

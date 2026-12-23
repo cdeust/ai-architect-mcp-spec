@@ -1,12 +1,11 @@
 import { expect, it } from "vitest";
-import { AskUserActionSchema, ClarificationTurnSchema, MAX_PIPELINE_ERRORS, newPipelineState, PipelineStateSchema, step } from "../index.js";
+import { AskUserActionSchema, ClarificationTurnSchema, newPipelineState, PipelineStateSchema, step } from "../index.js";
 
 const seed = {
   ...newPipelineState({ run_id: "bounds", feature_description: "x", prd_context: "feature" }),
   current_step: "clarification" as const,
 };
 const normal = { question: "Who approves?", options: [" Owner ", "Team"], rationale: " Name the reviewer. " };
-const atLimit = "a".repeat(1000);
 const huge = "UNTRUSTED".padEnd(5 * 1024 * 1024, "x");
 
 it.each(["", " \t\n "])("rejects a blank option %j when reading a saved turn", label => {
@@ -55,24 +54,12 @@ function expectRejected(issued: ReturnType<typeof compose>, detail: string) {
   expect(JSON.stringify(issued).includes("UNTRUSTED")).toBe(false);
 }
 
-it.each(["question", "options[1]", "rationale"])("accepts the exact %s ceiling unchanged", field => {
-  const fields = field === "options[1]" ? { ...normal, options: ["first", atLimit] } : { ...normal, [field]: atLimit };
-  const issued = compose(fields);
+it.each([1_001, 200_000])("keeps a question, options and a rationale of %i characters each, whole", size => {
+  const [question, option, rationale] = ["q", "o", "r"].map(each => each.repeat(size)) as [string, string, string];
+  const issued = compose({ question, options: ["first", option], rationale });
   expect(issued.state.errors).toEqual([]);
-  expect(PipelineStateSchema.parse(issued.state).clarifications[0]).toMatchObject(fields);
-  expect(issued.action).toMatchObject({
-    header: "Round 1: " + fields.question, description: fields.rationale, options: fields.options.map(label => ({ label })),
-  });
-});
-
-it.each(["question", "options[1]", "rationale"])("rejects %s one character over", field => {
-  const value = "UNTRUSTED".padEnd(1001, "x");
-  const fields = field === "options[1]" ? { options: ["first", value] } : { [field]: value };
-  expectRejected(compose({ ...normal, ...fields }), `${field} has 1001 UTF-16 code units (maximum 1000)`);
-});
-
-it.each(["rationale", "question"])("rejects a 5 MiB %s", field => {
-  expectRejected(compose({ ...normal, [field]: huge }), `${field} has ${huge.length} UTF-16 code units (maximum 1000)`);
+  expect(PipelineStateSchema.parse(issued.state).clarifications[0]).toMatchObject({ question, options: ["first", option], rationale });
+  expect(issued.action).toMatchObject({ header: "Round 1: " + question, description: rationale, options: [{ label: "first" }, { label: option }] });
 });
 
 it.each([0, 1, 5, 100_000])("rejects an entire list of %i options", count => {
@@ -110,7 +97,7 @@ it("records unreadable compose text without echoing it or the upstream error", (
 });
 
 // spec-slice: clarify-request (docs/diagrams/spec-slice.json: this test proves the capability)
-it("trims question padding before checking the ceiling, storing the turn and emitting its header", () => {
+it("trims question padding before storing the turn and emitting its header", () => {
   const question = "q".repeat(999);
   const issued = compose({ ...normal, question: ` ${question} ` });
   expect(issued.state.errors).toEqual([]);
@@ -125,10 +112,10 @@ it("records the upstream diagnostic only in the error history when compose retur
   expect(JSON.stringify(issued).split(diagnostic)).toHaveLength(2);
 });
 
-it("keeps a contextual fallback exactly at the ceiling", () => {
-  const description = "x".repeat(1000 - fallback.length + 1);
-  const issued = submit("", { ...seed, feature_description: description });
-  expect(issued.state.clarifications[0]?.question).toBe(fallback.replace('"x"', `"${description}"`));
+it("names the whole request in the fallback question, whatever its length", () => {
+  const issued = submit("", { ...seed, feature_description: huge });
+  expect(issued.state.clarifications[0]?.question).toBe(fallback.replace('"x"', `"${huge}"`));
+  expect(issued.state.errors).toEqual(["Clarification compose: no parseable question object (0 UTF-16 code units)"]);
 });
 
 it("records a missing matching invocation as zero characters", () => {
@@ -138,20 +125,29 @@ it("records a missing matching invocation as zero characters", () => {
   expectRejected(issued, "no parseable question object (0 UTF-16 code units)");
 });
 
-it("uses a complete generic fallback when the feature would overflow its question", () => {
-  const issued = submit("", { ...seed, feature_description: huge });
-  expect(issued.state.clarifications[0]?.question).toBe("What is the most important detail that should drive this PRD?");
-  expect(issued.state.errors).toEqual(["Clarification compose: no parseable question object (0 UTF-16 code units)"]);
+it("keeps a 5 MiB upstream diagnostic, after every error before it", () => {
+  const errors = Array.from({ length: 1_000 }, (_, i) => `prior ${i}`);
+  const issued = submit(undefined, { ...seed, errors, error_kinds: errors.map(() => "structural") }, huge);
+  expect(issued.state.errors).toEqual([...errors, "Clarification compose: " + huge]);
+  expect(JSON.stringify({ ...issued, state: { ...issued.state, errors: [] } })).not.toContain("UNTRUSTED");
+  expect(issued.state.error_kinds).toEqual([...errors.map(() => "structural"), "upstream_failure"]);
 });
 
-it("bounds a 5 MiB upstream diagnostic and evicts the oldest error and kind", () => {
-  const errors = Array.from({ length: MAX_PIPELINE_ERRORS }, (_, i) => `prior ${i}`);
-  const issued = submit(undefined, { ...seed, errors, error_kinds: errors.map(() => "structural"), errors_dropped: 7 }, huge);
-  const message = "Clarification compose: UNTRUSTED".padEnd(500, "x");
-  expect(issued.state.errors).toEqual([...errors.filter((_, i) => i > 0), message]);
-  expect(JSON.stringify({ ...issued, state: { ...issued.state, errors: [] } })).not.toContain("UNTRUSTED");
-  expect(issued.state.error_kinds).toEqual([...Array(MAX_PIPELINE_ERRORS - 1).fill("structural"), "upstream_failure"]);
-  expect(issued.state.errors_dropped).toBe(8);
+it("goes on as long as the user does, past any count of rounds", () => {
+  let out = step({ state: seed });
+  while (out.state.clarifications.length < 60) {
+    const { action, state } = out;
+    if (action.kind === "spawn_subagents") {
+      const [{ invocation_id }] = action.invocations as [{ invocation_id: string }];
+      out = step({ state, result: { kind: "subagent_batch_result", batch_id: action.batch_id, responses: [{ invocation_id, raw_text: JSON.stringify(normal) }] } });
+      continue;
+    }
+    if (action.kind !== "ask_user") throw new Error(`unexpected ${action.kind}`);
+    const selected = [action.question_id === "clarification_continue" ? "continue" : "Team"];
+    out = step({ state, result: { kind: "user_answer", question_id: action.question_id, selected } });
+  }
+  expect(PipelineStateSchema.parse(out.state).clarifications.map(({ round }) => round)).toEqual(Array.from({ length: 60 }, (_, i) => i + 1));
+  expect(out.state.errors).toEqual([]);
 });
 
 it("preserves a normal composed turn and replays its exact serialized action", () => {

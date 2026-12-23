@@ -6,7 +6,7 @@ import { drainEvidenceQueues } from "../evidence-drain.js";
 import { withRetryPolicy } from "../retry-policy-wiring.js";
 import { BOUNDED_RESULT } from "../bounded-result.js";
 import { boundEnvelopeResponse } from "../bound-envelope-action.js";
-import { MAX_CONCURRENT_RUNS, runs, generateRunId, envelope, planRefusal } from "../pipeline-runs.js";
+import { runLimit, runs, generateRunId, envelope, planRefusal } from "../pipeline-runs.js";
 /**
  * postcondition: one sentence per size that changes a run, built from
  *                REQUEST_SIZE_CONFIGS so that the description a host reads
@@ -21,7 +21,7 @@ function describeRequestSizes() {
         // Stryker disable next-line StringLiteral: equivalent: one kind is exempt today, so the separator joins nothing
         const exempt = notFor.join(", ");
         return [
-            `'${size}' (${displayName}) is the fast path for a small, self-contained change: ${sections.length} sections (${sections.join(", ")}) and ${clarificationRange[0]} to ${clarificationRange[1]} clarification rounds, in place of those of the kind. It is not for: ${exempt}, which keeps the rounds and sections of its kind.`,
+            `'${size}' (${displayName}) is the fast path for a small, self-contained change: ${sections.length} sections (${sections.join(", ")}) and ${clarificationRange[0]} to ${clarificationRange[1]} clarification rounds as a rule, in place of those of the kind. It is not for: ${exempt}, which keeps the rounds and sections of its kind.`,
         ];
     });
     // Stryker disable next-line StringLiteral: equivalent: one size has a plan today, so the separator joins nothing
@@ -64,34 +64,44 @@ const startPipelineInput = () => ({
         .optional()
         .describe(`The size of the request, declared by the host: the server never reads a size from feature_description. ${describeRequestSizes()} Declare prd_context with it: the exemption holds for a kind the run knows, and a kind read from the words of feature_description can miss an incident. Omit it for a request of ordinary size.`),
 });
-const handleStartPipeline = async ({ feature_description, codebase_path, skip_preflight, prd_context, request_size, semantic_review, planning_stage, reviewed_define_v1, plan_step, cortex_enabled, accepted_intent_v1, policy_skills, impact_evidence_v1, define_grounding_v1, }) => {
-    // Global run semaphore (bounded-I/O Phase 3). Admit a new run only while
-    // fewer than MAX_CONCURRENT_RUNS are in flight. At cap we REJECT with a
-    // structured, retryable error rather than hang or grow unbounded — the
-    // caller backs off and retries. No queue: an MCP tool call is synchronous
-    // request/response, so a bounded queue would just move the wait onto a
-    // held connection; an explicit retry signal is the honest contract.
-    // source: MAX_CONCURRENT_RUNS in pipeline-runs.ts.
-    const inFlightCount = runs.inFlightCount();
-    if (inFlightCount >= MAX_CONCURRENT_RUNS) {
-        return {
-            content: [
-                {
-                    type: "text",
-                    text: JSON.stringify({
-                        error: "run_capacity_exceeded",
-                        message: `pipeline run capacity reached: ${inFlightCount}/${MAX_CONCURRENT_RUNS} runs in flight. ` +
-                            "Retry after an in-flight run completes (current_step:'complete'), " +
-                            "or raise PRD_MAX_CONCURRENT_RUNS.",
-                        in_flight: inFlightCount,
-                        max_concurrent_runs: MAX_CONCURRENT_RUNS,
-                        retryable: true,
-                    }, null, 2),
-                },
-            ],
-            isError: true,
-        };
+/**
+ * The operator's limit on the runs in progress (pipeline-runs.ts): past it a
+ * new run is refused by name, and can be asked again. No queue: a tool call
+ * is one request and one response, so a queue would hold the connection.
+ *
+ * postcondition: the refusal, or undefined when a run may start.
+ */
+function capacityRefusal() {
+    const limit = runLimit();
+    if (limit === undefined)
+        return undefined;
+    const refusal = (body) => ({
+        content: [{ type: "text", text: JSON.stringify(body, null, 2) }], isError: true,
+    });
+    if (limit === null) {
+        return refusal({
+            error: "run_limit_invalid",
+            message: "PRD_MAX_CONCURRENT_RUNS must be a positive whole number, or be left unset for no limit.",
+            retryable: false,
+        });
     }
+    const in_flight = runs.inFlightCount();
+    if (in_flight < limit)
+        return undefined;
+    return refusal({
+        error: "run_capacity_exceeded",
+        message: `pipeline run capacity reached: ${in_flight}/${limit} runs in flight, the limit the operator set. ` +
+            "Retry after an in-flight run completes (current_step:'complete') or has been idle for 30 minutes, " +
+            "or raise PRD_MAX_CONCURRENT_RUNS.",
+        in_flight,
+        max_concurrent_runs: limit,
+        retryable: true,
+    });
+}
+const handleStartPipeline = async ({ feature_description, codebase_path, skip_preflight, prd_context, request_size, semantic_review, planning_stage, reviewed_define_v1, plan_step, cortex_enabled, accepted_intent_v1, policy_skills, impact_evidence_v1, define_grounding_v1, }) => {
+    const atCapacity = capacityRefusal();
+    if (atCapacity)
+        return atCapacity;
     // A planning run talks to its host alone (runner.ts): no codebase, no Cortex.
     const planningRun = plan_step !== undefined;
     if (define_grounding_v1 && !planning_stage)

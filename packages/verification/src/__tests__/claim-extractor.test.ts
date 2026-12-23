@@ -466,12 +466,12 @@ AC-010 : Étant donné le code source, quand on l'inspecte, alors aucune fonctio
     expect(extractClaims("performance_requirements", nfr).map((c) => c.evidence)).toEqual(["p99 < 200ms"]);
   });
 
-  it("gives a claim its whole item, however many lines it takes, and no line of the next one", () => {
+  it("gives a claim its whole item, however many lines it takes, and nothing of the next one", () => {
     const steps = Array.from({ length: 200 }, (_, i) => `    step ${i + 1} is checked`);
     const criterion = ["- AC-001: The import holds when:", ...steps];
     const content = [...criterion, "- AC-002: The export holds."].join("\n");
     expect(extractClaims("acceptance_criteria", content).map(({ evidence }) => evidence)).toEqual([
-      criterion.join("\n"), "- AC-002: The export holds.",
+      criterion.join("\n"), content.split("\n").slice(-3).join("\n"),
     ]);
     // A row of a table ends with its line: two lines of context, no more.
     const table = ["| FR-001 | Save | P0 |", "  a", "  b", "  c"].join("\n");

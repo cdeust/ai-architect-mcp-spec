@@ -71,8 +71,8 @@ export interface EnvelopePayload {
 }
 /**
  * The record of what an envelope shed of its action: the prompts of a
- * `spawn_subagents` batch (`action.invocations[].prompt`) or the content of
- * a `write_file` (`action.content`).
+ * `spawn_subagents` batch (`action.invocations[].prompt`), the content of
+ * a `write_file` (`action.content`), or any other action (`action`).
  */
 export interface ActionOmission extends Degradation {
     /**
@@ -123,11 +123,11 @@ export interface BoundedEnvelope extends EnvelopePayload {
  *                `final_chars`): the response is smaller, and the content
  *                is read back whole from the pages, never cut with the
  *                rest of an oversized response.
+ *                Any other action is shed whole (field `action`), its kind
+ *                kept, when that makes the response smaller.
  *                Otherwise the overshoot is NOT hidden: `final_chars >
- *                budget_chars`. That is an envelope over budget with every
- *                prompt shed (returned so, `next_offset` 0), or one for
- *                which no strategy applies — another action kind, or no
- *                prompt to shed — returned unchanged with `applied` empty.
+ *                budget_chars`. That is an envelope over budget with its
+ *                action shed, or a batch with no prompt to shed.
  */
 export declare function boundEnvelopeResponse(payload: EnvelopePayload, budgetChars?: number): BoundedEnvelope;
 //# sourceMappingURL=bound-envelope-action.d.ts.map

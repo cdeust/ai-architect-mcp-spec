@@ -135,19 +135,29 @@ export function verifyAction(
  * The invocations of the batch `plan` names: every slot of the panel, or
  * those its retry asks again.
  *
- * postcondition: no action of the batch exceeds one page of the server
- *                (MODEL_ACTION_MAX_CHARS) by the claims it groups: a claim
- *                that would make it so opens the judge's next invocation.
- *                The size is measured on the action itself. An invocation
- *                of one claim whose document alone is larger is read by
- *                pages of its prompt (mcp-server page-action-response.ts).
+ * postcondition: a claim that would make an action exceed one page of the
+ *                server (MODEL_ACTION_MAX_CHARS) opens the judge's next
+ *                invocation. Each invocation embeds the whole document, so
+ *                one whose document takes more than half a page may be twice
+ *                as long as it is with its first claim, and is read by
+ *                pages: every invocation of a judge but the last then holds
+ *                as many characters of claims as of document, and all of
+ *                them together at most twice the claims and one document,
+ *                whatever the size of either. The sizes are measured on the
+ *                action itself.
  */
 export function judgeIndex(state: PipelineState, plan: VerificationPlanSnapshot, slots: readonly JudgeSlot[],
   config: VerifyBudgetConfig): readonly JudgeIndexEntry[] {
   const { retry, batch_id } = plan;
   const awaited = retry ? slots.filter((_, slot) => retry.verdicts[slot] === null) : slots;
-  const fits = (group: readonly JudgeIndexEntry[]) =>
-    largestActionChars(verifyAction(group, config, state.planning_request, batch_id)) <= MODEL_ACTION_MAX_CHARS;
+  const charsOf = (group: readonly JudgeIndexEntry[]) => largestActionChars(verifyAction(group, config, state.planning_request, batch_id));
+  const room = new Map<string, number>();
+  const fits = (group: readonly JudgeIndexEntry[]) => {
+    const [first] = group;
+    const most = room.get(first!.invocation_id) ?? Math.max(MODEL_ACTION_MAX_CHARS, 2 * charsOf([first!]));
+    room.set(first!.invocation_id, most);
+    return charsOf(group) <= most;
+  };
   return buildJudgeIndex(awaited, verifyIds(state, retry?.count).invocation_suffix, plan.fitted && fits);
 }
 

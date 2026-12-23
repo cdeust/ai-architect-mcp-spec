@@ -1,4 +1,4 @@
-import { getRetryArmForRun, getMaxAttemptsForRun, MAX_ATTEMPTS_BASELINE, } from "@prd-gen/benchmark";
+import { getRetryArmForRun } from "@prd-gen/benchmark";
 export function withRetryPolicy(state) {
     // B1 — Wire retry_policy from composition root (Curie A7).
     // The reducer (section-generation.ts) reads state.retry_policy and never
@@ -11,8 +11,9 @@ export function withRetryPolicy(state) {
     // future paths where state is loaded from persistent storage before
     // start_pipeline re-runs.
     //
-    // Pass null as calibratedValue: no Wave D calibration run has completed
-    // yet, so getMaxAttemptsForRun returns MAX_ATTEMPTS_BASELINE.
+    // The arm alone: how many drafts a section gets is no number of the server's.
+    // Its drafts end when one brings no progress (validate-and-advance.ts); a
+    // calibration run sets `maxAttempts` itself, the count it measures.
     //
     // source: Curie cross-audit Wave D, A7 anomaly resolution.
     //
@@ -22,12 +23,8 @@ export function withRetryPolicy(state) {
     // that passed its review and was reworded) cannot settle it. Both real
     // planning runs of 2026-12-01 had drawn the arm that retries blind.
     const arm = state.planning_request ? "with_prior_violations" : getRetryArmForRun(state.run_id);
-    // Pass MAX_ATTEMPTS_BASELINE as the calibratedValue: no Wave D calibration
-    // run has completed yet. For a control-arm run, getMaxAttemptsForRun ignores
-    // calibratedValue and returns MAX_ATTEMPTS_BASELINE anyway.
-    const maxAttempts = getMaxAttemptsForRun(state.run_id, MAX_ATTEMPTS_BASELINE);
     return state.retry_policy !== null
         ? state // preserve existing policy (resumed run)
-        : { ...state, retry_policy: { maxAttempts, arm } };
+        : { ...state, retry_policy: { arm } };
 }
 //# sourceMappingURL=retry-policy-wiring.js.map

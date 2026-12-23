@@ -5,16 +5,9 @@
  */
 import { z } from "zod";
 import { checkSymbolExistence, } from "@prd-gen/validation";
-/**
- * Bounds on the host-sent graph: generous for a real codebase, and they keep
- * one call from holding the stdio server on an absurd input.
- * source: provisional heuristic (PR #174 review r4501819785).
- */
-const MAX_KNOWN_SYMBOLS = 200_000;
-const MAX_SYMBOL_LENGTH = 512;
+/** As many symbols as the graph has: each one costs its own length (streamEntry, symbol-existence.ts). */
 export const KnownSymbolsSchema = z
-    .array(z.string().max(MAX_SYMBOL_LENGTH))
-    .max(MAX_KNOWN_SYMBOLS)
+    .array(z.string())
     .optional()
     .describe("Optional symbol names from the host's code graph (plain, or qualified with ., ::, # or -> (read as .); a signature such as (email:), " +
     "generic arguments and trailing ?/! are ignored). When given, the report gains `symbolExistence` " +

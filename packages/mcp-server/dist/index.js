@@ -8,6 +8,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CAPABILITIES, STRATEGY_TIERS, } from "@prd-gen/core";
 import { getEvidenceRepo } from "./evidence-db-path.js";
+import { qualityHistoryPage } from "./quality-history-page.js";
 import { registerValidationTools } from "./validation-tools.js";
 import { registerFeedbackTools } from "./feedback-tools.js";
 import { registerContextTools } from "./context-tools.js";
@@ -146,15 +147,21 @@ const toolListStrategies = server.tool("list_available_strategies", "List thinki
 // ─── Tools 6 and 7: validate_prd_section, validate_prd_document ──────────────
 const { validate_prd_section: toolValidateSection, validate_prd_document: toolValidateDocument } = registerValidationTools(server);
 // ─── Tool 8: get_quality_history ─────────────────────────────────────────────
-const toolQualityHistory = server.tool("get_quality_history", "Get historical PRD quality scores from the evidence repository", {
+const toolQualityHistory = server.tool("get_quality_history", "Get historical PRD quality scores from the evidence repository, newest first, by pages: " +
+    "{records, __page: {count, total, next_before}}. While next_before is not null, call again with before: next_before.", {
     limit: z
         .number()
         .int()
         .min(1)
-        .max(200)
         .default(20)
-        .describe("Maximum number of records to return"),
-}, { readOnlyHint: true }, async ({ limit }) => {
+        .describe("How many records to return, as far as one response holds them"),
+    before: z
+        .number()
+        .int()
+        .min(1)
+        .optional()
+        .describe("The next_before of the page before; absent for the newest records"),
+}, { readOnlyHint: true }, async ({ limit, before }) => {
     const repo = getEvidenceRepo();
     if (!repo) {
         return {
@@ -169,12 +176,7 @@ const toolQualityHistory = server.tool("get_quality_history", "Get historical PR
             isError: true,
         };
     }
-    const history = repo.getQualityHistory(limit);
-    return {
-        content: [
-            { type: "text", text: JSON.stringify(history, null, 2) },
-        ],
-    };
+    return { content: [{ type: "text", text: qualityHistoryPage(repo, { limit, before }) }] };
 });
 // ─── Tool 9: get_strategy_effectiveness ──────────────────────────────────────
 const toolStrategyEffectiveness = server.tool("get_strategy_effectiveness", "Get strategy performance data — actual vs expected improvement, compliance rate", {

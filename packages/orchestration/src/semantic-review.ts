@@ -291,7 +291,7 @@ export function reviewSemanticCoverage(state: PipelineState, result: ActionResul
   // A pending ask holds neither axes nor a refusal: it never settles.
   if (record && settles(record)) return { state };
   // The review reads the whole document at once: an omission shows only against all of it, so its evidence is never
-  // split. A host reads a prompt longer than one response in slices (get_pipeline_state, prompt_offset).
+  // split. A host reads a prompt longer than one response in slices (get_pipeline_state, text_offset).
   const prompt = reviewPrompt(state, current.serialized);
   const ask: Ask = record?.pending !== undefined ? { attempt: record.attempt ?? 0, refused: record.pending }
     : { attempt: unusedAttempt(state, digest, firstAttempt(record)), refused: [] };
