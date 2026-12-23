@@ -40,6 +40,9 @@ describe("hosted Define observations", () => {
   });
   it.each([
     { tree: "b".repeat(64) },
+    { producer: { ...packet.producer, binary_sha256: "c".repeat(65) } },
+    { producer: { ...packet.producer, binary_sha256: "x" + "c".repeat(64) } },
+    { producer: { ...packet.producer, binary_sha256: "c".repeat(64) + "x" } },
     { candidate_symbols: [] },
     { matched_symbols: [symbol, symbol] },
     { matched_symbols: [{ ...symbol, match_mode: "lexical" }] },
