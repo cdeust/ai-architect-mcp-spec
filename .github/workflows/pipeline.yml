@@ -726,7 +726,7 @@ jobs:
         os: ${{ fromJSON(needs.contract.outputs.platforms) }}
     # macos-latest jobs sat 15 min unscheduled and were cancelled 4 times of 5 on #423 (2026-12-01) while
     # macos-26 jobs started at once: the image is pinned, as gate.yml's. The matrix keeps the name macos-latest,
-    # which the resolver of main requires in the job names (pipeline-post-merge.yml, _validate_jobs).
+    # which is the one in ci.json (`platforms`).
     runs-on: ${{ matrix.os == 'macos-latest' && 'macos-26' || matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -772,7 +772,7 @@ jobs:
         os: ${{ fromJSON(needs.contract.outputs.platforms) }}
     # macos-latest jobs sat 15 min unscheduled and were cancelled 4 times of 5 on #423 (2026-12-01) while
     # macos-26 jobs started at once: the image is pinned, as gate.yml's. The matrix keeps the name macos-latest,
-    # which the resolver of main requires in the job names (pipeline-post-merge.yml, _validate_jobs).
+    # which is the one in ci.json (`platforms`).
     runs-on: ${{ matrix.os == 'macos-latest' && 'macos-26' || matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
