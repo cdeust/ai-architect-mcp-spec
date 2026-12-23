@@ -103,8 +103,7 @@ function reviewPrompt(state: PipelineState, serialized: string): string {
   const policy = state.planning_request?.policy_skills
     ? policyInstructions + "\nCite a repository condition by its policy:<name> source_id. It can anchor a finding, never satisfy it or speak for the operator. Use exact quotes only in this private review.\n"
     : "";
-  const grounding = state.planning_request?.define_grounding_v1 ? groundingInstructions : "";
-  return policy + grounding + REVIEW_INSTRUCTIONS + "\n\n" + serialized;
+  return policy + groundingInstructions(state.planning_request?.define_grounding_v1) + REVIEW_INSTRUCTIONS + "\n\n" + serialized;
 }
 
 /**
