@@ -6,6 +6,10 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Every reference a request cites has an answer
+
+- **The host may say what became of each cited reference.** `define_grounding_v1` listed the declarations proved by the code graph and nothing else, so a judge could not tell a name that several declarations share from a name nobody looked up, and called both unproven: a true claim about the code ended inconclusive. The field now also takes `matched_paths`, `unresolved_references` with one reason out of seven, and `omitted_references`, all optional, as ai-architect-mcp-codebase answers them since its ADR-0060. The drafter, the scope review and the judges are told what each reason present means, two of which say that the name exists. A packet without these fields keeps its bytes, its digest and its prompts.
+
 ### Rules on the whole document, without false refusals
 
 - **"Minimal" is measurable beside a set named whole.** `measurable_requirements` refused "Minimal edit: only the `LAUNCHER_CHECKOUT` calculation and the imports it needs change", whose bound is that set, and with it a hosted Define whose 31 claims had all been accepted. *Only*, *nothing else*, *no other*, *uniquement*, *aucun autre* and their like now bound an extent, and no other quality: "fast, only for admins" is still refused.

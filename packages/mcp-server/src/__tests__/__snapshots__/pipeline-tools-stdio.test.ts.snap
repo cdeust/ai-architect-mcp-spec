@@ -518,7 +518,7 @@ exports[`lists the complete MCP tool descriptors 1`] = `
           },
           "define_grounding_v1": {
             "additionalProperties": false,
-            "description": "Hosted Define only. Host-supplied Codebase graph counts and exact matches at the selected commit.",
+            "description": "Hosted Define only. Host-supplied Codebase graph counts, exact matches, cited paths and unresolved references at the selected commit.",
             "properties": {
               "commit": {
                 "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
@@ -556,6 +556,14 @@ exports[`lists the complete MCP tool descriptors 1`] = `
                 ],
                 "type": "object",
               },
+              "matched_paths": {
+                "items": {
+                  "maxLength": 384,
+                  "minLength": 1,
+                  "type": "string",
+                },
+                "type": "array",
+              },
               "matched_symbols": {
                 "items": {
                   "additionalProperties": false,
@@ -588,6 +596,11 @@ exports[`lists the complete MCP tool descriptors 1`] = `
                 "maxItems": 32,
                 "type": "array",
               },
+              "omitted_references": {
+                "exclusiveMinimum": 0,
+                "maximum": 9007199254740991,
+                "type": "integer",
+              },
               "producer": {
                 "additionalProperties": false,
                 "properties": {
@@ -610,6 +623,36 @@ exports[`lists the complete MCP tool descriptors 1`] = `
               "tree": {
                 "pattern": "^(?:[0-9a-f]{40}|[0-9a-f]{64})$",
                 "type": "string",
+              },
+              "unresolved_references": {
+                "items": {
+                  "additionalProperties": false,
+                  "properties": {
+                    "reason": {
+                      "enum": [
+                        "no_path",
+                        "not_a_name",
+                        "no_declaration",
+                        "several_declarations",
+                        "several_files",
+                        "over_limit",
+                        "too_many_references",
+                      ],
+                      "type": "string",
+                    },
+                    "reference": {
+                      "maxLength": 384,
+                      "minLength": 1,
+                      "type": "string",
+                    },
+                  },
+                  "required": [
+                    "reference",
+                    "reason",
+                  ],
+                  "type": "object",
+                },
+                "type": "array",
               },
             },
             "required": [
