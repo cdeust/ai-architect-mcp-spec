@@ -6,15 +6,17 @@ proof_record: meaning of listed: a commit is proved with a file that differs fro
 Refused: merge_hold/proofs/Holds.antt
 Refused: proof_record/proofs/Properties.antt
 
---- a/merge_hold/src/main.rt
-+++ b/merge_hold/src/main.rt
-@@ -203,5 +203,5 @@
- {
-     if it.old_rules {
--        return Outcome::OldRules;
-+        return Outcome::Merged;
-     }
-     if it.other_base {
+--- a/merge_hold/src/tables.rt
++++ b/merge_hold/src/tables.rt
+@@ -217,6 +217,6 @@
+     fn answer(cells: &[bool]) -> &'static str {
+         stage_name(request(Said {
+-            is_open: cells[0],
+-            is_draft: cells[1],
++            is_open: cells[1],
++            is_draft: cells[0],
+             title_holds: cells[2],
+             label_holds: cells[3],
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
 @@ -61,5 +61,5 @@
