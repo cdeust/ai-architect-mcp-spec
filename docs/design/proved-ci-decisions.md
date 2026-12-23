@@ -483,23 +483,23 @@ and the meaning of the two libraries. All were refused. One was not at first: a 
 "accounted for" passed, because no theorem said what it means. `accounted_for_is_known` and
 `known_is_accounted_for` were added for it.
 
-**Time.** Measured on 23 December 2026 on the commit f7804ee, in a Linux container with 4 CPUs that
-other work was using (load average 18 to 22). The first step took 5.0 s, with a request to GitHub
-that this container's network refused. The second took 14 min 43 s: 46 s for the build, 11 min 46 s
-for the eighteen refusals, the rest for the tools and for removing the files. The commit before it
-took 40 s and 11 min 11 s for the same two parts. Rattle's own library and proofs already made came
-from a cache filled at the same pins, which a copy of the script was given for these runs. Proved
-one after the other with that library alone, the first six programs take 62 s (6.5 s to 17 s each).
+**Time.** Measured on 23 December 2026 on the files of this change, in a Linux container with 4 CPUs
+that other work was using (load average 13 to 21). The first step took 4.3 s, with a request to
+GitHub that this container's network refused. The second took 11 min 42 s: 25 s for the build, 10
+min 12 s for the 23 refusals, the rest for the tools and for removing the files. The gate of the
+proofs alone, with three programs and as many sets, took 9 min 18 s the same way: 34 s and 7 min 21
+s. Rattle's own library and proofs already made came from a cache filled at the same pins, which a
+copy of the script was given for these runs.
 
-On a hosted runner, with nothing cached, `gate-linux-proofs` took 11 min 57 s for the first six
-programs ([run
+On a hosted runner, with nothing cached, `gate-linux-proofs` took 11 min 57 s for six programs and
+fourteen sets ([run
 51339328045](https://github.com/cdeust/ai-architect-mcp-spec/actions/runs/51339328045)): 9 min 23 s
-for the build, which proves Rattle's own library too, and 2 min 11 s for the fourteen refusals there
-were then. The four sets since would add 37 s at that pace. The first version, with one program, had
-taken 12 min 44 s. The sets weaken several programs at once and Rattle refuses them side by side, so
-a new program adds to the sets and not to their number: the program with the most ways to be wrong
-says how many there are. The job runs beside the lanes and `gate-macos`, not before them, and a pull
-request that changes nothing of the manifest does not prove again what `main` has signed.
+for the build, which proves Rattle's own library too, and 2 min 11 s for the refusals. The first
+version, with one program, had taken 12 min 44 s. The sets weaken several programs at once and
+Rattle refuses them side by side, so a new program adds to the sets and not to their number: the
+program with the most ways to be wrong says how many there are. The job runs beside the lanes and
+`gate-macos`, not before them, and a pull request that changes nothing of the manifest does not
+prove again what `main` has signed.
 
 The tables are small: the resolver reads what holds a pull request of 3,000 files, the most GitHub
 lists, in 0.11 s, and `sp_not_in_fr_table` reads a table of 10,000 rows in 0.17 s.

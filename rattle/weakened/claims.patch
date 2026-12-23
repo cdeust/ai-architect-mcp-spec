@@ -42,7 +42,7 @@ Refused: verification_policy/proofs/Guarantee.antt
      always io { specs.Own (specs.Printing specs.output) io.log }
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -510,5 +510,4 @@
+@@ -227,5 +227,4 @@
  }
  
 -#[never_panics]

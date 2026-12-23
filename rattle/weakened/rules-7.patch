@@ -8,7 +8,7 @@ Refused: proof_record/src/main.rt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -202,7 +202,4 @@
+@@ -205,7 +205,4 @@
          return Outcome::OldRules;
      }
 -    if it.other_base {

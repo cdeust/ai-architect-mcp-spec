@@ -6,7 +6,7 @@ Refused: merge_hold/proofs/Holds.antt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -146,7 +146,4 @@
+@@ -149,7 +149,4 @@
          return Some(Outcome::Closed);
      }
 -    if it.is_draft {

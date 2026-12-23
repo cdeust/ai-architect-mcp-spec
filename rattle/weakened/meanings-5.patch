@@ -8,7 +8,7 @@ Refused: proof_record/proofs/Properties.antt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -177,5 +177,5 @@
+@@ -180,5 +180,5 @@
      }
      if !it.low_risk && !it.approved {
 -        return Some(Outcome::Unapproved);

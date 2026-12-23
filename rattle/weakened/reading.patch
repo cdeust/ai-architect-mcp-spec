@@ -70,9 +70,9 @@ Refused: verification_policy/proofs/Reading.antt
 +  name = ascii "held\t";
    title = ascii "listed\tplaced_before\tspan_elsewhere\tmisplaced";
    columns = 3;
---- a/merge_hold/src/main.rt
-+++ b/merge_hold/src/main.rt
-@@ -268,5 +268,5 @@
+--- a/merge_hold/src/tables.rt
++++ b/merge_hold/src/tables.rt
+@@ -66,5 +66,5 @@
      #[total]
      fn name() -> &'static str {
 -        "check\t"
