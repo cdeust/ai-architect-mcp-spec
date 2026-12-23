@@ -19,6 +19,7 @@
  *     pull request, and the resolver merges no other head; git's pre-push
  *     hook is an optional tool, and a forged verdict is not stopped here.
  */
+import { createHash } from "node:crypto";
 
 /** A refusal to run or to judge: configuration, repository state, sandbox. */
 export class Refusal extends Error {}
@@ -61,6 +62,7 @@ export function validateConfig(raw) {
   const mutation = raw.mutation;
   if (mutation === null || typeof mutation !== "object") fail("mutation must be an object");
   expression(mutation.production, "mutation.production");
+  if (!isArgv(mutation.list)) fail("mutation.list must be a list of arguments");
   if (!isArgv(mutation.command)) fail("mutation.command must be a list of arguments");
   if (!isText(mutation.report)) fail("mutation.report must be a path");
   if (!isText(mutation.profile)) fail("mutation.profile must name a profile");
@@ -165,8 +167,8 @@ export function judgeMutants(report, changes) {
     const ranges = changes.get(file);
     if (!ranges) continue;
     for (const mutant of mutants) {
-      const { start, end } = mutant.location;
-      if (!ranges.some(([first, last]) => start.line <= last && end.line >= first)) continue;
+      const { start } = mutant.location;
+      if (!touches(ranges, mutant.location)) continue;
       judged += 1;
       const passed =
         DETECTED.has(mutant.status) ||
@@ -183,6 +185,139 @@ export function judgeMutants(report, changes) {
     }
   }
   return { judged, undetected };
+}
+
+// ─── The mutants to run, and their shares ───────────────────────────────────
+//
+// The gate runs the mutants it judges and no other: those whose span overlaps
+// a changed line. mutants.mjs lists them in the copy; a lane runs its share of
+// the list, and the judge checks that the shares were run whole. source:
+// measured on 2026-12-23 on the pull requests 507, 508, 510 and 511, whose
+// lanes ran whole files: 9,729 mutants ran for 1,308 judged.
+
+/**
+ * What the gate and its programs hand each other in the copy, at its root:
+ * the changed lines of each file, the mutants listed on them, and the share
+ * of them to run.
+ */
+export const CHANGES = ".gate-changes.json";
+export const LISTED = ".gate-mutants.json";
+export const SHARE = ".gate-share.json";
+
+/** Whether a span ({ start, end }, lines from 1) overlaps one of `ranges` ([first, last] each): what makes a mutant judged. */
+export function touches(ranges, { start, end }) {
+  return ranges.some(([first, last]) => start.line <= last && end.line >= first);
+}
+
+/** What tells a mutant from every other of its change, as text: its file, its span, its mutator and its replacement. */
+export function mutantKey({ file, start, end, mutator, replacement }) {
+  return JSON.stringify([file, start.line, start.column, end.line, end.column, mutator, replacement]);
+}
+
+const before = (a, b) => a.line - b.line || a.column - b.column;
+/** Whether the span `outer` holds the span `inner` whole. */
+const holds = (outer, inner) => before(outer.start, inner.start) <= 0 && before(outer.end, inner.end) >= 0;
+
+const byCodeUnit = (a, b) => (a < b ? -1 : Number(a > b));
+
+/**
+ * The mutants in the one order every reader of a list gives them: by file,
+ * then as the text goes, an outer one before those that start with it; two of
+ * one span by what tells them apart (mutantKey).
+ */
+export function inOrder(mutants) {
+  return [...mutants].sort((a, b) => byCodeUnit(a.file, b.file) || before(a.start, b.start) || before(b.end, a.end) || byCodeUnit(mutantKey(a), mutantKey(b)));
+}
+
+/** A digest of a list of mutants, whatever order it comes in: two lists have the same when they hold the same mutants, each as often. */
+export function mutantsDigest(mutants) {
+  return createHash("sha256").update(JSON.stringify(inOrder(mutants).map(mutantKey))).digest("hex");
+}
+
+/**
+ * precondition:  `mutants` are inOrder; `lanes` is at least 1.
+ * postcondition: `lanes` shares that hold each mutant exactly once, each in
+ *                the order of the list. A mutant and those nested in it are
+ *                one group, as long as it is no more than an even share: they
+ *                stay together, since a lane that ran the outer one and an
+ *                inner one would also run what lies between them. The largest
+ *                group first goes to the lane with the fewest mutants, the
+ *                lower number on a tie. The same list always gives the same
+ *                shares.
+ */
+export function shareMutants(mutants, lanes) {
+  const even = Math.ceil(mutants.length / lanes);
+  const groups = [];
+  let outer;
+  mutants.forEach((mutant, index) => {
+    const nested = outer !== undefined && outer.file === mutant.file && holds(outer, mutant);
+    if (!nested) outer = mutant;
+    if (nested && groups.at(-1).length < even) groups.at(-1).push(index);
+    else groups.push([index]);
+  });
+  const shares = Array.from({ length: lanes }, () => []);
+  for (const group of groups.sort((a, b) => b.length - a.length)) {
+    shares.reduce((fewest, share) => (share.length < fewest.length ? share : fewest)).push(...group);
+  }
+  return shares.map((share) => share.sort((a, b) => a - b).map((index) => mutants[index]));
+}
+
+/** What the mutation tool is asked to mutate for `share`: the span of each mutant, once, as it reads a range (lines from 1, columns from 0). */
+export function strykerRanges({ mutants }) {
+  const range = ({ file, start, end }) => `${file}:${start.line}:${start.column - 1}-${end.line}:${end.column - 1}`;
+  return [...new Set(mutants.map(range))];
+}
+
+/**
+ * The question of lane-ignorer.mjs for `share` ({ mutants, ends }): why a
+ * node of the tool's tree (loc: lines from 1, columns from 0) is left out, or
+ * undefined when it holds a mutant of the share or is one.
+ *
+ * The tool names no file to an ignorer. It asks first about the program of a
+ * file, whose end mutants.mjs recorded, so the end tells the file. Two files
+ * that end at the same position are read as one, and a program with another
+ * end is asked about every mutant: both can only keep more.
+ */
+export function laneIgnorer({ mutants, ends }) {
+  const end = ({ line, column }) => `${line}:${column}`;
+  const spans = new Map();
+  for (const mutant of mutants) {
+    const file = end(ends[mutant.file]);
+    if (!spans.has(file)) spans.set(file, []);
+    spans.get(file).push(mutant);
+  }
+  let asked = [];
+  return ({ type, loc }) => {
+    if (type === "Program") asked = spans.get(end(loc.end)) ?? mutants;
+    const span = { start: { line: loc.start.line, column: loc.start.column + 1 }, end: { line: loc.end.line, column: loc.end.column + 1 } };
+    return asked.some((mutant) => holds(span, mutant)) ? undefined : "not of this lane";
+  };
+}
+
+/**
+ * precondition:  `report` is a mutation-testing-report-schema document.
+ * postcondition: { files, missing }: the mutants of `report` that are of
+ *                `share`, file by file, with what the judge reads of each,
+ *                and how many of the share the report does not name. What the
+ *                tool ran besides is dropped: another lane answers for it, or
+ *                no changed line asks for it.
+ */
+export function reportOfShare(report, share) {
+  const left = new Set(share.map(mutantKey));
+  const files = {};
+  for (const [file, { mutants }] of Object.entries(report.files)) {
+    for (const mutant of mutants) {
+      if (!left.delete(mutantKey(mutantOf(file, mutant)))) continue;
+      const { location, mutatorName, replacement, status, statusReason } = mutant;
+      (files[file] ??= { mutants: [] }).mutants.push({ location, mutatorName, replacement, status, statusReason });
+    }
+  }
+  return { files, missing: left.size };
+}
+
+/** A mutant the tool reports on `file`, as the gate lists one. */
+function mutantOf(file, { location, mutatorName, replacement }) {
+  return { file, start: location.start, end: location.end, mutator: mutatorName, replacement };
 }
 
 // ─── Sandbox profiles ───────────────────────────────────────────────────────
@@ -620,6 +755,11 @@ function changedProduction(config, ports) {
   return files;
 }
 
+/** The changed production files (changedProduction), each with the lines the change touches in it (hunkRanges). */
+function changedLines(config, ports) {
+  return new Map(changedProduction(config, ports).map((file) => [file, hunkRanges(ports.fileDiff(config.base, file))]));
+}
+
 /** One check in its sandbox, said before it runs: true when it passed, else false and said. */
 function checkPasses(check, ports) {
   ports.log(`[gate] ${check.name}: ${check.command.join(" ")}  (sandbox: ${check.profile})`);
@@ -638,22 +778,44 @@ function turnsMutationOff(files, ports) {
   return true;
 }
 
+/** What the program `command` of the configuration wrote at `path` in the copy, run in the sandbox of the mutation; null, said, when it did not run to it. */
+function runTool(config, command, path, what, label, ports) {
+  ports.removeReport(path);
+  const argv = fill(command, ports.vars);
+  ports.log(`[gate] ${label}: ${argv.join(" ")}  (sandbox: ${config.mutation.profile})`);
+  const ran = ports.sandboxed(argv, config.mutation.profile);
+  const text = ports.readReport(path);
+  if (ran === true && text !== null) return text;
+  ports.log(`[gate] FAILED: ${what}`);
+  return null;
+}
+
 /**
- * postcondition: the report of the mutation tool run on `files`, whole, in
- *                its sandbox, said under `label`; null, said, when it did not
- *                run to its end or wrote no report.
+ * precondition:  `changes` maps each changed production file to its
+ *                hunkRanges; `lane` is one of `lanes`, from 1.
+ * postcondition: { listed, files }: the digest of the mutants the change is
+ *                judged on, and the report of the share of them that is this
+ *                lane's, both read in the sandbox, said under `label`; null,
+ *                said, when the tool did not run to its report or the report
+ *                leaves out a mutant of the share.
  */
-function runMutation(config, files, label, ports) {
-  ports.removeReport(config.mutation.report);
-  const command = [...fill(config.mutation.command, ports.vars), "--mutate", files.join(",")];
-  ports.log(`[gate] ${label}: ${command.join(" ")}  (sandbox: ${config.mutation.profile})`);
-  const ran = ports.sandboxed(command, config.mutation.profile);
-  const report = ports.readReport(config.mutation.report);
-  if (ran !== true || report === null) {
-    ports.log("[gate] FAILED: mutation testing did not run to its report");
+function runMutation(config, changes, { lane, lanes }, label, ports) {
+  ports.writeWork(CHANGES, JSON.stringify(Object.fromEntries(changes)));
+  const list = runTool(config, config.mutation.list, LISTED, "the mutants of the change could not be listed", label, ports);
+  if (list === null) return null;
+  const listed = mutantsDigest(list.mutants);
+  const share = shareMutants(list.mutants, lanes)[lane - 1];
+  ports.log(`[gate] ${label}: ${share.length} of the ${list.mutants.length} mutant(s) on the changed lines`);
+  if (share.length === 0) return { listed, files: {} };
+  ports.writeWork(SHARE, JSON.stringify({ mutants: share, ends: list.ends }));
+  const report = runTool(config, config.mutation.command, config.mutation.report, "mutation testing did not run to its report", label, ports);
+  if (report === null) return null;
+  const { files, missing } = reportOfShare(report, share);
+  if (missing > 0) {
+    ports.log(`[gate] FAILED: the report of the mutation tool leaves out ${missing} of the ${share.length} mutant(s) it was asked to run`);
     return null;
   }
-  return report;
+  return { listed, files };
 }
 
 /**
@@ -661,9 +823,8 @@ function runMutation(config, files, label, ports) {
  * said line by line. postcondition: { judged } when every mutant on a
  * changed line is detected; null, with each undetected one said, otherwise.
  */
-function judgeReport(config, files, report, ports) {
+function judgeReport(changes, report, ports) {
   const { log } = ports;
-  const changes = new Map(files.map((file) => [file, hunkRanges(ports.fileDiff(config.base, file))]));
   const verdict = judgeMutants(report, changes);
   for (const mutant of verdict.undetected) {
     log(`[gate] ${mutant.status}: ${mutant.file}:${mutant.line} ${mutant.mutator} -> ${mutant.replacement.split("\n")[0].slice(0, 80)}`);
@@ -677,11 +838,11 @@ function judgeReport(config, files, report, ports) {
     return null;
   }
   log(`[gate] mutation: ${verdict.judged} mutant(s) on the changed lines, all detected`);
-  // A changed file the report does not name has nothing the tool mutates
-  // (types, re-exports), or was left out by the tool: it is said, so
-  // that the second case is seen.
-  const unreported = files.filter((file) => !Object.hasOwn(report.files, file));
-  if (unreported.length > 0) log(`[gate] mutation: no mutant in ${unreported.join(", ")}`);
+  // A changed file the report does not name has nothing the tool mutates on
+  // its changed lines (types, comments, re-exports), or was left out by the
+  // tool: it is said, so that the second case is seen.
+  const unreported = [...changes.keys()].filter((file) => !Object.hasOwn(report.files, file));
+  if (unreported.length > 0) log(`[gate] mutation: no mutant on the changed lines of ${unreported.join(", ")}`);
   return { judged: verdict.judged };
 }
 
@@ -709,7 +870,8 @@ function judgeReport(config, files, report, ports) {
  *   sandboxed(argv, profile)      true when the command ran to its end with
  *                                 status 0, in the copy
  *   readSource(file)              a file of the copy
- *   removeReport(path), readReport(path)   the report in the copy, or null
+ *   writeWork(name, text)         a file of the gate at the root of the copy
+ *   removeReport(path), readReport(path)   what a program wrote in the copy, or null
  *   recordVerdict(tree, verdict)
  *   gateHash, now(), vars         `vars` fills `${name}` in a command
  *
@@ -723,7 +885,8 @@ export async function runGate(config, ports) {
   const { log } = ports;
   refuseUncommitted(ports);
   const tree = ports.headTree();
-  const files = changedProduction(config, ports);
+  const changes = changedLines(config, ports);
+  const files = [...changes.keys()];
 
   ports.prepare();
   try {
@@ -741,12 +904,11 @@ export async function runGate(config, ports) {
       log(NO_PRODUCTION_LINE);
     } else {
       if (turnsMutationOff(files, ports)) return 1;
-      // The tool mutates the changed files whole; the verdict is on the
-      // mutants that touch a changed line. A line filter given to the tool
-      // would drop the mutants of an expression that starts above the line.
-      const report = runMutation(config, files, "mutation", ports);
+      // Every mutant that touches a changed line, whole: a line filter given
+      // to the tool would drop those of an expression that starts above it.
+      const report = runMutation(config, changes, { lane: 1, lanes: 1 }, "mutation", ports);
       if (report === null) return 1;
-      const verdict = judgeReport(config, files, report, ports);
+      const verdict = judgeReport(changes, report, ports);
       if (verdict === null) return 1;
       judged = verdict.judged;
     }
@@ -799,27 +961,29 @@ export async function runChecks(config, ports) {
 //
 // On the hosted runners the work of `runGate` is split into jobs that run at
 // the same time (CONTRIBUTING.md, "Continuous integration"): one job per
-// check, and the mutation of the changed production files in lanes, each a
-// slice of the files. Each producer is run by the gate of the base revision,
-// as `runGate` is, and leaves a receipt bound to the head, the base and its
-// part of the plan. One judge, the job `gate-linux`, derives the plan again
-// from its own checkout, refuses a producer outside it or a part of it with
-// no producer, and judges the merged mutation reports as `runGate` judges
-// its one report. The plan only decides what starts: the judge never reads a
-// producer's word for what had to run.
+// check, and the mutants of the change in lanes, each a share of the one list
+// of them (shareMutants). The size of the change decides how many lanes there
+// are, so what one lane runs does not grow with it. Each producer is run by
+// the gate of the base revision, as `runGate` is, and leaves a receipt bound
+// to the head, the base and its part of the plan. One judge, the job
+// `gate-linux`, derives the plan again from its own checkout, refuses a
+// producer outside it or a part of it with no producer, and lanes whose
+// reports are not, together, the list of mutants each of them read, and
+// judges the merged reports as `runGate` judges its one report.
 
 /** source: GitHub Actions, "Running variations of jobs in a workflow": a matrix generates at most 256 jobs per run. */
-const MATRIX_LIMIT = 256;
+export const MATRIX_LIMIT = 256;
 const MANIFEST = "manifest.json";
 const REPORT = "report.json";
 
 /**
  * precondition:  `config` is delivery-gate.json.
- * postcondition: { maxLanes, before } of its `hosted` object; a Refusal when
- *                there is none, when maxLanes is not a whole number from 1 to
- *                the matrix limit, when `before` is not a list of distinct
- *                names of checks, or when a check's name cannot name a job
- *                and its receipt (letters, digits, `_`, `-`) or is not unique.
+ * postcondition: { lane, before } of its `hosted` object; a Refusal when
+ *                there is none, when `lane` does not give the measures the
+ *                count of lanes is made of (laneCount), each a number above
+ *                0, when `before` is not a list of distinct names of checks,
+ *                or when a check's name cannot name a job and its receipt
+ *                (letters, digits, `_`, `-`) or is not unique.
  *                `before` names the checks every other producer runs first in
  *                its own copy, as the whole gate runs them first in its one:
  *                what they leave (a build) is what the others read.
@@ -829,9 +993,9 @@ export function hostedConfig(config) {
   if (hosted === null || typeof hosted !== "object" || Array.isArray(hosted)) {
     throw new Refusal("delivery-gate.json: hosted must be an object: this gate has no hosted lanes");
   }
-  const max = hosted.maxLanes;
-  if (!Number.isInteger(max) || max < 1 || max > MATRIX_LIMIT) {
-    throw new Refusal(`delivery-gate.json: hosted.maxLanes must be a whole number from 1 to ${MATRIX_LIMIT}`);
+  const { mutationSeconds, secondsPerChangedLine } = hosted.lane ?? {};
+  if (![mutationSeconds, secondsPerChangedLine].every((measure) => Number.isFinite(measure) && measure > 0)) {
+    throw new Refusal("delivery-gate.json: hosted.lane must give mutationSeconds and secondsPerChangedLine, each a number above 0");
   }
   const names = config.checks.map((check) => check.name);
   const unfit = names.filter((name, index) => !/^[\w-]+$/.test(name) || names.indexOf(name) !== index);
@@ -842,7 +1006,7 @@ export function hostedConfig(config) {
   if (!Array.isArray(before) || before.some((name, index) => !names.includes(name) || before.indexOf(name) !== index)) {
     throw new Refusal("delivery-gate.json: hosted.before must list distinct checks of the configuration");
   }
-  return { maxLanes: max, before };
+  return { lane: { mutationSeconds, secondsPerChangedLine }, before };
 }
 
 /**
@@ -862,57 +1026,60 @@ async function prepareProducer(config, own, ownProfiles, ports) {
 }
 
 /**
- * precondition:  `files` are distinct production files; `sizeOf(file)` its
- *                size in bytes; `maxLanes` at least 1.
- * postcondition: the lanes, numbered from 1, each { lane, files } with its
- *                files in code-unit order. No files: one lane with none, so
- *                one lane always runs. Otherwise min(files, maxLanes) lanes,
- *                none empty: one file per lane up to the bound, since lanes
- *                run at the same time and each file is mutated whole; past
- *                it, the largest file first goes to the lane with the fewest
- *                bytes, the lower number on a tie. The size stands for the
- *                work: the plan only needs it to order. The same files and
- *                sizes always give the same plan, whatever order they come
- *                in.
+ * precondition:  `lines` is the count of changed lines of production code;
+ *                `lane` the measures of delivery-gate.json: how long a lane
+ *                should run mutants, and how long the mutants of one changed
+ *                line run in it.
+ * postcondition: how many lanes hold that work, at least 1: the count
+ *                follows the size of the change, and has no other bound here.
  */
-export function planLanes(files, sizeOf, maxLanes) {
-  if (files.length === 0) return [{ lane: 1, files: [] }];
-  const lanes = Array.from({ length: Math.min(files.length, maxLanes) }, (_, index) => ({ lane: index + 1, files: [], bytes: 0 }));
-  const largestFirst = [...files]
-    .sort()
-    .map((file) => ({ file, bytes: sizeOf(file) }))
-    .sort((a, b) => b.bytes - a.bytes);
-  for (const { file, bytes } of largestFirst) {
-    const lightest = lanes.reduce((best, lane) => (lane.bytes < best.bytes ? lane : best));
-    lightest.files.push(file);
-    lightest.bytes += bytes;
-  }
-  return lanes.map(({ lane, files: slice }) => ({ lane, files: slice.sort() }));
+export function laneCount(lines, { mutationSeconds, secondsPerChangedLine }) {
+  return Math.max(1, Math.ceil((lines * secondsPerChangedLine) / mutationSeconds));
 }
 
-/** The lanes of the commit that is judged (planLanes of its changed production files). */
+/**
+ * The plan of the commit that is judged: { changes, files, lanes, wanted },
+ * its changed production lines, their files, how many lanes run their mutants
+ * and how many the size of the change asks for. One lane always runs. A
+ * matrix starts 256 jobs at most: past that each lane holds more, and
+ * hostedPlan says so.
+ */
 function mutationPlan(config, ports) {
-  return planLanes(changedProduction(config, ports), ports.sizeOf, hostedConfig(config).maxLanes);
+  const { lane } = hostedConfig(config);
+  const changes = changedLines(config, ports);
+  const lines = [...changes.values()].flat().reduce((sum, [first, last]) => sum + last - first + 1, 0);
+  const wanted = laneCount(lines, lane);
+  return { changes, files: [...changes.keys()], lines, wanted, lanes: Math.min(wanted, MATRIX_LIMIT) };
 }
+
+const laneNumbers = ({ lanes }) => Array.from({ length: lanes }, (_, index) => index + 1);
 
 /** The plan as the plan job announces it and the judge compares it, text for text. */
 function planText(config, plan) {
-  return JSON.stringify({ checks: config.checks.map((check) => check.name), lanes: plan.map(({ lane }) => lane) });
+  return JSON.stringify({ checks: config.checks.map((check) => check.name), lanes: laneNumbers(plan) });
 }
 
 const checkName = (name) => `gate-check-${name}`;
 const laneName = (lane) => `gate-lane-${lane}`;
 const checkReceipt = (name, head, base) => `${JSON.stringify({ check: name, head, base })}\n`;
-const laneManifest = ({ lane, files }, head, base) => `${JSON.stringify({ lane, head, base, files })}\n`;
+const laneManifest = (lane, { lanes, files }, head, base) => `${JSON.stringify({ lane, lanes, head, base, files })}\n`;
 
 /**
- * The plan job. ports: changedFiles(base), sizeOf(file).
- * postcondition: the text { checks, lanes } the matrices start from; a
- *                Refusal on a configuration with no hosted lanes, or on a
- *                file name the mutation tool would misread.
+ * The plan job. ports: changedFiles(base), fileDiff(base, file), log(line).
+ * postcondition: the text { checks, lanes } the matrices start from, with the
+ *                size of the change and what each lane holds said; a Refusal
+ *                on a configuration with no hosted lanes, or on a file name
+ *                the mutation tool would misread.
  */
 export function hostedPlan(config, ports) {
-  return planText(config, mutationPlan(config, ports));
+  const plan = mutationPlan(config, ports);
+  const { mutationSeconds, secondsPerChangedLine } = hostedConfig(config).lane;
+  const seconds = Math.round((plan.lines * secondsPerChangedLine) / plan.lanes);
+  ports.log(`[gate] plan: ${plan.lines} changed line(s) in ${plan.files.length} production file(s), ${plan.lanes} mutation lane(s) of about ${seconds} s of mutants each`);
+  if (plan.wanted > plan.lanes) {
+    ports.log(`[gate] plan: the change asks for ${plan.wanted} lanes of ${mutationSeconds} s, and a matrix starts ${MATRIX_LIMIT} jobs at most: each lane runs longer, none of its mutants is left out`);
+  }
+  return planText(config, plan);
 }
 
 /**
@@ -944,35 +1111,41 @@ export async function runCheck(config, name, ports) {
 
 /**
  * The job of one lane. `number` is the lane as the matrix gives it, text.
- * ports: those of runGate it uses, and sizeOf, head, base, writeProducer.
+ * ports: those of runGate it uses, and head, base, now, writeProducer.
  * postcondition: the lane is one of the plan this gate derives from its own
- *                checkout (a Refusal otherwise); its manifest (lane, head,
- *                base, files) is written, with the report of the mutation
- *                tool run on its files (after the checks of `hosted.before`)
- *                when it has any, and 0 is returned; 1, with nothing written,
- *                when a check of `hosted.before` failed or the tool did not
- *                run to its report. The lane does not judge: the judge does.
+ *                checkout (a Refusal otherwise); its manifest (lane, lanes,
+ *                head, base, files) is written, with the digest of the
+ *                mutants on the changed lines and the report of its share of
+ *                them (after the checks of `hosted.before`) when a production
+ *                file changed, and 0 is returned; 1, with nothing written, when a
+ *                check of `hosted.before` failed or the share did not run
+ *                whole. The lane does not judge: the judge does. How long its
+ *                mutants took is said, beside the measure the plan counted
+ *                with, so that the measure can be taken again from any run.
  */
 export async function runLane(config, number, ports) {
   refuseUncommitted(ports);
   const plan = mutationPlan(config, ports);
-  const lane = plan.find((one) => String(one.lane) === number);
+  const lane = laneNumbers(plan).find((one) => String(one) === number);
   if (lane === undefined) {
     throw new Refusal(`lane ${number} is not in the plan of this checkout (${planText(config, plan)})`);
   }
-  const manifest = laneManifest(lane, ports.head, ports.base);
-  if (lane.files.length === 0) {
+  const manifest = laneManifest(lane, plan, ports.head, ports.base);
+  if (plan.files.length === 0) {
     ports.log(NO_PRODUCTION_LINE);
-    ports.writeProducer(laneName(lane.lane), { [MANIFEST]: manifest });
+    ports.writeProducer(laneName(lane), { [MANIFEST]: manifest });
     return 0;
   }
   ports.prepare();
   try {
     if (!(await prepareProducer(config, null, [config.mutation.profile], ports))) return 1;
-    const report = runMutation(config, lane.files, `lane ${lane.lane}`, ports);
+    const started = Date.parse(ports.now());
+    const report = runMutation(config, plan.changes, { lane, lanes: plan.lanes }, `lane ${lane}`, ports);
     if (report === null) return 1;
-    ports.writeProducer(laneName(lane.lane), { [MANIFEST]: manifest, [REPORT]: JSON.stringify(report) });
-    ports.log(`[gate] lane ${lane.lane}: the report of ${lane.files.join(", ")} is written`);
+    ports.writeProducer(laneName(lane), { [MANIFEST]: manifest, [REPORT]: JSON.stringify(report) });
+    const seconds = Math.round((Date.parse(ports.now()) - started) / 1000);
+    const planned = Math.round((plan.lines * hostedConfig(config).lane.secondsPerChangedLine) / plan.lanes);
+    ports.log(`[gate] lane ${lane}: its report is written, ${seconds} s with the tool's own start, ${planned} s of mutants planned`);
     return 0;
   } finally {
     ports.dispose();
@@ -984,19 +1157,19 @@ const named = (names) => (names.length > 0 ? names.join(", ") : "none");
 
 /**
  * The judge. `announced` is the plan the plan job announced, text.
- * ports: changedFiles, sizeOf, fileDiff, readSource (the committed files),
- * head, base, producers() (the names of the receipts collected),
+ * ports: changedFiles, fileDiff, readSource (the committed files), head,
+ * base, producers() (the names of the receipts collected),
  * readProducer(name, file) (its text, or null), log.
  * postcondition: a Refusal, before any judgment, when `announced` is not the
  *                plan this gate derives from its own checkout, text for text;
  *                when a receipt of a check or a lane of that plan is missing
  *                or one is outside it; when a receipt is not, byte for byte,
- *                the one of its part of the plan for this head and base; when
- *                a lane with no file has a report, or one with files has no
- *                readable report or one that names a file outside its slice.
- *                Then the merged reports are judged as runGate judges its
- *                one: 0 when every mutant on a changed line is detected and
- *                no file turns mutation off; 1 otherwise.
+ *                the one of its part of the plan for this head and base; and
+ *                when the reports of the lanes are not, together, the whole
+ *                list of the mutants of the change (mergedShares). Then the
+ *                merged reports are judged as runGate judges its one: 0 when
+ *                every mutant on a changed line is detected and no file turns
+ *                mutation off; 1 otherwise.
  */
 export function collectHosted(config, announced, ports) {
   const { log, head, base } = ports;
@@ -1005,7 +1178,8 @@ export function collectHosted(config, announced, ports) {
   if (announced !== derived) {
     throw new Refusal(`the plan the plan job announced (${announced}) is not the plan of this checkout (${derived})`);
   }
-  const expected = [...config.checks.map((check) => checkName(check.name)), ...plan.map(({ lane }) => laneName(lane))];
+  const lanes = laneNumbers(plan);
+  const expected = [...config.checks.map((check) => checkName(check.name)), ...lanes.map(laneName)];
   const found = ports.producers();
   const missing = expected.filter((name) => !found.includes(name));
   const outside = found.filter((name) => !expected.includes(name));
@@ -1017,49 +1191,60 @@ export function collectHosted(config, announced, ports) {
       throw new Refusal(`the receipt of the check ${name} is not the one of this head and base`);
     }
   }
-  const merged = {};
-  for (const lane of plan) {
-    const where = laneName(lane.lane);
-    if (ports.readProducer(where, MANIFEST) !== laneManifest(lane, head, base)) {
-      throw new Refusal(`lane ${lane.lane} ran another slice, head or base than the plan of this checkout`);
+  for (const lane of lanes) {
+    if (ports.readProducer(laneName(lane), MANIFEST) !== laneManifest(lane, plan, head, base)) {
+      throw new Refusal(`lane ${lane} ran another plan, head or base than those of this checkout`);
     }
-    const text = ports.readProducer(where, REPORT);
-    if (lane.files.length === 0) {
-      if (text !== null) throw new Refusal(`lane ${lane.lane} has a report and no file to mutate`);
-      continue;
-    }
-    const reported = reportedFiles(text, lane.lane);
-    if (reported === undefined) throw new Refusal(`lane ${lane.lane} has no readable mutation report`);
-    const strays = Object.keys(reported).filter((file) => !lane.files.includes(file));
-    if (strays.length > 0) throw new Refusal(`lane ${lane.lane} reports files outside its slice: ${strays.join(", ")}`);
-    Object.assign(merged, reported);
   }
-  log(`[gate] collected ${config.checks.length} check(s) and ${plan.length} lane(s), each bound to head ${head}, base ${base} and this plan`);
-  const files = plan.flatMap((lane) => lane.files);
-  if (files.length === 0) {
+  const texts = lanes.map((lane) => ports.readProducer(laneName(lane), REPORT));
+  // A change with no file to mutate has one lane.
+  if (plan.files.length === 0 && texts[0] !== null) throw new Refusal("a lane has a report and no file to mutate");
+  const report = plan.files.length === 0 ? null : mergedShares(texts.map(laneReport));
+  log(`[gate] collected ${config.checks.length} check(s) and ${lanes.length} lane(s), each bound to head ${head}, base ${base} and this plan`);
+  if (report === null) {
     log(NO_PRODUCTION_LINE);
   } else {
-    if (turnsMutationOff(files, ports)) return 1;
-    if (judgeReport(config, files, { files: merged }, ports) === null) return 1;
+    if (turnsMutationOff(plan.files, ports)) return 1;
+    if (judgeReport(plan.changes, report, ports) === null) return 1;
   }
   log(`[gate] passed: ${head}`);
   return 0;
 }
 
-/**
- * The `files` of the text of lane `lane`'s mutation report when it is an
- * object; else undefined (no text, no such object). A Refusal of its own
- * when the text is not JSON.
- */
-function reportedFiles(text, lane) {
+const isRecord = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
+
+/** The { listed, files } of the report of the lane at `index`, its text read; a Refusal when it is not one. */
+function laneReport(text, index) {
   let report;
   try {
     report = JSON.parse(text);
   } catch {
-    throw new Refusal(`lane ${lane} has a mutation report that is not JSON`);
+    throw new Refusal(`lane ${index + 1} has a mutation report that is not JSON`);
   }
-  const files = report?.files;
-  return files !== null && typeof files === "object" && !Array.isArray(files) ? files : undefined;
+  if (!isText(report?.listed) || !isRecord(report.files) || !Object.values(report.files).every((file) => Array.isArray(file?.mutants))) {
+    throw new Refusal(`lane ${index + 1} has no readable mutation report`);
+  }
+  return report;
+}
+
+/**
+ * precondition:  `reports` are those of the lanes, in their order.
+ * postcondition: { files }, every mutant of the change with its result; a
+ *                Refusal when a lane read another list of mutants than the
+ *                one the lanes report together: a mutant that no lane ran, or
+ *                that two did, gives another digest. The list is read once,
+ *                from the reports, however many lanes there are.
+ */
+function mergedShares(reports) {
+  const files = {};
+  for (const [file, { mutants }] of reports.flatMap((report) => Object.entries(report.files))) {
+    for (const mutant of mutants) (files[file] ??= { mutants: [] }).mutants.push(mutant);
+  }
+  const reported = Object.entries(files).flatMap(([file, { mutants }]) => mutants.map((mutant) => mutantOf(file, mutant)));
+  const digest = mutantsDigest(reported);
+  const other = reports.findIndex((report) => report.listed !== digest);
+  if (other !== -1) throw new Refusal(`lane ${other + 1} read other mutants on the changed lines than the ${reported.length} the lanes report together`);
+  return { files };
 }
 
 // ─── What a head may not change of what judges it ───────────────────────────

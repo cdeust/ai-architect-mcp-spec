@@ -1,0 +1,107 @@
+# The size of the input decides the size of the work
+
+- **Date:** 2026-12-23
+- **Decided by:** cdeust. A limit set by hand is a cause of failure at scale: "if the solution
+  works for one user and not for 1,000, the code is bad". The same holds for time: a run on
+  GitHub must not take days, nor a release hours, and both must last.
+- **Applies to:** every package, past code included, and the hosted gate.
+
+## Context
+
+This decision has two parts. A run of the pipeline stopped, or dropped data, at numbers that
+somebody chose. And a run of the gate grew with the change it judged.
+
+### Time: what the gate cost
+
+Measured on 23 December 2026, in the job logs of GitHub, on the runs of `gate.yml`:
+
+| Run | Lanes | Mutants run | Mutation, all lanes | Longest lane job |
+|---|---|---|---|---|
+| 51098264594 (pull request 508) | 15 | 5,147 | 15,631 s | 3,481 s |
+| 51114303441 (pull request 508) | 15 | 5,147 | 15,094 s | 3,458 s |
+| 51215828765 (pull request 510) | 15 | 2,057 | 10,049 s | 2,293 s |
+| 51253860173 (pull request 511) | 4 | 603 | 344 s | 360 s |
+
+Run 51215828765 judged pull request 510 before its last commit, which touched two more files:
+as merged, its files hold 2,457 mutants, the figure used below.
+
+A lane spends 185 s besides its mutants: 115 s before the tool starts, 66 s for its first run
+of the suite, 4 s after it (medians). `gate-macos` took 3.8 to 6.8 minutes when it did not
+wait for a machine. The release took 2.5 minutes.
+
+Three causes were found:
+
+1. **Whole files were mutated, and only the mutants on changed lines were judged.** The tool
+   ran 9,729 mutants to judge 1,308, on the four last pull requests:
+
+   | Pull request | Changed production lines | Mutants judged | Mutants run |
+   |---|---|---|---|
+   | 507 | 81 | 57 | 1,522 |
+   | 508 | 1,440 | 1,012 | 5,147 |
+   | 510 | 422 | 205 | 2,457 |
+   | 511 | 24 | 34 | 603 |
+
+2. **At most 15 lanes.** Past it, a lane held several files, and its time grew with the change.
+3. **Files were shared by their size in bytes**, which does not predict their cost: 70 to 99 %
+   of the mutants of the slow lanes were static ones, which run the whole suite each.
+
+## Decision
+
+### Time
+
+1. **A lane runs the mutants that are judged, and no others.** `scripts/gate/mutants.mjs`
+   lists the mutants on changed lines with the tool's own instrumenter, and a plugin of the
+   tool (`lane-ignorer.mjs`) leaves out of a lane what another lane runs. A mutant that
+   nobody judged before is no longer run; one that was judged still is.
+2. **The mutants are the unit of the share, not the files.** A mutant and those inside it stay
+   together up to an even share, since the tool ignores a whole piece of code. The largest
+   group goes first, to the lane with the fewest.
+3. **The count of lanes follows the change:** the changed production lines, times 2.06 s, over
+   223 s, rounded up. 223 s is what is left of the longest job that is not divided
+   (`gate-macos`, 408 s) once the 185 s of a lane are taken. 2.06 s is measured: 2.93 s for a
+   mutant, times 1,012 mutants on 1,440 lines. Both are in `delivery-gate.json` with their
+   derivation, and each lane prints its measured seconds beside the planned ones.
+4. **The 256 jobs of a matrix are GitHub's limit**, so past them the plan says on its log that
+   each lane runs longer. No lane is dropped. The former bound of 15 is gone.
+5. **The judge does not trust the lanes.** Each lane reports a digest of the list it shared.
+   The judge refuses reports whose digests differ, or do not match the mutants they hold: a
+   lane that skipped its share cannot pass for one that had none.
+6. **No time limit is raised.** The 60 minutes of a lane job stay, to find one that hangs.
+7. **The release stays as it is.** It builds and tests the tag again, in 2.5 minutes. To
+   publish what the gate tested, a receipt must first bind that artifact to the commit: the
+   pilot of `tested-receipt.yml` does this. The gain is 2.5 minutes at most, and until the
+   receipt is required, a release that trusts an unproved artifact would weaken the check.
+
+No held file changes: `gate.yml` already asks the plan for its lanes. The gate that judges a
+pull request is the one of its first parent, so the pull request that brings this change is
+still judged with 15 lanes and whole files.
+
+### What was rejected
+
+- *More lanes, files whole.* One file of 603 mutants with 34 to judge still costs a lane
+  what 603 mutants cost.
+- *A cyclic share of the mutants.* The tool ignores a piece of code with all it holds, so a
+  nested mutant drags its parents into each lane: 1,687 mutants run for the 1,012 of pull
+  request 508, against 1,012 with whole groups.
+- *Incremental reports of the tool kept between runs.* They would have to be trusted across
+  pull requests, and a stale one would hide a survivor.
+- *A measured time per file, kept in the repository.* It is wrong at the next change of the
+  suite, and nothing would say so.
+
+## Result
+
+### Time
+
+| Pull request | Lanes before | Mutants run before | Lanes now | Mutants run now | Longest lane before | Expected now |
+|---|---|---|---|---|---|---|
+| 508 | 15 | 5,147 | 14 | 1,012 (72 or 73 each) | 57.6 min | 6.6 min |
+| 510 | 15 | 2,457 | 4 | 205 (51 or 52 each) | 38.2 min | 6.7 min |
+| 511 | 4 | 603 | 1 | 34 | 6.0 min | 3.9 min |
+
+The change of pull request 511 was run both ways on one machine, with the lanes set to 2: 34
+mutants in 52 s, judge included, against 603 mutants in 872 s. The 34 on changed lines had the
+same places and the same results in both, all detected.
+
+Expected: changed lines x 2.06 / lanes + 185 s. The lanes start together while the account has
+free machines (20 jobs at once on the smallest plan); past them they wait their turn.
+

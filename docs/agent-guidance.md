@@ -81,7 +81,7 @@ the prompt was written before the contract, and the repository's own standards a
    verification of Cortex ADR-1132 here). No test, gate or suite is required to pass on the
    machine of the session before a pull request is opened or pushed to: the hosted gate
    (`gate.yml`: `gate-linux` judges the receipts of producers that run at the same time, a
-   plan, one job per check, one Stryker lane per part of the changed production files, with
+   plan, one job per check, as many Stryker lanes as the changed production lines ask for, with
    the gate of the first parent; `gate-macos` runs that gate whole; CONTRIBUTING.md,
    "Continuous integration") and the Pipeline judge the head of every pull request. A run
    of a head that a later push superseded is cancelled, and that head cannot merge: the

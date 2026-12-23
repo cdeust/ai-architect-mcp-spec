@@ -9,6 +9,7 @@ refused; a pull request that edits its gate is judged by the gate of its first p
 """
 
 import json
+import math
 import os
 from pathlib import Path
 import shutil
@@ -245,7 +246,7 @@ class PlanAndJudgeTests(unittest.TestCase):
         for lane, files in lanes.items():
             (root / f"gate-lane-{lane}").mkdir()
             (root / f"gate-lane-{lane}/manifest.json").write_text(
-                json.dumps({"lane": lane, "head": head, "base": base, "files": files}, separators=(",", ":")) + "\n")
+                json.dumps({"lane": lane, "lanes": len(lanes), "head": head, "base": base, "files": files}, separators=(",", ":")) + "\n")
         return root
 
     def test_a_change_with_no_production_file_is_one_lane_with_no_file_and_passes(self):
@@ -258,11 +259,20 @@ class PlanAndJudgeTests(unittest.TestCase):
         self.assertEqual(judged.returncode, 0, judged.stderr)
         self.assertIn("[gate] mutation: the change touches no production line", judged.stderr)
 
-    def test_a_change_to_production_files_is_planned_one_lane_per_file(self):
-        repo = Repository()
-        repo.commit({"packages/p/src/a.ts": "export const a = 1;\n", "packages/p/src/b.ts": "export const b = 22;\n"})
-        plan = repo.gate("plan")
-        self.assertEqual(json.loads(plan.stdout), {"checks": self.NAMES, "lanes": [1, 2]})
+    def test_a_change_is_planned_as_many_lanes_as_its_changed_lines_ask_for_and_its_output_stays_the_plan(self):
+        lane = json.loads((ROOT / "delivery-gate.json").read_text())["hosted"]["lane"]
+        # (files, lines in each, lanes the lines ask for): the files do not count, and past the 256 jobs of a
+        # matrix the plan says so on the log, never in what the workflow reads.
+        for files, lines in ((2, 1), (1, 1_440), (40, 36), (100, 1_000)):
+            wanted = max(1, math.ceil(files * lines * lane["secondsPerChangedLine"] / lane["mutationSeconds"]))
+            repo = Repository()
+            repo.commit({f"packages/p/src/f{n}.ts": "export const a = 1;\n" * lines for n in range(files)})
+            plan = repo.gate("plan")
+            self.assertEqual(plan.returncode, 0, plan.stderr)
+            self.assertEqual(plan.stdout.count("\n"), 1)
+            self.assertEqual(json.loads(plan.stdout), {"checks": self.NAMES, "lanes": list(range(1, min(wanted, 256) + 1))})
+            self.assertIn(f"[gate] plan: {files * lines} changed line(s) in {files} production file(s)", plan.stderr)
+            self.assertEqual(wanted > 256, f"the change asks for {wanted} lanes" in plan.stderr)
 
     def test_an_announced_plan_that_differs_from_the_one_the_judge_derives_is_refused(self):
         repo = Repository()
@@ -305,14 +315,14 @@ class PlanAndJudgeTests(unittest.TestCase):
         manifest.symlink_to(moved)
         out = repo.gate("collect", announced, str(linked))
         self.assertEqual(out.returncode, 2)
-        self.assertIn("lane 1 ran another slice, head or base than the plan of this checkout", out.stderr)
+        self.assertIn("lane 1 ran another plan, head or base than those of this checkout", out.stderr)
         # A pipe in its place is not waited on.
         piped = self.receipts(repo, {1: []})
         (piped / "gate-lane-1/manifest.json").unlink()
         os.mkfifo(piped / "gate-lane-1/manifest.json")
         out = repo.gate("collect", announced, str(piped))
         self.assertEqual(out.returncode, 2)
-        self.assertIn("lane 1 ran another slice", out.stderr)
+        self.assertIn("lane 1 ran another plan", out.stderr)
 
     def test_the_gate_refuses_a_head_that_changes_what_judges_it(self):
         lock = "lockfileVersion: '9.0'\n\npackages:\n\n  better-sqlite3@12.11.1:\n    resolution: {integrity: sha512-B}\n"
