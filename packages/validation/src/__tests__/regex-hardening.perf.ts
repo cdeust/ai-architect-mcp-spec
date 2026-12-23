@@ -88,7 +88,10 @@ describe("polynomial-ReDoS patterns stay sub-quadratic", () => {
   // the fix; the shared `findPatternViolations` call site was the reported
   // location, but the quadratic lived in the patterns passed to it.
   it("near-miss runs in one SP table cell (sp_not_in_fr_table)", () => {
-    expectSubQuadratic((n) => "|storypoint" + "storypoints".repeat(n), "requirements", "sp_not_in_fr_table");
+    // The header of a table and a line that only begins as one.
+    for (const [head, rest] of [["|storypoint", "|\n|---|\n"], ["|storypoint", ""], ["|story", " |\n|---|\n"]] as const) {
+      expectSubQuadratic((n) => head + (head === "|story" ? " ".repeat(n) : "storypoints".repeat(n)) + rest, "requirements", "sp_not_in_fr_table");
+    }
   });
 
   it("comment runs in an unterminated test body (no_placeholder_tests)", () => {

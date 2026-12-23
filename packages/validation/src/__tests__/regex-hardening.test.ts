@@ -101,7 +101,7 @@ describe("bash test-function detection — word boundary", () => {
 // flagged), but the hazard it removes is latent, not live, and pretending
 // otherwise with a green-either-way test would be worse than saying so.
 
-describe("SP-in-FR-table detection is row-scoped", () => {
+describe("SP-in-FR-table detection is table-scoped", () => {
   const spViolations = (content: string) =>
     validateSection(content, "requirements").violations.filter(
       (v) => v.rule === "sp_not_in_fr_table",
@@ -109,14 +109,13 @@ describe("SP-in-FR-table detection is row-scoped", () => {
 
   // Pre-fix, `\s` and `[^|]` both matched `\n`, so the greedy cell loop ran to
   // the LAST SP cell in the section and reported ONE violation whose evidence
-  // spanned every row in between. Two offending rows are two violations.
-  it("reports one violation per offending row (fails pre-fix: coalesced to 1)", () => {
-    const content = [
+  // spanned every row in between. Two offending tables are two violations.
+  it("reports one violation per offending table, each with its own header (fails pre-fix: coalesced to 1)", () => {
+    const tables = ["| ID | Story Points |\n|---|---|\n| FR-001 | 5 |", "| Sprint | Story Points |\n|---|---|\n| 1 | 8 |"];
+    expect(spViolations(tables.join("\n\n## Roadmap\n\n")).map((v) => v.offendingContent)).toEqual([
       "| ID | Story Points |",
-      "|---|---|",
-      "| FR-002 | Story Points |",
-    ].join("\n");
-    expect(spViolations(content)).toHaveLength(2);
+      "| Sprint | Story Points |",
+    ]);
   });
 
   // Review of pull request 511: the unit was read beside a cell spelled `ID`. A
@@ -152,25 +151,13 @@ describe("SP-in-FR-table detection is row-scoped", () => {
     expect(spViolations(long.join("\r\n")).map((v) => v.offendingContent)).toEqual([long[0]]);
   });
 
-  it("carries only its own row as evidence (fails pre-fix: evidence spanned rows)", () => {
-    const content = [
-      "| ID | Story Points |",
-      "|---|---|",
-      "| FR-002 | Story Points |",
-    ].join("\n");
-    expect(spViolations(content).map((v) => v.offendingContent)).toEqual([
-      "| ID | Story Points |",
-      "| FR-002 | Story Points |",
-    ]);
-  });
-
   it.each([
     ["| ID | Story Points |", "canonical spelling"],
     ["| ID | story  points |", "lowercase, double space"],
     ["  | ID | StoryPoint |", "indented, singular, no space"],
     ["| ID | Story\tPoints |", "tab between the words"],
-  ])("still flags %s (%s)", (row) => {
-    expect(spViolations(row)).toHaveLength(1);
+  ])("still flags %s (%s)", (header) => {
+    expect(spViolations(`${header}\n|---|---|\n| R1 | |`)).toHaveLength(1);
   });
 
   it.each([

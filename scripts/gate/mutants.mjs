@@ -5,10 +5,10 @@
  *
  * Reads CHANGES (gate-lib.mjs), the changed lines of each production file as
  * the gate read them from git, and writes LISTED: every mutant the mutation
- * tool makes of those files whose span overlaps a changed line, and the end
- * of each file. The mutants are those of the tool itself: its instrumenter,
- * the one installed in the copy, makes them of the whole file, as a run of
- * the tool on the whole file does. Nothing is run here.
+ * tool makes of those files whose span overlaps a changed line. The mutants
+ * are those of the tool itself: its instrumenter, the one installed in the
+ * copy, makes them of the whole file, as a run of the tool on the whole file
+ * does. Nothing is run here.
  */
 import { readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
@@ -31,19 +31,15 @@ const instrumenter = createInjector().provideValue(commonTokens.logger, silent).
 const reported = ({ line, column }) => ({ line: line + 1, column: column + 1 });
 
 const changes = JSON.parse(readFileSync(CHANGES, "utf8"));
-const listed = { mutants: [], ends: {} };
+const listed = [];
 for (const [file, ranges] of Object.entries(changes)) {
   const content = readFileSync(join(process.cwd(), file), "utf8");
-  let end;
-  // Ignores nothing: it is asked first about the program, the one node whose end tells the file (lane-ignorer.mjs).
-  const look = { shouldIgnore: (path) => void (end ??= path.node.loc.end) };
-  const { mutants } = await instrumenter.instrument([{ name: file, mutate: true, content }], { excludedMutations: [], ignorers: [look], plugins: null });
+  const { mutants } = await instrumenter.instrument([{ name: file, mutate: true, content }], { excludedMutations: [], ignorers: [], plugins: null });
   const seen = new Map();
   for (const { location, mutatorName, replacement } of mutants) {
     const mutant = { file, start: reported(location.start), end: reported(location.end), mutator: mutatorName, replacement };
     if (touches(ranges, mutant)) seen.set(mutantKey(mutant), mutant);
   }
-  for (const mutant of seen.values()) listed.mutants.push(mutant);
-  if (end !== undefined) listed.ends[file] = { line: end.line, column: end.column };
+  for (const mutant of seen.values()) listed.push(mutant);
 }
-writeFileSync(LISTED, JSON.stringify({ mutants: inOrder(listed.mutants), ends: listed.ends }));
+writeFileSync(LISTED, JSON.stringify({ mutants: inOrder(listed) }));

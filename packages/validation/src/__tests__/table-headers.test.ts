@@ -2,7 +2,7 @@
  * What a rule reads as the header of a table is the header of a table: the
  * row above a Markdown delimiter row, outside a fenced block. A data row or a
  * fenced example that holds the same words is refused by none of them
- * (docs/design/work-follows-its-input.md, issue #512).
+ * (docs/design/document-rules-at-the-draft.md, issue #512).
  */
 import { describe, expect, it } from "vitest";
 import type { SectionType } from "@prd-gen/core";
@@ -24,13 +24,16 @@ const fenced = (text: string): [string, string][] => [
   ["an unclosed tilde fence", `~~~\n${text}`],
 ];
 
-describe("sp_not_in_fr_table reads the unit alone in the header of a requirements table", () => {
+describe("sp_not_in_fr_table reads the header of a table", () => {
   it.each([
     ["a data row under unrelated headings", "| Field | Meaning |\n|---|---|\n| ID | SP |\n| 1 | 5 |"],
     ["a data row that a longer table follows", "| Field | Unit | Weight |\n|---|---|---|\n| ID | SP | 3 |\n| FR-001 | SP | 5 |"],
     ["rows without a delimiter row", "| ID | SP |\n| FR-001 | 5 |"],
     ["a delimiter row of another width", "| ID | Requirement | SP |\n|---|---|\n| FR-001 | Sign in | 5 |"],
     ["a table that is no requirements table", "| Region | SP |\n|---|---|\n| Europe | 5 |"],
+    ["a table of services with their priority", "| ID | Service | SP |\n|---|---|---|\n| 1 | Billing | 5 |\n| 2 | Search | 3 |"],
+    ["a requirement that speaks of story points", "| ID | Requirement |\n|---|---|\n| FR-002 | The board shows the Story Points of a sprint. |"],
+    ["rows of story points without a delimiter row", "| ID | Story Points |\n| FR-001 | 5 |"],
   ])("passes %s", (_, table) => expect(refusals("sp_not_in_fr_table", `${REQUIREMENTS}\n\n${table}`)).toEqual([]));
 
   it.each(fenced(POINTS))("passes an example fenced with %s", (_, block) =>
@@ -39,18 +42,49 @@ describe("sp_not_in_fr_table reads the unit alone in the header of a requirement
   it.each(fenced("| ID | Story Points |\n|---|---|\n| FR-001 | 5 |"))("passes an example that spells the unit out, fenced with %s", (_, block) =>
     expect(refusals("sp_not_in_fr_table", `${REQUIREMENTS}\n\n${block}`)).toEqual([]));
 
-  it.each(["ID", "**ID**", "FR ID", "nfr id", "FR", "NFR", "Requirement ID"])("refuses it beside the identifier column %s", (name) => {
-    const header = `| ${name} | Requirement | SP |`;
+  // Review of pull request 519: a quoted table is what the document cites, not what it states.
+  it.each(["SP", "Story Points"])("passes a quoted example, and refuses the table under it: %s", (name) => {
+    const rows = [`| ID | Requirement | ${name} |`, "|---|---|---|", "| FR-001 | Sign in | 5 |"];
+    const quoted = rows.map((row) => `> ${row}`).join("\n");
+    expect(refusals("sp_not_in_fr_table", `${REQUIREMENTS}\n\n${quoted}`)).toEqual([]);
+    expect(evidence("sp_not_in_fr_table", `${quoted}\n\n${rows.join("\n")}`)).toEqual([rows[0]]);
+  });
+
+  it.each(["Requirement", "**Requirements**", "FR ID", "nfr id", "FR", "NFR", "Requirement ID"])("refuses the unit alone beside the header %s", (name) => {
+    const header = `| ID | ${name} | SP |`;
     expect(evidence("sp_not_in_fr_table", `${header}\n|---|---|---|\n| R1 | Sign in | 5 |`)).toEqual([header]);
   });
 
-  it("refuses it when the header is bold, with spaces inside the marks", () =>
-    expect(refusals("sp_not_in_fr_table", "| ** ID ** | Requirement | ** SP ** |\n|---|---|---|\n| FR-001 | Sign in | 5 |")).toHaveLength(1));
+  // Review of pull request 518: the outer bars of a row are optional, and four spaces make an example.
+  it.each(["SP", "Story Points"])("reads the same table, with outer bars or without, and not an indented example of it: %s", (name) => {
+    const rows = [`ID | Requirement | ${name}`, "---|---|---", "FR-001 | Sign in | 5"];
+    const barred = rows.map((row) => `| ${row} |`);
+    for (const table of [rows, barred]) expect(evidence("sp_not_in_fr_table", table.join("\n"))).toEqual([table[0]]);
+    expect(refusals("sp_not_in_fr_table", `${REQUIREMENTS}\n\nAn example:\n\n${barred.map((row) => `    ${row}`).join("\n")}`)).toEqual([]);
+  });
+
+  // Review of pull request 518: the label is whole words, wherever it stands in the header.
+  it.each([
+    ["History pointer", 0], ["History Points", 0], ["Story pointer", 0], ["User story", 0],
+    ["Estimated Story Points (SP)", 1], ["StoryPoints", 1], ["story point", 1], ["**Story Points**", 1],
+  ] as const)("reads the header %s as the unit in words: %i", (name, count) => {
+    expect(refusals("sp_not_in_fr_table", `| ID | Requirement | ${name} |\n|---|---|---|\n| FR-001 | Sign in | 5 |`)).toHaveLength(count);
+  });
+
+  it("quotes a header whole, however long", () => {
+    const header = `| Requirement ${"x".repeat(2_000)} | Story Points |`;
+    expect(evidence("sp_not_in_fr_table", `${header}\n|---|---|\n| FR-001 | 5 |`)).toEqual([header]);
+  });
+
+  it("refuses it when the header has emphasis, with spaces inside the marks", () => {
+    for (const unit of ["** SP **", "_ SP _"])
+      expect(refusals("sp_not_in_fr_table", `| ** ID ** | Requirement | ${unit} |\n|---|---|---|\n| FR-001 | Sign in | 5 |`), unit).toHaveLength(1);
+  });
 
   it("refuses it under any name of the identifier column when a row defines a requirement", () => {
     const table = (id: string) => `| Exigence | Description | SP |\n|---|---|---|\n| ${id} | Sign in | 5 |`;
-    for (const id of ["FR-001", "`NFR-002`", "**FR-003**"]) expect(refusals("sp_not_in_fr_table", table(id)), id).toHaveLength(1);
-    for (const id of ["Europe", "AC-001", "FR-001 to FR-009"]) expect(refusals("sp_not_in_fr_table", table(id)), id).toEqual([]);
+    for (const id of ["FR-001", "`NFR-002`", "**FR-003**", "** FR-004 **", "NFR-LATENCY-01", "`NFR-API-V2-10`"]) expect(refusals("sp_not_in_fr_table", table(id)), id).toHaveLength(1);
+    for (const id of ["Europe", "AC-001", "FR-001 to FR-009", "FR-PARIS-01", "NFR-LATENCY", "NFRLATENCY-01", "NFR--01"]) expect(refusals("sp_not_in_fr_table", table(id)), id).toEqual([]);
   });
 
   it.each([
@@ -63,15 +97,15 @@ describe("sp_not_in_fr_table reads the unit alone in the header of a requirement
 
   it.each(["5", "13", "1.25", "~8", "5 SP", "5 SPs", "1 pt", "8 pts", "1 point", "~8 points", "3-5", "3 - 13", "3–5.25 points", "*5*"])(
     "reads %s as an amount of points", (amount) => {
-      expect(refusals("sp_not_in_fr_table", `| ID | SP |\n|---|---|\n| R1 | ${amount} |`)).toHaveLength(1);
+      expect(refusals("sp_not_in_fr_table", `| FR | SP |\n|---|---|\n| R1 | ${amount} |`)).toHaveLength(1);
     });
 
   it.each(["Okta", "v5", "5 days", "5 SP per sprint", "3-", ""])("reads %j as another value", (value) => {
-    expect(refusals("sp_not_in_fr_table", `| ID | SP |\n|---|---|\n| R1 | ${value} |`)).toEqual([]);
+    expect(refusals("sp_not_in_fr_table", `| FR | SP |\n|---|---|\n| R1 | ${value} |`)).toEqual([]);
   });
 
   it.each([["SPs", 1], ["_SP_", 1], ["MSP", 0], ["SP id", 0]] as const)("reads the header %s as the unit: %i", (name, count) => {
-    expect(refusals("sp_not_in_fr_table", `| ID | ${name} |\n|---|---|\n| R1 | 5 |`)).toHaveLength(count);
+    expect(refusals("sp_not_in_fr_table", `| FR | ${name} |\n|---|---|\n| R1 | 5 |`)).toHaveLength(count);
   });
 
   it("refuses a table one row of which defines a requirement, or one column of which holds the points", () => {
@@ -82,11 +116,6 @@ describe("sp_not_in_fr_table reads the unit alone in the header of a requirement
 
   it("passes a sentence with a bar that speaks of story points", () => {
     expect(refusals("sp_not_in_fr_table", `${REQUIREMENTS}\n\nEstimates | Story Points | are in the roadmap.`)).toEqual([]);
-  });
-
-  it("refuses each row that spells the unit out, the same row twice included", () => {
-    const row = "| FR-002 | Story Points |";
-    expect(evidence("sp_not_in_fr_table", `| ID | Unit |\n|---|---|\n${row}\n${row}`)).toEqual([row, row]);
   });
 
   it("refuses a header that names the unit both ways once", () => {

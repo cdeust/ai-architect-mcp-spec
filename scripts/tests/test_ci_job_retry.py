@@ -41,13 +41,20 @@ def at(**ago):
     return (NOW - timedelta(**ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def job(identity, name="gate-macos", conclusion="cancelled", runner=0, steps=0, note=LOST):
-    return {"id": identity, "name": name, "conclusion": conclusion, "runner_id": runner,
-            "steps": [{"name": "Checkout"}] * steps, "note": note}
+def job(identity, name="gate-macos", conclusion="cancelled", runner=0, steps=0, note=LOST, ended=6):
+    return {"id": identity, "workflow_name": "gate", "name": name, "conclusion": conclusion, "runner_id": runner,
+            "completed_at": at(minutes=ended), "note": note,
+            "steps": None if steps is None else [{"name": "Checkout", "conclusion": "success"}] * steps}
 
 
-def ran(identity, name="gate-linux", conclusion="success", note=None):
-    return job(identity, name, conclusion, runner=7, steps=3, note=note)
+def ran(identity, name="gate-linux", conclusion="success", note=None, failed=None):
+    """A job a machine ran, which failed at the steps of `failed`."""
+    one = job(identity, name, conclusion, runner=7, steps=3, note=note)
+    return {**one, "steps": one["steps"] + [{"name": step, "conclusion": "failure"} for step in failed or ()]}
+
+
+def judge(identity, name="gate-linux", failed=("Require all producers",), **changed):
+    return {**ran(identity, name, "failure", failed=failed), **changed}
 
 
 def run(identity, jobs, **changed):
@@ -110,11 +117,12 @@ class GitHub:
             return "workflow_runs", self.search(self.sweeps, query, True)
         if path == ["actions", "runs"]:
             found = self.search(self.runs, query, self.filters)
-            return "workflow_runs", [{k: v for k, v in one.items() if k != "jobs"} for one in found]
+            return "workflow_runs", [{k: v for k, v in one.items() if k not in ("jobs", "before")} for one in found]
         if path[:2] == ["actions", "runs"] and path[3:] == ["jobs"]:
-            return "jobs", next(one["jobs"] for one in self.runs if one["id"] == int(path[2]))
+            of = next(one for one in self.runs if one["id"] == int(path[2]))
+            return "jobs", {"latest": [], "all": of.get("before", [])}[query["filter"]] + of["jobs"]
         if path[0] == "check-runs" and path[2:] == ["annotations"]:
-            jobs = (one for held in self.runs for one in held["jobs"])
+            jobs = (one for held in self.runs for one in [*held.get("before", []), *held["jobs"]])
             note = next(one["note"] for one in jobs if one["id"] == int(path[1]))
             return None, [{"message": note, "annotation_level": "failure"}] if note else []
         if path[0] == "commits" and path[2:] == ["pulls"]:
@@ -130,6 +138,27 @@ class GitHub:
         names = {"branch": "head_branch", "event": "event", "status": "conclusion"}
         asked = {names[name]: value for name, value in query.items() if name in names}
         return [one for one in kept if asked.items() <= one.items()]
+
+
+class Machines(GitHub):
+    """A GitHub that starts the job it is asked for: the next attempt holds that job as `later` says it
+    ends, and a copy of each other one, with another id and without its annotations."""
+
+    def __init__(self, one, later):
+        super().__init__([one])
+        self.later = later
+
+    def post(self, path, args):
+        super().post(path, args)
+        one, identity = self.runs[0], int(path.split("/")[2])
+        started = next(held for held in one["jobs"] if held["id"] == identity)
+        one["before"] = [*one.get("before", []), *one["jobs"]]
+        turn = 100 * one["run_attempt"]
+        one["jobs"] = [self.later.pop(0) if held is started else {**held, "id": turn + held["id"], "note": None}
+                       for held in one["jobs"]]
+        one["run_attempt"] += 1
+        one["conclusion"] = "failure" if any(held["conclusion"] != "success" for held in one["jobs"]) else "success"
+        return ""
 
 
 def swept(github, now=NOW):
@@ -150,8 +179,73 @@ class WhatStartsAgain(unittest.TestCase):
 
     def test_two_jobs_without_a_machine_start_in_one_attempt(self):
         # A second call would be refused: the run is in progress after the first.
-        jobs = [job(11, "environment (macos-latest)"), ran(10), job(12, "install (macos-latest)")]
+        others = [ran(10), ran(13, conclusion="skipped"), ran(14, conclusion="neutral")]
+        jobs = [job(11, "environment (macos-latest)"), *others, job(12, "install (macos-latest)")]
         self.started([run(1, jobs)], ["actions/runs/1/rerun-failed-jobs"])
+
+    def test_a_job_that_failed_for_want_of_them_does_not_keep_them_apart(self):
+        # The job that needs every lane is red when one had no machine, and so with each run of lanes.
+        lanes = [job(11, "gate-lane-1"), job(12, "gate-lane-2"), ran(13, "gate-lane-3")]
+        self.started([run(1, [*lanes, judge(10)])], ["actions/runs/1/rerun-failed-jobs"])
+        self.started([run(1, [lanes[0], lanes[2], judge(10)])], ["actions/jobs/11/rerun"])
+        merge = judge(10, "merge", ["Require the test jobs of this run"], workflow_name="Pipeline")
+        self.started([run(1, [*lanes, merge])], ["actions/runs/1/rerun-failed-jobs"])
+
+    def test_a_job_that_failed_at_its_own_work_keeps_them_apart(self):
+        lanes = [job(11, "gate-lane-1", ended=9), job(12, "gate-lane-2")]
+        for name, others in (
+            ("a lane red with the job that needs it", [ran(13, "gate-lane-3", "failure", failed=["Run the lane"]), judge(10)]),
+            ("a judge that had what it needs", [judge(10, failed=["Judge the lanes"])]),
+            ("a judge whose own step came first", [judge(10, failed=["Judge the lanes", "Require all producers"])]),
+            ("a judge that failed at a step of its own too", [judge(10, failed=["Require all producers", "Keep the receipt"])]),
+            # Review of pull request 518: another job may ask for something else in the same words.
+            ("a check whose step begins alike", [ran(13, "contract", "failure", failed=["Require a signed contract"])]),
+            ("a judge that asks for something else", [judge(10, failed=["Require a signed contract"])]),
+            ("another job with a step of that name", [judge(13, "contract")]),
+            ("a job of that name in another workflow", [judge(10, workflow_name="Pipeline")]),
+            ("a judge that says no step of its failure", [judge(10, failed=())]),
+            ("another job that says none", [judge(13, "contract", ())]),
+            ("a judge cancelled at that step", [judge(10, conclusion="cancelled")]),
+            ("a judge cancelled on its machine", [ran(10, conclusion="cancelled")]),
+        ):
+            with self.subTest(name):
+                self.started([run(1, [*lanes, *others])], ["actions/jobs/11/rerun"])
+
+    def test_beside_any_other_bad_job_the_one_that_waited_longest_starts_alone(self):
+        # The request that starts them together would start the other one too.
+        for name, other in (
+            ("a test that failed", ran(10, conclusion="failure")),
+            ("one that ran past its time", ran(10, conclusion="timed_out")),
+            ("one cancelled on its machine", ran(10, conclusion="cancelled")),
+            ("one a person took out of the queue", job(10, "e2e", note="The run was canceled by @someone.")),
+        ):
+            with self.subTest(name):
+                jobs = [job(11, "environment (macos-latest)", ended=6), other, job(12, "install (macos-latest)", ended=9)]
+                api = GitHub([run(1, jobs)])
+                self.assertEqual(swept(api), ["run 1: attempt 2 started, GitHub gave a job no machine, 1 more after it"])
+                self.assertEqual(api.started, ["actions/jobs/12/rerun"])
+
+    def test_each_has_its_turn_from_attempt_to_attempt_and_the_failure_none(self):
+        jobs = [job(1, "environment", ended=9), ran(2, "e2e", "failure"), job(3, "install", ended=6)]
+        # The first finds no machine again, so the other one, which has waited longer now, comes next.
+        later = [job(4, "environment", ended=5), ran(5, "install"), ran(6, "environment")]
+        api = Machines(run(1, jobs), later)
+        for _ in range(5):
+            swept(api)
+        self.assertEqual(api.started, ["actions/jobs/1/rerun", "actions/jobs/103/rerun", "actions/jobs/204/rerun"])
+        self.assertEqual([one["name"] for one in api.runs[0]["jobs"] if one["conclusion"] != "success"], ["e2e"])
+
+    def test_a_copy_is_told_by_the_name_and_the_end_of_the_original(self):
+        copied = job(20, "install", note=None, ended=9)
+        for name, original, expected in (
+            ("its original", job(11, "install", ended=9), ["actions/jobs/20/rerun"]),
+            ("another job", job(11, "environment", ended=9), []),
+            ("the same job, at another attempt", job(11, "install", ended=30), []),
+            ("an original with a machine", ran(11, "install", "cancelled", LOST), []),
+            ("an original a person cancelled", job(11, "install", note="canceled", ended=9), []),
+        ):
+            with self.subTest(name):
+                self.started([run(1, [copied], run_attempt=2, before=[original])], expected)
 
     def test_a_job_past_the_first_page_is_seen(self):
         self.started([run(1, [ran(n) for n in range(100, 350)] + [job(11)])], ["actions/jobs/11/rerun"])
@@ -173,6 +267,11 @@ class WhatStartsAgain(unittest.TestCase):
 
     def test_the_open_one_of_several_pull_requests_is_found(self):
         self.started([run(1, [job(11)])], ["actions/jobs/11/rerun"], pulls=[pull("closed")] * 150 + [pull()])
+
+
+    def test_a_job_whose_answer_has_no_list_of_steps(self):
+        # "steps" is optional in the schema of a job (docs.github.com, "REST API endpoints for workflow jobs").
+        self.started([run(1, [job(11, steps=None)])], ["actions/jobs/11/rerun"])
 
 
 class WhatDoesNot(unittest.TestCase):
@@ -226,11 +325,17 @@ class WhatDoesNot(unittest.TestCase):
 class WhenAndHowOften(unittest.TestCase):
     def test_an_attempt_is_looked_into_once(self):
         # The last sweep that succeeded was 30 minutes ago; the one that failed a minute ago does not count.
-        for ended, expected in ((31, []), (30, []), (29, ["actions/jobs/11/rerun"])):
-            with self.subTest(minutes=ended):
-                api = GitHub([run(1, [job(11)], updated_at=at(minutes=ended))])
+        # GitHub gives its times to the second: a run that ended in that one second may be new to this sweep.
+        again = ["actions/jobs/11/rerun"]
+        for ended, expected in ((31 * 60, []), (30 * 60 + 1, []), (30 * 60, again), (29 * 60, again)):
+            with self.subTest(seconds=ended):
+                api = GitHub([run(1, [job(11)], updated_at=at(seconds=ended))])
                 swept(api)
                 self.assertEqual(api.started, expected)
+
+    def test_a_run_started_again_in_the_second_two_sweeps_share_is_not_started_twice(self):
+        api = Machines(run(1, [job(11)], updated_at=at(minutes=30)), [ran(12)])
+        self.assertEqual([len(swept(api)) for _ in range(2)], [1, 0])
 
     def test_a_job_that_finds_no_machine_again_starts_again(self):
         api = GitHub([run(1, [job(11)], run_attempt=2)])
@@ -364,6 +469,35 @@ def wakes(condition, event, conclusion):
     return any(values[part[1]] == part[2] for part in parts)
 
 
+def judges(name, all_documents, within=""):
+    """The jobs of that file, and of those it calls, that run whatever became of the jobs they need, by the
+    name GitHub gives them: the one of a called file comes after the name of the job that calls it."""
+    for identity, one in all_documents[name]["jobs"].items():
+        shown = within + one.get("name", identity)
+        if "always()" in str(one.get("if")) and "needs" in one:
+            yield shown, one["steps"]
+        called = re.search(r"\.github/workflows/([\w.-]+\.yml)", one.get("uses", ""))
+        if called:
+            yield from judges(called[1], all_documents, f"{shown} / ")
+
+
+def aggregates(all_documents):
+    """The jobs of that kind in the runs a sweep may start again, each with its steps."""
+    return {(one["name"], shown): steps for name, one in all_documents.items()
+            if set(triggers(one)) != {"workflow_call"} and asks_for_macos(name, all_documents)
+            for shown, steps in judges(name, all_documents)}
+
+
+def refuses_first(steps, name):
+    """True when the step of that name, and no other, comes first and refuses to go on without the jobs it
+    needs: it reads nothing else."""
+    asks, *others = steps
+    needed = re.compile(r"\$\{\{ needs\.[\w-]+\.result \}\}")
+    return (asks.get("name") == name and "env" in asks
+            and all(needed.fullmatch(value) for value in asks["env"].values())
+            and not any(step.get("name") == name for step in others))
+
+
 STEPS = [
     {
         "name": "Checkout trusted default branch",
@@ -390,11 +524,12 @@ def problems(document, all_documents):
         found.append("is not swept every hour")
     if not set(events) <= {"workflow_run", "schedule"}:
         found.append("starts on another event")
-    if document["concurrency"] != {"group": "job-retry"}:
-        found.append("is not one sweep at a time, each to its end")
     if document["permissions"] != {} or list(document["jobs"]) != ["retry"]:
         found.append("gives a permission to more than its job")
     one = document["jobs"]["retry"]
+    # Of the job, not of the file: a run that skips the job would push out a sweep that waits.
+    if "concurrency" in document or one.get("concurrency") != {"group": "job-retry"}:
+        found.append("is not one sweep at a time, each to its end")
     reads = dict.fromkeys(("contents", "checks", "pull-requests"), "read")
     if one["permissions"] != {**reads, "actions": "write"}:
         found.append("holds other permissions than it needs")
@@ -421,6 +556,30 @@ class Wiring(unittest.TestCase):
         asks = {name for name in self.all if asks_for_macos(name, self.all)}
         self.assertEqual(asks, {"gate.yml", "pipeline.yml", "pipeline-after-merge.yml", "pipeline-post-merge.yml"})
 
+    def test_a_job_that_waits_for_others_whatever_became_of_them_asks_for_them_first(self):
+        found = aggregates(self.all)
+        self.assertEqual(set(found), set(retry.AGGREGATES))
+        for where, name in retry.AGGREGATES.items():
+            with self.subTest(where):
+                steps = found[where]
+                self.assertTrue(refuses_first(steps, name))
+                first, *others = steps
+                for copied in (
+                    [{**first, "name": "Judge"}, *others],
+                    [{"name": "Checkout"}, *steps],
+                    [{**first, "env": {"HEAD": "${{ github.sha }}"}}, *others],
+                    [first, {"name": name, "run": "npm test"}],
+                ):
+                    self.assertFalse(refuses_first(copied, name))
+        # One more such job, or one with another name, is not in the table.
+        for change in (
+            lambda jobs: jobs.update(late={"needs": "gate-linux", "if": "always()", "steps": []}),
+            lambda jobs: jobs["gate-linux"].update(name="the judge"),
+        ):
+            changed = copy.deepcopy(self.all)
+            change(changed["gate.yml"]["jobs"])
+            self.assertNotEqual(set(aggregates(changed)), set(retry.AGGREGATES))
+
     def test_a_copy_that_differs_is_rejected(self):
         events = triggers(self.document)
         listens = "listens to other runs than those that ask for a macOS machine"
@@ -432,7 +591,9 @@ class Wiring(unittest.TestCase):
             ("no schedule", lambda d: triggers(d).pop("schedule"), "is not swept every hour"),
             ("once a day", lambda d: triggers(d).update(schedule=[{"cron": "17 3 * * *"}]), "is not swept every hour"),
             ("a pull request", lambda d: triggers(d).update(pull_request_target=None), "starts on another event"),
-            ("a sweep cut short", lambda d: d["concurrency"].update({"cancel-in-progress": True}),
+            ("a sweep cut short", lambda d: d["jobs"]["retry"]["concurrency"].update({"cancel-in-progress": True}),
+             "is not one sweep at a time, each to its end"),
+            ("a group a skipped run takes too", lambda d: d.update(concurrency=d["jobs"]["retry"].pop("concurrency")),
              "is not one sweep at a time, each to its end"),
             ("a permission for all", lambda d: d.update(permissions={"contents": "read"}),
              "gives a permission to more than its job"),

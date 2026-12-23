@@ -53087,7 +53087,7 @@ function missingIds(prefix, sorted) {
 var LINE_END = /\r\n?|\n/;
 function sectionTables(content) {
   const lines = content.split(LINE_END);
-  return leavesOf(content).filter(({ type }) => type === "table").map((table2) => {
+  return leavesOf(content, void 0, void 0, void 0, true).filter(({ type }) => type === "table").map((table2) => {
     const [header, ...rows] = table2.rows.map(cellTexts);
     return { headerLine: lines[table2.map[0]], header, rows };
   });
@@ -53649,24 +53649,30 @@ function applicableDocumentRules(types) {
 }
 
 // packages/validation/dist/hard-output-rules/rules/sp-column-rule.js
-var TABLE_ROW_START = /^[ \t]*\|/;
-var SP_CELL = /Story[ \t]*Points?/i;
-var plainCell = (cell) => cell.replace(/[*_]/g, "");
-var POINTS = /^~?\d+(?:\.\d+)?(?:[ \t]*[-–][ \t]*\d+(?:\.\d+)?)?[ \t]*(?:SPs?|pts?|points?)?$/i;
+var plainCell = (cell) => cell.replace(/[*_]/g, "").trim();
+var STORY_POINTS = /\bStory[ \t]*Points?\b/i;
 var SP_ALONE = /^SPs?$/i;
-var IDENTIFIER_HEADERS = /* @__PURE__ */ new Set(["ID", "FR ID", "NFR ID", "REQUIREMENT ID", "FR", "NFR"]);
-var REQUIREMENT_CELL = /^`?(?:FR|NFR)-\d+`?$/;
-function headersOfPoints(content) {
-  return sectionTables(content).filter(({ header, rows }) => {
-    const points2 = [...header.keys()].filter((at) => SP_ALONE.test(plainCell(header[at])));
-    const ofRequirements = header.some((cell) => IDENTIFIER_HEADERS.has(plainCell(cell).toUpperCase())) || rows.some(([first]) => REQUIREMENT_CELL.test(first));
-    return ofRequirements && rows.some((row2) => points2.some((at) => POINTS.test(plainCell(row2[at]))));
-  }).map(({ headerLine }) => headerLine);
+var POINTS = /^~?\d+(?:\.\d+)?(?:[ \t]*[-–][ \t]*\d+(?:\.\d+)?)?[ \t]*(?:SPs?|pts?|points?)?$/i;
+var REQUIREMENT_HEADERS = /* @__PURE__ */ new Set([
+  "FR",
+  "NFR",
+  "FR ID",
+  "NFR ID",
+  "REQUIREMENT ID",
+  "REQUIREMENT",
+  "REQUIREMENTS"
+]);
+var REQUIREMENT_CELL = /^`?(?:FR|NFR(?:-[A-Z0-9]+)*)-\d+`?$/;
+var isOfRequirements = ({ header, rows }) => header.some((cell) => REQUIREMENT_HEADERS.has(plainCell(cell).toUpperCase())) || rows.some(([first]) => REQUIREMENT_CELL.test(first));
+function hasStoryPoints(table2) {
+  const { header, rows } = table2;
+  if (header.some((cell) => STORY_POINTS.test(plainCell(cell))))
+    return true;
+  const units = [...header.keys()].filter((at) => SP_ALONE.test(plainCell(header[at])));
+  return isOfRequirements(table2) && rows.some((row2) => units.some((at) => POINTS.test(plainCell(row2[at]))));
 }
 function checkSPNotInFRTable(content, sectionType) {
-  const spelled = linesOutsideFences(content).filter((line) => TABLE_ROW_START.test(line) && line.split("|").some((cell) => SP_CELL.test(cell)));
-  const named = new Set(spelled);
-  return [...spelled, ...headersOfPoints(content).filter((line) => !named.has(line))].map((line) => makeViolation("sp_not_in_fr_table", sectionType, "FR table contains Story Points column \u2014 SP belongs only in Implementation Roadmap", line));
+  return sectionTables(content).filter(hasStoryPoints).map(({ headerLine }) => makeViolation("sp_not_in_fr_table", sectionType, "FR table contains Story Points column \u2014 SP belongs only in Implementation Roadmap", headerLine));
 }
 
 // packages/validation/dist/hard-output-rules/rules/database-rules.js

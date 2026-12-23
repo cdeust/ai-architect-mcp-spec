@@ -94,7 +94,7 @@ class FakeGitHub:
     """The GitHub the resolver reads: one pull request, its gate run, its review runs."""
 
     def __init__(self, *, jobs=None, reviews=None, reviewed=(REVIEW_RUN,), comments=(),
-                 labels=(), gate_runs=None, files=("packages/core/src/a.ts",)):
+                 labels=(), gate_runs=None, files=("packages/core/src/a.ts",), threads=((),)):
         self.jobs = gate_jobs() if jobs is None else jobs
         self.reviews = [review_run()] if reviews is None else reviews
         self.reviewed = set(reviewed)
@@ -109,6 +109,7 @@ class FakeGitHub:
             "changed_files": len(files),
         }
         self.files = list(files)
+        self.threads = threads  # one tuple of review threads per page
         self.writes = []
 
     def request(self, method, path, body=None):
@@ -119,10 +120,21 @@ class FakeGitHub:
             return {"merged": True, "sha": MERGED}
         if method == "GET" and path == f"{prefix}/pulls/{PR}":
             return dict(self.pr)
+        if (method, path) == ("POST", "/graphql"):
+            return self.page_of_threads(body["variables"])
         match = re.fullmatch(re.escape(prefix) + r"/actions/runs/(\d+)", path)
         if method == "GET" and match:
             return next(run for run in self.gate_runs if run["id"] == int(match[1]))
         raise AssertionError(f"unexpected request {method} {path}")
+
+    def page_of_threads(self, variables):
+        owner, name = REPO.split("/")
+        assert variables == {**variables, "owner": owner, "name": name, "number": PR}
+        page = int(variables["after"] or 0)
+        more = page + 1 < len(self.threads)
+        return {"data": {"repository": {"pullRequest": {"reviewThreads": {
+            "pageInfo": {"hasNextPage": more, "endCursor": str(page + 1) if more else None},
+            "nodes": list(self.threads[page])}}}}}
 
     def records(self, path, key=None):
         prefix = f"/repos/{REPO}"
@@ -142,6 +154,12 @@ class FakeGitHub:
         if path == f"{prefix}/pulls/{PR}/files":
             return [{"filename": name} for name in self.files]
         raise AssertionError(f"unexpected records {path}")
+
+
+def thread(association="OWNER", resolved=False, path="scripts/a.py", line=12):
+    """A review thread as GraphQL answers it; `line` is None once its code has moved."""
+    return {"isResolved": resolved, "path": path, "line": line,
+            "comments": {"nodes": [{"authorAssociation": association}]}}
 
 
 def event(source):
@@ -291,6 +309,34 @@ class MergeRuleTests(unittest.TestCase):
         api = FakeGitHub(comments=[comment("approve")])
         api.pr["title"] = "ci: x (do not merge)"
         self.held(api, "PR title holds merge")
+
+    def test_a_finding_a_reviewer_left_open_holds_a_green_approved_pull_request(self):
+        """Pull request 513 merged with four of them open."""
+        for association in ("OWNER", "MEMBER", "COLLABORATOR"):
+            with self.subTest(association=association):
+                self.held(FakeGitHub(threads=[[thread(association)]], comments=[comment("approve")]),
+                          "merge held: 1 open review thread(s): scripts/a.py:12")
+        moved = [[thread(), thread(path="scripts/b.py", line=None)]]
+        self.held(FakeGitHub(threads=moved, comments=[comment("approve")]),
+                  "2 open review thread(s): scripts/a.py:12, scripts/b.py:outdated")
+
+    def test_a_finding_past_the_first_page_holds(self):
+        pages = [[thread(resolved=True)] * 100, [thread("NONE")] * 100, [thread(path="scripts/c.py")]]
+        self.held(FakeGitHub(threads=pages, comments=[comment("approve")]), "scripts/c.py:12")
+
+    def test_a_settled_finding_and_a_stranger_s_comment_hold_nothing(self):
+        threads = [[thread(resolved=True), thread("NONE"), thread("CONTRIBUTOR"),
+                    {**thread(), "comments": {"nodes": []}}]]
+        api = FakeGitHub(threads=threads, comments=[comment("approve")])
+        self.resolve(api)
+        self.assertEqual(len(api.writes), 1)
+
+    def test_an_answer_without_threads_does_not_merge(self):
+        for answer in ({"errors": [{"message": "no"}]}, {"data": None}, {"data": {"repository": None}}):
+            with self.subTest(answer=answer):
+                api = FakeGitHub(comments=[comment("approve")])
+                api.page_of_threads = lambda _, answer=answer: answer
+                self.held(api, "GitHub returned no review threads")
 
     def test_a_head_that_advanced_after_its_gate_holds(self):
         api = FakeGitHub(comments=[comment("approve")])
