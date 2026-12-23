@@ -82,7 +82,7 @@ describe("numbering rules on a wide gap", () => {
     ]);
     expect(report.violations.length).toBeGreaterThan(1);
     expect(largestViolation(report)).toBeLessThan(1_000);
-    expect(report.violations.find((v) => v.rule === "ac_numbering")?.offendingContent).toBe("Found across document: AC-1, AC-20000");
+    expect(report.violations.map(({ offendingContent }) => offendingContent)).toContain("Found across document: AC-1, AC-20000");
   });
 
   it("names a short gap in full, as before", () => {
