@@ -88,16 +88,14 @@ export function projectionViolation(state: PipelineState, section: SectionType, 
 }
 
 /**
- * postcondition: one refusal per text of the Define that `draft` of `section`
- *                projects and that holds a character of the unseen class
- *                (@prd-gen/core readable-text.ts), by its code point, the
- *                path of the text and its identifier:
- *                `TEXT_UNSEEN_CHARACTER: U+FE0F at requirements.0.text (FR-1)`;
- *                and one for the section when its draft holds a carriage
- *                return, which the projection would read as a line end
- *                (CommonMark 0.31.2, §2.1: a line ending is LF, CR or CRLF):
- *                `TEXT_UNSEEN_CHARACTER: U+000D at requirements`. The reply
- *                was read with LF for CRLF before (section-generation.ts).
+ * postcondition: each text of the Define that `draft` of `section` projects
+ *                and that holds a character of the unseen class
+ *                (@prd-gen/core readable-text.ts), by its identifier and the
+ *                code point: `FR-1 U+FE0F`; and the section when its draft
+ *                holds a carriage return, which the projection would read as
+ *                a line end (CommonMark 0.31.2, §2.1: a line ending is LF, CR
+ *                or CRLF): `requirements U+000D`. The reply was read with LF
+ *                for CRLF before (section-generation.ts).
  *                None where defineDraftViolations reads no Define. The run's
  *                name holds none when Spec names the run (generateRunId:
  *                `run_` and base-36 digits); a state naming it otherwise
@@ -107,17 +105,47 @@ export function projectionViolation(state: PipelineState, section: SectionType, 
 export function defineUnseenCharacters(state: PipelineState, section: SectionType, draft: string): string[] {
   const drafted = draftIssues(state, section, draft);
   if (!drafted) return [];
-  const carriageReturn = draft.includes("\r") ? [`${UNSEEN_CHARACTER_REFUSAL}: ${codePointName("\r")} at ${section}`] : [];
+  const carriageReturn = draft.includes("\r") ? [`${section} ${codePointName("\r")}`] : [];
   return [...carriageReturn, ...drafted.issues.filter(isUnseenCharacterIssue).map((issue) => {
-    const path = drafted.list === undefined ? issue.path : [drafted.list, ...issue.path];
-    const [head, index] = path;
+    const [head, index] = drafted.list === undefined ? issue.path : [drafted.list, ...issue.path];
     const item = head === "requirements" || head === "acceptance" ? drafted.projection[head][index as number] : undefined;
-    return `${issue.message} at ${path.map(String).join(".")}${item ? ` (${item.id})` : ""}`;
+    return `${item?.id ?? String(head)} ${issue.message.slice(`${UNSEEN_CHARACTER_REFUSAL}: `.length)}`;
   })];
+}
+
+/** How many texts a refusal for unseen characters names: its rule is about the whole section, so the others are counted. */
+const NAMED_UNSEEN = 3;
+
+/**
+ * defineUnseenCharacters as the one violation a retry reads; none when the
+ * draft holds no such character. Its length does not grow with the section:
+ * the retry of a dense one keeps its room (section-share.ts worstRetry).
+ */
+export function unseenViolation(state: PipelineState, section: SectionType, draft: string): string[] {
+  const found = defineUnseenCharacters(state, section, draft);
+  const others = found.length - NAMED_UNSEEN;
+  const named = found.slice(0, NAMED_UNSEEN).join(", ") + (others > 0 ? ` and ${others} more` : "");
+  return found.length === 0 ? [] : [`[unseen_character] ${UNSEEN_CHARACTER_REFUSAL}: ${named}. ` +
+    "Write plain text: no invisible character, no tab, no carriage return alone, and no emoji presentation selector U+FE0F after an emoji."];
+}
+
+/** The identifiers `text` defines, as the draft of `section`. */
+export function definedIds(section: SectionType, text: string): string[] {
+  const { requirements, acceptance } = projectDefineDocument([{ type: section, content: text }]);
+  return [...requirements, ...acceptance].map(({ id }) => id);
 }
 
 /** The draft of `section` that names each item `text` defines in the most rules: every identifier kept, with no statement and no reference. */
 export function emptiedDefinitions(section: SectionType, text: string): string {
+  return definedIds(section, text).map((id) => `- ${id}:`).join("\n");
+}
+
+/**
+ * The draft of `section` whose every item `text` defines is refused for a
+ * character of the unseen class, beside a carriage return: U+10FFFF, which no
+ * version of Unicode assigns, has the longest name of the class.
+ */
+export function unseenDefinitions(section: SectionType, text: string): string {
   const { requirements, acceptance } = projectDefineDocument([{ type: section, content: text }]);
-  return [...requirements, ...acceptance].map(({ id }) => `- ${id}:`).join("\n");
+  return [...requirements, ...acceptance].map(({ id }) => `- ${id}: x\u{10FFFF}`).join("\n") + "\r";
 }

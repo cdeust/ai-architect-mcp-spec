@@ -20,7 +20,8 @@ const define_grounding_v1 = grounding(20);
 
 /** The whole share in one line: the section's one claim repeats all of it as its text and as its evidence. */
 function oneLine(section: string, share: number): string {
-  const [start, end] = section === "acceptance_criteria" ? ["- AC-001: [policy:dates] ", " (FR-001)."] : [head(section, POLICIES), ""];
+  const [start, end] = section === "acceptance_criteria" ? ["- AC-001: [policy:dates] ", " (FR-001)."]
+    : [section === "testing" ? "Replay AC-001. " : head(section, POLICIES), ""];
   return start + "a".repeat(share - chars(start + end)) + end;
 }
 

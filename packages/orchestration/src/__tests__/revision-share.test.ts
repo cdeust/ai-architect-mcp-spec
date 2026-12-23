@@ -56,6 +56,10 @@ describe("the room of the drafter of a revision", () => {
         '[define_revision] these items of "refused" must change or go: 1', TOO_LONG,
         "[define_projection] acceptance AC-001 text: The definition states nothing in prose. acceptance AC-001 requirement_ids: names no requirement; end the criterion with a reference, e.g. (FR-001) or (NFR-001) " +
           "These requirements have no acceptance criterion: FR-001. Each identifier opens one definition: a line or a table row that starts with an identifier defines it again.",
+        "[unseen_character] TEXT_UNSEEN_CHARACTER: acceptance_criteria U+000D, AC-001 U+10FFFF. Write plain text: no invisible character, no tab, " +
+          "no carriage return alone, and no emoji presentation selector U+FE0F after an emoji.",
+        "[dependency_targets_defined] 1 dependency target(s) are defined nowhere in the document: FR-900000000",
+        '[testable_acceptance_criteria] 1 acceptance criterion(s) state how a person feels, which no test can observe: AC-001 ("love")',
       ] });
     expect(JSON.stringify(routeBatch(action, state.planning_request!)).length).toBe(MODEL_ACTION_MAX_CHARS);
   });
@@ -87,16 +91,22 @@ describe("the room of the drafter of a revision", () => {
     const asked = step({ state: full(room) });
     if (asked.action.kind !== "spawn_subagents") throw new Error(`Expected a draft, got ${asked.action.kind}`);
     const [{ invocation_id, model_route }] = asked.action.invocations as [typeof asked.action.invocations[number]];
-    // The refused criterion as it was, every other emptied, and prose that makes it too long.
-    const raw_text = [criteria[0], ...criteria.slice(1).map((line) => line.replace(/:.*/, ":")), "", "a".repeat(60_000)].join("\n");
+    // The refused criterion as it was, the next one emptied, the others an unseen character and what no document may state, a carriage
+    // return, and prose that makes it too long.
+    const raw_text = [criteria[0], criteria[1]!.replace(/:.*/, ":"),
+      ...criteria.slice(2).map((line, n) => line.replace(/:.*/, `: x\u{10FFFF}, so that readers love it; depends on FR-${900_000_000 + n}.`)),
+      "\r" + "a".repeat(60_000)].join("\n");
     const { action } = step({ state: asked.state, dispatched: asked.action, result: { kind: "subagent_batch_result", batch_id: asked.action.batch_id,
       responses: [{ invocation_id, raw_text, model_receipt: { ...model_route!, session_id: "revision-0" } }] } });
     const retry = JSON.stringify(action);
     expect(action).toMatchObject({ kind: "spawn_subagents", batch_id: "section_generate_acceptance_criteria" });
-    for (const rule of ["must stay verbatim: 1, 2, ", "must change or go: 1", "[review_share]", "names no requirement", "have no acceptance criterion"]) expect(retry).toContain(rule);
-    // All that is left is what the kept criterion spares: its identifier and its requirement's, and a share of fewer digits.
+    for (const rule of ["must stay verbatim: 1, 2, ", "must change or go: 1", "[review_share]", "states nothing in prose", "names no requirement", "have no acceptance criterion",
+      "28 dependency target(s) are defined nowhere", "28 acceptance criterion(s) state how a person feels",
+      "acceptance_criteria U+000D, AC-003 U+10FFFF, AC-004 U+10FFFF and 26 more. "]) expect(retry).toContain(rule);
+    // All that is left is what the kept criterion spares, its identifier and its requirement's, a share of fewer digits, and each
+    // criterion counted as emptied, where one that holds the character is not.
     expect(retry.length).toBeLessThanOrEqual(MODEL_ACTION_MAX_CHARS);
-    expect(retry.length).toBeGreaterThan(MODEL_ACTION_MAX_CHARS - 40);
+    expect(retry.length).toBeGreaterThan(MODEL_ACTION_MAX_CHARS - 80 - COUNT * "AC-001, ".length);
   });
 
   it("asks a section nothing of the drafter who revises one before it", () => {
@@ -130,13 +140,16 @@ describe("the room of the drafter of a revision", () => {
     expect(sectionShare(state, "requirements")).toBe(room - 5 * Math.floor(room / 6));
   });
 
+  /** The run whose criteria are assigned no strategy: their drafter reads less. */
+  const withoutStrategies = (state: PipelineState): PipelineState => {
+    const [requirements, criteria] = state.sections;
+    const none = { ...sectionStrategy(state, criteria!), required: [], optional: [], forbidden: [] };
+    return { ...state, sections: [requirements!, { ...criteria!, strategy_assignment: none }] };
+  };
+
   it("counts the strategies a section was assigned", () => {
     const state = planning();
-    const [requirements, criteria] = state.sections;
-    const assigned = sectionStrategy(state, criteria!);
-    const none = { ...assigned, required: [], optional: [], forbidden: [] };
-    const less = { ...state, sections: [requirements!, { ...criteria!, strategy_assignment: none }] };
-    expect(sectionShare(less, "requirements")).toBeGreaterThan(sectionShare(state, "requirements")!);
+    expect(sectionShare(withoutStrategies(state), "requirements")).toBeGreaterThan(sectionShare(state, "requirements")!);
   });
 
   it("counts a draft by what its own text costs the one who would revise it, past the share it was told", () => {
@@ -171,8 +184,9 @@ describe("the room of the drafter of a revision", () => {
   });
 
   it("leaves the scope review its room when the operator's answers fill it before the judges' own", () => {
-    const answered = planning(FR_LINE);
-    const turns = Array.from({ length: 45 }, (_, n) => ({
+    // Without strategies, the drafter of the criteria reads less than the scope review: all a retry may be told of them included.
+    const answered = withoutStrategies(planning(FR_LINE));
+    const turns = Array.from({ length: 48 }, (_, n) => ({
       round: n + 1, question: "q".repeat(600), answer: "a".repeat(600), asked_at: answered.started_at, answered_at: answered.started_at,
     }));
     const state = refused({ ...answered, clarifications: turns });

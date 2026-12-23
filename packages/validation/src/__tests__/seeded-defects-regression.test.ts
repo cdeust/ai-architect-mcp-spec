@@ -128,10 +128,10 @@ describe("seeded-defect regression fixture (#118)", () => {
     ]);
   });
 
-  it("a wrong `| Total |` row of a timeline table is caught too, twice", () => {
-    // sp_arithmetic reads table rows of the timeline, deployment and
-    // requirements sections, and the prose total of a user-story list (the
-    // seed above).
+  it("a wrong `| Total |` row of a timeline table is caught too, once", () => {
+    // sp_arithmetic reads the table rows of the timeline and of the
+    // deployment in the pass of each section, and the prose total of a
+    // user-story list (the seed above) in the pass over the document.
     const withTimeline = (total: string): readonly Section[] => [
       ...CLEAN_CONTROL,
       {
@@ -140,11 +140,7 @@ describe("seeded-defect regression fixture (#118)", () => {
       },
     ];
     expect(blockingFindingsBeyondControl(withTimeline("3"))).toEqual([]);
-    // Reported twice, measured: once by the timeline section's own pass and
-    // once by the document-level pass over the timeline, deployment and
-    // requirements tables (checkDocumentSPArithmetic).
     expect(blockingFindingsBeyondControl(withTimeline("5"))).toEqual([
-      "sp_arithmetic: SP total row shows 5 but individual rows sum to 3",
       "sp_arithmetic: SP total row shows 5 but individual rows sum to 3",
     ]);
   });

@@ -25,7 +25,9 @@ import { requirementDefinitions } from "./requirement-definitions.js";
 // belongs to the term, and quoted text is read for the number (a quote may
 // state the bound), so a quoted label that carries a number silences it
 // (`The "Top 10" page must load fast.`): a missed finding, chosen over a
-// blocking one on a quoted bound. It fires on the presence of a defect, so
+// blocking one on a quoted bound. A term of extent ("minimal") is bounded by a
+// set named whole too: "Minimal edit: only the import changes" says what may
+// change, so reading the diff decides it. No such set bounds "fast". It fires on the presence of a defect, so
 // it is blocking, but not critical: the term list is a heuristic, and a
 // finding costs the non-critical penalty and triggers no critical retry.
 //
@@ -45,6 +47,9 @@ function escapeRegExp(text: string): string {
  * space matches any run of spaces or tabs.
  */
 const UNBOUNDED_TERM = wholeWordTerms(phrases("unboundedQualityTerms"));
+
+const EXTENT_TERM = wholeWordTerms(phrases("extentTerms"), "giu");
+const EXCLUSIVE_TERM = wholeWordTerms(phrases("exclusiveTerms"));
 
 /**
  * A number in digits, or a number word other than "one": "one" and the
@@ -124,13 +129,15 @@ function quantitiesOf(text: string): string {
 
 /**
  * The first unbounded term of a requirement text when the text holds no
- * number, else null. The term is looked for outside quoted text and code
+ * number, else null; a term of extent beside a set named whole is bounded. The term is looked for outside quoted text and code
  * spans; the number anywhere but in a code span, an identifier, a priority
  * code or the marker that numbers the first line.
  */
 export function unboundedTermIn(text: string): string | null {
   if (NUMBER.test(quantitiesOf(text))) return null;
-  return UNBOUNDED_TERM.exec(withoutNamedText(text))?.[0] ?? null;
+  const stated = withoutNamedText(text);
+  // Stryker disable next-line StringLiteral: equivalent: the term removed touches no letter, digit or hyphen, so nothing joins where it stood.
+  return UNBOUNDED_TERM.exec(EXCLUSIVE_TERM.test(stated) ? stated.replace(EXTENT_TERM, " ") : stated)?.[0] ?? null;
 }
 
 /** The text with its quoted text and code spans blanked: what it states, not what it names. */
@@ -144,7 +151,7 @@ export function withoutNamedText(text: string): string {
  * a phrase a space matches any run of spaces or tabs; a term must not touch
  * a letter, a digit or a hyphen on either side.
  */
-export function wholeWordTerms(terms: readonly string[]): RegExp {
+export function wholeWordTerms(terms: readonly string[], flags = "iu"): RegExp {
   return new RegExp(
     String.raw`(?<!${WORD_CHAR})(?:` +
       [...new Set(terms)]
@@ -152,7 +159,7 @@ export function wholeWordTerms(terms: readonly string[]): RegExp {
         .map((p) => escapeRegExp(p).replace(/ /g, "[ \\t]+"))
         .join("|") +
       String.raw`)(?!${WORD_CHAR})`,
-    "iu",
+    flags,
   );
 }
 

@@ -539,6 +539,10 @@ describe("buildSectionPrompt", () => {
       "Markdown table: | ID | Requirement | Priority | Depends On | Source |. SP column FORBIDDEN here. No acceptance criteria here: they are drafted in their own section.",
     ],
     [
+      "user_stories",
+      "Each story: As a <role>, I want <action>, so that <outcome>. Name the FR-XXX and NFR-XXX IDs the story serves. No acceptance criteria here: they are drafted in their own section.",
+    ],
+    [
       "acceptance_criteria",
       [
         "One criterion per line, numbered AC-001..AC-NNN, in exactly this form:",

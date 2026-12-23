@@ -11,7 +11,8 @@ import { awaitsDefineAcceptance, defineSha256, DEFINE_NOT_ACCEPTED } from "./def
 import { z } from "zod";
 import { isDeepStrictEqual } from "node:util";
 import { DefineHandoffV1Schema, isBlockingViolation, toHandoffTickets, type DefineHandoffV1 } from "@prd-gen/core";
-import { projectDefineDocument, validateDocument } from "@prd-gen/validation";
+import { projectDefineDocument } from "@prd-gen/validation";
+import { runDocumentReport } from "./document-rules.js";
 import { evaluatePolicy, resolveVerificationPolicy } from "./handlers/verification-policy.js";
 import { IMPLEMENTATION_GATE_QUESTION_ID } from "./handlers/protocol-ids.js";
 import { documentSections, prdSections } from "./section-plan.js";
@@ -262,7 +263,7 @@ function projectDefineContent(state: PipelineState): Projection {
   const policies = state.planning_request?.policy_skills;
   const missing = policies && missingPolicy(policies, parsed.data.acceptance);
   if (missing) return refusal("define_not_ready", "Missing acceptance criterion for policy: " + missing.name);
-  const failure = validateDocument(sections).violations.find(isBlockingViolation);
+  const failure = runDocumentReport(state.sections).violations.find(isBlockingViolation);
   if (failure) {
     return refusal("define_document_invalid", `${failure.rule}: ${failure.message}`);
   }

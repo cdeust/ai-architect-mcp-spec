@@ -63,21 +63,24 @@ const PLAIN_IDS: VerifyIds = { batch_id: VERIFY_BATCH_ID, invocation_suffix: "" 
  * The ids of the judge batch of the document a run holds, asked again
  * `retries` times. A planning run may judge more than one document (a Define
  * drafted again after a refused review, handlers/define-findings.ts): its ids
- * end with the digest of the run and of the sections the judges read, as the
- * ids of its scope review and of its Plan end with the digest of their
- * inputs. A reply to the batch of one document is then never read as the
+ * end with the digest of the run, of the sections the judges read and of the
+ * number of reviews that refused it before, as the ids of its scope review and
+ * of its Plan end with the digest of their inputs. A reply to the batch of one document is then never read as the
  * verdicts of another (step() sets a reply to another batch aside), and the
  * run's ledger names, by invocation, which sessions judged which document. A
  * retry adds its rank, as the scope review's does: the ledger holds one entry
- * per id, and a host never runs again a batch it answered. No document is
- * judged twice in a run: a revision that changes nothing is refused
- * (define-revision.ts revisionViolations). Any other run judges one document,
- * once, and keeps the plain ids.
+ * per id, and a host never runs again a batch it answered. The number of
+ * refused reviews is in the digest because the same text may be judged again:
+ * when the operator answers a finding that refuses no text, the next Define may
+ * keep every word (define-revision.ts revisionViolations refuses only a text
+ * reviewed with the same answers). Any other run judges one document, once, and
+ * keeps the plain ids.
  */
 export function verifyIds(state: PipelineState, retries = 0): VerifyIds {
   if (!state.planning_request) return PLAIN_IDS;
+  const refusals = state.define_revision?.rounds.length;
   const document = createHash("sha256")
-    .update(JSON.stringify({ run_id: state.run_id, sections: gatherSections(state) })).digest("hex");
+    .update(JSON.stringify({ run_id: state.run_id, sections: gatherSections(state), refusals })).digest("hex");
   const ending = `_${document}${retries === 0 ? "" : `_retry_${retries}`}`;
   return { batch_id: VERIFY_BATCH_ID + ending, invocation_suffix: ending };
 }

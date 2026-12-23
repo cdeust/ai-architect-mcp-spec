@@ -9,6 +9,7 @@
  * against the built bundle, in mcp-server's
  * aos-planning-negotiation-stdio.test.ts.
  */
+import { verifyIds } from "../handlers/self-check-dispatch.js";
 import { createHash } from "node:crypto";
 import { dataBlock, promptData } from "@prd-gen/core";
 import { describe, expect, it } from "vitest";
@@ -567,8 +568,9 @@ const isJudgeBatch = (action: NextAction) => action.kind === "spawn_subagents" &
 /** An action by what it is: a batch by its id without the digest that ends it, a file by its path. */
 const named = (action: NextAction) => action.kind === "spawn_subagents" ? action.batch_id.replace(/_[a-f0-9]{64}$/, "")
   : action.kind === "write_file" ? action.path : action.kind === "ask_user" ? action.question_id : action.kind;
-const judgedDocument = (state: PipelineState) =>
-  sha({ run_id, sections: state.sections.map(({ section_type, content }) => ({ type: section_type, content })) });
+/** The digest that ends the judge batch of the document `state` holds, refused `refusals` times before. */
+const judgedDocument = (state: PipelineState, refusals?: number) =>
+  sha({ run_id, sections: state.sections.map(({ section_type, content }) => ({ type: section_type, content })), refusals });
 
 let drafts = 0;
 /** The drafter's reply to a section draft, in a session of its own. */
@@ -670,7 +672,7 @@ describe("the revision of a refused Define", () => {
     const end = proceed(refuseAc2, opened);
     const first = batch(at.actions.find(isJudgeBatch)!);
     const second = batch(end.actions.find(isJudgeBatch)!);
-    const documents = [judgedDocument(at.state), judgedDocument(end.state)];
+    const documents = [judgedDocument(at.state), judgedDocument(end.state, 1)];
     expect(documents[0]).not.toBe(documents[1]);
     for (const [index, judging] of [first, second].entries()) {
       expect(judging.batch_id).toBe(`self_check_verify_${documents[index]}`);
@@ -681,6 +683,15 @@ describe("the revision of a refused Define", () => {
     expect(judges.map(({ invocation_id, model }) => [invocation_id, model])).toEqual(
       [...first.invocations, ...second.invocations].map(({ invocation_id }) => [invocation_id, reviewer.model]));
     expect(new Set(judges.map(({ session_id }) => session_id)).size).toBe(4);
+  });
+
+  it("names another judge batch when a review is asked again of the same words, which an operator's answer allows", () => {
+    const { state } = asked();
+    const { define_revision, ...before } = state;
+    expect(define_revision!.rounds).toHaveLength(1);
+    const ids = [before, state].map((judged) => verifyIds(judged).batch_id);
+    expect(ids).toEqual([`self_check_verify_${judgedDocument(state)}`, `self_check_verify_${judgedDocument(state, 1)}`]);
+    expect(ids[0]).not.toBe(ids[1]);
   });
 
   it("sets aside a judge reply of the first document sent while the revision is judged", () => {

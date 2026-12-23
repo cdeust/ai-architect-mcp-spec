@@ -13,13 +13,15 @@
 
 import type { JudgeVerdict } from "@prd-gen/core";
 import { jiraTicketsRefusal } from "../jira-refusal.js";
-import { validateDefineReadiness, validateDocument } from "@prd-gen/validation";
+import { validateDefineReadiness } from "@prd-gen/validation";
+import { runDocumentReport } from "../document-rules.js";
 import { findDefineDecisionConflicts } from "../define-decisions.js";
 import { documentSections } from "../section-plan.js";
 import { semanticReviewFindings } from "../semantic-review.js";
 import { DETERMINISTIC_VIOLATIONS_PREFIX, deterministicViolationsLine } from "./deterministic-violations.js";
 import type { VerificationSummary } from "../types/actions.js";
 import type { PipelineState } from "../types/state.js";
+import { policyStatus, type PolicySignal, type PolicyStatus } from "../decisions/policy-status.js";
 import type { VerificationPolicyConfig } from "../types/state/verification-policy.js";
 
 /**
@@ -46,7 +48,7 @@ export function resolveVerificationPolicy(
   return override ?? DEFAULT_VERIFICATION_POLICY;
 }
 
-export type PolicyStatus = "pass" | "needs_attention" | "blocked";
+export type { PolicyStatus };
 
 export interface PolicyVerdict {
   readonly status: PolicyStatus;
@@ -119,16 +121,10 @@ function crossModelDisagreements(verdicts: readonly JudgeVerdict[]): readonly st
  * precondition:  none — `verification` may be undefined (no judge phase ran
  *                for this run: zero-claim short-circuit, or "Skip
  *                verification" chosen at the budget gate).
- * postcondition: pure function. `status` priority is blocked > needs_attention
- *                > pass:
- *                  - "blocked" iff `blocking_claims` is non-empty OR the
- *                    sampled-ratio breach fired with
- *                    `on_unsampled_below_ratio === "block"`.
- *                  - else "needs_attention" iff the sampled-ratio breach
- *                    fired with `on_unsampled_below_ratio === "ask"`, OR a
- *                    cross-model disagreement fired with
- *                    `on_cross_model_disagreement === "ask"`.
- *                  - else "pass".
+ *                `hasDefineFinding` is true when a rule of the Define refused
+ *                the document, whatever its judges said.
+ * postcondition: pure function. `status` is the one that the proved decision
+ *                table gives to these findings (decisions/policy-status.ts).
  *                `"warn"`-configured gates never change `status` — they are
  *                still surfaced via `reasons` (prefixed `(warn only)`) so
  *                the report can render them without escalating the gate.
@@ -136,6 +132,7 @@ function crossModelDisagreements(verdicts: readonly JudgeVerdict[]): readonly st
 export function evaluatePolicy(
   verification: VerificationSummary | undefined,
   policy: VerificationPolicyConfig,
+  hasDefineFinding = false,
 ): PolicyVerdict {
   const verdicts = verification?.judge_verdicts ?? [];
   const totalSubjective = verification?.total_subjective_claims ?? 0;
@@ -156,49 +153,37 @@ export function evaluatePolicy(
   const ratioBreached = totalSubjective > 0 && sampledRatio < policy.min_subjective_sampled_ratio;
 
   const disagreements = crossModelDisagreements(verdicts);
-
-  const reasons: string[] = [];
-  let status: PolicyStatus = "pass";
-
-  if (blockingClaims.length > 0) {
-    status = "blocked";
-    reasons.push(
-      `${blockingClaims.length} claim(s) carry a blocked verdict (${policy.block_on.join(", ")}): ${blockingClaims.join(", ")}.`,
-    );
-  }
-
-  if (ratioBreached) {
-    const msg =
-      `Only ${(sampledRatio * 100).toFixed(0)}% of subjective claims received a judge verdict ` +
-      `(threshold: ${(policy.min_subjective_sampled_ratio * 100).toFixed(0)}%).`;
-    if (policy.on_unsampled_below_ratio === "block") {
-      status = "blocked";
-      reasons.push(msg);
-    } else if (policy.on_unsampled_below_ratio === "ask") {
-      if (status !== "blocked") status = "needs_attention";
-      reasons.push(msg);
-    } else {
-      reasons.push(`(warn only) ${msg}`);
-    }
-  }
-
-  if (disagreements.length > 0) {
-    const msg = `${disagreements.length} claim(s) show cross-model judge disagreement: ${disagreements.join(", ")}.`;
-    if (policy.on_cross_model_disagreement === "ask") {
-      if (status !== "blocked") status = "needs_attention";
-      reasons.push(msg);
-    } else {
-      reasons.push(`(warn only) ${msg}`);
-    }
-  }
+  const unsampled: PolicySignal = ratioBreached ? policy.on_unsampled_below_ratio : "quiet";
+  const disagreement: PolicySignal = disagreements.length > 0 ? policy.on_cross_model_disagreement : "quiet";
 
   return {
-    status,
+    status: policyStatus({
+      hasDefineFinding,
+      hasBlockingClaim: blockingClaims.length > 0,
+      unsampled,
+      disagreement,
+    }),
     blocking_claims: blockingClaims,
     unsampled_ratio: unsampledRatio,
     disagreements,
-    reasons,
+    reasons: [
+      ...(blockingClaims.length === 0 ? [] : [
+        `${blockingClaims.length} claim(s) carry a blocked verdict (${policy.block_on.join(", ")}): ${blockingClaims.join(", ")}.`,
+      ]),
+      ...reasonFor(
+        unsampled,
+        `Only ${(sampledRatio * 100).toFixed(0)}% of subjective claims received a judge verdict ` +
+          `(threshold: ${(policy.min_subjective_sampled_ratio * 100).toFixed(0)}%).`,
+      ),
+      ...reasonFor(disagreement, `${disagreements.length} claim(s) show cross-model judge disagreement: ${disagreements.join(", ")}.`),
+    ],
   };
+}
+
+/** What a check that failed says, none when it did not. One that only warns says so: it does not explain the status. */
+function reasonFor(signal: PolicySignal, message: string): readonly string[] {
+  if (signal === "quiet") return [];
+  return [signal === "warn" ? `(warn only) ${message}` : message];
 }
 
 /** The gate and its report share the same verdict, including for old pending runs. */
@@ -216,13 +201,9 @@ export function evaluateRunPolicy(state: PipelineState, findings = defineFinding
   const verdict = evaluatePolicy(
     state.pending_completion?.verification,
     resolveVerificationPolicy(state.verification_policy),
+    findings.length > 0,
   );
-  if (findings.length === 0) return verdict;
-  return {
-    ...verdict,
-    status: "blocked",
-    reasons: [...findings.map(({ message }) => message), ...verdict.reasons],
-  };
+  return { ...verdict, reasons: [...findings.map(({ message }) => message), ...verdict.reasons] };
 }
 
 /**
@@ -245,7 +226,7 @@ export function refreshDefineOutcome(state: PipelineState, findings: ReturnType<
   const added = findings.map(({ message }) => message).filter(message => !recorded.has(message));
   if (added.length === 0) return state;
   const reasons = [...priorReasons, ...added];
-  const report = validateDocument(documentSections(state.sections));
+  const report = runDocumentReport(state.sections);
   const recalculated = ["Self-check complete", "Hard-output score: ", DETERMINISTIC_VIOLATIONS_PREFIX];
   const summary = pending.summary.split("\n").filter(line =>
     !recalculated.some(prefix => line.startsWith(prefix))).join("\n");

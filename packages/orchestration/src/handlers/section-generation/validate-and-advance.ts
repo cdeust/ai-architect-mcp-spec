@@ -26,7 +26,8 @@ import {
 } from "../../types/state.js";
 import { deriveDefineDecisions, findDraftDecisionConflicts } from "../../define-decisions.js";
 import { revisionViolations } from "../../define-revision.js";
-import { defineUnseenCharacters, projectionViolation } from "../../define-draft.js";
+import { projectionViolation, unseenViolation } from "../../define-draft.js";
+import { documentRuleViolations } from "../../document-rules.js";
 import { shareViolation } from "../../section-share.js";
 import { validateSection } from "@prd-gen/validation";
 // SectionType is not imported: every section type in this module arrives as
@@ -252,10 +253,11 @@ export function validateAndAdvance(
   violations.push(...shareViolation(state, active.section_type, draft));
   // The Define a planning run delivers is refused here, where its section is drafted, not after every paid step (#485).
   violations.push(...projectionViolation(state, active.section_type, draft));
+  // A rule on the whole document is held to the section that breaks it, while its drafter can still repair it.
+  violations.push(...documentRuleViolations(state, active.section_type, draft).filter((violation) => !violations.includes(violation)));
   // What the operator approves is what the model that builds the change reads: a Define text holds no character
-  // either could miss (@prd-gen/core readable-text.ts, architect-os §282), refused here, by its code point and path.
-  violations.push(...defineUnseenCharacters(state, active.section_type, draft)
-    .map((refusal) => `[unseen_character] ${refusal}. Write plain text: no invisible character, no tab, no carriage return alone, and no emoji presentation selector U+FE0F after an emoji.`));
+  // either could miss (@prd-gen/core readable-text.ts, architect-os §282), refused here, by its identifier and code point.
+  violations.push(...unseenViolation(state, active.section_type, draft));
   const advisories = report.violations
     .filter((v) => !isBlockingViolation(v))
     .map((v) => `[${v.rule}] ${v.message}`);

@@ -6,7 +6,7 @@
  */
 
 import { describe, it, expect } from "vitest";
-import { validateDocument } from "@prd-gen/validation";
+import { applicableDocumentRules, validateDocument } from "@prd-gen/validation";
 import {
   makeCannedDispatcher,
   newPipelineState,
@@ -51,12 +51,13 @@ function selfCheckState(prd_context: PipelineState["prd_context"]): PipelineStat
 }
 
 describe("self-check queues the quality score of its document (#121)", () => {
-  it("queues one score with the figures of validateDocument", () => {
+  it("queues one score with the figures of validateDocument, for the rules its sections can satisfy", () => {
     const out = step({ state: selfCheckState("feature"), result: undefined });
     expect(out.state.current_step).toBe("implementation_gate");
     expect(out.state.pending_completion).not.toBeNull();
 
-    const report = validateDocument(SECTIONS.map((s) => ({ type: s.section_type, content: s.content! })));
+    const report = validateDocument(SECTIONS.map((s) => ({ type: s.section_type, content: s.content! })),
+      applicableDocumentRules(SECTIONS.map((s) => s.section_type)));
     // The fixture has a finding, so the figures below are not all trivial.
     expect(report.violations.length).toBeGreaterThan(0);
     expect(report.rulesPassed.length).toBeLessThan(report.rulesChecked.length);

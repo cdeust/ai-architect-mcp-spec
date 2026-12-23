@@ -13,6 +13,7 @@ export {
   validateDefineReadiness,
   type PublicationPolicy,
 } from "./hard-output-rules/rules/define-readiness.js";
+export { checkDocumentRule, applicableDocumentRules } from "./hard-output-rules/document-checks.js";
 export { validateCrossReferences } from "./cross-ref-validator.js";
 export {
   checkSymbolExistence,

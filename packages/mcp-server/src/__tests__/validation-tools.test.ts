@@ -8,7 +8,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { SectionTypeSchema } from "@prd-gen/core";
+import { PRDContextSchema, SectionTypeSchema } from "@prd-gen/core";
 import { MAX_RESPONSE_CHARS } from "@prd-gen/orchestration";
 import { validateDocument, validateSection } from "@prd-gen/validation";
 import { REPORT_PAGING_DESCRIPTION } from "../page-validation-report.js";
@@ -86,6 +86,10 @@ describe("the validation tools, over MCP", () => {
                 properties: { type: type("Section type"), content: { type: "string", description: "Section content" } },
               }),
             },
+            prd_context: {
+              type: "string", enum: [...PRDContextSchema.options],
+              description: "The kind of the PRD. A cross-section check that only a section this kind does not have can satisfy is left out: a proposal or a poc has no testing section, so its criteria name no test. Without it, every check applies.",
+            },
             ...paging,
           },
         }),
@@ -105,6 +109,18 @@ describe("the validation tools, over MCP", () => {
     expect(plain.symbolExistence).toBeUndefined();
     const checked = await reportOf(name, { ...args, known_symbols });
     expect(checked.symbolExistence).toMatchObject({ knownSymbols: 1, unresolvedSymbols: [{ symbol: "Ghost.run" }] });
+  });
+
+  it("holds a PRD to the checks its kind can satisfy: a proposal has no testing section, a feature has one", async () => {
+    const sections = [
+      { type: "requirements", content: "| ID | Requirement |\n|---|---|\n| FR-001 | The button copies the text. |\n| FR-002 | The page shows the count. |" },
+      { type: "acceptance_criteria", content: "- AC-001: Given a text, when the user copies it, then the clipboard holds it (FR-001)." },
+    ];
+    const coverage = async (kind: object) => (await reportOf("validate_prd_document", { sections, ...kind })).violations
+      .map(({ rule }: { rule: string }) => rule).filter((rule: string) => rule.endsWith("_coverage"));
+    expect(await coverage({ prd_context: "proposal" })).toEqual(["fr_to_ac_coverage"]);
+    expect(await coverage({ prd_context: "feature" })).toEqual(["fr_to_ac_coverage", "ac_to_test_coverage"]);
+    expect(await coverage({})).toEqual(["fr_to_ac_coverage", "ac_to_test_coverage"]);
   });
 
   it.each(cases)("%s answers the page asked for, and refuses an offset no report has", async (name, args) => {

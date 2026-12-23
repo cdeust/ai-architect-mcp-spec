@@ -26,7 +26,7 @@ import {
   appendError,
   type PipelineState,
 } from "../types/state.js";
-import { validateDocument } from "@prd-gen/validation";
+import { runDocumentReport } from "../document-rules.js";
 import { buildMechanicalVerdicts } from "@prd-gen/verification";
 import {
   type Claim,
@@ -93,7 +93,7 @@ function finalize(
   totalSubjectiveClaims = 0,
   judgedClaims: readonly Claim[] = [],
 ) {
-  const docReport = validateDocument(documentSections(state.sections));
+  const docReport = runDocumentReport(state.sections);
   const { report: verificationReport, observations } = concludeWithObservations(verdicts, judgedClaims);
 
   // The sections of the PRD: the JIRA tickets, stored beside them, are not counted.

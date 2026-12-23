@@ -165,10 +165,20 @@ function checkIdNumberingGaps(
   return [];
 }
 
+/**
+ * The sections whose `AC-n` is a criterion of the document: the one that
+ * defines them and the one that tests them. Elsewhere it may name something
+ * else, such as the control NIST SP 800-53 calls `AC-17`: it was read as the
+ * seventeenth criterion, and the drafter of the criteria was asked for the
+ * ones before it (review 1 of #510).
+ */
+const CRITERIA_SECTIONS: ReadonlySet<SectionType> = new Set(["acceptance_criteria", "testing"]);
+
 // Document-Level AC Consistency
 export function checkDocumentACConsistency(
-  content: string,
+  sections: ReadonlyArray<{ type: SectionType; content: string }>,
 ): HardOutputRuleViolation[] {
+  const content = sections.filter(({ type }) => CRITERIA_SECTIONS.has(type)).map((s) => s.content).join("\n\n");
   const acPattern = new RegExp(`AC-${ID_NUMBER}`, "g");
   const acNumbers: number[] = [];
 
