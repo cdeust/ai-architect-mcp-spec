@@ -1,0 +1,284 @@
+-- When a loop asks once more, and when it stops.
+
+from Prim.Native.Nat use suc, ℕ
+pub from Rattle.decision_table.specs use Exits, Own, Printing, all_calls
+from Rattle.decision_table.specs use Section, ascii, tables
+from Rattle.row_search.specs use finds, held_section
+from native.Bool use eqb, leb, ltb
+from native.List use get_or, length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from Rattle.asked_again.types use
+    Again, AskUser, Attempt, Charged, DraftedAgain, Ended, Failed, Fewer, Hearing, Next, Passed,
+    PlanDraft, Proceed, Question, Reading, Refused, Repeated, Reply, Retried, Reviewed, Round,
+    SectionDraft, Settled, Step, Taken, Turn, Unusable
+-- MEANING
+-- ---- One row
+
+abbrev pub round : Round → Next
+round it =
+    cond it.nothing_open Settled
+      (cond it.fewer Fewer
+      (cond (cond it.allowance_left it.brings_new false) Charged
+      Ended))
+
+abbrev pub reply : Reply → Hearing
+reply it =
+    cond it.usable Taken
+      (cond it.heard_before Refused
+      Again)
+
+abbrev pub plan_draft : PlanDraft → Reading
+plan_draft it =
+    cond (cond it.covered it.sent_back false) Repeated
+      (cond it.covered Reviewed
+      (cond (cond it.names_refusal (cond it.heard_before false true) false) DraftedAgain
+      Unusable))
+
+abbrev pub section_draft : SectionDraft → Attempt
+section_draft it =
+    cond it.passes Passed
+      (cond (cond it.calibrated it.attempt_left false) Retried
+      (cond (cond (cond it.calibrated false true) it.progress false) Retried
+      Failed))
+
+abbrev pub clarification : Turn → Step
+clarification it =
+    cond (cond it.asked it.proceeds false) Proceed
+      (cond (cond it.asked true it.below_minimum) Question
+      AskUser)
+
+-- ---- The rounds of a repair loop, for any number of rounds and of findings
+
+abbrev pub not : Bool → Bool
+not a = cond a false true
+
+abbrev pub is_empty : List ℕ → Bool
+is_empty [] = true
+is_empty (_ ∷ _) = false
+
+-- What the loop keeps: the rounds sent for repair, the last one first, and how many were charged to the allowance.
+-- The number of a finding stands for all that tells it from the others.
+pub record Loop : Type 0 where
+  pub sent : List (List ℕ)
+  pub charged : ℕ
+
+abbrev pub start : Loop
+start = record { sent = []; charged = 0; }
+
+-- An earlier round that left no more open than this one.
+abbrev pub is_as_small : (this earlier : List ℕ) → Bool
+is_as_small this earlier = leb (length earlier) (length this)
+
+-- `same` tells whether two findings are one that came back. It is any relation.
+abbrev pub came_before : (same : ℕ → ℕ → Bool) (sent : List (List ℕ)) (finding : ℕ) → Bool
+came_before same sent finding = finds (finds (λ one. same one finding)) sent
+
+abbrev pub review_of : (statements : ℕ) (same : ℕ → ℕ → Bool) → Loop → List ℕ → Round
+review_of statements same loop this = record {
+  nothing_open = is_empty this;
+  fewer = not (finds (is_as_small this) loop.sent);
+  allowance_left = ltb loop.charged statements;
+  brings_new = finds (λ finding. not (came_before same loop.sent finding)) this;
+}
+
+abbrev pub next_of : (statements : ℕ) (same : ℕ → ℕ → Bool) → Loop → List ℕ → Next
+next_of statements same loop this = round (review_of statements same loop this)
+
+abbrev pub is_sent : Next → Bool
+is_sent Settled = false
+is_sent Fewer = true
+is_sent Charged = true
+is_sent Ended = false
+
+abbrev pub charge : Next → ℕ → ℕ
+charge Settled charged = charged
+charge Fewer charged = charged
+charge Charged charged = suc charged
+charge Ended charged = charged
+
+abbrev pub after : Loop → List ℕ → Next → Loop
+after loop this next = record { sent = this ∷ loop.sent; charged = charge next loop.charged; }
+
+-- How many rounds are sent for repair, until the first that is not.
+abbrev pub repairs :
+    (statements : ℕ) (same : ℕ → ℕ → Bool) (loop : Loop) (rounds : List (List ℕ)) → ℕ
+repairs statements same loop [] = 0
+repairs statements same loop (this ∷ later) =
+    cond (is_sent (next_of statements same loop this))
+      (suc (repairs statements same (after loop this (next_of statements same loop this)) later))
+      0
+
+-- ---- The replies to one question, for any number of replies
+
+-- What a reply that can't be used says: the reason, or its words. The number stands for the text.
+pub record Said : Type 0 where
+  pub usable : Bool
+  pub says : ℕ
+
+abbrev pub answer_of : (heard : List ℕ) → Said → Reply
+answer_of heard it = record { usable = it.usable; heard_before = finds (eqb it.says) heard; }
+
+abbrev pub is_again : Hearing → Bool
+is_again Taken = false
+is_again Again = true
+is_again Refused = false
+
+-- How many times the question is asked again, until a reply that is taken or that ends the loop.
+abbrev pub asks : (heard : List ℕ) → List Said → ℕ
+asks heard [] = 0
+asks heard (it ∷ later) = cond (is_again (reply (answer_of heard it))) (suc (asks (it.says ∷ heard) later)) 0
+
+-- ---- The table
+
+abbrev pub round_name : Next → List ℕ
+round_name Settled = ascii "settled"
+round_name Fewer = ascii "fewer"
+round_name Charged = ascii "charged"
+round_name Ended = ascii "ended"
+
+abbrev pub round_cells : Round → List Bool
+round_cells it =
+    [ it.nothing_open, it.fewer, it.allowance_left, it.brings_new ]
+
+abbrev pub round_of : (cells : List Bool) → Round
+round_of cells = record {
+  nothing_open = get_or cells 0 false;
+  fewer = get_or cells 1 false;
+  allowance_left = get_or cells 2 false;
+  brings_new = get_or cells 3 false;
+}
+
+abbrev pub round_answer : (cells : List Bool) → List ℕ
+round_answer cells = round_name (round (round_of cells))
+
+abbrev pub round_section : Section
+round_section = record {
+  name = ascii "round\t";
+  title = ascii "nothing_open\tfewer\tallowance_left\tbrings_new\tround";
+  columns = 4;
+  answer = round_answer;
+}
+
+abbrev pub reply_name : Hearing → List ℕ
+reply_name Taken = ascii "taken"
+reply_name Again = ascii "again"
+reply_name Refused = ascii "refused"
+
+abbrev pub reply_cells : Reply → List Bool
+reply_cells it =
+    [ it.usable, it.heard_before ]
+
+abbrev pub reply_of : (cells : List Bool) → Reply
+reply_of cells = record {
+  usable = get_or cells 0 false;
+  heard_before = get_or cells 1 false;
+}
+
+abbrev pub reply_answer : (cells : List Bool) → List ℕ
+reply_answer cells = reply_name (reply (reply_of cells))
+
+abbrev pub reply_section : Section
+reply_section = record {
+  name = ascii "reply\t";
+  title = ascii "usable\theard_before\treply";
+  columns = 2;
+  answer = reply_answer;
+}
+
+abbrev pub plan_draft_name : Reading → List ℕ
+plan_draft_name Reviewed = ascii "reviewed"
+plan_draft_name Repeated = ascii "repeated"
+plan_draft_name DraftedAgain = ascii "again"
+plan_draft_name Unusable = ascii "unusable"
+
+abbrev pub plan_draft_cells : PlanDraft → List Bool
+plan_draft_cells it =
+    [ it.covered, it.sent_back, it.names_refusal, it.heard_before ]
+
+abbrev pub plan_draft_of : (cells : List Bool) → PlanDraft
+plan_draft_of cells = record {
+  covered = get_or cells 0 false;
+  sent_back = get_or cells 1 false;
+  names_refusal = get_or cells 2 false;
+  heard_before = get_or cells 3 false;
+}
+
+abbrev pub plan_draft_answer : (cells : List Bool) → List ℕ
+plan_draft_answer cells = plan_draft_name (plan_draft (plan_draft_of cells))
+
+abbrev pub plan_draft_section : Section
+plan_draft_section = record {
+  name = ascii "plan_draft\t";
+  title = ascii "covered\tsent_back\tnames_refusal\theard_before\tplan_draft";
+  columns = 4;
+  answer = plan_draft_answer;
+}
+
+abbrev pub section_draft_name : Attempt → List ℕ
+section_draft_name Passed = ascii "passed"
+section_draft_name Retried = ascii "again"
+section_draft_name Failed = ascii "failed"
+
+abbrev pub section_draft_cells : SectionDraft → List Bool
+section_draft_cells it =
+    [ it.passes, it.calibrated, it.attempt_left, it.progress ]
+
+abbrev pub section_draft_of : (cells : List Bool) → SectionDraft
+section_draft_of cells = record {
+  passes = get_or cells 0 false;
+  calibrated = get_or cells 1 false;
+  attempt_left = get_or cells 2 false;
+  progress = get_or cells 3 false;
+}
+
+abbrev pub section_draft_answer : (cells : List Bool) → List ℕ
+section_draft_answer cells = section_draft_name (section_draft (section_draft_of cells))
+
+abbrev pub section_draft_section : Section
+section_draft_section = record {
+  name = ascii "section_draft\t";
+  title = ascii "passes\tcalibrated\tattempt_left\tprogress\tsection_draft";
+  columns = 4;
+  answer = section_draft_answer;
+}
+
+abbrev pub clarification_name : Step → List ℕ
+clarification_name Proceed = ascii "proceed"
+clarification_name Question = ascii "question"
+clarification_name AskUser = ascii "ask"
+
+abbrev pub clarification_cells : Turn → List Bool
+clarification_cells it =
+    [ it.asked, it.proceeds, it.below_minimum ]
+
+abbrev pub clarification_of : (cells : List Bool) → Turn
+clarification_of cells = record {
+  asked = get_or cells 0 false;
+  proceeds = get_or cells 1 false;
+  below_minimum = get_or cells 2 false;
+}
+
+abbrev pub clarification_answer : (cells : List Bool) → List ℕ
+clarification_answer cells = clarification_name (clarification (clarification_of cells))
+
+abbrev pub clarification_section : Section
+clarification_section = record {
+  name = ascii "clarification\t";
+  title = ascii "asked\tproceeds\tbelow_minimum\tclarification";
+  columns = 3;
+  answer = clarification_answer;
+}
+
+abbrev pub table : List ℕ
+table =
+    tables [ held_section, round_section, reply_section, plan_draft_section, section_draft_section, clarification_section ]
+
+-- The committed file: the table as a constant of TypeScript. The table has no backquote, no backslash and no
+-- dollar sign, so that the constant is the table itself.
+abbrev pub output_begins : List ℕ
+output_begins =
+    ascii "// Written by rattle/asked_again, a proved program. Do not edit: CI proves it, runs it and compares.\nexport const ASKED_AGAIN_TABLE = `"
+
+abbrev pub output : List ℕ
+output = output_begins ++ (table ++ ascii "`;\n")

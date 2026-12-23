@@ -1,0 +1,54 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+mod Drafts
+mod Guarantee
+mod Reading
+mod Replies
+mod Rounds
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.std.specs.Lemmas.Claims use only_own
+from Rattle.asked_again.crate.needs use main-returns-goal, output-returns-goal
+from Rattle.asked_again.specs use Exits, output
+from std.List use List, [], append-nil, append_assoc, ◌++◌
+from Prim.Native.Nat use ℕ
+from std.Path use subst, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+pub main-returns {𝓁} : main-returns-goal {𝓁}
+main-returns known _ ends =
+    let is : known.deref.result.now ≡ output = known.deref.ensures.value ∙ known.output.ensures.value in
+    rw (only_own ends) (record {
+      plain = tt;
+      io = subst (λ it. Exits it known.print.result known.print.io) is known.print.ensures.io;
+    })
+
+-- What the text has after each addition to it.
+joined : {s0 s1 s2 s3 s4 s5 s6 s7 first t1 t2 t3 t4 t5 t6 last : List ℕ}
+    → s0 ≡ []
+    → s1 ≡ s0 ++ first
+    → s2 ≡ s1 ++ t1
+    → s3 ≡ s2 ++ t2
+    → s4 ≡ s3 ++ t3
+    → s5 ≡ s4 ++ t4
+    → s6 ≡ s5 ++ t5
+    → s7 ≡ s6 ++ t6
+    → {all : List ℕ}
+    → all ≡ s7 ++ last
+    → all ≡ first ++ ((t1 ++ (t2 ++ (t3 ++ (t4 ++ (t5 ++ (t6 ++ [])))))) ++ last)
+joined is0 is1 is2 is3 is4 is5 is6 is7 is = grind default_tactic
+
+pub output-returns {𝓁} : output-returns-goal {𝓁}
+output-returns known =
+    joined
+      known.new-text.ensures.value
+      known.push_text.ensures.value
+      known.push_table.ensures.value
+      known.push_table-2.ensures.value
+      known.push_table-3.ensures.value
+      known.push_table-4.ensures.value
+      known.push_table-5.ensures.value
+      known.push_table-6.ensures.value
+      known.push_text-2.ensures.value

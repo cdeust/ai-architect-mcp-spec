@@ -1,0 +1,134 @@
+-- The reader gets each decision itself from the printed table.
+
+from Rattle.decision_table.specs use Fits, is_in_line, read
+from Rattle.decision_table.specs.Lemmas.Reading use reads_back
+from Rattle.asked_again.specs use
+    clarification, clarification_cells, clarification_name, clarification_of, clarification_section,
+    plan_draft, plan_draft_cells, plan_draft_name, plan_draft_of, plan_draft_section, reply,
+    reply_cells, reply_name, reply_of, reply_section, round, round_cells, round_name, round_of,
+    round_section, section_draft, section_draft_cells, section_draft_name, section_draft_of,
+    section_draft_section, table
+from Rattle.asked_again.types use
+    Again, AskUser, Attempt, Charged, DraftedAgain, Ended, Failed, Fewer, Hearing, Next, Passed,
+    PlanDraft, Proceed, Question, Reading, Refused, Repeated, Reply, Retried, Reviewed, Round,
+    SectionDraft, Settled, Step, Taken, Turn, Unusable
+from Rattle.row_search.specs use answer_name, held, held_cells, held_section
+from Rattle.row_search.specs.Lemmas.Search use held_fits
+from Rattle.row_search.types use Tally
+from std.Bool use Bool, true
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+round_name_fits : (it : Next) → is_in_line (round_name it) ≡ true
+round_name_fits Settled = refl
+round_name_fits Fewer = refl
+round_name_fits Charged = refl
+round_name_fits Ended = refl
+
+round_fits : Fits round_section
+round_fits =
+    (refl, refl, refl, λ (cells : List Bool). round_name_fits (round (round_of cells)))
+
+reply_name_fits : (it : Hearing) → is_in_line (reply_name it) ≡ true
+reply_name_fits Taken = refl
+reply_name_fits Again = refl
+reply_name_fits Refused = refl
+
+reply_fits : Fits reply_section
+reply_fits =
+    (refl, refl, refl, λ (cells : List Bool). reply_name_fits (reply (reply_of cells)))
+
+plan_draft_name_fits : (it : Reading) → is_in_line (plan_draft_name it) ≡ true
+plan_draft_name_fits Reviewed = refl
+plan_draft_name_fits Repeated = refl
+plan_draft_name_fits DraftedAgain = refl
+plan_draft_name_fits Unusable = refl
+
+plan_draft_fits : Fits plan_draft_section
+plan_draft_fits =
+    (refl, refl, refl, λ (cells : List Bool). plan_draft_name_fits (plan_draft (plan_draft_of cells)))
+
+section_draft_name_fits : (it : Attempt) → is_in_line (section_draft_name it) ≡ true
+section_draft_name_fits Passed = refl
+section_draft_name_fits Retried = refl
+section_draft_name_fits Failed = refl
+
+section_draft_fits : Fits section_draft_section
+section_draft_fits =
+    (refl, refl, refl, λ (cells : List Bool). section_draft_name_fits (section_draft (section_draft_of cells)))
+
+clarification_name_fits : (it : Step) → is_in_line (clarification_name it) ≡ true
+clarification_name_fits Proceed = refl
+clarification_name_fits Question = refl
+clarification_name_fits AskUser = refl
+
+clarification_fits : Fits clarification_section
+clarification_fits =
+    (refl, refl, refl, λ (cells : List Bool). clarification_name_fits (clarification (clarification_of cells)))
+
+pub reads_held : (it : Tally)
+    → read held_section.name (held_cells it) table ≡ some (answer_name (held it))
+reads_held it =
+    reads_back
+      []
+      held_section
+      [ round_section, reply_section, plan_draft_section, section_draft_section, clarification_section ]
+      (held_cells it)
+      tt
+      held_fits refl
+
+pub reads_round : (it : Round)
+    → read round_section.name (round_cells it) table ≡ some (round_name (round it))
+reads_round it =
+    reads_back
+      [ held_section ]
+      round_section
+      [ reply_section, plan_draft_section, section_draft_section, clarification_section ]
+      (round_cells it)
+      ((refl, held_fits), tt)
+      round_fits refl
+
+pub reads_reply : (it : Reply)
+    → read reply_section.name (reply_cells it) table ≡ some (reply_name (reply it))
+reads_reply it =
+    reads_back
+      [ held_section, round_section ]
+      reply_section
+      [ plan_draft_section, section_draft_section, clarification_section ]
+      (reply_cells it)
+      ((refl, held_fits), ((refl, round_fits), tt))
+      reply_fits refl
+
+pub reads_plan_draft : (it : PlanDraft)
+    → read plan_draft_section.name (plan_draft_cells it) table ≡ some (plan_draft_name (plan_draft it))
+reads_plan_draft it =
+    reads_back
+      [ held_section, round_section, reply_section ]
+      plan_draft_section
+      [ section_draft_section, clarification_section ]
+      (plan_draft_cells it)
+      ((refl, held_fits), ((refl, round_fits), ((refl, reply_fits), tt)))
+      plan_draft_fits refl
+
+pub reads_section_draft : (it : SectionDraft)
+    → read section_draft_section.name (section_draft_cells it) table ≡ some (section_draft_name (section_draft it))
+reads_section_draft it =
+    reads_back
+      [ held_section, round_section, reply_section, plan_draft_section ]
+      section_draft_section
+      [ clarification_section ]
+      (section_draft_cells it)
+      ((refl, held_fits), ((refl, round_fits), ((refl, reply_fits), ((refl, plan_draft_fits), tt))))
+      section_draft_fits refl
+
+pub reads_clarification : (it : Turn)
+    → read clarification_section.name (clarification_cells it) table ≡ some (clarification_name (clarification it))
+reads_clarification it =
+    reads_back
+      [ held_section, round_section, reply_section, plan_draft_section, section_draft_section ]
+      clarification_section
+      []
+      (clarification_cells it)
+      ((refl, held_fits), ((refl, round_fits), ((refl, reply_fits), ((refl, plan_draft_fits), ((refl, section_draft_fits), tt)))))
+      clarification_fits refl

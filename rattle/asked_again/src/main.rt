@@ -1,0 +1,438 @@
+//! When a loop of the server asks a model or a person once more, and when it stops, each decision for every
+//! combination of what it reads.
+//!
+//! `round` reads what a review left open, `reply` an answer that the server may not be able to use, `plan_draft` a
+//! drafted plan, `section_draft` the checked draft of a section, and `clarification` whether the user has said
+//! enough. No decision reads a number of rounds that somebody chose. Each is proved to be its specification.
+//! `proofs/Rounds.antt` and `proofs/Replies.antt` say what the loops come to over any number of rounds and of
+//! replies: when they end, and how many times they ask at most.
+//!
+//! `main` is proved to write `specs.output` and nothing else. `packages/orchestration/src/decisions/asked-
+//! again.table.ts` is that output, and `asked-again.ts` reads each decision from there.
+
+#![targets("x86_64-linux")]
+
+use decision_table::{Decision, print, push_table};
+use row_search::TallyTable;
+
+/// What a review left open, after the rounds before it.
+#[derive(Clone, Copy)]
+pub struct Round {
+    /// The review left no finding open.
+    nothing_open: bool,
+    /// It left fewer open than every round before it. A first round does.
+    fewer: bool,
+    /// Fewer rounds were charged to the allowance than what is reviewed has statements.
+    allowance_left: bool,
+    /// It holds a finding that no round before it held.
+    brings_new: bool,
+}
+
+/// What follows a review.
+#[derive(Clone, Copy)]
+pub enum Next {
+    Settled,
+    /// Sent for repair, since less is open than ever.
+    Fewer,
+    /// Sent for repair, for the new finding, and charged to the allowance.
+    Charged,
+    Ended,
+}
+
+#[total]
+pub fn round(it: Round) -> Next
+    ensures { result ≡ specs.round it }
+{
+    if it.nothing_open {
+        return Next::Settled;
+    }
+    if it.fewer {
+        return Next::Fewer;
+    }
+    if it.allowance_left && it.brings_new { Next::Charged } else { Next::Ended }
+}
+
+#[total]
+fn round_name(it: Next) -> &'static str
+    ensures { result.now ≡ specs.round_name it }
+{
+    match it {
+        Next::Settled => "settled",
+        Next::Fewer => "fewer",
+        Next::Charged => "charged",
+        Next::Ended => "ended",
+    }
+}
+
+/// An answer to a question of the server.
+#[derive(Clone, Copy)]
+pub struct Reply {
+    usable: bool,
+    /// The same reason, or the same words, came before in this loop.
+    heard_before: bool,
+}
+
+/// What follows an answer.
+#[derive(Clone, Copy)]
+pub enum Hearing {
+    Taken,
+    Again,
+    Refused,
+}
+
+#[total]
+pub fn reply(it: Reply) -> Hearing
+    ensures { result ≡ specs.reply it }
+{
+    if it.usable {
+        return Hearing::Taken;
+    }
+    if it.heard_before { Hearing::Refused } else { Hearing::Again }
+}
+
+#[total]
+fn reply_name(it: Hearing) -> &'static str
+    ensures { result.now ≡ specs.reply_name it }
+{
+    match it {
+        Hearing::Taken => "taken",
+        Hearing::Again => "again",
+        Hearing::Refused => "refused",
+    }
+}
+
+/// A drafted plan.
+#[derive(Clone, Copy)]
+pub struct PlanDraft {
+    /// It is a plan, and covers every criterion of the Define.
+    covered: bool,
+    /// The review sent back a plan of the same bytes before.
+    sent_back: bool,
+    /// The reason it is no such plan can be named to its drafter.
+    names_refusal: bool,
+    /// The drafter has read that reason.
+    heard_before: bool,
+}
+
+/// What follows a drafted plan.
+#[derive(Clone, Copy)]
+pub enum Reading {
+    Reviewed,
+    Repeated,
+    DraftedAgain,
+    Unusable,
+}
+
+#[total]
+pub fn plan_draft(it: PlanDraft) -> Reading
+    ensures { result ≡ specs.plan_draft it }
+{
+    if it.covered && it.sent_back {
+        return Reading::Repeated;
+    }
+    if it.covered {
+        return Reading::Reviewed;
+    }
+    if it.names_refusal && !it.heard_before { Reading::DraftedAgain } else { Reading::Unusable }
+}
+
+#[total]
+fn plan_draft_name(it: Reading) -> &'static str
+    ensures { result.now ≡ specs.plan_draft_name it }
+{
+    match it {
+        Reading::Reviewed => "reviewed",
+        Reading::Repeated => "repeated",
+        Reading::DraftedAgain => "again",
+        Reading::Unusable => "unusable",
+    }
+}
+
+/// The checked draft of a section.
+#[derive(Clone, Copy)]
+pub struct SectionDraft {
+    /// No rule that blocks refuses it.
+    passes: bool,
+    /// The run measures how many attempts are worth it, and so counts them. The server starts no such run.
+    calibrated: bool,
+    /// Fewer attempts were made than such a run allows.
+    attempt_left: bool,
+    /// The round of its violations is sent for repair.
+    progress: bool,
+}
+
+/// What follows the draft of a section.
+#[derive(Clone, Copy)]
+pub enum Attempt {
+    Passed,
+    Retried,
+    Failed,
+}
+
+#[total]
+pub fn section_draft(it: SectionDraft) -> Attempt
+    ensures { result ≡ specs.section_draft it }
+{
+    if it.passes {
+        return Attempt::Passed;
+    }
+    if it.calibrated && it.attempt_left {
+        return Attempt::Retried;
+    }
+    if !it.calibrated && it.progress { Attempt::Retried } else { Attempt::Failed }
+}
+
+#[total]
+fn section_draft_name(it: Attempt) -> &'static str
+    ensures { result.now ≡ specs.section_draft_name it }
+{
+    match it {
+        Attempt::Passed => "passed",
+        Attempt::Retried => "again",
+        Attempt::Failed => "failed",
+    }
+}
+
+/// Where the questions about a request stand.
+#[derive(Clone, Copy)]
+pub struct Turn {
+    /// The user was asked whether to go on.
+    asked: bool,
+    /// They said that they have said enough.
+    proceeds: bool,
+    /// Fewer questions were answered than such a request needs.
+    below_minimum: bool,
+}
+
+/// What follows an answer of the user.
+#[derive(Clone, Copy)]
+pub enum Step {
+    Proceed,
+    /// One more question about the request.
+    Question,
+    /// Whether they have said enough.
+    AskUser,
+}
+
+#[total]
+pub fn clarification(it: Turn) -> Step
+    ensures { result ≡ specs.clarification it }
+{
+    if it.asked && it.proceeds {
+        return Step::Proceed;
+    }
+    if it.asked || it.below_minimum { Step::Question } else { Step::AskUser }
+}
+
+#[total]
+fn clarification_name(it: Step) -> &'static str
+    ensures { result.now ≡ specs.clarification_name it }
+{
+    match it {
+        Step::Proceed => "proceed",
+        Step::Question => "question",
+        Step::AskUser => "ask",
+    }
+}
+
+struct RoundTable;
+
+impl Decision for RoundTable {
+    ghost name = { specs.round_section.name };
+    ghost title = { specs.round_section.title };
+    ghost columns = { 4 };
+    ghost answer = { specs.round_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "round\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "nothing_open\tfewer\tallowance_left\tbrings_new\tround"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        4
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        round_name(round(Round {
+            nothing_open: cells[0],
+            fewer: cells[1],
+            allowance_left: cells[2],
+            brings_new: cells[3],
+        }))
+    }
+}
+
+struct ReplyTable;
+
+impl Decision for ReplyTable {
+    ghost name = { specs.reply_section.name };
+    ghost title = { specs.reply_section.title };
+    ghost columns = { 2 };
+    ghost answer = { specs.reply_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "reply\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "usable\theard_before\treply"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        2
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        reply_name(reply(Reply {
+            usable: cells[0],
+            heard_before: cells[1],
+        }))
+    }
+}
+
+struct PlanDraftTable;
+
+impl Decision for PlanDraftTable {
+    ghost name = { specs.plan_draft_section.name };
+    ghost title = { specs.plan_draft_section.title };
+    ghost columns = { 4 };
+    ghost answer = { specs.plan_draft_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "plan_draft\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "covered\tsent_back\tnames_refusal\theard_before\tplan_draft"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        4
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        plan_draft_name(plan_draft(PlanDraft {
+            covered: cells[0],
+            sent_back: cells[1],
+            names_refusal: cells[2],
+            heard_before: cells[3],
+        }))
+    }
+}
+
+struct SectionDraftTable;
+
+impl Decision for SectionDraftTable {
+    ghost name = { specs.section_draft_section.name };
+    ghost title = { specs.section_draft_section.title };
+    ghost columns = { 4 };
+    ghost answer = { specs.section_draft_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "section_draft\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "passes\tcalibrated\tattempt_left\tprogress\tsection_draft"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        4
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        section_draft_name(section_draft(SectionDraft {
+            passes: cells[0],
+            calibrated: cells[1],
+            attempt_left: cells[2],
+            progress: cells[3],
+        }))
+    }
+}
+
+struct TurnTable;
+
+impl Decision for TurnTable {
+    ghost name = { specs.clarification_section.name };
+    ghost title = { specs.clarification_section.title };
+    ghost columns = { 3 };
+    ghost answer = { specs.clarification_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "clarification\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "asked\tproceeds\tbelow_minimum\tclarification"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        3
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        clarification_name(clarification(Turn {
+            asked: cells[0],
+            proceeds: cells[1],
+            below_minimum: cells[2],
+        }))
+    }
+}
+
+#[total]
+fn push_text(text: &mut Vec<u8>, more: &str)
+    ensures { text.new ≡ text.old ++ more.now }
+{
+    text.extend_from_slice(more.as_bytes());
+}
+
+/// The table as a constant of TypeScript.
+#[total]
+fn output() -> Vec<u8>
+    ensures { result ≡ specs.output }
+{
+    let mut text = Vec::new();
+    push_text(
+        &mut text,
+        "// Written by rattle/asked_again, a proved program. Do not edit: CI proves it, runs it and compares.\nexport const ASKED_AGAIN_TABLE = `",
+    );
+    push_table::<TallyTable>(&mut text);
+    push_table::<RoundTable>(&mut text);
+    push_table::<ReplyTable>(&mut text);
+    push_table::<PlanDraftTable>(&mut text);
+    push_table::<SectionDraftTable>(&mut text);
+    push_table::<TurnTable>(&mut text);
+    push_text(&mut text, "`;\n");
+    text
+}
+
+#[never_panics]
+fn main() -> u8
+    always io { specs.Own (specs.Printing specs.output) io.log }
+    ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
+{
+    print(&output())
+}

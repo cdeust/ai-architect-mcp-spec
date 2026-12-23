@@ -1,0 +1,137 @@
+-- What the replies to one question come to, for any number of them.
+
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.asked_again.specs use Said, asks, is_again, reply, answer_of
+from Rattle.asked_again.types use Again, Hearing, Refused, Reply, Taken
+from Rattle.row_search.specs use Among, finds
+from Rattle.row_search.specs.Lemmas.Search use found_is_some_row, some_row_is_found
+from native.Bool use eqb, eqb-eq-true_iff
+from native.List use length
+from std.Bool use Bool, cond, false, false≢true, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+when_again : (it : Reply) → reply it ≡ Again → (it.usable ≡ false) × (it.heard_before ≡ false)
+when_again it is = grind_qf
+
+-- ---- The kinds of replies that were not heard yet
+
+abbrev is_heard : (heard : List ℕ) → ℕ → Bool
+is_heard heard kind = finds (eqb kind) heard
+
+abbrev unheard : (heard kinds : List ℕ) → ℕ
+unheard heard [] = 0
+unheard heard (kind ∷ later) = cond (is_heard heard kind) (unheard heard later) (suc (unheard heard later))
+
+at_most_all : (heard kinds : List ℕ) → unheard heard kinds ≤ length kinds
+at_most_all heard [] = omega
+at_most_all heard (kind ∷ later) = by_heard (is_heard heard kind) (at_most_all heard later) where
+  by_heard : (this : Bool)
+      → unheard heard later ≤ length later
+      → cond this (unheard heard later) (suc (unheard heard later)) ≤ suc (length later)
+  by_heard true rest = omega rest
+  by_heard false rest = omega rest
+
+-- What was heard stays heard.
+still_heard : (heard : List ℕ) (new kind : ℕ)
+    → is_heard heard kind ≡ true
+    → is_heard (new ∷ heard) kind ≡ true
+still_heard heard new kind is = by_new (eqb kind new) refl where
+  by_new : (this : Bool) → eqb kind new ≡ this → is_heard (new ∷ heard) kind ≡ true
+  by_new true it = some_row_is_found (eqb kind) (new ∷ heard) new (inl refl) it
+  by_new false it =
+      let one = found_is_some_row (eqb kind) heard is in
+      some_row_is_found (eqb kind) (new ∷ heard) one.0 (inr one.1) one.2
+
+no_more : (heard : List ℕ) (new : ℕ) (kinds : List ℕ)
+    → unheard (new ∷ heard) kinds ≤ unheard heard kinds
+no_more heard new [] = omega
+no_more heard new (kind ∷ later) =
+    by_heard (is_heard heard kind) refl (is_heard (new ∷ heard) kind) refl
+      (no_more heard new later) where
+  by_heard : (before : Bool)
+      → is_heard heard kind ≡ before
+      → (now : Bool)
+      → is_heard (new ∷ heard) kind ≡ now
+      → unheard (new ∷ heard) later ≤ unheard heard later
+      → cond now (unheard (new ∷ heard) later) (suc (unheard (new ∷ heard) later))
+        ≤ cond before (unheard heard later) (suc (unheard heard later))
+  by_heard true _ true _ rest = rest
+  by_heard true was false is _ = absurd (false≢true (sym is ∙ still_heard heard new kind was))
+  by_heard false _ true _ rest = omega rest
+  by_heard false _ false _ rest = omega rest
+
+-- A reply that was not heard before leaves one kind less.
+one_less : (heard : List ℕ) (new : ℕ) (kinds : List ℕ)
+    → Among new kinds
+    → is_heard heard new ≡ false
+    → unheard (new ∷ heard) kinds < unheard heard kinds
+one_less heard new [] among _ = absurd among
+one_less heard new (kind ∷ later) (inl is) not_yet =
+    let now : is_heard (new ∷ heard) kind ≡ true =
+        some_row_is_found (eqb kind) (new ∷ heard) new (inl refl)
+          ((eqb-eq-true_iff kind new).1 (sym is)) in
+    let before : is_heard heard kind ≡ false = ap (is_heard heard) (sym is) ∙ not_yet in
+    let less = no_more heard new later in
+    omega
+      (ap (λ this. cond this (unheard (new ∷ heard) later) (suc (unheard (new ∷ heard) later))) now,
+        ap (λ this. cond this (unheard heard later) (suc (unheard heard later))) before, less)
+one_less heard new (kind ∷ later) (inr among) not_yet =
+    by_heard (is_heard heard kind) refl (is_heard (new ∷ heard) kind) refl
+      (one_less heard new later among not_yet) where
+  by_heard : (before : Bool)
+      → is_heard heard kind ≡ before
+      → (now : Bool)
+      → is_heard (new ∷ heard) kind ≡ now
+      → unheard (new ∷ heard) later < unheard heard later
+      → cond now (unheard (new ∷ heard) later) (suc (unheard (new ∷ heard) later))
+        < cond before (unheard heard later) (suc (unheard heard later))
+  by_heard true _ true _ rest = rest
+  by_heard true was false is _ = absurd (false≢true (sym is ∙ still_heard heard new kind was))
+  by_heard false _ true _ rest = omega rest
+  by_heard false _ false _ rest = omega rest
+
+-- ---- The loop
+
+asks_from : (heard kinds : List ℕ) (replies : List Said)
+    → ((it : Said) → Among it replies → Among it.says kinds)
+    → asks heard replies ≤ unheard heard kinds
+asks_from heard kinds [] _ = omega
+asks_from heard kinds (it ∷ later) known =
+    by_hearing (reply (answer_of heard it)) refl
+      (asks_from (it.says ∷ heard) kinds later (λ one among. known one (inr among))) where
+  by_hearing : (next : Hearing)
+      → reply (answer_of heard it) ≡ next
+      → asks (it.says ∷ heard) later ≤ unheard (it.says ∷ heard) kinds
+      → cond (is_again next) (suc (asks (it.says ∷ heard) later)) 0 ≤ unheard heard kinds
+  by_hearing Taken _ _ = omega
+  by_hearing Refused _ _ = omega
+  by_hearing Again is rest =
+      let less = one_less heard it.says kinds (known it (inl refl)) (when_again (answer_of heard it) is).1 in
+      omega (less, rest)
+
+-- A question is asked again at most once for each kind of reply that can't be used, however many replies come.
+pub each_kind_is_asked_once : (kinds : List ℕ) (replies : List Said)
+    → ((it : Said) → Among it replies → Among it.says kinds)
+    → asks [] replies ≤ length kinds
+each_kind_is_asked_once kinds replies known =
+    omega (asks_from [] kinds replies known, at_most_all [] kinds)
+
+-- A reply that says something new is answered by the question, whatever the number of replies before it.
+pub something_new_is_heard : (heard : List ℕ) (it : Said)
+    → it.usable ≡ false
+    → finds (eqb it.says) heard ≡ false
+    → reply (answer_of heard it) ≡ Again
+something_new_is_heard heard it unusable new = by_facts (answer_of heard it) unusable new where
+  by_facts : (it : Reply) → it.usable ≡ false → it.heard_before ≡ false → reply it ≡ Again
+  by_facts it unusable new = grind_qf
+
+pub a_usable_reply_is_taken : (it : Reply) → it.usable ≡ true → reply it ≡ Taken
+a_usable_reply_is_taken it usable = grind_qf
+
+-- The loop ends with no usable reply only when a reply repeats one.
+pub only_a_repetition_ends_it : (it : Reply)
+    → reply it ≡ Refused
+    → (it.usable ≡ false) × (it.heard_before ≡ true)
+only_a_repetition_ends_it it is = grind_qf

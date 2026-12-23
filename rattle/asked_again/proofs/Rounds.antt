@@ -1,0 +1,170 @@
+-- What a loop of repairs comes to, for any number of rounds and of findings.
+
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.asked_again.specs use
+    Loop, after, came_before, charge, is_as_small, is_empty, is_sent, next_of, not, repairs,
+    round, review_of, start
+from Rattle.asked_again.types use Charged, Ended, Fewer, Next, Round, Settled
+from Rattle.row_search.specs use Among, finds
+from Rattle.row_search.specs.Lemmas.Search use
+    found_is_some_row, none_counts, none_is_found, some_row_is_found
+from native.Bool use leb, leb-eq-false_iff, ltb, ltb-eq-true_iff
+from native.List use length
+from std.Bool use Bool, cond, false, false≢true, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- One round
+
+when_fewer : (it : Round) → round it ≡ Fewer → (it.nothing_open ≡ false) × (it.fewer ≡ true)
+when_fewer it is = grind_qf
+
+when_charged : (it : Round)
+    → round it ≡ Charged
+    → (it.nothing_open ≡ false) × (it.allowance_left ≡ true) × (it.brings_new ≡ true)
+when_charged it is = grind_qf
+
+denied : (a : Bool) → not a ≡ true → a ≡ false
+denied a is = grind_qf
+
+-- Fewer than a round is fewer than each.
+fewer_than_each : (this : List ℕ) (sent : List (List ℕ)) (earlier : List ℕ)
+    → not (finds (is_as_small this) sent) ≡ true
+    → Among earlier sent
+    → length this < length earlier
+fewer_than_each this sent earlier is among =
+    (leb-eq-false_iff (length earlier) (length this)).0
+      (none_counts (is_as_small this) sent earlier (denied (finds (is_as_small this) sent) is) among)
+
+-- ---- The loop ends
+
+abbrev repairs_after :
+    (statements : ℕ) (same : ℕ → ℕ → Bool) (loop : Loop) (this : List ℕ) (later : List (List ℕ)) (next : Next)
+    → ℕ
+repairs_after statements same loop this later next = repairs statements same (after loop this next) later
+
+-- After a round that was sent, `one`: what is left to repair is at most its findings and what is left of the
+-- allowance. Each repair lowers the first or spends of the second.
+left_to_repair : (statements : ℕ) (same : ℕ → ℕ → Bool) (loop : Loop) (one : List ℕ)
+    (rounds : List (List ℕ))
+    → Among one loop.sent
+    → loop.charged ≤ statements
+    → repairs statements same loop rounds + loop.charged ≤ length one + statements
+left_to_repair statements same loop one [] _ charged = omega charged
+left_to_repair statements same loop one (this ∷ later) among charged =
+    by_next (next_of statements same loop this) refl
+      (λ from. left_to_repair statements same (after loop this Fewer) this later (inl refl) from)
+      (λ from. left_to_repair statements same (after loop this Charged) one later (inr among) from) where
+  by_next : (next : Next)
+      → next_of statements same loop this ≡ next
+      → (loop.charged ≤ statements → repairs_after statements same loop this later Fewer + loop.charged ≤ length this + statements)
+      → (suc loop.charged ≤ statements → repairs_after statements same loop this later Charged + suc loop.charged ≤ length one + statements)
+      → cond (is_sent next) (suc (repairs_after statements same loop this later next)) 0 + loop.charged
+        ≤ length one + statements
+  by_next Settled _ _ _ = omega charged
+  by_next Ended _ _ _ = omega charged
+  by_next Fewer is others _ =
+      let less = fewer_than_each this loop.sent one
+        (when_fewer (review_of statements same loop this) is).1 among in
+      omega (less, others charged)
+  by_next Charged is _ others =
+      let left = (ltb-eq-true_iff loop.charged statements).0
+        (when_charged (review_of statements same loop this) is).1 in
+      omega (others left)
+
+-- However many rounds come, whatever they hold, and whatever tells that a finding came back: the loop sends for
+-- repair one round more, at most, than the findings of the first and the statements that are reviewed.
+pub a_loop_ends : (statements : ℕ) (same : ℕ → ℕ → Bool) (first : List ℕ) (later : List (List ℕ))
+    → repairs statements same start (first ∷ later) ≤ suc (length first + statements)
+a_loop_ends statements same first later =
+    by_next (next_of statements same start first) refl where
+  by_next : (next : Next)
+      → next_of statements same start first ≡ next
+      → cond (is_sent next) (suc (repairs_after statements same start first later next)) 0
+        ≤ suc (length first + statements)
+  by_next Settled _ = omega
+  by_next Ended _ = omega
+  by_next Fewer _ =
+      omega (left_to_repair statements same (after start first Fewer) first later (inl refl) omega)
+  by_next Charged is =
+      let left = (ltb-eq-true_iff 0 statements).0
+        (when_charged (review_of statements same start first) is).1 in
+      omega (left_to_repair statements same (after start first Charged) first later (inl refl) left)
+
+-- ---- It ends for one reason alone
+
+-- A round that is sent leaves something open, and either less than each before it, or something that none held.
+pub a_repair_brings_progress : (statements : ℕ) (same : ℕ → ℕ → Bool) (loop : Loop) (this : List ℕ)
+    → is_sent (next_of statements same loop this) ≡ true
+    → (is_empty this ≡ false)
+      × (((earlier : List ℕ) → Among earlier loop.sent → length this < length earlier)
+        ⊎ ((finding : ℕ) × Among finding this × (came_before same loop.sent finding ≡ false)))
+a_repair_brings_progress statements same loop this sent =
+    by_next (next_of statements same loop this) refl sent where
+  by_next : (next : Next)
+      → next_of statements same loop this ≡ next
+      → is_sent next ≡ true
+      → (is_empty this ≡ false)
+        × (((earlier : List ℕ) → Among earlier loop.sent → length this < length earlier)
+          ⊎ ((finding : ℕ) × Among finding this × (came_before same loop.sent finding ≡ false)))
+  by_next Settled _ no = absurd (false≢true no)
+  by_next Ended _ no = absurd (false≢true no)
+  by_next Fewer is _ =
+      let (some, fewer) = when_fewer (review_of statements same loop this) is in
+      (some, inl (λ earlier among. fewer_than_each this loop.sent earlier fewer among))
+  by_next Charged is _ =
+      let (some, _, new) = when_charged (review_of statements same loop this) is in
+      let one = found_is_some_row (λ finding. not (came_before same loop.sent finding)) this new in
+      (some, inr (one.0, one.1, denied (came_before same loop.sent one.0) one.2))
+
+sent_when : (it : Round)
+    → it.nothing_open ≡ false
+    → cond it.fewer true (cond it.allowance_left it.brings_new false) ≡ true
+    → is_sent (round it) ≡ true
+sent_when it some is = grind_qf
+
+or_else : (a b : Bool) → b ≡ true → cond a true b ≡ true
+or_else a b is = grind_qf
+
+first_of : (a b : Bool) → a ≡ true → cond a true b ≡ true
+first_of a b is = grind_qf
+
+both : (a b : Bool) → a ≡ true → b ≡ true → cond a b false ≡ true
+both a b one other = grind_qf
+
+allowed : (a : Bool) → a ≡ false → not a ≡ true
+allowed a is = grind_qf
+
+-- No number of rounds stops a loop whose last review left less open than each before it.
+pub fewer_is_sent : (statements : ℕ) (same : ℕ → ℕ → Bool) (loop : Loop) (this : List ℕ)
+    → is_empty this ≡ false
+    → ((earlier : List ℕ) → Among earlier loop.sent → length this < length earlier)
+    → is_sent (next_of statements same loop this) ≡ true
+fewer_is_sent statements same loop this some fewer =
+    let it = review_of statements same loop this in
+    sent_when it some
+      (first_of it.fewer (cond it.allowance_left it.brings_new false)
+        (allowed (finds (is_as_small this) loop.sent)
+          (none_is_found (is_as_small this) loop.sent
+            (λ earlier among. (leb-eq-false_iff (length earlier) (length this)).1 (fewer earlier among)))))
+
+-- Nor one that found something new, while it has charged fewer rounds than there are statements.
+pub something_new_is_sent : (statements : ℕ) (same : ℕ → ℕ → Bool) (loop : Loop) (this : List ℕ)
+    (finding : ℕ)
+    → is_empty this ≡ false
+    → loop.charged < statements
+    → Among finding this
+    → came_before same loop.sent finding ≡ false
+    → is_sent (next_of statements same loop this) ≡ true
+something_new_is_sent statements same loop this finding some left among new =
+    let it = review_of statements same loop this in
+    sent_when it some
+      (or_else it.fewer (cond it.allowance_left it.brings_new false)
+        (both it.allowance_left it.brings_new ((ltb-eq-true_iff loop.charged statements).1 left)
+          (some_row_is_found (λ one. not (came_before same loop.sent one)) this finding among
+            (allowed (came_before same loop.sent finding) new))))
+
+pub nothing_open_ends : (statements : ℕ) (same : ℕ → ℕ → Bool) (loop : Loop)
+    → next_of statements same loop [] ≡ Settled
+nothing_open_ends statements same loop = refl
