@@ -1,0 +1,24 @@
+The code and its `specs` say the same, and a theorem about them is false.
+
+merge_hold: meaning of review_run: a review of the change from another base counts.
+
+Refused: merge_hold/proofs/Holds.antt
+
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -109,5 +109,5 @@
+     ensures { result ≡ specs.review_run it }
+ {
+-    if it.same_head && it.succeeded && it.same_base && it.reviewed { Answer::Yes } else { Answer::No }
++    if it.same_head && it.succeeded && it.reviewed { Answer::Yes } else { Answer::No }
+ }
+ 
+--- a/merge_hold/specs/Lib.antt
++++ b/merge_hold/specs/Lib.antt
+@@ -40,5 +40,5 @@
+ abbrev pub review_run : ReviewRun → Answer
+ review_run it =
+-    cond (and it.same_head (and it.succeeded (and it.same_base it.reviewed))) Yes No
++    cond (and it.same_head (and it.succeeded it.reviewed)) Yes No
+ 
+ -- The merge is judged on what it gives main, and not on what moved: main has what the gate of the head proved, or

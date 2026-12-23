@@ -5,30 +5,27 @@ import io
 import json
 import os
 from pathlib import Path
+import re
+import sys
 import tempfile
-import textwrap
+from types import SimpleNamespace
 import unittest
 import unittest.mock
 
-ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from resolver_played import ROOT, resolver
+
 ENGINE = ROOT / ".github/workflows/pipeline-post-merge.yml"
 
 
-def resolver():
-    text = ENGINE.read_text()
-    source = text.split("          python3 -I - <<'PY'\n", 1)[1].split(
-        "\n          PY", 1
-    )[0]
-    namespace = {"__name__": "resolver_test"}
-    exec(compile(textwrap.dedent(source), "trusted_resolver", "exec"), namespace)
-    return namespace
-
-
-def run_main(outcome):
+def run_main(outcome, attempt="1"):
     """Exit code, stdout, stderr and outputs of main() when resolve() ends in outcome."""
     ns = resolver()
+    if outcome == "git":
+        outcome = ns["GitError"]("git fetch: a\n::set-output name=run_tests::true. Run this job again")
 
-    def resolve(*_):
+    def resolve(event, repository, api, started_again):
+        assert started_again is (attempt != "1")
         if isinstance(outcome, str):
             raise ns["PostMergeError"](outcome)
         if isinstance(outcome, Exception):
@@ -46,6 +43,7 @@ def run_main(outcome):
             "GITHUB_REPOSITORY": "o/r",
             "GH_TOKEN": "t",
             "GITHUB_OUTPUT": str(output),
+            "GITHUB_RUN_ATTEMPT": attempt,
         }
         out, err = io.StringIO(), io.StringIO()
         with (
@@ -78,20 +76,44 @@ class HeldMergeTests(unittest.TestCase):
                 self.assertEqual((err, outputs), ("", ""))
 
     def test_every_waiting_reason_of_the_resolver_is_covered(self):
-        source = ENGINE.read_text()
+        ns = resolver()
+        given = SimpleNamespace(why="why", other_base="another base", old_rules=["a.py", "b"])
+        it = SimpleNamespace(
+            given=given, judging=lambda: "a, b", settling=lambda: "1 open review thread(s): a:1", refusal=lambda: "no"
+        )
+        says = {outcome: say(it) for outcome, say in ns["HOLDS"].items()}
+        self.assertEqual(
+            {outcome for outcome, said in says.items() if said.startswith(ns["WAITING"])},
+            {"by_hand", "unapproved", "open_thread", "other_base", "stale"},
+        )
+        # Beside what the table says, three things that GitHub says hold a merge.
+        source = ns.source()
+        table = source[source.index("HOLDS = {") : source.index("\n}\n", source.index("HOLDS = {"))]
+        self.assertEqual(
+            set(re.findall(r'"(merge held: [^"{]*)', source.replace(table, ""))),
+            {
+                "merge held: gate has not succeeded on this head",
+                "merge held: GitHub lists the PR's files only in part, and the owner merges it by hand",
+                "merge held: GitHub refused the merge (",
+            },
+        )
         for reason in WAITS:
-            self.assertIn(f'"{reason}"', source)
-        held = set(__import__("re").findall(r'"(merge held: [^"]+)"', source))
-        # The refused PUT is held with GitHub's own words after it, and the open
-        # threads with their count and their places (f-strings).
-        self.assertEqual(held, {r for r in WAITS if r.startswith("merge held:")}
-                         | {"merge held: GitHub refused the merge ({exc})",
-                            "merge held: {len(settling)} open review thread(s): ",
-                            # What git says of the merge (test_ci_merge_result.py).
-                            "merge held: {given().why}. Merge main into the branch: the gate then judges the two "
-                            "together",
-                            "merge held: {given().other_base}. Only a gate of main judges what main gets: merge ",
-                            "merge held: main judges a merge by other rules since this run began, which keeps those it "})
+            self.assertIn(reason.removeprefix("merge held: ").rstrip(" "), source.replace("{says}", "block"))
+
+    def test_what_asks_for_a_new_head_says_all_that_it_needs(self):
+        """One who pushes and waits for the gate alone would wait for ever: the approval was of the head before."""
+        ns = resolver()
+        it = SimpleNamespace(given=SimpleNamespace(why="why", other_base="another base", old_rules=[]))
+        for outcome in ("stale", "other_base"):
+            with self.subTest(outcome):
+                said = ns["HOLDS"][outcome](it)
+                self.assertIn("erge main into the branch", said)
+                self.assertIn("The new head then needs a gate and a Claude review of its own, with its approval", said)
+                self.assertIn("a branch that has had its three reviews goes on as a new one", said)
+        guidance = (ROOT / "docs/agent-guidance.md").read_text()
+        self.assertIn("\n## CI contract for agents and routines\n", guidance)
+        self.assertIn("\n2. **Three reviews per branch.**", guidance)
+        self.assertIn("\n3. **Budget spent without an approve on the head: a new branch.**", guidance)
 
     def test_a_name_with_a_line_break_is_no_command_of_the_runner(self):
         # A name of a file of the pull request: what follows a line break would be read as an output of the step.
@@ -103,9 +125,11 @@ class HeldMergeTests(unittest.TestCase):
                 self.assertFalse([line for line in printed.splitlines() if line.startswith("::set-output")])
 
     def test_an_error_of_git_fails_the_run_on_one_line(self):
-        for error in (ValueError, OSError):
-            with self.subTest(error=error.__name__):
-                code, out, err, outputs = run_main(error("git fetch: a\n::set-output name=run_tests::true"))
+        """A run that waits is green, and nothing would wake this one: git said nothing of the pull request."""
+        command = "git fetch: a\n::set-output name=run_tests::true"
+        for error in ("git", ValueError(command), OSError(command)):
+            with self.subTest(error=repr(error)):
+                code, out, err, outputs = run_main(error)
                 self.assertEqual((code, outputs), (1, ""))
                 self.assertIn("post-merge: git fetch: a%0A::set-output", err)
 
@@ -129,9 +153,11 @@ class HeldMergeTests(unittest.TestCase):
             "pr_number": "7",
             "reason": "x",
         }
-        code, _, _, outputs = run_main(result)
-        self.assertEqual(code, 0)
-        self.assertIn("pr_number=7\n", outputs)
+        for attempt in ("1", "2", "10"):
+            with self.subTest(attempt=attempt):
+                code, _, _, outputs = run_main(result, attempt)
+                self.assertEqual(code, 0)
+                self.assertIn("pr_number=7\n", outputs)
 
     def test_no_job_runs_after_a_waiting_resolver(self):
         text = ENGINE.read_text()

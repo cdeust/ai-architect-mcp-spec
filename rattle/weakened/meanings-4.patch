@@ -8,7 +8,7 @@ Refused: proof_record/proofs/Properties.antt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -112,5 +112,5 @@
+@@ -135,5 +135,5 @@
      ensures { result ≡ specs.result it }
  {
 -    if it.is_judged || it.is_mains { Surface::Proved } else { Surface::Stale }
@@ -17,7 +17,7 @@ Refused: proof_record/proofs/Properties.antt
  
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -36,5 +36,5 @@
+@@ -45,5 +45,5 @@
  -- what it had already.
  abbrev pub result : Given → Surface
 -result it = cond (or it.is_judged it.is_mains) Proved Stale

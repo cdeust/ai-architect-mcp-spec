@@ -1,12 +1,15 @@
-"""The resolver of pipeline-post-merge.yml, taken from its workflow, and a GitHub for it to read and to merge on."""
+"""The resolver of pipeline-post-merge.yml (.github/claude-review/resolver.py), and a GitHub for it to read and to merge
+on."""
 
+import importlib
 from pathlib import Path
 import re
-import textwrap
+import sys
 from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github/workflows"
+RESOLVER = ROOT / ".github/claude-review"
 REPO = "cdeust/ai-architect-mcp-spec"
 HEAD = "a" * 40
 OLD_HEAD = "b" * 40
@@ -24,15 +27,52 @@ SECURITY_RUN = 700
 GIVEN = SimpleNamespace(is_judged=True, is_mains=True, old_rules=[], other_base="", why="")
 
 
+class Played:
+    """The names of the resolver, whatever the file that has them. One that is given another value has it in each file
+    that uses it."""
+
+    def __init__(self, modules):
+        self.modules = modules
+
+    def having(self, name):
+        found = [module for module in self.modules if name in vars(module)]
+        if not found:
+            raise KeyError(name)
+        return found
+
+    def __getitem__(self, name):
+        return vars(self.having(name)[0])[name]
+
+    def __setitem__(self, name, value):
+        for module in self.having(name):
+            setattr(module, name, value)
+
+    def update(self, **values):
+        for name, value in values.items():
+            self[name] = value
+
+    def source(self):
+        return "\n".join(Path(module.__file__).read_text() for module in self.modules)
+
+
 def resolver(given=GIVEN):
-    """The resolver, for which git says `given` of the merge; with None, it asks git."""
-    text = (WORKFLOWS / "pipeline-post-merge.yml").read_text()
-    source = text.split("          python3 -I - <<'PY'\n", 1)[1].split("\n          PY", 1)[0]
-    namespace = {"__name__": "resolver_test"}
-    exec(compile(textwrap.dedent(source), "trusted_resolver", "exec"), namespace)
+    """The resolver, loaded anew, for which git says `given` of the merge; with None, it asks git."""
+    # Its own first: another file can have a name of it too, such as `main`.
+    names = ["resolver", *(path.stem for path in RESOLVER.glob("*_*.py")), "receipt"]
+    before = {name: sys.modules.pop(name) for name in names if name in sys.modules}
+    path = list(sys.path)
+    try:
+        sys.path.insert(0, str(RESOLVER))
+        importlib.import_module("resolver")
+        played = Played([sys.modules[name] for name in names])
+    finally:
+        sys.path[:] = path
+        for name in names:
+            sys.modules.pop(name, None)
+        sys.modules.update(before)
     if given is not None:
-        namespace["_merge_given"] = lambda *_: given
-    return namespace
+        played["merge_given"] = lambda *_: given
+    return played
 
 
 def gate_run(**changes):
@@ -63,6 +103,7 @@ def review_run(**changes):
         "conclusion": "success",
         "head_sha": HEAD,
         "head_repository": {"full_name": REPO},
+        "created_at": "2026-11-30T09:00:00Z",
     }
     return {**run, **changes}
 
@@ -106,6 +147,8 @@ class FakeGitHub:
         files=("packages/core/src/a.ts",),
         threads=((),),
         head=HEAD,
+        events=(),
+        pushes=(),
     ):
         self.jobs = gate_jobs(head=head) if jobs is None else jobs
         self.reviews = [review_run(head_sha=head)] if reviews is None else reviews
@@ -126,6 +169,7 @@ class FakeGitHub:
         }
         self.files = list(files)
         self.threads = threads  # one tuple of review threads per page
+        self.events, self.pushes = list(events), list(pushes)
         self.writes = []
 
     def request(self, method, path, body=None):
@@ -173,6 +217,10 @@ class FakeGitHub:
         if match:
             outcome = "success" if int(match[1]) in self.reviewed else "skipped"
             return [{"name": "Claude review", "steps": [{"name": "PR Review", "conclusion": outcome}]}]
+        if path == f"{prefix}/issues/{PR}/events":
+            return self.events
+        if path == f"{prefix}/actions/workflows/pipeline.yml/runs?event=push&head_sha={MERGED}":
+            return self.pushes
         if path == f"{prefix}/issues/{PR}/comments":
             return self.comments
         if path == f"{prefix}/pulls/{PR}/files":

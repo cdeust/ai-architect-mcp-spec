@@ -94,6 +94,23 @@ file	1	1	1	1	0	0	1
 file	1	1	1	1	0	1	1
 file	1	1	1	1	1	0	1
 file	1	1	1	1	1	1	1
+review_run	same_head	succeeded	same_base	reviewed	review_run
+review_run	0	0	0	0	0
+review_run	0	0	0	1	0
+review_run	0	0	1	0	0
+review_run	0	0	1	1	0
+review_run	0	1	0	0	0
+review_run	0	1	0	1	0
+review_run	0	1	1	0	0
+review_run	0	1	1	1	0
+review_run	1	0	0	0	0
+review_run	1	0	0	1	0
+review_run	1	0	1	0	0
+review_run	1	0	1	1	0
+review_run	1	1	0	0	0
+review_run	1	1	0	1	0
+review_run	1	1	1	0	0
+review_run	1	1	1	1	1
 result	is_judged	is_mains	result
 result	0	0	stale
 result	0	1	proved
@@ -116,23 +133,39 @@ request	1	1	0	0	draft
 request	1	1	0	1	draft
 request	1	1	1	0	draft
 request	1	1	1	1	draft
-review	changes_its_judge	low_risk	approved	open_thread	review
-review	0	0	0	0	unapproved
-review	0	0	0	1	unapproved
-review	0	0	1	0	next
-review	0	0	1	1	open_thread
-review	0	1	0	0	next
-review	0	1	0	1	open_thread
-review	0	1	1	0	next
-review	0	1	1	1	open_thread
-review	1	0	0	0	by_hand
-review	1	0	0	1	by_hand
-review	1	0	1	0	by_hand
-review	1	0	1	1	by_hand
-review	1	1	0	0	by_hand
-review	1	1	0	1	by_hand
-review	1	1	1	0	by_hand
-review	1	1	1	1	by_hand
+review	changes_its_judge	low_risk	reviewed	approved	open_thread	review
+review	0	0	0	0	0	unapproved
+review	0	0	0	0	1	unapproved
+review	0	0	0	1	0	unapproved
+review	0	0	0	1	1	unapproved
+review	0	0	1	0	0	unapproved
+review	0	0	1	0	1	unapproved
+review	0	0	1	1	0	next
+review	0	0	1	1	1	open_thread
+review	0	1	0	0	0	next
+review	0	1	0	0	1	open_thread
+review	0	1	0	1	0	next
+review	0	1	0	1	1	open_thread
+review	0	1	1	0	0	next
+review	0	1	1	0	1	open_thread
+review	0	1	1	1	0	next
+review	0	1	1	1	1	open_thread
+review	1	0	0	0	0	by_hand
+review	1	0	0	0	1	by_hand
+review	1	0	0	1	0	by_hand
+review	1	0	0	1	1	by_hand
+review	1	0	1	0	0	by_hand
+review	1	0	1	0	1	by_hand
+review	1	0	1	1	0	by_hand
+review	1	0	1	1	1	by_hand
+review	1	1	0	0	0	by_hand
+review	1	1	0	0	1	by_hand
+review	1	1	0	1	0	by_hand
+review	1	1	0	1	1	by_hand
+review	1	1	1	0	0	by_hand
+review	1	1	1	0	1	by_hand
+review	1	1	1	1	0	by_hand
+review	1	1	1	1	1	by_hand
 landing	old_rules	other_base	is_stale	landing
 landing	0	0	0	merged
 landing	0	0	1	stale
@@ -142,3 +175,85 @@ landing	1	0	0	old_rules
 landing	1	0	1	old_rules
 landing	1	1	0	old_rules
 landing	1	1	1	old_rules
+push_run	by_push	same_commit	of_pipeline	on_main	to_come	said	push_run
+push_run	0	0	0	0	0	0	0
+push_run	0	0	0	0	0	1	0
+push_run	0	0	0	0	1	0	0
+push_run	0	0	0	0	1	1	0
+push_run	0	0	0	1	0	0	0
+push_run	0	0	0	1	0	1	0
+push_run	0	0	0	1	1	0	0
+push_run	0	0	0	1	1	1	0
+push_run	0	0	1	0	0	0	0
+push_run	0	0	1	0	0	1	0
+push_run	0	0	1	0	1	0	0
+push_run	0	0	1	0	1	1	0
+push_run	0	0	1	1	0	0	0
+push_run	0	0	1	1	0	1	0
+push_run	0	0	1	1	1	0	0
+push_run	0	0	1	1	1	1	0
+push_run	0	1	0	0	0	0	0
+push_run	0	1	0	0	0	1	0
+push_run	0	1	0	0	1	0	0
+push_run	0	1	0	0	1	1	0
+push_run	0	1	0	1	0	0	0
+push_run	0	1	0	1	0	1	0
+push_run	0	1	0	1	1	0	0
+push_run	0	1	0	1	1	1	0
+push_run	0	1	1	0	0	0	0
+push_run	0	1	1	0	0	1	0
+push_run	0	1	1	0	1	0	0
+push_run	0	1	1	0	1	1	0
+push_run	0	1	1	1	0	0	0
+push_run	0	1	1	1	0	1	0
+push_run	0	1	1	1	1	0	0
+push_run	0	1	1	1	1	1	0
+push_run	1	0	0	0	0	0	0
+push_run	1	0	0	0	0	1	0
+push_run	1	0	0	0	1	0	0
+push_run	1	0	0	0	1	1	0
+push_run	1	0	0	1	0	0	0
+push_run	1	0	0	1	0	1	0
+push_run	1	0	0	1	1	0	0
+push_run	1	0	0	1	1	1	0
+push_run	1	0	1	0	0	0	0
+push_run	1	0	1	0	0	1	0
+push_run	1	0	1	0	1	0	0
+push_run	1	0	1	0	1	1	0
+push_run	1	0	1	1	0	0	0
+push_run	1	0	1	1	0	1	0
+push_run	1	0	1	1	1	0	0
+push_run	1	0	1	1	1	1	0
+push_run	1	1	0	0	0	0	0
+push_run	1	1	0	0	0	1	0
+push_run	1	1	0	0	1	0	0
+push_run	1	1	0	0	1	1	0
+push_run	1	1	0	1	0	0	0
+push_run	1	1	0	1	0	1	0
+push_run	1	1	0	1	1	0	0
+push_run	1	1	0	1	1	1	0
+push_run	1	1	1	0	0	0	0
+push_run	1	1	1	0	0	1	0
+push_run	1	1	1	0	1	0	0
+push_run	1	1	1	0	1	1	0
+push_run	1	1	1	1	0	0	0
+push_run	1	1	1	1	0	1	1
+push_run	1	1	1	1	1	0	1
+push_run	1	1	1	1	1	1	1
+after	merged_before	push_covers	woken_by_review	started_again	after
+after	0	0	0	0	this_run
+after	0	0	0	1	this_run
+after	0	0	1	0	this_run
+after	0	0	1	1	this_run
+after	0	1	0	0	this_run
+after	0	1	0	1	this_run
+after	0	1	1	0	this_run
+after	0	1	1	1	this_run
+after	1	0	0	0	this_run
+after	1	0	0	1	this_run
+after	1	0	1	0	the_merge
+after	1	0	1	1	this_run
+after	1	1	0	0	the_push
+after	1	1	0	1	the_push
+after	1	1	1	0	the_push
+after	1	1	1	1	the_push

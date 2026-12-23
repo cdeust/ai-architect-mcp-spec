@@ -10,7 +10,7 @@ Refused: proof_record/proofs/Properties.antt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -61,5 +61,5 @@
+@@ -64,5 +64,5 @@
      ensures { result ≡ specs.thread it }
  {
 -    if !it.resolved && (it.by_owner || it.by_member || it.by_collaborator) { Answer::Yes } else { Answer::No }
@@ -19,7 +19,7 @@ Refused: proof_record/proofs/Properties.antt
  
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -26,5 +26,5 @@
+@@ -30,5 +30,5 @@
  -- Anyone can comment on a public pull request. Only a thread of the people of the repository holds it.
  abbrev pub thread : Thread → Answer
 -thread it = cond it.resolved No (cond (or it.by_owner (or it.by_member it.by_collaborator)) Yes No)

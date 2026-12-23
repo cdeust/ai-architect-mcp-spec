@@ -1,12 +1,14 @@
-//! Whether the resolver merges a pull request, each decision for every combination of what it reads.
+//! Whether the resolver merges a pull request, and whether that merge is tested, each decision for every combination of
+//! what it reads.
 //!
 //! `check` says what a required check of the judged head is, `thread` whether a review thread holds the merge, `file`
-//! whether the owner merges a change of that file by hand, and `result` whether somebody proved the decisions that
-//! the merge would give main. What becomes of the pull request is asked in three stages, `request`, `review` and
-//! `landing`: the first that holds it says why, and the last merges it. Each is proved to be its specification.
+//! whether the owner merges a change of that file by hand, `review_run` whether a run of the review read what would be
+//! merged, and `result` whether somebody proved the decisions that the merge would give main. What becomes of the pull
+//! request is asked in three stages, `request`, `review` and `landing`: the first that holds it says why, and the last
+//! merges it. `after` says who tests the commit of the merge, and `push_run` whether a run of a push to main does. Each is proved to be its specification.
 //! `proofs/Holds.antt` says that the three together are the rule of the whole pull request, and what that comes to
-//! over any number of checks, of labels, of files and of threads: it is merged exactly when every one of them allows
-//! it, and never when nobody proved what it gives main.
+//! over any number of checks, of labels, of files, of reviews and of threads: it is merged exactly when every one of
+//! them allows it, and never when nobody proved what it gives main. `proofs/After.antt` says that a merge is tested.
 //!
 //! `main` is proved to write `specs.output` and nothing else. `.github/claude-review/merge-hold.table.tsv` is that
 //! output, and `.github/claude-review/merge_hold.py` reads each decision from there.
@@ -17,7 +19,8 @@ mod tables;
 
 use decision_table::{print, push_table};
 use row_search::{Answer, TallyTable};
-use tables::{CheckTable, FileTable, LandingTable, RequestTable, ResultTable, ReviewTable, ThreadTable};
+use tables::{AfterTable, CheckTable, FileTable, LandingTable, PushRunTable, RequestTable};
+use tables::{ResultTable, ReviewRunTable, ReviewTable, ThreadTable};
 
 /// What a required check is.
 #[derive(Clone, Copy)]
@@ -86,6 +89,26 @@ pub fn file(it: File) -> Answer
         return Answer::Yes;
     }
     if it.workspace || it.npmrc || it.proof { Answer::Yes } else { Answer::No }
+}
+
+/// A run of the workflow that reviews a pull request.
+#[derive(Clone, Copy)]
+pub struct ReviewRun {
+    same_head: bool,
+    succeeded: bool,
+    /// It began after the pull request had the base that it has. What it read is the change from its base, and the base
+    /// of an open pull request can be changed with no new head.
+    same_base: bool,
+    /// Its step that reviews ran. Past its budget a run leaves it out, and succeeds.
+    reviewed: bool,
+}
+
+/// Whether a run of the review read what would be merged.
+#[total]
+pub fn review_run(it: ReviewRun) -> Answer
+    ensures { result ≡ specs.review_run it }
+{
+    if it.same_head && it.succeeded && it.same_base && it.reviewed { Answer::Yes } else { Answer::No }
 }
 
 /// The decision surface of what the merge would give main: the mode and the object of each path that turns a fact
@@ -164,7 +187,9 @@ pub struct Judged {
     changes_its_judge: bool,
     /// It is a small update of the dependencies by their bot, which merges without a review.
     low_risk: bool,
-    /// The review of this very head approves it.
+    /// Some run of the review read what would be merged.
+    reviewed: bool,
+    /// The last verdict of those runs is to merge it.
     approved: bool,
     /// Some thread holds it.
     open_thread: bool,
@@ -178,7 +203,7 @@ pub fn review(it: Judged) -> Option<Outcome>
     if it.changes_its_judge {
         return Some(Outcome::ByHand);
     }
-    if !it.low_risk && !it.approved {
+    if !it.low_risk && !(it.reviewed && it.approved) {
         return Some(Outcome::Unapproved);
     }
     if it.open_thread { Some(Outcome::OpenThread) } else { None }
@@ -187,8 +212,8 @@ pub fn review(it: Judged) -> Option<Outcome>
 /// What main says, just before the request to merge.
 #[derive(Clone, Copy)]
 pub struct Landing {
-    /// The run that asks judges by rules that main has no more. It keeps those of the commit that it began with,
-    /// however long it waits, and when it is started again.
+    /// The job that asks judges by rules that main has no more. It took those that main had once its turn had come, and
+    /// a merge by hand can have changed them since.
     old_rules: bool,
     /// The gate that judged the head was that of a base that main never had. It says nothing for main: that gate was
     /// written there, and so were the rules of its mutation tests, which no comparison of the result sees.
@@ -210,6 +235,67 @@ pub fn landing(it: Landing) -> Outcome
     if it.is_stale { Outcome::StaleResult } else { Outcome::Merged }
 }
 
+/// A run of a workflow.
+#[derive(Clone, Copy)]
+pub struct PushRun {
+    by_push: bool,
+    same_commit: bool,
+    of_pipeline: bool,
+    on_main: bool,
+    /// It waits or runs.
+    to_come: bool,
+    /// It ended, and says whether the commit passed. One that was cancelled does not.
+    said: bool,
+}
+
+/// Whether a run of a push to main tests the commit.
+#[total]
+pub fn push_run(it: PushRun) -> Answer
+    ensures { result ≡ specs.push_run it }
+{
+    if it.by_push && it.same_commit && it.of_pipeline && it.on_main && (it.to_come || it.said) {
+        Answer::Yes
+    } else {
+        Answer::No
+    }
+}
+
+/// What the run that asks finds, once the pull request is merged.
+#[derive(Clone, Copy)]
+pub struct Landed {
+    /// Another run merged it, or a person, or this run before it was started again.
+    merged_before: bool,
+    /// Some run of a push to main tests the commit.
+    push_covers: bool,
+    /// The end of a review or of a Pipeline of the pull request started this run, and not the end of its gate.
+    woken_by_review: bool,
+    started_again: bool,
+}
+
+/// Who tests the commit of the merge.
+#[derive(Clone, Copy)]
+pub enum Tester {
+    ThisRun,
+    ThePush,
+    /// The run that merged it.
+    TheMerge,
+}
+
+/// A run that merged and then stopped finds, when it is started again, a pull request that is merged: the commit is then
+/// its own, and nobody else tests it.
+#[total]
+pub fn after(it: Landed) -> Tester
+    ensures { result ≡ specs.after it }
+{
+    if !it.merged_before {
+        return Tester::ThisRun;
+    }
+    if it.push_covers {
+        return Tester::ThePush;
+    }
+    if it.woken_by_review && !it.started_again { Tester::TheMerge } else { Tester::ThisRun }
+}
+
 #[total]
 fn output() -> Vec<u8>
     ensures { result ≡ specs.output }
@@ -219,10 +305,13 @@ fn output() -> Vec<u8>
     push_table::<CheckTable>(&mut text);
     push_table::<ThreadTable>(&mut text);
     push_table::<FileTable>(&mut text);
+    push_table::<ReviewRunTable>(&mut text);
     push_table::<ResultTable>(&mut text);
     push_table::<RequestTable>(&mut text);
     push_table::<ReviewTable>(&mut text);
     push_table::<LandingTable>(&mut text);
+    push_table::<PushRunTable>(&mut text);
+    push_table::<AfterTable>(&mut text);
     text
 }
 

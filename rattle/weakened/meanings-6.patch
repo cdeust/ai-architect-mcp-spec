@@ -8,7 +8,7 @@ Refused: proof_record/proofs/Properties.antt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -203,5 +203,5 @@
+@@ -228,5 +228,5 @@
  {
      if it.old_rules {
 -        return Outcome::OldRules;
@@ -17,14 +17,14 @@ Refused: proof_record/proofs/Properties.antt
      if it.other_base {
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -61,5 +61,5 @@
-         (cond (or it.low_risk it.approved)
+@@ -71,5 +71,5 @@
+         (cond (or it.low_risk (and it.reviewed it.approved))
            (cond it.open_thread OpenThread
 -            (cond it.old_rules OldRules (cond it.other_base OtherBase
 +            (cond it.old_rules Merged (cond it.other_base OtherBase
                (cond it.is_stale StaleResult Merged)))) Unapproved)))))
        Closed
-@@ -79,5 +79,5 @@
+@@ -89,5 +89,5 @@
  abbrev pub landing : Landing → Outcome
  landing it =
 -    cond it.old_rules OldRules (cond it.other_base OtherBase (cond it.is_stale StaleResult Merged))

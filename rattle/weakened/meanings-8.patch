@@ -6,7 +6,7 @@ Refused: merge_hold/proofs/Holds.antt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -149,7 +149,4 @@
+@@ -172,7 +172,4 @@
          return Some(Outcome::Closed);
      }
 -    if it.is_draft {
@@ -16,20 +16,20 @@ Refused: merge_hold/proofs/Holds.antt
          return Some(Outcome::Title);
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -57,10 +57,10 @@
+@@ -67,10 +67,10 @@
  abbrev pub merge : Pull → Outcome
  merge it =
 -    cond it.is_open (cond it.is_draft Draft (cond it.title_holds Title (cond it.label_holds Label
 +    cond it.is_open (cond it.title_holds Title (cond it.label_holds Label
        (cond it.changes_its_judge ByHand
-         (cond (or it.low_risk it.approved)
+         (cond (or it.low_risk (and it.reviewed it.approved))
            (cond it.open_thread OpenThread
              (cond it.old_rules OldRules (cond it.other_base OtherBase
 -              (cond it.is_stale StaleResult Merged)))) Unapproved)))))
 +              (cond it.is_stale StaleResult Merged)))) Unapproved))))
        Closed
  
-@@ -68,6 +68,6 @@
+@@ -78,6 +78,6 @@
  abbrev pub request : Said → Option Outcome
  request it =
 -    cond it.is_open (cond it.is_draft (some Draft) (cond it.title_holds (some Title)

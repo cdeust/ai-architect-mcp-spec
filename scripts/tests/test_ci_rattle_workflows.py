@@ -16,7 +16,7 @@ import unittest
 
 import yaml
 
-from rattle_played import SCRIPTS, WORKFLOW, git
+from rattle_played import SCRIPTS, WORKFLOW, git, surroundings
 
 ROOT = SCRIPTS.parent
 WORKFLOWS = ROOT / ".github/workflows"
@@ -38,6 +38,13 @@ STEPS = {
         "if": "steps.name.outputs.run == ''",
         "run": 'bash scripts/ci-rattle.sh prove "$RUNNER_TEMP/rattle"',
     },
+}
+# The one that a run after a merge has beside them. It is told a commit, and knows those of main alone.
+TAKES = {
+    "name": "Take the merge to prove from the history of main",
+    "if": "inputs.merge != ''",
+    "env": {"MERGE": "${{ inputs.merge }}"},
+    "run": 'git fetch --quiet --no-tags --unshallow origin refs/heads/main\ngit checkout --quiet --detach "$MERGE"\n',
 }
 # What the job gives. Each is said by GitHub, or by the first step.
 GIVES = {
@@ -77,8 +84,12 @@ def faults(it):
         and all(step["with"]["persist-credentials"] is False for step in checkouts),
         "it can do more than read": it["permissions"] == READS and "permissions" not in job,
         "the second step has a say": job["outputs"] == GIVES,
-        "something else runs": [step.get("id") for step in job["steps"]] == [None, None, "name", "proof"]
-        and job["steps"][:2] == checkouts,
+        "something else runs": [step.get("id") for step in job["steps"]] == [None, None, None, "name", "proof"]
+        and [job["steps"][0], job["steps"][2]] == checkouts
+        and job["steps"][1] == TAKES,
+        # source: github/codeql, `actions/cache-poisoning/poisonable-step`: what a run in the context of main runs.
+        "a caller chooses the commit": len(re.findall(r"inputs\.|inputs\[", json.dumps(it["jobs"]))) == 2
+        and "ref" not in checkouts[0]["with"],
     }
     return [fault for fault, is_held in held.items() if not is_held]
 
@@ -98,6 +109,7 @@ class TokenTests(unittest.TestCase):
 
         steps, token = "the steps are not those two", "another step can have the token"
         say, more, runs = "the second step has a say", "it can do more than read", "something else runs"
+        chosen = "a caller chooses the commit"
         one = {"id": "proof", "env": {"GH_TOKEN": TOKEN}, "run": "bash scripts/ci-rattle.sh"}
         copies = {
             "the step that proves has it": (
@@ -107,12 +119,24 @@ class TokenTests(unittest.TestCase):
             "the whole job has it": (job(lambda it: it.update(env={"GH_TOKEN": TOKEN})), [token]),
             "the whole context is there": (job(lambda it: it.update(env={"ALL": "${{ toJSON(github) }}"})), [token]),
             "a secret is there": (job(lambda it: it.update(env={"KEY": "${{ secrets.KEY }}"})), [token]),
-            "a checkout keeps it": (job(lambda it: it["steps"][1]["with"].pop("persist-credentials")), KeyError),
+            "a checkout keeps it": (job(lambda it: it["steps"][2]["with"].pop("persist-credentials")), KeyError),
             "a checkout is told to": (
                 job(lambda it: it["steps"][0]["with"].update({"persist-credentials": True})),
                 [token],
             ),
-            "one step does both": (job(lambda it: it.update(steps=[*it["steps"][:2], one])), [steps, token, runs]),
+            "one step does both": (job(lambda it: it.update(steps=[*it["steps"][:3], one])), [steps, token, runs]),
+            "the checkout takes what the caller says": (
+                job(lambda it: it["steps"][0]["with"].update(ref="${{ inputs.merge }}")),
+                [chosen],
+            ),
+            "it takes another commit": (
+                job(lambda it: it["steps"][0]["with"].update(ref="${{ github.event.pull_request.head.sha }}")),
+                [chosen],
+            ),
+            "the merge is asked of the server by its name": (
+                job(lambda it: it["steps"][1].update(run='git fetch origin "$MERGE"\ngit checkout "$MERGE"\n')),
+                [runs],
+            ),
             "a failed proof passes": (lambda it: step(it, "proof").update({"continue-on-error": True}), [steps]),
             "the proof is left out for another reason": (
                 lambda it: step(it, "proof").update({"if": "steps.name.outputs.run != 'x'"}),
@@ -128,7 +152,7 @@ class TokenTests(unittest.TestCase):
             "it may write": (lambda it: it["permissions"].update(contents="write"), [more]),
             "it may sign": (lambda it: it["permissions"].update(SIGNS), [more]),
             "its job says that it may": (job(lambda it: it.update(permissions=SIGNS)), [more]),
-            "a command of the commit runs first": (job(lambda it: it["steps"].insert(2, {"run": "npm ci"})), [runs]),
+            "a command of the commit runs first": (job(lambda it: it["steps"].insert(3, {"run": "npm ci"})), [runs]),
             "one runs after": (job(lambda it: it["steps"].append({"run": "npm ci"})), [runs]),
         }
         for name, (breaks, found) in copies.items():
@@ -160,7 +184,8 @@ class TokenTests(unittest.TestCase):
 
 class PlaceTests(unittest.TestCase):
     def test_the_decisions_are_proved_on_the_commit_that_is_judged(self):
-        # No condition and no producer before it: nothing leaves it out. It gives no commit: that of the event is taken.
+        # No condition and no producer before it: nothing leaves it out. It names no merge: the commit of the event is
+        # taken.
         gate = callers()["gate"]
         self.assertEqual(
             gate, {"name": "gate-linux-proofs of ${{ github.sha }}", "permissions": READS, "uses": f"./{WORKFLOW}"}
@@ -168,13 +193,14 @@ class PlaceTests(unittest.TestCase):
         # source: docs.github.com, "Events that trigger workflows", pull_request: GITHUB_SHA is the merge commit.
         self.assertEqual(sorted(on(workflow("gate"))), ["pull_request"])
         called = workflow("gate-proof")
-        self.assertEqual(on(called)["workflow_call"]["inputs"]["commit"]["default"], "")
-        commit, itself = called["jobs"]["proof"]["steps"][:2]
-        # The whole commit, no part of the tree. With its parents: main, the first of them, says whether the proof was
-        # made before.
+        [(name, asked)] = on(called)["workflow_call"]["inputs"].items()
         self.assertEqual(
-            commit["with"], {"ref": "${{ inputs.commit }}", "fetch-depth": 2, "persist-credentials": False}
+            (name, asked["type"], "required" in asked, "default" in asked), ("merge", "string", False, False)
         )
+        commit, _, itself = called["jobs"]["proof"]["steps"][:3]
+        # The commit of the run, and the whole of it. With its parents: main, the first of them, says whether the proof
+        # was made before.
+        self.assertEqual(commit["with"], {"fetch-depth": 2, "persist-credentials": False})
         # And how the proof is started, as this run has it.
         self.assertEqual(
             itself["with"],
@@ -186,6 +212,48 @@ class PlaceTests(unittest.TestCase):
                 "sparse-checkout-cone-mode": False,
             },
         )
+
+    def test_the_run_after_a_merge_finds_it_in_main_and_no_other_commit(self):
+        """GitHub gives any commit that is asked by its name, that of a fork's pull request too."""
+        with tempfile.TemporaryDirectory() as folder:
+            server = Path(folder, "server")
+            git(folder, "init", "--quiet", "--initial-branch=main", str(server))
+            git(server, "config", "uploadpack.allowAnySHA1InWant", "true")
+
+            def commit():
+                git(server, "commit", "--quiet", "--allow-empty", "--message", "a commit")
+                return git(server, "rev-parse", "HEAD").strip()
+
+            _, before, began, merge, after = (commit() for _ in range(5))
+            git(server, "checkout", "--quiet", "-B", "refs-of-a-pull-request")
+            head = commit()
+            git(server, "update-ref", "refs/pull/7/head", head)
+            git(server, "checkout", "--quiet", "main")
+            for asked, found in (
+                (merge, merge),
+                (after, after),
+                (before, before),
+                (head, None),
+                ("refs/pull/7/head", None),
+                ("refs-of-a-pull-request", None),
+                ("f" * 40, None),
+            ):
+                with self.subTest(asked), tempfile.TemporaryDirectory() as work:
+                    git(work, "init", "--quiet")
+                    git(work, "remote", "add", "origin", f"file://{server}")
+                    # What the checkout before it leaves.
+                    git(work, "fetch", "--quiet", "--no-tags", "--depth=2", "origin", began)
+                    git(work, "checkout", "--quiet", "--detach", began)
+                    env = {**surroundings(), "MERGE": asked}
+                    run = subprocess.run(
+                        ["bash", "-eo", "pipefail", "-c", TAKES["run"]], cwd=work, env=env, capture_output=True
+                    )
+                    self.assertEqual(run.returncode == 0, found is not None, run.stderr)
+                    self.assertEqual(git(work, "rev-parse", "HEAD").strip(), found or began)
+                    if found:
+                        # With its parents, as the proof asks for the first of them.
+                        parent = git(server, "rev-parse", f"{found}^").strip()
+                        self.assertEqual(git(work, "rev-parse", "HEAD^").strip(), parent)
 
     def test_a_workflow_gives_what_its_job_gives(self):
         outputs = on(workflow("gate-proof"))["workflow_call"]["outputs"]
@@ -218,15 +286,10 @@ class PlaceTests(unittest.TestCase):
             with self.subTest(name):
                 job = callers()[name]
                 self.assertEqual(job.pop("if", None), "github.event_name == 'push'" if name == "pipeline" else None)
+                # What a push gave main is the commit of the run. After a merge that is the one before it.
+                self.assertEqual(job.pop("with", None), None if name == "pipeline" else {"merge": TESTED})
                 self.assertEqual(
-                    job,
-                    {
-                        "name": "proofs",
-                        "needs": "contract",
-                        "permissions": READS,
-                        "uses": f"./{WORKFLOW}",
-                        "with": {"commit": TESTED},
-                    },
+                    job, {"name": "proofs", "needs": "contract", "permissions": READS, "uses": f"./{WORKFLOW}"}
                 )
                 tag = workflow(name)["jobs"]["tag"]
                 self.assertIn("proofs", tag["needs"])
@@ -334,16 +397,30 @@ def merge_faults(job):
 class MergeTests(unittest.TestCase):
     """Each run reads what main and its pull request are, then merges: the next one has to read what this one left."""
 
+    MERGES = re.compile(r"merge_method|gh pr merge|enablePullRequestAutoMerge")
+
     @classmethod
     def setUpClass(cls):
+        folders = (ROOT / ".github", SCRIPTS)
+        cls.files = [
+            path
+            for folder in folders
+            for path in folder.rglob("*")
+            if path.suffix in {".py", ".sh", ".mjs", ".yml"}
+            and path.parent.name != "tests"
+            and ".test." not in path.name
+            if cls.MERGES.search(path.read_text())
+        ]
         cls.merging = {
             f"{path.name}: {name}": job
             for path in WORKFLOWS.glob("*.yml")
             for name, job in yaml.safe_load(path.read_text())["jobs"].items()
-            if re.search(r"merge_method|gh pr merge|enablePullRequestAutoMerge", json.dumps(job))
+            if any(re.search(rf"\b{re.escape(file.name)}\b", json.dumps(job)) for file in cls.files)
         }
 
     def test_two_merges_never_run_at_once(self):
+        # One file asks GitHub for a merge, and one job runs it.
+        self.assertEqual(self.files, [ROOT / ".github/claude-review/resolver.py"])
         self.assertEqual(list(self.merging), ["pipeline-post-merge.yml: resolve"])
         for name, job in self.merging.items():
             with self.subTest(name):

@@ -10,7 +10,7 @@ Refused: proof_record/proofs/Properties.antt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -44,5 +44,5 @@
+@@ -47,5 +47,5 @@
          return Kind::Missing;
      }
 -    if it.completed && it.succeeded { Kind::Passed } else { Kind::NotPassed }
@@ -19,7 +19,7 @@ Refused: proof_record/proofs/Properties.antt
  
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -22,5 +22,5 @@
+@@ -26,5 +26,5 @@
  abbrev pub check : Check → Kind
  check it =
 -    cond it.is_there_once (cond it.completed (cond it.succeeded Passed NotPassed) NotPassed) Missing

@@ -75,7 +75,10 @@ class FakeApi:
 class LowRiskTierTests(unittest.TestCase):
     def low(self, commits=None, files=("pnpm-lock.yaml",), pr=None):
         api = FakeApi([commit()] if commits is None else commits, files)
-        return resolver()["_is_low_risk"]({**(pr or pull()), "changed_files": len(files)}, REPO, api)
+        return resolver()["is_low_risk"]({**(pr or pull()), "changed_files": len(files)}, REPO, api)
+
+    def merged(self, ns, pr, api):
+        return ns["merge_open_pr"](ns["Judged"](pr, RUN, api, REPO))
 
     def test_a_dependabot_patch_of_the_lock_is_low_risk(self):
         self.assertTrue(self.low())
@@ -133,10 +136,9 @@ class LowRiskTierTests(unittest.TestCase):
 
     def test_a_low_risk_pr_merges_without_a_review(self):
         api = FakeApi([commit()], ("pnpm-lock.yaml",))
-        merge = resolver()["_merge_open_pr"]
-        self.assertEqual(merge(pull(), "/merge", RUN, api, REPO), "c" * 40)
+        self.assertEqual(self.merged(resolver(), pull(), api), "c" * 40)
         self.assertEqual(
-            api.puts, [("PUT", "/merge", {"sha": HEAD, "merge_method": "squash"})]
+            api.puts, [("PUT", f"/repos/{REPO}/pulls/7/merge", {"sha": HEAD, "merge_method": "squash"})]
         )
         # Nor is it held by an error of what lists the runs of the review or the comments: neither is asked for.
         self.assertEqual({path.rpartition("/")[2] for path in api.asked}, {"files", "commits"})
@@ -148,7 +150,7 @@ class LowRiskTierTests(unittest.TestCase):
             FakeApi([commit()], (".github/workflows/pipeline.yml",)),
         ):
             with self.assertRaises(ns["PostMergeError"]) as caught:
-                ns["_merge_open_pr"](pull(), "/merge", RUN, api, REPO)
+                self.merged(ns, pull(), api)
             self.assertIn("no Claude review ran on this head", str(caught.exception))
             self.assertEqual(api.puts, [])
 
@@ -157,7 +159,7 @@ class LowRiskTierTests(unittest.TestCase):
         pr = {**pull(), "labels": [{"name": "hold"}]}
         api = FakeApi([commit()], ("pnpm-lock.yaml",))
         with self.assertRaises(ns["PostMergeError"]):
-            ns["_merge_open_pr"](pr, "/merge", RUN, api, REPO)
+            self.merged(ns, pr, api)
         self.assertEqual(api.puts, [])
 
 

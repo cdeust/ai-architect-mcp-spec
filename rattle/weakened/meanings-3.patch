@@ -8,7 +8,7 @@ Refused: proof_record/proofs/Properties.antt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -86,5 +86,5 @@
+@@ -89,5 +89,5 @@
          return Answer::Yes;
      }
 -    if it.workspace || it.npmrc || it.proof { Answer::Yes } else { Answer::No }
@@ -17,13 +17,13 @@ Refused: proof_record/proofs/Properties.antt
  
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -31,5 +31,5 @@
+@@ -35,5 +35,5 @@
  file it =
      cond (or it.gate_workflow (or it.gate_script (or it.review_workflow
 -      (or it.workspace (or it.npmrc it.proof))))) Yes No
 +      (or it.npmrc it.proof)))) Yes No
  
- -- The merge is judged on what it gives main, and not on what moved: main has what the gate of the head proved, or
+ -- A review says something of what would be merged if it read this head, against this base, to its end.
 --- a/proof_record/src/main.rt
 +++ b/proof_record/src/main.rt
 @@ -162,5 +162,5 @@

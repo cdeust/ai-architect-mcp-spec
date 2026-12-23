@@ -6,7 +6,7 @@ Refused: merge_hold/src/main.rt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -149,7 +149,4 @@
+@@ -172,7 +172,4 @@
          return Some(Outcome::Closed);
      }
 -    if it.is_draft {

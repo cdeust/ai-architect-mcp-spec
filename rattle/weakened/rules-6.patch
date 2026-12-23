@@ -8,7 +8,7 @@ Refused: proof_record/src/main.rt
 
 --- a/merge_hold/src/tables.rt
 +++ b/merge_hold/src/tables.rt
-@@ -217,6 +217,6 @@
+@@ -262,6 +262,6 @@
      fn answer(cells: &[bool]) -> &'static str {
          stage_name(request(Said {
 -            is_open: cells[0],

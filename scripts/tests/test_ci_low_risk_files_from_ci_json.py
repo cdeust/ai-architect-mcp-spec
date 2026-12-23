@@ -4,16 +4,16 @@ are the same in every repository (Cortex ADR-1131, amends Cortex ADR-1126)."""
 import base64
 import json
 from pathlib import Path
+import sys
 import tempfile
 import textwrap
 import unittest
 
-ROOT = Path(__file__).resolve().parents[2]
-WORKFLOWS = ROOT / ".github/workflows"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from resolver_played import ROOT, WORKFLOWS, resolver
+
 REPO = "owner/any-repository"
-# source: the heredoc openers of the resolver and of the ci.json validator in
-# .github/workflows/pipeline-post-merge.yml and pipeline.yml.
-RESOLVER = "          python3 -I - <<'PY'\n"
+# source: the heredoc opener of the ci.json validator in .github/workflows/pipeline.yml.
 VALIDATOR = "          python3 -I - \"$GITHUB_WORKSPACE\" --github-output <<'PY'\n"
 # source: .github/dependabot.yml of the fleet's repositories (uv, npm, cargo): the
 # names Cortex's resolver held before ADR-1131 must no longer be in its source.
@@ -61,16 +61,16 @@ class FakeApi:
 
 class ResolverReadsCiJsonTests(unittest.TestCase):
     def setUp(self):
-        self.ns = load("pipeline-post-merge.yml", RESOLVER)
+        self.ns = resolver()
         self.pr = {"number": 7, "user": {"login": "dependabot[bot]", "type": "Bot"}}
 
     def low(self, listed, files):
         api = FakeApi({"low_risk_files": listed}, files)
-        return self.ns["_is_low_risk"]({**self.pr, "changed_files": len(files)}, REPO, api)
+        return self.ns["is_low_risk"]({**self.pr, "changed_files": len(files)}, REPO, api)
 
     def test_the_names_come_from_the_default_branch_ci_json(self):
         api = FakeApi({"low_risk_files": ["Cargo.lock"]})
-        self.assertEqual(self.ns["_low_risk_files"](REPO, api), {"Cargo.lock"})
+        self.assertEqual(self.ns["low_risk_files"](REPO, api), {"Cargo.lock"})
         # No `ref`: the contents API then reads the default branch.
         self.assertEqual(api.gets, [("GET", f"/repos/{REPO}/contents/ci.json")])
 
@@ -80,7 +80,7 @@ class ResolverReadsCiJsonTests(unittest.TestCase):
         self.assertFalse(self.low([], ("uv.lock",)))
 
     def test_the_resolver_source_names_no_dependency_file(self):
-        source = embedded("pipeline-post-merge.yml", RESOLVER)
+        source = self.ns.source()
         for name in ECOSYSTEM_FILES:
             self.assertNotIn(name, source)
 
@@ -88,7 +88,7 @@ class ResolverReadsCiJsonTests(unittest.TestCase):
         for document in ({}, {"unit": "true"}, ["uv.lock"], None):
             with self.subTest(document=document):
                 with self.assertRaises(self.ns["PostMergeError"]) as caught:
-                    self.ns["_is_low_risk"](
+                    self.ns["is_low_risk"](
                         self.pr, REPO, FakeApi(document, ("uv.lock",))
                     )
                 self.assertIn("low_risk_files: missing", str(caught.exception))
@@ -110,10 +110,10 @@ class ResolverReadsCiJsonTests(unittest.TestCase):
         api = FakeApi({})
         api.request = lambda *_: [{"name": "ci.json", "type": "dir"}]
         with self.assertRaises(self.ns["PostMergeError"]):
-            self.ns["_low_risk_files"](REPO, api)
+            self.ns["low_risk_files"](REPO, api)
         api.request = lambda *_: {"encoding": "base64", "content": "bm90IGpzb24="}
         with self.assertRaises(self.ns["PostMergeError"]) as caught:
-            self.ns["_low_risk_files"](REPO, api)
+            self.ns["low_risk_files"](REPO, api)
         self.assertIn("not valid JSON", str(caught.exception))
 
     def test_a_file_is_matched_by_its_whole_path_from_the_root(self):
@@ -137,7 +137,7 @@ class ResolverReadsCiJsonTests(unittest.TestCase):
     def test_a_person_s_pull_request_does_not_read_ci_json(self):
         api = FakeApi({})
         person = {"number": 7, "user": {"login": "someone", "type": "User"}}
-        self.assertFalse(self.ns["_is_low_risk"](person, REPO, api))
+        self.assertFalse(self.ns["is_low_risk"](person, REPO, api))
         self.assertEqual(api.gets, [])
 
 

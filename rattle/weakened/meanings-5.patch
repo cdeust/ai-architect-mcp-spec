@@ -8,20 +8,20 @@ Refused: proof_record/proofs/Properties.antt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -180,5 +180,5 @@
+@@ -205,5 +205,5 @@
      }
-     if !it.low_risk && !it.approved {
+     if !it.low_risk && !(it.reviewed && it.approved) {
 -        return Some(Outcome::Unapproved);
 +        return None;
      }
      if it.open_thread { Some(Outcome::OpenThread) } else { None }
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -75,5 +75,5 @@
+@@ -85,5 +85,5 @@
      cond it.changes_its_judge (some ByHand)
-       (cond (or it.low_risk it.approved) (cond it.open_thread (some OpenThread) none)
--        (some Unapproved))
-+        none)
+       (cond (or it.low_risk (and it.reviewed it.approved))
+-        (cond it.open_thread (some OpenThread) none) (some Unapproved))
++        (cond it.open_thread (some OpenThread) none) none)
  
  abbrev pub landing : Landing → Outcome
 --- a/proof_record/src/main.rt

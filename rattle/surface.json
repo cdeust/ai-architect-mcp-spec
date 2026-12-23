@@ -19,12 +19,12 @@
     "rattle"
   ],
   "asks": [
-    ".github/claude-review/merge_hold.py",
-    ".github/claude-review/merge_result.py",
+    ".github/claude-review",
     ".github/workflows/gate.yml",
     ".github/workflows/pipeline-after-merge.yml",
     ".github/workflows/pipeline-post-merge.yml",
     ".github/workflows/pipeline.yml",
+    ".github/workflows/tested-receipt-pilot.yml",
     ".github/workflows/tested-receipt.yml",
     "packages/orchestration/src/decisions/policy-status.ts",
     "packages/orchestration/src/handlers/verification-policy.ts"

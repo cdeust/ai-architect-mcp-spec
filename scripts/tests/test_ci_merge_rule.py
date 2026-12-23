@@ -3,7 +3,7 @@
 The resolver of pipeline-post-merge.yml merges a pull request when the two jobs of
 gate.yml, gate-linux and gate-macos, and the one that proves the decisions of the head,
 gate-linux-proofs, succeeded on its head and the Claude review of that same head approves
-(`_review_refusal`). Everything else holds or refuses: a block, a
+(`Judged.refusal`). Everything else holds or refuses: a block, a
 verdict of another head, a verdict no review run of the head links, a red gate, a missing
 review, a veto label, a finding left open. The rule itself is a table that a proved program
 prints (rattle/merge_hold): these tests hold the facts that the resolver reads and what it
@@ -17,6 +17,8 @@ a fake GitHub that answers the reads the resolver makes and records the writes.
 import json
 import os
 from pathlib import Path
+import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -56,12 +58,12 @@ class MergeRuleTests(unittest.TestCase):
 
     def resolve(self, api, source=None):
         ns = resolver()
-        return ns, ns["resolve"](event(source or gate_run()), REPO, api)
+        return ns, ns["resolve"](event(source or gate_run()), REPO, api, False)
 
     def held(self, api, fragment, source=None):
         ns = resolver()
         with self.assertRaises(ns["PostMergeError"]) as caught:
-            ns["resolve"](event(source or gate_run()), REPO, api)
+            ns["resolve"](event(source or gate_run()), REPO, api, False)
         self.assertIn(fragment, str(caught.exception))
         self.assertEqual(api.writes, [])
         return str(caught.exception), ns
@@ -261,31 +263,39 @@ class MergeRuleTests(unittest.TestCase):
                 self.held(api, "")
                 self.assertEqual(calls, asked)
 
-    def test_what_decides_is_read_at_the_commit_of_the_workflow(self):
-        step = yaml.safe_load((WORKFLOWS / "pipeline-post-merge.yml").read_text())["jobs"]["resolve"]["steps"][0]
-        self.assertEqual(step["with"], {
-            "ref": "${{ github.workflow_sha }}", "persist-credentials": False, "sparse-checkout-cone-mode": False,
-            "sparse-checkout": "".join(f"{path}\n" for path in (
-                ".github/claude-review/receipt.py", ".github/claude-review/merge_hold.py",
-                ".github/claude-review/merge_result.py", ".github/claude-review/merge-hold.table.tsv",
-                "rattle/surface.json", "scripts/lib/proved_table.py", "scripts/lib/surface.py"))})
-        # A run that began before one of these changed judges by rules that main has no more (test_ci_merge_result.py).
-        workflows = [f".github/workflows/pipeline-{name}.yml" for name in ("after-merge", "post-merge")]
-        self.assertEqual(resolver()["RULE_FILES"], (*workflows, *step["with"]["sparse-checkout"].split()))
-        # Those files are all that it reads: the resolver runs beside them and nothing else.
+    def test_what_decides_is_what_main_has_at_the_turn_of_the_job(self):
+        """Its run can have begun with an older main, and another merge can have changed what decides since. GitHub
+        gives a run the workflow of the commit that it began with, so the workflow decides nothing."""
+        job = yaml.safe_load((WORKFLOWS / "pipeline-post-merge.yml").read_text())["jobs"]["resolve"]
+        # The turn is that of the job: what a step takes is taken once it has come.
+        self.assertEqual(job["concurrency"], {"group": "merge-into-main", "queue": "max"})
+        rules, resolve = job["steps"]
+        self.assertEqual(rules["id"], "rules")
+        self.assertEqual(rules["with"], {"ref": "refs/heads/main", "persist-credentials": False})
+        self.assertEqual(resolve["run"], "python3 -I .github/claude-review/resolver.py")
+        self.assertEqual(
+            resolve["env"], {"GH_TOKEN": "${{ github.token }}", "RULES_COMMIT": "${{ steps.rules.outputs.commit }}"}
+        )
+        for path in (WORKFLOWS / "pipeline-post-merge.yml", WORKFLOWS / "pipeline-after-merge.yml"):
+            self.assertNotRegex(path.read_text(), r"github\.(workflow_)?sha\b")
+
+    def test_the_files_that_main_is_compared_by_are_all_that_it_reads(self):
+        """What main has of them at the merge is what the job took (test_ci_merge_result.py), or it merges nothing."""
         with tempfile.TemporaryDirectory() as directory:
-            for path in step["with"]["sparse-checkout"].split():
-                target = Path(directory) / path
+            for path in resolver()["RULE_FILES"]:
+                target = Path(directory, path)
                 target.parent.mkdir(parents=True, exist_ok=True)
-                target.write_bytes((ROOT / path).read_bytes())
-            here = os.getcwd()
-            os.chdir(directory)
-            try:
-                api = FakeGitHub(comments=[comment("approve")])
-                self.resolve(api)
-            finally:
-                os.chdir(here)
-            self.assertEqual(len(api.writes), 1)
+                copy = shutil.copytree if (ROOT / path).is_dir() else shutil.copy
+                copy(ROOT / path, target)
+            event_of = Path(directory, "event.json")
+            event_of.write_text(json.dumps(event(gate_run(conclusion="failure"))))
+            env = {"PATH": os.environ["PATH"], "GITHUB_EVENT_NAME": "workflow_run", "GITHUB_EVENT_PATH": str(event_of),
+                   "GITHUB_REPOSITORY": REPO, "GITHUB_RUN_ATTEMPT": "1", "GH_TOKEN": "fixture"}
+            done = subprocess.run([sys.executable, "-I", ".github/claude-review/resolver.py"], cwd=directory, env=env,
+                                  capture_output=True, text=True)
+        # It reads all of its own files as it starts, and says why it merges nothing before it asks GitHub.
+        self.assertEqual((done.returncode, done.stderr.strip().splitlines()[-1]),
+                         (1, "post-merge: source gate did not complete successfully"))
 
     def test_an_answer_without_threads_does_not_merge(self):
         for answer in ({"errors": [{"message": "no"}]}, {"data": None}, {"data": {"repository": None}}):
