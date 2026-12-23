@@ -28,11 +28,12 @@
  * host follows `next_offset` until it is `null`, then dispatches the batch.
  *
  * A page overshoots only when a single invocation, with the envelope around
- * it, does not fit. It is still returned whole (cutting it would hand the
- * judge a corrupt prompt), and the overshoot is observable: `final_chars >
- * budget_chars`. A planning run under a repository policy never sends one:
- * it stops on an action over MODEL_ACTION_MAX_CHARS (runner.ts). Another run
- * can, with a very long request or a document near its full share.
+ * it, does not fit: a long document read by one reviewer. It is returned
+ * whole (cutting it would hand the judge a corrupt prompt), and the overshoot
+ * is observable: `final_chars > budget_chars`. A host whose client refuses a
+ * response that long reads the same page by its text, with `text_offset`
+ * (text-page.ts). Until 2026-12-23 a planning run under a repository policy
+ * stopped on such an action instead (`plan_policy_action_too_large`).
  */
 
 import { createHash } from "node:crypto";

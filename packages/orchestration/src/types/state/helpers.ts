@@ -1,6 +1,5 @@
 import type { PipelineState } from "./core-state.js";
 import { PipelineStateSchema } from "./core-state.js";
-import { clipChars, ERROR_MESSAGE_CHARS, MAX_PIPELINE_ERRORS } from "./bounded-io.js";
 import { REQUEST_SIZE_DEFAULT, type PRDContext, type RequestSize } from "@prd-gen/core";
 
 export function newPipelineState(input: {
@@ -88,57 +87,23 @@ export function touch(state: PipelineState): PipelineState {
  * site instead of `errors: [...state.errors, message]`. Keeps the parallel
  * `error_kinds[]` array in lockstep with `errors[]`.
  *
- * Bounded-I/O (Phase 1c): the errors/error_kinds arrays are capped at
- * MAX_PIPELINE_ERRORS to stay within the Claude Code 100,000-char MCP response
- * budget (get_pipeline_state format:"full" ships the whole state). When the
- * cap is reached this performs FIFO eviction — the OLDEST entry is dropped so
- * the most recent failures (the ones a caller acts on) survive. Eviction is
- * NOT silent: the dropped count is recorded by incrementing the returned
- * state's `errors_dropped` so observability is preserved (Phase 1c rule).
+ * No entry is cut and none is dropped: the first error of a run is often the
+ * cause of the others. A response that shows the state fits its budget where
+ * it is sent, and the whole list is read by pages
+ * (mcp-server bound-full-state.ts).
  *
  * Precondition: state.errors.length === state.error_kinds.length (lockstep
  *   invariant, enforced by the PipelineStateSchema refine).
- * Postcondition: result.errors.length === result.error_kinds.length AND
- *   result.errors.length <= MAX_PIPELINE_ERRORS AND result.errors ends with
- *   `message`, cut to ERROR_MESSAGE_CHARS with the TRUNCATED mark when longer
- *   (the new error is never the one evicted) AND
- *   result.errors_dropped === state.errors_dropped + (1 if eviction occurred).
+ * Postcondition: result.errors is state.errors followed by `message`, and
+ *   result.error_kinds is state.error_kinds followed by `kind`.
  *
  * source: curie cross-audit H-2 (Phase 3+4, 2026-04). Tag taxonomy
  * extended to three kinds in curie H1 (Phase 3+4 follow-up, 2026-04).
- * Bounded-I/O cap added Phase 1c (2026-06-10).
  */
-/** Ends an error entry cut to ERROR_MESSAGE_CHARS. */
-export const TRUNCATED = " …[truncated]";
-
 export function appendError(
   state: PipelineState,
   message: string,
   kind: "section_failure" | "structural" | "upstream_failure",
 ): PipelineState {
-  // MAX_PIPELINE_ERRORS is derived from this per-entry size: an entry longer
-  // than it would let the capped list overrun the response budget, so it is
-  // cut, with a visible mark, here for every caller.
-  const bounded = message.length > ERROR_MESSAGE_CHARS
-    ? `${clipChars(message, ERROR_MESSAGE_CHARS - TRUNCATED.length)}${TRUNCATED}`
-    : message;
-  const nextErrors = [...state.errors, bounded];
-  const nextKinds = [...state.error_kinds, kind];
-  // FIFO eviction: once over cap, drop the oldest entry from BOTH arrays in
-  // lockstep. The append above already added the newest entry, so slicing the
-  // front keeps the most recent MAX_PIPELINE_ERRORS entries including `message`.
-  const overflow = nextErrors.length - MAX_PIPELINE_ERRORS;
-  if (overflow > 0) {
-    return {
-      ...state,
-      errors: nextErrors.slice(overflow),
-      error_kinds: nextKinds.slice(overflow),
-      errors_dropped: state.errors_dropped + overflow,
-    };
-  }
-  return {
-    ...state,
-    errors: nextErrors,
-    error_kinds: nextKinds,
-  };
+  return { ...state, errors: [...state.errors, message], error_kinds: [...state.error_kinds, kind] };
 }

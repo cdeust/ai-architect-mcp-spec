@@ -192,16 +192,14 @@ describe("dependency_targets_defined", () => {
     ]);
   });
 
-  it("names at most twenty targets and counts the rest, without overflowing on a huge cell", () => {
-    const ids = Array.from({ length: 200_000 }, (_, i) => `FR-${i + 100}`).join(", ");
+  it("names every target, without overflowing on a huge cell", () => {
+    const ids = Array.from({ length: 200_000 }, (_, i) => `FR-${i + 100_000}`).sort().join(", ");
     const section: Section = {
       type: "requirements",
       content: `| ID | Depends On |\n|----|------------|\n| FR-001 | ${ids} |`,
     };
     const [message] = messages([section]);
-    expect(message).toMatch(/^200000 dependency target\(s\) are defined nowhere in the document: /);
-    expect(message).toMatch(/ and 199980 more$/);
-    expect(message!.split(", ")).toHaveLength(20);
+    expect(message).toBe(`200000 dependency target(s) are defined nowhere in the document: ${ids}`);
   });
 
   it("skips a fenced block written with CRLF line endings", () => {

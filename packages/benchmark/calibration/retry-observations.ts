@@ -18,7 +18,6 @@
 
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { MAX_ATTEMPTS } from "@prd-gen/orchestration";
 import type { SectionType, PipelineState, SectionStatus } from "@prd-gen/orchestration";
 
 // ─── Types ───────────────────────────────────────────────────────────────────
@@ -38,8 +37,8 @@ export type RetryArm =
  * Terminal outcome for a single retry attempt.
  *
  * - "passed"              — validation succeeded at this attempt
- * - "failed_terminal"     — failed AND attempt >= MAX_ATTEMPTS (no further retries)
- * - "failed_pending_retry"— failed AND attempt < MAX_ATTEMPTS (next retry queued)
+ * - "failed_terminal"     — the last attempt of a section that failed
+ * - "failed_pending_retry"— any other attempt that did not pass: another followed, or follows
  *
  * source: PHASE_4_PLAN.md §4.2 "retry_outcome" field specification.
  */
@@ -166,10 +165,6 @@ function extractSectionObservations(
 
   const obs: RetryAttemptObservation[] = [];
   const totalAttempts = section.attempt;
-  // Effective MAX_ATTEMPTS for this section's run. attempt_log is the
-  // authoritative record; use MAX_ATTEMPTS as the bound for retry_outcome
-  // classification (consistent with the orchestration baseline).
-  const effectiveMaxAttempts = MAX_ATTEMPTS;
 
   for (let i = 1; i <= totalAttempts; i++) {
     const isLastAttempt = i === totalAttempts;
@@ -192,7 +187,7 @@ function extractSectionObservations(
 
     const retry_outcome: RetryOutcome = isPassed
       ? "passed"
-      : isTerminallyFailed || (i >= effectiveMaxAttempts && !isPassed)
+      : isTerminallyFailed
         ? "failed_terminal"
         : "failed_pending_retry";
 

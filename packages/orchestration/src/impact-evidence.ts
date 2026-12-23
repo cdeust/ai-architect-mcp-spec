@@ -4,7 +4,7 @@ import { contentSha256 } from "./write-integrity.js";
 import { promptData } from "@prd-gen/meta-prompting";
 
 const oid = z.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
-const display = z.string().min(1).max(384).refine(
+const display = z.string().min(1).refine(
   value => !/[\p{Cc}\p{Cf}]/u.test(value) && value.isWellFormed());
 // A repository-relative path has neither an absolute root nor a drive prefix.
 const isPath = (value: string) => !value.includes("\\") && !/^[A-Za-z]:/.test(value) &&
@@ -12,13 +12,13 @@ const isPath = (value: string) => !value.includes("\\") && !/^[A-Za-z]:/.test(va
 const path = display.refine(isPath);
 const producer = z.strictObject({ version: display, binary_sha256: z.string().regex(/^[0-9a-f]{64}$/) });
 const scope = z.strictObject({
-  commit: oid, tree: oid, paths: z.array(path).min(1).max(32), symbol: display,
+  commit: oid, tree: oid, paths: z.array(path).min(1), symbol: display,
 }).refine(value => value.commit.length === value.tree.length && new Set(value.paths).size === value.paths.length);
 const evidence = z.strictObject({
   version: z.literal("impact_evidence_v1"),
   snapshot: scope,
   producer,
-  facts: z.array(z.strictObject({ caller: display, target: display })).max(32),
+  facts: z.array(z.strictObject({ caller: display, target: display })),
   coverage: z.strictObject({
     checked_files: z.number().int().positive(),
     incomplete: z.number().int().nonnegative(),
@@ -30,8 +30,12 @@ const evidence = z.strictObject({
   value.coverage.incomplete <= value.coverage.checked_files &&
   value.facts.every(fact => fact.target === value.snapshot.symbol) &&
   new Set(value.facts.map(fact => fact.caller)).size === value.facts.length);
-export const ImpactEvidenceInputSchema = z.strictObject({ expected: scope, evidence }).refine(
-  packet => Buffer.byteLength(JSON.stringify(packet)) <= 8 * 1024);
+/**
+ * How many paths, facts and references a packet holds is the size of the
+ * change, not a choice of this server. A prompt or a response that a large
+ * packet makes longer than one MCP response is read by pages.
+ */
+export const ImpactEvidenceInputSchema = z.strictObject({ expected: scope, evidence });
 export type ImpactEvidenceInput = z.infer<typeof ImpactEvidenceInputSchema>;
 
 /**
@@ -47,14 +51,11 @@ const REASONS = {
   no_declaration: "no declaration of this name in the files the request cites for it, or in the graph when it cites none",
   several_declarations: "it exists: several declarations fit, and the request does not say which one",
   several_files: "not settled: several files fit, and the request does not say which one",
-  over_limit: "it exists: a declaration past the number an answer lists",
-  too_many_references: "the request cites too many references: none was looked up",
 } as const;
 type Reason = keyof typeof REASONS;
 
 // Codebase src/prd_input/{artifact,matching}.rs. Keep the exact matches and what the
-// request cites, within the existing impact evidence envelope. No lexical candidates or local
-// graph path. A producer before ADR-0060 names no path and no reason: the two lists are then absent.
+// request cites, all of it. No lexical candidates or local graph path. A producer before ADR-0060 names no path and no reason: the two lists are then absent.
 const count = z.number().int().nonnegative();
 const distinct = (values?: readonly string[]) => new Set(values).size === (values?.length ?? 0);
 export const DefineGroundingSchema = z.strictObject({
@@ -62,20 +63,17 @@ export const DefineGroundingSchema = z.strictObject({
   graph_stats: z.strictObject({ nodes: count, edges: count, communities: count, processes: count }),
   matched_symbols: z.array(z.strictObject({
     qualified_name: display, file_path: path, match_mode: z.enum(["verbatim", "exact_name"]),
-  })).max(32),
+  })),
   // A directory may end with a slash, as the request wrote it.
   matched_paths: z.array(display.refine(value => isPath(value.replace(/\/$/, "")))).optional(),
   unresolved_references: z.array(z.strictObject({
     reference: display, reason: z.enum(Object.keys(REASONS) as [Reason, ...Reason[]]),
   })).optional(),
-  // How many answers the host left out for the packet to hold in its bytes: a cut list says so.
-  omitted_references: count.positive().optional(),
 }).refine(value =>
   value.commit.length === value.tree.length &&
   distinct(value.matched_symbols.map(symbol => symbol.qualified_name)) &&
   distinct(value.matched_paths) &&
-  distinct(value.unresolved_references?.map(({ reference }) => reference)) &&
-  Buffer.byteLength(JSON.stringify(value)) <= 8 * 1024);
+  distinct(value.unresolved_references?.map(({ reference }) => reference)));
 type DefineGrounding = z.infer<typeof DefineGroundingSchema>;
 
 export function groundingProof(value?: DefineGrounding) {

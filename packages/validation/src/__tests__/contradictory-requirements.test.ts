@@ -182,12 +182,11 @@ describe("contradictory_requirements (#118)", () => {
     );
   });
 
-  // Review 1 of #318, note 2: a spelling had no length cap in the message.
-  it("cuts a long spelling in the message", () => {
+  it("quotes a long spelling whole", () => {
     const long = "9".repeat(200);
     expect(
       messageOf(table("| FR-001 | A job runs for 1 s. | Must | Ops |", `| FR-002 | A job runs for ${long} s. | Must | Ops |`)),
-    ).toBe(`1 requirement(s) state a quantity an earlier requirement states differently: FR-002 ("${"9".repeat(24)}…", against FR-001: "1")`);
+    ).toBe(`1 requirement(s) state a quantity an earlier requirement states differently: FR-002 ("${long}", against FR-001: "1")`);
   });
 
   // Review 1 of #319, note 2: a leading 0 read `,250` as a group of thousands.

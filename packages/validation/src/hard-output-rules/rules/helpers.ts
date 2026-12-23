@@ -23,7 +23,7 @@ export function findPatternViolations(
     rule,
     sectionType,
     message,
-    offendingContent: match.length > 0 ? match.substring(0, 120) : null,
+    offendingContent: match.length > 0 ? match : null,
     location: null,
     isCritical: isCriticalRule(rule),
     scorePenalty: scorePenalty(rule),

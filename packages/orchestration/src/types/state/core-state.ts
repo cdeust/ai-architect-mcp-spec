@@ -12,18 +12,17 @@ import { readReviewedDefine } from "../../reviewed-define.js";
 import { PlanningStateFields } from "../plan-review.js";
 import { DefineRevisionStateFields } from "./define-revision.js";
 import { ScopeDecisionStateFields } from "./scope-decision.js";
-import { CLARIFICATION_TURN_CHARS, MAX_CLARIFICATION_TURNS, MAX_PIPELINE_ERRORS } from "./bounded-io.js";
+
 import { PostSpecsStateSchema } from "./post-specs-state.js";
 import { VerifyBudgetConfigSchema } from "./verify-budget.js";
 import { VerificationPolicySchema } from "./verification-policy.js";
 
 export const ClarificationTurnSchema = z.object({
   round: z.number().int().min(1),
-  // Earlier versions persisted questions of any length. Keep their exact text on resume.
   question: z.string(),
-  options: z.array(z.string().max(CLARIFICATION_TURN_CHARS).refine(label => label.trim().length > 0))
+  options: z.array(z.string().refine(label => label.trim().length > 0))
     .min(ASK_USER_MIN_OPTIONS).max(ASK_USER_MAX_OPTIONS).nullish(),
-  rationale: z.string().max(CLARIFICATION_TURN_CHARS).optional(),
+  rationale: z.string().optional(),
   answer: z.string().optional(),
   asked_at: z.string(),
   answered_at: z.string().optional(),
@@ -35,8 +34,8 @@ export const PipelineStateSchema = z.object({
   ...PlanningStateFields,
   ...DefineRevisionStateFields,
   ...ScopeDecisionStateFields,
-  /** Unmatched decision answers by question ID, persisted across host round trips. */
-  unmatched_answers: z.record(z.string(), z.number().int().nonnegative()).default({}),
+  /** The answers that named no option, by question ID, each once: one that comes back settles its question (match-offered-option.ts). */
+  unmatched_replies: z.record(z.string(), z.array(z.string())).default({}),
   run_id: z.string(),
   current_step: PipelineStepSchema,
   prd_context: PRDContextSchema.nullable(),
@@ -107,18 +106,11 @@ export const PipelineStateSchema = z.object({
   preflight_status: z.enum(["ok", "skipped"]).nullable().default(null),
   sections: z.array(SectionStatusSchema).default([]),
   /**
-   * Bounded-I/O cap (Phase 1c): at most MAX_CLARIFICATION_TURNS turns. The
-   * handler bounds rounds per-context, but the default tier's
-   * CAPABILITIES.maxClarificationRounds is Infinity, so this schema cap is the
-   * guaranteed bound. Over-cap state parses to a ZodError (observable) rather
-   * than silently growing the MCP response. source: see MAX_CLARIFICATION_TURNS.
+   * Every question and answer of the run. No count bounds them: a response
+   * that shows the state is bounded where it is sent (mcp-server
+   * bound-full-state.ts), and the whole of it is read by pages.
    */
-  clarifications: z
-    .array(ClarificationTurnSchema)
-    .max(MAX_CLARIFICATION_TURNS, {
-      message: `clarifications exceeds ${MAX_CLARIFICATION_TURNS}-turn bounded-I/O cap (Claude Code 100,000-char MCP response budget). source: see MAX_CLARIFICATION_TURNS in state.ts.`,
-    })
-    .default([]),
+  clarifications: z.array(ClarificationTurnSchema).default([]),
   // Older checkpoints did not distinguish a continuation prompt from the following compose action.
   clarification_continue_pending: z.boolean().optional(),
   /**
@@ -132,27 +124,19 @@ export const PipelineStateSchema = z.object({
   /**
    * Genuine error messages only. NOT a progress log.
    *
-   * Bounded-I/O cap (Phase 1c): at most MAX_PIPELINE_ERRORS entries, kept in
-   * lockstep with error_kinds. Appended ONLY via appendError(), which performs
-   * FIFO eviction (drops oldest) once the cap is reached and reports the
-   * dropped count — never silent loss. The schema .max() is the backstop that
-   * makes a direct over-cap spread fail to parse. source: see MAX_PIPELINE_ERRORS.
+   * Kept in lockstep with error_kinds, and appended only by appendError().
+   * None is dropped: the first error of a run is often the cause of the
+   * others.
    */
-  errors: z
-    .array(z.string())
-    .max(MAX_PIPELINE_ERRORS, {
-      message: `errors exceeds ${MAX_PIPELINE_ERRORS}-entry bounded-I/O cap — append via appendError() (FIFO eviction). source: see MAX_PIPELINE_ERRORS in state.ts.`,
-    })
-    .default([]),
+  errors: z.array(z.string()).default([]),
   /**
    * Parallel to `errors[]` (same length, same order). Tags each error as
    * one of three kinds. pipeline-kpis.ts:structural_error_count reads
    * `"structural"` count DIRECTLY rather than deriving it by subtraction.
    *
-   *   "section_failure"   — section validator failed after MAX_ATTEMPTS.
-   *                         1-per-failed-section by convention. Section-
-   *                         level retries are not counted; only the final
-   *                         fail-out increments. KPI: section_fail_count.
+   *   "section_failure"   — a section whose drafts still break a rule, and
+   *                         no longer bring progress. One per failed section:
+   *                         its redrafts are not counted. KPI: section_fail_count.
    *
    *   "structural"        — handler bug, runner protocol violation,
    *                         schema mismatch, uncaught exception. The KPI
@@ -174,21 +158,7 @@ export const PipelineStateSchema = z.object({
    * of the parallel array; curie H1 (Phase 3+4 follow-up, 2026-04) for the
    * upstream_failure split.
    */
-  error_kinds: z
-    .array(z.enum(["section_failure", "structural", "upstream_failure"]))
-    // Bounded-I/O cap (Phase 1c): lockstep with errors[], same cap. source: MAX_PIPELINE_ERRORS.
-    .max(MAX_PIPELINE_ERRORS, {
-      message: `error_kinds exceeds ${MAX_PIPELINE_ERRORS}-entry bounded-I/O cap (must stay lockstep with errors[]). source: see MAX_PIPELINE_ERRORS in state.ts.`,
-    })
-    .default([]),
-  /**
-   * Count of error entries evicted from `errors`/`error_kinds` by appendError's
-   * FIFO cap (bounded-I/O, Phase 1c). Non-zero means the run produced more than
-   * MAX_PIPELINE_ERRORS errors and the oldest were dropped to stay within the
-   * MCP response budget — the drop is observable here, never silent.
-   * source: see MAX_PIPELINE_ERRORS / appendError in this file.
-   */
-  errors_dropped: z.number().int().nonnegative().default(0),
+  error_kinds: z.array(z.enum(["section_failure", "structural", "upstream_failure"])).default([]),
   /** Paths of files successfully written during file_export. Append-only. */
   written_files: z.array(z.string()).default([]),
   /**
@@ -406,12 +376,13 @@ export const PipelineStateSchema = z.object({
    * not import from benchmark).
    *
    * Fields:
-   *   maxAttempts  — effective max attempts for this run (may differ from the
-   *                  baseline MAX_ATTEMPTS for calibration treatment runs).
+   *   maxAttempts  — the attempts a calibration run allows a section. Only a
+   *                  calibration sets it: absent, a section is drafted again
+   *                  while its drafts bring progress (validate-and-advance.ts).
    *   arm          — ablation arm: "with_prior_violations" feeds last_violations
    *                  to the retry prompt; "without_prior_violations" feeds [].
    *
-   * Defaults to null (= use MAX_ATTEMPTS baseline, with_prior_violations arm)
+   * Defaults to null (= drafted while it brings progress, with_prior_violations arm)
    * for backward compatibility. Wave D2 wires the composition root to populate
    * this field using getRetryArmForRun + getMaxAttemptsForRun from the
    * benchmark layer before starting the run.
@@ -438,7 +409,7 @@ export const PipelineStateSchema = z.object({
   // source: Wave D B9 ADR (2026-04-27).
   retry_policy: z
     .object({
-      maxAttempts: z.number().int().positive(),
+      maxAttempts: z.number().int().positive().optional(),
       arm: z.enum(["with_prior_violations", "without_prior_violations"]),
     })
     .nullable()

@@ -1,15 +1,17 @@
 import { execFile } from "node:child_process";
+import { constants as bufferLimits } from "node:buffer";
 import { closeSync, constants, fstatSync, openSync, readSync, realpathSync, statSync, type BigIntStats } from "node:fs";
 import { dirname, isAbsolute, join, resolve } from "node:path";
 import { promisify } from "node:util";
 import type { DefineHandoffV1 } from "@prd-gen/core";
-import { MAX_RESPONSE_CHARS, projectAcceptanceVerdicts, readReviewAuthority, reviewDigest, type VerifiedPlan } from "@prd-gen/orchestration";
+import { projectAcceptanceVerdicts, readReviewAuthority, reviewDigest, type VerifiedPlan } from "@prd-gen/orchestration";
 
 const execute = promisify(execFile);
 // Git for Windows translates this literal, and Git uses it to reset diff.orderFile.
 const GIT_NULL_PATH = "/dev/null";
-// Four bytes is the maximum length of a UTF-8 code point (RFC 3629).
-const MAX_REVIEW_BYTES = 4 * MAX_RESPONSE_CHARS;
+// The most a text can hold in this runtime: a diff or an authority past it cannot be read as one, and is refused by name.
+// A shorter one is answered whole, by pages. Source: https://nodejs.org/api/buffer.html, buffer.constants.MAX_STRING_LENGTH.
+const MAX_REVIEW_BYTES = bufferLimits.MAX_STRING_LENGTH;
 // Source: Git v2.56.1, setup.c, read_gitfile_raw caps the metadata pointer at 1 MiB.
 const MAX_GIT_MARKER_BYTES = 1 << 20;
 const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
@@ -162,7 +164,7 @@ const refusal = (reason: string) => ({ error: { code: reason, message: "The impl
 
 function loadReviewAuthority(source: string, reviewId: string, plan: VerifiedPlan) {
   const text = readRegularFile(openReadOnly(source), MAX_REVIEW_BYTES, true);
-  if (text === undefined || text.length > MAX_RESPONSE_CHARS) return refusal("review_authority_invalid");
+  if (text === undefined) return refusal("review_authority_invalid");
   const authority = readReviewAuthority(JSON.parse(text), reviewId, plan);
   return authority ?? refusal("review_authority_invalid");
 }

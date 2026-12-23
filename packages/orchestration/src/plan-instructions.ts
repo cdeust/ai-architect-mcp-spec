@@ -3,27 +3,24 @@
  * (reviewed-plan.ts): the drafter writes a one-Step proposal, the reviewer
  * judges it against the Define. The proposal names the files the Step
  * expects to touch and its risks (Anthropic's AI-native SDLC playbook,
- * p. 19-20), within the bounds of PlanProposalSchema, which the drafter is
- * told, since a proposal past one is refused whole; the reviewer judges them
+ * p. 19-20), under the rules of PlanProposalSchema, which the drafter is
+ * told, since a proposal that breaks one is refused whole; the reviewer judges them
  * as it judges the objective and the verification, on a known criterion,
  * since a finding on any other is refused. At a revision the drafter reads
  * the attempt sent back whole; the reviewer, its verdict only.
  */
-import {
-  MAX_PLAN_DRAFT_REDOS, PLAN_FILE_PATH_MAX, PLAN_FILES_MAX, PLAN_RISK_MAX_CHARS, PLAN_RISKS_MAX,
-} from "./types/plan-review.js";
+import { PLAN_FILE_NAME_MAX, PLAN_FILE_PATH_MAX } from "./types/plan-review.js";
 
 export const DRAFT_INSTRUCTION = "Write a planning proposal. Return only JSON with step, objective, verification, " +
   "acceptance_ids, files and risks. Include each Define acceptance ID exactly once in define.acceptance order, and state an explicit, concrete check in " +
   "verification for every acceptance criterion in define.acceptance without summarizing or omitting any. In files, " +
-  `list each repository path the step expects to touch, once, at most ${PLAN_FILES_MAX}: relative to the repository root, ` +
-  `with / between segments, printable ASCII, at most ${PLAN_FILE_PATH_MAX} characters, no backslash, no colon, no leading /, ` +
+  "list every repository path the step expects to touch, once: relative to the repository root, " +
+  `with / between segments, printable ASCII, at most ${PLAN_FILE_PATH_MAX} characters and ${PLAN_FILE_NAME_MAX} in one segment, no backslash, no colon, no leading /, ` +
   "no . or .. segment, no .git segment or alias of it (.git. or .git~1), no segment that begins with -, and no two " +
-  "paths that differ only by case. In risks" +
-  `, list what could go wrong, at most ${PLAN_RISKS_MAX}, each one line of at most ` +
-  `${PLAN_RISK_MAX_CHARS} characters with a letter or number. Objective, verification and risks are plain text: no ` +
+  "paths that differ only by case. In risks, list what could go wrong, each on one line with a letter or number. " +
+  "Objective, verification and risks are plain text: no " +
   "invisible character, tab, carriage return or emoji variation selector (write ⚠ not ⚠\ufe0f). A draft holding one is " +
-  `redone (refused_drafts names it), at most ${MAX_PLAN_DRAFT_REDOS} times; a risk breaking another rule stops the review. ` +
+  "redone (refused_drafts names it), unless it repeats a refusal it already read; a risk breaking another rule stops the review. " +
   "Name at least one risk when a file is on a security, data or contract path " +
   "(authentication, secrets, permissions, persistence, migrations, schemas, public interfaces). When " +
   "prior_review is present, address every finding from prior_review.verdict.findings while keeping all acceptance " +

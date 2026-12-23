@@ -17,6 +17,7 @@ import {
 } from "@prd-gen/core";
 
 import { getEvidenceRepo } from "./evidence-db-path.js";
+import { qualityHistoryPage } from "./quality-history-page.js";
 
 import { registerValidationTools } from "./validation-tools.js";
 import { registerFeedbackTools } from "./feedback-tools.js";
@@ -232,18 +233,24 @@ const { validate_prd_section: toolValidateSection, validate_prd_document: toolVa
 
 const toolQualityHistory = server.tool(
   "get_quality_history",
-  "Get historical PRD quality scores from the evidence repository",
+  "Get historical PRD quality scores from the evidence repository, newest first, by pages: " +
+    "{records, __page: {count, total, next_before}}. While next_before is not null, call again with before: next_before.",
   {
     limit: z
       .number()
       .int()
       .min(1)
-      .max(200)
       .default(20)
-      .describe("Maximum number of records to return"),
+      .describe("How many records to return, as far as one response holds them"),
+    before: z
+      .number()
+      .int()
+      .min(1)
+      .optional()
+      .describe("The next_before of the page before; absent for the newest records"),
   },
   { readOnlyHint: true },
-  async ({ limit }) => {
+  async ({ limit, before }) => {
     const repo = getEvidenceRepo();
     if (!repo) {
       return {
@@ -258,12 +265,7 @@ const toolQualityHistory = server.tool(
         isError: true,
       };
     }
-    const history = repo.getQualityHistory(limit);
-    return {
-      content: [
-        { type: "text" as const, text: JSON.stringify(history, null, 2) },
-      ],
-    };
+    return { content: [{ type: "text" as const, text: qualityHistoryPage(repo, { limit, before }) }] };
   },
 );
 

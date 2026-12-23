@@ -96,26 +96,21 @@ describe("selectStrategy — required-selection rules", () => {
     expect(selectStrategy({ claim: COMPLEX }).required.length).toBeGreaterThan(0);
   });
 
-  it("respects maxRequiredStrategies", () => {
-    const a = selectStrategy({ claim: COMPLEX, maxRequiredStrategies: 1 });
-    expect(a.required).toHaveLength(1);
-  });
-
   it("adds verified_reasoning for an accuracy-critical claim", () => {
     // "must" sets high_precision + accuracy_critical in the analyzer.
-    const a = selectStrategy({ claim: "the total must be exact", maxRequiredStrategies: 8 });
+    const a = selectStrategy({ claim: "the total must be exact" });
     expect(a.claimAnalysis.characteristics).toContain("accuracy_critical");
     expect(a.required).toContain("verified_reasoning");
   });
 
   it("adds react when the claim integrates a codebase and verified_reasoning is not already required", () => {
-    const a = selectStrategy({ claim: "read the repository", maxRequiredStrategies: 8 });
+    const a = selectStrategy({ claim: "read the repository" });
     expect(a.claimAnalysis.characteristics).toContain("codebase_integration");
     expect(a.required.includes("react") || a.required.includes("verified_reasoning")).toBe(true);
   });
 
   it("never repeats a strategy inside required", () => {
-    const a = selectStrategy({ claim: COMPLEX, maxRequiredStrategies: 8 });
+    const a = selectStrategy({ claim: COMPLEX });
     expect(new Set(a.required).size).toBe(a.required.length);
   });
 });

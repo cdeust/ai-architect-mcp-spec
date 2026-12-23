@@ -136,10 +136,6 @@ export function revisionSectionViolations(state: PipelineState, section: Section
   ];
 }
 
-/** The draft of a revision that breaks the most of its rules: it brings back every span refused, and loses every other. */
-export const carelessRevision = (rounds: readonly ReviewRound[], sectionType: SectionStatus["section_type"]): string =>
-  revisionSpans(rounds, sectionType).refused.join("\n");
-
 /** Draft checks plus the no-repeat check when the whole revision is assembled. */
 export function revisionViolations(state: PipelineState, section: SectionStatus, draft: string): string[] {
   const rounds = state.define_revision?.rounds;

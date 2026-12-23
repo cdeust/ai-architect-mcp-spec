@@ -5,19 +5,11 @@ import { agentSubagentType } from "@prd-gen/core";
 import { promptData } from "@prd-gen/meta-prompting";
 import { isNormativeDefineQuote } from "@prd-gen/validation";
 import { documentSections, prdSections } from "./section-plan.js";
-import {
-  clipChars, ERROR_MESSAGE_CHARS, fitsModelReplyText, largestActionChars, MODEL_ACTION_MAX_CHARS,
-} from "./types/state/bounded-io.js";
-import {
-  MAX_AXIS_CITATIONS, MAX_SCOPE_REVIEW_ATTEMPTS, REVIEW_REPLY_RETRIES, SemanticReplyRefusalSchema, SemanticReviewAxisNameSchema,
-  SemanticReviewReplySchema,
-} from "./types/state/verification-plan.js";
+import { SemanticReplyRefusalSchema, SemanticReviewAxisNameSchema, SemanticReviewReplySchema } from "./types/state/verification-plan.js";
 import { matchesPlanModel, sharesSession, type PlanModel, type PlanReceipt } from "./types/plan-review.js";
-import { boundReply, latestReceipt, observedReceipts, routeBatch, undigestedReceipt } from "./plan-routing.js";
+import { boundReply, latestReceipt, observedReceipts, undigestedReceipt } from "./plan-routing.js";
 import { SECTION_GENERATE_INV_PREFIX } from "./handlers/protocol-ids.js";
 import { pairsOf, scopeFindings, type AxisName, type ReviewCitation, type ScopeFinding } from "./scope-review-findings.js";
-
-export { QUOTE_MESSAGE_CHARS } from "./scope-review-findings.js";
 
 const SCOPE_REVIEW_PREFIX = "self_check_scope_coverage_";
 import type { ActionResult, NextAction } from "./types/actions.js";
@@ -64,7 +56,7 @@ function snapshot(state: PipelineState) {
   const material = { review_model: state.semantic_review_model, planModels, sources,
     policy_skills: policy && policyProof(policy), define_grounding_v1: plan?.define_grounding_v1 };
   // The journal binds a review to its run. Its transport ID is not a review
-  // source and must not change the prompt or the space left for each draft.
+  // source and must not change the prompt.
   // Keep the original key order for receipts saved before this separation.
   const evidence = { run_id: state.run_id, ...material };
   const serialized = promptData(material);
@@ -92,7 +84,7 @@ const REVIEW_INSTRUCTIONS = [
   "Cite the declared condition for an omission, one citation per uncovered condition. For a covered condition, cite the declaration and the requirement or acceptance criterion that handles it.",
   "When neither axis applies, report clear with citations: []. When context is insufficient or ambiguous, report inconclusive.",
   "For scope_creep with status clear, citations MUST be []. For missing_edge_case with status clear, citations MUST be [] unless citing normative pairs, each [declared condition, visible requirement or acceptance criterion prose outside code, examples, comments, and metadata], listed one after another; when in doubt for clear, return citations: [].",
-  "Give at most " + MAX_AXIS_CITATIONS + " citations per axis, and never the same citation or pair twice.",
+  "Give every finding of an axis, however many there are, and never the same citation or pair twice.",
   "Return one JSON object with keys scope_creep and missing_edge_case. Each value has status (clear, finding or inconclusive) and citations, an array of {source_id, quote}.",
   "Each quote must be a verbatim, nonempty continuous substring appearing once in its source.",
   "For a requirement or criterion, quote visible prose from its definition, outside code, examples and comments.",
@@ -142,21 +134,6 @@ function semanticAction(
   };
 }
 
-/**
- * The characters of the scope review's action, as a run sends it to its host:
- * on its route in a planning run, and under the longest id an attempt may
- * take, so that a document which fits is not refused on a later attempt.
- */
-function reviewActionChars(state: PipelineState, digest: string, prompt: string): number {
-  const action = semanticAction(state, digest, prompt, MAX_SCOPE_REVIEW_ATTEMPTS - 1);
-  return largestActionChars(state.planning_request ? routeBatch(action, state.planning_request) : action);
-}
-
-/** reviewActionChars of the document `state` holds (section-share.ts). */
-export function scopeReviewChars(state: PipelineState): number {
-  const { digest, serialized } = snapshot(state);
-  return reviewActionChars(state, digest, reviewPrompt(state, serialized));
-}
 
 type ReviewSource = ReturnType<typeof reviewSources>[number];
 type ReplyRefusal = (typeof SemanticReplyRefusalSchema.options)[number];
@@ -215,8 +192,7 @@ const AXIS_RULES: Record<AxisName, Partial<Record<AxisStatus, (citations: readon
 type Judged = { readonly axes: NonNullable<ReviewRecord["axes"]> } | { readonly refused: ReplyRefusal };
 
 function parseAxes(raw: string | undefined, sources: readonly ReviewSource[]): Judged {
-  // Keep the result within the existing MCP response budget.
-  if (!raw || !fitsModelReplyText(raw)) return { refused: "reply_unreadable" };
+  if (!raw) return { refused: "reply_unreadable" };
   let data: unknown;
   try {
     data = JSON.parse(raw);
@@ -225,10 +201,6 @@ function parseAxes(raw: string | undefined, sources: readonly ReviewSource[]): J
   }
   const parsed = SemanticReviewReplySchema.safeParse(data);
   if (!parsed.success) return { refused: "reply_unreadable" };
-  // More findings than one review may name: the Define is reworked, not listed (MAX_AXIS_CITATIONS).
-  if (SemanticReviewAxisNameSchema.options.some(name => parsed.data[name].citations.length > MAX_AXIS_CITATIONS)) {
-    return { refused: "citations_over_bound" };
-  }
   const holds = SemanticReviewAxisNameSchema.options.every(name => {
     const { status, citations } = parsed.data[name];
     const resolved = citations.flatMap(citation => resolveCitation(sources, citation) ?? []);
@@ -256,24 +228,22 @@ function judgeReview(state: PipelineState, result: Extract<ActionResult, { kind:
   return parseAxes(reply.raw_text, sources);
 }
 
-/** The attempt asked, by its id's index (scopeReviewId), and the retries of its ask before it. */
-type Ask = { readonly attempt: number; readonly retries: number };
+/** The attempt asked, by its id's index (scopeReviewId), and why each earlier reply of its ask was refused. */
+type Ask = { readonly attempt: number; readonly refused: readonly ReplyRefusal[] };
 
 /**
  * The first attempt from `from` whose invocation id the run's ledger does
- * not hold, or undefined when every id up to MAX_SCOPE_REVIEW_ATTEMPTS is
- * held. A digest is asked again when the content comes back to it (A, B,
- * then A) or a checkpoint of before is recovered: under an id the ledger
- * already holds, a second reply would add a second entry, and soleReceipt
- * (plan-routing.ts) would read neither. A run without a planning request has
- * no ledger, so its first id is always free.
+ * not hold: there is one, since the ledger is finite. A digest is asked again
+ * when the content comes back to it (A, B, then A) or a checkpoint of before
+ * is recovered: under an id the ledger already holds, a second reply would
+ * add a second entry, and soleReceipt (plan-routing.ts) would read neither. A
+ * run without a planning request has no ledger, so its first id is always free.
  */
-function unusedAttempt(state: PipelineState, digest: string, from: number): number | undefined {
+function unusedAttempt(state: PipelineState, digest: string, from: number): number {
   const used = new Set(observedReceipts(state).map(({ invocation_id }) => invocation_id));
-  for (let attempt = from; attempt < MAX_SCOPE_REVIEW_ATTEMPTS; attempt += 1) {
-    if (!used.has(scopeReviewId(digest, attempt))) return attempt;
-  }
-  return undefined;
+  let attempt = from;
+  while (used.has(scopeReviewId(digest, attempt))) attempt += 1;
+  return attempt;
 }
 
 /** Whether the record settles its digest: it holds axes, or a refusal no later ask can lift. */
@@ -287,9 +257,8 @@ function settles(record: ReviewRecord): boolean {
  * other record that neither settles its digest nor awaits a reply was asked
  * under the attempt it names and left without a review: so does a record
  * written before refusals had reasons, its digest alone, which that version
- * wrote after refusing a reply (and for a prompt too large, measured again
- * before any ask), and a planning run blocked on it was blocked for good. It
- * is asked again, past that attempt.
+ * wrote after refusing a reply, and a planning run blocked on it was blocked
+ * for good. It is asked again, past that attempt.
  */
 function firstAttempt(record: ReviewRecord | undefined): number {
   return record === undefined || record.refusal === "incomplete_evidence" ? 0 : (record.attempt ?? 0) + 1;
@@ -306,8 +275,10 @@ const attemptRecord = (digest: string, attempt: number) => ({ digest, ...(attemp
  * reply, under the id it was asked with: step() adds the reply's receipt to
  * the ledger before this reads it, so the id cannot be derived from the
  * ledger again. A refused reply is asked again, under the next unused id,
- * REVIEW_REPLY_RETRIES times; then the refusal is final. A record that
- * settles its digest is never asked again; any other is, once (firstAttempt).
+ * while its reason is new to the ask; a reason that comes back is final, so
+ * an ask ends after at most one attempt per reason and one more. A record
+ * that settles its digest is never asked again; any other is, once
+ * (firstAttempt).
  */
 export function reviewSemanticCoverage(state: PipelineState, result: ActionResult | undefined,
   receipts?: ReadonlyMap<string, PlanReceipt>) {
@@ -319,30 +290,20 @@ export function reviewSemanticCoverage(state: PipelineState, result: ActionResul
   if (!current.complete) return record ? { state } : { state: withRecord(state, { digest, refusal: "incomplete_evidence" }) };
   // A pending ask holds neither axes nor a refusal: it never settles.
   if (record && settles(record)) return { state };
-  // A single oversized invocation cannot be paged without losing the evidence for an omission. Each section is
-  // drafted within its share of this bound (section-share.ts), so a refusal here means a state built another way.
-  // One already asked is not measured again: its reply is read.
+  // The review reads the whole document at once: an omission shows only against all of it, so its evidence is never
+  // split. A host reads a prompt longer than one response in slices (get_pipeline_state, prompt_offset).
   const prompt = reviewPrompt(state, current.serialized);
-  if (record?.pending === undefined && reviewActionChars(state, digest, prompt) > MODEL_ACTION_MAX_CHARS) return { state: withRecord(state, { digest, refusal: "prompt_too_large" }) };
-
-  let asking = state;
-  let ask: Ask;
-  if (record?.pending !== undefined) {
-    ask = { attempt: record.attempt ?? 0, retries: record.pending };
-  } else {
-    const attempt = unusedAttempt(state, digest, firstAttempt(record));
-    if (attempt === undefined) return { state: withRecord(state, { digest, refusal: "attempts_exhausted" }) };
-    ask = { attempt, retries: 0 };
-    asking = withRecord(state, { ...attemptRecord(digest, attempt), pending: 0 });
-  }
+  const ask: Ask = record?.pending !== undefined ? { attempt: record.attempt ?? 0, refused: record.pending }
+    : { attempt: unusedAttempt(state, digest, firstAttempt(record)), refused: [] };
+  const asking = record?.pending !== undefined ? state : withRecord(state, { ...attemptRecord(digest, ask.attempt), pending: [] });
   const action = semanticAction(state, digest, prompt, ask.attempt);
   if (result?.kind !== "subagent_batch_result" || result.batch_id !== action.batch_id) return { state: asking, action };
   const judged = judgeReview(state, result, receipts, action.batch_id, current.sources);
   const answered = attemptRecord(digest, ask.attempt);
   if ("axes" in judged) return { state: withRecord(state, { ...answered, axes: judged.axes }) };
-  const retry = ask.retries < REVIEW_REPLY_RETRIES ? unusedAttempt(state, digest, ask.attempt + 1) : undefined;
-  if (retry !== undefined) {
-    const retrying = withRecord(state, { digest, attempt: retry, pending: ask.retries + 1, reply_refusal: judged.refused });
+  if (!ask.refused.includes(judged.refused)) {
+    const retry = unusedAttempt(state, digest, ask.attempt + 1);
+    const retrying = withRecord(state, { digest, attempt: retry, pending: [...ask.refused, judged.refused], reply_refusal: judged.refused });
     return { state: retrying, action: semanticAction(state, digest, prompt, retry) };
   }
   return { state: withRecord(state, { ...answered, refusal: "reply_refused", reply_refusal: judged.refused }) };
@@ -376,12 +337,8 @@ function reviewedByRoute(state: PipelineState, record: ReviewRecord, route: Plan
 const REVIEW_REQUIRED = "semantic_review: current, complete scope and edge-case evidence is required";
 const INCOMPLETE_EVIDENCE = "semantic_review: incomplete_evidence: the scope review reads a PRD only once every planned " +
   "section passed, requirements and acceptance criteria included, each drafted by the drafting route in a planning run";
-const PROMPT_TOO_LARGE = "semantic_review: prompt_too_large: the PRD and its sources exceed the " + MODEL_ACTION_MAX_CHARS +
-  " characters of one review invocation; shorten the request or the sections";
 const replyRefused = (cause: ReplyRefusal | undefined) => "semantic_review: reply_refused (" + cause +
-  "): the reviewer's last reply was refused, and this content is not reviewed again in this run";
-const ATTEMPTS_EXHAUSTED = "semantic_review: attempts_exhausted: this content was reviewed under each of its " +
-  MAX_SCOPE_REVIEW_ATTEMPTS + " invocation ids in this run; change the request or the sections";
+  "): the reviewer's last reply was refused as an earlier one was, and this content is not reviewed again in this run";
 
 /**
  * What refuses a run's Define in its scope review, one entry per reason: a
@@ -393,9 +350,7 @@ function reviewRefusals(state: PipelineState): readonly { message: string; findi
   const current = snapshot(state);
   if (!current.complete) return [{ message: INCOMPLETE_EVIDENCE }];
   const record = state.semantic_review?.digest === current.digest ? state.semantic_review : undefined;
-  if (record?.refusal === "prompt_too_large") return [{ message: PROMPT_TOO_LARGE }];
   if (record?.refusal === "reply_refused") return [{ message: replyRefused(record.reply_refusal) }];
-  if (record?.refusal === "attempts_exhausted") return [{ message: ATTEMPTS_EXHAUSTED }];
   const reviewer = state.planning_request?.reviewer;
   if (!record?.axes || (reviewer && !reviewedByRoute(state, record, reviewer))) return [{ message: REVIEW_REQUIRED }];
   const axes = record.axes;
@@ -404,7 +359,7 @@ function reviewRefusals(state: PipelineState): readonly { message: string; findi
     if (status === "clear") return [];
     const found = status === "finding" ? scopeFindings(axis, citations) : [];
     // A finding kept without a finding it can name (a checkpoint of before) still blocks, by its axis.
-    if (found.length === 0) return [{ message: clipChars("semantic_review: " + axis + " (" + status + ")", ERROR_MESSAGE_CHARS) }];
+    if (found.length === 0) return [{ message: "semantic_review: " + axis + " (" + status + ")" }];
     return found.map(finding => ({ message: finding.message, finding }));
   });
 }

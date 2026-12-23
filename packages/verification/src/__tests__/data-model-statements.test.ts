@@ -27,13 +27,13 @@ describe("DDL claims and revision provenance", () => {
     })));
   });
 
-  it("keeps the existing first-semicolon heuristic and limits only claim evidence to 600 UTF-16 code units", () => {
-    const statement = "CREATE VIEW catalog AS SELECT '" + "☘️".repeat(300) + "';";
+  it("keeps the existing first-semicolon heuristic and gives the judge the whole statement", () => {
+    const statement = "CREATE VIEW catalog AS SELECT '" + "☘️".repeat(3_000) + "';";
     const withPrefix = "  " + statement;
     const quoted = "CREATE TABLE note (s TEXT DEFAULT 'x;y');";
     const content = withPrefix + "\n" + quoted;
     const claims = extractClaims("data_model", content);
-    expect(claims.map(c => c.evidence)).toEqual([statement.slice(0, 600), "CREATE TABLE note (s TEXT DEFAULT 'x;"]);
+    expect(claims.map(c => c.evidence)).toEqual([statement, "CREATE TABLE note (s TEXT DEFAULT 'x;"]);
     expect(extractClaimSpans("data_model", content).map(s => s.span)).toEqual([withPrefix, quoted]);
   });
 });

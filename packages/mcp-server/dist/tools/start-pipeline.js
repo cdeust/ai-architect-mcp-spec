@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { DefineGroundingSchema, readReviewedDefine, ReviewedDefineFilesSchema } from "@prd-gen/orchestration";
-import { ImpactEvidenceInputSchema, projectImpact, PolicySkillsSchema, policyFits, AcceptedIntentV1Schema, contentSha256, newPipelineState, plansArchitectureClaims, step, PlanStepNameSchema, PlanningRequestSchema } from "@prd-gen/orchestration";
+import { ImpactEvidenceInputSchema, projectImpact, PolicySkillsSchema, AcceptedIntentV1Schema, contentSha256, newPipelineState, plansArchitectureClaims, step, PlanStepNameSchema, PlanningRequestSchema } from "@prd-gen/orchestration";
 import { PRDContextSchema, RequestSizeSchema, REQUEST_SIZE_CONFIGS, REQUEST_SIZE_DEFAULT } from "@prd-gen/core";
 import { drainEvidenceQueues } from "../evidence-drain.js";
 import { withRetryPolicy } from "../retry-policy-wiring.js";
@@ -106,8 +106,6 @@ const handleStartPipeline = async ({ feature_description, codebase_path, skip_pr
     }
     if (policy_skills && !planningRun)
         return planRefusal("plan_policy_requires_step");
-    if (policy_skills && !policyFits(policy_skills))
-        return planRefusal("plan_policy_too_large");
     if (accepted_intent_v1 && (!planningRun || accepted_intent_v1.feature_sha256 !== contentSha256(feature_description))) {
         return planRefusal("plan_intent_mismatch");
     }
@@ -170,14 +168,19 @@ function trustedPlanRoute(value) {
     const [provider, model, ...extra] = value.split("/");
     return extra.length === 0 ? { provider, model } : null;
 }
-/** The verdict bound from the server's environment, a positive whole number in decimal; null, which PlanningRequestSchema refuses, otherwise. */
+/**
+ * The verdicts the operator pays for, from the server's environment: none set
+ * (absent or empty) means that every claim is judged. A positive whole number
+ * in decimal bounds them; null, which PlanningRequestSchema refuses, otherwise.
+ */
 function trustedVerdictCap(value) {
-    // An unset variable reads as "undefined", which the pattern refuses.
-    return /^[1-9][0-9]*$/.test(String(value)) ? Number(value) : null;
+    if (value === undefined || value === "")
+        return undefined;
+    return /^[1-9][0-9]*$/.test(value) ? Number(value) : null;
 }
 /**
- * The planning request for `step` under the routes and the verdict bound
- * (PRD_GEN_PLAN_VERDICT_CAP) the operator configured
+ * The planning request for `step` under the routes, and the verdict bound
+ * when there is one (PRD_GEN_PLAN_VERDICT_CAP), the operator configured
  * in the server's environment (never from the tool's caller); null when they
  * are missing, malformed or not independent (PlanningRequestSchema).
  */

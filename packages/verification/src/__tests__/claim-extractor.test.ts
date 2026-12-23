@@ -466,6 +466,30 @@ AC-010 : Étant donné le code source, quand on l'inspecte, alors aucune fonctio
     expect(extractClaims("performance_requirements", nfr).map((c) => c.evidence)).toEqual(["p99 < 200ms"]);
   });
 
+  it("gives a claim its whole item, however many lines it takes, and no line of the next one", () => {
+    const steps = Array.from({ length: 200 }, (_, i) => `    step ${i + 1} is checked`);
+    const criterion = ["- AC-001: The import holds when:", ...steps];
+    const content = [...criterion, "- AC-002: The export holds."].join("\n");
+    expect(extractClaims("acceptance_criteria", content).map(({ evidence }) => evidence)).toEqual([
+      criterion.join("\n"), "- AC-002: The export holds.",
+    ]);
+    // A row of a table ends with its line: two lines of context, no more.
+    const table = ["| FR-001 | Save | P0 |", "  a", "  b", "  c"].join("\n");
+    expect(extractClaims("requirements", table).map(({ evidence }) => evidence)).toEqual([table.split("\n").slice(0, 3).join("\n")]);
+  });
+
+  it("gives a security claim its whole paragraph, the last of a section included", () => {
+    const paragraph = `Encryption covers ${"each field of a record, ".repeat(100)}and the backups.`;
+    const evidence = (content: string) => extractClaims("security_considerations", content).map((c) => c.evidence);
+    expect(evidence(`Intro.\n\n${paragraph}`)).toEqual([paragraph]);
+    expect(evidence(`Intro.\n\n${paragraph}\n\nOutro.`)).toEqual([paragraph]);
+  });
+
+  it("extracts a thousand criteria as a thousand claims", () => {
+    const content = Array.from({ length: 1_000 }, (_, i) => `- AC-${1_000 + i}: case ${i}`).join("\n");
+    expect(extractClaims("acceptance_criteria", content).map((c) => c.claim_id)).toEqual(Array.from({ length: 1_000 }, (_, i) => `AC-${1_000 + i}`));
+  });
+
   // A declaration whose line ends at its `(` (the arguments on the next lines) is a line of the section:
   // its evidence is the window of 2 lines before and 4 after it, found whatever the indentation.
   it("gives a test declaration that is a whole line the window of lines around it", () => {

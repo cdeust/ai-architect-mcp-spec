@@ -7,20 +7,18 @@
  * restart of the server, or a reload of the plugin, lost every run: its id
  * then named nothing.
  *
- * A file and not a table: a run is one document, read and written whole
- * (run-store.ts: the contract of a persistent store "is just get / set /
- * delete"), and the store has to exist where `better-sqlite3` does not. The
+ * A file and not a table: a run is one document, read and written whole, and
+ * the store has to exist where `better-sqlite3` does not. The
  * `.mcpb` leaves that addon out (#124), and a packaged host is where a
  * plugin reload happens.
  *
  * This module only reads and writes files. When a run is kept, found or
  * dropped is decided by kept-runs.ts.
  */
-import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import {
-  CLARIFICATION_CONTINUE_QUESTION_ID,
   NextActionSchema,
   PipelineStateSchema,
   isTerminalRun,
@@ -39,8 +37,14 @@ export const RUNS_DIR = join(homedir(), ".prd-gen", "runs");
  */
 const RUN_ID = /^run_[0-9a-z]+_[0-9a-z]*$/;
 
-/** The layout of a run file. A file of another version is not read. */
-const FILE_VERSION = 1;
+/**
+ * The layout of a run file, and the shape of the state in it. A file of
+ * another version is not read. Version 2 (2026-12-23): a state counts no
+ * attempts, and the file says at its head whether its run is finished.
+ */
+const FILE_VERSION = 2;
+/** How the file of a finished run begins: the sweep reads these bytes and not the state after them, whatever its size. */
+const FINISHED_HEAD = Buffer.from(`{"version":${FILE_VERSION},"finished":true,`);
 
 const RUN_FILE = ".json";
 /** A file being written; it takes its final name by a rename. */
@@ -57,15 +61,19 @@ export type RunFileRead =
   | { readonly kind: "absent" }
   | { readonly kind: "unreadable"; readonly reason: string };
 
-export interface SweepBounds {
-  /** A finished run is dropped once its file is older than this. */
-  readonly ttlMs: number;
-  /** At most this many run files are left. */
-  readonly maxRuns: number;
+export interface SweepAges {
+  /** The file of a finished run is removed this long after it was written. */
+  readonly finishedMs: number;
+  /** Any other file is removed this long after it was written. */
+  readonly abandonedMs: number;
   readonly now: number;
+  /** Whether a run is in use: its file is left, whatever its age. */
+  readonly held: (runId: string) => boolean;
 }
 
 interface RunFileEntry {
+  /** The name of the file without its suffix: the run id, for a run file. */
+  readonly name: string;
   readonly path: string;
   readonly mtimeMs: number;
 }
@@ -94,7 +102,7 @@ export class RunFiles {
     if (path === null) throw new Error(`"${state.run_id}" is not a run id`);
     mkdirSync(this.dir, { recursive: true, mode: 0o700 });
     const partial = `${path}.${process.pid}${PARTIAL_FILE}`;
-    writeFileSync(partial, JSON.stringify({ version: FILE_VERSION, state, action }), { mode: 0o600 });
+    writeFileSync(partial, JSON.stringify({ version: FILE_VERSION, finished: isTerminalRun(state), state, action }), { mode: 0o600 });
     renameSync(partial, path);
   }
 
@@ -136,45 +144,27 @@ export class RunFiles {
   }
 
   /**
-   * Applies to the files the two bounds of the run store, with one
-   * difference. The store never drops a run in progress: its memory ends
-   * with the process. The directory does not, and a run nobody comes back to
-   * would stay in it for ever, so beyond the cap a run in progress goes too,
-   * after every finished one (review of #249).
+   * What the directory has accumulated leaves by its age, never by a count:
+   * no run is dropped because others were started.
    *
-   * postcondition: no file of a finished run, and no partial file, is older
-   *                than `ttlMs`; at most `maxRuns` run files are left: the
-   *                runs in progress before the finished ones, and among
-   *                each the most recently written. Returns the number of
-   *                files removed. A file that cannot be read as JSON is not
-   *                a finished run: it is kept until the cap removes it. A
-   *                file the file system refuses to remove is left, and the
-   *                sweep goes on: this never throws, so that the first tool
-   *                call of a server does not fail on a leftover.
+   * postcondition: removed: the files of finished runs written `finishedMs`
+   *                ago or earlier, and the files of any other run, or those a
+   *                write left unfinished, `abandonedMs` ago or earlier, except
+   *                that of a run in use. Returns the ids of the runs whose
+   *                file was removed. A file that is not one of a finished run,
+   *                a broken one included, has the longer delay. A file the
+   *                file system refuses to remove is left, and the sweep goes
+   *                on: this never throws, so that a tool call does not fail
+   *                on a leftover.
    */
-  sweep(bounds: SweepBounds): number {
-    let removed = 0;
-    const drop = (entry: RunFileEntry) => {
-      try {
-        rmSync(entry.path, { force: true });
-        removed += 1;
-      } catch {
-        // Left where it is.
-      }
-    };
-    const old = (entry: RunFileEntry) => bounds.now - entry.mtimeMs >= bounds.ttlMs;
-    this.list(PARTIAL_FILE).filter(old).forEach(drop);
-    const kept: RunFileEntry[] = [];
-    for (const entry of this.list(RUN_FILE)) {
-      if (old(entry) && isFinishedRunFile(entry.path)) drop(entry);
-      else kept.push(entry);
-    }
-    if (kept.length <= bounds.maxRuns) return removed;
-    const ranked = kept
-      .map((entry) => ({ entry, finished: isFinishedRunFile(entry.path) }))
-      .sort((a, b) => Number(a.finished) - Number(b.finished) || b.entry.mtimeMs - a.entry.mtimeMs);
-    ranked.slice(bounds.maxRuns).forEach(({ entry }) => drop(entry));
-    return removed;
+  sweep({ finishedMs, abandonedMs, now, held }: SweepAges): string[] {
+    const aged = (entry: RunFileEntry, ms: number) => now - entry.mtimeMs >= ms;
+    for (const partial of this.list(PARTIAL_FILE)) if (aged(partial, abandonedMs)) removed(partial.path);
+    return this.list(RUN_FILE)
+      .filter((entry) => aged(entry, finishedMs) && !held(entry.name))
+      .filter((entry) => aged(entry, abandonedMs) || isFinishedRunFile(entry.path))
+      .filter((entry) => removed(entry.path))
+      .map(({ name }) => name);
   }
 
   private list(suffix: string): RunFileEntry[] {
@@ -189,7 +179,7 @@ export class RunFiles {
       if (!name.endsWith(suffix)) continue;
       const path = join(this.dir, name);
       try {
-        entries.push({ path, mtimeMs: statSync(path).mtimeMs });
+        entries.push({ name: name.slice(0, -suffix.length), path, mtimeMs: statSync(path).mtimeMs });
       } catch {
         // Removed since it was listed.
       }
@@ -216,22 +206,29 @@ function parseRunFile(runId: string, text: string): RunFileRead {
   if (doc.action === null) return { kind: "found", run: { state: state.data, action: null } };
   const action = NextActionSchema.safeParse(doc.action);
   if (!action.success) return { kind: "unreadable", reason: `its action is not valid (${action.error.message})` };
-  // Older clarification checkpoints kept the pending action but no marker.
-  // The saved action distinguishes a decision from a compose already authorized.
-  if (state.data.current_step === "clarification" && state.data.clarification_continue_pending === undefined) {
-    // Stryker disable next-line ConditionalExpression: equivalent: validated non-question actions have no question_id, so the ID comparison already returns false.
-    state.data.clarification_continue_pending = action.data.kind === "ask_user"
-      && action.data.question_id === CLARIFICATION_CONTINUE_QUESTION_ID;
-  }
   return { kind: "found", run: { state: state.data, action: action.data } };
 }
 
-/** Whether the file at `path` holds a run that reached its last step. */
+/** Whether the file at `path` is one of this version that holds a finished run. */
 function isFinishedRunFile(path: string): boolean {
+  let file: number | undefined;
   try {
-    const doc = JSON.parse(readFileSync(path, "utf8")) as { state?: { current_step?: unknown } };
-    const step = doc?.state?.current_step;
-    return typeof step === "string" && isTerminalRun({ current_step: step as PipelineState["current_step"] });
+    file = openSync(path, "r");
+    const head = Buffer.alloc(FINISHED_HEAD.length);
+    readSync(file, head, 0, head.length, 0);
+    return head.equals(FINISHED_HEAD);
+  } catch {
+    return false;
+  } finally {
+    if (file !== undefined) closeSync(file);
+  }
+}
+
+/** Removes the file at `path`; false when the file system refuses. */
+function removed(path: string): boolean {
+  try {
+    rmSync(path, { force: true });
+    return true;
   } catch {
     return false;
   }

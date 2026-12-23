@@ -7,6 +7,22 @@ export const AC_LINE_RE = /^\s*(?:[-*|]\s*)?(AC-\d{3,})\s*([|:\-–—])/i;
 // immediately preceded by a backslash belongs to the cell, even inside code.
 const TABLE_CELL_END = /(?<!\\)\|/;
 
+/** A markdown heading always starts a new unit of content: no claim's evidence crosses one. */
+export const HEADING_RE = /^\s{0,3}#{1,6}\s/;
+
+const leadingIndent = (line: string): number => line.length - line.trimStart().length;
+
+/** The end (exclusive) of the prose or list item that starts at line `index`: the item and its indented continuations; callers bound table rows first. */
+export function itemEnd(lines: readonly string[], index: number, boundary?: RegExp): number {
+  const baseIndent = leadingIndent(lines[index]);
+  let end = index + 1;
+  for (; end < lines.length; end++) {
+    const line = lines[end];
+    if (line.trim() === "" || HEADING_RE.test(line) || leadingIndent(line) <= baseIndent || boundary?.test(line)) break;
+  }
+  return end;
+}
+
 /** Read a definition once for both extracted claims and their revision spans. */
 export function parseClaimDefinition(line: string, boundary: RegExp) {
   const prefix = boundary.exec(line);

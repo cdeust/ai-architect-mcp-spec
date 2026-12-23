@@ -105,40 +105,14 @@ export declare function architectOsRequired(): {
     }[];
     isError: boolean;
 };
-declare const planningSizeErrors: {
-    policy_state: {
-        code: string;
-        message: string;
-    };
-    define: {
-        code: string;
-        message: string;
-    };
-    plan: {
-        code: string;
-        message: string;
-    };
-    review: {
-        code: string;
-        message: string;
-    };
-};
-export declare function planningSizeError(kind: keyof typeof planningSizeErrors): {
-    content: {
-        type: "text";
-        text: string;
-    }[];
-    isError: boolean;
-};
 /** The refusals of start_pipeline for a planning run (plan_step) and for its Cortex mode, by code. */
 declare const planRefusals: {
     readonly plan_define_mismatch: "Hosted Plan requires the exact reviewed Define files for this intent, Step, policy and route pair.";
     readonly plan_stage_incomplete: "Hosted Define requires plan_step, prd_context and an accepted, nonblank intent.";
     readonly plan_policy_requires_step: "Policy skills require a planning run.";
-    readonly plan_policy_too_large: "The complete policy input exceeds the model action budget.";
     readonly plan_intent_mismatch: "An accepted intent requires plan_step and the exact feature_description accepted by the host.";
     readonly plan_external_codebase_unsupported: "A planning run connects Architect OS to Spec only: it takes no codebase_path.";
-    readonly plan_models_unavailable: "Configure PRD_GEN_PLAN_DRAFTER and PRD_GEN_PLAN_REVIEWER (provider/model) with different models for plan drafting and review, and PRD_GEN_PLAN_VERDICT_CAP (a positive whole number) for its self-check verdicts.";
+    readonly plan_models_unavailable: "Configure PRD_GEN_PLAN_DRAFTER and PRD_GEN_PLAN_REVIEWER (provider/model) with different models for plan drafting and review. PRD_GEN_PLAN_VERDICT_CAP, when it is set, is a positive whole number: the most self-check verdicts the operator pays for. Unset, every claim is judged.";
     readonly cortex_mode_unsupported: "A run with plan_step makes no Cortex call (cortex_enabled false); any other run calls Cortex (cortex_enabled true).";
     readonly plan_panel_route_required: "This planning run may draft a section whose architecture claims need a second, independent judge: configure PRD_GEN_PLAN_PANEL_REVIEWER (provider/model) with a model other than the drafter's and the reviewer's, or declare a prd_context and request_size that plan no such section.";
 };

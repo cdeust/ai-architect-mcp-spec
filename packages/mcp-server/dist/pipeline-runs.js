@@ -103,24 +103,14 @@ export function architectOsRequired() {
         isError: true,
     };
 }
-const planningSizeErrors = {
-    policy_state: { code: "policy_state_too_large", message: "The complete policy state exceeds the MCP response budget. Request summary or action." },
-    define: { code: "define_response_too_large", message: "The complete Define result exceeds the MCP response budget." },
-    plan: { code: "plan_response_too_large", message: "The complete verified plan exceeds the MCP response budget." },
-    review: { code: "review_response_too_large", message: "The complete implementation review exceeds the MCP response budget." },
-};
-export function planningSizeError(kind) {
-    return { content: [{ type: "text", text: JSON.stringify({ error: planningSizeErrors[kind] }) }], isError: true };
-}
 /** The refusals of start_pipeline for a planning run (plan_step) and for its Cortex mode, by code. */
 const planRefusals = {
     plan_define_mismatch: "Hosted Plan requires the exact reviewed Define files for this intent, Step, policy and route pair.",
     plan_stage_incomplete: "Hosted Define requires plan_step, prd_context and an accepted, nonblank intent.",
     plan_policy_requires_step: "Policy skills require a planning run.",
-    plan_policy_too_large: "The complete policy input exceeds the model action budget.",
     plan_intent_mismatch: "An accepted intent requires plan_step and the exact feature_description accepted by the host.",
     plan_external_codebase_unsupported: "A planning run connects Architect OS to Spec only: it takes no codebase_path.",
-    plan_models_unavailable: "Configure PRD_GEN_PLAN_DRAFTER and PRD_GEN_PLAN_REVIEWER (provider/model) with different models for plan drafting and review, and PRD_GEN_PLAN_VERDICT_CAP (a positive whole number) for its self-check verdicts.",
+    plan_models_unavailable: "Configure PRD_GEN_PLAN_DRAFTER and PRD_GEN_PLAN_REVIEWER (provider/model) with different models for plan drafting and review. PRD_GEN_PLAN_VERDICT_CAP, when it is set, is a positive whole number: the most self-check verdicts the operator pays for. Unset, every claim is judged.",
     cortex_mode_unsupported: "A run with plan_step makes no Cortex call (cortex_enabled false); any other run calls Cortex (cortex_enabled true).",
     plan_panel_route_required: "This planning run may draft a section whose architecture claims need a second, independent judge: configure PRD_GEN_PLAN_PANEL_REVIEWER (provider/model) with a model other than the drafter's and the reviewer's, or declare a prd_context and request_size that plan no such section.",
 };

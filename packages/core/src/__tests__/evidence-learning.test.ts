@@ -91,9 +91,10 @@ describe("EvidenceRepository learning loop", () => {
     if (!repo) return;
     repo.recordQualityScore(score(1, { prdContext: "proposal", criticalViolations: 2, auditFlagsRaised: 3 }));
     repo.recordQualityScore(score(2));
-    const all = repo.getQualityHistory();
+    const all = repo.getQualityHistory(2);
     expect(all).toHaveLength(2);
-    expect(all).toContainEqual({
+    expect(all[1]).toEqual({
+      id: 1,
       prdId: "prd-1",
       prdContext: "proposal",
       rulesChecked: 10,
@@ -102,7 +103,25 @@ describe("EvidenceRepository learning loop", () => {
       totalScore: 1,
       auditFlagsRaised: 3,
     });
-    expect(repo.getQualityHistory(1)).toHaveLength(1);
+    expect(repo.getQualityHistory(1)).toEqual([all[0]]);
+    repo.close();
+  });
+
+  it("reads every score of a long history by pages, each once, while others are recorded", () => {
+    const repo = open();
+    if (!repo) return;
+    for (let i = 0; i < 1_000; i++) repo.recordQualityScore(score(i));
+    expect(repo.qualityScoreCount()).toBe(1_000);
+    const seen: string[] = [];
+    for (let before: number | undefined; ;) {
+      const page = repo.getQualityHistory(300, before);
+      if (page.length === 0) break;
+      seen.push(...page.map(({ prdId }) => prdId));
+      before = page.at(-1)!.id;
+      repo.recordQualityScore(score(5_000));
+    }
+    expect(seen).toEqual(Array.from({ length: 1_000 }, (_, i) => `prd-${999 - i}`));
+    expect(repo.qualityScoreCount()).toBe(1_004);
     repo.close();
   });
 

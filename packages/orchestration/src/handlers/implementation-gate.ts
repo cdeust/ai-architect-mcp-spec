@@ -10,8 +10,8 @@
  * `section_generation` to draft the Define again (define-findings.ts). The
  * revision comes back to this gate and is judged by the same projection. A
  * hosted Define has no operator: its drafter repairs every finding from the
- * review, HOSTED_REVISIONS times at most, then the run ends refused with the
- * report of each review.
+ * review while the reviews bring progress (mayRevise), then the run ends
+ * refused with the report of each review.
  *
  * A planning run whose Define passed stops on the operator's acceptance
  * before its Plan is drafted (define-acceptance.ts); once accepted, a run
@@ -24,7 +24,7 @@ import { defineRefusalReasons, projectVerifiedDefine, withPassedDefine } from ".
 import { specVerificationQuestion, presentSpecAction } from "../architect-os-boundary.js";
 import { answerOptionQuestion } from "./match-offered-option.js";
 import {
-  FINDING_OPTIONS, STOP_REVISION, findingQuestion, mayRevise, openFinding, operatorWords, repairFromReview, revisionRefusal,
+  FINDING_OPTIONS, STOP_REVISION, findingQuestion, mayRevise, openFinding, operatorWords, repairFromReview,
   settleFinding, stopRevision, withReviewRound,
 } from "./define-findings.js";
 import { revisionFileName, revisionNumber } from "../define-revision.js";
@@ -100,17 +100,10 @@ function finishAnswer(state: PipelineState, postSpecs: PostSpecsState, policyVer
   return finish(state, decided);
 }
 
-/**
- * After a finding is settled: the next one is asked, or, the revision now
- * open, the sections are drafted again. The operator's answers are in every
- * draft of it: when they make it too large, the run ends refused, by name,
- * before any is paid for.
- */
-function revise(refused: PipelineState, settled: PipelineState, postSpecs: PostSpecsState): ReturnType<StepHandler> {
+/** After a finding is settled: the next one is asked, or, the revision now open, the sections are drafted again. */
+function revise(settled: PipelineState): ReturnType<StepHandler> {
   const next = openFinding(settled);
   if (next) return { state: settled, action: findingQuestion(settled, next) };
-  const refusal = revisionRefusal(settled);
-  if (refusal !== undefined) return finish(refreshDefineOutcome(stopRevision(refused), [{ message: refusal }]), postSpecs);
   return {
     state: settled,
     action: {
@@ -122,28 +115,27 @@ function revise(refused: PipelineState, settled: PipelineState, postSpecs: PostS
 
 /**
  * After the report, a hosted Define goes back to its drafter with the
- * findings, or, its revisions spent, to its host. Only interactive runs ask
- * for a decision on an unsettled finding.
+ * findings, or, once its reviews bring no progress, to its host. Only
+ * interactive runs ask for a decision on an unsettled finding.
  *
  * Only an answer under the id of the open question is read: one that names
  * another question (another run, another document, another finding) changes
  * nothing and the open question is asked again. An answer that neither says
- * words nor chooses an option is counted against the question, and the
- * third ends the run as "Stop" does (answerOptionQuestion).
+ * words nor chooses an option is asked again, and the same one given twice
+ * ends the run as "Stop" does (answerOptionQuestion).
  */
 function reviseOrFinish(state: PipelineState, postSpecs: PostSpecsState, result: ActionResult | undefined): ReturnType<StepHandler> {
   const open = openFinding(state);
   if (!open) return finish(state, postSpecs);
   if (state.planning_request?.planning_stage) {
-    return mayRevise(state) ? revise(state, repairFromReview(state), postSpecs) : finish(state, postSpecs);
+    return mayRevise(state) ? revise(repairFromReview(state)) : finish(state, postSpecs);
   }
   const question = findingQuestion(state, open);
   if (result?.kind !== "user_answer" || result.question_id !== question.question_id) return { state, action: question };
   const words = operatorWords(result);
-  if (words !== undefined && "text" in words) return revise(state, settleFinding(state, open, words.text), postSpecs);
-  const asked = words === undefined ? question : { ...question, description: `${question.description}\n\n${words.refused}` };
-  return answerOptionQuestion(state, asked, FINDING_OPTIONS, result, (answered, label) =>
-    label === STOP_REVISION ? finish(stopRevision(answered), postSpecs) : revise(answered, settleFinding(answered, open), postSpecs),
+  if (words !== undefined) return revise(settleFinding(state, open, words));
+  return answerOptionQuestion(state, question, FINDING_OPTIONS, result, (answered, label) =>
+    label === STOP_REVISION ? finish(stopRevision(answered), postSpecs) : revise(settleFinding(answered, open)),
     STOP_REVISION);
 }
 
@@ -171,12 +163,10 @@ function finishAutomatic(state: PipelineState, result: ActionResult | undefined,
     // An accepted Define that no longer projects is not the Define accepted: the run ends, and no revision starts.
     if (state.accepted_define) return endOnChangedDefine(state);
     // A review that is all that refuses is recorded with its report; its findings are asked once the report is written.
-    const reviewed = withReviewRound(refreshed);
-    checked = refreshDefineOutcome(reviewed.state, [
+    checked = refreshDefineOutcome(withReviewRound(refreshed), [
       ...policy.reasons.map(message => ({ message })),
       // One reason per finding of the scope review: joined, they would not match the reasons already recorded.
       ...defineRefusalReasons(refreshed, projection).map(message => ({ message })),
-      ...(reviewed.refusal === undefined ? [] : [{ message: reviewed.refusal }]),
     ]);
   } else if (state.planning_request?.planning_stage) {
     // Publish only the reviewed Define. Its acceptance belongs to the later host decision.

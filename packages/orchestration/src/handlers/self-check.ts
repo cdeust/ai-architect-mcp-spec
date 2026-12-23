@@ -47,7 +47,7 @@ import { handlePrdValidation } from "./self-check-prd-validation.js";
 import { deterministicViolationsLine } from "./deterministic-violations.js";
 import { withDocumentScore } from "./self-check-quality-score.js";
 import { concludeWithObservations } from "./self-check-observations.js";
-import { countSubjectiveClaims, truncateJudgeVerdictRationale } from "./self-check-verdicts.js";
+import { countSubjectiveClaims } from "./self-check-verdicts.js";
 import {
   dispatchVerify, gatherSections, missingPanelRoute, pendingVerification, planJudges, planPanelBudget, verifyIds,
 } from "./self-check-dispatch.js";
@@ -162,14 +162,13 @@ function finalize(
           // the genuinely-absent case (zero-claim fast path, or the user chose
           // "Skip verification" at the budget gate) and file-export.ts's
           // renderJudgeVerdicts() renders an honest gap notice for it. Non-empty
-          // arrays are persisted verbatim (rationale capped defensively — see
-          // JUDGE_VERDICT_RATIONALE_TRUNCATE_CHARS above) so
+          // arrays are persisted verbatim, each rationale whole, so
           // 10-verification-report.md's "Per-Claim Judge Verdicts" table is
           // real data, not a permanent gap.
           // source: e2e run_mrlqa0aj_u2rh15 (2026-07-15) follow-up — see
           // VerificationSummarySchema.judge_verdicts doc in actions.ts.
           ...(verdicts.length > 0
-            ? { judge_verdicts: verdicts.map(truncateJudgeVerdictRationale) }
+            ? { judge_verdicts: [...verdicts] }
             : {}),
           // Pre-sampling subjective-claim denominator for
           // handlers/verification-policy.ts's unsampled-ratio gate — see
@@ -193,7 +192,7 @@ function finalize(
  * verify (no claim-rich sections, or extractor produces zero claims),
  * finalize immediately on the fast path.
  *
- * Budget gate: `planDocumentVerification` returns the FULL panel per claim
+ * Budget gate, for a run whose operator set a cap on verdicts: `planDocumentVerification` returns the FULL panel per claim
  * (PANELS in judge-selector.ts — 2-5 judges/claim). `reduceJudgeRequests`
  * cuts that to `config.judges_per_claim` (default 1; 2 for architecture
  * claims) BEFORE any dispatch decision — the invocation count checked
@@ -249,22 +248,24 @@ function handleSelfCheckPhaseA(
     };
   }
 
-  if (reduced.length > config.invocation_cap) {
+  // Without a cap set by the operator, every claim is judged, in as many invocations as the claims need.
+  const { invocation_cap } = config;
+  if (invocation_cap !== undefined && reduced.length > invocation_cap) {
     if (state.semantic_review_requested) {
       return {
         state: { ...state, current_step: "complete" as const },
         action: { kind: "failed" as const, step: "self_check" as const,
-          reason: `review_budget_exceeded: ${reduced.length} judge verdicts exceed the configured cap of ${config.invocation_cap}` },
+          reason: `review_budget_exceeded: ${reduced.length} judge verdicts exceed the configured cap of ${invocation_cap}` },
       };
     }
-    const question = buildBudgetGateQuestion(reduced.length, config);
+    const question = buildBudgetGateQuestion(reduced.length, config, invocation_cap);
     if (result?.kind !== "user_answer" || result.question_id !== VERIFY_BUDGET_QUESTION_ID) {
       return { state, action: question };
     }
     return answerOptionQuestion(state, question, question.options, result, (answered, label) => {
       if (label === VERIFY_BUDGET_OPTION_SKIP) return finalize(answered, mechanicalVerdicts, totalSubjectiveClaims);
       if (label === VERIFY_BUDGET_OPTION_SAMPLE) {
-        return dispatchVerify(answered, sampleWithinCap(reduced, config.invocation_cap), config, true);
+        return dispatchVerify(answered, sampleWithinCap(reduced, invocation_cap), config, true);
       }
       return dispatchVerify(answered, reduced, config, false);
     }, VERIFY_BUDGET_OPTION_SAMPLE);

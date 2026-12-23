@@ -23,13 +23,20 @@ function issues(tickets: unknown[]): string[] {
 const accepted = (tickets: unknown[]) => JiraDraftSchema.safeParse({ tickets }).success;
 
 describe("ticket identifiers", () => {
-  it.each(["TICKET-001", "TICKET-010", "TICKET-999"])("accepts %s", id => {
+  it.each(["TICKET-001", "TICKET-010", "TICKET-999", "TICKET-1000", "TICKET-1005", "TICKET-12345"])("accepts %s", id => {
     expect(accepted([{ ...first, id }])).toBe(true);
   });
-  it.each(["TICKET-000", "TICKET-1", "TICKET-0001", "XTICKET-001", "TICKET-001X", "ticket-001"])("refuses %s as an id and as a prerequisite", id => {
+  it.each(["TICKET-000", "TICKET-1", "TICKET-0001", "TICKET-01000", "TICKET-", "XTICKET-001", "TICKET-001X", "ticket-001"])("refuses %s as an id and as a prerequisite", id => {
     expect(accepted([{ ...first, id }])).toBe(false);
     expect(accepted([first, { ...second, depends_on: [id] }])).toBe(false);
   });
+});
+
+it("accepts 1,200 tickets, each after the one before: a plan has as many as its work", () => {
+  const id = (n: number) => `TICKET-${String(n).padStart(3, "0")}`;
+  const tickets = Array.from({ length: 1_200 }, (_, i) => ({ ...first, id: id(i + 1), depends_on: i === 0 ? [] : [id(i)] }));
+  expect(issues(tickets)).toEqual([]);
+  expect(issues([{ ...tickets[0], depends_on: ["TICKET-1200"] }, ...tickets.slice(1)])).toEqual(["TICKET_DEPENDENCY_CYCLE"]);
 });
 
 describe("story points", () => {

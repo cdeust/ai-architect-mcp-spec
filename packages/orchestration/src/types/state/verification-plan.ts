@@ -1,44 +1,5 @@
 import { z } from "zod";
 
-/**
- * The most citations one axis of a scope review may carry: eight declared
- * conditions without behaviour, or four pairs (a scope conflict, a covered
- * condition). Each finding becomes one message of at most ERROR_MESSAGE_CHARS
- * (bounded-io.ts), so the findings of one review, at most 8 + 4, stay within
- * 6,000 characters of a reply budget of MAX_RESPONSE_CHARS.
- * source: provisional heuristic. Before 2026-12-08 an axis carried at most 2
- * citations, one finding, and a Define declaring two uncovered conditions
- * could not be reviewed at all; past eight, the Define is reworked rather
- * than listed. The prompt states the bound (semantic-review.ts).
- */
-export const MAX_AXIS_CITATIONS = 8;
-
-/**
- * How often an independent reviewer is asked again after a reply that cannot
- * be used, each time under an invocation id of its own; then the refusal is
- * final. The scope review asks again after a reply that is unreadable, breaks
- * the citation rules, errs or answers another invocation
- * (semantic-review.ts); a judge of a planning run, after a reply that gives
- * no readable verdict on a claim it was asked about
- * (handlers/self-check-replies.ts). source: provisional heuristic; one retry
- * absorbs a malformed reply without letting a reviewer that keeps failing
- * loop the run.
- */
-export const REVIEW_REPLY_RETRIES = 1;
-
-/**
- * Invocation ids one digest's scope review may use in one run, retries
- * included: `self_check_scope_coverage_<digest>` (attempt 0), then
- * `_retry_<n>` for n from 1. A run asks a digest again when its content
- * comes back to it (A, then B, then A again) or when a checkpoint of before
- * refusal reasons is recovered; each ask takes the next id its ledger has not
- * used, so the ledger holds one entry per id (soleReceipt, plan-routing.ts).
- * Past this bound the review of the digest is refused for good
- * (`attempts_exhausted`), so content that keeps coming back cannot grow the
- * run's asks without limit. source: provisional heuristic; three asks of a
- * digest, each with its retry.
- */
-export const MAX_SCOPE_REVIEW_ATTEMPTS = 3 * (REVIEW_REPLY_RETRIES + 1);
 
 const SemanticReviewCitationsSchema = z.array(z.strictObject({ source_id: z.string(), quote: z.string() }));
 const axisSchema = (citations: typeof SemanticReviewCitationsSchema) => z.strictObject({
@@ -48,11 +9,9 @@ const axisSchema = (citations: typeof SemanticReviewCitationsSchema) => z.strict
 });
 
 export const SemanticReviewAxisNameSchema = z.enum(["scope_creep", "missing_edge_case"]);
-/** The axes a run keeps: at most MAX_AXIS_CITATIONS citations per axis. */
-export const SemanticReviewAxesSchema = z.record(
-  SemanticReviewAxisNameSchema, axisSchema(SemanticReviewCitationsSchema.max(MAX_AXIS_CITATIONS)),
-);
-/** The axes of a reviewer's reply, read before the bound so that a reply past it is refused by name. */
+/** The axes a run keeps: every finding the reviewer gave. */
+export const SemanticReviewAxesSchema = z.record(SemanticReviewAxisNameSchema, axisSchema(SemanticReviewCitationsSchema));
+/** The axes of a reviewer's reply. */
 // Explicit properties export the same closed reply as an object schema to model hosts.
 export const SemanticReviewReplySchema = z.strictObject({
   scope_creep: axisSchema(SemanticReviewCitationsSchema),
@@ -60,12 +19,10 @@ export const SemanticReviewReplySchema = z.strictObject({
 });
 
 /** Why a review of the current digest holds no axes (semantic-review.ts). */
-export const SemanticReviewRefusalSchema = z.enum([
-  "incomplete_evidence", "prompt_too_large", "reply_refused", "attempts_exhausted",
-]);
+export const SemanticReviewRefusalSchema = z.enum(["incomplete_evidence", "reply_refused"]);
 /** Why the reviewer's last reply was refused. */
 export const SemanticReplyRefusalSchema = z.enum([
-  "reply_unmatched", "reply_error", "route_unanswered", "reply_unreadable", "citations_over_bound", "citations_invalid",
+  "reply_unmatched", "reply_error", "route_unanswered", "reply_unreadable", "citations_invalid",
 ]);
 
 export const SemanticReviewStateFields = {
@@ -78,9 +35,10 @@ export const SemanticReviewStateFields = {
     operator_decisions: z.partialRecord(SemanticReviewAxisNameSchema, z.enum(["confirmed", "unresolved"])).optional(),
     // The attempt this record refers to (its invocation id: scopeReviewId, semantic-review.ts), awaiting its reply,
     // or whose reply gave the axes or the final refusal; absent, attempt 0.
-    attempt: z.number().int().min(1).max(MAX_SCOPE_REVIEW_ATTEMPTS - 1).optional(),
-    // The attempt is asked and awaits its reply; the value counts the retries of its ask before it (0, the first).
-    pending: z.number().int().min(0).max(REVIEW_REPLY_RETRIES).optional(),
+    attempt: z.number().int().min(1).optional(),
+    // The attempt is asked and awaits its reply; the value holds why each earlier reply of its ask was refused, oldest
+    // first, none twice: a reason that comes back ends the ask, so an ask holds at most one attempt per reason and one more.
+    pending: z.array(SemanticReplyRefusalSchema).refine(reasons => new Set(reasons).size === reasons.length).optional(),
     refusal: SemanticReviewRefusalSchema.optional(),
     reply_refusal: SemanticReplyRefusalSchema.optional(),
   }).optional(),
@@ -127,18 +85,20 @@ export const VerificationPlanSnapshotSchema = z
     sampled: z.boolean().default(false),
     /**
      * The batch was split so that each of its actions fits one model action
-     * (self-check-dispatch.ts judgeIndex). Absent for a run without a
-     * planning request, and for a batch an earlier version dispatched: one
-     * invocation then carries every claim of a judge and a model.
+     * (self-check-dispatch.ts judgeIndex). Absent for a batch an earlier
+     * version dispatched: one invocation then carries every claim of a judge
+     * and a model.
      */
     fitted: z.literal(true).optional(),
     /**
      * Set while a planning run asks its judges again: `count` retries were
      * asked, and `verdicts`, parallel to claim_ids, holds what was read so
-     * far, null for each slot `batch_id` asks again.
+     * far, null for each slot `batch_id` asks again. Each retry after the
+     * first follows a reply that read a slot (self-check-replies.ts), so
+     * there are at most as many retries as slots.
      */
     retry: z.strictObject({
-      count: z.number().int().min(1).max(REVIEW_REPLY_RETRIES),
+      count: z.number().int().min(1),
       verdicts: z.array(JudgeVerdictSchema.nullable()),
     }).optional(),
   })

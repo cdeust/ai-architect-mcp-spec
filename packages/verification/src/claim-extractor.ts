@@ -9,7 +9,7 @@
  */
 
 import type { SectionType, Claim } from "@prd-gen/core";
-import { AC_LINE_RE, FR_LINE_RE, parseClaimDefinition } from "./claim-definition.js";
+import { AC_LINE_RE, FR_LINE_RE, HEADING_RE, itemEnd, parseClaimDefinition } from "./claim-definition.js";
 
 // No local ClaimType alias: every extractor accumulates into `const claims:
 // Claim[]`, so TypeScript already checks each `claim_type` literal against
@@ -23,13 +23,6 @@ interface ExtractContext {
 type Extractor = (ctx: ExtractContext) => readonly Claim[];
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
-
-/**
- * A markdown heading always starts a new unit of content — no claim's
- * evidence window may cross one. Used as a generic boundary in addition to
- * any type-specific `boundaryRe` (see `snippet` below).
- */
-const HEADING_RE = /^\s{0,3}#{1,6}\s/;
 
 /**
  * precondition:  `content` is the full section text; `line` is the matched
@@ -124,11 +117,13 @@ function definitionClaims(
   for (const [index, line] of lines.entries()) {
     const definition = parseClaimDefinition(line, boundary);
     if (!definition) continue;
+    // Two lines on each side place the claim; its own text is there whole, however many lines it takes.
+    const after = definition.table ? 2 : Math.max(2, itemEnd(lines, index, boundary) - index - 1);
     claims.push({
       claim_id: definition.id,
       claim_type,
       text: label + ": " + definition.text,
-      evidence: snippetAt(lines, index, 2, 2, boundary),
+      evidence: snippetAt(lines, index, 2, after, boundary),
       source_section: section_type,
     });
   }
@@ -224,15 +219,14 @@ const extractSecurity: Extractor = ({ content, section_type }) => {
   return claims;
 };
 
+/** precondition: `content` holds `keyword`, in any case. */
 function extractParagraphContaining(content: string, keyword: string): string {
   const lower = content.toLowerCase();
   const lowerKw = keyword.toLowerCase();
   const idx = lower.indexOf(lowerKw);
-  if (idx === -1) return content.slice(0, 400);
   const start = Math.max(0, content.lastIndexOf("\n\n", idx));
-  let end = content.indexOf("\n\n", idx);
-  if (end === -1) end = Math.min(content.length, idx + 400);
-  return content.slice(start, end).trim();
+  const end = content.indexOf("\n\n", idx);
+  return content.slice(start, end === -1 ? undefined : end).trim();
 }
 
 // ─── Data model ─────────────────────────────────────────────────────────────
@@ -264,7 +258,7 @@ function extractDataModel({ content, section_type }: ExtractContext): Claim[] {
     claim_id: id,
     claim_type: "data_model",
     text: `Schema definition: ${name}`,
-    evidence: content.slice(start, Math.min(end, start + 600)),
+    evidence: content.slice(start, end),
     source_section: section_type,
   }));
 }
@@ -496,7 +490,6 @@ function dedupeById(claims: readonly Claim[]): readonly Claim[] {
 }
 
 export {
-  HEADING_RE,
   FR_LINE_RE,
   AC_LINE_RE,
   NFR_PATTERNS,

@@ -46,7 +46,7 @@ import { handleFileExport } from "./handlers/file-export.js";
 import { handleSelfCheck } from "./handlers/self-check.js";
 import { handleImplementationGate } from "./handlers/implementation-gate.js";
 import { handleFinalize } from "./handlers/finalize.js";
-import { policyBatchFits } from "./policy-skills.js";
+import { revisionNumber } from "./define-revision.js";
 import { isRecordedReply, judgeReply, refuseRoute, routePlanAction, withReceipts } from "./plan-routing.js";
 import type { PlanReceipt } from "./types/plan-review.js";
 import { withContentDigest } from "./write-integrity.js";
@@ -131,24 +131,19 @@ const HANDLERS: Record<PipelineState["current_step"], StepHandler> = {
 };
 
 /**
- * Maximum re-entries while coalescing emit_message actions. The cap surfaces
- * infinite-loop bugs as a `failed` action instead of an OOM/hang.
+ * Where a run stands while emit_message actions are coalesced: its step, the
+ * status of each section and the document it is on. A handler that emits a
+ * message has moved the run (to another step, a settled section, a new
+ * revision), so a position met again in one call to step() is a handler that
+ * loops, and the run fails instead of hanging.
  *
- * source: derived from the longest legitimate emit_message chain across all
- * handlers (verified by Dijkstra cross-audit, 2026-04; updated for the PR 3b
- * post-specs gate, design-phases-3-5.md §2.2). The longest chain occurs on a
- * fully-replayed state with all sections done, no JIRA source, all files
- * written, and the "prd_only" gate answer already on file:
- *   banner → context_detection → input_analysis (already-indexed) →
- *   feasibility_gate → clarification (max-done) → budget → section_generation
- *   (all-done) → jira_generation (no-source) → file_export (all-written) →
- *   self_check (emit_message, hands off to implementation_gate) →
- *   specification verification returns the substantive ask_user
- * = 10 emit_message hops before a substantive action. Cap of 16 gives ~1.6x
- * safety margin. Tune from production telemetry once we observe re-entry
- * depth.
+ * Termination: the positions of one call are finite (steps x statuses of the
+ * planned sections; a new revision needs a review, which needs a reply of
+ * the host, and one call reads one reply), and each is met once.
  */
-const COALESCE_CAP = 16;
+function position(state: PipelineState): string {
+  return JSON.stringify([state.current_step, state.sections.map(({ status }) => status), revisionNumber(state)]);
+}
 
 export function step(input: StepInput): StepOutput {
   if (isLegacyExecutionCheckpoint(input.state, null) ||
@@ -185,7 +180,9 @@ export function step(input: StepInput): StepOutput {
     }
   }
 
-  for (let i = 0; i < COALESCE_CAP; i++) {
+  const met = new Set<string>();
+  while (!met.has(position(currentState))) {
+    met.add(position(currentState));
     const out = invoke(pending ?? { state: currentState, receipts: NO_RECEIPTS });
     if (out.warning) messages.push({ text: out.warning, level: "warn" });
     currentState = out.state;
@@ -222,32 +219,19 @@ export function step(input: StepInput): StepOutput {
       return { ...refusePlanningRun(currentState, PLANNING_TOOL_REFUSED, "structural"), messages };
     }
     const routed = routePlanAction(action, request);
-    // Judge panels can page independent invocations, never a single prompt. Measure the actual routed JSON.
-    if (request.policy_skills && routed.kind === "spawn_subagents" &&
-        !policyBatchFits(routed)) {
-      return { ...refusePlanningRun(currentState, "plan_policy_action_too_large", "structural"), messages };
-    }
+
     return { state: touch(currentState), action: withContentDigest(routed), messages };
   }
 
-  // Hit the cap — surface as a failed action. This indicates a handler bug
-  // (likely an infinite emit_message loop that does not advance state).
-  // Use appendError to keep state.errors and state.error_kinds in lockstep
+  // A handler emitted a message and left the run where it had already been: a defect of that handler.
+  // appendError keeps state.errors and state.error_kinds in lockstep
   // (cross-audit dijkstra CRIT-1, Phase 3+4 follow-up, 2026-04). A raw
   // spread here would leave error_kinds shorter than errors, silently
   // corrupting the structural_error_count KPI for the rest of the run.
-  const stateWithError = appendError(
-    currentState,
-    `[runner] coalesce cap (${COALESCE_CAP}) exceeded; suspected handler loop on step '${currentState.current_step}'`,
-    "structural", // handler-loop runaway is a code-layer defect, not a section validator failure
-  );
+  const reason = `Handler loop on step '${currentState.current_step}': it emitted a message and did not advance the run.`;
   return {
-    state: touch(stateWithError),
-    action: {
-      kind: "failed",
-      reason: `Runner exceeded emit_message coalesce cap (${COALESCE_CAP}). The pipeline may have an infinite handler loop on step '${currentState.current_step}'.`,
-      step: currentState.current_step,
-    },
+    state: touch(appendError(currentState, `[runner] ${reason}`, "structural")),
+    action: { kind: "failed", reason, step: currentState.current_step },
     messages,
   };
 }

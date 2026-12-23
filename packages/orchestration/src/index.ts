@@ -12,13 +12,10 @@ export {
   newPipelineState,
   touch,
   appendError,
-  MAX_CLARIFICATION_TURNS,
-  MAX_PIPELINE_ERRORS,
   MAX_RESPONSE_CHARS,
   ACTION_PAGE_CHARS,
   largestActionChars,
   MODEL_ACTION_MAX_CHARS,
-  MODEL_REPLY_MAX_CHARS,
   SemanticReviewReplySchema,
   PostSpecsStateSchema,
   ImpactQueryResultSchema,
@@ -83,22 +80,8 @@ export {
   recordLegacyDefineRefusal,
 } from "./architect-os-boundary.js";
 export { refreshImplementationGateQuestion } from "./handlers/implementation-gate.js";
-export { QUESTION_ID_CONTINUE as CLARIFICATION_CONTINUE_QUESTION_ID } from "./handlers/protocol-ids.js";
 
-// Run store (bounded-I/O Phase 3: TTL + max-runs eviction of terminal runs)
-export {
-  InMemoryRunStore,
-  type RunStore,
-  type RunStoreOptions,
-  type Clock,
-  RUN_STORE_RESIDENT_CHAR_CEILING,
-  RUN_STORE_TTL_MS,
-  RUN_STORE_MAX_RUNS,
-  isTerminalRun,
-} from "./run-store.js";
-
-// Section-generation constants (exported for benchmark layer — benchmark → orchestration direction per §2.2)
-export { MAX_ATTEMPTS } from "./handlers/section-generation.js";
+export { isTerminalRun } from "./terminal-run.js";
 
 // Canned dispatcher (test/benchmark utility — not for production host wiring)
 export {
@@ -137,7 +120,7 @@ export {
 export { renderIntentArtifact, type IntentArtifact } from "./intent-artifact.js";
 export { renderedSectionBody } from "./handlers/file-export.js";
 export { DefineGroundingSchema, groundingProof, ImpactEvidenceInputSchema, projectImpact } from "./impact-evidence.js";
-export { PolicySkillsSchema, policyFits, policyProof } from "./policy-skills.js";
+export { PolicySkillsSchema, policyProof } from "./policy-skills.js";
 export { buildVerifiedPlan } from "./verified-plan.js";
 export {
   acceptPlanClarification,
@@ -147,7 +130,7 @@ export {
   type ReviewedPlanReply,
 } from "./reviewed-plan.js";
 export {
-  PLAN_ACTION_TOO_LARGE,
+  PLAN_DRAFT_REPEATED,
   PLAN_DRAFT_REFUSED,
   PLAN_RECORD_UNBOUND,
   PLAN_REVIEW_REFUSED,

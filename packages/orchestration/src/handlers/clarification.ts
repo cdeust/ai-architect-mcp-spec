@@ -1,13 +1,9 @@
 import { answerOptionQuestion } from "./match-offered-option.js";
-import { CLARIFICATION_TURN_CHARS, ERROR_MESSAGE_CHARS } from "../types/state/bounded-io.js";
+
 import type { StepHandler } from "../runner.js";
 import { ASK_USER_MIN_OPTIONS, ASK_USER_MAX_OPTIONS, type ActionResult, type HandlerAction } from "../types/actions.js";
 import { appendError, type ClarificationTurn, type PipelineState } from "../types/state.js";
-import {
-  CAPABILITIES,
-  clarificationRangeFor,
-  extractJsonObject,
-} from "@prd-gen/core";
+import { clarificationRangeFor, extractJsonObject } from "@prd-gen/core";
 import { buildClarificationPrompt } from "@prd-gen/meta-prompting";
 
 /**
@@ -19,13 +15,16 @@ import { buildClarificationPrompt } from "@prd-gen/meta-prompting";
  *                                     → store as a pending clarification turn
  *   Phase B — ask the user:           emit ask_user with the composed question
  *                                     → receive answer
- *                                     → store, then either ask continue/proceed,
- *                                       advance to budget, or repeat A.
+ *                                     → store, then either ask continue/proceed
+ *                                       or repeat A.
  *
  * Continuation rules:
- *   - completed >= max  → auto-advance.
  *   - completed <  min  → loop directly back to phase A (no continue prompt).
- *   - in between        → ask user proceed-or-continue; their answer drives next.
+ *   - from there on     → ask user proceed-or-continue; their answer drives next.
+ *
+ * The user ends the loop, at whatever round they have said enough. The upper
+ * number of the range is what such a request usually takes: it is shown to
+ * them, and stops nothing.
  */
 
 import {
@@ -51,12 +50,9 @@ function isComposeResult(
   );
 }
 
-function textViolation(field: string, value: string, requireNonblank: boolean): string | null {
-  if (value.length > CLARIFICATION_TURN_CHARS) {
-    return `${field} has ${value.length} UTF-16 code units (maximum ${CLARIFICATION_TURN_CHARS})`;
-  }
-  if (requireNonblank && !value.trim()) return `${field} is blank (${value.length} UTF-16 code units)`;
-  return null;
+/** Why a text the user has to read cannot be shown; null when it can. */
+function blankText(field: string, value: string): string | null {
+  return value.trim() ? null : `${field} is blank (${value.length} UTF-16 code units)`;
 }
 
 function parseOptions(value: unknown): string[] | null | { error: string } {
@@ -69,7 +65,7 @@ function parseOptions(value: unknown): string[] | null | { error: string } {
   for (const [index, label] of value.entries()) {
     const field = `options[${index}]`;
     if (typeof label !== "string") return { error: `${field} must be a string` };
-    const error = textViolation(field, label, true);
+    const error = blankText(field, label);
     if (error) return { error };
     labels.push(label);
   }
@@ -86,15 +82,13 @@ function tryParseGeneratedQuestion(rawText: string): Pick<ClarificationTurn, "qu
   }
   if (typeof obj.question !== "string") return { error: "question must be a string" };
   const question = obj.question.trim();
-  const questionError = textViolation("question", question, true);
+  const questionError = blankText("question", question);
   if (questionError) return { error: questionError };
   const options = parseOptions(obj.options);
   if (options && "error" in options) return options;
   // As with options, a missing or null rationale means the model omitted it.
   const rationale = obj.rationale ?? "";
   if (typeof rationale !== "string") return { error: "rationale must be a string or null" };
-  const rationaleError = textViolation("rationale", rationale, false);
-  if (rationaleError) return { error: rationaleError };
   return { question, options, rationale };
 }
 
@@ -143,28 +137,26 @@ function askComposedQuestion(turn: ClarificationTurn): HandlerAction {
   };
 }
 
-interface RoundBounds {
+/** The rounds a request takes: `min` before the user is asked whether to go on, `usual` the most it takes as a rule. */
+interface RoundRange {
   readonly min: number;
-  readonly max: number;
+  readonly usual: number;
 }
 
-function computeBounds(state: PipelineState): RoundBounds {
-  const range = clarificationRangeFor(state.prd_context!, state.request_size);
-  const max = Math.min(range[1], CAPABILITIES.maxClarificationRounds);
-  // Clamp min so we never require more questions than the cap allows.
-  const min = Math.min(range[0], max);
-  return { min, max };
+function roundRange(state: PipelineState): RoundRange {
+  const [min, usual] = clarificationRangeFor(state.prd_context!, state.request_size);
+  return { min, usual };
 }
 
 const PROCEED_LABEL = "proceed";
 const CONTINUE_LABEL = "continue";
 
-function continueQuestion(completed: number, bounds: RoundBounds) {
+function continueQuestion(completed: number, range: RoundRange) {
   return {
     kind: "ask_user" as const,
     question_id: QUESTION_ID_CONTINUE,
     header: `Asked ${completed} questions. Proceed?`,
-    description: `Min for this run: ${bounds.min}. Max: ${bounds.max}. '${PROCEED_LABEL}' to generate the PRD, '${CONTINUE_LABEL}' for more questions.`,
+    description: `Min for this run: ${range.min}. Usually at most: ${range.usual}. '${PROCEED_LABEL}' to generate the PRD, '${CONTINUE_LABEL}' for more questions.`,
     options: [
       { label: PROCEED_LABEL, description: "Generate the PRD now" },
       { label: CONTINUE_LABEL, description: "Ask another question" },
@@ -176,9 +168,9 @@ function continueQuestion(completed: number, bounds: RoundBounds) {
 function handleProceedOrContinue(
   state: PipelineState,
   result: Extract<ActionResult, { kind: "user_answer" }>,
-  bounds: RoundBounds,
+  range: RoundRange,
 ): { state: PipelineState; action: HandlerAction } {
-  const question = continueQuestion(state.clarifications.length, bounds);
+  const question = continueQuestion(state.clarifications.length, range);
   return answerOptionQuestion(state, question, question.options, result, (answered, choice) => {
     if (choice === PROCEED_LABEL) {
       return {
@@ -199,7 +191,7 @@ function handleProceedOrContinue(
 function recordAnswerAndDispatch(
   state: PipelineState,
   result: Extract<ActionResult, { kind: "user_answer" }>,
-  bounds: RoundBounds,
+  range: RoundRange,
 ): { state: PipelineState; action: HandlerAction } | null {
   const lastTurn = state.clarifications[state.clarifications.length - 1];
   if (!lastTurn || lastTurn.answer !== undefined) return null;
@@ -213,33 +205,18 @@ function recordAnswerAndDispatch(
   clarifications[clarifications.length - 1] = updatedTurn;
   const completed = clarifications.length;
 
-  if (completed >= bounds.max) {
-    return {
-      state: {
-        ...state,
-        clarifications,
-        proceed_signal: true,
-        current_step: "budget",
-      },
-      action: {
-        kind: "emit_message",
-        message: `Reached max clarification rounds (${bounds.max}). Proceeding.`,
-      },
-    };
-  }
-
-  if (completed < bounds.min) {
+  if (completed < range.min) {
     return {
       state: { ...state, clarifications },
       action: composeAction({ ...state, clarifications }, completed + 1),
     };
   }
 
-  // Each round reuses this question ID but starts with its own retry budget.
-  const { [QUESTION_ID_CONTINUE]: _previousRound, ...unmatched_answers } = state.unmatched_answers;
+  // Each round reuses this question ID but starts without the answers of the one before.
+  const { [QUESTION_ID_CONTINUE]: _previousRound, ...unmatched_replies } = state.unmatched_replies;
   return {
-    state: { ...state, clarifications, unmatched_answers, clarification_continue_pending: true },
-    action: continueQuestion(completed, bounds),
+    state: { ...state, clarifications, unmatched_replies, clarification_continue_pending: true },
+    action: continueQuestion(completed, range),
   };
 }
 
@@ -253,16 +230,14 @@ function handleComposedQuestion(
   );
   const prefix = "Clarification compose: ";
   const generated = !response?.raw_text && response?.error
-    ? { error: response.error.slice(0, ERROR_MESSAGE_CHARS - prefix.length) }
+    ? { error: response.error }
     : tryParseGeneratedQuestion(response?.raw_text ?? "");
   if ("error" in generated) {
-    const contextual = `What is the most important detail about "${state.feature_description}" that should drive this PRD?`;
     return appendTurnAndAsk(
       appendError(state, prefix + generated.error, "upstream_failure"),
       {
         round: expectedRound,
-        question: contextual.length <= CLARIFICATION_TURN_CHARS
-          ? contextual : "What is the most important detail that should drive this PRD?",
+        question: `What is the most important detail about "${state.feature_description}" that should drive this PRD?`,
         options: null,
         rationale: "Subagent did not return a parseable question; using fallback.",
         asked_at: new Date().toISOString(),
@@ -291,19 +266,19 @@ export const handleClarification: StepHandler = ({ state, result }) => {
       action: { kind: "emit_message", message: "Hosted Define uses the accepted intent without clarification." },
     };
   }
-  const bounds = computeBounds(state);
+  const range = roundRange(state);
   const expectedRound = state.clarifications.length + 1;
   const hasUserAnswer = result?.kind === "user_answer";
 
   // A legacy checkpoint can be awaiting a compose result after the user chose
   // continue. Infer a pending decision only when it receives a user answer.
   const continuationPending = state.clarification_continue_pending ?? (
-    hasUserAnswer && state.clarifications.at(-1)?.answer !== undefined && state.clarifications.length >= bounds.min
+    hasUserAnswer && state.clarifications.at(-1)?.answer !== undefined && state.clarifications.length >= range.min
   );
   if (continuationPending) {
     return hasUserAnswer
-      ? handleProceedOrContinue(state, result, bounds)
-      : { state, action: continueQuestion(state.clarifications.length, bounds) };
+      ? handleProceedOrContinue(state, result, range)
+      : { state, action: continueQuestion(state.clarifications.length, range) };
   }
 
   if (hasUserAnswer && result.question_id === QUESTION_ID_CONTINUE) {
@@ -318,7 +293,7 @@ export const handleClarification: StepHandler = ({ state, result }) => {
     // recordAnswerAndDispatch returns null iff the answer cannot be matched
     // to a pending unanswered turn (duplicate answer or no question yet).
     // Falling through re-composes a question — correct stall recovery.
-    const out = recordAnswerAndDispatch(state, result, bounds);
+    const out = recordAnswerAndDispatch(state, result, range);
     if (out) return out;
   }
 

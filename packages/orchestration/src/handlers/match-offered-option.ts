@@ -28,7 +28,15 @@ export function matchOfferedOption<Label extends string>(
   return options.find(({ label }) => normalize(label) === chosen)?.label;
 }
 
-/** The third unmatched answer resolves the question under its documented fallback policy. */
+/** An answer as one text: two that say the same, whatever their case and spacing, are one. */
+const answerText = ({ selected, freeform }: Answer): string => normalize(JSON.stringify([selected, freeform ?? ""]));
+
+/**
+ * Route the label the answer names, or ask the question again with its
+ * options. An answer that names none is asked again as long as it says
+ * something new: the same one given twice resolves the question under its
+ * documented fallback policy, since asking a third time would bring nothing.
+ */
 export function answerOptionQuestion<Label extends string>(
   state: PipelineState,
   question: AskUserAction,
@@ -39,25 +47,28 @@ export function answerOptionQuestion<Label extends string>(
 ): ReturnType<StepHandler> {
   const id = question.question_id;
   function clearedState(): PipelineState {
-    const { [id]: _cleared, ...remaining } = state.unmatched_answers;
-    return { ...state, unmatched_answers: remaining };
+    const { [id]: _cleared, ...remaining } = state.unmatched_replies;
+    return { ...state, unmatched_replies: remaining };
   }
   const label = answer.question_id === id ? matchOfferedOption(accepted, answer) : undefined;
   if (label !== undefined) {
     return route(clearedState(), label);
   }
 
-  const count = (state.unmatched_answers[id] ?? 0) + 1;
-  const saved = { ...state, unmatched_answers: { ...state.unmatched_answers, [id]: count } };
-  if (count < 3) {
+  const given = state.unmatched_replies[id] ?? [];
+  const text = answerText(answer);
+  if (!given.includes(text)) {
     const labels = accepted.map((option) => option.label).join(", ");
     const description = `${question.description}\n\nYour answer was not one of the options. Choose one of: ${labels}.`;
-    return { state: saved, action: { ...question, description } };
+    return {
+      state: { ...state, unmatched_replies: { ...state.unmatched_replies, [id]: [...given, text] } },
+      action: { ...question, description },
+    };
   }
 
-  const reason = `${id}: ${count} unmatched answers.`;
+  const reason = `${id}: the same unmatched answer was given twice.`;
   if (fallback === undefined) {
-    return { state: saved, action: { kind: "failed", step: state.current_step, reason } };
+    return { state, action: { kind: "failed", step: state.current_step, reason } };
   }
   return { ...route(clearedState(), fallback), warning: `${reason} Using "${fallback}".` };
 }

@@ -25,15 +25,14 @@
  */
 
 import type { StepHandler } from "../runner.js";
-import { sectionShare } from "../section-share.js";
-import { MODEL_ACTION_MAX_CHARS } from "../types/state/bounded-io.js";
+
 import type { ActionResult, HandlerAction } from "../types/actions.js";
 import {
   appendError,
   type PipelineState,
   type SectionStatus,
 } from "../types/state.js";
-import { CAPABILITIES, type SectionType } from "@prd-gen/core";
+import type { SectionType } from "@prd-gen/core";
 import { plannedSections, SECTION_RECALL_TEMPLATES } from "../section-plan.js";
 import {
   replaceSection,
@@ -42,22 +41,6 @@ import {
 } from "./section-generation/validate-and-advance.js";
 import { sectionDraft, sectionStrategy } from "./section-generation/section-draft.js";
 import { summarizeCortexRecall } from "./cortex-recall-summary.js";
-
-/**
- * Maximum draft attempts per section before marking it failed and moving on.
- *
- * Exported so the benchmark layer can import the single authoritative value
- * instead of maintaining a mirror constant (Wave D1.A).
- *
- * Re-exported from section-generation-constants.ts (single source of truth)
- * to avoid a circular import between this file and validate-and-advance.ts.
- *
- * source: docs/PHASE_4_PLAN.md §4.2 retry budget; provisional anchor pending
- * the Schoenfeld N=823 ablation study (Wave D + future calibration runs).
- */
-// source: docs/PHASE_4_PLAN.md §4.2 retry budget; provisional anchor pending
-// the Schoenfeld N=823 ablation study (Wave D + future calibration runs).
-export { MAX_ATTEMPTS } from "./section-generation-constants.js";
 
 import { SECTION_GENERATE_INV_PREFIX as GENERATE_PREFIX } from "./protocol-ids.js";
 
@@ -69,14 +52,7 @@ function correlationFor(prefix: string, sectionType: string): string {
 
 function ensureSectionsInitialized(state: PipelineState): PipelineState {
   if (state.sections.length > 0 || !state.prd_context) return state;
-  const planned = plannedSections(state.prd_context, state.request_size);
-  // Enforce the maxSections cap: 11 (the limit baked into CAPABILITIES) is
-  // larger than any single context plan, so this is effectively a no-op
-  // for normal use, but stays here as a defense if a section plan
-  // ever grows. source: CAPABILITIES (core/src/domain/capabilities.ts).
-  const cap = CAPABILITIES.maxSections;
-  const allowed = planned.slice(0, cap);
-  const sections: SectionStatus[] = allowed.map((section_type) => ({
+  const sections: SectionStatus[] = plannedSections(state.prd_context, state.request_size).map((section_type) => ({
     section_type,
     status: "pending",
     attempt: 0,
@@ -102,28 +78,19 @@ function recallAction(
   return {
     kind: "call_cortex_tool",
     tool_name: "recall",
-    /**
-     * source: provisional heuristic, not measured. It is also the number
-     * of results a prompt keeps (cortex-recall-summary.ts,
-     * RECALL_MAX_RESULTS_INCLUDED), so asking for more would add nothing
-     * to a prompt. The module this comment cited for a per-section
-     * retrieval budget, mcp-server/context-budget.ts, was never read by the
-     * pipeline and is gone (#120). Cross-audit code-reviewer H6 (Phase 3+4,
-     * 2026-04).
-     */
-    arguments: { query, max_results: 8 },
+    // How many memories answer is Cortex's to decide (cortex-recall-summary.ts).
+    arguments: { query },
     correlation_id: correlationFor(RETRIEVE_PREFIX, sectionType),
   };
 }
 
-/** The draft of `section`, told the share its readers leave it (section-share.ts). */
 function draftAction(
   state: PipelineState,
   section: SectionStatus,
   recall_summary: string,
   prior_violations: readonly string[],
 ): HandlerAction {
-  return sectionDraft(state, section, { recall_summary, prior_violations, review_share: sectionShare(state, section.section_type) });
+  return sectionDraft(state, section, { recall_summary, prior_violations });
 }
 
 /**
@@ -163,19 +130,7 @@ function advanceToJira(init: PipelineState) {
  * Strategy assignment is materialized here (once per section) so retries
  * downstream reuse the SAME assignment.
  */
-/** Why a section is not drafted when what a model action holds beside the PRD fills it (section-share.ts). */
-export const NO_REVIEW_SHARE = "review_share: the request, its answers, its policy, the observations of the code and the sections drafted so far fill the " +
-  MODEL_ACTION_MAX_CHARS + " characters of a model action that reads the PRD, so the next section does not fit in it; shorten the request";
-
 function startRetrieving(init: PipelineState, active: SectionStatus) {
-  // A section with no share of the review cannot pass: the run stops before its draft is paid for.
-  const share = sectionShare(init, active.section_type);
-  if (share !== undefined && share <= 0) {
-    return {
-      state: appendError({ ...init, current_step: "complete" as const }, NO_REVIEW_SHARE, "structural"),
-      action: { kind: "failed" as const, reason: NO_REVIEW_SHARE, step: "section_generation" as const },
-    };
-  }
   const assignment = sectionStrategy(init, active);
   const next = {
     ...active,

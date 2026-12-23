@@ -135,12 +135,12 @@ export function verifyAction(
  * The invocations of the batch `plan` names: every slot of the panel, or
  * those its retry asks again.
  *
- * postcondition: in a planning run, no action of the batch exceeds one model
- *                action (MODEL_ACTION_MAX_CHARS) by the claims it groups: a
- *                claim that would make it so opens the judge's next
- *                invocation. The size is measured on the action itself. An
- *                invocation of one claim fits because each section was
- *                drafted within its share (section-share.ts).
+ * postcondition: no action of the batch exceeds one page of the server
+ *                (MODEL_ACTION_MAX_CHARS) by the claims it groups: a claim
+ *                that would make it so opens the judge's next invocation.
+ *                The size is measured on the action itself. An invocation
+ *                of one claim whose document alone is larger is read by
+ *                pages of its prompt (mcp-server page-action-response.ts).
  */
 export function judgeIndex(state: PipelineState, plan: VerificationPlanSnapshot, slots: readonly JudgeSlot[],
   config: VerifyBudgetConfig): readonly JudgeIndexEntry[] {
@@ -181,20 +181,21 @@ export function dispatchVerify(
     claim_ids: requests.map((r) => r.claim.claim_id),
     judges: requests.map((r) => r.judge),
     sampled,
-    ...(state.planning_request && { fitted: true as const }),
+    fitted: true as const,
   }, judgeSlots(requests, config), config);
 }
 
 /**
  * The judge budget of a planning run: its reviewer, and its panel reviewer
  * for the second judge of an architecture claim, as the judge models, and the
- * operator's `verdict_cap` as the cap on verdicts. Other runs keep `config`.
+ * operator's `verdict_cap`, when one is set, as the cap on verdicts. Other
+ * runs keep `config`.
  */
 export function planPanelBudget(state: PipelineState, config: VerifyBudgetConfig): VerifyBudgetConfig {
   const route = state.planning_request;
   if (!route) return config;
   const panel = route.panel_reviewer;
-  return { ...config, invocation_cap: route.verdict_cap,
+  return { ...config, ...(route.verdict_cap !== undefined && { invocation_cap: route.verdict_cap }),
     diversity_models: panel ? [route.reviewer.model, panel.model] : [route.reviewer.model] };
 }
 

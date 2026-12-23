@@ -36,7 +36,7 @@ describe("CortexClient", () => {
   it("recall applies request defaults and maps the response shape", async () => {
     callTool.mockResolvedValue({ memories: [{ memory_id: 1, content: "x", score: 0.5 }], count: 1, intent: "lookup" });
     const out = await c.recall({ query: "auth" } as never);
-    expect(callTool).toHaveBeenCalledWith("recall", { query: "auth", max_results: 10, min_heat: 0.05 });
+    expect(callTool).toHaveBeenCalledWith("recall", { query: "auth", min_heat: 0.05 });
     expect(out).toEqual({
       results: [{ memory_id: 1, content: "x", score: 0.5 }],
       total: 1,

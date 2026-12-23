@@ -57,8 +57,9 @@ export const SectionStatusSchema = z.object({
    *                      from the arm; this closes the Curie A2 observability
    *                      gap flagged in retry-observations.ts TODO(C1).
    *
-   * Defaults to [] for backward compatibility with state snapshots predating
-   * Wave D1.B.
+   *   violations_found — the violations of the draft that attempt gave: what
+   *                      tells whether another attempt brings progress
+   *                      (validate-and-advance.ts draftedAgain).
    *
    * source: Phase 4.2 ablation design (PHASE_4_PLAN.md §4.2) — per-attempt
    * precision required for Schoenfeld N≈2,070 analysis (curie cross-audit
@@ -69,6 +70,7 @@ export const SectionStatusSchema = z.object({
       z.object({
         attempt: z.number().int().positive(),
         violations_fed: z.array(z.string()).readonly(),
+        violations_found: z.array(z.string()).readonly(),
       }),
     )
     .readonly()

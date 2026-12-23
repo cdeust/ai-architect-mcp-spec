@@ -50,30 +50,6 @@ try {
  * absent.
  */
 
-// ─── Retention constant (bounded-I/O Phase 3) ────────────────────────────────
-
-/**
- * Max strategy_executions rows retained by pruneToRetention(). Without a cap
- * this table grows one row per strategy execution per run forever. (Since
- * #121 prd_quality_scores grows one row per run, uncapped: pruneRunEvidence.)
- *
- * The retention floor is functional, not cosmetic: getStrategyPerformance() and
- * getHistoricalAdjustments() require minExecutions = 10 per strategy before a
- * strategy contributes an adjustment, and recalculateThresholds() requires
- * minSamples = 20 quality scores. With a handful of strategies the learning
- * signal saturates in the low thousands of rows; beyond that, older rows only
- * dilute recent behavior (the adjustments are clamped to ±0.3 regardless).
- *
- * source: derived from the existing learning floors in THIS file
- * (getStrategyPerformance minExecutions=10, recalculateThresholds
- * minSamples=20). 10_000 = engineering default pending measurement: it is
- * ~500× the largest learning floor (20), giving deep history per strategy while
- * bounding the table. Calibrate by measuring the row count at which
- * getHistoricalAdjustments stops changing across a benchmark run, then set
- * MAX_EVIDENCE_ROWS to that saturation point + headroom.
- */
-export const MAX_EVIDENCE_ROWS = 10_000; // engineering default — see source note
-
 // ─── Types ───────────────────────────────────────────────────────────────────
 
 export interface StrategyExecution {
@@ -96,6 +72,11 @@ export interface PRDQualityScore {
   readonly totalScore: number;
   /** `null` when no audit-flag pass ran, as in the pipeline (#121); 0 says one ran and raised nothing. */
   readonly auditFlagsRaised: number | null;
+}
+
+/** A score as the store holds it: `id` grows with each score recorded. */
+export interface RecordedQualityScore extends PRDQualityScore {
+  readonly id: number;
 }
 
 export interface AdaptiveThreshold {
@@ -258,18 +239,27 @@ export class EvidenceRepository {
     );
   }
 
-  getQualityHistory(limit: number = 50): PRDQualityScore[] {
+  /**
+   * postcondition: the newest `limit` scores recorded before the score
+   *                `before`, or the newest of all when it is absent, newest
+   *                first. Read from the key of the table, so a page of the
+   *                history costs its own rows, however long the history is,
+   *                and a score recorded meanwhile moves no other page.
+   */
+  getQualityHistory(limit: number, before: number = Number.MAX_SAFE_INTEGER): RecordedQualityScore[] {
     const rows = this.db
       .prepare(
         `
-      SELECT prd_id, prd_context, rules_checked, rules_passed,
+      SELECT id, prd_id, prd_context, rules_checked, rules_passed,
              critical_violations, total_score, audit_flags_raised
       FROM prd_quality_scores
+      WHERE id < ?
       ORDER BY id DESC
       LIMIT ?
     `,
       )
-      .all(limit) as Array<{
+      .all(before, limit) as Array<{
+      id: number;
       prd_id: string;
       prd_context: string;
       rules_checked: number;
@@ -280,6 +270,7 @@ export class EvidenceRepository {
     }>;
 
     return rows.map((row) => ({
+      id: row.id,
       prdId: row.prd_id,
       prdContext: row.prd_context as PRDContext,
       rulesChecked: row.rules_checked,
@@ -288,6 +279,11 @@ export class EvidenceRepository {
       totalScore: row.total_score,
       auditFlagsRaised: row.audit_flags_raised,
     }));
+  }
+
+  /** How many scores the history holds. */
+  qualityScoreCount(): number {
+    return (this.db.prepare(`SELECT COUNT(*) AS n FROM prd_quality_scores`).get() as { n: number }).n;
   }
 
   // ─── Adaptive Thresholds ─────────────────────────────────────────────────
@@ -352,14 +348,15 @@ export class EvidenceRepository {
     updateAll();
   }
 
-  // ─── Retention (bounded-I/O Phase 3) ─────────────────────────────────────
+  // ─── Retention ───────────────────────────────────────────────────────────
 
   /**
    * Release evidence tied to a single run. Strategy executions are written
    * with session_id = run_id (see pipeline-tools.ts drainStrategyExecutions →
-   * EffectivenessTracker.recordExecution). When the InMemoryRunStore evicts a
-   * terminal run, the composition root calls this to free the run's persisted
-   * feedback rows so disk growth tracks live runs, not all-time runs.
+   * EffectivenessTracker.recordExecution). When a run is dropped, finished or
+   * abandoned, with the file that kept it (mcp-server kept-runs.ts), the
+   * composition root calls this, so the table holds the runs that are kept
+   * and needs no number of rows of its own.
    *
    * precondition: runId is the session_id used at write time (the pipeline
    *   run_id). An empty/unknown runId deletes nothing.
@@ -368,44 +365,15 @@ export class EvidenceRepository {
    *
    * Note: prd_quality_scores is kept, it is the history across runs: one row
    * per run since #121, 119 bytes on disk each (measured on 10,000 rows with
-   * both indexes, 2026-11-13). Nothing prunes it: pruneToRetention() bounds
-   * strategy_executions only. adaptive_thresholds holds one row per metric.
+   * both indexes, 2026-11-13). It is read by pages from its key
+   * (getQualityHistory), so the thousandth run costs what the first did.
+   * adaptive_thresholds holds one row per metric.
    */
   pruneRunEvidence(runId: string): number {
     if (runId === "") return 0;
     const res = this.db
       .prepare(`DELETE FROM strategy_executions WHERE session_id = ?`)
       .run(runId);
-    return res.changes;
-  }
-
-  /**
-   * Bound standalone growth of the strategy_executions table. Keeps the most
-   * recent `maxRows` rows (by created_at, ties broken by id) and deletes the
-   * rest. Called periodically by the composition root so the table cannot grow
-   * without limit even for runs that complete but are never evicted (e.g. the
-   * host process never re-reads them, so the RunStore TTL fires but the rows
-   * would otherwise persist on disk forever).
-   *
-   * precondition: maxRows >= 0.
-   * postcondition: strategy_executions has at most maxRows rows; returns the
-   *   number of rows deleted (observable). Newest rows are retained because the
-   *   selector and adaptive thresholds weight recent behavior — the oldest
-   *   executions are the least informative, mirroring appendError FIFO.
-   *
-   * source: see MAX_EVIDENCE_ROWS default in this file.
-   */
-  pruneToRetention(maxRows: number = MAX_EVIDENCE_ROWS): number {
-    const res = this.db
-      .prepare(
-        `DELETE FROM strategy_executions
-         WHERE id NOT IN (
-           SELECT id FROM strategy_executions
-           ORDER BY created_at DESC, id DESC
-           LIMIT ?
-         )`,
-      )
-      .run(maxRows);
     return res.changes;
   }
 

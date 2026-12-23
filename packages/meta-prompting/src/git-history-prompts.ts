@@ -30,13 +30,6 @@ export interface GitHistoryPromptInput {
   readonly grounding_summary?: string;
 }
 
-/**
- * source: bounds the report to a size the caller's defensive truncation
- * (input-analysis.ts:GIT_HISTORY_TRUNCATE_CHARS) rarely needs to engage —
- * the char cap is the enforced backstop, this is the requested target.
- */
-const REPORT_WORD_LIMIT = 400;
-
 export function buildGitHistoryPrompt(input: GitHistoryPromptInput): string {
   return [
     `<role>You are git-historian. Investigate the repository history at the given codebase path for context relevant to an upcoming PRD, before any spec is drafted.</role>`,
@@ -60,7 +53,8 @@ export function buildGitHistoryPrompt(input: GitHistoryPromptInput): string {
     `</task>`,
     "",
     `<output_format>`,
-    `Plain prose, at most ${REPORT_WORD_LIMIT} words. No JSON, no code fences.`,
+    `Plain prose: each finding once, with its commit, and nothing else.`,
+    `No JSON, no code fences.`,
     `One optional leading line as a heading; no further markdown structure`,
     `required.`,
     `</output_format>`,
