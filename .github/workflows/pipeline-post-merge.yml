@@ -613,7 +613,7 @@ jobs:
                   found["threads"] = list(_review_threads(number, repository, api))
                   return found["threads"]
 
-              outcome = rules["merge_outcome"](pr, files, is_low_risk, is_approved, threads)
+              outcome = rules["merge_outcome"](pr, rules["Asked"](files, is_low_risk, is_approved, threads))
               judging = sorted(filter(rules["judges_the_pull_request"], found.get("files", ())))
               settling = [f"{one['path']}:{one['line'] or 'outdated'}"
                           for one in found.get("threads", ()) if rules["thread_holds"](one)]

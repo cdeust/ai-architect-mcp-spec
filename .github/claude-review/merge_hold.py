@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterable
 from pathlib import Path
 import re
 import runpy
-from typing import Any
+from typing import Any, NamedTuple
 
 HERE = Path(__file__).resolve().parent
 Record = dict[str, Any]
@@ -77,15 +77,18 @@ def thread_holds(thread: Record) -> bool:
     )
 
 
-def merge_outcome(
-    pr: Record,
-    files: Callable[[], Iterable[str]],
-    is_low_risk: Callable[[], bool],
-    is_approved: Callable[[], bool],
-    threads: Callable[[], Iterable[Record]],
-) -> str:
-    """What becomes of the pull request: "merged", or the first thing that holds it. What costs a request is
-    asked in this order, and only while the answer depends on it."""
+class Asked(NamedTuple):
+    """What a request to GitHub says of the pull request. Each is asked in this order, and only while the
+    answer depends on it."""
+
+    files: Callable[[], Iterable[str]]
+    is_low_risk: Callable[[], bool]
+    is_approved: Callable[[], bool]
+    threads: Callable[[], Iterable[Record]]
+
+
+def merge_outcome(pr: Record, asked: Asked) -> str:
+    """What becomes of the pull request: "merged", or the first thing that holds it."""
     labels = [label.get("name", "").lower() for label in pr.get("labels", [])]
     return PROVED.answer(
         "merge",
@@ -93,8 +96,8 @@ def merge_outcome(
         pr.get("draft") is not False,
         "do not merge" in pr.get("title", "").lower(),
         any(label in ("hold", "do-not-merge") for label in labels),
-        lambda: PROVED.some(files(), judges_the_pull_request),
-        is_low_risk,
-        is_approved,
-        lambda: PROVED.some(threads(), thread_holds),
+        lambda: PROVED.some(asked.files(), judges_the_pull_request),
+        asked.is_low_risk,
+        asked.is_approved,
+        lambda: PROVED.some(asked.threads(), thread_holds),
     )
