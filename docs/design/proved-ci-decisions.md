@@ -8,8 +8,9 @@
 - **Same method:** [the status of the verification policy](proved-policy-status.md), and ADR-0062
   of ai-architect-mcp-codebase.
 - **Code:** `rattle/`; `scripts/ci-rattle.sh`; `.github/workflows/gate-proof.yml`, which the job
-  `gate-linux-proofs` of `gate.yml` calls; `.github/workflows/proof-record.yml`;
-  `.github/claude-review/merge_result.py`. The list of all that decides is `rattle/surface.json`.
+  `gate-linux-proofs` of `gate.yml` calls; `.github/workflows/proof-record.yml`; the resolver of
+  the merges, `.github/claude-review/resolver.py` and the files beside it. The list of all that
+  decides is `rattle/surface.json`.
 
 ## Context
 
@@ -40,8 +41,8 @@ not caught by another check.
 4. **The proof runs on the commit that is judged, and the merge requires it.** See "The required
    check".
 5. **A decision of many facts is asked in stages.** Each fact more doubles the rows of a table. What
-   holds a merge is now asked of eleven facts, which would be 2,048 rows, and whether a commit can
-   be proved of nine, 512 rows. Each is divided into three sections, whose rows add up: 40 for the
+   holds a merge is now asked of twelve facts, which would be 4,096 rows, and whether a commit can
+   be proved of nine, 512 rows. Each is divided into three sections, whose rows add up: 56 for the
    merge (`request`, `review`, `landing`) and 28 for the commit (`listed`, `built`, `claimed`). A
    stage says what it decides, or `next`, and then the one after it is asked (`decide` of
    `scripts/lib/proved_table.py`). The specification still has the whole rule, over all the facts at
@@ -49,7 +50,7 @@ not caught by another check.
    together are it, for every combination, and `reads_merge` and `reads_export` that a reader which
    goes on while it is told to gets it from the text of the table. No fact of a later stage is asked
    before that stage is reached. The first version had one row for each combination, in tables of
-   1,126 and 591 lines; they have 144 and 109.
+   1,126 and 591 lines. They have 259 and 109, with three sections more in the first.
 6. **The search of a list is proved once.** `rattle/row_search` is the library of the step `held`:
    whether some row counts, for any number of rows. The programs that go through a list use it.
 
@@ -57,7 +58,7 @@ not caught by another check.
 
 | Program | What it decides | Its table | Who asks it |
 |---|---|---|---|
-| `merge_hold` | Whether a required job passed, whether a file judges the pull request, whether a thread holds, whether what the merge gives main was proved, whether to merge | `.github/claude-review/merge-hold.table.tsv` | `.github/claude-review/merge_hold.py`, for the resolver |
+| `merge_hold` | Whether a required job passed, whether a file judges the pull request, whether a thread holds, whether a review counts, whether what the merge gives main was proved, whether to merge, and which run tests the commit of the merge | `.github/claude-review/merge-hold.table.tsv` | `.github/claude-review/merge_hold.py`, for the resolver |
 | `proof_record` | Which paths are an input of the proof, whether the commit can be proved, what a record is worth, whether to prove | `scripts/rattle-record.table.tsv` | `scripts/rattle_export.py` and `scripts/rattle_record.py`, for `ci-rattle.sh` |
 | `policy_status` | The status of a run. It was there; it is now proved to print its table too | `packages/orchestration/src/decisions/policy-status.table.ts` | [Its own record](proved-policy-status.md) |
 
@@ -77,7 +78,10 @@ its own list, and the list is on it.
 
 A test (`scripts/tests/test_ci_surface.py`) goes over every file of the repository but documents and
 tests. One that names `rattle/`, a table, a reader of tables, a module that asks one or a script of
-the proof is on the list, or the test fails. **One file is left out on purpose**, and the test names
+the proof is on the list, or the test fails. So is a workflow that calls one of the list, and one
+that calls that, however far: it says when a decision is asked, and with which rights. The first
+list had each of these but one, `tested-receipt-pilot.yml`, which starts the proofs of the tested
+receipt. **One file is left out on purpose**, and the test names
 it: `mcp-server/index.js`, the bundle. It is built from the files of the list. The first check of
 the gate builds it again and refuses another (`scripts/check-dist-in-sync.mjs --rebuild`), so it can
 decide nothing that they do not. Thirty-two of the 54 commits of `main` since 20 November 2026
@@ -86,8 +90,8 @@ changes it too for another proof.
 
 ### The required check
 
-The job `gate-linux-proofs` of `gate.yml` calls `gate-proof.yml`. That checks out the commit of the
-event, the one that the rest of the gate judges, takes Bazel and Rattle at the digests of
+The job `gate-linux-proofs` of `gate.yml` calls `gate-proof.yml`. That checks out the commit of its
+run, the one that the rest of the gate judges, takes Bazel and Rattle at the digests of
 `scripts/rattle-tools.json`, and runs `scripts/ci-rattle.sh`: every theorem, every table byte for
 byte, and each weakened set refused. It does so in two steps, and the job believes only the first
 ([why](#what-a-program-may-do-while-it-is-proved)). A failed, cancelled, skipped or missing proof
@@ -110,6 +114,22 @@ wherever it is in `rattle/` (`BUILD`, `*.bazel`, `*.bzl`, `.bazel*`, `MODULE.baz
 `WORKSPACE*`). A change to a program, a theorem or a table is not held: the proof judges it, and the
 review reads it. A new program comes with a `BUILD.bazel` and a row of `tables.tsv`, so the owner
 merges it.
+
+**No caller chooses the commit.** The first version of `gate-proof.yml` took it as an input, and one
+caller, the run that follows a merge, is in the context of `main`. CodeQL found the same in
+ai-architect-mcp-codebase, with two alerts: a program of a commit that nobody reviewed could run
+there, and could poison the caches that the later runs of `main` read
+([CWE-349](https://cwe.mitre.org/data/definitions/349.html),
+[CWE-829](https://cwe.mitre.org/data/definitions/829.html); the queries
+`actions/cache-poisoning/poisonable-step` and `actions/untrusted-checkout/medium` of
+[CodeQL](https://github.com/github/codeql)). GitHub gives such a run its caches read-only, unless a
+repository says otherwise ([its
+documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#cache-access-for-low-trust-workflow-triggers)),
+which leaves the first of the two. CodeQL reads the TypeScript of this repository and not its
+workflows, so it said nothing here. The job now checks out the commit of its run. GitHub gives the
+run after a merge the commit that `main` had before, so its caller names the merge. The job then
+fetches the history of `main`, and nothing else, and looks for the commit there: one that `main`
+does not have is unknown to git, and the job is red. That fetch took 4.9 s on 23 December 2026.
 
 After a merge, `main` proves with the same `gate-proof.yml`, in the job `proofs` of the Pipeline
 that a push starts and of the one that follows a merge by the resolver. The release tag waits for
@@ -172,7 +192,10 @@ The proved table has two facts about what the list has in the result (the sectio
 - it is what `main` has already.
 
 Either is enough. With neither, the merge is held. The run is green, and its notice names the files
-and says what to do: merge `main` into the branch, so that the gate judges the two together. Two
+and says what to do: merge `main` into the branch, so that the gate judges the two together. It says
+too that the new head needs a gate and a review of its own, with its approval, and what to do when
+the branch has had its three reviews. The first version did not, so whoever pushed waited for a
+merge that nothing allowed. Two
 pull requests that change only documents or other code never wait for each other, since neither
 changes what decides. A conflict holds the merge too, with the names of the files.
 
@@ -184,10 +207,10 @@ of the gate (`scripts/gate/`, `delivery-gate.json`) are not all on the list. So 
 read: whether the commit that the gate merged the head into is in the history of `main` (`git
 merge-base --is-ancestor`, which says yes with 0, no with 1, and nothing with another status: that
 is an error of the run). GitHub writes the number of the judged commit in the name of the job, and
-that commit has the base as its first parent and the head as its second. When git cannot read it, or
-it is no merge of this head, nothing says which gate judged. In each of these cases the merge is
-held, whatever the two other facts say, and for a low-risk update of a dependency too; the notice
-says to merge `main` into the branch, or to push to it, so that the gate runs again. The base is not
+that commit has the base as its first parent and the head as its second. When it is no merge of this
+head, nothing says which gate judged. The merge is held then, and when the base is none of `main`,
+whatever the two other facts say, and for a low-risk update of a dependency too; the notice says to
+merge `main` into the branch, or to push to it, so that the gate runs again. The base is not
 compared with the tip of `main`: a gate of an older `main` counts, and no pull request waits because
 `main` went on. architect-os needs no such fact: its signed receipt names the base, and its resolver
 requires `main`.
@@ -227,19 +250,72 @@ and the tests that follow a merge are not in the group.
 is a new run of the resolver: the next gate, review or Pipeline of that head that completes starts
 one.
 
-**A run keeps the rules that it began with**, those of its commit of `main`, however long it waits
-and when it is started again ([GitHub's
+**The rules are those of `main` when the turn comes.** A run is of the commit that `main` had when
+it began, and its workflow keeps that commit, however long it waits and when it is started again
+([GitHub's
 documentation](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)).
-So another fact of the table is whether `main` has the same rules now: the two workflows of the
-resolver and each file that it checks out, compared by git in the same repository. When one has
-changed, the run merges nothing, and its notice says so and says what starts a new run.
+Another merge can change what decides in the meantime, and then nothing that the older files say may
+be used. So the job checks out `refs/heads/main` once GitHub gives it its turn, and everything that
+judges comes from there: the resolver, its tables, their readers and the list. The resolver was a
+text inside the workflow, which only a new run would have changed, so it is a file now. What the
+workflow still says is when the job starts, with which rights, and that it runs this file.
 
-architect-os has a shorter rule: a run that is started again merges nothing. It would not do here.
+Only a merge by hand can come between that checkout and the request to merge. So one more fact of
+the table is whether `main` still has the same rules, compared by git in the same repository. When
+it has not, the run merges nothing and ends red, since no other run may come for this head. Its
+message says to run the job again: it then takes the rules that `main` has.
+
+architect-os answers the same question otherwise. Its job compares the files of its run with those
+of `main` when its turn comes, and starts a new run when they differ. That needs the right to start
+runs (`actions: write`), which this job, the one that merges, does not have and would need for
+nothing else. Its rule that a merge job started again merges nothing would not do here either:
 `scripts/ci_job_retry.py` starts the jobs of the resolver again when GitHub had no machine for them
 ([its record](work-follows-its-input.md#machines)), and the pull request of such a run may have
-nothing left to complete, so that no new run would come. The fact asked here is the reason of that
-rule, and it also covers what the rule does not: a run that waited in the queue while `main` changed
-the rules.
+nothing left to complete, so that no new run would come.
+
+**A fault of git is no reason to wait.** The merge waits for what a new head can change: a conflict,
+a gate that says nothing for `main`, decisions that nobody proved together. When git itself fails,
+because the network does or with a status that `git merge-tree` does not give for a conflict, no new
+head changes it. The first version said "merge held" in three such cases and ended green, so nothing
+showed that the pull request would never merge. Each now ends red and says to run the job again.
+
+**A server that goes silent holds the queue for a minute, and no longer.** Every merge waits for the
+one that asks, and a job that waits for an answer of git ends after six hours ([GitHub's
+limit](https://docs.github.com/en/actions/reference/limits)). git now gives up on a server that
+sends less than a byte a second for 60 seconds ([`http.lowSpeedLimit` and
+`http.lowSpeedTime`](https://git-scm.com/docs/git-config)), as the resolver does for GitHub's API,
+which itself ends a request after 10 seconds ([its
+documentation](https://docs.github.com/en/rest/using-the-rest-api/troubleshooting-the-rest-api)). It
+bounds the silence and not the work: a slow fetch that goes on is left alone.
+
+### A review counts for the change that it read
+
+The review reads the change from the base of the pull request to its head. The base of an open pull
+request can be changed with no new head, and that starts neither a gate nor a review: the change is
+then another one, which nobody read, and the approval was still counted. Shown on the code before
+this change: a review that began while the pull request was on another branch approved the merge
+into `main`. A run of the review now counts when four facts of it hold (the section `review_run`):
+it is of this head, it succeeded, its step that reviews ran, and it began after the pull request got
+the base that it has. The last is read from the events of the pull request, those of a base that
+changed ([GitHub's
+documentation](https://docs.github.com/en/rest/using-the-rest-api/issue-event-types)). A change that
+failed counts too, for it can only ask for one review more, and so does one in the same second as
+the review. A run that is started again keeps the pull request that it began with, so its date is
+that of its creation.
+
+### The commit of a merge is tested, whoever stops
+
+GitHub starts no run for a merge that a run made with its own token, so the run that merges also
+starts the tests of the commit. One that finds the pull request merged leaves them to another, and
+could be wrong. It merged, then its machine was lost before the tests; started again, it found its
+own merge, said that it was "Already merged", and ended green: nobody had tested the commit, and no
+release tag came. Whether it tests is now a decision of the table (the sections `push_run` and
+`after`). It tests what it merges. It tests a commit that was merged before too, unless a push of
+`main` does, in a run that is to come or that said whether the commit passed: one that was cancelled
+said nothing. And it leaves the commit to the run that merged only when a review woke it and it is
+not started again (`GITHUB_RUN_ATTEMPT`, [the
+variables](https://docs.github.com/en/actions/reference/workflows-and-actions/variables)). A commit
+can be tested twice. None is left out because the run that merged it stopped.
 
 **A cause is printed on one line.** What holds a merge can name files of the pull request. A name
 can have a line break in it, and after that what the runner takes for a command: one that sets an
@@ -299,7 +375,9 @@ its path and its digest. `judged` has the parts `proves` and `proved` of the lis
 `gate-proof.yml` as the run has it, since that is how the proof is started. After a merge that
 workflow is the one of the `main` that the run began on, not the one of the commit; GitHub names its
 commit (`job.workflow_sha`, [the contexts of a
-job](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts)).
+job](https://docs.github.com/en/actions/reference/workflows-and-actions/contexts)). A listed path
+that the commit lacks has no line. The manifest is no less exact for it: the list itself has one,
+and a commit that lacks a path of the list is refused before a manifest is written (`none_missing`).
 
 **A record is that manifest, signed.** It is an attestation
 ([GitHub's documentation](https://docs.github.com/en/actions/concepts/security/artifact-attestations)):
@@ -351,6 +429,8 @@ commits. The certificate says the first of these, and the signed manifest the la
 - **To keep every pull request up to date with `main` before it merges**, which GitHub can require.
   Each merge would start the gate of every open one again. Only those that change what decides, when
   `main` did too, are asked for it.
+- **A new run of the resolver when `main` changed the rules**, as architect-os starts one. The job
+  that merges would need the right to start runs ([above](#one-merge-at-a-time)).
 - **The commit of `main` in the name of the gate's job**, to compare later mains with. The merge
   commit that the gate judged has it as a parent, and it is the result that is compared.
 - **The script of `main` for the whole proof.** A change of the script, or of the versions it pins,
@@ -371,9 +451,11 @@ commits. The certificate says the first of these, and the signed manifest the la
 
 | Decision | Assurance | Theorems |
 |---|---|---|
-| A pull request is merged exactly when each required job passed, it is open and no draft, neither title nor label holds it, no file judges it, it is low-risk or approved, no thread holds it, `main` has the rules of the run and had the gate that judged it, and what it gives `main` was proved | Proved, any number of jobs, labels, files and threads | `merged_only_if_all_allow`, `merged_if_all_allow` |
+| A pull request is merged exactly when each required job passed, it is open and no draft, neither title nor label holds it, no file judges it, it is low-risk or a review that counts approved it, no thread holds it, `main` has the rules of the job and had the gate that judged it, and what it gives `main` was proved | Proved, any number of jobs, labels, files, reviews and threads | `merged_only_if_all_allow`, `merged_if_all_allow` |
 | What the merge gives `main` to decide by was proved exactly when it is what the gate judged, or what `main` has | Proved; each alone is enough, and neither is not | `proved_is_judged_or_mains`, `what_was_judged_is_proved`, `what_main_has_is_proved`, `neither_is_stale` |
-| What nobody proved is never merged, and neither is anything by a run whose rules `main` has no more, or after a gate that `main` never had | Proved, whatever the rest says | `what_nobody_proved_never_merges`, `old_rules_merge_nothing`, `another_base_merges_nothing` |
+| A review counts exactly when it is of this head and this base, and read it to its end. Nothing but a low-risk update is merged without one | Proved, any number of reviews | `a_review_that_counts`, `such_a_review_counts`, `merged_on_a_review_of_it` |
+| A run tests what it merges, and what was merged before it when it is started again, unless a push does. It leaves the commit to another only when a push tests it, or when a review woke it and it is its first attempt | Proved, any number of runs of pushes | `what_it_merges_is_tested`, `started_again_it_tests`, `left_to_the_push`, `left_to_the_merge`, `a_push_is_enough` |
+| What nobody proved is never merged, and neither is anything by a job whose rules `main` has no more, or after a gate that `main` never had | Proved, whatever the rest says | `what_nobody_proved_never_merges`, `old_rules_merge_nothing`, `another_base_merges_nothing` |
 | The stages of a decision, asked in their order, are its whole rule | Proved, for the merge and for the commit | `the_stages_are_the_rule`, `reads_merge`, `reads_export` |
 | A file judges the pull request, or a thread holds it, exactly for the reasons listed | Proved | `a_file_that_judges_nothing`, `any_other_file_allows`, `a_resolved_thread_allows`, `a_stranger_holds_nothing`, `an_open_thread_holds` |
 | An input of the proof is a file, and any other path is refused | Proved | `a_counted_path_is_a_file`, `any_other_path_is_refused` |
@@ -392,10 +474,12 @@ commits. The certificate says the first of these, and the signed manifest the la
 
 | Input | Where | What it is trusted for |
 |---|---|---|
-| The verdict of the Claude review on this head | `receipt.py`, `_review_refusal` | The fact "approved" |
-| Whether a dependency update is low-risk | `_is_low_risk`: Dependabot's identity, a minor or patch version, the files of `ci.json` | The fact "low-risk" |
-| The files of the pull request, refused when GitHub's list may be partial | `_pr_files` | The names |
-| The review threads | GitHub's GraphQL answer, `_review_threads` | Whether each is resolved, and what its author is to the repository |
+| The verdict of the reviews that count | `receipt.py`, `claude_verdict.py` | The fact "approved" |
+| When a review began, whether its step ran, and when the base last changed | GitHub's record of the runs, their jobs and the events of the pull request | The facts of a review |
+| Which runs a push of `main` started for the commit of a merge, and where each is | GitHub's record of the runs, read once. One that GitHub does not list yet can cause the same tests twice | The facts of `push_run` |
+| Whether a dependency update is low-risk | `low_risk.py`: Dependabot's identity, a minor or patch version, the files of `ci.json` | The fact "low-risk" |
+| The files of the pull request, refused when GitHub's list may be partial | `pull_request.py` | The names |
+| The review threads | GitHub's GraphQL answer, `pull_request.py` | Whether each is resolved, and what its author is to the repository |
 | What git says of a commit: modes, blobs, trees, paths, and what a merge comes to | `scripts/lib/surface.py`, `rattle_export.py`, `merge_result.py` | The files that decide, at each commit. A blob and a tree have git's own digest, SHA-1 with the detection of collisions |
 | `rattle/surface.json` names all that decides | The list, held to the repository by a test that looks for names. A file that decides and names none of them would be missed | What is compared, and what a proof rests on |
 | Which files are at fault for each of the nine facts | `rattle_export.py` | The facts of a commit |

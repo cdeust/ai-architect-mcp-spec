@@ -68,9 +68,9 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
 
-      # A run in the context of main can write what other runs of main read, so it proves commits of main alone. The
-      # checkout above has one of them, and this adds the history of main to it and no other: a commit that main does not
-      # have is unknown to git, whoever names it.
+      # A run in the context of main runs the programs of commits of main alone. The checkout above has one of them, and
+      # this adds the history of main to it and no other: a commit that main does not have is unknown to git, whoever
+      # names it.
       # source: https://github.com/github/codeql, the queries `actions/cache-poisoning/poisonable-step` (CWE-349) and
       # `actions/untrusted-checkout/medium` (CWE-829).
       - name: Take the merge to prove from the history of main
