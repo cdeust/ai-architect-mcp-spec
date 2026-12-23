@@ -88,12 +88,13 @@ Each rule of the policy has a proof. This is what is not proved:
 
 ## Results
 
-**The answers do not change.** The tests of `verification-policy.test.ts` pass unmodified. Two
-were added, for the text of the reasons and for a share exactly at the minimum: no test failed
-when one of those was wrong. The old and the new `evaluatePolicy` were also compared on 300,000 generated inputs, in a test that is not
-kept: same status, same claims, same ratio, same reasons. One order may differ. The claims with
-a disagreement are listed in the order of their first verdict, and before it was the order of
-their first verdict by a named model.
+**The answers do not change.** The tests of `verification-policy.test.ts` pass unmodified.
+Two were added, for the text of the reasons and for a share exactly at the minimum: no test
+failed when one of those was wrong. The old and the new `evaluatePolicy` were also compared
+on 300,000 generated inputs, in a test that is not kept: same status, same claims, same
+ratio, same reasons. One order may differ. The claims with a disagreement are listed in the
+order of their first verdict, and before it was the order of their first verdict by a named
+model.
 
 **A checker that accepts anything would be seen.** The stage makes the sources wrong in twelve
 ways, `rattle/weakened/`, and requires Rattle to refuse each at the file that the patch names:
