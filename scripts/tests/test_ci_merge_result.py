@@ -397,15 +397,17 @@ class ResultTests(unittest.TestCase):
 
     def test_an_update_merges_without_a_review_by_what_git_says_that_it_changes(self):
         self.server.pull({"docs/a.md": FIRST})
-        judged, asked = self.server.gate(), []
-        head = self.server.head
-        api = FakeGitHub(head=head, jobs=gate_jobs(head=head, proved=judged), comments=[])
-        ns = resolver(None)
-        ns["SERVER"] = self.server.url
-        ns["is_low_risk"] = lambda pr, files, *_: asked.extend(files()) or True
-        with unittest.mock.patch.dict(os.environ, {"RULES_COMMIT": self.server.rules}):
-            ns["resolve"](event(gate_run(head_sha=head)), REPO, api, False)
-        self.assertEqual((asked, len(api.writes)), (["docs/a.md"], 1))
+        judged, head = self.server.gate(), self.server.head
+        # In the second, main has the same change by now: the merge brings nothing, and the update still changes it.
+        for on_main in ({}, {"docs/a.md": FIRST}):
+            self.server.main(on_main)
+            asked, ns = [], resolver(None)
+            api = FakeGitHub(head=head, jobs=gate_jobs(head=head, proved=judged), comments=[])
+            ns["SERVER"] = self.server.url
+            ns["is_low_risk"] = lambda pr, files, *_, said=asked: said.extend(files()) or True
+            with self.subTest(on_main), unittest.mock.patch.dict(os.environ, {"RULES_COMMIT": self.server.rules}):
+                ns["resolve"](event(gate_run(head_sha=head)), REPO, api, False)
+                self.assertEqual((asked, len(api.writes)), (["docs/a.md"], 1))
 
     def test_a_commit_that_is_no_merge_of_the_head_says_nothing_of_the_gate(self):
         self.server.pull({"docs/a.md": FIRST})

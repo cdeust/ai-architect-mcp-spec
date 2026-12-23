@@ -294,7 +294,7 @@ class StandsTests(unittest.TestCase):
             (
                 "neither, which are the same",
                 {"TESTED_COMMIT": "", "PROVED_COMMIT": ""},
-                "names no commit that it tested",
+                "names no commit that it tested ('')",
             ),
             ("a name that is no digest", {"TESTED_COMMIT": "main", "PROVED_COMMIT": "main"}, "that it tested ('main')"),
             ("no proved commit", {"PROVED_COMMIT": ""}, "the job that proves the decisions names no commit ('')"),

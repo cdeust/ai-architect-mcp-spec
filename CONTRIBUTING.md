@@ -450,7 +450,9 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   is not low-risk, and a pull request that changes what judges it: the
   gate workflows (`.github/workflows/gate*.yml`), `.github/gate/`,
   `claude-review.yml`, `pnpm-workspace.yaml` or an `.npmrc` (at the root or
-  below, which sets how the install lays packages out), or what runs the
+  below, which sets how the install lays packages out), a compiled file of
+  Python (`__pycache__/`, `*.pyc`, `*.pyd`, `*.so`: it runs in place of the
+  source beside it, and the review reads no line of it), or what runs the
   proofs (the part `proves` of `rattle/surface.json` and, anywhere in
   `rattle/`, the files that Bazel reads for itself: `BUILD`, `*.bazel`,
   `*.bzl`, `.bazel*`, `MODULE.bazel.lock`, `WORKSPACE*`), which the resolver

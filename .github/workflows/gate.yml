@@ -48,7 +48,7 @@
 # what its install writes as the job's user, and the tests the gate runs. A change to the lockfile entries of
 # better-sqlite3, to onlyBuiltDependencies, to package.json's packageManager or pnpm field, or to the hosted lanes is
 # refused by the gate of main (headRefusals); the resolver holds a change to those workflow files, .github/gate/,
-# pnpm-workspace.yaml, an .npmrc or what runs the proofs for the owner's hand.
+# pnpm-workspace.yaml, an .npmrc, a compiled file of Python or what runs the proofs for the owner's hand.
 name: gate
 
 on:
