@@ -507,20 +507,28 @@ say that no theorem covers them), the engine of Python, git, and GitHub.
 ## Results
 
 **The answers.** The tests of the gate, of the policy and of the resolver that were there pass, with
-the wording of some messages changed. Four answers are new:
+the wording of some messages changed. Six answers are new:
 
 - An open review thread of a person with a role on the repository holds the merge.
 - A pull request that changes what runs the proofs is merged by the owner's hand.
 - A pull request whose gate has no `gate-linux-proofs` is not merged.
 - A gate whose proof is of another commit, or names none, is red.
+- A pull request whose base changed since its review began is not merged on that review.
+- A resolver that finds the pull request merged tests the commit when it is started again, unless a
+  push does.
 
 Two more things are red: a program that claims anything but to print its table, and a weakened set
-that changes more than sources. Three more hold a merge: what it would give `main` was not proved,
-the run judges by rules that `main` has no more, and the gate that judged is one that `main` never
-had.
+that changes more than sources. Two more hold a merge: what it would give `main` was not proved, and
+the gate that judged is one that `main` never had. Three more end the resolver red: `main` changed
+its rules while it judged, git failed, and GitHub did not confirm the merge that it had made.
 
-**A checker that accepts anything would be seen.** The script makes the sources wrong in 23 sets,
-`rattle/weakened/`, and requires Rattle to refuse each of the 47 files that they name. Each section
+**The defects were shown first.** On the code before these findings, a test showed each: the
+approval of a review against another base merged the pull request; a resolver started again after
+its own merge said "Already merged" and asked for no test; and three failures of git (`merge-tree`,
+`cat-file`, and the fetch of the judged commit) each ended green as a merge that waits.
+
+**A checker that accepts anything would be seen.** The script makes the sources wrong in 29 sets,
+`rattle/weakened/`, and requires Rattle to refuse each of the 53 files that they name. Each section
 of each table is wrong once in its rule alone (the code against its specification) and once in its
 meaning (rule and specification changed together, so that only a theorem of `proofs/` can see it).
 So are the printing and the claim of each program, how each table that Python reads is read back,
