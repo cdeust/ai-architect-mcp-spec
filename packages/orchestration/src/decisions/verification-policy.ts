@@ -33,16 +33,9 @@ export interface PolicyEvidence {
 }
 
 const LINES = VERIFICATION_POLICY_TABLE.split("\n");
-const answers = new Map<string, string>();
 
 /** What follows `beginning` on the first line that begins with it. There is no default answer. */
 export function answer(beginning: string): string {
-  const rest = answers.get(beginning) ?? lookUp(beginning);
-  answers.set(beginning, rest);
-  return rest;
-}
-
-function lookUp(beginning: string): string {
   const line = LINES.find(text => text.startsWith(beginning));
   if (line === undefined) throw new Error(`the table of the verification policy has no line that begins with "${beginning}"`);
   return line.slice(beginning.length);

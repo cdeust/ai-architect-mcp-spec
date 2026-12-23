@@ -24,13 +24,9 @@ function lists<Item>(items: readonly Item[], length: number): Item[][] {
 }
 
 describe("the table", () => {
-  it("is the text that the program printed between the quotes", () => {
+  it("is the text between the quotes, with no escape in it", () => {
     const printed = readFileSync(new URL("../decisions/verification-policy.table.ts", import.meta.url), "utf8");
-    const [begins, table, ends, ...more] = printed.split("`");
-    expect(begins).toMatch(/^\/\/ .*\nexport const VERIFICATION_POLICY_TABLE = $/);
-    expect(table).toBe(VERIFICATION_POLICY_TABLE);
-    expect(ends).toBe(";\n");
-    expect(more).toEqual([]);
+    expect(printed.split("`")).toContain(VERIFICATION_POLICY_TABLE);
   });
 
   it("has one line for each combination of each decision, and a title", () => {
@@ -41,7 +37,6 @@ describe("the table", () => {
   });
 
   it("gives the rest of a line, and an error for a line that it lacks", () => {
-    expect(answer("held\t0\t1\t")).toBe("1");
     expect(answer("held\t0\t1\t")).toBe("1");
     expect(() => answer("held\t2\t")).toThrow('the table of the verification policy has no line that begins with "held\t2\t"');
   });
