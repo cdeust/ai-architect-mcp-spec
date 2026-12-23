@@ -2,6 +2,7 @@
 of it (scripts/lib/surface.py, docs/design/proved-ci-decisions.md)."""
 
 import ast
+from functools import cache
 import json
 from pathlib import Path
 import re
@@ -14,7 +15,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rattle_played import git, write
-from resolver_played import REPO, ROOT, WORKFLOWS, resolver
+from resolver_played import REPO, ROOT, resolver
 
 SURFACE = runpy.run_path(str(ROOT / "scripts/lib/surface.py"))
 LISTED = json.loads((ROOT / SURFACE["LIST"]).read_text())
@@ -65,15 +66,11 @@ def is_missed(path, text):
     return NAMES.search(text) is not None and not APART.fullmatch(path) and not covers(path)
 
 
-def texts_of(path):
-    """What a file says, or each file of a folder."""
-    return [(ROOT / it).read_text(encoding="utf-8") for it in files_of(path)]
-
-
 def files_of(path):
     return [it for it in the_files() if it == path or it.startswith(f"{path}/")]
 
 
+@cache
 def calls_of(text):
     """The workflows of this repository that one calls, by either name that GitHub knows them by.
     source: docs.github.com, "Reuse workflows", `jobs.<job_id>.uses`.
@@ -92,17 +89,15 @@ def callers_of(names, texts):
     return reached - set(names)
 
 
-WORKFLOW_TEXTS = {f".github/workflows/{path.name}": path.read_text() for path in WORKFLOWS.glob("*.yml")}
-# The workflows that name what decides, and those that only start one of them, with what they give it.
-NAMING = {path for path, text in WORKFLOW_TEXTS.items() if NAMES.search(text)}
-STARTERS = callers_of(NAMING, WORKFLOW_TEXTS) - NAMING
-
-
-def strings_of(path):
-    """What a program says to others, and what a workflow runs and says, neither with what it tells of itself."""
-    text = (ROOT / path).read_text()
+@cache
+def strings_of(path, text):
+    """What a program says to others, what a script runs, or what a workflow runs and says, none with what it tells of
+    itself."""
+    if path.endswith(".sh"):
+        return [line for line in text.splitlines() if not line.lstrip().startswith("#")]
     if not path.endswith(".py"):
-        return strings_in(yaml.safe_load(text))
+        document = yaml.safe_load(text)
+        return strings_in(document.get("jobs", document))
     tree = ast.parse(text)
     alone = {id(it.value) for it in ast.walk(tree) if isinstance(it, ast.Expr)}
     strings = (it for it in ast.walk(tree) if isinstance(it, ast.Constant) and id(it) not in alone)
@@ -115,51 +110,169 @@ def strings_in(value):
     return [value] if isinstance(value, str) else []
 
 
+@cache
+def folders_of(files):
+    return {str(one) for path in files for one in Path(path).parents} - {"."}
+
+
+# The folder of all the workflows, which is a part of the name of each: alone, it names none.
+WORKFLOWS_AT = ".github/workflows"
+
+
 def named_in(strings, files):
     """The files and the folders that these name: whole, or after what stands before them, as in /contents/ci.json.
     A command that begins with a slash is the file that Claude Code runs for it.
     source: https://code.claude.com/docs/en/slash-commands, "Project commands".
     """
-    there = {str(one) for path in files for one in (Path(path), *Path(path).parents)}
+    there = folders_of(frozenset(files)) - {WORKFLOWS_AT} | {*files}
     named = set()
     for word in (word for one in strings for word in re.findall(r"[\w./-]+", one.replace("\\", ""))):
         parts = word.strip("/").rstrip(".").split("/")
         ends = ("/".join(parts[at:]) for at in range(len(parts)))
-        named |= {next((end for end in ends if end in there - {"."}), None), f".claude/commands{word}.md"} & there
+        named |= {next((end for end in ends if end in there), None), f".claude/commands{word}.md"} & there
     return named
 
 
-# What a merge is judged by beside the tables: what the resolver names, and what the review names, which it counts.
-# tested_receipt.py decides nothing, and docs/ is where a message sends its reader.
-REVIEWED_BY = ".github/workflows/claude-review.yml"
-JUDGED_BY = sorted({REVIEWED_BY, *files_of(".github/claude-review")} - {".github/claude-review/tested_receipt.py"})
-POLICY = {
-    path
-    for one in JUDGED_BY
-    if one.endswith((".py", ".yml"))
-    for path in named_in(strings_of(one), the_files())
-    if not path.startswith("docs/")
-}
+# The review counts for a merge, and this is the bar that it holds a change to. The files that the second part of it
+# names are those that it leaves out.
+REVIEWED_BY, BAR, LEFT_OUT = ".github/workflows/claude-review.yml", "REVIEW.md", "\n## Do not report\n"
+# What the sandbox of the gate is installed from, at the commit whose gate judges. It says no rule, and an update of a
+# dependency changes it.
+INSTALLED = {"package.json", "packages", "patches", "pnpm-lock.yaml"}
+MODULE = re.compile(r"^(?:from|import) (\w+)", re.MULTILINE)
+SIBLING = re.compile(r"""\bfrom ["']\./([\w.-]+)["']""")
+
+
+def taken_by(path, text, files):
+    """What a file that decides takes from others, by the names that it writes. A program: its modules, and each file
+    that it reads or whose run it believes. A workflow: those that it calls, its actions, and the programs that it
+    starts. The review: whatever it names, and the documents of its bar."""
+    here = Path(path).parent
+    if path.endswith((".py", ".sh")):
+        modules = {str(here / f"{one}.py") for one in MODULE.findall(text)} if path.endswith(".py") else set()
+        return modules & {*files} | named_in(strings_of(path, text), files) - INSTALLED
+    if path.endswith((".mjs", ".mts")):
+        return {str(here / one) for one in SIBLING.findall(text)}
+    if path == BAR:
+        return {one for one in named_in([text.partition(LEFT_OUT)[0]], files) if one.endswith(".md")}
+    if not (path.startswith(".github/") and path.endswith((".yml", ".yaml"))):
+        return set()
+    named = named_in(strings_of(path, text), files)
+    if path == REVIEWED_BY:
+        return named
+    actions = {it for one in named for it in (f"{one}/action.yml", f"{one}/action.yaml")}
+    return calls_of(text) | actions & {*files} | {one for one in named if one.endswith((".py", ".sh", ".mjs"))}
+
+
+def deciding(texts, judges):
+    """The files that decide, of all these with their texts: each that names a table, a reader or a program, or that
+    judges the pull request that changes it; each workflow that calls one of them; and what each takes from others,
+    however far."""
+    apart = {path for path in texts if APART.fullmatch(path)}
+    workflows = {path: text for path, text in texts.items() if path.startswith(".github/workflows/")}
+    found = {path for path, text in texts.items() if judges(path) or path not in apart and NAMES.search(text)}
+    told = {}
+    while True:
+        for path in found - {*told}:
+            taken = taken_by(path, texts[path], texts)
+            told[path] = {it for it in texts for one in taken if it == one or it.startswith(f"{one}/")}
+        # A document is one of them when the review or its bar names it, and a test never is.
+        documents = {it for path in (REVIEWED_BY, BAR) for it in told.get(path, ()) if it.endswith(".md")}
+        more = callers_of(found, workflows) | set().union(*told.values()) - apart | documents
+        if more <= found:
+            return found
+        found |= more
+
+
+TEXTS = {path: (ROOT / path).read_text(encoding="utf-8", errors="replace") for path in the_files()}
+JUDGES = resolver()["judges_the_pull_request"]
 
 
 class ListTests(unittest.TestCase):
-    def test_whatever_the_merge_is_judged_by_is_on_it(self):
+    @classmethod
+    def setUpClass(cls):
+        cls.deciding = deciding(TEXTS, JUDGES)
+
+    def test_every_file_that_decides_is_on_it_and_no_other(self):
         """A pull request can change one of them while main changes another, and nobody judged the two together."""
-        self.assertLessEqual(
-            {"ci.json", REVIEWED_BY, "REVIEW.md", "CLAUDE.md", ".claude/commands/review-pr.md", ".github/gate"}
-            | {"scripts/ci_review_budget.py", "pnpm-workspace.yaml", "rattle/surface.json", "scripts/lib"},
-            POLICY,
-        )
-        # A folder is, when each file of it is.
-        self.assertEqual({it for path in POLICY for it in files_of(path) if not covers(it)}, set())
-        # The agents that the command starts, by a name of theirs that is no path.
+        self.assertEqual({path for path in self.deciding if not covers(path)}, {BUILT})
+        idle = [one for one in EVERY if not {it for it in self.deciding if it == one or it.startswith(f"{one}/")}]
+        self.assertEqual(idle, [])
+
+    def test_what_a_merge_is_judged_by_decides(self):
+        for path in (
+            # Which files an update may change without a review, and what the gate of main reads.
+            *("ci.json", "delivery-gate.json", "scripts/gate/gate.mjs", "scripts/gate/gate-lib.mjs"),
+            *(".github/gate/judge.sh", ".github/gate/linux-host/action.yml", ".github/workflows/gate-lane.yml"),
+            # The review, whose run the resolver believes, with its command, its bar and its budget.
+            *(REVIEWED_BY, BAR, "CLAUDE.md", ".claude/commands/review-pr.md", "scripts/ci_review_budget.py"),
+            *("CONTRIBUTING.md", "docs/agent-guidance.md", "docs/ASSURANCE-CASE.md"),
+            # Who starts the proof of the tested receipt, and names no table.
+            ".github/workflows/tested-receipt-pilot.yml",
+        ):
+            with self.subTest(path):
+                self.assertIn(path, self.deciding)
+        # The command starts these by a name that is no path.
         self.assertTrue(covers(".claude/agents"))
 
-    def test_whatever_the_owner_merges_by_hand_is_on_it(self):
-        judges = resolver()["judges_the_pull_request"]
-        by_hand = [path for path in the_files() if judges(path)]
+    def test_whatever_the_owner_merges_by_hand_decides(self):
+        by_hand = {path for path in TEXTS if JUDGES(path)}
         self.assertIn(".github/workflows/gate-lane.yml", by_hand)
-        self.assertEqual([path for path in by_hand if not covers(path)], [])
+        self.assertLessEqual(by_hand, self.deciding)
+
+    def test_a_new_file_that_decides_is_found(self):
+        flows, judge = ".github/workflows", ".github/claude-review"
+
+        def also(path, more):
+            return {path: f"{TEXTS[path]}\n{more}\n"}
+
+        def calls(used):
+            return yaml.safe_dump({"jobs": {"a": {"uses": used}}})
+
+        def runs(*steps):
+            return yaml.safe_dump({"jobs": {"a": {"steps": list(steps)}}})
+
+        cases = {
+            "a workflow that calls one, through others": {
+                f"{flows}/new.yml": calls(f"./{flows}/pipeline.yml"),
+                f"{flows}/newer.yml": calls(f"{REPO}/{flows}/new.yml@main"),
+            },
+            "a policy that the resolver reads": also(f"{judge}/low_risk.py", 'MORE = "policy.json"')
+            | {"policy.json": "{}"},
+            "a module of the resolver, and what that loads": also(f"{judge}/low_risk.py", "import first")
+            | {f"{judge}/first.py": "from second import it", f"{judge}/second.py": ""},
+            "a workflow whose run it believes, and what that starts": also(
+                f"{judge}/low_risk.py", f'MORE = "{flows}/new.yml"'
+            )
+            | {f"{flows}/new.yml": runs({"run": "bash scripts/new.sh"}), "scripts/new.sh": ". scripts/lib/new.sh"}
+            | {"scripts/lib/new.sh": ""},
+            "a workflow that one calls, with its action": {
+                f"{flows}/gate-lane.yml": runs({"uses": "./.github/actions/new"}),
+                ".github/actions/new/action.yml": "runs: {using: composite, steps: [{run: python3 scripts/new.py}]}",
+                "scripts/new.py": "",
+            },
+            "a module of the gate": also("scripts/gate/gate-lib.mjs", 'import { it } from "./new.mjs";')
+            | {"scripts/gate/new.mjs": ""},
+            "a document that the bar of the review names": {
+                BAR: "By `docs/new.md`.\n\n## Do not report\n\n`docs/newer.md`\n",
+                "docs/new.md": "",
+            },
+        }
+        for name, texts in cases.items():
+            with self.subTest(name):
+                self.assertEqual({*texts} - deciding(TEXTS | texts, JUDGES), set())
+
+    def test_a_file_that_decides_nothing_is_not(self):
+        texts = {
+            ".github/workflows/new.yml": yaml.safe_dump({"jobs": {"a": {"steps": [{"run": "node scripts/new.mjs"}]}}}),
+            "scripts/new.mjs": 'import { it } from "./newer.mjs";',
+            "scripts/newer.mjs": "",
+            "scripts/new.py": "# It is started beside scripts/ci_review_budget.py\n",
+            "docs/newer.md": "What rattle/merge_hold decides, and .github/claude-review/resolver.py asks.",
+            BAR: "By `CLAUDE.md`.\n\n## Do not report\n\n`docs/newer.md`\n",
+            "scripts/tests/new.py": "import merge_result",
+        }
+        self.assertEqual({*texts} & deciding(TEXTS | texts, JUDGES), {BAR})
 
     def test_a_path_is_found_however_it_is_named(self):
         files = ["ci.json", "docs/a.md", "scripts/a_b.py", ".github/x/y.yml", ".claude/commands/look.md"]
@@ -178,18 +291,18 @@ class ListTests(unittest.TestCase):
                 self.assertEqual(named_in([text], files), named)
 
     def test_what_a_program_tells_of_itself_names_nothing(self):
-        said = strings_of(".github/claude-review/low_risk.py")
+        said = strings_of(path := ".github/claude-review/low_risk.py", TEXTS[path])
         self.assertIn("low_risk_files", said)
         self.assertFalse([one for one in said if "Dependabot minor or patch" in one])
         self.assertEqual(strings_in({"a": ["x", {"b": "y", "c": 7}], "d": None}), ["x", "y"])
+        # A change of these files starts it: that is no use of them.
+        workflow = "on: {push: {paths: [ci.json]}}\njobs: {a: {steps: [{run: ls REVIEW.md}]}}"
+        self.assertEqual(strings_of("a.yml", workflow), ["ls REVIEW.md"])
+        self.assertEqual(strings_of("a.sh", "# ci.json\n  # REVIEW.md\nls\n"), ["ls"])
 
     def test_every_file_that_names_what_decides_is_on_it(self):
-        files = the_files()
-        self.assertLessEqual({SURFACE["LIST"], BUILT, *TABLES}, {*files})
-        missed = [
-            path for path in files if is_missed(path, (ROOT / path).read_text(encoding="utf-8", errors="replace"))
-        ]
-        self.assertEqual(missed, [BUILT])
+        self.assertLessEqual({SURFACE["LIST"], BUILT, *TABLES}, {*TEXTS})
+        self.assertEqual([path for path, text in TEXTS.items() if is_missed(path, text)], [BUILT])
 
     def test_the_bundle_is_held_to_the_files_that_it_is_built_from(self):
         checks = json.loads((ROOT / "delivery-gate.json").read_text())["checks"]
@@ -234,25 +347,9 @@ class ListTests(unittest.TestCase):
                 self.assertEqual(paths, sorted(paths))
                 self.assertEqual([path for path in paths if not (ROOT / path).exists()], [])
 
-    def test_every_table_is_proved_and_every_program_that_asks_one_names_it(self):
+    def test_every_table_is_proved(self):
         self.assertEqual(sorted({"rattle", *TABLES} - {"scripts/rattle-record.table.tsv"}), LISTED["proved"])
         self.assertIn("scripts/rattle-record.table.tsv", LISTED["proves"])
-        judges = resolver()["judges_the_pull_request"]
-        by_hand = {path for path in the_files() if judges(path)}
-
-        def is_asked(path):
-            return path in STARTERS or bool({path, *files_of(path)} & (POLICY | by_hand))
-
-        idle = [path for path in LISTED["asks"] if not any(map(NAMES.search, texts_of(path))) and not is_asked(path)]
-        self.assertEqual(idle, [])
-
-    def test_every_workflow_that_starts_one_of_the_list_is_on_it(self):
-        """What starts it says when, on which commit and with what rights: tested-receipt-pilot.yml does, and names no
-        table."""
-        self.assertEqual({path for path in STARTERS if not covers(path)}, set())
-        self.assertEqual(STARTERS, {".github/workflows/tested-receipt-pilot.yml"})
-        started = callers_of([path for path in EVERY if path in WORKFLOW_TEXTS], WORKFLOW_TEXTS)
-        self.assertEqual({path for path in started if not covers(path)}, set())
 
     def test_a_workflow_that_starts_one_through_others_is_found(self):
         def calls(*used):

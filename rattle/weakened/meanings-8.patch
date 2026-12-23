@@ -8,7 +8,7 @@ Refused: proof_record/proofs/Properties.antt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -174,7 +174,4 @@
+@@ -176,7 +176,4 @@
          return Some(Outcome::Closed);
      }
 -    if it.is_draft {

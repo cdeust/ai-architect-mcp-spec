@@ -139,7 +139,7 @@ pub struct FileTable;
 impl Decision for FileTable {
     ghost name = { specs.file_section.name };
     ghost title = { specs.file_section.title };
-    ghost columns = { 6 };
+    ghost columns = { 7 };
     ghost answer = { specs.file_answer };
 
     #[total]
@@ -149,12 +149,12 @@ impl Decision for FileTable {
 
     #[total]
     fn title() -> &'static str {
-        "gate_workflow\tgate_script\treview_workflow\tworkspace\tnpmrc\tproof\tfile"
+        "gate_workflow\tgate_script\treview_workflow\tworkspace\tnpmrc\tproof\tcompiled\tfile"
     }
 
     #[total]
     fn columns() -> usize {
-        6
+        7
     }
 
     #[total]
@@ -166,6 +166,7 @@ impl Decision for FileTable {
             workspace: cells[3],
             npmrc: cells[4],
             proof: cells[5],
+            compiled: cells[6],
         }))
     }
 }

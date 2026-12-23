@@ -10,7 +10,7 @@ Refused: proof_record/proofs/Guarantee.antt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -325,5 +325,4 @@
+@@ -327,5 +327,4 @@
  }
  
 -#[never_panics]

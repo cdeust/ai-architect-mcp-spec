@@ -6,7 +6,7 @@ Refused: merge_hold/src/main.rt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -263,5 +263,5 @@
+@@ -265,5 +265,5 @@
      ensures { result ≡ specs.push_run it }
  {
 -    if it.by_push && it.same_commit && it.of_pipeline && it.on_main && (it.to_come || it.said) {

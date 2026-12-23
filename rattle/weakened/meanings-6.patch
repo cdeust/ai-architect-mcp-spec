@@ -8,7 +8,7 @@ Refused: proof_record/proofs/Properties.antt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -231,5 +231,5 @@
+@@ -233,5 +233,5 @@
  {
      if it.old_rules {
 -        return Outcome::OldRules;

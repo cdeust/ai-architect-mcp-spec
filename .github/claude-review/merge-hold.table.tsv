@@ -29,71 +29,135 @@ thread	1	1	0	0	0
 thread	1	1	0	1	0
 thread	1	1	1	0	0
 thread	1	1	1	1	0
-file	gate_workflow	gate_script	review_workflow	workspace	npmrc	proof	file
-file	0	0	0	0	0	0	0
-file	0	0	0	0	0	1	1
-file	0	0	0	0	1	0	1
-file	0	0	0	0	1	1	1
-file	0	0	0	1	0	0	1
-file	0	0	0	1	0	1	1
-file	0	0	0	1	1	0	1
-file	0	0	0	1	1	1	1
-file	0	0	1	0	0	0	1
-file	0	0	1	0	0	1	1
-file	0	0	1	0	1	0	1
-file	0	0	1	0	1	1	1
-file	0	0	1	1	0	0	1
-file	0	0	1	1	0	1	1
-file	0	0	1	1	1	0	1
-file	0	0	1	1	1	1	1
-file	0	1	0	0	0	0	1
-file	0	1	0	0	0	1	1
-file	0	1	0	0	1	0	1
-file	0	1	0	0	1	1	1
-file	0	1	0	1	0	0	1
-file	0	1	0	1	0	1	1
-file	0	1	0	1	1	0	1
-file	0	1	0	1	1	1	1
-file	0	1	1	0	0	0	1
-file	0	1	1	0	0	1	1
-file	0	1	1	0	1	0	1
-file	0	1	1	0	1	1	1
-file	0	1	1	1	0	0	1
-file	0	1	1	1	0	1	1
-file	0	1	1	1	1	0	1
-file	0	1	1	1	1	1	1
-file	1	0	0	0	0	0	1
-file	1	0	0	0	0	1	1
-file	1	0	0	0	1	0	1
-file	1	0	0	0	1	1	1
-file	1	0	0	1	0	0	1
-file	1	0	0	1	0	1	1
-file	1	0	0	1	1	0	1
-file	1	0	0	1	1	1	1
-file	1	0	1	0	0	0	1
-file	1	0	1	0	0	1	1
-file	1	0	1	0	1	0	1
-file	1	0	1	0	1	1	1
-file	1	0	1	1	0	0	1
-file	1	0	1	1	0	1	1
-file	1	0	1	1	1	0	1
-file	1	0	1	1	1	1	1
-file	1	1	0	0	0	0	1
-file	1	1	0	0	0	1	1
-file	1	1	0	0	1	0	1
-file	1	1	0	0	1	1	1
-file	1	1	0	1	0	0	1
-file	1	1	0	1	0	1	1
-file	1	1	0	1	1	0	1
-file	1	1	0	1	1	1	1
-file	1	1	1	0	0	0	1
-file	1	1	1	0	0	1	1
-file	1	1	1	0	1	0	1
-file	1	1	1	0	1	1	1
-file	1	1	1	1	0	0	1
-file	1	1	1	1	0	1	1
-file	1	1	1	1	1	0	1
-file	1	1	1	1	1	1	1
+file	gate_workflow	gate_script	review_workflow	workspace	npmrc	proof	compiled	file
+file	0	0	0	0	0	0	0	0
+file	0	0	0	0	0	0	1	1
+file	0	0	0	0	0	1	0	1
+file	0	0	0	0	0	1	1	1
+file	0	0	0	0	1	0	0	1
+file	0	0	0	0	1	0	1	1
+file	0	0	0	0	1	1	0	1
+file	0	0	0	0	1	1	1	1
+file	0	0	0	1	0	0	0	1
+file	0	0	0	1	0	0	1	1
+file	0	0	0	1	0	1	0	1
+file	0	0	0	1	0	1	1	1
+file	0	0	0	1	1	0	0	1
+file	0	0	0	1	1	0	1	1
+file	0	0	0	1	1	1	0	1
+file	0	0	0	1	1	1	1	1
+file	0	0	1	0	0	0	0	1
+file	0	0	1	0	0	0	1	1
+file	0	0	1	0	0	1	0	1
+file	0	0	1	0	0	1	1	1
+file	0	0	1	0	1	0	0	1
+file	0	0	1	0	1	0	1	1
+file	0	0	1	0	1	1	0	1
+file	0	0	1	0	1	1	1	1
+file	0	0	1	1	0	0	0	1
+file	0	0	1	1	0	0	1	1
+file	0	0	1	1	0	1	0	1
+file	0	0	1	1	0	1	1	1
+file	0	0	1	1	1	0	0	1
+file	0	0	1	1	1	0	1	1
+file	0	0	1	1	1	1	0	1
+file	0	0	1	1	1	1	1	1
+file	0	1	0	0	0	0	0	1
+file	0	1	0	0	0	0	1	1
+file	0	1	0	0	0	1	0	1
+file	0	1	0	0	0	1	1	1
+file	0	1	0	0	1	0	0	1
+file	0	1	0	0	1	0	1	1
+file	0	1	0	0	1	1	0	1
+file	0	1	0	0	1	1	1	1
+file	0	1	0	1	0	0	0	1
+file	0	1	0	1	0	0	1	1
+file	0	1	0	1	0	1	0	1
+file	0	1	0	1	0	1	1	1
+file	0	1	0	1	1	0	0	1
+file	0	1	0	1	1	0	1	1
+file	0	1	0	1	1	1	0	1
+file	0	1	0	1	1	1	1	1
+file	0	1	1	0	0	0	0	1
+file	0	1	1	0	0	0	1	1
+file	0	1	1	0	0	1	0	1
+file	0	1	1	0	0	1	1	1
+file	0	1	1	0	1	0	0	1
+file	0	1	1	0	1	0	1	1
+file	0	1	1	0	1	1	0	1
+file	0	1	1	0	1	1	1	1
+file	0	1	1	1	0	0	0	1
+file	0	1	1	1	0	0	1	1
+file	0	1	1	1	0	1	0	1
+file	0	1	1	1	0	1	1	1
+file	0	1	1	1	1	0	0	1
+file	0	1	1	1	1	0	1	1
+file	0	1	1	1	1	1	0	1
+file	0	1	1	1	1	1	1	1
+file	1	0	0	0	0	0	0	1
+file	1	0	0	0	0	0	1	1
+file	1	0	0	0	0	1	0	1
+file	1	0	0	0	0	1	1	1
+file	1	0	0	0	1	0	0	1
+file	1	0	0	0	1	0	1	1
+file	1	0	0	0	1	1	0	1
+file	1	0	0	0	1	1	1	1
+file	1	0	0	1	0	0	0	1
+file	1	0	0	1	0	0	1	1
+file	1	0	0	1	0	1	0	1
+file	1	0	0	1	0	1	1	1
+file	1	0	0	1	1	0	0	1
+file	1	0	0	1	1	0	1	1
+file	1	0	0	1	1	1	0	1
+file	1	0	0	1	1	1	1	1
+file	1	0	1	0	0	0	0	1
+file	1	0	1	0	0	0	1	1
+file	1	0	1	0	0	1	0	1
+file	1	0	1	0	0	1	1	1
+file	1	0	1	0	1	0	0	1
+file	1	0	1	0	1	0	1	1
+file	1	0	1	0	1	1	0	1
+file	1	0	1	0	1	1	1	1
+file	1	0	1	1	0	0	0	1
+file	1	0	1	1	0	0	1	1
+file	1	0	1	1	0	1	0	1
+file	1	0	1	1	0	1	1	1
+file	1	0	1	1	1	0	0	1
+file	1	0	1	1	1	0	1	1
+file	1	0	1	1	1	1	0	1
+file	1	0	1	1	1	1	1	1
+file	1	1	0	0	0	0	0	1
+file	1	1	0	0	0	0	1	1
+file	1	1	0	0	0	1	0	1
+file	1	1	0	0	0	1	1	1
+file	1	1	0	0	1	0	0	1
+file	1	1	0	0	1	0	1	1
+file	1	1	0	0	1	1	0	1
+file	1	1	0	0	1	1	1	1
+file	1	1	0	1	0	0	0	1
+file	1	1	0	1	0	0	1	1
+file	1	1	0	1	0	1	0	1
+file	1	1	0	1	0	1	1	1
+file	1	1	0	1	1	0	0	1
+file	1	1	0	1	1	0	1	1
+file	1	1	0	1	1	1	0	1
+file	1	1	0	1	1	1	1	1
+file	1	1	1	0	0	0	0	1
+file	1	1	1	0	0	0	1	1
+file	1	1	1	0	0	1	0	1
+file	1	1	1	0	0	1	1	1
+file	1	1	1	0	1	0	0	1
+file	1	1	1	0	1	0	1	1
+file	1	1	1	0	1	1	0	1
+file	1	1	1	0	1	1	1	1
+file	1	1	1	1	0	0	0	1
+file	1	1	1	1	0	0	1	1
+file	1	1	1	1	0	1	0	1
+file	1	1	1	1	0	1	1	1
+file	1	1	1	1	1	0	0	1
+file	1	1	1	1	1	0	1	1
+file	1	1	1	1	1	1	0	1
+file	1	1	1	1	1	1	1	1
 review_run	same_head	succeeded	same_base	reviewed	review_run
 review_run	0	0	0	0	0
 review_run	0	0	0	1	0

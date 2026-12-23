@@ -346,6 +346,10 @@ class PlaceTests(unittest.TestCase):
                 tag = jobs["tag"]
                 self.assertIn("proof-stands", tag["needs"])
                 self.assertIn("&& needs.proof-stands.result == 'success'", tag["if"])
+                # The key that writes to main is in this job alone, and no file of any commit is.
+                self.assertEqual([it for it, job in jobs.items() if "secrets.RELEASE_TAG_SSH_KEY" in str(job)], ["tag"])
+                self.assertEqual([step["uses"] for step in tag["steps"] if "uses" in step], [])
+                self.assertEqual([step for step in tag["steps"] if "scripts/" in step.get("run", "")], [])
 
     def test_the_same_script_says_so_wherever_a_proof_lets_something_through(self):
         """Another comparison of the two would be a decision that nobody proved."""

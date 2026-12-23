@@ -34,7 +34,7 @@ thread it = cond it.resolved No (cond (or it.by_owner (or it.by_member it.by_col
 abbrev pub file : File → Answer
 file it =
     cond (or it.gate_workflow (or it.gate_script (or it.review_workflow
-      (or it.workspace (or it.npmrc it.proof))))) Yes No
+      (or it.workspace (or it.npmrc (or it.proof it.compiled)))))) Yes No
 
 -- A review says something of what would be merged if it read this head, against this base, to its end.
 abbrev pub review_run : ReviewRun → Answer
@@ -276,7 +276,8 @@ thread_section = record {
 
 abbrev pub file_cells : File → List Bool
 file_cells it =
-    [ it.gate_workflow, it.gate_script, it.review_workflow, it.workspace, it.npmrc, it.proof ]
+    [ it.gate_workflow, it.gate_script, it.review_workflow, it.workspace, it.npmrc, it.proof,
+      it.compiled ]
 
 abbrev pub file_of : (cells : List Bool) → File
 file_of cells = record {
@@ -286,6 +287,7 @@ file_of cells = record {
   workspace = get_or cells 3 false;
   npmrc = get_or cells 4 false;
   proof = get_or cells 5 false;
+  compiled = get_or cells 6 false;
 }
 
 abbrev pub file_answer : (cells : List Bool) → List ℕ
@@ -294,8 +296,9 @@ file_answer cells = answer_name (file (file_of cells))
 abbrev pub file_section : Section
 file_section = record {
   name = ascii "file\t";
-  title = ascii "gate_workflow\tgate_script\treview_workflow\tworkspace\tnpmrc\tproof\tfile";
-  columns = 6;
+  title =
+      ascii "gate_workflow\tgate_script\treview_workflow\tworkspace\tnpmrc\tproof\tcompiled\tfile";
+  columns = 7;
   answer = file_answer;
 }
 

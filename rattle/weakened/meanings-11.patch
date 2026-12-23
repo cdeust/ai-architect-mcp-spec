@@ -6,7 +6,7 @@ Refused: merge_hold/proofs/Holds.antt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -236,7 +236,4 @@
+@@ -238,7 +238,4 @@
          return Outcome::OtherBase;
      }
 -    if it.changes_its_judge {

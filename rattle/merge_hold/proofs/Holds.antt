@@ -233,7 +233,7 @@ merged_on_a_review_of_it it is risk =
 pub a_file_that_judges_nothing : (it : File)
     → is_by_hand it ≡ false
     → (it.gate_workflow ≡ false) × (it.gate_script ≡ false) × (it.review_workflow ≡ false)
-      × (it.workspace ≡ false) × (it.npmrc ≡ false) × (it.proof ≡ false)
+      × (it.workspace ≡ false) × (it.npmrc ≡ false) × (it.proof ≡ false) × (it.compiled ≡ false)
 a_file_that_judges_nothing it is = grind_qf
 
 pub any_other_file_allows : (it : File)
@@ -243,8 +243,9 @@ pub any_other_file_allows : (it : File)
     → it.workspace ≡ false
     → it.npmrc ≡ false
     → it.proof ≡ false
+    → it.compiled ≡ false
     → is_by_hand it ≡ false
-any_other_file_allows it a b c d e f = grind_qf
+any_other_file_allows it a b c d e f g = grind_qf
 
 -- A thread allows it if it is resolved, or if a stranger opened it, and never otherwise.
 pub a_resolved_thread_allows : (it : Thread) → it.resolved ≡ true → holds it ≡ false

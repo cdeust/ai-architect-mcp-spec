@@ -6,7 +6,7 @@ Refused: merge_hold/proofs/Holds.antt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -239,7 +239,4 @@
+@@ -241,7 +241,4 @@
          return Outcome::ByHand;
      }
 -    if it.other_judges {

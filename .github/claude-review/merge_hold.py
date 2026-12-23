@@ -26,6 +26,12 @@ PROVES = frozenset(json.loads((HERE.parents[1] / "rattle/surface.json").read_tex
 # https://bazel.build/run/bazelrc
 BUILDS = re.compile(r"rattle/(.*/)?(BUILD|WORKSPACE[^/]*|\.bazel[^/]*|[^/]*\.(bazel|bazel\.lock|bzl))", re.DOTALL)
 
+# What Python runs in place of the source beside it: a file of this folder, which can say not to look at the source, or
+# one with an ending of a library. The review reads no line of one.
+# source: https://docs.python.org/3/reference/import.html#cached-bytecode-invalidation, "unchecked hash-based .pycs"
+CACHE = "__pycache__"
+COMPILED = (".pyc", ".pyd", ".so")
+
 # A run that has not ended, and one that ended and says whether the commit passed.
 # source: https://docs.github.com/en/rest/actions/workflow-runs, `status` and `conclusion`.
 TO_COME = ("queued", "in_progress", "waiting", "pending", "requested")
@@ -49,7 +55,8 @@ def judges_the_pull_request(name: str) -> bool:
     and its own launcher of the proofs (the part "proves" of rattle/surface.json); pnpm-workspace.yaml
     says which dependencies build, and an .npmrc (at the root or below) sets how the install lays them
     out: a green gate of such a pull request is the gate it wrote. Its own claude-review.yml runs its
-    review, with the review's secret. The owner merges it by hand (CONTRIBUTING.md, "Continuous
+    review, with the review's secret. A compiled file can be what runs in place of one that was
+    reviewed. The owner merges it by hand (CONTRIBUTING.md, "Continuous
     integration").
     """
     return PROVED.holds(
@@ -60,6 +67,7 @@ def judges_the_pull_request(name: str) -> bool:
         name == "pnpm-workspace.yaml",
         name.rpartition("/")[2] == ".npmrc",
         name in PROVES or BUILDS.fullmatch(name) is not None,
+        CACHE in name.split("/") or name.endswith(COMPILED),
     )
 
 

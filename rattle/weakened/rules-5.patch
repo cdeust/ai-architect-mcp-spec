@@ -8,7 +8,7 @@ Refused: proof_record/src/main.rt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -202,5 +202,5 @@
+@@ -204,5 +204,5 @@
  {
      if !it.low_risk && !(it.reviewed && it.approved) {
 -        return Some(Outcome::Unapproved);

@@ -80,6 +80,8 @@ pub struct File {
     npmrc: bool,
     /// It says how the programs of `rattle/` are proved, and with which tools.
     proof: bool,
+    /// Python can run it in place of the source beside it, and no review can read it.
+    compiled: bool,
 }
 
 #[total]
@@ -89,7 +91,7 @@ pub fn file(it: File) -> Answer
     if it.gate_workflow || it.gate_script || it.review_workflow {
         return Answer::Yes;
     }
-    if it.workspace || it.npmrc || it.proof { Answer::Yes } else { Answer::No }
+    if it.workspace || it.npmrc || it.proof || it.compiled { Answer::Yes } else { Answer::No }
 }
 
 /// A run of the workflow that reviews a pull request.

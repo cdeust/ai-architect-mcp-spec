@@ -31,11 +31,17 @@
     ".github/workflows/tested-receipt-pilot.yml",
     ".github/workflows/tested-receipt.yml",
     "CLAUDE.md",
+    "CONTRIBUTING.md",
     "REVIEW.md",
     "ci.json",
+    "delivery-gate.json",
+    "docs/ASSURANCE-CASE.md",
+    "docs/agent-guidance.md",
     "packages/orchestration/src/decisions/policy-status.ts",
     "packages/orchestration/src/handlers/verification-policy.ts",
     "pnpm-workspace.yaml",
-    "scripts/ci_review_budget.py"
+    "scripts/ci_review_budget.py",
+    "scripts/gate",
+    "stryker.config.json"
   ]
 }

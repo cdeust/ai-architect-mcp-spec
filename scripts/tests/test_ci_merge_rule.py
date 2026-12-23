@@ -17,6 +17,7 @@ a fake GitHub that answers the reads the resolver makes and records the writes.
 import json
 import os
 from pathlib import Path
+import py_compile
 import shutil
 import subprocess
 import sys
@@ -107,6 +108,27 @@ class MergeRuleTests(unittest.TestCase):
 
     def held_by_git(self, **says):
         return self.held(FakeGitHub(comments=[comment("approve")]), "merge held: ", says=given(**says))[0]
+
+    def test_a_compiled_file_is_held_for_the_owner_s_hand(self):
+        """Python runs one in place of the source, without a look at it, and the review reads no line of it."""
+        with tempfile.TemporaryDirectory() as directory:
+            planted = Path(directory, "judges/__pycache__", f"rule.{sys.implementation.cache_tag}.pyc")
+            Path(directory, "other.py").write_text("says = 'the compiled file'\n")
+            py_compile.compile(str(Path(directory, "other.py")), str(planted),
+                               invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
+            Path(directory, "judges/rule.py").write_text("says = 'the file that was reviewed'\n")
+            asked = "import sys; sys.path.append('judges'); import rule; print(rule.says)"
+            said = subprocess.run([sys.executable, "-I", "-B", "-c", asked], cwd=directory, capture_output=True,
+                                  text=True)
+        self.assertEqual(said.stdout, "the compiled file\n")
+        for path in (f".github/claude-review/__pycache__/{planted.name}", f"scripts/tests/__pycache__/{planted.name}",
+                     "__pycache__/x", "scripts/lib/__pycache__", "a/b.pyc", "a/b.pyd",
+                     "scripts/lib/surface.cpython-312-x86_64-linux-gnu.so"):
+            with self.subTest(path):
+                self.assertEqual(
+                    self.held_by_git(files=(path,)),
+                    f"merge held: the PR changes what judges it, and the owner merges it by hand: {path}",
+                )
 
     def test_an_npmrc_anywhere_is_held_for_the_owner_s_hand(self):
         # Review L2 of #419: the install reads the PR's .npmrc (modules-dir, virtual-store-dir).
