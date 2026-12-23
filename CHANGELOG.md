@@ -6,6 +6,29 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### No limit that somebody chose stops a run
+
+What the entries below say of a number of rounds, attempts, turns, characters, shares or runs is replaced by this one. [The decision, the inventory of every bound, the proofs and what was rejected](docs/design/work-follows-its-input.md).
+
+- **A repair loop ends when a round brings nothing new, not at round N.** The revisions of a Define (2), of a Plan (2) and the drafts of a section (3) go on while a review leaves fewer findings open than every one before it, or finds what none of them found. A finding is compared on its claim, criterion or cited source, not on the judge's words. The count of repairs is bounded by the size of what is reviewed. A redraft that repeats a Plan already sent back ends its review (`PLAN_DRAFT_REPEATED`). Judges, the scope review and questions are asked again as long as each reply says something new.
+- **What is longer than one response is read by pages, never refused or cut.** `get_pipeline_state` takes `text_offset` and answers `{run_id, text, __page}` for a state, a Define, a Plan, a review or a single invocation over 100,000 characters. In an envelope, an action over the budget is one `omitted` stub that keeps its `kind`, a batch of hundreds of invocations included. Gone: `prompt_too_large`, `attempts_exhausted`, `PLAN_ACTION_TOO_LARGE`, `plan_policy_action_too_large`, `plan_policy_too_large`, `policy_state_too_large`, `define_response_too_large`, `plan_response_too_large`, `review_share` and `define_revision: … turns are spent`. `review_response_too_large` is left for a diff longer than the longest text the runtime can hold.
+- **`verdict_cap` and `PRD_GEN_PLAN_VERDICT_CAP` are optional.** Absent, every claim is judged, in as many invocations as needed. The default budget has no cap either, so an interactive run asks about it only when its operator set one.
+- **A Plan names every file and every risk of its Step.** 64 files, 16 risks and 300 characters are gone; a path holds what a file system holds. Also gone: the 8 citations of a review axis, the 50 turns and 1,000 characters of a clarification, the 500 characters of an error, the 8 policy skills, the 32 paths and facts of an impact report, the 8 KiB of an observation, `TICKET-999` as the last ticket, and the bounds of the input bundle.
+- **Drafters read what was recalled.** Memories were cut at 800 characters and at the eighth, the git history at 2,400, the code symbols at fifteen. All are given whole.
+- **Runs are kept by date, not by count.** The 65th file removed a run in progress. An unfinished run now stays 30 days after it was last written, a finished one half an hour. `PRD_MAX_CONCURRENT_RUNS` is optional; without it any number of runs may be in progress. **A run started by an earlier version cannot be resumed:** its file is answered as unreadable, and a new run has to be started.
+- **`get_quality_history` answers by pages.** `limit` has no maximum, `before` reads older records, each record has its `id`, and no record is deleted for its rank.
+- **Findings name every item.** Lists stopped at 20 identifiers. A rule that read 200 or 240 characters around a word now reads the block that holds it, so a long description no longer hides a dependency or a waiver.
+- **Records of a run.** `retry_policy.maxAttempts` is optional and set by calibration runs alone, `attempt_log` holds the violations of each draft, `unmatched_answers` is now `unmatched_replies`, `errors_dropped` is gone. The benchmark follows a run to its end and keeps whole diagnostics.
+
+### An interactive planning run reads the code observations
+
+- **`define_grounding_v1` is taken by every run started with `plan_step`,** not by the hosted Define alone. The questions, the drafts and their revisions, the scope review, the judges and the check of cited references use it, and `state_summary.define_grounding_sha256` names it. The judges of an interactive Define also read the operator's answers. Without `plan_step` it is refused (`plan_grounding_requires_step`); beside `reviewed_define_v1` it still is.
+
+### A rule about tables reads tables
+
+- **A row that is no header is no longer read as one (#512).** `sp_not_in_fr_table` refused a document without a Story Points column when a data row, or a line of a fenced example, held the cells `ID` and `SP`. `SP` is now read in the header of a real requirements table whose column holds amounts, so `| ID | IdP | SP |` of a SAML table passes, and `| FR ID | Requirement | SP |` is refused as it should. The headers of an identifier column are an explicit list.
+- **Eight other rules that read tables line by line use the same reader,** or leave fenced blocks out: `fr_traceability`, `risk_mitigation_completeness`, `duplicate_requirement_ids`, `no_self_referencing_deps`, `sp_arithmetic`, `uneven_sp_distribution`, `test_traceability_integrity` and `fr_to_ac_coverage`. [Point 10 of the decision](docs/design/document-rules-at-the-draft.md).
+
 ### The gate takes the time of a small change, whatever the change
 
 - **A mutation lane runs the mutants that are judged, and no others.** Whole files were mutated and only the mutants on changed lines were judged: 9,729 run for 1,308 judged on the four last pull requests. The lanes now share the mutants themselves, listed with the tool's own instrumenter (`scripts/gate/mutants.mjs`), and a plugin of the tool leaves out what another lane runs. On the change of pull request 511 the 34 mutants judged have the same results in 52 s as in the 872 s of whole files.
@@ -14,7 +37,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ### Every reference a request cites has an answer
 
-- **The host may say what became of each cited reference.** `define_grounding_v1` listed the declarations proved by the code graph and nothing else, so a judge could not tell a name that several declarations share from a name nobody looked up, and called both unproven: a true claim about the code ended inconclusive. The field now also takes `matched_paths`, `unresolved_references` with one reason out of seven, and `omitted_references`, all optional, as ai-architect-mcp-codebase answers them since its ADR-0060. The drafter, the scope review and the judges are told what each reason present means, two of which say that the name exists. A packet without these fields keeps its bytes, its digest and its prompts.
+- **The host may say what became of each cited reference.** `define_grounding_v1` listed the declarations proved by the code graph and nothing else, so a judge could not tell a name that several declarations share from a name nobody looked up, and called both unproven: a true claim about the code ended inconclusive. The field now also takes `matched_paths`, and `unresolved_references` with one reason out of five, both optional, as ai-architect-mcp-codebase answers them since its ADR-0060. The drafter, the scope review and the judges are told what each reason present means, two of which say that the name exists. No list has a length limit. A packet without these fields keeps its bytes, its digest and its prompts.
 
 ### Rules on the whole document, without false refusals
 

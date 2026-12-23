@@ -95,6 +95,19 @@ describe("input_analysis Phase 1a — global recall (nominal)", () => {
     }
   });
 
+  it("keeps the 1,000 memories recalled, each whole, in the order Cortex ranked them", () => {
+    const issued = step({ state: stateAtInputAnalysis({ codebasePath: null }) });
+    if (issued.action.kind !== "call_cortex_tool") throw new Error(`expected the recall, got ${issued.action.kind}`);
+    const memories = Array.from({ length: 1_000 }, (_, i) => `decision ${i}: ${"because ".repeat(150)}so ${i}`);
+    const out = step({
+      state: issued.state,
+      result: { kind: "tool_result", correlation_id: issued.action.correlation_id, success: true,
+        data: { results: memories.map((content) => ({ content })), total: memories.length } },
+    });
+
+    expect(out.state.global_recall_summary?.split("\n---\n")).toEqual(memories);
+  });
+
   it("replay (global_recall_done already true) skips straight to the codebase flow", () => {
     const s: PipelineState = {
       ...stateAtInputAnalysis({ codebasePath: "/tmp/gr3" }),

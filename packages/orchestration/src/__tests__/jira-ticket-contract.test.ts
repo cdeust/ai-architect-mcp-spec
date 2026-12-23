@@ -146,17 +146,14 @@ describe("Jira generation contract", () => {
       .toMatchObject({ status: "failed", detail: expect.stringContaining("total_sp") });
   });
 
-  it("samples the issues of a large malformed reply, with their count, and keeps every message whole", () => {
+  it("names every issue of a large malformed reply, each message whole", () => {
     const wrong = Array.from({ length: 300 }, (_, index) => ({ id: `TICKET-${String(index).padStart(3, "0")}`, points: 3, summary: "x" }));
     const refused = submit(JSON.stringify({ tickets: wrong })).state;
     if (refused.jira_result?.status !== "failed") throw new Error("Expected a refusal");
-    expect(refused.jira_result.detail).toMatch(/\(and \d+ more issue\(s\)\)$/);
-    const empty = (id: string) => ({ ...first, id, title: "" });
-    const three = submit(JSON.stringify({ tickets: [empty("TICKET-001"), empty("TICKET-002"), empty("TICKET-003")] })).state.jira_result;
-    expect(three).toMatchObject({ detail: expect.not.stringContaining("more issue") });
-    const four = submit(JSON.stringify({ tickets: ["TICKET-001", "TICKET-002", "TICKET-003", "TICKET-004"].map(empty) })).state.jira_result;
-    expect(four).toMatchObject({ detail: expect.stringMatching(/\n\(and 1 more issue\(s\)\)$/) });
-    // A few issues can still be long: a refused key is named in full by the validator.
+    // Neither key of these tickets is one the contract knows.
+    const { detail } = refused.jira_result;
+    expect(wrong.filter((_, index) => !detail.includes(`at tickets[${index}].title`))).toEqual([]);
+    // One issue can be long: a refused key is named in full by the validator.
     const longKey = submit(JSON.stringify({ tickets: [{ ...first, ["k".repeat(2_000)]: 1 }] })).state;
     expect(longKey.jira_result).toMatchObject({ detail: expect.stringContaining("k".repeat(2_000)) });
     const timeout = handleJiraGeneration({ state, result: {

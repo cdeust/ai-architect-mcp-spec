@@ -1,16 +1,6 @@
 import { extractJsonObject, JiraDraftSchema, unknownTicketCriterion, type JiraTicket } from "@prd-gen/core";
 import { z } from "zod";
 
-/** Issues named in a refusal; the count says how many more there were. */
-const NAMED_ISSUES = 3;
-
-/** A refusal names a few issues, whatever the reply's size; jira-generation bounds its length. */
-function describe(error: z.ZodError): string {
-  const named = z.prettifyError(new z.ZodError(error.issues.slice(0, NAMED_ISSUES)));
-  const more = error.issues.length - NAMED_ISSUES;
-  return more > 0 ? `${named}\n(and ${more} more issue(s))` : named;
-}
-
 /**
  * Validate the engineer's structured tickets against the document's criteria.
  * A fenced or prefaced object is read like every other structured agent reply.
@@ -25,7 +15,7 @@ export function parseJiraDraft(
     return { error: `Expected a JSON object containing tickets: ${(error as Error).message}` };
   }
   const parsed = JiraDraftSchema.safeParse(json);
-  if (!parsed.success) return { error: describe(parsed.error) };
+  if (!parsed.success) return { error: z.prettifyError(parsed.error) };
   const unknown = unknownTicketCriterion(parsed.data.tickets, criteria);
   return unknown ? { error: unknown } : { tickets: parsed.data.tickets };
 }

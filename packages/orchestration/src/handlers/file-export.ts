@@ -90,7 +90,7 @@ export interface PrdFile {
  *                               (plannedSections of its kind and size).
  *   "failed_validation"      — at least one of the section types was
  *                               attempted and its terminal status is
- *                               "failed" (MAX_ATTEMPTS exhausted).
+ *                               "failed" (its drafts stopped bringing progress).
  *                               For JIRA: the subagent failed or its
  *                               tickets were refused (jira_result failed),
  *                               or every source section that ran failed — see

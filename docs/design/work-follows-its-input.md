@@ -11,6 +11,23 @@
 This decision has two parts. A run of the pipeline stopped, or dropped data, at numbers that
 somebody chose. And a run of the gate grew with the change it judged.
 
+### Limits: what a run lost at a number
+
+Every constant, schema bound, `slice` and retry count of `packages/*/src` was read at its
+use, with what became of the input past it. Four classes:
+
+- **A, meaning:** the length of a digest, an enumeration, a score between 0 and 1. Not a cap.
+- **B, platform:** a limit somebody else imposes, with its source. Work past it goes on, by
+  pages or batches.
+- **C, guard:** protects a resource from a broken or hostile input. What is past it is named.
+- **D, chosen:** a number somebody picked. It goes.
+
+What class D did, on examples now held by tests: a Define whose third review found something
+new was refused, since two revisions were spent; a Plan naming 65 files was refused; the
+ninth recalled memory and the text past the 800th character of the others never reached a
+drafter; the 65th run file removed a run in progress; an answer of 1,001 characters was
+refused.
+
 ### Time: what the gate cost
 
 Measured on 23 December 2026, in the job logs of GitHub, on the runs of `gate.yml`:
@@ -47,6 +64,113 @@ Three causes were found:
 
 ## Decision
 
+### Limits
+
+1. **A loop ends when a round brings nothing new, not at round N.** One rule serves the
+   repairs of a Define, of a Plan and of a section (`packages/orchestration/src/progress.ts`).
+   A round brings progress when it leaves fewer findings open than every round before it, or
+   when it holds a finding that none of them held.
+   - *Same finding* is decided on something stable, never on a judge's words: the claim or the
+     axis with the cited source and quote (Define), the acceptance criterion (Plan), the
+     violation as the rule writes it (section).
+   - *It ends.* A round of the first kind lowers the smallest number left open, so there are
+     at most as many as the first round has findings. Each other round is charged to one
+     statement of what is reviewed, whose count is fixed when the loop starts. So a loop asks
+     for at most `1 + findings of the first round + statements` repairs. A Plan, whose
+     findings can only name criteria of the Define, has at most twice as many redrafts as
+     there are criteria.
+   - *A redraft that repeats a proposal already sent back* ends the review
+     (`PLAN_DRAFT_REPEATED`): its reviewer would read the same bytes.
+2. **The other loops end on a set that is finite.** A judge is asked again for the claims it
+   left unread while that count falls. The scope review is asked again until a reason for
+   refusing its reply comes back; there are five. A question with options is asked again until
+   the same answer comes back. A Plan draft holding a character no one can see is redrafted
+   until its refusal (code point and field) comes back. `step()` ends when the run meets a
+   position it already met.
+3. **Work past the size of a response goes on by pages.** The MCP response budget of 100,000
+   characters stays (class B). An action, a state, a Define, a Plan or a review past it is
+   read by pages of its text (`text_offset`), with the digest of the whole on each page; a
+   batch by whole invocations; a file by its content. Nothing is refused for its length.
+4. **Judges get as many invocations as their claims need.** An invocation holds one page, or
+   twice its first claim with the document when the document alone is longer: so the document
+   is sent again at most once for as many characters of claims, and the total is at most
+   twice the claims plus one document and one claim for each judge.
+5. **The operator may set a budget; the server sets none.** `PRD_GEN_PLAN_VERDICT_CAP` and
+   `PRD_MAX_CONCURRENT_RUNS` are optional. Absent, every claim is judged and every run starts.
+   Set, what goes past them is refused with both numbers. A value that is not a positive whole
+   number is refused by name and never read as "no limit".
+6. **What accumulates has a way out by date.** Runs leave memory half an hour after their last
+   use. A finished run's file goes with it, an unfinished one 30 days after it was last
+   written. No count of runs removes any. The history of quality scores is no longer pruned at
+   10,000 rows; it is read by pages (`before`), so the thousandth call costs what the first
+   did.
+7. **A message says all it has to say.** Identifiers, violations, quotes and errors are whole.
+
+#### Inventory
+
+| Bound, as it was | Class | Past it, before | Now |
+|---|---|---|---|
+| `HOSTED_REVISIONS` 2 (Define) | D | refused, whatever the last review found | progress |
+| `MAX_PLAN_REVISIONS` 2, `MAX_PLAN_DRAFT_REDOS` 2 | D | review ended | progress; repeated refusal |
+| `MAX_ATTEMPTS` 3 (section) | D | section failed | progress |
+| `REVIEW_REPLY_RETRIES` 1, `MAX_SCOPE_REVIEW_ATTEMPTS` 6 | D | run ended | repeated refusal reason |
+| judge asked "once more" | D | run ended | while the unread claims fall |
+| 3 unmatched answers to a question | D | the default taken, or the run failed | the same answer twice |
+| `COALESCE_CAP` 16 (`step()`) | D | step failed | a position met twice |
+| `verdict_cap`, required; default budget with a cap | D | run ended with `review_budget_exceeded` | optional, no default |
+| `PLAN_FILES_MAX` 64, `PLAN_RISKS_MAX` 16, 300 characters a risk | D | plan refused | gone |
+| `PLAN_FILE_PATH_MAX` 256 | D | plan refused | 4,095 and 255 a name: Linux `PATH_MAX`, `NAME_MAX` (C) |
+| `SESSION_ID_MAX` 128 | D | receipt refused | gone; the alphabet stays (A) |
+| `MAX_AXIS_CITATIONS` 8, quotes at 160 characters | D | reply refused, quote cut | gone |
+| `MAX_CLARIFICATION_TURNS` 50, 1,000 characters a turn | D | answer or question refused | gone |
+| `MAX_PIPELINE_ERRORS`, 500 characters an error | D | oldest errors dropped, text cut | gone |
+| `MODEL_REPLY_MAX_CHARS` 50,000, section shares (`review_share`) | D | draft refused | gone |
+| `MODEL_ACTION_MAX_CHARS` as a refusal | B misused | `prompt_too_large`, `PLAN_ACTION_TOO_LARGE`, `plan_policy_action_too_large` | pages; it only splits batches |
+| `MAX_RESPONSE_CHARS` 100,000 as a refusal | B misused | `*_response_too_large`, `policy_state_too_large` | text pages |
+| policy: 8 skills, total bytes | D | `plan_policy_too_large` | gone |
+| grounding: 8 KiB, 384 characters a name; `over_limit` in the answers of Codebase | D | packet refused | gone; every reference is answered |
+| impact evidence: 8 KiB, 32 paths, 32 symbols, 32 facts | D | input refused | gone |
+| recall: 8 results of 800 characters | D | dropped, cut | whole |
+| git history at 2,400, codebase context at 2,000 characters | D | cut | whole |
+| grounding in prompts: 15 symbols, 10 communities, 10 processes | D | dropped | whole |
+| input bundle: per-field budgets, `limit`, `hops`, `depth` maxima | D | input refused | gone |
+| Jira report of 400 words, `TICKET-` three digits | D | tickets past 999 refused | gone; more digits |
+| `maxSections` 11, `maxStrategies` 16 | D | sections past them dropped | gone |
+| judge rationale at 500 characters, 3 issues of a refused ticket reply | D | cut | whole |
+| claim evidence at 400 or 600 characters | D | cut | the source lines, whole |
+| `MAX_LISTED_IDS` 20, quoted spelling 24 | D | ids counted, not named | all named |
+| opt-out window 240, dependency prose 200, code span 200 | D | text not read: false refusals | the block that holds it |
+| known symbols: 200,000 names of 512 characters | D | check refused | gone |
+| `DEFAULT_CAP` 8 concurrent runs | D | 9th run refused | operator's, optional |
+| 64 kept runs, resident size ceiling | D | a run in progress removed | by date |
+| `MAX_EVIDENCE_ROWS` 10,000, 200 rows a query | D | oldest scores deleted | pages |
+| implementation diff at 400,000 characters | D | review refused | the runtime's longest string (C), refused by name |
+| benchmark: 200 steps, 4,000 characters of `stderr`, 10 violations | D | run stopped, text dropped | a step that moves nothing; whole |
+| `ASK_USER_MAX_OPTIONS` 4 | B | | kept: Claude Code's question takes 2 to 4 options; the question names the other kinds, and any can be typed |
+| `MAX_RESPONSE_CHARS`, `ACTION_PAGE_CHARS` | B | | kept: the page size |
+| `MAX_GIT_MARKER_BYTES` 1 MiB | B | | kept: Git reads no more of a `.git` file |
+| `IDLE_RUN_MS`, `ABANDONED_RUN_MS` | C | | kept: retention by date, sources in `kept-runs.ts` |
+| `CONNECT_TIMEOUT_MS`, call timeouts of the benchmark | C | | kept: find a process that hangs; the error names it |
+| five tries on HTTP 429 of `scripts/external-judge` | C | | kept: a provider that never answers; that claim is named, the others go on |
+| 100,000 filled cells a document (`markdown-it`) | C | | the library's: complete rows still count |
+| nine digits in `FR-`/`AC-` numbers, `TEST-` names at 32 characters, step name 32, skill name 64 | A | | forms of identifiers; the skill name is the Agent Skills format |
+| thresholds (0 to 1 scores, cluster of 5 verdicts, KPI gates) | A | | they judge quality and refuse no work |
+
+### An interactive planning run reads the code observations
+
+`define_grounding_v1` was refused unless `planning_stage` was given, so the three repositories
+worked together in the hosted loop only. Any run started with `plan_step` now takes it, for
+the same uses: the questions, the drafts and their revisions, the scope review, the judges
+and the check of cited references. The judges also read the operator's answers, since an
+interactive Define rests on them. Without `plan_step` it is refused
+(`plan_grounding_requires_step`); beside `reviewed_define_v1` it still is
+(`plan_define_mismatch`), because the review of that Define already binds it.
+
+### A rule about tables reads tables
+
+Issue #512, with the rules it touches: point 10 of
+[document-rules-at-the-draft.md](document-rules-at-the-draft.md).
+
 ### Time
 
 1. **A lane runs the mutants that are judged, and no others.** `scripts/gate/mutants.mjs`
@@ -78,6 +202,15 @@ still judged with 15 lanes and whole files.
 
 ### What was rejected
 
+- *Higher numbers.* A larger N fails on a larger input, and no measure says which N is right.
+- *No end to a loop but the host's.* A drafter and a reviewer that repeat themselves would
+  spend the host's money for nothing. The proof of point 1 is what allows the count to go.
+- *Comparing findings on their text.* A judge words the same finding another way each time,
+  so every round would look new.
+- *A digest or summary of what does not fit.* The reader would decide on less than the text,
+  and nothing would say what is missing.
+- *Reading the run files of earlier versions.* Their states count attempts that no longer
+  exist. A run lasts minutes to hours: it is started again, and the refusal says so.
 - *More lanes, files whole.* One file of 603 mutants with 34 to judge still costs a lane
   what 603 mutants cost.
 - *A cyclic share of the mutants.* The tool ignores a piece of code with all it holds, so a
@@ -89,6 +222,15 @@ still judged with 15 lanes and whole files.
   suite, and nothing would say so.
 
 ## Result
+
+### Limits
+
+These scenarios are tests. Each goes past an old bound, and fails on the sources before this
+change:
+
+@@SCENARIOS@@
+
+What a host sees change is listed in the CHANGELOG.
 
 ### Time
 
@@ -105,3 +247,11 @@ same places and the same results in both, all detected.
 Expected: changed lines x 2.06 / lanes + 185 s. The lanes start together while the account has
 free machines (20 jobs at once on the smallest plan); past them they wait their turn.
 
+## What this does not show
+
+- No live model ran on the new loops. The tests play scripted drafters and reviewers, so they
+  show when a loop goes on and when it stops, not how many rounds a real model needs. The
+  worst case of point 1 is large for a large Define; the host's budget is what bounds the cost.
+- Text pages were read by tests over the server's own stdio, not by each MCP client.
+- The expected times of the gate are computed from measured lanes. The first run of the gate
+  under this policy will be on the pull request after the one that brings it.

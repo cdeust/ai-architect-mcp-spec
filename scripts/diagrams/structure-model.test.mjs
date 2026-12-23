@@ -150,10 +150,11 @@ describe("a structure the code contradicts is refused, by name", () => {
     expect(stepCodes({ example: { path: "src/step.ts", says: [["You ask", "go away"]] } })).toEqual(["EXAMPLE_NOT_HELD S.example:go away"]);
   });
 
-  it("a limit the code no longer holds", () => {
-    const path = "packages/orchestration/src/handlers/section-generation-constants.ts";
-    const raised = REPO.read(path).replace("MAX_ATTEMPTS = 3", "MAX_ATTEMPTS = 4");
-    expect(validateStructure(STRUCTURE, overlay({ [path]: raised }))).toEqual([{ code: "STRUCTURE_SYMBOL_ABSENT", where: `${path}:MAX_ATTEMPTS = 3` }]);
+  it("a rule the code no longer applies", () => {
+    const path = "packages/orchestration/src/plan-progress.ts";
+    const symbol = "export function sentForRepair";
+    const renamed = REPO.read(path).replace(symbol, "export function sentTwice");
+    expect(validateStructure(STRUCTURE, overlay({ [path]: renamed }))).toEqual([{ code: "STRUCTURE_SYMBOL_ABSENT", where: `${path}:${symbol}` }]);
   });
 
   it("gives no view at all", () => {

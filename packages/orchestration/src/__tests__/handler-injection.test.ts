@@ -127,7 +127,7 @@ describe("section_generation retry", () => {
     // Postcondition: when validateSection returns violations on the draft,
     // the handler increments `attempt` and re-spawns the engineer with the
     // violations passed in as `prior_violations`. We exercise the retry
-    // once (attempt 1 → 2), not the full MAX_ATTEMPTS loop.
+    // once (attempt 1 → 2), not a whole loop.
     const seed = newPipelineState({
       run_id: "inj_section_retry",
       feature_description: "build a feature for OAuth login",

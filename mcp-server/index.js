@@ -42334,9 +42334,8 @@ var PlanModelSchema = external_exports.strictObject({
   provider: Provider,
   model: external_exports.string().regex(/^[a-z0-9][a-z0-9._:-]*$/)
 });
-var SESSION_ID_MAX = 128;
 var PlanReceiptSchema = PlanModelSchema.extend({
-  session_id: external_exports.string().regex(new RegExp(`^[\\x21-\\x7e]{1,${SESSION_ID_MAX}}$`))
+  session_id: external_exports.string().regex(/^[\x21-\x7e]+$/)
 });
 var PlanLedgerEntrySchema = PlanReceiptSchema.extend({
   invocation_id: external_exports.string().min(1),
@@ -60773,13 +60772,6 @@ function draftReply(result, sectionType) {
 }
 
 // packages/orchestration/dist/handlers/jira-ticket-draft.js
-var NAMED_ISSUES = 3;
-function describe3(error62) {
-  const named = external_exports.prettifyError(new external_exports.ZodError(error62.issues.slice(0, NAMED_ISSUES)));
-  const more = error62.issues.length - NAMED_ISSUES;
-  return more > 0 ? `${named}
-(and ${more} more issue(s))` : named;
-}
 function parseJiraDraft(raw, criteria) {
   let json2;
   try {
@@ -60789,7 +60781,7 @@ function parseJiraDraft(raw, criteria) {
   }
   const parsed = JiraDraftSchema.safeParse(json2);
   if (!parsed.success)
-    return { error: describe3(parsed.error) };
+    return { error: external_exports.prettifyError(parsed.error) };
   const unknown2 = unknownTicketCriterion(parsed.data.tickets, criteria);
   return unknown2 ? { error: unknown2 } : { tickets: parsed.data.tickets };
 }
