@@ -229,6 +229,9 @@ class MergeRuleTests(unittest.TestCase):
         moved = [[thread(), thread(path="scripts/b.py", line=None)]]
         self.held(FakeGitHub(threads=moved, comments=[comment("approve")]),
                   "2 open review thread(s): scripts/a.py:12, scripts/b.py:outdated")
+        others = [[thread(), thread(resolved=True, path="scripts/b.py"), thread("NONE", path="scripts/c.py")]]
+        self.held(FakeGitHub(threads=others, comments=[comment("approve")]),
+                  "merge held: 1 open review thread(s): scripts/a.py:12")
 
     def test_a_finding_past_the_first_page_holds(self):
         pages = [[thread(resolved=True)] * 100, [thread("NONE")] * 100, [thread(path="scripts/c.py")]]

@@ -431,8 +431,8 @@ class ResultTests(unittest.TestCase):
         self.merges(judged)
 
     def test_a_server_may_go_silent_as_long_for_git_as_for_the_api(self):
-        """With no limit each merge after this one waits as long as the job may. That git heeds these two is tested where
-        a port can be opened, in scripts/release/silent-git-server.test.mjs."""
+        """With no limit each merge after this one waits as long as the job may. That git heeds these two is tested
+        where a port can be opened, in scripts/release/silent-git-server.test.mjs."""
         given = yaml.safe_load((WORKFLOWS / "pipeline-post-merge.yml").read_text())["jobs"]["resolve"]["env"]
         self.assertEqual(given, {"GIT_HTTP_LOW_SPEED_LIMIT": 1, "GIT_HTTP_LOW_SPEED_TIME": resolver()["SILENCE_S"]})
 

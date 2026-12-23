@@ -25,7 +25,7 @@ from github_rest import GitHub, PostMergeError, full_sha, require
 from low_risk import is_low_risk
 from merge_hold import Asked, Wake, judges_the_pull_request, merge_outcome, review_counts, tester_of, thread_holds
 from merge_result import GitError, Merge, given
-from pull_request import pr_files, pr_identity, pull_request_of, review_threads
+from pull_request import pr_files, pull_request_of, review_threads
 from tested_receipt import observe_after_decision
 
 # All that a merge is judged by: this folder, the list of what decides and what reads the two.
@@ -171,13 +171,14 @@ def merge_open_pr(judged: Judged):
 
 def _confirm_pr_merge(pr_path, original_pr, sha, api):
     # REST merge constrains only head SHA, not base ref. Re-read after PUT:
-    # the PR must report this exact merge commit and the head that was tested.
+    # the PR must report this exact merge commit, the head that was tested and main.
+    # It is merged by now, so nothing else that it says is a reason to wait: the run ends red.
     # https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request
-    repository = original_pr["base"]["repo"]["full_name"]
     pr = api.request("GET", pr_path)
-    pr_identity(pr, repository, original_pr["head"]["sha"])
+    before, after = ((one["head"]["sha"], one["base"]["ref"]) for one in (original_pr, pr))
     require(
-        pr.get("merged") is True and pr.get("merge_commit_sha") == sha, "PR does not confirm the returned merge commit"
+        pr.get("merged") is True and pr.get("merge_commit_sha") == sha and after == before,
+        "PR does not confirm the returned merge commit",
     )
 
 
