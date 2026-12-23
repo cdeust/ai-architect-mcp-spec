@@ -164,12 +164,14 @@ name() {
   if ! { take_judges && manifest="$(judge name "$1")" && judge="$(git -C "$root" rev-parse HEAD^1)"; }; then
     echo "rattle: the commit before this one does not say what its proof rests on" >&2
     manifest="" judge=""
-  elif printf '%s' "$manifest" >"$scratch/manifest" && ! run="$(judge ask "$scratch/manifest")"; then
-    echo "rattle: nothing says that a run of main has proved these files" >&2
+  else
+    printf '%s' "$manifest" >"$scratch/manifest"
+    run="$(judge ask "$scratch/manifest")" || echo "rattle: what main has proved could not be read" >&2
   fi
   if [[ "$run" =~ ^[0-9]+$ ]]; then
     echo "rattle: run $run of main has proved these very files"
   else
+    echo "rattle: no run of main says that it has proved these files, so they are proved now" >&2
     run=""
   fi
   output commit "$(git -C "$root" rev-parse HEAD)"

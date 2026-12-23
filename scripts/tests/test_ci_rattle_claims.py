@@ -1,10 +1,11 @@
-"""What a program of rattle/ is proved to claim, and what a weakened set may change (scripts/rattle_record.py).
+"""What a program of rattle/ is proved to claim, and what a weakened set may change (scripts/rattle_export.py).
 
 A program runs, on the machine that says whether it is proved, once it is proved to keep its own claim. So the claim is
 held: a program prints its table, and does nothing else. docs/design/proved-ci-decisions.md says why.
 """
 
 import json
+import re
 import unittest
 
 from rattle_played import PRINTING, PROGRAMS, RATTLE, SCRIPTS, WEAKENING, Played, a_program, refusal
@@ -106,6 +107,15 @@ class WeakenedSetTests(unittest.TestCase):
 
     def test_a_set_that_changes_nothing_stops_the_stage(self):
         self.assertIn("No valid patches", refusal(files={PATCH: "Refused: alpha/src/main.rt\n"}))
+
+    def test_a_set_says_which_sources_are_to_be_refused(self):
+        """Without it, any refusal would do, and so would none."""
+        for said, named in (("", ""), ("Refused: alpha/src/lib.rt", "alpha/src/lib.rt"), (" Refused: alpha", "")):
+            with self.subTest(said):
+                text = re.sub("^Refused: .*$", said, WEAKENING, flags=re.M)
+                self.assertIn(
+                    f"rule.patch doesn't say which sources are to be refused: {named}\n", refusal(files={PATCH: text})
+                )
 
     def test_a_set_may_change_a_source_and_a_proof(self):
         change = "--- a/alpha/proofs/Lib.antt\n+++ b/alpha/proofs/Lib.antt\n@@ -4 +4 @@\n-mod Guarantee\n+mod Other\n"

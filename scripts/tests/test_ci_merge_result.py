@@ -105,6 +105,7 @@ class ResultTests(unittest.TestCase):
         api = api or FakeGitHub(head=head, jobs=gate_jobs(head=head, proved=judged), comments=[comment("approve")])
         ns = resolver(given=None)
         ns["SERVER"] = self.server.url
+        ns["_merge_given"] = unittest.mock.Mock(wraps=ns["_merge_given"])
         with unittest.mock.patch.dict(
             os.environ, {"GITHUB_WORKFLOW_SHA": rules or self.server.at("rev-parse", "main")}
         ):
@@ -113,6 +114,9 @@ class ResultTests(unittest.TestCase):
             except ns["PostMergeError"] as held:
                 self.assertTrue(str(held).startswith("merge held: "), held)
                 return api.writes, str(held)
+            finally:
+                # Each answer is of the same main, and git is asked for it once.
+                ns["_merge_given"].assert_called_once()
         return api.writes, None
 
     def merges(self, judged, **how):
@@ -147,6 +151,8 @@ class ResultTests(unittest.TestCase):
         judged = self.server.gate()
         self.server.main({"reads.py": LAST, "rattle/rule": LAST})
         self.merges(judged)
+        # It moved since the run began, too.
+        self.merges(judged, rules=self.server.rules)
 
     def test_both_changed_it_after_the_gate_in_either_order(self):
         """What reads a table and what the table says, judged apart, ask for a proof together."""
@@ -166,6 +172,12 @@ class ResultTests(unittest.TestCase):
                 # The gate judges the two together: what it says is of the result.
                 self.server.takes_main()
                 self.merges(self.server.gate())
+
+    def test_a_file_that_main_added_or_removed_is_named(self):
+        self.server.pull({"reads.py": FIRST})
+        judged = self.server.gate()
+        self.server.main({"asks.py": None, "rattle/more": TEXT})
+        self.is_held(judged, self.nobody_proved("asks.py", "rattle/more"))
 
     def test_both_made_the_same_change(self):
         self.server.pull({"reads.py": FIRST, "docs/a.md": FIRST})
@@ -251,15 +263,19 @@ class ResultTests(unittest.TestCase):
         self.server.pull({"docs/a.md": FIRST})
         judged, began = self.server.gate(), self.server.rules
         changed = [".github/claude-review/merge_hold.py", ".github/workflows/pipeline-after-merge.yml"]
-        self.server.main(dict.fromkeys(changed, "another rule\n"))
-        writes, held = self.woken(judged, rules=began)
-        self.assertEqual(writes, [])
-        self.assertEqual(
-            held,
-            "merge held: main judges a merge by other rules since this run began, which keeps those "
-            f"it began with, started again too: {', '.join(changed)}. A new run of the resolver judges by "
-            "them: a gate, a review or a Pipeline of this head that completes starts one",
-        )
+        # One rule is another, then gone, then there again.
+        for body in ("another rule\n", None, "a rule of the merge\n"):
+            with self.subTest(body):
+                now = self.server.main({changed[0]: f"{body}\n", changed[1]: body})
+                writes, held = self.woken(judged, rules=began)
+                self.assertEqual(writes, [])
+                self.assertEqual(
+                    held,
+                    "merge held: main judges a merge by other rules since this run began, which keeps those "
+                    f"it began with, started again too: {', '.join(changed)}. A new run of the resolver judges by "
+                    "them: a gate, a review or a Pipeline of this head that completes starts one",
+                )
+                began = now
         self.merges(judged)
 
     def test_a_run_that_is_started_again_merges_while_its_rules_are_those_of_main(self):

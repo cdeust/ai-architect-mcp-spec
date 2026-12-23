@@ -28,6 +28,8 @@ PROGRAMS = {
 TABLES = "rattle/tables.tsv"
 # The library that says what printing is.
 LIBRARY, PRINTING = "decision_table/BUILD.bazel", "decision_table/specs/Lib.antt"
+# What asks a table, in the repositories played here.
+ASKS = "packages/alpha/alpha.ts"
 # A program that depends on the library of Rattle alone.
 BUILD = """load("@rattle//bazel:rules.bzl", "rattle_binary")
 
@@ -56,8 +58,8 @@ def listed(programs):
 
 
 def surface(*tables, proves=PROVES):
-    """The list of what a proof rests on, with these tables beside the one of the script."""
-    return json.dumps({"proves": proves, "proved": ["rattle", *tables], "asks": []})
+    """The list of what decides, with these tables beside the one of the script. No proof rests on what asks them."""
+    return json.dumps({"proves": proves, "proved": ["rattle", *tables], "asks": [ASKS]})
 
 
 # Bazel's three answers: the build of the workspace, the build of the weakened

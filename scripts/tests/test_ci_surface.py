@@ -9,9 +9,11 @@ import sys
 import tempfile
 import unittest
 
+import yaml
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rattle_played import git, write
-from resolver_played import ROOT, resolver
+from resolver_played import ROOT, WORKFLOWS, resolver
 
 SURFACE = runpy.run_path(str(ROOT / "scripts/lib/surface.py"))
 LISTED = json.loads((ROOT / SURFACE["LIST"]).read_text())
@@ -121,6 +123,20 @@ class ListTests(unittest.TestCase):
         self.assertEqual(idle, [])
 
     def test_what_the_resolver_judges_by_is_on_it(self):
+        """Its two workflows, and what its job checks out: a run that began with others merges nothing."""
+        name = "pipeline-post-merge.yml"
+        [checkout] = [
+            step["with"]
+            for step in yaml.safe_load((WORKFLOWS / name).read_text())["jobs"]["resolve"]["steps"]
+            if step.get("uses", "").startswith("actions/checkout@")
+        ]
+        calls = [
+            path.name for path in WORKFLOWS.glob("*.yml") if f"uses: ./.github/workflows/{name}" in path.read_text()
+        ]
+        self.assertEqual(
+            sorted(resolver()["RULE_FILES"]),
+            sorted([*(f".github/workflows/{it}" for it in (name, *calls)), *checkout["sparse-checkout"].split()]),
+        )
         # receipt.py says which comment is a verdict: a fact, read before any table is asked.
         self.assertEqual(
             [path for path in resolver()["RULE_FILES"] if not covers(path)], [".github/claude-review/receipt.py"]
@@ -172,6 +188,12 @@ class SurfaceTests(unittest.TestCase):
             ],
         )
         self.assertEqual(SURFACE["paths"](self.git, commit, SURFACE["PROOF"]), ["programs", SURFACE["LIST"]])
+
+    def test_it_is_the_same_from_any_folder(self):
+        parts = {"proves": [SURFACE["LIST"]], "proved": ["rattle"], "asks": []}
+        commit = self.commit({SURFACE["LIST"]: json.dumps(parts), "rattle/a": ""})
+        below = SURFACE["rows"](lambda *asked: git(self.root / "rattle", *asked).encode(), commit, ["rattle"])
+        self.assertEqual([path for _, path, _ in below], ["rattle"])
 
     def test_a_folder_opened_by_a_path_below_it_still_says_all_of_it(self):
         parts = {"proves": [SURFACE["LIST"]], "proved": ["rattle"], "asks": []}

@@ -155,7 +155,7 @@ class ExportTests(unittest.TestCase):
 
     def test_every_file_at_fault_is_named_whichever_the_fact(self):
         less = BUILD.format("alpha").replace("    deps", "    proved = False,\n    deps")
-        patch = "rattle/weakened/empty.patch"
+        patches = ("rattle/weakened/empty.patch", "rattle/weakened/other.patch")
         said = refusal(
             files={
                 BETA: None,
@@ -166,7 +166,7 @@ class ExportTests(unittest.TestCase):
                 "rattle/beta_rule/BUILD.bazel": None,
                 "rattle/alpha/proofs/Guarantee.antt": "",
                 "rattle/beta_rule/proofs/Guarantee.antt": None,
-                patch: "nothing",
+                **dict.fromkeys(patches, "nothing"),
                 PINS: "{}",
             },
             beside={SOURCE: "other\n", "rattle/x": ""},
@@ -175,7 +175,7 @@ class ExportTests(unittest.TestCase):
         named = [line.split(" ")[2] for line in said.splitlines() if line.startswith("  ")]
         for path in (
             *("rattle/m", "rattle/n", BETA, SOURCE, "rattle/x", "rattle/.bazelrc", "rattle/BUILD", ALPHA),
-            *("packages/gamma.table.ts", "rattle/alpha/BUILD.bazel", "rattle/beta_rule/BUILD.bazel", PINS, patch),
+            *("packages/gamma.table.ts", "rattle/alpha/BUILD.bazel", "rattle/beta_rule/BUILD.bazel", PINS, *patches),
             *(f"rattle/{name}/proofs/Guarantee.antt" for name in ("alpha", "beta_rule")),
         ):
             with self.subTest(path):
@@ -244,7 +244,8 @@ class ExportTests(unittest.TestCase):
         library = library.replace("    deps", '    visibility = ["//visibility:public"],\n    deps')
         files = {"rattle/gamma/src/lib.rt": "", "rattle/gamma/BUILD.bazel": library}
         self.assertEqual(Played(files=files).result.returncode, 0)
-        for name in ("gamma/BUILD.bazel", LIBRARY):
+        # A folder that has nothing else is built too.
+        for name, files in (("gamma/BUILD.bazel", files), (LIBRARY, files), ("gamma/BUILD.bazel", {})):
             less = library.replace("gamma", name.partition("/")[0])
             less = less.replace("    deps", "    proved = False,\n    deps")
             said = refusal(files={**files, f"rattle/{name}": less})
@@ -268,6 +269,11 @@ class ExportTests(unittest.TestCase):
                 if path.is_file()
             }
         self.assertLessEqual(real.items(), exported.items())
+
+    def test_nothing_is_proved_without_a_weakened_set(self):
+        """A checker that accepts anything would not be seen."""
+        said = refusal(files={"rattle/weakened/rule.patch": None})
+        self.assertIn("rattle/weakened/ has no weakened set", said)
 
     def test_what_the_commit_does_not_hold_is_not_proved(self):
         # git says nothing of either file: it ignores the first, and the second is, but for the ends of its lines,

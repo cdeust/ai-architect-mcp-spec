@@ -112,12 +112,13 @@ class Asked:
         self.signer = f"{self.repository}/{SIGNER}@{MAIN}"
 
     def records(self) -> list[Record]:
-        """Each statement whose signature, signer and subject `gh` has checked."""
+        """Each statement whose signature, signer and subject `gh` has checked. It fails when there is none, and says so
+        itself."""
         command = ["gh", "attestation", "verify", str(self.file), "--repo", self.repository.partition(".com/")[2]]
         command += ["--cert-identity", self.signer, "--source-ref", MAIN, "--predicate-type", self.kind]
         command += ["--deny-self-hosted-runners", "--format", "json"]
-        said = json.loads(subprocess.run(command, stdout=subprocess.PIPE, check=True).stdout)
-        return [it["verificationResult"] for it in said]
+        done = subprocess.run(command, stdout=subprocess.PIPE, check=False)
+        return [it["verificationResult"] for it in json.loads(done.stdout)] if done.returncode == 0 else []
 
     def is_same_run(self, certificate: Record, predicate: Record) -> bool:
         """The run that signed is the one that proved. Started again, a run keeps the jobs that succeeded, so that the

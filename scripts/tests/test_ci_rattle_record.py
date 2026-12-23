@@ -12,6 +12,7 @@ import tempfile
 import unittest
 
 from rattle_played import (
+    ASKS,
     PROGRAMS,
     RECORD_TABLE,
     SCRIPTS,
@@ -104,10 +105,18 @@ class RecordTests(unittest.TestCase):
             self.assertEqual(sorted(json.loads(it.outputs["manifest"])), ["judged", "judging"])
             self.assertRegex(it.outputs["judge"], "^[0-9a-f]{40}$")
             self.assertNotEqual(it.outputs["judge"], it.outputs["commit"])
-        # GitHub knows of none, or does not answer.
-        it = Played(GITHUB_REPOSITORY="owner/server")
-        self.is_proved_again(it)
-        self.assertIn("nothing says that a run of main has proved these files", it.said)
+
+    def test_what_github_does_not_say_is_proved(self):
+        """It knows of none, as for each new manifest, or does not answer: `gh` says which. The other answer is no list
+        of statements."""
+        nobody, unread = "no run of main says that it has proved these files", "what main has proved could not be read"
+        for records, is_read in ((None, True), ([{}], False)):
+            with self.subTest(records=records):
+                it = Played(held=records, GITHUB_REPOSITORY="owner/server")
+                self.is_proved_again(it)
+                self.assertIn(nobody, it.said)
+                self.assertEqual([unread in it.said, "Traceback" in it.said], [not is_read] * 2)
+                self.assertEqual("gh: HTTP 404: Not Found" in it.said, is_read)
 
     def test_a_commit_does_not_say_that_it_is_proved(self):
         """Its table, its reader and its program say so here, and what main has of them does not."""
@@ -132,7 +141,7 @@ class RecordTests(unittest.TestCase):
     def test_a_proof_is_made_when_main_does_not_judge(self):
         """The change that adds what judges, and one that main cannot be asked about."""
         for name in JUDGES:
-            for body in (None, Path("elsewhere"), "raise SystemExit(7)\n"):
+            for body in (None, Path("elsewhere"), "print(7)\nraise SystemExit(7)\n"):
                 with self.subTest(name, body=body):
                     it = played(record(), parent={name: body})
                     self.is_proved_again(it)
@@ -169,12 +178,14 @@ class ReceiptTests(unittest.TestCase):
         return result.stdout
 
     def test_the_proof_of_a_run_of_main_counts(self):
+        manifest = json.loads(self.manifest)
         branch = record(run=6, certificate={"subjectAlternativeName": f"{SIGNER[:-4]}a-branch"})
         cases = {
             "it proved, then signed": [record()],
             "it signed when it was started again": [record(signed=2)],
             "it proved and signed when it was started again": [record(attempt=3)],
             "it proved at an attempt, and signed at the tenth": [record(attempt=9, signed=10)],
+            "GitHub gives its keys in another order": [record(manifest=dict(reversed(manifest.items())))],
             "a run signed for another one first": [record(run=6), record()],
             "another signed first": [branch, record()],
             "two runs proved it": [record(), record(run=8, certificate={"runInvocationURI": f"{HERE}/x"})],
@@ -308,10 +319,24 @@ class ManifestTests(unittest.TestCase):
         # The proof is started another way: the workflow that the run has, whichever the commit has.
         manifests["the workflow of the run"] = self.of(workflow=more[WORKFLOW])
         self.assertEqual(len(set(manifests.values())), len(manifests))
+        # The list is the commit's.
+        self.assertIn(f'"{moved}"', manifests["the place of a table"])
+
+    def test_there_is_none_without_the_workflow_of_the_run(self):
+        """A record could not say how the proof was started, nor a later run compare it."""
+        with tempfile.TemporaryDirectory() as folder:
+            place = Place(folder)
+            (place.workflow / WORKFLOW).rename(place.workflow / "elsewhere.yml")
+            git(place.workflow, "add", "--all")
+            git(place.workflow, "commit", "--quiet", "--message", "another place")
+            result, _ = place.run("python3", "-I", "scripts/rattle_record.py", "name", str(place.workflow))
+        self.assertEqual((result.returncode, result.stdout), (1, ""))
+        self.assertIn(f"{WORKFLOW} or one of {', '.join(JUDGES)} is not there", result.stderr)
 
     def test_no_other_file_does(self):
         cases = {
-            "another file": {"files": {"packages/alpha/alpha.ts": "export {};"}},
+            "what asks a table": {"files": {ASKS: "export {};"}},
+            "another file": {"files": {"packages/other.ts": "export {};"}},
             "a link that is no input": {"files": {"packages/link": Path("alpha")}},
             **{f"{name} of main": {"parent": {name: another(name)}} for name in PROOF},
         }
