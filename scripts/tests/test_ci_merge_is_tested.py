@@ -140,6 +140,12 @@ class MergeIsTestedTests(unittest.TestCase):
                 self.assertFalse(str(raised.exception).startswith(resolver()["WAITING"]))
                 self.assertEqual([body for *_, body in api.writes], [{"sha": HEAD, "merge_method": "squash"}])
 
+    def test_a_merge_without_its_commit_is_a_fault_of_the_run(self):
+        api = merged()
+        api.pr["merge_commit_sha"] = None
+        with self.assertRaisesRegex(Exception, "^GitHub did not return a full commit SHA$"):
+            self.of(api)
+
     def test_a_pull_request_merged_at_another_head_is_not_this_run_s(self):
         api = merged()
         api.pr["head"]["sha"] = OLD_HEAD

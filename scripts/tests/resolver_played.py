@@ -149,6 +149,7 @@ class FakeGitHub:
         head=HEAD,
         events=(),
         pushes=(),
+        pulls=(),
     ):
         self.jobs = gate_jobs(head=head) if jobs is None else jobs
         self.reviews = [review_run(head_sha=head)] if reviews is None else reviews
@@ -169,7 +170,7 @@ class FakeGitHub:
         }
         self.files = list(files)
         self.threads = threads  # one tuple of review threads per page
-        self.events, self.pushes = list(events), list(pushes)
+        self.events, self.pushes, self.pulls = list(events), list(pushes), list(pulls)
         self.writes = []
 
     def request(self, method, path, body=None):
@@ -217,6 +218,8 @@ class FakeGitHub:
         if match:
             outcome = "success" if int(match[1]) in self.reviewed else "skipped"
             return [{"name": "Claude review", "steps": [{"name": "PR Review", "conclusion": outcome}]}]
+        if path == f"{prefix}/commits/{self.pr['head']['sha']}/pulls":
+            return self.pulls
         if path == f"{prefix}/issues/{PR}/events":
             return self.events
         if path == f"{prefix}/actions/workflows/pipeline.yml/runs?event=push&head_sha={MERGED}":

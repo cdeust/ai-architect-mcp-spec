@@ -18,7 +18,7 @@ from resolver_played import ROOT, resolver
 ENGINE = ROOT / ".github/workflows/pipeline-post-merge.yml"
 
 
-def run_main(outcome, attempt="1"):
+def run_main(outcome, attempt="1", woken_by="workflow_run"):
     """Exit code, stdout, stderr and outputs of main() when resolve() ends in outcome."""
     ns = resolver()
     if outcome == "git":
@@ -38,7 +38,7 @@ def run_main(outcome, attempt="1"):
         event.write_text(json.dumps({}))
         output.write_text("")
         env = {
-            "GITHUB_EVENT_NAME": "workflow_run",
+            "GITHUB_EVENT_NAME": woken_by,
             "GITHUB_EVENT_PATH": str(event),
             "GITHUB_REPOSITORY": "o/r",
             "GH_TOKEN": "t",
@@ -114,6 +114,15 @@ class HeldMergeTests(unittest.TestCase):
         self.assertIn("\n## CI contract for agents and routines\n", guidance)
         self.assertIn("\n2. **Three reviews per branch.**", guidance)
         self.assertIn("\n3. **Budget spent without an approve on the head: a new branch.**", guidance)
+
+    def test_only_the_end_of_a_run_wakes_it(self):
+        """The event of any other names no run of a gate or of a review."""
+        merged = {"tested_sha": "d" * 40, "run_tests": "true", "pr_number": "7", "reason": "why"}
+        for woken_by, code in (("workflow_run", 0), ("push", 1), ("workflow_dispatch", 1)):
+            with self.subTest(woken_by):
+                ended, _, err, outputs = run_main(merged, woken_by=woken_by)
+                self.assertEqual((ended, bool(outputs)), (code, code == 0))
+                self.assertEqual("resolver requires workflow_run" in err, code == 1)
 
     def test_a_name_with_a_line_break_is_no_command_of_the_runner(self):
         # A name of a file of the pull request: what follows a line break would be read as an output of the step.
