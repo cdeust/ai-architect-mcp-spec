@@ -1,0 +1,209 @@
+-- How many items one response holds, whatever their sizes, and what a line that stands for a part saves.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌-◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.reply_pages.specs use
+    Sized, count, fit_after, half, is_found, items_held, length_as, length_sent, length_whole,
+    longest_from, measured, next_count, one_of, over_after, part_at, stub
+from Rattle.reply_pages.types use Found, Itself, Line, Longer, Measure, Part, Search, Shorter, Standing
+from native.Bool use ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from std.Bool use Bool, cond, false, false≢true, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- The search
+
+-- The count that is measured next lies between the two that are known. Any such choice will do.
+abbrev pub Between : (pick : ℕ → ℕ → ℕ) → Type 0
+Between pick = (fit over : ℕ) → suc fit < over → (fit < pick fit over) × (pick fit over < over)
+
+halves : (all : ℕ) → (half all + half all ≤ all) × (all ≤ suc (half all + half all))
+halves zero = (omega, omega)
+halves (suc zero) = (omega, omega)
+halves (suc (suc more)) =
+    let (under, above) = halves more in
+    (omega (under), omega (above))
+
+pub the_server_measures_between : Between next_count
+the_server_measures_between fit over some = by_side (ltb (suc (fit + fit)) (half (fit + over))) refl where
+  by_side : (this : Bool)
+      → ltb (suc (fit + fit)) (half (fit + over)) ≡ this
+      → (fit < cond this (suc (fit + fit)) (half (fit + over)))
+        × (cond this (suc (fit + fit)) (half (fit + over)) < over)
+  by_side true is =
+      let less = (ltb-eq-true_iff (suc (fit + fit)) (half (fit + over))).0 is in
+      let (under, _) = halves (fit + over) in
+      (omega, omega (less, under, some))
+  by_side false _ =
+      let (under, above) = halves (fit + over) in
+      (omega (above, some), omega (under, some))
+
+when_found : (it : Measure) → count it ≡ Found → it.between ≡ false
+when_found it is = grind_qf
+
+when_longer : (it : Measure) → count it ≡ Longer → (it.between ≡ true) × (it.fits ≡ true)
+when_longer it is = grind_qf
+
+when_shorter : (it : Measure) → count it ≡ Shorter → (it.between ≡ true) × (it.fits ≡ false)
+when_shorter it is = grind_qf
+
+-- What a search from `fit` to `over` comes to: `held` fits, or is where the search began, and the next one does not
+-- fit, or is where it ended.
+abbrev Held : (fits : ℕ → Bool) (fit over held : ℕ) → Type 0
+Held fits fit over held =
+    (fit ≤ held)
+      × (held < over)
+      × ((held ≡ fit) ⊎ (fits held ≡ true))
+      × ((suc held ≡ over) ⊎ (fits (suc held) ≡ false))
+
+or_fits : (fits : ℕ → Bool) (held middle fit : ℕ)
+    → fits middle ≡ true
+    → (held ≡ middle) ⊎ (fits held ≡ true)
+    → (held ≡ fit) ⊎ (fits held ≡ true)
+or_fits fits held middle fit is (inl same) = inr (ap fits same ∙ is)
+or_fits fits held middle fit is (inr holds) = inr holds
+
+or_over : (fits : ℕ → Bool) (held middle over : ℕ)
+    → fits middle ≡ false
+    → (suc held ≡ middle) ⊎ (fits (suc held) ≡ false)
+    → (suc held ≡ over) ⊎ (fits (suc held) ≡ false)
+or_over fits held middle over is (inl same) = inr (ap fits same ∙ is)
+or_over fits held middle over is (inr none) = inr none
+
+held_from : (fits : ℕ → Bool) (pick : ℕ → ℕ → ℕ) (tries fit over : ℕ)
+    → Between pick
+    → fit < over
+    → over ≤ suc (fit + tries)
+    → Held fits fit over (longest_from fits pick tries fit over)
+held_from fits pick zero fit over _ below enough = (omega, below, inl refl, inl omega)
+held_from fits pick (suc left) fit over fair below enough =
+    by_search (measured fits fit over (pick fit over)) refl
+      (λ under. held_from fits pick left (pick fit over) over fair under)
+      (λ above. held_from fits pick left fit (pick fit over) fair above) where
+  middle : ℕ
+  middle = pick fit over
+  by_search : (this : Search)
+      → measured fits fit over middle ≡ this
+      → (middle < over → over ≤ suc (middle + left) → Held fits middle over (longest_from fits pick left middle over))
+      → (fit < middle → middle ≤ suc (fit + left) → Held fits fit middle (longest_from fits pick left fit middle))
+      → Held fits fit over
+          (cond (is_found this) fit (longest_from fits pick left (fit_after this fit middle) (over_after this over middle)))
+  by_search Found is _ _ =
+      let none = (ltb-eq-false_iff (suc fit) over).0
+        (when_found (record { between = ltb (suc fit) over; fits = fits middle; }) is) in
+      (omega, below, inl refl, inl (omega (none, below)))
+  by_search Longer is later _ =
+      let (some, holds) = when_longer (record { between = ltb (suc fit) over; fits = fits middle; }) is in
+      let (above, under) = fair fit over ((ltb-eq-true_iff (suc fit) over).0 some) in
+      let (from, to, held, next) = later under (omega (above, enough)) in
+      (omega (above, from), to, or_fits fits (longest_from fits pick left middle over) middle fit holds held, next)
+  by_search Shorter is _ later =
+      let (some, none) = when_shorter (record { between = ltb (suc fit) over; fits = fits middle; }) is in
+      let (above, under) = fair fit over ((ltb-eq-true_iff (suc fit) over).0 some) in
+      let (from, to, held, next) = later above (omega (under, enough)) in
+      (from, omega (under, to), held, or_over fits (longest_from fits pick left fit middle) middle over none next)
+
+one_is : (remaining : ℕ) → 0 < remaining → one_of remaining ≡ 1
+one_is remaining some = ap (λ this. cond this 1 0) ((ltb-eq-true_iff 0 remaining).1 some)
+
+at_most_one : (remaining : ℕ) → (one_of remaining < suc remaining) × (suc remaining ≤ suc (one_of remaining + remaining))
+at_most_one remaining = by_some (ltb 0 remaining) refl where
+  by_some : (this : Bool)
+      → ltb 0 remaining ≡ this
+      → (cond this 1 0 < suc remaining) × (suc remaining ≤ suc (cond this 1 0 + remaining))
+  by_some true is =
+      let some = (ltb-eq-true_iff 0 remaining).0 is in
+      (omega (some), omega)
+  by_some false _ = (omega, omega)
+
+all_held : (fits : ℕ → Bool) (pick : ℕ → ℕ → ℕ) (remaining : ℕ)
+    → Between pick
+    → Held fits (one_of remaining) (suc remaining) (items_held fits pick remaining)
+all_held fits pick remaining fair =
+    let (below, enough) = at_most_one remaining in
+    held_from fits pick remaining (one_of remaining) (suc remaining) fair below enough
+
+-- A page holds an item as soon as there is one, so that a host that follows the pages moves on; never more than there
+-- are; and none when there is none.
+pub a_page_holds_an_item : (fits : ℕ → Bool) (pick : ℕ → ℕ → ℕ) (remaining : ℕ)
+    → Between pick
+    → 0 < remaining
+    → 0 < items_held fits pick remaining
+a_page_holds_an_item fits pick remaining fair some =
+    omega (one_is remaining some, (all_held fits pick remaining fair).0)
+
+pub no_more_than_there_are : (fits : ℕ → Bool) (pick : ℕ → ℕ → ℕ) (remaining : ℕ)
+    → Between pick
+    → items_held fits pick remaining ≤ remaining
+no_more_than_there_are fits pick remaining fair = omega ((all_held fits pick remaining fair).1)
+
+-- What a page holds fits, unless it is a single item that is too long by itself.
+pub what_a_page_holds_fits : (fits : ℕ → Bool) (pick : ℕ → ℕ → ℕ) (remaining : ℕ)
+    → Between pick
+    → 0 < remaining
+    → (items_held fits pick remaining ≡ 1) ⊎ (fits (items_held fits pick remaining) ≡ true)
+what_a_page_holds_fits fits pick remaining fair some =
+    by_held ((all_held fits pick remaining fair).2) where
+  by_held : (items_held fits pick remaining ≡ one_of remaining) ⊎ (fits (items_held fits pick remaining) ≡ true)
+      → (items_held fits pick remaining ≡ 1) ⊎ (fits (items_held fits pick remaining) ≡ true)
+  by_held (inl same) = inl (same ∙ one_is remaining some)
+  by_held (inr holds) = inr holds
+
+-- And no longer page does, when a page that holds less is never longer.
+pub no_longer_page_fits : (fits : ℕ → Bool) (pick : ℕ → ℕ → ℕ) (remaining number : ℕ)
+    → Between pick
+    → ((fewer more : ℕ) → fewer ≤ more → fits more ≡ true → fits fewer ≡ true)
+    → items_held fits pick remaining < number
+    → number ≤ remaining
+    → fits number ≡ false
+no_longer_page_fits fits pick remaining number fair grows more there =
+    by_next ((all_held fits pick remaining fair).3) (fits number) refl where
+  by_next : (suc (items_held fits pick remaining) ≡ suc remaining) ⊎ (fits (suc (items_held fits pick remaining)) ≡ false)
+      → (this : Bool)
+      → fits number ≡ this
+      → this ≡ false
+  by_next (inl all) _ _ = absurd (omega (all, more, there))
+  by_next (inr none) false _ = refl
+  by_next (inr none) true is =
+      absurd (false≢true (sym none ∙ grows (suc (items_held fits pick remaining)) number more is))
+
+-- ---- A line that stands for a part
+
+no_longer : (it : Part) (sized : Sized)
+    → (it.longer ≡ true → sized.line < sized.part)
+    → length_as (stub it) sized ≤ sized.part
+no_longer it sized shorter = by_standing (stub it) refl where
+  replaced : (it : Part) → stub it ≡ Line → it.longer ≡ true
+  replaced it is = grind_qf
+  by_standing : (this : Standing) → stub it ≡ this → length_as this sized ≤ sized.part
+  by_standing Itself _ = omega
+  by_standing Line is = omega (shorter (replaced it is))
+
+-- To leave parts out never makes an answer longer, however many there are.
+pub what_is_left_out_makes_it_no_longer : (kept : ℕ) (parts : List Sized)
+    → length_sent kept parts ≤ length_whole parts
+what_is_left_out_makes_it_no_longer kept [] = omega
+what_is_left_out_makes_it_no_longer kept (it ∷ later) =
+    omega
+      (no_longer (part_at kept it) it (λ is. (ltb-eq-true_iff it.line it.part).0 is),
+        what_is_left_out_makes_it_no_longer (kept - 1) later)
+
+pub a_part_that_stays_is_sent : (it : Part) → it.stays ≡ true → stub it ≡ Itself
+a_part_that_stays_is_sent it stays = grind_qf
+
+stays_whole : (kept : ℕ) (it : Sized) → 0 < kept → length_as (stub (part_at kept it)) it ≡ it.part
+stays_whole kept it some =
+    ap (λ this. length_as this it) (a_part_that_stays_is_sent (part_at kept it) ((ltb-eq-true_iff 0 kept).1 some))
+
+-- An answer that keeps one part more is never shorter, so the search finds the most that it can keep.
+pub one_part_more_is_no_shorter : (kept : ℕ) (parts : List Sized)
+    → length_sent kept parts ≤ length_sent (suc kept) parts
+one_part_more_is_no_shorter kept [] = omega
+one_part_more_is_no_shorter zero (it ∷ later) =
+    omega
+      (no_longer (part_at 0 it) it (λ is. (ltb-eq-true_iff it.line it.part).0 is),
+        stays_whole 1 it omega)
+one_part_more_is_no_shorter (suc kept) (it ∷ later) =
+    grind
+      (stays_whole (suc kept) it omega, stays_whole (suc (suc kept)) it omega,
+        one_part_more_is_no_shorter kept later)

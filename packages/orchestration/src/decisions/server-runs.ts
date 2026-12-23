@@ -28,11 +28,20 @@ export type Admission = "starts" | "run_limit_invalid" | "run_capacity_exceeded"
 export const admission = ({ limited, isNumber, hasRoom }: Start): Admission =>
   decide("start", [limited, isNumber, hasRoom]) as Admission;
 
-/** Whether a run reads the code observations given with it: `absent` when there are none. */
-export type Observations = "absent" | "read" | "plan_grounding_requires_step";
+/** What the code graph answered, given with a run or not. */
+export interface GivenObservations {
+  readonly given: boolean;
+  /** The run names the Step that it plans. */
+  readonly planning: boolean;
+  /** It starts from a Define that was reviewed, whose receipt has the digest of its observations. */
+  readonly reviewed: boolean;
+}
 
-export const observations = ({ given, planning }: { readonly given: boolean; readonly planning: boolean }): Observations =>
-  decide("grounding", [given, planning]) as Observations;
+/** Whether the run reads them (`absent`: there are none), or why it is refused. */
+export type Observations = "absent" | "read" | "plan_grounding_requires_step" | "plan_define_mismatch";
+
+export const observations = ({ given, planning, reviewed }: GivenObservations): Observations =>
+  decide("grounding", [given, planning, reviewed]) as Observations;
 
 /** A run that the memory holds. */
 export interface HeldRun {

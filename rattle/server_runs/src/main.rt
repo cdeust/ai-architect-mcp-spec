@@ -62,6 +62,8 @@ pub struct Grounding {
     given: bool,
     /// The run names the Step that it plans.
     planning: bool,
+    /// It starts from a Define that was reviewed, whose receipt has the digest of its observations.
+    reviewed: bool,
 }
 
 /// Whether the run reads them.
@@ -70,6 +72,7 @@ pub enum Observations {
     Absent,
     Read,
     RequiresStep,
+    InReceipt,
 }
 
 #[total]
@@ -79,7 +82,10 @@ pub fn grounding(it: Grounding) -> Observations
     if !it.given {
         return Observations::Absent;
     }
-    if it.planning { Observations::Read } else { Observations::RequiresStep }
+    if !it.planning {
+        return Observations::RequiresStep;
+    }
+    if it.reviewed { Observations::InReceipt } else { Observations::Read }
 }
 
 #[total]
@@ -90,6 +96,7 @@ fn grounding_name(it: Observations) -> &'static str
         Observations::Absent => "absent",
         Observations::Read => "read",
         Observations::RequiresStep => "plan_grounding_requires_step",
+        Observations::InReceipt => "plan_define_mismatch",
     }
 }
 
@@ -219,7 +226,7 @@ struct GroundingTable;
 impl Decision for GroundingTable {
     ghost name = { specs.grounding_section.name };
     ghost title = { specs.grounding_section.title };
-    ghost columns = { 2 };
+    ghost columns = { 3 };
     ghost answer = { specs.grounding_answer };
 
     #[total]
@@ -229,12 +236,12 @@ impl Decision for GroundingTable {
 
     #[total]
     fn title() -> &'static str {
-        "given\tplanning\tgrounding"
+        "given\tplanning\treviewed\tgrounding"
     }
 
     #[total]
     fn columns() -> usize {
-        2
+        3
     }
 
     #[total]
@@ -242,6 +249,7 @@ impl Decision for GroundingTable {
         grounding_name(grounding(Grounding {
             given: cells[0],
             planning: cells[1],
+            reviewed: cells[2],
         }))
     }
 }

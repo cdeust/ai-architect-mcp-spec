@@ -32,7 +32,7 @@ Refused: work_size/proofs/Guarantee.antt
 
 --- a/asked_again/src/main.rt
 +++ b/asked_again/src/main.rt
-@@ -353,5 +353,4 @@
+@@ -438,5 +438,4 @@
  }
  
 -#[never_panics]
@@ -80,7 +80,7 @@ Refused: work_size/proofs/Guarantee.antt
      always io { specs.Own (specs.Printing specs.output) io.log }
 --- a/reply_pages/src/main.rt
 +++ b/reply_pages/src/main.rt
-@@ -347,5 +347,4 @@
+@@ -485,5 +485,4 @@
  }
  
 -#[never_panics]
@@ -88,7 +88,7 @@ Refused: work_size/proofs/Guarantee.antt
      always io { specs.Own (specs.Printing specs.output) io.log }
 --- a/server_runs/src/main.rt
 +++ b/server_runs/src/main.rt
-@@ -339,5 +339,4 @@
+@@ -347,5 +347,4 @@
  }
  
 -#[never_panics]
@@ -112,7 +112,7 @@ Refused: work_size/proofs/Guarantee.antt
      always io { specs.Own (specs.Printing specs.output) io.log }
 --- a/table_findings/src/main.rt
 +++ b/table_findings/src/main.rt
-@@ -248,5 +248,4 @@
+@@ -314,5 +314,4 @@
  }
  
 -#[never_panics]

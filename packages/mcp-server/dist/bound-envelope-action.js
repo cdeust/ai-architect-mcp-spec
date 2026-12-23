@@ -54,7 +54,7 @@
  * was added afterwards: a 99,904-char payload shipped as 100,027 chars with
  * an empty `applied` (measured 2026-11-13 on main @ efd9e2e).
  */
-import { MAX_RESPONSE_CHARS, leftOut } from "@prd-gen/orchestration";
+import { MAX_RESPONSE_CHARS, isReplaced, leftOut } from "@prd-gen/orchestration";
 import { largestFittingCount, selfMeasuredChars } from "./fit-page.js";
 import { isWriteFileAction } from "./page-action-response.js";
 /**
@@ -138,7 +138,7 @@ function withActionShed(payload, whole, seal) {
             `(follow __page.next_offset as invocation_offset until it is null); with text_offset: 0, by pages of its text`,
     };
     const shed = seal({ ...payload, action: stub }, [{ field: "action", kind: "omitted", reclaimed_chars: chars, next_offset: 0 }]);
-    return shed.__bounded.final_chars < whole.__bounded.final_chars ? shed : whole;
+    return isReplaced({ stays: false, longer: whole.__bounded.final_chars > shed.__bounded.final_chars }) ? shed : whole;
 }
 function batchOf(payload, action) {
     const promptChars = action.invocations.map((inv) => typeof inv.prompt === "string" && inv.prompt.length > 0 ? wireChars(inv.prompt) : 0);
@@ -168,7 +168,7 @@ function withPromptsKept(batch, kept, seal) {
     const invocations = action.invocations.map((inv, index) => {
         const chars = promptChars[index];
         const stub = stubFor(chars, kept);
-        if (index < kept || chars <= stubChars(stub))
+        if (!isReplaced({ stays: index < kept, longer: chars > stubChars(stub) }))
             return inv;
         reclaimed += chars;
         return { ...inv, prompt: stub };

@@ -2,9 +2,10 @@
 //! combination of what it reads.
 //!
 //! `round` reads what a review left open, `reply` an answer that the server may not be able to use, `plan_draft` a
-//! drafted plan, and `section_draft` the checked draft of a section. No decision reads a number of rounds that
-//! somebody chose. Each is proved to be its specification. `proofs/Rounds.antt` and `proofs/Replies.antt` say what
-//! the loops come to over any number of rounds and of replies: when they end, and how many times they ask at most.
+//! drafted plan, `section_draft` the checked draft of a section, and `finding` two findings of two reviews. No
+//! decision reads a number of rounds that somebody chose. Each is proved to be its specification.
+//! `proofs/Rounds.antt` and `proofs/Replies.antt` say what the loops come to over any number of rounds and of
+//! replies: when they end, and how many times they ask at most.
 //!
 //! `main` is proved to write `specs.output` and nothing else. `packages/orchestration/src/decisions/asked-
 //! again.table.ts` is that output, and `asked-again.ts` reads each decision from there.
@@ -192,6 +193,54 @@ fn section_draft_name(it: Attempt) -> &'static str
     }
 }
 
+/// A finding of a review, and one of a review before it.
+#[derive(Clone, Copy)]
+pub struct Findings {
+    /// They name one claim, or one axis of the scope review.
+    same_subject: bool,
+    /// The earlier one cites a text.
+    earlier_cites: bool,
+    /// The later one cites a text.
+    later_cites: bool,
+    /// The two texts are of one source.
+    same_source: bool,
+    /// One quote holds the other.
+    one_in_other: bool,
+}
+
+/// Whether the finding is one that came back after its repair.
+#[derive(Clone, Copy)]
+pub enum Likeness {
+    CameBack,
+    Different,
+}
+
+#[total]
+pub fn finding(it: Findings) -> Likeness
+    ensures { result ≡ specs.finding it }
+{
+    if !it.same_subject {
+        return Likeness::Different;
+    }
+    if !it.earlier_cites && !it.later_cites {
+        return Likeness::CameBack;
+    }
+    if it.earlier_cites && it.later_cites && it.same_source && it.one_in_other {
+        return Likeness::CameBack;
+    }
+    Likeness::Different
+}
+
+#[total]
+fn finding_name(it: Likeness) -> &'static str
+    ensures { result.now ≡ specs.finding_name it }
+{
+    match it {
+        Likeness::CameBack => "came_back",
+        Likeness::Different => "different",
+    }
+}
+
 struct RoundTable;
 
 impl Decision for RoundTable {
@@ -326,6 +375,41 @@ impl Decision for SectionDraftTable {
     }
 }
 
+struct FindingsTable;
+
+impl Decision for FindingsTable {
+    ghost name = { specs.finding_section.name };
+    ghost title = { specs.finding_section.title };
+    ghost columns = { 5 };
+    ghost answer = { specs.finding_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "finding\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "same_subject\tearlier_cites\tlater_cites\tsame_source\tone_in_other\tfinding"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        5
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        finding_name(finding(Findings {
+            same_subject: cells[0],
+            earlier_cites: cells[1],
+            later_cites: cells[2],
+            same_source: cells[3],
+            one_in_other: cells[4],
+        }))
+    }
+}
+
 #[total]
 fn push_text(text: &mut Vec<u8>, more: &str)
     ensures { text.new ≡ text.old ++ more.now }
@@ -348,6 +432,7 @@ fn output() -> Vec<u8>
     push_table::<ReplyTable>(&mut text);
     push_table::<PlanDraftTable>(&mut text);
     push_table::<SectionDraftTable>(&mut text);
+    push_table::<FindingsTable>(&mut text);
     push_text(&mut text, "`;\n");
     text
 }

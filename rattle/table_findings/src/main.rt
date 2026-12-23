@@ -1,9 +1,9 @@
 //! What a rule refuses in the tables of a document and in its numbering, each decision for every combination of what
 //! it reads.
 //!
-//! `run` reads how the numbers from one to another are named, `mitigation` a risk with the cells that say what is
-//! done about it, and `traceability` the headers of the tables that name an ID. Every number that is missing is told,
-//! however wide the gap.
+//! `run` reads how the numbers from one to another are named, `present` which of the numbers that are there make one
+//! run, `mitigation` a risk with the cells that say what is done about it, and `traceability` the headers of the
+//! tables that name an ID. Every number that is missing is told, however wide the gap.
 //!
 //! `main` is proved to write `specs.output` and nothing else. `packages/validation/src/hard-output-rules/rules/table-
 //! findings.table.ts` is that output, and `table-findings.ts` reads each decision from there.
@@ -125,6 +125,39 @@ fn traceability_name(it: Tracing) -> &'static str
     }
 }
 
+/// A number that a section uses.
+#[derive(Clone, Copy)]
+pub struct Present {
+    /// A run is open.
+    opened: bool,
+    /// It is the one after the last number of that run.
+    follows: bool,
+}
+
+/// Whether it is named with the numbers before it.
+#[derive(Clone, Copy)]
+pub enum Grouping {
+    JoinsRun,
+    BeginsRun,
+}
+
+#[total]
+pub fn present(it: Present) -> Grouping
+    ensures { result ≡ specs.present it }
+{
+    if it.opened && it.follows { Grouping::JoinsRun } else { Grouping::BeginsRun }
+}
+
+#[total]
+fn present_name(it: Grouping) -> &'static str
+    ensures { result.now ≡ specs.present_name it }
+{
+    match it {
+        Grouping::JoinsRun => "joins",
+        Grouping::BeginsRun => "begins",
+    }
+}
+
 struct RunTable;
 
 impl Decision for RunTable {
@@ -222,6 +255,38 @@ impl Decision for HeadersTable {
     }
 }
 
+struct PresentTable;
+
+impl Decision for PresentTable {
+    ghost name = { specs.present_section.name };
+    ghost title = { specs.present_section.title };
+    ghost columns = { 2 };
+    ghost answer = { specs.present_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "present\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "opened\tfollows\tpresent"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        2
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        present_name(present(Present {
+            opened: cells[0],
+            follows: cells[1],
+        }))
+    }
+}
+
 #[total]
 fn push_text(text: &mut Vec<u8>, more: &str)
     ensures { text.new ≡ text.old ++ more.now }
@@ -243,6 +308,7 @@ fn output() -> Vec<u8>
     push_table::<RunTable>(&mut text);
     push_table::<RiskTable>(&mut text);
     push_table::<HeadersTable>(&mut text);
+    push_table::<PresentTable>(&mut text);
     push_text(&mut text, "`;\n");
     text
 }

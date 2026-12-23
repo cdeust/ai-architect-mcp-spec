@@ -3,7 +3,8 @@
 from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌, ◌-◌
 from Rattle.server_runs.specs use grounding, in_progress_after, is_started, start, under_limit
 from Rattle.server_runs.types use
-    Absent, Admission, CapacityExceeded, Grounding, LimitInvalid, Read, RequiresStep, Start, Starts
+    Absent, Admission, CapacityExceeded, Grounding, InReceipt, LimitInvalid, Read, RequiresStep, Start,
+    Starts
 from native.Bool use ltb, ltb-eq-true_iff
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌∷◌
@@ -54,15 +55,16 @@ never_more_than_the_limit limit in_progress (true ∷ later) within =
 
 -- ---- What a run is given to read
 
-pub any_planning_run_reads_its_grounding : (it : Grounding)
+pub a_planning_run_reads_its_grounding : (it : Grounding)
     → it.given ≡ true
     → it.planning ≡ true
+    → it.reviewed ≡ false
     → grounding it ≡ Read
-any_planning_run_reads_its_grounding it given planning = grind_qf
+a_planning_run_reads_its_grounding it given planning first = grind_qf
 
 pub only_a_planning_run_reads_a_grounding : (it : Grounding)
     → grounding it ≡ Read
-    → (it.given ≡ true) × (it.planning ≡ true)
+    → (it.given ≡ true) × (it.planning ≡ true) × (it.reviewed ≡ false)
 only_a_planning_run_reads_a_grounding it is = grind_qf
 
 -- What is given and not read is said, never left out in silence.
@@ -71,3 +73,11 @@ pub a_grounding_not_read_is_refused : (it : Grounding)
     → it.planning ≡ false
     → grounding it ≡ RequiresStep
 a_grounding_not_read_is_refused it given other = grind_qf
+
+-- A Plan drawn from a reviewed Define has the observations of that Define, never a second set.
+pub a_second_grounding_is_refused : (it : Grounding)
+    → it.given ≡ true
+    → it.planning ≡ true
+    → it.reviewed ≡ true
+    → grounding it ≡ InReceipt
+a_second_grounding_is_refused it given planning reviewed = grind_qf

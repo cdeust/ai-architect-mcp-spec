@@ -71,4 +71,14 @@ envelope	1	1	1	0	0	nothing
 envelope	1	1	1	0	1	nothing
 envelope	1	1	1	1	0	nothing
 envelope	1	1	1	1	1	nothing
+count	between	fits	count
+count	0	0	found
+count	0	1	found
+count	1	0	shorter
+count	1	1	longer
+stub	stays	longer	stub
+stub	0	0	itself
+stub	0	1	stub
+stub	1	0	itself
+stub	1	1	itself
 `;

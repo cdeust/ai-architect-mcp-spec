@@ -55,7 +55,7 @@
  * an empty `applied` (measured 2026-11-13 on main @ efd9e2e).
  */
 
-import { MAX_RESPONSE_CHARS, leftOut } from "@prd-gen/orchestration";
+import { MAX_RESPONSE_CHARS, isReplaced, leftOut } from "@prd-gen/orchestration";
 import type { Degradation, OmittedStub } from "./bound-full-state.js";
 import { largestFittingCount, selfMeasuredChars } from "./fit-page.js";
 import { isWriteFileAction, type WriteFileAction } from "./page-action-response.js";
@@ -199,7 +199,7 @@ function withActionShed(payload: EnvelopePayload, whole: BoundedEnvelope, seal: 
       `(follow __page.next_offset as invocation_offset until it is null); with text_offset: 0, by pages of its text`,
   };
   const shed = seal({ ...payload, action: stub }, [{ field: "action", kind: "omitted", reclaimed_chars: chars, next_offset: 0 }]);
-  return shed.__bounded.final_chars < whole.__bounded.final_chars ? shed : whole;
+  return isReplaced({ stays: false, longer: whole.__bounded.final_chars > shed.__bounded.final_chars }) ? shed : whole;
 }
 
 /** `sealed`, with the sizes of one response already bound. */
@@ -254,7 +254,7 @@ function withPromptsKept(batch: Batch, kept: number, seal: Seal): BoundedEnvelop
   const invocations = action.invocations.map((inv, index) => {
     const chars = promptChars[index];
     const stub = stubFor(chars, kept);
-    if (index < kept || chars <= stubChars(stub)) return inv;
+    if (!isReplaced({ stays: index < kept, longer: chars > stubChars(stub) })) return inv;
     reclaimed += chars;
     return { ...inv, prompt: stub };
   });

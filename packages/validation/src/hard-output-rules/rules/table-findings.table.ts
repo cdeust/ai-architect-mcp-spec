@@ -23,4 +23,9 @@ traceability	0	0	traced
 traceability	0	1	traced
 traceability	1	0	untraced
 traceability	1	1	traced
+present	opened	follows	present
+present	0	0	begins
+present	0	1	begins
+present	1	0	begins
+present	1	1	joins
 `;

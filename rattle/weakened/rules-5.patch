@@ -1,0 +1,36 @@
+The code of each rule is no longer what its `specs` say.
+
+asked_again: rule of finding: a finding that cites a text is one that came back without any.
+reply_pages: rule of count: a count that does not fit is taken for one that does.
+
+Refused: asked_again/src/main.rt
+Refused: reply_pages/src/main.rt
+
+--- a/asked_again/src/main.rt
++++ b/asked_again/src/main.rt
+@@ -223,11 +223,8 @@
+         return Likeness::Different;
+     }
+-    if !it.earlier_cites && !it.later_cites {
++    if !it.earlier_cites || !it.later_cites {
+         return Likeness::CameBack;
+     }
+-    if it.earlier_cites && it.later_cites && it.same_source && it.one_in_other {
+-        return Likeness::CameBack;
+-    }
+-    Likeness::Different
++    if it.same_source && it.one_in_other { Likeness::CameBack } else { Likeness::Different }
+ }
+ 
+--- a/reply_pages/src/main.rt
++++ b/reply_pages/src/main.rt
+@@ -209,8 +209,5 @@
+     ensures { result ≡ specs.count it }
+ {
+-    if !it.between {
+-        return Search::Found;
+-    }
+-    if it.fits { Search::Longer } else { Search::Shorter }
++    if !it.between { Search::Found } else { Search::Longer }
+ }
+ 

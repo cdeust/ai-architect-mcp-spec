@@ -26,7 +26,7 @@ Refused: work_size/src/main.rt
 
 --- a/asked_again/src/main.rt
 +++ b/asked_again/src/main.rt
-@@ -127,7 +127,4 @@
+@@ -128,7 +128,4 @@
      ensures { result ≡ specs.plan_draft it }
  {
 -    if it.covered && it.sent_back {
@@ -63,7 +63,7 @@ Refused: work_size/src/main.rt
  
 --- a/reply_pages/src/main.rt
 +++ b/reply_pages/src/main.rt
-@@ -119,5 +119,5 @@
+@@ -120,5 +120,5 @@
      ensures { result ≡ specs.next it }
  {
 -    if it.holds_items && it.more_left { Following::Another } else { Following::LastPage }
@@ -72,7 +72,7 @@ Refused: work_size/src/main.rt
  
 --- a/server_runs/src/main.rt
 +++ b/server_runs/src/main.rt
-@@ -122,8 +122,5 @@
+@@ -129,8 +129,5 @@
          return Holding::Stays;
      }
 -    if it.finished {

@@ -1,0 +1,246 @@
+-- Every number that is missing is told, however wide the gap; each number that is there, and no other.
+
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.row_search.specs use Among
+from Rattle.table_findings.specs use
+    is_joined, is_told, joins, last_of, present, run, run_from, tells, told_missing, told_present
+from Rattle.table_findings.types use
+    Alone, BeginsRun, Both, Ends, Grouping, JoinsRun, Naming, Nothing, Present, Run
+from native.Bool use eqb, eqb-eq-false_iff, eqb-eq-true_iff, leb, leb-eq-false_iff, leb-eq-true_iff
+from std.Bool use Bool, cond, false, false≢true, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- The numbers that are missing
+
+when_ends : (it : Run) → it.any ≡ true → it.alone ≡ false → it.adjacent ≡ false → run it ≡ Ends
+when_ends it any alone adjacent = grind_qf
+
+when_both : (it : Run) → it.any ≡ true → it.alone ≡ false → it.adjacent ≡ true → run it ≡ Both
+when_both it any alone adjacent = grind_qf
+
+when_alone : (it : Run) → it.any ≡ true → it.alone ≡ true → run it ≡ Alone
+when_alone it any alone = grind_qf
+
+both_ways : (one other : Bool) → one ≡ true → other ≡ true → cond one other false ≡ true
+both_ways one other is also = grind_qf
+
+either_way : (one other : Bool) → other ≡ true → cond one true other ≡ true
+either_way one other is = grind_qf
+
+first_way : (one other : Bool) → one ≡ true → cond one true other ≡ true
+first_way one other is = grind_qf
+
+-- Each number of a run is told by the way that the run is named.
+pub every_number_of_a_run_is_told : (first last number : ℕ)
+    → first ≤ number
+    → number ≤ last
+    → is_told first last number ≡ true
+every_number_of_a_run_is_told first last number from to =
+    by_alone (eqb first last) refl (eqb last (suc first)) refl where
+  any : leb first last ≡ true
+  any = (leb-eq-true_iff first last).1 omega
+  by_first : last ≡ suc first
+      → (this : Bool)
+      → eqb number first ≡ this
+      → cond (eqb number first) true (eqb number last) ≡ true
+  by_first after true is = first_way (eqb number first) (eqb number last) is
+  by_first after false is =
+      let other = (eqb-eq-false_iff number first).0 is in
+      either_way (eqb number first) (eqb number last) ((eqb-eq-true_iff number last).1 omega)
+  by_alone : (alone : Bool)
+      → eqb first last ≡ alone
+      → (adjacent : Bool)
+      → eqb last (suc first) ≡ adjacent
+      → is_told first last number ≡ true
+  by_alone true is _ _ =
+      let same = (eqb-eq-true_iff first last).0 is in
+      ap (λ naming. tells naming first last number) (when_alone (run_from first last) any is)
+        ∙ (eqb-eq-true_iff number first).1 (omega (same))
+  by_alone false is true next =
+      let after = (eqb-eq-true_iff last (suc first)).0 next in
+      ap (λ naming. tells naming first last number) (when_both (run_from first last) any is next)
+        ∙ by_first after (eqb number first) refl
+  by_alone false is false apart =
+      ap (λ naming. tells naming first last number) (when_ends (run_from first last) any is apart)
+        ∙ both_ways (leb first number) (leb number last) ((leb-eq-true_iff first number).1 from)
+            ((leb-eq-true_iff number last).1 to)
+
+-- What is between two numbers of a document and is not there is told, whatever the width of the gap.
+pub no_missing_number_is_left_out : (low : ℕ) (later : List ℕ) (number : ℕ)
+    → low < number
+    → number ≤ last_of low later
+    → ((one : ℕ) → Among one later → eqb number one ≡ false)
+    → told_missing low later number ≡ true
+no_missing_number_is_left_out low [] number above below _ = absurd (omega (above, below))
+no_missing_number_is_left_out low (high ∷ later) number above below absent =
+    by_side (leb number high) refl (absent high (inl refl))
+      (λ further. no_missing_number_is_left_out high later number further below
+        (λ one among. absent one (inr among))) where
+  by_side : (this : Bool)
+      → leb number high ≡ this
+      → eqb number high ≡ false
+      → (high < number → told_missing high later number ≡ true)
+      → cond (is_told (suc low) (high - 1) number) true (told_missing high later number) ≡ true
+  by_side true is other _ =
+      let under = (leb-eq-true_iff number high).0 is in
+      let differs = (eqb-eq-false_iff number high).0 other in
+      first_way (is_told (suc low) (high - 1) number) (told_missing high later number)
+        (every_number_of_a_run_is_told (suc low) (high - 1) number omega omega)
+  by_side false is _ further =
+      let over = (leb-eq-false_iff number high).0 is in
+      either_way (is_told (suc low) (high - 1) number) (told_missing high later number) (further omega)
+
+when_joined : (it : Present) → is_joined (present it) ≡ true → it.follows ≡ true
+when_joined it is = grind_qf
+
+one_way : (one other : Bool) → cond one true other ≡ true → (one ≡ true) ⊎ (other ≡ true)
+one_way true _ _ = inl refl
+one_way false _ is = inr is
+
+each_of : (one other : Bool) → cond one other false ≡ true → (one ≡ true) × (other ≡ true)
+each_of one other is = grind_qf
+
+next_one : (last one : ℕ) → joins last one ≡ true → one ≡ suc last
+next_one last one is =
+    (eqb-eq-true_iff one (suc last)).0
+      (when_joined (record { opened = true; follows = eqb one (suc last); }) is)
+
+-- ---- The numbers that are there
+
+told_from : (first last : ℕ) (later : List ℕ) (number : ℕ)
+    → first ≤ last
+    → ((first ≤ number) × (number ≤ last)) ⊎ Among number later
+    → told_present first last later number ≡ true
+told_from first last [] number _ (inl held) = every_number_of_a_run_is_told first last number held.0 held.1
+told_from first last [] number _ (inr among) = absurd among
+told_from first last (one ∷ later) number some there =
+    by_joins (joins last one) refl there (told_from first one later number)
+      (told_from one one later number omega) where
+  by_joins : (this : Bool)
+      → joins last one ≡ this
+      → ((first ≤ number) × (number ≤ last)) ⊎ ((number ≡ one) ⊎ Among number later)
+      → (first ≤ one
+          → ((first ≤ number) × (number ≤ one)) ⊎ Among number later
+          → told_present first one later number ≡ true)
+      → (((one ≤ number) × (number ≤ one)) ⊎ Among number later → told_present one one later number ≡ true)
+      → cond this (told_present first one later number)
+          (cond (is_told first last number) true (told_present one one later number))
+        ≡ true
+  by_joins true is (inl held) further _ =
+      let next = next_one last one is in
+      further (omega (next, some)) (inl (held.0, omega (next, held.1)))
+  by_joins true is (inr (inl same)) further _ =
+      let next = next_one last one is in
+      further (omega (next, some)) (inl (omega (next, some, same), omega (same)))
+  by_joins true is (inr (inr among)) further _ =
+      let next = next_one last one is in
+      further (omega (next, some)) (inr among)
+  by_joins false _ (inl held) _ _ =
+      first_way (is_told first last number) (told_present one one later number)
+        (every_number_of_a_run_is_told first last number held.0 held.1)
+  by_joins false _ (inr (inl same)) _ again =
+      either_way (is_told first last number) (told_present one one later number)
+        (again (inl (omega (same), omega (same))))
+  by_joins false _ (inr (inr among)) _ again =
+      either_way (is_told first last number) (told_present one one later number) (again (inr among))
+
+-- A section that uses `first` and `later`: each of these numbers is told.
+pub every_number_that_is_there_is_told : (first : ℕ) (later : List ℕ) (number : ℕ)
+    → Among number (first ∷ later)
+    → told_present first first later number ≡ true
+every_number_that_is_there_is_told first later number (inl same) =
+    told_from first first later number omega (inl (omega (same), omega (same)))
+every_number_that_is_there_is_told first later number (inr among) =
+    told_from first first later number omega (inr among)
+
+-- ---- And no other
+
+if_alone : (it : Run) → run it ≡ Alone → it.alone ≡ true
+if_alone it is = grind_qf
+
+if_both : (it : Run) → run it ≡ Both → it.adjacent ≡ true
+if_both it is = grind_qf
+
+a_run_tells_its_own : (first last number : ℕ)
+    → is_told first last number ≡ true
+    → (first ≤ number) × (number ≤ last)
+a_run_tells_its_own first last number told = by_naming (run (run_from first last)) refl told where
+  by_end : last ≡ suc first
+      → (eqb number first ≡ true) ⊎ (eqb number last ≡ true)
+      → (first ≤ number) × (number ≤ last)
+  by_end next (inl is) =
+      let one = (eqb-eq-true_iff number first).0 is in
+      (omega (one), omega (one, next))
+  by_end next (inr is) =
+      let one = (eqb-eq-true_iff number last).0 is in
+      (omega (one, next), omega (one))
+  by_naming : (this : Naming)
+      → run (run_from first last) ≡ this
+      → tells this first last number ≡ true
+      → (first ≤ number) × (number ≤ last)
+  by_naming Nothing _ none = absurd (false≢true none)
+  by_naming Alone is told =
+      let same = (eqb-eq-true_iff first last).0 (if_alone (run_from first last) is) in
+      let one = (eqb-eq-true_iff number first).0 told in
+      (omega (one), omega (one, same))
+  by_naming Both is told =
+      let next = (eqb-eq-true_iff last (suc first)).0 (if_both (run_from first last) is) in
+      by_end next (one_way (eqb number first) (eqb number last) told)
+  by_naming Ends _ told =
+      let (from, to) = each_of (leb first number) (leb number last) told in
+      ((leb-eq-true_iff first number).0 from, (leb-eq-true_iff number last).0 to)
+
+there_from : (first last : ℕ) (later : List ℕ) (number : ℕ)
+    → told_present first last later number ≡ true
+    → ((first ≤ number) × (number ≤ last)) ⊎ Among number later
+there_from first last [] number told = inl (a_run_tells_its_own first last number told)
+there_from first last (one ∷ later) number told =
+    by_joins (joins last one) refl told (there_from first one later number)
+      (there_from one one later number) where
+  in_new : ((one ≤ number) × (number ≤ one)) ⊎ Among number later
+      → ((first ≤ number) × (number ≤ last)) ⊎ ((number ≡ one) ⊎ Among number later)
+  in_new (inl held) = inr (inl (omega (held.0, held.1)))
+  in_new (inr among) = inr (inr among)
+  in_either : (is_told first last number ≡ true) ⊎ (told_present one one later number ≡ true)
+      → (told_present one one later number ≡ true
+          → ((one ≤ number) × (number ≤ one)) ⊎ Among number later)
+      → ((first ≤ number) × (number ≤ last)) ⊎ ((number ≡ one) ⊎ Among number later)
+  in_either (inl told) _ = inl (a_run_tells_its_own first last number told)
+  in_either (inr told) again = in_new (again told)
+  in_joined : one ≡ suc last
+      → ((first ≤ number) × (number ≤ one)) ⊎ Among number later
+      → (this : Bool)
+      → leb number last ≡ this
+      → ((first ≤ number) × (number ≤ last)) ⊎ ((number ≡ one) ⊎ Among number later)
+  in_joined _ (inr among) _ _ = inr (inr among)
+  in_joined _ (inl held) true is = inl (held.0, (leb-eq-true_iff number last).0 is)
+  in_joined next (inl held) false is =
+      let over = (leb-eq-false_iff number last).0 is in
+      inr (inl (omega (next, held.1, over)))
+  by_joins : (this : Bool)
+      → joins last one ≡ this
+      → cond this (told_present first one later number)
+          (cond (is_told first last number) true (told_present one one later number))
+        ≡ true
+      → (told_present first one later number ≡ true
+          → ((first ≤ number) × (number ≤ one)) ⊎ Among number later)
+      → (told_present one one later number ≡ true
+          → ((one ≤ number) × (number ≤ one)) ⊎ Among number later)
+      → ((first ≤ number) × (number ≤ last)) ⊎ ((number ≡ one) ⊎ Among number later)
+  by_joins true is told further _ =
+      in_joined (next_one last one is) (further told) (leb number last) refl
+  by_joins false _ told _ again =
+      in_either (one_way (is_told first last number) (told_present one one later number) told) again
+
+-- A finding never says that a number is there that the section does not use.
+pub only_numbers_that_are_there_are_told : (first : ℕ) (later : List ℕ) (number : ℕ)
+    → told_present first first later number ≡ true
+    → Among number (first ∷ later)
+only_numbers_that_are_there_are_told first later number told =
+    in_first (there_from first first later number told) where
+  in_first : ((first ≤ number) × (number ≤ first)) ⊎ Among number later
+      → (number ≡ first) ⊎ Among number later
+  in_first (inl held) = inl (omega (held.0, held.1))
+  in_first (inr among) = inr among

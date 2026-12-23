@@ -44,7 +44,7 @@ function clear({ scope_creep, missing_edge_case }: z.infer<typeof SemanticReview
 
 export function readReviewedDefine(request: PlanningRequest) {
   const files = request.reviewed_define_v1;
-  if (!files || request.planning_stage || request.define_grounding_v1) return undefined;
+  if (!files || request.planning_stage) return undefined;
   const parsed = envelope.safeParse(readFile(files.define_handoff_v1));
   const review = receipt.safeParse(readFile(files.define_review_v1));
   if (!parsed.success || !review.success) return undefined;

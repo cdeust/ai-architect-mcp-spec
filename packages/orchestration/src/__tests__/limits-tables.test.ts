@@ -15,6 +15,10 @@ const planDraft = (covered: boolean, sentBack: boolean, names: boolean, heard: b
 };
 const sectionDraft = (passes: boolean, calibrated: boolean, left: boolean, progress: boolean) =>
   first(passes && "passed", (calibrated ? left : progress) && "again", "failed");
+const finding = (subject: boolean, earlier: boolean, later: boolean, source: boolean, quote: boolean) => {
+  if (!subject || earlier !== later) return "different";
+  return !earlier || (source && quote) ? "came_back" : "different";
+};
 
 describeTable("what is asked again", {
   file: new URL("../decisions/asked-again.table.ts", import.meta.url), text: ASKED_AGAIN_TABLE, held: true,
@@ -23,6 +27,7 @@ describeTable("what is asked again", {
     reply: { columns: "usable heard_before", rule: reply },
     plan_draft: { columns: "covered sent_back names_refusal heard_before", rule: planDraft },
     section_draft: { columns: "passes calibrated attempt_left progress", rule: sectionDraft },
+    finding: { columns: "same_subject earlier_cites later_cites same_source one_in_other", rule: finding },
   },
 });
 
@@ -39,6 +44,10 @@ describeReaders("what is asked again", ASKED_AGAIN_TABLE, async (text) => {
       module.afterPlanDraft({ covered: covered!, sentBack: sentBack!, namesRefusal: namesRefusal!, heardBefore: heardBefore! }) },
     section_draft: { facts: 4, expected: sectionDraft, read: ([passes, calibrated, attemptLeft, progress]) =>
       module.afterSectionDraft({ passes: passes!, calibrated: calibrated!, attemptLeft: attemptLeft!, progress: progress! }) },
+    finding: { facts: 5, expected: (...facts) => finding(...facts as [boolean, boolean, boolean, boolean, boolean]) === "came_back",
+      read: ([sameSubject, earlierCites, laterCites, sameSource, oneInOther]) => module.cameBack({
+        sameSubject: sameSubject!, earlierCites: earlierCites!, laterCites: laterCites!, sameSource: sameSource!, oneInOther: oneInOther!,
+      }) },
   };
 });
 

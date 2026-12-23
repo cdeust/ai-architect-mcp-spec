@@ -24,6 +24,7 @@ import { projectJudgedDefine } from "../define-handoff.js";
 import type { ScopeFinding } from "../scope-review-findings.js";
 import { scopeReviewFindings } from "../semantic-review.js";
 import { revisionFileName } from "../define-revision.js";
+import { cameBack } from "../decisions/asked-again.js";
 import { bringsProgress } from "../progress.js";
 import { documentSections } from "../section-plan.js";
 import { reusableDefinePrefix } from "../define-reuse.js";
@@ -154,18 +155,25 @@ function acceptedSpans(state: PipelineState, findings: readonly ReviewFinding[],
 }
 
 const words = (quote: string): string => quote.replace(/\s+/g, " ").trim();
+const oneHoldsOther = (before: string, after: string): boolean => before.includes(after) || after.includes(before);
 
 /**
  * Whether two findings are one that came back after its repair, whatever the
  * reviewer's words: a judged finding by its claim, a finding of the scope
  * review by its axis and the text it cites, a longer or shorter quote of one
- * text being the same.
+ * text being the same (`finding` of rattle/asked_again).
  */
 export function sameFinding(earlier: ReviewFinding, later: ReviewFinding): boolean {
-  if (earlier.subject !== later.subject) return false;
-  if (!earlier.cited || !later.cited) return earlier.cited === later.cited;
-  const [before, after] = [words(earlier.cited.quote), words(later.cited.quote)];
-  return earlier.cited.source_id === later.cited.source_id && (before.includes(after) || after.includes(before));
+  const [before, after] = [earlier.cited, later.cited];
+  const sameSubject = earlier.subject === later.subject;
+  return cameBack({
+    sameSubject,
+    earlierCites: before !== undefined,
+    laterCites: after !== undefined,
+    sameSource: before?.source_id === after?.source_id,
+    // No quote is read for findings of two subjects: each round is compared with every one before it.
+    oneInOther: before !== undefined && after !== undefined && sameSubject && oneHoldsOther(words(before.quote), words(after.quote)),
+  });
 }
 
 /**

@@ -56,12 +56,15 @@ const run: Rule = (any, alone, adjacent) => {
 const mitigation: Rule = (hasColumn, answered) => (hasColumn && !answered ? "missing" : "complete");
 const traceability: Rule = (hasRequirements, hasSource) => (hasRequirements && !hasSource ? "untraced" : "traced");
 
+const present: Rule = (opened, follows) => (opened && follows ? "joins" : "begins");
+
 describeTable("the findings on tables", {
   file: new URL("../hard-output-rules/rules/table-findings.table.ts", import.meta.url), text: TABLE_FINDINGS_TABLE, held: true,
   decisions: {
     run: { columns: "any alone adjacent", rule: run },
     mitigation: { columns: "has_column answered", rule: mitigation },
     traceability: { columns: "has_requirements has_source", rule: traceability },
+    present: { columns: "opened follows", rule: present },
   },
 });
 
@@ -91,6 +94,12 @@ describe("what reads the findings on tables from numbers and cells", () => {
     expect(named).toEqual(["nothing", "nothing", "one", "both", "ends"]);
   });
 
+  it("names a number with those before it when it is the next one, and only when there are some", async () => {
+    const { joinsRun } = await findingsWith(TABLE_FINDINGS_TABLE);
+    expect([3, 4, 5, 6].map((one) => joinsRun(4, one))).toEqual([false, false, true, false]);
+    expect([0, 1].map((one) => joinsRun(undefined, one))).toEqual([false, false]);
+  });
+
   it("refuses the row that has a column of actions and no answer in it", async () => {
     const { isUnanswered } = await findingsWith(TABLE_FINDINGS_TABLE);
     const rows = [[], ["yes"], ["no"], ["no", "yes"], ["yes", "no"], ["no", "no"]];
@@ -98,13 +107,17 @@ describe("what reads the findings on tables from numbers and cells", () => {
   });
 
   it("holds no rule of its own", async () => {
-    const changed = TABLE_FINDINGS_TABLE.replace("run\t1\t0\t0\tends", "run\t1\t0\t0\tone").replace("mitigation\t1\t0\tmissing", "mitigation\t1\t0\tcomplete");
+    const changed = TABLE_FINDINGS_TABLE.replace("run\t1\t0\t0\tends", "run\t1\t0\t0\tone").replace("mitigation\t1\t0\tmissing", "mitigation\t1\t0\tcomplete")
+      .replace("present\t1\t0\tbegins", "present\t1\t0\tjoins");
     const other = await findingsWith(changed);
     expect(other.naming(1, 9)).toBe("one");
     expect(other.isUnanswered(["no"], isAnswer)).toBe(false);
-    const none = await findingsWith(TABLE_FINDINGS_TABLE.replace("run\t1\t0\t0\tends\n", "").replace("mitigation\t1\t0\tmissing\n", ""));
+    expect(other.joinsRun(4, 9)).toBe(true);
+    const none = await findingsWith(TABLE_FINDINGS_TABLE.replace("run\t1\t0\t0\tends\n", "").replace("mitigation\t1\t0\tmissing\n", "")
+      .replace("present\t1\t0\tbegins\n", ""));
     expect(() => none.naming(1, 9)).toThrow('has no line that begins with "run\t1\t0\t0\t"');
     expect(() => none.isUnanswered(["no"], isAnswer)).toThrow('has no line that begins with "mitigation\t1\t0\t"');
+    expect(() => none.joinsRun(4, 9)).toThrow('has no line that begins with "present\t1\t0\t"');
   });
 });
 

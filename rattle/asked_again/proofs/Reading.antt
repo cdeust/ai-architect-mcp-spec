@@ -3,14 +3,14 @@
 from Rattle.decision_table.specs use Fits, is_in_line, read
 from Rattle.decision_table.specs.Lemmas.Reading use reads_back
 from Rattle.asked_again.specs use
-    plan_draft, plan_draft_cells, plan_draft_name, plan_draft_of, plan_draft_section, reply,
-    reply_cells, reply_name, reply_of, reply_section, round, round_cells, round_name, round_of,
-    round_section, section_draft, section_draft_cells, section_draft_name, section_draft_of,
-    section_draft_section, table
+    finding, finding_cells, finding_name, finding_of, finding_section, plan_draft, plan_draft_cells,
+    plan_draft_name, plan_draft_of, plan_draft_section, reply, reply_cells, reply_name, reply_of,
+    reply_section, round, round_cells, round_name, round_of, round_section, section_draft,
+    section_draft_cells, section_draft_name, section_draft_of, section_draft_section, table
 from Rattle.asked_again.types use
-    Again, Attempt, Charged, DraftedAgain, Ended, Failed, Fewer, Hearing, Next, Passed, PlanDraft,
-    Reading, Refused, Repeated, Reply, Retried, Reviewed, Round, SectionDraft, Settled, Taken,
-    Unusable
+    Again, Attempt, CameBack, Charged, Different, DraftedAgain, Ended, Failed, Fewer, Findings,
+    Hearing, Likeness, Next, Passed, PlanDraft, Reading, Refused, Repeated, Reply, Retried,
+    Reviewed, Round, SectionDraft, Settled, Taken, Unusable
 from Rattle.row_search.specs use answer_name, held, held_cells, held_section
 from Rattle.row_search.specs.Lemmas.Search use held_fits
 from Rattle.row_search.types use Tally
@@ -57,13 +57,21 @@ section_draft_fits : Fits section_draft_section
 section_draft_fits =
     (refl, refl, refl, λ (cells : List Bool). section_draft_name_fits (section_draft (section_draft_of cells)))
 
+finding_name_fits : (it : Likeness) → is_in_line (finding_name it) ≡ true
+finding_name_fits CameBack = refl
+finding_name_fits Different = refl
+
+finding_fits : Fits finding_section
+finding_fits =
+    (refl, refl, refl, λ (cells : List Bool). finding_name_fits (finding (finding_of cells)))
+
 pub reads_held : (it : Tally)
     → read held_section.name (held_cells it) table ≡ some (answer_name (held it))
 reads_held it =
     reads_back
       []
       held_section
-      [ round_section, reply_section, plan_draft_section, section_draft_section ]
+      [ round_section, reply_section, plan_draft_section, section_draft_section, finding_section ]
       (held_cells it)
       tt
       held_fits refl
@@ -74,7 +82,7 @@ reads_round it =
     reads_back
       [ held_section ]
       round_section
-      [ reply_section, plan_draft_section, section_draft_section ]
+      [ reply_section, plan_draft_section, section_draft_section, finding_section ]
       (round_cells it)
       ((refl, held_fits), tt)
       round_fits refl
@@ -85,7 +93,7 @@ reads_reply it =
     reads_back
       [ held_section, round_section ]
       reply_section
-      [ plan_draft_section, section_draft_section ]
+      [ plan_draft_section, section_draft_section, finding_section ]
       (reply_cells it)
       ((refl, held_fits), ((refl, round_fits), tt))
       reply_fits refl
@@ -96,7 +104,7 @@ reads_plan_draft it =
     reads_back
       [ held_section, round_section, reply_section ]
       plan_draft_section
-      [ section_draft_section ]
+      [ section_draft_section, finding_section ]
       (plan_draft_cells it)
       ((refl, held_fits), ((refl, round_fits), ((refl, reply_fits), tt)))
       plan_draft_fits refl
@@ -107,7 +115,18 @@ reads_section_draft it =
     reads_back
       [ held_section, round_section, reply_section, plan_draft_section ]
       section_draft_section
-      []
+      [ finding_section ]
       (section_draft_cells it)
       ((refl, held_fits), ((refl, round_fits), ((refl, reply_fits), ((refl, plan_draft_fits), tt))))
       section_draft_fits refl
+
+pub reads_finding : (it : Findings)
+    → read finding_section.name (finding_cells it) table ≡ some (finding_name (finding it))
+reads_finding it =
+    reads_back
+      [ held_section, round_section, reply_section, plan_draft_section, section_draft_section ]
+      finding_section
+      []
+      (finding_cells it)
+      ((refl, held_fits), ((refl, round_fits), ((refl, reply_fits), ((refl, plan_draft_fits), ((refl, section_draft_fits), tt)))))
+      finding_fits refl

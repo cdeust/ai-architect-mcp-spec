@@ -6,9 +6,9 @@
  * program that is proved to print its decisions and nothing else. This module
  * holds no rule of its own: it gives the facts, and the one reader of the
  * proved tables gives the answer. That every missing number is told, however
- * wide a gap, is proved in `proofs/Missing.antt`, and that one answer
- * completes a risk, whatever the number of its cells, in `proofs/Rows.antt`
- * (docs/design/proved-limits.md).
+ * wide a gap, and each number that is there and no other, is proved in
+ * `proofs/Numbers.antt`, and that one answer completes a risk, whatever the
+ * number of its cells, in `proofs/Rows.antt` (docs/design/proved-limits.md).
  */
 import { provedTable } from "@prd-gen/core";
 import { TABLE_FINDINGS_TABLE } from "./table-findings.table.js";
@@ -20,6 +20,10 @@ export type Naming = "nothing" | "one" | "both" | "ends";
 
 export const naming = (first: number, last: number): Naming =>
   decide("run", [first <= last, first === last, last === first + 1]) as Naming;
+
+/** Whether a number that a section uses is named with those before it: `last` ends the open run, if one is open. */
+export const joinsRun = (last: number | undefined, one: number): boolean =>
+  decide("present", [last !== undefined, last !== undefined && one === last + 1]) === "joins";
 
 /**
  * Whether a row of a table of risks says nothing of what is done.

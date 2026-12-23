@@ -32,7 +32,7 @@ Refused: work_size/src/main.rt
 
 --- a/asked_again/src/main.rt
 +++ b/asked_again/src/main.rt
-@@ -49,5 +49,5 @@
+@@ -50,5 +50,5 @@
          return Next::Fewer;
      }
 -    if it.allowance_left && it.brings_new { Next::Charged } else { Next::Ended }
@@ -86,7 +86,7 @@ Refused: work_size/src/main.rt
  
 --- a/reply_pages/src/main.rt
 +++ b/reply_pages/src/main.rt
-@@ -36,7 +36,4 @@
+@@ -37,7 +37,4 @@
      ensures { result ≡ specs.reply it }
  {
 -    if it.refusal {

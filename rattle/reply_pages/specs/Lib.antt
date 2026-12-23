@@ -1,6 +1,6 @@
 -- How an answer that is longer than one response is given.
 
-from Prim.Native.Nat use suc, ℕ, ◌+◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌-◌, ◌+◌
 pub from Rattle.decision_table.specs use Exits, Own, Printing, all_calls
 from Rattle.decision_table.specs use Section, ascii, tables
 from native.Bool use eqb, ltb
@@ -8,9 +8,10 @@ from native.List use drop, get_or, length, take
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from Rattle.reply_pages.types use
-    ActionLeft, Another, Beginning, ByPage, ContentLeft, EmptyPage, Envelope, Following, Giving,
-    InOne, LastPage, LaterPromptsLeft, NoNumber, Page, PageEnd, PastTheEnd, Position, PromptsLeft,
-    Reply, Shedding, Untouched
+    ActionLeft, Another, Beginning, ByPage, ContentLeft, EmptyPage, Envelope, Following, Found,
+    Giving, InOne, Itself, LastPage, LaterPromptsLeft, Line, Longer, Measure, NoNumber, Page,
+    PageEnd, Part, PastTheEnd, Position, PromptsLeft, Reply, Search, Shedding, Shorter, Standing,
+    Untouched
 -- MEANING
 -- ---- One row
 
@@ -39,6 +40,17 @@ envelope it =
       (cond (cond (cond it.is_batch false true) true (cond it.fits_bare false true)) ActionLeft
       (cond it.fits_with_one LaterPromptsLeft
       PromptsLeft)))
+
+abbrev pub count : Measure → Search
+count it =
+    cond (cond it.between false true) Found
+      (cond it.fits Longer
+      Shorter)
+
+abbrev pub stub : Part → Standing
+stub it =
+    cond (cond (cond it.stays false true) it.longer false) Line
+      Itself
 
 -- ---- A host that reads a text by its pages, for any text and any size of each page
 
@@ -72,6 +84,74 @@ abbrev pub pages_read : (text : List ℕ) (offset : ℕ) (more : List ℕ) → �
 pages_read text offset [] = 0
 pages_read text offset (extra ∷ later) =
     suc (cond (goes_on (next (end_at text offset (suc extra)))) (pages_read text (offset + suc extra) later) 0)
+
+-- ---- How many items one response holds, for any sizes
+
+abbrev pub is_found : Search → Bool
+is_found Found = true
+is_found Longer = false
+is_found Shorter = false
+
+-- The longest count that is known to fit, and the shortest that is known not to, once `middle` was measured.
+abbrev pub fit_after : Search → (fit middle : ℕ) → ℕ
+fit_after Found fit middle = fit
+fit_after Longer fit middle = middle
+fit_after Shorter fit middle = fit
+
+abbrev pub over_after : Search → (over middle : ℕ) → ℕ
+over_after Found over middle = over
+over_after Longer over middle = over
+over_after Shorter over middle = middle
+
+abbrev pub measured : (fits : ℕ → Bool) (fit over middle : ℕ) → Search
+measured fits fit over middle = count (record { between = ltb (suc fit) over; fits = fits middle; })
+
+-- `pick` is any choice of the count to measure next, and `tries` how many may be measured.
+abbrev pub longest_from : (fits : ℕ → Bool) (pick : ℕ → ℕ → ℕ) (tries fit over : ℕ) → ℕ
+longest_from fits pick zero fit over = fit
+longest_from fits pick (suc left) fit over =
+    cond (is_found (measured fits fit over (pick fit over))) fit
+      (longest_from fits pick left
+        (fit_after (measured fits fit over (pick fit over)) fit (pick fit over))
+        (over_after (measured fits fit over (pick fit over)) over (pick fit over)))
+
+-- What the server measures next: about twice what fits, until the middle is nearer. So it never measures much more
+-- than it can send, however much remains.
+abbrev pub half : ℕ → ℕ
+half zero = 0
+half (suc zero) = 0
+half (suc (suc more)) = suc (half more)
+
+abbrev pub next_count : (fit over : ℕ) → ℕ
+next_count fit over = cond (ltb (suc (fit + fit)) (half (fit + over))) (suc (fit + fit)) (half (fit + over))
+
+-- A page holds one item as soon as there is one, whatever its size.
+abbrev pub one_of : (remaining : ℕ) → ℕ
+one_of remaining = cond (ltb 0 remaining) 1 0
+
+abbrev pub items_held : (fits : ℕ → Bool) (pick : ℕ → ℕ → ℕ) (remaining : ℕ) → ℕ
+items_held fits pick remaining = longest_from fits pick remaining (one_of remaining) (suc remaining)
+
+-- ---- The length of an answer whose first `kept` parts stay
+
+pub record Sized : Type 0 where
+  pub part : ℕ
+  pub line : ℕ
+
+abbrev pub part_at : (kept : ℕ) → Sized → Part
+part_at kept it = record { stays = ltb 0 kept; longer = ltb it.line it.part; }
+
+abbrev pub length_as : Standing → Sized → ℕ
+length_as Itself it = it.part
+length_as Line it = it.line
+
+abbrev pub length_sent : (kept : ℕ) → List Sized → ℕ
+length_sent kept [] = 0
+length_sent kept (it ∷ later) = length_as (stub (part_at kept it)) it + length_sent (kept - 1) later
+
+abbrev pub length_whole : List Sized → ℕ
+length_whole [] = 0
+length_whole (it ∷ later) = it.part + length_whole later
 
 -- ---- The table
 
@@ -187,9 +267,60 @@ envelope_section = record {
   answer = envelope_answer;
 }
 
+abbrev pub count_name : Search → List ℕ
+count_name Found = ascii "found"
+count_name Longer = ascii "longer"
+count_name Shorter = ascii "shorter"
+
+abbrev pub count_cells : Measure → List Bool
+count_cells it =
+    [ it.between, it.fits ]
+
+abbrev pub count_of : (cells : List Bool) → Measure
+count_of cells = record {
+  between = get_or cells 0 false;
+  fits = get_or cells 1 false;
+}
+
+abbrev pub count_answer : (cells : List Bool) → List ℕ
+count_answer cells = count_name (count (count_of cells))
+
+abbrev pub count_section : Section
+count_section = record {
+  name = ascii "count\t";
+  title = ascii "between\tfits\tcount";
+  columns = 2;
+  answer = count_answer;
+}
+
+abbrev pub stub_name : Standing → List ℕ
+stub_name Itself = ascii "itself"
+stub_name Line = ascii "stub"
+
+abbrev pub stub_cells : Part → List Bool
+stub_cells it =
+    [ it.stays, it.longer ]
+
+abbrev pub stub_of : (cells : List Bool) → Part
+stub_of cells = record {
+  stays = get_or cells 0 false;
+  longer = get_or cells 1 false;
+}
+
+abbrev pub stub_answer : (cells : List Bool) → List ℕ
+stub_answer cells = stub_name (stub (stub_of cells))
+
+abbrev pub stub_section : Section
+stub_section = record {
+  name = ascii "stub\t";
+  title = ascii "stays\tlonger\tstub";
+  columns = 2;
+  answer = stub_answer;
+}
+
 abbrev pub table : List ℕ
 table =
-    tables [ reply_section, page_section, next_section, envelope_section ]
+    tables [ reply_section, page_section, next_section, envelope_section, count_section, stub_section ]
 
 -- The committed file: the table as a constant of TypeScript. The table has no backquote, no backslash and no
 -- dollar sign, so that the constant is the table itself.

@@ -9,8 +9,8 @@ from native.List use get_or
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from Rattle.table_findings.types use
-    Alone, Both, Complete, Ends, Headers, Missing, Mitigation, Naming, Nothing, Risk, Run, Traced,
-    Tracing, Untraced
+    Alone, BeginsRun, Both, Complete, Ends, Grouping, Headers, JoinsRun, Missing, Mitigation,
+    Naming, Nothing, Present, Risk, Run, Traced, Tracing, Untraced
 -- MEANING
 -- ---- One row
 
@@ -30,6 +30,11 @@ abbrev pub traceability : Headers → Tracing
 traceability it =
     cond (cond it.has_requirements (cond it.has_source false true) false) Untraced
       Traced
+
+abbrev pub present : Present → Grouping
+present it =
+    cond (cond it.opened it.follows false) JoinsRun
+      BeginsRun
 
 -- ---- The numbers that a finding tells
 
@@ -59,6 +64,22 @@ told_missing low (high ∷ later) number =
 abbrev pub last_of : (low : ℕ) → (later : List ℕ) → ℕ
 last_of low [] = low
 last_of low (high ∷ later) = last_of high later
+
+-- ---- The numbers that are there
+
+abbrev pub is_joined : Grouping → Bool
+is_joined JoinsRun = true
+is_joined BeginsRun = false
+
+abbrev pub joins : (last one : ℕ) → Bool
+joins last one = is_joined (present (record { opened = true; follows = eqb one (suc last); }))
+
+-- What a finding tells, once the run from `first` to `last` is open.
+abbrev pub told_present : (first last : ℕ) → (later : List ℕ) → (number : ℕ) → Bool
+told_present first last [] number = is_told first last number
+told_present first last (one ∷ later) number =
+    cond (joins last one) (told_present first one later number)
+      (cond (is_told first last number) true (told_present one one later number))
 
 -- ---- The cells of a risk
 
@@ -149,9 +170,34 @@ traceability_section = record {
   answer = traceability_answer;
 }
 
+abbrev pub present_name : Grouping → List ℕ
+present_name JoinsRun = ascii "joins"
+present_name BeginsRun = ascii "begins"
+
+abbrev pub present_cells : Present → List Bool
+present_cells it =
+    [ it.opened, it.follows ]
+
+abbrev pub present_of : (cells : List Bool) → Present
+present_of cells = record {
+  opened = get_or cells 0 false;
+  follows = get_or cells 1 false;
+}
+
+abbrev pub present_answer : (cells : List Bool) → List ℕ
+present_answer cells = present_name (present (present_of cells))
+
+abbrev pub present_section : Section
+present_section = record {
+  name = ascii "present\t";
+  title = ascii "opened\tfollows\tpresent";
+  columns = 2;
+  answer = present_answer;
+}
+
 abbrev pub table : List ℕ
 table =
-    tables [ held_section, run_section, mitigation_section, traceability_section ]
+    tables [ held_section, run_section, mitigation_section, traceability_section, present_section ]
 
 -- The committed file: the table as a constant of TypeScript. The table has no backquote, no backslash and no
 -- dollar sign, so that the constant is the table itself.

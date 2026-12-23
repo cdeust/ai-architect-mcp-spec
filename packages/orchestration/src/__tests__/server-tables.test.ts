@@ -10,9 +10,10 @@ const start: Rule = (limited, isNumber, hasRoom) => {
   if (limited && !isNumber) return "run_limit_invalid";
   return limited && !hasRoom ? "run_capacity_exceeded" : "starts";
 };
-const grounding: Rule = (given, planning) => {
-  if (given) return planning ? "read" : "plan_grounding_requires_step";
-  return "absent";
+const grounding: Rule = (given, planning, reviewed) => {
+  if (!given) return "absent";
+  if (!planning) return "plan_grounding_requires_step";
+  return reviewed ? "plan_define_mismatch" : "read";
 };
 const memory: Rule = (idle, finished, written) => {
   if (idle && finished) return "dropped";
@@ -25,7 +26,7 @@ describeTable("the runs of the server", {
   file: new URL("../decisions/server-runs.table.ts", import.meta.url), text: SERVER_RUNS_TABLE,
   decisions: {
     start: { columns: "limited is_number has_room", rule: start },
-    grounding: { columns: "given planning", rule: grounding },
+    grounding: { columns: "given planning reviewed", rule: grounding },
     memory: { columns: "idle finished written", rule: memory },
     file: { columns: "partial in_use ended abandoned", rule: file },
   },
@@ -39,7 +40,8 @@ describeReaders("the runs of the server", SERVER_RUNS_TABLE, async (text) => {
   return {
     start: { facts: 3, expected: start, read: ([limited, isNumber, hasRoom]) =>
       module.admission({ limited: limited!, isNumber: isNumber!, hasRoom: hasRoom! }) },
-    grounding: { facts: 2, expected: grounding, read: ([given, planning]) => module.observations({ given: given!, planning: planning! }) },
+    grounding: { facts: 3, expected: grounding, read: ([given, planning, reviewed]) =>
+      module.observations({ given: given!, planning: planning!, reviewed: reviewed! }) },
     memory: { facts: 3, expected: memory, read: ([idle, finished, written]) =>
       module.holding({ idle: idle!, finished: finished!, written: written! }) },
     file: { facts: 4, expected: (...facts) => file(...facts) === "removed", read: ([partial, inUse, ended, abandoned]) =>
@@ -61,6 +63,11 @@ const envelope: Rule = (fits, isFile, isBatch, fitsBare, fitsWithOne) => {
   if (!isBatch || !fitsBare) return "action";
   return fitsWithOne ? "later_prompts" : "prompts";
 };
+const count: Rule = (between, fits) => {
+  if (!between) return "found";
+  return fits ? "longer" : "shorter";
+};
+const stub: Rule = (stays, longer) => (longer && !stays ? "stub" : "itself");
 
 describeTable("the pages of a reply", {
   file: new URL("../decisions/reply-pages.table.ts", import.meta.url), text: REPLY_PAGES_TABLE,
@@ -69,6 +76,8 @@ describeTable("the pages of a reply", {
     page: { columns: "whole_number inside at_start nothing", rule: page },
     next: { columns: "holds_items more_left", rule: next },
     envelope: { columns: "fits is_file is_batch fits_bare fits_with_one", rule: envelope },
+    count: { columns: "between fits", rule: count },
+    stub: { columns: "stays longer", rule: stub },
   },
 });
 
@@ -84,6 +93,9 @@ describeReaders("the pages of a reply", REPLY_PAGES_TABLE, async (text) => {
       module.isAnotherPage({ holdsItems: holdsItems!, moreLeft: moreLeft! }) },
     envelope: { facts: 5, expected: envelope, read: ([fits, isFile, isBatch, fitsBare, fitsWithOne]) =>
       module.leftOut({ fits: fits!, isFile: isFile!, isBatch: isBatch!, fitsBare: fitsBare!, fitsWithOne: fitsWithOne! }) },
+    count: { facts: 2, expected: count, read: ([between, fits]) => module.searchOn({ between: between!, fits: fits! }) },
+    stub: { facts: 2, expected: (...facts) => stub(...facts) === "stub", read: ([stays, longer]) =>
+      module.isReplaced({ stays: stays!, longer: longer! }) },
   };
 });
 

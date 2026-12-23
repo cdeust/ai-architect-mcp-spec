@@ -26,7 +26,7 @@ Refused: work_size/proofs/Questions.antt
 
 --- a/asked_again/src/main.rt
 +++ b/asked_again/src/main.rt
-@@ -127,7 +127,4 @@
+@@ -128,7 +128,4 @@
      ensures { result ≡ specs.plan_draft it }
  {
 -    if it.covered && it.sent_back {
@@ -103,7 +103,7 @@ Refused: work_size/proofs/Questions.antt
  abbrev pub merge : Pull → Outcome
 --- a/reply_pages/src/main.rt
 +++ b/reply_pages/src/main.rt
-@@ -119,5 +119,5 @@
+@@ -120,5 +120,5 @@
      ensures { result ≡ specs.next it }
  {
 -    if it.holds_items && it.more_left { Following::Another } else { Following::LastPage }
@@ -112,7 +112,7 @@ Refused: work_size/proofs/Questions.antt
  
 --- a/reply_pages/specs/Lib.antt
 +++ b/reply_pages/specs/Lib.antt
-@@ -30,5 +30,5 @@
+@@ -31,5 +31,5 @@
  abbrev pub next : PageEnd → Following
  next it =
 -    cond (cond it.holds_items it.more_left false) Another
@@ -121,7 +121,7 @@ Refused: work_size/proofs/Questions.antt
  
 --- a/server_runs/src/main.rt
 +++ b/server_runs/src/main.rt
-@@ -122,8 +122,5 @@
+@@ -129,8 +129,5 @@
          return Holding::Stays;
      }
 -    if it.finished {
@@ -133,7 +133,7 @@ Refused: work_size/proofs/Questions.antt
  
 --- a/server_runs/specs/Lib.antt
 +++ b/server_runs/specs/Lib.antt
-@@ -32,6 +32,5 @@
+@@ -33,6 +33,5 @@
      cond (cond it.idle false true) Stays
        (cond it.finished Dropped
 -      (cond it.written Leaves

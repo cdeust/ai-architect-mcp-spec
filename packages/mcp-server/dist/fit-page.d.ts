@@ -1,10 +1,4 @@
 /**
- * Page fitting under a response budget, shared by every paged response: the
- * search is stated here once, on sizes alone, so that a pager only says how
- * large a page of `count` items is. Where a page may start and whether one
- * follows is decided in orchestration (decisions/reply-pages.ts).
- */
-/**
  * precondition:  `zeroChars` is the serialized size of a response whose
  *                self-measuring field (`__page.final_chars`) holds 0, an
  *                integer >= 1.
@@ -25,10 +19,11 @@ export declare function selfMeasuredChars(zeroChars: number): number;
  *                not fit: a page holds one item as soon as there is one, so
  *                that a walk along `next_offset` makes progress.
  *
- * The largest fitting count is bracketed by doubling from 1, then found by
- * binary search inside the bracket, so no probe measures more than about
- * twice a page (a binary search over the whole remainder would measure half
- * of it first).
+ * What is measured next is about twice what fits, until the middle is
+ * nearer: no page is measured of more than twice the items it ends up with,
+ * and one (halving from the start would measure half of what remains first).
+ * `proofs/Fitting.antt` of rattle/reply_pages proves the postcondition for
+ * any sizes, and that this choice always lies between the two bounds.
  */
 export declare function largestFittingCount(sizeOf: (count: number) => number, remaining: number, budgetChars: number): number;
 /**

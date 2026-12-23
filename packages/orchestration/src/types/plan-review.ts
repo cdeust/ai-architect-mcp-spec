@@ -5,6 +5,7 @@
  */
 import { z } from "zod";
 import { readableLine, readableText, UNSEEN_CHARACTER_REFUSAL } from "@prd-gen/core";
+import { observations } from "../decisions/server-runs.js";
 import { DefineGroundingSchema, ImpactEvidenceInputSchema } from "../impact-evidence.js";
 import { PolicySkillsSchema } from "../policy-skills.js";
 
@@ -232,7 +233,8 @@ export const PlanningRequestSchema = z.strictObject({
   verdict_cap: z.number().int().positive().safe().optional(),
 })
 // A Plan drawn from a reviewed Define takes its observations from that Define's receipt, never a second set.
-.refine(request => !request.define_grounding_v1 || !request.reviewed_define_v1)
+.refine(({ define_grounding_v1, reviewed_define_v1 }) => ["absent", "read"].includes(
+  observations({ given: define_grounding_v1 !== undefined, planning: true, reviewed: reviewed_define_v1 !== undefined })))
 .refine(({ drafter, reviewer, panel_reviewer }) =>
   drafter.model !== reviewer.model &&
   (!panel_reviewer || (panel_reviewer.model !== drafter.model && panel_reviewer.model !== reviewer.model)));

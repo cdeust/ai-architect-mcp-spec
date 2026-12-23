@@ -7,7 +7,8 @@
  * of its own: it gives the facts, and the one reader of the proved tables gives
  * the answer (`provedTable` of @prd-gen/core). What the loops come to over any
  * number of rounds and of replies is proved in `proofs/Rounds.antt` and
- * `proofs/Replies.antt` (docs/design/proved-limits.md).
+ * `proofs/Replies.antt`, and when a finding came back in
+ * `proofs/Findings.antt` (docs/design/proved-limits.md).
  */
 
 import { provedTable } from "@prd-gen/core";
@@ -72,3 +73,19 @@ export type AfterSectionDraft = "passed" | "again" | "failed";
 
 export const afterSectionDraft = ({ passes, calibrated, attemptLeft, progress }: SectionDraft): AfterSectionDraft =>
   decide("section_draft", [passes, calibrated, attemptLeft, progress]) as AfterSectionDraft;
+
+/** A finding of a review, and one of a review before it. */
+export interface TwoFindings {
+  /** They name one claim, or one axis of the scope review. */
+  readonly sameSubject: boolean;
+  readonly earlierCites: boolean;
+  readonly laterCites: boolean;
+  /** The two cited texts are of one source. */
+  readonly sameSource: boolean;
+  /** One quote holds the other. */
+  readonly oneInOther: boolean;
+}
+
+/** Whether the finding is one that came back after its repair. */
+export const cameBack = ({ sameSubject, earlierCites, laterCites, sameSource, oneInOther }: TwoFindings): boolean =>
+  decide("finding", [sameSubject, earlierCites, laterCites, sameSource, oneInOther]) === "came_back";

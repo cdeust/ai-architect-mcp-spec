@@ -103,8 +103,10 @@ const handleStartPipeline = async ({ feature_description, codebase_path, skip_pr
         return atCapacity;
     // A planning run talks to its host alone (runner.ts): no codebase, no Cortex.
     const planningRun = plan_step !== undefined;
-    const observed = observations({ given: define_grounding_v1 !== undefined, planning: planningRun });
-    if (observed === "plan_grounding_requires_step")
+    const observed = observations({
+        given: define_grounding_v1 !== undefined, planning: planningRun, reviewed: reviewed_define_v1 !== undefined,
+    });
+    if (observed !== "absent" && observed !== "read")
         return planRefusal(observed);
     if (planning_stage && (!accepted_intent_v1 || !prd_context || !feature_description.trim())) {
         return planRefusal("plan_stage_incomplete");

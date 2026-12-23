@@ -6,7 +6,8 @@
  * no rule of its own: it gives the facts, and the one reader of the proved
  * tables gives the answer. That the pages along the next offset are the whole
  * text, for any text and any size of each page, is proved in
- * `proofs/Walk.antt` (docs/design/proved-limits.md).
+ * `proofs/Walk.antt`, and that a page holds the most items that fit in
+ * `proofs/Fitting.antt` (docs/design/proved-limits.md).
  */
 import { provedTable } from "@prd-gen/core";
 import { REPLY_PAGES_TABLE } from "./reply-pages.table.js";
@@ -59,6 +60,17 @@ export function nextOffset(offset: number, count: number, total: number): number
   const end = offset + count;
   return isAnotherPage({ holdsItems: count > 0, moreLeft: end < total }) ? end : null;
 }
+
+/** Where the search for the count of a page goes on, between the longest that fits and the shortest that does not. */
+export type Search = "found" | "longer" | "shorter";
+
+/** `between`: a count lies between the two. `fits`: the one that was measured fits. */
+export const searchOn = ({ between, fits }: { readonly between: boolean; readonly fits: boolean }): Search =>
+  decide("count", [between, fits]) as Search;
+
+/** Whether a line stands for a part of an answer that is too long: one that is to go, and is longer than that line. */
+export const isReplaced = ({ stays, longer }: { readonly stays: boolean; readonly longer: boolean }): boolean =>
+  decide("stub", [stays, longer]) === "stub";
 
 /** An answer that holds the action of a run. */
 export interface Envelope {

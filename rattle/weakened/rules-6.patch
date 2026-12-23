@@ -1,0 +1,15 @@
+The code of each rule is no longer what its `specs` say.
+
+reply_pages: rule of stub: a longer line stands for a part.
+
+Refused: reply_pages/src/main.rt
+
+--- a/reply_pages/src/main.rt
++++ b/reply_pages/src/main.rt
+@@ -246,5 +246,5 @@
+     ensures { result ≡ specs.stub it }
+ {
+-    if !it.stays && it.longer { Standing::Line } else { Standing::Itself }
++    if !it.stays { Standing::Line } else { Standing::Itself }
+ }
+ 

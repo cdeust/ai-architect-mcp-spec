@@ -42238,6 +42238,60 @@ function missingPolicy(policy, acceptance) {
   });
 }
 
+// packages/orchestration/dist/decisions/server-runs.table.js
+var SERVER_RUNS_TABLE = `start	limited	is_number	has_room	start
+start	0	0	0	starts
+start	0	0	1	starts
+start	0	1	0	starts
+start	0	1	1	starts
+start	1	0	0	run_limit_invalid
+start	1	0	1	run_limit_invalid
+start	1	1	0	run_capacity_exceeded
+start	1	1	1	starts
+grounding	given	planning	reviewed	grounding
+grounding	0	0	0	absent
+grounding	0	0	1	absent
+grounding	0	1	0	absent
+grounding	0	1	1	absent
+grounding	1	0	0	plan_grounding_requires_step
+grounding	1	0	1	plan_grounding_requires_step
+grounding	1	1	0	read
+grounding	1	1	1	plan_define_mismatch
+memory	idle	finished	written	memory
+memory	0	0	0	stays
+memory	0	0	1	stays
+memory	0	1	0	stays
+memory	0	1	1	stays
+memory	1	0	0	stays
+memory	1	0	1	leaves
+memory	1	1	0	dropped
+memory	1	1	1	dropped
+file	partial	in_use	ended	abandoned	file
+file	0	0	0	0	kept
+file	0	0	0	1	removed
+file	0	0	1	0	removed
+file	0	0	1	1	removed
+file	0	1	0	0	kept
+file	0	1	0	1	kept
+file	0	1	1	0	kept
+file	0	1	1	1	kept
+file	1	0	0	0	kept
+file	1	0	0	1	removed
+file	1	0	1	0	kept
+file	1	0	1	1	removed
+file	1	1	0	0	kept
+file	1	1	0	1	removed
+file	1	1	1	0	kept
+file	1	1	1	1	removed
+`;
+
+// packages/orchestration/dist/decisions/server-runs.js
+var { decide } = provedTable("the runs of the server", SERVER_RUNS_TABLE);
+var admission = ({ limited, isNumber: isNumber3, hasRoom }) => decide("start", [limited, isNumber3, hasRoom]);
+var observations = ({ given, planning, reviewed }) => decide("grounding", [given, planning, reviewed]);
+var holding = ({ idle, finished, written }) => decide("memory", [idle, finished, written]);
+var isRemoved = ({ partial: partial2, inUse, ended: ended2, abandoned }) => decide("file", [partial2, inUse, ended2, abandoned]) === "removed";
+
 // packages/orchestration/dist/impact-evidence.js
 var oid = external_exports.string().regex(/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/);
 var display = external_exports.string().min(1).refine((value) => !/[\p{Cc}\p{Cf}]/u.test(value) && value.isWellFormed());
@@ -42443,7 +42497,7 @@ var PlanningRequestSchema = external_exports.strictObject({
    * in as many invocations as the claims need (self-check-dispatch.ts).
    */
   verdict_cap: external_exports.number().int().positive().safe().optional()
-}).refine((request) => !request.define_grounding_v1 || !request.reviewed_define_v1).refine(({ drafter, reviewer, panel_reviewer }) => drafter.model !== reviewer.model && (!panel_reviewer || panel_reviewer.model !== drafter.model && panel_reviewer.model !== reviewer.model));
+}).refine(({ define_grounding_v1, reviewed_define_v1 }) => ["absent", "read"].includes(observations({ given: define_grounding_v1 !== void 0, planning: true, reviewed: reviewed_define_v1 !== void 0 }))).refine(({ drafter, reviewer, panel_reviewer }) => drafter.model !== reviewer.model && (!panel_reviewer || panel_reviewer.model !== drafter.model && panel_reviewer.model !== reviewer.model));
 var PlanRevisionSchema = external_exports.strictObject({
   run_id: external_exports.string(),
   plan_sha256: Digest,
@@ -42883,7 +42937,7 @@ function clear({ scope_creep, missing_edge_case }) {
 }
 function readReviewedDefine(request) {
   const files = request.reviewed_define_v1;
-  if (!files || request.planning_stage || request.define_grounding_v1)
+  if (!files || request.planning_stage)
     return void 0;
   const parsed = envelope.safeParse(readFile(files.define_handoff_v1));
   const review = receipt.safeParse(readFile(files.define_review_v1));
@@ -43489,11 +43543,11 @@ context	1	1	two
 `;
 
 // packages/verification/dist/claim-evidence.js
-var { decide } = provedTable("the evidence of a claim", CLAIM_EVIDENCE_TABLE);
-var belongsToItem = ({ blank, heading: heading2, deeper, beginsClaim }) => decide("line", [blank, heading2, deeper, beginsClaim]) === "belongs";
+var { decide: decide2 } = provedTable("the evidence of a claim", CLAIM_EVIDENCE_TABLE);
+var belongsToItem = ({ blank, heading: heading2, deeper, beginsClaim }) => decide2("line", [blank, heading2, deeper, beginsClaim]) === "belongs";
 var linesGiven = ({ isRow, itemLines }) => (
   // Stryker disable next-line EqualityOperator: equivalent: an item of two lines gives two either way.
-  decide("context", [isRow, itemLines > 2]) === "item" ? itemLines : 2
+  decide2("context", [isRow, itemLines > 2]) === "item" ? itemLines : 2
 );
 
 // packages/verification/dist/claim-definition.js
@@ -44766,15 +44820,49 @@ section_draft	1	1	0	0	passed
 section_draft	1	1	0	1	passed
 section_draft	1	1	1	0	passed
 section_draft	1	1	1	1	passed
+finding	same_subject	earlier_cites	later_cites	same_source	one_in_other	finding
+finding	0	0	0	0	0	different
+finding	0	0	0	0	1	different
+finding	0	0	0	1	0	different
+finding	0	0	0	1	1	different
+finding	0	0	1	0	0	different
+finding	0	0	1	0	1	different
+finding	0	0	1	1	0	different
+finding	0	0	1	1	1	different
+finding	0	1	0	0	0	different
+finding	0	1	0	0	1	different
+finding	0	1	0	1	0	different
+finding	0	1	0	1	1	different
+finding	0	1	1	0	0	different
+finding	0	1	1	0	1	different
+finding	0	1	1	1	0	different
+finding	0	1	1	1	1	different
+finding	1	0	0	0	0	came_back
+finding	1	0	0	0	1	came_back
+finding	1	0	0	1	0	came_back
+finding	1	0	0	1	1	came_back
+finding	1	0	1	0	0	different
+finding	1	0	1	0	1	different
+finding	1	0	1	1	0	different
+finding	1	0	1	1	1	different
+finding	1	1	0	0	0	different
+finding	1	1	0	0	1	different
+finding	1	1	0	1	0	different
+finding	1	1	0	1	1	different
+finding	1	1	1	0	0	different
+finding	1	1	1	0	1	different
+finding	1	1	1	1	0	different
+finding	1	1	1	1	1	came_back
 `;
 
 // packages/orchestration/dist/decisions/asked-again.js
-var { decide: decide2, select } = provedTable("what is asked again", ASKED_AGAIN_TABLE);
+var { decide: decide3, select } = provedTable("what is asked again", ASKED_AGAIN_TABLE);
 var some = (rows, counts) => select(rows, counts).found;
-var afterRound = ({ nothingOpen, fewer, allowanceLeft, bringsNew }) => decide2("round", [nothingOpen, fewer, allowanceLeft, bringsNew]);
-var afterReply = ({ usable, heardBefore }) => decide2("reply", [usable, heardBefore]);
-var afterPlanDraft = ({ covered, sentBack, namesRefusal, heardBefore }) => decide2("plan_draft", [covered, sentBack, namesRefusal, heardBefore]);
-var afterSectionDraft = ({ passes, calibrated, attemptLeft, progress }) => decide2("section_draft", [passes, calibrated, attemptLeft, progress]);
+var afterRound = ({ nothingOpen, fewer, allowanceLeft, bringsNew }) => decide3("round", [nothingOpen, fewer, allowanceLeft, bringsNew]);
+var afterReply = ({ usable, heardBefore }) => decide3("reply", [usable, heardBefore]);
+var afterPlanDraft = ({ covered, sentBack, namesRefusal, heardBefore }) => decide3("plan_draft", [covered, sentBack, namesRefusal, heardBefore]);
+var afterSectionDraft = ({ passes, calibrated, attemptLeft, progress }) => decide3("section_draft", [passes, calibrated, attemptLeft, progress]);
+var cameBack = ({ sameSubject, earlierCites, laterCites, sameSource, oneInOther }) => decide3("finding", [sameSubject, earlierCites, laterCites, sameSource, oneInOther]) === "came_back";
 
 // packages/orchestration/dist/handlers/match-offered-option.js
 function normalize(text3) {
@@ -46821,7 +46909,7 @@ opt_out	1	1	opts_out
 `;
 
 // packages/validation/dist/hard-output-rules/rules/text-blocks.js
-var { decide: decide3 } = provedTable("the blocks of a text", TEXT_BLOCKS_TABLE);
+var { decide: decide4 } = provedTable("the blocks of a text", TEXT_BLOCKS_TABLE);
 var HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
 var ENTRY = /^[ \t]*(?:[-*+][ \t]|\d+[.)][ \t]|\|)/;
 var LEAD = /:(?:\*\*|__)?[ \t]*$|^[ \t]*(?:\*\*|__)[^*_]+(?:\*\*|__)[ \t]*$/;
@@ -46831,7 +46919,7 @@ function blocksOf(content) {
   let open2 = false;
   for (const line of content.split(/\r?\n/)) {
     const heading2 = HEADING.test(line);
-    const joining = decide3("line", [line.trim() === "", open2, heading2 || ENTRY.test(line)]);
+    const joining = decide4("line", [line.trim() === "", open2, heading2 || ENTRY.test(line)]);
     if (joining === "joins")
       blocks3.push(`${blocks3.pop()}
 ${line}`);
@@ -46843,7 +46931,7 @@ ${line}`);
 }
 function introducedUntil(blocks3, at) {
   let end = at + 1;
-  const extent = decide3("introduces", [
+  const extent = decide4("introduces", [
     HEADING.test(blocks3[at]),
     LEAD.test(blocks3[at]),
     HEADING.test(blocks3[end]),
@@ -46868,7 +46956,7 @@ function textBlocks(content) {
     return { text: text3, scope: scope2 };
   });
 }
-var isOptOut = ({ namesTopic, saysNo }) => decide3("opt_out", [namesTopic, saysNo]) === "opts_out";
+var isOptOut = ({ namesTopic, saysNo }) => decide4("opt_out", [namesTopic, saysNo]) === "opts_out";
 
 // packages/validation/dist/hard-output-rules/rules/lexicon.js
 var LEXICON = {
@@ -53266,13 +53354,19 @@ traceability	0	0	traced
 traceability	0	1	traced
 traceability	1	0	untraced
 traceability	1	1	traced
+present	opened	follows	present
+present	0	0	begins
+present	0	1	begins
+present	1	0	begins
+present	1	1	joins
 `;
 
 // packages/validation/dist/hard-output-rules/rules/table-findings.js
-var { decide: decide4, select: select2 } = provedTable("the findings on tables", TABLE_FINDINGS_TABLE);
-var naming = (first, last) => decide4("run", [first <= last, first === last, last === first + 1]);
-var isUnanswered = (actions, isAnswer) => decide4("mitigation", [actions.length > 0, select2(actions, isAnswer).found]) === "missing";
-var isUntraced = ({ hasRequirements, hasSource }) => decide4("traceability", [hasRequirements, hasSource]) === "untraced";
+var { decide: decide5, select: select2 } = provedTable("the findings on tables", TABLE_FINDINGS_TABLE);
+var naming = (first, last) => decide5("run", [first <= last, first === last, last === first + 1]);
+var joinsRun = (last, one) => decide5("present", [last !== void 0, last !== void 0 && one === last + 1]) === "joins";
+var isUnanswered = (actions, isAnswer) => decide5("mitigation", [actions.length > 0, select2(actions, isAnswer).found]) === "missing";
+var isUntraced = ({ hasRequirements, hasSource }) => decide5("traceability", [hasRequirements, hasSource]) === "untraced";
 
 // packages/validation/dist/hard-output-rules/rules/listed-ids.js
 function namedRuns(prefix, runs2) {
@@ -53287,7 +53381,7 @@ function presentIds(prefix, sorted) {
   const runs2 = [];
   for (const n of sorted) {
     const run = runs2.at(-1);
-    if (run !== void 0 && run[1] === n - 1)
+    if (joinsRun(run?.[1], n))
       run[1] = n;
     else
       runs2.push([n, n]);
@@ -53444,11 +53538,11 @@ mention	1	1	1	on_itself
 `;
 
 // packages/validation/dist/stated-dependencies.js
-var { decide: decide5 } = provedTable("the dependencies of a text", STATED_DEPENDENCIES_TABLE);
-var standsUnder = ({ heading: heading2, opensItem }) => decide5("line", [heading2, opensItem]);
-var ownerOf = ({ onLine, opened, named }) => decide5("owner", [onLine, opened, named]);
-var isSaidOf = ({ shares, relative, nearest, before }) => decide5("word", [shares, relative, nearest, before]) === "of_it";
-var isOnItself = ({ needs, first, opens }) => decide5("mention", [needs, first, opens]) === "on_itself";
+var { decide: decide6 } = provedTable("the dependencies of a text", STATED_DEPENDENCIES_TABLE);
+var standsUnder = ({ heading: heading2, opensItem }) => decide6("line", [heading2, opensItem]);
+var ownerOf = ({ onLine, opened, named }) => decide6("owner", [onLine, opened, named]);
+var isSaidOf = ({ shares, relative, nearest, before }) => decide6("word", [shares, relative, nearest, before]) === "of_it";
+var isOnItself = ({ needs, first, opens }) => decide6("mention", [needs, first, opens]) === "on_itself";
 
 // packages/validation/dist/hard-output-rules/rules/quality-rules.js
 var STATEMENT_PARTS = /\b(?<id>(?:STORY|US|EPIC|N?FR)-\d+)\b|\b(?<word>depends[ \t]+on|blocked[ \t]+by|requires)\b|(?<stop>[.;](?=\s))|(?<shares>,|\b(?:and|or|but)\b)|\b(?<relative>which|that)\b|\b(?<between>is|are|also|then|it|this)\b|(?<text>\w+)|\S/gi;
@@ -60488,10 +60582,10 @@ drive	1	1	1	stopped
 `;
 
 // packages/orchestration/dist/decisions/work-size.js
-var { decide: decide6 } = provedTable("how much a run asks", WORK_SIZE_TABLE);
-var judging = ({ capped, exceeds, automatic }) => decide6("verdicts", [capped, exceeds, automatic]);
-var joinsInvocation = ({ opened, holdsClaim, withinAction, withinTwice }) => decide6("group", [opened, holdsClaim, withinAction, withinTwice]) === "joins";
-var afterClarification = ({ asked, proceeds, belowMinimum }) => decide6("clarification", [asked, proceeds, belowMinimum]);
+var { decide: decide7 } = provedTable("how much a run asks", WORK_SIZE_TABLE);
+var judging = ({ capped, exceeds, automatic }) => decide7("verdicts", [capped, exceeds, automatic]);
+var joinsInvocation = ({ opened, holdsClaim, withinAction, withinTwice }) => decide7("group", [opened, holdsClaim, withinAction, withinTwice]) === "joins";
+var afterClarification = ({ asked, proceeds, belowMinimum }) => decide7("clarification", [asked, proceeds, belowMinimum]);
 
 // packages/orchestration/dist/handlers/clarification.js
 var QUESTION_ID_ANSWER = "clarification_answer";
@@ -63265,13 +63359,18 @@ function acceptedSpans(state, findings, allSpans) {
   return uniqueSourceSpans(allSpans.filter(({ claim_id, section_type, span }) => accepted.has(claim_id) && !refusedSpanKeys.has(`${section_type}\0${span}`)).map(({ section_type, span }) => ({ section: section_type, span })));
 }
 var words = (quote) => quote.replace(/\s+/g, " ").trim();
+var oneHoldsOther = (before, after) => before.includes(after) || after.includes(before);
 function sameFinding(earlier, later) {
-  if (earlier.subject !== later.subject)
-    return false;
-  if (!earlier.cited || !later.cited)
-    return earlier.cited === later.cited;
-  const [before, after] = [words(earlier.cited.quote), words(later.cited.quote)];
-  return earlier.cited.source_id === later.cited.source_id && (before.includes(after) || after.includes(before));
+  const [before, after] = [earlier.cited, later.cited];
+  const sameSubject = earlier.subject === later.subject;
+  return cameBack({
+    sameSubject,
+    earlierCites: before !== void 0,
+    laterCites: after !== void 0,
+    sameSource: before?.source_id === after?.source_id,
+    // No quote is read for findings of two subjects: each round is compared with every one before it.
+    oneInOther: before !== void 0 && after !== void 0 && sameSubject && oneHoldsOther(words(before.quote), words(after.quote))
+  });
 }
 function mayRevise(state) {
   const rounds = state.define_revision.rounds;
@@ -63891,75 +63990,37 @@ envelope	1	1	1	0	0	nothing
 envelope	1	1	1	0	1	nothing
 envelope	1	1	1	1	0	nothing
 envelope	1	1	1	1	1	nothing
+count	between	fits	count
+count	0	0	found
+count	0	1	found
+count	1	0	shorter
+count	1	1	longer
+stub	stays	longer	stub
+stub	0	0	itself
+stub	0	1	stub
+stub	1	0	itself
+stub	1	1	itself
 `;
 
 // packages/orchestration/dist/decisions/reply-pages.js
-var { decide: decide7 } = provedTable("the pages of a reply", REPLY_PAGES_TABLE);
-var isGivenInOne = ({ refusal: refusal4, pageAsked, servedWhole, fits }) => decide7("reply", [refusal4, pageAsked, servedWhole, fits]) === "one";
+var { decide: decide8 } = provedTable("the pages of a reply", REPLY_PAGES_TABLE);
+var isGivenInOne = ({ refusal: refusal4, pageAsked, servedWhole, fits }) => decide8("reply", [refusal4, pageAsked, servedWhole, fits]) === "one";
 function offsetRefusal({ name: name325, offset, total, holds }) {
-  const start = decide7("page", [Number.isSafeInteger(offset) && offset >= 0, offset < total, offset === 0, total === 0]);
+  const start = decide8("page", [Number.isSafeInteger(offset) && offset >= 0, offset < total, offset === 0, total === 0]);
   if (start === "no_number")
     return { error: `${name325} ${offset} is not a non-negative integer` };
   if (start === "past_the_end")
     return { error: `${name325} ${offset} out of range: ${holds}` };
   return void 0;
 }
-var isAnotherPage = ({ holdsItems, moreLeft }) => decide7("next", [holdsItems, moreLeft]) === "another";
+var isAnotherPage = ({ holdsItems, moreLeft }) => decide8("next", [holdsItems, moreLeft]) === "another";
 function nextOffset(offset, count3, total) {
   const end = offset + count3;
   return isAnotherPage({ holdsItems: count3 > 0, moreLeft: end < total }) ? end : null;
 }
-var leftOut = ({ fits, isFile, isBatch, fitsBare, fitsWithOne }) => decide7("envelope", [fits, isFile, isBatch, fitsBare, fitsWithOne]);
-
-// packages/orchestration/dist/decisions/server-runs.table.js
-var SERVER_RUNS_TABLE = `start	limited	is_number	has_room	start
-start	0	0	0	starts
-start	0	0	1	starts
-start	0	1	0	starts
-start	0	1	1	starts
-start	1	0	0	run_limit_invalid
-start	1	0	1	run_limit_invalid
-start	1	1	0	run_capacity_exceeded
-start	1	1	1	starts
-grounding	given	planning	grounding
-grounding	0	0	absent
-grounding	0	1	absent
-grounding	1	0	plan_grounding_requires_step
-grounding	1	1	read
-memory	idle	finished	written	memory
-memory	0	0	0	stays
-memory	0	0	1	stays
-memory	0	1	0	stays
-memory	0	1	1	stays
-memory	1	0	0	stays
-memory	1	0	1	leaves
-memory	1	1	0	dropped
-memory	1	1	1	dropped
-file	partial	in_use	ended	abandoned	file
-file	0	0	0	0	kept
-file	0	0	0	1	removed
-file	0	0	1	0	removed
-file	0	0	1	1	removed
-file	0	1	0	0	kept
-file	0	1	0	1	kept
-file	0	1	1	0	kept
-file	0	1	1	1	kept
-file	1	0	0	0	kept
-file	1	0	0	1	removed
-file	1	0	1	0	kept
-file	1	0	1	1	removed
-file	1	1	0	0	kept
-file	1	1	0	1	removed
-file	1	1	1	0	kept
-file	1	1	1	1	removed
-`;
-
-// packages/orchestration/dist/decisions/server-runs.js
-var { decide: decide8 } = provedTable("the runs of the server", SERVER_RUNS_TABLE);
-var admission = ({ limited, isNumber: isNumber3, hasRoom }) => decide8("start", [limited, isNumber3, hasRoom]);
-var observations = ({ given, planning }) => decide8("grounding", [given, planning]);
-var holding = ({ idle, finished, written }) => decide8("memory", [idle, finished, written]);
-var isRemoved = ({ partial: partial2, inUse, ended: ended2, abandoned }) => decide8("file", [partial2, inUse, ended2, abandoned]) === "removed";
+var searchOn = ({ between, fits }) => decide8("count", [between, fits]);
+var isReplaced = ({ stays, longer }) => decide8("stub", [stays, longer]) === "stub";
+var leftOut = ({ fits, isFile, isBatch, fitsBare, fitsWithOne }) => decide8("envelope", [fits, isFile, isBatch, fitsBare, fitsWithOne]);
 
 // packages/orchestration/dist/terminal-run.js
 function isTerminalRun(state) {
@@ -64375,25 +64436,20 @@ function selfMeasuredChars(zeroChars) {
 function largestFittingCount(sizeOf, remaining, budgetChars) {
   let fit = Math.min(1, remaining);
   let over = remaining + 1;
-  for (let probe = 2; probe <= remaining; probe *= 2) {
-    if (sizeOf(probe) > budgetChars) {
-      over = probe;
-      break;
-    }
-    fit = probe;
-  }
-  let lo = fit + 1;
-  let hi = over - 1;
-  while (lo <= hi) {
-    const mid = lo + hi >>> 1;
-    if (sizeOf(mid) <= budgetChars) {
-      fit = mid;
-      lo = mid + 1;
-    } else {
-      hi = mid - 1;
+  for (; ; ) {
+    const between = fit + 1 < over;
+    const middle = Math.min(2 * fit + 1, Math.floor((fit + over) / 2));
+    switch (searchOn({ between, fits: between && sizeOf(middle) <= budgetChars })) {
+      case "found":
+        return fit;
+      case "longer":
+        fit = middle;
+        break;
+      case "shorter":
+        over = middle;
+        break;
     }
   }
-  return fit;
 }
 function largestFittingPage(build, remaining, budgetChars) {
   return build(largestFittingCount((count3) => build(count3).__page.final_chars, remaining, budgetChars));
@@ -108714,7 +108770,7 @@ function withActionShed(payload, whole, seal) {
     hint: `re-fetch via get_pipeline_state(run_id, format:"action"), which serves it whole, a batch by pages of whole invocations (follow __page.next_offset as invocation_offset until it is null); with text_offset: 0, by pages of its text`
   };
   const shed = seal({ ...payload, action: stub }, [{ field: "action", kind: "omitted", reclaimed_chars: chars, next_offset: 0 }]);
-  return shed.__bounded.final_chars < whole.__bounded.final_chars ? shed : whole;
+  return isReplaced({ stays: false, longer: whole.__bounded.final_chars > shed.__bounded.final_chars }) ? shed : whole;
 }
 function batchOf(payload, action) {
   const promptChars = action.invocations.map((inv2) => typeof inv2.prompt === "string" && inv2.prompt.length > 0 ? wireChars2(inv2.prompt) : 0);
@@ -108730,7 +108786,7 @@ function withPromptsKept(batch, kept, seal) {
   const invocations = action.invocations.map((inv2, index2) => {
     const chars = promptChars[index2];
     const stub = stubFor(chars, kept);
-    if (index2 < kept || chars <= stubChars(stub))
+    if (!isReplaced({ stays: index2 < kept, longer: chars > stubChars(stub) }))
       return inv2;
     reclaimed += chars;
     return { ...inv2, prompt: stub };
@@ -109177,8 +109233,12 @@ var handleStartPipeline = async ({ feature_description, codebase_path, skip_pref
   if (atCapacity)
     return atCapacity;
   const planningRun = plan_step !== void 0;
-  const observed = observations({ given: define_grounding_v1 !== void 0, planning: planningRun });
-  if (observed === "plan_grounding_requires_step")
+  const observed = observations({
+    given: define_grounding_v1 !== void 0,
+    planning: planningRun,
+    reviewed: reviewed_define_v1 !== void 0
+  });
+  if (observed !== "absent" && observed !== "read")
     return planRefusal(observed);
   if (planning_stage && (!accepted_intent_v1 || !prd_context || !feature_description.trim())) {
     return planRefusal("plan_stage_incomplete");

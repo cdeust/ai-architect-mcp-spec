@@ -3,13 +3,15 @@
 from Rattle.decision_table.specs use Fits, is_in_line, read
 from Rattle.decision_table.specs.Lemmas.Reading use reads_back
 from Rattle.reply_pages.specs use
-    envelope, envelope_cells, envelope_name, envelope_of, envelope_section, next, next_cells,
-    next_name, next_of, next_section, page, page_cells, page_name, page_of, page_section, reply,
-    reply_cells, reply_name, reply_of, reply_section, table
+    count, count_cells, count_name, count_of, count_section, envelope, envelope_cells,
+    envelope_name, envelope_of, envelope_section, next, next_cells, next_name, next_of,
+    next_section, page, page_cells, page_name, page_of, page_section, reply, reply_cells,
+    reply_name, reply_of, reply_section, stub, stub_cells, stub_name, stub_of, stub_section, table
 from Rattle.reply_pages.types use
-    ActionLeft, Another, Beginning, ByPage, ContentLeft, EmptyPage, Envelope, Following, Giving,
-    InOne, LastPage, LaterPromptsLeft, NoNumber, Page, PageEnd, PastTheEnd, Position, PromptsLeft,
-    Reply, Shedding, Untouched
+    ActionLeft, Another, Beginning, ByPage, ContentLeft, EmptyPage, Envelope, Following, Found,
+    Giving, InOne, Itself, LastPage, LaterPromptsLeft, Line, Longer, Measure, NoNumber, Page,
+    PageEnd, Part, PastTheEnd, Position, PromptsLeft, Reply, Search, Shedding, Shorter, Standing,
+    Untouched
 from std.Bool use Bool, true
 from std.List use List, [], ◌∷◌
 from std.Option use some
@@ -52,13 +54,30 @@ envelope_fits : Fits envelope_section
 envelope_fits =
     (refl, refl, refl, λ (cells : List Bool). envelope_name_fits (envelope (envelope_of cells)))
 
+count_name_fits : (it : Search) → is_in_line (count_name it) ≡ true
+count_name_fits Found = refl
+count_name_fits Longer = refl
+count_name_fits Shorter = refl
+
+count_fits : Fits count_section
+count_fits =
+    (refl, refl, refl, λ (cells : List Bool). count_name_fits (count (count_of cells)))
+
+stub_name_fits : (it : Standing) → is_in_line (stub_name it) ≡ true
+stub_name_fits Itself = refl
+stub_name_fits Line = refl
+
+stub_fits : Fits stub_section
+stub_fits =
+    (refl, refl, refl, λ (cells : List Bool). stub_name_fits (stub (stub_of cells)))
+
 pub reads_reply : (it : Reply)
     → read reply_section.name (reply_cells it) table ≡ some (reply_name (reply it))
 reads_reply it =
     reads_back
       []
       reply_section
-      [ page_section, next_section, envelope_section ]
+      [ page_section, next_section, envelope_section, count_section, stub_section ]
       (reply_cells it)
       tt
       reply_fits refl
@@ -69,7 +88,7 @@ reads_page it =
     reads_back
       [ reply_section ]
       page_section
-      [ next_section, envelope_section ]
+      [ next_section, envelope_section, count_section, stub_section ]
       (page_cells it)
       ((refl, reply_fits), tt)
       page_fits refl
@@ -80,7 +99,7 @@ reads_next it =
     reads_back
       [ reply_section, page_section ]
       next_section
-      [ envelope_section ]
+      [ envelope_section, count_section, stub_section ]
       (next_cells it)
       ((refl, reply_fits), ((refl, page_fits), tt))
       next_fits refl
@@ -91,7 +110,29 @@ reads_envelope it =
     reads_back
       [ reply_section, page_section, next_section ]
       envelope_section
-      []
+      [ count_section, stub_section ]
       (envelope_cells it)
       ((refl, reply_fits), ((refl, page_fits), ((refl, next_fits), tt)))
       envelope_fits refl
+
+pub reads_count : (it : Measure)
+    → read count_section.name (count_cells it) table ≡ some (count_name (count it))
+reads_count it =
+    reads_back
+      [ reply_section, page_section, next_section, envelope_section ]
+      count_section
+      [ stub_section ]
+      (count_cells it)
+      ((refl, reply_fits), ((refl, page_fits), ((refl, next_fits), ((refl, envelope_fits), tt))))
+      count_fits refl
+
+pub reads_stub : (it : Part)
+    → read stub_section.name (stub_cells it) table ≡ some (stub_name (stub it))
+reads_stub it =
+    reads_back
+      [ reply_section, page_section, next_section, envelope_section, count_section ]
+      stub_section
+      []
+      (stub_cells it)
+      ((refl, reply_fits), ((refl, page_fits), ((refl, next_fits), ((refl, envelope_fits), ((refl, count_fits), tt)))))
+      stub_fits refl

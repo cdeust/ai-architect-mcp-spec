@@ -8,10 +8,11 @@
  * finding then named the first twenty and counted the rest, so an author
  * could not fix the twenty-first in the same round. A run of consecutive
  * numbers is named by its two ends: every identifier is there, and the text
- * grows with the document, never with the width of a gap. How a run is named
- * is read from a proved table (table-findings.ts).
+ * grows with the document, never with the width of a gap. Which numbers make
+ * a run, and how it is named, are read from a proved table
+ * (table-findings.ts).
  */
-import { naming } from "./table-findings.js";
+import { joinsRun, naming } from "./table-findings.js";
 
 /** Consecutive numbers, from the first to the last one; none when the last is before the first. */
 type Run = readonly [first: number, last: number];
@@ -40,7 +41,7 @@ export function presentIds(prefix: string, sorted: readonly number[]): string {
   const runs: Array<[number, number]> = [];
   for (const n of sorted) {
     const run = runs.at(-1);
-    if (run !== undefined && run[1] === n - 1) run[1] = n;
+    if (joinsRun(run?.[1], n)) run![1] = n;
     else runs.push([n, n]);
   }
   return namedRuns(prefix, runs);

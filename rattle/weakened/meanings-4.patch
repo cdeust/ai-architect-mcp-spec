@@ -6,6 +6,7 @@ merge_hold: meaning of merge: a pull request is merged that no review of its hea
 reply_pages: meaning of envelope: an action is kept that is too long without any prompt.
 server_runs: meaning of file: the file of a run in use is removed.
 stated_dependencies: meaning of mention: an item that begins the next clause depends on itself.
+table_findings: meaning of present: a number joins a run that ends before it.
 verification_policy: meaning of held: a policy that blocks on some verdict blocks on each.
 work_size: meaning of drive: a run that no longer moves is driven on.
 
@@ -15,12 +16,13 @@ Refused: merge_hold/proofs/Holds.antt
 Refused: reply_pages/proofs/Responses.antt
 Refused: server_runs/proofs/Kept.antt
 Refused: stated_dependencies/proofs/Sentences.antt
+Refused: table_findings/proofs/Numbers.antt
 Refused: verification_policy/proofs/Search.antt
 Refused: work_size/proofs/Steps.antt
 
 --- a/asked_again/src/main.rt
 +++ b/asked_again/src/main.rt
-@@ -179,5 +179,5 @@
+@@ -180,5 +180,5 @@
          return Attempt::Retried;
      }
 -    if !it.calibrated && it.progress { Attempt::Retried } else { Attempt::Failed }
@@ -74,7 +76,7 @@ Refused: work_size/proofs/Steps.antt
  
 --- a/reply_pages/src/main.rt
 +++ b/reply_pages/src/main.rt
-@@ -168,5 +168,5 @@
+@@ -169,5 +169,5 @@
          return Shedding::ContentLeft;
      }
 -    if !it.is_batch || !it.fits_bare {
@@ -83,7 +85,7 @@ Refused: work_size/proofs/Steps.antt
      }
 --- a/reply_pages/specs/Lib.antt
 +++ b/reply_pages/specs/Lib.antt
-@@ -37,5 +37,5 @@
+@@ -38,5 +38,5 @@
      cond it.fits Untouched
        (cond it.is_file ContentLeft
 -      (cond (cond (cond it.is_batch false true) true (cond it.fits_bare false true)) ActionLeft
@@ -92,7 +94,7 @@ Refused: work_size/proofs/Steps.antt
        PromptsLeft)))
 --- a/server_runs/src/main.rt
 +++ b/server_runs/src/main.rt
-@@ -166,5 +166,5 @@
+@@ -173,5 +173,5 @@
          return Storing::Removed;
      }
 -    if it.partial || it.in_use {
@@ -101,7 +103,7 @@ Refused: work_size/proofs/Steps.antt
      }
 --- a/server_runs/specs/Lib.antt
 +++ b/server_runs/specs/Lib.antt
-@@ -38,5 +38,5 @@
+@@ -39,5 +39,5 @@
  file it =
      cond (cond it.partial it.abandoned false) Removed
 -      (cond (cond it.partial true it.in_use) Kept
@@ -134,6 +136,24 @@ Refused: work_size/proofs/Steps.antt
 +      OnItself
  
  -- ---- Any number of lines
+--- a/table_findings/src/main.rt
++++ b/table_findings/src/main.rt
+@@ -146,5 +146,5 @@
+     ensures { result ≡ specs.present it }
+ {
+-    if it.opened && it.follows { Grouping::JoinsRun } else { Grouping::BeginsRun }
++    if it.opened { Grouping::JoinsRun } else { Grouping::BeginsRun }
+ }
+ 
+--- a/table_findings/specs/Lib.antt
++++ b/table_findings/specs/Lib.antt
+@@ -34,5 +34,5 @@
+ abbrev pub present : Present → Grouping
+ present it =
+-    cond (cond it.opened it.follows false) JoinsRun
++    cond it.opened JoinsRun
+       BeginsRun
+ 
 --- a/verification_policy/specs/Lib.antt
 +++ b/verification_policy/specs/Lib.antt
 @@ -70,5 +70,5 @@

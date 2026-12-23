@@ -8,9 +8,9 @@ from native.List use get_or
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from Rattle.server_runs.types use
-    Absent, Admission, CapacityExceeded, Dropped, Grounding, HeldRun, Holding, Kept, Leaves,
-    LimitInvalid, Observations, Read, Removed, RequiresStep, Start, Starts, Stays, StoredFile,
-    Storing
+    Absent, Admission, CapacityExceeded, Dropped, Grounding, HeldRun, Holding, InReceipt, Kept,
+    Leaves, LimitInvalid, Observations, Read, Removed, RequiresStep, Start, Starts, Stays,
+    StoredFile, Storing
 -- MEANING
 -- ---- One row
 
@@ -24,8 +24,9 @@ start it =
 abbrev pub grounding : Grounding → Observations
 grounding it =
     cond (cond it.given false true) Absent
-      (cond it.planning Read
-      RequiresStep)
+      (cond (cond it.planning false true) RequiresStep
+      (cond it.reviewed InReceipt
+      Read))
 
 abbrev pub memory : HeldRun → Holding
 memory it =
@@ -115,15 +116,17 @@ abbrev pub grounding_name : Observations → List ℕ
 grounding_name Absent = ascii "absent"
 grounding_name Read = ascii "read"
 grounding_name RequiresStep = ascii "plan_grounding_requires_step"
+grounding_name InReceipt = ascii "plan_define_mismatch"
 
 abbrev pub grounding_cells : Grounding → List Bool
 grounding_cells it =
-    [ it.given, it.planning ]
+    [ it.given, it.planning, it.reviewed ]
 
 abbrev pub grounding_of : (cells : List Bool) → Grounding
 grounding_of cells = record {
   given = get_or cells 0 false;
   planning = get_or cells 1 false;
+  reviewed = get_or cells 2 false;
 }
 
 abbrev pub grounding_answer : (cells : List Bool) → List ℕ
@@ -132,8 +135,8 @@ grounding_answer cells = grounding_name (grounding (grounding_of cells))
 abbrev pub grounding_section : Section
 grounding_section = record {
   name = ascii "grounding\t";
-  title = ascii "given\tplanning\tgrounding";
-  columns = 2;
+  title = ascii "given\tplanning\treviewed\tgrounding";
+  columns = 3;
   answer = grounding_answer;
 }
 

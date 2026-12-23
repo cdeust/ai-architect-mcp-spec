@@ -32,7 +32,7 @@ Refused: work_size/proofs/Lib.antt
 
 --- a/asked_again/src/main.rt
 +++ b/asked_again/src/main.rt
-@@ -358,4 +358,5 @@
+@@ -443,4 +443,5 @@
      ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
  {
 -    print(&output())
@@ -90,7 +90,7 @@ Refused: work_size/proofs/Lib.antt
 +}
 --- a/reply_pages/src/main.rt
 +++ b/reply_pages/src/main.rt
-@@ -352,4 +352,5 @@
+@@ -490,4 +490,5 @@
      ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
  {
 -    print(&output())
@@ -100,7 +100,7 @@ Refused: work_size/proofs/Lib.antt
 +}
 --- a/server_runs/src/main.rt
 +++ b/server_runs/src/main.rt
-@@ -344,4 +344,5 @@
+@@ -352,4 +352,5 @@
      ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
  {
 -    print(&output())
@@ -129,7 +129,7 @@ Refused: work_size/proofs/Lib.antt
  }
 --- a/table_findings/src/main.rt
 +++ b/table_findings/src/main.rt
-@@ -253,4 +253,5 @@
+@@ -319,4 +319,5 @@
      ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
  {
 -    print(&output())

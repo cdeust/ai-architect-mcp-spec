@@ -7,9 +7,9 @@ from Rattle.server_runs.specs use
     grounding_of, grounding_section, memory, memory_cells, memory_name, memory_of, memory_section,
     start, start_cells, start_name, start_of, start_section, table
 from Rattle.server_runs.types use
-    Absent, Admission, CapacityExceeded, Dropped, Grounding, HeldRun, Holding, Kept, Leaves,
-    LimitInvalid, Observations, Read, Removed, RequiresStep, Start, Starts, Stays, StoredFile,
-    Storing
+    Absent, Admission, CapacityExceeded, Dropped, Grounding, HeldRun, Holding, InReceipt, Kept,
+    Leaves, LimitInvalid, Observations, Read, Removed, RequiresStep, Start, Starts, Stays,
+    StoredFile, Storing
 from std.Bool use Bool, true
 from std.List use List, [], ◌∷◌
 from std.Option use some
@@ -28,6 +28,7 @@ grounding_name_fits : (it : Observations) → is_in_line (grounding_name it) ≡
 grounding_name_fits Absent = refl
 grounding_name_fits Read = refl
 grounding_name_fits RequiresStep = refl
+grounding_name_fits InReceipt = refl
 
 grounding_fits : Fits grounding_section
 grounding_fits =

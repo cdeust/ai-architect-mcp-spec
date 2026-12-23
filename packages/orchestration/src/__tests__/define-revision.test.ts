@@ -15,7 +15,7 @@ import { dataBlock, promptData } from "@prd-gen/core";
 import { describe, expect, it } from "vitest";
 import {
   defineEnvelopeText, readHostedDefineReview, readReviewedDefine, readReviewedPlanReply, readPlanReviewRecord,
-  ReviewedDefineFilesSchema,
+  PlanningRequestSchema, ReviewedDefineFilesSchema,
   DoneActionSchema, claimIdsInJudgePrompt, makeCannedDispatcher, newPipelineState, PipelineStateSchema, readDefineHandoff, readReviewedPlan, step,
   type ActionResult, type NextAction, type PipelineState,
 } from "../index.js";
@@ -30,6 +30,7 @@ import { withReceipts } from "../plan-routing.js";
 import { reviewSemanticCoverage } from "../semantic-review.js";
 import { MAX_RESPONSE_CHARS } from "../types/state/bounded-io.js";
 import type { ReviewFinding, SourceSpan } from "../types/state/define-revision.js";
+import { grounding } from "./long-define-fixture.js";
 import { selfCheckState } from "./verify-budget-fixture.js";
 
 const drafter = { provider: "anthropic", model: "claude-sonnet-5-5" } as const;
@@ -1043,6 +1044,14 @@ describe("hosted Define from an accepted intent", () => {
     const paired = JSON.stringify({ ...receipt, define_review: { ...review, axes } }) + "\n";
     expect(readReviewedDefine({ ...plan, reviewed_define_v1: { ...files, define_review_v1: paired } }))
       .toHaveProperty("define_review.axes", axes);
+  });
+
+  it("takes the observations of the code or a reviewed Define, which has its own, never both", () => {
+    const { plan } = reviewedSource();
+    const observed = { define_grounding_v1: grounding(1) };
+    const accepted = [plan, planning_request, { ...planning_request, ...observed }, { ...plan, ...observed }]
+      .map((request) => PlanningRequestSchema.safeParse(request).success);
+    expect(accepted).toEqual([true, true, true, false]);
   });
 
   it("binds the imported review and policy to a Plan, including after a checkpoint change", () => {

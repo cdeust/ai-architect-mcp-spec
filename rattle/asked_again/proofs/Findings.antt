@@ -1,0 +1,84 @@
+-- When a finding is one that came back, whatever the words of the reviewer.
+
+from Prim.Native.Nat use ℕ
+from Rattle.asked_again.specs use Found, both_of, came_back, finding, is_same
+from Rattle.asked_again.types use CameBack, Different, Findings, Likeness
+from native.Bool use eqb, eqb-eq-true_iff
+from std.Bool use Bool, cond, false, true
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+same_when : (it : Findings)
+    → it.same_subject ≡ true
+    → it.earlier_cites ≡ it.later_cites
+    → it.same_source ≡ true
+    → it.one_in_other ≡ true
+    → is_same (finding it) ≡ true
+same_when it subject cites source quote = grind_qf
+
+either_way : (one other : Bool) → one ≡ true → cond one true other ≡ true
+either_way one other is = grind_qf
+
+-- A finding that the reviewer gives again, word for word, came back.
+pub a_finding_given_again_came_back : (holds : ℕ → ℕ → Bool)
+    → ((quote : ℕ) → holds quote quote ≡ true)
+    → (one : Found)
+    → came_back holds one one ≡ true
+a_finding_given_again_came_back holds itself one =
+    same_when (both_of holds one one) ((eqb-eq-true_iff one.subject one.subject).1 refl) refl
+      ((eqb-eq-true_iff one.source one.source).1 refl)
+      (either_way (holds one.quote one.quote) (holds one.quote one.quote) (itself one.quote))
+
+-- So did one that quotes more, or less, of the text that was cited.
+pub a_longer_or_shorter_quote_came_back : (it : Findings)
+    → it.same_subject ≡ true
+    → it.earlier_cites ≡ true
+    → it.later_cites ≡ true
+    → it.same_source ≡ true
+    → finding it ≡ cond it.one_in_other CameBack Different
+a_longer_or_shorter_quote_came_back it subject earlier later source = grind_qf
+
+-- Which of the two came first changes nothing.
+turned : (it other : Findings)
+    → it.same_subject ≡ other.same_subject
+    → it.earlier_cites ≡ other.later_cites
+    → it.later_cites ≡ other.earlier_cites
+    → it.same_source ≡ other.same_source
+    → it.one_in_other ≡ other.one_in_other
+    → is_same (finding it) ≡ is_same (finding other)
+turned it other subject earlier later source quote = grind_qf
+
+one_of : (one other : Bool) → cond one true other ≡ cond other true one
+one_of one other = grind_qf
+
+equal_turned : (one other : ℕ) → eqb one other ≡ eqb other one
+equal_turned one other = by_equal (eqb one other) refl (eqb other one) refl where
+  by_equal : (this : Bool) → eqb one other ≡ this → (that : Bool) → eqb other one ≡ that → this ≡ that
+  by_equal true _ true _ = refl
+  by_equal false _ false _ = refl
+  by_equal true is false is_not =
+      sym (sym is_not ∙ (eqb-eq-true_iff other one).1 (sym ((eqb-eq-true_iff one other).0 is)))
+  by_equal false is_not true is =
+      sym is_not ∙ (eqb-eq-true_iff one other).1 (sym ((eqb-eq-true_iff other one).0 is))
+
+pub the_order_changes_nothing : (holds : ℕ → ℕ → Bool) (one other : Found)
+    → came_back holds one other ≡ came_back holds other one
+the_order_changes_nothing holds one other =
+    turned (both_of holds one other) (both_of holds other one) (equal_turned one.subject other.subject)
+      refl refl (equal_turned one.source other.source)
+      (one_of (holds one.quote other.quote) (holds other.quote one.quote))
+
+-- What came back is about the same claim or axis, and cites the same source or none.
+pub another_subject_is_different : (it : Findings) → it.same_subject ≡ false → finding it ≡ Different
+another_subject_is_different it other = grind_qf
+
+pub another_source_is_different : (it : Findings)
+    → it.earlier_cites ≡ true
+    → it.same_source ≡ false
+    → finding it ≡ Different
+another_source_is_different it cites other = grind_qf
+
+pub without_a_text_the_subject_tells : (it : Findings)
+    → it.earlier_cites ≡ false
+    → it.later_cites ≡ false
+    → finding it ≡ cond it.same_subject CameBack Different
+without_a_text_the_subject_tells it earlier later = grind_qf

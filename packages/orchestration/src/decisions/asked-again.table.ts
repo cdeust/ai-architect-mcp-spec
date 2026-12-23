@@ -60,4 +60,37 @@ section_draft	1	1	0	0	passed
 section_draft	1	1	0	1	passed
 section_draft	1	1	1	0	passed
 section_draft	1	1	1	1	passed
+finding	same_subject	earlier_cites	later_cites	same_source	one_in_other	finding
+finding	0	0	0	0	0	different
+finding	0	0	0	0	1	different
+finding	0	0	0	1	0	different
+finding	0	0	0	1	1	different
+finding	0	0	1	0	0	different
+finding	0	0	1	0	1	different
+finding	0	0	1	1	0	different
+finding	0	0	1	1	1	different
+finding	0	1	0	0	0	different
+finding	0	1	0	0	1	different
+finding	0	1	0	1	0	different
+finding	0	1	0	1	1	different
+finding	0	1	1	0	0	different
+finding	0	1	1	0	1	different
+finding	0	1	1	1	0	different
+finding	0	1	1	1	1	different
+finding	1	0	0	0	0	came_back
+finding	1	0	0	0	1	came_back
+finding	1	0	0	1	0	came_back
+finding	1	0	0	1	1	came_back
+finding	1	0	1	0	0	different
+finding	1	0	1	0	1	different
+finding	1	0	1	1	0	different
+finding	1	0	1	1	1	different
+finding	1	1	0	0	0	different
+finding	1	1	0	0	1	different
+finding	1	1	0	1	0	different
+finding	1	1	0	1	1	different
+finding	1	1	1	0	0	different
+finding	1	1	1	0	1	different
+finding	1	1	1	1	0	different
+finding	1	1	1	1	1	came_back
 `;

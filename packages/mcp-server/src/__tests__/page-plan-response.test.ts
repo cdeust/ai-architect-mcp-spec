@@ -4,7 +4,7 @@
  * sizes with the budget and nothing else, and the real 100,000-char budget
  * is held end to end by verification-response-budget.test.ts.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { MAX_RESPONSE_CHARS } from "@prd-gen/orchestration";
 import type { VerificationPlan } from "@prd-gen/verification";
 import { largestFittingCount, selfMeasuredChars } from "../fit-page.js";
@@ -81,6 +81,7 @@ describe("largestFittingCount", () => {
         expect(found, `remaining ${remaining}, capacity ${capacity}`).toBe(
           Math.max(1, Math.min(capacity, remaining)),
         );
+        expect(new Set(probes).size, "a page is measured once").toBe(probes.length);
         for (const n of probes) {
           expect(n).toBeGreaterThanOrEqual(1);
           expect(n).toBeLessThanOrEqual(remaining);
@@ -90,6 +91,12 @@ describe("largestFittingCount", () => {
         }
       }
     }
+  });
+
+  it("holds nothing when nothing is left, and measures no page to say so", () => {
+    const sizeOf = vi.fn(() => 0);
+    expect(largestFittingCount(sizeOf, 0, 10)).toBe(0);
+    expect(sizeOf).not.toHaveBeenCalled();
   });
 });
 

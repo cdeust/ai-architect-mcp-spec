@@ -1,9 +1,11 @@
 /**
  * Page fitting under a response budget, shared by every paged response: the
  * search is stated here once, on sizes alone, so that a pager only says how
- * large a page of `count` items is. Where a page may start and whether one
- * follows is decided in orchestration (decisions/reply-pages.ts).
+ * large a page of `count` items is. Where the search goes on, where a page
+ * may start and whether one follows is decided in orchestration
+ * (decisions/reply-pages.ts).
  */
+import { searchOn } from "@prd-gen/orchestration";
 /**
  * precondition:  `zeroChars` is the serialized size of a response whose
  *                self-measuring field (`__page.final_chars`) holds 0, an
@@ -31,34 +33,29 @@ export function selfMeasuredChars(zeroChars) {
  *                not fit: a page holds one item as soon as there is one, so
  *                that a walk along `next_offset` makes progress.
  *
- * The largest fitting count is bracketed by doubling from 1, then found by
- * binary search inside the bracket, so no probe measures more than about
- * twice a page (a binary search over the whole remainder would measure half
- * of it first).
+ * What is measured next is about twice what fits, until the middle is
+ * nearer: no page is measured of more than twice the items it ends up with,
+ * and one (halving from the start would measure half of what remains first).
+ * `proofs/Fitting.antt` of rattle/reply_pages proves the postcondition for
+ * any sizes, and that this choice always lies between the two bounds.
  */
 export function largestFittingCount(sizeOf, remaining, budgetChars) {
+    // The longest count that is known to fit, or the one item a page holds in any case; the shortest that is known not to.
     let fit = Math.min(1, remaining);
     let over = remaining + 1;
-    for (let probe = 2; probe <= remaining; probe *= 2) {
-        if (sizeOf(probe) > budgetChars) {
-            over = probe;
-            break;
-        }
-        fit = probe;
-    }
-    let lo = fit + 1;
-    let hi = over - 1;
-    while (lo <= hi) {
-        const mid = (lo + hi) >>> 1;
-        if (sizeOf(mid) <= budgetChars) {
-            fit = mid;
-            lo = mid + 1;
-        }
-        else {
-            hi = mid - 1;
+    for (;;) {
+        const between = fit + 1 < over;
+        const middle = Math.min(2 * fit + 1, Math.floor((fit + over) / 2));
+        switch (searchOn({ between, fits: between && sizeOf(middle) <= budgetChars })) {
+            case "found": return fit;
+            case "longer":
+                fit = middle;
+                break;
+            case "shorter":
+                over = middle;
+                break;
         }
     }
-    return fit;
 }
 /**
  * precondition:  `build(n)` is the page holding the next `n` items, and its

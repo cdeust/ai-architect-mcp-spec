@@ -9,9 +9,9 @@ from native.List use get_or, length
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from Rattle.asked_again.types use
-    Again, Attempt, Charged, DraftedAgain, Ended, Failed, Fewer, Hearing, Next, Passed, PlanDraft,
-    Reading, Refused, Repeated, Reply, Retried, Reviewed, Round, SectionDraft, Settled, Taken,
-    Unusable
+    Again, Attempt, CameBack, Charged, Different, DraftedAgain, Ended, Failed, Fewer, Findings,
+    Hearing, Likeness, Next, Passed, PlanDraft, Reading, Refused, Repeated, Reply, Retried,
+    Reviewed, Round, SectionDraft, Settled, Taken, Unusable
 -- MEANING
 -- ---- One row
 
@@ -41,6 +41,13 @@ section_draft it =
       (cond (cond it.calibrated it.attempt_left false) Retried
       (cond (cond (cond it.calibrated false true) it.progress false) Retried
       Failed))
+
+abbrev pub finding : Findings → Likeness
+finding it =
+    cond (cond it.same_subject false true) Different
+      (cond (cond (cond it.earlier_cites false true) (cond it.later_cites false true) false) CameBack
+      (cond (cond (cond (cond it.earlier_cites it.later_cites false) it.same_source false) it.one_in_other false) CameBack
+      Different))
 
 -- ---- The rounds of a repair loop, for any number of rounds and of findings
 
@@ -122,6 +129,32 @@ is_again Refused = false
 abbrev pub asks : (heard : List ℕ) → List Said → ℕ
 asks heard [] = 0
 asks heard (it ∷ later) = cond (is_again (reply (answer_of heard it))) (suc (asks (it.says ∷ heard) later)) 0
+
+-- ---- Two findings
+
+-- What a finding is about, and the text that it cites, when it cites one. The numbers stand for the texts.
+pub record Found : Type 0 where
+  pub subject : ℕ
+  pub cites : Bool
+  pub source : ℕ
+  pub quote : ℕ
+
+-- `holds` tells whether the first quote holds the second. It is any relation.
+abbrev pub both_of : (holds : ℕ → ℕ → Bool) (earlier later : Found) → Findings
+both_of holds earlier later = record {
+  same_subject = eqb earlier.subject later.subject;
+  earlier_cites = earlier.cites;
+  later_cites = later.cites;
+  same_source = eqb earlier.source later.source;
+  one_in_other = cond (holds earlier.quote later.quote) true (holds later.quote earlier.quote);
+}
+
+abbrev pub is_same : Likeness → Bool
+is_same CameBack = true
+is_same Different = false
+
+abbrev pub came_back : (holds : ℕ → ℕ → Bool) (earlier later : Found) → Bool
+came_back holds earlier later = is_same (finding (both_of holds earlier later))
 
 -- ---- The table
 
@@ -237,9 +270,37 @@ section_draft_section = record {
   answer = section_draft_answer;
 }
 
+abbrev pub finding_name : Likeness → List ℕ
+finding_name CameBack = ascii "came_back"
+finding_name Different = ascii "different"
+
+abbrev pub finding_cells : Findings → List Bool
+finding_cells it =
+    [ it.same_subject, it.earlier_cites, it.later_cites, it.same_source, it.one_in_other ]
+
+abbrev pub finding_of : (cells : List Bool) → Findings
+finding_of cells = record {
+  same_subject = get_or cells 0 false;
+  earlier_cites = get_or cells 1 false;
+  later_cites = get_or cells 2 false;
+  same_source = get_or cells 3 false;
+  one_in_other = get_or cells 4 false;
+}
+
+abbrev pub finding_answer : (cells : List Bool) → List ℕ
+finding_answer cells = finding_name (finding (finding_of cells))
+
+abbrev pub finding_section : Section
+finding_section = record {
+  name = ascii "finding\t";
+  title = ascii "same_subject\tearlier_cites\tlater_cites\tsame_source\tone_in_other\tfinding";
+  columns = 5;
+  answer = finding_answer;
+}
+
 abbrev pub table : List ℕ
 table =
-    tables [ held_section, round_section, reply_section, plan_draft_section, section_draft_section ]
+    tables [ held_section, round_section, reply_section, plan_draft_section, section_draft_section, finding_section ]
 
 -- The committed file: the table as a constant of TypeScript. The table has no backquote, no backslash and no
 -- dollar sign, so that the constant is the table itself.

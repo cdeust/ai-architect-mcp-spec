@@ -32,7 +32,7 @@ Refused: work_size/proofs/Reading.antt
 
 --- a/asked_again/src/main.rt
 +++ b/asked_again/src/main.rt
-@@ -203,5 +203,5 @@
+@@ -252,5 +252,5 @@
      #[total]
      fn name() -> &'static str {
 -        "round\t"
@@ -41,7 +41,7 @@ Refused: work_size/proofs/Reading.antt
  
 --- a/asked_again/specs/Lib.antt
 +++ b/asked_again/specs/Lib.antt
-@@ -149,5 +149,5 @@
+@@ -182,5 +182,5 @@
  abbrev pub round_section : Section
  round_section = record {
 -  name = ascii "round\t";
@@ -140,7 +140,7 @@ Refused: work_size/proofs/Reading.antt
    columns = 3;
 --- a/reply_pages/src/main.rt
 +++ b/reply_pages/src/main.rt
-@@ -231,5 +231,5 @@
+@@ -303,5 +303,5 @@
      #[total]
      fn name() -> &'static str {
 -        "page\t"
@@ -149,7 +149,7 @@ Refused: work_size/proofs/Reading.antt
  
 --- a/reply_pages/specs/Lib.antt
 +++ b/reply_pages/specs/Lib.antt
-@@ -126,5 +126,5 @@
+@@ -206,5 +206,5 @@
  abbrev pub page_section : Section
  page_section = record {
 -  name = ascii "page\t";
@@ -158,7 +158,7 @@ Refused: work_size/proofs/Reading.antt
    columns = 4;
 --- a/server_runs/src/main.rt
 +++ b/server_runs/src/main.rt
-@@ -225,5 +225,5 @@
+@@ -232,5 +232,5 @@
      #[total]
      fn name() -> &'static str {
 -        "grounding\t"
@@ -167,13 +167,13 @@ Refused: work_size/proofs/Reading.antt
  
 --- a/server_runs/specs/Lib.antt
 +++ b/server_runs/specs/Lib.antt
-@@ -132,5 +132,5 @@
+@@ -135,5 +135,5 @@
  abbrev pub grounding_section : Section
  grounding_section = record {
 -  name = ascii "grounding\t";
 +  name = ascii "start\t";
-   title = ascii "given\tplanning\tgrounding";
-   columns = 2;
+   title = ascii "given\tplanning\treviewed\tgrounding";
+   columns = 3;
 --- a/stated_dependencies/src/main.rt
 +++ b/stated_dependencies/src/main.rt
 @@ -218,5 +218,5 @@
@@ -212,7 +212,7 @@ Refused: work_size/proofs/Reading.antt
    columns = 2;
 --- a/table_findings/src/main.rt
 +++ b/table_findings/src/main.rt
-@@ -136,5 +136,5 @@
+@@ -169,5 +169,5 @@
      #[total]
      fn name() -> &'static str {
 -        "run\t"
@@ -221,7 +221,7 @@ Refused: work_size/proofs/Reading.antt
  
 --- a/table_findings/specs/Lib.antt
 +++ b/table_findings/specs/Lib.antt
-@@ -94,5 +94,5 @@
+@@ -115,5 +115,5 @@
  abbrev pub run_section : Section
  run_section = record {
 -  name = ascii "run\t";

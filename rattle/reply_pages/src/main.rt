@@ -1,8 +1,9 @@
 //! How an answer that is longer than one response is given, each decision for every combination of what it reads.
 //!
 //! `reply` reads whether an answer is one response or a page of it, `page` whether a page starts at an offset, `next`
-//! whether another page follows, and `envelope` what an answer with an action leaves to be read by pages. Nothing is
-//! refused for its size.
+//! whether another page follows, `count` how the number of items of a page is found, `envelope` what an answer with
+//! an action leaves to be read by pages, and `stub` whether a line stands for a part of it. Nothing is refused for
+//! its size.
 //!
 //! `main` is proved to write `specs.output` and nothing else. `packages/orchestration/src/decisions/reply-
 //! pages.table.ts` is that output, and `reply-pages.ts` reads each decision from there.
@@ -186,6 +187,77 @@ fn envelope_name(it: Shedding) -> &'static str
     }
 }
 
+/// A search for how many items one response holds.
+#[derive(Clone, Copy)]
+pub struct Measure {
+    /// A count lies between the longest that fits and the shortest that does not.
+    between: bool,
+    /// The one that was measured fits.
+    fits: bool,
+}
+
+/// Where it goes on.
+#[derive(Clone, Copy)]
+pub enum Search {
+    Found,
+    Longer,
+    Shorter,
+}
+
+#[total]
+pub fn count(it: Measure) -> Search
+    ensures { result ≡ specs.count it }
+{
+    if !it.between {
+        return Search::Found;
+    }
+    if it.fits { Search::Longer } else { Search::Shorter }
+}
+
+#[total]
+fn count_name(it: Search) -> &'static str
+    ensures { result.now ≡ specs.count_name it }
+{
+    match it {
+        Search::Found => "found",
+        Search::Longer => "longer",
+        Search::Shorter => "shorter",
+    }
+}
+
+/// A part of an answer that is too long.
+#[derive(Clone, Copy)]
+pub struct Part {
+    /// It is one of those that stay.
+    stays: bool,
+    /// It is longer than the line that would stand for it.
+    longer: bool,
+}
+
+/// What is sent of it.
+#[derive(Clone, Copy)]
+pub enum Standing {
+    Itself,
+    Line,
+}
+
+#[total]
+pub fn stub(it: Part) -> Standing
+    ensures { result ≡ specs.stub it }
+{
+    if !it.stays && it.longer { Standing::Line } else { Standing::Itself }
+}
+
+#[total]
+fn stub_name(it: Standing) -> &'static str
+    ensures { result.now ≡ specs.stub_name it }
+{
+    match it {
+        Standing::Itself => "itself",
+        Standing::Line => "stub",
+    }
+}
+
 struct ReplyTable;
 
 impl Decision for ReplyTable {
@@ -321,6 +393,70 @@ impl Decision for EnvelopeTable {
     }
 }
 
+struct MeasureTable;
+
+impl Decision for MeasureTable {
+    ghost name = { specs.count_section.name };
+    ghost title = { specs.count_section.title };
+    ghost columns = { 2 };
+    ghost answer = { specs.count_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "count\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "between\tfits\tcount"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        2
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        count_name(count(Measure {
+            between: cells[0],
+            fits: cells[1],
+        }))
+    }
+}
+
+struct PartTable;
+
+impl Decision for PartTable {
+    ghost name = { specs.stub_section.name };
+    ghost title = { specs.stub_section.title };
+    ghost columns = { 2 };
+    ghost answer = { specs.stub_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "stub\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "stays\tlonger\tstub"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        2
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        stub_name(stub(Part {
+            stays: cells[0],
+            longer: cells[1],
+        }))
+    }
+}
+
 #[total]
 fn push_text(text: &mut Vec<u8>, more: &str)
     ensures { text.new ≡ text.old ++ more.now }
@@ -342,6 +478,8 @@ fn output() -> Vec<u8>
     push_table::<PositionTable>(&mut text);
     push_table::<PageEndTable>(&mut text);
     push_table::<EnvelopeTable>(&mut text);
+    push_table::<MeasureTable>(&mut text);
+    push_table::<PartTable>(&mut text);
     push_text(&mut text, "`;\n");
     text
 }

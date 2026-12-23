@@ -7,7 +7,7 @@ job_retry: meaning of run: a run that the last sweep saw is read again.
 lane_shares: meaning of shares: there may be more lanes than one matrix starts.
 merge_hold: meaning of thread: the open thread of a collaborator holds nothing.
 reply_pages: meaning of page: the first page is empty when there is something to hold.
-server_runs: meaning of grounding: a run that plans no Step reads observations.
+server_runs: meaning of grounding: a Plan drawn from a reviewed Define reads other observations.
 stated_dependencies: meaning of owner: the last item that was named owns what another item says.
 story_points: meaning of story_points: a row that begins with a requirement makes no table of requirements.
 table_findings: meaning of mitigation: a table without a column of actions is refused.
@@ -32,7 +32,7 @@ Refused: work_size/proofs/Claims.antt
 
 --- a/asked_again/src/main.rt
 +++ b/asked_again/src/main.rt
-@@ -84,8 +84,5 @@
+@@ -85,8 +85,5 @@
      ensures { result ≡ specs.reply it }
  {
 -    if it.usable {
@@ -144,7 +144,7 @@ Refused: work_size/proofs/Claims.antt
  abbrev pub file : File → Answer
 --- a/reply_pages/src/main.rt
 +++ b/reply_pages/src/main.rt
-@@ -84,5 +84,5 @@
+@@ -85,5 +85,5 @@
          return Beginning::Page;
      }
 -    if it.at_start && it.nothing { Beginning::EmptyPage } else { Beginning::PastTheEnd }
@@ -153,7 +153,7 @@ Refused: work_size/proofs/Claims.antt
  
 --- a/reply_pages/specs/Lib.antt
 +++ b/reply_pages/specs/Lib.antt
-@@ -25,5 +25,5 @@
+@@ -26,5 +26,5 @@
      cond (cond it.whole_number false true) NoNumber
        (cond it.inside Page
 -      (cond (cond it.at_start it.nothing false) EmptyPage
@@ -162,24 +162,24 @@ Refused: work_size/proofs/Claims.antt
  
 --- a/server_runs/src/main.rt
 +++ b/server_runs/src/main.rt
-@@ -77,8 +77,5 @@
-     ensures { result ≡ specs.grounding it }
- {
--    if !it.given {
--        return Observations::Absent;
+@@ -83,8 +83,5 @@
+         return Observations::Absent;
+     }
+-    if !it.planning {
+-        return Observations::RequiresStep;
 -    }
--    if it.planning { Observations::Read } else { Observations::RequiresStep }
-+    if !it.given { Observations::Absent } else { Observations::Read }
+-    if it.reviewed { Observations::InReceipt } else { Observations::Read }
++    if !it.planning { Observations::RequiresStep } else { Observations::Read }
  }
  
 --- a/server_runs/specs/Lib.antt
 +++ b/server_runs/specs/Lib.antt
-@@ -25,6 +25,5 @@
- grounding it =
+@@ -26,6 +26,5 @@
      cond (cond it.given false true) Absent
--      (cond it.planning Read
--      RequiresStep)
-+      Read
+       (cond (cond it.planning false true) RequiresStep
+-      (cond it.reviewed InReceipt
+-      Read))
++      Read)
  
  abbrev pub memory : HeldRun → Holding
 --- a/stated_dependencies/src/main.rt

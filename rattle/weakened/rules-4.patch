@@ -6,6 +6,7 @@ merge_hold: rule of merge: a pull request is merged that no review of its head a
 reply_pages: rule of envelope: an action is kept that is too long without any prompt.
 server_runs: rule of file: the file of a run in use is removed.
 stated_dependencies: rule of mention: an item that begins the next clause depends on itself.
+table_findings: rule of present: a number joins a run that ends before it.
 work_size: rule of drive: a run that no longer moves is driven on.
 
 Refused: asked_again/src/main.rt
@@ -14,11 +15,12 @@ Refused: merge_hold/src/main.rt
 Refused: reply_pages/src/main.rt
 Refused: server_runs/src/main.rt
 Refused: stated_dependencies/src/main.rt
+Refused: table_findings/src/main.rt
 Refused: work_size/src/main.rt
 
 --- a/asked_again/src/main.rt
 +++ b/asked_again/src/main.rt
-@@ -179,5 +179,5 @@
+@@ -180,5 +180,5 @@
          return Attempt::Retried;
      }
 -    if !it.calibrated && it.progress { Attempt::Retried } else { Attempt::Failed }
@@ -45,7 +47,7 @@ Refused: work_size/src/main.rt
      if it.open_thread { Outcome::OpenThread } else { Outcome::Merged }
 --- a/reply_pages/src/main.rt
 +++ b/reply_pages/src/main.rt
-@@ -168,5 +168,5 @@
+@@ -169,5 +169,5 @@
          return Shedding::ContentLeft;
      }
 -    if !it.is_batch || !it.fits_bare {
@@ -54,7 +56,7 @@ Refused: work_size/src/main.rt
      }
 --- a/server_runs/src/main.rt
 +++ b/server_runs/src/main.rt
-@@ -166,5 +166,5 @@
+@@ -173,5 +173,5 @@
          return Storing::Removed;
      }
 -    if it.partial || it.in_use {
@@ -74,6 +76,15 @@ Refused: work_size/src/main.rt
 -    }
 -    if it.opens { Meaning::Names } else { Meaning::OnItself }
 +    if !it.needs { Meaning::Names } else { Meaning::OnItself }
+ }
+ 
+--- a/table_findings/src/main.rt
++++ b/table_findings/src/main.rt
+@@ -146,5 +146,5 @@
+     ensures { result ≡ specs.present it }
+ {
+-    if it.opened && it.follows { Grouping::JoinsRun } else { Grouping::BeginsRun }
++    if it.opened { Grouping::JoinsRun } else { Grouping::BeginsRun }
  }
  
 --- a/work_size/src/main.rt

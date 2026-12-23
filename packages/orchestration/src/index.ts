@@ -74,7 +74,7 @@ export {
 export { step, type StepInput, type StepOutput, type StepHandler } from "./runner.js";
 // Decisions that proved programs print, for the packages that ask them (docs/design/proved-limits.md).
 export { afterStep, type Driving } from "./decisions/work-size.js";
-export { isAnotherPage, isGivenInOne, leftOut, nextOffset, offsetRefusal } from "./decisions/reply-pages.js";
+export { isAnotherPage, isGivenInOne, isReplaced, leftOut, nextOffset, offsetRefusal, searchOn } from "./decisions/reply-pages.js";
 export { admission, holding, isRemoved, observations } from "./decisions/server-runs.js";
 export { contentSha256, judgeFileWritten, recordFileWritten, withContentDigest, type FileWrittenVerdict, type WriteRefusal } from "./write-integrity.js";
 export {

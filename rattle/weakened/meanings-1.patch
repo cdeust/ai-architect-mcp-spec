@@ -25,14 +25,14 @@ Refused: reply_pages/proofs/Responses.antt
 Refused: server_runs/proofs/Started.antt
 Refused: stated_dependencies/proofs/Items.antt
 Refused: story_points/proofs/Columns.antt
-Refused: table_findings/proofs/Missing.antt
+Refused: table_findings/proofs/Numbers.antt
 Refused: text_blocks/proofs/Blocks.antt
 Refused: verification_policy/proofs/Properties.antt
 Refused: work_size/proofs/Claims.antt
 
 --- a/asked_again/src/main.rt
 +++ b/asked_again/src/main.rt
-@@ -49,5 +49,5 @@
+@@ -50,5 +50,5 @@
          return Next::Fewer;
      }
 -    if it.allowance_left && it.brings_new { Next::Charged } else { Next::Ended }
@@ -140,7 +140,7 @@ Refused: work_size/proofs/Claims.antt
  -- Anyone can comment on a public pull request. Only a thread of the people of the repository holds it.
 --- a/reply_pages/src/main.rt
 +++ b/reply_pages/src/main.rt
-@@ -36,7 +36,4 @@
+@@ -37,7 +37,4 @@
      ensures { result ≡ specs.reply it }
  {
 -    if it.refusal {
@@ -150,7 +150,7 @@ Refused: work_size/proofs/Claims.antt
  }
 --- a/reply_pages/specs/Lib.antt
 +++ b/reply_pages/specs/Lib.antt
-@@ -17,7 +17,6 @@
+@@ -18,7 +18,6 @@
  abbrev pub reply : Reply → Giving
  reply it =
 -    cond it.refusal InOne

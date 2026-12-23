@@ -8,11 +8,15 @@ start	1	0	0	run_limit_invalid
 start	1	0	1	run_limit_invalid
 start	1	1	0	run_capacity_exceeded
 start	1	1	1	starts
-grounding	given	planning	grounding
-grounding	0	0	absent
-grounding	0	1	absent
-grounding	1	0	plan_grounding_requires_step
-grounding	1	1	read
+grounding	given	planning	reviewed	grounding
+grounding	0	0	0	absent
+grounding	0	0	1	absent
+grounding	0	1	0	absent
+grounding	0	1	1	absent
+grounding	1	0	0	plan_grounding_requires_step
+grounding	1	0	1	plan_grounding_requires_step
+grounding	1	1	0	read
+grounding	1	1	1	plan_define_mismatch
 memory	idle	finished	written	memory
 memory	0	0	0	stays
 memory	0	0	1	stays
