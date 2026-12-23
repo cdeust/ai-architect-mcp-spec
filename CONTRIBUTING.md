@@ -345,12 +345,6 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   it took 146 s on macOS in run 46535340162 (build 6.6 s, perf 10.7 s,
   ci-contract 8.5 s), less than one lane. The timeouts of the jobs find a job
   that hangs; they are not raised to let more work in.
-  `gate-macos` (macOS 26) stays one job that runs the whole gate, as
-  architect-os keeps its own. On Linux the jobs that run a sandbox install
-  bubblewrap, socat and ripgrep from the Ubuntu archive and allow
-  unprivileged user namespaces (`.github/gate/linux-host`), as architect-os
-  does; PyYAML comes from a place outside the home on both systems, for the
-  `ci-contract` check. Every job copies the checkout to `/tmp/gate-work` and
   `gate-linux-proofs` calls `gate-proof.yml`, which runs `scripts/ci-rattle.sh`
   on the commit of the event, the one that the name of the job says:
   it proves the programs of `rattle/` with the toolchain that
@@ -373,6 +367,12 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   `gate-linux` needs it and compares its commit with the one judged, so a
   decision whose proof fails, is left out or is of another commit is a red gate
   ([`docs/design/proved-ci-decisions.md`](docs/design/proved-ci-decisions.md)).
+  `gate-macos` (macOS 26) stays one job that runs the whole gate, as
+  architect-os keeps its own. On Linux the jobs that run a sandbox install
+  bubblewrap, socat and ripgrep from the Ubuntu archive and allow
+  unprivileged user namespaces (`.github/gate/linux-host`), as architect-os
+  does; PyYAML comes from a place outside the home on both systems, for the
+  `ci-contract` check. Every job copies the checkout to `/tmp/gate-work` and
   runs there: the sandbox denies the home, where a runner's workspace lies,
   and a check that reads above its copy (vitest does) then fails on EPERM.
   These two jobs become the required checks of `main` when the ruleset of
@@ -399,12 +399,6 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   a missing or failed review, a verdict of another head or one that links
   no review run of the head holds the merge; a red gate refuses it; a
   `hold` or `do-not-merge` label, or "do not merge" in the title, holds it.
-  The Pipeline of pull requests wakes it too, and a merge GitHub refuses
-  with HTTP 405 (a required check of `main` pending: the Pipeline's `merge`
-  while the branch protection requires it) is held, not failed: the
-  Pipeline's completion wakes the resolver again.
-  A Dependabot minor or patch update that touches only the files ci.json
-  lists under `low_risk_files` merges on a green gate without a review
   So does a review thread that a person with a role on the repository opened
   and nobody resolved: the gate and the Claude review can both pass beside a
   finding (pull request 513 merged so, and issues 514 to 517 came of it).
@@ -429,6 +423,12 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   What holds a merge is read from a table that a proved program prints
   (`rattle/merge_hold`), checked out with its reader
   (`.github/claude-review/merge_hold.py`) at the commit of the workflow.
+  The Pipeline of pull requests wakes it too, and a merge GitHub refuses
+  with HTTP 405 (a required check of `main` pending: the Pipeline's `merge`
+  while the branch protection requires it) is held, not failed: the
+  Pipeline's completion wakes the resolver again.
+  A Dependabot minor or patch update that touches only the files ci.json
+  lists under `low_risk_files` merges on a green gate without a review
   (ADR-1126; architect-os keeps the same path, with its own file list).
   The files are matched by their whole path from the root, as architect-os
   does: the root's `package.json` and `pnpm-lock.yaml`, never the manifest
