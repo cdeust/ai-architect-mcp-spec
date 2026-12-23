@@ -1,0 +1,163 @@
+-- What a rule refuses in the tables of a document and in its numbering.
+
+from Prim.Native.Nat use suc, ℕ, ◌-◌, ◌+◌
+pub from Rattle.decision_table.specs use Exits, Own, Printing, all_calls
+from Rattle.decision_table.specs use Section, ascii, tables
+from Rattle.row_search.specs use Among, finds, held_section
+from native.Bool use eqb, leb, ltb
+from native.List use get_or
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from Rattle.table_findings.types use
+    Alone, Both, Complete, Ends, Headers, Missing, Mitigation, Naming, Nothing, Risk, Run, Traced,
+    Tracing, Untraced
+-- MEANING
+-- ---- One row
+
+abbrev pub run : Run → Naming
+run it =
+    cond (cond it.any false true) Nothing
+      (cond it.alone Alone
+      (cond it.adjacent Both
+      Ends))
+
+abbrev pub mitigation : Risk → Mitigation
+mitigation it =
+    cond (cond (cond it.has_column false true) true it.answered) Complete
+      Missing
+
+abbrev pub traceability : Headers → Tracing
+traceability it =
+    cond (cond it.has_requirements (cond it.has_source false true) false) Untraced
+      Traced
+
+-- ---- The numbers that a finding tells
+
+abbrev pub run_from : (first last : ℕ) → Run
+run_from first last = record {
+  any = leb first last;
+  alone = eqb first last;
+  adjacent = eqb last (suc first);
+}
+
+-- Whether a reader of the finding knows that `number` is one of them.
+abbrev pub tells : Naming → (first last number : ℕ) → Bool
+tells Nothing first last number = false
+tells Alone first last number = eqb number first
+tells Both first last number = cond (eqb number first) true (eqb number last)
+tells Ends first last number = cond (leb first number) (leb number last) false
+
+abbrev pub is_told : (first last number : ℕ) → Bool
+is_told first last number = tells (run (run_from first last)) first last number
+
+-- What a finding tells of the numbers of a document: those between each one and the next.
+abbrev pub told_missing : (low : ℕ) → (later : List ℕ) → (number : ℕ) → Bool
+told_missing low [] number = false
+told_missing low (high ∷ later) number =
+    cond (is_told (suc low) (high - 1) number) true (told_missing high later number)
+
+abbrev pub last_of : (low : ℕ) → (later : List ℕ) → ℕ
+last_of low [] = low
+last_of low (high ∷ later) = last_of high later
+
+-- ---- The cells of a risk
+
+-- `true` for a cell that says what is done.
+abbrev pub is_answer : Bool → Bool
+is_answer cell = cell
+
+abbrev pub risk_of : (cells : List Bool) → Risk
+risk_of cells = record { has_column = true; answered = finds is_answer cells; }
+
+-- ---- The table
+
+abbrev pub run_name : Naming → List ℕ
+run_name Nothing = ascii "nothing"
+run_name Alone = ascii "one"
+run_name Both = ascii "both"
+run_name Ends = ascii "ends"
+
+abbrev pub run_cells : Run → List Bool
+run_cells it =
+    [ it.any, it.alone, it.adjacent ]
+
+abbrev pub run_of : (cells : List Bool) → Run
+run_of cells = record {
+  any = get_or cells 0 false;
+  alone = get_or cells 1 false;
+  adjacent = get_or cells 2 false;
+}
+
+abbrev pub run_answer : (cells : List Bool) → List ℕ
+run_answer cells = run_name (run (run_of cells))
+
+abbrev pub run_section : Section
+run_section = record {
+  name = ascii "run\t";
+  title = ascii "any\talone\tadjacent\trun";
+  columns = 3;
+  answer = run_answer;
+}
+
+abbrev pub mitigation_name : Mitigation → List ℕ
+mitigation_name Complete = ascii "complete"
+mitigation_name Missing = ascii "missing"
+
+abbrev pub mitigation_cells : Risk → List Bool
+mitigation_cells it =
+    [ it.has_column, it.answered ]
+
+abbrev pub mitigation_of : (cells : List Bool) → Risk
+mitigation_of cells = record {
+  has_column = get_or cells 0 false;
+  answered = get_or cells 1 false;
+}
+
+abbrev pub mitigation_answer : (cells : List Bool) → List ℕ
+mitigation_answer cells = mitigation_name (mitigation (mitigation_of cells))
+
+abbrev pub mitigation_section : Section
+mitigation_section = record {
+  name = ascii "mitigation\t";
+  title = ascii "has_column\tanswered\tmitigation";
+  columns = 2;
+  answer = mitigation_answer;
+}
+
+abbrev pub traceability_name : Tracing → List ℕ
+traceability_name Traced = ascii "traced"
+traceability_name Untraced = ascii "untraced"
+
+abbrev pub traceability_cells : Headers → List Bool
+traceability_cells it =
+    [ it.has_requirements, it.has_source ]
+
+abbrev pub traceability_of : (cells : List Bool) → Headers
+traceability_of cells = record {
+  has_requirements = get_or cells 0 false;
+  has_source = get_or cells 1 false;
+}
+
+abbrev pub traceability_answer : (cells : List Bool) → List ℕ
+traceability_answer cells = traceability_name (traceability (traceability_of cells))
+
+abbrev pub traceability_section : Section
+traceability_section = record {
+  name = ascii "traceability\t";
+  title = ascii "has_requirements\thas_source\ttraceability";
+  columns = 2;
+  answer = traceability_answer;
+}
+
+abbrev pub table : List ℕ
+table =
+    tables [ held_section, run_section, mitigation_section, traceability_section ]
+
+-- The committed file: the table as a constant of TypeScript. The table has no backquote, no backslash and no
+-- dollar sign, so that the constant is the table itself.
+abbrev pub output_begins : List ℕ
+output_begins =
+    ascii "// Written by rattle/table_findings, a proved program. Do not edit: CI proves it, runs it and compares.\nexport const TABLE_FINDINGS_TABLE = `"
+
+abbrev pub output : List ℕ
+output = output_begins ++ (table ++ ascii "`;\n")

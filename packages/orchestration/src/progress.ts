@@ -16,12 +16,11 @@
  * the first round has findings, or is charged to one statement, which happens
  * at most `statements` times. So a loop asks for at most
  * 1 + (findings of the first round) + `statements` repairs: the size of the
- * input decides the size of the work.
+ * input decides the size of the work. `a_loop_ends` of rattle/asked_again
+ * proves it for any rounds and any `same`, and what follows a round is read
+ * from the table which that program prints (decisions/asked-again.ts).
  */
-
-/** Whether round `at` leaves fewer findings open than every round before it. */
-const fewerOpen = <T>(rounds: readonly (readonly T[])[], at: number): boolean =>
-  rounds.slice(0, at).every((earlier) => rounds[at]!.length < earlier.length);
+import { afterRound, some, type AfterRound } from "./decisions/asked-again.js";
 
 /**
  * Whether the findings of the last of `rounds` are sent for repair.
@@ -34,11 +33,19 @@ const fewerOpen = <T>(rounds: readonly (readonly T[])[], at: number): boolean =>
  */
 export function bringsProgress<T>(rounds: readonly (readonly T[])[], statements: number,
   same: (earlier: T, later: T) => boolean = Object.is): boolean {
-  const last = rounds.length - 1;
-  if (rounds[last]!.length === 0) return false;
-  // Array.prototype.every is true of no element: a first round is always fewer than none.
-  if (fewerOpen(rounds, last)) return true;
-  const sent = rounds.slice(0, last);
-  const charged = sent.filter((_, at) => !fewerOpen(rounds, at)).length;
-  return charged < statements && rounds[last]!.some((finding) => !sent.flat().some((earlier) => same(earlier, finding)));
+  const sent: (readonly T[])[] = [];
+  let charged = 0;
+  let next: AfterRound = "settled";
+  for (const round of rounds) {
+    const before = sent.flat();
+    next = afterRound({
+      nothingOpen: round.length === 0,
+      fewer: !some(sent, (earlier) => earlier.length <= round.length),
+      allowanceLeft: charged < statements,
+      bringsNew: some(round, (finding) => !before.some((earlier) => same(earlier, finding))),
+    });
+    if (next === "charged") charged += 1;
+    sent.push(round);
+  }
+  return next === "fewer" || next === "charged";
 }

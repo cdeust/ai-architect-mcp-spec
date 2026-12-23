@@ -1,6 +1,14 @@
+asked_again	packages/orchestration/src/decisions/asked-again.table.ts
+claim_evidence	packages/verification/src/claim-evidence.table.ts
 gate_acceptance	scripts/gate/gate-acceptance.table.mjs
 job_retry	scripts/ci_job_retry.table.tsv
 lane_shares	scripts/gate/lane-shares.table.mjs
 merge_hold	.github/claude-review/merge-hold.table.tsv
+reply_pages	packages/mcp-server/src/reply-pages.table.ts
+server_runs	packages/mcp-server/src/server-runs.table.ts
+stated_dependencies	packages/validation/src/stated-dependencies.table.ts
 story_points	packages/validation/src/hard-output-rules/rules/story-points.table.ts
+table_findings	packages/validation/src/hard-output-rules/rules/table-findings.table.ts
+text_blocks	packages/validation/src/hard-output-rules/rules/text-blocks.table.ts
 verification_policy	packages/orchestration/src/decisions/verification-policy.table.ts
+work_size	packages/orchestration/src/decisions/work-size.table.ts

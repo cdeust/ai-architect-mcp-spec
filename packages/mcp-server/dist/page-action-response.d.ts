@@ -74,21 +74,6 @@ export type WriteFileAction = {
     content: string;
 } & Record<string, unknown>;
 export declare function isWriteFileAction(action: unknown): action is WriteFileAction;
-/**
- * precondition:  `zeroChars` is the serialized size of a response whose
- *                `final_chars` is 0, an integer >= 1.
- * postcondition: the size `s` of that response once `final_chars` holds `s`
- *                itself: `s = zeroChars - 1 + digits(s)`, since replacing the
- *                one-character `0` by `s` changes nothing but that number's
- *                digits. The smallest such `s` is returned; one exists
- *                because `zeroChars - 1 + d` has at most `d` digits as soon
- *                as `d` reaches the digit count of `zeroChars`, plus one.
- *
- * Computed, not re-measured: the size was found by serializing the page
- * again until the value was stable (two or three passes), which tripled the
- * serialization cost of every probe of every page.
- */
-export declare function selfMeasuredChars(zeroChars: number): number;
 /** The digest `__page.action_sha256` names: SHA-256 of the UTF-8 encoding (a string's default) of the action's compact JSON, "null" for no action. */
 export declare function actionSha256(action: unknown): string;
 /**
@@ -109,19 +94,6 @@ export declare function actionSha256(action: unknown): string;
  *                An offset past the end of the batch is an error.
  */
 export declare function pageActionResponse(runId: string, action: unknown, offset: number, budgetChars?: number): ActionPage | ActionPageError;
-/**
- * precondition:  `build(n)` is the page holding the next `n` units (whole
- *                invocations here, whole Plan review replies in
- *                plan-review-page.ts), for 1 <= n <= remaining, and its size
- *                grows with `n`.
- * postcondition: the page for the largest `n` that fits the budget, or the
- *                page for `n = 1` when none does.
- */
-export declare function largestFittingPage<Page extends {
-    readonly __page: {
-        readonly final_chars: number;
-    };
-}>(build: (count: number) => Page, remaining: number, budgetChars: number): Page;
 /**
  * The end of the slice of `count` UTF-16 code units of `content` from
  * `offset`, moved so it never falls between the two halves of a surrogate

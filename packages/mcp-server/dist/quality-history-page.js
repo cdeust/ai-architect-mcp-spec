@@ -1,5 +1,6 @@
 import { MAX_RESPONSE_CHARS } from "@prd-gen/orchestration";
 import { largestFittingCount, selfMeasuredChars } from "./fit-page.js";
+import { isAnotherPage } from "./reply-pages.js";
 /** The shortest record there is, so that a page never reads more rows than it can show. */
 const SHORTEST_RECORD = JSON.stringify({
     id: 0, prdId: "", prdContext: "", rulesChecked: 0, rulesPassed: 0, criticalViolations: 0, totalScore: 0, auditFlagsRaised: 0,
@@ -19,14 +20,13 @@ export function qualityHistoryPage(repo, { limit, before }) {
     const page = (count) => {
         const records = rows.slice(0, count);
         const last = records.at(-1)?.id;
-        const more = last !== undefined && repo.getQualityHistory(1, last).length > 0;
+        const more = isAnotherPage({ holdsItems: count > 0, moreLeft: repo.getQualityHistory(1, last).length > 0 });
         const text = (final_chars) => JSON.stringify({
             records,
             __page: { count: records.length, total, next_before: more ? last : null, final_chars, budget_chars: MAX_RESPONSE_CHARS },
         });
         return text(selfMeasuredChars(text(0).length));
     };
-    // A page of one is that of none when there is no row left.
-    return page(largestFittingCount((count) => page(count).length, Math.max(1, rows.length), MAX_RESPONSE_CHARS));
+    return page(largestFittingCount((count) => page(count).length, rows.length, MAX_RESPONSE_CHARS));
 }
 //# sourceMappingURL=quality-history-page.js.map

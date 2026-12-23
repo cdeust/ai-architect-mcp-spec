@@ -1,0 +1,75 @@
+-- The reader gets each decision itself from the printed table.
+
+from Rattle.decision_table.specs use Fits, is_in_line, read
+from Rattle.decision_table.specs.Lemmas.Reading use reads_back
+from Rattle.stated_dependencies.specs use
+    line, line_cells, line_name, line_of, line_section, mention, mention_cells, mention_name,
+    mention_of, mention_section, owner, owner_cells, owner_name, owner_of, owner_section, table
+from Rattle.stated_dependencies.types use
+    Again, First, Line, Meaning, Mention, Named, NoItem, Nobody, OnItself, OnLine, Opened, Owner,
+    SameItem, ThisItem, Under, Written
+from std.Bool use Bool, true
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+line_name_fits : (it : Under) → is_in_line (line_name it) ≡ true
+line_name_fits ThisItem = refl
+line_name_fits NoItem = refl
+line_name_fits SameItem = refl
+
+line_fits : Fits line_section
+line_fits =
+    (refl, refl, refl, λ (cells : List Bool). line_name_fits (line (line_of cells)))
+
+owner_name_fits : (it : Owner) → is_in_line (owner_name it) ≡ true
+owner_name_fits OnLine = refl
+owner_name_fits Opened = refl
+owner_name_fits Named = refl
+owner_name_fits Nobody = refl
+
+owner_fits : Fits owner_section
+owner_fits =
+    (refl, refl, refl, λ (cells : List Bool). owner_name_fits (owner (owner_of cells)))
+
+mention_name_fits : (it : Meaning) → is_in_line (mention_name it) ≡ true
+mention_name_fits First = refl
+mention_name_fits Again = refl
+mention_name_fits OnItself = refl
+
+mention_fits : Fits mention_section
+mention_fits =
+    (refl, refl, refl, λ (cells : List Bool). mention_name_fits (mention (mention_of cells)))
+
+pub reads_line : (it : Line)
+    → read line_section.name (line_cells it) table ≡ some (line_name (line it))
+reads_line it =
+    reads_back
+      []
+      line_section
+      [ owner_section, mention_section ]
+      (line_cells it)
+      tt
+      line_fits refl
+
+pub reads_owner : (it : Written)
+    → read owner_section.name (owner_cells it) table ≡ some (owner_name (owner it))
+reads_owner it =
+    reads_back
+      [ line_section ]
+      owner_section
+      [ mention_section ]
+      (owner_cells it)
+      ((refl, line_fits), tt)
+      owner_fits refl
+
+pub reads_mention : (it : Mention)
+    → read mention_section.name (mention_cells it) table ≡ some (mention_name (mention it))
+reads_mention it =
+    reads_back
+      [ line_section, owner_section ]
+      mention_section
+      []
+      (mention_cells it)
+      ((refl, line_fits), ((refl, owner_fits), tt))
+      mention_fits refl

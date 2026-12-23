@@ -44,7 +44,8 @@
 
 import { MAX_RESPONSE_CHARS } from "@prd-gen/orchestration";
 import type { VerificationPlan } from "@prd-gen/verification";
-import { largestFittingCount, selfMeasuredChars } from "./fit-page.js";
+import { largestFittingPage, selfMeasuredChars } from "./fit-page.js";
+import { nextOffset, offsetRefusal } from "./reply-pages.js";
 
 export interface PlanPageMarker {
   /** Index in the full plan of the first judge request on this page. */
@@ -91,7 +92,7 @@ function pageOf(
     offset,
     count,
     total,
-    next_offset: end < total ? end : null,
+    next_offset: nextOffset(offset, count, total),
     final_chars: 0,
     budget_chars: budgetChars,
   };
@@ -129,23 +130,10 @@ export function pagePlanResponse(
   offset: number,
   budgetChars: number = MAX_RESPONSE_CHARS,
 ): PlanPage | PlanPageError {
-  // zod enforces this over MCP; an in-process call does not go through zod,
-  // and NaN or a negative offset would make slice() drop or misplace
-  // requests while next_offset still reported a complete walk.
-  if (!Number.isSafeInteger(offset) || offset < 0) {
-    return { error: `request_offset ${offset} is not a non-negative integer` };
-  }
   const total = plan.judge_requests.length;
-  if (total === 0 && offset === 0) return pageOf(plan, 0, 0, budgetChars);
-  if (offset >= total) {
-    return { error: `request_offset ${offset} out of range: the plan has ${total} judge requests` };
-  }
-  const count = largestFittingCount(
-    (n) => pageOf(plan, offset, n, budgetChars).__page.final_chars,
-    total - offset,
-    budgetChars,
-  );
-  return pageOf(plan, offset, count, budgetChars);
+  const refused = offsetRefusal({ name: "request_offset", offset, total, holds: `the plan has ${total} judge requests` });
+  if (refused) return refused;
+  return largestFittingPage((count) => pageOf(plan, offset, count, budgetChars), total - offset, budgetChars);
 }
 
 /**

@@ -14,6 +14,7 @@ import {
   type JudgeRequest,
   type JudgeVerdict,
 } from "@prd-gen/core";
+import { joinsInvocation, type Placement } from "../decisions/work-size.js";
 import { SELF_CHECK_JUDGE_INV_PREFIX } from "./protocol-ids.js";
 import { assignJudgeModels } from "./self-check-verify-budget.js";
 
@@ -37,6 +38,9 @@ export interface JudgeIndexEntry extends JudgeSlot {
   readonly invocation_id: string;
 }
 
+/** What is measured of an invocation: the sizes that decide whether it takes one more claim. */
+type InvocationSize = Pick<Placement, "withinAction" | "withinTwice">;
+
 export function invocationIdFor(idx: number, suffix: string): string {
   return `${SELF_CHECK_JUDGE_INV_PREFIX}${idx.toString().padStart(4, "0")}${suffix}`;
 }
@@ -59,9 +63,10 @@ export function judgeSlots(requests: readonly JudgeRequest[], config: VerifyBudg
  *                that share a judge and a model share one invocation_id
  *                (issue #119: one prompt per judge, the PRD embedded once),
  *                except that a new invocation opens when the open one already
- *                carries the claim, so none carries a claim twice, or when
- *                `fits` refuses the open one with this claim added. A claim
- *                alone is never refused: splitting further cannot help it.
+ *                carries the claim, so none carries a claim twice, or when the
+ *                open one with this claim added is over the sizes `sizeOf`
+ *                measures (decisions/work-size.ts). A claim alone is never
+ *                refused: splitting further cannot help it.
  *                Invocation ids are numbered in order of first appearance.
  *                `invocation_id`/`model` come from the SAME deterministic
  *                mapping used to build the dispatched spawn_subagents action,
@@ -73,21 +78,24 @@ export function judgeSlots(requests: readonly JudgeRequest[], config: VerifyBudg
 export function buildJudgeIndex(
   slots: readonly JudgeSlot[],
   suffix: string,
-  fits: (group: readonly JudgeIndexEntry[]) => boolean = () => true,
+  sizeOf: (group: readonly JudgeIndexEntry[]) => InvocationSize = () => ({ withinAction: true, withinTwice: true }),
 ): readonly JudgeIndexEntry[] {
   const open = new Map<string, readonly JudgeIndexEntry[]>();
   let next = 0;
   return slots.map((slot) => {
     const { judge, claim } = slot.request;
     const key = `${judge.kind}:${judge.name}|${slot.model}`;
-    const group = open.get(key);
-    if (group && group.every(({ request }) => request.claim.claim_id !== claim.claim_id)) {
-      const entry = { ...slot, invocation_id: group[0].invocation_id };
-      const joined = [...group, entry];
-      if (fits(joined)) {
-        open.set(key, joined);
-        return entry;
-      }
+    const group = open.get(key) ?? [];
+    const added = { ...slot, invocation_id: group[0]?.invocation_id ?? "" };
+    const joined = [...group, added];
+    const joins = joinsInvocation({
+      opened: group.length > 0,
+      holdsClaim: group.some(({ request }) => request.claim.claim_id === claim.claim_id),
+      ...sizeOf(joined),
+    });
+    if (joins) {
+      open.set(key, joined);
+      return added;
     }
     const entry = { ...slot, invocation_id: invocationIdFor(next++, suffix) };
     open.set(key, [entry]);

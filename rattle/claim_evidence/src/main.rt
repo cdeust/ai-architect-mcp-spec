@@ -1,0 +1,176 @@
+//! How much of a document a judge reads with a claim, each decision for every combination of what it reads.
+//!
+//! `line` reads whether a line belongs to the item before it, and `context` how many of the lines after a claim are
+//! given with it. An item is given whole, whatever its length.
+//!
+//! `main` is proved to write `specs.output` and nothing else. `packages/verification/src/claim-evidence.table.ts` is
+//! that output, and `claim-evidence.ts` reads each decision from there.
+
+#![targets("x86_64-linux")]
+
+use decision_table::{Decision, print, push_table};
+
+/// A line after the first one of an item.
+#[derive(Clone, Copy)]
+pub struct Line {
+    blank: bool,
+    heading: bool,
+    /// It is further in than the first line of the item.
+    deeper: bool,
+    /// It is the first line of another claim.
+    begins_claim: bool,
+}
+
+/// Whether it belongs to the item.
+#[derive(Clone, Copy)]
+pub enum Belonging {
+    Belongs,
+    EndsItem,
+}
+
+#[total]
+pub fn line(it: Line) -> Belonging
+    ensures { result ≡ specs.line it }
+{
+    if !it.blank && !it.heading && it.deeper && !it.begins_claim { Belonging::Belongs } else { Belonging::EndsItem }
+}
+
+#[total]
+fn line_name(it: Belonging) -> &'static str
+    ensures { result.now ≡ specs.line_name it }
+{
+    match it {
+        Belonging::Belongs => "belongs",
+        Belonging::EndsItem => "ends",
+    }
+}
+
+/// The statement of a claim.
+#[derive(Clone, Copy)]
+pub struct Statement {
+    /// It is a row of a table.
+    is_row: bool,
+    /// More than two lines of its item follow its first one.
+    longer: bool,
+}
+
+/// What is given of the lines after its first one.
+#[derive(Clone, Copy)]
+pub enum Context {
+    WholeItem,
+    TwoLines,
+}
+
+#[total]
+pub fn context(it: Statement) -> Context
+    ensures { result ≡ specs.context it }
+{
+    if !it.is_row && it.longer { Context::WholeItem } else { Context::TwoLines }
+}
+
+#[total]
+fn context_name(it: Context) -> &'static str
+    ensures { result.now ≡ specs.context_name it }
+{
+    match it {
+        Context::WholeItem => "item",
+        Context::TwoLines => "two",
+    }
+}
+
+struct LineTable;
+
+impl Decision for LineTable {
+    ghost name = { specs.line_section.name };
+    ghost title = { specs.line_section.title };
+    ghost columns = { 4 };
+    ghost answer = { specs.line_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "line\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "blank\theading\tdeeper\tbegins_claim\tline"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        4
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        line_name(line(Line {
+            blank: cells[0],
+            heading: cells[1],
+            deeper: cells[2],
+            begins_claim: cells[3],
+        }))
+    }
+}
+
+struct StatementTable;
+
+impl Decision for StatementTable {
+    ghost name = { specs.context_section.name };
+    ghost title = { specs.context_section.title };
+    ghost columns = { 2 };
+    ghost answer = { specs.context_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "context\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "is_row\tlonger\tcontext"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        2
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        context_name(context(Statement {
+            is_row: cells[0],
+            longer: cells[1],
+        }))
+    }
+}
+
+#[total]
+fn push_text(text: &mut Vec<u8>, more: &str)
+    ensures { text.new ≡ text.old ++ more.now }
+{
+    text.extend_from_slice(more.as_bytes());
+}
+
+/// The table as a constant of TypeScript.
+#[total]
+fn output() -> Vec<u8>
+    ensures { result ≡ specs.output }
+{
+    let mut text = Vec::new();
+    push_text(
+        &mut text,
+        "// Written by rattle/claim_evidence, a proved program. Do not edit: CI proves it, runs it and compares.\nexport const CLAIM_EVIDENCE_TABLE = `",
+    );
+    push_table::<LineTable>(&mut text);
+    push_table::<StatementTable>(&mut text);
+    push_text(&mut text, "`;\n");
+    text
+}
+
+#[never_panics]
+fn main() -> u8
+    always io { specs.Own (specs.Printing specs.output) io.log }
+    ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
+{
+    print(&output())
+}

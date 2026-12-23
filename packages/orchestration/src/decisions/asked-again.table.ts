@@ -60,13 +60,4 @@ section_draft	1	1	0	0	passed
 section_draft	1	1	0	1	passed
 section_draft	1	1	1	0	passed
 section_draft	1	1	1	1	passed
-clarification	asked	proceeds	below_minimum	clarification
-clarification	0	0	0	ask
-clarification	0	0	1	question
-clarification	0	1	0	ask
-clarification	0	1	1	question
-clarification	1	0	0	question
-clarification	1	0	1	question
-clarification	1	1	0	proceed
-clarification	1	1	1	proceed
 `;

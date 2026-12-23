@@ -1,0 +1,265 @@
+//! Which text of a section speaks of a statement, each decision for every combination of what it reads.
+//!
+//! `line` reads whether a line belongs to the block before it, `introduces` which of the blocks after it a block
+//! speaks of, and `opt_out` whether a block says that a topic does not apply. What bounds a text is what its author
+//! wrote, never a number of characters.
+//!
+//! `main` is proved to write `specs.output` and nothing else. `packages/validation/src/hard-output-rules/rules/text-
+//! blocks.table.ts` is that output, and `text-blocks.ts` reads each decision from there.
+
+#![targets("x86_64-linux")]
+
+use decision_table::{Decision, print, push_table};
+use row_search::TallyTable;
+
+/// A line of a section.
+#[derive(Clone, Copy)]
+pub struct Line {
+    blank: bool,
+    /// It follows a line of a block that is no heading.
+    follows: bool,
+    /// It is a heading, a list item or a table row.
+    begins_one: bool,
+}
+
+/// Whether it belongs to the block before it, or begins one.
+#[derive(Clone, Copy)]
+pub enum Joining {
+    Gap,
+    Joins,
+    Begins,
+}
+
+#[total]
+pub fn line(it: Line) -> Joining
+    ensures { result ≡ specs.line it }
+{
+    if it.blank {
+        return Joining::Gap;
+    }
+    if it.follows && !it.begins_one { Joining::Joins } else { Joining::Begins }
+}
+
+#[total]
+fn line_name(it: Joining) -> &'static str
+    ensures { result.now ≡ specs.line_name it }
+{
+    match it {
+        Joining::Gap => "gap",
+        Joining::Joins => "joins",
+        Joining::Begins => "begins",
+    }
+}
+
+/// A block, and what follows it.
+#[derive(Clone, Copy)]
+pub struct Introduction {
+    heading: bool,
+    /// It ends with a colon, or it is bold and nothing else.
+    lead: bool,
+    /// A heading follows it, or the end of the text.
+    before_heading: bool,
+    /// A list item or a table row follows it.
+    before_entry: bool,
+}
+
+/// Which of the blocks after it a block speaks of.
+#[derive(Clone, Copy)]
+pub enum Extent {
+    /// The blocks up to the next heading.
+    ItsPart,
+    /// The items or the rows that follow.
+    ItsList,
+    NextBlock,
+    Itself,
+}
+
+#[total]
+pub fn introduces(it: Introduction) -> Extent
+    ensures { result ≡ specs.introduces it }
+{
+    if it.heading {
+        return Extent::ItsPart;
+    }
+    if !it.lead || it.before_heading {
+        return Extent::Itself;
+    }
+    if it.before_entry { Extent::ItsList } else { Extent::NextBlock }
+}
+
+#[total]
+fn introduces_name(it: Extent) -> &'static str
+    ensures { result.now ≡ specs.introduces_name it }
+{
+    match it {
+        Extent::ItsPart => "part",
+        Extent::ItsList => "list",
+        Extent::NextBlock => "next",
+        Extent::Itself => "itself",
+    }
+}
+
+/// A block, with what speaks of it.
+#[derive(Clone, Copy)]
+pub struct Passage {
+    /// The block names the topic.
+    names_topic: bool,
+    /// What speaks of the block says that something does not apply.
+    says_no: bool,
+}
+
+/// Whether it says that the topic does not apply.
+#[derive(Clone, Copy)]
+pub enum Justification {
+    OptsOut,
+    SaysNothing,
+}
+
+#[total]
+pub fn opt_out(it: Passage) -> Justification
+    ensures { result ≡ specs.opt_out it }
+{
+    if it.names_topic && it.says_no { Justification::OptsOut } else { Justification::SaysNothing }
+}
+
+#[total]
+fn opt_out_name(it: Justification) -> &'static str
+    ensures { result.now ≡ specs.opt_out_name it }
+{
+    match it {
+        Justification::OptsOut => "opts_out",
+        Justification::SaysNothing => "nothing",
+    }
+}
+
+struct LineTable;
+
+impl Decision for LineTable {
+    ghost name = { specs.line_section.name };
+    ghost title = { specs.line_section.title };
+    ghost columns = { 3 };
+    ghost answer = { specs.line_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "line\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "blank\tfollows\tbegins_one\tline"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        3
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        line_name(line(Line {
+            blank: cells[0],
+            follows: cells[1],
+            begins_one: cells[2],
+        }))
+    }
+}
+
+struct IntroductionTable;
+
+impl Decision for IntroductionTable {
+    ghost name = { specs.introduces_section.name };
+    ghost title = { specs.introduces_section.title };
+    ghost columns = { 4 };
+    ghost answer = { specs.introduces_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "introduces\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "heading\tlead\tbefore_heading\tbefore_entry\tintroduces"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        4
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        introduces_name(introduces(Introduction {
+            heading: cells[0],
+            lead: cells[1],
+            before_heading: cells[2],
+            before_entry: cells[3],
+        }))
+    }
+}
+
+struct PassageTable;
+
+impl Decision for PassageTable {
+    ghost name = { specs.opt_out_section.name };
+    ghost title = { specs.opt_out_section.title };
+    ghost columns = { 2 };
+    ghost answer = { specs.opt_out_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "opt_out\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "names_topic\tsays_no\topt_out"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        2
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        opt_out_name(opt_out(Passage {
+            names_topic: cells[0],
+            says_no: cells[1],
+        }))
+    }
+}
+
+#[total]
+fn push_text(text: &mut Vec<u8>, more: &str)
+    ensures { text.new ≡ text.old ++ more.now }
+{
+    text.extend_from_slice(more.as_bytes());
+}
+
+/// The table as a constant of TypeScript.
+#[total]
+fn output() -> Vec<u8>
+    ensures { result ≡ specs.output }
+{
+    let mut text = Vec::new();
+    push_text(
+        &mut text,
+        "// Written by rattle/text_blocks, a proved program. Do not edit: CI proves it, runs it and compares.\nexport const TEXT_BLOCKS_TABLE = `",
+    );
+    push_table::<TallyTable>(&mut text);
+    push_table::<LineTable>(&mut text);
+    push_table::<IntroductionTable>(&mut text);
+    push_table::<PassageTable>(&mut text);
+    push_text(&mut text, "`;\n");
+    text
+}
+
+#[never_panics]
+fn main() -> u8
+    always io { specs.Own (specs.Printing specs.output) io.log }
+    ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
+{
+    print(&output())
+}

@@ -9,7 +9,8 @@
  */
 import { describe, expect, it } from "vitest";
 import { MAX_RESPONSE_CHARS } from "@prd-gen/orchestration";
-import { pageActionResponse, selfMeasuredChars, type ActionPage } from "../page-action-response.js";
+import { selfMeasuredChars } from "../fit-page.js";
+import { pageActionResponse, type ActionPage } from "../page-action-response.js";
 
 function judgeBatch(count: number, promptChars: number) {
   return {

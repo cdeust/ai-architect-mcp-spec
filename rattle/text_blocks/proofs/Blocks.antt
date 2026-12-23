@@ -1,0 +1,107 @@
+-- What a block holds, and which blocks it speaks of, whatever their number.
+
+from Prim.Native.Nat use suc, ℕ
+from Rattle.row_search.specs use Among
+from Rattle.text_blocks.specs use
+    Block, blocks_begun, entries, introduces, is_begun, line, reach, up_to_heading
+from Rattle.text_blocks.types use
+    Begins, Extent, Gap, Introduction, Itself, ItsList, ItsPart, Joining, Joins, Line, NextBlock
+from native.List use length
+from std.Bool use cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+-- ---- The lines of a block
+
+joins : (it : Line)
+    → (it.blank ≡ false) × (it.follows ≡ true) × (it.begins_one ≡ false)
+    → is_begun (line it) ≡ false
+joins it plain = grind_qf
+
+-- A paragraph is one block, however many lines it takes.
+pub no_length_splits_a_block : (lines : List Line)
+    → ((it : Line) → Among it lines → (it.blank ≡ false) × (it.follows ≡ true) × (it.begins_one ≡ false))
+    → blocks_begun lines ≡ 0
+no_length_splits_a_block [] _ = refl
+no_length_splits_a_block (it ∷ later) plain =
+    ap (λ this. cond this (suc (blocks_begun later)) (blocks_begun later)) (joins it (plain it (inl refl)))
+      ∙ no_length_splits_a_block later (λ one among. plain one (inr among))
+
+pub a_heading_an_item_or_a_row_begins_a_block : (it : Line)
+    → it.blank ≡ false
+    → it.begins_one ≡ true
+    → line it ≡ Begins
+a_heading_an_item_or_a_row_begins_a_block it some begins = grind_qf
+
+pub after_a_gap_a_block_begins : (it : Line)
+    → it.blank ≡ false
+    → it.follows ≡ false
+    → line it ≡ Begins
+after_a_gap_a_block_begins it some gap = grind_qf
+
+-- ---- The blocks that a block speaks of
+
+up_to : (part : List Block) (next : Block) (rest : List Block)
+    → ((one : Block) → Among one part → one.is_heading ≡ false)
+    → next.is_heading ≡ true
+    → up_to_heading (part ++ (next ∷ rest)) ≡ length part
+up_to [] next rest _ is = ap (λ this. cond this 0 (suc (up_to_heading rest))) is
+up_to (one ∷ later) next rest none is =
+    ap (λ this. cond this 0 (suc (up_to_heading (later ++ (next ∷ rest))))) (none one (inl refl))
+      ∙ ap suc (up_to later next rest (λ it among. none it (inr among)) is)
+
+all_entries : (items : List Block) (next : Block) (rest : List Block)
+    → ((one : Block) → Among one items → one.is_entry ≡ true)
+    → next.is_entry ≡ false
+    → entries (items ++ (next ∷ rest)) ≡ length items
+all_entries [] next rest _ is = ap (λ this. cond this (suc (entries rest)) 0) is
+all_entries (one ∷ later) next rest each is =
+    ap (λ this. cond this (suc (entries (later ++ (next ∷ rest)))) 0) (each one (inl refl))
+      ∙ ap suc (all_entries later next rest (λ it among. each it (inr among)) is)
+
+when_heading : (it : Introduction) → it.heading ≡ true → introduces it ≡ ItsPart
+when_heading it is = grind_qf
+
+when_list : (it : Introduction)
+    → (it.heading ≡ false) × (it.lead ≡ true) × (it.before_heading ≡ false) × (it.before_entry ≡ true)
+    → introduces it ≡ ItsList
+when_list it is = grind_qf
+
+-- A heading speaks of every block up to the next heading, and of none after it, whatever their number.
+pub a_heading_speaks_of_its_whole_part :
+    (it : Introduction) (part : List Block) (next : Block) (rest : List Block)
+    → it.heading ≡ true
+    → ((one : Block) → Among one part → one.is_heading ≡ false)
+    → next.is_heading ≡ true
+    → reach (introduces it) (part ++ (next ∷ rest)) ≡ length part
+a_heading_speaks_of_its_whole_part it part next rest is none ends =
+    ap (λ extent. reach extent (part ++ (next ∷ rest))) (when_heading it is) ∙ up_to part next rest none ends
+
+-- What introduces a list speaks of each of its items, whatever their number, and of nothing after them.
+pub a_lead_speaks_of_its_whole_list :
+    (it : Introduction) (items : List Block) (next : Block) (rest : List Block)
+    → (it.heading ≡ false) × (it.lead ≡ true) × (it.before_heading ≡ false) × (it.before_entry ≡ true)
+    → ((one : Block) → Among one items → one.is_entry ≡ true)
+    → next.is_entry ≡ false
+    → reach (introduces it) (items ++ (next ∷ rest)) ≡ length items
+a_lead_speaks_of_its_whole_list it items next rest is each ends =
+    ap (λ extent. reach extent (items ++ (next ∷ rest))) (when_list it is) ∙ all_entries items next rest each ends
+
+-- Any other block speaks of itself, and one that introduces a paragraph, of that paragraph.
+pub any_other_block_speaks_of_itself : (it : Introduction)
+    → it.heading ≡ false
+    → it.lead ≡ false
+    → introduces it ≡ Itself
+any_other_block_speaks_of_itself it part lead = grind_qf
+
+pub nothing_speaks_over_a_heading : (it : Introduction)
+    → it.heading ≡ false
+    → it.before_heading ≡ true
+    → introduces it ≡ Itself
+nothing_speaks_over_a_heading it part ends = grind_qf
+
+pub a_lead_speaks_of_its_paragraph : (it : Introduction)
+    → introduces it ≡ NextBlock
+    → (it.heading ≡ false) × (it.lead ≡ true) × (it.before_heading ≡ false) × (it.before_entry ≡ false)
+a_lead_speaks_of_its_paragraph it is = grind_qf

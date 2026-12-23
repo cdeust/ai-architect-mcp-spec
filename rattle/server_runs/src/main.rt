@@ -1,0 +1,347 @@
+//! Which runs the server starts, what an interactive planning run may bring, and how long a run is kept, each
+//! decision for every combination of what it reads.
+//!
+//! `start` reads the limit of the operator, `grounding` the code observations given with a run, `memory` one run that
+//! the server holds in memory, and `file` one file of the directory of the runs. A run is kept or dropped for what it
+//! is, never for how many others there are.
+//!
+//! `main` is proved to write `specs.output` and nothing else. `packages/mcp-server/src/server-runs.table.ts` is that
+//! output, and `server-runs.ts` reads each decision from there.
+
+#![targets("x86_64-linux")]
+
+use decision_table::{Decision, print, push_table};
+
+/// A run that is asked for, and the limit of the operator.
+#[derive(Clone, Copy)]
+pub struct Start {
+    /// The operator set a limit.
+    limited: bool,
+    /// It is a positive whole number.
+    is_number: bool,
+    /// Fewer runs are in progress than the limit.
+    has_room: bool,
+}
+
+/// Whether it starts.
+#[derive(Clone, Copy)]
+pub enum Admission {
+    Starts,
+    LimitInvalid,
+    CapacityExceeded,
+}
+
+#[total]
+pub fn start(it: Start) -> Admission
+    ensures { result ≡ specs.start it }
+{
+    if !it.limited {
+        return Admission::Starts;
+    }
+    if !it.is_number {
+        return Admission::LimitInvalid;
+    }
+    if it.has_room { Admission::Starts } else { Admission::CapacityExceeded }
+}
+
+#[total]
+fn start_name(it: Admission) -> &'static str
+    ensures { result.now ≡ specs.start_name it }
+{
+    match it {
+        Admission::Starts => "starts",
+        Admission::LimitInvalid => "run_limit_invalid",
+        Admission::CapacityExceeded => "run_capacity_exceeded",
+    }
+}
+
+/// The code observations given with a run.
+#[derive(Clone, Copy)]
+pub struct Grounding {
+    /// What the code graph answered is given with the run.
+    given: bool,
+    /// The run names the Step that it plans.
+    planning: bool,
+}
+
+/// Whether the run reads them.
+#[derive(Clone, Copy)]
+pub enum Observations {
+    Absent,
+    Read,
+    RequiresStep,
+}
+
+#[total]
+pub fn grounding(it: Grounding) -> Observations
+    ensures { result ≡ specs.grounding it }
+{
+    if !it.given {
+        return Observations::Absent;
+    }
+    if it.planning { Observations::Read } else { Observations::RequiresStep }
+}
+
+#[total]
+fn grounding_name(it: Observations) -> &'static str
+    ensures { result.now ≡ specs.grounding_name it }
+{
+    match it {
+        Observations::Absent => "absent",
+        Observations::Read => "read",
+        Observations::RequiresStep => "plan_grounding_requires_step",
+    }
+}
+
+/// A run that the memory holds.
+#[derive(Clone, Copy)]
+pub struct HeldRun {
+    /// No tool named it for the delay.
+    idle: bool,
+    /// It reached its last step.
+    finished: bool,
+    /// Its file holds this state.
+    written: bool,
+}
+
+/// What becomes of it.
+#[derive(Clone, Copy)]
+pub enum Holding {
+    Stays,
+    /// It is read back from its file when a tool names it.
+    Leaves,
+    /// Its file goes with it.
+    Dropped,
+}
+
+#[total]
+pub fn memory(it: HeldRun) -> Holding
+    ensures { result ≡ specs.memory it }
+{
+    if !it.idle {
+        return Holding::Stays;
+    }
+    if it.finished {
+        return Holding::Dropped;
+    }
+    if it.written { Holding::Leaves } else { Holding::Stays }
+}
+
+#[total]
+fn memory_name(it: Holding) -> &'static str
+    ensures { result.now ≡ specs.memory_name it }
+{
+    match it {
+        Holding::Stays => "stays",
+        Holding::Leaves => "leaves",
+        Holding::Dropped => "dropped",
+    }
+}
+
+/// A file of the directory of the runs.
+#[derive(Clone, Copy)]
+pub struct StoredFile {
+    /// A write left it unfinished: it is no file of a run yet.
+    partial: bool,
+    /// The memory holds its run.
+    in_use: bool,
+    /// Its run is finished, and nobody wrote to it for the delay of a finished run.
+    ended: bool,
+    /// Nobody wrote to it for the delay of a run in progress.
+    abandoned: bool,
+}
+
+/// What becomes of it.
+#[derive(Clone, Copy)]
+pub enum Storing {
+    Kept,
+    Removed,
+}
+
+#[total]
+pub fn file(it: StoredFile) -> Storing
+    ensures { result ≡ specs.file it }
+{
+    if it.partial && it.abandoned {
+        return Storing::Removed;
+    }
+    if it.partial || it.in_use {
+        return Storing::Kept;
+    }
+    if it.ended || it.abandoned { Storing::Removed } else { Storing::Kept }
+}
+
+#[total]
+fn file_name(it: Storing) -> &'static str
+    ensures { result.now ≡ specs.file_name it }
+{
+    match it {
+        Storing::Kept => "kept",
+        Storing::Removed => "removed",
+    }
+}
+
+struct StartTable;
+
+impl Decision for StartTable {
+    ghost name = { specs.start_section.name };
+    ghost title = { specs.start_section.title };
+    ghost columns = { 3 };
+    ghost answer = { specs.start_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "start\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "limited\tis_number\thas_room\tstart"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        3
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        start_name(start(Start {
+            limited: cells[0],
+            is_number: cells[1],
+            has_room: cells[2],
+        }))
+    }
+}
+
+struct GroundingTable;
+
+impl Decision for GroundingTable {
+    ghost name = { specs.grounding_section.name };
+    ghost title = { specs.grounding_section.title };
+    ghost columns = { 2 };
+    ghost answer = { specs.grounding_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "grounding\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "given\tplanning\tgrounding"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        2
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        grounding_name(grounding(Grounding {
+            given: cells[0],
+            planning: cells[1],
+        }))
+    }
+}
+
+struct HeldRunTable;
+
+impl Decision for HeldRunTable {
+    ghost name = { specs.memory_section.name };
+    ghost title = { specs.memory_section.title };
+    ghost columns = { 3 };
+    ghost answer = { specs.memory_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "memory\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "idle\tfinished\twritten\tmemory"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        3
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        memory_name(memory(HeldRun {
+            idle: cells[0],
+            finished: cells[1],
+            written: cells[2],
+        }))
+    }
+}
+
+struct StoredFileTable;
+
+impl Decision for StoredFileTable {
+    ghost name = { specs.file_section.name };
+    ghost title = { specs.file_section.title };
+    ghost columns = { 4 };
+    ghost answer = { specs.file_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "file\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "partial\tin_use\tended\tabandoned\tfile"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        4
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        file_name(file(StoredFile {
+            partial: cells[0],
+            in_use: cells[1],
+            ended: cells[2],
+            abandoned: cells[3],
+        }))
+    }
+}
+
+#[total]
+fn push_text(text: &mut Vec<u8>, more: &str)
+    ensures { text.new ≡ text.old ++ more.now }
+{
+    text.extend_from_slice(more.as_bytes());
+}
+
+/// The table as a constant of TypeScript.
+#[total]
+fn output() -> Vec<u8>
+    ensures { result ≡ specs.output }
+{
+    let mut text = Vec::new();
+    push_text(
+        &mut text,
+        "// Written by rattle/server_runs, a proved program. Do not edit: CI proves it, runs it and compares.\nexport const SERVER_RUNS_TABLE = `",
+    );
+    push_table::<StartTable>(&mut text);
+    push_table::<GroundingTable>(&mut text);
+    push_table::<HeldRunTable>(&mut text);
+    push_table::<StoredFileTable>(&mut text);
+    push_text(&mut text, "`;\n");
+    text
+}
+
+#[never_panics]
+fn main() -> u8
+    always io { specs.Own (specs.Printing specs.output) io.log }
+    ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
+{
+    print(&output())
+}

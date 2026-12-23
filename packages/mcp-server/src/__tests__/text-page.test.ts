@@ -26,8 +26,12 @@ describe("pageText", () => {
     expect(Math.min(...pages.slice(0, -1).map(({ __page }) => __page.final_chars))).toBeGreaterThan(1_990);
   });
 
-  it.each([-1, 0.5, Number.NaN, 5, 6, Number.POSITIVE_INFINITY])("refuses the offset %s of a text of five characters", (offset) => {
-    expect(pageText(RUN, "hello", offset)).toEqual({ error: `text_offset ${offset} out of range: the reply has 5 UTF-16 code units` });
+  it.each([
+    [-1, "is not a non-negative integer"], [0.5, "is not a non-negative integer"], [Number.NaN, "is not a non-negative integer"],
+    [Number.POSITIVE_INFINITY, "is not a non-negative integer"],
+    [5, "out of range: the reply has 5 UTF-16 code units"], [6, "out of range: the reply has 5 UTF-16 code units"],
+  ])("refuses the offset %s of a text of five characters: %s", (offset, why) => {
+    expect(pageText(RUN, "hello", offset)).toEqual({ error: `text_offset ${offset} ${why}` });
   });
 
   it("reads the last character", () => {

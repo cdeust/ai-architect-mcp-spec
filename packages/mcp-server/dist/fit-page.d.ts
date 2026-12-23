@@ -1,10 +1,8 @@
 /**
- * Page fitting under a response budget, shared by the paged verification-plan
- * responses (page-plan-response.ts).
- *
- * The same search first shipped inside page-action-response.ts (#193); it is
- * stated here once, on sizes alone, so that a pager only says how large a
- * page of `count` items is.
+ * Page fitting under a response budget, shared by every paged response: the
+ * search is stated here once, on sizes alone, so that a pager only says how
+ * large a page of `count` items is. Where a page may start and whether one
+ * follows is decided in reply-pages.ts.
  */
 /**
  * precondition:  `zeroChars` is the serialized size of a response whose
@@ -19,12 +17,13 @@
  */
 export declare function selfMeasuredChars(zeroChars: number): number;
 /**
- * precondition:  `remaining >= 1`; `sizeOf(n)` is the serialized size of the
+ * precondition:  `remaining >= 0`; `sizeOf(n)` is the serialized size of the
  *                page holding the next `n` items, for 1 <= n <= remaining,
  *                and does not decrease when `n` grows.
- * postcondition: the largest `n` with `sizeOf(n) <= budgetChars`, or 1 when
- *                even one item does not fit: a page always holds one item,
- *                so that a walk along `next_offset` makes progress.
+ * postcondition: 0 when nothing remains; else the largest `n` with
+ *                `sizeOf(n) <= budgetChars`, or 1 when even one item does
+ *                not fit: a page holds one item as soon as there is one, so
+ *                that a walk along `next_offset` makes progress.
  *
  * The largest fitting count is bracketed by doubling from 1, then found by
  * binary search inside the bracket, so no probe measures more than about
@@ -32,4 +31,15 @@ export declare function selfMeasuredChars(zeroChars: number): number;
  * of it first).
  */
 export declare function largestFittingCount(sizeOf: (count: number) => number, remaining: number, budgetChars: number): number;
+/**
+ * precondition:  `build(n)` is the page holding the next `n` items, and its
+ *                size grows with `n`.
+ * postcondition: the page of largestFittingCount: the empty one when nothing
+ *                remains, else the longest that fits, of one item at least.
+ */
+export declare function largestFittingPage<Page extends {
+    readonly __page: {
+        readonly final_chars: number;
+    };
+}>(build: (count: number) => Page, remaining: number, budgetChars: number): Page;
 //# sourceMappingURL=fit-page.d.ts.map

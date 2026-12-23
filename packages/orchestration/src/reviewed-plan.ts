@@ -38,7 +38,7 @@ import { clearScopeReview } from "./semantic-review.js";
 import type { ActionResult, NextAction } from "./types/actions.js";
 import type { PipelineState } from "./types/state.js";
 import { planReviewReasons } from "./plan-outcome.js";
-import { repeats, sentForRepair } from "./plan-progress.js";
+import { afterDraft, sentForRepair } from "./plan-progress.js";
 import { bindPlanProposal, fileSha256, matchesAcceptanceOrder } from "./verified-plan.js";
 
 type BatchResult = Extract<ActionResult, { kind: "subagent_batch_result" }>;
@@ -238,16 +238,15 @@ export function reviewPlan(state: PipelineState, define: DefineHandoffV1, result
   if (plan) return recordPlanVerdict(state, define, prior, plan, parseReply(result, action, request.reviewer, receipts));
   const draft = parseReply(result, action, request.drafter, receipts);
   const proposal = draft && coveredProposal(define, request.step, draft.value);
-  if (!proposal) {
-    // A draft that holds a character of the unseen class is drafted again, by name, unless the drafter already read
-    // that refusal: a redraft names a code point and a field no redraft of this revision named, and Unicode ends.
-    const refusal = draft && draftRefusal(draft.value);
-    return refusal === undefined || refusals.includes(refusal) ? refuseRevision(state, prior, PLAN_DRAFT_REFUSED)
-      : reviewPlan(store(state, { ...prior, draft_refusals: [...refusals, refusal] }), define, undefined, undefined);
+  // A draft that holds a character of the unseen class is drafted again, by name, unless the drafter already read
+  // that refusal: a redraft names a code point and a field no redraft of this revision named, and Unicode ends.
+  const refusal = draft && !proposal ? draftRefusal(draft.value) : undefined;
+  switch (afterDraft(sentBack, refusals, proposal, refusal)) {
+    case "reviewed": return reviewPlan(store(state, { ...prior, proposal }), define, undefined, undefined);
+    case "repeated": return refuseRevision(state, { ...prior, proposal }, PLAN_DRAFT_REPEATED);
+    case "again": return reviewPlan(store(state, { ...prior, draft_refusals: [...refusals, refusal!] }), define, undefined, undefined);
+    case "unusable": return refuseRevision(state, prior, PLAN_DRAFT_REFUSED);
   }
-  const drafted = { ...prior, proposal };
-  return repeats(sentBack, proposal) ? refuseRevision(state, drafted, PLAN_DRAFT_REPEATED)
-    : reviewPlan(store(state, drafted), define, undefined, undefined);
 }
 
 /**
@@ -332,8 +331,9 @@ function boundRefusal(state: PipelineState, define: DefineHandoffV1, request: Pl
   const refusals = draft_refusals ?? [];
   if (!redrafted(state, input_sha256, sentBack, refusals) ||
       (proposal !== undefined && !isDrafted(state, define, request, input_sha256, sentBack, refusals, proposal))) return false;
-  const expected = proposal === undefined ? PLAN_DRAFT_REFUSED : repeats(sentBack, proposal) ? PLAN_DRAFT_REPEATED : PLAN_REVIEW_REFUSED;
-  if (error !== expected) return false;
+  // No refusal is named here, so the drafter is not asked again.
+  const refused = { unusable: PLAN_DRAFT_REFUSED, repeated: PLAN_DRAFT_REPEATED, reviewed: PLAN_REVIEW_REFUSED, again: undefined };
+  if (error !== refused[afterDraft(sentBack, refusals, proposal)]) return false;
   return error === PLAN_DRAFT_REPEATED ||
     hasReply(state, nextPlanAction(state, define, request, input_sha256, sentBack, proposal, refusals).action.batch_id);
 }
@@ -370,7 +370,7 @@ function boundRecord(state: PipelineState, define: DefineHandoffV1, request: Pla
       ? { current } : undefined;
   }
   return revision_refused === undefined && redrafted(state, input_sha256, sentBack, draft_refusals) &&
-    (proposal === undefined || (!repeats(sentBack, proposal) &&
+    (proposal === undefined || (afterDraft(sentBack, [], proposal) === "reviewed" &&
       isDrafted(state, define, request, input_sha256, sentBack, draft_refusals ?? [], proposal))) ? {} : undefined;
 }
 

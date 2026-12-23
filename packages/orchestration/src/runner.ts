@@ -46,6 +46,7 @@ import { handleFileExport } from "./handlers/file-export.js";
 import { handleSelfCheck } from "./handlers/self-check.js";
 import { handleImplementationGate } from "./handlers/implementation-gate.js";
 import { handleFinalize } from "./handlers/finalize.js";
+import { afterReply } from "./decisions/asked-again.js";
 import { revisionNumber } from "./define-revision.js";
 import { isRecordedReply, judgeReply, refuseRoute, routePlanAction, withReceipts } from "./plan-routing.js";
 import type { PlanReceipt } from "./types/plan-review.js";
@@ -181,7 +182,8 @@ export function step(input: StepInput): StepOutput {
   }
 
   const met = new Set<string>();
-  while (!met.has(position(currentState))) {
+  // The steps that ask the host nothing: a position met before would say again what it said, and the run has no other to go to.
+  while (afterReply({ usable: false, heardBefore: met.has(position(currentState)) }) === "again") {
     met.add(position(currentState));
     const out = invoke(pending ?? { state: currentState, receipts: NO_RECEIPTS });
     if (out.warning) messages.push({ text: out.warning, level: "warn" });

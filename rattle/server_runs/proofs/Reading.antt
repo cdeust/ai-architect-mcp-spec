@@ -1,0 +1,95 @@
+-- The reader gets each decision itself from the printed table.
+
+from Rattle.decision_table.specs use Fits, is_in_line, read
+from Rattle.decision_table.specs.Lemmas.Reading use reads_back
+from Rattle.server_runs.specs use
+    file, file_cells, file_name, file_of, file_section, grounding, grounding_cells, grounding_name,
+    grounding_of, grounding_section, memory, memory_cells, memory_name, memory_of, memory_section,
+    start, start_cells, start_name, start_of, start_section, table
+from Rattle.server_runs.types use
+    Absent, Admission, CapacityExceeded, Dropped, Grounding, HeldRun, Holding, Kept, Leaves,
+    LimitInvalid, Observations, Read, Removed, RequiresStep, Start, Starts, Stays, StoredFile,
+    Storing
+from std.Bool use Bool, true
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+start_name_fits : (it : Admission) → is_in_line (start_name it) ≡ true
+start_name_fits Starts = refl
+start_name_fits LimitInvalid = refl
+start_name_fits CapacityExceeded = refl
+
+start_fits : Fits start_section
+start_fits =
+    (refl, refl, refl, λ (cells : List Bool). start_name_fits (start (start_of cells)))
+
+grounding_name_fits : (it : Observations) → is_in_line (grounding_name it) ≡ true
+grounding_name_fits Absent = refl
+grounding_name_fits Read = refl
+grounding_name_fits RequiresStep = refl
+
+grounding_fits : Fits grounding_section
+grounding_fits =
+    (refl, refl, refl, λ (cells : List Bool). grounding_name_fits (grounding (grounding_of cells)))
+
+memory_name_fits : (it : Holding) → is_in_line (memory_name it) ≡ true
+memory_name_fits Stays = refl
+memory_name_fits Leaves = refl
+memory_name_fits Dropped = refl
+
+memory_fits : Fits memory_section
+memory_fits =
+    (refl, refl, refl, λ (cells : List Bool). memory_name_fits (memory (memory_of cells)))
+
+file_name_fits : (it : Storing) → is_in_line (file_name it) ≡ true
+file_name_fits Kept = refl
+file_name_fits Removed = refl
+
+file_fits : Fits file_section
+file_fits =
+    (refl, refl, refl, λ (cells : List Bool). file_name_fits (file (file_of cells)))
+
+pub reads_start : (it : Start)
+    → read start_section.name (start_cells it) table ≡ some (start_name (start it))
+reads_start it =
+    reads_back
+      []
+      start_section
+      [ grounding_section, memory_section, file_section ]
+      (start_cells it)
+      tt
+      start_fits refl
+
+pub reads_grounding : (it : Grounding)
+    → read grounding_section.name (grounding_cells it) table ≡ some (grounding_name (grounding it))
+reads_grounding it =
+    reads_back
+      [ start_section ]
+      grounding_section
+      [ memory_section, file_section ]
+      (grounding_cells it)
+      ((refl, start_fits), tt)
+      grounding_fits refl
+
+pub reads_memory : (it : HeldRun)
+    → read memory_section.name (memory_cells it) table ≡ some (memory_name (memory it))
+reads_memory it =
+    reads_back
+      [ start_section, grounding_section ]
+      memory_section
+      [ file_section ]
+      (memory_cells it)
+      ((refl, start_fits), ((refl, grounding_fits), tt))
+      memory_fits refl
+
+pub reads_file : (it : StoredFile)
+    → read file_section.name (file_cells it) table ≡ some (file_name (file it))
+reads_file it =
+    reads_back
+      [ start_section, grounding_section, memory_section ]
+      file_section
+      []
+      (file_cells it)
+      ((refl, start_fits), ((refl, grounding_fits), ((refl, memory_fits), tt)))
+      file_fits refl

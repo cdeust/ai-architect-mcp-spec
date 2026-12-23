@@ -9,9 +9,9 @@ from native.List use get_or, length
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from Rattle.asked_again.types use
-    Again, AskUser, Attempt, Charged, DraftedAgain, Ended, Failed, Fewer, Hearing, Next, Passed,
-    PlanDraft, Proceed, Question, Reading, Refused, Repeated, Reply, Retried, Reviewed, Round,
-    SectionDraft, Settled, Step, Taken, Turn, Unusable
+    Again, Attempt, Charged, DraftedAgain, Ended, Failed, Fewer, Hearing, Next, Passed, PlanDraft,
+    Reading, Refused, Repeated, Reply, Retried, Reviewed, Round, SectionDraft, Settled, Taken,
+    Unusable
 -- MEANING
 -- ---- One row
 
@@ -41,12 +41,6 @@ section_draft it =
       (cond (cond it.calibrated it.attempt_left false) Retried
       (cond (cond (cond it.calibrated false true) it.progress false) Retried
       Failed))
-
-abbrev pub clarification : Turn → Step
-clarification it =
-    cond (cond it.asked it.proceeds false) Proceed
-      (cond (cond it.asked true it.below_minimum) Question
-      AskUser)
 
 -- ---- The rounds of a repair loop, for any number of rounds and of findings
 
@@ -243,36 +237,9 @@ section_draft_section = record {
   answer = section_draft_answer;
 }
 
-abbrev pub clarification_name : Step → List ℕ
-clarification_name Proceed = ascii "proceed"
-clarification_name Question = ascii "question"
-clarification_name AskUser = ascii "ask"
-
-abbrev pub clarification_cells : Turn → List Bool
-clarification_cells it =
-    [ it.asked, it.proceeds, it.below_minimum ]
-
-abbrev pub clarification_of : (cells : List Bool) → Turn
-clarification_of cells = record {
-  asked = get_or cells 0 false;
-  proceeds = get_or cells 1 false;
-  below_minimum = get_or cells 2 false;
-}
-
-abbrev pub clarification_answer : (cells : List Bool) → List ℕ
-clarification_answer cells = clarification_name (clarification (clarification_of cells))
-
-abbrev pub clarification_section : Section
-clarification_section = record {
-  name = ascii "clarification\t";
-  title = ascii "asked\tproceeds\tbelow_minimum\tclarification";
-  columns = 3;
-  answer = clarification_answer;
-}
-
 abbrev pub table : List ℕ
 table =
-    tables [ held_section, round_section, reply_section, plan_draft_section, section_draft_section, clarification_section ]
+    tables [ held_section, round_section, reply_section, plan_draft_section, section_draft_section ]
 
 -- The committed file: the table as a constant of TypeScript. The table has no backquote, no backslash and no
 -- dollar sign, so that the constant is the table itself.

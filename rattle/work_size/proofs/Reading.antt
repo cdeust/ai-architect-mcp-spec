@@ -1,0 +1,109 @@
+-- The reader gets each decision itself from the printed table.
+
+from Rattle.decision_table.specs use Fits, is_in_line, read
+from Rattle.decision_table.specs.Lemmas.Reading use reads_back
+from Rattle.work_size.specs use
+    clarification, clarification_cells, clarification_name, clarification_of, clarification_section,
+    drive, drive_cells, drive_name, drive_of, drive_section, group, group_cells, group_name,
+    group_of, group_section, table, verdicts, verdicts_cells, verdicts_name, verdicts_of,
+    verdicts_section
+from Rattle.work_size.types use
+    All, AskWhether, AskedUser, Asking, Begins, Driving, Ended, GoesOn, Joins, Judging, Panel,
+    Place, Placement, Proceed, Question, RefusedRun, Stopped, Taken, Turn
+from Rattle.row_search.specs use answer_name, held, held_cells, held_section
+from Rattle.row_search.specs.Lemmas.Search use held_fits
+from Rattle.row_search.types use Tally
+from std.Bool use Bool, true
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+verdicts_name_fits : (it : Judging) → is_in_line (verdicts_name it) ≡ true
+verdicts_name_fits All = refl
+verdicts_name_fits RefusedRun = refl
+verdicts_name_fits AskedUser = refl
+
+verdicts_fits : Fits verdicts_section
+verdicts_fits =
+    (refl, refl, refl, λ (cells : List Bool). verdicts_name_fits (verdicts (verdicts_of cells)))
+
+group_name_fits : (it : Place) → is_in_line (group_name it) ≡ true
+group_name_fits Joins = refl
+group_name_fits Begins = refl
+
+group_fits : Fits group_section
+group_fits =
+    (refl, refl, refl, λ (cells : List Bool). group_name_fits (group (group_of cells)))
+
+clarification_name_fits : (it : Asking) → is_in_line (clarification_name it) ≡ true
+clarification_name_fits Proceed = refl
+clarification_name_fits Question = refl
+clarification_name_fits AskWhether = refl
+
+clarification_fits : Fits clarification_section
+clarification_fits =
+    (refl, refl, refl, λ (cells : List Bool). clarification_name_fits (clarification (clarification_of cells)))
+
+drive_name_fits : (it : Driving) → is_in_line (drive_name it) ≡ true
+drive_name_fits Stopped = refl
+drive_name_fits Ended = refl
+drive_name_fits GoesOn = refl
+
+drive_fits : Fits drive_section
+drive_fits =
+    (refl, refl, refl, λ (cells : List Bool). drive_name_fits (drive (drive_of cells)))
+
+pub reads_held : (it : Tally)
+    → read held_section.name (held_cells it) table ≡ some (answer_name (held it))
+reads_held it =
+    reads_back
+      []
+      held_section
+      [ verdicts_section, group_section, clarification_section, drive_section ]
+      (held_cells it)
+      tt
+      held_fits refl
+
+pub reads_verdicts : (it : Panel)
+    → read verdicts_section.name (verdicts_cells it) table ≡ some (verdicts_name (verdicts it))
+reads_verdicts it =
+    reads_back
+      [ held_section ]
+      verdicts_section
+      [ group_section, clarification_section, drive_section ]
+      (verdicts_cells it)
+      ((refl, held_fits), tt)
+      verdicts_fits refl
+
+pub reads_group : (it : Placement)
+    → read group_section.name (group_cells it) table ≡ some (group_name (group it))
+reads_group it =
+    reads_back
+      [ held_section, verdicts_section ]
+      group_section
+      [ clarification_section, drive_section ]
+      (group_cells it)
+      ((refl, held_fits), ((refl, verdicts_fits), tt))
+      group_fits refl
+
+pub reads_clarification : (it : Turn)
+    → read clarification_section.name (clarification_cells it) table ≡ some (clarification_name (clarification it))
+reads_clarification it =
+    reads_back
+      [ held_section, verdicts_section, group_section ]
+      clarification_section
+      [ drive_section ]
+      (clarification_cells it)
+      ((refl, held_fits), ((refl, verdicts_fits), ((refl, group_fits), tt)))
+      clarification_fits refl
+
+pub reads_drive : (it : Taken)
+    → read drive_section.name (drive_cells it) table ≡ some (drive_name (drive it))
+reads_drive it =
+    reads_back
+      [ held_section, verdicts_section, group_section, clarification_section ]
+      drive_section
+      []
+      (drive_cells it)
+      ((refl, held_fits), ((refl, verdicts_fits), ((refl, group_fits), ((refl, clarification_fits), tt))))
+      drive_fits refl

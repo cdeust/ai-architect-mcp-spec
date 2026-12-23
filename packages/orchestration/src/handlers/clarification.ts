@@ -1,5 +1,6 @@
 import { answerOptionQuestion } from "./match-offered-option.js";
 
+import { afterClarification } from "../decisions/work-size.js";
 import type { StepHandler } from "../runner.js";
 import { ASK_USER_MIN_OPTIONS, ASK_USER_MAX_OPTIONS, type ActionResult, type HandlerAction } from "../types/actions.js";
 import { appendError, type ClarificationTurn, type PipelineState } from "../types/state.js";
@@ -174,7 +175,10 @@ function handleProceedOrContinue(
 ): { state: PipelineState; action: HandlerAction } {
   const question = continueQuestion(state.clarifications.length, range);
   return answerOptionQuestion(state, question, question.options, result, (answered, choice) => {
-    if (choice === PROCEED_LABEL) {
+    const after = afterClarification({
+      asked: true, proceeds: choice === PROCEED_LABEL, belowMinimum: state.clarifications.length < range.min,
+    });
+    if (after === "proceed") {
       return {
         state: { ...answered, clarification_continue_pending: false, proceed_signal: true, current_step: "budget" },
         action: {
@@ -207,7 +211,7 @@ function recordAnswerAndDispatch(
   clarifications[clarifications.length - 1] = updatedTurn;
   const completed = clarifications.length;
 
-  if (completed < range.min) {
+  if (afterClarification({ asked: false, proceeds: false, belowMinimum: completed < range.min }) === "question") {
     return {
       state: { ...state, clarifications },
       action: composeAction({ ...state, clarifications }, completed + 1),

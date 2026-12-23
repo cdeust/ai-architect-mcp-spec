@@ -70,6 +70,7 @@ export declare class RunFiles {
      *                on a leftover.
      */
     sweep({ finishedMs, abandonedMs, now, held }: SweepAges): string[];
+    /** The files of the runs, and those a write left unfinished; anything else in the directory is not the server's. */
     private list;
 }
 //# sourceMappingURL=run-files.d.ts.map

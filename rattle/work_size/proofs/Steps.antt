@@ -1,0 +1,42 @@
+-- When a benchmark stops driving a run, for any number of steps.
+
+from Prim.Native.Nat use suc, ℕ
+from Rattle.row_search.specs use Among
+from Rattle.work_size.specs use drive, is_another, steps_taken
+from Rattle.work_size.types use Driving, Ended, GoesOn, Stopped, Taken
+from native.List use length
+from std.Bool use cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+goes_on : (it : Taken)
+    → (it.moves_nothing ≡ false) × (it.terminal ≡ false) × (it.at_cap ≡ false)
+    → is_another (drive it) ≡ true
+goes_on it further = grind_qf
+
+-- A run that moves at each step is driven to its end, however many steps it takes.
+pub no_number_of_steps_stops_a_run : (steps : List Taken)
+    → ((it : Taken)
+        → Among it steps
+        → (it.moves_nothing ≡ false) × (it.terminal ≡ false) × (it.at_cap ≡ false))
+    → steps_taken steps ≡ length steps
+no_number_of_steps_stops_a_run [] _ = refl
+no_number_of_steps_stops_a_run (it ∷ later) moves =
+    ap (λ this. suc (cond this (steps_taken later) 0)) (goes_on it (moves it (inl refl)))
+      ∙ ap suc (no_number_of_steps_stops_a_run later (λ one among. moves one (inr among)))
+
+stops : (it : Taken) → it.moves_nothing ≡ true → is_another (drive it) ≡ false
+stops it still = grind_qf
+
+-- The reducer is deterministic, so the step after one that moved nothing would move nothing: it is not taken.
+pub a_step_that_moves_nothing_is_the_last : (it : Taken) (later : List Taken)
+    → it.moves_nothing ≡ true
+    → steps_taken (it ∷ later) ≡ 1
+a_step_that_moves_nothing_is_the_last it later still =
+    ap (λ this. suc (cond this (steps_taken later) 0)) (stops it still)
+
+pub only_the_last_action_ends_a_run : (it : Taken)
+    → drive it ≡ Ended
+    → (it.terminal ≡ true) × (it.moves_nothing ≡ false)
+only_the_last_action_ends_a_run it is = grind_qf

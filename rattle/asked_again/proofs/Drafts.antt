@@ -1,9 +1,8 @@
--- What follows a draft, and what follows an answer of the user.
+-- What follows a draft.
 
-from Rattle.asked_again.specs use clarification, plan_draft, section_draft
+from Rattle.asked_again.specs use plan_draft, section_draft
 from Rattle.asked_again.types use
-    DraftedAgain, Failed, Passed, PlanDraft, Proceed, Repeated, Retried, Reviewed, SectionDraft,
-    Turn
+    DraftedAgain, Failed, Passed, PlanDraft, Repeated, Retried, Reviewed, SectionDraft
 from std.Bool use cond, false, true
 from std.Path use refl, ◌≡◌
 
@@ -45,17 +44,3 @@ pub a_refused_draft_never_passes : (it : SectionDraft)
     → section_draft it ≡ Passed
     → it.passes ≡ true
 a_refused_draft_never_passes it is = grind_qf
-
--- ---- The questions about a request
-
--- The user ends them, and nothing else does.
-pub only_the_user_ends_the_questions : (it : Turn)
-    → clarification it ≡ Proceed
-    → (it.asked ≡ true) × (it.proceeds ≡ true)
-only_the_user_ends_the_questions it is = grind_qf
-
-pub the_user_ends_the_questions : (it : Turn)
-    → it.asked ≡ true
-    → it.proceeds ≡ true
-    → clarification it ≡ Proceed
-the_user_ends_the_questions it asked proceeds = grind_qf

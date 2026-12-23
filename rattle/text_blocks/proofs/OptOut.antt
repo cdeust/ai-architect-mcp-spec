@@ -1,0 +1,33 @@
+-- When a section says that a topic does not apply, for any number of blocks.
+
+from Rattle.row_search.specs use Among, finds
+from Rattle.row_search.specs.Lemmas.Search use found_is_some_row, some_row_is_found
+from Rattle.text_blocks.specs use is_opt_out, is_out, opt_out
+from Rattle.text_blocks.types use Justification, OptsOut, Passage, SaysNothing
+from std.Bool use false, true
+from std.List use List
+from std.Path use refl, ◌≡◌
+
+both : (it : Passage) → is_opt_out it ≡ true → (it.names_topic ≡ true) × (it.says_no ≡ true)
+both it is = grind_qf
+
+out_when : (it : Passage) → it.names_topic ≡ true → it.says_no ≡ true → is_opt_out it ≡ true
+out_when it topic says = grind_qf
+
+-- What says that something does not apply counts for the topic that it speaks of, never for its neighbour.
+pub an_opt_out_speaks_of_its_topic : (blocks : List Passage)
+    → finds is_opt_out blocks ≡ true
+    → (it : Passage) × Among it blocks × (it.names_topic ≡ true) × (it.says_no ≡ true)
+an_opt_out_speaks_of_its_topic blocks is =
+    let one = found_is_some_row is_opt_out blocks is in
+    let facts = both one.0 one.2 in
+    (one.0, one.1, facts.0, facts.1)
+
+-- However long the text, an opt-out that speaks of the topic is read.
+pub no_length_hides_an_opt_out : (blocks : List Passage) (it : Passage)
+    → Among it blocks
+    → it.names_topic ≡ true
+    → it.says_no ≡ true
+    → finds is_opt_out blocks ≡ true
+no_length_hides_an_opt_out blocks it among topic says =
+    some_row_is_found is_opt_out blocks it among (out_when it topic says)

@@ -46,7 +46,7 @@ import { DATA_PROTECTION_LEXICON } from "./lexicon-data-protection.js";
 import { OBSERVABILITY_LEXICON } from "./lexicon-observability.js";
 import { RESILIENCE_LEXICON } from "./lexicon-resilience.js";
 import { QUALITY_LEXICON } from "./lexicon-quality.js";
-import { textBlocks } from "./text-blocks.js";
+import { isOptOut, textBlocks } from "./text-blocks.js";
 
 export type { LexiconConcept } from "./lexicon-types.js";
 
@@ -135,7 +135,8 @@ export function hasExplicitOptOut(
   if (topicIds.length === 0) return false;
   const topics = phrases(...topicIds);
   const markers = phrases("optOut");
-  return textBlocks(content.toLowerCase()).some(
-    ({ text, scope }) => topics.some((topic) => text.includes(topic)) && markers.some((marker) => scope.includes(marker)),
-  );
+  return textBlocks(content.toLowerCase()).some(({ text, scope }) => isOptOut({
+    namesTopic: topics.some((topic) => text.includes(topic)),
+    saysNo: markers.some((marker) => scope.includes(marker)),
+  }));
 }

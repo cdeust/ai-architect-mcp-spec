@@ -45,7 +45,8 @@
 import type { ValidationReport } from "@prd-gen/core";
 import { MAX_RESPONSE_CHARS } from "@prd-gen/orchestration";
 import type { SymbolExistenceReport } from "@prd-gen/validation";
-import { largestFittingCount, selfMeasuredChars } from "./fit-page.js";
+import { largestFittingPage, selfMeasuredChars } from "./fit-page.js";
+import { nextOffset, offsetRefusal } from "./reply-pages.js";
 
 /** What the validators return: the report, plus the symbol check when asked. */
 export type CheckedReport = ValidationReport & { symbolExistence?: SymbolExistenceReport };
@@ -87,7 +88,7 @@ function pageOf(report: CheckedReport, offset: number, count: number, budgetChar
     offset,
     count,
     total,
-    next_offset: end < total ? end : null,
+    next_offset: nextOffset(offset, count, total),
     final_chars: 0,
     budget_chars: budgetChars,
   };
@@ -137,23 +138,10 @@ export function pageValidationReport(
   offset: number,
   budgetChars: number = MAX_RESPONSE_CHARS,
 ): ReportPage | ReportPageError {
-  // zod enforces this over MCP; an in-process call does not go through zod,
-  // and NaN or a negative offset would make slice() drop or misplace items
-  // while next_offset still reported a complete walk.
-  if (!Number.isSafeInteger(offset) || offset < 0) {
-    return { error: `item_offset ${offset} is not a non-negative integer` };
-  }
   const total = itemCount(report);
-  if (total === 0 && offset === 0) return pageOf(report, 0, 0, budgetChars);
-  if (offset >= total) {
-    return { error: `item_offset ${offset} out of range: the report has ${total} items` };
-  }
-  const count = largestFittingCount(
-    (n) => pageOf(report, offset, n, budgetChars).__page.final_chars,
-    total - offset,
-    budgetChars,
-  );
-  return pageOf(report, offset, count, budgetChars);
+  const refused = offsetRefusal({ name: "item_offset", offset, total, holds: `the report has ${total} items` });
+  if (refused) return refused;
+  return largestFittingPage((count) => pageOf(report, offset, count, budgetChars), total - offset, budgetChars);
 }
 
 /**

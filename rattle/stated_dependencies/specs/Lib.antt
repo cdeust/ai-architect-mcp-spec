@@ -1,0 +1,168 @@
+-- Which item a dependency is written for, and when it is on itself.
+
+from Prim.Native.Nat use ℕ
+pub from Rattle.decision_table.specs use Exits, Own, Printing, all_calls
+from Rattle.decision_table.specs use Section, ascii, tables
+from native.List use get_or
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from Rattle.stated_dependencies.types use
+    Again, First, Line, Meaning, Mention, Named, NoItem, Nobody, OnItself, OnLine, Opened, Owner,
+    SameItem, ThisItem, Under, Written
+-- MEANING
+-- ---- One row
+
+abbrev pub line : Line → Under
+line it =
+    cond it.opens_item ThisItem
+      (cond it.heading NoItem
+      SameItem)
+
+abbrev pub owner : Written → Owner
+owner it =
+    cond it.on_line OnLine
+      (cond it.opened Opened
+      (cond it.named Named
+      Nobody))
+
+abbrev pub mention : Mention → Meaning
+mention it =
+    cond (cond it.named false true) First
+      (cond it.word_since OnItself
+      Again)
+
+-- ---- Any number of lines
+
+abbrev pub stands : (before : Bool) → Under → Bool
+stands before ThisItem = true
+stands before NoItem = false
+stands before SameItem = before
+
+-- Whether the text stands under an item after these lines.
+abbrev pub stands_after : (before : Bool) → List Line → Bool
+stands_after before [] = before
+stands_after before (it ∷ later) = stands_after (stands before (line it)) later
+
+-- ---- Any number of words of a sentence, as one item reads them
+
+-- `Same` names the item, `Word` makes what follows a dependency, `Stop` ends the sentence, `Other` is anything else.
+pub data Word : Type 0 where
+  Same : Word
+  Depends : Word
+  Stop : Word
+  Other : Word
+
+abbrev pub is_depends : Word → Bool
+is_depends Depends = true
+is_depends Same = false
+is_depends Stop = false
+is_depends Other = false
+
+abbrev pub is_on_itself : Meaning → Bool
+is_on_itself First = false
+is_on_itself Again = false
+is_on_itself OnItself = true
+
+abbrev pub depends_on_itself : (named since : Bool) → List Word → Bool
+depends_on_itself named since [] = false
+depends_on_itself named since (Other ∷ later) = depends_on_itself named since later
+depends_on_itself named since (Stop ∷ later) = depends_on_itself false false later
+depends_on_itself named since (Depends ∷ later) = depends_on_itself named named later
+depends_on_itself named since (Same ∷ later) =
+    cond (is_on_itself (mention (record { named = named; word_since = since; }))) true
+      (depends_on_itself true since later)
+
+-- ---- The table
+
+abbrev pub line_name : Under → List ℕ
+line_name ThisItem = ascii "this"
+line_name NoItem = ascii "none"
+line_name SameItem = ascii "same"
+
+abbrev pub line_cells : Line → List Bool
+line_cells it =
+    [ it.heading, it.opens_item ]
+
+abbrev pub line_of : (cells : List Bool) → Line
+line_of cells = record {
+  heading = get_or cells 0 false;
+  opens_item = get_or cells 1 false;
+}
+
+abbrev pub line_answer : (cells : List Bool) → List ℕ
+line_answer cells = line_name (line (line_of cells))
+
+abbrev pub line_section : Section
+line_section = record {
+  name = ascii "line\t";
+  title = ascii "heading\topens_item\tline";
+  columns = 2;
+  answer = line_answer;
+}
+
+abbrev pub owner_name : Owner → List ℕ
+owner_name OnLine = ascii "on_line"
+owner_name Opened = ascii "opened"
+owner_name Named = ascii "named"
+owner_name Nobody = ascii "nobody"
+
+abbrev pub owner_cells : Written → List Bool
+owner_cells it =
+    [ it.on_line, it.opened, it.named ]
+
+abbrev pub owner_of : (cells : List Bool) → Written
+owner_of cells = record {
+  on_line = get_or cells 0 false;
+  opened = get_or cells 1 false;
+  named = get_or cells 2 false;
+}
+
+abbrev pub owner_answer : (cells : List Bool) → List ℕ
+owner_answer cells = owner_name (owner (owner_of cells))
+
+abbrev pub owner_section : Section
+owner_section = record {
+  name = ascii "owner\t";
+  title = ascii "on_line\topened\tnamed\towner";
+  columns = 3;
+  answer = owner_answer;
+}
+
+abbrev pub mention_name : Meaning → List ℕ
+mention_name First = ascii "first"
+mention_name Again = ascii "again"
+mention_name OnItself = ascii "on_itself"
+
+abbrev pub mention_cells : Mention → List Bool
+mention_cells it =
+    [ it.named, it.word_since ]
+
+abbrev pub mention_of : (cells : List Bool) → Mention
+mention_of cells = record {
+  named = get_or cells 0 false;
+  word_since = get_or cells 1 false;
+}
+
+abbrev pub mention_answer : (cells : List Bool) → List ℕ
+mention_answer cells = mention_name (mention (mention_of cells))
+
+abbrev pub mention_section : Section
+mention_section = record {
+  name = ascii "mention\t";
+  title = ascii "named\tword_since\tmention";
+  columns = 2;
+  answer = mention_answer;
+}
+
+abbrev pub table : List ℕ
+table =
+    tables [ line_section, owner_section, mention_section ]
+
+-- The committed file: the table as a constant of TypeScript. The table has no backquote, no backslash and no
+-- dollar sign, so that the constant is the table itself.
+abbrev pub output_begins : List ℕ
+output_begins =
+    ascii "// Written by rattle/stated_dependencies, a proved program. Do not edit: CI proves it, runs it and compares.\nexport const STATED_DEPENDENCIES_TABLE = `"
+
+abbrev pub output : List ℕ
+output = output_begins ++ (table ++ ascii "`;\n")

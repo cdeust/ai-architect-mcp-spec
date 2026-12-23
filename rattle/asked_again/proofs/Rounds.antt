@@ -108,8 +108,8 @@ a_repair_brings_progress statements same loop this sent =
       → (is_empty this ≡ false)
         × (((earlier : List ℕ) → Among earlier loop.sent → length this < length earlier)
           ⊎ ((finding : ℕ) × Among finding this × (came_before same loop.sent finding ≡ false)))
-  by_next Settled _ no = absurd (false≢true no)
-  by_next Ended _ no = absurd (false≢true no)
+  by_next Settled _ none = absurd (false≢true none)
+  by_next Ended _ none = absurd (false≢true none)
   by_next Fewer is _ =
       let (some, fewer) = when_fewer (review_of statements same loop this) is in
       (some, inl (λ earlier among. fewer_than_each this loop.sent earlier fewer among))

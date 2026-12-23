@@ -1,0 +1,256 @@
+//! What a rule refuses in the tables of a document and in its numbering, each decision for every combination of what
+//! it reads.
+//!
+//! `run` reads how the numbers from one to another are named, `mitigation` a risk with the cells that say what is
+//! done about it, and `traceability` the headers of the tables that name an ID. Every number that is missing is told,
+//! however wide the gap.
+//!
+//! `main` is proved to write `specs.output` and nothing else. `packages/validation/src/hard-output-rules/rules/table-
+//! findings.table.ts` is that output, and `table-findings.ts` reads each decision from there.
+
+#![targets("x86_64-linux")]
+
+use decision_table::{Decision, print, push_table};
+use row_search::TallyTable;
+
+/// The numbers from one to another.
+#[derive(Clone, Copy)]
+pub struct Run {
+    /// The first number is at most the last.
+    any: bool,
+    /// It is the last.
+    alone: bool,
+    /// The last follows it.
+    adjacent: bool,
+}
+
+/// How they are named.
+#[derive(Clone, Copy)]
+pub enum Naming {
+    Nothing,
+    Alone,
+    Both,
+    /// Its two ends name every number between them.
+    Ends,
+}
+
+#[total]
+pub fn run(it: Run) -> Naming
+    ensures { result ≡ specs.run it }
+{
+    if !it.any {
+        return Naming::Nothing;
+    }
+    if it.alone {
+        return Naming::Alone;
+    }
+    if it.adjacent { Naming::Both } else { Naming::Ends }
+}
+
+#[total]
+fn run_name(it: Naming) -> &'static str
+    ensures { result.now ≡ specs.run_name it }
+{
+    match it {
+        Naming::Nothing => "nothing",
+        Naming::Alone => "one",
+        Naming::Both => "both",
+        Naming::Ends => "ends",
+    }
+}
+
+/// A row of a table of risks.
+#[derive(Clone, Copy)]
+pub struct Risk {
+    /// The header names a column of actions.
+    has_column: bool,
+    /// One of its cells says what is done.
+    answered: bool,
+}
+
+/// Whether it says what is done about its risk.
+#[derive(Clone, Copy)]
+pub enum Mitigation {
+    Complete,
+    Missing,
+}
+
+#[total]
+pub fn mitigation(it: Risk) -> Mitigation
+    ensures { result ≡ specs.mitigation it }
+{
+    if !it.has_column || it.answered { Mitigation::Complete } else { Mitigation::Missing }
+}
+
+#[total]
+fn mitigation_name(it: Mitigation) -> &'static str
+    ensures { result.now ≡ specs.mitigation_name it }
+{
+    match it {
+        Mitigation::Complete => "complete",
+        Mitigation::Missing => "missing",
+    }
+}
+
+/// The tables of a section that name an ID.
+#[derive(Clone, Copy)]
+pub struct Headers {
+    /// A header with an ID names requirements.
+    has_requirements: bool,
+    /// A header with an ID names a source.
+    has_source: bool,
+}
+
+/// Whether their requirements say where they come from.
+#[derive(Clone, Copy)]
+pub enum Tracing {
+    Traced,
+    Untraced,
+}
+
+#[total]
+pub fn traceability(it: Headers) -> Tracing
+    ensures { result ≡ specs.traceability it }
+{
+    if it.has_requirements && !it.has_source { Tracing::Untraced } else { Tracing::Traced }
+}
+
+#[total]
+fn traceability_name(it: Tracing) -> &'static str
+    ensures { result.now ≡ specs.traceability_name it }
+{
+    match it {
+        Tracing::Traced => "traced",
+        Tracing::Untraced => "untraced",
+    }
+}
+
+struct RunTable;
+
+impl Decision for RunTable {
+    ghost name = { specs.run_section.name };
+    ghost title = { specs.run_section.title };
+    ghost columns = { 3 };
+    ghost answer = { specs.run_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "run\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "any\talone\tadjacent\trun"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        3
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        run_name(run(Run {
+            any: cells[0],
+            alone: cells[1],
+            adjacent: cells[2],
+        }))
+    }
+}
+
+struct RiskTable;
+
+impl Decision for RiskTable {
+    ghost name = { specs.mitigation_section.name };
+    ghost title = { specs.mitigation_section.title };
+    ghost columns = { 2 };
+    ghost answer = { specs.mitigation_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "mitigation\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "has_column\tanswered\tmitigation"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        2
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        mitigation_name(mitigation(Risk {
+            has_column: cells[0],
+            answered: cells[1],
+        }))
+    }
+}
+
+struct HeadersTable;
+
+impl Decision for HeadersTable {
+    ghost name = { specs.traceability_section.name };
+    ghost title = { specs.traceability_section.title };
+    ghost columns = { 2 };
+    ghost answer = { specs.traceability_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "traceability\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "has_requirements\thas_source\ttraceability"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        2
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        traceability_name(traceability(Headers {
+            has_requirements: cells[0],
+            has_source: cells[1],
+        }))
+    }
+}
+
+#[total]
+fn push_text(text: &mut Vec<u8>, more: &str)
+    ensures { text.new ≡ text.old ++ more.now }
+{
+    text.extend_from_slice(more.as_bytes());
+}
+
+/// The table as a constant of TypeScript.
+#[total]
+fn output() -> Vec<u8>
+    ensures { result ≡ specs.output }
+{
+    let mut text = Vec::new();
+    push_text(
+        &mut text,
+        "// Written by rattle/table_findings, a proved program. Do not edit: CI proves it, runs it and compares.\nexport const TABLE_FINDINGS_TABLE = `",
+    );
+    push_table::<TallyTable>(&mut text);
+    push_table::<RunTable>(&mut text);
+    push_table::<RiskTable>(&mut text);
+    push_table::<HeadersTable>(&mut text);
+    push_text(&mut text, "`;\n");
+    text
+}
+
+#[never_panics]
+fn main() -> u8
+    always io { specs.Own (specs.Printing specs.output) io.log }
+    ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
+{
+    print(&output())
+}

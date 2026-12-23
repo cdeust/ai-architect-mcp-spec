@@ -1,4 +1,5 @@
 import type { CrossRefValidationResult } from "@prd-gen/core";
+import { ownerOf, standsUnder } from "./stated-dependencies.js";
 
 /**
  * Deterministic cross-reference graph validator (NEW — fixes LLM-only self-check).
@@ -62,18 +63,20 @@ const OPENING_ID = /^[\s#>|*_+-]*(?:\d+[.)]\s+)?[*_`]*((?:FR|US|STORY|AC)-\d+)\b
  * depends on it, so it closes no cycle.
  */
 function addDependencies(content: string, adjacency: Map<string, Set<string>>): void {
-  let opened = "";
-  let named = opened;
+  const items = { on_line: "", opened: "", named: "", nobody: "" };
   for (const line of content.split(/\r?\n/)) {
-    if (/^ {0,3}#{1,6}\s/.test(line)) opened = named = "";
-    opened = OPENING_ID.exec(line)?.[1] ?? opened;
+    const heading = /^ {0,3}#{1,6}\s/.test(line);
+    const opens = OPENING_ID.exec(line)?.[1] ?? "";
+    if (heading) items.named = "";
+    items.opened = { this: opens, none: "", same: items.opened }[standsUnder({ heading, opensItem: opens !== "" })];
     for (const match of line.matchAll(/Depends\s*(?:On|on)([^|]*)/g)) {
-      const owner = line.slice(0, match.index).match(DEPENDENT_ID)?.at(-1) ?? (opened || named);
+      items.on_line = line.slice(0, match.index).match(DEPENDENT_ID)?.at(-1) ?? "";
+      const owner = items[ownerOf({ onLine: items.on_line !== "", opened: items.opened !== "", named: items.named !== "" })];
       const dependencies = adjacency.get(owner) ?? new Set();
       for (const [id] of match[1].matchAll(DEPENDENT_ID)) dependencies.add(id);
       adjacency.set(owner, dependencies);
     }
-    named = line.match(DEPENDENT_ID)?.at(-1) ?? named;
+    items.named = line.match(DEPENDENT_ID)?.at(-1) ?? items.named;
   }
 }
 

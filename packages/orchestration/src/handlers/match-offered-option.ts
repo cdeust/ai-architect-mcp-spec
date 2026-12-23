@@ -1,3 +1,4 @@
+import { afterReply } from "../decisions/asked-again.js";
 import type { StepHandler } from "../runner.js";
 import type { AskUserAction } from "../types/actions.js";
 import type { PipelineState } from "../types/state.js";
@@ -58,7 +59,7 @@ export function answerOptionQuestion<Label extends string>(
 
   const given = state.unmatched_replies[id] ?? [];
   const text = answerText(answer);
-  if (!given.includes(text)) {
+  if (afterReply({ usable: false, heardBefore: given.includes(text) }) === "again") {
     const labels = accepted.map((option) => option.label).join(", ");
     const description = `${question.description}\n\nYour answer was not one of the options. Choose one of: ${labels}.`;
     return {

@@ -38,6 +38,8 @@
 
 import { createHash } from "node:crypto";
 import { MAX_RESPONSE_CHARS } from "@prd-gen/orchestration";
+import { largestFittingPage, selfMeasuredChars } from "./fit-page.js";
+import { nextOffset, offsetRefusal } from "./reply-pages.js";
 
 /**
  * Where a page sits in the action. For a batch the unit is one invocation;
@@ -103,27 +105,6 @@ interface Slice {
   readonly total: number;
 }
 
-/**
- * precondition:  `zeroChars` is the serialized size of a response whose
- *                `final_chars` is 0, an integer >= 1.
- * postcondition: the size `s` of that response once `final_chars` holds `s`
- *                itself: `s = zeroChars - 1 + digits(s)`, since replacing the
- *                one-character `0` by `s` changes nothing but that number's
- *                digits. The smallest such `s` is returned; one exists
- *                because `zeroChars - 1 + d` has at most `d` digits as soon
- *                as `d` reaches the digit count of `zeroChars`, plus one.
- *
- * Computed, not re-measured: the size was found by serializing the page
- * again until the value was stable (two or three passes), which tripled the
- * serialization cost of every probe of every page.
- */
-export function selfMeasuredChars(zeroChars: number): number {
-  for (let digits = 1; ; digits++) {
-    const size = zeroChars - 1 + digits;
-    if (String(size).length === digits) return size;
-  }
-}
-
 /** The digest `__page.action_sha256` names: SHA-256 of the UTF-8 encoding (a string's default) of the action's compact JSON, "null" for no action. */
 export function actionSha256(action: unknown): string {
   return createHash("sha256").update(JSON.stringify(action) ?? "null").digest("hex");
@@ -136,7 +117,6 @@ function pageOf(
   budgetChars: number,
   digest: string,
 ): ActionPage {
-  const end = offset + count;
   const draft: ActionPage = {
     run_id: runId,
     action,
@@ -144,7 +124,7 @@ function pageOf(
       offset,
       count,
       total,
-      next_offset: end < total ? end : null,
+      next_offset: nextOffset(offset, count, total),
       action_sha256: digest,
       final_chars: 0,
       budget_chars: budgetChars,
@@ -179,89 +159,23 @@ export function pageActionResponse(
   offset: number,
   budgetChars: number = MAX_RESPONSE_CHARS,
 ): ActionPage | ActionPageError {
-  // zod enforces this over MCP; an in-process call does not go through zod,
-  // and NaN or a negative offset would make slice() drop or misplace
-  // invocations while next_offset still reported a complete walk.
-  if (!Number.isSafeInteger(offset) || offset < 0) {
-    return { error: `invocation_offset ${offset} is not a non-negative integer` };
-  }
+  const batch = isSpawnAction(action) ? action : undefined;
+  const total = batch?.invocations.length ?? 0;
+  const refused = offsetRefusal({
+    name: "invocation_offset", offset, total,
+    holds: batch ? `the batch has ${total} invocations` : "the last action is not a spawn_subagents batch",
+  });
+  if (refused) return refused;
   const digest = actionSha256(action);
-  if (!isSpawnAction(action)) {
-    if (offset !== 0) {
-      return { error: `invocation_offset ${offset} out of range: the last action is not a spawn_subagents batch` };
-    }
-    return pageOf(runId, action, { offset: 0, count: 0, total: 0 }, budgetChars, digest);
-  }
-
-  const all = action.invocations;
-  const total = all.length;
-  if (total === 0 && offset === 0) {
-    return pageOf(runId, action, { offset: 0, count: 0, total: 0 }, budgetChars, digest);
-  }
-  if (offset >= total) {
-    return { error: `invocation_offset ${offset} out of range: the batch has ${total} invocations` };
-  }
-
   const build = (count: number) =>
     pageOf(
       runId,
-      { ...action, invocations: all.slice(offset, offset + count) },
+      batch ? { ...batch, invocations: batch.invocations.slice(offset, offset + count) } : action,
       { offset, count, total },
       budgetChars,
       digest,
     );
   return largestFittingPage(build, total - offset, budgetChars);
-}
-
-/**
- * precondition:  `build(n)` is the page holding the next `n` units (whole
- *                invocations here, whole Plan review replies in
- *                plan-review-page.ts), for 1 <= n <= remaining, and its size
- *                grows with `n`.
- * postcondition: the page for the largest `n` that fits the budget, or the
- *                page for `n = 1` when none does.
- */
-export function largestFittingPage<Page extends { readonly __page: { readonly final_chars: number } }>(
-  build: (count: number) => Page,
-  remaining: number,
-  budgetChars: number,
-): Page {
-  // The serialized size grows with `count`. The largest slice that fits is
-  // bracketed by doubling from 1, then found by binary search inside the
-  // bracket, so no probe serializes more than about twice a page (a binary
-  // search over the whole remainder would serialize half the batch first).
-  // At least one invocation is always returned so a walk along next_offset
-  // makes progress.
-  let best = build(1);
-  let fit = 1;
-  let over = remaining + 1;
-  for (let probe = 2; probe <= remaining; probe *= 2) {
-    const candidate = build(probe);
-    if (candidate.__page.final_chars > budgetChars) {
-      over = probe;
-      break;
-    }
-    best = candidate;
-    fit = probe;
-  }
-  if (over === remaining + 1 && fit < remaining) {
-    const last = build(remaining);
-    if (last.__page.final_chars <= budgetChars) return last;
-    over = remaining;
-  }
-  let lo = fit + 1;
-  let hi = over - 1;
-  while (lo <= hi) {
-    const mid = (lo + hi) >>> 1;
-    const candidate = build(mid);
-    if (candidate.__page.final_chars <= budgetChars) {
-      best = candidate;
-      lo = mid + 1;
-    } else {
-      hi = mid - 1;
-    }
-  }
-  return best;
 }
 
 const isHighSurrogate = (code: number): boolean => code >= 0xd800 && code <= 0xdbff;
@@ -307,19 +221,14 @@ export function pageWriteContent(
   offset: number,
   budgetChars: number = MAX_RESPONSE_CHARS,
 ): ActionPage | ActionPageError {
-  if (!Number.isSafeInteger(offset) || offset < 0) {
-    return { error: `content_offset ${offset} is not a non-negative integer` };
-  }
   const { content } = action;
   const total = content.length;
-  const digest = actionSha256(action);
-  if (total === 0 && offset === 0) return pageOf(runId, action, { offset: 0, count: 0, total: 0 }, budgetChars, digest);
-  if (offset >= total) {
-    return { error: `content_offset ${offset} out of range: the content has ${total} UTF-16 code units` };
-  }
+  const refused = offsetRefusal({ name: "content_offset", offset, total, holds: `the content has ${total} UTF-16 code units` });
+  if (refused) return refused;
   if (isHighSurrogate(content.charCodeAt(offset - 1)) && isLowSurrogate(content.charCodeAt(offset))) {
     return { error: `content_offset ${offset} falls between the two halves of a surrogate pair: no page starts there` };
   }
+  const digest = actionSha256(action);
   const build = (count: number) => {
     const end = contentEnd(content, offset, count);
     return pageOf(
@@ -343,13 +252,10 @@ export function pageLastAction(
   budgetChars: number = MAX_RESPONSE_CHARS,
 ): ActionPage | ActionPageError {
   if (isWriteFileAction(action)) {
-    if (offsets.invocation_offset !== 0) {
-      return { error: `invocation_offset ${offsets.invocation_offset} out of range: the last action is a write_file, paged by content_offset` };
-    }
-    return pageWriteContent(runId, action, offsets.content_offset, budgetChars);
+    const holds = "the last action is a write_file, paged by content_offset";
+    return offsetRefusal({ name: "invocation_offset", offset: offsets.invocation_offset, total: 0, holds }) ??
+      pageWriteContent(runId, action, offsets.content_offset, budgetChars);
   }
-  if (offsets.content_offset !== 0) {
-    return { error: `content_offset ${offsets.content_offset} out of range: the last action is not a write_file` };
-  }
-  return pageActionResponse(runId, action, offsets.invocation_offset, budgetChars);
+  return offsetRefusal({ name: "content_offset", offset: offsets.content_offset, total: 0, holds: "the last action is not a write_file" }) ??
+    pageActionResponse(runId, action, offsets.invocation_offset, budgetChars);
 }

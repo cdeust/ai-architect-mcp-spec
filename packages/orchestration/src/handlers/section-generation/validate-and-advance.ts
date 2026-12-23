@@ -24,6 +24,7 @@ import {
   type PipelineState,
   type SectionStatus,
 } from "../../types/state.js";
+import { afterSectionDraft, type AfterSectionDraft } from "../../decisions/asked-again.js";
 import { deriveDefineDecisions, findDraftDecisionConflicts } from "../../define-decisions.js";
 import { revisionViolations } from "../../define-revision.js";
 import { projectionViolation, unseenViolation } from "../../define-draft.js";
@@ -201,7 +202,9 @@ export function failSection(
 }
 
 /**
- * Whether a refused draft is drafted again: while the drafts of the section
+ * What follows the draft the attempt log of `section` ends with
+ * (decisions/asked-again.ts). One that no blocking rule refuses passes. A
+ * refused one is drafted again while the drafts of the section
  * bring progress (progress.ts), each leaving fewer violations than those
  * before it, or breaking something none of them broke. Violations are
  * compared as written, so a draft that repeats an earlier one, or that swaps
@@ -210,14 +213,16 @@ export function failSection(
  *
  * A calibration run (retry_policy.maxAttempts, never set by the server)
  * counts attempts instead: that number is what it measures.
- *
- * precondition: the attempt log of `section` ends with the draft refused.
  */
-function draftedAgain(state: PipelineState, section: SectionStatus, rules: number): boolean {
+function afterDraft(state: PipelineState, section: SectionStatus, rules: number): AfterSectionDraft {
   const calibrated = state.retry_policy?.maxAttempts;
-  return calibrated === undefined
-    ? bringsProgress(section.attempt_log.map(({ violations_found }) => violations_found), rules)
-    : section.attempt < calibrated;
+  const rounds = section.attempt_log.map(({ violations_found }) => violations_found);
+  return afterSectionDraft({
+    passes: rounds.at(-1)!.length === 0,
+    calibrated: calibrated !== undefined,
+    attemptLeft: calibrated !== undefined && section.attempt < calibrated,
+    progress: bringsProgress(rounds, rules),
+  });
 }
 
 // ─── validateAndAdvance ───────────────────────────────────────────────────────
@@ -234,7 +239,7 @@ function draftedAgain(state: PipelineState, section: SectionStatus, rules: numbe
  *                     ones are reported in the message) → status="passed",
  *                     content set.
  *                 (b) validation failed and the draft brings no progress
- *                     (draftedAgain) → status="failed", error appended.
+ *                     (afterDraft) → status="failed", error appended.
  *                 (c) validation failed and it brings some
  *                     → status="generating", attempt = active.attempt + 1.
  * Termination:  bringsProgress is true at most 1 + (violations of the first
@@ -292,7 +297,8 @@ export function validateAndAdvance(
     attempt_log: [...active.attempt_log, attemptLogEntry],
   };
 
-  if (violations.length === 0) {
+  const after = afterDraft(state, activeWithLog, report.rulesChecked.length);
+  if (after === "passed") {
     const next: SectionStatus = {
       ...activeWithLog,
       status: "passed",
@@ -323,7 +329,7 @@ export function validateAndAdvance(
     };
   }
 
-  if (!draftedAgain(state, activeWithLog, report.rulesChecked.length)) {
+  if (after === "failed") {
     return failSection(
       state,
       activeWithLog,

@@ -8,6 +8,7 @@ import { withRetryPolicy } from "../retry-policy-wiring.js";
 import { BOUNDED_RESULT } from "../bounded-result.js";
 import { boundEnvelopeResponse } from "../bound-envelope-action.js";
 import { runLimit, runs, generateRunId, envelope, planRefusal } from "../pipeline-runs.js";
+import { admission, observations } from "../server-runs.js";
 
 /**
  * postcondition: one sentence per size that changes a run, built from
@@ -82,21 +83,21 @@ const startPipelineInput = () => ({
  */
 function capacityRefusal() {
   const limit = runLimit();
-  if (limit === undefined) return undefined;
+  const in_flight = runs.inFlightCount();
+  const admitted = admission({ limited: limit !== undefined, isNumber: limit !== null, hasRoom: in_flight < (limit ?? 0) });
+  if (admitted === "starts") return undefined;
   const refusal = (body: object) => ({
     content: [{ type: "text" as const, text: JSON.stringify(body, null, 2) }], isError: true,
   });
-  if (limit === null) {
+  if (admitted === "run_limit_invalid") {
     return refusal({
-      error: "run_limit_invalid",
+      error: admitted,
       message: "PRD_MAX_CONCURRENT_RUNS must be a positive whole number, or be left unset for no limit.",
       retryable: false,
     });
   }
-  const in_flight = runs.inFlightCount();
-  if (in_flight < limit) return undefined;
   return refusal({
-    error: "run_capacity_exceeded",
+    error: admitted,
     message:
       `pipeline run capacity reached: ${in_flight}/${limit} runs in flight, the limit the operator set. ` +
       "Retry after an in-flight run completes (current_step:'complete') or has been idle for 30 minutes, " +
@@ -117,7 +118,8 @@ const handleStartPipeline: ToolCallback<ReturnType<typeof startPipelineInput>> =
 
     // A planning run talks to its host alone (runner.ts): no codebase, no Cortex.
     const planningRun = plan_step !== undefined;
-    if (define_grounding_v1 && !planningRun) return planRefusal("plan_grounding_requires_step");
+    const observed = observations({ given: define_grounding_v1 !== undefined, planning: planningRun });
+    if (observed === "plan_grounding_requires_step") return planRefusal(observed);
     if (planning_stage && (!accepted_intent_v1 || !prd_context || !feature_description.trim())) {
       return planRefusal("plan_stage_incomplete");
     }

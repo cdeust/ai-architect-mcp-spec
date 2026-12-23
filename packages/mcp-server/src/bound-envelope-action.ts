@@ -58,6 +58,7 @@
 import { MAX_RESPONSE_CHARS } from "@prd-gen/orchestration";
 import type { Degradation, OmittedStub } from "./bound-full-state.js";
 import { largestFittingCount, selfMeasuredChars } from "./fit-page.js";
+import { leftOut } from "./reply-pages.js";
 import { isWriteFileAction, type WriteFileAction } from "./page-action-response.js";
 
 export interface EnvelopePayload {
@@ -244,10 +245,10 @@ function stubChars(stub: OmittedStub): number {
  * postcondition: the envelope whose invocations [0, kept) are unchanged and
  *                whose later invocations carry a stub in place of a prompt
  *                longer than that stub (a shorter one stays: replacing it
- *                would make the response larger); `null` when no later
+ *                would make the response larger); undefined when no later
  *                invocation has such a prompt (nothing would be shed).
  */
-function withPromptsKept(batch: Batch, kept: number, seal: Seal): BoundedEnvelope | null {
+function withPromptsKept(batch: Batch, kept: number, seal: Seal): BoundedEnvelope | undefined {
   const { payload, action, promptChars } = batch;
   let reclaimed = 0;
   const invocations = action.invocations.map((inv, index) => {
@@ -257,7 +258,7 @@ function withPromptsKept(batch: Batch, kept: number, seal: Seal): BoundedEnvelop
     reclaimed += chars;
     return { ...inv, prompt: stub };
   });
-  if (reclaimed === 0) return null;
+  if (reclaimed === 0) return undefined;
   const omission: ActionOmission = {
     field: "action.invocations[].prompt",
     kind: "omitted",
@@ -308,26 +309,21 @@ export function boundEnvelopeResponse(
   const originalChars = wireChars(payload);
   const seal: Seal = (p, applied) => sealed(p, originalChars, applied, budgetChars);
   const whole = seal(payload, []);
-  if (whole.__bounded.final_chars <= budgetChars) return whole;
-
-  const action = payload.action;
-  if (isWriteFileAction(action) && action.content.length > 0) return withContentShed(payload, action, seal);
-  if (!isSpawnAction(action)) return withActionShed(payload, whole, seal);
-
-  const batch = batchOf(payload, action);
-  const bounded = (kept: number) => withPromptsKept(batch, kept, seal);
-  const noPrompt = bounded(0);
-  if (noPrompt === null || noPrompt.__bounded.final_chars > budgetChars) return withActionShed(payload, whole, seal);
-  // The search needs at least one prefix to try: a batch of one has none.
-  const last = action.invocations.length - 1;
-  if (last < 1) return noPrompt;
-
-  // Keeping every prompt is `whole`, which is over budget, so the search
-  // stops at `last`. A prefix that sheds nothing is `whole` too.
-  const sizeOf = (kept: number) => (bounded(kept) ?? whole).__bounded.final_chars;
-  const kept = largestFittingCount(sizeOf, last, budgetChars);
-  const candidate = bounded(kept);
-  // largestFittingCount answers 1 when even one item does not fit.
-  if (candidate === null || candidate.__bounded.final_chars > budgetChars) return noPrompt;
-  return candidate;
+  const { action } = payload;
+  const fits = whole.__bounded.final_chars <= budgetChars;
+  const file = isWriteFileAction(action) && action.content.length > 0 ? action : undefined;
+  // The prompts of a batch are measured only when it is too long with them.
+  const batch = !fits && isSpawnAction(action) ? batchOf(payload, action) : undefined;
+  // An envelope that sheds nothing is `whole`.
+  const withKept = (kept: number) => (batch && withPromptsKept(batch, kept, seal)) ?? whole;
+  const sizeOf = (kept: number) => withKept(kept).__bounded.final_chars;
+  const fitsWith = (kept: number) => sizeOf(kept) <= budgetChars;
+  switch (leftOut({ fits, isFile: file !== undefined, isBatch: batch !== undefined, fitsBare: fitsWith(0), fitsWithOne: fitsWith(1) })) {
+    case "nothing": return whole;
+    case "content": return withContentShed(payload, file!, seal);
+    case "action": return withActionShed(payload, whole, seal);
+    case "prompts": return withKept(0);
+    // With every prompt the envelope is `whole`, which is over the budget.
+    case "later_prompts": return withKept(largestFittingCount(sizeOf, batch!.action.invocations.length - 1, budgetChars));
+  }
 }

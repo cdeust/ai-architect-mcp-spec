@@ -1,0 +1,48 @@
+-- The item that a dependency is written for, however long its description.
+
+from Rattle.row_search.specs use Among
+from Rattle.stated_dependencies.specs use line, owner, stands, stands_after
+from Rattle.stated_dependencies.types use
+    Line, Named, Nobody, NoItem, OnLine, Opened, Owner, SameItem, ThisItem, Under, Written
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+same : (it : Line) → (it.heading ≡ false) × (it.opens_item ≡ false) → line it ≡ SameItem
+same it plain = grind_qf
+
+-- No number of lines without a heading or another item makes a text leave its item.
+pub no_length_leaves_an_item : (before : Bool) (lines : List Line)
+    → ((it : Line) → Among it lines → (it.heading ≡ false) × (it.opens_item ≡ false))
+    → stands_after before lines ≡ before
+no_length_leaves_an_item before [] _ = refl
+no_length_leaves_an_item before (it ∷ later) plain =
+    ap (λ under. stands_after (stands before under) later) (same it (plain it (inl refl)))
+      ∙ no_length_leaves_an_item before later (λ one among. plain one (inr among))
+
+pub a_heading_leaves_every_item : (it : Line)
+    → it.heading ≡ true
+    → it.opens_item ≡ false
+    → line it ≡ NoItem
+a_heading_leaves_every_item it heading plain = grind_qf
+
+pub an_identifier_opens_its_item : (it : Line) → it.opens_item ≡ true → line it ≡ ThisItem
+an_identifier_opens_its_item it opens = grind_qf
+
+-- ---- The item of a dependency
+
+pub the_nearest_name_is_the_owner : (it : Written) → it.on_line ≡ true → owner it ≡ OnLine
+the_nearest_name_is_the_owner it is = grind_qf
+
+pub else_the_item_it_stands_under : (it : Written)
+    → it.on_line ≡ false
+    → it.opened ≡ true
+    → owner it ≡ Opened
+else_the_item_it_stands_under it bare opened = grind_qf
+
+-- A dependency is lost only when no item was named at all.
+pub only_a_text_without_an_item_has_no_owner : (it : Written)
+    → owner it ≡ Nobody
+    → (it.on_line ≡ false) × (it.opened ≡ false) × (it.named ≡ false)
+only_a_text_without_an_item_has_no_owner it is = grind_qf

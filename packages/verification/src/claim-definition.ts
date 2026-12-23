@@ -1,3 +1,5 @@
+import { belongsToItem } from "./claim-evidence.js";
+
 // The optional marker owns its trailing whitespace. Without a marker only
 // the leading group consumes it, keeping the prefix scan linear.
 export const FR_LINE_RE = /^\s*(?:[-*|]\s*)?(FR-\d{3,})\s*([|:\-–—])/i;
@@ -15,11 +17,11 @@ const leadingIndent = (line: string): number => line.length - line.trimStart().l
 /** The end (exclusive) of the prose or list item that starts at line `index`: the item and its indented continuations; callers bound table rows first. */
 export function itemEnd(lines: readonly string[], index: number, boundary?: RegExp): number {
   const baseIndent = leadingIndent(lines[index]);
+  const isOwn = (line: string) => belongsToItem({
+    blank: line.trim() === "", heading: HEADING_RE.test(line), deeper: leadingIndent(line) > baseIndent, beginsClaim: boundary?.test(line) ?? false,
+  });
   let end = index + 1;
-  for (; end < lines.length; end++) {
-    const line = lines[end];
-    if (line.trim() === "" || HEADING_RE.test(line) || leadingIndent(line) <= baseIndent || boundary?.test(line)) break;
-  }
+  while (end < lines.length && isOwn(lines[end])) end++;
   return end;
 }
 

@@ -8,6 +8,8 @@ import {
 } from "./helpers.js";
 import { linesOutsideFences } from "./fenced-blocks.js";
 import { sectionTables } from "./section-tables.js";
+import { isUnanswered } from "./table-findings.js";
+import { meaningOf } from "../../stated-dependencies.js";
 
 /**
  * What the self-reference rule reads in a statement, in the order of the text:
@@ -37,8 +39,9 @@ function selfDependencies(statement: string): Set<string> {
       verbs++;
     } else {
       opening ||= id;
-      if (!named.has(id)) named.set(id, verbs);
-      else if (named.get(id)! < verbs) found.add(id);
+      const meaning = meaningOf({ named: named.has(id), wordSince: (named.get(id) ?? verbs) < verbs });
+      if (meaning === "first") named.set(id, verbs);
+      if (meaning === "on_itself") found.add(id);
     }
   }
   return found;
@@ -200,13 +203,12 @@ export function checkRiskMitigationCompleteness(
   const PLACEHOLDER_MITIGATIONS = new Set(["", "-", "n/a", "na", "tbd", "todo", "none"]);
 
   return sectionTables(content).filter(({ header }) => header.some((cell) => names(cell, ["risk", "threat"]))).flatMap(({ header, rows }) => {
-    const actions = [...header.keys()].filter((at) => names(header[at]!, ["mitigation", "response", "action"]));
-    if (actions.length === 0) return [];
-    return rows.filter((row) => actions.every((at) => PLACEHOLDER_MITIGATIONS.has(row[at]!.toLowerCase()))).map((row) => makeViolation(
+    const actionsOf = (row: readonly string[]) => row.filter((_, at) => names(header[at]!, ["mitigation", "response", "action"]));
+    return rows.filter((row) => isUnanswered(actionsOf(row), (cell) => !PLACEHOLDER_MITIGATIONS.has(cell.toLowerCase()))).map((row) => makeViolation(
       "risk_mitigation_completeness",
       sectionType,
       `Risk '${row[0]}' has empty or placeholder mitigation`,
-      `Mitigation: ${row[actions[0]!] || "(empty)"}`,
+      `Mitigation: ${actionsOf(row)[0] || "(empty)"}`,
     ));
   });
 }

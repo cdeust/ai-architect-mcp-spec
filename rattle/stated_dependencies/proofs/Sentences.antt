@@ -1,0 +1,58 @@
+-- When a sentence makes an item depend on itself, however long it is.
+
+from Rattle.row_search.specs use Among
+from Rattle.stated_dependencies.specs use
+    Depends, depends_on_itself, is_depends, is_on_itself, mention, Other, Same, Stop, Word
+from Rattle.stated_dependencies.types use Again, First, Meaning, Mention, OnItself
+from std.Bool use Bool, cond, false, false≢true, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- Text between two names
+
+abbrev pub others : List Word → Type 0
+others words = (it : Word) → Among it words → it ≡ Other
+
+skipped : (named since : Bool) (words rest : List Word)
+    → others words
+    → depends_on_itself named since (words ++ rest) ≡ depends_on_itself named since rest
+skipped named since [] rest _ = refl
+skipped named since (it ∷ later) rest plain =
+    ap (λ word. depends_on_itself named since (word ∷ (later ++ rest))) (plain it (inl refl))
+      ∙ skipped named since later rest (λ one among. plain one (inr among))
+
+-- An item that is named, then a dependency word, then the item again: it is said, whatever stands between them.
+pub no_length_hides_a_dependency_on_itself : (before after rest : List Word)
+    → others before
+    → others after
+    → depends_on_itself false false (Same ∷ (before ++ (Depends ∷ (after ++ (Same ∷ rest))))) ≡ true
+no_length_hides_a_dependency_on_itself before after rest plain_before plain_after =
+    skipped true false before (Depends ∷ (after ++ (Same ∷ rest))) plain_before
+      ∙ skipped true true after (Same ∷ rest) plain_after
+
+-- ---- What is no dependency
+
+-- Without a dependency word nothing depends on itself, however often it is named.
+no_word : (it : Mention) → it.word_since ≡ false → is_on_itself (mention it) ≡ false
+no_word it none = grind_qf
+
+pub names_alone_are_no_dependency : (named : Bool) (words : List Word)
+    → ((it : Word) → Among it words → is_depends it ≡ false)
+    → depends_on_itself named false words ≡ false
+names_alone_are_no_dependency named [] _ = refl
+names_alone_are_no_dependency named (Other ∷ later) none =
+    names_alone_are_no_dependency named later (λ one among. none one (inr among))
+names_alone_are_no_dependency named (Stop ∷ later) none =
+    names_alone_are_no_dependency false later (λ one among. none one (inr among))
+names_alone_are_no_dependency named (Depends ∷ later) none =
+    absurd (false≢true (sym (none Depends (inl refl))))
+names_alone_are_no_dependency named (Same ∷ later) none =
+    ap (λ this. cond this true (depends_on_itself true false later))
+      (no_word (record { named = named; word_since = false; }) refl)
+      ∙ names_alone_are_no_dependency true later (λ one among. none one (inr among))
+
+-- What one sentence names says nothing of the next one.
+pub the_next_sentence_starts_anew : (named since : Bool) (rest : List Word)
+    → depends_on_itself named since (Stop ∷ rest) ≡ depends_on_itself false false rest
+the_next_sentence_starts_anew named since rest = refl

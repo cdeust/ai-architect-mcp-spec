@@ -1,0 +1,63 @@
+-- What one response holds.
+
+from Rattle.reply_pages.specs use envelope, reply
+from Rattle.reply_pages.types use
+    ActionLeft, ByPage, ContentLeft, Envelope, Giving, InOne, LaterPromptsLeft, PromptsLeft, Reply,
+    Shedding, Untouched
+from std.Bool use cond, false, true
+from std.Path use refl, ◌≡◌
+
+-- ---- A reply
+
+pub a_refusal_is_read_in_one : (it : Reply) → it.refusal ≡ true → reply it ≡ InOne
+a_refusal_is_read_in_one it is = grind_qf
+
+pub a_page_that_is_asked_is_given : (it : Reply)
+    → it.refusal ≡ false
+    → it.page_asked ≡ true
+    → reply it ≡ ByPage
+a_page_that_is_asked_is_given it answer asked = grind_qf
+
+-- An answer over one response is given by pages, unless it is a page of whole items, which says its own size.
+pub too_long_is_given_by_pages : (it : Reply)
+    → it.refusal ≡ false
+    → it.served_whole ≡ false
+    → it.fits ≡ false
+    → reply it ≡ ByPage
+too_long_is_given_by_pages it answer whole over = grind_qf
+
+pub what_fits_is_given_in_one : (it : Reply)
+    → it.page_asked ≡ false
+    → it.fits ≡ true
+    → reply it ≡ InOne
+what_fits_is_given_in_one it none fits = grind_qf
+
+-- ---- An answer with an action
+
+pub only_what_fits_is_untouched : (it : Envelope) → envelope it ≡ Untouched → it.fits ≡ true
+only_what_fits_is_untouched it is = grind_qf
+
+pub what_fits_is_untouched : (it : Envelope) → it.fits ≡ true → envelope it ≡ Untouched
+what_fits_is_untouched it fits = grind_qf
+
+pub only_a_file_leaves_its_content : (it : Envelope)
+    → envelope it ≡ ContentLeft
+    → (it.fits ≡ false) × (it.is_file ≡ true)
+only_a_file_leaves_its_content it is = grind_qf
+
+-- Prompts are left out only when the answer fits without them, and a prompt that fits is kept.
+pub what_keeps_prompts_fits : (it : Envelope)
+    → envelope it ≡ LaterPromptsLeft
+    → (it.is_batch ≡ true) × (it.fits_bare ≡ true) × (it.fits_with_one ≡ true)
+what_keeps_prompts_fits it is = grind_qf
+
+pub no_prompt_is_left_out_that_fits : (it : Envelope)
+    → envelope it ≡ PromptsLeft
+    → (it.is_batch ≡ true) × (it.fits_bare ≡ true) × (it.fits_with_one ≡ false)
+no_prompt_is_left_out_that_fits it is = grind_qf
+
+-- The whole action is left out only when it is no text and no batch, or a batch too long without its prompts.
+pub the_action_is_left_out_last : (it : Envelope)
+    → envelope it ≡ ActionLeft
+    → (it.fits ≡ false) × (it.is_file ≡ false) × (cond it.is_batch it.fits_bare false ≡ false)
+the_action_is_left_out_last it is = grind_qf

@@ -17,6 +17,8 @@ export interface Selection<Row> {
 export interface ProvedTable {
   /** What follows `beginning` on the first line that begins with it. */
   answer(beginning: string): string;
+  /** The answer of the decision `name` on `facts`, given in the order of its columns. */
+  decide(name: string, facts: readonly boolean[]): string;
   /** `found` is `finds` of `rattle/row_search`: each answer of its section `held` is the first fact of the next step. */
   select<Row>(rows: Iterable<Row>, counts: (row: Row) => boolean): Selection<Row>;
 }
@@ -35,6 +37,7 @@ export function provedTable(name: string, text: string): ProvedTable {
   };
   return {
     answer,
+    decide: (name, facts) => answer(`${name}\t${facts.map(cell).join("")}`),
     select(rows, counts) {
       const kept = [];
       let found = "0";

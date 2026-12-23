@@ -49,10 +49,12 @@ export function cpuMillis(): number {
 import {
   makeCannedDispatcher,
   newPipelineState,
+  afterStep,
   step,
   type ActionResult,
   type NextAction,
   type PipelineState,
+  type Driving,
   type StepOutput,
 } from "@prd-gen/orchestration";
 import type { SectionType } from "@prd-gen/core";
@@ -73,7 +75,7 @@ export interface PipelineKpiInput {
   /**
    * The most steps the caller lets this run take. Absent, the run goes on to
    * its terminal action, whatever its length, unless a step moves nothing
-   * (`movesNothing`).
+   * (`movesNothing`). One at least.
    */
   readonly safety_cap?: number;
 }
@@ -128,6 +130,12 @@ export function movesNothing(before: StepOutput | null, after: StepOutput): bool
     isDeepStrictEqual({ ...before.state, updated_at: "" }, { ...after.state, updated_at: "" });
 }
 
+/** Whether a run that is driven goes on after a step, read from the proved table of orchestration's `decisions/work-size.ts`. */
+export function afterStepOf(before: StepOutput | null, after: StepOutput, atCap: boolean): Driving {
+  const terminal = after.action.kind === "done" || after.action.kind === "failed";
+  return afterStep({ movesNothing: movesNothing(before, after), terminal, atCap });
+}
+
 // ─── measurePipeline (orchestration) ─────────────────────────────────────────
 
 /**
@@ -153,7 +161,7 @@ export function measurePipeline(input: PipelineKpiInput): PipelineKpis {
   const cpu_time_ms = cpuMillis() - c0;
 
   const sectionKpis = extractSectionKpis(loop.state);
-  const summaryKpis = parseSummaryKpis(loop.lastOutput?.action);
+  const summaryKpis = parseSummaryKpis(loop.lastOutput.action);
 
   // Direct count of structural errors. Pre-fix this was derived as
   // `error_count - section_fail_count`, which assumed 1-to-1
@@ -211,7 +219,7 @@ function buildKpis(args: KpiAssemblyInput): PipelineKpis {
   } = args;
   return {
     run_id: input.run_id,
-    final_action_kind: loop.lastOutput?.action.kind ?? "failed",
+    final_action_kind: loop.lastOutput.action.kind,
     current_step: loop.state.current_step,
     // source: test-engineer TE1, code-reviewer fix. Cap-exhaustion path: i
     // is incremented past the last iteration before the loop test fails, so
@@ -239,8 +247,8 @@ function buildKpis(args: KpiAssemblyInput): PipelineKpis {
 
 interface LoopOutcome {
   readonly state: PipelineState;
-  readonly lastOutput: StepOutput | null;
-  /** Number of step() calls actually executed (NOT the for-loop index). */
+  readonly lastOutput: StepOutput;
+  /** Number of step() calls actually executed. */
   readonly iterations: number;
   readonly safety_cap_hit: boolean;
 }
@@ -252,30 +260,19 @@ function runPipelineLoop(
 ): LoopOutcome {
   let state: PipelineState = seed;
   let pendingResult: ActionResult | undefined = undefined;
-  let lastOutput: StepOutput | null = null;
-  let iterations = 0;
+  let before: StepOutput | null = null;
 
-  for (let i = 0; i < cap; i++) {
-    const out = step({ state, result: pendingResult });
-    const stopped = movesNothing(lastOutput, out);
-    lastOutput = out;
-    state = out.state;
-    iterations = i + 1;
-    if (stopped) return { state, lastOutput, iterations, safety_cap_hit: true };
+  for (let iterations = 1; ; iterations++) {
+    const lastOutput = step({ state, result: pendingResult });
+    state = lastOutput.state;
+    const next = afterStepOf(before, lastOutput, iterations >= cap);
+    if (next !== "goes_on") return { state, lastOutput, iterations, safety_cap_hit: next === "stopped" };
 
-    if (out.action.kind === "done" || out.action.kind === "failed") {
-      return { state, lastOutput, iterations, safety_cap_hit: false };
-    }
-
-    pendingResult = dispatch(out.action);
-    if (pendingResult === undefined) {
-      // Dispatcher refused to handle the action — abort cleanly.
-      return { state, lastOutput, iterations, safety_cap_hit: false };
-    }
+    pendingResult = dispatch(lastOutput.action);
+    // Dispatcher refused to handle the action — abort cleanly.
+    if (pendingResult === undefined) return { state, lastOutput, iterations, safety_cap_hit: false };
+    before = lastOutput;
   }
-
-  // Exited via cap exhaustion.
-  return { state, lastOutput, iterations: cap, safety_cap_hit: true };
 }
 
 interface SectionKpis {
@@ -330,8 +327,8 @@ interface SummaryKpis {
  *
  * Postcondition: claims_evaluated >= 0; distribution_pass_rate ∈ [0, 1].
  */
-function parseSummaryKpis(action: NextAction | undefined): SummaryKpis {
-  if (action?.kind !== "done" || !action.verification) {
+function parseSummaryKpis(action: NextAction): SummaryKpis {
+  if (action.kind !== "done" || !action.verification) {
     return {
       claims_evaluated: 0,
       distribution_pass_rate: 0,

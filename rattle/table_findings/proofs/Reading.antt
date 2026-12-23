@@ -1,0 +1,88 @@
+-- The reader gets each decision itself from the printed table.
+
+from Rattle.decision_table.specs use Fits, is_in_line, read
+from Rattle.decision_table.specs.Lemmas.Reading use reads_back
+from Rattle.table_findings.specs use
+    mitigation, mitigation_cells, mitigation_name, mitigation_of, mitigation_section, run,
+    run_cells, run_name, run_of, run_section, table, traceability, traceability_cells,
+    traceability_name, traceability_of, traceability_section
+from Rattle.table_findings.types use
+    Alone, Both, Complete, Ends, Headers, Missing, Mitigation, Naming, Nothing, Risk, Run, Traced,
+    Tracing, Untraced
+from Rattle.row_search.specs use answer_name, held, held_cells, held_section
+from Rattle.row_search.specs.Lemmas.Search use held_fits
+from Rattle.row_search.types use Tally
+from std.Bool use Bool, true
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+run_name_fits : (it : Naming) → is_in_line (run_name it) ≡ true
+run_name_fits Nothing = refl
+run_name_fits Alone = refl
+run_name_fits Both = refl
+run_name_fits Ends = refl
+
+run_fits : Fits run_section
+run_fits =
+    (refl, refl, refl, λ (cells : List Bool). run_name_fits (run (run_of cells)))
+
+mitigation_name_fits : (it : Mitigation) → is_in_line (mitigation_name it) ≡ true
+mitigation_name_fits Complete = refl
+mitigation_name_fits Missing = refl
+
+mitigation_fits : Fits mitigation_section
+mitigation_fits =
+    (refl, refl, refl, λ (cells : List Bool). mitigation_name_fits (mitigation (mitigation_of cells)))
+
+traceability_name_fits : (it : Tracing) → is_in_line (traceability_name it) ≡ true
+traceability_name_fits Traced = refl
+traceability_name_fits Untraced = refl
+
+traceability_fits : Fits traceability_section
+traceability_fits =
+    (refl, refl, refl, λ (cells : List Bool). traceability_name_fits (traceability (traceability_of cells)))
+
+pub reads_held : (it : Tally)
+    → read held_section.name (held_cells it) table ≡ some (answer_name (held it))
+reads_held it =
+    reads_back
+      []
+      held_section
+      [ run_section, mitigation_section, traceability_section ]
+      (held_cells it)
+      tt
+      held_fits refl
+
+pub reads_run : (it : Run)
+    → read run_section.name (run_cells it) table ≡ some (run_name (run it))
+reads_run it =
+    reads_back
+      [ held_section ]
+      run_section
+      [ mitigation_section, traceability_section ]
+      (run_cells it)
+      ((refl, held_fits), tt)
+      run_fits refl
+
+pub reads_mitigation : (it : Risk)
+    → read mitigation_section.name (mitigation_cells it) table ≡ some (mitigation_name (mitigation it))
+reads_mitigation it =
+    reads_back
+      [ held_section, run_section ]
+      mitigation_section
+      [ traceability_section ]
+      (mitigation_cells it)
+      ((refl, held_fits), ((refl, run_fits), tt))
+      mitigation_fits refl
+
+pub reads_traceability : (it : Headers)
+    → read traceability_section.name (traceability_cells it) table ≡ some (traceability_name (traceability it))
+reads_traceability it =
+    reads_back
+      [ held_section, run_section, mitigation_section ]
+      traceability_section
+      []
+      (traceability_cells it)
+      ((refl, held_fits), ((refl, run_fits), ((refl, mitigation_fits), tt)))
+      traceability_fits refl

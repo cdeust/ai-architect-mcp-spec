@@ -1,0 +1,97 @@
+-- The reader gets each decision itself from the printed table.
+
+from Rattle.decision_table.specs use Fits, is_in_line, read
+from Rattle.decision_table.specs.Lemmas.Reading use reads_back
+from Rattle.reply_pages.specs use
+    envelope, envelope_cells, envelope_name, envelope_of, envelope_section, next, next_cells,
+    next_name, next_of, next_section, page, page_cells, page_name, page_of, page_section, reply,
+    reply_cells, reply_name, reply_of, reply_section, table
+from Rattle.reply_pages.types use
+    ActionLeft, Another, Beginning, ByPage, ContentLeft, EmptyPage, Envelope, Following, Giving,
+    InOne, LastPage, LaterPromptsLeft, NoNumber, Page, PageEnd, PastTheEnd, Position, PromptsLeft,
+    Reply, Shedding, Untouched
+from std.Bool use Bool, true
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+reply_name_fits : (it : Giving) → is_in_line (reply_name it) ≡ true
+reply_name_fits InOne = refl
+reply_name_fits ByPage = refl
+
+reply_fits : Fits reply_section
+reply_fits =
+    (refl, refl, refl, λ (cells : List Bool). reply_name_fits (reply (reply_of cells)))
+
+page_name_fits : (it : Beginning) → is_in_line (page_name it) ≡ true
+page_name_fits Page = refl
+page_name_fits EmptyPage = refl
+page_name_fits NoNumber = refl
+page_name_fits PastTheEnd = refl
+
+page_fits : Fits page_section
+page_fits =
+    (refl, refl, refl, λ (cells : List Bool). page_name_fits (page (page_of cells)))
+
+next_name_fits : (it : Following) → is_in_line (next_name it) ≡ true
+next_name_fits Another = refl
+next_name_fits LastPage = refl
+
+next_fits : Fits next_section
+next_fits =
+    (refl, refl, refl, λ (cells : List Bool). next_name_fits (next (next_of cells)))
+
+envelope_name_fits : (it : Shedding) → is_in_line (envelope_name it) ≡ true
+envelope_name_fits Untouched = refl
+envelope_name_fits ContentLeft = refl
+envelope_name_fits ActionLeft = refl
+envelope_name_fits LaterPromptsLeft = refl
+envelope_name_fits PromptsLeft = refl
+
+envelope_fits : Fits envelope_section
+envelope_fits =
+    (refl, refl, refl, λ (cells : List Bool). envelope_name_fits (envelope (envelope_of cells)))
+
+pub reads_reply : (it : Reply)
+    → read reply_section.name (reply_cells it) table ≡ some (reply_name (reply it))
+reads_reply it =
+    reads_back
+      []
+      reply_section
+      [ page_section, next_section, envelope_section ]
+      (reply_cells it)
+      tt
+      reply_fits refl
+
+pub reads_page : (it : Position)
+    → read page_section.name (page_cells it) table ≡ some (page_name (page it))
+reads_page it =
+    reads_back
+      [ reply_section ]
+      page_section
+      [ next_section, envelope_section ]
+      (page_cells it)
+      ((refl, reply_fits), tt)
+      page_fits refl
+
+pub reads_next : (it : PageEnd)
+    → read next_section.name (next_cells it) table ≡ some (next_name (next it))
+reads_next it =
+    reads_back
+      [ reply_section, page_section ]
+      next_section
+      [ envelope_section ]
+      (next_cells it)
+      ((refl, reply_fits), ((refl, page_fits), tt))
+      next_fits refl
+
+pub reads_envelope : (it : Envelope)
+    → read envelope_section.name (envelope_cells it) table ≡ some (envelope_name (envelope it))
+reads_envelope it =
+    reads_back
+      [ reply_section, page_section, next_section ]
+      envelope_section
+      []
+      (envelope_cells it)
+      ((refl, reply_fits), ((refl, page_fits), ((refl, next_fits), tt)))
+      envelope_fits refl

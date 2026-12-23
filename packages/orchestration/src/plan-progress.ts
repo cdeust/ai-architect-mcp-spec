@@ -1,5 +1,6 @@
 /** When the independent Plan review (reviewed-plan.ts) sends a plan back to its drafter, and when it stops. */
 import type { DefineHandoffV1 } from "@prd-gen/core";
+import { afterPlanDraft, type AfterPlanDraft } from "./decisions/asked-again.js";
 import { bringsProgress } from "./progress.js";
 import type { PlanAttempt, PlanProposal, PlanVerdict } from "./types/plan-review.js";
 
@@ -18,5 +19,19 @@ export function sentForRepair(define: DefineHandoffV1, sentBack: readonly PlanAt
 }
 
 /** Whether a drafted proposal is one the review already sent back: its reviewer would read the same bytes again. */
-export const repeats = (sentBack: readonly PlanAttempt[], proposal: PlanProposal): boolean =>
+const repeats = (sentBack: readonly PlanAttempt[], proposal: PlanProposal): boolean =>
   sentBack.some((attempt) => JSON.stringify(attempt.proposal) === JSON.stringify(proposal));
+
+/**
+ * What follows a draft made after the attempts `sentBack` and the drafts
+ * refused with `refusals` (decisions/asked-again.ts). `proposal` is the plan
+ * it holds, when that covers the Define; `refusal`, why it holds none, when
+ * that can be named to its drafter.
+ */
+export const afterDraft = (sentBack: readonly PlanAttempt[], refusals: readonly string[], proposal: PlanProposal | undefined,
+  refusal?: string): AfterPlanDraft => afterPlanDraft({
+  covered: proposal !== undefined,
+  sentBack: proposal !== undefined && repeats(sentBack, proposal),
+  namesRefusal: refusal !== undefined,
+  heardBefore: refusal !== undefined && refusals.includes(refusal),
+});

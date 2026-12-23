@@ -1,0 +1,73 @@
+-- Which runs start, for any number of them.
+
+from Prim.Native.Nat use suc, ℕ, ◌<◌, ◌≤◌, ◌-◌
+from Rattle.server_runs.specs use grounding, in_progress_after, is_started, start, under_limit
+from Rattle.server_runs.types use
+    Absent, Admission, CapacityExceeded, Grounding, LimitInvalid, Read, RequiresStep, Start, Starts
+from native.Bool use ltb, ltb-eq-true_iff
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Path use refl, ◌≡◌
+
+-- Without a limit of the operator a run starts, however many are in progress.
+pub without_a_limit_every_run_starts : (it : Start) → it.limited ≡ false → start it ≡ Starts
+without_a_limit_every_run_starts it none = grind_qf
+
+pub a_limit_that_is_no_number_is_said : (it : Start)
+    → it.limited ≡ true
+    → it.is_number ≡ false
+    → start it ≡ LimitInvalid
+a_limit_that_is_no_number_is_said it limited wrong = grind_qf
+
+-- With a limit, a run starts exactly while there is room.
+pub with_room_a_run_starts : (limit in_progress : ℕ)
+    → in_progress < limit
+    → start (under_limit limit in_progress) ≡ Starts
+with_room_a_run_starts limit in_progress room =
+    by_facts (under_limit limit in_progress) refl ((ltb-eq-true_iff in_progress limit).1 room) where
+  by_facts : (it : Start) → it.is_number ≡ true → it.has_room ≡ true → start it ≡ Starts
+  by_facts it number room = grind_qf
+
+when_started : (it : Start)
+    → it.limited ≡ true
+    → is_started (start it) ≡ true
+    → it.has_room ≡ true
+when_started it limited is = grind_qf
+
+-- However many runs are asked for, and whenever others end, there are never more in progress than the limit.
+pub never_more_than_the_limit : (limit in_progress : ℕ) (events : List Bool)
+    → in_progress ≤ limit
+    → in_progress_after limit in_progress events ≤ limit
+never_more_than_the_limit limit in_progress [] within = within
+never_more_than_the_limit limit in_progress (false ∷ later) within =
+    never_more_than_the_limit limit (in_progress - 1) later omega
+never_more_than_the_limit limit in_progress (true ∷ later) within =
+    never_more_than_the_limit limit
+      (cond (is_started (start (under_limit limit in_progress))) (suc in_progress) in_progress) later
+      (by_start (is_started (start (under_limit limit in_progress))) refl) where
+  by_start : (this : Bool)
+      → is_started (start (under_limit limit in_progress)) ≡ this
+      → cond this (suc in_progress) in_progress ≤ limit
+  by_start true is =
+      (ltb-eq-true_iff in_progress limit).0 (when_started (under_limit limit in_progress) refl is)
+  by_start false _ = within
+
+-- ---- What a run is given to read
+
+pub any_planning_run_reads_its_grounding : (it : Grounding)
+    → it.given ≡ true
+    → it.planning ≡ true
+    → grounding it ≡ Read
+any_planning_run_reads_its_grounding it given planning = grind_qf
+
+pub only_a_planning_run_reads_a_grounding : (it : Grounding)
+    → grounding it ≡ Read
+    → (it.given ≡ true) × (it.planning ≡ true)
+only_a_planning_run_reads_a_grounding it is = grind_qf
+
+-- What is given and not read is said, never left out in silence.
+pub a_grounding_not_read_is_refused : (it : Grounding)
+    → it.given ≡ true
+    → it.planning ≡ false
+    → grounding it ≡ RequiresStep
+a_grounding_not_read_is_refused it given other = grind_qf

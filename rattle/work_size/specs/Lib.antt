@@ -1,0 +1,229 @@
+-- How much a run asks of its judges and of its user.
+
+from Prim.Native.Nat use suc, ℕ
+pub from Rattle.decision_table.specs use Exits, Own, Printing, all_calls
+from Rattle.decision_table.specs use Section, ascii, tables
+from Rattle.row_search.specs use finds, held_section
+from native.Bool use eqb, leb
+from native.List use get_or
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from Rattle.work_size.types use
+    All, AskWhether, AskedUser, Asking, Begins, Driving, Ended, GoesOn, Joins, Judging, Panel,
+    Place, Placement, Proceed, Question, RefusedRun, Stopped, Taken, Turn
+-- MEANING
+-- ---- One row
+
+abbrev pub verdicts : Panel → Judging
+verdicts it =
+    cond (cond (cond it.capped false true) true (cond it.exceeds false true)) All
+      (cond it.automatic RefusedRun
+      AskedUser)
+
+abbrev pub group : Placement → Place
+group it =
+    cond (cond (cond it.opened (cond it.holds_claim false true) false) (cond it.within_action true it.within_twice) false) Joins
+      Begins
+
+abbrev pub clarification : Turn → Asking
+clarification it =
+    cond (cond it.asked it.proceeds false) Proceed
+      (cond (cond it.asked true it.below_minimum) Question
+      AskWhether)
+
+abbrev pub drive : Taken → Driving
+drive it =
+    cond it.moves_nothing Stopped
+      (cond it.terminal Ended
+      (cond it.at_cap Stopped
+      GoesOn))
+
+-- ---- The claims of one judge and one model, for any number of claims
+
+-- The number of a claim stands for it. A group holds the claims of one invocation, the last one first.
+-- What is measured of a group, and the decision of the claim that would be added.
+abbrev pub placement : (small twice : List ℕ → Bool) (group_open : List ℕ) (claim : ℕ) → Placement
+placement small twice group_open claim = record {
+  opened = true;
+  holds_claim = finds (eqb claim) group_open;
+  within_action = small (claim ∷ group_open);
+  within_twice = twice (claim ∷ group_open);
+}
+
+abbrev pub is_joined : Place → Bool
+is_joined Joins = true
+is_joined Begins = false
+
+-- The groups, the open one first and the last one opened last.
+abbrev pub groups : (small twice : List ℕ → Bool) (group_open claims : List ℕ) → List (List ℕ)
+groups small twice group_open [] = group_open ∷ []
+groups small twice group_open (claim ∷ later) =
+    cond (is_joined (group (placement small twice group_open claim)))
+      (groups small twice (claim ∷ group_open) later)
+      (group_open ∷ groups small twice (claim ∷ []) later)
+
+-- With no invocation open, the first claim begins one.
+abbrev pub invocations : (small twice : List ℕ → Bool) (claims : List ℕ) → List (List ℕ)
+invocations small twice [] = []
+invocations small twice (claim ∷ later) = groups small twice (claim ∷ []) later
+
+abbrev pub in_order : List ℕ → List ℕ
+in_order [] = []
+in_order (claim ∷ earlier) = in_order earlier ++ (claim ∷ [])
+
+-- The claims of every group, in the order in which they are asked.
+abbrev pub asked_claims : List (List ℕ) → List ℕ
+asked_claims [] = []
+asked_claims (one ∷ later) = in_order one ++ asked_claims later
+
+abbrev pub is_empty : List ℕ → Bool
+is_empty [] = true
+is_empty (_ ∷ _) = false
+
+-- No claim of the group stands twice in it.
+abbrev pub is_distinct : List ℕ → Bool
+is_distinct [] = true
+is_distinct (claim ∷ earlier) = cond (finds (eqb claim) earlier) false (is_distinct earlier)
+
+-- A claim alone is asked whatever its size.
+abbrev pub is_alone : List ℕ → Bool
+is_alone [] = false
+is_alone (_ ∷ []) = true
+is_alone (_ ∷ (_ ∷ _)) = false
+
+abbrev pub may_be_asked : (small twice : List ℕ → Bool) → List ℕ → Bool
+may_be_asked small twice one = cond (is_alone one) true (cond (small one) true (twice one))
+
+-- ---- The steps that a benchmark takes, for any number of them
+
+abbrev pub is_another : Driving → Bool
+is_another Stopped = false
+is_another Ended = false
+is_another GoesOn = true
+
+abbrev pub steps_taken : List Taken → ℕ
+steps_taken [] = 0
+steps_taken (it ∷ later) = suc (cond (is_another (drive it)) (steps_taken later) 0)
+
+-- ---- The table
+
+abbrev pub verdicts_name : Judging → List ℕ
+verdicts_name All = ascii "all"
+verdicts_name RefusedRun = ascii "refused"
+verdicts_name AskedUser = ascii "asked"
+
+abbrev pub verdicts_cells : Panel → List Bool
+verdicts_cells it =
+    [ it.capped, it.exceeds, it.automatic ]
+
+abbrev pub verdicts_of : (cells : List Bool) → Panel
+verdicts_of cells = record {
+  capped = get_or cells 0 false;
+  exceeds = get_or cells 1 false;
+  automatic = get_or cells 2 false;
+}
+
+abbrev pub verdicts_answer : (cells : List Bool) → List ℕ
+verdicts_answer cells = verdicts_name (verdicts (verdicts_of cells))
+
+abbrev pub verdicts_section : Section
+verdicts_section = record {
+  name = ascii "verdicts\t";
+  title = ascii "capped\texceeds\tautomatic\tverdicts";
+  columns = 3;
+  answer = verdicts_answer;
+}
+
+abbrev pub group_name : Place → List ℕ
+group_name Joins = ascii "joins"
+group_name Begins = ascii "begins"
+
+abbrev pub group_cells : Placement → List Bool
+group_cells it =
+    [ it.opened, it.holds_claim, it.within_action, it.within_twice ]
+
+abbrev pub group_of : (cells : List Bool) → Placement
+group_of cells = record {
+  opened = get_or cells 0 false;
+  holds_claim = get_or cells 1 false;
+  within_action = get_or cells 2 false;
+  within_twice = get_or cells 3 false;
+}
+
+abbrev pub group_answer : (cells : List Bool) → List ℕ
+group_answer cells = group_name (group (group_of cells))
+
+abbrev pub group_section : Section
+group_section = record {
+  name = ascii "group\t";
+  title = ascii "opened\tholds_claim\twithin_action\twithin_twice\tgroup";
+  columns = 4;
+  answer = group_answer;
+}
+
+abbrev pub clarification_name : Asking → List ℕ
+clarification_name Proceed = ascii "proceed"
+clarification_name Question = ascii "question"
+clarification_name AskWhether = ascii "ask"
+
+abbrev pub clarification_cells : Turn → List Bool
+clarification_cells it =
+    [ it.asked, it.proceeds, it.below_minimum ]
+
+abbrev pub clarification_of : (cells : List Bool) → Turn
+clarification_of cells = record {
+  asked = get_or cells 0 false;
+  proceeds = get_or cells 1 false;
+  below_minimum = get_or cells 2 false;
+}
+
+abbrev pub clarification_answer : (cells : List Bool) → List ℕ
+clarification_answer cells = clarification_name (clarification (clarification_of cells))
+
+abbrev pub clarification_section : Section
+clarification_section = record {
+  name = ascii "clarification\t";
+  title = ascii "asked\tproceeds\tbelow_minimum\tclarification";
+  columns = 3;
+  answer = clarification_answer;
+}
+
+abbrev pub drive_name : Driving → List ℕ
+drive_name Stopped = ascii "stopped"
+drive_name Ended = ascii "ended"
+drive_name GoesOn = ascii "goes_on"
+
+abbrev pub drive_cells : Taken → List Bool
+drive_cells it =
+    [ it.moves_nothing, it.terminal, it.at_cap ]
+
+abbrev pub drive_of : (cells : List Bool) → Taken
+drive_of cells = record {
+  moves_nothing = get_or cells 0 false;
+  terminal = get_or cells 1 false;
+  at_cap = get_or cells 2 false;
+}
+
+abbrev pub drive_answer : (cells : List Bool) → List ℕ
+drive_answer cells = drive_name (drive (drive_of cells))
+
+abbrev pub drive_section : Section
+drive_section = record {
+  name = ascii "drive\t";
+  title = ascii "moves_nothing\tterminal\tat_cap\tdrive";
+  columns = 3;
+  answer = drive_answer;
+}
+
+abbrev pub table : List ℕ
+table =
+    tables [ held_section, verdicts_section, group_section, clarification_section, drive_section ]
+
+-- The committed file: the table as a constant of TypeScript. The table has no backquote, no backslash and no
+-- dollar sign, so that the constant is the table itself.
+abbrev pub output_begins : List ℕ
+output_begins =
+    ascii "// Written by rattle/work_size, a proved program. Do not edit: CI proves it, runs it and compares.\nexport const WORK_SIZE_TABLE = `"
+
+abbrev pub output : List ℕ
+output = output_begins ++ (table ++ ascii "`;\n")

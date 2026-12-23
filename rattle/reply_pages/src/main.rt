@@ -1,0 +1,355 @@
+//! How an answer that is longer than one response is given, each decision for every combination of what it reads.
+//!
+//! `reply` reads whether an answer is one response or a page of it, `page` whether a page starts at an offset, `next`
+//! whether another page follows, and `envelope` what an answer with an action leaves to be read by pages. Nothing is
+//! refused for its size.
+//!
+//! `main` is proved to write `specs.output` and nothing else. `packages/mcp-server/src/reply-pages.table.ts` is that
+//! output, and `reply-pages.ts` reads each decision from there.
+
+#![targets("x86_64-linux")]
+
+use decision_table::{Decision, print, push_table};
+
+/// An answer of the server.
+#[derive(Clone, Copy)]
+pub struct Reply {
+    /// It says why there is no answer.
+    refusal: bool,
+    /// The host asked for a page of its text.
+    page_asked: bool,
+    /// It is a page already, of whole items.
+    served_whole: bool,
+    /// It is within one response.
+    fits: bool,
+}
+
+/// Whether it is given in one response, or by pages of its text.
+#[derive(Clone, Copy)]
+pub enum Giving {
+    InOne,
+    ByPage,
+}
+
+#[total]
+pub fn reply(it: Reply) -> Giving
+    ensures { result ≡ specs.reply it }
+{
+    if it.refusal {
+        return Giving::InOne;
+    }
+    if !it.page_asked && (it.served_whole || it.fits) { Giving::InOne } else { Giving::ByPage }
+}
+
+#[total]
+fn reply_name(it: Giving) -> &'static str
+    ensures { result.now ≡ specs.reply_name it }
+{
+    match it {
+        Giving::InOne => "one",
+        Giving::ByPage => "page",
+    }
+}
+
+/// An offset that the host asks for.
+#[derive(Clone, Copy)]
+pub struct Position {
+    /// The offset is a whole number, zero or more.
+    whole_number: bool,
+    /// It is that of an item.
+    inside: bool,
+    /// It is zero.
+    at_start: bool,
+    /// There is no item at all.
+    nothing: bool,
+}
+
+/// Whether a page starts there.
+#[derive(Clone, Copy)]
+pub enum Beginning {
+    Page,
+    EmptyPage,
+    NoNumber,
+    PastTheEnd,
+}
+
+#[total]
+pub fn page(it: Position) -> Beginning
+    ensures { result ≡ specs.page it }
+{
+    if !it.whole_number {
+        return Beginning::NoNumber;
+    }
+    if it.inside {
+        return Beginning::Page;
+    }
+    if it.at_start && it.nothing { Beginning::EmptyPage } else { Beginning::PastTheEnd }
+}
+
+#[total]
+fn page_name(it: Beginning) -> &'static str
+    ensures { result.now ≡ specs.page_name it }
+{
+    match it {
+        Beginning::Page => "page",
+        Beginning::EmptyPage => "empty",
+        Beginning::NoNumber => "no_number",
+        Beginning::PastTheEnd => "past_the_end",
+    }
+}
+
+/// The end of a page.
+#[derive(Clone, Copy)]
+pub struct PageEnd {
+    /// The page holds an item.
+    holds_items: bool,
+    /// An item follows its last one.
+    more_left: bool,
+}
+
+/// Whether another page follows.
+#[derive(Clone, Copy)]
+pub enum Following {
+    Another,
+    LastPage,
+}
+
+#[total]
+pub fn next(it: PageEnd) -> Following
+    ensures { result ≡ specs.next it }
+{
+    if it.holds_items && it.more_left { Following::Another } else { Following::LastPage }
+}
+
+#[total]
+fn next_name(it: Following) -> &'static str
+    ensures { result.now ≡ specs.next_name it }
+{
+    match it {
+        Following::Another => "another",
+        Following::LastPage => "last",
+    }
+}
+
+/// An answer that holds the action of a run.
+#[derive(Clone, Copy)]
+pub struct Envelope {
+    /// It is within one response.
+    fits: bool,
+    /// Its action writes a text.
+    is_file: bool,
+    /// Its action is a batch of prompts.
+    is_batch: bool,
+    /// Without any prompt it is within one response.
+    fits_bare: bool,
+    /// With the first prompt alone it is within one response.
+    fits_with_one: bool,
+}
+
+/// What is left out of it, and read by pages.
+#[derive(Clone, Copy)]
+pub enum Shedding {
+    Untouched,
+    ContentLeft,
+    ActionLeft,
+    /// As many of the first prompts stay as fit.
+    LaterPromptsLeft,
+    PromptsLeft,
+}
+
+#[total]
+pub fn envelope(it: Envelope) -> Shedding
+    ensures { result ≡ specs.envelope it }
+{
+    if it.fits {
+        return Shedding::Untouched;
+    }
+    if it.is_file {
+        return Shedding::ContentLeft;
+    }
+    if !it.is_batch || !it.fits_bare {
+        return Shedding::ActionLeft;
+    }
+    if it.fits_with_one { Shedding::LaterPromptsLeft } else { Shedding::PromptsLeft }
+}
+
+#[total]
+fn envelope_name(it: Shedding) -> &'static str
+    ensures { result.now ≡ specs.envelope_name it }
+{
+    match it {
+        Shedding::Untouched => "nothing",
+        Shedding::ContentLeft => "content",
+        Shedding::ActionLeft => "action",
+        Shedding::LaterPromptsLeft => "later_prompts",
+        Shedding::PromptsLeft => "prompts",
+    }
+}
+
+struct ReplyTable;
+
+impl Decision for ReplyTable {
+    ghost name = { specs.reply_section.name };
+    ghost title = { specs.reply_section.title };
+    ghost columns = { 4 };
+    ghost answer = { specs.reply_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "reply\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "refusal\tpage_asked\tserved_whole\tfits\treply"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        4
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        reply_name(reply(Reply {
+            refusal: cells[0],
+            page_asked: cells[1],
+            served_whole: cells[2],
+            fits: cells[3],
+        }))
+    }
+}
+
+struct PositionTable;
+
+impl Decision for PositionTable {
+    ghost name = { specs.page_section.name };
+    ghost title = { specs.page_section.title };
+    ghost columns = { 4 };
+    ghost answer = { specs.page_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "page\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "whole_number\tinside\tat_start\tnothing\tpage"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        4
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        page_name(page(Position {
+            whole_number: cells[0],
+            inside: cells[1],
+            at_start: cells[2],
+            nothing: cells[3],
+        }))
+    }
+}
+
+struct PageEndTable;
+
+impl Decision for PageEndTable {
+    ghost name = { specs.next_section.name };
+    ghost title = { specs.next_section.title };
+    ghost columns = { 2 };
+    ghost answer = { specs.next_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "next\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "holds_items\tmore_left\tnext"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        2
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        next_name(next(PageEnd {
+            holds_items: cells[0],
+            more_left: cells[1],
+        }))
+    }
+}
+
+struct EnvelopeTable;
+
+impl Decision for EnvelopeTable {
+    ghost name = { specs.envelope_section.name };
+    ghost title = { specs.envelope_section.title };
+    ghost columns = { 5 };
+    ghost answer = { specs.envelope_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "envelope\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "fits\tis_file\tis_batch\tfits_bare\tfits_with_one\tenvelope"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        5
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        envelope_name(envelope(Envelope {
+            fits: cells[0],
+            is_file: cells[1],
+            is_batch: cells[2],
+            fits_bare: cells[3],
+            fits_with_one: cells[4],
+        }))
+    }
+}
+
+#[total]
+fn push_text(text: &mut Vec<u8>, more: &str)
+    ensures { text.new ≡ text.old ++ more.now }
+{
+    text.extend_from_slice(more.as_bytes());
+}
+
+/// The table as a constant of TypeScript.
+#[total]
+fn output() -> Vec<u8>
+    ensures { result ≡ specs.output }
+{
+    let mut text = Vec::new();
+    push_text(
+        &mut text,
+        "// Written by rattle/reply_pages, a proved program. Do not edit: CI proves it, runs it and compares.\nexport const REPLY_PAGES_TABLE = `",
+    );
+    push_table::<ReplyTable>(&mut text);
+    push_table::<PositionTable>(&mut text);
+    push_table::<PageEndTable>(&mut text);
+    push_table::<EnvelopeTable>(&mut text);
+    push_text(&mut text, "`;\n");
+    text
+}
+
+#[never_panics]
+fn main() -> u8
+    always io { specs.Own (specs.Printing specs.output) io.log }
+    ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
+{
+    print(&output())
+}

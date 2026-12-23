@@ -2,7 +2,18 @@
  * The blocks of a section, and the text that speaks of each one: what a rule
  * reads "beside" a statement. The bounds are those the author wrote (a blank
  * line, a list item, a table row, a heading), not a count of characters.
+ *
+ * Which line begins a block, which blocks a block speaks of and whether one
+ * says that a topic does not apply are read from `text-blocks.table.ts`, the
+ * output of the proved program `rattle/text_blocks`. That no length splits a
+ * block, cuts what a heading or a lead speaks of, or hides an opt-out is
+ * proved in its `proofs/` (docs/design/proved-limits.md). This module reads
+ * the marks of the text, and nothing else.
  */
+import { provedTable } from "@prd-gen/core";
+import { TEXT_BLOCKS_TABLE } from "./text-blocks.table.js";
+
+const { decide } = provedTable("the blocks of a text", TEXT_BLOCKS_TABLE);
 
 export interface TextBlock {
   readonly text: string;
@@ -23,12 +34,11 @@ function blocksOf(content: string): string[] {
   const blocks: string[] = [];
   let open = false;
   for (const line of content.split(/\r?\n/)) {
-    if (line.trim() === "") open = false;
-    else if (open && !ENTRY.test(line) && !HEADING.test(line)) blocks.push(`${blocks.pop()}\n${line}`);
-    else {
-      blocks.push(line);
-      open = !HEADING.test(line);
-    }
+    const heading = HEADING.test(line);
+    const joining = decide("line", [line.trim() === "", open, heading || ENTRY.test(line)]);
+    if (joining === "joins") blocks.push(`${blocks.pop()}\n${line}`);
+    if (joining === "begins") blocks.push(line);
+    open = joining !== "gap" && !heading;
   }
   return blocks;
 }
@@ -40,14 +50,12 @@ function blocksOf(content: string): string[] {
  */
 function introducedUntil(blocks: readonly string[], at: number): number {
   let end = at + 1;
-  if (HEADING.test(blocks[at])) {
-    while (!HEADING.test(blocks[end])) end++;
-    return end;
-  }
-  if (!LEAD.test(blocks[at]) || HEADING.test(blocks[end])) return end;
-  if (!ENTRY.test(blocks[end])) return end + 1;
-  while (ENTRY.test(blocks[end])) end++;
-  return end;
+  const extent = decide("introduces", [
+    HEADING.test(blocks[at]), LEAD.test(blocks[at]), HEADING.test(blocks[end]), ENTRY.test(blocks[end]),
+  ]);
+  if (extent === "part") while (!HEADING.test(blocks[end])) end++;
+  if (extent === "list") while (ENTRY.test(blocks[end])) end++;
+  return extent === "next" ? end + 1 : end;
 }
 
 /**
@@ -66,3 +74,7 @@ export function textBlocks(content: string): TextBlock[] {
     return { text, scope };
   });
 }
+
+/** Whether a block that names the topic is said, by what speaks of it, not to apply. */
+export const isOptOut = ({ namesTopic, saysNo }: { readonly namesTopic: boolean; readonly saysNo: boolean }): boolean =>
+  decide("opt_out", [namesTopic, saysNo]) === "opts_out";

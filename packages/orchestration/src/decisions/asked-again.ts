@@ -10,13 +10,13 @@
  * `proofs/Replies.antt` (docs/design/proved-limits.md).
  */
 
-import { cell, provedTable } from "@prd-gen/core";
+import { provedTable } from "@prd-gen/core";
 import { ASKED_AGAIN_TABLE } from "./asked-again.table.js";
 
-export const { answer, select } = provedTable("what is asked again", ASKED_AGAIN_TABLE);
+const { decide, select } = provedTable("what is asked again", ASKED_AGAIN_TABLE);
 
-/** The answer of the decision `name` on these facts, in the order of its columns. */
-const decided = (name: string, facts: readonly boolean[]): string => answer(`${name}\t${facts.map(cell).join("")}`);
+/** Whether `counts` holds for some row, as the step `held` of the table goes through them. */
+export const some = <Row>(rows: readonly Row[], counts: (row: Row) => boolean): boolean => select(rows, counts).found;
 
 /** What a review left open, after the rounds before it. */
 export interface Round {
@@ -33,13 +33,13 @@ export interface Round {
 export type AfterRound = "settled" | "fewer" | "charged" | "ended";
 
 export const afterRound = ({ nothingOpen, fewer, allowanceLeft, bringsNew }: Round): AfterRound =>
-  decided("round", [nothingOpen, fewer, allowanceLeft, bringsNew]) as AfterRound;
+  decide("round", [nothingOpen, fewer, allowanceLeft, bringsNew]) as AfterRound;
 
 export type AfterReply = "taken" | "again" | "refused";
 
 /** `heardBefore`: the same reason, or the same words, came before in this loop. */
 export const afterReply = ({ usable, heardBefore }: { readonly usable: boolean; readonly heardBefore: boolean }): AfterReply =>
-  decided("reply", [usable, heardBefore]) as AfterReply;
+  decide("reply", [usable, heardBefore]) as AfterReply;
 
 export interface PlanDraft {
   /** It is a plan, and covers every criterion of the Define. */
@@ -55,7 +55,7 @@ export interface PlanDraft {
 export type AfterPlanDraft = "reviewed" | "repeated" | "again" | "unusable";
 
 export const afterPlanDraft = ({ covered, sentBack, namesRefusal, heardBefore }: PlanDraft): AfterPlanDraft =>
-  decided("plan_draft", [covered, sentBack, namesRefusal, heardBefore]) as AfterPlanDraft;
+  decide("plan_draft", [covered, sentBack, namesRefusal, heardBefore]) as AfterPlanDraft;
 
 export interface SectionDraft {
   /** No rule that blocks refuses it. */
@@ -71,20 +71,4 @@ export interface SectionDraft {
 export type AfterSectionDraft = "passed" | "again" | "failed";
 
 export const afterSectionDraft = ({ passes, calibrated, attemptLeft, progress }: SectionDraft): AfterSectionDraft =>
-  decided("section_draft", [passes, calibrated, attemptLeft, progress]) as AfterSectionDraft;
-
-/** Where the questions about a request stand. */
-export interface ClarificationTurn {
-  /** The user was asked whether to go on. */
-  readonly asked: boolean;
-  /** They said that they have said enough. */
-  readonly proceeds: boolean;
-  /** Fewer questions were answered than such a request needs. */
-  readonly belowMinimum: boolean;
-}
-
-/** `question` is one more about the request, `ask` whether the user has said enough. */
-export type AfterClarification = "proceed" | "question" | "ask";
-
-export const afterClarification = ({ asked, proceeds, belowMinimum }: ClarificationTurn): AfterClarification =>
-  decided("clarification", [asked, proceeds, belowMinimum]) as AfterClarification;
+  decide("section_draft", [passes, calibrated, attemptLeft, progress]) as AfterSectionDraft;

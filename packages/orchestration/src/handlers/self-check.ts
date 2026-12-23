@@ -51,6 +51,7 @@ import { countSubjectiveClaims } from "./self-check-verdicts.js";
 import {
   dispatchVerify, gatherSections, missingPanelRoute, pendingVerification, planJudges, planPanelBudget, verifyIds,
 } from "./self-check-dispatch.js";
+import { judging } from "../decisions/work-size.js";
 import { readJudgeReplies, resumeJudges } from "./self-check-replies.js";
 import type { PlanReceipt } from "../types/plan-review.js";
 
@@ -250,14 +251,16 @@ function handleSelfCheckPhaseA(
 
   // Without a cap set by the operator, every claim is judged, in as many invocations as the claims need.
   const { invocation_cap = reduced.length } = config;
-  if (reduced.length > invocation_cap) {
-    if (state.semantic_review_requested) {
-      return {
-        state: { ...state, current_step: "complete" as const },
-        action: { kind: "failed" as const, step: "self_check" as const,
-          reason: `review_budget_exceeded: ${reduced.length} judge verdicts exceed the configured cap of ${invocation_cap}` },
-      };
-    }
+  const judged = judging({ capped: config.invocation_cap !== undefined, exceeds: reduced.length > invocation_cap,
+    automatic: state.semantic_review_requested === true });
+  if (judged === "refused") {
+    return {
+      state: { ...state, current_step: "complete" as const },
+      action: { kind: "failed" as const, step: "self_check" as const,
+        reason: `review_budget_exceeded: ${reduced.length} judge verdicts exceed the configured cap of ${invocation_cap}` },
+    };
+  }
+  if (judged === "asked") {
     const question = buildBudgetGateQuestion(reduced.length, config, invocation_cap);
     if (result?.kind !== "user_answer" || result.question_id !== VERIFY_BUDGET_QUESTION_ID) {
       return { state, action: question };

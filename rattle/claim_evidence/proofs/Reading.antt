@@ -1,0 +1,51 @@
+-- The reader gets each decision itself from the printed table.
+
+from Rattle.decision_table.specs use Fits, is_in_line, read
+from Rattle.decision_table.specs.Lemmas.Reading use reads_back
+from Rattle.claim_evidence.specs use
+    context, context_cells, context_name, context_of, context_section, line, line_cells, line_name,
+    line_of, line_section, table
+from Rattle.claim_evidence.types use
+    Belonging, Belongs, Context, EndsItem, Line, Statement, TwoLines, WholeItem
+from std.Bool use Bool, true
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+line_name_fits : (it : Belonging) → is_in_line (line_name it) ≡ true
+line_name_fits Belongs = refl
+line_name_fits EndsItem = refl
+
+line_fits : Fits line_section
+line_fits =
+    (refl, refl, refl, λ (cells : List Bool). line_name_fits (line (line_of cells)))
+
+context_name_fits : (it : Context) → is_in_line (context_name it) ≡ true
+context_name_fits WholeItem = refl
+context_name_fits TwoLines = refl
+
+context_fits : Fits context_section
+context_fits =
+    (refl, refl, refl, λ (cells : List Bool). context_name_fits (context (context_of cells)))
+
+pub reads_line : (it : Line)
+    → read line_section.name (line_cells it) table ≡ some (line_name (line it))
+reads_line it =
+    reads_back
+      []
+      line_section
+      [ context_section ]
+      (line_cells it)
+      tt
+      line_fits refl
+
+pub reads_context : (it : Statement)
+    → read context_section.name (context_cells it) table ≡ some (context_name (context it))
+reads_context it =
+    reads_back
+      [ line_section ]
+      context_section
+      []
+      (context_cells it)
+      ((refl, line_fits), tt)
+      context_fits refl

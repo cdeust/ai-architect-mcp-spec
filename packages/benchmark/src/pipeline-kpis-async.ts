@@ -24,7 +24,7 @@ import {
   type StepOutput,
 } from "@prd-gen/orchestration";
 import type { PipelineKpis, PipelineKpiInput } from "./pipeline-kpis.js";
-import { cpuMillis, movesNothing } from "./pipeline-kpis.js";
+import { afterStepOf, cpuMillis } from "./pipeline-kpis.js";
 import { extractMismatchEvents } from "./instrumentation.js";
 
 /**
@@ -69,7 +69,7 @@ export async function measurePipelineAsync(
   const cpu_time_ms = cpuMillis() - c0;
 
   const sectionKpis = extractAsyncSectionKpis(loop.state);
-  const summaryKpis = parseAsyncSummaryKpis(loop.lastOutput?.action);
+  const summaryKpis = parseAsyncSummaryKpis(loop.lastOutput.action);
   const structural_error_count = loop.state.error_kinds.filter(
     (k) => k === "structural",
   ).length;
@@ -77,7 +77,7 @@ export async function measurePipelineAsync(
 
   return {
     run_id: input.run_id,
-    final_action_kind: loop.lastOutput?.action.kind ?? "failed",
+    final_action_kind: loop.lastOutput.action.kind,
     current_step: loop.state.current_step,
     iteration_count: loop.iterations,
     wall_time_ms,
@@ -100,7 +100,7 @@ export async function measurePipelineAsync(
 
 interface LoopOutcome {
   readonly state: PipelineState;
-  readonly lastOutput: StepOutput | null;
+  readonly lastOutput: StepOutput;
   readonly iterations: number;
   readonly safety_cap_hit: boolean;
 }
@@ -112,28 +112,18 @@ async function runAsyncPipelineLoop(
 ): Promise<LoopOutcome> {
   let state: PipelineState = seed;
   let pendingResult: ActionResult | undefined = undefined;
-  let lastOutput: StepOutput | null = null;
-  let iterations = 0;
+  let before: StepOutput | null = null;
 
-  for (let i = 0; i < cap; i++) {
-    const out = step({ state, result: pendingResult });
-    const stopped = movesNothing(lastOutput, out);
-    lastOutput = out;
-    state = out.state;
-    iterations = i + 1;
-    if (stopped) return { state, lastOutput, iterations, safety_cap_hit: true };
+  for (let iterations = 1; ; iterations++) {
+    const lastOutput: StepOutput = step({ state, result: pendingResult });
+    state = lastOutput.state;
+    const next = afterStepOf(before, lastOutput, iterations >= cap);
+    if (next !== "goes_on") return { state, lastOutput, iterations, safety_cap_hit: next === "stopped" };
 
-    if (out.action.kind === "done" || out.action.kind === "failed") {
-      return { state, lastOutput, iterations, safety_cap_hit: false };
-    }
-
-    pendingResult = await dispatch(out.action);
-    if (pendingResult === undefined) {
-      return { state, lastOutput, iterations, safety_cap_hit: false };
-    }
+    pendingResult = await dispatch(lastOutput.action);
+    if (pendingResult === undefined) return { state, lastOutput, iterations, safety_cap_hit: false };
+    before = lastOutput;
   }
-
-  return { state, lastOutput, iterations: cap, safety_cap_hit: true };
 }
 
 // Section-KPI helpers duplicate the (private) sync versions in pipeline-kpis.ts.
@@ -173,8 +163,8 @@ interface SummaryKpis {
   readonly has_verification: boolean;
 }
 
-function parseAsyncSummaryKpis(action: NextAction | undefined): SummaryKpis {
-  if (action?.kind !== "done" || !action.verification) {
+function parseAsyncSummaryKpis(action: NextAction): SummaryKpis {
+  if (action.kind !== "done" || !action.verification) {
     return {
       claims_evaluated: 0,
       distribution_pass_rate: 0,

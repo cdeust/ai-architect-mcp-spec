@@ -4,6 +4,7 @@ import { createHash } from "node:crypto";
 import { agentSubagentType } from "@prd-gen/core";
 import { promptData } from "@prd-gen/meta-prompting";
 import { isNormativeDefineQuote } from "@prd-gen/validation";
+import { afterReply } from "./decisions/asked-again.js";
 import { documentSections, prdSections } from "./section-plan.js";
 import { SemanticReplyRefusalSchema, SemanticReviewAxisNameSchema, SemanticReviewReplySchema } from "./types/state/verification-plan.js";
 import { matchesPlanModel, sharesSession, type PlanModel, type PlanReceipt } from "./types/plan-review.js";
@@ -307,7 +308,7 @@ export function reviewSemanticCoverage(state: PipelineState, result: ActionResul
   const judged = judgeReview(state, result, receipts, action.batch_id, current.sources);
   const answered = attemptRecord(digest, ask.attempt);
   if ("axes" in judged) return { state: withRecord(state, { ...answered, axes: judged.axes }) };
-  if (!ask.refused.includes(judged.refused)) {
+  if (afterReply({ usable: false, heardBefore: ask.refused.includes(judged.refused) }) === "again") {
     const retry = unusedAttempt(state, digest, ask.attempt + 1);
     const retrying = withRecord(state, { digest, attempt: retry, pending: [...ask.refused, judged.refused], reply_refusal: judged.refused });
     return { state: retrying, action: semanticAction(state, digest, prompt, retry) };

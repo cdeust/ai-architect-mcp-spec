@@ -17,7 +17,9 @@
 
 import { createHash } from "node:crypto";
 import { MAX_RESPONSE_CHARS } from "@prd-gen/orchestration";
-import { contentEnd, largestFittingPage, selfMeasuredChars } from "./page-action-response.js";
+import { largestFittingPage, selfMeasuredChars } from "./fit-page.js";
+import { contentEnd } from "./page-action-response.js";
+import { isGivenInOne, nextOffset, offsetRefusal } from "./reply-pages.js";
 
 export interface TextPage {
   readonly run_id: string;
@@ -55,9 +57,8 @@ export function pageText(
   runId: string, text: string, offset: number, budgetChars: number = MAX_RESPONSE_CHARS,
 ): TextPage | { readonly error: string } {
   const total = text.length;
-  if (!Number.isSafeInteger(offset) || offset < 0 || offset >= total) {
-    return { error: `text_offset ${offset} out of range: the reply has ${total} UTF-16 code units` };
-  }
+  const refused = offsetRefusal({ name: "text_offset", offset, total, holds: `the reply has ${total} UTF-16 code units` });
+  if (refused) return refused;
   const text_sha256 = createHash("sha256").update(text).digest("hex");
   const build = (count: number): TextPage => {
     const end = contentEnd(text, offset, count);
@@ -65,7 +66,7 @@ export function pageText(
       run_id: runId,
       text: text.slice(offset, end),
       __page: {
-        offset, count: end - offset, total, next_offset: end < total ? end : null, text_sha256,
+        offset, count: end - offset, total, next_offset: nextOffset(offset, end - offset, total), text_sha256,
         final_chars: 0, budget_chars: budgetChars,
       },
     };
@@ -90,7 +91,7 @@ export interface Reply {
  */
 export function pagedReply(runId: string, reply: Reply, textOffset: number | undefined) {
   const { text, isError = false, whole = false } = reply;
-  if (isError || (textOffset === undefined && (whole || text.length <= MAX_RESPONSE_CHARS))) {
+  if (isGivenInOne({ refusal: isError, pageAsked: textOffset !== undefined, servedWhole: whole, fits: text.length <= MAX_RESPONSE_CHARS })) {
     return { content: [{ type: "text" as const, text }], isError };
   }
   const page = pageText(runId, text, textOffset ?? 0);

@@ -17,7 +17,7 @@
  */
 import { closeSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
 import {
   NextActionSchema,
   PipelineStateSchema,
@@ -25,6 +25,7 @@ import {
   type NextAction,
   type PipelineState,
 } from "@prd-gen/orchestration";
+import { isRemoved } from "./server-runs.js";
 
 /** Where the server keeps its runs: beside its databases. */
 export const RUNS_DIR = join(homedir(), ".prd-gen", "runs");
@@ -74,6 +75,8 @@ export interface SweepAges {
 interface RunFileEntry {
   /** The name of the file without its suffix: the run id, for a run file. */
   readonly name: string;
+  /** Left unfinished by a write: its name is not that of a run. */
+  readonly partial: boolean;
   readonly path: string;
   readonly mtimeMs: number;
 }
@@ -159,15 +162,19 @@ export class RunFiles {
    */
   sweep({ finishedMs, abandonedMs, now, held }: SweepAges): string[] {
     const aged = (entry: RunFileEntry, ms: number) => now - entry.mtimeMs >= ms;
-    for (const partial of this.list(PARTIAL_FILE)) if (aged(partial, abandonedMs)) removed(partial.path);
-    return this.list(RUN_FILE)
-      .filter((entry) => aged(entry, finishedMs) && !held(entry.name))
-      .filter((entry) => aged(entry, abandonedMs) || isFinishedRunFile(entry.path))
-      .filter((entry) => removed(entry.path))
+    return this.list()
+      .filter((entry) => isRemoved({
+        partial: entry.partial,
+        inUse: held(entry.name),
+        ended: aged(entry, finishedMs) && isFinishedRunFile(entry.path),
+        abandoned: aged(entry, abandonedMs),
+      }))
+      .filter((entry) => removed(entry.path) && !entry.partial)
       .map(({ name }) => name);
   }
 
-  private list(suffix: string): RunFileEntry[] {
+  /** The files of the runs, and those a write left unfinished; anything else in the directory is not the server's. */
+  private list(): RunFileEntry[] {
     let names: string[];
     try {
       names = readdirSync(this.dir);
@@ -176,10 +183,11 @@ export class RunFiles {
     }
     const entries: RunFileEntry[] = [];
     for (const name of names) {
-      if (!name.endsWith(suffix)) continue;
+      const partial = name.endsWith(PARTIAL_FILE);
+      if (!partial && !name.endsWith(RUN_FILE)) continue;
       const path = join(this.dir, name);
       try {
-        entries.push({ name: name.slice(0, -suffix.length), path, mtimeMs: statSync(path).mtimeMs });
+        entries.push({ name: basename(name, partial ? PARTIAL_FILE : RUN_FILE), partial, path, mtimeMs: statSync(path).mtimeMs });
       } catch {
         // Removed since it was listed.
       }

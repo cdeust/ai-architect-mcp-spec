@@ -1,0 +1,66 @@
+-- What is given of an item, whatever its length.
+
+from Prim.Native.Nat use suc, ℕ, ◌≤◌
+from Rattle.claim_evidence.specs use belongs, context, given, item_lines, line, lines_given
+from Rattle.claim_evidence.types use Belonging, Belongs, Context, EndsItem, Line, Statement, TwoLines, WholeItem
+from Rattle.row_search.specs use Among
+from native.Bool use ltb, ltb-eq-false_iff
+from native.List use length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+inside : (it : Line)
+    → (it.blank ≡ false) × (it.heading ≡ false) × (it.deeper ≡ true) × (it.begins_claim ≡ false)
+    → belongs (line it) ≡ true
+inside it is = grind_qf
+
+-- An item is all of its lines up to the first that is not its own, however many there are.
+pub no_length_ends_an_item : (part : List Line) (next : Line) (rest : List Line)
+    → ((it : Line)
+        → Among it part
+        → (it.blank ≡ false) × (it.heading ≡ false) × (it.deeper ≡ true) × (it.begins_claim ≡ false))
+    → belongs (line next) ≡ false
+    → item_lines (part ++ (next ∷ rest)) ≡ length part
+no_length_ends_an_item [] next rest _ ends = ap (λ this. cond this (suc (item_lines rest)) 0) ends
+no_length_ends_an_item (it ∷ later) next rest own ends =
+    ap (λ this. cond this (suc (item_lines (later ++ (next ∷ rest)))) 0) (inside it (own it (inl refl)))
+      ∙ ap suc (no_length_ends_an_item later next rest (λ one among. own one (inr among)) ends)
+
+when_long : (it : Statement) → it.is_row ≡ false → it.longer ≡ true → context it ≡ WholeItem
+when_long it text longer = grind_qf
+
+when_short : (it : Statement) → it.longer ≡ false → context it ≡ TwoLines
+when_short it short = grind_qf
+
+when_row : (it : Statement) → it.is_row ≡ true → context it ≡ TwoLines
+when_row it row = grind_qf
+
+-- No line of an item is left out.
+pub an_item_is_given_whole : (lines : List Line) → item_lines lines ≤ lines_given false lines
+an_item_is_given_whole lines = by_length (ltb 2 (item_lines lines)) refl where
+  by_length : (this : Bool)
+      → ltb 2 (item_lines lines) ≡ this
+      → item_lines lines ≤ lines_given false lines
+  by_length true is =
+      let same = ap (λ it. given it (item_lines lines))
+        (when_long (record { is_row = false; longer = ltb 2 (item_lines lines); }) refl is) in
+      omega (same)
+  by_length false is =
+      let same = ap (λ it. given it (item_lines lines))
+        (when_short (record { is_row = false; longer = ltb 2 (item_lines lines); }) is) in
+      let short = (ltb-eq-false_iff 2 (item_lines lines)).0 is in
+      omega (same, short)
+
+-- A row of a table ends with its line: two lines place it, and no more.
+pub a_row_is_given_two_lines : (lines : List Line) → lines_given true lines ≡ 2
+a_row_is_given_two_lines lines =
+    ap (λ it. given it (item_lines lines))
+      (when_row (record { is_row = true; longer = ltb 2 (item_lines lines); }) refl)
+
+pub a_heading_ends_an_item : (it : Line) → it.heading ≡ true → line it ≡ EndsItem
+a_heading_ends_an_item it is = grind_qf
+
+pub another_claim_ends_an_item : (it : Line) → it.begins_claim ≡ true → line it ≡ EndsItem
+another_claim_ends_an_item it is = grind_qf

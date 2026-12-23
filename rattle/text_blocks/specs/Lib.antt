@@ -1,0 +1,166 @@
+-- Which text of a section speaks of a statement.
+
+from Prim.Native.Nat use suc, ℕ
+pub from Rattle.decision_table.specs use Exits, Own, Printing, all_calls
+from Rattle.decision_table.specs use Section, ascii, tables
+from Rattle.row_search.specs use Among, finds, held_section
+from native.List use get_or, length
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from Rattle.text_blocks.types use
+    Begins, Extent, Gap, Introduction, ItsList, ItsPart, Itself, Joining, Joins, Justification,
+    Line, NextBlock, OptsOut, Passage, SaysNothing
+-- MEANING
+-- ---- One row
+
+abbrev pub line : Line → Joining
+line it =
+    cond it.blank Gap
+      (cond (cond it.follows (cond it.begins_one false true) false) Joins
+      Begins)
+
+abbrev pub introduces : Introduction → Extent
+introduces it =
+    cond it.heading ItsPart
+      (cond (cond (cond it.lead false true) true it.before_heading) Itself
+      (cond it.before_entry ItsList
+      NextBlock))
+
+abbrev pub opt_out : Passage → Justification
+opt_out it =
+    cond (cond it.names_topic it.says_no false) OptsOut
+      SaysNothing
+
+-- ---- Any number of lines, and of blocks
+
+abbrev pub is_begun : Joining → Bool
+is_begun Gap = false
+is_begun Joins = false
+is_begun Begins = true
+
+-- How many blocks the lines begin, after a line that a line may join.
+abbrev pub blocks_begun : List Line → ℕ
+blocks_begun [] = 0
+blocks_begun (it ∷ later) = cond (is_begun (line it)) (suc (blocks_begun later)) (blocks_begun later)
+
+pub record Block : Type 0 where
+  pub is_heading : Bool
+  pub is_entry : Bool
+
+abbrev pub up_to_heading : List Block → ℕ
+up_to_heading [] = 0
+up_to_heading (it ∷ later) = cond it.is_heading 0 (suc (up_to_heading later))
+
+abbrev pub entries : List Block → ℕ
+entries [] = 0
+entries (it ∷ later) = cond it.is_entry (suc (entries later)) 0
+
+-- How many of the blocks after it a block speaks of.
+abbrev pub reach : Extent → List Block → ℕ
+reach ItsPart later = up_to_heading later
+reach ItsList later = entries later
+reach NextBlock later = 1
+reach Itself later = 0
+
+abbrev pub is_out : Justification → Bool
+is_out OptsOut = true
+is_out SaysNothing = false
+
+abbrev pub is_opt_out : Passage → Bool
+is_opt_out it = is_out (opt_out it)
+
+-- ---- The table
+
+abbrev pub line_name : Joining → List ℕ
+line_name Gap = ascii "gap"
+line_name Joins = ascii "joins"
+line_name Begins = ascii "begins"
+
+abbrev pub line_cells : Line → List Bool
+line_cells it =
+    [ it.blank, it.follows, it.begins_one ]
+
+abbrev pub line_of : (cells : List Bool) → Line
+line_of cells = record {
+  blank = get_or cells 0 false;
+  follows = get_or cells 1 false;
+  begins_one = get_or cells 2 false;
+}
+
+abbrev pub line_answer : (cells : List Bool) → List ℕ
+line_answer cells = line_name (line (line_of cells))
+
+abbrev pub line_section : Section
+line_section = record {
+  name = ascii "line\t";
+  title = ascii "blank\tfollows\tbegins_one\tline";
+  columns = 3;
+  answer = line_answer;
+}
+
+abbrev pub introduces_name : Extent → List ℕ
+introduces_name ItsPart = ascii "part"
+introduces_name ItsList = ascii "list"
+introduces_name NextBlock = ascii "next"
+introduces_name Itself = ascii "itself"
+
+abbrev pub introduces_cells : Introduction → List Bool
+introduces_cells it =
+    [ it.heading, it.lead, it.before_heading, it.before_entry ]
+
+abbrev pub introduces_of : (cells : List Bool) → Introduction
+introduces_of cells = record {
+  heading = get_or cells 0 false;
+  lead = get_or cells 1 false;
+  before_heading = get_or cells 2 false;
+  before_entry = get_or cells 3 false;
+}
+
+abbrev pub introduces_answer : (cells : List Bool) → List ℕ
+introduces_answer cells = introduces_name (introduces (introduces_of cells))
+
+abbrev pub introduces_section : Section
+introduces_section = record {
+  name = ascii "introduces\t";
+  title = ascii "heading\tlead\tbefore_heading\tbefore_entry\tintroduces";
+  columns = 4;
+  answer = introduces_answer;
+}
+
+abbrev pub opt_out_name : Justification → List ℕ
+opt_out_name OptsOut = ascii "opts_out"
+opt_out_name SaysNothing = ascii "nothing"
+
+abbrev pub opt_out_cells : Passage → List Bool
+opt_out_cells it =
+    [ it.names_topic, it.says_no ]
+
+abbrev pub opt_out_of : (cells : List Bool) → Passage
+opt_out_of cells = record {
+  names_topic = get_or cells 0 false;
+  says_no = get_or cells 1 false;
+}
+
+abbrev pub opt_out_answer : (cells : List Bool) → List ℕ
+opt_out_answer cells = opt_out_name (opt_out (opt_out_of cells))
+
+abbrev pub opt_out_section : Section
+opt_out_section = record {
+  name = ascii "opt_out\t";
+  title = ascii "names_topic\tsays_no\topt_out";
+  columns = 2;
+  answer = opt_out_answer;
+}
+
+abbrev pub table : List ℕ
+table =
+    tables [ held_section, line_section, introduces_section, opt_out_section ]
+
+-- The committed file: the table as a constant of TypeScript. The table has no backquote, no backslash and no
+-- dollar sign, so that the constant is the table itself.
+abbrev pub output_begins : List ℕ
+output_begins =
+    ascii "// Written by rattle/text_blocks, a proved program. Do not edit: CI proves it, runs it and compares.\nexport const TEXT_BLOCKS_TABLE = `"
+
+abbrev pub output : List ℕ
+output = output_begins ++ (table ++ ascii "`;\n")

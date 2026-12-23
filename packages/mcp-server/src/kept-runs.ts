@@ -11,10 +11,13 @@
  * directory those of the last thirty days, however many there have been.
  *
  * Until 2026-12-23 both held at most 64 runs, and the 65th file removed a run
- * in progress (docs/design/work-follows-its-input.md).
+ * in progress (docs/design/work-follows-its-input.md). What becomes of a run
+ * is read from a proved table (server-runs.ts): a run in progress leaves the
+ * memory only when its file holds it, and no number of runs removes one.
  */
 import { isTerminalRun, type NextAction, type PipelineState } from "@prd-gen/orchestration";
 import type { KeptRun, RunFiles } from "./run-files.js";
+import { holding } from "./server-runs.js";
 
 /**
  * How long a run stays in memory, and a finished one on disk, after a tool
@@ -127,11 +130,10 @@ export class KeptRuns {
   private sweep(): void {
     const now = this.clock();
     for (const [runId, { run, written, usedAt }] of this.runs) {
-      if (now - usedAt < IDLE_RUN_MS) continue;
-      const finished = isTerminalRun(run.state);
-      if (!finished && !written) continue;
+      const next = holding({ idle: now - usedAt >= IDLE_RUN_MS, finished: isTerminalRun(run.state), written });
+      if (next === "stays") continue;
       this.runs.delete(runId);
-      if (!finished) continue;
+      if (next === "leaves") continue;
       this.files.remove(runId);
       this.dropped(runId);
     }

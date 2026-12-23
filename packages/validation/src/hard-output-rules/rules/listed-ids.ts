@@ -8,23 +8,27 @@
  * finding then named the first twenty and counted the rest, so an author
  * could not fix the twenty-first in the same round. A run of consecutive
  * numbers is named by its two ends: every identifier is there, and the text
- * grows with the document, never with the width of a gap.
+ * grows with the document, never with the width of a gap. How a run is named
+ * is read from a proved table (table-findings.ts).
  */
+import { naming } from "./table-findings.js";
 
-/** Consecutive numbers, from the first to the last one. */
+/** Consecutive numbers, from the first to the last one; none when the last is before the first. */
 type Run = readonly [first: number, last: number];
 
 /**
- * precondition:  `runs` are in ascending order, each with first <= last.
+ * precondition:  `runs` are in ascending order.
  * postcondition: `PREFIX-1, PREFIX-2 to PREFIX-9`: the two ends of a run of
  *                three or more, and every number of a shorter one.
  */
 function namedRuns(prefix: string, runs: readonly Run[]): string {
   return runs
-    .map(([first, last]) => {
-      if (first === last) return `${prefix}-${first}`;
-      return `${prefix}-${first}${last === first + 1 ? "," : " to"} ${prefix}-${last}`;
-    })
+    .flatMap(([first, last]) => ({
+      nothing: [],
+      one: [`${prefix}-${first}`],
+      both: [`${prefix}-${first}`, `${prefix}-${last}`],
+      ends: [`${prefix}-${first} to ${prefix}-${last}`],
+    })[naming(first, last)])
     .join(", ");
 }
 
@@ -49,8 +53,5 @@ export function presentIds(prefix: string, sorted: readonly number[]): string {
  *                missing. The cost grows with the length of `sorted`.
  */
 export function missingIds(prefix: string, sorted: readonly number[]): string {
-  return namedRuns(
-    prefix,
-    sorted.slice(1).flatMap((high, i) => (high > sorted[i] + 1 ? [[sorted[i] + 1, high - 1] as const] : [])),
-  );
+  return namedRuns(prefix, sorted.slice(1).map((high, i) => [sorted[i] + 1, high - 1]));
 }

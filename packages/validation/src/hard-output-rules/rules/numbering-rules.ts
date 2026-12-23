@@ -7,6 +7,7 @@ import { makeViolation } from "./helpers.js";
 import { linesOutsideFences } from "./fenced-blocks.js";
 import { missingIds, presentIds } from "./listed-ids.js";
 import { sectionTables } from "./section-tables.js";
+import { isUntraced } from "./table-findings.js";
 
 /**
  * The number of an identifier: at most nine digits, not followed by another.
@@ -64,9 +65,7 @@ export function checkFRTraceability(
   const headers = sectionTables(content).map(({ header }) => header.join(" | ").toLowerCase()).filter((header) => /\bid\b/.test(header));
   const hasHeaderWith = (words: readonly string[]): boolean => headers.some((header) => words.some((word) => header.includes(word)));
 
-  if (!hasHeaderWith(["requirement", "description"])) return [];
-
-  if (!hasHeaderWith(["source"])) {
+  if (isUntraced({ hasRequirements: hasHeaderWith(["requirement", "description"]), hasSource: hasHeaderWith(["source"]) })) {
     return [
       makeViolation(
         "fr_traceability",

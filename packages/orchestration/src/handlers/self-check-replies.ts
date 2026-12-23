@@ -12,6 +12,7 @@
  * step() stops it on the route (judgeReply, plan-routing.ts).
  */
 import type { JudgeRequest, JudgeVerdict } from "@prd-gen/core";
+import { afterRound } from "../decisions/asked-again.js";
 import { refuseRoute } from "../plan-routing.js";
 import type { ActionResult } from "../types/actions.js";
 import { matchesPlanModel, type PlanModel, type PlanningRequest, type PlanReceipt } from "../types/plan-review.js";
@@ -112,7 +113,10 @@ function readPlanningReplies(state: PipelineState, routing: PlanningRequest, pla
   });
   if (verdicts.every((verdict) => verdict !== null)) return { verdicts };
   const count = (plan.retry?.count ?? 0) + 1;
-  if (plan.retry && unreadCount(verdicts) >= unreadCount(plan.retry.verdicts)) return stopUnread(state, unreadReason(index, read, count));
+  // A judge that stays silent says nothing new, so only fewer unread claims are progress (progress.ts, the same table).
+  const after = afterRound({ nothingOpen: false, allowanceLeft: false, bringsNew: false,
+    fewer: plan.retry === undefined || unreadCount(verdicts) < unreadCount(plan.retry.verdicts) });
+  if (after === "ended") return stopUnread(state, unreadReason(index, read, count));
   return askJudges(state, { ...plan, batch_id: verifyIds(state, count).batch_id, retry: { count, verdicts } }, slots, config);
 }
 

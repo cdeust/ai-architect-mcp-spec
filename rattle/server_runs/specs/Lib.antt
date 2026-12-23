@@ -1,0 +1,205 @@
+-- Which runs the server starts, and how long it keeps them.
+
+from Prim.Native.Nat use suc, ℕ, ◌-◌
+pub from Rattle.decision_table.specs use Exits, Own, Printing, all_calls
+from Rattle.decision_table.specs use Section, ascii, tables
+from native.Bool use ltb
+from native.List use get_or
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from Rattle.server_runs.types use
+    Absent, Admission, CapacityExceeded, Dropped, Grounding, HeldRun, Holding, Kept, Leaves,
+    LimitInvalid, Observations, Read, Removed, RequiresStep, Start, Starts, Stays, StoredFile,
+    Storing
+-- MEANING
+-- ---- One row
+
+abbrev pub start : Start → Admission
+start it =
+    cond (cond it.limited false true) Starts
+      (cond (cond it.is_number false true) LimitInvalid
+      (cond it.has_room Starts
+      CapacityExceeded))
+
+abbrev pub grounding : Grounding → Observations
+grounding it =
+    cond (cond it.given false true) Absent
+      (cond it.planning Read
+      RequiresStep)
+
+abbrev pub memory : HeldRun → Holding
+memory it =
+    cond (cond it.idle false true) Stays
+      (cond it.finished Dropped
+      (cond it.written Leaves
+      Stays))
+
+abbrev pub file : StoredFile → Storing
+file it =
+    cond (cond it.partial it.abandoned false) Removed
+      (cond (cond it.partial true it.in_use) Kept
+      (cond (cond it.ended true it.abandoned) Removed
+      Kept))
+
+-- ---- Any number of runs that are started and that end
+
+abbrev pub under_limit : (limit in_progress : ℕ) → Start
+under_limit limit in_progress = record {
+  limited = true;
+  is_number = true;
+  has_room = ltb in_progress limit;
+}
+
+abbrev pub is_started : Admission → Bool
+is_started Starts = true
+is_started LimitInvalid = false
+is_started CapacityExceeded = false
+
+-- `true` for a run that is asked for, `false` for a run that ends.
+abbrev pub in_progress_after : (limit in_progress : ℕ) → List Bool → ℕ
+in_progress_after limit in_progress [] = in_progress
+in_progress_after limit in_progress (true ∷ later) =
+    in_progress_after limit
+      (cond (is_started (start (under_limit limit in_progress))) (suc in_progress) in_progress) later
+in_progress_after limit in_progress (false ∷ later) = in_progress_after limit (in_progress - 1) later
+
+-- ---- Any number of runs in memory, and of files
+
+abbrev pub is_held : Holding → Bool
+is_held Stays = true
+is_held Leaves = false
+is_held Dropped = false
+
+abbrev pub held_after : List HeldRun → List HeldRun
+held_after [] = []
+held_after (it ∷ later) = cond (is_held (memory it)) (it ∷ held_after later) (held_after later)
+
+abbrev pub is_stored : Storing → Bool
+is_stored Kept = true
+is_stored Removed = false
+
+abbrev pub stored_after : List StoredFile → List StoredFile
+stored_after [] = []
+stored_after (it ∷ later) = cond (is_stored (file it)) (it ∷ stored_after later) (stored_after later)
+
+-- ---- The table
+
+abbrev pub start_name : Admission → List ℕ
+start_name Starts = ascii "starts"
+start_name LimitInvalid = ascii "run_limit_invalid"
+start_name CapacityExceeded = ascii "run_capacity_exceeded"
+
+abbrev pub start_cells : Start → List Bool
+start_cells it =
+    [ it.limited, it.is_number, it.has_room ]
+
+abbrev pub start_of : (cells : List Bool) → Start
+start_of cells = record {
+  limited = get_or cells 0 false;
+  is_number = get_or cells 1 false;
+  has_room = get_or cells 2 false;
+}
+
+abbrev pub start_answer : (cells : List Bool) → List ℕ
+start_answer cells = start_name (start (start_of cells))
+
+abbrev pub start_section : Section
+start_section = record {
+  name = ascii "start\t";
+  title = ascii "limited\tis_number\thas_room\tstart";
+  columns = 3;
+  answer = start_answer;
+}
+
+abbrev pub grounding_name : Observations → List ℕ
+grounding_name Absent = ascii "absent"
+grounding_name Read = ascii "read"
+grounding_name RequiresStep = ascii "plan_grounding_requires_step"
+
+abbrev pub grounding_cells : Grounding → List Bool
+grounding_cells it =
+    [ it.given, it.planning ]
+
+abbrev pub grounding_of : (cells : List Bool) → Grounding
+grounding_of cells = record {
+  given = get_or cells 0 false;
+  planning = get_or cells 1 false;
+}
+
+abbrev pub grounding_answer : (cells : List Bool) → List ℕ
+grounding_answer cells = grounding_name (grounding (grounding_of cells))
+
+abbrev pub grounding_section : Section
+grounding_section = record {
+  name = ascii "grounding\t";
+  title = ascii "given\tplanning\tgrounding";
+  columns = 2;
+  answer = grounding_answer;
+}
+
+abbrev pub memory_name : Holding → List ℕ
+memory_name Stays = ascii "stays"
+memory_name Leaves = ascii "leaves"
+memory_name Dropped = ascii "dropped"
+
+abbrev pub memory_cells : HeldRun → List Bool
+memory_cells it =
+    [ it.idle, it.finished, it.written ]
+
+abbrev pub memory_of : (cells : List Bool) → HeldRun
+memory_of cells = record {
+  idle = get_or cells 0 false;
+  finished = get_or cells 1 false;
+  written = get_or cells 2 false;
+}
+
+abbrev pub memory_answer : (cells : List Bool) → List ℕ
+memory_answer cells = memory_name (memory (memory_of cells))
+
+abbrev pub memory_section : Section
+memory_section = record {
+  name = ascii "memory\t";
+  title = ascii "idle\tfinished\twritten\tmemory";
+  columns = 3;
+  answer = memory_answer;
+}
+
+abbrev pub file_name : Storing → List ℕ
+file_name Kept = ascii "kept"
+file_name Removed = ascii "removed"
+
+abbrev pub file_cells : StoredFile → List Bool
+file_cells it =
+    [ it.partial, it.in_use, it.ended, it.abandoned ]
+
+abbrev pub file_of : (cells : List Bool) → StoredFile
+file_of cells = record {
+  partial = get_or cells 0 false;
+  in_use = get_or cells 1 false;
+  ended = get_or cells 2 false;
+  abandoned = get_or cells 3 false;
+}
+
+abbrev pub file_answer : (cells : List Bool) → List ℕ
+file_answer cells = file_name (file (file_of cells))
+
+abbrev pub file_section : Section
+file_section = record {
+  name = ascii "file\t";
+  title = ascii "partial\tin_use\tended\tabandoned\tfile";
+  columns = 4;
+  answer = file_answer;
+}
+
+abbrev pub table : List ℕ
+table =
+    tables [ start_section, grounding_section, memory_section, file_section ]
+
+-- The committed file: the table as a constant of TypeScript. The table has no backquote, no backslash and no
+-- dollar sign, so that the constant is the table itself.
+abbrev pub output_begins : List ℕ
+output_begins =
+    ascii "// Written by rattle/server_runs, a proved program. Do not edit: CI proves it, runs it and compares.\nexport const SERVER_RUNS_TABLE = `"
+
+abbrev pub output : List ℕ
+output = output_begins ++ (table ++ ascii "`;\n")

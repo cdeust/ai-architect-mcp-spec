@@ -1,0 +1,102 @@
+-- What a host reads that follows the pages, for any text and any size of each page.
+
+from Prim.Native.Nat use suc, ℕ, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.reply_pages.specs use asked_at, end_at, goes_on, next, page, pages_read, text_read
+from Rattle.reply_pages.types use
+    Another, Beginning, EmptyPage, LastPage, NoNumber, Page, PageEnd, PastTheEnd, Position
+from native.Bool use eqb, ltb, ltb-eq-false_iff, ltb-eq-true_iff
+from native.List use drop, drop-drop, drop_of_length-le, length, take, take-append-drop
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], append-nil, ◌++◌, ◌∷◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+when_another : (it : PageEnd) → goes_on (next it) ≡ true → it.more_left ≡ true
+when_another it is = grind_qf
+
+when_last : (it : PageEnd) → it.holds_items ≡ true → goes_on (next it) ≡ false → it.more_left ≡ false
+when_last it holds is = grind_qf
+
+parts : (text : List ℕ) (offset count : ℕ)
+    → take count (drop offset text) ++ drop (offset + count) text ≡ drop offset text
+parts text offset count =
+    ap (λ rest. take count (drop offset text) ++ rest) (sym (drop-drop count offset text))
+      ∙ take-append-drop count (drop offset text)
+
+read_from : (text : List ℕ) (offset : ℕ) (more : List ℕ)
+    → length text ≤ offset + length more
+    → text_read text offset more ≡ drop offset text
+read_from text offset [] enough = sym (drop_of_length-le text omega)
+read_from text offset (extra ∷ later) enough =
+    by_end (goes_on (next (end_at text offset (suc extra)))) refl
+      (read_from text (offset + suc extra) later omega) where
+  by_end : (this : Bool)
+      → goes_on (next (end_at text offset (suc extra))) ≡ this
+      → text_read text (offset + suc extra) later ≡ drop (offset + suc extra) text
+      → take (suc extra) (drop offset text) ++ cond this (text_read text (offset + suc extra) later) []
+        ≡ drop offset text
+  by_end true _ rest =
+      ap (λ it. take (suc extra) (drop offset text) ++ it) rest ∙ parts text offset (suc extra)
+  by_end false is _ =
+      let past = (ltb-eq-false_iff (offset + suc extra) (length text)).0
+        (when_last (end_at text offset (suc extra)) ((ltb-eq-true_iff 0 (suc extra)).1 omega) is) in
+      ap (λ it. take (suc extra) (drop offset text) ++ it) (sym (drop_of_length-le text past))
+        ∙ parts text offset (suc extra)
+
+-- The pages along the next offset, joined, are the text: nothing is lost, read twice or cut, whatever the length of
+-- the text and whatever fits in each page.
+pub the_pages_are_the_text : (text more : List ℕ)
+    → length text ≤ length more
+    → text_read text 0 more ≡ text
+the_pages_are_the_text text more enough = read_from text 0 more omega
+
+-- Each page moves on, so a host reads at most as many pages as the text has items.
+pub the_pages_end : (text : List ℕ) (offset : ℕ) (more : List ℕ)
+    → offset < length text
+    → pages_read text offset more + offset ≤ length text
+the_pages_end text offset [] inside = omega
+the_pages_end text offset (extra ∷ later) inside =
+    by_end (goes_on (next (end_at text offset (suc extra)))) refl
+      (λ further. the_pages_end text (offset + suc extra) later further) where
+  by_end : (this : Bool)
+      → goes_on (next (end_at text offset (suc extra))) ≡ this
+      → (offset + suc extra < length text
+          → pages_read text (offset + suc extra) later + (offset + suc extra) ≤ length text)
+      → suc (cond this (pages_read text (offset + suc extra) later) 0) + offset ≤ length text
+  by_end true is rest =
+      let further = (ltb-eq-true_iff (offset + suc extra) (length text)).0
+        (when_another (end_at text offset (suc extra)) is) in
+      omega (rest further)
+  by_end false _ _ = omega inside
+
+-- ---- Where a page starts
+
+starts_inside : (it : Position) → it.whole_number ≡ true → it.inside ≡ true → page it ≡ Page
+starts_inside it number inside = grind_qf
+
+-- The offset that a page names is one that the server answers.
+pub a_next_page_starts : (text : List ℕ) (offset count : ℕ)
+    → next (end_at text offset count) ≡ Another
+    → page (asked_at text (offset + count)) ≡ Page
+a_next_page_starts text offset count is =
+    starts_inside (asked_at text (offset + count)) refl
+      (when_another (end_at text offset count) (ap goes_on is))
+
+-- An offset outside of the text is said to be, never answered by an empty page. Zero always has an answer.
+pub an_offset_outside_is_said : (it : Position)
+    → it.inside ≡ false
+    → it.at_start ≡ false
+    → page it ≡ cond it.whole_number PastTheEnd NoNumber
+an_offset_outside_is_said it outside later = grind_qf
+
+pub an_empty_page_has_nothing_to_hold : (it : Position)
+    → page it ≡ EmptyPage
+    → (it.at_start ≡ true) × (it.nothing ≡ true) × (it.inside ≡ false)
+an_empty_page_has_nothing_to_hold it is = grind_qf
+
+pub nothing_is_one_empty_page : (it : Position)
+    → it.whole_number ≡ true
+    → it.inside ≡ false
+    → it.at_start ≡ true
+    → it.nothing ≡ true
+    → page it ≡ EmptyPage
+nothing_is_one_empty_page it number outside start nothing = grind_qf

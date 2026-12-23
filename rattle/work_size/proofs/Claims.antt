@@ -1,0 +1,145 @@
+-- What the judges are asked, for any number of claims, whatever their sizes.
+
+from Prim.Native.Nat use ℕ
+from Rattle.row_search.specs use Among, finds
+from Rattle.work_size.specs use
+    asked_claims, group, groups, in_order, invocations, is_alone, is_distinct, is_empty, is_joined,
+    may_be_asked, placement, verdicts
+from Rattle.work_size.types use AskedUser, All, Begins, Joins, Judging, Panel, Place, Placement, RefusedRun
+from native.Bool use eqb
+from std.Bool use Bool, cond, false, false≢true, true
+from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+-- ---- Whether every claim is judged
+
+-- Without a cap of the operator, every claim is judged, however many there are.
+pub without_a_cap_all_are_judged : (it : Panel) → it.capped ≡ false → verdicts it ≡ All
+without_a_cap_all_are_judged it none = grind_qf
+
+pub within_the_cap_all_are_judged : (it : Panel) → it.exceeds ≡ false → verdicts it ≡ All
+within_the_cap_all_are_judged it within = grind_qf
+
+-- A claim is left out only over a cap that the operator set, and then the user says so, or the run is refused.
+pub only_over_a_cap_is_the_run_refused : (it : Panel)
+    → verdicts it ≡ RefusedRun
+    → (it.capped ≡ true) × (it.exceeds ≡ true) × (it.automatic ≡ true)
+only_over_a_cap_is_the_run_refused it is = grind_qf
+
+pub only_over_a_cap_is_the_user_asked : (it : Panel)
+    → verdicts it ≡ AskedUser
+    → (it.capped ≡ true) × (it.exceeds ≡ true) × (it.automatic ≡ false)
+only_over_a_cap_is_the_user_asked it is = grind_qf
+
+-- ---- The invocations
+
+when_joined : (it : Placement)
+    → group it ≡ Joins
+    → (it.holds_claim ≡ false) × (cond it.within_action true it.within_twice ≡ true)
+when_joined it is = grind_qf
+
+pub with_none_open_one_begins : (it : Placement) → it.opened ≡ false → group it ≡ Begins
+with_none_open_one_begins it none = grind_qf
+
+claims_of : (small twice : List ℕ → Bool) (group_open claims : List ℕ)
+    → asked_claims (groups small twice group_open claims) ≡ in_order group_open ++ claims
+claims_of small twice group_open [] = refl
+claims_of small twice group_open (claim ∷ later) =
+    by_place (group (placement small twice group_open claim))
+      (claims_of small twice (claim ∷ group_open) later) (claims_of small twice (claim ∷ []) later) where
+  by_place : (this : Place)
+      → asked_claims (groups small twice (claim ∷ group_open) later) ≡ (in_order group_open ++ (claim ∷ [])) ++ later
+      → asked_claims (groups small twice (claim ∷ []) later) ≡ claim ∷ later
+      → asked_claims
+          (cond (is_joined this)
+            (groups small twice (claim ∷ group_open) later)
+            (group_open ∷ groups small twice (claim ∷ []) later))
+        ≡ in_order group_open ++ (claim ∷ later)
+  by_place Joins joined _ = joined ∙ append_assoc (in_order group_open) (claim ∷ []) later
+  by_place Begins _ begun = ap (λ it. in_order group_open ++ it) begun
+
+-- Each claim is asked once for each time it stands in the list, in the order of the list, and nothing else is
+-- asked: whatever the sizes, and however many claims there are.
+pub every_claim_is_asked : (small twice : List ℕ → Bool) (claims : List ℕ)
+    → asked_claims (invocations small twice claims) ≡ claims
+every_claim_is_asked small twice [] = refl
+every_claim_is_asked small twice (claim ∷ later) = claims_of small twice (claim ∷ []) later
+
+-- What holds of a claim alone, and of a group that a claim joins, holds of each invocation.
+each_group : (small twice : List ℕ → Bool) (holds : List ℕ → Bool)
+    → ((claim : ℕ) → holds (claim ∷ []) ≡ true)
+    → ((group_open : List ℕ) (claim : ℕ)
+        → holds group_open ≡ true
+        → group (placement small twice group_open claim) ≡ Joins
+        → holds (claim ∷ group_open) ≡ true)
+    → (group_open claims : List ℕ)
+    → holds group_open ≡ true
+    → (one : List ℕ)
+    → Among one (groups small twice group_open claims)
+    → holds one ≡ true
+each_group small twice holds alone joined group_open [] is one (inl same) = ap holds same ∙ is
+each_group small twice holds alone joined group_open [] is one (inr among) = absurd among
+each_group small twice holds alone joined group_open (claim ∷ later) is one among =
+    by_place (group (placement small twice group_open claim)) refl among
+      (λ held. each_group small twice holds alone joined (claim ∷ group_open) later held one)
+      (each_group small twice holds alone joined (claim ∷ []) later (alone claim) one) where
+  by_place : (this : Place)
+      → group (placement small twice group_open claim) ≡ this
+      → Among one
+          (cond (is_joined this)
+            (groups small twice (claim ∷ group_open) later)
+            (group_open ∷ groups small twice (claim ∷ []) later))
+      → (holds (claim ∷ group_open) ≡ true → Among one (groups small twice (claim ∷ group_open) later) → holds one ≡ true)
+      → (Among one (groups small twice (claim ∷ []) later) → holds one ≡ true)
+      → holds one ≡ true
+  by_place Joins place among later_joined _ = later_joined (joined group_open claim is place) among
+  by_place Begins _ (inl same) _ _ = ap holds same ∙ is
+  by_place Begins _ (inr among) _ later_begun = later_begun among
+
+each_invocation : (small twice : List ℕ → Bool) (holds : List ℕ → Bool)
+    → ((claim : ℕ) → holds (claim ∷ []) ≡ true)
+    → ((group_open : List ℕ) (claim : ℕ)
+        → holds group_open ≡ true
+        → group (placement small twice group_open claim) ≡ Joins
+        → holds (claim ∷ group_open) ≡ true)
+    → (claims one : List ℕ)
+    → Among one (invocations small twice claims)
+    → holds one ≡ true
+each_invocation small twice holds alone joined [] one among = absurd among
+each_invocation small twice holds alone joined (claim ∷ later) one among =
+    each_group small twice holds alone joined (claim ∷ []) later (alone claim) one among
+
+-- An invocation asks each of its claims once, so that a verdict names one claim.
+pub no_invocation_asks_a_claim_twice : (small twice : List ℕ → Bool) (claims one : List ℕ)
+    → Among one (invocations small twice claims)
+    → is_distinct one ≡ true
+no_invocation_asks_a_claim_twice small twice =
+    each_invocation small twice is_distinct (λ claim. refl)
+      (λ group_open claim is place.
+        new_is_distinct (finds (eqb claim) group_open) (is_distinct group_open)
+          (when_joined (placement small twice group_open claim) place).0 is) where
+  new_is_distinct : (twice_there rest : Bool)
+      → twice_there ≡ false
+      → rest ≡ true
+      → cond twice_there false rest ≡ true
+  new_is_distinct twice_there rest new is = grind_qf
+
+-- An invocation is within one action or at most twice as long as with its first claim, unless it asks one claim.
+pub an_invocation_is_as_long_as_it_may : (small twice : List ℕ → Bool) (claims one : List ℕ)
+    → Among one (invocations small twice claims)
+    → may_be_asked small twice one ≡ true
+an_invocation_is_as_long_as_it_may small twice =
+    each_invocation small twice (may_be_asked small twice) (λ claim. refl)
+      (λ group_open claim _ place.
+        or_else (is_alone (claim ∷ group_open)) (cond (small (claim ∷ group_open)) true (twice (claim ∷ group_open)))
+          (when_joined (placement small twice group_open claim) place).1) where
+  or_else : (a b : Bool) → b ≡ true → cond a true b ≡ true
+  or_else a b is = grind_qf
+
+pub no_invocation_is_empty : (small twice : List ℕ → Bool) (claims one : List ℕ)
+    → Among one (invocations small twice claims)
+    → (cond (is_empty one) false true) ≡ true
+no_invocation_is_empty small twice =
+    each_invocation small twice (λ one. cond (is_empty one) false true) (λ claim. refl)
+      (λ group_open claim _ _. refl)

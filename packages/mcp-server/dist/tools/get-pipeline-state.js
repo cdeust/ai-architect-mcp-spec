@@ -5,6 +5,7 @@ import { boundFullStateResponse, boundGroundingResponse } from "../bound-full-st
 import { BOUNDED_RESULT } from "../bounded-result.js";
 import { pageLastAction } from "../page-action-response.js";
 import { pagePlanReview } from "../plan-review-page.js";
+import { isGivenInOne } from "../reply-pages.js";
 import { pagedReply } from "../text-page.js";
 import { runs, runNotFound, envelope } from "../pipeline-runs.js";
 const getPipelineStateInput = () => ({
@@ -81,13 +82,11 @@ async function readPlanFormat({ state, action }, format, { plan_step, review_id 
  * what is never shed does not fit one response by itself.
  */
 function readFullState(state, text_offset) {
-    if (text_offset === undefined) {
-        const full = boundFullStateResponse(state);
-        // Stryker disable next-line EqualityOperator: equivalent: no response that says its own size has 100,000 characters: 99,999 becomes 100,001 with the sixth digit
-        if (full.__bounded.final_chars <= MAX_RESPONSE_CHARS)
-            return { text: JSON.stringify(full, null, 2) };
-    }
-    return { text: JSON.stringify(state) };
+    const full = boundFullStateResponse(state);
+    // Stryker disable next-line EqualityOperator: equivalent: no response that says its own size has 100,000 characters: 99,999 becomes 100,001 with the sixth digit
+    const fits = full.__bounded.final_chars <= MAX_RESPONSE_CHARS;
+    const inOne = isGivenInOne({ refusal: false, pageAsked: text_offset !== undefined, servedWhole: false, fits });
+    return { text: inOne ? JSON.stringify(full, null, 2) : JSON.stringify(state) };
 }
 /**
  * format:"action": the last action with its prompts, the recovery path a host

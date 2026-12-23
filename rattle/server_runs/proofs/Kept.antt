@@ -1,0 +1,112 @@
+-- How long a run is kept, whatever the number of the others.
+
+from Rattle.row_search.specs use Among
+from Rattle.server_runs.specs use file, held_after, is_held, is_stored, memory, stored_after
+from Rattle.server_runs.types use
+    Dropped, HeldRun, Holding, Kept, Leaves, Removed, Stays, StoredFile, Storing
+from std.Bool use Bool, cond, false, false≢true, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
+
+-- ---- One run
+
+pub a_run_in_use_stays : (it : HeldRun) → it.idle ≡ false → memory it ≡ Stays
+a_run_in_use_stays it used = grind_qf
+
+-- Only a finished run is dropped for good.
+pub a_dropped_run_is_finished : (it : HeldRun)
+    → memory it ≡ Dropped
+    → (it.idle ≡ true) × (it.finished ≡ true)
+a_dropped_run_is_finished it is = grind_qf
+
+-- A run in progress leaves the memory only when its file holds it.
+pub a_run_that_leaves_is_in_its_file : (it : HeldRun)
+    → memory it ≡ Leaves
+    → (it.idle ≡ true) × (it.finished ≡ false) × (it.written ≡ true)
+a_run_that_leaves_is_in_its_file it is = grind_qf
+
+pub an_idle_run_that_is_written_leaves : (it : HeldRun)
+    → it.idle ≡ true
+    → it.finished ≡ false
+    → it.written ≡ true
+    → memory it ≡ Leaves
+an_idle_run_that_is_written_leaves it idle unfinished written = grind_qf
+
+pub an_idle_finished_run_is_dropped : (it : HeldRun)
+    → it.idle ≡ true
+    → it.finished ≡ true
+    → memory it ≡ Dropped
+an_idle_finished_run_is_dropped it idle finished = grind_qf
+
+-- ---- One file
+
+pub a_removed_file_is_old : (it : StoredFile)
+    → file it ≡ Removed
+    → cond it.partial it.abandoned (cond it.in_use false (cond it.ended true it.abandoned)) ≡ true
+a_removed_file_is_old it is = grind_qf
+
+pub an_old_file_is_removed : (it : StoredFile)
+    → cond it.partial it.abandoned (cond it.in_use false (cond it.ended true it.abandoned)) ≡ true
+    → file it ≡ Removed
+an_old_file_is_removed it old = grind_qf
+
+stored_when : (it : StoredFile)
+    → it.partial ≡ false
+    → cond it.in_use true (cond it.ended false (cond it.abandoned false true)) ≡ true
+    → is_stored (file it) ≡ true
+stored_when it whole kept = grind_qf
+
+-- ---- Any number of them
+
+kept_among : (it one : HeldRun) (runs : List HeldRun)
+    → (Among it runs → Among it (held_after runs))
+    → is_held (memory it) ≡ true
+    → Among it (one ∷ runs)
+    → Among it (held_after (one ∷ runs))
+kept_among it one runs later held among = by_held (is_held (memory one)) refl among where
+  by_held : (this : Bool)
+      → is_held (memory one) ≡ this
+      → Among it (one ∷ runs)
+      → Among it (cond this (one ∷ held_after runs) (held_after runs))
+  by_held true _ (inl same) = inl same
+  by_held true _ (inr among) = inr (later among)
+  by_held false is (inl same) =
+      absurd (false≢true (sym is ∙ (ap (λ run. is_held (memory run)) (sym same) ∙ held)))
+  by_held false _ (inr among) = later among
+
+-- A run that stays by itself stays among any others: no number of runs removes one.
+pub no_other_run_removes_one : (it : HeldRun) (runs : List HeldRun)
+    → is_held (memory it) ≡ true
+    → Among it runs
+    → Among it (held_after runs)
+no_other_run_removes_one it [] held among = absurd among
+no_other_run_removes_one it (one ∷ runs) held among =
+    kept_among it one runs (no_other_run_removes_one it runs held) held among
+
+stored_among : (it one : StoredFile) (files : List StoredFile)
+    → (Among it files → Among it (stored_after files))
+    → is_stored (file it) ≡ true
+    → Among it (one ∷ files)
+    → Among it (stored_after (one ∷ files))
+stored_among it one files later stored among = by_stored (is_stored (file one)) refl among where
+  by_stored : (this : Bool)
+      → is_stored (file one) ≡ this
+      → Among it (one ∷ files)
+      → Among it (cond this (one ∷ stored_after files) (stored_after files))
+  by_stored true _ (inl same) = inl same
+  by_stored true _ (inr among) = inr (later among)
+  by_stored false is (inl same) =
+      absurd (false≢true (sym is ∙ (ap (λ run. is_stored (file run)) (sym same) ∙ stored)))
+  by_stored false _ (inr among) = later among
+
+-- The file of a run in use, or of one in progress that is not abandoned, stays among any number of files.
+pub no_other_file_removes_one : (it : StoredFile) (files : List StoredFile)
+    → it.partial ≡ false
+    → cond it.in_use true (cond it.ended false (cond it.abandoned false true)) ≡ true
+    → Among it files
+    → Among it (stored_after files)
+no_other_file_removes_one it [] whole kept among = absurd among
+no_other_file_removes_one it (one ∷ files) whole kept among =
+    stored_among it one files (no_other_file_removes_one it files whole kept)
+      (stored_when it whole kept) among

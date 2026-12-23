@@ -1,0 +1,342 @@
+//! How much a run asks of its judges and of its user, each decision for every combination of what it reads.
+//!
+//! `verdicts` reads whether every claim is judged, `group` whether a claim joins the open invocation of its judge,
+//! `clarification` whether the user is asked another question, and `drive` whether a benchmark takes another step. No
+//! size is built in: a cap is the operator's, and a claim is only ever put with others or alone.
+//!
+//! `main` is proved to write `specs.output` and nothing else. `packages/orchestration/src/decisions/work-
+//! size.table.ts` is that output, and `work-size.ts` reads each decision from there.
+
+#![targets("x86_64-linux")]
+
+use decision_table::{Decision, print, push_table};
+use row_search::TallyTable;
+
+/// The verdicts that the claims of a document need.
+#[derive(Clone, Copy)]
+pub struct Panel {
+    /// The operator set a cap on verdicts.
+    capped: bool,
+    /// The claims need more verdicts than the cap.
+    exceeds: bool,
+    /// Nobody answers a question of this run.
+    automatic: bool,
+}
+
+/// Whether they are all asked of the judges.
+#[derive(Clone, Copy)]
+pub enum Judging {
+    All,
+    RefusedRun,
+    AskedUser,
+}
+
+#[total]
+pub fn verdicts(it: Panel) -> Judging
+    ensures { result ≡ specs.verdicts it }
+{
+    if !it.capped || !it.exceeds {
+        return Judging::All;
+    }
+    if it.automatic { Judging::RefusedRun } else { Judging::AskedUser }
+}
+
+#[total]
+fn verdicts_name(it: Judging) -> &'static str
+    ensures { result.now ≡ specs.verdicts_name it }
+{
+    match it {
+        Judging::All => "all",
+        Judging::RefusedRun => "refused",
+        Judging::AskedUser => "asked",
+    }
+}
+
+/// A claim, and the open invocation of its judge.
+#[derive(Clone, Copy)]
+pub struct Placement {
+    /// An invocation of this judge and this model is open.
+    opened: bool,
+    /// It holds this claim already.
+    holds_claim: bool,
+    /// With this claim it is within one action.
+    within_action: bool,
+    /// With this claim it is at most twice as long as with its first claim alone.
+    within_twice: bool,
+}
+
+/// Whether the claim joins the open invocation, or begins the next.
+#[derive(Clone, Copy)]
+pub enum Place {
+    Joins,
+    Begins,
+}
+
+#[total]
+pub fn group(it: Placement) -> Place
+    ensures { result ≡ specs.group it }
+{
+    if it.opened && !it.holds_claim && (it.within_action || it.within_twice) { Place::Joins } else { Place::Begins }
+}
+
+#[total]
+fn group_name(it: Place) -> &'static str
+    ensures { result.now ≡ specs.group_name it }
+{
+    match it {
+        Place::Joins => "joins",
+        Place::Begins => "begins",
+    }
+}
+
+/// Where the questions about a request stand.
+#[derive(Clone, Copy)]
+pub struct Turn {
+    /// The user was asked whether to go on.
+    asked: bool,
+    /// They said that they have said enough.
+    proceeds: bool,
+    /// Fewer questions were answered than such a request needs.
+    below_minimum: bool,
+}
+
+/// What the user is asked next.
+#[derive(Clone, Copy)]
+pub enum Asking {
+    Proceed,
+    /// One more about the request.
+    Question,
+    /// Whether the user has said enough.
+    AskWhether,
+}
+
+#[total]
+pub fn clarification(it: Turn) -> Asking
+    ensures { result ≡ specs.clarification it }
+{
+    if it.asked && it.proceeds {
+        return Asking::Proceed;
+    }
+    if it.asked || it.below_minimum { Asking::Question } else { Asking::AskWhether }
+}
+
+#[total]
+fn clarification_name(it: Asking) -> &'static str
+    ensures { result.now ≡ specs.clarification_name it }
+{
+    match it {
+        Asking::Proceed => "proceed",
+        Asking::Question => "question",
+        Asking::AskWhether => "ask",
+    }
+}
+
+/// A step of a run that a benchmark drives.
+#[derive(Clone, Copy)]
+pub struct Taken {
+    /// The run stands where it stood before the step.
+    moves_nothing: bool,
+    /// The run reached its last action.
+    terminal: bool,
+    /// It is the last step that the caller lets the run take.
+    at_cap: bool,
+}
+
+/// Whether the benchmark takes another one.
+#[derive(Clone, Copy)]
+pub enum Driving {
+    Stopped,
+    Ended,
+    GoesOn,
+}
+
+#[total]
+pub fn drive(it: Taken) -> Driving
+    ensures { result ≡ specs.drive it }
+{
+    if it.moves_nothing {
+        return Driving::Stopped;
+    }
+    if it.terminal {
+        return Driving::Ended;
+    }
+    if it.at_cap { Driving::Stopped } else { Driving::GoesOn }
+}
+
+#[total]
+fn drive_name(it: Driving) -> &'static str
+    ensures { result.now ≡ specs.drive_name it }
+{
+    match it {
+        Driving::Stopped => "stopped",
+        Driving::Ended => "ended",
+        Driving::GoesOn => "goes_on",
+    }
+}
+
+struct PanelTable;
+
+impl Decision for PanelTable {
+    ghost name = { specs.verdicts_section.name };
+    ghost title = { specs.verdicts_section.title };
+    ghost columns = { 3 };
+    ghost answer = { specs.verdicts_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "verdicts\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "capped\texceeds\tautomatic\tverdicts"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        3
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        verdicts_name(verdicts(Panel {
+            capped: cells[0],
+            exceeds: cells[1],
+            automatic: cells[2],
+        }))
+    }
+}
+
+struct PlacementTable;
+
+impl Decision for PlacementTable {
+    ghost name = { specs.group_section.name };
+    ghost title = { specs.group_section.title };
+    ghost columns = { 4 };
+    ghost answer = { specs.group_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "group\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "opened\tholds_claim\twithin_action\twithin_twice\tgroup"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        4
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        group_name(group(Placement {
+            opened: cells[0],
+            holds_claim: cells[1],
+            within_action: cells[2],
+            within_twice: cells[3],
+        }))
+    }
+}
+
+struct TurnTable;
+
+impl Decision for TurnTable {
+    ghost name = { specs.clarification_section.name };
+    ghost title = { specs.clarification_section.title };
+    ghost columns = { 3 };
+    ghost answer = { specs.clarification_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "clarification\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "asked\tproceeds\tbelow_minimum\tclarification"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        3
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        clarification_name(clarification(Turn {
+            asked: cells[0],
+            proceeds: cells[1],
+            below_minimum: cells[2],
+        }))
+    }
+}
+
+struct TakenTable;
+
+impl Decision for TakenTable {
+    ghost name = { specs.drive_section.name };
+    ghost title = { specs.drive_section.title };
+    ghost columns = { 3 };
+    ghost answer = { specs.drive_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "drive\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "moves_nothing\tterminal\tat_cap\tdrive"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        3
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        drive_name(drive(Taken {
+            moves_nothing: cells[0],
+            terminal: cells[1],
+            at_cap: cells[2],
+        }))
+    }
+}
+
+#[total]
+fn push_text(text: &mut Vec<u8>, more: &str)
+    ensures { text.new ≡ text.old ++ more.now }
+{
+    text.extend_from_slice(more.as_bytes());
+}
+
+/// The table as a constant of TypeScript.
+#[total]
+fn output() -> Vec<u8>
+    ensures { result ≡ specs.output }
+{
+    let mut text = Vec::new();
+    push_text(
+        &mut text,
+        "// Written by rattle/work_size, a proved program. Do not edit: CI proves it, runs it and compares.\nexport const WORK_SIZE_TABLE = `",
+    );
+    push_table::<TallyTable>(&mut text);
+    push_table::<PanelTable>(&mut text);
+    push_table::<PlacementTable>(&mut text);
+    push_table::<TurnTable>(&mut text);
+    push_table::<TakenTable>(&mut text);
+    push_text(&mut text, "`;\n");
+    text
+}
+
+#[never_panics]
+fn main() -> u8
+    always io { specs.Own (specs.Printing specs.output) io.log }
+    ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
+{
+    print(&output())
+}

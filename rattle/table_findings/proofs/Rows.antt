@@ -1,0 +1,43 @@
+-- When a risk has no answer, whatever the number of its cells, and when a requirement has no source.
+
+from Rattle.row_search.specs use Among, finds
+from Rattle.row_search.specs.Lemmas.Search use none_is_found, some_row_is_found
+from Rattle.table_findings.specs use is_answer, mitigation, risk_of, traceability
+from Rattle.table_findings.types use Complete, Headers, Missing, Mitigation, Risk, Traced, Tracing, Untraced
+from std.Bool use Bool, false, true
+from std.List use List
+from std.Path use refl, ◌≡◌
+
+complete_when : (it : Risk) → it.answered ≡ true → mitigation it ≡ Complete
+complete_when it is = grind_qf
+
+missing_when : (it : Risk) → it.has_column ≡ true → it.answered ≡ false → mitigation it ≡ Missing
+missing_when it column is = grind_qf
+
+-- One cell that says what is done is enough, wherever it stands: an empty cell of another column refuses nothing.
+pub one_answer_completes_a_risk : (cells : List Bool)
+    → Among true cells
+    → mitigation (risk_of cells) ≡ Complete
+one_answer_completes_a_risk cells among =
+    complete_when (risk_of cells) (some_row_is_found is_answer cells true among refl)
+
+pub no_answer_is_said : (cells : List Bool)
+    → ((cell : Bool) → Among cell cells → is_answer cell ≡ false)
+    → mitigation (risk_of cells) ≡ Missing
+no_answer_is_said cells none =
+    missing_when (risk_of cells) refl (none_is_found is_answer cells none)
+
+-- A table without a column of actions is no table of mitigations.
+pub no_column_refuses_nothing : (it : Risk) → it.has_column ≡ false → mitigation it ≡ Complete
+no_column_refuses_nothing it none = grind_qf
+
+pub a_requirement_without_a_source_is_said : (it : Headers)
+    → it.has_requirements ≡ true
+    → it.has_source ≡ false
+    → traceability it ≡ Untraced
+a_requirement_without_a_source_is_said it requirements none = grind_qf
+
+pub only_a_table_of_requirements_needs_a_source : (it : Headers)
+    → traceability it ≡ Untraced
+    → (it.has_requirements ≡ true) × (it.has_source ≡ false)
+only_a_table_of_requirements_needs_a_source it is = grind_qf

@@ -1,0 +1,89 @@
+-- The reader gets each decision itself from the printed table.
+
+from Rattle.decision_table.specs use Fits, is_in_line, read
+from Rattle.decision_table.specs.Lemmas.Reading use reads_back
+from Rattle.text_blocks.specs use
+    introduces, introduces_cells, introduces_name, introduces_of, introduces_section, line,
+    line_cells, line_name, line_of, line_section, opt_out, opt_out_cells, opt_out_name, opt_out_of,
+    opt_out_section, table
+from Rattle.text_blocks.types use
+    Begins, Extent, Gap, Introduction, ItsList, ItsPart, Itself, Joining, Joins, Justification,
+    Line, NextBlock, OptsOut, Passage, SaysNothing
+from Rattle.row_search.specs use answer_name, held, held_cells, held_section
+from Rattle.row_search.specs.Lemmas.Search use held_fits
+from Rattle.row_search.types use Tally
+from std.Bool use Bool, true
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+line_name_fits : (it : Joining) → is_in_line (line_name it) ≡ true
+line_name_fits Gap = refl
+line_name_fits Joins = refl
+line_name_fits Begins = refl
+
+line_fits : Fits line_section
+line_fits =
+    (refl, refl, refl, λ (cells : List Bool). line_name_fits (line (line_of cells)))
+
+introduces_name_fits : (it : Extent) → is_in_line (introduces_name it) ≡ true
+introduces_name_fits ItsPart = refl
+introduces_name_fits ItsList = refl
+introduces_name_fits NextBlock = refl
+introduces_name_fits Itself = refl
+
+introduces_fits : Fits introduces_section
+introduces_fits =
+    (refl, refl, refl, λ (cells : List Bool). introduces_name_fits (introduces (introduces_of cells)))
+
+opt_out_name_fits : (it : Justification) → is_in_line (opt_out_name it) ≡ true
+opt_out_name_fits OptsOut = refl
+opt_out_name_fits SaysNothing = refl
+
+opt_out_fits : Fits opt_out_section
+opt_out_fits =
+    (refl, refl, refl, λ (cells : List Bool). opt_out_name_fits (opt_out (opt_out_of cells)))
+
+pub reads_held : (it : Tally)
+    → read held_section.name (held_cells it) table ≡ some (answer_name (held it))
+reads_held it =
+    reads_back
+      []
+      held_section
+      [ line_section, introduces_section, opt_out_section ]
+      (held_cells it)
+      tt
+      held_fits refl
+
+pub reads_line : (it : Line)
+    → read line_section.name (line_cells it) table ≡ some (line_name (line it))
+reads_line it =
+    reads_back
+      [ held_section ]
+      line_section
+      [ introduces_section, opt_out_section ]
+      (line_cells it)
+      ((refl, held_fits), tt)
+      line_fits refl
+
+pub reads_introduces : (it : Introduction)
+    → read introduces_section.name (introduces_cells it) table ≡ some (introduces_name (introduces it))
+reads_introduces it =
+    reads_back
+      [ held_section, line_section ]
+      introduces_section
+      [ opt_out_section ]
+      (introduces_cells it)
+      ((refl, held_fits), ((refl, line_fits), tt))
+      introduces_fits refl
+
+pub reads_opt_out : (it : Passage)
+    → read opt_out_section.name (opt_out_cells it) table ≡ some (opt_out_name (opt_out it))
+reads_opt_out it =
+    reads_back
+      [ held_section, line_section, introduces_section ]
+      opt_out_section
+      []
+      (opt_out_cells it)
+      ((refl, held_fits), ((refl, line_fits), ((refl, introduces_fits), tt)))
+      opt_out_fits refl

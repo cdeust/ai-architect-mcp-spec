@@ -42,7 +42,8 @@
  */
 import { createHash } from "node:crypto";
 import { MAX_RESPONSE_CHARS } from "@prd-gen/orchestration";
-import { largestFittingPage, selfMeasuredChars } from "./page-action-response.js";
+import { largestFittingPage, selfMeasuredChars } from "./fit-page.js";
+import { nextOffset, offsetRefusal } from "./reply-pages.js";
 /** The replies the run keeps, oldest first. */
 export function planReviewEntries(state) {
     const context = state.plan_revision_context;
@@ -94,31 +95,26 @@ function diagnosis(planning) {
  *                empty page at offset 0; an offset past the end is an error.
  */
 export function pagePlanReview(state, offset, budgetChars = MAX_RESPONSE_CHARS) {
-    if (!Number.isSafeInteger(offset) || offset < 0) {
-        return { error: `entry_offset ${offset} is not a non-negative integer` };
-    }
     const planning = state.planning;
     const all = planReviewEntries(state);
     const total = all.length;
+    const refused = offsetRefusal({ name: "entry_offset", offset, total, holds: `the Plan review has ${total} entries` });
+    if (refused)
+        return refused;
     const record_sha256 = createHash("sha256")
         .update(JSON.stringify({ planning: diagnosis(planning), entries: all })).digest("hex");
-    // Offset 0 of a run with no entry is its one empty page.
-    if (offset > 0 && offset >= total) {
-        return { error: `entry_offset ${offset} out of range: the Plan review has ${total} entries` };
-    }
     const build = (count) => {
-        const end = offset + count;
         const draft = {
             run_id: state.run_id,
             planning: diagnosis(planning),
-            entries: all.slice(offset, end),
+            entries: all.slice(offset, offset + count),
             __page: {
-                offset, count, total, next_offset: end < total ? end : null, record_sha256, final_chars: 0, budget_chars: budgetChars,
+                offset, count, total, next_offset: nextOffset(offset, count, total), record_sha256, final_chars: 0, budget_chars: budgetChars,
             },
         };
         // final_chars is part of the payload it measures (page-action-response.ts, selfMeasuredChars).
         return { ...draft, __page: { ...draft.__page, final_chars: selfMeasuredChars(JSON.stringify(draft).length) } };
     };
-    return total === 0 ? build(0) : largestFittingPage(build, total - offset, budgetChars);
+    return largestFittingPage(build, total - offset, budgetChars);
 }
 //# sourceMappingURL=plan-review-page.js.map

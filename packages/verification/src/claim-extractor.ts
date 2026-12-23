@@ -10,6 +10,7 @@
 
 import type { SectionType, Claim } from "@prd-gen/core";
 import { AC_LINE_RE, FR_LINE_RE, HEADING_RE, itemEnd, parseClaimDefinition } from "./claim-definition.js";
+import { linesGiven } from "./claim-evidence.js";
 
 // No local ClaimType alias: every extractor accumulates into `const claims:
 // Claim[]`, so TypeScript already checks each `claim_type` literal against
@@ -117,8 +118,7 @@ function definitionClaims(
   for (const [index, line] of lines.entries()) {
     const definition = parseClaimDefinition(line, boundary);
     if (!definition) continue;
-    // Two lines on each side place the claim; its own text is there whole, however many lines it takes.
-    const after = definition.table ? 2 : Math.max(2, itemEnd(lines, index, boundary) - index - 1);
+    const after = linesGiven({ isRow: definition.table, itemLines: itemEnd(lines, index, boundary) - index - 1 });
     claims.push({
       claim_id: definition.id,
       claim_type,
