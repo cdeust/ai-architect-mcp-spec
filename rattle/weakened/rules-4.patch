@@ -1,11 +1,28 @@
 The code of each rule is no longer what its `specs` say.
 
+asked_again: rule of section_draft: a section is drafted again without any progress.
 gate_acceptance: rule of gate: a change is accepted when the mutation did not run.
 merge_hold: rule of merge: a pull request is merged that no review of its head approves.
+reply_pages: rule of envelope: an action is kept that is too long without any prompt.
+server_runs: rule of file: the file of a run in use is removed.
+work_size: rule of drive: a run that no longer moves is driven on.
 
+Refused: asked_again/src/main.rt
 Refused: gate_acceptance/src/main.rt
 Refused: merge_hold/src/main.rt
+Refused: reply_pages/src/main.rt
+Refused: server_runs/src/main.rt
+Refused: work_size/src/main.rt
 
+--- a/asked_again/src/main.rt
++++ b/asked_again/src/main.rt
+@@ -179,5 +179,5 @@
+         return Attempt::Retried;
+     }
+-    if !it.calibrated && it.progress { Attempt::Retried } else { Attempt::Failed }
++    if !it.calibrated { Attempt::Retried } else { Attempt::Failed }
+ }
+ 
 --- a/gate_acceptance/src/main.rt
 +++ b/gate_acceptance/src/main.rt
 @@ -134,5 +134,5 @@
@@ -24,3 +41,31 @@ Refused: merge_hold/src/main.rt
 +        return Outcome::Merged;
      }
      if it.open_thread { Outcome::OpenThread } else { Outcome::Merged }
+--- a/reply_pages/src/main.rt
++++ b/reply_pages/src/main.rt
+@@ -168,5 +168,5 @@
+         return Shedding::ContentLeft;
+     }
+-    if !it.is_batch || !it.fits_bare {
++    if !it.is_batch {
+         return Shedding::ActionLeft;
+     }
+--- a/server_runs/src/main.rt
++++ b/server_runs/src/main.rt
+@@ -166,5 +166,5 @@
+         return Storing::Removed;
+     }
+-    if it.partial || it.in_use {
++    if it.partial {
+         return Storing::Kept;
+     }
+--- a/work_size/src/main.rt
++++ b/work_size/src/main.rt
+@@ -155,7 +155,4 @@
+     ensures { result ≡ specs.drive it }
+ {
+-    if it.moves_nothing {
+-        return Driving::Stopped;
+-    }
+     if it.terminal {
+         return Driving::Ended;

@@ -1,6 +1,6 @@
 /** The tables of `rattle/server_runs` and `rattle/reply_pages`, and what reads them (docs/design/proved-limits.md). */
 import { describe, expect, it, vi } from "vitest";
-import { describeReaders, describeTable } from "../../../core/src/__tests__/decision-tables.js";
+import { describeReaders, describeTable } from "../../../validation/src/__tests__/decision-tables.js";
 import { REPLY_PAGES_TABLE } from "../reply-pages.table.js";
 import { SERVER_RUNS_TABLE } from "../server-runs.table.js";
 

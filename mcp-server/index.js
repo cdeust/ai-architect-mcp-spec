@@ -18376,26 +18376,26 @@ function isRecursive(inst, stack, resolve3) {
   let result = NONE;
   const check2 = (child) => {
     if (result !== PROVEN && child?._zod) {
-      const answer = isRecursive(child, stack, resolve3);
-      if (answer > result)
-        result = answer;
+      const answer2 = isRecursive(child, stack, resolve3);
+      if (answer2 > result)
+        result = answer2;
     }
   };
   const shape = (sh, spread) => {
-    let answer = NONE;
+    let answer2 = NONE;
     for (const key of Reflect.ownKeys(sh)) {
       const desc = Object.getOwnPropertyDescriptor(sh, key);
       if (spread && !desc.enumerable)
         continue;
       const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve3) : NONE;
-      if (child > answer)
-        answer = child;
+      if (child > answer2)
+        answer2 = child;
     }
-    return answer;
+    return answer2;
   };
-  const merge2 = (answer) => {
-    if (answer > result)
-      result = answer;
+  const merge2 = (answer2) => {
+    if (answer2 > result)
+      result = answer2;
   };
   const def = inst._zod.def;
   const kind = def.type;
@@ -18498,10 +18498,10 @@ function isRecursive(inst, stack, resolve3) {
   stack.delete(inst);
   return settle(inst, result);
 }
-function settle(inst, answer) {
-  if (answer !== ASSUMED)
-    recursive.set(inst, answer === PROVEN);
-  return answer;
+function settle(inst, answer2) {
+  if (answer2 !== ASSUMED)
+    recursive.set(inst, answer2 === PROVEN);
+  return answer2;
 }
 function isRecursiveSchema(inst) {
   return isRecursive(inst, /* @__PURE__ */ new Set(), true) !== NONE;
@@ -39949,6 +39949,35 @@ ${promptData(value)}
 </${tag2}>`;
 }
 
+// packages/core/dist/utils/proved-table.js
+function cell(holds) {
+  return holds ? "1	" : "0	";
+}
+function provedTable(name325, text3) {
+  const lines = text3.split("\n");
+  const answer2 = (beginning) => {
+    const line = lines.find((it) => it.startsWith(beginning));
+    if (line === void 0)
+      throw new Error(`the table of ${name325} has no line that begins with "${beginning}"`);
+    return line.slice(beginning.length);
+  };
+  return {
+    answer: answer2,
+    decide: (name326, facts) => answer2(`${name326}	${facts.map(cell).join("")}`),
+    select(rows, counts) {
+      const kept = [];
+      let found = "0";
+      for (const row2 of rows) {
+        const isCounted = counts(row2);
+        found = answer2(`held	${found}	${cell(isCounted)}`);
+        if (isCounted)
+          kept.push(row2);
+      }
+      return { rows: kept, found: found === "1" };
+    }
+  };
+}
+
 // packages/core/dist/persistence/evidence-repository.js
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
@@ -41967,7 +41996,7 @@ function buildSectionPrompt(input2) {
   const display2 = SECTION_DISPLAY_NAMES[input2.section_type];
   const contextConfig = PRD_CONTEXT_CONFIGS[input2.prd_context];
   const sectionGuidance = PER_SECTION_GUIDANCE[input2.section_type] ?? "Follow the section's standard structure.";
-  const clarifications = input2.clarification_qa?.filter((c) => c.answer).map(({ question, answer }) => ({ question, answer }));
+  const clarifications = input2.clarification_qa?.filter((c) => c.answer).map(({ question, answer: answer2 }) => ({ question, answer: answer2 }));
   const violationsBlock = input2.prior_violations.length ? [
     `<previous_attempt_failed validation>`,
     `Attempt ${input2.attempt - 1} produced the violations in the JSON list below (data, which may quote the draft):`,
@@ -43434,6 +43463,36 @@ function selectJudges(claim2) {
   return [...panel.genius, ...panel.team];
 }
 
+// packages/verification/dist/claim-evidence.table.js
+var CLAIM_EVIDENCE_TABLE = `line	blank	heading	deeper	begins_claim	line
+line	0	0	0	0	ends
+line	0	0	0	1	ends
+line	0	0	1	0	belongs
+line	0	0	1	1	ends
+line	0	1	0	0	ends
+line	0	1	0	1	ends
+line	0	1	1	0	ends
+line	0	1	1	1	ends
+line	1	0	0	0	ends
+line	1	0	0	1	ends
+line	1	0	1	0	ends
+line	1	0	1	1	ends
+line	1	1	0	0	ends
+line	1	1	0	1	ends
+line	1	1	1	0	ends
+line	1	1	1	1	ends
+context	is_row	longer	context
+context	0	0	two
+context	0	1	item
+context	1	0	two
+context	1	1	two
+`;
+
+// packages/verification/dist/claim-evidence.js
+var { decide } = provedTable("the evidence of a claim", CLAIM_EVIDENCE_TABLE);
+var belongsToItem = ({ blank, heading: heading2, deeper, beginsClaim }) => decide("line", [blank, heading2, deeper, beginsClaim]) === "belongs";
+var linesGiven = ({ isRow, itemLines }) => decide("context", [isRow, itemLines > 2]) === "item" ? itemLines : 2;
+
 // packages/verification/dist/claim-definition.js
 var FR_LINE_RE = /^\s*(?:[-*|]\s*)?(FR-\d{3,})\s*([|:\-–—])/i;
 var AC_LINE_RE = /^\s*(?:[-*|]\s*)?(AC-\d{3,})\s*([|:\-–—])/i;
@@ -43442,12 +43501,15 @@ var HEADING_RE = /^\s{0,3}#{1,6}\s/;
 var leadingIndent = (line) => line.length - line.trimStart().length;
 function itemEnd(lines, index2, boundary) {
   const baseIndent = leadingIndent(lines[index2]);
+  const isOwn = (line) => belongsToItem({
+    blank: line.trim() === "",
+    heading: HEADING_RE.test(line),
+    deeper: leadingIndent(line) > baseIndent,
+    beginsClaim: boundary?.test(line) ?? false
+  });
   let end = index2 + 1;
-  for (; end < lines.length; end++) {
-    const line = lines[end];
-    if (line.trim() === "" || HEADING_RE.test(line) || leadingIndent(line) <= baseIndent || boundary?.test(line))
-      break;
-  }
+  while (end < lines.length && isOwn(lines[end]))
+    end++;
   return end;
 }
 function parseClaimDefinition(line, boundary) {
@@ -43507,7 +43569,7 @@ function definitionClaims({ content, section_type }, boundary, claim_type, label
     const definition = parseClaimDefinition(line, boundary);
     if (!definition)
       continue;
-    const after = definition.table ? 2 : Math.max(2, itemEnd(lines, index2, boundary) - index2 - 1);
+    const after = linesGiven({ isRow: definition.table, itemLines: itemEnd(lines, index2, boundary) - index2 - 1 });
     claims.push({
       claim_id: definition.id,
       claim_type,
@@ -44639,22 +44701,94 @@ var SECTION_RECALL_TEMPLATES = {
   jira_tickets: ""
 };
 
+// packages/orchestration/dist/decisions/asked-again.table.js
+var ASKED_AGAIN_TABLE = `held	before	counts	held
+held	0	0	0
+held	0	1	1
+held	1	0	1
+held	1	1	1
+round	nothing_open	fewer	allowance_left	brings_new	round
+round	0	0	0	0	ended
+round	0	0	0	1	ended
+round	0	0	1	0	ended
+round	0	0	1	1	charged
+round	0	1	0	0	fewer
+round	0	1	0	1	fewer
+round	0	1	1	0	fewer
+round	0	1	1	1	fewer
+round	1	0	0	0	settled
+round	1	0	0	1	settled
+round	1	0	1	0	settled
+round	1	0	1	1	settled
+round	1	1	0	0	settled
+round	1	1	0	1	settled
+round	1	1	1	0	settled
+round	1	1	1	1	settled
+reply	usable	heard_before	reply
+reply	0	0	again
+reply	0	1	refused
+reply	1	0	taken
+reply	1	1	taken
+plan_draft	covered	sent_back	names_refusal	heard_before	plan_draft
+plan_draft	0	0	0	0	unusable
+plan_draft	0	0	0	1	unusable
+plan_draft	0	0	1	0	again
+plan_draft	0	0	1	1	unusable
+plan_draft	0	1	0	0	unusable
+plan_draft	0	1	0	1	unusable
+plan_draft	0	1	1	0	again
+plan_draft	0	1	1	1	unusable
+plan_draft	1	0	0	0	reviewed
+plan_draft	1	0	0	1	reviewed
+plan_draft	1	0	1	0	reviewed
+plan_draft	1	0	1	1	reviewed
+plan_draft	1	1	0	0	repeated
+plan_draft	1	1	0	1	repeated
+plan_draft	1	1	1	0	repeated
+plan_draft	1	1	1	1	repeated
+section_draft	passes	calibrated	attempt_left	progress	section_draft
+section_draft	0	0	0	0	failed
+section_draft	0	0	0	1	again
+section_draft	0	0	1	0	failed
+section_draft	0	0	1	1	again
+section_draft	0	1	0	0	failed
+section_draft	0	1	0	1	failed
+section_draft	0	1	1	0	again
+section_draft	0	1	1	1	again
+section_draft	1	0	0	0	passed
+section_draft	1	0	0	1	passed
+section_draft	1	0	1	0	passed
+section_draft	1	0	1	1	passed
+section_draft	1	1	0	0	passed
+section_draft	1	1	0	1	passed
+section_draft	1	1	1	0	passed
+section_draft	1	1	1	1	passed
+`;
+
+// packages/orchestration/dist/decisions/asked-again.js
+var { decide: decide2, select } = provedTable("what is asked again", ASKED_AGAIN_TABLE);
+var some = (rows, counts) => select(rows, counts).found;
+var afterRound = ({ nothingOpen, fewer, allowanceLeft, bringsNew }) => decide2("round", [nothingOpen, fewer, allowanceLeft, bringsNew]);
+var afterReply = ({ usable, heardBefore }) => decide2("reply", [usable, heardBefore]);
+var afterPlanDraft = ({ covered, sentBack, namesRefusal, heardBefore }) => decide2("plan_draft", [covered, sentBack, namesRefusal, heardBefore]);
+var afterSectionDraft = ({ passes, calibrated, attemptLeft, progress }) => decide2("section_draft", [passes, calibrated, attemptLeft, progress]);
+
 // packages/orchestration/dist/handlers/match-offered-option.js
 function normalize(text3) {
   return text3.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
 }
-function matchOfferedOption(options, answer) {
-  if (answer.freeform !== void 0 && typeof answer.freeform !== "string")
+function matchOfferedOption(options, answer2) {
+  if (answer2.freeform !== void 0 && typeof answer2.freeform !== "string")
     return void 0;
-  if (!Array.isArray(answer.selected))
+  if (!Array.isArray(answer2.selected))
     return void 0;
-  if (answer.selected.some((value) => typeof value !== "string"))
+  if (answer2.selected.some((value) => typeof value !== "string"))
     return void 0;
-  const selections = answer.selected.map(normalize).filter(Boolean);
+  const selections = answer2.selected.map(normalize).filter(Boolean);
   if (selections.length > 1)
     return void 0;
   const [selected] = selections;
-  const typed3 = normalize(answer.freeform ?? "");
+  const typed3 = normalize(answer2.freeform ?? "");
   if (selected && typed3 && selected !== typed3)
     return void 0;
   const chosen = selected || typed3;
@@ -44663,19 +44797,19 @@ function matchOfferedOption(options, answer) {
   return options.find(({ label }) => normalize(label) === chosen)?.label;
 }
 var answerText = ({ selected, freeform }) => JSON.stringify([selected, freeform ?? ""], (_, value) => typeof value === "string" ? normalize(value) : value);
-function answerOptionQuestion(state, question, accepted, answer, route, fallback) {
+function answerOptionQuestion(state, question, accepted, answer2, route, fallback) {
   const id = question.question_id;
   function clearedState() {
     const { [id]: _cleared, ...remaining } = state.unmatched_replies;
     return { ...state, unmatched_replies: remaining };
   }
-  const label = answer.question_id === id ? matchOfferedOption(accepted, answer) : void 0;
+  const label = answer2.question_id === id ? matchOfferedOption(accepted, answer2) : void 0;
   if (label !== void 0) {
     return route(clearedState(), label);
   }
   const given = state.unmatched_replies[id] ?? [];
-  const text3 = answerText(answer);
-  if (!given.includes(text3)) {
+  const text3 = answerText(answer2);
+  if (afterReply({ usable: false, heardBefore: given.includes(text3) }) === "again") {
     const labels = accepted.map((option) => option.label).join(", ");
     const description = `${question.description}
 
@@ -46644,7 +46778,47 @@ var QUALITY_LEXICON = {
   }
 };
 
+// packages/validation/dist/hard-output-rules/rules/text-blocks.table.js
+var TEXT_BLOCKS_TABLE = `held	before	counts	held
+held	0	0	0
+held	0	1	1
+held	1	0	1
+held	1	1	1
+line	blank	follows	begins_one	line
+line	0	0	0	begins
+line	0	0	1	begins
+line	0	1	0	joins
+line	0	1	1	begins
+line	1	0	0	gap
+line	1	0	1	gap
+line	1	1	0	gap
+line	1	1	1	gap
+introduces	heading	lead	before_heading	before_entry	introduces
+introduces	0	0	0	0	itself
+introduces	0	0	0	1	itself
+introduces	0	0	1	0	itself
+introduces	0	0	1	1	itself
+introduces	0	1	0	0	next
+introduces	0	1	0	1	list
+introduces	0	1	1	0	itself
+introduces	0	1	1	1	itself
+introduces	1	0	0	0	part
+introduces	1	0	0	1	part
+introduces	1	0	1	0	part
+introduces	1	0	1	1	part
+introduces	1	1	0	0	part
+introduces	1	1	0	1	part
+introduces	1	1	1	0	part
+introduces	1	1	1	1	part
+opt_out	names_topic	says_no	opt_out
+opt_out	0	0	nothing
+opt_out	0	1	nothing
+opt_out	1	0	nothing
+opt_out	1	1	opts_out
+`;
+
 // packages/validation/dist/hard-output-rules/rules/text-blocks.js
+var { decide: decide3 } = provedTable("the blocks of a text", TEXT_BLOCKS_TABLE);
 var HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
 var ENTRY = /^[ \t]*(?:[-*+][ \t]|\d+[.)][ \t]|\|)/;
 var LEAD = /:(?:\*\*|__)?[ \t]*$|^[ \t]*(?:\*\*|__)[^*_]+(?:\*\*|__)[ \t]*$/;
@@ -46653,32 +46827,32 @@ function blocksOf(content) {
   const blocks3 = [];
   let open2 = false;
   for (const line of content.split(/\r?\n/)) {
-    if (line.trim() === "")
-      open2 = false;
-    else if (open2 && !ENTRY.test(line) && !HEADING.test(line))
+    const heading2 = HEADING.test(line);
+    const joining = decide3("line", [line.trim() === "", open2, heading2 || ENTRY.test(line)]);
+    if (joining === "joins")
       blocks3.push(`${blocks3.pop()}
 ${line}`);
-    else {
+    if (joining === "begins")
       blocks3.push(line);
-      open2 = !HEADING.test(line);
-    }
+    open2 = joining !== "gap" && !heading2;
   }
   return blocks3;
 }
 function introducedUntil(blocks3, at) {
   let end = at + 1;
-  if (HEADING.test(blocks3[at])) {
+  const extent = decide3("introduces", [
+    HEADING.test(blocks3[at]),
+    LEAD.test(blocks3[at]),
+    HEADING.test(blocks3[end]),
+    ENTRY.test(blocks3[end])
+  ]);
+  if (extent === "part")
     while (!HEADING.test(blocks3[end]))
       end++;
-    return end;
-  }
-  if (!LEAD.test(blocks3[at]) || HEADING.test(blocks3[end]))
-    return end;
-  if (!ENTRY.test(blocks3[end]))
-    return end + 1;
-  while (ENTRY.test(blocks3[end]))
-    end++;
-  return end;
+  if (extent === "list")
+    while (ENTRY.test(blocks3[end]))
+      end++;
+  return extent === "next" ? end + 1 : end;
 }
 function textBlocks(content) {
   const blocks3 = blocksOf(content);
@@ -46691,6 +46865,7 @@ function textBlocks(content) {
     return { text: text3, scope: scope2 };
   });
 }
+var isOptOut = ({ namesTopic, saysNo }) => decide3("opt_out", [namesTopic, saysNo]) === "opts_out";
 
 // packages/validation/dist/hard-output-rules/rules/lexicon.js
 var LEXICON = {
@@ -46722,7 +46897,10 @@ function hasExplicitOptOut(content, topicIds) {
     return false;
   const topics = phrases(...topicIds);
   const markers = phrases("optOut");
-  return textBlocks(content.toLowerCase()).some(({ text: text3, scope: scope2 }) => topics.some((topic) => text3.includes(topic)) && markers.some((marker) => scope2.includes(marker)));
+  return textBlocks(content.toLowerCase()).some(({ text: text3, scope: scope2 }) => isOptOut({
+    namesTopic: topics.some((topic) => text3.includes(topic)),
+    saysNo: markers.some((marker) => scope2.includes(marker))
+  }));
 }
 
 // node_modules/.pnpm/mdurl@2.1.0/node_modules/mdurl/index.mjs
@@ -51964,6 +52142,7 @@ var DEFINE_REQUIREMENT_OPTIONS = {
   readSource: true,
   excludeBlockQuotes: true
 };
+var sectionLeaves = (content, excludeBlockQuotes) => leavesOf(content, excludeBlockQuotes ? htmlAsText : parser, void 0, void 0, excludeBlockQuotes);
 function leavesOf(content, md = parser, lineAt = (line) => line, rootEnd = Infinity, excludeBlockQuotes) {
   const tokens = excludeBlockQuotes ? parseWithoutHtmlQuotes(content, md) : md.parse(content, {});
   const leaves = [];
@@ -52039,11 +52218,11 @@ function textLeaf(openType, map4, inline4, containerEnd, opensItem) {
   return { type, map: map4, inline: inline4, rows: NO_ROWS, containerEnd, opensItem };
 }
 var NO_ROWS = [];
-var cellTexts = (row2) => row2.map((cell) => cell.replace(/\*\*/g, "").trim());
+var cellTexts = (row2) => row2.map((cell2) => cell2.replace(/\*\*/g, "").trim());
 function metadataColumns(header) {
   const out = /* @__PURE__ */ new Set();
-  header.forEach((cell, i2) => {
-    if (METADATA_HEADER.test(cell))
+  header.forEach((cell2, i2) => {
+    if (METADATA_HEADER.test(cell2))
       out.add(i2);
   });
   return out;
@@ -52072,7 +52251,7 @@ function tableDefinitions(table2, ids, readSource) {
     return [];
   const headers = cellTexts(header);
   const metadata = metadataColumns(headers);
-  const sourceIndex = readSource ? headers.findIndex((cell) => ["source", "traceability", "source/traceability"].includes(cell.toLowerCase())) : -1;
+  const sourceIndex = readSource ? headers.findIndex((cell2) => ["source", "traceability", "source/traceability"].includes(cell2.toLowerCase())) : -1;
   const out = [];
   rows.forEach((row2, r) => {
     const cells = cellTexts(row2);
@@ -52166,15 +52345,14 @@ function headingBody(leaves, at, ids) {
   return lines.join("\n");
 }
 function* proseLines(content, excludeBlockQuotes) {
-  for (const leaf of leavesOf(content, excludeBlockQuotes ? htmlAsText : parser, void 0, void 0, excludeBlockQuotes)) {
+  for (const leaf of sectionLeaves(content, excludeBlockQuotes)) {
     if (leaf.type === "paragraph")
       yield* leaf.inline.split("\n");
   }
 }
 function requirementDefinitions(content, prefixes = REQUIREMENT_PREFIXES, options) {
   const ids = definitionIds(prefixes);
-  const parserForDefinitions = options?.excludeBlockQuotes ? htmlAsText : parser;
-  const leaves = leavesOf(content, parserForDefinitions, void 0, void 0, options?.excludeBlockQuotes);
+  const leaves = sectionLeaves(content, options?.excludeBlockQuotes);
   const out = [];
   leaves.forEach((leaf, at) => {
     if (leaf.type === "table") {
@@ -52862,13 +53040,13 @@ function isSeparatorRow(row2) {
 var NO_HEADER = { dependency: /* @__PURE__ */ new Set(), defining: /* @__PURE__ */ new Set([0]) };
 function columnsOf(header) {
   const dependency = /* @__PURE__ */ new Set();
-  header.forEach((cell, i2) => {
-    if (DEPENDENCY_HEADER.test(cell))
+  header.forEach((cell2, i2) => {
+    if (DEPENDENCY_HEADER.test(cell2))
       dependency.add(i2);
   });
   const defining = /* @__PURE__ */ new Set();
-  header.forEach((cell, i2) => {
-    if (!dependency.has(i2) && ID_HEADER.test(cell))
+  header.forEach((cell2, i2) => {
+    if (!dependency.has(i2) && ID_HEADER.test(cell2))
       defining.add(i2);
   });
   if (defining.size === 0 && !dependency.has(0))
@@ -53060,13 +53238,47 @@ function checkDocumentMeasurableRequirements(sections) {
   ];
 }
 
+// packages/validation/dist/hard-output-rules/rules/table-findings.table.js
+var TABLE_FINDINGS_TABLE = `held	before	counts	held
+held	0	0	0
+held	0	1	1
+held	1	0	1
+held	1	1	1
+run	any	alone	adjacent	run
+run	0	0	0	nothing
+run	0	0	1	nothing
+run	0	1	0	nothing
+run	0	1	1	nothing
+run	1	0	0	ends
+run	1	0	1	both
+run	1	1	0	one
+run	1	1	1	one
+mitigation	has_column	answered	mitigation
+mitigation	0	0	complete
+mitigation	0	1	complete
+mitigation	1	0	missing
+mitigation	1	1	complete
+traceability	has_requirements	has_source	traceability
+traceability	0	0	traced
+traceability	0	1	traced
+traceability	1	0	untraced
+traceability	1	1	traced
+`;
+
+// packages/validation/dist/hard-output-rules/rules/table-findings.js
+var { decide: decide4, select: select2 } = provedTable("the findings on tables", TABLE_FINDINGS_TABLE);
+var naming = (first, last) => decide4("run", [first <= last, first === last, last === first + 1]);
+var isUnanswered = (actions, isAnswer) => decide4("mitigation", [actions.length > 0, select2(actions, isAnswer).found]) === "missing";
+var isUntraced = ({ hasRequirements, hasSource }) => decide4("traceability", [hasRequirements, hasSource]) === "untraced";
+
 // packages/validation/dist/hard-output-rules/rules/listed-ids.js
 function namedRuns(prefix, runs2) {
-  return runs2.map(([first, last]) => {
-    if (first === last)
-      return `${prefix}-${first}`;
-    return `${prefix}-${first}${last === first + 1 ? "," : " to"} ${prefix}-${last}`;
-  }).join(", ");
+  return runs2.flatMap(([first, last]) => ({
+    nothing: [],
+    one: [`${prefix}-${first}`],
+    both: [`${prefix}-${first}`, `${prefix}-${last}`],
+    ends: [`${prefix}-${first} to ${prefix}-${last}`]
+  })[naming(first, last)]).join(", ");
 }
 function presentIds(prefix, sorted) {
   const runs2 = [];
@@ -53080,17 +53292,17 @@ function presentIds(prefix, sorted) {
   return namedRuns(prefix, runs2);
 }
 function missingIds(prefix, sorted) {
-  return namedRuns(prefix, sorted.slice(1).flatMap((high, i2) => high > sorted[i2] + 1 ? [[sorted[i2] + 1, high - 1]] : []));
+  return namedRuns(prefix, sorted.slice(1).map((high, i2) => [sorted[i2] + 1, high - 1]));
 }
 
 // packages/validation/dist/hard-output-rules/rules/section-tables.js
 var LINE_END = /\r\n?|\n/;
 function sectionTables(content) {
   const lines = content.split(LINE_END);
-  return leavesOf(content, void 0, void 0, void 0, true).filter(({ type }) => type === "table").map((table2) => {
+  return sectionLeaves(content, true).filter(({ type }) => type === "table").map((table2) => {
     const [header, ...rows] = table2.rows.map(cellTexts);
     return { headerLine: lines[table2.map[0]], header, rows };
-  });
+  }).filter(({ header }) => header.some(Boolean));
 }
 
 // packages/validation/dist/hard-output-rules/rules/numbering-rules.js
@@ -53116,9 +53328,7 @@ function checkACNumbering(content, sectionType) {
 function checkFRTraceability(content, sectionType) {
   const headers = sectionTables(content).map(({ header }) => header.join(" | ").toLowerCase()).filter((header) => /\bid\b/.test(header));
   const hasHeaderWith = (words2) => headers.some((header) => words2.some((word) => header.includes(word)));
-  if (!hasHeaderWith(["requirement", "description"]))
-    return [];
-  if (!hasHeaderWith(["source"])) {
+  if (isUntraced({ hasRequirements: hasHeaderWith(["requirement", "description"]), hasSource: hasHeaderWith(["source"]) })) {
     return [
       makeViolation("fr_traceability", sectionType, "FR table exists but lacks a Source/Traceability column \u2014 every FR must trace to its origin")
     ];
@@ -53187,6 +53397,34 @@ function checkDocumentACConsistency(sections) {
   return [];
 }
 
+// packages/validation/dist/stated-dependencies.table.js
+var STATED_DEPENDENCIES_TABLE = `line	heading	opens_item	line
+line	0	0	same
+line	0	1	this
+line	1	0	none
+line	1	1	this
+owner	on_line	opened	named	owner
+owner	0	0	0	nobody
+owner	0	0	1	named
+owner	0	1	0	opened
+owner	0	1	1	opened
+owner	1	0	0	on_line
+owner	1	0	1	on_line
+owner	1	1	0	on_line
+owner	1	1	1	on_line
+mention	named	word_since	mention
+mention	0	0	first
+mention	0	1	first
+mention	1	0	again
+mention	1	1	on_itself
+`;
+
+// packages/validation/dist/stated-dependencies.js
+var { decide: decide5 } = provedTable("the dependencies of a text", STATED_DEPENDENCIES_TABLE);
+var standsUnder = ({ heading: heading2, opensItem }) => decide5("line", [heading2, opensItem]);
+var ownerOf = ({ onLine, opened, named }) => decide5("owner", [onLine, opened, named]);
+var meaningOf = ({ named, wordSince }) => decide5("mention", [named, wordSince]);
+
 // packages/validation/dist/hard-output-rules/rules/quality-rules.js
 var DEPENDENCY_TOKENS = /\b(?<id>(?:STORY|US|EPIC|N?FR)-\d+)\b|\b(?<verb>depends[ \t]+on|blocked[ \t]+by|requires)\b|(?<stop>[.;](?=\s))/gi;
 function selfDependencies(statement) {
@@ -53204,9 +53442,10 @@ function selfDependencies(statement) {
       verbs++;
     } else {
       opening ||= id;
-      if (!named.has(id))
+      const meaning = meaningOf({ named: named.has(id), wordSince: (named.get(id) ?? verbs) < verbs });
+      if (meaning === "first")
         named.set(id, verbs);
-      else if (named.get(id) < verbs)
+      if (meaning === "on_itself")
         found.add(id);
     }
   }
@@ -53284,13 +53523,11 @@ function checkDocumentVerificationVerdicts(sections) {
   return checkHonestVerificationVerdicts(combinedContent, "performance_requirements");
 }
 function checkRiskMitigationCompleteness(content, sectionType) {
-  const names = (cell, words2) => words2.some((word) => cell.toLowerCase().includes(word));
+  const names = (cell2, words2) => words2.some((word) => cell2.toLowerCase().includes(word));
   const PLACEHOLDER_MITIGATIONS = /* @__PURE__ */ new Set(["", "-", "n/a", "na", "tbd", "todo", "none"]);
-  return sectionTables(content).filter(({ header }) => header.some((cell) => names(cell, ["risk", "threat"]))).flatMap(({ header, rows }) => {
-    const actions = [...header.keys()].filter((at) => names(header[at], ["mitigation", "response", "action"]));
-    if (actions.length === 0)
-      return [];
-    return rows.filter((row2) => actions.every((at) => PLACEHOLDER_MITIGATIONS.has(row2[at].toLowerCase()))).map((row2) => makeViolation("risk_mitigation_completeness", sectionType, `Risk '${row2[0]}' has empty or placeholder mitigation`, `Mitigation: ${row2[actions[0]] || "(empty)"}`));
+  return sectionTables(content).filter(({ header }) => header.some((cell2) => names(cell2, ["risk", "threat"]))).flatMap(({ header, rows }) => {
+    const actionsOf = (row2) => row2.filter((_, at) => names(header[at], ["mitigation", "response", "action"]));
+    return rows.filter((row2) => isUnanswered(actionsOf(row2), (cell2) => !PLACEHOLDER_MITIGATIONS.has(cell2.toLowerCase()))).map((row2) => makeViolation("risk_mitigation_completeness", sectionType, `Risk '${row2[0]}' has empty or placeholder mitigation`, `Mitigation: ${actionsOf(row2)[0] || "(empty)"}`));
   });
 }
 function checkDeploymentRollbackPlan(content, sectionType) {
@@ -53648,8 +53885,38 @@ function applicableDocumentRules(types) {
   });
 }
 
+// packages/validation/dist/hard-output-rules/rules/story-points.table.js
+var STORY_POINTS_TABLE = `held	before	counts	held
+held	0	0	0
+held	0	1	1
+held	1	0	1
+held	1	1	1
+amount	under_unit	is_amount	amount
+amount	0	0	0
+amount	0	1	0
+amount	1	0	0
+amount	1	1	1
+story_points	named_in_words	requirement_header	requirement_row	has_amount	story_points
+story_points	0	0	0	0	absent
+story_points	0	0	0	1	absent
+story_points	0	0	1	0	absent
+story_points	0	0	1	1	present
+story_points	0	1	0	0	absent
+story_points	0	1	0	1	present
+story_points	0	1	1	0	absent
+story_points	0	1	1	1	present
+story_points	1	0	0	0	present
+story_points	1	0	0	1	present
+story_points	1	0	1	0	present
+story_points	1	0	1	1	present
+story_points	1	1	0	0	present
+story_points	1	1	0	1	present
+story_points	1	1	1	0	present
+story_points	1	1	1	1	present
+`;
+
 // packages/validation/dist/hard-output-rules/rules/sp-column-rule.js
-var plainCell = (cell) => cell.replace(/[*_]/g, "").trim();
+var plainCell = (text3) => text3.replace(/[*_]/g, "").trim();
 var STORY_POINTS = /\bStory[ \t]*Points?\b/i;
 var SP_ALONE = /^SPs?$/i;
 var POINTS = /^~?\d+(?:\.\d+)?(?:[ \t]*[-–][ \t]*\d+(?:\.\d+)?)?[ \t]*(?:SPs?|pts?|points?)?$/i;
@@ -53663,13 +53930,18 @@ var REQUIREMENT_HEADERS = /* @__PURE__ */ new Set([
   "REQUIREMENTS"
 ]);
 var REQUIREMENT_CELL = /^`?(?:FR|NFR(?:-[A-Z0-9]+)*)-\d+`?$/;
-var isOfRequirements = ({ header, rows }) => header.some((cell) => REQUIREMENT_HEADERS.has(plainCell(cell).toUpperCase())) || rows.some(([first]) => REQUIREMENT_CELL.test(first));
-function hasStoryPoints(table2) {
-  const { header, rows } = table2;
-  if (header.some((cell) => STORY_POINTS.test(plainCell(cell))))
-    return true;
-  const units = [...header.keys()].filter((at) => SP_ALONE.test(plainCell(header[at])));
-  return isOfRequirements(table2) && rows.some((row2) => units.some((at) => POINTS.test(plainCell(row2[at]))));
+var proved = provedTable("the column of story points", STORY_POINTS_TABLE);
+var some2 = (rows, counts) => proved.select(rows, counts).found;
+function hasStoryPoints({ header, rows }) {
+  const names = header.map(plainCell);
+  const isAmount = (row2, at) => proved.answer(`amount	${cell(SP_ALONE.test(names[at]))}${cell(POINTS.test(plainCell(row2[at])))}`) === "1";
+  const facts = [
+    some2(names, (name325) => STORY_POINTS.test(name325)),
+    some2(names, (name325) => REQUIREMENT_HEADERS.has(name325.toUpperCase())),
+    some2(rows, ([first]) => REQUIREMENT_CELL.test(first)),
+    some2(rows, (row2) => some2(names.keys(), (at) => isAmount(row2, at)))
+  ];
+  return proved.answer(`story_points	${facts.map(cell).join("")}`) === "present";
 }
 function checkSPNotInFRTable(content, sectionType) {
   return sectionTables(content).filter(hasStoryPoints).map(({ headerLine }) => makeViolation("sp_not_in_fr_table", sectionType, "FR table contains Story Points column \u2014 SP belongs only in Implementation Roadmap", headerLine));
@@ -54924,20 +55196,22 @@ function extractIds(content, sectionName) {
 var DEPENDENT_ID = /\b(?:FR|US|STORY|AC)-\d+\b/g;
 var OPENING_ID = /^[\s#>|*_+-]*(?:\d+[.)]\s+)?[*_`]*((?:FR|US|STORY|AC)-\d+)\b/;
 function addDependencies(content, adjacency) {
-  let opened = "";
-  let named = opened;
+  const items = { on_line: "", opened: "", named: "", nobody: "" };
   for (const line of content.split(/\r?\n/)) {
-    if (/^ {0,3}#{1,6}\s/.test(line))
-      opened = named = "";
-    opened = OPENING_ID.exec(line)?.[1] ?? opened;
+    const heading2 = /^ {0,3}#{1,6}\s/.test(line);
+    const opens = OPENING_ID.exec(line)?.[1] ?? "";
+    if (heading2)
+      items.named = "";
+    items.opened = { this: opens, none: "", same: items.opened }[standsUnder({ heading: heading2, opensItem: opens !== "" })];
     for (const match of line.matchAll(/Depends\s*(?:On|on)([^|]*)/g)) {
-      const owner = line.slice(0, match.index).match(DEPENDENT_ID)?.at(-1) ?? (opened || named);
+      items.on_line = line.slice(0, match.index).match(DEPENDENT_ID)?.at(-1) ?? "";
+      const owner = items[ownerOf({ onLine: items.on_line !== "", opened: items.opened !== "", named: items.named !== "" })];
       const dependencies325 = adjacency.get(owner) ?? /* @__PURE__ */ new Set();
       for (const [id] of match[1].matchAll(DEPENDENT_ID))
         dependencies325.add(id);
       adjacency.set(owner, dependencies325);
     }
-    named = line.match(DEPENDENT_ID)?.at(-1) ?? named;
+    items.named = line.match(DEPENDENT_ID)?.at(-1) ?? items.named;
   }
 }
 function detectCycles(adjacency) {
@@ -58138,14 +58412,14 @@ function clarificationSourceId(round3, index2) {
 }
 function deriveDefineDecisions(state) {
   const scope2 = state.scope_decision ? [{ id: SCOPE_DECISION_SOURCE_ID, ...state.scope_decision }] : [];
-  const clarifications = [...scope2, ...state.clarifications.flatMap(({ round: round3, question, answer }, index2) => answer?.trim() ? [{ id: clarificationSourceId(round3, index2), question, answer }] : [])];
+  const clarifications = [...scope2, ...state.clarifications.flatMap(({ round: round3, question, answer: answer2 }, index2) => answer2?.trim() ? [{ id: clarificationSourceId(round3, index2), question, answer: answer2 }] : [])];
   const byTarget = /* @__PURE__ */ new Map();
   const sources = [
     { id: "user-request", answer: state.feature_description },
     ...clarifications
   ];
-  for (const { id, answer } of sources) {
-    for (const { policy } of readPublicationPolicies(answer)) {
+  for (const { id, answer: answer2 } of sources) {
+    for (const { policy } of readPublicationPolicies(answer2)) {
       const group = byTarget.get(policy.key);
       if (!group) {
         byTarget.set(policy.key, [{ ...policy, sources: [id] }]);
@@ -58518,18 +58792,18 @@ function operatorTurns(state) {
       question: revised.acceptance.text + "\n" + revised.question,
       answer: revision.clarification
     }] : [],
-    ...state.clarifications.flatMap(({ question, answer }, index2) => answer?.trim() ? [{ question_source: "question-" + index2, answer_source: "answer-" + index2, question, answer }] : [])
+    ...state.clarifications.flatMap(({ question, answer: answer2 }, index2) => answer2?.trim() ? [{ question_source: "question-" + index2, answer_source: "answer-" + index2, question, answer: answer2 }] : [])
   ];
 }
 function operatorAnswers(state) {
-  return operatorTurns(state).map(({ question, answer }) => ({ question, answer }));
+  return operatorTurns(state).map(({ question, answer: answer2 }) => ({ question, answer: answer2 }));
 }
 function reviewSources(state) {
   return [
     { source_id: "request", kind: "operator", text: state.feature_description },
-    ...operatorTurns(state).flatMap(({ question_source, answer_source, question, answer }) => [
+    ...operatorTurns(state).flatMap(({ question_source, answer_source, question, answer: answer2 }) => [
       { source_id: question_source, kind: "clarification_question", text: question },
-      { source_id: answer_source, kind: "operator", text: answer }
+      { source_id: answer_source, kind: "operator", text: answer2 }
     ]),
     ...documentSections(state.sections).map(({ type, content }, index2) => ({
       source_id: "section-" + index2,
@@ -58700,7 +58974,7 @@ function reviewSemanticCoverage(state, result, receipts) {
   const answered = attemptRecord(digest, ask.attempt);
   if ("axes" in judged)
     return { state: withRecord(state, { ...answered, axes: judged.axes }) };
-  if (!ask.refused.includes(judged.refused)) {
+  if (afterReply({ usable: false, heardBefore: ask.refused.includes(judged.refused) }) === "again") {
     const retry = unusedAttempt(state, digest, ask.attempt + 1);
     const retrying = withRecord(state, { digest, attempt: retry, pending: [...ask.refused, judged.refused], reply_refusal: judged.refused });
     return { state: retrying, action: semanticAction(state, digest, prompt, retry) };
@@ -58770,77 +59044,560 @@ function deterministicViolationsLine({ violations }) {
   return `${DETERMINISTIC_VIOLATIONS_PREFIX}${violations.length} in the whole document (${blocking.length} blocking, ${critical} of them critical; ${advisory} advisory, which block nothing)`;
 }
 
-// packages/orchestration/dist/decisions/policy-status.table.js
-var POLICY_STATUS_TABLE = {
-  "false/false/quiet/quiet": "pass",
-  "false/false/quiet/warn": "pass",
-  "false/false/quiet/ask": "needs_attention",
-  "false/false/quiet/block": "blocked",
-  "false/false/warn/quiet": "pass",
-  "false/false/warn/warn": "pass",
-  "false/false/warn/ask": "needs_attention",
-  "false/false/warn/block": "blocked",
-  "false/false/ask/quiet": "needs_attention",
-  "false/false/ask/warn": "needs_attention",
-  "false/false/ask/ask": "needs_attention",
-  "false/false/ask/block": "blocked",
-  "false/false/block/quiet": "blocked",
-  "false/false/block/warn": "blocked",
-  "false/false/block/ask": "blocked",
-  "false/false/block/block": "blocked",
-  "false/true/quiet/quiet": "blocked",
-  "false/true/quiet/warn": "blocked",
-  "false/true/quiet/ask": "blocked",
-  "false/true/quiet/block": "blocked",
-  "false/true/warn/quiet": "blocked",
-  "false/true/warn/warn": "blocked",
-  "false/true/warn/ask": "blocked",
-  "false/true/warn/block": "blocked",
-  "false/true/ask/quiet": "blocked",
-  "false/true/ask/warn": "blocked",
-  "false/true/ask/ask": "blocked",
-  "false/true/ask/block": "blocked",
-  "false/true/block/quiet": "blocked",
-  "false/true/block/warn": "blocked",
-  "false/true/block/ask": "blocked",
-  "false/true/block/block": "blocked",
-  "true/false/quiet/quiet": "blocked",
-  "true/false/quiet/warn": "blocked",
-  "true/false/quiet/ask": "blocked",
-  "true/false/quiet/block": "blocked",
-  "true/false/warn/quiet": "blocked",
-  "true/false/warn/warn": "blocked",
-  "true/false/warn/ask": "blocked",
-  "true/false/warn/block": "blocked",
-  "true/false/ask/quiet": "blocked",
-  "true/false/ask/warn": "blocked",
-  "true/false/ask/ask": "blocked",
-  "true/false/ask/block": "blocked",
-  "true/false/block/quiet": "blocked",
-  "true/false/block/warn": "blocked",
-  "true/false/block/ask": "blocked",
-  "true/false/block/block": "blocked",
-  "true/true/quiet/quiet": "blocked",
-  "true/true/quiet/warn": "blocked",
-  "true/true/quiet/ask": "blocked",
-  "true/true/quiet/block": "blocked",
-  "true/true/warn/quiet": "blocked",
-  "true/true/warn/warn": "blocked",
-  "true/true/warn/ask": "blocked",
-  "true/true/warn/block": "blocked",
-  "true/true/ask/quiet": "blocked",
-  "true/true/ask/warn": "blocked",
-  "true/true/ask/ask": "blocked",
-  "true/true/ask/block": "blocked",
-  "true/true/block/quiet": "blocked",
-  "true/true/block/warn": "blocked",
-  "true/true/block/ask": "blocked",
-  "true/true/block/block": "blocked"
-};
+// packages/orchestration/dist/decisions/verification-policy.table.js
+var VERIFICATION_POLICY_TABLE = `status	define_finding	blocking_claim	unsampled	unsampled_asks	unsampled_blocks	disagreement	disagreement_asks	disagreement_blocks	status
+status	0	0	0	0	0	0	0	0	pass
+status	0	0	0	0	0	0	0	1	pass
+status	0	0	0	0	0	0	1	0	pass
+status	0	0	0	0	0	0	1	1	pass
+status	0	0	0	0	0	1	0	0	pass
+status	0	0	0	0	0	1	0	1	blocked
+status	0	0	0	0	0	1	1	0	needs_attention
+status	0	0	0	0	0	1	1	1	blocked
+status	0	0	0	0	1	0	0	0	pass
+status	0	0	0	0	1	0	0	1	pass
+status	0	0	0	0	1	0	1	0	pass
+status	0	0	0	0	1	0	1	1	pass
+status	0	0	0	0	1	1	0	0	pass
+status	0	0	0	0	1	1	0	1	blocked
+status	0	0	0	0	1	1	1	0	needs_attention
+status	0	0	0	0	1	1	1	1	blocked
+status	0	0	0	1	0	0	0	0	pass
+status	0	0	0	1	0	0	0	1	pass
+status	0	0	0	1	0	0	1	0	pass
+status	0	0	0	1	0	0	1	1	pass
+status	0	0	0	1	0	1	0	0	pass
+status	0	0	0	1	0	1	0	1	blocked
+status	0	0	0	1	0	1	1	0	needs_attention
+status	0	0	0	1	0	1	1	1	blocked
+status	0	0	0	1	1	0	0	0	pass
+status	0	0	0	1	1	0	0	1	pass
+status	0	0	0	1	1	0	1	0	pass
+status	0	0	0	1	1	0	1	1	pass
+status	0	0	0	1	1	1	0	0	pass
+status	0	0	0	1	1	1	0	1	blocked
+status	0	0	0	1	1	1	1	0	needs_attention
+status	0	0	0	1	1	1	1	1	blocked
+status	0	0	1	0	0	0	0	0	pass
+status	0	0	1	0	0	0	0	1	pass
+status	0	0	1	0	0	0	1	0	pass
+status	0	0	1	0	0	0	1	1	pass
+status	0	0	1	0	0	1	0	0	pass
+status	0	0	1	0	0	1	0	1	blocked
+status	0	0	1	0	0	1	1	0	needs_attention
+status	0	0	1	0	0	1	1	1	blocked
+status	0	0	1	0	1	0	0	0	blocked
+status	0	0	1	0	1	0	0	1	blocked
+status	0	0	1	0	1	0	1	0	blocked
+status	0	0	1	0	1	0	1	1	blocked
+status	0	0	1	0	1	1	0	0	blocked
+status	0	0	1	0	1	1	0	1	blocked
+status	0	0	1	0	1	1	1	0	blocked
+status	0	0	1	0	1	1	1	1	blocked
+status	0	0	1	1	0	0	0	0	needs_attention
+status	0	0	1	1	0	0	0	1	needs_attention
+status	0	0	1	1	0	0	1	0	needs_attention
+status	0	0	1	1	0	0	1	1	needs_attention
+status	0	0	1	1	0	1	0	0	needs_attention
+status	0	0	1	1	0	1	0	1	blocked
+status	0	0	1	1	0	1	1	0	needs_attention
+status	0	0	1	1	0	1	1	1	blocked
+status	0	0	1	1	1	0	0	0	blocked
+status	0	0	1	1	1	0	0	1	blocked
+status	0	0	1	1	1	0	1	0	blocked
+status	0	0	1	1	1	0	1	1	blocked
+status	0	0	1	1	1	1	0	0	blocked
+status	0	0	1	1	1	1	0	1	blocked
+status	0	0	1	1	1	1	1	0	blocked
+status	0	0	1	1	1	1	1	1	blocked
+status	0	1	0	0	0	0	0	0	blocked
+status	0	1	0	0	0	0	0	1	blocked
+status	0	1	0	0	0	0	1	0	blocked
+status	0	1	0	0	0	0	1	1	blocked
+status	0	1	0	0	0	1	0	0	blocked
+status	0	1	0	0	0	1	0	1	blocked
+status	0	1	0	0	0	1	1	0	blocked
+status	0	1	0	0	0	1	1	1	blocked
+status	0	1	0	0	1	0	0	0	blocked
+status	0	1	0	0	1	0	0	1	blocked
+status	0	1	0	0	1	0	1	0	blocked
+status	0	1	0	0	1	0	1	1	blocked
+status	0	1	0	0	1	1	0	0	blocked
+status	0	1	0	0	1	1	0	1	blocked
+status	0	1	0	0	1	1	1	0	blocked
+status	0	1	0	0	1	1	1	1	blocked
+status	0	1	0	1	0	0	0	0	blocked
+status	0	1	0	1	0	0	0	1	blocked
+status	0	1	0	1	0	0	1	0	blocked
+status	0	1	0	1	0	0	1	1	blocked
+status	0	1	0	1	0	1	0	0	blocked
+status	0	1	0	1	0	1	0	1	blocked
+status	0	1	0	1	0	1	1	0	blocked
+status	0	1	0	1	0	1	1	1	blocked
+status	0	1	0	1	1	0	0	0	blocked
+status	0	1	0	1	1	0	0	1	blocked
+status	0	1	0	1	1	0	1	0	blocked
+status	0	1	0	1	1	0	1	1	blocked
+status	0	1	0	1	1	1	0	0	blocked
+status	0	1	0	1	1	1	0	1	blocked
+status	0	1	0	1	1	1	1	0	blocked
+status	0	1	0	1	1	1	1	1	blocked
+status	0	1	1	0	0	0	0	0	blocked
+status	0	1	1	0	0	0	0	1	blocked
+status	0	1	1	0	0	0	1	0	blocked
+status	0	1	1	0	0	0	1	1	blocked
+status	0	1	1	0	0	1	0	0	blocked
+status	0	1	1	0	0	1	0	1	blocked
+status	0	1	1	0	0	1	1	0	blocked
+status	0	1	1	0	0	1	1	1	blocked
+status	0	1	1	0	1	0	0	0	blocked
+status	0	1	1	0	1	0	0	1	blocked
+status	0	1	1	0	1	0	1	0	blocked
+status	0	1	1	0	1	0	1	1	blocked
+status	0	1	1	0	1	1	0	0	blocked
+status	0	1	1	0	1	1	0	1	blocked
+status	0	1	1	0	1	1	1	0	blocked
+status	0	1	1	0	1	1	1	1	blocked
+status	0	1	1	1	0	0	0	0	blocked
+status	0	1	1	1	0	0	0	1	blocked
+status	0	1	1	1	0	0	1	0	blocked
+status	0	1	1	1	0	0	1	1	blocked
+status	0	1	1	1	0	1	0	0	blocked
+status	0	1	1	1	0	1	0	1	blocked
+status	0	1	1	1	0	1	1	0	blocked
+status	0	1	1	1	0	1	1	1	blocked
+status	0	1	1	1	1	0	0	0	blocked
+status	0	1	1	1	1	0	0	1	blocked
+status	0	1	1	1	1	0	1	0	blocked
+status	0	1	1	1	1	0	1	1	blocked
+status	0	1	1	1	1	1	0	0	blocked
+status	0	1	1	1	1	1	0	1	blocked
+status	0	1	1	1	1	1	1	0	blocked
+status	0	1	1	1	1	1	1	1	blocked
+status	1	0	0	0	0	0	0	0	blocked
+status	1	0	0	0	0	0	0	1	blocked
+status	1	0	0	0	0	0	1	0	blocked
+status	1	0	0	0	0	0	1	1	blocked
+status	1	0	0	0	0	1	0	0	blocked
+status	1	0	0	0	0	1	0	1	blocked
+status	1	0	0	0	0	1	1	0	blocked
+status	1	0	0	0	0	1	1	1	blocked
+status	1	0	0	0	1	0	0	0	blocked
+status	1	0	0	0	1	0	0	1	blocked
+status	1	0	0	0	1	0	1	0	blocked
+status	1	0	0	0	1	0	1	1	blocked
+status	1	0	0	0	1	1	0	0	blocked
+status	1	0	0	0	1	1	0	1	blocked
+status	1	0	0	0	1	1	1	0	blocked
+status	1	0	0	0	1	1	1	1	blocked
+status	1	0	0	1	0	0	0	0	blocked
+status	1	0	0	1	0	0	0	1	blocked
+status	1	0	0	1	0	0	1	0	blocked
+status	1	0	0	1	0	0	1	1	blocked
+status	1	0	0	1	0	1	0	0	blocked
+status	1	0	0	1	0	1	0	1	blocked
+status	1	0	0	1	0	1	1	0	blocked
+status	1	0	0	1	0	1	1	1	blocked
+status	1	0	0	1	1	0	0	0	blocked
+status	1	0	0	1	1	0	0	1	blocked
+status	1	0	0	1	1	0	1	0	blocked
+status	1	0	0	1	1	0	1	1	blocked
+status	1	0	0	1	1	1	0	0	blocked
+status	1	0	0	1	1	1	0	1	blocked
+status	1	0	0	1	1	1	1	0	blocked
+status	1	0	0	1	1	1	1	1	blocked
+status	1	0	1	0	0	0	0	0	blocked
+status	1	0	1	0	0	0	0	1	blocked
+status	1	0	1	0	0	0	1	0	blocked
+status	1	0	1	0	0	0	1	1	blocked
+status	1	0	1	0	0	1	0	0	blocked
+status	1	0	1	0	0	1	0	1	blocked
+status	1	0	1	0	0	1	1	0	blocked
+status	1	0	1	0	0	1	1	1	blocked
+status	1	0	1	0	1	0	0	0	blocked
+status	1	0	1	0	1	0	0	1	blocked
+status	1	0	1	0	1	0	1	0	blocked
+status	1	0	1	0	1	0	1	1	blocked
+status	1	0	1	0	1	1	0	0	blocked
+status	1	0	1	0	1	1	0	1	blocked
+status	1	0	1	0	1	1	1	0	blocked
+status	1	0	1	0	1	1	1	1	blocked
+status	1	0	1	1	0	0	0	0	blocked
+status	1	0	1	1	0	0	0	1	blocked
+status	1	0	1	1	0	0	1	0	blocked
+status	1	0	1	1	0	0	1	1	blocked
+status	1	0	1	1	0	1	0	0	blocked
+status	1	0	1	1	0	1	0	1	blocked
+status	1	0	1	1	0	1	1	0	blocked
+status	1	0	1	1	0	1	1	1	blocked
+status	1	0	1	1	1	0	0	0	blocked
+status	1	0	1	1	1	0	0	1	blocked
+status	1	0	1	1	1	0	1	0	blocked
+status	1	0	1	1	1	0	1	1	blocked
+status	1	0	1	1	1	1	0	0	blocked
+status	1	0	1	1	1	1	0	1	blocked
+status	1	0	1	1	1	1	1	0	blocked
+status	1	0	1	1	1	1	1	1	blocked
+status	1	1	0	0	0	0	0	0	blocked
+status	1	1	0	0	0	0	0	1	blocked
+status	1	1	0	0	0	0	1	0	blocked
+status	1	1	0	0	0	0	1	1	blocked
+status	1	1	0	0	0	1	0	0	blocked
+status	1	1	0	0	0	1	0	1	blocked
+status	1	1	0	0	0	1	1	0	blocked
+status	1	1	0	0	0	1	1	1	blocked
+status	1	1	0	0	1	0	0	0	blocked
+status	1	1	0	0	1	0	0	1	blocked
+status	1	1	0	0	1	0	1	0	blocked
+status	1	1	0	0	1	0	1	1	blocked
+status	1	1	0	0	1	1	0	0	blocked
+status	1	1	0	0	1	1	0	1	blocked
+status	1	1	0	0	1	1	1	0	blocked
+status	1	1	0	0	1	1	1	1	blocked
+status	1	1	0	1	0	0	0	0	blocked
+status	1	1	0	1	0	0	0	1	blocked
+status	1	1	0	1	0	0	1	0	blocked
+status	1	1	0	1	0	0	1	1	blocked
+status	1	1	0	1	0	1	0	0	blocked
+status	1	1	0	1	0	1	0	1	blocked
+status	1	1	0	1	0	1	1	0	blocked
+status	1	1	0	1	0	1	1	1	blocked
+status	1	1	0	1	1	0	0	0	blocked
+status	1	1	0	1	1	0	0	1	blocked
+status	1	1	0	1	1	0	1	0	blocked
+status	1	1	0	1	1	0	1	1	blocked
+status	1	1	0	1	1	1	0	0	blocked
+status	1	1	0	1	1	1	0	1	blocked
+status	1	1	0	1	1	1	1	0	blocked
+status	1	1	0	1	1	1	1	1	blocked
+status	1	1	1	0	0	0	0	0	blocked
+status	1	1	1	0	0	0	0	1	blocked
+status	1	1	1	0	0	0	1	0	blocked
+status	1	1	1	0	0	0	1	1	blocked
+status	1	1	1	0	0	1	0	0	blocked
+status	1	1	1	0	0	1	0	1	blocked
+status	1	1	1	0	0	1	1	0	blocked
+status	1	1	1	0	0	1	1	1	blocked
+status	1	1	1	0	1	0	0	0	blocked
+status	1	1	1	0	1	0	0	1	blocked
+status	1	1	1	0	1	0	1	0	blocked
+status	1	1	1	0	1	0	1	1	blocked
+status	1	1	1	0	1	1	0	0	blocked
+status	1	1	1	0	1	1	0	1	blocked
+status	1	1	1	0	1	1	1	0	blocked
+status	1	1	1	0	1	1	1	1	blocked
+status	1	1	1	1	0	0	0	0	blocked
+status	1	1	1	1	0	0	0	1	blocked
+status	1	1	1	1	0	0	1	0	blocked
+status	1	1	1	1	0	0	1	1	blocked
+status	1	1	1	1	0	1	0	0	blocked
+status	1	1	1	1	0	1	0	1	blocked
+status	1	1	1	1	0	1	1	0	blocked
+status	1	1	1	1	0	1	1	1	blocked
+status	1	1	1	1	1	0	0	0	blocked
+status	1	1	1	1	1	0	0	1	blocked
+status	1	1	1	1	1	0	1	0	blocked
+status	1	1	1	1	1	0	1	1	blocked
+status	1	1	1	1	1	1	0	0	blocked
+status	1	1	1	1	1	1	0	1	blocked
+status	1	1	1	1	1	1	1	0	blocked
+status	1	1	1	1	1	1	1	1	blocked
+held	before	counts	held
+held	0	0	0
+held	0	1	1
+held	1	0	1
+held	1	1	1
+heard	judged	some_model	other_model	other_verdict	by_rule	names_model	same_model	same_verdict	heard
+heard	0	0	0	0	0	0	0	0	1	0	0	0
+heard	0	0	0	0	0	0	0	1	1	0	0	0
+heard	0	0	0	0	0	0	1	0	1	0	0	0
+heard	0	0	0	0	0	0	1	1	1	0	0	0
+heard	0	0	0	0	0	1	0	0	1	1	0	0
+heard	0	0	0	0	0	1	0	1	1	1	0	0
+heard	0	0	0	0	0	1	1	0	1	1	0	0
+heard	0	0	0	0	0	1	1	1	1	1	0	0
+heard	0	0	0	0	1	0	0	0	0	0	0	0
+heard	0	0	0	0	1	0	0	1	0	0	0	0
+heard	0	0	0	0	1	0	1	0	0	0	0	0
+heard	0	0	0	0	1	0	1	1	0	0	0	0
+heard	0	0	0	0	1	1	0	0	0	0	0	0
+heard	0	0	0	0	1	1	0	1	0	0	0	0
+heard	0	0	0	0	1	1	1	0	0	0	0	0
+heard	0	0	0	0	1	1	1	1	0	0	0	0
+heard	0	0	0	1	0	0	0	0	1	0	0	0
+heard	0	0	0	1	0	0	0	1	1	0	0	0
+heard	0	0	0	1	0	0	1	0	1	0	0	0
+heard	0	0	0	1	0	0	1	1	1	0	0	0
+heard	0	0	0	1	0	1	0	0	1	1	0	0
+heard	0	0	0	1	0	1	0	1	1	1	0	0
+heard	0	0	0	1	0	1	1	0	1	1	0	0
+heard	0	0	0	1	0	1	1	1	1	1	0	0
+heard	0	0	0	1	1	0	0	0	0	0	0	0
+heard	0	0	0	1	1	0	0	1	0	0	0	0
+heard	0	0	0	1	1	0	1	0	0	0	0	0
+heard	0	0	0	1	1	0	1	1	0	0	0	0
+heard	0	0	0	1	1	1	0	0	0	0	0	0
+heard	0	0	0	1	1	1	0	1	0	0	0	0
+heard	0	0	0	1	1	1	1	0	0	0	0	0
+heard	0	0	0	1	1	1	1	1	0	0	0	0
+heard	0	0	1	0	0	0	0	0	1	0	0	0
+heard	0	0	1	0	0	0	0	1	1	0	0	0
+heard	0	0	1	0	0	0	1	0	1	0	0	0
+heard	0	0	1	0	0	0	1	1	1	0	0	0
+heard	0	0	1	0	0	1	0	0	1	1	0	0
+heard	0	0	1	0	0	1	0	1	1	1	0	0
+heard	0	0	1	0	0	1	1	0	1	1	0	0
+heard	0	0	1	0	0	1	1	1	1	1	0	0
+heard	0	0	1	0	1	0	0	0	0	0	0	0
+heard	0	0	1	0	1	0	0	1	0	0	0	0
+heard	0	0	1	0	1	0	1	0	0	0	0	0
+heard	0	0	1	0	1	0	1	1	0	0	0	0
+heard	0	0	1	0	1	1	0	0	0	0	0	0
+heard	0	0	1	0	1	1	0	1	0	0	0	0
+heard	0	0	1	0	1	1	1	0	0	0	0	0
+heard	0	0	1	0	1	1	1	1	0	0	0	0
+heard	0	0	1	1	0	0	0	0	1	0	0	0
+heard	0	0	1	1	0	0	0	1	1	0	0	0
+heard	0	0	1	1	0	0	1	0	1	0	0	0
+heard	0	0	1	1	0	0	1	1	1	0	0	0
+heard	0	0	1	1	0	1	0	0	1	1	0	0
+heard	0	0	1	1	0	1	0	1	1	1	0	0
+heard	0	0	1	1	0	1	1	0	1	1	0	0
+heard	0	0	1	1	0	1	1	1	1	1	0	0
+heard	0	0	1	1	1	0	0	0	0	0	0	0
+heard	0	0	1	1	1	0	0	1	0	0	0	0
+heard	0	0	1	1	1	0	1	0	0	0	0	0
+heard	0	0	1	1	1	0	1	1	0	0	0	0
+heard	0	0	1	1	1	1	0	0	0	0	0	0
+heard	0	0	1	1	1	1	0	1	0	0	0	0
+heard	0	0	1	1	1	1	1	0	0	0	0	0
+heard	0	0	1	1	1	1	1	1	0	0	0	0
+heard	0	1	0	0	0	0	0	0	1	1	0	0
+heard	0	1	0	0	0	0	0	1	1	1	0	0
+heard	0	1	0	0	0	0	1	0	1	1	0	0
+heard	0	1	0	0	0	0	1	1	1	1	0	0
+heard	0	1	0	0	0	1	0	0	1	1	1	1
+heard	0	1	0	0	0	1	0	1	1	1	1	0
+heard	0	1	0	0	0	1	1	0	1	1	0	1
+heard	0	1	0	0	0	1	1	1	1	1	0	0
+heard	0	1	0	0	1	0	0	0	1	1	0	0
+heard	0	1	0	0	1	0	0	1	1	1	0	0
+heard	0	1	0	0	1	0	1	0	1	1	0	0
+heard	0	1	0	0	1	0	1	1	1	1	0	0
+heard	0	1	0	0	1	1	0	0	1	1	0	0
+heard	0	1	0	0	1	1	0	1	1	1	0	0
+heard	0	1	0	0	1	1	1	0	1	1	0	0
+heard	0	1	0	0	1	1	1	1	1	1	0	0
+heard	0	1	0	1	0	0	0	0	1	1	0	1
+heard	0	1	0	1	0	0	0	1	1	1	0	1
+heard	0	1	0	1	0	0	1	0	1	1	0	1
+heard	0	1	0	1	0	0	1	1	1	1	0	1
+heard	0	1	0	1	0	1	0	0	1	1	1	1
+heard	0	1	0	1	0	1	0	1	1	1	1	1
+heard	0	1	0	1	0	1	1	0	1	1	0	1
+heard	0	1	0	1	0	1	1	1	1	1	0	1
+heard	0	1	0	1	1	0	0	0	1	1	0	1
+heard	0	1	0	1	1	0	0	1	1	1	0	1
+heard	0	1	0	1	1	0	1	0	1	1	0	1
+heard	0	1	0	1	1	0	1	1	1	1	0	1
+heard	0	1	0	1	1	1	0	0	1	1	0	1
+heard	0	1	0	1	1	1	0	1	1	1	0	1
+heard	0	1	0	1	1	1	1	0	1	1	0	1
+heard	0	1	0	1	1	1	1	1	1	1	0	1
+heard	0	1	1	0	0	0	0	0	1	1	1	0
+heard	0	1	1	0	0	0	0	1	1	1	1	0
+heard	0	1	1	0	0	0	1	0	1	1	1	0
+heard	0	1	1	0	0	0	1	1	1	1	1	0
+heard	0	1	1	0	0	1	0	0	1	1	1	1
+heard	0	1	1	0	0	1	0	1	1	1	1	0
+heard	0	1	1	0	0	1	1	0	1	1	1	1
+heard	0	1	1	0	0	1	1	1	1	1	1	0
+heard	0	1	1	0	1	0	0	0	1	1	1	0
+heard	0	1	1	0	1	0	0	1	1	1	1	0
+heard	0	1	1	0	1	0	1	0	1	1	1	0
+heard	0	1	1	0	1	0	1	1	1	1	1	0
+heard	0	1	1	0	1	1	0	0	1	1	1	0
+heard	0	1	1	0	1	1	0	1	1	1	1	0
+heard	0	1	1	0	1	1	1	0	1	1	1	0
+heard	0	1	1	0	1	1	1	1	1	1	1	0
+heard	0	1	1	1	0	0	0	0	1	1	1	1
+heard	0	1	1	1	0	0	0	1	1	1	1	1
+heard	0	1	1	1	0	0	1	0	1	1	1	1
+heard	0	1	1	1	0	0	1	1	1	1	1	1
+heard	0	1	1	1	0	1	0	0	1	1	1	1
+heard	0	1	1	1	0	1	0	1	1	1	1	1
+heard	0	1	1	1	0	1	1	0	1	1	1	1
+heard	0	1	1	1	0	1	1	1	1	1	1	1
+heard	0	1	1	1	1	0	0	0	1	1	1	1
+heard	0	1	1	1	1	0	0	1	1	1	1	1
+heard	0	1	1	1	1	0	1	0	1	1	1	1
+heard	0	1	1	1	1	0	1	1	1	1	1	1
+heard	0	1	1	1	1	1	0	0	1	1	1	1
+heard	0	1	1	1	1	1	0	1	1	1	1	1
+heard	0	1	1	1	1	1	1	0	1	1	1	1
+heard	0	1	1	1	1	1	1	1	1	1	1	1
+heard	1	0	0	0	0	0	0	0	1	0	0	0
+heard	1	0	0	0	0	0	0	1	1	0	0	0
+heard	1	0	0	0	0	0	1	0	1	0	0	0
+heard	1	0	0	0	0	0	1	1	1	0	0	0
+heard	1	0	0	0	0	1	0	0	1	1	0	0
+heard	1	0	0	0	0	1	0	1	1	1	0	0
+heard	1	0	0	0	0	1	1	0	1	1	0	0
+heard	1	0	0	0	0	1	1	1	1	1	0	0
+heard	1	0	0	0	1	0	0	0	1	0	0	0
+heard	1	0	0	0	1	0	0	1	1	0	0	0
+heard	1	0	0	0	1	0	1	0	1	0	0	0
+heard	1	0	0	0	1	0	1	1	1	0	0	0
+heard	1	0	0	0	1	1	0	0	1	0	0	0
+heard	1	0	0	0	1	1	0	1	1	0	0	0
+heard	1	0	0	0	1	1	1	0	1	0	0	0
+heard	1	0	0	0	1	1	1	1	1	0	0	0
+heard	1	0	0	1	0	0	0	0	1	0	0	0
+heard	1	0	0	1	0	0	0	1	1	0	0	0
+heard	1	0	0	1	0	0	1	0	1	0	0	0
+heard	1	0	0	1	0	0	1	1	1	0	0	0
+heard	1	0	0	1	0	1	0	0	1	1	0	0
+heard	1	0	0	1	0	1	0	1	1	1	0	0
+heard	1	0	0	1	0	1	1	0	1	1	0	0
+heard	1	0	0	1	0	1	1	1	1	1	0	0
+heard	1	0	0	1	1	0	0	0	1	0	0	0
+heard	1	0	0	1	1	0	0	1	1	0	0	0
+heard	1	0	0	1	1	0	1	0	1	0	0	0
+heard	1	0	0	1	1	0	1	1	1	0	0	0
+heard	1	0	0	1	1	1	0	0	1	0	0	0
+heard	1	0	0	1	1	1	0	1	1	0	0	0
+heard	1	0	0	1	1	1	1	0	1	0	0	0
+heard	1	0	0	1	1	1	1	1	1	0	0	0
+heard	1	0	1	0	0	0	0	0	1	0	0	0
+heard	1	0	1	0	0	0	0	1	1	0	0	0
+heard	1	0	1	0	0	0	1	0	1	0	0	0
+heard	1	0	1	0	0	0	1	1	1	0	0	0
+heard	1	0	1	0	0	1	0	0	1	1	0	0
+heard	1	0	1	0	0	1	0	1	1	1	0	0
+heard	1	0	1	0	0	1	1	0	1	1	0	0
+heard	1	0	1	0	0	1	1	1	1	1	0	0
+heard	1	0	1	0	1	0	0	0	1	0	0	0
+heard	1	0	1	0	1	0	0	1	1	0	0	0
+heard	1	0	1	0	1	0	1	0	1	0	0	0
+heard	1	0	1	0	1	0	1	1	1	0	0	0
+heard	1	0	1	0	1	1	0	0	1	0	0	0
+heard	1	0	1	0	1	1	0	1	1	0	0	0
+heard	1	0	1	0	1	1	1	0	1	0	0	0
+heard	1	0	1	0	1	1	1	1	1	0	0	0
+heard	1	0	1	1	0	0	0	0	1	0	0	0
+heard	1	0	1	1	0	0	0	1	1	0	0	0
+heard	1	0	1	1	0	0	1	0	1	0	0	0
+heard	1	0	1	1	0	0	1	1	1	0	0	0
+heard	1	0	1	1	0	1	0	0	1	1	0	0
+heard	1	0	1	1	0	1	0	1	1	1	0	0
+heard	1	0	1	1	0	1	1	0	1	1	0	0
+heard	1	0	1	1	0	1	1	1	1	1	0	0
+heard	1	0	1	1	1	0	0	0	1	0	0	0
+heard	1	0	1	1	1	0	0	1	1	0	0	0
+heard	1	0	1	1	1	0	1	0	1	0	0	0
+heard	1	0	1	1	1	0	1	1	1	0	0	0
+heard	1	0	1	1	1	1	0	0	1	0	0	0
+heard	1	0	1	1	1	1	0	1	1	0	0	0
+heard	1	0	1	1	1	1	1	0	1	0	0	0
+heard	1	0	1	1	1	1	1	1	1	0	0	0
+heard	1	1	0	0	0	0	0	0	1	1	0	0
+heard	1	1	0	0	0	0	0	1	1	1	0	0
+heard	1	1	0	0	0	0	1	0	1	1	0	0
+heard	1	1	0	0	0	0	1	1	1	1	0	0
+heard	1	1	0	0	0	1	0	0	1	1	1	1
+heard	1	1	0	0	0	1	0	1	1	1	1	0
+heard	1	1	0	0	0	1	1	0	1	1	0	1
+heard	1	1	0	0	0	1	1	1	1	1	0	0
+heard	1	1	0	0	1	0	0	0	1	1	0	0
+heard	1	1	0	0	1	0	0	1	1	1	0	0
+heard	1	1	0	0	1	0	1	0	1	1	0	0
+heard	1	1	0	0	1	0	1	1	1	1	0	0
+heard	1	1	0	0	1	1	0	0	1	1	0	0
+heard	1	1	0	0	1	1	0	1	1	1	0	0
+heard	1	1	0	0	1	1	1	0	1	1	0	0
+heard	1	1	0	0	1	1	1	1	1	1	0	0
+heard	1	1	0	1	0	0	0	0	1	1	0	1
+heard	1	1	0	1	0	0	0	1	1	1	0	1
+heard	1	1	0	1	0	0	1	0	1	1	0	1
+heard	1	1	0	1	0	0	1	1	1	1	0	1
+heard	1	1	0	1	0	1	0	0	1	1	1	1
+heard	1	1	0	1	0	1	0	1	1	1	1	1
+heard	1	1	0	1	0	1	1	0	1	1	0	1
+heard	1	1	0	1	0	1	1	1	1	1	0	1
+heard	1	1	0	1	1	0	0	0	1	1	0	1
+heard	1	1	0	1	1	0	0	1	1	1	0	1
+heard	1	1	0	1	1	0	1	0	1	1	0	1
+heard	1	1	0	1	1	0	1	1	1	1	0	1
+heard	1	1	0	1	1	1	0	0	1	1	0	1
+heard	1	1	0	1	1	1	0	1	1	1	0	1
+heard	1	1	0	1	1	1	1	0	1	1	0	1
+heard	1	1	0	1	1	1	1	1	1	1	0	1
+heard	1	1	1	0	0	0	0	0	1	1	1	0
+heard	1	1	1	0	0	0	0	1	1	1	1	0
+heard	1	1	1	0	0	0	1	0	1	1	1	0
+heard	1	1	1	0	0	0	1	1	1	1	1	0
+heard	1	1	1	0	0	1	0	0	1	1	1	1
+heard	1	1	1	0	0	1	0	1	1	1	1	0
+heard	1	1	1	0	0	1	1	0	1	1	1	1
+heard	1	1	1	0	0	1	1	1	1	1	1	0
+heard	1	1	1	0	1	0	0	0	1	1	1	0
+heard	1	1	1	0	1	0	0	1	1	1	1	0
+heard	1	1	1	0	1	0	1	0	1	1	1	0
+heard	1	1	1	0	1	0	1	1	1	1	1	0
+heard	1	1	1	0	1	1	0	0	1	1	1	0
+heard	1	1	1	0	1	1	0	1	1	1	1	0
+heard	1	1	1	0	1	1	1	0	1	1	1	0
+heard	1	1	1	0	1	1	1	1	1	1	1	0
+heard	1	1	1	1	0	0	0	0	1	1	1	1
+heard	1	1	1	1	0	0	0	1	1	1	1	1
+heard	1	1	1	1	0	0	1	0	1	1	1	1
+heard	1	1	1	1	0	0	1	1	1	1	1	1
+heard	1	1	1	1	0	1	0	0	1	1	1	1
+heard	1	1	1	1	0	1	0	1	1	1	1	1
+heard	1	1	1	1	0	1	1	0	1	1	1	1
+heard	1	1	1	1	0	1	1	1	1	1	1	1
+heard	1	1	1	1	1	0	0	0	1	1	1	1
+heard	1	1	1	1	1	0	0	1	1	1	1	1
+heard	1	1	1	1	1	0	1	0	1	1	1	1
+heard	1	1	1	1	1	0	1	1	1	1	1	1
+heard	1	1	1	1	1	1	0	0	1	1	1	1
+heard	1	1	1	1	1	1	0	1	1	1	1	1
+heard	1	1	1	1	1	1	1	0	1	1	1	1
+heard	1	1	1	1	1	1	1	1	1	1	1	1
+`;
 
-// packages/orchestration/dist/decisions/policy-status.js
+// packages/orchestration/dist/decisions/verification-policy.js
+var { answer, select: select3 } = provedTable("the verification policy", VERIFICATION_POLICY_TABLE);
+function checkCells({ fails, demand }) {
+  return cell(fails) + cell(demand === "ask") + cell(demand === "block");
+}
 function policyStatus(seen) {
-  return POLICY_STATUS_TABLE[`${seen.hasDefineFinding}/${seen.hasBlockingClaim}/${seen.unsampled}/${seen.disagreement}`];
+  const facts = cell(seen.hasDefineFinding) + cell(seen.hasBlockingClaim);
+  return answer(`status	${facts}${checkCells(seen.unsampled)}${checkCells(seen.disagreement)}`);
+}
+function blocksOn(blockOn, verdict) {
+  return select3(blockOn, (listed) => listed === verdict).found;
+}
+var NOTHING_YET = { soFar: "0	0	0	0" };
+var JUDGED = "1";
+var OF_A_MODEL = "1	1";
+var DISAGREEMENT = "1	1	1	1";
+function listen({ first, soFar }, it) {
+  const compared = first ?? it;
+  const cells = cell(it.judge.kind === "rule") + cell(Boolean(it.model)) + cell(it.model === compared.model) + cell(it.verdict === compared.verdict);
+  const next = answer(`heard	${soFar}	${cells}`);
+  return { first: first ?? (next.startsWith(OF_A_MODEL) ? it : void 0), soFar: next };
+}
+function hearJudges(verdicts) {
+  const claims = /* @__PURE__ */ new Map();
+  for (const it of verdicts)
+    claims.set(it.claim_id, listen(claims.get(it.claim_id) ?? NOTHING_YET, it));
+  const heard = [...claims].map(([claim2, { soFar }]) => ({ claim: claim2, soFar }));
+  const apart = select3(heard, ({ soFar }) => soFar === DISAGREEMENT);
+  return {
+    judged: heard.filter(({ soFar }) => soFar.startsWith(JUDGED)).length,
+    disagreements: { rows: apart.rows.map(({ claim: claim2 }) => claim2), found: apart.found }
+  };
 }
 
 // packages/orchestration/dist/handlers/verification-policy.js
@@ -58853,81 +59610,41 @@ var DEFAULT_VERIFICATION_POLICY = {
 function resolveVerificationPolicy(override) {
   return override ?? DEFAULT_VERIFICATION_POLICY;
 }
-function distinctSampledSubjectiveClaimIds(verdicts) {
-  const out = /* @__PURE__ */ new Set();
-  for (const v of verdicts) {
-    if (v.judge.kind !== "rule")
-      out.add(v.claim_id);
-  }
-  return out;
-}
-function crossModelDisagreements(verdicts) {
-  const verdictsByModelPerClaim = /* @__PURE__ */ new Map();
-  for (const v of verdicts) {
-    if (v.judge.kind === "rule" || !v.model)
-      continue;
-    const byModel = verdictsByModelPerClaim.get(v.claim_id) ?? /* @__PURE__ */ new Map();
-    const verdictSet = byModel.get(v.model) ?? /* @__PURE__ */ new Set();
-    verdictSet.add(v.verdict);
-    byModel.set(v.model, verdictSet);
-    verdictsByModelPerClaim.set(v.claim_id, byModel);
-  }
-  const out = [];
-  for (const [claimId, byModel] of verdictsByModelPerClaim) {
-    if (byModel.size < 2)
-      continue;
-    const distinctVerdicts = /* @__PURE__ */ new Set();
-    for (const verdictSet of byModel.values()) {
-      for (const verdict of verdictSet)
-        distinctVerdicts.add(verdict);
-    }
-    if (distinctVerdicts.size > 1)
-      out.push(claimId);
-  }
-  return out;
-}
 function evaluatePolicy(verification, policy, hasDefineFinding = false) {
   const verdicts = verification?.judge_verdicts ?? [];
   const totalSubjective = verification?.total_subjective_claims ?? 0;
-  const blockSet = new Set(policy.block_on);
-  const blockingClaims = [];
-  const seenBlocking = /* @__PURE__ */ new Set();
-  for (const v of verdicts) {
-    if (blockSet.has(v.verdict) && !seenBlocking.has(v.claim_id)) {
-      seenBlocking.add(v.claim_id);
-      blockingClaims.push(v.claim_id);
-    }
-  }
-  const sampledSubjective = distinctSampledSubjectiveClaimIds(verdicts);
-  const sampledRatio = totalSubjective > 0 ? sampledSubjective.size / totalSubjective : 1;
-  const unsampledRatio = totalSubjective > 0 ? 1 - sampledRatio : 0;
-  const ratioBreached = totalSubjective > 0 && sampledRatio < policy.min_subjective_sampled_ratio;
-  const disagreements = crossModelDisagreements(verdicts);
-  const unsampled = ratioBreached ? policy.on_unsampled_below_ratio : "quiet";
-  const disagreement2 = disagreements.length > 0 ? policy.on_cross_model_disagreement : "quiet";
+  const blocking = select3(verdicts, ({ verdict }) => blocksOn(policy.block_on, verdict));
+  const blockingClaims = [...new Set(blocking.rows.map(({ claim_id }) => claim_id))];
+  const { judged, disagreements } = hearJudges(verdicts);
+  const sampledRatio = totalSubjective > 0 ? judged / totalSubjective : 1;
+  const unsampled = {
+    fails: sampledRatio < policy.min_subjective_sampled_ratio,
+    demand: policy.on_unsampled_below_ratio
+  };
+  const disagreement2 = { fails: disagreements.found, demand: policy.on_cross_model_disagreement };
   return {
     status: policyStatus({
       hasDefineFinding,
-      hasBlockingClaim: blockingClaims.length > 0,
+      hasBlockingClaim: blocking.found,
       unsampled,
       disagreement: disagreement2
     }),
     blocking_claims: blockingClaims,
-    unsampled_ratio: unsampledRatio,
-    disagreements,
+    unsampled_ratio: 1 - sampledRatio,
+    disagreements: disagreements.rows,
     reasons: [
       ...blockingClaims.length === 0 ? [] : [
         `${blockingClaims.length} claim(s) carry a blocked verdict (${policy.block_on.join(", ")}): ${blockingClaims.join(", ")}.`
       ],
       ...reasonFor(unsampled, `Only ${(sampledRatio * 100).toFixed(0)}% of subjective claims received a judge verdict (threshold: ${(policy.min_subjective_sampled_ratio * 100).toFixed(0)}%).`),
-      ...reasonFor(disagreement2, `${disagreements.length} claim(s) show cross-model judge disagreement: ${disagreements.join(", ")}.`)
+      ...reasonFor(disagreement2, `${disagreements.rows.length} claim(s) show cross-model judge disagreement: ${disagreements.rows.join(", ")}.`)
     ]
   };
 }
-function reasonFor(signal, message) {
-  if (signal === "quiet")
+function reasonFor({ fails, demand }, message) {
+  if (!fails)
     return [];
-  return [signal === "warn" ? `(warn only) ${message}` : message];
+  return [demand === "warn" ? `(warn only) ${message}` : message];
 }
 function defineFindings(state) {
   const sections = documentSections(state.sections);
@@ -59300,8 +60017,8 @@ var handleContextDetection = ({ state, result }) => {
     }
     return settle2(state, state.prd_context, declaredOrAnswered);
   }
-  const answer = result?.kind === "user_answer" && result.question_id === QUESTION_ID ? result : void 0;
-  if (!answer) {
+  const answer2 = result?.kind === "user_answer" && result.question_id === QUESTION_ID ? result : void 0;
+  if (!answer2) {
     const detected = detectFromText(state.feature_description);
     if (detected && allowed.includes(detected))
       return settle2(state, detected, detectedFromWords, true);
@@ -59320,9 +60037,9 @@ var handleContextDetection = ({ state, result }) => {
     options: displayed,
     multi_select: false
   };
-  if (!answer)
+  if (!answer2)
     return { state, action: question };
-  return answerOptionQuestion(state, question, options, answer, (answered, context) => settle2(answered, context, declaredOrAnswered));
+  return answerOptionQuestion(state, question, options, answer2, (answered, context) => settle2(answered, context, declaredOrAnswered));
 };
 
 // packages/orchestration/dist/handlers/input-analysis.js
@@ -59631,8 +60348,8 @@ var handleFeasibilityGate = ({ state, result }) => {
     };
   }
   if (result?.kind === "user_answer" && result.question_id === QUESTION_ID2) {
-    const answer = result.freeform?.trim() || result.selected[0]?.trim() || "";
-    if (answer === "") {
+    const answer2 = result.freeform?.trim() || result.selected[0]?.trim() || "";
+    if (answer2 === "") {
       return {
         state: { ...state, current_step: "clarification" },
         action: { kind: "emit_message", message: "Scope kept as requested." }
@@ -59640,8 +60357,8 @@ var handleFeasibilityGate = ({ state, result }) => {
     }
     return {
       state: { ...state, scope_decision: { question: `${HEADER}
-${DESCRIPTION}`, answer }, current_step: "clarification" },
-      action: { kind: "emit_message", message: `Scope decision recorded beside the request: ${answer}` }
+${DESCRIPTION}`, answer: answer2 }, current_step: "clarification" },
+      action: { kind: "emit_message", message: `Scope decision recorded beside the request: ${answer2}` }
     };
   }
   if (looksEpic(state.feature_description)) {
@@ -59658,6 +60375,64 @@ ${DESCRIPTION}`, answer }, current_step: "clarification" },
     }
   };
 };
+
+// packages/orchestration/dist/decisions/work-size.table.js
+var WORK_SIZE_TABLE = `held	before	counts	held
+held	0	0	0
+held	0	1	1
+held	1	0	1
+held	1	1	1
+verdicts	capped	exceeds	automatic	verdicts
+verdicts	0	0	0	all
+verdicts	0	0	1	all
+verdicts	0	1	0	all
+verdicts	0	1	1	all
+verdicts	1	0	0	all
+verdicts	1	0	1	all
+verdicts	1	1	0	asked
+verdicts	1	1	1	refused
+group	opened	holds_claim	within_action	within_twice	group
+group	0	0	0	0	begins
+group	0	0	0	1	begins
+group	0	0	1	0	begins
+group	0	0	1	1	begins
+group	0	1	0	0	begins
+group	0	1	0	1	begins
+group	0	1	1	0	begins
+group	0	1	1	1	begins
+group	1	0	0	0	begins
+group	1	0	0	1	joins
+group	1	0	1	0	joins
+group	1	0	1	1	joins
+group	1	1	0	0	begins
+group	1	1	0	1	begins
+group	1	1	1	0	begins
+group	1	1	1	1	begins
+clarification	asked	proceeds	below_minimum	clarification
+clarification	0	0	0	ask
+clarification	0	0	1	question
+clarification	0	1	0	ask
+clarification	0	1	1	question
+clarification	1	0	0	question
+clarification	1	0	1	question
+clarification	1	1	0	proceed
+clarification	1	1	1	proceed
+drive	moves_nothing	terminal	at_cap	drive
+drive	0	0	0	goes_on
+drive	0	0	1	stopped
+drive	0	1	0	ended
+drive	0	1	1	ended
+drive	1	0	0	stopped
+drive	1	0	1	stopped
+drive	1	1	0	stopped
+drive	1	1	1	stopped
+`;
+
+// packages/orchestration/dist/decisions/work-size.js
+var { decide: decide6 } = provedTable("how much a run asks", WORK_SIZE_TABLE);
+var judging = ({ capped, exceeds, automatic }) => decide6("verdicts", [capped, exceeds, automatic]);
+var joinsInvocation = ({ opened, holdsClaim, withinAction, withinTwice }) => decide6("group", [opened, holdsClaim, withinAction, withinTwice]) === "joins";
+var afterClarification = ({ asked, proceeds, belowMinimum }) => decide6("clarification", [asked, proceeds, belowMinimum]);
 
 // packages/orchestration/dist/handlers/clarification.js
 var QUESTION_ID_ANSWER = "clarification_answer";
@@ -59779,7 +60554,12 @@ function continueQuestion(completed, range2) {
 function handleProceedOrContinue(state, result, range2) {
   const question = continueQuestion(state.clarifications.length, range2);
   return answerOptionQuestion(state, question, question.options, result, (answered, choice) => {
-    if (choice === PROCEED_LABEL) {
+    const after = afterClarification({
+      asked: true,
+      proceeds: choice === PROCEED_LABEL,
+      belowMinimum: state.clarifications.length < range2.min
+    });
+    if (after === "proceed") {
       return {
         state: { ...answered, clarification_continue_pending: false, proceed_signal: true, current_step: "budget" },
         action: {
@@ -59806,7 +60586,7 @@ function recordAnswerAndDispatch(state, result, range2) {
   const clarifications = [...state.clarifications];
   clarifications[clarifications.length - 1] = updatedTurn;
   const completed = clarifications.length;
-  if (completed < range2.min) {
+  if (afterClarification({ asked: false, proceeds: false, belowMinimum: completed < range2.min }) === "question") {
     return {
       state: { ...state, clarifications },
       action: composeAction({ ...state, clarifications }, completed + 1)
@@ -60035,16 +60815,23 @@ function unseenViolation(state, section, draft) {
 }
 
 // packages/orchestration/dist/progress.js
-var fewerOpen = (rounds, at) => rounds.slice(0, at).every((earlier) => rounds[at].length < earlier.length);
 function bringsProgress(rounds, statements, same = Object.is) {
-  const last = rounds.length - 1;
-  if (rounds[last].length === 0)
-    return false;
-  if (fewerOpen(rounds, last))
-    return true;
-  const sent = rounds.slice(0, last);
-  const charged = sent.filter((_, at) => !fewerOpen(rounds, at)).length;
-  return charged < statements && rounds[last].some((finding) => !sent.flat().some((earlier) => same(earlier, finding)));
+  const sent = [];
+  let charged = 0;
+  let next = "settled";
+  for (const round3 of rounds) {
+    const before = sent.flat();
+    next = afterRound({
+      nothingOpen: round3.length === 0,
+      fewer: !some(sent, (earlier) => earlier.length <= round3.length),
+      allowanceLeft: charged < statements,
+      bringsNew: some(round3, (finding) => !before.some((earlier) => same(earlier, finding)))
+    });
+    if (next === "charged")
+      charged += 1;
+    sent.push(round3);
+  }
+  return next === "fewer" || next === "charged";
 }
 
 // packages/orchestration/dist/handlers/section-generation/validate-and-advance.js
@@ -60115,9 +60902,15 @@ function failSection(state, active, reason, drafted) {
     }
   };
 }
-function draftedAgain(state, section, rules) {
+function afterDraft(state, section, rules) {
   const calibrated = state.retry_policy?.maxAttempts;
-  return calibrated === void 0 ? bringsProgress(section.attempt_log.map(({ violations_found }) => violations_found), rules) : section.attempt < calibrated;
+  const rounds = section.attempt_log.map(({ violations_found }) => violations_found);
+  return afterSectionDraft({
+    passes: rounds.at(-1).length === 0,
+    calibrated: calibrated !== void 0,
+    attemptLeft: calibrated !== void 0 && section.attempt < calibrated,
+    progress: bringsProgress(rounds, rules)
+  });
 }
 function validateAndAdvance(state, active, draft, draftActionFn) {
   const report = validateSection(draft, active.section_type);
@@ -60133,7 +60926,8 @@ function validateAndAdvance(state, active, draft, draftActionFn) {
     ...active,
     attempt_log: [...active.attempt_log, attemptLogEntry]
   };
-  if (violations.length === 0) {
+  const after = afterDraft(state, activeWithLog, report.rulesChecked.length);
+  if (after === "passed") {
     const next2 = {
       ...activeWithLog,
       status: "passed",
@@ -60159,7 +60953,7 @@ function validateAndAdvance(state, active, draft, draftActionFn) {
       }
     };
   }
-  if (!draftedAgain(state, activeWithLog, report.rulesChecked.length)) {
+  if (after === "failed") {
     return failSection(state, activeWithLog, `Failed validation: draft ${active.attempt} brings no progress over the ones before it. Violations: ${violations.join("; ")}`, { draft, violations });
   }
   const next = {
@@ -60319,6 +61113,12 @@ function sentForRepair(define2, sentBack, verdict) {
   return verdict.status === "needs_attention" && bringsProgress([...sentBack.map((attempt) => attempt.verdict), verdict].map(({ findings }) => findings.map(({ acceptance_id }) => acceptance_id)), define2.acceptance.length);
 }
 var repeats = (sentBack, proposal) => sentBack.some((attempt) => JSON.stringify(attempt.proposal) === JSON.stringify(proposal));
+var afterDraft2 = (sentBack, refusals, proposal, refusal4) => afterPlanDraft({
+  covered: proposal !== void 0,
+  sentBack: proposal !== void 0 && repeats(sentBack, proposal),
+  namesRefusal: refusal4 !== void 0,
+  heardBefore: refusal4 !== void 0 && refusals.includes(refusal4)
+});
 
 // packages/orchestration/dist/reviewed-plan.js
 function parseReply(result, action, expected, receipts) {
@@ -60438,12 +61238,17 @@ function reviewPlan(state, define2, result, dispatched, receipts) {
     return recordPlanVerdict(state, define2, prior, plan, parseReply(result, action, request.reviewer, receipts));
   const draft = parseReply(result, action, request.drafter, receipts);
   const proposal = draft && coveredProposal(define2, request.step, draft.value);
-  if (!proposal) {
-    const refusal4 = draft && draftRefusal(draft.value);
-    return refusal4 === void 0 || refusals.includes(refusal4) ? refuseRevision(state, prior, PLAN_DRAFT_REFUSED) : reviewPlan(store(state, { ...prior, draft_refusals: [...refusals, refusal4] }), define2, void 0, void 0);
+  const refusal4 = draft && !proposal ? draftRefusal(draft.value) : void 0;
+  switch (afterDraft2(sentBack, refusals, proposal, refusal4)) {
+    case "reviewed":
+      return reviewPlan(store(state, { ...prior, proposal }), define2, void 0, void 0);
+    case "repeated":
+      return refuseRevision(state, { ...prior, proposal }, PLAN_DRAFT_REPEATED);
+    case "again":
+      return reviewPlan(store(state, { ...prior, draft_refusals: [...refusals, refusal4] }), define2, void 0, void 0);
+    case "unusable":
+      return refuseRevision(state, prior, PLAN_DRAFT_REFUSED);
   }
-  const drafted = { ...prior, proposal };
-  return repeats(sentBack, proposal) ? refuseRevision(state, drafted, PLAN_DRAFT_REPEATED) : reviewPlan(store(state, drafted), define2, void 0, void 0);
 }
 function recordPlanVerdict(state, define2, prior, plan, reply) {
   const parsed = PlanVerdictSchema.safeParse(reply?.value);
@@ -60482,8 +61287,8 @@ function boundRefusal(state, define2, request, input_sha256, { error: error62, p
   const refusals = draft_refusals ?? [];
   if (!redrafted(state, input_sha256, sentBack, refusals) || proposal !== void 0 && !isDrafted(state, define2, request, input_sha256, sentBack, refusals, proposal))
     return false;
-  const expected = proposal === void 0 ? PLAN_DRAFT_REFUSED : repeats(sentBack, proposal) ? PLAN_DRAFT_REPEATED : PLAN_REVIEW_REFUSED;
-  if (error62 !== expected)
+  const refused = { unusable: PLAN_DRAFT_REFUSED, repeated: PLAN_DRAFT_REPEATED, reviewed: PLAN_REVIEW_REFUSED, again: void 0 };
+  if (error62 !== refused[afterDraft2(sentBack, refusals, proposal)])
     return false;
   return error62 === PLAN_DRAFT_REPEATED || hasReply(state, nextPlanAction(state, define2, request, input_sha256, sentBack, proposal, refusals).action.batch_id);
 }
@@ -60498,7 +61303,7 @@ function boundRecord(state, define2, request, prior) {
     const current = boundAttempt(state, define2, request, input_sha256, { proposal, verdict, draft_refusals }, sentBack);
     return current && (!revision_refused || boundRefusal(state, define2, request, input_sha256, revision_refused, [...sentBack, current.attempt])) ? { current } : void 0;
   }
-  return revision_refused === void 0 && redrafted(state, input_sha256, sentBack, draft_refusals) && (proposal === void 0 || !repeats(sentBack, proposal) && isDrafted(state, define2, request, input_sha256, sentBack, draft_refusals ?? [], proposal)) ? {} : void 0;
+  return revision_refused === void 0 && redrafted(state, input_sha256, sentBack, draft_refusals) && (proposal === void 0 || afterDraft2(sentBack, [], proposal) === "reviewed" && isDrafted(state, define2, request, input_sha256, sentBack, draft_refusals ?? [], proposal)) ? {} : void 0;
 }
 function planReviewRecord(state, define2) {
   const planning = state.planning;
@@ -60967,7 +61772,7 @@ function renderIntentArtifact(state) {
     "",
     state.feature_description
   ];
-  const answered = state.clarifications.flatMap(({ round: round3, question, answer }, index2) => answer?.trim() ? [{ id: clarificationSourceId(round3, index2), question, answer }] : []);
+  const answered = state.clarifications.flatMap(({ round: round3, question, answer: answer2 }, index2) => answer2?.trim() ? [{ id: clarificationSourceId(round3, index2), question, answer: answer2 }] : []);
   if (answered.length > 0) {
     lines.push("", "## Clarifications", "", "Recorded during the run; outside `Source SHA-256` and `Feature SHA-256`.");
     for (const item of answered) {
@@ -61333,8 +62138,8 @@ function concludeWithObservations(verdicts, judgedClaims) {
       });
     }
   });
-  const observations = [...byClaim.values()].filter((ofClaim) => ofClaim.length >= FEWEST_JUDGES_COMPARED).flat();
-  return { report, observations };
+  const observations2 = [...byClaim.values()].filter((ofClaim) => ofClaim.length >= FEWEST_JUDGES_COMPARED).flat();
+  return { report, observations: observations2 };
 }
 
 // packages/orchestration/dist/handlers/self-check-verdicts.js
@@ -61352,20 +62157,23 @@ function judgeSlots(requests, config6) {
   const models = assignJudgeModels(requests, config6);
   return requests.map((request, idx) => ({ request, model: models[idx] }));
 }
-function buildJudgeIndex(slots, suffix, fits = () => true) {
+function buildJudgeIndex(slots, suffix, sizeOf = () => ({ withinAction: true, withinTwice: true })) {
   const open2 = /* @__PURE__ */ new Map();
   let next = 0;
   return slots.map((slot) => {
     const { judge, claim: claim2 } = slot.request;
     const key = `${judge.kind}:${judge.name}|${slot.model}`;
-    const group = open2.get(key);
-    if (group && group.every(({ request }) => request.claim.claim_id !== claim2.claim_id)) {
-      const entry2 = { ...slot, invocation_id: group[0].invocation_id };
-      const joined = [...group, entry2];
-      if (fits(joined)) {
-        open2.set(key, joined);
-        return entry2;
-      }
+    const group = open2.get(key) ?? [];
+    const added = { ...slot, invocation_id: group[0]?.invocation_id ?? "" };
+    const joined = [...group, added];
+    const joins = joinsInvocation({
+      opened: group.length > 0,
+      holdsClaim: group.some(({ request }) => request.claim.claim_id === claim2.claim_id),
+      ...sizeOf(joined)
+    });
+    if (joins) {
+      open2.set(key, joined);
+      return added;
     }
     const entry = { ...slot, invocation_id: invocationIdFor(next++, suffix) };
     open2.set(key, [entry]);
@@ -61518,8 +62326,11 @@ function judgeIndex(state, plan, slots, config6) {
   const { retry, batch_id } = plan;
   const awaited = retry ? slots.filter((_, slot) => retry.verdicts[slot] === null) : slots;
   const charsOf = (group) => largestActionChars(verifyAction(group, config6, state.planning_request, batch_id));
-  const fits = (group) => charsOf(group) <= Math.max(MODEL_ACTION_MAX_CHARS, 2 * charsOf(group.slice(0, 1)));
-  return buildJudgeIndex(awaited, verifyIds(state, retry?.count).invocation_suffix, plan.fitted && fits);
+  const sizeOf = (group) => {
+    const chars = charsOf(group);
+    return { withinAction: chars <= MODEL_ACTION_MAX_CHARS, withinTwice: chars <= 2 * charsOf(group.slice(0, 1)) };
+  };
+  return buildJudgeIndex(awaited, verifyIds(state, retry?.count).invocation_suffix, plan.fitted && sizeOf);
 }
 function askJudges(state, plan, slots, config6) {
   return {
@@ -61622,7 +62433,13 @@ function readPlanningReplies(state, routing, plan, slots, config6, result, recei
   if (verdicts.every((verdict) => verdict !== null))
     return { verdicts };
   const count3 = (plan.retry?.count ?? 0) + 1;
-  if (plan.retry && unreadCount(verdicts) >= unreadCount(plan.retry.verdicts))
+  const after = afterRound({
+    nothingOpen: false,
+    allowanceLeft: false,
+    bringsNew: false,
+    fewer: plan.retry === void 0 || unreadCount(verdicts) < unreadCount(plan.retry.verdicts)
+  });
+  if (after === "ended")
     return stopUnread(state, unreadReason(index2, read, count3));
   return askJudges(state, { ...plan, batch_id: verifyIds(state, count3).batch_id, retry: { count: count3, verdicts } }, slots, config6);
 }
@@ -61659,7 +62476,7 @@ function computeDoneOutcome(sectionsFailed, criticalViolations, hardOutputScore)
 }
 function finalize2(state, verdicts = [], totalSubjectiveClaims = 0, judgedClaims = []) {
   const docReport = runDocumentReport(state.sections);
-  const { report: verificationReport, observations } = concludeWithObservations(verdicts, judgedClaims);
+  const { report: verificationReport, observations: observations2 } = concludeWithObservations(verdicts, judgedClaims);
   const planned = prdSections(state.sections);
   const sectionsPassed = planned.filter((s) => s.status === "passed").length;
   const sectionsFailed = planned.filter((s) => s.status === "failed").length;
@@ -61683,7 +62500,7 @@ function finalize2(state, verdicts = [], totalSubjectiveClaims = 0, judgedClaims
     state: {
       ...state,
       quality_scores: withDocumentScore(state, docReport),
-      reliability_observations: [...state.reliability_observations, ...observations],
+      reliability_observations: [...state.reliability_observations, ...observations2],
       pending_completion: {
         summary,
         artifacts: state.sections.map((s) => `${s.section_type}: ${s.status}`),
@@ -61749,17 +62566,22 @@ function handleSelfCheckPhaseA(state, result) {
     };
   }
   const { invocation_cap = reduced.length } = config6;
-  if (reduced.length > invocation_cap) {
-    if (state.semantic_review_requested) {
-      return {
-        state: { ...state, current_step: "complete" },
-        action: {
-          kind: "failed",
-          step: "self_check",
-          reason: `review_budget_exceeded: ${reduced.length} judge verdicts exceed the configured cap of ${invocation_cap}`
-        }
-      };
-    }
+  const judged = judging({
+    capped: config6.invocation_cap !== void 0,
+    exceeds: reduced.length > invocation_cap,
+    automatic: state.semantic_review_requested === true
+  });
+  if (judged === "refused") {
+    return {
+      state: { ...state, current_step: "complete" },
+      action: {
+        kind: "failed",
+        step: "self_check",
+        reason: `review_budget_exceeded: ${reduced.length} judge verdicts exceed the configured cap of ${invocation_cap}`
+      }
+    };
+  }
+  if (judged === "asked") {
     const question = buildBudgetGateQuestion(reduced.length, config6, invocation_cap);
     if (result?.kind !== "user_answer" || result.question_id !== VERIFY_BUDGET_QUESTION_ID) {
       return { state, action: question };
@@ -61847,9 +62669,9 @@ function defineSha256(handoff2) {
 function awaitsDefineAcceptance(action) {
   return isDeepStrictEqual3(action, DEFINE_ACCEPTANCE_QUESTION);
 }
-function exactChoice(answer) {
-  const [label, ...others] = answer.selected;
-  return answer.question_id === DEFINE_ACCEPTANCE_QUESTION_ID && others.length === 0 && !answer.freeform ? label : void 0;
+function exactChoice(answer2) {
+  const [label, ...others] = answer2.selected;
+  return answer2.question_id === DEFINE_ACCEPTANCE_QUESTION_ID && others.length === 0 && !answer2.freeform ? label : void 0;
 }
 function ended(state, reason) {
   return {
@@ -62431,11 +63253,11 @@ function findingQuestion(state, { round: round3, index: index2 }) {
     multi_select: false
   };
 }
-function operatorWords(answer) {
-  if (matchOfferedOption(FINDING_OPTIONS, answer) !== void 0)
+function operatorWords(answer2) {
+  if (matchOfferedOption(FINDING_OPTIONS, answer2) !== void 0)
     return void 0;
-  const text3 = answer.freeform?.trim() ?? "";
-  return text3 === "" || answer.selected.some((label) => label.trim() !== "") ? void 0 : text3;
+  const text3 = answer2.freeform?.trim() ?? "";
+  return text3 === "" || answer2.selected.some((label) => label.trim() !== "") ? void 0 : text3;
 }
 function openRevision(state) {
   const reused = reusableDefinePrefix(state);
@@ -62725,7 +63547,7 @@ function blockedClaims(state, pending) {
   const { block_on } = resolveVerificationPolicy(state.verification_policy);
   const blocked = /* @__PURE__ */ new Map();
   for (const { claim_id, verdict } of verdicts) {
-    if (!block_on.includes(verdict))
+    if (!blocksOn(block_on, verdict))
       continue;
     const values = blocked.get(claim_id) ?? /* @__PURE__ */ new Set();
     values.add(verdict);
@@ -62837,7 +63659,7 @@ function step(input2) {
     }
   }
   const met = /* @__PURE__ */ new Set();
-  while (!met.has(position(currentState))) {
+  while (afterReply({ usable: false, heardBefore: met.has(position(currentState)) }) === "again") {
     met.add(position(currentState));
     const out = invoke(pending ?? { state: currentState, receipts: NO_RECEIPTS });
     if (out.warning)
@@ -63335,7 +64157,7 @@ function selfMeasuredChars(zeroChars) {
   }
 }
 function largestFittingCount(sizeOf, remaining, budgetChars) {
-  let fit = 1;
+  let fit = Math.min(1, remaining);
   let over = remaining + 1;
   for (let probe = 2; probe <= remaining; probe *= 2) {
     if (sizeOf(probe) > budgetChars) {
@@ -63357,6 +64179,102 @@ function largestFittingCount(sizeOf, remaining, budgetChars) {
   }
   return fit;
 }
+function largestFittingPage(build, remaining, budgetChars) {
+  return build(largestFittingCount((count3) => build(count3).__page.final_chars, remaining, budgetChars));
+}
+
+// packages/mcp-server/dist/reply-pages.table.js
+var REPLY_PAGES_TABLE = `reply	refusal	page_asked	served_whole	fits	reply
+reply	0	0	0	0	page
+reply	0	0	0	1	one
+reply	0	0	1	0	one
+reply	0	0	1	1	one
+reply	0	1	0	0	page
+reply	0	1	0	1	page
+reply	0	1	1	0	page
+reply	0	1	1	1	page
+reply	1	0	0	0	one
+reply	1	0	0	1	one
+reply	1	0	1	0	one
+reply	1	0	1	1	one
+reply	1	1	0	0	one
+reply	1	1	0	1	one
+reply	1	1	1	0	one
+reply	1	1	1	1	one
+page	whole_number	inside	at_start	nothing	page
+page	0	0	0	0	no_number
+page	0	0	0	1	no_number
+page	0	0	1	0	no_number
+page	0	0	1	1	no_number
+page	0	1	0	0	no_number
+page	0	1	0	1	no_number
+page	0	1	1	0	no_number
+page	0	1	1	1	no_number
+page	1	0	0	0	past_the_end
+page	1	0	0	1	past_the_end
+page	1	0	1	0	past_the_end
+page	1	0	1	1	empty
+page	1	1	0	0	page
+page	1	1	0	1	page
+page	1	1	1	0	page
+page	1	1	1	1	page
+next	holds_items	more_left	next
+next	0	0	last
+next	0	1	last
+next	1	0	last
+next	1	1	another
+envelope	fits	is_file	is_batch	fits_bare	fits_with_one	envelope
+envelope	0	0	0	0	0	action
+envelope	0	0	0	0	1	action
+envelope	0	0	0	1	0	action
+envelope	0	0	0	1	1	action
+envelope	0	0	1	0	0	action
+envelope	0	0	1	0	1	action
+envelope	0	0	1	1	0	prompts
+envelope	0	0	1	1	1	later_prompts
+envelope	0	1	0	0	0	content
+envelope	0	1	0	0	1	content
+envelope	0	1	0	1	0	content
+envelope	0	1	0	1	1	content
+envelope	0	1	1	0	0	content
+envelope	0	1	1	0	1	content
+envelope	0	1	1	1	0	content
+envelope	0	1	1	1	1	content
+envelope	1	0	0	0	0	nothing
+envelope	1	0	0	0	1	nothing
+envelope	1	0	0	1	0	nothing
+envelope	1	0	0	1	1	nothing
+envelope	1	0	1	0	0	nothing
+envelope	1	0	1	0	1	nothing
+envelope	1	0	1	1	0	nothing
+envelope	1	0	1	1	1	nothing
+envelope	1	1	0	0	0	nothing
+envelope	1	1	0	0	1	nothing
+envelope	1	1	0	1	0	nothing
+envelope	1	1	0	1	1	nothing
+envelope	1	1	1	0	0	nothing
+envelope	1	1	1	0	1	nothing
+envelope	1	1	1	1	0	nothing
+envelope	1	1	1	1	1	nothing
+`;
+
+// packages/mcp-server/dist/reply-pages.js
+var { decide: decide7 } = provedTable("the pages of a reply", REPLY_PAGES_TABLE);
+var isGivenInOne = ({ refusal: refusal4, pageAsked, servedWhole, fits }) => decide7("reply", [refusal4, pageAsked, servedWhole, fits]) === "one";
+function offsetRefusal({ name: name325, offset, total, holds }) {
+  const start = decide7("page", [Number.isSafeInteger(offset) && offset >= 0, offset < total, offset === 0, total === 0]);
+  if (start === "no_number")
+    return { error: `${name325} ${offset} is not a non-negative integer` };
+  if (start === "past_the_end")
+    return { error: `${name325} ${offset} out of range: ${holds}` };
+  return void 0;
+}
+var isAnotherPage = ({ holdsItems, moreLeft }) => decide7("next", [holdsItems, moreLeft]) === "another";
+function nextOffset(offset, count3, total) {
+  const end = offset + count3;
+  return isAnotherPage({ holdsItems: count3 > 0, moreLeft: end < total }) ? end : null;
+}
+var leftOut = ({ fits, isFile, isBatch, fitsBare, fitsWithOne }) => decide7("envelope", [fits, isFile, isBatch, fitsBare, fitsWithOne]);
 
 // packages/mcp-server/dist/quality-history-page.js
 var SHORTEST_RECORD = JSON.stringify({
@@ -63375,14 +64293,14 @@ function qualityHistoryPage(repo, { limit, before }) {
   const page = (count3) => {
     const records = rows.slice(0, count3);
     const last = records.at(-1)?.id;
-    const more = last !== void 0 && repo.getQualityHistory(1, last).length > 0;
+    const more = isAnotherPage({ holdsItems: count3 > 0, moreLeft: repo.getQualityHistory(1, last).length > 0 });
     const text3 = (final_chars) => JSON.stringify({
       records,
       __page: { count: records.length, total, next_before: more ? last : null, final_chars, budget_chars: MAX_RESPONSE_CHARS }
     });
     return text3(selfMeasuredChars(text3(0).length));
   };
-  return page(largestFittingCount((count3) => page(count3).length, Math.max(1, rows.length), MAX_RESPONSE_CHARS));
+  return page(largestFittingCount((count3) => page(count3).length, rows.length, MAX_RESPONSE_CHARS));
 }
 
 // packages/mcp-server/dist/quality-history-tool.js
@@ -63419,7 +64337,7 @@ function pageOf(report, offset, count3, budgetChars) {
     offset,
     count: count3,
     total,
-    next_offset: end < total ? end : null,
+    next_offset: nextOffset(offset, count3, total),
     final_chars: 0,
     budget_chars: budgetChars
   };
@@ -63437,17 +64355,11 @@ function pageOf(report, offset, count3, budgetChars) {
   return { ...draft, __page: { ...marker, final_chars: finalChars } };
 }
 function pageValidationReport(report, offset, budgetChars = MAX_RESPONSE_CHARS) {
-  if (!Number.isSafeInteger(offset) || offset < 0) {
-    return { error: `item_offset ${offset} is not a non-negative integer` };
-  }
   const total = itemCount(report);
-  if (total === 0 && offset === 0)
-    return pageOf(report, 0, 0, budgetChars);
-  if (offset >= total) {
-    return { error: `item_offset ${offset} out of range: the report has ${total} items` };
-  }
-  const count3 = largestFittingCount((n) => pageOf(report, offset, n, budgetChars).__page.final_chars, total - offset, budgetChars);
-  return pageOf(report, offset, count3, budgetChars);
+  const refused = offsetRefusal({ name: "item_offset", offset, total, holds: `the report has ${total} items` });
+  if (refused)
+    return refused;
+  return largestFittingPage((count3) => pageOf(report, offset, count3, budgetChars), total - offset, budgetChars);
 }
 var REPORT_PAGING_DESCRIPTION = " The response is paged under the 100,000-char MCP response budget: each page holds whole items (the violations, then the unresolved symbols) from item_offset (default 0), and __page.next_offset is the offset of the next page, null on the last one. Call again with the same arguments and item_offset set to next_offset until it is null. The other fields (rulesChecked, rulesPassed, hasCriticalViolations, totalScore) describe the whole report and are on every page.";
 function reportPageResult(report, offset) {
@@ -64245,7 +65157,7 @@ function computeBatchedFireRates(runs2) {
   }
   return rates;
 }
-function decide(fires, ci, trials) {
+function decide8(fires, ci, trials) {
   if (trials < PRIMARY_K) {
     return {
       decision: "underpowered",
@@ -64291,7 +65203,7 @@ function analyze(runs2) {
   const perContext = computePerContext(runs2);
   const batchedRates = computeBatchedFireRates(runs2);
   const xmr = batchedRates.length >= XMR_BASELINE_BATCHES ? xmrAnalyze(batchedRates, XMR_BASELINE_BATCHES) : null;
-  const { decision, rationale, fallbackK3000UpperBound } = decide(fires, overallCI, trials);
+  const { decision, rationale, fallbackK3000UpperBound } = decide8(fires, overallCI, trials);
   return {
     trials,
     fires,
@@ -72133,21 +73045,21 @@ function combinationsNumber(n, k) {
     throw new TypeError("k must be less than or equal to n");
   }
   var nMinusk = n - k;
-  var answer = 1;
+  var answer2 = 1;
   var firstnumerator = k < nMinusk ? nMinusk + 1 : k + 1;
   var nextdivisor = 2;
   var lastdivisor = k < nMinusk ? k : nMinusk;
   for (var nextnumerator = firstnumerator; nextnumerator <= n; ++nextnumerator) {
-    answer *= nextnumerator;
-    while (nextdivisor <= lastdivisor && answer % nextdivisor === 0) {
-      answer /= nextdivisor;
+    answer2 *= nextnumerator;
+    while (nextdivisor <= lastdivisor && answer2 % nextdivisor === 0) {
+      answer2 /= nextdivisor;
       ++nextdivisor;
     }
   }
   if (nextdivisor <= lastdivisor) {
-    answer /= product2(nextdivisor, lastdivisor);
+    answer2 /= product2(nextdivisor, lastdivisor);
   }
-  return answer;
+  return answer2;
 }
 combinationsNumber.signature = "number, number";
 
@@ -107566,18 +108478,10 @@ function isWriteFileAction(action) {
   const a = action;
   return a.kind === "write_file" && typeof a.content === "string";
 }
-function selfMeasuredChars2(zeroChars) {
-  for (let digits2 = 1; ; digits2++) {
-    const size2 = zeroChars - 1 + digits2;
-    if (String(size2).length === digits2)
-      return size2;
-  }
-}
 function actionSha256(action) {
   return createHash9("sha256").update(JSON.stringify(action) ?? "null").digest("hex");
 }
 function pageOf2(runId, action, { offset, count: count3, total }, budgetChars, digest) {
-  const end = offset + count3;
   const draft = {
     run_id: runId,
     action,
@@ -107585,69 +108489,29 @@ function pageOf2(runId, action, { offset, count: count3, total }, budgetChars, d
       offset,
       count: count3,
       total,
-      next_offset: end < total ? end : null,
+      next_offset: nextOffset(offset, count3, total),
       action_sha256: digest,
       final_chars: 0,
       budget_chars: budgetChars
     }
   };
-  const finalChars = selfMeasuredChars2(wireChars(draft));
+  const finalChars = selfMeasuredChars(wireChars(draft));
   return { ...draft, __page: { ...draft.__page, final_chars: finalChars } };
 }
 function pageActionResponse(runId, action, offset, budgetChars = MAX_RESPONSE_CHARS) {
-  if (!Number.isSafeInteger(offset) || offset < 0) {
-    return { error: `invocation_offset ${offset} is not a non-negative integer` };
-  }
+  const batch = isSpawnAction(action) ? action : void 0;
+  const total = batch?.invocations.length ?? 0;
+  const refused = offsetRefusal({
+    name: "invocation_offset",
+    offset,
+    total,
+    holds: batch ? `the batch has ${total} invocations` : "the last action is not a spawn_subagents batch"
+  });
+  if (refused)
+    return refused;
   const digest = actionSha256(action);
-  if (!isSpawnAction(action)) {
-    if (offset !== 0) {
-      return { error: `invocation_offset ${offset} out of range: the last action is not a spawn_subagents batch` };
-    }
-    return pageOf2(runId, action, { offset: 0, count: 0, total: 0 }, budgetChars, digest);
-  }
-  const all = action.invocations;
-  const total = all.length;
-  if (total === 0 && offset === 0) {
-    return pageOf2(runId, action, { offset: 0, count: 0, total: 0 }, budgetChars, digest);
-  }
-  if (offset >= total) {
-    return { error: `invocation_offset ${offset} out of range: the batch has ${total} invocations` };
-  }
-  const build = (count3) => pageOf2(runId, { ...action, invocations: all.slice(offset, offset + count3) }, { offset, count: count3, total }, budgetChars, digest);
+  const build = (count3) => pageOf2(runId, batch ? { ...batch, invocations: batch.invocations.slice(offset, offset + count3) } : action, { offset, count: count3, total }, budgetChars, digest);
   return largestFittingPage(build, total - offset, budgetChars);
-}
-function largestFittingPage(build, remaining, budgetChars) {
-  let best = build(1);
-  let fit = 1;
-  let over = remaining + 1;
-  for (let probe = 2; probe <= remaining; probe *= 2) {
-    const candidate = build(probe);
-    if (candidate.__page.final_chars > budgetChars) {
-      over = probe;
-      break;
-    }
-    best = candidate;
-    fit = probe;
-  }
-  if (over === remaining + 1 && fit < remaining) {
-    const last = build(remaining);
-    if (last.__page.final_chars <= budgetChars)
-      return last;
-    over = remaining;
-  }
-  let lo = fit + 1;
-  let hi = over - 1;
-  while (lo <= hi) {
-    const mid = lo + hi >>> 1;
-    const candidate = build(mid);
-    if (candidate.__page.final_chars <= budgetChars) {
-      best = candidate;
-      lo = mid + 1;
-    } else {
-      hi = mid - 1;
-    }
-  }
-  return best;
 }
 var isHighSurrogate = (code2) => code2 >= 55296 && code2 <= 56319;
 var isLowSurrogate = (code2) => code2 >= 56320 && code2 <= 57343;
@@ -107658,20 +108522,15 @@ function contentEnd(content, offset, count3) {
   return count3 > 1 ? end - 1 : end + 1;
 }
 function pageWriteContent(runId, action, offset, budgetChars = MAX_RESPONSE_CHARS) {
-  if (!Number.isSafeInteger(offset) || offset < 0) {
-    return { error: `content_offset ${offset} is not a non-negative integer` };
-  }
   const { content } = action;
   const total = content.length;
-  const digest = actionSha256(action);
-  if (total === 0 && offset === 0)
-    return pageOf2(runId, action, { offset: 0, count: 0, total: 0 }, budgetChars, digest);
-  if (offset >= total) {
-    return { error: `content_offset ${offset} out of range: the content has ${total} UTF-16 code units` };
-  }
+  const refused = offsetRefusal({ name: "content_offset", offset, total, holds: `the content has ${total} UTF-16 code units` });
+  if (refused)
+    return refused;
   if (isHighSurrogate(content.charCodeAt(offset - 1)) && isLowSurrogate(content.charCodeAt(offset))) {
     return { error: `content_offset ${offset} falls between the two halves of a surrogate pair: no page starts there` };
   }
+  const digest = actionSha256(action);
   const build = (count3) => {
     const end = contentEnd(content, offset, count3);
     return pageOf2(runId, { ...action, content: content.slice(offset, end) }, { offset, count: end - offset, total }, budgetChars, digest);
@@ -107680,15 +108539,10 @@ function pageWriteContent(runId, action, offset, budgetChars = MAX_RESPONSE_CHAR
 }
 function pageLastAction(runId, action, offsets, budgetChars = MAX_RESPONSE_CHARS) {
   if (isWriteFileAction(action)) {
-    if (offsets.invocation_offset !== 0) {
-      return { error: `invocation_offset ${offsets.invocation_offset} out of range: the last action is a write_file, paged by content_offset` };
-    }
-    return pageWriteContent(runId, action, offsets.content_offset, budgetChars);
+    const holds = "the last action is a write_file, paged by content_offset";
+    return offsetRefusal({ name: "invocation_offset", offset: offsets.invocation_offset, total: 0, holds }) ?? pageWriteContent(runId, action, offsets.content_offset, budgetChars);
   }
-  if (offsets.content_offset !== 0) {
-    return { error: `content_offset ${offsets.content_offset} out of range: the last action is not a write_file` };
-  }
-  return pageActionResponse(runId, action, offsets.invocation_offset, budgetChars);
+  return offsetRefusal({ name: "content_offset", offset: offsets.content_offset, total: 0, holds: "the last action is not a write_file" }) ?? pageActionResponse(runId, action, offsets.invocation_offset, budgetChars);
 }
 
 // packages/mcp-server/dist/bound-envelope-action.js
@@ -107711,11 +108565,11 @@ function isSpawnAction2(action) {
   const a = action;
   return a.kind === "spawn_subagents" && Array.isArray(a.invocations);
 }
-function stubFor(chars, nextOffset) {
+function stubFor(chars, nextOffset2) {
   return {
     omitted: true,
     chars,
-    hint: `re-fetch via get_pipeline_state(run_id, format:"action", invocation_offset: ${nextOffset}) \u2014 the invocations from that offset with their prompts, paged under the response budget: follow __page.next_offset as invocation_offset until it is null; an invocation over the budget by itself comes whole, or by pages of its text with text_offset: 0`
+    hint: `re-fetch via get_pipeline_state(run_id, format:"action", invocation_offset: ${nextOffset2}) \u2014 the invocations from that offset with their prompts, paged under the response budget: follow __page.next_offset as invocation_offset until it is null; an invocation over the budget by itself comes whole, or by pages of its text with text_offset: 0`
   };
 }
 function withContentShed(payload, action, seal) {
@@ -107759,7 +108613,7 @@ function withPromptsKept(batch, kept, seal) {
     return { ...inv2, prompt: stub };
   });
   if (reclaimed === 0)
-    return null;
+    return void 0;
   const omission = {
     field: "action.invocations[].prompt",
     kind: "omitted",
@@ -107772,28 +108626,77 @@ function boundEnvelopeResponse(payload, budgetChars = MAX_RESPONSE_CHARS) {
   const originalChars = wireChars2(payload);
   const seal = (p, applied) => sealed(p, originalChars, applied, budgetChars);
   const whole = seal(payload, []);
-  if (whole.__bounded.final_chars <= budgetChars)
-    return whole;
-  const action = payload.action;
-  if (isWriteFileAction(action) && action.content.length > 0)
-    return withContentShed(payload, action, seal);
-  if (!isSpawnAction2(action))
-    return withActionShed(payload, whole, seal);
-  const batch = batchOf(payload, action);
-  const bounded = (kept2) => withPromptsKept(batch, kept2, seal);
-  const noPrompt = bounded(0);
-  if (noPrompt === null || noPrompt.__bounded.final_chars > budgetChars)
-    return withActionShed(payload, whole, seal);
-  const last = action.invocations.length - 1;
-  if (last < 1)
-    return noPrompt;
-  const sizeOf = (kept2) => (bounded(kept2) ?? whole).__bounded.final_chars;
-  const kept = largestFittingCount(sizeOf, last, budgetChars);
-  const candidate = bounded(kept);
-  if (candidate === null || candidate.__bounded.final_chars > budgetChars)
-    return noPrompt;
-  return candidate;
+  const { action } = payload;
+  const fits = whole.__bounded.final_chars <= budgetChars;
+  const file2 = isWriteFileAction(action) && action.content.length > 0 ? action : void 0;
+  const batch = !fits && isSpawnAction2(action) ? batchOf(payload, action) : void 0;
+  const withKept = (kept) => (batch && withPromptsKept(batch, kept, seal)) ?? whole;
+  const sizeOf = (kept) => withKept(kept).__bounded.final_chars;
+  const fitsWith = (kept) => sizeOf(kept) <= budgetChars;
+  switch (leftOut({ fits, isFile: file2 !== void 0, isBatch: batch !== void 0, fitsBare: fitsWith(0), fitsWithOne: fitsWith(1) })) {
+    case "nothing":
+      return whole;
+    case "content":
+      return withContentShed(payload, file2, seal);
+    case "action":
+      return withActionShed(payload, whole, seal);
+    case "prompts":
+      return withKept(0);
+    // With every prompt the envelope is `whole`, which is over the budget.
+    case "later_prompts":
+      return withKept(largestFittingCount(sizeOf, batch.action.invocations.length - 1, budgetChars));
+  }
 }
+
+// packages/mcp-server/dist/server-runs.table.js
+var SERVER_RUNS_TABLE = `start	limited	is_number	has_room	start
+start	0	0	0	starts
+start	0	0	1	starts
+start	0	1	0	starts
+start	0	1	1	starts
+start	1	0	0	run_limit_invalid
+start	1	0	1	run_limit_invalid
+start	1	1	0	run_capacity_exceeded
+start	1	1	1	starts
+grounding	given	planning	grounding
+grounding	0	0	absent
+grounding	0	1	absent
+grounding	1	0	plan_grounding_requires_step
+grounding	1	1	read
+memory	idle	finished	written	memory
+memory	0	0	0	stays
+memory	0	0	1	stays
+memory	0	1	0	stays
+memory	0	1	1	stays
+memory	1	0	0	stays
+memory	1	0	1	leaves
+memory	1	1	0	dropped
+memory	1	1	1	dropped
+file	partial	in_use	ended	abandoned	file
+file	0	0	0	0	kept
+file	0	0	0	1	removed
+file	0	0	1	0	removed
+file	0	0	1	1	removed
+file	0	1	0	0	kept
+file	0	1	0	1	kept
+file	0	1	1	0	kept
+file	0	1	1	1	kept
+file	1	0	0	0	kept
+file	1	0	0	1	removed
+file	1	0	1	0	kept
+file	1	0	1	1	removed
+file	1	1	0	0	kept
+file	1	1	0	1	removed
+file	1	1	1	0	kept
+file	1	1	1	1	removed
+`;
+
+// packages/mcp-server/dist/server-runs.js
+var { decide: decide9 } = provedTable("the runs of the server", SERVER_RUNS_TABLE);
+var admission = ({ limited, isNumber: isNumber3, hasRoom }) => decide9("start", [limited, isNumber3, hasRoom]);
+var observations = ({ given, planning }) => decide9("grounding", [given, planning]);
+var holding = ({ idle, finished, written }) => decide9("memory", [idle, finished, written]);
+var isRemoved = ({ partial: partial2, inUse, ended: ended2, abandoned }) => decide9("file", [partial2, inUse, ended2, abandoned]) === "removed";
 
 // packages/mcp-server/dist/kept-runs.js
 var IDLE_RUN_MS = 30 * 60 * 1e3;
@@ -107864,13 +108767,11 @@ var KeptRuns = class {
   sweep() {
     const now = this.clock();
     for (const [runId, { run, written, usedAt }] of this.runs) {
-      if (now - usedAt < IDLE_RUN_MS)
-        continue;
-      const finished = isTerminalRun(run.state);
-      if (!finished && !written)
+      const next = holding({ idle: now - usedAt >= IDLE_RUN_MS, finished: isTerminalRun(run.state), written });
+      if (next === "stays")
         continue;
       this.runs.delete(runId);
-      if (!finished)
+      if (next === "leaves")
         continue;
       this.files.remove(runId);
       this.dropped(runId);
@@ -107905,7 +108806,7 @@ var KeptRuns = class {
 // packages/mcp-server/dist/run-files.js
 import { closeSync, mkdirSync as mkdirSync4, openSync, readFileSync as readFileSync4, readSync, readdirSync as readdirSync3, renameSync, rmSync as rmSync2, statSync, writeFileSync as writeFileSync3 } from "node:fs";
 import { homedir as homedir5 } from "node:os";
-import { join as join10 } from "node:path";
+import { basename, join as join10 } from "node:path";
 var RUNS_DIR = join10(homedir5(), ".prd-gen", "runs");
 var RUN_ID = /^run_[0-9a-z]+_[0-9a-z]*$/;
 var FILE_VERSION = 2;
@@ -107993,12 +108894,15 @@ var RunFiles = class {
    */
   sweep({ finishedMs, abandonedMs, now, held }) {
     const aged = (entry, ms) => now - entry.mtimeMs >= ms;
-    for (const partial2 of this.list(PARTIAL_FILE))
-      if (aged(partial2, abandonedMs))
-        removed(partial2.path);
-    return this.list(RUN_FILE).filter((entry) => aged(entry, finishedMs) && !held(entry.name)).filter((entry) => aged(entry, abandonedMs) || isFinishedRunFile(entry.path)).filter((entry) => removed(entry.path)).map(({ name: name325 }) => name325);
+    return this.list().filter((entry) => isRemoved({
+      partial: entry.partial,
+      inUse: held(entry.name),
+      ended: aged(entry, finishedMs) && isFinishedRunFile(entry.path),
+      abandoned: aged(entry, abandonedMs)
+    })).filter((entry) => removed(entry.path) && !entry.partial).map(({ name: name325 }) => name325);
   }
-  list(suffix) {
+  /** The files of the runs, and those a write left unfinished; anything else in the directory is not the server's. */
+  list() {
     let names;
     try {
       names = readdirSync3(this.dir);
@@ -108007,11 +108911,12 @@ var RunFiles = class {
     }
     const entries = [];
     for (const name325 of names) {
-      if (!name325.endsWith(suffix))
+      const partial2 = name325.endsWith(PARTIAL_FILE);
+      if (!partial2 && !name325.endsWith(RUN_FILE))
         continue;
       const path2 = join10(this.dir, name325);
       try {
-        entries.push({ name: name325.slice(0, -suffix.length), path: path2, mtimeMs: statSync(path2).mtimeMs });
+        entries.push({ name: basename(name325, partial2 ? PARTIAL_FILE : RUN_FILE), partial: partial2, path: path2, mtimeMs: statSync(path2).mtimeMs });
       } catch {
       }
     }
@@ -108167,24 +109072,23 @@ var startPipelineInput = () => ({
 });
 function capacityRefusal() {
   const limit = runLimit();
-  if (limit === void 0)
+  const in_flight = runs.inFlightCount();
+  const admitted = admission({ limited: limit !== void 0, isNumber: limit !== null, hasRoom: in_flight < (limit ?? 0) });
+  if (admitted === "starts")
     return void 0;
   const refusal4 = (body) => ({
     content: [{ type: "text", text: JSON.stringify(body, null, 2) }],
     isError: true
   });
-  if (limit === null) {
+  if (admitted === "run_limit_invalid") {
     return refusal4({
-      error: "run_limit_invalid",
+      error: admitted,
       message: "PRD_MAX_CONCURRENT_RUNS must be a positive whole number, or be left unset for no limit.",
       retryable: false
     });
   }
-  const in_flight = runs.inFlightCount();
-  if (in_flight < limit)
-    return void 0;
   return refusal4({
-    error: "run_capacity_exceeded",
+    error: admitted,
     message: `pipeline run capacity reached: ${in_flight}/${limit} runs in flight, the limit the operator set. Retry after an in-flight run completes (current_step:'complete') or has been idle for 30 minutes, or raise PRD_MAX_CONCURRENT_RUNS.`,
     in_flight,
     max_concurrent_runs: limit,
@@ -108196,8 +109100,9 @@ var handleStartPipeline = async ({ feature_description, codebase_path, skip_pref
   if (atCapacity)
     return atCapacity;
   const planningRun = plan_step !== void 0;
-  if (define_grounding_v1 && !planningRun)
-    return planRefusal("plan_grounding_requires_step");
+  const observed = observations({ given: define_grounding_v1 !== void 0, planning: planningRun });
+  if (observed === "plan_grounding_requires_step")
+    return planRefusal(observed);
   if (planning_stage && (!accepted_intent_v1 || !prd_context || !feature_description.trim())) {
     return planRefusal("plan_stage_incomplete");
   }
@@ -108791,44 +109696,40 @@ function diagnosis(planning) {
   };
 }
 function pagePlanReview(state, offset, budgetChars = MAX_RESPONSE_CHARS) {
-  if (!Number.isSafeInteger(offset) || offset < 0) {
-    return { error: `entry_offset ${offset} is not a non-negative integer` };
-  }
   const planning = state.planning;
   const all = planReviewEntries(state);
   const total = all.length;
+  const refused = offsetRefusal({ name: "entry_offset", offset, total, holds: `the Plan review has ${total} entries` });
+  if (refused)
+    return refused;
   const record_sha256 = createHash10("sha256").update(JSON.stringify({ planning: diagnosis(planning), entries: all })).digest("hex");
-  if (offset > 0 && offset >= total) {
-    return { error: `entry_offset ${offset} out of range: the Plan review has ${total} entries` };
-  }
   const build = (count3) => {
-    const end = offset + count3;
     const draft = {
       run_id: state.run_id,
       planning: diagnosis(planning),
-      entries: all.slice(offset, end),
+      entries: all.slice(offset, offset + count3),
       __page: {
         offset,
         count: count3,
         total,
-        next_offset: end < total ? end : null,
+        next_offset: nextOffset(offset, count3, total),
         record_sha256,
         final_chars: 0,
         budget_chars: budgetChars
       }
     };
-    return { ...draft, __page: { ...draft.__page, final_chars: selfMeasuredChars2(JSON.stringify(draft).length) } };
+    return { ...draft, __page: { ...draft.__page, final_chars: selfMeasuredChars(JSON.stringify(draft).length) } };
   };
-  return total === 0 ? build(0) : largestFittingPage(build, total - offset, budgetChars);
+  return largestFittingPage(build, total - offset, budgetChars);
 }
 
 // packages/mcp-server/dist/text-page.js
 import { createHash as createHash11 } from "node:crypto";
 function pageText(runId, text3, offset, budgetChars = MAX_RESPONSE_CHARS) {
   const total = text3.length;
-  if (!Number.isSafeInteger(offset) || offset < 0 || offset >= total) {
-    return { error: `text_offset ${offset} out of range: the reply has ${total} UTF-16 code units` };
-  }
+  const refused = offsetRefusal({ name: "text_offset", offset, total, holds: `the reply has ${total} UTF-16 code units` });
+  if (refused)
+    return refused;
   const text_sha256 = createHash11("sha256").update(text3).digest("hex");
   const build = (count3) => {
     const end = contentEnd(text3, offset, count3);
@@ -108839,19 +109740,19 @@ function pageText(runId, text3, offset, budgetChars = MAX_RESPONSE_CHARS) {
         offset,
         count: end - offset,
         total,
-        next_offset: end < total ? end : null,
+        next_offset: nextOffset(offset, end - offset, total),
         text_sha256,
         final_chars: 0,
         budget_chars: budgetChars
       }
     };
-    return { ...page, __page: { ...page.__page, final_chars: selfMeasuredChars2(JSON.stringify(page).length) } };
+    return { ...page, __page: { ...page.__page, final_chars: selfMeasuredChars(JSON.stringify(page).length) } };
   };
   return largestFittingPage(build, total - offset, budgetChars);
 }
 function pagedReply(runId, reply, textOffset) {
   const { text: text3, isError = false, whole = false } = reply;
-  if (isError || textOffset === void 0 && (whole || text3.length <= MAX_RESPONSE_CHARS)) {
+  if (isGivenInOne({ refusal: isError, pageAsked: textOffset !== void 0, servedWhole: whole, fits: text3.length <= MAX_RESPONSE_CHARS })) {
     return { content: [{ type: "text", text: text3 }], isError };
   }
   const page = pageText(runId, text3, textOffset ?? 0);
@@ -108916,12 +109817,10 @@ async function readPlanFormat({ state, action }, format6, { plan_step, review_id
   return { text: JSON.stringify(review), isError: "error" in review };
 }
 function readFullState(state, text_offset) {
-  if (text_offset === void 0) {
-    const full = boundFullStateResponse(state);
-    if (full.__bounded.final_chars <= MAX_RESPONSE_CHARS)
-      return { text: JSON.stringify(full, null, 2) };
-  }
-  return { text: JSON.stringify(state) };
+  const full = boundFullStateResponse(state);
+  const fits = full.__bounded.final_chars <= MAX_RESPONSE_CHARS;
+  const inOne = isGivenInOne({ refusal: false, pageAsked: text_offset !== void 0, servedWhole: false, fits });
+  return { text: inOne ? JSON.stringify(full, null, 2) : JSON.stringify(state) };
 }
 function readAction({ state, action }, { invocation_offset, content_offset }) {
   if (isLegacyExecutionCheckpoint(state, action))
@@ -108979,7 +109878,7 @@ function pageOf3(plan, offset, count3, budgetChars) {
     offset,
     count: count3,
     total,
-    next_offset: end < total ? end : null,
+    next_offset: nextOffset(offset, count3, total),
     final_chars: 0,
     budget_chars: budgetChars
   };
@@ -108988,17 +109887,11 @@ function pageOf3(plan, offset, count3, budgetChars) {
   return { ...draft, __page: { ...marker, final_chars: finalChars } };
 }
 function pagePlanResponse(plan, offset, budgetChars = MAX_RESPONSE_CHARS) {
-  if (!Number.isSafeInteger(offset) || offset < 0) {
-    return { error: `request_offset ${offset} is not a non-negative integer` };
-  }
   const total = plan.judge_requests.length;
-  if (total === 0 && offset === 0)
-    return pageOf3(plan, 0, 0, budgetChars);
-  if (offset >= total) {
-    return { error: `request_offset ${offset} out of range: the plan has ${total} judge requests` };
-  }
-  const count3 = largestFittingCount((n) => pageOf3(plan, offset, n, budgetChars).__page.final_chars, total - offset, budgetChars);
-  return pageOf3(plan, offset, count3, budgetChars);
+  const refused = offsetRefusal({ name: "request_offset", offset, total, holds: `the plan has ${total} judge requests` });
+  if (refused)
+    return refused;
+  return largestFittingPage((count3) => pageOf3(plan, offset, count3, budgetChars), total - offset, budgetChars);
 }
 var PLAN_PAGING_DESCRIPTION = "The response is paged under the 100,000-char MCP response budget: each page holds whole judge requests from request_offset (default 0), and __page.next_offset is the offset of the next page, null on the last one. Call again with the same arguments and request_offset set to next_offset until it is null, and dispatch the judge requests of every page. claims and mechanical_claims are on the page at offset 0 only.";
 function planPageResult(plan, offset) {

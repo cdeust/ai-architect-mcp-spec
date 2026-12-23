@@ -1,6 +1,6 @@
 /** The tables of `rattle/{stated_dependencies,table_findings,text_blocks}`, and what reads them (docs/design/proved-limits.md). */
 import { describe, expect, it, vi } from "vitest";
-import { describeReaders, describeTable } from "../../../core/src/__tests__/decision-tables.js";
+import { describeReaders, describeTable } from "./decision-tables.js";
 import { TABLE_FINDINGS_TABLE } from "../hard-output-rules/rules/table-findings.table.js";
 import { TEXT_BLOCKS_TABLE } from "../hard-output-rules/rules/text-blocks.table.js";
 import { STATED_DEPENDENCIES_TABLE } from "../stated-dependencies.table.js";

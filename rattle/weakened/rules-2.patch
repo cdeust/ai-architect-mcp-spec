@@ -1,19 +1,56 @@
 The code of each rule is no longer what its `specs` say.
 
+asked_again: rule of reply: an answer that was heard before is asked for again.
+claim_evidence: rule of context: a row of a table is given with all of the lines after it.
 gate_acceptance: rule of accounted_for: a mutant that anything ignored needs no reason.
 job_retry: rule of run: a run that the last sweep saw is read again.
 lane_shares: rule of shares: there may be more lanes than one matrix starts.
 merge_hold: rule of thread: the open thread of a collaborator holds nothing.
+reply_pages: rule of page: the first page is empty when there is something to hold.
+server_runs: rule of grounding: a run that plans no Step reads observations.
+stated_dependencies: rule of owner: the last item that was named owns what another item says.
 story_points: rule of story_points: a row that begins with a requirement makes no table of requirements.
+table_findings: rule of mitigation: a table without a column of actions is refused.
+text_blocks: rule of introduces: a lead speaks of the heading after it.
 verification_policy: rule of heard: one model that says two things is a disagreement.
+work_size: rule of group: one invocation is asked twice about one claim.
 
+Refused: asked_again/src/main.rt
+Refused: claim_evidence/src/main.rt
 Refused: gate_acceptance/src/main.rt
 Refused: job_retry/src/main.rt
 Refused: lane_shares/src/main.rt
 Refused: merge_hold/src/main.rt
+Refused: reply_pages/src/main.rt
+Refused: server_runs/src/main.rt
+Refused: stated_dependencies/src/main.rt
 Refused: story_points/src/main.rt
+Refused: table_findings/src/main.rt
+Refused: text_blocks/src/main.rt
 Refused: verification_policy/src/main.rt
+Refused: work_size/src/main.rt
 
+--- a/asked_again/src/main.rt
++++ b/asked_again/src/main.rt
+@@ -84,8 +84,5 @@
+     ensures { result ≡ specs.reply it }
+ {
+-    if it.usable {
+-        return Hearing::Taken;
+-    }
+-    if it.heard_before { Hearing::Refused } else { Hearing::Again }
++    if it.usable { Hearing::Taken } else { Hearing::Again }
+ }
+ 
+--- a/claim_evidence/src/main.rt
++++ b/claim_evidence/src/main.rt
+@@ -66,5 +66,5 @@
+     ensures { result ≡ specs.context it }
+ {
+-    if !it.is_row && it.longer { Context::WholeItem } else { Context::TwoLines }
++    if it.longer { Context::WholeItem } else { Context::TwoLines }
+ }
+ 
 --- a/gate_acceptance/src/main.rt
 +++ b/gate_acceptance/src/main.rt
 @@ -54,5 +54,5 @@
@@ -50,6 +87,42 @@ Refused: verification_policy/src/main.rt
 +    if !it.resolved && (it.by_owner || it.by_member) { Answer::Yes } else { Answer::No }
  }
  
+--- a/reply_pages/src/main.rt
++++ b/reply_pages/src/main.rt
+@@ -84,5 +84,5 @@
+         return Beginning::Page;
+     }
+-    if it.at_start && it.nothing { Beginning::EmptyPage } else { Beginning::PastTheEnd }
++    if it.at_start { Beginning::EmptyPage } else { Beginning::PastTheEnd }
+ }
+ 
+--- a/server_runs/src/main.rt
++++ b/server_runs/src/main.rt
+@@ -77,8 +77,5 @@
+     ensures { result ≡ specs.grounding it }
+ {
+-    if !it.given {
+-        return Observations::Absent;
+-    }
+-    if it.planning { Observations::Read } else { Observations::RequiresStep }
++    if !it.given { Observations::Absent } else { Observations::Read }
+ }
+ 
+--- a/stated_dependencies/src/main.rt
++++ b/stated_dependencies/src/main.rt
+@@ -77,8 +77,8 @@
+         return Owner::OnLine;
+     }
+-    if it.opened {
+-        return Owner::Opened;
+-    }
+-    if it.named { Owner::Named } else { Owner::Nobody }
++    if it.named {
++        return Owner::Named;
++    }
++    if it.opened { Owner::Opened } else { Owner::Nobody }
+ }
+ 
 --- a/story_points/src/main.rt
 +++ b/story_points/src/main.rt
 @@ -58,5 +58,5 @@
@@ -59,6 +132,24 @@ Refused: verification_policy/src/main.rt
 +    if it.requirement_header && it.has_amount { Column::Present } else { Column::Absent }
  }
  
+--- a/table_findings/src/main.rt
++++ b/table_findings/src/main.rt
+@@ -80,5 +80,5 @@
+     ensures { result ≡ specs.mitigation it }
+ {
+-    if !it.has_column || it.answered { Mitigation::Complete } else { Mitigation::Missing }
++    if it.answered { Mitigation::Complete } else { Mitigation::Missing }
+ }
+ 
+--- a/text_blocks/src/main.rt
++++ b/text_blocks/src/main.rt
+@@ -82,5 +82,5 @@
+         return Extent::ItsPart;
+     }
+-    if !it.lead || it.before_heading {
++    if !it.lead {
+         return Extent::Itself;
+     }
 --- a/verification_policy/src/main.rt
 +++ b/verification_policy/src/main.rt
 @@ -108,5 +108,5 @@
@@ -68,3 +159,12 @@ Refused: verification_policy/src/main.rt
 +        (false, true) => Heard::Disagreement,
          (true, true) => Heard::Disagreement,
      }
+--- a/work_size/src/main.rt
++++ b/work_size/src/main.rt
+@@ -77,5 +77,5 @@
+     ensures { result ≡ specs.group it }
+ {
+-    if it.opened && !it.holds_claim && (it.within_action || it.within_twice) { Place::Joins } else { Place::Begins }
++    if it.opened && (it.within_action || it.within_twice) { Place::Joins } else { Place::Begins }
+ }
+ 

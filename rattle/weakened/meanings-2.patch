@@ -1,19 +1,75 @@
 The code and its `specs` say the same, and a theorem about them is false.
 
+asked_again: meaning of reply: an answer that was heard before is asked for again.
+claim_evidence: meaning of context: a row of a table is given with all of the lines after it.
 gate_acceptance: meaning of accounted_for: a mutant that anything ignored needs no reason.
 job_retry: meaning of run: a run that the last sweep saw is read again.
 lane_shares: meaning of shares: there may be more lanes than one matrix starts.
 merge_hold: meaning of thread: the open thread of a collaborator holds nothing.
+reply_pages: meaning of page: the first page is empty when there is something to hold.
+server_runs: meaning of grounding: a run that plans no Step reads observations.
+stated_dependencies: meaning of owner: the last item that was named owns what another item says.
 story_points: meaning of story_points: a row that begins with a requirement makes no table of requirements.
+table_findings: meaning of mitigation: a table without a column of actions is refused.
+text_blocks: meaning of introduces: a lead speaks of the heading after it.
 verification_policy: meaning of heard: one model that says two things is a disagreement.
+work_size: meaning of group: one invocation is asked twice about one claim.
 
+Refused: asked_again/proofs/Replies.antt
+Refused: claim_evidence/proofs/Item.antt
 Refused: gate_acceptance/proofs/Acceptance.antt
 Refused: job_retry/proofs/Requests.antt
 Refused: lane_shares/proofs/Certificate.antt
 Refused: merge_hold/proofs/Holds.antt
+Refused: reply_pages/proofs/Walk.antt
+Refused: server_runs/proofs/Started.antt
+Refused: stated_dependencies/proofs/Items.antt
 Refused: story_points/proofs/Columns.antt
+Refused: table_findings/proofs/Rows.antt
+Refused: text_blocks/proofs/Blocks.antt
 Refused: verification_policy/proofs/Judges.antt
+Refused: work_size/proofs/Claims.antt
 
+--- a/asked_again/src/main.rt
++++ b/asked_again/src/main.rt
+@@ -84,8 +84,5 @@
+     ensures { result ≡ specs.reply it }
+ {
+-    if it.usable {
+-        return Hearing::Taken;
+-    }
+-    if it.heard_before { Hearing::Refused } else { Hearing::Again }
++    if it.usable { Hearing::Taken } else { Hearing::Again }
+ }
+ 
+--- a/asked_again/specs/Lib.antt
++++ b/asked_again/specs/Lib.antt
+@@ -26,6 +26,5 @@
+ reply it =
+     cond it.usable Taken
+-      (cond it.heard_before Refused
+-      Again)
++      Again
+ 
+ abbrev pub plan_draft : PlanDraft → Reading
+--- a/claim_evidence/src/main.rt
++++ b/claim_evidence/src/main.rt
+@@ -66,5 +66,5 @@
+     ensures { result ≡ specs.context it }
+ {
+-    if !it.is_row && it.longer { Context::WholeItem } else { Context::TwoLines }
++    if it.longer { Context::WholeItem } else { Context::TwoLines }
+ }
+ 
+--- a/claim_evidence/specs/Lib.antt
++++ b/claim_evidence/specs/Lib.antt
+@@ -20,5 +20,5 @@
+ abbrev pub context : Statement → Context
+ context it =
+-    cond (cond (cond it.is_row false true) it.longer false) WholeItem
++    cond it.longer WholeItem
+       TwoLines
+ 
 --- a/gate_acceptance/src/main.rt
 +++ b/gate_acceptance/src/main.rt
 @@ -54,5 +54,5 @@
@@ -86,6 +142,71 @@ Refused: verification_policy/proofs/Judges.antt
 +thread it = cond it.resolved No (cond (or it.by_owner it.by_member) Yes No)
  
  abbrev pub file : File → Answer
+--- a/reply_pages/src/main.rt
++++ b/reply_pages/src/main.rt
+@@ -84,5 +84,5 @@
+         return Beginning::Page;
+     }
+-    if it.at_start && it.nothing { Beginning::EmptyPage } else { Beginning::PastTheEnd }
++    if it.at_start { Beginning::EmptyPage } else { Beginning::PastTheEnd }
+ }
+ 
+--- a/reply_pages/specs/Lib.antt
++++ b/reply_pages/specs/Lib.antt
+@@ -25,5 +25,5 @@
+     cond (cond it.whole_number false true) NoNumber
+       (cond it.inside Page
+-      (cond (cond it.at_start it.nothing false) EmptyPage
++      (cond it.at_start EmptyPage
+       PastTheEnd))
+ 
+--- a/server_runs/src/main.rt
++++ b/server_runs/src/main.rt
+@@ -77,8 +77,5 @@
+     ensures { result ≡ specs.grounding it }
+ {
+-    if !it.given {
+-        return Observations::Absent;
+-    }
+-    if it.planning { Observations::Read } else { Observations::RequiresStep }
++    if !it.given { Observations::Absent } else { Observations::Read }
+ }
+ 
+--- a/server_runs/specs/Lib.antt
++++ b/server_runs/specs/Lib.antt
+@@ -25,6 +25,5 @@
+ grounding it =
+     cond (cond it.given false true) Absent
+-      (cond it.planning Read
+-      RequiresStep)
++      Read
+ 
+ abbrev pub memory : HeldRun → Holding
+--- a/stated_dependencies/src/main.rt
++++ b/stated_dependencies/src/main.rt
+@@ -77,8 +77,8 @@
+         return Owner::OnLine;
+     }
+-    if it.opened {
+-        return Owner::Opened;
+-    }
+-    if it.named { Owner::Named } else { Owner::Nobody }
++    if it.named {
++        return Owner::Named;
++    }
++    if it.opened { Owner::Opened } else { Owner::Nobody }
+ }
+ 
+--- a/stated_dependencies/specs/Lib.antt
++++ b/stated_dependencies/specs/Lib.antt
+@@ -22,6 +22,6 @@
+ owner it =
+     cond it.on_line OnLine
++      (cond it.named Named
+       (cond it.opened Opened
+-      (cond it.named Named
+       Nobody))
+ 
 --- a/story_points/src/main.rt
 +++ b/story_points/src/main.rt
 @@ -58,5 +58,5 @@
@@ -104,6 +225,42 @@ Refused: verification_policy/proofs/Judges.antt
 +      (cond it.requirement_header (cond it.has_amount Present Absent)
          Absent)
  
+--- a/table_findings/src/main.rt
++++ b/table_findings/src/main.rt
+@@ -80,5 +80,5 @@
+     ensures { result ≡ specs.mitigation it }
+ {
+-    if !it.has_column || it.answered { Mitigation::Complete } else { Mitigation::Missing }
++    if it.answered { Mitigation::Complete } else { Mitigation::Missing }
+ }
+ 
+--- a/table_findings/specs/Lib.antt
++++ b/table_findings/specs/Lib.antt
+@@ -24,5 +24,5 @@
+ abbrev pub mitigation : Risk → Mitigation
+ mitigation it =
+-    cond (cond (cond it.has_column false true) true it.answered) Complete
++    cond it.answered Complete
+       Missing
+ 
+--- a/text_blocks/src/main.rt
++++ b/text_blocks/src/main.rt
+@@ -82,5 +82,5 @@
+         return Extent::ItsPart;
+     }
+-    if !it.lead || it.before_heading {
++    if !it.lead {
+         return Extent::Itself;
+     }
+--- a/text_blocks/specs/Lib.antt
++++ b/text_blocks/specs/Lib.antt
+@@ -23,5 +23,5 @@
+ introduces it =
+     cond it.heading ItsPart
+-      (cond (cond (cond it.lead false true) true it.before_heading) Itself
++      (cond (cond it.lead false true) Itself
+       (cond it.before_entry ItsList
+       NextBlock))
 --- a/verification_policy/src/main.rt
 +++ b/verification_policy/src/main.rt
 @@ -108,5 +108,5 @@
@@ -122,3 +279,21 @@ Refused: verification_policy/proofs/Judges.antt
 +    cond other_model (cond other_verdict Disagreement Repeated) (cond other_verdict Disagreement OneVoice)
  
  -- The most severe demand of the four checks.
+--- a/work_size/src/main.rt
++++ b/work_size/src/main.rt
+@@ -77,5 +77,5 @@
+     ensures { result ≡ specs.group it }
+ {
+-    if it.opened && !it.holds_claim && (it.within_action || it.within_twice) { Place::Joins } else { Place::Begins }
++    if it.opened && (it.within_action || it.within_twice) { Place::Joins } else { Place::Begins }
+ }
+ 
+--- a/work_size/specs/Lib.antt
++++ b/work_size/specs/Lib.antt
+@@ -23,5 +23,5 @@
+ abbrev pub group : Placement → Place
+ group it =
+-    cond (cond (cond it.opened (cond it.holds_claim false true) false) (cond it.within_action true it.within_twice) false) Joins
++    cond (cond it.opened (cond it.within_action true it.within_twice) false) Joins
+       Begins
+ 

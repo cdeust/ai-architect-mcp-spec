@@ -1,0 +1,145 @@
+# What a limit became is proved before it is delivered
+
+- **Date:** 2026-12-23
+- **Decided by:** cdeust: a decision that a pull request adds or changes is proved, and read from
+  the table that the proved program prints, before the pull request is delivered.
+- **What was changed:** [the size of the input decides the size of the work](work-follows-its-input.md).
+  A count that somebody chose no longer stops a run. This record says which decisions took the
+  place of the counts, and what is proved of them.
+- **Same method:** [the decisions of the CI](proved-ci-decisions.md). The libraries, the reader
+  (`provedTable`), the script, the job `gate-linux-proofs` and the weakened sets are the same.
+- **Code:** eight programs of `rattle/`, and the modules that read their tables.
+
+## Context
+
+A loop that stops at round 3 ends whatever it does. One that goes on while something new comes
+back ends only if "something new" cannot go on for ever, and no test of examples shows that. The
+same holds for a text read by pages (does the last page come, is a character lost between two?), and
+for a list of claims shared among invocations (is one left out, is one asked twice?). These are
+statements about any number of rounds, pages and claims, so they are proved for any number.
+
+## Decision
+
+1. **Each decision is a function of named facts, in a program of `rattle/`.** The program prints
+   its table; the module beside the table names the facts and asks it. The rules that the callers
+   had are removed. A missing line is an error, never a default.
+2. **A loop is proved to end by a measure that falls, or by a set that fills up.** The program holds
+   the loop as a recursion on the list of its rounds, replies or pages, and the theorem bounds it by
+   the size of the input.
+3. **A fact that takes work stays with the caller:** sizes, clocks, regular expressions, membership
+   in a set. "What is not proved" names each.
+4. **A decision that had two copies has one.** Six pagers each refused an offset and named the next
+   one in their own words; `reply_pages` decides for all. The two loops of the benchmark share one
+   end of a run. One search finds how many items fit a page (`largestFittingCount`), for the pages
+   and for the prompts that an envelope keeps.
+5. **Nothing of the CI changes.** `scripts/ci-rattle.sh` proves every program that `rattle/` holds and
+   compares every table that `rattle/tables.tsv` lists. The weakenings of these programs are in the
+   eleven numbered sets that were there, so the script runs no more sets than before.
+
+### The programs
+
+| Program | What it decides | Its table | Who asks it |
+|---|---|---|---|
+| `asked_again` | What follows a review, a reply, a drafted Plan, a drafted section | `packages/orchestration/src/decisions/asked-again.table.ts` | `asked-again.ts` |
+| `work_size` | Whether every claim is judged; whether a claim joins the open invocation; whether the user is asked another question; whether a benchmark drives a run on | `packages/orchestration/src/decisions/work-size.table.ts` | `work-size.ts` |
+| `server_runs` | Whether a run starts; whether it reads the observations of the code; when it leaves the memory; when its file goes | `packages/mcp-server/src/server-runs.table.ts` | `server-runs.ts` |
+| `reply_pages` | Whether an answer is given in one; whether a page starts at an offset; whether another follows; what is left out of an envelope | `packages/mcp-server/src/reply-pages.table.ts` | `reply-pages.ts` |
+| `text_blocks` | Which lines are one block; which blocks a heading or a lead speaks of; whether a block opts out of a topic | `packages/validation/src/hard-output-rules/rules/text-blocks.table.ts` | `text-blocks.ts` |
+| `stated_dependencies` | The item that a dependency is written for; whether it is on itself | `packages/validation/src/stated-dependencies.table.ts` | `stated-dependencies.ts` |
+| `table_findings` | How missing numbers are named; whether a risk has no answer; whether requirements have no source | `packages/validation/src/hard-output-rules/rules/table-findings.table.ts` | `table-findings.ts` |
+| `claim_evidence` | How far the item of a claim goes; how much of it a judge reads | `packages/verification/src/claim-evidence.table.ts` | `claim-evidence.ts` |
+
+### Every decision that the change adds or changes
+
+*Finite*: booleans in, one of a few answers out. *List*: what it comes to over any number of rows.
+The facts of each are the columns of its table.
+
+| Decision | Where it is asked | Its answers | Kind |
+|---|---|---|---|
+| A round of review findings brings progress | `progress.ts` `bringsProgress`, for the Define, the Plan, a section, the feasibility gate and the implementation review | settled, fewer, charged, ended | Finite, and a list of rounds |
+| Judges are asked again for the claims they left unread | `self-check-replies.ts` `readPlanningReplies` | the same | The same |
+| A refused reply is asked again: scope review, question with options | `semantic-review.ts`, `match-offered-option.ts` | taken, again, refused | Finite, and a list of replies |
+| `step()` goes on without the host | `runner.ts` `step` | the same: a position is a reply | The same |
+| What follows a drafted Plan | `plan-progress.ts` `afterDraft` | reviewed, repeated, again, unusable | Finite |
+| What follows a drafted section | `validate-and-advance.ts` | passed, again, failed | Finite |
+| A verdict cap refuses the panel, or asks the user | `self-check.ts` | all, refused, asked | Finite |
+| A claim joins an invocation | `self-check-verdicts.ts` `buildJudgeIndex` | joins, begins | Finite, and a list of claims |
+| The clarification asks a question, asks whether to go on, or goes on | `clarification.ts` | question, ask, proceed | Finite |
+| A benchmark drives a run on | `pipeline-kpis.ts` `afterStepOf` | stopped, ended, goes_on | Finite, and a list of steps |
+| A run starts under the operator's limit | `start-pipeline.ts` `capacityRefusal` | starts, run_limit_invalid, run_capacity_exceeded | Finite, and a number |
+| Observations of the code are read on a planning run, an interactive one included | `start-pipeline.ts` | absent, read, plan_grounding_requires_step | Finite |
+| A run leaves the memory; its file is removed | `kept-runs.ts` `sweep`, `run-files.ts` `sweep` | stays, leaves, dropped; kept, removed | Finite, and a list of runs or files |
+| An answer is given in one, or by pages of its text | `text-page.ts` `boundText`, `get-pipeline-state.ts` | one, page | Finite |
+| A page starts at an offset, and which is the next | `text-page.ts`, `plan-review-page.ts`, `page-plan-response.ts`, `page-validation-report.ts`, `page-action-response.ts`, `quality-history-page.ts` | page, empty, no_number, past_the_end; another, last | Finite, and a text |
+| What an envelope leaves out to fit | `bound-envelope-action.ts` | nothing, content, action, later_prompts, prompts | Finite |
+| The text that speaks of a block, and an opt-out in it | `text-blocks.ts`, `lexicon.ts` `hasExplicitOptOut` | gap, joins, begins; part, list, next, itself; opts_out, nothing | Finite, and lists of lines and blocks |
+| The item that "Depends on" belongs to | `cross-ref-validator.ts` `addDependencies` | this, none, same; on_line, opened, named, nobody | Finite, and a list of lines |
+| A sentence says that an item depends on itself | `quality-rules.ts` `selfDependencies` | first, again, on_itself | Finite, and a list of words |
+| How missing numbers are named | `listed-ids.ts` | nothing, one, both, ends | Finite, and a list of numbers |
+| A risk has no mitigation; requirements have no source | `quality-rules.ts`, `numbering-rules.ts` | complete, missing; traced, untraced | Finite, and a list of cells |
+| The evidence of a claim | `claim-definition.ts` `itemEnd`, `claim-extractor.ts` | belongs, ends; item, two | Finite, and a list of lines |
+
+No other line of the change decides anything: a bound of a schema that is gone, a text that is no
+longer cut, a list that is given whole, and the forms of identifiers (`TICKET-1000`, a code symbol),
+which are regular expressions.
+
+### What was not chosen
+
+- **A program for each package, or one for all.** A program is proved in one step, and holds one
+  subject. Eight of two to four sections each are read and weakened section by section.
+- **A proof of the search for the size of a page.** `largestFittingCount` halves an interval over the
+  length of a JSON text, which only the runtime computes. Whatever count it gives, the pages are
+  proved to be the text, provided it gives at least one item.
+- **Weakened sets of their own.** Each set is one more build. The numbered ones weaken a section
+  of every program at once.
+
+## What is proved
+
+"Any number" means that the theorem holds for lists of any length.
+
+| Decision | Assurance | Theorems |
+|---|---|---|
+| A repair loop ends | Proved, any number of rounds: it asks for at most 1 + the findings of the first round + the allowance repairs | `a_loop_ends`, `a_repair_brings_progress` |
+| A round is sent for repair exactly when it leaves fewer findings than every one before it, or a new one while the allowance lasts | Proved | `fewer_is_sent`, `something_new_is_sent`, `nothing_open_ends` |
+| A reply is asked for at most once for each kind of refusal; one that is usable is taken | Proved, any number of replies | `each_kind_is_asked_once`, `something_new_is_heard`, `a_usable_reply_is_taken`, `only_a_repetition_ends_it` |
+| The reviewer of a Plan never reads one that it sent back; a drafter reads each reason once; a refused section never passes | Proved | `the_reviewer_reads_a_new_plan`, `a_new_plan_is_read`, `a_drafter_reads_a_new_reason`, `only_a_plan_sent_back_is_repeated`, `a_section_is_drafted_while_it_brings_progress`, `a_refused_draft_never_passes` |
+| Without a cap every claim is judged; the run is refused, or the user asked, only over a cap that is set | Proved | `without_a_cap_all_are_judged`, `within_the_cap_all_are_judged`, `only_over_a_cap_is_the_run_refused`, `only_over_a_cap_is_the_user_asked` |
+| Every claim is in one invocation, none asks one twice, none is empty, and each is as long as it may be | Proved, any number of claims | `with_none_open_one_begins`, `every_claim_is_asked`, `no_invocation_asks_a_claim_twice`, `an_invocation_is_as_long_as_it_may`, `no_invocation_is_empty` |
+| Only the user ends the questions, and is asked whether to once enough are answered | Proved | `only_the_user_ends_the_questions`, `the_user_ends_the_questions`, `the_user_is_asked_at_the_minimum`, `below_the_minimum_a_question_follows` |
+| No number of steps ends the run of a benchmark; a step that moves nothing is the last | Proved, any number of steps | `no_number_of_steps_stops_a_run`, `a_step_that_moves_nothing_is_the_last`, `only_the_last_action_ends_a_run` |
+| Without a limit every run starts; with one, there are never more in progress than it says | Proved, any number of starts and ends | `without_a_limit_every_run_starts`, `a_limit_that_is_no_number_is_said`, `with_room_a_run_starts`, `never_more_than_the_limit` |
+| Observations are read on every planning run, on no other, and never dropped in silence | Proved | `any_planning_run_reads_its_grounding`, `only_a_planning_run_reads_a_grounding`, `a_grounding_not_read_is_refused` |
+| A run in use stays; one that leaves is in its file; no other run and no other file, however many, removes one | Proved, any number of runs and files | `a_run_in_use_stays`, `a_dropped_run_is_finished`, `a_run_that_leaves_is_in_its_file`, `an_idle_run_that_is_written_leaves`, `an_idle_finished_run_is_dropped`, `a_removed_file_is_old`, `an_old_file_is_removed`, `no_other_run_removes_one`, `no_other_file_removes_one` |
+| The pages of a text, joined, are the text; the last one comes; the offset that a page names is one that is served | Proved, any length, any size of page | `the_pages_are_the_text`, `the_pages_end`, `a_next_page_starts`, `an_offset_outside_is_said`, `an_empty_page_has_nothing_to_hold`, `nothing_is_one_empty_page` |
+| A refusal is never cut in pages; what fits is whole; what is too long is never refused | Proved | `a_refusal_is_read_in_one`, `a_page_that_is_asked_is_given`, `too_long_is_given_by_pages`, `what_fits_is_given_in_one` |
+| An envelope that keeps something fits, and leaves out no more than it has to | Proved | `only_what_fits_is_untouched`, `what_fits_is_untouched`, `only_a_file_leaves_its_content`, `what_keeps_prompts_fits`, `no_prompt_is_left_out_that_fits`, `the_action_is_left_out_last` |
+| No length splits a block, or hides what a heading or a lead says of its items | Proved, any number of lines and blocks | `no_length_splits_a_block`, `a_heading_an_item_or_a_row_begins_a_block`, `after_a_gap_a_block_begins`, `a_heading_speaks_of_its_whole_part`, `a_lead_speaks_of_its_whole_list`, `any_other_block_speaks_of_itself`, `nothing_speaks_over_a_heading`, `a_lead_speaks_of_its_paragraph` |
+| An opt-out counts exactly when its block names the topic | Proved, any number of blocks | `an_opt_out_speaks_of_its_topic`, `no_length_hides_an_opt_out` |
+| A dependency belongs to the item it is written under, however far; a heading ends the item | Proved, any number of lines | `no_length_leaves_an_item`, `a_heading_leaves_every_item`, `an_identifier_opens_its_item`, `the_nearest_name_is_the_owner`, `else_the_item_it_stands_under`, `only_a_text_without_an_item_has_no_owner` |
+| No length of a sentence hides a dependency on itself; two mentions alone are none | Proved, any number of words | `no_length_hides_a_dependency_on_itself`, `names_alone_are_no_dependency`, `the_next_sentence_starts_anew` |
+| Every missing number is told, and no wide gap is cut | Proved, any numbers | `every_number_of_a_run_is_told`, `no_missing_number_is_left_out` |
+| One answer completes a risk; without a column of answers, or of sources, only what the rule is about is refused | Proved, any number of cells | `one_answer_completes_a_risk`, `no_answer_is_said`, `no_column_refuses_nothing`, `a_requirement_without_a_source_is_said`, `only_a_table_of_requirements_needs_a_source` |
+| A judge reads the whole item of a claim, and two lines after a row | Proved, any number of lines | `no_length_ends_an_item`, `an_item_is_given_whole`, `a_row_is_given_two_lines`, `a_heading_ends_an_item`, `another_claim_ends_an_item` |
+| Each program writes its table and does nothing else; each section is read back as it was decided | Proved, for each of the eight | `its_claim`, `reads_<section>` |
+
+## What is not proved
+
+| Input | Where | What it is trusted for |
+|---|---|---|
+| Two findings are the same | `define-findings.ts` `sameFinding`; the criterion of a Plan finding; the text of a violation | "It holds a finding that no round before it held". A comparison that is too narrow lets a loop use its allowance; it never lets it go past it |
+| The allowance: how many statements what is reviewed has, and how many rounds were charged | `progress.ts`, the callers of `bringsProgress` | The bound of `a_loop_ends`. It is counted once, when the loop starts |
+| Two replies, two refusals or two positions are the same | Equality of texts, `isDeepStrictEqual`, `Set.has` | "Heard before" |
+| Sizes: an answer, a page, an invocation, an envelope | The length of the JSON text that is sent | Each "fits" and "within". They are measured on what is sent |
+| How many items a page holds | `largestFittingCount`, a search by halves | That it is at least one. The tests give it an item of any size |
+| The end of a page of text does not cut a pair of UTF-16 units | `contentEnd` | The pages are the text in any case; this keeps each page a valid text |
+| Clocks, dates of files, the operator's variables | `kept-runs.ts`, `run-files.ts`, `pipeline-runs.ts` | "Idle", "ended", "abandoned", "a positive whole number" |
+| What a line is: a heading, an item, a row, a lead, an opt-out, a dependency word, an identifier | The patterns of `text-blocks.ts`, `lexicon.ts`, `cross-ref-validator.ts`, `quality-rules.ts`, `claim-definition.ts` | One fact of a line each. A growth test holds each pattern to a linear number of steps |
+| The numbers that a section uses, in order | `listed-ids.ts` `missingIds` | `no_missing_number_is_left_out` is about a list in ascending order |
+| The end of a sentence, and of the text of a section | `quality-rules.ts`, `cross-ref-validator.ts` | Where a list of words or of lines ends |
+
+**What the callers do between a fact and a table.** They name the cells and go through the lists. The
+tests compare each reader with its rule written a second time, on every combination of its facts;
+they give it a table with the contrary answers, which it has to follow, and an empty one, which it
+has to refuse (`packages/validation/src/__tests__/decision-tables.ts`).
+
+**The trusted base** is the one of [the decisions of the CI](proved-ci-decisions.md).

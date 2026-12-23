@@ -1,6 +1,6 @@
 /** The table of `rattle/claim_evidence`, and what reads it (docs/design/proved-limits.md). */
 import { expect, vi } from "vitest";
-import { describeReaders, describeTable } from "../../../core/src/__tests__/decision-tables.js";
+import { describeReaders, describeTable } from "../../../validation/src/__tests__/decision-tables.js";
 import { CLAIM_EVIDENCE_TABLE } from "../claim-evidence.table.js";
 
 const belongs = (blank: boolean, heading: boolean, deeper: boolean, beginsClaim: boolean) => deeper && !(blank || heading || beginsClaim);

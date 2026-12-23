@@ -8,7 +8,7 @@
  */
 import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
-import { provedTable } from "../utils/proved-table.js";
+import { provedTable } from "@prd-gen/core";
 
 type Facts = readonly boolean[];
 

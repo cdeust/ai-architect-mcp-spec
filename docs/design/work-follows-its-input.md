@@ -77,6 +77,9 @@ job was not acquired by Runner of type hosted even after multiple attempts".
 
 ### Limits
 
+Each of these decisions is proved in Rattle and read from the table that the proved program prints:
+[what a limit became is proved before it is delivered](proved-limits.md).
+
 1. **A loop ends when a round brings nothing new, not at round N.** One rule serves the
    repairs of a Define, of a Plan and of a section (`packages/orchestration/src/progress.ts`).
    A round brings progress when it leaves fewer findings open than every round before it, or

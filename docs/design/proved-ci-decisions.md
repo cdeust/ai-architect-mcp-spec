@@ -7,6 +7,8 @@
   these decisions are proved.
 - **Same method:** [the verification policy](proved-verification-policy.md), and ADR-0062 of
   ai-architect-mcp-codebase.
+- **Extended by:** [what a limit became](proved-limits.md), the same day: eight more programs, in
+  the same sets.
 - **Code:** `rattle/`; `scripts/ci-rattle.sh`; the job `gate-linux-proofs` of
   `.github/workflows/gate.yml`.
 

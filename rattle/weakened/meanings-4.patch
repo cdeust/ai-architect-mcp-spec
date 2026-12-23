@@ -1,13 +1,39 @@
 The code and its `specs` say the same, and a theorem about them is false.
 
+asked_again: meaning of section_draft: a section is drafted again without any progress.
 gate_acceptance: meaning of gate: a change is accepted when the mutation did not run.
 merge_hold: meaning of merge: a pull request is merged that no review of its head approves.
+reply_pages: meaning of envelope: an action is kept that is too long without any prompt.
+server_runs: meaning of file: the file of a run in use is removed.
 verification_policy: meaning of held: a policy that blocks on some verdict blocks on each.
+work_size: meaning of drive: a run that no longer moves is driven on.
 
+Refused: asked_again/proofs/Drafts.antt
 Refused: gate_acceptance/proofs/Acceptance.antt
 Refused: merge_hold/proofs/Holds.antt
+Refused: reply_pages/proofs/Responses.antt
+Refused: server_runs/proofs/Kept.antt
 Refused: verification_policy/proofs/Search.antt
+Refused: work_size/proofs/Steps.antt
 
+--- a/asked_again/src/main.rt
++++ b/asked_again/src/main.rt
+@@ -179,5 +179,5 @@
+         return Attempt::Retried;
+     }
+-    if !it.calibrated && it.progress { Attempt::Retried } else { Attempt::Failed }
++    if !it.calibrated { Attempt::Retried } else { Attempt::Failed }
+ }
+ 
+--- a/asked_again/specs/Lib.antt
++++ b/asked_again/specs/Lib.antt
+@@ -40,5 +40,5 @@
+     cond it.passes Passed
+       (cond (cond it.calibrated it.attempt_left false) Retried
+-      (cond (cond (cond it.calibrated false true) it.progress false) Retried
++      (cond (cond it.calibrated false true) Retried
+       Failed))
+ 
 --- a/gate_acceptance/src/main.rt
 +++ b/gate_acceptance/src/main.rt
 @@ -134,5 +134,5 @@
@@ -44,6 +70,42 @@ Refused: verification_policy/proofs/Search.antt
 +        (cond (or it.low_risk it.approved) (cond it.open_thread OpenThread Merged) Merged)))))
        Closed
  
+--- a/reply_pages/src/main.rt
++++ b/reply_pages/src/main.rt
+@@ -168,5 +168,5 @@
+         return Shedding::ContentLeft;
+     }
+-    if !it.is_batch || !it.fits_bare {
++    if !it.is_batch {
+         return Shedding::ActionLeft;
+     }
+--- a/reply_pages/specs/Lib.antt
++++ b/reply_pages/specs/Lib.antt
+@@ -37,5 +37,5 @@
+     cond it.fits Untouched
+       (cond it.is_file ContentLeft
+-      (cond (cond (cond it.is_batch false true) true (cond it.fits_bare false true)) ActionLeft
++      (cond (cond it.is_batch false true) ActionLeft
+       (cond it.fits_with_one LaterPromptsLeft
+       PromptsLeft)))
+--- a/server_runs/src/main.rt
++++ b/server_runs/src/main.rt
+@@ -166,5 +166,5 @@
+         return Storing::Removed;
+     }
+-    if it.partial || it.in_use {
++    if it.partial {
+         return Storing::Kept;
+     }
+--- a/server_runs/specs/Lib.antt
++++ b/server_runs/specs/Lib.antt
+@@ -38,5 +38,5 @@
+ file it =
+     cond (cond it.partial it.abandoned false) Removed
+-      (cond (cond it.partial true it.in_use) Kept
++      (cond it.partial Kept
+       (cond (cond it.ended true it.abandoned) Removed
+       Kept))
 --- a/verification_policy/specs/Lib.antt
 +++ b/verification_policy/specs/Lib.antt
 @@ -70,5 +70,5 @@
@@ -53,3 +115,26 @@ Refused: verification_policy/proofs/Search.antt
 +is_listed block_on verdict = finds (λ _. true) block_on
  
  -- What one judge said of one claim. The names are numbers here: the server only asks whether two are the same.
+--- a/work_size/src/main.rt
++++ b/work_size/src/main.rt
+@@ -155,7 +155,4 @@
+     ensures { result ≡ specs.drive it }
+ {
+-    if it.moves_nothing {
+-        return Driving::Stopped;
+-    }
+     if it.terminal {
+         return Driving::Ended;
+--- a/work_size/specs/Lib.antt
++++ b/work_size/specs/Lib.antt
+@@ -34,8 +34,7 @@
+ abbrev pub drive : Taken → Driving
+ drive it =
+-    cond it.moves_nothing Stopped
+-      (cond it.terminal Ended
++    cond it.terminal Ended
+       (cond it.at_cap Stopped
+-      GoesOn))
++      GoesOn)
+ 
+ -- ---- The claims of one judge and one model, for any number of claims

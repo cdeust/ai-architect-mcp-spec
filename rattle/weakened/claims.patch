@@ -1,19 +1,51 @@
 What the build would claim of the program is less than it says.
 
+asked_again: `main` no longer says that it never panics.
+claim_evidence: `main` no longer says that it never panics.
 gate_acceptance: `main` no longer says that it never panics.
 job_retry: `main` no longer says that it never panics.
 lane_shares: `main` no longer says that it never panics.
 merge_hold: `main` no longer says that it never panics.
+reply_pages: `main` no longer says that it never panics.
+server_runs: `main` no longer says that it never panics.
+stated_dependencies: `main` no longer says that it never panics.
 story_points: `main` no longer says that it never panics.
+table_findings: `main` no longer says that it never panics.
+text_blocks: `main` no longer says that it never panics.
 verification_policy: `main` no longer says that it never panics.
+work_size: `main` no longer says that it never panics.
 
+Refused: asked_again/proofs/Guarantee.antt
+Refused: claim_evidence/proofs/Guarantee.antt
 Refused: gate_acceptance/proofs/Guarantee.antt
 Refused: job_retry/proofs/Guarantee.antt
 Refused: lane_shares/proofs/Guarantee.antt
 Refused: merge_hold/proofs/Guarantee.antt
+Refused: reply_pages/proofs/Guarantee.antt
+Refused: server_runs/proofs/Guarantee.antt
+Refused: stated_dependencies/proofs/Guarantee.antt
 Refused: story_points/proofs/Guarantee.antt
+Refused: table_findings/proofs/Guarantee.antt
+Refused: text_blocks/proofs/Guarantee.antt
 Refused: verification_policy/proofs/Guarantee.antt
+Refused: work_size/proofs/Guarantee.antt
 
+--- a/asked_again/src/main.rt
++++ b/asked_again/src/main.rt
+@@ -353,5 +353,4 @@
+ }
+ 
+-#[never_panics]
+ fn main() -> u8
+     always io { specs.Own (specs.Printing specs.output) io.log }
+--- a/claim_evidence/src/main.rt
++++ b/claim_evidence/src/main.rt
+@@ -168,5 +168,4 @@
+ }
+ 
+-#[never_panics]
+ fn main() -> u8
+     always io { specs.Own (specs.Printing specs.output) io.log }
 --- a/gate_acceptance/src/main.rt
 +++ b/gate_acceptance/src/main.rt
 @@ -329,5 +329,4 @@
@@ -46,6 +78,30 @@ Refused: verification_policy/proofs/Guarantee.antt
 -#[never_panics]
  fn main() -> u8
      always io { specs.Own (specs.Printing specs.output) io.log }
+--- a/reply_pages/src/main.rt
++++ b/reply_pages/src/main.rt
+@@ -347,5 +347,4 @@
+ }
+ 
+-#[never_panics]
+ fn main() -> u8
+     always io { specs.Own (specs.Printing specs.output) io.log }
+--- a/server_runs/src/main.rt
++++ b/server_runs/src/main.rt
+@@ -339,5 +339,4 @@
+ }
+ 
+-#[never_panics]
+ fn main() -> u8
+     always io { specs.Own (specs.Printing specs.output) io.log }
+--- a/stated_dependencies/src/main.rt
++++ b/stated_dependencies/src/main.rt
+@@ -254,5 +254,4 @@
+ }
+ 
+-#[never_panics]
+ fn main() -> u8
+     always io { specs.Own (specs.Printing specs.output) io.log }
 --- a/story_points/src/main.rt
 +++ b/story_points/src/main.rt
 @@ -161,5 +161,4 @@
@@ -54,9 +110,33 @@ Refused: verification_policy/proofs/Guarantee.antt
 -#[never_panics]
  fn main() -> u8
      always io { specs.Own (specs.Printing specs.output) io.log }
+--- a/table_findings/src/main.rt
++++ b/table_findings/src/main.rt
+@@ -248,5 +248,4 @@
+ }
+ 
+-#[never_panics]
+ fn main() -> u8
+     always io { specs.Own (specs.Printing specs.output) io.log }
+--- a/text_blocks/src/main.rt
++++ b/text_blocks/src/main.rt
+@@ -257,5 +257,4 @@
+ }
+ 
+-#[never_panics]
+ fn main() -> u8
+     always io { specs.Own (specs.Printing specs.output) io.log }
 --- a/verification_policy/src/main.rt
 +++ b/verification_policy/src/main.rt
 @@ -238,5 +238,4 @@
+ }
+ 
+-#[never_panics]
+ fn main() -> u8
+     always io { specs.Own (specs.Printing specs.output) io.log }
+--- a/work_size/src/main.rt
++++ b/work_size/src/main.rt
+@@ -334,5 +334,4 @@
  }
  
 -#[never_panics]

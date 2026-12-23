@@ -1,15 +1,39 @@
 The code of each rule is no longer what its `specs` say.
 
+asked_again: rule of plan_draft: a plan that the review sent back is reviewed again.
 gate_acceptance: rule of mutant: a mutant may end after the text.
 job_retry: rule of again: every failed job is started again beside one that failed by itself.
 merge_hold: rule of file: what says which dependencies build is a file like any other.
+reply_pages: rule of next: a page that holds nothing is followed by itself.
+server_runs: rule of memory: a run leaves the memory that no file holds.
+stated_dependencies: rule of mention: no item depends on itself.
+table_findings: rule of traceability: a table without requirements needs a source.
+text_blocks: rule of opt_out: a block that names no topic says that the topic does not apply.
 verification_policy: rule of heard: the verdict of a rule is a judge's.
+work_size: rule of clarification: the user is asked whether to go on before enough is answered.
 
+Refused: asked_again/src/main.rt
 Refused: gate_acceptance/src/main.rt
 Refused: job_retry/src/main.rt
 Refused: merge_hold/src/main.rt
+Refused: reply_pages/src/main.rt
+Refused: server_runs/src/main.rt
+Refused: stated_dependencies/src/main.rt
+Refused: table_findings/src/main.rt
+Refused: text_blocks/src/main.rt
 Refused: verification_policy/src/main.rt
+Refused: work_size/src/main.rt
 
+--- a/asked_again/src/main.rt
++++ b/asked_again/src/main.rt
+@@ -127,7 +127,4 @@
+     ensures { result ≡ specs.plan_draft it }
+ {
+-    if it.covered && it.sent_back {
+-        return Reading::Repeated;
+-    }
+     if it.covered {
+         return Reading::Reviewed;
 --- a/gate_acceptance/src/main.rt
 +++ b/gate_acceptance/src/main.rt
 @@ -88,5 +88,5 @@
@@ -37,6 +61,57 @@ Refused: verification_policy/src/main.rt
 +    if it.npmrc || it.proof { Answer::Yes } else { Answer::No }
  }
  
+--- a/reply_pages/src/main.rt
++++ b/reply_pages/src/main.rt
+@@ -119,5 +119,5 @@
+     ensures { result ≡ specs.next it }
+ {
+-    if it.holds_items && it.more_left { Following::Another } else { Following::LastPage }
++    if it.more_left { Following::Another } else { Following::LastPage }
+ }
+ 
+--- a/server_runs/src/main.rt
++++ b/server_runs/src/main.rt
+@@ -122,8 +122,5 @@
+         return Holding::Stays;
+     }
+-    if it.finished {
+-        return Holding::Dropped;
+-    }
+-    if it.written { Holding::Leaves } else { Holding::Stays }
++    if it.finished { Holding::Dropped } else { Holding::Leaves }
+ }
+ 
+--- a/stated_dependencies/src/main.rt
++++ b/stated_dependencies/src/main.rt
+@@ -116,8 +116,5 @@
+     ensures { result ≡ specs.mention it }
+ {
+-    if !it.named {
+-        return Meaning::First;
+-    }
+-    if it.word_since { Meaning::OnItself } else { Meaning::Again }
++    if !it.named { Meaning::First } else { Meaning::Again }
+ }
+ 
+--- a/table_findings/src/main.rt
++++ b/table_findings/src/main.rt
+@@ -113,5 +113,5 @@
+     ensures { result ≡ specs.traceability it }
+ {
+-    if it.has_requirements && !it.has_source { Tracing::Untraced } else { Tracing::Traced }
++    if !it.has_source { Tracing::Untraced } else { Tracing::Traced }
+ }
+ 
+--- a/text_blocks/src/main.rt
++++ b/text_blocks/src/main.rt
+@@ -120,5 +120,5 @@
+     ensures { result ≡ specs.opt_out it }
+ {
+-    if it.names_topic && it.says_no { Justification::OptsOut } else { Justification::SaysNothing }
++    if it.says_no { Justification::OptsOut } else { Justification::SaysNothing }
+ }
+ 
 --- a/verification_policy/src/main.rt
 +++ b/verification_policy/src/main.rt
 @@ -101,5 +101,5 @@
@@ -46,3 +121,12 @@ Refused: verification_policy/src/main.rt
 +        return Heard::Judged;
      }
      let other_model = it.other_model || (of_model && !it.same_model);
+--- a/work_size/src/main.rt
++++ b/work_size/src/main.rt
+@@ -118,5 +118,5 @@
+         return Asking::Proceed;
+     }
+-    if it.asked || it.below_minimum { Asking::Question } else { Asking::AskWhether }
++    if it.asked { Asking::Question } else { Asking::AskWhether }
+ }
+ 

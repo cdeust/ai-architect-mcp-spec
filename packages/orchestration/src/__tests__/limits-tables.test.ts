@@ -1,6 +1,6 @@
 /** The tables of `rattle/asked_again` and `rattle/work_size`, and what reads them (docs/design/proved-limits.md). */
 import { vi } from "vitest";
-import { describeReaders, describeTable } from "../../../core/src/__tests__/decision-tables.js";
+import { describeReaders, describeTable } from "../../../validation/src/__tests__/decision-tables.js";
 import { ASKED_AGAIN_TABLE } from "../decisions/asked-again.table.js";
 import { WORK_SIZE_TABLE } from "../decisions/work-size.table.js";
 

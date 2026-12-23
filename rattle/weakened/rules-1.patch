@@ -1,19 +1,53 @@
 The code of each rule is no longer what its `specs` say.
 
+asked_again: rule of round: a review that finds what one before it found is sent for repair.
+claim_evidence: rule of line: another claim is a line of the item before it.
 gate_acceptance: rule of touches: a place that ends before a changed line touches it.
 job_retry: rule of job: a job that somebody cancelled before it had a runner is stopped.
 lane_shares: rule of misplaced: two mutants of one span may be in two lanes.
 merge_hold: rule of check: a check that failed is one that passed.
+reply_pages: rule of reply: a refusal is given by pages.
+server_runs: rule of start: a limit that is no number is taken for one.
+stated_dependencies: rule of line: the text after a heading stands under the item before it.
 story_points: rule of amount: an amount counts under any header.
+table_findings: rule of run: the numbers between the two ends of a run are left out.
+text_blocks: rule of line: a heading, an item or a row joins the block before it.
 verification_policy: rule of status: a check that the policy asks about has no effect when it fails.
+work_size: rule of verdicts: claims are too many for a cap that nobody set.
 
+Refused: asked_again/src/main.rt
+Refused: claim_evidence/src/main.rt
 Refused: gate_acceptance/src/main.rt
 Refused: job_retry/src/main.rt
 Refused: lane_shares/src/main.rt
 Refused: merge_hold/src/main.rt
+Refused: reply_pages/src/main.rt
+Refused: server_runs/src/main.rt
+Refused: stated_dependencies/src/main.rt
 Refused: story_points/src/main.rt
+Refused: table_findings/src/main.rt
+Refused: text_blocks/src/main.rt
 Refused: verification_policy/src/main.rt
+Refused: work_size/src/main.rt
 
+--- a/asked_again/src/main.rt
++++ b/asked_again/src/main.rt
+@@ -49,5 +49,5 @@
+         return Next::Fewer;
+     }
+-    if it.allowance_left && it.brings_new { Next::Charged } else { Next::Ended }
++    if it.allowance_left { Next::Charged } else { Next::Ended }
+ }
+ 
+--- a/claim_evidence/src/main.rt
++++ b/claim_evidence/src/main.rt
+@@ -33,5 +33,5 @@
+     ensures { result ≡ specs.line it }
+ {
+-    if !it.blank && !it.heading && it.deeper && !it.begins_claim { Belonging::Belongs } else { Belonging::EndsItem }
++    if !it.blank && !it.heading && it.deeper { Belonging::Belongs } else { Belonging::EndsItem }
+ }
+ 
 --- a/gate_acceptance/src/main.rt
 +++ b/gate_acceptance/src/main.rt
 @@ -28,5 +28,5 @@
@@ -50,6 +84,38 @@ Refused: verification_policy/src/main.rt
 +    if it.completed { Kind::Passed } else { Kind::NotPassed }
  }
  
+--- a/reply_pages/src/main.rt
++++ b/reply_pages/src/main.rt
+@@ -36,7 +36,4 @@
+     ensures { result ≡ specs.reply it }
+ {
+-    if it.refusal {
+-        return Giving::InOne;
+-    }
+     if !it.page_asked && (it.served_whole || it.fits) { Giving::InOne } else { Giving::ByPage }
+ }
+--- a/server_runs/src/main.rt
++++ b/server_runs/src/main.rt
+@@ -38,7 +38,4 @@
+     if !it.limited {
+         return Admission::Starts;
+-    }
+-    if !it.is_number {
+-        return Admission::LimitInvalid;
+     }
+     if it.has_room { Admission::Starts } else { Admission::CapacityExceeded }
+--- a/stated_dependencies/src/main.rt
++++ b/stated_dependencies/src/main.rt
+@@ -33,8 +33,5 @@
+     ensures { result ≡ specs.line it }
+ {
+-    if it.opens_item {
+-        return Under::ThisItem;
+-    }
+-    if it.heading { Under::NoItem } else { Under::SameItem }
++    if it.opens_item { Under::ThisItem } else { Under::SameItem }
+ }
+ 
 --- a/story_points/src/main.rt
 +++ b/story_points/src/main.rt
 @@ -28,5 +28,5 @@
@@ -57,6 +123,27 @@ Refused: verification_policy/src/main.rt
  {
 -    if it.under_unit && it.is_amount { Answer::Yes } else { Answer::No }
 +    if it.is_amount { Answer::Yes } else { Answer::No }
+ }
+ 
+--- a/table_findings/src/main.rt
++++ b/table_findings/src/main.rt
+@@ -42,8 +42,5 @@
+         return Naming::Nothing;
+     }
+-    if it.alone {
+-        return Naming::Alone;
+-    }
+-    if it.adjacent { Naming::Both } else { Naming::Ends }
++    if it.alone { Naming::Alone } else { Naming::Both }
+ }
+ 
+--- a/text_blocks/src/main.rt
++++ b/text_blocks/src/main.rt
+@@ -38,5 +38,5 @@
+         return Joining::Gap;
+     }
+-    if it.follows && !it.begins_one { Joining::Joins } else { Joining::Begins }
++    if it.follows { Joining::Joins } else { Joining::Begins }
  }
  
 --- a/verification_policy/src/main.rt
@@ -68,3 +155,12 @@ Refused: verification_policy/src/main.rt
 +        return Status::Pass;
      }
      Status::Pass
+--- a/work_size/src/main.rt
++++ b/work_size/src/main.rt
+@@ -36,5 +36,5 @@
+     ensures { result ≡ specs.verdicts it }
+ {
+-    if !it.capped || !it.exceeds {
++    if !it.exceeds {
+         return Judging::All;
+     }

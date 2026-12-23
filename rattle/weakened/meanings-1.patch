@@ -1,19 +1,71 @@
 The code and its `specs` say the same, and a theorem about them is false.
 
+asked_again: meaning of round: a review that finds what one before it found is sent for repair.
+claim_evidence: meaning of line: another claim is a line of the item before it.
 gate_acceptance: meaning of touches: a place that ends before a changed line touches it.
 job_retry: meaning of job: a job that somebody cancelled before it had a runner is stopped.
 lane_shares: meaning of misplaced: two mutants of one span may be in two lanes.
 merge_hold: meaning of check: a check that failed is one that passed.
+reply_pages: meaning of reply: a refusal is given by pages.
+server_runs: meaning of start: a limit that is no number is taken for one.
+stated_dependencies: meaning of line: the text after a heading stands under the item before it.
 story_points: meaning of amount: an amount counts under any header.
+table_findings: meaning of run: the numbers between the two ends of a run are left out.
+text_blocks: meaning of line: a heading, an item or a row joins the block before it.
 verification_policy: meaning of status: a check that the policy asks about has no effect when it fails.
+work_size: meaning of verdicts: claims are too many for a cap that nobody set.
 
+Refused: asked_again/proofs/Rounds.antt
+Refused: claim_evidence/proofs/Item.antt
 Refused: gate_acceptance/proofs/Acceptance.antt
 Refused: job_retry/proofs/Requests.antt
 Refused: lane_shares/proofs/Certificate.antt
 Refused: merge_hold/proofs/Holds.antt
+Refused: reply_pages/proofs/Responses.antt
+Refused: server_runs/proofs/Started.antt
+Refused: stated_dependencies/proofs/Items.antt
 Refused: story_points/proofs/Columns.antt
+Refused: table_findings/proofs/Missing.antt
+Refused: text_blocks/proofs/Blocks.antt
 Refused: verification_policy/proofs/Properties.antt
+Refused: work_size/proofs/Claims.antt
 
+--- a/asked_again/src/main.rt
++++ b/asked_again/src/main.rt
+@@ -49,5 +49,5 @@
+         return Next::Fewer;
+     }
+-    if it.allowance_left && it.brings_new { Next::Charged } else { Next::Ended }
++    if it.allowance_left { Next::Charged } else { Next::Ended }
+ }
+ 
+--- a/asked_again/specs/Lib.antt
++++ b/asked_again/specs/Lib.antt
+@@ -20,5 +20,5 @@
+     cond it.nothing_open Settled
+       (cond it.fewer Fewer
+-      (cond (cond it.allowance_left it.brings_new false) Charged
++      (cond it.allowance_left Charged
+       Ended))
+ 
+--- a/claim_evidence/src/main.rt
++++ b/claim_evidence/src/main.rt
+@@ -33,5 +33,5 @@
+     ensures { result ≡ specs.line it }
+ {
+-    if !it.blank && !it.heading && it.deeper && !it.begins_claim { Belonging::Belongs } else { Belonging::EndsItem }
++    if !it.blank && !it.heading && it.deeper { Belonging::Belongs } else { Belonging::EndsItem }
+ }
+ 
+--- a/claim_evidence/specs/Lib.antt
++++ b/claim_evidence/specs/Lib.antt
+@@ -15,5 +15,5 @@
+ abbrev pub line : Line → Belonging
+ line it =
+-    cond (cond (cond (cond (cond it.blank false true) (cond it.heading false true) false) it.deeper false) (cond it.begins_claim false true) false) Belongs
++    cond (cond (cond (cond it.blank false true) (cond it.heading false true) false) it.deeper false) Belongs
+       EndsItem
+ 
 --- a/gate_acceptance/src/main.rt
 +++ b/gate_acceptance/src/main.rt
 @@ -28,5 +28,5 @@
@@ -86,6 +138,71 @@ Refused: verification_policy/proofs/Properties.antt
 +    cond it.is_there_once (cond it.completed Passed NotPassed) Missing
  
  -- Anyone can comment on a public pull request. Only a thread of the people of the repository holds it.
+--- a/reply_pages/src/main.rt
++++ b/reply_pages/src/main.rt
+@@ -36,7 +36,4 @@
+     ensures { result ≡ specs.reply it }
+ {
+-    if it.refusal {
+-        return Giving::InOne;
+-    }
+     if !it.page_asked && (it.served_whole || it.fits) { Giving::InOne } else { Giving::ByPage }
+ }
+--- a/reply_pages/specs/Lib.antt
++++ b/reply_pages/specs/Lib.antt
+@@ -17,7 +17,6 @@
+ abbrev pub reply : Reply → Giving
+ reply it =
+-    cond it.refusal InOne
+-      (cond (cond (cond it.page_asked false true) (cond it.served_whole true it.fits) false) InOne
+-      ByPage)
++    cond (cond (cond it.page_asked false true) (cond it.served_whole true it.fits) false) InOne
++      ByPage
+ 
+ abbrev pub page : Position → Beginning
+--- a/server_runs/src/main.rt
++++ b/server_runs/src/main.rt
+@@ -38,7 +38,4 @@
+     if !it.limited {
+         return Admission::Starts;
+-    }
+-    if !it.is_number {
+-        return Admission::LimitInvalid;
+     }
+     if it.has_room { Admission::Starts } else { Admission::CapacityExceeded }
+--- a/server_runs/specs/Lib.antt
++++ b/server_runs/specs/Lib.antt
+@@ -18,7 +18,6 @@
+ start it =
+     cond (cond it.limited false true) Starts
+-      (cond (cond it.is_number false true) LimitInvalid
+       (cond it.has_room Starts
+-      CapacityExceeded))
++      CapacityExceeded)
+ 
+ abbrev pub grounding : Grounding → Observations
+--- a/stated_dependencies/src/main.rt
++++ b/stated_dependencies/src/main.rt
+@@ -33,8 +33,5 @@
+     ensures { result ≡ specs.line it }
+ {
+-    if it.opens_item {
+-        return Under::ThisItem;
+-    }
+-    if it.heading { Under::NoItem } else { Under::SameItem }
++    if it.opens_item { Under::ThisItem } else { Under::SameItem }
+ }
+ 
+--- a/stated_dependencies/specs/Lib.antt
++++ b/stated_dependencies/specs/Lib.antt
+@@ -16,6 +16,5 @@
+ line it =
+     cond it.opens_item ThisItem
+-      (cond it.heading NoItem
+-      SameItem)
++      SameItem
+ 
+ abbrev pub owner : Written → Owner
 --- a/story_points/src/main.rt
 +++ b/story_points/src/main.rt
 @@ -28,5 +28,5 @@
@@ -104,6 +221,46 @@ Refused: verification_policy/proofs/Properties.antt
 +amount it = cond it.is_amount Yes No
  
  abbrev pub story_points : Table → Column
+--- a/table_findings/src/main.rt
++++ b/table_findings/src/main.rt
+@@ -42,8 +42,5 @@
+         return Naming::Nothing;
+     }
+-    if it.alone {
+-        return Naming::Alone;
+-    }
+-    if it.adjacent { Naming::Both } else { Naming::Ends }
++    if it.alone { Naming::Alone } else { Naming::Both }
+ }
+ 
+--- a/table_findings/specs/Lib.antt
++++ b/table_findings/specs/Lib.antt
+@@ -19,6 +19,5 @@
+     cond (cond it.any false true) Nothing
+       (cond it.alone Alone
+-      (cond it.adjacent Both
+-      Ends))
++      Both)
+ 
+ abbrev pub mitigation : Risk → Mitigation
+--- a/text_blocks/src/main.rt
++++ b/text_blocks/src/main.rt
+@@ -38,5 +38,5 @@
+         return Joining::Gap;
+     }
+-    if it.follows && !it.begins_one { Joining::Joins } else { Joining::Begins }
++    if it.follows { Joining::Joins } else { Joining::Begins }
+ }
+ 
+--- a/text_blocks/specs/Lib.antt
++++ b/text_blocks/specs/Lib.antt
+@@ -17,5 +17,5 @@
+ line it =
+     cond it.blank Gap
+-      (cond (cond it.follows (cond it.begins_one false true) false) Joins
++      (cond it.follows Joins
+       Begins)
+ 
 --- a/verification_policy/src/main.rt
 +++ b/verification_policy/src/main.rt
 @@ -67,5 +67,5 @@
@@ -122,3 +279,21 @@ Refused: verification_policy/proofs/Properties.antt
 +demand_of_check fails asks blocks = cond fails (cond blocks 2 0) 0
  
  -- A finding of the Define, or a claim whose verdict the policy blocks on, always blocks.
+--- a/work_size/src/main.rt
++++ b/work_size/src/main.rt
+@@ -36,5 +36,5 @@
+     ensures { result ≡ specs.verdicts it }
+ {
+-    if !it.capped || !it.exceeds {
++    if !it.exceeds {
+         return Judging::All;
+     }
+--- a/work_size/specs/Lib.antt
++++ b/work_size/specs/Lib.antt
+@@ -17,5 +17,5 @@
+ abbrev pub verdicts : Panel → Judging
+ verdicts it =
+-    cond (cond (cond it.capped false true) true (cond it.exceeds false true)) All
++    cond (cond it.exceeds false true) All
+       (cond it.automatic RefusedRun
+       AskedUser)

@@ -1,19 +1,71 @@
 Two sections of the table have one name, so that a reader gets the answer of the other.
 
+asked_again: round has the name of another section.
+claim_evidence: context has the name of another section.
 gate_acceptance: touches has the name of another section.
 job_retry: job has the name of another section.
 lane_shares: misplaced has the name of another section.
 merge_hold: check has the name of another section.
+reply_pages: page has the name of another section.
+server_runs: grounding has the name of another section.
+stated_dependencies: owner has the name of another section.
 story_points: amount has the name of another section.
+table_findings: run has the name of another section.
+text_blocks: line has the name of another section.
 verification_policy: status has the name of another section.
+work_size: verdicts has the name of another section.
 
+Refused: asked_again/proofs/Reading.antt
+Refused: claim_evidence/proofs/Reading.antt
 Refused: gate_acceptance/proofs/Reading.antt
 Refused: job_retry/proofs/Reading.antt
 Refused: lane_shares/proofs/Reading.antt
 Refused: merge_hold/proofs/Reading.antt
+Refused: reply_pages/proofs/Reading.antt
+Refused: server_runs/proofs/Reading.antt
+Refused: stated_dependencies/proofs/Reading.antt
 Refused: story_points/proofs/Reading.antt
+Refused: table_findings/proofs/Reading.antt
+Refused: text_blocks/proofs/Reading.antt
 Refused: verification_policy/proofs/Reading.antt
+Refused: work_size/proofs/Reading.antt
 
+--- a/asked_again/src/main.rt
++++ b/asked_again/src/main.rt
+@@ -203,5 +203,5 @@
+     #[total]
+     fn name() -> &'static str {
+-        "round\t"
++        "held\t"
+     }
+ 
+--- a/asked_again/specs/Lib.antt
++++ b/asked_again/specs/Lib.antt
+@@ -149,5 +149,5 @@
+ abbrev pub round_section : Section
+ round_section = record {
+-  name = ascii "round\t";
++  name = ascii "held\t";
+   title = ascii "nothing_open\tfewer\tallowance_left\tbrings_new\tround";
+   columns = 4;
+--- a/claim_evidence/src/main.rt
++++ b/claim_evidence/src/main.rt
+@@ -123,5 +123,5 @@
+     #[total]
+     fn name() -> &'static str {
+-        "context\t"
++        "line\t"
+     }
+ 
+--- a/claim_evidence/specs/Lib.antt
++++ b/claim_evidence/specs/Lib.antt
+@@ -90,5 +90,5 @@
+ abbrev pub context_section : Section
+ context_section = record {
+-  name = ascii "context\t";
++  name = ascii "line\t";
+   title = ascii "is_row\tlonger\tcontext";
+   columns = 2;
 --- a/gate_acceptance/src/main.rt
 +++ b/gate_acceptance/src/main.rt
 @@ -175,5 +175,5 @@
@@ -86,6 +138,60 @@ Refused: verification_policy/proofs/Reading.antt
 +  name = ascii "held\t";
    title = ascii "is_there_once\tcompleted\tsucceeded\tcheck";
    columns = 3;
+--- a/reply_pages/src/main.rt
++++ b/reply_pages/src/main.rt
+@@ -231,5 +231,5 @@
+     #[total]
+     fn name() -> &'static str {
+-        "page\t"
++        "reply\t"
+     }
+ 
+--- a/reply_pages/specs/Lib.antt
++++ b/reply_pages/specs/Lib.antt
+@@ -126,5 +126,5 @@
+ abbrev pub page_section : Section
+ page_section = record {
+-  name = ascii "page\t";
++  name = ascii "reply\t";
+   title = ascii "whole_number\tinside\tat_start\tnothing\tpage";
+   columns = 4;
+--- a/server_runs/src/main.rt
++++ b/server_runs/src/main.rt
+@@ -225,5 +225,5 @@
+     #[total]
+     fn name() -> &'static str {
+-        "grounding\t"
++        "start\t"
+     }
+ 
+--- a/server_runs/specs/Lib.antt
++++ b/server_runs/specs/Lib.antt
+@@ -132,5 +132,5 @@
+ abbrev pub grounding_section : Section
+ grounding_section = record {
+-  name = ascii "grounding\t";
++  name = ascii "start\t";
+   title = ascii "given\tplanning\tgrounding";
+   columns = 2;
+--- a/stated_dependencies/src/main.rt
++++ b/stated_dependencies/src/main.rt
+@@ -175,5 +175,5 @@
+     #[total]
+     fn name() -> &'static str {
+-        "owner\t"
++        "line\t"
+     }
+ 
+--- a/stated_dependencies/specs/Lib.antt
++++ b/stated_dependencies/specs/Lib.antt
+@@ -123,5 +123,5 @@
+ abbrev pub owner_section : Section
+ owner_section = record {
+-  name = ascii "owner\t";
++  name = ascii "line\t";
+   title = ascii "on_line\topened\tnamed\towner";
+   columns = 3;
 --- a/story_points/src/main.rt
 +++ b/story_points/src/main.rt
 @@ -81,5 +81,5 @@
@@ -104,6 +210,42 @@ Refused: verification_policy/proofs/Reading.antt
 +  name = ascii "held\t";
    title = ascii "under_unit\tis_amount\tamount";
    columns = 2;
+--- a/table_findings/src/main.rt
++++ b/table_findings/src/main.rt
+@@ -136,5 +136,5 @@
+     #[total]
+     fn name() -> &'static str {
+-        "run\t"
++        "held\t"
+     }
+ 
+--- a/table_findings/specs/Lib.antt
++++ b/table_findings/specs/Lib.antt
+@@ -94,5 +94,5 @@
+ abbrev pub run_section : Section
+ run_section = record {
+-  name = ascii "run\t";
++  name = ascii "held\t";
+   title = ascii "any\talone\tadjacent\trun";
+   columns = 3;
+--- a/text_blocks/src/main.rt
++++ b/text_blocks/src/main.rt
+@@ -143,5 +143,5 @@
+     #[total]
+     fn name() -> &'static str {
+-        "line\t"
++        "held\t"
+     }
+ 
+--- a/text_blocks/specs/Lib.antt
++++ b/text_blocks/specs/Lib.antt
+@@ -93,5 +93,5 @@
+ abbrev pub line_section : Section
+ line_section = record {
+-  name = ascii "line\t";
++  name = ascii "held\t";
+   title = ascii "blank\tfollows\tbegins_one\tline";
+   columns = 3;
 --- a/verification_policy/src/main.rt
 +++ b/verification_policy/src/main.rt
 @@ -148,5 +148,5 @@
@@ -122,3 +264,21 @@ Refused: verification_policy/proofs/Reading.antt
 +  name = ascii "held\t";
    title =
      ascii "define_finding\tblocking_claim\tunsampled\tunsampled_asks\tunsampled_blocks\tdisagreement\tdisagreement_asks\tdisagreement_blocks\tstatus";
+--- a/work_size/src/main.rt
++++ b/work_size/src/main.rt
+@@ -185,5 +185,5 @@
+     #[total]
+     fn name() -> &'static str {
+-        "verdicts\t"
++        "held\t"
+     }
+ 
+--- a/work_size/specs/Lib.antt
++++ b/work_size/specs/Lib.antt
+@@ -129,5 +129,5 @@
+ abbrev pub verdicts_section : Section
+ verdicts_section = record {
+-  name = ascii "verdicts\t";
++  name = ascii "held\t";
+   title = ascii "capped\texceeds\tautomatic\tverdicts";
+   columns = 3;

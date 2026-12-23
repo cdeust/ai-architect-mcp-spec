@@ -1,19 +1,54 @@
 The end of the program says nothing of what it wrote.
 
+asked_again: it reports success, whatever it wrote.
+claim_evidence: it reports success, whatever it wrote.
 gate_acceptance: it reports success, whatever it wrote.
 job_retry: it reports success, whatever it wrote.
 lane_shares: it reports success, whatever it wrote.
 merge_hold: it reports success, whatever it wrote.
+reply_pages: it reports success, whatever it wrote.
+server_runs: it reports success, whatever it wrote.
+stated_dependencies: it reports success, whatever it wrote.
 story_points: it reports success, whatever it wrote.
+table_findings: it reports success, whatever it wrote.
+text_blocks: it reports success, whatever it wrote.
 verification_policy: it reports success, whatever it wrote.
+work_size: it reports success, whatever it wrote.
 
+Refused: asked_again/proofs/Lib.antt
+Refused: claim_evidence/proofs/Lib.antt
 Refused: gate_acceptance/proofs/Lib.antt
 Refused: job_retry/proofs/Lib.antt
 Refused: lane_shares/proofs/Lib.antt
 Refused: merge_hold/proofs/Lib.antt
+Refused: reply_pages/proofs/Lib.antt
+Refused: server_runs/proofs/Lib.antt
+Refused: stated_dependencies/proofs/Lib.antt
 Refused: story_points/proofs/Lib.antt
+Refused: table_findings/proofs/Lib.antt
+Refused: text_blocks/proofs/Lib.antt
 Refused: verification_policy/proofs/Lib.antt
+Refused: work_size/proofs/Lib.antt
 
+--- a/asked_again/src/main.rt
++++ b/asked_again/src/main.rt
+@@ -358,4 +358,5 @@
+     ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
+ {
+-    print(&output())
+-}
++    print(&output());
++    0
++}
+--- a/claim_evidence/src/main.rt
++++ b/claim_evidence/src/main.rt
+@@ -173,4 +173,5 @@
+     ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
+ {
+-    print(&output())
++    print(&output());
++    0
+ }
 --- a/gate_acceptance/src/main.rt
 +++ b/gate_acceptance/src/main.rt
 @@ -334,4 +334,5 @@
@@ -53,6 +88,36 @@ Refused: verification_policy/proofs/Lib.antt
 +    print(&output());
 +    0
 +}
+--- a/reply_pages/src/main.rt
++++ b/reply_pages/src/main.rt
+@@ -352,4 +352,5 @@
+     ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
+ {
+-    print(&output())
+-}
++    print(&output());
++    0
++}
+--- a/server_runs/src/main.rt
++++ b/server_runs/src/main.rt
+@@ -344,4 +344,5 @@
+     ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
+ {
+-    print(&output())
+-}
++    print(&output());
++    0
++}
+--- a/stated_dependencies/src/main.rt
++++ b/stated_dependencies/src/main.rt
+@@ -259,4 +259,5 @@
+     ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
+ {
+-    print(&output())
+-}
++    print(&output());
++    0
++}
 --- a/story_points/src/main.rt
 +++ b/story_points/src/main.rt
 @@ -166,4 +166,5 @@
@@ -62,9 +127,39 @@ Refused: verification_policy/proofs/Lib.antt
 +    print(&output());
 +    0
  }
+--- a/table_findings/src/main.rt
++++ b/table_findings/src/main.rt
+@@ -253,4 +253,5 @@
+     ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
+ {
+-    print(&output())
+-}
++    print(&output());
++    0
++}
+--- a/text_blocks/src/main.rt
++++ b/text_blocks/src/main.rt
+@@ -262,4 +262,5 @@
+     ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
+ {
+-    print(&output())
+-}
++    print(&output());
++    0
++}
 --- a/verification_policy/src/main.rt
 +++ b/verification_policy/src/main.rt
 @@ -243,4 +243,5 @@
+     ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
+ {
+-    print(&output())
+-}
++    print(&output());
++    0
++}
+--- a/work_size/src/main.rt
++++ b/work_size/src/main.rt
+@@ -339,4 +339,5 @@
      ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
  {
 -    print(&output())
