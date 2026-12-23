@@ -44921,7 +44921,7 @@ function findPatternViolations(pattern, content, rule, sectionType, message) {
     rule,
     sectionType,
     message,
-    offendingContent: match.length > 0 ? match : null,
+    offendingContent: match,
     location: null,
     isCritical: isCriticalRule(rule),
     scorePenalty: scorePenalty(rule)
@@ -46648,6 +46648,7 @@ var QUALITY_LEXICON = {
 var HEADING = /^ {0,3}#{1,6}(?:[ \t]|$)/;
 var ENTRY = /^[ \t]*(?:[-*+][ \t]|\d+[.)][ \t]|\|)/;
 var LEAD = /:(?:\*\*|__)?[ \t]*$|^[ \t]*(?:\*\*|__)[^*_]+(?:\*\*|__)[ \t]*$/;
+var END_OF_TEXT = "#";
 function blocksOf(content) {
   const blocks3 = [];
   let open2 = false;
@@ -46667,28 +46668,28 @@ ${line}`);
 function introducedUntil(blocks3, at) {
   let end = at + 1;
   if (HEADING.test(blocks3[at])) {
-    while (end < blocks3.length && !HEADING.test(blocks3[end]))
+    while (!HEADING.test(blocks3[end]))
       end++;
     return end;
   }
-  if (!LEAD.test(blocks3[at]) || end === blocks3.length || HEADING.test(blocks3[end]))
+  if (!LEAD.test(blocks3[at]) || HEADING.test(blocks3[end]))
     return end;
   if (!ENTRY.test(blocks3[end]))
     return end + 1;
-  while (end < blocks3.length && ENTRY.test(blocks3[end]))
+  while (ENTRY.test(blocks3[end]))
     end++;
   return end;
 }
 function textBlocks(content) {
   const blocks3 = blocksOf(content);
-  const heading2 = { text: "", until: 0 };
-  const lead = { text: "", until: 0 };
+  const closed = [...blocks3, END_OF_TEXT];
+  let over = [];
   return blocks3.map((text3, at) => {
-    const end = introducedUntil(blocks3, at);
-    const over = [heading2, lead].filter(({ until }) => at < until).map((block2) => block2.text);
-    if (end > at + 1)
-      Object.assign(HEADING.test(text3) ? heading2 : lead, { text: text3, until: end });
-    return { text: text3, scope: [...over, ...blocks3.slice(at, end)].join("\n") };
+    const until = introducedUntil(closed, at);
+    over = over.filter((block2) => at < block2.until);
+    const scope2 = [...over.map((block2) => block2.text), ...blocks3.slice(at, until)].join("\n");
+    over.push({ text: text3, until });
+    return { text: text3, scope: scope2 };
   });
 }
 
@@ -53192,18 +53193,18 @@ var DEPENDENCY_TOKENS = /\b(?<id>(?:STORY|US|EPIC|N?FR)-\d+)\b|\b(?<verb>depends
 function selfDependencies(statement) {
   const found = /* @__PURE__ */ new Set();
   const named = /* @__PURE__ */ new Map();
-  let opening;
+  let opening = "";
   let verbs = 0;
   for (const { groups } of statement.matchAll(DEPENDENCY_TOKENS)) {
     const id = groups.id?.toUpperCase();
     if (groups.stop !== void 0)
       named.clear();
     else if (id === void 0) {
-      if (named.size === 0 && opening !== void 0)
+      if (named.size === 0)
         named.set(opening, verbs);
       verbs++;
     } else {
-      opening ??= id;
+      opening ||= id;
       if (!named.has(id))
         named.set(id, verbs);
       else if (named.get(id) < verbs)
@@ -53212,7 +53213,7 @@ function selfDependencies(statement) {
   }
   return found;
 }
-var WORK_ITEM_CELL = /^(?:STORY|US|EPIC|FR)-\d+$/;
+var WORK_ITEM_ROW = /^\s*\|\s*(?<id>(?:STORY|US|EPIC|FR)-\d+)\s*\|(?<rest>.*)/;
 function checkNoSelfReferencingDeps(content, sectionType) {
   const violations = [];
   const reported = /* @__PURE__ */ new Set();
@@ -53226,11 +53227,10 @@ function checkNoSelfReferencingDeps(content, sectionType) {
       report(id, `${id} references itself in dependencies`, statement.trim());
   }
   for (const line of lines) {
-    const [before, first, ...rest] = line.split("|");
-    const id = first?.trim() ?? "";
-    if (before.trim() !== "" || !WORK_ITEM_CELL.test(id) || reported.has(id))
+    const { id, rest } = WORK_ITEM_ROW.exec(line)?.groups ?? {};
+    if (id === void 0 || reported.has(id))
       continue;
-    if (rest.some((cell) => cell.match(/\b[A-Z]+-\d+\b/g)?.includes(id)))
+    if (rest.match(/\b[A-Z]+-\d+\b/g)?.includes(id))
       report(id, `${id} appears to reference itself in table row`, id);
   }
   return violations;
@@ -53287,7 +53287,7 @@ function checkDocumentVerificationVerdicts(sections) {
 function checkRiskMitigationCompleteness(content, sectionType) {
   const names = (cell, words2) => words2.some((word) => cell.toLowerCase().includes(word));
   const PLACEHOLDER_MITIGATIONS = /* @__PURE__ */ new Set(["", "-", "n/a", "na", "tbd", "todo", "none"]);
-  return sectionTables(content).filter(({ header }) => names(header.join(" | "), ["risk", "threat"])).flatMap(({ header, rows }) => {
+  return sectionTables(content).filter(({ header }) => header.some((cell) => names(cell, ["risk", "threat"]))).flatMap(({ header, rows }) => {
     const actions = [...header.keys()].filter((at) => names(header[at], ["mitigation", "response", "action"]));
     if (actions.length === 0)
       return [];
@@ -54919,16 +54919,14 @@ function extractIds(content, sectionName) {
 var DEPENDENT_ID = /\b(?:FR|US|STORY|AC)-\d+\b/g;
 var OPENING_ID = /^[\s#>|*_+-]*(?:\d+[.)]\s+)?[*_`]*((?:FR|US|STORY|AC)-\d+)\b/;
 function addDependencies(content, adjacency) {
-  let opened;
-  let named;
+  let opened = "";
+  let named = "";
   for (const line of content.split(/\r?\n/)) {
     if (/^ {0,3}#{1,6}\s/.test(line))
-      opened = named = void 0;
+      opened = named = "";
     opened = OPENING_ID.exec(line)?.[1] ?? opened;
-    for (const match of line.matchAll(/Depends\s*(?:On|on)[:\s]*([^|]+)/g)) {
-      const owner = line.slice(0, match.index).match(DEPENDENT_ID)?.at(-1) ?? opened ?? named;
-      if (owner === void 0)
-        continue;
+    for (const match of line.matchAll(/Depends\s*(?:On|on)([^|]*)/g)) {
+      const owner = line.slice(0, match.index).match(DEPENDENT_ID)?.at(-1) ?? (opened || named);
       const dependencies325 = adjacency.get(owner) ?? /* @__PURE__ */ new Set();
       for (const id of match[1].match(DEPENDENT_ID) ?? [])
         dependencies325.add(id);
@@ -55327,10 +55325,7 @@ function segments(path2) {
   return path2.split(/\.|::|#/).filter((s) => s.length > 0);
 }
 function symbolFromSpan(span) {
-  const text3 = span.trim();
-  if (text3.length === 0)
-    return null;
-  const match = SYMBOL_SHAPE.exec(text3);
+  const match = SYMBOL_SHAPE.exec(span.trim());
   if (match === null)
     return null;
   const isCall = match[2] !== void 0;

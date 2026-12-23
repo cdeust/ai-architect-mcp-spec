@@ -230,7 +230,8 @@ export function reviewPlan(state: PipelineState, define: DefineHandoffV1, result
   if (prior.error !== undefined || prior.verdict) return settled(store(state, prior));
 
   const refusals = prior.draft_refusals ?? [];
-  const { action, plan } = nextPlanAction(state, define, request, input_sha256, prior.revisions ?? [], prior.proposal, refusals);
+  const sentBack = prior.revisions ?? [];
+  const { action, plan } = nextPlanAction(state, define, request, input_sha256, sentBack, prior.proposal, refusals);
   const answered = result?.kind === "subagent_batch_result" && result.batch_id === action.batch_id &&
     persistedReview(dispatched, action) !== undefined;
   if (!answered) return { state: store(state, prior), action };
@@ -245,7 +246,7 @@ export function reviewPlan(state: PipelineState, define: DefineHandoffV1, result
       : reviewPlan(store(state, { ...prior, draft_refusals: [...refusals, refusal] }), define, undefined, undefined);
   }
   const drafted = { ...prior, proposal };
-  return repeats(prior.revisions ?? [], proposal) ? refuseRevision(state, drafted, PLAN_DRAFT_REPEATED)
+  return repeats(sentBack, proposal) ? refuseRevision(state, drafted, PLAN_DRAFT_REPEATED)
     : reviewPlan(store(state, drafted), define, undefined, undefined);
 }
 

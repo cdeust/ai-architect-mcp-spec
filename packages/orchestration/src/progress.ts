@@ -26,8 +26,8 @@ const fewerOpen = <T>(rounds: readonly (readonly T[])[], at: number): boolean =>
 /**
  * Whether the findings of the last of `rounds` are sent for repair.
  *
- * precondition:  `rounds` holds every round of the loop, oldest first, and
- *                each round before the last was sent for repair.
+ * precondition:  `rounds` holds every round of the loop, one at least, oldest
+ *                first, and each round before the last was sent for repair.
  * postcondition: false for a last round without findings; true for a first
  *                round with some; otherwise as the module's rule says, `same`
  *                telling whether two findings are one that came back.
@@ -35,7 +35,7 @@ const fewerOpen = <T>(rounds: readonly (readonly T[])[], at: number): boolean =>
 export function bringsProgress<T>(rounds: readonly (readonly T[])[], statements: number,
   same: (earlier: T, later: T) => boolean = Object.is): boolean {
   const last = rounds.length - 1;
-  if (last < 0 || rounds[last]!.length === 0) return false;
+  if (rounds[last]!.length === 0) return false;
   // Array.prototype.every is true of no element: a first round is always fewer than none.
   if (fewerOpen(rounds, last)) return true;
   const sent = rounds.slice(0, last);
