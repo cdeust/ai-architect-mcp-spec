@@ -4,6 +4,7 @@ gate_acceptance: touches has the name of another section.
 job_retry: job has the name of another section.
 lane_shares: misplaced has the name of another section.
 merge_hold: check has the name of another section.
+proof_record: entry has the name of another section.
 story_points: amount has the name of another section.
 verification_policy: status has the name of another section.
 
@@ -11,6 +12,7 @@ Refused: gate_acceptance/proofs/Reading.antt
 Refused: job_retry/proofs/Reading.antt
 Refused: lane_shares/proofs/Reading.antt
 Refused: merge_hold/proofs/Reading.antt
+Refused: proof_record/proofs/Reading.antt
 Refused: story_points/proofs/Reading.antt
 Refused: verification_policy/proofs/Reading.antt
 
@@ -86,6 +88,24 @@ Refused: verification_policy/proofs/Reading.antt
 +  name = ascii "held\t";
    title = ascii "is_there_once\tcompleted\tsucceeded\tcheck";
    columns = 3;
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -137,5 +137,5 @@
+     #[total]
+     fn name() -> &'static str {
+-        "entry\t"
++        "held\t"
+     }
+ 
+--- a/proof_record/specs/Lib.antt
++++ b/proof_record/specs/Lib.antt
+@@ -66,5 +66,5 @@
+ abbrev pub entry_section : Section
+ entry_section = record {
+-  name = ascii "entry\t";
++  name = ascii "held\t";
+   title = ascii "is_file\tis_program\tanswer";
+   columns = 2;
 --- a/story_points/src/main.rt
 +++ b/story_points/src/main.rt
 @@ -81,5 +81,5 @@

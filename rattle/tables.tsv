@@ -2,5 +2,6 @@ gate_acceptance	scripts/gate/gate-acceptance.table.mjs
 job_retry	scripts/ci_job_retry.table.tsv
 lane_shares	scripts/gate/lane-shares.table.mjs
 merge_hold	.github/claude-review/merge-hold.table.tsv
+proof_record	scripts/rattle-record.table.tsv
 story_points	packages/validation/src/hard-output-rules/rules/story-points.table.ts
 verification_policy	packages/orchestration/src/decisions/verification-policy.table.ts

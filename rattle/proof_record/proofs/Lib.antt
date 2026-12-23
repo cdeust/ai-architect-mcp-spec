@@ -1,0 +1,43 @@
+from RattleGenerated.Prelude use ThisTarget
+mod proofs ⦃this_target : ThisTarget⦄ where
+
+mod Guarantee
+mod Properties
+mod Reading
+
+from Rattle.core.specs.Lemmas.Auto use auto
+from Rattle.std.specs.Lemmas.Claims use only_own
+from Rattle.proof_record.crate.needs use main-returns-goal, output-returns-goal
+from Rattle.proof_record.specs use Exits, output
+from std.List use List, [], append-nil, append_assoc, ◌++◌
+from Prim.Native.Nat use ℕ
+from std.Path use subst, ◌∙◌, ◌≡◌
+
+pub ruleset default_tactic = (auto, append-nil, append_assoc)
+
+pub main-returns {𝓁} : main-returns-goal {𝓁}
+main-returns known _ ends =
+    let is : known.deref.result.now ≡ output = known.deref.ensures.value ∙ known.output.ensures.value in
+    rw (only_own ends) (record {
+      plain = tt;
+      io = subst (λ it. Exits it known.print.result known.print.io) is known.print.ensures.io;
+    })
+
+-- What the text has after each addition to it.
+joined : {s0 s1 s2 s3 s4 t1 t2 t3 t4 : List ℕ}
+    → s0 ≡ []
+    → s1 ≡ s0 ++ t1
+    → s2 ≡ s1 ++ t2
+    → s3 ≡ s2 ++ t3
+    → s4 ≡ s3 ++ t4
+    → s4 ≡ (t1 ++ (t2 ++ (t3 ++ (t4 ++ []))))
+joined is0 is1 is2 is3 is4 = grind default_tactic
+
+pub output-returns {𝓁} : output-returns-goal {𝓁}
+output-returns known =
+    joined
+      known.new-text.ensures.value
+      known.push_table.ensures.value
+      known.push_table-2.ensures.value
+      known.push_table-3.ensures.value
+      known.push_table-4.ensures.value

@@ -4,6 +4,7 @@ gate_acceptance: rule of touches: a place that ends before a changed line touche
 job_retry: rule of job: a job that somebody cancelled before it had a runner is stopped.
 lane_shares: rule of misplaced: two mutants of one span may be in two lanes.
 merge_hold: rule of check: a check that failed is one that passed.
+proof_record: rule of entry: a path is counted whatever its mode.
 story_points: rule of amount: an amount counts under any header.
 verification_policy: rule of status: a check that the policy asks about has no effect when it fails.
 
@@ -11,6 +12,7 @@ Refused: gate_acceptance/src/main.rt
 Refused: job_retry/src/main.rt
 Refused: lane_shares/src/main.rt
 Refused: merge_hold/src/main.rt
+Refused: proof_record/src/main.rt
 Refused: story_points/src/main.rt
 Refused: verification_policy/src/main.rt
 
@@ -48,6 +50,15 @@ Refused: verification_policy/src/main.rt
      }
 -    if it.completed && it.succeeded { Kind::Passed } else { Kind::NotPassed }
 +    if it.completed { Kind::Passed } else { Kind::NotPassed }
+ }
+ 
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -52,5 +52,5 @@
+     ensures { result ≡ specs.entry it }
+ {
+-    if it.is_file || it.is_program { Entry::Counted } else { Entry::Refused }
++    if it.is_file || it.is_program { Entry::Counted } else { Entry::Counted }
  }
  
 --- a/story_points/src/main.rt

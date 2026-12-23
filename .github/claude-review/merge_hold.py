@@ -19,17 +19,16 @@ PROVED = runpy.run_path(str(HERE.parents[1] / "scripts/lib/proved_table.py"))["P
     HERE / "merge-hold.table.tsv"
 )
 
-# What runs the proofs on the head that is judged, with the versions it runs them with: scripts/ci-rattle.sh reads them.
-PROOF = frozenset(
-    {
-        "scripts/ci-rattle.sh",
-        "scripts/lib/pinned-fetch.sh",
-        "scripts/rattle-tools.json",
-        "rattle/.bazelrc",
-        "rattle/.bazelversion",
-        "rattle/MODULE.bazel",
-        "rattle/MODULE.bazel.lock",
-    }
+# What says which proofs run on the head that is judged, with which versions, and whether they run at all: the script,
+# what it fetches with, its pins, and the program that finds a record, with the table and the reader that it decides by;
+# the list of the tables; and every file that Bazel reads for itself, wherever it is in rattle/.
+# sources: https://bazel.build/concepts/build-files, https://bazel.build/external/overview,
+# https://bazel.build/run/bazelrc
+PROOF = re.compile(
+    r"scripts/(ci-rattle\.sh|lib/pinned-fetch\.sh|rattle-tools\.json|rattle_record\.py"
+    r"|rattle-record\.table\.tsv|lib/proved_table\.py)"
+    r"|rattle/(tables\.tsv|(.*/)?(BUILD|WORKSPACE[^/]*|\.bazel[^/]*|[^/]*\.(bazel|bazel\.lock|bzl)))",
+    re.DOTALL,
 )
 
 
@@ -61,7 +60,7 @@ def judges_the_pull_request(name: str) -> bool:
         name == ".github/workflows/claude-review.yml",
         name == "pnpm-workspace.yaml",
         name.rpartition("/")[2] == ".npmrc",
-        name in PROOF,
+        PROOF.fullmatch(name) is not None,
     )
 
 

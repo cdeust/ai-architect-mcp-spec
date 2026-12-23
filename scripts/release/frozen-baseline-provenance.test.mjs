@@ -27,7 +27,7 @@ test("plan and calibration sources carry no commit gate", () => {
   const run = spawnSync(
     // The Windows runner image and python.org installers name it `python`.
     process.platform === "win32" ? "python" : "python3",
-    ["-B", "-m", "unittest", "discover", "-s", "scripts/tests", "-p", GUARD, "-v"],
+    ["-I", "-B", "-m", "unittest", "discover", "-s", "scripts/tests", "-p", GUARD, "-v"],
     { cwd: ROOT, encoding: "utf8", timeout: GUARD_PROCESS_TIMEOUT_MS },
   );
   const output = [run.error, run.stdout, run.stderr].filter(Boolean).join("\n");

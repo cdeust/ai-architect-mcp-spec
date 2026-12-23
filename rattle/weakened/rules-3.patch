@@ -3,11 +3,13 @@ The code of each rule is no longer what its `specs` say.
 gate_acceptance: rule of mutant: a mutant may end after the text.
 job_retry: rule of again: every failed job is started again beside one that failed by itself.
 merge_hold: rule of file: what says which dependencies build is a file like any other.
+proof_record: rule of proof: the proof is left out when no record is kept.
 verification_policy: rule of heard: the verdict of a rule is a judge's.
 
 Refused: gate_acceptance/src/main.rt
 Refused: job_retry/src/main.rt
 Refused: merge_hold/src/main.rt
+Refused: proof_record/src/main.rt
 Refused: verification_policy/src/main.rt
 
 --- a/gate_acceptance/src/main.rt
@@ -35,6 +37,15 @@ Refused: verification_policy/src/main.rt
      }
 -    if it.workspace || it.npmrc || it.proof { Answer::Yes } else { Answer::No }
 +    if it.npmrc || it.proof { Answer::Yes } else { Answer::No }
+ }
+ 
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -94,5 +94,5 @@
+     ensures { result ≡ specs.proof it }
+ {
+-    if it.kept { Proof::Done } else { Proof::Needed }
++    if it.kept { Proof::Done } else { Proof::Done }
  }
  
 --- a/verification_policy/src/main.rt

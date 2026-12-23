@@ -35,11 +35,25 @@ GATE_RUN = 500
 REVIEW_RUN = 600
 OLD_REVIEW_RUN = 590
 SECURITY_RUN = 700
+# What says which proofs run on a head, and how: the owner merges a pull request that touches one.
+PROOF_FILES = (
+    *(f"scripts/{name}" for name in ("ci-rattle.sh", "lib/pinned-fetch.sh", "rattle-tools.json", "rattle_record.py",
+                                     "rattle-record.table.tsv", "lib/proved_table.py")),
+    *(f"rattle/{name}" for name in ("tables.tsv", ".bazelrc", ".bazelignore", ".bazelversion", "MODULE.bazel",
+                                    "MODULE.bazel.lock", "REPO.bazel", "WORKSPACE", "WORKSPACE.bazel", "WORKSPACE.bzlmod",
+                                    "BUILD", "BUILD.bazel", "rules.bzl", "merge_hold/BUILD", "merge_hold/BUILD.bazel",
+                                    "merge_hold/src/rules.bzl", "a/b/.bazelrc", "a\nb/BUILD.bazel")),
+)
+# What is proved, and what only looks like the files above.
+PROVED_FILES = ("rattle/merge_hold/src/main.rt", "rattle/merge_hold/proofs/Lib.antt", "rattle/weakened/rules-1.patch",
+                "rattle/BUILD.md", "rattle/bazelrc", "rattle/a-bazel", "rattle/a-bzl", "rattle/aBUILD",
+                "rattle/x.bazel.lock.md", "docs/BUILD.bazel", "docs/rattle/tables.tsv", "scripts/ci-rattle.sh.md", "scripts/lib/rattle_record.py", "BUILD.bazel",
+                "scripts/ci_job_retry.table.tsv")
 
 
 def resolver():
     text = (WORKFLOWS / "pipeline-post-merge.yml").read_text()
-    source = text.split("          python3 - <<'PY'\n", 1)[1].split("\n          PY", 1)[0]
+    source = text.split("          python3 -I - <<'PY'\n", 1)[1].split("\n          PY", 1)[0]
     namespace = {"__name__": "resolver_test"}
     exec(compile(textwrap.dedent(source), "trusted_resolver", "exec"), namespace)
     return namespace
@@ -205,12 +219,10 @@ class MergeRuleTests(unittest.TestCase):
             ((".github/gate/linux-host/action.yml",), ".github/gate/linux-host/action.yml"),
             (("pnpm-workspace.yaml", "packages/core/src/a.ts"), "pnpm-workspace.yaml"),
             ((".github/workflows/claude-review.yml",), ".github/workflows/claude-review.yml"),
-            # What runs the proofs of the head, with the versions it runs them with.
-            (("scripts/ci-rattle.sh",), "scripts/ci-rattle.sh"),
-            (("scripts/lib/pinned-fetch.sh",), "scripts/lib/pinned-fetch.sh"),
-            (("rattle/job_retry/src/main.rt", "scripts/rattle-tools.json"), "scripts/rattle-tools.json"),
-            (("rattle/.bazelrc", "rattle/.bazelversion", "rattle/MODULE.bazel", "rattle/MODULE.bazel.lock"),
-             "rattle/.bazelrc, rattle/.bazelversion, rattle/MODULE.bazel, rattle/MODULE.bazel.lock"),
+            # Beside others, those alone are named.
+            (("rattle/job_retry/src/main.rt", "scripts/rattle-tools.json", "rattle/tables.tsv"),
+             "rattle/tables.tsv, scripts/rattle-tools.json"),
+            *(((name,), name) for name in PROOF_FILES),
         ):
             with self.subTest(files=files):
                 message, _ = self.held(FakeGitHub(comments=[comment("approve")], files=files),
@@ -242,7 +254,7 @@ class MergeRuleTests(unittest.TestCase):
     def test_a_pr_that_does_not_touch_what_judges_it_merges_on_its_review(self):
         for files in ((".github/workflows/pipeline.yml",), (".github/workflows/agate.yml",),
                       ("docs/gate.yml",), ("scripts/gate/gate-lib.mjs",), ("packages/x/pnpm-workspace.yaml",),
-                      ("docs/npmrc.md",), ("x.npmrc",), ("rattle/tables.tsv",), ("rattle/weakened/rules-1.patch",)):
+                      ("docs/npmrc.md",), ("x.npmrc",), *((name,) for name in PROVED_FILES)):
             with self.subTest(files=files):
                 api = FakeGitHub(comments=[comment("approve")], files=files)
                 self.resolve(api)

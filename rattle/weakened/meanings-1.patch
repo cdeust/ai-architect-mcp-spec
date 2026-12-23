@@ -4,6 +4,7 @@ gate_acceptance: meaning of touches: a place that ends before a changed line tou
 job_retry: meaning of job: a job that somebody cancelled before it had a runner is stopped.
 lane_shares: meaning of misplaced: two mutants of one span may be in two lanes.
 merge_hold: meaning of check: a check that failed is one that passed.
+proof_record: meaning of entry: a path is counted whatever its mode.
 story_points: meaning of amount: an amount counts under any header.
 verification_policy: meaning of status: a check that the policy asks about has no effect when it fails.
 
@@ -11,6 +12,7 @@ Refused: gate_acceptance/proofs/Acceptance.antt
 Refused: job_retry/proofs/Requests.antt
 Refused: lane_shares/proofs/Certificate.antt
 Refused: merge_hold/proofs/Holds.antt
+Refused: proof_record/proofs/Properties.antt
 Refused: story_points/proofs/Columns.antt
 Refused: verification_policy/proofs/Properties.antt
 
@@ -86,6 +88,24 @@ Refused: verification_policy/proofs/Properties.antt
 +    cond it.is_there_once (cond it.completed Passed NotPassed) Missing
  
  -- Anyone can comment on a public pull request. Only a thread of the people of the repository holds it.
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -52,5 +52,5 @@
+     ensures { result ≡ specs.entry it }
+ {
+-    if it.is_file || it.is_program { Entry::Counted } else { Entry::Refused }
++    if it.is_file || it.is_program { Entry::Counted } else { Entry::Counted }
+ }
+ 
+--- a/proof_record/specs/Lib.antt
++++ b/proof_record/specs/Lib.antt
+@@ -13,5 +13,5 @@
+ -- A link, or a commit of another repository, says where the bytes are and not which they are.
+ abbrev pub entry : Mode → Entry
+-entry it = cond it.is_file Counted (cond it.is_program Counted Refused)
++entry it = cond it.is_file Counted (cond it.is_program Counted Counted)
+ 
+ -- Any run can leave a record of any name: the run is what counts, and never what it wrote.
 --- a/story_points/src/main.rt
 +++ b/story_points/src/main.rt
 @@ -28,5 +28,5 @@

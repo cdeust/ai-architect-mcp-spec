@@ -46,6 +46,7 @@
       "profile": "offline",
       "command": [
         "python3",
+        "-I",
         "-B",
         "-m",
         "unittest",

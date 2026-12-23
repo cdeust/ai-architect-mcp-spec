@@ -19,7 +19,7 @@ LISTED = json.loads((ROOT / "ci.json").read_text())["low_risk_files"]
 
 def resolver():
     text = (ROOT / ".github/workflows/pipeline-post-merge.yml").read_text()
-    source = text.split("          python3 - <<'PY'\n", 1)[1].split(
+    source = text.split("          python3 -I - <<'PY'\n", 1)[1].split(
         "\n          PY", 1
     )[0]
     namespace = {"__name__": "resolver_test"}
@@ -56,9 +56,10 @@ def pull(login="dependabot[bot]", kind="Bot"):
 
 class FakeApi:
     def __init__(self, commits, files):
-        self.commits, self.files, self.puts = commits, files, []
+        self.commits, self.files, self.puts, self.asked = commits, files, [], []
 
     def records(self, path, key=None):
+        self.asked.append(path)
         if path.endswith("/commits"):
             return self.commits
         if path.endswith("/files"):
@@ -145,6 +146,8 @@ class LowRiskTierTests(unittest.TestCase):
         self.assertEqual(
             api.puts, [("PUT", "/merge", {"sha": HEAD, "merge_method": "squash"})]
         )
+        # Nor is it held by an error of what lists the runs of the review or the comments: neither is asked for.
+        self.assertEqual({path.rpartition("/")[2] for path in api.asked}, {"files", "commits"})
 
     def test_any_other_pr_still_needs_the_review(self):
         ns = resolver()

@@ -73,7 +73,7 @@ jobs:
         run: |
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/contents/ci.json" --jq .content | base64 -d > "$RUNNER_TEMP/ci.json"
-          python3 - "$RUNNER_TEMP/ci.json" <<'PY'
+          python3 -I - "$RUNNER_TEMP/ci.json" <<'PY'
           import json, os, sys
           data = json.load(open(sys.argv[1], encoding="utf-8"))
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
@@ -162,7 +162,7 @@ jobs:
           REGRESSION: ${{ needs.regression.result }}
           E2E: ${{ needs.e2e.result }}
         run: |
-          python3 - "$RUNNER_TEMP/tested-receipt.json" <<'PY'
+          python3 -I - "$RUNNER_TEMP/tested-receipt.json" <<'PY'
           import json, os, sys
           subject = {
               "repository": os.environ["GITHUB_REPOSITORY"],

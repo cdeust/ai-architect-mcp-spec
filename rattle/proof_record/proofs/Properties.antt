@@ -1,0 +1,92 @@
+-- What leaving out the proof rests on, for any number of runs.
+
+from Rattle.proof_record.specs use entry, evidence_of, is_kept, proof, receipt
+from Rattle.proof_record.types use
+    Counted, Done, Evidence, Kept, Mode, Needed, PassedOver, Refused, Run
+from Rattle.row_search.specs use Among, finds
+from Rattle.row_search.specs.Lemmas.Search use found_is_some_row, none_is_found, some_row_is_found
+from std.Bool use false, true
+from std.List use List, []
+from std.Logic use ◌⊎◌
+from std.Path use refl, ◌≡◌
+
+-- ---- What may be an input
+
+-- Only a file is counted, whichever of its two modes it has, and any other path is refused.
+pub a_counted_path_is_a_file : (it : Mode)
+    → entry it ≡ Counted
+    → (it.is_file ≡ true) ⊎ (it.is_program ≡ true)
+a_counted_path_is_a_file it is = grind_qf
+
+pub any_other_path_is_refused : (it : Mode)
+    → it.is_file ≡ false
+    → it.is_program ≡ false
+    → entry it ≡ Refused
+any_other_path_is_refused it file program = grind_qf
+
+-- ---- One run
+
+abbrev pub IsAProof : Run → Type 0
+IsAProof it =
+    (it.same_repository ≡ true) × (it.same_branch ≡ true) × (it.known_event ≡ true)
+    × (it.known_workflow ≡ true) × (it.proved ≡ true) × (it.same_files ≡ true)
+
+pub a_record_kept_is_a_proof : (it : Run) → receipt it ≡ Kept → IsAProof it
+a_record_kept_is_a_proof it is = grind_qf
+
+pub a_proof_is_kept : (it : Run) → IsAProof it → receipt it ≡ Kept
+a_proof_is_kept it (repository, branch, event, workflow, proved, files) = grind_qf
+
+-- One fact that fails, whichever it is, is enough: the others need not be asked.
+pub one_is_enough : (it : Run)
+    → (it.same_repository ≡ false) ⊎ (it.same_branch ≡ false) ⊎ (it.known_event ≡ false)
+      ⊎ (it.known_workflow ≡ false) ⊎ (it.proved ≡ false) ⊎ (it.same_files ≡ false)
+    → receipt it ≡ PassedOver
+one_is_enough it missing = grind_qf
+
+counted : (it : Run) → is_kept it ≡ true → receipt it ≡ Kept
+counted it is = grind_qf
+
+counts : (it : Run) → receipt it ≡ Kept → is_kept it ≡ true
+counts it is = grind_qf
+
+quiet : (it : Run) → receipt it ≡ PassedOver → is_kept it ≡ false
+quiet it is = grind_qf
+
+-- ---- Every run that left a record
+
+found : (it : Evidence) → proof it ≡ Done → it.kept ≡ true
+found it is = grind_qf
+
+done : (it : Evidence) → it.kept ≡ true → proof it ≡ Done
+done it is = grind_qf
+
+needed : (it : Evidence) → it.kept ≡ false → proof it ≡ Needed
+needed it is = grind_qf
+
+-- The proof is left out exactly when one of the runs is a proof of these files.
+pub what_is_left_out_was_proved : (runs : List Run)
+    → proof (evidence_of runs) ≡ Done
+    → (run : Run) × Among run runs × IsAProof run
+what_is_left_out_was_proved runs is =
+    let one = found_is_some_row is_kept runs (found (evidence_of runs) is) in
+    (one.0, one.1, a_record_kept_is_a_proof one.0 (counted one.0 one.2))
+
+pub what_was_proved_is_left_out : (runs : List Run) (run : Run)
+    → Among run runs
+    → IsAProof run
+    → proof (evidence_of runs) ≡ Done
+what_was_proved_is_left_out runs run among is =
+    done (evidence_of runs)
+      (some_row_is_found is_kept runs run among (counts run (a_proof_is_kept run is)))
+
+-- Whatever others leave, it stands for nothing: runs that are each passed over leave the whole to prove.
+pub what_others_leave_is_nothing : (runs : List Run)
+    → ((run : Run) → Among run runs → receipt run ≡ PassedOver)
+    → proof (evidence_of runs) ≡ Needed
+what_others_leave_is_nothing runs all =
+    needed (evidence_of runs)
+      (none_is_found is_kept runs (λ run among. quiet run (all run among)))
+
+pub without_a_run_it_is_needed : proof (evidence_of []) ≡ Needed
+without_a_run_it_is_needed = refl

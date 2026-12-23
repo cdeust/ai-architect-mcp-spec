@@ -246,15 +246,22 @@ jobs:
     # source: operational cap, the one the whole gate had in one job. The programs, their proofs and the library they
     # stand on took 12 min 44 s on a hosted runner (2026-12-23, docs/design/proved-verification-policy.md).
     timeout-minutes: 60
+    outputs:
+      # The commit whose decisions are proved: gate-linux refuses another one.
+      commit: ${{ steps.proofs.outputs.commit }}
     steps:
       - name: Checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          # The commit and its parents: whether main has proved the same is said by what the first of them has.
+          fetch-depth: 2
           persist-credentials: false
 
       # Nothing of the pull request runs before this but the script itself: the resolver holds a change to it, to what
-      # it fetches with or to the versions it pins for the owner's hand (CONTRIBUTING.md, "Continuous integration").
+      # it runs, to the versions it pins or to what Bazel reads for itself for the owner's hand (CONTRIBUTING.md,
+      # "Continuous integration").
       - name: Prove the decisions
+        id: proofs
         env:
           GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci-rattle.sh
@@ -287,6 +294,13 @@ jobs:
           # The whole history: judge.sh reads every version of delivery-gate.json in it.
           fetch-depth: 0
           persist-credentials: false
+
+      # The success of the job says that the decisions of some commit are proved. When it says of none, the commit is
+      # empty, and no commit has that name.
+      - name: Refuse the proof of another commit
+        env:
+          PROVED_COMMIT: ${{ needs.gate-linux-proofs.outputs.commit }}
+        run: test "$PROVED_COMMIT" = "$(git rev-parse HEAD)"
 
       - name: Point the base of the gate at the first parent of the commit this event judges
         env:

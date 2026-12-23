@@ -1,0 +1,264 @@
+"""scripts/ci-rattle.sh in a repository of its own, with Bazel, Rattle, curl and GitHub replaced.
+
+The repository is a real one, and so is git, but for the three commands that fetch the sources of Rattle.
+"""
+
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+SCRIPTS = Path(__file__).resolve().parents[1]
+RATTLE_COMMIT = "a" * 40
+# The programs of the repository that the script plays in, and their tables. The first is the script's own.
+RECORD_TABLE = "scripts/rattle-record.table.tsv"
+PROGRAMS = {
+    "proof_record": RECORD_TABLE,
+    "alpha": "packages/alpha/alpha.table.ts",
+    "beta_rule": "scripts/beta-rule.table.tsv",
+}
+TABLES = "rattle/tables.tsv"
+# A program that depends on the library of Rattle alone.
+BUILD = """load("@rattle//bazel:rules.bzl", "rattle_binary")
+
+rattle_binary(
+    name = "{}",
+    deps = ["@rattle//library/std"],
+)
+"""
+
+
+def listed(programs):
+    return "".join(f"{name}\t{table}\n" for name, table in programs.items())
+
+
+# Bazel's three answers: the build of the workspace, the build of the weakened
+# one, and the shutdown. PROOF and WEAKENED choose how each build ends.
+BAZEL = """#!/usr/bin/env bash
+printf 'bazel %s\\n' "$*" >> "$TOOL_LOG"
+case " $* " in *" shutdown "*) exit 0 ;; esac
+if [ ! -x ../build/rattle-upstream/rattle/build/rattle ]; then echo "no compiler" >&2; exit 7; fi
+refuse() {
+  for name; do
+    echo "Checking the theorem of //$name:$name failed: (Exit 1)"
+    echo "  --> $name/${AT:-src/main.rt}:1:1"
+  done >&2
+  exit 1
+}
+if grep -q wrong */src/main.rt; then
+  case "${WEAKENED:-refused}" in
+    refused) refuse alpha beta_rule ;;
+    partly) refuse alpha ;;
+    accepted) exit 0 ;;
+    crashes) echo "error: no space left on device" >&2; exit 1 ;;
+  esac
+fi
+if [ "${PROOF:-holds}" = fails ]; then refuse alpha; fi
+for name in alpha beta_rule; do
+  mkdir -p "bazel-bin/$name"
+  printf '#!/bin/sh\\nprintf "%s"\\n' "${PRINTS:-the table}" > "bazel-bin/$name/$name"
+  chmod +x "bazel-bin/$name/$name"
+done
+mkdir -p bazel-bin/proof_record
+printf '#!/bin/sh\\ncat ../scripts/rattle-record.table.tsv\\n' > bazel-bin/proof_record/proof_record
+chmod +x bazel-bin/proof_record/proof_record
+"""
+
+WEAKENING = """Every program is wrong.
+
+Refused: alpha/src/main.rt
+Refused: beta_rule/src/main.rt
+
+--- a/alpha/src/main.rt
++++ b/alpha/src/main.rt
+@@ -1 +1 @@
+-right
++wrong
+--- a/beta_rule/src/main.rt
++++ b/beta_rule/src/main.rt
+@@ -1 +1 @@
+-right
++wrong
+"""
+
+GIT = f"""#!/usr/bin/env bash
+case " $* " in *rattle-upstream*)
+  printf 'git %s\\n' "$*" >> "$TOOL_LOG"
+  if [ "$1" = init ]; then mkdir -p "${{@: -1}}"; fi
+  exit 0 ;;
+esac
+exec {shutil.which("git")} "$@"
+"""
+
+CURL = """#!/usr/bin/env bash
+for last; do :; done
+while [ "$#" -gt 0 ]; do [ "$1" = --output ] && out="$2"; shift; done
+if [ -n "${BODY:-}" ]; then echo "$BODY" > "$out"; else cp "$BODIES/${last##*/}" "$out"; fi
+"""
+
+UNAME = """#!/usr/bin/env bash
+case "$1" in -s) echo "${SYSTEM:-Linux}" ;; -m) echo "${MACHINE:-x86_64}" ;; esac
+"""
+
+# What GitHub holds is in one file, in pages of the size asked for. Anything else is a 404.
+GH = f"""#!{sys.executable} -I
+import json, os, sys
+from urllib.parse import parse_qs, urlsplit
+
+path = sys.argv[2].removeprefix("repos/owner/server/")
+with open(os.environ["TOOL_LOG"], "a") as log:
+    print("gh", path, file=log)
+asked = urlsplit(path)
+with open(os.path.join(os.environ["BODIES"], "github.json")) as held:
+    found = json.load(held).get(asked.path)
+if found is None:
+    sys.exit("gh: Not Found (HTTP 404)")
+if isinstance(found, list):
+    query = parse_qs(asked.query)
+    size, page = int(query["per_page"][0]), int(query["page"][0])
+    found = {{asked.path.rpartition("/")[2]: found[(page - 1) * size : page * size]}}
+print(json.dumps(found))
+"""
+
+ZSTD = """#!/usr/bin/env bash
+while [ "$#" -gt 0 ]; do [ "$1" = -o ] && out="$2"; shift; done
+echo compiler > "$out"
+"""
+
+
+def sha(body):
+    return hashlib.sha256(body.encode()).hexdigest()
+
+
+def the_files():
+    """The files of the repository that the script reads."""
+    pins = {
+        "bazel": {"url": "https://example.test/bazel", "sha256": sha(BAZEL)},
+        "rattle": {
+            "source": "https://example.test/rattle.git",
+            "commit": RATTLE_COMMIT,
+            "url": "https://example.test/rattle.zst",
+            "sha256": sha("packed"),
+        },
+    }
+    own = ("ci-rattle.sh", "lib/pinned-fetch.sh", "rattle_record.py", "rattle-record.table.tsv", "lib/proved_table.py")
+    return {
+        **dict.fromkeys(PROGRAMS.values(), "the table"),
+        **{f"scripts/{name}": (SCRIPTS / name).read_text() for name in own},
+        "scripts/rattle-tools.json": json.dumps(pins),
+        "rattle/weakened/rule.patch": WEAKENING,
+        TABLES: listed(PROGRAMS),
+        "rattle/MODULE.bazel": (SCRIPTS.parent / "rattle/MODULE.bazel").read_text(),
+        **{f"rattle/{name}/src/main.rt": "right\n" for name in PROGRAMS},
+        **{f"rattle/{name}/BUILD.bazel": BUILD.format(name) for name in PROGRAMS},
+    }
+
+
+def write(root, files):
+    """A text is a file, a path what a link there points to, and None is nothing."""
+    for name, body in files.items():
+        (root / name).unlink(missing_ok=True)
+        if body is not None:
+            (root / name).parent.mkdir(parents=True, exist_ok=True)
+        if isinstance(body, Path):
+            (root / name).symlink_to(body)
+        elif body is not None:
+            (root / name).write_bytes(body.encode())
+
+
+def surroundings():
+    """The environment, without this machine's settings of git, a hook's repository, or the run that these tests are
+    a stage of."""
+    kept = {key: it for key, it in os.environ.items() if not key.startswith(("GITHUB_", "GIT_"))}
+    return {**kept, "GIT_CONFIG_GLOBAL": os.devnull, "GIT_CONFIG_SYSTEM": os.devnull}
+
+
+def git(root, *arguments):
+    command = ["git", "-C", str(root), "-c", "user.name=a", "-c", "user.email=a@example.test", *arguments]
+    return subprocess.run(command, env=surroundings(), check=True, capture_output=True, text=True).stdout
+
+
+def rows_of(root, commit):
+    """The tree of a commit as GitHub gives it: every path, the folders too."""
+    lines = git(root, "ls-tree", "-r", "-t", "-z", commit).split("\0")
+    said = (line.partition("\t") for line in lines if line)
+    return [dict(zip(("mode", "type", "sha"), about.split(" ")), path=path) for about, _, path in said]
+
+
+class Place:
+    """A folder with the repository, the tools and what they answer."""
+
+    def __init__(self, folder, files=None, beside=None, modules=None, parent=None):
+        """`files` changes the commit and `parent` the one before it, `modules` gives the commit those of other
+        repositories and `beside` changes the working tree after it."""
+        self.folder, self.root = Path(folder).resolve(), Path(folder).resolve() / "repository"
+        write(self.root, {**the_files(), **(parent or {})})
+        git(self.root, "init", "--quiet")
+        git(self.root, "add", "--all")
+        git(self.root, "commit", "--quiet", "--message", "main")
+        write(self.root, {**dict.fromkeys(parent or {}), **the_files(), **(files or {})})
+        # An input may have the mode of a program, 100755.
+        (self.root / "scripts/ci-rattle.sh").chmod(0o755)
+        git(self.root, "add", "--all")
+        for name, commit in (modules or {}).items():
+            git(self.root, "update-index", "--add", "--cacheinfo", f"160000,{commit},{name}")
+        git(self.root, "commit", "--quiet", "--allow-empty", "--message", "a commit")
+        self.commit = git(self.root, "rev-parse", "HEAD").strip()
+        write(self.root, beside or {})
+        for name in ("bin", "bodies", "scratch", "runner"):
+            (self.folder / name).mkdir()
+        (self.folder / "bodies/bazel").write_text(BAZEL)
+        (self.folder / "bodies/rattle.zst").write_text("packed")
+        for name, body in {"git": GIT, "curl": CURL, "gh": GH, "zstd": ZSTD, "uname": UNAME}.items():
+            (self.folder / "bin" / name).write_text(body)
+            (self.folder / "bin" / name).chmod(0o755)
+
+    def working_tree(self):
+        paths = (path for path in self.root.rglob("*") if ".git" not in path.relative_to(self.root).parts)
+        return {path: path.read_bytes() for path in paths if path.is_file()}
+
+    def run(self, *command, held=None, **environment):
+        """`held` says what GitHub holds, from the tree of the commit and that of its parent. Gives the process and the
+        calls of the tools."""
+        trees = (rows_of(self.root, commit) for commit in ("HEAD", "HEAD^1"))
+        (self.folder / "bodies/github.json").write_text(json.dumps(held(*trees) if held else {}))
+        log = self.folder / "tools.log"
+        log.write_text("")
+        result = subprocess.run(
+            command,
+            capture_output=True,
+            text=True,
+            cwd=self.root,
+            env={
+                **surroundings(),
+                "PATH": f"{self.folder / 'bin'}:{os.environ['PATH']}",
+                "TMPDIR": str(self.folder / "scratch"),
+                "BODIES": str(self.folder / "bodies"),
+                "TOOL_LOG": str(log),
+                "RUNNER_TEMP": str(self.folder / "runner"),
+                "GITHUB_OUTPUT": str(self.folder / "output"),
+                **environment,
+            },
+        )
+        return result, log.read_text().splitlines()
+
+
+class Played:
+    """What one run of the script did, in a place of its own."""
+
+    def __init__(self, files=None, beside=None, modules=None, parent=None, held=None, **environment):
+        with tempfile.TemporaryDirectory() as folder:
+            place = Place(folder, files, beside, modules, parent)
+            before = place.working_tree()
+            self.result, self.calls = place.run("bash", "scripts/ci-rattle.sh", held=held, **environment)
+            self.commit = place.commit
+            output = place.folder / "output"
+            lines = output.read_text().splitlines() if output.exists() else []
+            self.outputs = dict(line.split("=", 1) for line in lines)
+            self.kept = {path.name: path.read_text() for path in (place.folder / "runner").iterdir()}
+            self.left = list((place.folder / "scratch").iterdir())
+            self.is_unchanged = before == place.working_tree()

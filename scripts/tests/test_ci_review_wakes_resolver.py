@@ -13,7 +13,7 @@ HEAD = "a" * 40
 
 def resolver():
     text = (WORKFLOWS / "pipeline-post-merge.yml").read_text()
-    source = text.split("          python3 - <<'PY'\n", 1)[1].split(
+    source = text.split("          python3 -I - <<'PY'\n", 1)[1].split(
         "\n          PY", 1
     )[0]
     namespace = {"__name__": "resolver_test"}

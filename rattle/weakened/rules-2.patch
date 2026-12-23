@@ -4,6 +4,7 @@ gate_acceptance: rule of accounted_for: a mutant that anything ignored needs no 
 job_retry: rule of run: a run that the last sweep saw is read again.
 lane_shares: rule of shares: there may be more lanes than one matrix starts.
 merge_hold: rule of thread: the open thread of a collaborator holds nothing.
+proof_record: rule of receipt: a run of main that proved other files is believed.
 story_points: rule of story_points: a row that begins with a requirement makes no table of requirements.
 verification_policy: rule of heard: one model that says two things is a disagreement.
 
@@ -11,6 +12,7 @@ Refused: gate_acceptance/src/main.rt
 Refused: job_retry/src/main.rt
 Refused: lane_shares/src/main.rt
 Refused: merge_hold/src/main.rt
+Refused: proof_record/src/main.rt
 Refused: story_points/src/main.rt
 Refused: verification_policy/src/main.rt
 
@@ -50,6 +52,15 @@ Refused: verification_policy/src/main.rt
 +    if !it.resolved && (it.by_owner || it.by_member) { Answer::Yes } else { Answer::No }
  }
  
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -76,5 +76,5 @@
+     ensures { result ≡ specs.receipt it }
+ {
+-    if it.same_repository && it.same_branch && it.known_event && it.known_workflow && it.proved && it.same_files {
++    if it.same_repository && it.same_branch && it.known_event && it.known_workflow && it.proved {
+         Receipt::Kept
+     } else {
 --- a/story_points/src/main.rt
 +++ b/story_points/src/main.rt
 @@ -58,5 +58,5 @@

@@ -66,12 +66,12 @@ jobs:
           echo "tested_sha=$actual" >> "$GITHUB_OUTPUT"
 
       - name: Guard - no comparison against main (owner rule 2026-10-29)
-        run: python3 -m unittest discover -s scripts/tests -p test_no_main_comparison.py -v
+        run: python3 -I -m unittest discover -s scripts/tests -p test_no_main_comparison.py -v
 
       - name: Validate ci.json
         id: commands
         run: |
-          python3 - "$GITHUB_WORKSPACE" --github-output <<'PY'
+          python3 -I - "$GITHUB_WORKSPACE" --github-output <<'PY'
           #!/usr/bin/env python3
           """ci_contract.py -- validates a repository's ``ci.json`` before any test runs.
 
@@ -346,7 +346,7 @@ jobs:
           EVENT_NAME: ${{ github.event_name }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
         run: |
-          python3 - "$GITHUB_WORKSPACE" --platforms <<'PY'
+          python3 -I - "$GITHUB_WORKSPACE" --platforms <<'PY'
           """ci_platforms.py -- the systems the environment and install jobs run on.
 
           ADR-1133: a pull request whose every changed path lies under an entry of
@@ -520,7 +520,7 @@ jobs:
 
       - name: Enforce the coverage floor
         run: |
-          python3 - coverage.xml --min 90 <<'PY'
+          python3 -I - coverage.xml --min 90 <<'PY'
           #!/usr/bin/env python3
           """ci_coverage.py -- reads a Cobertura report and fails under a line threshold.
 
@@ -604,6 +604,9 @@ jobs:
           PY
 
   regression:
+    # The commit of the checkout below: a run says which commit its proof is of by this name, since the `head_sha` of
+    # a run that follows a merge is the one main had before it (scripts/rattle_record.py).
+    name: regression of ${{ needs.contract.outputs.tested_sha }}
     needs: [contract, unit]
     if: >-
       !cancelled()
@@ -618,6 +621,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ needs.contract.outputs.tested_sha }}
+          # Its parent says whether main has proved the same (scripts/ci-rattle.sh).
+          fetch-depth: 2
           persist-credentials: false
 
       - name: Set up the pinned Node
@@ -660,6 +665,9 @@ jobs:
           name: ${{ steps.regression.outputs.record }}
           path: ${{ runner.temp }}/record.txt
           if-no-files-found: error
+          # A step after this one can fail. The job is then no proof, and the next attempt proves again and leaves the
+          # same name in the same run, which GitHub refuses without this.
+          overwrite: true
 
       - name: Exercise the owner mention tool catalog
         run: |
@@ -954,7 +962,7 @@ jobs:
           # Only the agent's identity and GitHub's fetched host keys take part: no
           # configuration file, key file or known-hosts file of the runner does.
           export GIT_SSH_COMMAND='ssh -F /dev/null -o BatchMode=yes -o IdentityFile=none -o GlobalKnownHostsFile=/dev/null -o "UserKnownHostsFile=\"$RUNNER_TEMP/release-known-hosts\"" -o StrictHostKeyChecking=yes'
-          python3 - <<'PY' &
+          python3 -I - <<'PY' &
           #!/usr/bin/env python3
           """Publish validated package versions without overwriting an existing tag.
 

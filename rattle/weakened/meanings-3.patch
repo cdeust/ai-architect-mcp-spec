@@ -3,11 +3,13 @@ The code and its `specs` say the same, and a theorem about them is false.
 gate_acceptance: meaning of mutant: a mutant may end after the text.
 job_retry: meaning of again: every failed job is started again beside one that failed by itself.
 merge_hold: meaning of file: what says which dependencies build is a file like any other.
+proof_record: meaning of proof: the proof is left out when no record is kept.
 verification_policy: meaning of heard: the verdict of a rule is a judge's.
 
 Refused: gate_acceptance/proofs/Acceptance.antt
 Refused: job_retry/proofs/Requests.antt
 Refused: merge_hold/proofs/Holds.antt
+Refused: proof_record/proofs/Properties.antt
 Refused: verification_policy/proofs/Judges.antt
 
 --- a/gate_acceptance/src/main.rt
@@ -64,6 +66,24 @@ Refused: verification_policy/proofs/Judges.antt
 +      (or it.npmrc it.proof)))) Yes No
  
  abbrev pub merge : Pull → Outcome
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -94,5 +94,5 @@
+     ensures { result ≡ specs.proof it }
+ {
+-    if it.kept { Proof::Done } else { Proof::Needed }
++    if it.kept { Proof::Done } else { Proof::Done }
+ }
+ 
+--- a/proof_record/specs/Lib.antt
++++ b/proof_record/specs/Lib.antt
+@@ -29,5 +29,5 @@
+ 
+ abbrev pub proof : Evidence → Proof
+-proof it = cond it.kept Done Needed
++proof it = cond it.kept Done Done
+ 
+ abbrev pub is_kept : Run → Bool
 --- a/verification_policy/src/main.rt
 +++ b/verification_policy/src/main.rt
 @@ -101,5 +101,5 @@
