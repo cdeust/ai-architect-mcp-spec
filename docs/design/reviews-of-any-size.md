@@ -8,7 +8,7 @@
   `scripts/ci_review_*.py`; `.github/claude/answer.py`; `.github/claude-review/`;
   `.github/claude-security-review/`.
 - **Comes from:** architect-os, `docs/design/journal/429.md`, by way of
-  ai-architect-mcp-codebase, whose ADR-0064 is this decision there. The review files of the
+  ai-architect-mcp-codebase, whose ADR-0065 is this decision there. The review files of the
   two repositories differ only in the names they cite and in what "What differs" lists.
 
 ## Context
