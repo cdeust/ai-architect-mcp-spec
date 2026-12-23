@@ -4,8 +4,8 @@ import { sectionTables, type SectionTable } from "./section-tables.js";
 
 /** A cell of a table as it reads, without its emphasis. */
 const plainCell = (cell: string) => cell.replace(/[*_]/g, "").trim();
-/** A header that names the column in words. A cell does not wrap: horizontal space only. */
-const STORY_POINTS = /Story[ \t]*Points?/i;
+/** A header that names the column in words, whole ones: a `History pointer` is none. A cell does not wrap: horizontal space only. */
+const STORY_POINTS = /\bStory[ \t]*Points?\b/i;
 /** A header that names the column by its unit alone, singular or plural. */
 const SP_ALONE = /^SPs?$/i;
 /** A cell that holds an amount of story points: `5`, `5 SP`, `3-5`, `~8 points`. */

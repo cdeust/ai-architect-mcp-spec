@@ -1268,7 +1268,8 @@ function laneReport(text, index) {
 function mergedShares(reports, changes) {
   const entries = reports.flatMap((report) => Object.entries(report.files));
   const reported = entries.flatMap(([file, { mutants }]) => mutants.map((mutant) => mutantOf(file, mutant)));
-  const strange = reported.find((mutant) => !touches(changes.get(mutant.file) ?? [], mutant));
+  const isOfChange = (mutant) => changes.has(mutant.file) && touches(changes.get(mutant.file), mutant);
+  const strange = reported.find((mutant) => !isOfChange(mutant));
   if (strange !== undefined) throw new Refusal(`the lanes report a mutant on ${strange.file}:${strange.start.line}, which is on no line this change touches`);
   const digest = mutantsDigest(reported);
   const other = reports.findIndex((report) => report.listed !== digest);

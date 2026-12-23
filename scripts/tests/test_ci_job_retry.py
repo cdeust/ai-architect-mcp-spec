@@ -42,7 +42,7 @@ def at(**ago):
 
 
 def job(identity, name="gate-macos", conclusion="cancelled", runner=0, steps=0, note=LOST, ended=6):
-    return {"id": identity, "name": name, "conclusion": conclusion, "runner_id": runner,
+    return {"id": identity, "workflow_name": "gate", "name": name, "conclusion": conclusion, "runner_id": runner,
             "completed_at": at(minutes=ended), "note": note,
             "steps": [{"name": "Checkout", "conclusion": "success"}] * steps}
 
@@ -53,8 +53,8 @@ def ran(identity, name="gate-linux", conclusion="success", note=None, failed=Non
     return {**one, "steps": one["steps"] + [{"name": step, "conclusion": "failure"} for step in failed or ()]}
 
 
-def judge(identity, name="gate-linux", failed=("Require all producers",)):
-    return ran(identity, name, "failure", failed=failed)
+def judge(identity, name="gate-linux", failed=("Require all producers",), **changed):
+    return {**ran(identity, name, "failure", failed=failed), **changed}
 
 
 def run(identity, jobs, **changed):
@@ -188,6 +188,8 @@ class WhatStartsAgain(unittest.TestCase):
         lanes = [job(11, "gate-lane-1"), job(12, "gate-lane-2"), ran(13, "gate-lane-3")]
         self.started([run(1, [*lanes, judge(10)])], ["actions/runs/1/rerun-failed-jobs"])
         self.started([run(1, [lanes[0], lanes[2], judge(10)])], ["actions/jobs/11/rerun"])
+        merge = judge(10, "merge", ["Require the test jobs of this run"], workflow_name="Pipeline")
+        self.started([run(1, [*lanes, merge])], ["actions/runs/1/rerun-failed-jobs"])
 
     def test_a_job_that_failed_at_its_own_work_keeps_them_apart(self):
         lanes = [job(11, "gate-lane-1", ended=9), job(12, "gate-lane-2")]
@@ -195,6 +197,15 @@ class WhatStartsAgain(unittest.TestCase):
             ("a lane red with the job that needs it", [ran(13, "gate-lane-3", "failure", failed=["Run the lane"]), judge(10)]),
             ("a judge that had what it needs", [judge(10, failed=["Judge the lanes"])]),
             ("a judge whose own step came first", [judge(10, failed=["Judge the lanes", "Require all producers"])]),
+            ("a judge that failed at a step of its own too", [judge(10, failed=["Require all producers", "Keep the receipt"])]),
+            # Review of pull request 518: another job may ask for something else in the same words.
+            ("a check whose step begins alike", [ran(13, "contract", "failure", failed=["Require a signed contract"])]),
+            ("a judge that asks for something else", [judge(10, failed=["Require a signed contract"])]),
+            ("another job with a step of that name", [judge(13, "contract")]),
+            ("a job of that name in another workflow", [judge(10, workflow_name="Pipeline")]),
+            ("a judge that says no step of its failure", [judge(10, failed=())]),
+            ("another job that says none", [judge(13, "contract", ())]),
+            ("a judge cancelled at that step", [judge(10, conclusion="cancelled")]),
             ("a judge cancelled on its machine", [ran(10, conclusion="cancelled")]),
         ):
             with self.subTest(name):
@@ -453,24 +464,33 @@ def wakes(condition, event, conclusion):
     return any(values[part[1]] == part[2] for part in parts)
 
 
-def judges(name, all_documents):
-    """The jobs of that file, and of those it calls, that run whatever became of the jobs they need."""
+def judges(name, all_documents, within=""):
+    """The jobs of that file, and of those it calls, that run whatever became of the jobs they need, by the
+    name GitHub gives them: the one of a called file comes after the name of the job that calls it."""
     for identity, one in all_documents[name]["jobs"].items():
+        shown = within + one.get("name", identity)
         if "always()" in str(one.get("if")) and "needs" in one:
-            yield f"{name}: {identity}", one["steps"]
+            yield shown, one["steps"]
         called = re.search(r"\.github/workflows/([\w.-]+\.yml)", one.get("uses", ""))
         if called:
-            yield from judges(called[1], all_documents)
+            yield from judges(called[1], all_documents, f"{shown} / ")
 
 
-def refuses_first(steps):
-    """True when the first step refuses to go on without the jobs it needs, reads nothing else, and no other
-    step has a name of that kind."""
+def aggregates(all_documents):
+    """The jobs of that kind in the runs a sweep may start again, each with its steps."""
+    return {(one["name"], shown): steps for name, one in all_documents.items()
+            if set(triggers(one)) != {"workflow_call"} and asks_for_macos(name, all_documents)
+            for shown, steps in judges(name, all_documents)}
+
+
+def refuses_first(steps, name):
+    """True when the step of that name, and no other, comes first and refuses to go on without the jobs it
+    needs: it reads nothing else."""
     asks, *others = steps
     needed = re.compile(r"\$\{\{ needs\.[\w-]+\.result \}\}")
-    return (asks.get("name", "").startswith(retry.REQUIRES) and "env" in asks
+    return (asks.get("name") == name and "env" in asks
             and all(needed.fullmatch(value) for value in asks["env"].values())
-            and not any(step.get("name", "").startswith(retry.REQUIRES) for step in others))
+            and not any(step.get("name") == name for step in others))
 
 
 STEPS = [
@@ -532,20 +552,28 @@ class Wiring(unittest.TestCase):
         self.assertEqual(asks, {"gate.yml", "pipeline.yml", "pipeline-after-merge.yml", "pipeline-post-merge.yml"})
 
     def test_a_job_that_waits_for_others_whatever_became_of_them_asks_for_them_first(self):
-        found = {where: steps for name in self.all if asks_for_macos(name, self.all)
-                 for where, steps in judges(name, self.all)}
-        self.assertEqual(set(found), {"gate.yml: gate-linux", "pipeline.yml: merge"})
-        for where, steps in found.items():
+        found = aggregates(self.all)
+        self.assertEqual(set(found), set(retry.AGGREGATES))
+        for where, name in retry.AGGREGATES.items():
             with self.subTest(where):
-                self.assertTrue(refuses_first(steps))
+                steps = found[where]
+                self.assertTrue(refuses_first(steps, name))
                 first, *others = steps
                 for copied in (
                     [{**first, "name": "Judge"}, *others],
                     [{"name": "Checkout"}, *steps],
                     [{**first, "env": {"HEAD": "${{ github.sha }}"}}, *others],
-                    [first, {"name": "Require the tests to pass", "run": "npm test"}],
+                    [first, {"name": name, "run": "npm test"}],
                 ):
-                    self.assertFalse(refuses_first(copied))
+                    self.assertFalse(refuses_first(copied, name))
+        # One more such job, or one with another name, is not in the table.
+        for change in (
+            lambda jobs: jobs.update(late={"needs": "gate-linux", "if": "always()", "steps": []}),
+            lambda jobs: jobs["gate-linux"].update(name="the judge"),
+        ):
+            changed = copy.deepcopy(self.all)
+            change(changed["gate.yml"]["jobs"])
+            self.assertNotEqual(set(aggregates(changed)), set(retry.AGGREGATES))
 
     def test_a_copy_that_differs_is_rejected(self):
         events = triggers(self.document)

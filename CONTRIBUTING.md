@@ -448,9 +448,10 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   started again, unless it depends on one that is: several jobs without a
   machine start together when nothing else is wrong with the run, and one at
   a time beside another failure. A job that needs others and runs whatever
-  became of them (`always()`) asks for them in its first step, named
-  `Require …`: that failure is theirs, and keeps none of them apart. A job
-  without a machine is known by what GitHub writes: cancelled,
+  became of them (`always()`) asks for them in its first step: failed there
+  and nowhere else, it failed for them, and keeps none of them apart. The
+  program names these jobs and that step (`AGGREGATES`), and a test holds the
+  list to the workflows. A job without a machine is known by what GitHub writes: cancelled,
   no machine, no step, and the annotation "The job was not acquired by
   Runner". A run that a person or a newer commit cancelled stays as it is.
   The end of each run that asks for macOS wakes it, and an hourly schedule

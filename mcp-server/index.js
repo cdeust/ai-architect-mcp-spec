@@ -53688,7 +53688,7 @@ function sectionTables(content) {
 
 // packages/validation/dist/hard-output-rules/rules/sp-column-rule.js
 var plainCell = (cell) => cell.replace(/[*_]/g, "").trim();
-var STORY_POINTS = /Story[ \t]*Points?/i;
+var STORY_POINTS = /\bStory[ \t]*Points?\b/i;
 var SP_ALONE = /^SPs?$/i;
 var POINTS = /^~?\d+(?:\.\d+)?(?:[ \t]*[-–][ \t]*\d+(?:\.\d+)?)?[ \t]*(?:SPs?|pts?|points?)?$/i;
 var REQUIREMENT_HEADERS = /* @__PURE__ */ new Set([

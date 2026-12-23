@@ -55,6 +55,14 @@ describe("sp_not_in_fr_table reads the header of a table", () => {
     expect(refusals("sp_not_in_fr_table", `${REQUIREMENTS}\n\nAn example:\n\n${barred.map((row) => `    ${row}`).join("\n")}`)).toEqual([]);
   });
 
+  // Review of pull request 518: the label is whole words, wherever it stands in the header.
+  it.each([
+    ["History pointer", 0], ["History Points", 0], ["Story pointer", 0], ["User story", 0],
+    ["Estimated Story Points (SP)", 1], ["StoryPoints", 1], ["story point", 1], ["**Story Points**", 1],
+  ] as const)("reads the header %s as the unit in words: %i", (name, count) => {
+    expect(refusals("sp_not_in_fr_table", `| ID | Requirement | ${name} |\n|---|---|---|\n| FR-001 | Sign in | 5 |`)).toHaveLength(count);
+  });
+
   it("quotes a header by its start and its length", () => {
     const header = `| Requirement ${"x".repeat(200)} | Story Points |`;
     const quoted = evidence("sp_not_in_fr_table", `${header}\n|---|---|\n| FR-001 | 5 |`);

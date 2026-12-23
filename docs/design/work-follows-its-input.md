@@ -104,11 +104,13 @@ architect-os runs). It starts at once: it waited already, and a place in the que
   starts with it. GitHub takes one request for a run that has ended: for one job, or for every
   failed one. When each bad job of the run had no machine they start together, and a job that
   failed only for want of them does not count: `gate-linux` is red when a lane had no machine, and
-  would have made the lanes start one after the other. It is known by its first step, which asks
-  for the jobs it needs and is named `Require …`. Beside any other, they start one at a time, the one that has waited longest
-  first, and the end of each attempt wakes the program for the next. GitHub lists the jobs an
-  attempt did not run as copies, without the annotation (run 51194495549 of architect-os,
-  attempts 1 and 2), so the program reads the original's.
+  would have made the lanes start one after the other. It is known by its workflow, its name and
+  its first step, which asks for the jobs it needs, and by no other step having failed
+  (`AGGREGATES`). The first version knew it by a step whose name begins with `Require`: any check
+  may have one (review of pull request 518). Beside any other, they start one at a time, the one
+  that has waited longest first, and the end of each attempt wakes the program for the next. GitHub
+  lists the jobs an attempt did not run as copies, without the annotation (run 51194495549 of
+  architect-os, attempts 1 and 2), so the program reads the original's.
 - *Which job.* The three facts above, together. A job that ran has a machine and steps, so no
   failure of the code passes for one. A run cancelled whole, by a person or for a newer commit,
   ends `cancelled` and not `failure`, and is left as it is.
