@@ -247,6 +247,29 @@ class WhatStartsAgain(unittest.TestCase):
             with self.subTest(name):
                 self.started([run(1, [copied], run_attempt=2, before=[original])], expected)
 
+    def test_the_proved_table_decides_and_a_question_it_does_not_answer_is_an_error(self):
+        # rattle/job_retry proves the table; what the program asks for is what the table says.
+        path = ROOT / "scripts/ci_job_retry.table.tsv"
+        for row, other, expected in (("again\t1\t0\t0\t0\t0\tone_job", "nothing", []),
+                                     ("again\t1\t0\t0\t0\t0\tone_job", "all_failed", ["actions/runs/1/rerun-failed-jobs"]),
+                                     ("job\t0\t0\t0\t1\t1\t1\t1\tstopped", "broken", []),
+                                     ("run\t0\t1\t1\t1", "0", []),
+                                     ("again\t1\t0\t0\t0\t0\tone_job", None, None)):
+            text = path.read_text()
+            self.assertEqual(text.count(f"{row}\n"), 1)
+            changed = f"{row.rpartition(chr(9))[0]}\t{other}\n" if other else ""
+            lines = text.replace(f"{row}\n", changed).splitlines()
+            with self.subTest(row=row, other=other), mock.patch.object(retry.PROVED, "lines", lines):
+                if expected is None:
+                    self.assertRaises(LookupError, swept, GitHub([run(1, [job(11)])]))
+                else:
+                    self.started([run(1, [job(11)])], expected)
+
+    def test_it_finds_its_table_as_the_workflow_runs_it(self):
+        done = subprocess.run([sys.executable, "-I", "-c", "import runpy, sys; runpy.run_path(sys.argv[1])",
+                               "scripts/ci_job_retry.py"], cwd=ROOT, capture_output=True, text=True)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+
     def test_a_job_past_the_first_page_is_seen(self):
         self.started([run(1, [ran(n) for n in range(100, 350)] + [job(11)])], ["actions/jobs/11/rerun"])
 

@@ -32,6 +32,11 @@ any other does (measured there on 23 December 2026, run 51251761392).
 What it reads stays small whatever the history: a run is looked into when it ended between
 the last sweep that succeeded and this one, so once for each attempt.
 
+What a job is, whether somebody waits for a run and what is asked for it are read from a table
+that a proved program prints (rattle/job_retry, docs/design/proved-ci-decisions.md): over any
+number of jobs, one request at most, never for a job that failed by itself, for a run GitHub
+runs no more or for a pull request that is closed. This program reads the facts.
+
 A run whose job had no machine ends `failure`, even when that job is its only bad one (run
 51193174365 of this repository). One that ends `cancelled` was cancelled whole, by a person
 or for a newer commit, and is left as it is.
@@ -48,14 +53,22 @@ from __future__ import annotations
 import json
 import os
 import re
+import runpy
 import subprocess
 import sys
 from collections.abc import Callable, Iterator
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 
 Record = dict[str, Any]
 Gh = Callable[[list[str]], str]
+
+HERE = Path(__file__).resolve().parent
+# Read by path: job-retry.yml runs this file isolated (-I), without its directory to import from.
+PROVED = runpy.run_path(str(HERE / "lib/proved_table.py"))["ProvedTable"](
+    HERE / "ci_job_retry.table.tsv"
+)
 
 SELF = "job-retry.yml"
 MAIN = "main"
@@ -170,12 +183,6 @@ def jobs_of(gh: Gh, repo: str, run: Record, attempts: str) -> list[Record]:
     return found
 
 
-def failed_for_others(job: Record) -> bool:
-    """True when the job failed because one it waits for did not succeed, and for nothing else."""
-    asks = AGGREGATES.get((job["workflow_name"], job["name"]))
-    return job["conclusion"] == "failure" and job["failed"] == [asks]
-
-
 def found_none(gh: Gh, repo: str, job: Record) -> bool:
     """True when GitHub says of this job that it found no machine for it."""
     annotations = f"repos/{repo}/check-runs/{job['id']}/annotations"
@@ -183,47 +190,74 @@ def found_none(gh: Gh, repo: str, job: Record) -> bool:
     return any(str(note.get("message")).startswith(NO_MACHINE) for note in notes)
 
 
-def stopped(gh: Gh, repo: str, run: Record) -> tuple[list[Record], bool]:
-    """The jobs of the last attempt that no machine ran, because GitHub found none, the one that
-    has waited longest first; and whether they are all that is wrong with the run."""
-    ended = jobs_of(gh, repo, run, "latest")
-    bad = [job for job in ended if job.get("conclusion") not in PASSED and not failed_for_others(job)]
-    # A job a person or a newer commit cancelled in the queue ran on no machine either: the
-    # annotation tells them apart.
-    queued = {"conclusion": "cancelled", "runner_id": 0, "steps": 0}
-    idle = [job for job in bad if queued.items() <= job.items()]
-    without = [job for job in idle if found_none(gh, repo, job)]
-    if run["run_attempt"] > 1 and len(without) < len(idle):
+def kind(job: Record, no_machine: bool | Callable[[], bool]) -> str:
+    """What the job is to the run: "done", "waited" for one that did not succeed and failed for nothing
+    else, "stopped" when no machine ran it, "broken". `no_machine` is asked only of a job whose kind
+    depends on it."""
+    conclusion = job.get("conclusion")
+    refusal = AGGREGATES.get((job["workflow_name"], job["name"]))
+    return PROVED.answer(
+        "job",
+        conclusion in PASSED,
+        conclusion == "failure",
+        job["failed"] == [refusal],
+        # A job a person or a newer commit cancelled in the queue ran on no machine either: what
+        # GitHub says of it tells them apart.
+        conclusion == "cancelled",
+        job["runner_id"] == 0,
+        job["steps"] == 0,
+        no_machine,
+    )
+
+
+def kinds(gh: Gh, repo: str, run: Record) -> list[tuple[Record, str]]:
+    """The jobs of the last attempt, each with what it is."""
+    said: list[Record] = []
+
+    def no_machine(job: Record) -> bool:
+        if found_none(gh, repo, job):
+            return True
+        if run["run_attempt"] == 1:
+            return False
         # An attempt lists the jobs it did not run too, each a copy with another id, the times of
         # the original and none of its annotations (run 51194495549 of architect-os, attempts 1
         # and 2, read on 23 December 2026). The original has them.
-        said = [job for job in jobs_of(gh, repo, run, "all") if queued.items() <= job.items()]
-        for job in [job for job in idle if job not in without]:
-            same = [one for one in said if all(one[k] == job[k] for k in ("name", "completed_at"))]
-            if any(found_none(gh, repo, one) for one in same if one["id"] != job["id"]):
-                without.append(job)
-    without.sort(key=lambda job: moment(job["completed_at"]))
-    return without, len(without) == len(bad)
+        said[:] = said or jobs_of(gh, repo, run, "all")
+        same = [one for one in said if all(one[k] == job[k] for k in ("name", "completed_at"))]
+        others = [one for one in same if one["id"] != job["id"]]
+        return any(kind(one, lambda one=one: found_none(gh, repo, one)) == "stopped" for one in others)
 
-
-def closed(run: Record, now: datetime) -> bool:
-    """True when GitHub will not run this run again."""
-    return now >= moment(run.get("created_at")) + REOPENED or run["run_attempt"] > RERUNS
+    ended = jobs_of(gh, repo, run, "latest")
+    return [(job, kind(job, lambda job=job: no_machine(job))) for job in ended]
 
 
 def queue_again(gh: Gh, repo: str, run: Record, now: datetime) -> str | None:
     """Ask for a machine again, for a job with those that depend on it, or for each at once when
     nothing else is wrong with the run: that request starts every failed job. None when every job
     had its machine."""
-    without, alone = stopped(gh, repo, run)
-    if not without:
+    jobs = kinds(gh, repo, run)
+    # The one that has waited longest first.
+    stopped = sorted(
+        (job for job, what in jobs if what == "stopped"), key=lambda job: moment(job["completed_at"])
+    )
+    request = PROVED.answer(
+        "again",
+        len(stopped) > 0,
+        len(stopped) > 1,
+        PROVED.some(jobs, lambda one: one[1] == "broken"),
+        now >= moment(run.get("created_at")) + REOPENED,
+        run["run_attempt"] > RERUNS,
+    )
+    if request == "nothing":
         return None
-    if closed(run, now):
+    if request == "person":
         return f"run {run['id']}: no machine, GitHub runs it again no more, a person starts a new run"
-    together = alone and len(without) > 1
-    again = f"runs/{run['id']}/rerun-failed-jobs" if together else f"jobs/{without[0]['id']}/rerun"
+    asked = {
+        "all_failed": (f"runs/{run['id']}/rerun-failed-jobs", 0),
+        "one_job": (f"jobs/{stopped[0]['id']}/rerun", len(stopped) - 1),
+    }
+    again, left = asked[request]
     gh([f"repos/{repo}/actions/{again}", "--method", "POST"])
-    left = 0 if together else len(without) - 1
     after = f", {left} more after it" if left else ""
     return f"run {run['id']}: attempt {run['run_attempt'] + 1} started, GitHub gave a job no machine{after}"
 
@@ -244,11 +278,13 @@ def requeued(gh: Gh, repo: str, run: Record, last: datetime, now: datetime) -> s
     # GitHub gives its times to the second: a run that ended in the second the last sweep began
     # may have been too late for it. One it started again has no conclusion now, so nothing is
     # started twice.
-    if moment(run.get("updated_at")) < last:
-        return None
-    if run.get("event") == PULL_RUNS["event"] and not on_open_pull(gh, repo, run):
-        return None
-    return queue_again(gh, repo, run, now)
+    waits = PROVED.holds(
+        "run",
+        moment(run.get("updated_at")) < last,
+        run.get("event") == PULL_RUNS["event"],
+        lambda: on_open_pull(gh, repo, run),
+    )
+    return queue_again(gh, repo, run, now) if waits else None
 
 
 def sweep(gh: Gh, repo: str, now: datetime) -> Iterator[tuple[bool, str]]:
