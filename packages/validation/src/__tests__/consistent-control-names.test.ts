@@ -242,9 +242,9 @@ describe("consistent_control_names (#118)", () => {
     expect(messageOf(COPY_FR, "- AC-001: _Clone button_ copies the code.")).toBeUndefined();
   });
 
-  it("quotes at most 24 characters of a long control name", () => {
+  it("quotes a long control name whole: it is what the author has to find", () => {
     expect(messageOf(COPY_FR, `- AC-001: The A${"b".repeat(200)} button works.`)).toBe(
-      `1 acceptance criterion(s) name a control no requirement names: AC-001 ("A${"b".repeat(23)}…")`,
+      `1 acceptance criterion(s) name a control no requirement names: AC-001 ("A${"b".repeat(200)} button")`,
     );
   });
 

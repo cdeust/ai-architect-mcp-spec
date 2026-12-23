@@ -6,10 +6,9 @@
  * accepted span verbatim and forbid every refused span across rounds.
  */
 import type { SectionType } from "@prd-gen/core";
-import { AC_LINE_RE, FR_LINE_RE, parseClaimDefinition } from "./claim-definition.js";
+import { AC_LINE_RE, FR_LINE_RE, HEADING_RE, itemEnd, parseClaimDefinition } from "./claim-definition.js";
 import {
   ARCH_PATTERNS,
-  HEADING_RE,
   NFR_PATTERNS,
   SECURITY_KEYWORDS,
   SP_TOTAL_RE,
@@ -30,7 +29,6 @@ export interface ClaimSpan {
 const isTableRow = (line: string): boolean => line.trimStart().startsWith("|");
 const isFence = (line: string): boolean => line.trimStart().startsWith("```");
 const isListItem = (line: string): boolean => /^[-*+]\s/.test(line.trimStart());
-const leadingIndent = (line: string): number => line.length - line.trimStart().length;
 
 function lineIndexAtOffset(content: string, offset: number): number {
   return content.slice(0, offset).split(/\r?\n/).length - 1;
@@ -38,13 +36,7 @@ function lineIndexAtOffset(content: string, offset: number): number {
 
 /** A prose/list item plus its indented continuations; callers bound table rows first. */
 function lineItemSpan(lines: readonly string[], index: number, boundary?: RegExp): string {
-  const baseIndent = leadingIndent(lines[index]);
-  let end = index + 1;
-  for (; end < lines.length; end++) {
-    const line = lines[end];
-    if (line.trim() === "" || HEADING_RE.test(line) || leadingIndent(line) <= baseIndent || boundary?.test(line)) break;
-  }
-  return lines.slice(index, end).join("\n");
+  return lines.slice(index, itemEnd(lines, index, boundary)).join("\n");
 }
 
 /** Full source span of a match inside a table row, list item, or prose paragraph. */

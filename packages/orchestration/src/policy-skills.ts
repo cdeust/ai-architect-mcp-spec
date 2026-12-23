@@ -7,16 +7,17 @@
 import { promptData } from "@prd-gen/meta-prompting";
 import { z } from "zod";
 import { contentSha256 } from "./write-integrity.js";
-import { fitsModelAction, largestActionChars, MODEL_ACTION_MAX_CHARS } from "./types/state/bounded-io.js";
 
-// Source: architect-os §222, target-skills.ts, review-policy.ts and launcher-delivery-target.ts.
+
+// A skill's name: lowercase letters, digits and hyphens, at most 64 characters.
+// source: Agent Skills, "Frontmatter", https://agentskills.io/specification; architect-os §222, target-skills.ts.
 const name = z.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/);
 const hex = z.string().regex(/^[0-9a-f]{64}$/);
 const source = { target_sha256: hex, commit: z.string().regex(/^[0-9a-f]{40}$/) };
-const ordered = <T extends z.ZodType<{ name: string }>>(item: T) => z.array(item).min(1).max(8)
+const ordered = <T extends z.ZodType<{ name: string }>>(item: T) => z.array(item).min(1)
   .refine(items => new Set(items.map(item => item.name)).size === items.length);
 const text = z.string().refine(value =>
-  /\S/.test(value) && Buffer.byteLength(value) <= 16 * 1024 && Buffer.from(value).toString() === value);
+  /\S/.test(value) && Buffer.from(value).toString() === value);
 export const PolicySkillsSchema = z.strictObject({ ...source, skills: ordered(z.strictObject({ name, text })) });
 export const PolicyProofSchema = z.strictObject({ ...source, skills: ordered(z.strictObject({ name, sha256: hex })) });
 export type PolicySkills = z.infer<typeof PolicySkillsSchema>;
@@ -37,14 +38,6 @@ export function policyDraft(policy_skills?: PolicySkills): string {
   return policy_skills ? "\n\n" + policyInstructions + "\n" + promptData({ policy_skills }) : "";
 }
 
-/** The policy alone, including JSON escaping inside an invocation. The runner also measures each actual dispatch. */
-export function policyFits(policy: PolicySkills): boolean {
-  return fitsModelAction(JSON.stringify({ prompt: policyDraft(policy) }));
-}
-
-export function policyBatchFits(batch: { invocations: readonly { prompt: string }[] }): boolean {
-  return largestActionChars(batch) <= MODEL_ACTION_MAX_CHARS;
-}
 
 /** Mechanical attribution, not semantic proof. The independent reviewers judge the actual behavior. */
 export function missingPolicy(policy: PolicySkills, acceptance: readonly { text: string }[]) {

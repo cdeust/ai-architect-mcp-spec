@@ -5,8 +5,8 @@
  *
  * A draft whose proposal holds a character a person cannot see (the unseen
  * class, @prd-gen/core readable-text.ts) is refused by name and drafted
- * again, at most MAX_PLAN_DRAFT_REDOS times per revision, before anything is
- * bound or reviewed: architect-os refuses such a Plan after Spec signed it
+ * again, until a refusal comes back that the drafter already read, before
+ * anything is bound or reviewed: architect-os refuses such a Plan after Spec signed it
  * (journal §282), and the run that paid for it is lost. The redraft has an id
  * of its own, bound to the refusals before it, so its receipt is single-use
  * like every other; the drafter reads those refusals (`refused_drafts`).
@@ -16,7 +16,7 @@ import { promptData } from "@prd-gen/meta-prompting";
 import { DRAFT_INSTRUCTION, REVIEW_INSTRUCTION } from "./plan-instructions.js";
 import { hasReply } from "./plan-routing.js";
 import { policyInstructions } from "./policy-skills.js";
-import { ModelPlanProposalSchema, type PlanAttempt, type PlanModel, type PlanningRequest } from "./types/plan-review.js";
+import { PlanProposalSchema, type PlanAttempt, type PlanModel, type PlanningRequest } from "./types/plan-review.js";
 import type { NextAction } from "./types/actions.js";
 import type { PipelineState } from "./types/state.js";
 import { fileSha256 } from "./verified-plan.js";
@@ -71,7 +71,7 @@ export function redrafted(state: PipelineState, input_sha256: string, sentBack: 
  * holds none, which is refused, or not, on its other rules.
  */
 export function draftRefusal(value: unknown): string | undefined {
-  return unseenTextRefusal(ModelPlanProposalSchema.safeParse(value).error?.issues ?? []);
+  return unseenTextRefusal(PlanProposalSchema.safeParse(value).error?.issues ?? []);
 }
 
 /** The two model actions of the review: what each asks and under which purpose. */

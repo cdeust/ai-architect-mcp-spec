@@ -72,7 +72,6 @@ export interface SelectorOptions {
   readonly evidenceRepository?: EvidenceRepository;
   readonly overlapWeight?: number;
   readonly minimumImprovementThreshold?: number;
-  readonly maxRequiredStrategies?: number;
 }
 
 // ── Scoring ─────────────────────────────────────────────────────────────────
@@ -154,7 +153,6 @@ function applyComplexityConstraints(
 function selectRequired(
   strategies: ScoredStrategy[],
   analysis: ClaimAnalysisResult,
-  maxRequired: number,
 ): ThinkingStrategy[] {
   const required: ThinkingStrategy[] = [];
 
@@ -187,9 +185,13 @@ function selectRequired(
     }
   }
 
-  return required.slice(0, maxRequired);
+  return required;
 }
 
+/**
+ * The three best of the other strategies: advice to the drafter, picked from
+ * the catalogue of this package. Nothing of the request is left out by it.
+ */
 function selectOptional(
   strategies: ScoredStrategy[],
   required: ThinkingStrategy[],
@@ -220,7 +222,7 @@ function buildCitations(strategies: ThinkingStrategy[]): string[] {
   const citations: string[] = [];
   for (const strategy of strategies) {
     const evidence = db.getEvidence(strategy);
-    for (const ev of evidence.slice(0, 2)) {
+    for (const ev of evidence) {
       citations.push(ev.citation);
     }
   }
@@ -292,7 +294,6 @@ export function selectStrategy(options: SelectorOptions): StrategyAssignment {
     // below 5 percentage points are filtered as not worth the cost overhead.
     // Calibrate against (cost, accuracy_delta) pairs in evidence repository.
     minimumImprovementThreshold = 0.05,
-    maxRequiredStrategies = 3,
   } = options;
 
   // Step 1: Analyze claim characteristics
@@ -337,7 +338,7 @@ export function selectStrategy(options: SelectorOptions): StrategyAssignment {
     ...analysis,
     characteristics: [...characteristics],
   };
-  const required = selectRequired(constrained, enrichedAnalysis, maxRequiredStrategies);
+  const required = selectRequired(constrained, enrichedAnalysis);
   const optional = selectOptional(constrained, required);
   const forbidden = selectForbidden(analysis.complexityTier);
 

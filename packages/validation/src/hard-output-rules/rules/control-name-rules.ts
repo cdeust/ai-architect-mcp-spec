@@ -3,10 +3,8 @@ import type {
   SectionType,
 } from "@prd-gen/core";
 import { makeViolation } from "./helpers.js";
-import { listedIds } from "./listed-ids.js";
 import { LEXICON } from "./lexicon.js";
 import { requirementDefinitions } from "./requirement-definitions.js";
-import { quoted } from "./contradictory-requirement-rules.js";
 
 // Document-Level Rule: Consistent Control Names
 //
@@ -390,10 +388,10 @@ export function checkDocumentConsistentControlNames(
     const unknown = controls.find((c) => !c.opensSentence && !defined.has(c.key));
     if (unknown === undefined || flagged.has(id)) continue;
     flagged.add(id);
-    listed.push(`${id} ("${quoted(unknown.written)}")`);
+    listed.push(`${id} ("${unknown.written}")`);
   }
   if (flagged.size === 0) return [];
-  const names = listedIds(listed);
+  const names = listed.join(", ");
   return [
     makeViolation(
       "consistent_control_names",

@@ -83,16 +83,6 @@ const PREPARE_CORRELATION_ID = "input_analysis_prepare_prd_input";
 const GLOBAL_RECALL_CORRELATION_ID = "input_analysis_global_recall";
 
 /**
- * source: reuses the per-section recall size (section-generation.ts
- * recallAction) for consistency — one Cortex recall query, same result
- * size, whether it is run-level or section-level. That size is a
- * provisional heuristic, as said there. Cross-audit code-reviewer H6
- * (Phase 3+4, 2026-04), reapplied at the global-recall call site Phase 1a
- * (2026-07-14).
- */
-const GLOBAL_RECALL_MAX_RESULTS = 8;
-
-/**
  * Phase 1a — global Cortex memory recall, ONE call per run, fired before any
  * codebase-specific or per-section work. Runs regardless of whether a
  * codebase_path is present, because memory recall is not code-graph
@@ -106,7 +96,7 @@ const GLOBAL_RECALL_MAX_RESULTS = 8;
  *
  * precondition:  state.global_recall_done === false.
  * postcondition: either (a) a call_cortex_tool[recall] action with
- *                { query: feature_description, max_results }, leaving
+ *                { query: feature_description }, leaving
  *                global_recall_done false (result sets it); or (b) once the
  *                result is processed, global_recall_done === true and
  *                control falls through to the existing codebase-analysis
@@ -161,10 +151,8 @@ function handleGlobalRecall(
     action: {
       kind: "call_cortex_tool",
       tool_name: "recall",
-      arguments: {
-        query: state.feature_description,
-        max_results: GLOBAL_RECALL_MAX_RESULTS,
-      },
+      // How many memories answer is Cortex's to decide (cortex-recall-summary.ts).
+      arguments: { query: state.feature_description },
       correlation_id: GLOBAL_RECALL_CORRELATION_ID,
     },
   };

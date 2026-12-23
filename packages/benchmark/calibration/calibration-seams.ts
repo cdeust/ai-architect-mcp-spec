@@ -26,12 +26,6 @@
  *   B5 (docstring correction), B8 (size limit compliance).
  */
 
-// ─── Single source of truth for MAX_ATTEMPTS baseline ────────────────────────
-// Wave D1.A: import from orchestration so MAX_ATTEMPTS_BASELINE tracks the
-// authoritative value without a mirror constant. The benchmark layer is allowed
-// to import orchestration (§2.2 benchmark → orchestration direction).
-import { MAX_ATTEMPTS as _MAX_ATTEMPTS_FROM_ORCHESTRATION } from "@prd-gen/orchestration";
-
 // ─── Re-exports from heldout-seals.ts (backward compat + single import point)
 
 export {
@@ -228,14 +222,16 @@ export function getRetryArmForRun(runId: string): RetryArm {
 /**
  * Baseline MAX_ATTEMPTS for the Phase 4.2 control arm.
  *
- * Re-exported from @prd-gen/orchestration so a single constant is authoritative.
- * Wave D1.A eliminated the mirror constant in retry-observations.ts.
+ * The condition the pre-registered protocol compares a calibrated count with,
+ * and nothing else: a run of the server counts no attempts since 2026-12-23
+ * (its drafts end when one brings no progress, see
+ * docs/design/work-follows-its-input.md). A calibration run sets the count it
+ * measures in `retry_policy.maxAttempts`.
  *
- * source: packages/orchestration/src/handlers/section-generation.ts — the
- * exported `MAX_ATTEMPTS` constant (provisional heuristic; Schoenfeld N=823
- * calibration pending, see Phase 4.2 plan).
+ * source: docs/PHASE_4_PLAN.md §4.2, control arm behaviour,
+ * `MAX_ATTEMPTS_BASELINE = 3`.
  */
-export const MAX_ATTEMPTS_BASELINE = _MAX_ATTEMPTS_FROM_ORCHESTRATION;
+export const MAX_ATTEMPTS_BASELINE = 3;
 
 /**
  * CC-3 control-arm seam for Phase 4.2's closed loop.

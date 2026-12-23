@@ -77,8 +77,8 @@ export interface EnvelopePayload {
 
 /**
  * The record of what an envelope shed of its action: the prompts of a
- * `spawn_subagents` batch (`action.invocations[].prompt`) or the content of
- * a `write_file` (`action.content`).
+ * `spawn_subagents` batch (`action.invocations[].prompt`), the content of
+ * a `write_file` (`action.content`), or any other action (`action`).
  */
 export interface ActionOmission extends Degradation {
   /**
@@ -149,7 +149,8 @@ function stubFor(chars: number, nextOffset: number): OmittedStub {
     hint:
       `re-fetch via get_pipeline_state(run_id, format:"action", invocation_offset: ${nextOffset}) — ` +
       `the invocations from that offset with their prompts, paged under the response budget: ` +
-      `follow __page.next_offset as invocation_offset until it is null`,
+      `follow __page.next_offset as invocation_offset until it is null; an invocation over the budget by itself comes whole, ` +
+      `or by pages of its text with text_offset: 0`,
   };
 }
 
@@ -178,6 +179,24 @@ function withContentShed(payload: EnvelopePayload, action: WriteFileAction, seal
   };
   const omission: ActionOmission = { field: "action.content", kind: "omitted", reclaimed_chars: chars, next_offset: 0 };
   return seal({ ...payload, action: { ...action, content: stub } }, [omission]);
+}
+
+/**
+ * The envelope of any other action, shed whole: a question that quotes every
+ * finding of a review, or a report that names every claim. Its kind stays, so
+ * the host knows what it is reading. The larger envelope is kept when the
+ * overshoot is not the action's.
+ */
+function withActionShed(payload: EnvelopePayload, whole: BoundedEnvelope, seal: Seal): BoundedEnvelope {
+  const chars = wireChars(payload.action);
+  const stub: OmittedStub & { readonly kind: unknown } = {
+    kind: (payload.action as { kind?: unknown } | null)?.kind,
+    omitted: true,
+    chars,
+    hint: `re-fetch via get_pipeline_state(run_id, format:"action"), which serves it whole; with text_offset: 0, by pages of its text`,
+  };
+  const shed = seal({ ...payload, action: stub }, [{ field: "action", kind: "omitted", reclaimed_chars: chars, next_offset: 0 }]);
+  return shed.__bounded.final_chars < whole.__bounded.final_chars ? shed : whole;
 }
 
 /** `sealed`, with the sizes of one response already bound. */
@@ -263,11 +282,11 @@ function withPromptsKept(batch: Batch, kept: number, seal: Seal): BoundedEnvelop
  *                `final_chars`): the response is smaller, and the content
  *                is read back whole from the pages, never cut with the
  *                rest of an oversized response.
+ *                Any other action is shed whole (field `action`), its kind
+ *                kept, when that makes the response smaller.
  *                Otherwise the overshoot is NOT hidden: `final_chars >
- *                budget_chars`. That is an envelope over budget with every
- *                prompt shed (returned so, `next_offset` 0), or one for
- *                which no strategy applies — another action kind, or no
- *                prompt to shed — returned unchanged with `applied` empty.
+ *                budget_chars`. That is an envelope over budget with its
+ *                action shed, or a batch with no prompt to shed.
  */
 export function boundEnvelopeResponse(
   payload: EnvelopePayload,
@@ -280,7 +299,7 @@ export function boundEnvelopeResponse(
 
   const action = payload.action;
   if (isWriteFileAction(action) && action.content.length > 0) return withContentShed(payload, action, seal);
-  if (!isSpawnAction(action)) return whole;
+  if (!isSpawnAction(action)) return withActionShed(payload, whole, seal);
 
   const batch = batchOf(payload, action);
   const bounded = (kept: number) => withPromptsKept(batch, kept, seal);

@@ -86,7 +86,7 @@ export function checkNoPlaceholderTests(
 
   const finding = (start: number, endExclusive: number) => makeViolation(
     "no_placeholder_tests", sectionType, PLACEHOLDER_MESSAGE,
-    content.slice(start, endExclusive).substring(0, 120),
+    content.slice(start, endExclusive),
   );
 
   for (const { start, bodyStart } of swiftTestHeaders(content)) {

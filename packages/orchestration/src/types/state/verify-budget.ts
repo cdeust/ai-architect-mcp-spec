@@ -30,17 +30,16 @@ export const VerifyBudgetConfigSchema = z.object({
    */
   architecture_judges_per_claim: z.number().int().positive(),
   /**
-   * Above this count of (judge × claim) verdicts requested (post-reduction,
-   * pre-sampling), self-check emits `ask_user` instead of dispatching
-   * `spawn_subagents` — see
-   * handlers/self-check-verify-budget.ts:buildBudgetGateQuestion. Since
-   * issue #119 one invocation carries every claim of a (judge, model) pair,
-   * so the dispatched invocation count is at most the verdict count, which
-   * is at most this number unless the user chose "Full fleet". In a
-   * planning run an invocation carries the claims that fit one model action
-   * (self-check-dispatch.ts judgeIndex); in any other, nothing bounds them.
+   * The operator's budget of (judge × claim) verdicts, when one is set:
+   * above it (post-reduction, pre-sampling), self-check emits `ask_user`
+   * instead of dispatching `spawn_subagents` — see
+   * handlers/self-check-verify-budget.ts:buildBudgetGateQuestion — and a run
+   * without a person to ask stops, naming both numbers. Absent, every claim
+   * is judged: one invocation carries the claims of a (judge, model) pair
+   * that fit one model action (self-check-dispatch.ts judgeIndex), so more
+   * claims make more invocations, never a larger one.
    */
-  invocation_cap: z.number().int().positive(),
+  invocation_cap: z.number().int().positive().optional(),
   /**
    * Model every NON-architecture judge invocation is dispatched under
    * (spawn_subagents invocation.model). Also the fallback when

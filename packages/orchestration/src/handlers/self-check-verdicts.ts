@@ -17,34 +17,6 @@ import {
 import { SELF_CHECK_JUDGE_INV_PREFIX } from "./protocol-ids.js";
 import { assignJudgeModels } from "./self-check-verify-budget.js";
 
-/**
- * Defensive char cap for a single JudgeVerdict.rationale persisted into
- * `pending_completion.verification.judge_verdicts` (state serialized into
- * MCP responses — see bounded-io.ts:MAX_RESPONSE_CHARS derivation). The judge
- * prompt asks for "one paragraph" (judge-prompt.ts) — a few sentences, so 500
- * chars matches the project's existing per-item convention for short
- * judge/error text (bounded-io.ts:ERROR_MESSAGE_CHARS). At the 20-invocation
- * default cap (DEFAULT_VERIFY_BUDGET.invocation_cap), 20 verdicts x ~600
- * chars each (rationale + judge/claim_id/verdict/confidence/caveats
- * overhead) is ~12,000 chars — well inside the 100,000-char budget alongside
- * the rest of pending_completion.
- * source: self-check-verify-budget.ts DEFAULT_VERIFY_BUDGET.invocation_cap
- * (20) + bounded-io.ts ERROR_MESSAGE_CHARS convention (500).
- */
-const JUDGE_VERDICT_RATIONALE_TRUNCATE_CHARS = 500;
-const JUDGE_VERDICT_RATIONALE_TRUNCATION_MARKER = "...";
-
-export function truncateJudgeVerdictRationale(v: JudgeVerdict): JudgeVerdict {
-  return v.rationale.length > JUDGE_VERDICT_RATIONALE_TRUNCATE_CHARS
-    ? {
-        ...v,
-        rationale:
-          v.rationale.slice(0, JUDGE_VERDICT_RATIONALE_TRUNCATE_CHARS) +
-          JUDGE_VERDICT_RATIONALE_TRUNCATION_MARKER,
-      }
-    : v;
-}
-
 const RawVerdictSchema = z.object({
   verdict: VerdictSchema,
   rationale: z.string(),

@@ -4,7 +4,7 @@ import type {
   SectionType,
 } from "@prd-gen/core";
 import { makeViolation } from "./helpers.js";
-import { listedIds, missingNumbers } from "./listed-ids.js";
+import { missingIds, presentIds } from "./listed-ids.js";
 
 /**
  * The number of an identifier: at most nine digits, not followed by another.
@@ -17,11 +17,6 @@ import { listedIds, missingNumbers } from "./listed-ids.js";
  * `AC-12a`, and `FR-5` inside `NFR-5`, as they did before.
  */
 const ID_NUMBER = String.raw`(\d{1,9})(?!\d)`;
-
-/** `PREFIX-n` for each number, the form the findings name identifiers in. */
-function idsOf(prefix: string, numbers: readonly number[]): string[] {
-  return numbers.map((n) => `${prefix}-${n}`);
-}
 
 // Rule 3: AC Numbering
 export function checkACNumbering(
@@ -39,15 +34,15 @@ export function checkACNumbering(
   if (acNumbers.length === 0) return [];
 
   const sorted = [...new Set(acNumbers)].sort((a, b) => a - b);
-  const gaps = missingNumbers(sorted);
+  const gaps = missingIds("AC", sorted);
 
-  if (gaps.count > 0) {
+  if (gaps !== "") {
     return [
       makeViolation(
         "ac_numbering",
         sectionType,
-        `AC numbering has gaps: missing ${listedIds(idsOf("AC", gaps.first), gaps.count)}`,
-        `Found: ${listedIds(idsOf("AC", sorted))}`,
+        `AC numbering has gaps: missing ${gaps}`,
+        `Found: ${presentIds("AC", sorted)}`,
       ),
     ];
   }
@@ -149,15 +144,15 @@ function checkIdNumberingGaps(
   if (numbers.length === 0) return [];
 
   const sorted = [...new Set(numbers)].sort((a, b) => a - b);
-  const gaps = missingNumbers(sorted);
+  const gaps = missingIds(prefix, sorted);
 
-  if (gaps.count > 0) {
+  if (gaps !== "") {
     return [
       makeViolation(
         rule,
         sectionType,
-        `${prefix} numbering has gaps: missing ${listedIds(idsOf(prefix, gaps.first), gaps.count)}`,
-        `Found: ${listedIds(idsOf(prefix, sorted))}`,
+        `${prefix} numbering has gaps: missing ${gaps}`,
+        `Found: ${presentIds(prefix, sorted)}`,
       ),
     ];
   }
@@ -190,15 +185,15 @@ export function checkDocumentACConsistency(
   if (acNumbers.length <= 1) return [];
 
   const sorted = [...new Set(acNumbers)].sort((a, b) => a - b);
-  const gaps = missingNumbers(sorted);
+  const gaps = missingIds("AC", sorted);
 
-  if (gaps.count > 0) {
+  if (gaps !== "") {
     return [
       makeViolation(
         "ac_numbering",
         null,
-        `Document-level AC numbering has gaps: missing ${listedIds(idsOf("AC", gaps.first), gaps.count)}`,
-        `Found across document: ${listedIds(idsOf("AC", sorted))}`,
+        `Document-level AC numbering has gaps: missing ${gaps}`,
+        `Found across document: ${presentIds("AC", sorted)}`,
       ),
     ];
   }

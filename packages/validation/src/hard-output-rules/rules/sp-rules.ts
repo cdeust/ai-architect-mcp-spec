@@ -3,7 +3,6 @@ import type {
   SectionType,
 } from "@prd-gen/core";
 import { makeViolation } from "./helpers.js";
-import { listedIds } from "./listed-ids.js";
 import { linesOutsideFences } from "./fenced-blocks.js";
 
 /** A line is a table row when its first non-indent character is `|`. */
@@ -11,15 +10,28 @@ const TABLE_ROW_START = /^[ \t]*\|/;
 /** A cell names the SP column. Horizontal space only — a cell cannot wrap. */
 const SP_CELL = /Story[ \t]*Points?/i;
 
+/** A cell of a table as it reads, without its emphasis and its outer space. */
+const plainCell = (cell = "") => cell.replace(/[*_]/g, "").trim();
+/** A cell that holds an amount of story points: `5`, `5 SP`, `3-5`, `~8 points`. */
+const POINTS = /^~?\d+(?:\.\d+)?(?:[ \t]*[-–][ \t]*\d+(?:\.\d+)?)?[ \t]*(?:SPs?|pts?|points?)?$/i;
+
 /**
- * Whether the cells of a row name the SP column. The unit alone (`SP`) also
- * abbreviates other words (the service provider of SAML), so it names the
- * column only in the header of an identified table: beside an `ID` cell.
+ * Whether the row at `index` heads a column of story points by the unit alone.
+ * `SP` also abbreviates other words (the service provider of SAML), and no
+ * neighbour of the cell tells them apart: a requirements table may call its
+ * first column `FR ID`, and a SAML table may have an `ID`. The values do: a
+ * column of points holds amounts, a column of service providers holds names.
+ * The rows are read up to the next separator, so a document is read once.
  */
-function namesSPColumn(cells: readonly string[]): boolean {
-  if (cells.some((cell) => SP_CELL.test(cell))) return true;
-  const labels = cells.map((cell) => cell.replace(/[*_\s]/g, "").toUpperCase());
-  return labels.includes("ID") && (labels.includes("SP") || labels.includes("SPS"));
+function headsPoints(lines: readonly string[], index: number, cells: readonly string[]): boolean {
+  if (!TABLE_SEPARATOR.test(lines[index + 1] ?? "")) return false;
+  const columns = [...cells.keys()].filter((at) => /^SPs?$/i.test(plainCell(cells[at])));
+  if (columns.length === 0) return false;
+  for (let row = index + 2; TABLE_ROW_START.test(lines[row] ?? "") && !TABLE_SEPARATOR.test(lines[row]); row++) {
+    const values = lines[row].split("|");
+    if (columns.some((at) => POINTS.test(plainCell(values[at])))) return true;
+  }
+  return false;
 }
 
 // Rule 8: SP Not In FR Table
@@ -50,15 +62,17 @@ export function checkSPNotInFRTable(
   // carrying its own row as evidence. Pinned by the tests in
   // __tests__/regex-hardening.test.ts, which fail on the pre-fix code.
   const violations: HardOutputRuleViolation[] = [];
-  for (const line of content.split("\n")) {
+  const lines = content.split(/\r?\n/);
+  for (const [index, line] of lines.entries()) {
     if (!TABLE_ROW_START.test(line)) continue;
-    if (!namesSPColumn(line.split("|"))) continue;
+    const cells = line.split("|");
+    if (!cells.some((cell) => SP_CELL.test(cell)) && !headsPoints(lines, index, cells)) continue;
     violations.push(
       makeViolation(
         "sp_not_in_fr_table",
         sectionType,
         "FR table contains Story Points column — SP belongs only in Implementation Roadmap",
-        line.substring(0, 120),
+        line,
       ),
     );
   }
@@ -101,7 +115,7 @@ export function checkUnevenSPDistribution(
         "uneven_sp_distribution",
         sectionType,
         `All ${spValues.length} sprints have identical SP (${spValues[0]}) — real projects have uneven complexity`,
-        `Sprint SP values: ${listedIds(spValues.map(String))}`,
+        `Sprint SP values: ${spValues.map(String).join(", ")}`,
       ),
     ];
   }
@@ -272,6 +286,8 @@ const SUBTOTAL_CELL = totalCell(`Sub(?:-|${INLINE_SPACE}+)?totals?`);
  */
 const SEPARATOR_CELL = `${INLINE_SPACE}*:?-+:?${INLINE_SPACE}*`;
 const SEPARATOR_ROW = `(?:${SEPARATOR_CELL}\\|)+(?:${SEPARATOR_CELL}|${INLINE_SPACE}*)$`;
+/** The same row, read on its own. */
+const TABLE_SEPARATOR = new RegExp(`^${INLINE_SPACE}*\\|${SEPARATOR_ROW}`);
 
 /**
  * The table rows of `checkSPArithmetic`, as sources: each call builds its own

@@ -3,7 +3,6 @@ import type {
   SectionType,
 } from "@prd-gen/core";
 import { makeViolation } from "./helpers.js";
-import { listedIds } from "./listed-ids.js";
 import { phrases } from "./lexicon.js";
 import { wholeWordTerms, withoutNamedText } from "./measurable-requirement-rules.js";
 import { requirementDefinitions } from "./requirement-definitions.js";
@@ -64,7 +63,7 @@ export function checkDocumentTestableAcceptanceCriteria(
     }
   }
   if (flagged.size === 0) return [];
-  const names = listedIds(quoted);
+  const names = quoted.join(", ");
   return [
     makeViolation(
       "testable_acceptance_criteria",

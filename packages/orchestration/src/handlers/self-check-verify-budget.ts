@@ -14,8 +14,10 @@
  * claims + a 5-judge architecture panel x 1 architecture claim), each a
  * ~37K-char prompt, with no `model`/`effort` field — the host ran every one
  * under the session model. Judging (read the claim, read the evidence,
- * compare) does not need frontier reasoning; a default of 1 judge/claim
- * under "haiku"/"low", gated at a 20-invocation cap, is the fix.
+ * compare) does not need frontier reasoning: the default is 1 judge/claim
+ * under "haiku"/"low". The claims of a judge share an invocation as far as
+ * they fit in one (self-check-dispatch.ts judgeIndex), so the default sets
+ * no cap: every claim of the document is judged, whatever their number.
  */
 
 import type { JudgeRequest } from "@prd-gen/core";
@@ -31,7 +33,6 @@ import { VERIFY_BUDGET_QUESTION_ID } from "./protocol-ids.js";
 export const DEFAULT_VERIFY_BUDGET: VerifyBudgetConfig = {
   judges_per_claim: 1,
   architecture_judges_per_claim: 2,
-  invocation_cap: 20,
   judge_model: "haiku",
   judge_effort: "low",
   // Cheapest distinct-model pair — see VerifyBudgetConfigSchema.diversity_models
@@ -97,9 +98,8 @@ export function reduceJudgeRequests(
  * necessarily partial — the first `cap` distinct types win, still
  * deterministic).
  *
- * precondition:  `requests.length > cap` (callers only invoke this on the
- *                over-cap path; a no-op guard is still provided below for
- *                defensive reuse).
+ * precondition:  `cap` is the operator's, undefined when none is set: then
+ *                nothing is left out.
  * postcondition: result.length === min(requests.length, cap); result is a
  *                subsequence of `requests` (original relative order
  *                preserved); every claim_type present in `requests` is
@@ -115,9 +115,9 @@ export function reduceJudgeRequests(
  */
 export function sampleWithinCap(
   requests: readonly JudgeRequest[],
-  cap: number,
+  cap: number | undefined,
 ): readonly JudgeRequest[] {
-  if (requests.length <= cap) return requests;
+  if (cap === undefined || requests.length <= cap) return requests;
 
   const included = new Set<JudgeRequest>();
   const seenTypes = new Set<string>();
@@ -190,17 +190,17 @@ export const VERIFY_BUDGET_OPTION_SKIP = "Skip verification";
 
 /**
  * Build the `ask_user` action offered when the reduced judge-request count
- * still exceeds `config.invocation_cap`.
+ * still exceeds `cap`, the operator's `config.invocation_cap`.
  *
- * precondition:  `invocationCount > config.invocation_cap` (caller's gate
- *                condition — not re-checked here, this function only builds
- *                the question).
+ * precondition:  `invocationCount > cap` (caller's gate condition — not
+ *                re-checked here, this function only builds the question).
  * postcondition: returns a 3-option, single-select AskUserAction whose
  *                option labels match VERIFY_BUDGET_OPTION_*.
  */
 export function buildBudgetGateQuestion(
   invocationCount: number,
   config: VerifyBudgetConfig,
+  cap: number,
 ) {
   return {
     kind: "ask_user" as const,
@@ -209,11 +209,11 @@ export function buildBudgetGateQuestion(
     description:
       `Self-check's multi-judge verification would request ${invocationCount} judge verdicts ` +
       `(default: ${config.judges_per_claim} judge/claim, ${config.architecture_judges_per_claim} for architecture claims), ` +
-      `above the ${config.invocation_cap}-verdict budget. Choose how to proceed.`,
+      `above the ${cap}-verdict budget. Choose how to proceed.`,
     options: [
       {
         label: VERIFY_BUDGET_OPTION_SAMPLE,
-        description: `Sample down to ${config.invocation_cap} verdicts, covering every claim type at least once.`,
+        description: `Sample down to ${cap} verdicts, covering every claim type at least once.`,
       },
       {
         label: VERIFY_BUDGET_OPTION_FULL,

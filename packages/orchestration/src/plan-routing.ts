@@ -15,7 +15,7 @@ import type { ActionResult, NextAction } from "./types/actions.js";
 import { appendError, touch, type PipelineState } from "./types/state.js";
 import type { PlanLedgerEntry, PlanModel, PlanningRequest, PlanReceipt } from "./types/plan-review.js";
 import { z } from "zod";
-import { fitsModelReplyText } from "./types/state/bounded-io.js";
+
 import { matchesPlanModel, PlanLedgerEntrySchema, PlanReceiptSchema, sharesSession } from "./types/plan-review.js";
 
 const LedgerSchema = z.array(PlanLedgerEntrySchema);
@@ -157,9 +157,7 @@ function rawReplyDigest(raw_text: string): string | undefined {
 
 /**
  * The digest a ledger entry carries for a reply no JSON value is read from:
- * text that is not JSON, absent or empty, or longer than a model reply
- * (fitsModelReplyText), which parseReply (reviewed-plan.ts) refuses to read.
- * The hashed text starts with a word no canonical JSON form starts with, so
+ * text that is not JSON, absent or empty. The hashed text starts with a word no canonical JSON form starts with, so
  * it is the digest of no value (replyDigest) and nothing a run keeps binds to
  * it. Every entry this version writes then carries a digest, and an entry
  * without one was written before digests existed (undigestedReceipt).
@@ -208,7 +206,7 @@ export function withReceipts(state: PipelineState, receipts: ReadonlyMap<string,
   for (const [invocation_id, receipt] of receipts) {
     const raw_text = result.responses.find((reply) => reply.invocation_id === invocation_id)?.raw_text;
     // A reply read as JSON records the digest of its value; any other records the digest of no value (unreadReplyDigest).
-    const reply_sha256 = (raw_text && fitsModelReplyText(raw_text) ? rawReplyDigest(raw_text) : undefined) ?? unreadReplyDigest(raw_text);
+    const reply_sha256 = (raw_text ? rawReplyDigest(raw_text) : undefined) ?? unreadReplyDigest(raw_text);
     const entry: PlanLedgerEntry = { invocation_id, ...receipt, reply_sha256 };
     ledger = [...ledger.filter((kept) => kept.invocation_id !== invocation_id || kept.provider !== receipt.provider ||
       kept.model !== receipt.model || kept.session_id !== receipt.session_id), entry];

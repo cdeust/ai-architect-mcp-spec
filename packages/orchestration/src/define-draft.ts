@@ -113,39 +113,9 @@ export function defineUnseenCharacters(state: PipelineState, section: SectionTyp
   })];
 }
 
-/** How many texts a refusal for unseen characters names: its rule is about the whole section, so the others are counted. */
-const NAMED_UNSEEN = 3;
-
-/**
- * defineUnseenCharacters as the one violation a retry reads; none when the
- * draft holds no such character. Its length does not grow with the section:
- * the retry of a dense one keeps its room (section-share.ts worstRetry).
- */
+/** defineUnseenCharacters as the one violation a retry reads, every text named; none when the draft holds no such character. */
 export function unseenViolation(state: PipelineState, section: SectionType, draft: string): string[] {
   const found = defineUnseenCharacters(state, section, draft);
-  const others = found.length - NAMED_UNSEEN;
-  const named = found.slice(0, NAMED_UNSEEN).join(", ") + (others > 0 ? ` and ${others} more` : "");
-  return found.length === 0 ? [] : [`[unseen_character] ${UNSEEN_CHARACTER_REFUSAL}: ${named}. ` +
+  return found.length === 0 ? [] : [`[unseen_character] ${UNSEEN_CHARACTER_REFUSAL}: ${found.join(", ")}. ` +
     "Write plain text: no invisible character, no tab, no carriage return alone, and no emoji presentation selector U+FE0F after an emoji."];
-}
-
-/** The identifiers `text` defines, as the draft of `section`. */
-export function definedIds(section: SectionType, text: string): string[] {
-  const { requirements, acceptance } = projectDefineDocument([{ type: section, content: text }]);
-  return [...requirements, ...acceptance].map(({ id }) => id);
-}
-
-/** The draft of `section` that names each item `text` defines in the most rules: every identifier kept, with no statement and no reference. */
-export function emptiedDefinitions(section: SectionType, text: string): string {
-  return definedIds(section, text).map((id) => `- ${id}:`).join("\n");
-}
-
-/**
- * The draft of `section` whose every item `text` defines is refused for a
- * character of the unseen class, beside a carriage return: U+10FFFF, which no
- * version of Unicode assigns, has the longest name of the class.
- */
-export function unseenDefinitions(section: SectionType, text: string): string {
-  const { requirements, acceptance } = projectDefineDocument([{ type: section, content: text }]);
-  return [...requirements, ...acceptance].map(({ id }) => `- ${id}: x\u{10FFFF}`).join("\n") + "\r";
 }

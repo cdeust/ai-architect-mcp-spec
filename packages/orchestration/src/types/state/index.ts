@@ -8,7 +8,7 @@
  *
  * Split by concern (Phase 3a refactor, §4.1 500-line file cap):
  *   pipeline-step.ts      — PipelineStepSchema
- *   bounded-io.ts          — MAX_RESPONSE_CHARS / MAX_CLARIFICATION_TURNS / MAX_PIPELINE_ERRORS
+ *   bounded-io.ts          — MAX_RESPONSE_CHARS / MODEL_ACTION_MAX_CHARS: the size answers and judge batches are split by
  *   section-status.ts      — SectionStatusSchema
  *   verification-plan.ts   — VerificationPlanSnapshotSchema
  *   post-specs-state.ts    — PostSpecsStateSchema (Phases 3-5 post-specs loop)

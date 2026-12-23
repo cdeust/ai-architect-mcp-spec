@@ -27,14 +27,6 @@ import type { StrategyAssignment } from "@prd-gen/strategy";
 import { renderGroundingBlock, type CodebaseGrounding } from "./codebase-grounding-block.js";
 
 export interface SectionPromptInput {
-  /**
-   * The share of the independent review's single invocation this section
-   * may take, in characters as the review counts them (a line break 3, a
-   * double quote or a backslash 4): the review reads the whole PRD at once.
-   * Undefined for a run without that review → prompt is byte-identical to
-   * before.
-   */
-  readonly review_share?: number;
   readonly section_type: SectionType;
   readonly feature_description: string;
   readonly prd_context: PRDContext;
@@ -160,7 +152,7 @@ const PER_SECTION_GUIDANCE: Partial<Record<SectionType, string>> = {
   goals:
     "Bulleted list of measurable goals. Each goal: outcome verb + target + measurement.",
   requirements:
-    "Markdown table: | ID | Requirement | Priority | Depends On | Source |. SP column FORBIDDEN here. Depends On names IDs this table defines, or —: no later section is written yet. No acceptance criteria here: they are drafted in their own section.",
+    "Markdown table: | ID | Requirement | Priority | Depends On | Source |. SP column FORBIDDEN here. Depends On names IDs this table defines, or —. No acceptance criteria here: they are drafted in their own section.",
   user_stories:
     "Each story: As a <role>, I want <action>, so that <outcome>. Name the FR-XXX and NFR-XXX IDs the story serves. No acceptance criteria here: they are drafted in their own section.",
   technical_specification:
@@ -386,11 +378,6 @@ export function buildSectionPrompt(input: SectionPromptInput): string {
     revisionBlock,
     violationsBlock,
     strategiesBlock,
-    input.review_share === undefined ? "" : [
-      `<length>`,
-      `Each independent reviewer reads this whole PRD in one invocation, and so does the drafter who revises it. This section may take at most ${input.review_share} characters of that, counting a line break as 3 characters, a double quote or a backslash as 4, and a "<" as 7. State each item once, and leave out what another section states.`,
-      `</length>`,
-    ].join("\n"),
     `<guidance>`,
     sectionGuidance,
     `</guidance>`,

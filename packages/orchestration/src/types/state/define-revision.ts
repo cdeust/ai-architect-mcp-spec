@@ -40,16 +40,13 @@ export const ReviewFindingSchema = z.strictObject({
   subject: z.string().min(1),
   /** That claim as the review read it, or the scope review's message with its citations. */
   text: z.string(),
-  /**
-   * Every verdict the review gave the subject. `reason` is the judge's
-   * rationale as the self-check keeps it on the run
-   * (truncateJudgeVerdictRationale, handlers/self-check-verdicts.ts): no
-   * other bound is set here.
-   */
+  /** Every verdict the review gave the subject; `reason` is the judge's rationale, whole. */
   verdicts: z.array(z.strictObject({ reviewer: z.string(), verdict: z.string(), reason: z.string() })).min(1),
   claims: z.array(z.string()),
   /** Verbatim source spans refused by this finding: no later revision may reproduce them. */
   spans: z.array(SourceSpanSchema),
+  /** For a finding of the scope review, the text it cites and that a repair answers: what tells whether it came back (sameFinding). */
+  cited: z.strictObject({ source_id: z.string(), quote: z.string() }).optional(),
   resolution: FindingResolutionSchema.optional(),
 });
 export type ReviewFinding = z.infer<typeof ReviewFindingSchema>;

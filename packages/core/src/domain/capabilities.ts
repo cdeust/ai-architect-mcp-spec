@@ -14,17 +14,12 @@ import type { ThinkingStrategy } from "./thinking-strategy.js";
 import type { PRDContext } from "./prd-context.js";
 
 export interface Capabilities {
-  readonly maxStrategies: number;
   readonly allowedStrategies: readonly ThinkingStrategy[];
-  readonly maxClarificationRounds: number;
   readonly allowedContextTypes: readonly PRDContext[];
-  readonly maxSections: number;
   readonly verificationLevel: "basic" | "full";
 }
 
 export const CAPABILITIES: Capabilities = {
-  // source: matches allowedStrategies.length below.
-  maxStrategies: 16,
   allowedStrategies: [
     "chain_of_thought",
     "tree_of_thoughts",
@@ -43,7 +38,6 @@ export const CAPABILITIES: Capabilities = {
     "multimodal_cot",
     "meta_prompting",
   ],
-  maxClarificationRounds: Infinity,
   allowedContextTypes: [
     "proposal",
     "feature",
@@ -54,6 +48,5 @@ export const CAPABILITIES: Capabilities = {
     "release",
     "cicd",
   ],
-  maxSections: 11,
   verificationLevel: "full",
 } as const;

@@ -95,7 +95,7 @@ describe("buildClarificationPrompt", () => {
     expect(out).toContain("Feature");
   });
 
-  it("tells the composer the last round: the size's when the run has one, else the kind's (#119)", () => {
+  it("tells the composer how many rounds are usual: the size's when the run has one, else the kind's (#119)", () => {
     const round = (request_size?: "standard" | "tiny", prd_context: "feature" | "incident" = "feature") =>
       buildClarificationPrompt({
         feature_description: "x",
@@ -106,11 +106,11 @@ describe("buildClarificationPrompt", () => {
         recall_summary: "",
       });
     // One block per line, the empty lines dropped: the prompt is text, not a list.
-    expect(round()).toContain(`</role>\n${PROMPT_DATA_NOTICE}\n<feature>\n"x"\n</feature>\n<round>2 of 10</round>\n<prior_questions_and_answers>`);
-    expect(round("standard")).toContain("<round>2 of 10</round>");
-    expect(round("tiny")).toContain("<round>2 of 5</round>");
+    expect(round()).toContain(`</role>\n${PROMPT_DATA_NOTICE}\n<feature>\n"x"\n</feature>\n<round>2, of 8 to 10 as a rule</round>\n<prior_questions_and_answers>`);
+    expect(round("standard")).toContain("<round>2, of 8 to 10 as a rule</round>");
+    expect(round("tiny")).toContain("<round>2, of 4 to 5 as a rule</round>");
     // An incident is never a fast path.
-    expect(round("tiny", "incident")).toContain("<round>2 of 12</round>");
+    expect(round("tiny", "incident")).toContain("<round>2, of 10 to 12 as a rule</round>");
   });
 
   it("includes prior Q&A when present", () => {
@@ -163,7 +163,7 @@ describe("buildClarificationPrompt", () => {
     expect(out).toContain("<prior_questions_and_answers>\n[]\n</prior_questions_and_answers>");
   });
 
-  it("includes the round number against the context max", () => {
+  it("says which round it is, of the usual count", () => {
     const out = buildClarificationPrompt({
       feature_description: "x",
       prd_context: "feature",
@@ -172,7 +172,7 @@ describe("buildClarificationPrompt", () => {
       recall_summary: "",
     });
     // PRD_CONTEXT_CONFIGS["feature"].clarificationRange[1] = 10
-    expect(out).toContain("3 of 10");
+    expect(out).toContain("<round>3, of 8 to 10 as a rule</round>");
   });
 
   it("includes recall_summary in a bounded codebase_context block", () => {
@@ -233,16 +233,6 @@ describe("buildClarificationPrompt", () => {
 });
 
 describe("buildSectionPrompt", () => {
-  it("tells the drafter its share of the independent review, and how the review counts it (#485)", () => {
-    const input = { section_type: "overview", feature_description: "f", prd_context: "feature", recall_summary: "",
-      prior_violations: [], attempt: 1 } as const;
-    expect(buildSectionPrompt({ ...input, review_share: 3_456 })).toContain(
-      "<length>\nEach independent reviewer reads this whole PRD in one invocation, and so does the drafter who revises it. " +
-        "This section may take at most 3456 characters of that, counting a line break as 3 characters, a double quote or a backslash as 4, and a \"<\" as 7. State each item once, and leave " +
-        "out what another section states.\n</length>");
-    expect(buildSectionPrompt(input)).not.toContain("<length>");
-  });
-
   it.each(["requirements", "acceptance_criteria", "testing"] as const)("tells the %s drafter to leave no case open and to define each ID once", (section_type) => {
     const out = buildSectionPrompt({ section_type, feature_description: "f", prd_context: "feature", recall_summary: "",
       prior_violations: [], attempt: 1 });
@@ -463,30 +453,6 @@ describe("buildSectionPrompt", () => {
     expect(out).toContain("OAuth touches 3 auth-layer symbols.");
   });
 
-  it("caps matched symbols at 15 and reports the true total", () => {
-    const matched_symbols = Array.from({ length: 40 }, (_, i) => ({
-      qualified_name: `src/f${i}.ts::sym${i}`,
-      name: `sym${i}`,
-      file_path: `src/f${i}.ts`,
-      community_id: i,
-    }));
-    const out = buildSectionPrompt({
-      section_type: "requirements",
-      feature_description: "x",
-      prd_context: "feature",
-      recall_summary: "",
-      clarification_qa: [],
-      prior_violations: [],
-      attempt: 1,
-      codebase_grounding: { matched_symbols },
-    });
-    expect(out).toContain("showing 15 of 40");
-    expect(out).toContain("sym0");
-    expect(out).toContain("sym14");
-    // 16th symbol (index 15) must be dropped by the cap
-    expect(out).not.toContain("sym15 —");
-  });
-
   it("includes the <git_history> block when git_history_summary is present", () => {
     const out = buildSectionPrompt({
       section_type: "requirements",
@@ -536,7 +502,7 @@ describe("buildSectionPrompt", () => {
   it.each([
     [
       "requirements",
-      "Markdown table: | ID | Requirement | Priority | Depends On | Source |. SP column FORBIDDEN here. Depends On names IDs this table defines, or —: no later section is written yet. No acceptance criteria here: they are drafted in their own section.",
+      "Markdown table: | ID | Requirement | Priority | Depends On | Source |. SP column FORBIDDEN here. Depends On names IDs this table defines, or —. No acceptance criteria here: they are drafted in their own section.",
     ],
     [
       "user_stories",
@@ -802,7 +768,7 @@ describe("buildJiraPrompt", () => {
       story_points: 3, depends_on: [], source: "FR-001", phase: 1, epic: "Delivery",
     }] });
     for (const rule of [
-      "3. Use distinct IDs from TICKET-001 to TICKET-999, at least one distinct acceptance ID per ticket, and positive Fibonacci story points (1, 2, 3, 5, 8, ...). Cite the source in each ticket.",
+      "3. Use distinct IDs from TICKET-001 on (TICKET-999 is followed by TICKET-1000), at least one distinct acceptance ID per ticket, and positive Fibonacci story points (1, 2, 3, 5, 8, ...). Cite the source in each ticket.",
       "4. SP totals and the summary are computed from tickets. Omit them from the JSON.",
       "5. List only existing prerequisites, once each. No self-dependency or other cycle.",
       "7. Use positive integer phase numbers and name each epic. Phases reflect delivery order.",
@@ -872,13 +838,13 @@ describe("every prompt builder gives its data as prompt data", () => {
 describe("each data block holds its data, and only it", () => {
   const block = (tag: string, line: string) => `<${tag}>\n${line}\n</${tag}>`;
 
-  it("in the clarification prompt: the memory and the history, each cut at 2,000 characters", () => {
-    const long = "m".repeat(2_001);
+  it("in the clarification prompt: the memory and the history, each whole", () => {
+    const long = "m".repeat(200_000);
     const prompt = buildClarificationPrompt({ feature_description: "x", prd_context: "feature", round: 2,
       prior_qa: [{ question: "Q?" }], recall_summary: long, git_history_summary: `h${long}` });
     expect(prompt).toContain(block("prior_questions_and_answers", '[{"round":1,"question":"Q?","answer":null}]'));
-    expect(prompt).toContain(block("codebase_context", `"${"m".repeat(2_000)}"`));
-    expect(prompt).toContain(block("git_history", `"h${"m".repeat(1_999)}"`));
+    expect(prompt).toContain(block("codebase_context", `"${long}"`));
+    expect(prompt).toContain(block("git_history", `"h${long}"`));
   });
 
   it("in the Jira prompt: each section with content, by its type", () => {
