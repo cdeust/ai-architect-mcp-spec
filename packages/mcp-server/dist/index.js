@@ -8,6 +8,7 @@ import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { CAPABILITIES, STRATEGY_TIERS, } from "@prd-gen/core";
 import { getEvidenceRepo } from "./evidence-db-path.js";
+import { registerQualityHistoryTool } from "./quality-history-tool.js";
 import { registerValidationTools } from "./validation-tools.js";
 import { registerFeedbackTools } from "./feedback-tools.js";
 import { registerContextTools } from "./context-tools.js";
@@ -146,36 +147,7 @@ const toolListStrategies = server.tool("list_available_strategies", "List thinki
 // ─── Tools 6 and 7: validate_prd_section, validate_prd_document ──────────────
 const { validate_prd_section: toolValidateSection, validate_prd_document: toolValidateDocument } = registerValidationTools(server);
 // ─── Tool 8: get_quality_history ─────────────────────────────────────────────
-const toolQualityHistory = server.tool("get_quality_history", "Get historical PRD quality scores from the evidence repository", {
-    limit: z
-        .number()
-        .int()
-        .min(1)
-        .max(200)
-        .default(20)
-        .describe("Maximum number of records to return"),
-}, { readOnlyHint: true }, async ({ limit }) => {
-    const repo = getEvidenceRepo();
-    if (!repo) {
-        return {
-            content: [
-                {
-                    type: "text",
-                    text: JSON.stringify({
-                        error: "Evidence repository unavailable (better-sqlite3 not loaded, or the database could not be opened; see stderr)",
-                    }),
-                },
-            ],
-            isError: true,
-        };
-    }
-    const history = repo.getQualityHistory(limit);
-    return {
-        content: [
-            { type: "text", text: JSON.stringify(history, null, 2) },
-        ],
-    };
-});
+const toolQualityHistory = registerQualityHistoryTool(server, getEvidenceRepo);
 // ─── Tool 9: get_strategy_effectiveness ──────────────────────────────────────
 const toolStrategyEffectiveness = server.tool("get_strategy_effectiveness", "Get strategy performance data — actual vs expected improvement, compliance rate", {
     min_executions: z

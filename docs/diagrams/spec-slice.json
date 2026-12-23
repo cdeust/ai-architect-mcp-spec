@@ -58,7 +58,7 @@
         ]
       } },
     { "id": "verify", "number": 2, "title": "Verify the PRD", "owner": "spec",
-      "text": "Each section is drafted, checked by rules, then judged by independent reviewers. A planning run asks you about each finding; hosted, the drafter repairs them, twice at most.",
+      "text": "Each section is drafted, checked by rules, then judged by independent reviewers. A planning run asks you about each finding; hosted, the drafter repairs them while a review brings progress.",
       "example": {
         "path": "packages/mcp-server/src/__tests__/fixtures/define-delivery-command.json",
         "says": [
@@ -87,7 +87,7 @@
       "status": "ready", "practice": "capture-intent", "page": 12,
       "code": [{ "path": "packages/orchestration/src/handlers/clarification.ts", "symbol": "clarifications" }],
       "tests": [{ "path": "packages/orchestration/src/__tests__/clarification-turn-bounds.test.ts",
-        "title": "trims question padding before checking the ceiling, storing the turn and emitting its header",
+        "title": "trims question padding before storing the turn and emitting its header",
         "mentions": "clarifications" }]
     },
     {
@@ -220,8 +220,8 @@
           "title": "states every refusal in one place",
           "mentions": "PLAN_NAMING_RULES" },
         { "path": "packages/orchestration/src/__tests__/plan-proposal-schema.test.ts",
-          "title": "holds a proposal at each bound and refuses one past it",
-          "mentions": "isRepositoryPath" }
+          "title": "names every file and every risk of a large Step",
+          "mentions": "isPlanRisk" }
       ]
     },
     {

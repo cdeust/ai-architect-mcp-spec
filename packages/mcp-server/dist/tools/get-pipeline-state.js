@@ -1,11 +1,12 @@
 import { z } from "zod";
-import { MAX_RESPONSE_CHARS, projectImpact, defineEnvelopeText, readDefineHandoff, readHostedDefineReview, buildVerifiedPlan, readReviewedPlanReply, ReviewIdSchema, isLegacyExecutionCheckpoint, refreshImplementationGateQuestion, awaitsDefineAcceptance, DEFINE_NOT_ACCEPTED, } from "@prd-gen/orchestration";
+import { MAX_RESPONSE_CHARS, projectImpact, defineEnvelopeText, readDefineHandoff, readHostedDefineReview, buildVerifiedPlan, readReviewedPlanReply, ReviewIdSchema, isLegacyExecutionCheckpoint, refreshImplementationGateQuestion, awaitsDefineAcceptance, DEFINE_NOT_ACCEPTED, ARCHITECT_OS_BOUNDARY, } from "@prd-gen/orchestration";
 import { prepareImplementationReview } from "../implementation-review.js";
 import { boundFullStateResponse, boundGroundingResponse } from "../bound-full-state.js";
 import { BOUNDED_RESULT } from "../bounded-result.js";
 import { pageLastAction } from "../page-action-response.js";
 import { pagePlanReview } from "../plan-review-page.js";
-import { runs, runNotFound, planningSizeError, architectOsRequired, envelope } from "../pipeline-runs.js";
+import { pagedReply } from "../text-page.js";
+import { runs, runNotFound, envelope } from "../pipeline-runs.js";
 const getPipelineStateInput = () => ({
     run_id: z.string(),
     format: z
@@ -14,147 +15,129 @@ const getPipelineStateInput = () => ({
     invocation_offset: z.number().int().min(0).default(0),
     content_offset: z.number().int().min(0).default(0).describe("For format:'action' on a write_file: the index, in UTF-16 code units, of the first code unit of the content to return; never between the two halves of a surrogate pair."),
     entry_offset: z.number().int().min(0).default(0).describe("For format:'plan_review': the index of the first Plan review reply to return."),
+    text_offset: z.number().int().min(0).optional().describe("For any format: the index, in UTF-16 code units, of the first code unit of the reply's text to return. A reply over the budget is paged by its text without it."),
     plan_step: z.string().optional().describe("Operator-selected architect-os Step name for plan and review formats."),
     review_id: ReviewIdSchema.optional().describe("Operator-assigned review dossier identifier."),
 });
-const handleGetPipelineState = async ({ run_id, format, invocation_offset, content_offset, entry_offset, plan_step, review_id }) => {
+const refusal = (code, message) => ({ text: JSON.stringify({ error: { code, message } }), isError: true });
+/** format:"plan_impact_context_v1": the observations the run was given on its Step. */
+function readImpactContext(state, plan_step) {
+    const request = state.planning_request;
+    const input = request?.impact_evidence_v1;
+    const impact = input && plan_step === request.step && projectImpact(input);
+    if (!impact)
+        return refusal("plan_impact_unavailable", "No applicable impact context for this run and Step.");
+    return { text: JSON.stringify({ run_id: state.run_id, step: request.step, impact }) };
+}
+const PLAN_FORMATS = ["define_handoff_v1", "define_review_v1", "verified_plan_v1", "reviewed_plan_v1", "implementation_review_v1"];
+const isPlanFormat = (format) => PLAN_FORMATS.includes(format);
+/** Why a run serves no plan under `format`, or undefined when it may. */
+function planRefused(state, action, format) {
+    // While the operator has not accepted the Define, no Plan is derived, drafted or served from it.
+    if (awaitsDefineAcceptance(action) || state.planning_request?.planning_stage) {
+        return { text: JSON.stringify({ error: DEFINE_NOT_ACCEPTED }), isError: true };
+    }
+    if (format === "reviewed_plan_v1")
+        return undefined;
+    if (state.planning_request?.reviewed_define_v1)
+        return refusal("reviewed_plan_required", "Hosted Plan serves only reviewed_plan_v1.");
+    // The deterministic v1 projections cannot bind the repository policy.
+    // Do not silently substitute an unreviewed plan for a reviewed one.
+    if (state.planning_request?.policy_skills) {
+        return refusal("policy_reviewed_plan_required", "This run binds repository policies. Request reviewed_plan_v1.");
+    }
+    return undefined;
+}
+/** The Define, its hosted review, the plan drawn from it or the review of its implementation. */
+async function readPlanFormat({ state, action }, format, { plan_step, review_id }) {
+    const define = readDefineHandoff(state, action);
+    const source = format === "define_review_v1" && "handoff" in define ? readHostedDefineReview(state, plan_step) : define;
+    if (!("handoff" in source))
+        return { text: JSON.stringify(source), isError: "error" in source };
+    if (format === "define_handoff_v1")
+        return { text: defineEnvelopeText(source.handoff) };
+    const refused = planRefused(state, action, format);
+    if (refused)
+        return refused;
+    // A reviewed plan is read from the run, a verified plan derived from its Define.
+    const plan = format === "reviewed_plan_v1"
+        ? readReviewedPlanReply(state, source.handoff, plan_step)
+        : buildVerifiedPlan(source.handoff, source.intent, plan_step);
+    const verified = "verified_plan" in plan ? plan.verified_plan : undefined;
+    if (format !== "implementation_review_v1" || !verified)
+        return { text: JSON.stringify(plan), isError: "error" in plan };
+    const review = await prepareImplementationReview({
+        authority: process.env.PRD_GEN_REVIEW_AUTHORITY,
+        repository: process.env.PRD_GEN_REVIEW_REPOSITORY,
+        repositoryId: process.env.PRD_GEN_REVIEW_REPOSITORY_ID,
+        git: process.env.PRD_GEN_REVIEW_GIT,
+    }, review_id, verified, source.handoff);
+    return { text: JSON.stringify(review), isError: "error" in review };
+}
+/**
+ * format:"full": the state under the response budget, its least relevant
+ * detail shed first and every shed recorded in `__bounded` (bound-full-state.ts).
+ * The whole state, nothing shed, when the host asks for its pages, or when
+ * what is never shed does not fit one response by itself.
+ */
+function readFullState(state, text_offset) {
+    if (text_offset === undefined) {
+        const full = boundFullStateResponse(state);
+        // Stryker disable next-line EqualityOperator: equivalent: no response that says its own size has 100,000 characters: 99,999 becomes 100,001 with the sixth digit
+        if (full.__bounded.final_chars <= MAX_RESPONSE_CHARS)
+            return { text: JSON.stringify(full, null, 2) };
+    }
+    return { text: JSON.stringify(state) };
+}
+/**
+ * format:"action": the last action with its prompts, the recovery path a host
+ * follows when an envelope's `__bounded.applied` records a shed. Paged by whole
+ * invocations under MAX_RESPONSE_CHARS: the unpaged refetch measured ~112k
+ * chars in the 2026-10-10 audit (#125). The action is the one kept with the
+ * state, in memory or in the run's file. A pending implementation question can
+ * be upgraded to match the current gate policy. source: page-action-response.ts.
+ */
+function readAction({ state, action }, { invocation_offset, content_offset }) {
+    if (isLegacyExecutionCheckpoint(state, action))
+        return { text: JSON.stringify({ error: ARCHITECT_OS_BOUNDARY }), isError: true };
+    // zod applies no default to a direct handler call (tests, in-process hosts).
+    const page = pageLastAction(state.run_id, refreshImplementationGateQuestion(state, action), { invocation_offset: invocation_offset ?? 0, content_offset: content_offset ?? 0 });
+    if ("error" in page)
+        return { text: JSON.stringify(page), isError: true };
+    return { text: JSON.stringify(page, null, 2), whole: true };
+}
+/** The reply of `format`, whatever its size: pagedReply fits it to the response budget. */
+async function readFormat(run, format, request) {
+    const { state } = run;
+    if (format === "plan_impact_context_v1")
+        return readImpactContext(state, request.plan_step);
+    if (isPlanFormat(format))
+        return readPlanFormat(run, format, request);
+    if (format === "plan_review") {
+        // The independent Plan review's replies: the re-fetch path for what
+        // format:"full" sheds of state.planning. source: plan-review-page.ts.
+        const page = pagePlanReview(state, request.entry_offset ?? 0);
+        return { text: JSON.stringify(page), isError: "error" in page };
+    }
+    if (format === "full")
+        return readFullState(state, request.text_offset);
+    // The narrow re-fetch paths for the blobs format:"full" sheds first.
+    // The two together can overshoot where each fits, so "grounding" sheds
+    // prd_validation first, which "validation" serves alone (bound-full-state.ts).
+    if (format === "grounding")
+        return { text: JSON.stringify(boundGroundingResponse(state), null, 2) };
+    if (format === "validation") {
+        return { text: JSON.stringify({ run_id: state.run_id, prd_validation: state.prd_validation }, null, 2) };
+    }
+    if (format === "action")
+        return readAction(run, request);
+    return { text: JSON.stringify(envelope(state, null), null, 2) };
+}
+const handleGetPipelineState = async ({ run_id, format, ...request }) => {
     const found = runs.find(run_id);
     if (found.kind !== "found")
         return runNotFound(run_id, found);
-    const state = found.run.state;
-    if (format === "plan_impact_context_v1") {
-        const request = state.planning_request;
-        const input = request?.impact_evidence_v1;
-        const impact = input && plan_step === request.step && projectImpact(input);
-        const payload = impact ? { run_id, step: request.step, impact } : {
-            error: { code: "plan_impact_unavailable", message: "No applicable impact context for this run and Step." },
-        };
-        return { content: [{ type: "text", text: JSON.stringify(payload) }], isError: !impact };
-    }
-    if (format === "define_handoff_v1" || format === "define_review_v1" || format === "verified_plan_v1" || format === "reviewed_plan_v1" ||
-        format === "implementation_review_v1") {
-        const define = readDefineHandoff(state, found.run.action);
-        const source = format === "define_review_v1" && "handoff" in define
-            ? readHostedDefineReview(state, plan_step) : define;
-        const sourceText = "handoff" in source ? defineEnvelopeText(source.handoff) : JSON.stringify(source);
-        if (sourceText.length > MAX_RESPONSE_CHARS)
-            return planningSizeError("define");
-        if (format === "define_handoff_v1" || !("handoff" in source)) {
-            return { content: [{ type: "text", text: sourceText }], isError: "error" in source };
-        }
-        // While the operator has not accepted the Define, no Plan is derived, drafted or served from it.
-        if (awaitsDefineAcceptance(found.run.action) || state.planning_request?.planning_stage) {
-            return { content: [{ type: "text", text: JSON.stringify({ error: DEFINE_NOT_ACCEPTED }) }], isError: true };
-        }
-        if (state.planning_request?.reviewed_define_v1 && format !== "reviewed_plan_v1") {
-            const error = { code: "reviewed_plan_required", message: "Hosted Plan serves only reviewed_plan_v1." };
-            return { content: [{ type: "text", text: JSON.stringify({ error }) }], isError: true };
-        }
-        // The deterministic v1 projections cannot bind the repository policy.
-        // Do not silently substitute an unreviewed plan for a reviewed one.
-        if (state.planning_request?.policy_skills && format !== "reviewed_plan_v1") {
-            const error = {
-                code: "policy_reviewed_plan_required",
-                message: "This run binds repository policies. Request reviewed_plan_v1.",
-            };
-            return { content: [{ type: "text", text: JSON.stringify({ error }) }], isError: true };
-        }
-        // A reviewed plan is read from the run, a verified plan derived from its Define; one budget bounds either reply.
-        const plan = format === "reviewed_plan_v1"
-            ? readReviewedPlanReply(state, source.handoff, plan_step)
-            : buildVerifiedPlan(source.handoff, source.intent, plan_step);
-        const text = JSON.stringify(plan);
-        if (text.length > MAX_RESPONSE_CHARS)
-            return planningSizeError("plan");
-        const verified = "verified_plan" in plan ? plan.verified_plan : undefined;
-        if (format !== "implementation_review_v1" || !verified) {
-            return { content: [{ type: "text", text }], isError: "error" in plan };
-        }
-        const review = await prepareImplementationReview({
-            authority: process.env.PRD_GEN_REVIEW_AUTHORITY,
-            repository: process.env.PRD_GEN_REVIEW_REPOSITORY,
-            repositoryId: process.env.PRD_GEN_REVIEW_REPOSITORY_ID,
-            git: process.env.PRD_GEN_REVIEW_GIT,
-        }, review_id, verified, source.handoff);
-        const reviewText = JSON.stringify(review);
-        if (reviewText.length > MAX_RESPONSE_CHARS)
-            return planningSizeError("review");
-        return { content: [{ type: "text", text: reviewText }], isError: "error" in review };
-    }
-    if (format === "plan_review") {
-        // The independent Plan review's replies, paged under the budget: the
-        // re-fetch path for what format:"full" sheds of state.planning, at any
-        // point of the run. Compact, as measured. source: plan-review-page.ts.
-        const page = pagePlanReview(state, entry_offset ?? 0);
-        return { content: [{ type: "text", text: JSON.stringify(page) }], isError: "error" in page };
-    }
-    let payload;
-    if (format === "full") {
-        // Bound the full-state serialization to the 100,000-char MCP budget.
-        // The per-field input caps (Phase 1c) overlap, so a worst-case state
-        // overshoots the AGGREGATE budget; boundFullStateResponse degrades by
-        // priority (grounding → clarifications → section content → the Plan
-        // review's replies → tickets and the kept Define), recording
-        // every shed in __bounded. source: bound-full-state.ts.
-        const full = boundFullStateResponse(state);
-        // The private policy must stay intact. If even the diagnostic floor cannot
-        // travel, keep the checkpoint and its narrow, paged selectors available.
-        const request = state.planning_request;
-        if ((request?.policy_skills || request?.impact_evidence_v1 || request?.define_grounding_v1 || request?.reviewed_define_v1) && full.__bounded.final_chars > MAX_RESPONSE_CHARS)
-            return planningSizeError("policy_state");
-        payload = full;
-    }
-    else if (format === "grounding") {
-        // The narrow re-fetch path for the blobs format:"full" sheds first.
-        // Each blob is bounded at the input contract (codebase_grounding ≈ 90k
-        // via PrdInputBundleSchema; prd_validation ≈ 10k). Each fits ALONE, but
-        // the two together at their caps reach ~100,257 wire chars — over budget.
-        // So this selector is itself bounded: codebase_grounding (the named
-        // purpose of this format) is kept; prd_validation rides only if it fits,
-        // else it is shed to a stub pointing at format:"validation". source:
-        // measured 2026-06-10 — grounding+validation at input caps = 100,257 >
-        // 100,000; boundGroundingResponse in bound-full-state.ts.
-        payload = boundGroundingResponse(state);
-    }
-    else if (format === "validation") {
-        // Narrow re-fetch for prd_validation alone (the blob format:"grounding"
-        // sheds when grounding+validation together overshoot). Fits standalone:
-        // prd_validation is input-capped ≈ 10k. source: bound-full-state.ts.
-        payload = {
-            run_id: state.run_id,
-            prd_validation: state.prd_validation,
-        };
-    }
-    else if (format === "action") {
-        // Narrow re-fetch for the last action with its prompts — the
-        // recovery path a host follows when a start_pipeline/
-        // submit_action_result envelope's __bounded.applied records
-        // action.invocations[].prompt. Paged by whole invocations under
-        // MAX_RESPONSE_CHARS: the unpaged refetch measured ~112k chars in the
-        // 2026-10-10 audit (#125). The action is the one kept with the state,
-        // in memory or in the run's file. A pending implementation question
-        // can be upgraded to match the current gate policy. source: page-action-response.ts.
-        if (isLegacyExecutionCheckpoint(state, found.run.action))
-            return architectOsRequired();
-        // zod applies the default over MCP; a direct handler call (tests,
-        // in-process hosts) may omit the field.
-        const page = pageLastAction(state.run_id, refreshImplementationGateQuestion(state, found.run.action), { invocation_offset: invocation_offset ?? 0, content_offset: content_offset ?? 0 });
-        if ("error" in page) {
-            return {
-                content: [{ type: "text", text: JSON.stringify(page) }],
-                isError: true,
-            };
-        }
-        payload = page;
-    }
-    else {
-        payload = envelope(state, null);
-    }
-    return {
-        content: [
-            { type: "text", text: JSON.stringify(payload, null, 2) },
-        ],
-    };
+    return pagedReply(run_id, await readFormat(found.run, format, request), request.text_offset);
 };
 export function registerGetPipelineState(server) {
     return server.registerTool("get_pipeline_state", {
@@ -188,7 +171,12 @@ export function registerGetPipelineState(server) {
             "format:'verified_plan_v1' derives and verifies a one-Step plan from that checkpoint. " +
             "format:'reviewed_plan_v1' returns, for plan_step, the plan a run started with plan_step drafted, its independent clear review " +
             "and the clear scope and edge-case review of its Define, each role named by provider and model. " +
-            "format:'implementation_review_v1' reads the operator-approved plan and its pinned Git comparison for review.",
+            "format:'implementation_review_v1' reads the operator-approved plan and its pinned Git comparison for review. " +
+            "A reply over the budget is never refused: it is answered as {run_id, text, __page}, a page of its text. Join the text of " +
+            "the pages, passing __page.next_offset as text_offset until it is null (restart from 0 when __page.text_sha256 changes), check the SHA-256 of its UTF-8 " +
+            "bytes against __page.text_sha256, and read it as JSON. text_offset 0 asks any format for its pages: with format:'full' they hold " +
+            "the whole state, nothing shed; with format:'action' they hold a page whose one invocation, question or report is over the " +
+            "budget by itself, which is answered whole without it (__page.final_chars over budget_chars).",
         inputSchema: getPipelineStateInput(),
         annotations: { readOnlyHint: true },
         _meta: BOUNDED_RESULT,

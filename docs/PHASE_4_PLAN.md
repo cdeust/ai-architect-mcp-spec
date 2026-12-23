@@ -610,6 +610,11 @@ This closes the Wave D / Wave E / Wave F **triple-pattern**:
 
 ## 4.2 — MAX_ATTEMPTS calibration
 
+> **2026-12-23.** The server no longer holds a `MAX_ATTEMPTS`: a section is drafted again
+> while a draft brings progress ([decision](design/work-follows-its-input.md)). This
+> pre-registration is unchanged. A calibration run sets the count it measures in
+> `retry_policy.maxAttempts`, and its result says how much a retry gains, not a cap to ship.
+
 ### PRE-REGISTRATION (mandatory before implementation) — REVISED for C1
 
 **Status.** Methodology + Kaplan-Meier math layer + Schoenfeld sample-size +
@@ -900,9 +905,8 @@ at `packages/benchmark/calibration/kaplan-meier.ts`. Tests at
 `__tests__/calibration-seams.test.ts`. No I/O, no orchestration imports.
 
 **Orchestration wiring (Wave C2 scope, NOT this wave).** C2 will:
-1. Replace the hardcoded `MAX_ATTEMPTS = 3` in
-   `packages/orchestration/src/handlers/section-generation.ts:46` with a
-   call to `getMaxAttemptsForRun(state.run_id, calibratedValue)`.
+1. Set `retry_policy.maxAttempts` of each run of the calibration to
+   `getMaxAttemptsForRun(state.run_id, calibratedValue)`; the server sets none.
 2. Thread `getRetryArmForRun(state.run_id)` into the retry-prompt builder
    so arm B sections receive an empty prior_violations array.
 3. Emit the `prior_violations_used` boolean on every recordExecution.

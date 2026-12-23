@@ -1,24 +1,17 @@
 import { type PipelineState } from "@prd-gen/orchestration";
 import { KeptRuns, type FoundRun } from "./kept-runs.js";
 /**
- * Global run semaphore cap — max pipeline runs in flight at once.
+ * The runs the operator lets be in progress at once, from
+ * PRD_MAX_CONCURRENT_RUNS: none set (absent or empty) means no limit; null
+ * when the value is not a positive whole number, which `start_pipeline`
+ * refuses.
  *
- * A "run in flight" is a run whose current_step !== "complete": the host is
- * still driving its loop (start_pipeline → submit_action_result*). Each in-flight
- * run pins one PipelineState (≤ MAX_RESPONSE_CHARS) plus any subagent work the
- * host spawns for it. Without a cap, a host that fires start_pipeline in a loop
- * grows unbounded concurrent work.
- *
- * source: engineering default pending measurement; calibrate by the observed
- * peak concurrent in-flight run count on a real interactive host (instrument
- * runs.inFlightCount() at each start_pipeline and set MAX_CONCURRENT_RUNS to
- * p99 + headroom). 8 is chosen conservatively: an interactive Claude Code host
- * drives one pipeline at a time in the common case, so 8 leaves generous room
- * for overlap while bounding fan-out. It is well under the RunStore max-runs cap
- * (64) so the semaphore — not eviction — is the first limit a runaway caller
- * hits, yielding a clear structured rejection instead of silent eviction.
+ * The server needs none of its own. Between two calls a run costs it a state
+ * in memory for half an hour and a file (kept-runs.ts), and what a run does
+ * is executed by its host, one call at a time. Until 2026-12-23 the ninth run
+ * was refused, on a number pending a measurement.
  */
-export declare const MAX_CONCURRENT_RUNS: number;
+export declare function runLimit(value?: string | undefined): number | undefined | null;
 /**
  * The runs of this server: in memory, and each in its file under
  * `~/.prd-gen/runs/` so that a restart does not lose them (#121,
@@ -29,10 +22,10 @@ export declare const MAX_CONCURRENT_RUNS: number;
  * on an envelope, or when it comes back to a run after a restart (source:
  * e2e run_mrlqa0aj_u2rh15, 2026-07-15, bound-envelope-action.ts).
  *
- * When a finished run is dropped (TTL or max-runs), its persisted
- * strategy-execution evidence is released so disk growth tracks live runs.
- * Best-effort: a missing repo is a no-op. source: evidence-repository.ts
- * pruneRunEvidence.
+ * When a run is dropped for good (kept-runs.ts), its persisted
+ * strategy-execution evidence goes with it, so that what is on disk follows
+ * the runs of the period and not all those there have been. A missing repo is
+ * a no-op. source: evidence-repository.ts pruneRunEvidence.
  */
 export declare const runs: KeptRuns;
 /**
@@ -105,40 +98,15 @@ export declare function architectOsRequired(): {
     }[];
     isError: boolean;
 };
-declare const planningSizeErrors: {
-    policy_state: {
-        code: string;
-        message: string;
-    };
-    define: {
-        code: string;
-        message: string;
-    };
-    plan: {
-        code: string;
-        message: string;
-    };
-    review: {
-        code: string;
-        message: string;
-    };
-};
-export declare function planningSizeError(kind: keyof typeof planningSizeErrors): {
-    content: {
-        type: "text";
-        text: string;
-    }[];
-    isError: boolean;
-};
 /** The refusals of start_pipeline for a planning run (plan_step) and for its Cortex mode, by code. */
 declare const planRefusals: {
     readonly plan_define_mismatch: "Hosted Plan requires the exact reviewed Define files for this intent, Step, policy and route pair.";
     readonly plan_stage_incomplete: "Hosted Define requires plan_step, prd_context and an accepted, nonblank intent.";
+    readonly plan_grounding_requires_step: "Codebase observations require a planning run.";
     readonly plan_policy_requires_step: "Policy skills require a planning run.";
-    readonly plan_policy_too_large: "The complete policy input exceeds the model action budget.";
     readonly plan_intent_mismatch: "An accepted intent requires plan_step and the exact feature_description accepted by the host.";
     readonly plan_external_codebase_unsupported: "A planning run connects Architect OS to Spec only: it takes no codebase_path.";
-    readonly plan_models_unavailable: "Configure PRD_GEN_PLAN_DRAFTER and PRD_GEN_PLAN_REVIEWER (provider/model) with different models for plan drafting and review, and PRD_GEN_PLAN_VERDICT_CAP (a positive whole number) for its self-check verdicts.";
+    readonly plan_models_unavailable: "Configure PRD_GEN_PLAN_DRAFTER and PRD_GEN_PLAN_REVIEWER (provider/model) with different models for plan drafting and review. PRD_GEN_PLAN_VERDICT_CAP, when it is set, is a positive whole number: the most self-check verdicts the operator pays for. Unset, every claim is judged.";
     readonly cortex_mode_unsupported: "A run with plan_step makes no Cortex call (cortex_enabled false); any other run calls Cortex (cortex_enabled true).";
     readonly plan_panel_route_required: "This planning run may draft a section whose architecture claims need a second, independent judge: configure PRD_GEN_PLAN_PANEL_REVIEWER (provider/model) with a model other than the drafter's and the reviewer's, or declare a prd_context and request_size that plan no such section.";
 };

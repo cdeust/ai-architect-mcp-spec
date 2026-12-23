@@ -15,7 +15,7 @@ The four goals below are in priority order, set by the maintainer on 2026-07-27.
 ## 1. Phase 4: calibration and closed loops
 
 **Why first.** Every constant this pipeline uses to decide something (judge weights,
-`MAX_ATTEMPTS`, KPI gate thresholds) is either calibrated against committed data or it is a
+KPI gate thresholds) is either calibrated against committed data or it is a
 guess wearing a number. Phase 4 is the work that closes that gap, and it gates the honesty of
 everything downstream.
 
@@ -28,7 +28,7 @@ that no item calibrates against a distribution a later item is about to shift):
 | 1 | 4.3 plan-mismatch fire-rate | Measurement only, no dependencies |
 | 2 | 4.1 per-judge reliability calibration | Per-judge weights from oracle-scored outcomes |
 | 3 | 4.4 strategy-effectiveness closed feedback loop | Retrieval strategy selection driven by measured effectiveness |
-| 4 | 4.2 `MAX_ATTEMPTS` calibration | Retry cap set from the closed-loop retry distribution |
+| 4 | 4.2 retry calibration | How much a retry gains, from the closed-loop retry distribution. The server sets no retry cap since 2026-12-23 ([decision](design/work-follows-its-input.md)) |
 | 5 | 4.5 KPI gate threshold tuning | Gate thresholds from stable post-4.2 distributions |
 
 Four cross-cutting prerequisites apply to every item and are not optional: pre-registration

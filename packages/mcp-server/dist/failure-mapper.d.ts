@@ -10,8 +10,6 @@ import { type HardOutputRule, type HardOutputRuleViolation } from "@prd-gen/core
 export interface CorrectiveRetrieval {
     /** The Cortex recall query to issue */
     query: string;
-    /** Max results for this corrective retrieval */
-    maxResults: number;
     /** Why this retrieval is needed */
     reason: string;
     /** Which rule failure triggered this */

@@ -53,47 +53,21 @@ const RULE_TO_CATEGORY = {
     alerting_thresholds: "missing_observability",
 };
 // ─── Corrective Query Templates ──────────────────────────────────────────────
+/**
+ * The query of each category; none where no retrieval helps. How many memories
+ * answer is Cortex's to decide (its own `max_results` and response budget).
+ */
 const CATEGORY_TO_QUERY = {
-    missing_architecture: {
-        query: "architecture patterns ports adapters hexagonal clean architecture composition root dependency injection",
-        maxResults: 5,
-    },
-    missing_security: {
-        query: "authentication authorization input validation rate limiting encryption security middleware",
-        maxResults: 5,
-    },
-    missing_data_model: {
-        query: "database schema CREATE TABLE foreign key references data types constraints indexes",
-        maxResults: 4,
-    },
-    missing_test_evidence: {
-        query: "test patterns test fixtures assertions test utilities test helpers integration test",
-        maxResults: 4,
-    },
-    structural_arithmetic: {
-        query: "", // No retrieval helps — this is a generation error
-        maxResults: 0,
-    },
-    missing_resilience: {
-        query: "error handling retry circuit breaker fallback recovery rollback graceful degradation",
-        maxResults: 4,
-    },
-    ungrounded_claim: {
-        query: "", // No retrieval helps — this is a reasoning error
-        maxResults: 0,
-    },
-    naming_convention: {
-        query: "naming conventions coding standards type definitions domain model value objects",
-        maxResults: 3,
-    },
-    missing_observability: {
-        query: "logging tracing monitoring metrics observability alerts dashboards",
-        maxResults: 3,
-    },
-    uncategorized: {
-        query: "",
-        maxResults: 0,
-    },
+    missing_architecture: "architecture patterns ports adapters hexagonal clean architecture composition root dependency injection",
+    missing_security: "authentication authorization input validation rate limiting encryption security middleware",
+    missing_data_model: "database schema CREATE TABLE foreign key references data types constraints indexes",
+    missing_test_evidence: "test patterns test fixtures assertions test utilities test helpers integration test",
+    structural_arithmetic: null, // No retrieval helps — this is a generation error
+    missing_resilience: "error handling retry circuit breaker fallback recovery rollback graceful degradation",
+    ungrounded_claim: null, // No retrieval helps — this is a reasoning error
+    naming_convention: "naming conventions coding standards type definitions domain model value objects",
+    missing_observability: "logging tracing monitoring metrics observability alerts dashboards",
+    uncategorized: null,
 };
 // ─── Mapping ─────────────────────────────────────────────────────────────────
 export function mapFailuresToRetrievals(allViolations) {
@@ -110,13 +84,12 @@ export function mapFailuresToRetrievals(allViolations) {
     // Build corrective retrievals (deduplicated by category)
     const correctiveRetrievals = [];
     for (const category of categorySet) {
-        const template = CATEGORY_TO_QUERY[category];
-        if (template.query && template.maxResults > 0) {
+        const query = CATEGORY_TO_QUERY[category];
+        if (query !== null) {
             // Find a representative violation for this category
             const representative = violations.find((v) => (RULE_TO_CATEGORY[v.rule] ?? "uncategorized") === category);
             correctiveRetrievals.push({
-                query: template.query,
-                maxResults: template.maxResults,
+                query,
                 reason: `Validation failed on ${category}: ${representative?.message ?? "unknown"}`,
                 triggeringRule: representative?.rule ?? "sp_arithmetic",
             });

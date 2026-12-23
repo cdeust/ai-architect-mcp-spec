@@ -11,7 +11,7 @@ that do not opt in retain the ordinary planning surface.
    `get_pipeline_state` format `plan_impact_context_v1`. Send the optional
    packet with a `plan_step`: `{expected, evidence}`. Obtain the expected
    commit, tree, repository-relative paths and target symbol independently
-   from the evidence report. The shape and 8 KiB input bound are validated
+   from the evidence report. The shape is validated
    before allocating a run. The report must be fresh and match the requested
    snapshot and scope.
 2. On accepted startup, compare the normalized report SHA-256 with

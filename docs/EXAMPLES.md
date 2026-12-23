@@ -153,16 +153,16 @@ host: submit_action_result(run_id, {
   → next clarification compose action…
 ```
 
-After 8 clarification rounds, the runner emits an `ask_user(question_id: "clarification_continue")` asking whether to proceed or run more rounds. User types `proceed`. The runner advances to `budget` → `section_generation`.
+After each round from the eighth on, the runner emits an `ask_user(question_id: "clarification_continue")` asking whether to proceed or run more rounds. User types `proceed`. The runner advances to `budget` → `section_generation`.
 
 ### Step 8 — Section generation (11 sections, trial tier)
 
 For each section, the runner emits:
 
 1. **Strategy selection** (internal — no host action; assignment persisted on `state.sections[i].strategy_assignment`).
-2. **`call_cortex_tool({ tool_name: "recall", arguments: { query: "<section-specific>", max_results: 8 } })`** — pulls codebase + memory context.
+2. **`call_cortex_tool({ tool_name: "recall", arguments: { query: "<section-specific>" } })`** — pulls codebase + memory context.
 3. **`spawn_subagents({ purpose: "draft", invocation_id: "section_generate_<type>" })`** — engineer drafts the section. The prompt now includes a `<strategies>` block listing the required strategies (e.g., `chain_of_thought` + `verified_reasoning` for `requirements`; `react` + `verified_reasoning` for `technical_specification`).
-4. **In-process validation** (no host action; `validateSection` runs inside the reducer). A section fails only on a blocking violation; an advisory one (a lexicon found none of a topic's words) is listed in the pass message and never retried (#117). On pass → next section. On fail with `attempt < 3` → re-spawn the engineer with the blocking violations as `prior_violations` in the prompt. On fail with `attempt = 3` → mark `failed`, advance.
+4. **In-process validation** (no host action; `validateSection` runs inside the reducer). A section fails only on a blocking violation; an advisory one (a lexicon found none of a topic's words) is listed in the pass message and never retried (#117). On pass → next section. On fail, while a draft brings progress (fewer violations than every draft before it, or one none of them had) → re-spawn the engineer with the blocking violations as `prior_violations` in the prompt. Otherwise → mark `failed`, advance.
 
 For the canned-dispatcher smoke run on a trial tier feature, every scheduled section passes (`KNOWN_FAILING_SECTIONS` is empty in `packages/orchestration/src/__tests__/smoke.test.ts`). Until #117, 5 of them failed, only on lexicon checks that the short canned drafts could not satisfy; those checks are now advisory. Real LLM-driven runs typically pass 9–11 of 11 sections.
 

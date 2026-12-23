@@ -23,10 +23,9 @@
  * refused revision, drafted but never reviewed. A reply the reducer refused
  * as evidence (a draft that does not cover the Define, a verdict that does not
  * parse) is not kept, so it is not in the record. A reply is never cut, so
- * the unit of a page is one reply. Each one fits MODEL_REPLY_MAX_CHARS, half
- * the budget, and the diagnosis that rides on every page is bounded by
- * PlanError (types/plan-review.ts): one of the reducer's own short messages, so
- * every page fits the budget.
+ * the unit of a page is one reply. A page that holds one reply over the budget
+ * by itself (the plan of several hundred files) is served by pages of its text
+ * (text-page.ts).
  *
  * A record can grow between two calls while the run advances.
  * `__page.record_sha256` is the digest of the whole record a page was cut
@@ -112,9 +111,8 @@ export declare function planReviewEntries(state: Pick<PipelineState, "planning" 
  *                budget, MAX_RESPONSE_CHARS unless a test states another.
  * postcondition: the page holding the entries [offset, offset + count) of
  *                planReviewEntries(state), with `__page.final_chars` its
- *                exact compact size, at most `budgetChars` (for a valid state
- *                and the default budget, count >= 1 always fits: each entry
- *                and the diagnosis are bounded by the schema). Following
+ *                exact compact size, at most `budgetChars` unless the one
+ *                entry at `offset` is over it by itself. Following
  *                `next_offset` from 0 while `record_sha256` stays the same
  *                visits every entry exactly once. A run with no entry has one
  *                empty page at offset 0; an offset past the end is an error.

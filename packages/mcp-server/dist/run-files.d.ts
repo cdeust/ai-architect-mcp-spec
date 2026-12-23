@@ -15,12 +15,14 @@ export type RunFileRead = {
     readonly kind: "unreadable";
     readonly reason: string;
 };
-export interface SweepBounds {
-    /** A finished run is dropped once its file is older than this. */
-    readonly ttlMs: number;
-    /** At most this many run files are left. */
-    readonly maxRuns: number;
+export interface SweepAges {
+    /** The file of a finished run is removed this long after it was written. */
+    readonly finishedMs: number;
+    /** Any other file is removed this long after it was written. */
+    readonly abandonedMs: number;
     readonly now: number;
+    /** Whether a run is in use: its file is left, whatever its age. */
+    readonly held: (runId: string) => boolean;
 }
 export declare class RunFiles {
     private readonly dir;
@@ -54,23 +56,20 @@ export declare class RunFiles {
      */
     remove(runId: string): void;
     /**
-     * Applies to the files the two bounds of the run store, with one
-     * difference. The store never drops a run in progress: its memory ends
-     * with the process. The directory does not, and a run nobody comes back to
-     * would stay in it for ever, so beyond the cap a run in progress goes too,
-     * after every finished one (review of #249).
+     * What the directory has accumulated leaves by its age, never by a count:
+     * no run is dropped because others were started.
      *
-     * postcondition: no file of a finished run, and no partial file, is older
-     *                than `ttlMs`; at most `maxRuns` run files are left: the
-     *                runs in progress before the finished ones, and among
-     *                each the most recently written. Returns the number of
-     *                files removed. A file that cannot be read as JSON is not
-     *                a finished run: it is kept until the cap removes it. A
-     *                file the file system refuses to remove is left, and the
-     *                sweep goes on: this never throws, so that the first tool
-     *                call of a server does not fail on a leftover.
+     * postcondition: removed: the files of finished runs written `finishedMs`
+     *                ago or earlier, and the files of any other run, or those a
+     *                write left unfinished, `abandonedMs` ago or earlier, except
+     *                that of a run in use. Returns the ids of the runs whose
+     *                file was removed. A file that is not one of a finished run,
+     *                a broken one included, has the longer delay. A file the
+     *                file system refuses to remove is left, and the sweep goes
+     *                on: this never throws, so that a tool call does not fail
+     *                on a leftover.
      */
-    sweep(bounds: SweepBounds): number;
+    sweep({ finishedMs, abandonedMs, now, held }: SweepAges): string[];
     private list;
 }
 //# sourceMappingURL=run-files.d.ts.map
