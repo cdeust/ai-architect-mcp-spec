@@ -144,7 +144,7 @@ interface Leaf {
  * primitives: on a long section of nested lists, an object per token made
  * the growth allocation-bound, near the perf ceiling.
  */
-function leavesOf(content: string, md = parser, lineAt = (line: number): number => line, rootEnd = Infinity, excludeBlockQuotes?: boolean): Leaf[] {
+export function leavesOf(content: string, md = parser, lineAt = (line: number): number => line, rootEnd = Infinity, excludeBlockQuotes?: boolean): Leaf[] {
   const tokens = excludeBlockQuotes ? parseWithoutHtmlQuotes(content, md) : md.parse(content, {});
   const leaves: Leaf[] = [];
   const at = (map: [number, number] | null): [number, number] => {
@@ -240,7 +240,7 @@ function textLeaf(openType: string, map: [number, number], inline: string, conta
 const NO_ROWS: string[][] = [];
 
 /** The cells of a row as text, bold markers removed. */
-const cellTexts = (row: readonly string[]): string[] => row.map((cell) => cell.replace(/\*\*/g, "").trim());
+export const cellTexts = (row: readonly string[]): string[] => row.map((cell) => cell.replace(/\*\*/g, "").trim());
 
 /** The indexes of the metadata columns of a table, read from its header row. */
 function metadataColumns(header: readonly string[]): ReadonlySet<number> {

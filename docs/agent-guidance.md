@@ -46,8 +46,9 @@ the prompt was written before the contract, and the repository's own standards a
    a pull request when the jobs `gate-linux` and `gate-macos` of `gate.yml`, the required
    checks of `main`, succeeded on its head, and the latest verdict `claude[bot]` posted
    with the link of a `claude-review.yml` run of that same head is `Verdict: approve`. A
-   block, a missing review or a verdict of another head holds the merge; the advisory
-   security review never does. See CONTRIBUTING.md, "Continuous integration".
+   block, a missing review or a verdict of another head holds the merge, and so does a
+   review thread that a person with a role on the repository opened and nobody resolved; the
+   advisory security review never does. Resolve a thread only when its finding is settled. See CONTRIBUTING.md, "Continuous integration".
 2. **Three reviews per branch.** A push to a pull request ready for review triggers review
    admission. The budget counts successful workflow runs for that pull request and branch
    whose review action step succeeded. Its final receipt check must observe a published

@@ -90,8 +90,16 @@ the hosted judges. The rules are deterministic: what they refuse does not depend
      `AC-001` and `AC-004` was refused for the two between. A deployment cites criteria and
      numbers none, so the rule leaves its list.
    - `sp_not_in_fr_table` knew the column as "Story Points" only, so a wrong total under a
-     header `SP` was read by no pass once the tables were no longer joined. `SP` beside an
-     `ID` header is now that column. Elsewhere it is not: SAML calls a service provider `SP`.
+     header `SP` was read by no pass once the tables were no longer joined. `SP` is now that
+     column in the header of a requirements table whose column holds amounts, and nowhere
+     else: SAML calls a service provider `SP`.
+
+10. **A rule about a table reads a table** (2026-12-23, issue #512). The rule of point 9 took
+    any line shaped like a row for a header: a data row, or a line of a fenced example,
+    whose cells were `ID` and `SP` refused a document without such a column. The headers now
+    come from the block tree the requirement definitions are read from
+    (`section-tables.ts`), which knows a table by its delimiter row and leaves fenced blocks
+    out. The names of an identifier column are an explicit list (`IDENTIFIER_HEADERS`).
 
 An interactive run is not changed at the draft: its operator reads the report and decides.
 

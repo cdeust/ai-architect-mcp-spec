@@ -53339,25 +53339,6 @@ function checkDeploymentRollbackPlan(content, sectionType) {
 }
 
 // packages/validation/dist/hard-output-rules/rules/sp-rules.js
-var TABLE_ROW_START = /^[ \t]*\|/;
-var SP_CELL = /Story[ \t]*Points?/i;
-function namesSPColumn(cells) {
-  if (cells.some((cell) => SP_CELL.test(cell)))
-    return true;
-  const labels = cells.map((cell) => cell.replace(/[*_\s]/g, "").toUpperCase());
-  return labels.includes("ID") && (labels.includes("SP") || labels.includes("SPS"));
-}
-function checkSPNotInFRTable(content, sectionType) {
-  const violations = [];
-  for (const line of content.split("\n")) {
-    if (!TABLE_ROW_START.test(line))
-      continue;
-    if (!namesSPColumn(line.split("|")))
-      continue;
-    violations.push(makeViolation("sp_not_in_fr_table", sectionType, "FR table contains Story Points column \u2014 SP belongs only in Implementation Roadmap", line.substring(0, 120)));
-  }
-  return violations;
-}
 function checkUnevenSPDistribution(content, sectionType) {
   const sprintLabel = /(?:sprint|iteration)\s*\d+/i;
   const spCell = /\|\s*(\d+)\s*(?:SP|story\s*points?)/i;
@@ -53689,6 +53670,37 @@ function applicableDocumentRules(types) {
     const satisfier = SATISFIED_BY[rule];
     return satisfier === void 0 || types.includes(satisfier);
   });
+}
+
+// packages/validation/dist/hard-output-rules/rules/section-tables.js
+var LINE_END = /\r\n?|\n/;
+function sectionTables(content) {
+  const lines = content.split(LINE_END);
+  return leavesOf(content).filter(({ type }) => type === "table").map((table2) => {
+    const [header, ...rows] = table2.rows.map(cellTexts);
+    return { headerLine: lines[table2.map[0]], header, rows };
+  });
+}
+
+// packages/validation/dist/hard-output-rules/rules/sp-column-rule.js
+var TABLE_ROW_START = /^[ \t]*\|/;
+var SP_CELL = /Story[ \t]*Points?/i;
+var plainCell = (cell) => cell.replace(/[*_]/g, "");
+var POINTS = /^~?\d+(?:\.\d+)?(?:[ \t]*[-–][ \t]*\d+(?:\.\d+)?)?[ \t]*(?:SPs?|pts?|points?)?$/i;
+var SP_ALONE = /^SPs?$/i;
+var IDENTIFIER_HEADERS = /* @__PURE__ */ new Set(["ID", "FR ID", "NFR ID", "REQUIREMENT ID", "FR", "NFR"]);
+var REQUIREMENT_CELL = /^`?(?:FR|NFR)-\d+`?$/;
+function headersOfPoints(content) {
+  return sectionTables(content).filter(({ header, rows }) => {
+    const points2 = [...header.keys()].filter((at) => SP_ALONE.test(plainCell(header[at])));
+    const ofRequirements = header.some((cell) => IDENTIFIER_HEADERS.has(plainCell(cell).toUpperCase())) || rows.some(([first]) => REQUIREMENT_CELL.test(first));
+    return ofRequirements && rows.some((row2) => points2.some((at) => POINTS.test(plainCell(row2[at]))));
+  }).map(({ headerLine }) => headerLine);
+}
+function checkSPNotInFRTable(content, sectionType) {
+  const spelled = linesOutsideFences(content).filter((line) => TABLE_ROW_START.test(line) && line.split("|").some((cell) => SP_CELL.test(cell)));
+  const named = new Set(spelled);
+  return [...spelled, ...headersOfPoints(content).filter((line) => !named.has(line))].map((line) => makeViolation("sp_not_in_fr_table", sectionType, "FR table contains Story Points column \u2014 SP belongs only in Implementation Roadmap", line));
 }
 
 // packages/validation/dist/hard-output-rules/rules/database-rules.js

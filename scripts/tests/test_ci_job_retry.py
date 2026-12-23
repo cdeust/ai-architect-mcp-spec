@@ -41,9 +41,9 @@ def at(**ago):
     return (NOW - timedelta(**ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
-def job(identity, name="gate-macos", conclusion="cancelled", runner=0, steps=0, note=LOST):
+def job(identity, name="gate-macos", conclusion="cancelled", runner=0, steps=0, note=LOST, ended=6):
     return {"id": identity, "name": name, "conclusion": conclusion, "runner_id": runner,
-            "steps": [{"name": "Checkout"}] * steps, "note": note}
+            "completed_at": at(minutes=ended), "steps": [{"name": "Checkout"}] * steps, "note": note}
 
 
 def ran(identity, name="gate-linux", conclusion="success", note=None):
@@ -110,11 +110,12 @@ class GitHub:
             return "workflow_runs", self.search(self.sweeps, query, True)
         if path == ["actions", "runs"]:
             found = self.search(self.runs, query, self.filters)
-            return "workflow_runs", [{k: v for k, v in one.items() if k != "jobs"} for one in found]
+            return "workflow_runs", [{k: v for k, v in one.items() if k not in ("jobs", "before")} for one in found]
         if path[:2] == ["actions", "runs"] and path[3:] == ["jobs"]:
-            return "jobs", next(one["jobs"] for one in self.runs if one["id"] == int(path[2]))
+            of = next(one for one in self.runs if one["id"] == int(path[2]))
+            return "jobs", {"latest": [], "all": of.get("before", [])}[query["filter"]] + of["jobs"]
         if path[0] == "check-runs" and path[2:] == ["annotations"]:
-            jobs = (one for held in self.runs for one in held["jobs"])
+            jobs = (one for held in self.runs for one in [*held.get("before", []), *held["jobs"]])
             note = next(one["note"] for one in jobs if one["id"] == int(path[1]))
             return None, [{"message": note, "annotation_level": "failure"}] if note else []
         if path[0] == "commits" and path[2:] == ["pulls"]:
@@ -130,6 +131,27 @@ class GitHub:
         names = {"branch": "head_branch", "event": "event", "status": "conclusion"}
         asked = {names[name]: value for name, value in query.items() if name in names}
         return [one for one in kept if asked.items() <= one.items()]
+
+
+class Machines(GitHub):
+    """A GitHub that starts the job it is asked for: the next attempt holds that job as `later` says it
+    ends, and a copy of each other one, with another id and without its annotations."""
+
+    def __init__(self, one, later):
+        super().__init__([one])
+        self.later = later
+
+    def post(self, path, args):
+        super().post(path, args)
+        one, identity = self.runs[0], int(path.split("/")[2])
+        started = next(held for held in one["jobs"] if held["id"] == identity)
+        one["before"] = [*one.get("before", []), *one["jobs"]]
+        turn = 100 * one["run_attempt"]
+        one["jobs"] = [self.later.pop(0) if held is started else {**held, "id": turn + held["id"], "note": None}
+                       for held in one["jobs"]]
+        one["run_attempt"] += 1
+        one["conclusion"] = "failure" if any(held["conclusion"] != "success" for held in one["jobs"]) else "success"
+        return ""
 
 
 def swept(github, now=NOW):
@@ -150,8 +172,45 @@ class WhatStartsAgain(unittest.TestCase):
 
     def test_two_jobs_without_a_machine_start_in_one_attempt(self):
         # A second call would be refused: the run is in progress after the first.
-        jobs = [job(11, "environment (macos-latest)"), ran(10), job(12, "install (macos-latest)")]
+        others = [ran(10), ran(13, conclusion="skipped"), ran(14, conclusion="neutral")]
+        jobs = [job(11, "environment (macos-latest)"), *others, job(12, "install (macos-latest)")]
         self.started([run(1, jobs)], ["actions/runs/1/rerun-failed-jobs"])
+
+    def test_beside_any_other_bad_job_the_one_that_waited_longest_starts_alone(self):
+        # The request that starts them together would start the other one too.
+        for name, other in (
+            ("a test that failed", ran(10, conclusion="failure")),
+            ("one that ran past its time", ran(10, conclusion="timed_out")),
+            ("one cancelled on its machine", ran(10, conclusion="cancelled")),
+            ("one a person took out of the queue", job(10, "e2e", note="The run was canceled by @someone.")),
+        ):
+            with self.subTest(name):
+                jobs = [job(11, "environment (macos-latest)", ended=6), other, job(12, "install (macos-latest)", ended=9)]
+                api = GitHub([run(1, jobs)])
+                self.assertEqual(swept(api), ["run 1: attempt 2 started, GitHub gave a job no machine, 1 more after it"])
+                self.assertEqual(api.started, ["actions/jobs/12/rerun"])
+
+    def test_each_has_its_turn_from_attempt_to_attempt_and_the_failure_none(self):
+        jobs = [job(1, "environment", ended=9), ran(2, "e2e", "failure"), job(3, "install", ended=6)]
+        # The first finds no machine again, so the other one, which has waited longer now, comes next.
+        later = [job(4, "environment", ended=5), ran(5, "install"), ran(6, "environment")]
+        api = Machines(run(1, jobs), later)
+        for _ in range(5):
+            swept(api)
+        self.assertEqual(api.started, ["actions/jobs/1/rerun", "actions/jobs/103/rerun", "actions/jobs/204/rerun"])
+        self.assertEqual([one["name"] for one in api.runs[0]["jobs"] if one["conclusion"] != "success"], ["e2e"])
+
+    def test_a_copy_is_told_by_the_name_and_the_end_of_the_original(self):
+        copied = job(20, "install", note=None, ended=9)
+        for name, original, expected in (
+            ("its original", job(11, "install", ended=9), ["actions/jobs/20/rerun"]),
+            ("another job", job(11, "environment", ended=9), []),
+            ("the same job, at another attempt", job(11, "install", ended=30), []),
+            ("an original with a machine", ran(11, "install", "cancelled", LOST), []),
+            ("an original a person cancelled", job(11, "install", note="canceled", ended=9), []),
+        ):
+            with self.subTest(name):
+                self.started([run(1, [copied], run_attempt=2, before=[original])], expected)
 
     def test_a_job_past_the_first_page_is_seen(self):
         self.started([run(1, [ran(n) for n in range(100, 350)] + [job(11)])], ["actions/jobs/11/rerun"])
@@ -226,11 +285,17 @@ class WhatDoesNot(unittest.TestCase):
 class WhenAndHowOften(unittest.TestCase):
     def test_an_attempt_is_looked_into_once(self):
         # The last sweep that succeeded was 30 minutes ago; the one that failed a minute ago does not count.
-        for ended, expected in ((31, []), (30, []), (29, ["actions/jobs/11/rerun"])):
-            with self.subTest(minutes=ended):
-                api = GitHub([run(1, [job(11)], updated_at=at(minutes=ended))])
+        # GitHub gives its times to the second: a run that ended in that one second may be new to this sweep.
+        again = ["actions/jobs/11/rerun"]
+        for ended, expected in ((31 * 60, []), (30 * 60 + 1, []), (30 * 60, again), (29 * 60, again)):
+            with self.subTest(seconds=ended):
+                api = GitHub([run(1, [job(11)], updated_at=at(seconds=ended))])
                 swept(api)
                 self.assertEqual(api.started, expected)
+
+    def test_a_run_started_again_in_the_second_two_sweeps_share_is_not_started_twice(self):
+        api = Machines(run(1, [job(11)], updated_at=at(minutes=30)), [ran(12)])
+        self.assertEqual([len(swept(api)) for _ in range(2)], [1, 0])
 
     def test_a_job_that_finds_no_machine_again_starts_again(self):
         api = GitHub([run(1, [job(11)], run_attempt=2)])
@@ -390,11 +455,12 @@ def problems(document, all_documents):
         found.append("is not swept every hour")
     if not set(events) <= {"workflow_run", "schedule"}:
         found.append("starts on another event")
-    if document["concurrency"] != {"group": "job-retry"}:
-        found.append("is not one sweep at a time, each to its end")
     if document["permissions"] != {} or list(document["jobs"]) != ["retry"]:
         found.append("gives a permission to more than its job")
     one = document["jobs"]["retry"]
+    # Of the job, not of the file: a run that skips the job would push out a sweep that waits.
+    if "concurrency" in document or one.get("concurrency") != {"group": "job-retry"}:
+        found.append("is not one sweep at a time, each to its end")
     reads = dict.fromkeys(("contents", "checks", "pull-requests"), "read")
     if one["permissions"] != {**reads, "actions": "write"}:
         found.append("holds other permissions than it needs")
@@ -432,7 +498,9 @@ class Wiring(unittest.TestCase):
             ("no schedule", lambda d: triggers(d).pop("schedule"), "is not swept every hour"),
             ("once a day", lambda d: triggers(d).update(schedule=[{"cron": "17 3 * * *"}]), "is not swept every hour"),
             ("a pull request", lambda d: triggers(d).update(pull_request_target=None), "starts on another event"),
-            ("a sweep cut short", lambda d: d["concurrency"].update({"cancel-in-progress": True}),
+            ("a sweep cut short", lambda d: d["jobs"]["retry"]["concurrency"].update({"cancel-in-progress": True}),
+             "is not one sweep at a time, each to its end"),
+            ("a group a skipped run takes too", lambda d: d.update(concurrency=d["jobs"]["retry"].pop("concurrency")),
              "is not one sweep at a time, each to its end"),
             ("a permission for all", lambda d: d.update(permissions={"contents": "read"}),
              "gives a permission to more than its job"),

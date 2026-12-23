@@ -80,9 +80,11 @@ class HeldMergeTests(unittest.TestCase):
         for reason in WAITS:
             self.assertIn(f'"{reason}"', source)
         held = set(__import__("re").findall(r'"(merge held: [^"]+)"', source))
-        # The refused PUT is held with GitHub's own words after it (an f-string).
+        # The refused PUT is held with GitHub's own words after it, and the open
+        # threads with their count and their places (f-strings).
         self.assertEqual(held, {r for r in WAITS if r.startswith("merge held:")}
-                         | {"merge held: GitHub refused the merge ({exc})"})
+                         | {"merge held: GitHub refused the merge ({exc})",
+                            "merge held: {len(found)} open review thread(s): "})
 
     def test_any_other_refusal_still_fails(self):
         for reason in (
