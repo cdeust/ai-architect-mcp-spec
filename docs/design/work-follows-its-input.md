@@ -219,7 +219,7 @@ architect-os runs). It starts at once: it waited already, and a place in the que
   failure of the code passes for one. A run cancelled whole, by a person or for a newer commit,
   ends `cancelled` and not `failure`, and is left as it is.
 - *Which run.* Those of `main`, and those of the head of an open pull request.
-- *When it ends.* No number of ours: GitHub runs a run again for 30 days and 50 times (class B),
+- *When it ends.* No number of ours: GitHub runs a run again for 30 days and 50 times, its limits,
   then the log names the run and says that a person starts a new one.
 - *What wakes it.* The end of every run of a workflow that asks for a macOS machine, and an
   hourly schedule for an end that was lost. Asked for every two hours in architect-os, GitHub
@@ -266,7 +266,29 @@ to succeed, and starts again with it.
 These scenarios are tests. Each goes past an old bound, and fails on the sources before this
 change:
 
-@@SCENARIOS@@
+| What goes past the old bound | Test |
+|---|---|
+| A Define of 2,000 claims: each is judged, once | `long-define.test.ts` |
+| A Define refused 25 rounds in a row, each time for something else, then accepted; 6 rounds of 40 refusals | `long-define.test.ts` |
+| A Plan sent back as long as each review says something new | `reviewed-plan.test.ts` |
+| A planning run without a verdict cap; 1,000 claims of an ordinary run, judged without a question | `reviewed-plan.test.ts`, `self-check-verify-budget.test.ts` |
+| A Step of 300 files and 1,000 risks | `plan-proposal-schema.test.ts` |
+| A code graph packet of 1,000 symbols and 500 references; 1,000 call facts; a scope of 300 files | `impact-evidence.test.ts` |
+| A model action one character over a response, and one five times as long, read whole by pages | `largest-action.test.ts` |
+| A batch of 1,000 invocations whose names alone are over a response | `bound-envelope-action.test.ts` |
+| A policy, a request, a review and a state longer than one response | `planning-surface.test.ts`, `semantic-review.test.ts` |
+| A clarification that goes on as long as the user does; a question of 200,000 characters | `clarification-turn-bounds.test.ts` |
+| 1,000 memories recalled, a git report and a skill of any length | `global-recall.test.ts`, `git-history.test.ts`, `policy-skills.test.ts` |
+| 100 runs in progress in one server; a run found after 300 others | `run-semaphore-default-cap.test.ts`, `kept-runs.test.ts` |
+| 1,000 quality scores read by pages while others are recorded | `evidence-learning.test.ts` |
+| 1,200 tickets; each issue of a reply with 300 bad ones | `jira-tickets.test.ts`, `jira-ticket-contract.test.ts` |
+| 1,000 requirements without a criterion, each named | `listed-ids.test.ts` |
+
+How it was seen: the tests of this change were run on a copy of the tree that held the sources
+of `main` (22cad6d), built and bundled. Each scenario above failed there and passes here. The
+requests of the planning tests name no verdict cap, which those sources refuse; the
+`orchestration` tests were run a second time with a cap of 1,000,000 filled in, so that each one
+fails for its own bound.
 
 What a host sees change is listed in the CHANGELOG.
 
@@ -296,7 +318,6 @@ wakes the next workflow was measured in architect-os (run 51251761392).
 ## What this does not show
 
 - `job-retry.yml` has not run here: GitHub serves both its events from `main` only.
-
 - No live model ran on the new loops. The tests play scripted drafters and reviewers, so they
   show when a loop goes on and when it stops, not how many rounds a real model needs. The
   worst case of point 1 is large for a large Define; the host's budget is what bounds the cost.

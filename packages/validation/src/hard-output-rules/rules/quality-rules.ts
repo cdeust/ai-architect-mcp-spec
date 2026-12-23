@@ -27,16 +27,16 @@ function selfDependencies(statement: string): Set<string> {
   const found = new Set<string>();
   /** For each identifier of the sentence, how many dependency words came before it was first named. */
   const named = new Map<string, number>();
-  let opening: string | undefined;
+  let opening = "";
   let verbs = 0;
   for (const { groups } of statement.matchAll(DEPENDENCY_TOKENS)) {
     const id = groups!.id?.toUpperCase();
     if (groups!.stop !== undefined) named.clear();
     else if (id === undefined) {
-      if (named.size === 0 && opening !== undefined) named.set(opening, verbs);
+      if (named.size === 0) named.set(opening, verbs);
       verbs++;
     } else {
-      opening ??= id;
+      opening ||= id;
       if (!named.has(id)) named.set(id, verbs);
       else if (named.get(id)! < verbs) found.add(id);
     }
@@ -44,8 +44,8 @@ function selfDependencies(statement: string): Set<string> {
   return found;
 }
 
-/** A cell that holds one identifier and nothing else. */
-const WORK_ITEM_CELL = /^(?:STORY|US|EPIC|FR)-\d+$/;
+/** A table row whose first cell holds one identifier and nothing else, and the rest of the row. */
+const WORK_ITEM_ROW = /^\s*\|\s*(?<id>(?:STORY|US|EPIC|FR)-\d+)\s*\|(?<rest>.*)/;
 
 // Rule 2: No Self-Referencing Dependencies
 //
@@ -76,10 +76,9 @@ export function checkNoSelfReferencingDeps(
 
   // Markdown-table row: | <ID> | ... | <SAME ID> | ... |, on one physical line.
   for (const line of lines) {
-    const [before, first, ...rest] = line.split("|");
-    const id = first?.trim() ?? "";
-    if (before.trim() !== "" || !WORK_ITEM_CELL.test(id) || reported.has(id)) continue;
-    if (rest.some((cell) => cell.match(/\b[A-Z]+-\d+\b/g)?.includes(id))) report(id, `${id} appears to reference itself in table row`, id);
+    const { id, rest } = WORK_ITEM_ROW.exec(line)?.groups ?? {};
+    if (id === undefined || reported.has(id)) continue;
+    if (rest!.match(/\b[A-Z]+-\d+\b/g)?.includes(id)) report(id, `${id} appears to reference itself in table row`, id);
   }
 
   return violations;
@@ -200,7 +199,7 @@ export function checkRiskMitigationCompleteness(
   const names = (cell: string, words: readonly string[]) => words.some((word) => cell.toLowerCase().includes(word));
   const PLACEHOLDER_MITIGATIONS = new Set(["", "-", "n/a", "na", "tbd", "todo", "none"]);
 
-  return sectionTables(content).filter(({ header }) => names(header.join(" | "), ["risk", "threat"])).flatMap(({ header, rows }) => {
+  return sectionTables(content).filter(({ header }) => header.some((cell) => names(cell, ["risk", "threat"]))).flatMap(({ header, rows }) => {
     const actions = [...header.keys()].filter((at) => names(header[at]!, ["mitigation", "response", "action"]));
     if (actions.length === 0) return [];
     return rows.filter((row) => actions.every((at) => PLACEHOLDER_MITIGATIONS.has(row[at]!.toLowerCase()))).map((row) => makeViolation(
