@@ -463,6 +463,10 @@ class ResultTests(unittest.TestCase):
         self.server.main({LIST: json.dumps(SURFACE)})
         # What main has already needs no gate to say so.
         self.merges(judged)
+        # The files that the merge changes are known all the same: one that judges is for the owner's hand.
+        self.server.pull({".npmrc": "node-linker=hoisted\n"})
+        self.assertEqual(self.woken(self.server.gate(base=older)), ([], f"{BY_HAND}.npmrc"))
+        self.server.pull({".npmrc": None})
         self.server.pull({"reads.py": FIRST})
         older_judged = self.server.gate(base=older)
         writes, held = self.woken(older_judged)

@@ -463,21 +463,33 @@ class ModuleTests(unittest.TestCase):
                 self.assertIn(said, it.result.stdout)
                 self.assertNotIn("planted", it.result.stdout + it.result.stderr)
 
-    def test_no_script_or_workflow_lets_the_repository_give_python_a_module(self):
-        """The same, of every command of this repository: a text, `-c` or `-m` goes with `-I`."""
-        kinds = ("*.sh", ".github/**/*.sh", ".github/**/*.yml", ".github/**/*.yaml", "scripts/**/*.sh", "tools/**/*.sh")
-        paths = [ROOT / "ci.json", ROOT / "delivery-gate.json", *(path for kind in kinds for path in ROOT.glob(kind))]
+    def test_no_command_of_this_repository_lets_a_file_of_it_stand_for_a_module(self):
+        """Without `-I`, Python looks for each module in the folder of its program first, or in the working directory
+        when it is given a text (`-`, `-c`) or a module (`-m`): a hashlib.py there is what `import hashlib` gives."""
+        kinds = ("*.sh", "*.json", *(f".github/**/*.{kind}" for kind in ("sh", "yml", "yaml", "json")))
+        paths = [path for kind in (*kinds, "scripts/**/*.sh", "tools/**/*.sh") for path in ROOT.glob(kind)]
         isolated = 0
         for path in paths:
             for line in re.sub(r'",\s*"', " ", path.read_text()).splitlines():
-                # In a comment, or in the text of a program, it is no command.
-                for options in re.findall(r"(?<!`)\bpython3?((?:\s+-[A-Za-z]*)+)(?=\s|$)", line.partition("#")[0]):
-                    options = options.split()
-                    if {"-", "-c", "-m"} & set(options) and "python3 -m pip install" not in line:
-                        with self.subTest(path.name, line=line.strip()[:100]):
-                            self.assertIn("-I", options)
-                            isolated += 1
-        self.assertGreater(isolated, 20)
+                # In a comment, or in the text of a program, it is no command. The validators of Codex are alone in a
+                # folder that their script has just made.
+                for option in re.findall(r"(?<![`\w./-])python3?\s+(?!\"\$scratch/)(\S+)", line.partition("#")[0]):
+                    with self.subTest(path.name, line=line.strip()[:100]):
+                        self.assertEqual(option, "-I")
+                        isolated += 1
+        self.assertGreater(isolated, 30)
+
+    def test_no_program_of_the_gate_that_judges_takes_a_module_by_a_bare_name(self):
+        """Node looks for one in the node_modules of the checkout, which a pull request can bring. What runs in the
+        sandbox (mutants.mjs, stryker.lane.mjs, vitest.config.mts) asks the tools of the checkout, and judges nothing."""
+        programs = [ROOT / "scripts/gate" / name for name in ("gate.mjs", "gate-lib.mjs", "canary.mjs")]
+        for path in (*programs, *(ROOT / "scripts").glob("check-*[a-z].mjs")):
+            text = path.read_text()
+            taken = re.findall(r"""^(?:import|export)\b(?:[^"'=(]*\bfrom)?\s*["']([^"']+)["']""", text, re.M)
+            with self.subTest(path.name):
+                self.assertTrue(taken)
+                self.assertEqual([name for name in taken if not re.match(r"node:|\.\.?/", name)], [])
+                self.assertNotRegex(text, r"\brequire\(|createRequire|\bimport\([\"']")
 
 
 if __name__ == "__main__":

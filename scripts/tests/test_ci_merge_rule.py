@@ -14,10 +14,12 @@ Each scenario drives resolve() from the workflow_run event to the PUT of the mer
 a fake GitHub that answers the reads the resolver makes and records the writes.
 """
 
+import importlib.machinery
 import json
 import os
 from pathlib import Path
 import py_compile
+import re
 import shutil
 import subprocess
 import sys
@@ -138,19 +140,51 @@ class MergeRuleTests(unittest.TestCase):
                 self.assertTrue(message.startswith("merge held: the PR changes what judges it"), message)
                 self.assertTrue(message.endswith(files[0]), message)
 
-    def test_its_own_modules_never_stand_for_those_of_python(self):
-        """A file of its folder that has the name of one would otherwise be what `import tempfile` gives."""
-        with tempfile.TemporaryDirectory() as directory:
-            shutil.copytree(ROOT / ".github/claude-review", Path(directory, ".github/claude-review"))
-            for path in ("rattle/surface.json", "scripts/lib/proved_table.py", "scripts/lib/surface.py"):
-                Path(directory, path).parent.mkdir(parents=True, exist_ok=True)
-                shutil.copy(ROOT / path, Path(directory, path))
-            for name in ("tempfile", "json", "runpy"):
-                planted = Path(directory, f".github/claude-review/{name}.py")
-                planted.write_text("raise SystemExit('not that of Python')\n")
-            done = subprocess.run([sys.executable, "-I", ".github/claude-review/resolver.py"], cwd=directory,
-                                  env={"PATH": os.environ["PATH"]}, capture_output=True, text=True)
-        self.assertEqual((done.returncode, done.stderr.strip()), (1, "post-merge: resolver requires workflow_run"))
+    def test_no_file_beside_it_is_run_but_the_text_of_the_modules_that_it_names(self):
+        """Not one with the name of a module of Python's, nor one that Python looks for and lacks (`subprocess` looks
+        for `msvcrt` on each system), nor what Python would take in place of the text of a module."""
+        folder = ".github/claude-review"
+        cached = f"{folder}/__pycache__/github_rest.{sys.implementation.cache_tag}.pyc"
+        for planted in (
+            *(f"{folder}/{name}.py" for name in ("tempfile", "json", "runpy")),
+            *(f"{folder}/{name}.py" for name in ("msvcrt", "_winapi", "winreg", "nt")),
+            f"{folder}/msvcrt/__init__.py", f"{folder}/github_rest/__init__.py", cached,
+            f"{folder}/github_rest{importlib.machinery.EXTENSION_SUFFIXES[0]}", "msvcrt.py", "github_rest.py",
+        ):
+            with self.subTest(planted), tempfile.TemporaryDirectory() as directory:
+                shutil.copytree(ROOT / folder, Path(directory, folder), ignore=shutil.ignore_patterns("__pycache__"))
+                for path in ("rattle/surface.json", "scripts/lib/proved_table.py", "scripts/lib/surface.py"):
+                    Path(directory, path).parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy(ROOT / path, Path(directory, path))
+                source = Path(directory, "planted.txt")
+                source.write_text("raise SystemExit('planted')\n")
+                Path(directory, planted).parent.mkdir(exist_ok=True)
+                if planted == cached:
+                    py_compile.compile(str(source), str(Path(directory, planted)),
+                                       invalidation_mode=py_compile.PycInvalidationMode.UNCHECKED_HASH)
+                else:
+                    shutil.copy(source, Path(directory, planted))
+                done = subprocess.run([sys.executable, "-I", f"{folder}/resolver.py"], cwd=directory,
+                                      env={"PATH": os.environ["PATH"]}, capture_output=True, text=True)
+                self.assertEqual((done.returncode, done.stderr.strip()),
+                                 (1, "post-merge: resolver requires workflow_run"))
+
+    def test_the_modules_that_it_names_are_those_that_its_files_take_from_one_another(self):
+        folder = ROOT / ".github/claude-review"
+        taken, left = {"resolver"}, ["resolver"]
+        while left:
+            text = Path(folder, f"{left.pop()}.py").read_text()
+            found = {name for name in re.findall(r"^(?:from|import) (\w+)", text, re.M)
+                     if Path(folder, f"{name}.py").is_file()} - taken
+            taken |= found
+            left += found
+        named = resolver()["BESIDE"]
+        self.assertEqual(sorted(taken - {"resolver"}), list(named))
+        self.assertEqual(set(named) & sys.stdlib_module_names, set())
+        # It is asked before any place where a package can be installed.
+        asked = f"import runpy, sys; runpy.run_path({str(folder / 'resolver.py')!r}); print(sys.meta_path[0].__name__)"
+        said = subprocess.run([sys.executable, "-I", "-B", "-c", asked], capture_output=True, text=True)
+        self.assertEqual((said.stdout, said.stderr), ("Beside\n", ""))
 
     def test_a_pr_that_does_not_touch_what_judges_it_merges_on_its_review(self):
         for files in ((".github/workflows/pipeline.yml",), (".github/workflows/agate.yml",),

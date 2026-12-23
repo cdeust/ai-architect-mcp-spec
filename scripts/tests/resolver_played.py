@@ -1,7 +1,7 @@
 """The resolver of pipeline-post-merge.yml (.github/claude-review/resolver.py), and a GitHub for it to read and to merge
 on."""
 
-import importlib
+import importlib.util
 from pathlib import Path
 import re
 import sys
@@ -64,13 +64,15 @@ def resolver(says=given()):
     # Its own first: another file can have a name of it too, such as `main`.
     names = ["resolver", *(path.stem for path in RESOLVER.glob("*_*.py")), "receipt"]
     before = {name: sys.modules.pop(name) for name in names if name in sys.modules}
-    path = list(sys.path)
+    finders = list(sys.meta_path)
     try:
-        sys.path.append(str(RESOLVER))
-        importlib.import_module("resolver")
+        spec = importlib.util.spec_from_file_location("resolver", RESOLVER / "resolver.py")
+        sys.modules["resolver"] = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sys.modules["resolver"])
         played = Played([sys.modules[name] for name in names])
     finally:
-        sys.path[:] = path
+        # It gives Python the modules beside it as long as it is there.
+        sys.meta_path[:] = finders
         for name in names:
             sys.modules.pop(name, None)
         sys.modules.update(before)

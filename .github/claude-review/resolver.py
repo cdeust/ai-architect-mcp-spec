@@ -11,14 +11,49 @@ https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request
 """
 
 from functools import cached_property, partial
+from importlib.abc import MetaPathFinder
+from importlib.machinery import SourceFileLoader
+from importlib.util import spec_from_file_location
 import json
 import os
 from pathlib import Path
 import sys
 
-# Python leaves out the folder of the script that it runs with -I. Last, so that no file of it stands for a module of
-# Python's own, such as tempfile.
-sys.path.append(str(Path(__file__).resolve().parent))
+# The files of this folder that judge with this one.
+BESIDE = (
+    "claude_verdict",
+    "gate_run",
+    "github_rest",
+    "low_risk",
+    "merge_hold",
+    "merge_result",
+    "pull_request",
+    "receipt",
+    "tested_receipt",
+)
+
+
+class Text(SourceFileLoader):
+    """Runs the text of a module, and no compiled file, which can say not to look at the text that was reviewed."""
+
+    def get_code(self, fullname):
+        return self.source_to_code(self.get_data(self.path), self.path)
+
+
+class Beside(MetaPathFinder):
+    """Gives Python these modules by their names, and nothing else of the folder. With the folder on its path, even
+    last, a file there would answer for a module that Python looks for and lacks, as `subprocess` looks for `msvcrt`.
+    Source: https://docs.python.org/3/reference/import.html#the-meta-path"""
+
+    @staticmethod
+    def find_spec(name, _path=None, _target=None):
+        if name not in BESIDE:
+            return None
+        file = str(Path(__file__).resolve().with_name(f"{name}.py"))
+        return spec_from_file_location(name, file, loader=Text(name, file))
+
+
+sys.meta_path.insert(0, Beside)
 
 from claude_verdict import reviews_of, verdict_of
 from gate_run import source_run

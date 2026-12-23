@@ -13,6 +13,7 @@ import math
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import tempfile
 import unittest
@@ -399,7 +400,7 @@ class JudgeOfTheEventTests(unittest.TestCase):
         self.assertFalse((dest / "README.md").exists())
         # Review L2 of #419: read-only once written out (gate.yml then gives it to root).
         for path in [dest, *dest.rglob("*")]:
-            self.assertFalse(os.access(path, os.W_OK), path)
+            self.assertEqual(self.write_bits(path), 0, path)
 
     def test_the_runtime_manifests_are_the_first_parent_s_not_the_pull_request_s(self):
         repo = Repository()
@@ -418,7 +419,12 @@ class JudgeOfTheEventTests(unittest.TestCase):
         self.assertEqual((dest / "runtime/pnpm-lock.yaml").read_text(), "base lock\n")
         self.assertEqual((dest / "runtime/patches/p.patch").read_text(), "base patch\n")
         # The runtime directory stays writable: the job installs into it, then makes it read-only.
-        self.assertTrue(os.access(dest / "runtime", os.W_OK))
+        self.assertTrue(self.write_bits(dest / "runtime") & stat.S_IWUSR)
+
+    @staticmethod
+    def write_bits(path):
+        """Who may write `path` by its mode: `os.access` answers yes to root whatever the mode says."""
+        return stat.S_IMODE(path.lstat().st_mode) & (stat.S_IWUSR | stat.S_IWGRP | stat.S_IWOTH)
 
     @staticmethod
     def without_hosted():

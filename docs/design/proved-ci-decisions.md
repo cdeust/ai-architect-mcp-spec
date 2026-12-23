@@ -307,18 +307,26 @@ be compared with its source ([unchecked hash-based
 files](https://docs.python.org/3/reference/import.html#cached-bytecode-invalidation)). git shows no
 line of it, so neither does the review. A pull request could have brought one for a module of the
 resolver, and each later merge would have been decided by it. A test has Python itself run one
-beside a source that says something else. The repository has no compiled file, and `.gitignore`
-names that folder.
+beside a source that says something else. The repository has no compiled file, `.gitignore` names
+that folder, and the resolver itself runs none, as the next paragraph says.
 
 **What is judged by `main` needs no hand.** The resolver, its tables, and the files of the gate
 itself (`scripts/gate/`, `delivery-gate.json`, `stryker.config.json`) come from `main` whatever the
 pull request has, so a change to them decides nothing of its own merge. They are on the list of what
 decides, so it is judged with any other.
 
-**No file stands for a module of Python.** The resolver is started with `python3 -I`, which leaves
-the folder of the script out of the places where modules are looked for. It puts its folder back at
-the end of them, not at the beginning: a file `tempfile.py` beside it is not what `import tempfile`
-gives.
+**No file of the repository answers for a module by its name.** Without `-I`, Python looks for a
+module in the folder of its program first, or in the working directory when it is given a text. With
+`-I` it does not, and the resolver then has to find the modules beside it. The first version put
+their folder last on the path. That is still a place where Python looks, and it looks for modules
+that no Linux has: `subprocess` tries `msvcrt`, so a `msvcrt.py` in that folder, a file that nothing
+names, ran in the job that merges. The folder is on no path now. The resolver names its nine modules
+(`BESIDE`) and gives Python those and no other, each from its text: no folder of that name, no
+library and no compiled file. A test plants each of these beside it, and five of them ran before.
+Another test holds every command of the workflows and of the scripts to `-I`. The programs of the
+gate that judge are for Node: they take modules of Node's own (`node:`) and one another by path, and
+a test refuses a bare name, which the `node_modules` of a pull request could answer. What runs in
+the sandbox asks the tools of the checkout, as it has to, and judges nothing.
 
 ### One merge at a time
 
@@ -614,9 +622,9 @@ did not confirm the merge that it had made.
 request that brings a compiled file merged by itself; so did one that changes `ci.json` after `main`
 had changed the bar of the review, and one that changes that bar after `main` had changed the
 review; the approval of a review against another base merged the pull request; a resolver started
-again after its own merge said "Already merged" and asked for no test; and three failures of git
+again after its own merge said "Already merged" and asked for no test; three failures of git
 (`merge-tree`, `cat-file`, and the fetch of the judged commit) each ended green as a merge that
-waits.
+waits; and the resolver ran a `msvcrt.py` beside it.
 
 **A checker that accepts anything would be seen.** The script makes the sources wrong in 33 sets,
 `rattle/weakened/`, and requires Rattle to refuse each of the 59 files that they name. Each section
