@@ -5,6 +5,8 @@
   [the first record](proved-policy-status.md) said were not proved: the printing of the
   table, and the four facts that the status reads.
 - **Same design:** ADR-0062 of ai-architect-mcp-codebase, for the nine facts of `codebase_verify`.
+- **Extended by:** [the decisions of the CI](proved-ci-decisions.md), the same day: five more
+  programs, a library for the search, and the job of the gate that proves them all.
 - **Code:** `rattle/`; `packages/orchestration/src/decisions/`;
   `packages/orchestration/src/handlers/verification-policy.ts`; `scripts/ci-rattle.sh`.
 
@@ -31,12 +33,13 @@ finite number of combinations, so a table alone cannot hold it.
    list of verdicts. `disagree` is true for a claim exactly when two models gave it different
    verdicts, whatever the number of judges and however the claims are mixed.
 4. **Spec holds no rule of its own.** `decisions/verification-policy.ts` gives the cells of a
-   line and takes the rest of the line as the answer. A missing line is an error, never a
+   line, and `provedTable` of `@prd-gen/core` takes the rest of the line as the answer. A missing line is an error, never a
    default. `finalize.ts` asks the same table whether the policy blocks on a verdict; it had a
    second copy of that rule.
 5. **The proof of the printing and of the reading is shared.** `rattle/decision_table` is the
    library of ai-architect-mcp-codebase, word for word. Its proof is made again here, so a
-   copy that drifts is still proved.
+   copy that drifts is still proved. The step `held` and its theorems are in `rattle/row_search`,
+   which the six programs use.
 6. **What is proved is not proved again.** The digest of all the inputs of the proof
    (`rattle/`, the table, the pins, the scripts) names a record. A run that finds a record of
    this name, left by a run on `main`, takes it. Any change of an input proves everything.
@@ -96,12 +99,12 @@ ratio, same reasons. One order may differ. The claims with a disagreement are li
 order of their first verdict, and before it was the order of their first verdict by a named
 model.
 
-**A checker that accepts anything would be seen.** The stage makes the sources wrong in twelve
-ways, `rattle/weakened/`, and requires Rattle to refuse each at the file that the patch names:
-each rule against its specification, each meaning (rule and specification changed together), the
+**A checker that accepts anything would be seen.** The stage made the sources of this program
+wrong in twelve ways, `rattle/weakened/`, and required Rattle to refuse each at the file that the
+patch names; the sets of today cover [the six programs](proved-ci-decisions.md). They are: each rule against its specification, each meaning (rule and specification changed together), the
 reading, the printing, the claim of `main`, and the library's code and meaning.
 
-**Time.** Measured on 23 December 2026 in a Linux container with 4 CPUs that other work was
+**Time**, with this program alone. Measured on 23 December 2026 in a Linux container with 4 CPUs that other work was
 using. The whole script took 5 min 16 s, with the proofs of Rattle's own library taken from a
 cache that was filled at the same pins: 53 s for the build, which proved the two crates of this
 repository, and 1 min 45 s for the twelve refusals. The rest went on fetching the tools and
@@ -122,8 +125,9 @@ container. Each verdict costs a call to a model first.
 
 - A change of the policy starts in `rattle/verification_policy`: the specification, the
   program, its properties, then the output committed as the new table.
-- `regression` reads the list of artifacts and the event of a run. Its token has
-  `actions: read` for it. If GitHub doesn't answer, everything is proved.
+- The jobs that prove, `gate-linux-proofs` and `regression`, read the list of artifacts and the
+  event of a run. Their token has `actions: read` for it. If GitHub doesn't answer, everything is
+  proved.
 - An artifact lives 90 days. If no input changes for that long, the next run on `main` proves
   again and leaves a new record.
 

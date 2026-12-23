@@ -69,30 +69,12 @@ class WiringTests(unittest.TestCase):
                                        '&& test "$LANES_RESULT" = success && test "$PROOFS_RESULT" = success')
         script = Path(tempfile.mkdtemp(dir=SCRATCH.name)) / "require.sh"
         script.write_text(first["run"])
-        for results, status in (
-            (("success",) * 4, 0),
-            (("success", "success", "skipped", "success"), 1),
-            (("success", "failure", "success", "success"), 1),
-            (("cancelled", "skipped", "skipped", "success"), 1),
-            (("success", "success", "success", "failure"), 1),
-            (("success", "success", "success", "skipped"), 1),
-            (("success", "success", "success", ""), 1),
-        ):
-            env = dict(zip(("PLAN_RESULT", "CHECKS_RESULT", "LANES_RESULT", "PROOFS_RESULT"), results))
+        names = ("PLAN_RESULT", "CHECKS_RESULT", "LANES_RESULT", "PROOFS_RESULT")
+        red = [{name: result} for name in names for result in ("failure", "cancelled", "skipped", "")]
+        for results, status in ([({}, 0)] + [(one, 1) for one in red]):
+            env = {**dict.fromkeys(names, "success"), **results}
             out = subprocess.run(["sh", str(script)], env={"PATH": os.environ["PATH"], **env})
             self.assertEqual(out.returncode, status, results)
-
-    def test_the_decisions_are_proved_on_the_commit_that_is_judged(self):
-        job = self.jobs["gate-linux-proofs"]
-        # No condition and no producer before it: nothing leaves it out.
-        self.assertEqual(sorted(job), ["name", "permissions", "runs-on", "steps", "timeout-minutes"])
-        self.assertEqual(job["permissions"], {"contents": "read", "actions": "read"})
-        checkout, prove = job["steps"]
-        # The commit of the event, whole: no `ref`, no part of the tree.
-        self.assertRegex(checkout["uses"], r"^actions/checkout@[0-9a-f]{40}$")
-        self.assertEqual(checkout["with"], {"persist-credentials": False})
-        self.assertEqual({key: prove[key] for key in prove if key != "name"},
-                         {"env": {"GH_TOKEN": "${{ github.token }}"}, "run": "bash scripts/ci-rattle.sh"})
 
     def test_the_matrices_start_from_the_plan_and_the_judge_compares_it_through_env(self):
         self.assertEqual(self.jobs["gate-linux-check"]["strategy"]["matrix"]["check"],

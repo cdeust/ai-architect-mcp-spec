@@ -44,7 +44,8 @@ the prompt was written before the contract, and the repository's own standards a
 1. **The gate and the Claude review of the head decide the merge** (owner decision of
    30 November 2026: this CI mirrors the one of `cdeust/architect-os`). The resolver merges
    a pull request when the jobs `gate-linux` and `gate-macos` of `gate.yml`, the required
-   checks of `main`, succeeded on its head, and the latest verdict `claude[bot]` posted
+   checks of `main`, and `gate-linux-proofs`, which proves the decisions of the CI and of the
+   policy (docs/design/proved-ci-decisions.md), succeeded on its head, and the latest verdict `claude[bot]` posted
    with the link of a `claude-review.yml` run of that same head is `Verdict: approve`. A
    block, a missing review or a verdict of another head holds the merge, and so does a
    review thread that a person with a role on the repository opened and nobody resolved; the
@@ -86,7 +87,7 @@ the prompt was written before the contract, and the repository's own standards a
    the gate of the first parent; `gate-macos` runs that gate whole; CONTRIBUTING.md,
    "Continuous integration") and the Pipeline judge the head of every pull request. A run
    of a head that a later push superseded is cancelled, and that head cannot merge: the
-   resolver requires `gate-linux` and `gate-macos` on the exact head it merges. The pull
+   resolver requires `gate-linux`, `gate-linux-proofs` and `gate-macos` on the exact head it merges. The pull
    request body says what the change proves and which hosted checks prove it. A local run
    (`pnpm gate`, one command of `ci.json`) stays a tool, to learn sooner or to diagnose a
    hosted failure its log does not explain; it is never a condition of a push, with one
@@ -120,7 +121,7 @@ the prompt was written before the contract, and the repository's own standards a
     local, so the branch diverged. Owner decision of 19 November 2026: sessions
     work in small batches.
     Mark the pull request ready once a successful run of `gate.yml` on the current head has
-    `gate-linux` and `gate-macos` passing. Marking it ready starts the Claude review of that
+    `gate-linux` and `gate-macos` passing (`gate-linux` needs the proofs). Marking it ready starts the Claude review of that
     head, a reviewer other than its author
     ([`ready_for_review`](../.github/workflows/claude-review.yml#L10)).
     Make each batch worth a hosted run, such as one pass or one slice.

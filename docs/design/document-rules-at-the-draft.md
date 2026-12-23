@@ -107,9 +107,9 @@ the hosted judges. The rules are deterministic: what they refuse does not depend
     Story Points of a sprint" was refused for its own words, a table written without its outer
     bars was not read, and an indented example was. A column `ID` does not make a table one of
     requirements, since a table of services with a numeric `SP` has one too: a header of
-    `REQUIREMENT_HEADERS`, or a row that names an `FR` or an `NFR`, does (review of pull
-    request 518). `NFR-LATENCY-01` names one too; `FR-PARIS-01` does not, since `FR` is also
-    the code of France.
+    `REQUIREMENT_HEADERS`, or a row whose first cell identifies an `FR` or an `NFR`, does
+    (review of pull request 518). `NFR-LATENCY-01` identifies one too; `FR-PARIS-01` does not,
+    since `FR` is also the code of France.
     Eight other rules read lines the same way; they now read the same tree, or the lines
     outside fences: `fr_traceability`,
     `risk_mitigation_completeness`, `duplicate_requirement_ids`, `no_self_referencing_deps`,

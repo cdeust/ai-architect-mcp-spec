@@ -245,8 +245,10 @@ What the gate does not hold against, and what does:
 What the gate runs, what counts as production code, what an operation may
 reach and what the guard refuses are in `delivery-gate.json` and
 `scripts/gate/profiles/`: change those files, not `scripts/gate/*.mjs`. The
-decisions are in `gate-lib.mjs`, tested with doubles and inside the gate's
-own mutation perimeter; `gate.mjs` holds the adapters and is tested as a
+decisions are in `gate-lib.mjs`, `acceptance.mjs` and `shares.mjs`, tested with
+doubles and inside the gate's own mutation perimeter; what the last two answer is
+read from tables that proved programs print
+([`docs/design/proved-ci-decisions.md`](docs/design/proved-ci-decisions.md)); `gate.mjs` holds the adapters and is tested as a
 program: a real repository, a real push, and a run with a stand-in for the
 sandbox runtime. The sandbox runtime itself is proved by the canary at each
 run. It needs Node 22.12 or later, and macOS or Linux.
@@ -341,14 +343,21 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   outside the plan or not byte for byte the one of its part, a lane report
   with a mutant on no line its own checkout changes, and lane
   reports that are not, together, the list every lane read (a mutant no lane
-  ran, or two did, gives another digest), and then judges the merged reports
+  ran, or two did, gives another digest), and then judges the reports
   as the local gate judges its one (`collectHosted` in
-  `scripts/gate/gate-lib.mjs`). Every lane says how long its mutants took
+  `scripts/gate/gate-lib.mjs`, `judge` in `scripts/gate/acceptance.mjs`). Every lane says how long its mutants took
   beside what was planned: when the two part, measure the numbers of
   `hosted.lane` again as its `source` says. The unit suite is not sharded:
   it took 146 s on macOS in run 46535340162 (build 6.6 s, perf 10.7 s,
   ci-contract 8.5 s), less than one lane. The timeouts of the jobs find a job
   that hangs; they are not raised to let more work in.
+  `gate-linux-proofs` runs `scripts/ci-rattle.sh` on the commit of the event:
+  it proves the programs of `rattle/` with the toolchain that
+  `scripts/rattle-tools.json` pins, holds each table that the CI and Spec read
+  to what its program prints, and sees every weakened copy refused. When a run
+  on `main` has proved the same files, it takes that record. `gate-linux` needs
+  it, so a decision whose proof fails, or is left out, is a red gate
+  ([`docs/design/proved-ci-decisions.md`](docs/design/proved-ci-decisions.md)).
   `gate-macos` (macOS 26) stays one job that runs the whole gate, as
   architect-os keeps its own. On Linux the jobs that run a sandbox install
   bubblewrap, socat and ripgrep from the Ubuntu archive and allow
@@ -364,11 +373,13 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   requires the Pipeline's `merge` check and nothing else. The session
   applies the ruleset after the pull request that brings this gate (#419)
   is green and merged; until then the resolver itself requires
-  `gate-linux` and `gate-macos` before it merges.
+  `gate-linux` and `gate-macos` before it merges. It always requires
+  `gate-linux-proofs` by name: a pull request runs its own `gate.yml`, and one
+  without the proofs is not merged.
 - **The merge** (`pipeline-after-merge.yml`, resolver in
   `pipeline-post-merge.yml`): woken by the completion of the gate or of the
-  Claude review, in either order, it merges a pull request when `gate-linux`
-  and `gate-macos` succeeded on its head and the latest Claude verdict that
+  Claude review, in either order, it merges a pull request when `gate-linux`,
+  `gate-linux-proofs` and `gate-macos` succeeded on its head and the latest Claude verdict that
   links a `claude-review.yml` run of that same head, whose `PR Review` step
   ran, is `Verdict: approve`, posted by `claude[bot]` (type Bot). The
   verdict counts only in the form the review's prompt prescribes: the two
@@ -385,6 +396,9 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   Whoever settles a finding resolves its thread, right after the push that
   settles it. A thread resolved without a push wakes nothing: run the Pipeline
   of the head again, whose end wakes the resolver.
+  What holds a merge is read from a table that a proved program prints
+  (`rattle/merge_hold`), checked out with its reader
+  (`.github/claude-review/merge_hold.py`) at the commit of the workflow.
   The Pipeline of pull requests wakes it too, and a merge GitHub refuses
   with HTTP 405 (a required check of `main` pending: the Pipeline's `merge`
   while the branch protection requires it) is held, not failed: the
@@ -404,7 +418,10 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   is not low-risk, and a pull request that changes what judges it: the
   gate workflows (`.github/workflows/gate*.yml`), `.github/gate/`,
   `claude-review.yml`, `pnpm-workspace.yaml` or an `.npmrc` (at the root or
-  below, which sets how the install lays packages out), which the resolver
+  below, which sets how the install lays packages out), or what runs the
+  proofs (`scripts/ci-rattle.sh`, `scripts/lib/pinned-fetch.sh`,
+  `scripts/rattle-tools.json` and, in `rattle/`, `.bazelrc`, `.bazelversion`,
+  `MODULE.bazel` and its lock file), which the resolver
   holds with "the PR changes what judges it, and the owner merges it by
   hand"; one whose file listing may be partial (GitHub lists 3000 files at
   most; the listing must hold exactly the PR's `changed_files`); and

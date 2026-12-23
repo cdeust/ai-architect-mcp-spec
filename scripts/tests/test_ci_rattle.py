@@ -338,6 +338,18 @@ class RecordTests(unittest.TestCase):
                 )
                 self.assertEqual(upload["with"]["path"], "${{ runner.temp }}/record.txt")
 
+    def test_the_decisions_are_proved_on_the_commit_that_is_judged(self):
+        job = yaml.safe_load((ROOT / ".github/workflows/gate.yml").read_text())["jobs"]["gate-linux-proofs"]
+        # No condition and no producer before it: nothing leaves it out.
+        self.assertEqual(sorted(job), ["name", "permissions", "runs-on", "steps", "timeout-minutes"])
+        self.assertEqual(job["permissions"], {"contents": "read", "actions": "read"})
+        checkout, prove = job["steps"]
+        # The commit of the event, whole: no `ref`, no part of the tree.
+        self.assertRegex(checkout["uses"], r"^actions/checkout@[0-9a-f]{40}$")
+        self.assertEqual(checkout["with"], {"persist-credentials": False})
+        self.assertEqual({key: prove[key] for key in prove if key != "name"},
+                         {"env": {"GH_TOKEN": "${{ github.token }}"}, "run": "bash scripts/ci-rattle.sh"})
+
     def test_only_the_pipeline_of_a_pull_request_leaves_the_proof_to_the_gate(self):
         """The run after a merge and the tested receipt prove for themselves."""
         workflows = ROOT / ".github/workflows"

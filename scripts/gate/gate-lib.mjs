@@ -984,7 +984,7 @@ export async function runCheck(config, name, ports) {
  *                taken again from any run.
  *
  *                The plan counts lines, which is all git tells: a comment
- *                outside every function is a line with no mutant. A lane
+ *                that no mutant spans is a line with no mutant. A lane
  *                lists the mutants before it builds anything, and as many
  *                lanes as the mutants fill share them: one past those ends
  *                there, with nothing to run.
