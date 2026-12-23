@@ -61512,10 +61512,7 @@ function judgeIndex(state, plan, slots, config6) {
   const { retry, batch_id } = plan;
   const awaited = retry ? slots.filter((_, slot) => retry.verdicts[slot] === null) : slots;
   const charsOf = (group) => largestActionChars(verifyAction(group, config6, state.planning_request, batch_id));
-  const fits = (group) => {
-    const size2 = charsOf(group);
-    return size2 <= MODEL_ACTION_MAX_CHARS || size2 <= 2 * charsOf(group.slice(0, 1));
-  };
+  const fits = (group) => charsOf(group) <= Math.max(MODEL_ACTION_MAX_CHARS, 2 * charsOf(group.slice(0, 1)));
   return buildJudgeIndex(awaited, verifyIds(state, retry?.count).invocation_suffix, plan.fitted && fits);
 }
 function askJudges(state, plan, slots, config6) {
