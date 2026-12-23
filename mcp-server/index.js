@@ -41898,7 +41898,7 @@ var COMMON_RULES = [
 var PER_SECTION_GUIDANCE = {
   overview: "1-2 paragraphs. State problem, audience, success measure. No requirements here.",
   goals: "Bulleted list of measurable goals. Each goal: outcome verb + target + measurement.",
-  requirements: "Markdown table: | ID | Requirement | Priority | Depends On | Source |. SP column FORBIDDEN here. No acceptance criteria here: they are drafted in their own section.",
+  requirements: "Markdown table: | ID | Requirement | Priority | Depends On | Source |. SP column FORBIDDEN here. Depends On names IDs this table defines, or \u2014: no later section is written yet. No acceptance criteria here: they are drafted in their own section.",
   user_stories: "Each story: As a <role>, I want <action>, so that <outcome>. Name the FR-XXX and NFR-XXX IDs the story serves. No acceptance criteria here: they are drafted in their own section.",
   technical_specification: "Show ports (interfaces in domain) + adapters (impls in infrastructure) + composition root. No framework imports in domain.",
   acceptance_criteria: [
@@ -63823,8 +63823,8 @@ function withSymbolCheck(report, content, knownSymbols) {
 
 // packages/mcp-server/dist/validation-tools.js
 var ItemOffsetSchema = external_exports.number().int().min(0).default(0).describe("Index of the first report item (violations, then unresolved symbols) of the page to return");
-var PRDKindSchema = PRDContextSchema.optional().describe("The kind of the PRD. A cross-section check that only a section this kind does not have can satisfy is left out: a proposal or a poc has no testing section, so its criteria name no test. Without it, every check applies.");
-var rulesOf = (context) => applicableDocumentRules(context ? SECTIONS_BY_CONTEXT[context] : SectionTypeSchema.options);
+var PRDKindSchema = PRDContextSchema.optional().describe("The kind of the PRD. A cross-section check that only a section this kind does not have can satisfy is left out, unless the document holds that section: a proposal or a poc has no testing section, so its criteria name no test. Without it, every check applies.");
+var rulesOf = (context, types) => applicableDocumentRules(context ? [...SECTIONS_BY_CONTEXT[context], ...types] : SectionTypeSchema.options);
 var declared = { annotations: { readOnlyHint: true }, _meta: BOUNDED_RESULT };
 function registerValidationTools(server2) {
   const section = server2.registerTool("validate_prd_section", {
@@ -63846,7 +63846,7 @@ function registerValidationTools(server2) {
       known_symbols: KnownSymbolsSchema,
       item_offset: ItemOffsetSchema
     }
-  }, async ({ sections, prd_context, known_symbols, item_offset }) => reportPageResult(withSymbolCheck(validateDocument(sections, rulesOf(prd_context)), sections.map(({ content }) => content), known_symbols), item_offset));
+  }, async ({ sections, prd_context, known_symbols, item_offset }) => reportPageResult(withSymbolCheck(validateDocument(sections, rulesOf(prd_context, sections.map(({ type }) => type))), sections.map(({ content }) => content), known_symbols), item_offset));
   return { validate_prd_section: section, validate_prd_document: document };
 }
 

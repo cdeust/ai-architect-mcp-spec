@@ -72,6 +72,19 @@ the hosted judges. The rules are deterministic: what they refuse does not depend
    - `ac_numbering` read `AC-17` of "NIST AC-17", in any section, as the seventeenth
      criterion. It now reads the sections that define the criteria and test them.
 
+8. **The three notes of the same review** are decided here.
+   - `validate_prd_document` counts the sections it is given beside those of the kind. A
+     `tiny` run plans a testing section for a `proposal`, whose own plan has none: the check
+     by hand left `ac_to_test_coverage` out where the run applied it.
+   - `dependency_targets_defined` refuses a requirement that depends on an item a later
+     section would define. The rule is kept: when the requirements are drafted no later
+     section exists, so its identifier is a guess, right by chance. The guidance of the
+     requirements now says it: *Depends On* names the identifiers of its own table.
+   - "The interface is minimal; only admins can open it" still passes. A pattern cannot tell
+     whose set "only" names, and cutting at the sentence would refuse again "Minimal edit.
+     Nothing else changes.", which is measurable. A false pass is still read by the judges of
+     the claim; a false refusal costs the section an attempt and has no reader.
+
 An interactive run is not changed at the draft: its operator reads the report and decides.
 
 ### What was rejected

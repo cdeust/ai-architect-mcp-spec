@@ -12,9 +12,14 @@ const ItemOffsetSchema = z
     .min(0)
     .default(0)
     .describe("Index of the first report item (violations, then unresolved symbols) of the page to return");
-const PRDKindSchema = PRDContextSchema.optional().describe("The kind of the PRD. A cross-section check that only a section this kind does not have can satisfy is left out: a proposal or a poc has no testing section, so its criteria name no test. Without it, every check applies.");
-/** The document-level rules a PRD of kind `context` is held to: every rule when its kind is not told. */
-const rulesOf = (context) => applicableDocumentRules(context ? SECTIONS_BY_CONTEXT[context] : SectionTypeSchema.options);
+const PRDKindSchema = PRDContextSchema.optional().describe("The kind of the PRD. A cross-section check that only a section this kind does not have can satisfy is left out, unless the document holds that section: a proposal or a poc has no testing section, so its criteria name no test. Without it, every check applies.");
+/**
+ * The document-level rules a PRD of kind `context` that holds sections of
+ * `types` is held to: every rule when its kind is not told. A section it
+ * holds counts beside those of its kind: a `tiny` run plans a testing
+ * section for a proposal, whose plan has none.
+ */
+const rulesOf = (context, types) => applicableDocumentRules(context ? [...SECTIONS_BY_CONTEXT[context], ...types] : SectionTypeSchema.options);
 const declared = { annotations: { readOnlyHint: true }, _meta: BOUNDED_RESULT };
 /**
  * postcondition: both tools are registered on `server`; their handles are
@@ -44,7 +49,7 @@ export function registerValidationTools(server) {
             known_symbols: KnownSymbolsSchema,
             item_offset: ItemOffsetSchema,
         },
-    }, async ({ sections, prd_context, known_symbols, item_offset }) => reportPageResult(withSymbolCheck(validateDocument(sections, rulesOf(prd_context)), sections.map(({ content }) => content), known_symbols), item_offset));
+    }, async ({ sections, prd_context, known_symbols, item_offset }) => reportPageResult(withSymbolCheck(validateDocument(sections, rulesOf(prd_context, sections.map(({ type }) => type))), sections.map(({ content }) => content), known_symbols), item_offset));
     return { validate_prd_section: section, validate_prd_document: document };
 }
 //# sourceMappingURL=validation-tools.js.map
