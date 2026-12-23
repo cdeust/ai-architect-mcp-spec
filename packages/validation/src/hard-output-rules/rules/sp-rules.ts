@@ -11,6 +11,17 @@ const TABLE_ROW_START = /^[ \t]*\|/;
 /** A cell names the SP column. Horizontal space only — a cell cannot wrap. */
 const SP_CELL = /Story[ \t]*Points?/i;
 
+/**
+ * Whether the cells of a row name the SP column. The unit alone (`SP`) also
+ * abbreviates other words (the service provider of SAML), so it names the
+ * column only in the header of an identified table: beside an `ID` cell.
+ */
+function namesSPColumn(cells: readonly string[]): boolean {
+  if (cells.some((cell) => SP_CELL.test(cell))) return true;
+  const labels = cells.map((cell) => cell.replace(/[*_\s]/g, "").toUpperCase());
+  return labels.includes("ID") && (labels.includes("SP") || labels.includes("SPS"));
+}
+
 // Rule 8: SP Not In FR Table
 export function checkSPNotInFRTable(
   content: string,
@@ -41,7 +52,7 @@ export function checkSPNotInFRTable(
   const violations: HardOutputRuleViolation[] = [];
   for (const line of content.split("\n")) {
     if (!TABLE_ROW_START.test(line)) continue;
-    if (!line.split("|").some((cell) => SP_CELL.test(cell))) continue;
+    if (!namesSPColumn(line.split("|"))) continue;
     violations.push(
       makeViolation(
         "sp_not_in_fr_table",

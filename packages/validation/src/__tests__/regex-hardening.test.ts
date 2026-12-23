@@ -119,6 +119,17 @@ describe("SP-in-FR-table detection is row-scoped", () => {
     expect(spViolations(content)).toHaveLength(2);
   });
 
+  it("reads the unit alone as the column of an identified table, and as nothing elsewhere", () => {
+    const rows = "\n|---|---|---|\n| FR-001 | Sign in | 5 |";
+    for (const header of ["| ID | Requirement | SP |", "| **ID** | Requirement | _SPs_ |", "| id | requirement | sp |"]) {
+      expect(spViolations(header + rows).map((v) => v.offendingContent), header).toEqual([header]);
+    }
+    // SAML: the identity provider and the service provider; an SP that only opens a label.
+    for (const header of ["| Flow | IdP | SP |", "| ID | Requirement | SP metadata |", "| ID | Requirement | Source |"]) {
+      expect(spViolations(header + rows), header).toEqual([]);
+    }
+  });
+
   it("carries only its own row as evidence (fails pre-fix: evidence spanned rows)", () => {
     const content = [
       "| ID | Story Points |",
