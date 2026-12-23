@@ -14,6 +14,7 @@ import json
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 import unittest
 from unittest import mock
 from urllib.parse import parse_qs, urlsplit
@@ -251,8 +252,11 @@ class WhatStartsAgain(unittest.TestCase):
             text = path.read_text()
             self.assertEqual(text.count(f"{row}\n"), 1)
             changed = f"{row.rpartition(chr(9))[0]}\t{other}\n" if other else ""
-            lines = text.replace(f"{row}\n", changed).splitlines()
-            with self.subTest(row=row, other=other), mock.patch.object(retry.PROVED, "lines", lines):
+            with tempfile.TemporaryDirectory() as folder:
+                other_table = Path(folder) / "a.table.tsv"
+                other_table.write_text(text.replace(f"{row}\n", changed))
+                proved = type(retry.PROVED)(other_table)
+            with self.subTest(row=row, other=other), mock.patch.object(retry, "PROVED", proved):
                 if expected is None:
                     self.assertRaises(LookupError, swept, GitHub([run(1, [job(11)])]))
                 else:
