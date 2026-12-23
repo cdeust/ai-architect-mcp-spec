@@ -2,6 +2,7 @@ import type {
   HardOutputRuleViolation,
   SectionType,
 } from "@prd-gen/core";
+import { linesOutsideFences } from "./fenced-blocks.js";
 import { makeViolation } from "./helpers.js";
 
 // Document-Level Rule 19: FR-to-AC Coverage
@@ -13,7 +14,7 @@ export function checkDocumentFRToACCoverage(
 
   if (reqSections.length === 0) return [];
 
-  const reqContent = reqSections.map((s) => s.content).join("\n\n");
+  const reqContent = reqSections.flatMap((s) => linesOutsideFences(s.content)).join("\n");
   const frPattern = /^\s*\|\s*(FR-\d+)\s*\|/gm;
 
   const definedFRs = new Set<string>();

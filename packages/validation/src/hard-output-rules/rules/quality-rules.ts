@@ -6,6 +6,8 @@ import {
   makeAdvisoryViolation,
   makeViolation,
 } from "./helpers.js";
+import { linesOutsideFences } from "./fenced-blocks.js";
+import { sectionTables } from "./section-tables.js";
 
 /**
  * What the self-reference rule reads in a statement, in the order of the text:
@@ -67,7 +69,7 @@ export function checkNoSelfReferencingDeps(
     violations.push(makeViolation("no_self_referencing_deps", sectionType, message, text));
   };
 
-  const lines = content.split(/\r?\n/);
+  const lines = linesOutsideFences(content);
   for (const statement of lines.flatMap((line) => line.split("|"))) {
     for (const id of selfDependencies(statement)) report(id, `${id} references itself in dependencies`, statement.trim());
   }
@@ -192,68 +194,22 @@ export function checkRiskMitigationCompleteness(
   content: string,
   sectionType: SectionType,
 ): HardOutputRuleViolation[] {
-  // Header detection is a per-line substring question, so ask it that way.
-  // The previous regex chained three `[^\n]*` runs, which backtrack against
-  // each other and made match time polynomial in line length
-  // (js/polynomial-redos). This input is LLM-generated PRD text, so a
-  // pathological line stalls the validation pipeline rather than merely being
-  // slow. Splitting on lines and testing membership is linear and reads as
-  // what the rule actually means.
-  const RISK_WORDS = ["risk", "threat"];
-  const ACTION_WORDS = ["mitigation", "response", "action"];
-  const hasRiskHeader = content.split("\n").some((line) => {
-    const trimmed = line.trimStart();
-    if (!trimmed.startsWith("|")) return false;
-    const lower = trimmed.toLowerCase();
-    return (
-      RISK_WORDS.some((w) => lower.includes(w)) &&
-      ACTION_WORDS.some((w) => lower.includes(w))
-    );
-  });
-  if (!hasRiskHeader) return [];
-
-  const rowPattern = /^\s*\|(?!\s*[-:]+\s*\|)(.+)\|/gm;
-  const violations: HardOutputRuleViolation[] = [];
-  // `^\s*(...)?\s*$` puts two unbounded `\s*` runs either side of an optional
-  // group: on a whitespace-only cell the engine can split the run at every
-  // position, which is the ' ' repetition CodeQL flagged. A trim plus a set
-  // membership test is linear, and states the rule plainly: the cell is empty
-  // or one of the placeholder tokens.
+  // Until issue #512 any row that named a risk and an action was the header,
+  // and the last cell of every other row of the section its mitigation: a table
+  // of owners, or an empty `Owner` cell, was refused as an empty mitigation.
+  const names = (cell: string, words: readonly string[]) => words.some((word) => cell.toLowerCase().includes(word));
   const PLACEHOLDER_MITIGATIONS = new Set(["", "-", "n/a", "na", "tbd", "todo", "none"]);
-  const isPlaceholderMitigation = (cell: string): boolean =>
-    PLACEHOLDER_MITIGATIONS.has(cell.trim().toLowerCase());
 
-  let index = 0;
-  let match: RegExpExecArray | null;
-  while ((match = rowPattern.exec(content)) !== null) {
-    index++;
-    if (index === 1) continue; // skip header
-
-    const rowText = match[1];
-    const cells = rowText.split("|").map((c) => c.trim());
-
-    const isSeparator = cells.every((cell) =>
-      [...cell].every((ch) => ch === "-" || ch === ":" || ch === " "),
-    );
-    if (isSeparator) continue;
-
-    const lastCell = cells[cells.length - 1];
-    if (lastCell === undefined) continue;
-
-    if (isPlaceholderMitigation(lastCell)) {
-      const riskDescription = cells[0] ?? "Unknown";
-      violations.push(
-        makeViolation(
-          "risk_mitigation_completeness",
-          sectionType,
-          `Risk '${riskDescription}' has empty or placeholder mitigation`,
-          `Mitigation: ${lastCell.length === 0 ? "(empty)" : lastCell}`,
-        ),
-      );
-    }
-  }
-
-  return violations;
+  return sectionTables(content).filter(({ header }) => names(header.join(" | "), ["risk", "threat"])).flatMap(({ header, rows }) => {
+    const actions = [...header.keys()].filter((at) => names(header[at]!, ["mitigation", "response", "action"]));
+    if (actions.length === 0) return [];
+    return rows.filter((row) => actions.every((at) => PLACEHOLDER_MITIGATIONS.has(row[at]!.toLowerCase()))).map((row) => makeViolation(
+      "risk_mitigation_completeness",
+      sectionType,
+      `Risk '${row[0]}' has empty or placeholder mitigation`,
+      `Mitigation: ${row[actions[0]!] || "(empty)"}`,
+    ));
+  });
 }
 
 // Rule 24: Deployment Rollback Plan

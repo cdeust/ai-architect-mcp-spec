@@ -58,6 +58,11 @@ describe("sp_not_in_fr_table reads the unit alone in the header of a requirement
   ])("refuses the header of a real table %s, with its own row as evidence", (_, content) =>
     expect(evidence("sp_not_in_fr_table", content).map((line) => line!.trim())).toEqual(["| ID | Requirement | SP |"]));
 
+  it("refuses each row that spells the unit out, the same row twice included", () => {
+    const row = "| FR-002 | Story Points |";
+    expect(evidence("sp_not_in_fr_table", `| ID | Unit |\n|---|---|\n${row}\n${row}`)).toEqual([row, row]);
+  });
+
   it("refuses a header that names the unit both ways once", () => {
     const header = "| ID | Story Points | SP |";
     expect(evidence("sp_not_in_fr_table", `${header}\n|---|---|---|\n| FR-001 | 5 | 5 |`)).toEqual([header]);

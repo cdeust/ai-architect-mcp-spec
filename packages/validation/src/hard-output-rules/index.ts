@@ -17,11 +17,8 @@ import {
 import { checkDocumentRule, type DocumentSections } from "./document-checks.js";
 
 // SP Rules
-import {
-  checkSPArithmetic,
-  checkSPNotInFRTable,
-  checkUnevenSPDistribution,
-} from "./rules/sp-rules.js";
+import { checkSPNotInFRTable } from "./rules/sp-column-rule.js";
+import { checkSPArithmetic, checkUnevenSPDistribution } from "./rules/sp-rules.js";
 
 // Quality Rules
 import {

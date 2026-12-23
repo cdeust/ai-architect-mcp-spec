@@ -1,4 +1,5 @@
 import type { HardOutputRuleViolation, SectionType } from "@prd-gen/core";
+import { linesOutsideFences } from "./fenced-blocks.js";
 import { findPatternViolations, makeViolation } from "./helpers.js";
 
 const PLACEHOLDER_MESSAGE =
@@ -119,8 +120,9 @@ export function checkTestTraceabilityIntegrity(
   const matrixRowPattern = /^\s*\|\s*(test\w+)\s*\|/gm;
   const matrixTestNames: string[] = [];
 
+  const matrix = linesOutsideFences(content).join("\n");
   let match: RegExpExecArray | null;
-  while ((match = matrixRowPattern.exec(content)) !== null) {
+  while ((match = matrixRowPattern.exec(matrix)) !== null) {
     matrixTestNames.push(match[1]);
   }
 

@@ -5,80 +5,6 @@ import type {
 import { makeViolation } from "./helpers.js";
 import { linesOutsideFences } from "./fenced-blocks.js";
 
-/** A line is a table row when its first non-indent character is `|`. */
-const TABLE_ROW_START = /^[ \t]*\|/;
-/** A cell names the SP column. Horizontal space only — a cell cannot wrap. */
-const SP_CELL = /Story[ \t]*Points?/i;
-
-/** A cell of a table as it reads, without its emphasis and its outer space. */
-const plainCell = (cell = "") => cell.replace(/[*_]/g, "").trim();
-/** A cell that holds an amount of story points: `5`, `5 SP`, `3-5`, `~8 points`. */
-const POINTS = /^~?\d+(?:\.\d+)?(?:[ \t]*[-–][ \t]*\d+(?:\.\d+)?)?[ \t]*(?:SPs?|pts?|points?)?$/i;
-
-/**
- * Whether the row at `index` heads a column of story points by the unit alone.
- * `SP` also abbreviates other words (the service provider of SAML), and no
- * neighbour of the cell tells them apart: a requirements table may call its
- * first column `FR ID`, and a SAML table may have an `ID`. The values do: a
- * column of points holds amounts, a column of service providers holds names.
- * The rows are read up to the next separator, so a document is read once.
- */
-function headsPoints(lines: readonly string[], index: number, cells: readonly string[]): boolean {
-  if (!TABLE_SEPARATOR.test(lines[index + 1] ?? "")) return false;
-  const columns = [...cells.keys()].filter((at) => /^SPs?$/i.test(plainCell(cells[at])));
-  if (columns.length === 0) return false;
-  for (let row = index + 2; TABLE_ROW_START.test(lines[row] ?? "") && !TABLE_SEPARATOR.test(lines[row]); row++) {
-    const values = lines[row].split("|");
-    if (columns.some((at) => POINTS.test(plainCell(values[at])))) return true;
-  }
-  return false;
-}
-
-// Rule 8: SP Not In FR Table
-export function checkSPNotInFRTable(
-  content: string,
-  sectionType: SectionType,
-): HardOutputRuleViolation[] {
-  // Was one regex: `^\s*\|(?:[^|]*\|)*[^|]*(?:Story\s*Points?)[^|]*\|`.
-  //
-  // It was quadratic (js/polynomial-redos). On a single row whose cell holds
-  // many near-misses of the literal, `[^|]*(?:Story\s*Points?)` offers a
-  // candidate at each one and the trailing `[^|]*\|` rescans to end-of-input
-  // for every candidate. Measured 3.94x, 3.99x, 4.02x per doubling
-  // (41 ms at 22 KB, 2.6 s at 176 KB) — textbook O(n²).
-  //
-  // No line-scoped regex fixes it: the rescan is WITHIN one row, so narrowing
-  // the classes to `[^|\n]` still measured 3.86x–4.07x per doubling. The
-  // rescan has to go, which means the cell boundary must be found once rather
-  // than re-derived per candidate — hence the split, exactly the restructure
-  // `checkUnevenSPDistribution` below already carries for the same reason.
-  //
-  // BEHAVIOUR CHANGE, deliberate — the old pattern was never row-scoped:
-  // `\s` and `[^|]` both match `\n`, so the greedy cell loop ran to the LAST
-  // SP cell in the whole section and reported ONE violation spanning every
-  // row in between (an offendingContent of "| ID | Story Points |\n|---|---|\n
-  // | FR-001 | Login | 5 |\n\n## Roadmap\n\n| Sprint | Story Points |" for a
-  // two-table document). Two offending rows now yield two violations, each
-  // carrying its own row as evidence. Pinned by the tests in
-  // __tests__/regex-hardening.test.ts, which fail on the pre-fix code.
-  const violations: HardOutputRuleViolation[] = [];
-  const lines = content.split(/\r?\n/);
-  for (const [index, line] of lines.entries()) {
-    if (!TABLE_ROW_START.test(line)) continue;
-    const cells = line.split("|");
-    if (!cells.some((cell) => SP_CELL.test(cell)) && !headsPoints(lines, index, cells)) continue;
-    violations.push(
-      makeViolation(
-        "sp_not_in_fr_table",
-        sectionType,
-        "FR table contains Story Points column — SP belongs only in Implementation Roadmap",
-        line,
-      ),
-    );
-  }
-  return violations;
-}
-
 // Rule 9: Uneven SP Distribution
 export function checkUnevenSPDistribution(
   content: string,
@@ -98,7 +24,7 @@ export function checkUnevenSPDistribution(
   const spCell = /\|\s*(\d+)\s*(?:SP|story\s*points?)/i;
 
   const spValues: number[] = [];
-  for (const line of content.split("\n")) {
+  for (const line of linesOutsideFences(content)) {
     if (!sprintLabel.test(line)) continue;
     const match = spCell.exec(line);
     if (!match) continue;
@@ -286,8 +212,6 @@ const SUBTOTAL_CELL = totalCell(`Sub(?:-|${INLINE_SPACE}+)?totals?`);
  */
 const SEPARATOR_CELL = `${INLINE_SPACE}*:?-+:?${INLINE_SPACE}*`;
 const SEPARATOR_ROW = `(?:${SEPARATOR_CELL}\\|)+(?:${SEPARATOR_CELL}|${INLINE_SPACE}*)$`;
-/** The same row, read on its own. */
-const TABLE_SEPARATOR = new RegExp(`^${INLINE_SPACE}*\\|${SEPARATOR_ROW}`);
 
 /**
  * The table rows of `checkSPArithmetic`, as sources: each call builds its own
@@ -330,10 +254,13 @@ export function checkSPArithmetic(
   const totalRowPattern = new RegExp(TOTAL_ROW_SOURCE, "gimu");
   const dataRowPattern = new RegExp(DATA_ROW_SOURCE, "gimu");
 
+  // What a fenced block shows is no row of the roadmap.
+  const text = linesOutsideFences(content).join("\n");
+
   // Collect individual SP values from data rows
   const individualSPs: number[] = [];
   let dataMatch: RegExpExecArray | null;
-  while ((dataMatch = dataRowPattern.exec(content)) !== null) {
+  while ((dataMatch = dataRowPattern.exec(text)) !== null) {
     const rowSP = trailingNumberIn(dataMatch[2]);
     if (rowSP !== null) {
       individualSPs.push(rowSP);
@@ -343,7 +270,7 @@ export function checkSPArithmetic(
   // Check total rows
   const violations: HardOutputRuleViolation[] = [];
   let totalMatch: RegExpExecArray | null;
-  while ((totalMatch = totalRowPattern.exec(content)) !== null) {
+  while ((totalMatch = totalRowPattern.exec(text)) !== null) {
     const totalValue = trailingNumberIn(totalMatch[1]);
     if (totalValue === null) continue;
 
