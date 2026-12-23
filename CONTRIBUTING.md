@@ -354,9 +354,17 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   `gate-linux-proofs` runs `scripts/ci-rattle.sh` on the commit of the event:
   it proves the programs of `rattle/` with the toolchain that
   `scripts/rattle-tools.json` pins, holds each table that the CI and Spec read
-  to what its program prints, and sees every weakened copy refused. When a run
-  on `main` has proved the same files, it takes that record. `gate-linux` needs
-  it, so a decision whose proof fails, or is left out, is a red gate
+  to what its program prints, and sees every weakened copy refused. What it
+  proves is what git holds at that commit, so commit before you run it. A new
+  program needs the `BUILD.bazel` that it prints when it finds another, and the
+  `proofs/Guarantee.antt` of the others with its own name: a program prints its
+  table and does nothing else. A weakened set changes `.rt` and `.antt` files that
+  the commit has, and nothing else. The job has two steps, and only the one that
+  builds and runs nothing has the token. When a
+  run of `main` has proved the very same files, it does not prove them again:
+  the files of `main` say so, never those of the pull request.
+  `gate-linux` needs it and compares its commit with the one judged, so a
+  decision whose proof fails, is left out or is of another commit is a red gate
   ([`docs/design/proved-ci-decisions.md`](docs/design/proved-ci-decisions.md)).
   `gate-macos` (macOS 26) stays one job that runs the whole gate, as
   architect-os keeps its own. On Linux the jobs that run a sandbox install
@@ -393,6 +401,8 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   So does a review thread that a person with a role on the repository opened
   and nobody resolved: the gate and the Claude review can both pass beside a
   finding (pull request 513 merged so, and issues 514 to 517 came of it).
+  The job that merges runs once at a time, in the order the runs came
+  (`concurrency` with `queue: max`), so each reads what the one before it left.
   Whoever settles a finding resolves its thread, right after the push that
   settles it. A thread resolved without a push wakes nothing: run the Pipeline
   of the head again, whose end wakes the resolver.
@@ -420,16 +430,19 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   `claude-review.yml`, `pnpm-workspace.yaml` or an `.npmrc` (at the root or
   below, which sets how the install lays packages out), or what runs the
   proofs (`scripts/ci-rattle.sh`, `scripts/lib/pinned-fetch.sh`,
-  `scripts/rattle-tools.json` and, in `rattle/`, `.bazelrc`, `.bazelversion`,
-  `MODULE.bazel` and its lock file), which the resolver
+  `scripts/rattle-tools.json`; `scripts/rattle_record.py`, its table
+  `scripts/rattle-record.table.tsv` and the reader
+  `scripts/lib/proved_table.py`; `rattle/tables.tsv` and, anywhere in
+  `rattle/`, the files that Bazel reads for itself: `BUILD`, `*.bazel`,
+  `*.bzl`, `.bazel*`, `MODULE.bazel.lock`, `WORKSPACE*`), which the resolver
   holds with "the PR changes what judges it, and the owner merges it by
   hand"; one whose file listing may be partial (GitHub lists 3000 files at
   most; the listing must hold exactly the PR's `changed_files`); and
   one the gate refuses for a change to `onlyBuiltDependencies`, to the
   lockfile entries of a dependency it lists (a Dependabot update of
-  better-sqlite3 included) or to the hosted lanes. No agent merges. The
-  tests after the merge, the release tags and the SEC-009 receipt are
-  unchanged.
+  better-sqlite3 included) or to the hosted lanes. No agent merges. A
+  release tag waits for the tests after the merge and for the proofs, and the
+  SEC-009 receipt names both.
 - A successful Claude action alone is not a completed review (#361). After the
   action succeeds, its job must observe a published receipt of this run, using
   the resolver's parser from the trusted default branch. Either `approve` or
@@ -488,8 +501,8 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   regression, e2e, environment, install, merge) still runs, and its `merge`
   job is the check the branch protection of `main` requires until that
   protection is replaced by `docs/design/ruleset-main.json`; the resolver
-  does not read it. On a push to `main` it runs the five categories and
-  publishes the release tags, as before.
+  does not read it. On a push to `main` it runs the five categories, proves the
+  decisions (`proofs`) and publishes the release tags.
 
 What is only proven on hosted runners: the sandbox runtime on Ubuntu 24.04
 (bubblewrap, the AppArmor setting), that the packages and PyYAML resolve
