@@ -10,7 +10,6 @@ from pathlib import Path
 import re
 import runpy
 import shutil
-import socket
 import subprocess
 import sys
 import tempfile
@@ -431,21 +430,11 @@ class ResultTests(unittest.TestCase):
                     self.is_a_fault(judged, f"^git {command}: .*. Run this job again$")
         self.merges(judged)
 
-    def test_a_server_that_goes_silent_ends_the_run(self):
-        """It takes the connection and says nothing: with no limit each merge after it waits as long as the job may."""
+    def test_a_server_may_go_silent_as_long_for_git_as_for_the_api(self):
+        """With no limit each merge after this one waits as long as the job may. That git heeds these two is tested where
+        a port can be opened, in scripts/release/silent-git-server.test.mjs."""
         given = yaml.safe_load((WORKFLOWS / "pipeline-post-merge.yml").read_text())["jobs"]["resolve"]["env"]
         self.assertEqual(given, {"GIT_HTTP_LOW_SPEED_LIMIT": 1, "GIT_HTTP_LOW_SPEED_TIME": resolver()["SILENCE_S"]})
-        silent = socket.create_server(("127.0.0.1", 0))
-        self.addCleanup(silent.close)
-        url = f"http://127.0.0.1:{silent.getsockname()[1]}/"
-        # Two seconds in place of its sixty, which are the workflow's own.
-        env = {**{name: str(value) for name, value in given.items()}, "GIT_HTTP_LOW_SPEED_TIME": "2", "NO_PROXY": "*"}
-        merge = RESULT["Merge"](self.server.head, self.server.head, self.server.rules, ())
-        with (
-            unittest.mock.patch.dict(os.environ, env),
-            self.assertRaisesRegex(RESULT["GitError"], "^git fetch: .*(too slow|timed out).*. Run this job again$"),
-        ):
-            RESULT["given"](url, merge)
 
 
 class RepositoryTests(unittest.TestCase):

@@ -140,7 +140,8 @@ class ReviewDictatesMergeTests(unittest.TestCase):
 
     def test_a_verdict_quoted_or_inline_on_any_earlier_line_holds(self):
         # Review N4 of #419: only the last line may hold `Verdict:`; a quote of an earlier block is not an approve.
-        for first in ("> Verdict: block", "> > Verdict: approve", "The previous Verdict: block stands.", "`Verdict: block`"):
+        quoted = ("> Verdict: block", "> > Verdict: approve", "The previous Verdict: block stands.", "`Verdict: block`")
+        for first in quoted:
             with self.subTest(first=first):
                 self.held([run()], [comment(f"{first}\n\nVerdict: approve")], "has not posted a verdict")
 
