@@ -20,7 +20,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rattle_played import surroundings
-from resolver_played import PR, REPO, ROOT, WORKFLOWS, FakeGitHub, comment, event, gate_jobs, gate_run, resolver
+from resolver_played import PR, REPO, ROOT, WORKFLOWS, FakeGitHub, comment, event, gate_run, resolver
 
 RESULT = runpy.run_path(str(ROOT / ".github/claude-review/merge_result.py"))
 LIST = "rattle/surface.json"
@@ -126,7 +126,7 @@ class ResultTests(unittest.TestCase):
         """The writes of the resolver and what it says, in a job that took its rules from the main of `rules`. What
         does not merge waits for something else to happen, or is a red run."""
         head = self.server.head
-        api = api or FakeGitHub(head=head, jobs=gate_jobs(head=head, proved=judged), comments=[comment("approve")])
+        api = api or FakeGitHub(head=head, judged=judged, comments=[comment("approve")])
         ns = resolver(None)
         ns["SERVER"] = self.server.url
         ns["merge_given"] = unittest.mock.Mock(wraps=ns["merge_given"])
@@ -402,7 +402,7 @@ class ResultTests(unittest.TestCase):
         for on_main in ({}, {"docs/a.md": FIRST}):
             self.server.main(on_main)
             asked, ns = [], resolver(None)
-            api = FakeGitHub(head=head, jobs=gate_jobs(head=head, proved=judged), comments=[])
+            api = FakeGitHub(head=head, judged=judged, comments=[])
             ns["SERVER"] = self.server.url
             ns["is_low_risk"] = lambda pr, files, *_, said=asked: said.extend(files()) or True
             with self.subTest(on_main), unittest.mock.patch.dict(os.environ, {"RULES_COMMIT": self.server.rules}):
@@ -514,7 +514,7 @@ class ResultTests(unittest.TestCase):
         """Main moves while the resolver asks for the review and its threads."""
         self.server.pull({"reads.py": FIRST})
         judged, head = self.server.gate(), self.server.head
-        api = FakeGitHub(head=head, jobs=gate_jobs(head=head, proved=judged), comments=[comment("approve")])
+        api = FakeGitHub(head=head, judged=judged, comments=[comment("approve")])
         threads = api.page_of_threads
         api.page_of_threads = lambda asked: (self.server.main({"rattle/rule": LAST}), threads(asked))[1]
         self.is_held(judged, self.nobody_proved("rattle/rule"), api=api)

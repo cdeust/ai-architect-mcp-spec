@@ -6,17 +6,8 @@ from github_rest import full_sha, require
 from merge_hold import check_outcome
 
 
-# The required checks of main (docs/design/ruleset-main.json), the two jobs of
-# .github/workflows/gate.yml, as architect-os's resolver requires its own; and the job
-# that proves the decision tables of the head (docs/design/proved-ci-decisions.md).
-# gate-linux needs that one already: named here, a gate.yml without it merges nothing. Its
-# name has the commit that it proved, which GitHub writes from the event before the job
-# starts: nothing that the job runs says it.
-REQUIRED_JOBS = {
-    "gate-linux": re.compile("gate-linux"),
-    "gate-macos": re.compile("gate-macos"),
-    "gate-linux-proofs": re.compile("gate-linux-proofs of (?P<commit>[0-9a-f]{40}) / proof"),
-}
+# The workflow that proves the decision tables of the head (docs/design/proved-ci-decisions.md).
+PROOF = "gate-proof.yml"
 # source: .github/workflows/claude-review.yml, `name: PR Review`.
 REVIEW_WORKFLOW_NAME = "PR Review"
 # source: .github/workflows/pipeline.yml, `name: Pipeline`. Until the ruleset of
@@ -46,17 +37,54 @@ def _validate_run(run, repository):
     full_sha(run.get("head_sha"))
 
 
-def validate_jobs(jobs):
-    """The commit whose decisions the gate proved, when every job that a merge requires passed."""
-    # Owner decision 2026-11-30: Spec's CI mirrors architect-os. The required
-    # jobs are those of the gate; the Claude verdict is read by
-    # claude_verdict.py. Overall success alone accepts skipped jobs.
-    for name, whole_name in REQUIRED_JOBS.items():
-        outcome = check_outcome(whole_name, jobs)
-        require(outcome != "missing", f"source merge gate requires exactly one {name} job")
+def judged_commit(run, repository):
+    """The commit that the gate judged: the merge that GitHub made of the head into the base of that moment.
+
+    GitHub keeps with a run each workflow that it called and the commit that it took it from. gate.yml calls with `./`,
+    so from the commit of the run: GitHub then writes that commit in `path`, and in `ref` the merge of the pull request.
+    The gate.yml of another branch can give a job any name, and can call the proof of a commit that it chooses. A call of
+    a digest has no `ref`, though, and one of a branch, or of the merge of another pull request, has its name in `path`.
+    So one call that is not of the run's own commit, and nothing says what the run judged.
+    source: GitHub's description of its API, `referenced_workflows` (npm @octokit/openapi 24.0.0, the example
+    `workflow-run` and the schema `referenced-workflow`), and run 51464334149 of this repository."""
+    calls = run.get("referenced_workflows") or []
+    ours = f"{repository}/.github/workflows/"
+    commits = {full_sha(call.get("sha")) for call in calls}
+    require(
+        len(commits) < 2
+        and all(
+            re.fullmatch(f"{re.escape(ours)}[^/@]+@{call['sha']}", call.get("path", ""))
+            and re.fullmatch(r"refs/pull/[0-9]+/merge", call.get("ref", ""))
+            for call in calls
+        ),
+        "source gate calls a workflow that is not of the commit that it ran on, so GitHub does not say what it judged. "
+        "Merge main into the branch, or push to it: a gate of main then judges it",
+    )
+    proved = [commit for commit in commits if f"{ours}{PROOF}@{commit}" in {call["path"] for call in calls}]
+    require(
+        proved,
+        "source gate proved no decision, as one that started before main required it. Merge main into the branch, or "
+        "push to it: a new gate then judges it",
+    )
+    return proved[0]
+
+
+def required_jobs(commit):
+    """The jobs that a merge requires: the required checks of main (docs/design/ruleset-main.json), the two jobs of
+    .github/workflows/gate.yml, as architect-os's resolver requires its own; and the job that proves the decision tables
+    of the commit that the gate judged. gate-linux needs that one already: named here, a gate.yml without it merges
+    nothing."""
+    return ("gate-linux", "gate-macos", f"gate-linux-proofs of {commit} / proof")
+
+
+def validate_jobs(jobs, commit):
+    """Refuse a gate in which a job that a merge requires did not pass."""
+    # Owner decision 2026-11-30: Spec's CI mirrors architect-os. The Claude verdict is read by claude_verdict.py.
+    # Overall success alone accepts skipped jobs.
+    for name in required_jobs(commit):
+        outcome = check_outcome(re.compile(re.escape(name)), jobs)
+        require(outcome != "missing", f"source merge gate requires exactly one job {name}")
         require(outcome == "passed", f"source merge gate requires completed {name}")
-    named = (REQUIRED_JOBS["gate-linux-proofs"].fullmatch(job["name"]) for job in jobs)
-    return next(match["commit"] for match in named if match)
 
 
 def _effective_jobs(rows, run):
@@ -124,5 +152,6 @@ def source_run(event, repository, api):
     require(run.get("run_attempt") == source.get("run_attempt"), "source run has a newer attempt")
     run["woken_by_review"] = woken_by_review
     jobs = _effective_jobs(api.records(f"{prefix}/actions/runs/{run['id']}/jobs?filter=all", "jobs"), run)
-    run["proved_commit"] = validate_jobs(jobs)
+    run["proved_commit"] = judged_commit(run, repository)
+    validate_jobs(jobs, run["proved_commit"])
     return run

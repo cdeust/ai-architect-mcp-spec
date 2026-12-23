@@ -229,19 +229,18 @@ class MergeRuleTests(unittest.TestCase):
     def test_a_gate_that_does_not_prove_the_decisions_of_the_head_does_not_merge(self):
         # A pull request runs its own gate.yml: one without the job, or an older one, merges nothing.
         api = FakeGitHub(jobs=gate_jobs()[:2], comments=[comment("approve")])
-        self.held(api, "source merge gate requires exactly one gate-linux-proofs job")
+        self.held(api, f"source merge gate requires exactly one job gate-linux-proofs of {PROVED} / proof")
         for name in ("gate-linux-proofs", "gate-linux-proofs / proof", f"gate-linux-proofs of {PROVED[:39]} / proof",
                      f"gate-linux-proofs of {PROVED} / proof / proof", f"a gate-linux-proofs of {PROVED} / proof",
                      f"gate-linux-proofs of {PROVED}"):
             with self.subTest(name=name):
                 jobs = [*gate_jobs()[:2], {**gate_jobs()[2], "name": name}]
                 self.held(FakeGitHub(jobs=jobs, comments=[comment("approve")]),
-                          "source merge gate requires exactly one gate-linux-proofs job")
+                          f"source merge gate requires exactly one job gate-linux-proofs of {PROVED} / proof")
 
-    def test_a_gate_that_proves_two_commits_does_not_merge(self):
-        jobs = [*gate_jobs(), {**gate_jobs(proved=OLD_HEAD)[2], "id": 4}]
-        self.held(FakeGitHub(jobs=jobs, comments=[comment("approve")]),
-                  "source merge gate requires exactly one gate-linux-proofs job")
+    def test_a_gate_that_names_another_commit_than_the_one_it_judged_does_not_merge(self):
+        self.held(FakeGitHub(jobs=gate_jobs(proved=OLD_HEAD), comments=[comment("approve")]),
+                  f"source merge gate requires exactly one job gate-linux-proofs of {PROVED} / proof")
 
     def test_an_approve_without_a_green_gate_of_this_head_holds(self):
         # Woken by the review, the resolver finds no successful gate run of the head.
@@ -401,11 +400,11 @@ class RequiredChecksTests(unittest.TestCase):
             for check in rule["parameters"]["required_status_checks"]
         ]
         names, keys = gate_job_names()
-        required = list(resolver()["REQUIRED_JOBS"])
+        required = list(resolver()["required_jobs"](PROVED))
         self.assertEqual(checks, ["gate-linux", "gate-macos"])
         self.assertEqual(names, checks)
         self.assertEqual(keys, checks)
-        self.assertEqual(required, [*checks, "gate-linux-proofs"])
+        self.assertEqual(required, [*checks, f"gate-linux-proofs of {PROVED} / proof"])
         jobs = yaml.safe_load((WORKFLOWS / "gate.yml").read_text())["jobs"]
         self.assertIn("gate-linux-proofs", jobs["gate-linux"]["needs"])
 
@@ -416,8 +415,16 @@ class RequiredChecksTests(unittest.TestCase):
         names = [f"{jobs['gate-linux-proofs']['name']} / {job['name']}" for job in called.values()]
         self.assertEqual(names, ["gate-linux-proofs of ${{ github.sha }} / proof"])
         self.assertNotIn("with", jobs["gate-linux-proofs"])
-        written = names[0].replace("${{ github.sha }}", PROVED)
-        self.assertEqual(resolver()["REQUIRED_JOBS"]["gate-linux-proofs"].fullmatch(written)["commit"], PROVED)
+        self.assertIn(names[0].replace("${{ github.sha }}", PROVED), resolver()["required_jobs"](PROVED))
+
+    def test_the_gate_calls_no_workflow_of_another_commit(self):
+        # The resolver merges nothing after a gate that does: GitHub would not say what that gate judged.
+        jobs = yaml.safe_load((WORKFLOWS / "gate.yml").read_text())["jobs"]
+        calls = sorted({job["uses"] for job in jobs.values() if "uses" in job})
+        self.assertEqual(calls, [f"./.github/workflows/gate-{name}.yml" for name in ("lane", "proof")])
+        for path in calls:
+            for job in yaml.safe_load((ROOT / path).read_text())["jobs"].values():
+                self.assertNotIn("uses", job)
 
     def test_the_ruleset_is_architect_os_s(self):
         # source: gh api repos/cdeust/architect-os/rulesets/27467434, read 2026-11-30.
@@ -452,7 +459,7 @@ class RequiredChecksTests(unittest.TestCase):
 
     def test_the_resolver_is_woken_by_the_gate_the_review_and_the_pipeline_only(self):
         # The Pipeline wakes it until the ruleset replaces the branch protection that
-        # requires its `merge` check; it never decides the merge (REQUIRED_JOBS above).
+        # requires its `merge` check; it never decides the merge (`required_jobs` above).
         caller = (WORKFLOWS / "pipeline-after-merge.yml").read_text()
         self.assertIn("workflows: [gate, PR Review, Pipeline]\n", caller)
         self.assertNotIn("security", caller.lower())

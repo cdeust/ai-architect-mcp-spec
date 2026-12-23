@@ -308,7 +308,10 @@ class PlaceTests(unittest.TestCase):
 
     def test_main_tags_no_commit_but_the_one_that_is_proved(self):
         same = "a" * 40
-        for name, event in (("pipeline", " && github.event_name == 'push'"), ("pipeline-post-merge", "")):
+        for name, event in (
+            ("pipeline", " && github.event_name == 'push'"),
+            ("pipeline-post-merge", " && needs.contract.result == 'success'"),
+        ):
             with self.subTest(name):
                 jobs = workflow(name)["jobs"]
                 stands = jobs["proof-stands"]
