@@ -21,7 +21,8 @@ export function excerpt(text: string): string {
 }
 
 /**
- * Find all matches of a pattern and return a violation for each.
+ * Find all matches of a pattern and return a violation for each. A pattern
+ * names what it refuses: it matches no empty text.
  * Ported from HardOutputRulesValidator+Evaluation.swift findPatternViolations.
  */
 export function findPatternViolations(
@@ -38,7 +39,7 @@ export function findPatternViolations(
     rule,
     sectionType,
     message,
-    offendingContent: match.length > 0 ? excerpt(match) : null,
+    offendingContent: excerpt(match),
     location: null,
     isCritical: isCriticalRule(rule),
     scorePenalty: scorePenalty(rule),

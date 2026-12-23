@@ -2653,7 +2653,11 @@ describe("the producers and the judge of the hosted gate", () => {
       expect(w.calls).toEqual(["status"]);
     });
 
-    it("does not run the mutation tool, and writes nothing, when a check to run first failed", async () => {
+    it("does not run the mutation tool, and writes nothing, when one of the checks to run first failed", async () => {
+      const second = world({ failing: ["test"] });
+      expect(await runLane({ ...config, hosted: { ...config.hosted, before: ["build", "unit"] } }, "1", second.ports)).toBe(1);
+      expect(second.calls.filter((call) => call.startsWith("run"))).toEqual(["run[loopback] node /l/list.mjs", "run[offline] pnpm build", "run[loopback] pnpm test /l/x"]);
+      expect(second.written).toEqual({});
       const w = world({ failing: ["build"] });
       expect(await runLane(config, "1", w.ports)).toBe(1);
       expect(w.calls.filter((call) => call.startsWith("run"))).toEqual(["run[loopback] node /l/list.mjs", "run[offline] pnpm build"]);
@@ -2690,6 +2694,15 @@ describe("the producers and the judge of the hosted gate", () => {
         "source src/a.ts",
         "source src/b.ts",
       ]);
+    });
+
+    it("reads a mutant that spans no character: it stands where it starts", () => {
+      const w = world();
+      const empty = { ...at(2), location: span(2, 1, 2, 1) };
+      const listed = mutantsDigest([listedAt("src/a.ts", 2, { end: { line: 2, column: 1 } }), ...LIST.slice(1)]);
+      w.producers["gate-lane-1"]["report.json"] = laneReport({ "src/a.ts": [empty], "src/b.ts": [at(3)] }, listed);
+      w.producers["gate-lane-2"]["report.json"] = laneReport({ "src/b.ts": [at(1, "Timeout")] }, listed);
+      expect(collectHosted(config, PLAN, w.ports)).toBe(0);
     });
 
     it("refuses an announced plan that is not, text for text, the plan it derives from its own checkout", () => {
@@ -2733,7 +2746,7 @@ describe("the producers and the judge of the hosted gate", () => {
     });
 
     it("refuses a lane of a change to production files with no readable report", () => {
-      const unreadable = [null, "null", "{}", '{"files":{}}', '{"listed":"","files":{}}', '{"listed":[],"files":{}}', ...["null", "[]", '"x"', '""', "0", '{"a":null}', '{"a":{"mutants":1}}', '{"a":{"mutants":[null]}}', '{"a":{"mutants":[{"location":{"start":{"line":1,"column":1}}}]}}', '{"a":{"mutants":[{"location":{"start":{"line":"1","column":1},"end":{"line":1,"column":2}}}]}}', '{"a":{"mutants":[{"location":{"start":{"line":1},"end":{"line":1,"column":2}}}]}}', ...[[0, 1, 1, 2], [1, 0, 1, 2], [-1, 1, 1, 2], [1, 1, 0, 2], [1, 1, 1, -2], [1, 1.5, 1, 2], [2, 1, 1, 9], [1, 3, 1, 2]].map((places) => JSON.stringify({ a: { mutants: [{ location: span(...places) }] } }))].map((files) => `{"listed":"d","files":${files}}`)];
+      const unreadable = [null, "null", "{}", '{"files":{}}', '{"listed":"","files":{}}', '{"listed":[],"files":{}}', ...["null", "[]", '"x"', '""', "0", '{"a":null}', '{"a":{"mutants":1}}', '{"a":{"mutants":[null]}}', '{"a":{"mutants":[{"location":{"start":{"line":1,"column":1}}}]}}', '{"a":{"mutants":[{"location":{"start":{"line":"1","column":1},"end":{"line":1,"column":2}}}]}}', '{"a":{"mutants":[{"location":{"start":{"line":1},"end":{"line":1,"column":2}}}]}}', ...[[0, 1, 1, 2], [1, 0, 1, 2], [-1, 1, 1, 2], [1, 1, 0, 2], [1, 1, 1, -2], [1, 1.5, 1, 2], [2, 1, 1, 9], [1, 3, 1, 2]].map((places) => JSON.stringify({ a: { mutants: [{ location: span(...places) }] } })), JSON.stringify({ a: { mutants: [at(1), null] } })].map((files) => `{"listed":"d","files":${files}}`)];
       for (const text of unreadable) {
         const w = world();
         w.producers["gate-lane-1"]["report.json"] = text;

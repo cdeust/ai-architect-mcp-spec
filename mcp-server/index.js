@@ -44942,7 +44942,7 @@ function findPatternViolations(pattern, content, rule, sectionType, message) {
     rule,
     sectionType,
     message,
-    offendingContent: match.length > 0 ? excerpt(match) : null,
+    offendingContent: excerpt(match),
     location: null,
     isCritical: isCriticalRule(rule),
     scorePenalty: scorePenalty(rule)

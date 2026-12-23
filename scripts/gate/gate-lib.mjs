@@ -1273,11 +1273,8 @@ function mergedShares(reports, changes) {
   const digest = mutantsDigest(reported);
   const other = reports.findIndex((report) => report.listed !== digest);
   if (other !== -1) throw new Refusal(`lane ${other + 1} read other mutants on the changed lines than the ${reported.length} the lanes report together`);
-  const files = {};
-  for (const [file, { mutants }] of entries) {
-    for (const mutant of mutants) (files[file] ??= { mutants: [] }).mutants.push(mutant);
-  }
-  return { files };
+  const byFile = [...Map.groupBy(entries, ([file]) => file)];
+  return { files: Object.fromEntries(byFile.map(([file, same]) => [file, { mutants: same.flatMap(([, { mutants }]) => mutants) }])) };
 }
 
 // ─── What a head may not change of what judges it ───────────────────────────

@@ -64,12 +64,14 @@ describe("sp_not_in_fr_table reads the header of a table", () => {
     for (const whole of [short, `${short} `]) expect(evidence("sp_not_in_fr_table", `${whole}\n|---|---|\n| FR-001 | 5 |`)).toEqual([whole]);
   });
 
-  it("refuses it when the header is bold, with spaces inside the marks", () =>
-    expect(refusals("sp_not_in_fr_table", "| ** ID ** | Requirement | ** SP ** |\n|---|---|---|\n| FR-001 | Sign in | 5 |")).toHaveLength(1));
+  it("refuses it when the header has emphasis, with spaces inside the marks", () => {
+    for (const unit of ["** SP **", "_ SP _"])
+      expect(refusals("sp_not_in_fr_table", `| ** ID ** | Requirement | ${unit} |\n|---|---|---|\n| FR-001 | Sign in | 5 |`), unit).toHaveLength(1);
+  });
 
   it("refuses it under any name of the identifier column when a row defines a requirement", () => {
     const table = (id: string) => `| Exigence | Description | SP |\n|---|---|---|\n| ${id} | Sign in | 5 |`;
-    for (const id of ["FR-001", "`NFR-002`", "**FR-003**"]) expect(refusals("sp_not_in_fr_table", table(id)), id).toHaveLength(1);
+    for (const id of ["FR-001", "`NFR-002`", "**FR-003**", "** FR-004 **"]) expect(refusals("sp_not_in_fr_table", table(id)), id).toHaveLength(1);
     for (const id of ["Europe", "AC-001", "FR-001 to FR-009"]) expect(refusals("sp_not_in_fr_table", table(id)), id).toEqual([]);
   });
 
