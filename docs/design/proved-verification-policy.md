@@ -2,8 +2,8 @@
 
 - **Date:** 2026-12-23
 - **Decided by:** cdeust, who asked on 23 December for a proof of the two steps that
-  [the first record](proved-policy-status.md) said were not proved: the printing of the
-  table, and the four facts that the status reads.
+  [the first record](proved-policy-status.md) said on 22 December were not proved: the printing
+  of the table, and the four facts that the status reads.
 - **Same design:** ADR-0062 of ai-architect-mcp-codebase, for the nine facts of `codebase_verify`.
 - **Extended by:** [the decisions of the CI](proved-ci-decisions.md), the same day: six more
   programs, a library for the search, the job of the gate that proves them all, and what a record

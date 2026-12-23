@@ -46,7 +46,7 @@ later change, so a mistake in one is not caught by another check.
    hold it. An error of that request would have held the merge.
 5. **The proof runs on the commit that is judged, and the merge requires it.** See "The required
    check".
-6. **A decision of many facts is asked in stages.** A table has two rows for each fact more. What
+6. **A decision of many facts is asked in stages.** Each fact more doubles the rows of a table. What
    holds a merge is now asked of eleven facts, which would be 2,048 rows, and whether a commit can
    be proved of nine, 512 rows. Each is divided into three sections, whose rows add up: 40 for the
    merge (`request`, `review`, `landing`) and 28 for the commit (`listed`, `built`, `claimed`). A
