@@ -15,6 +15,12 @@ import {
 import { BEGIN, END, LOOP_END } from "./readme-block.mjs";
 import { REPO, ROOT, SLICE, SOURCES, copy, groupOf, overlay } from "./test-support.mjs";
 
+// Each process a case starts is bounded by this guard, which fails the case by name (ETIMEDOUT); a case has no clock of
+// its own: Vitest's default of 5 s, which no configuration declared, timed the host (5,121 ms on a loaded one).
+// source: a hang guard, not a cost: one run of the command takes 0.5 s of processor time (2026-12-23).
+const COMMAND = { stdio: "pipe", timeout: 60_000 };
+vi.setConfig({ testTimeout: 0 });
+
 describe("a view edited by hand is refused", () => {
   const edits = [
     ["a next item redrawn ready", FLOW_PATH, (svg) => svg.replace(groupOf(svg, "cap-model-evals-live"), groupOf(svg, "cap-model-evals-live").replace(/>next</, ">ready<"))],
@@ -71,11 +77,11 @@ describe("the command", () => {
       symlinkSync(ROOT, alias, "junction");
       const script = join(alias, "scripts/diagrams/spec-diagrams.mjs");
       let observed;
-      try { execFileSync(process.execPath, [script, "--ordinary-unknown"], { stdio: "pipe" }); }
+      try { execFileSync(process.execPath, [script, "--ordinary-unknown"], COMMAND); }
       catch (error) { observed = [error.status, String(error.stderr).trim()]; }
       expect(observed).toEqual([2, "USAGE: node scripts/diagrams/spec-diagrams.mjs [--write]"]);
       const imported = execFileSync(process.execPath, ["--input-type=module", "-e",
-        `await import(${JSON.stringify(pathToFileURL(script).href)}); console.log("imported")`], { encoding: "utf8" });
+        `await import(${JSON.stringify(pathToFileURL(script).href)}); console.log("imported")`], { ...COMMAND, encoding: "utf8" });
       expect(imported.trim()).toBe("imported");
       expect(isEntry(join(dir, "not-an-entry"), pathToFileURL(script).href)).toBe(false);
     } finally { rmSync(dir, { recursive: true, force: true }); }
@@ -105,7 +111,7 @@ describe("the command", () => {
       const script = join(dir, "scripts/diagrams/spec-diagrams.mjs");
       const run = (args) => {
         try {
-          execFileSync(process.execPath, [script, ...args], { stdio: "pipe" });
+          execFileSync(process.execPath, [script, ...args], COMMAND);
           return { status: 0, stderr: "" };
         } catch (error) {
           return { status: error.status, stderr: String(error.stderr) };
@@ -141,7 +147,7 @@ describe("the command", () => {
       let status = 0;
       let stderr = "";
       try {
-        execFileSync(process.execPath, [join(dir, "scripts/diagrams/spec-diagrams.mjs")], { stdio: "pipe" });
+        execFileSync(process.execPath, [join(dir, "scripts/diagrams/spec-diagrams.mjs")], COMMAND);
       } catch (error) {
         status = error.status;
         stderr = String(error.stderr);

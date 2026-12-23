@@ -12,6 +12,10 @@ import { makeCannedDispatcher, newPipelineState, step, type ActionResult, type N
 import type { Invocation, Row, RunRecord } from "../real-run/types.js";
 import { harness, tempDirectory } from "./real-run-cli-harness.js";
 
+// A case that computes much, in this process, waits for nothing outside it: Vitest's default of 5 s cannot end it and
+// would only read how fast the host is.
+const NO_CLOCK = 0;
+
 function loadPromptEvalsPlan() {
   return JSON.parse(readFileSync(new URL("../../real-run/plans/prompt-evals.json", import.meta.url), "utf8"));
 }
@@ -191,7 +195,7 @@ describe("prompt-evals harness and pass-rate gate", () => {
     expect(half.pass_rate).toBe(0.5);
     expect(half.gate_passed).toBe(true);
     expect(evaluateSuite(half.arms, 0.8).gate_passed).toBe(false);
-  });
+  }, NO_CLOCK);
 
   it("enforces every PassCriteria failure mode deterministically", () => {
     const strict: PassCriteria = {
@@ -354,7 +358,7 @@ describe("prompt-evals harness and pass-rate gate", () => {
     } finally {
       await rm(out, { recursive: true, force: true });
     }
-  });
+  }, NO_CLOCK);
 
   it("tracks planning_eval invocation flags accurately on early stop and validates done terminal disagreement", async () => {
     const raw = loadPromptEvalsPlan();

@@ -18,7 +18,7 @@
  * runs inside `build + test`, which already gates every PR.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { execFileSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
@@ -94,6 +94,11 @@ const KNOWN_MCP_PREFIXES: ReadonlySet<string> = new Set([
  */
 const LEGACY_MARKER = "mcp-prefix-allow-legacy";
 
+// git is bounded by this guard, and every tracked file is read in this thread: a case has no clock of its own.
+// source: a hang guard, not a cost: the file takes 0.3 s.
+const GIT_GUARD_MS = 30_000;
+vi.setConfig({ testTimeout: 0 });
+
 const PREFIX_RE = /mcp__plugin_[a-zA-Z0-9_.-]+?__/g;
 
 /** Repo files git tracks, so build output and node_modules are excluded by construction. */
@@ -102,6 +107,7 @@ function trackedFiles(): string[] {
     cwd: REPO_ROOT,
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
+    timeout: GIT_GUARD_MS,
   })
     .split("\0")
     .filter(Boolean);

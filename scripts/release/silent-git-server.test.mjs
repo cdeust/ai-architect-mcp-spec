@@ -8,9 +8,13 @@ import { execFile } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { promisify } from "node:util";
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
 const WORKFLOW = new URL("../../.github/workflows/pipeline-post-merge.yml", import.meta.url);
+// git is bounded by this guard, and the case has no clock of its own. source: a hang guard, not a cost: the guard of a
+// real process, as in scripts/gate/gate.test.mjs.
+const GIT_GUARD_MS = 30_000;
+vi.setConfig({ testTimeout: 0 });
 
 it("git gives up on a server that goes silent, by the limits of the job that merges", async () => {
   const lines = readFileSync(WORKFLOW, "utf8").matchAll(/^ {6}(GIT_\w+): (\d+)\r?$/gm);
@@ -22,7 +26,7 @@ it("git gives up on a server that goes silent, by the limits of the job that mer
   try {
     // Two seconds in place of its sixty.
     const env = { ...process.env, ...given, GIT_HTTP_LOW_SPEED_TIME: "2", LC_ALL: "C", NO_PROXY: "*", no_proxy: "*" };
-    const asked = promisify(execFile)("git", ["ls-remote", `http://127.0.0.1:${server.address().port}/`], { env });
+    const asked = promisify(execFile)("git", ["ls-remote", `http://127.0.0.1:${server.address().port}/`], { env, timeout: GIT_GUARD_MS });
     await expect(asked).rejects.toMatchObject({ code: 128, stderr: expect.stringMatching(/too slow|timed out/) });
     expect(sockets.length).toBeGreaterThan(0);
   } finally {

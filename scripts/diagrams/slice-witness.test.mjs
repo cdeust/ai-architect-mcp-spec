@@ -4,7 +4,7 @@
  * gap. A witness is a test Vitest itself collects.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import path, { dirname, join, posix, win32 } from "node:path";
 import { fileURLToPath } from "node:url";
 import { execFileSync } from "node:child_process";
@@ -12,6 +12,11 @@ import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { markedCapabilities, validateSlice, vitestProjects, witnessLine } from "./slice-model.mjs";
 import { REPO, ROOT, SLICE, cap, codes, copy, mark, overlay, vitestImports } from "./test-support.mjs";
+
+// Two cases ask Vitest itself what it collects, in a process bounded by this guard, which fails the case by name; a case
+// has no clock of its own (the default of 5 s timed the host). source: a hang guard, not a cost.
+const COLLECTOR = { encoding: "utf8", timeout: 60_000 };
+vi.setConfig({ testTimeout: 0 });
 
 // Vitest returns absolute module IDs with slash separators. Only convert the
 // native separator; on POSIX a backslash is an ordinary filename character.
@@ -191,7 +196,7 @@ describe("a lie in the slice is refused", () => {
     const cli = join(dirname(fileURLToPath(import.meta.resolve("vitest/package.json"))), "vitest.mjs");
     // list with staticParse does not execute the cited test files.
     const rows = JSON.parse(execFileSync(process.execPath, [cli, "list", ...paths, "--staticParse", "--json"],
-      { cwd: ROOT, encoding: "utf8" }));
+      { ...COLLECTOR, cwd: ROOT }));
     for (const { path, title } of witnesses) {
       const line = witnessLine(path, REPO.read(path), title);
       expect(uniquelyCollected(rows, collectionId(ROOT, path), title, line), path + ":" + title).toBe(true);
@@ -241,7 +246,7 @@ describe("a lie in the slice is refused", () => {
       const cli = join(dirname(fileURLToPath(import.meta.resolve("vitest/package.json"))), "vitest.mjs");
       // Runtime collection of this single synthetic file only (no repository tests or application code).
       const rows = JSON.parse(execFileSync(process.execPath, [cli, "list", "registration.test.mjs", "--no-staticParse", "--includeTaskLocation", "--json"],
-        { cwd: dir, encoding: "utf8" }));
+        { ...COLLECTOR, cwd: dir }));
       expect(rows.map(row => row.name)).toEqual(["genuine registration", "genuine registration"]);
       expect(uniquelyCollected(rows, rows[0].file, rows[0].name, rows[0].location.line)).toBe(false);
     } finally { rmSync(dir, { recursive: true, force: true }); }

@@ -7,6 +7,10 @@ import type { SectionType } from "@prd-gen/core";
 import { validateDocument } from "../index.js";
 import { checkDocumentDependencyTargetsDefined } from "../hard-output-rules/rules/dependency-target-rules.js";
 
+// A case that computes much, in this process, waits for nothing outside it: Vitest's default of 5 s cannot end it and
+// would only read how fast the host is.
+const NO_CLOCK = { timeout: 0 };
+
 type Section = { type: SectionType; content: string };
 
 const REQUIREMENTS_TABLE = (dependsOn: string): Section => ({
@@ -192,7 +196,7 @@ describe("dependency_targets_defined", () => {
     ]);
   });
 
-  it("names at most twenty targets and counts the rest, without overflowing on a huge cell", () => {
+  it("names at most twenty targets and counts the rest, without overflowing on a huge cell", NO_CLOCK, () => {
     const ids = Array.from({ length: 200_000 }, (_, i) => `FR-${i + 100}`).join(", ");
     const section: Section = {
       type: "requirements",
