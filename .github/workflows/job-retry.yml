@@ -1,0 +1,54 @@
+name: Job retry
+
+# A job that GitHub gave no machine is started again (scripts/ci_job_retry.py; CONTRIBUTING.md,
+# "Continuous integration"). GitHub serves both events from the default branch only, with this
+# file and the script as they are there; nothing of the run that woke this one is read from its
+# event but how it ended.
+on:
+  # Each workflow that asks for a macOS machine, itself or through a file it calls: the end of its
+  # run is what may need this. scripts/tests/test_ci_job_retry.py holds the list to the workflows.
+  # source: https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run
+  workflow_run:
+    workflows: [Pipeline, Pipeline after merge, gate]
+    types: [completed]
+  # For a completion that was lost. Every hour, at minute 17: off the hour, when the schedules of
+  # GitHub crowd; GitHub delays or drops some.
+  # source: https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule
+  schedule:
+    - cron: "17 * * * *"
+
+permissions: {}
+
+# One sweep at a time: the next one reads what this one did. One that waits gives its place to a
+# newer one, which reads everything since the last that succeeded.
+concurrency:
+  group: job-retry
+
+jobs:
+  retry:
+    name: Job retry
+    # A run with a job that had no machine ends in failure; one that ends cancelled was cancelled whole.
+    if: >-
+      github.event_name == 'schedule'
+      || github.event.workflow_run.conclusion == 'failure'
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      # Read the runs and their jobs, and start the stopped ones again.
+      actions: write
+      # Read the annotation of a job, where GitHub says that it found no machine.
+      checks: read
+      # Find the pull request of a run.
+      pull-requests: read
+    steps:
+      - name: Checkout trusted default branch
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 1
+          persist-credentials: false
+      - name: Start again the jobs that GitHub gave no machine
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: python3 -I scripts/ci_job_retry.py
