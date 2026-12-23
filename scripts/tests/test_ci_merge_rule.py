@@ -82,7 +82,6 @@ def review_run(head=HEAD, branch="ci/change", **changes):
         "head_branch": "main",
         "head_sha": "d" * 40,
         "head_repository": {"full_name": REPO},
-        "created_at": "2026-11-30T10:00:00Z",
         "run_started_at": "2026-11-30T10:00:00Z",
     }
     return {**run, **changes}
@@ -118,7 +117,6 @@ class FakeGitHub:
             "number": PR, "state": "open", "draft": False, "merged": False,
             "title": "ci: a change", "labels": [{"name": name} for name in labels],
             "user": {"login": "cdeust", "type": "User"},
-            "created_at": "2026-11-30T09:00:00Z",
             "head": {"sha": HEAD, "ref": "ci/change", "repo": {"full_name": REPO}},
             "base": {"ref": "main", "repo": {"full_name": REPO}},
         }
@@ -139,7 +137,7 @@ class FakeGitHub:
             return self.page_of_threads(body["variables"])
         match = re.fullmatch(re.escape(prefix) + r"/actions/runs/(\d+)", path)
         if method == "GET" and match:
-            return next(run for run in self.gate_runs if run["id"] == int(match[1]))
+            return next(run for run in [*self.gate_runs, *self.reviews] if run["id"] == int(match[1]))
         raise AssertionError(f"unexpected request {method} {path}")
 
     def page_of_threads(self, variables):
@@ -156,7 +154,9 @@ class FakeGitHub:
         if path.startswith(f"{prefix}/actions/workflows/gate.yml/runs?"):
             return [run for run in self.gate_runs if run["conclusion"] == "success"]
         if path.startswith(f"{prefix}/actions/workflows/claude-review.yml/runs?"):
-            return self.reviews
+            return [run for run in self.reviews if path.endswith(f"&status={run['status']}")]
+        if path == f"{prefix}/actions/artifacts?name=claude-review-of-{PR}":
+            return [{"workflow_run": {"id": run["id"]}} for run in self.reviews]
         if path == f"{prefix}/pulls?state=open&base=main&head={REPO.split('/')[0]}:ci%2Fchange":
             return [self.pr]
         if path == f"{prefix}/actions/runs/{GATE_RUN}/jobs?filter=all":
@@ -410,7 +410,7 @@ class MergeRuleTests(unittest.TestCase):
                 api.pr.update({key: value for key, value in change.items() if key != "files"})
                 calls, records, changed = [], api.records, api.git.changed
                 api.git.changed = lambda tree: (calls.append("files"), changed(tree))[1]
-                kinds = {"/claude-review.yml/runs": "review", "/commits": "commits"}
+                kinds = {"/actions/artifacts": "review", "/commits": "commits"}
                 api.records = lambda path, key=None: (
                     calls.extend(kind for end, kind in kinds.items() if path.partition("?")[0].endswith(end)),
                     records(path, key))[1]

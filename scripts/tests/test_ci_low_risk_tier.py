@@ -48,7 +48,6 @@ def pull(login="dependabot[bot]", kind="Bot"):
         "number": 7,
         "state": "open",
         "draft": False,
-        "created_at": "2026-12-01T00:00:00Z",
         "head": {"ref": "dependabot/npm_and_yarn/x", "sha": HEAD, "repo": {"full_name": REPO}},
         "base": {"ref": "main", "repo": {"full_name": REPO}},
         "title": "deps: bump x",
@@ -76,7 +75,7 @@ class FakeApi:
     def records(self, path, key=None):
         if path.endswith("/commits"):
             return self.commits
-        assert "/claude-review.yml/runs" in path, path
+        assert "/claude-review.yml/runs" in path or path.endswith("/artifacts?name=claude-review-of-7"), path
         return []
 
     def request(self, method, path, body=None):

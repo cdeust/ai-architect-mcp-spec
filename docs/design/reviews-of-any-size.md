@@ -110,6 +110,14 @@
    ended after the last budget had listed the others is known to no review, so it must approve too.
    When such a review read an older head, its end wakes the resolver for the head the pull request
    has now.
+14. **A review is found by the name of its pull request.** GitHub lists the runs of a workflow
+    all together, those of every pull request, 1,000 at most for one search. Reading them all
+    costs more as the others work more. So the budget of a review leaves an artifact
+    `claude-review-of-<number>`, before any model. The next budget and the resolver ask GitHub for
+    that name, then read each run it names. The name says where to look, and no more: any run can
+    leave one, so the title, the event, the branch and the file still say what is a review. A run
+    that waits for a machine has left no name yet. The resolver asks for the runs that have not
+    ended, state by state, so it still waits for them.
 
 ### Decisions, each a function of named facts
 
@@ -176,7 +184,7 @@ number somebody chose.
 | 256 jobs for a matrix | B | Past it, a part holds twice as much, and again |
 | 65,536 characters for a comment | B | The text goes on in another comment, cut between two lines |
 | 128 KiB for one environment variable | B | An answer goes by a file |
-| 1,000 runs for one search | B | The search goes on from the oldest run it gave |
+| 1,000 runs for one search | B | Only the runs that have not ended are searched; the others are found by name (point 14) |
 | 512 KiB for a part | C | Divides the work and refuses nothing; the size architect-os measured for one session |
 | 21 findings, 60,000 characters (security review) | D | Removed |
 | 8,000 first bytes, where git looks for a NUL byte | B | No longer decides what is shown |
@@ -336,7 +344,7 @@ The tests run on real git repositories, without a model and without the network:
 - `test_ci_review_decisions.py`: every row of the eleven tables of the scripts.
   `test_ci_review_dictates_merge.py`: every row of the resolver's two, forged runs, 40 runs after an
   approval, 40 attempts passed over after a block, every history of four attempts of a head and of three
-  attempts of two heads, and a review found behind 2,500 others.
+  attempts of two heads, and the same requests with no review of others and with 2,500.
 - `test_ci_review_judges.py`: on real git repositories, thirteen ways to change a judge, nine files
   Claude Code reads by itself, one judge among 3,001 other files, a `main` that moves its judges three
   times, the two histories an old merge hides, and attributes of the pull request that would choose how
@@ -358,6 +366,9 @@ of 5,000 files and 500,000 lines (23 MB) takes 1.2 seconds, without the network,
   on `main`. The first pull request after the merge shows it.
 - The thirteen decisions are tested on every row and not proved in Rattle. That proof comes before the
   delivery of this change.
+- **An artifact is kept 90 days, the setting of this repository.** A review older than that is no
+  longer found, nor is its result. The pull request is then read again whole, as a new one, and
+  its budget starts again.
 - That the facts are true is tested on scenarios, not proved: the tables take them as given.
 - **An image is named, and its content is not read by anybody.** It is known by its name, its first
   bytes and its mode. What follows the first bytes may be anything: a chunk of a PNG or a colour
