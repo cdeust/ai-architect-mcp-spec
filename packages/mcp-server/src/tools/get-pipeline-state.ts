@@ -109,6 +109,7 @@ async function readPlanFormat({ state, action }: KeptRun, format: PlanFormat, { 
 function readFullState(state: PipelineState, text_offset: number | undefined): Reply {
   if (text_offset === undefined) {
     const full = boundFullStateResponse(state);
+    // Stryker disable next-line EqualityOperator: equivalent: no response that says its own size has 100,000 characters: 99,999 becomes 100,001 with the sixth digit
     if (full.__bounded.final_chars <= MAX_RESPONSE_CHARS) return { text: JSON.stringify(full, null, 2) };
   }
   return { text: JSON.stringify(state) };

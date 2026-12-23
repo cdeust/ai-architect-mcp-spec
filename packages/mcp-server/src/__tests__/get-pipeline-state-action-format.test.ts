@@ -45,6 +45,29 @@ it("keeps the supplied codebase and performs preflight by default", async () => 
   expect(parse(saved)).toMatchObject({ state: { codebase_path, preflight_status: null } });
 });
 
+it("serves the full state under one response, to its last character, and the whole of it by pages when asked", async () => {
+  /** The answer to format:"full" for a run whose request has `length` characters, which no tier sheds. */
+  const read = async (length: number, args: Record<string, unknown> = {}) => {
+    const run_id = `run_whole${length}_state`;
+    const state = newPipelineState({ run_id, feature_description: "x".repeat(length), skip_preflight: true });
+    new RunFiles(RUNS_DIR).write(state, null);
+    const { content } = await tools.get("get_pipeline_state")!.handler({ run_id, format: "full", ...args });
+    return { state, text: content[0].text, answer: JSON.parse(content[0].text) as Record<string, unknown> };
+  };
+  const small = await read(10_000);
+  expect(small.answer).toMatchObject({ state: { feature_description: small.state.feature_description }, __bounded: { applied: [] } });
+  const paged = await read(10_000, { text_offset: 0 });
+  expect(paged.answer).toMatchObject({ text: expect.stringContaining(`"run_id":"${small.state.run_id}"`), __page: { offset: 0, next_offset: null } });
+  // One character of the request is one of the response. It says its own size, so none has 100,000: with one digit more it has 100,001.
+  const length = 10_000 + MAX_RESPONSE_CHARS - 1 - small.text.length;
+  const full = await read(length);
+  expect([full.text.length, Object.keys(full.answer)]).toEqual([MAX_RESPONSE_CHARS - 1, ["state", "__bounded"]]);
+  // Past it the state itself is answered, which one response still holds, and by pages once it does not.
+  const past = await read(length + 1);
+  expect(past.answer).toEqual(JSON.parse(JSON.stringify(past.state)));
+  expect((await read(2 * length)).answer).toMatchObject({ __page: { offset: 0, next_offset: expect.any(Number) } });
+});
+
 describe("get_pipeline_state format:'action'", () => {
   it("every start_pipeline/submit_action_result envelope carries a __bounded marker (empty applied when under budget)", async () => {
     const start = tools.get("start_pipeline")!.handler;

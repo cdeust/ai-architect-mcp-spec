@@ -182,25 +182,25 @@ function parseRunFile(runId, text) {
 }
 /** Whether the file at `path` is one of this version that holds a finished run. */
 function isFinishedRunFile(path) {
-    let file;
     try {
-        file = openSync(path, "r");
-        const head = Buffer.alloc(FINISHED_HEAD.length);
-        readSync(file, head, 0, head.length, 0);
-        return head.equals(FINISHED_HEAD);
+        const file = openSync(path, "r");
+        try {
+            const head = Buffer.alloc(FINISHED_HEAD.length);
+            readSync(file, head, 0, head.length, 0);
+            return head.equals(FINISHED_HEAD);
+        }
+        finally {
+            closeSync(file);
+        }
     }
     catch {
         return false;
     }
-    finally {
-        if (file !== undefined)
-            closeSync(file);
-    }
 }
-/** Removes the file at `path`; false when the file system refuses. */
+/** Removes the file at `path`; false when the file system refuses, or when another server removed it since it was listed. */
 function removed(path) {
     try {
-        rmSync(path, { force: true });
+        rmSync(path);
         return true;
     }
     catch {

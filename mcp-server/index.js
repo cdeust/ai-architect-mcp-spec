@@ -58446,9 +58446,7 @@ function reduceJudgeRequests(requests, config6) {
   }
   return out;
 }
-function sampleWithinCap(requests, cap) {
-  if (cap === void 0 || requests.length <= cap)
-    return requests;
+function sampleWithinCap(requests, cap = requests.length) {
   const included = /* @__PURE__ */ new Set();
   const seenTypes = /* @__PURE__ */ new Set();
   for (const req of requests) {
@@ -58634,11 +58632,9 @@ var AXIS_RULES = {
   }
 };
 function parseAxes(raw, sources) {
-  if (!raw)
-    return { refused: "reply_unreadable" };
   let data;
   try {
-    data = JSON.parse(raw);
+    data = JSON.parse(String(raw));
   } catch {
   }
   const parsed = SemanticReviewReplySchema.safeParse(data);
@@ -60037,7 +60033,7 @@ function unseenViolation(state, section, draft) {
 var fewerOpen = (rounds, at) => rounds.slice(0, at).every((earlier) => rounds[at].length < earlier.length);
 function bringsProgress(rounds, statements, same = Object.is) {
   const last = rounds.length - 1;
-  if (last < 0 || rounds[last].length === 0)
+  if (rounds[last].length === 0)
     return false;
   if (fewerOpen(rounds, last))
     return true;
@@ -60428,7 +60424,8 @@ function reviewPlan(state, define2, result, dispatched, receipts) {
   if (prior.error !== void 0 || prior.verdict)
     return settled(store(state, prior));
   const refusals = prior.draft_refusals ?? [];
-  const { action, plan } = nextPlanAction(state, define2, request, input_sha256, prior.revisions ?? [], prior.proposal, refusals);
+  const sentBack = prior.revisions ?? [];
+  const { action, plan } = nextPlanAction(state, define2, request, input_sha256, sentBack, prior.proposal, refusals);
   const answered = result?.kind === "subagent_batch_result" && result.batch_id === action.batch_id && persistedReview(dispatched, action) !== void 0;
   if (!answered)
     return { state: store(state, prior), action };
@@ -60441,7 +60438,7 @@ function reviewPlan(state, define2, result, dispatched, receipts) {
     return refusal4 === void 0 || refusals.includes(refusal4) ? refuseRevision(state, prior, PLAN_DRAFT_REFUSED) : reviewPlan(store(state, { ...prior, draft_refusals: [...refusals, refusal4] }), define2, void 0, void 0);
   }
   const drafted = { ...prior, proposal };
-  return repeats(prior.revisions ?? [], proposal) ? refuseRevision(state, drafted, PLAN_DRAFT_REPEATED) : reviewPlan(store(state, drafted), define2, void 0, void 0);
+  return repeats(sentBack, proposal) ? refuseRevision(state, drafted, PLAN_DRAFT_REPEATED) : reviewPlan(store(state, drafted), define2, void 0, void 0);
 }
 function recordPlanVerdict(state, define2, prior, plan, reply) {
   const parsed = PlanVerdictSchema.safeParse(reply?.value);
@@ -61547,7 +61544,7 @@ function planPanelBudget(state, config6) {
   const panel = route.panel_reviewer;
   return {
     ...config6,
-    ...route.verdict_cap !== void 0 && { invocation_cap: route.verdict_cap },
+    invocation_cap: route.verdict_cap ?? config6.invocation_cap,
     diversity_models: panel ? [route.reviewer.model, panel.model] : [route.reviewer.model]
   };
 }
@@ -61752,8 +61749,8 @@ function handleSelfCheckPhaseA(state, result) {
       action: { kind: "failed", step: "self_check", reason: unrouted }
     };
   }
-  const { invocation_cap } = config6;
-  if (invocation_cap !== void 0 && reduced.length > invocation_cap) {
+  const { invocation_cap = reduced.length } = config6;
+  if (reduced.length > invocation_cap) {
     if (state.semantic_review_requested) {
       return {
         state: { ...state, current_step: "complete" },
@@ -63386,7 +63383,26 @@ function qualityHistoryPage(repo, { limit, before }) {
     });
     return text3(selfMeasuredChars(text3(0).length));
   };
-  return page(rows.length === 0 ? 0 : largestFittingCount((count3) => page(count3).length, rows.length, MAX_RESPONSE_CHARS));
+  return page(largestFittingCount((count3) => page(count3).length, Math.max(1, rows.length), MAX_RESPONSE_CHARS));
+}
+
+// packages/mcp-server/dist/quality-history-tool.js
+var UNAVAILABLE = JSON.stringify({
+  error: "Evidence repository unavailable (better-sqlite3 not loaded, or the database could not be opened; see stderr)"
+});
+function registerQualityHistoryTool(server2, repository) {
+  return server2.registerTool("get_quality_history", {
+    description: "Get historical PRD quality scores from the evidence repository, newest first, by pages: {records, __page: {count, total, next_before}}. While next_before is not null, call again with before: next_before.",
+    inputSchema: {
+      limit: external_exports.number().int().min(1).default(20).describe("How many records to return, as far as one response holds them"),
+      before: external_exports.number().int().min(1).optional().describe("The next_before of the page before; absent for the newest records")
+    },
+    annotations: { readOnlyHint: true },
+    _meta: BOUNDED_RESULT
+  }, async ({ limit, before }) => {
+    const repo = repository();
+    return repo ? { content: [{ type: "text", text: qualityHistoryPage(repo, { limit, before }) }] } : { content: [{ type: "text", text: UNAVAILABLE }], isError: true };
+  });
 }
 
 // packages/mcp-server/dist/page-validation-report.js
@@ -108027,22 +108043,22 @@ function parseRunFile(runId, text3) {
   return { kind: "found", run: { state: state.data, action: action.data } };
 }
 function isFinishedRunFile(path2) {
-  let file2;
   try {
-    file2 = openSync(path2, "r");
-    const head = Buffer.alloc(FINISHED_HEAD.length);
-    readSync(file2, head, 0, head.length, 0);
-    return head.equals(FINISHED_HEAD);
+    const file2 = openSync(path2, "r");
+    try {
+      const head = Buffer.alloc(FINISHED_HEAD.length);
+      readSync(file2, head, 0, head.length, 0);
+      return head.equals(FINISHED_HEAD);
+    } finally {
+      closeSync(file2);
+    }
   } catch {
     return false;
-  } finally {
-    if (file2 !== void 0)
-      closeSync(file2);
   }
 }
 function removed(path2) {
   try {
-    rmSync2(path2, { force: true });
+    rmSync2(path2);
     return true;
   } catch {
     return false;
@@ -108624,7 +108640,7 @@ function boundFullStateResponse(state) {
       });
       return shippedChars();
     };
-    keep(largestFittingCount(keep, turns.length - 1, budget));
+    keep(largestFittingCount(keep, turns.length, budget));
   }
   for (const field of ["revises", "content"]) {
     if (fits())
@@ -109406,31 +109422,7 @@ var toolListStrategies = server.tool("list_available_strategies", "List thinking
   };
 });
 var { validate_prd_section: toolValidateSection, validate_prd_document: toolValidateDocument } = registerValidationTools(server);
-var toolQualityHistory = server.registerTool("get_quality_history", {
-  description: "Get historical PRD quality scores from the evidence repository, newest first, by pages: {records, __page: {count, total, next_before}}. While next_before is not null, call again with before: next_before.",
-  inputSchema: {
-    limit: external_exports.number().int().min(1).default(20).describe("How many records to return, as far as one response holds them"),
-    before: external_exports.number().int().min(1).optional().describe("The next_before of the page before; absent for the newest records")
-  },
-  annotations: { readOnlyHint: true },
-  _meta: BOUNDED_RESULT
-}, async ({ limit, before }) => {
-  const repo = getEvidenceRepo();
-  if (!repo) {
-    return {
-      content: [
-        {
-          type: "text",
-          text: JSON.stringify({
-            error: "Evidence repository unavailable (better-sqlite3 not loaded, or the database could not be opened; see stderr)"
-          })
-        }
-      ],
-      isError: true
-    };
-  }
-  return { content: [{ type: "text", text: qualityHistoryPage(repo, { limit, before }) }] };
-});
+var toolQualityHistory = registerQualityHistoryTool(server, getEvidenceRepo);
 var toolStrategyEffectiveness = server.tool("get_strategy_effectiveness", "Get strategy performance data \u2014 actual vs expected improvement, compliance rate", {
   min_executions: external_exports.number().int().min(1).default(5).describe("Minimum executions required to include a strategy")
 }, { readOnlyHint: true }, async ({ min_executions }) => {

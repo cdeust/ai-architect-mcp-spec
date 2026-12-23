@@ -218,7 +218,8 @@ export function boundFullStateResponse(state) {
             });
             return shippedChars();
         };
-        keep(largestFittingCount(keep, turns.length - 1, budget));
+        // All of them do not fit: the largest count that does leaves one out at least.
+        keep(largestFittingCount(keep, turns.length, budget));
     }
     // ── Shed 3: sections[] content — strip markdown bodies, keep status rows ────
     // The work product is re-derivable from the exported PRD files; for a
