@@ -31,8 +31,10 @@ interface DependencyToken {
 }
 
 function dependencyTokens(statement: string): DependencyToken[] {
+  // Stryker disable next-line ArrayDeclaration: equivalent: any other token ends a sentence that says nothing.
   const tokens: DependencyToken[] = [];
   let link: DependencyToken["link"];
+  // Stryker disable next-line BooleanLiteral: equivalent: before the first sentence no item was named that its text could take the place of.
   let begins = true;
   for (const { groups } of statement.matchAll(STATEMENT_PARTS)) {
     const { id, word, stop, shares, relative, between, text } = groups!;
