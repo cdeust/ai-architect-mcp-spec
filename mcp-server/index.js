@@ -53364,7 +53364,7 @@ present	1	1	joins
 // packages/validation/dist/hard-output-rules/rules/table-findings.js
 var { decide: decide5, select: select2 } = provedTable("the findings on tables", TABLE_FINDINGS_TABLE);
 var naming = (first, last) => decide5("run", [first <= last, first === last, last === first + 1]);
-var joinsRun = (last, one) => decide5("present", [last !== void 0, last !== void 0 && one === last + 1]) === "joins";
+var joinsRun = (last, one) => decide5("present", [last !== void 0, last === one - 1]) === "joins";
 var isUnanswered = (actions, isAnswer) => decide5("mitigation", [actions.length > 0, select2(actions, isAnswer).found]) === "missing";
 var isUntraced = ({ hasRequirements, hasSource }) => decide5("traceability", [hasRequirements, hasSource]) === "untraced";
 

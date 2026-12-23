@@ -23,7 +23,7 @@ export const naming = (first: number, last: number): Naming =>
 
 /** Whether a number that a section uses is named with those before it: `last` ends the open run, if one is open. */
 export const joinsRun = (last: number | undefined, one: number): boolean =>
-  decide("present", [last !== undefined, last !== undefined && one === last + 1]) === "joins";
+  decide("present", [last !== undefined, last === one - 1]) === "joins";
 
 /**
  * Whether a row of a table of risks says nothing of what is done.

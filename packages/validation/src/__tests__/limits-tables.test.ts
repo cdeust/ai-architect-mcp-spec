@@ -113,6 +113,7 @@ describe("what reads the findings on tables from numbers and cells", () => {
     expect(other.naming(1, 9)).toBe("one");
     expect(other.isUnanswered(["no"], isAnswer)).toBe(false);
     expect(other.joinsRun(4, 9)).toBe(true);
+    expect(other.joinsRun(undefined, 9)).toBe(false);
     const none = await findingsWith(TABLE_FINDINGS_TABLE.replace("run\t1\t0\t0\tends\n", "").replace("mitigation\t1\t0\tmissing\n", "")
       .replace("present\t1\t0\tbegins\n", ""));
     expect(() => none.naming(1, 9)).toThrow('has no line that begins with "run\t1\t0\t0\t"');
