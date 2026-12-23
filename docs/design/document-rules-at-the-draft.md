@@ -1,0 +1,85 @@
+# A rule on the whole document is held to the draft that breaks it
+
+- **Date:** 2026-12-22
+- **Decided by:** cdeust, who asked that Spec return no more false refusals.
+- **Applies to:** the document-level rules of `@prd-gen/validation`
+  (`DOCUMENT_LEVEL_RULES`, 13 rules) in a planning run, and `validate_prd_document`.
+
+## Context
+
+Thirteen rules read the whole PRD: a criterion for each requirement, a test for each
+criterion, a bound for each quality. They ran once, on the finished document, after every
+section was drafted and every claim judged. A violation found there refuses the Define, and
+nothing repairs it: the revision rounds answer the judges, not these rules.
+
+A real Define was replayed on 22 December 2026 to measure what refuses it: Intent
+`launcher-root-cucumber-proof` of architect-os, the policy, the code observations and the
+bundle of commit `5eeef8a`.
+
+| Measure | Value |
+|---|---|
+| Sections accepted at their first draft | 11 of 11 |
+| Claims judged | 31: 16 `PASS`, 15 `SPEC-COMPLETE`, no `FAIL`, no `INCONCLUSIVE` |
+| Status of the run | `needs_attention`: refused |
+| Finding of the scope review | A missing edge case. Justified, and the revision rounds repair it |
+| Finding of a document rule | `measurable_requirements`, on NFR-002. **False**, and no round follows it |
+
+NFR-002 says: "Minimal edit: in `step-admission.ts`, only the `LAUNCHER_CHECKOUT`
+calculation and the imports it needs change. Measured by reading the diff of that file."
+The rule read "minimal" as a quality without a bound. The sentence gives the bound: it names
+the whole set of what may change.
+
+Checking the rules against the kinds of PRD found a second false refusal. A `proposal` and a
+`poc` have no testing section, and `ac_to_test_coverage` asks every document for a test of
+each criterion: no Define of these two kinds could pass.
+
+The stand-in models of the replay are not the hosted ones, so its verdicts are no measure of
+the hosted judges. The rules are deterministic: what they refuse does not depend on a model.
+
+## Decision
+
+1. **A set named whole bounds an extent.** "Minimal" beside *only*, *nothing else*, *no
+   other*, *uniquement*, *aucun autre* and their like (`exclusiveTerms`) is measurable: the
+   diff decides. It bounds no other quality: "fast, only for admins" is still refused. The
+   text of a code span is not read, as before.
+2. **A rule is not held against a document that cannot satisfy it.** Three rules ask for
+   something a later section brings: `fr_to_ac_coverage` and `ac_numbering` the acceptance
+   criteria, `ac_to_test_coverage` the testing section. `applicableDocumentRules` leaves such
+   a rule out when the plan holds no such section. A section that is planned and failed still
+   counts: the rule applies.
+3. **The other rules run on each draft of a planning run**, beside the sections that passed
+   before it. A violation goes back to the drafter of the section that brings it, like those
+   of its own rules, within its three attempts. It is found before the next section is paid
+   for. The finished document is still checked whole.
+4. **The room of these messages is reserved** in the share of each section, like those of
+   the Define projection, on a draft that breaks the most of them. A retry never outgrows one
+   model action.
+5. **`validate_prd_document` accepts the kind of the PRD** (`prd_context`), so a proposal
+   checked by hand gets the answer its run gets. Without it, every rule applies, as before.
+6. **User stories no longer ask for criteria.** Their guidance asked for an "AC-XXX list per
+   story" while the common rules say to define each identifier once: a drafter that obeyed
+   both could not. The guidance now asks for the requirements a story serves.
+
+An interactive run is not changed at the draft: its operator reads the report and decides.
+
+### What was rejected
+
+- *Another revision round for these rules.* A round judges the whole document again: the
+  price of the review, for a defect a pattern finds in the draft.
+- *Removing "minimal" from the lexicon.* "The interface is minimal" states nothing a reader
+  can decide. The rule is right there.
+- *Making these findings advisory.* A requirement without a criterion then reaches the
+  operator as a finished Define.
+
+## Result
+
+Measured on the texts of the same replay, with this change:
+
+| Text | Before | After |
+|---|---|---|
+| The 11 sections, each checked when drafted | not checked | no violation |
+| The finished document | refused (`measurable_requirements`) | no blocking violation |
+| The same requirements and criteria as a `proposal` or a `poc` | refused (`ac_to_test_coverage`) | no blocking violation |
+
+What this does not show: how often a hosted drafter breaks one of these rules, and how many
+attempts it needs to repair it. The attempt log of each section records it.

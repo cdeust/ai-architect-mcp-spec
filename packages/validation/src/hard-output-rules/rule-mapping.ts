@@ -145,7 +145,7 @@ export function rulesForSection(sectionType: SectionType): HardOutputRule[] {
  * Rules that must be validated across the entire document (cross-section).
  *
  * This list DRIVES `validateDocument`'s cross-section pass: every member must
- * have an entry in DOCUMENT_LEVEL_CHECKS (hard-output-rules/index.ts), which
+ * have an entry in DOCUMENT_LEVEL_CHECKS (document-checks.ts), which
  * is a total Record over this tuple. A rule declared here without a checker is
  * a compile error, and adding one requires no edit to the dispatch loop
  * (coding-standards §1.2 OCP).

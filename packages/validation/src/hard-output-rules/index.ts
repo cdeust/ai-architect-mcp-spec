@@ -14,21 +14,13 @@ import {
   type DocumentLevelRule,
 } from "./rule-mapping.js";
 
-// Document-level dependency targets (#118)
-import { checkDocumentDependencyTargetsDefined } from "./rules/dependency-target-rules.js";
-// Document-level measurable requirements (#118)
-import { checkDocumentMeasurableRequirements } from "./rules/measurable-requirement-rules.js";
-import { checkDocumentTestableAcceptanceCriteria } from "./rules/testable-acceptance-criteria-rules.js";
-import { checkDocumentContradictoryRequirements } from "./rules/contradictory-requirement-rules.js";
-import { checkPrdDefinitions, checkPublicationPolicy } from "./rules/define-readiness.js";
-import { checkDocumentConsistentControlNames } from "./rules/control-name-rules.js";
+import { checkDocumentRule, type DocumentSections } from "./document-checks.js";
 
 // SP Rules
 import {
   checkSPArithmetic,
   checkSPNotInFRTable,
   checkUnevenSPDistribution,
-  checkDocumentSPArithmetic,
 } from "./rules/sp-rules.js";
 
 // Quality Rules
@@ -36,7 +28,6 @@ import {
   checkNoSelfReferencingDeps,
   checkMetricsDisclaimer,
   checkHonestVerificationVerdicts,
-  checkDocumentVerificationVerdicts,
   checkRiskMitigationCompleteness,
   checkDeploymentRollbackPlan,
 } from "./rules/quality-rules.js";
@@ -47,7 +38,6 @@ import {
   checkFRTraceability,
   checkDuplicateRequirementIds,
   checkFRNumberingGaps,
-  checkDocumentACConsistency,
 } from "./rules/numbering-rules.js";
 
 // Database Rules
@@ -62,7 +52,6 @@ import {
 import {
   checkNoPlaceholderTests,
   checkTestTraceabilityIntegrity,
-  checkDocumentTestTraceability,
 } from "./rules/test-rules.js";
 
 // Architecture Rules
@@ -81,12 +70,6 @@ import {
   checkSolidCompliance,
   checkCodeReusability,
 } from "./rules/code-quality-rules.js";
-
-// Coverage Rules — document-level
-import {
-  checkDocumentFRToACCoverage,
-  checkDocumentACToTestCoverage,
-} from "./rules/coverage-rules.js";
 
 // Security Rules
 import {
@@ -381,50 +364,13 @@ export function validateSection(
 /**
  * Validate an entire PRD document with cross-section rules.
  * Runs section-level validation on each section, then document-level checks
- * (SP arithmetic across all stories, cross-file AC numbering, etc.).
+ * (SP arithmetic across all stories, cross-file AC numbering, etc.): every
+ * one of them, or the `rules` given (applicableDocumentRules, for a document
+ * whose kind or progress leaves a section out).
  */
-/** Everything a cross-section checker may read. */
-interface DocumentCheckInput {
-  readonly sections: ReadonlyArray<{ type: SectionType; content: string }>;
-  readonly combinedContent: string;
-}
-
-/**
- * Cross-section checker for every rule in DOCUMENT_LEVEL_RULES.
- *
- * Total by construction: `Record<DocumentLevelRule, …>` makes a rule declared
- * document-level without a checker a compile error, which is the drift this
- * table was added to close — DOCUMENT_LEVEL_RULES previously listed 7 rules
- * while validateDocument hand-called 6, and nothing detected the gap because
- * the constant had no consumer.
- *
- * source: coding-standards §1.2 OCP — new document rule = one list entry +
- *   one table entry, zero edits to the dispatch loop.
- */
-const DOCUMENT_LEVEL_CHECKS: Readonly<
-  Record<DocumentLevelRule, (input: DocumentCheckInput) => HardOutputRuleViolation[]>
-> = {
-  sp_arithmetic: ({ sections }) => checkDocumentSPArithmetic(sections),
-  ac_numbering: ({ combinedContent }) =>
-    checkDocumentACConsistency(combinedContent),
-  honest_verification_verdicts: ({ sections }) =>
-    checkDocumentVerificationVerdicts(sections),
-  test_traceability_integrity: ({ sections }) =>
-    checkDocumentTestTraceability(sections),
-  fr_to_ac_coverage: ({ sections }) => checkDocumentFRToACCoverage(sections),
-  ac_to_test_coverage: ({ sections }) => checkDocumentACToTestCoverage(sections),
-  dependency_targets_defined: ({ sections }) =>
-    checkDocumentDependencyTargetsDefined(sections),
-  measurable_requirements: ({ sections }) => checkDocumentMeasurableRequirements(sections),
-  testable_acceptance_criteria: ({ sections }) => checkDocumentTestableAcceptanceCriteria(sections),
-  contradictory_requirements: ({ sections }) => checkDocumentContradictoryRequirements(sections),
-  missing_prd_definitions: ({ sections }) => checkPrdDefinitions(sections),
-  contradictory_publication_policy: ({ sections }) => checkPublicationPolicy(sections),
-  consistent_control_names: ({ sections }) => checkDocumentConsistentControlNames(sections),
-};
-
 export function validateDocument(
-  sections: ReadonlyArray<{ type: SectionType; content: string }>,
+  sections: DocumentSections,
+  rules: readonly DocumentLevelRule[] = DOCUMENT_LEVEL_RULES,
 ): ValidationReport {
   const allViolations: HardOutputRuleViolation[] = [];
   const allRulesChecked = new Set<HardOutputRule>();
@@ -439,8 +385,6 @@ export function validateDocument(
   }
 
   // Document-level cross-section checks
-  const combinedContent = sections.map((s) => s.content).join("\n\n");
-
   const addDocCheck = (
     rule: HardOutputRule,
     violations: HardOutputRuleViolation[],
@@ -454,9 +398,8 @@ export function validateDocument(
     }
   };
 
-  const input: DocumentCheckInput = { sections, combinedContent };
-  for (const rule of DOCUMENT_LEVEL_RULES) {
-    addDocCheck(rule, DOCUMENT_LEVEL_CHECKS[rule](input));
+  for (const rule of rules) {
+    addDocCheck(rule, checkDocumentRule(rule, sections));
   }
 
   // Remove violated rules from passed set

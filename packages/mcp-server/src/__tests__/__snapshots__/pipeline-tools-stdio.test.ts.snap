@@ -192,6 +192,20 @@ exports[`lists the complete MCP tool descriptors 1`] = `
             "maxItems": 200000,
             "type": "array",
           },
+          "prd_context": {
+            "description": "The kind of the PRD. A cross-section check that only a section this kind does not have can satisfy is left out: a proposal or a poc has no testing section, so its criteria name no test. Without it, every check applies.",
+            "enum": [
+              "proposal",
+              "feature",
+              "bug",
+              "incident",
+              "poc",
+              "mvp",
+              "release",
+              "cicd",
+            ],
+            "type": "string",
+          },
           "sections": {
             "description": "Array of PRD sections to validate",
             "items": {

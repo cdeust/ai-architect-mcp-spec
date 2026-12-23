@@ -13,7 +13,8 @@
 
 import type { JudgeVerdict } from "@prd-gen/core";
 import { jiraTicketsRefusal } from "../jira-refusal.js";
-import { validateDefineReadiness, validateDocument } from "@prd-gen/validation";
+import { validateDefineReadiness } from "@prd-gen/validation";
+import { runDocumentReport } from "../document-rules.js";
 import { findDefineDecisionConflicts } from "../define-decisions.js";
 import { documentSections } from "../section-plan.js";
 import { semanticReviewFindings } from "../semantic-review.js";
@@ -225,7 +226,7 @@ export function refreshDefineOutcome(state: PipelineState, findings: ReturnType<
   const added = findings.map(({ message }) => message).filter(message => !recorded.has(message));
   if (added.length === 0) return state;
   const reasons = [...priorReasons, ...added];
-  const report = validateDocument(documentSections(state.sections));
+  const report = runDocumentReport(state.sections);
   const recalculated = ["Self-check complete", "Hard-output score: ", DETERMINISTIC_VIOLATIONS_PREFIX];
   const summary = pending.summary.split("\n").filter(line =>
     !recalculated.some(prefix => line.startsWith(prefix))).join("\n");

@@ -129,10 +129,15 @@ export function unseenViolation(state: PipelineState, section: SectionType, draf
     "Write plain text: no invisible character, no tab, no carriage return alone, and no emoji presentation selector U+FE0F after an emoji."];
 }
 
+/** The identifiers `text` defines, as the draft of `section`. */
+export function definedIds(section: SectionType, text: string): string[] {
+  const { requirements, acceptance } = projectDefineDocument([{ type: section, content: text }]);
+  return [...requirements, ...acceptance].map(({ id }) => id);
+}
+
 /** The draft of `section` that names each item `text` defines in the most rules: every identifier kept, with no statement and no reference. */
 export function emptiedDefinitions(section: SectionType, text: string): string {
-  const { requirements, acceptance } = projectDefineDocument([{ type: section, content: text }]);
-  return [...requirements, ...acceptance].map(({ id }) => `- ${id}:`).join("\n");
+  return definedIds(section, text).map((id) => `- ${id}:`).join("\n");
 }
 
 /**

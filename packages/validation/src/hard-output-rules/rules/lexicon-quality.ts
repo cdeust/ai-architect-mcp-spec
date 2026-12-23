@@ -2,7 +2,8 @@ import type { LexiconConcept } from "./lexicon-types.js";
 
 /**
  * Bilingual concept groups consumed by senior-quality-rules.ts,
- * `unboundedQualityTerms` by measurable-requirement-rules.ts,
+ * `unboundedQualityTerms`, `extentTerms` and `exclusiveTerms` by
+ * measurable-requirement-rules.ts,
  * `untestableOutcomeTerms` by testable-acceptance-criteria-rules.ts,
  * `quantityUnits` by contradictory-requirement-rules.ts, and `controlNouns`
  * by control-name-rules.ts.
@@ -72,6 +73,16 @@ export const QUALITY_LEXICON = {
       "performante",
       "significatif",
       "significative",
+    ],
+  },
+  /** The unbounded terms that say how much, not how well: a set that is named whole bounds them. */
+  extentTerms: { en: ["minimal"], fr: [] },
+  /** Words that say a set is named whole ("only the import changes"). */
+  exclusiveTerms: {
+    en: ["only", "solely", "exclusively", "nothing else", "nothing but", "no other"],
+    fr: [
+      "seul", "seule", "seuls", "seules", "seulement", "uniquement", "exclusivement",
+      "rien d'autre", "rien d’autre", "aucun autre", "aucune autre",
     ],
   },
   /**

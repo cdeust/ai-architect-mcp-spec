@@ -259,7 +259,7 @@ cd ai-architect-mcp-spec/mcp-server
 npm ci --omit=dev
 ```
 
-Configure the host to start `node /absolute/path/to/ai-architect-mcp-spec/mcp-server/index.js --profile verifier`. Call `validate_prd_section` with `section_type` and `content`. To check cross-section traceability, pass `sections` as an array of objects with `type` and `content` to `validate_prd_document`. [Request schemas](packages/mcp-server/src/index.ts)
+Configure the host to start `node /absolute/path/to/ai-architect-mcp-spec/mcp-server/index.js --profile verifier`. Call `validate_prd_section` with `section_type` and `content`. To check cross-section traceability, pass `sections` as an array of objects with `type` and `content` to `validate_prd_document`, and the kind of the PRD as `prd_context`: a `proposal` or a `poc` has no testing section, so no test is asked of its criteria. [Request schemas](packages/mcp-server/src/index.ts)
 
 ### Full profile in Claude Code
 

@@ -6,6 +6,13 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Rules on the whole document, without false refusals
+
+- **"Minimal" is measurable beside a set named whole.** `measurable_requirements` refused "Minimal edit: only the `LAUNCHER_CHECKOUT` calculation and the imports it needs change", whose bound is that set, and with it a hosted Define whose 31 claims had all been accepted. *Only*, *nothing else*, *no other*, *uniquement*, *aucun autre* and their like now bound an extent, and no other quality: "fast, only for admins" is still refused.
+- **A `proposal` or a `poc` can pass.** These kinds have no testing section, and `ac_to_test_coverage` asked them for a test of each criterion. A rule that only a section outside the plan can satisfy is no longer held against a run. `validate_prd_document` accepts the kind as `prd_context` and answers the same; without it, every rule applies as before.
+- **A planning run finds these violations when a section is drafted, not after the review.** Nothing repaired them on the finished document. They now go back to the drafter of the section that brings them, within its attempts, and the room of their messages is reserved in its share. [The decision and its measurements](docs/design/document-rules-at-the-draft.md).
+- User stories are no longer asked for an "AC-XXX list per story", which contradicted the rule that each identifier is defined once: they name the requirements they serve.
+
 ### Judge replies and the room of the reviews
 
 - **A judge reply that cannot be read is no longer a refusal of the text.** In a planning run, a judge that answered prose, nothing, or left out a claim gave that claim an `INCONCLUSIVE` verdict, which opened a revision of a sound text and spent one of its two rounds. The judge is now asked once more, for the claims it left unread only, in a batch of its own (`_retry_1`). If they are still unread the run ends `failed` with `judge_reply_unreadable`, naming the judge, its model and the claims. In an interactive run, whose policy blocks on `FAIL` alone, such a Define reached the operator as reviewed; it now stops the same way. In a hosted Define, an `INCONCLUSIVE` a judge gave is still a finding. Runs without `plan_step` keep reporting such a claim as `INCONCLUSIVE`.

@@ -8,8 +8,9 @@
  * MAX_RESPONSE_CHARS (#125, page-validation-report.ts).
  */
 import type { McpServer, RegisteredTool } from "@modelcontextprotocol/sdk/server/mcp.js";
-import { SectionTypeSchema } from "@prd-gen/core";
-import { validateDocument, validateSection } from "@prd-gen/validation";
+import { PRDContextSchema, SectionTypeSchema, type PRDContext } from "@prd-gen/core";
+import { SECTIONS_BY_CONTEXT } from "@prd-gen/orchestration";
+import { applicableDocumentRules, validateDocument, validateSection } from "@prd-gen/validation";
 import { z } from "zod";
 import { BOUNDED_RESULT } from "./bounded-result.js";
 import { REPORT_PAGING_DESCRIPTION, reportPageResult } from "./page-validation-report.js";
@@ -22,6 +23,13 @@ const ItemOffsetSchema = z
   .min(0)
   .default(0)
   .describe("Index of the first report item (violations, then unresolved symbols) of the page to return");
+
+const PRDKindSchema = PRDContextSchema.optional().describe(
+  "The kind of the PRD. A cross-section check that only a section this kind does not have can satisfy is left out: a proposal or a poc has no testing section, so its criteria name no test. Without it, every check applies.",
+);
+
+/** The document-level rules a PRD of kind `context` is held to: every rule when its kind is not told. */
+const rulesOf = (context: PRDContext | undefined) => applicableDocumentRules(context ? SECTIONS_BY_CONTEXT[context] : SectionTypeSchema.options);
 
 const declared = { annotations: { readOnlyHint: true }, _meta: BOUNDED_RESULT };
 
@@ -58,12 +66,13 @@ export function registerValidationTools(server: McpServer): Record<"validate_prd
         sections: z
           .array(z.object({ type: SectionTypeSchema.describe("Section type"), content: z.string().describe("Section content") }))
           .describe("Array of PRD sections to validate"),
+        prd_context: PRDKindSchema,
         known_symbols: KnownSymbolsSchema,
         item_offset: ItemOffsetSchema,
       },
     },
-    async ({ sections, known_symbols, item_offset }) =>
-      reportPageResult(withSymbolCheck(validateDocument(sections), sections.map(({ content }) => content), known_symbols), item_offset),
+    async ({ sections, prd_context, known_symbols, item_offset }) =>
+      reportPageResult(withSymbolCheck(validateDocument(sections, rulesOf(prd_context)), sections.map(({ content }) => content), known_symbols), item_offset),
   );
   return { validate_prd_section: section, validate_prd_document: document };
 }

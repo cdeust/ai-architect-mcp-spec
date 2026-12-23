@@ -56,6 +56,7 @@ import type { SectionType } from "@prd-gen/core";
 import { promptData } from "@prd-gen/meta-prompting";
 import { documentExcerpt, extractClaimSpansFromDocument } from "@prd-gen/verification";
 import { emptiedDefinitions, projectionViolation, unseenDefinitions, unseenViolation } from "./define-draft.js";
+import { documentRuleViolations, unruledDefinitions } from "./document-rules.js";
 import { carelessRevision, revisionSectionViolations } from "./define-revision.js";
 import { sectionDraft, sectionStrategy } from "./handlers/section-generation/section-draft.js";
 import { planJudges, planPanelBudget, verifyAction, verifyIds, type JudgedSection } from "./handlers/self-check-dispatch.js";
@@ -155,8 +156,8 @@ const shareMessage = (chars: number, over: number, share: number): string =>
 /**
  * The most the retry of a revision is told of the items of the text it
  * revises: the spans refused are all back, the others lost, each definition
- * is empty in one rule and holds an unseen character in another, and the draft
- * is too long. Items a draft invents are not counted.
+ * is empty in one rule, holds an unseen character in another and breaks the
+ * rules on the whole document in the others, and the draft is too long. Items a draft invents are not counted.
  * `state` holds the sections before it as they are written. A section
  * without a text yet is told what does not depend on it: its share counts the
  * rest (the module, j + 2).
@@ -168,6 +169,7 @@ function worstRetry(state: PipelineState, section: SectionStatus, revises: strin
     ...(revises === "" ? [] : [
       ...projectionViolation(state, section.section_type, emptiedDefinitions(section.section_type, revises)),
       ...unseenViolation(state, section.section_type, unseenDefinitions(section.section_type, revises)),
+      ...documentRuleViolations(state, section.section_type, unruledDefinitions(section.section_type, revises)),
     ]),
   ];
 }

@@ -162,7 +162,7 @@ const PER_SECTION_GUIDANCE: Partial<Record<SectionType, string>> = {
   requirements:
     "Markdown table: | ID | Requirement | Priority | Depends On | Source |. SP column FORBIDDEN here. No acceptance criteria here: they are drafted in their own section.",
   user_stories:
-    "Each story: As a <role>, I want <action>, so that <outcome>. Include AC-XXX list per story.",
+    "Each story: As a <role>, I want <action>, so that <outcome>. Name the FR-XXX and NFR-XXX IDs the story serves. No acceptance criteria here: they are drafted in their own section.",
   technical_specification:
     "Show ports (interfaces in domain) + adapters (impls in infrastructure) + composition root. No framework imports in domain.",
   acceptance_criteria: [

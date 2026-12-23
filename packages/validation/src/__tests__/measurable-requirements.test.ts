@@ -967,6 +967,19 @@ describe("measurable_requirements (#118)", () => {
     ]);
   });
 
+  it("reads a set named whole as the bound of an extent, and of no other quality", () => {
+    // The first text is NFR-002 of a Define refused for it: docs/design/document-rules-at-the-draft.md.
+    for (const bounded of [
+      "Minimal edit: in `step-admission.ts`, only the `LAUNCHER_CHECKOUT` calculation and the imports it needs change.",
+      "The diff stays minimal: nothing else than the import changes.", "Modification minimal, l'import uniquement.",
+      "Le changement est minimal : aucune autre ligne ne change.", "A minimal, truly minimal edit of the import alone, and no other file.",
+    ]) expect(unboundedTermIn(bounded), bounded).toBeNull();
+    for (const [unbounded, term] of [
+      ["The edit is minimal.", "minimal"], ["Search is fast, only for admins.", "fast"], ["A minimal and easy form shows only the name.", "easy"],
+      ["The minimal edit commonly changes the import.", "minimal"], ["Minimal edit of the `only` flag.", "Minimal"],
+    ]) expect(unboundedTermIn(unbounded!), unbounded).toBe(term);
+  });
+
   it("unboundedTermIn returns the first term, case-folded by the caller", () => {
     expect(unboundedTermIn("Must be Easy to use")).toBe("Easy");
     expect(unboundedTermIn("as   needed by the admin")).toBe("as   needed");
