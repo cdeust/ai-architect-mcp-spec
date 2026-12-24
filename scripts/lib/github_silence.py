@@ -50,9 +50,9 @@ NO_TOKEN = "GH_TOKEN environment variable"
 # 155583601185 of this repository, 138688353540 of cdeust/ai-architect-mcp-codebase, 149208933733, 155416347138 and
 # 155424470322 of cdeust/architect-os); what git 2.43.0 writes, by https and by ssh, when a server refuses the
 # connection, resets it, closes it before its answer or in the middle of it, or goes silent (measured on 24 December
-# 2026 against a server on the same machine, and played again by scripts/tests/test_ci_no_answer.py); the names of
-# errors in https://nodejs.org/api/errors.html#common-system-errors; "Failed to resolve action download info", which
-# the runner writes for an answer that is no refusal, in https://github.com/actions/runner,
+# 2026 against a server on the same machine, and played again by scripts/tests/test_ci_no_answer_of_git.py); the names
+# of errors in https://nodejs.org/api/errors.html#common-system-errors; "Failed to resolve action download info",
+# which the runner writes for an answer that is no refusal, in https://github.com/actions/runner,
 # src/Runner.Worker/ActionManager.cs.
 NO_SERVICE = re.compile(
     r"Failed to connect|Could(?:n't connect| not resolve host)|Connection (?:reset|refused|closed)|timed out"
