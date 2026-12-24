@@ -212,7 +212,8 @@ CodeQL says of such a checkout in ai-architect-mcp-codebase. It does not read th
 - **After a merge by the resolver,** the run has the commit that `main` had before. Each job checks
   that one out, then `scripts/ci_merged_commit.sh` fetches the history of `main` alone and takes the
   merge from there, as `gate-proof.yml` does. The job is red on a commit that `main` does not have.
-  A checkout keeps no credential here, so in a private repository that step could not read the history.
+  No checkout of a workflow keeps the token of its job, which every later program could read in a
+  file, so in a private repository that step could not read the history.
   `gh` gives git the token of the step when the server asks for one, and no step that runs the tests
   has it.
 - **The tested receipt** takes the head of the pull request from the event of the run, or a merge in

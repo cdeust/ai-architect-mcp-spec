@@ -115,6 +115,19 @@ class NoJobIsToldWhatToTestTests(unittest.TestCase):
                 others = [ref for ref in named if ref not in self.ALLOWED]
                 self.assertEqual(others, self.OWN.get(workflow.name, []))
 
+    def test_no_checkout_keeps_the_token_of_its_job(self):
+        """By default it writes the token in a file that git reads, where every later program of the job can read it.
+        source: the log of job 159283975870 of ai-architect-mcp-codebase, `persist-credentials: true`"""
+        found = 0
+        for workflow in WORKFLOWS.glob("*.yml"):
+            for name, steps in self.jobs(workflow.stem).items():
+                for step in steps:
+                    if "actions/checkout@" in step.get("uses", ""):
+                        found += 1
+                        with self.subTest(workflow.name, job=name):
+                            self.assertIs(step.get("with", {}).get("persist-credentials"), False)
+        self.assertGreater(found, 0)
+
     def test_no_job_of_the_pull_request_pipeline_names_a_commit(self):
         steps = [step for steps in self.jobs("pipeline").values() for step in steps]
         checkouts = [step for step in steps if "actions/checkout@" in step.get("uses", "")]
