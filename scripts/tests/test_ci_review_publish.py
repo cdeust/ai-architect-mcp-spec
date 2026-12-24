@@ -159,6 +159,7 @@ class VerdictTests(PublishCase):
         text, _ = self.publish(
             earlier=[{"id": 1, **blocker()}], parts="[]",
             INPUT_REFUSED="true", INPUT_COMPLETE="false", INPUT_CUT="the pull request carries terminal control bytes",
+            SESSIONS="skipped",
         )
         self.assertEqual(self.said["verdict"], "block")
         self.assertIn("review input refused", text)
@@ -212,8 +213,8 @@ class VerdictTests(PublishCase):
         self.assertEqual(self.result["attempts"], [1, 2])
 
     def test_a_result_names_the_attempts_whose_answers_it_holds(self):
-        self.publish(None, [review(), None, review()], SESSIONS="failure", ATTEMPT="12")
-        self.assertEqual(self.result["attempts"], [1, 3, 12])
+        self.publish(None, [review(), None, review()], SESSIONS="failure", ATTEMPT="8")
+        self.assertEqual(self.result["attempts"], [1, 3, 8])
         self.publish(None, None, SESSIONS="failure", ATTEMPT="2")
         self.assertEqual(self.result["attempts"], [2], "another input was read before: its result stands")
 

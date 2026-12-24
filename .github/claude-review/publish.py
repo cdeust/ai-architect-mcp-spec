@@ -89,7 +89,7 @@ class Unanswered(Refused):
 
     def __init__(self, reasons: dict[str, str]) -> None:
         super().__init__("; ".join(f"{where}: {why}" if where else why for where, why in reasons.items()))
-        self.parts = ", ".join(where for where in reasons if where)
+        self.parts = ", ".join(reasons)  # empty for the whole one, which has no place
 
 
 def parse(raw: str) -> dict[str, Any]:
