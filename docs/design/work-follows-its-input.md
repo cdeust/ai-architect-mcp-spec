@@ -439,7 +439,7 @@ for 6.7 min expected.
 `scripts/tests/test_ci_job_retry.py` and `test_ci_job_retry_causes.py` run the program against runs,
 jobs, steps, annotations and pull requests in the shape of GitHub's API, with 6,000 runs in the
 month in one case. With the program and the table before the three other causes, the second one ends
-with 36 failures and 36 errors. `test_ci_no_answer.py` and `test_ci_no_answer_of_git.py` give each
+with 37 failures and 36 errors. `test_ci_no_answer.py` and `test_ci_no_answer_of_git.py` give each
 program that asks GitHub a silence and a refusal. That GitHub starts the job alone was seen on the
 runs a person started again: attempt 2 of run 51253860173 ran `gate-macos` and kept the 11 other
 jobs. That the end of a run started by a job's own token wakes the next workflow was measured in

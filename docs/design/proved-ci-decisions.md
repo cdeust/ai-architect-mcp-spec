@@ -736,11 +736,14 @@ record whose manifest is no object, which the comparison with this one refuses t
 "refused"` for `!= "exported"`, the two words there are. After the findings on the merge and on the
 list, 340 more in the resolver, its nine modules, `rattle_record.py`, the workflows and
 `surface.json` each fail a test, and one changes nothing: the head that a merge names is fetched
-with `main`, and git would fetch it when it is read. In `ci_job_retry.py` and `job-retry.yml`, 94
-each fail a test. Ten of these failed none at first: they changed how a job ended, what of it is
-known, or how often GitHub is asked, and the tests now have these cases. The workflow that proves,
-the job that signs and the one that merges are read by tests, which see each of 20 broken copies of
-the first and 4 of the last.
+with `main`, and git would fetch it when it is read. In the first version of `ci_job_retry.py` and
+`job-retry.yml`, 94 each fail a test. For what a job got no answer from, a script then made 976
+changes in the changed lines of 18 Python files, one at a time: a comparison, a condition, a number,
+a text, a statement left out. 37 passed at first. A test now fails for 32 of them, and two were in
+code that nothing needed, which is removed. The last three give the same answer: the text that
+stands in for one that was not read, twice, and a number of the same length as the greatest one.
+The workflow that proves, the job that signs and the one that merges are read by tests, which see
+each of 20 broken copies of the first and 4 of the last.
 
 **Changes delivered with these that decide nothing.** `excerpt` shortens what a violation quotes,
 and gives its length. `lane-ignorer.mjs` leaves out of a lane what another lane runs: a mistake
