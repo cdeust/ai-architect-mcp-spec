@@ -9,7 +9,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from resolver_played import HEAD, MERGED, OLD_HEAD, REPO, FakeGitHub, event, gate_run, resolver, review_run
+from resolver_played import HEAD, MERGED, OLD_HEAD, REPO, FakeGitHub, attempt, event, gate_run, resolver, review_run
 
 TESTS = "Test the confirmed protected merge commit"
 HAS_A_PUSH = "An exact-SHA main push Pipeline already exists"
@@ -37,7 +37,7 @@ def merged(**given):
 
 class MergeIsTestedTests(unittest.TestCase):
     def of(self, api, source=None, started_again=False):
-        result = resolver()["resolve"](event(source or gate_run()), REPO, api, started_again)
+        result = resolver()["resolve"](event(source or gate_run()), REPO, api, attempt(2 if started_again else 1))
         self.assertEqual((result["tested_sha"], result["pr_number"]), (MERGED, "7"))
         self.assertEqual(result["run_tests"], "true" if result["reason"] == TESTS else "false")
         return result["reason"]

@@ -26,8 +26,8 @@ def run_main(outcome, attempt="1", woken_by="workflow_run"):
     if outcome == "git":
         outcome = ns["GitError"]("git fetch: a\n::set-output name=run_tests::true. Run this job again")
 
-    def resolve(event, repository, api, started_again):
-        assert started_again is (attempt != "1")
+    def resolve(event, repository, api, started):
+        assert started == ("900", int(attempt)), started
         if isinstance(outcome, tuple):
             kind, said = outcome
             raise ns[kind](said)
@@ -46,6 +46,7 @@ def run_main(outcome, attempt="1", woken_by="workflow_run"):
             "GITHUB_REPOSITORY": "o/r",
             "GH_TOKEN": "t",
             "GITHUB_OUTPUT": str(output),
+            "GITHUB_RUN_ID": "900",
             "GITHUB_RUN_ATTEMPT": attempt,
         }
         out, err = io.StringIO(), io.StringIO()
@@ -105,7 +106,9 @@ WAITS = (
     "merge held: this pull request is closed, or a draft. Its Pipeline runs again once it is reopened or marked as ready",
     "merge held: the title of this pull request says so. Once it no longer does, run the Pipeline of its head again",
     "merge held: a label of this pull request says so. Once it is taken off, run the Pipeline of its head again",
-    "merge held: gate has not succeeded on this head",
+    "merge held: no gate of this pull request ran on this head",
+    "merge held: the last gate of this pull request has not ended on this head",
+    "merge held: the last gate of this pull request did not succeed on this head. An older one that did is no longer asked: ",
     "merge held: no pull request of this repository into main has this head now",
     "merge held: no Claude review ran on this head",
     "merge held: the last request for a Claude review of this head has no review yet. Run the request again",
@@ -141,14 +144,18 @@ class HeldMergeTests(unittest.TestCase):
         waiting = {outcome for outcome, said in says.items() if said.startswith("merge held: ")}
         self.assertEqual({outcome for outcome in says if outcome.startswith("hold_")}, waiting)
         self.assertEqual(set(says) - waiting, {"refuse_old_rules"})
-        # Beside what the table says, three things that GitHub says hold a merge.
+        # So has every answer of the table about a gate, but the two that name one to judge.
+        table = (ROOT / ".github/claude-review/gate-run.table.tsv").read_text()
+        words = {line.split("\t")[-1] for line in table.splitlines() if re.match(r"judged\t[01]", line)}
+        self.assertEqual(words - {"this", "unnamed"}, set(ns["GATE_WAITS"]))
+        # Beside what the tables say, two things that GitHub says hold a merge.
         source = ns.source()
         table = source[source.index("HOLDS = {") : source.index("\n}\n", source.index("HOLDS = {"))]
         self.assertEqual(
             set(re.findall(r'"(merge held: [^"{.]*)', source.replace(table, ""))),
             {
                 "merge held: no pull request of this repository into main has this head now",
-                "merge held: gate has not succeeded on this head",
+                "merge held: ",
                 "merge held: GitHub refused the merge (",
             },
         )

@@ -44,22 +44,22 @@ Refused: verification_policy/proofs/Reading.antt
    columns = 2;
 --- a/gate_run/src/tables.rt
 +++ b/gate_run/src/tables.rt
-@@ -36,5 +36,5 @@
+@@ -50,5 +50,5 @@
      #[total]
      fn name() -> &'static str {
 -        "whose\t"
-+        "held\t"
++        "judged\t"
      }
  
 --- a/gate_run/specs/Lib.antt
 +++ b/gate_run/specs/Lib.antt
-@@ -74,5 +74,5 @@
+@@ -97,5 +97,5 @@
  abbrev pub whose_section : Section
  whose_section = record {
 -  name = ascii "whose\t";
-+  name = ascii "held\t";
-   title =
-     ascii "is_gate\tended_well\tfrom_here\tsame_branch\tsame_head\tnames_one\tsame_number\twhose";
++  name = ascii "judged\t";
+   title = ascii "is_gate\tfrom_here\tsame_branch\tsame_head\tnames_one\tsame_number\twhose";
+   columns = 6;
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
 @@ -146,5 +146,5 @@

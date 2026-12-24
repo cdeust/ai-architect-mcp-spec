@@ -10,7 +10,7 @@ says what its facts mean. What it answers is said by the table alone.
 
   admitted      whether a pull request of this author can start a model    (ci_review_budget.py)
   candidate     whether a review can be asked for a pull request           (ci_review_budget.py)
-  found         whether the head of a request has one to review            (ci_review_budget.py)
+  found         whether the branch of a request has one to review            (ci_review_budget.py)
   admission     whether a request for a review calls the model             (ci_review_budget.py)
   standing      what the result of an earlier review is to a later one     (ci_review_later.py)
   scope         whether a later review starts from the last one            (ci_review_later.py)

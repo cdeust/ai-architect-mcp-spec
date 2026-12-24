@@ -1,10 +1,12 @@
-//! Which run of the gate a pull request is merged on, each decision for every combination of what GitHub says.
+//! Which pull request the resolver looks at, and which run of the gate it is merged on, each decision for every
+//! combination of what GitHub says.
 //!
 //! A commit can be the head of several pull requests: that of another branch, or of the same branch into another base.
 //! The gate of each judges another merge, and GitHub keeps them all with the commit. `whose` says of one run whether
-//! it is the gate of this pull request, and `judged` which one its merge rests on. Each is proved to be its
-//! specification. `proofs/Runs.antt` says what they come to over any number of runs: a pull request is merged only on a
-//! gate that GitHub says ran for it, and those of the others count for nothing.
+//! it is the gate of this pull request, and `judged` what its merge rests on: the last one that is not another's.
+//! `turn` says which of the pull requests of the commit is looked at, and when. Each is proved to be its specification.
+//! `proofs/Runs.antt` says what they come to over any number of runs: a pull request is merged only on the last gate
+//! that GitHub says ran for it, whatever became of the older ones and of those of the others.
 //!
 //! `main` is proved to write `specs.output` and nothing else. `.github/claude-review/gate-run.table.tsv` is that
 //! output, and `.github/claude-review/gate_run.py` reads each decision from there.
@@ -14,16 +16,13 @@
 mod tables;
 
 use decision_table::{print, push_table};
-use row_search::TallyTable;
-use tables::{JudgedTable, WhoseTable};
+use tables::{JudgedTable, TurnTable, WhoseTable};
 
 /// A run that GitHub lists for the commit of a pull request.
 #[derive(Clone, Copy)]
 pub struct Run {
     /// Its workflow is the gate, and a pull request started it.
     is_gate: bool,
-    /// It completed, with success.
-    ended_well: bool,
     /// Its branch is one of this repository,
     from_here: bool,
     /// which is that of the pull request,
@@ -39,7 +38,7 @@ pub struct Run {
 /// Which pull request a run is the gate of.
 #[derive(Clone, Copy)]
 pub enum Whose {
-    /// It is no successful gate of this one.
+    /// It is no gate of this one.
     Another,
     /// It may be of this one: GitHub names none.
     Unnamed,
@@ -50,7 +49,7 @@ pub enum Whose {
 pub fn whose(it: Run) -> Whose
     ensures { result ≡ specs.whose it }
 {
-    if !it.is_gate || !it.ended_well || !it.from_here || !it.same_branch || !it.same_head {
+    if !it.is_gate || !it.from_here || !it.same_branch || !it.same_head {
         return Whose::Another;
     }
     if !it.names_one {
@@ -59,13 +58,15 @@ pub fn whose(it: Run) -> Whose
     if it.same_number { Whose::This } else { Whose::Another }
 }
 
-/// What the runs say together.
+/// What the last run says that is not the gate of another pull request.
 #[derive(Clone, Copy)]
-pub struct Gates {
-    /// Some run is `This`.
-    some_this: bool,
-    /// Some run is `Unnamed`.
-    some_unnamed: bool,
+pub struct Last {
+    /// There is one.
+    is_there: bool,
+    completed: bool,
+    succeeded: bool,
+    /// It is `This`.
+    names_this: bool,
 }
 
 /// What the merge rests on.
@@ -73,19 +74,64 @@ pub struct Gates {
 pub enum Rests {
     /// Nothing yet: it waits for a gate.
     OnNone,
+    /// The last one has not ended, and its end wakes the resolver.
+    OnRunning,
+    /// It ended without success. An older one that succeeded does not stand in for it.
+    OnFailed,
     /// A run that does not say what it judged, which no merge is made on.
     OnUnnamed,
     OnThis,
 }
 
 #[total]
-pub fn judged(it: Gates) -> Rests
+pub fn judged(it: Last) -> Rests
     ensures { result ≡ specs.judged it }
 {
-    if it.some_this {
-        return Rests::OnThis;
+    if !it.is_there {
+        return Rests::OnNone;
     }
-    if it.some_unnamed { Rests::OnUnnamed } else { Rests::OnNone }
+    if !it.completed {
+        return Rests::OnRunning;
+    }
+    if !it.succeeded {
+        return Rests::OnFailed;
+    }
+    if it.names_this { Rests::OnThis } else { Rests::OnUnnamed }
+}
+
+/// A pull request of the commit. GitHub keeps a check with the commit, so the end of a run that was made for one can
+/// let another in.
+#[derive(Clone, Copy)]
+pub struct Candidate {
+    /// It was merged while this very job ran, in an attempt before this one.
+    merged_here: bool,
+    /// The run that woke the resolver was made for it.
+    is_own: bool,
+    is_open: bool,
+}
+
+/// When the resolver looks at a pull request of the commit that woke it.
+#[derive(Clone, Copy)]
+pub enum Turn {
+    /// At this one, and at no other.
+    Alone,
+    First,
+    /// Once those before it are held.
+    Later,
+    LeftOut,
+}
+
+#[total]
+pub fn turn(it: Candidate) -> Turn
+    ensures { result ≡ specs.turn it }
+{
+    if it.merged_here {
+        return Turn::Alone;
+    }
+    if it.is_own {
+        return Turn::First;
+    }
+    if it.is_open { Turn::Later } else { Turn::LeftOut }
 }
 
 #[total]
@@ -93,9 +139,9 @@ fn output() -> Vec<u8>
     ensures { result ≡ specs.output }
 {
     let mut text = Vec::new();
-    push_table::<TallyTable>(&mut text);
     push_table::<WhoseTable>(&mut text);
     push_table::<JudgedTable>(&mut text);
+    push_table::<TurnTable>(&mut text);
     text
 }
 

@@ -16,6 +16,10 @@ class PostMergeError(Exception):
     """The event cannot authorize a protected merge or a tested commit."""
 
 
+class Refused(PostMergeError):
+    """GitHub said that the request was wrong: it did nothing of what was asked."""
+
+
 class Held(PostMergeError):
     """The merge waits for a person, or for another run, and that run or what the person does asks for it again."""
 
@@ -42,8 +46,10 @@ class GitHub:
             with urlopen(request, timeout=self.timeout) as response:
                 return json.load(response)
         except HTTPError as exc:
-            # Never print headers or the untrusted response body.
-            raise PostMergeError(f"GitHub {method} {path}: HTTP {exc.code}") from exc
+            # Never print headers or the untrusted response body. An answer of the 5xx says nothing of what was done.
+            # source: https://www.rfc-editor.org/rfc/rfc9110.html#section-15
+            kind = Refused if 400 <= exc.code < 500 else PostMergeError
+            raise kind(f"GitHub {method} {path}: HTTP {exc.code}") from exc
         except (OSError, HTTPException, ValueError) as exc:
             raise PostMergeError(f"GitHub {method} {path}: unreadable response") from exc
 

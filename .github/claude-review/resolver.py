@@ -62,11 +62,11 @@ sys.meta_path.insert(0, Beside)
 
 import claude_verdict
 from gate_run import gate_of, woken_by
-from github_rest import GitHub, Held, PostMergeError, full_sha, one_line, require
+from github_rest import GitHub, Held, PostMergeError, Refused, full_sha, one_line, require
 from low_risk import is_low_risk
 from merge_hold import Asked, Wake, judges_pull_requests, merge_outcome, tester_of, thread_holds
 from merge_result import GitError, Merge, files_of, given, listed, repository_of, start_of
-from pull_request import pr_identity, pull_requests_of, review_threads
+from pull_request import Attempt, pr_identity, pull_requests_of, review_threads
 from tested_receipt import observe_after_decision
 
 # All that a merge is judged by: this folder, the files that an update may change without a review, the list of what
@@ -80,6 +80,8 @@ NEW_HEAD = (
     'branch that has had its three reviews goes on as a new one (docs/agent-guidance.md, "CI contract for agents and '
     'routines", rule 3)'
 )
+# What ends the judgement of a pull request without an answer of the tables.
+FAILURES = (PostMergeError, GitError, OSError, ValueError, LookupError, TypeError, AttributeError)
 # What the run does next for each answer of the table: whether it tests the commit of the merge, and why.
 TESTED_BY = {
     "this_run": ("true", "Test the confirmed protected merge commit"),
@@ -210,20 +212,26 @@ def let_in(judged: Judged):
         raise (Held if outcome.startswith(WAITS) else PostMergeError)(HOLDS[outcome](judged))
 
 
-def merge_open_pr(judged: Judged):
-    """Asks GitHub for the merge, unless something holds it, and gives its commit.
+def ready(judged: Judged):
+    """The pull request as it was read last, once nothing holds its merge.
 
     GitHub binds a merge to the head alone. So the rest is read again after what takes time: the base of the pull
     request, its title and its labels, its threads, and what the merge would change in main as it is then."""
     let_in(judged)
-    let_in(judged.again())
+    last = judged.again()
+    let_in(last)
+    return last.pr
+
+
+def merge(pr, repository, api):
+    """Asks GitHub for the merge, and gives its commit."""
     try:
-        result = judged.api.request(
+        result = api.request(
             "PUT",
-            f"/repos/{judged.repository}/pulls/{judged.pr['number']}/merge",
-            {"sha": judged.pr["head"]["sha"], "merge_method": "squash"},
+            f"/repos/{repository}/pulls/{pr['number']}/merge",
+            {"sha": pr["head"]["sha"], "merge_method": "squash"},
         )
-    except PostMergeError as exc:
+    except Refused as exc:
         # 405: GitHub refuses the merge while a required status check of main
         # is pending or missing (the Pipeline's `merge` until the ruleset is
         # applied). Held: the completion of that check wakes the resolver again.
@@ -257,34 +265,61 @@ def pushes_of(repository, sha, api):
     )
 
 
-def resolve(event, repository: str, api: GitHub, started_again: bool):
+def judge(number, head, repository, api):
+    """The pull request, once everything lets it in. One that is merged already is asked nothing: a gate that runs again
+    would leave the commit of its merge without a test."""
+    pr = api.request("GET", f"/repos/{repository}/pulls/{number}")
+    pr_identity(pr, repository, head)
+    if pr.get("merged") is True:
+        return pr
+    commit = gate_of(pr, repository, api)
+    with repository_of(f"{SERVER}{repository}.git") as git:
+        return ready(Judged(pr, api, Git(git, head, commit)))
+
+
+def resolve(event, repository: str, api: GitHub, attempt: Attempt):
     """Merges a pull request that the run which woke this one can let in, unless something holds each of them, and says
-    who tests it. One merge, for main is another one after it: whatever else has the commit is then judged anew."""
-    woken = woken_by(event, repository, api)
-    held = []
-    for number in pull_requests_of(woken, repository, api):
+    who tests it. One merge: they have one commit, so main lacks nothing of the others after it.
+
+    What is wrong with one says nothing of the others, so they are judged too. From the merge on nothing else is: one
+    that may have been made has to be tested, so what fails there ends the run."""
+    woken, refused = woken_by(event, repository, api), []
+    for one in pull_requests_of(woken, attempt, repository, api):
+        number = one["number"]
         try:
-            return resolve_one(number, woken, repository, api, started_again)
-        except Held as exc:
-            held.append((number, exc))
-    raise held[0][1] if len(held) == 1 else Held("; ".join(f"#{number}: {exc}" for number, exc in held))
+            pr = judge(number, woken.head, repository, api)
+        except FAILURES as exc:
+            if one["merged_at"] is not None:
+                raise
+            refused.append((number, exc))
+            continue
+        merged_before = pr.get("merged") is True
+        try:
+            sha = full_sha(pr.get("merge_commit_sha")) if merged_before else merge(pr, repository, api)
+        except (Held, Refused) as exc:
+            # GitHub made no merge.
+            refused.append((number, exc))
+            continue
+        if refused:
+            print(f"::notice title=Not merged::{one_line(together(refused))}")
+        wake = Wake(merged_before, lambda: pushes_of(repository, sha, api), not woken.by_gate, attempt.number > 1)
+        return confirmed(pr, sha, wake, api)
+    raise together(refused)
 
 
-def resolve_one(number, woken, repository, api, started_again):
-    path = f"/repos/{repository}/pulls/{number}"
-    pr = api.request("GET", path)
-    pr_identity(pr, repository, woken.head)
-    judged = gate_of(pr, repository, api)
-    merged_before = pr.get("merged") is True
-    if merged_before:
-        sha = full_sha(pr.get("merge_commit_sha"))
-    else:
-        with repository_of(f"{SERVER}{repository}.git") as git:
-            sha = merge_open_pr(Judged(pr, api, Git(git, woken.head, judged)))
-    _confirm_pr_merge(path, pr, sha, api)
-    wake = Wake(merged_before, lambda: pushes_of(repository, sha, api), not woken.by_gate, started_again)
+def together(refused):
+    """What was said of each pull request, as one error: a wait if each of them waits."""
+    if len(refused) == 1:
+        return refused[0][1]
+    kind = Held if all(isinstance(exc, Held) for _, exc in refused) else PostMergeError
+    return kind("; ".join(f"#{number}: {exc}" for number, exc in refused))
+
+
+def confirmed(pr, sha, wake, api):
+    """What the next jobs are told, once GitHub confirms the merge."""
+    _confirm_pr_merge(f"/repos/{pr['base']['repo']['full_name']}/pulls/{pr['number']}", pr, sha, api)
     run_tests, reason = TESTED_BY[tester_of(sha, wake)]
-    return {"tested_sha": sha, "run_tests": run_tests, "pr_number": str(number), "reason": reason}
+    return {"tested_sha": sha, "run_tests": run_tests, "pr_number": str(pr["number"]), "reason": reason}
 
 
 def main():
@@ -301,9 +336,7 @@ def _decide():
             event,
             os.environ["GITHUB_REPOSITORY"],
             GitHub(os.environ.get("GH_TOKEN", "")),
-            # 1, then one more each time that the run is started again.
-            # source: docs.github.com, "Variables reference", `GITHUB_RUN_ATTEMPT`.
-            os.environ["GITHUB_RUN_ATTEMPT"] != "1",
+            Attempt(os.environ["GITHUB_RUN_ID"], int(os.environ["GITHUB_RUN_ATTEMPT"])),
         )
         with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
             for key, value in result.items():
@@ -316,7 +349,7 @@ def _decide():
         # main (ADR-1128). No output is written: no job runs after this one, and the run is green.
         print(f"::notice title=Merge not made::{one_line(exc)}")
         return 0
-    except (PostMergeError, GitError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+    except FAILURES as exc:
         print(f"post-merge: {one_line(exc)}", file=sys.stderr)
         return 1
 

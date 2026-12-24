@@ -3,13 +3,11 @@
 from Rattle.decision_table.specs use Fits, is_in_line, read
 from Rattle.decision_table.specs.Lemmas.Reading use reads_back
 from Rattle.gate_run.specs use
-    judged, judged_cells, judged_of, judged_section, rests_name, table, whose, whose_cells,
-    whose_name, whose_of, whose_section
+    judged, judged_cells, judged_of, judged_section, rests_name, table, turn, turn_cells, turn_name,
+    turn_of, turn_section, whose, whose_cells, whose_name, whose_of, whose_section
 from Rattle.gate_run.types use
-    Another, Gates, OnNone, OnThis, OnUnnamed, Rests, Run, This, Unnamed, Whose
-from Rattle.row_search.specs use answer_name, held, held_cells, held_section
-from Rattle.row_search.specs.Lemmas.Search use held_fits
-from Rattle.row_search.types use Tally
+    Alone, Another, Candidate, First, Last, Later, LeftOut, OnFailed, OnNone, OnRunning, OnThis, OnUnnamed, Rests,
+    Run, This, Turn, Unnamed, Whose
 from std.Bool use Bool, true
 from std.List use List, [], ◌∷◌
 from std.Option use some
@@ -22,8 +20,16 @@ whose_name_fits This = refl
 
 rests_name_fits : (it : Rests) → is_in_line (rests_name it) ≡ true
 rests_name_fits OnNone = refl
+rests_name_fits OnRunning = refl
+rests_name_fits OnFailed = refl
 rests_name_fits OnUnnamed = refl
 rests_name_fits OnThis = refl
+
+turn_name_fits : (it : Turn) → is_in_line (turn_name it) ≡ true
+turn_name_fits Alone = refl
+turn_name_fits First = refl
+turn_name_fits Later = refl
+turn_name_fits LeftOut = refl
 
 whose_fits : Fits whose_section
 whose_fits = (refl, refl, refl, λ (cells : List Bool). whose_name_fits (whose (whose_of cells)))
@@ -31,35 +37,38 @@ whose_fits = (refl, refl, refl, λ (cells : List Bool). whose_name_fits (whose (
 judged_fits : Fits judged_section
 judged_fits = (refl, refl, refl, λ (cells : List Bool). rests_name_fits (judged (judged_of cells)))
 
-pub reads_held : (it : Tally)
-    → read held_section.name (held_cells it) table ≡ some (answer_name (held it))
-reads_held it =
-    reads_back
-      []
-      held_section
-      [ whose_section, judged_section ]
-      (held_cells it)
-      tt
-      held_fits refl
+turn_fits : Fits turn_section
+turn_fits = (refl, refl, refl, λ (cells : List Bool). turn_name_fits (turn (turn_of cells)))
 
 pub reads_whose : (it : Run)
     → read whose_section.name (whose_cells it) table ≡ some (whose_name (whose it))
 reads_whose it =
     reads_back
-      [ held_section ]
+      []
       whose_section
-      [ judged_section ]
+      [ judged_section, turn_section ]
       (whose_cells it)
-      ((refl, held_fits), tt)
+      tt
       whose_fits refl
 
-pub reads_judged : (it : Gates)
+pub reads_judged : (it : Last)
     → read judged_section.name (judged_cells it) table ≡ some (rests_name (judged it))
 reads_judged it =
     reads_back
-      [ held_section, whose_section ]
+      [ whose_section ]
       judged_section
-      []
+      [ turn_section ]
       (judged_cells it)
-      ((refl, held_fits), ((refl, whose_fits), tt))
+      ((refl, whose_fits), tt)
       judged_fits refl
+
+pub reads_turn : (it : Candidate)
+    → read turn_section.name (turn_cells it) table ≡ some (turn_name (turn it))
+reads_turn it =
+    reads_back
+      [ whose_section, judged_section ]
+      turn_section
+      []
+      (turn_cells it)
+      ((refl, whose_fits), ((refl, judged_fits), tt))
+      turn_fits refl

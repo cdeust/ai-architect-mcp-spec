@@ -1,7 +1,7 @@
 """What a run that completed asks of the resolver, and the gate that a pull request is merged on.
 
-Which gate that is, is in the proved table of rattle/gate_run: one that GitHub says ran for this pull request, whatever
-else succeeded on its commit (docs/design/proved-ci-decisions.md).
+Which gate that is, is in the proved table of rattle/gate_run: the last one that GitHub says ran for this pull request,
+whatever else succeeded on its commit (docs/design/proved-ci-decisions.md).
 """
 
 from collections.abc import Callable
@@ -31,6 +31,13 @@ PIPELINE = ".github/workflows/pipeline.yml"
 PROOF = "gate-proof.yml"
 # What ends the refusal of a run whose gate.yml is not that of main: GitHub runs the next one on a new merge with main.
 NEW_GATE = "Merge main into the branch, or push to it: a new gate then judges it"
+# What is said when the merge waits for a gate, by the answer of the table.
+GATE_WAITS = {
+    "none": "no gate of this pull request ran on this head",
+    "running": "the last gate of this pull request has not ended on this head",
+    "failed": "the last gate of this pull request did not succeed on this head. An older one that did is no longer "
+    "asked: run the last one again, or push to the branch",
+}
 
 
 class Woken(NamedTuple):
@@ -100,7 +107,6 @@ def _whose(run, pr, repository):
     return PROVED.answer(
         "whose",
         run.get("path") == GATE and run.get("event") == "pull_request",
-        run.get("status") == "completed" and run.get("conclusion") == "success",
         (run.get("head_repository") or {}).get("full_name") == repository,
         run.get("head_branch") == pr["head"]["ref"],
         run.get("head_sha") == pr["head"]["sha"],
@@ -110,23 +116,27 @@ def _whose(run, pr, repository):
 
 
 def gate_of(pr, repository, api):
-    """The merge that the newest successful gate of this pull request judged.
+    """The merge that the last gate of this pull request judged, which succeeded.
 
     The gate, the review and the Pipeline finish in any order (ADR-1127). Without a gate the merge is held, and the
-    gate's own completion will wake the resolver. Another pull request can have the same commit: that of another branch,
-    of a stranger, or of this branch into another base. Its gate judged another merge, so a gate is that of the pull
-    request that GitHub names in it. One that names none says why, when there is no other."""
+    gate's own completion will wake the resolver. A pull request that is opened again has a new gate, on a merge with
+    main as it is then, so an older one that succeeded stands in for none that failed or still runs. Another pull
+    request can have the same commit: that of another branch, of a stranger, or of this branch into another base. Its
+    gate judged another merge, so it is passed over. One that names none may be of this one, and its commit says why."""
     actions = f"/repos/{repository}/actions"
-    listed = f"workflows/gate.yml/runs?head_sha={pr['head']['sha']}&event=pull_request&status=success"
-    runs = [(run, _whose(run, pr, repository)) for run in api.records(f"{actions}/{listed}", "workflow_runs")]
-
-    def some(word):
-        return lambda: PROVED.some(runs, lambda one: one[1] == word)
-
-    rests_on = PROVED.answer("judged", some("this"), some("unnamed"))
-    if rests_on == "none":
-        raise Held("merge held: gate has not succeeded on this head")
-    run = max((run for run, whose in runs if whose == rests_on), key=lambda one: one["id"])
+    asked = f"workflows/gate.yml/runs?head_sha={pr['head']['sha']}&event=pull_request"
+    newest_first = sorted(api.records(f"{actions}/{asked}", "workflow_runs"), key=lambda one: one["id"], reverse=True)
+    told = ((run, _whose(run, pr, repository)) for run in newest_first)
+    run, whose = next((one for one in told if one[1] != "another"), ({}, None))
+    rests_on = PROVED.answer(
+        "judged",
+        whose is not None,
+        run.get("status") == "completed",
+        run.get("conclusion") == "success",
+        whose == "this",
+    )
+    if rests_on in GATE_WAITS:
+        raise Held(f"merge held: {GATE_WAITS[rests_on]}")
     commit = judged_commit(run, repository)
     validate_jobs(_effective_jobs(api.records(f"{actions}/runs/{run['id']}/jobs?filter=all", "jobs"), run), commit)
     return commit

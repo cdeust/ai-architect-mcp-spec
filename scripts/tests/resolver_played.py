@@ -24,6 +24,8 @@ BRANCH = "ci/change"
 PR = 7
 GATE_RUN = 500
 REVIEW_RUN = 600
+# That of the resolver itself.
+RESOLVER_RUN = "900"
 
 
 def given(**changes):
@@ -96,6 +98,11 @@ def resolver(says=given()):
         played["repository_of"] = lambda url: nullcontext()
         played["Git"] = lambda *_: PlayedGit(says)
     return played
+
+
+def attempt(number=1):
+    """Which attempt of its run the resolver is in."""
+    return SimpleNamespace(run=RESOLVER_RUN, number=number)
 
 
 def called(commit, *files, ref=f"refs/pull/{PR}/merge"):
@@ -207,7 +214,8 @@ class FakeGitHub:
 
     `jobs_of` are the jobs of each review by its run, an approval of the head unless it says otherwise; `left` the name
     of the artifact that each one left, `started` when an attempt that is not the last of its run did, and `requests`
-    the runs that asked for a review. A list of comments is not there: nothing of the resolver may read one."""
+    the runs that asked for a review. `spans` are when each attempt of the resolver's run began and ended before this
+    one, and `fails` what a request ends with. A list of comments is not there: nothing of the resolver may read one."""
 
     def __init__(
         self,
@@ -249,9 +257,12 @@ class FakeGitHub:
         self.threads = threads  # one tuple of review threads per page
         self.pushes, self.pulls = list(pushes), pulls
         self.writes, self.asked = [], []
+        self.spans, self.fails = [], {}
 
     def request(self, method, path, body=None):
         self.asked.append(path)
+        if (method, path) in self.fails:
+            raise self.fails[method, path]
         prefix = f"/repos/{REPO}"
         if method == "PUT" and path == f"{prefix}/pulls/{PR}/merge":
             self.writes.append((method, path, body))
@@ -279,6 +290,14 @@ class FakeGitHub:
     def all_pulls(self):
         return [self.pr] if self.pulls is None else self.pulls
 
+    def resolver_jobs(self):
+        """The jobs of each attempt of the resolver's run. Those that need the one that merges began since."""
+        late, now = "2026-12-25T00:00:00Z", len(self.spans) + 1
+        rows = [("pipeline / resolve", now, "2026-12-24T01:00:00Z", late)]
+        for number, (start, end) in enumerate(self.spans, 1):
+            rows += [("pipeline / resolve", number, start, end), ("pipeline / contract", number, end, late)]
+        return [dict(zip(("name", "run_attempt", "started_at", "completed_at"), row)) for row in rows]
+
     def page_of_threads(self, variables):
         owner, name = REPO.split("/")
         assert variables == {**variables, "owner": owner, "name": name, "number": PR}
@@ -303,9 +322,10 @@ class FakeGitHub:
         url = urlsplit(path)
         asked = {name: values[0] for name, values in parse_qs(url.query).items()}
         if url.path == f"{prefix}/actions/workflows/gate.yml/runs":
-            assert asked.keys() == {"head_sha", "event", "status"} and asked["status"] == "success", asked
-            wanted = {"head_sha": asked["head_sha"], "event": asked["event"], "conclusion": "success"}
-            return [run for run in self.gate_runs if wanted.items() <= run.items()]
+            assert asked == {"head_sha": asked["head_sha"], "event": "pull_request"}, asked
+            return [run for run in self.gate_runs if asked.items() <= run.items()]
+        if path == f"{prefix}/actions/runs/{RESOLVER_RUN}/jobs?filter=all":
+            return self.resolver_jobs()
         if url.path == f"{prefix}/actions/workflows/claude-review-request.yml/runs":
             assert asked == {"event": "pull_request", "head_sha": self.pr["head"]["sha"]}
             return iter(self.requests)

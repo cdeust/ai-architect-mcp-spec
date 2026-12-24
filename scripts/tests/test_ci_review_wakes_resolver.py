@@ -1,6 +1,8 @@
 """The review's completion wakes the resolver too, so the merge does not depend on
 which of the review and the gate finishes first (ADR-1127)."""
 
+import contextlib
+import io
 from pathlib import Path
 import re
 import sys
@@ -19,6 +21,7 @@ from resolver_played import (
     WORKFLOWS,
     FakeGitHub,
     PlayedGit,
+    attempt,
     called,
     event,
     gate_jobs,
@@ -32,7 +35,10 @@ from resolver_played import (
 PIPELINE = ".github/workflows/pipeline.yml"
 NOW = "9" * 40
 NOBODY = "merge held: no pull request of this repository into main has this head now"
-NO_GATE = "merge held: gate has not succeeded on this head"
+NO_GATE = "merge held: no gate of this pull request ran on this head"
+RUNS = "merge held: the last gate of this pull request has not ended on this head"
+FAILED = "merge held: the last gate of this pull request did not succeed on this head"
+MADE = {"state": "closed", "merged": True, "merged_at": "2026-12-24T02:05:50Z", "merge_commit_sha": MERGED}
 
 
 def pipeline(number=PR, **changes):
@@ -54,6 +60,22 @@ class Github(FakeGitHub):
         super().__init__(gate_runs=list(gates), **given)
         self.pulls = [self.pr, *pulls]
 
+    def request(self, method, path, body=None):
+        """A merge of any of them, as of the first."""
+        found = re.fullmatch(rf"/repos/{REPO}/pulls/([0-9]+)/merge", path)
+        if method != "PUT" or not found or (method, path) in self.fails:
+            return super().request(method, path, body)
+        [pr] = [pr for pr in self.pulls if pr["number"] == int(found[1])]
+        self.writes.append((method, path, body))
+        pr.update(MADE)
+        return {"merged": True, "sha": MERGED}
+
+    def merges(self):
+        return [int(path.split("/")[-2]) for _, path, _ in self.writes]
+
+    def page_of_threads(self, variables):
+        return super().page_of_threads({**variables, "number": PR})
+
     def records(self, path, key=None):
         match = re.fullmatch(rf"/repos/{REPO}/actions/runs/(\d+)/jobs\?filter=all", path)
         for run in self.gate_runs:
@@ -73,21 +95,42 @@ def head_of(branch=BRANCH, sha=HEAD, repo=REPO):
 
 
 class ReviewWakesResolverTests(unittest.TestCase):
-    def resolved(self, waker, api):
+    def resolved(self, waker, api, number=1, ns=None):
         """What the resolver does when this run woke it: the pull request that it merged or found merged, or why none.
         `waits` is whether the run then ends green."""
-        ns = resolver()
+        ns = ns or resolver()
         if waker["id"] not in api.reviews and waker not in api.gate_runs:
             api.gate_runs.append(waker)
         try:
-            return ns["resolve"](event(waker), REPO, api, False)["pr_number"]
-        except ns["PostMergeError"] as refused:
-            self.waits = isinstance(refused, ns["Held"])
+            self.given = ns["resolve"](event(waker), REPO, api, attempt(number))
+            return self.given["pr_number"]
+        except (ns["PostMergeError"], OSError, KeyError) as refused:
+            self.error, self.waits = refused, isinstance(refused, ns["Held"])
             return str(refused)
 
     def held(self, waker, api, message, waits=True):
         self.assertEqual(self.resolved(waker, api)[: len(message)], message)
         self.assertEqual((self.waits, api.writes), (waits, []))
+
+    def test_an_older_gate_that_succeeded_stands_in_for_no_newer_one(self):
+        """A pull request that is closed and opened again at the same head has a new gate, on the main of then."""
+        refused = "source gate calls a workflow that is not of the commit"
+        chosen = {"path": f"{REPO}/.github/workflows/gate-proof.yml@{PROVED}", "sha": PROVED}
+        for change, said in (
+            ({"conclusion": "failure"}, FAILED),
+            ({"conclusion": "cancelled"}, FAILED),
+            ({"conclusion": "startup_failure", "referenced_workflows": []}, FAILED),
+            ({"status": "in_progress", "conclusion": None}, RUNS),
+            ({"status": "queued", "conclusion": None, "referenced_workflows": []}, RUNS),
+            ({"referenced_workflows": [chosen]}, refused),
+        ):
+            for waker in (review_run(), pipeline()):
+                for gates in ([gate_run(id=5), gate_run(id=9, **change)], [gate_run(id=9, **change), gate_run(id=5)]):
+                    with self.subTest(change=change, waker=waker["name"], first=gates[0]["id"]):
+                        self.held(waker, Github(gates), said, waits=said != refused)
+                        # And an older one of these takes nothing from one that succeeded since.
+                        api = Github([{**run, "id": 14 - run["id"]} for run in gates])
+                        self.assertEqual((self.resolved(waker, api), api.merges()), (str(PR), [PR]))
 
     def test_whichever_ends_last_the_newest_gate_of_the_pull_request_is_the_one(self):
         # Until the ruleset is applied, main requires the Pipeline's `merge` check: its
@@ -130,9 +173,8 @@ class ReviewWakesResolverTests(unittest.TestCase):
             for waker in (review_run(), pipeline(), pipeline(8), other):
                 with self.subTest(name, waker=waker["name"], id=waker["id"]):
                     self.assertEqual(self.resolved(waker, Github([gate_run(id=5), other])), str(PR))
-                    # Its own failed, or has not ended.
-                    for own in ([gate_run(id=5, conclusion="failure")], []):
-                        self.held(waker, Github([*own, other]), NO_GATE)
+                    self.held(waker, Github([gate_run(id=5, conclusion="failure"), other]), FAILED)
+                    self.held(waker, Github([other]), NO_GATE)
 
     def test_a_check_that_ends_lets_in_whatever_pull_request_has_the_commit(self):
         """GitHub keeps a required check with the commit. While that of another pull request runs there, the merge of
@@ -152,14 +194,14 @@ class ReviewWakesResolverTests(unittest.TestCase):
 
     def test_its_own_pull_request_comes_first_and_one_is_merged(self):
         decoy = pipeline(8, head_branch="decoy")
-        for waker, first in ((decoy, "8"), (pipeline(), str(PR)), (review_run(), str(PR))):
+        for waker, first in ((decoy, 8), (pipeline(), PR), (review_run(), PR)):
             with self.subTest(first=first):
-                ns, tried = resolver(), []
-                api = Github([]).another(8, head=head_of("decoy"))
-                api.gate_runs = [waker]
-                ns["resolve_one"] = lambda number, *_: tried.append(number) or {"pr_number": str(number)}
-                self.assertEqual(ns["resolve"](event(waker), REPO, api, False), {"pr_number": first})
-                self.assertEqual(tried, [int(first)])
+                ns = resolver()
+                ns["let_in"] = lambda *_: None
+                api = Github([gate_run(id=5), gate(8, 9, head_branch="decoy")]).another(8, head=head_of("decoy"))
+                self.assertEqual((self.resolved(waker, api, ns=ns), api.merges()), (str(first), [first]))
+                [other] = {PR, 8} - {first}
+                self.assertNotIn(f"/repos/{REPO}/pulls/{other}", api.asked)
 
     def test_what_holds_each_of_them_is_said(self):
         api = Github([gate_run()]).another(8, head=head_of("decoy"))
@@ -170,33 +212,153 @@ class ReviewWakesResolverTests(unittest.TestCase):
     def test_a_merge_that_was_made_is_tested_for_its_own_run_alone(self):
         """A second pull request of the branch, into another base, has the commit too: its gate and its Pipeline say
         nothing of the first one, which was merged, tested and has closed its issues."""
-        merged = {"state": "closed", "merged": True, "merged_at": "2026-12-24", "merge_commit_sha": MERGED}
         elsewhere = {"base": {"ref": "release/1.0", "repo": {"full_name": REPO}}}
         for waker in (gate(8, 9), pipeline(8)):
             with self.subTest(waker["name"]):
                 api = Github([gate_run(id=5), gate(8, 9)]).another(8, **elsewhere)
-                api.pr.update(merged)
+                api.pr.update(MADE)
                 self.held(waker, api, NOBODY)
         for waker in (gate_run(id=5), pipeline(), review_run()):
             with self.subTest(waker["name"]):
                 api = Github([gate_run(id=5), gate(8, 9)]).another(8, **elsewhere)
-                api.pr.update(merged)
+                api.pr.update(MADE)
                 self.assertEqual(self.resolved(waker, api), str(PR))
                 self.assertEqual(api.writes, [])
 
+    def test_a_merge_that_was_made_is_tested_whatever_its_gate_became(self):
+        for gates in ([], [gate_run(id=5), gate_run(id=9, conclusion="failure")], [gate_run(id=5, status="in_progress")]):
+            with self.subTest(gates=len(gates)):
+                api = Github(gates)
+                api.pr.update(MADE)
+                self.assertEqual(self.resolved(gate_run(id=11), api), str(PR))
+                self.assertEqual((self.given["tested_sha"], self.given["run_tests"]), (MERGED, "true"))
+
+    def test_a_run_that_is_started_again_tests_what_it_merged_whoever_woke_it(self):
+        """The run of pull request 8 merged 7, which waited for its check alone, and stopped before it said so."""
+        decoy, next_one = head_of("decoy"), {"ref": "next", "repo": {"full_name": REPO}}
+        for name, changes, waker in (
+            ("this branch, into another base", {"base": next_one}, pipeline(8)),
+            ("another branch, that is ready too", {"head": decoy}, pipeline(8, head_branch="decoy")),
+            ("another branch, as a draft", {"head": decoy, "draft": True}, pipeline(8, head_branch="decoy")),
+            ("a stranger's", {"head": head_of("x", repo="someone/fork")},
+             pipeline(8, head_branch="x", head_repository={"full_name": "someone/fork"})),
+        ):  # fmt: skip
+            for order in (1, -1):
+                with self.subTest(name, order=order):
+                    api = Github([gate_run(id=5), gate(8, 9, head_branch=waker["head_branch"])]).another(8, **changes)
+                    api.pr.update(MADE)
+                    api.pulls, api.spans = api.pulls[::order], [("2026-12-24T02:05:45Z", "2026-12-24T02:05:50Z")]
+                    self.assertEqual((self.resolved(waker, api, number=2), api.writes), (str(PR), []))
+                    self.assertEqual((self.given["tested_sha"], self.given["run_tests"]), (MERGED, "true"))
+                    # Nor is another one asked about once this one has no answer.
+                    api.fails = {("GET", f"/repos/{REPO}/pulls/{PR}"): OSError("no answer")}
+                    self.assertEqual((self.resolved(waker, api, number=2), api.writes), ("no answer", []))
+
+    def test_a_run_that_is_started_again_leaves_what_another_one_merged(self):
+        for name, span in {
+            "after it": ("2026-12-24T02:05:51Z", "2026-12-24T02:06:00Z"),
+            "before it": ("2026-12-24T01:05:45Z", "2026-12-24T02:05:49Z"),
+        }.items():
+            with self.subTest(name):
+                ns = resolver()
+                ns["let_in"] = lambda *_: None
+                waker = pipeline(8, head_branch="decoy")
+                api = Github([gate_run(id=5), gate(8, 9, head_branch="decoy")]).another(8, head=head_of("decoy"))
+                api.pr.update(MADE)
+                api.spans = [span]
+                self.assertEqual((self.resolved(waker, api, number=2, ns=ns), api.merges()), ("8", [8]))
+
+    def test_a_first_attempt_asks_for_no_earlier_one(self):
+        api = Github([gate_run(id=5)])
+        self.resolved(review_run(), api)
+        self.assertNotIn(f"/repos/{REPO}/actions/runs/900/jobs?filter=all", api.asked)
+
+    def two(self, waker, **fails):
+        """The resolver, woken by the Pipeline of 8, where 7 waited for that check alone."""
+        ns = resolver()
+        ns["let_in"] = lambda *_: None
+        api = Github([gate_run(id=5), gate(8, 9, head_branch="decoy")]).another(8, head=head_of("decoy"))
+        api.fails = {(method, f"/repos/{REPO}/pulls/8{end}"): fail(ns) for (method, end), fail in fails["fails"].items()}
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            said = self.resolved(waker, api, ns=ns)
+        return ns, api, said, out.getvalue()
+
+    def test_what_is_wrong_with_one_does_not_keep_the_others_from_their_merge(self):
+        for name, method, end, fail in (
+            ("refused", "GET", "", lambda ns: ns["Refused"]("no")),
+            ("not answered", "GET", "", lambda ns: ns["PostMergeError"]("HTTP 502")),
+            ("git failed", "GET", "", lambda ns: ns["GitError"]("git fetch: no")),
+            ("without what it asks for", "GET", "", lambda ns: KeyError("head")),
+            ("the branch moved", "PUT", "/merge", lambda ns: ns["Refused"]("HTTP 409")),
+        ):
+            with self.subTest(name):
+                ns, api, said, out = self.two(pipeline(8, head_branch="decoy"), fails={(method, end): fail})
+                self.assertEqual((said, api.merges()), (str(PR), [PR]))
+                self.assertEqual(out, f"::notice title=Not merged::{fail(ns)}\n")
+        busy = {("PUT", "/merge"): lambda ns: ns["Refused"]("GitHub PUT /x: HTTP 405")}
+        _, api, said, out = self.two(pipeline(8, head_branch="decoy"), fails=busy)
+        self.assertEqual((said, api.merges()), (str(PR), [PR]))
+        why = "merge held: GitHub refused the merge (GitHub PUT /x: HTTP 405)"
+        self.assertEqual(out, f"::notice title=Not merged::{why}\n")
+
+    def test_a_merge_that_may_have_been_made_is_the_last(self):
+        for fail in (lambda ns: ns["PostMergeError"]("HTTP 502"), lambda ns: OSError("cut")):
+            _, api, said, out = self.two(pipeline(8, head_branch="decoy"), fails={("PUT", "/merge"): fail})
+            with self.subTest(said):
+                self.assertIn(said, ("HTTP 502", "cut"))
+                self.assertEqual((api.writes, out, self.waits), ([], "", False))
+
+    def test_when_none_merges_the_run_waits_only_if_each_of_them_does(self):
+        api = Github([gate_run(id=5)]).another(8, head=head_of("decoy"))
+        api.pr["draft"] = True
+        ns = resolver()
+        api.fails = {("GET", f"/repos/{REPO}/pulls/8"): ns["Refused"]("no")}
+        said = self.resolved(review_run(), api, ns=ns)
+        self.assertRegex(said, r"^#7: merge held: this pull request is closed, or a draft\. .*; #8: no$")
+        self.assertEqual((self.waits, type(self.error)), (False, ns["PostMergeError"]))
+
+    def test_whose_the_gate_is_that_woke_it_is_asked_of_github(self):
+        """Nothing says that an event has the workflows that its run called."""
+        api = Github([gate_run(id=5)])
+        api.pr.update(MADE)
+        told = {name: value for name, value in gate_run(id=5).items() if name != "referenced_workflows"}
+        given = resolver()["resolve"](event(told), REPO, api, attempt())
+        self.assertEqual((given["pr_number"], given["run_tests"]), (str(PR), "true"))
+
+    def test_the_job_that_merges_has_the_name_that_github_gives_it(self):
+        names = ("pipeline-after-merge.yml", "pipeline-post-merge.yml")
+        flows = [yaml.safe_load((WORKFLOWS / name).read_text())["jobs"] for name in names]
+        [(caller, calling)] = [
+            (name, job) for name, job in flows[0].items() if job["uses"] == "./.github/workflows/pipeline-post-merge.yml"
+        ]
+        [(name, merging)] = [
+            (name, job)
+            for name, job in flows[1].items()
+            if any("claude-review/resolver.py" in step.get("run", "") for step in job.get("steps", ()))
+        ]
+        self.assertEqual([job.get("name") for job in (calling, merging)], [None, None])
+        self.assertEqual(resolver()["JOB"], f"{caller} / {name}")
+
     def test_the_open_one_of_a_branch_comes_before_the_one_that_was_merged(self):
+        """That one had a gate of its own on this commit, which succeeded."""
         for order in (1, -1):
-            with self.subTest(order):
-                api = Github([gate_run()])
-                api.another(3, state="closed", merged=True, merged_at="2026-12-24", merge_commit_sha=MERGED)
-                api.pulls = api.pulls[::order]
-                self.assertEqual(self.resolved(review_run(), api), str(PR))
+            for draft in (False, True):
+                with self.subTest(order=order, draft=draft):
+                    api = Github([gate_run(), gate(3, 4)]).another(3, **MADE)
+                    api.pr["draft"] = draft
+                    api.pulls = api.pulls[::order]
+                    if draft:
+                        self.held(review_run(), api, "merge held: this pull request is closed, or a draft.")
+                    else:
+                        self.assertEqual((self.resolved(review_run(), api), api.merges()), (str(PR), [PR]))
 
     def test_no_successful_gate_holds_the_merge(self):
         for waker in (review_run(), pipeline()):
-            for gates in ([], [gate_run(head_sha=NOW)], [gate_run(conclusion="failure")]):
-                with self.subTest(waker=waker["name"], gates=len(gates)):
-                    self.held(waker, Github(gates), NO_GATE)
+            for gates, said in (
+                ([], NO_GATE), ([gate_run(head_sha=NOW)], NO_GATE), ([gate_run(conclusion="failure")], FAILED),
+            ):  # fmt: skip
+                with self.subTest(waker=waker["name"], said=said):
+                    self.held(waker, Github(gates), said)
 
     def test_a_run_that_failed_or_has_not_ended_is_refused(self):
         for change in ({"conclusion": "failure"}, {"status": "in_progress"}):
@@ -253,12 +415,12 @@ class ReviewWakesResolverTests(unittest.TestCase):
 
                 def refuses(method, path, body=None, code=code):
                     if method == "PUT":
-                        raise ns["PostMergeError"](f"GitHub PUT {path}: HTTP {code}")
+                        raise ns["PostMergeError" if code == 500 else "Refused"](f"GitHub PUT {path}: HTTP {code}")
                     return request(method, path, body)
 
                 api.request = refuses
                 with self.assertRaises(ns["PostMergeError"]) as caught:
-                    ns["merge_open_pr"](ns["Judged"](api.pr, api, PlayedGit()))
+                    ns["merge"](api.pr, REPO, api)
                 self.assertEqual(isinstance(caught.exception, ns["Held"]), code == 405, caught.exception)
 
 
@@ -269,7 +431,7 @@ class ReadAgainTests(unittest.TestCase):
         """The refusal, or None when it merges."""
         ns = resolver(says)
         try:
-            ns["merge_open_pr"](ns["Judged"](api.pr, api, PlayedGit(says)))
+            ns["merge"](ns["ready"](ns["Judged"](api.pr, api, PlayedGit(says))), REPO, api)
         except ns["PostMergeError"] as refused:
             self.assertEqual(api.writes, [])
             self.waits = isinstance(refused, ns["Held"])

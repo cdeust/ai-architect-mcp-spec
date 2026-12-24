@@ -1,7 +1,7 @@
 The code and its `specs` say the same, and a theorem about them is false.
 
 gate_acceptance: meaning of accounted_for: a mutant that anything ignored needs no reason.
-gate_run: meaning of judged: a merge rests on a gate that names no pull request.
+gate_run: meaning of judged: a merge rests on a gate that failed.
 job_retry: meaning of run: a run that the last sweep saw is read again.
 lane_shares: meaning of shares: there may be more lanes than one matrix starts.
 merge_hold: meaning of thread: the open thread of a collaborator holds nothing.
@@ -44,22 +44,23 @@ Refused: verification_policy/proofs/Judges.antt
  abbrev pub mutant : Report → Verdict
 --- a/gate_run/src/main.rt
 +++ b/gate_run/src/main.rt
-@@ -86,5 +86,5 @@
-         return Rests::OnThis;
+@@ -94,7 +94,4 @@
+         return Rests::OnRunning;
      }
--    if it.some_unnamed { Rests::OnUnnamed } else { Rests::OnNone }
-+    if it.some_unnamed { Rests::OnThis } else { Rests::OnNone }
+-    if !it.succeeded {
+-        return Rests::OnFailed;
+-    }
+     if it.names_this { Rests::OnThis } else { Rests::OnUnnamed }
  }
- 
 --- a/gate_run/specs/Lib.antt
 +++ b/gate_run/specs/Lib.antt
 @@ -27,5 +27,5 @@
+ judged it =
+     cond it.is_there
+-      (cond it.completed (cond it.succeeded (cond it.names_this OnThis OnUnnamed) OnFailed) OnRunning) OnNone
++      (cond it.completed (cond it.names_this OnThis OnUnnamed) OnRunning) OnNone
  
- abbrev pub judged : Gates → Rests
--judged it = cond it.some_this OnThis (cond it.some_unnamed OnUnnamed OnNone)
-+judged it = cond it.some_this OnThis (cond it.some_unnamed OnThis OnNone)
- 
- abbrev pub is_this : Run → Bool
+ -- A run that GitHub lists for the commit, and what became of it.
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
 @@ -71,5 +71,5 @@

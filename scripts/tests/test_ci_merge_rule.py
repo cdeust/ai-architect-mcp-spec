@@ -30,7 +30,7 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from resolver_played import (
-    BRANCH, HEAD, MERGED, OLD_HEAD, PR, PROVED, REPO, REVIEW_RUN, FakeGitHub, event, gate_jobs, gate_run, given,
+    BRANCH, HEAD, MERGED, OLD_HEAD, PR, PROVED, REPO, REVIEW_RUN, FakeGitHub, attempt, event, gate_jobs, gate_run, given,
     resolver, review_job, review_run, thread, verdict_job,
 )
 
@@ -61,12 +61,12 @@ class MergeRuleTests(unittest.TestCase):
 
     def resolve(self, api, source=None, says=given()):
         ns = resolver(says)
-        return ns, ns["resolve"](event(source or gate_run()), REPO, api, False)
+        return ns, ns["resolve"](event(source or gate_run()), REPO, api, attempt())
 
     def held(self, api, fragment, source=None, says=given()):
         ns = resolver(says)
         with self.assertRaises(ns["PostMergeError"]) as caught:
-            ns["resolve"](event(source or gate_run()), REPO, api, False)
+            ns["resolve"](event(source or gate_run()), REPO, api, attempt())
         self.assertIn(fragment, str(caught.exception))
         self.assertEqual(api.writes, [])
         self.kind = type(caught.exception)
@@ -250,7 +250,7 @@ class MergeRuleTests(unittest.TestCase):
     def test_an_approve_without_a_green_gate_of_this_head_holds(self):
         # Woken by the review, the resolver finds no successful gate run of the head.
         api = FakeGitHub(gate_runs=[gate_run(conclusion="failure")])
-        self.held(api, "gate has not succeeded on this head", source=review_run())
+        self.held(api, "the last gate of this pull request did not succeed on this head", source=review_run())
 
     def test_a_missing_or_failed_review_holds(self):
         self.held(FakeGitHub(reviews=[]), "no Claude review ran on this head")
@@ -361,7 +361,7 @@ class MergeRuleTests(unittest.TestCase):
             event_of = Path(directory, "event.json")
             event_of.write_text(json.dumps(event(gate_run(conclusion="failure"))))
             env = {"PATH": os.environ["PATH"], "GITHUB_EVENT_NAME": "workflow_run", "GITHUB_EVENT_PATH": str(event_of),
-                   "GITHUB_REPOSITORY": REPO, "GITHUB_RUN_ATTEMPT": "1", "GH_TOKEN": "fixture"}
+                   "GITHUB_REPOSITORY": REPO, "GITHUB_RUN_ID": "900", "GITHUB_RUN_ATTEMPT": "1", "GH_TOKEN": "fixture"}
             done = subprocess.run([sys.executable, "-I", ".github/claude-review/resolver.py"], cwd=directory, env=env,
                                   capture_output=True, text=True)
         # It reads all of its own files as it starts, and says why it merges nothing before it asks GitHub.

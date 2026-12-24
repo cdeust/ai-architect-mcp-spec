@@ -12,7 +12,7 @@ import unittest.mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from rattle_played import surroundings
-from resolver_played import PR, REPO, FakeGitHub, event, gate_run, resolver
+from resolver_played import PR, REPO, FakeGitHub, attempt, event, gate_run, resolver
 
 RESULT = vars(next(module for module in resolver(None).modules if module.__name__ == "merge_result"))
 LIST = "rattle/surface.json"
@@ -134,7 +134,7 @@ class WokenTests(unittest.TestCase):
             ns["is_low_risk"] = lambda *_: low_risk
         with unittest.mock.patch.dict(os.environ, {"RULES_COMMIT": rules or self.server.at("rev-parse", "main")}):
             try:
-                ns["resolve"](event(gate_run(head_sha=head)), REPO, api, False)
+                ns["resolve"](event(gate_run(head_sha=head)), REPO, api, attempt())
             except ns["PostMergeError"] as held:
                 self.assertEqual(isinstance(held, ns["Held"]), waits, held)
                 said = str(held)

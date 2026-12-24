@@ -179,11 +179,18 @@
       opens no second one while the first is open.
     - A gate is that of the pull request whose number GitHub writes in it, in the `ref` of the
       workflows that it called (`refs/pull/<number>/merge`). It judged the merge of that one, and the
-      merge of another is another commit. The rule is proved: `rattle/gate_run`.
+      merge of another is another commit. A pull request can have several gates on one head, since one
+      that is closed and opened again has a new one, on the `main` of then. The last one decides: while
+      it runs, and after it failed, an older one that succeeded merges nothing. The rule is proved:
+      `rattle/gate_run`.
     - A check is kept with the commit, whatever pull request it ran for. While that of another one runs
       there, GitHub refuses the merge. So the run that ends lets the resolver judge its own pull request
       first, then each other one that is open on the commit, each by its own gate and its own reviews.
-      One that is merged already is looked at for its own runs alone.
+      What is wrong with one keeps no other from its merge: its reason is said, and the next one is
+      judged. From the request to merge on nothing else is judged, for a merge that may have been made
+      has to be tested. One that is merged already is looked at for its own runs, and for the run that
+      merged it when that one is started again
+      ([the commit of a merge is tested](proved-ci-decisions.md)).
 
 ### Decisions, each proved
 
@@ -360,7 +367,16 @@ that fails without its fix:
   of the same branch, into a branch that stood on an older `main`, then let the first one in though its
   own gate had failed. Both were played on real repositories before the merge of this change.
 - Once the first pull request was merged, the gate of that second one tested the merge again, and closed
-  again an issue that a person had opened since.
+  again an issue that a person had opened since. Any later run of the merged pull request did so too. The
+  job looks now for its own comment on an issue that is open.
+- Known by its number, a gate still left three faults, which an attack of that correction found before it
+  was published. A run that merged a pull request other than the one that woke it, and stopped before its
+  tests, found nothing to do once it was started again, and ended green: nothing tested or tagged that
+  commit. A pull request that could not be judged ended the run, so another one that was ready was not
+  merged, and no later run would come for it. And the last gate that *succeeded* was asked for: one that
+  failed since on the same head was not seen.
+- The notice of a head without a review did not say that a pull request turned to `main` after it was
+  opened has none, nor what starts one.
 - A path, or the name of a branch, a step or an artifact, with U+2028 in it ended the reading of
   GitHub's answer: Python takes that character for the end of a line. One such branch stopped the program
   that starts lost jobs again, for every run, and no review of it counted.
@@ -423,8 +439,9 @@ What they teach:
 | **S** A run says that it answers the last request | Only a review of this head, by the same four facts, ends the wait |
 | **I** The diff makes the model leak a credential | No shell, no web, no read outside the checkout; an answer with the shape of a credential is withheld |
 | **D** Another pull request on the same commit keeps this one from its review | A review is asked for by the branch, and only of what goes into `main` |
-| **D** Another pull request on the same commit keeps this one from its merge | GitHub refuses the merge while a required check of the other one runs or has failed on the commit: this is its rule, and no setting of it. When that check succeeds, the resolver judges every pull request that has the commit. After a failure, a push to the branch gives a commit of its own |
+| **D** Another pull request on the same commit keeps this one from its merge | GitHub refuses the merge while a required check of the other one runs or has failed on the commit: this is its rule, and no setting of it. When that check succeeds, the resolver judges the pull requests that have the commit, one after the other, until it merges one. After a failure, a push to the branch gives a commit of its own |
 | **S** The gate of another pull request passes for that of this one | GitHub names the pull request in the gate, by its number, and `rattle/gate_run` proves that no other gate counts |
+| **T** An older gate that succeeded hides one that failed since | The last one of the pull request decides, whatever became of those before (`after_a_failure_nothing_merges`) |
 | **D** A pull request uses up the subscription | Only the owner's collaborators start a review, once for a head, three times for a branch |
 | **E** A session writes to the repository | No session has a permission that writes; the job that posts has no model |
 

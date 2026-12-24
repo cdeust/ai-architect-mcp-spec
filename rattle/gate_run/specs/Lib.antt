@@ -1,23 +1,21 @@
--- Which run of the gate a pull request is merged on.
+-- Which pull request is looked at, and which run of the gate it is merged on.
 
 from Prim.Native.Nat use ℕ
 pub from Rattle.decision_table.specs use Exits, Own, Printing, all_calls
 from Rattle.decision_table.specs use Section, ascii, tables
 from Rattle.gate_run.types use
-    Another, Gates, OnNone, OnThis, OnUnnamed, Rests, Run, This, Unnamed, Whose
-from Rattle.row_search.specs use finds, held_section
+    Alone, Another, Candidate, First, Last, Later, LeftOut, OnFailed, OnNone, OnRunning, OnThis, OnUnnamed, Rests,
+    Run, This, Turn, Unnamed, Whose
 from native.List use get_or
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌∷◌
 
 -- ---- One run
 
--- A successful gate of this branch at this commit.
+-- A gate of this branch at this commit.
 abbrev pub fits : Run → Bool
 fits it =
-    cond it.is_gate
-      (cond it.ended_well
-        (cond it.from_here (cond it.same_branch it.same_head false) false) false) false
+    cond it.is_gate (cond it.from_here (cond it.same_branch it.same_head false) false) false
 
 abbrev pub whose : Run → Whose
 whose it =
@@ -25,21 +23,40 @@ whose it =
 
 -- ---- All of them
 
-abbrev pub judged : Gates → Rests
-judged it = cond it.some_this OnThis (cond it.some_unnamed OnUnnamed OnNone)
+abbrev pub judged : Last → Rests
+judged it =
+    cond it.is_there
+      (cond it.completed (cond it.succeeded (cond it.names_this OnThis OnUnnamed) OnFailed) OnRunning) OnNone
 
-abbrev pub is_this : Run → Bool
-is_this it = elim (whose it) [ | Another ↦ false | Unnamed ↦ false | This ↦ true ]
+-- A run that GitHub lists for the commit, and what became of it.
+pub record Found : Type 0 where
+  pub ran : Run
+  pub completed : Bool
+  pub succeeded : Bool
 
-abbrev pub is_unnamed : Run → Bool
-is_unnamed it = elim (whose it) [ | Another ↦ false | Unnamed ↦ true | This ↦ false ]
+abbrev pub is_this : Found → Bool
+is_this it = elim (whose it.ran) [ | Another ↦ false | Unnamed ↦ false | This ↦ true ]
 
--- What GitHub lists for the commit, however long the list.
-abbrev pub gates_of : List Run → Gates
-gates_of runs = record {
-  some_this = finds is_this runs;
-  some_unnamed = finds is_unnamed runs;
+abbrev pub is_another : Found → Bool
+is_another it = elim (whose it.ran) [ | Another ↦ true | Unnamed ↦ false | This ↦ false ]
+
+abbrev pub said_by : Found → Last
+said_by it = record {
+  is_there = true;
+  completed = it.completed;
+  succeeded = it.succeeded;
+  names_this = is_this it;
 }
+
+-- Of runs that are given with the newest first, the first that is not another's. What is older says nothing.
+abbrev pub last_of : List Found → Last
+last_of [] = record { is_there = false; completed = false; succeeded = false; names_this = false; }
+last_of (one ∷ older) = cond (is_another one) (last_of older) (said_by one)
+
+-- ---- Which pull request
+
+abbrev pub turn : Candidate → Turn
+turn it = cond it.merged_here Alone (cond it.is_own First (cond it.is_open Later LeftOut))
 
 -- ---- The table
 
@@ -50,22 +67,28 @@ whose_name This = ascii "this"
 
 abbrev pub rests_name : Rests → List ℕ
 rests_name OnNone = ascii "none"
+rests_name OnRunning = ascii "running"
+rests_name OnFailed = ascii "failed"
 rests_name OnUnnamed = ascii "unnamed"
 rests_name OnThis = ascii "this"
 
+abbrev pub turn_name : Turn → List ℕ
+turn_name Alone = ascii "alone"
+turn_name First = ascii "first"
+turn_name Later = ascii "later"
+turn_name LeftOut = ascii "left_out"
+
 abbrev pub whose_cells : Run → List Bool
-whose_cells it =
-    [ it.is_gate, it.ended_well, it.from_here, it.same_branch, it.same_head, it.names_one, it.same_number ]
+whose_cells it = [ it.is_gate, it.from_here, it.same_branch, it.same_head, it.names_one, it.same_number ]
 
 abbrev pub whose_of : (cells : List Bool) → Run
 whose_of cells = record {
   is_gate = get_or cells 0 false;
-  ended_well = get_or cells 1 false;
-  from_here = get_or cells 2 false;
-  same_branch = get_or cells 3 false;
-  same_head = get_or cells 4 false;
-  names_one = get_or cells 5 false;
-  same_number = get_or cells 6 false;
+  from_here = get_or cells 1 false;
+  same_branch = get_or cells 2 false;
+  same_head = get_or cells 3 false;
+  names_one = get_or cells 4 false;
+  same_number = get_or cells 5 false;
 }
 
 abbrev pub whose_answer : (cells : List Bool) → List ℕ
@@ -74,19 +97,20 @@ whose_answer cells = whose_name (whose (whose_of cells))
 abbrev pub whose_section : Section
 whose_section = record {
   name = ascii "whose\t";
-  title =
-    ascii "is_gate\tended_well\tfrom_here\tsame_branch\tsame_head\tnames_one\tsame_number\twhose";
-  columns = 7;
+  title = ascii "is_gate\tfrom_here\tsame_branch\tsame_head\tnames_one\tsame_number\twhose";
+  columns = 6;
   answer = whose_answer;
 }
 
-abbrev pub judged_cells : Gates → List Bool
-judged_cells it = [ it.some_this, it.some_unnamed ]
+abbrev pub judged_cells : Last → List Bool
+judged_cells it = [ it.is_there, it.completed, it.succeeded, it.names_this ]
 
-abbrev pub judged_of : (cells : List Bool) → Gates
+abbrev pub judged_of : (cells : List Bool) → Last
 judged_of cells = record {
-  some_this = get_or cells 0 false;
-  some_unnamed = get_or cells 1 false;
+  is_there = get_or cells 0 false;
+  completed = get_or cells 1 false;
+  succeeded = get_or cells 2 false;
+  names_this = get_or cells 3 false;
 }
 
 abbrev pub judged_answer : (cells : List Bool) → List ℕ
@@ -95,13 +119,34 @@ judged_answer cells = rests_name (judged (judged_of cells))
 abbrev pub judged_section : Section
 judged_section = record {
   name = ascii "judged\t";
-  title = ascii "some_this\tsome_unnamed\tjudged";
-  columns = 2;
+  title = ascii "is_there\tcompleted\tsucceeded\tnames_this\tjudged";
+  columns = 4;
   answer = judged_answer;
 }
 
+abbrev pub turn_cells : Candidate → List Bool
+turn_cells it = [ it.merged_here, it.is_own, it.is_open ]
+
+abbrev pub turn_of : (cells : List Bool) → Candidate
+turn_of cells = record {
+  merged_here = get_or cells 0 false;
+  is_own = get_or cells 1 false;
+  is_open = get_or cells 2 false;
+}
+
+abbrev pub turn_answer : (cells : List Bool) → List ℕ
+turn_answer cells = turn_name (turn (turn_of cells))
+
+abbrev pub turn_section : Section
+turn_section = record {
+  name = ascii "turn\t";
+  title = ascii "merged_here\tis_own\tis_open\tturn";
+  columns = 3;
+  answer = turn_answer;
+}
+
 abbrev pub table : List ℕ
-table = tables [ held_section, whose_section, judged_section ]
+table = tables [ whose_section, judged_section, turn_section ]
 
 -- The committed file is the table itself.
 abbrev pub output : List ℕ

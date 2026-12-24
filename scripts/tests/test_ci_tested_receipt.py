@@ -5,6 +5,7 @@ is given, as the real command does (the subject digest), and on the certificate
 identity it is asked to enforce. A receipt therefore verifies only for the exact
 subject bytes the protected signer wrote.
 """
+from contextlib import nullcontext
 import hashlib
 import json
 from pathlib import Path
@@ -179,15 +180,17 @@ class ObservationNeverDecides(unittest.TestCase):
         merged = []
         self.ns.update(
             woken_by=lambda *_: SimpleNamespace(head=HEAD, by_gate=True),
-            pull_requests_of=lambda *_: [7],
+            pull_requests_of=lambda *_: [{"number": 7, "merged_at": None}],
             pr_identity=lambda *_: None,
             gate_of=lambda *_: "c" * 40,
-            merge_open_pr=lambda *_: merged.append(True) or "b" * 40,
+            ready=lambda *_: pull,
+            repository_of=lambda *_: nullcontext(),
+            merge=lambda *_: merged.append(True) or "b" * 40,
             _confirm_pr_merge=lambda *_: None,
             observe_receipt=forbidden,
         )
         pull = {"merged": False, "number": 7, "head": {"ref": "x", "sha": HEAD}, "base": {"repo": {"full_name": REPO}}}
-        result = self.ns["resolve"]({}, REPO, SimpleNamespace(request=lambda *_: pull), False)
+        result = self.ns["resolve"]({}, REPO, SimpleNamespace(request=lambda *_: pull), SimpleNamespace(run="900", number=1))
         self.assertEqual((result["run_tests"], merged), ("true", [True]))
 
     def test_main_returns_the_decision_whatever_the_observation_does(self):

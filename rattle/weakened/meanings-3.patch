@@ -1,6 +1,7 @@
 The code and its `specs` say the same, and a theorem about them is false.
 
 gate_acceptance: meaning of mutant: a mutant may end after the text.
+gate_run: meaning of turn: what an attempt before this one merged is one among the others.
 job_retry: meaning of again: every failed job is started again beside one that failed by itself.
 merge_hold: meaning of file: a compiled file is a file like any other.
 proof_record: meaning of proof: the proof is left out when no record is kept.
@@ -10,6 +11,7 @@ review_request: meaning of found: two candidates of one branch are one.
 verification_policy: meaning of heard: the verdict of a rule is a judge's.
 
 Refused: gate_acceptance/proofs/Acceptance.antt
+Refused: gate_run/proofs/Runs.antt
 Refused: job_retry/proofs/Requests.antt
 Refused: merge_hold/proofs/Holds.antt
 Refused: proof_record/proofs/Properties.antt
@@ -36,6 +38,25 @@ Refused: verification_policy/proofs/Judges.antt
 +      (cond (both it.start_in_text it.begins_by_end) (cond it.accounted_for IsPassed IsUndetected)
          HasNoPlace)
        IsElsewhere
+--- a/gate_run/src/main.rt
++++ b/gate_run/src/main.rt
+@@ -126,7 +126,4 @@
+     ensures { result ≡ specs.turn it }
+ {
+-    if it.merged_here {
+-        return Turn::Alone;
+-    }
+     if it.is_own {
+         return Turn::First;
+--- a/gate_run/specs/Lib.antt
++++ b/gate_run/specs/Lib.antt
+@@ -57,5 +57,5 @@
+ 
+ abbrev pub turn : Candidate → Turn
+-turn it = cond it.merged_here Alone (cond it.is_own First (cond it.is_open Later LeftOut))
++turn it = cond it.is_own First (cond it.is_open Later LeftOut)
+ 
+ -- ---- The table
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
 @@ -109,5 +109,5 @@

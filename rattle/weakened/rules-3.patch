@@ -1,7 +1,7 @@
 The code of each rule is no longer what its `specs` say.
 
 gate_acceptance: rule of mutant: a mutant may end after the text.
-gate_run: rule of whose: a row has the answer of other cells.
+gate_run: rule of turn: what an attempt before this one merged is one among the others.
 job_retry: rule of again: every failed job is started again beside one that failed by itself.
 merge_hold: rule of file: a compiled file is a file like any other.
 proof_record: rule of proof: the proof is left out when no record is kept.
@@ -11,7 +11,7 @@ review_request: rule of found: two candidates of one branch are one.
 verification_policy: rule of heard: the verdict of a rule is a judge's.
 
 Refused: gate_acceptance/src/main.rt
-Refused: gate_run/src/tables.rt
+Refused: gate_run/src/main.rt
 Refused: job_retry/src/main.rt
 Refused: merge_hold/src/main.rt
 Refused: proof_record/src/main.rt
@@ -29,15 +29,16 @@ Refused: verification_policy/src/main.rt
 +    if !it.start_in_text || !it.begins_by_end {
          return Verdict::HasNoPlace;
      }
---- a/gate_run/src/tables.rt
-+++ b/gate_run/src/tables.rt
-@@ -58,5 +58,5 @@
-             same_head: cells[4],
-             names_one: cells[5],
--            same_number: cells[6],
-+            same_number: cells[5],
-         }))
-     }
+--- a/gate_run/src/main.rt
++++ b/gate_run/src/main.rt
+@@ -126,7 +126,4 @@
+     ensures { result ≡ specs.turn it }
+ {
+-    if it.merged_here {
+-        return Turn::Alone;
+-    }
+     if it.is_own {
+         return Turn::First;
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
 @@ -109,5 +109,5 @@
