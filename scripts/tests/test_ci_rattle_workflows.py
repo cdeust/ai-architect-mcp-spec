@@ -106,17 +106,28 @@ def step(it, name):
     return found
 
 
+def job(change):
+    """A change of the job that proves, in a copy of its workflow."""
+    return lambda it: change(it["jobs"]["proof"])
+
+
 class TokenTests(unittest.TestCase):
     def test_no_program_that_is_judged_has_the_token_or_a_say(self):
         self.assertEqual(faults(workflow("gate-proof")), [])
 
-    def test_each_broken_copy_is_seen(self):
-        def job(change):
-            return lambda it: change(it["jobs"]["proof"])
+    def seen(self, copies):
+        for name, (breaks, found) in copies.items():
+            with self.subTest(name):
+                broken = copy.deepcopy(workflow("gate-proof"))
+                breaks(broken)
+                if found is KeyError:
+                    self.assertRaises(KeyError, faults, broken)
+                else:
+                    self.assertEqual(faults(broken), found)
 
+    def test_a_copy_that_gives_the_token_or_takes_another_commit_is_seen(self):
         steps, token = "the steps are not those two", "another step can have the token"
-        say, more, runs = "the second step has a say", "it can do more than read", "something else runs"
-        chosen = "a caller chooses the commit"
+        runs, chosen = "something else runs", "a caller chooses the commit"
         one = {"id": "proof", "env": {"GH_TOKEN": TOKEN}, "run": "bash scripts/ci-rattle.sh"}
         copies = {
             "the step that proves has it": (
@@ -144,6 +155,13 @@ class TokenTests(unittest.TestCase):
                 job(lambda it: it["steps"][1].update(run='git fetch origin "$MERGE"\ngit checkout "$MERGE"\n')),
                 [runs],
             ),
+        }
+        self.seen(copies)
+
+    def test_a_copy_that_says_does_or_may_do_more_is_seen(self):
+        steps, runs = "the steps are not those two", "something else runs"
+        say, more = "the second step has a say", "it can do more than read"
+        copies = {
             "a failed proof passes": (lambda it: step(it, "proof").update({"continue-on-error": True}), [steps]),
             "the proof is left out for another reason": (
                 lambda it: step(it, "proof").update({"if": "steps.name.outputs.run != 'x'"}),
@@ -162,14 +180,7 @@ class TokenTests(unittest.TestCase):
             "a command of the commit runs first": (job(lambda it: it["steps"].insert(3, {"run": "npm ci"})), [runs]),
             "one runs after": (job(lambda it: it["steps"].append({"run": "npm ci"})), [runs]),
         }
-        for name, (breaks, found) in copies.items():
-            with self.subTest(name):
-                broken = copy.deepcopy(workflow("gate-proof"))
-                breaks(broken)
-                if found is KeyError:
-                    self.assertRaises(KeyError, faults, broken)
-                else:
-                    self.assertEqual(faults(broken), found)
+        self.seen(copies)
 
     def test_nothing_else_runs_the_script_but_the_receipt_which_has_no_token(self):
         text = {path.name: path.read_text() for path in WORKFLOWS.glob("*.yml")}
@@ -309,8 +320,7 @@ class PlaceTests(unittest.TestCase):
                     job, {"name": "proofs", "needs": "contract", "permissions": READS, "uses": f"./{WORKFLOW}"}
                 )
 
-    def test_main_tags_no_commit_but_the_one_that_is_proved(self):
-        same = "a" * 40
+    def test_the_job_before_the_tags_asks_for_the_two_and_hands_over_what_it_checked_out(self):
         for name, event in (
             ("pipeline", " && github.event_name == 'push'"),
             ("pipeline-post-merge", " && needs.contract.result == 'success'"),
@@ -318,7 +328,7 @@ class PlaceTests(unittest.TestCase):
             with self.subTest(name):
                 jobs = workflow(name)["jobs"]
                 stands = jobs["proof-stands"]
-                require, checkout, refuse, hand = stands.pop("steps")
+                require, checkout, _, hand = stands.pop("steps")
                 self.assertEqual(
                     stands,
                     {
@@ -347,6 +357,12 @@ class PlaceTests(unittest.TestCase):
                 # The script is that of the run's own commit, one of main, whichever commit was tested.
                 self.assertRegex(checkout["uses"], CHECKOUT)
                 self.assertEqual(checkout["with"], {"persist-credentials": False, "sparse-checkout": "scripts"})
+
+    def test_the_proof_that_main_tags_by_is_of_the_tested_commit(self):
+        same = "a" * 40
+        for name in ("pipeline", "pipeline-post-merge"):
+            with self.subTest(name):
+                refuse = workflow(name)["jobs"]["proof-stands"]["steps"][2]
                 self.assertEqual(
                     refuse,
                     {
@@ -363,10 +379,15 @@ class PlaceTests(unittest.TestCase):
                 ):
                     env = {"PROOF_RESULT": result, "PROVED_COMMIT": proved, "TESTED_COMMIT": tested}
                     self.assertEqual(self.ends(ROOT, refuse, **env), status, env)
+
+    def test_the_key_that_writes_on_main_is_in_the_job_that_waits_for_that_proof_and_has_no_file(self):
+        for name in ("pipeline", "pipeline-post-merge"):
+            with self.subTest(name):
+                jobs = workflow(name)["jobs"]
                 tag = jobs["tag"]
                 self.assertIn("proof-stands", tag["needs"])
                 self.assertIn("&& needs.proof-stands.result == 'success'", tag["if"])
-                # The key that writes to main is in this job alone. No file of any commit is, but the program that says
+                # No file of any commit is, but the program that says
                 # what a silence is, which the job above took from main: test_ci_no_answer_of_a_step.py has the cases.
                 self.assertEqual([it for it, job in jobs.items() if "secrets.RELEASE_TAG_SSH_KEY" in str(job)], ["tag"])
                 self.assertEqual([step["uses"] for step in tag["steps"] if "uses" in step], [])
