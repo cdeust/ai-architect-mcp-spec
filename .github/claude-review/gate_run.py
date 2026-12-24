@@ -115,6 +115,20 @@ def _whose(run, pr, repository):
     )
 
 
+def _as_it_ended(path, api):
+    """A run as GitHub has it now, and its jobs once it has ended.
+
+    The jobs of a run that still goes on change while they are read, so they are read after its end. It is read again
+    after them, and they too if it was started again meanwhile: GitHub can still give the jobs of the attempt before.
+    Each turn reads the jobs of a later attempt than the last, so the turns end."""
+    run, attempt, jobs = api.request("GET", path), None, []
+    while run.get("status") == "completed" and run.get("run_attempt") != attempt:
+        attempt = run.get("run_attempt")
+        jobs = list(api.records(f"{path}/jobs?filter=all", "jobs"))
+        run = api.request("GET", path)
+    return run, jobs
+
+
 def gate_of(pr, repository, api):
     """The merge that the last gate of this pull request judged, which succeeded.
 
@@ -129,10 +143,7 @@ def gate_of(pr, repository, api):
     last = next((run["id"] for run in newest_first if _whose(run, pr, repository) != "another"), None)
     run, whose, jobs = {}, None, []
     if last is not None:
-        jobs = list(api.records(f"{actions}/runs/{last}/jobs?filter=all", "jobs"))
-        # The run is read after its jobs: when it was started again meanwhile it says so here, and the list and the jobs
-        # can still be those of the attempt before.
-        run = api.request("GET", f"{actions}/runs/{last}")
+        run, jobs = _as_it_ended(f"{actions}/runs/{last}", api)
         whose = _whose(run, pr, repository)
     rests_on = PROVED.answer(
         "judged",

@@ -55,10 +55,10 @@ a case that the examples had left out.
 5. **The proof runs on the commit that is judged, and the merge requires it.** See "The required
    check".
 6. **A decision of many facts is asked in stages.** Each fact more doubles the rows of a table. What
-   holds a merge is now asked of thirteen facts, which would be 8,192 rows, and whether a commit can
-   be proved of nine, 512 rows. Each is divided into three sections, whose rows add up: 64 for the
-   merge (`request`, `review`, `landing`) and 28 for the commit (`listed`, `built`, `claimed`). A
-   stage says what it decides, or `next`, and then the one after it is asked (`decide` of
+   holds a merge, and whether a commit can be proved, would each be a table of thousands of rows or of
+   hundreds. Each is divided into three sections, whose rows add up instead: `request`, `review` and
+   `landing` for the merge, `listed`, `built` and `claimed` for the commit. A stage says what it
+   decides, or `next`, and then the one after it is asked (`decide` of
    `scripts/lib/proved_table.py`). The specification still has the whole rule, over all the facts at
    once, and the theorems are about that rule: `the_stages_are_the_rule` says that the three
    together are it, for every combination, and `reads_merge` and `reads_export` that a reader which
@@ -507,16 +507,24 @@ can be tested twice. None is left out because the run that merged it stopped.
 That was not enough. A run can merge another pull request than the one that woke it, when a check of
 that one held both ([reviews of any size](reviews-of-any-size.md), point 18). Started again after it
 stopped, it looked at its own one, had nothing to do and ended green. What it merged is known by its
-time now. The job that merges is alone in its group, so what was merged while it ran in an earlier
-attempt, it merged. A run that is started again looks at that pull request alone, whichever woke it
+time now. The job that merges is alone in its group, so what `main` got by the merge of a job
+(`merged_by`) while it ran in an earlier attempt, it merged. It looks in `main`, and not at the head
+that the run which woke it names: that branch may have moved since, or have a new pull request. A run
+that is started again looks at that pull request alone, whichever woke it
 (the section `turn` of `gate_run`: `what_it_merged_comes_alone`, `none_that_is_open_is_left_out`).
 Its gate is not asked again: a gate that ran since would leave the commit without a test. Its issues
 are closed once: one that a person opened again after that stays open.
 
 What is wrong with one pull request keeps no other from its merge. Its cause is said, and the next
 one is judged. From the request to merge on, nothing else is judged: a merge that may have been made
-has to be tested, so a run that got no answer to it ends red and is started again. The section `tried`
-of `gate_run` says it after each pull request: go on to the next, take the commit of the merge, or stop.
+has to be tested, so a run that got no answer to it ends red, and tests that merge once it is started
+again. The section `tried` of `gate_run` says it after each pull request: go on to the next, take the
+commit of the merge, or stop.
+
+What GitHub refuses waits only for something that is to come: a check that `main` requires, whose end
+wakes the resolver, or a branch that moved on, whose new head has its own gate. Any other refusal ends
+the run red. When `main` moves while GitHub merges, it answers "Base branch was modified": that was
+taken for a check that has not ended, so the run was green and nothing asked for the merge again.
 
 **A cause is printed on one line.** What holds a merge can name files of the pull request. A name
 can have a line break in it, and after that what the runner takes for a command: one that sets an
@@ -671,7 +679,7 @@ commits. The certificate says the first of these, and the signed manifest the la
 | A pull request is merged on its last gate: one of its branch and at its head, that ended well, and that GitHub says ran for it. After one that failed, and while one runs, nothing merges, whatever an older one said. The gates in which GitHub names another pull request count for nothing, and it waits for one of its own | Proved, any number of runs | `merged_on_its_own_gate`, `the_last_one_decides`, `after_a_failure_nothing_merges`, `while_one_runs_nothing_merges`, `its_own_gate_ends_the_wait`, `the_gates_of_others_merge_nothing`, `it_waits_only_for_a_gate`, `named_for_another`, `this_is_all`, `all_is_this` |
 | A last gate that succeeded and in which GitHub names no pull request merges nothing. It called no workflow that is of its commit, so its record says nothing of what it judged | By `judged_commit` of `gate_run.py`, which ends the run red, and its tests | None: which commit a run judged is text that GitHub keeps |
 | A run of the resolver that is started again looks at what it merged before it stopped, and at no other. Any other run looks at its own pull request first, then at each one that is open on the commit | Proved | `what_it_merged_comes_alone`, `alone_was_merged_here`, `none_that_is_open_is_left_out` |
-| However many pull requests of the commit are held or refused before it, one that is ready is merged. After a request to merge that got no answer the run judges no other, and it leaves none behind that was merged | Proved, any number of pull requests | `ready_is_taken_after_any_held`, `held_goes_on`, `refused_goes_on`, `without_an_answer_it_stops`, `none_behind_was_merged`, `a_request_behind_was_refused`, `what_it_takes_was_let_in` |
+| However many pull requests of the commit are held or refused before it, the merge that GitHub made of a ready one is the one that is taken and tested. After a request to merge that got no answer the run judges no other, and it leaves none behind that was merged | Proved, any number of pull requests | `ready_is_taken_after_any_held`, `held_goes_on`, `refused_goes_on`, `without_an_answer_it_stops`, `none_behind_was_merged`, `a_request_behind_was_refused`, `what_it_takes_was_let_in` |
 | Nothing but a low-risk update is merged that its reviews do not leave free | Proved | `merged_on_its_reviews` |
 | What a request for a review is of is one pull request, a candidate and no draft, and the branch has no other candidate; and one that is so is found, wherever it is in the list. Only an author whom the repository trusts and its app are admitted, and the pull request of anybody else changes nothing of what is found | Proved, any number of pull requests | `what_is_found_is_alone`, `what_is_alone_is_found`, `anybody_else_is_a_stranger`, `a_stranger_changes_nothing` |
 | The reviews leave a merge free exactly when a run took up the last request for one of this head, none of them goes on, the last one approves the change as it is, and so does each one of another head that no later review was given | Proved, any number of runs and reviews | `free_only_if_all_allow`, `free_if_all_allow`, `what_was_asked_for_holds`, `an_older_review_is_silent` |
@@ -764,7 +772,7 @@ say that no theorem covers them), the engines of JavaScript and of Python, git, 
 ## Results
 
 **The answers.** The tests of the gate, of the retry, of the rule, of the policy and of the resolver
-that were there pass, with the wording of some messages changed. Eight answers are new:
+that were there pass, with the wording of some messages changed. These answers are new:
 
 - An open review thread of a person with a role on the repository holds the merge.
 - A lane that reports a span which ends before it begins, or a place that is no whole number, is
@@ -778,6 +786,8 @@ that were there pass, with the wording of some messages changed. Eight answers a
   push does.
 - A pull request whose last gate failed or still runs is not merged on an older one that succeeded.
 - A resolver goes on to the next pull request of the commit after one that it cannot judge.
+- A merge that GitHub refuses for another reason than a required check or a head that moved ends the
+  run red.
 - A pull request that is a draft, closed, or held by its title or a label is a merge that waits. The
   run was red.
 

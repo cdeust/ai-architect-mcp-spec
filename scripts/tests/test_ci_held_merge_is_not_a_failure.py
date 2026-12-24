@@ -156,7 +156,7 @@ class HeldMergeTests(unittest.TestCase):
             {
                 "merge held: no pull request of this repository into main has this head now",
                 "merge held: ",
-                "merge held: GitHub refused the merge (",
+                "merge held: GitHub refused the merge, for a check that main requires has not succeeded (",
             },
         )
         written = re.sub(r'"\n\s+"', "", source) + "\n".join(says.values())

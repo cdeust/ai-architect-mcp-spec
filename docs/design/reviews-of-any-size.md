@@ -182,15 +182,16 @@
       merge of another is another commit. A pull request can have several gates on one head, since one
       that is closed and opened again has a new one, on the `main` of then. The last one decides: while
       it runs, and after it failed, an older one that succeeded merges nothing. The rule is proved:
-      `rattle/gate_run`. The list of the runs only says which one that is. The run itself is read after
-      its jobs, so one that was started again meanwhile counts as it is now.
+      `rattle/gate_run`. The list of the runs only says which one that is. The run itself is read
+      before its jobs and after them. One that still goes on is waited for, whatever its jobs say, and
+      one that was started again meanwhile counts as it is now.
     - A check is kept with the commit, whatever pull request it ran for. While that of another one runs
       there, GitHub refuses the merge. So the run that ends lets the resolver judge its own pull request
       first, then each other one that is open on the commit, each by its own gate and its own reviews.
       What is wrong with one keeps no other from its merge: its reason is said, and the next one is
       judged. From the request to merge on nothing else is judged, for a merge that may have been made
-      has to be tested. That is proved too, for any number of them. One that is merged already is looked at for its own runs, and for the run that
-      merged it when that one is started again
+      has to be tested. That is proved too, for any number of them. One that is merged already is looked
+      at for its own runs, and for the run that merged it when that one is started again
       ([the commit of a merge is tested](proved-ci-decisions.md)).
 
 ### Decisions, each proved
@@ -376,6 +377,12 @@ that fails without its fix:
   commit. A pull request that could not be judged ended the run, so another one that was ready was not
   merged, and no later run would come for it. And the last gate that *succeeded* was asked for: one that
   failed since on the same head was not seen.
+- A second attack, of that fix, found four more before it was published. What a run had merged was looked
+  for by the head that the review names, so once the branch had moved, or had a new pull request, that
+  commit was not tested either. A gate that ended between the reading of its jobs and its own was red for
+  nothing. A push during the last second before the merge ended the run red, though the new head has a
+  gate of its own. And a merge that GitHub refused because `main` had just moved ended green, with nothing
+  to ask for it again.
 - The notice of a head without a review did not say that a pull request turned to `main` after it was
   opened has none, nor what starts one.
 - A path, or the name of a branch, a step or an artifact, with U+2028 in it ended the reading of
@@ -443,7 +450,7 @@ What they teach:
 | **D** Another pull request on the same commit keeps this one from its merge | GitHub refuses the merge while a required check of the other one runs or has failed on the commit: this is its rule, and no setting of it. When that check succeeds, the resolver judges the pull requests that have the commit, one after the other, until it merges one. After a failure, a push to the branch gives a commit of its own |
 | **S** The gate of another pull request passes for that of this one | GitHub names the pull request in the gate, by its number, and `rattle/gate_run` proves that no other gate counts |
 | **T** An older gate that succeeded hides one that failed since | The last one of the pull request decides, whatever became of those before (`after_a_failure_nothing_merges`) |
-| **T** The last gate is started again while the resolver reads it | The run is read after its jobs, and it holds the merge unless it ended well by then |
+| **T** The last gate is started again while the resolver reads it | The run is read before its jobs and after them, and it holds the merge unless it ended well by then |
 | **I** A test of a merge gets the token with which its history was read | Only the step that fetches has it. git asks `gh` for it when the server does, and keeps it nowhere |
 | **D** A pull request uses up the subscription | Only the owner's collaborators start a review, once for a head, three times for a branch |
 | **E** A session writes to the repository | No session has a permission that writes; the job that posts has no model |

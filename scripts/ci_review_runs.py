@@ -14,7 +14,7 @@ The budget (ci_review_budget.py) and the resolver (.github/claude-review/resolve
 branch and ask it, so a run is a review to both or to neither.
 
 Taken from cdeust/architect-os scripts/ci_review_runs.py. What differs: the budget per pull request of ADR-1119, and no
-delivery App, since no App opens a pull request here.
+delivery App.
 
 Sources: https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run
 https://docs.github.com/en/rest/actions/artifacts#list-artifacts-for-a-repository

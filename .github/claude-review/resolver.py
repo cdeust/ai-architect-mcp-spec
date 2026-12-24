@@ -18,6 +18,7 @@ from importlib.util import spec_from_file_location
 import json
 import os
 from pathlib import Path
+import re
 import sys
 from typing import NamedTuple
 
@@ -159,7 +160,10 @@ class Judged:
 
     def settling(self):
         places = [f"{listed([one['path']])}:{one['line'] or 'outdated'}" for one in self.threads if thread_holds(one)]
-        return f"{len(places)} open review thread(s): {', '.join(places)}"
+        return (
+            f"{len(places)} open review thread(s): {', '.join(places)}. Resolve each one that is settled, then "
+            f"{AGAIN}: a thread that is resolved without a push wakes nothing"
+        )
 
 
 def judging(files):
@@ -224,6 +228,32 @@ def ready(judged: Judged):
     return last.pr
 
 
+# How GitHub refuses a merge that cannot be made, and one of a head that is not that of the branch.
+# source: https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request
+NOT_MERGEABLE, HEAD_MOVED = 405, 409
+# What it says of the first while a check that main requires is missing, runs or failed: `Required status check "merge"
+# is expected.`, or for several "2 of 2 required status checks have not succeeded: 1 expected and 1 pending."
+# source: https://github.com/renovatebot/renovate, lib/modules/platform/github/index.ts; the messages of GitHub quoted
+# in nextcloud/circles#3241, spacedentist/spr#154 and BernydotJar/LUMA#104
+REQUIRED_CHECK = re.compile(r"required status checks? ", re.IGNORECASE)
+
+
+def why_refused(exc, pr, repository, api):
+    """What a refusal of the merge says: a wait, when a run that is to come asks for the merge again.
+
+    Main requires the Pipeline's `merge` until the ruleset is applied, and the end of the Pipeline wakes the resolver. A
+    branch that moved on has a gate of its new head. Nothing comes after any other refusal, as when main moved while
+    GitHub merged ("Base branch was modified"), so the run is red."""
+    if exc.status == NOT_MERGEABLE and REQUIRED_CHECK.search(exc.why):
+        return Held(f"merge held: GitHub refused the merge, for a check that main requires has not succeeded ({exc})")
+    if exc.status == HEAD_MOVED:
+        pr_identity(api.request("GET", f"/repos/{repository}/pulls/{pr['number']}"), repository, pr["head"]["sha"])
+    return Refused(
+        f"GitHub refused the merge ({exc}). Run this job again. If it is refused again, the page of the pull request "
+        "says what is missing"
+    )
+
+
 def merge(pr, repository, api):
     """Asks GitHub for the merge, and gives its commit."""
     try:
@@ -233,14 +263,7 @@ def merge(pr, repository, api):
             {"sha": pr["head"]["sha"], "merge_method": "squash"},
         )
     except Refused as exc:
-        # 405: GitHub refuses the merge while a required status check of main
-        # is pending or missing (the Pipeline's `merge` until the ruleset is
-        # applied). Held: the completion of that check wakes the resolver again.
-        # source: https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request
-        # ("405 Method not allowed if merge cannot be performed")
-        if str(exc).endswith(": HTTP 405"):
-            raise Held(f"merge held: GitHub refused the merge ({exc})") from exc
-        raise
+        raise why_refused(exc, pr, repository, api) from exc
     require(result.get("merged") is True, "GitHub did not confirm a completed merge")
     return full_sha(result.get("sha"))
 
@@ -290,11 +313,11 @@ class Tried(NamedTuple):
     error: Exception | None = None
 
 
-def tried(row, head, repository, api):
+def tried(row, repository, api):
     """Judges a pull request, and asks for its merge once everything lets it in."""
     was_merged = row["merged_at"] is not None
     try:
-        pr = judge(row["number"], head, repository, api)
+        pr = judge(row["number"], row["head"]["sha"], repository, api)
         was_merged = pr.get("merged") is True
         if was_merged:
             return Tried(was_merged, let_in=True, pr=pr, sha=full_sha(pr.get("merge_commit_sha")))
@@ -315,7 +338,7 @@ def resolve(event, repository: str, api: GitHub, attempt: Attempt):
     that may have been made has to be tested, so what fails there ends the run."""
     woken, refused = woken_by(event, repository, api), []
     for row in pull_requests_of(woken, attempt, repository, api):
-        one = tried(row, woken.head, repository, api)
+        one = tried(row, repository, api)
         comes = PROVED.answer("tried", one.was_merged, one.let_in, one.answered, one.merged)
         if comes == "stop":
             raise one.error

@@ -17,7 +17,12 @@ class PostMergeError(Exception):
 
 
 class Refused(PostMergeError):
-    """GitHub said that the request was wrong: it did nothing of what was asked."""
+    """GitHub said that the request was wrong: it did nothing of what was asked. `why` is its message, for a caller that
+    has to know which refusal this is: a pull request can be quoted there, so nothing prints it."""
+
+    def __init__(self, message: str, status: int | None = None, why: str = ""):
+        super().__init__(message)
+        self.status, self.why = status, why
 
 
 class Held(PostMergeError):
@@ -48,8 +53,8 @@ class GitHub:
         except HTTPError as exc:
             # Never print headers or the untrusted response body. An answer of the 5xx says nothing of what was done.
             # source: https://www.rfc-editor.org/rfc/rfc9110.html#section-15
-            kind = Refused if 400 <= exc.code < 500 else PostMergeError
-            raise kind(f"GitHub {method} {path}: HTTP {exc.code}") from exc
+            said = f"GitHub {method} {path}: HTTP {exc.code}"
+            raise (Refused(said, exc.code, _message(exc)) if 400 <= exc.code < 500 else PostMergeError(said)) from exc
         except (OSError, HTTPException, ValueError) as exc:
             raise PostMergeError(f"GitHub {method} {path}: unreadable response") from exc
 
@@ -67,6 +72,14 @@ class GitHub:
             if len(rows) < 100:
                 return
             page += 1
+
+
+def _message(error):
+    """What GitHub says of a refusal, or nothing when its answer cannot be read."""
+    try:
+        return str(json.load(error)["message"])
+    except (OSError, HTTPException, ValueError, LookupError, TypeError):
+        return ""
 
 
 def require(condition, message):

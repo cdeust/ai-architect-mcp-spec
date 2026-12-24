@@ -437,7 +437,8 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   head starts, or the same run started again.
   The run that merges tests the commit. One that is started again tests it too,
   for it may have merged and stopped, unless a push of `main` tests it. It finds
-  what it merged by its time, whichever pull request that was.
+  what it merged in `main`, by its time and by who merged, whatever became of the
+  branch since.
   Whoever settles a finding resolves its thread, right after the push that
   settles it. A thread resolved without a push wakes nothing: run the Pipeline
   of the head again, whose end wakes the resolver.
@@ -449,10 +450,12 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   reviews are read is read once more right before the merge is asked for: the
   state of the pull request, its title, its labels, its base, its threads and
   what git says of `main`.
-  The Pipeline of pull requests wakes it too, and a merge GitHub refuses
-  with HTTP 405 (a required check of `main` pending: the Pipeline's `merge`
-  while the branch protection requires it) is held, not failed: the
-  Pipeline's completion wakes the resolver again.
+  The Pipeline of pull requests wakes it too. A merge that GitHub refuses for a
+  required check of `main` (the Pipeline's `merge`, while the branch protection
+  requires it) is held, not failed: the Pipeline's completion wakes the resolver
+  again. So is one whose branch moved on meanwhile: the new head has its own
+  gate. Any other refusal ends the run red, and its message says to run the job
+  again.
   A Dependabot minor or patch update that touches only the files ci.json
   lists under `low_risk_files` merges on a green gate without a review
   (ADR-1126; architect-os keeps the same path, with its own file list).

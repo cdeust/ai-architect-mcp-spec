@@ -9,6 +9,8 @@ from github_rest import Held, PostMergeError, require
 # pipeline-post-merge.yml. No other one merges beside it.
 # source: run 51476833622 of this repository, which merged pull request 520 while this job ran.
 JOB = "pipeline / resolve"
+# Who merges with the token of a job, as GitHub names it. source: `merged_by` of pull request 513 of this repository.
+MERGER = "github-actions[bot]"
 
 # source: REST has no state of a review thread; GraphQL has `isResolved`,
 # https://docs.github.com/en/graphql/reference/objects#pullrequestreviewthread
@@ -46,14 +48,31 @@ class Attempt(NamedTuple):
     number: int
 
 
-def _spans(attempt, repository, api):
-    """When the job that merges ran, in each attempt of this run before this one. Its group lets no other one merge
-    meanwhile, so a merge of that time is the one that it made."""
+def _merged_before(attempt, repository, api):
+    """The pull requests that this run merged in an attempt before this one, by what main got while its job that merges
+    ran. The run that woke it does not say which: its branch moves on, and a new pull request is opened from it.
+
+    That job is alone in its group, so what a job merged meanwhile it merged itself. What a person merged meanwhile has
+    that person's name. The commit of a merge has the time of the merge, or the second before it.
+    source: https://docs.github.com/en/rest/commits/commits#list-commits, `since`; the 87 last merges of this repository
+    and the 92 last ones of ai-architect-mcp-codebase, read on 24 December 2026"""
     if attempt.number == 1:
         return []
     jobs = api.records(f"/repos/{repository}/actions/runs/{attempt.run}/jobs?filter=all", "jobs")
     earlier = [job for job in jobs if job["name"] == JOB and job["run_attempt"] < attempt.number]
-    return [(job["started_at"], job["completed_at"]) for job in earlier]
+    spans, found = sorted((job["started_at"], job["completed_at"]) for job in earlier), []
+
+    def meanwhile(time):
+        return any(start <= time <= end for start, end in spans)
+
+    for commit in api.records(f"/repos/{repository}/commits?sha=main&since={spans[0][0]}") if spans else ():
+        if meanwhile(commit["commit"]["committer"]["date"]):
+            for listed in api.records(f"/repos/{repository}/commits/{commit['sha']}/pulls"):
+                pr = api.request("GET", f"/repos/{repository}/pulls/{listed['number']}")
+                by = (pr["merged_by"] or {}).get("login")
+                if by == MERGER and pr["merge_commit_sha"] == commit["sha"] and meanwhile(pr["merged_at"]):
+                    found.append(pr)
+    return found
 
 
 def pull_requests_of(woken, attempt, repository, api):
@@ -73,12 +92,11 @@ def pull_requests_of(woken, attempt, repository, api):
         and pr["base"]["ref"] == "main"
     ]
     # A branch can have one that was merged and one that is open now. sorted() keeps the order of equals.
-    own = sorted(filter(woken.is_own, ours), key=lambda pr: pr["state"] != "open")[:1]
-    spans, turns = _spans(attempt, repository, api), {"alone": [], "first": [], "later": [], "left_out": []}
-    for pr in ours:
-        merged = pr["merged_at"]
-        merged_here = merged is not None and any(start <= merged <= end for start, end in spans)
-        turns[PROVED.answer("turn", merged_here, pr in own, pr["state"] == "open")].append(pr)
+    own = [pr["number"] for pr in sorted(filter(woken.is_own, ours), key=lambda pr: pr["state"] != "open")][:1]
+    made = {pr["number"]: pr for pr in _merged_before(attempt, repository, api)}
+    turns = {"alone": [], "first": [], "later": [], "left_out": []}
+    for number, pr in {**{pr["number"]: pr for pr in ours}, **made}.items():
+        turns[PROVED.answer("turn", number in made, number in own, pr["state"] == "open")].append(pr)
     looked_at = turns["alone"] or turns["first"] + turns["later"]
     require(all(type(pr["number"]) is int and pr["number"] > 0 for pr in looked_at), "invalid PR number")
     if not looked_at:

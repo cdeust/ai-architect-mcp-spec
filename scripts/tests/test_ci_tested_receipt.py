@@ -180,7 +180,7 @@ class ObservationNeverDecides(unittest.TestCase):
         merged = []
         self.ns.update(
             woken_by=lambda *_: SimpleNamespace(head=HEAD, by_gate=True),
-            pull_requests_of=lambda *_: [{"number": 7, "merged_at": None}],
+            pull_requests_of=lambda *_: [{"number": 7, "merged_at": None, "head": {"sha": HEAD}}],
             pr_identity=lambda *_: None,
             gate_of=lambda *_: "c" * 40,
             ready=lambda *_: pull,

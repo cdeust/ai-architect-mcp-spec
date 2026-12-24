@@ -9,7 +9,19 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from resolver_played import HEAD, MERGED, OLD_HEAD, REPO, FakeGitHub, attempt, event, gate_run, resolver, review_run
+from resolver_played import (
+    HEAD,
+    MADE,
+    MERGED,
+    OLD_HEAD,
+    REPO,
+    FakeGitHub,
+    attempt,
+    event,
+    gate_run,
+    resolver,
+    review_run,
+)
 
 TESTS = "Test the confirmed protected merge commit"
 HAS_A_PUSH = "An exact-SHA main push Pipeline already exists"
@@ -31,7 +43,7 @@ def push(**changes):
 def merged(**given):
     """A GitHub whose pull request was merged before the run asks."""
     api = FakeGitHub(**given)
-    api.pr.update(merged=True, state="closed", merged_at="2026-12-24T02:05:50Z", merge_commit_sha=MERGED)
+    api.pr.update(MADE)
     return api
 
 
