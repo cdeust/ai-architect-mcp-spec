@@ -104,11 +104,17 @@ class PublishTests(unittest.TestCase):
                     if one is not None:
                         (Path(tmp) / f"{part}-{attempt}.json").write_text(one)
             env = {"PR": "7", "PARTS": json.dumps(list(range(1, len(answers) + 1))), "ANSWERS": tmp,
+                   "INPUT": "success",
                    "GITHUB_STEP_SUMMARY": f"{tmp}/summary", **more}
             with mock.patch.dict(os.environ, env):
                 self.assertEqual(self.ns["main"](["post"]), 0)
             self.summary = handed.read_text() if (handed := Path(tmp) / "summary").exists() else ""
         return posted
+
+    def test_an_input_that_was_not_written_has_no_review(self):
+        for ended in ("failure", "cancelled", ""):
+            self.assertEqual(self.post(PARTS="", INPUT=ended), [self.ns["NO_ANSWER"]])
+            self.assertEqual(self.summary, "No answer of the review reached this job.\n")
 
     def test_a_review_that_did_not_finish_is_not_called_refused(self):
         for raw, notice in ((None, "NO_ANSWER"), ("", "NO_ANSWER"), (" \n", "NO_ANSWER"), ("not json", "REFUSED")):
