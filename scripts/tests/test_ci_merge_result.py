@@ -458,13 +458,13 @@ class ResultTests(WokenTests):
         self.server.pull({"docs/a.md": FIRST})
         judged, rules = self.server.gate(), self.server.rules
         shutil.rmtree(self.server.bare)
-        self.is_a_fault(judged, "^git fetch: .*. Run this job again$", rules)
+        self.is_a_fault(judged, "^git fetch: .*$", rules)
 
     def test_a_judged_commit_that_nobody_can_read_is_a_fault_of_the_run(self):
         self.server.pull({"reads.py": FIRST})
         said = (
-            f"^git fetch: .*{'f' * 40}.*. Run this job again, and if it ends the same way push to the branch: a new "
-            "gate judges a new one$"
+            f"^git fetch: .*{'f' * 40}.*. That is the commit that the gate judged: if this job ends the same way again, "
+            "a push to the branch gives it a new one$"
         )
         self.is_a_fault("f" * 40, said)
         # Also when main has already all that decides in the result.
@@ -488,7 +488,7 @@ class ResultTests(WokenTests):
                 )
                 tool.chmod(0o755)
                 with unittest.mock.patch.dict(os.environ, {"PATH": f"{folder}:{os.environ['PATH']}"}):
-                    self.is_a_fault(judged, f"^git {command}: .*. Run this job again$")
+                    self.is_a_fault(judged, f"^git {command}: .*$")
         self.merges(judged)
 
     def test_a_server_may_go_silent_as_long_for_git_as_for_the_api(self):
@@ -555,8 +555,8 @@ class RepositoryTests(unittest.TestCase):
     def test_what_git_says_last_is_the_cause(self):
         repository = RESULT["Repository"](str(self.folder), "file:///nowhere")
         for command, said in (
-            (("cat-file", "blob", "HEAD:a"), "^git cat-file: fatal: .*. Run this job again$"),
-            (("-c", "alias.no=!exit 3", "no"), "^git -c: exit 3. Run this job again$"),
+            (("cat-file", "blob", "HEAD:a"), "^git cat-file: fatal: .*$"),
+            (("-c", "alias.no=!exit 3", "no"), "^git -c: exit 3$"),
         ):
             with self.subTest(command), self.assertRaisesRegex(RESULT["GitError"], said):
                 repository.git(*command)

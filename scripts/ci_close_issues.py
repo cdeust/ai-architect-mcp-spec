@@ -12,6 +12,7 @@ https://docs.github.com/en/rest/issues/issues#update-an-issue (state_reason)
 https://docs.github.com/en/rest/issues/issues#get-an-issue (closed_at, closed_by)
 https://docs.github.com/en/rest/issues/comments#create-an-issue-comment
 https://docs.github.com/en/rest/issues/comments#list-issue-comments (since)
+https://docs.github.com/en/rest/issues/events#list-issue-events
 """
 
 import os
@@ -58,11 +59,13 @@ def pages(api, repository, number):
     while True:
         variables = {"owner": owner, "name": name, "number": number, "after": after}
         answer = api.request("POST", "/graphql", {"query": QUERY, "variables": variables})
-        errors = answer.get("errors")
-        if errors or not is_whole(answer.get("data")):
-            silent = not errors or SILENCES["gh_was_silent"](SILENCES["GRAPHQL"] + str(errors))
-            raise REST["Unanswered" if silent else "PostMergeError"](f"GitHub gave no whole answer, errors: {errors}")
-        pull = answer["data"]["repository"]["pullRequest"]
+        data = REST["without_errors"](answer).get("data")
+        pull = ((data or {}).get("repository") or {}).get("pullRequest") or {}
+        if pull.get("merged") is False:
+            # The resolver saw it merged. GitHub gives neither the time nor the merger of one that is not.
+            raise REST["Unanswered"](f"PR #{number} is not merged")
+        if not is_whole(data):
+            raise REST["Unanswered"]("GitHub gave no whole answer")
         yield pull
         page = pull["closingIssuesReferences"]["pageInfo"]
         if not page["hasNextPage"]:
@@ -70,17 +73,22 @@ def pages(api, repository, number):
         after = page["endCursor"]
 
 
-def said(api, path, start, since):
-    """Whether a comment of this job that starts so was written since that time."""
-    # The account of an author can be gone.
-    comments = api.records(f"{path}/comments?since={since}")
-    return any((one["user"] or {}).get("login") == BOT and one["body"].startswith(start) for one in comments)
+def closed_since(api, path, merged_at):
+    """Whether this job closed the issue since the merge: when it is open, somebody opened it again."""
+    return any(
+        # The account of the one who did it can be gone.
+        one["event"] == "closed" and (one["actor"] or {}).get("login") == BOT and one["created_at"] >= merged_at
+        for one in api.records(f"{path}/events")
+    )
 
 
-def unsaid(api, path):
-    """Whether this job closed the issue in an attempt that was cut before its comment."""
+def unsaid(api, path, merged_at):
+    """Whether this job closed the issue since the merge, in an attempt that was cut before its comment."""
     issue = api.request("GET", path)
-    return (issue["closed_by"] or {}).get("login") == BOT and not said(api, path, SAYS, issue["closed_at"])
+    if (issue["closed_by"] or {}).get("login") != BOT or issue["closed_at"] < merged_at:
+        return False
+    comments = api.records(f"{path}/comments?since={issue['closed_at']}")
+    return not any((one["user"] or {}).get("login") == BOT and one["body"].startswith(SAYS) for one in comments)
 
 
 def close(api, repository, issue, pull):
@@ -92,13 +100,12 @@ def close(api, repository, issue, pull):
         return
     path = f"/repos/{repository}/issues/{issue['number']}"
     if issue["state"] == "OPEN":
-        if said(api, path, f"{SAYS}{number},", merged_at):
-            # This job runs again after it did its work, and somebody has opened the issue since.
-            print(f"{name} was closed by #{number} and opened again: left open")
+        if closed_since(api, path, merged_at):
+            print(f"{name} was closed since the merge of #{number} and opened again: left open")
             return
         # Close first: a failed close must not leave a "Closed by" comment.
         api.request("PATCH", path, {"state": "closed", "state_reason": "completed"})
-    elif not unsaid(api, path):
+    elif not unsaid(api, path, merged_at):
         print(f"{name} already {issue['state'].lower()}")
         return
     why = "its GITHUB_TOKEN merge does not trigger GitHub's closing keywords"
@@ -109,8 +116,6 @@ def close(api, repository, issue, pull):
 def close_all(api, repository, number):
     issues = []
     for pull in pages(api, repository, number):
-        if pull["merged"] is not True:
-            raise REST["PostMergeError"](f"PR #{number} is not merged")
         merger = pull["mergedBy"]["login"]
         if merger != RESOLVER:
             # GitHub closes the issues itself when a person merges.

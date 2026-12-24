@@ -369,8 +369,16 @@ class MergeRuleTests(unittest.TestCase):
         self.assertEqual((done.returncode, done.stderr.strip().splitlines()[-1]),
                          (1, "post-merge: source run did not complete successfully"))
 
+    def test_a_thread_or_a_comment_that_github_left_out_does_not_merge(self):
+        """GraphQL can give null for one of a list, without an error."""
+        bare = {**thread(resolved=True), "comments": {"nodes": [None]}}
+        for left_out in (None, bare, {**bare, "comments": {"nodes": None}}, {**bare, "comments": None}):
+            for threads in ([left_out, thread(resolved=True)], [thread(resolved=True), left_out]):
+                with self.subTest(left_out=left_out, first=threads[0]):
+                    self.held(FakeGitHub(threads=[threads]), "GitHub returned no review threads")
+
     def test_an_answer_without_threads_does_not_merge(self):
-        for answer in ({"errors": [{"message": "no"}]}, {"data": None}, {"data": {"repository": None}}):
+        for answer in ({"data": None}, {"data": {"repository": None}}):
             with self.subTest(answer=answer):
                 api = FakeGitHub()
                 api.page_of_threads = lambda _, answer=answer: answer
@@ -380,7 +388,7 @@ class MergeRuleTests(unittest.TestCase):
         api = FakeGitHub()
         whole = api.page_of_threads
         api.page_of_threads = lambda *asked: {**whole(*asked), "errors": [{"message": "x"}]}
-        self.held(api, "GitHub returned a part of the review threads")
+        self.held(api, "GitHub gave no whole answer, errors: [{'message': 'x'}]")
 
     def test_a_head_that_advanced_after_its_gate_holds(self):
         api = FakeGitHub()

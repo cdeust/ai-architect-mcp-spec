@@ -17,6 +17,9 @@ left_to_a_push it is = grind_qf
 its_own : (it : Landed) → it.started_again ≡ true → it.push_covers ≡ false → after it ≡ ThisRun
 its_own it again push = grind_qf
 
+a_person_merged : (it : Landed) → it.by_a_job ≡ false → it.push_covers ≡ false → after it ≡ ThisRun
+a_person_merged it person push = grind_qf
+
 of_the_push : (it : Landed)
     → it.merged_before ≡ true
     → it.push_covers ≡ true
@@ -25,7 +28,8 @@ of_the_push it before push = grind_qf
 
 left_to_another : (it : Landed)
     → after it ≡ TheMerge
-    → (it.merged_before ≡ true) × (it.woken_by_review ≡ true) × (it.started_again ≡ false)
+    → (it.merged_before ≡ true) × (it.woken_by_review ≡ true) × (it.by_a_job ≡ true)
+      × (it.started_again ≡ false)
 left_to_another it is = grind_qf
 
 merges : (it : Landed) → it.merged_before ≡ false → after it ≡ ThisRun
@@ -54,6 +58,14 @@ pub started_again_it_tests : (it : Wake)
 started_again_it_tests it again none =
     its_own (landed_of it) again (none_is_found covers it.pushes none)
 
+-- So does a run that finds the merge of anyone else, whoever started it. The push of a person's can have been cancelled.
+pub what_a_person_merged_is_tested : (it : Wake)
+    → it.by_a_job ≡ false
+    → ((one : PushRun) → Among one it.pushes → covers one ≡ false)
+    → after (landed_of it) ≡ ThisRun
+what_a_person_merged_is_tested it person none =
+    a_person_merged (landed_of it) person (none_is_found covers it.pushes none)
+
 -- It leaves the commit to others only in these two cases.
 pub left_to_the_push : (it : Wake)
     → after (landed_of it) ≡ ThePush
@@ -69,7 +81,8 @@ left_to_the_push it is =
 
 pub left_to_the_merge : (it : Wake)
     → after (landed_of it) ≡ TheMerge
-    → (it.merged_before ≡ true) × (it.woken_by_review ≡ true) × (it.started_again ≡ false)
+    → (it.merged_before ≡ true) × (it.woken_by_review ≡ true) × (it.by_a_job ≡ true)
+      × (it.started_again ≡ false)
 left_to_the_merge it is = left_to_another (landed_of it) is
 
 -- And it does not test twice what a push tests.

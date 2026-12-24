@@ -438,7 +438,8 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   The run that merges tests the commit. One that is started again tests it too,
   for it may have merged and stopped, unless a push of `main` tests it. It finds
   what it merged in `main`, by its time and by who merged, whatever became of the
-  branch since.
+  branch since. When GitHub gave no answer to its request, it finds the pull request
+  by the number that it wrote on its job.
   Whoever settles a finding resolves its thread, right after the push that
   settles it. A thread resolved without a push wakes nothing: run the Pipeline
   of the head again, whose end wakes the resolver.
@@ -456,7 +457,10 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   again. So is one whose branch moved on meanwhile, for the new head has its own
   gate, and one that was closed or made a draft. One that someone else merged
   meanwhile is tested here, unless a push of `main` tests it. Any other refusal
-  ends the run red, and its message says to run the job again.
+  ends the run red, unless another pull request with the same commit is merged
+  after it. When GitHub asks to send the request again (`main` or the branch
+  moved under the merge, a limit), the job says that it got no answer and starts
+  again by itself. Otherwise its message says to run the job again.
   A Dependabot minor or patch update that touches only the files ci.json
   lists under `low_risk_files` merges on a green gate without a review
   (ADR-1126; architect-os keeps the same path, with its own file list).
@@ -553,7 +557,8 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   asks GitHub reads `scripts/lib/github_silence.py`, and a step that starts
   `git` or `curl` starts it through that file, or gives it what the command
   wrote (`--said`) when it needs the output: a refusal (a status from 400 to
-  499) writes nothing, since it does not come by asking again. No step holds
+  499 that does not ask to come back later) writes nothing, since it does not
+  come by asking again. No step holds
   the word or a copy of the decision. A name of a
   step that uses an action of GitHub's (`actions/`) is never the name of a
   step that runs a command. `scripts/tests/test_ci_no_answer_of_git.py` lists

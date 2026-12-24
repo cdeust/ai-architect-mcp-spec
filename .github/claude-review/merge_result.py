@@ -86,7 +86,7 @@ def succeeded(done: "subprocess.CompletedProcess[bytes]", command: str) -> "subp
         told = done.stderr.decode(errors="replace").strip()
         said = told.splitlines() or [f"exit {done.returncode}"]
         kind = Unserved if SILENCES["service_was_silent"](told) else GitError
-        raise kind(f"git {command}: {said[-1]}. Run this job again")
+        raise kind(f"git {command}: {said[-1]}")
     return done
 
 
@@ -188,7 +188,8 @@ def other_base(repository: Repository, merge: Merge) -> str:
     except GitError as cause:
         # No branch has that commit, so the server can have dropped it.
         raise type(cause)(
-            f"{cause}, and if it ends the same way push to the branch: a new gate judges a new one"
+            f"{cause}. That is the commit that the gate judged: if this job ends the same way again, a push to the "
+            "branch gives it a new one"
         ) from cause
     parents = repository.parents(merge.judged)
     if parents[1:] != [merge.head]:

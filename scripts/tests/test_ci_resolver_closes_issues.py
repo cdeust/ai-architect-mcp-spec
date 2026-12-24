@@ -34,8 +34,17 @@ BOT = {"login": "github-actions[bot]"}
 MERGED, CLOSED = "2026-12-24T10:00:00Z", "2026-12-24T10:01:00Z"
 
 
+QUERY = (
+    "query($owner: String!, $name: String!, $number: Int!, $after: String) { repository(owner: $owner, name: $name) { "
+    "pullRequest(number: $number) { merged mergedAt mergedBy { login } closingIssuesReferences(first: 100, after: $after) { "
+    "pageInfo { hasNextPage endCursor } nodes { number state repository { nameWithOwner } } } } } }"
+)
 def comment(body="Closed by #908, merged by the resolver.", user=BOT, at=CLOSED):
     return {"user": user, "body": body, "updated_at": at}
+
+
+def event(what="closed", by=BOT, at=CLOSED):
+    return {"event": what, "actor": by, "created_at": at}
 
 
 class Github:
@@ -44,7 +53,8 @@ class Github:
 
     def __init__(self, *issues, merger="github-actions", merged=True, size=100, cut=None):
         self.issues = {
-            number: {"state": state, "repository": REPO, "closed_by": None, "closed_at": None, "comments": [], **more}
+            number: {"state": state, "repository": REPO, "closed_by": None, "closed_at": None, "comments": [],
+                     "events": [], **more}  # fmt: skip
             for number, state, more in issues
         }
         self.merger, self.merged, self.size, self.cut = merger, merged, size, cut
@@ -61,8 +71,8 @@ class Github:
         info = {"hasNextPage": end < len(numbers), "endCursor": str(end) if rows else None}
         pull = {
             "merged": self.merged,
-            "mergedAt": MERGED,
-            "mergedBy": {"login": self.merger},
+            "mergedAt": MERGED if self.merged else None,
+            "mergedBy": {"login": self.merger} if self.merged else None,
             "closingIssuesReferences": {"pageInfo": info, "nodes": rows},
         }
         return self.change({"data": {"repository": {"pullRequest": pull}}})
@@ -73,13 +83,16 @@ class Github:
             owner, name = REPO.split("/")
             asked = payload["variables"]
             assert (method, asked) == ("POST", {"owner": owner, "name": name, "number": 908, "after": asked["after"]})
+            # GitHub gives what the query names, and nothing else.
+            assert " ".join(payload["query"].split()) == QUERY, payload["query"]
             return self.page(asked["after"])
-        found = re.fullmatch(rf"/repos/{REPO}/issues/([0-9]+)(/comments)?(?:\?(.*))?", path)
+        found = re.fullmatch(rf"/repos/{REPO}/issues/([0-9]+)(/comments|/events)?(?:\?(.*))?", path)
         issue = self.issues[int(found[1])]
         if method == "GET" and found[2]:
             asked = {name: values[0] for name, values in parse_qs(found[3], strict_parsing=True).items()}
-            assert asked.keys() == {"since", "per_page", "page"} and asked["per_page"] == "100", asked
-            rows = [one for one in issue["comments"] if one["updated_at"] >= asked["since"]]
+            of_time = {"since"} if found[2] == "/comments" else set()
+            assert asked.keys() == {"per_page", "page"} | of_time and asked["per_page"] == "100", asked
+            rows = [one for one in issue[found[2][1:]] if not of_time or one["updated_at"] >= asked["since"]]
             start = 100 * (int(asked["page"]) - 1)
             return rows[start : start + 100]
         if method == "GET":
@@ -89,6 +102,7 @@ class Github:
         else:
             assert (method, payload) == ("PATCH", {"state": "closed", "state_reason": "completed"})
             issue.update(state="CLOSED", closed_by=BOT, closed_at=CLOSED)
+            issue["events"].append(event())
         self.writes.append((method, int(found[1])))
         if len(self.writes) == self.cut:
             raise self.program["REST"]["Unanswered"]("the answer was lost")
@@ -154,26 +168,41 @@ class CloseIssuesTests(unittest.TestCase):
                 self.assertEqual([len(github.issues[number]["comments"]) for number in (801, 802)], [1, 1])
 
     def test_an_issue_that_somebody_opened_again_since_stays_open(self):
-        many = [comment(f"Closed by #{number}", {"login": "someone"}) for number in range(250)]
+        many = [event("labeled") for _ in range(250)]
         for before in ([], many):
-            with self.subTest(before=len(before)):
-                github = Github((801, "OPEN", {"comments": [*before, comment()]}))
-                said = "#801 was closed by #908 and opened again: left open\n"
-                self.assertEqual((github.run(), github.writes), (said, []))
+            for comments in ([], [comment()]):
+                for at in (MERGED, CLOSED):
+                    with self.subTest(before=len(before), comments=len(comments), at=at):
+                        events = [*before, event(at=at), event("reopened", {"login": "someone"})]
+                        github = Github((801, "OPEN", {"events": events, "comments": comments}))
+                        said = "#801 was closed since the merge of #908 and opened again: left open\n"
+                        self.assertEqual((github.run(), github.writes), (said, []))
+
+    def test_one_that_was_cut_before_its_comment_leaves_an_issue_opened_again_since(self):
+        github = Github((801, "OPEN", {}), cut=1)
+        self.assertEqual(github.ends()[:2], (1, f"{SILENCE}\n"))
+        github.issues[801].update(state="OPEN", closed_by=None, closed_at=None)
+        self.assertEqual(github.run(), "#801 was closed since the merge of #908 and opened again: left open\n")
+        self.assertEqual(github.writes, [("PATCH", 801)])
 
     def test_what_others_wrote_or_was_said_of_another_merge_closes_as_usual(self):
-        body = comment()["body"]
+        """An issue that is open, and that this job did not close since the merge, was opened before it."""
         for there in (
-            comment(user={"login": "someone"}),
-            comment(user=None),
-            comment(body.replace("#908", "#90")),
-            comment(body.replace("#908", "#9081")),
-            comment("See: " + body),
-            comment(at="2026-12-24T09:59:59Z"),
-        ):
+            event(by={"login": "someone"}), event(by=None), event("reopened"), event("labeled"), event(at="2026-12-24T09:59:59Z"),
+        ):  # fmt: skip
             with self.subTest(there):
-                github = Github((801, "OPEN", {"comments": [there]}))
+                github = Github((801, "OPEN", {"events": [there], "comments": [comment(at="2026-12-24T09:59:59Z")]}))
                 self.assertEqual(github.run(), "#801 closed by #908\n")
+
+    def test_the_comment_that_a_cut_attempt_did_not_write_is_written(self):
+        """And none on an issue that an earlier merge closed: this one did not."""
+        body = comment()["body"]
+        for at, written in ((MERGED, True), (CLOSED, True), ("2026-12-24T09:59:59Z", False)):
+            for there in ([], [comment(user={"login": "someone"})], [comment(user=None)], [comment("See: " + body)]):
+                with self.subTest(at=at, there=there):
+                    github = Github((801, "CLOSED", {"closed_by": BOT, "closed_at": at, "comments": there}))
+                    self.assertEqual(github.run(), "#801 closed by #908\n" if written else "#801 already closed\n")
+                    self.assertEqual(github.writes, [("POST", 801)] if written else [])
 
     def test_the_comment_of_another_merge_that_closed_it_is_enough(self):
         closed = {"closed_by": BOT, "closed_at": CLOSED, "comments": [comment("Closed by #910, merged by the resolver.")]}
@@ -181,8 +210,9 @@ class CloseIssuesTests(unittest.TestCase):
         self.assertEqual((github.run(), github.writes), ("#801 already closed\n", []))
 
     def test_a_pr_that_is_not_merged_stops_the_job(self):
+        # It was merged when the resolver looked: the job asks again.
         github = Github((801, "OPEN", {}), merged=False)
-        self.assertEqual(github.ends(), (1, "", "close-issues: PR #908 is not merged\n"))
+        self.assertEqual(github.ends(), (1, f"{SILENCE}\n", "close-issues: PR #908 is not merged\n"))
         self.assertEqual(github.writes, [])
 
     def test_an_answer_with_an_error_or_without_a_part_stops_the_job_before_it_closes_anything(self):
@@ -215,7 +245,9 @@ class CloseIssuesTests(unittest.TestCase):
                 github.change = change
                 code, out, why = github.ends()
                 self.assertEqual((code, out, github.writes), (1, "" if no_right in name else f"{SILENCE}\n", []))
-                self.assertRegex(why, "^close-issues: GitHub gave no whole answer, errors: ")
+                self.assertRegex(why, r"^close-issues: GitHub gave no whole answer(, errors: \[\{'message': .*\}\])?\n$")
+                self.assertEqual("errors:" in why, "errors" in name)
+                self.assertEqual(no_right in why, no_right in name)
 
     def test_the_program_that_the_job_runs_ends_with_its_code(self):
         # GitHub is a proxy that nobody holds: port 1, https://www.iana.org/assignments/service-names-port-numbers.

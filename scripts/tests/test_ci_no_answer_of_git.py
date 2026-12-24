@@ -182,6 +182,12 @@ class WhatTheProgramSays(WithAServer):
             # gh gives the status of an answer when it had one. git has words for a server that is silent.
             ("gh", b"it is all that it says", True),
             ("git", b"it is all that it says", False),
+            # A push that GitHub received whole: what it could not write, and what it does not take.
+            ("git", b"remote: Internal Server Error\n ! [remote rejected] v1.2.3 -> v1.2.3 (Internal Server Error)", True),
+            ("git", b"remote: fatal error in commit_refs\n ! [remote rejected] v1.2.3 -> v1.2.3 (failure)", True),
+            ("git", b"remote: error: GH013: Repository rule violations found for refs/tags/v1.2.3.", False),
+            ("git", b" ! [remote rejected] v1.2.3 -> v1.2.3 (push declined due to repository rule violations)", False),
+            ("git", b" ! [rejected]        v1.2.3 -> v1.2.3 (already exists)", False),
         ):
             with self.subTest(speaker, said=said):
                 command = [sys.executable, "-I", "-B", str(PROGRAM), "--said", speaker]

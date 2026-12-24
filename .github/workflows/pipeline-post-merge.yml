@@ -58,6 +58,8 @@ jobs:
       pull-requests: write
       actions: read
       attestations: read
+      # What an earlier attempt of this job wrote of its request to merge (.github/claude-review/earlier_attempts.py).
+      checks: read
     # Every merge waits for the one that asks, so a server of git that goes silent ends the job. It is a limit on the
     # silence, and none on the work: less than a byte a second, for as long as resolver.py waits for GitHub (SILENCE_S).
     # source: https://git-scm.com/docs/git-config, `http.lowSpeedLimit`, `http.lowSpeedTime`.
@@ -96,7 +98,6 @@ jobs:
       && needs.resolve.result == 'success'
       && needs.resolve.outputs.pr_number != ''
     runs-on: ubuntu-latest
-    timeout-minutes: 5 # source: operational cap; a few API calls per merged PR.
     permissions:
       contents: read
       issues: write

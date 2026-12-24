@@ -431,7 +431,11 @@ def merge_faults(job):
 class MergeTests(unittest.TestCase):
     """Each run reads what main and its pull request are, then merges: the next one has to read what this one left."""
 
-    MERGES = re.compile(r"merge_method|gh pr merge|enablePullRequestAutoMerge")
+    MERGES = re.compile(
+        r"pulls/.*/merge\b|\bgh pr\b.*\bmerge\b|\bpulls\.merge\b|auto-?merge|(merge|enqueue)PullRequest|merge_method"
+        r"|/merges\b",
+        re.IGNORECASE,
+    )
 
     @classmethod
     def setUpClass(cls):
@@ -443,7 +447,7 @@ class MergeTests(unittest.TestCase):
             if path.suffix in {".py", ".sh", ".mjs", ".yml"}
             and path.parent.name != "tests"
             and ".test." not in path.name
-            if cls.MERGES.search(path.read_text())
+            if any(cls.MERGES.search(line.split("#")[0]) for line in path.read_text().splitlines())
         ]
         cls.merging = {
             f"{path.name}: {name}": job
@@ -451,6 +455,23 @@ class MergeTests(unittest.TestCase):
             for name, job in yaml.safe_load(path.read_text())["jobs"].items()
             if any(re.search(rf"\b{re.escape(file.name)}\b", json.dumps(job)) for file in cls.files)
         }
+
+    def test_each_way_to_ask_for_a_merge_is_seen(self):
+        for asks in (
+            'gh api --method PUT "repos/$GITHUB_REPOSITORY/pulls/$PR/merge"',
+            "gh api -X PUT repos/a/b/pulls/7/merge",
+            'f"/repos/{repository}/pulls/{number}/merge"',
+            "gh pr merge 7 --squash",
+            "gh pr merge --auto",
+            "gh pr -R a/b merge 7",
+            "gh api -X POST repos/a/b/merges",
+            "github.rest.pulls.merge({",
+            "merge_method",
+            "mutation { mergePullRequest(",
+            "enablePullRequestAutoMerge",
+            "enqueuePullRequest",
+        ):
+            self.assertRegex(asks, self.MERGES)
 
     def test_two_merges_never_run_at_once(self):
         # One file asks GitHub for a merge, and one job runs it.

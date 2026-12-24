@@ -185,13 +185,13 @@ push_run it =
         (or it.to_come it.said)))))
       Yes No
 
--- A run merges and tests in one go. So one that a review started, and that finds the pull request merged, has nothing
--- left to test, unless it is started again: then it may have merged itself, and stopped.
+-- A run merges and tests in one go. So one that a review started, and that finds the pull request merged by another
+-- run, has nothing left to test, unless it is started again: then it may have merged itself, and stopped.
 abbrev pub after : Landed → Tester
 after it =
     cond it.merged_before
       (cond it.push_covers ThePush
-        (cond it.woken_by_review (cond it.started_again ThisRun TheMerge) ThisRun))
+        (cond it.woken_by_review (cond it.by_a_job (cond it.started_again ThisRun TheMerge) ThisRun) ThisRun))
       ThisRun
 
 -- What a run finds, with any number of runs of pushes.
@@ -199,6 +199,7 @@ pub record Wake : Type 0 where
   pub merged_before : Bool
   pub pushes : List PushRun
   pub woken_by_review : Bool
+  pub by_a_job : Bool
   pub started_again : Bool
 
 abbrev pub covers : PushRun → Bool
@@ -209,6 +210,7 @@ landed_of it = record {
   merged_before = it.merged_before;
   push_covers = finds covers it.pushes;
   woken_by_review = it.woken_by_review;
+  by_a_job = it.by_a_job;
   started_again = it.started_again;
 }
 
@@ -439,14 +441,15 @@ tester_name ThePush = ascii "the_push"
 tester_name TheMerge = ascii "the_merge"
 
 abbrev pub after_cells : Landed → List Bool
-after_cells it = [ it.merged_before, it.push_covers, it.woken_by_review, it.started_again ]
+after_cells it = [ it.merged_before, it.push_covers, it.woken_by_review, it.by_a_job, it.started_again ]
 
 abbrev pub after_of : (cells : List Bool) → Landed
 after_of cells = record {
   merged_before = get_or cells 0 false;
   push_covers = get_or cells 1 false;
   woken_by_review = get_or cells 2 false;
-  started_again = get_or cells 3 false;
+  by_a_job = get_or cells 3 false;
+  started_again = get_or cells 4 false;
 }
 
 abbrev pub after_answer : (cells : List Bool) → List ℕ
@@ -455,8 +458,8 @@ after_answer cells = tester_name (after (after_of cells))
 abbrev pub after_section : Section
 after_section = record {
   name = ascii "after\t";
-  title = ascii "merged_before\tpush_covers\twoken_by_review\tstarted_again\tafter";
-  columns = 4;
+  title = ascii "merged_before\tpush_covers\twoken_by_review\tby_a_job\tstarted_again\tafter";
+  columns = 5;
   answer = after_answer;
 }
 

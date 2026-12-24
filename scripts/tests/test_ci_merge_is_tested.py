@@ -25,7 +25,7 @@ from resolver_played import (
 
 TESTS = "Test the confirmed protected merge commit"
 HAS_A_PUSH = "An exact-SHA main push Pipeline already exists"
-BY_THE_MERGE = "Already merged when this run began"
+BY_THE_MERGE = "Another run merged it, and tests the merge commit"
 
 
 def push(**changes):
@@ -49,6 +49,9 @@ def merged(**given):
 
 class MergeIsTestedTests(unittest.TestCase):
     def of(self, api, source=None, started_again=False):
+        if started_again and not api.spans:
+            # Its first attempt ended before the merge, which another run made.
+            api.spans = [("2026-12-24T01:15:00Z", "2026-12-24T01:15:09Z")]
         result = resolver()["resolve"](event(source or gate_run()), REPO, api, attempt(2 if started_again else 1))
         self.assertEqual((result["tested_sha"], result["pr_number"]), (MERGED, "7"))
         self.assertEqual(result["run_tests"], "true" if result["reason"] == TESTS else "false")
@@ -94,7 +97,14 @@ class MergeIsTestedTests(unittest.TestCase):
                 self.assertEqual(self.of(merged(), source), BY_THE_MERGE)
 
     def test_a_merge_by_hand_that_no_push_tests_is_tested(self):
-        self.assertEqual(self.of(merged()), TESTS)
+        """The push of a person's merge starts a run of main, which can be cancelled, or which the message turns off."""
+        for source in (gate_run(), review_run(), gate_run(name="Pipeline", path=".github/workflows/pipeline.yml")):
+            for by in ({"login": "someone"}, None):
+                for pushes in ([], [push(conclusion="cancelled")]):
+                    api = merged(pushes=pushes)
+                    api.pr["merged_by"] = by
+                    with self.subTest(source["name"], by=by, pushes=len(pushes)):
+                        self.assertEqual(self.of(api, source), TESTS)
 
     def test_a_push_that_tests_it_or_has_is_enough(self):
         for status in ("queued", "in_progress", "waiting", "pending", "requested"):

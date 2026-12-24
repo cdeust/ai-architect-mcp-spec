@@ -159,7 +159,7 @@ Refused: work_size/proofs/Reading.antt
  
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -235,5 +235,5 @@
+@@ -237,5 +237,5 @@
  abbrev pub check_section : Section
  check_section = record {
 -  name = ascii "check\t";

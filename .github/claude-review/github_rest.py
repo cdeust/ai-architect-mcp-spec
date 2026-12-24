@@ -64,7 +64,9 @@ class GitHub:
             # Never print headers or the untrusted response body.
             why = SILENCES["rest_message"](exc)
             kind = Unanswered if SILENCES["rest_was_silent"](exc.code, why) else Refused
-            raise kind(f"GitHub {method} {path}: HTTP {exc.code}", exc.code, why) from exc
+            # A status says that GitHub answered the request, and what it still works on has no answer yet.
+            status = None if SILENCES["IN_PROGRESS"] in why else exc.code
+            raise kind(f"GitHub {method} {path}: HTTP {exc.code}", status, why) from exc
         except (OSError, HTTPException, ValueError) as exc:
             raise Unanswered(f"GitHub {method} {path}: unreadable response") from exc
 
@@ -82,6 +84,15 @@ class GitHub:
             if len(rows) < 100:
                 return
             page += 1
+
+
+def without_errors(answer: dict) -> dict:
+    """An answer of GraphQL, which says with the status 200 that it failed, or that it refuses a part of what was asked.
+    source: https://spec.graphql.org/October2021/#sec-Errors: with `errors` beside the data, a part of it is missing."""
+    if errors := answer.get("errors"):
+        kind = Unanswered if SILENCES["gh_was_silent"](SILENCES["GRAPHQL"] + str(errors)) else Refused
+        raise kind(f"GitHub gave no whole answer, errors: {errors}")
+    return answer
 
 
 def require(condition, message):

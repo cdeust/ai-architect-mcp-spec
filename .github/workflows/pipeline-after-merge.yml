@@ -37,6 +37,7 @@ jobs:
       contents: write
       pull-requests: write
       actions: read
+      checks: read
       issues: write
       # For the job that signs what the proof of the merge came to, and no other (proof-record.yml).
       id-token: write

@@ -11,7 +11,7 @@ https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-t
 https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request
 """
 
-from functools import cached_property
+from functools import cached_property, partial
 from importlib.abc import MetaPathFinder
 from importlib.machinery import SourceFileLoader
 from importlib.util import spec_from_file_location
@@ -29,6 +29,7 @@ BESIDE = {
     name: str(HERE / f"{name}.py")
     for name in (
         "claude_verdict",
+        "earlier_attempts",
         "gate_run",
         "github_rest",
         "low_risk",
@@ -63,12 +64,13 @@ class Beside(MetaPathFinder):
 sys.meta_path.insert(0, Beside)
 
 import claude_verdict
+from earlier_attempts import MERGER, Attempt, nothing_says
 from gate_run import PROVED, gate_of, woken_by
-from github_rest import SILENCES, GitHub, Held, PostMergeError, Unanswered, full_sha, one_line, require
+from github_rest import SILENCES, GitHub, Held, PostMergeError, Refused, Unanswered, full_sha, one_line, require
 from low_risk import is_low_risk
 from merge_hold import Asked, Wake, judges_pull_requests, merge_outcome, tester_of, thread_holds
 from merge_result import GitError, Merge, Unserved, files_of, given, listed, repository_of, start_of
-from pull_request import Attempt, pr_identity, pull_requests_of, review_threads
+from pull_request import pr_identity, pull_requests_of, review_threads
 from tested_receipt import observe_after_decision
 
 # All that a merge is judged by: this folder, the files that an update may change without a review, the list of what
@@ -92,11 +94,13 @@ NEW_HEAD = (
 )
 # What ends the judgement of a pull request without an answer of the tables.
 FAILURES = (PostMergeError, GitError, OSError, ValueError, LookupError, TypeError, AttributeError)
+# Those that say that nobody answered, and those that say that GitHub or git refused.
+SILENT, REFUSALS = (Unanswered, Unserved), (Refused, GitError)
 # What the run does next for each answer of the table: whether it tests the commit of the merge, and why.
 TESTED_BY = {
     "this_run": ("true", "Test the confirmed protected merge commit"),
     "the_push": ("false", "An exact-SHA main push Pipeline already exists"),
-    "the_merge": ("false", "Already merged when this run began"),
+    "the_merge": ("false", "Another run merged it, and tests the merge commit"),
 }
 
 
@@ -255,9 +259,10 @@ def merged_meanwhile(exc, pr, repository, api):
     `merge` until the ruleset is applied, and the end of the Pipeline wakes the resolver. A branch that moved on has a
     gate of its new head, and a pull request that was closed or made a draft since it was read has a Pipeline when it is
     back. Nothing comes after any other refusal, or of one that is of another branch than main by now, so the run is
-    red. One that GitHub asks to send again, as when main moved while it merged ("Base branch was modified"), stays an
-    answer that is missing, and job-retry.yml runs this job again. When nothing says whether it was merged, or by which
-    commit, the error has no status: the run stops, as after a request without an answer."""
+    red unless another pull request of the commit is merged: main lacks nothing of this one then. A refusal that asks to
+    send the request again, as when main moved while GitHub merged ("Base branch was modified"), stays an answer that
+    is missing, and job-retry.yml runs the job again. When nothing says whether it was merged, or by which commit, the
+    error has no status: the run stops, as after a request without an answer."""
     if exc.status == NOT_MERGEABLE and REQUIRED_CHECK.search(exc.why):
         raise Held(f"merge held: GitHub refused the merge, for a check that main requires has not succeeded ({exc})")
     kind, said = type(exc), f"GitHub refused the merge ({exc})"
@@ -266,8 +271,7 @@ def merged_meanwhile(exc, pr, repository, api):
             now = api.request("GET", f"/repos/{repository}/pulls/{pr['number']}")
         except FAILURES as fault:
             kind = Unanswered if isinstance(fault, Unanswered) else PostMergeError
-            unknown = f"{said}, and nothing says who merged it, if anyone did: {fault}. {comes_back(kind)}"
-            raise kind(unknown) from fault
+            raise kind(f"{said}, and nothing says who merged it, if anyone did: {fault}") from fault
         try:
             pr_identity(now, repository, pr["head"]["sha"])
         except Held:
@@ -278,14 +282,7 @@ def merged_meanwhile(exc, pr, repository, api):
             return full_sha(now.get("merge_commit_sha"))
         if now["state"] != "open" or now["draft"]:
             raise Held(f"merge held: {NOT_READY}")
-    raise kind(f"{said}. {comes_back(kind)}", exc.status)
-
-
-def comes_back(kind):
-    """What asks for a merge again that GitHub did not make."""
-    if kind is Unanswered:
-        return "This job runs again by itself (job-retry.yml)"
-    return "Run this job again. If it is refused again, the page of the pull request says what is missing"
+    raise kind(f"{said}. The page of the pull request says what it lacks, if it lacks something", exc.status)
 
 
 def merge(pr, repository, api):
@@ -371,7 +368,7 @@ def tried(row, repository, api):
 
 def resolve(event, repository: str, api: GitHub, attempt: Attempt):
     """Merges a pull request that the run which woke this one can let in, unless something holds each of them, and says
-    who tests it. One merge: they have one commit, so main lacks nothing of the others after it.
+    who tests it. One merge: main lacks nothing of another one with the same commit after it.
 
     What is wrong with one says nothing of the others, so they are judged too. From the merge on nothing else is: one
     that may have been made has to be tested, so what fails there ends the run."""
@@ -380,17 +377,33 @@ def resolve(event, repository: str, api: GitHub, attempt: Attempt):
         one = tried(row, repository, api)
         comes = PROVED.answer("tried", one.was_merged, one.let_in, one.answered, one.merged)
         if comes == "stop":
+            print(nothing_says(row["number"]))
             raise one.error
         if comes == "go_on":
-            refused.append((row["number"], one.error))
+            refused.append((row, one.error))
             continue
         if refused:
-            print(f"::notice title=Not merged::{one_line(together(refused))}")
-        # What this run finds merged after it listed the pull requests is not known to be tested by who merged it.
-        by_review = not woken.by_gate and row["merged_at"] is not None
-        wake = Wake(one.was_merged, lambda: pushes_of(repository, one.sha, api), by_review, attempt.number > 1)
+            print(f"::notice title=Not merged::{one_line(together(refused))}{covered(refused, one.pr)}")
+        # One that somebody merged while GitHub was asked for its merge is here as it was before, merged by nobody.
+        by_a_job = row["merged_at"] is not None and (one.pr.get("merged_by") or {}).get("login") == MERGER
+        pushes = partial(pushes_of, repository, one.sha, api)
+        wake = Wake(one.was_merged, pushes, not woken.by_gate, by_a_job, attempt.number > 1)
         return confirmed(one.pr, one.sha, wake, api)
     raise together(refused)
+
+
+def covered(refused, merged):
+    """What becomes of those that were not merged and have the commit of the one that was: main lacks nothing of them."""
+    same = [f"#{row['number']}" for row, _ in refused if row["head"]["sha"] == merged["head"]["sha"]]
+    return f". #{merged['number']} brought the same commit to main: {', '.join(same)} can be closed" if same else ""
+
+
+def comes_back(exc):
+    """What makes this job try again after the cause that ended it. It is said there, and not where a cause is read:
+    another pull request can have been merged after that one."""
+    if isinstance(exc, SILENT):
+        return ". This job runs again by itself (job-retry.yml)"
+    return ". Run this job again" if isinstance(exc, REFUSALS) else ""
 
 
 def together(refused):
@@ -401,9 +414,11 @@ def together(refused):
     errors, kind = [exc for _, exc in refused], PostMergeError
     if all(isinstance(exc, Held) for exc in errors):
         kind = Held
-    elif any(isinstance(exc, (Unanswered, Unserved)) for exc in errors):
+    elif any(isinstance(exc, SILENT) for exc in errors):
         kind = Unanswered
-    return kind("; ".join(f"#{number}: {exc}" for number, exc in refused))
+    elif any(isinstance(exc, REFUSALS) for exc in errors):
+        kind = Refused
+    return kind("; ".join(f"#{row['number']}: {exc}" for row, exc in refused))
 
 
 def confirmed(pr, sha, wake, api):
@@ -441,8 +456,8 @@ def _decide():
         print(f"::notice title=Merge not made::{one_line(exc)}")
         return 0
     except FAILURES as exc:
-        print(f"post-merge: {one_line(exc)}", file=sys.stderr)
-        if isinstance(exc, (Unanswered, Unserved)):
+        print(f"post-merge: {one_line(exc)}{comes_back(exc)}", file=sys.stderr)
+        if isinstance(exc, SILENT):
             print(SILENCES["SILENCE"])
         return 1
 

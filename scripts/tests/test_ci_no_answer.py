@@ -97,6 +97,7 @@ class WhatTheApiSays(unittest.TestCase):
         (403, b"API rate limit exceeded for installation ID 7."),
         (405, b"Base branch was modified. Review and try the merge again."),
         (409, b"Head branch was modified. Review and try the merge again."),
+        (405, b"Merge already in progress"),
         (408, b""),
         (429, b""),
         (502, b"Server Error"),
@@ -133,6 +134,8 @@ class WhatTheApiSays(unittest.TestCase):
             (self.answer(404, b"{}"), "Refused", "HTTP 404"),
             (self.answer(502, b"{}"), "Unanswered", "HTTP 502"),
             (self.answer(403, b'{"message": "API rate limit exceeded"}'), "Unanswered", "HTTP 403"),
+            (self.answer(405, b'{"message": "Merge already in progress"}'), "Unanswered", "HTTP 405"),
+            (self.answer(405, b'{"message": "Pull Request is not mergeable"}'), "Refused", "HTTP 405"),
             (URLError("no route"), "Unanswered", "unreadable response"),
             (TimeoutError(), "Unanswered", "unreadable response"),
         ):
@@ -142,15 +145,31 @@ class WhatTheApiSays(unittest.TestCase):
                 ns["GitHub"]("t").request("GET", "/x")
             self.assertEqual(type(caught.exception).__name__, kind)
             self.assertEqual(str(caught.exception), f"GitHub GET /x: {cause}")
-            self.assertEqual(caught.exception.status, getattr(raised, "code", None))
+            # A merge that GitHub still works on has no answer yet, whatever the status of this one.
+            is_in_progress = "in progress" in caught.exception.why
+            self.assertEqual(caught.exception.status, None if is_in_progress else getattr(raised, "code", None))
 
     def test_the_threads_of_a_pull_request_are_all_there_or_there_is_no_answer(self):
         whole = {"repository": {"pullRequest": {"reviewThreads": {"pageInfo": {"hasNextPage": False}, "nodes": []}}}}
-        for answer in ({"errors": [{"message": "x"}]}, {"data": None}, {"data": whole, "errors": [{"message": "x"}]}):
+        broke = [{"message": "Something went wrong while executing your query. Please try again."}]
+        no_right = [{"type": "FORBIDDEN", "message": "Resource not accessible by integration"}]
+        limit = [{"type": "RATE_LIMITED", "message": "API rate limit exceeded for installation ID 7."}]
+        for answer, kind in (
+            ({"errors": broke}, "Unanswered"),
+            ({"errors": limit}, "Unanswered"),
+            ({"data": None}, "Unanswered"),
+            ({"data": whole, "errors": broke}, "Unanswered"),
+            ({"errors": no_right}, "Refused"),
+            ({"data": whole, "errors": no_right}, "Refused"),
+            ({"data": whole, "errors": [*broke, *no_right]}, "Unanswered"),
+        ):
             ns, api = resolver(), mock.Mock()
             api.request.return_value = answer
-            with self.subTest(answer), self.assertRaises(ns["Unanswered"]):
+            with self.subTest(answer), self.assertRaises(ns["PostMergeError"]) as caught:
                 list(ns["review_threads"](7, "o/r", api))
+            self.assertEqual(type(caught.exception).__name__, kind)
+            if errors := answer.get("errors"):
+                self.assertEqual(str(caught.exception), f"GitHub gave no whole answer, errors: {errors}")
         api.request.return_value = {"data": whole}
         self.assertEqual(list(ns["review_threads"](7, "o/r", api)), [])
 
@@ -296,8 +315,8 @@ class TheResolver(unittest.TestCase):
     def test_it_says_it_for_github_and_for_git_and_for_nothing_else(self):
         for kind, message, said in (
             ("Unanswered", "GitHub GET /x: HTTP 502", SAID),
-            ("Unserved", "git fetch: early EOF. Run this job again", SAID),
-            ("GitError", "git merge-tree: fatal. Run this job again", NOTHING),
+            ("Unserved", "git fetch: early EOF", SAID),
+            ("GitError", "git merge-tree: fatal", NOTHING),
             ("PostMergeError", "source run must identify exactly one PR", NOTHING),
         ):
             ns, event = resolver(), Path(self.enterContext(tempfile.TemporaryDirectory()), "event.json")
@@ -322,13 +341,16 @@ class TheResolver(unittest.TestCase):
         ns = resolver()
         for kinds, one in (
             (("Held", "Held"), "Held"),
-            (("Held", "Refused"), "PostMergeError"),
+            (("Held", "Refused"), "Refused"),
+            (("PostMergeError", "GitError"), "Refused"),
+            (("Held", "PostMergeError"), "PostMergeError"),
+            (("GitError",), "GitError"),
             (("Held", "Unanswered"), "Unanswered"),
             (("Refused", "Unserved"), "Unanswered"),
             (("Unserved",), "Unserved"),
         ):
             with self.subTest(kinds):
-                said = ns["together"]([(number, ns[kind]("why")) for number, kind in enumerate(kinds, 7)])
+                said = ns["together"]([({"number": number}, ns[kind]("why")) for number, kind in enumerate(kinds, 7)])
                 self.assertEqual(type(said).__name__, one)
 
 

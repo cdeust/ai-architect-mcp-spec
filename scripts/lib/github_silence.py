@@ -33,11 +33,16 @@ BLAMES = range(400, 500)
 LATER = (408, 429)
 # What GitHub writes when it refuses for now: past a limit it answers 403 as well as 429, or an error of GraphQL; to a
 # merge it answers 405 when main moved under it, and 409 when the branch did, seen for a while after a push of that
-# very head too.
+# very head too. While it works on a request to merge that got no answer, it says to the next one that a merge is in
+# progress (405), and can still make it.
 # source: https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api#exceeding-the-rate-limit;
 # https://docs.trunk.io/merge-queue/reference/github-api-failures; https://github.com/octokit/plugin-throttling.js,
-# src/index.ts; mpaulosky/Auth0-Management#233 and elastic/oblt-aw#2367 (409)
-FOR_NOW = re.compile(r"rate limit|rate_limit|submitted too quickly|(?:Base|Head) branch was modified", re.IGNORECASE)
+# src/index.ts; mpaulosky/Auth0-Management#233 and elastic/oblt-aw#2367 (409); Ovis-Gestao-de-Ovinos/ovis-site#51 (502,
+# then 405) and jmorrison-juniper/MistHelper#4536 (the merge came later)
+IN_PROGRESS = "Merge already in progress"
+FOR_NOW = re.compile(
+    rf"rate limit|rate_limit|submitted too quickly|(?:Base|Head) branch was modified|{IN_PROGRESS}", re.IGNORECASE
+)
 # `gh` ends its message with the status of the answer, as in "gh: Not Found (HTTP 404)". git 2.43.0 writes "The
 # requested URL returned error: 403", and no status for a repository or a commit that is not there.
 STATUS = re.compile(r"\b(?:HTTP|returned error:) (\d{3})\b")
@@ -66,6 +71,8 @@ NO_TOKEN = "GH_TOKEN environment variable"
 # - https://github.com/actions/runner, src/Runner.Worker/ActionManager.cs: "Failed to resolve action download info" is
 #   written for an answer that is no refusal, "after 3 attempts" for an archive that did not come, and "after 1
 #   attempts" for one that is not there; .NET says "Response status code does not indicate success: 503";
+# - what GitHub writes to a git push that it has received whole and could not record:
+#   coc-plugin/coc-vscode-loader#319, descope/pulumi-descope#311;
 # - the messages of curl for what was not measured here: https://github.com/curl/curl, lib/connect.c, lib/vtls/gtls.c
 #   and lib/http2.c, and strerror(3) for the words of the system.
 NO_SERVICE = re.compile(
@@ -77,6 +84,7 @@ NO_SERVICE = re.compile(
     r"|\b(?:ECONN(?:RESET|REFUSED|ABORTED)|ETIMEDOUT|E(?:HOST|NET)UNREACH|ENOTFOUND|EAI_AGAIN|EPIPE)\b"
     r"|(?:returned error|response|status|request|blob storage|success):? \(?(?:429|5\d\d)\b"
     r"|after (?:[2-9]|\d{2,}) (?:attempts|retries)"
+    r"|remote: (?:Internal Server Error|fatal error in commit_refs)"
     # What the store of the artifacts writes when it is the one at fault.
     r"|Upload progress stalled|The server is busy|Ingress is over the account limit"
     r"|Operation could not be completed within the specified time"

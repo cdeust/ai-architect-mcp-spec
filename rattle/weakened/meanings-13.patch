@@ -17,7 +17,7 @@ Refused: pull_review/proofs/Reviews.antt
          Outcome::ByHand => "hold_by_hand",
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -318,5 +318,5 @@
+@@ -320,5 +320,5 @@
  merge_name Closed = ascii "hold_closed"
  merge_name Draft = ascii "hold_draft"
 -merge_name Title = ascii "hold_title"
