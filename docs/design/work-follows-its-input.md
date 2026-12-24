@@ -263,7 +263,7 @@ the table of a proved program ([`rattle/job_retry`](proved-ci-decisions.md)).
   | `machine` | GitHub had no machine for a job | At once: it waited already, and a place in the queue costs nothing |
   | `loss` | GitHub lost a job, for the first time | At once |
   | `outage` | GitHub lost a job of a run that was started again already | After a wait |
-  | `silence` | What a job asked did not answer, and the job says so | After a wait |
+  | `silence` | What a job of `main` asked did not answer, and the job says so | After a wait |
 
 - *How long a wait is.* As long as the run has lasted, from its creation to its last end. So the
   wait doubles each time, and a limit of any length is met without a number for it: the weekly one
