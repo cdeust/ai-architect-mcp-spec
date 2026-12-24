@@ -5,8 +5,8 @@ pub from Rattle.decision_table.specs use Exits, Own, Printing, all_calls
 from Rattle.decision_table.specs use Section, ascii, tables
 from Rattle.job_retry.types use
     AllFailed, Awaited, Broken, Cause, Done, Failed, Fault, Interest, Job, Kind, Leave, Loss, Lost, Machine, Moment,
-    NoCause, OfJob, OneJob, Outage, Person, Queued, Request, Run, Silence, Start, Stop, Stopped, Theirs, Turn,
-    Unanswered, Unwanted, Wait, Waited
+    NoCause, OfJob, OneJob, Outage, Person, Queued, Reply, Request, Run, Said, Silence, Silent, Start, Stop, Stopped,
+    Theirs, Turn, Unanswered, Unwanted, Wait, Waited, Word
 from Rattle.row_search.specs use finds, held_section, several
 from native.Bool use leb, ltb
 from native.List use get_or
@@ -19,7 +19,7 @@ from std.Option use Option, none, some
 abbrev pub fault : Stop → Fault
 fault it =
     cond it.has_failed_step
-      (cond it.of_this_repository (cond it.first_asked Theirs OfJob) OfJob)
+      (cond it.of_this_repository (cond it.first_asked (cond it.service_silent Theirs OfJob) OfJob) OfJob)
       (cond it.machine_lost Theirs OfJob)
 
 abbrev pub job : Job → Kind
@@ -56,6 +56,10 @@ abbrev pub run : Run → Interest
 run it = cond waits Awaited Unwanted where
   waits : Bool
   waits = cond it.of_pull_request it.on_open_pull it.of_this_repository
+
+-- What an answer of GitHub that is not the one asked for says of what was asked.
+abbrev pub reply : Reply → Word
+reply it = cond it.blames_request (cond it.asks_to_wait Silent Said) Silent
 
 -- ---- A whole run, of any number of jobs
 
@@ -197,16 +201,21 @@ abbrev pub interest_name : Interest → List ℕ
 interest_name Awaited = ascii "awaited"
 interest_name Unwanted = ascii "unwanted"
 
+abbrev pub word_name : Word → List ℕ
+word_name Said = ascii "said"
+word_name Silent = ascii "silent"
+
 abbrev pub fault_cells : Stop → List Bool
 fault_cells it =
-    [ it.has_failed_step, it.of_this_repository, it.first_asked, it.machine_lost ]
+    [ it.has_failed_step, it.of_this_repository, it.first_asked, it.service_silent, it.machine_lost ]
 
 abbrev pub fault_of : (cells : List Bool) → Stop
 fault_of cells = record {
   has_failed_step = get_or cells 0 false;
   of_this_repository = get_or cells 1 false;
   first_asked = get_or cells 2 false;
-  machine_lost = get_or cells 3 false;
+  service_silent = get_or cells 3 false;
+  machine_lost = get_or cells 4 false;
 }
 
 abbrev pub fault_answer : (cells : List Bool) → List ℕ
@@ -215,8 +224,8 @@ fault_answer cells = fault_name (fault (fault_of cells))
 abbrev pub fault_section : Section
 fault_section = record {
   name = ascii "fault\t";
-  title = ascii "has_failed_step\tof_this_repository\tfirst_asked\tmachine_lost\tfault";
-  columns = 4;
+  title = ascii "has_failed_step\tof_this_repository\tfirst_asked\tservice_silent\tmachine_lost\tfault";
+  columns = 5;
   answer = fault_answer;
 }
 
@@ -342,10 +351,31 @@ request_section = record {
   answer = request_answer;
 }
 
+abbrev pub reply_cells : Reply → List Bool
+reply_cells it = [ it.blames_request, it.asks_to_wait ]
+
+abbrev pub reply_of : (cells : List Bool) → Reply
+reply_of cells = record {
+  blames_request = get_or cells 0 false;
+  asks_to_wait = get_or cells 1 false;
+}
+
+abbrev pub reply_answer : (cells : List Bool) → List ℕ
+reply_answer cells = word_name (reply (reply_of cells))
+
+abbrev pub reply_section : Section
+reply_section = record {
+  name = ascii "reply\t";
+  title = ascii "blames_request\tasks_to_wait\treply";
+  columns = 2;
+  answer = reply_answer;
+}
+
 abbrev pub table : List ℕ
 table =
     tables
-      [ held_section, fault_section, job_section, cause_section, run_section, turn_section, request_section ]
+      [ held_section, fault_section, job_section, cause_section, run_section, turn_section, request_section,
+        reply_section ]
 
 -- The committed file is the table itself.
 abbrev pub output : List ℕ

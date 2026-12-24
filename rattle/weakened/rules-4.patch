@@ -46,7 +46,7 @@ Refused: work_size/src/main.rt
      if it.undetected { Outcome::Undetected } else { Outcome::Accepted }
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -167,5 +167,5 @@
+@@ -174,5 +174,5 @@
      ensures { result ≡ specs.run it }
  {
 -    let waits = if it.of_pull_request { it.on_open_pull } else { it.of_this_repository };

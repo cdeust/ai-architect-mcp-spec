@@ -1,13 +1,33 @@
 The code and its `specs` say the same, and a theorem about them is false.
 
+job_retry: meaning of fault: a step that asked for what is not there is taken for a loss.
 merge_hold: meaning of request: a draft is merged.
 proof_record: meaning of claimed: a program that claims less than to print its table is proved.
 pull_review: meaning of verdict: a Blocker that is open holds no approval.
 
+Refused: job_retry/proofs/Requests.antt
 Refused: merge_hold/proofs/Holds.antt
 Refused: proof_record/proofs/Properties.antt
 Refused: pull_review/proofs/Reviews.antt
 
+--- a/job_retry/src/main.rt
++++ b/job_retry/src/main.rt
+@@ -50,5 +50,5 @@
+ {
+     let theirs = if it.has_failed_step {
+-        it.of_this_repository && it.first_asked && it.service_silent
++        it.of_this_repository && it.first_asked
+     } else {
+         it.machine_lost
+--- a/job_retry/specs/Lib.antt
++++ b/job_retry/specs/Lib.antt
+@@ -20,5 +20,5 @@
+ fault it =
+     cond it.has_failed_step
+-      (cond it.of_this_repository (cond it.first_asked (cond it.service_silent Theirs OfJob) OfJob) OfJob)
++      (cond it.of_this_repository (cond it.first_asked Theirs OfJob) OfJob)
+       (cond it.machine_lost Theirs OfJob)
+ 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
 @@ -159,7 +159,4 @@

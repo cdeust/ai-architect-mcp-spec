@@ -1,13 +1,33 @@
 The code and its `specs` say the same, and a theorem about them is false.
 
+job_retry: meaning of reply: a limit that GitHub says to wait for is taken for a refusal.
 merge_hold: meaning of landing: the gate of a base that main never had counts for main.
 proof_record: meaning of tested: the proof of another commit stands for the one that was tested.
 pull_review: meaning of complete: the input is whole though a file of it is cut.
 
+Refused: job_retry/proofs/Requests.antt
 Refused: merge_hold/proofs/Holds.antt
 Refused: proof_record/proofs/Properties.antt
 Refused: pull_review/proofs/Reviews.antt
 
+--- a/job_retry/src/main.rt
++++ b/job_retry/src/main.rt
+@@ -268,5 +268,5 @@
+     ensures { result ≡ specs.reply it }
+ {
+-    if it.blames_request && !it.asks_to_wait { Word::Said } else { Word::Silent }
++    if it.blames_request { Word::Said } else { Word::Silent }
+ }
+ 
+--- a/job_retry/specs/Lib.antt
++++ b/job_retry/specs/Lib.antt
+@@ -60,5 +60,5 @@
+ -- What an answer of GitHub that is not the one asked for says of what was asked.
+ abbrev pub reply : Reply → Word
+-reply it = cond it.blames_request (cond it.asks_to_wait Silent Said) Silent
++reply it = cond it.blames_request Said Silent
+ 
+ -- ---- A whole run, of any number of jobs
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
 @@ -216,7 +216,4 @@

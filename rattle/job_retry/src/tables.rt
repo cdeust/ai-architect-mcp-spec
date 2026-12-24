@@ -1,7 +1,7 @@
 //! The sections of the table, one for each decision: its name, its columns, and the word for each answer.
 
-use crate::{Cause, Failed, Fault, Interest, Job, Kind, Moment, Request, Run, Stop, Stopped, Turn};
-use crate::{cause, fault, job, request, run, turn};
+use crate::{Cause, Failed, Fault, Interest, Job, Kind, Moment, Reply, Request, Run, Stop, Stopped, Turn, Word};
+use crate::{cause, fault, job, reply, request, run, turn};
 use decision_table::Decision;
 
 #[total]
@@ -73,12 +73,22 @@ fn interest_name(it: Interest) -> &'static str
     }
 }
 
+#[total]
+fn word_name(it: Word) -> &'static str
+    ensures { result.now ≡ specs.word_name it }
+{
+    match it {
+        Word::Said => "said",
+        Word::Silent => "silent",
+    }
+}
+
 pub struct FaultTable;
 
 impl Decision for FaultTable {
     ghost name = { specs.fault_section.name };
     ghost title = { specs.fault_section.title };
-    ghost columns = { 4 };
+    ghost columns = { 5 };
     ghost answer = { specs.fault_answer };
 
     #[total]
@@ -88,12 +98,12 @@ impl Decision for FaultTable {
 
     #[total]
     fn title() -> &'static str {
-        "has_failed_step\tof_this_repository\tfirst_asked\tmachine_lost\tfault"
+        "has_failed_step\tof_this_repository\tfirst_asked\tservice_silent\tmachine_lost\tfault"
     }
 
     #[total]
     fn columns() -> usize {
-        4
+        5
     }
 
     #[total]
@@ -102,7 +112,8 @@ impl Decision for FaultTable {
             has_failed_step: cells[0],
             of_this_repository: cells[1],
             first_asked: cells[2],
-            machine_lost: cells[3],
+            service_silent: cells[3],
+            machine_lost: cells[4],
         }))
     }
 }
@@ -279,6 +290,38 @@ impl Decision for RequestTable {
         request_name(request(Failed {
             several: cells[0],
             some_other: cells[1],
+        }))
+    }
+}
+
+pub struct ReplyTable;
+
+impl Decision for ReplyTable {
+    ghost name = { specs.reply_section.name };
+    ghost title = { specs.reply_section.title };
+    ghost columns = { 2 };
+    ghost answer = { specs.reply_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "reply\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "blames_request\tasks_to_wait\treply"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        2
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        word_name(reply(Reply {
+            blames_request: cells[0],
+            asks_to_wait: cells[1],
         }))
     }
 }

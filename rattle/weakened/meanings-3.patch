@@ -75,7 +75,7 @@ Refused: work_size/proofs/Questions.antt
        IsElsewhere
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -142,5 +142,5 @@
+@@ -149,5 +149,5 @@
          return if it.ran_again { Cause::Outage } else { Cause::Loss };
      }
 -    if it.of_main && it.some_unanswered { Cause::Silence } else { Cause::NoCause }

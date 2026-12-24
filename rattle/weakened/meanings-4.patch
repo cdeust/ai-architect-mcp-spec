@@ -66,7 +66,7 @@ Refused: work_size/proofs/Steps.antt
  -- ---- The whole report, of any size
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -167,5 +167,5 @@
+@@ -174,5 +174,5 @@
      ensures { result ≡ specs.run it }
  {
 -    let waits = if it.of_pull_request { it.on_open_pull } else { it.of_this_repository };
@@ -81,7 +81,7 @@ Refused: work_size/proofs/Steps.antt
 -  waits = cond it.of_pull_request it.on_open_pull it.of_this_repository
 +  waits = cond it.on_open_pull true it.of_this_repository
  
- -- ---- A whole run, of any number of jobs
+ -- What an answer of GitHub that is not the one asked for says of what was asked.
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
 @@ -121,5 +121,5 @@

@@ -1,16 +1,17 @@
--- The reader gets each decision itself from the printed table.
+-- The readers get each decision itself from the printed table.
 
 from Rattle.decision_table.specs use Fits, is_in_line, read
 from Rattle.decision_table.specs.Lemmas.Reading use reads_back
 from Rattle.job_retry.specs use
     cause, cause_cells, cause_name, cause_of, cause_section, fault, fault_cells, fault_name,
     fault_of, fault_section, interest_name, job, job_cells, job_of, job_section, kind_name,
-    request, request_cells, request_name, request_of, request_section, run, run_cells, run_of,
-    run_section, table, turn, turn_cells, turn_name, turn_of, turn_section
+    reply, reply_cells, reply_of, reply_section, request, request_cells, request_name, request_of,
+    request_section, run, run_cells, run_of, run_section, table, turn, turn_cells, turn_name, turn_of,
+    turn_section, word_name
 from Rattle.job_retry.types use
     AllFailed, Awaited, Broken, Cause, Done, Failed, Fault, Interest, Job, Kind, Leave, Loss, Lost, Machine, Moment,
-    NoCause, OfJob, OneJob, Outage, Person, Queued, Request, Run, Silence, Start, Stop, Stopped, Theirs, Turn,
-    Unanswered, Unwanted, Wait, Waited
+    NoCause, OfJob, OneJob, Outage, Person, Queued, Reply, Request, Run, Said, Silence, Silent, Start, Stop, Stopped,
+    Theirs, Turn, Unanswered, Unwanted, Wait, Waited, Word
 from Rattle.row_search.specs use answer_name, held, held_cells, held_section
 from Rattle.row_search.specs.Lemmas.Search use held_fits
 from Rattle.row_search.types use Tally
@@ -52,6 +53,10 @@ request_name_fits : (it : Request) → is_in_line (request_name it) ≡ true
 request_name_fits AllFailed = refl
 request_name_fits OneJob = refl
 
+word_name_fits : (it : Word) → is_in_line (word_name it) ≡ true
+word_name_fits Said = refl
+word_name_fits Silent = refl
+
 fault_fits : Fits fault_section
 fault_fits =
     (refl, refl, refl, λ (cells : List Bool). fault_name_fits (fault (fault_of cells)))
@@ -76,13 +81,17 @@ request_fits : Fits request_section
 request_fits =
     (refl, refl, refl, λ (cells : List Bool). request_name_fits (request (request_of cells)))
 
+reply_fits : Fits reply_section
+reply_fits =
+    (refl, refl, refl, λ (cells : List Bool). word_name_fits (reply (reply_of cells)))
+
 pub reads_held : (it : Tally)
     → read held_section.name (held_cells it) table ≡ some (answer_name (held it))
 reads_held it =
     reads_back
       []
       held_section
-      [ fault_section, job_section, cause_section, run_section, turn_section, request_section ]
+      [ fault_section, job_section, cause_section, run_section, turn_section, request_section, reply_section ]
       (held_cells it)
       tt
       held_fits refl
@@ -93,7 +102,7 @@ reads_fault it =
     reads_back
       [ held_section ]
       fault_section
-      [ job_section, cause_section, run_section, turn_section, request_section ]
+      [ job_section, cause_section, run_section, turn_section, request_section, reply_section ]
       (fault_cells it)
       ((refl, held_fits), tt)
       fault_fits refl
@@ -104,7 +113,7 @@ reads_job it =
     reads_back
       [ held_section, fault_section ]
       job_section
-      [ cause_section, run_section, turn_section, request_section ]
+      [ cause_section, run_section, turn_section, request_section, reply_section ]
       (job_cells it)
       ((refl, held_fits), ((refl, fault_fits), tt))
       job_fits refl
@@ -115,7 +124,7 @@ reads_cause it =
     reads_back
       [ held_section, fault_section, job_section ]
       cause_section
-      [ run_section, turn_section, request_section ]
+      [ run_section, turn_section, request_section, reply_section ]
       (cause_cells it)
       ((refl, held_fits), ((refl, fault_fits), ((refl, job_fits), tt)))
       cause_fits refl
@@ -126,7 +135,7 @@ reads_run it =
     reads_back
       [ held_section, fault_section, job_section, cause_section ]
       run_section
-      [ turn_section, request_section ]
+      [ turn_section, request_section, reply_section ]
       (run_cells it)
       ((refl, held_fits), ((refl, fault_fits), ((refl, job_fits), ((refl, cause_fits), tt))))
       run_fits refl
@@ -137,7 +146,7 @@ reads_turn it =
     reads_back
       [ held_section, fault_section, job_section, cause_section, run_section ]
       turn_section
-      [ request_section ]
+      [ request_section, reply_section ]
       (turn_cells it)
       ((refl, held_fits), ((refl, fault_fits), ((refl, job_fits), ((refl, cause_fits),
        ((refl, run_fits), tt)))))
@@ -149,8 +158,20 @@ reads_request it =
     reads_back
       [ held_section, fault_section, job_section, cause_section, run_section, turn_section ]
       request_section
-      []
+      [ reply_section ]
       (request_cells it)
       ((refl, held_fits), ((refl, fault_fits), ((refl, job_fits), ((refl, cause_fits),
        ((refl, run_fits), ((refl, turn_fits), tt))))))
       request_fits refl
+
+pub reads_reply : (it : Reply)
+    → read reply_section.name (reply_cells it) table ≡ some (word_name (reply it))
+reads_reply it =
+    reads_back
+      [ held_section, fault_section, job_section, cause_section, run_section, turn_section, request_section ]
+      reply_section
+      []
+      (reply_cells it)
+      ((refl, held_fits), ((refl, fault_fits), ((refl, job_fits), ((refl, cause_fits),
+       ((refl, run_fits), ((refl, turn_fits), ((refl, request_fits), tt)))))))
+      reply_fits refl

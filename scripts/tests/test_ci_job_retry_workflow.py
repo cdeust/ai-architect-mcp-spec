@@ -155,8 +155,9 @@ class Wiring(unittest.TestCase):
         names = [one["name"] for one in self.all.values()]
         self.assertEqual(len(set(names)), len(names))
 
-    def test_every_session_of_the_model_says_why_it_failed(self):
-        # A step is a session when it is given the token of the account.
+    def test_every_session_of_the_model_says_why_it_failed_and_writes_nothing_on_github(self):
+        # A step is a session when it is given the token of the account. One that could write in the repository would do
+        # its work twice when its job starts again.
         token, said = "${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}", "Say why the session failed"
         ends = {
             "claude.yml": '/usr/bin/base64 --decode <<< "$PROGRAM" | /usr/bin/python3 -I -',
@@ -167,10 +168,12 @@ class Wiring(unittest.TestCase):
         for file, document in self.all.items():
             for job in document["jobs"].values():
                 steps = job.get("steps", [])
+                rights = job.get("permissions", document.get("permissions"))
                 for step, after in zip(steps, [*steps[1:], {}]):
                     if token in {**step.get("with", {}), **step.get("env", {})}.values():
                         failed = f"failure() && steps.{step['id']}.outcome == 'failure'"
                         self.assertEqual((after.get("name"), after.get("if")), (said, failed))
+                        self.assertNotIn("write", rights.values())
                         found[file] = after["run"]
         self.assertEqual(found, ends)
 

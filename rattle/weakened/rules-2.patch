@@ -70,7 +70,7 @@ Refused: work_size/src/main.rt
  
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -92,5 +92,5 @@
+@@ -99,5 +99,5 @@
          return Kind::Done;
      }
 -    if it.cancelled && it.has_no_runner && it.has_no_step && it.no_machine {

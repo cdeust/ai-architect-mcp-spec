@@ -21,6 +21,17 @@ HEAD, OLDER = "a" * 40, "b" * 40
 NO_MACHINE = "The job was not acquired by Runner of type hosted even after multiple attempts"
 LOST = "The hosted runner lost communication with the server. Anything in your workflow that terminates the runner"
 SESSION = "Claude session failure"
+# What the steps of the jobs that GitHub lost from 24 November to 24 December 2026 wrote, in the three repositories.
+SEEN = (
+    "Docker pull failed with exit code 1",
+    "could not fetch 889692fa0a302fd7b533c4a3da9d10af918aad9a from promisor remote\nunable to access "
+    "'https://github.com/o/r/': Connection timed out after 300025 milliseconds",
+    "Failed to CreateArtifact: Failed to make request after 5 attempts: Request timeout: /twirp/github.actions",
+    "unable to access 'https://github.com/o/r/': Failed to connect to github.com port 443 after 19 ms: Couldn't "
+    "connect to server",
+    "unable to access 'https://github.com/o/r/': The requested URL returned error: 503",
+)
+DOWN = SEEN[-1]
 # What GitHub answers to a search holds 1,000 results at most (retry.SEARCH).
 RESULTS = 1000
 
@@ -45,6 +56,16 @@ def ran(identity, name="gate-linux", conclusion="success", note=None, failed=Non
 def lost(identity, *failed, **changed):
     """A job whose machine GitHub lost, in the middle of a step: no step says that it failed."""
     return {**ran(identity, "unit", "failure", LOST, failed), **changed}
+
+
+def failed_at(identity, *steps, **changed):
+    """A job a machine ran, which failed at these steps and says nothing."""
+    return {**ran(identity, "unit", "failure", failed=steps), **changed}
+
+
+def unserved(identity, *steps, **changed):
+    """A job that failed at these steps, the first because a service did not answer."""
+    return failed_at(identity, *steps, **{"note": DOWN, **changed})
 
 
 def silent(identity, word="RATE_LIMIT", title=SESSION, **changed):
@@ -131,8 +152,9 @@ class GitHub:
         if path[0] == "check-runs" and path[2:] == ["annotations"]:
             jobs = (one for held in self.runs for one in [*held.get("before", []), *held["jobs"]])
             of = next(one for one in jobs if one["id"] == int(path[1]))
-            note = {"path": ".github", "annotation_level": "notice", "title": of["title"], "message": of["note"]}
-            return None, [note] if of["note"] else []
+            said = [(of["title"], of["note"])] if of["note"] else []
+            return None, [{"path": ".github", "annotation_level": "notice", "title": title, "message": message}
+                          for title, message in [*said, *of.get("more", ())]]
         if path[0] == "commits" and path[2:] == ["pulls"]:
             return None, list(self.pulls)
         raise AssertionError(path)

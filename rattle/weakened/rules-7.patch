@@ -12,7 +12,7 @@ Refused: pull_review/src/main.rt
 
 --- a/job_retry/src/tables.rt
 +++ b/job_retry/src/tables.rt
-@@ -141,6 +141,6 @@
+@@ -152,6 +152,6 @@
              has_no_step: cells[5],
              no_machine: cells[6],
 -            was_lost: cells[7],

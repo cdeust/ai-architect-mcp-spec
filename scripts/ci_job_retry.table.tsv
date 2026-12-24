@@ -3,23 +3,39 @@ held	0	0	0
 held	0	1	1
 held	1	0	1
 held	1	1	1
-fault	has_failed_step	of_this_repository	first_asked	machine_lost	fault
-fault	0	0	0	0	own
-fault	0	0	0	1	theirs
-fault	0	0	1	0	own
-fault	0	0	1	1	theirs
-fault	0	1	0	0	own
-fault	0	1	0	1	theirs
-fault	0	1	1	0	own
-fault	0	1	1	1	theirs
-fault	1	0	0	0	own
-fault	1	0	0	1	own
-fault	1	0	1	0	own
-fault	1	0	1	1	own
-fault	1	1	0	0	own
-fault	1	1	0	1	own
-fault	1	1	1	0	theirs
-fault	1	1	1	1	theirs
+fault	has_failed_step	of_this_repository	first_asked	service_silent	machine_lost	fault
+fault	0	0	0	0	0	own
+fault	0	0	0	0	1	theirs
+fault	0	0	0	1	0	own
+fault	0	0	0	1	1	theirs
+fault	0	0	1	0	0	own
+fault	0	0	1	0	1	theirs
+fault	0	0	1	1	0	own
+fault	0	0	1	1	1	theirs
+fault	0	1	0	0	0	own
+fault	0	1	0	0	1	theirs
+fault	0	1	0	1	0	own
+fault	0	1	0	1	1	theirs
+fault	0	1	1	0	0	own
+fault	0	1	1	0	1	theirs
+fault	0	1	1	1	0	own
+fault	0	1	1	1	1	theirs
+fault	1	0	0	0	0	own
+fault	1	0	0	0	1	own
+fault	1	0	0	1	0	own
+fault	1	0	0	1	1	own
+fault	1	0	1	0	0	own
+fault	1	0	1	0	1	own
+fault	1	0	1	1	0	own
+fault	1	0	1	1	1	own
+fault	1	1	0	0	0	own
+fault	1	1	0	0	1	own
+fault	1	1	0	1	0	own
+fault	1	1	0	1	1	own
+fault	1	1	1	0	0	own
+fault	1	1	1	0	1	own
+fault	1	1	1	1	0	theirs
+fault	1	1	1	1	1	theirs
 job	passed	failed	only_waited	cancelled	has_no_runner	has_no_step	no_machine	was_lost	says_unreached	job
 job	0	0	0	0	0	0	0	0	0	broken
 job	0	0	0	0	0	0	0	0	1	broken
@@ -709,3 +725,8 @@ request	0	0	one_job
 request	0	1	one_job
 request	1	0	all_failed
 request	1	1	one_job
+reply	blames_request	asks_to_wait	reply
+reply	0	0	silent
+reply	0	1	silent
+reply	1	0	said
+reply	1	1	silent

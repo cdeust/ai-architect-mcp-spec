@@ -13,20 +13,33 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from job_retry_played import (  # noqa: E402
-    HEAD, NOW, OLDER, SESSION, GitHub, at, job, lost, on_main, pull, ran, retry, review, run, silent, swept
+    DOWN, HEAD, NOW, OLDER, SEEN, SESSION, GitHub, at, failed_at, job, lost, on_main, pull, ran, retry, review, run,
+    silent, swept, unserved
 )
 
 CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
 IMAGE = "Pull ghcr.io/ossf/scorecard-action:v2.6.0"
 FORK = {"head_repository": {"full_name": "someone/r"}}
 AGAIN = ["actions/jobs/11/rerun"]
+# What the steps that ask write when what they ask for is not there, or may not be had: read by
+# cdeust/ai-architect-mcp-codebase in the sources of the runner and of the actions that both repositories use.
+REFUSED = (
+    "Unable to resolve action `actions/checkout@" + "5" * 40 + "`, unable to find version `" + "5" * 40 + "`",
+    "An action could not be found at the URI 'https://codeload.github.com/o/r/tar.gz/x' (1F40:3E8)",
+    "No files were found with the provided path: reports/timeout-503.json. No artifacts will be uploaded.",
+    "Failed to CreateArtifact: Received non-retryable error: Failed request: (409) Conflict: an artifact with this "
+    "name already exists on the workflow run",
+    "Unable to download artifact(s): Artifact not found for name: review",
+    "A branch or tag with the name 'claude/fix-error-503' could not be found",
+    "couldn't find remote ref refs/pull/7/merge",
+    "remote error: upload-pack: not our ref " + HEAD,
+    "unable to access 'https://github.com/o/r/': The requested URL returned error: 403",
+    "The process '/usr/bin/git' failed with exit code 128",
+    "Resource not accessible by integration",
+    "Process completed with exit code 1.",
+)
 # When the wait of a run ends that is as old as those here.
 OVER = NOW + timedelta(minutes=50)
-
-
-def failed_at(identity, *steps, **changed):
-    """A job a machine ran, which failed at these steps and says nothing."""
-    return {**ran(identity, "unit", "failure", failed=steps), **changed}
 
 
 class AJobThatGitHubLost(unittest.TestCase):
@@ -37,13 +50,13 @@ class AJobThatGitHubLost(unittest.TestCase):
     def test_it_starts_again_at_once_the_first_time(self):
         for name, one in (
             ("a machine lost in the middle of a step", lost(11)),
-            ("a machine lost while it asked for something", lost(11, "Take the input of the review")),
-            ("the set-up of the job", failed_at(11, "Set up job")),
-            ("a checkout without a name", failed_at(11, f"Run {CHECKOUT}")),
-            ("an artifact handed over", failed_at(11, "Hand the answer over")),
-            ("the image of an action", failed_at(11, IMAGE)),
-            ("the end of a checkout", failed_at(11, "Post Checkout the default branch's commit of this run")),
-            ("one that asked, and one that failed for it", failed_at(11, "Hand the answer over", "Run the shard")),
+            ("a machine lost while it asked", lost(11, "Take the input of the review", more=[(None, DOWN)])),
+            ("the set-up of the job", unserved(11, "Set up job")),
+            ("a checkout without a name", unserved(11, f"Run {CHECKOUT}")),
+            ("an artifact handed over", unserved(11, "Hand the answer over")),
+            ("the image of an action", unserved(11, IMAGE, note=SEEN[0])),
+            ("the end of a checkout", unserved(11, "Post Checkout the default branch's commit of this run")),
+            ("one that asked, and one that failed for it", unserved(11, "Hand the answer over", "Run the shard")),
         ):
             with self.subTest(name):
                 self.sweeps(run(1, [one, ran(12)]), ["run 1: GitHub lost a job: attempt 2 started"], AGAIN)
@@ -53,11 +66,11 @@ class AJobThatGitHubLost(unittest.TestCase):
         for step in ("Set up job", IMAGE, "Hand the answer over"):
             for of, started in ((FORK, []), ({}, AGAIN)):
                 with self.subTest(step, of=of):
-                    api = GitHub([run(1, [failed_at(11, step)], **of)])
+                    api = GitHub([run(1, [unserved(11, step)], **of)])
                     swept(api)
                     self.assertEqual(api.started, started)
         # What GitHub says of its machine counts there too, beside no step that failed.
-        for one, started in ((lost(11), AGAIN), (lost(11, "Set up job"), [])):
+        for one, started in ((lost(11), AGAIN), (lost(11, "Set up job", more=[(None, DOWN)]), [])):
             api = GitHub([run(1, [one], **FORK)])
             swept(api)
             self.assertEqual(api.started, started)
@@ -65,14 +78,37 @@ class AJobThatGitHubLost(unittest.TestCase):
     def test_a_failure_of_the_commit_stays_one(self):
         for name, one in (
             ("a test that failed", failed_at(11, "Run the shard")),
-            ("a test that failed before an artifact", failed_at(11, "Run the shard", "Hand the answer over")),
+            ("a test that failed before an artifact", unserved(11, "Run the shard", "Hand the answer over")),
             ("a test that failed on a machine lost after it", lost(11, "Run the shard")),
-            ("a step whose name holds that of one that asks", failed_at(11, "Pull the image", "Set up job")),
+            ("a step whose name holds that of one that asks", unserved(11, "Pull the image", "Set up job")),
             ("one that says no step and no loss", failed_at(11, note="Process completed with exit code 1.")),
             ("one that ran past its time on a machine lost", lost(11, conclusion="timed_out")),
         ):
             with self.subTest(name):
                 self.sweeps(run(1, [one]), [], [])
+
+    def test_a_step_that_asked_was_lost_only_when_no_service_answered(self):
+        # Neither the address of GitHub nor the title of a note is a word on the service.
+        nothing = [*REFUSED, "https://www.githubstatus.com", None]
+        for note, started in [(note, AGAIN) for note in SEEN] + [(note, []) for note in nothing]:
+            with self.subTest(note):
+                api = GitHub([run(1, [failed_at(11, "Set up job", note="x", title="timed out", more=[(None, note)])])])
+                swept(api)
+                self.assertEqual(api.started, started)
+
+    def test_each_word_of_a_service_that_did_not_answer_counts_by_itself(self):
+        for message in (
+            *("Failed to connect to x", "Couldn't connect to x", "Could not resolve host: github.com"),
+            *("Recv failure: Connection reset by peer", "Connection refused", "Action 'x' download has timed out."),
+            *("Request timeout: /twirp", "early EOF", "the remote end hung up unexpectedly", "read ECONNRESET"),
+            *("connect ECONNREFUSED 140.82.121.3:443", "write ECONNABORTED", "connect ETIMEDOUT", "write EPIPE"),
+            *("getaddrinfo ENOTFOUND api.github.com", "getaddrinfo EAI_AGAIN api.github.com"),
+            *("The requested URL returned error: 429", "Unexpected HTTP response: 502", "Failed request: (503) No"),
+            *("Unexpected status 500", "HTTP 504", "Failed to download archive 'x' after 3 attempts."),
+            *("Docker pull failed with exit code 1", "Failed to resolve action download info."),
+        ):
+            with self.subTest(message):
+                self.assertTrue(retry.Notes(lambda _, message=message: [{"message": message}], {}, list).no_service())
 
     def test_it_waits_as_long_as_the_run_lasts_when_the_run_was_started_again_already(self):
         one = run(1, [lost(11)], run_attempt=2)
@@ -88,7 +124,7 @@ class AJobThatGitHubLost(unittest.TestCase):
         self.sweeps(run(1, [lost(12), job(11)]), lines, AGAIN)
 
     def test_several_start_together_unless_another_job_failed(self):
-        both = [lost(12), {**failed_at(11, "Set up job"), "completed_at": at(minutes=9)}]
+        both = [lost(12), {**unserved(11, "Set up job"), "completed_at": at(minutes=9)}]
         self.sweeps(run(1, both), ["run 1: GitHub lost a job: attempt 2 started"], ["actions/runs/1/rerun-failed-jobs"])
         lines = ["run 1: GitHub lost a job: attempt 2 started, 1 more after it"]
         self.sweeps(run(1, [*both, failed_at(13, "Run the shard")]), lines, AGAIN)

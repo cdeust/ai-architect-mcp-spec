@@ -64,7 +64,7 @@ Refused: work_size/proofs/Guarantee.antt
      always io { specs.Own (specs.Printing specs.output) io.log }
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -255,5 +255,4 @@
+@@ -287,5 +287,4 @@
  }
  
 -#[never_panics]

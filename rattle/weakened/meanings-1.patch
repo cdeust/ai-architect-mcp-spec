@@ -94,20 +94,20 @@ Refused: work_size/proofs/Claims.antt
  -- A test saw it, or the source says why no test can.
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -46,5 +46,5 @@
-     ensures { result ≡ specs.fault it }
+@@ -50,5 +50,5 @@
  {
--    let theirs = if it.has_failed_step { it.of_this_repository && it.first_asked } else { it.machine_lost };
-+    let theirs = if it.has_failed_step { it.first_asked } else { it.machine_lost };
-     if theirs { Fault::Theirs } else { Fault::OfJob }
- }
+     let theirs = if it.has_failed_step {
+-        it.of_this_repository && it.first_asked && it.service_silent
++        it.first_asked && it.service_silent
+     } else {
+         it.machine_lost
 --- a/job_retry/specs/Lib.antt
 +++ b/job_retry/specs/Lib.antt
 @@ -20,5 +20,5 @@
  fault it =
      cond it.has_failed_step
--      (cond it.of_this_repository (cond it.first_asked Theirs OfJob) OfJob)
-+      (cond it.first_asked Theirs OfJob)
+-      (cond it.of_this_repository (cond it.first_asked (cond it.service_silent Theirs OfJob) OfJob) OfJob)
++      (cond it.first_asked (cond it.service_silent Theirs OfJob) OfJob)
        (cond it.machine_lost Theirs OfJob)
  
 --- a/lane_shares/src/main.rt

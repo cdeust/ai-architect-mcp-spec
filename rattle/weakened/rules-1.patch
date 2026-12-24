@@ -67,13 +67,13 @@ Refused: work_size/src/main.rt
  
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -46,5 +46,5 @@
-     ensures { result ≡ specs.fault it }
+@@ -50,5 +50,5 @@
  {
--    let theirs = if it.has_failed_step { it.of_this_repository && it.first_asked } else { it.machine_lost };
-+    let theirs = if it.has_failed_step { it.first_asked } else { it.machine_lost };
-     if theirs { Fault::Theirs } else { Fault::OfJob }
- }
+     let theirs = if it.has_failed_step {
+-        it.of_this_repository && it.first_asked && it.service_silent
++        it.first_asked && it.service_silent
+     } else {
+         it.machine_lost
 --- a/lane_shares/src/main.rt
 +++ b/lane_shares/src/main.rt
 @@ -30,5 +30,5 @@

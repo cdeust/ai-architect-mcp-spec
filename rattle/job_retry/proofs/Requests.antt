@@ -3,10 +3,10 @@
 from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌, ◌<◌
 from Rattle.job_retry.specs use
     Ended, Ends, cause, does, failed_of, fault, is_awaited, is_cause, is_for, is_other, is_waiting, job, moment_of,
-    named, request, stopped_of, turn, why
+    named, reply, request, stopped_of, turn, why
 from Rattle.job_retry.types use
     AllFailed, Broken, Cause, Failed, Fault, Job, Kind, Leave, Loss, Lost, Machine, Moment, NoCause, OfJob, Outage,
-    Queued, Run, Silence, Start, Stop, Stopped, Theirs, Turn, Unanswered
+    Queued, Reply, Run, Said, Silence, Start, Stop, Stopped, Theirs, Turn, Unanswered
 from Rattle.row_search.specs use Among, finds
 from Rattle.row_search.specs.Lemmas.Search use
     Twice, found_is_some_row, none_counts, several_are_two, some_row_is_found
@@ -49,6 +49,14 @@ pub a_stranger_names_no_loss : (it : Stop)
     → (it.has_failed_step ≡ false) × (it.machine_lost ≡ true)
 a_stranger_names_no_loss it away theirs = grind_qf
 
+-- A step that asked and was refused failed for the commit: what is not there does not come by asking
+-- again. A failure is that of another only when it is written that a service was silent, or that the
+-- machine is lost.
+pub a_loss_has_its_sign : (it : Stop)
+    → fault it ≡ Theirs
+    → cond it.has_failed_step it.service_silent it.machine_lost ≡ true
+a_loss_has_its_sign it theirs = grind_qf
+
 pub a_silent_stop_is_its_own : (it : Stop)
     → it.has_failed_step ≡ false
     → it.machine_lost ≡ false
@@ -70,6 +78,20 @@ pub a_silent_failure_is_broken : (it : Job)
     → it.says_unreached ≡ false
     → job it ≡ Broken
 a_silent_failure_is_broken it unsuccessful failed uncancelled alone kept answered = grind_qf
+
+-- ---- What GitHub answers
+
+-- A refusal is said, and nothing else is: neither a failure of GitHub nor a request to come back.
+pub what_is_said_is_a_refusal : (it : Reply)
+    → reply it ≡ Said
+    → (it.blames_request ≡ true) × (it.asks_to_wait ≡ false)
+what_is_said_is_a_refusal it is = grind_qf
+
+pub a_refusal_is_said : (it : Reply)
+    → it.blames_request ≡ true
+    → it.asks_to_wait ≡ false
+    → reply it ≡ Said
+a_refusal_is_said it blames final = grind_qf
 
 -- ---- What the facts of a run say
 

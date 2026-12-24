@@ -1,11 +1,22 @@
 The code of each rule is no longer what its `specs` say.
 
+job_retry: rule of fault: a step that asked for what is not there is taken for a loss.
 merge_hold: rule of after: a run that merged, stopped and is started again tests nothing.
 pull_review: rule of explained: a part that is not approved and names nothing has said all.
 
+Refused: job_retry/src/main.rt
 Refused: merge_hold/src/main.rt
 Refused: pull_review/src/main.rt
 
+--- a/job_retry/src/main.rt
++++ b/job_retry/src/main.rt
+@@ -50,5 +50,5 @@
+ {
+     let theirs = if it.has_failed_step {
+-        it.of_this_repository && it.first_asked && it.service_silent
++        it.of_this_repository && it.first_asked
+     } else {
+         it.machine_lost
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
 @@ -286,5 +286,5 @@

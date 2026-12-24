@@ -1,13 +1,24 @@
 The code of each rule is no longer what its `specs` say.
 
+job_retry: rule of reply: a limit that GitHub says to wait for is taken for a refusal.
 merge_hold: rule of request: a draft is merged.
 proof_record: rule of claimed: a program that claims less than to print its table is proved.
 pull_review: rule of verdict: a Blocker that is open holds no approval.
 
+Refused: job_retry/src/main.rt
 Refused: merge_hold/src/main.rt
 Refused: proof_record/src/main.rt
 Refused: pull_review/src/main.rt
 
+--- a/job_retry/src/main.rt
++++ b/job_retry/src/main.rt
+@@ -268,5 +268,5 @@
+     ensures { result ≡ specs.reply it }
+ {
+-    if it.blames_request && !it.asks_to_wait { Word::Said } else { Word::Silent }
++    if it.blames_request { Word::Said } else { Word::Silent }
+ }
+ 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
 @@ -159,7 +159,4 @@
