@@ -19,6 +19,7 @@ import json
 import os
 from pathlib import Path
 import sys
+from typing import NamedTuple
 
 HERE = Path(__file__).resolve().parent
 # What judges with this file, by the names that Python looks for: the files of this folder, and the one that says what a
@@ -61,7 +62,7 @@ class Beside(MetaPathFinder):
 sys.meta_path.insert(0, Beside)
 
 import claude_verdict
-from gate_run import gate_of, woken_by
+from gate_run import PROVED, gate_of, woken_by
 from github_rest import GitHub, Held, PostMergeError, Refused, full_sha, one_line, require
 from low_risk import is_low_risk
 from merge_hold import Asked, Wake, judges_pull_requests, merge_outcome, tester_of, thread_holds
@@ -277,6 +278,35 @@ def judge(number, head, repository, api):
         return ready(Judged(pr, api, Git(git, head, commit)))
 
 
+class Tried(NamedTuple):
+    """What became of a pull request that was judged: the facts of the section `tried`, then what they are of."""
+
+    was_merged: bool
+    let_in: bool = False
+    answered: bool = False
+    merged: bool = False
+    pr: dict | None = None
+    sha: str = ""
+    error: Exception | None = None
+
+
+def tried(row, head, repository, api):
+    """Judges a pull request, and asks for its merge once everything lets it in."""
+    was_merged = row["merged_at"] is not None
+    try:
+        pr = judge(row["number"], head, repository, api)
+        was_merged = pr.get("merged") is True
+        if was_merged:
+            return Tried(was_merged, let_in=True, pr=pr, sha=full_sha(pr.get("merge_commit_sha")))
+    except FAILURES as exc:
+        return Tried(was_merged, error=exc)
+    try:
+        return Tried(was_merged, let_in=True, answered=True, merged=True, pr=pr, sha=merge(pr, repository, api))
+    except FAILURES as exc:
+        # An answer that blames the request says that no merge was made. Any other failure says nothing of it.
+        return Tried(was_merged, let_in=True, answered=isinstance(exc, (Held, Refused)), error=exc)
+
+
 def resolve(event, repository: str, api: GitHub, attempt: Attempt):
     """Merges a pull request that the run which woke this one can let in, unless something holds each of them, and says
     who tests it. One merge: they have one commit, so main lacks nothing of the others after it.
@@ -284,26 +314,18 @@ def resolve(event, repository: str, api: GitHub, attempt: Attempt):
     What is wrong with one says nothing of the others, so they are judged too. From the merge on nothing else is: one
     that may have been made has to be tested, so what fails there ends the run."""
     woken, refused = woken_by(event, repository, api), []
-    for one in pull_requests_of(woken, attempt, repository, api):
-        number = one["number"]
-        try:
-            pr = judge(number, woken.head, repository, api)
-        except FAILURES as exc:
-            if one["merged_at"] is not None:
-                raise
-            refused.append((number, exc))
-            continue
-        merged_before = pr.get("merged") is True
-        try:
-            sha = full_sha(pr.get("merge_commit_sha")) if merged_before else merge(pr, repository, api)
-        except (Held, Refused) as exc:
-            # GitHub made no merge.
-            refused.append((number, exc))
+    for row in pull_requests_of(woken, attempt, repository, api):
+        one = tried(row, woken.head, repository, api)
+        comes = PROVED.answer("tried", one.was_merged, one.let_in, one.answered, one.merged)
+        if comes == "stop":
+            raise one.error
+        if comes == "go_on":
+            refused.append((row["number"], one.error))
             continue
         if refused:
             print(f"::notice title=Not merged::{one_line(together(refused))}")
-        wake = Wake(merged_before, lambda: pushes_of(repository, sha, api), not woken.by_gate, attempt.number > 1)
-        return confirmed(pr, sha, wake, api)
+        wake = Wake(one.was_merged, lambda: pushes_of(repository, one.sha, api), not woken.by_gate, attempt.number > 1)
+        return confirmed(one.pr, one.sha, wake, api)
     raise together(refused)
 
 

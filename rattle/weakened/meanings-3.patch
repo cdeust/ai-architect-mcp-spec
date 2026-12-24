@@ -40,7 +40,7 @@ Refused: verification_policy/proofs/Judges.antt
        IsElsewhere
 --- a/gate_run/src/main.rt
 +++ b/gate_run/src/main.rt
-@@ -126,7 +126,4 @@
+@@ -127,7 +127,4 @@
      ensures { result ≡ specs.turn it }
  {
 -    if it.merged_here {
@@ -56,7 +56,7 @@ Refused: verification_policy/proofs/Judges.antt
 -turn it = cond it.merged_here Alone (cond it.is_own First (cond it.is_open Later LeftOut))
 +turn it = cond it.is_own First (cond it.is_open Later LeftOut)
  
- -- ---- The table
+ abbrev pub tried : Tried → Comes
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
 @@ -109,5 +109,5 @@

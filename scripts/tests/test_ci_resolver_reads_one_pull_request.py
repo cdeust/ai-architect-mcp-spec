@@ -72,9 +72,10 @@ class OneSourceTests(unittest.TestCase):
         ):
             with self.subTest(change):
                 api = FakeGitHub()
+                api.gate_runs = [gate_run(**change)]
                 records = api.records
-                api.records = lambda path, key=None, change=change: (
-                    [gate_run(**change)] if "/gate.yml/runs?" in path else records(path, key)
+                api.records = lambda path, key=None, records=records, gates=api.gate_runs: (
+                    gates if "/gate.yml/runs?" in path else records(path, key)
                 )
                 self.held(said, api)
 
@@ -97,6 +98,7 @@ class OneSourceTests(unittest.TestCase):
                 for number, (change, name) in enumerate(pair, 500)
             ]
             # GitHub gives them all, whatever it is asked for.
+            api.gate_runs = gates
             api.records = lambda path, key=None, gates=gates: (
                 gates if "/gate.yml/runs?" in path
                 else asked.append(int(path.split("/")[6]))
@@ -110,7 +112,8 @@ class OneSourceTests(unittest.TestCase):
                     self.assertEqual((ns["gate_of"](api.pr, REPO, api), asked), (PROVED, [last]))
                     continue
                 refused = "^source gate calls a workflow that is not of the commit"
-                with self.assertRaisesRegex(ns["PostMergeError"], {None: NO_GATE, 0: refused, 1: RUNS, 2: FAILED}[end]) as raised:
+                said = {None: NO_GATE, 0: refused, 1: RUNS, 2: FAILED}[end]
+                with self.assertRaisesRegex(ns["PostMergeError"], said) as raised:
                     ns["gate_of"](api.pr, REPO, api)
                 self.assertEqual(isinstance(raised.exception, ns["Held"]), end != 0)
 

@@ -1,6 +1,7 @@
 The code and its `specs` say the same, and a theorem about them is false.
 
 gate_acceptance: meaning of gate: a change is accepted when the mutation did not run.
+gate_run: meaning of tried: a request to merge that got no answer is passed over.
 merge_hold: meaning of result: what nobody proved is what main has.
 proof_record: meaning of built: a commit is proved whose tables are not those that its programs print.
 pull_review: meaning of reading: less than the whole is read of a file whose lines nobody was shown.
@@ -8,6 +9,7 @@ review_hold: meaning of hold: a request that no run has answered holds nothing.
 verification_policy: meaning of held: a policy that blocks on some verdict blocks on each.
 
 Refused: gate_acceptance/proofs/Acceptance.antt
+Refused: gate_run/proofs/Runs.antt
 Refused: merge_hold/proofs/Holds.antt
 Refused: proof_record/proofs/Properties.antt
 Refused: pull_review/proofs/Reviews.antt
@@ -32,6 +34,24 @@ Refused: verification_policy/proofs/Search.antt
 +      (cond it.mutation_off Accepted (cond it.undetected Undetected Accepted))))
  
  -- ---- The whole report, of any size
+--- a/gate_run/src/main.rt
++++ b/gate_run/src/main.rt
+@@ -171,5 +171,5 @@
+     }
+     if !it.answered {
+-        return Comes::Stops;
++        return Comes::GoesOn;
+     }
+     if it.merged { Comes::Takes } else { Comes::GoesOn }
+--- a/gate_run/specs/Lib.antt
++++ b/gate_run/specs/Lib.antt
+@@ -62,5 +62,5 @@
+ tried it =
+     cond it.was_merged (cond it.let_in Takes Stops)
+-      (cond it.let_in (cond it.answered (cond it.merged Takes GoesOn) Stops) GoesOn)
++      (cond it.let_in (cond it.answered (cond it.merged Takes GoesOn) GoesOn) GoesOn)
+ 
+ -- What a run comes to, given what becomes of each pull request in its turn: the first that ends it.
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
 @@ -121,5 +121,5 @@

@@ -43,12 +43,20 @@ STEPS = {
         "run": 'bash scripts/ci-rattle.sh prove "$RUNNER_TEMP/rattle"',
     },
 }
-# The one that a run after a merge has beside them. It is told a commit, and knows those of main alone.
+# The one that a run after a merge has beside them. It is told a commit, and knows those of main alone. git has the token,
+# when the server asks for one.
 TAKES = {
     "name": "Take the merge to prove from the history of main",
     "if": "inputs.merge != ''",
-    "env": {"MERGE": "${{ inputs.merge }}"},
-    "run": 'git fetch --quiet --no-tags --unshallow origin refs/heads/main\ngit checkout --quiet --detach "$MERGE"\n',
+    "env": {"MERGE": "${{ inputs.merge }}", "GH_TOKEN": TOKEN},
+    "run": """\
+# As scripts/ci_merged_commit.sh does, which says why: the limits, and the token that gh gives git when the
+# server asks for one. No script runs here, for the ones of this checkout are of the commit to prove.
+git -c credential.helper= -c 'credential.helper=!gh auth git-credential' \\
+  -c http.lowSpeedLimit=1 -c http.lowSpeedTime=60 \\
+  fetch --quiet --no-tags --unshallow origin refs/heads/main
+git checkout --quiet --detach "$MERGE"
+""",
 }
 # What the job gives. Each is said by GitHub, or by the first step.
 GIVES = {
@@ -80,7 +88,7 @@ def faults(it):
     """What would let a program of the judged commit have the token of the job, or a say in what it gives."""
     job = it["jobs"]["proof"]
     steps = {step["id"]: {key: step[key] for key in step if key != "name"} for step in job["steps"] if "id" in step}
-    beside = json.dumps({**job, "steps": [step for step in job["steps"] if step.get("id") != "name"]})
+    beside = json.dumps({**job, "steps": [step for step in job["steps"] if step.get("id") != "name" and step != TAKES]})
     checkouts = [step for step in job["steps"] if re.match(CHECKOUT, step.get("uses", ""))]
     held = {
         "the steps are not those two": steps == STEPS,
@@ -139,7 +147,7 @@ class TokenTests(unittest.TestCase):
             ),
             "the merge is asked of the server by its name": (
                 job(lambda it: it["steps"][1].update(run='git fetch origin "$MERGE"\ngit checkout "$MERGE"\n')),
-                [runs],
+                [token, runs],
             ),
             "a failed proof passes": (lambda it: step(it, "proof").update({"continue-on-error": True}), [steps]),
             "the proof is left out for another reason": (
@@ -168,7 +176,7 @@ class TokenTests(unittest.TestCase):
                 else:
                     self.assertEqual(faults(broken), found)
 
-    def test_nothing_else_runs_the_script_but_the_receipt_which_has_no_token(self):
+    def test_nothing_else_runs_the_script_but_the_receipt_whose_proof_has_no_token(self):
         text = {path.name: path.read_text() for path in WORKFLOWS.glob("*.yml")}
         runs = {name: len(re.findall(r"run: .*ci-rattle\.sh", body)) for name, body in text.items()}
         self.assertEqual(
@@ -177,8 +185,8 @@ class TokenTests(unittest.TestCase):
         self.assertNotIn("ci-rattle.sh", (ROOT / "ci.json").read_text())
         job = workflow("tested-receipt")["jobs"]["proofs"]
         self.assertEqual(job["permissions"], {"contents": "read"})
-        self.assertNotRegex(json.dumps(job), r"github\.token|secrets|GH_TOKEN")
-        # Which commit it takes: test_ci_merged_commit.py.
+        self.assertNotIn("env", job)
+        # Which commit it takes, and that no step but that one has the token: test_ci_merged_commit.py.
         _, _, prove = job["steps"]
         # Without an argument it asks nobody: this run proves for itself.
         self.assertEqual(prove, {"name": "Prove the decisions", "run": "bash scripts/ci-rattle.sh"})

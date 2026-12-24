@@ -45,13 +45,13 @@ Refused: verification_policy/proofs/Judges.antt
 --- a/gate_run/src/main.rt
 +++ b/gate_run/src/main.rt
 @@ -94,7 +94,4 @@
+     if !it.completed {
          return Rests::OnRunning;
-     }
+-    }
 -    if !it.succeeded {
 -        return Rests::OnFailed;
--    }
+     }
      if it.names_this { Rests::OnThis } else { Rests::OnUnnamed }
- }
 --- a/gate_run/specs/Lib.antt
 +++ b/gate_run/specs/Lib.antt
 @@ -27,5 +27,5 @@

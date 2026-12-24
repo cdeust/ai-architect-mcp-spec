@@ -106,6 +106,7 @@ jobs:
         if: inputs.tested_sha != ''
         env:
           MERGE: ${{ inputs.tested_sha }}
+          GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci_merged_commit.sh
       - name: Prove the decisions
         run: bash scripts/ci-rattle.sh
@@ -124,6 +125,7 @@ jobs:
         if: inputs.tested_sha != ''
         env:
           MERGE: ${{ inputs.tested_sha }}
+          GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci_merged_commit.sh
       - name: Set up the pinned Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -149,6 +151,7 @@ jobs:
         if: inputs.tested_sha != ''
         env:
           MERGE: ${{ inputs.tested_sha }}
+          GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci_merged_commit.sh
       - name: Set up the pinned Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -174,6 +177,7 @@ jobs:
         if: inputs.tested_sha != ''
         env:
           MERGE: ${{ inputs.tested_sha }}
+          GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci_merged_commit.sh
       - name: Set up the pinned Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

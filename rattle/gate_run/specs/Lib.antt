@@ -1,11 +1,11 @@
--- Which pull request is looked at, and which run of the gate it is merged on.
+-- Which pull request is looked at, when the next one is, and which run of the gate it is merged on.
 
 from Prim.Native.Nat use ℕ
 pub from Rattle.decision_table.specs use Exits, Own, Printing, all_calls
 from Rattle.decision_table.specs use Section, ascii, tables
 from Rattle.gate_run.types use
-    Alone, Another, Candidate, First, Last, Later, LeftOut, OnFailed, OnNone, OnRunning, OnThis, OnUnnamed, Rests,
-    Run, This, Turn, Unnamed, Whose
+    Alone, Another, Candidate, Comes, First, GoesOn, Last, Later, LeftOut, OnFailed, OnNone, OnRunning, OnThis,
+    OnUnnamed, Rests, Run, Stops, Takes, This, Tried, Turn, Unnamed, Whose
 from native.List use get_or
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌∷◌
@@ -58,6 +58,21 @@ last_of (one ∷ older) = cond (is_another one) (last_of older) (said_by one)
 abbrev pub turn : Candidate → Turn
 turn it = cond it.merged_here Alone (cond it.is_own First (cond it.is_open Later LeftOut))
 
+abbrev pub tried : Tried → Comes
+tried it =
+    cond it.was_merged (cond it.let_in Takes Stops)
+      (cond it.let_in (cond it.answered (cond it.merged Takes GoesOn) Stops) GoesOn)
+
+-- What a run comes to, given what becomes of each pull request in its turn: the first that ends it.
+abbrev pub or_later : Comes → Comes → Comes
+or_later GoesOn later = later
+or_later Takes _ = Takes
+or_later Stops _ = Stops
+
+abbrev pub comes_to : List Tried → Comes
+comes_to [] = GoesOn
+comes_to (one ∷ later) = or_later (tried one) (comes_to later)
+
 -- ---- The table
 
 abbrev pub whose_name : Whose → List ℕ
@@ -77,6 +92,11 @@ turn_name Alone = ascii "alone"
 turn_name First = ascii "first"
 turn_name Later = ascii "later"
 turn_name LeftOut = ascii "left_out"
+
+abbrev pub comes_name : Comes → List ℕ
+comes_name GoesOn = ascii "go_on"
+comes_name Takes = ascii "take"
+comes_name Stops = ascii "stop"
 
 abbrev pub whose_cells : Run → List Bool
 whose_cells it = [ it.is_gate, it.from_here, it.same_branch, it.same_head, it.names_one, it.same_number ]
@@ -145,8 +165,30 @@ turn_section = record {
   answer = turn_answer;
 }
 
+abbrev pub tried_cells : Tried → List Bool
+tried_cells it = [ it.was_merged, it.let_in, it.answered, it.merged ]
+
+abbrev pub tried_of : (cells : List Bool) → Tried
+tried_of cells = record {
+  was_merged = get_or cells 0 false;
+  let_in = get_or cells 1 false;
+  answered = get_or cells 2 false;
+  merged = get_or cells 3 false;
+}
+
+abbrev pub tried_answer : (cells : List Bool) → List ℕ
+tried_answer cells = comes_name (tried (tried_of cells))
+
+abbrev pub tried_section : Section
+tried_section = record {
+  name = ascii "tried\t";
+  title = ascii "was_merged\tlet_in\tanswered\tmerged\ttried";
+  columns = 4;
+  answer = tried_answer;
+}
+
 abbrev pub table : List ℕ
-table = tables [ whose_section, judged_section, turn_section ]
+table = tables [ whose_section, judged_section, turn_section, tried_section ]
 
 -- The committed file is the table itself.
 abbrev pub output : List ℕ

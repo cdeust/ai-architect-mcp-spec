@@ -44,7 +44,7 @@ Refused: verification_policy/proofs/Properties.antt
  -- A test saw it, or the source says why no test can.
 --- a/gate_run/src/main.rt
 +++ b/gate_run/src/main.rt
-@@ -56,5 +56,5 @@
+@@ -57,5 +57,5 @@
          return Whose::Unnamed;
      }
 -    if it.same_number { Whose::This } else { Whose::Another }

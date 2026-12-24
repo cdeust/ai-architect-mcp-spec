@@ -1,6 +1,6 @@
 //! The sections of the table, one for each decision: its name, its columns, and the word for each answer.
 
-use crate::{Candidate, Last, Rests, Run, Turn, Whose, judged, turn, whose};
+use crate::{Candidate, Comes, Last, Rests, Run, Tried, Turn, Whose, judged, tried, turn, whose};
 use decision_table::Decision;
 
 #[total]
@@ -36,6 +36,17 @@ fn turn_name(it: Turn) -> &'static str
         Turn::First => "first",
         Turn::Later => "later",
         Turn::LeftOut => "left_out",
+    }
+}
+
+#[total]
+fn comes_name(it: Comes) -> &'static str
+    ensures { result.now ≡ specs.comes_name it }
+{
+    match it {
+        Comes::GoesOn => "go_on",
+        Comes::Takes => "take",
+        Comes::Stops => "stop",
     }
 }
 
@@ -138,6 +149,40 @@ impl Decision for TurnTable {
             merged_here: cells[0],
             is_own: cells[1],
             is_open: cells[2],
+        }))
+    }
+}
+
+pub struct TriedTable;
+
+impl Decision for TriedTable {
+    ghost name = { specs.tried_section.name };
+    ghost title = { specs.tried_section.title };
+    ghost columns = { 4 };
+    ghost answer = { specs.tried_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "tried\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "was_merged\tlet_in\tanswered\tmerged\ttried"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        4
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        comes_name(tried(Tried {
+            was_merged: cells[0],
+            let_in: cells[1],
+            answered: cells[2],
+            merged: cells[3],
         }))
     }
 }

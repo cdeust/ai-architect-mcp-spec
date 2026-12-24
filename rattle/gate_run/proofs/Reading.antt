@@ -3,11 +3,12 @@
 from Rattle.decision_table.specs use Fits, is_in_line, read
 from Rattle.decision_table.specs.Lemmas.Reading use reads_back
 from Rattle.gate_run.specs use
-    judged, judged_cells, judged_of, judged_section, rests_name, table, turn, turn_cells, turn_name,
-    turn_of, turn_section, whose, whose_cells, whose_name, whose_of, whose_section
+    comes_name, judged, judged_cells, judged_of, judged_section, rests_name, table, tried, tried_cells, tried_of,
+    tried_section, turn, turn_cells, turn_name, turn_of, turn_section, whose, whose_cells, whose_name, whose_of,
+    whose_section
 from Rattle.gate_run.types use
-    Alone, Another, Candidate, First, Last, Later, LeftOut, OnFailed, OnNone, OnRunning, OnThis, OnUnnamed, Rests,
-    Run, This, Turn, Unnamed, Whose
+    Alone, Another, Candidate, Comes, First, GoesOn, Last, Later, LeftOut, OnFailed, OnNone, OnRunning, OnThis,
+    OnUnnamed, Rests, Run, Stops, Takes, This, Tried, Turn, Unnamed, Whose
 from std.Bool use Bool, true
 from std.List use List, [], ◌∷◌
 from std.Option use some
@@ -31,6 +32,11 @@ turn_name_fits First = refl
 turn_name_fits Later = refl
 turn_name_fits LeftOut = refl
 
+comes_name_fits : (it : Comes) → is_in_line (comes_name it) ≡ true
+comes_name_fits GoesOn = refl
+comes_name_fits Takes = refl
+comes_name_fits Stops = refl
+
 whose_fits : Fits whose_section
 whose_fits = (refl, refl, refl, λ (cells : List Bool). whose_name_fits (whose (whose_of cells)))
 
@@ -40,13 +46,16 @@ judged_fits = (refl, refl, refl, λ (cells : List Bool). rests_name_fits (judged
 turn_fits : Fits turn_section
 turn_fits = (refl, refl, refl, λ (cells : List Bool). turn_name_fits (turn (turn_of cells)))
 
+tried_fits : Fits tried_section
+tried_fits = (refl, refl, refl, λ (cells : List Bool). comes_name_fits (tried (tried_of cells)))
+
 pub reads_whose : (it : Run)
     → read whose_section.name (whose_cells it) table ≡ some (whose_name (whose it))
 reads_whose it =
     reads_back
       []
       whose_section
-      [ judged_section, turn_section ]
+      [ judged_section, turn_section, tried_section ]
       (whose_cells it)
       tt
       whose_fits refl
@@ -57,7 +66,7 @@ reads_judged it =
     reads_back
       [ whose_section ]
       judged_section
-      [ turn_section ]
+      [ turn_section, tried_section ]
       (judged_cells it)
       ((refl, whose_fits), tt)
       judged_fits refl
@@ -68,7 +77,18 @@ reads_turn it =
     reads_back
       [ whose_section, judged_section ]
       turn_section
-      []
+      [ tried_section ]
       (turn_cells it)
       ((refl, whose_fits), ((refl, judged_fits), tt))
       turn_fits refl
+
+pub reads_tried : (it : Tried)
+    → read tried_section.name (tried_cells it) table ≡ some (comes_name (tried it))
+reads_tried it =
+    reads_back
+      [ whose_section, judged_section, turn_section ]
+      tried_section
+      []
+      (tried_cells it)
+      ((refl, whose_fits), ((refl, judged_fits), ((refl, turn_fits), tt)))
+      tried_fits refl

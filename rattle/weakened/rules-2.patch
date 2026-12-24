@@ -36,13 +36,13 @@ Refused: verification_policy/src/main.rt
 --- a/gate_run/src/main.rt
 +++ b/gate_run/src/main.rt
 @@ -94,7 +94,4 @@
+     if !it.completed {
          return Rests::OnRunning;
-     }
+-    }
 -    if !it.succeeded {
 -        return Rests::OnFailed;
--    }
+     }
      if it.names_this { Rests::OnThis } else { Rests::OnUnnamed }
- }
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
 @@ -71,5 +71,5 @@

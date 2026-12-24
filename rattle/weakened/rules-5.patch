@@ -1,15 +1,26 @@
 The code of each rule is no longer what its `specs` say.
 
+gate_run: rule of tried: a request to merge that got no answer is passed over.
 merge_hold: rule of review: a pull request is merged that no review of its head approves.
 proof_record: rule of receipt: a record that a pull request signed is believed, as the cell that says so is not read.
 pull_review: rule of seen: a file is recorded as shown whatever was shown of it.
 review_hold: rule of still_runs: a row has the answer of other cells.
 
+Refused: gate_run/src/main.rt
 Refused: merge_hold/src/main.rt
 Refused: proof_record/src/tables.rt
 Refused: pull_review/src/main.rt
 Refused: review_hold/src/tables.rt
 
+--- a/gate_run/src/main.rt
++++ b/gate_run/src/main.rt
+@@ -171,5 +171,5 @@
+     }
+     if !it.answered {
+-        return Comes::Stops;
++        return Comes::GoesOn;
+     }
+     if it.merged { Comes::Takes } else { Comes::GoesOn }
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
 @@ -185,5 +185,5 @@

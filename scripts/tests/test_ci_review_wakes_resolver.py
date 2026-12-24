@@ -132,6 +132,22 @@ class ReviewWakesResolverTests(unittest.TestCase):
                         api = Github([{**run, "id": 14 - run["id"]} for run in gates])
                         self.assertEqual((self.resolved(waker, api), api.merges()), (str(PR), [PR]))
 
+    def test_the_gate_that_decides_is_read_after_its_jobs(self):
+        """GitHub lists a run, and gives its jobs, for a while as its last attempt left them."""
+        for change, said, waits in (
+            ({"run_attempt": 2, "status": "queued", "conclusion": None}, RUNS, True),
+            ({"run_attempt": 2, "conclusion": "failure"}, FAILED, True),
+            ({"id": 6}, "source run identity changed", False),
+        ):
+            with self.subTest(change):
+                api, path = Github([gate_run(id=5)]), f"/repos/{REPO}/actions/runs/5"
+                request = api.request
+                api.request = lambda method, asked, body=None, change=change, api=api, request=request: (
+                    {**request(method, asked, body), **change} if asked == path else request(method, asked, body)
+                )
+                self.held(review_run(), api, said, waits)
+                self.assertLess(api.asked.index(f"{path}/jobs?filter=all"), api.asked.index(path))
+
     def test_whichever_ends_last_the_newest_gate_of_the_pull_request_is_the_one(self):
         # Until the ruleset is applied, main requires the Pipeline's `merge` check: its
         # completion is the one event left after a PUT refused for it.

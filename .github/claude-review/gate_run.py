@@ -125,9 +125,15 @@ def gate_of(pr, repository, api):
     gate judged another merge, so it is passed over. One that names none may be of this one, and its commit says why."""
     actions = f"/repos/{repository}/actions"
     asked = f"workflows/gate.yml/runs?head_sha={pr['head']['sha']}&event=pull_request"
-    newest_first = sorted(api.records(f"{actions}/{asked}", "workflow_runs"), key=lambda one: one["id"], reverse=True)
-    told = ((run, _whose(run, pr, repository)) for run in newest_first)
-    run, whose = next((one for one in told if one[1] != "another"), ({}, None))
+    newest_first = sorted(api.records(f"{actions}/{asked}", "workflow_runs"), key=lambda run: run["id"], reverse=True)
+    last = next((run["id"] for run in newest_first if _whose(run, pr, repository) != "another"), None)
+    run, whose, jobs = {}, None, []
+    if last is not None:
+        jobs = list(api.records(f"{actions}/runs/{last}/jobs?filter=all", "jobs"))
+        # The run is read after its jobs: when it was started again meanwhile it says so here, and the list and the jobs
+        # can still be those of the attempt before.
+        run = api.request("GET", f"{actions}/runs/{last}")
+        whose = _whose(run, pr, repository)
     rests_on = PROVED.answer(
         "judged",
         whose is not None,
@@ -137,8 +143,9 @@ def gate_of(pr, repository, api):
     )
     if rests_on in GATE_WAITS:
         raise Held(f"merge held: {GATE_WAITS[rests_on]}")
+    require(run["id"] == last, "source run identity changed")
     commit = judged_commit(run, repository)
-    validate_jobs(_effective_jobs(api.records(f"{actions}/runs/{run['id']}/jobs?filter=all", "jobs"), run), commit)
+    validate_jobs(_effective_jobs(jobs, run), commit)
     return commit
 
 
