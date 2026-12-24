@@ -4,11 +4,11 @@ from Rattle.review_request.specs use
     Listed, admitted, candidate, found, head_of, is_candidate, is_found, is_ready, several
 from Rattle.review_request.types use Head, Opener, Pull
 from Rattle.row_search.specs use each, finds, held, is_yes, search
-from Rattle.row_search.specs.Lemmas.Search use none_counts, none_is_found
+from Rattle.row_search.specs.Lemmas.Search use none_counts, none_is_found, some_row_is_found
 from Rattle.row_search.types use Answer, No, Yes
 from std.Bool use Bool, cond, false, false≢true, true
 from std.List use List, [], ◌++◌, ◌∷◌
-from std.Logic use ◌⊎◌
+from std.Logic use inl, ◌⊎◌
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 -- ---- One author
@@ -150,13 +150,12 @@ several_without (first ∷ later) row after is =
 abbrev head : (some several ready : Bool) → Head
 head some several ready = record { some = some; several = several; ready = ready; }
 
--- The pull request of a stranger gets no review, and takes none from another one: whatever the others are
--- and wherever it stands among them, what is found is what is found without it.
-pub a_stranger_changes_nothing : (before : List Listed) (it : Listed) (after : List Listed)
-    → it.facts.admitted ≡ false
+-- A pull request that is no candidate gets no review, and takes none from another one: whatever the others
+-- are and wherever it stands among them, what is found is what is found without it.
+pub no_candidate_changes_what_is_found : (before : List Listed) (it : Listed) (after : List Listed)
+    → is_candidate it ≡ false
     → is_found (before ++ it ∷ after) ≡ is_found (before ++ after)
-a_stranger_changes_nothing before it after stranger =
-    let quiet : is_candidate it ≡ false = no_stranger_is_candidate it stranger in
+no_candidate_changes_what_is_found before it after quiet =
     ap (λ some. is_yes (found (head some (several (before ++ it ∷ after))
           (finds is_ready (before ++ it ∷ after)))))
       (finds_without is_candidate before it after quiet)
@@ -166,3 +165,37 @@ a_stranger_changes_nothing before it after stranger =
     ∙ ap (λ ready. is_yes (found (head (finds is_candidate (before ++ after))
           (several (before ++ after)) ready)))
       (finds_without is_ready before it after (no_candidate_is_ready it quiet))
+
+-- That of a stranger is none: its fact `admitted` is what `admitted` says of its author.
+pub a_stranger_changes_nothing :
+    (before : List Listed) (it : Listed) (after : List Listed) (author : Opener)
+    → it.facts.admitted ≡ is_yes (admitted author)
+    → admitted author ≡ No
+    → is_found (before ++ it ∷ after) ≡ is_found (before ++ after)
+a_stranger_changes_nothing before it after author fact stranger =
+    no_candidate_changes_what_is_found before it after
+      (no_stranger_is_candidate it (fact ∙ ap is_yes stranger))
+
+-- ---- The one that is alone is found
+
+-- `what_is_found_is_alone`, the other way round: a rule that always said no would keep that one alone.
+pub what_is_alone_is_found : (before : List Listed) (one : Listed) (after : List Listed)
+    → is_candidate one ≡ true
+    → one.ready ≡ true
+    → finds is_candidate before ≡ false
+    → finds is_candidate after ≡ false
+    → is_found (before ++ one ∷ after) ≡ true
+what_is_alone_is_found [] one after it ready _ last =
+    let is : is_ready one ≡ true = grind_qf in
+    ap (λ some. is_yes (found (head some (several (one ∷ after)) (finds is_ready (one ∷ after)))))
+      (some_row_is_found is_candidate (one ∷ after) one (inl refl) it)
+    ∙ ap (λ more. is_yes (found (head true more (finds is_ready (one ∷ after)))))
+      (ap (λ this. cond this (finds is_candidate after) (several after)) it ∙ last)
+    ∙ ap (λ ready. is_yes (found (head true false ready)))
+      (some_row_is_found is_ready (one ∷ after) one (inl refl) is)
+what_is_alone_is_found (first ∷ later) one after it ready none last =
+    let quiet : is_candidate first ≡ false =
+      none_counts is_candidate (first ∷ later) first none (inl refl) in
+    no_candidate_changes_what_is_found [] first (later ++ one ∷ after) quiet
+    ∙ what_is_alone_is_found later one after it ready
+        (sym (passed is_candidate first later quiet) ∙ none) last

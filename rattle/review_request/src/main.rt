@@ -7,7 +7,7 @@
 //! of the commit, and the pull request of anybody else changes nothing for it.
 //!
 //! `main` is proved to write `specs.output` and nothing else. `scripts/ci_review_request.table.tsv` is that output, and
-//! `scripts/ci_review_runs.py` reads each decision from there, through `scripts/ci_review_decisions.py`.
+//! `scripts/ci_review_budget.py` reads each decision from there, through `scripts/ci_review_decisions.py`.
 
 #![targets("x86_64-linux")]
 

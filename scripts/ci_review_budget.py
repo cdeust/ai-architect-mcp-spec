@@ -8,8 +8,8 @@ head commit GitHub gives in the event. From that commit this script reads, by th
 this repository whose head it is and whose author the repository trusts, or its app (`pull_of`),
 then the runs of the review that GitHub binds to its branch. It reads metadata only: no content, no comment.
 
-A review counts when the session of every part of the pull request handed its answer over and ended well, in any attempt: runs that
-skipped the model do not count, nor do reviews of the workflow that preceded this one (ADR-1129). The run itself is not
+A review counts when the session of every part of the pull request handed its answer over and ended well, in any
+attempt: runs that skipped the model do not count, nor do reviews of the workflow that preceded this one (ADR-1129). The run itself is not
 counted: "Re-run all jobs" of a review, which only an account with write access can do, asks for that review again.
 What an earlier attempt of it found is handed over with the reviews of the other runs. An attempt in which a part has no
 answer spends no round either, and what its other parts found is handed over too.
@@ -35,6 +35,7 @@ import importlib.util
 import json
 import os
 import sys
+from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -140,11 +141,14 @@ def pull_of(gh, repo: str, head: str) -> Record | None:
     )
     asked = f"repos/{repo}/commits/{head}/pulls?per_page={runs_module.PER_PAGE}"
     listed = runs_module.rows(gh([asked, "--paginate", "--jq", jq]))
-    pulls = [pull for pull in listed if is_candidate(pull, repo, head)]
-    ready = any(pull.get("draft") is False for pull in pulls)
-    if not decisions.found(some=bool(pulls), several=len(pulls) > 1, ready=ready):
+    asked_for = partial(is_candidate, repo=repo, head=head)
+    if not decisions.found(
+        some=decisions.some(listed, asked_for),
+        several=decisions.several(listed, asked_for),
+        ready=decisions.some(listed, lambda pull: asked_for(pull) and pull.get("draft") is False),
+    ):
         return None
-    pull = pulls[0]
+    pull = next(filter(asked_for, listed))
     named = type(pull.get("number")) is int and isinstance(pull.get("branch"), str)
     if not named or not isinstance(pull.get("labels"), list):
         raise runs_module.RunsError("protocol")

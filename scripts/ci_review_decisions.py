@@ -25,7 +25,8 @@ says what its facts mean. What it answers is said by the table alone.
   leaves        whether a run leaves an artifact by which it is found      (ci_review_budget.py)
   attempt       what an attempt of a run is to the reviews after it        (ci_review_budget.py)
 
-A fact about every file, every part or every earlier review is asked with `some`, whose steps are the table's too.
+A fact about every file, every part or every earlier review is asked with `some`, and one about more than one of them
+with `several`, whose steps are the table's too.
 
 Only the standard library.
 """
@@ -64,8 +65,9 @@ APPROVE = "approve"
 BLOCK = "block"
 NONE = "none"
 
-# Whether something holds of some row of a list, wherever it is.
+# Whether something holds of some row of a list, wherever it is, and whether it holds of more than one.
 some = PROVED.some
+several = REQUEST.several
 
 
 def admitted(*, trusted: bool, its_app: bool, dependabot: bool) -> bool:

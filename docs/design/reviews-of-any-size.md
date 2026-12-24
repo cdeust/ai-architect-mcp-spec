@@ -173,8 +173,8 @@ The facts are booleans, so each decision is a finite table. Three programs prove
 them, by the method of [the decisions of the CI](proved-ci-decisions.md): `rattle/review_request` the
 first three and `rattle/pull_review` those that follow, which the scripts read through
 `scripts/ci_review_decisions.py`, and `rattle/review_hold` the last four, which the resolver reads through `.github/claude-review/claude_verdict.py`. No script holds a
-second rule: whether some part, some file or some review counts is asked of the same tables, row by
-row.
+second rule: whether some part, some file or some review counts, and whether more than one pull request
+does, is asked of the same tables, row by row.
 
 | Decision | Facts | Says |
 |---|---|---|
@@ -215,8 +215,10 @@ it for any number of pull requests, parts, files, results, runs and reviews, whe
 - A part that blocks without naming why sends the next review back to the whole. A part without an
   answer gives no verdict, even when an attempt before it answered, and nothing merges.
 - The next review may be given a Blocker already dealt with. None is ever hidden from it.
-- A review counts in the budget when every part handed its answer over, in one attempt or another. One that
-  misses a part spends nothing of it, and what its other parts found is given to the next review.
+- A review counts in the budget when the session of every part handed its answer over and ended well, in one
+  attempt or another. One that misses a part, or whose session failed once its answer was handed over, spends
+  nothing of it: there was no verdict, so the head can be reviewed again, and what was found is given to the next
+  review.
 - A head merges only on a verdict about the change that the merge makes: `same_base` compares the
   starts of the two diffs. A move of `main` does not change that start. Only a commit of the branch
   that `main` takes as it is does.
@@ -348,6 +350,9 @@ independent reviewer:
   counted an attempt that answered, and the last job named it in its result, so the loss was in no
   comment. The budget now looks at the step that hands the answer over, not at the one that ran the
   model: that attempt has no answer, its session failed, and the review approves nothing.
+- A session handed its answer over, and a clean-up step of its job failed. GitHub then calls the job a failure, so
+  there was no verdict. The budget looked at the step alone: a round was spent, and a new request for that head was
+  answered "already reviewed". It now looks at the end of the job too.
 - A comment said which earlier review was lost, and the attempt after it said nothing. Only the last
   result was asked what had been said, so the next review blocked for the same loss once more.
 - The head had moved while the input was written. The comment promised a whole review to who would start
