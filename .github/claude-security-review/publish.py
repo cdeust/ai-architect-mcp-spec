@@ -47,7 +47,8 @@ REFUSED = (
     "### Claude security review\n\nThe review returned an output that failed validation; "
     "nothing of it is published. The job summary says why.\n"
 )
-# Every session failed, or was skipped, or the input could not be written: the job `publish` still runs, with nothing to validate.
+# Every session failed, or was skipped, or the input could not be written: the job `publish` still runs, with nothing
+# to validate.
 NO_ANSWER = (
     "### Claude security review\n\nNo answer of the review reached this job, "
     "so this pull request has no security review.\n"
