@@ -12,7 +12,7 @@ from typing import NamedTuple
 
 from ci_review_runs import ran_on
 from claude_verdict import head_now, reviewed
-from github_rest import Held, full_sha, require
+from github_rest import AfterItsEnd, Held, full_sha, require
 from merge_hold import check_outcome
 
 
@@ -50,6 +50,8 @@ class Woken(NamedTuple):
     is_own: Callable[[dict], bool]
     by_gate: bool
     by_review: bool
+    # GitHub, asked from then on: it can still give that run as it was before its end.
+    api: AfterItsEnd
 
 
 def woken_by(event, repository, api):
@@ -65,20 +67,24 @@ def woken_by(event, repository, api):
         source.get("status") == "completed" and source.get("conclusion") == "success",
         "source run did not complete successfully",
     )
+    run, attempt = source.get("id"), source.get("run_attempt")
+    require(type(run) is int and run > 0, "invalid source run ID")
+    require(type(attempt) is int and attempt > 0, "invalid source run attempt")
+    path = f"/repos/{repository}/actions/runs/{run}"
+    api = AfterItsEnd(api, path, attempt)
     bound = reviewed(source)
     if bound is not None:
         heads = tuple(dict.fromkeys(map(full_sha, (head_now(bound, repository, api), bound[1]))))
-        return Woken(heads, lambda pr: pr["head"]["ref"] == bound[0], by_gate=False, by_review=True)
+        return Woken(heads, lambda pr: pr["head"]["ref"] == bound[0], by_gate=False, by_review=True, api=api)
     require(
         source.get("event") == "pull_request" and source.get("path") in (GATE, PIPELINE),
         "source is no gate, no Pipeline and no review of a pull request",
     )
     head = full_sha(source.get("head_sha"))
-    require(type(source.get("id")) is int and source["id"] > 0, "invalid source run ID")
     # Nothing says that an event holds the workflows that its run called.
-    told = ran_on(api.request("GET", f"/repos/{repository}/actions/runs/{source['id']}"), repository)
+    told = ran_on(api.request("GET", path), repository)
     by_gate = source["path"] == GATE
-    return Woken((head,), lambda pr: told is not None and pr["number"] == told[0], by_gate, by_review=False)
+    return Woken((head,), lambda pr: told is not None and pr["number"] == told[0], by_gate, by_review=False, api=api)
 
 
 def _whose(run, pr, repository):
@@ -140,6 +146,18 @@ def gate_of(pr, repository, api):
     commit = judged_commit(run, repository)
     validate_jobs(_effective_jobs(jobs, run), commit)
     return commit
+
+
+def awaits_a_pipeline(head, repository, api):
+    """Whether the end of a Pipeline is still to bring this commit the check that main requires of it, and to wake the
+    resolver: one goes on, the last one did not end well, or none is there yet.
+
+    Each is read by its number, for the one whose end woke the resolver can still be listed as it was before."""
+    actions = f"/repos/{repository}/actions"
+    asked = f"{actions}/workflows/pipeline.yml/runs?head_sha={head}&event=pull_request"
+    numbers = sorted(run["id"] for run in api.records(asked, "workflow_runs"))
+    runs = [api.request("GET", f"{actions}/runs/{number}") for number in numbers]
+    return not runs or any(run["status"] != "completed" for run in runs) or runs[-1]["conclusion"] != "success"
 
 
 def judged_commit(run, repository):

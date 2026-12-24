@@ -1,5 +1,5 @@
 """What a run that is started again takes for the merge of an earlier attempt (docs/design/proved-ci-decisions.md, "The
-commit of a merge is tested, whoever stops").
+commit of a merge is tested, whoever stops"), and what it takes for the end of the run that woke it.
 
 An attempt names the pull request that it merged. One whose machine was lost, or that was cut, names none, and what a
 job merged while it ran can be the merge that another run asked for: GitHub makes one late whose request it answered
@@ -14,6 +14,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from resolver_played import (
+    HEAD,
     LOST,
     MADE,
     MERGED,
@@ -28,11 +29,14 @@ from resolver_played import (
     review_run,
 )
 from test_ci_review_wakes_resolver import (
+    CHECK,
+    FAILED,
     MERGED_7,
     NAMED,
     NAMES_7,
     NAMES_ITS,
     NOW,
+    RUNS,
     Github,
     gate,
     head_of,
@@ -316,6 +320,105 @@ class WhatAJobMergedMeanwhile(Played):
                 records = api.records
                 api.records = lambda path, key=None, records=records: [] if path == pushed else records(path, key)
                 self.assertEqual(self.ends(waker, api, number=2)[0], ("3", THEIRS, "true"))
+
+
+class WhatIsOlderThanTheEvent(Played):
+    """The event says that a run ended, at this attempt. GitHub can still give that run as it was before."""
+
+    reads_the_reviews = True
+    STARTED = {"status": "in_progress", "conclusion": None}
+
+    def older(self, waker, now, fresh=0):
+        """GitHub gives the run that woke the resolver as it ended for that many requests, and then so."""
+        api, path, left = self.github(), f"/repos/{REPO}/actions/runs/{waker['id']}", [waker] * fresh
+        if waker["id"] in api.reviews:
+            api.reviews[waker["id"]] = waker
+        else:
+            api.gate_runs = [run for run in api.gate_runs if run["id"] != waker["id"]] + [waker]
+        request = api.request
+
+        def answers(method, asked, body=None):
+            if asked != path:
+                return request(method, asked, body)
+            return left.pop() if left else {**waker, **now}
+
+        api.request = answers
+        return api
+
+    def test_an_answer_that_is_older_than_the_event_is_none(self):
+        for waker, times in ((gate_run(id=5), 3), (pipeline(), 1), (review_run(), 1)):
+            said = f"GitHub GET /repos/{REPO}/actions/runs/{waker['id']}: the run as it was before it ended. "
+            for number, now in (
+                (1, self.STARTED),
+                (1, {"status": "queued", "conclusion": None}),
+                (2, self.STARTED),
+                (2, {**self.STARTED, "run_attempt": 1}),
+                (2, {"run_attempt": 1, "conclusion": "failure"}),
+            ):
+                for fresh in range(times):
+                    with self.subTest(waker["name"], number=number, now=now, fresh=fresh):
+                        api = self.older({**waker, "run_attempt": number}, now, fresh)
+                        error, out = self.ends({**waker, "run_attempt": number}, api)
+                        self.is_red(error, f"{said}Run this job again")
+                        self.assertEqual((api.merges(), out), ([], ""))
+
+    def test_a_later_attempt_is_waited_for(self):
+        for now, said in (
+            ({**self.STARTED, "run_attempt": 2}, RUNS),
+            ({"run_attempt": 2, "conclusion": "failure"}, FAILED),
+        ):
+            with self.subTest(now):
+                error, _ = self.ends(gate_run(id=5), self.older(gate_run(id=5), now))
+                self.assertEqual((type(error), str(error)[: len(said)]), (self.ns["Held"], said))
+
+    def test_another_run_that_goes_on_is_waited_for(self):
+        """The one that ended is not the last of the pull request."""
+        for waker in (gate_run(id=5), pipeline(), review_run()):
+            with self.subTest(waker["name"]):
+                error, _ = self.ends(waker, self.github(gates=[gate_run(id=9, **self.STARTED)]))
+                self.assertEqual((type(error), str(error)), (self.ns["Held"], RUNS))
+
+    def test_the_run_as_it_ended_merges(self):
+        for waker in (gate_run(id=5), pipeline(), review_run()):
+            with self.subTest(waker["name"]):
+                self.assertEqual(self.ends(waker, self.github())[0], ("7", MERGED, "true"))
+
+    def test_the_check_of_the_pipeline_that_woke_it_is_not_waited_for(self):
+        """Whether the list still has it as it was before its end, or it is given so by its number."""
+        why = 'Required status check "merge" is expected.'
+        listed = f"/repos/{REPO}/actions/workflows/pipeline.yml/runs?head_sha={HEAD}&event=pull_request"
+        for in_list in (True, False):
+            with self.subTest(in_list=in_list):
+                api = self.older(pipeline(), self.STARTED, fresh=2 if in_list else 1)
+                records = api.records
+
+                def late(path, key=None, records=records, in_list=in_list):
+                    rows = records(path, key)
+                    return [{**row, **self.STARTED} for row in rows] if in_list and path == listed else rows
+
+                api.records, api.fails = late, {MERGE_7: None}
+                request = api.request
+
+                def refuses(method, path, body=None, request=request):
+                    if (method, path) == MERGE_7:
+                        raise self.ns["Refused"]("HTTP 405", 405, why)
+                    return request(method, path, body)
+
+                api.request = refuses
+                error, _ = self.ends(pipeline(), api)
+                self.assertEqual((type(error), api.merges()), (self.ns["Refused"], []))
+                self.assertIn(f"{CHECK}, ", str(error))
+                self.assertIn("Run this job again", str(error))
+
+    def test_an_event_without_the_number_of_its_run_or_its_attempt_is_refused(self):
+        for waker in (review_run(), pipeline(), gate_run(id=5)):
+            for name, said in (("id", "invalid source run ID"), ("run_attempt", "invalid source run attempt")):
+                for value in (0, None, True, "1"):
+                    with self.subTest(waker["name"], name=name, value=value):
+                        api = self.github()
+                        api.gate_runs.append({**waker, name: value})
+                        self.is_red(self.ends({**waker, name: value}, api)[0], said)
+                        self.assertEqual(api.asked, [])
 
 
 if __name__ == "__main__":

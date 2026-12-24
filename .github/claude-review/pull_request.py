@@ -31,7 +31,7 @@ def pr_identity(pr, repository, head):
         raise Held("PR head advanced after testing")
 
 
-def pull_requests_of(woken, attempt, repository, api):
+def pull_requests_of(woken, attempt, repository):
     """The pull requests that a run which completed can let in: its own, then each other one that is open on the same
     commit. Of one that is started again, that which it merged before it stopped, and no other; none, and an error, when
     nothing says whether it merged one while another is still open.
@@ -44,12 +44,12 @@ def pull_requests_of(woken, attempt, repository, api):
     ours = {
         pr["number"]: pr
         for head in woken.heads
-        for pr in api.records(f"/repos/{repository}/commits/{head}/pulls")
+        for pr in woken.api.records(f"/repos/{repository}/commits/{head}/pulls")
         if pr["head"]["sha"] == head
         and (pr["head"].get("repo") or {}).get("full_name") == repository
         and pr["base"]["ref"] == "main"
     }
-    turns = _turns(woken, ours, merged_before(attempt, repository, api))
+    turns = _turns(woken, ours, merged_before(attempt, repository, woken.api))
     if turns["unsure"]:
         raise PostMergeError(_which_one(turns["unsure"], [pr for pr in ours.values() if pr["state"] == "open"]))
     looked_at = turns["alone"] or turns["first"] + turns["later"]

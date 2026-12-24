@@ -44,6 +44,7 @@ NAMES_7 = ("Merge without an answer", f"#{PR}")
 NOW = "9" * 40
 NOBODY = "merge held: no pull request of this repository into main has this head now"
 AGAIN = "Run this job again. If it is refused again, the page of the pull request says what is missing"
+CHECK = "GitHub refused the merge, for a check that main requires has not succeeded (HTTP 405)"
 NO_GATE = "merge held: no gate of this pull request ran on this head"
 RUNS = "merge held: the last gate of this pull request has not ended on this head"
 FAILED = "merge held: the last gate of this pull request did not succeed on this head"
@@ -557,7 +558,7 @@ class ReviewWakesResolverTests(unittest.TestCase):
                 self.assertEqual((said, api.merges()), (str(PR), [PR]))
                 self.assertEqual(out, f"{NAMES_ITS.format(PR)}::notice title=Not merged::{fail(ns)}\n")
         checks = 'Required status check "merge" is expected.'
-        waits = "merge held: GitHub refused the merge, for a check that main requires has not succeeded (HTTP 405)"
+        waits = f"{CHECK}, though the last Pipeline of this head did. {AGAIN}"
         for code, why, says in (
             (405, checks, waits),
             (405, "", f"GitHub refused the merge (HTTP 405). {AGAIN}"),
@@ -731,10 +732,10 @@ class ReviewWakesResolverTests(unittest.TestCase):
         self.assertEqual(caller, admitted)
         self.assertEqual(engine, "github.event_name == 'workflow_run' && " + admitted)
 
-    def refused(self, code, why="", moved=None, now=None):
+    def refused(self, code, why="", moved=None, now=None, runs=()):
         """What is said of a merge that GitHub refuses so, whether it waits, and whether nothing was done. `moved` is
-        the head of the branch by then, and `now` what else the pull request says."""
-        api, ns = FakeGitHub(), resolver()
+        the head of the branch by then, `now` what else the pull request says, and `runs` are the Pipelines."""
+        api, ns = FakeGitHub(gate_runs=[gate_run(), *runs]), resolver()
         api.fails[("PUT", f"/repos/{REPO}/pulls/{PR}/merge")] = ns["Refused"](f"HTTP {code}", code, why)
         merged = {**api.pr}
         if moved:
@@ -748,7 +749,6 @@ class ReviewWakesResolverTests(unittest.TestCase):
 
     def test_a_merge_refused_for_a_required_check_is_held(self):
         """The end of the Pipeline, whose `merge` main requires, asks for it again."""
-        held = "merge held: GitHub refused the merge, for a check that main requires has not succeeded (HTTP 405)"
         for why in (
             'Required status check "merge" is expected.',
             'Required status check "merge" is pending.',
@@ -757,7 +757,59 @@ class ReviewWakesResolverTests(unittest.TestCase):
             "2 of 2 required status checks have not succeeded: 1 expected and 1 pending.",
         ):
             with self.subTest(why):
-                self.assertEqual(self.refused(405, why), (held, True, False))
+                self.assertEqual(self.refused(405, why), (f"merge held: {CHECK}", True, False))
+
+    def test_it_is_held_while_a_pipeline_of_the_commit_is_to_end_well(self):
+        """Once the last one did, its end is here: the event that says so can have woken this very run, and GitHub
+        still answers as before it. Green, the run would wait for what does not come again."""
+        goes_on, failed = {"status": "in_progress", "conclusion": None}, {"conclusion": "failure"}
+        for name, runs, waits in (
+            ("it runs", [pipeline(**goes_on)], True),
+            ("it waits for a machine", [pipeline(status="queued", conclusion=None)], True),
+            ("it failed", [pipeline(**failed)], True),
+            ("it was cancelled", [pipeline(conclusion="cancelled")], True),
+            ("the last one failed", [pipeline(), pipeline(id=78, **failed)], True),
+            # That of another pull request of the commit gives the check too.
+            ("an older one runs", [pipeline(8, **goes_on), pipeline(id=78)], True),
+            ("it succeeded", [pipeline()], False),
+            ("the last one succeeded", [pipeline(**failed), pipeline(8, id=78)], False),
+            ("that of another commit runs", [pipeline(), pipeline(id=78, head_sha=NOW, **goes_on)], False),
+            ("another workflow runs", [pipeline(), pipeline(id=78, path=".github/workflows/x.yml", **goes_on)], False),
+            ("a push runs", [pipeline(), pipeline(id=78, event="push", **goes_on)], False),
+        ):
+            for order in (1, -1):
+                with self.subTest(name, order=order):
+                    ended = self.refused(405, 'Required status check "merge" is expected.', runs=runs[::order])
+                    red = f"{CHECK}, though the last Pipeline of this head did. {AGAIN}", False, True
+                    self.assertEqual(ended, (f"merge held: {CHECK}", True, False) if waits else red)
+
+    def test_a_check_of_which_nothing_says_whether_it_is_to_come_ends_the_run_red(self):
+        """The merge was refused, so the others are judged all the same."""
+        listed = f"/repos/{REPO}/actions/workflows/pipeline.yml/runs?head_sha={HEAD}&event=pull_request"
+        for others in (0, 1):
+            with self.subTest(others=others):
+                api, ns = Github([gate_run(id=5), gate(8, 9, head_branch="decoy")]), resolver()
+                ns["let_in"] = lambda *_: None
+                if others:
+                    api.another(8, head=head_of("decoy"))
+                why = 'Required status check "merge" is expected.'
+                api.fails["PUT", f"/repos/{REPO}/pulls/{PR}/merge"] = ns["Refused"]("HTTP 405", 405, why)
+                records = api.records
+
+                def silent(path, key=None, ns=ns, records=records):
+                    if path == listed:
+                        raise ns["PostMergeError"]("HTTP 502")
+                    return records(path, key)
+
+                api.records = silent
+                said = f"{CHECK}, and nothing says whether it is still to come: HTTP 502. {AGAIN}"
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual(self.resolved(review_run(), api, ns=ns), "8" if others else said)
+                self.assertEqual(api.merges(), [8] * others)
+                if others:
+                    self.assertEqual(out.getvalue(), f"{NAMES_ITS.format(8)}::notice title=Not merged::{said}\n")
+                else:
+                    self.assertEqual((self.waits, out.getvalue()), (False, ""))
 
     def test_a_merge_refused_for_another_reason_ends_the_run_red(self):
         """No run is to come that would ask for it again."""

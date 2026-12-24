@@ -65,7 +65,7 @@ sys.meta_path.insert(0, Beside)
 
 import claude_verdict
 from earlier_attempts import MERGER, Attempt, names_its_merge, nothing_says
-from gate_run import PROVED, gate_of, woken_by
+from gate_run import PROVED, awaits_a_pipeline, gate_of, woken_by
 from github_rest import GitHub, Held, PostMergeError, Refused, full_sha, one_line, require
 from low_risk import is_low_risk
 from merge_hold import Asked, Wake, judges_pull_requests, merge_outcome, tester_of, thread_holds
@@ -240,20 +240,35 @@ NOT_MERGEABLE, HEAD_MOVED = 405, 409
 # source: https://github.com/renovatebot/renovate, lib/modules/platform/github/index.ts; the messages of GitHub quoted
 # in nextcloud/circles#3241, spacedentist/spr#154 and BernydotJar/LUMA#104
 REQUIRED_CHECK = re.compile(r"required status checks? ", re.IGNORECASE)
+# What a person does when no run that is to come asks for the merge again.
+ONCE_MORE = "Run this job again. If it is refused again, the page of the pull request says what is missing"
+
+
+def _waits_for_its_check(exc, head, repository, api):
+    """The merge that GitHub refused for a check that main requires, as a wait while a Pipeline of the head is to bring
+    that check. Once the last one succeeded its end is no more to come, and GitHub answers as before that end."""
+    said = f"GitHub refused the merge, for a check that main requires has not succeeded ({exc})"
+    try:
+        is_to_come = awaits_a_pipeline(head, repository, api)
+    except FAILURES as fault:
+        return Refused(f"{said}, and nothing says whether it is still to come: {fault}. {ONCE_MORE}", exc.status)
+    if is_to_come:
+        return Held(f"merge held: {said}")
+    return Refused(f"{said}, though the last Pipeline of this head did. {ONCE_MORE}", exc.status)
 
 
 def merged_meanwhile(exc, pr, repository, api):
     """The commit of a merge that someone made since the pull request was read, which GitHub refuses to make again.
 
     Without one, the refusal is a wait when a run that is to come asks for the merge again. Main requires the Pipeline's
-    `merge` until the ruleset is applied, and the end of the Pipeline wakes the resolver. A branch that moved on has a
+    `merge` until the ruleset is applied, and the end of a Pipeline wakes the resolver. A branch that moved on has a
     gate of its new head, and a pull request that was closed or made a draft since it was read has a Pipeline when it is
     back. Nothing comes after any other refusal, as when main moved while GitHub merged ("Base branch was modified"), or
     of one that is of another branch than main by now, so the run is red unless another pull request of the commit is
     merged: main lacks nothing of this one then. When nothing says whether it was merged, or by which commit, the error
     is no refusal: the run stops, as after a request without an answer."""
     if exc.status == NOT_MERGEABLE and REQUIRED_CHECK.search(exc.why):
-        raise Held(f"merge held: GitHub refused the merge, for a check that main requires has not succeeded ({exc})")
+        raise _waits_for_its_check(exc, pr["head"]["sha"], repository, api) from exc
     said = f"GitHub refused the merge ({exc})"
     if exc.status in (NOT_MERGEABLE, HEAD_MOVED):
         try:
@@ -271,10 +286,7 @@ def merged_meanwhile(exc, pr, repository, api):
             return full_sha(now.get("merge_commit_sha"))
         if now["state"] != "open" or now["draft"]:
             raise Held(f"merge held: {NOT_READY}")
-    raise Refused(
-        f"{said}. Run this job again. If it is refused again, the page of the pull request says what is missing",
-        exc.status,
-    )
+    raise Refused(f"{said}. {ONCE_MORE}", exc.status)
 
 
 def merge(pr, repository, api):
@@ -363,7 +375,8 @@ def resolve(event, repository: str, api: GitHub, attempt: Attempt):
     What is wrong with one says nothing of the others, so they are judged too. From the merge on nothing else is: one
     that may have been made has to be tested, so what fails there ends the run."""
     woken, refused = woken_by(event, repository, api), []
-    for row in pull_requests_of(woken, attempt, repository, api):
+    api = woken.api
+    for row in pull_requests_of(woken, attempt, repository):
         one = tried(row, repository, api)
         comes = PROVED.answer("tried", one.was_merged, one.let_in, one.answered, one.merged)
         if comes == "stop":

@@ -148,7 +148,7 @@ class HeldMergeTests(unittest.TestCase):
         table = (ROOT / ".github/claude-review/gate-run.table.tsv").read_text()
         words = {line.split("\t")[-1] for line in table.splitlines() if re.match(r"judged\t[01]", line)}
         self.assertEqual(words - {"this", "unnamed"}, set(ns["GATE_WAITS"]))
-        # Beside what the tables say, two things that GitHub says hold a merge.
+        # Beside what the tables say, what GitHub says of the pull request and of the merge.
         source = ns.source()
         table = source[source.index("HOLDS = {") : source.index("\n}\n", source.index("HOLDS = {"))]
         self.assertEqual(
@@ -156,7 +156,6 @@ class HeldMergeTests(unittest.TestCase):
             {
                 "merge held: no pull request of this repository into main has this head now",
                 "merge held: ",
-                "merge held: GitHub refused the merge, for a check that main requires has not succeeded (",
             },
         )
         written = re.sub(r'"\n\s+"', "", source) + "\n".join(says.values())

@@ -550,9 +550,19 @@ again. `Merge already in progress` (405) is no answer either: GitHub says it whi
 request before. The section `tried` of `gate_run` says it after each pull request: go on to the next, take the
 commit of the merge, or stop.
 
+The event that wakes the resolver says that a run ended, and for a while GitHub can still give that run as
+it was before: under way, or at an attempt before that one. The resolver took that for a run whose end is to
+come and waited, green, for the event that it had in hand, and nothing asked for the merge again. Such an
+answer is older than the event, so it is none now: the run ends red and says to run the job again
+(`AfterItsEnd` of `github_rest.py`), whether a gate, a review or a Pipeline woke it. A later attempt that is
+under way is waited for: its end is to come.
+
 What GitHub refuses waits only for something that is to come: a check that `main` requires, whose end
-wakes the resolver, a branch that moved on, whose new head has its own gate, or a pull request that was
-closed or made a draft in that second, whose Pipeline runs when it is back. So the pull request is read
+wakes the resolver while a Pipeline of the head has not ended well, a branch that moved on, whose new head
+has its own gate, or a pull request that was closed or made a draft in that second, whose Pipeline runs when
+it is back. When the last Pipeline of the head succeeded, the check that GitHub still asks for is there and
+no end of it is to come, so that refusal ends the run red like any other (`awaits_a_pipeline` of
+`gate_run.py`). So the pull request is read
 again after a refusal, and one that someone merged first is found there, with the commit to test. When
 nothing says whether it was merged, or by which commit, the run stops there, red: a merge may have been
 made that has to be tested. Any other refusal ends the run red too, once the other pull requests of the
@@ -766,6 +776,7 @@ commits. The certificate says the first of these, and the signed manifest the la
 | Which runs a push of `main` started for the commit of a merge, and where each is | GitHub's record of the runs, read once. One that GitHub does not list yet can cause the same tests twice | The facts of `push_run` |
 | Which pull requests a run can let in, and which runs have their commit | GitHub's answers, `pull_request.py` and `gate_run.py`: the pull requests of this repository that go into `main` and have the commit as their head, and the runs of the gate at that commit | The ones that the facts of a merge are asked of |
 | Which pull request a gate ran for | GitHub's record of the run: the number in the `ref` of each workflow that it called, when each was taken from the commit of the run | The facts `names_one` and `same_number` of `gate_run` |
+| Whether the run that woke the resolver ended, and at which attempt | The event, which says it. An answer of GitHub that says less is refused (`AfterItsEnd` of `github_rest.py`) | That a merge which waits, waits for an end that is to come |
 | Whether a pull request was merged, may merge, or was refused, and whether GitHub answered | The record of the pull request, then what GitHub said to the request to merge: a refusal of it is an answer, and any other failure is none, nor is a merge in progress (`tried` of `resolver.py`, `request` of `github_rest.py`) | The facts of `tried` of `gate_run` |
 | Whether a pull request was merged by an earlier attempt of this run | What the job of that attempt wrote: the number of the one that it merged, or whose request had no answer. For an attempt whose step was cut, when that job began and ended, the commits that `main` got meanwhile, the pull requests of each, who merged each of these, when, by which commit, and from which head and branch (`earlier_attempts.py`, `_turns` of `pull_request.py`). Tests hold the names of the job and of its step to the two workflows that give them | The facts `merged_here`, `merged_meanwhile`, `one_is_here` and `one_is_open` of `gate_run` |
 | Whether a dependency update is low-risk | `low_risk.py`: Dependabot's identity, a minor or patch version, the files that git says it changes, and those that the `ci.json` of `main` allows | The fact "low-risk" |
@@ -828,7 +839,8 @@ that were there pass, with the wording of some messages changed. These answers a
 - One that is started again after it was cut, and that cannot tell its own merge from the late one of another
   run while a pull request of its own is still open, ends red and names both.
 - A merge that GitHub refuses for another reason than a required check or a head that moved ends the
-  run red.
+  run red. So does a required check, once the last Pipeline of the head succeeded.
+- A resolver to which GitHub gives the run that woke it as it was before its end ends red. It waited.
 - A pull request that is a draft, closed, or held by its title or a label is a merge that waits. The
   run was red.
 
