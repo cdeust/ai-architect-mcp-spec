@@ -186,9 +186,14 @@ class AProgramOfTheReviews(unittest.TestCase):
         late = subprocess.TimeoutExpired("gh", 60)
         budget = runpy.run_path(str(ROOT / "scripts/ci_review_budget.py"))
         written = runpy.run_path(str(ROOT / "scripts/ci_review_input.py"))
+        for raised, says in (
+            (late, SAID),
+            (subprocess.CalledProcessError(1, "gh", stderr=SILENT[0]), SAID),
+            (subprocess.CalledProcessError(1, "gh", stderr=REFUSED[0]), NOTHING),
+        ):
+            with mock.patch("subprocess.run", side_effect=raised):
+                self.assertEqual(printed(lambda: budget["asked"](["repos/o/r"])), (raised, says))
         with mock.patch("subprocess.run", side_effect=late):
-            ended, said = printed(lambda: budget["asked"](["repos/o/r"]))
-            self.assertEqual((type(ended), said), (subprocess.TimeoutExpired, SAID))
             ended, _ = printed(lambda: written["gh_api"](["repos/o/r"]))
         self.assertEqual((type(ended).__name__, ended.program, ended.silent), ("Failed", "gh", True))
         # A `gh` that is not there is no silence of GitHub.
@@ -232,7 +237,7 @@ if len(kept["there"]) == kept["lost"]:
 
     def attempt(self, number, *bodies, run="9", path=None):
         """The exit code, what the job says, what GitHub has, and what it was asked for."""
-        env = {"GH_TOKEN": "t", "PR": "7", "GITHUB_REPOSITORY": "o/r", "GITHUB_STEP_SUMMARY": os.devnull}
+        env = {"GH_TOKEN": "t", "PR": "7", "GITHUB_REPOSITORY": "o/r", "GITHUB_STEP_SUMMARY": f"{self.folder}/summary"}
         env |= {"PATH": path or str(self.folder), "GITHUB_RUN_ID": run, "GITHUB_RUN_ATTEMPT": number}
         with mock.patch.dict(os.environ, env):
             code, said = printed(lambda: self.post(*bodies))
@@ -272,9 +277,17 @@ if len(kept["there"]) == kept["lost"]:
                     self.assertEqual(self.attempt(number, "text", path=path), (3, said, [], []))
         with mock.patch("subprocess.run", side_effect=subprocess.TimeoutExpired("gh", 60)):
             self.assertEqual(self.attempt("1", "text")[:2], (3, SAID))
+        self.assertIn("(gh was silent)", (self.folder / "summary").read_text())
 
 
 class TheResolver(unittest.TestCase):
+    def test_what_git_says_counts_whatever_its_bytes(self):
+        ns = resolver()
+        for said, kind in ((b"fatal: caf\xe9: Connection timed out", "Unserved"), (b"fatal: no caf\xe9", "GitError")):
+            with self.subTest(said), self.assertRaisesRegex(ns["GitError"], "caf\ufffd") as caught:
+                ns["succeeded"](subprocess.CompletedProcess([], 128, b"", said), "fetch")
+            self.assertEqual(type(caught.exception).__name__, kind)
+
     def test_it_says_it_for_github_and_for_git_and_for_nothing_else(self):
         for kind, message, said in (
             ("Unanswered", "GitHub GET /x: HTTP 502", SAID),

@@ -214,9 +214,10 @@ class PublishTests(unittest.TestCase):
     def test_each_comment_is_posted_with_gh_until_one_is_refused(self):
         with tempfile.TemporaryDirectory() as tmp:
             gh, said = Path(tmp) / "gh", Path(tmp) / "said"
-            # It writes what it is given, and refuses the comment "no". It has the token and nothing of the job.
+            # It writes what it is given, and refuses the comment "no". It has the token, a folder of its own for its
+            # settings, and nothing of the job.
             gh.write_text(f'#!/bin/sh\necho "$1 $2 $3 $4 $5 $6 $GH_TOKEN $SECRET." >> {said}\n'
-                          f'cat "$7" >> {said}\n! grep -q no "$7"\n')
+                          f'cat "$7" >> {said}\n[ -d "$GH_CONFIG_DIR" ] && ! grep -q no "$7"\n')
 
             def marked(text):
                 """The comment as it is posted: with what lets a later attempt know it."""
@@ -224,7 +225,7 @@ class PublishTests(unittest.TestCase):
 
             gh.chmod(0o755)
             env = {"PATH": f"{tmp}:{os.environ['PATH']}", "PR": "7", "GITHUB_REPOSITORY": "o/r", "GH_TOKEN": "t",
-                   "SECRET": "s", "GITHUB_STEP_SUMMARY": f"{tmp}/summary",
+                   "SECRET": "s", "GITHUB_STEP_SUMMARY": f"{tmp}/summary", "GH_CONFIG_DIR": f"{tmp}/none",
                    "GITHUB_RUN_ID": "9", "GITHUB_RUN_ATTEMPT": "1"}
             with mock.patch.dict(os.environ, env):
                 self.assertEqual(self.ns["post"]("one\n", "two\n"), 0)

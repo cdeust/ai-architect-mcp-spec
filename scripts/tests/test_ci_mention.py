@@ -21,15 +21,20 @@ class MentionJobs(unittest.TestCase):
         import json
         import os
         import runpy
+        import subprocess
+        import sys
         import tempfile
         from unittest.mock import patch
         module = runpy.run_path(str(ROOT / "scripts/ci-mention/prepare.py"))
         messages = [{"type": "result", "result": "an earlier one"}, {"type": "assistant", "message": "a file it read"},
                     {"type": "result", "subtype": "success", "result": "The answer é."}, {"type": "system"}]
         trace = json.dumps(messages, ensure_ascii=False).encode()
+        run_it = subprocess.run
 
-        def session(command, stdout, **_):
-            stdout.write(trace)
+        def session(command, **options):
+            """A process in the place of the CLI: it reads the prompt, and writes the messages."""
+            writes = f"import sys; sys.stdin.read(); sys.stdout.buffer.write({trace!r})"
+            return run_it([sys.executable, "-I", "-c", writes], **options)
 
         with tempfile.TemporaryDirectory() as directory:
             tmp = Path(directory)
@@ -57,6 +62,8 @@ class MentionJobs(unittest.TestCase):
             self.assertEqual(prompt["request"], "owner message")
             self.assertEqual(set(environment), {"HOME", "PATH", "CLAUDE_CODE_OAUTH_TOKEN", "ENABLE_TOOL_SEARCH",
                                                 "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"})
+            self.assertRegex(command[command.index("--model") + 1], "^claude-")
+            self.assertEqual(command[command.index("--effort") + 1], "medium")
             self.assertEqual(command[command.index("--tools") + 1], "")
             self.assertIn("--strict-mcp-config", command)
             self.assertEqual(environment["ENABLE_TOOL_SEARCH"], "false")
@@ -169,6 +176,35 @@ class MentionJobs(unittest.TestCase):
             self.assertFalse((root / "example").exists())
             with self.assertRaises(subprocess.CalledProcessError):
                 apply(store, revision, b"invalid patch", env)
+
+
+class InstallationToken(unittest.TestCase):
+    def test_it_is_exchanged_for_the_identity_of_the_job_and_revoked_at_the_end(self):
+        import contextlib
+        import io
+        import os
+        import runpy
+        from unittest.mock import patch
+        module = runpy.run_path(str(ROOT / "scripts/ci-mention/request.py"))
+        calls = []
+
+        def request(url, token, method="GET", data=None):
+            calls.append((method, url, token, data))
+            return {"value": "identity", "token": "installation"}
+        env = {"ACTIONS_ID_TOKEN_REQUEST_URL": "https://identity.example.test/x?a=b",
+               "ACTIONS_ID_TOKEN_REQUEST_TOKEN": "of the job"}
+        said = io.StringIO()
+        with patch.dict(module["installation_token"].__wrapped__.__globals__, {"request": request}), \
+                patch.dict(os.environ, env), contextlib.redirect_stdout(said):
+            with module["installation_token"]() as token:
+                self.assertEqual((token, len(calls)), ("installation", 2))
+        self.assertEqual(said.getvalue(), "::add-mask::installation\n")
+        self.assertEqual(calls, [
+            ("GET", "https://identity.example.test/x?a=b&audience=claude-code-github-action", "of the job", None),
+            ("POST", "https://api.anthropic.com/api/github/github-app-token-exchange", "identity",
+             {"permissions": {"contents": "write", "issues": "write", "pull_requests": "write"}}),
+            ("DELETE", "https://api.github.com/installation/token", "installation", None),
+        ])
 
 
 class MentionPublication(unittest.TestCase):
@@ -296,6 +332,16 @@ class MentionPublication(unittest.TestCase):
         self.publish(self.candidate(branch="feature", pull_request=True))
         self.assertIn("refs/heads/feature", self.branches())
         self.assertEqual([path for method, path, body in self.writes()], ["issues/7/comments"])
+
+    def test_a_push_that_github_refuses_ends_it_without_a_pull_request_or_an_answer(self):
+        hook = self.remote / "hooks/pre-receive"
+        hook.parent.mkdir(exist_ok=True)
+        hook.write_text("#!/bin/sh\nexit 1\n")
+        hook.chmod(0o755)
+        with self.assertRaises(self.subprocess.CalledProcessError) as caught:
+            self.publish(self.candidate())
+        self.assertIn("push", caught.exception.cmd)
+        self.assertEqual((self.branches(), self.writes()), ({"refs/heads/main"}, []))
 
     def test_changed_branch_is_refused_without_writes(self):
         self.assert_refused(self.candidate(branch="claude/issue-7-43"), "target changed")
