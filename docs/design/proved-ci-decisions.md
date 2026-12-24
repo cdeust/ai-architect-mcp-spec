@@ -707,13 +707,14 @@ and the meaning of the two libraries. All were refused. One was not at first: a 
 "accounted for" passed, because no theorem said what it means. `accounted_for_is_known` and
 `known_is_accounted_for` were added for it.
 
-**Time.** Measured on 23 December 2026 on the files of this change, in a Linux container with 4 CPUs
-that other work was using (load average 7 to 12). The first step took 4.0 s, with a request to
-GitHub that this container's network refused. The second took 7 min 30 s: 10 s for the build, 6 min
-55 s for the 33 refusals, the rest for the tools and for removing the files. The gate of the proofs
-alone, with three programs and as many sets, had taken 12 min 16 s, and 9 min 13 s another time
-(load average 7 to 18). Rattle's own library and proofs already made came from a cache filled at the
-same pins, which a copy of the script was given for these runs.
+**Time.** Measured on 23 and 24 December 2026 on the files of this change, in a Linux container with
+4 CPUs that other work was using. The first step took 4.0 s, with a request to GitHub that this
+container's network refused. The second took 7 min 30 s with a load average of 7 to 12: 10 s for the
+build, 6 min 55 s for the 33 refusals, the rest for the tools and for removing the files. With a
+load of 12 to 16 it took 16 min 46 s: 49 s and 14 min 22 s. The gate of the proofs alone, with three
+programs and as many sets, had taken 12 min 16 s, and 9 min 13 s another time (load average 7 to
+18). Rattle's own library and proofs already made came from a cache filled at the same pins, which a
+copy of the script was given for these runs.
 
 On a hosted runner, with nothing cached, `gate-linux-proofs` took 11 min 57 s for six programs and
 fourteen sets ([run

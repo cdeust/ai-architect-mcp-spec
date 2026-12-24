@@ -47,6 +47,10 @@ describe("mutantKey, inOrder and mutantsDigest", () => {
   });
 });
 
+// A case that computes much, in this process, waits for nothing outside it: Vitest's default of 5 s cannot end it and
+// would only read how fast the host is.
+const NO_CLOCK = { timeout: 0 };
+
 describe("shareMutants", () => {
   const lines = (shares) => shares.map((share) => share.map((mutant) => mutant.start.line));
   const flat = (count, file = "a") => Array.from({ length: count }, (_, index) => listedAt(file, index + 1));
@@ -89,7 +93,7 @@ describe("shareMutants", () => {
     expect(lines(shareMutants([outer, ...same(2, 3), ...same(3, 2)], 3))).toEqual([[1, 2, 2, 2], [3, 3], []]);
   });
 
-  it("gives shares of which the tool runs every mutant and no other, whatever the expressions and the count of lanes", () => {
+  it("gives shares of which the tool runs every mutant and no other, whatever the expressions and the count of lanes", NO_CLOCK, () => {
     // What the tool runs of a share: what a range of it holds (strykerRanges) and holds a mutant of it (laneIgnorer).
     const within = (outer, inner) => {
       const place = ({ line, column }) => line * 1_000 + column;
@@ -116,7 +120,7 @@ describe("shareMutants", () => {
     }
   });
 
-  it("holds each of 100,000 mutants once in 256 lanes that differ by one at most", () => {
+  it("holds each of 100,000 mutants once in 256 lanes that differ by one at most", NO_CLOCK, () => {
     const list = flat(100_000);
     const shares = shareMutants(list, 256);
     expect(new Set(shares.flat()).size).toBe(100_000);
