@@ -132,9 +132,9 @@ case "$1" in -s) echo "${SYSTEM:-Linux}" ;; -m) echo "${MACHINE:-x86_64}" ;; esa
 """
 
 # What GitHub has signed is in one file, a list of what `gh attestation verify --format json` gives; without the file,
-# gh fails, as it does when there is nothing, and what it wrote until then may be no text. A text in the file that is
-# `<manifest>` is what the file that was asked about says, and `<digest>` its digest. Nothing is checked here: what gh
-# lets through is what the program has to look at.
+# gh fails, as it does when there is nothing. A text in it that is `<manifest>` is what the file that was asked about
+# says, `<digest>` its digest, and `<no text>` a byte that is none. Nothing is checked here: what gh lets through is what
+# the program has to look at.
 GH = f"""#!{sys.executable} -I
 import hashlib, json, os, sys
 
@@ -145,7 +145,6 @@ try:
         body = asked.read()
         held = json.load(held)
 except OSError:
-    sys.stdout.buffer.write(b"\\xff")
     sys.exit("gh: HTTP 404: Not Found")
 known = {{"<manifest>": json.loads(body), "<digest>": hashlib.sha256(body).hexdigest()}}
 
@@ -156,7 +155,7 @@ def told(it):
     return [told(one) for one in it] if isinstance(it, list) else known.get(it, it) if isinstance(it, str) else it
 
 
-print(json.dumps(told(held)))
+sys.stdout.buffer.write(json.dumps(told(held)).encode().replace(b"<no text>", b"\\xff"))
 """
 
 ZSTD = """#!/usr/bin/env bash

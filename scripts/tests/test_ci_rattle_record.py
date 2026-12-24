@@ -67,7 +67,7 @@ def record(attempt=1, signed=None, certificate=None, statement=None, **said):
     }
     subject = [{"name": "proof-manifest.json", "digest": {"sha256": "<digest>"}}]
     told = {"predicateType": KIND, "subject": subject, "predicate": predicate, **(statement or {})}
-    return {"attestation": {}, "verificationResult": {"signature": {"certificate": by}, "statement": told}}
+    return {"attestation": {"bundle": "<no text>"}, "verificationResult": {"signature": {"certificate": by}, "statement": told}}
 
 
 def played(*records, **arguments):
