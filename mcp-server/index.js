@@ -54066,7 +54066,7 @@ story_points	1	1	1	1	present
 var plainCell = (text3) => text3.replace(/[*_]/g, "").trim();
 var STORY_POINTS = /\bStory[ \t]*Points?\b/i;
 var SP_ALONE = /^SPs?$/i;
-var POINTS = /^~?\d+(?:\.\d+)?(?:[ \t]*[-–][ \t]*\d+(?:\.\d+)?)?[ \t]*(?:SPs?|pts?|points?)?$/i;
+var POINTS = /^~?\d+(?:\.\d+)?(?:[ \t]*[-–][ \t]*\d+(?:\.\d+)?)?[ \t]*(?:SPs?|pts?|(?:story[ \t]*)?points?)?$/i;
 var REQUIREMENT_HEADERS = /* @__PURE__ */ new Set([
   "FR",
   "NFR",

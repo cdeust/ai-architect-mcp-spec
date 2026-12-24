@@ -122,12 +122,12 @@ describe("sp_not_in_fr_table reads the header of a table", () => {
   ])("refuses the header of a real table %s, with its own row as evidence", (_, content) =>
     expect(evidence("sp_not_in_fr_table", content).map((line) => line!.trim())).toEqual(["| ID | Requirement | SP |"]));
 
-  it.each(["5", "13", "1.25", "~8", "5 SP", "5 SPs", "1 pt", "8 pts", "1 point", "~8 points", "3-5", "3 - 13", "3–5.25 points", "*5*"])(
+  it.each(["5", "13", "1.25", "~8", "5 SP", "5 SPs", "1 pt", "8 pts", "1 point", "~8 points", "5 story points", "1 Story Point", "5 storypoints", "3-5", "3 - 13", "3–5.25 points", "*5*"])(
     "reads %s as an amount of points", (amount) => {
       expect(refusals("sp_not_in_fr_table", `| FR | SP |\n|---|---|\n| R1 | ${amount} |`)).toHaveLength(1);
     });
 
-  it.each(["Okta", "v5", "5 days", "5 SP per sprint", "3-", ""])("reads %j as another value", (value) => {
+  it.each(["Okta", "v5", "5 days", "5 stories", "5 story", "5 SP per sprint", "3-", ""])("reads %j as another value", (value) => {
     expect(refusals("sp_not_in_fr_table", `| FR | SP |\n|---|---|\n| R1 | ${value} |`)).toEqual([]);
   });
 

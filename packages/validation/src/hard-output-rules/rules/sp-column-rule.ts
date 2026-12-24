@@ -9,8 +9,8 @@ const plainCell = (text: string) => text.replace(/[*_]/g, "").trim();
 const STORY_POINTS = /\bStory[ \t]*Points?\b/i;
 /** A header that names the column by its unit alone, singular or plural. */
 const SP_ALONE = /^SPs?$/i;
-/** A cell that holds an amount of story points: `5`, `5 SP`, `3-5`, `~8 points`. */
-const POINTS = /^~?\d+(?:\.\d+)?(?:[ \t]*[-–][ \t]*\d+(?:\.\d+)?)?[ \t]*(?:SPs?|pts?|points?)?$/i;
+/** A cell that holds an amount of story points: `5`, `5 SP`, `3-5`, `~8 points`, `5 story points`. */
+const POINTS = /^~?\d+(?:\.\d+)?(?:[ \t]*[-–][ \t]*\d+(?:\.\d+)?)?[ \t]*(?:SPs?|pts?|(?:story[ \t]*)?points?)?$/i;
 
 /**
  * The headers that only a table of requirements has: the identifier of a
@@ -31,7 +31,8 @@ const REQUIREMENT_HEADERS: ReadonlySet<string> = new Set([
 /**
  * A first cell that names a requirement: `FR-001`, `NFR-002`, or `NFR-LATENCY-01`,
  * the form the audit log knows (PRIVACY.md). `FR` with a word is no evidence: it is
- * also the code of France, in `FR-PARIS-01`.
+ * also the code of France, in `FR-PARIS-01`. `REQ-001` is none either: a Define has no such
+ * requirement (`RequirementId` of @prd-gen/core takes `FR` and `NFR` alone).
  */
 const REQUIREMENT_CELL = /^`?(?:FR|NFR(?:-[A-Z0-9]+)*)-\d+`?$/;
 
