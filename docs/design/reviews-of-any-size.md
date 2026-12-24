@@ -179,13 +179,8 @@ number of parts, files, results, runs and reviews, where it follows from the dec
   shown. An image that becomes a script is read whole, down to the lines nobody touched.
 - A part that blocks without naming why sends the next review back to the whole. A part without an
   answer gives no verdict, even when an attempt before it answered, and nothing merges.
-- The next review is given every Blocker found by a result that can be read, whatever the order in
-  which the runs answered. One leaves the list only when a session that was given it says why it is
-  settled. This may give a session a Blocker already dealt with. It never hides one.
-- A head is reviewed once, unless the label asks again. A review counts in the budget when every part
-  ran the model, in one attempt or another.
-- Any number of attempts passed over leaves the verdict as it is. Any other attempt after an approval
-  takes its place, with a verdict or without one, and a request that got no run holds the merge.
+- The next review may be given a Blocker already dealt with. None is ever hidden from it.
+- A review counts in the budget when every part ran the model, in one attempt or another.
 - A head merges only on a verdict about the change that the merge makes: `same_base` compares the
   starts of the two diffs. A move of `main` does not change that start. Only a commit of the branch
   that `main` takes as it is does.
@@ -231,28 +226,19 @@ From ai-architect-mcp-codebase:
   its working directory. The copy of the pull request is under `review-input/`, as data.
 - **A failed session says why.** One fixed word (`RATE_LIMIT`, `AUTH`, …) reaches the public log,
   never the trace, which can hold prompts. It was here before, and stays.
-- **More of the resolver is in a table.** What one review says of the merge (`review`) and whether
-  a run of a review goes on (`still_runs`) are rows here, so the theorem of `hold` is about the runs
-  and the reviews themselves. In ai-architect-mcp-codebase the resolver works these facts out.
-- **The theorems go through the list of the earlier results, and the approval both ways.** A review
-  starts from the last one only when nothing is wrong with any of them, and it approves as soon as
-  every part does.
-- **The resolver loads `scripts/ci_review_runs.py`**, which says what a run of a review is, where
-  ai-architect-mcp-codebase has a second copy of it.
-- **Each program is started from its own path and loads the ones beside it by theirs.** No folder is
-  a place where Python looks for a module. ai-architect-mcp-codebase starts its programs by one
-  more, `ci_start.py`, for the same end.
+- **More of the resolver is in a table**: what one review says of the merge (`review`) and whether a
+  run of a review goes on (`still_runs`), which are worked out in Python there.
+- **No folder is a place where Python looks for a module.** Each program is started from its own path
+  and loads the ones beside it by theirs. ai-architect-mcp-codebase starts them by `ci_start.py`.
 - **Only `claude[bot]` may trigger the action**, as before.
 
 ### What was removed
 
-- `.github/claude-review/comment-guard.py` and `credential-shapes.json`: a hook on what the model
-  posts. It posts nothing now. The publisher holds the same shapes of a credential.
-- `.github/claude-review/receipt.py` and the job step that waited for a receipt: they looked for
-  the verdict in the comments.
+- What watched the comments, since the resolver reads none now: the hook `comment-guard.py` with
+  `credential-shapes.json` (the publisher holds the same shapes), the parser `receipt.py` with the
+  step that waited for a receipt, and the rewriting of the answer to the owner in
+  `scripts/ci-mention/request.py`.
 - The bootstrap of pull request 419, which had served once.
-- In `scripts/ci-mention/request.py`, the rewriting of run links and of `Verdict:` lines in the
-  answer to the owner. The resolver read them; it reads no comment now.
 
 ## What was rejected
 
@@ -272,13 +258,10 @@ From ai-architect-mcp-codebase:
   larger pull request always waited for the owner. It can also miss what a merge takes back when
   the branch and `main` each took commits of the other.
 - *The merge GitHub makes to test a head, to find a changed judge.* GitHub does not make it again
-  when `main` moves (seen on pull request 509, 23 December 2026). Two histories with squash merges
-  only show the gap, both in `test_ci_review_judges.py`: `main` takes the branch's change of a judge
-  from another pull request, then takes it back; or `main` moves a file the branch changes to a
-  place that judges. In both, the old merge changes no judge and the one of today does.
-- *To hold a pull request when a judge moved on `main` since that merge.* It closes the gap, but
-  each such move makes every open pull request late. The owner's rule forbids it, and the merge
-  itself gives the answer.
+  when `main` moves (seen on pull request 509, 23 December 2026). Two histories in
+  `test_ci_review_judges.py` show the gap: the old merge changes no judge, and the one of today does.
+- *To hold a pull request when a judge moved on `main` since that merge.* Each such move would make
+  every open pull request late, which the owner's rule forbids.
 - *`low_risk_files` in a file of its own.* The contract of `ci.json` requires the key there, in this
   repository and in zetetic-team-subagents. The value is held where it is.
 - *An extension to recognise an image.* The author chooses the name. The first bytes must agree
@@ -289,40 +272,18 @@ From ai-architect-mcp-codebase:
 ## What a review of this change found
 
 An automated security review read each version, in ai-architect-mcp-codebase, on 23 December
-2026, and the review of its pull request 655 found the last four. Each finding was reproduced on
-real commits, or on the runs GitHub would give, before its fix. The fixes are the same here, and
-so are the tests that play them.
-
-| What failed | Why, and what holds now |
-|---|---|
-| `main` adds a check and the branch merges it with `-s ours`: no session saw the check go | The two heads were compared, not the two changes. `reading` decides for each file on both sides |
-| A review ended without a result, and the next one was given no Blocker | No result was read as no Blocker. A result is kept even when an answer or the comment is refused; a loss blocks |
-| A NUL byte in `run.sh` hid it: "Binary files differ" | git chose what was shown. `display` does now |
-| Part 1 blocked and named nothing, part 2 named a Blocker: the next review started from there | The question was asked of the sum. `explained` asks it of each part |
-| A script was pushed over an image, and the session got one line | The section was chosen without asking whether it shows its lines: the fact `pushed_shown` |
-| An executable that starts as an image does was only named | `known_type` asks for the mode of a plain file too |
-| Run 1 lost its result, the answers of run 2 were refused, and run 3 approved | The result of run 2 did not say what was lost. It names those runs now |
-| An image became a program by one line, and the others counted as read | The review before was not asked whether it showed the lines: the fact `before_shown` |
-| The scripts learned to show a kind of file, and what no session was given counted as read | The fact was worked out again. The result records it, for each file, with the versions compared |
-| The resolver merged a change of the table that every later verdict comes from | The list named one workflow. `JUDGES` has every file, and a test finds them in the workflows |
-| A pull request added `main.ts` to `low_risk_files`, and was merged | The list that the resolver reads is held by its value |
-| A new `packages/CLAUDE.md` said to approve | What Claude Code reads by itself is held in every folder |
-| A rule in `CONTRIBUTING.md`, where `REVIEW.md` sends a session, was held by nothing | The test follows the documents that the texts name |
-| Run 2 failed before its verdict, and the resolver fell back to the approval of run 1 | The last run that was not passed over decides |
-| Run 2 got no machine, so no artifact named it, and run 1 decided | The request of the head is what is waited for |
-| The pull request went to another branch while it was reviewed, then came back | The writer of the input refuses another base, and the verdict names the start of its diff |
-| The name of a file, `a⏎::set-output …`, was printed as two lines | Names are written as JSON, and no line end is left in a line |
-| `main` moved, and the merge GitHub had made showed no judge | The merge is made at the tip of `main`, right before it is asked for |
-| Run 2 blocked, was started again and passed over by its budget: run 1 decided | Each attempt is read. The one before still stands |
-| Run 1 was started again and found a Blocker; the next review started from run 2 | Reviews were ordered by the birth of their run. No order decides now: see the next one |
-| Run 1 was started again after run 2 had blocked, and hid its Blocker | An order of time does not say which review knew of which. Each result names those it answers for, and `standing` keeps the others open |
-| A session approved, was started again and gave nothing: the first answer was published | A missing answer was no file. It is an empty file of its own attempt, which no schema takes |
-| A session named a Blocker, was started again and approved | Two answers had one name. Each attempt keeps its own, and what one found stays open |
-| A change stood behind 200 KB of text on one line, which Read refuses | The size of a part was bounded, and that of a line was not |
-| Part 1 named a Blocker, part 2 gave no answer, and the next review was not told | The result kept the Blockers it was given, and none that it had found. It keeps those of every valid answer |
+2026, and the review of its pull request 655 found the last three. Each of the 24 findings was
+reproduced on real commits, or on the runs GitHub would give, before its fix. The scenario, the
+cause and the fix of each are in the table of
+[its ADR-0065](https://github.com/cdeust/ai-architect-mcp-codebase/blob/main/docs/adr/ADR-0065-reviews-of-any-size-from-the-default-branch.md#what-a-review-of-this-change-found).
+The fixes are the same here, and so are the tests that play them. One more was found while the
+decisions were proved: part 1 named a Blocker, part 2 gave no answer, and the next review was not
+told, because the result kept the Blockers it was given and none that it had found. It keeps those of
+every valid answer now. What they teach:
 
 - A decision takes what the reader was shown, never what it should have been: the fifth to the ninth
   were found in the fixes of those before them.
+- No order of time says which review knew of which. Each result names those it answers for.
 - `.gitattributes` of the pull request (`-diff`, `binary`) was suspected too. That was already
   closed: git reads the attributes of the empty tree. A test holds it.
 - One NUL byte, anywhere in a diff, stops the search tool of a session at that file. The diff
@@ -350,20 +311,16 @@ so are the tests that play them.
 The tests (`scripts/tests/test_ci_review_*.py`) run on real git repositories, without a model and
 without the network. What they play that no table says:
 
-- a pull request of 1,000 files with one of 60,000 lines, where each line is in one part and in one
-  only; a line of 810 KB, whole, in lines of 25,000 bytes at most; 1,000 Blockers, all posted;
+- a pull request of 1,000 files with one of 60,000 lines, a line of 810 KB, and 1,000 Blockers: each
+  line is in one part and in one only, and every Blocker is posted;
 - 576 files at two reviews, one for each combination of six kinds in the pull request and four on
   the base: every line that the second diff adds or takes away was given to a review. Without
   `same_base`, `before_shown` or `pushed_shown`, it fails;
-- every history of three attempts of any runs, 3,515 of them, and 60 of fifteen drawn at random,
-  held to an account kept apart, which reads no result; for the merge, every history of four attempts
-  of a head and of three attempts of two heads;
-- a review from its input to its verdict, several times over one pull request, with only the answers
-  of the model made up;
-- from the event to the request that merges: thirteen ways to change a judge, nine files that Claude
-  Code reads by itself, one judge among 3,001 other files, a `main` that moves its judges three
-  times, and the two histories that an old merge hides;
-- the search for the files that judge, and what it misses when a name is taken out of the list.
+- every history of three attempts of any runs, 3,515 of them, held to an account kept apart, which
+  reads no result; for the merge, every history of four attempts of a head and of three attempts of
+  two heads;
+- from the event to the request that merges: each way to change a judge, one judge among 3,001 other
+  files, a `main` that moves its judges three times, and the two histories that an old merge hides.
 
 `rattle/pull_review` and `rattle/review_hold` are proved in the job `gate-linux-proofs`, with each
 section made wrong twice, once in its rule and once in its meaning: Rattle has to refuse each

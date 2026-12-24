@@ -198,18 +198,16 @@ what it took.
 
 ### No job is told what to test
 
-`gate-proof.yml` was not the only job that took its commit from another one. In both Pipelines the
-job `contract` named the commit that it had checked out, and the five jobs of the tests checked out
-what it named; the tested receipt did the same. A job that runs what another one names runs whatever
-that one says. CodeQL says so of each such checkout, in ai-architect-mcp-codebase: "Checkout of
-untrusted code in a non-privileged context". It does not read the workflows of this repository.
+In both Pipelines the job `contract` named the commit that it had checked out, and the five jobs of
+the tests checked out what it named; the tested receipt did the same. A job that runs what another
+one names runs whatever that one says: "Checkout of untrusted code in a non-privileged context", as
+CodeQL says of such a checkout in ai-architect-mcp-codebase. It does not read the workflows here.
 
-- **On a pull request, and after a push,** each job checks out the commit of its run. No workflow
-  tells it which: GitHub gives every job of a run the same one.
+- **On a pull request, and after a push,** each job checks out the commit of its run, the same for
+  all of them.
 - **After a merge by the resolver,** the run has the commit that `main` had before. Each job checks
-  that one out, then `scripts/ci_merged_commit.sh` fetches the history of `main`, and no other
-  branch, and takes the merge from there. It is what `gate-proof.yml` does. A commit that `main`
-  does not have is unknown to git, whoever names it, and the job is red.
+  that one out, then `scripts/ci_merged_commit.sh` fetches the history of `main` alone and takes the
+  merge from there, as `gate-proof.yml` does. The job is red on a commit that `main` does not have.
 - **The tested receipt** takes the head of the pull request from the event of the run, or a merge in
   the same way.
 

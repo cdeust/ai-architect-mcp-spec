@@ -498,20 +498,15 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   [the decision](docs/design/reviews-of-any-size.md)): on every
   same-repository pull request that is not a draft and not Dependabot's, of
   any size, at most three times (`scripts/ci_review_budget.py`, ADR-1119).
-  The pull request only starts `claude-review-request.yml`, which holds
-  nothing; the review runs on its completion, from the files of `main`, so a
-  pull request cannot change what its own review runs under. A trusted job
-  writes the change with git and divides it into parts; one session answers
-  for each, with no shell, no web access and nothing to post with, under
-  the managed settings installed as root. `REVIEW.md` of `main` is its
-  policy. The job `publish`, without a model, posts the answers as
-  `github-actions[bot]` in as many comments as needed, and ends with the
-  verdict. A file that can be neither shown to the sessions nor recognised as
-  an image or a font blocks. A later review reads what the last one has not
-  read, and answers for the Blockers still open; when the result of an
-  earlier review cannot be read, it blocks, names that run and says what to
-  do. Each of these decisions is read from a table that a proved program
-  prints (`rattle/pull_review`): change the program first
+  The pull request only starts `claude-review-request.yml`; the review runs
+  on its completion, from the files of `main`, under the managed settings
+  installed as root and with `REVIEW.md` of `main` as its policy. A trusted
+  job divides the change into parts, and one session answers for each. The
+  job `publish`, without a model, posts the answers as `github-actions[bot]`
+  and ends with the verdict. When the result of an earlier review cannot be
+  read, the review blocks, names that run and says what to do. Each of these
+  decisions is read from a table that a proved program prints
+  (`rattle/pull_review`): change the program first
   ([how](docs/design/proved-ci-decisions.md)). The OAuth secret is a
   repository secret: "What differs" in the decision
   says why. Only `claude[bot]` may trigger the action (`allowed_bots`). There
