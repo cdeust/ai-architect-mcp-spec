@@ -50,37 +50,29 @@ Refused: review_hold/proofs/Holds.antt
  
 --- a/pull_review/src/main.rt
 +++ b/pull_review/src/main.rt
-@@ -179,5 +179,5 @@
-     ensures { result ≡ specs.seen it }
+@@ -180,3 +180,3 @@
  {
 -    if it.lines_shown || !it.given_whole { Answer::Yes } else { Answer::No }
 +    Answer::Yes
  }
- 
 --- a/pull_review/specs/Lib.antt
 +++ b/pull_review/specs/Lib.antt
-@@ -46,5 +46,5 @@
- 
+@@ -47,3 +47,3 @@
  abbrev pub seen : Showing → Answer
 -seen it = cond it.lines_shown Yes (cond it.given_whole No Yes)
 +seen _ = Yes
  
- abbrev pub display : Bytes → Display
 --- a/review_hold/src/main.rt
 +++ b/review_hold/src/main.rt
-@@ -94,5 +94,5 @@
-     }
+@@ -95,3 +95,3 @@
      if !it.last_of_head && !it.of_head {
 -        return if it.approves && !it.blocks { Word::Approves } else { Word::OtherBlocks };
 +        return Word::Silent;
      }
-     if it.approves == it.blocks {
 --- a/review_hold/specs/Lib.antt
 +++ b/review_hold/specs/Lib.antt
-@@ -31,5 +31,5 @@
- -- A review of another head that nobody was given since may have found what this head still has.
+@@ -32,3 +32,3 @@
  abbrev pub of_another : Review → Word
 -of_another it = cond it.approves (cond it.blocks OtherBlocks Approves) OtherBlocks
 +of_another _ = Silent
  
- abbrev pub review : Review → Word

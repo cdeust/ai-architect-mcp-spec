@@ -29,10 +29,8 @@ Refused: pull_review/src/main.rt
  
 --- a/pull_review/src/main.rt
 +++ b/pull_review/src/main.rt
-@@ -270,5 +270,5 @@
-         return Verdict::Silent;
+@@ -271,3 +271,3 @@
      }
 -    if it.all_approve && !it.blocker_open { Verdict::Approve } else { Verdict::Block }
 +    if it.all_approve { Verdict::Approve } else { Verdict::Block }
  }
- 

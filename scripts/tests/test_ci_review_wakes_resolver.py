@@ -113,6 +113,12 @@ class ReviewWakesResolverTests(unittest.TestCase):
                 with self.subTest(change=change, waker=waker["name"]):
                     self.held(waker, [gate_run()], "did not complete successfully")
 
+    def test_a_head_that_is_no_commit_is_asked_of_nobody(self):
+        ns, api = resolver(), FakeApi([gate_run(head_sha="main")])
+        with self.assertRaisesRegex(ns["PostMergeError"], "full commit SHA"):
+            ns["source_run"](event(pipeline(head_sha="main")), REPO, api)
+        self.assertEqual(api.paths, [])
+
     def test_a_run_that_is_neither_is_no_source(self):
         fork = pipeline(head_repository={"full_name": "someone/fork"})
         self.held(fork, [gate_run()], "source head repository differs")

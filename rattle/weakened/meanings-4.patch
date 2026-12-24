@@ -70,45 +70,36 @@ Refused: verification_policy/proofs/Search.antt
  abbrev pub claimed : Claimed → Export
 --- a/pull_review/src/main.rt
 +++ b/pull_review/src/main.rt
-@@ -156,7 +156,4 @@
-     ensures { result ≡ specs.reading it }
+@@ -157,5 +157,2 @@
  {
 -    if !it.before_shown {
 -        return Reading::Whole;
 -    }
      if it.same_change {
-         return Reading::Read;
 --- a/pull_review/specs/Lib.antt
 +++ b/pull_review/specs/Lib.antt
-@@ -38,10 +38,8 @@
- abbrev pub reading : Change → Reading
+@@ -39,3 +39,2 @@
  reading it =
 -    cond it.before_shown
        (cond it.same_change Read
-         (cond it.same_base
-           (cond it.modified_since (cond it.pushed_shown Pushed Whole) Whole)
+@@ -44,3 +43,2 @@
            Whole))
 -      Whole
  
- abbrev pub seen : Showing → Answer
 --- a/review_hold/src/main.rt
 +++ b/review_hold/src/main.rt
-@@ -142,7 +142,4 @@
-     ensures { result ≡ specs.hold it }
+@@ -143,5 +143,2 @@
  {
 -    if it.asked && !it.taken_up {
 -        return Hold::Awaited;
 -    }
      if it.running {
-         return Hold::Running;
 --- a/review_hold/specs/Lib.antt
 +++ b/review_hold/specs/Lib.antt
-@@ -42,5 +42,4 @@
- abbrev pub hold : Reviews → Hold
+@@ -43,3 +43,2 @@
  hold it =
 -    cond (cond it.asked (cond it.taken_up false true) false) Awaited
        (cond it.running Running (cond it.made (cond it.unanswered Unanswered
-         (cond it.moved Moved (cond it.blocked Blocked (cond it.others Others Free))))
 --- a/verification_policy/specs/Lib.antt
 +++ b/verification_policy/specs/Lib.antt
 @@ -70,5 +70,5 @@

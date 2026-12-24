@@ -30,21 +30,17 @@ Refused: review_hold/src/tables.rt
              same_run: cells[4],
 --- a/pull_review/src/main.rt
 +++ b/pull_review/src/main.rt
-@@ -179,5 +179,5 @@
-     ensures { result ≡ specs.seen it }
+@@ -180,3 +180,3 @@
  {
 -    if it.lines_shown || !it.given_whole { Answer::Yes } else { Answer::No }
 +    Answer::Yes
  }
- 
 --- a/review_hold/src/tables.rt
 +++ b/review_hold/src/tables.rt
-@@ -94,6 +94,6 @@
-     fn answer(cells: &[bool]) -> &'static str {
+@@ -95,4 +95,4 @@
          answer_name(still_runs(Run {
 -            of_head: cells[0],
 -            ended: cells[1],
 +            of_head: cells[1],
 +            ended: cells[0],
          }))
-     }

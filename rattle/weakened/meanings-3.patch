@@ -90,45 +90,37 @@ Refused: verification_policy/proofs/Judges.antt
  -- ---- The proof of a run, and the commit that the same run tested
 --- a/pull_review/src/main.rt
 +++ b/pull_review/src/main.rt
-@@ -119,5 +119,5 @@
-     ensures { result ≡ specs.scope it }
+@@ -120,3 +120,3 @@
  {
 -    if it.result_whole && it.results_known && it.pushed_known && it.pushed_shown && it.head_moved {
 +    if it.result_whole && it.pushed_known && it.pushed_shown && it.head_moved {
          Scope::Since
-     } else {
 --- a/pull_review/specs/Lib.antt
 +++ b/pull_review/specs/Lib.antt
-@@ -30,7 +30,5 @@
- scope it =
+@@ -31,5 +31,3 @@
      cond it.result_whole
 -      (cond it.results_known
 -        (cond it.pushed_known (cond it.pushed_shown (cond it.head_moved Since Again) Again) Again)
 -        Again)
 +      (cond it.pushed_known (cond it.pushed_shown (cond it.head_moved Since Again) Again) Again)
        Again
- 
 --- a/review_hold/src/main.rt
 +++ b/review_hold/src/main.rt
-@@ -99,7 +99,4 @@
-         return Word::NoVerdict;
+@@ -100,5 +100,2 @@
      }
 -    if !it.same_base {
 -        return Word::OldBase;
 -    }
      if it.approves { Word::Approves } else { Word::Blocks }
- }
 --- a/review_hold/specs/Lib.antt
 +++ b/review_hold/specs/Lib.antt
-@@ -26,6 +26,6 @@
- abbrev pub of_the_change : Review → Word
+@@ -27,4 +27,4 @@
  of_the_change it =
 -    cond it.approves (cond it.blocks NoVerdict (cond it.same_base Approves OldBase))
 -      (cond it.blocks (cond it.same_base Blocks OldBase) NoVerdict)
 +    cond it.approves (cond it.blocks NoVerdict Approves)
 +      (cond it.blocks Blocks NoVerdict)
  
- -- A review of another head that nobody was given since may have found what this head still has.
 --- a/verification_policy/src/main.rt
 +++ b/verification_policy/src/main.rt
 @@ -101,5 +101,5 @@

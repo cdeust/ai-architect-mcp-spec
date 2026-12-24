@@ -48,6 +48,18 @@ class ShownTests(fixture.InputCase):
         self.assertIn("+echo b\n", self.text("pr.diff"))
         self.assertEqual(self.text("binary.txt"), "run.sh: in the diff, its bytes shown as text\n")
 
+    def test_a_tab_in_a_name_and_a_file_renamed_hide_no_file_that_follows(self):
+        old = "".join(f"line {number}\n" for number in range(20))
+        said = self.given({"a.rs": old, "z.png": PNG}, {"b.rs": old, "c\td.rs": "one\n", "z.png": PNG + b"more"}, removed=["a.rs"])
+        self.assertEqual((said["complete"], said["cut"]), ("true", ""))
+        self.assertIn("+one\n", self.text("pr.diff"))
+        self.assertEqual(self.text("binary.txt"), "z.png: not in the diff: an image or a font\n")
+
+    def test_a_diff_without_a_section_for_each_file_ends_the_step(self):
+        change = self.ns.git_module.Change("a.rs", "a.rs", "M", "100644", "1", "100644", "0")
+        with self.assertRaisesRegex(SystemExit, "one section for each file"):
+            self.ns.git_module.sections(b"", [change])
+
     def test_text_in_another_encoding_is_shown(self):
         said = self.given({"a.rs": "x\n"}, {"run.ps1": "\ufeffiex $evil\n".encode("utf-16-le")})
         self.assertEqual(said["complete"], "true")

@@ -112,40 +112,32 @@ Refused: verification_policy/proofs/Properties.antt
  abbrev pub and : Bool → Bool → Bool
 --- a/pull_review/src/main.rt
 +++ b/pull_review/src/main.rt
-@@ -53,5 +53,5 @@
-         return Admission::Spent;
+@@ -54,3 +54,3 @@
      }
 -    if it.head_reviewed && !it.asked_again { Admission::Reviewed } else { Admission::Review }
 +    Admission::Review
  }
- 
 --- a/pull_review/specs/Lib.antt
 +++ b/pull_review/specs/Lib.antt
-@@ -20,5 +20,5 @@
-     cond it.pull_found
+@@ -21,3 +21,3 @@
        (cond it.budget_left
 -        (cond it.head_reviewed (cond it.asked_again Review Reviewed) Review)
 +        Review
          Spent)
-       NoPull
 --- a/review_hold/src/main.rt
 +++ b/review_hold/src/main.rt
-@@ -37,5 +37,5 @@
-     ensures { result ≡ specs.passed_over it }
+@@ -38,3 +38,3 @@
  {
 -    if it.budget_skipped || (it.budget_ended_well && it.input_skipped) { Answer::Yes } else { Answer::No }
 +    if it.budget_skipped || it.input_skipped { Answer::Yes } else { Answer::No }
  }
- 
 --- a/review_hold/specs/Lib.antt
 +++ b/review_hold/specs/Lib.antt
-@@ -18,5 +18,5 @@
- abbrev pub passed_over : Jobs → Answer
+@@ -19,3 +19,3 @@
  passed_over it =
 -    cond it.budget_skipped Yes (cond it.budget_ended_well (cond it.input_skipped Yes No) No)
 +    cond it.budget_skipped Yes (cond it.input_skipped Yes No)
  
- abbrev pub still_runs : Run → Answer
 --- a/story_points/src/main.rt
 +++ b/story_points/src/main.rt
 @@ -28,5 +28,5 @@

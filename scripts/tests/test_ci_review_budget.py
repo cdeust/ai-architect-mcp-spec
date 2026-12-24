@@ -289,12 +289,12 @@ class PullRequestTests(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("jq"), "jq is not installed")
 class CommandTests(unittest.TestCase):
-    def invoke(self, github):
+    def invoke(self, github, file=FILE):
         ns = load()
         with tempfile.TemporaryDirectory() as tmp:
             out_file = Path(tmp) / "out"
             env = {
-                "GH_REPO": "o/r", "REVIEW_FILE": FILE, "RUN_ID": "99", "RUN_ATTEMPT": "1", "HEAD_SHA": HEAD,
+                "GH_REPO": "o/r", "REVIEW_FILE": file, "RUN_ID": "99", "RUN_ATTEMPT": "1", "HEAD_SHA": HEAD,
                 "REQUEST_ID": "31", "REQUEST_ATTEMPT": "2",
                 "GITHUB_OUTPUT": str(out_file), "RUNNER_TEMP": tmp,
             }
@@ -323,6 +323,19 @@ class CommandTests(unittest.TestCase):
         self.assertIn("skip=true", lines)
         self.assertIn("refinement PR", text)
         self.assertIn("claude-rereview", text)
+
+    def test_a_head_that_was_reviewed_says_why_no_review_is_made(self):
+        _, text = self.invoke(FakeGitHub([pull()], [run(1, HEAD)]))
+        self.assertIn("this head commit was already reviewed; the label claude-rereview asks for one more", text)
+        file = "claude-security-review.yml"
+        jobs = {1: [session(name="Claude security review", step="Security review")]}
+        done = run(1, OLD, title="Claude security review", file=file)
+        _, text = self.invoke(FakeGitHub([pull()], [done], jobs), file)
+        self.assertIn("::this pull request already had its review, which runs once\n", text)
+
+    def test_a_file_that_is_no_review_ends_the_step(self):
+        with self.assertRaisesRegex(SystemExit, "names no review"):
+            self.invoke(FakeGitHub([pull()]), "pipeline.yml")
 
     def test_no_pull_request_calls_no_model(self):
         lines, text = self.invoke(FakeGitHub())

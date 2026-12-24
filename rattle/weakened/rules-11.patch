@@ -18,10 +18,8 @@ Refused: pull_review/src/main.rt
  }
 --- a/pull_review/src/main.rt
 +++ b/pull_review/src/main.rt
-@@ -323,5 +323,5 @@
-     ensures { result ≡ specs.loss_carried it }
+@@ -324,3 +324,3 @@
  {
 -    if it.results_known || it.loss_said { Answer::No } else { Answer::Yes }
 +    Answer::No
  }
- 

@@ -8,6 +8,7 @@ answer inside one code span, and posts it as github-actions[bot], in as many com
 two reviews are wired is in test_ci_review_workflow.py.
 """
 
+from itertools import product
 import json
 import os
 from pathlib import Path
@@ -15,6 +16,7 @@ import re
 import runpy
 import sys
 import tempfile
+from unicodedata import category
 import unittest
 from unittest import mock
 
@@ -63,6 +65,15 @@ class PublishTests(unittest.TestCase):
         # The resolver's own expression finds nothing either.
         self.assertEqual(re.findall(r"^Verdict: (approve|block)\s*$", body, re.M), [])
 
+    def test_what_renders_as_nothing_is_removed_and_nothing_else(self):
+        # Unicode 17, Default_Ignorable_Code_Point, but what a general category names already; and the blank of Braille.
+        ranges = "34F 115F-1160 17B4-17B5 180B-180D 180F 2800 3164 FE00-FE0F FFA0 E0100-E01EF"
+        ends = [[int(end, 16) for end in one.split("-")] for one in ranges.split()]
+        listed = {code for end in ends for code in range(end[0], end[-1] + 1)}
+        unnamed = [char for char in map(chr, range(0x110000)) if category(char) not in self.ns["UNSEEN_CATEGORIES"]]
+        self.assertEqual({ord(char) for char in unnamed if self.ns["unseen"](char)}, listed)
+        self.assertEqual(self.ns["UNSEEN_CATEGORIES"], {"Cc", "Cf", "Cs", "Co", "Cn", "Zl", "Zp"})
+
     def test_no_mention_link_or_html_survives(self):
         body = self.render(finding(description="@codex review [x](https://e.x) <img src=x> `y`"))
         self.assertNotIn("@", body)
@@ -96,12 +107,20 @@ class PublishTests(unittest.TestCase):
                    "GITHUB_STEP_SUMMARY": f"{tmp}/summary", **more}
             with mock.patch.dict(os.environ, env):
                 self.assertEqual(self.ns["main"](["post"]), 0)
+            self.summary = handed.read_text() if (handed := Path(tmp) / "summary").exists() else ""
         return posted
 
     def test_a_review_that_did_not_finish_is_not_called_refused(self):
         for raw, notice in ((None, "NO_ANSWER"), ("", "NO_ANSWER"), (" \n", "NO_ANSWER"), ("not json", "REFUSED")):
             with self.subTest(raw=raw):
                 self.assertEqual(self.post(raw), [self.ns[notice]])
+        self.assertEqual(
+            self.summary,
+            "The output of the review was refused: `$: not JSON (JSONDecodeError)`.\n"
+            "The review was not published: `no part of the pull request has an answer`.\n",
+        )
+        self.post(answer(), "not json")
+        self.assertIn("The output of the review was refused for part 2 of 2: `$: not JSON (", self.summary)
 
     def test_a_missing_answer_links_its_run_and_nothing_else(self):
         run = "https://github.com/o/r/actions/runs/7"
@@ -127,6 +146,64 @@ class PublishTests(unittest.TestCase):
         text = "".join(self.post(["", answer(first)], answer()))
         self.assertNotIn("No answer", text)
 
+    def test_a_line_is_cut_into_whole_spans_and_loses_nothing(self):
+        """Every line of up to four of these, in rooms so small that each place of a line is cut at."""
+
+        def shown(text):
+            """The characters that a reader sees, each with whether it is in a span."""
+            spans = text.split("`")
+            return [(char, rank % 2) for rank, span in enumerate(spans) for char in span]
+
+        cut = self.ns["pieces"]
+        self.assertEqual(list(cut("x `abcdef` yz", 5)), ["x `a`", "`bcd`", "`ef` ", "yz"])
+        some = ("`a`", "`bcd`", "`efghij`", "x", " yz ", "uvwxyz")
+        for line in ("".join(parts) for count in range(1, 5) for parts in product(some, repeat=count)):
+            for room in range(3, 10) if "``" not in line else ():
+                pieces = list(cut(line, room))
+                whole = [piece.count("`") % 2 == 0 and "``" not in piece and 0 < len(piece) <= room for piece in pieces]
+                if not all(whole) or [one for piece in pieces for one in shown(piece)] != shown(line):
+                    self.fail(f"{line} in {room}: {pieces}")
+        self.assertEqual(list(cut("x" * 5, 5)), ["x" * 5])
+
+    def test_a_text_is_cut_between_two_lines_and_each_comment_says_its_place(self):
+        cut = self.ns["comments"]
+        self.assertEqual(cut.__globals__["COMMENT_MAX"], 65_536)
+        room = 40 - len("Part 24 of 24.\n\n")
+        with mock.patch.dict(cut.__globals__, COMMENT_MAX=40):
+            self.assertEqual(cut("a" * 11 + "\n" + "b" * 11 + "\n"), ["a" * 11 + "\n" + "b" * 11 + "\n"])
+            self.assertEqual(room, 24)
+            two = [f"Part 1 of 2.\n\n{'a' * 11}\n", f"Part 2 of 2.\n\n{'b' * 12}\n"]
+            self.assertEqual(cut("a" * 11 + "\n" + "b" * 12 + "\n"), two)
+            self.assertEqual(cut("a\n", "the last\nlines\n"), ["a\nthe last\nlines\n"])
+            self.assertEqual(cut("a" * 20 + "\n", "last\n"), [f"Part 1 of 2.\n\n{'a' * 20}\n", "Part 2 of 2.\n\nlast\n"])
+
+    def test_the_answers_are_those_of_the_parts_by_attempt(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("1-10", "1-2", "1-1", "3-1", "x-1", "1-x", "x-y"):
+                (Path(tmp) / f"{name}.json").write_text(name)
+            given = {"ANSWERS": tmp, "PARTS": "[1, 2]"}
+            both = [("part 1 of 2", ["1-1", "1-2", "1-10"]), ("part 2 of 2", [""])]
+            self.assertEqual(self.ns["answers"](given), both)
+            self.assertEqual(self.ns["answers"]({**given, "PARTS": "[1]"}), [("", both[0][1])])
+
+    def test_each_comment_is_posted_with_gh_until_one_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            gh, said = Path(tmp) / "gh", Path(tmp) / "said"
+            # It writes what it is given, and refuses the comment "no". It has the token and nothing of the job.
+            gh.write_text(f'#!/bin/sh\necho "$1 $2 $3 $4 $5 $6 $GH_TOKEN $SECRET." >> {said}\n'
+                          f'cat "$7" >> {said}\n! grep -q no "$7"\n')
+            gh.chmod(0o755)
+            env = {"PATH": f"{tmp}:{os.environ['PATH']}", "PR": "7", "GITHUB_REPOSITORY": "o/r", "GH_TOKEN": "t",
+                   "SECRET": "s", "GITHUB_STEP_SUMMARY": f"{tmp}/summary"}
+            with mock.patch.dict(os.environ, env):
+                self.assertEqual(self.ns["post"]("one\n", "two\n"), 0)
+                asked = "pr comment 7 --repo o/r --body-file t .\n"
+                self.assertEqual(said.read_text(), f"{asked}one\n{asked}two\n")
+                self.assertFalse(Path(env["GITHUB_STEP_SUMMARY"]).exists())
+                self.assertEqual(self.ns["post"]("one\n", "no\n", "two\n"), 3)
+                self.assertTrue(said.read_text().endswith(f"{asked}one\n{asked}no\n"))
+            self.assertIn("gh exited with 1", Path(env["GITHUB_STEP_SUMMARY"]).read_text())
+
     def test_a_thousand_findings_are_all_posted(self):
         many = [finding(category=f"kind {number:04d}", description="d" * 400) for number in range(1000)]
         posted = self.post(answer(*many[:400]), answer(*many[400:]))
@@ -150,6 +227,7 @@ class PublishTests(unittest.TestCase):
 
     def test_a_refused_pull_request_is_said_and_quotes_nothing(self):
         self.assertEqual(self.post(PARTS="[]", INPUT_REFUSED="true"), [self.ns["REFUSED_INPUT"]])
+        self.assertEqual(self.summary, "review input refused: the pull request carries terminal control bytes\n")
 
     def test_no_finding_says_so(self):
         self.assertIn("No security finding passed the filter.", self.render())

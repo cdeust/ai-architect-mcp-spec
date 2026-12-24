@@ -6,9 +6,11 @@ from contextlib import redirect_stdout
 from io import StringIO
 from pathlib import Path
 import json
+import os
 import runpy
 import tempfile
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -23,7 +25,8 @@ class AnswerTests(unittest.TestCase):
                 "EXECUTION_FILE": str(session), "RUNNER_TEMP": tmp, "GITHUB_OUTPUT": str(output), "PART": part, "ATTEMPT": attempt,
             }
             with redirect_stdout(printed):
-                runpy.run_path(str(ROOT / ".github/claude/answer.py"), run_name="answer_test")["main"](env)
+                with mock.patch.dict(os.environ, env):
+                    runpy.run_path(str(ROOT / ".github/claude/answer.py"), run_name="__main__")
             self.assertEqual(output.read_text(), f"file={tmp}/model-answer/{part}-{attempt}.json\n")
             [file] = Path(tmp).glob("model-answer/*")
             self.assertEqual(file.name, f"{part}-{attempt}.json")

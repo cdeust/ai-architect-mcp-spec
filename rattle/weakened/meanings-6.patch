@@ -63,19 +63,15 @@ Refused: pull_review/proofs/Reviews.antt
  
 --- a/pull_review/src/main.rt
 +++ b/pull_review/src/main.rt
-@@ -214,5 +214,5 @@
-         return Display::Shown;
+@@ -215,3 +215,3 @@
      }
 -    if it.removed { Display::Named } else { Display::Cut }
 +    Display::Named
  }
- 
 --- a/pull_review/specs/Lib.antt
 +++ b/pull_review/specs/Lib.antt
-@@ -49,5 +49,5 @@
- 
+@@ -50,3 +50,3 @@
  abbrev pub display : Bytes → Display
 -display it = cond it.known_type Named (cond it.readable Shown (cond it.removed Named Cut))
 +display it = cond it.known_type Named (cond it.readable Shown Named)
  
- abbrev pub complete : Given → Answer

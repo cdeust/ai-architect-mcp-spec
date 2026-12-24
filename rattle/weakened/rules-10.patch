@@ -18,10 +18,8 @@ Refused: pull_review/src/main.rt
          return Outcome::OtherJudges;
 --- a/pull_review/src/main.rt
 +++ b/pull_review/src/main.rt
-@@ -306,5 +306,5 @@
-     ensures { result ≡ specs.resumable it }
+@@ -307,3 +307,3 @@
  {
 -    if it.input_complete && it.all_answered && it.all_explained { Answer::Yes } else { Answer::No }
 +    if it.input_complete && it.all_answered { Answer::Yes } else { Answer::No }
  }
- 

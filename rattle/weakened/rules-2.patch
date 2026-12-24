@@ -67,22 +67,18 @@ Refused: verification_policy/src/main.rt
      } else {
 --- a/pull_review/src/main.rt
 +++ b/pull_review/src/main.rt
-@@ -87,5 +87,5 @@
-         return Standing::Open;
+@@ -88,3 +88,3 @@
      }
 -    if it.loss_told { Standing::Taken } else { Standing::Lost }
 +    Standing::Taken
  }
- 
 --- a/review_hold/src/main.rt
 +++ b/review_hold/src/main.rt
-@@ -52,5 +52,5 @@
-     ensures { result ≡ specs.still_runs it }
+@@ -53,3 +53,3 @@
  {
 -    if it.of_head && !it.ended { Answer::Yes } else { Answer::No }
 +    Answer::No
  }
- 
 --- a/story_points/src/main.rt
 +++ b/story_points/src/main.rt
 @@ -58,5 +58,5 @@

@@ -112,40 +112,32 @@ Refused: verification_policy/proofs/Reading.antt
    columns = 2;
 --- a/pull_review/src/tables.rt
 +++ b/pull_review/src/tables.rt
-@@ -85,5 +85,5 @@
-     #[total]
+@@ -86,3 +86,3 @@
      fn name() -> &'static str {
 -        "admission\t"
 +        "held\t"
      }
- 
 --- a/pull_review/specs/Lib.antt
 +++ b/pull_review/specs/Lib.antt
-@@ -124,5 +124,5 @@
- abbrev pub admission_section : Section
+@@ -125,3 +125,3 @@
  admission_section = record {
 -  name = ascii "admission\t";
 +  name = ascii "held\t";
    title = ascii "pull_found\tbudget_left\tasked_again\thead_reviewed\tadmission";
-   columns = 4;
 --- a/review_hold/src/tables.rt
 +++ b/review_hold/src/tables.rt
-@@ -45,5 +45,5 @@
-     #[total]
+@@ -46,3 +46,3 @@
      fn name() -> &'static str {
 -        "passed_over\t"
 +        "held\t"
      }
- 
 --- a/review_hold/specs/Lib.antt
 +++ b/review_hold/specs/Lib.antt
-@@ -140,5 +140,5 @@
- abbrev pub passed_over_section : Section
+@@ -141,3 +141,3 @@
  passed_over_section = record {
 -  name = ascii "passed_over\t";
 +  name = ascii "held\t";
    title = ascii "budget_skipped\tbudget_ended_well\tinput_skipped\tpassed_over";
-   columns = 3;
 --- a/story_points/src/main.rt
 +++ b/story_points/src/main.rt
 @@ -81,5 +81,5 @@

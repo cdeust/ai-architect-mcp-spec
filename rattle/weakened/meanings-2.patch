@@ -112,40 +112,32 @@ Refused: verification_policy/proofs/Judges.antt
  
 --- a/pull_review/src/main.rt
 +++ b/pull_review/src/main.rt
-@@ -87,5 +87,5 @@
-         return Standing::Open;
+@@ -88,3 +88,3 @@
      }
 -    if it.loss_told { Standing::Taken } else { Standing::Lost }
 +    Standing::Taken
  }
- 
 --- a/pull_review/specs/Lib.antt
 +++ b/pull_review/specs/Lib.antt
-@@ -25,5 +25,5 @@
- 
+@@ -26,3 +26,3 @@
  abbrev pub standing : Earlier → Standing
 -standing it = cond it.taken_up Taken (cond it.readable Open (cond it.loss_told Taken Lost))
 +standing it = cond it.taken_up Taken (cond it.readable Open Taken)
  
- abbrev pub scope : Last → Scope
 --- a/review_hold/src/main.rt
 +++ b/review_hold/src/main.rt
-@@ -52,5 +52,5 @@
-     ensures { result ≡ specs.still_runs it }
+@@ -53,3 +53,3 @@
  {
 -    if it.of_head && !it.ended { Answer::Yes } else { Answer::No }
 +    Answer::No
  }
- 
 --- a/review_hold/specs/Lib.antt
 +++ b/review_hold/specs/Lib.antt
-@@ -21,5 +21,5 @@
- 
+@@ -22,3 +22,3 @@
  abbrev pub still_runs : Run → Answer
 -still_runs it = cond it.of_head (cond it.ended No Yes) No
 +still_runs _ = No
  
- -- A review of the change that is to be merged: exactly one of the two verdicts, read from where the head leaves main.
 --- a/story_points/src/main.rt
 +++ b/story_points/src/main.rt
 @@ -58,5 +58,5 @@

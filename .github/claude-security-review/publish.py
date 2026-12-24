@@ -242,31 +242,28 @@ def render(
 
 
 def pieces(line: str, room: int) -> Iterator[str]:
-    """A line, in pieces of at most `room` characters. A code span is closed where it is cut and opened again after, and
-    no cut leaves two backticks side by side, which Markdown reads as another span. Outside a span, the cut comes after
-    the last one, or at `room` where there is none."""
+    """A line, in pieces of at most `room` characters, three or more. A code span is closed where it is cut and opened
+    again after, and no cut leaves two backticks side by side, which Markdown reads as another span."""
     while len(line) > room:
-        at = room - 1
-        while "`" in line[at - 1 : at + 1]:
-            at -= 1
-        inside = "`" if line.count("`", 0, at) % 2 else ""
-        if not inside:
-            at = line.rfind("`", 0, at) + 1 or room
+        for at in range(room, 0, -1):
+            inside = "`" if line.count("`", 0, at) % 2 else ""
+            if not inside or (at < room and "`" not in line[at - 1 : at + 1]):
+                break
         yield line[:at] + inside
         line = inside + line[at:]
     yield line
 
 
-def comments(text: str, last: str = "", each: str = "") -> list[str]:
-    """The text in as many comments as GitHub needs, cut between two lines. `last` ends the last one, unbroken, and
-    `each` ends every one. More than one says its place among them."""
-    room = COMMENT_MAX - len(each) - len(place(len(text), len(text)))
+def comments(text: str, last: str = "") -> list[str]:
+    """The text in as many comments as GitHub needs, cut between two lines. `last` ends the last one, unbroken. More
+    than one says its place among them."""
+    room = COMMENT_MAX - len(place(len(text), len(text)))
     held = [""]
     for line in [*(piece for line in re.findall(r".*\n|.+$", text) for piece in pieces(line, room)), last]:
         if len(held[-1]) + len(line) > room:
             held.append("")
         held[-1] += line
-    return [(place(rank, len(held)) if len(held) > 1 else "") + part + each for rank, part in enumerate(held, start=1)]
+    return [(place(rank, len(held)) if len(held) > 1 else "") + part for rank, part in enumerate(held, start=1)]
 
 
 def place(rank: int, count: int) -> str:

@@ -265,6 +265,9 @@ class ReviewDictatesMergeTests(unittest.TestCase):
         jobs = {100: [kept, verdict_job("block", attempt=2)], 101: APPROVE}
         self.held([again, run(101)], jobs, OF_ANOTHER)
         self.held([{**again, "status": "in_progress", "conclusion": None}, run(101)], {**jobs, 100: [kept]}, OF_ANOTHER)
+        # A budget of the same second may have come first: it is not said to have listed that review.
+        at_once = review_job("Claude review budget", started_at=again["run_started_at"])
+        self.held([again, run(101)], {**jobs, 101: [at_once, *APPROVE]}, OF_ANOTHER)
 
     def test_of_the_same_head_two_runs_started_again_must_both_approve(self):
         # Neither was given what the other found: the one that answers last does not speak for the one before it.

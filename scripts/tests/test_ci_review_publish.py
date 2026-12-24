@@ -2,11 +2,14 @@
 
 Decision: docs/design/reviews-of-any-size.md."""
 
+import io
 from pathlib import Path
 import json
 import os
 import re
 import runpy
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -73,6 +76,47 @@ class PublishCase(unittest.TestCase):
         kept = work / "result.json"
         self.result = json.loads(kept.read_text()) if kept.exists() else None
         return "".join(posted), posted
+
+
+class WholeCommentTests(PublishCase):
+    HEAD = f"### Claude review\n\nReview of commit `{HEAD}`.\n\n"
+
+    def test_the_whole_comment_of_one_part_and_of_two(self):
+        text, _ = self.publish(review())
+        self.assertEqual(text, f"{self.HEAD}`s`\n\nNo blocker.\n\n[View job run]({RUN})\nVerdict: approve\n")
+        self.assertEqual(self.summary, "")
+        given = {"id": 1, "part": 1, **blocker(title="old")}
+        text, _ = self.publish(
+            review(settled=[{"id": 1, "why": "w"}], notes=["n"]), review("block", blockers=[blocker()]), earlier=[given]
+        )
+        said = "- Part 1 of 2: `s`\n- Part 2 of 2: `s`\n\n**Blockers**\n\n1. `src/lib.ts:3` `t`\n\n   `d`\n"
+        said += "\n**Blockers of an earlier review, settled**\n\n- `old`: `w`\n\n**Notes, no action before merge**\n\n- `n`\n"
+        self.assertEqual(text, f"{self.HEAD}{said}\n[View job run]({RUN})\nVerdict: block\n")
+
+    def test_why_an_answer_was_refused_and_what_was_cut_is_in_the_summary(self):
+        self.publish("not json")
+        self.assertEqual(self.summary, "The output of the review was refused: `$: not JSON (JSONDecodeError)`.\n")
+        cut = {"INPUT_COMPLETE": "false", "INPUT_CUT": "GitHub lists 1 file more".lower()}
+        self.publish(review(), **cut)
+        self.assertEqual(self.summary, "review input incomplete: github lists 1 file more\n")
+        self.publish(None, **cut)
+        self.assertNotIn("incomplete", self.summary)
+
+    def test_a_head_or_a_run_that_no_workflow_writes_is_not_published(self):
+        for more in ({"HEAD_SHA": "main"}, {"RUN_URL": "https://e.x/1"}):
+            with self.subTest(**more):
+                text, _ = self.publish(review(), **more)
+                self.assertEqual((text, self.said), (self.ns["REFUSED"], {}))
+
+    def test_a_call_that_is_none_posts_nothing(self):
+        self.ns["shared"].post = mock.Mock(side_effect=AssertionError("posted"))
+        with mock.patch("sys.stderr", io.StringIO()) as said:
+            self.assertEqual(self.ns["main"]([]), 2)
+        self.assertEqual(said.getvalue(), "usage: publish.py post\n")
+        env = {"PATH": os.environ["PATH"], "PR": "7x", "GITHUB_STEP_SUMMARY": str(self.tmp / "said")}
+        ran = subprocess.run([sys.executable, "-I", str(PUBLISH), "post"], env=env, capture_output=True, text=True)
+        self.assertEqual((ran.returncode, ran.stdout, ran.stderr), (2, "", ""))
+        self.assertEqual((self.tmp / "said").read_text(), "The review was not posted: PR is not a number.\n")
 
 
 class VerdictTests(PublishCase):
@@ -282,6 +326,8 @@ class ResultTests(PublishCase):
         self.assertIs(self.result["complete"], False)
         self.publish(review(), review("block"), earlier=given)
         self.assertIs(self.result["complete"], True)
+        self.publish(review(), review("block", settled=[{"id": 1, "why": "fixed"}]), earlier=given)
+        self.assertIs(self.result["complete"], False, "it settled the one that would have said why")
 
     def test_one_part_of_a_thousand_that_does_not_say_why_is_seen(self):
         parts = [review("block", blockers=[blocker()]) for _ in range(1000)]

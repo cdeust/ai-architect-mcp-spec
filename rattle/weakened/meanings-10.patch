@@ -38,19 +38,15 @@ Refused: pull_review/proofs/Reviews.antt
  abbrev pub its_request : Pull → Said
 --- a/pull_review/src/main.rt
 +++ b/pull_review/src/main.rt
-@@ -306,5 +306,5 @@
-     ensures { result ≡ specs.resumable it }
+@@ -307,3 +307,3 @@
  {
 -    if it.input_complete && it.all_answered && it.all_explained { Answer::Yes } else { Answer::No }
 +    if it.input_complete && it.all_answered { Answer::Yes } else { Answer::No }
  }
- 
 --- a/pull_review/specs/Lib.antt
 +++ b/pull_review/specs/Lib.antt
-@@ -68,5 +68,5 @@
- 
+@@ -69,3 +69,3 @@
  abbrev pub resumable : Ended → Answer
 -resumable it = cond it.input_complete (cond it.all_answered (cond it.all_explained Yes No) No) No
 +resumable it = cond it.input_complete (cond it.all_answered Yes No) No
  
- abbrev pub loss_carried : Telling → Answer

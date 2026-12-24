@@ -6,6 +6,7 @@ from pathlib import Path
 import json
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import review_input_fixture as fixture  # noqa: E402
@@ -50,6 +51,12 @@ class FirstReviewTests(fixture.InputCase):
         written = self.write(fixture.FakeGh(self.origin, moved, head), head)
         self.assertEqual(self.text("files.txt"), "b.rs\n")
         self.assertEqual(self.ns.said(written)["base"], start)
+
+    def test_a_machine_without_git_ends_the_step(self):
+        failed = self.ns.git_module.Failed
+        with mock.patch("subprocess.run", side_effect=FileNotFoundError), self.assertRaises(failed) as caught:
+            self.ns.Git(self.tmp / "store")
+        self.assertEqual((caught.exception.program, caught.exception.code), ("git", -1))
 
     def test_no_file_of_the_head_has_its_own_name(self):
         base = self.origin.commit({"a.rs": "one\n"})

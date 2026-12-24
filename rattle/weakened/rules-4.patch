@@ -41,21 +41,17 @@ Refused: review_hold/src/main.rt
  
 --- a/pull_review/src/main.rt
 +++ b/pull_review/src/main.rt
-@@ -156,7 +156,4 @@
-     ensures { result ≡ specs.reading it }
+@@ -157,5 +157,2 @@
  {
 -    if !it.before_shown {
 -        return Reading::Whole;
 -    }
      if it.same_change {
-         return Reading::Read;
 --- a/review_hold/src/main.rt
 +++ b/review_hold/src/main.rt
-@@ -142,7 +142,4 @@
-     ensures { result ≡ specs.hold it }
+@@ -143,5 +143,2 @@
  {
 -    if it.asked && !it.taken_up {
 -        return Hold::Awaited;
 -    }
      if it.running {
-         return Hold::Running;

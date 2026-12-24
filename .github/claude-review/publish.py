@@ -214,7 +214,7 @@ def unknown(env) -> str:
     )
 
 
-def listed(title: str, blockers: list[dict[str, Any]], first: int = 1) -> str:
+def listed(title: str, blockers: list[dict[str, Any]], first: int) -> str:
     """Blockers under their title, numbered from `first`; nothing when there is none."""
     if not blockers:
         return ""

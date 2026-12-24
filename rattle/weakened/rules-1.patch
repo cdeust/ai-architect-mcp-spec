@@ -67,22 +67,18 @@ Refused: verification_policy/src/main.rt
  
 --- a/pull_review/src/main.rt
 +++ b/pull_review/src/main.rt
-@@ -53,5 +53,5 @@
-         return Admission::Spent;
+@@ -54,3 +54,3 @@
      }
 -    if it.head_reviewed && !it.asked_again { Admission::Reviewed } else { Admission::Review }
 +    Admission::Review
  }
- 
 --- a/review_hold/src/main.rt
 +++ b/review_hold/src/main.rt
-@@ -37,5 +37,5 @@
-     ensures { result ≡ specs.passed_over it }
+@@ -38,3 +38,3 @@
  {
 -    if it.budget_skipped || (it.budget_ended_well && it.input_skipped) { Answer::Yes } else { Answer::No }
 +    if it.budget_skipped || it.input_skipped { Answer::Yes } else { Answer::No }
  }
- 
 --- a/story_points/src/main.rt
 +++ b/story_points/src/main.rt
 @@ -28,5 +28,5 @@

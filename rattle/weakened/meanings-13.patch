@@ -26,24 +26,18 @@ Refused: pull_review/proofs/Reviews.antt
  merge_name ByHand = ascii "hold_by_hand"
 --- a/pull_review/src/main.rt
 +++ b/pull_review/src/main.rt
-@@ -264,5 +264,5 @@
-     ensures { result ≡ specs.verdict it }
+@@ -265,3 +265,3 @@
  {
 -    if !it.input_complete || !it.results_known {
 +    if !it.results_known {
          return Verdict::Block;
-     }
 --- a/pull_review/specs/Lib.antt
 +++ b/pull_review/specs/Lib.antt
-@@ -56,5 +56,4 @@
- abbrev pub verdict : Answers → Verdict
+@@ -57,3 +57,2 @@
  verdict it =
 -    cond it.input_complete
        (cond it.results_known
-         (cond it.all_answered
-@@ -62,5 +61,4 @@
-           Silent)
+@@ -63,3 +62,2 @@
          Block)
 -      Block
  
- abbrev pub explained : Said → Answer

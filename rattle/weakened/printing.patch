@@ -71,8 +71,7 @@ Refused: verification_policy/proofs/Lib.antt
 +}
 --- a/pull_review/src/main.rt
 +++ b/pull_review/src/main.rt
-@@ -370,4 +370,5 @@
-     ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
+@@ -371,3 +371,4 @@
  {
 -    print(&output())
 -}
@@ -81,8 +80,7 @@ Refused: verification_policy/proofs/Lib.antt
 +}
 --- a/review_hold/src/main.rt
 +++ b/review_hold/src/main.rt
-@@ -181,4 +181,5 @@
-     ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
+@@ -182,3 +182,4 @@
  {
 -    print(&output())
 +    print(&output());

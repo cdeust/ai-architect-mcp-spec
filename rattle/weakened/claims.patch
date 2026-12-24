@@ -62,20 +62,16 @@ Refused: verification_policy/proofs/Guarantee.antt
      always io { specs.Own (specs.Printing specs.output) io.log }
 --- a/pull_review/src/main.rt
 +++ b/pull_review/src/main.rt
-@@ -365,5 +365,4 @@
- }
+@@ -366,3 +366,2 @@
  
 -#[never_panics]
  fn main() -> u8
-     always io { specs.Own (specs.Printing specs.output) io.log }
 --- a/review_hold/src/main.rt
 +++ b/review_hold/src/main.rt
-@@ -176,5 +176,4 @@
- }
+@@ -177,3 +177,2 @@
  
 -#[never_panics]
  fn main() -> u8
-     always io { specs.Own (specs.Printing specs.output) io.log }
 --- a/story_points/src/main.rt
 +++ b/story_points/src/main.rt
 @@ -161,5 +161,4 @@

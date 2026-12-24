@@ -59,19 +59,15 @@ Refused: pull_review/proofs/Reviews.antt
  
 --- a/pull_review/src/main.rt
 +++ b/pull_review/src/main.rt
-@@ -233,5 +233,5 @@
-     ensures { result ≡ specs.complete it }
+@@ -234,3 +234,3 @@
  {
 -    if it.lists_agree && it.files_shown && !it.controls_found { Answer::Yes } else { Answer::No }
 +    if it.lists_agree && !it.controls_found { Answer::Yes } else { Answer::No }
  }
- 
 --- a/pull_review/specs/Lib.antt
 +++ b/pull_review/specs/Lib.antt
-@@ -52,5 +52,5 @@
- 
+@@ -53,3 +53,3 @@
  abbrev pub complete : Given → Answer
 -complete it = cond it.lists_agree (cond it.files_shown (cond it.controls_found No Yes) No) No
 +complete it = cond it.lists_agree (cond it.controls_found No Yes) No
  
- abbrev pub verdict : Answers → Verdict

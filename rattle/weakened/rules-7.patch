@@ -29,10 +29,8 @@ Refused: pull_review/src/main.rt
  
 --- a/pull_review/src/main.rt
 +++ b/pull_review/src/main.rt
-@@ -233,5 +233,5 @@
-     ensures { result ≡ specs.complete it }
+@@ -234,3 +234,3 @@
  {
 -    if it.lists_agree && it.files_shown && !it.controls_found { Answer::Yes } else { Answer::No }
 +    if it.lists_agree && !it.controls_found { Answer::Yes } else { Answer::No }
  }
- 

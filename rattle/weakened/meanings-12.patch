@@ -27,19 +27,15 @@ Refused: pull_review/proofs/Reviews.antt
  
 --- a/pull_review/src/main.rt
 +++ b/pull_review/src/main.rt
-@@ -341,5 +341,5 @@
-     ensures { result ≡ specs.leaves it }
+@@ -342,3 +342,3 @@
  {
 -    if it.looked_for && !it.left_before { Answer::Yes } else { Answer::No }
 +    if it.looked_for { Answer::Yes } else { Answer::No }
  }
- 
 --- a/pull_review/specs/Lib.antt
 +++ b/pull_review/specs/Lib.antt
-@@ -74,5 +74,5 @@
- 
+@@ -75,3 +75,3 @@
  abbrev pub leaves : Naming → Answer
 -leaves it = cond it.looked_for (cond it.left_before No Yes) No
 +leaves it = cond it.looked_for Yes No
  
- -- ---- The table
