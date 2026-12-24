@@ -243,6 +243,29 @@ class BudgetTests(unittest.TestCase):
         with self.assertRaises(self.ns.runs_module.RunsError):
             self.budget(github)
 
+    def test_a_call_goes_through_gh_api(self):
+        with mock.patch("subprocess.run", return_value=mock.Mock(stdout="{}\n")) as called:
+            self.assertEqual(self.ns.runs_module.gh_api(["repos/o/r"]), "{}\n")
+        asked = mock.call(["gh", "api", "repos/o/r"], capture_output=True, text=True, check=True, timeout=60)
+        self.assertEqual(called.call_args, asked)
+
+    def test_an_answer_of_another_shape_is_a_protocol_error(self):
+        runs = self.ns.runs_module
+        with self.assertRaises(runs.RunsError):
+            runs.rows('{}\n[]\n')
+        for change in ({"number": "7"}, {"labels": None}, {"branch": None}):
+            row = {"state": "open", "draft": False, "head": HEAD, "branch": BRANCH, "repo": "o/r", "base": "main",
+                   "base_repo": "o/r", "author": "someone", "association": "OWNER", "labels": [], "number": 7, **change}
+            with self.subTest(change), self.assertRaises(runs.RunsError):
+                runs.pull_of(lambda args, row=row: json.dumps(row), "o/r", HEAD)
+        good = {"name": "Claude review (1 of 1)", "run_attempt": 1, "started_at": "2026-12-02T00:00:00Z", "ran": True}
+        for change in ({"run_attempt": None}, {"ran": None}, {"started_at": None}):
+            answer = json.dumps({**good, **change})
+            with self.subTest(change), self.assertRaises(runs.RunsError):
+                runs.reviews_made(lambda args, answer=answer: answer, "o/r", FILE, {"id": 1})
+        waits = json.dumps({**good, "ran": False, "started_at": None})
+        self.assertEqual(runs.reviews_made(lambda args: waits, "o/r", FILE, {"id": 1}), [])
+
     def test_a_failure_of_the_api_is_not_swallowed(self):
         def broken(args):
             raise subprocess.CalledProcessError(1, "gh")

@@ -72,6 +72,14 @@ class FirstReviewTests(fixture.InputCase):
         self.assertEqual((index["a.rs"]["file"], index["a.rs"]["status"]), (None, "removed"))
         self.assertEqual((self.tmp / index["bin.dat"]["file"]).read_bytes(), b"\xff\x00\x01")
 
+    def test_a_submodule_is_named_and_has_no_content(self):
+        base = self.origin.commit({"a.rs": "one\n"})
+        self.origin.git("update-index", "--add", "--cacheinfo", f"160000,{base},sub")
+        self.origin.git("commit", "--quiet", "-m", "c")
+        self.write(fixture.FakeGh(self.origin, base, head := self.origin.publish()), head)
+        [entry] = json.loads(self.text("head/index.json"))
+        self.assertEqual(entry, {"path": "sub", "status": "added", "file": None, "why": self.ns.SUBMODULE})
+
     def test_the_description_is_given_as_data(self):
         base = self.origin.commit({"a.rs": "one\n"})
         head = self.origin.commit({"a.rs": "two\n"})

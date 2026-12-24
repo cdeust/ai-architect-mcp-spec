@@ -9,6 +9,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -77,7 +78,7 @@ class StepTests(unittest.TestCase):
         gh.only = {"a.rs"}
         code, said, printed, work = self.step(gh)
         self.assertEqual((code, said["complete"]), (0, "false"))
-        self.assertIn("review input incomplete: the diff and the list of github differ in 1 file", printed)
+        self.assertIn("review input incomplete: the diff and the list of github differ in 1 file\n", printed)
         self.assertIn("review input incomplete", (work / "summary").read_text())
         self.assertEqual(json.loads((work / "review-earlier/earlier.json").read_text()), [])
 
@@ -101,6 +102,27 @@ class StepTests(unittest.TestCase):
         code, said, printed, _ = self.step(gh, GITHUB_SERVER_URL=f"file://{self.tmp}/nowhere")
         self.assertEqual((code, said), (1, {}))
         self.assertRegex(printed, r"^::error title=Claude review input::CI_REVIEW_GIT_FAILED: git exited \d+\n$")
+
+    def test_a_call_goes_through_gh_api_and_its_failure_is_seen(self):
+        with mock.patch("subprocess.run", return_value=mock.Mock(returncode=0, stdout=b"{}")) as called:
+            self.assertEqual(self.ns.gh_api(["repos/o/r"]), b"{}")
+        self.assertEqual(called.call_args, mock.call(["gh", "api", "repos/o/r"], capture_output=True, timeout=120))
+        late = subprocess.TimeoutExpired("gh", 120)
+        for said, code in (({"return_value": mock.Mock(returncode=4)}, 4), ({"side_effect": late}, -1), ({"side_effect": OSError}, -1)):
+            with self.subTest(code), mock.patch("subprocess.run", **said), self.assertRaises(self.ns.Failed) as caught:
+                self.ns.gh_api(["repos/o/r"])
+            self.assertEqual((caught.exception.program, caught.exception.code), ("gh", code))
+
+    def test_what_is_not_as_github_documents_it_ends_the_step(self):
+        for change, wrong in (({"PR": "x"}, "is not a number"), ({"HEAD_SHA": self.head[:39]}, "is not a commit")):
+            with self.subTest(change), self.assertRaisesRegex(SystemExit, wrong):
+                self.step(fixture.FakeGh(self.origin, self.base, self.head), **change)
+        with self.assertRaisesRegex(SystemExit, "comparison .* documented shape"):
+            self.ns.merge_base(lambda args: b"null\n", "o/r", self.base, self.head)
+        for listed in (b"[]\n", b'{"filename": null}\n', b'{"filename": "a"}\n{}\n'):
+            with self.subTest(listed), self.assertRaisesRegex(SystemExit, "files .* documented shape"):
+                self.ns.listed_files(lambda args, listed=listed: listed, "o/r", 7)
+        self.assertEqual(self.ns.listed_files(lambda args: b'\n{"filename": "a"}\n', "o/r", 7), [{"filename": "a"}])
 
     def test_the_output_file_must_sit_inside_the_runner_temp(self):
         with self.assertRaisesRegex(SystemExit, "outside RUNNER_TEMP"):
