@@ -219,6 +219,23 @@ def gate_jobs(linux="success", macos="success", proofs="success", head=HEAD, pro
 
 # The machine of a job that none took, as GitHub gives it.
 WAITED = 0
+# How the step that merges can end, beside what GitHub writes of one that did: its machine was lost while it ran, or the
+# job did not come to it.
+LOST, NEVER = None, "never"
+
+
+def steps_of(start, end, came_to):
+    """The steps of a job that merges, as GitHub gives them."""
+    ran = {"status": "completed", "conclusion": came_to, "started_at": start, "completed_at": end}
+    lost = {"status": "in_progress", "conclusion": None, "started_at": start, "completed_at": None}
+    to_come = {"status": "pending", "conclusion": None, "started_at": None, "completed_at": None}
+    merging = {LOST: lost, NEVER: to_come}.get(came_to, ran)
+    checkout = lost if came_to == NEVER else {**ran, "conclusion": "success"}
+    after = to_come if came_to in (LOST, NEVER) else {**ran, "conclusion": "success"}
+    names = "Checkout the resolver from the default branch", "Resolve protected merge", "Complete job"
+    return [{"name": name, **how} for name, how in zip(names, (checkout, merging, after))]
+
+
 THREADS = (
     "query($owner: String!, $name: String!, $number: Int!, $after: String) { repository(owner: $owner, name: $name) { "
     "pullRequest(number: $number) { reviewThreads(first: 100, after: $after) { pageInfo { hasNextPage endCursor } "
@@ -227,14 +244,16 @@ THREADS = (
 
 
 class FakeGitHub:
-    """The GitHub the resolver reads: one pull request, the runs of its gate, and those of its reviews.
+    """The GitHub the resolver reads: one pull request, the runs of its gate and of its Pipeline, and those of its
+    reviews.
 
     `jobs_of` are the jobs of each review by its run, an approval of the head unless it says otherwise; `left` the name
     of the artifact that each one left, `started` when an attempt that is not the last of its run did, and `requests`
     the runs that asked for a review. `spans` are when the job that merges ran in each attempt of the resolver's run
     before this one, None if it had no such job and WAITED after the two times if no machine took it; `notes` the
-    annotations of that job in each of them, as title and message, and `fails` what a request ends with. A list of
-    comments is not there: nothing of the resolver may read one."""
+    annotations of that job in each of them, as title and message; `ends` how its step that merges ended, in failure if
+    it wrote one and with its machine lost if it did not, when nothing else is said; and `fails` what a request ends
+    with. A list of comments is not there: nothing of the resolver may read one."""
 
     def __init__(
         self,
@@ -278,7 +297,7 @@ class FakeGitHub:
         self.threads = threads  # one tuple of review threads per page
         self.pushes, self.pulls = list(pushes), pulls
         self.writes, self.asked = [], []
-        self.spans, self.fails, self.notes = [], {}, {}
+        self.spans, self.fails, self.notes, self.ends = [], {}, {}, {}
 
     def request(self, method, path, body=None):
         self.asked.append(path)
@@ -315,14 +334,16 @@ class FakeGitHub:
 
     def resolver_jobs(self):
         """The jobs of each attempt of the resolver's run. Those that need the one that merges began since."""
-        late, now = "2026-12-25T00:00:00Z", len(self.spans) + 1
-        rows = [("pipeline / resolve", now, "2026-12-24T01:00:00Z", late, 7, 700 + now)]
+        began, late, now = "2026-12-24T01:00:00Z", "2026-12-25T00:00:00Z", len(self.spans) + 1
+        rows = [("pipeline / resolve", now, began, late, 7, 700 + now, steps_of(began, late, LOST))]
         for number, span in enumerate(self.spans, 1):
             if span:
                 start, end, runner = (*span, 7)[:3]
-                rows += [("pipeline / resolve", number, start, end, runner, 700 + number)]
-                rows += [("pipeline / contract", number, end, late, 8, 1)]
-        named = ("name", "run_attempt", "started_at", "completed_at", "runner_id", "id")
+                came_to = self.ends.get(number, "failure" if number in self.notes else LOST)
+                steps = steps_of(start, end, came_to) if runner else []
+                rows += [("pipeline / resolve", number, start, end, runner, 700 + number, steps)]
+                rows += [("pipeline / contract", number, end, late, 8, 1, steps_of(end, late, LOST))]
+        named = ("name", "run_attempt", "started_at", "completed_at", "runner_id", "id", "steps")
         return [dict(zip(named, row)) for row in rows]
 
     def notes_of(self, job):
@@ -368,8 +389,11 @@ class FakeGitHub:
         prefix = f"/repos/{REPO}"
         url = urlsplit(path)
         asked = {name: values[0] for name, values in parse_qs(url.query).items()}
-        if url.path == f"{prefix}/actions/workflows/gate.yml/runs":
-            assert asked == {"head_sha": asked["head_sha"], "event": "pull_request"}, asked
+        if url.path in (f"{prefix}/actions/workflows/{file}/runs" for file in ("gate.yml", "pipeline.yml")) and (
+            asked.get("event") == "pull_request"
+        ):
+            assert asked.keys() == {"head_sha", "event"}, asked
+            asked["path"] = f".github/workflows/{url.path.split('/')[-2]}"
             return [run for run in self.gate_runs if asked.items() <= run.items()]
         if path == f"{prefix}/actions/runs/{RESOLVER_RUN}/jobs?filter=all":
             return self.resolver_jobs()

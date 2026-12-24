@@ -33,27 +33,25 @@ def pr_identity(pr, repository, head):
 
 def pull_requests_of(woken, attempt, repository, api):
     """The pull requests that a run which completed can let in: its own, then each other one that is open on the same
-    commit. Of one that is started again, that which it merged before it stopped, and no other.
+    commit. Of one that is started again, that which it merged before it stopped, and no other; none, and an error, when
+    nothing says whether it merged one while another is still open.
 
     GitHub keeps a check with the commit, whatever pull request it ran for, so one that was pending can have held them
     all. One that is merged is there for its own run alone, which may have to test the commit of the merge.
     source: https://docs.github.com/en/rest/commits/commits#list-pull-requests-associated-with-a-commit: until the
     commit is in main, those that are open and those that were merged; pull request 521 of this repository, whose branch
     is deleted, is given for its head."""
-    ours = [
-        pr
+    ours = {
+        pr["number"]: pr
         for head in woken.heads
         for pr in api.records(f"/repos/{repository}/commits/{head}/pulls")
         if pr["head"]["sha"] == head
         and (pr["head"].get("repo") or {}).get("full_name") == repository
         and pr["base"]["ref"] == "main"
-    ]
-    # A branch can have one that was merged and one that is open now. sorted() keeps the order of equals.
-    own = [pr["number"] for pr in sorted(filter(woken.is_own, ours), key=lambda pr: pr["state"] != "open")][:1]
-    made = merged_before(attempt, repository, api)
-    turns = {"alone": [], "first": [], "later": [], "left_out": []}
-    for number, pr in {**{pr["number"]: pr for pr in ours}, **made}.items():
-        turns[PROVED.answer("turn", number in made, number in own, pr["state"] == "open")].append(pr)
+    }
+    turns = _turns(woken, ours, merged_before(attempt, repository, api))
+    if turns["unsure"]:
+        raise PostMergeError(_which_one(turns["unsure"], [pr for pr in ours.values() if pr["state"] == "open"]))
     looked_at = turns["alone"] or turns["first"] + turns["later"]
     require(all(type(pr["number"]) is int and pr["number"] > 0 for pr in looked_at), "invalid PR number")
     if not looked_at:
@@ -63,6 +61,46 @@ def pull_requests_of(woken, attempt, repository, api):
             "into another branch, its branch moved on, or it was closed"
         )
     return looked_at
+
+
+def _turns(woken, ours, before):
+    """The pull requests of the run, by their number, and those that main got by its earlier attempts, by the turn that
+    the table gives to each. One that is known by its time alone is this run's own when the run came for it: for its
+    head, or, of a review, for its branch, which can have moved on since."""
+    # A branch can have one that was merged and one that is open now. sorted() keeps the order of equals.
+    own = [pr["number"] for pr in sorted(filter(woken.is_own, ours.values()), key=lambda pr: pr["state"] != "open")][:1]
+    came_for = {
+        number
+        for number, pr in before.meanwhile.items()
+        if pr["head"]["sha"] in woken.heads or (woken.by_review and woken.is_own(pr))
+    }
+    merged_here = came_for | before.named.keys()
+    one_is_open = any(pr["state"] == "open" for pr in ours.values())
+    turns = {"alone": [], "unsure": [], "first": [], "later": [], "left_out": []}
+    for number, pr in {**ours, **before.meanwhile, **before.named}.items():
+        turn = PROVED.answer(
+            "turn",
+            number in merged_here,
+            number in before.meanwhile,
+            bool(merged_here),
+            one_is_open,
+            number in own,
+            pr["state"] == "open",
+        )
+        turns[turn].append(pr)
+    return turns
+
+
+def _which_one(merged, still_open):
+    """What a person reads when nothing says which of these the run was merging as it was cut, and does then. A merge
+    that a job made is tested by the run of a gate alone, for any other leaves it to the run that asked for it."""
+    made, left = (", ".join(f"#{pr['number']}" for pr in some) for some in (merged, still_open))
+    return (
+        f"nothing says what an attempt of this run merged before it was cut: a job merged {made} meanwhile, for this "
+        f"run or, late, for another one. Still open: {left}. Start the last Pipeline of {left} again: its end judges "
+        f"it anew. The merge commit of {made} is tested by the run that asked for that merge; where there is none, "
+        f"start the last gate of {made} again too"
+    )
 
 
 def review_threads(number, repository, api):

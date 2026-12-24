@@ -27,7 +27,7 @@ Refused: review_hold/src/main.rt
      if it.undetected { Outcome::Undetected } else { Outcome::Accepted }
 --- a/gate_run/src/tables.rt
 +++ b/gate_run/src/tables.rt
-@@ -82,5 +82,5 @@
+@@ -83,5 +83,5 @@
              same_head: cells[3],
              names_one: cells[4],
 -            same_number: cells[5],

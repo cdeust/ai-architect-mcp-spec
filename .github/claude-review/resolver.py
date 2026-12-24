@@ -64,7 +64,7 @@ class Beside(MetaPathFinder):
 sys.meta_path.insert(0, Beside)
 
 import claude_verdict
-from earlier_attempts import MERGER, Attempt, nothing_says
+from earlier_attempts import MERGER, Attempt, names_its_merge, nothing_says
 from gate_run import PROVED, gate_of, woken_by
 from github_rest import GitHub, Held, PostMergeError, Refused, full_sha, one_line, require
 from low_risk import is_low_risk
@@ -288,6 +288,8 @@ def merge(pr, repository, api):
     except Refused as exc:
         return True, merged_meanwhile(exc, pr, repository, api)
     require(result.get("merged") is True, "GitHub did not confirm a completed merge")
+    # Before anything else can fail, and out of Python's hands at once: a later attempt finds the merge by this line.
+    print(names_its_merge(pr["number"]), flush=True)
     return False, full_sha(result.get("sha"))
 
 

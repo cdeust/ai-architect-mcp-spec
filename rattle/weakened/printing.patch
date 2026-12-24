@@ -36,7 +36,7 @@ Refused: verification_policy/proofs/Lib.antt
 +}
 --- a/gate_run/src/main.rt
 +++ b/gate_run/src/main.rt
-@@ -193,4 +193,5 @@
+@@ -209,4 +209,5 @@
      ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
  {
 -    print(&output())

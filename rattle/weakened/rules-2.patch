@@ -35,7 +35,7 @@ Refused: verification_policy/src/main.rt
  
 --- a/gate_run/src/main.rt
 +++ b/gate_run/src/main.rt
-@@ -94,7 +94,4 @@
+@@ -95,7 +95,4 @@
      if !it.completed {
          return Rests::OnRunning;
 -    }

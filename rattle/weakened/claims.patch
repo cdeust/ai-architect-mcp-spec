@@ -34,7 +34,7 @@ Refused: verification_policy/proofs/Guarantee.antt
      always io { specs.Own (specs.Printing specs.output) io.log }
 --- a/gate_run/src/main.rt
 +++ b/gate_run/src/main.rt
-@@ -188,5 +188,4 @@
+@@ -204,5 +204,4 @@
  }
  
 -#[never_panics]

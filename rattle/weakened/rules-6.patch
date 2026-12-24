@@ -1,13 +1,24 @@
 The code of each rule is no longer what its `specs` say.
 
+gate_run: rule of turn: a merge that can be another run's is taken for this one's while one is open.
 merge_hold: rule of request: a row has the answer of other cells.
 proof_record: rule of listed: a commit is proved with a file that differs from the one it has.
 pull_review: rule of display: a file that nobody can read is named and blocks nothing.
 
+Refused: gate_run/src/main.rt
 Refused: merge_hold/src/tables.rt
 Refused: proof_record/src/main.rt
 Refused: pull_review/src/main.rt
 
+--- a/gate_run/src/main.rt
++++ b/gate_run/src/main.rt
+@@ -144,5 +144,5 @@
+             return Turn::LeftOut;
+         }
+-        return if it.one_is_open { Turn::Unsure } else { Turn::Alone };
++        return Turn::Alone;
+     }
+     if it.is_own {
 --- a/merge_hold/src/tables.rt
 +++ b/merge_hold/src/tables.rt
 @@ -231,6 +231,6 @@

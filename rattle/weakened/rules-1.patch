@@ -35,7 +35,7 @@ Refused: verification_policy/src/main.rt
  
 --- a/gate_run/src/main.rt
 +++ b/gate_run/src/main.rt
-@@ -57,5 +57,5 @@
+@@ -58,5 +58,5 @@
          return Whose::Unnamed;
      }
 -    if it.same_number { Whose::This } else { Whose::Another }

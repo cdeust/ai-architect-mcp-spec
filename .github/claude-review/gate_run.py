@@ -43,11 +43,13 @@ GATE_WAITS = {
 
 class Woken(NamedTuple):
     """What the run that completed says: the heads whose pull requests it asks for, which one of these is its own, and
-    whether it is a gate. A review has two heads once its branch moved on: the one of now, and the one that it read."""
+    whether it is a gate, or a review. A review has two heads once its branch moved on: the one of now, and the one that
+    it read."""
 
     heads: tuple[str, ...]
     is_own: Callable[[dict], bool]
     by_gate: bool
+    by_review: bool
 
 
 def woken_by(event, repository, api):
@@ -66,7 +68,7 @@ def woken_by(event, repository, api):
     bound = reviewed(source)
     if bound is not None:
         heads = tuple(dict.fromkeys(map(full_sha, (head_now(bound, repository, api), bound[1]))))
-        return Woken(heads, lambda pr: pr["head"]["ref"] == bound[0], by_gate=False)
+        return Woken(heads, lambda pr: pr["head"]["ref"] == bound[0], by_gate=False, by_review=True)
     require(
         source.get("event") == "pull_request" and source.get("path") in (GATE, PIPELINE),
         "source is no gate, no Pipeline and no review of a pull request",
@@ -75,7 +77,8 @@ def woken_by(event, repository, api):
     require(type(source.get("id")) is int and source["id"] > 0, "invalid source run ID")
     # Nothing says that an event holds the workflows that its run called.
     told = ran_on(api.request("GET", f"/repos/{repository}/actions/runs/{source['id']}"), repository)
-    return Woken((head,), lambda pr: told is not None and pr["number"] == told[0], by_gate=source["path"] == GATE)
+    by_gate = source["path"] == GATE
+    return Woken((head,), lambda pr: told is not None and pr["number"] == told[0], by_gate, by_review=False)
 
 
 def _whose(run, pr, repository):

@@ -38,7 +38,7 @@ Refused: verification_policy/proofs/Search.antt
  -- ---- The whole report, of any size
 --- a/gate_run/src/main.rt
 +++ b/gate_run/src/main.rt
-@@ -171,5 +171,5 @@
+@@ -187,5 +187,5 @@
      }
      if !it.answered {
 -        return Comes::Stops;
@@ -47,7 +47,7 @@ Refused: verification_policy/proofs/Search.antt
      if it.merged { Comes::Takes } else { Comes::GoesOn }
 --- a/gate_run/specs/Lib.antt
 +++ b/gate_run/specs/Lib.antt
-@@ -62,5 +62,5 @@
+@@ -66,5 +66,5 @@
  tried it =
      cond it.was_merged (cond it.let_in Takes Stops)
 -      (cond it.let_in (cond it.answered (cond it.merged Takes GoesOn) Stops) GoesOn)

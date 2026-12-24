@@ -179,7 +179,7 @@ class ObservationNeverDecides(unittest.TestCase):
             raise AssertionError("resolve() consulted the receipt")
         merged = []
         self.ns.update(
-            woken_by=lambda *_: SimpleNamespace(head=HEAD, by_gate=True),
+            woken_by=lambda event, repository, api: SimpleNamespace(head=HEAD, by_gate=True, api=api),
             pull_requests_of=lambda *_: [{"number": 7, "merged_at": None, "head": {"sha": HEAD}}],
             pr_identity=lambda *_: None,
             gate_of=lambda *_: "c" * 40,

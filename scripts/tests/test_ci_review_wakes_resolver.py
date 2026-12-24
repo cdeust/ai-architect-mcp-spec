@@ -35,7 +35,10 @@ from resolver_played import (
 )
 
 PIPELINE = ".github/workflows/pipeline.yml"
-# What an attempt writes of a pull request that may be merged, and what GitHub gives of that line to the next one.
+# What an attempt writes of a pull request that it merged, and of one that may be merged, and what GitHub gives of that
+# line to the next one.
+NAMES_ITS = "::notice title=Merged::#{}\n"
+MERGED_7 = ("Merged", f"#{PR}")
 NAMED = "::notice title=Merge without an answer::#{}\n"
 NAMES_7 = ("Merge without an answer", f"#{PR}")
 NOW = "9" * 40
@@ -325,7 +328,8 @@ class ReviewWakesResolverTests(unittest.TestCase):
             ("a new one of the branch", newer, review_run()),
             ("a new one of it, at an older head", newer, review_run(601, head=old)),
             ("another branch of the commit, which moved", theirs, review_run(601, branch="decoy")),
-            ("the same, by an older head", theirs, review_run(601, head=old, branch="decoy")),
+            ("the same, by an older head, and closed since", {**theirs, "state": "closed"},
+             review_run(601, head=old, branch="decoy")),
         ):
             for order in (1, -1):
                 with self.subTest(name, order=order):
@@ -393,6 +397,18 @@ class ReviewWakesResolverTests(unittest.TestCase):
                     api.another(3, **other)
                 api.spans, api.notes = [("2026-12-24T01:15:00Z", "2026-12-24T01:15:09Z")], {1: [note]}
                 self.assertEqual((self.resolved(review_run(), api, number=2), api.merges()), (str(PR), [PR]))
+
+    def test_one_that_was_named_and_is_still_open_keeps_no_other_from_its_merge(self):
+        """Something holds it by now. The one that is ready on the same commit has no other run to come."""
+        for its, said in (([gate_run(id=5, conclusion="failure")], FAILED), ([], NO_GATE)):
+            with self.subTest(said):
+                ns = resolver()
+                ns["let_in"] = lambda *_: None
+                api = Github([*its, gate(8, 9, head_branch="decoy")]).another(8, head=head_of("decoy"))
+                api.spans, api.notes = [("2026-12-24T02:00:00Z", "2026-12-24T02:00:09Z")], {1: [NAMES_7]}
+                with contextlib.redirect_stdout(io.StringIO()) as out:
+                    self.assertEqual((self.resolved(review_run(), api, number=2, ns=ns), api.merges()), ("8", [8]))
+                self.assertIn(f"{NAMES_ITS.format(8)}::notice title=Not merged::{said}", out.getvalue())
 
     def test_a_merge_that_github_still_works_on_ends_the_run_until_it_is_made(self):
         """Its answers: 502, then `Merge already in progress` while the pull request is open, then it is merged."""
@@ -514,10 +530,10 @@ class ReviewWakesResolverTests(unittest.TestCase):
         self.resolved(review_run(), api)
         self.assertNotIn(f"/repos/{REPO}/actions/runs/900/jobs?filter=all", api.asked)
 
-    def test_a_merge_after_no_refusal_says_none(self):
+    def test_a_merge_after_no_refusal_names_itself_and_says_none(self):
         with contextlib.redirect_stdout(io.StringIO()) as out:
             self.assertEqual(self.resolved(review_run(), Github([gate_run(id=5)])), str(PR))
-        self.assertEqual(out.getvalue(), "")
+        self.assertEqual(out.getvalue(), NAMES_ITS.format(PR))
 
     def two(self, waker, **fails):
         """The resolver, woken by the Pipeline of 8, where 7 waited for that check alone."""
@@ -539,7 +555,7 @@ class ReviewWakesResolverTests(unittest.TestCase):
             with self.subTest(name):
                 ns, api, said, out = self.two(pipeline(8, head_branch="decoy"), fails={(method, end): fail})
                 self.assertEqual((said, api.merges()), (str(PR), [PR]))
-                self.assertEqual(out, f"::notice title=Not merged::{fail(ns)}\n")
+                self.assertEqual(out, f"{NAMES_ITS.format(PR)}::notice title=Not merged::{fail(ns)}\n")
         checks = 'Required status check "merge" is expected.'
         waits = "merge held: GitHub refused the merge, for a check that main requires has not succeeded (HTTP 405)"
         for code, why, says in (
@@ -551,7 +567,7 @@ class ReviewWakesResolverTests(unittest.TestCase):
                 busy = {("PUT", "/merge"): lambda ns, code=code, why=why: ns["Refused"](f"HTTP {code}", code, why)}
                 _, api, said, out = self.two(pipeline(8, head_branch="decoy"), fails=busy)
                 self.assertEqual((said, api.merges()), (str(PR), [PR]))
-                self.assertEqual(out, f"::notice title=Not merged::{says}\n")
+                self.assertEqual(out, f"{NAMES_ITS.format(PR)}::notice title=Not merged::{says}\n")
 
     def test_one_that_was_refused_and_may_have_been_merged_by_another_is_the_last(self):
         """One that is of another branch by now was not merged into main."""
@@ -585,7 +601,7 @@ class ReviewWakesResolverTests(unittest.TestCase):
                     said, merges = self.resolved(pipeline(8, head_branch="decoy"), api, ns=ns), ends == str(PR)
                     self.assertEqual((said, api.merges()), (ends, [PR] if merges else []))
                     notice = f"::notice title=Not merged::{refusal}, and then: PR base is not this main\n"
-                    self.assertEqual(out.getvalue(), notice if merges else NAMED.format(8))
+                    self.assertEqual(out.getvalue(), NAMES_ITS.format(PR) + notice if merges else NAMED.format(8))
                     self.assertTrue(merges or self.waits is False)
 
     def test_one_that_someone_merged_while_this_run_looked_at_it_is_tested(self):
@@ -636,13 +652,14 @@ class ReviewWakesResolverTests(unittest.TestCase):
         [(caller, calling)] = [
             (name, job) for name, job in flows[0].items() if job["uses"] == "./.github/workflows/pipeline-post-merge.yml"
         ]
-        [(name, merging)] = [
-            (name, job)
+        [(name, merging, step)] = [
+            (name, job, step["name"])
             for name, job in flows[1].items()
-            if any("claude-review/resolver.py" in step.get("run", "") for step in job.get("steps", ()))
+            for step in job.get("steps", ())
+            if "claude-review/resolver.py" in step.get("run", "")
         ]
         self.assertEqual([job.get("name") for job in (calling, merging)], [None, None])
-        self.assertEqual(resolver()["JOB"], f"{caller} / {name}")
+        self.assertEqual((resolver()["JOB"], resolver()["STEP"]), (f"{caller} / {name}", step))
         # It reads what its earlier attempts wrote, and a workflow that is called has no right that its caller lacks.
         self.assertEqual([job["permissions"]["checks"] for job in (calling, merging)], ["read", "read"])
 

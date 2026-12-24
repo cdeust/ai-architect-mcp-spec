@@ -4,10 +4,11 @@
 //! A commit can be the head of several pull requests: that of another branch, or of the same branch into another base.
 //! The gate of each judges another merge, and GitHub keeps them all with the commit. `whose` says of one run whether
 //! it is the gate of this pull request, and `judged` what its merge rests on: the last one that is not another's.
-//! `turn` says which pull request of the commit, or of an earlier attempt, is looked at, and `tried` what comes after
-//! each of them. Each is proved to be its specification. `proofs/Runs.antt` says what they come to over any number of
-//! runs and of pull requests: one is merged only on the last gate that GitHub says ran for it, whatever became of the
-//! older ones and of those of the others, and one that is held keeps no other from its merge.
+//! `turn` says which pull request of the commit, or of an earlier attempt, is looked at, or that the run ends since
+//! nothing says which one an earlier attempt merged, and `tried` what comes after each of them. Each is proved to be
+//! its specification. `proofs/Runs.antt` says what they come to over any number of runs and of pull requests: one is
+//! merged only on the last gate that GitHub says ran for it, whatever became of the older ones and of those of the
+//! others, and one that is held keeps no other from its merge.
 //!
 //! `main` is proved to write `specs.output` and nothing else. `.github/claude-review/gate-run.table.tsv` is that
 //! output, and `.github/claude-review/gate_run.py` reads each decision from there.
@@ -104,8 +105,15 @@ pub fn judged(it: Last) -> Rests
 /// commit, so the end of a run that was made for one can let another in.
 #[derive(Clone, Copy)]
 pub struct Candidate {
-    /// This run merged it, in an attempt before this one.
+    /// This run merged it, in an attempt before this one, which named it, or which was cut as it merged one that the
+    /// run came for.
     merged_here: bool,
+    /// A job merged it while such an attempt ran that was cut: that one, or GitHub, late, for another run.
+    merged_meanwhile: bool,
+    /// Some pull request is one that this run merged.
+    one_is_here: bool,
+    /// Some pull request that this run can let in is open.
+    one_is_open: bool,
     /// The run that woke the resolver was made for it.
     is_own: bool,
     is_open: bool,
@@ -120,6 +128,8 @@ pub enum Turn {
     /// Once those before it are held.
     Later,
     LeftOut,
+    /// Nothing says whether this run merged it, or was merging another one: it ends, and a person looks.
+    Unsure,
 }
 
 #[total]
@@ -128,6 +138,12 @@ pub fn turn(it: Candidate) -> Turn
 {
     if it.merged_here {
         return Turn::Alone;
+    }
+    if it.merged_meanwhile {
+        if it.one_is_here {
+            return Turn::LeftOut;
+        }
+        return if it.one_is_open { Turn::Unsure } else { Turn::Alone };
     }
     if it.is_own {
         return Turn::First;

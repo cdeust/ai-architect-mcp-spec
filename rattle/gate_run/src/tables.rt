@@ -36,6 +36,7 @@ fn turn_name(it: Turn) -> &'static str
         Turn::First => "first",
         Turn::Later => "later",
         Turn::LeftOut => "left_out",
+        Turn::Unsure => "unsure",
     }
 }
 
@@ -125,7 +126,7 @@ pub struct TurnTable;
 impl Decision for TurnTable {
     ghost name = { specs.turn_section.name };
     ghost title = { specs.turn_section.title };
-    ghost columns = { 3 };
+    ghost columns = { 6 };
     ghost answer = { specs.turn_answer };
 
     #[total]
@@ -135,20 +136,23 @@ impl Decision for TurnTable {
 
     #[total]
     fn title() -> &'static str {
-        "merged_here\tis_own\tis_open\tturn"
+        "merged_here\tmerged_meanwhile\tone_is_here\tone_is_open\tis_own\tis_open\tturn"
     }
 
     #[total]
     fn columns() -> usize {
-        3
+        6
     }
 
     #[total]
     fn answer(cells: &[bool]) -> &'static str {
         turn_name(turn(Candidate {
             merged_here: cells[0],
-            is_own: cells[1],
-            is_open: cells[2],
+            merged_meanwhile: cells[1],
+            one_is_here: cells[2],
+            one_is_open: cells[3],
+            is_own: cells[4],
+            is_open: cells[5],
         }))
     }
 }

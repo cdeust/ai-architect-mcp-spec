@@ -512,18 +512,26 @@ A commit can be tested twice. None is left out because the run that merged it st
 
 That was not enough. A run can merge another pull request than the one that woke it, when a check of
 that one held both ([reviews of any size](reviews-of-any-size.md), point 18). Started again after it
-stopped, it looked at its own one, had nothing to do and ended green. What it merged is known in two
-ways now (`.github/claude-review/earlier_attempts.py`). When nothing says what came of its request to
-merge, the run writes the number of the pull request on its job (`Merge without an answer`). GitHub may
-still make that merge, after the job has ended, and the next attempt knows it by that number, whoever made
-it and whenever. A job whose machine was lost writes nothing, so the time counts too.
-The job that merges is alone in its group once a machine has it, so what `main` got by the
-merge of a job (`merged_by`) while a machine ran it in an earlier attempt, it merged. An attempt whose
-job no machine took merged nothing: GitHub gives it the time of its wait, in which another run can merge,
-and that merge was first taken for its own. It looks in `main`, and not at the head
-that the run which woke it names: that branch may have moved since, or have a new pull request. A run
-that is started again looks at that pull request alone, whichever woke it
-(the section `turn` of `gate_run`: `what_it_merged_comes_alone`, `none_that_is_open_is_left_out`).
+stopped, it looked at its own one, had nothing to do and ended green. What it merged is known by what it
+wrote now (`.github/claude-review/earlier_attempts.py`). The run writes the number of the pull request on
+its job as soon as GitHub confirmed the merge, before anything else can fail (`Merged`), and when nothing
+says what came of its request to merge (`Merge without an answer`). GitHub may still make that second
+merge, after the job has ended, and the next attempt knows it by that number, whoever made it and
+whenever. It looks at what was merged into `main`, and not at the head that the run which woke it names:
+that branch may have moved since, or have a new pull request. A run that is started again looks at that
+pull request alone, whichever woke it (the section `turn` of `gate_run`: `what_it_merged_comes_alone`,
+`none_that_is_open_is_left_out`).
+
+An attempt that was cancelled, or that lost its machine, while its step `Resolve protected merge` ran may
+have written nothing. The time says the rest then, and for no other attempt: one whose step ended wrote
+all that it had to say, and one whose step never began merged nothing. The job that merges is alone in its
+group once a machine has it, so what `main` got by the merge of a job (`merged_by`) while that step ran, it
+merged, or GitHub made late what another run had asked for. The first answer took both for its own, tested
+the merge of the other run once more, and left its own pull request, still open, without a word. It is
+this run's own when it has a head that the run came for, or, for a run that a review woke, the branch of
+the review. Nothing says so of any other one. When a pull request of the run is still open then, the run
+ends red, names both, and says what to start again (`in_doubt_it_ends`, `unsure_is_in_doubt`). When none
+is open the merge is tested: a second test does no harm.
 Its gate is not asked again: a gate that ran since would leave the commit without a test. Its issues
 are closed once: one that was opened again since the merge stays open, by the events that GitHub keeps of
 it, whoever opened it and whoever had closed it. Who opens an issue again wants it open. The first rule kept
@@ -707,7 +715,7 @@ commits. The certificate says the first of these, and the signed manifest the la
 | What the merge gives `main` to decide by was proved exactly when it is what the gate judged, or what `main` has | Proved; each alone is enough, and neither is not | `proved_is_judged_or_mains`, `what_was_judged_is_proved`, `what_main_has_is_proved`, `neither_is_stale` |
 | A pull request is merged on its last gate: one of its branch and at its head, that ended well, and that GitHub says ran for it. After one that failed, and while one runs, nothing merges, whatever an older one said. The gates in which GitHub names another pull request count for nothing, and it waits for one of its own | Proved, any number of runs | `merged_on_its_own_gate`, `the_last_one_decides`, `after_a_failure_nothing_merges`, `while_one_runs_nothing_merges`, `its_own_gate_ends_the_wait`, `the_gates_of_others_merge_nothing`, `it_waits_only_for_a_gate`, `named_for_another`, `this_is_all`, `all_is_this` |
 | A last gate that succeeded and in which GitHub names no pull request merges nothing. It called no workflow that is of its commit, so its record says nothing of what it judged | By `judged_commit` of `gate_run.py`, which ends the run red, and its tests | None: which commit a run judged is text that GitHub keeps |
-| A run of the resolver that is started again looks at what it merged before it stopped, and at no other. Any other run looks at its own pull request first, then at each one that is open on the commit | Proved | `what_it_merged_comes_alone`, `alone_was_merged_here`, `none_that_is_open_is_left_out` |
+| A run of the resolver that is started again looks at what it merged before it stopped, and at no other. When only the time says that it may have merged one, and one of its own is still open, it judges nothing and ends red. Any other run looks at its own pull request first, then at each one that is open on the commit | Proved | `what_it_merged_comes_alone`, `alone_was_merged_here`, `in_doubt_it_ends`, `unsure_is_in_doubt`, `none_that_is_open_is_left_out` |
 | However many pull requests of the commit are held or refused before it, the merge that GitHub made of a ready one is the one that is taken and tested. After a request to merge that got no answer the run judges no other, and it leaves none behind that was merged | Proved, any number of pull requests | `ready_is_taken_after_any_held`, `held_goes_on`, `refused_goes_on`, `without_an_answer_it_stops`, `none_behind_was_merged`, `a_request_behind_was_refused`, `what_it_takes_was_let_in` |
 | Nothing but a low-risk update is merged that its reviews do not leave free | Proved | `merged_on_its_reviews` |
 | What a request for a review is of is one pull request, a candidate and no draft, and the branch has no other candidate; and one that is so is found, wherever it is in the list. Only an author whom the repository trusts and its app are admitted, and the pull request of anybody else changes nothing of what is found | Proved, any number of pull requests | `what_is_found_is_alone`, `what_is_alone_is_found`, `anybody_else_is_a_stranger`, `a_stranger_changes_nothing` |
@@ -759,7 +767,7 @@ commits. The certificate says the first of these, and the signed manifest the la
 | Which pull requests a run can let in, and which runs have their commit | GitHub's answers, `pull_request.py` and `gate_run.py`: the pull requests of this repository that go into `main` and have the commit as their head, and the runs of the gate at that commit | The ones that the facts of a merge are asked of |
 | Which pull request a gate ran for | GitHub's record of the run: the number in the `ref` of each workflow that it called, when each was taken from the commit of the run | The facts `names_one` and `same_number` of `gate_run` |
 | Whether a pull request was merged, may merge, or was refused, and whether GitHub answered | The record of the pull request, then what GitHub said to the request to merge: a refusal of it is an answer, and any other failure is none, nor is a merge in progress (`tried` of `resolver.py`, `request` of `github_rest.py`) | The facts of `tried` of `gate_run` |
-| Whether a pull request was merged by an earlier attempt of this run | GitHub's record of the run: whether a machine ran the job that merges in that attempt, and when it began and ended. Then the commits that `main` got since, the pull requests of each, and who merged each of these, when and by which commit. And the pull requests that the job of such an attempt named, for nothing said what came of its request (`earlier_attempts.py`). A test holds the name of the job to the two workflows that give it | The fact `merged_here` of `gate_run` |
+| Whether a pull request was merged by an earlier attempt of this run | What the job of that attempt wrote: the number of the one that it merged, or whose request had no answer. For an attempt whose step was cut, when that job began and ended, the commits that `main` got meanwhile, the pull requests of each, who merged each of these, when, by which commit, and from which head and branch (`earlier_attempts.py`, `_turns` of `pull_request.py`). Tests hold the names of the job and of its step to the two workflows that give them | The facts `merged_here`, `merged_meanwhile`, `one_is_here` and `one_is_open` of `gate_run` |
 | Whether a dependency update is low-risk | `low_risk.py`: Dependabot's identity, a minor or patch version, the files that git says it changes, and those that the `ci.json` of `main` allows | The fact "low-risk" |
 | The files that the merge changes in `main`, and those that the judged commit had otherwise than its first parent | `git diff-tree`, `merge_result.py` | The names |
 | The review threads | GitHub's GraphQL answer, `pull_request.py` | Whether each is resolved, and what its author is to the repository |
@@ -817,6 +825,8 @@ that were there pass, with the wording of some messages changed. These answers a
 - A pull request whose last gate failed or still runs is not merged on an older one that succeeded.
 - A resolver goes on to the next pull request of the commit after one that it cannot judge.
 - It tests a merge that GitHub made after the attempt which asked for it had ended, once it is started again.
+- One that is started again after it was cut, and that cannot tell its own merge from the late one of another
+  run while a pull request of its own is still open, ends red and names both.
 - A merge that GitHub refuses for another reason than a required check or a head that moved ends the
   run red.
 - A pull request that is a draft, closed, or held by its title or a label is a merge that waits. The

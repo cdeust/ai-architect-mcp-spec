@@ -8,7 +8,7 @@ from Rattle.gate_run.specs use
     whose_section
 from Rattle.gate_run.types use
     Alone, Another, Candidate, Comes, First, GoesOn, Last, Later, LeftOut, OnFailed, OnNone, OnRunning, OnThis,
-    OnUnnamed, Rests, Run, Stops, Takes, This, Tried, Turn, Unnamed, Whose
+    OnUnnamed, Rests, Run, Stops, Takes, This, Tried, Turn, Unnamed, Unsure, Whose
 from std.Bool use Bool, true
 from std.List use List, [], ◌∷◌
 from std.Option use some
@@ -31,6 +31,7 @@ turn_name_fits Alone = refl
 turn_name_fits First = refl
 turn_name_fits Later = refl
 turn_name_fits LeftOut = refl
+turn_name_fits Unsure = refl
 
 comes_name_fits : (it : Comes) → is_in_line (comes_name it) ≡ true
 comes_name_fits GoesOn = refl

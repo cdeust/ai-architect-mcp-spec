@@ -40,23 +40,24 @@ Refused: verification_policy/proofs/Judges.antt
        IsElsewhere
 --- a/gate_run/src/main.rt
 +++ b/gate_run/src/main.rt
-@@ -127,7 +127,4 @@
+@@ -137,7 +137,4 @@
      ensures { result ≡ specs.turn it }
  {
 -    if it.merged_here {
 -        return Turn::Alone;
 -    }
-     if it.is_own {
-         return Turn::First;
+     if it.merged_meanwhile {
+         if it.one_is_here {
 --- a/gate_run/specs/Lib.antt
 +++ b/gate_run/specs/Lib.antt
-@@ -57,5 +57,5 @@
- 
+@@ -58,6 +58,5 @@
  abbrev pub turn : Candidate → Turn
--turn it = cond it.merged_here Alone (cond it.is_own First (cond it.is_open Later LeftOut))
-+turn it = cond it.is_own First (cond it.is_open Later LeftOut)
- 
- abbrev pub tried : Tried → Comes
+ turn it =
+-    cond it.merged_here Alone
+-      (cond it.merged_meanwhile (cond it.one_is_here LeftOut (cond it.one_is_open Unsure Alone)) of_the_run) where
++    cond it.merged_meanwhile (cond it.one_is_here LeftOut (cond it.one_is_open Unsure Alone)) of_the_run where
+   of_the_run : Turn
+   of_the_run = cond it.is_own First (cond it.is_open Later LeftOut)
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
 @@ -134,5 +134,5 @@
