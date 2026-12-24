@@ -110,7 +110,8 @@ class StepTests(unittest.TestCase):
             self.assertEqual(self.ns.gh_api(["repos/o/r"]), b"{}")
         self.assertEqual(called.call_args, mock.call(["gh", "api", "repos/o/r"], capture_output=True, timeout=120))
         late = subprocess.TimeoutExpired("gh", 120)
-        for said, code in (({"return_value": mock.Mock(returncode=4, stderr=b"")}, 4), ({"side_effect": late}, -1), ({"side_effect": OSError}, -1)):
+        failed = mock.Mock(returncode=4, stderr=b"")
+        for said, code in (({"return_value": failed}, 4), ({"side_effect": late}, -1), ({"side_effect": OSError}, -1)):
             with self.subTest(code), mock.patch("subprocess.run", **said), self.assertRaises(self.ns.Failed) as caught:
                 self.ns.gh_api(["repos/o/r"])
             self.assertEqual((caught.exception.program, caught.exception.code), ("gh", code))
