@@ -52,14 +52,17 @@ def _merged_before(attempt, repository, api):
     """The pull requests that this run merged in an attempt before this one, by what main got while its job that merges
     ran. The run that woke it does not say which: its branch moves on, and a new pull request is opened from it.
 
-    That job is alone in its group, so what a job merged meanwhile it merged itself. What a person merged meanwhile has
-    that person's name. The commit of a merge has the time of the merge, or the second before it.
+    That job is alone in its group from the moment when a machine takes it, so what a job merged since then it merged
+    itself. One that no machine took merged nothing, and GitHub gives it the time of its wait, in which another run can
+    have merged. What a person merged meanwhile has that person's name. The commit of a merge has the time of the merge,
+    or the second before it.
     source: https://docs.github.com/en/rest/commits/commits#list-commits, `since`; the 87 last merges of this repository
-    and the 92 last ones of ai-architect-mcp-codebase, read on 24 December 2026"""
+    and the 92 last ones of ai-architect-mcp-codebase; the job `pipeline / tag` of its run 50129351749, attempt 2,
+    cancelled in its queue (`runner_id` 0, `started_at` the time at which it was created), read on 24 December 2026"""
     if attempt.number == 1:
         return []
     jobs = api.records(f"/repos/{repository}/actions/runs/{attempt.run}/jobs?filter=all", "jobs")
-    earlier = [job for job in jobs if job["name"] == JOB and job["run_attempt"] < attempt.number]
+    earlier = [job for job in jobs if job["name"] == JOB and job["runner_id"] and job["run_attempt"] < attempt.number]
     spans, found = sorted((job["started_at"], job["completed_at"]) for job in earlier), []
 
     def meanwhile(time):

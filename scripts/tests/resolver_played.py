@@ -217,13 +217,18 @@ def gate_jobs(linux="success", macos="success", proofs="success", head=HEAD, pro
     ]
 
 
+# The machine of a job that none took, as GitHub gives it.
+WAITED = 0
+
+
 class FakeGitHub:
     """The GitHub the resolver reads: one pull request, the runs of its gate, and those of its reviews.
 
     `jobs_of` are the jobs of each review by its run, an approval of the head unless it says otherwise; `left` the name
     of the artifact that each one left, `started` when an attempt that is not the last of its run did, and `requests`
     the runs that asked for a review. `spans` are when the job that merges ran in each attempt of the resolver's run
-    before this one, None if it did not, and `fails` what a request ends with. A list of comments is not there: nothing
+    before this one, None if it had no such job and WAITED after the two times if no machine took it, and `fails` what a
+    request ends with. A list of comments is not there: nothing
     of the resolver may read one."""
 
     def __init__(
@@ -304,18 +309,20 @@ class FakeGitHub:
     def resolver_jobs(self):
         """The jobs of each attempt of the resolver's run. Those that need the one that merges began since."""
         late, now = "2026-12-25T00:00:00Z", len(self.spans) + 1
-        rows = [("pipeline / resolve", now, "2026-12-24T01:00:00Z", late)]
+        rows = [("pipeline / resolve", now, "2026-12-24T01:00:00Z", late, 7)]
         for number, span in enumerate(self.spans, 1):
             if span:
-                rows += [("pipeline / resolve", number, *span), ("pipeline / contract", number, span[1], late)]
-        return [dict(zip(("name", "run_attempt", "started_at", "completed_at"), row)) for row in rows]
+                start, end, runner = (*span, 7)[:3]
+                rows += [("pipeline / resolve", number, start, end, runner)]
+                rows += [("pipeline / contract", number, end, late, 8)]
+        return [dict(zip(("name", "run_attempt", "started_at", "completed_at", "runner_id"), row)) for row in rows]
 
     def commits_of_main(self, since):
         """The merges that main got since then, the last one first. The commit of a merge is made a second before the
         pull request says that it was merged."""
         made = {}
         for pr in self.all_pulls():
-            if pr["merged_at"]:
+            if pr["merged_at"] and pr["base"]["ref"] == "main":
                 at = pr["merged_at"]
                 made[pr["merge_commit_sha"]] = f"{at[:-3]}{int(at[-3:-1]) - 1:02}Z"
         return [

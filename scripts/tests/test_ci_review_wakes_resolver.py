@@ -19,6 +19,7 @@ from resolver_played import (
     PR,
     PROVED,
     REPO,
+    WAITED,
     WORKFLOWS,
     FakeGitHub,
     PlayedGit,
@@ -148,6 +149,13 @@ class ReviewWakesResolverTests(unittest.TestCase):
                 again = [f"{path}/jobs?filter=all", path] if change.get("conclusion") else []
                 read = [asked for asked in api.asked if asked.startswith(path)]
                 self.assertEqual(read, [path, f"{path}/jobs?filter=all", path, *again])
+
+    def test_a_gate_that_was_started_again_and_ended_well_meanwhile_merges(self):
+        """The jobs that count are those of its last attempt alone, which are read again."""
+        api, path = Github([gate_run(id=5)]), f"/repos/{REPO}/actions/runs/5"
+        self.reads(api, path, [gate_run(id=5), gate_run(id=5, run_attempt=2)])
+        self.assertEqual((self.resolved(review_run(), api), api.merges()), (str(PR), [PR]))
+        self.assertEqual(api.asked.count(f"{path}/jobs?filter=all"), 2)
 
     def test_the_jobs_of_a_gate_that_goes_on_are_not_read(self):
         """They are those of the moment: one that has not ended says nothing of a gate that ends a second later."""
@@ -344,11 +352,16 @@ class ReviewWakesResolverTests(unittest.TestCase):
                     self.assertEqual((self.resolved(review_run(), api, number=2), api.merges()), (str(PR), []))
 
     def test_what_has_the_commit_of_the_merge_without_being_it_is_left_out(self):
-        later = {**MADE, "merged_at": "2026-12-24T03:00:00Z", "merge_commit_sha": "5" * 40}
-        api = Github([gate_run(id=5)]).another(3, **later, head=head_of("y", "1" * 40), under=[MERGED])
-        api.pr.update(MADE)
-        api.pulls, api.spans = api.pulls[::-1], [("2026-12-24T02:05:45Z", "2026-12-24T02:05:50Z")]
-        self.assertEqual((self.resolved(review_run(601, branch="gone"), api, number=2), api.merges()), (str(PR), []))
+        """A pull request that was merged into a release, by another workflow, can hold that commit of main."""
+        release = {"ref": "release/1", "repo": {"full_name": REPO}}
+        for at in ("2026-12-24T03:00:00Z", "2026-12-24T02:05:47Z"):
+            with self.subTest(at):
+                other = {**MADE, "merged_at": at, "merge_commit_sha": "5" * 40, "base": release}
+                api = Github([gate_run(id=5)]).another(3, **other, head=head_of("y", "1" * 40), under=[MERGED])
+                api.pr.update(MADE)
+                api.pulls, api.spans = api.pulls[::-1], [("2026-12-24T02:05:45Z", "2026-12-24T02:05:50Z")]
+                found = self.resolved(review_run(601, branch="gone"), api, number=2)
+                self.assertEqual((found, api.merges()), (str(PR), []))
 
     def test_it_looks_at_main_since_the_first_of_its_attempts(self):
         api = Github([gate_run(id=5)])
@@ -356,6 +369,47 @@ class ReviewWakesResolverTests(unittest.TestCase):
         api.spans = [("2026-12-24T02:05:45Z", "2026-12-24T02:05:50Z"), ("2026-12-24T02:15:00Z", "2026-12-24T02:15:09Z")]
         self.assertEqual(self.resolved(review_run(601, branch="gone"), api, number=3), str(PR))
         self.assertIn(f"/repos/{REPO}/commits?sha=main&since=2026-12-24T02:05:45Z", api.asked)
+
+    def test_its_merge_is_found_in_any_attempt_and_in_any_order(self):
+        before = ("2026-12-24T01:15:00Z", "2026-12-24T01:15:09Z")
+        made = ("2026-12-24T02:05:45Z", "2026-12-24T02:05:50Z")
+        nothing = ("2026-12-24T02:15:00Z", "2026-12-24T02:15:09Z")
+        for spans in ([made, nothing], [nothing, made], [before, made]):
+            with self.subTest(spans):
+                api = Github([gate_run(id=5)])
+                api.pr.update(MADE)
+                api.spans = spans
+                found = self.resolved(review_run(601, branch="gone"), api, number=3)
+                self.assertEqual((found, api.merges()), (str(PR), []))
+
+    def test_what_another_run_merged_while_none_of_its_attempts_ran_is_not_its_own(self):
+        """Taken for its own, it would be tested twice, and the one that this run came for would never merge."""
+        for name, spans in {
+            "between two attempts": [
+                ("2026-12-24T02:05:00Z", "2026-12-24T02:05:20Z"),
+                ("2026-12-24T02:15:00Z", "2026-12-24T02:15:20Z"),
+            ],
+            # Its job had no machine, or was cancelled in the queue of the merges.
+            "while it waited": [("2026-12-24T02:05:40Z", "2026-12-24T02:21:00Z", WAITED)],
+            "while it waited, without a machine named": [("2026-12-24T02:05:40Z", "2026-12-24T02:21:00Z", None)],
+        }.items():
+            with self.subTest(name):
+                theirs = {**MADE, "merge_commit_sha": "5" * 40, "head": head_of("feat/y", "1" * 40)}
+                api = Github([gate_run(id=5)]).another(3, **theirs)
+                api.spans = spans
+                found = self.resolved(review_run(), api, number=len(spans) + 1)
+                self.assertEqual((found, api.merges()), (str(PR), [PR]))
+
+    def test_what_it_merged_before_it_waited_is_the_one_that_it_tests(self):
+        theirs = {**MADE, "merged_at": "2026-12-24T02:16:00Z", "merge_commit_sha": "5" * 40}
+        api = Github([gate_run(id=5)]).another(3, **theirs, head=head_of("feat/y", "1" * 40))
+        api.pr.update(MADE)
+        api.spans = [
+            ("2026-12-24T02:05:45Z", "2026-12-24T02:05:50Z"),
+            ("2026-12-24T02:15:00Z", "2026-12-24T02:21:00Z", WAITED),
+        ]
+        found = self.resolved(review_run(601, branch="gone"), api, number=3)
+        self.assertEqual((found, api.merges(), self.given["tested_sha"]), (str(PR), [], MERGED))
 
     def test_an_attempt_whose_job_that_merges_never_began_merged_nothing(self):
         api = Github([gate_run(id=5)])
@@ -508,14 +562,15 @@ class ReviewWakesResolverTests(unittest.TestCase):
         self.assertEqual(caller, admitted)
         self.assertEqual(engine, "github.event_name == 'workflow_run' && " + admitted)
 
-    def refused(self, code, why="", moved=None):
+    def refused(self, code, why="", moved=None, now=None):
         """What is said of a merge that GitHub refuses so, whether it waits, and whether nothing was done. `moved` is
-        the head of the branch by then."""
+        the head of the branch by then, and `now` what else the pull request says."""
         api, ns = FakeGitHub(), resolver()
         api.fails[("PUT", f"/repos/{REPO}/pulls/{PR}/merge")] = ns["Refused"](f"HTTP {code}", code, why)
         merged = {**api.pr}
         if moved:
             api.pr["head"] = {**api.pr["head"], **moved}
+        api.pr.update(now or {})
         with self.assertRaises(ns["PostMergeError"]) as caught:
             ns["merge"](merged, REPO, api)
         said = str(caught.exception)
@@ -551,12 +606,23 @@ class ReviewWakesResolverTests(unittest.TestCase):
                 self.assertEqual(self.refused(code, why), (said, False, True))
 
     def test_a_branch_that_moved_meanwhile_waits_for_the_gate_of_its_new_head(self):
-        said = self.refused(409, "the reason", moved={"sha": NOW})
-        self.assertEqual(said, ("PR head advanced after testing", True, False))
+        for code in (405, 409):
+            said = self.refused(code, "the reason", moved={"sha": NOW})
+            self.assertEqual(said, ("PR head advanced after testing", True, False))
         # Of any other refusal the head is not the reason.
-        self.assertEqual(self.refused(405, "the reason", moved={"sha": NOW})[1:], (False, True))
+        self.assertEqual(self.refused(403, "the reason", moved={"sha": NOW})[1:], (False, True))
         # A branch renamed or deleted meanwhile is no new head.
         self.assertEqual(self.refused(409, "the reason", moved={"repo": {"full_name": "someone/fork"}})[1], False)
+
+    def test_a_pull_request_that_is_not_ready_any_more_waits(self):
+        """What a person did in the last second is no failure of main."""
+        held = "merge held: this pull request is closed, or a draft. "
+        held += "Its Pipeline runs again once it is reopened or marked as ready"
+        for now in ({"state": "closed"}, {"draft": True}, {**MADE, "merged_by": {"login": "cdeust"}}):
+            for code in (405, 409):
+                with self.subTest(now, code=code):
+                    self.assertEqual(self.refused(code, "the reason", now=now), (held, True, False))
+            self.assertEqual(self.refused(403, "the reason", now=now)[1:], (False, True))
 
 
 class ReadAgainTests(unittest.TestCase):

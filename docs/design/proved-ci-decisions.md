@@ -507,8 +507,10 @@ can be tested twice. None is left out because the run that merged it stopped.
 That was not enough. A run can merge another pull request than the one that woke it, when a check of
 that one held both ([reviews of any size](reviews-of-any-size.md), point 18). Started again after it
 stopped, it looked at its own one, had nothing to do and ended green. What it merged is known by its
-time now. The job that merges is alone in its group, so what `main` got by the merge of a job
-(`merged_by`) while it ran in an earlier attempt, it merged. It looks in `main`, and not at the head
+time now. The job that merges is alone in its group once a machine has it, so what `main` got by the
+merge of a job (`merged_by`) while a machine ran it in an earlier attempt, it merged. An attempt whose
+job no machine took merged nothing: GitHub gives it the time of its wait, in which another run can merge,
+and that merge was first taken for its own. It looks in `main`, and not at the head
 that the run which woke it names: that branch may have moved since, or have a new pull request. A run
 that is started again looks at that pull request alone, whichever woke it
 (the section `turn` of `gate_run`: `what_it_merged_comes_alone`, `none_that_is_open_is_left_out`).
@@ -522,7 +524,8 @@ again. The section `tried` of `gate_run` says it after each pull request: go on 
 commit of the merge, or stop.
 
 What GitHub refuses waits only for something that is to come: a check that `main` requires, whose end
-wakes the resolver, or a branch that moved on, whose new head has its own gate. Any other refusal ends
+wakes the resolver, a branch that moved on, whose new head has its own gate, or a pull request that was
+closed or made a draft in that second, whose Pipeline runs when it is back. Any other refusal ends
 the run red. When `main` moves while GitHub merges, it answers "Base branch was modified": that was
 taken for a check that has not ended, so the run was green and nothing asked for the merge again.
 
@@ -729,7 +732,7 @@ commits. The certificate says the first of these, and the signed manifest the la
 | Which pull requests a run can let in, and which runs have their commit | GitHub's answers, `pull_request.py` and `gate_run.py`: the pull requests of this repository that go into `main` and have the commit as their head, and the runs of the gate at that commit | The ones that the facts of a merge are asked of |
 | Which pull request a gate ran for | GitHub's record of the run: the number in the `ref` of each workflow that it called, when each was taken from the commit of the run | The facts `names_one` and `same_number` of `gate_run` |
 | Whether a pull request was merged, may merge, or was refused, and whether GitHub answered | The record of the pull request, then what GitHub said to the request to merge: a refusal of it is an answer, and any other failure is none (`tried` of `resolver.py`) | The facts of `tried` of `gate_run` |
-| Whether a pull request was merged by an earlier attempt of this run | GitHub's record of the run: when the job that merges began and ended in that attempt, and when the pull request was merged. A test holds the name of the job to the two workflows that give it | The fact `merged_here` of `gate_run` |
+| Whether a pull request was merged by an earlier attempt of this run | GitHub's record of the run: whether a machine ran the job that merges in that attempt, and when it began and ended. Then the commits that `main` got since, the pull requests of each, and who merged each of these, when and by which commit (`_merged_before` of `pull_request.py`). A test holds the name of the job to the two workflows that give it | The fact `merged_here` of `gate_run` |
 | Whether a dependency update is low-risk | `low_risk.py`: Dependabot's identity, a minor or patch version, the files that git says it changes, and those that the `ci.json` of `main` allows | The fact "low-risk" |
 | The files that the merge changes in `main`, and those that the judged commit had otherwise than its first parent | `git diff-tree`, `merge_result.py` | The names |
 | The review threads | GitHub's GraphQL answer, `pull_request.py` | Whether each is resolved, and what its author is to the repository |

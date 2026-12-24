@@ -453,8 +453,8 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   The Pipeline of pull requests wakes it too. A merge that GitHub refuses for a
   required check of `main` (the Pipeline's `merge`, while the branch protection
   requires it) is held, not failed: the Pipeline's completion wakes the resolver
-  again. So is one whose branch moved on meanwhile: the new head has its own
-  gate. Any other refusal ends the run red, and its message says to run the job
+  again. So is one whose branch moved on meanwhile, for the new head has its own
+  gate, and one that was closed or made a draft. Any other refusal ends the run red, and its message says to run the job
   again.
   A Dependabot minor or patch update that touches only the files ci.json
   lists under `low_risk_files` merges on a green gate without a review

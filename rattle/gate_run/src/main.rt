@@ -4,7 +4,7 @@
 //! A commit can be the head of several pull requests: that of another branch, or of the same branch into another base.
 //! The gate of each judges another merge, and GitHub keeps them all with the commit. `whose` says of one run whether
 //! it is the gate of this pull request, and `judged` what its merge rests on: the last one that is not another's.
-//! `turn` says which of the pull requests of the commit is looked at, and when, and `tried` what the resolver does after
+//! `turn` says which pull request of the commit, or of an earlier attempt, is looked at, and `tried` what comes after
 //! each of them. Each is proved to be its specification. `proofs/Runs.antt` says what they come to over any number of
 //! runs and of pull requests: one is merged only on the last gate that GitHub says ran for it, whatever became of the
 //! older ones and of those of the others, and one that is held keeps no other from its merge.
@@ -100,18 +100,18 @@ pub fn judged(it: Last) -> Rests
     if it.names_this { Rests::OnThis } else { Rests::OnUnnamed }
 }
 
-/// A pull request of the commit. GitHub keeps a check with the commit, so the end of a run that was made for one can
-/// let another in.
+/// A pull request of the commit, or one that an earlier attempt of this run merged. GitHub keeps a check with the
+/// commit, so the end of a run that was made for one can let another in.
 #[derive(Clone, Copy)]
 pub struct Candidate {
-    /// It was merged while this very job ran, in an attempt before this one.
+    /// This run merged it, in an attempt before this one.
     merged_here: bool,
     /// The run that woke the resolver was made for it.
     is_own: bool,
     is_open: bool,
 }
 
-/// When the resolver looks at a pull request of the commit that woke it.
+/// When the resolver looks at a candidate.
 #[derive(Clone, Copy)]
 pub enum Turn {
     /// At this one, and at no other.

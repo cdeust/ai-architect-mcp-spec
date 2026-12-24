@@ -242,12 +242,16 @@ def why_refused(exc, pr, repository, api):
     """What a refusal of the merge says: a wait, when a run that is to come asks for the merge again.
 
     Main requires the Pipeline's `merge` until the ruleset is applied, and the end of the Pipeline wakes the resolver. A
-    branch that moved on has a gate of its new head. Nothing comes after any other refusal, as when main moved while
-    GitHub merged ("Base branch was modified"), so the run is red."""
+    branch that moved on has a gate of its new head, and a pull request that was closed or made a draft since it was
+    read has a Pipeline when it is back. Nothing comes after any other refusal, as when main moved while GitHub merged
+    ("Base branch was modified"), so the run is red."""
     if exc.status == NOT_MERGEABLE and REQUIRED_CHECK.search(exc.why):
         return Held(f"merge held: GitHub refused the merge, for a check that main requires has not succeeded ({exc})")
-    if exc.status == HEAD_MOVED:
-        pr_identity(api.request("GET", f"/repos/{repository}/pulls/{pr['number']}"), repository, pr["head"]["sha"])
+    if exc.status in (NOT_MERGEABLE, HEAD_MOVED):
+        now = api.request("GET", f"/repos/{repository}/pulls/{pr['number']}")
+        pr_identity(now, repository, pr["head"]["sha"])
+        if now["state"] != "open" or now["draft"]:
+            return Held(f"merge held: {NOT_READY}")
     return Refused(
         f"GitHub refused the merge ({exc}). Run this job again. If it is refused again, the page of the pull request "
         "says what is missing"

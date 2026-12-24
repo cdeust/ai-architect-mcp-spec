@@ -349,7 +349,7 @@ decisions were proved: part 1 named a Blocker, part 2 gave no answer, and the ne
 told, because the result kept the Blockers it was given and none that it had found. It keeps those of
 every valid answer now.
 
-Independent reviews of pull request 522 found eleven more here, on 24 December 2026. Each has a test
+Independent reviews of pull request 522 found more here, on 24 December 2026. Each has a test
 that fails without its fix:
 
 - One part named a Blocker and the job of another failed. The last job did not run, so the Blocker
@@ -383,6 +383,10 @@ that fails without its fix:
   nothing. A push during the last second before the merge ended the run red, though the new head has a
   gate of its own. And a merge that GitHub refused because `main` had just moved ended green, with nothing
   to ask for it again.
+- A third one found what the second fix had brought. GitHub gives a job that no machine took the time of
+  its wait. What another run merged meanwhile was taken for the merge of this one, which then tested it
+  again and never judged its own pull request. And one that was closed, made a draft or merged by hand in
+  the last second ended the run red.
 - The notice of a head without a review did not say that a pull request turned to `main` after it was
   opened has none, nor what starts one.
 - A path, or the name of a branch, a step or an artifact, with U+2028 in it ended the reading of
