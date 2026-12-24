@@ -118,7 +118,6 @@ WAITS = (
     "merge held: the last Claude review of this head read it from another base. Run it again",
     "merge held: a Claude review of another head of this pull request was made since the last one ",
     "merge held: the PR changes what judges pull requests, and the owner merges it by hand: ",
-    "merge held: a newer gate of this pull request judged another merge meanwhile. Its end asks again",
     "PR head advanced after testing",
 )
 
@@ -157,7 +156,6 @@ class HeldMergeTests(unittest.TestCase):
             {
                 "merge held: no pull request of this repository into main has this head now",
                 "merge held: ",
-                "merge held: a newer gate of this pull request judged another merge meanwhile",
             },
         )
         written = re.sub(r'"\n\s+"', "", source) + "\n".join(says.values())

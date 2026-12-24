@@ -1,9 +1,9 @@
 """What a run that is started again takes for the merge of an earlier attempt (docs/design/proved-ci-decisions.md, "The
 commit of a merge is tested, whoever stops"), and what it takes for the end of the run that woke it.
 
-An attempt names the pull request that it merged. One whose machine was lost, or that was cut, names none, and what a
-job merged while it ran can be the merge that another run asked for: GitHub makes one late whose request it answered
-with a 502. That other run came for pull request 3 here, and the one that is played for 7."""
+An attempt names the pull request whose merge it asks for. One whose machine was lost, or that was cut, can have named
+none, and what a job merged while it ran can be the merge that another run asked for: GitHub makes one late whose
+request it answered with a 502. That other run came for pull request 3 here, and the one that is played for 7."""
 
 import contextlib
 import io
@@ -22,13 +22,17 @@ from resolver_played import (
     PR,
     REPO,
     RESOLVER_RUN,
+    VERDICT_AS_WRITTEN,
     attempt,
     event,
     gate_run,
     resolver,
+    review_job,
     review_run,
+    verdict_job,
 )
 from test_ci_review_wakes_resolver import (
+    ASKS_FOR,
     CHECK,
     FAILED,
     MERGED_7,
@@ -36,6 +40,7 @@ from test_ci_review_wakes_resolver import (
     NAMES_7,
     NAMES_ITS,
     NOW,
+    REFUSED,
     RUNS,
     Github,
     gate,
@@ -53,6 +58,8 @@ UNSURE = (
     "too"
 )
 MERGE_7 = "PUT", f"/repos/{REPO}/pulls/{PR}/merge"
+# What an attempt writes that merged 7, and what GitHub makes of the lines of a job: a title and a message.
+SAID_7, LINES = ASKS_FOR.format(PR) + NAMES_ITS.format(PR), re.compile(r"^::notice title=(.*?)::(.*)$", re.MULTILINE)
 
 
 def late_merge(**changes):
@@ -81,20 +88,31 @@ class Played(unittest.TestCase):
         api.pulls = api.pulls[1:] + api.pulls[:1] if first else api.pulls
         return api
 
-    def ends(self, waker, api, number=1):
-        """How the attempt of this number ends: the pull request that it gives the next jobs, or the error; and what it
-        wrote on its job."""
+    def resolved(self, waker, api, number):
+        """What the attempt of this number gives the next jobs."""
         self.ns = resolver()
         if not self.reads_the_reviews:
             self.ns["let_in"] = lambda *_: None
         if waker["id"] not in api.reviews and waker["id"] not in [run["id"] for run in api.gate_runs]:
             api.gate_runs.append(waker)
+        given = self.ns["resolve"](event(waker), REPO, api, attempt(number))
+        return given["pr_number"], given["tested_sha"], given["run_tests"]
+
+    def ends(self, waker, api, number=1):
+        """How that attempt ends: the pull request that it gives the next jobs, or the error; and what it wrote on its
+        job."""
         with contextlib.redirect_stdout(io.StringIO()) as out:
             try:
-                given = self.ns["resolve"](event(waker), REPO, api, attempt(number))
-                return (given["pr_number"], given["tested_sha"], given["run_tests"]), out.getvalue()
+                return self.resolved(waker, api, number), out.getvalue()
             except (self.ns["PostMergeError"], OSError) as error:
                 return error, out.getvalue()
+
+    @staticmethod
+    def no_push_of(sha, api):
+        """No push of this commit started a Pipeline, as of any that a job merged."""
+        records = api.records
+        pushed = f"/repos/{REPO}/actions/workflows/pipeline.yml/runs?event=push&head_sha={sha}"
+        api.records = lambda path, key=None: [] if path == pushed else records(path, key)
 
     def is_red(self, error, said):
         """It ends red, and is no refusal of GitHub: a person looks."""
@@ -134,23 +152,29 @@ class WhatAnAttemptSays(Played):
             with self.subTest(answer):
                 error, said = self.ends(review_run(), self.silent_after_the_merge(answer))
                 self.assertIsInstance(error, Exception)
-                self.assertEqual(said, NAMES_ITS.format(PR) + named)
+                self.assertEqual(said, SAID_7 + named)
 
-    def test_the_line_is_written_out_before_the_next_request(self):
-        """The output of a step is no terminal, so Python keeps what it writes, and a machine that is lost then has
+    def test_each_line_is_written_out_before_the_next_request(self):
+        """The output of a step is no terminal, so Python keeps what it writes, and a process that is killed then has
         written nothing."""
-        api, raw, written = self.github(), io.BytesIO(), []
-        request = api.request
+        decoy, raw, written = gate(8, 9, head_branch="decoy"), io.BytesIO(), {}
+        api = self.github(still_open(8, head=head_of("decoy")), gates=[decoy])
+        request, eight = api.request, ("PUT", f"/repos/{REPO}/pulls/8/merge")
 
         def asked(method, path, body=None):
-            if api.merges():
-                written.append(raw.getvalue())
+            if raw.getvalue() or method == "PUT":
+                written[raw.getvalue().decode()] = (method, path)
+            if (method, path) == eight:
+                raise self.ns["Refused"]("HTTP 405", 405)
             return request(method, path, body)
 
-        api.request = asked
-        with contextlib.redirect_stdout(io.TextIOWrapper(raw, encoding="utf-8")):
-            resolver()["resolve"](event(review_run()), REPO, api, attempt())
-        self.assertEqual(written[0].decode(), NAMES_ITS.format(PR))
+        api.request, out = asked, io.TextIOWrapper(raw, encoding="utf-8")
+        with contextlib.redirect_stdout(out):
+            self.resolved(decoy, api, 1)
+        refused = ASKS_FOR.format(8) + REFUSED.format(8)
+        # By what was written, the last request before the next line.
+        self.assertEqual(list(written), [ASKS_FOR.format(8), refused, refused + ASKS_FOR.format(PR), refused + SAID_7])
+        self.assertEqual(written[refused + ASKS_FOR.format(PR)], MERGE_7)
 
     def test_a_merge_that_github_did_not_confirm_is_not_named_as_one(self):
         for answer in ({"merged": False}, {}):
@@ -159,7 +183,35 @@ class WhatAnAttemptSays(Played):
                 api.answer = answer
                 error, said = self.ends(review_run(), api)
                 self.is_red(error, "GitHub did not confirm a completed merge")
-                self.assertEqual(said, NAMED.format(PR))
+                self.assertEqual(said, ASKS_FOR.format(PR) + NAMED.format(PR))
+
+    def test_one_that_github_refused_is_not_the_one_that_it_merged(self):
+        """Another run can merge it since, and 7, which this run came for, is still open."""
+        api = self.github(still_open(8, head=head_of("decoy")), gates=[gate(8, 9, head_branch="decoy")])
+        refuses = resolver()["Refused"]("HTTP 405", 405)
+        api.fails = {("GET", f"/repos/{REPO}/pulls/{PR}"): OSError("HTTP 502")}
+        request = api.request
+
+        def asked(method, path, body=None):
+            if method == "PUT" and path.endswith("/8/merge"):
+                raise self.ns["Refused"](str(refuses), 405)
+            return request(method, path, body)
+
+        api.request = asked
+        _, said = self.ends(gate_run(id=5), api)
+        self.assertEqual(said, ASKS_FOR.format(8) + REFUSED.format(8))
+        api.request, api.fails = request, {}
+        api.spans, api.notes = [SPAN], {1: LINES.findall(said)}
+        api.pulls[1].update({**MADE, "merge_commit_sha": THEIRS})
+        self.assertEqual(self.ends(gate_run(id=5), api, number=2)[0], ("7", MERGED, "true"))
+        self.assertEqual(api.merges(), [PR])
+        # Nor is it that of a later attempt which says nothing of it.
+        self.no_push_of(THEIRS, api)
+        api.spans, api.notes = [SPAN] * 2, {1: LINES.findall(said), 2: []}
+        self.assertEqual(self.ends(gate_run(id=5), api, number=3)[0][0], "7")
+        # What one attempt was refused, another one may have merged.
+        api.notes[2] = LINES.findall(ASKS_FOR.format(8))
+        self.assertEqual(self.ends(gate_run(id=5), api, number=3)[0][0], "8")
 
     def test_the_merge_that_it_named_is_its_own_whatever_else_there_is(self):
         """Its step ended, so nothing is asked about the time. The branch has moved on and has a new pull request, and
@@ -185,6 +237,76 @@ class WhatAnAttemptSays(Played):
                     api.spans[cut - 1], api.notes = SPAN, {named: [MERGED_7]}
                     self.assertEqual(self.ends(review_run(), api, number=3)[0], ("7", MERGED, "true"))
 
+    def test_it_is_tested_before_one_of_the_same_commit_that_was_merged_meanwhile(self):
+        """That one can be the merge of another run, which tests it."""
+        for first in (False, True):
+            with self.subTest(first=first):
+                theirs = late_merge(number=8, head=head_of("decoy"))
+                api = self.github(theirs, seven={**MADE, "merged_at": LATE}, first=first)
+                api.spans, api.notes, api.ends = [SPAN], {1: LINES.findall(ASKS_FOR.format(PR))}, {1: "cancelled"}
+                self.assertEqual(self.ends(review_run(), api, number=2)[0], ("7", MERGED, "true"))
+
+
+class WhatIsLeftOfAnAttemptThatIsKilled(Played):
+    """The process ends while GitHub makes the merge that it asked for: a signal, a job that is cancelled, a machine
+    that has no memory left. Then it writes nothing more, and Python keeps what it had not written out."""
+
+    # A draft is held.
+    reads_the_reviews = True
+    IN_ITS_TIME, SINCE_ITS_END = "2026-12-24T02:05:24Z", "2026-12-24T02:05:27Z"
+
+    def killed(self, waker, api, merged_at, ends):
+        """The first attempt, which is killed so. The second one finds its job as GitHub gives it then."""
+        request, raw = api.request, io.BytesIO()
+
+        def asked(method, path, body=None):
+            answer = request(method, path, body)
+            if method == "PUT":
+                raise KeyboardInterrupt
+            return answer
+
+        api.request, out = asked, io.TextIOWrapper(raw, encoding="utf-8")
+        with contextlib.redirect_stdout(out), self.assertRaises(KeyboardInterrupt):
+            self.resolved(waker, api, 1)
+        # What `out` still has is lost with the process.
+        said = LINES.findall(raw.getvalue().decode())
+        self.assertEqual(api.merges(), [PR])
+        api.pr["merged_at"] = merged_at
+        api.request, api.spans = request, [SPAN]
+        api.writes.clear()
+        # GitHub got nothing of a machine that was lost.
+        api.notes, api.ends = {} if ends == LOST else {1: said}, {1: ends}
+
+    def test_the_next_one_tests_that_merge(self):
+        """A run that merged one which is not its own, or whose branch has a new pull request since. A step that is
+        killed ends as one that failed."""
+        draft = still_open(8, head=head_of("decoy"), draft=True)
+        for waker, others, since in (
+            (pipeline(8, head_branch="decoy"), [draft], None),
+            (review_run(), [], {"number": 12, "head": head_of(sha=NOW)}),
+        ):
+            for ends in ("failure", "cancelled", LOST):
+                for merged_at in (self.IN_ITS_TIME, self.SINCE_ITS_END):
+                    if (ends, merged_at) == (LOST, self.SINCE_ITS_END):
+                        # GitHub ends the job of a lost machine long after it heard of it last.
+                        continue
+                    with self.subTest(waker["name"], ends=ends, merged_at=merged_at):
+                        gates = [gate(8, 9, head_branch="decoy"), gate(12, 10, head_sha=NOW, status="in_progress")]
+                        api = self.github(*others, gates=gates)
+                        self.killed(waker, api, merged_at, ends)
+                        if since:
+                            api.another(**still_open(**since))
+                        self.assertEqual(self.ends(waker, api, number=2)[0], ("7", MERGED, "true"))
+                        self.assertEqual(api.merges(), [])
+
+    def test_beside_the_late_merge_of_another_run_too(self):
+        for merged_at in (self.IN_ITS_TIME, self.SINCE_ITS_END):
+            with self.subTest(merged_at):
+                api = self.github()
+                self.killed(gate_run(id=5), api, merged_at, "cancelled")
+                api.another(**late_merge())
+                self.assertEqual(self.ends(gate_run(id=5), api, number=2)[0], ("7", MERGED, "true"))
+
 
 class WhatAJobMergedMeanwhile(Played):
     def cut(self, *others, ends=LOST, **given):
@@ -198,7 +320,7 @@ class WhatAJobMergedMeanwhile(Played):
         api = self.cut(still_open(3, head=head_of("feat/y", THREE)))
         theirs = gate(3, 4, head_branch="feat/y", head_sha=THREE)
         for asked, waker, wrote in (
-            (("PUT", f"/repos/{REPO}/pulls/3/merge"), theirs, NAMED.format(3)),
+            (("PUT", f"/repos/{REPO}/pulls/3/merge"), theirs, ASKS_FOR.format(3) + NAMED.format(3)),
             (("GET", f"/repos/{REPO}/pulls/{PR}"), review_run(), ""),
         ):
             api.fails = {asked: OSError("HTTP 502")}
@@ -232,23 +354,46 @@ class WhatAJobMergedMeanwhile(Played):
         self.assertIn(f"/repos/{REPO}/commits/{MERGED}/pulls", asked)
         self.assertNotIn(f"/repos/{REPO}/commits/{'d' * 40}/pulls", asked)
 
-    def test_a_job_without_steps_merged_nothing_and_said_nothing(self):
-        """`steps` is optional in the answer of GitHub, and so is when a step started."""
+    @staticmethod
+    def with_steps(api, **change):
+        """`steps` is optional in the answer of GitHub, which gives the jobs of the run so."""
+        records = api.records
+
+        def listed(path, key=None):
+            rows = records(path, key)
+            if not path.endswith(f"/actions/runs/{RESOLVER_RUN}/jobs?filter=all"):
+                return rows
+            return [{**{name: row[name] for name in row if name != "steps"}, **change} for row in rows]
+
+        api.records = listed
+
+    def test_a_job_that_did_not_come_to_its_step_merged_nothing_and_said_nothing(self):
+        """No machine took it, or the one that did had not begun that step. When a step started is optional too."""
         merging = {"name": "Resolve protected merge", "status": "queued", "conclusion": None}
-        for change in ({"steps": []}, {"steps": None}, {}, {"steps": [merging]}):
+        for change in (
+            *({"runner_id": machine, **none} for machine in (0, None) for none in ({"steps": []}, {"steps": None}, {})),
+            {"steps": [merging]},
+        ):
             with self.subTest(change):
                 api = self.cut(late_merge())
-                records = api.records
-
-                def listed(path, key=None, records=records, change=change):
-                    rows = records(path, key)
-                    if not path.endswith(f"/actions/runs/{RESOLVER_RUN}/jobs?filter=all"):
-                        return rows
-                    return [{**{name: row[name] for name in row if name != "steps"}, **change} for row in rows]
-
-                api.records = listed
+                self.with_steps(api, **change)
                 self.assertEqual((self.ends(review_run(), api, number=2)[0][0], api.merges()), ("7", [PR]))
                 self.assertEqual([path for path in api.asked if "/check-runs/" in path], [])
+
+    def test_of_one_whose_steps_are_missing_nobody_knows_where_it_stopped(self):
+        """A machine took it, so it can have merged. What it said is asked for, and then the time."""
+        for change in ({"steps": []}, {"steps": None}, {}):
+            for waker, other in (
+                (pipeline(8, head_branch="decoy"), still_open(8, head=head_of("decoy"))),
+                (review_run(), still_open(12, head=head_of(sha=NOW))),
+            ):
+                for merged_at, notes in ((LATE, {}), ("2026-12-24T02:05:27Z", {1: [("Merge asked for", f"#{PR}")]})):
+                    with self.subTest(change, waker=waker["name"], named=bool(notes)):
+                        api = self.cut(other, seven={**MADE, "merged_at": merged_at})
+                        api.notes = notes
+                        self.with_steps(api, **change)
+                        given, _ = self.ends(waker, api, number=2)
+                        self.assertEqual((given[:2], api.merges()), (("7", MERGED), []))
 
     def test_the_span_is_that_of_the_attempt_that_was_cut(self):
         """The one that spoke ran as 3 was merged, and the one that was cut ran later."""
@@ -299,6 +444,29 @@ class WhatAJobMergedMeanwhile(Played):
                         given, _ = self.ends(waker, api, number=2)
                         self.assertEqual((given[:2], api.merges()), (("7", MERGED), []))
 
+    def test_the_older_head_of_a_review_tells_nothing_while_its_pull_request_is_open(self):
+        """The branch moved on since the review read it, and 8 has the head of before. The run judges 7 first, at the
+        head of now, so the merge of 8 can be that of another run."""
+        old = "1" * 40
+        theirs = late_merge(number=8, head=head_of("decoy", old))
+        for first in (False, True):
+            with self.subTest(first=first):
+                api = self.cut(theirs, first=first)
+                error, _ = self.ends(review_run(601, head=old), api, number=2)
+                self.is_red(error, UNSURE.replace("#3", "#8"))
+                self.assertEqual(api.merges(), [])
+        # Nothing is open at another head than its own: then it came for that head, which can be the one of now.
+        closed = {"state": "closed"}
+        for name, others, seven in (
+            ("nothing", [theirs], closed),
+            ("one of that head", [theirs, still_open(9, head=head_of("third", old))], closed),
+            ("7, and both are at the head of now", [late_merge(number=8, head=head_of("decoy"))], None),
+        ):
+            with self.subTest(name):
+                api = self.cut(*others, seven=seven)
+                self.no_push_of(THEIRS, api)
+                self.assertEqual(self.ends(review_run(601, head=old), api, number=2)[0][:2], ("8", THEIRS))
+
     def test_the_branch_tells_nothing_of_a_run_that_a_gate_or_a_pipeline_woke(self):
         """That run merges the head that was judged and no other. A later head of its pull request was merged by the run
         which that head woke."""
@@ -313,6 +481,7 @@ class WhatAJobMergedMeanwhile(Played):
         for name, seven, waker in (
             ("its branch is gone", {"state": "closed", "head": head_of("x", NOW)}, review_run(601, branch="gone")),
             ("the one that it came for was closed", {"state": "closed"}, review_run()),
+            ("another run had merged it before", {**MADE, "merged_at": "2026-12-24T01:00:00Z"}, review_run()),
         ):
             with self.subTest(name):
                 api = self.cut(late_merge(), seven=seven)
@@ -346,7 +515,7 @@ class WhatIsOlderThanTheEvent(Played):
         return api
 
     def test_an_answer_that_is_older_than_the_event_is_none(self):
-        for waker, times in ((gate_run(id=5), 5), (pipeline(), 1), (review_run(), 1)):
+        for waker, times in ((gate_run(id=5), 5), (review_run(), 1)):
             said = f"GitHub GET /repos/{REPO}/actions/runs/{waker['id']}: the run as it was before it ended. "
             for number, now in (
                 (1, self.STARTED),
@@ -362,6 +531,60 @@ class WhatIsOlderThanTheEvent(Played):
                         self.is_red(error, f"{said}Run this job again")
                         self.assertEqual((api.merges(), out), ([], ""))
 
+    def test_of_a_pipeline_the_number_of_its_pull_request_alone_is_read(self):
+        """It has it from its start on, and no merge rests on that run: main got the check that it gives."""
+        for now in (self.STARTED, {**self.STARTED, "run_attempt": 1}, {"run_attempt": 1, "conclusion": "failure"}):
+            for others in ([], [still_open(8, head=head_of("decoy"))]):
+                with self.subTest(now, others=len(others)):
+                    waker = pipeline(run_attempt=2)
+                    api = self.older(waker, now)
+                    for one in others:
+                        api.another(**one)
+                    self.assertEqual(self.ends(waker, api)[0], ("7", MERGED, "true"))
+
+    def test_the_jobs_as_they_were_are_no_answer(self):
+        """GitHub gives the run as it ended, and can still give its jobs as they were before that end."""
+        went_on = [review_job("Claude review budget"), review_job("Claude review input"),
+                   review_job(VERDICT_AS_WRITTEN, None)]  # fmt: skip
+        for name, number, jobs in (
+            ("it goes on", 1, went_on),
+            ("none is there", 1, []),
+            ("those of the attempt before", 2, [verdict_job("block")]),
+            ("both, and the last goes on", 2, [verdict_job("block"), review_job(VERDICT_AS_WRITTEN, None, attempt=2)]),
+        ):
+            with self.subTest(name):
+                waker, api = review_run(run_attempt=number), self.github()
+                api.reviews[600], api.jobs_of[600] = waker, jobs
+                error, _ = self.ends(waker, api)
+                said = f"GitHub GET /repos/{REPO}/actions/runs/600/jobs?filter=all: as it was before the run ended"
+                self.is_red(error, f"{said}. Run this job again")
+                self.assertEqual(api.merges(), [])
+        ended = [review_job(VERDICT_AS_WRITTEN, None), verdict_job("approve", attempt=2)]
+        waker, api = review_run(run_attempt=2), self.github()
+        api.reviews[600], api.jobs_of[600] = waker, ended
+        self.assertEqual(self.ends(waker, api)[0], ("7", MERGED, "true"))
+
+    def test_a_list_of_the_runs_without_the_one_that_ended_is_no_answer(self):
+        """What it gives as the last one is another, or none. To wait for a gate of this head would be to wait for the
+        end that is here."""
+        ended, failed = gate_run(id=59), gate_run(id=9, conclusion="failure")
+        listed = f"/repos/{REPO}/actions/workflows/gate.yml/runs?head_sha={HEAD}&event=pull_request"
+        for before in ([], [failed], [gate_run(id=9)]):
+            for waker in (ended, review_run()):
+                with self.subTest(before=[run["conclusion"] for run in before], waker=waker["name"]):
+                    api = Github([*before, ended])
+                    records = api.records
+                    api.records = lambda path, key=None, records=records: [
+                        row for row in records(path, key) if path != listed or row["id"] != 59
+                    ]
+                    end, _ = self.ends(waker, api)
+                    if waker is ended:
+                        self.is_red(end, f"GitHub GET {listed}: as it was before the run ended. Run this job again")
+                        self.assertEqual(api.merges(), [])
+                    else:
+                        # A review knows of no gate: the end of that one asks again.
+                        self.assertEqual(isinstance(end, self.ns["Held"]), before != [gate_run(id=9)])
+
     def test_a_later_attempt_is_waited_for(self):
         for now, said in (
             ({**self.STARTED, "run_attempt": 2}, RUNS),
@@ -372,10 +595,10 @@ class WhatIsOlderThanTheEvent(Played):
                 self.assertEqual((type(error), str(error)[: len(said)]), (self.ns["Held"], said))
 
     def test_another_run_that_goes_on_is_waited_for(self):
-        """The one that ended is not the last of the pull request."""
+        """The one that ended is not the last of the pull request, whose number begins as its own does."""
         for waker in (gate_run(id=5), pipeline(), review_run()):
             with self.subTest(waker["name"]):
-                error, _ = self.ends(waker, self.github(gates=[gate_run(id=9, **self.STARTED)]))
+                error, _ = self.ends(waker, self.github(gates=[gate_run(id=51, **self.STARTED)]))
                 self.assertEqual((type(error), str(error)), (self.ns["Held"], RUNS))
 
     def test_the_run_as_it_ended_merges(self):

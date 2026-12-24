@@ -65,17 +65,19 @@ def pull_requests_of(woken, attempt, repository):
 
 def _turns(woken, ours, before):
     """The pull requests of the run, by their number, and those that main got by its earlier attempts, by the turn that
-    the table gives to each. One that is known by its time alone is this run's own when the run came for it: for its
-    head, or, of a review, for its branch, which can have moved on since."""
+    the table gives to each. When none was named, one that is known by its time is this run's own if the run came for
+    it: for its head, or, of a review, for its branch, which can have moved on since. The review then has a second head,
+    and while one is open at the other of the two, the run was as likely merging that one."""
     # A branch can have one that was merged and one that is open now. sorted() keeps the order of equals.
     own = [pr["number"] for pr in sorted(filter(woken.is_own, ours.values()), key=lambda pr: pr["state"] != "open")][:1]
+    open_at = {pr["head"]["sha"] for pr in ours.values() if pr["state"] == "open"}
     came_for = {
         number
         for number, pr in before.meanwhile.items()
-        if pr["head"]["sha"] in woken.heads or (woken.by_review and woken.is_own(pr))
+        if (woken.by_review and woken.is_own(pr))
+        or (pr["head"]["sha"] in woken.heads and open_at <= {pr["head"]["sha"]})
     }
-    merged_here = came_for | before.named.keys()
-    one_is_open = any(pr["state"] == "open" for pr in ours.values())
+    merged_here = before.named.keys() or came_for
     turns = {"alone": [], "unsure": [], "first": [], "later": [], "left_out": []}
     for number, pr in {**ours, **before.meanwhile, **before.named}.items():
         turn = PROVED.answer(
@@ -83,7 +85,7 @@ def _turns(woken, ours, before):
             number in merged_here,
             number in before.meanwhile,
             bool(merged_here),
-            one_is_open,
+            bool(open_at),
             number in own,
             pr["state"] == "open",
         )

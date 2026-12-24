@@ -64,8 +64,8 @@ class Beside(MetaPathFinder):
 sys.meta_path.insert(0, Beside)
 
 import claude_verdict
-from earlier_attempts import MERGER, Attempt, names_its_merge, nothing_says
-from gate_run import PROVED, awaits_a_pipeline, gate_of, woken_by
+from earlier_attempts import MERGER, Attempt, asks_for, names_its_merge, nothing_says, was_refused
+from gate_run import PROVED, awaits_its_check, gate_of, woken_by
 from github_rest import GitHub, Held, PostMergeError, Refused, full_sha, one_line, require
 from low_risk import is_low_risk
 from merge_hold import Asked, Wake, judges_pull_requests, merge_outcome, tester_of, thread_holds
@@ -239,34 +239,34 @@ NOT_MERGEABLE, HEAD_MOVED = 405, 409
 # is expected.`, or for several "2 of 2 required status checks have not succeeded: 1 expected and 1 pending."
 # source: https://github.com/renovatebot/renovate, lib/modules/platform/github/index.ts; the messages of GitHub quoted
 # in nextcloud/circles#3241, spacedentist/spr#154 and BernydotJar/LUMA#104
-REQUIRED_CHECK = re.compile(r"required status checks? ", re.IGNORECASE)
+REQUIRED_CHECK = re.compile(r'required status checks? (?:"([^"]+)")?', re.IGNORECASE)
 # What a person does when no run that is to come asks for the merge again.
 ONCE_MORE = "Run this job again. If it is refused again, the page of the pull request says what is missing"
 
 
 def _waits_for_its_check(exc, head, repository, api):
-    """The merge that GitHub refused for a check that main requires, as a wait while a Pipeline of the head is to bring
-    that check. Once the last one succeeded its end is no more to come, and GitHub answers as before that end."""
+    """The merge that GitHub refused for a check that main requires, as a wait while a run of the head is to bring that
+    check. Once the last one succeeded its end is no more to come, and GitHub answers as before that end."""
     said = f"GitHub refused the merge, for a check that main requires has not succeeded ({exc})"
     try:
-        is_to_come = awaits_a_pipeline(head, repository, api)
+        is_to_come = awaits_its_check(REQUIRED_CHECK.search(exc.why)[1], head, repository, api)
     except FAILURES as fault:
         return Refused(f"{said}, and nothing says whether it is still to come: {fault}. {ONCE_MORE}", exc.status)
     if is_to_come:
         return Held(f"merge held: {said}")
-    return Refused(f"{said}, though the last Pipeline of this head did. {ONCE_MORE}", exc.status)
+    return Refused(f"{said}, and no gate and no Pipeline is to end that would bring it. {ONCE_MORE}", exc.status)
 
 
 def merged_meanwhile(exc, pr, repository, api):
     """The commit of a merge that someone made since the pull request was read, which GitHub refuses to make again.
 
-    Without one, the refusal is a wait when a run that is to come asks for the merge again. Main requires the Pipeline's
-    `merge` until the ruleset is applied, and the end of a Pipeline wakes the resolver. A branch that moved on has a
-    gate of its new head, and a pull request that was closed or made a draft since it was read has a Pipeline when it is
-    back. Nothing comes after any other refusal, as when main moved while GitHub merged ("Base branch was modified"), or
-    of one that is of another branch than main by now, so the run is red unless another pull request of the commit is
-    merged: main lacks nothing of this one then. When nothing says whether it was merged, or by which commit, the error
-    is no refusal: the run stops, as after a request without an answer."""
+    Without one, the refusal is a wait when a run that is to come asks for the merge again. The one that gives a check
+    which main requires does, by its end. A branch that moved on has a gate of its new head, and a pull request that was
+    closed or made a draft since it was read has a Pipeline when it is back. Nothing comes after any other refusal, as
+    when main moved while GitHub merged ("Base branch was modified"), or of one that is of another branch than main by
+    now, so the run is red unless another pull request of the commit is merged: main lacks nothing of this one then.
+    When nothing says whether it was merged, or by which commit, the error is no refusal: the run stops, as after a
+    request without an answer."""
     if exc.status == NOT_MERGEABLE and REQUIRED_CHECK.search(exc.why):
         raise _waits_for_its_check(exc, pr["head"]["sha"], repository, api) from exc
     said = f"GitHub refused the merge ({exc})"
@@ -291,6 +291,9 @@ def merged_meanwhile(exc, pr, repository, api):
 
 def merge(pr, repository, api):
     """Asks GitHub for the merge. Whether someone else had made it by then, and its commit."""
+    # Out of Python's hands before GitHub is asked: this process can be killed while the merge is made, and then a later
+    # attempt finds it by this line.
+    print(asks_for(pr["number"]), flush=True)
     try:
         result = api.request(
             "PUT",
@@ -300,7 +303,6 @@ def merge(pr, repository, api):
     except Refused as exc:
         return True, merged_meanwhile(exc, pr, repository, api)
     require(result.get("merged") is True, "GitHub did not confirm a completed merge")
-    # Before anything else can fail, and out of Python's hands at once: a later attempt finds the merge by this line.
     print(names_its_merge(pr["number"]), flush=True)
     return False, full_sha(result.get("sha"))
 
@@ -331,19 +333,20 @@ def judge(number, head, repository, api):
     would leave the commit of its merge without a test.
 
     A gate can be started again, and a pull request opened again, while the review is read. So the last gate is read
-    once more, right before the merge is asked. One that still runs, or that is newer, wakes the resolver by its end."""
+    once more, right before the merge is asked. One that still runs wakes the resolver by its end. One that ended and
+    judged another merge may have done so already, so everything is asked again of that merge."""
     pr = api.request("GET", f"/repos/{repository}/pulls/{number}")
     pr_identity(pr, repository, head)
     if pr.get("merged") is True:
         return pr
-    commit = gate_of(pr, repository, api)
+    commit, judged = gate_of(pr, repository, api), None
     with repository_of(f"{SERVER}{repository}.git") as git:
-        last = ready(Judged(pr, api, Git(git, head, commit)))
-    if last.get("merged") is True:
-        return last
-    if gate_of(last, repository, api) != commit:
-        raise Held("merge held: a newer gate of this pull request judged another merge meanwhile. Its end asks again")
-    return last
+        while commit != judged:
+            pr, judged = ready(Judged(pr, api, Git(git, head, commit))), commit
+            if pr.get("merged") is True:
+                return pr
+            commit = gate_of(pr, repository, api)
+    return pr
 
 
 class Tried(NamedTuple):
@@ -373,7 +376,10 @@ def tried(row, repository, api):
         return Tried(was_merged, let_in=True, answered=True, merged=True, pr=pr, sha=sha)
     except FAILURES as exc:
         # An answer that blames the request says that no merge was made. Any other failure says nothing of it.
-        return Tried(was_merged, let_in=True, answered=isinstance(exc, (Held, Refused)), error=exc)
+        refused = isinstance(exc, (Held, Refused))
+        if refused:
+            print(was_refused(row["number"]), flush=True)
+        return Tried(was_merged, let_in=True, answered=refused, error=exc)
 
 
 def resolve(event, repository: str, api: GitHub, attempt: Attempt):

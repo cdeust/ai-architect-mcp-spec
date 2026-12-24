@@ -157,7 +157,8 @@
     `main` as it is then, and asks the tables again. What the reviews say of the head is kept: it is
     what takes the time. The last gate is read once more too, after all the rest: it can have been
     started again meanwhile, and a pull request that was closed and opened again has a new one. The
-    merge waits when that gate has not ended well, or judged another merge than the first reading.
+    merge waits when that gate has not ended well. One that judged another merge than the first
+    reading is judged anew: all of this is read again for it.
 16. **Every review that is asked for has its run.** One runs at a time for a branch, and the others
     wait, up to 100 (`queue: max`). GitHub would otherwise keep the last one that came alone. That one
     can be of an older head, whose request ended later, and the newer head would then have no review.
@@ -461,7 +462,7 @@ What they teach:
 | **D** Another pull request on the same commit keeps this one from its merge | GitHub refuses the merge while a required check of the other one runs or has failed on the commit: this is its rule, and no setting of it. When that check succeeds, the resolver judges the pull requests that have the commit, one after the other, until it merges one. After a failure, a push to the branch gives a commit of its own |
 | **S** The gate of another pull request passes for that of this one | GitHub names the pull request in the gate, by its number, and `rattle/gate_run` proves that no other gate counts |
 | **T** An older gate that succeeded hides one that failed since | The last one of the pull request decides, whatever became of those before (`after_a_failure_nothing_merges`) |
-| **T** The last gate is started again while the resolver reads it, or while it reads the reviews | The run is read before its jobs and after them, and the last gate once more right before the merge: it holds the merge unless it ended well by then, on the merge that was judged first |
+| **T** The last gate is started again while the resolver reads it, or while it reads the reviews | The run is read before its jobs and after them, and the last gate once more right before the merge: it holds the merge unless it ended well by then, and one of another merge is judged anew |
 | **I** A test of a merge gets the token with which its history was read | Only the step that fetches has it. git asks `gh` for it when the server does, and keeps it nowhere |
 | **D** A pull request uses up the subscription | Only the owner's collaborators start a review, once for a head, three times for a branch |
 | **E** A session writes to the repository | No session has a permission that writes; the job that posts has no model |

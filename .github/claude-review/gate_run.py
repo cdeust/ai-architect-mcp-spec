@@ -12,7 +12,7 @@ from typing import NamedTuple
 
 from ci_review_runs import ran_on
 from claude_verdict import head_now, reviewed
-from github_rest import AfterItsEnd, Held, full_sha, require
+from github_rest import AfterItsEnd, Held, full_sha, require, runs_of
 from merge_hold import check_outcome
 
 
@@ -28,6 +28,9 @@ GATE = ".github/workflows/gate.yml"
 # refused (HTTP 405) and held, and the Pipeline's completion wakes the resolver
 # again. Once the ruleset is live this trigger only wakes it once more.
 PIPELINE = ".github/workflows/pipeline.yml"
+# The workflow whose runs give each check that main requires: `merge` by its protection, the others once its ruleset is
+# applied (docs/design/ruleset-main.json). The end of each of these runs wakes the resolver.
+CHECKS = {"merge": Path(PIPELINE).name, "gate-linux": Path(GATE).name, "gate-macos": Path(GATE).name}
 # The workflow that proves the decision tables of the head (docs/design/proved-ci-decisions.md).
 PROOF = "gate-proof.yml"
 # What ends the refusal of a run whose gate.yml is not that of main: GitHub runs the next one on a new merge with main.
@@ -71,9 +74,9 @@ def woken_by(event, repository, api):
     require(type(run) is int and run > 0, "invalid source run ID")
     require(type(attempt) is int and attempt > 0, "invalid source run attempt")
     path = f"/repos/{repository}/actions/runs/{run}"
-    api = AfterItsEnd(api, path, attempt)
     bound = reviewed(source)
     if bound is not None:
+        api = AfterItsEnd(api, path, attempt)
         heads = tuple(dict.fromkeys(map(full_sha, (head_now(bound, repository, api), bound[1]))))
         return Woken(heads, lambda pr: pr["head"]["ref"] == bound[0], by_gate=False, by_review=True, api=api)
     require(
@@ -81,9 +84,11 @@ def woken_by(event, repository, api):
         "source is no gate, no Pipeline and no review of a pull request",
     )
     head = full_sha(source.get("head_sha"))
-    # Nothing says that an event holds the workflows that its run called.
+    # Nothing says that an event holds the workflows that its run called. That run named them as it started, so any
+    # answer does here. What a merge rests on is asked later: the gate, whichever run woke the resolver.
     told = ran_on(api.request("GET", path), repository)
     by_gate = source["path"] == GATE
+    api = AfterItsEnd(api, path, attempt, runs_of(repository, Path(source["path"]).name, head))
     return Woken((head,), lambda pr: told is not None and pr["number"] == told[0], by_gate, by_review=False, api=api)
 
 
@@ -125,13 +130,12 @@ def gate_of(pr, repository, api):
     main as it is then, so an older one that succeeded stands in for none that failed or still runs. Another pull
     request can have the same commit: that of another branch, of a stranger, or of this branch into another base. Its
     gate judged another merge, so it is passed over. One that names none may be of this one, and its commit says why."""
-    actions = f"/repos/{repository}/actions"
-    asked = f"workflows/gate.yml/runs?head_sha={pr['head']['sha']}&event=pull_request"
-    newest_first = sorted(api.records(f"{actions}/{asked}", "workflow_runs"), key=lambda run: run["id"], reverse=True)
+    asked = runs_of(repository, Path(GATE).name, pr["head"]["sha"])
+    newest_first = sorted(api.records(asked, "workflow_runs"), key=lambda run: run["id"], reverse=True)
     last = next((run["id"] for run in newest_first if _whose(run, pr, repository) != "another"), None)
     run, whose, jobs = {}, None, []
     if last is not None:
-        run, jobs = _as_it_ended(f"{actions}/runs/{last}", api)
+        run, jobs = _as_it_ended(f"/repos/{repository}/actions/runs/{last}", api)
         whose = _whose(run, pr, repository)
     rests_on = PROVED.answer(
         "judged",
@@ -148,15 +152,21 @@ def gate_of(pr, repository, api):
     return commit
 
 
-def awaits_a_pipeline(head, repository, api):
-    """Whether the end of a Pipeline is still to bring this commit the check that main requires of it, and to wake the
-    resolver: one goes on, the last one did not end well, or none is there yet.
+def awaits_its_check(name, head, repository, api):
+    """Whether the end of a run is still to bring this commit a check that main requires of it, and to wake the
+    resolver: a run of the workflow that gives it goes on, the last one did not end well, or none is there yet.
 
-    Each is read by its number, for the one whose end woke the resolver can still be listed as it was before."""
-    actions = f"/repos/{repository}/actions"
-    asked = f"{actions}/workflows/pipeline.yml/runs?head_sha={head}&event=pull_request"
+    Without a name, for GitHub gives none when several are missing, the check is that of any of these workflows. No run
+    that wakes the resolver gives one that has another name."""
+    workflows = [CHECKS.get(name)] if name else dict.fromkeys(CHECKS.values())
+    return any(_is_to_end_well(runs_of(repository, one, head), repository, api) for one in workflows if one)
+
+
+def _is_to_end_well(asked, repository, api):
+    """Whether a run of this list is still to succeed. Each is read by its number, for the one whose end woke the
+    resolver can still be listed as it was before."""
     numbers = sorted(run["id"] for run in api.records(asked, "workflow_runs"))
-    runs = [api.request("GET", f"{actions}/runs/{number}") for number in numbers]
+    runs = [api.request("GET", f"/repos/{repository}/actions/runs/{number}") for number in numbers]
     return not runs or any(run["status"] != "completed" for run in runs) or runs[-1]["conclusion"] != "success"
 
 
