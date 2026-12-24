@@ -92,7 +92,7 @@ export function folded(token: string): string {
  * A word of a cut form: folded (`folded`), with each decimal digit of any
  * script written as its ASCII digit, so `２０２４Ｈ１`, `٢٠٢٤H1` and `2024H1`
  * are one word, as `２h３０` and `2h30` are one duration
- * (contradictory-requirement-rules.ts, digitsValue).
+ * (digits-value.ts).
  * source: review 1 of #333, note 2 (a word or a rejected glued token kept the
  * script of its digits, so `Release ２０２４H1 waits 2 s` and `Release 2024H1
  * waits 5 s` were two forms and were not compared); review 1 of #334, note 2

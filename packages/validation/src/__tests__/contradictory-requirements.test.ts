@@ -6,7 +6,8 @@
 import { describe, it, expect } from "vitest";
 import { isBlockingViolation } from "@prd-gen/core";
 import { validateDocument } from "../index.js";
-import { cutStatement, digitsValue, splitGlued, unitOf } from "../hard-output-rules/rules/contradictory-requirement-rules.js";
+import { cutStatement, splitGlued, unitOf } from "../hard-output-rules/rules/contradictory-requirement-rules.js";
+import { digitsValue } from "../hard-output-rules/rules/digits-value.js";
 import { asciiDigits, folded } from "../hard-output-rules/rules/minute-digits.js";
 
 type Sections = ReadonlyArray<{ type: "requirements" | "user_stories"; content: string }>;

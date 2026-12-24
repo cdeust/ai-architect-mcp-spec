@@ -52755,6 +52755,31 @@ function isMinuteDigits(spelling) {
   return digits2.length === 2 && digits2.every((d) => DECIMAL_DIGIT.test(d)) && digitValue(digits2[0]) <= 5;
 }
 
+// packages/validation/dist/hard-output-rules/rules/digits-value.js
+function digitsValue(spelling) {
+  const token = asciiDigits(spelling);
+  const separators = token.match(/[.,]/gu) ?? [];
+  const groups = token.split(/[.,]/u);
+  const kinds = new Set(separators);
+  const leadingZero = groups[0].startsWith("0");
+  let normalized;
+  if (kinds.size === 2) {
+    if (leadingZero)
+      return token;
+    const decimal = separators[separators.length - 1];
+    const at = token.lastIndexOf(decimal);
+    normalized = `${token.slice(0, at).replace(/[.,]/gu, "")}.${token.slice(at + 1)}`;
+  } else if (separators.length > 0 && !leadingZero && groups.slice(1).every((g) => g.length === 3) && (separators.length > 1 || separators[0] === ",")) {
+    normalized = groups.join("");
+  } else if (separators.length === 1) {
+    normalized = groups.join(".");
+  } else {
+    normalized = token;
+  }
+  const value = Number(normalized);
+  return Number.isFinite(value) ? String(value) : token;
+}
+
 // packages/validation/dist/hard-output-rules/rules/contradictory-requirement-rules.js
 var NUMBER_VALUES = /* @__PURE__ */ new Map([
   // EN
@@ -52852,29 +52877,6 @@ function unitOf(token) {
   if (word.length > 2 && word.endsWith("s") && UNITS.has(word.slice(0, -1)))
     return word.slice(0, -1);
   return null;
-}
-function digitsValue(spelling) {
-  const token = asciiDigits(spelling);
-  const separators = token.match(/[.,]/gu) ?? [];
-  const groups = token.split(/[.,]/u);
-  const kinds = new Set(separators);
-  const leadingZero = groups[0].startsWith("0");
-  let normalized;
-  if (kinds.size === 2) {
-    if (leadingZero)
-      return token;
-    const decimal = separators[separators.length - 1];
-    const at = token.lastIndexOf(decimal);
-    normalized = `${token.slice(0, at).replace(/[.,]/gu, "")}.${token.slice(at + 1)}`;
-  } else if (separators.length > 0 && !leadingZero && groups.slice(1).every((g) => g.length === 3) && (separators.length > 1 || separators[0] === ",")) {
-    normalized = groups.join("");
-  } else if (separators.length === 1) {
-    normalized = groups.join(".");
-  } else {
-    normalized = token;
-  }
-  const value = Number(normalized);
-  return Number.isFinite(value) ? String(value) : token;
 }
 function statementOf(text3) {
   return text3.split(" | ")[0].replace(/^[\s:–—-]+/u, "");

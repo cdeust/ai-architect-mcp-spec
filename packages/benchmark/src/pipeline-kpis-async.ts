@@ -24,7 +24,8 @@ import {
   type StepOutput,
 } from "@prd-gen/orchestration";
 import type { PipelineKpis, PipelineKpiInput } from "./pipeline-kpis.js";
-import { afterStepOf, cpuMillis, extractSectionKpis, parseSummaryKpis } from "./pipeline-kpis.js";
+import { afterStepOf, cpuMillis } from "./pipeline-kpis.js";
+import { extractSectionKpis, parseSummaryKpis } from "./state-kpis.js";
 import { extractMismatchEvents } from "./instrumentation.js";
 
 /**
