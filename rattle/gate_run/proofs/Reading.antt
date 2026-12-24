@@ -1,0 +1,65 @@
+-- The reader gets each decision itself from the printed table.
+
+from Rattle.decision_table.specs use Fits, is_in_line, read
+from Rattle.decision_table.specs.Lemmas.Reading use reads_back
+from Rattle.gate_run.specs use
+    judged, judged_cells, judged_of, judged_section, rests_name, table, whose, whose_cells,
+    whose_name, whose_of, whose_section
+from Rattle.gate_run.types use
+    Another, Gates, OnNone, OnThis, OnUnnamed, Rests, Run, This, Unnamed, Whose
+from Rattle.row_search.specs use answer_name, held, held_cells, held_section
+from Rattle.row_search.specs.Lemmas.Search use held_fits
+from Rattle.row_search.types use Tally
+from std.Bool use Bool, true
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+whose_name_fits : (it : Whose) → is_in_line (whose_name it) ≡ true
+whose_name_fits Another = refl
+whose_name_fits Unnamed = refl
+whose_name_fits This = refl
+
+rests_name_fits : (it : Rests) → is_in_line (rests_name it) ≡ true
+rests_name_fits OnNone = refl
+rests_name_fits OnUnnamed = refl
+rests_name_fits OnThis = refl
+
+whose_fits : Fits whose_section
+whose_fits = (refl, refl, refl, λ (cells : List Bool). whose_name_fits (whose (whose_of cells)))
+
+judged_fits : Fits judged_section
+judged_fits = (refl, refl, refl, λ (cells : List Bool). rests_name_fits (judged (judged_of cells)))
+
+pub reads_held : (it : Tally)
+    → read held_section.name (held_cells it) table ≡ some (answer_name (held it))
+reads_held it =
+    reads_back
+      []
+      held_section
+      [ whose_section, judged_section ]
+      (held_cells it)
+      tt
+      held_fits refl
+
+pub reads_whose : (it : Run)
+    → read whose_section.name (whose_cells it) table ≡ some (whose_name (whose it))
+reads_whose it =
+    reads_back
+      [ held_section ]
+      whose_section
+      [ judged_section ]
+      (whose_cells it)
+      ((refl, held_fits), tt)
+      whose_fits refl
+
+pub reads_judged : (it : Gates)
+    → read judged_section.name (judged_cells it) table ≡ some (rests_name (judged it))
+reads_judged it =
+    reads_back
+      [ held_section, whose_section ]
+      judged_section
+      []
+      (judged_cells it)
+      ((refl, held_fits), ((refl, whose_fits), tt))
+      judged_fits refl

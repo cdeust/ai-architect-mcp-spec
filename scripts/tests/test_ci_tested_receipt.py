@@ -8,6 +8,7 @@ subject bytes the protected signer wrote.
 import hashlib
 import json
 from pathlib import Path
+from types import SimpleNamespace
 import unittest
 
 from resolver_played import HEAD, OLD_HEAD, REPO, resolver
@@ -177,14 +178,16 @@ class ObservationNeverDecides(unittest.TestCase):
             raise AssertionError("resolve() consulted the receipt")
         merged = []
         self.ns.update(
-            source_run=lambda *_: {"head_sha": HEAD, "woken_by_review": False},
-            pull_request_of=lambda *_: (7, {"merged": False, "number": 7, "head": {"ref": "x", "sha": HEAD},
-                                            "base": {"repo": {"full_name": REPO}}}),
+            woken_by=lambda *_: SimpleNamespace(head=HEAD, by_gate=True),
+            pull_requests_of=lambda *_: [7],
+            pr_identity=lambda *_: None,
+            gate_of=lambda *_: "c" * 40,
             merge_open_pr=lambda *_: merged.append(True) or "b" * 40,
             _confirm_pr_merge=lambda *_: None,
             observe_receipt=forbidden,
         )
-        result = self.ns["resolve"]({}, REPO, None, False)
+        pull = {"merged": False, "number": 7, "head": {"ref": "x", "sha": HEAD}, "base": {"repo": {"full_name": REPO}}}
+        result = self.ns["resolve"]({}, REPO, SimpleNamespace(request=lambda *_: pull), False)
         self.assertEqual((result["run_tests"], merged), ("true", [True]))
 
     def test_main_returns_the_decision_whatever_the_observation_does(self):

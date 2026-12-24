@@ -1,6 +1,7 @@
 The code and its `specs` say the same, and a theorem about them is false.
 
 gate_acceptance: meaning of touches: a place that ends before a changed line touches it.
+gate_run: meaning of whose: the gate of another pull request is one of this one.
 job_retry: meaning of job: a job that somebody cancelled before it had a runner is stopped.
 lane_shares: meaning of misplaced: two mutants of one span may be in two lanes.
 merge_hold: meaning of check: a check that failed is one that passed.
@@ -12,6 +13,7 @@ story_points: meaning of amount: an amount counts under any header.
 verification_policy: meaning of status: a check that the policy asks about has no effect when it fails.
 
 Refused: gate_acceptance/proofs/Acceptance.antt
+Refused: gate_run/proofs/Runs.antt
 Refused: job_retry/proofs/Requests.antt
 Refused: lane_shares/proofs/Certificate.antt
 Refused: merge_hold/proofs/Holds.antt
@@ -40,6 +42,24 @@ Refused: verification_policy/proofs/Properties.antt
 +touches it = answer it.begins_by_last
  
  -- A test saw it, or the source says why no test can.
+--- a/gate_run/src/main.rt
++++ b/gate_run/src/main.rt
+@@ -57,5 +57,5 @@
+         return Whose::Unnamed;
+     }
+-    if it.same_number { Whose::This } else { Whose::Another }
++    Whose::This
+ }
+ 
+--- a/gate_run/specs/Lib.antt
++++ b/gate_run/specs/Lib.antt
+@@ -22,5 +22,5 @@
+ abbrev pub whose : Run → Whose
+ whose it =
+-    cond (fits it) (cond it.names_one (cond it.same_number This Another) Unnamed) Another
++    cond (fits it) (cond it.names_one This Unnamed) Another
+ 
+ -- ---- All of them
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
 @@ -54,5 +54,5 @@

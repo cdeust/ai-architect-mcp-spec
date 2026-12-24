@@ -167,14 +167,23 @@
     merged. So it is known by its name, which no person's account can take. Dependabot starts none:
     its low-risk updates merge by rule, and the owner merges the others by hand. The pull request of
     anybody else is as if it were not there.
-18. **A pull request is known by its branch and its commit.** Another branch can be put on the head of
-    a pull request, and have one of its own. GitHub gives a run the open pull requests of its branch
-    and those of its commit alike
-    ([`pull_requests`](https://docs.github.com/en/rest/actions/workflow-runs#get-a-workflow-run)). So
-    the review and the resolver ask for those of the branch
-    ([`head`](https://docs.github.com/en/rest/pulls/pulls#list-pull-requests)), which has one open
-    into `main` at most, and the gate that the resolver takes is that of the branch, in this
-    repository.
+18. **A pull request is known by its number, and a commit says nothing of it.** Another branch can be
+    put on the head of a pull request and have one of its own, and the same branch can have a second
+    one into another base. GitHub gives a run the open pull requests of its branch and those of its
+    commit alike
+    ([`pull_requests`](https://docs.github.com/en/rest/actions/workflow-runs#get-a-workflow-run)), so
+    that list is not read.
+    - A request for a review gives its branch and its commit. The review asks for the pull request of
+      that branch into `main`
+      ([`head` and `base`](https://docs.github.com/en/rest/pulls/pulls#list-pull-requests)): GitHub
+      opens no second one while the first is open.
+    - A gate is that of the pull request whose number GitHub writes in it, in the `ref` of the
+      workflows that it called (`refs/pull/<number>/merge`). It judged the merge of that one, and the
+      merge of another is another commit. The rule is proved: `rattle/gate_run`.
+    - A check is kept with the commit, whatever pull request it ran for. While that of another one runs
+      there, GitHub refuses the merge. So the run that ends lets the resolver judge its own pull request
+      first, then each other one that is open on the commit, each by its own gate and its own reviews.
+      One that is merged already is looked at for its own runs alone.
 
 ### Decisions, each proved
 
@@ -331,7 +340,7 @@ decisions were proved: part 1 named a Blocker, part 2 gave no answer, and the ne
 told, because the result kept the Blockers it was given and none that it had found. It keeps those of
 every valid answer now.
 
-Independent reviews of pull request 522 found eight more here, on 24 December 2026. Each has a test
+Independent reviews of pull request 522 found eleven more here, on 24 December 2026. Each has a test
 that fails without its fix:
 
 - One part named a Blocker and the job of another failed. The last job did not run, so the Blocker
@@ -342,11 +351,19 @@ that fails without its fix:
 - The comment said nothing of a session that failed. It now names what the others found.
 - A pull request that took a terminal control character out of a file was refused for it, so nothing
   could ever clean `main`.
-- A file committed in a folder where a workflow writes was read as one that the workflow wrote. Such a
-  file is refused now.
+- A file committed in a folder where a workflow writes ended every review after its merge, or was read
+  as one that the workflow wrote. Such a file is refused now.
 - Two open pull requests on one commit, of two branches: neither had a review, since the request was
   known by its commit alone, and the resolver refused both. Whoever may write here could hold a pull
   request so. The successful gate of a fork on that commit held it too, when it was the newest.
+- The first fix of that one knew a gate by its branch and its commit. The gate of a second pull request
+  of the same branch, into a branch that stood on an older `main`, then let the first one in though its
+  own gate had failed. Both were played on real repositories before the merge of this change.
+- Once the first pull request was merged, the gate of that second one tested the merge again, and closed
+  again an issue that a person had opened since.
+- A path, or the name of a branch, a step or an artifact, with U+2028 in it ended the reading of
+  GitHub's answer: Python takes that character for the end of a line. One such branch stopped the program
+  that starts lost jobs again, for every run, and no review of it counted.
 
 The last job that runs whatever became of the sessions opened others, found the same day before the
 merge by an automated security review, by the model of the histories and by a second reading of the
@@ -405,7 +422,9 @@ What they teach:
 | **S** An older approval passes for a session that failed since | GitHub says how the sessions ended the last time; anything but `success` for all gives no verdict |
 | **S** A run says that it answers the last request | Only a review of this head, by the same four facts, ends the wait |
 | **I** The diff makes the model leak a credential | No shell, no web, no read outside the checkout; an answer with the shape of a credential is withheld |
-| **D** Another pull request on the same commit keeps this one from its review and its merge | Each is known by its branch too, and its gate by the repository of the branch |
+| **D** Another pull request on the same commit keeps this one from its review | A review is asked for by the branch, and only of what goes into `main` |
+| **D** Another pull request on the same commit keeps this one from its merge | GitHub refuses the merge while a required check of the other one runs or has failed on the commit: this is its rule, and no setting of it. When that check succeeds, the resolver judges every pull request that has the commit. After a failure, a push to the branch gives a commit of its own |
+| **S** The gate of another pull request passes for that of this one | GitHub names the pull request in the gate, by its number, and `rattle/gate_run` proves that no other gate counts |
 | **D** A pull request uses up the subscription | Only the owner's collaborators start a review, once for a head, three times for a branch |
 | **E** A session writes to the repository | No session has a permission that writes; the job that posts has no model |
 

@@ -77,6 +77,7 @@ a case that the examples had left out.
 | `job_retry` | What a job was to its run, whether somebody waits for the run, what is asked for it | `scripts/ci_job_retry.table.tsv` | `scripts/ci_job_retry.py` |
 | `story_points` | Whether a table has a column of story points | `packages/validation/src/hard-output-rules/rules/story-points.table.ts` | `sp-column-rule.ts` |
 | `merge_hold` | Whether a required job passed, whether a file judges pull requests, whether a thread holds, whether what the merge gives main was proved, whether to merge, and which run tests the commit of the merge | `.github/claude-review/merge-hold.table.tsv` | `.github/claude-review/merge_hold.py`, for the resolver |
+| `gate_run` | Whether a run is the gate of a pull request, and which one its merge rests on | `.github/claude-review/gate-run.table.tsv` | `.github/claude-review/gate_run.py`, for the resolver |
 | `review_hold` | Whether an attempt of a review was passed over, what a review says of the merge, and what holds it | `.github/claude-review/review-hold.table.tsv` | `.github/claude-review/claude_verdict.py`, for the resolver |
 | `review_request` | Whether a pull request of this author can start a model, whether a review can be asked for it, and whether a commit has one to review | `scripts/ci_review_request.table.tsv` | `scripts/ci_review_decisions.py`, for `ci_review_budget.py` |
 | `pull_review` | Whether to review, what the sessions are given and shown, the verdict, and what the next review is told | `scripts/ci_review_decisions.table.tsv` | `scripts/ci_review_decisions.py`, for [the reviews](reviews-of-any-size.md) |
@@ -250,7 +251,7 @@ rests on that sandbox:
   output, makes no other call to the system, and does not panic.
   `rattle/decision_table/specs/Lib.antt`, which says what printing is, is held the same way.
   `proofs/Lib.antt` has to begin with the header and `mod Guarantee`: a claim that is not a part of
-  the proofs, or is in a comment, would be checked by nothing. The ten programs have this one
+  the proofs, or is in a comment, would be checked by nothing. The eleven programs have this one
   claim. None reads anything, so no other claim is allowed.
 - **A program gets an empty environment**, by `env -i`.
 - **A weakened set changes sources, and nothing else.** Before anything is built, `git apply
@@ -648,6 +649,7 @@ commits. The certificate says the first of these, and the signed manifest the la
 | A pull request is merged exactly when each required job passed, it is open and no draft, neither title nor label holds it, it changes no file that judges it, it is low-risk or its reviews leave it free, no thread holds it, `main` has the rules of the job and had the gate that judged it, that gate ran by the files of `main`, and what it gives `main` was proved | Proved, any number of jobs, labels, files and threads | `merged_only_if_all_allow`, `merged_if_all_allow` |
 | Of the answers of the table, one alone is a failure: the rules of the job are old ones. A pull request that is closed, a draft, or held by its title or a label waits, and the word of each answer says which it is | Proved, any number of labels | `only_old_rules_end_red`, `what_is_not_ready_waits`, `a_failure_is_named`, `what_waits_is_named` |
 | What the merge gives `main` to decide by was proved exactly when it is what the gate judged, or what `main` has | Proved; each alone is enough, and neither is not | `proved_is_judged_or_mains`, `what_was_judged_is_proved`, `what_main_has_is_proved`, `neither_is_stale` |
+| A pull request is merged on a gate that succeeded on its branch and at its head, and that GitHub says ran for it. The gates of the other pull requests that have its commit merge nothing, and it waits for one of its own | Proved, any number of runs | `merged_on_its_own_gate`, `the_gates_of_others_merge_nothing`, `it_waits_only_for_a_gate`, `named_for_another`, `its_own_gate_comes_first`, `this_is_all`, `all_is_this` |
 | Nothing but a low-risk update is merged that its reviews do not leave free | Proved | `merged_on_its_reviews` |
 | What a request for a review is of is one pull request, a candidate and no draft, and the branch has no other candidate; and one that is so is found, wherever it is in the list. Only an author whom the repository trusts and its app are admitted, and the pull request of anybody else changes nothing of what is found | Proved, any number of pull requests | `what_is_found_is_alone`, `what_is_alone_is_found`, `anybody_else_is_a_stranger`, `a_stranger_changes_nothing` |
 | The reviews leave a merge free exactly when a run took up the last request for one of this head, none of them goes on, the last one approves the change as it is, and so does each one of another head that no later review was given | Proved, any number of runs and reviews | `free_only_if_all_allow`, `free_if_all_allow`, `what_was_asked_for_holds`, `an_older_review_is_silent` |
@@ -670,7 +672,7 @@ commits. The certificate says the first of these, and the signed manifest the la
 | The proof is left out exactly when a record is kept | Proved, any number of records | `what_is_left_out_was_proved`, `what_was_proved_is_left_out`, `what_others_leave_is_nothing`, `one_is_enough`, `without_a_record_it_is_needed` |
 | The proof of a run stands exactly when its job succeeded and it is of the commit that the run tested | Proved | `what_stands_is_of_the_tested`, `the_proof_of_the_tested_stands`, `the_proof_of_another_is_named_so` |
 | Whether some row of a list counts | Proved, any number of rows | `found_is_some_row`, `some_row_is_found`, `none_counts`, `none_is_found` |
-| Each program writes its table and does nothing else | Proved, for each of the nine. The text of this claim is held by its digest | `its_claim` |
+| Each program writes its table and does nothing else | Proved, for each of the eleven. The text of this claim is held by its digest | `its_claim` |
 | How each section is read back | Proved for the rule of the readers | `reads_<section>`, on `reads_back` of `decision_table` |
 | The committed tables are the printed ones | Compared byte for byte in each run | `scripts/ci-rattle.sh` |
 
@@ -694,7 +696,8 @@ commits. The certificate says the first of these, and the signed manifest the la
 | Where the diff of a review starts, and where the head leaves `main` when the merge is asked for | GitHub's comparison, in `ci_review_input.py`; `git merge-base`, in `merge_result.py` | Whether the review read the change as it is |
 | The change of each file, what of it was shown, and the answer about each part | git, the results that the reviews keep, and the shape that an answer must have ([what this does not show](reviews-of-any-size.md)) | The facts of `pull_review` |
 | Which runs a push of `main` started for the commit of a merge, and where each is | GitHub's record of the runs, read once. One that GitHub does not list yet can cause the same tests twice | The facts of `push_run` |
-| Which pull request a run is of, and which gate its head had | GitHub's answers, `pull_request.py` and `gate_run.py`: those of the branch and the commit, in this repository | The one that the facts of a merge are asked of |
+| Which pull requests a run can let in, and which runs have their commit | GitHub's answers, `pull_request.py` and `gate_run.py`: the pull requests of this repository that go into `main` and have the commit as their head, and the runs of the gate at that commit | The ones that the facts of a merge are asked of |
+| Which pull request a gate ran for | GitHub's record of the run: the number in the `ref` of each workflow that it called, when each was taken from the commit of the run | The facts `names_one` and `same_number` of `gate_run` |
 | Whether a dependency update is low-risk | `low_risk.py`: Dependabot's identity, a minor or patch version, the files that git says it changes, and those that the `ci.json` of `main` allows | The fact "low-risk" |
 | The files that the merge changes in `main`, and those that the judged commit had otherwise than its first parent | `git diff-tree`, `merge_result.py` | The names |
 | The review threads | GitHub's GraphQL answer, `pull_request.py` | Whether each is resolved, and what its author is to the repository |

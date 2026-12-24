@@ -83,7 +83,7 @@ def reason(file: str, why: str) -> str:
     """Why no model is called, for the reader of the run."""
     cap, label = REVIEWS[file]["cap"], REVIEWS[file]["label"]
     if why == decisions.NO_PULL:
-        return "no open pull request of this repository by an author it trusts has this head"
+        return "the branch has no open pull request into main, by an author this repository trusts, with this head"
     if why == decisions.REVIEWED:
         return f"this head commit was already reviewed; the label {label} asks for one more review (ADR-1119)"
     if label is None:

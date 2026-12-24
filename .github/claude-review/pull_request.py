@@ -1,7 +1,5 @@
 """The pull request that the resolver judges, as GitHub gives it: its identity and its threads."""
 
-from urllib.parse import quote
-
 from github_rest import Held, PostMergeError, require
 
 
@@ -32,27 +30,33 @@ def pr_identity(pr, repository, head):
         raise Held("PR head advanced after testing")
 
 
-def pull_request_of(run, repository, api):
-    """The pull request that a run of the gate is of: that of its branch and its commit, the open one before one that
-    was merged or closed, and the last of those. All that can hold it is asked of this one afterwards.
+def pull_requests_of(woken, repository, api):
+    """The numbers of the pull requests that a run which completed can let in: its own, then each other one that is open
+    on the same commit.
 
-    GitHub gives a run the open pull requests of its branch and those of its commit alike. Another branch can be put on
-    the same commit, so the list says nothing, and the branch is asked for: it has one open pull request into main at
-    most. sources: https://docs.github.com/en/rest/actions/workflow-runs#get-a-workflow-run, `pull_requests`;
-    https://docs.github.com/en/rest/pulls/pulls#list-pull-requests, `head`"""
-    prefix = f"/repos/{repository}"
-    branch = quote(run["head_branch"], safe="")
-    asked = f"{prefix}/pulls?state=all&base=main&head={repository.split('/')[0]}:{branch}"
-    pulls = list(api.records(asked))
-    of_commit = [pr for pr in pulls if pr.get("head", {}).get("sha") == run["head_sha"]]
-    # GitHub gives the last one that was opened first, and sorted() keeps the order of equals.
-    found = sorted(of_commit or pulls, key=lambda pr: pr.get("state") != "open")
-    require(found, "source run is of no PR into main")
-    number = found[0].get("number")
-    require(type(number) is int and number > 0, "invalid PR number")
-    pr = api.request("GET", f"{prefix}/pulls/{number}")
-    pr_identity(pr, repository, run["head_sha"])
-    return number, pr
+    GitHub keeps a check with the commit, whatever pull request it ran for, so one that was pending can have held them
+    all. One that is merged is there for its own run alone, which may have to test the commit of the merge.
+    source: https://docs.github.com/en/rest/commits/commits#list-pull-requests-associated-with-a-commit: until the
+    commit is in main, those that are open and those that were merged; pull request 521 of this repository, whose branch
+    is deleted, is given for its head."""
+    ours = [
+        pr
+        for pr in api.records(f"/repos/{repository}/commits/{woken.head}/pulls")
+        if pr["head"]["sha"] == woken.head
+        and (pr["head"].get("repo") or {}).get("full_name") == repository
+        and pr["base"]["ref"] == "main"
+    ]
+    # A branch can have one that was merged and one that is open now. sorted() keeps the order of equals.
+    own = sorted(filter(woken.is_own, ours), key=lambda pr: pr["state"] != "open")[:1]
+    numbers = [pr["number"] for pr in own + [pr for pr in ours if pr not in own and pr["state"] == "open"]]
+    require(all(type(number) is int and number > 0 for number in numbers), "invalid PR number")
+    if not numbers:
+        # A new head has a gate and a review of its own, and the Pipeline runs again for one that is opened again.
+        raise Held(
+            "merge held: no pull request of this repository into main has this head now. It is that of a fork, it goes "
+            "into another branch, its branch moved on, or it was closed"
+        )
+    return numbers
 
 
 def review_threads(number, repository, api):

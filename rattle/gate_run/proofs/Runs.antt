@@ -1,0 +1,102 @@
+-- Which run a pull request is merged on, with any number of them on its commit.
+
+from Rattle.gate_run.specs use gates_of, is_this, is_unnamed, judged, whose
+from Rattle.gate_run.types use Another, Gates, OnNone, OnThis, OnUnnamed, Run, This, Unnamed
+from Rattle.row_search.specs use Among
+from Rattle.row_search.specs.Lemmas.Search use found_is_some_row, none_counts, none_is_found
+from std.Bool use Bool, false, true
+from std.List use List
+from std.Path use refl, ◌≡◌
+
+-- ---- One run
+
+-- The gate of a pull request succeeded, on its branch and at its commit, and GitHub says that it ran for it.
+abbrev pub IsOfThis : Run → Type 0
+IsOfThis it =
+    (it.is_gate ≡ true) × (it.ended_well ≡ true) × (it.from_here ≡ true) × (it.same_branch ≡ true)
+    × (it.same_head ≡ true) × (it.names_one ≡ true) × (it.same_number ≡ true)
+
+pub this_is_all : (it : Run) → whose it ≡ This → IsOfThis it
+this_is_all it is = grind_qf
+
+pub all_is_this : (it : Run) → IsOfThis it → whose it ≡ This
+all_is_this it (a, b, c, d, e, f, g) = grind_qf
+
+-- One that GitHub says ran for another pull request is that one's, whatever else is the same.
+pub named_for_another : (it : Run)
+    → it.names_one ≡ true
+    → it.same_number ≡ false
+    → whose it ≡ Another
+named_for_another it named other = grind_qf
+
+counted_is_this : (it : Run) → is_this it ≡ true → IsOfThis it
+counted_is_this it is = grind_qf
+
+another_is_not_this : (it : Run) → whose it ≡ Another → is_this it ≡ false
+another_is_not_this it is = grind_qf
+
+another_is_not_unnamed : (it : Run) → whose it ≡ Another → is_unnamed it ≡ false
+another_is_not_unnamed it is = grind_qf
+
+neither_is_another : (it : Run)
+    → is_this it ≡ false
+    → is_unnamed it ≡ false
+    → whose it ≡ Another
+neither_is_another it this unnamed = grind_qf
+
+-- ---- All of them
+
+rests_on_this : (it : Gates) → judged it ≡ OnThis → it.some_this ≡ true
+rests_on_this it is = grind_qf
+
+rests_on_unnamed : (it : Gates) → judged it ≡ OnUnnamed → it.some_this ≡ false
+rests_on_unnamed it is = grind_qf
+
+rests_on_none : (it : Gates)
+    → judged it ≡ OnNone
+    → (it.some_this ≡ false) × (it.some_unnamed ≡ false)
+rests_on_none it is = grind_qf
+
+none_is_waited_for : (it : Gates)
+    → it.some_this ≡ false
+    → it.some_unnamed ≡ false
+    → judged it ≡ OnNone
+none_is_waited_for it this unnamed = grind_qf
+
+-- What a pull request is merged on is a gate of its own, wherever it is in the list.
+pub merged_on_its_own_gate : (runs : List Run)
+    → judged (gates_of runs) ≡ OnThis
+    → (one : Run) × Among one runs × IsOfThis one
+merged_on_its_own_gate runs is =
+    let (one, among, counts) = found_is_some_row is_this runs (rests_on_this (gates_of runs) is) in
+    (one, among, counted_is_this one counts)
+
+-- However many gates of others succeeded on its commit, it waits for one of its own.
+pub the_gates_of_others_merge_nothing : (runs : List Run)
+    → ((one : Run) → Among one runs → (one.names_one ≡ true) × (one.same_number ≡ false))
+    → judged (gates_of runs) ≡ OnNone
+the_gates_of_others_merge_nothing runs others =
+    let theirs : (one : Run) → Among one runs → whose one ≡ Another =
+        λ one among. named_for_another one (others one among).0 (others one among).1 in
+    none_is_waited_for (gates_of runs)
+      (none_is_found is_this runs (λ one among. another_is_not_this one (theirs one among)))
+      (none_is_found is_unnamed runs (λ one among. another_is_not_unnamed one (theirs one among)))
+
+-- It waits only when no run is a gate of its own, nor one that may be.
+pub it_waits_only_for_a_gate : (runs : List Run) (one : Run)
+    → judged (gates_of runs) ≡ OnNone
+    → Among one runs
+    → whose one ≡ Another
+it_waits_only_for_a_gate runs one is among =
+    let (this, unnamed) = rests_on_none (gates_of runs) is in
+    neither_is_another one
+      (none_counts is_this runs one this among)
+      (none_counts is_unnamed runs one unnamed among)
+
+-- A run that names none is looked at only when there is no other.
+pub its_own_gate_comes_first : (runs : List Run) (one : Run)
+    → judged (gates_of runs) ≡ OnUnnamed
+    → Among one runs
+    → is_this one ≡ false
+its_own_gate_comes_first runs one is among =
+    none_counts is_this runs one (rests_on_unnamed (gates_of runs) is) among

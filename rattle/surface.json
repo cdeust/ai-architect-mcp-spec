@@ -14,6 +14,7 @@
     "scripts/rattle_record.py"
   ],
   "proved": [
+    ".github/claude-review/gate-run.table.tsv",
     ".github/claude-review/merge-hold.table.tsv",
     ".github/claude-review/review-hold.table.tsv",
     "packages/orchestration/src/decisions/verification-policy.table.ts",

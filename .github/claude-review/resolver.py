@@ -61,12 +61,12 @@ class Beside(MetaPathFinder):
 sys.meta_path.insert(0, Beside)
 
 import claude_verdict
-from gate_run import source_run
+from gate_run import gate_of, woken_by
 from github_rest import GitHub, Held, PostMergeError, full_sha, one_line, require
 from low_risk import is_low_risk
 from merge_hold import Asked, Wake, judges_pull_requests, merge_outcome, tester_of, thread_holds
 from merge_result import GitError, Merge, files_of, given, listed, repository_of, start_of
-from pull_request import pr_identity, pull_request_of, review_threads
+from pull_request import pr_identity, pull_requests_of, review_threads
 from tested_receipt import observe_after_decision
 
 # All that a merge is judged by: this folder, the files that an update may change without a review, the list of what
@@ -91,8 +91,8 @@ TESTED_BY = {
 class Git:
     """What git says of a head and of main, in a repository that one resolution keeps."""
 
-    def __init__(self, repository, run):
-        self.repository, self.head, self.judged = repository, run["head_sha"], run["proved_commit"]
+    def __init__(self, repository, head, judged):
+        self.repository, self.head, self.judged = repository, head, judged
 
     def files(self):
         """What the head changes, whatever main does meanwhile."""
@@ -258,17 +258,31 @@ def pushes_of(repository, sha, api):
 
 
 def resolve(event, repository: str, api: GitHub, started_again: bool):
-    """Merges the pull request of the run that woke this one, unless something holds it, and says who tests it."""
-    run = source_run(event, repository, api)
-    number, pr = pull_request_of(run, repository, api)
+    """Merges a pull request that the run which woke this one can let in, unless something holds each of them, and says
+    who tests it. One merge, for main is another one after it: whatever else has the commit is then judged anew."""
+    woken = woken_by(event, repository, api)
+    held = []
+    for number in pull_requests_of(woken, repository, api):
+        try:
+            return resolve_one(number, woken, repository, api, started_again)
+        except Held as exc:
+            held.append((number, exc))
+    raise held[0][1] if len(held) == 1 else Held("; ".join(f"#{number}: {exc}" for number, exc in held))
+
+
+def resolve_one(number, woken, repository, api, started_again):
+    path = f"/repos/{repository}/pulls/{number}"
+    pr = api.request("GET", path)
+    pr_identity(pr, repository, woken.head)
+    judged = gate_of(pr, repository, api)
     merged_before = pr.get("merged") is True
     if merged_before:
         sha = full_sha(pr.get("merge_commit_sha"))
     else:
         with repository_of(f"{SERVER}{repository}.git") as git:
-            sha = merge_open_pr(Judged(pr, api, Git(git, run)))
-    _confirm_pr_merge(f"/repos/{repository}/pulls/{number}", pr, sha, api)
-    wake = Wake(merged_before, lambda: pushes_of(repository, sha, api), run["woken_by_review"], started_again)
+            sha = merge_open_pr(Judged(pr, api, Git(git, woken.head, judged)))
+    _confirm_pr_merge(path, pr, sha, api)
+    wake = Wake(merged_before, lambda: pushes_of(repository, sha, api), not woken.by_gate, started_again)
     run_tests, reason = TESTED_BY[tester_of(sha, wake)]
     return {"tested_sha": sha, "run_tests": run_tests, "pr_number": str(number), "reason": reason}
 

@@ -1,6 +1,7 @@
 The code of each rule is no longer what its `specs` say.
 
 gate_acceptance: rule of accounted_for: a mutant that anything ignored needs no reason.
+gate_run: rule of judged: a merge rests on a gate that names no pull request.
 job_retry: rule of run: a run that the last sweep saw is read again.
 lane_shares: rule of shares: there may be more lanes than one matrix starts.
 merge_hold: rule of thread: the open thread of a collaborator holds nothing.
@@ -12,6 +13,7 @@ story_points: rule of story_points: a row that begins with a requirement makes n
 verification_policy: rule of heard: one model that says two things is a disagreement.
 
 Refused: gate_acceptance/src/main.rt
+Refused: gate_run/src/main.rt
 Refused: job_retry/src/main.rt
 Refused: lane_shares/src/main.rt
 Refused: merge_hold/src/main.rt
@@ -29,6 +31,15 @@ Refused: verification_policy/src/main.rt
      }
 -    if it.ignored && it.called_equivalent { Answer::Yes } else { Answer::No }
 +    if it.ignored { Answer::Yes } else { Answer::No }
+ }
+ 
+--- a/gate_run/src/main.rt
++++ b/gate_run/src/main.rt
+@@ -86,5 +86,5 @@
+         return Rests::OnThis;
+     }
+-    if it.some_unnamed { Rests::OnUnnamed } else { Rests::OnNone }
++    if it.some_unnamed { Rests::OnThis } else { Rests::OnNone }
  }
  
 --- a/job_retry/src/main.rt

@@ -60,8 +60,9 @@ REVIEWS: dict[str, Record] = {
 # whatever its model had found.
 HANDS_OVER = "Hand the answer over"
 SHA = re.compile(r"[0-9a-f]{40}")
-# A branch name holds no space (git check-ref-format), so the two values of a title are read back without doubt.
-BOUND = re.compile(r"(?P<branch>\S+) (?P<head>[0-9a-f]{40})")
+# A branch name holds no space and no control character of ASCII, and any other one of Unicode it can hold
+# (git check-ref-format), so the two values of a title are read back without doubt.
+BOUND = re.compile(r"(?P<branch>[^\x00-\x20\x7f]+) (?P<head>[0-9a-f]{40})")
 # source: GitHub REST per_page maximum.
 PER_PAGE = 100
 # source: operational bound on one `gh api` call, far above its usual second.
@@ -84,7 +85,8 @@ def gh_api(args: list[str]) -> str:
 
 
 def rows(text: str) -> list[Record]:
-    found = [json.loads(line) for line in text.splitlines() if line.strip()]
+    # A title can hold U+2028 or U+0085. jq writes them as they are, and splitlines() would end a line there.
+    found = [json.loads(line) for line in text.split("\n") if line.strip()]
     if any(not isinstance(row, dict) for row in found):
         raise RunsError("protocol")
     return found

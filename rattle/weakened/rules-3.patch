@@ -1,15 +1,17 @@
 The code of each rule is no longer what its `specs` say.
 
 gate_acceptance: rule of mutant: a mutant may end after the text.
+gate_run: rule of whose: a row has the answer of other cells.
 job_retry: rule of again: every failed job is started again beside one that failed by itself.
 merge_hold: rule of file: a compiled file is a file like any other.
 proof_record: rule of proof: the proof is left out when no record is kept.
 pull_review: rule of scope: a review starts from the last one when a result is lost.
 review_hold: rule of review: a review of the change from another base counts.
-review_request: rule of found: two pull requests of one commit are one.
+review_request: rule of found: two candidates of one branch are one.
 verification_policy: rule of heard: the verdict of a rule is a judge's.
 
 Refused: gate_acceptance/src/main.rt
+Refused: gate_run/src/tables.rt
 Refused: job_retry/src/main.rt
 Refused: merge_hold/src/main.rt
 Refused: proof_record/src/main.rt
@@ -26,6 +28,15 @@ Refused: verification_policy/src/main.rt
 -    if !it.start_in_text || !it.end_in_text || !it.begins_by_end {
 +    if !it.start_in_text || !it.begins_by_end {
          return Verdict::HasNoPlace;
+     }
+--- a/gate_run/src/tables.rt
++++ b/gate_run/src/tables.rt
+@@ -58,5 +58,5 @@
+             same_head: cells[4],
+             names_one: cells[5],
+-            same_number: cells[6],
++            same_number: cells[5],
+         }))
      }
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt

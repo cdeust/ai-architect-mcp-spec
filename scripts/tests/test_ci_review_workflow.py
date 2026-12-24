@@ -6,6 +6,7 @@ from pathlib import Path
 import importlib.util
 import json
 import re
+import subprocess
 import sys
 import unittest
 
@@ -50,7 +51,9 @@ class ReviewCase(unittest.TestCase):
 class OriginTests(ReviewCase):
     def test_the_request_is_a_file_of_the_pull_request_that_holds_nothing(self):
         request = yaml.safe_load((WORKFLOWS / "claude-review-request.yml").read_text())
-        self.assertEqual(request[True], {"pull_request": {"types": ["opened", "synchronize", "reopened", "ready_for_review"]}})
+        # The same branch can have a second pull request, into another base: the review is of the one into main.
+        types = ["opened", "synchronize", "reopened", "ready_for_review"]
+        self.assertEqual(request[True], {"pull_request": {"branches": ["main"], "types": types}})
         self.assertEqual(request["permissions"], {})
         self.assertEqual(list(request["jobs"]), ["request"])
         self.assertEqual([one["run"] for one in request["jobs"]["request"]["steps"]], ["true"])
@@ -109,6 +112,13 @@ class NamesTests(ReviewCase):
             said = runs.REVIEWS[file]
             title = workflow["run-name"].replace(BRANCH, "feat/x").replace(HEAD, "a" * 40)
             self.assertEqual(runs.bound_to(file, title), ("feat/x", "a" * 40))
+            # What git takes for the name of a branch: any character but a space and a control of ASCII.
+            for branch in ("a\u00a0b", "a\u0085b", "a\u2028b", "a\u3000b", "é#(x)"):
+                done = subprocess.run(["git", "check-ref-format", "--branch", branch], capture_output=True)
+                self.assertEqual(done.returncode, 0, ascii(branch))
+                self.assertEqual(runs.bound_to(file, title.replace("feat/x", branch)), (branch, "a" * 40))
+            for other in ("feat x", "feat\nx", "feat\x7fx", ""):
+                self.assertIsNone(runs.bound_to(file, title.replace("feat/x", other)), ascii(other))
             job = workflow["jobs"][model]
             self.assertEqual(job["name"], said["job"] + " (${{ matrix.part }} of ${{ strategy.job-total }})")
             self.assertEqual(step(job, name)["uses"].split("@")[0], "anthropics/claude-code-action")

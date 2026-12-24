@@ -1,4 +1,5 @@
 gate_acceptance	scripts/gate/gate-acceptance.table.mjs
+gate_run	.github/claude-review/gate-run.table.tsv
 job_retry	scripts/ci_job_retry.table.tsv
 lane_shares	scripts/gate/lane-shares.table.mjs
 merge_hold	.github/claude-review/merge-hold.table.tsv

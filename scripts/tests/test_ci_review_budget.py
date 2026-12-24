@@ -73,14 +73,23 @@ class FakeGitHub:
         rows = [{"id": 5000 + run_id, "workflow_run": {"id": run_id}} for run_id, given in self.left.items() if given == name]
         return {"total_count": len(rows), "artifacts": rows}
 
+    @staticmethod
+    def is_listed(row, state, base, head):
+        """GitHub gives every pull request when it is asked for a head without its branch."""
+        owner, _, branch = head.partition(":")
+        assert owner == "o", head
+        its = (row["head"]["repo"] or {"full_name": "/"})["full_name"].split("/")[0], row["head"]["ref"]
+        return (row["state"], row["base"]["ref"]) == (state, base) and (not branch or its == (owner, branch))
+
     def document(self, args):
         url = urlsplit(args[0])
         self.asked.append(url.path.partition("/o/r/")[2])
         # A list is asked by the largest pages, and all of them.
         assert "per_page" not in url.query or ("--paginate" in args and parse_qs(url.query)["per_page"] == ["100"])
         if url.path == "repos/o/r/pulls":
-            self.where = {name: values[0] for name, values in parse_qs(url.query).items() if name != "per_page"}
-            return self.pulls
+            where = {name: values[0] for name, values in parse_qs(url.query).items() if name != "per_page"}
+            assert where.keys() == {"state", "base", "head"}, where
+            return [row for row in self.pulls if self.is_listed(row, **where)]
         if url.path.endswith("/jobs"):
             assert parse_qs(url.query)["filter"] == ["all"], "a review paid in an earlier attempt is paid"
             jobs = self.jobs.get(int(url.path.split("/")[-2]), [session()])
@@ -342,6 +351,15 @@ class BudgetTests(unittest.TestCase):
         with self.assertRaisesRegex(runs.RunsError, "^protocol$"):
             runs.handed(lambda _: '{"name": null}', "o/r", FILE, 1)
 
+    def test_a_pull_request_of_another_branch_on_the_same_commit_takes_no_review_away(self):
+        """Anyone who may write here can put a branch on the head of a pull request, and open one of that branch."""
+        decoy = pull(number=8, head={"sha": HEAD, "ref": "decoy", "repo": {"full_name": "o/r"}})
+        for pulls in ([pull(), decoy], [decoy, pull()]):
+            with self.subTest([row["number"] for row in pulls]):
+                self.assertEqual(self.budget(FakeGitHub(pulls))["pr"], 7)
+                asked = self.ns.Asked("o/r", FILE, "decoy", HEAD, 99, 1)
+                self.assertEqual(self.ns.budget(FakeGitHub(pulls), asked)["pr"], 8)
+
     def test_a_failure_of_the_api_is_not_swallowed(self):
         def broken(args):
             raise subprocess.CalledProcessError(1, "gh")
@@ -357,13 +375,12 @@ class PullRequestTests(unittest.TestCase):
     def found(self, *pulls):
         return load().pull_of(FakeGitHub(pulls), "o/r", BRANCH, HEAD)
 
-    def test_the_pull_request_of_another_branch_on_the_same_commit_takes_no_review_away(self):
-        """Anyone who may write here can put a branch on the head of a pull request, and open one of that branch."""
-        for branch in (BRANCH, "a&state=all", "é#x", "50%2F"):
+    def test_the_branch_is_asked_for_by_its_whole_name(self):
+        for branch in ("a&state=all", "é#x", "50%2F", "a b", "a\u2028b"):
             with self.subTest(branch):
-                github = FakeGitHub([pull()])
-                self.assertEqual(load().pull_of(github, "o/r", branch, HEAD)["number"], 7)
-                self.assertEqual(github.where, {"state": "open", "base": "main", "head": f"o:{branch}"})
+                ours = pull(head={"sha": HEAD, "ref": branch, "repo": {"full_name": "o/r"}})
+                self.assertEqual(load().pull_of(FakeGitHub([pull(number=8), ours]), "o/r", branch, HEAD)["number"], 7)
+                self.assertIsNone(load().pull_of(FakeGitHub([pull()]), "o/r", branch, HEAD))
 
     def test_the_one_open_pull_request_of_a_trusted_author(self):
         for association in ("OWNER", "MEMBER", "COLLABORATOR"):
@@ -442,6 +459,11 @@ class CommandTests(unittest.TestCase):
         )
         self.assertIn("review 2 of 3 of pull request 7", text)
 
+    def test_the_branch_and_the_head_are_those_of_the_event(self):
+        decoy = pull(number=8, head={"sha": HEAD, "ref": "decoy", "repo": {"full_name": "o/r"}})
+        lines, _ = self.invoke(FakeGitHub([decoy, pull()]))
+        self.assertEqual(lines[0], "pr=7")
+
     def test_a_spent_budget_says_what_to_do(self):
         lines, text = self.invoke(FakeGitHub([pull()], [run(n, str(n) * 40) for n in (1, 2, 3)]))
         self.assertIn("skip=true", lines)
@@ -467,6 +489,8 @@ class CommandTests(unittest.TestCase):
     def test_no_pull_request_calls_no_model(self):
         lines, text = self.invoke(FakeGitHub())
         self.assertEqual(lines[:2], ["pr=", "skip=true"])
+        said = "the branch has no open pull request into main, by an author this repository trusts, with this head"
+        self.assertEqual(text, f"::notice title=Claude review not run::{said}\n")
         self.assertEqual(lines[-2:], ["filed=", "answers=claude-review-asked-by-31-2"])
         self.assertIn("no open pull request", text)
 

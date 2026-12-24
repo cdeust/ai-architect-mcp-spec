@@ -106,6 +106,7 @@ WAITS = (
     "merge held: the title of this pull request says so. Once it no longer does, run the Pipeline of its head again",
     "merge held: a label of this pull request says so. Once it is taken off, run the Pipeline of its head again",
     "merge held: gate has not succeeded on this head",
+    "merge held: no pull request of this repository into main has this head now",
     "merge held: no Claude review ran on this head",
     "merge held: the last request for a Claude review of this head has no review yet. Run the request again",
     "merge held: a Claude review of this head has not ended",
@@ -140,12 +141,13 @@ class HeldMergeTests(unittest.TestCase):
         waiting = {outcome for outcome, said in says.items() if said.startswith("merge held: ")}
         self.assertEqual({outcome for outcome in says if outcome.startswith("hold_")}, waiting)
         self.assertEqual(set(says) - waiting, {"refuse_old_rules"})
-        # Beside what the table says, two things that GitHub says hold a merge.
+        # Beside what the table says, three things that GitHub says hold a merge.
         source = ns.source()
         table = source[source.index("HOLDS = {") : source.index("\n}\n", source.index("HOLDS = {"))]
         self.assertEqual(
-            set(re.findall(r'"(merge held: [^"{]*)', source.replace(table, ""))),
+            set(re.findall(r'"(merge held: [^"{.]*)', source.replace(table, ""))),
             {
+                "merge held: no pull request of this repository into main has this head now",
                 "merge held: gate has not succeeded on this head",
                 "merge held: GitHub refused the merge (",
             },

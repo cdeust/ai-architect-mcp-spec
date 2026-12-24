@@ -2,7 +2,7 @@
 //! requests of a branch.
 //!
 //! `admitted` says whether a pull request of this author can start a model, `candidate` whether a review can be asked
-//! for a pull request, and `found` whether the commit has one to review. Each is proved to be its specification.
+//! for a pull request, and `found` whether the branch has one to review. Each is proved to be its specification.
 //! `proofs/Pulls.antt` says what they come to over any number of pull requests: what is reviewed is the one candidate
 //! of the branch, and the pull request of anybody else changes nothing for it.
 //!

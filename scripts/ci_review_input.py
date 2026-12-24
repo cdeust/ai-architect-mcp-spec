@@ -168,7 +168,8 @@ def listed_files(gh: Gh, repo: str, pr: int) -> list[dict]:
             ".[] | {filename, previous_filename}",
         ]
     ).decode()
-    files = [json.loads(line) for line in text.splitlines() if line.strip()]
+    # A path can hold U+2028. jq writes it as it is, and splitlines() would end a line there.
+    files = [json.loads(line) for line in text.split("\n") if line.strip()]
     if any(not isinstance(file, dict) or not isinstance(file.get("filename"), str) for file in files):
         raise SystemExit("the files of the pull request do not have the documented shape")
     return files

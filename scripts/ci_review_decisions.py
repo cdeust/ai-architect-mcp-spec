@@ -97,10 +97,10 @@ def candidate(
 
 
 def found(*, some: bool, several: bool, ready: bool) -> bool:
-    """Whether the head of a request has one pull request to review. With two candidates, the review would not know of
+    """Whether the branch of a request has one pull request to review. With two candidates, the review would not know of
     which one it speaks. The pull request of a stranger is none, so it can neither get a review nor take one away.
 
-    some     a pull request on this head is a `candidate`
+    some     a pull request of the branch is a `candidate`
     several  more than one is
     ready    one of them is no draft
     """
@@ -110,7 +110,7 @@ def found(*, some: bool, several: bool, ready: bool) -> bool:
 def admission(*, pull_found: bool, budget_left: bool, asked_again: bool, head_reviewed: bool) -> str:
     """`review` calls the model; every other word says why no model is called.
 
-    pull_found     the head has one pull request to review (`found`)
+    pull_found     the branch has one pull request to review (`found`)
     budget_left    fewer reviews were made than the budget allows, the one more of the label included
     asked_again    the pull request has the label that asks for one more review
     head_reviewed  a review of this very head was made

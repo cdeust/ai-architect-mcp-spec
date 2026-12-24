@@ -124,7 +124,8 @@ def gh_api(args: list[str]) -> str:
 
 
 def rows(text: str) -> list[Record]:
-    found = [json.loads(line) for line in text.splitlines() if line.strip()]
+    # A text of GitHub can hold U+2028 or U+0085. jq writes them as they are, and splitlines() would end a line there.
+    found = [json.loads(line) for line in text.split("\n") if line.strip()]
     if any(not isinstance(row, dict) for row in found):
         raise RetryError("protocol")
     return found

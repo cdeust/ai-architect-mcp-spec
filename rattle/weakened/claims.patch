@@ -1,6 +1,7 @@
 What the build would claim of the program is less than it says.
 
 gate_acceptance: `main` no longer says that it never panics.
+gate_run: `main` no longer says that it never panics.
 job_retry: `main` no longer says that it never panics.
 lane_shares: `main` no longer says that it never panics.
 merge_hold: `main` no longer says that it never panics.
@@ -12,6 +13,7 @@ story_points: `main` no longer says that it never panics.
 verification_policy: `main` no longer says that it never panics.
 
 Refused: gate_acceptance/proofs/Guarantee.antt
+Refused: gate_run/proofs/Guarantee.antt
 Refused: job_retry/proofs/Guarantee.antt
 Refused: lane_shares/proofs/Guarantee.antt
 Refused: merge_hold/proofs/Guarantee.antt
@@ -25,6 +27,14 @@ Refused: verification_policy/proofs/Guarantee.antt
 --- a/gate_acceptance/src/main.rt
 +++ b/gate_acceptance/src/main.rt
 @@ -329,5 +329,4 @@
+ }
+ 
+-#[never_panics]
+ fn main() -> u8
+     always io { specs.Own (specs.Printing specs.output) io.log }
+--- a/gate_run/src/main.rt
++++ b/gate_run/src/main.rt
+@@ -100,5 +100,4 @@
  }
  
 -#[never_panics]

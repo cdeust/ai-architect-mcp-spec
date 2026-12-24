@@ -1,6 +1,7 @@
 Two sections of the table have one name, so that a reader gets the answer of the other.
 
 gate_acceptance: touches has the name of another section.
+gate_run: whose has the name of another section.
 job_retry: job has the name of another section.
 lane_shares: misplaced has the name of another section.
 merge_hold: check has the name of another section.
@@ -12,6 +13,7 @@ story_points: amount has the name of another section.
 verification_policy: status has the name of another section.
 
 Refused: gate_acceptance/proofs/Reading.antt
+Refused: gate_run/proofs/Reading.antt
 Refused: job_retry/proofs/Reading.antt
 Refused: lane_shares/proofs/Reading.antt
 Refused: merge_hold/proofs/Reading.antt
@@ -40,6 +42,24 @@ Refused: verification_policy/proofs/Reading.antt
 +  name = ascii "held\t";
    title = ascii "begins_by_last\tends_from_first\ttouches";
    columns = 2;
+--- a/gate_run/src/tables.rt
++++ b/gate_run/src/tables.rt
+@@ -36,5 +36,5 @@
+     #[total]
+     fn name() -> &'static str {
+-        "whose\t"
++        "held\t"
+     }
+ 
+--- a/gate_run/specs/Lib.antt
++++ b/gate_run/specs/Lib.antt
+@@ -74,5 +74,5 @@
+ abbrev pub whose_section : Section
+ whose_section = record {
+-  name = ascii "whose\t";
++  name = ascii "held\t";
+   title =
+     ascii "is_gate\tended_well\tfrom_here\tsame_branch\tsame_head\tnames_one\tsame_number\twhose";
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
 @@ -146,5 +146,5 @@

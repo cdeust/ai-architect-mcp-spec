@@ -278,12 +278,15 @@ class MergeRuleTests(unittest.TestCase):
 
     def test_a_pull_request_that_is_closed_or_a_draft_waits(self):
         """On `main` that is no failure: its author has not finished with it."""
-        for change in ({"draft": True}, {"state": "closed"}):
+        for change, waits, then in (
+            ({"draft": True}, "this pull request is closed, or a draft. ", "once it is reopened or marked as ready"),
+            ({"state": "closed"}, "no pull request of this repository into main has this head now. ", "it was closed"),
+        ):
             with self.subTest(change):
                 api = FakeGitHub()
                 api.pr.update(change)
-                said, ns = self.held(api, "merge held: this pull request is closed, or a draft. ")
-                self.assertIn("Its Pipeline runs again once it is reopened or marked as ready", said)
+                said, ns = self.held(api, f"merge held: {waits}")
+                self.assertIn(then, said)
                 self.assertIs(self.kind, ns["Held"])
 
     def test_a_finding_a_reviewer_left_open_holds_a_green_approved_pull_request(self):
@@ -324,7 +327,7 @@ class MergeRuleTests(unittest.TestCase):
                 api = FakeGitHub(reviews=[])
                 api.pr.update(change)
                 calls, records = [], api.records
-                kinds = {"/artifacts?name=": "review", "/commits": "commits"}
+                kinds = {"/artifacts?name=": "review", f"/pulls/{PR}/commits": "commits"}
                 api.records = lambda path, key=None: (
                     calls.extend(kind for part, kind in kinds.items() if part in path), records(path, key))[1]
                 api.page_of_threads = lambda _: self.fail("the threads were read")
@@ -363,7 +366,7 @@ class MergeRuleTests(unittest.TestCase):
                                   capture_output=True, text=True)
         # It reads all of its own files as it starts, and says why it merges nothing before it asks GitHub.
         self.assertEqual((done.returncode, done.stderr.strip().splitlines()[-1]),
-                         (1, "post-merge: source gate did not complete successfully"))
+                         (1, "post-merge: source run did not complete successfully"))
 
     def test_an_answer_without_threads_does_not_merge(self):
         for answer in ({"errors": [{"message": "no"}]}, {"data": None}, {"data": {"repository": None}}):
@@ -375,7 +378,7 @@ class MergeRuleTests(unittest.TestCase):
     def test_a_head_that_advanced_after_its_gate_holds(self):
         api = FakeGitHub()
         api.pr["head"]["sha"] = OLD_HEAD
-        self.held(api, "PR head advanced after testing")
+        self.held(api, "merge held: no pull request of this repository into main has this head now")
 
 
 def gate_job_names():

@@ -31,7 +31,7 @@ def push(**changes):
 def merged(**given):
     """A GitHub whose pull request was merged before the run asks."""
     api = FakeGitHub(**given)
-    api.pr.update(merged=True, state="closed", merge_commit_sha=MERGED)
+    api.pr.update(merged=True, state="closed", merged_at="2026-12-24T02:05:50Z", merge_commit_sha=MERGED)
     return api
 
 
@@ -151,7 +151,7 @@ class MergeIsTestedTests(unittest.TestCase):
     def test_a_pull_request_merged_at_another_head_is_not_this_run_s(self):
         api = merged()
         api.pr["head"]["sha"] = OLD_HEAD
-        with self.assertRaisesRegex(Exception, "^PR head advanced after testing"):
+        with self.assertRaisesRegex(Exception, "^merge held: no pull request of this repository into main has this head"):
             self.of(api)
 
 

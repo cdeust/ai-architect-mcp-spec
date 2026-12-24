@@ -1,0 +1,108 @@
+-- Which run of the gate a pull request is merged on.
+
+from Prim.Native.Nat use ℕ
+pub from Rattle.decision_table.specs use Exits, Own, Printing, all_calls
+from Rattle.decision_table.specs use Section, ascii, tables
+from Rattle.gate_run.types use
+    Another, Gates, OnNone, OnThis, OnUnnamed, Rests, Run, This, Unnamed, Whose
+from Rattle.row_search.specs use finds, held_section
+from native.List use get_or
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+
+-- ---- One run
+
+-- A successful gate of this branch at this commit.
+abbrev pub fits : Run → Bool
+fits it =
+    cond it.is_gate
+      (cond it.ended_well
+        (cond it.from_here (cond it.same_branch it.same_head false) false) false) false
+
+abbrev pub whose : Run → Whose
+whose it =
+    cond (fits it) (cond it.names_one (cond it.same_number This Another) Unnamed) Another
+
+-- ---- All of them
+
+abbrev pub judged : Gates → Rests
+judged it = cond it.some_this OnThis (cond it.some_unnamed OnUnnamed OnNone)
+
+abbrev pub is_this : Run → Bool
+is_this it = elim (whose it) [ | Another ↦ false | Unnamed ↦ false | This ↦ true ]
+
+abbrev pub is_unnamed : Run → Bool
+is_unnamed it = elim (whose it) [ | Another ↦ false | Unnamed ↦ true | This ↦ false ]
+
+-- What GitHub lists for the commit, however long the list.
+abbrev pub gates_of : List Run → Gates
+gates_of runs = record {
+  some_this = finds is_this runs;
+  some_unnamed = finds is_unnamed runs;
+}
+
+-- ---- The table
+
+abbrev pub whose_name : Whose → List ℕ
+whose_name Another = ascii "another"
+whose_name Unnamed = ascii "unnamed"
+whose_name This = ascii "this"
+
+abbrev pub rests_name : Rests → List ℕ
+rests_name OnNone = ascii "none"
+rests_name OnUnnamed = ascii "unnamed"
+rests_name OnThis = ascii "this"
+
+abbrev pub whose_cells : Run → List Bool
+whose_cells it =
+    [ it.is_gate, it.ended_well, it.from_here, it.same_branch, it.same_head, it.names_one, it.same_number ]
+
+abbrev pub whose_of : (cells : List Bool) → Run
+whose_of cells = record {
+  is_gate = get_or cells 0 false;
+  ended_well = get_or cells 1 false;
+  from_here = get_or cells 2 false;
+  same_branch = get_or cells 3 false;
+  same_head = get_or cells 4 false;
+  names_one = get_or cells 5 false;
+  same_number = get_or cells 6 false;
+}
+
+abbrev pub whose_answer : (cells : List Bool) → List ℕ
+whose_answer cells = whose_name (whose (whose_of cells))
+
+abbrev pub whose_section : Section
+whose_section = record {
+  name = ascii "whose\t";
+  title =
+    ascii "is_gate\tended_well\tfrom_here\tsame_branch\tsame_head\tnames_one\tsame_number\twhose";
+  columns = 7;
+  answer = whose_answer;
+}
+
+abbrev pub judged_cells : Gates → List Bool
+judged_cells it = [ it.some_this, it.some_unnamed ]
+
+abbrev pub judged_of : (cells : List Bool) → Gates
+judged_of cells = record {
+  some_this = get_or cells 0 false;
+  some_unnamed = get_or cells 1 false;
+}
+
+abbrev pub judged_answer : (cells : List Bool) → List ℕ
+judged_answer cells = rests_name (judged (judged_of cells))
+
+abbrev pub judged_section : Section
+judged_section = record {
+  name = ascii "judged\t";
+  title = ascii "some_this\tsome_unnamed\tjudged";
+  columns = 2;
+  answer = judged_answer;
+}
+
+abbrev pub table : List ℕ
+table = tables [ held_section, whose_section, judged_section ]
+
+-- The committed file is the table itself.
+abbrev pub output : List ℕ
+output = table

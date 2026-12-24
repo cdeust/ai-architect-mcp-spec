@@ -239,6 +239,7 @@ class FakeGitHub:
             "state": "open",
             "draft": False,
             "merged": False,
+            "merged_at": None,
             "title": "ci: a change",
             "labels": [{"name": name} for name in labels],
             "user": {"login": "cdeust", "type": "User"},
@@ -254,10 +255,12 @@ class FakeGitHub:
         prefix = f"/repos/{REPO}"
         if method == "PUT" and path == f"{prefix}/pulls/{PR}/merge":
             self.writes.append((method, path, body))
-            self.pr.update(merged=True, merge_commit_sha=MERGED)
+            self.pr.update(merged=True, merged_at="2026-12-24T02:05:50Z", state="closed", merge_commit_sha=MERGED)
             return {"merged": True, "sha": MERGED}
-        if method == "GET" and path == f"{prefix}/pulls/{PR}":
-            return dict(self.pr)
+        match = re.fullmatch(re.escape(prefix) + r"/pulls/(\d+)", path)
+        if method == "GET" and match:
+            [pr] = [pr for pr in [self.pr, *self.all_pulls()] if pr["number"] == int(match[1])][:1]
+            return dict(pr)
         if (method, path) == ("POST", "/graphql"):
             return self.page_of_threads(body["variables"])
         match = re.fullmatch(re.escape(prefix) + r"/actions/runs/(\d+)(?:/attempts/(\d+))?", path)
@@ -267,6 +270,14 @@ class FakeGitHub:
             runs = {run["id"]: run for run in self.gate_runs}
             return {**runs, **self.reviews}[int(match[1])]
         raise AssertionError(f"unexpected request {method} {path}")
+
+    @staticmethod
+    def named(head):
+        """A head as GitHub is asked for it: the owner of its repository and its branch."""
+        return f"{(head['repo'] or {'full_name': '/'})['full_name'].split('/')[0]}:{head['ref']}"
+
+    def all_pulls(self):
+        return [self.pr] if self.pulls is None else self.pulls
 
     def page_of_threads(self, variables):
         owner, name = REPO.split("/")
@@ -292,7 +303,9 @@ class FakeGitHub:
         url = urlsplit(path)
         asked = {name: values[0] for name, values in parse_qs(url.query).items()}
         if url.path == f"{prefix}/actions/workflows/gate.yml/runs":
-            return [run for run in self.gate_runs if run["conclusion"] == "success"]
+            assert asked.keys() == {"head_sha", "event", "status"} and asked["status"] == "success", asked
+            wanted = {"head_sha": asked["head_sha"], "event": asked["event"], "conclusion": "success"}
+            return [run for run in self.gate_runs if wanted.items() <= run.items()]
         if url.path == f"{prefix}/actions/workflows/claude-review-request.yml/runs":
             assert asked == {"event": "pull_request", "head_sha": self.pr["head"]["sha"]}
             return iter(self.requests)
@@ -304,11 +317,16 @@ class FakeGitHub:
         if match:
             return iter(self.jobs_of[int(match[1])])
         if url.path == f"{prefix}/pulls":
-            owner = REPO.split("/")[0]
-            given = {"base": "main", "head": f"{owner}:{self.pr['head']['ref']}"}
-            assert asked in ({"state": "open", **given}, {"state": "all", **given}), asked
-            pulls = [self.pr] if self.pulls is None else self.pulls
-            return [pr for pr in pulls if asked["state"] in ("all", pr["state"])]
+            assert asked.keys() == {"state", "base", "head"} and asked["state"] == "open", asked
+            return [
+                pr
+                for pr in self.all_pulls()
+                if (pr["state"], pr["base"]["ref"], self.named(pr["head"])) == ("open", asked["base"], asked["head"])
+            ]
+        if match := re.fullmatch(re.escape(prefix) + r"/commits/([0-9a-f]{40})/pulls", path):
+            # Those that have the commit, their head or under it, but none that was closed without a merge.
+            found = [pr for pr in self.all_pulls() if match[1] in (pr["head"]["sha"], *pr.get("under", ()))]
+            return [pr for pr in found if pr["state"] == "open" or pr["merged_at"]]
         if path == f"{prefix}/actions/workflows/pipeline.yml/runs?event=push&head_sha={MERGED}":
             return self.pushes
         raise AssertionError(f"unexpected records {path}")
