@@ -120,7 +120,11 @@ function runRegistryVerification(first, next = first) {
     // Git Bash converts the native cwd to its shell path; Node leaves PATH alone.
     const fixturePath = 'export PATH="$PWD:$PATH"\n'
       + '[[ $(type -P curl) == "$PWD/curl" && $(type -P sleep) == "$PWD/sleep" ]] || exit 97\n';
-    const result = spawnSync(fixtureBash(), ["-c", fixturePath + commands], {
+    // A file, as the runner gives it to bash. Git Bash reads two backslashes of a command line as one, and jq then
+    // refused the filter of the step.
+    // source: exit 3, jq's compile error (its manual, "Invoking jq"), in job 159227190849 of run 51520522232.
+    write("step.sh", fixturePath + commands);
+    const result = spawnSync(fixtureBash(), ["step.sh"], {
       cwd: work, encoding: "utf8", timeout: REGISTRY_PROCESS_TIMEOUT_MS,
     });
     expect(result.error).toBeUndefined();
@@ -150,7 +154,9 @@ test("release exhausts its bounded retry when a valid registry still has no late
 
 test("release rejects a malformed registry response without polling", () => {
   const result = runRegistryVerification({ servers: null });
-  expect(result.status).not.toBe(0);
+  // The error that the filter raises, and no other failure of the step.
+  // source: jq's manual, "error(message)" and "Invoking jq": 5.
+  expect(result.status).toBe(5);
   expect(result.probes).toBe("curl\n");
 }, REGISTRY_TIMEOUT_MS);
 
