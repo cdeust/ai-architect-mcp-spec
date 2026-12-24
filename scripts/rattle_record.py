@@ -120,7 +120,7 @@ class Asked:
         command = ["gh", "attestation", "verify", str(self.file), "--repo", self.repository.partition(".com/")[2]]
         command += ["--cert-identity", self.signer, "--source-ref", MAIN, "--predicate-type", self.kind]
         command += ["--deny-self-hosted-runners", "--format", "json"]
-        done = subprocess.run(command, stdout=subprocess.PIPE, check=False)
+        done = subprocess.run(command, stdout=subprocess.PIPE, encoding="utf-8", errors="replace", check=False)
         return [it["verificationResult"] for it in json.loads(done.stdout)] if done.returncode == 0 else []
 
     def is_same_run(self, certificate: Record, predicate: Record) -> bool:

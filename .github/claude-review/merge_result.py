@@ -33,7 +33,9 @@ from typing import NamedTuple
 
 from merge_hold import LOW_RISK, LOW_RISK_KEY
 
-SURFACE = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/lib/surface.py"))
+LIB = Path(__file__).resolve().parents[2] / "scripts/lib"
+SURFACE = runpy.run_path(str(LIB / "surface.py"))
+SILENCES = runpy.run_path(str(LIB / "github_silence.py"))
 MAIN = "refs/heads/main"
 # source: https://git-scm.com/docs/git-merge-tree, "EXIT STATUS": the merge has conflicts.
 CONFLICT = 1
@@ -42,6 +44,10 @@ CONFLICT = 1
 class GitError(Exception):
     """git did not do what it was asked. That is a fault of the run and says nothing of the pull request: no new head
     changes it, so a merge must not wait for one."""
+
+
+class Unserved(GitError):
+    """git did not get from GitHub what it asked for, and was not refused it."""
 
 
 class Conflict(ValueError):
@@ -77,8 +83,10 @@ class Given(NamedTuple):
 
 def succeeded(done: "subprocess.CompletedProcess[bytes]", command: str) -> "subprocess.CompletedProcess[bytes]":
     if done.returncode:
-        said = done.stderr.decode(errors="replace").strip().splitlines() or [f"exit {done.returncode}"]
-        raise GitError(f"git {command}: {said[-1]}. Run this job again")
+        told = done.stderr.decode(errors="replace").strip()
+        said = told.splitlines() or [f"exit {done.returncode}"]
+        kind = Unserved if SILENCES["service_was_silent"](told) else GitError
+        raise kind(f"git {command}: {said[-1]}. Run this job again")
     return done
 
 
@@ -179,7 +187,7 @@ def other_base(repository: Repository, merge: Merge) -> str:
         repository.fetch(merge.judged)
     except GitError as cause:
         # No branch has that commit, so the server can have dropped it.
-        raise GitError(
+        raise type(cause)(
             f"{cause}, and if it ends the same way push to the branch: a new gate judges a new one"
         ) from cause
     parents = repository.parents(merge.judged)

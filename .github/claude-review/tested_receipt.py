@@ -85,7 +85,8 @@ def gh_attestation_verify(path, identity):
             "json",
         ],
         capture_output=True,
-        text=True,
+        encoding="utf-8",
+        errors="replace",
         timeout=RECEIPT_TIMEOUT_S,
     )
     if out.returncode != 0:

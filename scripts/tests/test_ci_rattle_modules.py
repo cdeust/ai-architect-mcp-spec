@@ -16,7 +16,14 @@ ROOT = Path(__file__).resolve().parents[2]
 DATA = ("ci.json", "delivery-gate.json", "package.json", "manifest.json")
 STARTS = (*DATA, "scripts/**/*.sh", *(f".github/**/*.{kind}" for kind in ("sh", "yml", "yaml", "json")))
 # A program that is started where its workflow or its script has put it, by what it is in this repository.
-PUT = {"/etc/claude-code/": ".github/claude-review/", "$scratch/judge/${JUDGES[0]}": "scripts/rattle_record.py"}
+PUT = {
+    "/etc/claude-code/": ".github/claude-review/",
+    "$scratch/judge/${JUDGES[0]}": "scripts/rattle_record.py",
+    "$here/": "scripts/",
+    "$fetches/": "scripts/lib/",
+}
+# The one program that a workflow gives to Python as a text: claude.yml keeps it from before its session.
+KEPT = '/usr/bin/base64 --decode <<< "$PROGRAM" | /usr/bin/python3 -I -', "scripts/ci_session_failure.py"
 # The name of Python where a command begins, and what it is given. In a comment, or in the text of a program, it is no
 # command.
 COMMAND = re.compile(r"""(?<![`\w.-])(?:/[\w/.]+/)?python3?[ \t]+(?=([^\n]*))""")
@@ -59,6 +66,8 @@ def program_of(rest, after, code):
         return ("-m", module[1])
     if text := re.match(r"-c '([^']*)'", after):
         return ("-c", text[1])
+    if rest == "-" and KEPT[0] in code:
+        return ("-c", (ROOT / KEPT[1]).read_text())
     if rest.startswith("-"):
         end = re.search(r"<<'(\w+)'", rest)[1]
         return ("-c", re.search(rf"\n(.*?)\n\s*{end}\b", after, re.S)[1])

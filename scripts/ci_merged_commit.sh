@@ -10,7 +10,8 @@ take() {
   [[ $MERGE =~ ^[0-9a-f]{40}$ ]] || { echo "::error::MERGE names no commit"; exit 1; }
   # git that receives nothing for a minute fails, as in the job that merges (pipeline-post-merge.yml, `resolve`).
   # source: https://git-scm.com/docs/git-config, `http.lowSpeedLimit`, `http.lowSpeedTime`.
-  git -c http.lowSpeedLimit=1 -c http.lowSpeedTime=60 \
+  # A job that got no answer says so, and starts again (scripts/ci_job_retry.py).
+  python3 -I scripts/lib/github_silence.py git -c http.lowSpeedLimit=1 -c http.lowSpeedTime=60 \
     fetch --quiet --no-tags --unshallow origin refs/heads/main
   git checkout --quiet --detach "$MERGE"
 }

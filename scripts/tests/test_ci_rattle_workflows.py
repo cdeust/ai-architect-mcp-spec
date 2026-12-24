@@ -48,7 +48,9 @@ TAKES = {
     "name": "Take the merge to prove from the history of main",
     "if": "inputs.merge != ''",
     "env": {"MERGE": "${{ inputs.merge }}"},
-    "run": 'git fetch --quiet --no-tags --unshallow origin refs/heads/main\ngit checkout --quiet --detach "$MERGE"\n',
+    # The program says when GitHub did not answer.
+    "run": "python3 -I scripts/lib/github_silence.py git fetch --quiet --no-tags --unshallow origin refs/heads/main\n"
+    'git checkout --quiet --detach "$MERGE"\n',
 }
 # What the job gives. Each is said by GitHub, or by the first step.
 GIVES = {
@@ -246,6 +248,8 @@ class PlaceTests(unittest.TestCase):
                     # What the checkout before it leaves.
                     git(work, "fetch", "--quiet", "--no-tags", "--depth=2", "origin", began)
                     git(work, "checkout", "--quiet", "--detach", began)
+                    # Which has the program that starts git.
+                    shutil.copytree(ROOT / "scripts/lib", Path(work, "scripts/lib"))
                     env = {**surroundings(), "MERGE": asked}
                     run = subprocess.run(
                         ["bash", "-eo", "pipefail", "-c", TAKES["run"]], cwd=work, env=env, capture_output=True

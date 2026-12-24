@@ -50,6 +50,7 @@ JUDGES = (
     "docs/agent-guidance.md",
     "docs/design/proved-ci-decisions.md",
     "docs/design/reviews-of-any-size.md",
+    "scripts/ci_job_retry.table.tsv",
     "scripts/ci_merged_commit.sh",
     "scripts/ci_review_",
     "scripts/ci_session_failure",

@@ -313,7 +313,8 @@ class BudgetTests(unittest.TestCase):
     def test_a_call_goes_through_gh_api(self):
         with mock.patch("subprocess.run", return_value=mock.Mock(stdout="{}\n")) as called:
             self.assertEqual(self.ns.runs_module.gh_api(["repos/o/r"]), "{}\n")
-        asked = mock.call(["gh", "api", "repos/o/r"], capture_output=True, text=True, check=True, timeout=60)
+        as_text = {"encoding": "utf-8", "errors": "replace"}
+        asked = mock.call(["gh", "api", "repos/o/r"], capture_output=True, **as_text, check=True, timeout=60)
         self.assertEqual(called.call_args, asked)
 
     def test_an_answer_of_another_shape_is_a_protocol_error(self):

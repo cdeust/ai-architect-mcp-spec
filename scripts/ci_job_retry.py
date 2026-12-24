@@ -11,10 +11,11 @@ person before:
   a place in the queue costs nothing.
 - GitHub lost it: its machine in the middle of a step, said in an annotation (LOST), or its first step that failed is
   one that only asks for something, a checkout, an artifact, a signature, an image (asking_steps), and says that no
-  service answered (NO_SERVICE). Of the 376 runs that failed here from 24 November to 24 December 2026 two were, of 478
-  of cdeust/architect-os four, of 87 of cdeust/ai-architect-mcp-codebase one. It starts again at once the first time. In
-  a run that was started again already it waits: a service that is down is not asked without an end. A step that asked
-  for what is not there, a version of an action or a file to send, failed for the commit.
+  service answered (service_was_silent of scripts/lib/github_silence.py). Of the 376 runs that failed here from
+  24 November to 24 December 2026 two were, of 478 of cdeust/architect-os four, of 87 of
+  cdeust/ai-architect-mcp-codebase one. It starts again at once the first time. In a run that was started again already
+  it waits: a service that is down is not asked without an end. A step that asked for what is not there, a version of an
+  action or a file to send, failed for the commit.
 - What it asked did not answer: the model, when the account has reached its limit or the API is overloaded, or GitHub
   itself. The job says it in one fixed word (scripts/ci_session_failure.py, scripts/lib/github_silence.py, UNREACHED).
   In the same month 22 reviews of this repository ended so for the model, and one merge for GitHub (HTTP 502). It waits.
@@ -84,6 +85,7 @@ WORKFLOWS = HERE.parent / ".github/workflows"
 PROVED = runpy.run_path(str(HERE / "lib/proved_table.py"))["ProvedTable"](HERE / "ci_job_retry.table.tsv")
 # The one reader of the title of a review, which names the head that it reads.
 REVIEWS = runpy.run_path(str(HERE / "ci_review_runs.py"))
+SILENCES = runpy.run_path(str(HERE / "lib/github_silence.py"))
 
 SELF = "job-retry.yml"
 MAIN, SHA = REVIEWS["MAIN"], REVIEWS["SHA"]
@@ -94,19 +96,6 @@ NO_MACHINE = "The job was not acquired by Runner"
 # And of a job whose machine it lost, read on the run 51539066578 of architect-os, 24 December 2026: "The hosted runner
 # lost communication with the server."
 LOST = "The hosted runner "
-# The words by which a step that asked says that a service did not answer. What it may write besides, that a version, a
-# file or a right is missing, holds none of them.
-# sources: the annotations of the jobs that GitHub lost from 24 November to 24 December 2026 (138678334331 and
-# 155583601185 of this repository, 138688353540 of cdeust/ai-architect-mcp-codebase, 149208933733, 155416347138 and
-# 155424470322 of cdeust/architect-os); the names of errors in https://nodejs.org/api/errors.html#common-system-errors;
-# "Failed to resolve action download info", which the runner writes for an answer that is no refusal, in
-# https://github.com/actions/runner, src/Runner.Worker/ActionManager.cs.
-NO_SERVICE = re.compile(
-    r"Failed to connect|Could(?:n't connect| not resolve host)|Connection (?:reset|refused)|timed out|Request timeout"
-    r"|early EOF|hung up unexpectedly|\b(?:ECONN(?:RESET|REFUSED|ABORTED)|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EPIPE)\b"
-    r"|(?:returned error|response|status|request|HTTP):? \(?(?:429|5\d\d)\b"
-    r"|after \d+ attempts|Docker pull failed|Failed to resolve action download info"
-)
 # The step GitHub adds to a job before the others: it takes the actions from their repositories.
 SET_UP = "Set up job"
 # And the one it adds for an action that runs in a container, read on the run 45462430211 of ai-architect-mcp-codebase:
@@ -288,7 +277,7 @@ class Notes:
 
     def no_service(self) -> bool:
         """True when it is written on the job that a service did not answer."""
-        return any(NO_SERVICE.search(str(note.get("message"))) for note in self.all())
+        return any(SILENCES["service_was_silent"](str(note.get("message"))) for note in self.all())
 
     def unreached(self) -> bool:
         """True when the job wrote that it got no answer."""

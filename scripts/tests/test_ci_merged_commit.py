@@ -1,6 +1,7 @@
 """The run after a merge tests the merge, which it takes from the history of main (scripts/ci_merged_commit.sh)."""
 
 import re
+import shutil
 import subprocess
 import tempfile
 import unittest
@@ -27,6 +28,9 @@ class MergedCommitTests(unittest.TestCase):
         self.addCleanup(folder.cleanup)
         self.origin, self.checkout = Path(folder.name) / "origin", Path(folder.name) / "checkout"
         git(folder.name, "init", "--quiet", "--initial-branch=main", str(self.origin))
+        # With the program that starts git, and says when GitHub did not answer.
+        shutil.copytree(ROOT / "scripts/lib", self.origin / "scripts/lib", ignore=shutil.ignore_patterns("__pycache__"))
+        shutil.copy(ROOT / "scripts/ci_job_retry.table.tsv", self.origin / "scripts")
         self.first, self.before = self.commit("first"), self.commit("before", SCRIPT.read_text(encoding="utf-8"))
         # As actions/checkout leaves it: the commit of the run, without its history.
         origin = self.origin.as_uri()

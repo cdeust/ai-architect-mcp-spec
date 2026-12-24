@@ -76,7 +76,9 @@ def gh_api(args: list[str]) -> str:
     done = subprocess.run(
         ["gh", "api", *args],
         capture_output=True,
-        text=True,
+        # What GitHub writes can have a byte that is no text: it is shown as such, and hides nothing beside it.
+        encoding="utf-8",
+        errors="replace",
         check=True,
         timeout=GH_TIMEOUT_SECONDS,
     )

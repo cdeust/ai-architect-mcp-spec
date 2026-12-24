@@ -3,6 +3,7 @@
 # read from a pins file kept beside the script, fetched over HTTPS only, and
 # compared before anything reads the body. Sourced by run-codex-validators.sh
 # and run-supply-chain-audit.sh.
+fetches="$(dirname "${BASH_SOURCE[0]}")"
 
 # `pinned_value <pins.json> <name> <field>`: one field of a pins file. A missing
 # file, a missing entry or a value that is not a non-empty string stops the
@@ -22,8 +23,8 @@ print(value)
 # or exit 1 when its SHA-256 is not <sha256>. Redirects must stay on HTTPS.
 pinned_fetch() {
   local url="$1" expected="$2" output="$3" actual
-  curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' \
-    --tlsv1.2 --retry 3 --output "$output" "$url"
+  python3 -I "$fetches/github_silence.py" curl --fail --silent --show-error --location --proto '=https' \
+    --proto-redir '=https' --tlsv1.2 --retry 3 --output "$output" "$url"
   actual="$(python3 -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$output")"
   if [[ "$actual" != "$expected" ]]; then
     echo "pinned body changed: $url has SHA-256 $actual, expected $expected" >&2

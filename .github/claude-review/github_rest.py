@@ -2,10 +2,13 @@
 
 from http.client import HTTPException
 import json
+from pathlib import Path
 import re
+import runpy
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
+SILENCES = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/lib/github_silence.py"))
 # A server that says nothing for this long has ended: each merge waits for the one that asks. It is no limit on the
 # work, for GitHub itself ends a request that takes it more than 10 seconds.
 # source: docs.github.com, "Troubleshooting the REST API", "Timeouts".
@@ -14,6 +17,11 @@ SILENCE_S = 60
 
 class PostMergeError(Exception):
     """The event cannot authorize a protected merge or a tested commit."""
+
+
+class Unanswered(PostMergeError):
+    """GitHub did not answer. It says nothing of the pull request: the run ends red, the resolver writes SILENCE, and
+    job-retry.yml runs its job again."""
 
 
 class Held(PostMergeError):
@@ -43,9 +51,10 @@ class GitHub:
                 return json.load(response)
         except HTTPError as exc:
             # Never print headers or the untrusted response body.
-            raise PostMergeError(f"GitHub {method} {path}: HTTP {exc.code}") from exc
+            kind = Unanswered if SILENCES["rest_was_silent"](exc) else PostMergeError
+            raise kind(f"GitHub {method} {path}: HTTP {exc.code}") from exc
         except (OSError, HTTPException, ValueError) as exc:
-            raise PostMergeError(f"GitHub {method} {path}: unreadable response") from exc
+            raise Unanswered(f"GitHub {method} {path}: unreadable response") from exc
 
     def records(self, path: str, key: str | None = None):
         # Pagination only, not retries or polling. REST per_page maximum is 100.

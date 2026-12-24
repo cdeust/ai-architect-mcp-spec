@@ -41,7 +41,7 @@ PROOF_FILES = (
     ".github/workflows/proof-record.yml",
     *(f"scripts/{name}" for name in ("ci-rattle.sh", "lib/pinned-fetch.sh", "rattle-tools.json", "rattle_record.py",
                                      "rattle_export.py", "rattle-record.table.tsv", "lib/proved_table.py",
-                                     "lib/surface.py")),
+                                     "lib/surface.py", "lib/github_silence.py")),
     *(f"rattle/{name}" for name in ("tables.tsv", "surface.json", ".bazelrc", ".bazelignore", ".bazelversion",
                                     "MODULE.bazel", "MODULE.bazel.lock", "REPO.bazel", "WORKSPACE", "WORKSPACE.bazel",
                                     "WORKSPACE.bzlmod", "BUILD", "BUILD.bazel", "rules.bzl", "merge_hold/BUILD",
@@ -155,8 +155,8 @@ class MergeRuleTests(unittest.TestCase):
         ):
             with self.subTest(planted), tempfile.TemporaryDirectory() as directory:
                 shutil.copytree(ROOT / folder, Path(directory, folder), ignore=shutil.ignore_patterns("__pycache__"))
-                for path in ("rattle/surface.json", "scripts/ci_review_runs.py", "scripts/lib/proved_table.py",
-                             "scripts/lib/surface.py"):
+                for path in ("rattle/surface.json", "scripts/ci_job_retry.table.tsv", "scripts/ci_review_runs.py",
+                             *(f"scripts/lib/{name}.py" for name in ("github_silence", "proved_table", "surface"))):
                     Path(directory, path).parent.mkdir(parents=True, exist_ok=True)
                     shutil.copy(ROOT / path, Path(directory, path))
                 source = Path(directory, "planted.txt")

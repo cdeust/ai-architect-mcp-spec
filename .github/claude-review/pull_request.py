@@ -1,6 +1,6 @@
 """The pull request that the resolver judges, as GitHub gives it: its identity and its threads."""
 
-from github_rest import Held, PostMergeError, require
+from github_rest import Held, Unanswered, require
 
 
 # source: REST has no state of a review thread; GraphQL has `isResolved`,
@@ -52,7 +52,7 @@ def pull_request_of(run, repository, api):
 
 
 def review_threads(number, repository, api):
-    """The review threads of the pull request, page by page."""
+    """The review threads of the pull request, page by page. An answer without all of them is none."""
     owner, name = repository.split("/")
     after = None
     while True:
@@ -66,10 +66,11 @@ def review_threads(number, repository, api):
             page, nodes = threads["pageInfo"], threads["nodes"]
         except (KeyError, TypeError) as exc:
             # GraphQL answers an error with HTTP 200, `errors` and no data.
-            raise PostMergeError("GitHub returned no review threads") from exc
+            raise Unanswered("GitHub returned no review threads") from exc
         # With `errors` beside the data, a part of it is missing: an open thread could be in that part.
         # source: https://spec.graphql.org/October2021/#sec-Errors, "partial data"
-        require(not answer.get("errors"), "GitHub returned a part of the review threads")
+        if answer.get("errors"):
+            raise Unanswered("GitHub returned a part of the review threads")
         yield from nodes
         if not page["hasNextPage"]:
             return

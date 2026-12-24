@@ -78,7 +78,7 @@ jobs:
         env:
           MERGE: ${{ inputs.merge }}
         run: |
-          git fetch --quiet --no-tags --unshallow origin refs/heads/main
+          python3 -I scripts/lib/github_silence.py git fetch --quiet --no-tags --unshallow origin refs/heads/main
           git checkout --quiet --detach "$MERGE"
 
       # How the proof is started is part of what is proved. After a merge that is not the file of the commit above, but

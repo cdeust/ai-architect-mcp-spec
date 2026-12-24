@@ -41,9 +41,10 @@ tells the job to run no model. The publisher renders `block`. One that takes suc
 (ci_review_shown.py).
 
 A failure of `gh` or of `git` exits non-zero with one named line, `CI_REVIEW_GH_FAILED` or `CI_REVIEW_GIT_FAILED`, its
-exit code and no byte of its output. Taken from cdeust/architect-os scripts/ci_review_input.py. What differs: the
-later review, and no copy of a policy, since the bar of this repository is in the files of the default branch the
-session works in. Only the standard library.
+exit code and no byte of its output. One for want of an answer is said, and the job starts again
+(scripts/lib/github_silence.py). Taken from cdeust/architect-os scripts/ci_review_input.py. What differs: the later
+review, and no copy of a policy, since the bar of this repository is in the files of the default branch the session
+works in. Only the standard library.
 
 Sources: https://docs.github.com/en/rest/pulls/pulls#get-a-pull-request
 https://docs.github.com/en/rest/pulls/pulls#list-pull-requests-files
@@ -80,7 +81,7 @@ shown_module = _beside("ci_review_shown")
 parts_module = _beside("ci_review_parts")
 later_module = _beside("ci_review_later")
 
-Failed, Git = git_module.Failed, git_module.Git
+Failed, Git, SILENCES = git_module.Failed, git_module.Git, git_module.SILENCES
 controls, on_a_line = shown_module.controls, shown_module.on_a_line
 Gh = Callable[[list[str]], bytes]
 
@@ -127,10 +128,13 @@ def binary(data: bytes) -> bool:
 def gh_api(args: list[str]) -> bytes:
     try:
         done = subprocess.run(["gh", "api", *args], capture_output=True, timeout=GH_TIMEOUT_SECONDS)
-    except (OSError, subprocess.TimeoutExpired):
+    except OSError:
         raise Failed("gh", -1) from None
+    except subprocess.TimeoutExpired:
+        raise Failed("gh", -1, silent=True) from None
     if done.returncode != 0:
-        raise Failed("gh", done.returncode)
+        said = done.stderr.decode("utf-8", errors="replace")
+        raise Failed("gh", done.returncode, silent=SILENCES["gh_was_silent"](said))
     return done.stdout
 
 
@@ -310,6 +314,8 @@ def main() -> int:
     except Failed as failed:
         name = f"CI_REVIEW_{failed.program.upper()}_FAILED"
         print(f"::error title=Claude review input::{name}: {failed.program} exited {failed.code}")
+        if failed.silent:
+            print(SILENCES["SILENCE"])
         return 1
     # The publisher answers for every earlier Blocker, says which reviews this one answers for and which are lost, and
     # hands on what the sessions are shown of each file. It is given all of it, apart from what they read.

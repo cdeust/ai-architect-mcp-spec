@@ -913,19 +913,30 @@ jobs:
         env:
           TESTED_SHA: ${{ needs.contract.outputs.tested_sha }}
           GH_TOKEN: ${{ github.token }}
+        # This job has no checkout, so the step tells a refusal from a silence itself, and after a silence the job starts
+        # again (scripts/lib/github_silence.py, which every other job asks, and scripts/ci_job_retry.py).
         run: |
           set -euo pipefail
           case "$TESTED_SHA" in
             *[!0-9a-f]* | '') echo "::error::tested_sha is not a lowercase hex SHA"; exit 1 ;;
           esac
           [ "${#TESTED_SHA}" -eq 40 ] || { echo "::error::tested_sha is not 40 hex chars"; exit 1; }
+          said="$RUNNER_TEMP/said"
+          failed() {
+            cat "$said" >&2
+            refused='(HTTP|returned error:) 4(0[^8]|2[^9]|[13-9].)|not our ref|[Nn]ot found|GH_TOKEN'
+            if ! grep -Eq "$refused" "$said" || grep -iq 'rate limit' "$said"; then
+              echo "::notice title=No answer::GITHUB"
+            fi
+            exit 1
+          }
           known_hosts="$RUNNER_TEMP/release-known-hosts"
-          gh api meta --jq '.ssh_keys[] | "github.com " + .' > "$known_hosts"
+          gh api meta --jq '.ssh_keys[] | "github.com " + .' > "$known_hosts" 2> "$said" || failed
           [ -s "$known_hosts" ] || { echo "::error::api.github.com/meta returned no SSH host keys"; exit 1; }
           repo="$RUNNER_TEMP/release-repo"
           git init --quiet --bare "$repo"
           git -C "$repo" remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          git -C "$repo" -c credential.helper= -c 'credential.helper=!gh auth git-credential' fetch --quiet --depth=1 origin "$TESTED_SHA"
+          git -C "$repo" -c credential.helper= -c 'credential.helper=!gh auth git-credential' fetch --quiet --depth=1 origin "$TESTED_SHA" 2> "$said" || failed
           git -C "$repo" remote set-url origin "git@github.com:${GITHUB_REPOSITORY}.git"
           [ "$(git -C "$repo" cat-file -t "$TESTED_SHA")" = commit ] || { echo "::error::fetched object is not a commit"; exit 1; }
 
@@ -1105,7 +1116,12 @@ jobs:
                   validate(tags, sha)
                   published, existing = publish(tags, sha)
               except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as exc:
-                  print(getattr(exc, "stderr", None) or str(exc), file=sys.stderr)
+                  said = getattr(exc, "stderr", None) or str(exc)
+                  print(said, file=sys.stderr)
+                  # The words of ssh when GitHub did not answer (github_silence.py). The job then starts
+                  # again, and a tag that is there already stays as it is.
+                  if re.search(r"Could not resolve|Connection (closed|reset|refused)|timed out", said):
+                      print("::notice title=No answer::GITHUB")
                   return 1
               with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as out:
                   for tag in published:

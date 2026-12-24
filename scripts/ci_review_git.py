@@ -8,8 +8,9 @@ thousand a job may make in an hour. So git reads the change: the commits compare
 into a bare repository outside the checkout. No attribute of the pull request is read, so no `.gitattributes` hides a
 file from the diff. What git itself does not show, because it takes a file for binary, is ci_review_shown.py's.
 
-A failure of git keeps the program and its exit code, and no byte of its output. Taken from cdeust/architect-os
-scripts/ci_review_input.py, where this was one file with the writer of the input. Only the standard library.
+A failure of git keeps the program, its exit code and whether GitHub was silent, and no byte of its output. Taken from
+cdeust/architect-os scripts/ci_review_input.py, where this was one file with the writer of the input. Only the standard
+library.
 
 Sources: https://docs.github.com/en/repositories/creating-and-managing-repositories/repository-limits#diff-limits
 https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api
@@ -20,10 +21,12 @@ from __future__ import annotations
 import base64
 import os
 import re
+import runpy
 import subprocess
 from pathlib import Path
 from typing import NamedTuple
 
+SILENCES = runpy.run_path(str(Path(__file__).with_name("lib") / "github_silence.py"))
 # source: git's object model: the mode of a file that is neither a program (100755) nor a link (120000), the one of a
 # submodule, the one a diff gives to a side without the file, and the tree that holds nothing.
 PLAIN_MODE = "100644"
@@ -33,12 +36,13 @@ EMPTY_TREE = "4b825dc642cb6eb9a060e54bf8d69288fbee4904"
 
 
 class Failed(Exception):
-    """gh or git failed; only the program and its exit code are kept."""
+    """gh or git failed; only the program, its exit code and whether GitHub was `silent` are kept."""
 
-    def __init__(self, program: str, code: int) -> None:
+    def __init__(self, program: str, code: int, silent: bool = False) -> None:
         super().__init__(program, code)
         self.program = program
         self.code = code
+        self.silent = silent
 
 
 class Change(NamedTuple):
@@ -81,7 +85,9 @@ class Git:
         except OSError:
             raise Failed("git", -1) from None
         if done.returncode != 0:
-            raise Failed("git", done.returncode)
+            # Only a fetch asks GitHub. What another command says can hold the name of a file of the pull request.
+            silent = args[0] == "fetch" and SILENCES["service_was_silent"](text_of(done.stderr))
+            raise Failed("git", done.returncode, silent)
         return done.stdout
 
     def fetch(self, server: str, repo: str, token: str, commits: list[str]) -> None:

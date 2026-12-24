@@ -77,7 +77,7 @@ install_toolchain() {
   revision="$(pinned_value "$pins" rattle commit)"
   git init --quiet "$upstream"
   # The commit is a digest of the whole tree: git refuses other content.
-  git -C "$upstream" fetch --quiet --depth 1 "$source" "$revision"
+  python3 -I "$here/lib/github_silence.py" git -C "$upstream" fetch --quiet --depth 1 "$source" "$revision"
   git -C "$upstream" checkout --quiet --detach "$revision"
 
   url="$(pinned_value "$pins" rattle url)"

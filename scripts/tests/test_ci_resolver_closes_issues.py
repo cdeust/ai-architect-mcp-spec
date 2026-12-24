@@ -3,35 +3,47 @@
 GitHub ignores closing keywords when the merge is made with the workflow's
 GITHUB_TOKEN: the 8 resolver merges with `Closes #N` before 2026-11-06 left every
 issue open (#801 after #908), while merges by a person closed theirs within minutes.
-The `close-issues` job closes what GitHub links to the PR. Its script is run here
-against a fake API that records each call.
+The `close-issues` job closes what GitHub links to the PR (scripts/ci_close_issues.py).
+It is run here against a fake API that records each call.
 """
 
+import contextlib
+import io
+import os
 from pathlib import Path
-import re
-import textwrap
+import runpy
 import unittest
 import unittest.mock
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[2]
 ENGINE = ROOT / ".github/workflows/pipeline-post-merge.yml"
+CLOSER = ROOT / "scripts/ci_close_issues.py"
 REPO = "cdeust/ai-architect-mcp-spec"
+ISSUE = f"/repos/{REPO}/issues/801"
+SILENCE = "::notice title=No answer::GITHUB"
+BODY = "Closed by #908, merged by the resolver (its GITHUB_TOKEN merge does not trigger GitHub's closing keywords)."
 
 
-def closer(responses):
-    """The job's script, with `call` replaced by a recorder serving `responses`."""
-    text = ENGINE.read_text(encoding="utf-8")
-    source = text.split("python3 -I - <<'CLOSE'\n", 1)[1].split("\n          CLOSE", 1)[0]
-    namespace = {"__name__": "close_issues_test"}
-    exec(compile(textwrap.dedent(source), "close_issues", "exec"), namespace)
-    calls = []
+def run_closer(responses, attempt="1"):
+    """The exit code, the calls of the API and what is printed. `responses` gives the answer to a call, or the error."""
+    ns, calls = runpy.run_path(str(CLOSER)), []
 
-    def call(method, url, payload=None):
-        calls.append((method, url, payload))
-        return responses.get((method, url.rsplit("/", 1)[-1]), {})
+    def request(self, method, path, body=None):
+        calls.append((method, path, body))
+        answer = responses.get((method, path.partition("?")[0].rsplit("/", 1)[-1]), {})
+        if isinstance(answer, tuple):
+            kind, said = answer
+            raise ns["REST"][kind](said)
+        return answer
 
-    namespace["call"] = call
-    return namespace, calls
+    ns["REST"]["GitHub"].request = request
+    env = {"GITHUB_REPOSITORY": REPO, "PR_NUMBER": "908", "GH_TOKEN": "t", "GITHUB_RUN_ATTEMPT": attempt}
+    out, err = io.StringIO(), io.StringIO()
+    with unittest.mock.patch.dict(os.environ, env), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
+        code = ns["main"]()
+    return code, calls, out.getvalue(), err.getvalue()
 
 
 def graphql(merged, issues, merger="github-actions", more=False):
@@ -40,83 +52,116 @@ def graphql(merged, issues, merger="github-actions", more=False):
         for n, state, repo in ((*i, REPO) if len(i) == 2 else i for i in issues)
     ]
     links = {"pageInfo": {"hasNextPage": more}, "nodes": nodes}
-    pull = {"merged": merged, "mergedBy": {"login": merger}}
+    pull = {"merged": merged, "mergedAt": "2026-12-24T10:00:00Z", "mergedBy": {"login": merger}}
     pull["closingIssuesReferences"] = links
     return {("POST", "graphql"): {"data": {"repository": {"pullRequest": pull}}}}
 
 
 class CloseIssuesTests(unittest.TestCase):
-    def run_main(self, responses):
-        ns, calls = closer(responses)
-        env = {"GITHUB_REPOSITORY": REPO, "PR_NUMBER": "908", "GH_TOKEN": "t"}
-        with unittest.mock.patch.dict("os.environ", env):
-            ns["main"]()
+    def calls(self, responses, attempt="1"):
+        code, calls, said, _ = run_closer(responses, attempt)
+        self.assertEqual((code, SILENCE in said), (0, False))
         return calls
 
-    def test_each_open_linked_issue_is_closed_then_commented(self):
-        calls = self.run_main(graphql(True, [(801, "OPEN")]))
-        writes = [
-            (m, u.removeprefix("https://api.github.com"), p) for m, u, p in calls[1:]
-        ]
-        self.assertEqual(
-            writes[0],
-            (
-                "PATCH",
-                f"/repos/{REPO}/issues/801",
-                {"state": "closed", "state_reason": "completed"},
-            ),
-        )
-        self.assertEqual(writes[1][:2], ("POST", f"/repos/{REPO}/issues/801/comments"))
-        self.assertIn("Closed by #908", writes[1][2]["body"])
+    def refused(self, responses, cause):
+        """It fails, says why, and writes nothing on GitHub. True when it says that it got no answer."""
+        code, calls, said, why = run_closer(responses)
+        self.assertEqual((code, [method for method, _, _ in calls]), (1, ["POST"]))  # the query only
+        self.assertIn(cause, why)
+        return said == f"{SILENCE}\n"
 
-    def test_an_issue_of_another_repository_is_left_alone(self):
-        calls = self.run_main(graphql(True, [(12, "OPEN", "someone/other")]))
-        self.assertEqual([m for m, _, _ in calls], ["POST"])  # the query only
+    def test_each_open_linked_issue_is_closed_then_commented(self):
+        query, *writes = self.calls(graphql(True, [(801, "OPEN"), (802, "OPEN")]))
+        self.assertEqual(query[2]["variables"], {"owner": "cdeust", "name": "ai-architect-mcp-spec", "number": 908})
+        closed = {"state": "closed", "state_reason": "completed"}
+        other = ISSUE.replace("801", "802")
+        self.assertEqual(
+            writes,
+            [
+                ("PATCH", ISSUE, closed),
+                ("POST", f"{ISSUE}/comments", {"body": BODY}),
+                ("PATCH", other, closed),
+                ("POST", f"{other}/comments", {"body": BODY}),
+            ],
+        )
+
+    def test_what_is_not_its_to_close_is_left_alone(self):
+        for responses, said in (
+            (graphql(True, [(12, "OPEN", "someone/other")]), "someone/other#12: another repository, left alone\n"),
+            # GitHub closes the issues itself when a person merges.
+            (graphql(True, [(801, "OPEN")], merger="cdeust"), "PR #908 merged by cdeust: GitHub closes its issues\n"),
+            (graphql(True, [(801, "CLOSED")]), "#801 already closed\n"),
+            (graphql(True, []), "PR #908 names no issue to close\n"),
+        ):
+            with self.subTest(said):
+                code, calls, printed, _ = run_closer(responses)
+                self.assertEqual((code, [method for method, _, _ in calls], printed), (0, ["POST"], said))
 
     def test_more_than_fifty_linked_issues_stop_the_job(self):
-        with self.assertRaises(SystemExit):
-            self.run_main(graphql(True, [(801, "OPEN")], more=True))
-
-    def test_a_merge_by_a_person_is_left_to_github(self):
-        calls = self.run_main(graphql(True, [(801, "OPEN")], merger="cdeust"))
-        self.assertEqual([m for m, _, _ in calls], ["POST"])  # the query only
-
-    def test_an_issue_already_closed_is_left_alone(self):
-        calls = self.run_main(graphql(True, [(801, "CLOSED")]))
-        self.assertEqual([m for m, _, _ in calls], ["POST"])  # the query only
+        self.assertFalse(self.refused(graphql(True, [(801, "OPEN")], more=True), "links over 50 issues"))
 
     def test_a_pr_that_is_not_merged_stops_the_job(self):
-        with self.assertRaises(SystemExit):
-            self.run_main(graphql(False, [(801, "OPEN")]))
+        self.assertFalse(self.refused(graphql(False, [(801, "OPEN")]), "PR #908 is not merged"))
 
-    def test_graphql_errors_stop_the_job(self):
-        with self.assertRaises(SystemExit):
-            self.run_main({("POST", "graphql"): {"errors": [{"message": "nope"}]}})
+    def test_graphql_errors_stop_the_job_and_only_those_of_github_start_it_again(self):
+        for message, silent in (
+            ("Could not resolve to a PullRequest with the number of 908.", False),
+            ("Something went wrong while executing your query on 2026-12-24T10:00:00Z.", True),
+            ("API rate limit already exceeded for user ID 7.", True),
+        ):
+            with self.subTest(message):
+                answer = {("POST", "graphql"): {"errors": [{"message": message}]}}
+                self.assertIs(self.refused(answer, message), silent)
+
+    def test_a_call_without_an_answer_starts_the_job_again_and_a_refusal_does_not(self):
+        for kind, silent in (("Unanswered", True), ("PostMergeError", False)):
+            with self.subTest(kind):
+                answer = {("POST", "graphql"): (kind, "GitHub POST /graphql: HTTP x")}
+                self.assertIs(self.refused(answer, "HTTP x"), silent)
+
+    def test_the_next_attempt_writes_the_comment_whose_answer_was_lost(self):
+        """The issue is closed by then. It has no comment when it was that one that GitHub did not take."""
+        linked = graphql(True, [(801, "CLOSED")])
+        mine = {"closed_by": {"login": "github-actions[bot]"}, "closed_at": "2026-12-24T10:00:09Z"}
+        for name, issue, comments, attempt, writes in (
+            ("closed here, without its comment", mine, [{"body": "another"}], "2", True),
+            ("closed here, with it", mine, [{"body": "another"}, {"body": BODY}], "2", False),
+            ("closed before the merge", {**mine, "closed_at": "2026-12-24T09:59:59Z"}, [], "2", False),
+            ("closed by a person", {**mine, "closed_by": {"login": "cdeust"}}, [], "2", False),
+            ("closed by an account that is gone", {**mine, "closed_by": None}, [], "2", False),
+            ("at the first attempt", mine, [], "1", False),
+        ):
+            with self.subTest(name):
+                calls = self.calls({**linked, ("GET", "801"): issue, ("GET", "comments"): comments}, attempt)
+                wrote = [call for call in calls[1:] if call[0] != "GET"]
+                self.assertEqual(wrote, [("POST", f"{ISSUE}/comments", {"body": BODY})] if writes else [])
 
 
 class JobContractTests(unittest.TestCase):
-    def job(self):
-        text = ENGINE.read_text(encoding="utf-8")
-        return re.search(
-            r"\n  close-issues:\n(.*?)\n  # ci\.json first", text, re.S
-        ).group(1)
+    def setUp(self):
+        self.jobs = yaml.safe_load(ENGINE.read_text(encoding="utf-8"))["jobs"]
+        self.job = self.jobs["close-issues"]
 
     def test_the_job_runs_after_a_successful_resolve_only(self):
-        body = self.job()
-        self.assertIn("needs: resolve", body)
-        self.assertIn("needs.resolve.result == 'success'", body)
+        self.assertEqual(self.job["needs"], "resolve")
+        self.assertIn("needs.resolve.result == 'success'", self.job["if"])
 
     def test_the_job_can_write_issues_and_nothing_else(self):
-        permissions = re.search(r"permissions:\n((?:      \S.*\n)+)", self.job()).group(
-            1
-        )
+        self.assertEqual(self.job["permissions"], {"contents": "read", "issues": "write", "pull-requests": "read"})
+
+    def test_it_runs_the_program_of_main_with_the_merged_pr(self):
+        """The run is one of the default branch, so its checkout has a commit of it."""
+        checkout, close = self.job["steps"]
+        self.assertRegex(checkout["uses"], "^actions/checkout@[0-9a-f]{40}$")
+        self.assertEqual(checkout["with"], {"persist-credentials": False})
+        self.assertEqual(close["run"], "python3 -I scripts/ci_close_issues.py")
         self.assertEqual(
-            permissions.split(), ["issues:", "write", "pull-requests:", "read"]
+            close["env"],
+            {"GH_TOKEN": "${{ github.token }}", "PR_NUMBER": "${{ needs.resolve.outputs.pr_number }}"},
         )
 
     def test_the_resolver_exposes_the_merged_pr_number(self):
-        text = ENGINE.read_text(encoding="utf-8")
-        self.assertIn("pr_number: ${{ steps.resolve.outputs.pr_number }}", text)
+        self.assertEqual(self.jobs["resolve"]["outputs"]["pr_number"], "${{ steps.resolve.outputs.pr_number }}")
 
 
 if __name__ == "__main__":

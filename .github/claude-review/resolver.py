@@ -62,16 +62,24 @@ sys.meta_path.insert(0, Beside)
 
 import claude_verdict
 from gate_run import source_run
-from github_rest import GitHub, Held, PostMergeError, full_sha, one_line, require
+from github_rest import SILENCES, GitHub, Held, PostMergeError, Unanswered, full_sha, one_line, require
 from low_risk import is_low_risk
 from merge_hold import Asked, Wake, judges_pull_requests, merge_outcome, tester_of, thread_holds
-from merge_result import GitError, Merge, files_of, given, listed, repository_of, start_of
+from merge_result import GitError, Merge, Unserved, files_of, given, listed, repository_of, start_of
 from pull_request import pr_identity, pull_request_of, review_threads
 from tested_receipt import observe_after_decision
 
 # All that a merge is judged by: this folder, the files that an update may change without a review, the list of what
-# decides, what a run of a review is, and what reads the tables and that list.
-RULE_FILES = (".github/claude-review", "ci.json", "rattle/surface.json", "scripts/ci_review_runs.py", "scripts/lib")
+# decides, what a run of a review is, what tells a refusal of GitHub from a silence, and what reads the tables and that
+# list.
+RULE_FILES = (
+    ".github/claude-review",
+    "ci.json",
+    "rattle/surface.json",
+    "scripts/ci_job_retry.table.tsv",
+    "scripts/ci_review_runs.py",
+    "scripts/lib",
+)
 # Where git reads main and the head: the server, before the name of the repository.
 SERVER = "https://github.com/"
 # What a push to the branch asks for, said wherever the remedy is one.
@@ -223,6 +231,9 @@ def merge_open_pr(judged: Judged):
             f"/repos/{judged.repository}/pulls/{judged.pr['number']}/merge",
             {"sha": judged.pr["head"]["sha"], "merge_method": "squash"},
         )
+    except Unanswered:
+        # Whether it merged is not known. The job runs again, and reads the pull request first.
+        raise
     except PostMergeError as exc:
         # 405: GitHub refuses the merge while a required status check of main
         # is pending or missing (the Pipeline's `merge` until the ruleset is
@@ -304,6 +315,8 @@ def _decide():
         return 0
     except (PostMergeError, GitError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         print(f"post-merge: {one_line(exc)}", file=sys.stderr)
+        if isinstance(exc, (Unanswered, Unserved)):
+            print(SILENCES["SILENCE"])
         return 1
 
 

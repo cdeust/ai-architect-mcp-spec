@@ -8,6 +8,9 @@ answer inside one code span, and posts it as github-actions[bot], in as many com
 two reviews are wired is in test_ci_review_workflow.py.
 """
 
+import contextlib
+import hashlib
+import io
 from itertools import product
 import json
 import os
@@ -191,7 +194,7 @@ class PublishTests(unittest.TestCase):
         cut = self.ns["comments"]
         self.assertEqual(cut.__globals__["COMMENT_MAX"], 65_536)
         room = 40 - len("Part 24 of 24.\n\n")
-        with mock.patch.dict(cut.__globals__, COMMENT_MAX=40):
+        with mock.patch.dict(cut.__globals__, COMMENT_MAX=40 + self.ns["MARK_LENGTH"]):
             self.assertEqual(cut("a" * 11 + "\n" + "b" * 11 + "\n"), ["a" * 11 + "\n" + "b" * 11 + "\n"])
             self.assertEqual(room, 24)
             two = [f"Part 1 of 2.\n\n{'a' * 11}\n", f"Part 2 of 2.\n\n{'b' * 12}\n"]
@@ -214,16 +217,23 @@ class PublishTests(unittest.TestCase):
             # It writes what it is given, and refuses the comment "no". It has the token and nothing of the job.
             gh.write_text(f'#!/bin/sh\necho "$1 $2 $3 $4 $5 $6 $GH_TOKEN $SECRET." >> {said}\n'
                           f'cat "$7" >> {said}\n! grep -q no "$7"\n')
+
+            def marked(text):
+                """The comment as it is posted: with what lets a later attempt know it."""
+                return f"{text}\n<!-- run 9, sha256 {hashlib.sha256(text.encode()).hexdigest()} -->\n"
+
             gh.chmod(0o755)
             env = {"PATH": f"{tmp}:{os.environ['PATH']}", "PR": "7", "GITHUB_REPOSITORY": "o/r", "GH_TOKEN": "t",
-                   "SECRET": "s", "GITHUB_STEP_SUMMARY": f"{tmp}/summary"}
+                   "SECRET": "s", "GITHUB_STEP_SUMMARY": f"{tmp}/summary",
+                   "GITHUB_RUN_ID": "9", "GITHUB_RUN_ATTEMPT": "1"}
             with mock.patch.dict(os.environ, env):
                 self.assertEqual(self.ns["post"]("one\n", "two\n"), 0)
                 asked = "pr comment 7 --repo o/r --body-file t .\n"
-                self.assertEqual(said.read_text(), f"{asked}one\n{asked}two\n")
+                self.assertEqual(said.read_text(), asked + marked("one\n") + asked + marked("two\n"))
                 self.assertFalse(Path(env["GITHUB_STEP_SUMMARY"]).exists())
-                self.assertEqual(self.ns["post"]("one\n", "no\n", "two\n"), 3)
-                self.assertTrue(said.read_text().endswith(f"{asked}one\n{asked}no\n"))
+                with contextlib.redirect_stdout(io.StringIO()):
+                    self.assertEqual(self.ns["post"]("one\n", "no\n", "two\n"), 3)
+                self.assertTrue(said.read_text().endswith(asked + marked("one\n") + asked + marked("no\n")))
             self.assertIn("gh exited with 1", Path(env["GITHUB_STEP_SUMMARY"]).read_text())
 
     def test_a_thousand_findings_are_all_posted(self):
@@ -231,7 +241,8 @@ class PublishTests(unittest.TestCase):
         posted = self.post(answer(*many[:400]), answer(*many[400:]))
         self.assertGreater(len(posted), 1)
         for body in posted:
-            self.assertLessEqual(len(body), 65_536)
+            # With the longest mark that a comment can end with.
+            self.assertLessEqual(len(body) + len(self.ns["MARK"].format("9" * 19, "f" * 64)), 65_536)
         self.assertEqual(re.findall(r"`kind (\d{4})`", "".join(posted)), [f"{number:04d}" for number in range(1000)])
 
     def test_an_input_that_is_not_whole_is_said(self):

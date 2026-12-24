@@ -22,7 +22,7 @@ Writes to $GITHUB_OUTPUT: `pr`; `skip`, `false` only when the model is to be cal
 `answers`, the names of the artifacts this run is to leave (`leaves`); and `reviews`, the
 head, the run and the attempt of each one that gave an answer, in no order that says which knew of which: a run started
 again keeps the input it had (scripts/ci_review_later.py). Any API or protocol error exits non-zero: no silent fallback
-to "review".
+to "review". One for want of an answer is said, and the job starts again (scripts/lib/github_silence.py).
 
 Sources: https://docs.github.com/en/rest/actions/artifacts#list-artifacts-for-a-repository
 https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run
@@ -34,6 +34,8 @@ from __future__ import annotations
 import importlib.util
 import json
 import os
+import runpy
+import subprocess
 import sys
 from functools import partial
 from pathlib import Path
@@ -51,6 +53,7 @@ def _beside(name: str) -> Any:
 
 runs_module = _beside("ci_review_runs")
 decisions = _beside("ci_review_decisions")
+silences = runpy.run_path(str(Path(__file__).with_name("lib") / "github_silence.py"))
 
 Record = dict[str, Any]
 REVIEWS = runs_module.REVIEWS
@@ -199,6 +202,19 @@ def leaves(gh, this: Asked, result: Record, request: tuple[int, int]) -> dict[st
     }
 
 
+def asked(args: list[str]) -> str:
+    """What GitHub answers. When it does not, the job says so, and starts again (scripts/ci_job_retry.py)."""
+    try:
+        return runs_module.gh_api(args)
+    except subprocess.CalledProcessError as refused:
+        if silences["gh_was_silent"](refused.stderr):
+            print(silences["SILENCE"])
+        raise
+    except subprocess.TimeoutExpired:
+        print(silences["SILENCE"])
+        raise
+
+
 def main() -> int:
     env = os.environ
     file = env["REVIEW_FILE"]
@@ -206,8 +222,8 @@ def main() -> int:
         raise SystemExit("REVIEW_FILE names no review")
     this = Asked(env["GH_REPO"], file, env["HEAD_SHA"], int(env["RUN_ID"]), int(env["RUN_ATTEMPT"]))
     request = int(env["REQUEST_ID"]), int(env["REQUEST_ATTEMPT"])
-    result = budget(runs_module.gh_api, this)
-    result |= leaves(runs_module.gh_api, this, result, request)
+    result = budget(asked, this)
+    result |= leaves(asked, this, result, request)
     why = result.pop("why")
     with open(runs_module.output_file(env), "a", encoding="utf-8") as out:
         for key, value in result.items():

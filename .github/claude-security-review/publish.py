@@ -20,16 +20,20 @@ needs for the whole answer (docs/design/reviews-of-any-size.md).
                        GITHUB_REPOSITORY, RUN_URL; posts the comments with
                        gh. A part whose JSON is refused, or that has none, is named, and the findings of the others
                        are posted; when every one is refused, or none was given, a fixed notice is. The reason goes to
-                       GITHUB_STEP_SUMMARY; exit 0, 2 when PR is not a number (nothing posted), or 3 when gh fails
+                       GITHUB_STEP_SUMMARY; exit 0, 2 when PR is not a number (nothing posted), or 3 when gh fails.
+                       When it had no answer the job says so and starts again (scripts/ci_job_retry.py); from the second
+                       attempt on, only the comments that are not there are posted
 
 Only the standard library: the job installs nothing.
 """
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -38,8 +42,12 @@ from pathlib import Path
 from typing import Any, Iterable, Iterator
 
 SCHEMA = Path(__file__).with_name("findings.schema.json")
+SILENCES = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/lib/github_silence.py"))
 # source: what the REST API of GitHub answers to a longer comment: "body is too long (maximum is 65536 characters)".
 COMMENT_MAX = 65_536
+# What ends each comment, for this program and for no reader: the run that posted it and the digest of its text.
+MARK = "\n<!-- run {}, sha256 {} -->\n"
+MARK_LENGTH = len(MARK.format(2**63 - 1, "0" * 64))
 HEADER = (
     "### Claude security review\n\nAdvisory: these findings block no merge "
     '(CONTRIBUTING.md, "Continuous integration").\n'
@@ -273,7 +281,7 @@ def pieces(line: str, room: int) -> Iterator[str]:
 def comments(text: str, last: str = "") -> list[str]:
     """The text in as many comments as GitHub needs, cut between two lines. `last` ends the last one, unbroken. More
     than one says its place among them."""
-    room = COMMENT_MAX - len(place(len(text), len(text)))
+    room = COMMENT_MAX - len(place(len(text), len(text))) - MARK_LENGTH
     held = [""]
     for line in [*(piece for line in re.findall(r".*\n|.+$", text) for piece in pieces(line, room)), last]:
         if len(held[-1]) + len(line) > room:
@@ -353,34 +361,68 @@ def summary(line: str) -> None:
 
 
 def post(*bodies: str) -> int:
-    """Posts each comment, in order. The first one GitHub refuses ends it."""
-    return next((code for code in map(post_one, bodies) if code != 0), 0)
+    """Posts each comment, in order. The first one GitHub does not take ends it.
+
+    A job that got no answer starts again, and what it posted before stays, the comment whose answer was lost too. So an
+    attempt after the first posts only what is not there, which the mark of each comment says."""
+    try:
+        there = posted() if os.environ["GITHUB_RUN_ATTEMPT"] != "1" else ""
+        for body in bodies:
+            digest = hashlib.sha256(body.encode()).hexdigest()
+            mark = MARK.format(int(os.environ["GITHUB_RUN_ID"]), digest)
+            if mark.strip() not in there:
+                post_one(body + mark)
+    except NotTaken as refused:
+        summary(f"The findings could not be posted ({refused}).")
+        return 3
+    return 0
 
 
-def post_one(body: str) -> int:
-    pr = os.environ["PR"]
+class NotTaken(Exception):
+    """GitHub refused a call, or did not answer it."""
+
+
+def posted() -> str:
+    """The comments on the pull request of the account that posts these."""
+    listing = f"repos/{os.environ['GITHUB_REPOSITORY']}/issues/{os.environ['PR']}/comments?per_page=100"
+    return gh("api", listing, "--paginate", "--jq", '.[] | select(.user.login == "github-actions[bot]") | .body')
+
+
+def post_one(body: str) -> None:
     with tempfile.TemporaryDirectory() as scratch:
         file = Path(scratch) / "body.md"
         file.write_text(body, encoding="utf-8")
+        gh("pr", "comment", os.environ["PR"], "--repo", os.environ["GITHUB_REPOSITORY"], "--body-file", str(file))
+
+
+def gh(*arguments: str) -> str:
+    """What `gh` writes. When it fails for want of an answer the job says so, and starts again."""
+    with tempfile.TemporaryDirectory() as config:
         # A closed environment: the token, the path, and a config directory of its own.
         env = {
             "PATH": os.environ.get("PATH", os.defpath),
             "GH_TOKEN": os.environ["GH_TOKEN"],
-            "GH_CONFIG_DIR": scratch,
+            "GH_CONFIG_DIR": config,
             "GH_PROMPT_DISABLED": "1",
         }
-        done = subprocess.run(
-            ["gh", "pr", "comment", pr, "--repo", os.environ["GITHUB_REPOSITORY"], "--body-file", str(file)],
-            env=env,
-            capture_output=True,
-            text=True,
-            timeout=GH_TIMEOUT_SECONDS,
-            check=False,
-        )
+        try:
+            done = subprocess.run(
+                ["gh", *arguments],
+                env=env,
+                capture_output=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=GH_TIMEOUT_SECONDS,
+                check=False,
+            )
+        except subprocess.TimeoutExpired:
+            print(SILENCES["SILENCE"])
+            raise NotTaken("gh was silent") from None
     if done.returncode != 0:
-        summary("The findings could not be posted (gh exited with %d)." % done.returncode)
-        return 3
-    return 0
+        if SILENCES["gh_was_silent"](done.stderr):
+            print(SILENCES["SILENCE"])
+        raise NotTaken(f"gh exited with {done.returncode}")
+    return done.stdout
 
 
 def main(argv: list[str]) -> int:

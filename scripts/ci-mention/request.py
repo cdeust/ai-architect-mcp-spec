@@ -1,18 +1,43 @@
-"""Resolve an owner mention and publish its patch without checking out candidate code."""
+"""Resolve an owner mention and publish its patch without checking out candidate code.
+
+A job that got no answer says so, and starts again (scripts/ci_job_retry.py): from the same event it makes the same
+commit, and finds the branch, the pull request and the comment that an attempt before it left."""
 from contextlib import contextmanager
 from dataclasses import dataclass
+from http.client import HTTPException
 import json
 import os
 from pathlib import Path
 import re
+import runpy
 import subprocess
 import sys
 import tempfile
+from urllib.error import HTTPError
 from urllib.parse import urlencode
 from urllib.request import Request, urlopen
 
+SILENCES = runpy.run_path(str(Path(__file__).resolve().parents[1] / "lib/github_silence.py"))
+# The service that gives the token of the app is that of the model, and the word is its own: scripts/ci_job_retry.py,
+# UNREACHED.
+MODEL_API = "https://api.anthropic.com/"
+MODEL_SILENCE = "::notice title=Claude session failure::PROVIDER"
+
 
 def request(url, token, method="GET", data=None):
+    silence = MODEL_SILENCE if url.startswith(MODEL_API) else SILENCES["SILENCE"]
+    try:
+        return answer_of(url, token, method, data)
+    except HTTPError as refused:
+        if SILENCES["rest_was_silent"](refused):
+            print(silence, flush=True)
+        raise
+    except (OSError, HTTPException, ValueError):
+        print(silence, flush=True)
+        raise
+
+
+def answer_of(url, token, method, data):
     body = None if data is None else json.dumps(data).encode()
     req = Request(url, body, {"Authorization": f"Bearer {token}",
                               "Content-Type": "application/json"}, method=method)
@@ -29,7 +54,7 @@ def installation_token():
     url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"]
     url += ("&" if "?" in url else "?") + urlencode({"audience": "claude-code-github-action"})
     oidc = request(url, os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"])["value"]
-    result = request("https://api.anthropic.com/api/github/github-app-token-exchange", oidc,
+    result = request(MODEL_API + "api/github/github-app-token-exchange", oidc,
                      "POST", {"permissions": {"contents": "write", "issues": "write",
                                               "pull_requests": "write"}})
     token = result.get("token") or result["app_token"]
@@ -112,6 +137,13 @@ def owner_thread(event, api):
         page += 1
 
 
+def ask(command, env):
+    """A command of git that asks GitHub."""
+    code = SILENCES["run"](command, env)
+    if code:
+        raise subprocess.CalledProcessError(code, command)
+
+
 def publish(event, repository, token, candidate, api, scratch):
     revision = os.environ["BASE_SHA"]
     if candidate.branch != os.environ["EXPECTED_BRANCH"] or not re.fullmatch("[0-9a-f]{40}", revision):
@@ -138,13 +170,11 @@ def publish(event, repository, token, candidate, api, scratch):
             timestamp = event.get("comment", event["issue"])["created_at"]
             env.update(GIT_AUTHOR_DATE=timestamp, GIT_COMMITTER_DATE=timestamp)
             git = ["git", "--git-dir", store]
-            subprocess.run([*git, "fetch", "--no-tags", "--depth=1", repo_url,
-                            revision], check=True, env=env)
+            ask([*git, "fetch", "--no-tags", "--depth=1", repo_url, revision], env)
             commit = apply_patch(store, revision, patch, env)
             if candidate.revision not in {revision, commit}:
                 raise ValueError("The target advanced during preparation")
-            subprocess.run([*git, "push", repo_url, f"{commit}:refs/heads/{candidate.branch}"],
-                           env=env, check=True)
+            ask([*git, "push", repo_url, f"{commit}:refs/heads/{candidate.branch}"], env)
         if not candidate.pull_request:
             query = urlencode({"state": "all", "head": f"{repository.split('/')[0]}:{candidate.branch}",
                                "base": candidate.base})
