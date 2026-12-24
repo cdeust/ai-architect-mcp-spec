@@ -514,6 +514,11 @@ class ReviewWakesResolverTests(unittest.TestCase):
         self.resolved(review_run(), api)
         self.assertNotIn(f"/repos/{REPO}/actions/runs/900/jobs?filter=all", api.asked)
 
+    def test_a_merge_after_no_refusal_says_none(self):
+        with contextlib.redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(self.resolved(review_run(), Github([gate_run(id=5)])), str(PR))
+        self.assertEqual(out.getvalue(), "")
+
     def two(self, waker, **fails):
         """The resolver, woken by the Pipeline of 8, where 7 waited for that check alone."""
         ns = resolver()
