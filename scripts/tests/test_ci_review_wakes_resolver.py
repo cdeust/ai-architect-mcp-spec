@@ -360,7 +360,8 @@ class ReviewWakesResolverTests(unittest.TestCase):
                 api = Github([gate_run(id=5)]).another(3, **other, head=head_of("y", "1" * 40), under=[MERGED])
                 api.pr.update(MADE)
                 api.pulls, api.spans = api.pulls[::-1], [("2026-12-24T02:05:45Z", "2026-12-24T02:05:50Z")]
-                found = self.resolved(review_run(601, branch="gone"), api, number=2)
+                # A review of an older head, so that none of the two is the one that the run came for.
+                found = self.resolved(review_run(601, branch="gone", head="2" * 40), api, number=2)
                 self.assertEqual((found, api.merges()), (str(PR), []))
 
     def test_it_looks_at_main_since_the_first_of_its_attempts(self):
