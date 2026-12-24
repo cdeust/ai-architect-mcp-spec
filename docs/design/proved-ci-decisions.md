@@ -525,8 +525,11 @@ that the run which woke it names: that branch may have moved since, or have a ne
 that is started again looks at that pull request alone, whichever woke it
 (the section `turn` of `gate_run`: `what_it_merged_comes_alone`, `none_that_is_open_is_left_out`).
 Its gate is not asked again: a gate that ran since would leave the commit without a test. Its issues
-are closed once: one that this job closed since the merge, by the events that GitHub keeps of it, and that a
-person opened again stays open.
+are closed once: one that was opened again since the merge stays open, by the events that GitHub keeps of
+it, whoever opened it and whoever had closed it. Who opens an issue again wants it open. The first rule kept
+only one that this job had closed itself. Several runs can come to one merge, so the job that closes is alone
+in a group for its pull request, and none is cancelled: two that both read an issue as open would each close
+it, or close one that was opened again between.
 
 An attempt that finds the pull request of an earlier one still open judges it as any other. If something holds
 it by then, and GitHub makes the merge after that, the commit waits for the next run that looks at this pull
