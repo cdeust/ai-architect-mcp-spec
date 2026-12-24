@@ -191,6 +191,17 @@ class WhatGitSays(WithAServer):
         code, out, why = self.started("-C", str(self.work), "rev-parse", "--verify", "--quiet", "gone")
         self.assertEqual((code, out, why), (1, "", ""))
 
+    def test_what_a_command_says_counts_when_it_failed_and_whatever_its_bytes(self):
+        for code, said in ((0, ""), (3, f"{SILENCE}\n")):
+            with self.subTest(code):
+                text = f"printf 'caf\\351: Connection timed out' >&2; exit {code}"
+                done = subprocess.run(
+                    [sys.executable, "-I", "-B", str(PROGRAM), "sh", "-c", text],
+                    env=quiet(), capture_output=True, encoding="utf-8",
+                )
+                told = (done.returncode, done.stdout, done.stderr)
+                self.assertEqual(told, (code, said, "caf\ufffd: Connection timed out"))
+
     def test_the_resolver_knows_it_too(self):
         ns = resolver(None)
         for at, how, kind in (
@@ -210,6 +221,16 @@ class WhatGitSays(WithAServer):
                     with self.assertRaises(ns["GitError"]) as caught:
                         ns["other_base"](merges, merge)
                     self.assertEqual(type(caught.exception).__name__, kind)
+
+    def test_so_does_what_fetches_a_tool_by_its_digest(self):
+        script = 'set -e; source "$1"; pinned_fetch "$2" "$3" "$4"; echo fetched'
+        # curl asks over HTTPS alone, so it is an address of the second kind that it refuses by itself.
+        for url, said in ((f"https://{NOBODY}/tool", f"{SILENCE}\n"), (f"{self.server}/tool", "")):
+            with self.subTest(url):
+                arguments = [str(ROOT / "scripts/lib/pinned-fetch.sh"), url, "0" * 64, str(self.folder / "tool")]
+                command = ["bash", "-c", script, "bash", *arguments]
+                done = subprocess.run(command, env=quiet(), capture_output=True, text=True)
+                self.assertEqual((done.returncode != 0, done.stdout), (True, said), done.stderr)
 
     def test_so_does_the_writer_of_the_input_of_a_review(self):
         ns = runpy.run_path(str(ROOT / "scripts/ci_review_git.py"))
@@ -258,7 +279,8 @@ class EveryProgramThatAsks(unittest.TestCase):
             if name.startswith("scripts/tests/") or "node_modules" in path.parts or ".test." in name:
                 continue
             lines = [line for line in path.read_text().splitlines() if not line.lstrip().startswith("#")]
-            if self.ASKS.search(text := "\n".join(lines)):
+            # A command of the shell may go on in the next line.
+            if self.ASKS.search(text := re.sub(r"\s*\\\n\s*", " ", "\n".join(lines))):
                 asks[name] = self.SAYS.search(text) is not None
         self.assertGreater(len(asks), 15)
         self.assertEqual(sorted(name for name, says in asks.items() if not says), sorted(self.APART))

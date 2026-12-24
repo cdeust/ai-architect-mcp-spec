@@ -12,6 +12,8 @@ import io
 import os
 from pathlib import Path
 import runpy
+import subprocess
+import sys
 import unittest
 import unittest.mock
 
@@ -23,6 +25,7 @@ CLOSER = ROOT / "scripts/ci_close_issues.py"
 REPO = "cdeust/ai-architect-mcp-spec"
 ISSUE = f"/repos/{REPO}/issues/801"
 SILENCE = "::notice title=No answer::GITHUB"
+ENV = {"GITHUB_REPOSITORY": REPO, "PR_NUMBER": "908", "GH_TOKEN": "t", "GITHUB_RUN_ATTEMPT": "1"}
 BODY = "Closed by #908, merged by the resolver (its GITHUB_TOKEN merge does not trigger GitHub's closing keywords)."
 
 
@@ -39,7 +42,7 @@ def run_closer(responses, attempt="1"):
         return answer
 
     ns["REST"]["GitHub"].request = request
-    env = {"GITHUB_REPOSITORY": REPO, "PR_NUMBER": "908", "GH_TOKEN": "t", "GITHUB_RUN_ATTEMPT": attempt}
+    env = {**ENV, "GITHUB_RUN_ATTEMPT": attempt}
     out, err = io.StringIO(), io.StringIO()
     with unittest.mock.patch.dict(os.environ, env), contextlib.redirect_stdout(out), contextlib.redirect_stderr(err):
         code = ns["main"]()
@@ -52,7 +55,7 @@ def graphql(merged, issues, merger="github-actions", more=False):
         for n, state, repo in ((*i, REPO) if len(i) == 2 else i for i in issues)
     ]
     links = {"pageInfo": {"hasNextPage": more}, "nodes": nodes}
-    pull = {"merged": merged, "mergedAt": "2026-12-24T10:00:00Z", "mergedBy": {"login": merger}}
+    pull = {"merged": merged, "mergedAt": "2026-12-24T10:00:00Z", "mergedBy": merger and {"login": merger}}
     pull["closingIssuesReferences"] = links
     return {("POST", "graphql"): {"data": {"repository": {"pullRequest": pull}}}}
 
@@ -73,6 +76,11 @@ class CloseIssuesTests(unittest.TestCase):
     def test_each_open_linked_issue_is_closed_then_commented(self):
         query, *writes = self.calls(graphql(True, [(801, "OPEN"), (802, "OPEN")]))
         self.assertEqual(query[2]["variables"], {"owner": "cdeust", "name": "ai-architect-mcp-spec", "number": 908})
+        # What it reads of the answer is what it asks for.
+        fields = """merged mergedAt mergedBy { login } closingIssuesReferences(first: 50) {
+            pageInfo { hasNextPage } nodes { number state repository { nameWithOwner } } }"""
+        asked = " ".join(query[2]["query"].split())
+        self.assertIn(f"pullRequest(number: $number) {{ {' '.join(fields.split())} }}", asked)
         closed = {"state": "closed", "state_reason": "completed"}
         other = ISSUE.replace("801", "802")
         self.assertEqual(
@@ -90,12 +98,25 @@ class CloseIssuesTests(unittest.TestCase):
             (graphql(True, [(12, "OPEN", "someone/other")]), "someone/other#12: another repository, left alone\n"),
             # GitHub closes the issues itself when a person merges.
             (graphql(True, [(801, "OPEN")], merger="cdeust"), "PR #908 merged by cdeust: GitHub closes its issues\n"),
+            # An account that is gone.
+            (graphql(True, [(801, "OPEN")], merger=None), "PR #908 merged by None: GitHub closes its issues\n"),
             (graphql(True, [(801, "CLOSED")]), "#801 already closed\n"),
             (graphql(True, []), "PR #908 names no issue to close\n"),
         ):
             with self.subTest(said):
                 code, calls, printed, _ = run_closer(responses)
                 self.assertEqual((code, [method for method, _, _ in calls], printed), (0, ["POST"], said))
+
+    def test_it_says_what_it_closed(self):
+        _, _, said, _ = run_closer(graphql(True, [(801, "OPEN"), (802, "CLOSED")]))
+        self.assertEqual(said, "#801 closed by #908\n#802 already closed\n")
+
+    def test_the_program_that_the_job_runs_ends_with_its_code(self):
+        # GitHub is a proxy that nobody holds: port 1, https://www.iana.org/assignments/service-names-port-numbers.
+        env = {**ENV, "PATH": os.environ["PATH"], "HTTPS_PROXY": "http://127.0.0.1:1"}
+        done = subprocess.run([sys.executable, "-I", "-B", str(CLOSER)], env=env, capture_output=True, text=True)
+        self.assertEqual((done.returncode, done.stdout), (1, f"{SILENCE}\n"))
+        self.assertRegex(done.stderr, r"^close-issues: GitHub POST /graphql: .*\n$")
 
     def test_more_than_fifty_linked_issues_stop_the_job(self):
         self.assertFalse(self.refused(graphql(True, [(801, "OPEN")], more=True), "links over 50 issues"))
@@ -126,6 +147,7 @@ class CloseIssuesTests(unittest.TestCase):
         for name, issue, comments, attempt, writes in (
             ("closed here, without its comment", mine, [{"body": "another"}], "2", True),
             ("closed here, with it", mine, [{"body": "another"}, {"body": BODY}], "2", False),
+            ("closed in the second of the merge", {**mine, "closed_at": "2026-12-24T10:00:00Z"}, [], "2", True),
             ("closed before the merge", {**mine, "closed_at": "2026-12-24T09:59:59Z"}, [], "2", False),
             ("closed by a person", {**mine, "closed_by": {"login": "cdeust"}}, [], "2", False),
             ("closed by an account that is gone", {**mine, "closed_by": None}, [], "2", False),

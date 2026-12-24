@@ -171,10 +171,13 @@ class AJobThatGotNoAnswer(unittest.TestCase):
         self.assertEqual(api.started, AGAIN)
 
     def test_what_is_written_on_a_job_is_read_once_and_on_its_original_only_when_there_is_one(self):
-        api = GitHub([review(1, [silent(11, None), ran(12)])])
-        self.assertEqual(swept(api), [])
-        read = [path for path in api.asked if path.startswith("check-runs/") or "filter=all" in path]
-        self.assertEqual(read, ["check-runs/11/annotations"])
+        # Whether a service was silent, and whether the job says that it got no answer, are both read in the second one.
+        for one in (silent(11, None), unserved(11, "Set up job", note="Unable to resolve action, no such version")):
+            with self.subTest(one["name"]):
+                api = GitHub([review(1, [one, ran(12)])])
+                self.assertEqual(swept(api), [])
+                read = [path for path in api.asked if path.startswith("check-runs/") or "filter=all" in path]
+                self.assertEqual(read, ["check-runs/11/annotations"])
 
     def test_no_other_word_starts_anything(self):
         words = ("AUTH", "ACCOUNT", "MODEL", "REQUEST", "OUTPUT", "UNCLASSIFIED", "UNAVAILABLE", "rate_limit")

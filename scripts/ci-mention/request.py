@@ -30,10 +30,10 @@ def request(url, token, method="GET", data=None):
         return answer_of(url, token, method, data)
     except HTTPError as refused:
         if SILENCES["rest_was_silent"](refused):
-            print(silence, flush=True)
+            print(silence)
         raise
     except (OSError, HTTPException, ValueError):
-        print(silence, flush=True)
+        print(silence)
         raise
 
 

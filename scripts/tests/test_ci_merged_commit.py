@@ -12,6 +12,8 @@ import yaml
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/ci_merged_commit.sh"
 WORKFLOWS = ROOT / ".github/workflows"
+# What scripts/ci_job_retry.py reads, and starts the job again.
+SILENCE = "::notice title=No answer::GITHUB"
 
 
 def git(folder, *arguments):
@@ -67,6 +69,14 @@ class MergedCommitTests(unittest.TestCase):
     def test_a_commit_of_another_branch_is_not(self):
         done, head = self.take(self.other)
         self.assertEqual((done.returncode != 0, head), (True, self.before))
+
+    def test_a_silent_origin_is_said_and_an_origin_that_is_not_there_is_not(self):
+        # Nobody listens on port 1: https://www.iana.org/assignments/service-names-port-numbers.
+        for origin, said in (("http://127.0.0.1:1/o/r.git", f"{SILENCE}\n"), (f"{self.origin.as_uri()}/gone", "")):
+            with self.subTest(origin):
+                git(self.checkout, "remote", "set-url", "origin", origin)
+                done, head = self.take(self.merged)
+                self.assertEqual((done.returncode, done.stdout, head), (128, said, self.before), done.stderr)
 
     def test_what_names_no_commit_is_refused(self):
         for named in ("", "main", "origin/other", self.merged[:12], f"{self.merged} --force"):

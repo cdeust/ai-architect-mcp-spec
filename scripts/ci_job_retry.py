@@ -443,7 +443,9 @@ def sweep(gh: Gh, repo: str, now: datetime) -> Iterator[tuple[bool, str]]:
         try:
             done = retry(gh, repo, run, period)
         except Exception as error:  # any: one kind left out would stop every later sweep at this run
-            yield False, f"::error title=Job retry::run {run['id']}: {type(error).__name__}"
+            # The words of this program are its own. Those of another error can hold what GitHub sent.
+            why = str(error) if isinstance(error, RetryError) else type(error).__name__
+            yield False, f"::error title=Job retry::run {run['id']}: {why}"
         else:
             if done:
                 yield True, done

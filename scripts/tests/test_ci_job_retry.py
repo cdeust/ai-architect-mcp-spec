@@ -328,11 +328,11 @@ class WhatFails(unittest.TestCase):
 
     def test_a_shape_github_does_not_document_is_an_error_of_that_run(self):
         for name, one, kind in (
-            ("a job without an identity", run(1, [{**job(11), "id": None}]), "RetryError"),
-            ("a head that is no commit", run(1, [job(11)], head_sha="main"), "RetryError"),
-            ("a head cut short", run(1, [job(11)], head_sha=HEAD[:39]), "RetryError"),
-            ("no head", run(1, [job(11)], head_sha=None), "RetryError"),
-            ("no time of its end", run(1, [job(11)], updated_at=None), "RetryError"),
+            ("a job without an identity", run(1, [{**job(11), "id": None}]), "a job without its number"),
+            ("a head that is no commit", run(1, [job(11)], head_sha="main"), "a run without its commit"),
+            ("a head cut short", run(1, [job(11)], head_sha=HEAD[:39]), "a run without its commit"),
+            ("no head", run(1, [job(11)], head_sha=None), "a run without its commit"),
+            ("no time of its end", run(1, [job(11)], updated_at=None), "not a date"),
             ("a time of its end in words", run(1, [job(11)], updated_at="yesterday"), "ValueError"),
         ):
             with self.subTest(name):
@@ -343,9 +343,9 @@ class WhatFails(unittest.TestCase):
 
     def test_a_list_that_is_not_runs_ends_the_sweep(self):
         for name, broken in (("an identity", {"id": "1"}), ("an attempt", {"run_attempt": None})):
-            with self.subTest(name), self.assertRaises(retry.RetryError):
+            with self.subTest(name), self.assertRaisesRegex(retry.RetryError, "^a run without its number$"):
                 swept(GitHub([run(1, [job(11)], **broken)]))
-        with self.assertRaises(retry.RetryError):
+        with self.assertRaisesRegex(retry.RetryError, "^not a list of objects$"):
             retry.rows('{"id": 1}\n[2]\n')
 
     def test_a_call_gives_what_gh_writes_whatever_its_bytes_and_a_failure_is_seen(self):

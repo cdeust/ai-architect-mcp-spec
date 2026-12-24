@@ -70,25 +70,25 @@ def proved():
     return table(HERE.parent / "ci_job_retry.table.tsv")
 
 
-def is_silent(status: int | None, message: str, refuses: bool = False) -> bool:
-    """Whether an answer other than the one asked for says nothing of what was asked. Without a status, `refuses` says
-    whether the message is about the request."""
-    blames = status in BLAMES if status is not None else refuses
+def is_silent(blames: bool, status: int | None, message: str) -> bool:
+    """Whether an answer other than the one asked for says nothing of what was asked."""
     waits = status in LATER or FOR_NOW.search(message) is not None
     # In the order of the columns: blames_request, asks_to_wait.
     return proved().answer("reply", blames, waits) == "silent"
 
 
-def status_in(message: str) -> int | None:
-    """The status of the last answer that the message tells of."""
-    statuses = STATUS.findall(message)
-    return int(statuses[-1]) if statuses else None
+def was_silent(message: str, refuses: bool) -> bool:
+    """The same, of what a program said. The last status in it tells whether the request is at fault, and without one
+    `refuses` does."""
+    statuses = [int(status) for status in STATUS.findall(message)]
+    status = statuses[-1] if statuses else None
+    return is_silent(refuses if status is None else status in BLAMES, status, message)
 
 
 def gh_was_silent(message: str) -> bool:
     """Whether a call of `gh` that failed with this message had no answer about what it asked for."""
     of_graphql = GRAPHQL in message and BROKE not in message
-    return is_silent(status_in(message), message, of_graphql or NO_TOKEN in message)
+    return was_silent(message, of_graphql or NO_TOKEN in message)
 
 
 def rest_was_silent(refused: HTTPError) -> bool:
@@ -98,12 +98,12 @@ def rest_was_silent(refused: HTTPError) -> bool:
     except (OSError, HTTPException, ValueError, KeyError, TypeError):
         # The status alone says it.
         message = ""
-    return is_silent(refused.code, message)
+    return is_silent(refused.code in BLAMES, refused.code, message)
 
 
 def service_was_silent(message: str) -> bool:
     """Whether this message, of git or of a step that asked a service for something, says that none answered."""
-    return is_silent(status_in(message), message, NO_SERVICE.search(message) is None)
+    return was_silent(message, NO_SERVICE.search(message) is None)
 
 
 def run(command: list[str], env: Mapping[str, str] | None = None) -> int:
@@ -112,7 +112,7 @@ def run(command: list[str], env: Mapping[str, str] | None = None) -> int:
     done = subprocess.run(command, env=env, stderr=subprocess.PIPE, encoding="utf-8", errors="replace")
     sys.stderr.write(done.stderr)
     if done.returncode and service_was_silent(done.stderr):
-        print(SILENCE, flush=True)
+        print(SILENCE)
     return done.returncode
 
 

@@ -7,8 +7,11 @@ subject bytes the protected signer wrote.
 """
 import hashlib
 import json
+import os
 from pathlib import Path
+import tempfile
 import unittest
+from unittest import mock
 
 from resolver_played import HEAD, OLD_HEAD, REPO, resolver
 
@@ -358,6 +361,20 @@ class BoundedVerifier(unittest.TestCase):
                                 "--cert-oidc-issuer", "https://token.actions.githubusercontent.com",
                                 "--predicate-type", PREDICATE, "--deny-self-hosted-runners", "--format", "json"])
         self.assertEqual(options["timeout"], self.ns["RECEIPT_TIMEOUT_S"])
+
+    def test_a_byte_that_is_no_text_hides_neither_the_answer_nor_the_refusal(self):
+        for code, written in ((0, "'[{\"name\": \"\\351\"}]'"), (1, "'\\377'")):
+            with tempfile.TemporaryDirectory() as folder:
+                Path(folder, "gh").write_text(f"#!/bin/sh\nprintf {written} | tee /dev/stderr\nexit {code}\n")
+                Path(folder, "gh").chmod(0o755)
+                env = {"GITHUB_REPOSITORY": REPO, "PATH": f"{folder}:{os.environ['PATH']}"}
+                with self.subTest(code), mock.patch.dict(os.environ, env):
+                    if code:
+                        with self.assertRaisesRegex(self.ns["PostMergeError"], "refused the receipt"):
+                            self.ns["gh_attestation_verify"]("/tmp/subject", PRODUCER)
+                    else:
+                        said = self.ns["gh_attestation_verify"]("/tmp/subject", PRODUCER)
+                        self.assertEqual(said, [{"name": "\ufffd"}])
 
     def test_a_refused_or_unreadable_verification_is_an_error(self):
         import os

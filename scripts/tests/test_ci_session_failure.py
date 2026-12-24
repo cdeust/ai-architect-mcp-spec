@@ -7,8 +7,11 @@ last `api_retry` after the last assistant message: a retry that was answered exp
 Decision: docs/design/work-follows-its-input.md.
 """
 
+import contextlib
+import io
 import json
 import os
+import runpy
 import subprocess
 import sys
 import tempfile
@@ -155,6 +158,12 @@ class AFailedSession(unittest.TestCase):
             self.assertEqual(name, "program")
             path = f"{folder}:{os.environ['PATH']}"
             self.assertEqual(run(say, PROGRAM=kept, PATH=path), notices("RATE_LIMIT", 429))
+
+    def test_it_says_nothing_before_it_is_run(self):
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            runpy.run_path(str(PROGRAM))
+        self.assertEqual(out.getvalue(), "")
 
     def test_each_error_that_the_sdk_names_has_its_word(self):
         # The list of its type SDKAssistantMessageError, without `unknown`.
