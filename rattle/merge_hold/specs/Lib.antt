@@ -1,0 +1,500 @@
+-- When the resolver merges a pull request, and who tests that merge.
+
+from Prim.Native.Nat use ℕ
+pub from Rattle.decision_table.specs use Exits, Own, Printing, all_calls, stage_name
+from Rattle.decision_table.specs use Section, ascii, or_next, tables
+from Rattle.row_search.specs use answer_name, finds, held_section, is_yes
+from Rattle.row_search.types use Answer, No, Yes
+from native.List use get_or
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from Rattle.merge_hold.types use
+    ByHand, Check, Closed, Draft, File, Given, Judged, Kind, Label, Landed, Landing, Merged,
+    Missing, NotPassed, OldRules, OpenThread, OtherBase, OtherJudges, Outcome, Passed, Proved,
+    PushRun, ReviewRun, Said, Stale, StaleResult, Surface, Tester, TheMerge, ThePush, ThisRun,
+    Thread, Title, Unapproved
+
+-- ---- One row
+
+abbrev pub or : Bool → Bool → Bool
+or a b = cond a true b
+
+abbrev pub and : Bool → Bool → Bool
+and a b = cond a b false
+
+abbrev pub check : Check → Kind
+check it =
+    cond it.is_there_once (cond it.completed (cond it.succeeded Passed NotPassed) NotPassed) Missing
+
+-- Anyone can comment on a public pull request. Only a thread of the people of the repository holds it.
+abbrev pub thread : Thread → Answer
+thread it = cond it.resolved No (cond (or it.by_owner (or it.by_member it.by_collaborator)) Yes No)
+
+abbrev pub file : File → Answer
+file it =
+    cond (or it.gate_workflow (or it.gate_script (or it.review_workflow
+      (or it.workspace (or it.npmrc (or it.proof it.compiled)))))) Yes No
+
+-- A review says something of what would be merged if it read this head, against this base, to its end.
+abbrev pub review_run : ReviewRun → Answer
+review_run it =
+    cond (and it.same_head (and it.succeeded (and it.same_base it.reviewed))) Yes No
+
+-- The merge is judged on what it gives main, and not on what moved: main has what the gate of the head proved, or
+-- what it had already.
+abbrev pub result : Given → Surface
+result it = cond (or it.is_judged it.is_mains) Proved Stale
+
+-- ---- What becomes of a pull request
+
+-- All that the resolver reads of it.
+pub record Pull : Type 0 where
+  pub is_open : Bool
+  pub is_draft : Bool
+  pub title_holds : Bool
+  pub label_holds : Bool
+  pub low_risk : Bool
+  pub reviewed : Bool
+  pub approved : Bool
+  pub open_thread : Bool
+  pub old_rules : Bool
+  pub other_base : Bool
+  pub changes_its_judge : Bool
+  pub other_judges : Bool
+  pub is_stale : Bool
+
+-- The whole rule, over all of it: the first thing that holds the pull request, or the merge.
+abbrev pub merge : Pull → Outcome
+merge it =
+    cond it.is_open (cond it.is_draft Draft (cond it.title_holds Title (cond it.label_holds Label
+      (cond (or it.low_risk (and it.reviewed it.approved))
+        (cond it.open_thread OpenThread
+          (cond it.old_rules OldRules (cond it.other_base OtherBase
+            (cond it.changes_its_judge ByHand (cond it.other_judges OtherJudges
+              (cond it.is_stale StaleResult Merged)))))) Unapproved))))
+      Closed
+
+-- The same in stages. The first two leave it to the next one, or say what holds it.
+abbrev pub request : Said → Option Outcome
+request it =
+    cond it.is_open (cond it.is_draft (some Draft) (cond it.title_holds (some Title)
+      (cond it.label_holds (some Label) none))) (some Closed)
+
+abbrev pub review : Judged → Option Outcome
+review it =
+    cond (or it.low_risk (and it.reviewed it.approved))
+      (cond it.open_thread (some OpenThread) none) (some Unapproved)
+
+abbrev pub landing : Landing → Outcome
+landing it =
+    cond it.old_rules OldRules (cond it.other_base OtherBase (cond it.changes_its_judge ByHand
+      (cond it.other_judges OtherJudges (cond it.is_stale StaleResult Merged))))
+
+abbrev pub its_request : Pull → Said
+its_request it = record {
+  is_open = it.is_open;
+  is_draft = it.is_draft;
+  title_holds = it.title_holds;
+  label_holds = it.label_holds;
+}
+
+abbrev pub its_review : Pull → Judged
+its_review it = record {
+  low_risk = it.low_risk;
+  reviewed = it.reviewed;
+  approved = it.approved;
+  open_thread = it.open_thread;
+}
+
+abbrev pub its_landing : Pull → Landing
+its_landing it = record {
+  old_rules = it.old_rules;
+  other_base = it.other_base;
+  changes_its_judge = it.changes_its_judge;
+  other_judges = it.other_judges;
+  is_stale = it.is_stale;
+}
+
+abbrev pub by_stages : Pull → Outcome
+by_stages it =
+    or_next (request (its_request it)) (or_next (review (its_review it)) (landing (its_landing it)))
+
+-- ---- The whole pull request, with any number of checks, labels, files, reviews and threads
+
+abbrev pub is_not_passed : Check → Bool
+is_not_passed it = elim (check it) [ Missing ↦ true | NotPassed ↦ true | Passed ↦ false ]
+
+abbrev pub holds : Thread → Bool
+holds it = is_yes (thread it)
+
+abbrev pub is_by_hand : File → Bool
+is_by_hand it = is_yes (file it)
+
+abbrev pub read_it : ReviewRun → Bool
+read_it it = is_yes (review_run it)
+
+abbrev pub is_stale : Given → Bool
+is_stale it = elim (result it) [ Proved ↦ false | Stale ↦ true ]
+
+abbrev pub is_merged : Outcome → Bool
+is_merged it = elim it [
+  | Closed ↦ false | Draft ↦ false | Title ↦ false | Label ↦ false | Unapproved ↦ false
+  | OpenThread ↦ false | OldRules ↦ false | OtherBase ↦ false | ByHand ↦ false
+  | OtherJudges ↦ false | StaleResult ↦ false | Merged ↦ true
+]
+
+pub record Request : Type 0 where
+  -- The required checks, in the run of the judged head.
+  pub checks : List Check
+  pub is_open : Bool
+  pub is_draft : Bool
+  pub title_holds : Bool
+  -- For each label, whether it holds a merge.
+  pub labels : List Bool
+  pub low_risk : Bool
+  pub reviews : List ReviewRun
+  -- The last verdict of the reviews that read what would be merged is to merge it.
+  pub approved : Bool
+  pub threads : List Thread
+  -- The job that asks judges by rules that main has no more.
+  pub old_rules : Bool
+  -- The gate that judged the head was that of a base that main never had.
+  pub other_base : Bool
+  -- What the merge would change in main.
+  pub files : List File
+  -- What the commit that the gate judged had otherwise than the main that it was made with.
+  pub judged_files : List File
+  pub given : Given
+
+abbrev pub pull_of : Request → Pull
+pull_of it = record {
+  is_open = it.is_open;
+  is_draft = it.is_draft;
+  title_holds = it.title_holds;
+  label_holds = finds (λ label. label) it.labels;
+  low_risk = it.low_risk;
+  reviewed = finds read_it it.reviews;
+  approved = it.approved;
+  open_thread = finds holds it.threads;
+  old_rules = it.old_rules;
+  other_base = it.other_base;
+  changes_its_judge = finds is_by_hand it.files;
+  other_judges = finds is_by_hand it.judged_files;
+  is_stale = is_stale it.given;
+}
+
+-- The resolver asks for the checks first, and goes no further if one has not passed.
+abbrev pub is_let_in : Request → Bool
+is_let_in it = cond (finds is_not_passed it.checks) false (is_merged (merge (pull_of it)))
+
+-- ---- The commit of the merge
+
+abbrev pub push_run : PushRun → Answer
+push_run it =
+    cond
+      (and it.by_push (and it.same_commit (and it.of_pipeline (and it.on_main
+        (or it.to_come it.said)))))
+      Yes No
+
+-- A run merges and tests in one go. So one that a review started, and that finds the pull request merged, has nothing
+-- left to test, unless it is started again: then it may have merged itself, and stopped.
+abbrev pub after : Landed → Tester
+after it =
+    cond it.merged_before
+      (cond it.push_covers ThePush
+        (cond it.woken_by_review (cond it.started_again ThisRun TheMerge) ThisRun))
+      ThisRun
+
+-- What a run finds, with any number of runs of pushes.
+pub record Wake : Type 0 where
+  pub merged_before : Bool
+  pub pushes : List PushRun
+  pub woken_by_review : Bool
+  pub started_again : Bool
+
+abbrev pub covers : PushRun → Bool
+covers it = is_yes (push_run it)
+
+abbrev pub landed_of : Wake → Landed
+landed_of it = record {
+  merged_before = it.merged_before;
+  push_covers = finds covers it.pushes;
+  woken_by_review = it.woken_by_review;
+  started_again = it.started_again;
+}
+
+-- ---- The table
+
+abbrev pub check_name : Kind → List ℕ
+check_name Missing = ascii "missing"
+check_name NotPassed = ascii "not_passed"
+check_name Passed = ascii "passed"
+
+abbrev pub check_cells : Check → List Bool
+check_cells it = [ it.is_there_once, it.completed, it.succeeded ]
+
+abbrev pub check_of : (cells : List Bool) → Check
+check_of cells = record {
+  is_there_once = get_or cells 0 false;
+  completed = get_or cells 1 false;
+  succeeded = get_or cells 2 false;
+}
+
+abbrev pub check_answer : (cells : List Bool) → List ℕ
+check_answer cells = check_name (check (check_of cells))
+
+abbrev pub check_section : Section
+check_section = record {
+  name = ascii "check\t";
+  title = ascii "is_there_once\tcompleted\tsucceeded\tcheck";
+  columns = 3;
+  answer = check_answer;
+}
+
+abbrev pub thread_cells : Thread → List Bool
+thread_cells it = [ it.resolved, it.by_owner, it.by_member, it.by_collaborator ]
+
+abbrev pub thread_of : (cells : List Bool) → Thread
+thread_of cells = record {
+  resolved = get_or cells 0 false;
+  by_owner = get_or cells 1 false;
+  by_member = get_or cells 2 false;
+  by_collaborator = get_or cells 3 false;
+}
+
+abbrev pub thread_answer : (cells : List Bool) → List ℕ
+thread_answer cells = answer_name (thread (thread_of cells))
+
+abbrev pub thread_section : Section
+thread_section = record {
+  name = ascii "thread\t";
+  title = ascii "resolved\tby_owner\tby_member\tby_collaborator\tthread";
+  columns = 4;
+  answer = thread_answer;
+}
+
+abbrev pub file_cells : File → List Bool
+file_cells it =
+    [ it.gate_workflow, it.gate_script, it.review_workflow, it.workspace, it.npmrc, it.proof,
+      it.compiled ]
+
+abbrev pub file_of : (cells : List Bool) → File
+file_of cells = record {
+  gate_workflow = get_or cells 0 false;
+  gate_script = get_or cells 1 false;
+  review_workflow = get_or cells 2 false;
+  workspace = get_or cells 3 false;
+  npmrc = get_or cells 4 false;
+  proof = get_or cells 5 false;
+  compiled = get_or cells 6 false;
+}
+
+abbrev pub file_answer : (cells : List Bool) → List ℕ
+file_answer cells = answer_name (file (file_of cells))
+
+abbrev pub file_section : Section
+file_section = record {
+  name = ascii "file\t";
+  title =
+      ascii "gate_workflow\tgate_script\treview_workflow\tworkspace\tnpmrc\tproof\tcompiled\tfile";
+  columns = 7;
+  answer = file_answer;
+}
+
+abbrev pub review_run_cells : ReviewRun → List Bool
+review_run_cells it = [ it.same_head, it.succeeded, it.same_base, it.reviewed ]
+
+abbrev pub review_run_of : (cells : List Bool) → ReviewRun
+review_run_of cells = record {
+  same_head = get_or cells 0 false;
+  succeeded = get_or cells 1 false;
+  same_base = get_or cells 2 false;
+  reviewed = get_or cells 3 false;
+}
+
+abbrev pub review_run_answer : (cells : List Bool) → List ℕ
+review_run_answer cells = answer_name (review_run (review_run_of cells))
+
+abbrev pub review_run_section : Section
+review_run_section = record {
+  name = ascii "review_run\t";
+  title = ascii "same_head\tsucceeded\tsame_base\treviewed\treview_run";
+  columns = 4;
+  answer = review_run_answer;
+}
+
+abbrev pub surface_name : Surface → List ℕ
+surface_name Proved = ascii "proved"
+surface_name Stale = ascii "stale"
+
+abbrev pub result_cells : Given → List Bool
+result_cells it = [ it.is_judged, it.is_mains ]
+
+abbrev pub result_of : (cells : List Bool) → Given
+result_of cells = record {
+  is_judged = get_or cells 0 false;
+  is_mains = get_or cells 1 false;
+}
+
+abbrev pub result_answer : (cells : List Bool) → List ℕ
+result_answer cells = surface_name (result (result_of cells))
+
+abbrev pub result_section : Section
+result_section = record {
+  name = ascii "result\t";
+  title = ascii "is_judged\tis_mains\tresult";
+  columns = 2;
+  answer = result_answer;
+}
+
+abbrev pub merge_name : Outcome → List ℕ
+merge_name Closed = ascii "closed"
+merge_name Draft = ascii "draft"
+merge_name Title = ascii "title"
+merge_name Label = ascii "label"
+merge_name ByHand = ascii "by_hand"
+merge_name Unapproved = ascii "unapproved"
+merge_name OpenThread = ascii "open_thread"
+merge_name OldRules = ascii "old_rules"
+merge_name OtherBase = ascii "other_base"
+merge_name OtherJudges = ascii "other_judges"
+merge_name StaleResult = ascii "stale"
+merge_name Merged = ascii "merged"
+
+abbrev pub request_cells : Said → List Bool
+request_cells it = [ it.is_open, it.is_draft, it.title_holds, it.label_holds ]
+
+abbrev pub request_of : (cells : List Bool) → Said
+request_of cells = record {
+  is_open = get_or cells 0 false;
+  is_draft = get_or cells 1 false;
+  title_holds = get_or cells 2 false;
+  label_holds = get_or cells 3 false;
+}
+
+abbrev pub request_answer : (cells : List Bool) → List ℕ
+request_answer cells = stage_name merge_name (request (request_of cells))
+
+abbrev pub request_section : Section
+request_section = record {
+  name = ascii "request\t";
+  title = ascii "is_open\tis_draft\ttitle_holds\tlabel_holds\trequest";
+  columns = 4;
+  answer = request_answer;
+}
+
+abbrev pub review_cells : Judged → List Bool
+review_cells it = [ it.low_risk, it.reviewed, it.approved, it.open_thread ]
+
+abbrev pub review_of : (cells : List Bool) → Judged
+review_of cells = record {
+  low_risk = get_or cells 0 false;
+  reviewed = get_or cells 1 false;
+  approved = get_or cells 2 false;
+  open_thread = get_or cells 3 false;
+}
+
+abbrev pub review_answer : (cells : List Bool) → List ℕ
+review_answer cells = stage_name merge_name (review (review_of cells))
+
+abbrev pub review_section : Section
+review_section = record {
+  name = ascii "review\t";
+  title = ascii "low_risk\treviewed\tapproved\topen_thread\treview";
+  columns = 4;
+  answer = review_answer;
+}
+
+abbrev pub landing_cells : Landing → List Bool
+landing_cells it =
+    [ it.old_rules, it.other_base, it.changes_its_judge, it.other_judges, it.is_stale ]
+
+abbrev pub landing_of : (cells : List Bool) → Landing
+landing_of cells = record {
+  old_rules = get_or cells 0 false;
+  other_base = get_or cells 1 false;
+  changes_its_judge = get_or cells 2 false;
+  other_judges = get_or cells 3 false;
+  is_stale = get_or cells 4 false;
+}
+
+abbrev pub landing_answer : (cells : List Bool) → List ℕ
+landing_answer cells = merge_name (landing (landing_of cells))
+
+abbrev pub landing_section : Section
+landing_section = record {
+  name = ascii "landing\t";
+  title = ascii "old_rules\tother_base\tchanges_its_judge\tother_judges\tis_stale\tlanding";
+  columns = 5;
+  answer = landing_answer;
+}
+
+abbrev pub push_run_cells : PushRun → List Bool
+push_run_cells it =
+    [ it.by_push, it.same_commit, it.of_pipeline, it.on_main, it.to_come, it.said ]
+
+abbrev pub push_run_of : (cells : List Bool) → PushRun
+push_run_of cells = record {
+  by_push = get_or cells 0 false;
+  same_commit = get_or cells 1 false;
+  of_pipeline = get_or cells 2 false;
+  on_main = get_or cells 3 false;
+  to_come = get_or cells 4 false;
+  said = get_or cells 5 false;
+}
+
+abbrev pub push_run_answer : (cells : List Bool) → List ℕ
+push_run_answer cells = answer_name (push_run (push_run_of cells))
+
+abbrev pub push_run_section : Section
+push_run_section = record {
+  name = ascii "push_run\t";
+  title = ascii "by_push\tsame_commit\tof_pipeline\ton_main\tto_come\tsaid\tpush_run";
+  columns = 6;
+  answer = push_run_answer;
+}
+
+abbrev pub tester_name : Tester → List ℕ
+tester_name ThisRun = ascii "this_run"
+tester_name ThePush = ascii "the_push"
+tester_name TheMerge = ascii "the_merge"
+
+abbrev pub after_cells : Landed → List Bool
+after_cells it = [ it.merged_before, it.push_covers, it.woken_by_review, it.started_again ]
+
+abbrev pub after_of : (cells : List Bool) → Landed
+after_of cells = record {
+  merged_before = get_or cells 0 false;
+  push_covers = get_or cells 1 false;
+  woken_by_review = get_or cells 2 false;
+  started_again = get_or cells 3 false;
+}
+
+abbrev pub after_answer : (cells : List Bool) → List ℕ
+after_answer cells = tester_name (after (after_of cells))
+
+abbrev pub after_section : Section
+after_section = record {
+  name = ascii "after\t";
+  title = ascii "merged_before\tpush_covers\twoken_by_review\tstarted_again\tafter";
+  columns = 4;
+  answer = after_answer;
+}
+
+-- What the reader asks for a pull request, in this order, and no more of it than up to the stage that decides.
+abbrev pub merge_stages : Pull → List (List ℕ × List Bool)
+merge_stages it =
+    [ (request_section.name, request_cells (its_request it)),
+      (review_section.name, review_cells (its_review it)),
+      (landing_section.name, landing_cells (its_landing it)) ]
+
+abbrev pub table : List ℕ
+table =
+    tables
+      [ held_section, check_section, thread_section, file_section, review_run_section, result_section,
+        request_section, review_section, landing_section, push_run_section, after_section ]
+
+-- The committed file is the table itself.
+abbrev pub output : List ℕ
+output = table

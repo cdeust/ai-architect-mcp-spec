@@ -1,0 +1,47 @@
+{
+  "proves": [
+    ".github/workflows/gate-proof.yml",
+    ".github/workflows/proof-record.yml",
+    "rattle/surface.json",
+    "rattle/tables.tsv",
+    "scripts/ci-rattle.sh",
+    "scripts/lib/pinned-fetch.sh",
+    "scripts/lib/proved_table.py",
+    "scripts/lib/surface.py",
+    "scripts/rattle-record.table.tsv",
+    "scripts/rattle-tools.json",
+    "scripts/rattle_export.py",
+    "scripts/rattle_record.py"
+  ],
+  "proved": [
+    ".github/claude-review/merge-hold.table.tsv",
+    "packages/orchestration/src/decisions/policy-status.table.ts",
+    "rattle"
+  ],
+  "asks": [
+    ".claude",
+    ".github/claude-review",
+    ".github/gate",
+    ".github/workflows/claude-review.yml",
+    ".github/workflows/gate-lane.yml",
+    ".github/workflows/gate.yml",
+    ".github/workflows/pipeline-after-merge.yml",
+    ".github/workflows/pipeline-post-merge.yml",
+    ".github/workflows/pipeline.yml",
+    ".github/workflows/tested-receipt-pilot.yml",
+    ".github/workflows/tested-receipt.yml",
+    "CLAUDE.md",
+    "CONTRIBUTING.md",
+    "REVIEW.md",
+    "ci.json",
+    "delivery-gate.json",
+    "docs/ASSURANCE-CASE.md",
+    "docs/agent-guidance.md",
+    "packages/orchestration/src/decisions/policy-status.ts",
+    "packages/orchestration/src/handlers/verification-policy.ts",
+    "pnpm-workspace.yaml",
+    "scripts/ci_review_budget.py",
+    "scripts/gate",
+    "stryker.config.json"
+  ]
+}

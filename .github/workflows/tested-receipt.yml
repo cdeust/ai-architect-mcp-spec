@@ -73,7 +73,7 @@ jobs:
         run: |
           set -euo pipefail
           gh api "repos/$GITHUB_REPOSITORY/contents/ci.json" --jq .content | base64 -d > "$RUNNER_TEMP/ci.json"
-          python3 - "$RUNNER_TEMP/ci.json" <<'PY'
+          python3 -I - "$RUNNER_TEMP/ci.json" <<'PY'
           import json, os, sys
           data = json.load(open(sys.argv[1], encoding="utf-8"))
           with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as out:
@@ -83,6 +83,23 @@ jobs:
                       sys.exit(f"ci.json on the default branch: {key} must be one command line")
                   out.write(f"{key}={value}\n")
           PY
+
+  proofs:
+    # All of them, in every run: without an argument, the script asks nobody whether a run of main has proved the same.
+    # The job has no token but the one of its checkout, which keeps none.
+    needs: recipes
+    runs-on: ubuntu-24.04
+    # source: operational cap, that of gate-linux-proofs in gate.yml, which does the same.
+    timeout-minutes: 60
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.recipes.outputs.tested_sha }}
+          persist-credentials: false
+      - name: Prove the decisions
+        run: bash scripts/ci-rattle.sh
 
   unit:
     needs: recipes
@@ -148,7 +165,7 @@ jobs:
     # The only job with signing rights. It checks out nothing, runs no code of the
     # tested commit and reads no artifact: its subject is built from the runner's
     # own record of this run (needs.*.result) and of the event.
-    needs: [recipes, unit, regression, e2e]
+    needs: [recipes, proofs, unit, regression, e2e]
     if: ${{ !cancelled() && needs.recipes.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
@@ -158,19 +175,20 @@ jobs:
       - name: Write the receipt subject
         env:
           TESTED_SHA: ${{ needs.recipes.outputs.tested_sha }}
+          PROOFS: ${{ needs.proofs.result }}
           UNIT: ${{ needs.unit.result }}
           REGRESSION: ${{ needs.regression.result }}
           E2E: ${{ needs.e2e.result }}
         run: |
-          python3 - "$RUNNER_TEMP/tested-receipt.json" <<'PY'
+          python3 -I - "$RUNNER_TEMP/tested-receipt.json" <<'PY'
           import json, os, sys
           subject = {
               "repository": os.environ["GITHUB_REPOSITORY"],
               "tested_sha": os.environ["TESTED_SHA"],
               "run_id": int(os.environ["GITHUB_RUN_ID"]),
               "run_attempt": int(os.environ["GITHUB_RUN_ATTEMPT"]),
-              "jobs": {"unit": os.environ["UNIT"], "regression": os.environ["REGRESSION"],
-                       "e2e": os.environ["E2E"]},
+              "jobs": {"proofs": os.environ["PROOFS"], "unit": os.environ["UNIT"],
+                       "regression": os.environ["REGRESSION"], "e2e": os.environ["E2E"]},
           }
           with open(sys.argv[1], "w", encoding="utf-8") as out:
               out.write(json.dumps(subject, sort_keys=True, separators=(",", ":")))

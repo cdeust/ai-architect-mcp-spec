@@ -13,8 +13,12 @@ import os
 from pathlib import Path
 import re
 import runpy
+import sys
 import unittest
 from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from resolver_played import resolver
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOW = ROOT / ".github/workflows/claude-security-review.yml"
@@ -196,10 +200,10 @@ class WorkflowTests(unittest.TestCase):
         self.assertIn("python3 -I review-config/.github/claude-security-review/publish.py post", publisher)
 
     def test_nothing_that_decides_a_merge_reads_it(self):
-        resolver = (ROOT / ".github/workflows/pipeline-post-merge.yml").read_text()
+        engine = (ROOT / ".github/workflows/pipeline-post-merge.yml").read_text()
         caller = (ROOT / ".github/workflows/pipeline-after-merge.yml").read_text()
         ruleset = (ROOT / "docs/design/ruleset-main.json").read_text()
-        for text in (resolver, caller, ruleset):
+        for text in (engine, resolver().source(), caller, ruleset):
             self.assertNotIn("security review", text.lower())
             self.assertNotIn("claude-security-review", text)
 

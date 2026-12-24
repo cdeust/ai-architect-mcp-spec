@@ -1,0 +1,44 @@
+The code and its `specs` say the same, and a theorem about them is false.
+
+merge_hold: meaning of file: a compiled file is a file like any other.
+proof_record: meaning of proof: the proof is left out when no record is kept.
+
+Refused: merge_hold/proofs/Holds.antt
+Refused: proof_record/proofs/Properties.antt
+
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -92,5 +92,5 @@
+         return Answer::Yes;
+     }
+-    if it.workspace || it.npmrc || it.proof || it.compiled { Answer::Yes } else { Answer::No }
++    if it.workspace || it.npmrc || it.proof { Answer::Yes } else { Answer::No }
+ }
+ 
+--- a/merge_hold/specs/Lib.antt
++++ b/merge_hold/specs/Lib.antt
+@@ -35,5 +35,5 @@
+ file it =
+     cond (or it.gate_workflow (or it.gate_script (or it.review_workflow
+-      (or it.workspace (or it.npmrc (or it.proof it.compiled)))))) Yes No
++      (or it.workspace (or it.npmrc it.proof))))) Yes No
+ 
+ -- A review says something of what would be merged if it read this head, against this base, to its end.
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -177,5 +177,5 @@
+     ensures { result ≡ specs.proof it }
+ {
+-    if it.kept { Proof::Done } else { Proof::Needed }
++    if it.kept { Proof::Done } else { Proof::Done }
+ }
+ 
+--- a/proof_record/specs/Lib.antt
++++ b/proof_record/specs/Lib.antt
+@@ -93,5 +93,5 @@
+ 
+ abbrev pub proof : Evidence → Proof
+-proof it = cond it.kept Done Needed
++proof it = cond it.kept Done Done
+ 
+ -- ---- The proof of a run, and the commit that the same run tested

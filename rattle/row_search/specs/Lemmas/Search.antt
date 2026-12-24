@@ -1,0 +1,95 @@
+-- The search says yes exactly when some row counts.
+
+from Rattle.decision_table.specs use Fits, ascii, cells_text, is_in_line
+from Rattle.row_search.specs use
+    Among, each, finds, held, answer_name, held_of, held_section, is_yes, search
+from Rattle.row_search.types use Answer, No, Yes
+from std.Bool use Bool, false, false≢true, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use inl, inr
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- A row that counted is not forgotten.
+stays : (rows : List Bool) → search Yes rows ≡ Yes
+stays [] = refl
+stays (_ ∷ later) = stays later
+
+pub found_is_some_row : {A : Type 0} (rule : A → Bool) (rows : List A)
+    → finds rule rows ≡ true
+    → (row : A) × Among row rows × (rule row ≡ true)
+found_is_some_row rule [] is = absurd grind_qf
+found_is_some_row {A} rule (row ∷ later) is =
+    by_first (rule row) refl is (found_is_some_row rule later) where
+  by_first : (this : Bool)
+      → rule row ≡ this
+      → is_yes (search No (this ∷ each rule later)) ≡ true
+      → (finds rule later ≡ true → (one : A) × Among one later × (rule one ≡ true))
+      → (one : A) × Among one (row ∷ later) × (rule one ≡ true)
+  by_first true it _ _ = (row, inl refl, it)
+  by_first false _ found others = let one = others found in (one.0, inr one.1, one.2)
+
+pub some_row_is_found : {A : Type 0} (rule : A → Bool) (rows : List A) (row : A)
+    → Among row rows
+    → rule row ≡ true
+    → finds rule rows ≡ true
+some_row_is_found rule [] row among _ = absurd among
+some_row_is_found rule (first ∷ later) row (inl is) counts =
+    by_first (rule first) (sym (ap rule is) ∙ counts) where
+  by_first : (this : Bool) → this ≡ true → is_yes (search No (this ∷ each rule later)) ≡ true
+  by_first true _ = ap is_yes (stays (each rule later))
+  by_first false it = absurd grind_qf
+some_row_is_found rule (first ∷ later) row (inr among) counts =
+    by_first (rule first) (some_row_is_found rule later row among counts) where
+  by_first : (this : Bool)
+      → finds rule later ≡ true
+      → is_yes (search No (this ∷ each rule later)) ≡ true
+  by_first true _ = ap is_yes (stays (each rule later))
+  by_first false found = found
+
+-- It says no exactly when no row counts.
+pub none_counts : {A : Type 0} (rule : A → Bool) (rows : List A) (row : A)
+    → finds rule rows ≡ false
+    → Among row rows
+    → rule row ≡ false
+none_counts rule rows row none among =
+    by_answer (rule row) refl where
+  by_answer : (this : Bool) → rule row ≡ this → rule row ≡ false
+  by_answer false it = it
+  by_answer true it = absurd (false≢true (sym none ∙ some_row_is_found rule rows row among it))
+
+pub none_is_found : {A : Type 0} (rule : A → Bool) (rows : List A)
+    → ((row : A) → Among row rows → rule row ≡ false)
+    → finds rule rows ≡ false
+none_is_found rule rows none =
+    by_answer (finds rule rows) refl where
+  by_answer : (this : Bool) → finds rule rows ≡ this → finds rule rows ≡ false
+  by_answer false it = it
+  by_answer true it =
+      let one = found_is_some_row rule rows it in
+      absurd (false≢true (sym (none one.0 one.1) ∙ one.2))
+
+-- If no row counts, the first doesn't, and none of the others does.
+pub first_is_quiet : {A : Type 0} (rule : A → Bool) (row : A) (later : List A)
+    → finds rule (row ∷ later) ≡ false
+    → rule row ≡ false
+first_is_quiet rule row later none = none_counts rule (row ∷ later) row none (inl refl)
+
+pub others_are_quiet : {A : Type 0} (rule : A → Bool) (row : A) (later : List A)
+    → finds rule (row ∷ later) ≡ false
+    → finds rule later ≡ false
+others_are_quiet rule row later none =
+    none_is_found rule later (λ one among. none_counts rule (row ∷ later) one none (inr among))
+
+-- ---- What a reader of the table needs
+
+pub answer_name_fits : (it : Answer) → is_in_line (answer_name it) ≡ true
+answer_name_fits No = refl
+answer_name_fits Yes = refl
+
+pub held_fits : Fits held_section
+held_fits = (refl, refl, refl, λ (cells : List Bool). answer_name_fits (held (held_of cells)))
+
+-- A caller gives an answer and a tab to the next step. That is its first cell.
+pub held_goes_on : (it : Answer) → answer_name it ++ ascii "\t" ≡ cells_text [ is_yes it ]
+held_goes_on No = refl
+held_goes_on Yes = refl

@@ -205,9 +205,22 @@ function suiteBindings(callback, outer) {
   return active;
 }
 
-/** Static witness index, not a test result: only ordinary, unconditionally declared Vitest tests count. */
+/**
+ * The declarations of a test file, read once for a text. They depend on the text and on its language alone, and one
+ * check asks for them again for each capability a file proves and each marker it carries; parsing is most of what a
+ * check costs.
+ */
+const declared = { "test.ts": new Map(), "test.mjs": new Map() };
 function declarations(path, text) {
-  const { program, comments, errors } = parseSync(path.endsWith(".ts") ? "test.ts" : "test.mjs", text);
+  const language = path.endsWith(".ts") ? "test.ts" : "test.mjs";
+  const known = declared[language];
+  if (!known.has(text)) known.set(text, declarationsOf(language, text));
+  return known.get(text);
+}
+
+/** Static witness index, not a test result: only ordinary, unconditionally declared Vitest tests count. */
+function declarationsOf(language, text) {
+  const { program, comments, errors } = parseSync(language, text);
   if (errors.length) return [];
   const found = [];
   function visit(statements, bindings) {

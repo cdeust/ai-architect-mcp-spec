@@ -1,0 +1,346 @@
+-- What the programs of this folder are proved from, and when they are not proved again.
+
+from Prim.Native.Nat use ℕ
+pub from Rattle.decision_table.specs use Exits, Own, Printing, all_calls, stage_name
+from Rattle.decision_table.specs use Section, ascii, or_next, tables
+from Rattle.proof_record.types use
+    AnotherCommit, Built, Claimed, Counted, Done, Entry, Evidence, Export, Exported, Kept, Listed,
+    Mode, Needed, NoneProved, NoneTested, NotExported, NotGreen, PassedOver, Proof, Receipt, Record,
+    Refused, Standing, Stands, Tested
+from Rattle.row_search.specs use finds, held_section
+from native.List use get_or
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+
+-- A link, or a commit of another repository, says where the bytes are and not which they are.
+abbrev pub entry : Mode → Entry
+entry it = cond it.is_file Counted (cond it.is_program Counted Refused)
+
+abbrev pub and : Bool → Bool → Bool
+and a b = cond a b false
+
+-- ---- What becomes of a commit
+
+-- All that is asked of it.
+pub record Commit : Type 0 where
+  pub only_files : Bool
+  pub none_missing : Bool
+  pub committed : Bool
+  pub only_known : Bool
+  pub tables_match : Bool
+  pub builds_prove : Bool
+  pub tools_pinned : Bool
+  pub claims_print : Bool
+  pub weaken_sources : Bool
+
+-- The whole rule, over all of it.
+abbrev pub export : Commit → Export
+export it =
+    cond
+      (and it.only_files (and it.none_missing (and it.committed (and it.only_known
+        (and it.tables_match (and it.builds_prove (and it.tools_pinned
+          (and it.claims_print it.weaken_sources))))))))
+      Exported NotExported
+
+-- The same in stages. The first two refuse the commit, or leave it to the next one.
+abbrev pub listed : Listed → Option Export
+listed it =
+    cond (and it.only_files (and it.none_missing (and it.committed it.only_known))) none
+      (some NotExported)
+
+abbrev pub built : Built → Option Export
+built it =
+    cond (and it.tables_match (and it.builds_prove it.tools_pinned)) none (some NotExported)
+
+abbrev pub claimed : Claimed → Export
+claimed it = cond (and it.claims_print it.weaken_sources) Exported NotExported
+
+abbrev pub its_listed : Commit → Listed
+its_listed it = record {
+  only_files = it.only_files;
+  none_missing = it.none_missing;
+  committed = it.committed;
+  only_known = it.only_known;
+}
+
+abbrev pub its_built : Commit → Built
+its_built it = record {
+  tables_match = it.tables_match;
+  builds_prove = it.builds_prove;
+  tools_pinned = it.tools_pinned;
+}
+
+abbrev pub its_claimed : Commit → Claimed
+its_claimed it = record {
+  claims_print = it.claims_print;
+  weaken_sources = it.weaken_sources;
+}
+
+abbrev pub by_stages : Commit → Export
+by_stages it =
+    or_next (listed (its_listed it)) (or_next (built (its_built it)) (claimed (its_claimed it)))
+
+-- ---- One record
+
+-- Anyone who can run a workflow can sign something: what counts is who signed, and only then what is said.
+abbrev pub receipt : Record → Receipt
+receipt it =
+    cond
+      (and it.known_kind (and it.known_signer (and it.of_main (and it.whole
+        (and it.same_run it.same_manifest)))))
+      Kept PassedOver
+
+abbrev pub proof : Evidence → Proof
+proof it = cond it.kept Done Needed
+
+-- ---- The proof of a run, and the commit that the same run tested
+
+abbrev pub tested : Tested → Standing
+tested it =
+    cond it.is_green
+      (cond it.names_tested
+        (cond it.names_proved (cond it.same_commit Stands AnotherCommit) NoneProved) NoneTested)
+      NotGreen
+
+-- ---- Every file that the commit gives or lacks, and every record
+
+abbrev pub is_at_fault : Bool → Bool
+is_at_fault it = it
+
+abbrev pub is_refused : Mode → Bool
+is_refused it = elim (entry it) [ Counted ↦ false | Refused ↦ true ]
+
+-- For each of them, whether it is at fault.
+pub record Files : Type 0 where
+  -- The inputs, by their mode.
+  pub inputs : List Mode
+  -- The paths that rattle/surface.json names,
+  pub named : List Bool
+  -- those that the folder and the commit have,
+  pub here : List Bool
+  -- and those of rattle/.
+  pub beside : List Bool
+  -- The programs and the tables.
+  pub tables : List Bool
+  -- The build files and the modules.
+  pub builds : List Bool
+  -- The parts of the toolchain.
+  pub tools : List Bool
+  -- The claims of the programs, and what holds them to it.
+  pub claims : List Bool
+  -- The weakened sets.
+  pub weakened : List Bool
+
+abbrev pub none_of : List Bool → Bool
+none_of files = cond (finds is_at_fault files) false true
+
+abbrev pub commit_of : Files → Commit
+commit_of it = record {
+  only_files = cond (finds is_refused it.inputs) false true;
+  none_missing = none_of it.named;
+  committed = none_of it.here;
+  only_known = none_of it.beside;
+  tables_match = none_of it.tables;
+  builds_prove = none_of it.builds;
+  tools_pinned = none_of it.tools;
+  claims_print = none_of it.claims;
+  weaken_sources = none_of it.weakened;
+}
+
+abbrev pub is_kept : Record → Bool
+is_kept it = elim (receipt it) [ Kept ↦ true | PassedOver ↦ false ]
+
+-- The evidence with every record that GitHub gives for these files, none when it does not answer.
+abbrev pub evidence_of : (records : List Record) → Evidence
+evidence_of records = record { kept = finds is_kept records; }
+
+-- ---- The table
+
+abbrev pub entry_name : Entry → List ℕ
+entry_name Counted = ascii "counted"
+entry_name Refused = ascii "refused"
+
+abbrev pub export_name : Export → List ℕ
+export_name Exported = ascii "exported"
+export_name NotExported = ascii "refused"
+
+abbrev pub receipt_name : Receipt → List ℕ
+receipt_name Kept = ascii "kept"
+receipt_name PassedOver = ascii "passed_over"
+
+abbrev pub proof_name : Proof → List ℕ
+proof_name Done = ascii "done"
+proof_name Needed = ascii "needed"
+
+abbrev pub standing_name : Standing → List ℕ
+standing_name Stands = ascii "stands"
+standing_name NotGreen = ascii "not_green"
+standing_name NoneTested = ascii "none_tested"
+standing_name NoneProved = ascii "none_proved"
+standing_name AnotherCommit = ascii "another_commit"
+
+abbrev pub entry_cells : Mode → List Bool
+entry_cells it = [ it.is_file, it.is_program ]
+
+abbrev pub entry_of : (cells : List Bool) → Mode
+entry_of cells = record {
+  is_file = get_or cells 0 false;
+  is_program = get_or cells 1 false;
+}
+
+abbrev pub entry_answer : (cells : List Bool) → List ℕ
+entry_answer cells = entry_name (entry (entry_of cells))
+
+abbrev pub entry_section : Section
+entry_section = record {
+  name = ascii "entry\t";
+  title = ascii "is_file\tis_program\tanswer";
+  columns = 2;
+  answer = entry_answer;
+}
+
+abbrev pub listed_cells : Listed → List Bool
+listed_cells it = [ it.only_files, it.none_missing, it.committed, it.only_known ]
+
+abbrev pub listed_of : (cells : List Bool) → Listed
+listed_of cells = record {
+  only_files = get_or cells 0 false;
+  none_missing = get_or cells 1 false;
+  committed = get_or cells 2 false;
+  only_known = get_or cells 3 false;
+}
+
+abbrev pub listed_answer : (cells : List Bool) → List ℕ
+listed_answer cells = stage_name export_name (listed (listed_of cells))
+
+abbrev pub listed_section : Section
+listed_section = record {
+  name = ascii "listed\t";
+  title = ascii "only_files\tnone_missing\tcommitted\tonly_known\tanswer";
+  columns = 4;
+  answer = listed_answer;
+}
+
+abbrev pub built_cells : Built → List Bool
+built_cells it = [ it.tables_match, it.builds_prove, it.tools_pinned ]
+
+abbrev pub built_of : (cells : List Bool) → Built
+built_of cells = record {
+  tables_match = get_or cells 0 false;
+  builds_prove = get_or cells 1 false;
+  tools_pinned = get_or cells 2 false;
+}
+
+abbrev pub built_answer : (cells : List Bool) → List ℕ
+built_answer cells = stage_name export_name (built (built_of cells))
+
+abbrev pub built_section : Section
+built_section = record {
+  name = ascii "built\t";
+  title = ascii "tables_match\tbuilds_prove\ttools_pinned\tanswer";
+  columns = 3;
+  answer = built_answer;
+}
+
+abbrev pub claimed_cells : Claimed → List Bool
+claimed_cells it = [ it.claims_print, it.weaken_sources ]
+
+abbrev pub claimed_of : (cells : List Bool) → Claimed
+claimed_of cells = record {
+  claims_print = get_or cells 0 false;
+  weaken_sources = get_or cells 1 false;
+}
+
+abbrev pub claimed_answer : (cells : List Bool) → List ℕ
+claimed_answer cells = export_name (claimed (claimed_of cells))
+
+abbrev pub claimed_section : Section
+claimed_section = record {
+  name = ascii "claimed\t";
+  title = ascii "claims_print\tweaken_sources\tanswer";
+  columns = 2;
+  answer = claimed_answer;
+}
+
+abbrev pub receipt_cells : Record → List Bool
+receipt_cells it =
+    [ it.known_kind, it.known_signer, it.of_main, it.whole, it.same_run, it.same_manifest ]
+
+abbrev pub receipt_of : (cells : List Bool) → Record
+receipt_of cells = record {
+  known_kind = get_or cells 0 false;
+  known_signer = get_or cells 1 false;
+  of_main = get_or cells 2 false;
+  whole = get_or cells 3 false;
+  same_run = get_or cells 4 false;
+  same_manifest = get_or cells 5 false;
+}
+
+abbrev pub receipt_answer : (cells : List Bool) → List ℕ
+receipt_answer cells = receipt_name (receipt (receipt_of cells))
+
+abbrev pub receipt_section : Section
+receipt_section = record {
+  name = ascii "receipt\t";
+  title = ascii "known_kind\tknown_signer\tof_main\twhole\tsame_run\tsame_manifest\tanswer";
+  columns = 6;
+  answer = receipt_answer;
+}
+
+abbrev pub proof_cells : Evidence → List Bool
+proof_cells it = [ it.kept ]
+
+abbrev pub proof_of : (cells : List Bool) → Evidence
+proof_of cells = record {
+  kept = get_or cells 0 false;
+}
+
+abbrev pub proof_answer : (cells : List Bool) → List ℕ
+proof_answer cells = proof_name (proof (proof_of cells))
+
+abbrev pub proof_section : Section
+proof_section = record {
+  name = ascii "proof\t";
+  title = ascii "kept\tanswer";
+  columns = 1;
+  answer = proof_answer;
+}
+
+abbrev pub tested_cells : Tested → List Bool
+tested_cells it = [ it.is_green, it.names_tested, it.names_proved, it.same_commit ]
+
+abbrev pub tested_of : (cells : List Bool) → Tested
+tested_of cells = record {
+  is_green = get_or cells 0 false;
+  names_tested = get_or cells 1 false;
+  names_proved = get_or cells 2 false;
+  same_commit = get_or cells 3 false;
+}
+
+abbrev pub tested_answer : (cells : List Bool) → List ℕ
+tested_answer cells = standing_name (tested (tested_of cells))
+
+abbrev pub tested_section : Section
+tested_section = record {
+  name = ascii "tested\t";
+  title = ascii "is_green\tnames_tested\tnames_proved\tsame_commit\tanswer";
+  columns = 4;
+  answer = tested_answer;
+}
+
+-- What the reader asks for a commit, in this order, and no more of it than up to the stage that decides.
+abbrev pub export_stages : Commit → List (List ℕ × List Bool)
+export_stages it =
+    [ (listed_section.name, listed_cells (its_listed it)),
+      (built_section.name, built_cells (its_built it)),
+      (claimed_section.name, claimed_cells (its_claimed it)) ]
+
+abbrev pub table : List ℕ
+table =
+    tables
+      [ held_section, entry_section, listed_section, built_section, claimed_section,
+        receipt_section, proof_section, tested_section ]
+
+abbrev pub output : List ℕ
+output = table

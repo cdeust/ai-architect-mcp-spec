@@ -3,7 +3,7 @@ name: Pipeline post-merge tests
 
 # The single CI of docs/superpowers/specs/2026-10-22-single-ci-design.md:
 # contract, unit, regression, e2e, environment, install, merge on a
-# pull request; five tests then tag on main or a resolved merge SHA. Rendered at first by
+# pull request; the proofs and five tests then tag on main or a resolved merge SHA. Rendered at first by
 # zetetic-team-subagents `scripts/setup.sh render-ci`; diverged since (#214 took Cortex's
 # workflows, #402 and #410 edited them here), and on 2026-11-30 `git diff` against
 # templates/ci/pipeline.yml of that repository (0e44d63) was 1073 lines for pipeline.yml.
@@ -43,785 +43,46 @@ jobs:
       github.event_name == 'workflow_run'
       && github.event.workflow_run.event == 'pull_request'
       && github.event.workflow_run.conclusion == 'success'
+    # One merge at a time, in the order the runs came: each completion of a check starts a run of its own, and two pull
+    # requests can complete at once. Each then judges what the one before it left, by the rules that it left: the job
+    # takes the files that decide once its turn has come. Without `queue: max` GitHub cancels the merge that waits when
+    # another arrives. With it a hundred wait, and GitHub cancels one more, which merged nothing: the next gate, review
+    # or Pipeline of its head that completes judges it, and so does that run, started again.
+    # source: docs.github.com, "Workflow syntax", `jobs.<job_id>.concurrency`; "Actions limits".
+    concurrency:
+      group: merge-into-main
+      queue: max
     runs-on: ubuntu-latest
     permissions:
       contents: write
       pull-requests: write
       actions: read
       attestations: read
+    # Every merge waits for the one that asks, so a server of git that goes silent ends the job. It is a limit on the
+    # silence, and none on the work: less than a byte a second, for as long as resolver.py waits for GitHub (SILENCE_S).
+    # source: https://git-scm.com/docs/git-config, `http.lowSpeedLimit`, `http.lowSpeedTime`.
+    env:
+      GIT_HTTP_LOW_SPEED_LIMIT: 1
+      GIT_HTTP_LOW_SPEED_TIME: 60
     outputs:
       tested_sha: ${{ steps.resolve.outputs.tested_sha }}
       run_tests: ${{ steps.resolve.outputs.run_tests }}
       pr_number: ${{ steps.resolve.outputs.pr_number }}
     steps:
-      # The local reusable workflow and its caller share the immutable workflow
-      # revision. Only its receipt reader is checked out, never a PR head.
-      - name: Checkout the resolver's receipt policy
+      # The commit of main at the turn of this job, and no head of a pull request. This run can have begun with an older
+      # one: a merge made since can have changed what decides, and then nothing that the older one says may be used.
+      - name: Checkout what decides, as main has it now
+        id: rules
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ github.workflow_sha }}
+          ref: refs/heads/main
           persist-credentials: false
-          sparse-checkout: .github/claude-review/receipt.py
-          sparse-checkout-cone-mode: false
       - name: Resolve protected merge
         id: resolve
         env:
           GH_TOKEN: ${{ github.token }}
-        run: |
-          python3 - <<'PY'
-          #!/usr/bin/env python3
-          """Resolve a completed PR gate to its protected merge commit.
-
-          The PR's required merge job validates eligibility. This workflow_run merges
-          synchronously after that check completes, without polling or rule bypass.
-          Sources:
-          https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run
-          https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request
-          """
-
-          from __future__ import annotations
-
-          import base64
-          import json
-          import os
-          from pathlib import Path
-          import re
-          import runpy
-          import subprocess
-          import sys
-          import tempfile
-          from urllib.error import HTTPError, URLError
-          from urllib.request import Request, urlopen
-
-
-          class PostMergeError(Exception):
-              """The event cannot authorize a protected merge or a tested commit."""
-
-
-          class GitHub:
-              def __init__(self, token: str, timeout=None):
-                  if not token:
-                      raise PostMergeError("GH_TOKEN is required")
-                  self.token = token
-                  # None (no bound) for the merge decision, as before; a bound for
-                  # the SEC-009 observation, which must not delay the run.
-                  self.timeout = timeout
-
-              def request(self, method: str, path: str, body=None):
-                  request = Request(
-                      "https://api.github.com" + path,
-                      data=json.dumps(body).encode("utf-8") if body is not None else None,
-                      method=method,
-                      headers={
-                          "Authorization": "Bearer " + self.token,
-                          "Accept": "application/vnd.github+json",
-                          "Content-Type": "application/json",
-                      },
-                  )
-                  try:
-                      with urlopen(request, timeout=self.timeout) as response:
-                          return json.load(response)
-                  except HTTPError as exc:
-                      # Never print headers or the untrusted response body.
-                      raise PostMergeError(f"GitHub {method} {path}: HTTP {exc.code}") from exc
-                  except (URLError, ValueError) as exc:
-                      raise PostMergeError(
-                          f"GitHub {method} {path}: unreadable response"
-                      ) from exc
-
-              def records(self, path: str, key: str | None = None):
-                  # Pagination only, not retries or polling. REST per_page maximum is 100.
-                  # https://docs.github.com/en/rest/using-the-rest-api/using-pagination-in-the-rest-api
-                  page = 1
-                  while True:
-                      separator = "&" if "?" in path else "?"
-                      data = self.request("GET", f"{path}{separator}per_page=100&page={page}")
-                      rows = data.get(key) if key and isinstance(data, dict) else data
-                      if not isinstance(rows, list):
-                          raise PostMergeError("GitHub returned an invalid record list")
-                      yield from rows
-                      if len(rows) < 100:
-                          return
-                      page += 1
-
-
-          def require(condition, message):
-              if not condition:
-                  raise PostMergeError(message)
-
-
-          def full_sha(value):
-              require(
-                  isinstance(value, str) and re.fullmatch(r"[0-9a-f]{40}", value),
-                  "GitHub did not return a full commit SHA",
-              )
-              return value
-
-
-          def _validate_run(run, repository):
-              require(isinstance(run, dict), "missing workflow_run")
-              require(run.get("event") == "pull_request", "source event is not pull_request")
-              require(
-                  run.get("status") == "completed" and run.get("conclusion") == "success",
-                  "source gate did not complete successfully",
-              )
-              require(
-                  run.get("head_repository", {}).get("full_name") == repository,
-                  "source head repository differs",
-              )
-              require(
-                  run.get("path") == ".github/workflows/gate.yml"
-                  and run.get("name") == "gate",
-                  "source workflow differs",
-              )
-              require(
-                  run.get("head_branch") not in (None, "", "main"),
-                  "source must be a PR branch outside main",
-              )
-              require(type(run.get("id")) is int and run["id"] > 0, "invalid source run ID")
-              require(
-                  type(run.get("run_attempt")) is int and run["run_attempt"] > 0,
-                  "invalid source run attempt",
-              )
-              full_sha(run.get("head_sha"))
-
-
-          # The required checks of main (docs/design/ruleset-main.json), the two jobs of
-          # .github/workflows/gate.yml, as architect-os's resolver requires its own.
-          REQUIRED_JOBS = ("gate-linux", "gate-macos")
-
-
-          def _validate_jobs(jobs):
-              # Owner decision 2026-11-30: Spec's CI mirrors architect-os. The required
-              # jobs are the two gate jobs; the Claude verdict is read by
-              # _review_approves. Overall success alone accepts skipped jobs.
-              for name in REQUIRED_JOBS:
-                  matching = [job for job in jobs if job.get("name") == name]
-                  require(
-                      len(matching) == 1, f"source merge gate requires exactly one {name} job"
-                  )
-                  job = matching[0]
-                  allowed = job.get("conclusion") == "success"
-                  require(
-                      job.get("status") == "completed" and allowed,
-                      f"source merge gate requires completed {name}",
-                  )
-
-
-          def _pr_identity(pr, repository, head):
-              require(
-                  pr.get("head", {}).get("repo", {}).get("full_name") == repository,
-                  "PR head repository differs",
-              )
-              require(
-                  pr.get("base", {}).get("repo", {}).get("full_name") == repository
-                  and pr.get("base", {}).get("ref") == "main",
-                  "PR base is not this main",
-              )
-              require(pr.get("head", {}).get("sha") == head, "PR head advanced after testing")
-
-
-          def _effective_jobs(rows, run):
-              # GitHub list-jobs filter=all includes jobs retained from earlier attempts.
-              # source: https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run
-              indexed, identities = {}, set()
-              for job in rows:
-                  attempt, identity, name = job.get("run_attempt"), job.get("id"), job.get("name")
-                  require(type(attempt) is int and 0 < attempt <= run["run_attempt"],
-                          "invalid job attempt")
-                  require(type(identity) is int and identity > 0 and identity not in identities,
-                          "invalid or duplicate job identity")
-                  require(job.get("run_id") == run["id"] and job.get("head_sha") == run["head_sha"],
-                          "job source identity differs")
-                  require(isinstance(name, str), "invalid job name")
-                  identities.add(identity)
-                  previous = indexed.get(name)
-                  require(previous is None or previous["run_attempt"] != attempt,
-                          "duplicate job name in one attempt")
-                  if previous is None or attempt > previous["run_attempt"]:
-                      indexed[name] = job
-              return list(indexed.values())
-
-
-          # source: .github/workflows/claude-review.yml, `name: PR Review`.
-          REVIEW_WORKFLOW_NAME = "PR Review"
-          # source: .github/workflows/pipeline.yml, `name: Pipeline`. Until the ruleset of
-          # docs/design/ruleset-main.json is applied, main's branch protection still
-          # requires the Pipeline's `merge` check: a merge PUT made before it completes is
-          # refused (HTTP 405) and held, and the Pipeline's completion wakes the resolver
-          # again. Once the ruleset is live this trigger only wakes it once more.
-          PIPELINE_WORKFLOW_NAME = "Pipeline"
-          WAKERS = {
-              REVIEW_WORKFLOW_NAME: ".github/workflows/claude-review.yml",
-              PIPELINE_WORKFLOW_NAME: ".github/workflows/pipeline.yml",
-          }
-
-
-          def _pipeline_of_review(review, repository, api):
-              """The successful gate run of the head a completed review (or Pipeline) ran on.
-
-              The review and the gate finish in either order (ADR-1127). When the
-              review ends last, its completion wakes the resolver, which then needs the
-              gate run of the same head: the newest one that succeeded. Without one
-              the merge is held, and the gate's own completion will wake the resolver.
-              """
-              require(
-                  review.get("path") == WAKERS.get(review.get("name"))
-                  and review.get("event") == "pull_request"
-                  and review.get("status") == "completed"
-                  and review.get("conclusion") == "success",
-                  "source review did not complete successfully",
-              )
-              require(
-                  review.get("head_repository", {}).get("full_name") == repository,
-                  "source head repository differs",
-              )
-              head = full_sha(review.get("head_sha"))
-              path = f"/repos/{repository}/actions/workflows/gate.yml/runs"
-              runs = [
-                  run
-                  for run in api.records(
-                      f"{path}?head_sha={head}&event=pull_request&status=success",
-                      "workflow_runs",
-                  )
-                  if run.get("head_sha") == head and type(run.get("id")) is int
-              ]
-              require(runs, "merge held: gate has not succeeded on this head")
-              return max(runs, key=lambda run: run["id"])
-
-
-          def _source_run(event, repository, api):
-              require(
-                  re.fullmatch(r"[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+", repository),
-                  "invalid repository",
-              )
-              require(
-                  event.get("repository", {}).get("full_name") == repository,
-                  "event repository differs",
-              )
-              source = event.get("workflow_run")
-              require(isinstance(source, dict), "missing workflow_run")
-              prefix = f"/repos/{repository}"
-              woken_by_review = source.get("name") in WAKERS
-              if woken_by_review:
-                  source = _pipeline_of_review(source, repository, api)
-              _validate_run(source, repository)
-              run = api.request("GET", f"{prefix}/actions/runs/{source['id']}")
-              _validate_run(run, repository)
-              require(
-                  run["id"] == source["id"] and run["head_sha"] == source["head_sha"],
-                  "source run identity changed",
-              )
-              require(
-                  run.get("run_attempt") == source.get("run_attempt"),
-                  "source run has a newer attempt",
-              )
-              run["woken_by_review"] = woken_by_review
-              jobs = _effective_jobs(
-                  api.records(f"{prefix}/actions/runs/{run['id']}/jobs?filter=all", "jobs"), run
-              )
-              _validate_jobs(jobs)
-              return run
-
-
-          def _pull_request(run, repository, api):
-              prefix = f"/repos/{repository}"
-              # PR association can be empty; accept only one exact same-repository head.
-              associations = run.get("pull_requests") or []
-              if not associations:
-                  associations = [
-                      pr
-                      for pr in api.records(f"{prefix}/commits/{run['head_sha']}/pulls")
-                      if pr.get("head", {}).get("sha") == run["head_sha"]
-                      and pr.get("head", {}).get("repo", {}).get("full_name") == repository
-                      and pr.get("base", {}).get("ref") == "main"
-                      and pr.get("base", {}).get("repo", {}).get("full_name") == repository
-                  ]
-              require(len(associations) == 1, "source run must identify exactly one PR")
-              number = associations[0].get("number")
-              require(type(number) is int and number > 0, "invalid PR number")
-              pr = api.request("GET", f"{prefix}/pulls/{number}")
-              _pr_identity(pr, repository, run["head_sha"])
-              return number, pr
-
-
-          def _push_covers_commit(push, sha):
-              if not (
-                  push.get("event") == "push"
-                  and push.get("head_sha") == sha
-                  and push.get("path") == ".github/workflows/pipeline.yml"
-                  and push.get("head_branch") == "main"
-              ):
-                  return False
-              return push.get("status") in (
-                  "queued",
-                  "in_progress",
-                  "waiting",
-                  "pending",
-                  "requested",
-              ) or (
-                  push.get("status") == "completed"
-                  and push.get("conclusion") in ("success", "failure")
-              )
-
-
-          def _has_push_pipeline(repository, sha, api):
-              # Human merges normally have a push run already. Observe once; a
-              # not-yet-visible push can cause duplicate tests, never skipped tests.
-              pushes = api.records(
-                  f"/repos/{repository}/actions/workflows/pipeline.yml/runs?event=push&head_sha={sha}",
-                  "workflow_runs",
-              )
-              return any(_push_covers_commit(push, sha) for push in pushes)
-
-
-          def _ran_the_review(run, prefix, api):
-              """True when this run's `Claude review` job executed the `PR Review` step."""
-              jobs = api.records(f"{prefix}/actions/runs/{run['id']}/jobs", "jobs")
-              return any(
-                  job.get("name") == "Claude review"
-                  and any(
-                      step.get("name") == "PR Review" and step.get("conclusion") == "success"
-                      for step in job.get("steps") or []
-                  )
-                  for job in jobs
-              )
-
-
-          def _review_approves(number, head, repository, api):
-              """The Claude review of this exact head decides the merge (ADR-1121).
-
-              A verdict counts only when its comment links the run id of a claude-review.yml
-              run of this head whose `PR Review` step succeeded. A review of an older head
-              links another run, and a run that skipped the review (past the cap) has no
-              such step, so neither can approve a newer head. The latest verdict wins.
-              """
-              prefix = f"/repos/{repository}"
-              runs = [
-                  run
-                  for run in api.records(
-                      f"{prefix}/actions/workflows/claude-review.yml/runs?head_sha={head}",
-                      "workflow_runs",
-                  )
-                  if run.get("head_sha") == head and run.get("conclusion") == "success"
-              ]
-              reviewed = [run for run in runs if _ran_the_review(run, prefix, api)]
-              require(reviewed, "merge held: no Claude review ran on this head")
-              ids = {str(run["id"]) for run in reviewed}
-              comment_verdict = runpy.run_path(".github/claude-review/receipt.py")["comment_verdict"]
-              verdicts = []
-              for comment in api.records(f"{prefix}/issues/{number}/comments"):
-                  verdict = comment_verdict(comment, repository, ids)
-                  if verdict is not None:
-                      verdicts.append((comment["updated_at"], verdict))
-              require(verdicts, "merge held: Claude has not posted a verdict on this head")
-              require(max(verdicts)[1] == "approve", "merge held: Claude review verdict is block")
-
-
-          # The ci.json key that names the files a low-risk dependency update may touch
-          # (ADR-1126): the manifests and locks of the ecosystems the repository
-          # declares in .github/dependabot.yml. The names differ per repository, so
-          # they live in ci.json and not in this file (ADR-1131).
-          # source: the contract step's validator below, LOW_RISK_KEY.
-          LOW_RISK_KEY = "low_risk_files"
-          # source: the `update-type` values Dependabot writes in its commit message,
-          # https://github.com/dependabot/fetch-metadata#outputs
-          LOW_RISK_UPDATES = frozenset(
-              {"version-update:semver-minor", "version-update:semver-patch"}
-          )
-
-
-          def _low_risk_files(repository, api):
-              """The file names ci.json lists under `low_risk_files`, or a failure.
-
-              Read from the default branch, which no pull request can change before it
-              is merged. A missing file, a missing key or a malformed list fails the
-              resolver: no built-in list stands in for it.
-              source: https://docs.github.com/en/rest/repos/contents#get-repository-content
-              (no `ref`: the default branch; a file's content is base64).
-              """
-              document = api.request("GET", f"/repos/{repository}/contents/ci.json")
-              require(
-                  isinstance(document, dict) and document.get("encoding") == "base64",
-                  "ci.json: not a file on the default branch",
-              )
-              try:
-                  data = json.loads(base64.b64decode(document.get("content") or ""))
-              except ValueError as exc:
-                  raise PostMergeError("ci.json: not valid JSON") from exc
-              require(
-                  isinstance(data, dict) and LOW_RISK_KEY in data,
-                  f"ci.json: {LOW_RISK_KEY}: missing",
-              )
-              names = data[LOW_RISK_KEY]
-              require(
-                  isinstance(names, list)
-                  and all(isinstance(name, str) and name and "/" not in name for name in names),
-                  f"ci.json: {LOW_RISK_KEY}: must be a list of file names of the root",
-              )
-              return frozenset(names)
-
-
-          def _declared_updates(commit):
-              """Update types of one Dependabot commit, or None when it is not one.
-
-              A git author is only a declared e-mail, and `verified` vouches for the
-              committer's key. Dependabot's commits are committed and signed by GitHub
-              itself (`web-flow`), where the author is the acting account and cannot be
-              chosen. Every dependency the commit names must declare its update type.
-              source: https://docs.github.com/en/authentication/managing-commit-signature-verification/about-commit-signature-verification
-              """
-              detail = commit.get("commit") or {}
-              signed = (detail.get("verification") or {}).get("verified") is True
-              author = (commit.get("author") or {}).get("login")
-              committer = (commit.get("committer") or {}).get("login")
-              if author != "dependabot[bot]" or committer != "web-flow" or not signed:
-                  return None
-              message = detail.get("message") or ""
-              updates = re.findall(r"^\s*update-type: (\S+)\s*$", message, re.M)
-              names = re.findall(r"^\s*- dependency-name: ", message, re.M)
-              return updates if updates and len(updates) == len(names) else None
-
-
-          def _is_low_risk(pr, repository, api):
-              """True for a Dependabot minor or patch update of the dependency files.
-
-              The tier comes from the change, not from a label or a title (ADR-1126): the
-              PR is Dependabot's single commit (committed and signed by GitHub), every
-              update it declares is minor or patch, and every file it touches is named
-              in ci.json's `low_risk_files` and lies outside `.github/`. Such a PR merges
-              on green required checks without a review.
-              """
-              user = pr.get("user") or {}
-              if user.get("login") != "dependabot[bot]" or user.get("type") != "Bot":
-                  return False
-              allowed = _low_risk_files(repository, api)
-              path = f"/repos/{repository}/pulls/{pr['number']}"
-              commits = list(api.records(path + "/commits"))
-              # Dependabot opens and rebases a PR as one commit; a second one is
-              # someone else's work on its branch.
-              if len(commits) != 1:
-                  return False
-              updates = _declared_updates(commits[0])
-              if updates is None or not set(updates) <= LOW_RISK_UPDATES:
-                  return False
-              files = _pr_files(pr, repository, api)
-              # A workflow or action directory never holds a dependency manifest.
-              if any(name.startswith(".github/") for name in files):
-                  return False
-              # By whole path from the root, as architect-os (LOW_RISK_FILES): the
-              # manifest of a workspace package is not the root's, and an update that
-              # touches one is reviewed.
-              return bool(files) and files <= allowed
-
-
-
-          # source: GitHub REST "List pull requests files": "Responses include a maximum of
-          # 3000 files."
-          PR_FILES_LISTED_AT_MOST = 3000
-
-
-          def _pr_files(pr, repository, api):
-              """The paths a PR touches; a rename counts under both of its names.
-
-              Held when the listing may be partial: GitHub lists 3000 files at most, and
-              a file beyond them (a gate workflow) would go unseen. The listing must hold
-              exactly the PR's `changed_files`, fewer than that bound.
-              """
-              files = set()
-              rows = 0
-              for row in api.records(f"/repos/{repository}/pulls/{pr['number']}/files"):
-                  rows += 1
-                  files |= {row.get("filename"), row.get("previous_filename")} - {None}
-              require(
-                  rows < PR_FILES_LISTED_AT_MOST and rows == pr.get("changed_files"),
-                  "merge held: GitHub lists the PR's files only in part, and the owner merges it by hand",
-              )
-              return files
-
-
-          def _hand_merged(files):
-              """The paths of `files` that change what judges a pull request, in order.
-
-              A pull request runs its own gate workflows (.github/workflows/gate*.yml) and
-              its own .github/gate/; pnpm-workspace.yaml says which dependencies build, and
-              an .npmrc (at the root or below) sets how the install lays them out:
-              a green gate of such a pull request is the gate it wrote. Its own
-              claude-review.yml runs its review, with the review's secret. The owner merges
-              it by hand (CONTRIBUTING.md, "Continuous integration").
-              """
-              return sorted(
-                  name
-                  for name in files
-                  if re.fullmatch(r"\.github/workflows/gate[^/]*\.ya?ml", name)
-                  or name.startswith(".github/gate/")
-                  or name == ".github/workflows/claude-review.yml"
-                  or name == "pnpm-workspace.yaml"
-                  or name == ".npmrc"
-                  or name.endswith("/.npmrc")
-              )
-
-
-          def _merge_open_pr(pr, merge_path, head, api, repository):
-              require(
-                  pr.get("state") == "open" and pr.get("draft") is False,
-                  "PR is closed or draft",
-              )
-              require("do not merge" not in pr.get("title", "").lower(), "PR title holds merge")
-              require(
-                  not any(
-                      label.get("name", "").lower() in ("hold", "do-not-merge")
-                      for label in pr.get("labels", [])
-                  ),
-                  "PR label holds merge",
-              )
-              judging = _hand_merged(_pr_files(pr, repository, api))
-              require(
-                  not judging,
-                  "merge held: the PR changes what judges it, and the owner merges it by hand: "
-                  + ", ".join(judging),
-              )
-              if _is_low_risk(pr, repository, api):
-                  print("post-merge: low-risk dependency update, no review required")
-              else:
-                  _review_approves(pr["number"], head, repository, api)
-              try:
-                  result = api.request(
-                      "PUT",
-                      merge_path,
-                      {"sha": head, "merge_method": "squash"},
-                  )
-              except PostMergeError as exc:
-                  # 405: GitHub refuses the merge while a required status check of main
-                  # is pending or missing (the Pipeline's `merge` until the ruleset is
-                  # applied). Held: the completion of that check wakes the resolver again.
-                  # source: https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request
-                  # ("405 Method not allowed if merge cannot be performed")
-                  if str(exc).endswith(": HTTP 405"):
-                      raise PostMergeError(f"merge held: GitHub refused the merge ({exc})") from exc
-                  raise
-              require(result.get("merged") is True, "GitHub did not confirm a completed merge")
-              return full_sha(result.get("sha"))
-
-
-          def _confirm_pr_merge(pr_path, original_pr, sha, api):
-              # REST merge constrains only head SHA, not base ref. Re-read after PUT:
-              # the PR must report this exact merge commit and the head that was tested.
-              # https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request
-              repository = original_pr["base"]["repo"]["full_name"]
-              pr = api.request("GET", pr_path)
-              _pr_identity(pr, repository, original_pr["head"]["sha"])
-              require(
-                  pr.get("merged") is True and pr.get("merge_commit_sha") == sha,
-                  "PR does not confirm the returned merge commit",
-              )
-
-
-          # SEC-009, phase B: observation only. The receipt is verified and reported on
-          # every resolution; nothing here can hold, delay or allow a merge. Phase C
-          # makes a missing or invalid receipt hold the merge (fail closed).
-          RECEIPT_WORKFLOW = ".github/workflows/tested-receipt.yml"
-          RECEIPT_CALLER = "tested-receipt-pilot.yml"
-          RECEIPT_PREDICATE = "https://github.com/cdeust/ai-architect-mcp-spec/tested-receipt/v1"
-          RECEIPT_ISSUER = "https://token.actions.githubusercontent.com"
-          # source: the job names of tested-receipt.yml, on the default branch.
-          RECEIPT_JOBS = ("unit", "regression", "e2e")
-          # Each GitHub read and the attestation check of the observation are bounded.
-          RECEIPT_TIMEOUT_S = 20
-
-
-          def receipt_subject(repository, sha, run_id, attempt):
-              """The exact bytes the protected signer writes when every receipt job passed."""
-              subject = {
-                  "repository": repository,
-                  "tested_sha": sha,
-                  "run_id": run_id,
-                  "run_attempt": attempt,
-                  "jobs": {name: "success" for name in RECEIPT_JOBS},
-              }
-              return json.dumps(subject, sort_keys=True, separators=(",", ":"))
-
-
-          def verify_receipt(repository, sha, run_id, attempt, verify):
-              """(True, detail) when a receipt signed by the protected producer on main
-              binds this commit, this run and this attempt to passing receipt jobs.
-
-              ``verify(path, identity)`` runs `gh attestation verify` and returns its
-              parsed JSON, or raises PostMergeError. The certificate identity names the
-              reusable workflow itself (its job_workflow_ref) at refs/heads/main, so an
-              attestation signed by any workflow a pull request can edit is refused.
-              """
-              identity = f"https://github.com/{repository}/{RECEIPT_WORKFLOW}@refs/heads/main"
-              invocation = f"https://github.com/{repository}/actions/runs/{run_id}/attempts/{attempt}"
-              subject = receipt_subject(repository, sha, run_id, attempt)
-              with tempfile.TemporaryDirectory() as temp:
-                  path = Path(temp) / "tested-receipt.json"
-                  path.write_text(subject, encoding="utf-8")
-                  results = verify(str(path), identity)
-              require(isinstance(results, list) and results, "no verified receipt")
-              for result in results:
-                  statement = (result.get("verificationResult") or {}).get("statement") or {}
-                  certificate = ((result.get("verificationResult") or {}).get("signature") or {}).get(
-                      "certificate") or {}
-                  if (
-                      statement.get("predicateType") == RECEIPT_PREDICATE
-                      and statement.get("predicate") == json.loads(subject)
-                      and certificate.get("subjectAlternativeName") == identity
-                      and certificate.get("runInvocationURI") == invocation
-                  ):
-                      return True, f"receipt of run {run_id} attempt {attempt} verified"
-              raise PostMergeError("receipt does not bind this run, attempt and subject")
-
-
-          def gh_attestation_verify(path, identity):
-              out = subprocess.run(
-                  ["gh", "attestation", "verify", path, "--repo", os.environ["GITHUB_REPOSITORY"],
-                   "--cert-identity", identity, "--cert-oidc-issuer", RECEIPT_ISSUER,
-                   "--predicate-type", RECEIPT_PREDICATE, "--deny-self-hosted-runners",
-                   "--format", "json"],
-                  capture_output=True, text=True, timeout=RECEIPT_TIMEOUT_S,
-              )
-              if out.returncode != 0:
-                  raise PostMergeError("gh attestation verify refused the receipt")
-              try:
-                  return json.loads(out.stdout)
-              except ValueError as exc:
-                  raise PostMergeError("gh attestation verify returned unreadable JSON") from exc
-
-
-          def observe_receipt(repository, sha, api, verify=None):
-              """One line for the job summary. Never raises: phase B only observes."""
-              verify = verify or gh_attestation_verify
-              try:
-                  runs = [
-                      run
-                      for run in api.records(
-                          f"/repos/{repository}/actions/workflows/{RECEIPT_CALLER}/runs?head_sha={sha}",
-                          "workflow_runs",
-                      )
-                      if run.get("head_sha") == sha
-                      and run.get("path") == f".github/workflows/{RECEIPT_CALLER}"
-                      and run.get("status") == "completed"
-                      and type(run.get("id")) is int
-                      and type(run.get("run_attempt")) is int
-                  ]
-                  if not runs:
-                      return f"SEC-009 receipt for {sha}: absent (no completed receipt run); not enforced"
-                  run = max(runs, key=lambda r: (r["id"], r["run_attempt"]))
-                  _, detail = verify_receipt(repository, sha, run["id"], run["run_attempt"], verify)
-                  return f"SEC-009 receipt for {sha}: valid, {detail}; not enforced"
-              except Exception as exc:  # observation must never change the resolution
-                  return f"SEC-009 receipt for {sha}: invalid ({exc}); not enforced"
-
-
-          def _report(line):
-              print(line)
-              summary = os.environ.get("GITHUB_STEP_SUMMARY")
-              if summary:
-                  with open(summary, "a", encoding="utf-8") as out:
-                      out.write(line + "\n")
-
-
-          def resolve(event, repository: str, api: GitHub):
-              run = _source_run(event, repository, api)
-              number, pr = _pull_request(run, repository, api)
-              pr_path = f"/repos/{repository}/pulls/{number}"
-              already_merged = pr.get("merged") is True
-              if already_merged:
-                  sha = full_sha(pr.get("merge_commit_sha"))
-              else:
-                  sha = _merge_open_pr(pr, pr_path + "/merge", run["head_sha"], api, repository)
-              _confirm_pr_merge(pr_path, pr, sha, api)
-              if already_merged and _has_push_pipeline(repository, sha, api):
-                  return {
-                      "tested_sha": sha,
-                      "run_tests": "false",
-                      "pr_number": str(number),
-                      "reason": "An exact-SHA main push Pipeline already exists",
-                  }
-              if already_merged and run.get("woken_by_review"):
-                  # The gate's completion merged this PR and tests the merge commit.
-                  return {
-                      "tested_sha": sha,
-                      "run_tests": "false",
-                      "pr_number": str(number),
-                      "reason": "Already merged when the review completed",
-                  }
-              return {
-                  "tested_sha": sha,
-                  "run_tests": "true",
-                  "pr_number": str(number),
-                  "reason": "Test the confirmed protected merge commit",
-              }
-
-
-          # A merge that waits is not a failure of main: the review or the gate of
-          # this head is not there yet, or a newer head has its own run. The run that
-          # brings the missing part wakes the resolver again (ADR-1127), so these end
-          # green with a notice instead of a red run on the default branch (ADR-1128).
-          WAITING = ("merge held:", "PR head advanced after testing")
-
-
-          def _observe_after_decision():
-              """SEC-009 phase B: report the receipt once the merge is decided. Never
-              raises, never changes the exit status, every network call bounded."""
-              try:
-                  event = json.loads(Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8"))
-                  sha = full_sha((event.get("workflow_run") or {}).get("head_sha"))
-                  api = GitHub(os.environ.get("GH_TOKEN", ""), timeout=RECEIPT_TIMEOUT_S)
-                  _report(observe_receipt(os.environ["GITHUB_REPOSITORY"], sha, api))
-              except Exception as exc:  # noqa: BLE001 - observation only
-                  print(f"SEC-009 receipt not observed ({type(exc).__name__}); not enforced")
-
-
-          def main():
-              status = _decide()
-              _observe_after_decision()
-              return status
-
-
-          def _decide():
-              try:
-                  require(
-                      os.environ.get("GITHUB_EVENT_NAME") == "workflow_run",
-                      "resolver requires workflow_run",
-                  )
-                  event = json.loads(
-                      Path(os.environ["GITHUB_EVENT_PATH"]).read_text(encoding="utf-8")
-                  )
-                  result = resolve(
-                      event,
-                      os.environ["GITHUB_REPOSITORY"],
-                      GitHub(os.environ.get("GH_TOKEN", "")),
-                  )
-                  with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
-                      for key, value in result.items():
-                          output.write(f"{key}={value}\n")
-                  print(
-                      f"PR #{result['pr_number']}: {result['reason']}; SHA {result['tested_sha']}"
-                  )
-                  return 0
-              except PostMergeError as exc:
-                  if str(exc).startswith(WAITING):
-                      # No output is written: no downstream job runs, the run is green.
-                      print(f"::notice title=Merge not made::{exc}")
-                      return 0
-                  print(f"post-merge: {exc}", file=sys.stderr)
-                  return 1
-              except (
-                  OSError,
-                  ValueError,
-                  KeyError,
-                  TypeError,
-                  AttributeError,
-              ) as exc:
-                  print(f"post-merge: {exc}", file=sys.stderr)
-                  return 1
-
-
-          if __name__ == "__main__":
-              sys.exit(main())
-          PY
+          RULES_COMMIT: ${{ steps.rules.outputs.commit }}
+        run: python3 -I .github/claude-review/resolver.py
 
   # GitHub does not close the issues a PR names with a closing keyword when the
   # merge is made with the workflow's GITHUB_TOKEN (the resolver's PUT): the 8 such
@@ -845,7 +106,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           PR_NUMBER: ${{ needs.resolve.outputs.pr_number }}
         run: |
-          python3 - <<'CLOSE'
+          python3 -I - <<'CLOSE'
           """Close the open issues GitHub links to a PR the resolver merged.
 
           Sources:
@@ -972,12 +233,12 @@ jobs:
           echo "tested_sha=$actual" >> "$GITHUB_OUTPUT"
 
       - name: Guard - no comparison against main (owner rule 2026-10-29)
-        run: python3 -m unittest discover -s scripts/tests -p test_no_main_comparison.py -v
+        run: python3 -I -m unittest discover -s scripts/tests -p test_no_main_comparison.py -v
 
       - name: Validate ci.json
         id: commands
         run: |
-          python3 - "$GITHUB_WORKSPACE" --github-output <<'PY'
+          python3 -I - "$GITHUB_WORKSPACE" --github-output <<'PY'
           #!/usr/bin/env python3
           """ci_contract.py -- validates a repository's ``ci.json`` before any test runs.
 
@@ -1296,7 +557,7 @@ jobs:
 
       - name: Enforce the coverage floor
         run: |
-          python3 - coverage.xml --min 90 <<'PY'
+          python3 -I - coverage.xml --min 90 <<'PY'
           #!/usr/bin/env python3
           """ci_coverage.py -- reads a Cobertura report and fails under a line threshold.
 
@@ -1379,6 +640,34 @@ jobs:
               sys.exit(main(sys.argv[1:]))
           PY
 
+  # Each commit of main is proved before it is tagged, or has the proof that a run of main signed for the same files.
+  proofs:
+    name: proofs
+    needs: contract
+    permissions:
+      contents: read
+      attestations: read
+    uses: ./.github/workflows/gate-proof.yml
+    with:
+      merge: ${{ needs.contract.outputs.tested_sha }}
+
+  # So that a later run need not prove the same files again. Only a run on main leaves a record that counts: a pull
+  # request must not vouch for itself. Without it nothing is lost but the time of the next proof, and no job needs it.
+  proof-record:
+    name: proof record
+    needs: proofs
+    if: needs.proofs.outputs.proved == 'true'
+    permissions:
+      id-token: write
+      attestations: write
+    uses: ./.github/workflows/proof-record.yml
+    with:
+      commit: ${{ needs.proofs.outputs.commit }}
+      judge: ${{ needs.proofs.outputs.judge }}
+      manifest: ${{ needs.proofs.outputs.manifest }}
+      attempt: ${{ needs.proofs.outputs.attempt }}
+      job: ${{ needs.proofs.outputs.job }}
+
   regression:
     needs: [contract, unit]
     if: >-
@@ -1420,7 +709,7 @@ jobs:
         run: |
           npm ci --prefix .github/actions/claude-subscription-quota --no-fund
           npm ci --prefix scripts/ci-mention --ignore-scripts --no-fund
-          python3 -B scripts/tests/native_ci_mention.py
+          python3 -I -B scripts/tests/native_ci_mention.py
 
   e2e:
     needs: [contract, regression]
@@ -1474,7 +763,7 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
     # macos-latest jobs sat 15 min unscheduled and were cancelled 4 times of 5 on #423 (2026-12-01) while
     # macos-26 jobs started at once: the image is pinned, as gate.yml's. The matrix keeps the name macos-latest,
-    # which the resolver of main requires in the job names (pipeline-post-merge.yml, _validate_jobs).
+    # one of the three that the contract of the Pipeline may name (pipeline.yml, RUNNERS).
     runs-on: ${{ matrix.os == 'macos-latest' && 'macos-26' || matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1520,7 +809,7 @@ jobs:
         os: [ubuntu-latest, macos-latest, windows-latest]
     # macos-latest jobs sat 15 min unscheduled and were cancelled 4 times of 5 on #423 (2026-12-01) while
     # macos-26 jobs started at once: the image is pinned, as gate.yml's. The matrix keeps the name macos-latest,
-    # which the resolver of main requires in the job names (pipeline-post-merge.yml, _validate_jobs).
+    # one of the three that the contract of the Pipeline may name (pipeline.yml, RUNNERS).
     runs-on: ${{ matrix.os == 'macos-latest' && 'macos-26' || matrix.os }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -1556,13 +845,37 @@ jobs:
           CLAUDE_CONFIG_DIR: ${{ env.CI_WORK }}/claude
         run: bash -eo pipefail -c "$CI_COMMAND"
 
+  # The success of `proofs` says that the decisions of some commit are proved. A proved table says whether that is the
+  # commit that is about to be tagged. It is a job apart: the one that tags holds a key that writes, and checks nothing
+  # out. This one takes the script from the commit of the run, which is one of main. A merge that waits, or that another
+  # run tests, leaves no commit to prove: the run then ends green, with this job skipped as the others are.
+  proof-stands:
+    name: proof of the tested commit
+    needs: [contract, proofs]
+    if: ${{ !cancelled() && needs.contract.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts
+      - name: Refuse the proof of another commit
+        env:
+          PROOF_RESULT: ${{ needs.proofs.result }}
+          PROVED_COMMIT: ${{ needs.proofs.outputs.commit }}
+          TESTED_COMMIT: ${{ needs.contract.outputs.tested_sha }}
+        run: python3 -I scripts/rattle_record.py stands
+
   tag:
-    # Publish only after all five categories pass on the actual merge commit.
-    needs: [contract, unit, regression, e2e, environment, install]
+    # Publish only after the proofs and all five categories pass on the actual merge commit.
+    needs: [contract, proof-stands, unit, regression, e2e, environment, install]
     if: >-
       !cancelled()
       && github.event_name == 'workflow_run'
       && needs.contract.result == 'success'
+      && needs.proof-stands.result == 'success'
       && needs.unit.result == 'success'
       && needs.regression.result == 'success'
       && needs.e2e.result == 'success'
@@ -1670,7 +983,7 @@ jobs:
           # Only the agent's identity and GitHub's fetched host keys take part: no
           # configuration file, key file or known-hosts file of the runner does.
           export GIT_SSH_COMMAND='ssh -F /dev/null -o BatchMode=yes -o IdentityFile=none -o GlobalKnownHostsFile=/dev/null -o "UserKnownHostsFile=\"$RUNNER_TEMP/release-known-hosts\"" -o StrictHostKeyChecking=yes'
-          python3 - <<'PY' &
+          python3 -I - <<'PY' &
           #!/usr/bin/env python3
           """Publish validated package versions without overwriting an existing tag.
 

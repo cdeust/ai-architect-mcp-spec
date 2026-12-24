@@ -1,166 +1,180 @@
-"""scripts/ci-rattle.sh with Bazel, Rattle, git and curl replaced (docs/design/proved-policy-status.md).
+"""scripts/ci-rattle.sh, and what it proves (docs/design/proved-ci-decisions.md).
 
-The real proof takes minutes and runs in the `regression` stage. Here a stand-in
-for Bazel plays each answer the script must act on, so that a script which
-ignores a failed proof, a table that differs or a checker that accepts the
-weakened program fails a test. Nothing is fetched.
+The real proof takes minutes and runs in the jobs `gate-linux-proofs` and `proofs`. Here a stand-in for Bazel plays each
+answer the script must act on, so that a script which ignores a failed proof, a table that differs or a checker that
+accepts a weakened program fails a test. Nothing is fetched. test_ci_rattle_export.py is about what is proved,
+test_ci_rattle_claims.py about what a program and a weakened set may do, test_ci_rattle_record.py about what a run of
+main has proved already, test_ci_rattle_workflows.py about where the script runs.
 """
 
-import hashlib
 import json
 import os
 from pathlib import Path
 import re
-import shutil
 import subprocess
 import tempfile
 import unittest
 
+from rattle_played import PROGRAMS, RATTLE_COMMIT, TABLES, WEAKENING, Place, Played, a_program, listed
+
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPTS = ROOT / "scripts"
-TABLE = "packages/orchestration/src/decisions/policy-status.table.ts"
-COMMIT = "a" * 40
-
-# Bazel's three answers: the build of the workspace, the build of the weakened
-# program, and the shutdown. PROOF and WEAKENED choose how each build ends.
-BAZEL = """#!/usr/bin/env bash
-printf 'bazel %s\\n' "$*" >> "$TOOL_LOG"
-case " $* " in *" shutdown "*) exit 0 ;; esac
-if [ ! -x ../build/rattle-upstream/rattle/build/rattle ]; then echo "no compiler" >&2; exit 7; fi
-theorem="Checking the theorem of //policy_status:policy_status failed: (Exit 1)"
-case " $* " in
-  *" //... "*)
-    if [ "${PROOF:-holds}" = fails ]; then echo "$theorem" >&2; exit 1; fi
-    mkdir -p bazel-bin/policy_status
-    printf '#!/bin/sh\\nprintf "%s"\\n' "${PRINTS:-the table}" > bazel-bin/policy_status/policy_status
-    chmod +x bazel-bin/policy_status/policy_status ;;
-  *" //policy_status "*)
-    grep -q 'return Status::Blocked;' policy_status/src/main.rt && exit 8
-    case "${WEAKENED:-refused}" in
-      refused) echo "$theorem" >&2; exit 1 ;;
-      accepted) exit 0 ;;
-      crashes) echo "error: no space left on device" >&2; exit 1 ;;
-    esac ;;
-esac
-"""
-
-GIT = """#!/usr/bin/env bash
-printf 'git %s\\n' "$*" >> "$TOOL_LOG"
-if [ "$1" = init ]; then mkdir -p "${@: -1}"; fi
-"""
-
-CURL = """#!/usr/bin/env bash
-for last; do :; done
-while [ "$#" -gt 0 ]; do [ "$1" = --output ] && out="$2"; shift; done
-cp "$BODIES/${last##*/}" "$out"
-"""
-
-UNAME = """#!/usr/bin/env bash
-case "$1" in -s) echo "${SYSTEM:-Linux}" ;; -m) echo "${MACHINE:-x86_64}" ;; esac
-"""
-
-# The gate runs this file on macOS too, whose sed takes the word after -i for a
-# suffix: the script edits nothing in place, and Linux says so as well.
-SED = """#!/usr/bin/env bash
-case " $* " in *" -i"*) echo "sed: edits in place" >&2; exit 1 ;; esac
-exec "$REAL_SED" "$@"
-"""
-
-ZSTD = """#!/usr/bin/env bash
-while [ "$#" -gt 0 ]; do [ "$1" = -o ] && out="$2"; shift; done
-echo compiler > "$out"
-"""
-
-
-def sha(body):
-    return hashlib.sha256(body.encode()).hexdigest()
 
 
 class ProofScriptTests(unittest.TestCase):
-    def play(self, program="return Status::Blocked;", compiler="packed", **environment):
-        """The script in a copy of the repository that holds only what it reads."""
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory) / "repository"
-            (root / "scripts" / "lib").mkdir(parents=True)
-            shutil.copy(SCRIPTS / "ci-rattle.sh", root / "scripts")
-            shutil.copy(SCRIPTS / "lib" / "pinned-fetch.sh", root / "scripts" / "lib")
-            pins = {
-                "bazel": {"url": "https://example.test/bazel", "sha256": sha(BAZEL)},
-                "rattle": {
-                    "source": "https://example.test/rattle.git",
-                    "commit": COMMIT,
-                    "url": "https://example.test/rattle.zst",
-                    "sha256": sha("packed"),
-                },
-            }
-            (root / "scripts" / "rattle-tools.json").write_text(json.dumps(pins))
-            source = root / "rattle" / "policy_status" / "src" / "main.rt"
-            source.parent.mkdir(parents=True)
-            source.write_text(program)
-            (root / TABLE).parent.mkdir(parents=True)
-            (root / TABLE).write_text("the table")
-            tools, bodies = Path(directory) / "bin", Path(directory) / "bodies"
-            scratch = Path(directory) / "scratch"
-            for folder in (tools, bodies, scratch):
-                folder.mkdir()
-            (bodies / "bazel").write_text(BAZEL)
-            (bodies / "rattle.zst").write_text(compiler)
-            stand_ins = {"git": GIT, "curl": CURL, "sed": SED, "zstd": ZSTD, "uname": UNAME}
-            for name, body in stand_ins.items():
-                (tools / name).write_text(body)
-                (tools / name).chmod(0o755)
-            log = Path(directory) / "tools.log"
-            result = subprocess.run(
-                ["bash", str(root / "scripts" / "ci-rattle.sh")],
-                capture_output=True,
-                text=True,
-                env={
-                    **os.environ,
-                    "PATH": f"{tools}:{os.environ['PATH']}",
-                    "TMPDIR": str(scratch),
-                    "BODIES": str(bodies),
-                    "TOOL_LOG": str(log),
-                    "REAL_SED": shutil.which("sed"),
-                    **environment,
-                },
-            )
-            result.calls = log.read_text().splitlines() if log.exists() else []
-            result.left = list(scratch.iterdir())
-            result.program = source.read_text()
-            return result
+    def test_proved_programs_that_print_their_tables_pass(self):
+        for alone in (False, True):
+            with self.subTest(alone=alone):
+                played = Played(alone=alone, GITHUB_REPOSITORY="owner/server")
+                self.assertEqual(played.result.returncode, 0, played.result.stderr)
+                self.assertIn("every table compared, every weakened set refused", played.result.stdout)
+                self.assertTrue(any(RATTLE_COMMIT in call and "fetch" in call for call in played.calls))
+                self.assertEqual(
+                    [re.sub(r"=\S+", "=", call).split()[1:6] for call in played.calls if call.startswith("bazel")],
+                    [
+                        ["--nosystem_rc", "--nohome_rc", "--noworkspace_rc", "--output_user_root=", command]
+                        for command in ("build", "build", "shutdown")
+                    ],
+                )
+                builds = [call for call in played.calls if " build " in call]
+                self.assertTrue(all("--lockfile_mode=error" in call for call in builds))
+                self.assertEqual(played.left, [])
+                self.assertTrue(played.is_unchanged)
+                # The script alone asks nobody and gives nothing. The step that proves gives nothing either.
+                self.assertEqual(sorted(played.outputs), [] if alone else ["commit", "judge", "manifest", "run"])
+                self.assertEqual([call for call in played.calls if call.startswith("gh ")] == [], alone)
+                self.assertEqual(played.given, {})
 
-    def test_a_proved_program_that_prints_the_table_passes(self):
-        result = self.play()
-        self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("policy_status proved, its table compared", result.stdout)
-        self.assertTrue(any(COMMIT in call and "fetch" in call for call in result.calls))
-        self.assertEqual(
-            [call.split()[2] for call in result.calls if call.startswith("bazel")],
-            ["build", "build", "shutdown"],
-        )
-        builds = [call for call in result.calls if " build " in call]
-        self.assertTrue(all("--lockfile_mode=error" in call for call in builds))
-        self.assertEqual(result.left, [])
-        self.assertEqual(result.program, "return Status::Blocked;")
+    def test_the_list_of_the_tables_may_end_without_a_newline(self):
+        played = Played(files={TABLES: listed(PROGRAMS).rstrip("\n")})
+        self.assertEqual(played.result.returncode, 0, played.result.stderr)
 
     def test_every_other_answer_stops_the_stage(self):
         cases = {
-            "the proof fails": ({"PROOF": "fails"}, "Checking the theorem"),
-            "the table differs": ({"PRINTS": "another table"}, "commit its output"),
-            "the weakened program is accepted": ({"WEAKENED": "accepted"}, "did not refuse"),
-            "the weakened build fails elsewhere": ({"WEAKENED": "crashes"}, "did not refuse"),
-            "nothing is left to weaken": ({"program": "Status::Pass"}, "to weaken"),
-            "the compiler is not the pinned one": ({"compiler": "other"}, "pinned body changed"),
+            "a proof fails": ({"PROOF": "fails"}, "Checking the theorem"),
+            "a table differs": ({"PRINTS": "another table"}, "commit its output"),
+            "the last table differs, and no newline ends its row": (
+                {"files": {TABLES: listed(PROGRAMS).rstrip("\n"), PROGRAMS["beta_rule"]: "another"}},
+                "commit its output",
+            ),
+            "a file of it is at fault": ({"files": a_program("delta")}, "rattle/delta is a program, and has 0 rows"),
+            "a weakened set is accepted": ({"WEAKENED": "accepted"}, "did not refuse"),
+            "one of its programs is accepted": ({"WEAKENED": "partly"}, "did not refuse beta_rule"),
+            "it is refused at another place": ({"AT": "BUILD.bazel"}, "did not refuse alpha"),
+            "its build fails elsewhere": ({"WEAKENED": "crashes"}, "did not refuse"),
+            "the compiler is not the pinned one": ({"BODY": "other"}, "pinned body changed"),
             "the system is not Linux": ({"SYSTEM": "Darwin"}, "not Darwin x86_64"),
             "the machine is not x86-64": ({"MACHINE": "aarch64"}, "not Linux aarch64"),
         }
         for name, (change, message) in cases.items():
             with self.subTest(name):
-                result = self.play(**change)
-                self.assertEqual(result.returncode, 1, result.stderr)
-                self.assertIn(message, result.stderr)
-                self.assertNotIn("proved, its table compared", result.stdout)
-                self.assertEqual(result.left, [])
+                played = Played(**change)
+                self.assertEqual(played.result.returncode, 1, played.result.stderr)
+                self.assertIn(message, played.result.stderr)
+                self.assertNotIn("every table compared", played.result.stdout)
+                self.assertEqual((played.left, played.given), ([], {}))
+
+    def test_each_weakened_set_is_applied_to_the_sources_of_the_commit(self):
+        """The same set twice: on what the first left, the second would not apply."""
+        played = Played(files={"rattle/weakened/the_same.patch": WEAKENING})
+        self.assertEqual(played.result.returncode, 0, played.result.stderr)
+        self.assertEqual(len([call for call in played.calls if " build " in call]), 3)
+
+    def test_what_is_proved_is_what_the_first_step_wrote(self):
+        """Its programs, its tables, its pins: the working tree has none of them any more."""
+        with tempfile.TemporaryDirectory() as folder:
+            place = Place(folder)
+            script = ("bash", "scripts/ci-rattle.sh")
+            written = str(place.folder / "runner/rattle")
+            self.assertEqual(place.run(*script, "name", written, str(place.workflow))[0].returncode, 0)
+            for path in (place.root / "scripts/rattle-tools.json", place.root / TABLES, place.root / PROGRAMS["alpha"]):
+                path.unlink()
+            result, _ = place.run(*script, "prove", written)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("every program proved", result.stdout)
+
+    def test_a_program_finds_nothing_of_the_step_that_runs_it(self):
+        played = Played(GH_TOKEN="a token", ANOTHER="a value")
+        self.assertEqual(played.result.returncode, 0, played.result.stderr)
+        # What the shell of the stand-in sets for itself.
+        self.assertEqual({line.partition("=")[0] for line in played.seen} - {"_", "OLDPWD", "SHLVL"}, {"PWD"})
+
+    def played_with_main(self, answer, **env):
+        """What main is asked, it says: the manifest, then that answer. It needs a module of Python."""
+        says = f"import hashlib, sys\nprint({{'name': 'a manifest', 'ask': {answer!r}}}[sys.argv[1]])\n"
+        played = Played(parent={"scripts/rattle_record.py": says}, GITHUB_REPOSITORY="owner/server", **env)
+        self.assertEqual(played.result.returncode, 0, played.result.stderr)
+        self.assertEqual(played.outputs["manifest"], "a manifest")
+        return played
+
+    def test_only_the_number_of_a_run_leaves_the_proof_out(self):
+        for answer in ("", "needed", "7 more", "7\nneeded", "7\n8", "-7"):
+            with self.subTest(answer):
+                played = self.played_with_main(answer)
+                self.assertIn("every program proved", played.result.stdout)
+                self.assertEqual(played.outputs["run"], "")
+
+    def test_no_folder_that_the_machine_names_gives_python_a_module(self):
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, "hashlib.py").write_text("raise SystemExit(7)\n")
+            self.assertEqual(self.played_with_main("7", PYTHONPATH=folder).outputs["run"], "7")
+
+    def test_another_command_does_nothing(self):
+        for arguments in (["name"], ["name", "a"], ["name", *"abc"], ["prove"], ["prove", *"ab"], ["other", "a"], [""]):
+            with self.subTest(arguments), tempfile.TemporaryDirectory() as folder:
+                command = ["bash", str(SCRIPTS / "ci-rattle.sh"), *arguments]
+                run = subprocess.run(command, cwd=folder, capture_output=True, text=True)
+                self.assertEqual((run.returncode, run.stdout), (2, ""))
+                self.assertIn("usage: ci-rattle.sh", run.stderr)
+                self.assertEqual(os.listdir(folder), [])
+
+
+class SourceTests(unittest.TestCase):
+    """The programs, the tables and the weakened sets of this repository."""
+
+    RATTLE = ROOT / "rattle"
+
+    def in_weakened_sets(self, pattern):
+        texts = [path.read_text() for path in (self.RATTLE / "weakened").glob("*.patch")]
+        return [found for text in texts for found in re.findall(pattern, text, re.M)]
+
+    def test_each_program_and_each_proof_about_one_is_weakened(self):
+        named = {path.relative_to(self.RATTLE).as_posix() for path in self.RATTLE.glob("*/src/*.rt")}
+        for program in self.RATTLE.glob("*/src/main.rt"):
+            proofs = program.parents[1].glob("proofs/*.antt")
+            named |= {path.relative_to(self.RATTLE).as_posix() for path in proofs}
+        # The theorems of the libraries that no code of theirs needs: how a table is read back, what a search finds.
+        named |= {"decision_table/specs/Lemmas/Reading.antt", "row_search/specs/Lemmas/Search.antt"}
+        self.assertEqual(set(self.in_weakened_sets(r"^Refused: (.+)$")), named)
+
+    def test_each_section_is_weakened_in_its_rule_and_in_its_meaning(self):
+        # The table of the policy is one decision, with a key for each combination and no name of a section.
+        sections = {("row_search", "held"), ("policy_status", "decide")}
+        for line in (ROOT / TABLES).read_text().splitlines():
+            name, path = line.split("\t")
+            rows = (ROOT / path).read_text().split("= `")[-1]
+            sections |= {(name, section) for section in re.findall(r"^(\w+)\t", rows, re.M) if section != "held"}
+        self.assertGreater(len(sections), 10)
+        for kind in ("rule", "meaning"):
+            weakened = set(self.in_weakened_sets(rf"^(\w+): {kind} of (\w+): "))
+            self.assertLessEqual(sections, weakened, kind)
+
+    def test_a_set_weakens_a_program_once(self):
+        """So that each refusal is of the one change that the set describes."""
+        for path in (self.RATTLE / "weakened").glob("*.patch"):
+            with self.subTest(path.name):
+                text = path.read_text()
+                described = re.findall(r"^(\w+): ", text.split("Refused: ")[0], re.M)
+                refused = re.findall(r"^Refused: (\w+)/", text, re.M)
+                changed = re.findall(r"^\+\+\+ b/(\w+)/", text, re.M)
+                self.assertEqual(len(set(refused)), len(refused))
+                self.assertEqual((described, set(changed)), (refused, set(refused)))
+
+    def test_no_proof_leaves_a_goal_or_takes_an_axiom(self):
+        for path in self.RATTLE.rglob("*"):
+            if path.suffix in (".antt", ".rt"):
+                text = path.read_text()
+                self.assertIsNone(re.search(r"\b(unproved|axiom|postulate)\b|\?\w", text), path)
 
 
 class PinTests(unittest.TestCase):
@@ -170,8 +184,8 @@ class PinTests(unittest.TestCase):
         self.assertRegex(rattle["commit"], r"^[0-9a-f]{40}$")
         self.assertEqual(rattle["source"], "https://github.com/anthropics/rattle.git")
         self.assertIn(f"/rattle-toolchain-{rattle['commit'][:8]}/", rattle["url"])
-        for pin in pins.values():
-            self.assertRegex(pin["sha256"], r"^[0-9a-f]{64}$")
+        for digest in (pins["bazel"]["sha256"], rattle["sha256"], *pins["claim"].values()):
+            self.assertRegex(digest, r"^[0-9a-f]{64}$")
 
     def test_bazel_is_the_version_the_workspace_names(self):
         version = (ROOT / "rattle" / ".bazelversion").read_text().strip()

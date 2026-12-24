@@ -1,0 +1,300 @@
+//! The sections of the table, one for each decision: its name, its columns, and the word for each answer.
+
+use crate::{Built, Claimed, Entry, Evidence, Export, Listed, Mode, Proof, Receipt, Record, Standing, Tested};
+use crate::{built, claimed, entry, listed, proof, receipt, tested};
+use decision_table::Decision;
+
+#[total]
+fn entry_name(it: Entry) -> &'static str
+    ensures { result.now ≡ specs.entry_name it }
+{
+    match it {
+        Entry::Counted => "counted",
+        Entry::Refused => "refused",
+    }
+}
+
+#[total]
+fn export_name(it: Export) -> &'static str
+    ensures { result.now ≡ specs.export_name it }
+{
+    match it {
+        Export::Exported => "exported",
+        Export::NotExported => "refused",
+    }
+}
+
+#[total]
+fn stage_name(it: Option<Export>) -> &'static str
+    ensures { result.now ≡ specs.stage_name specs.export_name it }
+{
+    match it {
+        None => "next",
+        Some(said) => export_name(said),
+    }
+}
+
+#[total]
+fn receipt_name(it: Receipt) -> &'static str
+    ensures { result.now ≡ specs.receipt_name it }
+{
+    match it {
+        Receipt::Kept => "kept",
+        Receipt::PassedOver => "passed_over",
+    }
+}
+
+#[total]
+fn proof_name(it: Proof) -> &'static str
+    ensures { result.now ≡ specs.proof_name it }
+{
+    match it {
+        Proof::Done => "done",
+        Proof::Needed => "needed",
+    }
+}
+
+#[total]
+fn standing_name(it: Standing) -> &'static str
+    ensures { result.now ≡ specs.standing_name it }
+{
+    match it {
+        Standing::Stands => "stands",
+        Standing::NotGreen => "not_green",
+        Standing::NoneTested => "none_tested",
+        Standing::NoneProved => "none_proved",
+        Standing::AnotherCommit => "another_commit",
+    }
+}
+
+pub struct EntryTable;
+
+impl Decision for EntryTable {
+    ghost name = { specs.entry_section.name };
+    ghost title = { specs.entry_section.title };
+    ghost columns = { 2 };
+    ghost answer = { specs.entry_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "entry\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "is_file\tis_program\tanswer"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        2
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        entry_name(entry(Mode {
+            is_file: cells[0],
+            is_program: cells[1],
+        }))
+    }
+}
+
+pub struct ListedTable;
+
+impl Decision for ListedTable {
+    ghost name = { specs.listed_section.name };
+    ghost title = { specs.listed_section.title };
+    ghost columns = { 4 };
+    ghost answer = { specs.listed_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "listed\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "only_files\tnone_missing\tcommitted\tonly_known\tanswer"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        4
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        stage_name(listed(Listed {
+            only_files: cells[0],
+            none_missing: cells[1],
+            committed: cells[2],
+            only_known: cells[3],
+        }))
+    }
+}
+
+pub struct BuiltTable;
+
+impl Decision for BuiltTable {
+    ghost name = { specs.built_section.name };
+    ghost title = { specs.built_section.title };
+    ghost columns = { 3 };
+    ghost answer = { specs.built_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "built\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "tables_match\tbuilds_prove\ttools_pinned\tanswer"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        3
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        stage_name(built(Built {
+            tables_match: cells[0],
+            builds_prove: cells[1],
+            tools_pinned: cells[2],
+        }))
+    }
+}
+
+pub struct ClaimedTable;
+
+impl Decision for ClaimedTable {
+    ghost name = { specs.claimed_section.name };
+    ghost title = { specs.claimed_section.title };
+    ghost columns = { 2 };
+    ghost answer = { specs.claimed_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "claimed\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "claims_print\tweaken_sources\tanswer"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        2
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        export_name(claimed(Claimed {
+            claims_print: cells[0],
+            weaken_sources: cells[1],
+        }))
+    }
+}
+
+pub struct ReceiptTable;
+
+impl Decision for ReceiptTable {
+    ghost name = { specs.receipt_section.name };
+    ghost title = { specs.receipt_section.title };
+    ghost columns = { 6 };
+    ghost answer = { specs.receipt_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "receipt\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "known_kind\tknown_signer\tof_main\twhole\tsame_run\tsame_manifest\tanswer"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        6
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        receipt_name(receipt(Record {
+            known_kind: cells[0],
+            known_signer: cells[1],
+            of_main: cells[2],
+            whole: cells[3],
+            same_run: cells[4],
+            same_manifest: cells[5],
+        }))
+    }
+}
+
+pub struct ProofTable;
+
+impl Decision for ProofTable {
+    ghost name = { specs.proof_section.name };
+    ghost title = { specs.proof_section.title };
+    ghost columns = { 1 };
+    ghost answer = { specs.proof_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "proof\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "kept\tanswer"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        1
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        proof_name(proof(Evidence {
+            kept: cells[0],
+        }))
+    }
+}
+
+pub struct TestedTable;
+
+impl Decision for TestedTable {
+    ghost name = { specs.tested_section.name };
+    ghost title = { specs.tested_section.title };
+    ghost columns = { 4 };
+    ghost answer = { specs.tested_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "tested\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "is_green\tnames_tested\tnames_proved\tsame_commit\tanswer"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        4
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        standing_name(tested(Tested {
+            is_green: cells[0],
+            names_tested: cells[1],
+            names_proved: cells[2],
+            same_commit: cells[3],
+        }))
+    }
+}

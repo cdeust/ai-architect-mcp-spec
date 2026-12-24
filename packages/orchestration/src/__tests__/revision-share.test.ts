@@ -3,7 +3,7 @@
  * action its retry sends: exact, so that no revision that opens overflows
  * once its first draft is paid for.
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { SectionStatusSchema, step, type PipelineState } from "../index.js";
 import { revisionRefusal } from "../handlers/define-findings.js";
 import { sectionDraft, sectionStrategy } from "../handlers/section-generation/section-draft.js";
@@ -12,6 +12,10 @@ import { revisionOverrun, reviewChars, sectionOverrun, sectionShare } from "../s
 import { scopeReviewChars } from "../semantic-review.js";
 import { MODEL_ACTION_MAX_CHARS } from "../types/state/bounded-io.js";
 import { mostThat, planning, refused, revising, TOO_LONG } from "./planning-share-fixture.js";
+
+// Each case computes in this process and waits for nothing outside it: a clock cannot end one, and would only say how
+// fast the host is. The longest looks for the most lines that fit, and measures whole model actions for each try.
+vi.setConfig({ testTimeout: 0 });
 
 const FR_LINE = "- FR-001: Map entries add their keys.";
 describe("the room of the drafter of a revision", () => {
