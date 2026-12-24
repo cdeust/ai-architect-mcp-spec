@@ -3,7 +3,7 @@ The code of each rule is no longer what its `specs` say.
 asked_again: rule of reply: an answer that was heard before is asked for again.
 claim_evidence: rule of context: a row of a table is given with all of the lines after it.
 gate_acceptance: rule of accounted_for: a mutant that anything ignored needs no reason.
-job_retry: rule of run: a run that the last sweep saw is read again.
+job_retry: rule of job: a job that somebody cancelled before it had a runner is started again.
 lane_shares: rule of shares: there may be more lanes than one matrix starts.
 merge_hold: rule of thread: the open thread of a collaborator holds nothing.
 proof_record: rule of receipt: a record of the proof of other files is believed.
@@ -70,13 +70,13 @@ Refused: work_size/src/main.rt
  
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -71,5 +71,5 @@
-     ensures { result ≡ specs.run it }
- {
--    if it.swept_before || (it.of_pull_request && !it.on_open_pull) { Answer::No } else { Answer::Yes }
-+    if it.of_pull_request && !it.on_open_pull { Answer::No } else { Answer::Yes }
- }
- 
+@@ -92,5 +92,5 @@
+         return Kind::Done;
+     }
+-    if it.cancelled && it.has_no_runner && it.has_no_step && it.no_machine {
++    if it.cancelled && it.has_no_runner && it.has_no_step {
+         return Kind::Queued;
+     }
 --- a/lane_shares/src/main.rt
 +++ b/lane_shares/src/main.rt
 @@ -63,5 +63,5 @@

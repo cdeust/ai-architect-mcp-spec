@@ -1,13 +1,26 @@
 The code of each rule is no longer what its `specs` say.
 
+job_retry: rule of job: a row has the answer of other cells.
 merge_hold: rule of landing: the gate of a base that main never had counts for main.
 proof_record: rule of tested: the proof of another commit stands for the one that was tested.
 pull_review: rule of complete: the input is whole though a file of it is cut.
 
+Refused: job_retry/src/tables.rt
 Refused: merge_hold/src/main.rt
 Refused: proof_record/src/main.rt
 Refused: pull_review/src/main.rt
 
+--- a/job_retry/src/tables.rt
++++ b/job_retry/src/tables.rt
+@@ -141,6 +141,6 @@
+             has_no_step: cells[5],
+             no_machine: cells[6],
+-            was_lost: cells[7],
+-            says_unreached: cells[8],
++            was_lost: cells[8],
++            says_unreached: cells[7],
+         }))
+     }
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
 @@ -216,7 +216,4 @@

@@ -1,6 +1,7 @@
 The code of each rule is no longer what its `specs` say.
 
 asked_again: rule of finding: a finding that cites a text is one that came back without any.
+job_retry: rule of turn: a run that got no answer starts again before the end of its wait.
 merge_hold: rule of review: a pull request is merged that no review of its head approves.
 proof_record: rule of receipt: a record that a pull request signed is believed, as the cell that says so is not read.
 pull_review: rule of seen: a file is recorded as shown whatever was shown of it.
@@ -8,6 +9,7 @@ reply_pages: rule of count: a count that does not fit is taken for one that does
 review_hold: rule of still_runs: a row has the answer of other cells.
 
 Refused: asked_again/src/main.rt
+Refused: job_retry/src/main.rt
 Refused: merge_hold/src/main.rt
 Refused: proof_record/src/tables.rt
 Refused: pull_review/src/main.rt
@@ -28,6 +30,15 @@ Refused: review_hold/src/tables.rt
 -    }
 -    Likeness::Different
 +    if it.same_source && it.one_in_other { Likeness::CameBack } else { Likeness::Different }
+ }
+ 
+--- a/job_retry/src/main.rt
++++ b/job_retry/src/main.rt
+@@ -212,5 +212,5 @@
+         return Turn::Person;
+     }
+-    if it.waits && !it.wait_over { Turn::Wait } else { Turn::Start }
++    Turn::Start
  }
  
 --- a/merge_hold/src/main.rt

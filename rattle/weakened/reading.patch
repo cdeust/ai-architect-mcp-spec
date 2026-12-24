@@ -92,9 +92,9 @@ Refused: work_size/proofs/Reading.antt
 +  name = ascii "held\t";
    title = ascii "begins_by_last\tends_from_first\ttouches";
    columns = 2;
---- a/job_retry/src/main.rt
-+++ b/job_retry/src/main.rt
-@@ -146,5 +146,5 @@
+--- a/job_retry/src/tables.rt
++++ b/job_retry/src/tables.rt
+@@ -118,5 +118,5 @@
      #[total]
      fn name() -> &'static str {
 -        "job\t"
@@ -103,13 +103,13 @@ Refused: work_size/proofs/Reading.antt
  
 --- a/job_retry/specs/Lib.antt
 +++ b/job_retry/specs/Lib.antt
-@@ -113,5 +113,5 @@
+@@ -244,5 +244,5 @@
  abbrev pub job_section : Section
  job_section = record {
 -  name = ascii "job\t";
 +  name = ascii "held\t";
    title =
-     ascii "succeeded\tfailed\tonly_waited\tcancelled\thas_no_runner\thas_no_step\tno_machine\tjob";
+     ascii "passed\tfailed\tonly_waited\tcancelled\thas_no_runner\thas_no_step\tno_machine\twas_lost\tsays_unreached\tjob";
 --- a/lane_shares/src/main.rt
 +++ b/lane_shares/src/main.rt
 @@ -94,5 +94,5 @@
@@ -221,7 +221,7 @@ Refused: work_size/proofs/Reading.antt
  
 --- a/review_request/specs/Lib.antt
 +++ b/review_request/specs/Lib.antt
-@@ -75,5 +75,5 @@
+@@ -70,5 +70,5 @@
  abbrev pub admitted_section : Section
  admitted_section = record {
 -  name = ascii "admitted\t";

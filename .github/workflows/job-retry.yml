@@ -1,18 +1,31 @@
 name: Job retry
 
-# A job that GitHub gave no machine is started again (scripts/ci_job_retry.py; CONTRIBUTING.md,
-# "Continuous integration"). GitHub serves both events from the default branch only, with this
-# file and the script as they are there; nothing of the run that woke this one is read from its
-# event but how it ended.
+# A job that GitHub had no machine for, that it lost, or that what it asked did not answer is run again
+# (scripts/ci_job_retry.py; docs/design/work-follows-its-input.md). GitHub serves both events from the
+# default branch only, with this file and the script as they are there; nothing of the run that woke
+# this one is read from its event but how it ended.
 on:
-  # Each workflow that asks for a macOS machine, itself or through a file it calls: the end of its
-  # run is what may need this. scripts/tests/test_ci_job_retry_workflow.py holds the list to the workflows.
+  # Every other workflow that has runs of its own: the end of any of them may need this.
+  # scripts/tests/test_ci_job_retry_workflow.py holds the list to the workflows.
   # source: https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run
   workflow_run:
-    workflows: [Pipeline, Pipeline after merge, gate]
+    workflows:
+      - Claude Code
+      - Claude review request
+      - Claude security review
+      - CodeQL
+      - Dependency audit
+      - OpenSSF Scorecard
+      - PR Review
+      - Pipeline
+      - Pipeline after merge
+      - Prompt evals
+      - Release
+      - Tested receipt pilot
+      - gate
     types: [completed]
-  # For a completion that was lost. Every hour, at minute 17: off the hour, when the schedules of
-  # GitHub crowd; GitHub delays or drops some.
+  # For a wait that ends, and for a completion that was lost. Every hour, at minute 17: off the hour,
+  # when the schedules of GitHub crowd; GitHub delays or drops some.
   # source: https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#schedule
   schedule:
     - cron: "17 * * * *"
@@ -34,11 +47,11 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: read
-      # Read the runs and their jobs, and start the stopped ones again.
+      # Read the runs and their jobs, and run a job again.
       actions: write
-      # Read the annotation of a job, where GitHub says that it found no machine.
+      # Read the annotations of a job: what GitHub says of its machine, and a job of what did not answer it.
       checks: read
-      # Find the pull request of a run.
+      # Find the pull request that a run speaks of.
       pull-requests: read
     steps:
       - name: Checkout trusted default branch
@@ -47,7 +60,7 @@ jobs:
           ref: ${{ github.sha }}
           fetch-depth: 1
           persist-credentials: false
-      - name: Start again the jobs that GitHub gave no machine
+      - name: Run again the jobs that got no machine or no answer
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

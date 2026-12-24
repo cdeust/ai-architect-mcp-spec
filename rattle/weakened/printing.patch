@@ -69,7 +69,7 @@ Refused: work_size/proofs/Lib.antt
 +}
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -258,4 +258,5 @@
+@@ -260,4 +260,5 @@
      ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
  {
 -    print(&output())

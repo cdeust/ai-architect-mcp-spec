@@ -1,6 +1,7 @@
 The code and its `specs` say the same, and a theorem about them is false.
 
 asked_again: meaning of finding: a finding that cites a text is one that came back without any.
+job_retry: meaning of turn: a run that got no answer starts again before the end of its wait.
 merge_hold: meaning of review: a pull request is merged that no review of its head approves.
 proof_record: meaning of receipt: what a run of a pull request signed is believed.
 pull_review: meaning of seen: a file is recorded as shown whatever was shown of it.
@@ -8,6 +9,7 @@ reply_pages: meaning of count: a count that does not fit is taken for one that d
 review_hold: meaning of review: what a review of another head found is forgotten, though no later one was given it.
 
 Refused: asked_again/proofs/Findings.antt
+Refused: job_retry/proofs/Requests.antt
 Refused: merge_hold/proofs/Holds.antt
 Refused: proof_record/proofs/Properties.antt
 Refused: pull_review/proofs/Reviews.antt
@@ -41,6 +43,24 @@ Refused: review_hold/proofs/Holds.antt
 +      (cond (cond it.same_source it.one_in_other false) CameBack
        Different))
  
+--- a/job_retry/src/main.rt
++++ b/job_retry/src/main.rt
+@@ -212,5 +212,5 @@
+         return Turn::Person;
+     }
+-    if it.waits && !it.wait_over { Turn::Wait } else { Turn::Start }
++    Turn::Start
+ }
+ 
+--- a/job_retry/specs/Lib.antt
++++ b/job_retry/specs/Lib.antt
+@@ -48,5 +48,5 @@
+   is_due = cond it.ended_since true (cond it.waits it.wait_ended_since false)
+   now : Turn
+-  now = cond it.waits (cond it.wait_over Start Wait) Start
++  now = Start
+ 
+ abbrev pub request : Failed → Request
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
 @@ -185,5 +185,5 @@

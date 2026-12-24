@@ -1,15 +1,35 @@
 The code and its `specs` say the same, and a theorem about them is false.
 
+job_retry: meaning of request: every failed job is started again beside one that failed by itself.
 merge_hold: meaning of landing: a run merges by rules that main has no more.
 proof_record: meaning of listed: a commit is proved with a file that differs from the one it has.
 pull_review: meaning of display: a file that nobody can read is named and blocks nothing.
 reply_pages: meaning of stub: a longer line stands for a part.
 
+Refused: job_retry/proofs/Requests.antt
 Refused: merge_hold/proofs/Holds.antt
 Refused: proof_record/proofs/Properties.antt
 Refused: pull_review/proofs/Reviews.antt
 Refused: reply_pages/proofs/Fitting.antt
 
+--- a/job_retry/src/main.rt
++++ b/job_retry/src/main.rt
+@@ -237,5 +237,5 @@
+     ensures { result ≡ specs.request it }
+ {
+-    if it.several && !it.some_other { Request::AllFailed } else { Request::OneJob }
++    if it.several { Request::AllFailed } else { Request::OneJob }
+ }
+ 
+--- a/job_retry/specs/Lib.antt
++++ b/job_retry/specs/Lib.antt
+@@ -51,5 +51,5 @@
+ 
+ abbrev pub request : Failed → Request
+-request it = cond it.several (cond it.some_other OneJob AllFailed) OneJob
++request it = cond it.several AllFailed OneJob
+ 
+ abbrev pub run : Run → Interest
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
 @@ -214,5 +214,5 @@

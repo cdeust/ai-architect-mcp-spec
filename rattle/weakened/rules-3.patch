@@ -2,7 +2,7 @@ The code of each rule is no longer what its `specs` say.
 
 asked_again: rule of plan_draft: a plan that the review sent back is reviewed again.
 gate_acceptance: rule of mutant: a mutant may end after the text.
-job_retry: rule of again: every failed job is started again beside one that failed by itself.
+job_retry: rule of cause: what a job of a pull request writes starts its run again.
 merge_hold: rule of file: a compiled file is a file like any other.
 proof_record: rule of proof: the proof is left out when no record is kept.
 pull_review: rule of scope: a review starts from the last one when a result is lost.
@@ -53,11 +53,11 @@ Refused: work_size/src/main.rt
      }
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -109,5 +109,5 @@
-         return Request::Person;
+@@ -142,5 +142,5 @@
+         return if it.ran_again { Cause::Outage } else { Cause::Loss };
      }
--    if it.several_stopped && !it.some_broken { Request::AllFailed } else { Request::OneJob }
-+    if it.several_stopped { Request::AllFailed } else { Request::OneJob }
+-    if it.of_main && it.some_unanswered { Cause::Silence } else { Cause::NoCause }
++    if it.some_unanswered { Cause::Silence } else { Cause::NoCause }
  }
  
 --- a/merge_hold/src/main.rt

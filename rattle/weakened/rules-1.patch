@@ -3,7 +3,7 @@ The code of each rule is no longer what its `specs` say.
 asked_again: rule of round: a review that finds what one before it found is sent for repair.
 claim_evidence: rule of line: another claim is a line of the item before it.
 gate_acceptance: rule of touches: a place that ends before a changed line touches it.
-job_retry: rule of job: a job that somebody cancelled before it had a runner is stopped.
+job_retry: rule of fault: a step of a fork's run says that its failure is that of a service.
 lane_shares: rule of misplaced: two mutants of one span may be in two lanes.
 merge_hold: rule of check: a check that failed is one that passed.
 proof_record: rule of entry: a path is counted whatever its mode.
@@ -67,13 +67,13 @@ Refused: work_size/src/main.rt
  
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -54,5 +54,5 @@
-         return if it.only_waited { Kind::Waited } else { Kind::Broken };
-     }
--    if it.cancelled && it.has_no_runner && it.has_no_step && it.no_machine { Kind::Stopped } else { Kind::Broken }
-+    if it.cancelled && it.has_no_runner && it.has_no_step { Kind::Stopped } else { Kind::Broken }
+@@ -46,5 +46,5 @@
+     ensures { result ≡ specs.fault it }
+ {
+-    let theirs = if it.has_failed_step { it.of_this_repository && it.first_asked } else { it.machine_lost };
++    let theirs = if it.has_failed_step { it.first_asked } else { it.machine_lost };
+     if theirs { Fault::Theirs } else { Fault::OfJob }
  }
- 
 --- a/lane_shares/src/main.rt
 +++ b/lane_shares/src/main.rt
 @@ -30,5 +30,5 @@

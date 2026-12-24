@@ -1,243 +1,242 @@
-//! What is started again after a run that failed, each decision for every combination of what GitHub says of it.
+//! Which jobs of a run that failed are started again, and when, each decision for every combination of what GitHub
+//! says of them.
 //!
-//! `job` says what one job of the run is: done, failed, failed for the jobs it waits for, or stopped because GitHub
-//! found no machine for it. `run` says whether anyone waits for the run, and `again` what is asked of GitHub: nothing,
-//! one job with those that depend on it, or every failed job. Each is proved to be its specification.
-//! `proofs/Requests.antt` says what they come to together, over any number of jobs: a job that failed by itself is never
-//! asked for, and a run that GitHub runs no more never is.
+//! `fault` says whose failure that of a job is, `job` what the job came to, `cause` why the run starts again, `run`
+//! whether anyone waits for it, `turn` when it starts, and `request` what is asked of GitHub. Each is proved to be its
+//! specification. `proofs/Requests.antt` says what they come to together, for a run of any number of jobs: only a job
+//! that no machine ran to its end, or that got no answer to what it asked, starts anything, a failure of the code never
+//! does, and none of the first is forgotten.
 //!
 //! `main` is proved to write `specs.output` and nothing else. `scripts/ci_job_retry.table.tsv` is that output, and
 //! `scripts/ci_job_retry.py` reads each decision from there.
 
 #![targets("x86_64-linux")]
 
-use decision_table::{Decision, print, push_table};
-use row_search::{Answer, TallyTable, answer_name};
+mod tables;
 
-/// What one job is to the run.
+use decision_table::{print, push_table};
+use row_search::TallyTable;
+use tables::{CauseTable, FaultTable, JobTable, RequestTable, RunTable, TurnTable};
+
+/// Whose failure that of a job is.
+#[derive(Clone, Copy)]
+pub enum Fault {
+    /// That of the machine, or of a service that did not answer.
+    Theirs,
+    /// Its own.
+    OfJob,
+}
+
+/// Where a job that failed stopped.
+#[derive(Clone, Copy)]
+pub struct Stop {
+    has_failed_step: bool,
+    /// The run is one of this repository's files: who writes there names the steps, and may start the run again without
+    /// this program. In a fork's, the names are those of a stranger.
+    of_this_repository: bool,
+    /// The first of them only asks a service for something and says nothing of the commit: what fails after it may fail
+    /// for it.
+    first_asked: bool,
+    /// GitHub wrote on the job that it lost the machine.
+    machine_lost: bool,
+}
+
+#[total]
+pub fn fault(it: Stop) -> Fault
+    ensures { result ≡ specs.fault it }
+{
+    let theirs = if it.has_failed_step { it.of_this_repository && it.first_asked } else { it.machine_lost };
+    if theirs { Fault::Theirs } else { Fault::OfJob }
+}
+
+/// What a job of the last attempt of a run came to.
 #[derive(Clone, Copy)]
 pub enum Kind {
     Done,
-    /// It failed for the jobs it waits for, and for nothing else.
+    /// It repeats what the jobs before it came to, and nothing of its own failed.
     Waited,
-    /// No machine ran it.
-    Stopped,
-    /// It failed by itself, or somebody cancelled it.
+    /// GitHub found no machine for it.
+    Queued,
+    /// GitHub lost its machine, or a service that it asks and that decides nothing did not answer.
+    Lost,
+    /// The model, or GitHub, did not answer it.
+    Unanswered,
+    /// Anything else: a person looks at it.
     Broken,
 }
 
-/// What GitHub says of one job of the last attempt.
+/// What GitHub says of a job of the last attempt.
 #[derive(Clone, Copy)]
 pub struct Job {
     /// Its conclusion is a success, or that there was nothing to do.
-    succeeded: bool,
-    /// Its conclusion is a failure.
+    passed: bool,
     failed: bool,
-    /// The one step that failed is the one that refuses to go on without the other jobs.
+    /// The step that asks for the jobs before it failed, and no other.
     only_waited: bool,
-    /// Its conclusion is that it was cancelled.
     cancelled: bool,
     has_no_runner: bool,
     has_no_step: bool,
-    /// GitHub says that it found no machine for it.
+    /// GitHub wrote on it that no machine took it.
     no_machine: bool,
+    /// Its failure is `Theirs`.
+    was_lost: bool,
+    /// It wrote that the model, or GitHub, did not answer it.
+    says_unreached: bool,
 }
 
 #[total]
 pub fn job(it: Job) -> Kind
     ensures { result ≡ specs.job it }
 {
-    if it.succeeded {
+    if it.passed {
         return Kind::Done;
     }
-    if it.failed {
-        return if it.only_waited { Kind::Waited } else { Kind::Broken };
+    if it.cancelled && it.has_no_runner && it.has_no_step && it.no_machine {
+        return Kind::Queued;
     }
-    if it.cancelled && it.has_no_runner && it.has_no_step && it.no_machine { Kind::Stopped } else { Kind::Broken }
+    if !it.failed {
+        return Kind::Broken;
+    }
+    if it.only_waited {
+        return Kind::Waited;
+    }
+    if it.was_lost {
+        return Kind::Lost;
+    }
+    if it.says_unreached { Kind::Unanswered } else { Kind::Broken }
 }
 
-/// Whether the run is looked into.
+/// Why a run starts again.
 #[derive(Clone, Copy)]
-pub struct Run {
-    /// It ended before the last sweep, which saw it.
-    swept_before: bool,
-    of_pull_request: bool,
-    /// A pull request is open on its head.
-    on_open_pull: bool,
+pub enum Cause {
+    Machine,
+    /// A job was lost, for the first time.
+    Loss,
+    /// One was lost again: the run waits.
+    Outage,
+    Silence,
+    NoCause,
+}
+
+/// What is known of the jobs of a run.
+#[derive(Clone, Copy)]
+pub struct Stopped {
+    /// It is a run of the default branch: what its jobs write is their own word, not that of the author of a pull
+    /// request.
+    of_main: bool,
+    /// It was started again already.
+    ran_again: bool,
+    some_queued: bool,
+    some_lost: bool,
+    some_unanswered: bool,
 }
 
 #[total]
-pub fn run(it: Run) -> Answer
-    ensures { result ≡ specs.run it }
+pub fn cause(it: Stopped) -> Cause
+    ensures { result ≡ specs.cause it }
 {
-    if it.swept_before || (it.of_pull_request && !it.on_open_pull) { Answer::No } else { Answer::Yes }
+    if it.some_queued {
+        return Cause::Machine;
+    }
+    if it.some_lost {
+        return if it.ran_again { Cause::Outage } else { Cause::Loss };
+    }
+    if it.of_main && it.some_unanswered { Cause::Silence } else { Cause::NoCause }
 }
 
-/// What is asked for the run: one thing, and never two.
+/// Whether anyone waits for the run.
+#[derive(Clone, Copy)]
+pub enum Interest {
+    Awaited,
+    Unwanted,
+}
+
+/// Whose run it is.
+#[derive(Clone, Copy)]
+pub struct Run {
+    /// It is of a pull request, or a review of one.
+    of_pull_request: bool,
+    /// A pull request that is open has the commit it speaks of as its head.
+    on_open_pull: bool,
+    /// Its commit is in this repository, not in a fork.
+    of_this_repository: bool,
+}
+
+#[total]
+pub fn run(it: Run) -> Interest
+    ensures { result ≡ specs.run it }
+{
+    let waits = if it.of_pull_request { it.on_open_pull } else { it.of_this_repository };
+    if waits { Interest::Awaited } else { Interest::Unwanted }
+}
+
+/// What a sweep does for a run that failed.
+#[derive(Clone, Copy)]
+pub enum Turn {
+    Start,
+    /// It says when the run starts again.
+    Wait,
+    /// GitHub will not run it again: it says that a person starts a new run.
+    Person,
+    /// Another sweep has dealt with it or will, or nobody waits for it.
+    Leave,
+}
+
+/// When a run ended, and what is over since.
+#[derive(Clone, Copy)]
+pub struct Moment {
+    /// It ended since the last sweep.
+    ended_since: bool,
+    /// Its wait would have ended since the last sweep.
+    wait_ended_since: bool,
+    /// Its cause to start again is not `NoCause`.
+    has_cause: bool,
+    /// Its cause is `Silence` or `Outage`: it waits as long as it lasted.
+    waits: bool,
+    /// A pull request is open on the head it speaks of, or it speaks of none.
+    awaited: bool,
+    wait_over: bool,
+    /// GitHub will not run it again at the moment it would start.
+    closed: bool,
+}
+
+#[total]
+pub fn turn(it: Moment) -> Turn
+    ensures { result ≡ specs.turn it }
+{
+    let due = it.ended_since || it.waits && it.wait_ended_since;
+    if !due || !it.has_cause || !it.awaited {
+        return Turn::Leave;
+    }
+    if it.closed {
+        return Turn::Person;
+    }
+    if it.waits && !it.wait_over { Turn::Wait } else { Turn::Start }
+}
+
+/// What is asked of GitHub, which takes one request for a run.
 #[derive(Clone, Copy)]
 pub enum Request {
-    Nothing,
-    /// GitHub runs it again no more: a person starts a new run.
-    Person,
-    /// Every failed job, in one request.
+    /// Every job that did not pass, together.
     AllFailed,
-    /// The stopped job that has waited longest, with those that depend on it.
+    /// One, with those that depend on it.
     OneJob,
 }
 
-/// What the jobs of the run are together, and whether GitHub still runs it again.
+/// What is known of the jobs that did not pass.
 #[derive(Clone, Copy)]
-pub struct Evidence {
-    /// Some job is stopped.
-    some_stopped: bool,
-    /// More than one is.
-    several_stopped: bool,
-    /// Some job is broken.
-    some_broken: bool,
-    too_old: bool,
-    no_attempt_left: bool,
+pub struct Failed {
+    /// More than one starts again.
+    several: bool,
+    /// Another one failed by itself.
+    some_other: bool,
 }
 
 #[total]
-pub fn again(it: Evidence) -> Request
-    ensures { result ≡ specs.again it }
+pub fn request(it: Failed) -> Request
+    ensures { result ≡ specs.request it }
 {
-    if !it.some_stopped {
-        return Request::Nothing;
-    }
-    if it.too_old || it.no_attempt_left {
-        return Request::Person;
-    }
-    if it.several_stopped && !it.some_broken { Request::AllFailed } else { Request::OneJob }
-}
-
-#[total]
-fn job_name(it: Kind) -> &'static str
-    ensures { result.now ≡ specs.job_name it }
-{
-    match it {
-        Kind::Done => "done",
-        Kind::Waited => "waited",
-        Kind::Stopped => "stopped",
-        Kind::Broken => "broken",
-    }
-}
-
-#[total]
-fn again_name(it: Request) -> &'static str
-    ensures { result.now ≡ specs.again_name it }
-{
-    match it {
-        Request::Nothing => "nothing",
-        Request::Person => "person",
-        Request::AllFailed => "all_failed",
-        Request::OneJob => "one_job",
-    }
-}
-
-struct JobTable;
-
-impl Decision for JobTable {
-    ghost name = { specs.job_section.name };
-    ghost title = { specs.job_section.title };
-    ghost columns = { 7 };
-    ghost answer = { specs.job_answer };
-
-    #[total]
-    fn name() -> &'static str {
-        "job\t"
-    }
-
-    #[total]
-    fn title() -> &'static str {
-        "succeeded\tfailed\tonly_waited\tcancelled\thas_no_runner\thas_no_step\tno_machine\tjob"
-    }
-
-    #[total]
-    fn columns() -> usize {
-        7
-    }
-
-    #[total]
-    fn answer(cells: &[bool]) -> &'static str {
-        job_name(job(Job {
-            succeeded: cells[0],
-            failed: cells[1],
-            only_waited: cells[2],
-            cancelled: cells[3],
-            has_no_runner: cells[4],
-            has_no_step: cells[5],
-            no_machine: cells[6],
-        }))
-    }
-}
-
-struct RunTable;
-
-impl Decision for RunTable {
-    ghost name = { specs.run_section.name };
-    ghost title = { specs.run_section.title };
-    ghost columns = { 3 };
-    ghost answer = { specs.run_answer };
-
-    #[total]
-    fn name() -> &'static str {
-        "run\t"
-    }
-
-    #[total]
-    fn title() -> &'static str {
-        "swept_before\tof_pull_request\ton_open_pull\trun"
-    }
-
-    #[total]
-    fn columns() -> usize {
-        3
-    }
-
-    #[total]
-    fn answer(cells: &[bool]) -> &'static str {
-        answer_name(run(Run {
-            swept_before: cells[0],
-            of_pull_request: cells[1],
-            on_open_pull: cells[2],
-        }))
-    }
-}
-
-struct EvidenceTable;
-
-impl Decision for EvidenceTable {
-    ghost name = { specs.again_section.name };
-    ghost title = { specs.again_section.title };
-    ghost columns = { 5 };
-    ghost answer = { specs.again_answer };
-
-    #[total]
-    fn name() -> &'static str {
-        "again\t"
-    }
-
-    #[total]
-    fn title() -> &'static str {
-        "some_stopped\tseveral_stopped\tsome_broken\ttoo_old\tno_attempt_left\tagain"
-    }
-
-    #[total]
-    fn columns() -> usize {
-        5
-    }
-
-    #[total]
-    fn answer(cells: &[bool]) -> &'static str {
-        again_name(again(Evidence {
-            some_stopped: cells[0],
-            several_stopped: cells[1],
-            some_broken: cells[2],
-            too_old: cells[3],
-            no_attempt_left: cells[4],
-        }))
-    }
+    if it.several && !it.some_other { Request::AllFailed } else { Request::OneJob }
 }
 
 #[total]
@@ -246,9 +245,12 @@ fn output() -> Vec<u8>
 {
     let mut text = Vec::new();
     push_table::<TallyTable>(&mut text);
+    push_table::<FaultTable>(&mut text);
     push_table::<JobTable>(&mut text);
+    push_table::<CauseTable>(&mut text);
     push_table::<RunTable>(&mut text);
-    push_table::<EvidenceTable>(&mut text);
+    push_table::<TurnTable>(&mut text);
+    push_table::<RequestTable>(&mut text);
     text
 }
 

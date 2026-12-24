@@ -2,6 +2,7 @@ The code and its `specs` say the same, and a theorem about them is false.
 
 asked_again: meaning of section_draft: a section is drafted again without any progress.
 gate_acceptance: meaning of gate: a change is accepted when the mutation did not run.
+job_retry: meaning of run: a run of a pull request that is closed is waited for.
 merge_hold: meaning of result: what nobody proved is what main has.
 proof_record: meaning of built: a commit is proved whose tables are not those that its programs print.
 pull_review: meaning of reading: less than the whole is read of a file whose lines nobody was shown.
@@ -15,6 +16,7 @@ work_size: meaning of drive: a run that no longer moves is driven on.
 
 Refused: asked_again/proofs/Drafts.antt
 Refused: gate_acceptance/proofs/Acceptance.antt
+Refused: job_retry/proofs/Requests.antt
 Refused: merge_hold/proofs/Holds.antt
 Refused: proof_record/proofs/Properties.antt
 Refused: pull_review/proofs/Reviews.antt
@@ -62,6 +64,24 @@ Refused: work_size/proofs/Steps.antt
 +      (cond it.mutation_off Accepted (cond it.undetected Undetected Accepted))))
  
  -- ---- The whole report, of any size
+--- a/job_retry/src/main.rt
++++ b/job_retry/src/main.rt
+@@ -167,5 +167,5 @@
+     ensures { result ≡ specs.run it }
+ {
+-    let waits = if it.of_pull_request { it.on_open_pull } else { it.of_this_repository };
++    let waits = it.on_open_pull || it.of_this_repository;
+     if waits { Interest::Awaited } else { Interest::Unwanted }
+ }
+--- a/job_retry/specs/Lib.antt
++++ b/job_retry/specs/Lib.antt
+@@ -56,5 +56,5 @@
+ run it = cond waits Awaited Unwanted where
+   waits : Bool
+-  waits = cond it.of_pull_request it.on_open_pull it.of_this_repository
++  waits = cond it.on_open_pull true it.of_this_repository
+ 
+ -- ---- A whole run, of any number of jobs
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
 @@ -121,5 +121,5 @@

@@ -1,15 +1,26 @@
 The code of each rule is no longer what its `specs` say.
 
+job_retry: rule of request: every failed job is started again beside one that failed by itself.
 merge_hold: rule of request: a row has the answer of other cells.
 proof_record: rule of listed: a commit is proved with a file that differs from the one it has.
 pull_review: rule of display: a file that nobody can read is named and blocks nothing.
 reply_pages: rule of stub: a longer line stands for a part.
 
+Refused: job_retry/src/main.rt
 Refused: merge_hold/src/tables.rt
 Refused: proof_record/src/main.rt
 Refused: pull_review/src/main.rt
 Refused: reply_pages/src/main.rt
 
+--- a/job_retry/src/main.rt
++++ b/job_retry/src/main.rt
+@@ -237,5 +237,5 @@
+     ensures { result ≡ specs.request it }
+ {
+-    if it.several && !it.some_other { Request::AllFailed } else { Request::OneJob }
++    if it.several { Request::AllFailed } else { Request::OneJob }
+ }
+ 
 --- a/merge_hold/src/tables.rt
 +++ b/merge_hold/src/tables.rt
 @@ -231,6 +231,6 @@

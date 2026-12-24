@@ -1,16 +1,13 @@
 """A job that GitHub gave no machine is started again: scripts/ci_job_retry.py.
 
-The program is run against a GitHub that holds runs, jobs, annotations and pull requests in the shape
-of the REST API, and answers as `gh api` does: it applies the filters of the query, gives one page or,
-with --paginate, all of them, and passes each through jq, the language of --jq. What is judged is what
-the program asks GitHub to do. The workflow that starts it has its own cases
-(test_ci_job_retry_workflow.py).
+The program is run against a GitHub in memory (job_retry_played.py). What is judged is what the program asks GitHub to
+do. The other causes for which a job starts again have their own cases (test_ci_job_retry_causes.py), and so has the
+workflow that starts the program (test_ci_job_retry_workflow.py).
 """
 
 from contextlib import redirect_stdout
-from datetime import datetime, timedelta, timezone
+from datetime import datetime
 from io import StringIO
-import json
 from pathlib import Path
 import re
 import subprocess
@@ -18,147 +15,11 @@ import sys
 import tempfile
 import unittest
 from unittest import mock
-from urllib.parse import parse_qs, urlsplit
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "scripts"))
-import ci_job_retry as retry  # noqa: E402
-
-REPO = "o/r"
-NOW = datetime(2026, 12, 23, 12, 0, 0, tzinfo=timezone.utc)
-HEAD, OLDER = "a" * 40, "b" * 40
-LOST = "The job was not acquired by Runner of type hosted even after multiple attempts"
-# What GitHub answers to a search holds 1,000 results at most (retry.SEARCH).
-RESULTS = 1000
-
-
-def at(**ago):
-    return (NOW - timedelta(**ago)).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-
-def job(identity, name="gate-macos", conclusion="cancelled", runner=0, steps=0, note=LOST, ended=6):
-    return {"id": identity, "workflow_name": "gate", "name": name, "conclusion": conclusion, "runner_id": runner,
-            "completed_at": at(minutes=ended), "note": note,
-            "steps": None if steps is None else [{"name": "Checkout", "conclusion": "success"}] * steps}
-
-
-def ran(identity, name="gate-linux", conclusion="success", note=None, failed=None):
-    """A job a machine ran, which failed at the steps of `failed` and skipped the one after them."""
-    one = job(identity, name, conclusion, runner=7, steps=3, note=note)
-    ends = [(step, "failure") for step in failed or ()] + [("Say what was judged", "skipped")]
-    return {**one, "steps": one["steps"] + [{"name": step, "conclusion": end} for step, end in ends]}
-
-
-def judge(identity, name="gate-linux", failed=("Require all producers",), **changed):
-    return {**ran(identity, name, "failure", failed=failed), **changed}
-
-
-def run(identity, jobs, **changed):
-    fields = {
-        "id": identity, "event": "pull_request", "head_branch": "feat/x", "conclusion": "failure",
-        "run_attempt": 1, "created_at": at(hours=1), "updated_at": at(minutes=5), "head_sha": HEAD,
-        "head_repository": {"full_name": REPO}, "jobs": jobs,
-    }
-    return {**fields, **changed}
-
-
-def on_main(identity, jobs, **changed):
-    return run(identity, jobs, **{"event": "workflow_run", "head_branch": "main", **changed})
-
-
-def pull(state="open", head=HEAD, **more):
-    return {"number": 5, "state": state, "head": {"sha": head}, **more}
-
-
-class GitHub:
-    """The part of the REST API the program reads, and what it was asked to start."""
-
-    def __init__(self, runs, pulls=(pull(),), swept=at(minutes=30), refused=(), filters=True):
-        self.runs, self.pulls, self.refused, self.filters = runs, pulls, refused, filters
-        self.sweeps = [{"created_at": at(minutes=1), "conclusion": "failure", "head_branch": "main"}]
-        if swept:
-            self.sweeps.append({"created_at": swept, "conclusion": "success", "head_branch": "main"})
-        self.started, self.asked = [], []
-
-    def __call__(self, args):
-        self.asked.append(args[0].removeprefix(f"repos/{REPO}/"))
-        url = urlsplit(self.asked[-1])
-        path = url.path.split("/")
-        if "--method" in args:
-            return self.post("/".join(path), args)
-        query = {name: values[-1] for name, values in parse_qs(url.query).items()}
-        key, rows = self.rows(path, query)
-        size = int(query.get("per_page", 30))
-        starts = range(0, max(len(rows[:RESULTS]), 1), size) if "--paginate" in args else [0]
-        pages = [rows[start:start + size] for start in starts]
-        answers = [{"total_count": len(rows), key: page} if key else page for page in pages]
-        return "".join(self.jq(args[args.index("--jq") + 1], answer) for answer in answers)
-
-    @staticmethod
-    def jq(expression, answer):
-        done = subprocess.run(["jq", "-c", expression], input=json.dumps(answer), text=True,
-                              capture_output=True, check=True)
-        return done.stdout
-
-    def post(self, path, args):
-        if args[1:] != ["--method", "POST"]:
-            raise AssertionError(args)
-        if path in self.refused:
-            raise subprocess.CalledProcessError(1, "gh")
-        self.started.append(path)
-        return ""
-
-    def rows(self, path, query):
-        if path == ["actions", "workflows", "job-retry.yml", "runs"]:
-            return "workflow_runs", self.search(self.sweeps, query, True)
-        if path == ["actions", "runs"]:
-            found = self.search(self.runs, query, self.filters)
-            return "workflow_runs", [{k: v for k, v in one.items() if k not in ("jobs", "before")} for one in found]
-        if path[:2] == ["actions", "runs"] and path[3:] == ["jobs"]:
-            of = next(one for one in self.runs if one["id"] == int(path[2]))
-            return "jobs", {"latest": [], "all": of.get("before", [])}[query["filter"]] + of["jobs"]
-        if path[0] == "check-runs" and path[2:] == ["annotations"]:
-            jobs = (one for held in self.runs for one in [*held.get("before", []), *held["jobs"]])
-            note = next(one["note"] for one in jobs if one["id"] == int(path[1]))
-            return None, [{"message": note, "annotation_level": "failure"}] if note else []
-        if path[0] == "commits" and path[2:] == ["pulls"]:
-            return None, list(self.pulls)
-        raise AssertionError(path)
-
-    @staticmethod
-    def search(rows, query, filters):
-        first, _, last = query.get("created", "..").partition("..")
-        kept = [one for one in rows if first <= one["created_at"] and (not last or one["created_at"] <= last)]
-        if not filters:
-            return kept
-        names = {"branch": "head_branch", "event": "event", "status": "conclusion"}
-        asked = {names[name]: value for name, value in query.items() if name in names}
-        return [one for one in kept if asked.items() <= one.items()]
-
-
-class Machines(GitHub):
-    """A GitHub that starts the job it is asked for: the next attempt holds that job as `later` says it
-    ends, and a copy of each other one, with another id and without its annotations."""
-
-    def __init__(self, one, later):
-        super().__init__([one])
-        self.later = later
-
-    def post(self, path, args):
-        super().post(path, args)
-        one, identity = self.runs[0], int(path.split("/")[2])
-        started = next(held for held in one["jobs"] if held["id"] == identity)
-        one["before"] = [*one.get("before", []), *one["jobs"]]
-        turn = 100 * one["run_attempt"]
-        one["jobs"] = [self.later.pop(0) if held is started else {**held, "id": turn + held["id"], "note": None}
-                       for held in one["jobs"]]
-        one["run_attempt"] += 1
-        one["conclusion"] = "failure" if any(held["conclusion"] != "success" for held in one["jobs"]) else "success"
-        return ""
-
-
-def swept(github, now=NOW):
-    return [line for _, line in retry.sweep(github, REPO, now)]
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from job_retry_played import (  # noqa: E402
+    HEAD, NO_MACHINE, NOW, OLDER, REPO, ROOT, GitHub, Machines, at, job, judge, on_main, pull, ran, retry, run, swept
+)
 
 
 class WhatStartsAgain(unittest.TestCase):
@@ -178,7 +39,7 @@ class WhatStartsAgain(unittest.TestCase):
         others = [ran(10), ran(13, conclusion="skipped"), ran(14, conclusion="neutral")]
         jobs = [job(11, "environment (macos-latest)"), *others, job(12, "install (macos-latest)")]
         api = GitHub([run(1, jobs)])
-        self.assertEqual(swept(api), ["run 1: attempt 2 started, GitHub gave a job no machine"])
+        self.assertEqual(swept(api), ["run 1: GitHub gave a job no machine: attempt 2 started"])
         self.assertEqual(api.started, ["actions/runs/1/rerun-failed-jobs"])
 
     def test_a_job_that_failed_for_want_of_them_does_not_keep_them_apart(self):
@@ -197,10 +58,12 @@ class WhatStartsAgain(unittest.TestCase):
     def test_a_job_that_failed_at_its_own_work_keeps_them_apart(self):
         lanes = [job(11, "gate-lane-1", ended=9), job(12, "gate-lane-2")]
         for name, others in (
-            ("a lane red with the job that needs it", [ran(13, "gate-lane-3", "failure", failed=["Run the lane"]), judge(10)]),
+            ("a lane red with the job that needs it",
+             [ran(13, "gate-lane-3", "failure", failed=["Run the lane"]), judge(10)]),
             ("a judge that had what it needs", [judge(10, failed=["Judge the lanes"])]),
             ("a judge whose own step came first", [judge(10, failed=["Judge the lanes", "Require all producers"])]),
-            ("a judge that failed at a step of its own too", [judge(10, failed=["Require all producers", "Keep the receipt"])]),
+            ("a judge that failed at a step of its own too",
+             [judge(10, failed=["Require all producers", "Keep the receipt"])]),
             # Review of pull request 518: another job may ask for something else in the same words.
             ("a check whose step begins alike", [ran(13, "contract", "failure", failed=["Require a signed contract"])]),
             ("a judge that asks for something else", [judge(10, failed=["Require a signed contract"])]),
@@ -224,9 +87,10 @@ class WhatStartsAgain(unittest.TestCase):
             ("one a person took out of the queue", job(10, "e2e", note="The run was canceled by @someone.")),
         ):
             with self.subTest(name):
-                jobs = [job(11, "environment (macos-latest)", ended=6), other, job(12, "install (macos-latest)", ended=9)]
+                jobs = [job(11, "environment (macos-latest)"), other, job(12, "install (macos-latest)", ended=9)]
                 api = GitHub([run(1, jobs)])
-                self.assertEqual(swept(api), ["run 1: attempt 2 started, GitHub gave a job no machine, 1 more after it"])
+                line = "run 1: GitHub gave a job no machine: attempt 2 started, 1 more after it"
+                self.assertEqual(swept(api), [line])
                 self.assertEqual(api.started, ["actions/jobs/12/rerun"])
 
     def test_each_has_its_turn_from_attempt_to_attempt_and_the_failure_none(self):
@@ -245,7 +109,7 @@ class WhatStartsAgain(unittest.TestCase):
             ("its original", job(11, "install", ended=9), ["actions/jobs/20/rerun"]),
             ("another job", job(11, "environment", ended=9), []),
             ("the same job, at another attempt", job(11, "install", ended=30), []),
-            ("an original with a machine", ran(11, "install", "cancelled", LOST), []),
+            ("an original with a machine", ran(11, "install", "cancelled", NO_MACHINE), []),
             ("an original a person cancelled", job(11, "install", note="canceled", ended=9), []),
         ):
             with self.subTest(name):
@@ -271,11 +135,13 @@ class WhatStartsAgain(unittest.TestCase):
     def test_the_proved_table_decides_and_a_question_it_does_not_answer_is_an_error(self):
         # rattle/job_retry proves the table; what the program asks for is what the table says.
         path = ROOT / "scripts/ci_job_retry.table.tsv"
-        for row, other, expected in (("again\t1\t0\t0\t0\t0\tone_job", "nothing", []),
-                                     ("again\t1\t0\t0\t0\t0\tone_job", "all_failed", ["actions/runs/1/rerun-failed-jobs"]),
-                                     ("job\t0\t0\t0\t1\t1\t1\t1\tstopped", "broken", []),
-                                     ("run\t0\t1\t1\t1", "0", []),
-                                     ("again\t1\t0\t0\t0\t0\tone_job", None, None)):
+        machine = "job\t0\t0\t0\t1\t1\t1\t1\t0\t0\tqueued"
+        for row, other, expected in ((machine, "broken", []),
+                                     ("cause\t0\t0\t1\t0\t0\tmachine", "none", []),
+                                     ("run\t1\t1\t1\tawaited", "unwanted", []),
+                                     ("turn\t1\t0\t1\t0\t1\t0\t0\tstart", "leave", []),
+                                     ("request\t0\t0\tone_job", "all_failed", ["actions/runs/1/rerun-failed-jobs"]),
+                                     ("request\t0\t0\tone_job", None, None)):
             text = path.read_text()
             self.assertEqual(text.count(f"{row}\n"), 1)
             changed = f"{row.rpartition(chr(9))[0]}\t{other}\n" if other else ""
@@ -303,6 +169,13 @@ class WhatStartsAgain(unittest.TestCase):
         self.started([on_main(1, [job(11, "pipeline / install (macos-latest)")])],
                      ["actions/jobs/11/rerun"], pulls=())
 
+    def test_so_does_every_run_of_a_commit_of_this_repository(self):
+        for event, branch in (("push", "main"), ("push", "v1.2.3"), ("issue_comment", "main"), ("schedule", "main")):
+            with self.subTest(event=event, branch=branch):
+                one = run(1, [job(11)], event=event, head_branch=branch)
+                self.started([one], ["actions/jobs/11/rerun"], pulls=())
+                self.started([{**one, "head_repository": {"full_name": "someone/r"}}], [], pulls=())
+
     def test_any_open_pull_request_is_waited_for(self):
         fork = {"head_repository": {"full_name": "someone/r"}}
         for name, one, of in (
@@ -327,8 +200,8 @@ class WhatDoesNot(unittest.TestCase):
         for name, one in (
             ("cancelled in the queue by a person", job(11, note="The run was canceled by @someone.")),
             ("cancelled in the queue without a word", job(11, note=None)),
-            ("the words, not at their beginning", job(11, note=f"error: {LOST}")),
-            ("cancelled on its machine, with the words", ran(11, conclusion="cancelled", note=LOST)),
+            ("the words, not at their beginning", job(11, note=f"error: {NO_MACHINE}")),
+            ("cancelled on its machine, with the words", ran(11, conclusion="cancelled", note=NO_MACHINE)),
             ("cancelled on a machine before its first step", job(11, runner=7)),
             ("cancelled after a step", job(11, steps=1)),
             ("failed, with the words", job(11, conclusion="failure")),
@@ -363,12 +236,7 @@ class WhatDoesNot(unittest.TestCase):
         self.assertEqual((swept(api), api.started), ([], []))
 
     def test_a_filter_the_api_drops_lets_no_run_in(self):
-        others = [
-            run(1, [job(11)], event="push"),
-            on_main(4, [job(14)], head_branch="stage"),
-            run(2, [job(12)], conclusion="success"),
-            on_main(3, [job(13)], conclusion="cancelled"),
-        ]
+        others = [run(2, [job(12)], conclusion="success"), on_main(3, [job(13)], conclusion="cancelled")]
         api = GitHub(others, filters=False)
         self.assertEqual((swept(api), api.started), ([], []))
 
@@ -390,7 +258,7 @@ class WhenAndHowOften(unittest.TestCase):
 
     def test_a_job_that_finds_no_machine_again_starts_again(self):
         api = GitHub([run(1, [job(11)], run_attempt=2)])
-        self.assertEqual(swept(api), ["run 1: attempt 3 started, GitHub gave a job no machine"])
+        self.assertEqual(swept(api), ["run 1: GitHub gave a job no machine: attempt 3 started"])
 
     def test_the_first_sweep_reads_the_thirty_days_in_which_github_runs_a_run_again(self):
         old = run(1, [job(11)], created_at=at(days=29, hours=23), updated_at=at(days=29))
@@ -400,7 +268,7 @@ class WhenAndHowOften(unittest.TestCase):
         self.assertEqual(api.started, ["actions/jobs/11/rerun"])
 
     def test_github_ends_it_and_a_person_is_told(self):
-        told = ["run 1: no machine, GitHub runs it again no more, a person starts a new run"]
+        told = ["run 1: GitHub gave a job no machine: GitHub runs it again no more, a person starts a new run"]
         for name, one, expected in (
             ("the 50th time", {"run_attempt": 50}, ["actions/jobs/11/rerun"]),
             ("past the 50th time", {"run_attempt": 51}, []),
@@ -447,7 +315,7 @@ class WhatFails(unittest.TestCase):
         self.assertEqual(api.started, ["actions/jobs/12/rerun"])
         self.assertEqual(out.getvalue().splitlines(), [
             "::error title=Job retry::run 1: CalledProcessError",
-            "run 2: attempt 2 started, GitHub gave a job no machine",
+            "run 2: GitHub gave a job no machine: attempt 2 started",
         ])
         # Not 0: this sweep is not one that succeeded, so the next one reads since the one before.
         self.assertEqual(status, 1)
@@ -462,6 +330,8 @@ class WhatFails(unittest.TestCase):
         for name, one, kind in (
             ("a job without an identity", run(1, [{**job(11), "id": None}]), "RetryError"),
             ("a head that is no commit", run(1, [job(11)], head_sha="main"), "RetryError"),
+            ("a head cut short", run(1, [job(11)], head_sha=HEAD[:39]), "RetryError"),
+            ("no head", run(1, [job(11)], head_sha=None), "RetryError"),
             ("no time of its end", run(1, [job(11)], updated_at=None), "RetryError"),
             ("a time of its end in words", run(1, [job(11)], updated_at="yesterday"), "ValueError"),
         ):
@@ -478,12 +348,21 @@ class WhatFails(unittest.TestCase):
         with self.assertRaises(retry.RetryError):
             retry.rows('{"id": 1}\n[2]\n')
 
-    def test_a_call_goes_through_gh_api_and_its_failure_is_seen(self):
-        done = subprocess.CompletedProcess([], 0, stdout="{}\n")
-        with mock.patch.object(subprocess, "run", return_value=done) as called:
-            self.assertEqual(retry.gh_api(["repos/o/r"]), "{}\n")
-        self.assertEqual(called.call_args.args[0], ["gh", "api", "repos/o/r"])
-        self.assertIs(called.call_args.kwargs["check"], True)
+    def test_a_call_gives_what_gh_writes_whatever_its_bytes_and_a_failure_is_seen(self):
+        with tempfile.TemporaryDirectory() as folder, mock.patch.dict("os.environ", {"PATH": folder, "LC_ALL": "C"}):
+            for code in (0, 1):
+                gh = Path(folder, "gh")
+                lines = ["import sys", "sys.stdout.buffer.write((' '.join(sys.argv[1:]) + ' é').encode() + b'\\xff')"]
+                gh.write_text("\n".join([f"#!{sys.executable}", *lines, f"sys.exit({code})", ""]), encoding="utf-8")
+                gh.chmod(0o755)
+                if code:
+                    self.assertRaises(subprocess.CalledProcessError, retry.gh_api, ["repos/o/r"])
+                else:
+                    self.assertEqual(retry.gh_api(["repos/o/r"]), "api repos/o/r é\ufffd")
+
+    def test_a_call_that_hangs_is_ended(self):
+        with mock.patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("gh", 60)) as called:
+            self.assertRaises(subprocess.TimeoutExpired, retry.gh_api, ["repos/o/r"])
         self.assertEqual(called.call_args.kwargs["timeout"], retry.GH_TIMEOUT_SECONDS)
 
 

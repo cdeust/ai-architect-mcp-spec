@@ -2,6 +2,7 @@ The code of each rule is no longer what its `specs` say.
 
 asked_again: rule of section_draft: a section is drafted again without any progress.
 gate_acceptance: rule of gate: a change is accepted when the mutation did not run.
+job_retry: rule of run: a run of a pull request that is closed is waited for.
 merge_hold: rule of result: what nobody proved is what main has.
 proof_record: rule of built: a commit is proved whose tables are not those that its programs print.
 pull_review: rule of reading: less than the whole is read of a file whose lines nobody was shown.
@@ -14,6 +15,7 @@ work_size: rule of drive: a run that no longer moves is driven on.
 
 Refused: asked_again/src/main.rt
 Refused: gate_acceptance/src/main.rt
+Refused: job_retry/src/main.rt
 Refused: merge_hold/src/main.rt
 Refused: proof_record/src/main.rt
 Refused: pull_review/src/main.rt
@@ -42,6 +44,15 @@ Refused: work_size/src/main.rt
 +        return Outcome::Accepted;
      }
      if it.undetected { Outcome::Undetected } else { Outcome::Accepted }
+--- a/job_retry/src/main.rt
++++ b/job_retry/src/main.rt
+@@ -167,5 +167,5 @@
+     ensures { result ≡ specs.run it }
+ {
+-    let waits = if it.of_pull_request { it.on_open_pull } else { it.of_this_repository };
++    let waits = it.on_open_pull || it.of_this_repository;
+     if waits { Interest::Awaited } else { Interest::Unwanted }
+ }
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
 @@ -121,5 +121,5 @@
