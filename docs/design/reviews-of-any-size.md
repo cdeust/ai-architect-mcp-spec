@@ -434,7 +434,9 @@ of 5,000 files and 500,000 lines (23 MB) takes 1.2 seconds, without the network,
   on `main`. The first pull request after the merge shows it.
 - **An artifact is kept 90 days, the setting of this repository.** A review older than that is no
   longer found, nor is its result. The pull request is then read again whole, as a new one, and
-  its budget starts again.
+  its budget starts again. GitHub lists no artifact that expired: on 24 December 2026 cdeust/Cortex, which
+  had 2,500 runs between 1 August and 20 September, listed none from before 26 September. So an answer is kept
+  as long as the result.
 - That the facts are true is tested on scenarios, not proved: the tables take them as given. That a
   review is the last of its head is one of them, and so is the time when a budget listed the others.
 - **An image is named, and its content is not read by anybody.** It is known by its name, its first

@@ -318,6 +318,14 @@ class HandOverTests(ReviewCase):
             taken = step(workflow["jobs"][model], "Take the input of the review")["with"]
             self.assertEqual((taken["artifact-ids"], taken["path"]), ("${{ needs.input.outputs.artifact }}", "review-input"))
 
+    def test_an_answer_is_found_as_long_as_the_result_that_holds_it(self):
+        """GitHub lists no artifact that expired. An answer that went first would leave its Blockers in a result which
+        the next review does not ask for."""
+        jobs = yaml.safe_load((WORKFLOWS / "claude-review.yml").read_text())["jobs"]
+        answer = step(jobs["review"], "Hand the answer over")["with"]
+        result = step(jobs["publish"], "Keep the result for the next review")["with"]
+        self.assertEqual(answer["retention-days"], result["retention-days"])
+
     def test_what_the_publisher_is_handed_is_named_as_no_part_is(self):
         job = yaml.safe_load((WORKFLOWS / "claude-review.yml").read_text())["jobs"]["input"]
         handed = step(job, "Hand the earlier Blockers and the record of what is shown over")["with"]
