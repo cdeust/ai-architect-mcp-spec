@@ -3,6 +3,7 @@ The code and its `specs` say the same, and a theorem about them is false.
 asked_again: meaning of reply: an answer that was heard before is asked for again.
 claim_evidence: meaning of context: a row of a table is given with all of the lines after it.
 gate_acceptance: meaning of accounted_for: a mutant that anything ignored needs no reason.
+gate_run: meaning of judged: a merge rests on a gate that failed.
 job_retry: meaning of job: a job that somebody cancelled before it had a runner is started again.
 lane_shares: meaning of shares: there may be more lanes than one matrix starts.
 merge_hold: meaning of thread: the open thread of a collaborator holds nothing.
@@ -22,6 +23,7 @@ work_size: meaning of group: one invocation is asked twice about one claim.
 Refused: asked_again/proofs/Replies.antt
 Refused: claim_evidence/proofs/Item.antt
 Refused: gate_acceptance/proofs/Acceptance.antt
+Refused: gate_run/proofs/Runs.antt
 Refused: job_retry/proofs/Requests.antt
 Refused: lane_shares/proofs/Certificate.antt
 Refused: merge_hold/proofs/Holds.antt
@@ -96,6 +98,25 @@ Refused: work_size/proofs/Claims.antt
 +      (cond it.not_compiled true it.ignored))))
  
  abbrev pub mutant : Report → Verdict
+--- a/gate_run/src/main.rt
++++ b/gate_run/src/main.rt
+@@ -94,7 +94,4 @@
+     if !it.completed {
+         return Rests::OnRunning;
+-    }
+-    if !it.succeeded {
+-        return Rests::OnFailed;
+     }
+     if it.names_this { Rests::OnThis } else { Rests::OnUnnamed }
+--- a/gate_run/specs/Lib.antt
++++ b/gate_run/specs/Lib.antt
+@@ -27,5 +27,5 @@
+ judged it =
+     cond it.is_there
+-      (cond it.completed (cond it.succeeded (cond it.names_this OnThis OnUnnamed) OnFailed) OnRunning) OnNone
++      (cond it.completed (cond it.names_this OnThis OnUnnamed) OnRunning) OnNone
+ 
+ -- A run that GitHub lists for the commit, and what became of it.
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
 @@ -101,5 +101,5 @@

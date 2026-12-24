@@ -3,6 +3,7 @@ The code of each rule is no longer what its `specs` say.
 asked_again: rule of round: a review that finds what one before it found is sent for repair.
 claim_evidence: rule of line: another claim is a line of the item before it.
 gate_acceptance: rule of touches: a place that ends before a changed line touches it.
+gate_run: rule of whose: the gate of another pull request is one of this one.
 job_retry: rule of fault: a step of a fork's run says that its failure is that of a service.
 lane_shares: rule of misplaced: two mutants of one span may be in two lanes.
 merge_hold: rule of check: a check that failed is one that passed.
@@ -22,6 +23,7 @@ work_size: rule of verdicts: claims are too many for a cap that nobody set.
 Refused: asked_again/src/main.rt
 Refused: claim_evidence/src/main.rt
 Refused: gate_acceptance/src/main.rt
+Refused: gate_run/src/main.rt
 Refused: job_retry/src/main.rt
 Refused: lane_shares/src/main.rt
 Refused: merge_hold/src/main.rt
@@ -63,6 +65,15 @@ Refused: work_size/src/main.rt
  {
 -    if it.begins_by_last && it.ends_from_first { Answer::Yes } else { Answer::No }
 +    if it.begins_by_last { Answer::Yes } else { Answer::No }
+ }
+ 
+--- a/gate_run/src/main.rt
++++ b/gate_run/src/main.rt
+@@ -57,5 +57,5 @@
+         return Whose::Unnamed;
+     }
+-    if it.same_number { Whose::This } else { Whose::Another }
++    Whose::This
  }
  
 --- a/job_retry/src/main.rt

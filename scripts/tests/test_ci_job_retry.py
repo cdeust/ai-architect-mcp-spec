@@ -304,6 +304,15 @@ class Scale(unittest.TestCase):
         # Two calls for each half of the period that is read, seven for a run that is looked into.
         self.assertLess(len(api.asked), 60)
 
+    def test_a_name_that_holds_what_python_takes_for_the_end_of_a_line_stops_nothing(self):
+        # Anyone names the branch of a pull request, and the steps of its jobs.
+        for end in ("\u2028", "\u2029", "\u0085", "\u001c"):
+            with self.subTest(ascii(end)):
+                named = run(1, [ran(10, conclusion="failure", failed=[f"a{end}b"])], head_branch=f"a{end}b")
+                api = GitHub([named, run(2, [job(20)])])
+                swept(api)
+                self.assertEqual(api.started, ["actions/jobs/20/rerun"])
+
     def test_a_run_in_the_second_two_halves_share_is_started_once(self):
         middle = at(days=15)
         month = [run(n, [job(10_000 + n)], created_at=middle) for n in (1,)]

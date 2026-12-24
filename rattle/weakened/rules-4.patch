@@ -2,6 +2,7 @@ The code of each rule is no longer what its `specs` say.
 
 asked_again: rule of section_draft: a section is drafted again without any progress.
 gate_acceptance: rule of gate: a change is accepted when the mutation did not run.
+gate_run: rule of whose: a row has the answer of other cells.
 job_retry: rule of run: a run of a pull request that is closed is waited for.
 merge_hold: rule of result: what nobody proved is what main has.
 proof_record: rule of built: a commit is proved whose tables are not those that its programs print.
@@ -15,6 +16,7 @@ work_size: rule of drive: a run that no longer moves is driven on.
 
 Refused: asked_again/src/main.rt
 Refused: gate_acceptance/src/main.rt
+Refused: gate_run/src/tables.rt
 Refused: job_retry/src/main.rt
 Refused: merge_hold/src/main.rt
 Refused: proof_record/src/main.rt
@@ -44,6 +46,15 @@ Refused: work_size/src/main.rt
 +        return Outcome::Accepted;
      }
      if it.undetected { Outcome::Undetected } else { Outcome::Accepted }
+--- a/gate_run/src/tables.rt
++++ b/gate_run/src/tables.rt
+@@ -82,5 +82,5 @@
+             same_head: cells[3],
+             names_one: cells[4],
+-            same_number: cells[5],
++            same_number: cells[4],
+         }))
+     }
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
 @@ -182,5 +182,5 @@

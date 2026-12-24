@@ -333,8 +333,8 @@ A status from 400 to 499 says that the request is at fault: a wrong credential, 
 permission, a thing that is not there. A wait changes none of it, so the program fails and writes no
 word. Any other answer says nothing of what was asked: a status 5xx, no connection, a body that is
 cut, a GraphQL answer without all the review threads. Three answers under 500 ask to come back, and
-count as a silence too: a limit, which GitHub answers with 403 as well as 429, a request that took
-too long, and a merge under which `main` moved. The two facts, does it blame the request and does it
+count as a silence too: a limit, which GitHub answers with 403 as well as 429 or with an error of
+GraphQL, a request that took too long, and a merge under which `main` or the branch moved. The two facts, does it blame the request and does it
 ask to wait, are read by `scripts/lib/github_silence.py`, and the section `reply` of the table
 answers.
 

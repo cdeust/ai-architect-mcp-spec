@@ -2,13 +2,14 @@ The code and its `specs` say the same, and a theorem about them is false.
 
 asked_again: meaning of plan_draft: a plan that the review sent back is reviewed again.
 gate_acceptance: meaning of mutant: a mutant may end after the text.
+gate_run: meaning of turn: what an attempt before this one merged is one among the others.
 job_retry: meaning of cause: what a job of a pull request writes counts as the word of main.
 merge_hold: meaning of file: a compiled file is a file like any other.
 proof_record: meaning of proof: the proof is left out when no record is kept.
 pull_review: meaning of scope: a review starts from the last one when a result is lost.
 reply_pages: meaning of next: a page that holds nothing is followed by itself.
 review_hold: meaning of review: a review of the change from another base counts.
-review_request: meaning of found: two pull requests of one commit are one.
+review_request: meaning of found: two candidates of one branch are one.
 server_runs: meaning of memory: a run leaves the memory that no file holds.
 stated_dependencies: meaning of word: a word after `and` is said of the item before it.
 table_findings: meaning of traceability: a table without requirements needs a source.
@@ -18,6 +19,7 @@ work_size: meaning of clarification: the user is asked whether to go on before e
 
 Refused: asked_again/proofs/Drafts.antt
 Refused: gate_acceptance/proofs/Acceptance.antt
+Refused: gate_run/proofs/Runs.antt
 Refused: job_retry/proofs/Requests.antt
 Refused: merge_hold/proofs/Holds.antt
 Refused: proof_record/proofs/Properties.antt
@@ -73,6 +75,25 @@ Refused: work_size/proofs/Questions.antt
 +      (cond (both it.start_in_text it.begins_by_end) (cond it.accounted_for IsPassed IsUndetected)
          HasNoPlace)
        IsElsewhere
+--- a/gate_run/src/main.rt
++++ b/gate_run/src/main.rt
+@@ -127,7 +127,4 @@
+     ensures { result ≡ specs.turn it }
+ {
+-    if it.merged_here {
+-        return Turn::Alone;
+-    }
+     if it.is_own {
+         return Turn::First;
+--- a/gate_run/specs/Lib.antt
++++ b/gate_run/specs/Lib.antt
+@@ -57,5 +57,5 @@
+ 
+ abbrev pub turn : Candidate → Turn
+-turn it = cond it.merged_here Alone (cond it.is_own First (cond it.is_open Later LeftOut))
++turn it = cond it.is_own First (cond it.is_open Later LeftOut)
+ 
+ abbrev pub tried : Tried → Comes
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
 @@ -157,5 +157,5 @@
@@ -195,7 +216,7 @@ Refused: work_size/proofs/Questions.antt
 -found it = cond it.some (cond it.several No (cond it.ready Yes No)) No
 +found it = cond it.some (cond it.ready Yes No) No
  
- -- ---- All the pull requests of a commit
+ -- ---- All the pull requests that GitHub lists
 --- a/server_runs/src/main.rt
 +++ b/server_runs/src/main.rt
 @@ -129,8 +129,5 @@

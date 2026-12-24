@@ -3,6 +3,7 @@ The end of the program says nothing of what it wrote.
 asked_again: it reports success, whatever it wrote.
 claim_evidence: it reports success, whatever it wrote.
 gate_acceptance: it reports success, whatever it wrote.
+gate_run: it reports success, whatever it wrote.
 job_retry: it reports success, whatever it wrote.
 lane_shares: it reports success, whatever it wrote.
 merge_hold: it reports success, whatever it wrote.
@@ -22,6 +23,7 @@ work_size: it reports success, whatever it wrote.
 Refused: asked_again/proofs/Lib.antt
 Refused: claim_evidence/proofs/Lib.antt
 Refused: gate_acceptance/proofs/Lib.antt
+Refused: gate_run/proofs/Lib.antt
 Refused: job_retry/proofs/Lib.antt
 Refused: lane_shares/proofs/Lib.antt
 Refused: merge_hold/proofs/Lib.antt
@@ -67,6 +69,15 @@ Refused: work_size/proofs/Lib.antt
 +    print(&output());
 +    0
 +}
+--- a/gate_run/src/main.rt
++++ b/gate_run/src/main.rt
+@@ -193,4 +193,5 @@
+     ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
+ {
+-    print(&output())
++    print(&output());
++    0
+ }
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
 @@ -302,4 +302,5 @@

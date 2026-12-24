@@ -362,9 +362,12 @@ class ReviewDictatesMergeTests(unittest.TestCase):
     def test_a_head_without_a_review_is_told_what_starts_one(self):
         self.assertEqual(
             refusal(FakeGitHub(reviews=[])),
-            "merge held: no Claude review ran on this head. The run of its request says why; a branch that has had its "
-            'three reviews goes on as a new one (docs/agent-guidance.md, "CI contract for agents and routines", rule 3)',
+            "merge held: no Claude review ran on this head. The run of its request (claude-review-request.yml) says why. A "
+            "pull request that was turned to main after it was opened has none: merge main into the branch, or push to it. "
+            "A branch that has had its three reviews goes on as a new one (docs/agent-guidance.md, "
+            '"CI contract for agents and routines", rule 3)',
         )
+        self.assertTrue((WORKFLOWS / "claude-review-request.yml").is_file())
         waits = refusal(FakeGitHub(reviews=[], requests=[request_run(900)]))
         [name] = re.findall(r"\((\.github/workflows/[a-z-]+\.yml)\)", waits)
         self.assertTrue((WORKFLOWS.parents[1] / name).is_file())

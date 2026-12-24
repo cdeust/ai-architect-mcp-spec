@@ -2,6 +2,7 @@ The code and its `specs` say the same, and a theorem about them is false.
 
 asked_again: meaning of section_draft: a section is drafted again without any progress.
 gate_acceptance: meaning of gate: a change is accepted when the mutation did not run.
+gate_run: meaning of tried: a request to merge that got no answer is passed over.
 job_retry: meaning of run: a run of a pull request that is closed is waited for.
 merge_hold: meaning of result: what nobody proved is what main has.
 proof_record: meaning of built: a commit is proved whose tables are not those that its programs print.
@@ -16,6 +17,7 @@ work_size: meaning of drive: a run that no longer moves is driven on.
 
 Refused: asked_again/proofs/Drafts.antt
 Refused: gate_acceptance/proofs/Acceptance.antt
+Refused: gate_run/proofs/Runs.antt
 Refused: job_retry/proofs/Requests.antt
 Refused: merge_hold/proofs/Holds.antt
 Refused: proof_record/proofs/Properties.antt
@@ -64,6 +66,24 @@ Refused: work_size/proofs/Steps.antt
 +      (cond it.mutation_off Accepted (cond it.undetected Undetected Accepted))))
  
  -- ---- The whole report, of any size
+--- a/gate_run/src/main.rt
++++ b/gate_run/src/main.rt
+@@ -171,5 +171,5 @@
+     }
+     if !it.answered {
+-        return Comes::Stops;
++        return Comes::GoesOn;
+     }
+     if it.merged { Comes::Takes } else { Comes::GoesOn }
+--- a/gate_run/specs/Lib.antt
++++ b/gate_run/specs/Lib.antt
+@@ -62,5 +62,5 @@
+ tried it =
+     cond it.was_merged (cond it.let_in Takes Stops)
+-      (cond it.let_in (cond it.answered (cond it.merged Takes GoesOn) Stops) GoesOn)
++      (cond it.let_in (cond it.answered (cond it.merged Takes GoesOn) GoesOn) GoesOn)
+ 
+ -- What a run comes to, given what becomes of each pull request in its turn: the first that ends it.
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
 @@ -182,5 +182,5 @@

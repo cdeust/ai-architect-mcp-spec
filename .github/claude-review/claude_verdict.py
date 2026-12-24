@@ -34,8 +34,10 @@ HOLDS = {
     ),
     "running": "a Claude review of this head has not ended",
     "unmade": (
-        "no Claude review ran on this head. The run of its request says why; a branch that has had its three reviews "
-        'goes on as a new one (docs/agent-guidance.md, "CI contract for agents and routines", rule 3)'
+        "no Claude review ran on this head. The run of its request (claude-review-request.yml) says why. A pull "
+        "request that was turned to main after it was opened has none: merge main into the branch, or push to it. A "
+        "branch that has had its three reviews goes on as a new one "
+        '(docs/agent-guidance.md, "CI contract for agents and routines", rule 3)'
     ),
     "unanswered": "the last Claude review of this head gave no verdict. Run it again",
     "moved": "the last Claude review of this head read it from another base. Run it again",

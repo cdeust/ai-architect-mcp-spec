@@ -3,6 +3,7 @@ The code and its `specs` say the same, and a theorem about them is false.
 asked_again: meaning of round: a review that finds what one before it found is sent for repair.
 claim_evidence: meaning of line: another claim is a line of the item before it.
 gate_acceptance: meaning of touches: a place that ends before a changed line touches it.
+gate_run: meaning of whose: the gate of another pull request is one of this one.
 job_retry: meaning of fault: a step of a fork's run says that its failure is that of a service.
 lane_shares: meaning of misplaced: two mutants of one span may be in two lanes.
 merge_hold: meaning of check: a check that failed is one that passed.
@@ -22,6 +23,7 @@ work_size: meaning of verdicts: claims are too many for a cap that nobody set.
 Refused: asked_again/proofs/Rounds.antt
 Refused: claim_evidence/proofs/Item.antt
 Refused: gate_acceptance/proofs/Acceptance.antt
+Refused: gate_run/proofs/Runs.antt
 Refused: job_retry/proofs/Requests.antt
 Refused: lane_shares/proofs/Certificate.antt
 Refused: merge_hold/proofs/Holds.antt
@@ -92,6 +94,24 @@ Refused: work_size/proofs/Claims.antt
 +touches it = answer it.begins_by_last
  
  -- A test saw it, or the source says why no test can.
+--- a/gate_run/src/main.rt
++++ b/gate_run/src/main.rt
+@@ -57,5 +57,5 @@
+         return Whose::Unnamed;
+     }
+-    if it.same_number { Whose::This } else { Whose::Another }
++    Whose::This
+ }
+ 
+--- a/gate_run/specs/Lib.antt
++++ b/gate_run/specs/Lib.antt
+@@ -20,5 +20,5 @@
+ abbrev pub whose : Run → Whose
+ whose it =
+-    cond (fits it) (cond it.names_one (cond it.same_number This Another) Unnamed) Another
++    cond (fits it) (cond it.names_one This Unnamed) Another
+ 
+ -- ---- All of them
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
 @@ -51,5 +51,5 @@

@@ -395,8 +395,11 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
 - **The merge** (`pipeline-after-merge.yml`, resolver in
   `pipeline-post-merge.yml`): woken by the completion of the gate or of the
   Claude review, in either order, it merges a pull request when `gate-linux`,
-  `gate-linux-proofs` and `gate-macos` succeeded on its head and the last
-  Claude review of that head ended with the step `Verdict approve`. The review
+  `gate-linux-proofs` and `gate-macos` succeeded in its last gate on its head and
+  the last Claude review of that head ended with the step `Verdict approve`. The
+  gate is the one in which GitHub names the pull request by its number: the run
+  of another one that has the same commit counts for nothing, and an older one
+  that succeeded does not stand in for one that failed or runs since. The review
   counts only when it ran from `main`'s file, on `workflow_run`, and when its
   title names the branch and the head of the pull request, which that file
   writes. An attempt whose budget admits no review is passed over, and what
@@ -433,21 +436,27 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   is a new run of the resolver, which the next gate, review or Pipeline of the
   head starts, or the same run started again.
   The run that merges tests the commit. One that is started again tests it too,
-  for it may have merged and stopped, unless a push of `main` tests it.
+  for it may have merged and stopped, unless a push of `main` tests it. It finds
+  what it merged in `main`, by its time and by who merged, whatever became of the
+  branch since.
   Whoever settles a finding resolves its thread, right after the push that
   settles it. A thread resolved without a push wakes nothing: run the Pipeline
   of the head again, whose end wakes the resolver.
-  What holds a merge, and what its reviews say of it, is read from the tables
-  that two proved programs print (`rattle/merge_hold` and `rattle/review_hold`),
-  checked out from `main` with their readers (`.github/claude-review/merge_hold.py`
-  and `claude_verdict.py`) at the turn of the job. What can change while the
+  Which gate and which pull request it judges, what holds a merge, and what its
+  reviews say of it are read from the tables that three proved programs print
+  (`rattle/gate_run`, `rattle/merge_hold` and `rattle/review_hold`), checked out
+  from `main` with their readers (`.github/claude-review/gate_run.py`,
+  `merge_hold.py` and `claude_verdict.py`) at the turn of the job. What can change while the
   reviews are read is read once more right before the merge is asked for: the
   state of the pull request, its title, its labels, its base, its threads and
   what git says of `main`.
-  The Pipeline of pull requests wakes it too, and a merge GitHub refuses
-  with HTTP 405 (a required check of `main` pending: the Pipeline's `merge`
-  while the branch protection requires it) is held, not failed: the
-  Pipeline's completion wakes the resolver again.
+  The Pipeline of pull requests wakes it too. A merge that GitHub refuses for a
+  required check of `main` (the Pipeline's `merge`, while the branch protection
+  requires it) is held, not failed: the Pipeline's completion wakes the resolver
+  again. So is one whose branch moved on meanwhile, for the new head has its own
+  gate, and one that was closed or made a draft. One that someone else merged
+  meanwhile is tested here, unless a push of `main` tests it. Any other refusal
+  ends the run red, and its message says to run the job again.
   A Dependabot minor or patch update that touches only the files ci.json
   lists under `low_risk_files` merges on a green gate without a review
   (ADR-1126; architect-os keeps the same path, with its own file list).

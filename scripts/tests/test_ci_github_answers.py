@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import sys
 import unittest
+from unittest import mock
 from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -71,6 +72,26 @@ class GitHubAnswersTests(unittest.TestCase):
         # The resolver knows a merge that GitHub does not let through by this end.
         with self.refused("^GitHub PUT /x: HTTP 405$"):
             self.answers(refusal).request("PUT", "/x", {})
+
+    def test_a_refusal_carries_what_github_says_of_it(self):
+        """For a caller that has to know which one it is. An answer that has no message says nothing."""
+        for body, why in (
+            (b'{"message": "Pull Request is not mergeable", "status": "405"}', "Pull Request is not mergeable"),
+            (b"the body", ""), (b"[]", ""), (b"{}", ""), (b"3", ""), (b"\xff", ""), (None, ""),
+        ):  # fmt: skip
+            with self.subTest(body), self.assertRaises(self.ns["Refused"]) as caught:
+                refusal = HTTPError(f"{API}/x", 405, "the reason", {}, io.BytesIO(body or b""))
+                if body is None:
+                    refusal.read = mock.Mock(side_effect=TimeoutError("silent"))
+                self.answers(refusal).request("PUT", "/x", {})
+            self.assertEqual((caught.exception.status, caught.exception.why), (405, why))
+
+    def test_so_does_one_that_asks_to_come_back_and_it_is_no_refusal(self):
+        for code, why in ((502, "x"), (405, "Base branch was modified. Review and try the merge again.")):
+            answer = HTTPError(f"{API}/x", code, "", {}, io.BytesIO(json.dumps({"message": why}).encode()))
+            with self.subTest(code), self.assertRaises(self.ns["Unanswered"]) as caught:
+                self.answers(answer).request("PUT", "/x", {})
+            self.assertEqual((caught.exception.status, caught.exception.why), (code, why))
 
     def test_what_is_no_whole_answer_is_unreadable(self):
         for answer in (TimeoutError("silent"), ConnectionResetError(), IncompleteRead(b"{"), b"{", b"<html>", b"\xff"):

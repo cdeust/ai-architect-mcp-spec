@@ -19,7 +19,7 @@ import yaml
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from merge_played import BY_HAND, FILES, FIRST, LAST, LIST, NEW_HEAD, RESULT, SURFACE, TEXT, Server, WokenTests
 from rattle_played import surroundings
-from resolver_played import REPO, ROOT, WORKFLOWS, FakeGitHub, event, gate_run, resolver
+from resolver_played import REPO, ROOT, WORKFLOWS, FakeGitHub, attempt, event, gate_run, resolver
 
 LAUNCHER = "scripts/ci-rattle.sh"
 
@@ -312,7 +312,7 @@ class ResultTests(WokenTests):
             ns["SERVER"] = self.server.url
             ns["is_low_risk"] = lambda pr, files, *_, said=asked: said.extend(files()) or True
             with self.subTest(on_main), unittest.mock.patch.dict(os.environ, {"RULES_COMMIT": self.server.rules}):
-                ns["resolve"](event(gate_run(head_sha=head)), REPO, api, False)
+                ns["resolve"](event(gate_run(head_sha=head)), REPO, api, attempt())
                 self.assertEqual((asked, len(api.writes)), (["docs/a.md"], 1))
 
     def test_a_commit_that_is_no_merge_of_the_head_says_nothing_of_the_gate(self):
@@ -444,7 +444,7 @@ class ResultTests(WokenTests):
                 api = FakeGitHub(head=head, **change)
                 ns = resolver(None)
                 with self.assertRaises(ns["PostMergeError"]):
-                    ns["resolve"](event(gate_run(head_sha=head)), REPO, api, False)
+                    ns["resolve"](event(gate_run(head_sha=head)), REPO, api, attempt())
                 self.assertEqual(api.writes, [])
 
     def is_a_fault(self, judged, said, rules=None):

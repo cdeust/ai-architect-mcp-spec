@@ -29,7 +29,7 @@ def request(url, token, method="GET", data=None):
     try:
         return answer_of(url, token, method, data)
     except HTTPError as refused:
-        if SILENCES["rest_was_silent"](refused):
+        if SILENCES["rest_was_silent"](refused.code, SILENCES["rest_message"](refused)):
             print(silence)
         raise
     except (OSError, HTTPException, ValueError):

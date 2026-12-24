@@ -101,7 +101,7 @@ class ProvedTableTests(unittest.TestCase):
         self.assertIn("scripts/rattle-record.table.tsv", TABLES)
         for name in TABLES:
             read = ProvedTable(ROOT / name)
-            self.assertIn("held", read.sections)
+            self.assertGreater(len(read.sections), 1)
             for section, rows in read.sections.items():
                 columns = len(rows[0][0])
                 with self.subTest(name, section=section):

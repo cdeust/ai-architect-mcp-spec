@@ -24,6 +24,16 @@ BRANCH = "ci/change"
 PR = 7
 GATE_RUN = 500
 REVIEW_RUN = 600
+# That of the resolver itself.
+RESOLVER_RUN = "900"
+# What GitHub says of a pull request that a job merged.
+MADE = {
+    "state": "closed",
+    "merged": True,
+    "merged_at": "2026-12-24T02:05:50Z",
+    "merged_by": {"login": "github-actions[bot]"},
+    "merge_commit_sha": MERGED,
+}
 
 
 def given(**changes):
@@ -98,6 +108,11 @@ def resolver(says=given()):
     return played
 
 
+def attempt(number=1):
+    """Which attempt of its run the resolver is in."""
+    return SimpleNamespace(run=RESOLVER_RUN, number=number)
+
+
 def called(commit, *files, ref=f"refs/pull/{PR}/merge"):
     """What GitHub keeps of the workflows that a run called with `./`: each file, at the commit of the run."""
     path = f"{REPO}/.github/workflows/"
@@ -113,10 +128,9 @@ def gate_run(judged=PROVED, **changes):
         "event": "pull_request",
         "status": "completed",
         "conclusion": "success",
-        "head_branch": "ci/change",
+        "head_branch": BRANCH,
         "head_sha": HEAD,
         "head_repository": {"full_name": REPO},
-        "pull_requests": [{"number": PR}],
         "referenced_workflows": called(judged, "gate-lane.yml", "gate-proof.yml"),
     }
     return {**run, **changes}
@@ -203,12 +217,19 @@ def gate_jobs(linux="success", macos="success", proofs="success", head=HEAD, pro
     ]
 
 
+# The machine of a job that none took, as GitHub gives it.
+WAITED = 0
+
+
 class FakeGitHub:
     """The GitHub the resolver reads: one pull request, the runs of its gate, and those of its reviews.
 
     `jobs_of` are the jobs of each review by its run, an approval of the head unless it says otherwise; `left` the name
     of the artifact that each one left, `started` when an attempt that is not the last of its run did, and `requests`
-    the runs that asked for a review. A list of comments is not there: nothing of the resolver may read one."""
+    the runs that asked for a review. `spans` are when the job that merges ran in each attempt of the resolver's run
+    before this one, None if it had no such job and WAITED after the two times if no machine took it, and `fails` what a
+    request ends with. A list of comments is not there: nothing
+    of the resolver may read one."""
 
     def __init__(
         self,
@@ -226,7 +247,7 @@ class FakeGitHub:
         head=HEAD,
         judged=PROVED,
         pushes=(),
-        pulls=(),
+        pulls=None,
     ):
         self.jobs = gate_jobs(head=head, proved=judged) if jobs is None else jobs
         self.gate_runs = [gate_run(judged, head_sha=head)] if gate_runs is None else gate_runs
@@ -240,6 +261,9 @@ class FakeGitHub:
             "state": "open",
             "draft": False,
             "merged": False,
+            "merged_at": None,
+            "merged_by": None,
+            "merge_commit_sha": None,
             "title": "ci: a change",
             "labels": [{"name": name} for name in labels],
             "user": {"login": "cdeust", "type": "User"},
@@ -247,18 +271,23 @@ class FakeGitHub:
             "base": {"ref": "main", "repo": {"full_name": REPO}},
         }
         self.threads = threads  # one tuple of review threads per page
-        self.pushes, self.pulls = list(pushes), list(pulls)
+        self.pushes, self.pulls = list(pushes), pulls
         self.writes, self.asked = [], []
+        self.spans, self.fails = [], {}
 
     def request(self, method, path, body=None):
         self.asked.append(path)
+        if (method, path) in self.fails:
+            raise self.fails[method, path]
         prefix = f"/repos/{REPO}"
         if method == "PUT" and path == f"{prefix}/pulls/{PR}/merge":
             self.writes.append((method, path, body))
-            self.pr.update(merged=True, merge_commit_sha=MERGED)
+            self.pr.update(MADE)
             return {"merged": True, "sha": MERGED}
-        if method == "GET" and path == f"{prefix}/pulls/{PR}":
-            return dict(self.pr)
+        match = re.fullmatch(re.escape(prefix) + r"/pulls/(\d+)", path)
+        if method == "GET" and match:
+            [pr] = [pr for pr in [self.pr, *self.all_pulls()] if pr["number"] == int(match[1])][:1]
+            return dict(pr)
         if (method, path) == ("POST", "/graphql"):
             return self.page_of_threads(body["variables"])
         match = re.fullmatch(re.escape(prefix) + r"/actions/runs/(\d+)(?:/attempts/(\d+))?", path)
@@ -268,6 +297,39 @@ class FakeGitHub:
             runs = {run["id"]: run for run in self.gate_runs}
             return {**runs, **self.reviews}[int(match[1])]
         raise AssertionError(f"unexpected request {method} {path}")
+
+    @staticmethod
+    def named(head):
+        """A head as GitHub is asked for it: the owner of its repository and its branch."""
+        return f"{(head['repo'] or {'full_name': '/'})['full_name'].split('/')[0]}:{head['ref']}"
+
+    def all_pulls(self):
+        return [self.pr] if self.pulls is None else self.pulls
+
+    def resolver_jobs(self):
+        """The jobs of each attempt of the resolver's run. Those that need the one that merges began since."""
+        late, now = "2026-12-25T00:00:00Z", len(self.spans) + 1
+        rows = [("pipeline / resolve", now, "2026-12-24T01:00:00Z", late, 7)]
+        for number, span in enumerate(self.spans, 1):
+            if span:
+                start, end, runner = (*span, 7)[:3]
+                rows += [("pipeline / resolve", number, start, end, runner)]
+                rows += [("pipeline / contract", number, end, late, 8)]
+        return [dict(zip(("name", "run_attempt", "started_at", "completed_at", "runner_id"), row)) for row in rows]
+
+    def commits_of_main(self, since):
+        """The merges that main got since then, the last one first. The commit of a merge is made a second before the
+        pull request says that it was merged."""
+        made = {}
+        for pr in self.all_pulls():
+            if pr["merged_at"] and pr["base"]["ref"] == "main":
+                at = pr["merged_at"]
+                made[pr["merge_commit_sha"]] = f"{at[:-3]}{int(at[-3:-1]) - 1:02}Z"
+        return [
+            {"sha": sha, "commit": {"committer": {"date": at}, "author": {"date": "2026-12-01T00:00:00Z"}}}
+            for sha, at in sorted(made.items(), key=lambda one: one[1], reverse=True)
+            if at >= since
+        ]
 
     def page_of_threads(self, variables):
         owner, name = REPO.split("/")
@@ -293,7 +355,10 @@ class FakeGitHub:
         url = urlsplit(path)
         asked = {name: values[0] for name, values in parse_qs(url.query).items()}
         if url.path == f"{prefix}/actions/workflows/gate.yml/runs":
-            return [run for run in self.gate_runs if run["conclusion"] == "success"]
+            assert asked == {"head_sha": asked["head_sha"], "event": "pull_request"}, asked
+            return [run for run in self.gate_runs if asked.items() <= run.items()]
+        if path == f"{prefix}/actions/runs/{RESOLVER_RUN}/jobs?filter=all":
+            return self.resolver_jobs()
         if url.path == f"{prefix}/actions/workflows/claude-review-request.yml/runs":
             assert asked == {"event": "pull_request", "head_sha": self.pr["head"]["sha"]}
             return iter(self.requests)
@@ -305,11 +370,24 @@ class FakeGitHub:
         if match:
             return iter(self.jobs_of[int(match[1])])
         if url.path == f"{prefix}/pulls":
-            owner = REPO.split("/")[0]
-            assert asked == {"state": "open", "base": "main", "head": f"{owner}:{self.pr['head']['ref']}"}
-            return [self.pr] if self.pr["state"] == "open" else []
-        if path == f"{prefix}/commits/{self.pr['head']['sha']}/pulls":
-            return self.pulls
+            assert asked.keys() == {"state", "base", "head"} and asked["state"] == "open", asked
+            return [
+                pr
+                for pr in self.all_pulls()
+                if (pr["state"], pr["base"]["ref"], self.named(pr["head"])) == ("open", asked["base"], asked["head"])
+            ]
+        if match := re.fullmatch(re.escape(prefix) + r"/commits/([0-9a-f]{40})/pulls", path):
+            # Those that have the commit, their head or under it, but none that was closed without a merge. A list does
+            # not say who merged.
+            return [
+                {name: value for name, value in pr.items() if name not in ("merged", "merged_by")}
+                for pr in self.all_pulls()
+                if match[1] in (pr["head"]["sha"], pr["merge_commit_sha"], *pr.get("under", ()))
+                and (pr["state"] == "open" or pr["merged_at"])
+            ]
+        if url.path == f"{prefix}/commits":
+            assert asked.keys() == {"sha", "since"} and asked["sha"] == "main", asked
+            return self.commits_of_main(asked["since"])
         if path == f"{prefix}/actions/workflows/pipeline.yml/runs?event=push&head_sha={MERGED}":
             return self.pushes
         raise AssertionError(f"unexpected records {path}")

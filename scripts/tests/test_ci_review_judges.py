@@ -132,7 +132,7 @@ class JudgesAreHeldTests(WokenTests):
         event.write_text("{}")
         env = {
             **{"GITHUB_EVENT_NAME": "workflow_run", "GITHUB_EVENT_PATH": str(event), "GITHUB_REPOSITORY": REPO},
-            "GITHUB_RUN_ATTEMPT": "1",
+            **{"GITHUB_RUN_ID": "900", "GITHUB_RUN_ATTEMPT": "1"},
         }
         with patch.dict(os.environ, env), redirect_stdout(io.StringIO()) as printed:
             self.assertEqual(ns["main"](), 0)

@@ -31,11 +31,13 @@ SILENCE = "::notice title=No answer::GITHUB"
 # source: RFC 9110, sections 15.5 ("the client seems to have erred") and 15.5.9; RFC 6585, section 4
 BLAMES = range(400, 500)
 LATER = (408, 429)
-# What GitHub writes when it refuses for now: past a limit it answers 403 as well as 429, and 405 to a merge when main
-# moved under it.
+# What GitHub writes when it refuses for now: past a limit it answers 403 as well as 429, or an error of GraphQL; to a
+# merge it answers 405 when main moved under it, and 409 when the branch did, seen for a while after a push of that
+# very head too.
 # source: https://docs.github.com/en/rest/using-the-rest-api/rate-limits-for-the-rest-api#exceeding-the-rate-limit;
-# https://docs.trunk.io/merge-queue/reference/github-api-failures
-FOR_NOW = re.compile(r"rate limit|rate_limit|Base branch was modified", re.IGNORECASE)
+# https://docs.trunk.io/merge-queue/reference/github-api-failures; https://github.com/octokit/plugin-throttling.js,
+# src/index.ts; mpaulosky/Auth0-Management#233 and elastic/oblt-aw#2367 (409)
+FOR_NOW = re.compile(r"rate limit|rate_limit|submitted too quickly|(?:Base|Head) branch was modified", re.IGNORECASE)
 # `gh` ends its message with the status of the answer, as in "gh: Not Found (HTTP 404)". git 2.43.0 writes "The
 # requested URL returned error: 403", and no status for a repository or a commit that is not there.
 STATUS = re.compile(r"\b(?:HTTP|returned error:) (\d{3})\b")
@@ -113,14 +115,18 @@ def gh_was_silent(message: str) -> bool:
     return was_silent(message, of_graphql or NO_TOKEN in message)
 
 
-def rest_was_silent(refused: HTTPError) -> bool:
-    """Whether an answer of the REST API other than the one asked for says nothing of what was asked."""
+def rest_message(refused: HTTPError) -> str:
+    """What the body of an answer of the REST API other than the one asked for says. Without it the status alone says
+    it."""
     try:
-        message = str(json.loads(refused.read())["message"])
+        return str(json.loads(refused.read())["message"])
     except (OSError, HTTPException, ValueError, KeyError, TypeError):
-        # The status alone says it.
-        message = ""
-    return is_silent(refused.code in BLAMES, refused.code, message)
+        return ""
+
+
+def rest_was_silent(status: int, message: str) -> bool:
+    """Whether an answer of the REST API other than the one asked for says nothing of what was asked."""
+    return is_silent(status in BLAMES, status, message)
 
 
 def service_was_silent(message: str) -> bool:

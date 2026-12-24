@@ -16,12 +16,23 @@ SILENCE_S = 60
 
 
 class PostMergeError(Exception):
-    """The event cannot authorize a protected merge or a tested commit."""
+    """The event cannot authorize a protected merge or a tested commit.
+
+    `status` is that of an answer of GitHub other than the one asked for, and `why` its message, for a caller that has
+    to know which one it is: a pull request can be quoted there, so nothing prints it."""
+
+    def __init__(self, message: str, status: int | None = None, why: str = ""):
+        super().__init__(message)
+        self.status, self.why = status, why
 
 
 class Unanswered(PostMergeError):
-    """GitHub did not answer. It says nothing of the pull request: the run ends red, the resolver writes SILENCE, and
-    job-retry.yml runs its job again."""
+    """GitHub did not answer, or asked to come back later. It says nothing of the pull request: the run ends red, the
+    resolver writes SILENCE, and job-retry.yml runs its job again."""
+
+
+class Refused(PostMergeError):
+    """GitHub said that the request was wrong, and that no wait changes it."""
 
 
 class Held(PostMergeError):
@@ -51,8 +62,9 @@ class GitHub:
                 return json.load(response)
         except HTTPError as exc:
             # Never print headers or the untrusted response body.
-            kind = Unanswered if SILENCES["rest_was_silent"](exc) else PostMergeError
-            raise kind(f"GitHub {method} {path}: HTTP {exc.code}") from exc
+            why = SILENCES["rest_message"](exc)
+            kind = Unanswered if SILENCES["rest_was_silent"](exc.code, why) else Refused
+            raise kind(f"GitHub {method} {path}: HTTP {exc.code}", exc.code, why) from exc
         except (OSError, HTTPException, ValueError) as exc:
             raise Unanswered(f"GitHub {method} {path}: unreadable response") from exc
 

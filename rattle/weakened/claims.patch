@@ -3,6 +3,7 @@ What the build would claim of the program is less than it says.
 asked_again: `main` no longer says that it never panics.
 claim_evidence: `main` no longer says that it never panics.
 gate_acceptance: `main` no longer says that it never panics.
+gate_run: `main` no longer says that it never panics.
 job_retry: `main` no longer says that it never panics.
 lane_shares: `main` no longer says that it never panics.
 merge_hold: `main` no longer says that it never panics.
@@ -22,6 +23,7 @@ work_size: `main` no longer says that it never panics.
 Refused: asked_again/proofs/Guarantee.antt
 Refused: claim_evidence/proofs/Guarantee.antt
 Refused: gate_acceptance/proofs/Guarantee.antt
+Refused: gate_run/proofs/Guarantee.antt
 Refused: job_retry/proofs/Guarantee.antt
 Refused: lane_shares/proofs/Guarantee.antt
 Refused: merge_hold/proofs/Guarantee.antt
@@ -57,6 +59,14 @@ Refused: work_size/proofs/Guarantee.antt
 --- a/gate_acceptance/src/main.rt
 +++ b/gate_acceptance/src/main.rt
 @@ -329,5 +329,4 @@
+ }
+ 
+-#[never_panics]
+ fn main() -> u8
+     always io { specs.Own (specs.Printing specs.output) io.log }
+--- a/gate_run/src/main.rt
++++ b/gate_run/src/main.rt
+@@ -188,5 +188,4 @@
  }
  
 -#[never_panics]

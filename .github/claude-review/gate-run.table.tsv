@@ -1,0 +1,108 @@
+whose	is_gate	from_here	same_branch	same_head	names_one	same_number	whose
+whose	0	0	0	0	0	0	another
+whose	0	0	0	0	0	1	another
+whose	0	0	0	0	1	0	another
+whose	0	0	0	0	1	1	another
+whose	0	0	0	1	0	0	another
+whose	0	0	0	1	0	1	another
+whose	0	0	0	1	1	0	another
+whose	0	0	0	1	1	1	another
+whose	0	0	1	0	0	0	another
+whose	0	0	1	0	0	1	another
+whose	0	0	1	0	1	0	another
+whose	0	0	1	0	1	1	another
+whose	0	0	1	1	0	0	another
+whose	0	0	1	1	0	1	another
+whose	0	0	1	1	1	0	another
+whose	0	0	1	1	1	1	another
+whose	0	1	0	0	0	0	another
+whose	0	1	0	0	0	1	another
+whose	0	1	0	0	1	0	another
+whose	0	1	0	0	1	1	another
+whose	0	1	0	1	0	0	another
+whose	0	1	0	1	0	1	another
+whose	0	1	0	1	1	0	another
+whose	0	1	0	1	1	1	another
+whose	0	1	1	0	0	0	another
+whose	0	1	1	0	0	1	another
+whose	0	1	1	0	1	0	another
+whose	0	1	1	0	1	1	another
+whose	0	1	1	1	0	0	another
+whose	0	1	1	1	0	1	another
+whose	0	1	1	1	1	0	another
+whose	0	1	1	1	1	1	another
+whose	1	0	0	0	0	0	another
+whose	1	0	0	0	0	1	another
+whose	1	0	0	0	1	0	another
+whose	1	0	0	0	1	1	another
+whose	1	0	0	1	0	0	another
+whose	1	0	0	1	0	1	another
+whose	1	0	0	1	1	0	another
+whose	1	0	0	1	1	1	another
+whose	1	0	1	0	0	0	another
+whose	1	0	1	0	0	1	another
+whose	1	0	1	0	1	0	another
+whose	1	0	1	0	1	1	another
+whose	1	0	1	1	0	0	another
+whose	1	0	1	1	0	1	another
+whose	1	0	1	1	1	0	another
+whose	1	0	1	1	1	1	another
+whose	1	1	0	0	0	0	another
+whose	1	1	0	0	0	1	another
+whose	1	1	0	0	1	0	another
+whose	1	1	0	0	1	1	another
+whose	1	1	0	1	0	0	another
+whose	1	1	0	1	0	1	another
+whose	1	1	0	1	1	0	another
+whose	1	1	0	1	1	1	another
+whose	1	1	1	0	0	0	another
+whose	1	1	1	0	0	1	another
+whose	1	1	1	0	1	0	another
+whose	1	1	1	0	1	1	another
+whose	1	1	1	1	0	0	unnamed
+whose	1	1	1	1	0	1	unnamed
+whose	1	1	1	1	1	0	another
+whose	1	1	1	1	1	1	this
+judged	is_there	completed	succeeded	names_this	judged
+judged	0	0	0	0	none
+judged	0	0	0	1	none
+judged	0	0	1	0	none
+judged	0	0	1	1	none
+judged	0	1	0	0	none
+judged	0	1	0	1	none
+judged	0	1	1	0	none
+judged	0	1	1	1	none
+judged	1	0	0	0	running
+judged	1	0	0	1	running
+judged	1	0	1	0	running
+judged	1	0	1	1	running
+judged	1	1	0	0	failed
+judged	1	1	0	1	failed
+judged	1	1	1	0	unnamed
+judged	1	1	1	1	this
+turn	merged_here	is_own	is_open	turn
+turn	0	0	0	left_out
+turn	0	0	1	later
+turn	0	1	0	first
+turn	0	1	1	first
+turn	1	0	0	alone
+turn	1	0	1	alone
+turn	1	1	0	alone
+turn	1	1	1	alone
+tried	was_merged	let_in	answered	merged	tried
+tried	0	0	0	0	go_on
+tried	0	0	0	1	go_on
+tried	0	0	1	0	go_on
+tried	0	0	1	1	go_on
+tried	0	1	0	0	stop
+tried	0	1	0	1	stop
+tried	0	1	1	0	go_on
+tried	0	1	1	1	take
+tried	1	0	0	0	stop
+tried	1	0	0	1	stop
+tried	1	0	1	0	stop
+tried	1	0	1	1	stop
+tried	1	1	0	0	take
+tried	1	1	0	1	take
+tried	1	1	1	0	take
+tried	1	1	1	1	take

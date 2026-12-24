@@ -3,6 +3,7 @@ Two sections of the table have one name, so that a reader gets the answer of the
 asked_again: round has the name of another section.
 claim_evidence: context has the name of another section.
 gate_acceptance: touches has the name of another section.
+gate_run: whose has the name of another section.
 job_retry: job has the name of another section.
 lane_shares: misplaced has the name of another section.
 merge_hold: check has the name of another section.
@@ -22,6 +23,7 @@ work_size: verdicts has the name of another section.
 Refused: asked_again/proofs/Reading.antt
 Refused: claim_evidence/proofs/Reading.antt
 Refused: gate_acceptance/proofs/Reading.antt
+Refused: gate_run/proofs/Reading.antt
 Refused: job_retry/proofs/Reading.antt
 Refused: lane_shares/proofs/Reading.antt
 Refused: merge_hold/proofs/Reading.antt
@@ -92,6 +94,24 @@ Refused: work_size/proofs/Reading.antt
 +  name = ascii "held\t";
    title = ascii "begins_by_last\tends_from_first\ttouches";
    columns = 2;
+--- a/gate_run/src/tables.rt
++++ b/gate_run/src/tables.rt
+@@ -61,5 +61,5 @@
+     #[total]
+     fn name() -> &'static str {
+-        "whose\t"
++        "judged\t"
+     }
+ 
+--- a/gate_run/specs/Lib.antt
++++ b/gate_run/specs/Lib.antt
+@@ -117,5 +117,5 @@
+ abbrev pub whose_section : Section
+ whose_section = record {
+-  name = ascii "whose\t";
++  name = ascii "judged\t";
+   title = ascii "is_gate\tfrom_here\tsame_branch\tsame_head\tnames_one\tsame_number\twhose";
+   columns = 6;
 --- a/job_retry/src/tables.rt
 +++ b/job_retry/src/tables.rt
 @@ -130,5 +130,5 @@

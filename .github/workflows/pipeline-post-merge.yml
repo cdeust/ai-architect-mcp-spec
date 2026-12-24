@@ -137,6 +137,7 @@ jobs:
       - name: Take the merge to test from the history of main
         env:
           MERGE: ${{ needs.resolve.outputs.tested_sha }}
+          GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci_merged_commit.sh
       - name: Record tested commit
         id: source
@@ -433,6 +434,7 @@ jobs:
       - name: Take the merge to test from the history of main
         env:
           MERGE: ${{ needs.contract.outputs.tested_sha }}
+          GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci_merged_commit.sh
 
       - name: Set up the pinned Node
@@ -600,6 +602,7 @@ jobs:
       - name: Take the merge to test from the history of main
         env:
           MERGE: ${{ needs.contract.outputs.tested_sha }}
+          GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci_merged_commit.sh
 
       - name: Set up the pinned Node
@@ -646,6 +649,7 @@ jobs:
       - name: Take the merge to test from the history of main
         env:
           MERGE: ${{ needs.contract.outputs.tested_sha }}
+          GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci_merged_commit.sh
 
       - name: Set up the pinned Node
@@ -696,6 +700,7 @@ jobs:
       - name: Take the merge to test from the history of main
         env:
           MERGE: ${{ needs.contract.outputs.tested_sha }}
+          GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci_merged_commit.sh
 
       - name: Set up the pinned Node
@@ -745,6 +750,7 @@ jobs:
       - name: Take the merge to test from the history of main
         env:
           MERGE: ${{ needs.contract.outputs.tested_sha }}
+          GH_TOKEN: ${{ github.token }}
         run: bash scripts/ci_merged_commit.sh
 
       - name: Set up the pinned Node

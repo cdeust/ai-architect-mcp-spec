@@ -1,6 +1,7 @@
 The code of each rule is no longer what its `specs` say.
 
 asked_again: rule of finding: a finding that cites a text is one that came back without any.
+gate_run: rule of tried: a request to merge that got no answer is passed over.
 job_retry: rule of turn: a run that got no answer starts again before the end of its wait.
 merge_hold: rule of review: a pull request is merged that no review of its head approves.
 proof_record: rule of receipt: a record that a pull request signed is believed, as the cell that says so is not read.
@@ -9,6 +10,7 @@ reply_pages: rule of count: a count that does not fit is taken for one that does
 review_hold: rule of still_runs: a row has the answer of other cells.
 
 Refused: asked_again/src/main.rt
+Refused: gate_run/src/main.rt
 Refused: job_retry/src/main.rt
 Refused: merge_hold/src/main.rt
 Refused: proof_record/src/tables.rt
@@ -32,6 +34,15 @@ Refused: review_hold/src/tables.rt
 +    if it.same_source && it.one_in_other { Likeness::CameBack } else { Likeness::Different }
  }
  
+--- a/gate_run/src/main.rt
++++ b/gate_run/src/main.rt
+@@ -171,5 +171,5 @@
+     }
+     if !it.answered {
+-        return Comes::Stops;
++        return Comes::GoesOn;
+     }
+     if it.merged { Comes::Takes } else { Comes::GoesOn }
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
 @@ -229,5 +229,5 @@

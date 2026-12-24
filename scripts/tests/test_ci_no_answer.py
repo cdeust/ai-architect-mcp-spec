@@ -96,6 +96,7 @@ class WhatTheApiSays(unittest.TestCase):
     SILENT = (
         (403, b"API rate limit exceeded for installation ID 7."),
         (405, b"Base branch was modified. Review and try the merge again."),
+        (409, b"Head branch was modified. Review and try the merge again."),
         (408, b""),
         (429, b""),
         (502, b"Server Error"),
@@ -104,29 +105,32 @@ class WhatTheApiSays(unittest.TestCase):
     def answer(self, status, body):
         return HTTPError("https://api.github.com/x", status, "x", None, io.BytesIO(body))
 
+    def silent(self, answer):
+        return SILENCES["rest_was_silent"](answer.code, SILENCES["rest_message"](answer))
+
     def test_a_refusal_is_an_answer_and_a_limit_is_none(self):
         for rows, silent in ((self.REFUSED, False), (self.SILENT, True)):
             for status, message in rows:
                 answer = self.answer(status, b'{"message": "%s"}' % message)
                 with self.subTest(status, message=message):
-                    self.assertIs(SILENCES["rest_was_silent"](answer), silent)
+                    self.assertIs(self.silent(answer), silent)
 
     def test_a_body_that_is_not_read_says_nothing(self):
         for body in (b"", b"<html>rate limit</html>", b'["rate limit"]', b"{}", b'"rate limit"', b"\xff"):
             for status, silent in ((403, False), (502, True)):
                 with self.subTest(body, status=status):
-                    self.assertIs(SILENCES["rest_was_silent"](self.answer(status, body)), silent)
+                    self.assertIs(self.silent(self.answer(status, body)), silent)
 
     def test_a_body_that_does_not_come_leaves_the_status(self):
         for cause in (TimeoutError(), ConnectionResetError()):
             for status, silent in ((403, False), (502, True)):
                 answer = self.answer(status, b"")
                 with self.subTest(cause, status=status), mock.patch.object(answer, "read", side_effect=cause):
-                    self.assertIs(SILENCES["rest_was_silent"](answer), silent)
+                    self.assertIs(self.silent(answer), silent)
 
     def test_the_client_of_the_resolver_tells_the_two_apart(self):
         for raised, kind, cause in (
-            (self.answer(404, b"{}"), "PostMergeError", "HTTP 404"),
+            (self.answer(404, b"{}"), "Refused", "HTTP 404"),
             (self.answer(502, b"{}"), "Unanswered", "HTTP 502"),
             (self.answer(403, b'{"message": "API rate limit exceeded"}'), "Unanswered", "HTTP 403"),
             (URLError("no route"), "Unanswered", "unreadable response"),
@@ -138,6 +142,7 @@ class WhatTheApiSays(unittest.TestCase):
                 ns["GitHub"]("t").request("GET", "/x")
             self.assertEqual(type(caught.exception).__name__, kind)
             self.assertEqual(str(caught.exception), f"GitHub GET /x: {cause}")
+            self.assertEqual(caught.exception.status, getattr(raised, "code", None))
 
     def test_the_threads_of_a_pull_request_are_all_there_or_there_is_no_answer(self):
         whole = {"repository": {"pullRequest": {"reviewThreads": {"pageInfo": {"hasNextPage": False}, "nodes": []}}}}
@@ -169,7 +174,7 @@ class AProgramOfTheReviews(unittest.TestCase):
         (self.folder / "output").write_text("")
         given = {"PATH": self.gh_that_says(message), "RUNNER_TEMP": str(self.folder), "GH_TOKEN": "t"}
         given |= {"GITHUB_OUTPUT": str(self.folder / "output"), "GITHUB_REPOSITORY": "o/r", "GH_REPO": "o/r"}
-        given |= {"HEAD_SHA": "a" * 40, "GITHUB_SERVER_URL": "https://github.com", "PR": "7"} | env
+        given |= {"HEAD_BRANCH": "feat/x", "HEAD_SHA": "a" * 40, "GITHUB_SERVER_URL": "https://github.com", "PR": "7"} | env
         command = [sys.executable, "-I", "-B", str(ROOT / "scripts" / program)]
         done = subprocess.run(command, cwd=self.folder, env=given, capture_output=True, text=True)
         return done.returncode, [line for line in done.stdout.splitlines() if line == SILENCE]
@@ -298,24 +303,33 @@ class TheResolver(unittest.TestCase):
             ns, event = resolver(), Path(self.enterContext(tempfile.TemporaryDirectory()), "event.json")
             event.write_text("{}")
             env = {"GITHUB_EVENT_NAME": "workflow_run", "GITHUB_EVENT_PATH": str(event), "GITHUB_REPOSITORY": "o/r"}
-            env |= {"GITHUB_RUN_ATTEMPT": "1", "GH_TOKEN": "t", "GITHUB_OUTPUT": os.devnull}
+            env |= {"GITHUB_RUN_ID": "9", "GITHUB_RUN_ATTEMPT": "1", "GH_TOKEN": "t", "GITHUB_OUTPUT": os.devnull}
             ns["resolve"] = mock.Mock(side_effect=ns[kind](message))
             with self.subTest(kind), mock.patch.dict(os.environ, env):
                 self.assertEqual(printed(ns["_decide"]), (1, said))
 
-    def test_a_merge_whose_answer_is_lost_or_whose_base_moved_is_asked_again(self):
+    def test_a_merge_whose_answer_is_lost_is_asked_again_and_nothing_is_read_after_it(self):
         ns = resolver()
-        ns["let_in"] = lambda judged: None
-        for kind, message, raised in (
-            ("Unanswered", "GitHub PUT /x: HTTP 405", "Unanswered"),
-            ("PostMergeError", "GitHub PUT /x: HTTP 405", "Held"),
-            ("PostMergeError", "GitHub PUT /x: HTTP 409", "PostMergeError"),
+        for status in (None, 502):
+            api, lost = mock.Mock(), ns["Unanswered"]("GitHub PUT /x: no answer", status)
+            api.request.side_effect = lost
+            with self.subTest(status), self.assertRaises(ns["Unanswered"]) as caught:
+                ns["merge"]({"number": 7, "head": {"sha": "a" * 40}}, "o/r", api)
+            self.assertIs(caught.exception, lost)
+            self.assertEqual(api.request.call_count, 1)
+
+    def test_one_silence_among_what_was_said_of_each_pull_request_starts_the_job_again(self):
+        ns = resolver()
+        for kinds, one in (
+            (("Held", "Held"), "Held"),
+            (("Held", "Refused"), "PostMergeError"),
+            (("Held", "Unanswered"), "Unanswered"),
+            (("Refused", "Unserved"), "Unanswered"),
+            (("Unserved",), "Unserved"),
         ):
-            judged = mock.Mock(pr={"number": 7, "head": {"sha": "a" * 40}}, repository="o/r")
-            judged.api.request.side_effect = ns[kind](message)
-            with self.subTest(kind, message=message), self.assertRaises(ns["PostMergeError"]) as caught:
-                ns["merge_open_pr"](judged)
-            self.assertEqual(type(caught.exception).__name__, raised)
+            with self.subTest(kinds):
+                said = ns["together"]([(number, ns[kind]("why")) for number, kind in enumerate(kinds, 7)])
+                self.assertEqual(type(said).__name__, one)
 
 
 class TheMention(unittest.TestCase):

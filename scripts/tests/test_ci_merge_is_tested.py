@@ -9,11 +9,23 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from resolver_played import HEAD, MERGED, OLD_HEAD, REPO, FakeGitHub, event, gate_run, resolver, review_run
+from resolver_played import (
+    HEAD,
+    MADE,
+    MERGED,
+    OLD_HEAD,
+    REPO,
+    FakeGitHub,
+    attempt,
+    event,
+    gate_run,
+    resolver,
+    review_run,
+)
 
 TESTS = "Test the confirmed protected merge commit"
 HAS_A_PUSH = "An exact-SHA main push Pipeline already exists"
-BY_THE_MERGE = "Already merged when the review completed"
+BY_THE_MERGE = "Already merged when this run began"
 
 
 def push(**changes):
@@ -31,13 +43,13 @@ def push(**changes):
 def merged(**given):
     """A GitHub whose pull request was merged before the run asks."""
     api = FakeGitHub(**given)
-    api.pr.update(merged=True, state="closed", merge_commit_sha=MERGED)
+    api.pr.update(MADE)
     return api
 
 
 class MergeIsTestedTests(unittest.TestCase):
     def of(self, api, source=None, started_again=False):
-        result = resolver()["resolve"](event(source or gate_run()), REPO, api, started_again)
+        result = resolver()["resolve"](event(source or gate_run()), REPO, api, attempt(2 if started_again else 1))
         self.assertEqual((result["tested_sha"], result["pr_number"]), (MERGED, "7"))
         self.assertEqual(result["run_tests"], "true" if result["reason"] == TESTS else "false")
         return result["reason"]
@@ -151,7 +163,7 @@ class MergeIsTestedTests(unittest.TestCase):
     def test_a_pull_request_merged_at_another_head_is_not_this_run_s(self):
         api = merged()
         api.pr["head"]["sha"] = OLD_HEAD
-        with self.assertRaisesRegex(Exception, "^PR head advanced after testing"):
+        with self.assertRaisesRegex(Exception, "^merge held: no pull request of this repository into main has this head"):
             self.of(api)
 
 
