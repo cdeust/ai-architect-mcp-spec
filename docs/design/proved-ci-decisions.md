@@ -744,6 +744,12 @@ changes in the changed lines of 18 Python files, one at a time: a comparison, a 
 a text, a statement left out. 37 passed at first. A test now fails for 32 of them, and two were in
 code that nothing needed, which is removed. The last three give the same answer: the text that
 stands in for one that was not read, twice, and a number of the same length as the greatest one.
+After the review of that work it made 570 in the six files that the corrections touch: 565 fail a
+test, three were in values that nothing reads, which are gone, and two change nothing. Another made
+266 in the workflows and in the words of a silence: 261 fail a test, three were in what nothing
+needed, which is removed, and two are none: the output of a step is a file of its own, written over
+or after, and a step that loses the line of its name gives the one before it a second `run`, which
+GitHub refuses.
 The workflow that proves, the job that signs and the one that merges are read by tests, which see
 each of 20 broken copies of the first and 4 of the last.
 
