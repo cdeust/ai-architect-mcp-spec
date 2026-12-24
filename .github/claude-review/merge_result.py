@@ -29,8 +29,6 @@ SURFACE = runpy.run_path(str(Path(__file__).resolve().parents[2] / "scripts/lib/
 MAIN = "refs/heads/main"
 # source: https://git-scm.com/docs/git-merge-tree, "EXIT STATUS": the merge has conflicts.
 CONFLICT = 1
-# source: https://git-scm.com/docs/git-merge-base, "--is-ancestor": it is none. Any other is an error.
-NO_ANCESTOR = 1
 
 
 class GitError(Exception):
@@ -112,9 +110,12 @@ class Repository:
         return self.git("rev-parse", f"{commit}^@").decode().split()
 
     def main_had(self, commit: str) -> bool:
-        """Whether `commit` is in the history of main."""
-        done = self.run("merge-base", "--is-ancestor", commit, MAIN)
-        return done.returncode != NO_ANCESTOR and succeeded(done, "merge-base").returncode == 0
+        """Whether `commit` is on the line of main: its last commit, the first parent of that one, and so on.
+
+        The first parent of a merge is the main that it was made with. What the merge brought is behind the others: it
+        is in the history of main, which was never at it.
+        source: https://git-scm.com/docs/git-rev-list, "--first-parent"."""
+        return commit in self.git("rev-list", "--first-parent", MAIN).decode().split()
 
     def changes(self, one: str, other: str) -> list[str]:
         """The files that are not the same at two commits or trees, one that moved under both of its names."""
@@ -151,7 +152,7 @@ def other_base(repository: Repository, merge: Merge) -> str:
     if parents[1:] != [merge.head]:
         return f"the gate of this head judged {merge.judged}, which is no merge of it into a base"
     if not repository.main_had(parents[0]):
-        return f"the gate that judged this head is that of {parents[0]}, which main never had"
+        return f"the gate that judged this head is that of {parents[0]}, and main was never at that commit"
     return ""
 
 

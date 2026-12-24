@@ -22,8 +22,9 @@
 # gate-macos runs every sandboxed check on macOS without re-running monolithic mutation testing
 # (already sharded across parallel lanes by gate-linux), matching architect-os.
 # The required checks stay gate-linux and gate-macos (docs/design/ruleset-main.json); no producer is required there.
-# The resolver of the merge asks for gate-linux-proofs by name too, so that a gate.yml without it merges nothing, and
-# reads in that name which commit was proved: it merges only what gives main decisions that were proved together.
+# The resolver of the merge asks for gate-linux-proofs by name too, so that a gate.yml without it merges nothing. Which
+# commit the run judged it takes from GitHub, which keeps it with the calls of the run, and the name has to say that one:
+# it merges only what gives main decisions that were proved together.
 #
 # No secret, no cache. The token is the automatic one, restricted to contents: read, and to attestations: read for the job
 # that looks for the proofs that a run on main had signed. The receipts travel as

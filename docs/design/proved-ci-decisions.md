@@ -241,7 +241,8 @@ So just before it asks for the merge, the resolver makes it: `git merge-tree --w
 as it is then and the head, in a repository of its own (`.github/claude-review/merge_result.py`).
 The proved table has two facts about what the list has in the result (the section `result`):
 
-- it is what the gate of this head judged, in the commit that the name of its job says;
+- it is what the gate of this head judged, in the commit that GitHub says the run was on
+  ([below](#which-commit-was-judged));
 - it is what `main` has already.
 
 Either is enough. With neither, the merge is held. The run is green, and its notice names the files
@@ -257,18 +258,29 @@ changes what decides. A conflict holds the merge too, with the names of the file
 be opened on another branch, whose gate accepts more, judged there, and then turned to `main`: its
 runs still count for its head. What the list has in the result does not always say so: when the pull
 request changes nothing of it, the result has what `main` has, whichever gate judged. So one more
-fact is read: whether the commit that the gate merged the head into is in the history of `main`
-(`git merge-base --is-ancestor`, which says yes with 0, no with 1, and nothing with another status:
-that is an error of the run). The judged commit has the base as its first parent and the head as its
-second. When it is no merge of this head, nothing says which gate judged. The merge is held then, and
-when the base is none of `main`, whatever the two other facts say, and for a low-risk update of a
-dependency too; the notice says to merge `main` into the branch, or to push to it, so that the gate
-runs again. The base is not compared with the tip of `main`: a gate of an older `main` counts for this
-fact. What the merge gives `main` is another fact, and that one can hold a pull request because `main`
-went on: when both changed what decides. architect-os needs no such fact: its signed receipt names the
-base, and its resolver requires `main`.
+fact is read: whether the commit that the gate merged the head into is one that `main` was at. The
+judged commit has the base as its first parent and the head as its second. When it is no merge of
+this head, nothing says which gate judged. The merge is held then, and when the base is none of
+`main`, whatever the two other facts say, and for a low-risk update of a dependency too; the notice
+says to merge `main` into the branch, or to push to it, so that the gate runs again. The base is not
+compared with the tip of `main`: a gate of an older `main` counts for this fact. What the merge
+gives `main` is another fact, and that one can hold a pull request because `main` went on: when both
+changed what decides. architect-os needs no such fact: its signed receipt names the base, and its
+resolver requires `main`.
 
-**GitHub says which commit was judged, and not the gate.** The `gate.yml` of another branch gives its
+**Which commits `main` was at.** `git rev-list --first-parent` lists them: the last commit of
+`main`, the first parent of that one, and so on. The first parent of a merge is the `main` that it
+was made with. The first version asked whether the commit is in the history of `main`, and that is
+not enough: a merge commit brings every commit of its branch, behind its other parents. When a
+branch had weakened the gate and taken that back, a pull request judged on the weak commit would
+have been merged: `test_what_a_merge_brought_was_never_main` shows it in a real repository. No gate
+of an older `main` is lost by the stricter question: each of the 450 commits that GitHub's log of
+activity gives for `main` of this repository, from its creation on 12 April 2026 to 24 December, is
+on that line, and 61 of the commits on it are merges. git can't tell one thing: a merge by rebase,
+or a push of several commits, also puts commits on the line that `main` was never at. The resolver
+makes neither, since it squashes. When git can't list the line, that is an error of the run.
+
+<a id="which-commit-was-judged"></a>**GitHub says which commit was judged, and not the gate.** The `gate.yml` of another branch gives its
 jobs the names that it likes, and can call the proof of a commit that it chooses. So a name says
 nothing. GitHub keeps with each run the workflows that it called and the commit of each
 (`referenced_workflows`), and no step can write there. `gate.yml` calls with `./`, so from the commit
@@ -738,7 +750,8 @@ own.
   then the output committed as the new table.
 - An open pull request needs a run of the gate that started after this change is on `main`: its
   earlier runs have no `gate-linux-proofs`, or one that does not say which commit it proved. The
-  resolver that such a run wakes ends red, and says to merge `main` into the branch or to push to it.
+  resolver that such a run wakes ends red. In both cases it says to merge `main` into the branch, or to
+  push to it.
 - A pull request that changes what decides waits, when `main` changed it too since its gate, until
   `main` is merged into its branch. That is one more run of its gate and of its review.
 - A new file that asks a table goes on the list, `rattle/surface.json`, or a test fails.

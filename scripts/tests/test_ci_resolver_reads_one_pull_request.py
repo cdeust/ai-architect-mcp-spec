@@ -139,7 +139,7 @@ class OneSourceTests(unittest.TestCase):
             with self.subTest(sha):
                 self.refused("^GitHub did not return a full commit SHA$", **self.judged({**ours[1], "sha": sha}))
         # GitHub says one commit, and a job has the name of another: the proof is not of what was judged.
-        self.refused(f"requires exactly one job gate-linux-proofs of {OLD_HEAD} / proof$",
+        self.refused(f"requires exactly one job gate-linux-proofs of {OLD_HEAD} / proof, as the gate.yml of main",
                      **self.judged(*called(OLD_HEAD, "gate-lane.yml", "gate-proof.yml")))
 
     def test_the_run_of_a_pull_request_names_it_or_its_head_does(self):
