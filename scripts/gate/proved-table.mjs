@@ -19,12 +19,11 @@ export function tableReader(text) {
   const read = new Map();
   const answer = (section, cells) => {
     const beginning = [section, ...cells.map((cell) => ({ true: "1", false: "0" })[cell]), ""].join("\t");
-    if (!read.has(beginning)) {
+    return read.getOrInsertComputed(beginning, () => {
       const line = lines.find((one) => one.startsWith(beginning));
       if (line === undefined) throw new Error(`no proved decision begins with ${JSON.stringify(beginning)}`);
-      read.set(beginning, line.slice(beginning.length));
-    }
-    return read.get(beginning);
+      return line.slice(beginning.length);
+    });
   };
   const holds = (section, cells) => answer(section, cells) === "1";
   const some = (rows, counts) => rows.reduce((before, row) => holds("held", [before, counts(row)]), false);

@@ -660,9 +660,11 @@ commits. The certificate says the first of these, and the signed manifest the la
 **What the callers do between a fact and a table.** The JavaScript, the TypeScript and the Python
 name the cells and go through the lists. Their tests compare them with the rule written a second way
 or with examples of each answer, and check that another table gives another result. No mutant of the
-changed production lines survives (JavaScript and TypeScript): all 480 were detected in [run
-51339328045](https://github.com/cdeust/ai-architect-mcp-spec/actions/runs/51339328045), and these
-files have not changed since. The mutation tool of the gate does not read Python or shell. There,
+changed production lines survives (JavaScript and TypeScript). [Run
+51339328045](https://github.com/cdeust/ai-architect-mcp-spec/actions/runs/51339328045) detected all
+480 that it was given. A run mutates the files that `main` names, and `main` did not name
+`acceptance.mjs`, `shares.mjs` and `proved-table.mjs` yet. Their 308 mutants were run apart, on 24
+December 2026: one survived, in a shortcut of the reader of the tables that is no longer there. The mutation tool of the gate does not read Python or shell. There,
 changes were made by hand. In the first version, 257 of them in `rattle_export.py`,
 `rattle_record.py`, `surface.py`, `proved_table.py`, `ci-rattle.sh`, `merge_result.py`,
 `merge_hold.py`, the resolver of `pipeline-post-merge.yml` and `proof-record.yml` each fail a test.
