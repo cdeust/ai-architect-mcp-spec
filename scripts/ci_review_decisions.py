@@ -53,7 +53,6 @@ SHOWN = "shown"
 NAMED = "named"
 CUT = "cut"
 
-IN_PART = "in part"
 NOTHING = "nothing"
 
 APPROVE = "approve"

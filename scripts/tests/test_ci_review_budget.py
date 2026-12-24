@@ -258,11 +258,11 @@ class BudgetTests(unittest.TestCase):
         github = FakeGitHub([pull()])
         for given in (None, {"id": None}, {"id": "1"}):
             github.artifacts = lambda name, given=given: {"artifacts": [{"id": 5001, "workflow_run": given}]}
-            with self.subTest(given=given), self.assertRaises(self.ns.runs_module.RunsError):
+            with self.subTest(given=given), self.assertRaisesRegex(self.ns.runs_module.RunsError, "^protocol$"):
                 self.budget(github)
         github = FakeGitHub([pull()], [run(1, OLD)])
         github.runs[1] = run(2, OLD)
-        with self.assertRaises(self.ns.runs_module.RunsError):
+        with self.assertRaisesRegex(self.ns.runs_module.RunsError, "^protocol$"):
             self.budget(github)
 
     def test_a_call_goes_through_gh_api(self):
@@ -273,18 +273,18 @@ class BudgetTests(unittest.TestCase):
 
     def test_an_answer_of_another_shape_is_a_protocol_error(self):
         runs = self.ns.runs_module
-        with self.assertRaises(runs.RunsError):
+        with self.assertRaisesRegex(runs.RunsError, "^protocol$"):
             runs.rows('{}\n[]\n')
         self.assertEqual(runs.rows('{"a": 1}\n\n{}\n'), [{"a": 1}, {}])
         for change in ({"number": "7"}, {"labels": None}, {"branch": None}):
             row = {"state": "open", "draft": False, "head": HEAD, "branch": BRANCH, "repo": "o/r", "base": "main",
                    "base_repo": "o/r", "author": "someone", "association": "OWNER", "labels": [], "number": 7, **change}
-            with self.subTest(change), self.assertRaises(runs.RunsError):
+            with self.subTest(change), self.assertRaisesRegex(runs.RunsError, "^protocol$"):
                 runs.pull_of(lambda args, row=row: json.dumps(row), "o/r", HEAD)
         good = {"name": "Claude review (1 of 1)", "run_attempt": 1, "started_at": "2026-12-02T00:00:00Z", "ran": True}
         for change in ({"run_attempt": None}, {"ran": None}, {"started_at": None}):
             answer = json.dumps({**good, **change})
-            with self.subTest(change), self.assertRaises(runs.RunsError):
+            with self.subTest(change), self.assertRaisesRegex(runs.RunsError, "^protocol$"):
                 runs.sessions(lambda args, answer=answer: answer, "o/r", FILE, {"id": 1})
         waits = json.dumps({**good, "ran": False, "started_at": None})
         self.assertEqual(runs.sessions(lambda args: waits, "o/r", FILE, {"id": 1}), {1: [json.loads(waits)]})
@@ -323,6 +323,7 @@ class PullRequestTests(unittest.TestCase):
             {"author_association": "CONTRIBUTOR"}, {"author_association": "NONE"},
             {"user": {"login": "dependabot[bot]"}},
             {"base": {"ref": "release", "repo": {"full_name": "o/r"}}},
+            {"base": {"ref": "main", "repo": {"full_name": "someone/r"}}},
             {"head": {"sha": OLD, "ref": BRANCH, "repo": {"full_name": "o/r"}}},
         ):
             with self.subTest(change=str(change)[:60]):
@@ -336,7 +337,7 @@ class PullRequestTests(unittest.TestCase):
     def test_a_head_that_is_no_commit_is_a_protocol_error(self):
         runs = load("ci_review_runs")
         for head in ("", "main", HEAD + "\n", None):
-            with self.subTest(head=head), self.assertRaises(runs.RunsError):
+            with self.subTest(head=head), self.assertRaisesRegex(runs.RunsError, "^protocol$"):
                 runs.pull_of(FakeGitHub(), "o/r", head)
 
 

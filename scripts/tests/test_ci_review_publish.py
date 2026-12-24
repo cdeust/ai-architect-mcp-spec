@@ -79,7 +79,10 @@ class PublishCase(unittest.TestCase):
 
     def notice(self, named="", again=f"\nStarted again, [this run]({RUN}) gives the whole review.\n"):
         """What is said of a review with a part that has no answer to publish."""
-        return self.ns["NOT_COVERED"] + named + again
+        return (
+            "### Claude review\n\nThe answers that can be published do not cover the whole pull request: this review "
+            "approves nothing, and the next one reads everything again. The job summary says why.\n"
+        ) + named + again
 
 
 class WholeCommentTests(PublishCase):
