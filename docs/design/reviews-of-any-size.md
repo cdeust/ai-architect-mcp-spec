@@ -332,7 +332,6 @@ independent reviewer:
   for. A result now names the attempts whose answers it holds, and the reader asks for that name alone.
 - The comment named one part without an answer, and not the others. It said nothing when the input could
   not be written.
-
 - One session was started again. Its model ended well, and the upload of its answer failed. The budget
   counted an attempt that answered, and the last job named it in its result, so the loss was in no
   comment. The budget now looks at the step that hands the answer over, not at the one that ran the
