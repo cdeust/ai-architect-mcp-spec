@@ -459,14 +459,16 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   and a pull request that changes what judges pull requests: the
   Claude reviews with every file they load (`.github/workflows/claude-*`,
   `.github/claude/`, `.github/claude-review/`,
-  `.github/claude-security-review/`, `scripts/ci_review_*`, `scripts/lib/`),
+  `.github/claude-security-review/`, `scripts/ci_review_*`,
+  `scripts/ci_session_failure.py`, `scripts/lib/`),
   what they tell a session to read and the documents that names (`REVIEW.md`,
   this file, `SECURITY.md`, `docs/ASSURANCE-CASE.md`,
   `docs/agent-guidance.md`, `docs/design/proved-ci-decisions.md`,
   `docs/design/reviews-of-any-size.md`), what Claude Code reads by itself in
   any folder (`CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `.claude/`), the
   merge itself (`pipeline-after-merge.yml`, `pipeline-post-merge.yml`,
-  `scripts/ci_merged_commit.sh`, `low_risk_files` in `ci.json`), the
+  `scripts/ci_merged_commit.sh`, `scripts/ci_job_retry.table.tsv`,
+  `low_risk_files` in `ci.json`), the
   gate workflows (`.github/workflows/gate*.yml`), `.github/gate/`,
   `pnpm-workspace.yaml` or an `.npmrc` (at the root or
   below, which sets how the install lays packages out), a compiled file of
@@ -514,27 +516,33 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   any more. The review runs Claude Sonnet 5.6 and the security review Claude
   Opus 5.6, both at effort `medium` and on the same commit of the action
   (`scripts/tests/test_ci_review_claude_runtime.py`).
-- **A job without a machine** (`job-retry.yml`, `scripts/ci_job_retry.py`,
-  the machine part of architect-os's): when GitHub finds no macOS machine, it
-  cancels the job after 15 to 31 minutes in the queue and the run is red with
-  nothing wrong in the commit. That job starts again by itself, with the jobs
-  that depend on it and no other, on `main` and on the head of an open pull
-  request; do not push for it. A job that failed on its machine is not
-  started again, unless it depends on one that is: several jobs without a
-  machine start together when nothing else is wrong with the run, and one at
-  a time beside another failure. A job that needs others and runs whatever
-  became of them (`always()`, or `!cancelled()` without asking for the success
-  of each) asks for them in its first step: failed there
-  and nowhere else, it failed for them, and keeps none of them apart. The
-  program names these jobs and that step (`AGGREGATES`), and a test holds the
-  list to the workflows. A job without a machine is known by what GitHub writes: cancelled,
-  no machine, no step, and the annotation "The job was not acquired by
-  Runner". A run that a person or a newer commit cancelled stays as it is.
-  The end of each run that asks for macOS wakes it, and an hourly schedule
-  catches an end that was lost. It has no count of its own: GitHub runs a run
-  again for 30 days and 50 times, and past that the log says that a person
-  starts a new one. `scripts/tests/test_ci_job_retry_workflow.py` holds the
-  list of the workflows it listens to against those that ask for macOS.
+- **A job without a machine or an answer** (`job-retry.yml`,
+  `scripts/ci_job_retry.py`): a run can be red with nothing wrong in the
+  commit. GitHub finds no macOS machine and cancels the job after 15 to 31
+  minutes in the queue; it loses a machine, or a checkout gets no answer; the
+  Claude account is at its limit; GitHub answers `HTTP 502`. Such a job starts
+  again by itself, with the jobs that depend on it and no other, on `main`, on
+  a release tag and on the head of an open pull request; do not push for it.
+  A job without a machine and a first loss start at once. A second loss and a
+  job without an answer wait as long as the run has lasted, which doubles each
+  time, and the log of the run `Job retry` says until when. A job that failed
+  for the commit is not started again, unless it depends on one that is.
+  Several with the same cause start together when nothing else is wrong with
+  the run, and one at a time beside another failure. It has no count of its
+  own: GitHub runs a run again for 30 days and 50 times, and past that the log
+  says that a person starts a new one. What it knows of the workflows is held to
+  the files by `scripts/tests/test_ci_job_retry_workflow.py`: the ones it
+  listens to, all but itself, and the jobs that need others and run whatever
+  became of them, with the step in which each asks for them (`AGGREGATES`).
+  Failed there and nowhere else, such a job failed for the others.
+- **A program that asks a service says when it got no answer.** A job that
+  runs a session ends with `scripts/ci_session_failure.py`. A program that
+  asks GitHub reads `scripts/lib/github_silence.py`, and a step that starts
+  `git` or `curl` starts it through that file: a refusal (a status from 400 to
+  499) writes nothing, since it does not come by asking again. A name of a
+  step that uses an action of GitHub's (`actions/`) is never the name of a
+  step that runs a command. `scripts/tests/test_ci_no_answer_of_git.py` lists
+  every file that asks GitHub, and the ones that have a reason not to say it.
 - **The security review** (`claude-security-review.yml`, architect-os's
   design): advisory, once for each pull request, run and divided as the
   other. The sessions return findings as JSON and post nothing; the job

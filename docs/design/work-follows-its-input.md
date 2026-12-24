@@ -12,7 +12,7 @@
 
 This decision has three parts. A run of the pipeline stopped, or dropped data, at numbers that
 somebody chose. A run of the gate grew with the change it judged. And a run that GitHub gave no
-machine stayed red until a person came.
+machine, or no answer, stayed red until a person came.
 
 ### Limits: what a run lost at a number
 
@@ -72,6 +72,23 @@ to 23 December 2026, 27 jobs ended so, all of them on macOS, after 15 to 28 minu
 queue: 11 in the gate, 6 in the Pipeline, and 10 after a merge, before the job that tags the
 release. Nothing started them again. Each has `runner_id` 0, no step, and the annotation "The
 job was not acquired by Runner of type hosted even after multiple attempts".
+
+### Services: what a run lost beside a queue
+
+Three repositories share the program that starts such a job again: this one, architect-os and
+ai-architect-mcp-codebase. Their failed runs from 24 November to 24 December 2026 were read there
+job by job, and the counts are its own (its ADR-0061, point 8).
+
+| Repository | Failed runs | Jobs that GitHub lost |
+|---|---|---|
+| ai-architect-mcp-spec | 376 | 2 |
+| architect-os | 478 | 4 |
+| ai-architect-mcp-codebase | 87 | 1 |
+
+A lost job is one whose machine went away in the middle of a step, or whose first step that failed
+only asks for something, a checkout or an artifact, and got no answer. In the same month 22 reviews
+of this repository ended without an answer of the model, and one merge on an `HTTP 502` of GitHub.
+Nothing was wrong in any of these commits, and each run waited for a person.
 
 ## Decision
 
@@ -234,34 +251,91 @@ still judged with 15 lanes and whole files.
 
 ### Machines
 
-**A job that no machine ran starts again by itself**, with the jobs that depend on it and no
-other (`scripts/ci_job_retry.py`, `.github/workflows/job-retry.yml`, the machine part of what
-architect-os runs). It starts at once: it waited already, and a place in the queue costs nothing.
+**A job that got no machine or no answer starts again by itself**, with the jobs that depend on it
+and no other (`scripts/ci_job_retry.py`, `.github/workflows/job-retry.yml`). What a job came to, why
+its run starts again, whether somebody waits for it, when, and what is asked for it are read from
+the table of a proved program ([`rattle/job_retry`](proved-ci-decisions.md)).
 
+- *For what.* One of four causes, and no other failure:
+
+  | Cause | What happened | When it starts again |
+  |---|---|---|
+  | `machine` | GitHub had no machine for a job | At once: it waited already, and a place in the queue costs nothing |
+  | `loss` | GitHub lost a job, for the first time | At once |
+  | `outage` | GitHub lost a job of a run that was started again already | After a wait |
+  | `silence` | What a job asked did not answer, and the job says so | After a wait |
+
+- *How long a wait is.* As long as the run has lasted, from its creation to its last end. So the
+  wait doubles each time, and a limit of any length is met without a number for it: the weekly one
+  of the Claude account as well as an overload of a minute.
+- *What a loss is.* GitHub says that it lost the machine, or the first step that failed is one that
+  only asks for something, and what it wrote says that no service answered. Such a step is one that
+  GitHub adds (`Set up job`, `Pull <image>`) or one that uses an action of GitHub's (`actions/`),
+  and its name is read from the workflow files, so there is no list to keep. A step that judged the
+  commit and failed first makes the failure its own, whatever failed after it. So does a refusal: a
+  version of an action that is not there, or a file to send that no step made, does not come by
+  asking again. One message says both, "Docker pull failed", and an image that is not there is asked
+  for again as well, until GitHub's end.
+- *What a silence is.* A job that got no answer writes one fixed word as a notice, and `UNREACHED`
+  names the three that count. A session that failed says why with `scripts/ci_session_failure.py`:
+  `RATE_LIMIT` and `PROVIDER` are the model's silences, and an expired credential or a request that
+  is too long is a failure that a person reads. A program that asked GitHub writes `GITHUB`, under
+  the title `No answer` ([which answer is one](#who-says-that-github-did-not-answer)).
+- *Whose word counts.* What a job writes is the word of whoever wrote its branch, so a silence
+  starts something on `main` alone. The names of the steps are the author's too. They say that a job
+  was lost in a run of this repository's own files only: in a run of a fork, GitHub asks nobody for
+  a new agreement when it starts again, and there only GitHub's own word on its machine counts.
 - *With which others.* None that failed on its machine, but those that depend on it, which GitHub
   starts with it. GitHub takes one request for a run that has ended: for one job, or for every
-  failed one. When each bad job of the run had no machine they start together, and a job that failed
-  only for want of them does not count: `gate-linux` is red when a lane had no machine, and would
-  have made the lanes start one after the other. It is known by its workflow, its name and its first
-  step, which asks for the jobs it needs, and by no other step having failed (`AGGREGATES`). The
-  jobs that say whether the proof is of the tested commit run whatever became of the proof, and are
-  known the same way. A test reads the workflows for the jobs that run when one they need did not
-  succeed, so a new one is noticed. The first version knew it by a step whose name begins with
+  failed one. When each bad job of the run has the same cause they start together, and a job that
+  failed only for want of them does not count: `gate-linux` is red when a lane had no machine, and
+  would have made the lanes start one after the other. It is known by its workflow, its name and its
+  first step, which asks for the jobs it needs, and by no other step having failed (`AGGREGATES`).
+  The jobs that say whether the proof is of the tested commit run whatever became of the proof, and
+  are known the same way. A test reads the workflows for the jobs that run when one they need did
+  not succeed, so a new one is noticed. The first version knew it by a step whose name begins with
   `Require`: any check may have one (review of pull request 518). Beside any other, they start one
   at a time, the one that has waited longest first, and the end of each attempt wakes the program
   for the next. GitHub lists the jobs an attempt did not run as copies, without the annotation (run
   51194495549 of architect-os, attempts 1 and 2), so the program reads the original's.
-- *Which job.* The three facts above, together. A job that ran has a machine and steps, so no
-  failure of the code passes for one. A run cancelled whole, by a person or for a newer commit,
-  ends `cancelled` and not `failure`, and is left as it is.
-- *Which run.* Those of `main`, and those of the head of an open pull request.
+- *Which job had no machine.* The three facts of the context, together. A job that ran has a machine
+  and steps, so no failure of the code passes for one. A run cancelled whole, by a person or for a
+  newer commit, ends `cancelled` and not `failure`, and is left as it is.
+- *Which run.* Those of `main` and of a release tag, and those of the head of an open pull request.
+  A review runs on `main` and names a head in its title: it starts again only while that head is the
+  one of an open pull request.
 - *When it ends.* No number of ours: GitHub runs a run again for 30 days and 50 times, its limits,
   then the log names the run and says that a person starts a new one.
-- *What wakes it.* The end of every run of a workflow that asks for a macOS machine, and an
-  hourly schedule for an end that was lost. Asked for every two hours in architect-os, GitHub
-  gave a schedule every 7.7 hours in the median, so it cannot be the only one.
-- *What it costs.* A run is looked into once for each attempt, so the history adds nothing but
-  the pages of its list.
+- *What wakes it.* The end of every run of the other workflows, and an hourly schedule for a wait
+  that ends or an end that was lost. A test derives the list from the files. Asked for every two
+  hours in architect-os, GitHub gave a schedule every 7.7 hours in the median, so it cannot be the
+  only one.
+- *What it costs.* A run is looked into when it ended and when its wait ends, so the history adds
+  nothing but the pages of its list.
+- *What is done twice.* Nothing. No session of a workflow here has a permission to write in the
+  repository, and a test holds that. A merge that was made, a tag, a branch and a pull request of
+  the mention are found at the next attempt. Two jobs were not so. The publishers of the reviews
+  posted every comment again: each comment now ends with a hidden mark, the run and the digest of
+  its text, and a later attempt posts the missing ones. The job that closes the issues of a merge
+  closed one, then could lose its comment: a later attempt writes it.
+
+<a id="who-says-that-github-did-not-answer"></a>**A refusal is said, a silence is said to be one.**
+A status from 400 to 499 says that the request is at fault: a wrong credential, a missing
+permission, a thing that is not there. A wait changes none of it, so the program fails and writes no
+word. Any other answer says nothing of what was asked: a status 5xx, no connection, a body that is
+cut, a GraphQL answer without all the review threads. Three answers under 500 ask to come back, and
+count as a silence too: a limit, which GitHub answers with 403 as well as 429, a request that took
+too long, and a merge under which `main` moved. The two facts, does it blame the request and does it
+ask to wait, are read by `scripts/lib/github_silence.py`, and the section `reply` of the table
+answers.
+
+Each program that asks GitHub and that a workflow runs says it: the resolver, the two reviews, the
+answer to a mention, the close of issues, and the scripts and steps that start `git` or `curl`,
+which start through that same file. `git` has no status for most of its failures, so its words are
+read: they were measured on a server of the test's own that refuses, resets, cuts or goes silent,
+and the test plays them again. A job without a checkout by design cannot take the file: the four
+steps of this kind hold the same few lines, and a test compares and plays them. Another test lists
+every file that asks GitHub, and each says the word or has its reason not to.
 
 **No verdict here reads an output of a workflow it calls.** GitHub gives none when the called run
 ends cancelled, and architect-os lost a green Linux verdict to that. `gate-linux` reads the result
@@ -289,6 +363,12 @@ to succeed, and starts again with it.
   pull requests, and a stale one would hide a survivor.
 - *Running every failed job of the run again.* It would run a test that failed on its merits a
   second time, and a failure of the code must stay one.
+- *A program that asks again by itself, three times or for ten minutes.* An outage or a limit of the
+  account lasts for hours, and the count would be a number of ours. A machine that waits costs what
+  one that works does, and a run that waits costs nothing.
+- *A list of the words of a refusal.* Each action refuses in words of its own. The network, a status
+  5xx and an action that gives up read the same everywhere. A text that nobody has seen leaves the
+  job to a person.
 - *Fewer lanes for a change that looks large.* A person who may start the runs of a pull request
   can write 27,605 lines, and 256 lanes start. The judged mutants of a real change of that size
   need them, and lines are all the plan can read. What such a change of comments costs went from
@@ -356,11 +436,14 @@ for 6.7 min expected.
 
 ### Machines
 
-`scripts/tests/test_ci_job_retry.py` runs the program against runs, jobs, annotations and pull
-requests in the shape of GitHub's API, with 6,000 runs in the month in one case. That GitHub
-starts the job alone was seen on the runs a person started again: attempt 2 of run 51253860173
-ran `gate-macos` and kept the 11 other jobs. That the end of a run started by a job's own token
-wakes the next workflow was measured in architect-os (run 51251761392).
+`scripts/tests/test_ci_job_retry.py` and `test_ci_job_retry_causes.py` run the program against runs,
+jobs, steps, annotations and pull requests in the shape of GitHub's API, with 6,000 runs in the
+month in one case. With the program and the table before the three other causes, the second one ends
+with 36 failures and 36 errors. `test_ci_no_answer.py` and `test_ci_no_answer_of_git.py` give each
+program that asks GitHub a silence and a refusal. That GitHub starts the job alone was seen on the
+runs a person started again: attempt 2 of run 51253860173 ran `gate-macos` and kept the 11 other
+jobs. That the end of a run started by a job's own token wakes the next workflow was measured in
+architect-os (run 51251761392).
 
 On `main` since 09:06 UTC on 23 December 2026, the first version had started 22 runs again by 23:38,
 67 times in all, in 56 sweeps that all succeeded (their logs). Ten of these runs are green since.
@@ -369,6 +452,8 @@ machine or a commit that is no longer the head of an open pull request.
 
 ## What this does not show
 
+- No run of GitHub has started again yet for a loss or a silence: `job-retry.yml` runs from `main`,
+  so it does so from the merge on. The words of a lost job were read on the seven that there were.
 - One job at a time beside a failure, and a run that ended in the second of the last sweep, have
   run against the tests' GitHub only: it serves both events of `job-retry.yml` from `main`.
 - The expected time of a lane is an average. The time of a mutant is not known before it runs, so

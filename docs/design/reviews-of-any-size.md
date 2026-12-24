@@ -48,15 +48,21 @@
 4. **The sessions only read.** They have no shell, no web access and no token that writes.
    They return JSON, which `.github/claude/answer.py` hands over as a file. A session that ends
    without an answer hands an empty file over.
-5. **A job without a model publishes.** It sums the answers, posts as many comments as needed,
-   and ends with the step `Verdict approve` or `Verdict block`. It runs whatever became of the
-   jobs before it. When a session failed, got no machine or was cancelled, there is no verdict: the
+5. **A job without a model publishes.** It sums the answers, posts as many comments as needed, and
+   ends with the step `Verdict approve` or `Verdict block`. It runs whatever became of the jobs
+   before it. When a session failed, got no machine or was cancelled, there is no verdict: the
    comment names the parts without an answer and the Blockers of the others, and the next review is
    given those. When the input could not be written, the comment says that no session read anything
-   this time, and that the run of a newer commit judges that one. The security review says too when a
-   session of it failed: the findings of the others are not the whole.
-   GitHub tells this job how the others ended the last time they were started. A session that is
-   started again and fails hands nothing over, and its approval of the attempt before does not count.
+   this time, and that the run of a newer commit judges that one. The security review says too when
+   a session of it failed: the findings of the others are not the whole. Started again, this job
+   posts the comments that an earlier attempt could not: each one ends with a mark that no reader
+   sees, the run and the digest of its text, and what is there already is not posted twice. A
+   session that failed says why in one fixed word (`scripts/ci_session_failure.py`), never in the
+   words of its trace. When the model was out of reach, a limit of the account or an overload, the
+   run waits and starts again by itself, as long as its head is the one of an open pull request
+   ([when](work-follows-its-input.md#machines)). An expired credential waits for a person. GitHub
+   tells this job how the others ended the last time they were started. A session that is started
+   again and fails hands nothing over, and its approval of the attempt before does not count.
 6. **The resolver reads that step, and no comment.** It takes only a run of the default branch's
    file whose title names the branch and the head of the pull request. The last review of a head
    decides. A run started again is one more attempt of the same run, so what is read is each
@@ -91,8 +97,9 @@
    - what the sessions are told to read, and the documents those texts name: `REVIEW.md`,
      `CONTRIBUTING.md`, `SECURITY.md`, `docs/ASSURANCE-CASE.md`, `docs/agent-guidance.md`,
      `docs/design/proved-ci-decisions.md` and this file;
-   - the merge: its two workflows, the resolver, its tables, what reads them, what takes the merge
-     to test, and `low_risk_files` in `ci.json`, which says what merges without a review.
+   - the merge: its two workflows, the resolver, its tables, what reads them, what tells a refusal
+     of GitHub from a silence, what takes the merge to test, and `low_risk_files` in `ci.json`,
+     which says what merges without a review.
 
    The list is in `.github/claude-review/merge_hold.py`. It gives one fact of the question `file`
    of the proved table, `judges_later`, which took the place of the name of that one workflow.
