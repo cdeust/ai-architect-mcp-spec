@@ -1,15 +1,18 @@
--- When a pull request is merged, with any number of checks, labels, files, reviews and threads.
+-- When a pull request is merged, with any number of checks, labels, files and threads.
 
+from Rattle.decision_table.specs use ascii
 from Rattle.merge_hold.specs use
-    Pull, Request, and, by_stages, holds, is_by_hand, is_let_in, is_merged, is_not_passed,
-    is_stale, merge, or, pull_of, read_it, result
-from Rattle.merge_hold.types use Check, File, Given, Proved, ReviewRun, Stale, Thread
+    Pull, Request, begins, by_stages, ends_red, holds, is_by_hand, is_let_in, is_merged,
+    is_not_passed, is_stale, merge, or, pull_of, result
+from Rattle.merge_hold.types use
+    ByHand, Check, Closed, Draft, File, Given, Label, Merged, OldRules, OpenThread, OtherBase,
+    OtherJudges, Outcome, Proved, Stale, StaleResult, Thread, Title, Unapproved
 from Rattle.row_search.specs use Among, finds
-from Rattle.row_search.specs.Lemmas.Search use found_is_some_row, none_counts, none_is_found
+from Rattle.row_search.specs.Lemmas.Search use none_counts, none_is_found
 from std.Bool use Bool, cond, false, true
 from std.List use List
 from std.Logic use ◌⊎◌
-from std.Path use ◌≡◌
+from std.Path use refl, ◌≡◌
 
 -- Every one of them allows the merge.
 abbrev pub AllAllow : Request → Type 0
@@ -18,7 +21,7 @@ AllAllow it =
       → (one.is_there_once ≡ true) × (one.completed ≡ true) × (one.succeeded ≡ true))
     × (it.is_open ≡ true) × (it.is_draft ≡ false) × (it.title_holds ≡ false)
     × ((label : Bool) → Among label it.labels → label ≡ false)
-    × (or it.low_risk (and (finds read_it it.reviews) it.approved) ≡ true)
+    × (or it.low_risk it.approved ≡ true)
     × ((one : Thread) → Among one it.threads → holds one ≡ false)
     × (it.old_rules ≡ false) × (it.other_base ≡ false)
     × ((one : File) → Among one it.files → is_by_hand one ≡ false)
@@ -32,7 +35,7 @@ the_stages_are_the_rule it = grind_qf
 let_in : (stopped : Bool) (it : Pull)
     → cond stopped false (is_merged (merge it)) ≡ true
     → (stopped ≡ false) × (it.is_open ≡ true) × (it.is_draft ≡ false) × (it.title_holds ≡ false)
-      × (it.label_holds ≡ false) × (or it.low_risk (and it.reviewed it.approved) ≡ true)
+      × (it.label_holds ≡ false) × (or it.low_risk it.approved ≡ true)
       × (it.open_thread ≡ false) × (it.old_rules ≡ false) × (it.other_base ≡ false)
       × (it.changes_its_judge ≡ false) × (it.other_judges ≡ false) × (it.is_stale ≡ false)
 let_in stopped it is = grind_qf
@@ -43,7 +46,7 @@ lets_in : (stopped : Bool) (it : Pull)
     → it.is_draft ≡ false
     → it.title_holds ≡ false
     → it.label_holds ≡ false
-    → or it.low_risk (and it.reviewed it.approved) ≡ true
+    → or it.low_risk it.approved ≡ true
     → it.open_thread ≡ false
     → it.old_rules ≡ false
     → it.other_base ≡ false
@@ -58,7 +61,7 @@ lets_in stopped it on opened ready titled labelled reviewed settled ruled based 
 asks_a_review : (stopped : Bool) (it : Pull)
     → cond stopped false (is_merged (merge it)) ≡ true
     → it.low_risk ≡ false
-    → (it.reviewed ≡ true) × (it.approved ≡ true)
+    → it.approved ≡ true
 asks_a_review stopped it is risk = grind_qf
 
 stops : (stopped : Bool) (it : Pull)
@@ -195,51 +198,82 @@ merged_if_all_allow it
       (none_is_found is_by_hand it.judged_files judged)
       (proved_is_fresh it.given proved)
 
+-- ---- What waits, and what is a failure
+
+red_for_its_rules : (it : Pull) → ends_red (merge it) ≡ true → it.old_rules ≡ true
+red_for_its_rules it is = grind_qf
+
+waits_to_be_ready : (it : Pull)
+    → or (cond it.is_open false true) (or it.is_draft (or it.title_holds it.label_holds)) ≡ true
+    → ends_red (merge it) ≡ false
+waits_to_be_ready it is = grind_qf
+
+-- Rules that main has no more are the only thing that makes a failure of a merge that is not made.
+pub only_old_rules_end_red : (it : Request)
+    → ends_red (merge (pull_of it)) ≡ true
+    → it.old_rules ≡ true
+only_old_rules_end_red it is = red_for_its_rules (pull_of it) is
+
+-- One that is closed, a draft, or held by its title or by one of its labels, waits, whatever else is true of it.
+pub what_is_not_ready_waits : (it : Request)
+    → or (cond it.is_open false true)
+        (or it.is_draft (or it.title_holds (finds (λ (this : Bool). this) it.labels))) ≡ true
+    → ends_red (merge (pull_of it)) ≡ false
+what_is_not_ready_waits it is = waits_to_be_ready (pull_of it) is
+
+-- The word that the resolver reads begins with one of two marks, by which it knows a failure from a merge that waits.
+pub a_failure_is_named : (it : Outcome) → begins (ascii "refuse_") it ≡ ends_red it
+a_failure_is_named Closed = refl
+a_failure_is_named Draft = refl
+a_failure_is_named Title = refl
+a_failure_is_named Label = refl
+a_failure_is_named ByHand = refl
+a_failure_is_named Unapproved = refl
+a_failure_is_named OpenThread = refl
+a_failure_is_named OldRules = refl
+a_failure_is_named OtherBase = refl
+a_failure_is_named OtherJudges = refl
+a_failure_is_named StaleResult = refl
+a_failure_is_named Merged = refl
+
+pub what_waits_is_named : (it : Outcome)
+    → begins (ascii "hold_") it ≡ cond (or (ends_red it) (is_merged it)) false true
+what_waits_is_named Closed = refl
+what_waits_is_named Draft = refl
+what_waits_is_named Title = refl
+what_waits_is_named Label = refl
+what_waits_is_named ByHand = refl
+what_waits_is_named Unapproved = refl
+what_waits_is_named OpenThread = refl
+what_waits_is_named OldRules = refl
+what_waits_is_named OtherBase = refl
+what_waits_is_named OtherJudges = refl
+what_waits_is_named StaleResult = refl
+what_waits_is_named Merged = refl
+
 -- ---- The review
 
--- A run of the review counts exactly when it read this head against this base, to its end.
-pub a_review_that_counts : (it : ReviewRun)
-    → read_it it ≡ true
-    → (it.same_head ≡ true) × (it.succeeded ≡ true) × (it.same_base ≡ true) × (it.reviewed ≡ true)
-a_review_that_counts it is = grind_qf
-
-pub such_a_review_counts : (it : ReviewRun)
-    → it.same_head ≡ true
-    → it.succeeded ≡ true
-    → it.same_base ≡ true
-    → it.reviewed ≡ true
-    → read_it it ≡ true
-such_a_review_counts it head ended base read = grind_qf
-
--- Nothing but a small update of the dependencies is merged without such a review, however many others there are: those
--- of an older head, or of this one against the base that it had before.
-pub merged_on_a_review_of_it : (it : Request)
+-- Nothing but a small update of the dependencies is merged that its Claude reviews do not leave free.
+pub merged_on_its_reviews : (it : Request)
     → is_let_in it ≡ true
     → it.low_risk ≡ false
-    → (it.approved ≡ true)
-      × (one : ReviewRun) × Among one it.reviews
-      × (one.same_head ≡ true) × (one.succeeded ≡ true) × (one.same_base ≡ true)
-      × (one.reviewed ≡ true)
-merged_on_a_review_of_it it is risk =
-    let (reviewed, approved) =
-        asks_a_review (finds is_not_passed it.checks) (pull_of it) is risk in
-    let one = found_is_some_row read_it it.reviews reviewed in
-    let (head, ended, base, read) = a_review_that_counts one.0 one.2 in
-    (approved, one.0, one.1, head, ended, base, read)
+    → it.approved ≡ true
+merged_on_its_reviews it is risk =
+    asks_a_review (finds is_not_passed it.checks) (pull_of it) is risk
 
 -- ---- What allows it, for one file and for one thread
 
 -- A file allows it exactly when it is none of those that judge.
 pub a_file_that_judges_nothing : (it : File)
     → is_by_hand it ≡ false
-    → (it.gate_workflow ≡ false) × (it.gate_script ≡ false) × (it.review_workflow ≡ false)
+    → (it.gate_workflow ≡ false) × (it.gate_script ≡ false) × (it.judges_later ≡ false)
       × (it.workspace ≡ false) × (it.npmrc ≡ false) × (it.proof ≡ false) × (it.compiled ≡ false)
 a_file_that_judges_nothing it is = grind_qf
 
 pub any_other_file_allows : (it : File)
     → it.gate_workflow ≡ false
     → it.gate_script ≡ false
-    → it.review_workflow ≡ false
+    → it.judges_later ≡ false
     → it.workspace ≡ false
     → it.npmrc ≡ false
     → it.proof ≡ false

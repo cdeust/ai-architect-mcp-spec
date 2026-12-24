@@ -2,7 +2,7 @@
 description: Review a pull request
 ---
 
-Hold the change to the destination branch's review policy. In CI, read `review-input/REVIEW.md`. Locally, read `REVIEW.md` from the PR's destination revision, not the current worktree (for example, `git show origin/main:REVIEW.md` when the PR targets `main`). Follow its three passes (Bugs, Security, Compliance), what Important means, the cap of 3 nits, and what not to report.
+Hold the change to the destination branch's review policy. In CI, your working directory is the destination branch: read `REVIEW.md` there. Locally, read `REVIEW.md` from the PR's destination revision, not the current worktree (for example, `git show origin/main:REVIEW.md` when the PR targets `main`). Follow its three passes (Bugs, Security, Compliance), what Important means, the cap of 3 nits, and what not to report.
 
 Perform a comprehensive code review using subagents for key areas:
 

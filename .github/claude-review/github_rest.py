@@ -1,4 +1,4 @@
-"""How the resolver asks GitHub, and what it accepts of an answer."""
+"""How the resolver asks GitHub, what it accepts of an answer, and how it writes one in the log."""
 
 from http.client import HTTPException
 import json
@@ -14,6 +14,10 @@ SILENCE_S = 60
 
 class PostMergeError(Exception):
     """The event cannot authorize a protected merge or a tested commit."""
+
+
+class Held(PostMergeError):
+    """The merge waits for a person, or for another run, and that run or what the person does asks for it again."""
 
 
 class GitHub:
@@ -67,3 +71,11 @@ def require(condition, message):
 def full_sha(value):
     require(isinstance(value, str) and re.fullmatch(r"[0-9a-f]{40}", value), "GitHub did not return a full commit SHA")
     return value
+
+
+def one_line(cause):
+    """What is printed of a cause. It can hold what a pull request or GitHub wrote, and a text can have a line break
+    and, after it, what the runner takes for a command, an output of this step among them.
+    source: https://github.com/actions/toolkit/blob/main/packages/core/src/command.ts, escapeData
+    """
+    return str(cause).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")

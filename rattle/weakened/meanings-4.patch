@@ -4,7 +4,9 @@ asked_again: meaning of section_draft: a section is drafted again without any pr
 gate_acceptance: meaning of gate: a change is accepted when the mutation did not run.
 merge_hold: meaning of result: what nobody proved is what main has.
 proof_record: meaning of built: a commit is proved whose tables are not those that its programs print.
+pull_review: meaning of reading: less than the whole is read of a file whose lines nobody was shown.
 reply_pages: meaning of envelope: an action is kept that is too long without any prompt.
+review_hold: meaning of hold: a request that no run has answered holds nothing.
 server_runs: meaning of file: the file of a run in use is removed.
 stated_dependencies: meaning of mention: an item that begins the next clause depends on itself.
 table_findings: meaning of present: a number joins a run that ends before it.
@@ -15,7 +17,9 @@ Refused: asked_again/proofs/Drafts.antt
 Refused: gate_acceptance/proofs/Acceptance.antt
 Refused: merge_hold/proofs/Holds.antt
 Refused: proof_record/proofs/Properties.antt
+Refused: pull_review/proofs/Reviews.antt
 Refused: reply_pages/proofs/Responses.antt
+Refused: review_hold/proofs/Holds.antt
 Refused: server_runs/proofs/Kept.antt
 Refused: stated_dependencies/proofs/Sentences.antt
 Refused: table_findings/proofs/Numbers.antt
@@ -60,7 +64,7 @@ Refused: work_size/proofs/Steps.antt
  -- ---- The whole report, of any size
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -138,5 +138,5 @@
+@@ -121,5 +121,5 @@
      ensures { result ≡ specs.result it }
  {
 -    if it.is_judged || it.is_mains { Surface::Proved } else { Surface::Stale }
@@ -69,7 +73,7 @@ Refused: work_size/proofs/Steps.antt
  
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -45,5 +45,5 @@
+@@ -40,5 +40,5 @@
  -- what it had already.
  abbrev pub result : Given → Surface
 -result it = cond (or it.is_judged it.is_mains) Proved Stale
@@ -94,6 +98,24 @@ Refused: work_size/proofs/Steps.antt
 +    cond (and it.builds_prove it.tools_pinned) none (some NotExported)
  
  abbrev pub claimed : Claimed → Export
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -157,5 +157,2 @@
+ {
+-    if !it.before_shown {
+-        return Reading::Whole;
+-    }
+     if it.same_change {
+--- a/pull_review/specs/Lib.antt
++++ b/pull_review/specs/Lib.antt
+@@ -39,3 +39,2 @@
+ reading it =
+-    cond it.before_shown
+       (cond it.same_change Read
+@@ -44,3 +43,2 @@
+           Whole))
+-      Whole
+ 
 --- a/reply_pages/src/main.rt
 +++ b/reply_pages/src/main.rt
 @@ -169,5 +169,5 @@
@@ -112,6 +134,20 @@ Refused: work_size/proofs/Steps.antt
 +      (cond (cond it.is_batch false true) ActionLeft
        (cond it.fits_with_one LaterPromptsLeft
        PromptsLeft)))
+--- a/review_hold/src/main.rt
++++ b/review_hold/src/main.rt
+@@ -143,5 +143,2 @@
+ {
+-    if it.asked && !it.taken_up {
+-        return Hold::Awaited;
+-    }
+     if it.running {
+--- a/review_hold/specs/Lib.antt
++++ b/review_hold/specs/Lib.antt
+@@ -43,3 +43,2 @@
+ hold it =
+-    cond (cond it.asked (cond it.taken_up false true) false) Awaited
+       (cond it.running Running (cond it.made (cond it.unanswered Unanswered
 --- a/server_runs/src/main.rt
 +++ b/server_runs/src/main.rt
 @@ -173,5 +173,5 @@

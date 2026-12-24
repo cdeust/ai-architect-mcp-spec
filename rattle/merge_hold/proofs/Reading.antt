@@ -10,13 +10,13 @@ from Rattle.merge_hold.specs use
     landing, landing_cells, landing_of, landing_section, merge, merge_name, merge_stages, push_run,
     push_run_cells, push_run_of, push_run_section, request, request_cells, request_of,
     request_section, result, result_cells, result_of, result_section, review, review_cells,
-    review_of, review_run, review_run_cells, review_run_of, review_run_section, review_section,
-    surface_name, table, tester_name, thread, thread_cells, thread_of, thread_section
+    review_of, review_section, surface_name, table, tester_name, thread, thread_cells, thread_of,
+    thread_section
 from Rattle.merge_hold.types use
     ByHand, Check, Closed, Draft, File, Given, Judged, Kind, Label, Landed, Landing, Merged,
     Missing, NotPassed, OldRules, OpenThread, OtherBase, OtherJudges, Outcome, Passed, Proved,
-    PushRun, ReviewRun, Said, Stale, StaleResult, Surface, Tester, TheMerge, ThePush, ThisRun,
-    Thread, Title, Unapproved
+    PushRun, Said, Stale, StaleResult, Surface, Tester, TheMerge, ThePush, ThisRun, Thread, Title,
+    Unapproved
 from Rattle.row_search.specs use answer_name, held, held_cells, held_section
 from Rattle.row_search.specs.Lemmas.Search use answer_name_fits, held_fits
 from Rattle.row_search.types use Tally
@@ -56,10 +56,6 @@ thread_fits =
 file_fits : Fits file_section
 file_fits =
     (refl, refl, refl, λ (cells : List Bool). answer_name_fits (file (file_of cells)))
-
-review_run_fits : Fits review_run_section
-review_run_fits =
-    (refl, refl, refl, λ (cells : List Bool). answer_name_fits (review_run (review_run_of cells)))
 
 surface_name_fits : (it : Surface) → is_in_line (surface_name it) ≡ true
 surface_name_fits Proved = refl
@@ -104,8 +100,8 @@ reads_held it =
     reads_back
       []
       held_section
-      [ check_section, thread_section, file_section, review_run_section, result_section,
-        request_section, review_section, landing_section, push_run_section, after_section ]
+      [ check_section, thread_section, file_section, result_section, request_section,
+        review_section, landing_section, push_run_section, after_section ]
       (held_cells it)
       tt
       held_fits refl
@@ -116,8 +112,8 @@ reads_check it =
     reads_back
       [ held_section ]
       check_section
-      [ thread_section, file_section, review_run_section, result_section, request_section,
-        review_section, landing_section, push_run_section, after_section ]
+      [ thread_section, file_section, result_section, request_section, review_section,
+        landing_section, push_run_section, after_section ]
       (check_cells it)
       ((refl, held_fits), tt)
       check_fits refl
@@ -128,8 +124,8 @@ reads_thread it =
     reads_back
       [ held_section, check_section ]
       thread_section
-      [ file_section, review_run_section, result_section, request_section, review_section,
-        landing_section, push_run_section, after_section ]
+      [ file_section, result_section, request_section, review_section, landing_section,
+        push_run_section, after_section ]
       (thread_cells it)
       ((refl, held_fits), ((refl, check_fits), tt))
       thread_fits refl
@@ -140,102 +136,86 @@ reads_file it =
     reads_back
       [ held_section, check_section, thread_section ]
       file_section
-      [ review_run_section, result_section, request_section, review_section, landing_section,
-        push_run_section, after_section ]
+      [ result_section, request_section, review_section, landing_section, push_run_section,
+        after_section ]
       (file_cells it)
       ((refl, held_fits), ((refl, check_fits), ((refl, thread_fits), tt)))
       file_fits refl
-
-pub reads_review_run : (it : ReviewRun)
-    → read review_run_section.name (review_run_cells it) table ≡ some (answer_name (review_run it))
-reads_review_run it =
-    reads_back
-      [ held_section, check_section, thread_section, file_section ]
-      review_run_section
-      [ result_section, request_section, review_section, landing_section, push_run_section,
-        after_section ]
-      (review_run_cells it)
-      ((refl, held_fits), ((refl, check_fits), ((refl, thread_fits), ((refl, file_fits), tt))))
-      review_run_fits refl
 
 pub reads_result : (it : Given)
     → read result_section.name (result_cells it) table ≡ some (surface_name (result it))
 reads_result it =
     reads_back
-      [ held_section, check_section, thread_section, file_section, review_run_section ]
+      [ held_section, check_section, thread_section, file_section ]
       result_section
       [ request_section, review_section, landing_section, push_run_section, after_section ]
       (result_cells it)
-      ((refl, held_fits), ((refl, check_fits), ((refl, thread_fits), ((refl, file_fits),
-        ((refl, review_run_fits), tt)))))
+      ((refl, held_fits), ((refl, check_fits), ((refl, thread_fits), ((refl, file_fits), tt))))
       result_fits refl
 
 pub reads_request : (it : Said)
     → read request_section.name (request_cells it) table ≡ some (stage_name merge_name (request it))
 reads_request it =
     reads_back
-      [ held_section, check_section, thread_section, file_section, review_run_section,
-        result_section ]
+      [ held_section, check_section, thread_section, file_section, result_section ]
       request_section
       [ review_section, landing_section, push_run_section, after_section ]
       (request_cells it)
       ((refl, held_fits), ((refl, check_fits), ((refl, thread_fits), ((refl, file_fits),
-        ((refl, review_run_fits), ((refl, result_fits), tt))))))
+        ((refl, result_fits), tt)))))
       request_fits refl
 
 pub reads_review : (it : Judged)
     → read review_section.name (review_cells it) table ≡ some (stage_name merge_name (review it))
 reads_review it =
     reads_back
-      [ held_section, check_section, thread_section, file_section, review_run_section,
-        result_section, request_section ]
+      [ held_section, check_section, thread_section, file_section, result_section, request_section ]
       review_section
       [ landing_section, push_run_section, after_section ]
       (review_cells it)
       ((refl, held_fits), ((refl, check_fits), ((refl, thread_fits), ((refl, file_fits),
-        ((refl, review_run_fits), ((refl, result_fits), ((refl, request_fits), tt)))))))
+        ((refl, result_fits), ((refl, request_fits), tt))))))
       review_fits refl
 
 pub reads_landing : (it : Landing)
     → read landing_section.name (landing_cells it) table ≡ some (merge_name (landing it))
 reads_landing it =
     reads_back
-      [ held_section, check_section, thread_section, file_section, review_run_section,
-        result_section, request_section, review_section ]
+      [ held_section, check_section, thread_section, file_section, result_section,
+        request_section, review_section ]
       landing_section
       [ push_run_section, after_section ]
       (landing_cells it)
       ((refl, held_fits), ((refl, check_fits), ((refl, thread_fits), ((refl, file_fits),
-        ((refl, review_run_fits), ((refl, result_fits), ((refl, request_fits),
-        ((refl, review_fits), tt))))))))
+        ((refl, result_fits), ((refl, request_fits), ((refl, review_fits), tt)))))))
       landing_fits refl
 
 pub reads_push_run : (it : PushRun)
     → read push_run_section.name (push_run_cells it) table ≡ some (answer_name (push_run it))
 reads_push_run it =
     reads_back
-      [ held_section, check_section, thread_section, file_section, review_run_section,
-        result_section, request_section, review_section, landing_section ]
+      [ held_section, check_section, thread_section, file_section, result_section,
+        request_section, review_section, landing_section ]
       push_run_section
       [ after_section ]
       (push_run_cells it)
       ((refl, held_fits), ((refl, check_fits), ((refl, thread_fits), ((refl, file_fits),
-        ((refl, review_run_fits), ((refl, result_fits), ((refl, request_fits),
-        ((refl, review_fits), ((refl, landing_fits), tt)))))))))
+        ((refl, result_fits), ((refl, request_fits), ((refl, review_fits), ((refl, landing_fits),
+        tt))))))))
       push_run_fits refl
 
 pub reads_after : (it : Landed)
     → read after_section.name (after_cells it) table ≡ some (tester_name (after it))
 reads_after it =
     reads_back
-      [ held_section, check_section, thread_section, file_section, review_run_section,
-        result_section, request_section, review_section, landing_section, push_run_section ]
+      [ held_section, check_section, thread_section, file_section, result_section,
+        request_section, review_section, landing_section, push_run_section ]
       after_section
       []
       (after_cells it)
       ((refl, held_fits), ((refl, check_fits), ((refl, thread_fits), ((refl, file_fits),
-        ((refl, review_run_fits), ((refl, result_fits), ((refl, request_fits),
-        ((refl, review_fits), ((refl, landing_fits), ((refl, push_run_fits), tt))))))))))
+        ((refl, result_fits), ((refl, request_fits), ((refl, review_fits), ((refl, landing_fits),
+        ((refl, push_run_fits), tt)))))))))
       after_fits refl
 
 -- The reader that goes on to the next stage while it is told to gets the rule of the whole pull request.

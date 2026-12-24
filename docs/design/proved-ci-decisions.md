@@ -10,7 +10,9 @@
   `proof_record` and the status of the policy; then `gate_acceptance`, `lane_shares`, `job_retry`
   and `story_points`, each with the change that it proves, and `verification_policy`, which takes
   the place of the program for the status and proves the facts behind it too. A decision could not
-  wait for its proof if nothing on `main` required one.
+  wait for its proof if nothing on `main` required one. The reviews of [a pull request of any
+  size](reviews-of-any-size.md) came after them, with `review_request`, `pull_review` and
+  `review_hold`.
 - **Same method:** [the verification policy](proved-verification-policy.md), and ADR-0062 of
   ai-architect-mcp-codebase.
 - **Extended by:** [what a limit became](proved-limits.md), the same day: eight more programs, in
@@ -76,7 +78,10 @@ a case that the examples had left out.
 | `lane_shares` | Whether the shares hold each mutant once, and whether one matrix starts the lanes | `scripts/gate/lane-shares.table.mjs` | `scripts/gate/shares.mjs`, in each lane and in the plan |
 | `job_retry` | What a job was to its run, whether somebody waits for the run, what is asked for it | `scripts/ci_job_retry.table.tsv` | `scripts/ci_job_retry.py` |
 | `story_points` | Whether a table has a column of story points | `packages/validation/src/hard-output-rules/rules/story-points.table.ts` | `sp-column-rule.ts` |
-| `merge_hold` | Whether a required job passed, whether a file judges the pull request, whether a thread holds, whether a review counts, whether what the merge gives main was proved, whether to merge, and which run tests the commit of the merge | `.github/claude-review/merge-hold.table.tsv` | `.github/claude-review/merge_hold.py`, for the resolver |
+| `merge_hold` | Whether a required job passed, whether a file judges pull requests, whether a thread holds, whether what the merge gives main was proved, whether to merge, and which run tests the commit of the merge | `.github/claude-review/merge-hold.table.tsv` | `.github/claude-review/merge_hold.py`, for the resolver |
+| `review_hold` | Whether an attempt of a review was passed over, what a review says of the merge, and what holds it | `.github/claude-review/review-hold.table.tsv` | `.github/claude-review/claude_verdict.py`, for the resolver |
+| `review_request` | Whether a pull request of this author can start a model, whether a review can be asked for it, and whether a commit has one to review | `scripts/ci_review_request.table.tsv` | `scripts/ci_review_decisions.py`, for `ci_review_budget.py` |
+| `pull_review` | Whether to review, what the sessions are given and shown, the verdict, and what the next review is told | `scripts/ci_review_decisions.table.tsv` | `scripts/ci_review_decisions.py`, for [the reviews](reviews-of-any-size.md) |
 | `proof_record` | Which paths are an input of the proof, whether the commit can be proved, what a record is worth, whether to prove, whether the proof of a run is of the commit that it tested | `scripts/rattle-record.table.tsv` | `scripts/rattle_export.py` and `scripts/rattle_record.py`, for `ci-rattle.sh`, the gate and the Pipelines |
 | `verification_policy` | The status of a run | `packages/orchestration/src/decisions/verification-policy.table.ts` | [Its own record](proved-verification-policy.md) |
 
@@ -195,6 +200,27 @@ Before a tag, it runs in a job of its own, `proof-stands`, with the right to rea
 job `tag` has the key that writes to `main`, so it takes no file of a commit and runs none. The
 tested receipt compares nothing: its job `proofs` takes the commit that is tested itself, and proves
 what it took.
+
+### No job is told what to test
+
+In both Pipelines the job `contract` named the commit that it had checked out, and the five jobs of
+the tests checked out what it named; the tested receipt did the same. A job that runs what another
+one names runs whatever that one says: "Checkout of untrusted code in a non-privileged context", as
+CodeQL says of such a checkout in ai-architect-mcp-codebase. It does not read the workflows here.
+
+- **On a pull request, and after a push,** each job checks out the commit of its run, the same for
+  all of them.
+- **After a merge by the resolver,** the run has the commit that `main` had before. Each job checks
+  that one out, then `scripts/ci_merged_commit.sh` fetches the history of `main` alone and takes the
+  merge from there, as `gate-proof.yml` does. The job is red on a commit that `main` does not have.
+- **The tested receipt** takes the head of the pull request from the event of the run, or a merge in
+  the same way.
+
+`test_ci_merged_commit.py` plays the script on real repositories: a merge, an older commit of
+`main`, one of another branch, and names that are no commit. It refuses a `ref` in any workflow but
+the commit of the run, that of its workflow, `main`, and the head that the event names. One more is
+listed by name: an answer to a mention of the owner reads the head that a step of its own job has
+checked.
 
 ### What a program may do while it is proved
 
@@ -320,11 +346,13 @@ merges [one at a time](#one-merge-at-a-time), so only a merge by hand can fall i
 ### A pull request does not judge itself
 
 A pull request runs its own copy of some of the files that judge it. With one of them changed, a
-green gate says what the pull request had it say. These are what the section `file` of the table
+green gate says what the pull request had it say. The reviews and the merge run from `main`, so a
+change of theirs judges every pull request after it. These are what the section `file` of the table
 names:
 
 - the workflows of the gate (`gate*.yml`) and `.github/gate/`;
-- `claude-review.yml`, which reviews it with the secret of the review;
+- the Claude reviews with all that they load and go by, the merge, and `low_risk_files` in `ci.json`
+  ([the list](reviews-of-any-size.md), point 10);
 - `pnpm-workspace.yaml` and every `.npmrc`, which say what is built and where it is installed;
 - what proves: the part `proves` of `rattle/surface.json`, that list among it, and every file that
   Bazel reads for itself, wherever it is in `rattle/` (`BUILD`, `*.bazel`, `*.bzl`, `.bazel*`,
@@ -360,10 +388,12 @@ resolver, and each later merge would have been decided by it. A test has Python 
 beside a source that says something else. The repository has no compiled file, `.gitignore` names
 that folder, and the resolver itself runs none, as the next paragraph says.
 
-**What is judged by `main` needs no hand.** The resolver, its tables, and the files of the gate
-itself (`scripts/gate/`, `delivery-gate.json`, `stryker.config.json`) come from `main` whatever the
-pull request has, so a change to them decides nothing of its own merge. They are on the list of what
-decides, so it is judged with any other.
+**What only the gate reads of `main` needs no hand.** The files of the gate itself
+(`scripts/gate/`, `delivery-gate.json`, `stryker.config.json`) come from `main` whatever the pull
+request has, so a change to them decides nothing of its own merge. They are on the list of what
+decides, so it is judged with any other. The resolver and its tables come from `main` too, and were
+left to the review at first. They are now held with the review itself: a change of either decides
+every later merge.
 
 **No file of the repository answers for a module by its name.** Without `-I`, Python looks for a
 module in the folder of its program first, or in the working directory when it is given a text. With
@@ -373,9 +403,9 @@ that no Linux has: `subprocess` tries `msvcrt`, so a `msvcrt.py` in that folder,
 names, ran in the job that merges. The folder is on no path now. The resolver names its nine modules
 (`BESIDE`) and gives Python those and no other, each from its text: no folder of that name, no
 library and no compiled file. A test plants each of these beside it, and five of them ran before.
-Another starts every Python program that a workflow or a script starts, 27 of them with the texts
+Another starts every Python program that a workflow or a script starts, 29 of them with the texts
 and the modules (`-c`, `-m`), with a file planted for each module of Python beside it and in the
-working directory. None is taken, and without `-I` one is, for each of the 27. The programs of the
+working directory. None is taken, and without `-I` one is, for each of the 29. The programs of the
 gate that judge are for Node: they take modules of Node's own (`node:`) and one another by path, and
 a test refuses a bare name, which the `node_modules` of a pull request could answer. What runs in
 the sandbox asks the tools of the checkout, as it has to, and judges nothing.
@@ -419,6 +449,19 @@ nothing else. Its rule that a merge job started again merges nothing would not d
 ([its record](work-follows-its-input.md#machines)), and the pull request of such a run may have
 nothing left to complete, so that no new run would come.
 
+**A merge that waits is no failure, and a proved word says which it is.** A pull request that was a
+draft, that was closed, or that its title or a label held made the run of the resolver red, on
+`main`, where nothing was wrong. ai-architect-mcp-codebase had the same, in run
+[51484750763](https://github.com/cdeust/ai-architect-mcp-codebase/actions/runs/51484750763). Which
+of its messages meant "wait" was a comparison of their first words, beside the table and proved by
+nothing. Now each answer of the table begins with `hold_` or with `refuse_`, and the resolver ends
+green for the first and red for anything else. Two theorems say when: of these answers, only the
+rules that `main` has no more end the run red, and a pull request that is not ready waits, whatever
+else is true of it. Two more say that the words are named so. The notice says what wakes the merge
+again: the Pipeline, which runs when a draft is marked as ready or a pull request is reopened, and
+which a person runs again once a title or a label holds no more. The Claude review is not what is
+asked for: its end wakes the resolver as well, but it can cost one of the three reviews of a branch.
+
 **A fault of git is no reason to wait.** The merge waits for what a new head can change: a conflict,
 a gate that says nothing for `main`, decisions that nobody proved together. When git itself fails,
 because the network does or with a status that `git merge-tree` does not give for a conflict, no new
@@ -438,16 +481,11 @@ bounds the silence and not the work: a slow fetch that goes on is left alone.
 
 The review reads the change from the base of the pull request to its head. The base of an open pull
 request can be changed with no new head, and that starts neither a gate nor a review: the change is
-then another one, which nobody read, and the approval was still counted. Shown on the code before
-this change: a review that began while the pull request was on another branch approved the merge
-into `main`. A run of the review now counts when four facts of it hold (the section `review_run`):
-it is of this head, it succeeded, its step that reviews ran, and it began after the pull request got
-the base that it has. The last is read from the events of the pull request, those of a base that
-changed ([GitHub's
-documentation](https://docs.github.com/en/rest/using-the-rest-api/issue-event-types)). A change that
-failed counts too, for it can only ask for one review more, and so does one in the same second as
-the review. A run that is started again keeps the pull request that it began with, so its date is
-that of its creation.
+then another one, which nobody read, and the approval was still counted. The first answer compared
+dates: the review had to begin after the last change of the base. A review now says in its verdict
+the commit that its diff starts at, and it counts when the head leaves `main` there (the section
+`review` of `review_hold`; [the decision](reviews-of-any-size.md), points 6 and 13). A move of
+`main` does not change that commit.
 
 ### The commit of a merge is tested, whoever stops
 
@@ -610,9 +648,21 @@ commits. The certificate says the first of these, and the signed manifest the la
 | One request or none: every failed job, or one job with those that depend on it, never both | Proved: the answer is one of four, and the program prints no other | `its_claim`, with the four theorems above |
 | No job without a machine is forgotten: it is started, or a person is asked | Proved | `nothing_is_forgotten`, `a_person_is_asked_at_the_end` |
 | A column of story points is found exactly when a header says so in words, or the unit stands over an amount in a table of requirements | Proved, any number of columns and rows | `a_found_column_is_there`, `a_column_named_in_words_is_found`, `a_column_of_amounts_is_found` |
-| A pull request is merged exactly when each required job passed, it is open and no draft, neither title nor label holds it, it changes no file that judges it, it is low-risk or a review that counts approved it, no thread holds it, `main` has the rules of the job and had the gate that judged it, that gate ran by the files of `main`, and what it gives `main` was proved | Proved, any number of jobs, labels, files, reviews and threads | `merged_only_if_all_allow`, `merged_if_all_allow` |
+| A pull request is merged exactly when each required job passed, it is open and no draft, neither title nor label holds it, it changes no file that judges it, it is low-risk or its reviews leave it free, no thread holds it, `main` has the rules of the job and had the gate that judged it, that gate ran by the files of `main`, and what it gives `main` was proved | Proved, any number of jobs, labels, files and threads | `merged_only_if_all_allow`, `merged_if_all_allow` |
+| Of the answers of the table, one alone is a failure: the rules of the job are old ones. A pull request that is closed, a draft, or held by its title or a label waits, and the word of each answer says which it is | Proved, any number of labels | `only_old_rules_end_red`, `what_is_not_ready_waits`, `a_failure_is_named`, `what_waits_is_named` |
 | What the merge gives `main` to decide by was proved exactly when it is what the gate judged, or what `main` has | Proved; each alone is enough, and neither is not | `proved_is_judged_or_mains`, `what_was_judged_is_proved`, `what_main_has_is_proved`, `neither_is_stale` |
-| A review counts exactly when it is of this head and this base, and read it to its end. Nothing but a low-risk update is merged without one | Proved, any number of reviews | `a_review_that_counts`, `such_a_review_counts`, `merged_on_a_review_of_it` |
+| Nothing but a low-risk update is merged that its reviews do not leave free | Proved | `merged_on_its_reviews` |
+| What a request for a review is of is one pull request, a candidate and no draft, and no other candidate has the commit; and one that is so is found, wherever it is in the list. Only an author whom the repository trusts and its app are admitted, and the pull request of anybody else changes nothing of what is found | Proved, any number of pull requests | `what_is_found_is_alone`, `what_is_alone_is_found`, `anybody_else_is_a_stranger`, `a_stranger_changes_nothing` |
+| The reviews leave a merge free exactly when a run took up the last request for one of this head, none of them goes on, the last one approves the change as it is, and so does each one of another head that no later review was given | Proved, any number of runs and reviews | `free_only_if_all_allow`, `free_if_all_allow`, `what_was_asked_for_holds`, `an_older_review_is_silent` |
+| An attempt of a review is passed over only when its budget said so | Proved | `a_failure_is_counted`, `a_review_is_counted` |
+| A model is called only for an open pull request with a review left, whose head was not reviewed or is asked for again | Proved | `review_is_asked` |
+| The result of an earlier review is given to the next one, or is lost, and then it blocks until the owner is told, unless a review said that it answers for it | Proved | `readable_stays_open`, `unreadable_is_lost`, `taken_is_answered_for`, `loss_is_told_or_carried`, `lost_result_blocks` |
+| A review reads less than the whole only after one that left nothing unread, unknown or unexplained | Proved, any number of earlier results and of parts | `since_is_after_the_whole`, `resumed_explains_every_part` |
+| Less than the whole change of a file is given only when a review was given its lines | Proved, any number of reviews | `less_was_shown`, `recorded_was_shown` |
+| A script that git takes for a binary is shown, a file that nobody can read is cut, and the input is whole only when no file is | Proved, any number of files | `script_is_shown`, `unread_is_cut`, `complete_is_of_every_file`, `incomplete_blocks` |
+| A review approves exactly when its input is whole, no result is lost, and each part was answered for, is approved and has no Blocker open | Proved, any number of parts | `approve_is_of_every_part`, `approved_if_every_part_is` |
+| A run leaves an artifact of a name once | Proved | `left_once` |
+| An attempt of a run that gave an answer is read by the next review, and it is a review only when every part has one | Proved | `answer_is_never_passed_over`, `review_is_of_every_part` |
 | A run tests what it merges, and what was merged before it when it is started again, unless a push does. It leaves the commit to another only when a push tests it, or when a review woke it and it is its first attempt | Proved, any number of runs of pushes | `what_it_merges_is_tested`, `started_again_it_tests`, `left_to_the_push`, `left_to_the_merge`, `a_push_is_enough` |
 | What nobody proved is never merged, and neither is anything by a job whose rules `main` has no more, after a gate that `main` never had, or after one that ran by files of the pull request | Proved, whatever the rest says | `what_nobody_proved_never_merges`, `old_rules_merge_nothing`, `another_base_merges_nothing`, `another_judge_merges_nothing` |
 | The stages of a decision, asked in their order, are its whole rule | Proved, for the merge and for the commit | `the_stages_are_the_rule`, `reads_merge`, `reads_export` |
@@ -623,7 +673,7 @@ commits. The certificate says the first of these, and the signed manifest the la
 | The proof is left out exactly when a record is kept | Proved, any number of records | `what_is_left_out_was_proved`, `what_was_proved_is_left_out`, `what_others_leave_is_nothing`, `one_is_enough`, `without_a_record_it_is_needed` |
 | The proof of a run stands exactly when its job succeeded and it is of the commit that the run tested | Proved | `what_stands_is_of_the_tested`, `the_proof_of_the_tested_stands`, `the_proof_of_another_is_named_so` |
 | Whether some row of a list counts | Proved, any number of rows | `found_is_some_row`, `some_row_is_found`, `none_counts`, `none_is_found` |
-| Each program writes its table and does nothing else | Proved, for each of the seven. The text of this claim is held by its digest | `its_claim` |
+| Each program writes its table and does nothing else | Proved, for each of the nine. The text of this claim is held by its digest | `its_claim` |
 | How each section is read back | Proved for the rule of the readers | `reads_<section>`, on `reads_back` of `decision_table` |
 | The committed tables are the printed ones | Compared byte for byte in each run | `scripts/ci-rattle.sh` |
 
@@ -642,8 +692,10 @@ commits. The certificate says the first of these, and the signed manifest the la
 | Which runs a sweep reads | `ended_runs`, `last_sweep` | That a run is looked into at all |
 | The tables of a section, without quoted and fenced ones | `section-tables.ts`, `requirement-definitions.ts` | The cells |
 | What a header or a cell says | Five patterns of `sp-column-rule.ts` | The facts of a cell |
-| The verdict of the reviews that count | `receipt.py`, `claude_verdict.py` | The fact "approved" |
-| When a review began, whether its step ran, and when the base last changed | GitHub's record of the runs, their jobs and the events of the pull request | The facts of a review |
+| The pull requests of a commit, and for each its state, its head, where it comes from and goes to, its author and what that author is to the repository | GitHub's answer, `pull_of` of `ci_review_budget.py` | The facts of `review_request` |
+| Which runs are reviews, of which head, when each began, and what the steps of its last job say | GitHub's record of the runs, their attempts, their jobs and their artifacts; `ci_review_runs.py` and `claude_verdict.py` | The facts of a review |
+| Where the diff of a review starts, and where the head leaves `main` when the merge is asked for | GitHub's comparison, in `ci_review_input.py`; `git merge-base`, in `merge_result.py` | Whether the review read the change as it is |
+| The change of each file, what of it was shown, and the answer about each part | git, the results that the reviews keep, and the shape that an answer must have ([what this does not show](reviews-of-any-size.md)) | The facts of `pull_review` |
 | Which runs a push of `main` started for the commit of a merge, and where each is | GitHub's record of the runs, read once. One that GitHub does not list yet can cause the same tests twice | The facts of `push_run` |
 | Whether a dependency update is low-risk | `low_risk.py`: Dependabot's identity, a minor or patch version, the files that git says it changes, and those that the `ci.json` of `main` allows | The fact "low-risk" |
 | The files that the merge changes in `main`, and those that the judged commit had otherwise than its first parent | `git diff-tree`, `merge_result.py` | The names |
@@ -689,7 +741,7 @@ say that no theorem covers them), the engines of JavaScript and of Python, git, 
 ## Results
 
 **The answers.** The tests of the gate, of the retry, of the rule, of the policy and of the resolver
-that were there pass, with the wording of some messages changed. Seven answers are new:
+that were there pass, with the wording of some messages changed. Eight answers are new:
 
 - An open review thread of a person with a role on the repository holds the merge.
 - A lane that reports a span which ends before it begins, or a place that is no whole number, is
@@ -697,9 +749,12 @@ that were there pass, with the wording of some messages changed. Seven answers a
 - A pull request that changes what runs the proofs is merged by the owner's hand.
 - A pull request whose gate has no `gate-linux-proofs` is not merged.
 - A gate whose proof is of another commit, or names none, is red.
-- A pull request whose base changed since its review began is not merged on that review.
+- A pull request whose review read another change, against another base, is not merged on that
+  review.
 - A resolver that finds the pull request merged tests the commit when it is started again, unless a
   push does.
+- A pull request that is a draft, closed, or held by its title or a label is a merge that waits. The
+  run was red.
 
 Two more things are red: a program that claims anything but to print its table, and a weakened set
 that changes more than sources. Three more hold a merge: what it would give `main` was not proved,
@@ -715,8 +770,8 @@ again after its own merge said "Already merged" and asked for no test; three fai
 (`merge-tree`, `cat-file`, and the fetch of the judged commit) each ended green as a merge that
 waits; and the resolver ran a `msvcrt.py` beside it.
 
-**A checker that accepts anything would be seen.** The script makes the sources wrong in 33
-sets, `rattle/weakened/`, and requires Rattle to refuse each of the 97 files that they name. Each
+**A checker that accepts anything would be seen.** The script makes the sources wrong in 37
+sets, `rattle/weakened/`, and requires Rattle to refuse each of the 143 files that they name. Each
 section of each table is wrong once in its rule alone (the code against its specification) and once
 in its meaning (rule and specification changed together, so that only a theorem of
 `proofs/` can see it). So are the reading, the printing and the claim of each program, and the code
@@ -727,11 +782,12 @@ and the meaning of the two libraries. All were refused. One was not at first: a 
 **Time.** Measured on 23 and 24 December 2026 on the files of this change, in a Linux container with
 4 CPUs that other work was using. The first step took 4.0 s, with a request to GitHub that this
 container's network refused. The second took 7 min 30 s with a load average of 7 to 12: 10 s for the
-build, 6 min 55 s for the 33 refusals, the rest for the tools and for removing the files. With a
-load of 12 to 16 it took 16 min 46 s: 49 s and 14 min 22 s. The gate of the proofs alone, with three
-programs and as many sets, had taken 12 min 16 s, and 9 min 13 s another time (load average 7 to
-18). Rattle's own library and proofs already made came from a cache filled at the same pins, which a
-copy of the script was given for these runs.
+build, 6 min 55 s for the refusals of the 33 sets there were then, the rest for the tools and for
+removing the files. With a load of 12 to 16 it took 16 min 46 s: 49 s and 14 min 22 s. The gate of
+the proofs alone, with three programs and as many sets, had taken 12 min 16 s, and 9 min 13 s
+another time (load average 7 to 18). With two programs of the reviews, nine in all, it took 7 min 20 s with a load of 5 to 10:
+11 s for the build and 6 min 49 s for the refusals. Rattle's own library and proofs already made came
+from a cache filled at the same pins, which a copy of the script was given for these runs.
 
 On a hosted runner, with nothing cached, `gate-linux-proofs` took 11 min 57 s for six programs and
 fourteen sets ([run

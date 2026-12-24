@@ -1,0 +1,341 @@
+held	before	counts	held
+held	0	0	0
+held	0	1	1
+held	1	0	1
+held	1	1	1
+passed_over	budget_skipped	budget_ended_well	input_skipped	passed_over
+passed_over	0	0	0	0
+passed_over	0	0	1	0
+passed_over	0	1	0	0
+passed_over	0	1	1	1
+passed_over	1	0	0	1
+passed_over	1	0	1	1
+passed_over	1	1	0	1
+passed_over	1	1	1	1
+still_runs	of_head	ended	still_runs
+still_runs	0	0	0
+still_runs	0	1	0
+still_runs	1	0	1
+still_runs	1	1	0
+review	last_of_head	given_later	of_head	approves	blocks	same_base	review
+review	0	0	0	0	0	0	others
+review	0	0	0	0	0	1	others
+review	0	0	0	0	1	0	others
+review	0	0	0	0	1	1	others
+review	0	0	0	1	0	0	approves
+review	0	0	0	1	0	1	approves
+review	0	0	0	1	1	0	others
+review	0	0	0	1	1	1	others
+review	0	0	1	0	0	0	unanswered
+review	0	0	1	0	0	1	unanswered
+review	0	0	1	0	1	0	moved
+review	0	0	1	0	1	1	blocked
+review	0	0	1	1	0	0	moved
+review	0	0	1	1	0	1	approves
+review	0	0	1	1	1	0	unanswered
+review	0	0	1	1	1	1	unanswered
+review	0	1	0	0	0	0	silent
+review	0	1	0	0	0	1	silent
+review	0	1	0	0	1	0	silent
+review	0	1	0	0	1	1	silent
+review	0	1	0	1	0	0	silent
+review	0	1	0	1	0	1	silent
+review	0	1	0	1	1	0	silent
+review	0	1	0	1	1	1	silent
+review	0	1	1	0	0	0	silent
+review	0	1	1	0	0	1	silent
+review	0	1	1	0	1	0	silent
+review	0	1	1	0	1	1	silent
+review	0	1	1	1	0	0	silent
+review	0	1	1	1	0	1	silent
+review	0	1	1	1	1	0	silent
+review	0	1	1	1	1	1	silent
+review	1	0	0	0	0	0	unanswered
+review	1	0	0	0	0	1	unanswered
+review	1	0	0	0	1	0	moved
+review	1	0	0	0	1	1	blocked
+review	1	0	0	1	0	0	moved
+review	1	0	0	1	0	1	approves
+review	1	0	0	1	1	0	unanswered
+review	1	0	0	1	1	1	unanswered
+review	1	0	1	0	0	0	unanswered
+review	1	0	1	0	0	1	unanswered
+review	1	0	1	0	1	0	moved
+review	1	0	1	0	1	1	blocked
+review	1	0	1	1	0	0	moved
+review	1	0	1	1	0	1	approves
+review	1	0	1	1	1	0	unanswered
+review	1	0	1	1	1	1	unanswered
+review	1	1	0	0	0	0	unanswered
+review	1	1	0	0	0	1	unanswered
+review	1	1	0	0	1	0	moved
+review	1	1	0	0	1	1	blocked
+review	1	1	0	1	0	0	moved
+review	1	1	0	1	0	1	approves
+review	1	1	0	1	1	0	unanswered
+review	1	1	0	1	1	1	unanswered
+review	1	1	1	0	0	0	unanswered
+review	1	1	1	0	0	1	unanswered
+review	1	1	1	0	1	0	moved
+review	1	1	1	0	1	1	blocked
+review	1	1	1	1	0	0	moved
+review	1	1	1	1	0	1	approves
+review	1	1	1	1	1	0	unanswered
+review	1	1	1	1	1	1	unanswered
+hold	asked	taken_up	running	made	unanswered	moved	blocked	others	hold
+hold	0	0	0	0	0	0	0	0	unmade
+hold	0	0	0	0	0	0	0	1	unmade
+hold	0	0	0	0	0	0	1	0	unmade
+hold	0	0	0	0	0	0	1	1	unmade
+hold	0	0	0	0	0	1	0	0	unmade
+hold	0	0	0	0	0	1	0	1	unmade
+hold	0	0	0	0	0	1	1	0	unmade
+hold	0	0	0	0	0	1	1	1	unmade
+hold	0	0	0	0	1	0	0	0	unmade
+hold	0	0	0	0	1	0	0	1	unmade
+hold	0	0	0	0	1	0	1	0	unmade
+hold	0	0	0	0	1	0	1	1	unmade
+hold	0	0	0	0	1	1	0	0	unmade
+hold	0	0	0	0	1	1	0	1	unmade
+hold	0	0	0	0	1	1	1	0	unmade
+hold	0	0	0	0	1	1	1	1	unmade
+hold	0	0	0	1	0	0	0	0	free
+hold	0	0	0	1	0	0	0	1	others
+hold	0	0	0	1	0	0	1	0	blocked
+hold	0	0	0	1	0	0	1	1	blocked
+hold	0	0	0	1	0	1	0	0	moved
+hold	0	0	0	1	0	1	0	1	moved
+hold	0	0	0	1	0	1	1	0	moved
+hold	0	0	0	1	0	1	1	1	moved
+hold	0	0	0	1	1	0	0	0	unanswered
+hold	0	0	0	1	1	0	0	1	unanswered
+hold	0	0	0	1	1	0	1	0	unanswered
+hold	0	0	0	1	1	0	1	1	unanswered
+hold	0	0	0	1	1	1	0	0	unanswered
+hold	0	0	0	1	1	1	0	1	unanswered
+hold	0	0	0	1	1	1	1	0	unanswered
+hold	0	0	0	1	1	1	1	1	unanswered
+hold	0	0	1	0	0	0	0	0	running
+hold	0	0	1	0	0	0	0	1	running
+hold	0	0	1	0	0	0	1	0	running
+hold	0	0	1	0	0	0	1	1	running
+hold	0	0	1	0	0	1	0	0	running
+hold	0	0	1	0	0	1	0	1	running
+hold	0	0	1	0	0	1	1	0	running
+hold	0	0	1	0	0	1	1	1	running
+hold	0	0	1	0	1	0	0	0	running
+hold	0	0	1	0	1	0	0	1	running
+hold	0	0	1	0	1	0	1	0	running
+hold	0	0	1	0	1	0	1	1	running
+hold	0	0	1	0	1	1	0	0	running
+hold	0	0	1	0	1	1	0	1	running
+hold	0	0	1	0	1	1	1	0	running
+hold	0	0	1	0	1	1	1	1	running
+hold	0	0	1	1	0	0	0	0	running
+hold	0	0	1	1	0	0	0	1	running
+hold	0	0	1	1	0	0	1	0	running
+hold	0	0	1	1	0	0	1	1	running
+hold	0	0	1	1	0	1	0	0	running
+hold	0	0	1	1	0	1	0	1	running
+hold	0	0	1	1	0	1	1	0	running
+hold	0	0	1	1	0	1	1	1	running
+hold	0	0	1	1	1	0	0	0	running
+hold	0	0	1	1	1	0	0	1	running
+hold	0	0	1	1	1	0	1	0	running
+hold	0	0	1	1	1	0	1	1	running
+hold	0	0	1	1	1	1	0	0	running
+hold	0	0	1	1	1	1	0	1	running
+hold	0	0	1	1	1	1	1	0	running
+hold	0	0	1	1	1	1	1	1	running
+hold	0	1	0	0	0	0	0	0	unmade
+hold	0	1	0	0	0	0	0	1	unmade
+hold	0	1	0	0	0	0	1	0	unmade
+hold	0	1	0	0	0	0	1	1	unmade
+hold	0	1	0	0	0	1	0	0	unmade
+hold	0	1	0	0	0	1	0	1	unmade
+hold	0	1	0	0	0	1	1	0	unmade
+hold	0	1	0	0	0	1	1	1	unmade
+hold	0	1	0	0	1	0	0	0	unmade
+hold	0	1	0	0	1	0	0	1	unmade
+hold	0	1	0	0	1	0	1	0	unmade
+hold	0	1	0	0	1	0	1	1	unmade
+hold	0	1	0	0	1	1	0	0	unmade
+hold	0	1	0	0	1	1	0	1	unmade
+hold	0	1	0	0	1	1	1	0	unmade
+hold	0	1	0	0	1	1	1	1	unmade
+hold	0	1	0	1	0	0	0	0	free
+hold	0	1	0	1	0	0	0	1	others
+hold	0	1	0	1	0	0	1	0	blocked
+hold	0	1	0	1	0	0	1	1	blocked
+hold	0	1	0	1	0	1	0	0	moved
+hold	0	1	0	1	0	1	0	1	moved
+hold	0	1	0	1	0	1	1	0	moved
+hold	0	1	0	1	0	1	1	1	moved
+hold	0	1	0	1	1	0	0	0	unanswered
+hold	0	1	0	1	1	0	0	1	unanswered
+hold	0	1	0	1	1	0	1	0	unanswered
+hold	0	1	0	1	1	0	1	1	unanswered
+hold	0	1	0	1	1	1	0	0	unanswered
+hold	0	1	0	1	1	1	0	1	unanswered
+hold	0	1	0	1	1	1	1	0	unanswered
+hold	0	1	0	1	1	1	1	1	unanswered
+hold	0	1	1	0	0	0	0	0	running
+hold	0	1	1	0	0	0	0	1	running
+hold	0	1	1	0	0	0	1	0	running
+hold	0	1	1	0	0	0	1	1	running
+hold	0	1	1	0	0	1	0	0	running
+hold	0	1	1	0	0	1	0	1	running
+hold	0	1	1	0	0	1	1	0	running
+hold	0	1	1	0	0	1	1	1	running
+hold	0	1	1	0	1	0	0	0	running
+hold	0	1	1	0	1	0	0	1	running
+hold	0	1	1	0	1	0	1	0	running
+hold	0	1	1	0	1	0	1	1	running
+hold	0	1	1	0	1	1	0	0	running
+hold	0	1	1	0	1	1	0	1	running
+hold	0	1	1	0	1	1	1	0	running
+hold	0	1	1	0	1	1	1	1	running
+hold	0	1	1	1	0	0	0	0	running
+hold	0	1	1	1	0	0	0	1	running
+hold	0	1	1	1	0	0	1	0	running
+hold	0	1	1	1	0	0	1	1	running
+hold	0	1	1	1	0	1	0	0	running
+hold	0	1	1	1	0	1	0	1	running
+hold	0	1	1	1	0	1	1	0	running
+hold	0	1	1	1	0	1	1	1	running
+hold	0	1	1	1	1	0	0	0	running
+hold	0	1	1	1	1	0	0	1	running
+hold	0	1	1	1	1	0	1	0	running
+hold	0	1	1	1	1	0	1	1	running
+hold	0	1	1	1	1	1	0	0	running
+hold	0	1	1	1	1	1	0	1	running
+hold	0	1	1	1	1	1	1	0	running
+hold	0	1	1	1	1	1	1	1	running
+hold	1	0	0	0	0	0	0	0	awaited
+hold	1	0	0	0	0	0	0	1	awaited
+hold	1	0	0	0	0	0	1	0	awaited
+hold	1	0	0	0	0	0	1	1	awaited
+hold	1	0	0	0	0	1	0	0	awaited
+hold	1	0	0	0	0	1	0	1	awaited
+hold	1	0	0	0	0	1	1	0	awaited
+hold	1	0	0	0	0	1	1	1	awaited
+hold	1	0	0	0	1	0	0	0	awaited
+hold	1	0	0	0	1	0	0	1	awaited
+hold	1	0	0	0	1	0	1	0	awaited
+hold	1	0	0	0	1	0	1	1	awaited
+hold	1	0	0	0	1	1	0	0	awaited
+hold	1	0	0	0	1	1	0	1	awaited
+hold	1	0	0	0	1	1	1	0	awaited
+hold	1	0	0	0	1	1	1	1	awaited
+hold	1	0	0	1	0	0	0	0	awaited
+hold	1	0	0	1	0	0	0	1	awaited
+hold	1	0	0	1	0	0	1	0	awaited
+hold	1	0	0	1	0	0	1	1	awaited
+hold	1	0	0	1	0	1	0	0	awaited
+hold	1	0	0	1	0	1	0	1	awaited
+hold	1	0	0	1	0	1	1	0	awaited
+hold	1	0	0	1	0	1	1	1	awaited
+hold	1	0	0	1	1	0	0	0	awaited
+hold	1	0	0	1	1	0	0	1	awaited
+hold	1	0	0	1	1	0	1	0	awaited
+hold	1	0	0	1	1	0	1	1	awaited
+hold	1	0	0	1	1	1	0	0	awaited
+hold	1	0	0	1	1	1	0	1	awaited
+hold	1	0	0	1	1	1	1	0	awaited
+hold	1	0	0	1	1	1	1	1	awaited
+hold	1	0	1	0	0	0	0	0	awaited
+hold	1	0	1	0	0	0	0	1	awaited
+hold	1	0	1	0	0	0	1	0	awaited
+hold	1	0	1	0	0	0	1	1	awaited
+hold	1	0	1	0	0	1	0	0	awaited
+hold	1	0	1	0	0	1	0	1	awaited
+hold	1	0	1	0	0	1	1	0	awaited
+hold	1	0	1	0	0	1	1	1	awaited
+hold	1	0	1	0	1	0	0	0	awaited
+hold	1	0	1	0	1	0	0	1	awaited
+hold	1	0	1	0	1	0	1	0	awaited
+hold	1	0	1	0	1	0	1	1	awaited
+hold	1	0	1	0	1	1	0	0	awaited
+hold	1	0	1	0	1	1	0	1	awaited
+hold	1	0	1	0	1	1	1	0	awaited
+hold	1	0	1	0	1	1	1	1	awaited
+hold	1	0	1	1	0	0	0	0	awaited
+hold	1	0	1	1	0	0	0	1	awaited
+hold	1	0	1	1	0	0	1	0	awaited
+hold	1	0	1	1	0	0	1	1	awaited
+hold	1	0	1	1	0	1	0	0	awaited
+hold	1	0	1	1	0	1	0	1	awaited
+hold	1	0	1	1	0	1	1	0	awaited
+hold	1	0	1	1	0	1	1	1	awaited
+hold	1	0	1	1	1	0	0	0	awaited
+hold	1	0	1	1	1	0	0	1	awaited
+hold	1	0	1	1	1	0	1	0	awaited
+hold	1	0	1	1	1	0	1	1	awaited
+hold	1	0	1	1	1	1	0	0	awaited
+hold	1	0	1	1	1	1	0	1	awaited
+hold	1	0	1	1	1	1	1	0	awaited
+hold	1	0	1	1	1	1	1	1	awaited
+hold	1	1	0	0	0	0	0	0	unmade
+hold	1	1	0	0	0	0	0	1	unmade
+hold	1	1	0	0	0	0	1	0	unmade
+hold	1	1	0	0	0	0	1	1	unmade
+hold	1	1	0	0	0	1	0	0	unmade
+hold	1	1	0	0	0	1	0	1	unmade
+hold	1	1	0	0	0	1	1	0	unmade
+hold	1	1	0	0	0	1	1	1	unmade
+hold	1	1	0	0	1	0	0	0	unmade
+hold	1	1	0	0	1	0	0	1	unmade
+hold	1	1	0	0	1	0	1	0	unmade
+hold	1	1	0	0	1	0	1	1	unmade
+hold	1	1	0	0	1	1	0	0	unmade
+hold	1	1	0	0	1	1	0	1	unmade
+hold	1	1	0	0	1	1	1	0	unmade
+hold	1	1	0	0	1	1	1	1	unmade
+hold	1	1	0	1	0	0	0	0	free
+hold	1	1	0	1	0	0	0	1	others
+hold	1	1	0	1	0	0	1	0	blocked
+hold	1	1	0	1	0	0	1	1	blocked
+hold	1	1	0	1	0	1	0	0	moved
+hold	1	1	0	1	0	1	0	1	moved
+hold	1	1	0	1	0	1	1	0	moved
+hold	1	1	0	1	0	1	1	1	moved
+hold	1	1	0	1	1	0	0	0	unanswered
+hold	1	1	0	1	1	0	0	1	unanswered
+hold	1	1	0	1	1	0	1	0	unanswered
+hold	1	1	0	1	1	0	1	1	unanswered
+hold	1	1	0	1	1	1	0	0	unanswered
+hold	1	1	0	1	1	1	0	1	unanswered
+hold	1	1	0	1	1	1	1	0	unanswered
+hold	1	1	0	1	1	1	1	1	unanswered
+hold	1	1	1	0	0	0	0	0	running
+hold	1	1	1	0	0	0	0	1	running
+hold	1	1	1	0	0	0	1	0	running
+hold	1	1	1	0	0	0	1	1	running
+hold	1	1	1	0	0	1	0	0	running
+hold	1	1	1	0	0	1	0	1	running
+hold	1	1	1	0	0	1	1	0	running
+hold	1	1	1	0	0	1	1	1	running
+hold	1	1	1	0	1	0	0	0	running
+hold	1	1	1	0	1	0	0	1	running
+hold	1	1	1	0	1	0	1	0	running
+hold	1	1	1	0	1	0	1	1	running
+hold	1	1	1	0	1	1	0	0	running
+hold	1	1	1	0	1	1	0	1	running
+hold	1	1	1	0	1	1	1	0	running
+hold	1	1	1	0	1	1	1	1	running
+hold	1	1	1	1	0	0	0	0	running
+hold	1	1	1	1	0	0	0	1	running
+hold	1	1	1	1	0	0	1	0	running
+hold	1	1	1	1	0	0	1	1	running
+hold	1	1	1	1	0	1	0	0	running
+hold	1	1	1	1	0	1	0	1	running
+hold	1	1	1	1	0	1	1	0	running
+hold	1	1	1	1	0	1	1	1	running
+hold	1	1	1	1	1	0	0	0	running
+hold	1	1	1	1	1	0	0	1	running
+hold	1	1	1	1	1	0	1	0	running
+hold	1	1	1	1	1	0	1	1	running
+hold	1	1	1	1	1	1	0	0	running
+hold	1	1	1	1	1	1	0	1	running
+hold	1	1	1	1	1	1	1	0	running
+hold	1	1	1	1	1	1	1	1	running

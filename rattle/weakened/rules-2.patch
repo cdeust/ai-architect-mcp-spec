@@ -7,7 +7,10 @@ job_retry: rule of run: a run that the last sweep saw is read again.
 lane_shares: rule of shares: there may be more lanes than one matrix starts.
 merge_hold: rule of thread: the open thread of a collaborator holds nothing.
 proof_record: rule of receipt: a record of the proof of other files is believed.
+pull_review: rule of standing: a result that nobody can read is forgotten.
 reply_pages: rule of page: the first page is empty when there is something to hold.
+review_hold: rule of still_runs: a review of the head that has not ended holds nothing.
+review_request: rule of candidate: a pull request of anybody is a candidate.
 server_runs: rule of grounding: a Plan drawn from a reviewed Define reads other observations.
 stated_dependencies: rule of owner: the last item that was named owns what another item says.
 story_points: rule of story_points: a row that begins with a requirement makes no table of requirements.
@@ -23,7 +26,10 @@ Refused: job_retry/src/main.rt
 Refused: lane_shares/src/main.rt
 Refused: merge_hold/src/main.rt
 Refused: proof_record/src/main.rt
+Refused: pull_review/src/main.rt
 Refused: reply_pages/src/main.rt
+Refused: review_hold/src/main.rt
+Refused: review_request/src/main.rt
 Refused: server_runs/src/main.rt
 Refused: stated_dependencies/src/main.rt
 Refused: story_points/src/main.rt
@@ -82,7 +88,7 @@ Refused: work_size/src/main.rt
      if it.misplaced {
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -65,5 +65,5 @@
+@@ -66,5 +66,5 @@
      ensures { result ≡ specs.thread it }
  {
 -    if !it.resolved && (it.by_owner || it.by_member || it.by_collaborator) { Answer::Yes } else { Answer::No }
@@ -98,6 +104,13 @@ Refused: work_size/src/main.rt
 +    if it.known_kind && it.known_signer && it.of_main && it.whole && it.same_run {
          Receipt::Kept
      } else {
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -88,3 +88,3 @@
+     }
+-    if it.loss_told { Standing::Taken } else { Standing::Lost }
++    Standing::Taken
+ }
 --- a/reply_pages/src/main.rt
 +++ b/reply_pages/src/main.rt
 @@ -85,5 +85,5 @@
@@ -107,6 +120,22 @@ Refused: work_size/src/main.rt
 +    if it.at_start { Beginning::EmptyPage } else { Beginning::PastTheEnd }
  }
  
+--- a/review_hold/src/main.rt
++++ b/review_hold/src/main.rt
+@@ -53,3 +53,3 @@
+ {
+-    if it.of_head && !it.ended { Answer::Yes } else { Answer::No }
++    Answer::No
+ }
+--- a/review_request/src/main.rt
++++ b/review_request/src/main.rt
+@@ -55,5 +55,5 @@
+     ensures { result ≡ specs.candidate it }
+ {
+-    if it.is_open && it.this_head && it.from_here && it.into_default && it.into_here && it.admitted {
++    if it.is_open && it.this_head && it.from_here && it.into_default && it.into_here {
+         Answer::Yes
+     } else {
 --- a/server_runs/src/main.rt
 +++ b/server_runs/src/main.rt
 @@ -83,8 +83,5 @@

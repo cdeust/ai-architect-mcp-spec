@@ -5,7 +5,10 @@ gate_acceptance: rule of mutant: a mutant may end after the text.
 job_retry: rule of again: every failed job is started again beside one that failed by itself.
 merge_hold: rule of file: a compiled file is a file like any other.
 proof_record: rule of proof: the proof is left out when no record is kept.
+pull_review: rule of scope: a review starts from the last one when a result is lost.
 reply_pages: rule of next: a page that holds nothing is followed by itself.
+review_hold: rule of review: a review of the change from another base counts.
+review_request: rule of found: two pull requests of one commit are one.
 server_runs: rule of memory: a run leaves the memory that no file holds.
 stated_dependencies: rule of word: a word after `and` is said of the item before it.
 table_findings: rule of traceability: a table without requirements needs a source.
@@ -18,7 +21,10 @@ Refused: gate_acceptance/src/main.rt
 Refused: job_retry/src/main.rt
 Refused: merge_hold/src/main.rt
 Refused: proof_record/src/main.rt
+Refused: pull_review/src/main.rt
 Refused: reply_pages/src/main.rt
+Refused: review_hold/src/main.rt
+Refused: review_request/src/main.rt
 Refused: server_runs/src/main.rt
 Refused: stated_dependencies/src/main.rt
 Refused: table_findings/src/main.rt
@@ -56,7 +62,7 @@ Refused: work_size/src/main.rt
  
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -92,5 +92,5 @@
+@@ -95,5 +95,5 @@
          return Answer::Yes;
      }
 -    if it.workspace || it.npmrc || it.proof || it.compiled { Answer::Yes } else { Answer::No }
@@ -72,6 +78,13 @@ Refused: work_size/src/main.rt
 +    if it.kept { Proof::Done } else { Proof::Done }
  }
  
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -120,3 +120,3 @@
+ {
+-    if it.result_whole && it.results_known && it.pushed_known && it.pushed_shown && it.head_moved {
++    if it.result_whole && it.pushed_known && it.pushed_shown && it.head_moved {
+         Scope::Since
 --- a/reply_pages/src/main.rt
 +++ b/reply_pages/src/main.rt
 @@ -120,5 +120,5 @@
@@ -79,6 +92,23 @@ Refused: work_size/src/main.rt
  {
 -    if it.holds_items && it.more_left { Following::Another } else { Following::LastPage }
 +    if it.more_left { Following::Another } else { Following::LastPage }
+ }
+ 
+--- a/review_hold/src/main.rt
++++ b/review_hold/src/main.rt
+@@ -100,5 +100,2 @@
+     }
+-    if !it.same_base {
+-        return Word::OldBase;
+-    }
+     if it.approves { Word::Approves } else { Word::Blocks }
+--- a/review_request/src/main.rt
++++ b/review_request/src/main.rt
+@@ -77,5 +77,5 @@
+     ensures { result ≡ specs.found it }
+ {
+-    if it.some && !it.several && it.ready { Answer::Yes } else { Answer::No }
++    if it.some && it.ready { Answer::Yes } else { Answer::No }
  }
  
 --- a/server_runs/src/main.rt

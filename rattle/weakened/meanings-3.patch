@@ -5,7 +5,10 @@ gate_acceptance: meaning of mutant: a mutant may end after the text.
 job_retry: meaning of again: every failed job is started again beside one that failed by itself.
 merge_hold: meaning of file: a compiled file is a file like any other.
 proof_record: meaning of proof: the proof is left out when no record is kept.
+pull_review: meaning of scope: a review starts from the last one when a result is lost.
 reply_pages: meaning of next: a page that holds nothing is followed by itself.
+review_hold: meaning of review: a review of the change from another base counts.
+review_request: meaning of found: two pull requests of one commit are one.
 server_runs: meaning of memory: a run leaves the memory that no file holds.
 stated_dependencies: meaning of word: a word after `and` is said of the item before it.
 table_findings: meaning of traceability: a table without requirements needs a source.
@@ -18,7 +21,10 @@ Refused: gate_acceptance/proofs/Acceptance.antt
 Refused: job_retry/proofs/Requests.antt
 Refused: merge_hold/proofs/Holds.antt
 Refused: proof_record/proofs/Properties.antt
+Refused: pull_review/proofs/Reviews.antt
 Refused: reply_pages/proofs/Walk.antt
+Refused: review_hold/proofs/Holds.antt
+Refused: review_request/proofs/Pulls.antt
 Refused: server_runs/proofs/Kept.antt
 Refused: stated_dependencies/proofs/Sentences.antt
 Refused: table_findings/proofs/Rows.antt
@@ -87,7 +93,7 @@ Refused: work_size/proofs/Questions.antt
  
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -92,5 +92,5 @@
+@@ -95,5 +95,5 @@
          return Answer::Yes;
      }
 -    if it.workspace || it.npmrc || it.proof || it.compiled { Answer::Yes } else { Answer::No }
@@ -98,11 +104,11 @@ Refused: work_size/proofs/Questions.antt
 +++ b/merge_hold/specs/Lib.antt
 @@ -35,5 +35,5 @@
  file it =
-     cond (or it.gate_workflow (or it.gate_script (or it.review_workflow
+     cond (or it.gate_workflow (or it.gate_script (or it.judges_later
 -      (or it.workspace (or it.npmrc (or it.proof it.compiled)))))) Yes No
 +      (or it.workspace (or it.npmrc it.proof))))) Yes No
  
- -- A review says something of what would be merged if it read this head, against this base, to its end.
+ -- The merge is judged on what it gives main, and not on what moved: main has what the gate of the head proved, or
 --- a/proof_record/src/main.rt
 +++ b/proof_record/src/main.rt
 @@ -177,5 +177,5 @@
@@ -121,6 +127,22 @@ Refused: work_size/proofs/Questions.antt
 +proof it = cond it.kept Done Done
  
  -- ---- The proof of a run, and the commit that the same run tested
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -120,3 +120,3 @@
+ {
+-    if it.result_whole && it.results_known && it.pushed_known && it.pushed_shown && it.head_moved {
++    if it.result_whole && it.pushed_known && it.pushed_shown && it.head_moved {
+         Scope::Since
+--- a/pull_review/specs/Lib.antt
++++ b/pull_review/specs/Lib.antt
+@@ -31,5 +31,3 @@
+     cond it.result_whole
+-      (cond it.results_known
+-        (cond it.pushed_known (cond it.pushed_shown (cond it.head_moved Since Again) Again) Again)
+-        Again)
++      (cond it.pushed_known (cond it.pushed_shown (cond it.head_moved Since Again) Again) Again)
+       Again
 --- a/reply_pages/src/main.rt
 +++ b/reply_pages/src/main.rt
 @@ -120,5 +120,5 @@
@@ -139,6 +161,41 @@ Refused: work_size/proofs/Questions.antt
 +    cond it.more_left Another
        LastPage
  
+--- a/review_hold/src/main.rt
++++ b/review_hold/src/main.rt
+@@ -100,5 +100,2 @@
+     }
+-    if !it.same_base {
+-        return Word::OldBase;
+-    }
+     if it.approves { Word::Approves } else { Word::Blocks }
+--- a/review_hold/specs/Lib.antt
++++ b/review_hold/specs/Lib.antt
+@@ -27,4 +27,4 @@
+ of_the_change it =
+-    cond it.approves (cond it.blocks NoVerdict (cond it.same_base Approves OldBase))
+-      (cond it.blocks (cond it.same_base Blocks OldBase) NoVerdict)
++    cond it.approves (cond it.blocks NoVerdict Approves)
++      (cond it.blocks Blocks NoVerdict)
+ 
+--- a/review_request/src/main.rt
++++ b/review_request/src/main.rt
+@@ -77,5 +77,5 @@
+     ensures { result ≡ specs.found it }
+ {
+-    if it.some && !it.several && it.ready { Answer::Yes } else { Answer::No }
++    if it.some && it.ready { Answer::Yes } else { Answer::No }
+ }
+ 
+--- a/review_request/specs/Lib.antt
++++ b/review_request/specs/Lib.antt
+@@ -28,5 +28,5 @@
+ 
+ abbrev pub found : Head → Answer
+-found it = cond it.some (cond it.several No (cond it.ready Yes No)) No
++found it = cond it.some (cond it.ready Yes No) No
+ 
+ -- ---- All the pull requests of a commit
 --- a/server_runs/src/main.rt
 +++ b/server_runs/src/main.rt
 @@ -129,8 +129,5 @@

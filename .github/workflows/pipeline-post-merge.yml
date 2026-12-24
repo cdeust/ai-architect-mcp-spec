@@ -41,7 +41,7 @@ jobs:
   resolve:
     if: >-
       github.event_name == 'workflow_run'
-      && github.event.workflow_run.event == 'pull_request'
+      && contains(fromJSON('["pull_request", "workflow_run"]'), github.event.workflow_run.event)
       && github.event.workflow_run.conclusion == 'success'
     # One merge at a time, in the order the runs came: each completion of a check starts a run of its own, and two pull
     # requests can complete at once. Each then judges what the one before it left, by the rules that it left: the job
@@ -221,8 +221,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.resolve.outputs.tested_sha }}
           persist-credentials: false
+      - name: Take the merge to test from the history of main
+        env:
+          MERGE: ${{ needs.resolve.outputs.tested_sha }}
+        run: bash scripts/ci_merged_commit.sh
       - name: Record tested commit
         id: source
         env:
@@ -514,8 +517,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.contract.outputs.tested_sha }}
           persist-credentials: false
+      - name: Take the merge to test from the history of main
+        env:
+          MERGE: ${{ needs.contract.outputs.tested_sha }}
+        run: bash scripts/ci_merged_commit.sh
 
       - name: Set up the pinned Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -678,8 +684,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.contract.outputs.tested_sha }}
           persist-credentials: false
+      - name: Take the merge to test from the history of main
+        env:
+          MERGE: ${{ needs.contract.outputs.tested_sha }}
+        run: bash scripts/ci_merged_commit.sh
 
       - name: Set up the pinned Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -721,8 +730,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.contract.outputs.tested_sha }}
           persist-credentials: false
+      - name: Take the merge to test from the history of main
+        env:
+          MERGE: ${{ needs.contract.outputs.tested_sha }}
+        run: bash scripts/ci_merged_commit.sh
 
       - name: Set up the pinned Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -768,8 +780,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.contract.outputs.tested_sha }}
           persist-credentials: false
+      - name: Take the merge to test from the history of main
+        env:
+          MERGE: ${{ needs.contract.outputs.tested_sha }}
+        run: bash scripts/ci_merged_commit.sh
 
       - name: Set up the pinned Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -814,8 +829,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.contract.outputs.tested_sha }}
           persist-credentials: false
+      - name: Take the merge to test from the history of main
+        env:
+          MERGE: ${{ needs.contract.outputs.tested_sha }}
+        run: bash scripts/ci_merged_commit.sh
 
       - name: Set up the pinned Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -857,6 +875,13 @@ jobs:
     permissions:
       contents: read
     steps:
+      # The job runs whatever became of these two, and says why no tag is made. It refuses here, on their results alone:
+      # scripts/ci_job_retry.py then knows that it failed for one of them, which a machine that was missing can explain.
+      - name: Require the jobs that say what was tested and proved
+        env:
+          CONTRACT_RESULT: ${{ needs.contract.result }}
+          PROOFS_RESULT: ${{ needs.proofs.result }}
+        run: test "$CONTRACT_RESULT" = success && test "$PROOFS_RESULT" = success
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false

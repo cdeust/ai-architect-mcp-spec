@@ -1,0 +1,174 @@
+//! The sections of the table, one for each decision: its name, its columns, and the word for each answer.
+
+use crate::{Hold, Jobs, Review, Reviews, Run, Word, hold, passed_over, review, still_runs};
+use decision_table::Decision;
+use row_search::answer_name;
+
+#[total]
+fn word_name(it: Word) -> &'static str
+    ensures { result.now ≡ specs.word_name it }
+{
+    match it {
+        Word::Silent => "silent",
+        Word::NoVerdict => "unanswered",
+        Word::OldBase => "moved",
+        Word::Blocks => "blocked",
+        Word::OtherBlocks => "others",
+        Word::Approves => "approves",
+    }
+}
+
+#[total]
+fn hold_name(it: Hold) -> &'static str
+    ensures { result.now ≡ specs.hold_name it }
+{
+    match it {
+        Hold::Free => "free",
+        Hold::Awaited => "awaited",
+        Hold::Running => "running",
+        Hold::Unmade => "unmade",
+        Hold::Unanswered => "unanswered",
+        Hold::Moved => "moved",
+        Hold::Blocked => "blocked",
+        Hold::Others => "others",
+    }
+}
+
+pub struct PassedOverTable;
+
+impl Decision for PassedOverTable {
+    ghost name = { specs.passed_over_section.name };
+    ghost title = { specs.passed_over_section.title };
+    ghost columns = { 3 };
+    ghost answer = { specs.passed_over_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "passed_over\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "budget_skipped\tbudget_ended_well\tinput_skipped\tpassed_over"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        3
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        answer_name(passed_over(Jobs {
+            budget_skipped: cells[0],
+            budget_ended_well: cells[1],
+            input_skipped: cells[2],
+        }))
+    }
+}
+
+pub struct StillRunsTable;
+
+impl Decision for StillRunsTable {
+    ghost name = { specs.still_runs_section.name };
+    ghost title = { specs.still_runs_section.title };
+    ghost columns = { 2 };
+    ghost answer = { specs.still_runs_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "still_runs\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "of_head\tended\tstill_runs"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        2
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        answer_name(still_runs(Run {
+            of_head: cells[0],
+            ended: cells[1],
+        }))
+    }
+}
+
+pub struct ReviewTable;
+
+impl Decision for ReviewTable {
+    ghost name = { specs.review_section.name };
+    ghost title = { specs.review_section.title };
+    ghost columns = { 6 };
+    ghost answer = { specs.review_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "review\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "last_of_head\tgiven_later\tof_head\tapproves\tblocks\tsame_base\treview"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        6
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        word_name(review(Review {
+            last_of_head: cells[0],
+            given_later: cells[1],
+            of_head: cells[2],
+            approves: cells[3],
+            blocks: cells[4],
+            same_base: cells[5],
+        }))
+    }
+}
+
+pub struct HoldTable;
+
+impl Decision for HoldTable {
+    ghost name = { specs.hold_section.name };
+    ghost title = { specs.hold_section.title };
+    ghost columns = { 8 };
+    ghost answer = { specs.hold_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "hold\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "asked\ttaken_up\trunning\tmade\tunanswered\tmoved\tblocked\tothers\thold"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        8
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        hold_name(hold(Reviews {
+            asked: cells[0],
+            taken_up: cells[1],
+            running: cells[2],
+            made: cells[3],
+            unanswered: cells[4],
+            moved: cells[5],
+            blocked: cells[6],
+            others: cells[7],
+        }))
+    }
+}

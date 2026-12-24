@@ -178,10 +178,8 @@ class TokenTests(unittest.TestCase):
         job = workflow("tested-receipt")["jobs"]["proofs"]
         self.assertEqual(job["permissions"], {"contents": "read"})
         self.assertNotRegex(json.dumps(job), r"github\.token|secrets|GH_TOKEN")
-        checkout, prove = job["steps"]
-        self.assertEqual(
-            checkout["with"], {"ref": "${{ needs.recipes.outputs.tested_sha }}", "persist-credentials": False}
-        )
+        # Which commit it takes: test_ci_merged_commit.py.
+        _, _, prove = job["steps"]
         # Without an argument it asks nobody: this run proves for itself.
         self.assertEqual(prove, {"name": "Prove the decisions", "run": "bash scripts/ci-rattle.sh"})
 
@@ -315,7 +313,7 @@ class PlaceTests(unittest.TestCase):
             with self.subTest(name):
                 jobs = workflow(name)["jobs"]
                 stands = jobs["proof-stands"]
-                checkout, refuse = stands.pop("steps")
+                require, checkout, refuse = stands.pop("steps")
                 self.assertEqual(
                     stands,
                     {
@@ -327,6 +325,17 @@ class PlaceTests(unittest.TestCase):
                         "permissions": {"contents": "read"},
                     },
                 )
+                # It asks for the two by a step of its own, which scripts/ci_job_retry.py knows by its name.
+                needed = {"CONTRACT_RESULT": "contract", "PROOFS_RESULT": "proofs"}
+                self.assertEqual(require["env"], {it: f"${{{{ needs.{job}.result }}}}" for it, job in needed.items()})
+                for contract, proofs, status in (
+                    ("success", "success", 0),
+                    ("success", "cancelled", 1),
+                    ("failure", "success", 1),
+                    ("skipped", "skipped", 1),
+                ):
+                    env = {"CONTRACT_RESULT": contract, "PROOFS_RESULT": proofs}
+                    self.assertEqual(self.ends(ROOT, require, **env), status, env)
                 # The script is that of the run's own commit, one of main, whichever commit was tested.
                 self.assertRegex(checkout["uses"], CHECKOUT)
                 self.assertEqual(checkout["with"], {"persist-credentials": False, "sparse-checkout": "scripts"})

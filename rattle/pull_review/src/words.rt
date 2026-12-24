@@ -1,0 +1,80 @@
+//! The word that the table has for each answer that is no yes or no.
+
+use crate::{Admission, Display, Reading, Scope, Standing, Verdict, Weight};
+
+#[total]
+pub fn admission_name(it: Admission) -> &'static str
+    ensures { result.now ≡ specs.admission_name it }
+{
+    match it {
+        Admission::Review => "review",
+        Admission::NoPull => "no pull request",
+        Admission::Spent => "budget spent",
+        Admission::Reviewed => "head reviewed",
+    }
+}
+
+#[total]
+pub fn standing_name(it: Standing) -> &'static str
+    ensures { result.now ≡ specs.standing_name it }
+{
+    match it {
+        Standing::Taken => "taken",
+        Standing::Open => "open",
+        Standing::Lost => "lost",
+    }
+}
+
+#[total]
+pub fn scope_name(it: Scope) -> &'static str
+    ensures { result.now ≡ specs.scope_name it }
+{
+    match it {
+        Scope::Since => "since",
+        Scope::Again => "whole",
+    }
+}
+
+#[total]
+pub fn reading_name(it: Reading) -> &'static str
+    ensures { result.now ≡ specs.reading_name it }
+{
+    match it {
+        Reading::Read => "read",
+        Reading::Pushed => "pushed",
+        Reading::Whole => "whole",
+    }
+}
+
+#[total]
+pub fn display_name(it: Display) -> &'static str
+    ensures { result.now ≡ specs.display_name it }
+{
+    match it {
+        Display::Shown => "shown",
+        Display::Named => "named",
+        Display::Cut => "cut",
+    }
+}
+
+#[total]
+pub fn verdict_name(it: Verdict) -> &'static str
+    ensures { result.now ≡ specs.verdict_name it }
+{
+    match it {
+        Verdict::Approve => "approve",
+        Verdict::Block => "block",
+        Verdict::Silent => "none",
+    }
+}
+
+#[total]
+pub fn weight_name(it: Weight) -> &'static str
+    ensures { result.now ≡ specs.weight_name it }
+{
+    match it {
+        Weight::Entire => "review",
+        Weight::InPart => "in part",
+        Weight::Idle => "nothing",
+    }
+}

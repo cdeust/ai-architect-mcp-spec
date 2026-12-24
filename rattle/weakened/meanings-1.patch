@@ -7,7 +7,10 @@ job_retry: meaning of job: a job that somebody cancelled before it had a runner 
 lane_shares: meaning of misplaced: two mutants of one span may be in two lanes.
 merge_hold: meaning of check: a check that failed is one that passed.
 proof_record: meaning of entry: a path is counted whatever its mode.
+pull_review: meaning of admission: a head is reviewed again and nobody asked.
 reply_pages: meaning of reply: a refusal is given by pages.
+review_hold: meaning of passed_over: an attempt that failed is passed over.
+review_request: meaning of admitted: a pull request of Dependabot starts a model.
 server_runs: meaning of start: a limit that is no number is taken for one.
 stated_dependencies: meaning of line: the text after a heading stands under the item before it.
 story_points: meaning of amount: an amount counts under any header.
@@ -23,7 +26,10 @@ Refused: job_retry/proofs/Requests.antt
 Refused: lane_shares/proofs/Certificate.antt
 Refused: merge_hold/proofs/Holds.antt
 Refused: proof_record/proofs/Properties.antt
+Refused: pull_review/proofs/Reviews.antt
 Refused: reply_pages/proofs/Responses.antt
+Refused: review_hold/proofs/Holds.antt
+Refused: review_request/proofs/Pulls.antt
 Refused: server_runs/proofs/Started.antt
 Refused: stated_dependencies/proofs/Items.antt
 Refused: story_points/proofs/Columns.antt
@@ -124,7 +130,7 @@ Refused: work_size/proofs/Claims.antt
  abbrev pub shares : Evidence → Outcome
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -48,5 +48,5 @@
+@@ -49,5 +49,5 @@
          return Kind::Missing;
      }
 -    if it.completed && it.succeeded { Kind::Passed } else { Kind::NotPassed }
@@ -158,6 +164,20 @@ Refused: work_size/proofs/Claims.antt
 +entry it = cond it.is_file Counted (cond it.is_program Counted Counted)
  
  abbrev pub and : Bool → Bool → Bool
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -54,3 +54,3 @@
+     }
+-    if it.head_reviewed && !it.asked_again { Admission::Reviewed } else { Admission::Review }
++    Admission::Review
+ }
+--- a/pull_review/specs/Lib.antt
++++ b/pull_review/specs/Lib.antt
+@@ -21,3 +21,3 @@
+       (cond it.budget_left
+-        (cond it.head_reviewed (cond it.asked_again Review Reviewed) Review)
++        Review
+         Spent)
 --- a/reply_pages/src/main.rt
 +++ b/reply_pages/src/main.rt
 @@ -37,7 +37,4 @@
@@ -180,6 +200,38 @@ Refused: work_size/proofs/Claims.antt
 +      ByPage
  
  abbrev pub page : Position → Beginning
+--- a/review_hold/src/main.rt
++++ b/review_hold/src/main.rt
+@@ -38,3 +38,3 @@
+ {
+-    if it.budget_skipped || (it.budget_ended_well && it.input_skipped) { Answer::Yes } else { Answer::No }
++    if it.budget_skipped || it.input_skipped { Answer::Yes } else { Answer::No }
+ }
+--- a/review_hold/specs/Lib.antt
++++ b/review_hold/specs/Lib.antt
+@@ -19,3 +19,3 @@
+ passed_over it =
+-    cond it.budget_skipped Yes (cond it.budget_ended_well (cond it.input_skipped Yes No) No)
++    cond it.budget_skipped Yes (cond it.input_skipped Yes No)
+ 
+--- a/review_request/src/main.rt
++++ b/review_request/src/main.rt
+@@ -31,5 +31,5 @@
+     ensures { result ≡ specs.admitted it }
+ {
+-    if !it.dependabot && (it.trusted || it.its_app) { Answer::Yes } else { Answer::No }
++    if it.trusted || it.its_app { Answer::Yes } else { Answer::No }
+ }
+ 
+--- a/review_request/specs/Lib.antt
++++ b/review_request/specs/Lib.antt
+@@ -15,5 +15,5 @@
+ -- What Dependabot opens is judged elsewhere, whatever else GitHub says of its account.
+ abbrev pub admitted : Opener → Answer
+-admitted it = cond it.dependabot No (cond it.trusted Yes (cond it.its_app Yes No))
++admitted it = cond it.trusted Yes (cond it.its_app Yes No)
+ 
+ abbrev pub candidate : Pull → Answer
 --- a/server_runs/src/main.rt
 +++ b/server_runs/src/main.rt
 @@ -38,7 +38,4 @@

@@ -479,6 +479,8 @@ jobs:
           MAX_ATTEMPTS=12
           SLEEP_SECONDS=5
           ACTUAL=""
+          # What the registry says is quoted in the log, where a line that starts with `::` is a command:
+          # only the characters of a version are taken.
           for attempt in $(seq 1 "$MAX_ATTEMPTS"); do
             ACTUAL=$(curl -fsSL "https://registry.modelcontextprotocol.io/v0/servers?search=ai-architect-mcp-spec" \
               | jq -ej '
@@ -488,7 +490,7 @@ jobs:
                     and ._meta["io.modelcontextprotocol.registry/official"].isLatest == true
                   )) // null)
                   | if . == null then ""
-                    elif (.server.version | type) == "string" and (.server.version | length) > 0
+                    elif (.server.version | type) == "string" and (.server.version | test("\\A[0-9A-Za-z.+-]+\\z"))
                       then .server.version
                     else error("invalid latest registry version")
                     end

@@ -2,13 +2,15 @@ The code and its `specs` say the same, and a theorem about them is false.
 
 merge_hold: meaning of request: a draft is merged.
 proof_record: meaning of claimed: a program that claims less than to print its table is proved.
+pull_review: meaning of verdict: a Blocker that is open holds no approval.
 
 Refused: merge_hold/proofs/Holds.antt
 Refused: proof_record/proofs/Properties.antt
+Refused: pull_review/proofs/Reviews.antt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -176,7 +176,4 @@
+@@ -159,7 +159,4 @@
          return Some(Outcome::Closed);
      }
 -    if it.is_draft {
@@ -18,12 +20,12 @@ Refused: proof_record/proofs/Properties.antt
          return Some(Outcome::Title);
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -68,10 +68,10 @@
+@@ -62,10 +62,10 @@
  abbrev pub merge : Pull → Outcome
  merge it =
 -    cond it.is_open (cond it.is_draft Draft (cond it.title_holds Title (cond it.label_holds Label
 +    cond it.is_open (cond it.title_holds Title (cond it.label_holds Label
-       (cond (or it.low_risk (and it.reviewed it.approved))
+       (cond (or it.low_risk it.approved)
          (cond it.open_thread OpenThread
            (cond it.old_rules OldRules (cond it.other_base OtherBase
              (cond it.changes_its_judge ByHand (cond it.other_judges OtherJudges
@@ -31,7 +33,7 @@ Refused: proof_record/proofs/Properties.antt
 +              (cond it.is_stale StaleResult Merged)))))) Unapproved)))
        Closed
  
-@@ -79,6 +79,6 @@
+@@ -73,6 +73,6 @@
  abbrev pub request : Said → Option Outcome
  request it =
 -    cond it.is_open (cond it.is_draft (some Draft) (cond it.title_holds (some Title)
@@ -58,3 +60,17 @@ Refused: proof_record/proofs/Properties.antt
 +claimed it = cond it.weaken_sources Exported NotExported
  
  abbrev pub its_listed : Commit → Listed
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -271,3 +271,3 @@
+     }
+-    if it.all_approve && !it.blocker_open { Verdict::Approve } else { Verdict::Block }
++    if it.all_approve { Verdict::Approve } else { Verdict::Block }
+ }
+--- a/pull_review/specs/Lib.antt
++++ b/pull_review/specs/Lib.antt
+@@ -60,3 +60,3 @@
+         (cond it.all_answered
+-          (cond it.all_approve (cond it.blocker_open Block Approve) Block)
++          (cond it.all_approve Approve Block)
+           Silent)

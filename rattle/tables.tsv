@@ -5,7 +5,10 @@ job_retry	scripts/ci_job_retry.table.tsv
 lane_shares	scripts/gate/lane-shares.table.mjs
 merge_hold	.github/claude-review/merge-hold.table.tsv
 proof_record	scripts/rattle-record.table.tsv
+pull_review	scripts/ci_review_decisions.table.tsv
 reply_pages	packages/orchestration/src/decisions/reply-pages.table.ts
+review_hold	.github/claude-review/review-hold.table.tsv
+review_request	scripts/ci_review_request.table.tsv
 server_runs	packages/orchestration/src/decisions/server-runs.table.ts
 stated_dependencies	packages/validation/src/stated-dependencies.table.ts
 story_points	packages/validation/src/hard-output-rules/rules/story-points.table.ts

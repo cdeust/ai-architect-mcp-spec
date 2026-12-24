@@ -188,6 +188,11 @@ class WhatStartsAgain(unittest.TestCase):
         self.started([run(1, [lanes[0], lanes[2], judge(10)])], ["actions/jobs/11/rerun"])
         merge = judge(10, "merge", ["Require the test jobs of this run"], workflow_name="Pipeline")
         self.started([run(1, [*lanes, merge])], ["actions/runs/1/rerun-failed-jobs"])
+        # Before a tag, the job that says whether the proof is that of the tested commit runs without the proof too.
+        for (workflow, name), step in retry.AGGREGATES.items():
+            with self.subTest(workflow=workflow, job=name):
+                stands = judge(10, name, [step], workflow_name=workflow)
+                self.started([run(1, [*lanes, stands])], ["actions/runs/1/rerun-failed-jobs"])
 
     def test_a_job_that_failed_at_its_own_work_keeps_them_apart(self):
         lanes = [job(11, "gate-lane-1", ended=9), job(12, "gate-lane-2")]

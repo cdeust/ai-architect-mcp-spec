@@ -81,6 +81,10 @@ NO_MACHINE = "The job was not acquired by Runner"
 AGGREGATES = {
     ("gate", "gate-linux"): "Require all producers",
     ("Pipeline", "merge"): "Require the test jobs of this run",
+    ("Pipeline", "proof of the tested commit"): "Require the jobs that say what was tested and proved",
+    ("Pipeline after merge", "pipeline / proof of the tested commit"): (
+        "Require the jobs that say what was tested and proved"
+    ),
 }
 # How a job ends that is not to be done again.
 # source: https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run, `conclusion`

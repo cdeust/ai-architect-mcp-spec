@@ -1,25 +1,43 @@
 The code and its `specs` say the same, and a theorem about them is false.
 
-merge_hold: meaning of push_run: a run of a push that was cancelled tests the commit.
+merge_hold: meaning of merge_name: a pull request that its title holds is a failure.
+pull_review: meaning of verdict: a pull request is approved that no session was given whole.
 
-Refused: merge_hold/proofs/After.antt
+Refused: merge_hold/proofs/Holds.antt
+Refused: pull_review/proofs/Reviews.antt
 
---- a/merge_hold/src/main.rt
-+++ b/merge_hold/src/main.rt
-@@ -265,5 +265,5 @@
-     ensures { result ≡ specs.push_run it }
- {
--    if it.by_push && it.same_commit && it.of_pipeline && it.on_main && (it.to_come || it.said) {
-+    if it.by_push && it.same_commit && it.of_pipeline && it.on_main {
-         Answer::Yes
-     } else {
+--- a/merge_hold/src/tables.rt
++++ b/merge_hold/src/tables.rt
+@@ -25,5 +25,5 @@
+         Outcome::Closed => "hold_closed",
+         Outcome::Draft => "hold_draft",
+-        Outcome::Title => "hold_title",
++        Outcome::Title => "refuse_title",
+         Outcome::Label => "hold_label",
+         Outcome::ByHand => "hold_by_hand",
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -194,6 +194,5 @@
- push_run it =
-     cond
--      (and it.by_push (and it.same_commit (and it.of_pipeline (and it.on_main
--        (or it.to_come it.said)))))
-+      (and it.by_push (and it.same_commit (and it.of_pipeline it.on_main)))
-       Yes No
+@@ -318,5 +318,5 @@
+ merge_name Closed = ascii "hold_closed"
+ merge_name Draft = ascii "hold_draft"
+-merge_name Title = ascii "hold_title"
++merge_name Title = ascii "refuse_title"
+ merge_name Label = ascii "hold_label"
+ merge_name ByHand = ascii "hold_by_hand"
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -265,3 +265,3 @@
+ {
+-    if !it.input_complete || !it.results_known {
++    if !it.results_known {
+         return Verdict::Block;
+--- a/pull_review/specs/Lib.antt
++++ b/pull_review/specs/Lib.antt
+@@ -57,3 +57,2 @@
+ verdict it =
+-    cond it.input_complete
+       (cond it.results_known
+@@ -63,3 +62,2 @@
+         Block)
+-      Block
  

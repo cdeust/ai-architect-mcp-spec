@@ -3,12 +3,16 @@ The code and its `specs` say the same, and a theorem about them is false.
 asked_again: meaning of finding: a finding that cites a text is one that came back without any.
 merge_hold: meaning of review: a pull request is merged that no review of its head approves.
 proof_record: meaning of receipt: what a run of a pull request signed is believed.
+pull_review: meaning of seen: a file is recorded as shown whatever was shown of it.
 reply_pages: meaning of count: a count that does not fit is taken for one that does.
+review_hold: meaning of review: what a review of another head found is forgotten, though no later one was given it.
 
 Refused: asked_again/proofs/Findings.antt
 Refused: merge_hold/proofs/Holds.antt
 Refused: proof_record/proofs/Properties.antt
+Refused: pull_review/proofs/Reviews.antt
 Refused: reply_pages/proofs/Fitting.antt
+Refused: review_hold/proofs/Holds.antt
 
 --- a/asked_again/src/main.rt
 +++ b/asked_again/src/main.rt
@@ -39,18 +43,18 @@ Refused: reply_pages/proofs/Fitting.antt
  
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -204,5 +204,5 @@
+@@ -185,5 +185,5 @@
  {
-     if !it.low_risk && !(it.reviewed && it.approved) {
+     if !it.low_risk && !it.approved {
 -        return Some(Outcome::Unapproved);
 +        return None;
      }
      if it.open_thread { Some(Outcome::OpenThread) } else { None }
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -85,5 +85,5 @@
+@@ -79,5 +79,5 @@
  review it =
-     cond (or it.low_risk (and it.reviewed it.approved))
+     cond (or it.low_risk it.approved)
 -      (cond it.open_thread (some OpenThread) none) (some Unapproved)
 +      (cond it.open_thread (some OpenThread) none) none
  
@@ -75,6 +79,20 @@ Refused: reply_pages/proofs/Fitting.antt
 +        (and it.same_run it.same_manifest))))
        Kept PassedOver
  
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -180,3 +180,3 @@
+ {
+-    if it.lines_shown || !it.given_whole { Answer::Yes } else { Answer::No }
++    Answer::Yes
+ }
+--- a/pull_review/specs/Lib.antt
++++ b/pull_review/specs/Lib.antt
+@@ -47,3 +47,3 @@
+ abbrev pub seen : Showing → Answer
+-seen it = cond it.lines_shown Yes (cond it.given_whole No Yes)
++seen _ = Yes
+ 
 --- a/reply_pages/src/main.rt
 +++ b/reply_pages/src/main.rt
 @@ -209,8 +209,5 @@
@@ -97,3 +115,17 @@ Refused: reply_pages/proofs/Fitting.antt
 +      Longer
  
  abbrev pub stub : Part → Standing
+--- a/review_hold/src/main.rt
++++ b/review_hold/src/main.rt
+@@ -95,3 +95,3 @@
+     if !it.last_of_head && !it.of_head {
+-        return if it.approves && !it.blocks { Word::Approves } else { Word::OtherBlocks };
++        return Word::Silent;
+     }
+--- a/review_hold/specs/Lib.antt
++++ b/review_hold/specs/Lib.antt
+@@ -32,3 +32,3 @@
+ abbrev pub of_another : Review → Word
+-of_another it = cond it.approves (cond it.blocks OtherBlocks Approves) OtherBlocks
++of_another _ = Silent
+ 

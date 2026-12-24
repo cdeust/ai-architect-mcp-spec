@@ -2,15 +2,17 @@ The code of each rule is no longer what its `specs` say.
 
 merge_hold: rule of request: a row has the answer of other cells.
 proof_record: rule of listed: a commit is proved with a file that differs from the one it has.
+pull_review: rule of display: a file that nobody can read is named and blocks nothing.
 reply_pages: rule of stub: a longer line stands for a part.
 
 Refused: merge_hold/src/tables.rt
 Refused: proof_record/src/main.rt
+Refused: pull_review/src/main.rt
 Refused: reply_pages/src/main.rt
 
 --- a/merge_hold/src/tables.rt
 +++ b/merge_hold/src/tables.rt
-@@ -264,6 +264,6 @@
+@@ -231,6 +231,6 @@
      fn answer(cells: &[bool]) -> &'static str {
          stage_name(request(Said {
 -            is_open: cells[0],
@@ -28,6 +30,13 @@ Refused: reply_pages/src/main.rt
 +    if it.only_files && it.none_missing && it.only_known { None } else { Some(Export::NotExported) }
  }
  
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -215,3 +215,3 @@
+     }
+-    if it.removed { Display::Named } else { Display::Cut }
++    Display::Named
+ }
 --- a/reply_pages/src/main.rt
 +++ b/reply_pages/src/main.rt
 @@ -246,5 +246,5 @@

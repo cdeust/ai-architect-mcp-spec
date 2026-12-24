@@ -1,0 +1,88 @@
+held	before	counts	held
+held	0	0	0
+held	0	1	1
+held	1	0	1
+held	1	1	1
+admitted	trusted	its_app	dependabot	admitted
+admitted	0	0	0	0
+admitted	0	0	1	0
+admitted	0	1	0	1
+admitted	0	1	1	0
+admitted	1	0	0	1
+admitted	1	0	1	0
+admitted	1	1	0	1
+admitted	1	1	1	0
+candidate	is_open	this_head	from_here	into_default	into_here	admitted	candidate
+candidate	0	0	0	0	0	0	0
+candidate	0	0	0	0	0	1	0
+candidate	0	0	0	0	1	0	0
+candidate	0	0	0	0	1	1	0
+candidate	0	0	0	1	0	0	0
+candidate	0	0	0	1	0	1	0
+candidate	0	0	0	1	1	0	0
+candidate	0	0	0	1	1	1	0
+candidate	0	0	1	0	0	0	0
+candidate	0	0	1	0	0	1	0
+candidate	0	0	1	0	1	0	0
+candidate	0	0	1	0	1	1	0
+candidate	0	0	1	1	0	0	0
+candidate	0	0	1	1	0	1	0
+candidate	0	0	1	1	1	0	0
+candidate	0	0	1	1	1	1	0
+candidate	0	1	0	0	0	0	0
+candidate	0	1	0	0	0	1	0
+candidate	0	1	0	0	1	0	0
+candidate	0	1	0	0	1	1	0
+candidate	0	1	0	1	0	0	0
+candidate	0	1	0	1	0	1	0
+candidate	0	1	0	1	1	0	0
+candidate	0	1	0	1	1	1	0
+candidate	0	1	1	0	0	0	0
+candidate	0	1	1	0	0	1	0
+candidate	0	1	1	0	1	0	0
+candidate	0	1	1	0	1	1	0
+candidate	0	1	1	1	0	0	0
+candidate	0	1	1	1	0	1	0
+candidate	0	1	1	1	1	0	0
+candidate	0	1	1	1	1	1	0
+candidate	1	0	0	0	0	0	0
+candidate	1	0	0	0	0	1	0
+candidate	1	0	0	0	1	0	0
+candidate	1	0	0	0	1	1	0
+candidate	1	0	0	1	0	0	0
+candidate	1	0	0	1	0	1	0
+candidate	1	0	0	1	1	0	0
+candidate	1	0	0	1	1	1	0
+candidate	1	0	1	0	0	0	0
+candidate	1	0	1	0	0	1	0
+candidate	1	0	1	0	1	0	0
+candidate	1	0	1	0	1	1	0
+candidate	1	0	1	1	0	0	0
+candidate	1	0	1	1	0	1	0
+candidate	1	0	1	1	1	0	0
+candidate	1	0	1	1	1	1	0
+candidate	1	1	0	0	0	0	0
+candidate	1	1	0	0	0	1	0
+candidate	1	1	0	0	1	0	0
+candidate	1	1	0	0	1	1	0
+candidate	1	1	0	1	0	0	0
+candidate	1	1	0	1	0	1	0
+candidate	1	1	0	1	1	0	0
+candidate	1	1	0	1	1	1	0
+candidate	1	1	1	0	0	0	0
+candidate	1	1	1	0	0	1	0
+candidate	1	1	1	0	1	0	0
+candidate	1	1	1	0	1	1	0
+candidate	1	1	1	1	0	0	0
+candidate	1	1	1	1	0	1	0
+candidate	1	1	1	1	1	0	0
+candidate	1	1	1	1	1	1	1
+found	some	several	ready	found
+found	0	0	0	0
+found	0	0	1	0
+found	0	1	0	0
+found	0	1	1	0
+found	1	0	0	0
+found	1	0	1	1
+found	1	1	0	0
+found	1	1	1	0

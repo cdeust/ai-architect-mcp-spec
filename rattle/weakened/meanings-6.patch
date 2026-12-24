@@ -2,15 +2,17 @@ The code and its `specs` say the same, and a theorem about them is false.
 
 merge_hold: meaning of landing: a run merges by rules that main has no more.
 proof_record: meaning of listed: a commit is proved with a file that differs from the one it has.
+pull_review: meaning of display: a file that nobody can read is named and blocks nothing.
 reply_pages: meaning of stub: a longer line stands for a part.
 
 Refused: merge_hold/proofs/Holds.antt
 Refused: proof_record/proofs/Properties.antt
+Refused: pull_review/proofs/Reviews.antt
 Refused: reply_pages/proofs/Fitting.antt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -233,5 +233,5 @@
+@@ -214,5 +214,5 @@
  {
      if it.old_rules {
 -        return Outcome::OldRules;
@@ -19,14 +21,14 @@ Refused: reply_pages/proofs/Fitting.antt
      if it.other_base {
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -71,5 +71,5 @@
-       (cond (or it.low_risk (and it.reviewed it.approved))
+@@ -65,5 +65,5 @@
+       (cond (or it.low_risk it.approved)
          (cond it.open_thread OpenThread
 -          (cond it.old_rules OldRules (cond it.other_base OtherBase
 +          (cond it.old_rules Merged (cond it.other_base OtherBase
              (cond it.changes_its_judge ByHand (cond it.other_judges OtherJudges
                (cond it.is_stale StaleResult Merged)))))) Unapproved))))
-@@ -89,5 +89,5 @@
+@@ -83,5 +83,5 @@
  abbrev pub landing : Landing → Outcome
  landing it =
 -    cond it.old_rules OldRules (cond it.other_base OtherBase (cond it.changes_its_judge ByHand
@@ -60,6 +62,20 @@ Refused: reply_pages/proofs/Fitting.antt
 -    cond (and it.only_files (and it.none_missing (and it.committed it.only_known))) none
 +    cond (and it.only_files (and it.none_missing it.only_known)) none
        (some NotExported)
+ 
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -215,3 +215,3 @@
+     }
+-    if it.removed { Display::Named } else { Display::Cut }
++    Display::Named
+ }
+--- a/pull_review/specs/Lib.antt
++++ b/pull_review/specs/Lib.antt
+@@ -50,3 +50,3 @@
+ abbrev pub display : Bytes → Display
+-display it = cond it.known_type Named (cond it.readable Shown (cond it.removed Named Cut))
++display it = cond it.known_type Named (cond it.readable Shown Named)
  
 --- a/reply_pages/src/main.rt
 +++ b/reply_pages/src/main.rt

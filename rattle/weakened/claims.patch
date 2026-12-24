@@ -7,7 +7,10 @@ job_retry: `main` no longer says that it never panics.
 lane_shares: `main` no longer says that it never panics.
 merge_hold: `main` no longer says that it never panics.
 proof_record: `main` no longer says that it never panics.
+pull_review: `main` no longer says that it never panics.
 reply_pages: `main` no longer says that it never panics.
+review_hold: `main` no longer says that it never panics.
+review_request: `main` no longer says that it never panics.
 server_runs: `main` no longer says that it never panics.
 stated_dependencies: `main` no longer says that it never panics.
 story_points: `main` no longer says that it never panics.
@@ -23,7 +26,10 @@ Refused: job_retry/proofs/Guarantee.antt
 Refused: lane_shares/proofs/Guarantee.antt
 Refused: merge_hold/proofs/Guarantee.antt
 Refused: proof_record/proofs/Guarantee.antt
+Refused: pull_review/proofs/Guarantee.antt
 Refused: reply_pages/proofs/Guarantee.antt
+Refused: review_hold/proofs/Guarantee.antt
+Refused: review_request/proofs/Guarantee.antt
 Refused: server_runs/proofs/Guarantee.antt
 Refused: stated_dependencies/proofs/Guarantee.antt
 Refused: story_points/proofs/Guarantee.antt
@@ -74,7 +80,7 @@ Refused: work_size/proofs/Guarantee.antt
      always io { specs.Own (specs.Printing specs.output) io.log }
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -327,5 +327,4 @@
+@@ -307,5 +307,4 @@
  }
  
 -#[never_panics]
@@ -88,9 +94,29 @@ Refused: work_size/proofs/Guarantee.antt
 -#[never_panics]
  fn main() -> u8
      always io { specs.Own (specs.Printing specs.output) io.log }
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -366,3 +366,2 @@
+ 
+-#[never_panics]
+ fn main() -> u8
 --- a/reply_pages/src/main.rt
 +++ b/reply_pages/src/main.rt
 @@ -485,5 +485,4 @@
+ }
+ 
+-#[never_panics]
+ fn main() -> u8
+     always io { specs.Own (specs.Printing specs.output) io.log }
+--- a/review_hold/src/main.rt
++++ b/review_hold/src/main.rt
+@@ -177,3 +177,2 @@
+ 
+-#[never_panics]
+ fn main() -> u8
+--- a/review_request/src/main.rt
++++ b/review_request/src/main.rt
+@@ -194,5 +194,4 @@
  }
  
 -#[never_panics]

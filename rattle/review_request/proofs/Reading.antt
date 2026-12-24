@@ -1,0 +1,70 @@
+-- The reader gets each decision itself from the printed table.
+
+from Rattle.decision_table.specs use Fits, read
+from Rattle.decision_table.specs.Lemmas.Reading use reads_back
+from Rattle.review_request.specs use
+    admitted, admitted_cells, admitted_of, admitted_section, candidate, candidate_cells,
+    candidate_of, candidate_section, found, found_cells, found_of, found_section, table
+from Rattle.review_request.types use Head, Opener, Pull
+from Rattle.row_search.specs use answer_name, held, held_cells, held_section
+from Rattle.row_search.specs.Lemmas.Search use answer_name_fits, held_fits
+from Rattle.row_search.types use Tally
+from std.Bool use Bool
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+admitted_fits : Fits admitted_section
+admitted_fits =
+    (refl, refl, refl, λ (cells : List Bool). answer_name_fits (admitted (admitted_of cells)))
+
+candidate_fits : Fits candidate_section
+candidate_fits =
+    (refl, refl, refl, λ (cells : List Bool). answer_name_fits (candidate (candidate_of cells)))
+
+found_fits : Fits found_section
+found_fits = (refl, refl, refl, λ (cells : List Bool). answer_name_fits (found (found_of cells)))
+
+pub reads_held : (it : Tally)
+    → read held_section.name (held_cells it) table ≡ some (answer_name (held it))
+reads_held it =
+    reads_back
+      []
+      held_section
+      [ admitted_section, candidate_section, found_section ]
+      (held_cells it)
+      tt
+      held_fits refl
+
+pub reads_admitted : (it : Opener)
+    → read admitted_section.name (admitted_cells it) table ≡ some (answer_name (admitted it))
+reads_admitted it =
+    reads_back
+      [ held_section ]
+      admitted_section
+      [ candidate_section, found_section ]
+      (admitted_cells it)
+      ((refl, held_fits), tt)
+      admitted_fits refl
+
+pub reads_candidate : (it : Pull)
+    → read candidate_section.name (candidate_cells it) table ≡ some (answer_name (candidate it))
+reads_candidate it =
+    reads_back
+      [ held_section, admitted_section ]
+      candidate_section
+      [ found_section ]
+      (candidate_cells it)
+      ((refl, held_fits), ((refl, admitted_fits), tt))
+      candidate_fits refl
+
+pub reads_found : (it : Head)
+    → read found_section.name (found_cells it) table ≡ some (answer_name (found it))
+reads_found it =
+    reads_back
+      [ held_section, admitted_section, candidate_section ]
+      found_section
+      []
+      (found_cells it)
+      ((refl, held_fits), ((refl, admitted_fits), ((refl, candidate_fits), tt)))
+      found_fits refl

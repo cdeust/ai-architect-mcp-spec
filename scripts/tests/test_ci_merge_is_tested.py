@@ -9,7 +9,7 @@ import sys
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from resolver_played import HEAD, MERGED, OLD_HEAD, REPO, FakeGitHub, comment, event, gate_run, resolver, review_run
+from resolver_played import HEAD, MERGED, OLD_HEAD, REPO, FakeGitHub, event, gate_run, resolver, review_run
 
 TESTS = "Test the confirmed protected merge commit"
 HAS_A_PUSH = "An exact-SHA main push Pipeline already exists"
@@ -30,7 +30,7 @@ def push(**changes):
 
 def merged(**given):
     """A GitHub whose pull request was merged before the run asks."""
-    api = FakeGitHub(comments=[comment("approve")], **given)
+    api = FakeGitHub(**given)
     api.pr.update(merged=True, state="closed", merge_commit_sha=MERGED)
     return api
 
@@ -46,7 +46,7 @@ class MergeIsTestedTests(unittest.TestCase):
         for source in (gate_run(), review_run()):
             for started_again in (False, True):
                 with self.subTest(source["name"], started_again=started_again):
-                    api = FakeGitHub(comments=[comment("approve")])
+                    api = FakeGitHub()
                     asked, records = [], api.records
                     api.records = lambda path, key=None: (asked.append(path), records(path, key))[1]
                     self.assertEqual(self.of(api, source, started_again), TESTS)
@@ -56,7 +56,7 @@ class MergeIsTestedTests(unittest.TestCase):
     def test_a_run_that_merged_and_stopped_tests_once_it_is_started_again(self):
         for source in (gate_run(), review_run()):
             with self.subTest(source["name"]):
-                api = FakeGitHub(comments=[comment("approve")])
+                api = FakeGitHub()
                 request = api.request
                 calls = []
 
@@ -77,7 +77,7 @@ class MergeIsTestedTests(unittest.TestCase):
 
     def test_what_ends_after_the_merge_and_is_no_gate_tests_nothing_again(self):
         """The run that the gate woke merged it, and tests. Two suites of one commit would wait for each other."""
-        for source in (review_run(), review_run(name="Pipeline", path=".github/workflows/pipeline.yml")):
+        for source in (review_run(), gate_run(name="Pipeline", path=".github/workflows/pipeline.yml")):
             with self.subTest(source["name"]):
                 self.assertEqual(self.of(merged(), source), BY_THE_MERGE)
 
@@ -125,7 +125,7 @@ class MergeIsTestedTests(unittest.TestCase):
             ("another base", confirmed, {**said, "base": {"ref": "next"}}, "^PR does not confirm the returned"),
         ):
             with self.subTest(name):
-                api = FakeGitHub(comments=[comment("approve")])
+                api = FakeGitHub()
                 request = api.request
 
                 def answers(method, path, body=None):
@@ -139,7 +139,7 @@ class MergeIsTestedTests(unittest.TestCase):
                 with self.assertRaisesRegex(Exception, cause) as raised:
                     self.of(api)
                 # The commit is there, so the run must not end green as one that waits.
-                self.assertFalse(str(raised.exception).startswith(resolver()["WAITING"]))
+                self.assertEqual(type(raised.exception).__name__, "PostMergeError")
                 self.assertEqual([body for *_, body in api.writes], [{"sha": HEAD, "merge_method": "squash"}])
 
     def test_a_merge_without_its_commit_is_a_fault_of_the_run(self):

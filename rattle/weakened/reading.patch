@@ -7,7 +7,10 @@ job_retry: job has the name of another section.
 lane_shares: misplaced has the name of another section.
 merge_hold: check has the name of another section.
 proof_record: entry has the name of another section.
+pull_review: admission has the name of another section.
 reply_pages: page has the name of another section.
+review_hold: passed_over has the name of another section.
+review_request: admitted has the name of another section.
 server_runs: grounding has the name of another section.
 stated_dependencies: owner has the name of another section.
 story_points: amount has the name of another section.
@@ -23,7 +26,10 @@ Refused: job_retry/proofs/Reading.antt
 Refused: lane_shares/proofs/Reading.antt
 Refused: merge_hold/proofs/Reading.antt
 Refused: proof_record/proofs/Reading.antt
+Refused: pull_review/proofs/Reading.antt
 Refused: reply_pages/proofs/Reading.antt
+Refused: review_hold/proofs/Reading.antt
+Refused: review_request/proofs/Reading.antt
 Refused: server_runs/proofs/Reading.antt
 Refused: stated_dependencies/proofs/Reading.antt
 Refused: story_points/proofs/Reading.antt
@@ -124,7 +130,7 @@ Refused: work_size/proofs/Reading.antt
    columns = 3;
 --- a/merge_hold/src/tables.rt
 +++ b/merge_hold/src/tables.rt
-@@ -78,5 +78,5 @@
+@@ -79,5 +79,5 @@
      #[total]
      fn name() -> &'static str {
 -        "check\t"
@@ -133,7 +139,7 @@ Refused: work_size/proofs/Reading.antt
  
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -247,5 +247,5 @@
+@@ -235,5 +235,5 @@
  abbrev pub check_section : Section
  check_section = record {
 -  name = ascii "check\t";
@@ -158,6 +164,20 @@ Refused: work_size/proofs/Reading.antt
 +  name = ascii "held\t";
    title = ascii "is_file\tis_program\tanswer";
    columns = 2;
+--- a/pull_review/src/tables.rt
++++ b/pull_review/src/tables.rt
+@@ -86,3 +86,3 @@
+     fn name() -> &'static str {
+-        "admission\t"
++        "held\t"
+     }
+--- a/pull_review/specs/Lib.antt
++++ b/pull_review/specs/Lib.antt
+@@ -125,3 +125,3 @@
+ admission_section = record {
+-  name = ascii "admission\t";
++  name = ascii "held\t";
+   title = ascii "pull_found\tbudget_left\tasked_again\thead_reviewed\tadmission";
 --- a/reply_pages/src/main.rt
 +++ b/reply_pages/src/main.rt
 @@ -303,5 +303,5 @@
@@ -176,6 +196,38 @@ Refused: work_size/proofs/Reading.antt
 +  name = ascii "reply\t";
    title = ascii "whole_number\tinside\tat_start\tnothing\tpage";
    columns = 4;
+--- a/review_hold/src/tables.rt
++++ b/review_hold/src/tables.rt
+@@ -46,3 +46,3 @@
+     fn name() -> &'static str {
+-        "passed_over\t"
++        "held\t"
+     }
+--- a/review_hold/specs/Lib.antt
++++ b/review_hold/specs/Lib.antt
+@@ -141,3 +141,3 @@
+ passed_over_section = record {
+-  name = ascii "passed_over\t";
++  name = ascii "held\t";
+   title = ascii "budget_skipped\tbudget_ended_well\tinput_skipped\tpassed_over";
+--- a/review_request/src/main.rt
++++ b/review_request/src/main.rt
+@@ -90,5 +90,5 @@
+     #[total]
+     fn name() -> &'static str {
+-        "admitted\t"
++        "held\t"
+     }
+ 
+--- a/review_request/specs/Lib.antt
++++ b/review_request/specs/Lib.antt
+@@ -75,5 +75,5 @@
+ abbrev pub admitted_section : Section
+ admitted_section = record {
+-  name = ascii "admitted\t";
++  name = ascii "held\t";
+   title = ascii "trusted\tits_app\tdependabot\tadmitted";
+   columns = 3;
 --- a/server_runs/src/main.rt
 +++ b/server_runs/src/main.rt
 @@ -232,5 +232,5 @@

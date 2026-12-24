@@ -1,6 +1,6 @@
-"""The pull request that the resolver judges, as GitHub gives it: its identity, its base and its threads."""
+"""The pull request that the resolver judges, as GitHub gives it: its identity and its threads."""
 
-from github_rest import PostMergeError, require
+from github_rest import Held, PostMergeError, require
 
 
 # source: REST has no state of a review thread; GraphQL has `isResolved`,
@@ -25,7 +25,9 @@ def pr_identity(pr, repository, head):
         pr.get("base", {}).get("repo", {}).get("full_name") == repository and pr.get("base", {}).get("ref") == "main",
         "PR base is not this main",
     )
-    require(pr.get("head", {}).get("sha") == head, "PR head advanced after testing")
+    if pr.get("head", {}).get("sha") != head:
+        # The new head has a gate and a review of its own.
+        raise Held("PR head advanced after testing")
 
 
 def pull_request_of(run, repository, api):
@@ -72,15 +74,3 @@ def review_threads(number, repository, api):
         if not page["hasNextPage"]:
             return
         after = page["endCursor"]
-
-
-def based_since(number, repository, api):
-    """When the pull request got the base that it has, and "" when that is the one that it was opened with.
-
-    A base that changes makes another diff of the same head, and starts neither a gate nor a review. Each event of the
-    base counts, one that failed too: it can only ask for a review more.
-    source: https://docs.github.com/en/rest/using-the-rest-api/issue-event-types, `base_ref_changed`,
-    `automatic_base_change_succeeded`, `automatic_base_change_failed`
-    """
-    events = api.records(f"/repos/{repository}/issues/{number}/events")
-    return max((event["created_at"] for event in events if "base" in event["event"]), default="")

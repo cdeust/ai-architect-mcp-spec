@@ -216,6 +216,16 @@ def git(root, *arguments):
     return subprocess.run(command, env=surroundings(), check=True, capture_output=True, text=True).stdout
 
 
+def every_file():
+    """The files of this repository, but for what .gitignore names. The gate runs the tests on the files of a commit
+    alone, with no repository of git around them: one that knows of none of them lists them all."""
+    with tempfile.TemporaryDirectory() as folder:
+        git(folder, "init", "--quiet", "--bare")
+        at = ["--work-tree", str(RATTLE.parent), "-C", str(RATTLE.parent), "--git-dir", folder]
+        listed = git(folder, *at, "ls-files", "-z", "--others", "--exclude-standard")
+    return [path for path in listed.split("\0") if path and (RATTLE.parent / path).is_file()]
+
+
 class Place:
     """A folder with the repository, the tools and what they answer."""
 

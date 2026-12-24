@@ -1,0 +1,184 @@
+//! What the Claude reviews of a pull request say of its merge, each decision for every combination of what it reads.
+//!
+//! A run of the review goes on in attempts. `passed_over` says whether an attempt made no review on purpose, and
+//! `still_runs` whether a run has yet to say something of the head that is to be merged. `review` says what one review
+//! comes to, beside the others, and `hold` what holds the merge. Each is proved to be its specification.
+//! `proofs/Holds.antt` says what they come to over any number of runs and of reviews: the merge is free exactly when
+//! the last request has its run, no run of the head goes on, a review of the head was made, and each one that decides
+//! approves the change as it is. A review decides when it is the last of the head, or when no later one was given what
+//! it found.
+//!
+//! `main` is proved to write `specs.output` and nothing else. `.github/claude-review/review-hold.table.tsv` is that
+//! output, and `.github/claude-review/claude_verdict.py` reads each decision from there.
+
+#![targets("x86_64-linux")]
+
+mod tables;
+
+use decision_table::{print, push_table};
+use row_search::{Answer, TallyTable};
+use tables::{HoldTable, PassedOverTable, ReviewTable, StillRunsTable};
+
+/// What GitHub says of the jobs of an attempt of a run.
+#[derive(Clone, Copy)]
+pub struct Jobs {
+    /// GitHub skipped the job of the budget: a fork asked, or no pull request.
+    budget_skipped: bool,
+    /// That job ended in success.
+    budget_ended_well: bool,
+    /// The job after it was skipped, which the budget decides.
+    input_skipped: bool,
+}
+
+/// Whether the attempt made no review on purpose, and so says nothing of its head. One that failed is a review without
+/// a verdict.
+#[total]
+pub fn passed_over(it: Jobs) -> Answer
+    ensures { result ≡ specs.passed_over it }
+{
+    if it.budget_skipped || (it.budget_ended_well && it.input_skipped) { Answer::Yes } else { Answer::No }
+}
+
+/// A run of the review that speaks of the branch.
+#[derive(Clone, Copy)]
+pub struct Run {
+    /// It speaks of the head that is to be merged.
+    of_head: bool,
+    ended: bool,
+}
+
+#[total]
+pub fn still_runs(it: Run) -> Answer
+    ensures { result ≡ specs.still_runs it }
+{
+    if it.of_head && !it.ended { Answer::Yes } else { Answer::No }
+}
+
+/// The last review that a run made.
+#[derive(Clone, Copy)]
+pub struct Review {
+    /// It is that of the last run which made one of the head.
+    last_of_head: bool,
+    /// A review made later was given what this one found, and answers for its Blockers.
+    given_later: bool,
+    of_head: bool,
+    /// The step of the verdict that approves ended in success.
+    approves: bool,
+    /// So did the one that blocks.
+    blocks: bool,
+    /// It read the change from the commit where the head leaves main now.
+    same_base: bool,
+}
+
+/// What a review says of the merge.
+#[derive(Clone, Copy)]
+pub enum Word {
+    /// Another one decides in its place.
+    Silent,
+    /// It is of the head, and gave no verdict.
+    NoVerdict,
+    /// It is of the head, from another base: what it read is not the change.
+    OldBase,
+    Blocks,
+    /// It is of another head, and does not approve.
+    OtherBlocks,
+    Approves,
+}
+
+#[total]
+pub fn review(it: Review) -> Word
+    ensures { result ≡ specs.review it }
+{
+    if !it.last_of_head && it.given_later {
+        return Word::Silent;
+    }
+    if !it.last_of_head && !it.of_head {
+        return if it.approves && !it.blocks { Word::Approves } else { Word::OtherBlocks };
+    }
+    if it.approves == it.blocks {
+        return Word::NoVerdict;
+    }
+    if !it.same_base {
+        return Word::OldBase;
+    }
+    if it.approves { Word::Approves } else { Word::Blocks }
+}
+
+/// What the runs and the reviews say together.
+#[derive(Clone, Copy)]
+pub struct Reviews {
+    /// Somebody asked for a review of the head.
+    asked: bool,
+    /// Some run answers the last one who did. Without one the review waits for a machine, got none, or failed before it
+    /// could say anything.
+    taken_up: bool,
+    /// Some run is `still_runs`.
+    running: bool,
+    /// Some review is the last of the head.
+    made: bool,
+    /// Some review says `NoVerdict`, and so on for the three below.
+    unanswered: bool,
+    moved: bool,
+    blocked: bool,
+    others: bool,
+}
+
+/// Why the reviews hold the merge.
+#[derive(Clone, Copy)]
+pub enum Hold {
+    /// They do not.
+    Free,
+    Awaited,
+    Running,
+    Unmade,
+    Unanswered,
+    Moved,
+    Blocked,
+    Others,
+}
+
+#[total]
+pub fn hold(it: Reviews) -> Hold
+    ensures { result ≡ specs.hold it }
+{
+    if it.asked && !it.taken_up {
+        return Hold::Awaited;
+    }
+    if it.running {
+        return Hold::Running;
+    }
+    if !it.made {
+        return Hold::Unmade;
+    }
+    if it.unanswered {
+        return Hold::Unanswered;
+    }
+    if it.moved {
+        return Hold::Moved;
+    }
+    if it.blocked {
+        return Hold::Blocked;
+    }
+    if it.others { Hold::Others } else { Hold::Free }
+}
+
+#[total]
+fn output() -> Vec<u8>
+    ensures { result ≡ specs.output }
+{
+    let mut text = Vec::new();
+    push_table::<TallyTable>(&mut text);
+    push_table::<PassedOverTable>(&mut text);
+    push_table::<StillRunsTable>(&mut text);
+    push_table::<ReviewTable>(&mut text);
+    push_table::<HoldTable>(&mut text);
+    text
+}
+
+#[never_panics]
+fn main() -> u8
+    always io { specs.Own (specs.Printing specs.output) io.log }
+    ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
+{
+    print(&output())
+}

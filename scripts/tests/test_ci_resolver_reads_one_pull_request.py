@@ -16,7 +16,6 @@ from resolver_played import (
     REPO,
     FakeGitHub,
     called,
-    comment,
     event,
     gate_jobs,
     gate_run,
@@ -30,15 +29,15 @@ FORK = {"full_name": "somebody/a-fork"}
 class OneSourceTests(unittest.TestCase):
     def refused(self, cause, source=None, repository=REPO, **given):
         """Nothing is merged, and the run does not end green as one that waits."""
-        api = given.pop("api", None) or FakeGitHub(comments=[comment("approve")], **given)
+        api = given.pop("api", None) or FakeGitHub(**given)
         ns = resolver()
         with self.assertRaisesRegex(ns["PostMergeError"], cause) as raised:
             ns["resolve"](source or event(gate_run()), repository, api, False)
-        self.assertFalse(str(raised.exception).startswith(ns["WAITING"]))
+        self.assertNotIsInstance(raised.exception, ns["Held"])
         self.assertEqual(api.writes, [])
 
     def merges(self, source=None, **given):
-        api = given.pop("api", None) or FakeGitHub(comments=[comment("approve")], **given)
+        api = given.pop("api", None) or FakeGitHub(**given)
         self.assertEqual(resolver()["resolve"](source or event(gate_run()), REPO, api, False)["tested_sha"], MERGED)
 
     def test_a_run_that_is_no_gate_of_a_pull_request_is_refused(self):
@@ -66,7 +65,7 @@ class OneSourceTests(unittest.TestCase):
         ):
             with self.subTest(change):
                 self.refused(cause, gate_runs=[gate_run(**change)])
-        api = FakeGitHub(comments=[comment("approve")])
+        api = FakeGitHub()
         api.request = lambda method, path, request=api.request: (
             gate_run(id=501) if path.endswith(f"/actions/runs/{GATE_RUN}") else request(method, path)
         )
@@ -168,22 +167,19 @@ class OneSourceTests(unittest.TestCase):
             ({"base": {"ref": "main", "repo": FORK}}, "^PR base is not this main$"),
         ):
             with self.subTest(change):
-                api = FakeGitHub(comments=[comment("approve")])
+                api = FakeGitHub()
                 api.pr.update(change)
                 self.refused(cause, api=api)
 
     def test_a_review_that_wakes_it_is_one_that_ended_well(self):
         self.merges(event(review_run()))
-        for change in (
-            {"event": "push"},
-            {"status": "in_progress"},
-            {"conclusion": "failure"},
-            {"path": ".github/workflows/other.yml"},
-        ):
+        for change in ({"status": "in_progress"}, {"conclusion": "failure"}):
             with self.subTest(change):
                 self.refused("^source review did not complete successfully$", event(review_run(**change)))
-        self.refused("^source head repository differs$", event(review_run(head_repository=FORK)))
-        self.refused("^GitHub did not return a full commit SHA$", event(review_run(head_sha="a")))
+        # A run that is none of a review is no gate either.
+        for change in ({"event": "push"}, {"path": ".github/workflows/other.yml"}, {"head_branch": "ci/change"}):
+            with self.subTest(change):
+                self.refused("^source event is not pull_request$", event(review_run(**change)))
 
 
 if __name__ == "__main__":

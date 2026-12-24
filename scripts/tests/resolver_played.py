@@ -1,11 +1,13 @@
 """The resolver of pipeline-post-merge.yml (.github/claude-review/resolver.py), and a GitHub for it to read and to merge
 on."""
 
+from contextlib import nullcontext
 import importlib.util
 from pathlib import Path
 import re
 import sys
 from types import SimpleNamespace
+from urllib.parse import parse_qs, urlsplit
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github/workflows"
@@ -16,11 +18,12 @@ OLD_HEAD = "b" * 40
 MERGED = "c" * 40
 # What the gate proved: the merge of the head and of the main of that moment.
 PROVED = "e" * 40
+# Where the change of the head starts.
+START = "d" * 40
+BRANCH = "ci/change"
 PR = 7
 GATE_RUN = 500
 REVIEW_RUN = 600
-OLD_REVIEW_RUN = 590
-SECURITY_RUN = 700
 
 
 def given(**changes):
@@ -59,10 +62,23 @@ class Played:
         return "\n".join(Path(module.__file__).read_text() for module in self.modules)
 
 
+class PlayedGit:
+    """What git says, without a repository. `says` is of a merge, or a function that gives it."""
+
+    def __init__(self, says=given(), start=START):
+        self.says, self.start = says, start
+
+    def files(self):
+        return self.merge().files
+
+    def merge(self):
+        return self.says() if callable(self.says) else self.says
+
+
 def resolver(says=given()):
     """The resolver, loaded anew, for which git says this of the merge; with None, it asks git."""
     # Its own first: another file can have a name of it too, such as `main`.
-    names = ["resolver", *(path.stem for path in RESOLVER.glob("*_*.py")), "receipt"]
+    names = ["resolver", *(path.stem for path in RESOLVER.glob("*_*.py")), "ci_review_runs"]
     before = {name: sys.modules.pop(name) for name in names if name in sys.modules}
     finders = list(sys.meta_path)
     try:
@@ -77,8 +93,8 @@ def resolver(says=given()):
             sys.modules.pop(name, None)
         sys.modules.update(before)
     if says is not None:
-        played["merge_given"] = lambda *_: says
-        played["head_files"] = lambda *_: says.files
+        played["repository_of"] = lambda url: nullcontext()
+        played["Git"] = lambda *_: PlayedGit(says)
     return played
 
 
@@ -106,20 +122,69 @@ def gate_run(judged=PROVED, **changes):
     return {**run, **changes}
 
 
-def review_run(**changes):
+def review_run(run_id=REVIEW_RUN, head=HEAD, branch=BRANCH, **changes):
+    """A run of the file of main. GitHub files it under main and its commit; its title says what it reviews."""
+    title = f"PR Review {branch} {head}"
     run = {
-        "id": REVIEW_RUN,
+        "id": run_id,
         "run_attempt": 1,
-        "name": "PR Review",
+        "name": title,
+        "display_title": title,
         "path": ".github/workflows/claude-review.yml",
-        "event": "pull_request",
+        "event": "workflow_run",
         "status": "completed",
         "conclusion": "success",
-        "head_sha": HEAD,
+        "head_branch": "main",
+        "head_sha": "f" * 40,
         "head_repository": {"full_name": REPO},
-        "created_at": "2026-11-30T09:00:00Z",
+        "run_started_at": f"2026-12-02T00:{run_id // 60 % 60:02d}:{run_id % 60:02d}Z",
     }
     return {**run, **changes}
+
+
+def request_run(run_id, **changes):
+    """A run of claude-review-request.yml. GitHub files it under the pull request."""
+    run = {
+        "id": run_id,
+        "run_attempt": 1,
+        "event": "pull_request",
+        "status": "completed",
+        "head_sha": HEAD,
+        "head_branch": BRANCH,
+        "head_repository": {"full_name": REPO},
+        "run_started_at": f"2026-12-02T01:{run_id // 60 % 60:02d}:{run_id % 60:02d}Z",
+    }
+    return {**run, **changes}
+
+
+# GitHub leaves the name of a job that it skips as it is written.
+VERDICT_AS_WRITTEN = "Claude review verdict of the diff from ${{ needs.input.outputs.base }}"
+
+
+def review_job(name, conclusion="success", attempt=1, **more):
+    return {"name": name, "conclusion": conclusion, "run_attempt": attempt, "steps": [], **more}
+
+
+def passed_over(attempt=1):
+    """The jobs of a run whose budget admits no review: past the cap, or a head that has its review."""
+    names = (
+        "Claude review input",
+        "Claude review (${{ matrix.part }} of ${{ strategy.job-total }})",
+        VERDICT_AS_WRITTEN,
+    )
+    return [
+        review_job("Claude review budget", attempt=attempt),
+        *(review_job(name, "skipped", attempt) for name in names),
+    ]
+
+
+def verdict_job(*said, attempt=1, base=START, name=None):
+    """The last job of a review whose steps ended in success for the verdicts said, and were skipped for others."""
+    steps = [{"name": "Publish the review", "conclusion": "success"}]
+    for word in ("approve", "block"):
+        steps.append({"name": f"Verdict {word}", "conclusion": "success" if word in said else "skipped"})
+    name = name or VERDICT_AS_WRITTEN.replace("${{ needs.input.outputs.base }}", base)
+    return review_job(name, attempt=attempt, steps=steps)
 
 
 def gate_jobs(linux="success", macos="success", proofs="success", head=HEAD, proved=PROVED):
@@ -138,38 +203,38 @@ def gate_jobs(linux="success", macos="success", proofs="success", head=HEAD, pro
     ]
 
 
-def comment(verdict, run_id=REVIEW_RUN, login="claude[bot]", kind="Bot", updated="2026-11-30T10:00:00Z", link=True):
-    lines = ["Review done.", ""]
-    if link:
-        lines.append(f"[View job run](https://github.com/{REPO}/actions/runs/{run_id})")
-    lines.append(f"Verdict: {verdict}")
-    return {"user": {"login": login, "type": kind}, "body": "\n".join(lines), "updated_at": updated}
-
-
 class FakeGitHub:
-    """The GitHub the resolver reads: one pull request, its gate run, its review runs."""
+    """The GitHub the resolver reads: one pull request, the runs of its gate, and those of its reviews.
+
+    `jobs_of` are the jobs of each review by its run, an approval of the head unless it says otherwise; `left` the name
+    of the artifact that each one left, `started` when an attempt that is not the last of its run did, and `requests`
+    the runs that asked for a review. A list of comments is not there: nothing of the resolver may read one."""
 
     def __init__(
         self,
         *,
         jobs=None,
         reviews=None,
-        reviewed=(REVIEW_RUN,),
-        comments=(),
+        jobs_of=None,
+        left=None,
+        started=None,
+        requests=(),
+        start=START,
         labels=(),
         gate_runs=None,
         threads=((),),
         head=HEAD,
         judged=PROVED,
-        events=(),
         pushes=(),
         pulls=(),
     ):
         self.jobs = gate_jobs(head=head, proved=judged) if jobs is None else jobs
-        self.reviews = [review_run(head_sha=head)] if reviews is None else reviews
-        self.reviewed = set(reviewed)
-        self.comments = list(comments)
         self.gate_runs = [gate_run(judged, head_sha=head)] if gate_runs is None else gate_runs
+        self.reviews = {run["id"]: run for run in ([review_run(head=head)] if reviews is None else reviews)}
+        approved = [verdict_job("approve", base=start)]
+        self.jobs_of = {**dict.fromkeys(self.reviews, approved), **(jobs_of or {})}
+        self.left = {**dict.fromkeys(self.reviews, f"claude-review-of-{PR}"), **(left or {})}
+        self.started, self.requests = started or {}, list(requests)
         self.pr = {
             "number": PR,
             "state": "open",
@@ -178,14 +243,15 @@ class FakeGitHub:
             "title": "ci: a change",
             "labels": [{"name": name} for name in labels],
             "user": {"login": "cdeust", "type": "User"},
-            "head": {"sha": head, "repo": {"full_name": REPO}},
+            "head": {"ref": BRANCH, "sha": head, "repo": {"full_name": REPO}},
             "base": {"ref": "main", "repo": {"full_name": REPO}},
         }
         self.threads = threads  # one tuple of review threads per page
-        self.events, self.pushes, self.pulls = list(events), list(pushes), list(pulls)
-        self.writes = []
+        self.pushes, self.pulls = list(pushes), list(pulls)
+        self.writes, self.asked = [], []
 
     def request(self, method, path, body=None):
+        self.asked.append(path)
         prefix = f"/repos/{REPO}"
         if method == "PUT" and path == f"{prefix}/pulls/{PR}/merge":
             self.writes.append((method, path, body))
@@ -195,9 +261,12 @@ class FakeGitHub:
             return dict(self.pr)
         if (method, path) == ("POST", "/graphql"):
             return self.page_of_threads(body["variables"])
-        match = re.fullmatch(re.escape(prefix) + r"/actions/runs/(\d+)", path)
+        match = re.fullmatch(re.escape(prefix) + r"/actions/runs/(\d+)(?:/attempts/(\d+))?", path)
+        if method == "GET" and match and match[2]:
+            return {"run_started_at": self.started[int(match[1]), int(match[2])]}
         if method == "GET" and match:
-            return next(run for run in self.gate_runs if run["id"] == int(match[1]))
+            runs = {run["id"]: run for run in self.gate_runs}
+            return {**runs, **self.reviews}[int(match[1])]
         raise AssertionError(f"unexpected request {method} {path}")
 
     def page_of_threads(self, variables):
@@ -219,25 +288,30 @@ class FakeGitHub:
         }
 
     def records(self, path, key=None):
+        self.asked.append(path)
         prefix = f"/repos/{REPO}"
-        if path.startswith(f"{prefix}/actions/workflows/gate.yml/runs?"):
+        url = urlsplit(path)
+        asked = {name: values[0] for name, values in parse_qs(url.query).items()}
+        if url.path == f"{prefix}/actions/workflows/gate.yml/runs":
             return [run for run in self.gate_runs if run["conclusion"] == "success"]
-        if path.startswith(f"{prefix}/actions/workflows/claude-review.yml/runs?"):
-            return self.reviews
+        if url.path == f"{prefix}/actions/workflows/claude-review-request.yml/runs":
+            assert asked == {"event": "pull_request", "head_sha": self.pr["head"]["sha"]}
+            return iter(self.requests)
+        if url.path == f"{prefix}/actions/artifacts":
+            return iter([{"workflow_run": {"id": one}} for one, name in self.left.items() if name == asked["name"]])
         if path == f"{prefix}/actions/runs/{GATE_RUN}/jobs?filter=all":
             return self.jobs
-        match = re.fullmatch(re.escape(prefix) + r"/actions/runs/(\d+)/jobs", path)
+        match = re.fullmatch(re.escape(prefix) + r"/actions/runs/(\d+)/jobs\?filter=all", path)
         if match:
-            outcome = "success" if int(match[1]) in self.reviewed else "skipped"
-            return [{"name": "Claude review", "steps": [{"name": "PR Review", "conclusion": outcome}]}]
+            return iter(self.jobs_of[int(match[1])])
+        if url.path == f"{prefix}/pulls":
+            owner = REPO.split("/")[0]
+            assert asked == {"state": "open", "base": "main", "head": f"{owner}:{self.pr['head']['ref']}"}
+            return [self.pr] if self.pr["state"] == "open" else []
         if path == f"{prefix}/commits/{self.pr['head']['sha']}/pulls":
             return self.pulls
-        if path == f"{prefix}/issues/{PR}/events":
-            return self.events
         if path == f"{prefix}/actions/workflows/pipeline.yml/runs?event=push&head_sha={MERGED}":
             return self.pushes
-        if path == f"{prefix}/issues/{PR}/comments":
-            return self.comments
         raise AssertionError(f"unexpected records {path}")
 
 

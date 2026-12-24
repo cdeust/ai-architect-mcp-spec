@@ -3,14 +3,15 @@
 pipeline-post-merge.yml starts this file and decides nothing of the merge. Its job waits for its turn, one merge at a
 time, and only then takes the commit that main has: what decides, this file included, is what main has when the merge
 is asked, not what it had when the run began (docs/design/proved-ci-decisions.md, "One merge at a time"). The merge is
-asked once, right after the last answer that it rests on, with no polling and no bypass of a rule.
+asked once, right after the last answer that it rests on, with no polling and no bypass of a rule. What can change
+while a review is read is read again before it.
 
 Sources:
 https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run
 https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request
 """
 
-from functools import cached_property, partial
+from functools import cached_property
 from importlib.abc import MetaPathFinder
 from importlib.machinery import SourceFileLoader
 from importlib.util import spec_from_file_location
@@ -19,18 +20,23 @@ import os
 from pathlib import Path
 import sys
 
-# The files of this folder that judge with this one.
-BESIDE = (
-    "claude_verdict",
-    "gate_run",
-    "github_rest",
-    "low_risk",
-    "merge_hold",
-    "merge_result",
-    "pull_request",
-    "receipt",
-    "tested_receipt",
-)
+HERE = Path(__file__).resolve().parent
+# What judges with this file, by the names that Python looks for: the files of this folder, and the one that says what a
+# run of a review is, which the reviews read too.
+BESIDE = {
+    name: str(HERE / f"{name}.py")
+    for name in (
+        "claude_verdict",
+        "gate_run",
+        "github_rest",
+        "low_risk",
+        "merge_hold",
+        "merge_result",
+        "pull_request",
+        "tested_receipt",
+    )
+}
+BESIDE["ci_review_runs"] = str(HERE.parents[1] / "scripts/ci_review_runs.py")
 
 
 class Text(SourceFileLoader):
@@ -41,7 +47,7 @@ class Text(SourceFileLoader):
 
 
 class Beside(MetaPathFinder):
-    """Gives Python these modules by their names, and nothing else of the folder. With the folder on its path, even
+    """Gives Python these modules by their names, and nothing else of their folders. With a folder on its path, even
     last, a file there would answer for a module that Python looks for and lacks, as `subprocess` looks for `msvcrt`.
     Source: https://docs.python.org/3/reference/import.html#the-meta-path"""
 
@@ -49,24 +55,23 @@ class Beside(MetaPathFinder):
     def find_spec(name, _path=None, _target=None):
         if name not in BESIDE:
             return None
-        file = str(Path(__file__).resolve().with_name(f"{name}.py"))
-        return spec_from_file_location(name, file, loader=Text(name, file))
+        return spec_from_file_location(name, BESIDE[name], loader=Text(name, BESIDE[name]))
 
 
 sys.meta_path.insert(0, Beside)
 
-from claude_verdict import reviews_of, verdict_of
+import claude_verdict
 from gate_run import source_run
-from github_rest import GitHub, PostMergeError, full_sha, require
+from github_rest import GitHub, Held, PostMergeError, full_sha, one_line, require
 from low_risk import is_low_risk
-from merge_hold import Asked, Wake, judges_the_pull_request, merge_outcome, review_counts, tester_of, thread_holds
-from merge_result import GitError, Merge, files_of, given
-from pull_request import pull_request_of, review_threads
+from merge_hold import Asked, Wake, judges_pull_requests, merge_outcome, tester_of, thread_holds
+from merge_result import GitError, Merge, files_of, given, listed, repository_of, start_of
+from pull_request import pr_identity, pull_request_of, review_threads
 from tested_receipt import observe_after_decision
 
 # All that a merge is judged by: this folder, the files that an update may change without a review, the list of what
-# decides, and what reads the two.
-RULE_FILES = (".github/claude-review", "ci.json", "rattle/surface.json", "scripts/lib")
+# decides, what a run of a review is, and what reads the tables and that list.
+RULE_FILES = (".github/claude-review", "ci.json", "rattle/surface.json", "scripts/ci_review_runs.py", "scripts/lib")
 # Where git reads main and the head: the server, before the name of the repository.
 SERVER = "https://github.com/"
 # What a push to the branch asks for, said wherever the remedy is one.
@@ -74,11 +79,6 @@ NEW_HEAD = (
     "The new head then needs a gate and a Claude review of its own, with its approval: the push starts both, and a "
     'branch that has had its three reviews goes on as a new one (docs/agent-guidance.md, "CI contract for agents and '
     'routines", rule 3)'
-)
-NO_REVIEW = (
-    "no Claude review ran on this head. The end of one that runs starts this job again. If none runs, push to the "
-    f"branch. {NEW_HEAD}. None runs on a pull request that changes .github/workflows/claude-review.yml: the owner "
-    "merges that one by hand"
 )
 # What the run does next for each answer of the table: whether it tests the commit of the merge, and why.
 TESTED_BY = {
@@ -88,38 +88,51 @@ TESTED_BY = {
 }
 
 
-def merge_given(repository, head, judged):
-    """What git says of the merge of `head` into main as it is now."""
-    merge = Merge(head, judged, full_sha(os.environ.get("RULES_COMMIT")), RULE_FILES)
-    return given(f"{SERVER}{repository}.git", merge)
+class Git:
+    """What git says of a head and of main, in a repository that one resolution keeps."""
 
+    def __init__(self, repository, run):
+        self.repository, self.head, self.judged = repository, run["head_sha"], run["proved_commit"]
 
-def head_files(repository, head):
-    """The files that git says `head` changes, whatever main does meanwhile."""
-    return files_of(f"{SERVER}{repository}.git", head)
+    def files(self):
+        """What the head changes, whatever main does meanwhile."""
+        return files_of(self.repository, self.head)
+
+    @cached_property
+    def start(self):
+        """Where the change of the head starts."""
+        return start_of(self.repository, self.head)
+
+    def merge(self):
+        """What a merge of the head gives main as it is now."""
+        rules = full_sha(os.environ.get("RULES_COMMIT"))
+        return given(self.repository, Merge(self.head, self.judged, rules, RULE_FILES))
 
 
 class Judged:
     """What GitHub and git say of one pull request, each thing asked once, when the table needs it."""
 
-    def __init__(self, pr, run, api, repository):
-        self.pr, self.run, self.api, self.repository = pr, run, api, repository
+    def __init__(self, pr, api, git):
+        self.pr, self.api, self.git = pr, api, git
+        self.repository = pr["base"]["repo"]["full_name"]
+        self.reviews = claude_verdict.Reviews(pr, api, lambda: git.start)
+
+    def again(self):
+        """The same, with all that can change before the merge asked again: the pull request, its threads, and what git
+        says of main as it is then. What is kept takes time to read and is of the head: whether it is a small update,
+        and what its reviews say of it."""
+        pr = self.api.request("GET", f"/repos/{self.repository}/pulls/{self.pr['number']}")
+        pr_identity(pr, self.repository, self.pr["head"]["sha"])
+        later = Judged(pr, self.api, self.git)
+        later.is_low_risk, later.reviews = self.is_low_risk, self.reviews
+        return later
 
     @cached_property
     def is_low_risk(self):
-        files = partial(head_files, self.repository, self.run["head_sha"])
-        low = is_low_risk(self.pr, files, self.repository, self.api)
+        low = is_low_risk(self.pr, self.git.files, self.repository, self.api)
         if low:
             print("post-merge: low-risk dependency update, no review required")
         return low
-
-    @cached_property
-    def reviews(self):
-        return reviews_of(self.pr["number"], self.run["head_sha"], self.repository, self.api)
-
-    @cached_property
-    def verdict(self):
-        return verdict_of(self.reviews, self.pr["number"], self.repository, self.api)
 
     @cached_property
     def threads(self):
@@ -127,13 +140,12 @@ class Judged:
 
     @cached_property
     def given(self):
-        return merge_given(self.repository, self.run["head_sha"], self.run["proved_commit"])
+        return self.git.merge()
 
     def asked(self):
         return Asked(
             is_low_risk=lambda: self.is_low_risk,
-            reviews=lambda: self.reviews,
-            is_approved=lambda: self.verdict == "approve",
+            is_approved=lambda: self.reviews.hold == claude_verdict.FREE,
             threads=lambda: self.threads,
             has_old_rules=lambda: bool(self.given.old_rules),
             has_other_base=lambda: bool(self.given.other_base),
@@ -143,70 +155,73 @@ class Judged:
         )
 
     def settling(self):
-        places = [f"{one['path']}:{one['line'] or 'outdated'}" for one in self.threads if thread_holds(one)]
+        places = [f"{listed([one['path']])}:{one['line'] or 'outdated'}" for one in self.threads if thread_holds(one)]
         return f"{len(places)} open review thread(s): {', '.join(places)}"
-
-    def refusal(self):
-        """Why the Claude review of this head does not approve it."""
-        if any(map(review_counts, self.reviews)):
-            says = self.verdict
-            return f"Claude review verdict is {says}" if says else "Claude has not posted a verdict on this head"
-        if any(review_counts(review._replace(same_base=True)) for review in self.reviews):
-            return (
-                "the base of the pull request changed after the Claude review of this head began, so it read another "
-                f"change. Push to the branch. {NEW_HEAD}"
-            )
-        return NO_REVIEW
 
 
 def judging(files):
-    return ", ".join(sorted(filter(judges_the_pull_request, files)))
+    return listed(sorted(filter(judges_pull_requests, files)))
 
 
-# What is said of each answer of the table but "merged". A merge that waits starts with "merge held:" (WAITING).
+# An answer of the table that begins so is a merge that waits, and no failure of main: the run ends green (ADR-1128).
+WAITS = "hold_"
+NOT_READY = "this pull request is closed, or a draft. Its Pipeline runs again once it is reopened or marked as ready"
+AGAIN = "run the Pipeline of its head again"
+# What is said of each answer but "merged": what holds the merge, and what wakes it once that is settled.
 HOLDS = {
-    "closed": lambda it: "PR is closed or draft",
-    "draft": lambda it: "PR is closed or draft",
-    "title": lambda it: "PR title holds merge",
-    "label": lambda it: "PR label holds merge",
-    "unapproved": lambda it: f"merge held: {it.refusal()}",
-    "open_thread": lambda it: f"merge held: {it.settling()}",
+    "hold_closed": lambda it: f"merge held: {NOT_READY}",
+    "hold_draft": lambda it: f"merge held: {NOT_READY}",
+    "hold_title": lambda it: f"merge held: the title of this pull request says so. Once it no longer does, {AGAIN}",
+    "hold_label": lambda it: f"merge held: a label of this pull request says so. Once it is taken off, {AGAIN}",
+    "hold_unapproved": lambda it: f"merge held: {claude_verdict.HOLDS[it.reviews.hold]}",
+    "hold_open_thread": lambda it: f"merge held: {it.settling()}",
     # No other run may come for this head, so this one ends red.
-    "old_rules": lambda it: (
+    "refuse_old_rules": lambda it: (
         "main judges a merge by other rules since this job took those that it had: "
-        f"{', '.join(it.given.old_rules)}. Run this job again: it takes those that main has then"
+        f"{listed(it.given.old_rules)}. Run this job again: it takes those that main has then"
     ),
-    "other_base": lambda it: (
+    "hold_other_base": lambda it: (
         f"merge held: {it.given.other_base}. Only a gate of main judges what main gets: merge main into the branch, or "
         f"push to it, and the gate runs again on main. {NEW_HEAD}"
     ),
-    "by_hand": lambda it: (
-        f"merge held: the PR changes what judges it, and the owner merges it by hand: {judging(it.given.files)}"
+    "hold_by_hand": lambda it: (
+        "merge held: the PR changes what judges pull requests, and the owner merges it by hand: "
+        f"{judging(it.given.files)}"
     ),
-    "other_judges": lambda it: (
-        "merge held: the gate of this head ran by files that the PR changed, and not by those that main had: "
-        f"{judging(it.given.judged_files)}. Merge main into the branch: the gate then runs by those of main. {NEW_HEAD}"
+    "hold_other_judges": lambda it: (
+        "merge held: the gate of this head ran with what judges pull requests as the PR changed it, and not as main "
+        f"had it: {judging(it.given.judged_files)}. Merge main into the branch: the gate then runs with that of main. "
+        f"{NEW_HEAD}"
     ),
-    "stale": lambda it: (
+    "hold_stale": lambda it: (
         f"merge held: {it.given.why}. Merge main into the branch: the gate then judges the two together. {NEW_HEAD}"
     ),
 }
 
 
-def merge_open_pr(judged: Judged):
-    """Asks GitHub for the merge, unless something holds it, and gives its commit.
+def let_in(judged: Judged):
+    """Refuses the merge that something holds, and says what.
 
     The table of merge_hold.py decides, a proved one: merged exactly when every condition allows it. A finding a person
     left open is one of them: pull request 513 merged 41 minutes after four of them, which became issues 514 to 517,
     with a gate and a review that had passed. Whoever settles a finding resolves its thread."""
     outcome = merge_outcome(judged.pr, judged.asked())
     if outcome != "merged":
-        raise PostMergeError(HOLDS[outcome](judged))
+        raise (Held if outcome.startswith(WAITS) else PostMergeError)(HOLDS[outcome](judged))
+
+
+def merge_open_pr(judged: Judged):
+    """Asks GitHub for the merge, unless something holds it, and gives its commit.
+
+    GitHub binds a merge to the head alone. So the rest is read again after what takes time: the base of the pull
+    request, its title and its labels, its threads, and what the merge would change in main as it is then."""
+    let_in(judged)
+    let_in(judged.again())
     try:
         result = judged.api.request(
             "PUT",
             f"/repos/{judged.repository}/pulls/{judged.pr['number']}/merge",
-            {"sha": judged.run["head_sha"], "merge_method": "squash"},
+            {"sha": judged.pr["head"]["sha"], "merge_method": "squash"},
         )
     except PostMergeError as exc:
         # 405: GitHub refuses the merge while a required status check of main
@@ -215,7 +230,7 @@ def merge_open_pr(judged: Judged):
         # source: https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request
         # ("405 Method not allowed if merge cannot be performed")
         if str(exc).endswith(": HTTP 405"):
-            raise PostMergeError(f"merge held: GitHub refused the merge ({exc})") from exc
+            raise Held(f"merge held: GitHub refused the merge ({exc})") from exc
         raise
     require(result.get("merged") is True, "GitHub did not confirm a completed merge")
     return full_sha(result.get("sha"))
@@ -247,26 +262,15 @@ def resolve(event, repository: str, api: GitHub, started_again: bool):
     run = source_run(event, repository, api)
     number, pr = pull_request_of(run, repository, api)
     merged_before = pr.get("merged") is True
-    sha = full_sha(pr.get("merge_commit_sha")) if merged_before else merge_open_pr(Judged(pr, run, api, repository))
+    if merged_before:
+        sha = full_sha(pr.get("merge_commit_sha"))
+    else:
+        with repository_of(f"{SERVER}{repository}.git") as git:
+            sha = merge_open_pr(Judged(pr, api, Git(git, run)))
     _confirm_pr_merge(f"/repos/{repository}/pulls/{number}", pr, sha, api)
     wake = Wake(merged_before, lambda: pushes_of(repository, sha, api), run["woken_by_review"], started_again)
     run_tests, reason = TESTED_BY[tester_of(sha, wake)]
     return {"tested_sha": sha, "run_tests": run_tests, "pr_number": str(number), "reason": reason}
-
-
-# A merge that waits is not a failure of main: the review or the gate of
-# this head is not there yet, or a newer head has its own run. The run that
-# brings the missing part wakes the resolver again (ADR-1127), so these end
-# green with a notice instead of a red run on the default branch (ADR-1128).
-WAITING = ("merge held:", "PR head advanced after testing")
-
-
-def _one_line(cause):
-    """What is printed of a cause. It can name files of the pull request, and a name can have a line break and, after
-    it, what the runner takes for a command, an output of this step among them.
-    source: https://github.com/actions/toolkit/blob/main/packages/core/src/command.ts, escapeData
-    """
-    return str(cause).replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
 
 
 def main():
@@ -292,15 +296,14 @@ def _decide():
                 output.write(f"{key}={value}\n")
         print(f"PR #{result['pr_number']}: {result['reason']}; SHA {result['tested_sha']}")
         return 0
-    except PostMergeError as exc:
-        if str(exc).startswith(WAITING):
-            # No output is written: no downstream job runs, the run is green.
-            print(f"::notice title=Merge not made::{_one_line(exc)}")
-            return 0
-        print(f"post-merge: {_one_line(exc)}", file=sys.stderr)
-        return 1
-    except (GitError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
-        print(f"post-merge: {_one_line(exc)}", file=sys.stderr)
+    except Held as exc:
+        # The review or the gate of this head is not there yet, a newer head has its own run, or a person has to say
+        # that it is ready. What brings the missing part wakes the resolver again (ADR-1127), so this is no failure of
+        # main (ADR-1128). No output is written: no job runs after this one, and the run is green.
+        print(f"::notice title=Merge not made::{one_line(exc)}")
+        return 0
+    except (PostMergeError, GitError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+        print(f"post-merge: {one_line(exc)}", file=sys.stderr)
         return 1
 
 
