@@ -303,7 +303,7 @@ class ResultTests(unittest.TestCase):
         self.server.pull({"docs/a.md": FIRST})
         judged = self.server.gate("other")
         base = self.server.at("rev-parse", "other")
-        said = f"the gate that judged this head is that of {base}, which main never had"
+        said = f"the gate that judged this head is that of {base}, and main was never at that commit"
         # Nothing of what decides is another, so nothing but the base says so.
         self.is_held_by_the_base(judged, said)
         # An update of a dependency merges without a review, and not without a gate of main.
@@ -313,6 +313,30 @@ class ResultTests(unittest.TestCase):
         self.is_held_by_the_base(judged, said)
         self.server.takes_main()
         self.merges(self.server.gate())
+
+    def test_what_a_merge_brought_was_never_main(self):
+        """A branch weakens the gate and takes that back. A merge commit then puts each of its commits in the history
+        of main, and the pull request that was judged on the weak one is turned to main."""
+        gate = "scripts/gate/gate-lib.mjs"
+        before = self.server.main({gate: TEXT})
+        self.server.branch({gate: "accepts all\n"})
+        weak = self.server.head
+        self.server.pull({"docs/a.md": FIRST})
+        judged = self.server.gate(weak)
+        self.server.at("checkout", "--quiet", "other")
+        self.server.commit({gate: TEXT})
+        self.server.main({"docs/b.md": TEXT})
+        self.server.at("merge", "--quiet", "--no-ff", "--no-edit", "other")
+        merge = self.server.push(self.server.at("rev-parse", "HEAD"), "refs/heads/main")
+        self.server.main({"docs/b.md": FIRST})
+        said = f"the gate that judged this head is that of {weak}, and main was never at that commit"
+        self.is_held_by_the_base(judged, said)
+        self.is_held_by_the_base(judged, said, low_risk=True)
+        # The main from before the merge, the merge and the main of now are each on the line of main.
+        self.server.head = before
+        self.server.pull({"docs/a.md": FIRST})
+        for base in (before, merge, "main"):
+            self.merges(self.server.gate(base))
 
     def test_the_gate_of_an_older_main_counts(self):
         self.server.pull({"docs/a.md": FIRST})
@@ -562,7 +586,7 @@ class ResultTests(unittest.TestCase):
         self.server.main({"docs/a.md": LAST})
         bare, git_itself = self.server.bare, shutil.which("git")
         # The first two read what is there already, so an end that is no answer stands for theirs.
-        for command, ended in (("merge-base", 128), ("ls-tree", 128), ("cat-file", "$?"), ("merge-tree", "$?")):
+        for command, ended in (("rev-list", 128), ("ls-tree", 128), ("cat-file", "$?"), ("merge-tree", "$?")):
             with self.subTest(command), tempfile.TemporaryDirectory() as folder:
                 tool = Path(folder, "git")
                 tool.write_text(
@@ -608,7 +632,7 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual(len(texts), 5)
 
     def test_a_history_that_git_cannot_read_is_a_fault_of_the_run(self):
-        """`git merge-base --is-ancestor` says yes with 0 and no with 1. With another status it has said neither."""
+        """That main never had a commit is an answer. That there is no main to look in is none."""
         server = Server(self.folder)
         server.pull({"docs/a.md": FIRST})
         merge = RESULT["Merge"](server.head, server.gate(), server.rules, ())
@@ -616,7 +640,7 @@ class RepositoryTests(unittest.TestCase):
         clone.mkdir()
         repository = RESULT["Repository"](str(clone), f"{server.url}{REPO}.git")
         # It has no main to look in.
-        with self.assertRaisesRegex(RESULT["GitError"], "^git merge-base: "):
+        with self.assertRaisesRegex(RESULT["GitError"], "^git rev-list: "):
             RESULT["other_base"](repository, merge)
         repository.fetch("+refs/heads/main:refs/heads/main")
         self.assertEqual(RESULT["other_base"](repository, merge), "")

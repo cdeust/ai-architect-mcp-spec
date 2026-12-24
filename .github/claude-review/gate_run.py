@@ -16,6 +16,8 @@ REVIEW_WORKFLOW_NAME = "PR Review"
 # refused (HTTP 405) and held, and the Pipeline's completion wakes the resolver
 # again. Once the ruleset is live this trigger only wakes it once more.
 PIPELINE_WORKFLOW_NAME = "Pipeline"
+# What ends the refusal of a run whose gate.yml is not that of main: GitHub runs the next one on a new merge with main.
+NEW_GATE = "Merge main into the branch, or push to it: a new gate then judges it"
 WAKERS = {
     REVIEW_WORKFLOW_NAME: ".github/workflows/claude-review.yml",
     PIPELINE_WORKFLOW_NAME: ".github/workflows/pipeline.yml",
@@ -40,11 +42,11 @@ def _validate_run(run, repository):
 def judged_commit(run, repository):
     """The commit that the gate judged: the merge that GitHub made of the head into the base of that moment.
 
-    GitHub keeps with a run each workflow that it called and the commit that it took it from. gate.yml calls with `./`,
-    so from the commit of the run: GitHub then writes that commit in `path`, and in `ref` the merge of the pull request.
-    The gate.yml of another branch can give a job any name, and can call the proof of a commit that it chooses. A call of
-    a digest has no `ref`, though, and one of a branch, or of the merge of another pull request, has its name in `path`.
-    So one call that is not of the run's own commit, and nothing says what the run judged.
+    GitHub keeps with a run each workflow that it called and the commit that it took it from. gate.yml calls with
+    `./`, so from the commit of the run: GitHub then writes that commit in `path`, and in `ref` the merge of the pull
+    request. The gate.yml of another branch can give a job any name, and can call the proof of a commit that it
+    chooses. A call of a digest has no `ref`, though, and one of a branch, or of the merge of another pull request,
+    has its name in `path`. So one call that is not of the run's own commit, and nothing says what the run judged.
     source: GitHub's description of its API, `referenced_workflows` (npm @octokit/openapi 24.0.0, the example
     `workflow-run` and the schema `referenced-workflow`), and run 51464334149 of this repository."""
     calls = run.get("referenced_workflows") or []
@@ -58,14 +60,10 @@ def judged_commit(run, repository):
             for call in calls
         ),
         "source gate calls a workflow that is not of the commit that it ran on, so GitHub does not say what it judged. "
-        "Merge main into the branch, or push to it: a gate of main then judges it",
+        + NEW_GATE,
     )
     proved = [commit for commit in commits if f"{ours}{PROOF}@{commit}" in {call["path"] for call in calls}]
-    require(
-        proved,
-        "source gate proved no decision, as one that started before main required it. Merge main into the branch, or "
-        "push to it: a new gate then judges it",
-    )
+    require(proved, f"source gate proved no decision, as one that started before main required it. {NEW_GATE}")
     return proved[0]
 
 
@@ -83,7 +81,10 @@ def validate_jobs(jobs, commit):
     # Overall success alone accepts skipped jobs.
     for name in required_jobs(commit):
         outcome = check_outcome(re.compile(re.escape(name)), jobs)
-        require(outcome != "missing", f"source merge gate requires exactly one job {name}")
+        require(
+            outcome != "missing",
+            f"source merge gate requires exactly one job {name}, as the gate.yml of main has it. {NEW_GATE}",
+        )
         require(outcome == "passed", f"source merge gate requires completed {name}")
 
 

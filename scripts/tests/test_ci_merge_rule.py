@@ -228,15 +228,16 @@ class MergeRuleTests(unittest.TestCase):
 
     def test_a_gate_that_does_not_prove_the_decisions_of_the_head_does_not_merge(self):
         # A pull request runs its own gate.yml: one without the job, or an older one, merges nothing.
-        api = FakeGitHub(jobs=gate_jobs()[:2], comments=[comment("approve")])
-        self.held(api, f"source merge gate requires exactly one job gate-linux-proofs of {PROVED} / proof")
+        # So does one that called the proof by another name of the job. Each is told what gets it a new gate.
+        said = (f"source merge gate requires exactly one job gate-linux-proofs of {PROVED} / proof, as the gate.yml of "
+                "main has it. Merge main into the branch, or push to it: a new gate then judges it")
+        self.assertEqual(self.held(FakeGitHub(jobs=gate_jobs()[:2], comments=[comment("approve")]), said)[0], said)
         for name in ("gate-linux-proofs", "gate-linux-proofs / proof", f"gate-linux-proofs of {PROVED[:39]} / proof",
                      f"gate-linux-proofs of {PROVED} / proof / proof", f"a gate-linux-proofs of {PROVED} / proof",
                      f"gate-linux-proofs of {PROVED}"):
             with self.subTest(name=name):
                 jobs = [*gate_jobs()[:2], {**gate_jobs()[2], "name": name}]
-                self.held(FakeGitHub(jobs=jobs, comments=[comment("approve")]),
-                          f"source merge gate requires exactly one job gate-linux-proofs of {PROVED} / proof")
+                self.held(FakeGitHub(jobs=jobs, comments=[comment("approve")]), said)
 
     def test_a_gate_that_names_another_commit_than_the_one_it_judged_does_not_merge(self):
         self.held(FakeGitHub(jobs=gate_jobs(proved=OLD_HEAD), comments=[comment("approve")]),

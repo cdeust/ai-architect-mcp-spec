@@ -6,7 +6,23 @@ import type {
 import { isCriticalRule, scorePenalty } from "@prd-gen/core";
 
 /**
- * Find all matches of a pattern and return a violation for each.
+ * How much of a text a violation quotes.
+ * source: HardOutputRulesValidator+Evaluation.swift, which this file is ported from.
+ */
+const QUOTED = 120;
+
+/**
+ * What a violation quotes of the text it refuses, to find it by: the text, or
+ * its start with its length when it is longer. Whoever reads the violation has
+ * the document, so nothing is lost with the rest.
+ */
+export function excerpt(text: string): string {
+  return text.length > QUOTED ? `${text.slice(0, QUOTED)}… (${text.length} characters)` : text;
+}
+
+/**
+ * Find all matches of a pattern and return a violation for each. A pattern
+ * names what it refuses: it matches no empty text.
  * Ported from HardOutputRulesValidator+Evaluation.swift findPatternViolations.
  */
 export function findPatternViolations(
@@ -23,7 +39,7 @@ export function findPatternViolations(
     rule,
     sectionType,
     message,
-    offendingContent: match.length > 0 ? match.substring(0, 120) : null,
+    offendingContent: excerpt(match),
     location: null,
     isCritical: isCriticalRule(rule),
     scorePenalty: scorePenalty(rule),

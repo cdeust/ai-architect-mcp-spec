@@ -245,8 +245,10 @@ What the gate does not hold against, and what does:
 What the gate runs, what counts as production code, what an operation may
 reach and what the guard refuses are in `delivery-gate.json` and
 `scripts/gate/profiles/`: change those files, not `scripts/gate/*.mjs`. The
-decisions are in `gate-lib.mjs`, tested with doubles and inside the gate's
-own mutation perimeter; `gate.mjs` holds the adapters and is tested as a
+decisions are in `gate-lib.mjs`, `acceptance.mjs` and `shares.mjs`, tested with
+doubles and inside the gate's own mutation perimeter; what the last two answer is
+read from tables that proved programs print
+([`docs/design/proved-ci-decisions.md`](docs/design/proved-ci-decisions.md)); `gate.mjs` holds the adapters and is tested as a
 program: a real repository, a real push, and a run with a stand-in for the
 sandbox runtime. The sandbox runtime itself is proved by the canary at each
 run. It needs Node 22.12 or later, and macOS or Linux.
@@ -323,10 +325,13 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   (`gate-lane.yml`, reported as `gate-linux-lane-<n> / mutation`) derives
   the plan again, refuses a number outside it, lists every mutant whose span
   overlaps a changed line with Stryker's own instrumenter
-  (`scripts/gate/mutants.mjs`), runs its share of that list and leaves its
+  (`scripts/gate/mutants.mjs`), then runs its share of that list and leaves its
   manifest (lane, lanes, head, base, files), the digest of the list and the
   report of its share. The mutants that are judged are those that run: a
-  file is not mutated whole for the lines that did not change. Each
+  file is not mutated whole for the lines that did not change. The plan
+  counts lines, and a comment has no mutant: as many lanes as the mutants
+  fill (`hosted.lane.secondsPerMutant`) share them, and one past those ends
+  before it builds anything. Each
   producer first runs, in its own copy, the checks of `hosted.before`
   (`build`), as the whole gate runs them first in its one: the `dist/` of
   the packages is not committed, and unit, perf and Stryker resolve
@@ -335,12 +340,13 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   judge `gate-linux` requires the success of every producer (any other
   result is red), derives the plan from its own checkout, refuses an
   announced plan that differs from it text for text, a receipt missing,
-  outside the plan or not byte for byte the one of its part, and lane
+  outside the plan or not byte for byte the one of its part, a lane report
+  with a mutant on no line its own checkout changes, and lane
   reports that are not, together, the list every lane read (a mutant no lane
-  ran, or two did, gives another digest), and then judges the merged reports
+  ran, or two did, gives another digest), and then judges the reports
   as the local gate judges its one (`collectHosted` in
-  `scripts/gate/gate-lib.mjs`). Every lane says how long its mutants took
-  beside what was planned: when the two part, measure the two numbers of
+  `scripts/gate/gate-lib.mjs`, `judge` in `scripts/gate/acceptance.mjs`). Every lane says how long its mutants took
+  beside what was planned: when the two part, measure the numbers of
   `hosted.lane` again as its `source` says. The unit suite is not sharded:
   it took 146 s on macOS in run 46535340162 (build 6.6 s, perf 10.7 s,
   ci-contract 8.5 s), less than one lane. The timeouts of the jobs find a job
@@ -500,14 +506,21 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   cancels the job after 15 to 31 minutes in the queue and the run is red with
   nothing wrong in the commit. That job starts again by itself, with the jobs
   that depend on it and no other, on `main` and on the head of an open pull
-  request; do not push for it. It is known by what GitHub writes: cancelled,
+  request; do not push for it. A job that failed on its machine is not
+  started again, unless it depends on one that is: several jobs without a
+  machine start together when nothing else is wrong with the run, and one at
+  a time beside another failure. A job that needs others and runs whatever
+  became of them (`always()`) asks for them in its first step: failed there
+  and nowhere else, it failed for them, and keeps none of them apart. The
+  program names these jobs and that step (`AGGREGATES`), and a test holds the
+  list to the workflows. A job without a machine is known by what GitHub writes: cancelled,
   no machine, no step, and the annotation "The job was not acquired by
   Runner". A run that a person or a newer commit cancelled stays as it is.
   The end of each run that asks for macOS wakes it, and an hourly schedule
   catches an end that was lost. It has no count of its own: GitHub runs a run
   again for 30 days and 50 times, and past that the log says that a person
-  starts a new one. `scripts/tests/test_ci_job_retry.py` holds the list of
-  the workflows it listens to against those that ask for macOS.
+  starts a new one. `scripts/tests/test_ci_job_retry_workflow.py` holds the
+  list of the workflows it listens to against those that ask for macOS.
 - **The security review** (`claude-security-review.yml`, architect-os's
   design): advisory. The reviewer returns findings as JSON and posts
   nothing; the job `publish` validates them with

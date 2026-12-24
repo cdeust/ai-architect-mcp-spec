@@ -8,6 +8,9 @@
 - **Amended on 2026-12-23** by [the decisions of the CI](proved-ci-decisions.md): the program is
   proved to print its table and to do nothing else, and the gate proves it before a merge, where
   `regression` did beside it.
+- **Replaced on 2026-12-23** by [Every fact behind the policy status comes from a proof](proved-verification-policy.md):
+  the row "the four facts are right" below no longer holds, and the program is now
+  `rattle/verification_policy`.
 
 ## Context
 

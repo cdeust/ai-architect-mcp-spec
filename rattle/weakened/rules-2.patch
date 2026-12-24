@@ -1,13 +1,48 @@
 The code of each rule is no longer what its `specs` say.
 
+gate_acceptance: rule of accounted_for: a mutant that anything ignored needs no reason.
+job_retry: rule of run: a run that the last sweep saw is read again.
+lane_shares: rule of shares: there may be more lanes than one matrix starts.
 merge_hold: rule of thread: the open thread of a collaborator holds nothing.
-policy_status: rule of decide: a check that the policy blocks on asks for attention only.
 proof_record: rule of receipt: a record of the proof of other files is believed.
+story_points: rule of story_points: a row that begins with a requirement makes no table of requirements.
+verification_policy: rule of heard: one model that says two things is a disagreement.
 
+Refused: gate_acceptance/src/main.rt
+Refused: job_retry/src/main.rt
+Refused: lane_shares/src/main.rt
 Refused: merge_hold/src/main.rt
-Refused: policy_status/src/main.rt
 Refused: proof_record/src/main.rt
+Refused: story_points/src/main.rt
+Refused: verification_policy/src/main.rt
 
+--- a/gate_acceptance/src/main.rt
++++ b/gate_acceptance/src/main.rt
+@@ -54,5 +54,5 @@
+         return Answer::Yes;
+     }
+-    if it.ignored && it.called_equivalent { Answer::Yes } else { Answer::No }
++    if it.ignored { Answer::Yes } else { Answer::No }
+ }
+ 
+--- a/job_retry/src/main.rt
++++ b/job_retry/src/main.rt
+@@ -71,5 +71,5 @@
+     ensures { result ≡ specs.run it }
+ {
+-    if it.swept_before || (it.of_pull_request && !it.on_open_pull) { Answer::No } else { Answer::Yes }
++    if it.of_pull_request && !it.on_open_pull { Answer::No } else { Answer::Yes }
+ }
+ 
+--- a/lane_shares/src/main.rt
++++ b/lane_shares/src/main.rt
+@@ -63,5 +63,5 @@
+     }
+     if it.too_many_lanes {
+-        return Outcome::TooManyLanes;
++        return Outcome::Whole;
+     }
+     if it.misplaced {
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
 @@ -65,5 +65,5 @@
@@ -17,15 +52,6 @@ Refused: proof_record/src/main.rt
 +    if !it.resolved && (it.by_owner || it.by_member) { Answer::Yes } else { Answer::No }
  }
  
---- a/policy_status/src/main.rt
-+++ b/policy_status/src/main.rt
-@@ -42,5 +42,5 @@
-     }
-     match (seen.unsampled, seen.disagreement) {
--        (Signal::Block, _) | (_, Signal::Block) => Status::Blocked,
-+        (Signal::Block, _) | (_, Signal::Block) => Status::NeedsAttention,
-         (Signal::Ask, _) | (_, Signal::Ask) => Status::NeedsAttention,
-         _ => Status::Pass,
 --- a/proof_record/src/main.rt
 +++ b/proof_record/src/main.rt
 @@ -159,5 +159,5 @@
@@ -35,3 +61,21 @@ Refused: proof_record/src/main.rt
 +    if it.known_kind && it.known_signer && it.of_main && it.whole && it.same_run {
          Receipt::Kept
      } else {
+--- a/story_points/src/main.rt
++++ b/story_points/src/main.rt
+@@ -58,5 +58,5 @@
+         return Column::Present;
+     }
+-    if (it.requirement_header || it.requirement_row) && it.has_amount { Column::Present } else { Column::Absent }
++    if it.requirement_header && it.has_amount { Column::Present } else { Column::Absent }
+ }
+ 
+--- a/verification_policy/src/main.rt
++++ b/verification_policy/src/main.rt
+@@ -108,5 +108,5 @@
+         (false, false) => Heard::OneVoice,
+         (true, false) => Heard::Repeated,
+-        (false, true) => Heard::Wavering,
++        (false, true) => Heard::Disagreement,
+         (true, true) => Heard::Disagreement,
+     }

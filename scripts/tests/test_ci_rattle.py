@@ -148,8 +148,7 @@ class SourceTests(unittest.TestCase):
         self.assertEqual(set(self.in_weakened_sets(r"^Refused: (.+)$")), named)
 
     def test_each_section_is_weakened_in_its_rule_and_in_its_meaning(self):
-        # The table of the policy is one decision, with a key for each combination and no name of a section.
-        sections = {("row_search", "held"), ("policy_status", "decide")}
+        sections = {("row_search", "held")}
         for line in (ROOT / TABLES).read_text().splitlines():
             name, path = line.split("\t")
             rows = (ROOT / path).read_text().split("= `")[-1]

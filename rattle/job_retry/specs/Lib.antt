@@ -1,0 +1,178 @@
+-- What is started again after a run that failed.
+
+from Prim.Native.Nat use suc, ℕ
+pub from Rattle.decision_table.specs use Exits, Own, Printing, all_calls
+from Rattle.decision_table.specs use Section, ascii, tables
+from Rattle.row_search.specs use answer_name, finds, held_section, is_yes
+from Rattle.row_search.types use Answer, No, Yes
+from native.Bool use leb, ltb
+from native.List use get_or
+from std.Bool use Bool, cond, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from Rattle.job_retry.types use
+    AllFailed, Broken, Done, Evidence, Job, Kind, Nothing, OneJob, Person, Request, Run, Stopped,
+    Waited
+-- MEANING
+-- ---- One row
+
+abbrev pub both : Bool → Bool → Bool
+both a b = cond a b false
+
+-- No machine ran it, and GitHub says that it found none.
+abbrev pub is_without_machine : Job → Bool
+is_without_machine it =
+    both it.cancelled (both it.has_no_runner (both it.has_no_step it.no_machine))
+
+abbrev pub job : Job → Kind
+job it =
+    cond it.succeeded Done
+      (cond it.failed (cond it.only_waited Waited Broken)
+        (cond (is_without_machine it) Stopped Broken))
+
+abbrev pub run : Run → Answer
+run it = cond it.swept_before No (cond it.of_pull_request (cond it.on_open_pull Yes No) Yes)
+
+abbrev pub again : Evidence → Request
+again it =
+    cond it.some_stopped
+      (cond (cond it.too_old true it.no_attempt_left) Person
+        (cond (both it.several_stopped (cond it.some_broken false true)) AllFailed OneJob))
+      Nothing
+
+-- ---- The whole run, of any number of jobs
+
+abbrev pub is_stopped : Job → Bool
+is_stopped it = elim (job it) [ Done ↦ false | Waited ↦ false | Stopped ↦ true | Broken ↦ false ]
+
+abbrev pub is_broken : Job → Bool
+is_broken it = elim (job it) [ Done ↦ false | Waited ↦ false | Stopped ↦ false | Broken ↦ true ]
+
+pub record Ended : Type 0 where
+  pub run : Run
+  -- The jobs of its last attempt, the one that ended first before the others.
+  pub jobs : List Job
+  -- The seconds since it was created, and how many times it ran.
+  pub age : ℕ
+  pub attempts : ℕ
+
+-- GitHub's own ends: how old a run may be, and how many times it runs again.
+pub record Ends : Type 0 where
+  pub age : ℕ
+  pub reruns : ℕ
+
+abbrev pub stopped_count : List Job → ℕ
+stopped_count [] = 0
+stopped_count (it ∷ later) = cond (is_stopped it) (suc (stopped_count later)) (stopped_count later)
+
+abbrev pub evidence_of : Ends → Ended → Evidence
+evidence_of ends it = record {
+  some_stopped = finds is_stopped it.jobs;
+  several_stopped = ltb 1 (stopped_count it.jobs);
+  some_broken = finds is_broken it.jobs;
+  too_old = leb ends.age it.age;
+  no_attempt_left = ltb ends.reruns it.attempts;
+}
+
+-- What is asked for the run. Of one that nobody waits for, nothing.
+abbrev pub request : Ends → Ended → Request
+request ends it = cond (is_yes (run it.run)) (again (evidence_of ends it)) Nothing
+
+-- The job that a request for one names: the first that is stopped.
+abbrev pub named : List Job → Option Job
+named [] = none
+named (it ∷ later) = cond (is_stopped it) (some it) (named later)
+
+-- ---- The table
+
+abbrev pub job_name : Kind → List ℕ
+job_name Done = ascii "done"
+job_name Waited = ascii "waited"
+job_name Stopped = ascii "stopped"
+job_name Broken = ascii "broken"
+
+abbrev pub job_cells : Job → List Bool
+job_cells it =
+    [ it.succeeded, it.failed, it.only_waited, it.cancelled, it.has_no_runner, it.has_no_step,
+      it.no_machine ]
+
+abbrev pub job_of : (cells : List Bool) → Job
+job_of cells = record {
+  succeeded = get_or cells 0 false;
+  failed = get_or cells 1 false;
+  only_waited = get_or cells 2 false;
+  cancelled = get_or cells 3 false;
+  has_no_runner = get_or cells 4 false;
+  has_no_step = get_or cells 5 false;
+  no_machine = get_or cells 6 false;
+}
+
+abbrev pub job_answer : (cells : List Bool) → List ℕ
+job_answer cells = job_name (job (job_of cells))
+
+abbrev pub job_section : Section
+job_section = record {
+  name = ascii "job\t";
+  title =
+    ascii "succeeded\tfailed\tonly_waited\tcancelled\thas_no_runner\thas_no_step\tno_machine\tjob";
+  columns = 7;
+  answer = job_answer;
+}
+
+abbrev pub run_cells : Run → List Bool
+run_cells it = [ it.swept_before, it.of_pull_request, it.on_open_pull ]
+
+abbrev pub run_of : (cells : List Bool) → Run
+run_of cells = record {
+  swept_before = get_or cells 0 false;
+  of_pull_request = get_or cells 1 false;
+  on_open_pull = get_or cells 2 false;
+}
+
+abbrev pub run_answer : (cells : List Bool) → List ℕ
+run_answer cells = answer_name (run (run_of cells))
+
+abbrev pub run_section : Section
+run_section = record {
+  name = ascii "run\t";
+  title = ascii "swept_before\tof_pull_request\ton_open_pull\trun";
+  columns = 3;
+  answer = run_answer;
+}
+
+abbrev pub again_name : Request → List ℕ
+again_name Nothing = ascii "nothing"
+again_name Person = ascii "person"
+again_name AllFailed = ascii "all_failed"
+again_name OneJob = ascii "one_job"
+
+abbrev pub again_cells : Evidence → List Bool
+again_cells it =
+    [ it.some_stopped, it.several_stopped, it.some_broken, it.too_old, it.no_attempt_left ]
+
+abbrev pub again_of : (cells : List Bool) → Evidence
+again_of cells = record {
+  some_stopped = get_or cells 0 false;
+  several_stopped = get_or cells 1 false;
+  some_broken = get_or cells 2 false;
+  too_old = get_or cells 3 false;
+  no_attempt_left = get_or cells 4 false;
+}
+
+abbrev pub again_answer : (cells : List Bool) → List ℕ
+again_answer cells = again_name (again (again_of cells))
+
+abbrev pub again_section : Section
+again_section = record {
+  name = ascii "again\t";
+  title = ascii "some_stopped\tseveral_stopped\tsome_broken\ttoo_old\tno_attempt_left\tagain";
+  columns = 5;
+  answer = again_answer;
+}
+
+abbrev pub table : List ℕ
+table = tables [ held_section, job_section, run_section, again_section ]
+
+-- The committed file is the table itself.
+abbrev pub output : List ℕ
+output = table

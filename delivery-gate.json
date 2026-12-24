@@ -59,7 +59,7 @@
     }
   ],
   "mutation": {
-    "production": "^(?:packages/[^/]+/src/(?!.*__tests__/).*(?<!\\.d)\\.ts|scripts/gate/gate-lib\\.mjs)$",
+    "production": "^(?:packages/[^/]+/src/(?!.*__tests__/).*(?<!\\.d)\\.ts|scripts/gate/(?:acceptance|gate-lib|proved-table|shares)\\.mjs)$",
     "list": [
       "node",
       "${launcher}/scripts/gate/mutants.mjs"
@@ -79,13 +79,14 @@
   "hosted": {
     "lane": {
       "mutationSeconds": 223,
-      "secondsPerChangedLine": 2.06
+      "secondsPerChangedLine": 2.06,
+      "secondsPerMutant": 2.93
     },
     "before": [
       "native",
       "build"
     ],
-    "source": "lane: the count of lanes is the changed lines of production code times secondsPerChangedLine over mutationSeconds, rounded up (laneCount), so it follows the change and a lane does not grow with it. mutationSeconds: a lane should not last longer than the longest job that is not divided, gate-macos, 408 s in run 51098264594 (the longest of the eight runs read on 2026-12-23), less what a lane spends besides mutants, 185 s in run 51114303441 (medians: 115 s before the tool starts, 66 s for its first run of the suite, 4 s after it): 408 - 185 = 223. secondsPerChangedLine: in run 51114303441 the lanes ran 5,147 mutants in 15,094 s, 2.93 s each, and the change (pull request 508) had 1,012 mutants on 1,440 changed lines: 2.93 x 1,012 / 1,440 = 2.06. Every lane says how long its mutants took beside what was planned, so both can be measured again from any run. A run starts as many of these jobs at once as the plan of the account allows (20 for the smallest, docs.github.com, Actions limits); the others wait. before: the whole gate runs build first, and unit, perf and Stryker read what it leaves: the dist of packages/* is not committed (.gitignore), and @prd-gen/core resolves to it. Measured in an Ubuntu 24.04 container on 2026-12-01: `check perf` alone in a fresh copy failed with 'Failed to resolve entry for package \"@prd-gen/core\"'. native: the install of every job runs with --ignore-scripts (pnpm 10 runs the repository's own postinstall scripts otherwise, outside the sandbox); better-sqlite3, whose binding packages/core loads, is built here, in the sandbox, with no network, from the headers of the node that runs the gate (measured on macOS on 2026-12-01: 22 s)."
+    "source": "lane: as many lanes start as the changed lines of production code times secondsPerChangedLine over mutationSeconds, rounded up (laneCount), so their count follows the change and a lane does not grow with it. Lines are all the plan can read, and a comment holds no mutant: each lane lists the mutants first, as many lanes as their count times secondsPerMutant over mutationSeconds share them, and one past those ends before it builds anything. mutationSeconds: a lane should not last longer than the longest job that is not divided, gate-macos, 408 s in run 51098264594 (the longest of the eight runs read on 2026-12-23), less what a lane spends besides mutants, 185 s in run 51114303441 (medians: 115 s before the tool starts, 66 s for its first run of the suite, 4 s after it): 408 - 185 = 223. secondsPerChangedLine: in run 51114303441 the lanes ran 5,147 mutants in 15,094 s, 2.93 s each (secondsPerMutant), and the change (pull request 508) had 1,012 mutants on 1,440 changed lines: 2.93 x 1,012 / 1,440 = 2.06. Every lane says how long its mutants took beside what was planned, so both can be measured again from any run. A run starts as many of these jobs at once as the plan of the account allows (20 for the smallest, docs.github.com, Actions limits); the others wait. before: the whole gate runs build first, and unit, perf and Stryker read what it leaves: the dist of packages/* is not committed (.gitignore), and @prd-gen/core resolves to it. Measured in an Ubuntu 24.04 container on 2026-12-01: `check perf` alone in a fresh copy failed with 'Failed to resolve entry for package \"@prd-gen/core\"'. native: the install of every job runs with --ignore-scripts (pnpm 10 runs the repository's own postinstall scripts otherwise, outside the sandbox); better-sqlite3, whose binding packages/core loads, is built here, in the sandbox, with no network, from the headers of the node that runs the gate (measured on macOS on 2026-12-01: 22 s)."
   },
   "guard": {
     "start": "^(?:[^\\s=]+=\\S*\\s+)*(?:(?:env|command|exec|eval|sudo|time|nohup|xargs)\\s+(?:[^\\s=]+=\\S*\\s+)*)?",

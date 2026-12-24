@@ -20,7 +20,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import type { JudgeVerdict } from "@prd-gen/core";
+import type { JudgeVerdict, Verdict } from "@prd-gen/core";
 import type { VerificationSummary } from "../types/actions.js";
 import {
   DEFAULT_VERIFICATION_POLICY,
@@ -287,6 +287,28 @@ describe("evaluatePolicy — cross-model disagreement", () => {
     );
     expect(v.status).toBe("pass");
     expect(v.reasons.some((r) => r.startsWith("(warn only)"))).toBe(true);
+  });
+});
+
+describe("evaluatePolicy — what the reasons say", () => {
+  const apart = (claim_id: string) => [
+    judge({ claim_id, verdict: "FAIL", model: "a" }), judge({ claim_id, verdict: "INCONCLUSIVE", model: "b" }),
+  ];
+  const seen = summary({ judge_verdicts: [...apart("FR-001"), ...apart("FR-002")], total_subjective_claims: 8 });
+
+  it("names the claims, the shares and the verdicts, and which checks only warn", () => {
+    const policy = { ...DEFAULT_VERIFICATION_POLICY, block_on: ["FAIL", "INCONCLUSIVE"] as Verdict[] };
+    const blocked = "2 claim(s) carry a blocked verdict (FAIL, INCONCLUSIVE): FR-001, FR-002.";
+    const unsampled = "Only 25% of subjective claims received a judge verdict (threshold: 50%).";
+    const disagreement = "2 claim(s) show cross-model judge disagreement: FR-001, FR-002.";
+    expect(evaluatePolicy(seen, policy).reasons).toEqual([blocked, unsampled, disagreement]);
+    expect(evaluatePolicy(seen, { ...policy, on_unsampled_below_ratio: "warn", on_cross_model_disagreement: "warn" }).reasons)
+      .toEqual([blocked, `(warn only) ${unsampled}`, `(warn only) ${disagreement}`]);
+  });
+
+  it("asks for no more than the minimum share of judged claims", () => {
+    const half = summary({ judge_verdicts: [judge({ claim_id: "FR-001", verdict: "PASS" })], total_subjective_claims: 2 });
+    expect(evaluatePolicy(half, DEFAULT_VERIFICATION_POLICY)).toMatchObject({ status: "pass", unsampled_ratio: 0.5, reasons: [] });
   });
 });
 

@@ -1,13 +1,75 @@
 The code and its `specs` say the same, and a theorem about them is false.
 
+gate_acceptance: meaning of touches: a place that ends before a changed line touches it.
+job_retry: meaning of job: a job that somebody cancelled before it had a runner is stopped.
+lane_shares: meaning of misplaced: two mutants of one span may be in two lanes.
 merge_hold: meaning of check: a check that failed is one that passed.
-policy_status: meaning of decide: a claim that the policy blocks on does not block.
 proof_record: meaning of entry: a path is counted whatever its mode.
+story_points: meaning of amount: an amount counts under any header.
+verification_policy: meaning of status: a check that the policy asks about has no effect when it fails.
 
+Refused: gate_acceptance/proofs/Acceptance.antt
+Refused: job_retry/proofs/Requests.antt
+Refused: lane_shares/proofs/Certificate.antt
 Refused: merge_hold/proofs/Holds.antt
-Refused: policy_status/proofs/Properties.antt
 Refused: proof_record/proofs/Properties.antt
+Refused: story_points/proofs/Columns.antt
+Refused: verification_policy/proofs/Properties.antt
 
+--- a/gate_acceptance/src/main.rt
++++ b/gate_acceptance/src/main.rt
+@@ -28,5 +28,5 @@
+     ensures { result ≡ specs.touches it }
+ {
+-    if it.begins_by_last && it.ends_from_first { Answer::Yes } else { Answer::No }
++    if it.begins_by_last { Answer::Yes } else { Answer::No }
+ }
+ 
+--- a/gate_acceptance/specs/Lib.antt
++++ b/gate_acceptance/specs/Lib.antt
+@@ -26,5 +26,5 @@
+ 
+ abbrev pub touches : Overlap → Answer
+-touches it = answer (both it.begins_by_last it.ends_from_first)
++touches it = answer it.begins_by_last
+ 
+ -- A test saw it, or the source says why no test can.
+--- a/job_retry/src/main.rt
++++ b/job_retry/src/main.rt
+@@ -54,5 +54,5 @@
+         return if it.only_waited { Kind::Waited } else { Kind::Broken };
+     }
+-    if it.cancelled && it.has_no_runner && it.has_no_step && it.no_machine { Kind::Stopped } else { Kind::Broken }
++    if it.cancelled && it.has_no_runner && it.has_no_step { Kind::Stopped } else { Kind::Broken }
+ }
+ 
+--- a/job_retry/specs/Lib.antt
++++ b/job_retry/specs/Lib.antt
+@@ -23,5 +23,5 @@
+ abbrev pub is_without_machine : Job → Bool
+ is_without_machine it =
+-    both it.cancelled (both it.has_no_runner (both it.has_no_step it.no_machine))
++    both it.cancelled (both it.has_no_runner it.has_no_step)
+ 
+ abbrev pub job : Job → Kind
+--- a/lane_shares/src/main.rt
++++ b/lane_shares/src/main.rt
+@@ -30,5 +30,5 @@
+     ensures { result ≡ specs.misplaced it }
+ {
+-    if !it.listed || it.placed_before || it.span_elsewhere { Answer::Yes } else { Answer::No }
++    if !it.listed || it.placed_before { Answer::Yes } else { Answer::No }
+ }
+ 
+--- a/lane_shares/specs/Lib.antt
++++ b/lane_shares/specs/Lib.antt
+@@ -19,5 +19,5 @@
+ 
+ abbrev pub misplaced : Place → Answer
+-misplaced it = cond (cond it.listed (cond it.placed_before true it.span_elsewhere) true) Yes No
++misplaced it = cond (cond it.listed it.placed_before true) Yes No
+ 
+ abbrev pub shares : Evidence → Outcome
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
 @@ -48,5 +48,5 @@
@@ -26,24 +88,6 @@ Refused: proof_record/proofs/Properties.antt
 +    cond it.is_there_once (cond it.completed Passed NotPassed) Missing
  
  -- Anyone can comment on a public pull request. Only a thread of the people of the repository holds it.
---- a/policy_status/src/main.rt
-+++ b/policy_status/src/main.rt
-@@ -38,5 +38,5 @@
-     ensures { result ≡ specs.decide seen }
- {
--    if seen.define_finding || seen.blocking_claim {
-+    if seen.define_finding {
-         return Status::Blocked;
-     }
---- a/policy_status/specs/Lib.antt
-+++ b/policy_status/specs/Lib.antt
-@@ -25,5 +25,5 @@
- abbrev pub demand : Evidence → ℕ
- demand seen =
--    larger (larger (demand_of_fact seen.define_finding) (demand_of_fact seen.blocking_claim))
-+    larger (demand_of_fact seen.define_finding)
-       (larger (demand_of_signal seen.unsampled) (demand_of_signal seen.disagreement))
- 
 --- a/proof_record/src/main.rt
 +++ b/proof_record/src/main.rt
 @@ -78,5 +78,5 @@
@@ -62,3 +106,39 @@ Refused: proof_record/proofs/Properties.antt
 +entry it = cond it.is_file Counted (cond it.is_program Counted Counted)
  
  abbrev pub and : Bool → Bool → Bool
+--- a/story_points/src/main.rt
++++ b/story_points/src/main.rt
+@@ -28,5 +28,5 @@
+     ensures { result ≡ specs.amount it }
+ {
+-    if it.under_unit && it.is_amount { Answer::Yes } else { Answer::No }
++    if it.is_amount { Answer::Yes } else { Answer::No }
+ }
+ 
+--- a/story_points/specs/Lib.antt
++++ b/story_points/specs/Lib.antt
+@@ -15,5 +15,5 @@
+ 
+ abbrev pub amount : Cell → Answer
+-amount it = cond it.under_unit (cond it.is_amount Yes No) No
++amount it = cond it.is_amount Yes No
+ 
+ abbrev pub story_points : Table → Column
+--- a/verification_policy/src/main.rt
++++ b/verification_policy/src/main.rt
+@@ -67,5 +67,5 @@
+     }
+     if (it.unsampled && it.unsampled_asks) || (it.disagreement && it.disagreement_asks) {
+-        return Status::NeedsAttention;
++        return Status::Pass;
+     }
+     Status::Pass
+--- a/verification_policy/specs/Lib.antt
++++ b/verification_policy/specs/Lib.antt
+@@ -17,5 +17,5 @@
+ -- What a check that fails asks for. A demand to block is the stronger one.
+ abbrev pub demand_of_check : (fails asks blocks : Bool) → ℕ
+-demand_of_check fails asks blocks = cond fails (cond blocks 2 (cond asks 1 0)) 0
++demand_of_check fails asks blocks = cond fails (cond blocks 2 0) 0
+ 
+ -- A finding of the Define, or a claim whose verdict the policy blocks on, always blocks.

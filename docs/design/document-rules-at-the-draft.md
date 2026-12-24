@@ -90,8 +90,25 @@ the hosted judges. The rules are deterministic: what they refuse does not depend
      `AC-001` and `AC-004` was refused for the two between. A deployment cites criteria and
      numbers none, so the rule leaves its list.
    - `sp_not_in_fr_table` knew the column as "Story Points" only, so a wrong total under a
-     header `SP` was read by no pass once the tables were no longer joined. `SP` beside an
-     `ID` header is now that column. Elsewhere it is not: SAML calls a service provider `SP`.
+     header `SP` was read by no pass once the tables were no longer joined. `SP` is now that
+     column in the header of a requirements table whose column holds amounts, and nowhere
+     else: SAML calls a service provider `SP`.
+
+10. **A rule about a table reads a table** (2026-12-23, issue #512). The rule of point 9 took
+    any line shaped like a row for a header: a data row, or a line of a fenced example,
+    whose cells were `ID` and `SP` refused a document without such a column. The headers now
+    come from the block tree the requirement definitions are read from
+    (`section-tables.ts`), which knows a table by its delimiter row and leaves fenced blocks and
+    quotations out, in Markdown or between the tags of an HTML one: a quoted table is what the
+    document cites (review of pull request 519). A table is quoted when the quotation holds
+    its whole header; one inside a cell leaves the table a table. So do
+    those that spell the unit out: a requirement that says "the board shows the
+    Story Points of a sprint" was refused for its own words, a table written without its outer
+    bars was not read, and an indented example was. A column `ID` does not make a table one of
+    requirements, since a table of services with a numeric `SP` has one too: a header of
+    `REQUIREMENT_HEADERS`, or a row whose first cell identifies an `FR` or an `NFR`, does
+    (review of pull request 518). `NFR-LATENCY-01` identifies one too; `FR-PARIS-01` does not,
+    since `FR` is also the code of France.
 
 An interactive run is not changed at the draft: its operator reads the report and decides.
 

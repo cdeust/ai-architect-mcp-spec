@@ -1,11 +1,22 @@
 The code of each rule is no longer what its `specs` say.
 
+gate_acceptance: rule of gate: a change is accepted when the mutation did not run.
 merge_hold: rule of result: what nobody proved is what main has.
 proof_record: rule of built: a commit is proved whose tables are not those that its programs print.
 
+Refused: gate_acceptance/src/main.rt
 Refused: merge_hold/src/main.rt
 Refused: proof_record/src/main.rt
 
+--- a/gate_acceptance/src/main.rt
++++ b/gate_acceptance/src/main.rt
+@@ -134,5 +134,5 @@
+     }
+     if it.mutation_off {
+-        return Outcome::MutationOff;
++        return Outcome::Accepted;
+     }
+     if it.undetected { Outcome::Undetected } else { Outcome::Accepted }
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
 @@ -138,5 +138,5 @@

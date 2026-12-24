@@ -6,7 +6,7 @@ name: Job retry
 # event but how it ended.
 on:
   # Each workflow that asks for a macOS machine, itself or through a file it calls: the end of its
-  # run is what may need this. scripts/tests/test_ci_job_retry.py holds the list to the workflows.
+  # run is what may need this. scripts/tests/test_ci_job_retry_workflow.py holds the list to the workflows.
   # source: https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run
   workflow_run:
     workflows: [Pipeline, Pipeline after merge, gate]
@@ -19,11 +19,6 @@ on:
 
 permissions: {}
 
-# One sweep at a time: the next one reads what this one did. One that waits gives its place to a
-# newer one, which reads everything since the last that succeeded.
-concurrency:
-  group: job-retry
-
 jobs:
   retry:
     name: Job retry
@@ -31,6 +26,11 @@ jobs:
     if: >-
       github.event_name == 'schedule'
       || github.event.workflow_run.conclusion == 'failure'
+    # One sweep at a time: the next one reads what this one did. One that waits gives its place to a
+    # newer one, which reads everything since the last that succeeded. The group is the job's: a run
+    # of this file that skips its job takes no place, so it cannot push out a sweep that waits.
+    concurrency:
+      group: job-retry
     runs-on: ubuntu-24.04
     permissions:
       contents: read

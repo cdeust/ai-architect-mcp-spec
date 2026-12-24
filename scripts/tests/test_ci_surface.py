@@ -23,7 +23,7 @@ EVERY = [path for part in LISTED.values() for path in part]
 TABLES = [line.split("\t")[1] for line in (ROOT / "rattle/tables.tsv").read_text().splitlines()]
 # A file that names one of these asks for a decision, reads a table, or says how the proof is made: the programs, a
 # table by its name without its last ending, what reads one, what proves and what merges.
-READERS = (r"proved[-_]table", "decisions/policy-status", "merge_hold", "merge_result", r"lib/surface\.py")
+READERS = (r"proved[-_]table", "decisions/verification-policy", "merge_hold", "merge_result", r"lib/surface\.py")
 PROVERS = (r"ci-rattle\.sh", r"rattle_(record|export)\.py", r"rattle-tools\.json", r"(gate-proof|proof-record)\.yml")
 NAMES = re.compile(
     "|".join(("rattle/", *(re.escape(Path(table).stem) + r"\b" for table in TABLES), *READERS, *PROVERS))
@@ -165,12 +165,13 @@ def taken_by(path, text, files):
 
 
 def deciding(texts, judges):
-    """The files that decide, of all these with their texts: each that names a table, a reader or a program, or that
-    judges the pull request that changes it; each workflow that calls one of them; and what each takes from others,
-    however far."""
+    """The files that decide, of all these with their texts: each table, each file that names one, a reader or a
+    program, or that judges the pull request that changes it; each workflow that calls one of them; and what each
+    takes from others, however far."""
     apart = {path for path in texts if APART.fullmatch(path)}
     workflows = {path: text for path, text in texts.items() if path.startswith(".github/workflows/")}
     found = {path for path, text in texts.items() if judges(path) or path not in apart and NAMES.search(text)}
+    found |= {*TABLES} & {*texts}
     told = {}
     while True:
         for path in found - {*told}:
@@ -315,7 +316,7 @@ class ListTests(unittest.TestCase):
             *(f"./{Path(table).stem}.js" for table in TABLES),
             "lib/proved_table.py",
             "./proved-table.mjs",
-            "../decisions/policy-status.js",
+            "../decisions/verification-policy.js",
             'run_path("merge_hold.py")',
             "merge_result.py",
             "scripts/lib/surface.py",

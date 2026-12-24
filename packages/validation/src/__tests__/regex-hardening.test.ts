@@ -101,7 +101,7 @@ describe("bash test-function detection — word boundary", () => {
 // flagged), but the hazard it removes is latent, not live, and pretending
 // otherwise with a green-either-way test would be worse than saying so.
 
-describe("SP-in-FR-table detection is row-scoped", () => {
+describe("SP-in-FR-table detection is table-scoped", () => {
   const spViolations = (content: string) =>
     validateSection(content, "requirements").violations.filter(
       (v) => v.rule === "sp_not_in_fr_table",
@@ -109,37 +109,46 @@ describe("SP-in-FR-table detection is row-scoped", () => {
 
   // Pre-fix, `\s` and `[^|]` both matched `\n`, so the greedy cell loop ran to
   // the LAST SP cell in the section and reported ONE violation whose evidence
-  // spanned every row in between. Two offending rows are two violations.
-  it("reports one violation per offending row (fails pre-fix: coalesced to 1)", () => {
-    const content = [
+  // spanned every row in between. Two offending tables are two violations.
+  it("reports one violation per offending table, each with its own header (fails pre-fix: coalesced to 1)", () => {
+    const tables = ["| ID | Story Points |\n|---|---|\n| FR-001 | 5 |", "| Sprint | Story Points |\n|---|---|\n| 1 | 8 |"];
+    expect(spViolations(tables.join("\n\n## Roadmap\n\n")).map((v) => v.offendingContent)).toEqual([
       "| ID | Story Points |",
-      "|---|---|",
-      "| FR-002 | Story Points |",
-    ].join("\n");
-    expect(spViolations(content)).toHaveLength(2);
-  });
-
-  it("reads the unit alone as the column of an identified table, and as nothing elsewhere", () => {
-    const rows = "\n|---|---|---|\n| FR-001 | Sign in | 5 |";
-    for (const header of ["| ID | Requirement | SP |", "| **ID** | Requirement | _SPs_ |", "| id | requirement | sp |"]) {
-      expect(spViolations(header + rows).map((v) => v.offendingContent), header).toEqual([header]);
-    }
-    // SAML: the identity provider and the service provider; an SP that only opens a label.
-    for (const header of ["| Flow | IdP | SP |", "| ID | Requirement | SP metadata |", "| ID | Requirement | Source |"]) {
-      expect(spViolations(header + rows), header).toEqual([]);
-    }
-  });
-
-  it("carries only its own row as evidence (fails pre-fix: evidence spanned rows)", () => {
-    const content = [
-      "| ID | Story Points |",
-      "|---|---|",
-      "| FR-002 | Story Points |",
-    ].join("\n");
-    expect(spViolations(content).map((v) => v.offendingContent)).toEqual([
-      "| ID | Story Points |",
-      "| FR-002 | Story Points |",
+      "| Sprint | Story Points |",
     ]);
+  });
+
+  // Review of pull request 511: the unit was read beside a cell spelled `ID`. A
+  // table whose first column is `FR ID` passed, and one of SAML with an `ID`
+  // was refused. The values say which unit it is.
+  it.each([
+    "| ID | Requirement | SP |", "| **ID** | Requirement | _SPs_ |", "| id | requirement | sp |",
+    "| FR ID | Requirement | SP |", "| Ref | Requirement | SP |",
+  ])("reads the unit alone over amounts as story points: %s", (header) => {
+    for (const value of ["5", "**5**", "5 SP", "3-5", "~8 points", "2.5", "13 pts"]) {
+      const table = `${header}\n|---|---|---|\n| FR-001 | Sign in | — |\n| FR-002 | Sign out | ${value} |`;
+      expect(spViolations(table).map((v) => v.offendingContent), value).toEqual([header]);
+    }
+  });
+
+  it.each([
+    ["| ID | IdP | SP |", "| FR-001 | Okta | Cortex |"],
+    ["| Flow | IdP | SP |", "| 1 | Okta 3 | Cortex 2 |"],
+    ["| ID | Requirement | SP metadata |", "| FR-001 | Sign in | 5 |"],
+    ["| ID | Requirement | Source |", "| FR-001 | Sign in | 5 |"],
+    ["| ID | 5 | SP |", "| FR-001 | 5 | Cortex |"],
+  ])("does not read %s over %s as story points", (header, row) => {
+    expect(spViolations(`${header}\n|---|---|---|\n${row}`)).toEqual([]);
+  });
+
+  it("reads the values of the table under the header, and of no other", () => {
+    const saml = "| ID | IdP | SP |\n|---|---|---|\n| FR-001 | Okta | Cortex |";
+    expect(spViolations(`${saml}\n\n| Sprint | FR | Weeks |\n|---|---|---|\n| 1 | FR-001 | 5 |`)).toEqual([]);
+    // A row that speaks of SP, under a header that does not.
+    expect(spViolations("| ID | Requirement | Note |\n|---|---|---|\n| FR-001 | Sign in | SP |\n| FR-002 | Sign out | 5 |")).toEqual([]);
+    // Rows ended by CRLF, and the points of the last of a thousand.
+    const long = ["| ID | Requirement | SP |", "|---|---|---|", ...Array.from({ length: 1_000 }, (_, i) => `| FR-${i + 1} | R | ${i === 999 ? 8 : "—"} |`)];
+    expect(spViolations(long.join("\r\n")).map((v) => v.offendingContent)).toEqual([long[0]]);
   });
 
   it.each([
@@ -147,8 +156,8 @@ describe("SP-in-FR-table detection is row-scoped", () => {
     ["| ID | story  points |", "lowercase, double space"],
     ["  | ID | StoryPoint |", "indented, singular, no space"],
     ["| ID | Story\tPoints |", "tab between the words"],
-  ])("still flags %s (%s)", (row) => {
-    expect(spViolations(row)).toHaveLength(1);
+  ])("still flags %s (%s)", (header) => {
+    expect(spViolations(`${header}\n|---|---|\n| R1 | |`)).toHaveLength(1);
   });
 
   it.each([

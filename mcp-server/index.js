@@ -18376,26 +18376,26 @@ function isRecursive(inst, stack, resolve3) {
   let result = NONE;
   const check2 = (child) => {
     if (result !== PROVEN && child?._zod) {
-      const answer = isRecursive(child, stack, resolve3);
-      if (answer > result)
-        result = answer;
+      const answer2 = isRecursive(child, stack, resolve3);
+      if (answer2 > result)
+        result = answer2;
     }
   };
   const shape = (sh, spread) => {
-    let answer = NONE;
+    let answer2 = NONE;
     for (const key of Reflect.ownKeys(sh)) {
       const desc = Object.getOwnPropertyDescriptor(sh, key);
       if (spread && !desc.enumerable)
         continue;
       const child = desc.get ? ASSUMED : desc.value?._zod ? isRecursive(desc.value, stack, resolve3) : NONE;
-      if (child > answer)
-        answer = child;
+      if (child > answer2)
+        answer2 = child;
     }
-    return answer;
+    return answer2;
   };
-  const merge2 = (answer) => {
-    if (answer > result)
-      result = answer;
+  const merge2 = (answer2) => {
+    if (answer2 > result)
+      result = answer2;
   };
   const def = inst._zod.def;
   const kind = def.type;
@@ -18498,10 +18498,10 @@ function isRecursive(inst, stack, resolve3) {
   stack.delete(inst);
   return settle(inst, result);
 }
-function settle(inst, answer) {
-  if (answer !== ASSUMED)
-    recursive.set(inst, answer === PROVEN);
-  return answer;
+function settle(inst, answer2) {
+  if (answer2 !== ASSUMED)
+    recursive.set(inst, answer2 === PROVEN);
+  return answer2;
 }
 function isRecursiveSchema(inst) {
   return isRecursive(inst, /* @__PURE__ */ new Set(), true) !== NONE;
@@ -39953,6 +39953,34 @@ ${promptData(value)}
 </${tag2}>`;
 }
 
+// packages/core/dist/utils/proved-table.js
+function cell(holds) {
+  return holds ? "1	" : "0	";
+}
+function provedTable(name325, text3) {
+  const lines = text3.split("\n");
+  const answer2 = (beginning) => {
+    const line = lines.find((it) => it.startsWith(beginning));
+    if (line === void 0)
+      throw new Error(`the table of ${name325} has no line that begins with "${beginning}"`);
+    return line.slice(beginning.length);
+  };
+  return {
+    answer: answer2,
+    select(rows, counts) {
+      const kept = [];
+      let found = "0";
+      for (const row2 of rows) {
+        const isCounted = counts(row2);
+        found = answer2(`held	${found}	${cell(isCounted)}`);
+        if (isCounted)
+          kept.push(row2);
+      }
+      return { rows: kept, found: found === "1" };
+    }
+  };
+}
+
 // packages/core/dist/persistence/evidence-repository.js
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
@@ -42005,7 +42033,7 @@ function buildSectionPrompt(input2) {
   const display2 = SECTION_DISPLAY_NAMES[input2.section_type];
   const contextConfig = PRD_CONTEXT_CONFIGS[input2.prd_context];
   const sectionGuidance = PER_SECTION_GUIDANCE[input2.section_type] ?? "Follow the section's standard structure.";
-  const clarifications = input2.clarification_qa?.filter((c) => c.answer).map(({ question, answer }) => ({ question, answer }));
+  const clarifications = input2.clarification_qa?.filter((c) => c.answer).map(({ question, answer: answer2 }) => ({ question, answer: answer2 }));
   const violationsBlock = input2.prior_violations.length ? [
     `<previous_attempt_failed validation>`,
     `Attempt ${input2.attempt - 1} produced the violations in the JSON list below (data, which may quote the draft):`,
@@ -44706,18 +44734,18 @@ var SECTION_RECALL_TEMPLATES = {
 function normalize(text3) {
   return text3.normalize("NFC").trim().replace(/\s+/g, " ").toLowerCase();
 }
-function matchOfferedOption(options, answer) {
-  if (answer.freeform !== void 0 && typeof answer.freeform !== "string")
+function matchOfferedOption(options, answer2) {
+  if (answer2.freeform !== void 0 && typeof answer2.freeform !== "string")
     return void 0;
-  if (!Array.isArray(answer.selected))
+  if (!Array.isArray(answer2.selected))
     return void 0;
-  if (answer.selected.some((value) => typeof value !== "string"))
+  if (answer2.selected.some((value) => typeof value !== "string"))
     return void 0;
-  const selections = answer.selected.map(normalize).filter(Boolean);
+  const selections = answer2.selected.map(normalize).filter(Boolean);
   if (selections.length > 1)
     return void 0;
   const [selected] = selections;
-  const typed3 = normalize(answer.freeform ?? "");
+  const typed3 = normalize(answer2.freeform ?? "");
   if (selected && typed3 && selected !== typed3)
     return void 0;
   const chosen = selected || typed3;
@@ -44725,13 +44753,13 @@ function matchOfferedOption(options, answer) {
     return void 0;
   return options.find(({ label }) => normalize(label) === chosen)?.label;
 }
-function answerOptionQuestion(state, question, accepted, answer, route, fallback) {
+function answerOptionQuestion(state, question, accepted, answer2, route, fallback) {
   const id = question.question_id;
   function clearedState() {
     const { [id]: _cleared, ...remaining } = state.unmatched_answers;
     return { ...state, unmatched_answers: remaining };
   }
-  const label = answer.question_id === id ? matchOfferedOption(accepted, answer) : void 0;
+  const label = answer2.question_id === id ? matchOfferedOption(accepted, answer2) : void 0;
   if (label !== void 0) {
     return route(clearedState(), label);
   }
@@ -44930,6 +44958,10 @@ var DOCUMENT_LEVEL_RULES = [
 ];
 
 // packages/validation/dist/hard-output-rules/rules/helpers.js
+var QUOTED = 120;
+function excerpt(text3) {
+  return text3.length > QUOTED ? `${text3.slice(0, QUOTED)}\u2026 (${text3.length} characters)` : text3;
+}
 function findPatternViolations(pattern, content, rule, sectionType, message) {
   const matches = content.match(pattern);
   if (!matches)
@@ -44938,7 +44970,7 @@ function findPatternViolations(pattern, content, rule, sectionType, message) {
     rule,
     sectionType,
     message,
-    offendingContent: match.length > 0 ? match.substring(0, 120) : null,
+    offendingContent: excerpt(match),
     location: null,
     isCritical: isCriticalRule(rule),
     scorePenalty: scorePenalty(rule)
@@ -51969,6 +52001,7 @@ var DEFINE_REQUIREMENT_OPTIONS = {
   readSource: true,
   excludeBlockQuotes: true
 };
+var sectionLeaves = (content, excludeBlockQuotes) => leavesOf(content, excludeBlockQuotes ? htmlAsText : parser, void 0, void 0, excludeBlockQuotes);
 function leavesOf(content, md = parser, lineAt = (line) => line, rootEnd = Infinity, excludeBlockQuotes) {
   const tokens = excludeBlockQuotes ? parseWithoutHtmlQuotes(content, md) : md.parse(content, {});
   const leaves = [];
@@ -52044,11 +52077,11 @@ function textLeaf(openType, map4, inline4, containerEnd, opensItem) {
   return { type, map: map4, inline: inline4, rows: NO_ROWS, containerEnd, opensItem };
 }
 var NO_ROWS = [];
-var cellTexts = (row2) => row2.map((cell) => cell.replace(/\*\*/g, "").trim());
+var cellTexts = (row2) => row2.map((cell2) => cell2.replace(/\*\*/g, "").trim());
 function metadataColumns(header) {
   const out = /* @__PURE__ */ new Set();
-  header.forEach((cell, i2) => {
-    if (METADATA_HEADER.test(cell))
+  header.forEach((cell2, i2) => {
+    if (METADATA_HEADER.test(cell2))
       out.add(i2);
   });
   return out;
@@ -52077,7 +52110,7 @@ function tableDefinitions(table2, ids, readSource) {
     return [];
   const headers = cellTexts(header);
   const metadata = metadataColumns(headers);
-  const sourceIndex = readSource ? headers.findIndex((cell) => ["source", "traceability", "source/traceability"].includes(cell.toLowerCase())) : -1;
+  const sourceIndex = readSource ? headers.findIndex((cell2) => ["source", "traceability", "source/traceability"].includes(cell2.toLowerCase())) : -1;
   const out = [];
   rows.forEach((row2, r) => {
     const cells = cellTexts(row2);
@@ -52171,15 +52204,14 @@ function headingBody(leaves, at, ids) {
   return lines.join("\n");
 }
 function* proseLines(content, excludeBlockQuotes) {
-  for (const leaf of leavesOf(content, excludeBlockQuotes ? htmlAsText : parser, void 0, void 0, excludeBlockQuotes)) {
+  for (const leaf of sectionLeaves(content, excludeBlockQuotes)) {
     if (leaf.type === "paragraph")
       yield* leaf.inline.split("\n");
   }
 }
 function requirementDefinitions(content, prefixes = REQUIREMENT_PREFIXES, options) {
   const ids = definitionIds(prefixes);
-  const parserForDefinitions = options?.excludeBlockQuotes ? htmlAsText : parser;
-  const leaves = leavesOf(content, parserForDefinitions, void 0, void 0, options?.excludeBlockQuotes);
+  const leaves = sectionLeaves(content, options?.excludeBlockQuotes);
   const out = [];
   leaves.forEach((leaf, at) => {
     if (leaf.type === "table") {
@@ -52913,13 +52945,13 @@ function isSeparatorRow(row2) {
 var NO_HEADER = { dependency: /* @__PURE__ */ new Set(), defining: /* @__PURE__ */ new Set([0]) };
 function columnsOf(header) {
   const dependency = /* @__PURE__ */ new Set();
-  header.forEach((cell, i2) => {
-    if (DEPENDENCY_HEADER.test(cell))
+  header.forEach((cell2, i2) => {
+    if (DEPENDENCY_HEADER.test(cell2))
       dependency.add(i2);
   });
   const defining = /* @__PURE__ */ new Set();
-  header.forEach((cell, i2) => {
-    if (!dependency.has(i2) && ID_HEADER.test(cell))
+  header.forEach((cell2, i2) => {
+    if (!dependency.has(i2) && ID_HEADER.test(cell2))
       defining.add(i2);
   });
   if (defining.size === 0 && !dependency.has(0))
@@ -53297,7 +53329,7 @@ function checkRiskMitigationCompleteness(content, sectionType) {
   const rowPattern = /^\s*\|(?!\s*[-:]+\s*\|)(.+)\|/gm;
   const violations = [];
   const PLACEHOLDER_MITIGATIONS = /* @__PURE__ */ new Set(["", "-", "n/a", "na", "tbd", "todo", "none"]);
-  const isPlaceholderMitigation = (cell) => PLACEHOLDER_MITIGATIONS.has(cell.trim().toLowerCase());
+  const isPlaceholderMitigation = (cell2) => PLACEHOLDER_MITIGATIONS.has(cell2.trim().toLowerCase());
   let index2 = 0;
   let match;
   while ((match = rowPattern.exec(content)) !== null) {
@@ -53306,7 +53338,7 @@ function checkRiskMitigationCompleteness(content, sectionType) {
       continue;
     const rowText = match[1];
     const cells = rowText.split("|").map((c) => c.trim());
-    const isSeparator = cells.every((cell) => [...cell].every((ch) => ch === "-" || ch === ":" || ch === " "));
+    const isSeparator = cells.every((cell2) => [...cell2].every((ch) => ch === "-" || ch === ":" || ch === " "));
     if (isSeparator)
       continue;
     const lastCell = cells[cells.length - 1];
@@ -53339,25 +53371,6 @@ function checkDeploymentRollbackPlan(content, sectionType) {
 }
 
 // packages/validation/dist/hard-output-rules/rules/sp-rules.js
-var TABLE_ROW_START = /^[ \t]*\|/;
-var SP_CELL = /Story[ \t]*Points?/i;
-function namesSPColumn(cells) {
-  if (cells.some((cell) => SP_CELL.test(cell)))
-    return true;
-  const labels = cells.map((cell) => cell.replace(/[*_\s]/g, "").toUpperCase());
-  return labels.includes("ID") && (labels.includes("SP") || labels.includes("SPS"));
-}
-function checkSPNotInFRTable(content, sectionType) {
-  const violations = [];
-  for (const line of content.split("\n")) {
-    if (!TABLE_ROW_START.test(line))
-      continue;
-    if (!namesSPColumn(line.split("|")))
-      continue;
-    violations.push(makeViolation("sp_not_in_fr_table", sectionType, "FR table contains Story Points column \u2014 SP belongs only in Implementation Roadmap", line.substring(0, 120)));
-  }
-  return violations;
-}
 function checkUnevenSPDistribution(content, sectionType) {
   const sprintLabel = /(?:sprint|iteration)\s*\d+/i;
   const spCell = /\|\s*(\d+)\s*(?:SP|story\s*points?)/i;
@@ -53689,6 +53702,78 @@ function applicableDocumentRules(types) {
     const satisfier = SATISFIED_BY[rule];
     return satisfier === void 0 || types.includes(satisfier);
   });
+}
+
+// packages/validation/dist/hard-output-rules/rules/section-tables.js
+var LINE_END = /\r\n?|\n/;
+function sectionTables(content) {
+  const lines = content.split(LINE_END);
+  return sectionLeaves(content, true).filter(({ type }) => type === "table").map((table2) => {
+    const [header, ...rows] = table2.rows.map(cellTexts);
+    return { headerLine: lines[table2.map[0]], header, rows };
+  }).filter(({ header }) => header.some(Boolean));
+}
+
+// packages/validation/dist/hard-output-rules/rules/story-points.table.js
+var STORY_POINTS_TABLE = `held	before	counts	held
+held	0	0	0
+held	0	1	1
+held	1	0	1
+held	1	1	1
+amount	under_unit	is_amount	amount
+amount	0	0	0
+amount	0	1	0
+amount	1	0	0
+amount	1	1	1
+story_points	named_in_words	requirement_header	requirement_row	has_amount	story_points
+story_points	0	0	0	0	absent
+story_points	0	0	0	1	absent
+story_points	0	0	1	0	absent
+story_points	0	0	1	1	present
+story_points	0	1	0	0	absent
+story_points	0	1	0	1	present
+story_points	0	1	1	0	absent
+story_points	0	1	1	1	present
+story_points	1	0	0	0	present
+story_points	1	0	0	1	present
+story_points	1	0	1	0	present
+story_points	1	0	1	1	present
+story_points	1	1	0	0	present
+story_points	1	1	0	1	present
+story_points	1	1	1	0	present
+story_points	1	1	1	1	present
+`;
+
+// packages/validation/dist/hard-output-rules/rules/sp-column-rule.js
+var plainCell = (text3) => text3.replace(/[*_]/g, "").trim();
+var STORY_POINTS = /\bStory[ \t]*Points?\b/i;
+var SP_ALONE = /^SPs?$/i;
+var POINTS = /^~?\d+(?:\.\d+)?(?:[ \t]*[-–][ \t]*\d+(?:\.\d+)?)?[ \t]*(?:SPs?|pts?|points?)?$/i;
+var REQUIREMENT_HEADERS = /* @__PURE__ */ new Set([
+  "FR",
+  "NFR",
+  "FR ID",
+  "NFR ID",
+  "REQUIREMENT ID",
+  "REQUIREMENT",
+  "REQUIREMENTS"
+]);
+var REQUIREMENT_CELL = /^`?(?:FR|NFR(?:-[A-Z0-9]+)*)-\d+`?$/;
+var proved = provedTable("the column of story points", STORY_POINTS_TABLE);
+var some = (rows, counts) => proved.select(rows, counts).found;
+function hasStoryPoints({ header, rows }) {
+  const names = header.map(plainCell);
+  const isAmount = (row2, at) => proved.answer(`amount	${cell(SP_ALONE.test(names[at]))}${cell(POINTS.test(plainCell(row2[at])))}`) === "1";
+  const facts = [
+    some(names, (name325) => STORY_POINTS.test(name325)),
+    some(names, (name325) => REQUIREMENT_HEADERS.has(name325.toUpperCase())),
+    some(rows, ([first]) => REQUIREMENT_CELL.test(first)),
+    some(rows, (row2) => some(names.keys(), (at) => isAmount(row2, at)))
+  ];
+  return proved.answer(`story_points	${facts.map(cell).join("")}`) === "present";
+}
+function checkSPNotInFRTable(content, sectionType) {
+  return sectionTables(content).filter(hasStoryPoints).map(({ headerLine }) => makeViolation("sp_not_in_fr_table", sectionType, "FR table contains Story Points column \u2014 SP belongs only in Implementation Roadmap", excerpt(headerLine)));
 }
 
 // packages/validation/dist/hard-output-rules/rules/database-rules.js
@@ -58236,14 +58321,14 @@ function clarificationSourceId(round3, index2) {
 }
 function deriveDefineDecisions(state) {
   const scope2 = state.scope_decision ? [{ id: SCOPE_DECISION_SOURCE_ID, ...state.scope_decision }] : [];
-  const clarifications = [...scope2, ...state.clarifications.flatMap(({ round: round3, question, answer }, index2) => answer?.trim() ? [{ id: clarificationSourceId(round3, index2), question, answer }] : [])];
+  const clarifications = [...scope2, ...state.clarifications.flatMap(({ round: round3, question, answer: answer2 }, index2) => answer2?.trim() ? [{ id: clarificationSourceId(round3, index2), question, answer: answer2 }] : [])];
   const byTarget = /* @__PURE__ */ new Map();
   const sources = [
     { id: "user-request", answer: state.feature_description },
     ...clarifications
   ];
-  for (const { id, answer } of sources) {
-    for (const { policy } of readPublicationPolicies(answer)) {
+  for (const { id, answer: answer2 } of sources) {
+    for (const { policy } of readPublicationPolicies(answer2)) {
       const group = byTarget.get(policy.key);
       if (!group) {
         byTarget.set(policy.key, [{ ...policy, sources: [id] }]);
@@ -58901,77 +58986,560 @@ function deterministicViolationsLine({ violations }) {
   return `${DETERMINISTIC_VIOLATIONS_PREFIX}${violations.length} in the whole document (${blocking.length} blocking, ${critical} of them critical; ${advisory} advisory, which block nothing)`;
 }
 
-// packages/orchestration/dist/decisions/policy-status.table.js
-var POLICY_STATUS_TABLE = {
-  "false/false/quiet/quiet": "pass",
-  "false/false/quiet/warn": "pass",
-  "false/false/quiet/ask": "needs_attention",
-  "false/false/quiet/block": "blocked",
-  "false/false/warn/quiet": "pass",
-  "false/false/warn/warn": "pass",
-  "false/false/warn/ask": "needs_attention",
-  "false/false/warn/block": "blocked",
-  "false/false/ask/quiet": "needs_attention",
-  "false/false/ask/warn": "needs_attention",
-  "false/false/ask/ask": "needs_attention",
-  "false/false/ask/block": "blocked",
-  "false/false/block/quiet": "blocked",
-  "false/false/block/warn": "blocked",
-  "false/false/block/ask": "blocked",
-  "false/false/block/block": "blocked",
-  "false/true/quiet/quiet": "blocked",
-  "false/true/quiet/warn": "blocked",
-  "false/true/quiet/ask": "blocked",
-  "false/true/quiet/block": "blocked",
-  "false/true/warn/quiet": "blocked",
-  "false/true/warn/warn": "blocked",
-  "false/true/warn/ask": "blocked",
-  "false/true/warn/block": "blocked",
-  "false/true/ask/quiet": "blocked",
-  "false/true/ask/warn": "blocked",
-  "false/true/ask/ask": "blocked",
-  "false/true/ask/block": "blocked",
-  "false/true/block/quiet": "blocked",
-  "false/true/block/warn": "blocked",
-  "false/true/block/ask": "blocked",
-  "false/true/block/block": "blocked",
-  "true/false/quiet/quiet": "blocked",
-  "true/false/quiet/warn": "blocked",
-  "true/false/quiet/ask": "blocked",
-  "true/false/quiet/block": "blocked",
-  "true/false/warn/quiet": "blocked",
-  "true/false/warn/warn": "blocked",
-  "true/false/warn/ask": "blocked",
-  "true/false/warn/block": "blocked",
-  "true/false/ask/quiet": "blocked",
-  "true/false/ask/warn": "blocked",
-  "true/false/ask/ask": "blocked",
-  "true/false/ask/block": "blocked",
-  "true/false/block/quiet": "blocked",
-  "true/false/block/warn": "blocked",
-  "true/false/block/ask": "blocked",
-  "true/false/block/block": "blocked",
-  "true/true/quiet/quiet": "blocked",
-  "true/true/quiet/warn": "blocked",
-  "true/true/quiet/ask": "blocked",
-  "true/true/quiet/block": "blocked",
-  "true/true/warn/quiet": "blocked",
-  "true/true/warn/warn": "blocked",
-  "true/true/warn/ask": "blocked",
-  "true/true/warn/block": "blocked",
-  "true/true/ask/quiet": "blocked",
-  "true/true/ask/warn": "blocked",
-  "true/true/ask/ask": "blocked",
-  "true/true/ask/block": "blocked",
-  "true/true/block/quiet": "blocked",
-  "true/true/block/warn": "blocked",
-  "true/true/block/ask": "blocked",
-  "true/true/block/block": "blocked"
-};
+// packages/orchestration/dist/decisions/verification-policy.table.js
+var VERIFICATION_POLICY_TABLE = `status	define_finding	blocking_claim	unsampled	unsampled_asks	unsampled_blocks	disagreement	disagreement_asks	disagreement_blocks	status
+status	0	0	0	0	0	0	0	0	pass
+status	0	0	0	0	0	0	0	1	pass
+status	0	0	0	0	0	0	1	0	pass
+status	0	0	0	0	0	0	1	1	pass
+status	0	0	0	0	0	1	0	0	pass
+status	0	0	0	0	0	1	0	1	blocked
+status	0	0	0	0	0	1	1	0	needs_attention
+status	0	0	0	0	0	1	1	1	blocked
+status	0	0	0	0	1	0	0	0	pass
+status	0	0	0	0	1	0	0	1	pass
+status	0	0	0	0	1	0	1	0	pass
+status	0	0	0	0	1	0	1	1	pass
+status	0	0	0	0	1	1	0	0	pass
+status	0	0	0	0	1	1	0	1	blocked
+status	0	0	0	0	1	1	1	0	needs_attention
+status	0	0	0	0	1	1	1	1	blocked
+status	0	0	0	1	0	0	0	0	pass
+status	0	0	0	1	0	0	0	1	pass
+status	0	0	0	1	0	0	1	0	pass
+status	0	0	0	1	0	0	1	1	pass
+status	0	0	0	1	0	1	0	0	pass
+status	0	0	0	1	0	1	0	1	blocked
+status	0	0	0	1	0	1	1	0	needs_attention
+status	0	0	0	1	0	1	1	1	blocked
+status	0	0	0	1	1	0	0	0	pass
+status	0	0	0	1	1	0	0	1	pass
+status	0	0	0	1	1	0	1	0	pass
+status	0	0	0	1	1	0	1	1	pass
+status	0	0	0	1	1	1	0	0	pass
+status	0	0	0	1	1	1	0	1	blocked
+status	0	0	0	1	1	1	1	0	needs_attention
+status	0	0	0	1	1	1	1	1	blocked
+status	0	0	1	0	0	0	0	0	pass
+status	0	0	1	0	0	0	0	1	pass
+status	0	0	1	0	0	0	1	0	pass
+status	0	0	1	0	0	0	1	1	pass
+status	0	0	1	0	0	1	0	0	pass
+status	0	0	1	0	0	1	0	1	blocked
+status	0	0	1	0	0	1	1	0	needs_attention
+status	0	0	1	0	0	1	1	1	blocked
+status	0	0	1	0	1	0	0	0	blocked
+status	0	0	1	0	1	0	0	1	blocked
+status	0	0	1	0	1	0	1	0	blocked
+status	0	0	1	0	1	0	1	1	blocked
+status	0	0	1	0	1	1	0	0	blocked
+status	0	0	1	0	1	1	0	1	blocked
+status	0	0	1	0	1	1	1	0	blocked
+status	0	0	1	0	1	1	1	1	blocked
+status	0	0	1	1	0	0	0	0	needs_attention
+status	0	0	1	1	0	0	0	1	needs_attention
+status	0	0	1	1	0	0	1	0	needs_attention
+status	0	0	1	1	0	0	1	1	needs_attention
+status	0	0	1	1	0	1	0	0	needs_attention
+status	0	0	1	1	0	1	0	1	blocked
+status	0	0	1	1	0	1	1	0	needs_attention
+status	0	0	1	1	0	1	1	1	blocked
+status	0	0	1	1	1	0	0	0	blocked
+status	0	0	1	1	1	0	0	1	blocked
+status	0	0	1	1	1	0	1	0	blocked
+status	0	0	1	1	1	0	1	1	blocked
+status	0	0	1	1	1	1	0	0	blocked
+status	0	0	1	1	1	1	0	1	blocked
+status	0	0	1	1	1	1	1	0	blocked
+status	0	0	1	1	1	1	1	1	blocked
+status	0	1	0	0	0	0	0	0	blocked
+status	0	1	0	0	0	0	0	1	blocked
+status	0	1	0	0	0	0	1	0	blocked
+status	0	1	0	0	0	0	1	1	blocked
+status	0	1	0	0	0	1	0	0	blocked
+status	0	1	0	0	0	1	0	1	blocked
+status	0	1	0	0	0	1	1	0	blocked
+status	0	1	0	0	0	1	1	1	blocked
+status	0	1	0	0	1	0	0	0	blocked
+status	0	1	0	0	1	0	0	1	blocked
+status	0	1	0	0	1	0	1	0	blocked
+status	0	1	0	0	1	0	1	1	blocked
+status	0	1	0	0	1	1	0	0	blocked
+status	0	1	0	0	1	1	0	1	blocked
+status	0	1	0	0	1	1	1	0	blocked
+status	0	1	0	0	1	1	1	1	blocked
+status	0	1	0	1	0	0	0	0	blocked
+status	0	1	0	1	0	0	0	1	blocked
+status	0	1	0	1	0	0	1	0	blocked
+status	0	1	0	1	0	0	1	1	blocked
+status	0	1	0	1	0	1	0	0	blocked
+status	0	1	0	1	0	1	0	1	blocked
+status	0	1	0	1	0	1	1	0	blocked
+status	0	1	0	1	0	1	1	1	blocked
+status	0	1	0	1	1	0	0	0	blocked
+status	0	1	0	1	1	0	0	1	blocked
+status	0	1	0	1	1	0	1	0	blocked
+status	0	1	0	1	1	0	1	1	blocked
+status	0	1	0	1	1	1	0	0	blocked
+status	0	1	0	1	1	1	0	1	blocked
+status	0	1	0	1	1	1	1	0	blocked
+status	0	1	0	1	1	1	1	1	blocked
+status	0	1	1	0	0	0	0	0	blocked
+status	0	1	1	0	0	0	0	1	blocked
+status	0	1	1	0	0	0	1	0	blocked
+status	0	1	1	0	0	0	1	1	blocked
+status	0	1	1	0	0	1	0	0	blocked
+status	0	1	1	0	0	1	0	1	blocked
+status	0	1	1	0	0	1	1	0	blocked
+status	0	1	1	0	0	1	1	1	blocked
+status	0	1	1	0	1	0	0	0	blocked
+status	0	1	1	0	1	0	0	1	blocked
+status	0	1	1	0	1	0	1	0	blocked
+status	0	1	1	0	1	0	1	1	blocked
+status	0	1	1	0	1	1	0	0	blocked
+status	0	1	1	0	1	1	0	1	blocked
+status	0	1	1	0	1	1	1	0	blocked
+status	0	1	1	0	1	1	1	1	blocked
+status	0	1	1	1	0	0	0	0	blocked
+status	0	1	1	1	0	0	0	1	blocked
+status	0	1	1	1	0	0	1	0	blocked
+status	0	1	1	1	0	0	1	1	blocked
+status	0	1	1	1	0	1	0	0	blocked
+status	0	1	1	1	0	1	0	1	blocked
+status	0	1	1	1	0	1	1	0	blocked
+status	0	1	1	1	0	1	1	1	blocked
+status	0	1	1	1	1	0	0	0	blocked
+status	0	1	1	1	1	0	0	1	blocked
+status	0	1	1	1	1	0	1	0	blocked
+status	0	1	1	1	1	0	1	1	blocked
+status	0	1	1	1	1	1	0	0	blocked
+status	0	1	1	1	1	1	0	1	blocked
+status	0	1	1	1	1	1	1	0	blocked
+status	0	1	1	1	1	1	1	1	blocked
+status	1	0	0	0	0	0	0	0	blocked
+status	1	0	0	0	0	0	0	1	blocked
+status	1	0	0	0	0	0	1	0	blocked
+status	1	0	0	0	0	0	1	1	blocked
+status	1	0	0	0	0	1	0	0	blocked
+status	1	0	0	0	0	1	0	1	blocked
+status	1	0	0	0	0	1	1	0	blocked
+status	1	0	0	0	0	1	1	1	blocked
+status	1	0	0	0	1	0	0	0	blocked
+status	1	0	0	0	1	0	0	1	blocked
+status	1	0	0	0	1	0	1	0	blocked
+status	1	0	0	0	1	0	1	1	blocked
+status	1	0	0	0	1	1	0	0	blocked
+status	1	0	0	0	1	1	0	1	blocked
+status	1	0	0	0	1	1	1	0	blocked
+status	1	0	0	0	1	1	1	1	blocked
+status	1	0	0	1	0	0	0	0	blocked
+status	1	0	0	1	0	0	0	1	blocked
+status	1	0	0	1	0	0	1	0	blocked
+status	1	0	0	1	0	0	1	1	blocked
+status	1	0	0	1	0	1	0	0	blocked
+status	1	0	0	1	0	1	0	1	blocked
+status	1	0	0	1	0	1	1	0	blocked
+status	1	0	0	1	0	1	1	1	blocked
+status	1	0	0	1	1	0	0	0	blocked
+status	1	0	0	1	1	0	0	1	blocked
+status	1	0	0	1	1	0	1	0	blocked
+status	1	0	0	1	1	0	1	1	blocked
+status	1	0	0	1	1	1	0	0	blocked
+status	1	0	0	1	1	1	0	1	blocked
+status	1	0	0	1	1	1	1	0	blocked
+status	1	0	0	1	1	1	1	1	blocked
+status	1	0	1	0	0	0	0	0	blocked
+status	1	0	1	0	0	0	0	1	blocked
+status	1	0	1	0	0	0	1	0	blocked
+status	1	0	1	0	0	0	1	1	blocked
+status	1	0	1	0	0	1	0	0	blocked
+status	1	0	1	0	0	1	0	1	blocked
+status	1	0	1	0	0	1	1	0	blocked
+status	1	0	1	0	0	1	1	1	blocked
+status	1	0	1	0	1	0	0	0	blocked
+status	1	0	1	0	1	0	0	1	blocked
+status	1	0	1	0	1	0	1	0	blocked
+status	1	0	1	0	1	0	1	1	blocked
+status	1	0	1	0	1	1	0	0	blocked
+status	1	0	1	0	1	1	0	1	blocked
+status	1	0	1	0	1	1	1	0	blocked
+status	1	0	1	0	1	1	1	1	blocked
+status	1	0	1	1	0	0	0	0	blocked
+status	1	0	1	1	0	0	0	1	blocked
+status	1	0	1	1	0	0	1	0	blocked
+status	1	0	1	1	0	0	1	1	blocked
+status	1	0	1	1	0	1	0	0	blocked
+status	1	0	1	1	0	1	0	1	blocked
+status	1	0	1	1	0	1	1	0	blocked
+status	1	0	1	1	0	1	1	1	blocked
+status	1	0	1	1	1	0	0	0	blocked
+status	1	0	1	1	1	0	0	1	blocked
+status	1	0	1	1	1	0	1	0	blocked
+status	1	0	1	1	1	0	1	1	blocked
+status	1	0	1	1	1	1	0	0	blocked
+status	1	0	1	1	1	1	0	1	blocked
+status	1	0	1	1	1	1	1	0	blocked
+status	1	0	1	1	1	1	1	1	blocked
+status	1	1	0	0	0	0	0	0	blocked
+status	1	1	0	0	0	0	0	1	blocked
+status	1	1	0	0	0	0	1	0	blocked
+status	1	1	0	0	0	0	1	1	blocked
+status	1	1	0	0	0	1	0	0	blocked
+status	1	1	0	0	0	1	0	1	blocked
+status	1	1	0	0	0	1	1	0	blocked
+status	1	1	0	0	0	1	1	1	blocked
+status	1	1	0	0	1	0	0	0	blocked
+status	1	1	0	0	1	0	0	1	blocked
+status	1	1	0	0	1	0	1	0	blocked
+status	1	1	0	0	1	0	1	1	blocked
+status	1	1	0	0	1	1	0	0	blocked
+status	1	1	0	0	1	1	0	1	blocked
+status	1	1	0	0	1	1	1	0	blocked
+status	1	1	0	0	1	1	1	1	blocked
+status	1	1	0	1	0	0	0	0	blocked
+status	1	1	0	1	0	0	0	1	blocked
+status	1	1	0	1	0	0	1	0	blocked
+status	1	1	0	1	0	0	1	1	blocked
+status	1	1	0	1	0	1	0	0	blocked
+status	1	1	0	1	0	1	0	1	blocked
+status	1	1	0	1	0	1	1	0	blocked
+status	1	1	0	1	0	1	1	1	blocked
+status	1	1	0	1	1	0	0	0	blocked
+status	1	1	0	1	1	0	0	1	blocked
+status	1	1	0	1	1	0	1	0	blocked
+status	1	1	0	1	1	0	1	1	blocked
+status	1	1	0	1	1	1	0	0	blocked
+status	1	1	0	1	1	1	0	1	blocked
+status	1	1	0	1	1	1	1	0	blocked
+status	1	1	0	1	1	1	1	1	blocked
+status	1	1	1	0	0	0	0	0	blocked
+status	1	1	1	0	0	0	0	1	blocked
+status	1	1	1	0	0	0	1	0	blocked
+status	1	1	1	0	0	0	1	1	blocked
+status	1	1	1	0	0	1	0	0	blocked
+status	1	1	1	0	0	1	0	1	blocked
+status	1	1	1	0	0	1	1	0	blocked
+status	1	1	1	0	0	1	1	1	blocked
+status	1	1	1	0	1	0	0	0	blocked
+status	1	1	1	0	1	0	0	1	blocked
+status	1	1	1	0	1	0	1	0	blocked
+status	1	1	1	0	1	0	1	1	blocked
+status	1	1	1	0	1	1	0	0	blocked
+status	1	1	1	0	1	1	0	1	blocked
+status	1	1	1	0	1	1	1	0	blocked
+status	1	1	1	0	1	1	1	1	blocked
+status	1	1	1	1	0	0	0	0	blocked
+status	1	1	1	1	0	0	0	1	blocked
+status	1	1	1	1	0	0	1	0	blocked
+status	1	1	1	1	0	0	1	1	blocked
+status	1	1	1	1	0	1	0	0	blocked
+status	1	1	1	1	0	1	0	1	blocked
+status	1	1	1	1	0	1	1	0	blocked
+status	1	1	1	1	0	1	1	1	blocked
+status	1	1	1	1	1	0	0	0	blocked
+status	1	1	1	1	1	0	0	1	blocked
+status	1	1	1	1	1	0	1	0	blocked
+status	1	1	1	1	1	0	1	1	blocked
+status	1	1	1	1	1	1	0	0	blocked
+status	1	1	1	1	1	1	0	1	blocked
+status	1	1	1	1	1	1	1	0	blocked
+status	1	1	1	1	1	1	1	1	blocked
+held	before	counts	held
+held	0	0	0
+held	0	1	1
+held	1	0	1
+held	1	1	1
+heard	judged	some_model	other_model	other_verdict	by_rule	names_model	same_model	same_verdict	heard
+heard	0	0	0	0	0	0	0	0	1	0	0	0
+heard	0	0	0	0	0	0	0	1	1	0	0	0
+heard	0	0	0	0	0	0	1	0	1	0	0	0
+heard	0	0	0	0	0	0	1	1	1	0	0	0
+heard	0	0	0	0	0	1	0	0	1	1	0	0
+heard	0	0	0	0	0	1	0	1	1	1	0	0
+heard	0	0	0	0	0	1	1	0	1	1	0	0
+heard	0	0	0	0	0	1	1	1	1	1	0	0
+heard	0	0	0	0	1	0	0	0	0	0	0	0
+heard	0	0	0	0	1	0	0	1	0	0	0	0
+heard	0	0	0	0	1	0	1	0	0	0	0	0
+heard	0	0	0	0	1	0	1	1	0	0	0	0
+heard	0	0	0	0	1	1	0	0	0	0	0	0
+heard	0	0	0	0	1	1	0	1	0	0	0	0
+heard	0	0	0	0	1	1	1	0	0	0	0	0
+heard	0	0	0	0	1	1	1	1	0	0	0	0
+heard	0	0	0	1	0	0	0	0	1	0	0	0
+heard	0	0	0	1	0	0	0	1	1	0	0	0
+heard	0	0	0	1	0	0	1	0	1	0	0	0
+heard	0	0	0	1	0	0	1	1	1	0	0	0
+heard	0	0	0	1	0	1	0	0	1	1	0	0
+heard	0	0	0	1	0	1	0	1	1	1	0	0
+heard	0	0	0	1	0	1	1	0	1	1	0	0
+heard	0	0	0	1	0	1	1	1	1	1	0	0
+heard	0	0	0	1	1	0	0	0	0	0	0	0
+heard	0	0	0	1	1	0	0	1	0	0	0	0
+heard	0	0	0	1	1	0	1	0	0	0	0	0
+heard	0	0	0	1	1	0	1	1	0	0	0	0
+heard	0	0	0	1	1	1	0	0	0	0	0	0
+heard	0	0	0	1	1	1	0	1	0	0	0	0
+heard	0	0	0	1	1	1	1	0	0	0	0	0
+heard	0	0	0	1	1	1	1	1	0	0	0	0
+heard	0	0	1	0	0	0	0	0	1	0	0	0
+heard	0	0	1	0	0	0	0	1	1	0	0	0
+heard	0	0	1	0	0	0	1	0	1	0	0	0
+heard	0	0	1	0	0	0	1	1	1	0	0	0
+heard	0	0	1	0	0	1	0	0	1	1	0	0
+heard	0	0	1	0	0	1	0	1	1	1	0	0
+heard	0	0	1	0	0	1	1	0	1	1	0	0
+heard	0	0	1	0	0	1	1	1	1	1	0	0
+heard	0	0	1	0	1	0	0	0	0	0	0	0
+heard	0	0	1	0	1	0	0	1	0	0	0	0
+heard	0	0	1	0	1	0	1	0	0	0	0	0
+heard	0	0	1	0	1	0	1	1	0	0	0	0
+heard	0	0	1	0	1	1	0	0	0	0	0	0
+heard	0	0	1	0	1	1	0	1	0	0	0	0
+heard	0	0	1	0	1	1	1	0	0	0	0	0
+heard	0	0	1	0	1	1	1	1	0	0	0	0
+heard	0	0	1	1	0	0	0	0	1	0	0	0
+heard	0	0	1	1	0	0	0	1	1	0	0	0
+heard	0	0	1	1	0	0	1	0	1	0	0	0
+heard	0	0	1	1	0	0	1	1	1	0	0	0
+heard	0	0	1	1	0	1	0	0	1	1	0	0
+heard	0	0	1	1	0	1	0	1	1	1	0	0
+heard	0	0	1	1	0	1	1	0	1	1	0	0
+heard	0	0	1	1	0	1	1	1	1	1	0	0
+heard	0	0	1	1	1	0	0	0	0	0	0	0
+heard	0	0	1	1	1	0	0	1	0	0	0	0
+heard	0	0	1	1	1	0	1	0	0	0	0	0
+heard	0	0	1	1	1	0	1	1	0	0	0	0
+heard	0	0	1	1	1	1	0	0	0	0	0	0
+heard	0	0	1	1	1	1	0	1	0	0	0	0
+heard	0	0	1	1	1	1	1	0	0	0	0	0
+heard	0	0	1	1	1	1	1	1	0	0	0	0
+heard	0	1	0	0	0	0	0	0	1	1	0	0
+heard	0	1	0	0	0	0	0	1	1	1	0	0
+heard	0	1	0	0	0	0	1	0	1	1	0	0
+heard	0	1	0	0	0	0	1	1	1	1	0	0
+heard	0	1	0	0	0	1	0	0	1	1	1	1
+heard	0	1	0	0	0	1	0	1	1	1	1	0
+heard	0	1	0	0	0	1	1	0	1	1	0	1
+heard	0	1	0	0	0	1	1	1	1	1	0	0
+heard	0	1	0	0	1	0	0	0	1	1	0	0
+heard	0	1	0	0	1	0	0	1	1	1	0	0
+heard	0	1	0	0	1	0	1	0	1	1	0	0
+heard	0	1	0	0	1	0	1	1	1	1	0	0
+heard	0	1	0	0	1	1	0	0	1	1	0	0
+heard	0	1	0	0	1	1	0	1	1	1	0	0
+heard	0	1	0	0	1	1	1	0	1	1	0	0
+heard	0	1	0	0	1	1	1	1	1	1	0	0
+heard	0	1	0	1	0	0	0	0	1	1	0	1
+heard	0	1	0	1	0	0	0	1	1	1	0	1
+heard	0	1	0	1	0	0	1	0	1	1	0	1
+heard	0	1	0	1	0	0	1	1	1	1	0	1
+heard	0	1	0	1	0	1	0	0	1	1	1	1
+heard	0	1	0	1	0	1	0	1	1	1	1	1
+heard	0	1	0	1	0	1	1	0	1	1	0	1
+heard	0	1	0	1	0	1	1	1	1	1	0	1
+heard	0	1	0	1	1	0	0	0	1	1	0	1
+heard	0	1	0	1	1	0	0	1	1	1	0	1
+heard	0	1	0	1	1	0	1	0	1	1	0	1
+heard	0	1	0	1	1	0	1	1	1	1	0	1
+heard	0	1	0	1	1	1	0	0	1	1	0	1
+heard	0	1	0	1	1	1	0	1	1	1	0	1
+heard	0	1	0	1	1	1	1	0	1	1	0	1
+heard	0	1	0	1	1	1	1	1	1	1	0	1
+heard	0	1	1	0	0	0	0	0	1	1	1	0
+heard	0	1	1	0	0	0	0	1	1	1	1	0
+heard	0	1	1	0	0	0	1	0	1	1	1	0
+heard	0	1	1	0	0	0	1	1	1	1	1	0
+heard	0	1	1	0	0	1	0	0	1	1	1	1
+heard	0	1	1	0	0	1	0	1	1	1	1	0
+heard	0	1	1	0	0	1	1	0	1	1	1	1
+heard	0	1	1	0	0	1	1	1	1	1	1	0
+heard	0	1	1	0	1	0	0	0	1	1	1	0
+heard	0	1	1	0	1	0	0	1	1	1	1	0
+heard	0	1	1	0	1	0	1	0	1	1	1	0
+heard	0	1	1	0	1	0	1	1	1	1	1	0
+heard	0	1	1	0	1	1	0	0	1	1	1	0
+heard	0	1	1	0	1	1	0	1	1	1	1	0
+heard	0	1	1	0	1	1	1	0	1	1	1	0
+heard	0	1	1	0	1	1	1	1	1	1	1	0
+heard	0	1	1	1	0	0	0	0	1	1	1	1
+heard	0	1	1	1	0	0	0	1	1	1	1	1
+heard	0	1	1	1	0	0	1	0	1	1	1	1
+heard	0	1	1	1	0	0	1	1	1	1	1	1
+heard	0	1	1	1	0	1	0	0	1	1	1	1
+heard	0	1	1	1	0	1	0	1	1	1	1	1
+heard	0	1	1	1	0	1	1	0	1	1	1	1
+heard	0	1	1	1	0	1	1	1	1	1	1	1
+heard	0	1	1	1	1	0	0	0	1	1	1	1
+heard	0	1	1	1	1	0	0	1	1	1	1	1
+heard	0	1	1	1	1	0	1	0	1	1	1	1
+heard	0	1	1	1	1	0	1	1	1	1	1	1
+heard	0	1	1	1	1	1	0	0	1	1	1	1
+heard	0	1	1	1	1	1	0	1	1	1	1	1
+heard	0	1	1	1	1	1	1	0	1	1	1	1
+heard	0	1	1	1	1	1	1	1	1	1	1	1
+heard	1	0	0	0	0	0	0	0	1	0	0	0
+heard	1	0	0	0	0	0	0	1	1	0	0	0
+heard	1	0	0	0	0	0	1	0	1	0	0	0
+heard	1	0	0	0	0	0	1	1	1	0	0	0
+heard	1	0	0	0	0	1	0	0	1	1	0	0
+heard	1	0	0	0	0	1	0	1	1	1	0	0
+heard	1	0	0	0	0	1	1	0	1	1	0	0
+heard	1	0	0	0	0	1	1	1	1	1	0	0
+heard	1	0	0	0	1	0	0	0	1	0	0	0
+heard	1	0	0	0	1	0	0	1	1	0	0	0
+heard	1	0	0	0	1	0	1	0	1	0	0	0
+heard	1	0	0	0	1	0	1	1	1	0	0	0
+heard	1	0	0	0	1	1	0	0	1	0	0	0
+heard	1	0	0	0	1	1	0	1	1	0	0	0
+heard	1	0	0	0	1	1	1	0	1	0	0	0
+heard	1	0	0	0	1	1	1	1	1	0	0	0
+heard	1	0	0	1	0	0	0	0	1	0	0	0
+heard	1	0	0	1	0	0	0	1	1	0	0	0
+heard	1	0	0	1	0	0	1	0	1	0	0	0
+heard	1	0	0	1	0	0	1	1	1	0	0	0
+heard	1	0	0	1	0	1	0	0	1	1	0	0
+heard	1	0	0	1	0	1	0	1	1	1	0	0
+heard	1	0	0	1	0	1	1	0	1	1	0	0
+heard	1	0	0	1	0	1	1	1	1	1	0	0
+heard	1	0	0	1	1	0	0	0	1	0	0	0
+heard	1	0	0	1	1	0	0	1	1	0	0	0
+heard	1	0	0	1	1	0	1	0	1	0	0	0
+heard	1	0	0	1	1	0	1	1	1	0	0	0
+heard	1	0	0	1	1	1	0	0	1	0	0	0
+heard	1	0	0	1	1	1	0	1	1	0	0	0
+heard	1	0	0	1	1	1	1	0	1	0	0	0
+heard	1	0	0	1	1	1	1	1	1	0	0	0
+heard	1	0	1	0	0	0	0	0	1	0	0	0
+heard	1	0	1	0	0	0	0	1	1	0	0	0
+heard	1	0	1	0	0	0	1	0	1	0	0	0
+heard	1	0	1	0	0	0	1	1	1	0	0	0
+heard	1	0	1	0	0	1	0	0	1	1	0	0
+heard	1	0	1	0	0	1	0	1	1	1	0	0
+heard	1	0	1	0	0	1	1	0	1	1	0	0
+heard	1	0	1	0	0	1	1	1	1	1	0	0
+heard	1	0	1	0	1	0	0	0	1	0	0	0
+heard	1	0	1	0	1	0	0	1	1	0	0	0
+heard	1	0	1	0	1	0	1	0	1	0	0	0
+heard	1	0	1	0	1	0	1	1	1	0	0	0
+heard	1	0	1	0	1	1	0	0	1	0	0	0
+heard	1	0	1	0	1	1	0	1	1	0	0	0
+heard	1	0	1	0	1	1	1	0	1	0	0	0
+heard	1	0	1	0	1	1	1	1	1	0	0	0
+heard	1	0	1	1	0	0	0	0	1	0	0	0
+heard	1	0	1	1	0	0	0	1	1	0	0	0
+heard	1	0	1	1	0	0	1	0	1	0	0	0
+heard	1	0	1	1	0	0	1	1	1	0	0	0
+heard	1	0	1	1	0	1	0	0	1	1	0	0
+heard	1	0	1	1	0	1	0	1	1	1	0	0
+heard	1	0	1	1	0	1	1	0	1	1	0	0
+heard	1	0	1	1	0	1	1	1	1	1	0	0
+heard	1	0	1	1	1	0	0	0	1	0	0	0
+heard	1	0	1	1	1	0	0	1	1	0	0	0
+heard	1	0	1	1	1	0	1	0	1	0	0	0
+heard	1	0	1	1	1	0	1	1	1	0	0	0
+heard	1	0	1	1	1	1	0	0	1	0	0	0
+heard	1	0	1	1	1	1	0	1	1	0	0	0
+heard	1	0	1	1	1	1	1	0	1	0	0	0
+heard	1	0	1	1	1	1	1	1	1	0	0	0
+heard	1	1	0	0	0	0	0	0	1	1	0	0
+heard	1	1	0	0	0	0	0	1	1	1	0	0
+heard	1	1	0	0	0	0	1	0	1	1	0	0
+heard	1	1	0	0	0	0	1	1	1	1	0	0
+heard	1	1	0	0	0	1	0	0	1	1	1	1
+heard	1	1	0	0	0	1	0	1	1	1	1	0
+heard	1	1	0	0	0	1	1	0	1	1	0	1
+heard	1	1	0	0	0	1	1	1	1	1	0	0
+heard	1	1	0	0	1	0	0	0	1	1	0	0
+heard	1	1	0	0	1	0	0	1	1	1	0	0
+heard	1	1	0	0	1	0	1	0	1	1	0	0
+heard	1	1	0	0	1	0	1	1	1	1	0	0
+heard	1	1	0	0	1	1	0	0	1	1	0	0
+heard	1	1	0	0	1	1	0	1	1	1	0	0
+heard	1	1	0	0	1	1	1	0	1	1	0	0
+heard	1	1	0	0	1	1	1	1	1	1	0	0
+heard	1	1	0	1	0	0	0	0	1	1	0	1
+heard	1	1	0	1	0	0	0	1	1	1	0	1
+heard	1	1	0	1	0	0	1	0	1	1	0	1
+heard	1	1	0	1	0	0	1	1	1	1	0	1
+heard	1	1	0	1	0	1	0	0	1	1	1	1
+heard	1	1	0	1	0	1	0	1	1	1	1	1
+heard	1	1	0	1	0	1	1	0	1	1	0	1
+heard	1	1	0	1	0	1	1	1	1	1	0	1
+heard	1	1	0	1	1	0	0	0	1	1	0	1
+heard	1	1	0	1	1	0	0	1	1	1	0	1
+heard	1	1	0	1	1	0	1	0	1	1	0	1
+heard	1	1	0	1	1	0	1	1	1	1	0	1
+heard	1	1	0	1	1	1	0	0	1	1	0	1
+heard	1	1	0	1	1	1	0	1	1	1	0	1
+heard	1	1	0	1	1	1	1	0	1	1	0	1
+heard	1	1	0	1	1	1	1	1	1	1	0	1
+heard	1	1	1	0	0	0	0	0	1	1	1	0
+heard	1	1	1	0	0	0	0	1	1	1	1	0
+heard	1	1	1	0	0	0	1	0	1	1	1	0
+heard	1	1	1	0	0	0	1	1	1	1	1	0
+heard	1	1	1	0	0	1	0	0	1	1	1	1
+heard	1	1	1	0	0	1	0	1	1	1	1	0
+heard	1	1	1	0	0	1	1	0	1	1	1	1
+heard	1	1	1	0	0	1	1	1	1	1	1	0
+heard	1	1	1	0	1	0	0	0	1	1	1	0
+heard	1	1	1	0	1	0	0	1	1	1	1	0
+heard	1	1	1	0	1	0	1	0	1	1	1	0
+heard	1	1	1	0	1	0	1	1	1	1	1	0
+heard	1	1	1	0	1	1	0	0	1	1	1	0
+heard	1	1	1	0	1	1	0	1	1	1	1	0
+heard	1	1	1	0	1	1	1	0	1	1	1	0
+heard	1	1	1	0	1	1	1	1	1	1	1	0
+heard	1	1	1	1	0	0	0	0	1	1	1	1
+heard	1	1	1	1	0	0	0	1	1	1	1	1
+heard	1	1	1	1	0	0	1	0	1	1	1	1
+heard	1	1	1	1	0	0	1	1	1	1	1	1
+heard	1	1	1	1	0	1	0	0	1	1	1	1
+heard	1	1	1	1	0	1	0	1	1	1	1	1
+heard	1	1	1	1	0	1	1	0	1	1	1	1
+heard	1	1	1	1	0	1	1	1	1	1	1	1
+heard	1	1	1	1	1	0	0	0	1	1	1	1
+heard	1	1	1	1	1	0	0	1	1	1	1	1
+heard	1	1	1	1	1	0	1	0	1	1	1	1
+heard	1	1	1	1	1	0	1	1	1	1	1	1
+heard	1	1	1	1	1	1	0	0	1	1	1	1
+heard	1	1	1	1	1	1	0	1	1	1	1	1
+heard	1	1	1	1	1	1	1	0	1	1	1	1
+heard	1	1	1	1	1	1	1	1	1	1	1	1
+`;
 
-// packages/orchestration/dist/decisions/policy-status.js
+// packages/orchestration/dist/decisions/verification-policy.js
+var { answer, select } = provedTable("the verification policy", VERIFICATION_POLICY_TABLE);
+function checkCells({ fails, demand }) {
+  return cell(fails) + cell(demand === "ask") + cell(demand === "block");
+}
 function policyStatus(seen) {
-  return POLICY_STATUS_TABLE[`${seen.hasDefineFinding}/${seen.hasBlockingClaim}/${seen.unsampled}/${seen.disagreement}`];
+  const facts = cell(seen.hasDefineFinding) + cell(seen.hasBlockingClaim);
+  return answer(`status	${facts}${checkCells(seen.unsampled)}${checkCells(seen.disagreement)}`);
+}
+function blocksOn(blockOn, verdict) {
+  return select(blockOn, (listed) => listed === verdict).found;
+}
+var NOTHING_YET = { soFar: "0	0	0	0" };
+var JUDGED = "1";
+var OF_A_MODEL = "1	1";
+var DISAGREEMENT = "1	1	1	1";
+function listen({ first, soFar }, it) {
+  const compared = first ?? it;
+  const cells = cell(it.judge.kind === "rule") + cell(Boolean(it.model)) + cell(it.model === compared.model) + cell(it.verdict === compared.verdict);
+  const next = answer(`heard	${soFar}	${cells}`);
+  return { first: first ?? (next.startsWith(OF_A_MODEL) ? it : void 0), soFar: next };
+}
+function hearJudges(verdicts) {
+  const claims = /* @__PURE__ */ new Map();
+  for (const it of verdicts)
+    claims.set(it.claim_id, listen(claims.get(it.claim_id) ?? NOTHING_YET, it));
+  const heard = [...claims].map(([claim2, { soFar }]) => ({ claim: claim2, soFar }));
+  const apart = select(heard, ({ soFar }) => soFar === DISAGREEMENT);
+  return {
+    judged: heard.filter(({ soFar }) => soFar.startsWith(JUDGED)).length,
+    disagreements: { rows: apart.rows.map(({ claim: claim2 }) => claim2), found: apart.found }
+  };
 }
 
 // packages/orchestration/dist/handlers/verification-policy.js
@@ -58984,81 +59552,41 @@ var DEFAULT_VERIFICATION_POLICY = {
 function resolveVerificationPolicy(override) {
   return override ?? DEFAULT_VERIFICATION_POLICY;
 }
-function distinctSampledSubjectiveClaimIds(verdicts) {
-  const out = /* @__PURE__ */ new Set();
-  for (const v of verdicts) {
-    if (v.judge.kind !== "rule")
-      out.add(v.claim_id);
-  }
-  return out;
-}
-function crossModelDisagreements(verdicts) {
-  const verdictsByModelPerClaim = /* @__PURE__ */ new Map();
-  for (const v of verdicts) {
-    if (v.judge.kind === "rule" || !v.model)
-      continue;
-    const byModel = verdictsByModelPerClaim.get(v.claim_id) ?? /* @__PURE__ */ new Map();
-    const verdictSet = byModel.get(v.model) ?? /* @__PURE__ */ new Set();
-    verdictSet.add(v.verdict);
-    byModel.set(v.model, verdictSet);
-    verdictsByModelPerClaim.set(v.claim_id, byModel);
-  }
-  const out = [];
-  for (const [claimId, byModel] of verdictsByModelPerClaim) {
-    if (byModel.size < 2)
-      continue;
-    const distinctVerdicts = /* @__PURE__ */ new Set();
-    for (const verdictSet of byModel.values()) {
-      for (const verdict of verdictSet)
-        distinctVerdicts.add(verdict);
-    }
-    if (distinctVerdicts.size > 1)
-      out.push(claimId);
-  }
-  return out;
-}
 function evaluatePolicy(verification, policy, hasDefineFinding = false) {
   const verdicts = verification?.judge_verdicts ?? [];
   const totalSubjective = verification?.total_subjective_claims ?? 0;
-  const blockSet = new Set(policy.block_on);
-  const blockingClaims = [];
-  const seenBlocking = /* @__PURE__ */ new Set();
-  for (const v of verdicts) {
-    if (blockSet.has(v.verdict) && !seenBlocking.has(v.claim_id)) {
-      seenBlocking.add(v.claim_id);
-      blockingClaims.push(v.claim_id);
-    }
-  }
-  const sampledSubjective = distinctSampledSubjectiveClaimIds(verdicts);
-  const sampledRatio = totalSubjective > 0 ? sampledSubjective.size / totalSubjective : 1;
-  const unsampledRatio = totalSubjective > 0 ? 1 - sampledRatio : 0;
-  const ratioBreached = totalSubjective > 0 && sampledRatio < policy.min_subjective_sampled_ratio;
-  const disagreements = crossModelDisagreements(verdicts);
-  const unsampled = ratioBreached ? policy.on_unsampled_below_ratio : "quiet";
-  const disagreement2 = disagreements.length > 0 ? policy.on_cross_model_disagreement : "quiet";
+  const blocking = select(verdicts, ({ verdict }) => blocksOn(policy.block_on, verdict));
+  const blockingClaims = [...new Set(blocking.rows.map(({ claim_id }) => claim_id))];
+  const { judged, disagreements } = hearJudges(verdicts);
+  const sampledRatio = totalSubjective > 0 ? judged / totalSubjective : 1;
+  const unsampled = {
+    fails: sampledRatio < policy.min_subjective_sampled_ratio,
+    demand: policy.on_unsampled_below_ratio
+  };
+  const disagreement2 = { fails: disagreements.found, demand: policy.on_cross_model_disagreement };
   return {
     status: policyStatus({
       hasDefineFinding,
-      hasBlockingClaim: blockingClaims.length > 0,
+      hasBlockingClaim: blocking.found,
       unsampled,
       disagreement: disagreement2
     }),
     blocking_claims: blockingClaims,
-    unsampled_ratio: unsampledRatio,
-    disagreements,
+    unsampled_ratio: 1 - sampledRatio,
+    disagreements: disagreements.rows,
     reasons: [
       ...blockingClaims.length === 0 ? [] : [
         `${blockingClaims.length} claim(s) carry a blocked verdict (${policy.block_on.join(", ")}): ${blockingClaims.join(", ")}.`
       ],
       ...reasonFor(unsampled, `Only ${(sampledRatio * 100).toFixed(0)}% of subjective claims received a judge verdict (threshold: ${(policy.min_subjective_sampled_ratio * 100).toFixed(0)}%).`),
-      ...reasonFor(disagreement2, `${disagreements.length} claim(s) show cross-model judge disagreement: ${disagreements.join(", ")}.`)
+      ...reasonFor(disagreement2, `${disagreements.rows.length} claim(s) show cross-model judge disagreement: ${disagreements.rows.join(", ")}.`)
     ]
   };
 }
-function reasonFor(signal, message) {
-  if (signal === "quiet")
+function reasonFor({ fails, demand }, message) {
+  if (!fails)
     return [];
-  return [signal === "warn" ? `(warn only) ${message}` : message];
+  return [demand === "warn" ? `(warn only) ${message}` : message];
 }
 function defineFindings(state) {
   const sections = documentSections(state.sections);
@@ -59431,8 +59959,8 @@ var handleContextDetection = ({ state, result }) => {
     }
     return settle2(state, state.prd_context, declaredOrAnswered);
   }
-  const answer = result?.kind === "user_answer" && result.question_id === QUESTION_ID ? result : void 0;
-  if (!answer) {
+  const answer2 = result?.kind === "user_answer" && result.question_id === QUESTION_ID ? result : void 0;
+  if (!answer2) {
     const detected = detectFromText(state.feature_description);
     if (detected && allowed.includes(detected))
       return settle2(state, detected, detectedFromWords, true);
@@ -59455,9 +59983,9 @@ var handleContextDetection = ({ state, result }) => {
     options: displayed,
     multi_select: false
   };
-  if (!answer)
+  if (!answer2)
     return { state, action: question };
-  return answerOptionQuestion(state, question, options, answer, (answered, context) => settle2(answered, context, declaredOrAnswered));
+  return answerOptionQuestion(state, question, options, answer2, (answered, context) => settle2(answered, context, declaredOrAnswered));
 };
 
 // packages/orchestration/dist/handlers/input-analysis.js
@@ -59781,16 +60309,16 @@ var handleFeasibilityGate = ({ state, result }) => {
     };
   }
   if (result?.kind === "user_answer" && result.question_id === QUESTION_ID2) {
-    const answer = result.freeform?.trim() || result.selected[0]?.trim() || "";
-    if (answer.length > CLARIFICATION_TURN_CHARS) {
+    const answer2 = result.freeform?.trim() || result.selected[0]?.trim() || "";
+    if (answer2.length > CLARIFICATION_TURN_CHARS) {
       return {
         state,
         action: ask(`${DESCRIPTION}
 
-Your answer has ${answer.length} UTF-16 code units (maximum ${CLARIFICATION_TURN_CHARS}).`)
+Your answer has ${answer2.length} UTF-16 code units (maximum ${CLARIFICATION_TURN_CHARS}).`)
       };
     }
-    if (answer === "") {
+    if (answer2 === "") {
       return {
         state: { ...state, current_step: "clarification" },
         action: { kind: "emit_message", message: "Scope kept as requested." }
@@ -59798,8 +60326,8 @@ Your answer has ${answer.length} UTF-16 code units (maximum ${CLARIFICATION_TURN
     }
     return {
       state: { ...state, scope_decision: { question: `${HEADER}
-${DESCRIPTION}`, answer }, current_step: "clarification" },
-      action: { kind: "emit_message", message: `Scope decision recorded beside the request: ${answer}` }
+${DESCRIPTION}`, answer: answer2 }, current_step: "clarification" },
+      action: { kind: "emit_message", message: `Scope decision recorded beside the request: ${answer2}` }
     };
   }
   if (looksEpic(state.feature_description)) {
@@ -61470,7 +61998,7 @@ function renderIntentArtifact(state) {
     "",
     state.feature_description
   ];
-  const answered = state.clarifications.flatMap(({ round: round3, question, answer }, index2) => answer?.trim() ? [{ id: clarificationSourceId(round3, index2), question, answer }] : []);
+  const answered = state.clarifications.flatMap(({ round: round3, question, answer: answer2 }, index2) => answer2?.trim() ? [{ id: clarificationSourceId(round3, index2), question, answer: answer2 }] : []);
   if (answered.length > 0) {
     lines.push("", "## Clarifications", "", "Recorded during the run; outside `Source SHA-256` and `Feature SHA-256`.");
     for (const item of answered) {
@@ -62125,9 +62653,9 @@ function defineSha256(handoff2) {
 function awaitsDefineAcceptance(action) {
   return isDeepStrictEqual3(action, DEFINE_ACCEPTANCE_QUESTION);
 }
-function exactChoice(answer) {
-  const [label, ...others] = answer.selected;
-  return answer.question_id === DEFINE_ACCEPTANCE_QUESTION_ID && others.length === 0 && !answer.freeform ? label : void 0;
+function exactChoice(answer2) {
+  const [label, ...others] = answer2.selected;
+  return answer2.question_id === DEFINE_ACCEPTANCE_QUESTION_ID && others.length === 0 && !answer2.freeform ? label : void 0;
 }
 function ended(state, reason) {
   return {
@@ -62707,11 +63235,11 @@ function findingQuestion(state, { round: round3, index: index2 }) {
     multi_select: false
   };
 }
-function operatorWords(answer) {
-  if (matchOfferedOption(FINDING_OPTIONS, answer) !== void 0)
+function operatorWords(answer2) {
+  if (matchOfferedOption(FINDING_OPTIONS, answer2) !== void 0)
     return void 0;
-  const text3 = answer.freeform?.trim() ?? "";
-  if (text3 === "" || answer.selected.some((label) => label.trim() !== ""))
+  const text3 = answer2.freeform?.trim() ?? "";
+  if (text3 === "" || answer2.selected.some((label) => label.trim() !== ""))
     return void 0;
   if (text3.length > CLARIFICATION_TURN_CHARS) {
     return { refused: `Your answer has ${text3.length} UTF-16 code units (maximum ${CLARIFICATION_TURN_CHARS}).` };
@@ -63014,7 +63542,7 @@ function blockedClaims(state, pending) {
   const { block_on } = resolveVerificationPolicy(state.verification_policy);
   const blocked = /* @__PURE__ */ new Map();
   for (const { claim_id, verdict } of verdicts) {
-    if (!block_on.includes(verdict))
+    if (!blocksOn(block_on, verdict))
       continue;
     const values = blocked.get(claim_id) ?? /* @__PURE__ */ new Set();
     values.add(verdict);
@@ -72538,21 +73066,21 @@ function combinationsNumber(n, k) {
     throw new TypeError("k must be less than or equal to n");
   }
   var nMinusk = n - k;
-  var answer = 1;
+  var answer2 = 1;
   var firstnumerator = k < nMinusk ? nMinusk + 1 : k + 1;
   var nextdivisor = 2;
   var lastdivisor = k < nMinusk ? k : nMinusk;
   for (var nextnumerator = firstnumerator; nextnumerator <= n; ++nextnumerator) {
-    answer *= nextnumerator;
-    while (nextdivisor <= lastdivisor && answer % nextdivisor === 0) {
-      answer /= nextdivisor;
+    answer2 *= nextnumerator;
+    while (nextdivisor <= lastdivisor && answer2 % nextdivisor === 0) {
+      answer2 /= nextdivisor;
       ++nextdivisor;
     }
   }
   if (nextdivisor <= lastdivisor) {
-    answer /= product2(nextdivisor, lastdivisor);
+    answer2 /= product2(nextdivisor, lastdivisor);
   }
-  return answer;
+  return answer2;
 }
 combinationsNumber.signature = "number, number";
 

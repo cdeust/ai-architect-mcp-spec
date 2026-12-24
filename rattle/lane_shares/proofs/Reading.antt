@@ -1,0 +1,64 @@
+-- The reader gets each decision itself from the printed table.
+
+from Rattle.decision_table.specs use Fits, is_in_line, read
+from Rattle.decision_table.specs.Lemmas.Reading use reads_back
+from Rattle.lane_shares.specs use
+    misplaced, misplaced_cells, misplaced_of, misplaced_section, shares, shares_cells, shares_name,
+    shares_of, shares_section, table
+from Rattle.lane_shares.types use
+    Evidence, LeftOut, Misplaced, NoLane, Outcome, Place, TooManyLanes, Whole
+from Rattle.row_search.specs use answer_name, held, held_cells, held_section
+from Rattle.row_search.specs.Lemmas.Search use answer_name_fits, held_fits
+from Rattle.row_search.types use Tally
+from std.Bool use Bool, true
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+shares_name_fits : (it : Outcome) → is_in_line (shares_name it) ≡ true
+shares_name_fits NoLane = refl
+shares_name_fits TooManyLanes = refl
+shares_name_fits Misplaced = refl
+shares_name_fits LeftOut = refl
+shares_name_fits Whole = refl
+
+misplaced_fits : Fits misplaced_section
+misplaced_fits =
+    (refl, refl, refl, λ (cells : List Bool). answer_name_fits (misplaced (misplaced_of cells)))
+
+shares_fits : Fits shares_section
+shares_fits =
+    (refl, refl, refl, λ (cells : List Bool). shares_name_fits (shares (shares_of cells)))
+
+pub reads_held : (it : Tally)
+    → read held_section.name (held_cells it) table ≡ some (answer_name (held it))
+reads_held it =
+    reads_back
+      []
+      held_section
+      [ misplaced_section, shares_section ]
+      (held_cells it)
+      tt
+      held_fits refl
+
+pub reads_misplaced : (it : Place)
+    → read misplaced_section.name (misplaced_cells it) table ≡ some (answer_name (misplaced it))
+reads_misplaced it =
+    reads_back
+      [ held_section ]
+      misplaced_section
+      [ shares_section ]
+      (misplaced_cells it)
+      ((refl, held_fits), tt)
+      misplaced_fits refl
+
+pub reads_shares : (it : Evidence)
+    → read shares_section.name (shares_cells it) table ≡ some (shares_name (shares it))
+reads_shares it =
+    reads_back
+      [ held_section, misplaced_section ]
+      shares_section
+      []
+      (shares_cells it)
+      ((refl, held_fits), ((refl, misplaced_fits), tt))
+      shares_fits refl

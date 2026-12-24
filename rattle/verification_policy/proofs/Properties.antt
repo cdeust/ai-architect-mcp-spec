@@ -1,0 +1,69 @@
+-- What the status guarantees, for all evidence. The build fails if an edit of `specs.status` breaks one of these.
+
+from Prim.Native.Nat use ◌≤◌
+from Rattle.verification_policy.specs use demand, severity, status
+from Rattle.verification_policy.types use Blocked, Evidence, Pass
+from std.Bool use Bool, cond, false, true
+from std.Path use ◌≡◌
+
+-- The check fails, and the policy makes this demand for it.
+abbrev pub fails_and : (fails demands : Bool) → Bool
+fails_and fails demands = cond fails demands false
+
+-- A finding of the Define blocks, whatever the rest.
+pub finding_blocks : (it : Evidence) → it.define_finding ≡ true → status it ≡ Blocked
+finding_blocks it found = grind_qf
+
+-- So does a claim that the policy blocks on.
+pub claim_blocks : (it : Evidence) → it.blocking_claim ≡ true → status it ≡ Blocked
+claim_blocks it found = grind_qf
+
+-- So does a check of coverage or of agreement that fails, if the policy blocks on it.
+pub unsampled_blocks : (it : Evidence)
+    → it.unsampled ≡ true
+    → it.unsampled_blocks ≡ true
+    → status it ≡ Blocked
+unsampled_blocks it fails blocks = grind_qf
+
+pub disagreement_blocks : (it : Evidence)
+    → it.disagreement ≡ true
+    → it.disagreement_blocks ≡ true
+    → status it ≡ Blocked
+disagreement_blocks it fails blocks = grind_qf
+
+-- Nothing else blocks.
+pub blocks_only_on_block : (it : Evidence)
+    → it.define_finding ≡ false
+    → it.blocking_claim ≡ false
+    → fails_and it.unsampled it.unsampled_blocks ≡ false
+    → fails_and it.disagreement it.disagreement_blocks ≡ false
+    → severity (status it) ≤ 1
+blocks_only_on_block it no_finding no_claim unsampled disagreement = grind_qf
+
+-- A status is a pass exactly when nothing was found, and no check fails that the policy asks about or blocks on.
+-- What the policy asks for a check that doesn't fail has no effect.
+pub passes_only_quiet : (it : Evidence)
+    → status it ≡ Pass
+    → (it.define_finding ≡ false)
+      × (it.blocking_claim ≡ false)
+      × (fails_and it.unsampled it.unsampled_asks ≡ false)
+      × (fails_and it.unsampled it.unsampled_blocks ≡ false)
+      × (fails_and it.disagreement it.disagreement_asks ≡ false)
+      × (fails_and it.disagreement it.disagreement_blocks ≡ false)
+passes_only_quiet it passed = grind_qf
+
+pub quiet_passes : (it : Evidence)
+    → it.define_finding ≡ false
+    → it.blocking_claim ≡ false
+    → fails_and it.unsampled it.unsampled_asks ≡ false
+    → fails_and it.unsampled it.unsampled_blocks ≡ false
+    → fails_and it.disagreement it.disagreement_asks ≡ false
+    → fails_and it.disagreement it.disagreement_blocks ≡ false
+    → status it ≡ Pass
+quiet_passes it no_finding no_claim unasked unblocked agreed_or_unasked agreed_or_unblocked = grind_qf
+
+-- More demands never make the status milder.
+pub is_monotone : (before after : Evidence)
+    → demand before ≤ demand after
+    → severity (status before) ≤ severity (status after)
+is_monotone before after more = grind_qf

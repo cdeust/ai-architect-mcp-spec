@@ -2,7 +2,7 @@
 /**
  * The delivery gate, as a program: the adapters of gate-lib.mjs (git, the
  * sandbox runtime, files) and the commands that use them. The decisions are
- * in gate-lib.mjs; nothing is decided here.
+ * in gate-lib.mjs, acceptance.mjs and shares.mjs; nothing is decided here.
  *
  *   gate.mjs run        judge the commit checked out in the current directory
  *   gate.mjs pre-push   the pre-push hook of git, for who installs it: refuse
@@ -60,7 +60,6 @@ import { homedir, tmpdir } from "node:os";
 import { basename, delimiter, dirname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import {
-  Refusal,
   canaryBreaches,
   canaryPlan,
   collectHosted,
@@ -78,14 +77,16 @@ import {
   safePath,
   validateConfig,
 } from "./gate-lib.mjs";
+import { Refusal } from "./refusal.mjs";
 
 const HERE = dirname(fileURLToPath(import.meta.url));
 /** The checkout this gate belongs to: its files judge, they are not judged. */
 const LAUNCHER = realpathSync(resolve(HERE, "..", ".."));
+/** What judges, beside the profiles: every module of this directory but the tests, so that a new one is not forgotten. */
 const GATE_FILES = [
   "delivery-gate.json",
   "stryker.config.json",
-  ...["gate.mjs", "gate-lib.mjs", "canary.mjs", "mutants.mjs", "stryker.lane.mjs", "lane-ignorer.mjs"].map((name) => `scripts/gate/${name}`),
+  ...readdirSync(HERE).filter((name) => name.endsWith(".mjs") && !name.endsWith(".test.mjs")).sort().map((name) => `scripts/gate/${name}`),
 ];
 const PROFILES = join(HERE, "profiles");
 
@@ -613,7 +614,7 @@ function gitPorts(git, commit, base) {
     status: () => git(["status", "--porcelain", "--untracked-files=all"]).trimEnd(),
     changedFiles: () => diff("--name-only", "--diff-filter=d", "-z").split("\0").filter((name) => name !== ""),
     fileDiff: (_, file) => diff("-U0", "--", file),
-
+    committedSource: (file) => git(["show", `${commit}:${file}`]),
     head: commit,
     base,
   };
@@ -729,9 +730,10 @@ async function collect() {
       closeSync(fd);
     }
   };
+  const committed = gitPorts(repo.git, commit, base);
   return collectHosted(config, announced, {
-    ...gitPorts(repo.git, commit, base),
-    readSource: (file) => repo.git(["show", `${commit}:${file}`]),
+    ...committed,
+    readSource: committed.committedSource,
     producers: () => (existsSync(dir) ? readdirSync(dir) : []),
     readProducer,
   });

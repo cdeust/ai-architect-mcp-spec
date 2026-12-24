@@ -1,11 +1,75 @@
 Two sections of the table have one name, so that a reader gets the answer of the other.
 
+gate_acceptance: touches has the name of another section.
+job_retry: job has the name of another section.
+lane_shares: misplaced has the name of another section.
 merge_hold: check has the name of another section.
 proof_record: entry has the name of another section.
+story_points: amount has the name of another section.
+verification_policy: status has the name of another section.
 
+Refused: gate_acceptance/proofs/Reading.antt
+Refused: job_retry/proofs/Reading.antt
+Refused: lane_shares/proofs/Reading.antt
 Refused: merge_hold/proofs/Reading.antt
 Refused: proof_record/proofs/Reading.antt
+Refused: story_points/proofs/Reading.antt
+Refused: verification_policy/proofs/Reading.antt
 
+--- a/gate_acceptance/src/main.rt
++++ b/gate_acceptance/src/main.rt
+@@ -175,5 +175,5 @@
+     #[total]
+     fn name() -> &'static str {
+-        "touches\t"
++        "held\t"
+     }
+ 
+--- a/gate_acceptance/specs/Lib.antt
++++ b/gate_acceptance/specs/Lib.antt
+@@ -137,5 +137,5 @@
+ abbrev pub touches_section : Section
+ touches_section = record {
+-  name = ascii "touches\t";
++  name = ascii "held\t";
+   title = ascii "begins_by_last\tends_from_first\ttouches";
+   columns = 2;
+--- a/job_retry/src/main.rt
++++ b/job_retry/src/main.rt
+@@ -146,5 +146,5 @@
+     #[total]
+     fn name() -> &'static str {
+-        "job\t"
++        "held\t"
+     }
+ 
+--- a/job_retry/specs/Lib.antt
++++ b/job_retry/specs/Lib.antt
+@@ -113,5 +113,5 @@
+ abbrev pub job_section : Section
+ job_section = record {
+-  name = ascii "job\t";
++  name = ascii "held\t";
+   title =
+     ascii "succeeded\tfailed\tonly_waited\tcancelled\thas_no_runner\thas_no_step\tno_machine\tjob";
+--- a/lane_shares/src/main.rt
++++ b/lane_shares/src/main.rt
+@@ -94,5 +94,5 @@
+     #[total]
+     fn name() -> &'static str {
+-        "misplaced\t"
++        "held\t"
+     }
+ 
+--- a/lane_shares/specs/Lib.antt
++++ b/lane_shares/specs/Lib.antt
+@@ -101,5 +101,5 @@
+ abbrev pub misplaced_section : Section
+ misplaced_section = record {
+-  name = ascii "misplaced\t";
++  name = ascii "held\t";
+   title = ascii "listed\tplaced_before\tspan_elsewhere\tmisplaced";
+   columns = 3;
 --- a/merge_hold/src/tables.rt
 +++ b/merge_hold/src/tables.rt
 @@ -78,5 +78,5 @@
@@ -42,3 +106,39 @@ Refused: proof_record/proofs/Reading.antt
 +  name = ascii "held\t";
    title = ascii "is_file\tis_program\tanswer";
    columns = 2;
+--- a/story_points/src/main.rt
++++ b/story_points/src/main.rt
+@@ -81,5 +81,5 @@
+     #[total]
+     fn name() -> &'static str {
+-        "amount\t"
++        "held\t"
+     }
+ 
+--- a/story_points/specs/Lib.antt
++++ b/story_points/specs/Lib.antt
+@@ -77,5 +77,5 @@
+ abbrev pub amount_section : Section
+ amount_section = record {
+-  name = ascii "amount\t";
++  name = ascii "held\t";
+   title = ascii "under_unit\tis_amount\tamount";
+   columns = 2;
+--- a/verification_policy/src/main.rt
++++ b/verification_policy/src/main.rt
+@@ -148,5 +148,5 @@
+     #[total]
+     fn name() -> &'static str {
+-        "status\t"
++        "held\t"
+     }
+ 
+--- a/verification_policy/specs/Lib.antt
++++ b/verification_policy/specs/Lib.antt
+@@ -223,5 +223,5 @@
+ abbrev pub status_section : Section
+ status_section = record {
+-  name = ascii "status\t";
++  name = ascii "held\t";
+   title =
+     ascii "define_finding\tblocking_claim\tunsampled\tunsampled_asks\tunsampled_blocks\tdisagreement\tdisagreement_asks\tdisagreement_blocks\tstatus";
