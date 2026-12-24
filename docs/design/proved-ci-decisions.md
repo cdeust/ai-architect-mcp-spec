@@ -525,7 +525,7 @@ pull request alone, whichever woke it (the section `turn` of `gate_run`: `what_i
 An attempt that was cancelled, or that lost its machine, while its step `Resolve protected merge` ran may
 have written nothing. The time says the rest then, and for no other attempt: one whose step ended wrote
 all that it had to say, and one whose step never began merged nothing. The job that merges is alone in its
-group once a machine has it, so what `main` got by the merge of a job (`merged_by`) while that step ran, it
+group once a machine has it, so what `main` got by the merge of a job (`merged_by`) while that job ran, it
 merged, or GitHub made late what another run had asked for. The first answer took both for its own, tested
 the merge of the other run once more, and left its own pull request, still open, without a word. It is
 this run's own when it has a head that the run came for, or, for a run that a review woke, the branch of
