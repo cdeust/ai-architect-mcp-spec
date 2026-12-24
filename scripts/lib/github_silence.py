@@ -73,7 +73,7 @@ NO_SERVICE = re.compile(
     r"|was not closed cleanly|non-properly terminated|GnuTLS recv error|SSL_ERROR_SYSCALL|unexpected eof while reading"
     r"|Failure when receiving data from the peer"
     r"|\b(?:ECONN(?:RESET|REFUSED|ABORTED)|ETIMEDOUT|E(?:HOST|NET)UNREACH|ENOTFOUND|EAI_AGAIN|EPIPE)\b"
-    r"|(?:returned error|response|status|request|HTTP|blob storage|success):? \(?(?:429|5\d\d)\b"
+    r"|(?:returned error|response|status|request|blob storage|success):? \(?(?:429|5\d\d)\b"
     r"|after (?:[2-9]|\d{2,}) (?:attempts|retries)"
     # What the store of the artifacts writes when it is the one at fault.
     r"|Upload progress stalled|The server is busy|Ingress is over the account limit"

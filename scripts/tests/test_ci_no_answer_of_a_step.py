@@ -18,6 +18,7 @@ import tarfile
 import tempfile
 import threading
 import unittest
+from unittest import mock
 
 import yaml
 
@@ -217,9 +218,9 @@ class ThePublisherOfTags(unittest.TestCase):
         # What the step before it unpacked there.
         (self.folder / "silence").symlink_to(ROOT / "scripts")
 
-    def publish(self, program, url, ssh="ssh", tag="v1.0.0"):
+    def publish(self, program, url, *tags, ssh="ssh"):
         git("-C", str(self.folder / "r"), "config", "remote.origin.url", url)
-        env = quiet() | {"RELEASE_TAGS": json.dumps([tag]), "AGENT_DIR": str(self.folder)}
+        env = quiet() | {"RELEASE_TAGS": json.dumps(tags or ["v1.0.0"]), "AGENT_DIR": str(self.folder)}
         env |= {"RUNNER_TEMP": str(self.folder), "GITHUB_STEP_SUMMARY": str(self.folder / "summary")}
         env["TESTED_SHA"] = git("-C", str(self.folder / "r"), "rev-parse", "HEAD")
         env["GIT_SSH_COMMAND"] = f"{ssh} -F /dev/null -o BatchMode=yes -o IdentityFile=none"
@@ -252,11 +253,19 @@ class ThePublisherOfTags(unittest.TestCase):
         ):
             says.write_text(f"#!/bin/sh\necho '{words}' >&2\nexit 255\n")
             says.chmod(0o755)
+            # A module where the environment has Python look for one.
+            (self.folder / "json.py").write_text("raise SystemExit('planted')")
             for name, program in self.programs.items():
-                with self.subTest(name, words=words):
+                with (self.subTest(name, words=words), mock.patch.dict(os.environ, PYTHONPATH=str(self.folder))):
                     code, out, why = self.publish(program, "ssh://git@github.com/o/r.git", ssh=str(says))
                     self.assertEqual((code, out), (1, f"{SILENCE}\n" if silent else ""), why)
                     self.assertIn(words, why)
+
+    def test_what_the_program_refuses_itself_is_said(self):
+        for name, program in self.programs.items():
+            with self.subTest(name):
+                ended = self.publish(program, "ssh://git@github.com/o/r.git", "v1.0.0", "v1.0.0")
+                self.assertEqual(ended, (1, "", "duplicate release tags\n"))
 
     def test_a_tag_that_is_there_stays_whatever_its_name_holds(self):
         # git takes these in a name, and to Python the first two end a line and all of them are blanks.
@@ -267,7 +276,7 @@ class ThePublisherOfTags(unittest.TestCase):
                     git("init", "--quiet", "--bare", str(there))
                     for told in ("Published", "Existing"):
                         (self.folder / "summary").write_text("")
-                        code, out, why = self.publish(program, str(there), tag=tag)
+                        code, out, why = self.publish(program, str(there), tag)
                         self.assertEqual((code, out, why), (0, "", ""))
                         self.assertTrue((self.folder / "summary").read_text().startswith(f"{told} {tag}"))
 

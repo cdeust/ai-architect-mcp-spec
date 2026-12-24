@@ -1130,7 +1130,7 @@ jobs:
                   # Whether GitHub did not answer ssh. The job then starts again, and a tag that is there
                   # already stays as it is.
                   silence = Path(os.environ["RUNNER_TEMP"]) / "silence/lib/github_silence.py"
-                  subprocess.run([sys.executable, "-I", silence, "--said", "git"], input=said, text=True, check=True)
+                  subprocess.run([sys.executable, "-I", silence, "--said", "git"], input=said, text=True)
                   return 1
               with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as out:
                   for tag in published:
