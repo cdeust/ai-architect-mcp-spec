@@ -525,7 +525,11 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   a release tag and on the head of an open pull request; do not push for it.
   A job without a machine and a first loss start at once. A second loss and a
   job without an answer wait as long as the run has lasted, which doubles each
-  time, and the log of the run `Job retry` says until when. A job that failed
+  time, and the log of the run `Job retry` says until when. A job without an
+  answer starts again on `main` alone, where the reviews run too: the word
+  that says it is one that any branch can write. In a run of a pull request or
+  of a tag, that log names the run once, and a person or an agent starts its
+  failed jobs again. A job that failed
   for the commit is not started again, unless it depends on one that is.
   Several with the same cause start together when nothing else is wrong with
   the run, and one at a time beside another failure. It has no count of its
@@ -538,8 +542,10 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
 - **A program that asks a service says when it got no answer.** A job that
   runs a session ends with `scripts/ci_session_failure.py`. A program that
   asks GitHub reads `scripts/lib/github_silence.py`, and a step that starts
-  `git` or `curl` starts it through that file: a refusal (a status from 400 to
-  499) writes nothing, since it does not come by asking again. A name of a
+  `git` or `curl` starts it through that file, or gives it what the command
+  wrote (`--said`) when it needs the output: a refusal (a status from 400 to
+  499) writes nothing, since it does not come by asking again. No step holds
+  the word or a copy of the decision. A name of a
   step that uses an action of GitHub's (`actions/`) is never the name of a
   step that runs a command. `scripts/tests/test_ci_no_answer_of_git.py` lists
   every file that asks GitHub, and the ones that have a reason not to say it.

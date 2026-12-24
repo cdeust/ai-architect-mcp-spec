@@ -275,14 +275,19 @@ the table of a proved program ([`rattle/job_retry`](proved-ci-decisions.md)).
   commit and failed first makes the failure its own, whatever failed after it. So does a refusal: a
   version of an action that is not there, or a file to send that no step made, does not come by
   asking again. One message says both, "Docker pull failed", and an image that is not there is asked
-  for again as well, until GitHub's end.
+  for again as well, until GitHub's end. GitHub's API gives what a job wrote without the step that
+  wrote it. So a refusal passes for a loss when a step before it got no answer and went on, as a
+  checkout that asked twice does. It costs one more attempt, which writes its own annotations: the
+  refusal is alone there, unless the service failed again.
 - *What a silence is.* A job that got no answer writes one fixed word as a notice, and `UNREACHED`
   names the three that count. A session that failed says why with `scripts/ci_session_failure.py`:
   `RATE_LIMIT` and `PROVIDER` are the model's silences, and an expired credential or a request that
   is too long is a failure that a person reads. A program that asked GitHub writes `GITHUB`, under
   the title `No answer` ([which answer is one](#who-says-that-github-did-not-answer)).
 - *Whose word counts.* What a job writes is the word of whoever wrote its branch, so a silence
-  starts something on `main` alone. The names of the steps are the author's too. They say that a job
+  starts something on `main` alone. In a run of a pull request or of a tag it starts nothing. When
+  the run ends, the log of `Job retry` names it once and says so, and a person or an agent runs its
+  failed jobs again. The names of the steps are the author's too. They say that a job
   was lost in a run of this repository's own files only: in a run of a fork, GitHub asks nobody for
   a new agreement when it starts again, and there only GitHub's own word on its machine counts.
 - *With which others.* None that failed on its machine, but those that depend on it, which GitHub
@@ -299,11 +304,15 @@ the table of a proved program ([`rattle/job_retry`](proved-ci-decisions.md)).
   for the next. GitHub lists the jobs an attempt did not run as copies, without the annotation (run
   51194495549 of architect-os, attempts 1 and 2), so the program reads the original's.
 - *Which job had no machine.* The three facts of the context, together. A job that ran has a machine
-  and steps, so no failure of the code passes for one. A run cancelled whole, by a person or for a
-  newer commit, ends `cancelled` and not `failure`, and is left as it is.
+  and steps, so no failure of the code passes for one. GitHub also ends a job `cancelled` when it
+  loses the machine that had taken it (jobs 89677208160 and 89678094883 of
+  cdeust/ai-architect-mcp-codebase, with a machine and no step), and its annotation says so: that is
+  a loss. A run cancelled whole, by a person or for a newer commit, ends `cancelled` and not
+  `failure`, and is left as it is.
 - *Which run.* Those of `main` and of a release tag, and those of the head of an open pull request.
   A review runs on `main` and names a head in its title: it starts again only while that head is the
-  one of an open pull request.
+  one of an open pull request. A request to Claude names its issue or its pull request in its title,
+  and starts again only while that one is open (`scripts/ci_run_awaited.py`).
 - *When it ends.* No number of ours: GitHub runs a run again for 30 days and 50 times, its limits,
   then the log names the run and says that a person starts a new one.
 - *What wakes it.* The end of every run of the other workflows, and an hourly schedule for a wait
@@ -332,10 +341,18 @@ answers.
 Each program that asks GitHub and that a workflow runs says it: the resolver, the two reviews, the
 answer to a mention, the close of issues, and the scripts and steps that start `git` or `curl`,
 which start through that same file. `git` has no status for most of its failures, so its words are
-read: they were measured on a server of the test's own that refuses, resets, cuts or goes silent,
-and the test plays them again. A job without a checkout by design cannot take the file: the four
-steps of this kind hold the same few lines, and a test compares and plays them. Another test lists
-every file that asks GitHub, and each says the word or has its reason not to.
+read. They were measured on a server of the test's own that refuses the connection, resets it, closes
+it before its answer, in the handshake of TLS or in the middle of its answer, or goes silent: git
+2.43.0, by HTTP, and by TLS with OpenSSL and with GnuTLS. The test plays them again with the library
+of its machine. What was read in the source of curl and not measured is named as such in the program.
+
+No step holds a copy of that decision. A job that has no checkout takes the file otherwise. The job
+`tag`, which has the key that writes on `main` and no file of any commit, is given the program and
+its table by the job that verified the proof, as a value. `recipes` checks out those files alone,
+from the commit of its workflow. A step keeps what `gh`, git or ssh wrote and gives it to the program
+(`--said`). Four copies in shell took a refused credential (`Authentication failed`, a status 401 to
+git) for a silence. A test lists every file that asks GitHub: each says the word or has its reason
+not to, and the word itself is in that program alone.
 
 **No verdict here reads an output of a workflow it calls.** GitHub gives none when the called run
 ends cancelled, and architect-os lost a green Linux verdict to that. `gate-linux` reads the result
@@ -439,8 +456,10 @@ for 6.7 min expected.
 `scripts/tests/test_ci_job_retry.py` and `test_ci_job_retry_causes.py` run the program against runs,
 jobs, steps, annotations and pull requests in the shape of GitHub's API, with 6,000 runs in the
 month in one case. With the program and the table before the three other causes, the second one ends
-with 37 failures and 36 errors. `test_ci_no_answer.py` and `test_ci_no_answer_of_git.py` give each
-program that asks GitHub a silence and a refusal. That GitHub starts the job alone was seen on the
+with 37 failures and 36 errors. `test_ci_run_awaited.py` says whom a run is waited for by.
+`test_ci_no_answer.py` and `test_ci_no_answer_of_git.py` give each program that asks GitHub a silence
+and a refusal, and `test_ci_no_answer_of_a_step.py` does it to the steps that need the output of
+their command, with a server and a client that say what they are told. That GitHub starts the job alone was seen on the
 runs a person started again: attempt 2 of run 51253860173 ran `gate-macos` and kept the 11 other
 jobs. That the end of a run started by a job's own token wakes the next workflow was measured in
 architect-os (run 51251761392).

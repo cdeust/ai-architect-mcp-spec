@@ -158,10 +158,10 @@ a push outside `git push` (`send-pack`, `http-push`, whose forced forms the firs
 refusal does not read), a merge by hand and a write to the repository through the
 API, on any machine; it does not ask for a local verdict.
 
-**A run can be red though nothing is wrong with the change.** `job-retry.yml` starts such a job
-again, with the ones that depend on it, on `main`, on a tag and on the head of an open pull request.
-Do not start it by hand, do not push for it, and do not look for a cause in the change. Its
-annotations, or the step that failed, say which of the three it is:
+**A run can be red though nothing is wrong with the change.** Do not push for it, and do not look for
+a cause in the change. `job-retry.yml` starts such a job again, with the ones that depend on it, on
+`main`, on a tag and on the head of an open pull request, but for the last of the three cases here.
+The annotations of the job, or the step that failed, say which one it is:
 
 - GitHub had no machine: "The job was not acquired by Runner". It starts again as soon as the run
   ends.
@@ -169,8 +169,13 @@ annotations, or the step that failed, say which of the three it is:
   step that only asks for something (a checkout, an artifact) and got no answer. It starts again at
   once, and after a wait when the run was started again already.
 - What it asked did not answer: a notice `Claude session failure` that says `RATE_LIMIT` or
-  `PROVIDER`, or `No answer`. It starts again after a wait as long as the run has lasted, which
-  doubles each time. The log of the run `Job retry` says until when.
+  `PROVIDER`, or `No answer`. **On `main`**, where the reviews run too, it starts again after a wait
+  as long as the run has lasted, which doubles each time. The log of the run `Job retry` says until
+  when. **On a pull request or a tag** nothing starts it, since a branch can write any notice: that
+  log names the run once, and you start it, once what it asked answers again
+  (`gh run rerun <run> --failed`).
+
+Do not start the others by hand.
 
 Any other failure is yours, and `Claude session failure` with another word is one that the owner
 settles: `AUTH`, for instance, is an expired credential.

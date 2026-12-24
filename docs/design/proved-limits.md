@@ -182,7 +182,7 @@ the modules that ask them and those that work out their facts, 31 files. Of the 
 since 20 November 2026, 40 changed a file of the list, where 25 had changed one before. Such a pull
 request waits only when `main` changed the list too since its gate.
 
-**A checker that accepts anything would be seen.** The 38 weakened sets name 252 files, 88 of them in
+**A checker that accepts anything would be seen.** The 38 weakened sets name 258 files, 88 of them in
 these programs, and Rattle refused each where its set names it. One was not at first: "a page
 that holds nothing is followed by itself" passed, and a host that follows such pages never ends. No
 theorem said that the next page is further. `a_next_page_is_further` was added for it.

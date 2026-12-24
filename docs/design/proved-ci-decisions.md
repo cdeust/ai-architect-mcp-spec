@@ -77,7 +77,7 @@ a case that the examples had left out.
 |---|---|---|---|
 | `gate_acceptance` | Whether a mutant is judged, what it is worth, whether the change is accepted | `scripts/gate/gate-acceptance.table.mjs` | `scripts/gate/acceptance.mjs`, for the gate on a machine and for `gate-linux` |
 | `lane_shares` | Whether the shares hold each mutant once, and whether one matrix starts the lanes | `scripts/gate/lane-shares.table.mjs` | `scripts/gate/shares.mjs`, in each lane and in the plan |
-| `job_retry` | Whose failure a step or a machine is, what a job was to its run, why the run starts again, whether somebody waits for it, when, and what is asked for it; whether an answer of GitHub is a refusal or a silence | `scripts/ci_job_retry.table.tsv` | `scripts/ci_job_retry.py`, and `scripts/lib/github_silence.py` for each program that asks GitHub |
+| `job_retry` | Whose failure a step or a machine is, what a job was to its run, why the run starts again, whether somebody waits for it, when, and what is asked for it; whether an answer of GitHub is a refusal or a silence | `scripts/ci_job_retry.table.tsv` | `scripts/ci_job_retry.py` with `scripts/ci_run_awaited.py`, and `scripts/lib/github_silence.py` for each program that asks GitHub |
 | `story_points` | Whether a table has a column of story points | `packages/validation/src/hard-output-rules/rules/story-points.table.ts` | `sp-column-rule.ts` |
 | `merge_hold` | Whether a required job passed, whether a file judges pull requests, whether a thread holds, whether what the merge gives main was proved, whether to merge, and which run tests the commit of the merge | `.github/claude-review/merge-hold.table.tsv` | `.github/claude-review/merge_hold.py`, for the resolver |
 | `review_hold` | Whether an attempt of a review was passed over, what a review says of the merge, and what holds it | `.github/claude-review/review-hold.table.tsv` | `.github/claude-review/claude_verdict.py`, for the resolver |
@@ -649,10 +649,11 @@ commits. The certificate says the first of these, and the signed manifest the la
 | There is a lane, and one matrix starts them all | Proved for the check, at GitHub's limit of 256 | `one_matrix_starts_the_lanes` |
 | A failure is another's only when GitHub says that it lost the machine, or when the first step that failed only asks and says that no service answered, in a run of this repository's own files | Proved | `a_step_that_judged_is_its_own`, `a_silent_stop_is_its_own`, `a_loss_has_its_sign`, `a_stranger_names_no_loss` |
 | A job is started again only when GitHub gave it no machine, when it was lost, or when it failed and said that it got no answer | Proved | `a_queued_job_ran_nowhere`, `a_lost_job_was_lost`, `an_unanswered_job_said_so`, `a_silent_failure_is_broken` |
-| What a job of a pull request writes starts nothing | Proved, any number of jobs | `a_pull_request_starts_by_what_it_lost` |
-| A run is started again only when a job of it has the cause, somebody waits for it, GitHub still allows it and its wait is over; never twice for one end | Proved, any number of jobs | `started_run_has_a_cause`, `nobody_waits_for_a_closed_pull`, `nothing_starts_twice` |
+| What a job of a branch or a tag writes starts nothing, and its run is left to a person by name | Proved, any number of jobs | `a_branch_starts_by_what_it_lost`, `a_claim_asks_for_a_person` |
+| A job that GitHub cancelled when it lost its machine is a lost one | Proved | `a_cancelled_job_is_broken` |
+| A run is started again only when a job of it has the cause, somebody waits for it, GitHub still allows it and its wait is over; never twice for one end | Proved, any number of jobs | `started_run_has_a_cause`, `nobody_waits_for_what_is_closed`, `nothing_starts_twice` |
 | Every failed job is asked for only when two or more have the cause and no other failed by itself. The one job that is asked for otherwise has the cause | Proved, any number of jobs | `all_failed_have_the_cause`, `all_failed_have_it_twice`, `the_named_job_has_the_cause` |
-| No job without a machine, lost or without an answer is forgotten: its run starts, waits, or is left to a person by name | Proved, any number of jobs | `no_job_is_forgotten`, `no_lost_job_is_forgotten`, `an_ended_run_is_dealt_with` |
+| No job without a machine, lost or without an answer is forgotten: its run starts, waits, or is left to a person by name | Proved, any number of jobs | `no_job_is_forgotten`, `an_ended_run_is_dealt_with` |
 | A run that waits starts at twice the age at which it ended, or later; a first loss waits for nothing | Proved | `the_wait_doubles`, `a_first_loss_waits_for_nothing` |
 | An answer of GitHub is a refusal exactly when it blames the request and does not ask to come back | Proved | `what_is_said_is_a_refusal`, `a_refusal_is_said` |
 | A column of story points is found exactly when a header says so in words, or the unit stands over an amount in a table of requirements | Proved, any number of columns and rows | `a_found_column_is_there`, `a_column_named_in_words_is_found`, `a_column_of_amounts_is_found` |
@@ -697,9 +698,10 @@ commits. The certificate says the first of these, and the signed manifest the la
 | A file turns mutation off for more than one line, and the reason of a directive | `blanketDisables`, one regular expression | One fact each |
 | How many lanes the change asks for | `delivery-gate.json`: 2.06 s for a changed line, 2.93 s for a mutant, 223 s for a lane, measured on 23 December 2026 | The time of a run. Any count gives whole shares |
 | What GitHub says of a run, a job, its steps and its annotations; which copy of a job is the original | `ci_job_retry.py` | The facts of a job. The names of the jobs that wait for others are held to the workflows by a test |
-| Which steps only ask for something, and that what a failed one wrote says that no service answered | The workflow files; the words `NO_SERVICE` of `scripts/lib/github_silence.py`, read on the lost jobs and measured on git | The facts of `fault`. A text that nobody has seen leaves the job to a person |
+| Which steps only ask for something, and that what a failed one wrote says that no service answered | The workflow files; the words `NO_SERVICE` of `scripts/lib/github_silence.py`, read on the lost jobs, measured on git and read in the sources that the file names | The facts of `fault`. A text that nobody has seen leaves the job to a person |
 | Why a session failed | Its trace, `scripts/ci_session_failure.py` | The word of the job. In `claude.yml` the program is kept from before the session, which can write in the checkout |
 | The status of an answer of GitHub, and what `gh`, git and ssh say without one | `scripts/lib/github_silence.py` | The two facts of `reply` |
+| Whether the pull request or the issue that a run is for is open | GitHub's answer; the title of the run, in `ci_run_awaited.py` and `ci_review_runs.py` | Two facts of `run` |
 | Which runs a sweep reads | `ended_runs`, `last_sweep` | That a run is looked into at all |
 | The tables of a section, without quoted and fenced ones | `section-tables.ts`, `requirement-definitions.ts` | The cells |
 | What a header or a cell says | Five patterns of `sp-column-rule.ts` | The facts of a cell |
@@ -785,7 +787,7 @@ again after its own merge said "Already merged" and asked for no test; three fai
 waits; and the resolver ran a `msvcrt.py` beside it.
 
 **A checker that accepts anything would be seen.** The script makes the sources wrong in 38 sets,
-`rattle/weakened/`, and requires Rattle to refuse each of the 252 files that they name, those of
+`rattle/weakened/`, and requires Rattle to refuse each of the 258 files that they name, those of
 [the eight other programs](proved-limits.md) among them. Each section of each table is wrong once in
 its rule alone (the code against its specification) and once in its meaning (rule and specification
 changed together, so that only a theorem of `proofs/` can see it). So are the reading, the printing
