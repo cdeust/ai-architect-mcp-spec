@@ -63,7 +63,8 @@ class OneSourceTests(unittest.TestCase):
         """What the list gives is read again: a filter that was dropped would let another run in."""
         for change, said in (
             ({"event": "push"}, NO_GATE),
-            ({"status": "in_progress"}, RUNS),
+            # Started again since it ended: at the attempt that ended, that answer would be older than the event.
+            ({"status": "in_progress", "run_attempt": 2}, RUNS),
             ({"conclusion": "failure"}, FAILED),
             ({"head_sha": OLD_HEAD}, NO_GATE),
             ({"head_branch": "other"}, NO_GATE),
