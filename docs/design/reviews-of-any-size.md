@@ -39,9 +39,13 @@
    shown nor recognised blocks the review.
 3. **The diff is divided, and one session answers for each part.** The sessions run side by
    side. A part holds whole files up to 512 KiB; a longer file goes on in the next part. Each
-   session also has the whole diff beside its part.
+   session also has the whole diff beside its part. The Read tool gives a session nothing of a
+   line past 25,000 tokens, even alone. So a longer line is written as several, in the parts and in
+   the whole diff, each one after the first with a mark that no line of a file can have, and it can
+   go on in the next part too.
 4. **The sessions only read.** They have no shell, no web access and no token that writes.
-   They return JSON, which `.github/claude/answer.py` hands over as a file.
+   They return JSON, which `.github/claude/answer.py` hands over as a file. A session that ends
+   without an answer hands an empty file over.
 5. **A job without a model publishes.** It sums the answers, posts as many comments as needed,
    and ends with the step `Verdict approve` or `Verdict block`.
 6. **The resolver reads that step, and no comment.** It takes only a run of the default branch's
@@ -109,7 +113,9 @@
    that was given it says why it is settled. The resolver asks the same of the merge: a review that
    ended after the last budget had listed the others is known to no review, so it must approve too.
    When such a review read an older head, its end wakes the resolver for the head the pull request
-   has now.
+   has now. One session started again has the input it had, and nobody tells it what its first
+   attempt found. So each attempt keeps its own answer about a part: the last one is the answer, and
+   the Blockers of those before it stay open.
 14. **A review is found by a name it leaves.** GitHub lists the runs of a workflow all together,
     those of every pull request, 1,000 at most for one search. Reading them all costs more as the
     others work more. So, before any model, a run leaves two artifacts, empty of meaning but for
@@ -160,7 +166,8 @@ What follows from them:
   changed is named again to each review, in one line.
 - A part that blocks without naming why sends the next review back to the whole. The Blocker of
   another part does not hide it.
-- A part without an answer gives no verdict, and nothing merges.
+- A part without an answer gives no verdict, and nothing merges. A session started again that ends
+  without one is such a part, whatever its first attempt answered.
 - A Blocker of an earlier review stays open until the session that was given it says, with its
   reason, that it is settled. Silence keeps it open.
 - A head is reviewed once, unless the label asks again.
@@ -168,9 +175,9 @@ What follows from them:
   others. Any other attempt after an approval takes its place, with a verdict or without one.
 - The next review is given every Blocker found by a result that can be read, but those that a
   review that was given them settled. The order in which the runs answer changes nothing.
-- A Blocker that the first attempt of a run found and its second does not see is given to the next
-  review: the second attempt was not told of it. This may give a session a Blocker already dealt
-  with. It never hides one.
+- A Blocker that a session found, and that it does not see when it is started again, still blocks, and
+  is given to the next review: the second attempt was not told of it. This may give a session a
+  Blocker already dealt with. It never hides one.
 - A head whose last request got no run waits, whatever an older review said. A run leaves a name
   once, whatever its attempts.
 - A head merges only when no review that found something is unknown to the reviews after it.
@@ -189,6 +196,7 @@ number somebody chose.
 | 300 files, 20,000 lines (diff GitHub presents) | B | No longer met: git gives the diff |
 | 3,000 files (list of a pull request) | B | Past it, every listed file must be in the diff; the list no longer confirms the rest. The resolver reads the merge with git, not that list |
 | 256 jobs for a matrix | B | Past it, a part holds twice as much, and again |
+| 25,000 tokens for one call of Read | B | A line of more than 24 KiB, which can have as many tokens as bytes, is written as several |
 | 65,536 characters for a comment | B | The text goes on in another comment, cut between two lines |
 | 128 KiB for one environment variable | B | An answer goes by a file |
 | 1,000 runs for one search | B | No run is searched among those of the others: each is found by name (point 14) |
@@ -298,6 +306,9 @@ its fix. The fixes and their tests are the same here.
 | A block passed over | Run 1 approves; run 2, asked with the label, blocks; the label is taken off and run 2 is started again: its budget finds a head already reviewed, and the resolver, which kept the last attempt of each job, passed over the whole run and fell back to run 1 | Each attempt is read. The one before still stands |
 | A review ordered by the birth of its run | Runs 1 and 2 approve a head; run 1 is started again and finds a Blocker; the next review started from run 2, the last created, and never heard of it | Ordered by when the model ran, then by no order at all: see the next one |
 | A Blocker hidden by a session run again | Run 1 approves; run 2, asked with the label, blocks; one session of run 1 is run again and approves. Run 1 answered last, so the next review started from it, and was not given the Blocker of run 2 | An order of time does not say which review knew of which. Each result names the reviews it answers for, and `standing` keeps every other one open. Playing every history found one more: an attempt whose input was refused wrote a result in the place of the review before it |
+| An approval nobody gave | A session approves, is started again, and ends without a structured output. It handed nothing over, so the job that publishes took the first answer and approved | The last file counted, and a missing answer was no file. It is an empty file of its own attempt now, which no schema takes (review of pull request 655 of ai-architect-mcp-codebase) |
+| A Blocker lost by starting its session again | A session names a Blocker, is started again alone and approves. Its second answer took the place of the first, and the verdict was `approve` | Two answers had one name. Each attempt keeps its own now, and what one found stays open (the same review) |
+| A line nobody could read | A change stands behind 200 KB of text on the same line. Read refuses a line past 25,000 tokens, whatever part of the file it is asked for, and the input was called whole | The size of a part was bounded, and that of a line was not (security review of the same pull request) |
 
 - The fifth to the ninth were found in the fixes of those before them, the ninth by the rule that a
   decision takes what the reader was shown and never what it should have been. A file with another
@@ -330,15 +341,16 @@ its fix. The fixes and their tests are the same here.
 The tests run on real git repositories, without a model and without the network:
 
 - `test_ci_review_input.py`, `test_ci_review_parts.py`: 1,000 files, a file of 60,000 lines,
-  attributes that hide a file; every line of a diff is in one part and in one only.
+  attributes that hide a file; every line of a diff is in one part and in one only. A line of
+  810 KB, in characters of two to four bytes, is there whole, in lines of 25,000 bytes at most.
 - `test_ci_review_later.py`: a merge of `main` in both ways, a base that moved, a rename, a change
   of mode, a script pushed over an image, an image made a script, 2,000 files left to read, 200
   reviews without a result, a record that says something else than the scripts of today would show, and
   results that name each other in every way.
 - `test_ci_review_history.py`: every history of three attempts of any runs, 3,515 of them, and 60 of
   fifteen drawn at random, with six ends for a review, a last job run again and an input that is
-  refused. What the next review is given is held to an account kept apart, which reads no result.
-  The history of the last finding is played with the budget, git and the input.
+  refused. What the next review is given is held to an account kept apart, which reads no result,
+  and so is the verdict of each attempt. The history of the last finding is played with the budget, git and the input.
 - `test_ci_review_every_line.py`: 576 files at two reviews, one for each combination of six kinds in
   the pull request (absent, two images, an image that is a program, a script with a NUL byte, a
   script) and four of them on the base. Every line the second diff adds or takes away was given to a

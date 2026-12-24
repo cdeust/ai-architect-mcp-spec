@@ -69,12 +69,12 @@ class ChainTests(unittest.TestCase):
         messages = [{"type": "result", "structured_output": answer(runner / "review-input")}]
         (runner / "session.json").write_text(json.dumps(messages))
         env = {
-            "EXECUTION_FILE": str(runner / "session.json"), "RUNNER_TEMP": str(runner), "PART": str(part),
+            "EXECUTION_FILE": str(runner / "session.json"), "RUNNER_TEMP": str(runner), "PART": str(part), "ATTEMPT": "1",
             "GITHUB_OUTPUT": str(runner / "output"),
         }
         runpy.run_path(str(ROOT / ".github/claude/answer.py"), run_name="answer_chain")["main"](env)
         (work / "model-answer").mkdir(exist_ok=True)
-        shutil.copy(runner / f"model-answer/{part}.json", work / "model-answer")
+        shutil.copy(runner / f"model-answer/{part}-1.json", work / "model-answer")
 
     def publish(self, work, told, answers):
         publisher = runpy.run_path(str(ROOT / ".github/claude-review/publish.py"), run_name="publish_chain")

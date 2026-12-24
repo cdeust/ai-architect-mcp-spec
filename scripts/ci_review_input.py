@@ -206,9 +206,9 @@ def write_diff(whole: Any, last: Any, out: Path) -> int:
     names = {change.path: on_a_line(change.path) for change in (*whole.changes, *given.changes)}
     (out / "files.txt").write_text("".join(names[c.path] + "\n" for c in whole.changes), encoding="utf-8")
     (out / "binary.txt").write_text(shown_module.listed(whole), encoding="utf-8")
-    (out / "pr.diff").write_bytes(b"".join(whole.sections))
+    (out / "pr.diff").write_bytes(parts_module.told(parts_module.readable(b"".join(whole.sections))))
     if last.left is not None:
-        (out / "since.diff").write_bytes(b"".join(last.left.sections))
+        (out / "since.diff").write_bytes(parts_module.told(parts_module.readable(b"".join(last.left.sections))))
     files = [(change.path, section) for change, section in zip(given.changes, given.sections)]
     return parts_module.write(files, names, out, last.since, last.before.blockers)
 
@@ -242,7 +242,7 @@ def write_pull(gh: Gh, git: Any, env, tip: str, out: Path) -> Written:
     description = described(gh, repo, pr)
     if not shown_module.clean(whole.changes, whole.sections) or controls(description):
         return refuse(out, base, last)
-    (out / "pull.md").write_text(description, encoding="utf-8")
+    (out / "pull.md").write_bytes(parts_module.readable(description.encode()))
     parts = write_diff(whole, last, out)
     if env.get("HEAD_FILES") == "1":
         try:
