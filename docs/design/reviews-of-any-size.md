@@ -262,7 +262,9 @@ From architect-os:
 From ai-architect-mcp-codebase:
 
 - **`REVIEW.md` is the policy of the review.** The session reads the default branch's copy, in
-  its working directory. The copy of the pull request is under `review-input/`, as data.
+  its working directory. The copy of the pull request is under `review-input/`, as data. A file
+  committed at that path would stop every later review, so a test of the pipeline refuses one, for
+  each folder that a workflow writes.
 - **A failed session says why.** One fixed word (`RATE_LIMIT`, `AUTH`, …) reaches the public log,
   never the trace, which can hold prompts. It was here before, and stays.
 - **More of the resolver is in a table**: what one review says of the merge (`review`) and whether a
