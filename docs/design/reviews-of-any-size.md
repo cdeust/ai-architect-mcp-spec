@@ -327,6 +327,12 @@ section made wrong twice, once in its rule and once in its meaning: Rattle has t
 ([how](proved-ci-decisions.md)). `test_ci_review_decisions.py` holds every row of the tables of the
 scripts to the rule written a second way.
 
+No tool of the gate mutates Python. So on 24 December 2026 a script made 1,300 changes in the changed
+lines of it, one at a time (a comparison, a condition, a number, a statement left out), each run
+against the tests that reach its function: 1,280 fail a test. The other 20 give the same answer: a
+`None` for a false, a code point that its category removes already, the indent of a file, a file or
+an image read once more for nothing, a second check that the first makes certain.
+
 Measured on 23 December 2026 in ai-architect-mcp-codebase, whose program this is, on a loaded
 4-core machine: a pull request of 26 files (74 kB of diff) takes 3 seconds, with the API; a change
 of 5,000 files and 500,000 lines (23 MB) takes 1.2 seconds, without the network, and makes 46 parts.

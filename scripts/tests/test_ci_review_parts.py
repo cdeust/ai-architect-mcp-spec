@@ -111,7 +111,7 @@ class PartsTests(unittest.TestCase):
 
     def test_each_piece_of_a_file_has_its_own_heads(self):
         for text, room, pieces in (
-            ("@@ -0,0 +1,3 @@ f\n+a\n+b\n+c\n", 6, ("@@ -0,0 +1,2 @@ f\n+a\n+b\n", "@@ -0,0 +3,1 @@ f\n+c\n")),
+            ("@@ -0,0 +1,4 @@ f\n+a\n+b\n+c\n+d\n", 6, ("@@ -0,0 +1,2 @@ f\n+a\n+b\n", "@@ -0,0 +3,2 @@ f\n+c\n+d\n")),
             ("@@ -1,2 +0,0 @@\n-a\n-b\n@@ -9 +7,2 @@ g\n c\n+d\n", 5, (
                 "@@ -1,1 +0,0 @@\n-a\n", "@@ -2,1 +0,0 @@\n-b\n", "@@ -9,1 +7,1 @@ g\n c\n", "@@ -9,0 +8,1 @@ g\n+d\n")),
             ("@@ -1 +1 @@\n-a\n\\ No\n+b\n", 3, ("@@ -1,1 +0,0 @@\n-a\n\\ No\n", "@@ -1,0 +1,1 @@\n+b\n")),
