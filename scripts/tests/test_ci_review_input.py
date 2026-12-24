@@ -69,8 +69,11 @@ class FirstReviewTests(fixture.InputCase):
             "parts/1.diff", "parts/1.txt", "parts/1.json",
         })
         index = {entry["path"]: entry for entry in json.loads(self.text("head/index.json"))}
-        self.assertEqual((index["a.rs"]["file"], index["a.rs"]["status"]), (None, "removed"))
+        self.assertEqual(index["a.rs"], {"path": "a.rs", "status": "removed", "file": None, "why": self.ns.REMOVED})
         self.assertEqual((self.tmp / index["bin.dat"]["file"]).read_bytes(), b"\xff\x00\x01")
+        # The security review reads the diff alone.
+        self.write(fixture.FakeGh(self.origin, base, head), head, HEAD_FILES="")
+        self.assertFalse((self.out / "head").exists())
 
     def test_a_submodule_is_named_and_has_no_content(self):
         base = self.origin.commit({"a.rs": "one\n"})
@@ -96,6 +99,8 @@ class FirstReviewTests(fixture.InputCase):
         said = self.ns.said(self.write(gh, head))
         self.assertEqual((said["complete"], said["refused"]), ("false", "false"))
         self.assertEqual(said["cut"], "the diff and the list of github differ in 1 file")
+        gh.only = {}
+        self.assertEqual(self.ns.said(self.write(gh, head))["cut"], "the diff and the list of github differ in 2 files")
 
     def test_past_the_end_of_the_list_of_github_the_diff_may_hold_more(self):
         change = self.ns.git_module.Change
@@ -141,7 +146,8 @@ class ControlTests(fixture.InputCase):
         self.assertEqual(self.ns.said(written), {
             "base": base, "complete": "false", "cut": self.ns.ESCAPES, "refused": "true", "parts": "[]",
         })
-        self.assertEqual({file.name for file in self.out.rglob("*") if file.is_file()}, {"pr.diff", "files.txt"})
+        self.assertEqual({file.name for file in self.out.rglob("*")}, {"pr.diff", "files.txt"})
+        self.assertIn(f"::CI_REVIEW_DIFF_HAS_TERMINAL_ESCAPES: {self.ns.ESCAPES}\n", self.printed.getvalue())
         self.assertEqual((self.out / "pr.diff").read_bytes(), self.ns.REFUSED_DIFF)
 
     def test_a_terminal_control_anywhere_refuses_the_whole(self):

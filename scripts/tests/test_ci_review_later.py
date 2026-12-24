@@ -350,11 +350,18 @@ class LostResultTests(LaterCase):
                 self.assertEqual([one["title"] for one in written.last.before.blockers], ["t", other["title"]])
                 self.assertIn("+e\n", self.text("since.diff"))
 
+    def test_one_blocker_of_two_results_is_given_once(self):
+        head = self.origin.commit({"b.rs": "b\nc\n"})
+        again = dict(reversed(self.BLOCKER.items()))
+        written = self.later(head, self.result(self.BLOCKER), self.result(again))
+        self.assertEqual(written.last.before.blockers, [{"id": 1, **self.BLOCKER, "part": 1}])
+
     def test_only_the_results_no_other_one_answers_for_are_asked_for(self):
         head = self.origin.commit({"b.rs": "b\nc\n"})
         gh = fixture.FakeGh(self.origin, self.base, head)
         gh.kept = {RUN + n: self.result(self.BLOCKER, taken=range(RUN, RUN + n)) for n in range(30)}
-        self.write(gh, head, REVIEWS=fixture.reviews(*((self.first, run) for run in gh.kept)))
+        written = self.write(gh, head, REVIEWS=fixture.reviews(*((self.first, run) for run in gh.kept)))
+        self.assertEqual(written.last.before.taken, [(run, 1) for run in gh.kept])
         self.assertEqual(len([args for args in gh.calls if "/artifacts" in args[0]]), 2, "one list and one result")
 
     def test_any_number_of_reviews_without_a_result_are_all_said(self):
@@ -364,7 +371,7 @@ class LostResultTests(LaterCase):
         for told, left in (((), 40), (range(RUN + 1, RUN + 41), 0)):
             last = self.result(self.BLOCKER, taken=[RUN], told=told)
             written = self.later(head, self.result(self.BLOCKER), *[self.first] * 40, last)
-            self.assertEqual((len(written.last.before.lost), len(written.last.before.told)), (left, 40 - left))
+            self.assertEqual((len(written.last.before.lost), written.last.before.told), (left, [(run, 1) for run in told]))
 
     def test_what_names_the_reviews_is_checked(self):
         named = {"head": self.first, "run": 41, "attempt": 1}

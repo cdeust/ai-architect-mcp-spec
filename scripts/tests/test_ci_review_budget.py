@@ -13,6 +13,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from unittest import mock
@@ -226,6 +227,13 @@ class BudgetTests(unittest.TestCase):
             with self.subTest(left=left):
                 self.assertEqual(self.leaves(FakeGitHub(left=left)), given)
 
+    def test_runs_and_attempts_are_read_from_the_first_to_the_last(self):
+        # A set of Python gives 8 before 1.
+        github = FakeGitHub([pull()], [run(8, OLD), run(1, OLDER)])
+        found = self.ns.runs_module.review_runs(github, "o/r", FILE, 7)
+        self.assertEqual([one["id"] for one in found], [1, 8])
+        self.assertEqual(self.reviews([session(attempt=8, at="2026-12-03T00:00:00Z"), session()]), (2, [(1, 1), (1, 8)]))
+
     def test_a_run_that_left_two_artifacts_counts_once(self):
         github = FakeGitHub([pull()], [run(1, OLD)])
         one = github.artifacts("claude-review-of-7")
@@ -253,6 +261,7 @@ class BudgetTests(unittest.TestCase):
         runs = self.ns.runs_module
         with self.assertRaises(runs.RunsError):
             runs.rows('{}\n[]\n')
+        self.assertEqual(runs.rows('{"a": 1}\n\n{}\n'), [{"a": 1}, {}])
         for change in ({"number": "7"}, {"labels": None}, {"branch": None}):
             row = {"state": "open", "draft": False, "head": HEAD, "branch": BRANCH, "repo": "o/r", "base": "main",
                    "base_repo": "o/r", "author": "someone", "association": "OWNER", "labels": [], "number": 7, **change}
@@ -359,6 +368,9 @@ class CommandTests(unittest.TestCase):
     def test_a_file_that_is_no_review_ends_the_step(self):
         with self.assertRaisesRegex(SystemExit, "names no review"):
             self.invoke(FakeGitHub([pull()]), "pipeline.yml")
+        done = subprocess.run([sys.executable, "-I", str(ROOT / "scripts/ci_review_budget.py")], capture_output=True,
+                              text=True, env={**os.environ, "REVIEW_FILE": "pipeline.yml"})
+        self.assertEqual((done.returncode, done.stderr), (1, "REVIEW_FILE names no review\n"))
 
     def test_no_pull_request_calls_no_model(self):
         lines, text = self.invoke(FakeGitHub())

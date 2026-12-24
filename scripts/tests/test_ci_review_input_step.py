@@ -81,6 +81,8 @@ class StepTests(unittest.TestCase):
         self.assertIn("review input incomplete: the diff and the list of github differ in 1 file\n", printed)
         self.assertIn("review input incomplete", (work / "summary").read_text())
         self.assertEqual(json.loads((work / "review-earlier/earlier.json").read_text()), [])
+        code, _, _, work = self.step(gh, GITHUB_STEP_SUMMARY="")
+        self.assertEqual((code, (work / "summary").exists()), (0, False))
 
     def test_a_refused_pull_request_still_answers_for_the_earlier_blockers(self):
         self.head = self.origin.commit({"a.rs": "\x1b[2J\n"})
@@ -124,9 +126,39 @@ class StepTests(unittest.TestCase):
                 self.ns.listed_files(lambda args, listed=listed: listed, "o/r", 7)
         self.assertEqual(self.ns.listed_files(lambda args: b'\n{"filename": "a"}\n', "o/r", 7), [{"filename": "a"}])
 
+    def test_the_job_runs_the_file_itself(self):
+        env = {**os.environ, "RUNNER_TEMP": str(self.tmp), "GITHUB_OUTPUT": str(self.tmp / "output"), "GH_REPO": "o/r"}
+        program = str(fixture.ROOT / "scripts/ci_review_input.py")
+        done = subprocess.run([sys.executable, "-I", program], env={**env, "PR": "x", "HEAD_SHA": self.head},
+                              cwd=self.tmp, capture_output=True, text=True)
+        self.assertEqual((done.returncode, done.stderr), (1, "PR is not a number or HEAD_SHA is not a commit\n"))
+
     def test_the_output_file_must_sit_inside_the_runner_temp(self):
         with self.assertRaisesRegex(SystemExit, "outside RUNNER_TEMP"):
             self.step(fixture.FakeGh(self.origin, self.base, self.head), GITHUB_OUTPUT=str(self.tmp / "elsewhere"))
+
+
+class BesideTests(unittest.TestCase):
+    """Two copies of a file would have two classes of one exception, and the one raised would not be the one caught."""
+
+    LOOK = """if True:
+        import runpy, sys
+        module, own = type(sys), runpy.run_path(sys.argv[1], run_name="looked_at")
+        held = [own, *(vars(one) for name, one in sys.modules.items() if name.startswith("ci_review_"))]
+        found = {one.__name__: one for names in held for one in names.values() if isinstance(one, module)}
+        alone = all(one in (module, sys.modules[one.__name__]) for names in held for one in names.values() if isinstance(one, module))
+        print(alone, *sorted(name[10:] for name, one in found.items() if name.startswith("ci_review_") and "annotations" in vars(one)))
+    """
+
+    def test_each_file_beside_another_is_loaded_once(self):
+        for name, beside in (
+            ("shown", "decisions git"), ("later", "decisions earlier git shown"),
+            ("input", "decisions earlier git later parts runs shown"),
+        ):
+            with self.subTest(name):
+                program = str(fixture.ROOT / f"scripts/ci_review_{name}.py")
+                done = subprocess.run([sys.executable, "-I", "-c", self.LOOK, program], capture_output=True, text=True)
+                self.assertEqual((done.stdout, done.stderr), (f"True {beside}\n", ""))
 
 
 class EarlierTests(unittest.TestCase):
@@ -144,7 +176,7 @@ class EarlierTests(unittest.TestCase):
 
         def gh(args):
             asked.append(args)
-            return fixture.jq(args[args.index("--jq") + 1], {"artifacts": listed})
+            return b"\n" + fixture.jq(args[args.index("--jq") + 1], {"artifacts": listed})  # a blank line is no artifact
 
         row = {"id": 5, "name": "claude-review-result-1", "expired": False}
         listed = [

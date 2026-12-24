@@ -7,6 +7,8 @@ from types import SimpleNamespace
 import importlib.util
 import json
 import re
+import subprocess
+import sys
 import tempfile
 import unittest
 
@@ -98,6 +100,27 @@ class PartsTests(unittest.TestCase):
         self.assertEqual(cut.replace(b"\n" + self.ns.GOES_ON, b""), b"\x80" * 100_000)
         self.assertLessEqual(max(map(len, cut.split(b"\n"))), 25_000)
 
+    def test_a_line_is_cut_at_its_last_whole_character(self):
+        self.assertEqual((self.ns.PART_BYTES, self.ns.MATRIX, self.ns.LINE_BYTES), (524_288, 256, 24_576))
+        self.ns.LINE_BYTES = 8
+        for pieces in (("x" * 8,), ("x" * 8, "x"), ("x" * 8, "x" * 8), ("x" * 8, "x" * 8, "x"), ("a" * 7, "€bb"), ("a" * 5, "😀bbb"),
+                       ("éééé", "€€")):
+            with self.subTest(pieces):
+                self.assertEqual(self.ns.readable("".join(pieces).encode()).decode(), ("\n" + self.ns.GOES_ON.decode()).join(pieces))
+        self.assertEqual(self.ns.readable(b"\x80" * 12).split(b"\n" + self.ns.GOES_ON), [b"\x80" * 5, b"\x80" * 7])
+
+    def test_each_piece_of_a_file_has_its_own_heads(self):
+        for text, room, pieces in (
+            ("@@ -0,0 +1,3 @@ f\n+a\n+b\n+c\n", 6, ("@@ -0,0 +1,2 @@ f\n+a\n+b\n", "@@ -0,0 +3,1 @@ f\n+c\n")),
+            ("@@ -1,2 +0,0 @@\n-a\n-b\n@@ -9 +7,2 @@ g\n c\n+d\n", 5, (
+                "@@ -1,1 +0,0 @@\n-a\n", "@@ -2,1 +0,0 @@\n-b\n", "@@ -9,1 +7,1 @@ g\n c\n", "@@ -9,0 +8,1 @@ g\n+d\n")),
+            ("@@ -1 +1 @@\n-a\n\\ No\n+b\n", 3, ("@@ -1,1 +0,0 @@\n-a\n\\ No\n", "@@ -1,0 +1,1 @@\n+b\n")),
+            ("@@ -1 +1 @@\n-a\n+b\n", 18, ("@@ -1 +1 @@\n-a\n+b\n",)),  # its size and no more: left as it is
+            ("Binary\n", 3, ("Binary\n",)),
+        ):
+            with self.subTest(text):
+                self.assertEqual(self.ns.pieces(text.encode(), room), [piece.encode() for piece in pieces])
+
     def test_a_diff_without_a_last_line_feed_loses_nothing(self):
         whole = section("a.txt", b"@@ -0,0 +1,3 @@\n+one\n+two\n+three")
         pieces = self.ns.pieces(whole, 10)
@@ -115,6 +138,14 @@ class PartsTests(unittest.TestCase):
     def test_there_is_always_one_part(self):
         self.assertEqual(self.ns.parts_of([]), [[]])
 
+    def test_a_part_is_filled_and_none_is_empty(self):
+        self.ns.PART_BYTES = 10
+        large, one, two, whole = (("a", b"a" * 12), ("b", b"b" * 5), ("c", b"c" * 5), ("d", b"d" * 10))
+        self.assertEqual(self.ns.parts_of([large, one, two, whole]), [[large], [one, two], [whole]])
+        self.ns.MATRIX = 3
+        self.assertEqual(self.ns.parts_of([whole] * 3), [[whole]] * 3)
+        self.assertEqual(self.ns.parts_of([whole] * 4), [[whole] * 2] * 2)
+
     def test_an_earlier_blocker_goes_to_the_part_of_its_file_and_an_orphan_to_the_first(self):
         parts = [[("a", b"1"), ("b", b"2")], [("b", b"3"), ("c", b"4")]]
         earlier = [{"id": n, "file": file} for n, file in enumerate(["c", "b", "elsewhere"], 1)]
@@ -129,10 +160,11 @@ class TakeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
             files = [(name, section(name, b"@@ -0,0 +1 @@\n+x\n")) for name in ("a", "b")]
-            last = SimpleNamespace(since="", before=SimpleNamespace(blockers=[{"id": 1, "file": "b"}]))
+            last = SimpleNamespace(since="", before=SimpleNamespace(blockers=[{"id": 1, "file": "b"}, {"id": 2, "file": "a"}]))
             self.assertEqual(ns.write(files, {"a": "a", "b": "b"}, last, out), 2)
-            for part in ("0", "3", "../1", ""):
-                with self.subTest(part=part), self.assertRaises(SystemExit):
+            (out / "parts/4.txt").write_text("")
+            for part in ("0", "3", "4", "../1", ""):
+                with self.subTest(part=part), self.assertRaisesRegex(SystemExit, "no such part"):
                     ns.take(out, part)
             ns.take(out, "2")
             self.assertEqual(sorted(file.name for file in out.iterdir()), ["earlier.json", "part.diff", "part.txt"])
@@ -141,6 +173,20 @@ class TakeTests(unittest.TestCase):
             opening, rest = (out / "part.diff").read_bytes().split(b"\n", 1)
             self.assertIn(b"PART 2 OF 2 of the diff of the pull request", opening)
             self.assertEqual(rest, files[1][1])
+
+    def test_the_job_runs_the_file_itself(self):
+        program = [sys.executable, "-I", str(ROOT / "scripts/ci_review_parts.py")]
+        for given in ((), ("take",), ("give", "1"), ("take", "1", "2")):
+            done = subprocess.run([*program, *given], capture_output=True, text=True)
+            self.assertEqual((done.returncode, done.stderr), (1, "usage: ci_review_parts.py take <part>\n"), given)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp, "review-input")
+            (out / "parts").mkdir(parents=True)
+            for suffix in (".diff", ".txt", ".json"):
+                (out / f"parts/1{suffix}").write_text(suffix)
+            subprocess.run([*program, "take", "1"], cwd=tmp, check=True)
+            self.assertEqual({file.name: file.read_text() for file in out.iterdir()},
+                             {"part.diff": ".diff", "part.txt": ".txt", "earlier.json": ".json"})
 
     def test_a_session_is_told_of_the_lines_written_as_several_when_it_has_one(self):
         ns = load()

@@ -5,6 +5,7 @@ Decision: docs/design/reviews-of-any-size.md."""
 from pathlib import Path
 import sys
 import unittest
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import review_input_fixture as fixture  # noqa: E402
@@ -156,6 +157,25 @@ class ShownTests(fixture.InputCase):
                 self.assertFalse(known(path, "100644", b"x" + content))
                 self.assertFalse(known(path, "100755", content))
                 self.assertFalse(known(path, "120000", content))
+        self.assertTrue(known("a.webp", "100644", b"RIFF1234WEBPVP8 "))
+        self.assertFalse(known("a.webp", "100644", b"RIFF1234WAVE"))
+
+    def test_what_starts_a_control_and_what_ends_a_line(self):
+        shown = self.ns.shown_module
+        found = [code for code in range(0x3000) if shown.controls(f"a{chr(code)}b")]
+        self.assertEqual(found, [0x1B, *range(0x80, 0xA0)])
+        for path, written in (("é b.rs", "é b.rs"), ("a\nb", '"a\\nb"'), ("a\u2028b", '"a\\u2028b"')):
+            self.assertEqual(shown.on_a_line(path), written)
+
+    def test_two_answers_of_git_that_do_not_speak_of_the_same_files_end_the_step(self):
+        head = self.origin.commit({"a.rs": "one\n"})
+        base = self.origin.git("commit-tree", "-m", "c", self.origin.git("hash-object", "-t", "tree", "-w", "/dev/null"))
+        self.origin.git("push", "--quiet", str(self.origin.bare), f"{base}:refs/heads/empty")
+        git = self.ns.Git(self.origin.bare)
+        self.assertEqual(len(self.ns.shown_module.compared(git, base, head).changes), 1)
+        for name, wrong in (("binaries", []), ("sections", []), ("binaries", [False, False])):
+            with self.subTest(name), mock.patch.object(git, name, return_value=wrong), self.assertRaises(ValueError):
+                self.ns.shown_module.compared(git, base, head)
 
 
 if __name__ == "__main__":
