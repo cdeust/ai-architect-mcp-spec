@@ -346,7 +346,7 @@ class WhatIsOlderThanTheEvent(Played):
         return api
 
     def test_an_answer_that_is_older_than_the_event_is_none(self):
-        for waker, times in ((gate_run(id=5), 3), (pipeline(), 1), (review_run(), 1)):
+        for waker, times in ((gate_run(id=5), 5), (pipeline(), 1), (review_run(), 1)):
             said = f"GitHub GET /repos/{REPO}/actions/runs/{waker['id']}: the run as it was before it ended. "
             for number, now in (
                 (1, self.STARTED),

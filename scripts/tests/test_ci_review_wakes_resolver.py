@@ -48,6 +48,7 @@ CHECK = "GitHub refused the merge, for a check that main requires has not succee
 NO_GATE = "merge held: no gate of this pull request ran on this head"
 RUNS = "merge held: the last gate of this pull request has not ended on this head"
 FAILED = "merge held: the last gate of this pull request did not succeed on this head"
+NEWER = "merge held: a newer gate of this pull request judged another merge meanwhile. Its end asks again"
 
 
 def pipeline(number=PR, **changes):
@@ -158,11 +159,73 @@ class ReviewWakesResolverTests(unittest.TestCase):
                 self.assertEqual(read, [path, f"{path}/jobs?filter=all", path, *again])
 
     def test_a_gate_that_was_started_again_and_ended_well_meanwhile_merges(self):
-        """The jobs that count are those of its last attempt alone, which are read again."""
+        """The jobs that count are those of its last attempt alone, which are read again; and once more before the
+        merge."""
         api, path = Github([gate_run(id=5)]), f"/repos/{REPO}/actions/runs/5"
         self.reads(api, path, [gate_run(id=5), gate_run(id=5, run_attempt=2)])
         self.assertEqual((self.resolved(review_run(), api), api.merges()), (str(PR), [PR]))
-        self.assertEqual(api.asked.count(f"{path}/jobs?filter=all"), 2)
+        self.assertEqual(api.asked.count(f"{path}/jobs?filter=all"), 3)
+
+    def test_the_last_gate_is_read_once_more_right_before_the_merge(self):
+        """It can be started again while the review is read, and one that is opened again has a new gate. The review is
+        read after the gate, and before the pull request is read again."""
+        to_come, other = {"status": "queued", "conclusion": None}, "7" * 40
+        for name, gates, said in (
+            ("started again", [gate_run(id=5, run_attempt=2, **to_come)], RUNS),
+            ("started again, and failed", [gate_run(id=5, run_attempt=2, conclusion="failure")], FAILED),
+            ("opened again", [gate_run(id=5), gate_run(id=9, **to_come)], RUNS),
+            ("opened again, and judged on another main", [gate_run(id=5), gate_run(other, id=9)], NEWER),
+            ("started again, and ended well", [gate_run(id=5, run_attempt=2)], None),
+            ("opened again, and judged on the same main", [gate_run(id=5), gate_run(id=9)], None),
+        ):
+            with self.subTest(name):
+                api = Github([gate_run(id=5)])
+                records = api.records
+
+                def meanwhile(path, key=None, api=api, gates=gates, records=records):
+                    if "/actions/artifacts?" in path:
+                        api.gate_runs = gates
+                    rows = records(path, key)
+                    if "/runs/9/jobs?" in path:
+                        judged = gates[-1]["referenced_workflows"][0]["sha"]
+                        rows = [{**row, "name": row["name"].replace(PROVED, judged)} for row in rows]
+                    return rows
+
+                api.records = meanwhile
+                if said:
+                    self.held(gate_run(id=5), api, said)
+                else:
+                    self.assertEqual((self.resolved(gate_run(id=5), api), api.merges()), (str(PR), [PR]))
+
+    def test_nothing_is_asked_between_the_last_gate_and_the_merge(self):
+        api, before = Github([gate_run(id=5)]), []
+        request = api.request
+
+        def asked(method, path, body=None):
+            before.extend(api.asked if method == "PUT" else [])
+            return request(method, path, body)
+
+        api.request = asked
+        self.assertEqual(self.resolved(review_run(), api), str(PR))
+        actions = f"/repos/{REPO}/actions"
+        gates, run = f"{actions}/workflows/gate.yml/runs?head_sha={HEAD}&event=pull_request", f"{actions}/runs/5"
+        last = [gates, run, f"{run}/jobs?filter=all", run]
+        self.assertEqual((before[-len(last) :], before.count(gates)), (last, 2))
+
+    def test_the_gate_of_one_that_was_merged_meanwhile_is_read_no_more(self):
+        """Its commit has to be tested, whatever its gate became."""
+        api, path = Github([gate_run(id=5)]), f"/repos/{REPO}/pulls/{PR}"
+        self.reads(api, path, [dict(api.pr), {**api.pr, **MADE}])
+        request = api.request
+
+        def answers(method, asked, body=None):
+            if asked == path and api.asked.count(path) == 1:
+                api.gate_runs = [gate_run(id=5, run_attempt=2, status="queued", conclusion=None)]
+            return request(method, asked, body)
+
+        api.request = answers
+        self.assertEqual((self.resolved(gate_run(id=5), api), api.merges()), (str(PR), []))
+        self.assertEqual(self.given["tested_sha"], MERGED)
 
     def test_the_jobs_of_a_gate_that_goes_on_are_not_read(self):
         """They are those of the moment: one that has not ended says nothing of a gate that ends a second later."""
@@ -192,7 +255,7 @@ class ReviewWakesResolverTests(unittest.TestCase):
                     api = Github(gates)
                     self.assertEqual(self.resolved(waker, api), str(PR))
                     asked = [path for path in api.asked if path.endswith("/jobs?filter=all") and "/600/" not in path]
-                    self.assertEqual(asked, [f"/repos/{REPO}/actions/runs/9/jobs?filter=all"])
+                    self.assertEqual(asked, [f"/repos/{REPO}/actions/runs/9/jobs?filter=all"] * 2)
 
     def test_a_review_of_an_older_head_wakes_the_merge_of_the_present_one(self):
         # What it read is the head of the event; the branch has moved on since, and that head has its gate and review.

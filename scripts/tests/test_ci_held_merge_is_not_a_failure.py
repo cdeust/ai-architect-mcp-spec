@@ -118,6 +118,7 @@ WAITS = (
     "merge held: the last Claude review of this head read it from another base. Run it again",
     "merge held: a Claude review of another head of this pull request was made since the last one ",
     "merge held: the PR changes what judges pull requests, and the owner merges it by hand: ",
+    "merge held: a newer gate of this pull request judged another merge meanwhile. Its end asks again",
     "PR head advanced after testing",
 )
 
@@ -148,7 +149,7 @@ class HeldMergeTests(unittest.TestCase):
         table = (ROOT / ".github/claude-review/gate-run.table.tsv").read_text()
         words = {line.split("\t")[-1] for line in table.splitlines() if re.match(r"judged\t[01]", line)}
         self.assertEqual(words - {"this", "unnamed"}, set(ns["GATE_WAITS"]))
-        # Beside what the tables say, what GitHub says of the pull request and of the merge.
+        # Beside what the tables say, what GitHub says of the pull request, of its last gate and of the merge.
         source = ns.source()
         table = source[source.index("HOLDS = {") : source.index("\n}\n", source.index("HOLDS = {"))]
         self.assertEqual(
@@ -156,6 +157,7 @@ class HeldMergeTests(unittest.TestCase):
             {
                 "merge held: no pull request of this repository into main has this head now",
                 "merge held: ",
+                "merge held: a newer gate of this pull request judged another merge meanwhile",
             },
         )
         written = re.sub(r'"\n\s+"', "", source) + "\n".join(says.values())

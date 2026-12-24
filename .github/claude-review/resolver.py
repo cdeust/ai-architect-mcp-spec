@@ -328,14 +328,22 @@ def pushes_of(repository, sha, api):
 
 def judge(number, head, repository, api):
     """The pull request, once everything lets it in. One that is merged already is asked nothing: a gate that runs again
-    would leave the commit of its merge without a test."""
+    would leave the commit of its merge without a test.
+
+    A gate can be started again, and a pull request opened again, while the review is read. So the last gate is read
+    once more, right before the merge is asked. One that still runs, or that is newer, wakes the resolver by its end."""
     pr = api.request("GET", f"/repos/{repository}/pulls/{number}")
     pr_identity(pr, repository, head)
     if pr.get("merged") is True:
         return pr
     commit = gate_of(pr, repository, api)
     with repository_of(f"{SERVER}{repository}.git") as git:
-        return ready(Judged(pr, api, Git(git, head, commit)))
+        last = ready(Judged(pr, api, Git(git, head, commit)))
+    if last.get("merged") is True:
+        return last
+    if gate_of(last, repository, api) != commit:
+        raise Held("merge held: a newer gate of this pull request judged another merge meanwhile. Its end asks again")
+    return last
 
 
 class Tried(NamedTuple):
