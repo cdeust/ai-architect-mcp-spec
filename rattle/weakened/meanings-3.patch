@@ -6,7 +6,7 @@ merge_hold: meaning of file: a compiled file is a file like any other.
 proof_record: meaning of proof: the proof is left out when no record is kept.
 pull_review: meaning of scope: a review starts from the last one when a result is lost.
 review_hold: meaning of review: a review of the change from another base counts.
-review_request: meaning of found: two pull requests of one commit are one.
+review_request: meaning of found: two candidates of one branch are one.
 verification_policy: meaning of heard: the verdict of a rule is a judge's.
 
 Refused: gate_acceptance/proofs/Acceptance.antt
@@ -140,7 +140,7 @@ Refused: verification_policy/proofs/Judges.antt
 -found it = cond it.some (cond it.several No (cond it.ready Yes No)) No
 +found it = cond it.some (cond it.ready Yes No) No
  
- -- ---- All the pull requests of a commit
+ -- ---- All the pull requests that GitHub lists
 --- a/verification_policy/src/main.rt
 +++ b/verification_policy/src/main.rt
 @@ -101,5 +101,5 @@

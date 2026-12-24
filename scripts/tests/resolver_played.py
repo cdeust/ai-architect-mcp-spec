@@ -113,10 +113,9 @@ def gate_run(judged=PROVED, **changes):
         "event": "pull_request",
         "status": "completed",
         "conclusion": "success",
-        "head_branch": "ci/change",
+        "head_branch": BRANCH,
         "head_sha": HEAD,
         "head_repository": {"full_name": REPO},
-        "pull_requests": [{"number": PR}],
         "referenced_workflows": called(judged, "gate-lane.yml", "gate-proof.yml"),
     }
     return {**run, **changes}
@@ -226,7 +225,7 @@ class FakeGitHub:
         head=HEAD,
         judged=PROVED,
         pushes=(),
-        pulls=(),
+        pulls=None,
     ):
         self.jobs = gate_jobs(head=head, proved=judged) if jobs is None else jobs
         self.gate_runs = [gate_run(judged, head_sha=head)] if gate_runs is None else gate_runs
@@ -247,7 +246,7 @@ class FakeGitHub:
             "base": {"ref": "main", "repo": {"full_name": REPO}},
         }
         self.threads = threads  # one tuple of review threads per page
-        self.pushes, self.pulls = list(pushes), list(pulls)
+        self.pushes, self.pulls = list(pushes), pulls
         self.writes, self.asked = [], []
 
     def request(self, method, path, body=None):
@@ -306,10 +305,10 @@ class FakeGitHub:
             return iter(self.jobs_of[int(match[1])])
         if url.path == f"{prefix}/pulls":
             owner = REPO.split("/")[0]
-            assert asked == {"state": "open", "base": "main", "head": f"{owner}:{self.pr['head']['ref']}"}
-            return [self.pr] if self.pr["state"] == "open" else []
-        if path == f"{prefix}/commits/{self.pr['head']['sha']}/pulls":
-            return self.pulls
+            given = {"base": "main", "head": f"{owner}:{self.pr['head']['ref']}"}
+            assert asked in ({"state": "open", **given}, {"state": "all", **given}), asked
+            pulls = [self.pr] if self.pulls is None else self.pulls
+            return [pr for pr in pulls if asked["state"] in ("all", pr["state"])]
         if path == f"{prefix}/actions/workflows/pipeline.yml/runs?event=push&head_sha={MERGED}":
             return self.pushes
         raise AssertionError(f"unexpected records {path}")

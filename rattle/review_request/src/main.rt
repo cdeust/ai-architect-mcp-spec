@@ -1,10 +1,10 @@
 //! Which pull request a request for a Claude review is of, decided for every combination of what GitHub says of the pull
-//! requests that have the head commit.
+//! requests of a branch.
 //!
 //! `admitted` says whether a pull request of this author can start a model, `candidate` whether a review can be asked
 //! for a pull request, and `found` whether the commit has one to review. Each is proved to be its specification.
 //! `proofs/Pulls.antt` says what they come to over any number of pull requests: what is reviewed is the one candidate
-//! of the commit, and the pull request of anybody else changes nothing for it.
+//! of the branch, and the pull request of anybody else changes nothing for it.
 //!
 //! `main` is proved to write `specs.output` and nothing else. `scripts/ci_review_request.table.tsv` is that output, and
 //! `scripts/ci_review_budget.py` reads each decision from there, through `scripts/ci_review_decisions.py`.
@@ -33,11 +33,11 @@ pub fn admitted(it: Opener) -> Answer
     if !it.dependabot && (it.trusted || it.its_app) { Answer::Yes } else { Answer::No }
 }
 
-/// A pull request that has the commit.
+/// A pull request of the branch.
 #[derive(Clone, Copy)]
 pub struct Pull {
     is_open: bool,
-    /// Its head is the commit now.
+    /// Its head is the commit that the review was asked for.
     this_head: bool,
     /// Its branch is in this repository, and in no fork.
     from_here: bool,
@@ -61,7 +61,7 @@ pub fn candidate(it: Pull) -> Answer
     }
 }
 
-/// The candidates that have the commit.
+/// The candidates of the branch.
 #[derive(Clone, Copy)]
 pub struct Head {
     some: bool,
@@ -71,7 +71,7 @@ pub struct Head {
     ready: bool,
 }
 
-/// Whether the commit has one pull request to review. With two, the review would not know of which one it speaks.
+/// Whether the branch has one pull request to review. With two, the review would not know of which one it speaks.
 #[total]
 pub fn found(it: Head) -> Answer
     ensures { result ≡ specs.found it }

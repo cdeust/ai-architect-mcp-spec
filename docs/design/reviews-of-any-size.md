@@ -30,7 +30,8 @@
    `claude-review-request.yml`, which does nothing and holds nothing. Its end starts the
    reviews through `workflow_run`, which GitHub serves from the default branch only
    ([events](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run)).
-   Nothing of the request is believed but its head commit. The rest is read from the API.
+   Nothing of the request is believed but its branch and its head commit, which GitHub gives. The
+   rest is read from the API.
 2. **Git reads the change, once, before any model.** The job `input` fetches the head and its
    merge base, and writes the diff, the files and the description as data. It reads no
    `.gitattributes` of the pull request, so none can hide a file. It compares the files of the
@@ -165,7 +166,15 @@
     write here can do. GitHub calls it a contributor, as it calls any stranger whose commit was
     merged. So it is known by its name, which no person's account can take. Dependabot starts none:
     its low-risk updates merge by rule, and the owner merges the others by hand. The pull request of
-    anybody else on the same commit is as if it were not there.
+    anybody else is as if it were not there.
+18. **A pull request is known by its branch and its commit.** Another branch can be put on the head of
+    a pull request, and have one of its own. GitHub gives a run the open pull requests of its branch
+    and those of its commit alike
+    ([`pull_requests`](https://docs.github.com/en/rest/actions/workflow-runs#get-a-workflow-run)). So
+    the review and the resolver ask for those of the branch
+    ([`head`](https://docs.github.com/en/rest/pulls/pulls#list-pull-requests)), which has one open
+    into `main` at most, and the gate that the resolver takes is that of the branch, in this
+    repository.
 
 ### Decisions, each proved
 
@@ -180,7 +189,7 @@ does, is asked of the same tables, row by row.
 |---|---|---|
 | `admitted`, for an author | `trusted`, `its_app`, `dependabot` | whether a pull request of this author can start a model |
 | `candidate`, for a pull request | `is_open`, `this_head`, `from_here`, `into_default`, `into_here`, `admitted` | whether a review can be asked for it |
-| `found` | `some`, `several`, `ready` | whether the commit has one pull request to review |
+| `found` | `some`, `several`, `ready` | whether the branch has one pull request to review |
 | `admission` | `pull_found`, `budget_left`, `asked_again`, `head_reviewed` | `review`, or why no model is called |
 | `scope` | `result_whole`, `results_known`, `pushed_known`, `pushed_shown`, `head_moved` | `since` (start from the last review) or `whole` |
 | `reading`, for a file | `before_shown`, `same_change`, `same_base`, `modified_since`, `pushed_shown` | `read` (nothing more), `pushed` or `whole` |
@@ -322,7 +331,7 @@ decisions were proved: part 1 named a Blocker, part 2 gave no answer, and the ne
 told, because the result kept the Blockers it was given and none that it had found. It keeps those of
 every valid answer now.
 
-Independent reviews of pull request 522 found six more here, on 24 December 2026. Each has a test
+Independent reviews of pull request 522 found eight more here, on 24 December 2026. Each has a test
 that fails without its fix:
 
 - One part named a Blocker and the job of another failed. The last job did not run, so the Blocker
@@ -333,6 +342,11 @@ that fails without its fix:
 - The comment said nothing of a session that failed. It now names what the others found.
 - A pull request that took a terminal control character out of a file was refused for it, so nothing
   could ever clean `main`.
+- A file committed in a folder where a workflow writes was read as one that the workflow wrote. Such a
+  file is refused now.
+- Two open pull requests on one commit, of two branches: neither had a review, since the request was
+  known by its commit alone, and the resolver refused both. Whoever may write here could hold a pull
+  request so. The successful gate of a fork on that commit held it too, when it was the newest.
 
 The last job that runs whatever became of the sessions opened others, found the same day before the
 merge by an automated security review, by the model of the histories and by a second reading of the
@@ -391,6 +405,7 @@ What they teach:
 | **S** An older approval passes for a session that failed since | GitHub says how the sessions ended the last time; anything but `success` for all gives no verdict |
 | **S** A run says that it answers the last request | Only a review of this head, by the same four facts, ends the wait |
 | **I** The diff makes the model leak a credential | No shell, no web, no read outside the checkout; an answer with the shape of a credential is withheld |
+| **D** Another pull request on the same commit keeps this one from its review and its merge | Each is known by its branch too, and its gate by the repository of the branch |
 | **D** A pull request uses up the subscription | Only the owner's collaborators start a review, once for a head, three times for a branch |
 | **E** A session writes to the repository | No session has a permission that writes; the job that posts has no model |
 

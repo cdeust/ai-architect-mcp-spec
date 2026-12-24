@@ -1,5 +1,7 @@
 """The pull request that the resolver judges, as GitHub gives it: its identity and its threads."""
 
+from urllib.parse import quote
+
 from github_rest import Held, PostMergeError, require
 
 
@@ -31,20 +33,22 @@ def pr_identity(pr, repository, head):
 
 
 def pull_request_of(run, repository, api):
+    """The pull request that a run of the gate is of: that of its branch and its commit, the open one before one that
+    was merged or closed, and the last of those. All that can hold it is asked of this one afterwards.
+
+    GitHub gives a run the open pull requests of its branch and those of its commit alike. Another branch can be put on
+    the same commit, so the list says nothing, and the branch is asked for: it has one open pull request into main at
+    most. sources: https://docs.github.com/en/rest/actions/workflow-runs#get-a-workflow-run, `pull_requests`;
+    https://docs.github.com/en/rest/pulls/pulls#list-pull-requests, `head`"""
     prefix = f"/repos/{repository}"
-    # PR association can be empty; accept only one exact same-repository head.
-    associations = run.get("pull_requests") or []
-    if not associations:
-        associations = [
-            pr
-            for pr in api.records(f"{prefix}/commits/{run['head_sha']}/pulls")
-            if pr.get("head", {}).get("sha") == run["head_sha"]
-            and pr.get("head", {}).get("repo", {}).get("full_name") == repository
-            and pr.get("base", {}).get("ref") == "main"
-            and pr.get("base", {}).get("repo", {}).get("full_name") == repository
-        ]
-    require(len(associations) == 1, "source run must identify exactly one PR")
-    number = associations[0].get("number")
+    branch = quote(run["head_branch"], safe="")
+    asked = f"{prefix}/pulls?state=all&base=main&head={repository.split('/')[0]}:{branch}"
+    pulls = list(api.records(asked))
+    of_commit = [pr for pr in pulls if pr.get("head", {}).get("sha") == run["head_sha"]]
+    # GitHub gives the last one that was opened first, and sorted() keeps the order of equals.
+    found = sorted(of_commit or pulls, key=lambda pr: pr.get("state") != "open")
+    require(found, "source run is of no PR into main")
+    number = found[0].get("number")
     require(type(number) is int and number > 0, "invalid PR number")
     pr = api.request("GET", f"{prefix}/pulls/{number}")
     pr_identity(pr, repository, run["head_sha"])

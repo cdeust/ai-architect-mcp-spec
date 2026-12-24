@@ -106,25 +106,28 @@ def _effective_jobs(rows, run):
 
 
 def head_of_waker(source, repository, api):
-    """The head to merge when a review or a Pipeline has completed; None for any other run, which has to be the gate's
-    own. A run of the review has its title as its name, so it is not known by the name of its workflow."""
+    """The branch and the head to merge when a review or a Pipeline has completed; None for any other run, which has to
+    be the gate's own. A run of the review has its title as its name, so it is not known by the name of its workflow."""
     bound = reviewed(source)
     if bound is not None:
-        return head_now(bound, repository, api)
+        return bound[0], head_now(bound, repository, api)
     if source.get("path") != PIPELINE or source.get("event") != "pull_request":
         return None
     require(source.get("head_repository", {}).get("full_name") == repository, "source head repository differs")
-    return source.get("head_sha")
+    return source.get("head_branch"), source.get("head_sha")
 
 
-def gate_of(source, head, repository, api):
-    """The successful gate run of the head that a completed review (or Pipeline) speaks of.
+def gate_of(source, waited, repository, api):
+    """The successful gate run of the branch and the head that a completed review (or Pipeline) speaks of.
 
     The review and the gate finish in either order (ADR-1127). When the
     review ends last, its completion wakes the resolver, which then needs the
     gate run of the same head: the newest one that succeeded. Without one
     the merge is held, and the gate's own completion will wake the resolver.
+    Another branch on the same commit, and one of a fork, has gate runs of its own.
     """
+    branch, head = waited
+    ours = {"head_branch": branch, "head_sha": head}
     require(
         source.get("status") == "completed" and source.get("conclusion") == "success",
         "source review did not complete successfully",
@@ -134,7 +137,9 @@ def gate_of(source, head, repository, api):
     runs = [
         run
         for run in api.records(f"{path}?head_sha={head}&event=pull_request&status=success", "workflow_runs")
-        if run.get("head_sha") == head and type(run.get("id")) is int
+        if ours.items() <= run.items()
+        and (run.get("head_repository") or {}).get("full_name") == repository
+        and type(run.get("id")) is int
     ]
     if not runs:
         raise Held("merge held: gate has not succeeded on this head")
@@ -147,15 +152,15 @@ def source_run(event, repository, api):
     source = event.get("workflow_run")
     require(isinstance(source, dict), "missing workflow_run")
     prefix = f"/repos/{repository}"
-    head = head_of_waker(source, repository, api)
-    if head is not None:
-        source = gate_of(source, head, repository, api)
+    waited = head_of_waker(source, repository, api)
+    if waited is not None:
+        source = gate_of(source, waited, repository, api)
     _validate_run(source, repository)
     run = api.request("GET", f"{prefix}/actions/runs/{source['id']}")
     _validate_run(run, repository)
     require(run["id"] == source["id"] and run["head_sha"] == source["head_sha"], "source run identity changed")
     require(run.get("run_attempt") == source.get("run_attempt"), "source run has a newer attempt")
-    run["woken_by_review"] = head is not None
+    run["woken_by_review"] = waited is not None
     jobs = _effective_jobs(api.records(f"{prefix}/actions/runs/{run['id']}/jobs?filter=all", "jobs"), run)
     run["proved_commit"] = judged_commit(run, repository)
     validate_jobs(jobs, run["proved_commit"])

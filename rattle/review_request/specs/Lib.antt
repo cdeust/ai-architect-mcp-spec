@@ -10,7 +10,7 @@ from native.List use get_or
 from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌∷◌
 
--- ---- One author, one pull request, one commit
+-- ---- One author, one pull request, one branch
 
 -- What Dependabot opens is judged elsewhere, whatever else GitHub says of its account.
 abbrev pub admitted : Opener → Answer
@@ -29,7 +29,7 @@ candidate it =
 abbrev pub found : Head → Answer
 found it = cond it.some (cond it.several No (cond it.ready Yes No)) No
 
--- ---- All the pull requests of a commit
+-- ---- All the pull requests that GitHub lists
 
 -- One as GitHub lists it: what makes it a candidate, and whether it is ready, which a draft is not.
 pub record Listed : Type 0 where

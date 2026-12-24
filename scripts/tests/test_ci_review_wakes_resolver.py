@@ -94,6 +94,16 @@ class ReviewWakesResolverTests(unittest.TestCase):
                 asked = "state=open&base=main&head=cdeust:ci%2Fchange"
                 self.assertEqual(api.paths[0], f"/repos/{REPO}/pulls?{asked}")
 
+    def test_the_gate_of_another_branch_on_the_same_commit_is_not_the_one(self):
+        """It can be the newest, and its pull request is another one, or that of a stranger."""
+        fork = {"full_name": "someone/fork"}
+        for other in ({"head_branch": "decoy"}, {"head_repository": fork}, {"head_repository": None}):
+            for waker in (review_run(), pipeline()):
+                with self.subTest(other=other, waker=waker["name"]):
+                    run, _ = self.source_of(waker, [gate_run(id=5), gate_run(id=9, **other)])
+                    self.assertEqual(run["id"], 5)
+                    self.held(waker, [gate_run(id=9, **other)], "has not succeeded")
+
     def test_the_gate_is_its_own_source(self):
         run, api = self.source_of(gate_run(), [gate_run()])
         self.assertEqual((run["id"], run["woken_by_review"]), (500, False))

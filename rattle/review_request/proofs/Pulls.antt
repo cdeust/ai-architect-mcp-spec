@@ -1,4 +1,4 @@
--- Which pull request is reviewed, with any number of them on the commit.
+-- Which pull request is reviewed, with any number of them in the list.
 
 from Rattle.review_request.specs use
     Listed, admitted, candidate, found, head_of, is_candidate, is_found, is_ready, several
@@ -73,7 +73,7 @@ none_is_ready pulls none =
     none_is_found is_ready pulls
       (λ one among. no_candidate_is_ready one (none_counts is_candidate pulls one none among))
 
--- It is a candidate and no draft, and no other pull request of the commit is a candidate.
+-- It is a candidate and no draft, and no other one of the list is a candidate.
 abbrev pub Alone : List Listed → Type 0
 Alone pulls =
     (before : List Listed) × (one : Listed) × (after : List Listed)

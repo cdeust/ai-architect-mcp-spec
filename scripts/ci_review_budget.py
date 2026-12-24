@@ -4,9 +4,10 @@
 Runs from the checkout of the default branch's commit, in the first job of claude-review.yml and of
 claude-security-review.yml, before the model. Those workflows run on `workflow_run`, from the files of the default
 branch: the request that started them is a file of the pull request, so nothing of it is believed but the
-head commit GitHub gives in the event. From that commit this script reads, by the API, the one open pull request of
-this repository whose head it is and whose author the repository trusts, or its app (`pull_of`),
-then the runs of the review that GitHub binds to its branch. It reads metadata only: no content, no comment.
+branch and the head commit GitHub gives in the event. From these this script reads, by the API, the one open pull
+request of that branch of this repository whose head it is and whose author the repository trusts, or its app
+(`pull_of`), then the runs of the review that GitHub binds to its branch. It reads metadata only: no content, no
+comment.
 
 A review counts when the session of every part of the pull request handed its answer over and ended well, in any
 attempt: runs that skipped the model do not count, nor do reviews of the workflow that preceded this one (ADR-1129). The run itself is not
@@ -26,7 +27,7 @@ to "review".
 
 Sources: https://docs.github.com/en/rest/actions/artifacts#list-artifacts-for-a-repository
 https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run
-https://docs.github.com/en/rest/commits/commits#list-pull-requests-associated-with-a-commit
+https://docs.github.com/en/rest/pulls/pulls#list-pull-requests
 """
 
 from __future__ import annotations
@@ -38,6 +39,7 @@ import sys
 from functools import partial
 from pathlib import Path
 from typing import Any, NamedTuple
+from urllib.parse import quote
 
 
 def _beside(name: str) -> Any:
@@ -67,10 +69,11 @@ DEPENDABOT = "dependabot[bot]"
 
 
 class Asked(NamedTuple):
-    """One attempt of a run of a review, and the head it was started for."""
+    """One attempt of a run of a review, and the branch and the head it was started for."""
 
     repo: str
     file: str
+    branch: str
     head: str
     run_id: int
     attempt: int
@@ -130,8 +133,11 @@ def is_candidate(pull: Record, repo: str, head: str) -> bool:
     )
 
 
-def pull_of(gh, repo: str, head: str) -> Record | None:
-    """The pull request that a request for a review of this commit is of, or None (`decisions.found`)."""
+def pull_of(gh, repo: str, branch: str, head: str) -> Record | None:
+    """The pull request that a request for a review of this commit is of, or None (`decisions.found`).
+
+    GitHub is asked for those of the branch: another branch can be put on the same commit, and its pull request is no
+    second candidate. A branch has one open pull request into main at most."""
     if not isinstance(head, str) or not runs_module.SHA.fullmatch(head):
         raise runs_module.RunsError("protocol")
     jq = (
@@ -139,7 +145,8 @@ def pull_of(gh, repo: str, head: str) -> Record | None:
         "repo: .head.repo.full_name, base: .base.ref, base_repo: .base.repo.full_name, "
         "author: .user.login, association: .author_association, labels: [.labels[].name]}"
     )
-    asked = f"repos/{repo}/commits/{head}/pulls?per_page={runs_module.PER_PAGE}"
+    where = f"state=open&base={runs_module.MAIN}&head={repo.split('/')[0]}:{quote(branch, safe='')}"
+    asked = f"repos/{repo}/pulls?{where}&per_page={runs_module.PER_PAGE}"
     listed = runs_module.rows(gh([asked, "--paginate", "--jq", jq]))
     asked_for = partial(is_candidate, repo=repo, head=head)
     if not decisions.found(
@@ -173,7 +180,7 @@ def budget(gh, this: Asked) -> Record:
     """The decision for one attempt of one run, whose own jobs say nothing yet. An attempt in which a part has no answer
     is handed over as the reviews are, for what the other parts found, and spends none of the budget."""
     repo, file = this.repo, this.file
-    pull = pull_of(gh, repo, this.head)
+    pull = pull_of(gh, repo, this.branch, this.head)
     if pull is None:
         return decide(this, None, [])
     runs = [run for run in runs_module.review_runs(gh, repo, file, pull["number"]) if run["branch"] == pull["branch"]]
@@ -204,7 +211,8 @@ def main() -> int:
     file = env["REVIEW_FILE"]
     if file not in REVIEWS:
         raise SystemExit("REVIEW_FILE names no review")
-    this = Asked(env["GH_REPO"], file, env["HEAD_SHA"], int(env["RUN_ID"]), int(env["RUN_ATTEMPT"]))
+    head = env["HEAD_BRANCH"], env["HEAD_SHA"]
+    this = Asked(env["GH_REPO"], file, *head, int(env["RUN_ID"]), int(env["RUN_ATTEMPT"]))
     request = int(env["REQUEST_ID"]), int(env["REQUEST_ATTEMPT"])
     result = budget(runs_module.gh_api, this)
     result |= leaves(runs_module.gh_api, this, result, request)

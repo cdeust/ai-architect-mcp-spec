@@ -7,6 +7,7 @@ import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from resolver_played import (
+    BRANCH,
     GATE_RUN,
     HEAD,
     MERGED,
@@ -141,28 +142,48 @@ class OneSourceTests(unittest.TestCase):
         self.refused(f"requires exactly one job gate-linux-proofs of {OLD_HEAD} / proof, as the gate.yml of main",
                      **self.judged(*called(OLD_HEAD, "gate-lane.yml", "gate-proof.yml")))
 
-    def test_the_run_of_a_pull_request_names_it_or_its_head_does(self):
-        """GitHub can leave the list of a run empty. The pull requests of its commit then say which one it is."""
-        unnamed = gate_run(pull_requests=[])
-        ours = FakeGitHub().pr
-        others = [
-            {**ours, "head": {"sha": OLD_HEAD, "repo": {"full_name": REPO}}},
-            {**ours, "head": {"sha": HEAD, "repo": FORK}},
-            {**ours, "base": {"ref": "next", "repo": {"full_name": REPO}}},
-            {**ours, "base": {"ref": "main", "repo": FORK}},
-        ]
-        how = {"source": event(unnamed), "gate_runs": [unnamed]}
-        self.merges(**how, pulls=[*others, ours])
-        self.refused("^source run must identify exactly one PR$", **how, pulls=others)
-        self.refused("^source run must identify exactly one PR$", **how, pulls=[ours, ours])
-        for number in (0, None, True):
+    def test_the_pull_request_is_that_of_the_branch_and_the_commit_of_the_run(self):
+        """GitHub lists with a run each open pull request of its branch or of its commit. One of another branch that
+        was put on the same commit is there too, so what the run says is not read."""
+        ours = {**FakeGitHub().pr, "merged_at": None}
+        decoy = gate_run(pull_requests=[{"number": 8}, {"number": PR}])
+        self.merges(event(decoy), gate_runs=[decoy])
+        # The branch had other pull requests, opened before this one or after it. A closed one is never the one while
+        # an open one is there, and neither is one of another head.
+        closed = {**ours, "number": 6, "state": "closed"}
+        older = {**closed, "number": 5, "head": {**ours["head"], "sha": OLD_HEAD}}
+        for pulls in ([ours], [closed, ours], [ours, closed], [older, closed, ours], [ours, older]):
+            with self.subTest([pr["number"] for pr in pulls]):
+                self.merges(pulls=pulls)
+
+    def test_without_an_open_one_the_last_that_was_closed_on_this_commit_is_the_one(self):
+        ns, api = resolver(), FakeGitHub()
+        ours = {**api.pr, "state": "closed"}
+        first, other = {**ours, "number": 3}, {**ours, "number": 9, "head": {**ours["head"], "sha": OLD_HEAD}}
+        api.pulls = [other, ours, first]
+        self.assertEqual(ns["pull_request_of"](gate_run(), REPO, api)[0], PR)
+
+    def test_a_branch_that_moved_on_waits_for_the_gate_of_its_new_head(self):
+        ns, api = resolver(), FakeGitHub(head=OLD_HEAD)
+        with self.assertRaisesRegex(ns["Held"], "^PR head advanced after testing$"):
+            ns["pull_request_of"](gate_run(), REPO, api)
+
+    def test_a_branch_without_a_pull_request_merges_nothing(self):
+        self.refused("^source run is of no PR into main$", pulls=[])
+        for number in (0, None, True, "7"):
             with self.subTest(number):
-                self.refused("^invalid PR number$", gate_runs=[gate_run(pull_requests=[{"number": number}])])
-        self.refused("must identify exactly one PR$", gate_runs=[gate_run(pull_requests=[{"number": PR}] * 2)])
+                self.refused("^invalid PR number$", pulls=[{**FakeGitHub().pr, "number": number}])
+
+    def test_the_branch_is_asked_for_by_its_whole_name(self):
+        ns, asked = resolver(), []
+        api = FakeGitHub()
+        api.records = lambda path: asked.append(path) or [api.pr]
+        ns["pull_request_of"](gate_run(head_branch="a&b/é#"), REPO, api)
+        self.assertEqual(asked, [f"/repos/{REPO}/pulls?state=all&base=main&head=cdeust:a%26b%2F%C3%A9%23"])
 
     def test_a_pull_request_of_a_fork_or_into_another_branch_is_refused(self):
         for change, cause in (
-            ({"head": {"sha": HEAD, "repo": FORK}}, "^PR head repository differs$"),
+            ({"head": {"ref": BRANCH, "sha": HEAD, "repo": FORK}}, "^PR head repository differs$"),
             ({"base": {"ref": "next", "repo": {"full_name": REPO}}}, "^PR base is not this main$"),
             ({"base": {"ref": "main", "repo": FORK}}, "^PR base is not this main$"),
         ):
