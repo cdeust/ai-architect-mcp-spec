@@ -79,7 +79,7 @@ def review_threads(number, repository, api):
             threads = answer["data"]["repository"]["pullRequest"]["reviewThreads"]
             page, nodes = threads["pageInfo"], threads["nodes"]
             # GraphQL can leave one out of a list, without an error.
-            if any(thread is None or None in thread["comments"]["nodes"] for thread in nodes):
+            if any(None in thread["comments"]["nodes"] for thread in nodes):
                 raise LookupError("a review thread is left out")
         except (LookupError, TypeError) as exc:
             # GraphQL answers an error with HTTP 200, `errors` and no data.
