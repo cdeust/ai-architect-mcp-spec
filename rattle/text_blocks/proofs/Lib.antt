@@ -1,8 +1,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
-mod Blocks
 mod Guarantee
+mod Blocks
 mod OptOut
 mod Reading
 

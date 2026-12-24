@@ -1,8 +1,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
-mod Fitting
 mod Guarantee
+mod Fitting
 mod Reading
 mod Responses
 mod Walk
