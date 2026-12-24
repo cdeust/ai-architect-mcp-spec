@@ -66,7 +66,7 @@ def open_issue(gh: Gh, repo: str, title: str) -> bool:
     try:
         [found] = rows(gh([path, "--jq", "{state, url}"]))
     except subprocess.CalledProcessError as refused:
-        if GONE.search(refused.stderr or ""):
+        if GONE.search(refused.stderr):
             return False
         raise
     return found["state"] == "open" and found["url"].endswith(f"/{path}")

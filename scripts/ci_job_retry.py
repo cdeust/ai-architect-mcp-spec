@@ -121,13 +121,14 @@ AGGREGATES = {
         "Require the jobs that say what was tested and proved"
     ),
 }
-# What is said of a run, by the cause for which it starts again, and the jobs that have this cause.
+# What is said of a run, by the cause for which it starts again, and the jobs that have this cause. None starts for the
+# word of a branch.
 CAUSES = {
     "machine": ("GitHub gave a job no machine", "queued"),
     "loss": ("GitHub lost a job", "lost"),
     "outage": ("GitHub lost a job again", "lost"),
     "silence": ("a job got no answer", "unanswered"),
-    "claim": ("a job says that it got no answer", "unanswered"),
+    "claim": ("a job says that it got no answer", None),
 }
 # The causes that may last: the run waits before it starts again.
 WAITS = ("outage", "silence")
