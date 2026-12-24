@@ -1,9 +1,9 @@
 -- Which pull request is reviewed, with any number of them on the commit.
 
 from Rattle.review_request.specs use
-    Listed, admitted, candidate, found, head_of, is_candidate, is_found, is_ready, several
+    Listed, admitted, candidate, found, head_of, is_candidate, is_found, is_ready
 from Rattle.review_request.types use Head, Opener, Pull
-from Rattle.row_search.specs use each, finds, held, is_yes, search
+from Rattle.row_search.specs use each, finds, held, is_yes, search, several
 from Rattle.row_search.specs.Lemmas.Search use none_counts, none_is_found, some_row_is_found
 from Rattle.row_search.types use Answer, No, Yes
 from std.Bool use Bool, cond, false, false≢true, true
@@ -81,7 +81,7 @@ Alone pulls =
     × (finds is_candidate before ≡ false) × (finds is_candidate after ≡ false)
 
 alone : (pulls : List Listed)
-    → several pulls ≡ false
+    → several is_candidate pulls ≡ false
     → finds is_ready pulls ≡ true
     → Alone pulls
 alone [] _ ready = absurd (false≢true ready)
@@ -89,9 +89,9 @@ alone (one ∷ later) single ready =
     by_first (is_candidate one) refl (alone later) where
   says : (this : Bool)
       → is_candidate one ≡ this
-      → cond this (finds is_candidate later) (several later) ≡ false
+      → cond this (finds is_candidate later) (several is_candidate later) ≡ false
   says _ it =
-      sym (ap (λ this. cond this (finds is_candidate later) (several later)) it) ∙ single
+      sym (ap (λ this. cond this (finds is_candidate later) (several is_candidate later)) it) ∙ single
   by_ready : (this : Bool)
       → one.ready ≡ this
       → is_candidate one ≡ true
@@ -103,7 +103,7 @@ alone (one ∷ later) single ready =
         ∙ sym (passed is_ready one later (no_draft_is_ready one is)) ∙ ready))
   by_first : (this : Bool)
       → is_candidate one ≡ this
-      → (several later ≡ false → finds is_ready later ≡ true → Alone later)
+      → (several is_candidate later ≡ false → finds is_ready later ≡ true → Alone later)
       → Alone (one ∷ later)
   by_first true it _ = by_ready one.ready refl it (says true it)
   by_first false it others =
@@ -115,7 +115,7 @@ alone (one ∷ later) single ready =
 
 pub what_is_found_is_alone : (pulls : List Listed) → is_found pulls ≡ true → Alone pulls
 what_is_found_is_alone pulls is =
-    let says : (several pulls ≡ false) × (finds is_ready pulls ≡ true) = grind_qf in
+    let says : (several is_candidate pulls ≡ false) × (finds is_ready pulls ≡ true) = grind_qf in
     alone pulls says.0 says.1
 
 -- ---- The others
@@ -138,11 +138,11 @@ finds_without rule before row after is = ap is_yes (search_without rule No befor
 
 several_without : (before : List Listed) (row : Listed) (after : List Listed)
     → is_candidate row ≡ false
-    → several (before ++ row ∷ after) ≡ several (before ++ after)
+    → several is_candidate (before ++ row ∷ after) ≡ several is_candidate (before ++ after)
 several_without [] row after is =
-    ap (λ this. cond this (finds is_candidate after) (several after)) is
+    ap (λ this. cond this (finds is_candidate after) (several is_candidate after)) is
 several_without (first ∷ later) row after is =
-    ap (λ some. cond (is_candidate first) some (several (later ++ row ∷ after)))
+    ap (λ some. cond (is_candidate first) some (several is_candidate (later ++ row ∷ after)))
       (finds_without is_candidate later row after is)
     ∙ ap (λ more. cond (is_candidate first) (finds is_candidate (later ++ after)) more)
       (several_without later row after is)
@@ -156,14 +156,14 @@ pub no_candidate_changes_what_is_found : (before : List Listed) (it : Listed) (a
     → is_candidate it ≡ false
     → is_found (before ++ it ∷ after) ≡ is_found (before ++ after)
 no_candidate_changes_what_is_found before it after quiet =
-    ap (λ some. is_yes (found (head some (several (before ++ it ∷ after))
+    ap (λ some. is_yes (found (head some (several is_candidate (before ++ it ∷ after))
           (finds is_ready (before ++ it ∷ after)))))
       (finds_without is_candidate before it after quiet)
     ∙ ap (λ more. is_yes (found (head (finds is_candidate (before ++ after)) more
           (finds is_ready (before ++ it ∷ after)))))
       (several_without before it after quiet)
     ∙ ap (λ ready. is_yes (found (head (finds is_candidate (before ++ after))
-          (several (before ++ after)) ready)))
+          (several is_candidate (before ++ after)) ready)))
       (finds_without is_ready before it after (no_candidate_is_ready it quiet))
 
 -- That of a stranger is none: its fact `admitted` is what `admitted` says of its author.
@@ -187,10 +187,10 @@ pub what_is_alone_is_found : (before : List Listed) (one : Listed) (after : List
     → is_found (before ++ one ∷ after) ≡ true
 what_is_alone_is_found [] one after it ready _ last =
     let is : is_ready one ≡ true = grind_qf in
-    ap (λ some. is_yes (found (head some (several (one ∷ after)) (finds is_ready (one ∷ after)))))
+    ap (λ some. is_yes (found (head some (several is_candidate (one ∷ after)) (finds is_ready (one ∷ after)))))
       (some_row_is_found is_candidate (one ∷ after) one (inl refl) it)
     ∙ ap (λ more. is_yes (found (head true more (finds is_ready (one ∷ after)))))
-      (ap (λ this. cond this (finds is_candidate after) (several after)) it ∙ last)
+      (ap (λ this. cond this (finds is_candidate after) (several is_candidate after)) it ∙ last)
     ∙ ap (λ ready. is_yes (found (head true false ready)))
       (some_row_is_found is_ready (one ∷ after) one (inl refl) is)
 what_is_alone_is_found (first ∷ later) one after it ready none last =

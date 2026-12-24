@@ -35,6 +35,11 @@ each rule (row ∷ later) = rule row ∷ each rule later
 abbrev pub finds : {A : Type 0} → (A → Bool) → List A → Bool
 finds rule rows = is_yes (search No (each rule rows))
 
+-- It finds more than one: one that counts, and another after it.
+abbrev pub several : {A : Type 0} → (A → Bool) → List A → Bool
+several _ [] = false
+several rule (row ∷ later) = cond (rule row) (finds rule later) (several rule later)
+
 abbrev pub Among : {A : Type 0} → A → List A → Type 0
 Among _ [] = ⊥
 Among it (row ∷ later) = (it ≡ row) ⊎ Among it later

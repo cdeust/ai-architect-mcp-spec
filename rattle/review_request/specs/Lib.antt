@@ -4,7 +4,7 @@ from Prim.Native.Nat use ℕ
 pub from Rattle.decision_table.specs use Exits, Own, Printing, all_calls
 from Rattle.decision_table.specs use Section, ascii, tables
 from Rattle.review_request.types use Head, Opener, Pull
-from Rattle.row_search.specs use answer_name, finds, held_section, is_yes
+from Rattle.row_search.specs use answer_name, finds, held_section, is_yes, several
 from Rattle.row_search.types use Answer, No, Yes
 from native.List use get_or
 from std.Bool use Bool, cond, false, true
@@ -42,15 +42,10 @@ is_candidate it = is_yes (candidate it.facts)
 abbrev pub is_ready : Listed → Bool
 is_ready it = cond (is_candidate it) it.ready false
 
--- A candidate comes after another one.
-abbrev pub several : List Listed → Bool
-several [] = false
-several (one ∷ later) = cond (is_candidate one) (finds is_candidate later) (several later)
-
 abbrev pub head_of : List Listed → Head
 head_of pulls = record {
   some = finds is_candidate pulls;
-  several = several pulls;
+  several = several is_candidate pulls;
   ready = finds is_ready pulls;
 }
 

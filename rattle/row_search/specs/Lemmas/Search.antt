@@ -2,9 +2,9 @@
 
 from Rattle.decision_table.specs use Fits, ascii, cells_text, is_in_line
 from Rattle.row_search.specs use
-    Among, each, finds, held, answer_name, held_of, held_section, is_yes, search
+    Among, each, finds, held, answer_name, held_of, held_section, is_yes, search, several
 from Rattle.row_search.types use Answer, No, Yes
-from std.Bool use Bool, false, false≢true, true
+from std.Bool use Bool, cond, false, false≢true, true
 from std.List use List, [], ◌++◌, ◌∷◌
 from std.Logic use inl, inr
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
@@ -79,6 +79,61 @@ pub others_are_quiet : {A : Type 0} (rule : A → Bool) (row : A) (later : List 
     → finds rule later ≡ false
 others_are_quiet rule row later none =
     none_is_found rule later (λ one among. none_counts rule (row ∷ later) one none (inr among))
+
+-- ---- More than one row
+
+-- One row counts, and so does one after it.
+abbrev pub Twice : {A : Type 0} → (A → Bool) → List A → Type 0
+Twice {A} rule rows =
+    (before : List A) × (one : A) × (after : List A)
+    × (rows ≡ before ++ one ∷ after) × (rule one ≡ true) × (finds rule after ≡ true)
+
+-- What the first row says of the ones after it.
+by_the_first : {A : Type 0} (rule : A → Bool) (row : A) (later : List A) (this : Bool)
+    → rule row ≡ this
+    → several rule (row ∷ later) ≡ cond this (finds rule later) (several rule later)
+by_the_first rule row later this is =
+    ap (λ counts. cond counts (finds rule later) (several rule later)) is
+
+pub several_are_two : {A : Type 0} (rule : A → Bool) (rows : List A)
+    → several rule rows ≡ true
+    → Twice rule rows
+several_are_two rule [] is = absurd (false≢true is)
+several_are_two rule (row ∷ later) is =
+    by_first (rule row) refl (several_are_two rule later) where
+  by_first : (this : Bool)
+      → rule row ≡ this
+      → (several rule later ≡ true → Twice rule later)
+      → Twice rule (row ∷ later)
+  by_first true counts _ =
+      ([], row, later, refl, counts, sym (by_the_first rule row later true counts) ∙ is)
+  by_first false quiet others =
+      let (before, one, after, are, counts, found) =
+        others (sym (by_the_first rule row later false quiet) ∙ is) in
+      (row ∷ before, one, after, ap (λ them. row ∷ them) are, counts, found)
+
+is_among : {A : Type 0} (before : List A) (one : A) (after : List A)
+    → Among one (before ++ one ∷ after)
+is_among [] one after = inl refl
+is_among (_ ∷ later) one after = inr (is_among later one after)
+
+pub two_are_several : {A : Type 0} (rule : A → Bool) (before : List A) (one : A) (after : List A)
+    → rule one ≡ true
+    → finds rule after ≡ true
+    → several rule (before ++ one ∷ after) ≡ true
+two_are_several {A} rule [] one after counts found = by_the_first rule one after true counts ∙ found
+two_are_several {A} rule (first ∷ later) one after counts found =
+    by_first (rule first) refl (two_are_several rule later one after counts found) where
+  rest : List A
+  rest = later ++ one ∷ after
+  by_first : (this : Bool)
+      → rule first ≡ this
+      → several rule rest ≡ true
+      → several rule (first ∷ rest) ≡ true
+  by_first true is _ =
+      by_the_first rule first rest true is
+      ∙ some_row_is_found rule rest one (is_among later one after) counts
+  by_first false is others = by_the_first rule first rest false is ∙ others
 
 -- ---- What a reader of the table needs
 

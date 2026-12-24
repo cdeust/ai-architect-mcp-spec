@@ -1,0 +1,15 @@
+The code of a library and its `specs` say the same, and a theorem about them is false.
+
+row_search: one row that counts is more than one.
+
+Refused: row_search/specs/Lemmas/Search.antt
+
+--- a/row_search/specs/Lib.antt
++++ b/row_search/specs/Lib.antt
+@@ -39,5 +39,5 @@
+ abbrev pub several : {A : Type 0} → (A → Bool) → List A → Bool
+ several _ [] = false
+-several rule (row ∷ later) = cond (rule row) (finds rule later) (several rule later)
++several rule (row ∷ later) = cond (rule row) true (several rule later)
+ 
+ abbrev pub Among : {A : Type 0} → A → List A → Type 0

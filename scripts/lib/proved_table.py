@@ -70,7 +70,7 @@ class ProvedTable:
 
     def several(self, rows: Sequence[Any], counts: Callable[[Any], bool]) -> bool:
         """Whether more than one row counts: one does, and so does one of those after the first that does
-        (`several` of rattle/review_request)."""
+        (`several` of rattle/row_search)."""
         for place, row in enumerate(rows):
             if self.some([row], counts):
                 return self.some(rows[place + 1 :], counts)
