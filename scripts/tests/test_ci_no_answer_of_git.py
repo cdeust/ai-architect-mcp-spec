@@ -12,6 +12,7 @@ import re
 import runpy
 import shutil
 import socket
+import socketserver
 import struct
 import subprocess
 import sys
@@ -409,23 +410,19 @@ class ThePublisherOfTags(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("ssh"), "ssh is not installed")
     def test_it_says_when_ssh_reached_nobody(self):
-        with socket.create_server(("127.0.0.1", 0)) as closing:
-
-            def close_each():
-                while True:
-                    try:
-                        closing.accept()[0].close()
-                    except OSError:
-                        return
-
-            threading.Thread(target=close_each, daemon=True).start()
-            for name, program in self.programs.items():
-                for place in (NOBODY, "nowhere.invalid:22", f"127.0.0.1:{closing.getsockname()[1]}"):
-                    with self.subTest(name, place=place):
-                        code, out, why = self.publish(program, f"ssh://git@{place}/o/r.git")
-                        self.assertEqual((code, out), (1, f"{SILENCE}\n"), why)
-                        # The same words, for the ones who read them elsewhere.
-                        self.assertTrue(SILENCES["service_was_silent"](why))
+        # Its handler does nothing, so each connection is closed at once. shutdown() waits for the end of the thread: one
+        # left in accept() takes the connections of the next server of these tests, whose socket has the same number.
+        closing = socketserver.TCPServer(("127.0.0.1", 0), socketserver.BaseRequestHandler)
+        threading.Thread(target=closing.serve_forever, daemon=True).start()
+        self.addCleanup(closing.server_close)
+        self.addCleanup(closing.shutdown)
+        for name, program in self.programs.items():
+            for place in (NOBODY, "nowhere.invalid:22", f"127.0.0.1:{closing.server_address[1]}"):
+                with self.subTest(name, place=place):
+                    code, out, why = self.publish(program, f"ssh://git@{place}/o/r.git")
+                    self.assertEqual((code, out), (1, f"{SILENCE}\n"), why)
+                    # The same words, for the ones who read them elsewhere.
+                    self.assertTrue(SILENCES["service_was_silent"](why))
 
     def test_a_refusal_says_nothing(self):
         refuses = self.folder / "refuses"
