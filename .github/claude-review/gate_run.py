@@ -10,6 +10,7 @@ import re
 import runpy
 from typing import NamedTuple
 
+from ci_review_runs import ran_on
 from claude_verdict import head_now, reviewed
 from github_rest import Held, full_sha, require
 from merge_hold import check_outcome
@@ -47,29 +48,6 @@ class Woken(NamedTuple):
     heads: tuple[str, ...]
     is_own: Callable[[dict], bool]
     by_gate: bool
-
-
-def ran_on(run, repository):
-    """What a run of a pull request ran on: the number of its pull request, and the merge that GitHub made of the head
-    into the base of that moment. None when GitHub does not say it.
-
-    GitHub keeps with a run each workflow that it called and the commit that it took it from. gate.yml calls with
-    `./`, so from the commit of the run: GitHub then writes that commit in `path`, and in `ref` the merge of the pull
-    request, which has its number. The gate.yml of another branch can give a job any name, and can call the proof of a
-    commit that it chooses. A call of a digest has no `ref`, though, and one of a branch, or of the merge of another
-    pull request, has its name in `path`. So one call that is not of the run's own commit, and nothing says what the
-    run judged.
-    source: GitHub's description of its API, `referenced_workflows` (npm @octokit/openapi 24.0.0, the example
-    `workflow-run` and the schema `referenced-workflow`), and runs 51464334149 and 51479797363 of this repository."""
-    ours = re.compile(re.escape(f"{repository}/.github/workflows/") + r"[^/@]+@([0-9a-f]{40})")
-    said = set()
-    for call in run.get("referenced_workflows") or []:
-        commit = ours.fullmatch(call.get("path") or "")
-        merge = re.fullmatch(r"refs/pull/([0-9]+)/merge", call.get("ref") or "")
-        if commit is None or merge is None or commit[1] != call.get("sha"):
-            return None
-        said.add((int(merge[1]), commit[1]))
-    return said.pop() if len(said) == 1 else None
 
 
 def woken_by(event, repository, api):

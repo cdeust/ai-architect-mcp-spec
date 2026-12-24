@@ -2,6 +2,7 @@ The code and its `specs` say the same, and a theorem about them is false.
 
 gate_acceptance: meaning of gate: a change is accepted when the mutation did not run.
 gate_run: meaning of tried: a request to merge that got no answer is passed over.
+job_retry: meaning of newer: the run of another pull request of the branch stands for this one.
 merge_hold: meaning of result: what nobody proved is what main has.
 proof_record: meaning of built: a commit is proved whose tables are not those that its programs print.
 pull_review: meaning of reading: less than the whole is read of a file whose lines nobody was shown.
@@ -10,6 +11,7 @@ verification_policy: meaning of held: a policy that blocks on some verdict block
 
 Refused: gate_acceptance/proofs/Acceptance.antt
 Refused: gate_run/proofs/Runs.antt
+Refused: job_retry/proofs/Requests.antt
 Refused: merge_hold/proofs/Holds.antt
 Refused: proof_record/proofs/Properties.antt
 Refused: pull_review/proofs/Reviews.antt
@@ -52,6 +54,24 @@ Refused: verification_policy/proofs/Search.antt
 +      (cond it.let_in (cond it.answered (cond it.merged Takes GoesOn) GoesOn) GoesOn)
  
  -- What a run comes to, given what becomes of each pull request in its turn: the first that ends it.
+--- a/job_retry/src/main.rt
++++ b/job_retry/src/main.rt
+@@ -77,5 +77,5 @@
+     ensures { result ≡ specs.newer it }
+ {
+-    if it.began_later && it.of_pull_request && it.same_repository && !it.of_another { Answer::Yes } else { Answer::No }
++    if it.began_later && it.of_pull_request && it.same_repository { Answer::Yes } else { Answer::No }
+ }
+ 
+--- a/job_retry/specs/Lib.antt
++++ b/job_retry/specs/Lib.antt
+@@ -35,5 +35,5 @@
+ is_later_of_it it =
+     both it.began_later
+-      (both it.of_pull_request (both it.same_repository (cond it.of_another false true)))
++      (both it.of_pull_request it.same_repository)
+ 
+ abbrev pub newer : Newer → Answer
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
 @@ -121,5 +121,5 @@

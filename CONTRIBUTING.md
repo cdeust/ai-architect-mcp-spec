@@ -530,7 +530,9 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   cancels the job after 15 to 31 minutes in the queue and the run is red with
   nothing wrong in the commit. That job starts again by itself, with the jobs
   that depend on it and no other, on `main` and on the head of an open pull
-  request; do not push for it. A job that failed on its machine is not
+  request; do not push for it. An older run is left alone when a newer one of
+  the same pull request stands for it: started again, it would cancel the
+  newer one. A job that failed on its machine is not
   started again, unless it depends on one that is: several jobs without a
   machine start together when nothing else is wrong with the run, and one at
   a time beside another failure. A job that needs others and runs whatever

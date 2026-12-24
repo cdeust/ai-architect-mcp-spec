@@ -63,20 +63,21 @@ Refused: verification_policy/proofs/Judges.antt
  -- A run that GitHub lists for the commit, and what became of it.
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -71,5 +71,5 @@
+@@ -96,5 +96,5 @@
      ensures { result ≡ specs.run it }
  {
--    if it.swept_before || (it.of_pull_request && !it.on_open_pull) { Answer::No } else { Answer::Yes }
-+    if it.of_pull_request && !it.on_open_pull { Answer::No } else { Answer::Yes }
+-    if it.swept_before || (it.of_pull_request && !it.on_open_pull) || it.replaced { Answer::No } else { Answer::Yes }
++    if (it.of_pull_request && !it.on_open_pull) || it.replaced { Answer::No } else { Answer::Yes }
  }
  
 --- a/job_retry/specs/Lib.antt
 +++ b/job_retry/specs/Lib.antt
-@@ -32,5 +32,5 @@
- 
+@@ -42,6 +42,5 @@
  abbrev pub run : Run → Answer
--run it = cond it.swept_before No (cond it.of_pull_request (cond it.on_open_pull Yes No) Yes)
-+run it = cond it.of_pull_request (cond it.on_open_pull Yes No) Yes
+ run it =
+-    cond it.swept_before No
+-      (cond it.replaced No (cond it.of_pull_request (cond it.on_open_pull Yes No) Yes))
++    cond it.replaced No (cond it.of_pull_request (cond it.on_open_pull Yes No) Yes)
  
  abbrev pub again : Evidence → Request
 --- a/lane_shares/src/main.rt

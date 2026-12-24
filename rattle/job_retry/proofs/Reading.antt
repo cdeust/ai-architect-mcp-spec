@@ -4,10 +4,11 @@ from Rattle.decision_table.specs use Fits, is_in_line, read
 from Rattle.decision_table.specs.Lemmas.Reading use reads_back
 from Rattle.job_retry.specs use
     again, again_cells, again_name, again_of, again_section, job, job_cells, job_name, job_of,
-    job_section, run, run_cells, run_of, run_section, table
+    job_section, newer, newer_cells, newer_of, newer_section, run, run_cells, run_of, run_section,
+    table
 from Rattle.job_retry.types use
-    AllFailed, Broken, Done, Evidence, Job, Kind, Nothing, OneJob, Person, Request, Run, Stopped,
-    Waited
+    AllFailed, Broken, Done, Evidence, Job, Kind, Newer, Nothing, OneJob, Person, Request, Run,
+    Stopped, Waited
 from Rattle.row_search.specs use answer_name, held, held_cells, held_section
 from Rattle.row_search.specs.Lemmas.Search use answer_name_fits, held_fits
 from Rattle.row_search.types use Tally
@@ -32,6 +33,10 @@ job_fits : Fits job_section
 job_fits =
     (refl, refl, refl, λ (cells : List Bool). job_name_fits (job (job_of cells)))
 
+newer_fits : Fits newer_section
+newer_fits =
+    (refl, refl, refl, λ (cells : List Bool). answer_name_fits (newer (newer_of cells)))
+
 run_fits : Fits run_section
 run_fits =
     (refl, refl, refl, λ (cells : List Bool). answer_name_fits (run (run_of cells)))
@@ -46,7 +51,7 @@ reads_held it =
     reads_back
       []
       held_section
-      [ job_section, run_section, again_section ]
+      [ job_section, newer_section, run_section, again_section ]
       (held_cells it)
       tt
       held_fits refl
@@ -57,29 +62,40 @@ reads_job it =
     reads_back
       [ held_section ]
       job_section
-      [ run_section, again_section ]
+      [ newer_section, run_section, again_section ]
       (job_cells it)
       ((refl, held_fits), tt)
       job_fits refl
+
+pub reads_newer : (it : Newer)
+    → read newer_section.name (newer_cells it) table ≡ some (answer_name (newer it))
+reads_newer it =
+    reads_back
+      [ held_section, job_section ]
+      newer_section
+      [ run_section, again_section ]
+      (newer_cells it)
+      ((refl, held_fits), ((refl, job_fits), tt))
+      newer_fits refl
 
 pub reads_run : (it : Run)
     → read run_section.name (run_cells it) table ≡ some (answer_name (run it))
 reads_run it =
     reads_back
-      [ held_section, job_section ]
+      [ held_section, job_section, newer_section ]
       run_section
       [ again_section ]
       (run_cells it)
-      ((refl, held_fits), ((refl, job_fits), tt))
+      ((refl, held_fits), ((refl, job_fits), ((refl, newer_fits), tt)))
       run_fits refl
 
 pub reads_again : (it : Evidence)
     → read again_section.name (again_cells it) table ≡ some (again_name (again it))
 reads_again it =
     reads_back
-      [ held_section, job_section, run_section ]
+      [ held_section, job_section, newer_section, run_section ]
       again_section
       []
       (again_cells it)
-      ((refl, held_fits), ((refl, job_fits), ((refl, run_fits), tt)))
+      ((refl, held_fits), ((refl, job_fits), ((refl, newer_fits), ((refl, run_fits), tt))))
       again_fits refl

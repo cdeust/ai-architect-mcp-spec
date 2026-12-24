@@ -20,6 +20,8 @@ import unittest
 from unittest import mock
 from urllib.parse import parse_qs, urlsplit
 
+import yaml
+
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 import ci_job_retry as retry  # noqa: E402
@@ -54,16 +56,19 @@ def judge(identity, name="gate-linux", failed=("Require all producers",), **chan
 
 
 def run(identity, jobs, **changed):
+    """A gate of a pull request, each of a branch of its own unless `changed` says otherwise."""
     fields = {
-        "id": identity, "event": "pull_request", "head_branch": "feat/x", "conclusion": "failure",
+        "id": identity, "event": "pull_request", "head_branch": f"feat/{identity}", "conclusion": "failure",
         "run_attempt": 1, "created_at": at(hours=1), "updated_at": at(minutes=5), "head_sha": HEAD,
-        "head_repository": {"full_name": REPO}, "jobs": jobs,
+        "head_repository": {"full_name": REPO}, "path": ".github/workflows/gate.yml", "jobs": jobs,
+        "referenced_workflows": [],
     }
     return {**fields, **changed}
 
 
 def on_main(identity, jobs, **changed):
-    return run(identity, jobs, **{"event": "workflow_run", "head_branch": "main", **changed})
+    of_main = {"event": "workflow_run", "head_branch": "main", "path": ".github/workflows/pipeline-after-merge.yml"}
+    return run(identity, jobs, **{**of_main, **changed})
 
 
 def pull(state="open", head=HEAD, **more):
@@ -111,6 +116,11 @@ class GitHub:
     def rows(self, path, query):
         if path == ["actions", "workflows", "job-retry.yml", "runs"]:
             return "workflow_runs", self.search(self.sweeps, query, True)
+        if path[:2] == ["actions", "workflows"] and path[3:] == ["runs"]:
+            if query.keys() != {"event", "branch", "created", "per_page"} or not query["created"].startswith(">="):
+                raise AssertionError(query)
+            of_file = [one for one in self.runs if one["path"] == f".github/workflows/{path[2]}"]
+            return "workflow_runs", self.search(of_file, query, self.filters)
         if path == ["actions", "runs"]:
             found = self.search(self.runs, query, self.filters)
             return "workflow_runs", [{k: v for k, v in one.items() if k not in ("jobs", "before")} for one in found]
@@ -127,7 +137,7 @@ class GitHub:
 
     @staticmethod
     def search(rows, query, filters):
-        first, _, last = query.get("created", "..").partition("..")
+        first, _, last = query.get("created", "..").removeprefix(">=").partition("..")
         kept = [one for one in rows if first <= one["created_at"] and (not last or one["created_at"] <= last)]
         if not filters:
             return kept
@@ -274,7 +284,7 @@ class WhatStartsAgain(unittest.TestCase):
         for row, other, expected in (("again\t1\t0\t0\t0\t0\tone_job", "nothing", []),
                                      ("again\t1\t0\t0\t0\t0\tone_job", "all_failed", ["actions/runs/1/rerun-failed-jobs"]),
                                      ("job\t0\t0\t0\t1\t1\t1\t1\tstopped", "broken", []),
-                                     ("run\t0\t1\t1\t1", "0", []),
+                                     ("run\t0\t1\t1\t0\t1", "0", []),
                                      ("again\t1\t0\t0\t0\t0\tone_job", None, None)):
             text = path.read_text()
             self.assertEqual(text.count(f"{row}\n"), 1)
@@ -371,6 +381,140 @@ class WhatDoesNot(unittest.TestCase):
         self.assertEqual((swept(api), api.started), ([], []))
 
 
+class ARunThatANewerOneStandsFor(unittest.TestCase):
+    """The workflow lets the newer run of a pull request cancel the older: started again, the older would be the last,
+    and cancel the newer."""
+
+    AGAIN = ["actions/jobs/11/rerun"]
+    LATER = {"head_branch": "feat/x", "conclusion": "success", "created_at": at(minutes=20)}
+
+    def started(self, older, *others):
+        github = GitHub([older, *others])
+        self.assertEqual({done for done, _ in retry.sweep(github, REPO, NOW)} - {True}, set())
+        return github.started
+
+    @staticmethod
+    def of(number, identity, merge=HEAD, **changed):
+        """A gate of this pull request, on this merge of it, or one in which GitHub names none."""
+        path, ref = f"{REPO}/.github/workflows/gate-proof.yml@{merge}", f"refs/pull/{number}/merge"
+        calls = [{"path": path, "sha": merge, "ref": ref}] if number else []
+        ended = "failure" if identity == 1 else "success"
+        return run(identity, [job(10 + identity)],
+                   **{"head_branch": "feat/x", "conclusion": ended, "referenced_workflows": calls, **changed})
+
+    def test_the_gate_of_a_pull_request_that_was_opened_again_is_left_alone(self):
+        """Nothing else changed: the head is the same, and the pull request is open."""
+        fork = {"head_repository": {"full_name": "someone/r"}}
+        other = {"path": ".github/workflows/pipeline.yml"}
+        for name, newer, expected in (
+            ("no other run", None, self.AGAIN),
+            ("one after it", {}, []),
+            ("one after it, that failed", {"conclusion": "failure", "updated_at": at(hours=1)}, []),
+            ("one after it, that still runs", {"conclusion": None}, []),
+            ("one of the same second", {"created_at": at(hours=1)}, []),
+            ("one of another branch", {"head_branch": "feat/y"}, self.AGAIN),
+            ("one of a fork's branch of that name", fork, self.AGAIN),
+            ("one that a push started", {"event": "push"}, self.AGAIN),
+            ("one of another workflow", other, self.AGAIN),
+        ):
+            with self.subTest(name):
+                others = [] if newer is None else [run(2, [], **{**self.LATER, **newer})]
+                self.assertEqual(self.started(run(1, [job(11)], head_branch="feat/x"), *others), expected)
+
+    def test_the_last_one_is_started_again(self):
+        """Its machine can be the one that was missing, and the older one stands for nothing."""
+        older = run(1, [], head_branch="feat/x", created_at=at(hours=2), conclusion="success")
+        self.assertEqual(self.started(run(2, [job(11)], head_branch="feat/x"), older), self.AGAIN)
+        both = [run(1, [job(11)], head_branch="feat/x"), run(2, [job(12)], head_branch="feat/x")]
+        self.assertEqual(self.started(*both), ["actions/jobs/12/rerun"])
+
+    def test_that_of_another_pull_request_of_the_branch_stands_for_none(self):
+        """A branch can have one into main and one into a release: the group of the gate is the number."""
+        for name, ours, theirs, expected in (
+            ("the same one", 7, 7, []),
+            ("another one", 7, 8, self.AGAIN),
+            # GitHub gives no number: the branch is all that is known.
+            ("one without its number", 7, None, []),
+            ("this one without its number", None, 7, []),
+        ):
+            with self.subTest(name):
+                self.assertEqual(self.started(self.of(ours, 1), self.of(theirs, 2)), expected)
+        # One that is opened again after main moved has another merge, and is the same one.
+        self.assertEqual(self.started(self.of(7, 1), self.of(7, 2, OLDER)), [])
+        # Of any number of them, one of its own is enough.
+        self.assertEqual(self.started(self.of(7, 1), self.of(8, 2), self.of(7, 3), self.of(8, 4)), [])
+        self.assertEqual(self.started(self.of(7, 1), self.of(8, 2), self.of(9, 3)), self.AGAIN)
+        many = [self.of(8, identity) for identity in range(2, 150)]
+        self.assertEqual(self.started(self.of(7, 1), *many, self.of(7, 150)), [])
+
+    def test_a_filter_that_the_api_drops_lets_no_other_run_stand_for_it(self):
+        for name, newer in (("a push", {"event": "push"}), ("a fork", {"head_repository": {"full_name": "someone/r"}})):
+            with self.subTest(name):
+                both = [run(1, [job(11)], head_branch="feat/x"), run(2, [], **{**self.LATER, **newer})]
+                api = GitHub(both, filters=False)
+                swept(api)
+                self.assertEqual(api.started, self.AGAIN)
+
+    def test_a_branch_of_any_name_is_asked_for_by_that_name(self):
+        for branch in ("fix/a&event=push", "a+b#c", "50%"):
+            with self.subTest(branch):
+                named = {"head_branch": branch}
+                self.assertEqual(self.started(run(1, [job(11)], **named), run(2, [], **{**self.LATER, **named})), [])
+                self.assertEqual(self.started(run(1, [job(11)], **named), run(2, [], **self.LATER)), self.AGAIN)
+
+    def test_a_workflow_that_cancels_none_runs_each_and_asks_for_no_other(self):
+        for file, event, branch in (
+            ("tested-receipt-pilot.yml", "pull_request", "feat/x"),
+            ("dependency-audit.yml", "pull_request", "feat/x"),
+            ("gone.yml", "pull_request", "feat/x"),
+            # It cancels the older one of a pull request, and nothing on main.
+            ("pipeline.yml", "push", "main"),
+        ):
+            with self.subTest(file):
+                of = {"path": f".github/workflows/{file}", "event": event, "head_branch": branch}
+                api = GitHub([run(1, [job(11)], **of), run(2, [], **{**self.LATER, **of})])
+                swept(api)
+                self.assertEqual(api.started, self.AGAIN)
+                asked = [path for path in api.asked if path.startswith(f"actions/workflows/{file}")]
+                self.assertEqual(asked, [])
+
+    def test_a_pull_request_from_main_stands_for_no_run_of_main(self):
+        """The branch is `main` for both: it can go into a release."""
+        into_release = run(2, [], head_branch="main", conclusion="success", path=".github/workflows/pipeline.yml")
+        pushed = on_main(1, [job(11)], event="push", path=".github/workflows/pipeline.yml")
+        self.assertEqual(self.started(pushed, into_release), self.AGAIN)
+
+    def test_the_other_runs_are_asked_for_only_when_somebody_waits_for_this_one(self):
+        for name, one, pulls in (
+            ("swept before", {"updated_at": at(minutes=31)}, [pull()]),
+            ("closed", {}, [pull("closed")]),
+        ):
+            with self.subTest(name):
+                api = GitHub([run(1, [job(11)], **one)], pulls=pulls)
+                swept(api)
+                self.assertEqual([path for path in api.asked if "workflows/gate.yml" in path], [])
+
+    def test_every_workflow_says_it_in_a_form_that_is_read(self):
+        """For every event, or for that of a pull request alone. The group is that of the pull request."""
+        found = {}
+        for path in retry.WORKFLOWS.glob("*.yml"):
+            text = path.read_text(encoding="utf-8")
+            document = yaml.safe_load(text)
+            whole = document.get("concurrency") or {}
+            says = whole.get("cancel-in-progress", False)
+            self.assertIn(says, (True, False, "${{ github.event_name == 'pull_request' }}"), path.name)
+            self.assertEqual(retry.CANCELS.search(text) is not None, says is not False, path.name)
+            for name, one in document["jobs"].items():
+                self.assertFalse((one.get("concurrency") or {}).get("cancel-in-progress"), f"{path.name}: {name}")
+            if says:
+                found[path.name] = whole["group"]
+            if says is True:
+                self.assertEqual({*document[True]}, {"pull_request"}, path.name)
+        for name, group in found.items():
+            self.assertRegex(group, r"github\.ref }}|github\.event\.pull_request\.number", name)
+        self.assertLessEqual({"gate.yml", "pipeline.yml"}, found.keys())
+
+
 class WhenAndHowOften(unittest.TestCase):
     def test_an_attempt_is_looked_into_once(self):
         # The last sweep that succeeded was 30 minutes ago; the one that failed a minute ago does not count.
@@ -423,7 +567,7 @@ class Scale(unittest.TestCase):
         api = GitHub(month)
         swept(api)
         self.assertEqual(sorted(api.started), ["actions/jobs/11/rerun", "actions/jobs/12/rerun"])
-        # Two calls for each half of the period that is read, seven for a run that is looked into.
+        # Two calls for each half of the period that is read, and a few for a run that is looked into.
         self.assertLess(len(api.asked), 60)
 
     def test_a_name_that_holds_what_python_takes_for_the_end_of_a_line_stops_nothing(self):

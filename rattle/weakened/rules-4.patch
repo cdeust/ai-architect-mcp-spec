@@ -2,6 +2,7 @@ The code of each rule is no longer what its `specs` say.
 
 gate_acceptance: rule of gate: a change is accepted when the mutation did not run.
 gate_run: rule of whose: a row has the answer of other cells.
+job_retry: rule of newer: the run of another pull request of the branch stands for this one.
 merge_hold: rule of result: what nobody proved is what main has.
 proof_record: rule of built: a commit is proved whose tables are not those that its programs print.
 pull_review: rule of reading: less than the whole is read of a file whose lines nobody was shown.
@@ -9,6 +10,7 @@ review_hold: rule of hold: a request that no run has answered holds nothing.
 
 Refused: gate_acceptance/src/main.rt
 Refused: gate_run/src/tables.rt
+Refused: job_retry/src/main.rt
 Refused: merge_hold/src/main.rt
 Refused: proof_record/src/main.rt
 Refused: pull_review/src/main.rt
@@ -32,6 +34,15 @@ Refused: review_hold/src/main.rt
 +            same_number: cells[4],
          }))
      }
+--- a/job_retry/src/main.rt
++++ b/job_retry/src/main.rt
+@@ -77,5 +77,5 @@
+     ensures { result ≡ specs.newer it }
+ {
+-    if it.began_later && it.of_pull_request && it.same_repository && !it.of_another { Answer::Yes } else { Answer::No }
++    if it.began_later && it.of_pull_request && it.same_repository { Answer::Yes } else { Answer::No }
+ }
+ 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
 @@ -121,5 +121,5 @@

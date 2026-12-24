@@ -44,7 +44,7 @@ Refused: verification_policy/src/main.rt
  
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -54,5 +54,5 @@
+@@ -55,5 +55,5 @@
          return if it.only_waited { Kind::Waited } else { Kind::Broken };
      }
 -    if it.cancelled && it.has_no_runner && it.has_no_step && it.no_machine { Kind::Stopped } else { Kind::Broken }

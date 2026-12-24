@@ -11,7 +11,10 @@ Such a job is one no machine ran, which GitHub says in an annotation (NO_MACHINE
 ran has a machine and steps, so it cannot pass for one. It is started again at once, with the
 jobs that depend on it and no other: it waited already, and a place in the queue costs
 nothing. This holds for the runs of the default branch and for those of a pull request that
-is open on that head, a fork's too: nothing its author wrote is read or run here.
+is open on that head, a fork's too: nothing its author wrote is read or run here. It holds for the
+last run of a pull request alone where the workflow lets a newer one cancel the older: started
+again, the older would be the last, and cancel the one that stands for both. A pull request that
+is opened again has such a newer run at the same head.
 
 A job that failed on its machine is not started again, unless it depends on one that is:
 GitHub starts those with it. It takes one request for a run that has ended, for one job or for
@@ -60,15 +63,18 @@ from collections.abc import Callable, Iterator
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
+from urllib.parse import quote
 
 Record = dict[str, Any]
 Gh = Callable[[list[str]], str]
 
 HERE = Path(__file__).resolve().parent
+WORKFLOWS = HERE.parent / ".github/workflows"
 # Read by path: job-retry.yml runs this file isolated (-I), without its directory to import from.
 PROVED = runpy.run_path(str(HERE / "lib/proved_table.py"))["ProvedTable"](
     HERE / "ci_job_retry.table.tsv"
 )
+ran_on = runpy.run_path(str(HERE / "ci_review_runs.py"))["ran_on"]
 
 SELF = "job-retry.yml"
 MAIN = "main"
@@ -92,6 +98,10 @@ PASSED = ("success", "neutral", "skipped")
 # Which runs a sweep reads: those of the default branch, and those of the pull requests.
 MAIN_RUNS = {"branch": MAIN}
 PULL_RUNS = {"event": "pull_request"}
+# How a workflow says that the newer run of a pull request cancels the older one. No other run is
+# cancelled so: test_ci_job_retry.py holds the workflows to the forms that are read here.
+# source: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#concurrency
+CANCELS = re.compile(r"^  cancel-in-progress: (?!false$)", re.MULTILINE)
 # "You can re-run a workflow run [...] up to 30 days after its initial run."
 # source: https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs
 REOPENED = timedelta(days=30)
@@ -156,7 +166,7 @@ def ended_runs(
         found = [run for half in halves for run in ended_runs(gh, repo, of, *half)]
         return list({run["id"]: run for run in found}.values())
     fields = "id, event, head_branch, conclusion, run_attempt, created_at, updated_at"
-    fields += ", head_sha, head_repository: .head_repository.full_name"
+    fields += ", head_sha, head_repository: .head_repository.full_name, path, referenced_workflows"
     jq = f".workflow_runs[] | {{{fields}}}"
     found = rows(gh([f"{where}&per_page={PER_PAGE}", "--paginate", "--jq", jq]))
     if any(type(run.get("id")) is not int or type(run.get("run_attempt")) is not int for run in found):
@@ -278,6 +288,36 @@ def on_open_pull(gh: Gh, repo: str, run: Record) -> bool:
     return any({"state": "open", "head": head}.items() <= pull.items() for pull in pulls)
 
 
+def replaced(gh: Gh, repo: str, run: Record) -> bool:
+    """True when a newer run of the pull request stands for this one: the workflow lets it cancel
+    this one. A branch can have a pull request into each base, and the runs of one cancel none of
+    another. One of which GitHub does not give the number is taken for the same: started again, it
+    could cancel the newer one."""
+    workflow = WORKFLOWS / str(run.get("path")).rpartition("/")[2]
+    if run.get("event") != PULL_RUNS["event"] or not workflow.is_file():
+        return False
+    if not CANCELS.search(workflow.read_text(encoding="utf-8")):
+        return False
+    since = f"branch={quote(str(run.get('head_branch')), safe='')}&created=%3E%3D{run.get('created_at')}"
+    where = f"repos/{repo}/actions/workflows/{workflow.name}/runs?event={PULL_RUNS['event']}&{since}"
+    fields = "id, event, head_repository: .head_repository.full_name, referenced_workflows"
+    jq = f".workflow_runs[] | {{{fields}}}"
+    ours = ran_on(run, repo)
+
+    def stands_for_it(other: Record) -> bool:
+        theirs = ran_on(other, repo)
+        return PROVED.holds(
+            "newer",
+            other["id"] > run["id"],
+            other.get("event") == PULL_RUNS["event"],
+            other.get("head_repository") == run.get("head_repository"),
+            None not in (ours, theirs) and ours[0] != theirs[0],
+        )
+
+    others = rows(gh([f"{where}&per_page={PER_PAGE}", "--paginate", "--jq", jq]))
+    return PROVED.some(others, stands_for_it)
+
+
 def requeued(gh: Gh, repo: str, run: Record, last: datetime, now: datetime) -> str | None:
     """Start the jobs of one run that GitHub gave no machine again, when somebody waits for them."""
     # GitHub gives its times to the second: a run that ended in the second the last sweep began
@@ -288,6 +328,7 @@ def requeued(gh: Gh, repo: str, run: Record, last: datetime, now: datetime) -> s
         moment(run.get("updated_at")) < last,
         run.get("event") == PULL_RUNS["event"],
         lambda: on_open_pull(gh, repo, run),
+        lambda: replaced(gh, repo, run),
     )
     return queue_again(gh, repo, run, now) if waits else None
 

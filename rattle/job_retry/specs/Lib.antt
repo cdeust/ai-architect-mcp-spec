@@ -11,8 +11,8 @@ from std.Bool use Bool, cond, false, true
 from std.List use List, [], ◌∷◌
 from std.Option use Option, none, some
 from Rattle.job_retry.types use
-    AllFailed, Broken, Done, Evidence, Job, Kind, Nothing, OneJob, Person, Request, Run, Stopped,
-    Waited
+    AllFailed, Broken, Done, Evidence, Job, Kind, Newer, Nothing, OneJob, Person, Request, Run,
+    Stopped, Waited
 -- MEANING
 -- ---- One row
 
@@ -30,8 +30,19 @@ job it =
       (cond it.failed (cond it.only_waited Waited Broken)
         (cond (is_without_machine it) Stopped Broken))
 
+-- A later run of a pull request on this branch, unless GitHub says that it is that of another one.
+abbrev pub is_later_of_it : Newer → Bool
+is_later_of_it it =
+    both it.began_later
+      (both it.of_pull_request (both it.same_repository (cond it.of_another false true)))
+
+abbrev pub newer : Newer → Answer
+newer it = cond (is_later_of_it it) Yes No
+
 abbrev pub run : Run → Answer
-run it = cond it.swept_before No (cond it.of_pull_request (cond it.on_open_pull Yes No) Yes)
+run it =
+    cond it.swept_before No
+      (cond it.replaced No (cond it.of_pull_request (cond it.on_open_pull Yes No) Yes))
 
 abbrev pub again : Evidence → Request
 again it =
@@ -41,6 +52,9 @@ again it =
       Nothing
 
 -- ---- The whole run, of any number of jobs
+
+abbrev pub stands_for_it : Newer → Bool
+stands_for_it it = is_yes (newer it)
 
 abbrev pub is_stopped : Job → Bool
 is_stopped it = elim (job it) [ Done ↦ false | Waited ↦ false | Stopped ↦ true | Broken ↦ false ]
@@ -119,14 +133,37 @@ job_section = record {
   answer = job_answer;
 }
 
+abbrev pub newer_cells : Newer → List Bool
+newer_cells it = [ it.began_later, it.of_pull_request, it.same_repository, it.of_another ]
+
+abbrev pub newer_of : (cells : List Bool) → Newer
+newer_of cells = record {
+  began_later = get_or cells 0 false;
+  of_pull_request = get_or cells 1 false;
+  same_repository = get_or cells 2 false;
+  of_another = get_or cells 3 false;
+}
+
+abbrev pub newer_answer : (cells : List Bool) → List ℕ
+newer_answer cells = answer_name (newer (newer_of cells))
+
+abbrev pub newer_section : Section
+newer_section = record {
+  name = ascii "newer\t";
+  title = ascii "began_later\tof_pull_request\tsame_repository\tof_another\tnewer";
+  columns = 4;
+  answer = newer_answer;
+}
+
 abbrev pub run_cells : Run → List Bool
-run_cells it = [ it.swept_before, it.of_pull_request, it.on_open_pull ]
+run_cells it = [ it.swept_before, it.of_pull_request, it.on_open_pull, it.replaced ]
 
 abbrev pub run_of : (cells : List Bool) → Run
 run_of cells = record {
   swept_before = get_or cells 0 false;
   of_pull_request = get_or cells 1 false;
   on_open_pull = get_or cells 2 false;
+  replaced = get_or cells 3 false;
 }
 
 abbrev pub run_answer : (cells : List Bool) → List ℕ
@@ -135,8 +172,8 @@ run_answer cells = answer_name (run (run_of cells))
 abbrev pub run_section : Section
 run_section = record {
   name = ascii "run\t";
-  title = ascii "swept_before\tof_pull_request\ton_open_pull\trun";
-  columns = 3;
+  title = ascii "swept_before\tof_pull_request\ton_open_pull\treplaced\trun";
+  columns = 4;
   answer = run_answer;
 }
 
@@ -171,7 +208,7 @@ again_section = record {
 }
 
 abbrev pub table : List ℕ
-table = tables [ held_section, job_section, run_section, again_section ]
+table = tables [ held_section, job_section, newer_section, run_section, again_section ]
 
 -- The committed file is the table itself.
 abbrev pub output : List ℕ

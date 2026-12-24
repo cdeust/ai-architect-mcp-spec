@@ -67,7 +67,7 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ### A job that GitHub gave no machine starts again by itself
 
-- **A red run with nothing wrong in it no longer waits for a person.** GitHub cancelled 27 macOS jobs of this repository between 16 and 23 December 2026, after a quarter of an hour or more in the queue, ten of them between a merge and its release tag. `job-retry.yml` starts such a job again, with those that depend on it, on `main` and on the head of an open pull request, until GitHub's own end (30 days, 50 times). A job that failed on its machine is not started again, unless it depends on one that is: beside one, the jobs without a machine start one at a time. [The decision and its measures](docs/design/work-follows-its-input.md).
+- **A red run with nothing wrong in it no longer waits for a person.** GitHub cancelled 27 macOS jobs of this repository between 16 and 23 December 2026, after a quarter of an hour or more in the queue, ten of them between a merge and its release tag. `job-retry.yml` starts such a job again, with those that depend on it, on `main` and on the head of an open pull request, until GitHub's own end (30 days, 50 times). A job that failed on its machine is not started again, unless it depends on one that is: beside one, the jobs without a machine start one at a time. An older run that a newer one of the same pull request stands for is left alone: started again, it would cancel the newer one. [The decision and its measures](docs/design/work-follows-its-input.md).
 
 ### Rules on the whole document, without false refusals
 

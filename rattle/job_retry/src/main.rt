@@ -1,10 +1,11 @@
 //! What is started again after a run that failed, each decision for every combination of what GitHub says of it.
 //!
 //! `job` says what one job of the run is: done, failed, failed for the jobs it waits for, or stopped because GitHub
-//! found no machine for it. `run` says whether anyone waits for the run, and `again` what is asked of GitHub: nothing,
-//! one job with those that depend on it, or every failed job. Each is proved to be its specification.
-//! `proofs/Requests.antt` says what they come to together, over any number of jobs: a job that failed by itself is never
-//! asked for, and a run that GitHub runs no more never is.
+//! found no machine for it. `newer` says whether another run of the workflow stands for this one, `run` whether anyone
+//! waits for the run, and `again` what is asked of GitHub: nothing, one job with those that depend on it, or every
+//! failed job. Each is proved to be its specification. `proofs/Requests.antt` says what they come to together, over any
+//! number of jobs and of runs: a job that failed by itself is never asked for, a run that GitHub runs no more never is,
+//! and neither is one that would cancel a newer run.
 //!
 //! `main` is proved to write `specs.output` and nothing else. `scripts/ci_job_retry.table.tsv` is that output, and
 //! `scripts/ci_job_retry.py` reads each decision from there.
@@ -56,6 +57,28 @@ pub fn job(it: Job) -> Kind
     if it.cancelled && it.has_no_runner && it.has_no_step && it.no_machine { Kind::Stopped } else { Kind::Broken }
 }
 
+/// Another run of a workflow that lets the newer run of a pull request cancel the older one, on a branch of the same
+/// name.
+#[derive(Clone, Copy)]
+pub struct Newer {
+    began_later: bool,
+    /// A pull request started it, as it did this one.
+    of_pull_request: bool,
+    /// The branch is of the same repository, not that of the same name in a fork.
+    same_repository: bool,
+    /// GitHub gives the number of the pull request of each, and it is not the same: a branch can have one into each
+    /// base, and none cancels the run of another.
+    of_another: bool,
+}
+
+/// Whether it stands for this run, and says what this one would.
+#[total]
+pub fn newer(it: Newer) -> Answer
+    ensures { result ≡ specs.newer it }
+{
+    if it.began_later && it.of_pull_request && it.same_repository && !it.of_another { Answer::Yes } else { Answer::No }
+}
+
 /// Whether the run is looked into.
 #[derive(Clone, Copy)]
 pub struct Run {
@@ -64,13 +87,15 @@ pub struct Run {
     of_pull_request: bool,
     /// A pull request is open on its head.
     on_open_pull: bool,
+    /// A newer run stands for it. Started again, this one would be the last, and cancel that one.
+    replaced: bool,
 }
 
 #[total]
 pub fn run(it: Run) -> Answer
     ensures { result ≡ specs.run it }
 {
-    if it.swept_before || (it.of_pull_request && !it.on_open_pull) { Answer::No } else { Answer::Yes }
+    if it.swept_before || (it.of_pull_request && !it.on_open_pull) || it.replaced { Answer::No } else { Answer::Yes }
 }
 
 /// What is asked for the run: one thing, and never two.
@@ -172,12 +197,46 @@ impl Decision for JobTable {
     }
 }
 
+struct NewerTable;
+
+impl Decision for NewerTable {
+    ghost name = { specs.newer_section.name };
+    ghost title = { specs.newer_section.title };
+    ghost columns = { 4 };
+    ghost answer = { specs.newer_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "newer\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "began_later\tof_pull_request\tsame_repository\tof_another\tnewer"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        4
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        answer_name(newer(Newer {
+            began_later: cells[0],
+            of_pull_request: cells[1],
+            same_repository: cells[2],
+            of_another: cells[3],
+        }))
+    }
+}
+
 struct RunTable;
 
 impl Decision for RunTable {
     ghost name = { specs.run_section.name };
     ghost title = { specs.run_section.title };
-    ghost columns = { 3 };
+    ghost columns = { 4 };
     ghost answer = { specs.run_answer };
 
     #[total]
@@ -187,12 +246,12 @@ impl Decision for RunTable {
 
     #[total]
     fn title() -> &'static str {
-        "swept_before\tof_pull_request\ton_open_pull\trun"
+        "swept_before\tof_pull_request\ton_open_pull\treplaced\trun"
     }
 
     #[total]
     fn columns() -> usize {
-        3
+        4
     }
 
     #[total]
@@ -201,6 +260,7 @@ impl Decision for RunTable {
             swept_before: cells[0],
             of_pull_request: cells[1],
             on_open_pull: cells[2],
+            replaced: cells[3],
         }))
     }
 }
@@ -247,6 +307,7 @@ fn output() -> Vec<u8>
     let mut text = Vec::new();
     push_table::<TallyTable>(&mut text);
     push_table::<JobTable>(&mut text);
+    push_table::<NewerTable>(&mut text);
     push_table::<RunTable>(&mut text);
     push_table::<EvidenceTable>(&mut text);
     text

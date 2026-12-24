@@ -41,7 +41,7 @@ Refused: verification_policy/src/main.rt
          return Turn::First;
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -109,5 +109,5 @@
+@@ -134,5 +134,5 @@
          return Request::Person;
      }
 -    if it.several_stopped && !it.some_broken { Request::AllFailed } else { Request::OneJob }

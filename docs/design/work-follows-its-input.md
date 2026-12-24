@@ -126,7 +126,11 @@ architect-os runs). It starts at once: it waited already, and a place in the que
 - *Which job.* The three facts above, together. A job that ran has a machine and steps, so no
   failure of the code passes for one. A run cancelled whole, by a person or for a newer commit,
   ends `cancelled` and not `failure`, and is left as it is.
-- *Which run.* Those of `main`, and those of the head of an open pull request.
+- *Which run.* Those of `main`, and those of the head of an open pull request. Of a pull request, only
+  the last run of a workflow that lets a newer one cancel the older (`cancel-in-progress`): one that is
+  closed and opened again has a second run at the same head, and the first, started again, would be the
+  newer of the two and cancel it. The number of the pull request says which runs are of the same one, for a
+  branch can have one into each base.
 - *When it ends.* No number of ours: GitHub runs a run again for 30 days and 50 times, its limits,
   then the log names the run and says that a person starts a new one.
 - *What wakes it.* The end of every run of a workflow that asks for a macOS machine, and an

@@ -59,7 +59,7 @@ Refused: verification_policy/proofs/Judges.antt
  abbrev pub tried : Tried → Comes
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -109,5 +109,5 @@
+@@ -134,5 +134,5 @@
          return Request::Person;
      }
 -    if it.several_stopped && !it.some_broken { Request::AllFailed } else { Request::OneJob }
@@ -68,7 +68,7 @@ Refused: verification_policy/proofs/Judges.antt
  
 --- a/job_retry/specs/Lib.antt
 +++ b/job_retry/specs/Lib.antt
-@@ -38,5 +38,5 @@
+@@ -49,5 +49,5 @@
      cond it.some_stopped
        (cond (cond it.too_old true it.no_attempt_left) Person
 -        (cond (both it.several_stopped (cond it.some_broken false true)) AllFailed OneJob))
