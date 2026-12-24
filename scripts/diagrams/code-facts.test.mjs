@@ -76,8 +76,7 @@ describe("a constant that moves makes the committed pictures stale, and one that
     ["the repairs of a hosted Define", "packages/orchestration/src/handlers/define-findings.ts", "HOSTED_REVISIONS = 2", "HOSTED_REVISIONS = 5", [FLOW_PATH, RUN_PATH], "5 times at most"],
     ["the revisions of a Plan", "packages/orchestration/src/types/plan-review.ts", "MAX_PLAN_REVISIONS = 2", "MAX_PLAN_REVISIONS = 1", [RUN_PATH], "go back to A, once at most"],
     ["the retries of a judge's reply", "packages/orchestration/src/types/state/verification-plan.ts", "REVIEW_REPLY_RETRIES = 1", "REVIEW_REPLY_RETRIES = 2", [RUN_PATH], "asked for twice more"],
-    ["the part a session reads", "scripts/ci_review_parts.py", "PART_BYTES = 512 * 1024", "PART_BYTES = 256 * 1024", [CHANGE_VIEW_PATH], "parts of 256 KiB at most"],
-    ["the reviews of a pull request", "scripts/ci_review_runs.py", '"cap": 3,', '"cap": 4,', [CHANGE_VIEW_PATH], "gets 4 reviews at most"],
+    ["the reviews of a pull request", "scripts/ci_review_runs.py", '"cap": 3,', '"cap": 4,', [CHANGE_VIEW_PATH], "gets 4 reviews, and one more"],
   ];
   it.each(held)("%s", (_name, path, given, moved, stale, says) => {
     const text = REPO.read(path);

@@ -92,6 +92,15 @@ export function terms(rows, where, { role = "legend", x = IN, room = IN_W, fill 
   }));
 }
 
+/** Sentences that stand one beside the other: a dot before each. */
+export function bullets(says, where) {
+  const place = { x: PANEL.x + 20, room: PANEL.room - 20 };
+  return stack(says.map((each) => {
+    const words = prose(each, where, place);
+    return { height: words.height, draw: (y) => [`<circle cx="${PANEL.x + 6}" cy="${round(y + 13)}" r="4" fill="${PAPER.quiet}"/>`, ...words.draw(y)] };
+  }));
+}
+
 /** What one real request gives at this point: rows of who speaks, or of the id a text bears, and its words. */
 export function example({ title = "For example", says }, where) {
   return panel([

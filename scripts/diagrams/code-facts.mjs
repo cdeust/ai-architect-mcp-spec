@@ -19,7 +19,7 @@
 /** What one of these keys holds is evidence, an id or words quoted from a file, not a sentence written for a view. */
 const NOT_PROSE = new Set([
   "facts", "path", "symbol", "code", "tests", "absent", "example", "id", "stage", "practice", "roadmap", "package", "workflow",
-  "playbook", "edges", "repository", "commit", "live_runs",
+  "playbook", "edges", "repository", "commit", "live_runs", "runs", "job", "tools", "list",
 ]);
 /** The names that hold a digit and count nothing. */
 const NAMES = /\b(?:SHA-256|e2e)\b/g;

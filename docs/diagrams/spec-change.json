@@ -1,10 +1,9 @@
 {
   "facts": {
-    "part": { "path": "scripts/ci_review_parts.py", "symbol": "PART_BYTES" },
     "reviews": { "path": "scripts/ci_review_runs.py", "within": "\"claude-review.yml\": {", "symbol": "\"cap\"" }
   },
   "title": "How does a change get into main?",
-  "lead": "From a pull request to a tested main. GitHub does each step by itself; the names in the white boxes are the ones it shows on the pull request.",
+  "lead": "From a pull request to a tested main, step by step. A workflow is a file that tells GitHub which jobs to run; a box under a step names the jobs of one.",
   "steps": [
     {
       "by": "You", "title": "Open a pull request",
@@ -16,11 +15,12 @@
     },
     {
       "by": "GitHub", "title": "Prove the decisions",
-      "says": "Small programs decide what may enter main. They are written in Rattle, a language with a proof checker. Each program is proved again, its table is compared with the one in use, and weakened copies of it must be refused.",
-      "jobs": [{ "workflow": "gate.yml", "rows": [["gate-linux-proofs", "proves every program of the folder rattle/"]] }],
+      "says": "Small programs hold the rules of what may enter main, and a few rules of Spec itself. They are written in Rattle, a language with a proof checker. This job proves each program, compares its table with the one in use, and checks that weakened copies are refused. If main has already signed a proof of the very same files, that proof counts and the work is not done again.",
+      "jobs": [{ "workflow": "gate.yml", "rows": [["gate-linux-proofs", "every program of the folder rattle/ is proved"]] }],
       "code": [
-        { "path": ".github/workflows/gate-proof.yml", "symbol": "scripts/ci-rattle.sh" },
-        { "path": "scripts/ci-rattle.sh", "symbol": "rattle/weakened" }
+        { "path": ".github/workflows/gate-proof.yml", "symbol": "if: steps.name.outputs.run == ''\n        run: bash scripts/ci-rattle.sh prove " },
+        { "path": "scripts/ci-rattle.sh", "symbol": "  time prove //...\n  compare_tables\n" },
+        { "path": "scripts/ci-rattle.sh", "symbol": "    time refuse \"$patch\"\n" }
       ]
     },
     {
@@ -33,7 +33,7 @@
         ["perf", "the speed tests"],
         ["ci-contract", "the tests of these checks and of the robot"]
       ],
-      "also": "Then the gate plants small faults in the lines you changed. A fault that no test notices refuses the change.",
+      "also": "On Linux, the test then plants small faults in the lines you changed. A fault that no test notices refuses the change.",
       "jobs": [{
         "workflow": "gate.yml",
         "rows": [
@@ -41,83 +41,121 @@
           ["gate-linux-check", "runs one check"],
           ["gate-linux-lane", "plants its share of the faults"],
           ["gate-linux", "accepts or refuses all of it"],
-          ["gate-macos", "does this whole test again on a Mac"]
+          ["gate-macos", "runs the same checks on a Mac, without the planted faults"]
         ]
       }],
       "code": [
-        { "path": ".github/gate/judge.sh", "symbol": "git show" },
-        { "path": "scripts/gate/gate-acceptance.table.mjs", "symbol": "accounted_for" }
+        { "path": ".github/workflows/gate.yml", "job": "gate-macos", "symbol": "scripts/gate/gate.mjs\" checks\n" },
+        { "path": ".github/gate/judge.sh", "symbol": "rev=HEAD^1\n" },
+        { "path": ".github/gate/judge.sh", "symbol": "git show \"$commit:$file\" > \"$dest/$file\"" },
+        { "path": "scripts/gate/gate-acceptance.table.mjs", "symbol": "gate\t0\t0\t0\t0\t1\tundetected" }
       ]
     },
     {
       "by": "Claude", "title": "Read it, part by part",
-      "says": "Claude reads the whole change, whatever its size, in parts of {part:KiB} at most. The session that reads a part can change nothing. The change is approved only when every part is. One pull request gets {reviews} reviews at most. A small update of a dependency, made by the robot of GitHub, needs none.",
+      "says": "The first review reads the whole change, cut into parts, one session for each part. A later one reads what is new since. A session can read and change nothing. The change is approved only when every part is, and refused when a part cannot be read in full. A pull request gets {reviews} reviews, and one more when a label asks for it. A small update of a dependency, made by the robot of GitHub, needs none.",
       "jobs": [
         { "workflow": "claude-review-request.yml", "rows": [["request", "asks for the review"]] },
         {
           "workflow": "claude-review.yml",
           "rows": [
-            ["budget", "is there a review left"],
-            ["input", "cuts the change into parts"],
+            ["budget", "checks that a review is left"],
+            ["input", "cuts what is to be read into parts"],
             ["review", "one session reads one part"],
             ["publish", "writes the verdict"]
           ]
         }
       ],
       "code": [
-        { "path": "scripts/ci_review_decisions.py", "symbol": "every part was approved" },
-        { "path": ".github/workflows/claude-review.yml", "symbol": "Verdict approve" },
-        { "path": ".github/claude-review/resolver.py", "symbol": "low-risk dependency update, no review required" }
+        { "path": ".github/workflows/claude-review.yml", "job": "review", "symbol": "--allowedTools \"Read,Grep,Glob\"\n" },
+        { "path": "scripts/ci_review_input.py", "symbol": "given = last.left or whole" },
+        { "path": "scripts/ci_review_decisions.py", "symbol": "PROVED.answer(\"verdict\", input_complete, results_known, all_answered, all_approve, blocker_open)" },
+        { "path": "scripts/ci_review_decisions.table.tsv", "symbol": "verdict\t0\t1\t1\t1\t0\tblock" },
+        { "path": "scripts/ci_review_decisions.table.tsv", "symbol": "verdict\t1\t1\t1\t1\t0\tapprove" },
+        { "path": "scripts/ci_review_runs.py", "symbol": "\"label\": \"claude-rereview\"" },
+        { "path": ".github/claude-review/low_risk.py", "symbol": "LOW_RISK_UPDATES = frozenset({\"version-update:semver-minor\", \"version-update:semver-patch\"})" }
       ]
     },
     {
       "by": "Robot", "title": "Merge it",
-      "says": "A robot of main looks each time one of these ends:",
+      "says": "A robot of main looks each time one of these ends well:",
       "wakes": [["gate", "the test and the proof"], ["PR Review", "the reading by Claude"], ["Pipeline", "the older tests, below"]],
       "also": "It merges when Claude approved this very commit and these jobs passed on it:",
       "requires": [["gate-linux", "tested on Linux"], ["gate-linux-proofs", "decisions proved"], ["gate-macos", "tested on a Mac"]],
-      "stop": "the change is a draft, bears a hold label, has an open remark from a person, or conflicts with main",
-      "hand": "The owner merges by hand a change that comes from another copy of the repository, or that touches what judges the changes.",
+      "holds": [
+        {
+          "title": "It waits when",
+          "rows": [
+            ["hold_draft", "the pull request is a draft"],
+            ["hold_closed", "it is closed"],
+            ["hold_title", "its title says not to merge it"],
+            ["hold_label", "a label says to hold it"],
+            ["hold_unapproved", "Claude has not approved this commit"],
+            ["hold_open_thread", "a remark of someone of the project is still open"]
+          ]
+        },
+        {
+          "title": "It wants main merged into the branch, then a new test, when",
+          "rows": [
+            ["hold_stale", "the change conflicts with main, or main now holds rules the test did not see"],
+            ["hold_other_base", "the test was not made against main"],
+            ["hold_other_judges", "the test ran with rules the change itself had touched"]
+          ]
+        },
+        {
+          "title": "It wants its job run again when",
+          "rows": [["refuse_old_rules", "main got other rules for a merge while it looked"]]
+        },
+        {
+          "title": "The owner merges by hand",
+          "rows": [["hold_by_hand", "a change that touches what judges the changes"]],
+          "also": ["a change from another copy of the repository", "a larger update of a dependency, by the robot of GitHub"]
+        }
+      ],
       "jobs": [
         { "workflow": "pipeline-after-merge.yml", "rows": [["pipeline", "starts the robot, then the tests of main"]] },
         { "workflow": "pipeline-post-merge.yml", "rows": [["resolve", "looks, then merges or waits"], ["close-issues", "closes what the change settles"]] }
       ],
       "code": [
-        { "path": ".github/claude-review/resolver.py", "symbol": "hold_draft" },
-        { "path": ".github/claude-review/resolver.py", "symbol": "hold_label" },
-        { "path": ".github/claude-review/resolver.py", "symbol": "hold_open_thread" },
-        { "path": ".github/claude-review/resolver.py", "symbol": "hold_unapproved" },
-        { "path": ".github/claude-review/resolver.py", "symbol": "hold_by_hand" },
-        { "path": ".github/claude-review/merge_result.py", "symbol": "class Conflict" }
+        { "path": ".github/workflows/pipeline-after-merge.yml", "job": "pipeline", "symbol": "&& github.event.workflow_run.conclusion == 'success'\n" },
+        { "path": ".github/claude-review/resolver.py", "symbol": "outcome = merge_outcome(judged.pr, judged.asked())" },
+        { "path": ".github/claude-review/merge_result.py", "symbol": "class Conflict(ValueError):" },
+        { "path": ".github/claude-review/pull_request.py", "symbol": "\"PR head repository differs\"" }
       ]
     },
     {
       "by": "GitHub", "title": "Test main again",
-      "says": "What main holds after the merge is tested as a user gets it, on Linux, macOS and Windows. A version is tagged only when all of it passed.",
+      "says": "What main holds after the merge is tested again on Linux. The server is started and the plugin installed on macOS and Windows too. A version is tagged only when all of it passed.",
+      "last": { "workflow": "pipeline-post-merge.yml", "job": "tag", "apart": ["proof-record"] },
       "jobs": [
         {
           "workflow": "pipeline-post-merge.yml",
           "rows": [
             ["contract", "reads which commands to run"],
             ["unit", "every test"],
-            ["proofs", "the decisions, proved again"],
+            ["proofs", "the decisions, proved or already proved"],
             ["proof-record", "signs that they were proved"],
             ["regression", "tests of the CI, and of the speed"],
             ["e2e", "starts the packaged server"],
-            ["environment", "starts the server on each system"],
+            ["environment", "starts the server on each system; on macOS and Windows, runs every test too"],
             ["install", "installs the plugin on each system"],
-            ["proof-stands", "is the proof about this commit"],
+            ["proof-stands", "checks that the proof is about this commit"],
             ["tag", "tags the version when it is a new one"]
           ]
         },
         { "workflow": "pipeline-after-merge.yml", "rows": [["receipt", "signs which tests passed, for the record"]] }
       ],
-      "code": [{ "path": ".github/workflows/pipeline-post-merge.yml", "symbol": "os: [ubuntu-latest, macos-latest, windows-latest]" }]
+      "code": [
+        { "path": ".github/workflows/pipeline-post-merge.yml", "job": "environment", "symbol": "os: [ubuntu-latest, macos-latest, windows-latest]" },
+        { "path": ".github/workflows/pipeline-post-merge.yml", "job": "install", "symbol": "os: [ubuntu-latest, macos-latest, windows-latest]" },
+        { "path": ".github/workflows/pipeline-post-merge.yml", "job": "proof-stands", "symbol": "test \"$PROOFS_RESULT\" = success\n" },
+        { "path": "ci.json", "symbol": "{ [ \\\"$CI_OS\\\" = linux ] || { npm install -g pnpm@10.34.9 && pnpm install --frozen-lockfile && pnpm build && pnpm test && " }
+      ]
     }
   ],
   "beside": {
     "title": "What else runs",
-    "code": [{ "path": ".github/workflows/pipeline-after-merge.yml", "symbol": "protection requires the Pipeline's `merge` check" }],
+    "code": [{ "path": ".github/workflows/pipeline.yml", "job": "merge", "symbol": "needs: [contract, unit, regression, e2e, environment, install]\n" }],
     "workflows": [
       ["pipeline.yml", "the older tests: GitHub refuses a merge until its job named merge passes"],
       ["job-retry.yml", "starts a job again when GitHub had no machine for it"],

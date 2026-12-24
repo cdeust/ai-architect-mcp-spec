@@ -23,9 +23,14 @@ export const NextActionSchema = z.discriminatedUnion("kind", [
   DoneActionSchema,
 ]);`;
 
-/** A repository of its own: the named packages, each with its dependencies, the actions, one proved program and one file a step names. */
+/** A repository of its own: the named packages, each with its dependencies, the actions, one proved program, a server that starts git, and one file a step names. */
 function fake(packages) {
-  const files = { "src/step.ts": "export function go() {}", [ACTIONS_PATH]: ACTIONS, [PROOFS_PATH]: "holds\ttable.tsv\n" };
+  const files = {
+    "src/step.ts": "export function go() {}", [ACTIONS_PATH]: ACTIONS, [PROOFS_PATH]: "holds\ttable.tsv\n",
+    "src/profiles.ts": 'export const PROFILES = ["all", "few"] as const;\nexport const FEW = [\n  "look",\n] as const;\n',
+    "few.json": '{ "args": ["--profile", "few"] }', "all.json": "{}",
+    [SERVER]: 'import { execFile } from "node:child_process";\nexecFile("git");\n',
+  };
   for (const [folder, dependencies] of Object.entries(packages)) {
     files[`packages/${folder}/package.json`] = JSON.stringify({
       name: `@x/${folder}`,
@@ -39,9 +44,15 @@ const CODE = [{ path: "src/step.ts", symbol: "go()" }];
 const step = (more) => ({ by: "Host", title: "S", says: "does it.", code: CODE, ...more });
 const PROOFS_PATH = STRUCTURE.architecture.proofs.path;
 const PROOFS = { path: PROOFS_PATH, title: "Proved", says: "Tables.", groups: [{ title: "Read by a", programs: [["holds", "must it wait"]] }] };
+const SERVER = "packages/mcp-server/src/index.ts";
+const STARTS = {
+  path: "src/profiles.ts", title: "Starts", says: "One word.", code: [{ symbol: "export const FEW" }],
+  profiles: [{ profile: "all", says: "All of it.", hosts: [["H", "all.json"]] }, { profile: "few", says: "A few.", list: "FEW", tools: ["look"], hosts: [["K", "few.json"]] }],
+};
+const REACHES = [{ path: SERVER, symbol: 'execFile("git")' }];
 const structure = (layers, steps = []) => ({
-  architecture: { title: "Which?", lead: "L.", proofs: PROOFS, layers: layers.map((names) => ({ title: "R", packages: names.map((name) => ({ package: name, says: name })) })) },
-  run: { title: "Who?", lead: "Lead.", parts: [{ title: "P", steps }] },
+  architecture: { title: "Which?", lead: "L.", starts: STARTS, proofs: PROOFS, layers: layers.map((names) => ({ title: "R", packages: names.map((name) => ({ package: name, says: name })) })) },
+  run: { title: "Who?", lead: "Lead.", reaches: REACHES, parts: [{ title: "P", steps }] },
 });
 
 describe("the committed structure", () => {
@@ -68,7 +79,8 @@ describe("the committed structure", () => {
     ]);
     drawn.architecture.layers[0].draft = { says: "enters." };
     expect(architectureDescription(drawn, repo)).toBe(
-      "Which? L. Layer 1, R: a may use b (2), c (3). A draft: enters. Layer 2, R: b may use c (3). Layer 3, R: c may use no other package. Proved: Tables. Read by a: holds, must it wait.",
+      "Which? L. Layer 1, R: a may use b (2), c (3). A draft: enters. Layer 2, R: b may use c (3). Layer 3, R: c may use no other package. " +
+      "Starts: One word. all: All of it. Started by: H. few: A few. Started by: K. Tools: look. Proved: Tables. Read by a: holds, must it wait.",
     );
     expect(runDescription(drawn)).toBe("Who? Lead. 1, the host, S: does it. Host sends go. Stops if it cannot. 2, you, S: does it. A, then B, then C. Again. ask_user, ask; done, end.");
   });
@@ -101,7 +113,7 @@ describe("the images of the structure", () => {
       const texts = textsOf(groupOf(svg, `step-${index + 1}`));
       expect(texts.slice(0, 2)).toEqual([String(index + 1), { Host: "THE HOST", Spec: "SPEC", You: "YOU" }[each.by]]);
       const said = texts.join(" ");
-      for (const words of [each.title, each.says, ...(each.exchange ?? []).map((one) => one.carries), ...(each.chain ? [each.back] : []), ...(each.actions ?? []).flat(), ...(each.example?.says ?? []).flat()]) expect(said, each.title).toContain(words);
+      for (const words of [each.title, each.says, ...(each.exchange ?? []).map((one) => one.carries), ...(each.chain ? [each.back] : []), ...(each.stop ? [each.stop] : []), ...(each.actions ?? []).flat(), ...(each.example?.says ?? []).flat()]) expect(said, each.title).toContain(words);
     });
   });
 
@@ -144,6 +156,21 @@ describe("a structure the code contradicts is refused, by name", () => {
     const drafted = structure([["a"], ["b"]]);
     drafted.architecture.layers[0].draft = { says: "x", path: "src/step.ts", symbol: "stop()" };
     expect(codes(drafted)).toEqual(["STRUCTURE_SYMBOL_ABSENT src/step.ts:stop()"]);
+  });
+
+  it("a way to start the server the code does not offer, that a host does not ask for, or whose tools are others", () => {
+    const started = (change) => {
+      const drawn = structuredClone(structure([["a"], ["b"]]));
+      change(drawn.architecture.starts);
+      return codes(drawn);
+    };
+    expect(started((starts) => starts.profiles.push({ profile: "none", says: "x" }))).toEqual(["STRUCTURE_STARTS_DIFFER src/profiles.ts: all, few, none is not all, few"]);
+    expect(started((starts) => { starts.profiles[1].tools = ["touch"]; })).toEqual(["STRUCTURE_TOOLS_DIFFER src/profiles.ts, FEW: touch is not look"]);
+    expect(started((starts) => { starts.profiles[0].hosts = [["K", "few.json"]]; })).toEqual(["STRUCTURE_START_DIFFERS few.json: all is not few"]);
+    expect(started((starts) => { starts.profiles[1].hosts = [["H", "all.json"], ["G", "gone.json"]]; })).toEqual([
+      "STRUCTURE_START_DIFFERS all.json: few is not all", "STRUCTURE_START_DIFFERS gone.json: few is not nothing",
+    ]);
+    expect(started((starts) => { starts.code = [{ symbol: "return all" }]; })).toEqual(["STRUCTURE_SYMBOL_ABSENT src/profiles.ts:return all"]);
   });
 
   it("a list of actions that is not the one a host gets, and an example no file holds", () => {

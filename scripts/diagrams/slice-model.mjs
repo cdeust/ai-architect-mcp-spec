@@ -16,6 +16,8 @@
  */
 
 import { parseSync } from "vite";
+import { codeOf } from "./code-line.mjs";
+import { checkOrder, stageOfFile } from "./run-order.mjs";
 
 export const STATUSES = ["ready", "gap", "next"];
 export const COLUMNS = ["Plan", "Design", "Build", "Test", "Deploy", "Maintain"];
@@ -36,7 +38,7 @@ const KEYS = {
   playbook: ["title", "pdf", "sha256", "figure", "outside_figure"],
   practice: ["id", "title", "column", "pages", "outside"],
   edge: ["from", "to", "kind"],
-  stage: ["id", "number", "title", "owner", "text", "example"],
+  stage: ["id", "number", "title", "owner", "runs", "text", "example"],
   example: ["path", "title", "says"],
   architect_os: ["repository", "commit", "note"],
   capability: ["id", "stage", "title", "status", "practice", "page", "code", "tests", "gap", "absent", "roadmap", "missing"],
@@ -143,6 +145,18 @@ function checkStages(slice, repo, errors) {
   }
 }
 
+/** The stages go through a run in the order of the code, and a capability stands in the one whose part of the run its code is the handler of. */
+function checkRuns(slice, repo, errors) {
+  checkOrder(slice.stages.flatMap((stage) => stage.runs ?? []), repo, { code: "SLICE_RUN_ORDER_DIFFERS", where: "stages" }, errors);
+  const stageOf = new Map(slice.stages.flatMap(({ id, runs = [] }) => runs.map((each) => [each, id])));
+  slice.capabilities.forEach((cap, index) => {
+    for (const { path } of isList(cap.code) ? cap.code.filter((entry) => isText(entry?.path)) : []) {
+      const stage = stageOf.get(stageOfFile(repo, path));
+      if (stage !== undefined && stage !== cap.stage) errors.push({ code: "CAPABILITY_OUTSIDE_ITS_STAGE", where: `capabilities[${index}]: ${path} runs in ${stage}` });
+    }
+  });
+}
+
 /** The directories of the vitest projects the root config lists: a test elsewhere is never run. */
 export function vitestProjects(repo) {
   const text = repo.read(VITEST_ROOT);
@@ -162,7 +176,7 @@ function checkCode(entry, where, repo, errors) {
   if (!SAFE_PATH.test(entry.path)) errors.push({ code: "SLICE_BAD_PATH", where });
   const text = repo.read(entry.path);
   if (text === undefined) errors.push({ code: "EVIDENCE_MISSING_FILE", where: `${where}:${entry.path}` });
-  else if (!isText(entry.symbol) || !text.includes(entry.symbol)) errors.push({ code: "EVIDENCE_SYMBOL_ABSENT", where: `${where}:${entry.symbol}` });
+  else if (!isText(entry.symbol) || !codeOf(entry.path, text).includes(entry.symbol)) errors.push({ code: "EVIDENCE_SYMBOL_ABSENT", where: `${where}:${entry.symbol}` });
   return text;
 }
 
@@ -392,6 +406,7 @@ export function validateSlice(slice, repo) {
   const practiceIds = unique(slice.practices, "practices", errors);
   checkEdges(slice, practiceIds, errors);
   checkStages(slice, repo, errors);
+  checkRuns(slice, repo, errors);
   unique(slice.stages, "stages", errors);
   unique(slice.capabilities, "capabilities", errors);
   const specStages = new Set([...slice.stages.filter((s) => s.owner === "spec").map((s) => s.id), PAIRED_STAGE]);

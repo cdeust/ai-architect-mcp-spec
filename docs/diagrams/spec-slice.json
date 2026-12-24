@@ -51,7 +51,8 @@
   ],
   "stages": [
     { "id": "analyse", "number": 1, "title": "Analyse", "owner": "spec",
-      "text": "Spec reads the request and asks you what it leaves open.",
+      "runs": ["banner", "preflight", "context_detection", "input_analysis", "feasibility_gate", "clarification"],
+      "text": "Spec reads the request, has Codebase read your code when you name a folder, and asks you what is left open.",
       "example": {
         "path": "packages/mcp-server/src/__tests__/fixtures/define-delivery-command.json",
         "says": [
@@ -61,6 +62,7 @@
         ]
       } },
     { "id": "verify", "number": 2, "title": "Verify the PRD", "owner": "spec",
+      "runs": ["budget", "section_generation", "jira_generation", "file_export", "self_check"],
       "text": "The PRD says what to build. Each section is drafted, checked by rules, then judged by independent reviewers. A planning run asks you about each finding. A hosted run, a job on GitHub, asks nobody: the drafter repairs them, {hosted_revisions:times} at most.",
       "example": {
         "path": "packages/mcp-server/src/__tests__/fixtures/define-delivery-command.json",
@@ -70,6 +72,7 @@
         ]
       } },
     { "id": "define-plan", "number": 3, "title": "Define and Plan", "owner": "spec",
+      "runs": ["implementation_gate", "finalize"],
       "text": "You accept the Define, the reviewed specification. From it, one model drafts the Plan, the changes to make, and another one reviews it.",
       "example": {
         "path": "packages/mcp-server/src/__tests__/fixtures/planning-host.ts",
@@ -94,28 +97,12 @@
         "mentions": "clarifications" }]
     },
     {
-      "id": "intent-artifact", "stage": "define-plan", "title": "The accepted intent, written beside the PRD",
-      "status": "ready", "practice": "capture-intent", "page": 12,
-      "code": [
-        { "path": "packages/orchestration/src/intent-artifact.ts", "symbol": "renderIntentArtifact" },
-        { "path": "packages/orchestration/src/handlers/file-export.ts", "symbol": "intent.md" }
-      ],
-      "tests": [
-        { "path": "packages/orchestration/src/__tests__/file-export.test.ts",
-          "title": "exports a verified intent.md alongside 01-prd.md for accepted_intent_v1 runs and fails closed on digest drift",
-          "mentions": "renderIntentArtifact" },
-        { "path": "packages/mcp-server/src/__tests__/planning-surface.test.ts",
-          "title": "exports a verified intent.md receipt alongside 01-prd.md on accepted_intent_v1 runs and omits it on legacy runs",
-          "mentions": "intent.md" }
-      ]
-    },
-    {
-      "id": "codebase-grounding", "stage": "analyse", "title": "The PRD compared with the graph of the code, as advice",
-      "status": "ready", "practice": "requirements-design", "page": 16,
-      "code": [{ "path": "packages/orchestration/src/handlers/self-check-prd-validation.ts", "symbol": "validate_prd_against_graph" }],
-      "tests": [{ "path": "packages/orchestration/src/__tests__/self-check-prd-validation.test.ts",
-        "title": "validation failure is advisory — self-check still completes, no report attached",
-        "mentions": "validate_prd_against_graph" }]
+      "id": "request-grounding", "stage": "analyse", "title": "The request placed in the graph of your code",
+      "status": "ready",
+      "code": [{ "path": "packages/orchestration/src/handlers/input-analysis.ts", "symbol": "tool_name: \"prepare_prd_input\"," }],
+      "tests": [{ "path": "packages/orchestration/src/__tests__/runner.test.ts",
+        "title": "input_analysis: prepare_prd_input result stores grounding then advances to clarification compose",
+        "mentions": "codebase_grounding" }]
     },
     {
       "id": "section-feedback", "stage": "verify", "title": "Drafts checked by rules, then retried",
@@ -132,6 +119,38 @@
       "tests": [{ "path": "packages/mcp-server/src/__tests__/validation-response-budget.test.ts",
         "title": "validate_prd_document pages the report of a whole document",
         "mentions": "validate_prd_document" }]
+    },
+    {
+      "id": "intent-artifact", "stage": "verify", "title": "The accepted intent, written beside the PRD",
+      "status": "ready", "practice": "capture-intent", "page": 12,
+      "code": [
+        { "path": "packages/orchestration/src/intent-artifact.ts", "symbol": "renderIntentArtifact" },
+        { "path": "packages/orchestration/src/handlers/file-export.ts", "symbol": "intent.md" }
+      ],
+      "tests": [
+        { "path": "packages/orchestration/src/__tests__/file-export.test.ts",
+          "title": "exports a verified intent.md alongside 01-prd.md for accepted_intent_v1 runs and fails closed on digest drift",
+          "mentions": "renderIntentArtifact" },
+        { "path": "packages/mcp-server/src/__tests__/planning-surface.test.ts",
+          "title": "exports a verified intent.md receipt alongside 01-prd.md on accepted_intent_v1 runs and omits it on legacy runs",
+          "mentions": "intent.md" }
+      ]
+    },
+    {
+      "id": "write-receipts", "stage": "verify", "title": "Files written against a receipt",
+      "status": "ready",
+      "code": [{ "path": "packages/orchestration/src/handlers/file-export.ts", "symbol": "file_written" }],
+      "tests": [{ "path": "packages/mcp-server/src/__tests__/write-file-integrity-stdio.test.ts",
+        "title": "reads a write back in pages, checks it, and has its file_written accepted only with the digest of its content",
+        "mentions": "file_written" }]
+    },
+    {
+      "id": "codebase-grounding", "stage": "verify", "title": "The PRD compared with the graph of the code, as advice",
+      "status": "ready", "practice": "requirements-design", "page": 16,
+      "code": [{ "path": "packages/orchestration/src/handlers/self-check-prd-validation.ts", "symbol": "validate_prd_against_graph" }],
+      "tests": [{ "path": "packages/orchestration/src/__tests__/self-check-prd-validation.test.ts",
+        "title": "validation failure is advisory — self-check still completes, no report attached",
+        "mentions": "validate_prd_against_graph" }]
     },
     {
       "id": "claim-judges", "stage": "verify", "title": "Claims judged by a panel of judges",
@@ -250,14 +269,6 @@
           "title": "holds a proposal at each bound and refuses one past it",
           "mentions": "isRepositoryPath" }
       ]
-    },
-    {
-      "id": "write-receipts", "stage": "define-plan", "title": "Files written against a receipt",
-      "status": "ready",
-      "code": [{ "path": "packages/orchestration/src/handlers/file-export.ts", "symbol": "file_written" }],
-      "tests": [{ "path": "packages/mcp-server/src/__tests__/write-file-integrity-stdio.test.ts",
-        "title": "reads a write back in pages, checks it, and has its file_written accepted only with the digest of its content",
-        "mentions": "file_written" }]
     },
     {
       "id": "review-dossier", "stage": "define-plan", "title": "The file a reviewer of the code needs",

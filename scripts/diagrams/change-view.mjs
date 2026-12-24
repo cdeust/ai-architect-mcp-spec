@@ -5,7 +5,7 @@
  * GitHub shows for it, then the workflows that run beside the steps.
  */
 
-import { PANEL, card, cardView, panel, prose, space, stops, terms } from "./card-kit.mjs";
+import { PANEL, bullets, card, cardView, panel, prose, space, terms } from "./card-kit.mjs";
 import { PAPER } from "./svg-kit.mjs";
 import { CHANGE_ACTORS, CHANGE_PATH, besideRows, shownName } from "./change-model.mjs";
 
@@ -21,15 +21,20 @@ function jobsPanel({ workflow, rows }, repo) {
   ]);
 }
 
+/** What holds a merge, under what lifts it; the names the resolver gives them stay in the source. */
+const holdRows = ({ rows, also = [] }) => [...rows.map(([, says]) => says), ...also];
+const holdPanel = (group) => panel([
+  prose(group.title, "holds", { ...PANEL, role: "legend", fill: PAPER.gap }), space(2), bullets(holdRows(group), "holds"),
+], PAPER.gapWash);
+
 function stepCard(step, number, repo) {
-  const { by, title, says, checks, wakes, also, requires, stop, hand, jobs = [] } = step;
+  const { by, title, says, checks, wakes, also, requires, holds = [], jobs = [] } = step;
   const shown = [
     checks && rowsPanel(checks, title),
     wakes && rowsPanel(wakes, title),
     also && prose(also, title),
     requires && rowsPanel(requires, title),
-    stop && stops(stop, title),
-    hand && panel([prose(hand, title, PANEL)], PAPER.accentWash),
+    ...holds.map(holdPanel),
     ...jobs.map((each) => jobsPanel(each, repo)),
   ].filter(Boolean);
   return card({
@@ -52,10 +57,10 @@ function besideCard(change, repo) {
 const inWords = (rows) => rows.map(([name, says]) => `${name}, ${says}`).join("; ");
 
 /** What a step shows, in words. */
-function stepInWords({ checks, wakes, also, requires, stop, hand, jobs = [] }) {
+function stepInWords({ checks, wakes, also, requires, holds = [], jobs = [] }) {
   return [
     checks && `${inWords(checks)}.`, wakes && `${inWords(wakes)}.`, also, requires && `${inWords(requires)}.`,
-    stop && `Stops if ${stop}.`, hand, ...jobs.map(({ rows }) => `Jobs: ${inWords(rows)}.`),
+    ...holds.map((group) => `${group.title}: ${holdRows(group).join("; ")}.`), ...jobs.map(({ rows }) => `Jobs: ${inWords(rows)}.`),
   ].filter(Boolean).join(" ");
 }
 

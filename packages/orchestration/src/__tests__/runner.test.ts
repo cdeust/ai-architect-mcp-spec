@@ -173,6 +173,7 @@ describe("pipeline runner — emit_message coalescing", () => {
     }
   });
 
+  // spec-slice: request-grounding
   it("input_analysis: prepare_prd_input result stores grounding then advances to clarification compose", () => {
     const issued = issueAnalyze("/x");
     const indexCid =
