@@ -288,14 +288,18 @@ def requeued(gh: Gh, repo: str, run: Record, last: datetime, now: datetime) -> s
 
 
 def sweep(gh: Gh, repo: str, now: datetime) -> Iterator[tuple[bool, str]]:
-    """What was done for each run, and whether it could be: a run GitHub refuses stops no other."""
+    """What was done for each run, and whether it could be.
+
+    A run that GitHub refuses, or gives in a form that this program cannot read, stops no other: it is named, and the
+    sweep fails, so the next one reads it again.
+    """
     since = now - REOPENED
     last = last_sweep(gh, repo) or since
     for of in (MAIN_RUNS, PULL_RUNS):
         for run in ended_runs(gh, repo, of, since, now):
             try:
                 done = requeued(gh, repo, run, last, now)
-            except (RetryError, subprocess.SubprocessError) as error:
+            except Exception as error:  # any: one kind left out would stop every later sweep at this run
                 yield False, f"::error title=Job retry::run {run['id']}: {type(error).__name__}"
             else:
                 if done:

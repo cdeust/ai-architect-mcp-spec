@@ -280,7 +280,9 @@ class WhatStartsAgain(unittest.TestCase):
                 proved = type(retry.PROVED)(other_table)
             with self.subTest(row=row, other=other), mock.patch.object(retry, "PROVED", proved):
                 if expected is None:
-                    self.assertRaises(LookupError, swept, GitHub([run(1, [job(11)])]))
+                    api = GitHub([run(1, [job(11)])])
+                    self.assertEqual(swept(api), ["::error title=Job retry::run 1: LookupError"])
+                    self.assertEqual(api.started, [])
                 else:
                     self.started([run(1, [job(11)])], expected)
 
@@ -452,15 +454,16 @@ class WhatFails(unittest.TestCase):
             self.assertEqual(retry.main(), 0)
 
     def test_a_shape_github_does_not_document_is_an_error_of_that_run(self):
-        for name, one in (
-            ("a job without an identity", run(1, [{**job(11), "id": None}])),
-            ("a head that is no commit", run(1, [job(11)], head_sha="main")),
-            ("no time of its end", run(1, [job(11)], updated_at=None)),
+        for name, one, kind in (
+            ("a job without an identity", run(1, [{**job(11), "id": None}]), "RetryError"),
+            ("a head that is no commit", run(1, [job(11)], head_sha="main"), "RetryError"),
+            ("no time of its end", run(1, [job(11)], updated_at=None), "RetryError"),
+            ("a time of its end in words", run(1, [job(11)], updated_at="yesterday"), "ValueError"),
         ):
             with self.subTest(name):
                 api = GitHub([one, run(2, [job(12)])])
                 lines = swept(api)
-                self.assertEqual(lines[0], "::error title=Job retry::run 1: RetryError")
+                self.assertEqual(lines[0], f"::error title=Job retry::run 1: {kind}")
                 self.assertEqual(api.started, ["actions/jobs/12/rerun"])
 
     def test_a_list_that_is_not_runs_ends_the_sweep(self):

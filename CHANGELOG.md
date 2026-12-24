@@ -68,7 +68,7 @@ What the entries below say of a number of rounds, attempts, turns, characters, s
 
 ### A finding left open holds the merge
 
-- **The resolver reads the review threads.** Pull request 513 merged by itself 41 minutes after a reviewer had left four findings on it: the gate and the Claude review both passed, and nothing read the threads. An unresolved thread opened by the owner, a member or a collaborator now holds the merge, and the log names each place. A stranger's comment holds nothing.
+- **The resolver reads the review threads.** Pull request 513 merged by itself 41 minutes after a reviewer had left four findings on it: the gate and the Claude review both passed, and nothing read the threads. An unresolved thread opened by the owner, a member or a collaborator now holds the merge, and the log names each place. A stranger's comment holds nothing. An answer of GitHub that lacks a part of the threads holds it too.
 
 ### The gate takes the time of a small change, whatever the change
 
@@ -79,7 +79,7 @@ What the entries below say of a number of rounds, attempts, turns, characters, s
 
 ### A job that GitHub gave no machine starts again by itself
 
-- **A red run with nothing wrong in it no longer waits for a person.** GitHub cancelled 27 macOS jobs of this repository between 16 and 23 December 2026, after a quarter of an hour or more in the queue, ten of them between a merge and its release tag. `job-retry.yml` starts such a job again, with those that depend on it, on `main` and on the head of an open pull request, until GitHub's own end (30 days, 50 times). A job that failed on its machine is not started again, unless it depends on one that is: beside one, the jobs without a machine start one at a time. [The decision and its measures](docs/design/work-follows-its-input.md).
+- **A red run with nothing wrong in it no longer waits for a person.** GitHub cancelled 27 macOS jobs of this repository between 16 and 23 December 2026, after a quarter of an hour or more in the queue, ten of them between a merge and its release tag. `job-retry.yml` starts such a job again, with those that depend on it, on `main` and on the head of an open pull request, until GitHub's own end (30 days, 50 times). A job that failed on its machine is not started again, unless it depends on one that is: beside one, the jobs without a machine start one at a time. [The decision and its measures](docs/design/work-follows-its-input.md). A run that GitHub gives in a form the program cannot read is named and the sweep fails, but the other runs are still dealt with: one such run stopped every later sweep.
 
 ### Every reference a request cites has an answer
 

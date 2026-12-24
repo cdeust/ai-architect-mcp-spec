@@ -374,6 +374,12 @@ class MergeRuleTests(unittest.TestCase):
                 api.page_of_threads = lambda _, answer=answer: answer
                 self.held(api, "GitHub returned no review threads")
 
+    def test_an_answer_that_lacks_a_part_of_the_threads_does_not_merge(self):
+        api = FakeGitHub(comments=[comment("approve")])
+        whole = api.page_of_threads
+        api.page_of_threads = lambda *asked: {**whole(*asked), "errors": [{"message": "x"}]}
+        self.held(api, "GitHub returned a part of the review threads")
+
     def test_a_head_that_advanced_after_its_gate_holds(self):
         api = FakeGitHub(comments=[comment("approve")])
         api.pr["head"]["sha"] = OLD_HEAD
