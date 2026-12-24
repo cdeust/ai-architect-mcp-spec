@@ -8,7 +8,9 @@ git and the REST API say. What they say decides nothing but that, and no caller 
 
 Each program loads it by its path, for they run isolated (python3 -I). A script or a step starts it before a command
 whose output nobody takes, `python3 -I scripts/lib/github_silence.py git fetch …`: the command has the input, the output
-and the exit code of this one, and what it says of its errors is read and then written.
+and the exit code of this one, and what it says of its errors is read and then written. A step that needs that output
+starts its command itself, keeps what it says of its errors, and has it judged when it failed: `python3 -I
+scripts/lib/github_silence.py --said gh < file`, or `--said git`, for ssh too.
 """
 
 from collections.abc import Mapping
@@ -45,21 +47,41 @@ BROKE = "Something went wrong while executing your query"
 # How `gh` 2.89.0 ends when it has no token, and asks nothing.
 NO_TOKEN = "GH_TOKEN environment variable"
 # The words by which git, and a step that asked, say that a service did not answer. What they write besides, that a
-# version, a file, a commit or a right is missing, holds none of them.
-# sources: the annotations of the jobs that GitHub lost from 24 November to 24 December 2026 (138678334331 and
-# 155583601185 of this repository, 138688353540 of cdeust/ai-architect-mcp-codebase, 149208933733, 155416347138 and
-# 155424470322 of cdeust/architect-os); what git 2.43.0 writes, by https and by ssh, when a server refuses the
-# connection, resets it, closes it before its answer or in the middle of it, or goes silent (measured on 24 December
-# 2026 against a server on the same machine, and played again by scripts/tests/test_ci_no_answer_of_git.py); the names
-# of errors in https://nodejs.org/api/errors.html#common-system-errors; "Failed to resolve action download info",
-# which the runner writes for an answer that is no refusal, in https://github.com/actions/runner,
-# src/Runner.Worker/ActionManager.cs.
+# version, a file, a commit or a right is missing, holds none of them. The image of an action has one message for both,
+# so one that is not there is asked for again too, until GitHub's own end.
+# sources, read or measured on 24 December 2026:
+# - the annotations of the jobs that GitHub lost from 24 November to 24 December 2026 (138678334331 and 155583601185 of
+#   this repository, 138688353540 of cdeust/ai-architect-mcp-codebase, 149208933733, 155416347138 and 155424470322 of
+#   cdeust/architect-os);
+# - what git 2.43.0 wrote by ssh, by http, and by https with OpenSSL and with GnuTLS, when a server on the same machine
+#   refused the connection, reset it, closed it before its answer, in the handshake of TLS or in the middle of its
+#   answer, or went silent. scripts/tests/test_ci_no_answer_of_git.py plays the same again with the TLS of its machine;
+# - what actions/checkout, upload-artifact, download-artifact and attest wrote at the commits that the workflows name,
+#   against a server that failed so: scripts/ci_github.py of cdeust/ai-architect-mcp-codebase, whose workflows name the
+#   same commits;
+# - the names of errors in https://nodejs.org/api/errors.html#common-system-errors, and EHOSTUNREACH in
+#   https://github.com/actions/toolkit, packages/artifact/src/internal/shared/errors.ts, NetworkError;
+# - https://github.com/actions/runner, src/Runner.Worker/ActionManager.cs: "Failed to resolve action download info" is
+#   written for an answer that is no refusal, "after 3 attempts" for an archive that did not come, and "after 1
+#   attempts" for one that is not there; .NET says "Response status code does not indicate success: 503";
+# - the messages of curl for what was not measured here: https://github.com/curl/curl, lib/connect.c, lib/vtls/gtls.c
+#   and lib/http2.c, and strerror(3) for the words of the system.
 NO_SERVICE = re.compile(
-    r"Failed to connect|Could(?:n't connect| not resolve host)|Connection (?:reset|refused|closed)|timed out"
-    r"|Request timeout|Operation too slow|Empty reply from server|transfer closed|early EOF|hung up unexpectedly"
-    r"|\b(?:ECONN(?:RESET|REFUSED|ABORTED)|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|EPIPE)\b"
-    r"|(?:returned error|response|status|request|HTTP):? \(?(?:429|5\d\d)\b"
-    r"|after \d+ attempts|Docker pull failed|Failed to resolve action download info"
+    r"Failed to connect|Could(?:n't connect| not resolve host)|Connection (?:reset|refused|closed|died)|timed out"
+    r"|(?:[Cc]onnection|Request) timeout|Network is unreachable|No route to host|Broken pipe|socket hang up"
+    r"|Operation too slow|Empty reply from server|transfer closed|early EOF|hung up unexpectedly"
+    r"|was not closed cleanly|non-properly terminated|GnuTLS recv error|SSL_ERROR_SYSCALL|unexpected eof while reading"
+    r"|Failure when receiving data from the peer"
+    r"|\b(?:ECONN(?:RESET|REFUSED|ABORTED)|ETIMEDOUT|E(?:HOST|NET)UNREACH|ENOTFOUND|EAI_AGAIN|EPIPE)\b"
+    r"|(?:returned error|response|status|request|HTTP|blob storage|success):? \(?(?:429|5\d\d)\b"
+    r"|after (?:[2-9]|\d{2,}) (?:attempts|retries)"
+    # What the store of the artifacts writes when it is the one at fault.
+    r"|Upload progress stalled|The server is busy|Ingress is over the account limit"
+    r"|Operation could not be completed within the specified time"
+    # What the services that sign write, alone or with a status. A refusal of theirs is "- (400) Bad Request".
+    r"|error (?:retrieving identity token|creating (?:signing certificate|tlog entry|timestamp))"
+    r"(?=\s*(?:\n|$| - \((?:429|5\d\d)\)))"
+    r"|Docker pull failed|Failed to resolve action download info|Can't use 'tar -xzf' extract archive file"
 )
 
 
@@ -116,5 +138,18 @@ def run(command: list[str], env: Mapping[str, str] | None = None) -> int:
     return done.returncode
 
 
+# Who said it decides how it is read: `gh` gives a status, or says that it had none, and git has words for each.
+SPEAKERS = {"gh": gh_was_silent, "git": service_was_silent}
+
+
+def tell(speaker: str, message: str) -> None:
+    """Says that there was no answer when this message, of a command that failed, says so."""
+    if SPEAKERS[speaker](message):
+        print(SILENCE)
+
+
 if __name__ == "__main__":
-    sys.exit(run(sys.argv[1:]))
+    if sys.argv[1] == "--said":
+        tell(sys.argv[2], sys.stdin.buffer.read().decode("utf-8", "replace"))
+    else:
+        sys.exit(run(sys.argv[1:]))

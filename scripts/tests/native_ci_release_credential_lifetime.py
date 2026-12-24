@@ -33,6 +33,7 @@ from test_ci_release_credential_lifetime import WORKFLOWS as REPOSITORY_WORKFLOW
 
 WORKFLOWS = tuple(Path(p) for p in os.environ.get("RELEASE_CREDENTIAL_WORKFLOWS", "").split(os.pathsep) if p) \
     or REPOSITORY_WORKFLOWS
+SCRIPTS = Path(__file__).resolve().parents[1]
 TAG = "v0.0.0-fixture"
 SUN_PATH_BYTES = 104  # the smaller of the two platform limits, terminating NUL included
 RUNNER_SIGINT_WINDOW_S = 7.5
@@ -172,6 +173,11 @@ class Fixture:
         (self.runner_temp / "release-known-hosts").write_text(
             "github.invalid " + self.public.read_text().split(" ", 2)[0] + " " +
             self.public.read_text().split(" ", 2)[1] + "\n")
+        # What the step before it left there, from the job that says that the proof stands.
+        for name in ("lib/github_silence.py", "lib/proved_table.py", "ci_job_retry.table.tsv"):
+            silence = self.runner_temp / "silence" / name
+            silence.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy(SCRIPTS / name, silence)
         self.log = root / "log"
         self.log.mkdir()
         home = root / "home"
@@ -414,6 +420,9 @@ class ReleaseCredentialLifetime(unittest.TestCase):
             self.assertEqual(status, 1, output)
             self.assertIsNone(fixture.remote_tag())
             self.assertTrue(fixture.transports(), output)
+            # GitHub answered: the job is not started again.
+            self.assertIn("refused by fixture", output)
+            self.assertNotIn("::notice", output)
             self.assert_released(fixture)
         self.each_workflow(check)
 

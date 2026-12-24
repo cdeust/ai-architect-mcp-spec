@@ -9,9 +9,12 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import tempfile
 import unittest
 from unittest import mock
+
+import yaml
 
 from resolver_played import HEAD, OLD_HEAD, REPO, resolver
 
@@ -292,7 +295,16 @@ class ReceiptWorkflows(unittest.TestCase):
         recipes = self.jobs((self.ROOT / "tested-receipt.yml").read_text())["recipes"]
         self.assertIn('gh api "repos/$GITHUB_REPOSITORY/contents/ci.json"', recipes)
         self.assertNotIn("?ref=", recipes)
-        self.assertNotIn("actions/checkout", recipes)
+        # Nothing of the tested commit is there: the one checkout is of the commit of this workflow, which is on main
+        # when its signer is, and what is taken from it says whether GitHub answered, and nothing else.
+        steps = yaml.safe_load((self.ROOT / "tested-receipt.yml").read_text())["jobs"]["recipes"]["steps"]
+        [(uses, given)] = [(step["uses"], step["with"]) for step in steps if "uses" in step]
+        self.assertRegex(uses, r"^actions/checkout@[0-9a-f]{40}$")
+        paths = "scripts/lib\nscripts/ci_job_retry.table.tsv\n"
+        self.assertEqual(given, {"ref": "${{ job.workflow_sha }}", "path": "workflow", "persist-credentials": False,
+                                 "sparse-checkout": paths, "sparse-checkout-cone-mode": False})
+        for step in steps[1:]:
+            self.assertEqual(re.findall(r"\bworkflow/\S*", step["run"]), ["workflow/scripts/lib/github_silence.py"])
 
     def test_the_resolver_expects_exactly_the_producer_test_jobs(self):
         ns = resolver()

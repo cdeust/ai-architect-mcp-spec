@@ -39,6 +39,18 @@ jobs:
       regression: ${{ steps.recipes.outputs.regression }}
       e2e: ${{ steps.recipes.outputs.e2e }}
     steps:
+      # What tells a refusal from a silence, from the commit of this file and never from the one that is tested.
+      # source: docs.github.com, "Contexts reference", job context: the commit of the file that defines this job.
+      - name: Checkout what says whether GitHub answered
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ job.workflow_sha }}
+          path: workflow
+          persist-credentials: false
+          sparse-checkout: |
+            scripts/lib
+            scripts/ci_job_retry.table.tsv
+          sparse-checkout-cone-mode: false
       - name: Identify the tested commit
         id: subject
         env:
@@ -47,17 +59,13 @@ jobs:
           PR_HEAD: ${{ github.event.pull_request.head.sha }}
           MERGED: ${{ inputs.tested_sha }}
           GH_TOKEN: ${{ github.token }}
-        # This job has no checkout, so the step tells a refusal from a silence itself, and after a silence the job starts
-        # again (scripts/lib/github_silence.py, which every other job asks, and scripts/ci_job_retry.py).
+        # After a silence the job starts again (scripts/lib/github_silence.py, scripts/ci_job_retry.py).
         run: |
           set -euo pipefail
           said="$RUNNER_TEMP/said"
           failed() {
             cat "$said" >&2
-            refused='(HTTP|returned error:) 4(0[^8]|2[^9]|[13-9].)|not our ref|[Nn]ot found|GH_TOKEN'
-            if ! grep -Eq "$refused" "$said" || grep -iq 'rate limit' "$said"; then
-              echo "::notice title=No answer::GITHUB"
-            fi
+            python3 -I workflow/scripts/lib/github_silence.py --said "$1" < "$said"
             exit 1
           }
           case "$EVENT" in
@@ -70,7 +78,7 @@ jobs:
                 || { echo "::error::merge receipts come from pipeline-after-merge.yml on main only"; exit 1; }
               sha=$MERGED
               [[ "$sha" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::tested_sha is not a full SHA"; exit 1; }
-              status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$sha...main" --jq .status 2> "$said") || failed
+              status=$(gh api "repos/$GITHUB_REPOSITORY/compare/$sha...main" --jq .status 2> "$said") || failed gh
               case "$status" in identical|ahead) ;; *) echo "::error::$sha is not on main"; exit 1 ;; esac ;;
             *) echo "::error::no receipt for event $EVENT"; exit 1 ;;
           esac
@@ -81,21 +89,17 @@ jobs:
         id: recipes
         env:
           GH_TOKEN: ${{ github.token }}
-        # This job has no checkout, so the step tells a refusal from a silence itself, and after a silence the job starts
-        # again (scripts/lib/github_silence.py, which every other job asks, and scripts/ci_job_retry.py).
+        # After a silence the job starts again (scripts/lib/github_silence.py, scripts/ci_job_retry.py).
         run: |
           set -euo pipefail
           said="$RUNNER_TEMP/said"
           failed() {
             cat "$said" >&2
-            refused='(HTTP|returned error:) 4(0[^8]|2[^9]|[13-9].)|not our ref|[Nn]ot found|GH_TOKEN'
-            if ! grep -Eq "$refused" "$said" || grep -iq 'rate limit' "$said"; then
-              echo "::notice title=No answer::GITHUB"
-            fi
+            python3 -I workflow/scripts/lib/github_silence.py --said "$1" < "$said"
             exit 1
           }
           gh api "repos/$GITHUB_REPOSITORY/contents/ci.json" --jq .content 2> "$said" \
-            | base64 -d > "$RUNNER_TEMP/ci.json" || failed
+            | base64 -d > "$RUNNER_TEMP/ci.json" || failed gh
           python3 -I - "$RUNNER_TEMP/ci.json" <<'PY'
           import json, os, sys
           data = json.load(open(sys.argv[1], encoding="utf-8"))

@@ -21,6 +21,7 @@ PUT = {
     "$scratch/judge/${JUDGES[0]}": "scripts/rattle_record.py",
     "$here/": "scripts/",
     "$fetches/": "scripts/lib/",
+    "$RUNNER_TEMP/silence/": "scripts/",
 }
 # The one program that a workflow gives to Python as a text: claude.yml keeps it from before its session.
 KEPT = '/usr/bin/base64 --decode <<< "$PROGRAM" | /usr/bin/python3 -I -', "scripts/ci_session_failure.py"

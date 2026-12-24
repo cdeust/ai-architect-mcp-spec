@@ -1,7 +1,8 @@
-"""Where scripts/ci-rattle.sh runs, with what, what is done with what it gives, and who signs it.
+"""Where scripts/ci-rattle.sh runs, with what, and what is done with what it gives.
 
 docs/design/proved-ci-decisions.md says why. A program of the commit that is judged runs on the machine of the job, and
-Bazel keeps nothing from it there but files: so what the job believes, and the token, are out of its reach.
+Bazel keeps nothing from it there but files: so what the job believes, and the token, are out of its reach. Who signs it
+has its own cases (test_ci_rattle_signer.py).
 """
 
 import copy
@@ -317,7 +318,7 @@ class PlaceTests(unittest.TestCase):
             with self.subTest(name):
                 jobs = workflow(name)["jobs"]
                 stands = jobs["proof-stands"]
-                require, checkout, refuse = stands.pop("steps")
+                require, checkout, refuse, hand = stands.pop("steps")
                 self.assertEqual(
                     stands,
                     {
@@ -327,8 +328,11 @@ class PlaceTests(unittest.TestCase):
                         "if": f"${{{{ !cancelled(){event} }}}}",
                         "runs-on": "ubuntu-latest",
                         "permissions": {"contents": "read"},
+                        "outputs": {"silence": "${{ steps.silence.outputs.silence }}"},
                     },
                 )
+                # What it hands over is of the same checkout, and nobody has it when the proof is refused.
+                self.assertEqual({*hand}, {"name", "id", "run"})
                 # It asks for the two by a step of its own, which scripts/ci_job_retry.py knows by its name.
                 needed = {"CONTRACT_RESULT": "contract", "PROOFS_RESULT": "proofs"}
                 self.assertEqual(require["env"], {it: f"${{{{ needs.{job}.result }}}}" for it, job in needed.items()})
@@ -362,7 +366,8 @@ class PlaceTests(unittest.TestCase):
                 tag = jobs["tag"]
                 self.assertIn("proof-stands", tag["needs"])
                 self.assertIn("&& needs.proof-stands.result == 'success'", tag["if"])
-                # The key that writes to main is in this job alone, and no file of any commit is.
+                # The key that writes to main is in this job alone. No file of any commit is, but the program that says
+                # what a silence is, which the job above took from main: test_ci_no_answer_of_a_step.py has the cases.
                 self.assertEqual([it for it, job in jobs.items() if "secrets.RELEASE_TAG_SSH_KEY" in str(job)], ["tag"])
                 self.assertEqual([step["uses"] for step in tag["steps"] if "uses" in step], [])
                 self.assertEqual([step for step in tag["steps"] if "scripts/" in step.get("run", "")], [])
@@ -381,91 +386,6 @@ class PlaceTests(unittest.TestCase):
         self.assertEqual(sorted(callers()), ["gate", "pipeline", "pipeline-post-merge"])
         proves = [name for name, text in body.items() if WORKFLOW in text and name != Path(WORKFLOW).name]
         self.assertEqual(sorted(proves), ["gate.yml", "pipeline-post-merge.yml", "pipeline.yml"])
-
-
-class SignerTests(unittest.TestCase):
-    """Who has the right to sign that main proved, and what it signs."""
-
-    def test_only_a_job_of_main_that_proved_calls_the_one_that_signs(self):
-        calls = {}
-        for path in WORKFLOWS.glob("*.yml"):
-            for name, job in yaml.safe_load(path.read_text())["jobs"].items():
-                if job.get("uses", "").partition("@")[0].endswith("proof-record.yml"):
-                    calls[path.stem] = (name, job)
-        self.assertEqual(sorted(calls), ["pipeline", "pipeline-post-merge"])
-        for name, job in calls.values():
-            self.assertEqual(name, "proof-record")
-            self.assertEqual(
-                job,
-                {
-                    "name": "proof record",
-                    "needs": "proofs",
-                    # Of a pull request that job is left out, and gives nothing.
-                    "if": "needs.proofs.outputs.proved == 'true'",
-                    "permissions": SIGNS,
-                    "uses": f"./{RECORD['SIGNER']}",
-                    "with": {
-                        name: f"${{{{ needs.proofs.outputs.{name} }}}}"
-                        for name in ("commit", "judge", "manifest", "attempt", "job")
-                    },
-                },
-            )
-        self.assertEqual(on(workflow("pipeline"))["push"], {"branches": ["main"]})
-        # The one that is called after a merge has the rights of its caller, and no more.
-        after = workflow("pipeline-after-merge")
-        self.assertIn("workflow_run", on(after))
-        self.assertEqual(after["jobs"]["pipeline"]["uses"], "./.github/workflows/pipeline-post-merge.yml")
-        self.assertLessEqual(SIGNS.items(), after["jobs"]["pipeline"]["permissions"].items())
-        for name, job in workflow("pipeline-post-merge")["jobs"].items():
-            with self.subTest(name):
-                self.assertEqual("id-token" in job.get("permissions", {}), name == "proof-record")
-
-    def test_the_job_that_signs_runs_nothing_and_reads_nothing_of_what_was_proved(self):
-        called = workflow("proof-record")
-        self.assertEqual(list(on(called)), ["workflow_call"])
-        self.assertEqual((called["permissions"], list(called["jobs"])), ({}, ["sign"]))
-        job = called["jobs"]["sign"]
-        self.assertEqual(job["permissions"], SIGNS)
-        write, attest = job["steps"]
-        self.assertRegex(attest["uses"], r"^actions/attest@[0-9a-f]{40}$")
-        # What it is given is data: no word of it is in a command.
-        self.assertNotIn("${{", write["run"])
-        self.assertNotRegex(json.dumps(called), r"secrets|github\.token|checkout|artifact@")
-
-    def test_what_it_signs_is_what_a_later_run_believes(self):
-        write, attest = workflow("proof-record")["jobs"]["sign"]["steps"]
-        manifest = RECORD["canonical"]({"judged": [["100644", "\u00e9", "a" * 40]], "judging": []})
-        given = {"commit": "b" * 40, "judge": "c" * 40, "manifest": manifest, "attempt": "2", "job": "5"}
-        self.assertEqual(
-            write["env"],
-            {name.upper(): f"${{{{ inputs.{name} }}}}" for name in ("commit", "judge", "manifest")}
-            | {"ATTEMPT": "${{ inputs.attempt }}", "JOB": "${{ inputs.job }}"},
-        )
-        with tempfile.TemporaryDirectory() as folder:
-            env = {name.upper(): value for name, value in given.items()}
-            env |= {"PATH": os.environ["PATH"], "RUNNER_TEMP": folder, "GITHUB_RUN_ID": "7"}
-            subprocess.run(["bash", "-eo", "pipefail", "-c", write["run"]], env=env, cwd=folder, check=True)
-            subject = Path(attest["with"]["subject-path"].replace("${{ runner.temp }}", folder))
-            predicate = json.loads(
-                Path(attest["with"]["predicate-path"].replace("${{ runner.temp }}", folder)).read_text()
-            )
-            self.assertEqual(subject.read_text(), manifest)
-            asked = RECORD["Asked"](subject, "owner/server")
-            kind = attest["with"]["predicate-type"].replace("${{ github.server_url }}", "https://github.com")
-            self.assertEqual(kind.replace("${{ github.repository }}", "owner/server"), asked.kind)
-            self.assertEqual(sorted(predicate), sorted(RECORD["SAYS"]))
-            certificate = {
-                "subjectAlternativeName": asked.signer,
-                "sourceRepositoryRef": "refs/heads/main",
-                "runInvocationURI": "https://github.com/owner/server/actions/runs/7/attempts/2",
-            }
-            digest = RECORD["hashlib"].sha256(subject.read_bytes()).hexdigest()
-            statement = {
-                "predicateType": asked.kind,
-                "predicate": predicate,
-                "subject": [{"digest": {"sha256": digest}}],
-            }
-            self.assertTrue(asked.is_kept({"signature": {"certificate": certificate}, "statement": statement}))
 
 
 def merge_faults(job):

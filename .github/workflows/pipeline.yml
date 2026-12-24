@@ -850,6 +850,8 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
+    outputs:
+      silence: ${{ steps.silence.outputs.silence }}
     steps:
       # The job runs whatever became of these two, and says why no tag is made. It refuses here, on their results alone:
       # scripts/ci_job_retry.py then knows that it failed for one of them, which a machine that was missing can explain.
@@ -868,6 +870,15 @@ jobs:
           PROVED_COMMIT: ${{ needs.proofs.outputs.commit }}
           TESTED_COMMIT: ${{ needs.contract.outputs.tested_sha }}
         run: python3 -I scripts/rattle_record.py stands
+      # The job that tags has no checkout. It takes from here the program that says whether GitHub refused what a step
+      # asked, or did not answer, with the proved table that decides it.
+      - name: Hand over what tells a refusal from a silence
+        id: silence
+        run: |
+          set -euo pipefail
+          files=(lib/github_silence.py lib/proved_table.py ci_job_retry.table.tsv)
+          silence=$(tar -cz -C scripts "${files[@]}" | base64 --wrap=0)
+          echo "silence=$silence" >> "$GITHUB_OUTPUT"
 
   # Decision 1: the release gate that Cortex ran in .github/workflows/ci.yml
   # (Cortex ADR-0802), with validated versions from ci.json. Missing tags are
@@ -913,30 +924,29 @@ jobs:
         env:
           TESTED_SHA: ${{ needs.contract.outputs.tested_sha }}
           GH_TOKEN: ${{ github.token }}
-        # This job has no checkout, so the step tells a refusal from a silence itself, and after a silence the job starts
-        # again (scripts/lib/github_silence.py, which every other job asks, and scripts/ci_job_retry.py).
+          PROGRAM: ${{ needs.proof-stands.outputs.silence }}
+        # After a silence the job starts again (scripts/lib/github_silence.py, scripts/ci_job_retry.py).
         run: |
           set -euo pipefail
           case "$TESTED_SHA" in
             *[!0-9a-f]* | '') echo "::error::tested_sha is not a lowercase hex SHA"; exit 1 ;;
           esac
           [ "${#TESTED_SHA}" -eq 40 ] || { echo "::error::tested_sha is not 40 hex chars"; exit 1; }
+          mkdir "$RUNNER_TEMP/silence"
+          base64 --decode <<< "$PROGRAM" | tar -xz -C "$RUNNER_TEMP/silence"
           said="$RUNNER_TEMP/said"
           failed() {
             cat "$said" >&2
-            refused='(HTTP|returned error:) 4(0[^8]|2[^9]|[13-9].)|not our ref|[Nn]ot found|GH_TOKEN'
-            if ! grep -Eq "$refused" "$said" || grep -iq 'rate limit' "$said"; then
-              echo "::notice title=No answer::GITHUB"
-            fi
+            python3 -I "$RUNNER_TEMP/silence/lib/github_silence.py" --said "$1" < "$said"
             exit 1
           }
           known_hosts="$RUNNER_TEMP/release-known-hosts"
-          gh api meta --jq '.ssh_keys[] | "github.com " + .' > "$known_hosts" 2> "$said" || failed
+          gh api meta --jq '.ssh_keys[] | "github.com " + .' > "$known_hosts" 2> "$said" || failed gh
           [ -s "$known_hosts" ] || { echo "::error::api.github.com/meta returned no SSH host keys"; exit 1; }
           repo="$RUNNER_TEMP/release-repo"
           git init --quiet --bare "$repo"
           git -C "$repo" remote add origin "https://github.com/${GITHUB_REPOSITORY}.git"
-          git -C "$repo" -c credential.helper= -c 'credential.helper=!gh auth git-credential' fetch --quiet --depth=1 origin "$TESTED_SHA" 2> "$said" || failed
+          git -C "$repo" -c credential.helper= -c 'credential.helper=!gh auth git-credential' fetch --quiet --depth=1 origin "$TESTED_SHA" 2> "$said" || failed git
           git -C "$repo" remote set-url origin "git@github.com:${GITHUB_REPOSITORY}.git"
           [ "$(git -C "$repo" cat-file -t "$TESTED_SHA")" = commit ] || { echo "::error::fetched object is not a commit"; exit 1; }
 
@@ -1056,11 +1066,10 @@ jobs:
           def remote_existing(tags):
               refs = {"refs/tags/" + tag: tag for tag in tags}
               output = git("ls-remote", "--refs", "origin", *refs).stdout
-              return {
-                  refs[line.split()[1]]
-                  for line in output.splitlines()
-                  if len(line.split()) == 2 and line.split()[1] in refs
-              }
+              # A line is a commit, a tab and a ref. A name may hold what is a blank or an end of line to
+              # Python, and no tab and no "\n". source: git-scm.com/docs/git-check-ref-format
+              listed = {line.partition("\t")[2] for line in output.split("\n")}
+              return {tag for ref, tag in refs.items() if ref in listed}
 
 
           def prepare_local(tags, sha):
@@ -1118,10 +1127,10 @@ jobs:
               except (ValueError, OSError, KeyError, subprocess.CalledProcessError) as exc:
                   said = getattr(exc, "stderr", None) or str(exc)
                   print(said, file=sys.stderr)
-                  # The words of ssh when GitHub did not answer (github_silence.py). The job then starts
-                  # again, and a tag that is there already stays as it is.
-                  if re.search(r"Could not resolve|Connection (closed|reset|refused)|timed out", said):
-                      print("::notice title=No answer::GITHUB")
+                  # Whether GitHub did not answer ssh. The job then starts again, and a tag that is there
+                  # already stays as it is.
+                  silence = Path(os.environ["RUNNER_TEMP"]) / "silence/lib/github_silence.py"
+                  subprocess.run([sys.executable, "-I", silence, "--said", "git"], input=said, text=True, check=True)
                   return 1
               with Path(os.environ["GITHUB_STEP_SUMMARY"]).open("a", encoding="utf-8") as out:
                   for tag in published:
