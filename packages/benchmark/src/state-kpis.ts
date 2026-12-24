@@ -9,39 +9,26 @@ interface SectionKpis {
   readonly mean_attempts: number;
 }
 
+/** `total` over `count`, and 0 of nothing. */
+const perOne = (total: number, count: number): number => (count === 0 ? 0 : total / count);
+
 export function extractSectionKpis(state: PipelineState): SectionKpis {
   // Exclude the synthetic jira_tickets bucket from the denominator — it is
   // appended by handleJiraGeneration outside the section-generation loop.
-  const sections = state.sections.filter(
-    (s) => s.section_type !== "jira_tickets",
-  );
-  const passed = sections.filter((s) => s.status === "passed").length;
+  const sections = state.sections.filter((s) => s.section_type !== "jira_tickets");
+  const passed = sections.filter((s) => s.status === "passed");
   const failed = sections.filter((s) => s.status === "failed");
-  const planned = sections.length;
-
   return {
-    pass_rate: planned > 0 ? passed / planned : 0,
+    pass_rate: perOne(passed.length, sections.length),
     fail_count: failed.length,
     fail_ids: failed.map((s) => s.section_type),
-    mean_attempts:
-      planned > 0
-        ? sections.reduce((sum, s) => sum + s.attempt, 0) / planned
-        : 0,
+    mean_attempts: perOne(sections.reduce((sum, s) => sum + s.attempt, 0), sections.length),
   };
 }
 
 interface SummaryKpis {
   readonly claims_evaluated: number;
   readonly distribution_pass_rate: number;
-  /**
-   * True iff the typed verification field was present on the done action.
-   * Callers can use this to distinguish "judge phase ran with zero claims"
-   * (claims_evaluated=0, has_verification=true) from "judge phase did not
-   * run / not a done action" (claims_evaluated=0, has_verification=false).
-   * Without this distinction, downstream gates cannot tell whether to
-   * suspend distribution_pass_rate_max for being uninstrumented.
-   */
-  readonly has_verification: boolean;
 }
 
 /**
@@ -57,18 +44,9 @@ interface SummaryKpis {
 export function parseSummaryKpis(action: NextAction): SummaryKpis {
   // Stryker disable next-line ConditionalExpression: equivalent: no other action holds a verification.
   const v = action.kind === "done" ? action.verification : undefined;
-  if (!v) {
-    return {
-      claims_evaluated: 0,
-      distribution_pass_rate: 0,
-      has_verification: false,
-    };
-  }
-  const claims = v.claims_evaluated;
-  const passVotes = v.distribution.PASS ?? 0;
+  if (!v) return { claims_evaluated: 0, distribution_pass_rate: 0 };
   return {
-    claims_evaluated: claims,
-    distribution_pass_rate: claims > 0 ? passVotes / claims : 0,
-    has_verification: true,
+    claims_evaluated: v.claims_evaluated,
+    distribution_pass_rate: perOne(v.distribution.PASS, v.claims_evaluated),
   };
 }

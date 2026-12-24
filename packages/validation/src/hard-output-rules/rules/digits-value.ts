@@ -30,22 +30,17 @@ import { asciiDigits } from "./minute-digits.js";
  */
 export function digitsValue(spelling: string): string {
   const token = asciiDigits(spelling);
-  const separators = token.match(/[.,]/gu) ?? [];
   const groups = token.split(/[.,]/u);
-  const kinds = new Set(separators);
-  const leadingZero = groups[0]!.startsWith("0");
+  const marks = new Set(token.match(/[.,]/gu));
+  const leadingZero = token.startsWith("0");
   let normalized: string;
-  if (kinds.size === 2) {
+  if (marks.size === 2) {
     if (leadingZero) return token;
-    const decimal = separators[separators.length - 1]!;
-    const at = token.lastIndexOf(decimal);
-    normalized = `${token.slice(0, at).replace(/[.,]/gu, "")}.${token.slice(at + 1)}`;
-  } else if (separators.length > 0 && !leadingZero && groups.slice(1).every((g) => g.length === 3) && (separators.length > 1 || separators[0] === ",")) {
+    normalized = `${groups.slice(0, -1).join("")}.${groups.at(-1)!}`;
+  } else if (!leadingZero && groups.slice(1).every((g) => g.length === 3) && (groups.length > 2 || marks.has(","))) {
     normalized = groups.join("");
-  } else if (separators.length === 1) {
-    normalized = groups.join(".");
   } else {
-    normalized = token;
+    normalized = groups.join(".");
   }
   const value = Number(normalized);
   return Number.isFinite(value) ? String(value) : token;

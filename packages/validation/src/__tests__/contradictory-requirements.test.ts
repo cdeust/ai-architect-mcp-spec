@@ -146,6 +146,10 @@ describe("contradictory_requirements (#118)", () => {
     expect(["1,000", "1000", "1,000,000", "1.000.000", "1,000.5", "1.000,5", "1,5", "1.5", "2.25", "1.2.3"].map(digitsValue)).toEqual([
       "1000", "1000", "1000000", "1000000", "1000.5", "1000.5", "1.5", "1.5", "2.25", "1.2.3",
     ]);
+    // One dot before three digits is a decimal mark, a comma there groups thousands, whatever the number ends with.
+    expect(["1.500", "1,500", "10,000", "10.000"].map(digitsValue)).toEqual(["1.5", "1500", "10000", "10"]);
+    // Every group has to be of three digits.
+    expect(["1,000,00", "1,00,000", "1.00.000"].map(digitsValue)).toEqual(["1,000,00", "1,00,000", "1.00.000"]);
     expect(
       messageOf(
         table(
