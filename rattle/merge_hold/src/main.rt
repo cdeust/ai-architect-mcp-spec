@@ -255,11 +255,11 @@ pub fn push_run(it: PushRun) -> Answer
 /// What the run that asks finds, once the pull request is merged.
 #[derive(Clone, Copy)]
 pub struct Landed {
-    /// Another run merged it, or a person, or this run before it was started again.
+    /// Another run merged it, or a person, even while this run judged it, or this run before it was started again.
     merged_before: bool,
     /// Some run of a push to main tests the commit.
     push_covers: bool,
-    /// The end of a review or of a Pipeline of the pull request started this run, and not the end of its gate.
+    /// The end of a review or of a Pipeline of it, and not of its gate, started this run, and it was merged by then.
     woken_by_review: bool,
     started_again: bool,
 }

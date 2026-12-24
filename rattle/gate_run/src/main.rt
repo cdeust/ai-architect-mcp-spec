@@ -138,7 +138,7 @@ pub fn turn(it: Candidate) -> Turn
 /// What became of a pull request, once the run judged it.
 #[derive(Clone, Copy)]
 pub struct Tried {
-    /// It was merged before.
+    /// It was merged before this run could merge it.
     was_merged: bool,
     /// Everything lets it in. Of one that was merged: GitHub says by which commit.
     let_in: bool,

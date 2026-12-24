@@ -454,8 +454,9 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   required check of `main` (the Pipeline's `merge`, while the branch protection
   requires it) is held, not failed: the Pipeline's completion wakes the resolver
   again. So is one whose branch moved on meanwhile, for the new head has its own
-  gate, and one that was closed or made a draft. Any other refusal ends the run red, and its message says to run the job
-  again.
+  gate, and one that was closed or made a draft. One that someone else merged
+  meanwhile is tested here, unless a push of `main` tests it. Any other refusal
+  ends the run red, and its message says to run the job again.
   A Dependabot minor or patch update that touches only the files ci.json
   lists under `low_risk_files` merges on a green gate without a review
   (ADR-1126; architect-os keeps the same path, with its own file list).

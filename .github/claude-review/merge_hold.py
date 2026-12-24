@@ -185,7 +185,8 @@ class Wake(NamedTuple):
     merged_before: bool
     # The runs that a push of the commit started. They cost a request.
     pushes: Callable[[], Iterable[Record]]
-    # The end of a review or of a Pipeline of the pull request started it, and not the end of its gate.
+    # The end of a review or of a Pipeline of the pull request started it, and not the end of its gate. The merge was
+    # made by then.
     woken_by_review: bool
     started_again: bool
 

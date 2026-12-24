@@ -72,7 +72,7 @@ class LowRiskTierTests(unittest.TestCase):
         """The commit of the merge, for a head that changes these files, or the refusal."""
         ns = resolver()
         try:
-            return ns["merge"](ns["ready"](ns["Judged"](api.pr, api, PlayedGit(given(files=files)))), REPO, api)
+            return ns["merge"](ns["ready"](ns["Judged"](api.pr, api, PlayedGit(given(files=files)))), REPO, api)[1]
         except ns["PostMergeError"] as refused:
             self.assertEqual(api.puts, [])
             return str(refused)

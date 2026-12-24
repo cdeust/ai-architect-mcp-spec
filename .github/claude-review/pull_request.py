@@ -7,7 +7,7 @@ from github_rest import Held, PostMergeError, require
 
 # The job that merges, as GitHub names it: that of pipeline-after-merge.yml which calls, and that of
 # pipeline-post-merge.yml. No other one merges beside it.
-# source: run 51476833622 of this repository, which merged pull request 520 while this job ran.
+# source: run 51288264914 of this repository, whose job of this name merged pull request 513 on 23 December 2026.
 JOB = "pipeline / resolve"
 # Who merges with the token of a job, as GitHub names it. source: `merged_by` of pull request 513 of this repository.
 MERGER = "github-actions[bot]"
