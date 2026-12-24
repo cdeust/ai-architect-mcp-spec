@@ -129,20 +129,21 @@ class NoJobIsToldWhatToTestTests(unittest.TestCase):
         self.assertGreater(found, 0)
 
     def test_no_command_of_the_repository_is_given_a_token(self):
-        """Neither by its step, nor by its job or the whole workflow, under any name."""
-        held = re.compile(r"github\.token|secrets\.")
-        for name in ("pipeline.yml", "pipeline-post-merge.yml"):
-            flow = yaml.safe_load((WORKFLOWS / name).read_text(encoding="utf-8"))
-            commands = [
-                (job_name, job, step)
-                for job_name, job in flow["jobs"].items()
-                for step in job.get("steps", ())
-                if "CI_COMMAND" in step.get("env", {})
-            ]
-            self.assertGreater(len(commands), 3)
-            for job_name, job, step in commands:
-                with self.subTest(name, job=job_name):
-                    self.assertNotRegex(str([flow.get("env"), job.get("env"), step]), held)
+        """Neither by its step, nor by its job or the whole workflow, in any workflow that runs one. What they may be
+        given is listed: a token has more spellings than a list of the refused ones would know."""
+        may_be_given = re.compile(r"needs\.[\w-]+\.outputs\.[\w-]+|matrix\.[\w-]+|env\.CI_WORK")
+        running = set()
+        for path in WORKFLOWS.glob("*.yml"):
+            flow = yaml.safe_load(path.read_text(encoding="utf-8"))
+            for name, job in flow["jobs"].items():
+                for step in job.get("steps", ()):
+                    if "CI_COMMAND" not in step.get("env", {}):
+                        continue
+                    running.add(path.name)
+                    asked = re.findall(r"\$\{\{\s*(.*?)\s*\}\}", str([flow.get("env"), job.get("env"), step]))
+                    with self.subTest(path.name, job=name):
+                        self.assertEqual([one for one in asked if not may_be_given.fullmatch(one)], [])
+        self.assertGreaterEqual(running, {"pipeline.yml", "pipeline-post-merge.yml", "tested-receipt.yml"})
 
     def test_no_job_of_the_pull_request_pipeline_names_a_commit(self):
         steps = [step for steps in self.jobs("pipeline").values() for step in steps]

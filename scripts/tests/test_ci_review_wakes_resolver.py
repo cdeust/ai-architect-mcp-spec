@@ -35,6 +35,9 @@ from resolver_played import (
 )
 
 PIPELINE = ".github/workflows/pipeline.yml"
+# What an attempt writes of a pull request that may be merged, and what GitHub gives of that line to the next one.
+NAMED = "::notice title=Merge without an answer::#{}\n"
+NAMES_7 = ("Merge without an answer", f"#{PR}")
 NOW = "9" * 40
 NOBODY = "merge held: no pull request of this repository into main has this head now"
 AGAIN = "Run this job again. If it is refused again, the page of the pull request says what is missing"
@@ -335,6 +338,91 @@ class ReviewWakesResolverTests(unittest.TestCase):
                     self.assertEqual((self.resolved(waker, api, number=2), api.merges()), (str(PR), []))
                     self.assertEqual((self.given["tested_sha"], self.given["run_tests"]), (MERGED, "true"))
 
+    def test_what_github_merged_after_the_attempt_that_asked_for_it_is_found(self):
+        """The request ended with a 502, and the merge came once the job had ended. Another pull request of the commit
+        woke the run, or a review of an older head."""
+        late = {**MADE, "merged_at": "2026-12-24T02:14:00Z"}
+        person, moved = {**late, "merged_by": {"login": "cdeust"}}, {"number": 12, "head": head_of(sha=NOW)}
+        decoy = {"number": 8, "head": head_of("decoy")}
+        for name, its, more, waker in (
+            ("another one woke it", late, decoy, pipeline(8, head_branch="decoy")),
+            ("an older head", late, None, review_run(601, head="1" * 40)),
+            ("the branch moved on", late, moved, review_run()),
+            ("a person merged it", person, None, review_run(601, head="1" * 40)),
+        ):
+            for ended in ("2026-12-24T02:05:50Z", "2026-12-24T02:20:00Z"):
+                with self.subTest(name, ended=ended):
+                    api = Github([gate_run(id=5)])
+                    api.pr.update(its)
+                    if more:
+                        api.another(**{"state": "open", "merged": False, "merged_at": None, "merged_by": None,
+                                       "merge_commit_sha": None, **more})  # fmt: skip
+                    api.spans = [("2026-12-24T02:05:45Z", ended)]
+                    api.notes = {1: [("Not merged", "#8"), NAMES_7]}
+                    self.assertEqual((self.resolved(waker, api, number=2), api.merges()), (str(PR), []))
+                    self.assertEqual((self.given["tested_sha"], self.given["run_tests"]), (MERGED, "true"))
+
+    def test_each_earlier_attempt_can_have_named_one(self):
+        for rank in (1, 2):
+            with self.subTest(rank):
+                api = Github([gate_run(id=5)])
+                api.pr.update({**MADE, "merged_at": "2026-12-24T03:00:00Z"})
+                api.spans = [
+                    ("2026-12-24T02:05:45Z", "2026-12-24T02:05:50Z"),
+                    ("2026-12-24T02:15:00Z", "2026-12-24T02:15:09Z"),
+                ]
+                api.notes = {rank: [NAMES_7]}
+                found = self.resolved(review_run(601, branch="gone"), api, number=3)
+                self.assertEqual((found, api.merges()), (str(PR), []))
+
+    def test_one_that_was_named_and_is_not_merged_into_main_is_judged_as_any_other(self):
+        merged = {**MADE, "merge_commit_sha": "5" * 40, "head": head_of("feat/y", "1" * 40)}
+        elsewhere, title = {**merged, "base": {"ref": "release/1", "repo": {"full_name": REPO}}}, NAMES_7[0]
+        for name, other, note in (
+            ("not merged", None, NAMES_7),
+            ("merged into a release", elsewhere, (title, "#3")),
+            ("another title", merged, ("Not merged", "#3")),
+            ("no number", merged, (title, "3")),
+            ("more than a number", merged, (title, "#3: HTTP 502")),
+            ("no text", merged, (title, None)),
+            ("no title", merged, (None, "#3")),
+        ):
+            with self.subTest(name):
+                api = Github([gate_run(id=5)])
+                if other:
+                    api.another(3, **other)
+                api.spans, api.notes = [("2026-12-24T01:15:00Z", "2026-12-24T01:15:09Z")], {1: [note]}
+                self.assertEqual((self.resolved(review_run(), api, number=2), api.merges()), (str(PR), [PR]))
+
+    def test_a_merge_that_github_still_works_on_ends_the_run_until_it_is_made(self):
+        """Its answers: 502, then `Merge already in progress` while the pull request is open, then it is merged."""
+        ns, waker = resolver(), pipeline(8, head_branch="decoy")
+        ns["let_in"] = lambda *_: None
+        api = Github([gate_run(id=5), gate(8, 9, head_branch="decoy")]).another(8, head=head_of("decoy"))
+        asked = ("PUT", f"/repos/{REPO}/pulls/{PR}/merge")
+        for number, said in ((1, "HTTP 502"), (2, "HTTP 405")):
+            api.fails = {asked: ns["PostMergeError"](said)}
+            with contextlib.redirect_stdout(io.StringIO()) as out:
+                self.assertEqual(self.resolved(review_run(), api, number=number, ns=ns), said)
+            self.assertEqual((self.waits, out.getvalue(), api.merges()), (False, NAMED.format(PR), []))
+            api.spans.append((f"2026-12-24T02:0{number}:00Z", f"2026-12-24T02:0{number}:09Z"))
+            api.notes[number] = [NAMES_7]
+        api.pr.update({**MADE, "merged_at": "2026-12-24T02:15:00Z"})
+        self.assertEqual((self.resolved(waker, api, number=3, ns=ns), api.merges()), (str(PR), []))
+        self.assertEqual((self.given["tested_sha"], self.given["run_tests"]), (MERGED, "true"))
+
+    def test_what_a_stopped_run_left_at_the_head_that_the_review_read_is_judged_again(self):
+        """The branch of 8 moved while a run was asked for its merge, and that run stopped. This one has the head of
+        before, and no other run would come for it."""
+        waker = review_run(601, branch="decoy")
+        api = Github([gate_run(id=5), gate(8, 9, head_branch="decoy")]).another(8, head=head_of("decoy", NOW))
+        api.spans = [("2026-12-24T01:15:00Z", "2026-12-24T01:15:09Z")]
+        with contextlib.redirect_stdout(io.StringIO()):
+            self.assertEqual((self.resolved(waker, api, number=2), api.merges()), (str(PR), [PR]))
+        alone = Github([gate(8, 9, head_branch="decoy")])
+        alone.pr["head"] = head_of("decoy", NOW)
+        self.held(waker, alone, NO_GATE)
+
     def test_what_a_person_merged_meanwhile_is_not_its_own(self):
         """It has a run of main, and it would hide the one that this run was started for."""
         span = [("2026-12-24T02:05:45Z", "2026-12-24T02:05:59Z")]
@@ -403,14 +491,17 @@ class ReviewWakesResolverTests(unittest.TestCase):
 
     def test_what_it_merged_before_it_waited_is_the_one_that_it_tests(self):
         theirs = {**MADE, "merged_at": "2026-12-24T02:16:00Z", "merge_commit_sha": "5" * 40}
-        api = Github([gate_run(id=5)]).another(3, **theirs, head=head_of("feat/y", "1" * 40))
-        api.pr.update(MADE)
-        api.spans = [
-            ("2026-12-24T02:05:45Z", "2026-12-24T02:05:50Z"),
-            ("2026-12-24T02:15:00Z", "2026-12-24T02:21:00Z", WAITED),
-        ]
-        found = self.resolved(review_run(601, branch="gone"), api, number=3)
-        self.assertEqual((found, api.merges(), self.given["tested_sha"]), (str(PR), [], MERGED))
+        for order in (1, -1):
+            with self.subTest(order=order):
+                api = Github([gate_run(id=5)]).another(3, **theirs, head=head_of("feat/y", "1" * 40))
+                api.pr.update(MADE)
+                api.pulls, api.spans = api.pulls[::order], [
+                    ("2026-12-24T02:05:45Z", "2026-12-24T02:05:50Z"),
+                    ("2026-12-24T02:15:00Z", "2026-12-24T02:21:00Z", WAITED),
+                ]
+                found = self.resolved(review_run(601, branch="gone"), api, number=3)
+                self.assertEqual((found, api.merges()), (str(PR), []))
+                self.assertEqual(self.given["tested_sha"], MERGED)
 
     def test_an_attempt_whose_job_that_merges_never_began_merged_nothing(self):
         api = Github([gate_run(id=5)])
@@ -489,7 +580,7 @@ class ReviewWakesResolverTests(unittest.TestCase):
                     said, merges = self.resolved(pipeline(8, head_branch="decoy"), api, ns=ns), ends == str(PR)
                     self.assertEqual((said, api.merges()), (ends, [PR] if merges else []))
                     notice = f"::notice title=Not merged::{refusal}, and then: PR base is not this main\n"
-                    self.assertEqual(out.getvalue(), notice if merges else "")
+                    self.assertEqual(out.getvalue(), notice if merges else NAMED.format(8))
                     self.assertTrue(merges or self.waits is False)
 
     def test_one_that_someone_merged_while_this_run_looked_at_it_is_tested(self):
@@ -515,7 +606,7 @@ class ReviewWakesResolverTests(unittest.TestCase):
             _, api, said, out = self.two(pipeline(8, head_branch="decoy"), fails={("PUT", "/merge"): fail})
             with self.subTest(said):
                 self.assertIn(said, ("HTTP 502", "cut"))
-                self.assertEqual((api.writes, out, self.waits), ([], "", False))
+                self.assertEqual((api.writes, out, self.waits), ([], NAMED.format(8), False))
 
     def test_when_none_merges_the_run_waits_only_if_each_of_them_does(self):
         api = Github([gate_run(id=5)]).another(8, head=head_of("decoy"))
@@ -547,6 +638,8 @@ class ReviewWakesResolverTests(unittest.TestCase):
         ]
         self.assertEqual([job.get("name") for job in (calling, merging)], [None, None])
         self.assertEqual(resolver()["JOB"], f"{caller} / {name}")
+        # It reads what its earlier attempts wrote, and a workflow that is called has no right that its caller lacks.
+        self.assertEqual([job["permissions"]["checks"] for job in (calling, merging)], ["read", "read"])
 
     def test_the_open_one_of_a_branch_comes_before_the_one_that_was_merged(self):
         """That one had a gate of its own on this commit, which succeeded."""

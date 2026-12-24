@@ -10,6 +10,11 @@ from urllib.request import Request, urlopen
 # work, for GitHub itself ends a request that takes it more than 10 seconds.
 # source: docs.github.com, "Troubleshooting the REST API", "Timeouts".
 SILENCE_S = 60
+# What GitHub says to a request to merge (405) while it works on the one before, which got no answer: it can still make
+# that merge, so this is no refusal.
+# source: Ovis-Gestao-de-Ovinos/ovis-site#51 (502, then this) and jmorrison-juniper/MistHelper#4536 (the merge came
+# later), read on 24 December 2026
+IN_PROGRESS = "Merge already in progress"
 
 
 class PostMergeError(Exception):
@@ -53,8 +58,9 @@ class GitHub:
         except HTTPError as exc:
             # Never print headers or the untrusted response body. An answer of the 5xx says nothing of what was done.
             # source: https://www.rfc-editor.org/rfc/rfc9110.html#section-15
-            said = f"GitHub {method} {path}: HTTP {exc.code}"
-            raise (Refused(said, exc.code, _message(exc)) if 400 <= exc.code < 500 else PostMergeError(said)) from exc
+            said, why = f"GitHub {method} {path}: HTTP {exc.code}", _message(exc)
+            refuses = 400 <= exc.code < 500 and IN_PROGRESS not in why
+            raise (Refused(said, exc.code, why) if refuses else PostMergeError(said)) from exc
         except (OSError, HTTPException, ValueError) as exc:
             raise PostMergeError(f"GitHub {method} {path}: unreadable response") from exc
 

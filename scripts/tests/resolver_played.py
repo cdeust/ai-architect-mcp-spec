@@ -219,6 +219,11 @@ def gate_jobs(linux="success", macos="success", proofs="success", head=HEAD, pro
 
 # The machine of a job that none took, as GitHub gives it.
 WAITED = 0
+THREADS = (
+    "query($owner: String!, $name: String!, $number: Int!, $after: String) { repository(owner: $owner, name: $name) { "
+    "pullRequest(number: $number) { reviewThreads(first: 100, after: $after) { pageInfo { hasNextPage endCursor } "
+    "nodes { isResolved path line comments(first: 1) { nodes { authorAssociation } } } } } } }"
+)
 
 
 class FakeGitHub:
@@ -227,9 +232,9 @@ class FakeGitHub:
     `jobs_of` are the jobs of each review by its run, an approval of the head unless it says otherwise; `left` the name
     of the artifact that each one left, `started` when an attempt that is not the last of its run did, and `requests`
     the runs that asked for a review. `spans` are when the job that merges ran in each attempt of the resolver's run
-    before this one, None if it had no such job and WAITED after the two times if no machine took it, and `fails` what a
-    request ends with. A list of comments is not there: nothing
-    of the resolver may read one."""
+    before this one, None if it had no such job and WAITED after the two times if no machine took it; `notes` the
+    annotations of that job in each of them, as title and message, and `fails` what a request ends with. A list of
+    comments is not there: nothing of the resolver may read one."""
 
     def __init__(
         self,
@@ -273,7 +278,7 @@ class FakeGitHub:
         self.threads = threads  # one tuple of review threads per page
         self.pushes, self.pulls = list(pushes), pulls
         self.writes, self.asked = [], []
-        self.spans, self.fails = [], {}
+        self.spans, self.fails, self.notes = [], {}, {}
 
     def request(self, method, path, body=None):
         self.asked.append(path)
@@ -289,6 +294,8 @@ class FakeGitHub:
             [pr] = [pr for pr in [self.pr, *self.all_pulls()] if pr["number"] == int(match[1])][:1]
             return dict(pr)
         if (method, path) == ("POST", "/graphql"):
+            # GitHub gives what the query names, and nothing else.
+            assert " ".join(body["query"].split()) == THREADS, body["query"]
             return self.page_of_threads(body["variables"])
         match = re.fullmatch(re.escape(prefix) + r"/actions/runs/(\d+)(?:/attempts/(\d+))?", path)
         if method == "GET" and match and match[2]:
@@ -309,13 +316,20 @@ class FakeGitHub:
     def resolver_jobs(self):
         """The jobs of each attempt of the resolver's run. Those that need the one that merges began since."""
         late, now = "2026-12-25T00:00:00Z", len(self.spans) + 1
-        rows = [("pipeline / resolve", now, "2026-12-24T01:00:00Z", late, 7)]
+        rows = [("pipeline / resolve", now, "2026-12-24T01:00:00Z", late, 7, 700 + now)]
         for number, span in enumerate(self.spans, 1):
             if span:
                 start, end, runner = (*span, 7)[:3]
-                rows += [("pipeline / resolve", number, start, end, runner)]
-                rows += [("pipeline / contract", number, end, late, 8)]
-        return [dict(zip(("name", "run_attempt", "started_at", "completed_at", "runner_id"), row)) for row in rows]
+                rows += [("pipeline / resolve", number, start, end, runner, 700 + number)]
+                rows += [("pipeline / contract", number, end, late, 8, 1)]
+        named = ("name", "run_attempt", "started_at", "completed_at", "runner_id", "id")
+        return [dict(zip(named, row)) for row in rows]
+
+    def notes_of(self, job):
+        """What GitHub keeps of the lines that this job wrote: it had a machine, in an earlier attempt."""
+        number = job - 700
+        assert number <= len(self.spans) and self.spans[number - 1][2:] in ((), (7,)), "no job of an earlier attempt"
+        return [{"title": title, "message": message} for title, message in self.notes.get(number, ())]
 
     def commits_of_main(self, since):
         """The merges that main got since then, the last one first. The commit of a merge is made a second before the
@@ -359,6 +373,8 @@ class FakeGitHub:
             return [run for run in self.gate_runs if asked.items() <= run.items()]
         if path == f"{prefix}/actions/runs/{RESOLVER_RUN}/jobs?filter=all":
             return self.resolver_jobs()
+        if match := re.fullmatch(re.escape(prefix) + r"/check-runs/(\d+)/annotations", path):
+            return self.notes_of(int(match[1]))
         if url.path == f"{prefix}/actions/workflows/claude-review-request.yml/runs":
             assert asked == {"event": "pull_request", "head_sha": self.pr["head"]["sha"]}
             return iter(self.requests)

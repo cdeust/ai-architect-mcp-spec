@@ -11,7 +11,7 @@ https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-t
 https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request
 """
 
-from functools import cached_property
+from functools import cached_property, partial
 from importlib.abc import MetaPathFinder
 from importlib.machinery import SourceFileLoader
 from importlib.util import spec_from_file_location
@@ -29,6 +29,7 @@ BESIDE = {
     name: str(HERE / f"{name}.py")
     for name in (
         "claude_verdict",
+        "earlier_attempts",
         "gate_run",
         "github_rest",
         "low_risk",
@@ -63,12 +64,13 @@ class Beside(MetaPathFinder):
 sys.meta_path.insert(0, Beside)
 
 import claude_verdict
+from earlier_attempts import MERGER, Attempt, nothing_says
 from gate_run import PROVED, gate_of, woken_by
 from github_rest import GitHub, Held, PostMergeError, Refused, full_sha, one_line, require
 from low_risk import is_low_risk
 from merge_hold import Asked, Wake, judges_pull_requests, merge_outcome, tester_of, thread_holds
 from merge_result import GitError, Merge, files_of, given, listed, repository_of, start_of
-from pull_request import Attempt, pr_identity, pull_requests_of, review_threads
+from pull_request import pr_identity, pull_requests_of, review_threads
 from tested_receipt import observe_after_decision
 
 # All that a merge is judged by: this folder, the files that an update may change without a review, the list of what
@@ -88,7 +90,7 @@ FAILURES = (PostMergeError, GitError, OSError, ValueError, LookupError, TypeErro
 TESTED_BY = {
     "this_run": ("true", "Test the confirmed protected merge commit"),
     "the_push": ("false", "An exact-SHA main push Pipeline already exists"),
-    "the_merge": ("false", "Already merged when this run began"),
+    "the_merge": ("false", "Another run merged it, and tests the merge commit"),
 }
 
 
@@ -247,8 +249,9 @@ def merged_meanwhile(exc, pr, repository, api):
     `merge` until the ruleset is applied, and the end of the Pipeline wakes the resolver. A branch that moved on has a
     gate of its new head, and a pull request that was closed or made a draft since it was read has a Pipeline when it is
     back. Nothing comes after any other refusal, as when main moved while GitHub merged ("Base branch was modified"), or
-    of one that is of another branch than main by now, so the run is red. When nothing says whether it was merged, or by
-    which commit, the error is no refusal: the run stops, as after a request without an answer."""
+    of one that is of another branch than main by now, so the run is red unless another pull request of the commit is
+    merged: main lacks nothing of this one then. When nothing says whether it was merged, or by which commit, the error
+    is no refusal: the run stops, as after a request without an answer."""
     if exc.status == NOT_MERGEABLE and REQUIRED_CHECK.search(exc.why):
         raise Held(f"merge held: GitHub refused the merge, for a check that main requires has not succeeded ({exc})")
     said = f"GitHub refused the merge ({exc})"
@@ -353,7 +356,7 @@ def tried(row, repository, api):
 
 def resolve(event, repository: str, api: GitHub, attempt: Attempt):
     """Merges a pull request that the run which woke this one can let in, unless something holds each of them, and says
-    who tests it. One merge: they have one commit, so main lacks nothing of the others after it.
+    who tests it. One merge: main lacks nothing of another one with the same commit after it.
 
     What is wrong with one says nothing of the others, so they are judged too. From the merge on nothing else is: one
     that may have been made has to be tested, so what fails there ends the run."""
@@ -362,15 +365,17 @@ def resolve(event, repository: str, api: GitHub, attempt: Attempt):
         one = tried(row, repository, api)
         comes = PROVED.answer("tried", one.was_merged, one.let_in, one.answered, one.merged)
         if comes == "stop":
+            print(nothing_says(row["number"]))
             raise one.error
         if comes == "go_on":
             refused.append((row["number"], one.error))
             continue
         if refused:
             print(f"::notice title=Not merged::{one_line(together(refused))}")
-        # What this run finds merged after it listed the pull requests is not known to be tested by who merged it.
-        by_review = not woken.by_gate and row["merged_at"] is not None
-        wake = Wake(one.was_merged, lambda: pushes_of(repository, one.sha, api), by_review, attempt.number > 1)
+        # One that somebody merged while GitHub was asked for its merge is here as it was before, merged by nobody.
+        by_a_job = row["merged_at"] is not None and (one.pr.get("merged_by") or {}).get("login") == MERGER
+        pushes = partial(pushes_of, repository, one.sha, api)
+        wake = Wake(one.was_merged, pushes, not woken.by_gate, by_a_job, attempt.number > 1)
         return confirmed(one.pr, one.sha, wake, api)
     raise together(refused)
 

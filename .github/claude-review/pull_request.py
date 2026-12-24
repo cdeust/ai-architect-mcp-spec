@@ -1,16 +1,8 @@
 """The pull requests that the resolver judges, as GitHub gives them: which they are, and the threads of one."""
 
-from typing import NamedTuple
-
+from earlier_attempts import merged_before
 from gate_run import PROVED
 from github_rest import Held, PostMergeError, require
-
-# The job that merges, as GitHub names it: that of pipeline-after-merge.yml which calls, and that of
-# pipeline-post-merge.yml. No other one merges beside it.
-# source: run 51288264914 of this repository, whose job of this name merged pull request 513 on 23 December 2026.
-JOB = "pipeline / resolve"
-# Who merges with the token of a job, as GitHub names it. source: `merged_by` of pull request 513 of this repository.
-MERGER = "github-actions[bot]"
 
 # source: REST has no state of a review thread; GraphQL has `isResolved`,
 # https://docs.github.com/en/graphql/reference/objects#pullrequestreviewthread
@@ -39,45 +31,6 @@ def pr_identity(pr, repository, head):
         raise Held("PR head advanced after testing")
 
 
-class Attempt(NamedTuple):
-    """This run, and how many times it was started: 1, then one more each time that it is started again.
-
-    source: docs.github.com, "Variables reference", `GITHUB_RUN_ATTEMPT`."""
-
-    run: str
-    number: int
-
-
-def _merged_before(attempt, repository, api):
-    """The pull requests that this run merged in an attempt before this one, by what main got while its job that merges
-    ran. The run that woke it does not say which: its branch moves on, and a new pull request is opened from it.
-
-    That job is alone in its group from the moment when a machine takes it, so what a job merged since then it merged
-    itself. One that no machine took merged nothing, and GitHub gives it the time of its wait, in which another run can
-    have merged. What a person merged meanwhile has that person's name. The commit of a merge has the time of the merge,
-    or the second before it.
-    source: https://docs.github.com/en/rest/commits/commits#list-commits, `since`; the 87 last merges of this repository
-    and the 92 last ones of ai-architect-mcp-codebase; the job `pipeline / tag` of its run 50129351749, attempt 2,
-    cancelled in its queue (`runner_id` 0, `started_at` the time at which it was created), read on 24 December 2026"""
-    if attempt.number == 1:
-        return []
-    jobs = api.records(f"/repos/{repository}/actions/runs/{attempt.run}/jobs?filter=all", "jobs")
-    earlier = [job for job in jobs if job["name"] == JOB and job["runner_id"] and job["run_attempt"] < attempt.number]
-    spans, found = sorted((job["started_at"], job["completed_at"]) for job in earlier), []
-
-    def meanwhile(time):
-        return any(start <= time <= end for start, end in spans)
-
-    for commit in api.records(f"/repos/{repository}/commits?sha=main&since={spans[0][0]}") if spans else ():
-        if meanwhile(commit["commit"]["committer"]["date"]):
-            for listed in api.records(f"/repos/{repository}/commits/{commit['sha']}/pulls"):
-                pr = api.request("GET", f"/repos/{repository}/pulls/{listed['number']}")
-                by = (pr["merged_by"] or {}).get("login")
-                if by == MERGER and pr["merge_commit_sha"] == commit["sha"] and meanwhile(pr["merged_at"]):
-                    found.append(pr)
-    return found
-
-
 def pull_requests_of(woken, attempt, repository, api):
     """The pull requests that a run which completed can let in: its own, then each other one that is open on the same
     commit. Of one that is started again, that which it merged before it stopped, and no other.
@@ -89,14 +42,15 @@ def pull_requests_of(woken, attempt, repository, api):
     is deleted, is given for its head."""
     ours = [
         pr
-        for pr in api.records(f"/repos/{repository}/commits/{woken.head}/pulls")
-        if pr["head"]["sha"] == woken.head
+        for head in woken.heads
+        for pr in api.records(f"/repos/{repository}/commits/{head}/pulls")
+        if pr["head"]["sha"] == head
         and (pr["head"].get("repo") or {}).get("full_name") == repository
         and pr["base"]["ref"] == "main"
     ]
     # A branch can have one that was merged and one that is open now. sorted() keeps the order of equals.
     own = [pr["number"] for pr in sorted(filter(woken.is_own, ours), key=lambda pr: pr["state"] != "open")][:1]
-    made = {pr["number"]: pr for pr in _merged_before(attempt, repository, api)}
+    made = merged_before(attempt, repository, api)
     turns = {"alone": [], "first": [], "later": [], "left_out": []}
     for number, pr in {**{pr["number"]: pr for pr in ours}, **made}.items():
         turns[PROVED.answer("turn", number in made, number in own, pr["state"] == "open")].append(pr)
@@ -124,7 +78,10 @@ def review_threads(number, repository, api):
         try:
             threads = answer["data"]["repository"]["pullRequest"]["reviewThreads"]
             page, nodes = threads["pageInfo"], threads["nodes"]
-        except (KeyError, TypeError) as exc:
+            # GraphQL can leave one out of a list, without an error.
+            if any(thread is None or None in thread["comments"]["nodes"] for thread in nodes):
+                raise LookupError("a review thread is left out")
+        except (LookupError, TypeError) as exc:
             # GraphQL answers an error with HTTP 200, `errors` and no data.
             raise PostMergeError("GitHub returned no review threads") from exc
         yield from nodes

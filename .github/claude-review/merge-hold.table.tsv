@@ -287,20 +287,36 @@ push_run	1	1	1	1	0	0	0
 push_run	1	1	1	1	0	1	1
 push_run	1	1	1	1	1	0	1
 push_run	1	1	1	1	1	1	1
-after	merged_before	push_covers	woken_by_review	started_again	after
-after	0	0	0	0	this_run
-after	0	0	0	1	this_run
-after	0	0	1	0	this_run
-after	0	0	1	1	this_run
-after	0	1	0	0	this_run
-after	0	1	0	1	this_run
-after	0	1	1	0	this_run
-after	0	1	1	1	this_run
-after	1	0	0	0	this_run
-after	1	0	0	1	this_run
-after	1	0	1	0	the_merge
-after	1	0	1	1	this_run
-after	1	1	0	0	the_push
-after	1	1	0	1	the_push
-after	1	1	1	0	the_push
-after	1	1	1	1	the_push
+after	merged_before	push_covers	woken_by_review	by_a_job	started_again	after
+after	0	0	0	0	0	this_run
+after	0	0	0	0	1	this_run
+after	0	0	0	1	0	this_run
+after	0	0	0	1	1	this_run
+after	0	0	1	0	0	this_run
+after	0	0	1	0	1	this_run
+after	0	0	1	1	0	this_run
+after	0	0	1	1	1	this_run
+after	0	1	0	0	0	this_run
+after	0	1	0	0	1	this_run
+after	0	1	0	1	0	this_run
+after	0	1	0	1	1	this_run
+after	0	1	1	0	0	this_run
+after	0	1	1	0	1	this_run
+after	0	1	1	1	0	this_run
+after	0	1	1	1	1	this_run
+after	1	0	0	0	0	this_run
+after	1	0	0	0	1	this_run
+after	1	0	0	1	0	this_run
+after	1	0	0	1	1	this_run
+after	1	0	1	0	0	this_run
+after	1	0	1	0	1	this_run
+after	1	0	1	1	0	the_merge
+after	1	0	1	1	1	this_run
+after	1	1	0	0	0	the_push
+after	1	1	0	0	1	the_push
+after	1	1	0	1	0	the_push
+after	1	1	0	1	1	the_push
+after	1	1	1	0	0	the_push
+after	1	1	1	0	1	the_push
+after	1	1	1	1	0	the_push
+after	1	1	1	1	1	the_push

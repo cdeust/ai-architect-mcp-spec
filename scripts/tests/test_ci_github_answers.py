@@ -89,6 +89,14 @@ class GitHubAnswersTests(unittest.TestCase):
             self.answers(HTTPError(f"{API}/x", 502, "", {}, io.BytesIO(b'{"message": "x"}'))).request("PUT", "/x", {})
         self.assertNotIsInstance(caught.exception, self.ns["Refused"])
 
+    def test_a_merge_that_github_still_works_on_is_not_refused(self):
+        """It can still make it: a refusal would let the resolver merge the next one."""
+        for said in (b"Merge already in progress", b"Merge already in progress. Try again."):
+            body = io.BytesIO(b'{"message": "%s"}' % said)
+            with self.subTest(said), self.refused("^GitHub PUT /x: HTTP 405$") as caught:
+                self.answers(HTTPError(f"{API}/x", 405, "the reason", {}, body)).request("PUT", "/x", {})
+            self.assertIs(type(caught.exception), self.ns["PostMergeError"])
+
     def test_what_is_no_whole_answer_is_unreadable(self):
         for answer in (TimeoutError("silent"), ConnectionResetError(), IncompleteRead(b"{"), b"{", b"<html>", b"\xff"):
             with self.subTest(answer), self.refused("^GitHub GET /x: unreadable response$"):

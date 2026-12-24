@@ -369,6 +369,14 @@ class MergeRuleTests(unittest.TestCase):
         self.assertEqual((done.returncode, done.stderr.strip().splitlines()[-1]),
                          (1, "post-merge: source run did not complete successfully"))
 
+    def test_a_thread_or_a_comment_that_github_left_out_does_not_merge(self):
+        """GraphQL can give null for one of a list, without an error."""
+        bare = {**thread(resolved=True), "comments": {"nodes": [None]}}
+        for left_out in (None, bare, {**bare, "comments": {"nodes": None}}, {**bare, "comments": None}):
+            for threads in ([left_out, thread(resolved=True)], [thread(resolved=True), left_out]):
+                with self.subTest(left_out=left_out, first=threads[0]):
+                    self.held(FakeGitHub(threads=[threads]), "GitHub returned no review threads")
+
     def test_an_answer_without_threads_does_not_merge(self):
         for answer in ({"errors": [{"message": "no"}]}, {"data": None}, {"data": {"repository": None}}):
             with self.subTest(answer=answer):
