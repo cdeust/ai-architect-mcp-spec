@@ -52,6 +52,8 @@
    and ends with the step `Verdict approve` or `Verdict block`. It runs whatever became of the
    sessions. When one failed, got no machine or was cancelled, there is no verdict: the comment names
    the parts without an answer and the Blockers of the others, and the next review is given those.
+   GitHub tells this job how the sessions ended the last time they were started. A session that is
+   started again and fails hands nothing over, and its approval of the attempt before does not count.
 6. **The resolver reads that step, and no comment.** It takes only a run of the default branch's
    file whose title names the branch and the head of the pull request. The last review of a head
    decides. A run started again is one more attempt of the same run, so what is read is each
@@ -114,8 +116,8 @@
 13. **A result names the reviews it answers for, and no order of time stands in for that.** A run
    can be started again at any time, whole or one session of it. It then answers last, and still for
    the input it had. So a review is one attempt of one run, and each attempt keeps its own result.
-   An attempt whose input was refused asked no session, so it keeps none: its result would be taken
-   for the one of the attempt before. A result names the reviews its input came from (`taken`), and
+   An attempt whose input was refused asked no session, and one whose sessions all failed got no
+   answer. Neither keeps a result: it would be taken for the one of the attempt before. A result names the reviews its input came from (`taken`), and
    those it said to be lost (`told`). The next review is given the Blockers of every result that no
    other one names, and its own result names them all. A Blocker leaves the list only when a session
    that was given it says why it is settled. The resolver asks the same of the merge: a review that
@@ -308,6 +310,14 @@ that fails without its fix:
 - A pull request that took a terminal control character out of a file was refused for it, so nothing
   could ever clean `main`.
 
+The fix of the first one opened two more, found the same day before the merge. An automated security
+review named the first. The model of the histories, given a session that fails, played the second:
+
+- One session approved, was started again, and its machine was lost. No file said so, and the approval
+  of the attempt before gave `approve`. The last job is now told how the sessions ended.
+- All the jobs of a run were started again, and every session failed. The last job kept an empty result
+  for that attempt. It was read in place of the one before it, whose Blockers were lost.
+
 What they teach:
 
 - A decision takes what the reader was shown, never what it should have been: the fifth to the ninth
@@ -332,6 +342,7 @@ What they teach:
 | **R** An open Blocker is lost with its run | The result is kept before anything is posted; a result that cannot be read blocks, until a published review says so |
 | **R** A part was not reviewed | No verdict without an answer for every part; each part is named in the comment |
 | **R** A Blocker is lost because another part failed | The last job runs whatever became of the sessions, and keeps what the others found |
+| **S** An older approval passes for a session that failed since | GitHub says how the sessions ended the last time; anything but `success` for all gives no verdict |
 | **S** A run says that it answers the last request | Only a review of this head, by the same four facts, ends the wait |
 | **I** The diff makes the model leak a credential | No shell, no web, no read outside the checkout; an answer with the shape of a credential is withheld |
 | **D** A pull request uses up the subscription | Only the owner's collaborators start a review, once for a head, three times for a branch |
@@ -347,7 +358,7 @@ without the network. What they play that no table says:
 - 576 files at two reviews, one for each combination of six kinds in the pull request and four on
   the base: every line that the second diff adds or takes away was given to a review. Without
   `same_base`, `before_shown` or `pushed_shown`, it fails;
-- every history of three attempts of any runs, 3,515 of them, held to an account kept apart, which
+- every history of three attempts of any runs, 5,289 of them, held to an account kept apart, which
   reads no result; for the merge, every history of four attempts of a head and of three attempts of
   two heads;
 - from the event to the request that merges: each way to change a judge, one judge among 3,001 other
