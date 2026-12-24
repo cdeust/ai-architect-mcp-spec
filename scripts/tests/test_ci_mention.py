@@ -24,6 +24,13 @@ class MentionJobs(unittest.TestCase):
         import tempfile
         from unittest.mock import patch
         module = runpy.run_path(str(ROOT / "scripts/ci-mention/prepare.py"))
+        messages = [{"type": "result", "result": "an earlier one"}, {"type": "assistant", "message": "a file it read"},
+                    {"type": "result", "subtype": "success", "result": "The answer é."}, {"type": "system"}]
+        trace = json.dumps(messages, ensure_ascii=False).encode()
+
+        def session(command, stdout, **_):
+            stdout.write(trace)
+
         with tempfile.TemporaryDirectory() as directory:
             tmp = Path(directory)
             (tmp / "proposal").mkdir()
@@ -34,9 +41,16 @@ class MentionJobs(unittest.TestCase):
             with patch.dict(os.environ, {"GITHUB_EVENT_PATH": str(event), "RUNNER_TEMP": directory,
                             "GITHUB_WORKSPACE": directory, "CLAUDE_CODE_OAUTH_TOKEN": "fixture",
                             "GH_TOKEN": "read-only-fixture", "GITHUB_OUTPUT": "runner-file"}), \
-                 patch("subprocess.run") as run:
+                 patch("subprocess.run", side_effect=session) as run:
                 module["main"]()
+            # The owner is given the answer, and what the tools read stays on the runner, out of what is handed over.
+            self.assertEqual((tmp / "proposal/answer.md").read_text(encoding="utf-8"), "The answer é.\n")
+            self.assertEqual([path.name for path in (tmp / "proposal").iterdir()], ["answer.md"])
+            self.assertEqual((tmp / "claude-execution-output.json").read_bytes(), trace)
+            self.assertIs(run.call_args.kwargs["check"], True)
             command, = run.call_args.args
+            # The whole array of messages, which scripts/ci_session_failure.py reads, is what --verbose adds to json.
+            self.assertEqual(command[1:5], ["--print", "--output-format", "json", "--verbose"])
             environment = run.call_args.kwargs["env"]
             prompt = json.loads(run.call_args.kwargs["input"])
             self.assertEqual(prompt["owner_comments"], thread)

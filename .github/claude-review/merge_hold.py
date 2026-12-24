@@ -52,6 +52,7 @@ JUDGES = (
     "docs/design/reviews-of-any-size.md",
     "scripts/ci_merged_commit.sh",
     "scripts/ci_review_",
+    "scripts/ci_session_failure",
     "scripts/lib/",
 )
 # What Claude Code reads by itself, at the top of the repository and in each folder below it, whether main has the file

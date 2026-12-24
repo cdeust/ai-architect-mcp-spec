@@ -251,46 +251,10 @@ jobs:
             --model "claude-sonnet-5-6"
             --effort medium
             --json-schema '${{ steps.schema.outputs.json }}'
-      # The SDK trace can contain prompts and tool output. Classify its structured
-      # error locally and print only a fixed category to the public job log.
-      # Source: https://code.claude.com/docs/en/agent-sdk/typescript#sdkassistantmessage
-      - name: Classify review failure
+      # One fixed word in the public log, never the trace: job-retry.yml reads it (scripts/ci_session_failure.py).
+      - name: Say why the session failed
         if: failure() && steps.review.outcome == 'failure'
-        run: |
-          python3 -I - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-
-          categories = {
-              "authentication_failed": "AUTH",
-              "oauth_org_not_allowed": "AUTH",
-              "cloud_credential_error": "AUTH",
-              "account_on_hold": "ACCOUNT",
-              "billing_error": "ACCOUNT",
-              "model_not_found": "MODEL",
-              "rate_limit": "RATE_LIMIT",
-              "overloaded": "PROVIDER",
-              "server_error": "PROVIDER",
-              "invalid_request": "REQUEST",
-          }
-          category = "UNAVAILABLE"
-          try:
-              trace = Path(os.environ["RUNNER_TEMP"]) / "claude-execution-output.json"
-              messages = json.loads(trace.read_bytes())
-          except (KeyError, OSError, ValueError, RecursionError):
-              messages = None
-          if isinstance(messages, list):
-              category = "UNCLASSIFIED"
-              for message in reversed(messages):
-                  if not isinstance(message, dict) or message.get("type") != "assistant":
-                      continue
-                  error = message.get("error")
-                  if isinstance(error, str) and error in categories:
-                      category = categories[error]
-                      break
-          print(f"::notice title=Claude review failure::{category}")
-          PY
+        run: python3 -I scripts/ci_session_failure.py
       # The answer goes to the job that publishes it as a file, whole whatever its size (.github/claude/answer.py).
       - name: Keep the answer of the session
         id: kept

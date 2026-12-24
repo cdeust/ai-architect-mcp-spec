@@ -37,7 +37,8 @@ def main():
         config = {"mcpServers": {"candidate_files": {"command": str(broker),
                   "args": ["--confine-roots", str(workspace)]}}}
         command = [
-            str(cli), "--print", "--model", "claude-sonnet-5-6", "--effort", "medium", "--tools", "",
+            str(cli), "--print", "--output-format", "json", "--verbose",
+            "--model", "claude-sonnet-5-6", "--effort", "medium", "--tools", "",
             "--strict-mcp-config", "--mcp-config", json.dumps(config),
             "--setting-sources", "", "--settings", '{"disableAllHooks":true,"disableClaudeAiConnectors":true}',
             "--disable-slash-commands", "--permission-mode", "dontAsk",
@@ -48,12 +49,17 @@ def main():
             f"Act on the owner's request in {workspace} using the supplied file tools. "
             "A separate publisher submits your changes for review. Return your reply to the owner.",
         ]
-        with (scratch / "proposal/answer.md").open("w") as answer:
-            subprocess.run(command, cwd=root, input=prompt, text=True, stdout=answer, check=True,
+        # The messages of the session, all of them (--verbose), where scripts/ci_session_failure.py reads why it failed.
+        # They can hold what the tools read: they stay on the runner, and the answer alone is handed over.
+        trace = scratch / "claude-execution-output.json"
+        with trace.open("wb") as messages:
+            subprocess.run(command, cwd=root, input=prompt, text=True, stdout=messages, check=True,
                            env={"HOME": root, "PATH": os.environ["PATH"],
                                 "ENABLE_TOOL_SEARCH": "false",
                                 "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC": "1",
                                 "CLAUDE_CODE_OAUTH_TOKEN": os.environ["CLAUDE_CODE_OAUTH_TOKEN"]})
+    last = [message for message in json.loads(trace.read_bytes()) if message["type"] == "result"][-1]
+    (scratch / "proposal/answer.md").write_text(last["result"] + "\n", encoding="utf-8")
 
 
 if __name__ == "__main__":

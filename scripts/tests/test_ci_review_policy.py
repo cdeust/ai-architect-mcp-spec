@@ -1,13 +1,9 @@
-"""What the Claude review of this repository has of its own: its policy file, and the reason a session failed.
+"""What the Claude review of this repository has of its own: its policy file.
 
 The rest of the wiring, shared with ai-architect-mcp-codebase, is in test_ci_review_workflow.py.
 Decision: docs/design/reviews-of-any-size.md."""
 
 from pathlib import Path
-import json
-import os
-import subprocess
-import tempfile
 import unittest
 
 import yaml
@@ -33,42 +29,6 @@ class PolicyTests(unittest.TestCase):
         self.assertIn("at most 3 nits per review; summarize the rest as a count", (ROOT / "REVIEW.md").read_text())
         prompt = steps()["PR Review"]["with"]["prompt"]
         self.assertIn('at most 3 "notes", one line each, and give the count of the others in "summary"', prompt)
-
-
-class FailureTests(unittest.TestCase):
-    """The trace of a failed session can hold prompts and tool output: the public log gets one fixed word."""
-
-    def said(self, trace):
-        with tempfile.TemporaryDirectory() as temp:
-            if trace is not None:
-                Path(temp, "claude-execution-output.json").write_text(trace, encoding="utf-8")
-            script = steps()["Classify review failure"]["run"]
-            done = subprocess.run(["bash", "-ec", script], capture_output=True, text=True, check=True,
-                                  env={**os.environ, "RUNNER_TEMP": temp})
-        self.assertEqual(done.stderr, "")
-        return done.stdout.removeprefix("::notice title=Claude review failure::").strip()
-
-    def test_the_last_error_of_the_model_is_the_reason(self):
-        def failed(error):
-            return {"type": "assistant", "error": error, "message": "a prompt"}
-
-        result = {"type": "result", "subtype": "error"}
-        for messages, category in (
-            ([failed("rate_limit"), result], "RATE_LIMIT"),
-            ([failed("server_error"), failed("authentication_failed")], "AUTH"),
-            ([failed("a word nobody knows"), result], "UNCLASSIFIED"),
-            ([None, "x", result], "UNCLASSIFIED"),
-            ({"type": "assistant", "error": "rate_limit"}, "UNAVAILABLE"),
-        ):
-            with self.subTest(messages=messages):
-                self.assertEqual(self.said(json.dumps(messages)), category)
-
-    def test_a_trace_that_cannot_be_read_is_said(self):
-        self.assertEqual(self.said(None), "UNAVAILABLE")
-        self.assertEqual(self.said("{"), "UNAVAILABLE")
-
-    def test_it_runs_when_the_session_failed_and_only_then(self):
-        self.assertEqual(steps()["Classify review failure"]["if"], "failure() && steps.review.outcome == 'failure'")
 
 
 if __name__ == "__main__":

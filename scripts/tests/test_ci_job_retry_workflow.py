@@ -155,6 +155,25 @@ class Wiring(unittest.TestCase):
         names = [one["name"] for one in self.all.values()]
         self.assertEqual(len(set(names)), len(names))
 
+    def test_every_session_of_the_model_says_why_it_failed(self):
+        # A step is a session when it is given the token of the account.
+        token, said = "${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}", "Say why the session failed"
+        ends = {
+            "claude.yml": '/usr/bin/base64 --decode <<< "$PROGRAM" | /usr/bin/python3 -I -',
+            "claude-review.yml": "python3 -I scripts/ci_session_failure.py",
+            "claude-security-review.yml": "python3 -I scripts/ci_session_failure.py",
+        }
+        found = {}
+        for file, document in self.all.items():
+            for job in document["jobs"].values():
+                steps = job.get("steps", [])
+                for step, after in zip(steps, [*steps[1:], {}]):
+                    if token in {**step.get("with", {}), **step.get("env", {})}.values():
+                        failed = f"failure() && steps.{step['id']}.outcome == 'failure'"
+                        self.assertEqual((after.get("name"), after.get("if")), (said, failed))
+                        found[file] = after["run"]
+        self.assertEqual(found, ends)
+
     def test_a_job_that_waits_for_others_whatever_became_of_them_asks_for_them_first(self):
         found = aggregates(self.all)
         self.assertEqual(set(found), {*retry.AGGREGATES, *SIGNS, *OWN_WORK})

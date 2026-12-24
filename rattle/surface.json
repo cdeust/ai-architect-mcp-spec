@@ -109,6 +109,7 @@
     "scripts/ci_review_parts.py",
     "scripts/ci_review_runs.py",
     "scripts/ci_review_shown.py",
+    "scripts/ci_session_failure.py",
     "scripts/gate",
     "stryker.config.json"
   ]
