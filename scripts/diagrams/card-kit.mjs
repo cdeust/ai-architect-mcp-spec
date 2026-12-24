@@ -9,6 +9,7 @@
  * figure-check.mjs reads the figure that comes out.
  */
 
+import { whatIsMissing } from "./slice-model.mjs";
 import { LOOK, PAPER, badge, badgeWidth, esc, fit, measure, round, say, svgDocument, wrap } from "./svg-kit.mjs";
 
 const { width: WIDTH, lockup: LOCKUP } = LOOK.portrait;
@@ -100,13 +101,22 @@ export function example({ title = "For example", says }, where) {
 }
 
 const CAPABILITY_X = 104;
-/** One row per capability, with the badge of its status; `tip` is what the row says of itself to a reader who points at it. */
+/**
+ * One row per capability, with the badge of its status, and under an open one
+ * what it still misses; `tip` is what the row says of itself to a reader who
+ * points at it.
+ */
 export function capabilityRows(capabilities, tip) {
+  const place = { x: IN + CAPABILITY_X, room: IN_W - CAPABILITY_X };
   return stack(capabilities.map((cap) => {
-    const title = prose(cap.title, cap.id, { x: IN + CAPABILITY_X, room: IN_W - CAPABILITY_X, fill: PAPER.title });
+    const missing = whatIsMissing(cap);
+    const says = stack([
+      prose(cap.title, cap.id, { ...place, fill: PAPER.title }),
+      ...(missing ? [prose(missing, cap.id, { ...place, fill: PAPER.quiet }), space(6)] : []),
+    ]);
     return {
-      height: title.height + 6,
-      draw: (y) => [`<g id="cap-${esc(cap.id)}"><title>${esc(tip(cap))}</title>`, badge(cap.status, IN + 1, y + 19), ...title.draw(y), "</g>"],
+      height: says.height + 6,
+      draw: (y) => [`<g id="cap-${esc(cap.id)}"><title>${esc(tip(cap))}</title>`, badge(cap.status, IN + 1, y + 19), ...says.draw(y), "</g>"],
     };
   }));
 }
@@ -201,7 +211,8 @@ export function card({ id, label, number, tag, status, aside, title, ink, sheet 
   const height = top + inside.height + FOOT;
   const mark = (y) => (number === undefined ? [] : [
     `<circle cx="${AXIS}" cy="${round(y + 44)}" r="25" fill="${PAPER.sheet}" stroke="${ink}" stroke-width="3.5"/>`,
-    say(AXIS, y + 52, "brick-name", String(number), { fill: ink, anchor: "middle" }),
+    // A number of more digits is smaller: at the size of the others its corners touch the circle.
+    say(AXIS, y + 52, number < 10 ? "brick-name" : "legend", String(number), { fill: ink, anchor: "middle" }),
     ...arrow(AXIS + 30, CARD - 5, y + 44, ink),
   ]);
   const tagged = (y) => (status === undefined

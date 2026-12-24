@@ -2,7 +2,8 @@
  * architecture-view.mjs — docs/diagrams/spec-architecture.svg, from
  * docs/diagrams/spec-structure.json and each package.json: one card per layer,
  * its packages and what each may use, with the number of the layer it is in,
- * and where one draft of a section passes on its way down.
+ * and where one draft of a section passes on its way down; then the programs
+ * whose decisions are proved.
  */
 
 import { PANEL, card, cardView, listed, panel, prose, space, terms } from "./card-kit.mjs";
@@ -34,6 +35,18 @@ function layerCard(layer, number, packages, layers) {
   });
 }
 
+/** The proved programs beside the layers, by who reads their tables. */
+function proofsCard({ title, says, groups }) {
+  return card({
+    id: "proofs", label: `${title}: ${groups.flatMap(({ programs }) => programs.map(([name]) => name)).join(", ")}`,
+    tag: "BESIDE THE LAYERS", title, ink: PAPER.quiet, sheet: PAPER.chip,
+    pieces: [prose(says, title), ...groups.flatMap((group) => [space(14), panel([
+      prose(group.title, title, { ...PANEL, role: "legend", fill: PAPER.title }), space(2),
+      terms(group.programs, group.title, { ...PANEL, role: "label" }),
+    ])])],
+  });
+}
+
 export function architectureDescription({ architecture }, repo) {
   const packages = workspacePackages(repo);
   const layers = packageLayers(architecture);
@@ -41,7 +54,9 @@ export function architectureDescription({ architecture }, repo) {
     const each = layer.packages.map((box) => `${box.package} may use ${uses(box.package, packages, layers).join(", ")}`);
     return `Layer ${index + 1}, ${layer.title}: ${each.join("; ")}.${layer.draft ? ` A draft: ${layer.draft.says}` : ""}`;
   });
-  return `${architecture.title} ${architecture.lead} ${said.join(" ")}`;
+  const { proofs } = architecture;
+  const proved = proofs.groups.map((group) => `${group.title}: ${group.programs.map(([name, decides]) => `${name}, ${decides}`).join("; ")}.`);
+  return `${architecture.title} ${architecture.lead} ${said.join(" ")} ${proofs.title}: ${proofs.says} ${proved.join(" ")}`;
 }
 
 export function renderArchitecture(structure, repo) {
@@ -51,6 +66,6 @@ export function renderArchitecture(structure, repo) {
   return cardView({
     kicker: "AI-ARCHITECT-MCP-SPEC · THE PACKAGES", title: architecture.title, lead: architecture.lead,
     desc: architectureDescription(structure, repo), from: STRUCTURE_PATH,
-    parts: architecture.layers.map((layer, index) => layerCard(layer, index + 1, packages, layers)),
+    parts: [...architecture.layers.map((layer, index) => layerCard(layer, index + 1, packages, layers)), proofsCard(architecture.proofs)],
   });
 }

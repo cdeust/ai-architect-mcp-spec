@@ -3,13 +3,13 @@
 import { describe, expect, it } from "vitest";
 import { README_PATH } from "./spec-diagrams.mjs";
 import {
-  BEGIN, END, LOOP_BEGIN, LOOP_END, PLAYBOOK_BEGIN, PLAYBOOK_END, STRUCTURE_BEGIN, STRUCTURE_END,
-  markdownText, renderLoopBlock, renderPlaybookBlock, renderReadmeBlock, renderStructureBlock,
-  withPlaybookBlock, withReadmeBlock, withReadmeBlocks, withStructureBlock,
+  BEGIN, CHANGE_BEGIN, CHANGE_END, END, LOOP_BEGIN, LOOP_END, PLAYBOOK_BEGIN, PLAYBOOK_END, STRUCTURE_BEGIN, STRUCTURE_END,
+  markdownText, renderLoopBlock, renderPlaybookBlock, renderChangeBlock, renderReadmeBlock, renderStructureBlock,
+  withChangeBlock, withPlaybookBlock, withReadmeBlock, withReadmeBlocks, withStructureBlock,
 } from "./readme-block.mjs";
 import { SHARED_VIEW_PATH, sharedDescription } from "./shared-data.mjs";
 import { runSteps } from "./structure-model.mjs";
-import { REPO, SLICE, STRUCTURE, cap, copy } from "./test-support.mjs";
+import { CHANGE, REPO, SLICE, STRUCTURE, cap, copy } from "./test-support.mjs";
 
 describe("the playbook section of the README", () => {
   it("lists what is not built under its practice, and nothing that is", () => {
@@ -17,9 +17,9 @@ describe("the playbook section of the README", () => {
     const readme = REPO.read(README_PATH);
     expect(readme.slice(readme.indexOf(PLAYBOOK_BEGIN), readme.indexOf(PLAYBOOK_END) + PLAYBOOK_END.length)).toBe(block);
     expect(block).toContain("## Which of the playbook's practices does Spec cover, and where are its gaps?");
-    expect(block).toContain("- Evals: Live model eval run in CI with API key `next`.");
-    expect(block).not.toContain("Prompt eval harness");
-    expect(block).not.toContain("Architect OS returns its step record `ready`");
+    expect(block).toContain("- Evals: Tests of the prompts with real models `next`.");
+    expect(block).not.toContain("Tests of the prompts, with a pass mark");
+    expect(block).not.toContain("The verdicts of architect-os sent to Spec `ready`");
   });
 
   it("says so when every capability of a practice is built", () => {
@@ -40,7 +40,7 @@ describe("what an image leaves out stands in the README", () => {
 
   it("keeps each live run: what it exercised, its record at its commit, and all it did not exercise", () => {
     const block = readme.slice(readme.indexOf(BEGIN), readme.indexOf(END));
-    expect(SLICE.live_runs).toHaveLength(2);
+    expect(SLICE.live_runs).toHaveLength(3);
     for (const run of SLICE.live_runs) {
       const line = block.split("\n").find((each) => each.startsWith(`- **${markdownText(run.id)}** (${run.date}, Spec \`${run.spec_commit.slice(0, 8)}\`)`));
       expect(line, run.id).toBeDefined();
@@ -48,7 +48,8 @@ describe("what an image leaves out stands in the README", () => {
       expect(line).toContain(`(https://github.com/${run.record.repository}/blob/${run.record.commit}/${run.record.path})`);
       expect(line).toContain(markdownText(run.not_exercised));
     }
-    expect(block).toContain(markdownText(SLICE.architect_os.note));
+    const { note, repository, commit } = SLICE.architect_os;
+    expect(block).toContain(`${markdownText(note)} [${commit.slice(0, 8)}](https://github.com/${repository}/tree/${commit})`);
   });
 
   it("keeps every arrow of the playbook's figure in its table, and the reason of each practice outside Spec", () => {
@@ -70,6 +71,26 @@ describe("what an image leaves out stands in the README", () => {
       const line = block.split("\n").find((each) => each.startsWith(`| ${index + 1} | ${step.title} | ${step.by} |`));
       for (const { path } of step.code) expect(line, step.title).toContain(`](${path})`);
     });
+  });
+});
+
+describe("the change section of the README", () => {
+  it("shows the picture, then each step with the workflows and the files it is read from", () => {
+    const readme = REPO.read(README_PATH);
+    const block = renderChangeBlock(CHANGE, REPO);
+    expect(readme.slice(readme.indexOf(CHANGE_BEGIN), readme.indexOf(CHANGE_END) + CHANGE_END.length)).toBe(block);
+    expect(block).toContain("](docs/diagrams/spec-change.svg)");
+    CHANGE.steps.forEach((step, index) => {
+      const line = block.split("\n").find((each) => each.startsWith(`| ${index + 1} | ${step.title} |`));
+      for (const path of [...(step.jobs ?? []).map(({ workflow }) => `.github/workflows/${workflow}`), ...step.code.map((entry) => entry.path)]) {
+        expect(line.split(`](${path})`), `${step.title}: ${path}`).toHaveLength(2);
+      }
+    });
+  });
+
+  it("refuses a README without exactly one", () => {
+    expect(() => withChangeBlock("no block", CHANGE, REPO)).toThrow("README_BLOCK_MISSING: README.md needs exactly one spec-change block");
+    expect(withChangeBlock(`a ${CHANGE_BEGIN}${CHANGE_END} b`, CHANGE, REPO)).toBe(`a ${renderChangeBlock(CHANGE, REPO)} b`);
   });
 });
 

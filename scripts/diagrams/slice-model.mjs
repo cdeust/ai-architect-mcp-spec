@@ -5,8 +5,8 @@
  * and why. This module refuses a file that says more than the repository shows:
  * a `ready` capability names code and a test that exist, the test sits in a
  * project of the root vitest config, uniquely declares the named test, and its body mentions
- * a name the code also holds; a `next` names its entry in docs/ROADMAP.md; a
- * `gap` says what is missing. A test that proves a capability carries the
+ * a name the code also holds; a `next` names its entry in docs/ROADMAP.md and
+ * says in one sentence what is missing (`missing`), as a `gap` does (`gap`). A test that proves a capability carries the
  * marker `spec-slice: <id>`: a ready row requires it in its test, and a gap or
  * next row is refused while any test the suite runs still carries it, so a
  * capability cannot be turned into a gap by editing this file alone. Nothing
@@ -39,7 +39,7 @@ const KEYS = {
   stage: ["id", "number", "title", "owner", "text", "example"],
   example: ["path", "title", "says"],
   architect_os: ["repository", "commit", "note"],
-  capability: ["id", "stage", "title", "status", "practice", "page", "code", "tests", "gap", "absent", "roadmap"],
+  capability: ["id", "stage", "title", "status", "practice", "page", "code", "tests", "gap", "absent", "roadmap", "missing"],
   absent: ["path", "symbol"],
   code: ["path", "symbol"],
   test: ["path", "title", "mentions"],
@@ -289,7 +289,7 @@ function checkTest(entry, where, cap, context, codeTexts, errors) {
 
 function checkReady(cap, where, context, errors) {
   const { repo } = context;
-  const open = cap.gap !== undefined || cap.roadmap !== undefined || cap.absent !== undefined;
+  const open = ["gap", "roadmap", "absent", "missing"].some((key) => cap[key] !== undefined);
   if (open) errors.push({ code: "READY_WITH_OPEN_ITEM", where });
   if (!isList(cap.code) || cap.code.length === 0 || !isList(cap.tests) || cap.tests.length === 0) {
     return errors.push({ code: "READY_WITHOUT_EVIDENCE", where });
@@ -319,10 +319,11 @@ function checkOpen(cap, where, context, errors) {
   if (cap.code !== undefined || cap.tests !== undefined) errors.push({ code: "OPEN_WITH_EVIDENCE", where });
   if (cap.status === "gap") {
     if (!isText(cap.gap)) errors.push({ code: "GAP_WITHOUT_REASON", where });
-    if (cap.roadmap !== undefined) errors.push({ code: "GAP_WITH_ROADMAP", where });
+    if (cap.roadmap !== undefined || cap.missing !== undefined) errors.push({ code: "GAP_WITH_ROADMAP", where });
     return checkAbsent(cap, where, repo, errors);
   }
   if (cap.gap !== undefined || cap.absent !== undefined) errors.push({ code: "NEXT_WITH_GAP", where });
+  if (!isText(cap.missing)) errors.push({ code: "NEXT_WITHOUT_REASON", where });
   const listed = roadmap !== undefined && roadmap.includes(`**${cap.roadmap}**`);
   if (!ROADMAP_ID.test(cap.roadmap) || !listed) errors.push({ code: "NEXT_WITHOUT_ROADMAP", where });
 }
@@ -421,6 +422,9 @@ export function practiceCoverage(slice) {
   }
   return coverage;
 }
+
+/** What an open capability still misses, in one sentence; undefined for one that is built. */
+export const whatIsMissing = (cap) => (cap.status === "gap" ? cap.gap : cap.missing);
 
 /** Entry points of the figure: practices that no `requires` edge points into. */
 export function entryPractices(slice) {

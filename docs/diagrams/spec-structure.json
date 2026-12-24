@@ -1,7 +1,14 @@
 {
+  "facts": {
+    "layers": { "list": "architecture.layers" },
+    "attempts": { "path": "packages/orchestration/src/handlers/section-generation-constants.ts", "symbol": "MAX_ATTEMPTS" },
+    "reply_retries": { "path": "packages/orchestration/src/types/state/verification-plan.ts", "symbol": "REVIEW_REPLY_RETRIES" },
+    "hosted_revisions": { "path": "packages/orchestration/src/handlers/define-findings.ts", "symbol": "HOSTED_REVISIONS" },
+    "plan_revisions": { "path": "packages/orchestration/src/types/plan-review.ts", "symbol": "MAX_PLAN_REVISIONS" }
+  },
   "architecture": {
     "title": "Which package may use which?",
-    "lead": "Six layers. A package uses only packages of the layers below its own; the number after a name is its layer. One draft of a section shows the way down.",
+    "lead": "{layers} layers. A package uses only packages of the layers below its own; the number after a name is its layer. One draft of a section shows the way down.",
     "layers": [
       {
         "title": "What a host runs",
@@ -48,18 +55,46 @@
         ],
         "draft": { "says": "scorePenalty() gives each broken rule its weight.", "path": "packages/core/src/domain/hard-output-rule.ts", "symbol": "export function scorePenalty(" }
       }
-    ]
+    ],
+    "proofs": {
+      "path": "rattle/tables.tsv",
+      "title": "Decisions that are proved",
+      "says": "The folder rattle/ holds small programs in Rattle, a language with a proof checker. Each one prints a table of answers; the code reads the table and holds no rule of its own.",
+      "groups": [
+        {
+          "title": "Read by the packages above",
+          "programs": [
+            ["story_points", "does a table have a column of story points"],
+            ["verification_policy", "how a run ends, from its verdicts"]
+          ]
+        },
+        {
+          "title": "Read by the checks of a change",
+          "programs": [
+            ["gate_acceptance", "do the tests notice every planted fault"],
+            ["lane_shares", "is every planted fault in exactly one share"],
+            ["gate_run", "did the last test of a change pass"],
+            ["review_request", "may a review be asked for"],
+            ["pull_review", "what a review concludes from its parts"],
+            ["review_hold", "does a review hold the merge"],
+            ["merge_hold", "must the merge wait"],
+            ["proof_record", "does an earlier proof still count"],
+            ["job_retry", "must a job start again"]
+          ]
+        }
+      ]
+    }
   },
   "run": {
     "title": "Who does what in a run?",
-    "lead": "Spec decides one action at a time and the host carries it out. Every model call, question and document write is the host's. Spec calls no model and no other service; it keeps its runs and its own measures on the local disk.",
+    "lead": "Spec decides one action at a time and the host, the program that runs Claude, carries it out. Every model call, question and document write is the host's. Spec calls no model and no other service; it keeps its runs and its own measures on the local disk.",
     "parts": [
       {
         "title": "The loop of every run",
         "steps": [
           {
             "by": "Host", "title": "Start the run",
-            "says": "The host sends your request. For a planning run it adds the Step, and can add the accepted intent and what Codebase observed.",
+            "says": "The host sends your request. For a planning run it adds the Step, the piece of work to plan, and can add the accepted intent and what Codebase observed.",
             "exchange": [{ "from": "Host", "carries": "start_pipeline" }],
             "example": {
               "path": "packages/mcp-server/src/__tests__/fixtures/define-delivery-command.json",
@@ -73,7 +108,7 @@
           },
           {
             "by": "Spec", "title": "Name one action",
-            "says": "Spec reads where the run stands and answers with one action, never two.",
+            "says": "Spec reads where the run stands and answers with a single action.",
             "exchange": [{ "from": "Spec", "carries": "one action" }],
             "actions": [
               ["ask_user", "ask you a question"],
@@ -88,7 +123,7 @@
           },
           {
             "by": "Host", "title": "Do it, then report",
-            "says": "The host returns the result. Steps 2 and 3 repeat until Spec answers done or failed.",
+            "says": "The host returns the result. This step and the one before it repeat until Spec answers done or failed.",
             "exchange": [{ "from": "Host", "carries": "submit_action_result" }],
             "example": {
               "path": "packages/mcp-server/src/__tests__/fixtures/define-delivery-command.json",
@@ -108,10 +143,10 @@
             "by": "Spec", "title": "Check each draft",
             "says": "Fixed rules read every section, with no model. A section that still breaks one after its last attempt is marked failed.",
             "chain": ["A model drafts", "Spec checks the rules", "Section kept"],
-            "back": "A broken rule sends it back: 3 attempts per version.",
+            "back": "A broken rule sends it back: {attempts} attempts for each version of the document.",
             "code": [
               { "path": "packages/orchestration/src/handlers/section-generation/validate-and-advance.ts", "symbol": "validateSection(" },
-              { "path": "packages/orchestration/src/handlers/section-generation-constants.ts", "symbol": "MAX_ATTEMPTS = 3" }
+              { "path": "packages/orchestration/src/handlers/section-generation-constants.ts", "symbol": "MAX_ATTEMPTS" }
             ]
           },
           {
@@ -124,12 +159,11 @@
             "by": "Host", "title": "Judge the document",
             "says": "Separate model sessions judge the claims and Spec weighs their verdicts. Another looks for scope creep and missing edge cases: always in a planning run, on request in any other.",
             "exchange": [{ "from": "Spec", "carries": "spawn_subagents" }, { "from": "Host", "carries": "their verdicts" }],
-            "chain": ["Sections drafted", "Document judged", "Document passed"],
-            "back": "In a planning run, a document its review refuses is drafted again: from your answers or, hosted, from the review alone, twice at most.",
+            "stop": "in a planning run, a judge's reply still cannot be read when it is asked for {reply_retries:more}",
             "code": [
               { "path": "packages/orchestration/src/handlers/self-check.ts", "symbol": "dispatchVerify(" },
               { "path": "packages/orchestration/src/semantic-review.ts", "symbol": "Return one JSON object with keys scope_creep and missing_edge_case" },
-              { "path": "packages/orchestration/src/handlers/define-findings.ts", "symbol": "HOSTED_REVISIONS = 2" }
+              { "path": "packages/orchestration/src/handlers/self-check-replies.ts", "symbol": "REVIEW_REPLY_RETRIES" }
             ]
           }
         ]
@@ -138,10 +172,20 @@
         "title": "Only in a planning run",
         "steps": [
           {
+            "by": "Spec", "title": "Repair what the review refuses",
+            "says": "Spec asks you about each finding, then has the document drafted again from your answers. In a hosted run, a job on GitHub with nobody to ask, the drafter works from the review alone.",
+            "chain": ["Document drafted", "All of it judged", "Document passed"],
+            "back": "A finding sends it back. Hosted, {hosted_revisions:times} at most; then the run ends without a document to build from.",
+            "code": [
+              { "path": "packages/orchestration/src/handlers/define-findings.ts", "symbol": "define_finding_" },
+              { "path": "packages/orchestration/src/handlers/define-findings.ts", "symbol": "HOSTED_REVISIONS" }
+            ]
+          },
+          {
             "by": "You", "title": "Accept the Define",
-            "says": "The Define is the reviewed specification. The run waits until you have read it and answered. Hosted, nobody is asked: a Define that passes its review ends the job, served with that review.",
+            "says": "The Define is the reviewed specification. The run waits until you have read it and answered. A hosted run asks nobody: it ends here and hands over the Define with its review.",
             "example": {
-              "title": "Your two answers",
+              "title": "Your answers",
               "path": "packages/orchestration/src/define-acceptance.ts",
               "says": [
                 ["accept", "Draft the Plan from this specification"],
@@ -155,12 +199,13 @@
           },
           {
             "by": "Spec", "title": "Have the Plan reviewed",
-            "says": "The Plan comes from the Define you accepted. Its reviewer is another model, in a session of its own.",
+            "says": "The Plan comes from the Define you accepted or, hosted, from the reviewed Define a second run is started with. Its reviewer is another model, in a session of its own.",
             "chain": ["Model A drafts", "Model B reviews", "Reviewed Plan"],
-            "back": "B's findings go back: 2 revisions at most.",
+            "back": "B's findings go back to A, {plan_revisions:times} at most.",
             "code": [
               { "path": "packages/orchestration/src/reviewed-plan.ts", "symbol": "revision < MAX_PLAN_REVISIONS" },
-              { "path": "packages/orchestration/src/types/plan-review.ts", "symbol": "MAX_PLAN_REVISIONS = 2" }
+              { "path": "packages/orchestration/src/types/plan-review.ts", "symbol": "MAX_PLAN_REVISIONS" },
+              { "path": "packages/mcp-server/src/tools/start-pipeline.ts", "symbol": "reviewed_define_v1" }
             ]
           },
           {

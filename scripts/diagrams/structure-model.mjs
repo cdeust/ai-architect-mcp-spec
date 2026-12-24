@@ -5,7 +5,8 @@
  * contradicts. The packages are exactly those under packages/, each dependency
  * is read from its package.json and points to a lower layer, each step names
  * the files it is read from with what they hold, the kinds of action are those
- * of NextActionSchema, and an example quotes a file of the repository.
+ * of NextActionSchema, the proved programs are those of the list the file names, and
+ * an example quotes a file of the repository.
  */
 
 import { checkExample } from "./slice-model.mjs";
@@ -63,10 +64,22 @@ function checkLayers(architecture, repo, errors) {
 }
 
 /** A file the repository holds, with the words it must hold for the picture to be true. */
-function checkCode({ path, symbol }, repo, errors) {
+export function checkCode({ path, symbol }, repo, errors) {
   const text = repo.read(path);
   if (text === undefined) errors.push({ code: "STRUCTURE_PATH_MISSING", where: path });
   else if (!symbol || !text.includes(symbol)) errors.push({ code: "STRUCTURE_SYMBOL_ABSENT", where: `${path}:${symbol}` });
+}
+
+/** A list the picture draws must hold the names the code holds, all of them, in any order. */
+export function checkNames(drawn, held, { code, where }, errors) {
+  const [said, read] = [drawn, held].map((list) => [...list].sort().join(", "));
+  if (said !== read || held.length === 0) errors.push({ code, where: `${where}: ${said} is not ${read}` });
+}
+
+/** The proved programs drawn beside the layers are those of the list `path`: one row for each, its name before a tab. */
+function checkProofs({ proofs }, repo, errors) {
+  const held = (repo.read(proofs.path) ?? "").split("\n").filter(Boolean).map((row) => row.split("\t")[0]);
+  checkNames(proofs.groups.flatMap(({ programs }) => programs.map(([name]) => name)), held, { code: "STRUCTURE_PROOFS_DIFFER", where: proofs.path }, errors);
 }
 
 function checkStep(step, repo, errors) {
@@ -75,17 +88,14 @@ function checkStep(step, repo, errors) {
   if (!step.code?.length) errors.push({ code: "STRUCTURE_STEP_WITHOUT_CODE", where: step.title });
   for (const entry of step.code ?? []) checkCode(entry, repo, errors);
   if (step.example) checkExample(step.example, `${step.title}.example`, repo, errors);
-  if (step.actions) {
-    const drawn = step.actions.map(([kind]) => kind).sort().join(", ");
-    const held = nextActionKinds(repo.read(ACTIONS_PATH) ?? "").sort().join(", ");
-    if (drawn !== held) errors.push({ code: "STRUCTURE_ACTIONS_DIFFER", where: `${drawn} is not ${held}` });
-  }
+  if (step.actions) checkNames(step.actions.map(([kind]) => kind), nextActionKinds(repo.read(ACTIONS_PATH) ?? ""), { code: "STRUCTURE_ACTIONS_DIFFER", where: ACTIONS_PATH }, errors);
 }
 
 /** The reasons the structure does not match the repository; none when it does. */
 export function validateStructure(structure, repo) {
   const errors = [];
   checkLayers(structure.architecture, repo, errors);
+  checkProofs(structure.architecture, repo, errors);
   for (const step of runSteps(structure.run)) checkStep(step, repo, errors);
   return errors;
 }
