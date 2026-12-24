@@ -7,6 +7,7 @@ merge_hold: meaning of check: a check that failed is one that passed.
 proof_record: meaning of entry: a path is counted whatever its mode.
 pull_review: meaning of admission: a head is reviewed again and nobody asked.
 review_hold: meaning of passed_over: an attempt that failed is passed over.
+review_request: meaning of admitted: a pull request of Dependabot starts a model.
 story_points: meaning of amount: an amount counts under any header.
 verification_policy: meaning of status: a check that the policy asks about has no effect when it fails.
 
@@ -17,6 +18,7 @@ Refused: merge_hold/proofs/Holds.antt
 Refused: proof_record/proofs/Properties.antt
 Refused: pull_review/proofs/Reviews.antt
 Refused: review_hold/proofs/Holds.antt
+Refused: review_request/proofs/Pulls.antt
 Refused: story_points/proofs/Columns.antt
 Refused: verification_policy/proofs/Properties.antt
 
@@ -138,6 +140,24 @@ Refused: verification_policy/proofs/Properties.antt
 -    cond it.budget_skipped Yes (cond it.budget_ended_well (cond it.input_skipped Yes No) No)
 +    cond it.budget_skipped Yes (cond it.input_skipped Yes No)
  
+--- a/review_request/src/main.rt
++++ b/review_request/src/main.rt
+@@ -31,5 +31,5 @@
+     ensures { result ≡ specs.admitted it }
+ {
+-    if !it.dependabot && (it.trusted || it.its_app) { Answer::Yes } else { Answer::No }
++    if it.trusted || it.its_app { Answer::Yes } else { Answer::No }
+ }
+ 
+--- a/review_request/specs/Lib.antt
++++ b/review_request/specs/Lib.antt
+@@ -15,5 +15,5 @@
+ -- What Dependabot opens is judged elsewhere, whatever else GitHub says of its account.
+ abbrev pub admitted : Opener → Answer
+-admitted it = cond it.dependabot No (cond it.trusted Yes (cond it.its_app Yes No))
++admitted it = cond it.trusted Yes (cond it.its_app Yes No)
+ 
+ abbrev pub candidate : Pull → Answer
 --- a/story_points/src/main.rt
 +++ b/story_points/src/main.rt
 @@ -28,5 +28,5 @@

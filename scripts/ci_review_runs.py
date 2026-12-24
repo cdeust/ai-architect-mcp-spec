@@ -19,7 +19,6 @@ delivery App, since no App opens a pull request here.
 Sources: https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run
 https://docs.github.com/en/rest/actions/artifacts#list-artifacts-for-a-repository
 https://docs.github.com/en/rest/actions/workflow-runs#get-a-workflow-run
-https://docs.github.com/en/rest/commits/commits#list-pull-requests-associated-with-a-commit
 """
 
 from __future__ import annotations
@@ -60,15 +59,6 @@ REVIEWS: dict[str, Record] = {
 # The step of that job by which the answer reaches the others. A session that ended before it has told nobody anything,
 # whatever its model had found.
 HANDS_OVER = "Hand the answer over"
-# Who the repository trusts to start a model call by opening a pull request: the relation GitHub computes between the
-# author and the repository, which no text of the pull request writes. Any other value starts no review.
-# source: https://docs.github.com/en/graphql/reference/enums#commentauthorassociation
-TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
-# The app that opens the pull request asked for with `@claude`, which only who may write here can do
-# (.github/workflows/claude.yml). GitHub gives its author the relation of a stranger whose commit was merged,
-# CONTRIBUTOR (pull request 145). No account can take the name: that of a person holds letters, digits and hyphens.
-# source: https://docs.github.com/en/rest/pulls/pulls#get-a-pull-request; scripts/ci-mention/request.py
-APP = "claude[bot]"
 SHA = re.compile(r"[0-9a-f]{40}")
 # A branch name holds no space (git check-ref-format), so the two values of a title are read back without doubt.
 BOUND = re.compile(r"(?P<branch>\S+) (?P<head>[0-9a-f]{40})")
@@ -158,55 +148,28 @@ def review_runs(gh: Gh, repo: str, file: str, number: int) -> list[Record]:
     return found
 
 
-def reviewable(pull: Record, repo: str, head: str) -> bool:
-    """Whether this pull request may start a review: open, into the default branch, its head in this repository (never
-    a fork), by an author the repository trusts or by its app."""
-    return (
-        pull.get("state") == "open"
-        and pull.get("head") == head
-        and pull.get("repo") == repo
-        and pull.get("base") == MAIN
-        and pull.get("base_repo") == repo
-        and (pull.get("association") in TRUSTED or pull.get("author") == APP)
-    )
-
-
-def pull_of(gh: Gh, repo: str, head: str) -> Record | None:
-    """The one reviewable pull request whose head is this commit, or None; None too for a draft or for Dependabot's.
-
-    A pull request of another author on the same head is not counted, so it can neither get a review nor take one from
-    a trusted pull request. None too when two reviewable pull requests share the head: the review would not know which
-    one it speaks of.
-    """
-    if not isinstance(head, str) or not SHA.fullmatch(head):
-        raise RunsError("protocol")
-    jq = (
-        ".[] | {number, state, draft, head: .head.sha, branch: .head.ref, "
-        "repo: .head.repo.full_name, base: .base.ref, base_repo: .base.repo.full_name, "
-        "author: .user.login, association: .author_association, labels: [.labels[].name]}"
-    )
-    text = gh([f"repos/{repo}/commits/{head}/pulls?per_page={PER_PAGE}", "--paginate", "--jq", jq])
-    pulls = [pull for pull in rows(text) if reviewable(pull, repo, head)]
-    if len(pulls) != 1:
-        return None
-    pull = pulls[0]
-    if pull.get("draft") is not False or pull.get("author") == "dependabot[bot]":
-        return None
-    named = type(pull.get("number")) is int and isinstance(pull.get("branch"), str)
-    if not named or not isinstance(pull.get("labels"), list):
-        raise RunsError("protocol")
-    return pull
-
-
 def of_job(file: str) -> str:
     """The condition, for jq, on a job that runs the model of this review: one for each part of the pull request, whose
     name says which part of how many ("Claude review (2 of 5)")."""
     return f'.name | startswith("{REVIEWS[file]["job"]} (")'
 
 
+def handed(gh: Gh, repo: str, file: str, run_id: int) -> set[tuple[str, int]]:
+    """The answers that this run left, each by the number of its part and by its attempt: the artifacts that the job
+    which publishes takes, whatever became of the job that left them."""
+    jq = '.artifacts[] | {name}'
+    text = gh([f"repos/{repo}/actions/runs/{run_id}/artifacts?per_page={PER_PAGE}", "--paginate", "--jq", jq])
+    answer = re.compile(re.escape(file.removesuffix(".yml")) + r"-answer-[0-9]+-([0-9]+)-([0-9]+)")
+    names = [row.get("name") for row in rows(text)]
+    if not all(isinstance(name, str) for name in names):
+        raise RunsError("protocol")
+    return {(one[1], int(one[2])) for one in map(answer.fullmatch, names) if one}
+
+
 def sessions(gh: Gh, repo: str, file: str, run: Record) -> dict[int, list[Record]]:
     """The sessions that each attempt of this run lists, one for each part of the pull request: whether it handed its
-    answer over (`answered`), and when it started.
+    answer over and ended well (`answered`), whether its answer was heard (`heard`), and when it started. A job can be
+    cut once its answer is there: the session failed, and what it found was published all the same.
 
     `filter=all` gives the jobs of every attempt: an answer given in a first attempt is given, whatever a later attempt
     of the same run did. An attempt lists the jobs it did not run again too, with the times of the attempt that did.
@@ -220,9 +183,14 @@ def sessions(gh: Gh, repo: str, file: str, run: Record) -> dict[int, list[Record
     for job in rows(text):
         if type(job.get("run_attempt")) is not int or type(job.get("answered")) is not bool:
             raise RunsError("protocol")
-        if job["answered"] and not isinstance(job.get("started_at"), str):
-            raise RunsError("protocol")
         listed.setdefault(job["run_attempt"], []).append(job)
+    jobs = [job for attempt in listed.values() for job in attempt]
+    left = set() if all(job["answered"] for job in jobs) else handed(gh, repo, file, run["id"])
+    for job in jobs:
+        part = job["name"].partition("(")[2].partition(" ")[0]
+        job["heard"] = job["answered"] or (part, job["run_attempt"]) in left
+        if job["heard"] and not isinstance(job.get("started_at"), str):
+            raise RunsError("protocol")
     return dict(sorted(listed.items()))
 
 

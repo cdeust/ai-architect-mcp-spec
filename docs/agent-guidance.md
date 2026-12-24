@@ -126,7 +126,7 @@ the prompt was written before the contract, and the repository's own standards a
 10. **Work in small batches, in a draft.** Open a draft pull request as soon as the first
     commit exists, and push each batch to it. Routines leave drafts alone
     (rule 7), and draft pushes spend none of rule 2's three reviews because the budget
-    job admits no draft (`scripts/ci_review_runs.py`, `pull_of`). In
+    job admits no draft (`scripts/ci_review_budget.py`, `pull_of`). In
     [PR #374](https://github.com/cdeust/ai-architect-mcp-spec/pull/374) (2026-11-19),
     the autopilot pushed its own fix (`42423f2`) while the session's commits were still
     local, so the branch diverged. Owner decision of 19 November 2026: sessions

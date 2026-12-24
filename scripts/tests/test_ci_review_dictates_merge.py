@@ -378,9 +378,9 @@ class ReviewDictatesMergeTests(unittest.TestCase):
 
     def test_no_comment_is_read(self):
         self.assertNotIn("/comments", NS.source())
-        # The one file that names the app asks who opened the pull request.
+        # None of its files names the app. The budget of the reviews asks who opened the pull request, and nothing here does.
         named = [module.__name__ for module in NS.modules if "claude[bot]" in Path(module.__file__).read_text()]
-        self.assertEqual(named, ["ci_review_runs"])
+        self.assertEqual(named, [])
 
 
 if __name__ == "__main__":

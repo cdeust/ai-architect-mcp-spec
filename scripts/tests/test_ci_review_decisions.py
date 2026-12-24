@@ -36,6 +36,18 @@ class DecisionTests(unittest.TestCase):
         self.assertEqual(len(rows), count)
         return rows
 
+    def test_the_repository_knows_the_author_of_a_pull_request_it_reviews(self):
+        for facts, said in self.table("admitted", 8):
+            with self.subTest(**facts):
+                self.assertEqual(said, (facts["trusted"] or facts["its_app"]) and not facts["dependabot"])
+        self.assertEqual([facts for facts, said in self.table("candidate", 64) if said], [dict.fromkeys(
+            ("is_open", "this_head", "from_here", "into_default", "into_here", "admitted"), True
+        )])
+
+    def test_a_head_has_one_pull_request_to_review_when_it_is_alone_and_no_draft(self):
+        one = [facts for facts, said in self.table("found", 8) if said]
+        self.assertEqual(one, [{"some": True, "several": False, "ready": True}])
+
     def test_the_model_is_called_only_for_a_pull_request_with_budget_whose_head_is_new_or_asked_again(self):
         for facts, said in self.table("admission", 16):
             called = facts["pull_found"] and facts["budget_left"] and (facts["asked_again"] or not facts["head_reviewed"])

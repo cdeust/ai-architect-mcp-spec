@@ -6,6 +6,7 @@ merge_hold: meaning of file: a compiled file is a file like any other.
 proof_record: meaning of proof: the proof is left out when no record is kept.
 pull_review: meaning of scope: a review starts from the last one when a result is lost.
 review_hold: meaning of review: a review of the change from another base counts.
+review_request: meaning of found: two pull requests of one commit are one.
 verification_policy: meaning of heard: the verdict of a rule is a judge's.
 
 Refused: gate_acceptance/proofs/Acceptance.antt
@@ -14,6 +15,7 @@ Refused: merge_hold/proofs/Holds.antt
 Refused: proof_record/proofs/Properties.antt
 Refused: pull_review/proofs/Reviews.antt
 Refused: review_hold/proofs/Holds.antt
+Refused: review_request/proofs/Pulls.antt
 Refused: verification_policy/proofs/Judges.antt
 
 --- a/gate_acceptance/src/main.rt
@@ -121,6 +123,24 @@ Refused: verification_policy/proofs/Judges.antt
 +    cond it.approves (cond it.blocks NoVerdict Approves)
 +      (cond it.blocks Blocks NoVerdict)
  
+--- a/review_request/src/main.rt
++++ b/review_request/src/main.rt
+@@ -77,5 +77,5 @@
+     ensures { result ≡ specs.found it }
+ {
+-    if it.some && !it.several && it.ready { Answer::Yes } else { Answer::No }
++    if it.some && it.ready { Answer::Yes } else { Answer::No }
+ }
+ 
+--- a/review_request/specs/Lib.antt
++++ b/review_request/specs/Lib.antt
+@@ -28,5 +28,5 @@
+ 
+ abbrev pub found : Head → Answer
+-found it = cond it.some (cond it.several No (cond it.ready Yes No)) No
++found it = cond it.some (cond it.ready Yes No) No
+ 
+ -- ---- All the pull requests of a commit
 --- a/verification_policy/src/main.rt
 +++ b/verification_policy/src/main.rt
 @@ -101,5 +101,5 @@

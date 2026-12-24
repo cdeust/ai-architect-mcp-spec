@@ -7,6 +7,7 @@ merge_hold: rule of check: a check that failed is one that passed.
 proof_record: rule of entry: a path is counted whatever its mode.
 pull_review: rule of admission: a head is reviewed again and nobody asked.
 review_hold: rule of passed_over: an attempt that failed is passed over.
+review_request: rule of admitted: a pull request of Dependabot starts a model.
 story_points: rule of amount: an amount counts under any header.
 verification_policy: rule of status: a check that the policy asks about has no effect when it fails.
 
@@ -17,6 +18,7 @@ Refused: merge_hold/src/main.rt
 Refused: proof_record/src/main.rt
 Refused: pull_review/src/main.rt
 Refused: review_hold/src/main.rt
+Refused: review_request/src/main.rt
 Refused: story_points/src/main.rt
 Refused: verification_policy/src/main.rt
 
@@ -79,6 +81,15 @@ Refused: verification_policy/src/main.rt
 -    if it.budget_skipped || (it.budget_ended_well && it.input_skipped) { Answer::Yes } else { Answer::No }
 +    if it.budget_skipped || it.input_skipped { Answer::Yes } else { Answer::No }
  }
+--- a/review_request/src/main.rt
++++ b/review_request/src/main.rt
+@@ -31,5 +31,5 @@
+     ensures { result ≡ specs.admitted it }
+ {
+-    if !it.dependabot && (it.trusted || it.its_app) { Answer::Yes } else { Answer::No }
++    if it.trusted || it.its_app { Answer::Yes } else { Answer::No }
+ }
+ 
 --- a/story_points/src/main.rt
 +++ b/story_points/src/main.rt
 @@ -28,5 +28,5 @@

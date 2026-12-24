@@ -1,0 +1,168 @@
+-- Which pull request is reviewed, with any number of them on the commit.
+
+from Rattle.review_request.specs use
+    Listed, admitted, candidate, found, head_of, is_candidate, is_found, is_ready, several
+from Rattle.review_request.types use Head, Opener, Pull
+from Rattle.row_search.specs use each, finds, held, is_yes, search
+from Rattle.row_search.specs.Lemmas.Search use none_counts, none_is_found
+from Rattle.row_search.types use Answer, No, Yes
+from std.Bool use Bool, cond, false, false≢true, true
+from std.List use List, [], ◌++◌, ◌∷◌
+from std.Logic use ◌⊎◌
+from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+
+-- ---- One author
+
+pub trusted_is_admitted : (it : Opener)
+    → it.dependabot ≡ false
+    → it.trusted ≡ true
+    → admitted it ≡ Yes
+trusted_is_admitted it bot is = grind_qf
+
+pub its_app_is_admitted : (it : Opener)
+    → it.dependabot ≡ false
+    → it.its_app ≡ true
+    → admitted it ≡ Yes
+its_app_is_admitted it bot is = grind_qf
+
+-- Nobody else is: not a person without a role here, not another bot, not Dependabot.
+pub anybody_else_is_a_stranger : (it : Opener)
+    → admitted it ≡ Yes
+    → (it.dependabot ≡ false) × ((it.trusted ≡ true) ⊎ (it.its_app ≡ true))
+anybody_else_is_a_stranger it is = grind_qf
+
+-- ---- One pull request
+
+pub candidate_is_all : (it : Pull)
+    → candidate it ≡ Yes
+    → (it.is_open ≡ true) × (it.this_head ≡ true) × (it.from_here ≡ true)
+      × (it.into_default ≡ true) × (it.into_here ≡ true) × (it.admitted ≡ true)
+candidate_is_all it is = grind_qf
+
+pub all_is_candidate : (it : Pull)
+    → it.is_open ≡ true
+    → it.this_head ≡ true
+    → it.from_here ≡ true
+    → it.into_default ≡ true
+    → it.into_here ≡ true
+    → it.admitted ≡ true
+    → candidate it ≡ Yes
+all_is_candidate it a b c d e f = grind_qf
+
+no_candidate_is_ready : (it : Listed) → is_candidate it ≡ false → is_ready it ≡ false
+no_candidate_is_ready it is = grind_qf
+
+no_draft_is_ready : (it : Listed) → it.ready ≡ false → is_ready it ≡ false
+no_draft_is_ready it is = grind_qf
+
+no_stranger_is_candidate : (it : Listed) → it.facts.admitted ≡ false → is_candidate it ≡ false
+no_stranger_is_candidate it is = grind_qf
+
+-- ---- The one that is found
+
+-- A row that does not count leaves the search as it is.
+passed : {A : Type 0} (rule : A → Bool) (row : A) (later : List A)
+    → rule row ≡ false
+    → finds rule (row ∷ later) ≡ finds rule later
+passed rule row later is = ap (λ this. is_yes (search No (this ∷ each rule later))) is
+
+none_is_ready : (pulls : List Listed)
+    → finds is_candidate pulls ≡ false
+    → finds is_ready pulls ≡ false
+none_is_ready pulls none =
+    none_is_found is_ready pulls
+      (λ one among. no_candidate_is_ready one (none_counts is_candidate pulls one none among))
+
+-- It is a candidate and no draft, and no other pull request of the commit is a candidate.
+abbrev pub Alone : List Listed → Type 0
+Alone pulls =
+    (before : List Listed) × (one : Listed) × (after : List Listed)
+    × (pulls ≡ before ++ one ∷ after) × (is_candidate one ≡ true) × (one.ready ≡ true)
+    × (finds is_candidate before ≡ false) × (finds is_candidate after ≡ false)
+
+alone : (pulls : List Listed)
+    → several pulls ≡ false
+    → finds is_ready pulls ≡ true
+    → Alone pulls
+alone [] _ ready = absurd (false≢true ready)
+alone (one ∷ later) single ready =
+    by_first (is_candidate one) refl (alone later) where
+  says : (this : Bool)
+      → is_candidate one ≡ this
+      → cond this (finds is_candidate later) (several later) ≡ false
+  says _ it =
+      sym (ap (λ this. cond this (finds is_candidate later) (several later)) it) ∙ single
+  by_ready : (this : Bool)
+      → one.ready ≡ this
+      → is_candidate one ≡ true
+      → finds is_candidate later ≡ false
+      → Alone (one ∷ later)
+  by_ready true is it quiet = ([], one, later, refl, it, is, refl, quiet)
+  by_ready false is _ quiet =
+      absurd (false≢true (sym (none_is_ready later quiet)
+        ∙ sym (passed is_ready one later (no_draft_is_ready one is)) ∙ ready))
+  by_first : (this : Bool)
+      → is_candidate one ≡ this
+      → (several later ≡ false → finds is_ready later ≡ true → Alone later)
+      → Alone (one ∷ later)
+  by_first true it _ = by_ready one.ready refl it (says true it)
+  by_first false it others =
+      let there : finds is_ready later ≡ true =
+        sym (passed is_ready one later (no_candidate_is_ready one it)) ∙ ready in
+      let (before, found, after, are, is, its, first, last) = others (says false it) there in
+      (one ∷ before, found, after, ap (λ them. one ∷ them) are, is, its,
+       passed is_candidate one before it ∙ first, last)
+
+pub what_is_found_is_alone : (pulls : List Listed) → is_found pulls ≡ true → Alone pulls
+what_is_found_is_alone pulls is =
+    let says : (several pulls ≡ false) × (finds is_ready pulls ≡ true) = grind_qf in
+    alone pulls says.0 says.1
+
+-- ---- The others
+
+search_without : {A : Type 0}
+      (rule : A → Bool) (so_far : Answer) (before : List A) (row : A) (after : List A)
+    → rule row ≡ false
+    → search so_far (each rule (before ++ row ∷ after)) ≡ search so_far (each rule (before ++ after))
+search_without rule No [] row after is =
+    ap (λ this. search (held (record { before = false; counts = this; })) (each rule after)) is
+search_without rule Yes [] row after is = refl
+search_without rule so_far (first ∷ later) row after is =
+    search_without rule (held (record { before = is_yes so_far; counts = rule first; }))
+      later row after is
+
+finds_without : {A : Type 0} (rule : A → Bool) (before : List A) (row : A) (after : List A)
+    → rule row ≡ false
+    → finds rule (before ++ row ∷ after) ≡ finds rule (before ++ after)
+finds_without rule before row after is = ap is_yes (search_without rule No before row after is)
+
+several_without : (before : List Listed) (row : Listed) (after : List Listed)
+    → is_candidate row ≡ false
+    → several (before ++ row ∷ after) ≡ several (before ++ after)
+several_without [] row after is =
+    ap (λ this. cond this (finds is_candidate after) (several after)) is
+several_without (first ∷ later) row after is =
+    ap (λ some. cond (is_candidate first) some (several (later ++ row ∷ after)))
+      (finds_without is_candidate later row after is)
+    ∙ ap (λ more. cond (is_candidate first) (finds is_candidate (later ++ after)) more)
+      (several_without later row after is)
+
+abbrev head : (some several ready : Bool) → Head
+head some several ready = record { some = some; several = several; ready = ready; }
+
+-- The pull request of a stranger gets no review, and takes none from another one: whatever the others are
+-- and wherever it stands among them, what is found is what is found without it.
+pub a_stranger_changes_nothing : (before : List Listed) (it : Listed) (after : List Listed)
+    → it.facts.admitted ≡ false
+    → is_found (before ++ it ∷ after) ≡ is_found (before ++ after)
+a_stranger_changes_nothing before it after stranger =
+    let quiet : is_candidate it ≡ false = no_stranger_is_candidate it stranger in
+    ap (λ some. is_yes (found (head some (several (before ++ it ∷ after))
+          (finds is_ready (before ++ it ∷ after)))))
+      (finds_without is_candidate before it after quiet)
+    ∙ ap (λ more. is_yes (found (head (finds is_candidate (before ++ after)) more
+          (finds is_ready (before ++ it ∷ after)))))
+      (several_without before it after quiet)
+    ∙ ap (λ ready. is_yes (found (head (finds is_candidate (before ++ after))
+          (several (before ++ after)) ready)))
+      (finds_without is_ready before it after (no_candidate_is_ready it quiet))

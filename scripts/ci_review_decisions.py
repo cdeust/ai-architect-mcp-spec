@@ -4,10 +4,13 @@
 Decision: docs/design/reviews-of-any-size.md.
 
 The scripts that call them find the facts; nothing here asks GitHub or keeps a state. Every fact is a boolean, so each
-decision is a finite table: rattle/pull_review is proved to print it, and `ci_review_decisions.table.tsv` is what it
-printed (docs/design/proved-ci-decisions.md). A function here says what its facts mean. What it answers is said by the
-table alone.
+decision is a finite table: rattle/review_request is proved to print the first three (`ci_review_request.table.tsv`) and
+rattle/pull_review the others (`ci_review_decisions.table.tsv`; docs/design/proved-ci-decisions.md). A function here
+says what its facts mean. What it answers is said by the table alone.
 
+  admitted      whether a pull request of this author can start a model    (ci_review_budget.py)
+  candidate     whether a review can be asked for a pull request           (ci_review_budget.py)
+  found         whether the head of a request has one to review            (ci_review_budget.py)
   admission     whether a request for a review calls the model             (ci_review_budget.py)
   standing      what the result of an earlier review is to a later one     (ci_review_later.py)
   scope         whether a later review starts from the last one            (ci_review_later.py)
@@ -33,7 +36,9 @@ import runpy
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-PROVED = runpy.run_path(str(HERE / "lib/proved_table.py"))["ProvedTable"](HERE / "ci_review_decisions.table.tsv")
+TABLE = runpy.run_path(str(HERE / "lib/proved_table.py"))["ProvedTable"]
+REQUEST = TABLE(HERE / "ci_review_request.table.tsv")
+PROVED = TABLE(HERE / "ci_review_decisions.table.tsv")
 
 REVIEW = "review"
 NO_PULL = "no pull request"
@@ -63,10 +68,47 @@ NONE = "none"
 some = PROVED.some
 
 
+def admitted(*, trusted: bool, its_app: bool, dependabot: bool) -> bool:
+    """Whether the author may start a model by opening a pull request. GitHub says each fact, and no text of the pull
+    request does.
+
+    trusted     the owner, a member or a collaborator of the repository
+    its_app     the app that opens the pull request asked for with `@claude`
+    dependabot  the account of Dependabot, whose low-risk updates merge by rule and the others by the owner's hand
+    """
+    return REQUEST.holds("admitted", trusted, its_app, dependabot)
+
+
+def candidate(
+    *, is_open: bool, this_head: bool, from_here: bool, into_default: bool, into_here: bool, admitted: bool
+) -> bool:
+    """Whether a review can be asked for this pull request. One that is no candidate is as if it were not there.
+
+    is_open       it is neither merged nor closed
+    this_head     its head is the commit of the request
+    from_here     its branch is in this repository, and in no fork
+    into_default  it goes to a branch of the name of the default one
+    into_here     that branch is in this repository
+    admitted      its author is (`admitted`)
+    """
+    return REQUEST.holds("candidate", is_open, this_head, from_here, into_default, into_here, admitted)
+
+
+def found(*, some: bool, several: bool, ready: bool) -> bool:
+    """Whether the head of a request has one pull request to review. With two candidates, the review would not know of
+    which one it speaks. The pull request of a stranger is none, so it can neither get a review nor take one away.
+
+    some     a pull request on this head is a `candidate`
+    several  more than one is
+    ready    one of them is no draft
+    """
+    return REQUEST.holds("found", some, several, ready)
+
+
 def admission(*, pull_found: bool, budget_left: bool, asked_again: bool, head_reviewed: bool) -> str:
     """`review` calls the model; every other word says why no model is called.
 
-    pull_found     one open pull request of an author the repository trusts has this head
+    pull_found     the head has one pull request to review (`found`)
     budget_left    fewer reviews were made than the budget allows, the one more of the label included
     asked_again    the pull request has the label that asks for one more review
     head_reviewed  a review of this very head was made
@@ -211,7 +253,7 @@ def attempt(*, answered_now: bool, every_part: bool) -> str:
     `in part`: a part has no answer, so it is no review and nothing counts, but what the others found is in its result,
     which is read. `nothing`: it gave no answer.
 
-    answered_now  a session that ran in this attempt handed its answer over
-    every_part    the session of every part did, in this attempt or in one before it
+    answered_now  the answer of a session that ran in this attempt was heard
+    every_part    the session of every part handed its answer over and ended well, in this attempt or in one before it
     """
     return PROVED.answer("attempt", answered_now, every_part)

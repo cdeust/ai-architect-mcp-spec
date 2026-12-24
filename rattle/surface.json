@@ -21,6 +21,7 @@
     "rattle",
     "scripts/ci_job_retry.table.tsv",
     "scripts/ci_review_decisions.table.tsv",
+    "scripts/ci_review_request.table.tsv",
     "scripts/gate/gate-acceptance.table.mjs",
     "scripts/gate/lane-shares.table.mjs"
   ],

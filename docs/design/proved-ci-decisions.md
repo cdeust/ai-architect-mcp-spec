@@ -11,7 +11,8 @@
   and `story_points`, each with the change that it proves, and `verification_policy`, which takes
   the place of the program for the status and proves the facts behind it too. A decision could not
   wait for its proof if nothing on `main` required one. The reviews of [a pull request of any
-  size](reviews-of-any-size.md) came after them, with `pull_review` and `review_hold`.
+  size](reviews-of-any-size.md) came after them, with `review_request`, `pull_review` and
+  `review_hold`.
 - **Same method:** [the verification policy](proved-verification-policy.md), and ADR-0062 of
   ai-architect-mcp-codebase.
 - **Code:** `rattle/`; `scripts/ci-rattle.sh`; `.github/workflows/gate-proof.yml`, which the job
@@ -77,6 +78,7 @@ a case that the examples had left out.
 | `story_points` | Whether a table has a column of story points | `packages/validation/src/hard-output-rules/rules/story-points.table.ts` | `sp-column-rule.ts` |
 | `merge_hold` | Whether a required job passed, whether a file judges pull requests, whether a thread holds, whether what the merge gives main was proved, whether to merge, and which run tests the commit of the merge | `.github/claude-review/merge-hold.table.tsv` | `.github/claude-review/merge_hold.py`, for the resolver |
 | `review_hold` | Whether an attempt of a review was passed over, what a review says of the merge, and what holds it | `.github/claude-review/review-hold.table.tsv` | `.github/claude-review/claude_verdict.py`, for the resolver |
+| `review_request` | Whether a pull request of this author can start a model, whether a review can be asked for it, and whether a commit has one to review | `scripts/ci_review_request.table.tsv` | `scripts/ci_review_decisions.py`, for `ci_review_budget.py` |
 | `pull_review` | Whether to review, what the sessions are given and shown, the verdict, and what the next review is told | `scripts/ci_review_decisions.table.tsv` | `scripts/ci_review_decisions.py`, for [the reviews](reviews-of-any-size.md) |
 | `proof_record` | Which paths are an input of the proof, whether the commit can be proved, what a record is worth, whether to prove, whether the proof of a run is of the commit that it tested | `scripts/rattle-record.table.tsv` | `scripts/rattle_export.py` and `scripts/rattle_record.py`, for `ci-rattle.sh`, the gate and the Pipelines |
 | `verification_policy` | The status of a run | `packages/orchestration/src/decisions/verification-policy.table.ts` | [Its own record](proved-verification-policy.md) |
@@ -248,7 +250,7 @@ rests on that sandbox:
   output, makes no other call to the system, and does not panic.
   `rattle/decision_table/specs/Lib.antt`, which says what printing is, is held the same way.
   `proofs/Lib.antt` has to begin with the header and `mod Guarantee`: a claim that is not a part of
-  the proofs, or is in a comment, would be checked by nothing. The nine programs have this one
+  the proofs, or is in a comment, would be checked by nothing. The ten programs have this one
   claim. None reads anything, so no other claim is allowed.
 - **A program gets an empty environment**, by `env -i`.
 - **A weakened set changes sources, and nothing else.** Before anything is built, `git apply
@@ -647,6 +649,7 @@ commits. The certificate says the first of these, and the signed manifest the la
 | Of the answers of the table, one alone is a failure: the rules of the job are old ones. A pull request that is closed, a draft, or held by its title or a label waits, and the word of each answer says which it is | Proved, any number of labels | `only_old_rules_end_red`, `what_is_not_ready_waits`, `a_failure_is_named`, `what_waits_is_named` |
 | What the merge gives `main` to decide by was proved exactly when it is what the gate judged, or what `main` has | Proved; each alone is enough, and neither is not | `proved_is_judged_or_mains`, `what_was_judged_is_proved`, `what_main_has_is_proved`, `neither_is_stale` |
 | Nothing but a low-risk update is merged that its reviews do not leave free | Proved | `merged_on_its_reviews` |
+| What a request for a review is of is one pull request, a candidate and no draft, and no other candidate has the commit. Only an author whom the repository trusts and its app are admitted, and the pull request of anybody else, wherever it is in the list, changes nothing of what is found | Proved, any number of pull requests | `what_is_found_is_alone`, `anybody_else_is_a_stranger`, `a_stranger_changes_nothing` |
 | The reviews leave a merge free exactly when a run took up the last request for one of this head, none of them goes on, the last one approves the change as it is, and so does each one of another head that no later review was given | Proved, any number of runs and reviews | `free_only_if_all_allow`, `free_if_all_allow`, `what_was_asked_for_holds`, `an_older_review_is_silent` |
 | An attempt of a review is passed over only when its budget said so | Proved | `a_failure_is_counted`, `a_review_is_counted` |
 | A model is called only for an open pull request with a review left, whose head was not reviewed or is asked for again | Proved | `review_is_asked` |
@@ -686,6 +689,7 @@ commits. The certificate says the first of these, and the signed manifest the la
 | Which runs a sweep reads | `ended_runs`, `last_sweep` | That a run is looked into at all |
 | The tables of a section, without quoted and fenced ones | `section-tables.ts`, `requirement-definitions.ts` | The cells |
 | What a header or a cell says | Five patterns of `sp-column-rule.ts` | The facts of a cell |
+| The pull requests of a commit, and for each its state, its head, where it comes from and goes to, its author and what that author is to the repository | GitHub's answer, `pull_of` of `ci_review_budget.py` | The facts of `review_request` |
 | Which runs are reviews, of which head, when each began, and what the steps of its last job say | GitHub's record of the runs, their attempts, their jobs and their artifacts; `ci_review_runs.py` and `claude_verdict.py` | The facts of a review |
 | Where the diff of a review starts, and where the head leaves `main` when the merge is asked for | GitHub's comparison, in `ci_review_input.py`; `git merge-base`, in `merge_result.py` | Whether the review read the change as it is |
 | The change of each file, what of it was shown, and the answer about each part | git, the results that the reviews keep, and the shape that an answer must have ([what this does not show](reviews-of-any-size.md)) | The facts of `pull_review` |
@@ -776,7 +780,7 @@ container's network refused. The second took 7 min 30 s with a load average of 7
 build, 6 min 55 s for the refusals of the 33 sets there were then, the rest for the tools and for
 removing the files. With a load of 12 to 16 it took 16 min 46 s: 49 s and 14 min 22 s. The gate of
 the proofs alone, with three programs and as many sets, had taken 12 min 16 s, and 9 min 13 s
-another time (load average 7 to 18). With the two programs of the reviews, nine in all, it took 7 min 20 s with a load of 5 to 10:
+another time (load average 7 to 18). With two programs of the reviews, nine in all, it took 7 min 20 s with a load of 5 to 10:
 11 s for the build and 6 min 49 s for the refusals. Rattle's own library and proofs already made came
 from a cache filled at the same pins, which a copy of the script was given for these runs.
 

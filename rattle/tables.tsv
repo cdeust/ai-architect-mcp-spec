@@ -5,5 +5,6 @@ merge_hold	.github/claude-review/merge-hold.table.tsv
 proof_record	scripts/rattle-record.table.tsv
 pull_review	scripts/ci_review_decisions.table.tsv
 review_hold	.github/claude-review/review-hold.table.tsv
+review_request	scripts/ci_review_request.table.tsv
 story_points	packages/validation/src/hard-output-rules/rules/story-points.table.ts
 verification_policy	packages/orchestration/src/decisions/verification-policy.table.ts

@@ -7,6 +7,7 @@ merge_hold: rule of thread: the open thread of a collaborator holds nothing.
 proof_record: rule of receipt: a record of the proof of other files is believed.
 pull_review: rule of standing: a result that nobody can read is forgotten.
 review_hold: rule of still_runs: a review of the head that has not ended holds nothing.
+review_request: rule of candidate: a pull request of anybody is a candidate.
 story_points: rule of story_points: a row that begins with a requirement makes no table of requirements.
 verification_policy: rule of heard: one model that says two things is a disagreement.
 
@@ -17,6 +18,7 @@ Refused: merge_hold/src/main.rt
 Refused: proof_record/src/main.rt
 Refused: pull_review/src/main.rt
 Refused: review_hold/src/main.rt
+Refused: review_request/src/main.rt
 Refused: story_points/src/main.rt
 Refused: verification_policy/src/main.rt
 
@@ -79,6 +81,15 @@ Refused: verification_policy/src/main.rt
 -    if it.of_head && !it.ended { Answer::Yes } else { Answer::No }
 +    Answer::No
  }
+--- a/review_request/src/main.rt
++++ b/review_request/src/main.rt
+@@ -55,5 +55,5 @@
+     ensures { result ≡ specs.candidate it }
+ {
+-    if it.is_open && it.this_head && it.from_here && it.into_default && it.into_here && it.admitted {
++    if it.is_open && it.this_head && it.from_here && it.into_default && it.into_here {
+         Answer::Yes
+     } else {
 --- a/story_points/src/main.rt
 +++ b/story_points/src/main.rt
 @@ -58,5 +58,5 @@

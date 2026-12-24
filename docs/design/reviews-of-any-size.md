@@ -53,7 +53,8 @@
    jobs before it. When a session failed, got no machine or was cancelled, there is no verdict: the
    comment names the parts without an answer and the Blockers of the others, and the next review is
    given those. When the input could not be written, the comment says that no session read anything
-   this time, and that a newer commit has a review of its own.
+   this time, and that the run of a newer commit judges that one. The security review says too when a
+   session of it failed: the findings of the others are not the whole.
    GitHub tells this job how the others ended the last time they were started. A session that is
    started again and fails hands nothing over, and its approval of the attempt before does not count.
 6. **The resolver reads that step, and no comment.** It takes only a run of the default branch's
@@ -118,8 +119,10 @@
 13. **A result names the reviews it answers for, and no order of time stands in for that.** A run
    can be started again at any time, whole or one session of it. It then answers last, and still for
    the input it had. So a review is one attempt of one run, and each attempt keeps its own result.
-   An attempt has answered when a session of it handed its answer over: what a model found and no
-   other job received was said to nobody, so nothing is lost with it, and its session failed.
+   An attempt has answered when the answer of a session of it is among the artifacts of the run,
+   where the last job takes it. What a model found and no other job received was said to nobody, so
+   nothing is lost with it. A session can be cut once its answer is there: it failed, so there is no
+   verdict, and what it found was published and is given to the next review.
    A result names the attempts whose answers it holds (`attempts`): its own, and each one before it
    that answered the same input. The result of a review is the last one that names its attempt. So the
    last job, started again alone or with one session, gives a lost result back, and an attempt that
@@ -156,21 +159,28 @@
     wait, up to 100 (`queue: max`). GitHub would otherwise keep the last one that came alone. That one
     can be of an older head, whose request ended later, and the newer head would then have no review.
     A run whose head the branch has left asks no model.
-17. **The app's pull requests are reviewed.** `claude[bot]` opens the one asked for with `@claude`,
-    which only those who may write here can do. GitHub calls it a contributor, as it calls any
-    stranger whose commit was merged. So it is known by its name, which no person's account can take.
+17. **Who opens a pull request says whether a model can start for it**, and a proved table says who
+    (`admitted`, `candidate` and `found` below): the owner, a member, a collaborator and the app of
+    the repository. `claude[bot]` opens the one asked for with `@claude`, which only those who may
+    write here can do. GitHub calls it a contributor, as it calls any stranger whose commit was
+    merged. So it is known by its name, which no person's account can take. Dependabot starts none:
+    its low-risk updates merge by rule, and the owner merges the others by hand. The pull request of
+    anybody else on the same commit is as if it were not there.
 
 ### Decisions, each proved
 
-The facts are booleans, so each decision is a finite table. Two programs proved with Rattle print
-them, by the method of [the decisions of the CI](proved-ci-decisions.md): `rattle/pull_review` those
-that the scripts read through `scripts/ci_review_decisions.py`, and `rattle/review_hold` the last
-four, which the resolver reads through `.github/claude-review/claude_verdict.py`. No script holds a
+The facts are booleans, so each decision is a finite table. Three programs proved with Rattle print
+them, by the method of [the decisions of the CI](proved-ci-decisions.md): `rattle/review_request` the
+first three and `rattle/pull_review` those that follow, which the scripts read through
+`scripts/ci_review_decisions.py`, and `rattle/review_hold` the last four, which the resolver reads through `.github/claude-review/claude_verdict.py`. No script holds a
 second rule: whether some part, some file or some review counts is asked of the same tables, row by
 row.
 
 | Decision | Facts | Says |
 |---|---|---|
+| `admitted`, for an author | `trusted`, `its_app`, `dependabot` | whether a pull request of this author can start a model |
+| `candidate`, for a pull request | `is_open`, `this_head`, `from_here`, `into_default`, `into_here`, `admitted` | whether a review can be asked for it |
+| `found` | `some`, `several`, `ready` | whether the commit has one pull request to review |
 | `admission` | `pull_found`, `budget_left`, `asked_again`, `head_reviewed` | `review`, or why no model is called |
 | `scope` | `result_whole`, `results_known`, `pushed_known`, `pushed_shown`, `head_moved` | `since` (start from the last review) or `whole` |
 | `reading`, for a file | `before_shown`, `same_change`, `same_base`, `modified_since`, `pushed_shown` | `read` (nothing more), `pushed` or `whole` |
@@ -189,12 +199,14 @@ row.
 | `review`, for the last review of a run | `last_of_head`, `given_later`, `of_head`, `approves`, `blocks`, `same_base` | what it says of the merge, or `silent` |
 | `hold` | `asked`, `taken_up`, `running`, `made`, and whether some review says `unanswered`, `moved`, `blocked` or `others` | `free`, or why the merge waits |
 
-What follows from them. The theorems of `proofs/Reviews.antt` and `proofs/Holds.antt` say it for any
-number of parts, files, results, runs and reviews, where it follows from the decisions alone
+What follows from them. The theorems of `proofs/Pulls.antt`, `proofs/Reviews.antt` and `proofs/Holds.antt` say
+it for any number of pull requests, parts, files, results, runs and reviews, where it follows from the decisions alone
 ([each with its name](proved-ci-decisions.md)). The tests below say the rest, on real histories:
 
 - An input that is not whole blocks, whatever the sessions answer. So does an earlier review whose
-  result cannot be read, until one published review has said so.
+  result cannot be read, until one published review has said so. That loss may be said twice: when the
+  last job of the review that said it is started again after another review took that one up, nobody
+  reads its new result, and the next review says the loss once more. It is never said to nobody.
 - Each change the pull request makes was read by a review, in the form it has now. A merge that
   keeps the branch's files, a revert that comes through `main`, or a `main` that took a commit
   of the branch brings the file back to the reviewer.
@@ -391,7 +403,7 @@ without the network. What they play that no table says:
 - from the event to the request that merges: each way to change a judge, one judge among 3,001 other
   files, a `main` that moves its judges three times, and the two histories that an old merge hides.
 
-`rattle/pull_review` and `rattle/review_hold` are proved in the job `gate-linux-proofs`, with each
+`rattle/review_request`, `rattle/pull_review` and `rattle/review_hold` are proved in the job `gate-linux-proofs`, with each
 section made wrong twice, once in its rule and once in its meaning: Rattle has to refuse each
 ([how](proved-ci-decisions.md)). `test_ci_review_decisions.py` holds every row of the tables of the
 scripts to the rule written a second way.

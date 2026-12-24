@@ -304,6 +304,7 @@ jobs:
       - name: Post the findings
         env:
           INPUT: ${{ needs.input.result }}
+          SESSIONS: ${{ needs.security-review.result }}
           PARTS: ${{ needs.input.outputs.parts }}
           ANSWERS: ${{ runner.temp }}/model-answer
           GH_TOKEN: ${{ github.token }}

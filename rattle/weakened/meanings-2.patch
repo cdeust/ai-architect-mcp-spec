@@ -7,6 +7,7 @@ merge_hold: meaning of thread: the open thread of a collaborator holds nothing.
 proof_record: meaning of receipt: a record of the proof of other files is believed.
 pull_review: meaning of standing: a result that nobody can read is forgotten.
 review_hold: meaning of still_runs: a review of the head that has not ended holds nothing.
+review_request: meaning of candidate: a pull request of anybody is a candidate.
 story_points: meaning of story_points: a row that begins with a requirement makes no table of requirements.
 verification_policy: meaning of heard: one model that says two things is a disagreement.
 
@@ -17,6 +18,7 @@ Refused: merge_hold/proofs/Holds.antt
 Refused: proof_record/proofs/Properties.antt
 Refused: pull_review/proofs/Reviews.antt
 Refused: review_hold/proofs/Holds.antt
+Refused: review_request/proofs/Pulls.antt
 Refused: story_points/proofs/Columns.antt
 Refused: verification_policy/proofs/Judges.antt
 
@@ -138,6 +140,24 @@ Refused: verification_policy/proofs/Judges.antt
 -still_runs it = cond it.of_head (cond it.ended No Yes) No
 +still_runs _ = No
  
+--- a/review_request/src/main.rt
++++ b/review_request/src/main.rt
+@@ -55,5 +55,5 @@
+     ensures { result ≡ specs.candidate it }
+ {
+-    if it.is_open && it.this_head && it.from_here && it.into_default && it.into_here && it.admitted {
++    if it.is_open && it.this_head && it.from_here && it.into_default && it.into_here {
+         Answer::Yes
+     } else {
+--- a/review_request/specs/Lib.antt
++++ b/review_request/specs/Lib.antt
+@@ -22,5 +22,5 @@
+       (cond it.this_head
+         (cond it.from_here
+-          (cond it.into_default (cond it.into_here (cond it.admitted Yes No) No) No)
++          (cond it.into_default (cond it.into_here Yes No) No)
+           No)
+         No)
 --- a/story_points/src/main.rt
 +++ b/story_points/src/main.rt
 @@ -58,5 +58,5 @@
