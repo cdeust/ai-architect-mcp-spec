@@ -178,10 +178,8 @@ class TokenTests(unittest.TestCase):
         job = workflow("tested-receipt")["jobs"]["proofs"]
         self.assertEqual(job["permissions"], {"contents": "read"})
         self.assertNotRegex(json.dumps(job), r"github\.token|secrets|GH_TOKEN")
-        checkout, prove = job["steps"]
-        self.assertEqual(
-            checkout["with"], {"ref": "${{ needs.recipes.outputs.tested_sha }}", "persist-credentials": False}
-        )
+        # Which commit it takes: test_ci_merged_commit.py.
+        _, _, prove = job["steps"]
         # Without an argument it asks nobody: this run proves for itself.
         self.assertEqual(prove, {"name": "Prove the decisions", "run": "bash scripts/ci-rattle.sh"})
 

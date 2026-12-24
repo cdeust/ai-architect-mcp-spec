@@ -10,7 +10,7 @@ Refused: pull_review/proofs/Reviews.antt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -213,5 +213,5 @@
+@@ -214,5 +214,5 @@
  {
      if it.old_rules {
 -        return Outcome::OldRules;

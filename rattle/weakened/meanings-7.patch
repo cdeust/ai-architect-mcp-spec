@@ -10,7 +10,7 @@ Refused: pull_review/proofs/Reviews.antt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -215,7 +215,4 @@
+@@ -216,7 +216,4 @@
          return Outcome::OldRules;
      }
 -    if it.other_base {

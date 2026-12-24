@@ -130,8 +130,10 @@ def judges(aside=ASIDE):
         found.add(path)
         if path.startswith(WORKFLOWS):
             jobs = workflow(path)[0]["jobs"]
-            # Of the workflow that merges, the job that does: the ones after it test what is merged already.
-            read = jobs.get("resolve", jobs)
+            # Of the workflow that merges, the job that does. The ones after it test what is merged already, but for the
+            # step that takes the merge, which they run as the main before it has it.
+            takes = [step for job in jobs.values() for step in job.get("steps", []) if "MERGE" in step.get("env", {})]
+            read = [jobs["resolve"], takes] if "resolve" in jobs else jobs
             left |= {file for text in strings(read) for file in in_text(text, files)} - found
         elif path.endswith(".py"):
             left |= in_program(path, (ROOT / path).read_text(), files) - found

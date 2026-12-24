@@ -23,7 +23,7 @@ Refused: review_hold/src/main.rt
      if it.undetected { Outcome::Undetected } else { Outcome::Accepted }
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -120,5 +120,5 @@
+@@ -121,5 +121,5 @@
      ensures { result ≡ specs.result it }
  {
 -    if it.is_judged || it.is_mains { Surface::Proved } else { Surface::Stale }

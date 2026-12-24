@@ -15,7 +15,7 @@ from pathlib import Path
 import shutil
 import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from merge_played import BY_HAND, NEW_HEAD, RESULT, WokenTests
@@ -127,7 +127,7 @@ class JudgesAreHeldTests(WokenTests):
         name = ".github/claude/a\n::set-output name=run_tests::false\r::stop-commands::x%0A::error::y"
         self.server.pull({name: "p\n"})
         held, ns = self.merge(), resolver()
-        ns.update(GitHub=lambda *_: None, resolve=lambda *_: ns["require"](False, held))
+        ns.update(GitHub=lambda *_: None, resolve=Mock(side_effect=ns["Held"](held)))
         event = self.server.folder / "event.json"
         event.write_text("{}")
         env = {

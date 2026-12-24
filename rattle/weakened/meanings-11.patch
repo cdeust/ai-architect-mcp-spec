@@ -8,7 +8,7 @@ Refused: pull_review/proofs/Reviews.antt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -221,7 +221,4 @@
+@@ -222,7 +222,4 @@
          return Outcome::ByHand;
      }
 -    if it.other_judges {

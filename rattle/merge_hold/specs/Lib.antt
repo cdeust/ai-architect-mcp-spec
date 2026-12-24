@@ -2,7 +2,7 @@
 
 from Prim.Native.Nat use ℕ
 pub from Rattle.decision_table.specs use Exits, Own, Printing, all_calls, stage_name
-from Rattle.decision_table.specs use Section, ascii, or_next, tables
+from Rattle.decision_table.specs use Section, ascii, first_after, or_next, tables
 from Rattle.row_search.specs use answer_name, finds, held_section, is_yes
 from Rattle.row_search.types use Answer, No, Yes
 from native.List use get_or
@@ -315,18 +315,31 @@ result_section = record {
 }
 
 abbrev pub merge_name : Outcome → List ℕ
-merge_name Closed = ascii "closed"
-merge_name Draft = ascii "draft"
-merge_name Title = ascii "title"
-merge_name Label = ascii "label"
-merge_name ByHand = ascii "by_hand"
-merge_name Unapproved = ascii "unapproved"
-merge_name OpenThread = ascii "open_thread"
-merge_name OldRules = ascii "old_rules"
-merge_name OtherBase = ascii "other_base"
-merge_name OtherJudges = ascii "other_judges"
-merge_name StaleResult = ascii "stale"
+merge_name Closed = ascii "hold_closed"
+merge_name Draft = ascii "hold_draft"
+merge_name Title = ascii "hold_title"
+merge_name Label = ascii "hold_label"
+merge_name ByHand = ascii "hold_by_hand"
+merge_name Unapproved = ascii "hold_unapproved"
+merge_name OpenThread = ascii "hold_open_thread"
+merge_name OldRules = ascii "refuse_old_rules"
+merge_name OtherBase = ascii "hold_other_base"
+merge_name OtherJudges = ascii "hold_other_judges"
+merge_name StaleResult = ascii "hold_stale"
 merge_name Merged = ascii "merged"
+
+-- Whether the run that finds it is a failure. No other run may come for the head when the rules are old ones; what
+-- holds a merge otherwise waits for somebody, and the run that brings it asks again.
+abbrev pub ends_red : Outcome → Bool
+ends_red it = elim it [
+  | Closed ↦ false | Draft ↦ false | Title ↦ false | Label ↦ false | Unapproved ↦ false
+  | OpenThread ↦ false | OldRules ↦ true | OtherBase ↦ false | ByHand ↦ false
+  | OtherJudges ↦ false | StaleResult ↦ false | Merged ↦ false
+]
+
+-- Whether the table's word for it begins so, by the rule of the reader.
+abbrev pub begins : (beginning : List ℕ) → Outcome → Bool
+begins beginning it = elim (first_after beginning [ merge_name it ]) [ none ↦ false | some _ ↦ true ]
 
 abbrev pub request_cells : Said → List Bool
 request_cells it = [ it.is_open, it.is_draft, it.title_holds, it.label_holds ]

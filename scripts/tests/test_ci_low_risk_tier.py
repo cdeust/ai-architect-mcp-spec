@@ -150,7 +150,7 @@ class LowRiskTierTests(unittest.TestCase):
 
     def test_a_hold_label_still_holds_a_low_risk_pr(self):
         held = FakeApi([commit()], {**pull(), "labels": [{"name": "hold"}]})
-        self.assertEqual(self.merged(held, "pnpm-lock.yaml"), "PR label holds merge")
+        self.assertIn("merge held: a label of this pull request says so", self.merged(held, "pnpm-lock.yaml"))
 
 
 if __name__ == "__main__":

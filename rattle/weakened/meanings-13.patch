@@ -1,9 +1,29 @@
 The code and its `specs` say the same, and a theorem about them is false.
 
+merge_hold: meaning of merge_name: a pull request that its title holds is a failure.
 pull_review: meaning of verdict: a pull request is approved that no session was given whole.
 
+Refused: merge_hold/proofs/Holds.antt
 Refused: pull_review/proofs/Reviews.antt
 
+--- a/merge_hold/src/tables.rt
++++ b/merge_hold/src/tables.rt
+@@ -25,5 +25,5 @@
+         Outcome::Closed => "hold_closed",
+         Outcome::Draft => "hold_draft",
+-        Outcome::Title => "hold_title",
++        Outcome::Title => "refuse_title",
+         Outcome::Label => "hold_label",
+         Outcome::ByHand => "hold_by_hand",
+--- a/merge_hold/specs/Lib.antt
++++ b/merge_hold/specs/Lib.antt
+@@ -318,5 +318,5 @@
+ merge_name Closed = ascii "hold_closed"
+ merge_name Draft = ascii "hold_draft"
+-merge_name Title = ascii "hold_title"
++merge_name Title = ascii "refuse_title"
+ merge_name Label = ascii "hold_label"
+ merge_name ByHand = ascii "hold_by_hand"
 --- a/pull_review/src/main.rt
 +++ b/pull_review/src/main.rt
 @@ -264,5 +264,5 @@

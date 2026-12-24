@@ -76,7 +76,7 @@ Refused: verification_policy/proofs/Properties.antt
  abbrev pub shares : Evidence → Outcome
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -48,5 +48,5 @@
+@@ -49,5 +49,5 @@
          return Kind::Missing;
      }
 -    if it.completed && it.succeeded { Kind::Passed } else { Kind::NotPassed }

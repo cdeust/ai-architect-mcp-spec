@@ -16,22 +16,23 @@ fn check_name(it: Kind) -> &'static str
     }
 }
 
+/// What holds a merge waits for somebody, and is no failure: `hold_`. Only `refuse_` ends the run in red.
 #[total]
 fn merge_name(it: Outcome) -> &'static str
     ensures { result.now ≡ specs.merge_name it }
 {
     match it {
-        Outcome::Closed => "closed",
-        Outcome::Draft => "draft",
-        Outcome::Title => "title",
-        Outcome::Label => "label",
-        Outcome::ByHand => "by_hand",
-        Outcome::Unapproved => "unapproved",
-        Outcome::OpenThread => "open_thread",
-        Outcome::OldRules => "old_rules",
-        Outcome::OtherBase => "other_base",
-        Outcome::OtherJudges => "other_judges",
-        Outcome::StaleResult => "stale",
+        Outcome::Closed => "hold_closed",
+        Outcome::Draft => "hold_draft",
+        Outcome::Title => "hold_title",
+        Outcome::Label => "hold_label",
+        Outcome::ByHand => "hold_by_hand",
+        Outcome::Unapproved => "hold_unapproved",
+        Outcome::OpenThread => "hold_open_thread",
+        Outcome::OldRules => "refuse_old_rules",
+        Outcome::OtherBase => "hold_other_base",
+        Outcome::OtherJudges => "hold_other_judges",
+        Outcome::StaleResult => "hold_stale",
         Outcome::Merged => "merged",
     }
 }

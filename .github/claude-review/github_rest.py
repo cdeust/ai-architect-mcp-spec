@@ -16,6 +16,10 @@ class PostMergeError(Exception):
     """The event cannot authorize a protected merge or a tested commit."""
 
 
+class Held(PostMergeError):
+    """The merge waits for a person, or for another run, and that run or what the person does asks for it again."""
+
+
 class GitHub:
     def __init__(self, token: str, timeout: float = SILENCE_S):
         if not token:

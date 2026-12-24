@@ -59,10 +59,12 @@ class ReviewWakesResolverTests(unittest.TestCase):
         return resolver()["source_run"](event(waker), REPO, api), api
 
     def held(self, waker, gates, message):
+        """A gate that is not there yet is waited for. Any other cause is a failure of the run that was woken."""
         ns = resolver()
         with self.assertRaises(ns["PostMergeError"]) as caught:
             ns["source_run"](event(waker), REPO, FakeApi(gates))
         self.assertIn(message, str(caught.exception))
+        self.assertEqual(isinstance(caught.exception, ns["Held"]), "has not succeeded" in message)
 
     def test_the_newest_successful_gate_of_the_head_is_the_source(self):
         # Until the ruleset is applied, main requires the Pipeline's `merge` check: its
@@ -158,8 +160,7 @@ class ReviewWakesResolverTests(unittest.TestCase):
                 api.request = refuses
                 with self.assertRaises(ns["PostMergeError"]) as caught:
                     ns["merge_open_pr"](ns["Judged"](api.pr, api, PlayedGit()))
-                waits = str(caught.exception).startswith(ns["WAITING"])
-                self.assertEqual(waits, code == 405, caught.exception)
+                self.assertEqual(isinstance(caught.exception, ns["Held"]), code == 405, caught.exception)
 
 
 class ReadAgainTests(unittest.TestCase):
@@ -172,6 +173,7 @@ class ReadAgainTests(unittest.TestCase):
             ns["merge_open_pr"](ns["Judged"](api.pr, api, PlayedGit(says)))
         except ns["PostMergeError"] as refused:
             self.assertEqual(api.writes, [])
+            self.waits = isinstance(refused, ns["Held"])
             return str(refused)
         self.assertEqual(len(api.writes), 1)
         return None
@@ -179,10 +181,10 @@ class ReadAgainTests(unittest.TestCase):
     def test_what_changed_while_the_review_was_read_holds_the_merge(self):
         repo = {"full_name": REPO}
         for change, said in (
-            ({"title": "ci: x (do not merge)"}, "PR title holds merge"),
-            ({"labels": [{"name": "hold"}]}, "PR label holds merge"),
-            ({"draft": True}, "PR is closed or draft"),
-            ({"state": "closed"}, "PR is closed or draft"),
+            ({"title": "ci: x (do not merge)"}, "merge held: the title of this pull request says so"),
+            ({"labels": [{"name": "hold"}]}, "merge held: a label of this pull request says so"),
+            ({"draft": True}, "merge held: this pull request is closed, or a draft"),
+            ({"state": "closed"}, "merge held: this pull request is closed, or a draft"),
             ({"base": {"ref": "next", "repo": repo}}, "PR base is not this main"),
             ({"head": {"ref": BRANCH, "sha": NOW, "repo": repo}}, "PR head advanced after testing"),
         ):
@@ -196,6 +198,8 @@ class ReadAgainTests(unittest.TestCase):
 
                 api.request = changed
                 self.assertEqual(self.merges(api)[: len(said)], said)
+                # A pull request that now goes to another branch than main is not the one that was tested.
+                self.assertEqual(self.waits, said != "PR base is not this main")
 
     def test_a_thread_left_meanwhile_holds_the_merge(self):
         api, read = FakeGitHub(), []

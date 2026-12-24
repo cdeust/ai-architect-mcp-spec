@@ -221,8 +221,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.resolve.outputs.tested_sha }}
           persist-credentials: false
+      - name: Take the merge to test from the history of main
+        env:
+          MERGE: ${{ needs.resolve.outputs.tested_sha }}
+        run: bash scripts/ci_merged_commit.sh
       - name: Record tested commit
         id: source
         env:
@@ -514,8 +517,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.contract.outputs.tested_sha }}
           persist-credentials: false
+      - name: Take the merge to test from the history of main
+        env:
+          MERGE: ${{ needs.contract.outputs.tested_sha }}
+        run: bash scripts/ci_merged_commit.sh
 
       - name: Set up the pinned Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -678,8 +684,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.contract.outputs.tested_sha }}
           persist-credentials: false
+      - name: Take the merge to test from the history of main
+        env:
+          MERGE: ${{ needs.contract.outputs.tested_sha }}
+        run: bash scripts/ci_merged_commit.sh
 
       - name: Set up the pinned Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -721,8 +730,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.contract.outputs.tested_sha }}
           persist-credentials: false
+      - name: Take the merge to test from the history of main
+        env:
+          MERGE: ${{ needs.contract.outputs.tested_sha }}
+        run: bash scripts/ci_merged_commit.sh
 
       - name: Set up the pinned Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -768,8 +780,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.contract.outputs.tested_sha }}
           persist-credentials: false
+      - name: Take the merge to test from the history of main
+        env:
+          MERGE: ${{ needs.contract.outputs.tested_sha }}
+        run: bash scripts/ci_merged_commit.sh
 
       - name: Set up the pinned Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
@@ -814,8 +829,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: ${{ needs.contract.outputs.tested_sha }}
           persist-credentials: false
+      - name: Take the merge to test from the history of main
+        env:
+          MERGE: ${{ needs.contract.outputs.tested_sha }}
+        run: bash scripts/ci_merged_commit.sh
 
       - name: Set up the pinned Node
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0

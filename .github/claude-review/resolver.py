@@ -62,7 +62,7 @@ sys.meta_path.insert(0, Beside)
 
 import claude_verdict
 from gate_run import source_run
-from github_rest import GitHub, PostMergeError, full_sha, one_line, require
+from github_rest import GitHub, Held, PostMergeError, full_sha, one_line, require
 from low_risk import is_low_risk
 from merge_hold import Asked, Wake, judges_pull_requests, merge_outcome, tester_of, thread_holds
 from merge_result import GitError, Merge, files_of, given, listed, repository_of, start_of
@@ -163,33 +163,37 @@ def judging(files):
     return listed(sorted(filter(judges_pull_requests, files)))
 
 
-# What is said of each answer of the table but "merged". A merge that waits starts with "merge held:" (WAITING).
+# An answer of the table that begins so is a merge that waits, and no failure of main: the run ends green (ADR-1128).
+WAITS = "hold_"
+NOT_READY = "this pull request is closed, or a draft. Its Pipeline runs again once it is reopened or marked as ready"
+AGAIN = "run the Pipeline of its head again"
+# What is said of each answer but "merged": what holds the merge, and what wakes it once that is settled.
 HOLDS = {
-    "closed": lambda it: "PR is closed or draft",
-    "draft": lambda it: "PR is closed or draft",
-    "title": lambda it: "PR title holds merge",
-    "label": lambda it: "PR label holds merge",
-    "unapproved": lambda it: f"merge held: {claude_verdict.HOLDS[it.reviews.hold]}",
-    "open_thread": lambda it: f"merge held: {it.settling()}",
+    "hold_closed": lambda it: f"merge held: {NOT_READY}",
+    "hold_draft": lambda it: f"merge held: {NOT_READY}",
+    "hold_title": lambda it: f"merge held: the title of this pull request says so. Once it no longer does, {AGAIN}",
+    "hold_label": lambda it: f"merge held: a label of this pull request says so. Once it is taken off, {AGAIN}",
+    "hold_unapproved": lambda it: f"merge held: {claude_verdict.HOLDS[it.reviews.hold]}",
+    "hold_open_thread": lambda it: f"merge held: {it.settling()}",
     # No other run may come for this head, so this one ends red.
-    "old_rules": lambda it: (
+    "refuse_old_rules": lambda it: (
         "main judges a merge by other rules since this job took those that it had: "
         f"{listed(it.given.old_rules)}. Run this job again: it takes those that main has then"
     ),
-    "other_base": lambda it: (
+    "hold_other_base": lambda it: (
         f"merge held: {it.given.other_base}. Only a gate of main judges what main gets: merge main into the branch, or "
         f"push to it, and the gate runs again on main. {NEW_HEAD}"
     ),
-    "by_hand": lambda it: (
+    "hold_by_hand": lambda it: (
         "merge held: the PR changes what judges pull requests, and the owner merges it by hand: "
         f"{judging(it.given.files)}"
     ),
-    "other_judges": lambda it: (
+    "hold_other_judges": lambda it: (
         "merge held: the gate of this head ran with what judges pull requests as the PR changed it, and not as main "
         f"had it: {judging(it.given.judged_files)}. Merge main into the branch: the gate then runs with that of main. "
         f"{NEW_HEAD}"
     ),
-    "stale": lambda it: (
+    "hold_stale": lambda it: (
         f"merge held: {it.given.why}. Merge main into the branch: the gate then judges the two together. {NEW_HEAD}"
     ),
 }
@@ -203,7 +207,7 @@ def let_in(judged: Judged):
     with a gate and a review that had passed. Whoever settles a finding resolves its thread."""
     outcome = merge_outcome(judged.pr, judged.asked())
     if outcome != "merged":
-        raise PostMergeError(HOLDS[outcome](judged))
+        raise (Held if outcome.startswith(WAITS) else PostMergeError)(HOLDS[outcome](judged))
 
 
 def merge_open_pr(judged: Judged):
@@ -226,7 +230,7 @@ def merge_open_pr(judged: Judged):
         # source: https://docs.github.com/en/rest/pulls/pulls#merge-a-pull-request
         # ("405 Method not allowed if merge cannot be performed")
         if str(exc).endswith(": HTTP 405"):
-            raise PostMergeError(f"merge held: GitHub refused the merge ({exc})") from exc
+            raise Held(f"merge held: GitHub refused the merge ({exc})") from exc
         raise
     require(result.get("merged") is True, "GitHub did not confirm a completed merge")
     return full_sha(result.get("sha"))
@@ -269,13 +273,6 @@ def resolve(event, repository: str, api: GitHub, started_again: bool):
     return {"tested_sha": sha, "run_tests": run_tests, "pr_number": str(number), "reason": reason}
 
 
-# A merge that waits is not a failure of main: the review or the gate of
-# this head is not there yet, or a newer head has its own run. The run that
-# brings the missing part wakes the resolver again (ADR-1127), so these end
-# green with a notice instead of a red run on the default branch (ADR-1128).
-WAITING = ("merge held:", "PR head advanced after testing")
-
-
 def main():
     status = _decide()
     observe_after_decision()
@@ -299,14 +296,13 @@ def _decide():
                 output.write(f"{key}={value}\n")
         print(f"PR #{result['pr_number']}: {result['reason']}; SHA {result['tested_sha']}")
         return 0
-    except PostMergeError as exc:
-        if str(exc).startswith(WAITING):
-            # No output is written: no downstream job runs, the run is green.
-            print(f"::notice title=Merge not made::{one_line(exc)}")
-            return 0
-        print(f"post-merge: {one_line(exc)}", file=sys.stderr)
-        return 1
-    except (GitError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
+    except Held as exc:
+        # The review or the gate of this head is not there yet, a newer head has its own run, or a person has to say
+        # that it is ready. What brings the missing part wakes the resolver again (ADR-1127), so this is no failure of
+        # main (ADR-1128). No output is written: no job runs after this one, and the run is green.
+        print(f"::notice title=Merge not made::{one_line(exc)}")
+        return 0
+    except (PostMergeError, GitError, OSError, ValueError, KeyError, TypeError, AttributeError) as exc:
         print(f"post-merge: {one_line(exc)}", file=sys.stderr)
         return 1
 

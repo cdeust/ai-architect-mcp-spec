@@ -1,6 +1,6 @@
 """The pull request that the resolver judges, as GitHub gives it: its identity and its threads."""
 
-from github_rest import PostMergeError, require
+from github_rest import Held, PostMergeError, require
 
 
 # source: REST has no state of a review thread; GraphQL has `isResolved`,
@@ -25,7 +25,9 @@ def pr_identity(pr, repository, head):
         pr.get("base", {}).get("repo", {}).get("full_name") == repository and pr.get("base", {}).get("ref") == "main",
         "PR base is not this main",
     )
-    require(pr.get("head", {}).get("sha") == head, "PR head advanced after testing")
+    if pr.get("head", {}).get("sha") != head:
+        # The new head has a gate and a review of its own.
+        raise Held("PR head advanced after testing")
 
 
 def pull_request_of(run, repository, api):

@@ -139,7 +139,7 @@ class MergeIsTestedTests(unittest.TestCase):
                 with self.assertRaisesRegex(Exception, cause) as raised:
                     self.of(api)
                 # The commit is there, so the run must not end green as one that waits.
-                self.assertFalse(str(raised.exception).startswith(resolver()["WAITING"]))
+                self.assertEqual(type(raised.exception).__name__, "PostMergeError")
                 self.assertEqual([body for *_, body in api.writes], [{"sha": HEAD, "merge_method": "squash"}])
 
     def test_a_merge_without_its_commit_is_a_fault_of_the_run(self):

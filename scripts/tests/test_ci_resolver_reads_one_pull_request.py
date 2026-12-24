@@ -33,7 +33,7 @@ class OneSourceTests(unittest.TestCase):
         ns = resolver()
         with self.assertRaisesRegex(ns["PostMergeError"], cause) as raised:
             ns["resolve"](source or event(gate_run()), repository, api, False)
-        self.assertFalse(str(raised.exception).startswith(ns["WAITING"]))
+        self.assertNotIsInstance(raised.exception, ns["Held"])
         self.assertEqual(api.writes, [])
 
     def merges(self, source=None, **given):

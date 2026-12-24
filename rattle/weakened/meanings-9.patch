@@ -8,7 +8,7 @@ Refused: pull_review/proofs/Reviews.antt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -285,5 +285,5 @@
+@@ -286,5 +286,5 @@
          return Tester::ThePush;
      }
 -    if it.woken_by_review && !it.started_again { Tester::TheMerge } else { Tester::ThisRun }

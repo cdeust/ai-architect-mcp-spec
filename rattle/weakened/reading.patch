@@ -76,7 +76,7 @@ Refused: verification_policy/proofs/Reading.antt
    columns = 3;
 --- a/merge_hold/src/tables.rt
 +++ b/merge_hold/src/tables.rt
-@@ -78,5 +78,5 @@
+@@ -79,5 +79,5 @@
      #[total]
      fn name() -> &'static str {
 -        "check\t"

@@ -8,7 +8,8 @@
 //! `push_run` whether a run of a push to main does. Each is proved to be its specification. `proofs/Holds.antt` says
 //! that the three together are the rule of the whole pull request, and what that comes to over any number of checks, of
 //! labels, of files and of threads: it is merged exactly when every one of them allows it, and never when nobody proved
-//! what it gives main. `proofs/After.antt` says that a merge is tested. What the Claude reviews of a pull request say
+//! what it gives main. What is not ready waits, and only rules that main has no more are a failure.
+//! `proofs/After.antt` says that a merge is tested. What the Claude reviews of a pull request say
 //! together is decided by `review_hold`.
 //!
 //! `main` is proved to write `specs.output` and nothing else. `.github/claude-review/merge-hold.table.tsv` is that

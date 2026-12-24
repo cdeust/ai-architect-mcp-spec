@@ -69,6 +69,7 @@ class MergeRuleTests(unittest.TestCase):
             ns["resolve"](event(source or gate_run()), REPO, api, False)
         self.assertIn(fragment, str(caught.exception))
         self.assertEqual(api.writes, [])
+        self.kind = type(caught.exception)
         return str(caught.exception), ns
 
     def test_green_gate_and_an_approve_of_this_head_merge(self):
@@ -207,7 +208,8 @@ class MergeRuleTests(unittest.TestCase):
     def test_a_block_verdict_holds(self):
         blocked = {REVIEW_RUN: [verdict_job("block")]}
         message, ns = self.held(FakeGitHub(jobs_of=blocked), "verdict is block")
-        self.assertTrue(message.startswith(ns["WAITING"]))
+        self.assertIs(self.kind, ns["Held"])
+        self.assertEqual(message, "merge held: Claude review verdict is block")
 
     def test_an_approve_of_an_older_head_holds(self):
         self.held(FakeGitHub(reviews=[review_run(head=OLD_HEAD)]), "no Claude review ran on this head")
@@ -224,9 +226,9 @@ class MergeRuleTests(unittest.TestCase):
                         ("success", "success", "failure"), ("success", "success", "skipped")):
             with self.subTest(results=results):
                 api = FakeGitHub(jobs=gate_jobs(*results))
-                message, ns = self.held(api, "source merge gate requires completed")
+                _, ns = self.held(api, "source merge gate requires completed")
                 # A red gate is a refusal, not a wait: the run ends red.
-                self.assertFalse(message.startswith(ns["WAITING"]))
+                self.assertIs(self.kind, ns["PostMergeError"])
 
     def test_a_gate_that_does_not_prove_the_decisions_of_the_head_does_not_merge(self):
         # A pull request runs its own gate.yml: one without the job, or an older one, merges nothing.
@@ -266,11 +268,23 @@ class MergeRuleTests(unittest.TestCase):
     def test_a_veto_holds_a_green_approved_pull_request(self):
         for labels in (("hold",), ("do-not-merge",), ("HOLD",)):
             with self.subTest(labels=labels):
-                self.held(FakeGitHub(labels=labels),
-                          "PR label holds merge")
+                said, ns = self.held(FakeGitHub(labels=labels), "merge held: a label of this pull request says so. ")
+                self.assertIn("Once it is taken off, run the Pipeline of its head again", said)
+                self.assertIs(self.kind, ns["Held"])
         api = FakeGitHub()
         api.pr["title"] = "ci: x (do not merge)"
-        self.held(api, "PR title holds merge")
+        _, ns = self.held(api, "merge held: the title of this pull request says so. ")
+        self.assertIs(self.kind, ns["Held"])
+
+    def test_a_pull_request_that_is_closed_or_a_draft_waits(self):
+        """On `main` that is no failure: its author has not finished with it."""
+        for change in ({"draft": True}, {"state": "closed"}):
+            with self.subTest(change):
+                api = FakeGitHub()
+                api.pr.update(change)
+                said, ns = self.held(api, "merge held: this pull request is closed, or a draft. ")
+                self.assertIn("Its Pipeline runs again once it is reopened or marked as ready", said)
+                self.assertIs(self.kind, ns["Held"])
 
     def test_a_finding_a_reviewer_left_open_holds_a_green_approved_pull_request(self):
         """Pull request 513 merged with four of them open."""

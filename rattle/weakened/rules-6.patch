@@ -10,7 +10,7 @@ Refused: pull_review/src/main.rt
 
 --- a/merge_hold/src/tables.rt
 +++ b/merge_hold/src/tables.rt
-@@ -230,6 +230,6 @@
+@@ -231,6 +231,6 @@
      fn answer(cells: &[bool]) -> &'static str {
          stage_name(request(Said {
 -            is_open: cells[0],

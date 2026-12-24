@@ -3,7 +3,7 @@
 import re
 
 from claude_verdict import head_now, reviewed
-from github_rest import full_sha, require
+from github_rest import Held, full_sha, require
 from merge_hold import check_outcome
 
 
@@ -136,7 +136,8 @@ def gate_of(source, head, repository, api):
         for run in api.records(f"{path}?head_sha={head}&event=pull_request&status=success", "workflow_runs")
         if run.get("head_sha") == head and type(run.get("id")) is int
     ]
-    require(runs, "merge held: gate has not succeeded on this head")
+    if not runs:
+        raise Held("merge held: gate has not succeeded on this head")
     return max(runs, key=lambda run: run["id"])
 
 

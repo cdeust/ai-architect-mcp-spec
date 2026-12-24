@@ -406,9 +406,13 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   after that review. No comment is read. A block, a review that is
   still running, a missing one, or one of another head holds the merge; a red
   gate refuses it; a `hold` or `do-not-merge` label, or "do not merge" in the
-  title, holds it.
-  So does a review thread that a person with a role on the repository opened
-  and nobody resolved: the gate and the Claude review can both pass beside a
+  title, holds it. A draft and a closed pull request wait too. A merge that waits
+  is no failure of `main`: the run ends green, and its notice says what wakes the
+  merge again. The Pipeline runs when a draft is marked as ready and when a pull
+  request is reopened, and its end wakes the resolver. Once the title or the
+  label holds no more, run the Pipeline of the head again.
+  A review thread that a person with a role on the repository opened and nobody
+  resolved holds the merge: the gate and the Claude review can both pass beside a
   finding (pull request 513 merged so, and issues 514 to 517 came of it).
   The job that merges runs once at a time, in the order the runs came
   (`concurrency` with `queue: max`), so each reads what the one before it left.
@@ -462,7 +466,7 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   `docs/design/reviews-of-any-size.md`), what Claude Code reads by itself in
   any folder (`CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md`, `.claude/`), the
   merge itself (`pipeline-after-merge.yml`, `pipeline-post-merge.yml`,
-  `low_risk_files` in `ci.json`), the
+  `scripts/ci_merged_commit.sh`, `low_risk_files` in `ci.json`), the
   gate workflows (`.github/workflows/gate*.yml`), `.github/gate/`,
   `pnpm-workspace.yaml` or an `.npmrc` (at the root or
   below, which sets how the install lays packages out), a compiled file of

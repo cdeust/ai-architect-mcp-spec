@@ -1,15 +1,18 @@
 -- When a pull request is merged, with any number of checks, labels, files and threads.
 
+from Rattle.decision_table.specs use ascii
 from Rattle.merge_hold.specs use
-    Pull, Request, by_stages, holds, is_by_hand, is_let_in, is_merged, is_not_passed,
-    is_stale, merge, or, pull_of, result
-from Rattle.merge_hold.types use Check, File, Given, Proved, Stale, Thread
+    Pull, Request, begins, by_stages, ends_red, holds, is_by_hand, is_let_in, is_merged,
+    is_not_passed, is_stale, merge, or, pull_of, result
+from Rattle.merge_hold.types use
+    ByHand, Check, Closed, Draft, File, Given, Label, Merged, OldRules, OpenThread, OtherBase,
+    OtherJudges, Outcome, Proved, Stale, StaleResult, Thread, Title, Unapproved
 from Rattle.row_search.specs use Among, finds
 from Rattle.row_search.specs.Lemmas.Search use none_counts, none_is_found
 from std.Bool use Bool, cond, false, true
 from std.List use List
 from std.Logic use ◌⊎◌
-from std.Path use ◌≡◌
+from std.Path use refl, ◌≡◌
 
 -- Every one of them allows the merge.
 abbrev pub AllAllow : Request → Type 0
@@ -194,6 +197,59 @@ merged_if_all_allow it
       (none_is_found is_by_hand it.files kept)
       (none_is_found is_by_hand it.judged_files judged)
       (proved_is_fresh it.given proved)
+
+-- ---- What waits, and what is a failure
+
+red_for_its_rules : (it : Pull) → ends_red (merge it) ≡ true → it.old_rules ≡ true
+red_for_its_rules it is = grind_qf
+
+waits_to_be_ready : (it : Pull)
+    → or (cond it.is_open false true) (or it.is_draft (or it.title_holds it.label_holds)) ≡ true
+    → ends_red (merge it) ≡ false
+waits_to_be_ready it is = grind_qf
+
+-- Rules that main has no more are the only thing that makes a failure of a merge that is not made.
+pub only_old_rules_end_red : (it : Request)
+    → ends_red (merge (pull_of it)) ≡ true
+    → it.old_rules ≡ true
+only_old_rules_end_red it is = red_for_its_rules (pull_of it) is
+
+-- One that is closed, a draft, or held by its title or by one of its labels, waits, whatever else is true of it.
+pub what_is_not_ready_waits : (it : Request)
+    → or (cond it.is_open false true)
+        (or it.is_draft (or it.title_holds (finds (λ (this : Bool). this) it.labels))) ≡ true
+    → ends_red (merge (pull_of it)) ≡ false
+what_is_not_ready_waits it is = waits_to_be_ready (pull_of it) is
+
+-- The word that the resolver reads begins with one of two marks, by which it knows a failure from a merge that waits.
+pub a_failure_is_named : (it : Outcome) → begins (ascii "refuse_") it ≡ ends_red it
+a_failure_is_named Closed = refl
+a_failure_is_named Draft = refl
+a_failure_is_named Title = refl
+a_failure_is_named Label = refl
+a_failure_is_named ByHand = refl
+a_failure_is_named Unapproved = refl
+a_failure_is_named OpenThread = refl
+a_failure_is_named OldRules = refl
+a_failure_is_named OtherBase = refl
+a_failure_is_named OtherJudges = refl
+a_failure_is_named StaleResult = refl
+a_failure_is_named Merged = refl
+
+pub what_waits_is_named : (it : Outcome)
+    → begins (ascii "hold_") it ≡ cond (or (ends_red it) (is_merged it)) false true
+what_waits_is_named Closed = refl
+what_waits_is_named Draft = refl
+what_waits_is_named Title = refl
+what_waits_is_named Label = refl
+what_waits_is_named ByHand = refl
+what_waits_is_named Unapproved = refl
+what_waits_is_named OpenThread = refl
+what_waits_is_named OldRules = refl
+what_waits_is_named OtherBase = refl
+what_waits_is_named OtherJudges = refl
+what_waits_is_named StaleResult = refl
+what_waits_is_named Merged = refl
 
 -- ---- The review
 

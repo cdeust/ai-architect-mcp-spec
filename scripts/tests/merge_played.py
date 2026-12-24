@@ -136,7 +136,7 @@ class WokenTests(unittest.TestCase):
             try:
                 ns["resolve"](event(gate_run(head_sha=head)), REPO, api, False)
             except ns["PostMergeError"] as held:
-                self.assertEqual(str(held).startswith(ns["WAITING"]), waits, held)
+                self.assertEqual(isinstance(held, ns["Held"]), waits, held)
                 said = str(held)
             else:
                 said, readings = None, 2

@@ -54,7 +54,7 @@ Refused: verification_policy/proofs/Judges.antt
  
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -94,5 +94,5 @@
+@@ -95,5 +95,5 @@
          return Answer::Yes;
      }
 -    if it.workspace || it.npmrc || it.proof || it.compiled { Answer::Yes } else { Answer::No }

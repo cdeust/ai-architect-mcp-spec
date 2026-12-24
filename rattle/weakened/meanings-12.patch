@@ -8,7 +8,7 @@ Refused: pull_review/proofs/Reviews.antt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -245,5 +245,5 @@
+@@ -246,5 +246,5 @@
      ensures { result ≡ specs.push_run it }
  {
 -    if it.by_push && it.same_commit && it.of_pipeline && it.on_main && (it.to_come || it.said) {

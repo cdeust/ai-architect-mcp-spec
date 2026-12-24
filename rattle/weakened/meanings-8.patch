@@ -10,7 +10,7 @@ Refused: pull_review/proofs/Reviews.antt
 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -158,7 +158,4 @@
+@@ -159,7 +159,4 @@
          return Some(Outcome::Closed);
      }
 -    if it.is_draft {

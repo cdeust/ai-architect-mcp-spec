@@ -196,6 +196,29 @@ job `tag` has the key that writes to `main`, so it takes no file of a commit and
 tested receipt compares nothing: its job `proofs` takes the commit that is tested itself, and proves
 what it took.
 
+### No job is told what to test
+
+`gate-proof.yml` was not the only job that took its commit from another one. In both Pipelines the
+job `contract` named the commit that it had checked out, and the five jobs of the tests checked out
+what it named; the tested receipt did the same. A job that runs what another one names runs whatever
+that one says. CodeQL says so of each such checkout, in ai-architect-mcp-codebase: "Checkout of
+untrusted code in a non-privileged context". It does not read the workflows of this repository.
+
+- **On a pull request, and after a push,** each job checks out the commit of its run. No workflow
+  tells it which: GitHub gives every job of a run the same one.
+- **After a merge by the resolver,** the run has the commit that `main` had before. Each job checks
+  that one out, then `scripts/ci_merged_commit.sh` fetches the history of `main`, and no other
+  branch, and takes the merge from there. It is what `gate-proof.yml` does. A commit that `main`
+  does not have is unknown to git, whoever names it, and the job is red.
+- **The tested receipt** takes the head of the pull request from the event of the run, or a merge in
+  the same way.
+
+`test_ci_merged_commit.py` plays the script on real repositories: a merge, an older commit of
+`main`, one of another branch, and names that are no commit. It refuses a `ref` in any workflow but
+the commit of the run, that of its workflow, `main`, and the head that the event names. One more is
+listed by name: an answer to a mention of the owner reads the head that a step of its own job has
+checked.
+
 ### What a program may do while it is proved
 
 The proof builds the programs of a pull request, then runs them, on a machine that holds the token
@@ -423,6 +446,19 @@ nothing else. Its rule that a merge job started again merges nothing would not d
 ([its record](work-follows-its-input.md#machines)), and the pull request of such a run may have
 nothing left to complete, so that no new run would come.
 
+**A merge that waits is no failure, and a proved word says which it is.** A pull request that was a
+draft, that was closed, or that its title or a label held made the run of the resolver red, on
+`main`, where nothing was wrong. ai-architect-mcp-codebase had the same, in run
+[51484750763](https://github.com/cdeust/ai-architect-mcp-codebase/actions/runs/51484750763). Which
+of its messages meant "wait" was a comparison of their first words, beside the table and proved by
+nothing. Now each answer of the table begins with `hold_` or with `refuse_`, and the resolver ends
+green for the first and red for anything else. Two theorems say when: of these answers, only the
+rules that `main` has no more end the run red, and a pull request that is not ready waits, whatever
+else is true of it. Two more say that the words are named so. The notice says what wakes the merge
+again: the Pipeline, which runs when a draft is marked as ready or a pull request is reopened, and
+which a person runs again once a title or a label holds no more. The Claude review is not what is
+asked for: its end wakes the resolver as well, but it can cost one of the three reviews of a branch.
+
 **A fault of git is no reason to wait.** The merge waits for what a new head can change: a conflict,
 a gate that says nothing for `main`, decisions that nobody proved together. When git itself fails,
 because the network does or with a status that `git merge-tree` does not give for a conflict, no new
@@ -610,6 +646,7 @@ commits. The certificate says the first of these, and the signed manifest the la
 | No job without a machine is forgotten: it is started, or a person is asked | Proved | `nothing_is_forgotten`, `a_person_is_asked_at_the_end` |
 | A column of story points is found exactly when a header says so in words, or the unit stands over an amount in a table of requirements | Proved, any number of columns and rows | `a_found_column_is_there`, `a_column_named_in_words_is_found`, `a_column_of_amounts_is_found` |
 | A pull request is merged exactly when each required job passed, it is open and no draft, neither title nor label holds it, it changes no file that judges it, it is low-risk or its reviews leave it free, no thread holds it, `main` has the rules of the job and had the gate that judged it, that gate ran by the files of `main`, and what it gives `main` was proved | Proved, any number of jobs, labels, files and threads | `merged_only_if_all_allow`, `merged_if_all_allow` |
+| Of the answers of the table, one alone is a failure: the rules of the job are old ones. A pull request that is closed, a draft, or held by its title or a label waits, and the word of each answer says which it is | Proved, any number of labels | `only_old_rules_end_red`, `what_is_not_ready_waits`, `a_failure_is_named`, `what_waits_is_named` |
 | What the merge gives `main` to decide by was proved exactly when it is what the gate judged, or what `main` has | Proved; each alone is enough, and neither is not | `proved_is_judged_or_mains`, `what_was_judged_is_proved`, `what_main_has_is_proved`, `neither_is_stale` |
 | Nothing but a low-risk update is merged that its reviews do not leave free | Proved | `merged_on_its_reviews` |
 | The reviews leave a merge free exactly when a run took up the last request for one of this head, none of them goes on, the last one approves the change as it is, and so does each one of another head that no later review was given | Proved, any number of runs and reviews | `free_only_if_all_allow`, `free_if_all_allow`, `what_was_asked_for_holds`, `an_older_review_is_silent` |
@@ -696,7 +733,7 @@ say that no theorem covers them), the engines of JavaScript and of Python, git, 
 ## Results
 
 **The answers.** The tests of the gate, of the retry, of the rule, of the policy and of the resolver
-that were there pass, with the wording of some messages changed. Seven answers are new:
+that were there pass, with the wording of some messages changed. Eight answers are new:
 
 - An open review thread of a person with a role on the repository holds the merge.
 - A lane that reports a span which ends before it begins, or a place that is no whole number, is
@@ -708,6 +745,8 @@ that were there pass, with the wording of some messages changed. Seven answers a
   review.
 - A resolver that finds the pull request merged tests the commit when it is started again, unless a
   push does.
+- A pull request that is a draft, closed, or held by its title or a label is a merge that waits. The
+  run was red.
 
 Two more things are red: a program that claims anything but to print its table, and a weakened set
 that changes more than sources. Three more hold a merge: what it would give `main` was not proved,
@@ -724,7 +763,7 @@ again after its own merge said "Already merged" and asked for no test; three fai
 waits; and the resolver ran a `msvcrt.py` beside it.
 
 **A checker that accepts anything would be seen.** The script makes the sources wrong in 33
-sets, `rattle/weakened/`, and requires Rattle to refuse each of the 137 files that they name. Each
+sets, `rattle/weakened/`, and requires Rattle to refuse each of the 139 files that they name. Each
 section of each table is wrong once in its rule alone (the code against its specification) and once
 in its meaning (rule and specification changed together, so that only a theorem of
 `proofs/` can see it). So are the reading, the printing and the claim of each program, and the code

@@ -28,8 +28,9 @@ def run_main(outcome, attempt="1", woken_by="workflow_run"):
 
     def resolve(event, repository, api, started_again):
         assert started_again is (attempt != "1")
-        if isinstance(outcome, str):
-            raise ns["PostMergeError"](outcome)
+        if isinstance(outcome, tuple):
+            kind, said = outcome
+            raise ns[kind](said)
         if isinstance(outcome, Exception):
             raise outcome
         return outcome
@@ -101,6 +102,9 @@ def jobs_that_run(outputs, failed=(), **woken):
 
 
 WAITS = (
+    "merge held: this pull request is closed, or a draft. Its Pipeline runs again once it is reopened or marked as ready",
+    "merge held: the title of this pull request says so. Once it no longer does, run the Pipeline of its head again",
+    "merge held: a label of this pull request says so. Once it is taken off, run the Pipeline of its head again",
     "merge held: gate has not succeeded on this head",
     "merge held: no Claude review ran on this head",
     "merge held: the last request for a Claude review of this head has no review yet. Run the request again",
@@ -118,7 +122,7 @@ class HeldMergeTests(unittest.TestCase):
     def test_a_waiting_merge_is_green_and_writes_no_output(self):
         for reason in WAITS:
             with self.subTest(reason=reason):
-                code, out, err, outputs = run_main(reason)
+                code, out, err, outputs = run_main(("Held", reason))
                 self.assertEqual(code, 0)
                 self.assertIn(f"::notice title=Merge not made::{reason}", out)
                 self.assertEqual((err, outputs), ("", ""))
@@ -128,12 +132,14 @@ class HeldMergeTests(unittest.TestCase):
         says = given(why="why", other_base="another base", old_rules=["a.py", "b"])
         it = SimpleNamespace(given=says, settling=lambda: "1 open review thread(s): a:1")
         for it.reviews in (SimpleNamespace(hold=hold) for hold in ns["claude_verdict"].HOLDS):
-            self.assertTrue(ns["HOLDS"]["unapproved"](it).startswith("merge held: "))
+            self.assertTrue(ns["HOLDS"]["hold_unapproved"](it).startswith("merge held: "))
         says = {outcome: say(it) for outcome, say in ns["HOLDS"].items()}
-        self.assertEqual(
-            {outcome for outcome, said in says.items() if said.startswith(ns["WAITING"])},
-            {"by_hand", "unapproved", "open_thread", "other_base", "other_judges", "stale"},
-        )
+        # Every answer of the table has its words. The mark that the table gives a merge that waits is what the words say.
+        table = (ROOT / ".github/claude-review/merge-hold.table.tsv").read_text()
+        self.assertEqual(set(re.findall(r"\t((?:hold|refuse)_\w+)$", table, re.MULTILINE)), set(says))
+        waiting = {outcome for outcome, said in says.items() if said.startswith("merge held: ")}
+        self.assertEqual({outcome for outcome in says if outcome.startswith("hold_")}, waiting)
+        self.assertEqual(set(says) - waiting, {"refuse_old_rules"})
         # Beside what the table says, two things that GitHub says hold a merge.
         source = ns.source()
         table = source[source.index("HOLDS = {") : source.index("\n}\n", source.index("HOLDS = {"))]
@@ -144,14 +150,33 @@ class HeldMergeTests(unittest.TestCase):
                 "merge held: GitHub refused the merge (",
             },
         )
+        written = re.sub(r'"\n\s+"', "", source) + "\n".join(says.values())
         for reason in WAITS:
-            self.assertIn(reason.removeprefix("merge held: ").rstrip(" "), re.sub(r'"\n\s+"', "", source))
+            self.assertIn(reason.removeprefix("merge held: ").rstrip(" "), written)
+
+    def test_the_mark_of_the_table_says_how_the_run_ends(self):
+        """`hold_` alone ends green: a mark that nobody knows is a failure."""
+        ns = resolver()
+        for outcome, waits in (("hold_label", True), ("refuse_old_rules", False), ("other_mark", False)):
+            with self.subTest(outcome):
+                ns["merge_outcome"] = lambda pr, asked, outcome=outcome: outcome
+                ns["HOLDS"][outcome] = lambda judged: "why"
+                with self.assertRaisesRegex(ns["PostMergeError"], "^why$") as raised:
+                    ns["let_in"](SimpleNamespace(pr=None, asked=lambda: None))
+                self.assertEqual(isinstance(raised.exception, ns["Held"]), waits)
+
+    def test_what_is_said_to_wake_a_merge_that_waits_does(self):
+        """The Pipeline runs when a pull request is reopened or marked as ready, and its end wakes the resolver."""
+        on = yaml.safe_load((ROOT / ".github/workflows/pipeline.yml").read_text())
+        self.assertLessEqual({"reopened", "ready_for_review"}, {*on[True]["pull_request"]["types"]})
+        wakes = yaml.safe_load((ROOT / ".github/workflows/pipeline-after-merge.yml").read_text())
+        self.assertIn(on["name"], wakes[True]["workflow_run"]["workflows"])
 
     def test_what_asks_for_a_new_head_says_all_that_it_needs(self):
         """One who pushes and waits for the gate alone would wait for ever: the approval was of the head before."""
         ns = resolver()
         it = SimpleNamespace(given=given(why="why", other_base="another base"))
-        for outcome in ("stale", "other_base", "other_judges"):
+        for outcome in ("hold_stale", "hold_other_base", "hold_other_judges"):
             with self.subTest(outcome):
                 said = ns["HOLDS"][outcome](it)
                 self.assertIn("erge main into the branch", said)
@@ -174,9 +199,9 @@ class HeldMergeTests(unittest.TestCase):
     def test_a_name_with_a_line_break_is_no_command_of_the_runner(self):
         # A name of a file of the pull request: what follows a line break would be read as an output of the step.
         name = "a%b\r\n::set-output name=tested_sha::" + "d" * 40
-        for reason, stream in (("merge held: ", 1), ("source ", 2)):
+        for kind, reason, stream in (("Held", "merge held: ", 1), ("PostMergeError", "source ", 2)):
             with self.subTest(reason=reason):
-                printed = run_main(reason + name)[stream]
+                printed = run_main((kind, reason + name))[stream]
                 self.assertIn(reason + "a%25b%0D%0A::set-output name=tested_sha::", printed)
                 self.assertFalse([line for line in printed.splitlines() if line.startswith("::set-output")])
 
@@ -201,13 +226,14 @@ class HeldMergeTests(unittest.TestCase):
 
     def test_any_other_refusal_still_fails(self):
         for reason in (
-            "PR label holds merge",
+            "main judges a merge by other rules since this job took those that it had",
             "source merge gate requires completed gate-linux",
             "GitHub did not confirm a completed merge",
-            "PR is closed or draft",
+            "PR base is not this main",
+            "merge held: words that only look like a merge that waits",
         ):
             with self.subTest(reason=reason):
-                code, out, err, outputs = run_main(reason)
+                code, out, err, outputs = run_main(("PostMergeError", reason))
                 self.assertEqual(code, 1)
                 self.assertIn(f"post-merge: {reason}", err)
                 self.assertEqual(outputs, "")

@@ -82,8 +82,8 @@
    - what the sessions are told to read, and the documents those texts name: `REVIEW.md`,
      `CONTRIBUTING.md`, `SECURITY.md`, `docs/ASSURANCE-CASE.md`, `docs/agent-guidance.md`,
      `docs/design/proved-ci-decisions.md` and this file;
-   - the merge: its two workflows, the resolver, its tables, what reads them, and
-     `low_risk_files` in `ci.json`, which says what merges without a review.
+   - the merge: its two workflows, the resolver, its tables, what reads them, what takes the merge
+     to test, and `low_risk_files` in `ci.json`, which says what merges without a review.
 
    The list is in `.github/claude-review/merge_hold.py`. It gives one fact of the question `file`
    of the proved table, `judges_later`, which took the place of the name of that one workflow.

@@ -59,6 +59,7 @@
     "packages/validation/src/hard-output-rules/rules/sp-column-rule.ts",
     "pnpm-workspace.yaml",
     "scripts/ci_job_retry.py",
+    "scripts/ci_merged_commit.sh",
     "scripts/ci_review_budget.py",
     "scripts/ci_review_decisions.py",
     "scripts/ci_review_earlier.py",
