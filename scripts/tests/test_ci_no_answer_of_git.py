@@ -410,8 +410,8 @@ class ThePublisherOfTags(unittest.TestCase):
 
     @unittest.skipUnless(shutil.which("ssh"), "ssh is not installed")
     def test_it_says_when_ssh_reached_nobody(self):
-        # Its handler does nothing, so each connection is closed at once. shutdown() waits for the end of the thread: one
-        # left in accept() takes the connections of the next server of these tests, whose socket has the same number.
+        # Its handler does nothing, so each connection is closed at once. shutdown() waits for the end of the thread.
+        # One left in accept() takes the connections of the next server of these tests: its socket has the same number.
         closing = socketserver.TCPServer(("127.0.0.1", 0), socketserver.BaseRequestHandler)
         threading.Thread(target=closing.serve_forever, daemon=True).start()
         self.addCleanup(closing.server_close)
