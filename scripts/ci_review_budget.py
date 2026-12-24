@@ -8,8 +8,8 @@ head commit GitHub gives in the event. From that commit this script reads, by th
 this repository whose head it is and whose author the repository trusts, or its app (ci_review_runs.py, `pull_of`),
 then the runs of the review that GitHub binds to its branch. It reads metadata only: no content, no comment.
 
-A review counts when its model step succeeded for every part of the pull request, in any attempt: runs that skipped
-the model do not count, nor do reviews of the workflow that preceded this one (ADR-1129). The run itself is not
+A review counts when the session of every part of the pull request handed its answer over, in any attempt: runs that
+skipped the model do not count, nor do reviews of the workflow that preceded this one (ADR-1129). The run itself is not
 counted: "Re-run all jobs" of a review, which only an account with write access can do, asks for that review again.
 What an earlier attempt of it found is handed over with the reviews of the other runs. An attempt in which a part has no
 answer spends no round either, and what its other parts found is handed over too.
@@ -108,9 +108,9 @@ def made_by(attempts: dict[int, list[Record]]) -> dict[int, str]:
     session of an attempt before is listed again with the time it had, so it answers once."""
     made, last = {}, ""
     for attempt, sessions in attempts.items():
-        answered = [one["started_at"] for one in sessions if one["ran"] and one["started_at"] > last]
+        answered = [one["started_at"] for one in sessions if one["answered"] and one["started_at"] > last]
         says = decisions.attempt(
-            answered_now=bool(answered), every_part=not decisions.some(sessions, lambda one: not one["ran"])
+            answered_now=bool(answered), every_part=not decisions.some(sessions, lambda one: not one["answered"])
         )
         if says != decisions.NOTHING:
             made[attempt], last = says, max(answered)

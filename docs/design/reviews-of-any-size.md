@@ -52,7 +52,8 @@
    and ends with the step `Verdict approve` or `Verdict block`. It runs whatever became of the
    jobs before it. When a session failed, got no machine or was cancelled, there is no verdict: the
    comment names the parts without an answer and the Blockers of the others, and the next review is
-   given those. When the input could not be written, the comment says that there is no review.
+   given those. When the input could not be written, the comment says that no session read anything
+   this time, and that a newer commit has a review of its own.
    GitHub tells this job how the others ended the last time they were started. A session that is
    started again and fails hands nothing over, and its approval of the attempt before does not count.
 6. **The resolver reads that step, and no comment.** It takes only a run of the default branch's
@@ -117,11 +118,15 @@
 13. **A result names the reviews it answers for, and no order of time stands in for that.** A run
    can be started again at any time, whole or one session of it. It then answers last, and still for
    the input it had. So a review is one attempt of one run, and each attempt keeps its own result.
+   An attempt has answered when a session of it handed its answer over: what a model found and no
+   other job received was said to nobody, so nothing is lost with it, and its session failed.
    A result names the attempts whose answers it holds (`attempts`): its own, and each one before it
    that answered the same input. The result of a review is the last one that names its attempt. So the
    last job, started again alone or with one session, gives a lost result back, and an attempt that
    had another input speaks for no other. A result also names the reviews its input came from
-   (`taken`), and those it said to be lost (`told`). The next review is given the Blockers of every result that no
+   (`taken`), and those that its comment said to be lost (`told`). Each result of a review keeps its
+   own account of that: a comment that was posted stays posted, whatever the attempt after it could
+   say. The next review is given the Blockers of every result that no
    other one names, and its own result names them all. A Blocker leaves the list only when a session
    that was given it says why it is settled. The resolver asks the same of the merge: a review that
    ended after the last budget had listed the others is known to no review, so it must approve too.
@@ -198,7 +203,7 @@ number of parts, files, results, runs and reviews, where it follows from the dec
 - A part that blocks without naming why sends the next review back to the whole. A part without an
   answer gives no verdict, even when an attempt before it answered, and nothing merges.
 - The next review may be given a Blocker already dealt with. None is ever hidden from it.
-- A review counts in the budget when every part ran the model, in one attempt or another. One that
+- A review counts in the budget when every part handed its answer over, in one attempt or another. One that
   misses a part spends nothing of it, and what its other parts found is given to the next review.
 - A head merges only on a verdict about the change that the merge makes: `same_base` compares the
   starts of the two diffs. A move of `main` does not change that start. Only a commit of the branch
@@ -328,8 +333,18 @@ independent reviewer:
 - The comment named one part without an answer, and not the others. It said nothing when the input could
   not be written.
 
-The model had one part and no session that fails, so it could play none of them. It has two now, and
-each session can fail, alone or with the last job.
+- One session was started again. Its model ended well, and the upload of its answer failed. The budget
+  counted an attempt that answered, and the last job named it in its result, so the loss was in no
+  comment. The budget now looks at the step that hands the answer over, not at the one that ran the
+  model: that attempt has no answer, its session failed, and the review approves nothing.
+- A comment said which earlier review was lost, and the attempt after it said nothing. Only the last
+  result was asked what had been said, so the next review blocked for the same loss once more.
+- The head had moved while the input was written. The comment promised a whole review to who would start
+  the run again, which that run refuses for the same reason each time.
+
+The model had one part and no session that fails, so it could play none of the first four. It has two
+now, and each session can fail, alone or with the last job. Its account of what was said to be lost was
+the last comment's alone, as in the code: it now holds every comment that was posted.
 
 What they teach:
 

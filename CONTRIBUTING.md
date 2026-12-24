@@ -493,7 +493,7 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   is complete when every part of the change has an answer of the shape the
   workflow asks for, and only then does its last job give a verdict. A run
   without one holds the merge, and spends no round of the budget when a part
-  never ran the model.
+  never handed an answer over.
 - **The Claude review** (`claude-review.yml`,
   [the decision](docs/design/reviews-of-any-size.md)): on every
   same-repository pull request that is not a draft and not Dependabot's, of
