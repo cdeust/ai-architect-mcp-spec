@@ -1,78 +1,15 @@
-//! The sections of the table, one for each decision: its name, its columns, and the word for each answer.
+//! The sections of the table, one for each decision: its name, its columns, and what it answers.
 
+use crate::words::{
+    admission_name, display_name, reading_name, scope_name, standing_name, verdict_name, weight_name,
+};
 use crate::{
-    Admission, Answers, Bytes, Change, Display, Earlier, Ended, Given, Last, Naming, Reading,
-    Request, Said, Scope, Showing, Standing, Telling, Verdict, admission, complete, display,
-    explained, leaves, loss_carried, reading, resumable, scope, seen, standing, verdict,
+    Answers, Attempt, Bytes, Change, Earlier, Ended, Given, Last, Naming, Request, Said, Showing,
+    Telling, admission, attempt, complete, display, explained, leaves, loss_carried, reading,
+    resumable, scope, seen, standing, verdict,
 };
 use decision_table::Decision;
 use row_search::answer_name;
-
-#[total]
-fn admission_name(it: Admission) -> &'static str
-    ensures { result.now ≡ specs.admission_name it }
-{
-    match it {
-        Admission::Review => "review",
-        Admission::NoPull => "no pull request",
-        Admission::Spent => "budget spent",
-        Admission::Reviewed => "head reviewed",
-    }
-}
-
-#[total]
-fn standing_name(it: Standing) -> &'static str
-    ensures { result.now ≡ specs.standing_name it }
-{
-    match it {
-        Standing::Taken => "taken",
-        Standing::Open => "open",
-        Standing::Lost => "lost",
-    }
-}
-
-#[total]
-fn scope_name(it: Scope) -> &'static str
-    ensures { result.now ≡ specs.scope_name it }
-{
-    match it {
-        Scope::Since => "since",
-        Scope::Again => "whole",
-    }
-}
-
-#[total]
-fn reading_name(it: Reading) -> &'static str
-    ensures { result.now ≡ specs.reading_name it }
-{
-    match it {
-        Reading::Read => "read",
-        Reading::Pushed => "pushed",
-        Reading::Whole => "whole",
-    }
-}
-
-#[total]
-fn display_name(it: Display) -> &'static str
-    ensures { result.now ≡ specs.display_name it }
-{
-    match it {
-        Display::Shown => "shown",
-        Display::Named => "named",
-        Display::Cut => "cut",
-    }
-}
-
-#[total]
-fn verdict_name(it: Verdict) -> &'static str
-    ensures { result.now ≡ specs.verdict_name it }
-{
-    match it {
-        Verdict::Approve => "approve",
-        Verdict::Block => "block",
-        Verdict::Silent => "none",
-    }
-}
 
 pub struct AdmissionTable;
 
@@ -470,6 +407,38 @@ impl Decision for LeavesTable {
         answer_name(leaves(Naming {
             looked_for: cells[0],
             left_before: cells[1],
+        }))
+    }
+}
+
+pub struct AttemptTable;
+
+impl Decision for AttemptTable {
+    ghost name = { specs.attempt_section.name };
+    ghost title = { specs.attempt_section.title };
+    ghost columns = { 2 };
+    ghost answer = { specs.attempt_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "attempt\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "answered_now\tevery_part\tattempt"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        2
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        weight_name(attempt(Attempt {
+            answered_now: cells[0],
+            every_part: cells[1],
         }))
     }
 }

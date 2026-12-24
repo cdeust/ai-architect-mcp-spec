@@ -159,6 +159,43 @@ class ControlTests(fixture.InputCase):
         # In the file, away from the lines the pull request changes: the session would read it under head/.
         self.refused(base, {"old.txt": "x\x1b[2Jy\n" + "k\n" * 39 + "changed\n"})
 
+    def test_a_control_that_the_pull_request_takes_out_is_written_by_its_number(self):
+        """Its author can do nothing more: refused, no pull request could ever clean the default branch."""
+        clean = " k\n" * 9
+        base = self.origin.commit({
+            "a.txt": f"x\x1b[2Jy\u009bz\n{clean}one\n", "gone.txt": "\x1b7\n", "n\x1bame.txt": f"{clean}two\n",
+            "tool.sh": "\0\x1b[0m\nrun\n",
+        })
+        files = {"a.txt": f"xyz\n{clean}two\n", "name.txt": f"{clean}two\n", "tool.sh": "run\n"}
+        head = self.origin.commit(files, removed=["gone.txt", "n\x1bame.txt"])
+        said = self.ns.said(self.write(fixture.FakeGh(self.origin, base, head), head))
+        self.assertEqual((said["complete"], said["refused"]), ("true", "false"))
+        for name in ("pr.diff", "parts/1.diff"):
+            text = self.text(name)
+            self.assertIn("\n-x<U+001B>[2Jy<U+009B>z\n+xyz\n", text)
+            self.assertIn("\n-<U+001B>7\n", text)
+            self.assertIn("\n-␀<U+001B>[0m\n", text)
+            self.assertIn("\nrename to name.txt\n", text)
+            # Git ends the head of a hunk with a line of the version before.
+            self.assertRegex(text, r"\n@@ -\d+,\d+ \+\d+,\d+ @@ x<U\+001B>\[2Jy<U\+009B>z\n")
+            self.assertFalse(self.ns.shown_module.controls(text))
+        listed = self.text("binary.txt")
+        self.assertIn("a.txt: in the diff, each terminal control character it takes out written by its number", listed)
+
+    def test_a_file_whose_name_holds_a_control_can_be_renamed_and_removed(self):
+        """Git writes ESC in a name as an escape, and a C1 control as it is."""
+        kept = "k\n" * 9
+        base = self.origin.commit({"n\u009bame.txt": kept, "o\u009bld.txt": "one\n", "a.txt": "a\n"})
+        head = self.origin.commit({"name.txt": kept}, removed=["n\u009bame.txt", "o\u009bld.txt"])
+        said = self.ns.said(self.write(fixture.FakeGh(self.origin, base, head), head))
+        self.assertEqual((said["complete"], said["refused"]), ("true", "false"))
+        text = self.text("pr.diff")
+        self.assertIn("\nrename from n<U+009B>ame.txt\nrename to name.txt\n", text)
+        self.assertIn("\n--- a/o<U+009B>ld.txt\n+++ /dev/null\n", text)
+        for file in self.out.rglob("*"):
+            self.assertFalse(file.is_file() and self.ns.shown_module.controls(file.read_text()), file.name)
+        self.refused(base, {"a.txt": "b\n", "n\u009bew.txt": "new\n"})
+
     def test_letters_that_hold_the_byte_of_a_control_are_text(self):
         base = self.origin.commit({"a.rs": "one\n"})
         head = self.origin.commit({"a.rs": "ě ś ⚛ 本\n", "b.dat": b"\xff\x9b\n"})

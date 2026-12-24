@@ -63,6 +63,11 @@ REVIEWS: dict[str, Record] = {
 # author and the repository, which no text of the pull request writes. Any other value starts no review.
 # source: https://docs.github.com/en/graphql/reference/enums#commentauthorassociation
 TRUSTED = frozenset({"OWNER", "MEMBER", "COLLABORATOR"})
+# The app that opens the pull request asked for with `@claude`, which only who may write here can do
+# (.github/workflows/claude.yml). GitHub gives its author the relation of a stranger whose commit was merged,
+# CONTRIBUTOR (pull request 145). No account can take the name: that of a person holds letters, digits and hyphens.
+# source: https://docs.github.com/en/rest/pulls/pulls#get-a-pull-request; scripts/ci-mention/request.py
+APP = "claude[bot]"
 SHA = re.compile(r"[0-9a-f]{40}")
 # A branch name holds no space (git check-ref-format), so the two values of a title are read back without doubt.
 BOUND = re.compile(r"(?P<branch>\S+) (?P<head>[0-9a-f]{40})")
@@ -154,14 +159,14 @@ def review_runs(gh: Gh, repo: str, file: str, number: int) -> list[Record]:
 
 def reviewable(pull: Record, repo: str, head: str) -> bool:
     """Whether this pull request may start a review: open, into the default branch, its head in this repository (never
-    a fork), by an author the repository trusts."""
+    a fork), by an author the repository trusts or by its app."""
     return (
         pull.get("state") == "open"
         and pull.get("head") == head
         and pull.get("repo") == repo
         and pull.get("base") == MAIN
         and pull.get("base_repo") == repo
-        and pull.get("association") in TRUSTED
+        and (pull.get("association") in TRUSTED or pull.get("author") == APP)
     )
 
 
@@ -198,32 +203,27 @@ def of_job(file: str) -> str:
     return f'.name | startswith("{REVIEWS[file]["job"]} (")'
 
 
-def reviews_made(gh: Gh, repo: str, file: str, run: Record) -> list[int]:
-    """The attempts of this run that made a review: the model step of each part of the pull request had ended in
-    success, and one of them, at least, ran in that attempt.
+def sessions(gh: Gh, repo: str, file: str, run: Record) -> dict[int, list[Record]]:
+    """The sessions that each attempt of this run lists, one for each part of the pull request: whether the model step
+    ended in success (`ran`), and when the session started.
 
     `filter=all` gives the jobs of every attempt: a model call paid in a first attempt is paid, whatever a later
-    attempt of the same run did. A model step that failed (a rate limit, an error of the action) paid for no review,
-    and a part without its review leaves the pull request without one. An attempt lists the jobs it did not run again
-    too, with the times of the attempt that did: one whose sessions are all older gives no other answer.
+    attempt of the same run did. An attempt lists the jobs it did not run again too, with the times of the attempt that
+    did.
     source: https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run; run 51194495549 of
     cdeust/architect-os, whose three attempts list twenty jobs each.
     """
     success = f'any(.steps[]?; .name == "{REVIEWS[file]["step"]}" and .conclusion == "success")'
     jq = f".jobs[] | select({of_job(file)}) | {{name, run_attempt, started_at, ran: {success}}}"
     text = gh([f"repos/{repo}/actions/runs/{run['id']}/jobs?filter=all&per_page={PER_PAGE}", "--paginate", "--jq", jq])
-    jobs = rows(text)
-    if any(type(job.get("run_attempt")) is not int or type(job.get("ran")) is not bool for job in jobs):
-        raise RunsError("protocol")
-    if any(job["ran"] and not isinstance(job.get("started_at"), str) for job in jobs):
-        raise RunsError("protocol")
-    made, last = [], ""
-    for attempt in sorted({job["run_attempt"] for job in jobs}):
-        listed = [job for job in jobs if job["run_attempt"] == attempt]
-        if all(job["ran"] for job in listed) and max(job["started_at"] for job in listed) > last:
-            last = max(job["started_at"] for job in listed)
-            made.append(attempt)
-    return made
+    listed: dict[int, list[Record]] = {}
+    for job in rows(text):
+        if type(job.get("run_attempt")) is not int or type(job.get("ran")) is not bool:
+            raise RunsError("protocol")
+        if job["ran"] and not isinstance(job.get("started_at"), str):
+            raise RunsError("protocol")
+        listed.setdefault(job["run_attempt"], []).append(job)
+    return dict(sorted(listed.items()))
 
 
 def output_file(env) -> str:

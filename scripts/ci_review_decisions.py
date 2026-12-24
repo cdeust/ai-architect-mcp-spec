@@ -20,6 +20,7 @@ table alone.
   resumable     whether the next review may start from this one            (.github/claude-review/publish.py)
   loss_carried  whether the next review is told of a result that is lost   (.github/claude-review/publish.py)
   leaves        whether a run leaves an artifact by which it is found      (ci_review_budget.py)
+  attempt       what an attempt of a run is to the reviews after it        (ci_review_budget.py)
 
 A fact about every file, every part or every earlier review is asked with `some`, whose steps are the table's too.
 
@@ -51,6 +52,9 @@ PUSHED = "pushed"
 SHOWN = "shown"
 NAMED = "named"
 CUT = "cut"
+
+IN_PART = "in part"
+NOTHING = "nothing"
 
 APPROVE = "approve"
 BLOCK = "block"
@@ -201,3 +205,14 @@ def leaves(*, looked_for: bool, left_before: bool) -> bool:
                  name the run if it then failed
     """
     return PROVED.holds("leaves", looked_for, left_before)
+
+
+def attempt(*, answered_now: bool, every_part: bool) -> str:
+    """What an attempt of a run is to the reviews after it. `review`: it counts in the budget, and its result is read.
+    `in part`: a part has no answer, so it is no review and nothing counts, but what the others found is in its result,
+    which is read. `nothing`: it gave no answer.
+
+    answered_now  a session that ran in this attempt ended in success
+    every_part    the session of every part did, in this attempt or in one before it
+    """
+    return PROVED.answer("attempt", answered_now, every_part)

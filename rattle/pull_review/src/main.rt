@@ -3,7 +3,8 @@
 //!
 //! Each is proved to be its specification. `proofs/Reviews.antt` says what they come to over any number of parts, of
 //! files and of earlier reviews: an approval is of the whole pull request, a file counts as shown only when a review
-//! was given its lines, and a Blocker is dropped by no review that was not given it.
+//! was given its lines, a Blocker is dropped by no review that was not given it, and what the session of one part found
+//! is read by the next review whatever became of the others.
 //!
 //! `main` is proved to write `specs.output` and nothing else. `scripts/ci_review_decisions.table.tsv` is that output,
 //! and `scripts/ci_review_decisions.py` reads each decision from there.
@@ -11,12 +12,14 @@
 #![targets("x86_64-linux")]
 
 mod tables;
+mod words;
 
 use decision_table::{print, push_table};
 use row_search::{Answer, TallyTable};
 use tables::{
-    AdmissionTable, CompleteTable, DisplayTable, ExplainedTable, LeavesTable, LossCarriedTable,
-    ReadingTable, ResumableTable, ScopeTable, SeenTable, StandingTable, VerdictTable,
+    AdmissionTable, AttemptTable, CompleteTable, DisplayTable, ExplainedTable, LeavesTable,
+    LossCarriedTable, ReadingTable, ResumableTable, ScopeTable, SeenTable, StandingTable,
+    VerdictTable,
 };
 
 /// What is known of a request for a review.
@@ -343,6 +346,36 @@ pub fn leaves(it: Naming) -> Answer
     if it.looked_for && !it.left_before { Answer::Yes } else { Answer::No }
 }
 
+/// What is known of the sessions of an attempt of a run.
+#[derive(Clone, Copy)]
+pub struct Attempt {
+    /// A session that ran in this attempt ended in success.
+    answered_now: bool,
+    /// The session of every part did, in this attempt or in one before it.
+    every_part: bool,
+}
+
+/// What the attempt is to the reviews after it.
+#[derive(Clone, Copy)]
+pub enum Weight {
+    /// A review: it counts in the budget, and its result is read.
+    Entire,
+    /// No review, since a part has no answer, but what the others found is in its result, which is read.
+    InPart,
+    /// It gave no answer, and leaves nothing.
+    Idle,
+}
+
+#[total]
+pub fn attempt(it: Attempt) -> Weight
+    ensures { result ≡ specs.attempt it }
+{
+    if !it.answered_now {
+        return Weight::Idle;
+    }
+    if it.every_part { Weight::Entire } else { Weight::InPart }
+}
+
 #[total]
 fn output() -> Vec<u8>
     ensures { result ≡ specs.output }
@@ -361,6 +394,7 @@ fn output() -> Vec<u8>
     push_table::<ResumableTable>(&mut text);
     push_table::<LossCarriedTable>(&mut text);
     push_table::<LeavesTable>(&mut text);
+    push_table::<AttemptTable>(&mut text);
     text
 }
 

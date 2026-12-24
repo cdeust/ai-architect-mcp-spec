@@ -129,15 +129,28 @@ class BudgetTests(unittest.TestCase):
         self.assertEqual((out["skip"], out["round"]), ("false", 1))
 
     def test_a_review_counts_when_every_part_ran_the_model_in_some_attempt(self):
+        """One in which a part gave no answer spends no round, and what the others found is read all the same."""
         jobs = {
-            1: [session(1, 2), session(2, 2, "failure"), session(2, 2, attempt=2)],  # its second part was run again
+            # Its second part was run again.
+            1: [
+                *(session(1, 2, attempt=attempt) for attempt in (1, 2)), session(2, 2, "failure"),
+                session(2, 2, attempt=2, at="2026-12-02T01:00:00Z"),
+            ],
             2: [session(1, 2), session(2, 2, "failure")],
             3: [session(1, 1, "skipped")],
             4: [],  # past the cap: no session
         }
         runs = [run(1, "1" * 40), run(2, "2" * 40), run(3, "3" * 40), run(4, "4" * 40)]
         out = self.budget(FakeGitHub([pull()], runs, jobs))
-        self.assertEqual((out["round"], [one["run"] for one in json.loads(out["reviews"])]), (2, [1]))
+        self.assertEqual((out["round"], out["why"]), (2, "review"))
+        read = [(one["run"], one["attempt"]) for one in json.loads(out["reviews"])]
+        self.assertEqual(read, [(1, 1), (1, 2), (2, 1)])
+
+    def test_a_head_with_a_part_that_nobody_answered_for_is_not_reviewed(self):
+        github = FakeGitHub([pull()], [run(1, HEAD)], {1: [session(1, 2), session(2, 2, "failure")]})
+        out = self.budget(github)
+        self.assertEqual((out["skip"], out["round"]), ("false", 1))
+        self.assertEqual(json.loads(out["reviews"]), [{"head": HEAD, "run": 1, "attempt": 1}])
 
     def reviews(self, jobs, runs=1, **this):
         """The run and the attempt of each review handed over, for runs that each did these jobs."""
@@ -154,10 +167,11 @@ class BudgetTests(unittest.TestCase):
             ("only the publisher was run again", [*first, *kept], [1]),
             ("all was run again, and no session was asked", [*first, session(outcome="skipped", attempt=2, at=at[3])], [1]),
             ("a session was run again, and failed", [*first, kept[0], session(2, 2, "failure", attempt=2, at=at[3])], [1]),
-            ("it failed, then answered", [first[0], session(2, 2, "failure", at=at[1]), kept[0], session(2, 2, attempt=2, at=at[3])], [2]),
+            ("it failed, then answered", [first[0], session(2, 2, "failure", at=at[1]), kept[0], session(2, 2, attempt=2, at=at[3])], [1, 2]),
             # The second time, what was left to read had another size.
             ("in other parts", [*first, session(1, 1, attempt=2, at=at[3])], [1, 2]),
-            ("in other parts, one without an answer", [*first, session(1, 3, attempt=2, at=at[3]), session(2, 3, "failure", attempt=2, at=at[3])], [1]),
+            ("in other parts, one without an answer", [*first, session(1, 3, attempt=2, at=at[3]), session(2, 3, "failure", attempt=2, at=at[3])], [1, 2]),
+            ("no session of it answered", [*first, session(1, 1, "failure", attempt=2, at=at[3])], [1]),
             ("three times", [*first, session(1, 1, attempt=3, at=at[5]), session(1, 1, attempt=2, at=at[4])], [1, 2, 3]),
         ):
             with self.subTest(name):
@@ -271,9 +285,9 @@ class BudgetTests(unittest.TestCase):
         for change in ({"run_attempt": None}, {"ran": None}, {"started_at": None}):
             answer = json.dumps({**good, **change})
             with self.subTest(change), self.assertRaises(runs.RunsError):
-                runs.reviews_made(lambda args, answer=answer: answer, "o/r", FILE, {"id": 1})
+                runs.sessions(lambda args, answer=answer: answer, "o/r", FILE, {"id": 1})
         waits = json.dumps({**good, "ran": False, "started_at": None})
-        self.assertEqual(runs.reviews_made(lambda args: waits, "o/r", FILE, {"id": 1}), [])
+        self.assertEqual(runs.sessions(lambda args: waits, "o/r", FILE, {"id": 1}), {1: [json.loads(waits)]})
 
     def test_a_failure_of_the_api_is_not_swallowed(self):
         def broken(args):
@@ -294,6 +308,13 @@ class PullRequestTests(unittest.TestCase):
         for association in ("OWNER", "MEMBER", "COLLABORATOR"):
             with self.subTest(association=association):
                 self.assertEqual(self.found(pull(author_association=association))["number"], 7)
+
+    def test_the_app_that_answers_a_mention_is_reviewed(self):
+        """GitHub calls it a contributor: pull request 145, the first one that it opened."""
+        by_app = {"user": {"login": "claude[bot]"}, "author_association": "CONTRIBUTOR"}
+        self.assertEqual(self.found(pull(**by_app))["number"], 7)
+        self.assertIsNone(self.found(pull(**{**by_app, "user": {"login": "claude"}})))
+        self.assertIsNone(self.found(pull(**by_app, draft=True)))
 
     def test_any_other_starts_no_review(self):
         fork = {"sha": HEAD, "ref": BRANCH, "repo": {"full_name": "someone/r"}}

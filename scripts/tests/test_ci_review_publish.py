@@ -77,6 +77,10 @@ class PublishCase(unittest.TestCase):
         self.result = json.loads(kept.read_text()) if kept.exists() else None
         return "".join(posted), posted
 
+    def notice(self, named="", again=f"\nStarted again, [this run]({RUN}) gives the whole review.\n"):
+        """What is said of a review with a part that has no answer to publish."""
+        return self.ns["NOT_COVERED"] + named + again
+
 
 class WholeCommentTests(PublishCase):
     HEAD = f"### Claude review\n\nReview of commit `{HEAD}`.\n\n"
@@ -106,7 +110,8 @@ class WholeCommentTests(PublishCase):
         for more in ({"HEAD_SHA": "main"}, {"RUN_URL": "https://e.x/1"}):
             with self.subTest(**more):
                 text, _ = self.publish(review(), **more)
-                self.assertEqual((text, self.said), (self.ns["REFUSED"], {}))
+                again = {} if "HEAD_SHA" in more else {"again": ""}
+                self.assertEqual((text, self.said), (self.notice(**again), {}))
 
     def test_a_call_that_is_none_posts_nothing(self):
         self.ns["shared"].post = mock.Mock(side_effect=AssertionError("posted"))
@@ -160,14 +165,14 @@ class VerdictTests(PublishCase):
         for answer in (None, "", "not json", "{}", review(extra=1), review("maybe"), review(summary=""), '{"a": NaN}'):
             with self.subTest(answer=str(answer)[:30]):
                 text, _ = self.publish(review(), answer)
-                self.assertEqual((text, self.said), (self.ns["REFUSED"], {}))
+                self.assertEqual((text, self.said), (self.notice(), {}))
                 self.assertIn("part 2 of 2", self.summary)
 
     def test_a_session_run_again_without_an_answer_is_not_given_the_one_before(self):
         for last in ("", "not json", review(summary="")):
             with self.subTest(last=str(last)[:30]):
                 text, _ = self.publish(review(), [review(), last])
-                self.assertEqual((text, self.said), (self.ns["REFUSED"], {}))
+                self.assertEqual((text, self.said), (self.notice(), {}))
                 self.assertIn("part 2 of 2", self.summary)
         self.publish(review(), [review(), "", review()])
         self.assertEqual(self.said, {"verdict": "approve"})
@@ -195,7 +200,7 @@ class VerdictTests(PublishCase):
 
     def test_a_part_without_a_valid_answer_does_not_hide_that_the_input_was_cut(self):
         text, _ = self.publish(review(), None, INPUT_COMPLETE="false", INPUT_CUT="GitHub lists 1 file more")
-        self.assertEqual((text, self.said), (self.ns["REFUSED"], {"verdict": "block"}))
+        self.assertEqual((text, self.said), (self.notice(), {"verdict": "block"}))
 
     def test_parts_nobody_said_give_no_verdict(self):
         for parts in ("", "[]", "[2]", "{}", "[1, 1]"):
@@ -277,14 +282,18 @@ class EarlierBlockerTests(PublishCase):
         self.assertIs(self.result["complete"], False)
 
     def test_what_the_other_parts_found_goes_to_the_next_review_when_one_has_no_answer(self):
-        """The review gives no verdict, and the next one reads everything again: it is told of what is known."""
+        """The review gives no verdict, and the next one reads everything again: it is told of what is known, as the
+        author is."""
         found, before = blocker(title="found"), blocker(title="found by an attempt before")
         part = [review("block", blockers=[before]), review("block", blockers=[found])]
         for missing in (None, "", "not json", review(summary="")):
             with self.subTest(missing=str(missing)[:20]):
                 text, _ = self.publish(part, missing, earlier=self.EARLIER)
                 self.assertEqual(self.said, {}, "no verdict")
-                self.assertNotIn("found", text)
+                said = "\n**Blockers that the answers name**\n"
+                for rank, title in enumerate(("found by an attempt before", "found"), 1):
+                    said += f"\n{rank}. `src/lib.ts:3` `{title}`\n\n   `d`\n"
+                self.assertEqual(text, self.notice(said))
                 titles = [one["title"] for one in self.result["blockers"]]
                 self.assertEqual(titles, ["found by an attempt before", "found", "first", "second"])
                 self.assertIs(self.result["complete"], False)
@@ -375,7 +384,7 @@ class CommentTests(PublishCase):
     def test_an_answer_with_a_credential_is_not_published(self):
         token = "sk-ant-" + "a" * 20
         text, _ = self.publish(review(notes=[token[:9] + "\u200b" + token[9:]]))
-        self.assertEqual((text, self.said), (self.ns["REFUSED"], {}))
+        self.assertEqual((text, self.said), (self.notice(), {}))
 
 
 if __name__ == "__main__":

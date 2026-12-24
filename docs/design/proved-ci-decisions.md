@@ -656,6 +656,7 @@ commits. The certificate says the first of these, and the signed manifest the la
 | A script that git takes for a binary is shown, a file that nobody can read is cut, and the input is whole only when no file is | Proved, any number of files | `script_is_shown`, `unread_is_cut`, `complete_is_of_every_file`, `incomplete_blocks` |
 | A review approves exactly when its input is whole, no result is lost, and each part was answered for, is approved and has no Blocker open | Proved, any number of parts | `approve_is_of_every_part`, `approved_if_every_part_is` |
 | A run leaves an artifact of a name once | Proved | `left_once` |
+| An attempt of a run that gave an answer is read by the next review, and it is a review only when every part has one | Proved | `answer_is_never_passed_over`, `review_is_of_every_part` |
 | A run tests what it merges, and what was merged before it when it is started again, unless a push does. It leaves the commit to another only when a push tests it, or when a review woke it and it is its first attempt | Proved, any number of runs of pushes | `what_it_merges_is_tested`, `started_again_it_tests`, `left_to_the_push`, `left_to_the_merge`, `a_push_is_enough` |
 | What nobody proved is never merged, and neither is anything by a job whose rules `main` has no more, after a gate that `main` never had, or after one that ran by files of the pull request | Proved, whatever the rest says | `what_nobody_proved_never_merges`, `old_rules_merge_nothing`, `another_base_merges_nothing`, `another_judge_merges_nothing` |
 | The stages of a decision, asked in their order, are its whole rule | Proved, for the merge and for the commit | `the_stages_are_the_rule`, `reads_merge`, `reads_export` |
@@ -760,8 +761,8 @@ again after its own merge said "Already merged" and asked for no test; three fai
 (`merge-tree`, `cat-file`, and the fetch of the judged commit) each ended green as a merge that
 waits; and the resolver ran a `msvcrt.py` beside it.
 
-**A checker that accepts anything would be seen.** The script makes the sources wrong in 33
-sets, `rattle/weakened/`, and requires Rattle to refuse each of the 139 files that they name. Each
+**A checker that accepts anything would be seen.** The script makes the sources wrong in 37
+sets, `rattle/weakened/`, and requires Rattle to refuse each of the 143 files that they name. Each
 section of each table is wrong once in its rule alone (the code against its specification) and once
 in its meaning (rule and specification changed together, so that only a theorem of
 `proofs/` can see it). So are the reading, the printing and the claim of each program, and the code
@@ -772,10 +773,10 @@ and the meaning of the two libraries. All were refused. One was not at first: a 
 **Time.** Measured on 23 and 24 December 2026 on the files of this change, in a Linux container with
 4 CPUs that other work was using. The first step took 4.0 s, with a request to GitHub that this
 container's network refused. The second took 7 min 30 s with a load average of 7 to 12: 10 s for the
-build, 6 min 55 s for the 33 refusals, the rest for the tools and for removing the files. With a
-load of 12 to 16 it took 16 min 46 s: 49 s and 14 min 22 s. The gate of the proofs alone, with three
-programs and as many sets, had taken 12 min 16 s, and 9 min 13 s another time (load average 7 to
-18). With the two programs of the reviews, nine in all, it took 7 min 20 s with a load of 5 to 10:
+build, 6 min 55 s for the refusals of the 33 sets there were then, the rest for the tools and for
+removing the files. With a load of 12 to 16 it took 16 min 46 s: 49 s and 14 min 22 s. The gate of
+the proofs alone, with three programs and as many sets, had taken 12 min 16 s, and 9 min 13 s
+another time (load average 7 to 18). With the two programs of the reviews, nine in all, it took 7 min 20 s with a load of 5 to 10:
 11 s for the build and 6 min 49 s for the refusals. Rattle's own library and proofs already made came
 from a cache filled at the same pins, which a copy of the script was given for these runs.
 

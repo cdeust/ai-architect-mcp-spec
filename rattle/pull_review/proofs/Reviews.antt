@@ -1,11 +1,12 @@
 -- What the decisions come to over any number of parts, of files and of earlier reviews.
 
 from Rattle.pull_review.specs use
-    admission, complete, display, explained, leaves, loss_carried, reading, resumable, scope, seen,
-    standing, verdict
+    admission, attempt, complete, display, explained, leaves, loss_carried, reading, resumable,
+    scope, seen, standing, verdict
 from Rattle.pull_review.types use
-    Answers, Approve, Block, Bytes, Change, Cut, Earlier, Ended, Given, Last, Lost, Named, Naming,
-    Open, Pushed, Read, Request, Review, Said, Shown, Since, Taken, Telling, Whole
+    Answers, Approve, Attempt, Block, Bytes, Change, Cut, Earlier, Ended, Entire, Given, Idle,
+    InPart, Last, Lost, Named, Naming, Open, Pushed, Read, Request, Review, Said, Shown, Since,
+    Taken, Telling, Weight, Whole
 from Rattle.row_search.specs use Among, finds, is_yes
 from Rattle.row_search.specs.Lemmas.Search use found_is_some_row, none_counts, none_is_found
 from Rattle.row_search.types use No, Yes
@@ -30,6 +31,70 @@ pub left_once : (it : Naming)
     → leaves it ≡ Yes
     → (it.looked_for ≡ true) × (it.left_before ≡ false)
 left_once it is = grind_qf
+
+-- ---- The attempts of a run
+
+-- What GitHub says of the session of one part, as an attempt of the run lists it.
+pub record Session : Type 0 where
+  -- It ended in success, in this attempt or in one before it.
+  pub succeeded : Bool
+  -- It ran in this attempt.
+  pub ran_now : Bool
+
+abbrev pub answers_now : Session → Bool
+answers_now it = cond it.succeeded it.ran_now false
+
+abbrev pub is_missing : Session → Bool
+is_missing it = negated it.succeeded
+
+abbrev pub attempt_with : (sessions : List Session) → Attempt
+attempt_with sessions = record {
+  answered_now = finds answers_now sessions;
+  every_part = negated (finds is_missing sessions);
+}
+
+abbrev pub is_read : Weight → Bool
+is_read it = elim it [ Entire ↦ true | InPart ↦ true | Idle ↦ false ]
+
+read_or_silent : (some_now some_missing : Bool)
+    → (is_read (attempt (record {
+        answered_now = some_now;
+        every_part = negated some_missing;
+      })) ≡ true) ⊎ (some_now ≡ false)
+read_or_silent some_now some_missing = grind_qf
+
+-- What one session found is read by the next review, whatever became of the others.
+pub answer_is_never_passed_over : (sessions : List Session) (one : Session)
+    → Among one sessions
+    → answers_now one ≡ true
+    → is_read (attempt (attempt_with sessions)) ≡ true
+answer_is_never_passed_over sessions one among answers =
+    elim (read_or_silent (finds answers_now sessions) (finds is_missing sessions)) [
+    | inl is ↦ is
+    | inr silent ↦
+      absurd (false≢true (sym (none_counts answers_now sessions one silent among) ∙ answers))
+    ]
+
+is_entire : (some_now some_missing : Bool)
+    → attempt (record {
+        answered_now = some_now;
+        every_part = negated some_missing;
+      }) ≡ Entire
+    → (some_now ≡ true) × (some_missing ≡ false)
+is_entire some_now some_missing is = grind_qf
+
+is_there : (it : Session) → is_missing it ≡ false → it.succeeded ≡ true
+is_there it is = grind_qf
+
+-- It counts as a review only when the session of every part ended in success, one of them just now.
+pub review_is_of_every_part : (sessions : List Session)
+    → attempt (attempt_with sessions) ≡ Entire
+    → ((one : Session) × Among one sessions × (answers_now one ≡ true))
+      × ((one : Session) → Among one sessions → one.succeeded ≡ true)
+review_is_of_every_part sessions is =
+    let (some, whole) = is_entire (finds answers_now sessions) (finds is_missing sessions) is in
+    (found_is_some_row answers_now sessions some,
+      λ one among. is_there one (none_counts is_missing sessions one whole among))
 
 -- ---- The earlier reviews
 

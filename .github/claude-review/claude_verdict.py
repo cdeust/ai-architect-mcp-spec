@@ -120,7 +120,8 @@ class Reviews:
         return PROVED.answer(
             "hold",
             self._last_request is not None,
-            lambda: bool(self._asked_for),
+            # Any run can leave an artifact of the name that is looked for: a review of the head alone answers.
+            lambda: PROVED.some(self._asked_for.values(), lambda run: reviewed(run) == self.bound),
             lambda: PROVED.some(self.runs, self._still_runs),
             lambda: PROVED.some(self.made, self._is_last),
             some("unanswered"),

@@ -1,0 +1,15 @@
+The code of each rule is no longer what its `specs` say.
+
+pull_review: rule of attempt: an attempt with a part that has no answer is printed as a review.
+
+Refused: pull_review/src/words.rt
+
+--- a/pull_review/src/words.rt
++++ b/pull_review/src/words.rt
+@@ -75,5 +75,5 @@
+     match it {
+         Weight::Entire => "review",
+-        Weight::InPart => "in part",
++        Weight::InPart => "review",
+         Weight::Idle => "nothing",
+     }

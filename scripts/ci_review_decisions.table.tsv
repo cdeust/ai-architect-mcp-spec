@@ -179,3 +179,8 @@ leaves	0	0	0
 leaves	0	1	0
 leaves	1	0	1
 leaves	1	1	0
+attempt	answered_now	every_part	attempt
+attempt	0	0	nothing
+attempt	0	1	nothing
+attempt	1	0	in part
+attempt	1	1	review

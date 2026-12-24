@@ -36,7 +36,9 @@
    `.gitattributes` of the pull request, so none can hide a file. It compares the files of the
    diff with GitHub's list. A file git takes for binary is shown as text. An image or a font is
    named instead, unless its mode makes it a program or a link. A file that can be neither
-   shown nor recognised blocks the review.
+   shown nor recognised blocks the review. A terminal control character that the pull request
+   leaves in a file, a name or its description refuses it. One that it takes out is written by its
+   number, `<U+001B>`: its author can do nothing more about it.
 3. **The diff is divided, and one session answers for each part.** The sessions run side by
    side. A part holds whole files up to 512 KiB; a longer file goes on in the next part. Each
    session also has the whole diff beside its part. The Read tool gives a session nothing of a
@@ -47,7 +49,9 @@
    They return JSON, which `.github/claude/answer.py` hands over as a file. A session that ends
    without an answer hands an empty file over.
 5. **A job without a model publishes.** It sums the answers, posts as many comments as needed,
-   and ends with the step `Verdict approve` or `Verdict block`.
+   and ends with the step `Verdict approve` or `Verdict block`. It runs whatever became of the
+   sessions. When one failed, got no machine or was cancelled, there is no verdict: the comment names
+   the parts without an answer and the Blockers of the others, and the next review is given those.
 6. **The resolver reads that step, and no comment.** It takes only a run of the default branch's
    file whose title names the branch and the head of the pull request. The last review of a head
    decides. A run started again is one more attempt of the same run, so what is read is each
@@ -129,7 +133,8 @@
     request of the head, which GitHub files under that head, and waits until a run has left its
     name. So a review that waits for a machine, that got none, or that failed at once holds the
     merge, and no older approval stands in for it. A name says where to look, and no more: any run
-    can leave one, so the title, the event, the branch and the file still say what is a review. An
+    can leave one, so the title, the event, the branch and the file still say what is a review, for
+    both names. An
     attempt never takes the place of an artifact that one before it left: GitHub deletes the first
     before it writes the second.
 15. **What can change before a merge is read twice.** GitHub binds a merge to the head and to
@@ -137,6 +142,13 @@
     and git makes the merge. So right before the request the resolver reads these once more, with
     `main` as it is then, and asks the tables again. What the reviews say of the head is kept: it is
     what takes the time.
+16. **Every review that is asked for has its run.** One runs at a time for a branch, and the others
+    wait, up to 100 (`queue: max`). GitHub would otherwise keep the last one that came alone. That one
+    can be of an older head, whose request ended later, and the newer head would then have no review.
+    A run whose head the branch has left asks no model.
+17. **The app's pull requests are reviewed.** `claude[bot]` opens the one asked for with `@claude`,
+    which only those who may write here can do. GitHub calls it a contributor, as it calls any
+    stranger whose commit was merged. So it is known by its name, which no person's account can take.
 
 ### Decisions, each proved
 
@@ -160,6 +172,7 @@ row.
 | `resumable` | `input_complete`, `all_answered`, `all_explained` | whether the next review may start from this one |
 | `loss_carried` | `results_known`, `loss_said` | whether the next review is told which results are lost |
 | `leaves`, for a name | `looked_for`, `left_before` | whether the run leaves an artifact of this name |
+| `attempt`, for an attempt of a run | `answered_now`, `every_part` | `review` (it counts, and is read), `in part` (it is read) or `nothing` |
 | `standing`, for an earlier review | `taken_up`, `readable`, `loss_told` | `taken` (another review answers for it), `open` or `lost` |
 | `passed_over`, for an attempt of a run | `budget_skipped`, `budget_ended_well`, `input_skipped` | whether it made no review on purpose |
 | `still_runs`, for a run | `of_head`, `ended` | whether the merge waits for its end |
@@ -180,7 +193,8 @@ number of parts, files, results, runs and reviews, where it follows from the dec
 - A part that blocks without naming why sends the next review back to the whole. A part without an
   answer gives no verdict, even when an attempt before it answered, and nothing merges.
 - The next review may be given a Blocker already dealt with. None is ever hidden from it.
-- A review counts in the budget when every part ran the model, in one attempt or another.
+- A review counts in the budget when every part ran the model, in one attempt or another. One that
+  misses a part spends nothing of it, and what its other parts found is given to the next review.
 - A head merges only on a verdict about the change that the merge makes: `same_base` compares the
   starts of the two diffs. A move of `main` does not change that start. Only a commit of the branch
   that `main` takes as it is does.
@@ -198,6 +212,7 @@ number somebody chose.
 | 25,000 tokens for one call of Read | B | A line of more than 24 KiB, which can have as many tokens as bytes, is written as several |
 | 65,536 characters for a comment | B | The text goes on in another comment, cut between two lines |
 | 128 KiB for one environment variable | B | An answer goes by a file |
+| 100 runs that wait in one group | B | For one branch. Past it, GitHub refuses the run, and its request then holds the merge (point 14) |
 | 1,000 runs for one search | B | No run is searched among those of the others: each is found by name (point 14) |
 | 512 KiB for a part | C | Divides the work and refuses nothing; the size architect-os measured for one session |
 | 21 findings, 60,000 characters (security review) | D | Removed |
@@ -279,7 +294,21 @@ cause and the fix of each are in the table of
 The fixes are the same here, and so are the tests that play them. One more was found while the
 decisions were proved: part 1 named a Blocker, part 2 gave no answer, and the next review was not
 told, because the result kept the Blockers it was given and none that it had found. It keeps those of
-every valid answer now. What they teach:
+every valid answer now.
+
+Independent reviews of pull request 522 found six more here, on 24 December 2026. Each has a test
+that fails without its fix:
+
+- One part named a Blocker and the job of another failed. The last job did not run, so the Blocker
+  was in no comment and no result, and no later review was told.
+- No review ran for a pull request opened by `claude[bot]`, though the documents said that one did.
+- Any run could leave the artifact that says "the last request was taken up", and so end the wait.
+- The run of an older head could take the place of a newer one's among those that wait.
+- The comment said nothing of a session that failed. It now names what the others found.
+- A pull request that took a terminal control character out of a file was refused for it, so nothing
+  could ever clean `main`.
+
+What they teach:
 
 - A decision takes what the reader was shown, never what it should have been: the fifth to the ninth
   were found in the fixes of those before them.
@@ -302,6 +331,8 @@ every valid answer now. What they teach:
 | **T** An answer of another input is published | The name of an answer holds the number of the input it answers for |
 | **R** An open Blocker is lost with its run | The result is kept before anything is posted; a result that cannot be read blocks, until a published review says so |
 | **R** A part was not reviewed | No verdict without an answer for every part; each part is named in the comment |
+| **R** A Blocker is lost because another part failed | The last job runs whatever became of the sessions, and keeps what the others found |
+| **S** A run says that it answers the last request | Only a review of this head, by the same four facts, ends the wait |
 | **I** The diff makes the model leak a credential | No shell, no web, no read outside the checkout; an answer with the shape of a credential is withheld |
 | **D** A pull request uses up the subscription | Only the owner's collaborators start a review, once for a head, three times for a branch |
 | **E** A session writes to the repository | No session has a permission that writes; the job that posts has no model |

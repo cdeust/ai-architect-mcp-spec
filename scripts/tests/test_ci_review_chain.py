@@ -19,6 +19,7 @@ from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import review_input_fixture as fixture  # noqa: E402
+import test_ci_review_budget as github  # noqa: E402
 
 ROOT = fixture.ROOT
 
@@ -39,15 +40,17 @@ class ChainTests(unittest.TestCase):
         (work / "output").unlink(missing_ok=True)
         return dict(line.split("=", 1) for line in text.splitlines())
 
-    def review(self, head, answer, *before):
+    def review(self, head, answer, *before, failed=(), reviews=None):
         """One run of the workflow, after those before it: each a result, or the head of a run that kept none. `answer`
-        is given the directory a session reads, and returns its review."""
+        is given the directory a session reads, and returns its review. The jobs of the parts of `failed` hand nothing
+        over. `reviews` is what the budget says of the runs before, when it is asked."""
         work = Path(tempfile.mkdtemp(dir=self.tmp))
         env = {
             "RUNNER_TEMP": str(work), "GITHUB_OUTPUT": str(work / "output"), "GITHUB_STEP_SUMMARY": str(work / "summary"),
             "GH_REPO": fixture.REPO, "PR": str(fixture.PR), "HEAD_SHA": head, "HEAD_FILES": "1", "GH_TOKEN": "t",
             "GITHUB_SERVER_URL": self.origin.server,
-            "REVIEWS": fixture.reviews(*zip((one if isinstance(one, str) else one["head"] for one in before), range(41, 99))),
+            "REVIEWS": reviews
+            or fixture.reviews(*zip((one if isinstance(one, str) else one["head"] for one in before), range(41, 99))),
         }
         gh = fixture.FakeGh(self.origin, self.base, head)
         gh.kept = {run: one for run, one in enumerate(before, 41) if not isinstance(one, str)}
@@ -57,7 +60,8 @@ class ChainTests(unittest.TestCase):
             told = self.outputs(work)
             answers = work / "model-answer"
             for part in json.loads(told["parts"]):
-                self.session(work, part, answer)
+                if part not in failed:
+                    self.session(work, part, answer)
             shutil.copytree(work / "review-earlier", answers, dirs_exist_ok=True)
             return self.publish(work, told, answers)
 
@@ -146,6 +150,33 @@ class ChainTests(unittest.TestCase):
         verdict, text, _ = self.review(third, self.silent, result, again)
         self.assertEqual(verdict, "block")
         self.assertIn("still open**\n\n1. `src/lib.ts:1` `it throws`", text)
+
+    def test_a_part_whose_job_failed_loses_nothing_that_the_others_found(self):
+        """Part 1 finds a Blocker and the job of part 2 fails: no verdict, no review counted, and the next one is given
+        the Blocker."""
+        first = self.origin.commit({
+            "src/lib.ts": "export const a = () => { throw new Error(); };\n",
+            "zdata.sql": "".join(f"insert {number:06d};\n" for number in range(60_000)),
+        })
+        found = {"verdict": "block", "summary": "read", "settled": [], "blockers": [self.PANICS], "notes": []}
+        verdict, text, result = self.review(first, lambda given: found, failed=(2,))
+        self.assertEqual((verdict, result["complete"], result["blockers"]), (None, False, [self.PANICS]))
+        self.assertIn("this review approves nothing", text)
+        self.assertIn("1. `src/lib.ts:1` `it throws`", text)
+
+        second = self.origin.commit({"src/other.ts": "export const b = () => 1;\n"})
+        head = {"sha": second, "ref": github.BRANCH, "repo": {"full_name": "o/r"}}
+        jobs = {41: [github.session(1, 2), github.session(2, 2, "failure")]}
+        budget = github.load()
+        said = budget.budget(
+            github.FakeGitHub([github.pull(head=head)], [github.run(41, first)], jobs),
+            budget.Asked("o/r", github.FILE, second, 99, 1),
+        )
+        self.assertEqual((said["skip"], said["round"]), ("false", 1), "it spends no round")
+        verdict, text, result = self.review(second, self.silent, result, reviews=said["reviews"])
+        self.assertEqual(verdict, "block")
+        self.assertIn("still open**\n\n1. `src/lib.ts:1` `it throws`", text)
+        self.assertEqual((result["complete"], result["taken"]), (True, fixture.named(41)))
 
     def test_a_review_that_kept_no_result_blocks_the_next_one_and_not_the_one_after(self):
         first = self.origin.commit({"src/lib.ts": "export const a = () => 1;\n"})

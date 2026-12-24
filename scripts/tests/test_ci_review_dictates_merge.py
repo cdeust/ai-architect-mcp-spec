@@ -340,6 +340,11 @@ class ReviewDictatesMergeTests(unittest.TestCase):
         forged = run(101, event="pull_request", head_branch=BRANCH)
         self.held([forged], {101: APPROVE}, NONE_RAN)
         self.check([run(), forged], {100: APPROVE, 101: BLOCK})
+        # Nor does it answer the last request, whose review has no machine yet.
+        has = {"left": {101: "claude-review-asked-by-900-1"}, "requests": [request_run(900)]}
+        for other in (forged, run(101, head_branch="other"), run(101, path=".github/workflows/x.yml"), run(101, head="b" * 40)):
+            with self.subTest(other=str(other)[:80]):
+                self.held([run(), other], {100: APPROVE, 101: passed_over()}, "the last request for a Claude review", **has)
 
     def test_an_artifact_that_names_no_run_is_refused(self):
         for given in (None, {}, {"id": None}, {"id": True}):
@@ -372,9 +377,10 @@ class ReviewDictatesMergeTests(unittest.TestCase):
         self.assertIn("      base: ${{ steps.diff.outputs.base }}\n", flow)
 
     def test_no_comment_is_read(self):
-        source = NS.source()
-        self.assertNotIn("/comments", source)
-        self.assertNotIn("claude[bot]", source)
+        self.assertNotIn("/comments", NS.source())
+        # The one file that names the app asks who opened the pull request.
+        named = [module.__name__ for module in NS.modules if "claude[bot]" in Path(module.__file__).read_text()]
+        self.assertEqual(named, ["ci_review_runs"])
 
 
 if __name__ == "__main__":

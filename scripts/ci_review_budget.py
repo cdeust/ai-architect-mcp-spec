@@ -5,13 +5,14 @@ Runs from the checkout of the default branch's commit, in the first job of claud
 claude-security-review.yml, before the model. Those workflows run on `workflow_run`, from the files of the default
 branch: the request that started them is a file of the pull request, so nothing of it is believed but the
 head commit GitHub gives in the event. From that commit this script reads, by the API, the one open pull request of
-this repository whose head it is and whose author the repository trusts (ci_review_runs.py, `pull_of`), then the runs
-of the review that GitHub binds to its branch. It reads metadata only: no content, no comment.
+this repository whose head it is and whose author the repository trusts, or its app (ci_review_runs.py, `pull_of`),
+then the runs of the review that GitHub binds to its branch. It reads metadata only: no content, no comment.
 
 A review counts when its model step succeeded for every part of the pull request, in any attempt: runs that skipped
 the model do not count, nor do reviews of the workflow that preceded this one (ADR-1129). The run itself is not
 counted: "Re-run all jobs" of a review, which only an account with write access can do, asks for that review again.
-What an earlier attempt of it found is handed over with the reviews of the other runs.
+What an earlier attempt of it found is handed over with the reviews of the other runs. An attempt in which a part has no
+answer spends no round either, and what its other parts found is handed over too.
 
 At the budget of ADR-1119 (three reviews) no fourth review runs: the accepted part merges, the rest leaves the pull
 request for a refinement one with a new budget. The label `claude-rereview` allows one more review, however long it
@@ -19,7 +20,7 @@ stays attached, and lets it be of a head already reviewed. Without it a head is 
 
 Writes to $GITHUB_OUTPUT: `pr`; `skip`, `false` only when the model is to be called; `round`, `cap`; `filed` and
 `answers`, the names of the artifacts this run is to leave (`leaves`); and `reviews`, the
-head, the run and the attempt of each review that was made, in no order that says which knew of which: a run started
+head, the run and the attempt of each one that gave an answer, in no order that says which knew of which: a run started
 again keeps the input it had (scripts/ci_review_later.py). Any API or protocol error exits non-zero: no silent fallback
 to "review".
 
@@ -81,7 +82,8 @@ def reason(file: str, why: str) -> str:
 def decide(this: Asked, pull: Record | None, reviews: list[Record]) -> Record:
     """What the workflow is told of this request, from the pull request and the runs that made a review of it."""
     cap, label = REVIEWS[this.file]["cap"], REVIEWS[this.file]["label"]
-    made = [run for run in reviews if run["id"] != this.run_id]
+    others = [run for run in reviews if run["id"] != this.run_id]
+    made = [run for run in others if decisions.some(run["made"].values(), lambda says: says == decisions.REVIEW)]
     asked = pull is not None and label is not None and label in pull["labels"]
     why = decisions.admission(
         pull_found=pull is not None,
@@ -101,17 +103,33 @@ def decide(this: Asked, pull: Record | None, reviews: list[Record]) -> Record:
     }
 
 
+def made_by(attempts: dict[int, list[Record]]) -> dict[int, str]:
+    """What each attempt of a run is to the reviews after it (`decisions.attempt`), but those that gave no answer. The
+    session of an attempt before is listed again with the time it had, so it answers once."""
+    made, last = {}, ""
+    for attempt, sessions in attempts.items():
+        answered = [one["started_at"] for one in sessions if one["ran"] and one["started_at"] > last]
+        says = decisions.attempt(
+            answered_now=bool(answered), every_part=not decisions.some(sessions, lambda one: not one["ran"])
+        )
+        if says != decisions.NOTHING:
+            made[attempt], last = says, max(answered)
+    return made
+
+
 def budget(gh, this: Asked) -> Record:
-    """The decision for one attempt of one run, whose own jobs say nothing yet."""
+    """The decision for one attempt of one run, whose own jobs say nothing yet. An attempt in which a part has no answer
+    is handed over as the reviews are, for what the other parts found, and spends none of the budget."""
     repo, file = this.repo, this.file
     pull = runs_module.pull_of(gh, repo, this.head)
     if pull is None:
         return decide(this, None, [])
     runs = [run for run in runs_module.review_runs(gh, repo, file, pull["number"]) if run["branch"] == pull["branch"]]
-    found = [{**run, "made": runs_module.reviews_made(gh, repo, file, run)} for run in runs]
-    before = [
-        {**run, "made": [n for n in run["made"] if run["id"] != this.run_id or n < this.attempt]} for run in found
-    ]
+    before = []
+    for run in runs:
+        made = made_by(runs_module.sessions(gh, repo, file, run))
+        earlier = {n: says for n, says in made.items() if run["id"] != this.run_id or n < this.attempt}
+        before.append({**run, "made": earlier})
     return decide(this, pull, [run for run in before if run["made"]])
 
 

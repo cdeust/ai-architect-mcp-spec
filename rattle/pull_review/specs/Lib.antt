@@ -4,9 +4,10 @@ from Prim.Native.Nat use ℕ
 pub from Rattle.decision_table.specs use Exits, Own, Printing, all_calls
 from Rattle.decision_table.specs use Section, ascii, tables
 from Rattle.pull_review.types use
-    Admission, Again, Answers, Approve, Block, Bytes, Change, Cut, Display, Earlier, Ended, Given,
-    Last, Lost, Named, Naming, NoPull, Open, Pushed, Read, Reading, Request, Review, Reviewed, Said,
-    Scope, Showing, Shown, Silent, Since, Spent, Standing, Taken, Telling, Verdict, Whole
+    Admission, Again, Answers, Approve, Attempt, Block, Bytes, Change, Cut, Display, Earlier, Ended,
+    Entire, Given, Idle, InPart, Last, Lost, Named, Naming, NoPull, Open, Pushed, Read, Reading,
+    Request, Review, Reviewed, Said, Scope, Showing, Shown, Silent, Since, Spent, Standing, Taken,
+    Telling, Verdict, Weight, Whole
 from Rattle.row_search.specs use answer_name, held_section
 from Rattle.row_search.types use Answer, No, Yes
 from native.List use get_or
@@ -75,6 +76,10 @@ loss_carried it = cond it.results_known No (cond it.loss_said No Yes)
 abbrev pub leaves : Naming → Answer
 leaves it = cond it.looked_for (cond it.left_before No Yes) No
 
+-- An attempt is a review when every part has its answer, and what one part found is read without it.
+abbrev pub attempt : Attempt → Weight
+attempt it = cond it.answered_now (cond it.every_part Entire InPart) Idle
+
 -- ---- The table
 
 abbrev pub admission_name : Admission → List ℕ
@@ -106,6 +111,11 @@ abbrev pub verdict_name : Verdict → List ℕ
 verdict_name Approve = ascii "approve"
 verdict_name Block = ascii "block"
 verdict_name Silent = ascii "none"
+
+abbrev pub weight_name : Weight → List ℕ
+weight_name Entire = ascii "review"
+weight_name InPart = ascii "in part"
+weight_name Idle = ascii "nothing"
 
 abbrev pub admission_cells : Request → List Bool
 admission_cells it = [ it.pull_found, it.budget_left, it.asked_again, it.head_reviewed ]
@@ -366,12 +376,32 @@ leaves_section = record {
   answer = leaves_answer;
 }
 
+abbrev pub attempt_cells : Attempt → List Bool
+attempt_cells it = [ it.answered_now, it.every_part ]
+
+abbrev pub attempt_of : (cells : List Bool) → Attempt
+attempt_of cells = record {
+  answered_now = get_or cells 0 false;
+  every_part = get_or cells 1 false;
+}
+
+abbrev pub attempt_answer : (cells : List Bool) → List ℕ
+attempt_answer cells = weight_name (attempt (attempt_of cells))
+
+abbrev pub attempt_section : Section
+attempt_section = record {
+  name = ascii "attempt\t";
+  title = ascii "answered_now\tevery_part\tattempt";
+  columns = 2;
+  answer = attempt_answer;
+}
+
 abbrev pub table : List ℕ
 table =
     tables
       [ held_section, admission_section, standing_section, scope_section, reading_section,
         seen_section, display_section, complete_section, verdict_section, explained_section,
-        resumable_section, loss_carried_section, leaves_section ]
+        resumable_section, loss_carried_section, leaves_section, attempt_section ]
 
 -- The committed file is the table itself.
 abbrev pub output : List ℕ
