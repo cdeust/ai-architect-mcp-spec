@@ -132,18 +132,34 @@ as next: `docs/diagrams/spec-slice.json` refuses a next item whose id this file 
   records without `step_record` keep every criterion at `evidence_required`. Architect OS
   does not yet export `step_record` into the authority file; closing P-1 end-to-end waits
   for a producer-consumer test driven from a delivered Architect OS `StepRecord`.
-- **P-2** A release that pins the planning surface. The latest release, v0.9.0 (2026-11-11),
-  predates the reviewed Plan (#432, #435) and the host write receipts (#437); the first live
-  paired run pinned a bundle built from `main` at `013204a3`. Publishing a release is the
-  owner's act (agents never tag or release: `docs/agent-guidance.md`).
+- **P-2** A release that pins the planning surface. The latest release, v0.9.0 (2026-11-11, still
+  the latest on 2026-12-24), predates the reviewed Plan (#432, #435) and the host write receipts
+  (#437); the first live paired run pinned a bundle built from `main` at `013204a3`, and the later
+  ones a commit too. Publishing a release is the owner's act (agents never tag or release:
+  `docs/agent-guidance.md`).
 - **P-3** A live paired run with a gate and CI. The first live run (`clsx-aos-demo#1`,
   2026-12-06) declared `gate: "none"` and `ci: "none"`; a run against a target that declares a
-  host gate and hosted CI is still to be played.
-- **P-4** Host publishes a shared `intent.md` before design with explicit originator approval.
+  host gate and hosted CI is still to be played. On 20 and 21 December 2026 architect-os went
+  further in GitHub Actions, on itself: its hosted jobs published the Define
+  ([#372](https://github.com/cdeust/architect-os/pull/372)) and the Plan
+  ([#373](https://github.com/cdeust/architect-os/pull/373)) of one intent, and both were merged.
+  The Build that followed was refused by its review
+  ([journal 397](https://github.com/cdeust/architect-os/blob/650bb763231934207a42689673bb3734f39c406b/docs/design/journal/397.md)),
+  so no built change has yet passed a declared gate and a hosted CI, then been merged. P-3 closes
+  with the first that does.
+- **P-4** *(Delivered by the host; closed 2026-12-24.)* Host publishes a shared `intent.md`
+  before design with explicit originator approval.
   Spec verifies `accepted_intent_v1` bytes and exports a private `intent.md` (`intent.revN.md`
   on D5 revisions) alongside `01-prd.md` via write receipts (`intent-artifact`); publishing a
   shared `intent.md` to version control before design with originator identity and approval
-  belongs to the host (Architect OS journal §240).
+  belongs to the host (Architect OS journal §240). architect-os does it: its workflow
+  [`intent-delivery.yml`](https://github.com/cdeust/architect-os/blob/650bb763231934207a42689673bb3734f39c406b/.github/workflows/intent-delivery.yml),
+  which only the owner can start, proposes the `intent.md` in a pull request, and the Define
+  starts when the owner merges it. The first one merged is
+  [#357](https://github.com/cdeust/architect-os/pull/357) (2026-12-20), the last to date
+  [#408](https://github.com/cdeust/architect-os/pull/408) (2026-12-24). Its row left
+  `docs/diagrams/spec-slice.json`: the capability is the host's, and Spec's own part is
+  `intent-artifact`.
 - **P-5** Live model eval run in CI with API budget (`.github/workflows/prompt-evals.yml`,
   playbook p. 34–35). The prompt-eval harness (`bench:real` with Define scope/edge-case
   review, Plan drafter/reviewer, deterministic pass criteria and `evaluateSuite` pass-rate
@@ -151,8 +167,11 @@ as next: `docs/diagrams/spec-slice.json` refuses a next item whose id this file 
   contradiction catch) and its offline CI contract (`ci.json` regression and the secret-free
   `offline` job on PRs) are built and tested (`model-evals`). Live model evals run only on
   `schedule` and `workflow_dispatch` on `main` (never on PR code, since `ANTHROPIC_API_KEY`
-  is never exposed to PR heads and the merge contract stays `gate-linux` + `gate-macos`);
-  closing P-5 waits for the first owner-budgeted live run on `main`.
+  is never exposed to PR heads and the merge contract stays `gate-linux` + `gate-macos`).
+  The six scheduled runs of 17 to 22 December 2026 all ended red
+  ([the last one](https://github.com/cdeust/ai-architect-mcp-spec/actions/runs/51009527416)),
+  nobody has started one by hand, and the workflow has been switched off on GitHub since
+  22 December. Closing P-5 waits for a live run on `main` that ends green.
 - **Define revision cost ([#460](https://github.com/cdeust/ai-architect-mcp-spec/issues/460)).**
   In live benchmark summaries, cost per accepted Plan divides the CLI's reported
   API-equivalent cost for all attempted planning arms (including failed or refused

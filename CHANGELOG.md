@@ -6,6 +6,14 @@ adheres to [Semantic Versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Pictures that the code holds to
+
+- **A fifth view, "How does a change get into main?"** (`docs/diagrams/spec-change.svg`, shown under Contribute): the proof with Rattle, the test on Linux and macOS, the review by parts, the robot that merges, and what is tested after the merge. Nothing drew it.
+- **No number of a picture is typed.** A sentence of `spec-slice.json`, `spec-structure.json` or `spec-change.json` takes it by name (`{attempts}`, `{plan_revisions:times}`), and the `facts` of the file say which constant of the code gives it (`scripts/diagrams/code-facts.mjs`). The generator reads it there. It refuses a constant that is gone (`FACT_NOT_READ`), a fact that no sentence uses, and a number written by hand, in digits or in words (`FACT_TYPED_BY_HAND`). A constant that changes makes the committed picture stale, and the gate says so.
+- **The lists of the change view are read from what runs.** It is refused when a workflow has a job it does not name (`CHANGE_JOBS_DIFFER`), or when the workflows, the checks of `delivery-gate.json`, the jobs a merge requires or the workflows that wake the resolver are not the ones it draws. The structure view draws the proved programs and is refused when `rattle/tables.tsv` holds others (`STRUCTURE_PROOFS_DIFFER`).
+- **An open row says what is missing**, in the pictures and in the README, not only `next` (`NEXT_WITHOUT_REASON`).
+- **What was false or missing and is corrected.** The shared `intent.md` was still announced as next: architect-os publishes it since 20 December (roadmap P-4, closed). The nightly tests of the prompts waited for a first run: they ran, ended red and are switched off (P-5). The repairs of a hosted Define, the second question to a judge whose reply cannot be read, and the hosted Plan were built and had no row.
+
 ### The Claude reviews read a pull request of any size, from the files of `main`
 
 - **A pull request no longer changes its own review.** It only starts `claude-review-request.yml`, which holds nothing. Both reviews run on `workflow_run`, from the files of `main`.
