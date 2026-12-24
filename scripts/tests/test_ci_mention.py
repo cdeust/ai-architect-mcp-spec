@@ -17,48 +17,62 @@ class MentionJobs(unittest.TestCase):
         self.assertNotIn("CLAUDE_CODE_OAUTH_TOKEN", by_name["publish"])
         self.assertIn("id-token: write", by_name["publish"])
 
-    def test_bounded_model_invocation(self):
+    THREAD = [{"created_at": "2026-11-25T09:00:00Z", "body": "earlier owner correction"}]
+
+    def prepared(self, tmp, messages):
+        """How prepare.py started the session of an owner request, which wrote these bytes."""
         import json
         import os
         import runpy
         import subprocess
         import sys
-        import tempfile
         from unittest.mock import patch
         module = runpy.run_path(str(ROOT / "scripts/ci-mention/prepare.py"))
-        messages = [{"type": "result", "result": "an earlier one"}, {"type": "assistant", "message": "a file it read"},
-                    {"type": "result", "subtype": "success", "result": "The answer é."}, {"type": "system"}]
-        trace = json.dumps(messages, ensure_ascii=False).encode()
         run_it = subprocess.run
 
         def session(command, **options):
             """A process in the place of the CLI: it reads the prompt, and writes the messages."""
-            writes = f"import sys; sys.stdin.read(); sys.stdout.buffer.write({trace!r})"
+            writes = f"import sys; sys.stdin.read(); sys.stdout.buffer.write({messages!r})"
             return run_it([sys.executable, "-I", "-c", writes], **options)
 
+        (tmp / "proposal").mkdir()
+        (tmp / "owner-thread.json").write_text(json.dumps(self.THREAD))
+        event = tmp / "event.json"
+        event.write_text(json.dumps({"issue": {"title": "request", "body": "owner message"}}))
+        with patch.dict(os.environ, {"GITHUB_EVENT_PATH": str(event), "RUNNER_TEMP": str(tmp),
+                        "GITHUB_WORKSPACE": str(tmp), "CLAUDE_CODE_OAUTH_TOKEN": "fixture",
+                        "GH_TOKEN": "read-only-fixture", "GITHUB_OUTPUT": "runner-file"}), \
+             patch("subprocess.run", side_effect=session) as run:
+            module["main"]()
+        return run.call_args
+
+    def test_the_owner_is_given_the_answer_and_the_trace_stays_on_the_runner(self):
+        import json
+        import tempfile
+        messages = [{"type": "result", "result": "an earlier one"}, {"type": "assistant", "message": "a file it read"},
+                    {"type": "result", "subtype": "success", "result": "The answer é."}, {"type": "system"}]
+        trace = json.dumps(messages, ensure_ascii=False).encode()
         with tempfile.TemporaryDirectory() as directory:
             tmp = Path(directory)
-            (tmp / "proposal").mkdir()
-            thread = [{"created_at": "2026-11-25T09:00:00Z", "body": "earlier owner correction"}]
-            (tmp / "owner-thread.json").write_text(json.dumps(thread))
-            event = tmp / "event.json"
-            event.write_text(json.dumps({"issue": {"title": "request", "body": "owner message"}}))
-            with patch.dict(os.environ, {"GITHUB_EVENT_PATH": str(event), "RUNNER_TEMP": directory,
-                            "GITHUB_WORKSPACE": directory, "CLAUDE_CODE_OAUTH_TOKEN": "fixture",
-                            "GH_TOKEN": "read-only-fixture", "GITHUB_OUTPUT": "runner-file"}), \
-                 patch("subprocess.run", side_effect=session) as run:
-                module["main"]()
-            # The owner is given the answer, and what the tools read stays on the runner, out of what is handed over.
+            self.prepared(tmp, trace)
+            # What the tools read is out of what is handed over.
             self.assertEqual((tmp / "proposal/answer.md").read_text(encoding="utf-8"), "The answer é.\n")
             self.assertEqual([path.name for path in (tmp / "proposal").iterdir()], ["answer.md"])
             self.assertEqual((tmp / "claude-execution-output.json").read_bytes(), trace)
-            self.assertIs(run.call_args.kwargs["check"], True)
-            command, = run.call_args.args
+
+    def test_bounded_model_invocation(self):
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as directory:
+            tmp = Path(directory)
+            run = self.prepared(tmp, b'[{"type": "result", "result": "an answer"}]')
+            self.assertIs(run.kwargs["check"], True)
+            command, = run.args
             # The whole array of messages, which scripts/ci_session_failure.py reads, is what --verbose adds to json.
             self.assertEqual(command[1:5], ["--print", "--output-format", "json", "--verbose"])
-            environment = run.call_args.kwargs["env"]
-            prompt = json.loads(run.call_args.kwargs["input"])
-            self.assertEqual(prompt["owner_comments"], thread)
+            environment = run.kwargs["env"]
+            prompt = json.loads(run.kwargs["input"])
+            self.assertEqual(prompt["owner_comments"], self.THREAD)
             self.assertEqual(prompt["request"], "owner message")
             self.assertEqual(set(environment), {"HOME", "PATH", "CLAUDE_CODE_OAUTH_TOKEN", "ENABLE_TOOL_SEARCH",
                                                 "CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC"})
