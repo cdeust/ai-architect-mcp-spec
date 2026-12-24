@@ -37,6 +37,7 @@ fn cause_name(it: Cause) -> &'static str
         Cause::Loss => "loss",
         Cause::Outage => "outage",
         Cause::Silence => "silence",
+        Cause::Claim => "claim",
         Cause::NoCause => "none",
     }
 }
@@ -207,7 +208,7 @@ impl Decision for RunTable {
 
     #[total]
     fn title() -> &'static str {
-        "of_pull_request\ton_open_pull\tof_this_repository\trun"
+        "has_subject\tsubject_open\tof_this_repository\trun"
     }
 
     #[total]
@@ -218,8 +219,8 @@ impl Decision for RunTable {
     #[total]
     fn answer(cells: &[bool]) -> &'static str {
         interest_name(run(Run {
-            of_pull_request: cells[0],
-            on_open_pull: cells[1],
+            has_subject: cells[0],
+            subject_open: cells[1],
             of_this_repository: cells[2],
         }))
     }
@@ -230,7 +231,7 @@ pub struct TurnTable;
 impl Decision for TurnTable {
     ghost name = { specs.turn_section.name };
     ghost title = { specs.turn_section.title };
-    ghost columns = { 7 };
+    ghost columns = { 8 };
     ghost answer = { specs.turn_answer };
 
     #[total]
@@ -240,12 +241,12 @@ impl Decision for TurnTable {
 
     #[total]
     fn title() -> &'static str {
-        "ended_since\twait_ended_since\thas_cause\twaits\tawaited\twait_over\tclosed\tturn"
+        "ended_since\twait_ended_since\thas_cause\twaits\tawaited\twait_over\tclosed\tclaimed\tturn"
     }
 
     #[total]
     fn columns() -> usize {
-        7
+        8
     }
 
     #[total]
@@ -258,6 +259,7 @@ impl Decision for TurnTable {
             awaited: cells[4],
             wait_over: cells[5],
             closed: cells[6],
+            claimed: cells[7],
         }))
     }
 }

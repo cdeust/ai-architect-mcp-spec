@@ -1,4 +1,4 @@
-"""A GitHub for scripts/ci_job_retry.py: runs, jobs, annotations and pull requests, in the shape of the REST API.
+"""A GitHub for scripts/ci_job_retry.py: runs, jobs, annotations, pull requests, issues, in the shape of the REST API.
 
 It answers as `gh api` does: it applies the filters of the query, gives one page or, with --paginate, all of them, and
 passes each through jq, the language of --jq. It keeps what it was asked, and what it was asked to start.
@@ -18,8 +18,11 @@ import ci_job_retry as retry  # noqa: E402
 REPO = "o/r"
 NOW = datetime(2026, 12, 23, 12, 0, 0, tzinfo=timezone.utc)
 HEAD, OLDER = "a" * 40, "b" * 40
+FORK = {"head_repository": {"full_name": "someone/r"}}
 NO_MACHINE = "The job was not acquired by Runner of type hosted even after multiple attempts"
 LOST = "The hosted runner lost communication with the server. Anything in your workflow that terminates the runner"
+# What GitHub wrote on the job 89662246301 of cdeust/ai-architect-mcp-codebase, 25 July 2026.
+CUT = "GitHub Actions has encountered an internal error when running your job."
 SESSION = "Claude session failure"
 # What the steps of the jobs that GitHub lost from 24 November to 24 December 2026 wrote, in the three repositories.
 SEEN = (
@@ -98,6 +101,12 @@ def review(identity, jobs, head=HEAD, **changed):
     return on_main(identity, jobs, **{**named, "head_sha": OLDER, **changed})
 
 
+def mention(identity, jobs, issue=9, **changed):
+    """A run of a request to Claude, which its workflow names after the issue."""
+    named = {"path": ".github/workflows/claude.yml", "display_title": f"Claude Code for #{issue}"}
+    return on_main(identity, jobs, **{**named, "event": "issue_comment", **changed})
+
+
 def pull(state="open", head=HEAD, **more):
     return {"number": 5, "state": state, "head": {"sha": head}, **more}
 
@@ -105,8 +114,10 @@ def pull(state="open", head=HEAD, **more):
 class GitHub:
     """The part of the REST API the program reads, and what it was asked to start."""
 
-    def __init__(self, runs, pulls=(pull(),), swept=at(minutes=30), refused=(), filters=True):
+    def __init__(self, runs, pulls=(pull(),), swept=at(minutes=30), refused=(), filters=True, issues=()):
         self.runs, self.pulls, self.refused, self.filters = runs, pulls, refused, filters
+        # The state of each issue, by its number.
+        self.issues = dict(issues)
         self.sweeps = [{"created_at": at(minutes=1), "conclusion": "failure", "head_branch": "main"}]
         if swept:
             self.sweeps.append({"created_at": swept, "conclusion": "success", "head_branch": "main"})
@@ -119,12 +130,22 @@ class GitHub:
         if "--method" in args:
             return self.post("/".join(path), args)
         query = {name: values[-1] for name, values in parse_qs(url.query).items()}
+        if path[0] == "issues" and path[2:] == []:
+            return self.jq(args[args.index("--jq") + 1], self.issue(int(path[1])))
         key, rows = self.rows(path, query)
         size = int(query.get("per_page", 30))
         starts = range(0, max(len(rows[:RESULTS]), 1), size) if "--paginate" in args else [0]
         pages = [rows[start:start + size] for start in starts]
         answers = [{"total_count": len(rows), key: page} if key else page for page in pages]
         return "".join(self.jq(args[args.index("--jq") + 1], answer) for answer in answers)
+
+    def issue(self, number):
+        """An issue in its state, open in the repository that it was moved to, or the status of one that is gone."""
+        state = self.issues[number]
+        if isinstance(state, int):
+            raise subprocess.CalledProcessError(1, "gh", stderr=f"gh: This issue was deleted (HTTP {state})\n")
+        repo, state = (state, "open") if "/" in state else (REPO, state)
+        return {"number": number, "state": state, "url": f"https://api.github.com/repos/{repo}/issues/{number}"}
 
     @staticmethod
     def jq(expression, answer):

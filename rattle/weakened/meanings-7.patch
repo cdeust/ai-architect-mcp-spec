@@ -12,7 +12,7 @@ Refused: pull_review/proofs/Reviews.antt
 
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -268,5 +268,5 @@
+@@ -278,5 +278,5 @@
      ensures { result ≡ specs.reply it }
  {
 -    if it.blames_request && !it.asks_to_wait { Word::Said } else { Word::Silent }
@@ -21,7 +21,7 @@ Refused: pull_review/proofs/Reviews.antt
  
 --- a/job_retry/specs/Lib.antt
 +++ b/job_retry/specs/Lib.antt
-@@ -60,5 +60,5 @@
+@@ -67,5 +67,5 @@
  -- What an answer of GitHub that is not the one asked for says of what was asked.
  abbrev pub reply : Reply → Word
 -reply it = cond it.blames_request (cond it.asks_to_wait Silent Said) Silent

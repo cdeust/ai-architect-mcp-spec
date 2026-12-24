@@ -1,11 +1,31 @@
 The code and its `specs` say the same, and a theorem about them is false.
 
+job_retry: meaning of turn: a run starts again because its branch says that nothing answered it.
 merge_hold: meaning of landing: a change of what judges a pull request is merged by the resolver.
 pull_review: meaning of resumable: the next review starts from one that does not say all that it holds.
 
+Refused: job_retry/proofs/Requests.antt
 Refused: merge_hold/proofs/Holds.antt
 Refused: pull_review/proofs/Reviews.antt
 
+--- a/job_retry/src/main.rt
++++ b/job_retry/src/main.rt
+@@ -226,5 +226,5 @@
+         return Turn::Leave;
+     }
+-    if it.closed || it.claimed {
++    if it.closed {
+         return Turn::Person;
+     }
+--- a/job_retry/specs/Lib.antt
++++ b/job_retry/specs/Lib.antt
+@@ -50,5 +50,5 @@
+ turn it =
+     cond is_due
+-      (cond it.has_cause (cond it.awaited (cond it.closed Person (cond it.claimed Person now)) Leave) Leave)
++      (cond it.has_cause (cond it.awaited (cond it.closed Person now) Leave) Leave)
+       Leave where
+   is_due : Bool
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
 @@ -219,7 +219,4 @@

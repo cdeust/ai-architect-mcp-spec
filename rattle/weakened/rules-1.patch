@@ -67,7 +67,7 @@ Refused: work_size/src/main.rt
  
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -50,5 +50,5 @@
+@@ -51,5 +51,5 @@
  {
      let theirs = if it.has_failed_step {
 -        it.of_this_repository && it.first_asked && it.service_silent

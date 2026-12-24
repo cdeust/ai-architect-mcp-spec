@@ -9,9 +9,9 @@ from Rattle.job_retry.specs use
     request_section, run, run_cells, run_of, run_section, table, turn, turn_cells, turn_name, turn_of,
     turn_section, word_name
 from Rattle.job_retry.types use
-    AllFailed, Awaited, Broken, Cause, Done, Failed, Fault, Interest, Job, Kind, Leave, Loss, Lost, Machine, Moment,
-    NoCause, OfJob, OneJob, Outage, Person, Queued, Reply, Request, Run, Said, Silence, Silent, Start, Stop, Stopped,
-    Theirs, Turn, Unanswered, Unwanted, Wait, Waited, Word
+    AllFailed, Awaited, Broken, Cause, Claim, Done, Failed, Fault, Interest, Job, Kind, Leave, Loss, Lost, Machine,
+    Moment, NoCause, OfJob, OneJob, Outage, Person, Queued, Reply, Request, Run, Said, Silence, Silent, Start, Stop,
+    Stopped, Theirs, Turn, Unanswered, Unwanted, Wait, Waited, Word
 from Rattle.row_search.specs use answer_name, held, held_cells, held_section
 from Rattle.row_search.specs.Lemmas.Search use held_fits
 from Rattle.row_search.types use Tally
@@ -37,6 +37,7 @@ cause_name_fits Machine = refl
 cause_name_fits Loss = refl
 cause_name_fits Outage = refl
 cause_name_fits Silence = refl
+cause_name_fits Claim = refl
 cause_name_fits NoCause = refl
 
 interest_name_fits : (it : Interest) → is_in_line (interest_name it) ≡ true

@@ -1,11 +1,31 @@
 The code and its `specs` say the same, and a theorem about them is false.
 
+job_retry: meaning of cause: a job of a pull request that got no answer is forgotten.
 merge_hold: meaning of landing: a gate that ran by files of the pull request counts.
 pull_review: meaning of loss_carried: a loss that nobody was told of is forgotten.
 
+Refused: job_retry/proofs/Requests.antt
 Refused: merge_hold/proofs/Holds.antt
 Refused: pull_review/proofs/Reviews.antt
 
+--- a/job_retry/src/main.rt
++++ b/job_retry/src/main.rt
+@@ -157,5 +157,5 @@
+         return Cause::NoCause;
+     }
+-    if it.of_main { Cause::Silence } else { Cause::Claim }
++    if it.of_main { Cause::Silence } else { Cause::NoCause }
+ }
+ 
+--- a/job_retry/specs/Lib.antt
++++ b/job_retry/specs/Lib.antt
+@@ -45,5 +45,5 @@
+     cond it.some_queued Machine
+       (cond it.some_lost (cond it.ran_again Outage Loss)
+-        (cond it.some_unanswered (cond it.of_main Silence Claim) NoCause))
++        (cond it.some_unanswered (cond it.of_main Silence NoCause) NoCause))
+ 
+ abbrev pub turn : Moment → Turn
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
 @@ -222,7 +222,4 @@

@@ -2,11 +2,11 @@
 
 from Prim.Native.Nat use ℕ, ◌+◌, ◌≤◌, ◌<◌
 from Rattle.job_retry.specs use
-    Ended, Ends, cause, does, failed_of, fault, is_awaited, is_cause, is_for, is_other, is_waiting, job, moment_of,
-    named, reply, request, stopped_of, turn, why
+    Ended, Ends, cause, does, failed_of, fault, is_awaited, is_cause, is_claim, is_for, is_other, is_waiting, job,
+    moment_of, named, reply, request, stopped_of, turn, why
 from Rattle.job_retry.types use
-    AllFailed, Broken, Cause, Failed, Fault, Job, Kind, Leave, Loss, Lost, Machine, Moment, NoCause, OfJob, Outage,
-    Queued, Reply, Run, Said, Silence, Start, Stop, Stopped, Theirs, Turn, Unanswered
+    AllFailed, Broken, Cause, Claim, Failed, Fault, Job, Kind, Leave, Loss, Lost, Machine, Moment, NoCause, OfJob,
+    Outage, Person, Queued, Reply, Run, Said, Silence, Start, Stop, Stopped, Theirs, Turn, Unanswered
 from Rattle.row_search.specs use Among, finds
 from Rattle.row_search.specs.Lemmas.Search use
     Twice, found_is_some_row, none_counts, several_are_two, some_row_is_found
@@ -63,11 +63,20 @@ pub a_silent_stop_is_its_own : (it : Stop)
     → fault it ≡ OfJob
 a_silent_stop_is_its_own it stopped kept = grind_qf
 
--- One that was lost failed, and its failure is not its own.
+-- One that was lost failed, or was cut, and that is not of its own making.
 pub a_lost_job_was_lost : (it : Job)
     → job it ≡ Lost
-    → (it.passed ≡ false) × (it.failed ≡ true) × (it.was_lost ≡ true)
+    → (it.passed ≡ false) × (cond it.failed true it.cancelled ≡ true) × (it.was_lost ≡ true)
 a_lost_job_was_lost it is = grind_qf
+
+-- One that somebody cancelled, and that lost nothing, starts nothing, whatever it wrote before.
+pub a_cancelled_job_is_broken : (it : Job)
+    → it.passed ≡ false
+    → it.failed ≡ false
+    → it.no_machine ≡ false
+    → it.was_lost ≡ false
+    → job it ≡ Broken
+a_cancelled_job_is_broken it unsuccessful unfailed taken kept = grind_qf
 
 pub a_silent_failure_is_broken : (it : Job)
     → it.passed ≡ false
@@ -107,19 +116,18 @@ outage_if it is = grind_qf
 model_if : (it : Stopped) → cause it ≡ Silence → (it.some_unanswered ≡ true) × (it.of_main ≡ true)
 model_if it is = grind_qf
 
+claim_if : (it : Stopped) → cause it ≡ Claim → (it.some_unanswered ≡ true) × (it.of_main ≡ false)
+claim_if it is = grind_qf
+
 none_if : (it : Stopped)
     → cause it ≡ NoCause
-    → it.of_main ≡ true
     → (it.some_queued ≡ false) × (it.some_lost ≡ false) × (it.some_unanswered ≡ false)
-none_if it is of_main = grind_qf
-
-no_loss_if : (it : Stopped) → cause it ≡ NoCause → (it.some_queued ≡ false) × (it.some_lost ≡ false)
-no_loss_if it is = grind_qf
+none_if it is = grind_qf
 
 start_only_if : (it : Moment)
     → turn it ≡ Start
     → (it.has_cause ≡ true) × (it.awaited ≡ true) × (it.closed ≡ false)
-      × (cond it.waits it.wait_over true ≡ true)
+      × (cond it.waits it.wait_over true ≡ true) × (it.claimed ≡ false)
 start_only_if it is = grind_qf
 
 all_only_if : (it : Failed)
@@ -142,6 +150,7 @@ the_cause_is_of_a_job it has = by_cause (why it) refl has where
   by_cause Loss is _ = found_is_some_row (is_for Loss) it.jobs (loss_if (stopped_of it) is).0
   by_cause Outage is _ = found_is_some_row (is_for Loss) it.jobs (outage_if (stopped_of it) is).0
   by_cause Silence is _ = found_is_some_row (is_for Silence) it.jobs (model_if (stopped_of it) is).0
+  by_cause Claim is _ = found_is_some_row (is_for Silence) it.jobs (claim_if (stopped_of it) is).0
   by_cause NoCause _ causeless = absurd (false≢true causeless)
 
 -- A run starts again only if somebody waits for it, GitHub still runs it, its wait is over, and one
@@ -152,27 +161,35 @@ pub started_run_has_a_cause : (ends : Ends) (it : Ended)
       × (cond (is_waiting (why it)) (moment_of ends it).wait_over true ≡ true)
       × (one : Job) × Among one it.jobs × (is_for (why it) one ≡ true)
 started_run_has_a_cause ends it is =
-    let (has, awaited, running, waited) = start_only_if (moment_of ends it) is in
+    let (has, awaited, running, waited, _) = start_only_if (moment_of ends it) is in
     let one = the_cause_is_of_a_job it has in
     (awaited, running, waited, one.0, one.1, one.2)
 
--- What the jobs of a pull request write starts nothing: only a job that no machine ran, or that was
--- lost, does.
+-- What the jobs of a branch write starts nothing: only a job that no machine ran, or that was lost,
+-- does.
 abbrev is_lost : Cause → Bool
 is_lost it =
-    elim it [ Machine ↦ true | Loss ↦ true | Outage ↦ true | Silence ↦ false | NoCause ↦ false ]
+    elim it
+      [ Machine ↦ true | Loss ↦ true | Outage ↦ true | Silence ↦ false | Claim ↦ false | NoCause ↦ false ]
 
-pub a_pull_request_starts_by_what_it_lost : (it : Ended)
+pub a_branch_starts_by_what_it_lost : (ends : Ends) (it : Ended)
     → it.of_main ≡ false
-    → is_cause (why it) ≡ true
+    → does ends it ≡ Start
     → is_lost (why it) ≡ true
-a_pull_request_starts_by_what_it_lost it of_pull has = by_cause (why it) refl has where
-  by_cause : (this : Cause) → why it ≡ this → is_cause this ≡ true → is_lost this ≡ true
-  by_cause Machine _ _ = refl
-  by_cause Loss _ _ = refl
-  by_cause Outage _ _ = refl
-  by_cause Silence is _ = absurd (false≢true (sym of_pull ∙ (model_if (stopped_of it) is).1))
-  by_cause NoCause _ causeless = absurd (false≢true causeless)
+a_branch_starts_by_what_it_lost ends it of_branch is =
+    let (has, _, _, _, unclaimed) = start_only_if (moment_of ends it) is in
+    by_cause (why it) refl has unclaimed where
+  by_cause : (this : Cause)
+      → why it ≡ this
+      → is_cause this ≡ true
+      → is_claim this ≡ false
+      → is_lost this ≡ true
+  by_cause Machine _ _ _ = refl
+  by_cause Loss _ _ _ = refl
+  by_cause Outage _ _ _ = refl
+  by_cause Silence is _ _ = absurd (false≢true (sym of_branch ∙ (model_if (stopped_of it) is).1))
+  by_cause Claim _ _ unclaimed = absurd (false≢true (sym unclaimed))
+  by_cause NoCause _ causeless _ = absurd (false≢true causeless)
 
 -- The request for every failed job starts none that failed by itself for another reason.
 pub all_failed_have_the_cause : (it : Ended) (one : Job)
@@ -241,27 +258,16 @@ the_named_job_has_the_cause ends it is =
 
 -- ---- Nothing is forgotten
 
--- If the default branch has no cause, none of the jobs of the run could start again.
+-- If a run has no cause, none of its jobs lacked a machine, was lost or got no answer.
 pub no_job_is_forgotten : (it : Ended) (one : Job)
-    → it.of_main ≡ true
     → why it ≡ NoCause
     → Among one it.jobs
     → (is_for Machine one ≡ false) × (is_for Loss one ≡ false) × (is_for Silence one ≡ false)
-no_job_is_forgotten it one of_main is among =
-    let quiet = none_if (stopped_of it) is of_main in
+no_job_is_forgotten it one is among =
+    let quiet = none_if (stopped_of it) is in
     (none_counts (is_for Machine) it.jobs one quiet.0 among,
      none_counts (is_for Loss) it.jobs one quiet.1 among,
      none_counts (is_for Silence) it.jobs one quiet.2 among)
-
--- Nor is one that no machine ran, or that was lost, in the run of a pull request.
-pub no_lost_job_is_forgotten : (it : Ended) (one : Job)
-    → why it ≡ NoCause
-    → Among one it.jobs
-    → (is_for Machine one ≡ false) × (is_for Loss one ≡ false)
-no_lost_job_is_forgotten it one is among =
-    let quiet = no_loss_if (stopped_of it) is in
-    (none_counts (is_for Machine) it.jobs one quiet.0 among,
-     none_counts (is_for Loss) it.jobs one quiet.1 among)
 
 due_is_not_left : (it : Moment)
     → it.has_cause ≡ true
@@ -281,6 +287,24 @@ pub an_ended_run_is_dealt_with : (ends : Ends) (it : Ended)
     → ⊥
 an_ended_run_is_dealt_with ends it has awaited ended is =
     due_is_not_left (moment_of ends it) has awaited ended is
+
+claimed_is_said : (it : Moment)
+    → it.has_cause ≡ true
+    → it.awaited ≡ true
+    → it.ended_since ≡ true
+    → it.claimed ≡ true
+    → turn it ≡ Person
+claimed_is_said it has awaited ended claimed = grind_qf
+
+-- What a branch says of a silence starts nothing, and is said once the run has ended: a person starts
+-- it again.
+pub a_claim_asks_for_a_person : (ends : Ends) (it : Ended)
+    → why it ≡ Claim
+    → is_awaited it.run ≡ true
+    → (moment_of ends it).ended_since ≡ true
+    → does ends it ≡ Person
+a_claim_asks_for_a_person ends it is awaited ended =
+    claimed_is_said (moment_of ends it) (ap is_cause is) awaited ended (ap is_claim is)
 
 quiet_is_left : (it : Moment)
     → it.ended_since ≡ false
@@ -324,8 +348,9 @@ a_first_loss_waits_for_nothing it first is =
 
 -- ---- Whether somebody waits
 
-pub nobody_waits_for_a_closed_pull : (it : Run)
-    → it.of_pull_request ≡ true
-    → it.on_open_pull ≡ false
+-- For a pull request that is closed, or an issue, nobody does.
+pub nobody_waits_for_what_is_closed : (it : Run)
+    → it.has_subject ≡ true
+    → it.subject_open ≡ false
     → is_awaited it ≡ false
-nobody_waits_for_a_closed_pull it is closed = grind_qf
+nobody_waits_for_what_is_closed it is closed = grind_qf

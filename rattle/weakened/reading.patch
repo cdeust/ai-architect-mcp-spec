@@ -94,7 +94,7 @@ Refused: work_size/proofs/Reading.antt
    columns = 2;
 --- a/job_retry/src/tables.rt
 +++ b/job_retry/src/tables.rt
-@@ -129,5 +129,5 @@
+@@ -130,5 +130,5 @@
      #[total]
      fn name() -> &'static str {
 -        "job\t"
@@ -103,7 +103,7 @@ Refused: work_size/proofs/Reading.antt
  
 --- a/job_retry/specs/Lib.antt
 +++ b/job_retry/specs/Lib.antt
-@@ -253,5 +253,5 @@
+@@ -273,5 +273,5 @@
  abbrev pub job_section : Section
  job_section = record {
 -  name = ascii "job\t";

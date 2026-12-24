@@ -66,20 +66,20 @@ Refused: work_size/proofs/Steps.antt
  -- ---- The whole report, of any size
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -174,5 +174,5 @@
+@@ -182,5 +182,5 @@
      ensures { result ≡ specs.run it }
  {
--    let waits = if it.of_pull_request { it.on_open_pull } else { it.of_this_repository };
-+    let waits = it.on_open_pull || it.of_this_repository;
+-    let waits = if it.has_subject { it.subject_open } else { it.of_this_repository };
++    let waits = it.subject_open || it.of_this_repository;
      if waits { Interest::Awaited } else { Interest::Unwanted }
  }
 --- a/job_retry/specs/Lib.antt
 +++ b/job_retry/specs/Lib.antt
-@@ -56,5 +56,5 @@
+@@ -63,5 +63,5 @@
  run it = cond waits Awaited Unwanted where
    waits : Bool
--  waits = cond it.of_pull_request it.on_open_pull it.of_this_repository
-+  waits = cond it.on_open_pull true it.of_this_repository
+-  waits = cond it.has_subject it.subject_open it.of_this_repository
++  waits = cond it.subject_open true it.of_this_repository
  
  -- What an answer of GitHub that is not the one asked for says of what was asked.
 --- a/merge_hold/src/main.rt

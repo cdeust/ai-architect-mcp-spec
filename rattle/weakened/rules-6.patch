@@ -14,7 +14,7 @@ Refused: reply_pages/src/main.rt
 
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -244,5 +244,5 @@
+@@ -254,5 +254,5 @@
      ensures { result ≡ specs.request it }
  {
 -    if it.several && !it.some_other { Request::AllFailed } else { Request::OneJob }

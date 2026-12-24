@@ -1,11 +1,22 @@
 The code of each rule is no longer what its `specs` say.
 
+job_retry: rule of cause: a job of a pull request that got no answer is forgotten.
 merge_hold: rule of push_run: a run of a push that was cancelled tests the commit.
 pull_review: rule of leaves: a run leaves a name twice.
 
+Refused: job_retry/src/main.rt
 Refused: merge_hold/src/main.rt
 Refused: pull_review/src/main.rt
 
+--- a/job_retry/src/main.rt
++++ b/job_retry/src/main.rt
+@@ -157,5 +157,5 @@
+         return Cause::NoCause;
+     }
+-    if it.of_main { Cause::Silence } else { Cause::Claim }
++    if it.of_main { Cause::Silence } else { Cause::NoCause }
+ }
+ 
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
 @@ -246,5 +246,5 @@

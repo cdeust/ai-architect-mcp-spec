@@ -5,7 +5,8 @@
 //! whether anyone waits for it, `turn` when it starts, and `request` what is asked of GitHub. `reply` tells a refusal
 //! of GitHub from a silence. Each is proved to be its specification. `proofs/Requests.antt` says what they come to
 //! together, for a run of any number of jobs: only a job that no machine ran to its end, or that got no answer to what
-//! it asked, starts anything, a failure of the code never does, and none of the first is forgotten.
+//! it asked, starts anything, a failure of the code never does, and none of the first is forgotten: what starts nothing
+//! by itself is said, for a person.
 //!
 //! `main` is proved to write `specs.output` and nothing else. `scripts/ci_job_retry.table.tsv` is that output, and
 //! `scripts/ci_job_retry.py` and `scripts/lib/github_silence.py` read each decision from there.
@@ -64,7 +65,8 @@ pub enum Kind {
     Waited,
     /// GitHub found no machine for it.
     Queued,
-    /// GitHub lost its machine, or a service that it asks and that decides nothing did not answer.
+    /// GitHub lost its machine, or cut it by an error of its own, or a service that it asks and that decides nothing
+    /// did not answer.
     Lost,
     /// The model, or GitHub, did not answer it.
     Unanswered,
@@ -101,16 +103,16 @@ pub fn job(it: Job) -> Kind
     if it.cancelled && it.has_no_runner && it.has_no_step && it.no_machine {
         return Kind::Queued;
     }
-    if !it.failed {
+    if !it.failed && !it.cancelled {
         return Kind::Broken;
     }
-    if it.only_waited {
+    if it.failed && it.only_waited {
         return Kind::Waited;
     }
     if it.was_lost {
         return Kind::Lost;
     }
-    if it.says_unreached { Kind::Unanswered } else { Kind::Broken }
+    if it.failed && it.says_unreached { Kind::Unanswered } else { Kind::Broken }
 }
 
 /// Why a run starts again.
@@ -121,7 +123,10 @@ pub enum Cause {
     Loss,
     /// One was lost again: the run waits.
     Outage,
+    /// A job of the default branch got no answer.
     Silence,
+    /// One of another branch says so: that is the word of the author of the branch.
+    Claim,
     NoCause,
 }
 
@@ -148,7 +153,10 @@ pub fn cause(it: Stopped) -> Cause
     if it.some_lost {
         return if it.ran_again { Cause::Outage } else { Cause::Loss };
     }
-    if it.of_main && it.some_unanswered { Cause::Silence } else { Cause::NoCause }
+    if !it.some_unanswered {
+        return Cause::NoCause;
+    }
+    if it.of_main { Cause::Silence } else { Cause::Claim }
 }
 
 /// Whether anyone waits for the run.
@@ -161,10 +169,10 @@ pub enum Interest {
 /// Whose run it is.
 #[derive(Clone, Copy)]
 pub struct Run {
-    /// It is of a pull request, or a review of one.
-    of_pull_request: bool,
-    /// A pull request that is open has the commit it speaks of as its head.
-    on_open_pull: bool,
+    /// It is of a pull request, a review of one, or the answer to a request in an issue.
+    has_subject: bool,
+    /// That issue is open, or a pull request that is open has the commit it speaks of as its head.
+    subject_open: bool,
     /// Its commit is in this repository, not in a fork.
     of_this_repository: bool,
 }
@@ -173,7 +181,7 @@ pub struct Run {
 pub fn run(it: Run) -> Interest
     ensures { result ≡ specs.run it }
 {
-    let waits = if it.of_pull_request { it.on_open_pull } else { it.of_this_repository };
+    let waits = if it.has_subject { it.subject_open } else { it.of_this_repository };
     if waits { Interest::Awaited } else { Interest::Unwanted }
 }
 
@@ -183,7 +191,7 @@ pub enum Turn {
     Start,
     /// It says when the run starts again.
     Wait,
-    /// GitHub will not run it again: it says that a person starts a new run.
+    /// It says that a person starts it: GitHub will not run it again, or only its branch says why it would.
     Person,
     /// Another sweep has dealt with it or will, or nobody waits for it.
     Leave,
@@ -200,11 +208,13 @@ pub struct Moment {
     has_cause: bool,
     /// Its cause is `Silence` or `Outage`: it waits as long as it lasted.
     waits: bool,
-    /// A pull request is open on the head it speaks of, or it speaks of none.
+    /// Somebody waits for it (`run`).
     awaited: bool,
     wait_over: bool,
     /// GitHub will not run it again at the moment it would start.
     closed: bool,
+    /// Its cause is `Claim`.
+    claimed: bool,
 }
 
 #[total]
@@ -215,7 +225,7 @@ pub fn turn(it: Moment) -> Turn
     if !due || !it.has_cause || !it.awaited {
         return Turn::Leave;
     }
-    if it.closed {
+    if it.closed || it.claimed {
         return Turn::Person;
     }
     if it.waits && !it.wait_over { Turn::Wait } else { Turn::Start }

@@ -13,13 +13,12 @@ import yaml
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from job_retry_played import (  # noqa: E402
-    DOWN, HEAD, NOW, OLDER, SEEN, SESSION, GitHub, at, failed_at, job, lost, on_main, pull, ran, retry, review, run,
-    silent, swept, unserved
+    CUT, DOWN, FORK, HEAD, NOW, OLDER, SEEN, SESSION, GitHub, at, failed_at, job, lost, on_main, pull, ran, retry,
+    review, run, silent, swept, unserved
 )
 
 CHECKOUT = "actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1"
 IMAGE = "Pull ghcr.io/ossf/scorecard-action:v2.6.0"
-FORK = {"head_repository": {"full_name": "someone/r"}}
 AGAIN = ["actions/jobs/11/rerun"]
 # What the steps that ask write when what they ask for is not there, or may not be had: read by
 # cdeust/ai-architect-mcp-codebase in the sources of the runner and of the actions that both repositories use.
@@ -30,6 +29,12 @@ REFUSED = (
     "Failed to CreateArtifact: Received non-retryable error: Failed request: (409) Conflict: an artifact with this "
     "name already exists on the workflow run",
     "Unable to download artifact(s): Artifact not found for name: review",
+    "Failed to download archive 'https://codeload.github.com/o/r/tar.gz/x' after 1 attempts.",
+    "InternalError: error creating signing certificate - (400) Bad Request",
+    "InternalError: error creating tlog entry - (409) Conflict",
+    'missing "id-token" permission. Please add "permissions: id-token: write" to your workflow.',
+    "Response status code does not indicate success: 404 (Not Found).",
+    "Unexpected HTTP response from blob storage: 403 Forbidden",
     "A branch or tag with the name 'claude/fix-error-503' could not be found",
     "couldn't find remote ref refs/pull/7/merge",
     "remote error: upload-pack: not our ref " + HEAD,
@@ -37,6 +42,35 @@ REFUSED = (
     "The process '/usr/bin/git' failed with exit code 128",
     "Resource not accessible by integration",
     "Process completed with exit code 1.",
+)
+# What they write when nothing answered them, each message with one word that says it. The first four are whole.
+WORDS = (
+    "Unable to download artifact(s): Unable to download and extract artifact: Artifact download failed after 5 "
+    "retries.",
+    "Unexpected HTTP response from blob storage: 503 Service Unavailable",
+    "Response status code does not indicate success: 503 (Service Unavailable).",
+    "OpenSSL SSL_connect: SSL_ERROR_SYSCALL in connection to github.com:443 ",
+    *("Failed to connect to x", "Couldn't connect to x", "Could not resolve host: github.com"),
+    *("Recv failure: Connection reset by peer", "Connection refused", "Action 'x' download has timed out."),
+    *("kex_exchange_identification: Connection closed by remote host", "Connection died, tried 5 times"),
+    *("Request timeout: /twirp", "SSL connection timeout", "Connection timeout after 300 ms"),
+    *("Immediate connect fail for 140.82.121.3: Network is unreachable", "No route to host"),
+    *("Send failure: Broken pipe", "socket hang up", "Operation too slow. Less than 1000 bytes/sec"),
+    *("Empty reply from server", "transfer closed with 90 bytes remaining to read", "early EOF"),
+    *("the remote end hung up unexpectedly", "HTTP/2 stream 1 was not closed cleanly: CANCEL (err 8)"),
+    *("The TLS connection was non-properly terminated.", "GnuTLS recv error (-110): cut"),
+    *("OpenSSL SSL_read: SSL_ERROR_SYSCALL, errno 0", "error:0A000126:SSL routines::unexpected eof while reading"),
+    *("Failure when receiving data from the peer", "read ECONNRESET", "connect ECONNREFUSED 140.82.121.3:443"),
+    *("write ECONNABORTED", "connect ETIMEDOUT", "connect EHOSTUNREACH", "connect ENETUNREACH", "write EPIPE"),
+    *("getaddrinfo ENOTFOUND api.github.com", "getaddrinfo EAI_AGAIN api.github.com"),
+    *("The requested URL returned error: 429", "Unexpected HTTP response: 502", "Failed request: (503) No"),
+    *("Unexpected status 500", "HTTP 504", "Failed to download archive 'x' after 3 attempts.", "x after 12 attempts"),
+    *("Upload progress stalled.", "The server is busy.\nRequestId:1", "Ingress is over the account limit."),
+    *("Operation could not be completed within the specified time.\nR", "InternalError: error creating timestamp"),
+    *("InternalError: error creating signing certificate", "InternalError: error retrieving identity token"),
+    *("InternalError: error creating tlog entry\n", "error creating signing certificate - (429) x"),
+    *("error creating timestamp - (503) x", "Docker pull failed with exit code 1"),
+    *("Failed to resolve action download info.", "Can't use 'tar -xzf' extract archive file: /x.tar.gz"),
 )
 # When the wait of a run ends that is as old as those here.
 OVER = NOW + timedelta(minutes=50)
@@ -50,6 +84,10 @@ class AJobThatGitHubLost(unittest.TestCase):
     def test_it_starts_again_at_once_the_first_time(self):
         for name, one in (
             ("a machine lost in the middle of a step", lost(11)),
+            ("a machine that was shut down", lost(11, note="The runner has received a shutdown signal. This can")),
+            # As the job 89662246301 of cdeust/ai-architect-mcp-codebase ended: cancelled, on a machine, without a step.
+            ("one that an error of GitHub cut", job(11, runner=7, note=CUT)),
+            ("one that it cut in the middle of a step", job(11, runner=7, steps=2, note=CUT)),
             ("a machine lost while it asked", lost(11, "Take the input of the review", more=[(None, DOWN)])),
             ("the set-up of the job", unserved(11, "Set up job")),
             ("a checkout without a name", unserved(11, f"Run {CHECKOUT}")),
@@ -83,6 +121,9 @@ class AJobThatGitHubLost(unittest.TestCase):
             ("a step whose name holds that of one that asks", unserved(11, "Pull the image", "Set up job")),
             ("one that says no step and no loss", failed_at(11, note="Process completed with exit code 1.")),
             ("one that ran past its time on a machine lost", lost(11, conclusion="timed_out")),
+            ("one that ran past its time and was cut", lost(11, conclusion="timed_out", note=CUT)),
+            ("one that a person cancelled on its machine", ran(11, conclusion="cancelled", note="The run was")),
+            ("one that says the words after others", lost(11, note=f"error: {CUT}")),
         ):
             with self.subTest(name):
                 self.sweeps(run(1, [one]), [], [])
@@ -96,17 +137,25 @@ class AJobThatGitHubLost(unittest.TestCase):
                 swept(api)
                 self.assertEqual(api.started, started)
 
+    def test_a_note_past_the_first_thirty_is_read(self):
+        # GitHub gives thirty annotations on a page when it is not asked for more, and a hundred at most.
+        for others in (30, 100, 250):
+            with self.subTest(others):
+                more = [*[(None, "a warning of a tool")] * (others - 1), (None, DOWN)]
+                api = GitHub([run(1, [failed_at(11, "Set up job", note="a warning of a tool", more=more)])])
+                swept(api)
+                self.assertEqual(api.started, AGAIN)
+
+    def test_a_silence_that_an_earlier_step_got_over_counts_beside_the_refusal_that_ended_the_job(self):
+        # The API gives the annotations of a job, and of none the step that wrote it: the four of the job 155424470322
+        # of cdeust/architect-os name none. The next attempt writes its own, so such a job starts once too often.
+        refusal = "Unable to resolve action `actions/checkout@v9`, unable to find version `v9`"
+        one = failed_at(11, "Set up job", note=refusal, more=[(None, DOWN)])
+        self.sweeps(run(1, [one]), ["run 1: GitHub lost a job: attempt 2 started"], AGAIN)
+        self.sweeps(run(1, [failed_at(12, "Set up job", note=refusal)], run_attempt=2, before=[one]), [], [])
+
     def test_each_word_of_a_service_that_did_not_answer_counts_by_itself(self):
-        for message in (
-            *("Failed to connect to x", "Couldn't connect to x", "Could not resolve host: github.com"),
-            *("Recv failure: Connection reset by peer", "Connection refused", "Action 'x' download has timed out."),
-            *("Request timeout: /twirp", "early EOF", "the remote end hung up unexpectedly", "read ECONNRESET"),
-            *("connect ECONNREFUSED 140.82.121.3:443", "write ECONNABORTED", "connect ETIMEDOUT", "write EPIPE"),
-            *("getaddrinfo ENOTFOUND api.github.com", "getaddrinfo EAI_AGAIN api.github.com"),
-            *("The requested URL returned error: 429", "Unexpected HTTP response: 502", "Failed request: (503) No"),
-            *("Unexpected status 500", "HTTP 504", "Failed to download archive 'x' after 3 attempts."),
-            *("Docker pull failed with exit code 1", "Failed to resolve action download info."),
-        ):
+        for message in WORDS:
             with self.subTest(message):
                 self.assertTrue(retry.Notes(lambda _, message=message: [{"message": message}], {}, list).no_service())
 
@@ -177,7 +226,7 @@ class AJobThatGotNoAnswer(unittest.TestCase):
                 api = GitHub([review(1, [one, ran(12)])])
                 self.assertEqual(swept(api), [])
                 read = [path for path in api.asked if path.startswith("check-runs/") or "filter=all" in path]
-                self.assertEqual(read, ["check-runs/11/annotations"])
+                self.assertEqual(read, ["check-runs/11/annotations?per_page=100"])
 
     def test_no_other_word_starts_anything(self):
         words = ("AUTH", "ACCOUNT", "MODEL", "REQUEST", "OUTPUT", "UNCLASSIFIED", "UNAVAILABLE", "rate_limit")
@@ -188,12 +237,25 @@ class AJobThatGotNoAnswer(unittest.TestCase):
                     api = GitHub([review(1, [silent(11, word, title)])], swept=None)
                     self.assertEqual((swept(api, now), api.started), ([], []))
 
-    def test_a_job_of_a_pull_request_that_writes_the_word_starts_nothing(self):
+    def test_a_job_of_a_pull_request_or_of_a_tag_that_writes_the_word_starts_nothing_and_is_named_once(self):
+        told = ["run 1: a job says that it got no answer: what a branch writes starts nothing, a person or an agent "
+                "runs its failed jobs again"]
         for changed in ({}, {"head_branch": "main"}, {"event": "push", "head_branch": "v0.17.0"},
                         {"head_branch": "main", **FORK}):
-            with self.subTest(changed):
-                api = GitHub([run(1, [silent(11)], **changed)], swept=None)
-                self.assertEqual((swept(api, OVER), api.started), ([], []))
+            for jobs in ([silent(11)], [silent(11, "GITHUB", "No answer"), silent(12)]):
+                with self.subTest(changed, jobs=len(jobs)):
+                    api = GitHub([run(1, jobs, **changed)])
+                    self.assertEqual((swept(api), api.started), (told, []))
+                    # A wait of as long as it lasted ends then: nothing more is said.
+                    api = GitHub([run(1, jobs, **changed)], swept=at(minutes=1))
+                    self.assertEqual((swept(api, OVER), api.started), ([], []))
+        # Past the end that GitHub sets, its failed jobs can no more be run again, by anybody.
+        api = GitHub([run(1, [silent(11)], run_attempt=51)])
+        self.assertEqual(swept(api), ["run 1: a job says that it got no answer: GitHub runs it again no more, a person "
+                                      "starts a new run"])
+        # And nobody is told of what nobody waits for.
+        api = GitHub([run(1, [silent(11)])], pulls=[pull("closed")])
+        self.assertEqual(swept(api), [])
 
     def test_a_loss_beside_it_starts_first_and_at_once(self):
         api = GitHub([review(1, [silent(12), lost(11)])])
@@ -209,34 +271,6 @@ class AJobThatGotNoAnswer(unittest.TestCase):
         # One that starts at once is within them.
         api = GitHub([review(1, [job(11)], **late)])
         self.assertEqual(swept(api), ["run 1: GitHub gave a job no machine: attempt 2 started"])
-
-
-class AReviewIsWaitedFor(unittest.TestCase):
-    def test_while_the_head_it_names_is_the_one_of_an_open_pull_request(self):
-        # GitHub files the review under the default branch: its own commit, OLDER here, is no head of a pull request.
-        security = {"path": ".github/workflows/claude-security-review.yml",
-                    "display_title": f"Claude security review feat/x {HEAD}"}
-        for named in ({}, security):
-            for one, started in ((pull(), AGAIN), (pull("closed"), []), (pull(head=OLDER), [])):
-                with self.subTest(named, pull=one):
-                    api = GitHub([review(1, [job(11)], **named)], pulls=[one])
-                    swept(api)
-                    self.assertEqual(api.started, started)
-                    self.assertIn(f"commits/{HEAD}/pulls?per_page=100", api.asked)
-
-    def test_one_whose_files_are_those_of_a_fork_starts_for_a_machine_and_never_for_a_word(self):
-        for one, started in ((job(11), AGAIN), (silent(11), [])):
-            api = GitHub([review(1, [one], **FORK)])
-            # No wait is announced for the second either.
-            self.assertEqual((len(swept(api)), api.started), (len(started), started))
-
-    def test_a_title_that_names_no_commit_is_that_of_a_run_of_this_repository(self):
-        for changed in ({"display_title": "PR Review"}, {"path": ".github/workflows/pipeline-after-merge.yml"}):
-            with self.subTest(changed):
-                api = GitHub([review(1, [job(11)], **changed)], pulls=[])
-                swept(api)
-                self.assertEqual(api.started, AGAIN)
-                self.assertEqual([path for path in api.asked if path.startswith("commits/")], [])
 
 
 class WhatIsReadOfARun(unittest.TestCase):

@@ -125,7 +125,7 @@ def problems(document, all_documents):
     # Of the job, not of the file: a run that skips the job would push out a sweep that waits.
     if "concurrency" in document or one.get("concurrency") != {"group": "job-retry"}:
         found.append("is not one sweep at a time, each to its end")
-    reads = dict.fromkeys(("contents", "checks", "pull-requests"), "read")
+    reads = dict.fromkeys(("contents", "checks", "pull-requests", "issues"), "read")
     if one["permissions"] != {**reads, "actions": "write"}:
         found.append("holds other permissions than it needs")
     checkout = re.fullmatch(r"actions/checkout@[0-9a-f]{40}", one["steps"][0].get("uses", ""))

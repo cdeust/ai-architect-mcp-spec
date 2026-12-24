@@ -132,8 +132,10 @@ def taken_by(path, text, files):
     starts. The review: whatever it names, and the documents of its bar."""
     here = Path(path).parent
     if path.endswith((".py", ".sh")):
-        modules = {str(here / f"{one}.py") for one in MODULE.findall(text)} if path.endswith(".py") else set()
-        return modules & {*files} | named_in(strings_of(path, text), files) - INSTALLED
+        strings = strings_of(path, text)
+        # What it imports, and what it loads by the name that a file has beside it.
+        beside = {f"{one}.py" for one in MODULE.findall(text)} | {*strings} if path.endswith(".py") else set()
+        return {str(here / one) for one in beside} & {*files} | named_in(strings, files) - INSTALLED
     if path.endswith((".mjs", ".mts")):
         return {str(here / one) for one in SIBLING.findall(text)}
     if path == BAR:
@@ -225,6 +227,8 @@ class ListTests(unittest.TestCase):
             | {"policy.json": "{}"},
             "a module of the resolver, and what that loads": also(f"{judge}/low_risk.py", "import first")
             | {f"{judge}/first.py": "from second import it", f"{judge}/second.py": ""},
+            "a file that one loads by the name it has beside it": also("scripts/ci_job_retry.py", 'MORE = "lib/new.py"')
+            | {"scripts/lib/new.py": ""},
             "a workflow whose run it believes, and what that starts": also(
                 f"{judge}/low_risk.py", f'MORE = "{flows}/new.yml"'
             )

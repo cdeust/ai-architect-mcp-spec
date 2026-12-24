@@ -139,7 +139,7 @@ class WhatStartsAgain(unittest.TestCase):
         for row, other, expected in ((machine, "broken", []),
                                      ("cause\t0\t0\t1\t0\t0\tmachine", "none", []),
                                      ("run\t1\t1\t1\tawaited", "unwanted", []),
-                                     ("turn\t1\t0\t1\t0\t1\t0\t0\tstart", "leave", []),
+                                     ("turn\t1\t0\t1\t0\t1\t0\t0\t0\tstart", "leave", []),
                                      ("request\t0\t0\tone_job", "all_failed", ["actions/runs/1/rerun-failed-jobs"]),
                                      ("request\t0\t0\tone_job", None, None)):
             text = path.read_text()
@@ -164,6 +164,14 @@ class WhatStartsAgain(unittest.TestCase):
 
     def test_a_job_past_the_first_page_is_seen(self):
         self.started([run(1, [ran(n) for n in range(100, 350)] + [job(11)])], ["actions/jobs/11/rerun"])
+
+    def test_a_name_and_a_title_with_a_character_that_ends_a_line_stop_no_sweep(self):
+        # U+0085 and U+2028 end a line to Python. git takes both in the name of a branch, GitHub takes them in a title,
+        # and gh writes the first one as it is.
+        for character in "\u0085\u2028":
+            named = {"display_title": f"fix{character}this", "head_branch": f"feat/{character}x"}
+            with self.subTest(ascii(character)):
+                self.started([run(1, [job(11)], **named), run(2, [ran(12)], **named)], ["actions/jobs/11/rerun"])
 
     def test_a_run_of_main_needs_no_pull_request(self):
         self.started([on_main(1, [job(11, "pipeline / install (macos-latest)")])],
@@ -343,10 +351,8 @@ class WhatFails(unittest.TestCase):
 
     def test_a_list_that_is_not_runs_ends_the_sweep(self):
         for name, broken in (("an identity", {"id": "1"}), ("an attempt", {"run_attempt": None})):
-            with self.subTest(name), self.assertRaisesRegex(retry.RetryError, "^a run without its number$"):
+            with self.subTest(name), self.assertRaisesRegex(retry.RunsError, "^a run without its number$"):
                 swept(GitHub([run(1, [job(11)], **broken)]))
-        with self.assertRaisesRegex(retry.RetryError, "^not a list of objects$"):
-            retry.rows('{"id": 1}\n[2]\n')
 
     def test_a_call_gives_what_gh_writes_whatever_its_bytes_and_a_failure_is_seen(self):
         with tempfile.TemporaryDirectory() as folder, mock.patch.dict("os.environ", {"PATH": folder, "LC_ALL": "C"}):
@@ -363,7 +369,7 @@ class WhatFails(unittest.TestCase):
     def test_a_call_that_hangs_is_ended(self):
         with mock.patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("gh", 60)) as called:
             self.assertRaises(subprocess.TimeoutExpired, retry.gh_api, ["repos/o/r"])
-        self.assertEqual(called.call_args.kwargs["timeout"], retry.GH_TIMEOUT_SECONDS)
+        self.assertEqual(called.call_args.kwargs["timeout"], retry.AWAITED["REVIEWS"]["GH_TIMEOUT_SECONDS"])
 
 
 class Clock(datetime):

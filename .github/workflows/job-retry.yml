@@ -53,6 +53,8 @@ jobs:
       checks: read
       # Find the pull request that a run speaks of.
       pull-requests: read
+      # Find the issue that a request to Claude is about.
+      issues: read
     steps:
       - name: Checkout trusted default branch
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

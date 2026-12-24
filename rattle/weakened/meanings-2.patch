@@ -98,7 +98,7 @@ Refused: work_size/proofs/Claims.antt
  abbrev pub mutant : Report → Verdict
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -99,5 +99,5 @@
+@@ -101,5 +101,5 @@
          return Kind::Done;
      }
 -    if it.cancelled && it.has_no_runner && it.has_no_step && it.no_machine {
@@ -107,7 +107,7 @@ Refused: work_size/proofs/Claims.antt
      }
 --- a/job_retry/specs/Lib.antt
 +++ b/job_retry/specs/Lib.antt
-@@ -27,5 +27,5 @@
+@@ -29,5 +29,5 @@
    ran_nowhere : Bool
    ran_nowhere =
 -      cond it.cancelled (cond it.has_no_runner (cond it.has_no_step it.no_machine false) false)

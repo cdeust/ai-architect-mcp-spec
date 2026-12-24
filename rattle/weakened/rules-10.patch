@@ -1,11 +1,22 @@
 The code of each rule is no longer what its `specs` say.
 
+job_retry: rule of job: a job that somebody cancelled in its middle is started again.
 merge_hold: rule of landing: a change of what judges a pull request is merged by the resolver.
 pull_review: rule of resumable: the next review starts from one that does not say all that it holds.
 
+Refused: job_retry/src/main.rt
 Refused: merge_hold/src/main.rt
 Refused: pull_review/src/main.rt
 
+--- a/job_retry/src/main.rt
++++ b/job_retry/src/main.rt
+@@ -110,5 +110,5 @@
+         return Kind::Waited;
+     }
+-    if it.was_lost {
++    if !it.failed || it.was_lost {
+         return Kind::Lost;
+     }
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
 @@ -219,7 +219,4 @@

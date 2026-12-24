@@ -34,7 +34,7 @@ Refused: review_hold/src/tables.rt
  
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -219,5 +219,5 @@
+@@ -229,5 +229,5 @@
          return Turn::Person;
      }
 -    if it.waits && !it.wait_over { Turn::Wait } else { Turn::Start }

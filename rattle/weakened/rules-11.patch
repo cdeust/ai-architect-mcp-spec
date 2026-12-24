@@ -1,11 +1,22 @@
 The code of each rule is no longer what its `specs` say.
 
+job_retry: rule of turn: a run starts again because its branch says that nothing answered it.
 merge_hold: rule of landing: a gate that ran by files of the pull request counts.
 pull_review: rule of loss_carried: a loss that nobody was told of is forgotten.
 
+Refused: job_retry/src/main.rt
 Refused: merge_hold/src/main.rt
 Refused: pull_review/src/main.rt
 
+--- a/job_retry/src/main.rt
++++ b/job_retry/src/main.rt
+@@ -226,5 +226,5 @@
+         return Turn::Leave;
+     }
+-    if it.closed || it.claimed {
++    if it.closed {
+         return Turn::Person;
+     }
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
 @@ -222,7 +222,4 @@

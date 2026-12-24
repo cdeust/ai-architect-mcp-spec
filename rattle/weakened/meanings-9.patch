@@ -1,11 +1,31 @@
 The code and its `specs` say the same, and a theorem about them is false.
 
+job_retry: meaning of job: a job that somebody cancelled in its middle is started again.
 merge_hold: meaning of after: a run that merged, stopped and is started again tests nothing.
 pull_review: meaning of explained: a part that is not approved and names nothing has said all.
 
+Refused: job_retry/proofs/Requests.antt
 Refused: merge_hold/proofs/After.antt
 Refused: pull_review/proofs/Reviews.antt
 
+--- a/job_retry/src/main.rt
++++ b/job_retry/src/main.rt
+@@ -110,5 +110,5 @@
+         return Kind::Waited;
+     }
+-    if it.was_lost {
++    if !it.failed || it.was_lost {
+         return Kind::Lost;
+     }
+--- a/job_retry/specs/Lib.antt
++++ b/job_retry/specs/Lib.antt
+@@ -37,5 +37,5 @@
+   -- GitHub counts a job as cancelled when it cut it by an error of its own.
+   by_machine : Kind
+-  by_machine = cond it.was_lost Lost Broken
++  by_machine = Lost
+ 
+ -- ---- One run
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
 @@ -286,5 +286,5 @@

@@ -1,5 +1,9 @@
 name: Claude Code
 
+# The title of a run names its issue, or its pull request: scripts/ci_run_awaited.py reads it, and has a run that failed
+# started again only while that one is open.
+run-name: "Claude Code for #${{ github.event.issue.number }}"
+
 on:
   # zizmor: ignore[dangerous-triggers] -- owner gate, read-only model job and isolated publication from the default branch.
   issue_comment:
@@ -86,7 +90,7 @@ jobs:
           name: owner-mention-${{ github.run_attempt }}
           path: ${{ runner.temp }}/proposal
           if-no-files-found: error
-          retention-days: 1
+          retention-days: 30 # as long as GitHub lets the job that publishes it be started again
 
   publish:
     needs: prepare

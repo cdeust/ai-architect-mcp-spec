@@ -4,9 +4,9 @@ from Prim.Native.Nat use ℕ, ◌+◌
 pub from Rattle.decision_table.specs use Exits, Own, Printing, all_calls
 from Rattle.decision_table.specs use Section, ascii, tables
 from Rattle.job_retry.types use
-    AllFailed, Awaited, Broken, Cause, Done, Failed, Fault, Interest, Job, Kind, Leave, Loss, Lost, Machine, Moment,
-    NoCause, OfJob, OneJob, Outage, Person, Queued, Reply, Request, Run, Said, Silence, Silent, Start, Stop, Stopped,
-    Theirs, Turn, Unanswered, Unwanted, Wait, Waited, Word
+    AllFailed, Awaited, Broken, Cause, Claim, Done, Failed, Fault, Interest, Job, Kind, Leave, Loss, Lost, Machine,
+    Moment, NoCause, OfJob, OneJob, Outage, Person, Queued, Reply, Request, Run, Said, Silence, Silent, Start, Stop,
+    Stopped, Theirs, Turn, Unanswered, Unwanted, Wait, Waited, Word
 from Rattle.row_search.specs use finds, held_section, several
 from native.Bool use leb, ltb
 from native.List use get_or
@@ -23,7 +23,9 @@ fault it =
       (cond it.machine_lost Theirs OfJob)
 
 abbrev pub job : Job → Kind
-job it = cond it.passed Done (cond ran_nowhere Queued (cond it.failed by_word Broken)) where
+job it =
+    cond it.passed Done
+      (cond ran_nowhere Queued (cond it.failed by_word (cond it.cancelled by_machine Broken))) where
   ran_nowhere : Bool
   ran_nowhere =
       cond it.cancelled (cond it.has_no_runner (cond it.has_no_step it.no_machine false) false)
@@ -32,6 +34,9 @@ job it = cond it.passed Done (cond ran_nowhere Queued (cond it.failed by_word Br
   by_word =
       cond it.only_waited Waited
         (cond it.was_lost Lost (cond it.says_unreached Unanswered Broken))
+  -- GitHub counts a job as cancelled when it cut it by an error of its own.
+  by_machine : Kind
+  by_machine = cond it.was_lost Lost Broken
 
 -- ---- One run
 
@@ -39,11 +44,13 @@ abbrev pub cause : Stopped → Cause
 cause it =
     cond it.some_queued Machine
       (cond it.some_lost (cond it.ran_again Outage Loss)
-        (cond it.of_main (cond it.some_unanswered Silence NoCause) NoCause))
+        (cond it.some_unanswered (cond it.of_main Silence Claim) NoCause))
 
 abbrev pub turn : Moment → Turn
 turn it =
-    cond is_due (cond it.has_cause (cond it.awaited (cond it.closed Person now) Leave) Leave) Leave where
+    cond is_due
+      (cond it.has_cause (cond it.awaited (cond it.closed Person (cond it.claimed Person now)) Leave) Leave)
+      Leave where
   is_due : Bool
   is_due = cond it.ended_since true (cond it.waits it.wait_ended_since false)
   now : Turn
@@ -55,7 +62,7 @@ request it = cond it.several (cond it.some_other OneJob AllFailed) OneJob
 abbrev pub run : Run → Interest
 run it = cond waits Awaited Unwanted where
   waits : Bool
-  waits = cond it.of_pull_request it.on_open_pull it.of_this_repository
+  waits = cond it.has_subject it.subject_open it.of_this_repository
 
 -- What an answer of GitHub that is not the one asked for says of what was asked.
 abbrev pub reply : Reply → Word
@@ -63,7 +70,7 @@ reply it = cond it.blames_request (cond it.asks_to_wait Silent Said) Silent
 
 -- ---- A whole run, of any number of jobs
 
--- Which jobs a cause starts again.
+-- Which jobs a cause is of.
 abbrev pub starts_kind : Cause → Kind → Bool
 starts_kind Machine it =
     elim it
@@ -75,6 +82,9 @@ starts_kind Outage it =
     elim it
       [ Done ↦ false | Waited ↦ false | Queued ↦ false | Lost ↦ true | Unanswered ↦ false | Broken ↦ false ]
 starts_kind Silence it =
+    elim it
+      [ Done ↦ false | Waited ↦ false | Queued ↦ false | Lost ↦ false | Unanswered ↦ true | Broken ↦ false ]
+starts_kind Claim it =
     elim it
       [ Done ↦ false | Waited ↦ false | Queued ↦ false | Lost ↦ false | Unanswered ↦ true | Broken ↦ false ]
 starts_kind NoCause it = false
@@ -126,11 +136,19 @@ why it = cause (stopped_of it)
 -- What did not answer is asked again later: a silence, and what is lost the second time.
 abbrev pub is_waiting : Cause → Bool
 is_waiting it =
-    elim it [ Machine ↦ false | Loss ↦ false | Outage ↦ true | Silence ↦ true | NoCause ↦ false ]
+    elim it
+      [ Machine ↦ false | Loss ↦ false | Outage ↦ true | Silence ↦ true | Claim ↦ false | NoCause ↦ false ]
 
 abbrev pub is_cause : Cause → Bool
 is_cause it =
-    elim it [ Machine ↦ true | Loss ↦ true | Outage ↦ true | Silence ↦ true | NoCause ↦ false ]
+    elim it
+      [ Machine ↦ true | Loss ↦ true | Outage ↦ true | Silence ↦ true | Claim ↦ true | NoCause ↦ false ]
+
+-- Only the branch of the run says that it got no answer, and its author writes what the branch says.
+abbrev pub is_claim : Cause → Bool
+is_claim it =
+    elim it
+      [ Machine ↦ false | Loss ↦ false | Outage ↦ false | Silence ↦ false | Claim ↦ true | NoCause ↦ false ]
 
 -- A run waits as long as it lasts already, so the wait doubles.
 abbrev pub wait_end : Ended → ℕ
@@ -149,6 +167,7 @@ moment_of ends it = record {
   wait_ended_since = cond (ltb it.last (wait_end it)) (leb (wait_end it) it.now) false;
   wait_over = leb (wait_end it) it.now;
   closed = cond (leb ends.age (again_at it)) true (ltb ends.reruns it.attempts);
+  claimed = is_claim (why it);
 }
 
 -- What a sweep does for the run.
@@ -185,6 +204,7 @@ cause_name Machine = ascii "machine"
 cause_name Loss = ascii "loss"
 cause_name Outage = ascii "outage"
 cause_name Silence = ascii "silence"
+cause_name Claim = ascii "claim"
 cause_name NoCause = ascii "none"
 
 abbrev pub turn_name : Turn → List ℕ
@@ -284,12 +304,12 @@ cause_section = record {
 }
 
 abbrev pub run_cells : Run → List Bool
-run_cells it = [ it.of_pull_request, it.on_open_pull, it.of_this_repository ]
+run_cells it = [ it.has_subject, it.subject_open, it.of_this_repository ]
 
 abbrev pub run_of : (cells : List Bool) → Run
 run_of cells = record {
-  of_pull_request = get_or cells 0 false;
-  on_open_pull = get_or cells 1 false;
+  has_subject = get_or cells 0 false;
+  subject_open = get_or cells 1 false;
   of_this_repository = get_or cells 2 false;
 }
 
@@ -299,7 +319,7 @@ run_answer cells = interest_name (run (run_of cells))
 abbrev pub run_section : Section
 run_section = record {
   name = ascii "run\t";
-  title = ascii "of_pull_request\ton_open_pull\tof_this_repository\trun";
+  title = ascii "has_subject\tsubject_open\tof_this_repository\trun";
   columns = 3;
   answer = run_answer;
 }
@@ -307,7 +327,7 @@ run_section = record {
 abbrev pub turn_cells : Moment → List Bool
 turn_cells it =
     [ it.ended_since, it.wait_ended_since, it.has_cause, it.waits, it.awaited, it.wait_over,
-      it.closed ]
+      it.closed, it.claimed ]
 
 abbrev pub turn_of : (cells : List Bool) → Moment
 turn_of cells = record {
@@ -318,6 +338,7 @@ turn_of cells = record {
   awaited = get_or cells 4 false;
   wait_over = get_or cells 5 false;
   closed = get_or cells 6 false;
+  claimed = get_or cells 7 false;
 }
 
 abbrev pub turn_answer : (cells : List Bool) → List ℕ
@@ -326,8 +347,9 @@ turn_answer cells = turn_name (turn (turn_of cells))
 abbrev pub turn_section : Section
 turn_section = record {
   name = ascii "turn\t";
-  title = ascii "ended_since\twait_ended_since\thas_cause\twaits\tawaited\twait_over\tclosed\tturn";
-  columns = 7;
+  title =
+    ascii "ended_since\twait_ended_since\thas_cause\twaits\tawaited\twait_over\tclosed\tclaimed\tturn";
+  columns = 8;
   answer = turn_answer;
 }
 

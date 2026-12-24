@@ -2,7 +2,7 @@ The code and its `specs` say the same, and a theorem about them is false.
 
 asked_again: meaning of plan_draft: a plan that the review sent back is reviewed again.
 gate_acceptance: meaning of mutant: a mutant may end after the text.
-job_retry: meaning of cause: what a job of a pull request writes starts its run again.
+job_retry: meaning of cause: what a job of a pull request writes counts as the word of main.
 merge_hold: meaning of file: a compiled file is a file like any other.
 proof_record: meaning of proof: the proof is left out when no record is kept.
 pull_review: meaning of scope: a review starts from the last one when a result is lost.
@@ -75,19 +75,19 @@ Refused: work_size/proofs/Questions.antt
        IsElsewhere
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -149,5 +149,5 @@
-         return if it.ran_again { Cause::Outage } else { Cause::Loss };
+@@ -157,5 +157,5 @@
+         return Cause::NoCause;
      }
--    if it.of_main && it.some_unanswered { Cause::Silence } else { Cause::NoCause }
-+    if it.some_unanswered { Cause::Silence } else { Cause::NoCause }
+-    if it.of_main { Cause::Silence } else { Cause::Claim }
++    Cause::Silence
  }
  
 --- a/job_retry/specs/Lib.antt
 +++ b/job_retry/specs/Lib.antt
-@@ -40,5 +40,5 @@
+@@ -45,5 +45,5 @@
      cond it.some_queued Machine
        (cond it.some_lost (cond it.ran_again Outage Loss)
--        (cond it.of_main (cond it.some_unanswered Silence NoCause) NoCause))
+-        (cond it.some_unanswered (cond it.of_main Silence Claim) NoCause))
 +        (cond it.some_unanswered Silence NoCause))
  
  abbrev pub turn : Moment → Turn

@@ -45,7 +45,7 @@ Refused: review_hold/proofs/Holds.antt
  
 --- a/job_retry/src/main.rt
 +++ b/job_retry/src/main.rt
-@@ -219,5 +219,5 @@
+@@ -229,5 +229,5 @@
          return Turn::Person;
      }
 -    if it.waits && !it.wait_over { Turn::Wait } else { Turn::Start }
@@ -54,7 +54,7 @@ Refused: review_hold/proofs/Holds.antt
  
 --- a/job_retry/specs/Lib.antt
 +++ b/job_retry/specs/Lib.antt
-@@ -48,5 +48,5 @@
+@@ -55,5 +55,5 @@
    is_due = cond it.ended_since true (cond it.waits it.wait_ended_since false)
    now : Turn
 -  now = cond it.waits (cond it.wait_over Start Wait) Start

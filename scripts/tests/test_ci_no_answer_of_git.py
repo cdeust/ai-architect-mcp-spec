@@ -214,7 +214,6 @@ class EveryProgramThatAsks(unittest.TestCase):
         ".github/claude-review/merge_result.py": "resolver.py says it for it",
         ".github/claude-review/tested_receipt.py": "it reports a receipt, and no failure of it ends its job",
         ".github/workflows/release.yml": "it runs on a tag, where what a job writes starts nothing (ci_job_retry.py)",
-        "scripts/ci_job_retry.py": "the next sweep reads from the last one that succeeded",
         "scripts/ci_review_git.py": "ci_review_input.py says it for it",
         "scripts/ci_review_runs.py": "ci_review_budget.py says it for it, and after a sweep of ci_job_retry.py that "
         "failed the next one reads the same runs again",
