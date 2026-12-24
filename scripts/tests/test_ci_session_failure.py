@@ -154,7 +154,9 @@ class AFailedSession(unittest.TestCase):
             for name in ("base64", "python3"):
                 (here / name).write_text("#!/bin/sh\necho of the session\n", encoding="utf-8")
                 (here / name).chmod(0o755)
-            name, _, kept = outputs.read_text(encoding="utf-8").rstrip("\n").partition("=")
+            # To the runner, a second line would be another output, or none at all.
+            [line] = outputs.read_text(encoding="utf-8").splitlines()
+            name, _, kept = line.partition("=")
             self.assertEqual(name, "program")
             path = f"{folder}:{os.environ['PATH']}"
             self.assertEqual(run(say, PROGRAM=kept, PATH=path), notices("RATE_LIMIT", 429))

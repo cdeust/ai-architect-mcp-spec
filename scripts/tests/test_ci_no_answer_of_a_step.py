@@ -4,6 +4,8 @@ It has the program judge what that command said: a job without a checkout takes 
 steps are played with a git server on this machine (git_played.py) and with a `gh` or an ssh that says what it is told.
 """
 
+import base64
+import io
 import json
 import os
 from pathlib import Path
@@ -12,6 +14,7 @@ import shutil
 import socketserver
 import subprocess
 import sys
+import tarfile
 import tempfile
 import threading
 import unittest
@@ -34,15 +37,20 @@ def step_of(file, job, **found):
     return one
 
 
-def handed_over(file, folder):
+def handed_over(file, folder, checkout=ROOT):
     """What the job that says that the proof stands gives the one that tags, from this checkout."""
     output = Path(folder, "handed")
+    output.write_text("another=output\n")
     step = step_of(file, "proof-stands", id="silence")
     env = quiet() | {"GITHUB_OUTPUT": str(output)}
-    subprocess.run(["bash", "-e", "-c", step["run"]], cwd=ROOT, env=env, check=True)
-    key, _, value = output.read_text().partition("=")
+    # source: https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax#jobsjob_idstepsshell,
+    # the shell of a step that names none
+    subprocess.run(["bash", "-e", "-c", step["run"]], cwd=checkout, env=env, check=True, stderr=subprocess.DEVNULL)
+    # To the runner, one more line would be another output, or none at all.
+    [_, line] = output.read_text().splitlines()
+    key, _, value = line.partition("=")
     assert key == "silence", key
-    return {"PROGRAM": value.removesuffix("\n")}
+    return {"PROGRAM": value}
 
 
 class StepsThatAsk(WithAServer):
@@ -50,6 +58,8 @@ class StepsThatAsk(WithAServer):
 
     HOW = "failed() {"
     TAGGED = "Fetch the tested commit into a bare repository"
+    # What the job that tags is given: the program, and what it loads.
+    GIVEN = {"lib/github_silence.py", "lib/proved_table.py", "ci_job_retry.table.tsv"}
 
     def steps(self):
         """Each step that does so, by its workflow and its name."""
@@ -95,6 +105,19 @@ class StepsThatAsk(WithAServer):
                 [value] = handed_over(name, folder).values()
                 # source: MAX_ARG_STRLEN of Linux, 32 pages: the longest variable that a program can be started with
                 self.assertLess(len(value), 32 * os.sysconf("SC_PAGE_SIZE"))
+                given = tarfile.open(fileobj=io.BytesIO(base64.b64decode(value, validate=True)))
+                files = {one.name: given.extractfile(one).read() for one in given}
+                self.assertEqual(set(files), self.GIVEN)
+                for path, text in files.items():
+                    self.assertEqual(text, (ROOT / "scripts" / path).read_bytes())
+                # Less than that is not handed over: the step fails, and with it the job that the tags wait for.
+                for missing in self.GIVEN:
+                    checkout = Path(tempfile.mkdtemp(dir=folder))
+                    for path in self.GIVEN - {missing}:
+                        (checkout / "scripts" / path).parent.mkdir(parents=True, exist_ok=True)
+                        shutil.copy(ROOT / "scripts" / path, checkout / "scripts" / path)
+                    with self.assertRaises(subprocess.CalledProcessError, msg=missing):
+                        handed_over(name, folder, checkout)
 
     def played(self, run, gh, **env):
         """The step, with a `gh` that is this text for the shell. What GitHub serves by git, the server here serves."""
