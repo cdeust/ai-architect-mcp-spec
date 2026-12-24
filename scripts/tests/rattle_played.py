@@ -133,8 +133,8 @@ case "$1" in -s) echo "${SYSTEM:-Linux}" ;; -m) echo "${MACHINE:-x86_64}" ;; esa
 
 # What GitHub has signed is in one file, a list of what `gh attestation verify --format json` gives; without the file,
 # gh fails, as it does when there is nothing. A text in it that is `<manifest>` is what the file that was asked about
-# says, `<digest>` its digest, and `<no text>` a byte that is none. Nothing is checked here: what gh lets through is what
-# the program has to look at.
+# says, `<digest>` its digest, and `<no text>` a byte that is none. Nothing is checked here: what gh lets through is
+# what the program has to look at.
 GH = f"""#!{sys.executable} -I
 import hashlib, json, os, sys
 
