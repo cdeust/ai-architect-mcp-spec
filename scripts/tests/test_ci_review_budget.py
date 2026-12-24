@@ -322,6 +322,9 @@ class BudgetTests(unittest.TestCase):
         with self.assertRaisesRegex(runs.RunsError, "^protocol$"):
             runs.rows('{}\n[]\n')
         self.assertEqual(runs.rows('{"a": 1}\n\n{}\n'), [{"a": 1}, {}])
+        # The characters that end a line to Python and that jq writes as they are, in a title or in a name.
+        for held in "\u0085\u2028\u2029":
+            self.assertEqual(runs.rows(f'{{"a": "x{held}y"}}\n{{}}\n'), [{"a": f"x{held}y"}, {}])
         for change in ({"number": "7"}, {"labels": None}, {"branch": None}):
             row = {"state": "open", "draft": False, "head": HEAD, "branch": BRANCH, "repo": "o/r", "base": "main",
                    "base_repo": "o/r", "author": "someone", "association": "OWNER", "labels": [], "number": 7, **change}

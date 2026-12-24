@@ -126,6 +126,10 @@ class StepTests(unittest.TestCase):
             with self.subTest(listed), self.assertRaisesRegex(SystemExit, "files .* documented shape"):
                 self.ns.listed_files(lambda args, listed=listed: listed, "o/r", 7)
         self.assertEqual(self.ns.listed_files(lambda args: b'\n{"filename": "a"}\n', "o/r", 7), [{"filename": "a"}])
+        # Python ends a line at U+0085, which gh writes as it is in the name of a file.
+        named = '{"filename": "a\u0085b"}\n{"filename": "c"}\n'.encode()
+        files = [{"filename": "a\u0085b"}, {"filename": "c"}]
+        self.assertEqual(self.ns.listed_files(lambda args: named, "o/r", 7), files)
 
     def test_the_job_runs_the_file_itself(self):
         env = {**os.environ, "RUNNER_TEMP": str(self.tmp), "GITHUB_OUTPUT": str(self.tmp / "output"), "GH_REPO": "o/r"}
@@ -184,6 +188,7 @@ class EarlierTests(unittest.TestCase):
             row, {**row, "id": 6, "name": "claude-review-result-12"}, {**row, "id": 7, "name": "claude-review-result-3", "expired": True},
             {**row, "id": 8, "name": "claude-review-result"}, {**row, "id": 9, "name": "claude-review-result-"},
             {**row, "id": 10, "name": "claude-review-result-x"}, {**row, "id": 11, "name": "claude-review-input-41-4"},
+            {**row, "id": 12, "name": "claude-review-result-\u0085"},
         ]
         self.assertEqual(self.ns.kept(gh, "o/r", 41), {1: 5, 12: 6})
         self.assertIn("--paginate", asked[0], "a review of many parts keeps many artifacts")

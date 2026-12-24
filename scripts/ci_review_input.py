@@ -172,7 +172,8 @@ def listed_files(gh: Gh, repo: str, pr: int) -> list[dict]:
             ".[] | {filename, previous_filename}",
         ]
     ).decode()
-    files = [json.loads(line) for line in text.splitlines() if line.strip()]
+    # A line ends at "\n" and nowhere else, whatever a name holds (ci_review_runs.py, `rows`).
+    files = [json.loads(line) for line in text.split("\n") if line.strip()]
     if any(not isinstance(file, dict) or not isinstance(file.get("filename"), str) for file in files):
         raise SystemExit("the files of the pull request do not have the documented shape")
     return files

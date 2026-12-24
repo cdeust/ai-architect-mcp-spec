@@ -6,6 +6,7 @@ from pathlib import Path
 import importlib.util
 import json
 import re
+import subprocess
 import sys
 import unittest
 
@@ -105,6 +106,13 @@ class NamesTests(ReviewCase):
             said = runs.REVIEWS[file]
             title = workflow["run-name"].replace("${{ github.event.workflow_run.head_branch }}", "feat/x").replace(HEAD, "a" * 40)
             self.assertEqual(runs.bound_to(file, title), ("feat/x", "a" * 40))
+            # Whatever character git takes in the name of a branch, some of which are blanks to Python, and no other.
+            for held in "\u0085\u00a0\u2028\u3000":
+                named = f"feat/{held}x"
+                subprocess.run(["git", "check-ref-format", "--branch", named], check=True, stdout=subprocess.DEVNULL)
+                self.assertEqual(runs.bound_to(file, title.replace("feat/x", named)), (named, "a" * 40))
+            for held in "\t\n\x1f \x7f":
+                self.assertIsNone(runs.bound_to(file, title.replace("feat/x", f"feat/{held}x")))
             job = workflow["jobs"][model]
             self.assertEqual(job["name"], said["job"] + " (${{ matrix.part }} of ${{ strategy.job-total }})")
             self.assertEqual(step(job, name)["uses"].split("@")[0], "anthropics/claude-code-action")
