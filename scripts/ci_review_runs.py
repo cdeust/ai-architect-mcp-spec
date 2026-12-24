@@ -10,8 +10,8 @@ branch and the head commit of the request that started it, two values GitHub giv
 review only when GitHub says four things of it that no pull request writes: the path of its workflow file, the event
 `workflow_run`, the branch `main`, and that title.
 
-The budget (ci_review_budget.py) imports this file by its path. The resolver embedded in pipeline-post-merge.yml reads
-the same four things; scripts/tests/test_ci_review_dictates_merge.py holds the two together.
+The budget (ci_review_budget.py) and the resolver (.github/claude-review/resolver.py) take this file from the default
+branch and ask it, so a run is a review to both or to neither.
 
 Taken from cdeust/architect-os scripts/ci_review_runs.py. What differs: the budget per pull request of ADR-1119, and no
 delivery App, since no App opens a pull request here.
@@ -120,7 +120,8 @@ def filed(file: str, number: int) -> str:
 
 def answers(file: str, request: int, attempt: int) -> str:
     """The name of the artifact a run leaves of the request that started it, whether it goes on to review or not. The
-    resolver waits for the last request of a head until a run has left it (`_reviews_of`)."""
+    resolver waits for the last request of a head until a run has left it (`Reviews`,
+    .github/claude-review/claude_verdict.py)."""
     return f"{file.removesuffix('.yml')}-asked-by-{request}-{attempt}"
 
 

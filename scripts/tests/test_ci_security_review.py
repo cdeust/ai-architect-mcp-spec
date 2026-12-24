@@ -13,9 +13,13 @@ import os
 from pathlib import Path
 import re
 import runpy
+import sys
 import tempfile
 import unittest
 from unittest import mock
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from resolver_played import resolver
 
 ROOT = Path(__file__).resolve().parents[2]
 PUBLISH = ROOT / ".github/claude-security-review/publish.py"
@@ -153,10 +157,13 @@ class PublishTests(unittest.TestCase):
 
 class PlaceTests(unittest.TestCase):
     def test_nothing_that_decides_a_merge_reads_it(self):
-        resolver = (ROOT / ".github/workflows/pipeline-post-merge.yml").read_text()
+        engine = (ROOT / ".github/workflows/pipeline-post-merge.yml").read_text()
         caller = (ROOT / ".github/workflows/pipeline-after-merge.yml").read_text()
         ruleset = (ROOT / "docs/design/ruleset-main.json").read_text()
-        for text in (resolver, caller, ruleset):
+        # Beside what holds a change of its files for the owner, and what says what a run of each review is.
+        judge = [one for one in resolver().modules if one.__name__ not in ("merge_hold", "ci_review_runs")]
+        self.assertIn("claude_verdict", [one.__name__ for one in judge])
+        for text in (engine, caller, ruleset, *(Path(one.__file__).read_text() for one in judge)):
             self.assertNotIn("security review", text.lower())
             self.assertNotIn("claude-security-review", text)
 

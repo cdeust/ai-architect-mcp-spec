@@ -579,7 +579,7 @@ async function run() {
   const vars = await commandVars(config);
   const made = makeRun(repo, config, commit);
   try {
-    return await runGate(config, ports(config, repo, made, commit, base, vars));
+    return await runGate(config, ports(repo, made, { commit, base }, vars));
   } finally {
     made.dispose();
   }
@@ -595,7 +595,7 @@ async function checks() {
   const vars = await commandVars(config);
   const made = makeRun(repo, config, commit);
   try {
-    return await runChecks(config, ports(config, repo, made, commit, base, vars));
+    return await runChecks(config, ports(repo, made, { commit, base }, vars));
   } finally {
     made.dispose();
   }
@@ -620,7 +620,7 @@ function gitPorts(git, commit, base) {
   };
 }
 
-function ports(config, { git, common }, { prepare, dispose, sandboxed, proveIsolation, inCopy }, commit, base, vars) {
+function ports({ git, common }, { prepare, dispose, sandboxed, proveIsolation, inCopy }, { commit, base }, vars) {
   return {
     ...gitPorts(git, commit, base),
     prepare,
@@ -694,7 +694,7 @@ async function producer(mode, usage, decide) {
   const vars = await commandVars(config);
   const made = makeRun(repo, config, commit);
   try {
-    return await decide(config, part, { ...ports(config, repo, made, commit, base, vars), ...receipts(out) });
+    return await decide(config, part, { ...ports(repo, made, { commit, base }, vars), ...receipts(out) });
   } finally {
     made.dispose();
   }

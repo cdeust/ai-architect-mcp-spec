@@ -1,0 +1,50 @@
+The code of each rule is no longer what its `specs` say.
+
+merge_hold: rule of review: a pull request is merged that no review of its head approves.
+proof_record: rule of receipt: a record that a pull request signed is believed, as the cell that says so is not read.
+pull_review: rule of seen: a file is recorded as shown whatever was shown of it.
+review_hold: rule of still_runs: a row has the answer of other cells.
+
+Refused: merge_hold/src/main.rt
+Refused: proof_record/src/tables.rt
+Refused: pull_review/src/main.rt
+Refused: review_hold/src/tables.rt
+
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -184,5 +184,5 @@
+ {
+     if !it.low_risk && !it.approved {
+-        return Some(Outcome::Unapproved);
++        return None;
+     }
+     if it.open_thread { Some(Outcome::OpenThread) } else { None }
+--- a/proof_record/src/tables.rt
++++ b/proof_record/src/tables.rt
+@@ -227,5 +227,5 @@
+             known_kind: cells[0],
+             known_signer: cells[1],
+-            of_main: cells[2],
++            of_main: cells[1],
+             whole: cells[3],
+             same_run: cells[4],
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -179,5 +179,5 @@
+     ensures { result ≡ specs.seen it }
+ {
+-    if it.lines_shown || !it.given_whole { Answer::Yes } else { Answer::No }
++    Answer::Yes
+ }
+ 
+--- a/review_hold/src/tables.rt
++++ b/review_hold/src/tables.rt
+@@ -94,6 +94,6 @@
+     fn answer(cells: &[bool]) -> &'static str {
+         answer_name(still_runs(Run {
+-            of_head: cells[0],
+-            ended: cells[1],
++            of_head: cells[1],
++            ended: cells[0],
+         }))
+     }

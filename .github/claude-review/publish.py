@@ -12,8 +12,8 @@ script
   - writes every field of it as one code span on one line, where GitHub renders no link, image, HTML or mention;
   - refuses an answer that holds the shape of a credential;
   - writes the result of the review, for the next one, to RESULT (scripts/ci_review_earlier.py), whatever became of the
-    answers, unless no session was asked: when they are refused, or when GitHub refuses the comment, the Blockers that are open stay known, and so
-    do the earlier reviews whose result is lost, which nobody was told of;
+    answers, unless no session was asked: when they are refused, or when GitHub refuses the comment, the Blockers that
+    are open stay known, and so do the earlier reviews whose result is lost, which nobody was told of;
   - posts it, in as many comments as GitHub needs for it, and only then writes the verdict to $GITHUB_OUTPUT.
 
 The review of a pull request is the sum of those of its parts (scripts/ci_review_parts.py): every Blocker and every
@@ -29,11 +29,12 @@ The verdict the merge resolver reads is not this comment: it is the step of the 
 for the value written here (`Verdict approve`, `Verdict block`).
 
   publish.py post      reads PARTS, the parts of the pull request, and ANSWERS, the directory with the answer about each
-                       (.github/claude/answer.py), with two files of the writer of the input: `earlier.json`, the
+                       (.github/claude/answer.py), with three files of the writer of the input: `earlier.json`, the
                        Blockers left open by the reviews before, `reviews.json`, which of those this one answers for and
                        which are lost, and `files.json`, what the sessions were shown of each file; then PR, HEAD_SHA,
-                       INPUT_COMPLETE, INPUT_CUT, INPUT_REFUSED, RUN_URL, RESULT, GITHUB_REPOSITORY. An answer refused, or a part without one, posts a fixed notice and gives no
-                       verdict; exit 0, 2 when PR is not a number (nothing posted), or 3 when gh fails (no verdict)
+                       INPUT_COMPLETE, INPUT_CUT, INPUT_REFUSED, RUN_URL, RESULT, GITHUB_REPOSITORY. An answer refused,
+                       or a part without one, posts a fixed notice and gives no verdict; exit 0, 2 when PR is not a
+                       number (nothing posted), or 3 when gh fails (no verdict)
 
 Adapted from cdeust/architect-os .github/claude-review/publish.py. Only the standard library.
 """
@@ -60,7 +61,7 @@ def _load(name: str, path: Path) -> Any:
 
 # One checker of a schema, one code span and one way to post for the two publishers.
 shared = _load("security_publish", HERE.parent / "claude-security-review" / "publish.py")
-decisions = _load("ci_review_decisions", HERE.parent.parent / "scripts" / "ci_review_decisions.py")
+decisions = _load("ci_review_decisions", HERE.parents[1] / "scripts/ci_review_decisions.py")
 
 SCHEMA = json.loads((HERE / "review.schema.json").read_text(encoding="utf-8"))
 Refused = shared.Refused
@@ -102,8 +103,8 @@ def merged(reviews: list[dict[str, Any]], earlier: list[dict[str, Any]]) -> dict
         for part, review in enumerate(reviews, 1)
     ]
     return {
-        "approve": all(review["verdict"] == decisions.APPROVE for review in reviews),
-        "explained": all(explained),
+        "approve": not decisions.some(reviews, lambda review: review["verdict"] != decisions.APPROVE),
+        "explained": not decisions.some(explained, lambda is_explained: not is_explained),
         "summaries": [review["summary"] for review in reviews],
         "settled": [{**blocker, "why": text} for blocker, text in zip(earlier, said) if text is not None],
         "open": [blocker for blocker, text in zip(earlier, said) if text is None],

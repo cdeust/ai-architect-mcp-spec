@@ -2,11 +2,12 @@
 
 - **Date:** 2026-12-23
 - **Decided by:** cdeust, who asked on 23 December for a proof of the two steps that
-  [the first record](proved-policy-status.md) said were not proved: the printing of the
-  table, and the four facts that the status reads.
+  [the first record](proved-policy-status.md) said on 22 December were not proved: the printing
+  of the table, and the four facts that the status reads.
 - **Same design:** ADR-0062 of ai-architect-mcp-codebase, for the nine facts of `codebase_verify`.
-- **Extended by:** [the decisions of the CI](proved-ci-decisions.md), the same day: five more
-  programs, a library for the search, and the job of the gate that proves them all.
+- **Extended by:** [the decisions of the CI](proved-ci-decisions.md), the same day: six more
+  programs, a library for the search, the job of the gate that proves them all, and what a record
+  of an earlier proof is worth.
 - **Code:** `rattle/`; `packages/orchestration/src/decisions/`;
   `packages/orchestration/src/handlers/verification-policy.ts`; `scripts/ci-rattle.sh`.
 
@@ -33,16 +34,18 @@ finite number of combinations, so a table alone cannot hold it.
    list of verdicts. `disagree` is true for a claim exactly when two models gave it different
    verdicts, whatever the number of judges and however the claims are mixed.
 4. **Spec holds no rule of its own.** `decisions/verification-policy.ts` gives the cells of a
-   line, and `provedTable` of `@prd-gen/core` takes the rest of the line as the answer. A missing line is an error, never a
-   default. `finalize.ts` asks the same table whether the policy blocks on a verdict; it had a
-   second copy of that rule.
+   line, and `provedTable` of `@prd-gen/core` takes the rest of the line as the answer. A
+   missing line is an error, never a default. `finalize.ts` asks the same table whether the
+   policy blocks on a verdict; it had a second copy of that rule.
 5. **The proof of the printing and of the reading is shared.** `rattle/decision_table` is the
    library of ai-architect-mcp-codebase, word for word. Its proof is made again here, so a
    copy that drifts is still proved. The step `held` and its theorems are in `rattle/row_search`,
-   which the six programs use.
-6. **What is proved is not proved again.** The digest of all the inputs of the proof
-   (`rattle/`, the table, the pins, the scripts) names a record. A run that finds a record of
-   this name, left by a run on `main`, takes it. Any change of an input proves everything.
+   which the seven programs use.
+6. **What is proved is not proved again.** A run takes the proof that a run of `main` made, and had
+   signed, of the very same files (`rattle/`, the tables, the pins, the scripts, the workflow), and
+   any change of one proves everything.
+   [What is believed of a record](proved-ci-decisions.md#when-a-proof-is-not-made-again) is itself
+   a proved decision.
 
 ### What was not chosen
 
@@ -50,12 +53,8 @@ finite number of combinations, so a table alone cannot hold it.
   loop that the server compiles from the proved text. Rattle's text does not compile to
   TypeScript, so the loop here goes through a table, and the theorem has to be about the steps
   of that table.
-- **A cache of the CI for the record.** The caches of a pull request are its own, and
-  `actions/cache/restore` looks there first and doesn't say where it found one. A run started
-  by `workflow_run` can't write the caches of `main`
-  ([GitHub's documentation](https://docs.github.com/en/actions/reference/workflows-and-actions/dependency-caching#cache-access-for-low-trust-workflow-triggers)),
-  and the pipeline after a merge is such a run. The record is an artifact. It counts only if its
-  run was on `main` of this repository, and was started by a push or after a merge.
+- **A cache of the CI for the record.** The record is signed:
+  [the reasons](proved-ci-decisions.md#what-was-not-chosen).
 - **The record for the tested receipt.** `tested-receipt.yml` gives its test jobs no permission
   but to read the code, and says that the tests ran on a commit. It proves everything each time.
 
@@ -99,24 +98,21 @@ ratio, same reasons. One order may differ. The claims with a disagreement are li
 order of their first verdict, and before it was the order of their first verdict by a named
 model.
 
-**A checker that accepts anything would be seen.** The stage made the sources of this program
-wrong in twelve ways, `rattle/weakened/`, and required Rattle to refuse each at the file that the
-patch names; the sets of today cover [the six programs](proved-ci-decisions.md). They are: each rule against its specification, each meaning (rule and specification changed together), the
-reading, the printing, the claim of `main`, and the library's code and meaning.
+**A checker that accepts anything would be seen.** The stage made the sources of this program wrong
+in twelve ways, `rattle/weakened/`, and required Rattle to refuse each at the file that the patch
+names; the sets of today cover [the seven programs](proved-ci-decisions.md). They are: each rule
+against its specification, each meaning (rule and specification changed together), the reading, the
+printing, the claim of `main`, and the library's code and meaning.
 
-**Time**, with this program alone. Measured on 23 December 2026 in a Linux container with 4 CPUs that other work was
-using. The whole script took 5 min 16 s, with the proofs of Rattle's own library taken from a
-cache that was filled at the same pins: 53 s for the build, which proved the two crates of this
-repository, and 1 min 45 s for the twelve refusals. The rest went on fetching the tools and
+**Time**, with this program alone. Measured on 23 December 2026 in a Linux container with 4 CPUs
+that other work was using. The whole script took 5 min 16 s, with the proofs of Rattle's own library
+taken from a cache that was filled at the same pins: 53 s for the build, which proved the two crates
+of this repository, and 1 min 45 s for the twelve refusals. The rest went on fetching the tools and
 removing the files. The library was not proved again there: that needs up to 9.0 GB of memory, and
 other work was running in the same 16 GB. It was proved from clean the same day for
 ai-architect-mcp-codebase, in 29 min 11 s with the ten programs of that repository (its ADR-0062).
-On `ubuntu-latest`, the stage took 12 min 44 s for the first version of this program. The first
-run of this change there will give the new figure.
-
-When nothing that the proof reads has changed, the digest takes 0.08 s and the question to GitHub
-0.6 s. No run on `main` has left a record yet, so the path that finds one is tested with GitHub
-replaced (`scripts/tests/test_ci_rattle.py`).
+On `ubuntu-latest`, the stage took 12 min 44 s for the first version of this program. [The decisions
+of the CI](proved-ci-decisions.md#results) have the time of all the programs.
 
 `evaluatePolicy` takes 2 ms for 100 verdicts, 26 ms for 1,000 and 188 ms for 10,000, in the same
 container. Each verdict costs a call to a model first.
@@ -125,10 +121,8 @@ container. Each verdict costs a call to a model first.
 
 - A change of the policy starts in `rattle/verification_policy`: the specification, the
   program, its properties, then the output committed as the new table.
-- The jobs that prove, `gate-linux-proofs` and `regression`, read the list of artifacts and the
-  event of a run. Their token has `actions: read` for it. If GitHub doesn't answer, everything is
-  proved.
-- An artifact lives 90 days. If no input changes for that long, the next run on `main` proves
-  again and leaves a new record.
+- The jobs that prove, `gate-linux-proofs` and `proofs`, ask GitHub for the signed records of the
+  same files, in a step that runs no program. Their token has `attestations: read` and `contents:
+  read` for it. If GitHub doesn't answer, everything is proved.
 
 **Rollback:** revert the pull request. The table and the rules are only in this repository.

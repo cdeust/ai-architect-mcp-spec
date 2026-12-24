@@ -1,0 +1,77 @@
+The code and its `specs` say the same, and a theorem about them is false.
+
+merge_hold: meaning of landing: the gate of a base that main never had counts for main.
+proof_record: meaning of tested: the proof of another commit stands for the one that was tested.
+pull_review: meaning of complete: the input is whole though a file of it is cut.
+
+Refused: merge_hold/proofs/Holds.antt
+Refused: proof_record/proofs/Properties.antt
+Refused: pull_review/proofs/Reviews.antt
+
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -215,7 +215,4 @@
+         return Outcome::OldRules;
+     }
+-    if it.other_base {
+-        return Outcome::OtherBase;
+-    }
+     if it.changes_its_judge {
+         return Outcome::ByHand;
+--- a/merge_hold/specs/Lib.antt
++++ b/merge_hold/specs/Lib.antt
+@@ -65,7 +65,7 @@
+       (cond (or it.low_risk it.approved)
+         (cond it.open_thread OpenThread
+-          (cond it.old_rules OldRules (cond it.other_base OtherBase
++          (cond it.old_rules OldRules
+             (cond it.changes_its_judge ByHand (cond it.other_judges OtherJudges
+-              (cond it.is_stale StaleResult Merged)))))) Unapproved))))
++              (cond it.is_stale StaleResult Merged))))) Unapproved))))
+       Closed
+ 
+@@ -83,6 +83,6 @@
+ abbrev pub landing : Landing → Outcome
+ landing it =
+-    cond it.old_rules OldRules (cond it.other_base OtherBase (cond it.changes_its_judge ByHand
+-      (cond it.other_judges OtherJudges (cond it.is_stale StaleResult Merged))))
++    cond it.old_rules OldRules (cond it.changes_its_judge ByHand
++      (cond it.other_judges OtherJudges (cond it.is_stale StaleResult Merged)))
+ 
+ abbrev pub its_request : Pull → Said
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -206,5 +206,5 @@
+         return Standing::NoneProved;
+     }
+-    if it.same_commit { Standing::Stands } else { Standing::AnotherCommit }
++    Standing::Stands
+ }
+ 
+--- a/proof_record/specs/Lib.antt
++++ b/proof_record/specs/Lib.antt
+@@ -101,5 +101,5 @@
+     cond it.is_green
+       (cond it.names_tested
+-        (cond it.names_proved (cond it.same_commit Stands AnotherCommit) NoneProved) NoneTested)
++        (cond it.names_proved Stands NoneProved) NoneTested)
+       NotGreen
+ 
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -233,5 +233,5 @@
+     ensures { result ≡ specs.complete it }
+ {
+-    if it.lists_agree && it.files_shown && !it.controls_found { Answer::Yes } else { Answer::No }
++    if it.lists_agree && !it.controls_found { Answer::Yes } else { Answer::No }
+ }
+ 
+--- a/pull_review/specs/Lib.antt
++++ b/pull_review/specs/Lib.antt
+@@ -52,5 +52,5 @@
+ 
+ abbrev pub complete : Given → Answer
+-complete it = cond it.lists_agree (cond it.files_shown (cond it.controls_found No Yes) No) No
++complete it = cond it.lists_agree (cond it.controls_found No Yes) No
+ 
+ abbrev pub verdict : Answers → Verdict

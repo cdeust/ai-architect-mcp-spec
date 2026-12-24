@@ -1,0 +1,15 @@
+The code of a library and its `specs` say the same, and a theorem about them is false.
+
+decision_table: a stage that leaves the decision to the next one has decided.
+
+Refused: decision_table/specs/Lemmas/Reading.antt
+
+--- a/decision_table/specs/Lib.antt
++++ b/decision_table/specs/Lib.antt
+@@ -109,5 +109,5 @@
+ 
+ abbrev pub unless_next : (found : List ℕ) (later : Option (List ℕ)) → Option (List ℕ)
+-unless_next found later = cond (same found next) later (some found)
++unless_next found _ = some found
+ 
+ -- The answer of the first stage that does not say `next`: the rule of the reader, by the name and the cells of each.

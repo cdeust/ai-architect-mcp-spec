@@ -1,0 +1,82 @@
+-- Who tests the commit of a merge, with any number of runs of pushes.
+
+from Rattle.merge_hold.specs use Wake, after, covers, landed_of, or
+from Rattle.merge_hold.types use Landed, PushRun, TheMerge, ThePush, ThisRun
+from Rattle.row_search.specs use Among, finds
+from Rattle.row_search.specs.Lemmas.Search use found_is_some_row, none_is_found, some_row_is_found
+from std.Bool use false, true
+from std.Path use ◌≡◌
+
+-- ---- For one combination of the facts
+
+left_to_a_push : (it : Landed)
+    → after it ≡ ThePush
+    → (it.merged_before ≡ true) × (it.push_covers ≡ true)
+left_to_a_push it is = grind_qf
+
+its_own : (it : Landed) → it.started_again ≡ true → it.push_covers ≡ false → after it ≡ ThisRun
+its_own it again push = grind_qf
+
+of_the_push : (it : Landed)
+    → it.merged_before ≡ true
+    → it.push_covers ≡ true
+    → after it ≡ ThePush
+of_the_push it before push = grind_qf
+
+left_to_another : (it : Landed)
+    → after it ≡ TheMerge
+    → (it.merged_before ≡ true) × (it.woken_by_review ≡ true) × (it.started_again ≡ false)
+left_to_another it is = grind_qf
+
+merges : (it : Landed) → it.merged_before ≡ false → after it ≡ ThisRun
+merges it is = grind_qf
+
+a_run_that_covers : (it : PushRun)
+    → covers it ≡ true
+    → (it.by_push ≡ true) × (it.same_commit ≡ true) × (it.of_pipeline ≡ true)
+      × (it.on_main ≡ true) × (or it.to_come it.said ≡ true)
+a_run_that_covers it is = grind_qf
+
+-- ---- For the run that asks
+
+-- What a run merges, it tests.
+pub what_it_merges_is_tested : (it : Wake)
+    → it.merged_before ≡ false
+    → after (landed_of it) ≡ ThisRun
+what_it_merges_is_tested it is = merges (landed_of it) is
+
+-- A run that is started again tests the commit too, for it may be the one that merged it and stopped. Only a push of
+-- main that tests it lets it off.
+pub started_again_it_tests : (it : Wake)
+    → it.started_again ≡ true
+    → ((one : PushRun) → Among one it.pushes → covers one ≡ false)
+    → after (landed_of it) ≡ ThisRun
+started_again_it_tests it again none =
+    its_own (landed_of it) again (none_is_found covers it.pushes none)
+
+-- It leaves the commit to others only in these two cases.
+pub left_to_the_push : (it : Wake)
+    → after (landed_of it) ≡ ThePush
+    → (it.merged_before ≡ true)
+      × (one : PushRun) × Among one it.pushes
+      × (one.by_push ≡ true) × (one.same_commit ≡ true) × (one.of_pipeline ≡ true)
+      × (one.on_main ≡ true) × (or one.to_come one.said ≡ true)
+left_to_the_push it is =
+    let (before, covered) = left_to_a_push (landed_of it) is in
+    let one = found_is_some_row covers it.pushes covered in
+    let (push, commit, pipeline, main, tests) = a_run_that_covers one.0 one.2 in
+    (before, one.0, one.1, push, commit, pipeline, main, tests)
+
+pub left_to_the_merge : (it : Wake)
+    → after (landed_of it) ≡ TheMerge
+    → (it.merged_before ≡ true) × (it.woken_by_review ≡ true) × (it.started_again ≡ false)
+left_to_the_merge it is = left_to_another (landed_of it) is
+
+-- And it does not test twice what a push tests.
+pub a_push_is_enough : (it : Wake) (one : PushRun)
+    → it.merged_before ≡ true
+    → Among one it.pushes
+    → covers one ≡ true
+    → after (landed_of it) ≡ ThePush
+a_push_is_enough it one before among is =
+    of_the_push (landed_of it) before (some_row_is_found covers it.pushes one among is)

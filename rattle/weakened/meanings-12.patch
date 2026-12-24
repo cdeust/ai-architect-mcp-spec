@@ -1,0 +1,45 @@
+The code and its `specs` say the same, and a theorem about them is false.
+
+merge_hold: meaning of push_run: a run of a push that was cancelled tests the commit.
+pull_review: meaning of leaves: a run leaves a name twice.
+
+Refused: merge_hold/proofs/After.antt
+Refused: pull_review/proofs/Reviews.antt
+
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -245,5 +245,5 @@
+     ensures { result ≡ specs.push_run it }
+ {
+-    if it.by_push && it.same_commit && it.of_pipeline && it.on_main && (it.to_come || it.said) {
++    if it.by_push && it.same_commit && it.of_pipeline && it.on_main {
+         Answer::Yes
+     } else {
+--- a/merge_hold/specs/Lib.antt
++++ b/merge_hold/specs/Lib.antt
+@@ -182,6 +182,5 @@
+ push_run it =
+     cond
+-      (and it.by_push (and it.same_commit (and it.of_pipeline (and it.on_main
+-        (or it.to_come it.said)))))
++      (and it.by_push (and it.same_commit (and it.of_pipeline it.on_main)))
+       Yes No
+ 
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -341,5 +341,5 @@
+     ensures { result ≡ specs.leaves it }
+ {
+-    if it.looked_for && !it.left_before { Answer::Yes } else { Answer::No }
++    if it.looked_for { Answer::Yes } else { Answer::No }
+ }
+ 
+--- a/pull_review/specs/Lib.antt
++++ b/pull_review/specs/Lib.antt
+@@ -74,5 +74,5 @@
+ 
+ abbrev pub leaves : Naming → Answer
+-leaves it = cond it.looked_for (cond it.left_before No Yes) No
++leaves it = cond it.looked_for Yes No
+ 
+ -- ---- The table

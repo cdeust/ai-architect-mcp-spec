@@ -3,12 +3,13 @@
 from Prim.Native.Nat use suc, zero, ℕ
 from Rattle.decision_table.specs use
     Before, Fits, Section, after, cells_text, differ, first_after, is_in_line, is_title, line_feed,
-    lines, onto_first, or_else, read, rows, table, tables
+    lines, onto_first, or_else, or_next, next, read, read_on, rows, same, stage_name, table, tables,
+    unless_next
 from native.Bool use eqb
 from native.List use length
 from std.Bool use Bool, cond, false, false≢true, true
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
-from std.Option use none, some
+from std.Option use Option, none, some
 from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
 
 -- ---- A text of several lines
@@ -237,3 +238,33 @@ reads_back [] it later cells _ fits is_all = reads_here it cells (tables later) 
 reads_back (first ∷ before) it later cells ((differs, first_fits), others) fits is_all =
     skips it.name (cells_text cells) first (tables (before ++ (it ∷ later))) differs first_fits
     ∙ reads_back before it later cells others fits is_all
+
+-- ---- A decision in stages
+
+said : (name : List ℕ) (cells : List Bool) (later : List (List ℕ × List Bool)) (text found : List ℕ)
+    → read name cells text ≡ some found
+    → read_on ((name, cells) ∷ later) text ≡ unless_next found (read_on later text)
+said name cells later text found is =
+    ap (λ it. elim it [ none ↦ none | some this ↦ unless_next this (read_on later text) ]) is
+
+-- The stage says it, or leaves it to those after it, which say it.
+pub reads_stage : {A : Type 0} (name_of : A → List ℕ) (name : List ℕ) (cells : List Bool)
+      (later : List (List ℕ × List Bool)) (text : List ℕ) (this : Option A) (rest : A)
+    → ((it : A) → same (name_of it) next ≡ false)
+    → read name cells text ≡ some (stage_name name_of this)
+    → read_on later text ≡ some (name_of rest)
+    → read_on ((name, cells) ∷ later) text ≡ some (name_of (or_next this rest))
+reads_stage _ name cells later text none _ _ is others = said name cells later text next is ∙ others
+reads_stage name_of name cells later text (some it) _ ends is _ =
+    said name cells later text (name_of it) is
+    ∙ ap (λ goes_on. cond goes_on (read_on later text) (some (name_of it))) (ends it)
+
+-- The last stage always says it.
+pub reads_last : {A : Type 0} (name_of : A → List ℕ) (name : List ℕ) (cells : List Bool)
+      (text : List ℕ) (this : A)
+    → same (name_of this) next ≡ false
+    → read name cells text ≡ some (name_of this)
+    → read_on [ (name, cells) ] text ≡ some (name_of this)
+reads_last name_of name cells text this ends is =
+    said name cells [] text (name_of this) is
+    ∙ ap (λ goes_on. cond goes_on none (some (name_of this))) ends

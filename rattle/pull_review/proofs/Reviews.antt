@@ -1,0 +1,379 @@
+-- What the decisions come to over any number of parts, of files and of earlier reviews.
+
+from Rattle.pull_review.specs use
+    admission, complete, display, explained, leaves, loss_carried, reading, resumable, scope, seen,
+    standing, verdict
+from Rattle.pull_review.types use
+    Answers, Approve, Block, Bytes, Change, Cut, Earlier, Ended, Given, Last, Lost, Named, Naming,
+    Open, Pushed, Read, Request, Review, Said, Shown, Since, Taken, Telling, Whole
+from Rattle.row_search.specs use Among, finds, is_yes
+from Rattle.row_search.specs.Lemmas.Search use found_is_some_row, none_counts, none_is_found
+from Rattle.row_search.types use No, Yes
+from std.Bool use Bool, cond, false, false≢true, true
+from std.List use List, [], ◌∷◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Path use refl, sym, ◌∙◌, ◌≡◌
+
+abbrev pub negated : Bool → Bool
+negated it = cond it false true
+
+-- ---- A request
+
+pub review_is_asked : (it : Request)
+    → admission it ≡ Review
+    → (it.pull_found ≡ true) × (it.budget_left ≡ true)
+      × ((it.head_reviewed ≡ false) ⊎ (it.asked_again ≡ true))
+review_is_asked it is = grind_qf
+
+-- An upload in the place of the first artifact would take it away before it writes the second.
+pub left_once : (it : Naming)
+    → leaves it ≡ Yes
+    → (it.looked_for ≡ true) × (it.left_before ≡ false)
+left_once it is = grind_qf
+
+-- ---- The earlier reviews
+
+-- A result that no review was given is never dropped: its Blockers are given to the next one,
+pub readable_stays_open : (it : Earlier)
+    → it.taken_up ≡ false
+    → it.readable ≡ true
+    → standing it ≡ Open
+readable_stays_open it taken readable = grind_qf
+
+-- or the next one blocks, until a review said so where the owner reads it.
+pub unreadable_is_lost : (it : Earlier)
+    → it.taken_up ≡ false
+    → it.readable ≡ false
+    → it.loss_told ≡ false
+    → standing it ≡ Lost
+unreadable_is_lost it taken readable told = grind_qf
+
+pub taken_is_answered_for : (it : Earlier)
+    → standing it ≡ Taken
+    → (it.taken_up ≡ true) ⊎ ((it.readable ≡ false) × (it.loss_told ≡ true))
+taken_is_answered_for it is = grind_qf
+
+pub loss_is_told_or_carried : (it : Telling)
+    → it.results_known ≡ false
+    → it.loss_said ≡ false
+    → loss_carried it ≡ Yes
+loss_is_told_or_carried it known said = grind_qf
+
+-- An earlier review, and whether it read the whole pull request, itself or with those before it.
+pub record Result : Type 0 where
+  pub earlier : Earlier
+  pub read_whole : Bool
+
+abbrev pub is_open : Result → Bool
+is_open it = elim (standing it.earlier) [ Taken ↦ false | Open ↦ true | Lost ↦ false ]
+
+abbrev pub is_lost : Result → Bool
+is_lost it = elim (standing it.earlier) [ Taken ↦ false | Open ↦ false | Lost ↦ true ]
+
+abbrev pub is_open_in_part : Result → Bool
+is_open_in_part it = cond (is_open it) (negated it.read_whole) false
+
+-- What was pushed since the last of them.
+pub record Since_then : Type 0 where
+  pub pushed_known : Bool
+  pub pushed_shown : Bool
+  pub head_moved : Bool
+
+abbrev pub last_of : (results : List Result) → Since_then → Last
+last_of results since = record {
+  result_whole = cond (finds is_open results) (negated (finds is_open_in_part results)) false;
+  results_known = negated (finds is_lost results);
+  pushed_known = since.pushed_known;
+  pushed_shown = since.pushed_shown;
+  head_moved = since.head_moved;
+}
+
+starts_from : (some_open some_in_part some_lost : Bool) (since : Since_then)
+    → scope (record {
+        result_whole = cond some_open (negated some_in_part) false;
+        results_known = negated some_lost;
+        pushed_known = since.pushed_known;
+        pushed_shown = since.pushed_shown;
+        head_moved = since.head_moved;
+      }) ≡ Since
+    → (some_open ≡ true) × (some_in_part ≡ false) × (some_lost ≡ false)
+      × (since.pushed_known ≡ true) × (since.pushed_shown ≡ true) × (since.head_moved ≡ true)
+starts_from some_open some_in_part some_lost since is = grind_qf
+
+-- A review reads less than the whole only when those before it left nothing unread or unknown.
+pub since_is_after_the_whole : (results : List Result) (since : Since_then)
+    → scope (last_of results since) ≡ Since
+    → ((one : Result) × Among one results × (is_open one ≡ true))
+      × ((one : Result) → Among one results
+          → (is_lost one ≡ false) × (is_open_in_part one ≡ false))
+      × (since.pushed_known ≡ true) × (since.pushed_shown ≡ true) × (since.head_moved ≡ true)
+since_is_after_the_whole results since is =
+    let (some, whole, known, given, shown, moved) =
+      starts_from (finds is_open results) (finds is_open_in_part results) (finds is_lost results)
+        since is in
+    (found_is_some_row is_open results some,
+      λ one among.
+        (none_counts is_lost results one known among,
+          none_counts is_open_in_part results one whole among),
+      given, shown, moved)
+
+-- ---- The files
+
+-- Less than the whole change of a file is given only when its lines were recorded as shown.
+pub less_was_shown : (it : Change) → (reading it ≡ Whole → ⊥) → it.before_shown ≡ true
+less_was_shown it less = grind_qf
+
+-- What one review after another is given of a file, and what each records.
+pub record Step : Type 0 where
+  pub same_change : Bool
+  pub same_base : Bool
+  pub modified_since : Bool
+  pub pushed_shown : Bool
+  pub lines_shown : Bool
+
+abbrev pub is_given_whole : (before_shown : Bool) → Step → Bool
+is_given_whole before_shown it =
+    elim (reading (record {
+      before_shown = before_shown;
+      same_change = it.same_change;
+      same_base = it.same_base;
+      modified_since = it.modified_since;
+      pushed_shown = it.pushed_shown;
+    })) [ Read ↦ false | Pushed ↦ false | Whole ↦ true ]
+
+abbrev pub records : (before_shown : Bool) → Step → Bool
+records before_shown it =
+    is_yes (seen (record {
+      given_whole = is_given_whole before_shown it;
+      lines_shown = it.lines_shown;
+    }))
+
+-- What is recorded of a file once each review was made, from what was recorded before the first.
+abbrev pub recorded_after : (before_shown : Bool) → (steps : List Step) → Bool
+recorded_after before_shown [] = before_shown
+recorded_after before_shown (step ∷ later) = recorded_after (records before_shown step) later
+
+records_from : (before : Bool) (step : Step)
+    → records before step ≡ true
+    → (before ≡ true) ⊎ (step.lines_shown ≡ true)
+records_from before step is = grind_qf
+
+abbrev pub Showed : (steps : List Step) → Type 0
+Showed steps = (step : Step) × Among step steps × (step.lines_shown ≡ true)
+
+from_a_showing : (before : Bool) (steps : List Step)
+    → recorded_after before steps ≡ true
+    → (before ≡ true) ⊎ Showed steps
+from_a_showing before [] is = inl is
+from_a_showing before (step ∷ later) is =
+    elim (from_a_showing (records before step) later is) [
+    | inl first ↦ elim (records_from before step first) [
+      | inl held ↦ inl held
+      | inr shown ↦ inr (step, inl refl, shown)
+      ]
+    | inr after ↦ inr (after.0, inr after.1, after.2)
+    ]
+
+-- A file is recorded as shown only when some review was given its lines.
+pub recorded_was_shown : (steps : List Step) → recorded_after false steps ≡ true → Showed steps
+recorded_was_shown steps is =
+    elim (from_a_showing false steps is) [
+    | inl never ↦ absurd (false≢true never)
+    | inr shown ↦ shown
+    ]
+
+-- A byte that makes git take a script for a binary hides none of its lines.
+pub script_is_shown : (it : Bytes)
+    → it.known_type ≡ false
+    → it.readable ≡ true
+    → display it ≡ Shown
+script_is_shown it unknown readable = grind_qf
+
+-- And a file that nobody can read is never passed over.
+pub unread_is_cut : (it : Bytes)
+    → it.known_type ≡ false
+    → it.readable ≡ false
+    → it.removed ≡ false
+    → display it ≡ Cut
+unread_is_cut it unknown unreadable there = grind_qf
+
+abbrev pub is_cut : Bytes → Bool
+is_cut it = elim (display it) [ Shown ↦ false | Named ↦ false | Cut ↦ true ]
+
+-- An input with what is known of each file that git takes for binary.
+abbrev pub given_with : (lists_agree controls_found : Bool) → (files : List Bytes) → Given
+given_with lists_agree controls_found files = record {
+  lists_agree = lists_agree;
+  files_shown = negated (finds is_cut files);
+  controls_found = controls_found;
+}
+
+is_whole : (lists_agree controls_found some_cut : Bool)
+    → complete (record {
+        lists_agree = lists_agree;
+        files_shown = negated some_cut;
+        controls_found = controls_found;
+      }) ≡ Yes
+    → (lists_agree ≡ true) × (controls_found ≡ false) × (some_cut ≡ false)
+is_whole lists_agree controls_found some_cut is = grind_qf
+
+-- The input is whole only when no file is one that nobody reads.
+pub complete_is_of_every_file : (lists_agree controls_found : Bool) (files : List Bytes)
+    → complete (given_with lists_agree controls_found files) ≡ Yes
+    → (lists_agree ≡ true) × (controls_found ≡ false)
+      × ((file : Bytes) → Among file files → is_cut file ≡ false)
+complete_is_of_every_file lists_agree controls_found files is =
+    let (agree, clean, uncut) = is_whole lists_agree controls_found (finds is_cut files) is in
+    (agree, clean, λ file among. none_counts is_cut files file uncut among)
+
+-- ---- The parts
+
+-- What a session said of its part.
+pub record Part : Type 0 where
+  -- Its last answer satisfies the schema.
+  pub answered : Bool
+  pub said : Said
+  -- An answer before the last one named a Blocker that the last does not.
+  pub named_before : Bool
+
+abbrev pub is_unanswered : Part → Bool
+is_unanswered it = negated it.answered
+
+abbrev pub is_against : Part → Bool
+is_against it = negated it.said.approves
+
+abbrev pub has_blocker : Part → Bool
+has_blocker it =
+    cond it.said.names_blocker true (cond it.named_before true it.said.earlier_open)
+
+abbrev pub is_unexplained : Part → Bool
+is_unexplained it = negated (is_yes (explained it.said))
+
+abbrev pub answers_of : (input_complete results_known : Bool) → (parts : List Part) → Answers
+answers_of input_complete results_known parts = record {
+  input_complete = input_complete;
+  results_known = results_known;
+  all_answered = negated (finds is_unanswered parts);
+  all_approve = negated (finds is_against parts);
+  blocker_open = finds has_blocker parts;
+}
+
+-- An input that is not whole is never approved, whatever the sessions said,
+pub incomplete_blocks : (results_known : Bool) (parts : List Part)
+    → verdict (answers_of false results_known parts) ≡ Block
+incomplete_blocks results_known parts = grind_qf
+
+-- nor is a pull request with an earlier Blocker that nobody knows.
+pub lost_result_blocks : (input_complete : Bool) (parts : List Part)
+    → verdict (answers_of input_complete false parts) ≡ Block
+lost_result_blocks input_complete parts = grind_qf
+
+abbrev pub Allows : Part → Type 0
+Allows it =
+    (it.answered ≡ true) × (it.said.approves ≡ true) × (it.said.names_blocker ≡ false)
+    × (it.named_before ≡ false) × (it.said.earlier_open ≡ false)
+
+approves : (input_complete results_known unanswered against blocker : Bool)
+    → verdict (record {
+        input_complete = input_complete;
+        results_known = results_known;
+        all_answered = negated unanswered;
+        all_approve = negated against;
+        blocker_open = blocker;
+      }) ≡ Approve
+    → (input_complete ≡ true) × (results_known ≡ true) × (unanswered ≡ false)
+      × (against ≡ false) × (blocker ≡ false)
+approves input_complete results_known unanswered against blocker is = grind_qf
+
+is_approved : (input_complete results_known unanswered against blocker : Bool)
+    → input_complete ≡ true
+    → results_known ≡ true
+    → unanswered ≡ false
+    → against ≡ false
+    → blocker ≡ false
+    → verdict (record {
+        input_complete = input_complete;
+        results_known = results_known;
+        all_answered = negated unanswered;
+        all_approve = negated against;
+        blocker_open = blocker;
+      }) ≡ Approve
+is_approved input_complete results_known unanswered against blocker whole known answered for clear =
+    grind_qf
+
+allows : (it : Part)
+    → is_unanswered it ≡ false
+    → is_against it ≡ false
+    → has_blocker it ≡ false
+    → Allows it
+allows it answered for clear = grind_qf
+
+holds_nothing : (it : Part)
+    → Allows it
+    → (is_unanswered it ≡ false) × (is_against it ≡ false) × (has_blocker it ≡ false)
+holds_nothing it (answered, for, names, before, earlier) = grind_qf
+
+-- An approval says that each part was answered for, was approved, and holds no Blocker.
+pub approve_is_of_every_part : (input_complete results_known : Bool) (parts : List Part)
+    → verdict (answers_of input_complete results_known parts) ≡ Approve
+    → (input_complete ≡ true) × (results_known ≡ true)
+      × ((part : Part) → Among part parts → Allows part)
+approve_is_of_every_part input_complete results_known parts is =
+    let (whole, known, answered, for, clear) =
+      approves input_complete results_known (finds is_unanswered parts) (finds is_against parts)
+        (finds has_blocker parts) is in
+    (whole, known,
+      λ part among.
+        allows part
+          (none_counts is_unanswered parts part answered among)
+          (none_counts is_against parts part for among)
+          (none_counts has_blocker parts part clear among))
+
+-- And when each one does, the review approves: nothing else holds it.
+pub approved_if_every_part_is : (parts : List Part)
+    → ((part : Part) → Among part parts → Allows part)
+    → verdict (answers_of true true parts) ≡ Approve
+approved_if_every_part_is parts all =
+    let quiet : (part : Part) → Among part parts
+          → (is_unanswered part ≡ false) × (is_against part ≡ false)
+            × (has_blocker part ≡ false) =
+        λ part among. holds_nothing part (all part among) in
+    is_approved true true (finds is_unanswered parts) (finds is_against parts)
+      (finds has_blocker parts) refl refl
+      (none_is_found is_unanswered parts (λ part among. (quiet part among).0))
+      (none_is_found is_against parts (λ part among. (quiet part among).1))
+      (none_is_found has_blocker parts (λ part among. (quiet part among).2))
+
+abbrev pub ended_of : (input_complete : Bool) → (parts : List Part) → Ended
+ended_of input_complete parts = record {
+  input_complete = input_complete;
+  all_answered = negated (finds is_unanswered parts);
+  all_explained = negated (finds is_unexplained parts);
+}
+
+is_resumed : (input_complete unanswered unexplained : Bool)
+    → resumable (record {
+        input_complete = input_complete;
+        all_answered = negated unanswered;
+        all_explained = negated unexplained;
+      }) ≡ Yes
+    → (input_complete ≡ true) × (unanswered ≡ false) × (unexplained ≡ false)
+is_resumed input_complete unanswered unexplained is = grind_qf
+
+explains : (it : Part)
+    → is_unexplained it ≡ false
+    → (it.said.approves ≡ true) ⊎ ((it.said.names_blocker ≡ true) ⊎ (it.said.earlier_open ≡ true))
+explains it is = grind_qf
+
+-- The next review starts from one that says all that it holds against each part: a part that is not
+-- approved names a Blocker, or keeps one of an earlier review.
+pub resumed_explains_every_part : (input_complete : Bool) (parts : List Part)
+    → resumable (ended_of input_complete parts) ≡ Yes
+    → (input_complete ≡ true)
+      × ((part : Part) → Among part parts
+          → (part.said.approves ≡ true)
+            ⊎ ((part.said.names_blocker ≡ true) ⊎ (part.said.earlier_open ≡ true)))
+resumed_explains_every_part input_complete parts is =
+    let (whole, answered, all) =
+      is_resumed input_complete (finds is_unanswered parts) (finds is_unexplained parts) is in
+    (whole, λ part among. explains part (none_counts is_unexplained parts part all among))

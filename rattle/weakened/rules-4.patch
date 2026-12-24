@@ -1,10 +1,16 @@
 The code of each rule is no longer what its `specs` say.
 
 gate_acceptance: rule of gate: a change is accepted when the mutation did not run.
-merge_hold: rule of merge: a pull request is merged that no review of its head approves.
+merge_hold: rule of result: what nobody proved is what main has.
+proof_record: rule of built: a commit is proved whose tables are not those that its programs print.
+pull_review: rule of reading: less than the whole is read of a file whose lines nobody was shown.
+review_hold: rule of hold: a request that no run has answered holds nothing.
 
 Refused: gate_acceptance/src/main.rt
 Refused: merge_hold/src/main.rt
+Refused: proof_record/src/main.rt
+Refused: pull_review/src/main.rt
+Refused: review_hold/src/main.rt
 
 --- a/gate_acceptance/src/main.rt
 +++ b/gate_acceptance/src/main.rt
@@ -17,10 +23,39 @@ Refused: merge_hold/src/main.rt
      if it.undetected { Outcome::Undetected } else { Outcome::Accepted }
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -134,5 +134,5 @@
-     }
-     if !it.low_risk && !it.approved {
--        return Outcome::Unapproved;
-+        return Outcome::Merged;
-     }
-     if it.open_thread { Outcome::OpenThread } else { Outcome::Merged }
+@@ -120,5 +120,5 @@
+     ensures { result ≡ specs.result it }
+ {
+-    if it.is_judged || it.is_mains { Surface::Proved } else { Surface::Stale }
++    if it.is_judged || it.is_mains { Surface::Proved } else { Surface::Proved }
+ }
+ 
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -119,5 +119,5 @@
+     ensures { result ≡ specs.built it }
+ {
+-    if it.tables_match && it.builds_prove && it.tools_pinned { None } else { Some(Export::NotExported) }
++    if it.builds_prove && it.tools_pinned { None } else { Some(Export::NotExported) }
+ }
+ 
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -156,7 +156,4 @@
+     ensures { result ≡ specs.reading it }
+ {
+-    if !it.before_shown {
+-        return Reading::Whole;
+-    }
+     if it.same_change {
+         return Reading::Read;
+--- a/review_hold/src/main.rt
++++ b/review_hold/src/main.rt
+@@ -142,7 +142,4 @@
+     ensures { result ≡ specs.hold it }
+ {
+-    if it.asked && !it.taken_up {
+-        return Hold::Awaited;
+-    }
+     if it.running {
+         return Hold::Running;

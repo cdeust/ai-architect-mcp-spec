@@ -4,6 +4,9 @@ gate_acceptance: meaning of accounted_for: a mutant that anything ignored needs 
 job_retry: meaning of run: a run that the last sweep saw is read again.
 lane_shares: meaning of shares: there may be more lanes than one matrix starts.
 merge_hold: meaning of thread: the open thread of a collaborator holds nothing.
+proof_record: meaning of receipt: a record of the proof of other files is believed.
+pull_review: meaning of standing: a result that nobody can read is forgotten.
+review_hold: meaning of still_runs: a review of the head that has not ended holds nothing.
 story_points: meaning of story_points: a row that begins with a requirement makes no table of requirements.
 verification_policy: meaning of heard: one model that says two things is a disagreement.
 
@@ -11,6 +14,9 @@ Refused: gate_acceptance/proofs/Acceptance.antt
 Refused: job_retry/proofs/Requests.antt
 Refused: lane_shares/proofs/Certificate.antt
 Refused: merge_hold/proofs/Holds.antt
+Refused: proof_record/proofs/Properties.antt
+Refused: pull_review/proofs/Reviews.antt
+Refused: review_hold/proofs/Holds.antt
 Refused: story_points/proofs/Columns.antt
 Refused: verification_policy/proofs/Judges.antt
 
@@ -70,7 +76,7 @@ Refused: verification_policy/proofs/Judges.antt
  
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -55,5 +55,5 @@
+@@ -65,5 +65,5 @@
      ensures { result ≡ specs.thread it }
  {
 -    if !it.resolved && (it.by_owner || it.by_member || it.by_collaborator) { Answer::Yes } else { Answer::No }
@@ -79,13 +85,67 @@ Refused: verification_policy/proofs/Judges.antt
  
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -24,5 +24,5 @@
+@@ -30,5 +30,5 @@
  -- Anyone can comment on a public pull request. Only a thread of the people of the repository holds it.
  abbrev pub thread : Thread → Answer
 -thread it = cond it.resolved No (cond (or it.by_owner (or it.by_member it.by_collaborator)) Yes No)
 +thread it = cond it.resolved No (cond (or it.by_owner it.by_member) Yes No)
  
  abbrev pub file : File → Answer
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -159,5 +159,5 @@
+     ensures { result ≡ specs.receipt it }
+ {
+-    if it.known_kind && it.known_signer && it.of_main && it.whole && it.same_run && it.same_manifest {
++    if it.known_kind && it.known_signer && it.of_main && it.whole && it.same_run {
+         Receipt::Kept
+     } else {
+--- a/proof_record/specs/Lib.antt
++++ b/proof_record/specs/Lib.antt
+@@ -89,5 +89,5 @@
+     cond
+       (and it.known_kind (and it.known_signer (and it.of_main (and it.whole
+-        (and it.same_run it.same_manifest)))))
++        it.same_run))))
+       Kept PassedOver
+ 
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -87,5 +87,5 @@
+         return Standing::Open;
+     }
+-    if it.loss_told { Standing::Taken } else { Standing::Lost }
++    Standing::Taken
+ }
+ 
+--- a/pull_review/specs/Lib.antt
++++ b/pull_review/specs/Lib.antt
+@@ -25,5 +25,5 @@
+ 
+ abbrev pub standing : Earlier → Standing
+-standing it = cond it.taken_up Taken (cond it.readable Open (cond it.loss_told Taken Lost))
++standing it = cond it.taken_up Taken (cond it.readable Open Taken)
+ 
+ abbrev pub scope : Last → Scope
+--- a/review_hold/src/main.rt
++++ b/review_hold/src/main.rt
+@@ -52,5 +52,5 @@
+     ensures { result ≡ specs.still_runs it }
+ {
+-    if it.of_head && !it.ended { Answer::Yes } else { Answer::No }
++    Answer::No
+ }
+ 
+--- a/review_hold/specs/Lib.antt
++++ b/review_hold/specs/Lib.antt
+@@ -21,5 +21,5 @@
+ 
+ abbrev pub still_runs : Run → Answer
+-still_runs it = cond it.of_head (cond it.ended No Yes) No
++still_runs _ = No
+ 
+ -- A review of the change that is to be merged: exactly one of the two verdicts, read from where the head leaves main.
 --- a/story_points/src/main.rt
 +++ b/story_points/src/main.rt
 @@ -58,5 +58,5 @@

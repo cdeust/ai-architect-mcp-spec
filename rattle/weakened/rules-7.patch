@@ -1,0 +1,38 @@
+The code of each rule is no longer what its `specs` say.
+
+merge_hold: rule of landing: the gate of a base that main never had counts for main.
+proof_record: rule of tested: the proof of another commit stands for the one that was tested.
+pull_review: rule of complete: the input is whole though a file of it is cut.
+
+Refused: merge_hold/src/main.rt
+Refused: proof_record/src/main.rt
+Refused: pull_review/src/main.rt
+
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -215,7 +215,4 @@
+         return Outcome::OldRules;
+     }
+-    if it.other_base {
+-        return Outcome::OtherBase;
+-    }
+     if it.changes_its_judge {
+         return Outcome::ByHand;
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -206,5 +206,5 @@
+         return Standing::NoneProved;
+     }
+-    if it.same_commit { Standing::Stands } else { Standing::AnotherCommit }
++    Standing::Stands
+ }
+ 
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -233,5 +233,5 @@
+     ensures { result ≡ specs.complete it }
+ {
+-    if it.lists_agree && it.files_shown && !it.controls_found { Answer::Yes } else { Answer::No }
++    if it.lists_agree && !it.controls_found { Answer::Yes } else { Answer::No }
+ }
+ 

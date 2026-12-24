@@ -1,0 +1,54 @@
+The code and its `specs` say the same, and a theorem about them is false.
+
+merge_hold: meaning of landing: a gate that ran by files of the pull request counts.
+pull_review: meaning of loss_carried: a loss that nobody was told of is forgotten.
+
+Refused: merge_hold/proofs/Holds.antt
+Refused: pull_review/proofs/Reviews.antt
+
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -221,7 +221,4 @@
+         return Outcome::ByHand;
+     }
+-    if it.other_judges {
+-        return Outcome::OtherJudges;
+-    }
+     if it.is_stale { Outcome::StaleResult } else { Outcome::Merged }
+ }
+--- a/merge_hold/specs/Lib.antt
++++ b/merge_hold/specs/Lib.antt
+@@ -66,6 +66,6 @@
+         (cond it.open_thread OpenThread
+           (cond it.old_rules OldRules (cond it.other_base OtherBase
+-            (cond it.changes_its_judge ByHand (cond it.other_judges OtherJudges
+-              (cond it.is_stale StaleResult Merged)))))) Unapproved))))
++            (cond it.changes_its_judge ByHand
++              (cond it.is_stale StaleResult Merged))))) Unapproved))))
+       Closed
+ 
+@@ -84,5 +84,5 @@
+ landing it =
+     cond it.old_rules OldRules (cond it.other_base OtherBase (cond it.changes_its_judge ByHand
+-      (cond it.other_judges OtherJudges (cond it.is_stale StaleResult Merged))))
++      (cond it.is_stale StaleResult Merged)))
+ 
+ abbrev pub its_request : Pull → Said
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -323,5 +323,5 @@
+     ensures { result ≡ specs.loss_carried it }
+ {
+-    if it.results_known || it.loss_said { Answer::No } else { Answer::Yes }
++    Answer::No
+ }
+ 
+--- a/pull_review/specs/Lib.antt
++++ b/pull_review/specs/Lib.antt
+@@ -71,5 +71,5 @@
+ 
+ abbrev pub loss_carried : Telling → Answer
+-loss_carried it = cond it.results_known No (cond it.loss_said No Yes)
++loss_carried _ = No
+ 
+ abbrev pub leaves : Naming → Answer

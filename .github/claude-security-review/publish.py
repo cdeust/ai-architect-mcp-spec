@@ -345,7 +345,7 @@ def post_one(body: str) -> int:
         file.write_text(body, encoding="utf-8")
         # A closed environment: the token, the path, and a config directory of its own.
         env = {
-            "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+            "PATH": os.environ.get("PATH", os.defpath),
             "GH_TOKEN": os.environ["GH_TOKEN"],
             "GH_CONFIG_DIR": scratch,
             "GH_PROMPT_DISABLED": "1",

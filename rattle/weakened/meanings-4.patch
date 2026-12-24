@@ -1,11 +1,17 @@
 The code and its `specs` say the same, and a theorem about them is false.
 
 gate_acceptance: meaning of gate: a change is accepted when the mutation did not run.
-merge_hold: meaning of merge: a pull request is merged that no review of its head approves.
+merge_hold: meaning of result: what nobody proved is what main has.
+proof_record: meaning of built: a commit is proved whose tables are not those that its programs print.
+pull_review: meaning of reading: less than the whole is read of a file whose lines nobody was shown.
+review_hold: meaning of hold: a request that no run has answered holds nothing.
 verification_policy: meaning of held: a policy that blocks on some verdict blocks on each.
 
 Refused: gate_acceptance/proofs/Acceptance.antt
 Refused: merge_hold/proofs/Holds.antt
+Refused: proof_record/proofs/Properties.antt
+Refused: pull_review/proofs/Reviews.antt
+Refused: review_hold/proofs/Holds.antt
 Refused: verification_policy/proofs/Search.antt
 
 --- a/gate_acceptance/src/main.rt
@@ -28,22 +34,81 @@ Refused: verification_policy/proofs/Search.antt
  -- ---- The whole report, of any size
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -134,5 +134,5 @@
-     }
-     if !it.low_risk && !it.approved {
--        return Outcome::Unapproved;
-+        return Outcome::Merged;
-     }
-     if it.open_thread { Outcome::OpenThread } else { Outcome::Merged }
+@@ -120,5 +120,5 @@
+     ensures { result ≡ specs.result it }
+ {
+-    if it.is_judged || it.is_mains { Surface::Proved } else { Surface::Stale }
++    if it.is_judged || it.is_mains { Surface::Proved } else { Surface::Proved }
+ }
+ 
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -35,5 +35,5 @@
-     cond it.is_open (cond it.is_draft Draft (cond it.title_holds Title (cond it.label_holds Label
-       (cond it.changes_its_judge ByHand
--        (cond (or it.low_risk it.approved) (cond it.open_thread OpenThread Merged) Unapproved)))))
-+        (cond (or it.low_risk it.approved) (cond it.open_thread OpenThread Merged) Merged)))))
-       Closed
+@@ -40,5 +40,5 @@
+ -- what it had already.
+ abbrev pub result : Given → Surface
+-result it = cond (or it.is_judged it.is_mains) Proved Stale
++result it = cond (or it.is_judged it.is_mains) Proved Proved
  
+ -- ---- What becomes of a pull request
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -119,5 +119,5 @@
+     ensures { result ≡ specs.built it }
+ {
+-    if it.tables_match && it.builds_prove && it.tools_pinned { None } else { Some(Export::NotExported) }
++    if it.builds_prove && it.tools_pinned { None } else { Some(Export::NotExported) }
+ }
+ 
+--- a/proof_record/specs/Lib.antt
++++ b/proof_record/specs/Lib.antt
+@@ -52,5 +52,5 @@
+ abbrev pub built : Built → Option Export
+ built it =
+-    cond (and it.tables_match (and it.builds_prove it.tools_pinned)) none (some NotExported)
++    cond (and it.builds_prove it.tools_pinned) none (some NotExported)
+ 
+ abbrev pub claimed : Claimed → Export
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -156,7 +156,4 @@
+     ensures { result ≡ specs.reading it }
+ {
+-    if !it.before_shown {
+-        return Reading::Whole;
+-    }
+     if it.same_change {
+         return Reading::Read;
+--- a/pull_review/specs/Lib.antt
++++ b/pull_review/specs/Lib.antt
+@@ -38,10 +38,8 @@
+ abbrev pub reading : Change → Reading
+ reading it =
+-    cond it.before_shown
+       (cond it.same_change Read
+         (cond it.same_base
+           (cond it.modified_since (cond it.pushed_shown Pushed Whole) Whole)
+           Whole))
+-      Whole
+ 
+ abbrev pub seen : Showing → Answer
+--- a/review_hold/src/main.rt
++++ b/review_hold/src/main.rt
+@@ -142,7 +142,4 @@
+     ensures { result ≡ specs.hold it }
+ {
+-    if it.asked && !it.taken_up {
+-        return Hold::Awaited;
+-    }
+     if it.running {
+         return Hold::Running;
+--- a/review_hold/specs/Lib.antt
++++ b/review_hold/specs/Lib.antt
+@@ -42,5 +42,4 @@
+ abbrev pub hold : Reviews → Hold
+ hold it =
+-    cond (cond it.asked (cond it.taken_up false true) false) Awaited
+       (cond it.running Running (cond it.made (cond it.unanswered Unanswered
+         (cond it.moved Moved (cond it.blocked Blocked (cond it.others Others Free))))
 --- a/verification_policy/specs/Lib.antt
 +++ b/verification_policy/specs/Lib.antt
 @@ -70,5 +70,5 @@

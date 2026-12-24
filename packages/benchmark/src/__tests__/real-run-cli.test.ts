@@ -1,6 +1,7 @@
 import { spawnSync } from "node:child_process";
-import { appendFile, chmod, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
-import { join } from "node:path";
+import { readFileSync, rmSync } from "node:fs";
+import { appendFile, mkdir, readFile, readdir, rm, symlink, writeFile } from "node:fs/promises";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SpawnSubagentsActionSchema } from "@prd-gen/orchestration";
 import { loadArms } from "../real-run/plan-file.js";
@@ -11,15 +12,22 @@ import { expect, it, vi } from "vitest";
 
 import { harness, localCli, posixTest, tempDirectory } from "./real-run-cli-harness.js";
 
+// The compiled entry is bounded by this guard, which fails its case by name, and the calls of a plan by its
+// call_timeout_ms; a case has no clock of its own, which would time the host.
+// source: a hang guard, not a cost: the entry takes 1 s of processor time (2026-12-23).
+const ENTRY_GUARD_MS = 30_000;
+vi.setConfig({ testTimeout: 0 });
+
 const cwd = fileURLToPath(new URL("../../", import.meta.url));
 function cli(...args: string[]) {
   return spawnSync(process.execPath, ["dist/src/real-run/cli.js", ...args], {
-    cwd, encoding: "utf8", env: { PATH: "" },
+    cwd, encoding: "utf8", env: { PATH: "" }, timeout: ENTRY_GUARD_MS,
   });
 }
 
 it("wires process arguments, error output and exit code in the compiled entry", () => {
   const result = cli("--dry-run");
+  expect(result.error).toBeUndefined();
   expect(result.status).toBe(1);
   expect(result.stderr).toBe("Expected --plan <file.json> --out <dir>\n");
 });
@@ -363,7 +371,7 @@ posixTest("journals a timeout and removes its call directory", async () => {
 });
 posixTest("journals a failed workspace removal and runs the next arm", async () => {
   const out = await tempDirectory("bench-kept-");
-  const marker = join(out, "locked");
+  const marker = join(out, "first-workspace");
   try {
     const alias = join(out, "alias");
     await symlink(out, alias);
@@ -372,20 +380,28 @@ posixTest("journals a failed workspace removal and runs the next arm", async () 
     const file = join(out, "plan.json");
     await writeFile(file, JSON.stringify(plan));
     await writeFile(join(out, "claude"), [
-      "#!/bin/sh", '/bin/cat >/dev/null', 'if [ ! -f "$MARKER" ]; then',
-      '  /bin/mkdir locked && echo x > locked/file && /bin/chmod 000 locked',
-      '  pwd > "$MARKER"', 'fi', 'exec /bin/cat "$FIXTURE"',
+      "#!/bin/sh", '/bin/cat >/dev/null', 'if [ ! -f "$MARKER" ]; then', '  pwd > "$MARKER"', 'fi',
+      'exec /bin/cat "$FIXTURE"',
     ].join("\n"), { mode: 0o700 });
     const fixture = join(cwd, "src/__tests__/fixtures/claude-cli-result.json");
-    const result = await localCli({ PATH: out, MARKER: marker, FIXTURE: fixture }, "--i-accept-model-cost",
-      "--plan", file, "--out", alias);
+    // The removal is refused by the port that removes (production-io.ts gives it rmSync), for whichever account runs
+    // this: a folder whose mode forbids its removal refuses no removal to uid 0, which modes do not bind.
+    const refusal = (path: unknown) => `EACCES: permission denied, rmdir '${path}'`;
+    const host = harness({ PATH: out, MARKER: marker, FIXTURE: fixture }, {
+      rm(path, options) {
+        if (path === readFileSync(marker, "utf8").trim()) throw Object.assign(new Error(refusal(path)), { code: "EACCES" });
+        rmSync(path, options);
+      },
+    });
+    const result = await host.run("--i-accept-model-cost", "--plan", file, "--out", alias);
     const kept = (await readFile(marker, "utf8")).trim();
     for (const name of ["first", "second"]) {
       const dir = join(out, name);
       const row = JSON.parse(await readFile(join(dir, "rows.jsonl"), "utf8"));
       expect(row).toMatchObject({ error: null, workspace_kept: name === "first" });
       if (name === "first") expect(row.workspace_path).toBe(kept);
-      if (name === "first") expect(row.workspace_removal_error).toMatch(/EACCES|EPERM|ENOTEMPTY/);
+      if (name === "first") expect(row.workspace_removal_error).toBe(`Error: ${refusal(kept)}`);
+      expect((await readdir(dir)).filter(entry => entry.startsWith("call-"))).toEqual(name === "first" ? [basename(kept)] : []);
       const record = JSON.parse(await readFile(join(dir, "record.json"), "utf8"));
       expect(record.rows).toEqual([row]);
       expect(JSON.parse(await readFile(join(dir, "sections.json"), "utf8"))).toEqual(record.sections);
@@ -393,8 +409,6 @@ posixTest("journals a failed workspace removal and runs the next arm", async () 
     expect(result.status).toBe(1); // Both arms stop at one invocation.
     expect(await readFile(join(out, "summary.md"), "utf8")).toContain(kept);
   } finally {
-    const kept = await readFile(marker, "utf8").catch(() => "");
-    if (kept) await chmod(join(kept.trim(), "locked"), 0o700);
     await rm(out, { recursive: true, force: true });
   }
 });

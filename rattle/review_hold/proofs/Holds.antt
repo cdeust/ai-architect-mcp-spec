@@ -1,0 +1,151 @@
+-- When the reviews of a pull request leave its merge free, with any number of runs and of reviews.
+
+from Rattle.review_hold.specs use
+    Found, hold, is_blocked, is_free, is_last, is_moved, is_others, is_unanswered, leaves_free,
+    passed_over, review, reviews_of, waits
+from Rattle.review_hold.types use Awaited, Jobs, Review, Reviews, Run, Silent
+from Rattle.row_search.specs use Among
+from Rattle.row_search.specs.Lemmas.Search use
+    found_is_some_row, none_counts, none_is_found, some_row_is_found
+from Rattle.row_search.types use No, Yes
+from std.Bool use Bool, cond, false, true
+from std.Logic use ◌⊎◌
+from std.Path use refl, ◌≡◌
+
+-- ---- One attempt
+
+-- An attempt is passed over only when its budget said so: one that failed is a review without a verdict.
+pub a_failure_is_counted : (it : Jobs)
+    → passed_over it ≡ Yes
+    → (it.budget_skipped ≡ true) ⊎ ((it.budget_ended_well ≡ true) × (it.input_skipped ≡ true))
+a_failure_is_counted it is = grind_qf
+
+pub a_review_is_counted : (it : Jobs)
+    → it.budget_skipped ≡ false
+    → it.input_skipped ≡ false
+    → passed_over it ≡ No
+a_review_is_counted it budget input = grind_qf
+
+-- ---- One review
+
+-- It decides when it is the last of the head, or when no later one was given what it found.
+abbrev pub decides : Review → Bool
+decides it = cond it.last_of_head true (cond it.given_later false true)
+
+-- It is of the change that is to be merged.
+abbrev pub is_of_head : Review → Bool
+is_of_head it = cond it.last_of_head true it.of_head
+
+-- What it has to say: that verdict and no other, and of the change as it is when it speaks of the head.
+abbrev pub Allows : Review → Type 0
+Allows it =
+    (it.approves ≡ true) × (it.blocks ≡ false) × (cond (is_of_head it) it.same_base true ≡ true)
+
+-- One that a later review was given what it found of has no more say, whatever it found.
+pub an_older_review_is_silent : (it : Review)
+    → it.last_of_head ≡ false
+    → it.given_later ≡ true
+    → review it ≡ Silent
+an_older_review_is_silent it last later = grind_qf
+
+says_nothing_else : (it : Review)
+    → is_unanswered it ≡ false
+    → is_moved it ≡ false
+    → is_blocked it ≡ false
+    → is_others it ≡ false
+    → decides it ≡ true
+    → Allows it
+says_nothing_else it answered based approved others says = grind_qf
+
+holds_nothing : (it : Review)
+    → (decides it ≡ true → Allows it)
+    → (is_unanswered it ≡ false) × (is_moved it ≡ false) × (is_blocked it ≡ false)
+      × (is_others it ≡ false)
+holds_nothing it allows = by_say (decides it) refl allows where
+  by_say : (say : Bool)
+      → decides it ≡ say
+      → (decides it ≡ true → Allows it)
+      → (is_unanswered it ≡ false) × (is_moved it ≡ false) × (is_blocked it ≡ false)
+        × (is_others it ≡ false)
+  by_say false is _ = grind_qf
+  by_say true is all = let (approves, blocks, base) = all is in grind_qf
+
+-- ---- All of them
+
+-- Everything that decides allows the merge.
+abbrev pub AllAllow : Found → Type 0
+AllAllow it =
+    (cond it.asked it.taken_up true ≡ true)
+    × ((run : Run) → Among run it.runs → run.of_head ≡ true → run.ended ≡ true)
+    × ((last : Review) × Among last it.reviews × (last.last_of_head ≡ true))
+    × ((one : Review) → Among one it.reviews → decides one ≡ true → Allows one)
+
+frees : (it : Reviews)
+    → is_free (hold it) ≡ true
+    → (cond it.asked it.taken_up true ≡ true) × (it.running ≡ false) × (it.made ≡ true)
+      × (it.unanswered ≡ false) × (it.moved ≡ false) × (it.blocked ≡ false)
+      × (it.others ≡ false)
+frees it is = grind_qf
+
+is_freed : (it : Reviews)
+    → cond it.asked it.taken_up true ≡ true
+    → it.running ≡ false
+    → it.made ≡ true
+    → it.unanswered ≡ false
+    → it.moved ≡ false
+    → it.blocked ≡ false
+    → it.others ≡ false
+    → is_free (hold it) ≡ true
+is_freed it asked ran made answered based approved others = grind_qf
+
+has_ended : (it : Run) → waits it ≡ false → it.of_head ≡ true → it.ended ≡ true
+has_ended it is head = grind_qf
+
+no_wait : (it : Run) → (it.of_head ≡ true → it.ended ≡ true) → waits it ≡ false
+no_wait it ends = by_head it.of_head refl ends where
+  by_head : (head : Bool)
+      → it.of_head ≡ head
+      → (it.of_head ≡ true → it.ended ≡ true)
+      → waits it ≡ false
+  by_head false is _ = grind_qf
+  by_head true is all = let ended = all is in grind_qf
+
+-- The merge is free only if every one allows it. A review that doesn't, or a run that goes on, holds it, however many
+-- others there are.
+pub free_only_if_all_allow : (it : Found) → leaves_free it ≡ true → AllAllow it
+free_only_if_all_allow it is =
+    let (asked, ran, made, answered, based, approved, others) = frees (reviews_of it) is in
+    (asked,
+      λ run among head. has_ended run (none_counts waits it.runs run ran among) head,
+      found_is_some_row is_last it.reviews made,
+      λ one among says.
+        says_nothing_else one
+          (none_counts is_unanswered it.reviews one answered among)
+          (none_counts is_moved it.reviews one based among)
+          (none_counts is_blocked it.reviews one approved among)
+          (none_counts is_others it.reviews one others among)
+          says)
+
+-- And if every one allows it, it is free.
+pub free_if_all_allow : (it : Found) → AllAllow it → leaves_free it ≡ true
+free_if_all_allow it (asked, ran, last, allow) =
+    let quiet : (one : Review) → Among one it.reviews
+          → (is_unanswered one ≡ false) × (is_moved one ≡ false) × (is_blocked one ≡ false)
+            × (is_others one ≡ false) =
+        λ one among. holds_nothing one (allow one among) in
+    is_freed (reviews_of it) asked
+      (none_is_found waits it.runs (λ run among. no_wait run (ran run among)))
+      (some_row_is_found is_last it.reviews last.0 last.1 last.2)
+      (none_is_found is_unanswered it.reviews (λ one among. (quiet one among).0))
+      (none_is_found is_moved it.reviews (λ one among. (quiet one among).1))
+      (none_is_found is_blocked it.reviews (λ one among. (quiet one among).2))
+      (none_is_found is_others it.reviews (λ one among. (quiet one among).3))
+
+-- No review made before stands in for one that was asked for since and that no run has answered.
+pub what_was_asked_for_holds : (it : Found)
+    → it.asked ≡ true
+    → it.taken_up ≡ false
+    → hold (reviews_of it) ≡ Awaited
+what_was_asked_for_holds it asked taken = by_facts (reviews_of it) asked taken where
+  by_facts : (all : Reviews) → all.asked ≡ true → all.taken_up ≡ false → hold all ≡ Awaited
+  by_facts all is none = grind_qf

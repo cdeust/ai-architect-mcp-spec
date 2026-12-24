@@ -3,6 +3,7 @@
 Decision: docs/design/reviews-of-any-size.md."""
 
 from pathlib import Path
+from types import SimpleNamespace
 import importlib.util
 import json
 import re
@@ -128,8 +129,8 @@ class TakeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp)
             files = [(name, section(name, b"@@ -0,0 +1 @@\n+x\n")) for name in ("a", "b")]
-            earlier = [{"id": 1, "file": "b"}]
-            self.assertEqual(ns.write(files, {"a": "a", "b": "b"}, out, "", earlier), 2)
+            last = SimpleNamespace(since="", before=SimpleNamespace(blockers=[{"id": 1, "file": "b"}]))
+            self.assertEqual(ns.write(files, {"a": "a", "b": "b"}, last, out), 2)
             for part in ("0", "3", "../1", ""):
                 with self.subTest(part=part), self.assertRaises(SystemExit):
                     ns.take(out, part)
@@ -146,7 +147,8 @@ class TakeTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             files = [("a", section("a", b"@@ -0,0 +1 @@\n+" + b"x" * 600_000 + b"\n")), ("b", section("b", b"@@ -0,0 +1 @@\n+x\n"))]
             files.append(("c", section("c", b"@@ -0,0 +1,2 @@\n" + b"+y\n" * 200_000)))
-            count = ns.write(files, {"a": "a", "b": "b", "c": "c"}, Path(tmp), "", [])
+            last = SimpleNamespace(since="", before=SimpleNamespace(blockers=[]))
+            count = ns.write(files, {"a": "a", "b": "b", "c": "c"}, last, Path(tmp))
             given = [(Path(tmp) / f"parts/{part}.diff").read_bytes().split(b"\n", 2) for part in range(1, count + 1)]
             self.assertEqual([second.startswith(b"# A line here is too long") for _, second, _ in given], [True, True, False, False])
 

@@ -4,6 +4,9 @@ gate_acceptance: rule of touches: a place that ends before a changed line touche
 job_retry: rule of job: a job that somebody cancelled before it had a runner is stopped.
 lane_shares: rule of misplaced: two mutants of one span may be in two lanes.
 merge_hold: rule of check: a check that failed is one that passed.
+proof_record: rule of entry: a path is counted whatever its mode.
+pull_review: rule of admission: a head is reviewed again and nobody asked.
+review_hold: rule of passed_over: an attempt that failed is passed over.
 story_points: rule of amount: an amount counts under any header.
 verification_policy: rule of status: a check that the policy asks about has no effect when it fails.
 
@@ -11,6 +14,9 @@ Refused: gate_acceptance/src/main.rt
 Refused: job_retry/src/main.rt
 Refused: lane_shares/src/main.rt
 Refused: merge_hold/src/main.rt
+Refused: proof_record/src/main.rt
+Refused: pull_review/src/main.rt
+Refused: review_hold/src/main.rt
 Refused: story_points/src/main.rt
 Refused: verification_policy/src/main.rt
 
@@ -43,11 +49,38 @@ Refused: verification_policy/src/main.rt
  
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -38,5 +38,5 @@
+@@ -48,5 +48,5 @@
          return Kind::Missing;
      }
 -    if it.completed && it.succeeded { Kind::Passed } else { Kind::NotPassed }
 +    if it.completed { Kind::Passed } else { Kind::NotPassed }
+ }
+ 
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -78,5 +78,5 @@
+     ensures { result ≡ specs.entry it }
+ {
+-    if it.is_file || it.is_program { Entry::Counted } else { Entry::Refused }
++    if it.is_file || it.is_program { Entry::Counted } else { Entry::Counted }
+ }
+ 
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -53,5 +53,5 @@
+         return Admission::Spent;
+     }
+-    if it.head_reviewed && !it.asked_again { Admission::Reviewed } else { Admission::Review }
++    Admission::Review
+ }
+ 
+--- a/review_hold/src/main.rt
++++ b/review_hold/src/main.rt
+@@ -37,5 +37,5 @@
+     ensures { result ≡ specs.passed_over it }
+ {
+-    if it.budget_skipped || (it.budget_ended_well && it.input_skipped) { Answer::Yes } else { Answer::No }
++    if it.budget_skipped || it.input_skipped { Answer::Yes } else { Answer::No }
  }
  
 --- a/story_points/src/main.rt

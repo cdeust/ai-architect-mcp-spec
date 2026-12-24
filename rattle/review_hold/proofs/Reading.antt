@@ -1,0 +1,109 @@
+-- The reader gets each decision itself from the printed table.
+
+from Rattle.decision_table.specs use Fits, is_in_line, read
+from Rattle.decision_table.specs.Lemmas.Reading use reads_back
+from Rattle.review_hold.specs use
+    hold, hold_cells, hold_name, hold_of, hold_section, passed_over, passed_over_cells,
+    passed_over_of, passed_over_section, review, review_cells, review_of, review_section,
+    still_runs, still_runs_cells, still_runs_of, still_runs_section, table, word_name
+from Rattle.review_hold.types use
+    Approves, Awaited, Blocked, Blocks, Free, Hold, Jobs, Moved, NoVerdict, OldBase, OtherBlocks,
+    Others, Review, Reviews, Run, Running, Silent, Unanswered, Unmade, Word
+from Rattle.row_search.specs use answer_name, held, held_cells, held_section
+from Rattle.row_search.specs.Lemmas.Search use answer_name_fits, held_fits
+from Rattle.row_search.types use Tally
+from std.Bool use Bool, true
+from std.List use List, [], ◌∷◌
+from std.Option use some
+from std.Path use refl, ◌≡◌
+
+word_name_fits : (it : Word) → is_in_line (word_name it) ≡ true
+word_name_fits Silent = refl
+word_name_fits NoVerdict = refl
+word_name_fits OldBase = refl
+word_name_fits Blocks = refl
+word_name_fits OtherBlocks = refl
+word_name_fits Approves = refl
+
+hold_name_fits : (it : Hold) → is_in_line (hold_name it) ≡ true
+hold_name_fits Free = refl
+hold_name_fits Awaited = refl
+hold_name_fits Running = refl
+hold_name_fits Unmade = refl
+hold_name_fits Unanswered = refl
+hold_name_fits Moved = refl
+hold_name_fits Blocked = refl
+hold_name_fits Others = refl
+
+passed_over_fits : Fits passed_over_section
+passed_over_fits =
+    (refl, refl, refl, λ (cells : List Bool). answer_name_fits (passed_over (passed_over_of cells)))
+
+still_runs_fits : Fits still_runs_section
+still_runs_fits =
+    (refl, refl, refl, λ (cells : List Bool). answer_name_fits (still_runs (still_runs_of cells)))
+
+review_fits : Fits review_section
+review_fits =
+    (refl, refl, refl, λ (cells : List Bool). word_name_fits (review (review_of cells)))
+
+hold_fits : Fits hold_section
+hold_fits =
+    (refl, refl, refl, λ (cells : List Bool). hold_name_fits (hold (hold_of cells)))
+
+pub reads_held : (it : Tally)
+    → read held_section.name (held_cells it) table ≡ some (answer_name (held it))
+reads_held it =
+    reads_back
+      []
+      held_section
+      [ passed_over_section, still_runs_section, review_section, hold_section ]
+      (held_cells it)
+      tt
+      held_fits refl
+
+pub reads_passed_over : (it : Jobs)
+    → read passed_over_section.name (passed_over_cells it) table
+      ≡ some (answer_name (passed_over it))
+reads_passed_over it =
+    reads_back
+      [ held_section ]
+      passed_over_section
+      [ still_runs_section, review_section, hold_section ]
+      (passed_over_cells it)
+      ((refl, held_fits), tt)
+      passed_over_fits refl
+
+pub reads_still_runs : (it : Run)
+    → read still_runs_section.name (still_runs_cells it) table ≡ some (answer_name (still_runs it))
+reads_still_runs it =
+    reads_back
+      [ held_section, passed_over_section ]
+      still_runs_section
+      [ review_section, hold_section ]
+      (still_runs_cells it)
+      ((refl, held_fits), ((refl, passed_over_fits), tt))
+      still_runs_fits refl
+
+pub reads_review : (it : Review)
+    → read review_section.name (review_cells it) table ≡ some (word_name (review it))
+reads_review it =
+    reads_back
+      [ held_section, passed_over_section, still_runs_section ]
+      review_section
+      [ hold_section ]
+      (review_cells it)
+      ((refl, held_fits), ((refl, passed_over_fits), ((refl, still_runs_fits), tt)))
+      review_fits refl
+
+pub reads_hold : (it : Reviews)
+    → read hold_section.name (hold_cells it) table ≡ some (hold_name (hold it))
+reads_hold it =
+    reads_back
+      [ held_section, passed_over_section, still_runs_section, review_section ]
+      hold_section
+      []
+      (hold_cells it)
+      ((refl, held_fits), ((refl, passed_over_fits), ((refl, still_runs_fits), ((refl, review_fits),
+        tt))))
+      hold_fits refl

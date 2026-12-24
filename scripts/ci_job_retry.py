@@ -77,10 +77,14 @@ MAIN = "main"
 NO_MACHINE = "The job was not acquired by Runner"
 # The jobs that wait for others, whatever became of them, by workflow and by name, and the step
 # with which each refuses to go on without one. Failed there, it failed for the others and not
-# for the commit. test_ci_job_retry.py holds this table to the workflows.
+# for the commit. test_ci_job_retry_workflow.py holds this table to the workflows.
 AGGREGATES = {
     ("gate", "gate-linux"): "Require all producers",
     ("Pipeline", "merge"): "Require the test jobs of this run",
+    ("Pipeline", "proof of the tested commit"): "Require the jobs that say what was tested and proved",
+    ("Pipeline after merge", "pipeline / proof of the tested commit"): (
+        "Require the jobs that say what was tested and proved"
+    ),
 }
 # How a job ends that is not to be done again.
 # source: https://docs.github.com/en/rest/actions/workflow-jobs#list-jobs-for-a-workflow-run, `conclusion`

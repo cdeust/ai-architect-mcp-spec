@@ -4,6 +4,9 @@ gate_acceptance: meaning of touches: a place that ends before a changed line tou
 job_retry: meaning of job: a job that somebody cancelled before it had a runner is stopped.
 lane_shares: meaning of misplaced: two mutants of one span may be in two lanes.
 merge_hold: meaning of check: a check that failed is one that passed.
+proof_record: meaning of entry: a path is counted whatever its mode.
+pull_review: meaning of admission: a head is reviewed again and nobody asked.
+review_hold: meaning of passed_over: an attempt that failed is passed over.
 story_points: meaning of amount: an amount counts under any header.
 verification_policy: meaning of status: a check that the policy asks about has no effect when it fails.
 
@@ -11,6 +14,9 @@ Refused: gate_acceptance/proofs/Acceptance.antt
 Refused: job_retry/proofs/Requests.antt
 Refused: lane_shares/proofs/Certificate.antt
 Refused: merge_hold/proofs/Holds.antt
+Refused: proof_record/proofs/Properties.antt
+Refused: pull_review/proofs/Reviews.antt
+Refused: review_hold/proofs/Holds.antt
 Refused: story_points/proofs/Columns.antt
 Refused: verification_policy/proofs/Properties.antt
 
@@ -70,7 +76,7 @@ Refused: verification_policy/proofs/Properties.antt
  abbrev pub shares : Evidence → Outcome
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -38,5 +38,5 @@
+@@ -48,5 +48,5 @@
          return Kind::Missing;
      }
 -    if it.completed && it.succeeded { Kind::Passed } else { Kind::NotPassed }
@@ -79,13 +85,67 @@ Refused: verification_policy/proofs/Properties.antt
  
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -20,5 +20,5 @@
+@@ -26,5 +26,5 @@
  abbrev pub check : Check → Kind
  check it =
 -    cond it.is_there_once (cond it.completed (cond it.succeeded Passed NotPassed) NotPassed) Missing
 +    cond it.is_there_once (cond it.completed Passed NotPassed) Missing
  
  -- Anyone can comment on a public pull request. Only a thread of the people of the repository holds it.
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -78,5 +78,5 @@
+     ensures { result ≡ specs.entry it }
+ {
+-    if it.is_file || it.is_program { Entry::Counted } else { Entry::Refused }
++    if it.is_file || it.is_program { Entry::Counted } else { Entry::Counted }
+ }
+ 
+--- a/proof_record/specs/Lib.antt
++++ b/proof_record/specs/Lib.antt
+@@ -16,5 +16,5 @@
+ -- A link, or a commit of another repository, says where the bytes are and not which they are.
+ abbrev pub entry : Mode → Entry
+-entry it = cond it.is_file Counted (cond it.is_program Counted Refused)
++entry it = cond it.is_file Counted (cond it.is_program Counted Counted)
+ 
+ abbrev pub and : Bool → Bool → Bool
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -53,5 +53,5 @@
+         return Admission::Spent;
+     }
+-    if it.head_reviewed && !it.asked_again { Admission::Reviewed } else { Admission::Review }
++    Admission::Review
+ }
+ 
+--- a/pull_review/specs/Lib.antt
++++ b/pull_review/specs/Lib.antt
+@@ -20,5 +20,5 @@
+     cond it.pull_found
+       (cond it.budget_left
+-        (cond it.head_reviewed (cond it.asked_again Review Reviewed) Review)
++        Review
+         Spent)
+       NoPull
+--- a/review_hold/src/main.rt
++++ b/review_hold/src/main.rt
+@@ -37,5 +37,5 @@
+     ensures { result ≡ specs.passed_over it }
+ {
+-    if it.budget_skipped || (it.budget_ended_well && it.input_skipped) { Answer::Yes } else { Answer::No }
++    if it.budget_skipped || it.input_skipped { Answer::Yes } else { Answer::No }
+ }
+ 
+--- a/review_hold/specs/Lib.antt
++++ b/review_hold/specs/Lib.antt
+@@ -18,5 +18,5 @@
+ abbrev pub passed_over : Jobs → Answer
+ passed_over it =
+-    cond it.budget_skipped Yes (cond it.budget_ended_well (cond it.input_skipped Yes No) No)
++    cond it.budget_skipped Yes (cond it.input_skipped Yes No)
+ 
+ abbrev pub still_runs : Run → Answer
 --- a/story_points/src/main.rt
 +++ b/story_points/src/main.rt
 @@ -28,5 +28,5 @@

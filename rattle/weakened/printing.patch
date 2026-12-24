@@ -4,6 +4,9 @@ gate_acceptance: it reports success, whatever it wrote.
 job_retry: it reports success, whatever it wrote.
 lane_shares: it reports success, whatever it wrote.
 merge_hold: it reports success, whatever it wrote.
+proof_record: it reports success, whatever it wrote.
+pull_review: it reports success, whatever it wrote.
+review_hold: it reports success, whatever it wrote.
 story_points: it reports success, whatever it wrote.
 verification_policy: it reports success, whatever it wrote.
 
@@ -11,6 +14,9 @@ Refused: gate_acceptance/proofs/Lib.antt
 Refused: job_retry/proofs/Lib.antt
 Refused: lane_shares/proofs/Lib.antt
 Refused: merge_hold/proofs/Lib.antt
+Refused: proof_record/proofs/Lib.antt
+Refused: pull_review/proofs/Lib.antt
+Refused: review_hold/proofs/Lib.antt
 Refused: story_points/proofs/Lib.antt
 Refused: verification_policy/proofs/Lib.antt
 
@@ -45,7 +51,7 @@ Refused: verification_policy/proofs/Lib.antt
  }
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -325,4 +325,5 @@
+@@ -311,4 +311,5 @@
      ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
  {
 -    print(&output())
@@ -53,6 +59,35 @@ Refused: verification_policy/proofs/Lib.antt
 +    print(&output());
 +    0
 +}
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -230,4 +230,5 @@
+     ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
+ {
+-    print(&output())
+-}
++    print(&output());
++    0
++}
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -370,4 +370,5 @@
+     ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
+ {
+-    print(&output())
+-}
++    print(&output());
++    0
++}
+--- a/review_hold/src/main.rt
++++ b/review_hold/src/main.rt
+@@ -181,4 +181,5 @@
+     ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
+ {
+-    print(&output())
++    print(&output());
++    0
+ }
 --- a/story_points/src/main.rt
 +++ b/story_points/src/main.rt
 @@ -166,4 +166,5 @@

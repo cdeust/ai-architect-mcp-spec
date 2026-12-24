@@ -3,10 +3,10 @@
 
 Decision: docs/design/reviews-of-any-size.md.
 
-The scripts that call them find the facts; nothing here reads a file, asks GitHub or keeps a state. Every fact is a
-boolean, so each decision is a finite table: `rows` gives all of it, and a table that a proved program prints can take
-the place of the function without a change to its callers (docs/design/proved-policy-status.md did so for the status of
-the verification policy).
+The scripts that call them find the facts; nothing here asks GitHub or keeps a state. Every fact is a boolean, so each
+decision is a finite table: rattle/pull_review is proved to print it, and `ci_review_decisions.table.tsv` is what it
+printed (docs/design/proved-ci-decisions.md). A function here says what its facts mean. What it answers is said by the
+table alone.
 
   admission     whether a request for a review calls the model             (ci_review_budget.py)
   standing      what the result of an earlier review is to a later one     (ci_review_later.py)
@@ -21,14 +21,18 @@ the verification policy).
   loss_carried  whether the next review is told of a result that is lost   (.github/claude-review/publish.py)
   leaves        whether a run leaves an artifact by which it is found      (ci_review_budget.py)
 
+A fact about every file, every part or every earlier review is asked with `some`, whose steps are the table's too.
+
 Only the standard library.
 """
 
 from __future__ import annotations
 
-import inspect
-from collections.abc import Callable, Iterator
-from itertools import product
+import runpy
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+PROVED = runpy.run_path(str(HERE / "lib/proved_table.py"))["ProvedTable"](HERE / "ci_review_decisions.table.tsv")
 
 REVIEW = "review"
 NO_PULL = "no pull request"
@@ -52,6 +56,9 @@ APPROVE = "approve"
 BLOCK = "block"
 NONE = "none"
 
+# Whether something holds of some row of a list, wherever it is.
+some = PROVED.some
+
 
 def admission(*, pull_found: bool, budget_left: bool, asked_again: bool, head_reviewed: bool) -> str:
     """`review` calls the model; every other word says why no model is called.
@@ -61,11 +68,7 @@ def admission(*, pull_found: bool, budget_left: bool, asked_again: bool, head_re
     asked_again    the pull request has the label that asks for one more review
     head_reviewed  a review of this very head was made
     """
-    if not pull_found:
-        return NO_PULL
-    if not budget_left:
-        return SPENT
-    return REVIEWED if head_reviewed and not asked_again else REVIEW
+    return PROVED.answer("admission", pull_found, budget_left, asked_again, head_reviewed)
 
 
 def standing(*, taken_up: bool, readable: bool, loss_told: bool) -> str:
@@ -76,16 +79,10 @@ def standing(*, taken_up: bool, readable: bool, loss_told: bool) -> str:
     readable   the result can be read
     loss_told  a review whose result can be read has said, in a published comment, that this one is lost
     """
-    if taken_up:
-        return TAKEN
-    if readable:
-        return OPEN
-    return TAKEN if loss_told else LOST
+    return PROVED.answer("standing", taken_up, readable, loss_told)
 
 
-def scope(
-    *, result_whole: bool, results_known: bool, pushed_known: bool, pushed_shown: bool, head_moved: bool
-) -> str:
+def scope(*, result_whole: bool, results_known: bool, pushed_known: bool, pushed_shown: bool, head_moved: bool) -> str:
     """What a review reads: `since`, what the last review has not read (`reading`, for each file), or `whole`, the
     pull request again.
 
@@ -97,13 +94,10 @@ def scope(
                    does not change any more, whose whole change nobody would be given instead
     head_moved     the head is another commit than the one it read
     """
-    whole = result_whole and results_known
-    return SINCE if whole and pushed_known and pushed_shown and head_moved else WHOLE
+    return PROVED.answer("scope", result_whole, results_known, pushed_known, pushed_shown, head_moved)
 
 
-def reading(
-    *, before_shown: bool, same_change: bool, same_base: bool, modified_since: bool, pushed_shown: bool
-) -> str:
+def reading(*, before_shown: bool, same_change: bool, same_base: bool, modified_since: bool, pushed_shown: bool) -> str:
     """What a review that starts from the last one reads of a file the pull request changes: nothing more when it was
     `read`, what was `pushed` after that review, or its `whole` change.
 
@@ -119,11 +113,7 @@ def reading(
     modified_since  the file is there at both heads, and what was pushed modified it
     pushed_shown    the diff of what was pushed shows its lines: it is neither `named` nor a `cut` (`display`)
     """
-    if not before_shown:
-        return WHOLE
-    if same_change:
-        return READ
-    return PUSHED if same_base and modified_since and pushed_shown else WHOLE
+    return PROVED.answer("reading", before_shown, same_change, same_base, modified_since, pushed_shown)
 
 
 def seen(*, given_whole: bool, lines_shown: bool) -> bool:
@@ -133,7 +123,7 @@ def seen(*, given_whole: bool, lines_shown: bool) -> bool:
                  one whose lines the last review recorded as shown (`reading`)
     lines_shown  the diff of the whole change shows its lines: it is neither `named` nor a `cut` (`display`)
     """
-    return lines_shown or not given_whole
+    return PROVED.holds("seen", given_whole, lines_shown)
 
 
 def loss_carried(*, results_known: bool, loss_said: bool) -> bool:
@@ -142,7 +132,7 @@ def loss_carried(*, results_known: bool, loss_said: bool) -> bool:
     results_known  no earlier review lost its result: the Blockers it left open are known
     loss_said      this review was published, and so said which results are lost and what to do
     """
-    return not results_known and not loss_said
+    return PROVED.holds("loss_carried", results_known, loss_said)
 
 
 def display(*, known_type: bool, readable: bool, removed: bool) -> str:
@@ -154,11 +144,7 @@ def display(*, known_type: bool, readable: bool, removed: bool) -> str:
     readable    its lines, shown as text, hold no terminal control character
     removed     the pull request removes it: the default branch, where the sessions work, has its content
     """
-    if known_type:
-        return NAMED
-    if readable:
-        return SHOWN
-    return NAMED if removed else CUT
+    return PROVED.answer("display", known_type, readable, removed)
 
 
 def complete(*, lists_agree: bool, files_shown: bool, controls_found: bool) -> bool:
@@ -168,7 +154,7 @@ def complete(*, lists_agree: bool, files_shown: bool, controls_found: bool) -> b
     files_shown     no file is a `cut` (`display`)
     controls_found  the pull request holds terminal control characters, and nothing of it is given
     """
-    return lists_agree and files_shown and not controls_found
+    return PROVED.holds("complete", lists_agree, files_shown, controls_found)
 
 
 def verdict(
@@ -182,11 +168,7 @@ def verdict(
     all_approve     every part was approved
     blocker_open    a Blocker was found, or one of an earlier review is not settled
     """
-    if not input_complete or not results_known:
-        return BLOCK
-    if not all_answered:
-        return NONE
-    return APPROVE if all_approve and not blocker_open else BLOCK
+    return PROVED.answer("verdict", input_complete, results_known, all_answered, all_approve, blocker_open)
 
 
 def explained(*, approves: bool, names_blocker: bool, earlier_open: bool) -> bool:
@@ -197,7 +179,7 @@ def explained(*, approves: bool, names_blocker: bool, earlier_open: bool) -> boo
     names_blocker  it names a Blocker
     earlier_open   it was given an earlier Blocker and did not settle it
     """
-    return approves or names_blocker or earlier_open
+    return PROVED.holds("explained", approves, names_blocker, earlier_open)
 
 
 def resumable(*, input_complete: bool, all_answered: bool, all_explained: bool) -> bool:
@@ -207,7 +189,7 @@ def resumable(*, input_complete: bool, all_answered: bool, all_explained: bool) 
     all_answered    every part has an answer that satisfies the schema
     all_explained   every part says all that it holds against it (`explained`)
     """
-    return input_complete and all_answered and all_explained
+    return PROVED.holds("resumable", input_complete, all_answered, all_explained)
 
 
 def leaves(*, looked_for: bool, left_before: bool) -> bool:
@@ -218,12 +200,4 @@ def leaves(*, looked_for: bool, left_before: bool) -> bool:
     left_before  an earlier attempt of the run left it: an upload in its place takes it away first, and nothing would
                  name the run if it then failed
     """
-    return looked_for and not left_before
-
-
-def rows(decision: Callable[..., object]) -> Iterator[tuple[dict[str, bool], object]]:
-    """The whole table of a decision: every combination of its facts, with what it says."""
-    names = list(inspect.signature(decision).parameters)
-    for values in product((False, True), repeat=len(names)):
-        facts = dict(zip(names, values))
-        yield facts, decision(**facts)
+    return PROVED.holds("leaves", looked_for, left_before)

@@ -1,20 +1,19 @@
 """The resolver takes the low-risk file names from ci.json, so the workflow files
 are the same in every repository (Cortex ADR-1131, amends Cortex ADR-1126)."""
 
-import base64
 import json
 from pathlib import Path
+import sys
 import tempfile
 import textwrap
 import unittest
 
-ROOT = Path(__file__).resolve().parents[2]
-WORKFLOWS = ROOT / ".github/workflows"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from resolver_played import ROOT, WORKFLOWS, resolver
+
 REPO = "owner/any-repository"
-# source: the heredoc openers of the resolver and of the ci.json validator in
-# .github/workflows/pipeline-post-merge.yml and pipeline.yml.
-RESOLVER = "          python3 -I - <<'PY'\n"
-VALIDATOR = "          python3 - \"$GITHUB_WORKSPACE\" --github-output <<'PY'\n"
+# source: the heredoc opener of the ci.json validator in .github/workflows/pipeline.yml.
+VALIDATOR = "          python3 -I - \"$GITHUB_WORKSPACE\" --github-output <<'PY'\n"
 # source: .github/dependabot.yml of the fleet's repositories (uv, npm, cargo): the
 # names Cortex's resolver held before ADR-1131 must no longer be in its source.
 ECOSYSTEM_FILES = ("uv.lock", "pyproject.toml", "package.json", "Cargo.lock")
@@ -43,34 +42,33 @@ def commit():
 
 
 class FakeApi:
-    """document: what the default branch's ci.json parses to."""
-
-    def __init__(self, document):
-        self.document, self.gets = document, []
+    """One commit of Dependabot, and nothing else to ask for."""
 
     def records(self, path, key=None):
         assert path.endswith("/commits"), path
         return [commit()]
 
-    def request(self, method, path, body=None):
-        self.gets.append((method, path))
-        content = base64.b64encode(json.dumps(self.document).encode()).decode()
-        return {"type": "file", "encoding": "base64", "content": content}
-
 
 class ResolverReadsCiJsonTests(unittest.TestCase):
     def setUp(self):
-        self.ns = load("pipeline-post-merge.yml", RESOLVER)
+        self.ns = resolver()
         self.pr = {"number": 7, "user": {"login": "dependabot[bot]", "type": "Bot"}}
+        folder = tempfile.TemporaryDirectory()
+        self.addCleanup(folder.cleanup)
+        self.ns["CI_JSON"] = Path(folder.name, "ci.json")
 
     def low(self, listed, files):
-        return self.ns["_is_low_risk"](self.pr, REPO, FakeApi({"low_risk_files": listed}), files)
+        return self.of({"low_risk_files": listed}, files)
 
-    def test_the_names_come_from_the_default_branch_ci_json(self):
-        api = FakeApi({"low_risk_files": ["Cargo.lock"]})
-        self.assertEqual(self.ns["_low_risk_files"](REPO, api), {"Cargo.lock"})
-        # No `ref`: the contents API then reads the default branch.
-        self.assertEqual(api.gets, [("GET", f"/repos/{REPO}/contents/ci.json")])
+    def of(self, document, files=("uv.lock",)):
+        self.ns["CI_JSON"].write_text(json.dumps(document))
+        return self.ns["is_low_risk"](self.pr, lambda: files, REPO, FakeApi())
+
+    def test_the_names_come_from_ci_json_beside_the_resolver(self):
+        """The commit of main that the job took, which main is compared with right before the merge."""
+        self.assertEqual(resolver()["CI_JSON"], ROOT / "ci.json")
+        self.assertIn("ci.json", self.ns["RULE_FILES"])
+        self.assertTrue(self.low(["Cargo.lock"], ("Cargo.lock",)))
 
     def test_the_list_of_another_repository_decides(self):
         self.assertTrue(self.low(["Cargo.lock", "Cargo.toml"], ("Cargo.lock",)))
@@ -78,7 +76,7 @@ class ResolverReadsCiJsonTests(unittest.TestCase):
         self.assertFalse(self.low([], ("uv.lock",)))
 
     def test_the_resolver_source_names_no_dependency_file(self):
-        source = embedded("pipeline-post-merge.yml", RESOLVER)
+        source = self.ns.source()
         for name in ECOSYSTEM_FILES:
             self.assertNotIn(name, source)
 
@@ -86,7 +84,7 @@ class ResolverReadsCiJsonTests(unittest.TestCase):
         for document in ({}, {"unit": "true"}, ["uv.lock"], None):
             with self.subTest(document=document):
                 with self.assertRaises(self.ns["PostMergeError"]) as caught:
-                    self.ns["_is_low_risk"](self.pr, REPO, FakeApi(document), ("uv.lock",))
+                    self.of(document)
                 self.assertIn("low_risk_files: missing", str(caught.exception))
 
     def test_a_missing_key_is_not_a_merge_that_waits(self):
@@ -103,14 +101,13 @@ class ResolverReadsCiJsonTests(unittest.TestCase):
                 self.assertIn("must be a list of file names", str(caught.exception))
 
     def test_an_unreadable_ci_json_fails_the_resolver(self):
-        api = FakeApi({})
-        api.request = lambda *_: [{"name": "ci.json", "type": "dir"}]
-        with self.assertRaises(self.ns["PostMergeError"]):
-            self.ns["_low_risk_files"](REPO, api)
-        api.request = lambda *_: {"encoding": "base64", "content": "bm90IGpzb24="}
-        with self.assertRaises(self.ns["PostMergeError"]) as caught:
-            self.ns["_low_risk_files"](REPO, api)
-        self.assertIn("not valid JSON", str(caught.exception))
+        with self.assertRaisesRegex(self.ns["PostMergeError"], "^ci.json: not a file of main$"):
+            self.ns["low_risk_files"]()
+        for text in (b"not json", b"", b"\xff"):
+            with self.subTest(text):
+                self.ns["CI_JSON"].write_bytes(text)
+                with self.assertRaisesRegex(self.ns["PostMergeError"], "^ci.json: not valid JSON$"):
+                    self.ns["low_risk_files"]()
 
     def test_a_file_is_matched_by_its_whole_path_from_the_root(self):
         # As architect-os (LOW_RISK_FILES): the root's manifest, never a package's.
@@ -131,10 +128,9 @@ class ResolverReadsCiJsonTests(unittest.TestCase):
         )
 
     def test_a_person_s_pull_request_does_not_read_ci_json(self):
-        api = FakeApi({})
         person = {"number": 7, "user": {"login": "someone", "type": "User"}}
-        self.assertFalse(self.ns["_is_low_risk"](person, REPO, api, ("uv.lock",)))
-        self.assertEqual(api.gets, [])
+        # There is none, and neither git nor GitHub is asked for anything.
+        self.assertFalse(self.ns["is_low_risk"](person, None, REPO, None))
 
 
 class ContractValidatesTheKeyTests(unittest.TestCase):

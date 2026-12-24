@@ -161,13 +161,13 @@ def gathered(gh: Gh, repo: str, reviews: dict[Review, str]) -> Before:
         for review in reviews
     }
     left = [(review, results[review]) for review in reviews if says[review] == decisions.OPEN]
-    # Two reviews of one run that are both open had the same input: the later one is a session run again. What it says of
-    # that input counts.
+    # Two reviews of one run that are both open had the same input: the later one is a session run again. What it says
+    # of that input counts.
     last_answers = {review.run: result["complete"] for review, result in reversed(left)}
     blockers = {json.dumps(one, sort_keys=True): one for _, result in left for one in result["blockers"]}
     return Before(
         last=left[0][1] if left else None,
-        whole=bool(left) and all(last_answers.values()),
+        whole=bool(left) and not decisions.some(last_answers.values(), lambda whole: not whole),
         blockers=[{"id": rank, **blocker} for rank, blocker in enumerate(blockers.values(), 1)],
         lost=[review for review in reviews if says[review] == decisions.LOST],
         taken=sorted(taken | set(results)),

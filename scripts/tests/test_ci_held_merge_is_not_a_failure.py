@@ -5,32 +5,33 @@ import io
 import json
 import os
 from pathlib import Path
+import re
+import sys
 import tempfile
-import textwrap
+from types import SimpleNamespace
 import unittest
 import unittest.mock
 
-ROOT = Path(__file__).resolve().parents[2]
+import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from resolver_played import ROOT, given, resolver
+
 ENGINE = ROOT / ".github/workflows/pipeline-post-merge.yml"
 
 
-def resolver():
-    text = ENGINE.read_text()
-    source = text.split("          python3 -I - <<'PY'\n", 1)[1].split(
-        "\n          PY", 1
-    )[0]
-    namespace = {"__name__": "resolver_test"}
-    exec(compile(textwrap.dedent(source), "trusted_resolver", "exec"), namespace)
-    return namespace
-
-
-def run_main(outcome):
+def run_main(outcome, attempt="1", woken_by="workflow_run"):
     """Exit code, stdout, stderr and outputs of main() when resolve() ends in outcome."""
     ns = resolver()
+    if outcome == "git":
+        outcome = ns["GitError"]("git fetch: a\n::set-output name=run_tests::true. Run this job again")
 
-    def resolve(*_):
+    def resolve(event, repository, api, started_again):
+        assert started_again is (attempt != "1")
         if isinstance(outcome, str):
             raise ns["PostMergeError"](outcome)
+        if isinstance(outcome, Exception):
+            raise outcome
         return outcome
 
     ns["resolve"] = resolve
@@ -39,11 +40,12 @@ def run_main(outcome):
         event.write_text(json.dumps({}))
         output.write_text("")
         env = {
-            "GITHUB_EVENT_NAME": "workflow_run",
+            "GITHUB_EVENT_NAME": woken_by,
             "GITHUB_EVENT_PATH": str(event),
             "GITHUB_REPOSITORY": "o/r",
             "GH_TOKEN": "t",
             "GITHUB_OUTPUT": str(output),
+            "GITHUB_RUN_ATTEMPT": attempt,
         }
         out, err = io.StringIO(), io.StringIO()
         with (
@@ -55,16 +57,58 @@ def run_main(outcome):
         return code, out.getvalue(), err.getvalue(), output.read_text()
 
 
+# What GitHub has for a run that the gate of a pull request woke, once that gate passed. The one that its review woke
+# has another event: the review is started by a run too (.github/workflows/claude-review.yml).
+WOKEN = {
+    "github.event_name": "workflow_run",
+    "github.event.workflow_run.event": "pull_request",
+    "github.event.workflow_run.conclusion": "success",
+}
+OPERATORS = {"&&": " and ", "||": " or ", "!cancelled()": " True "}
+FUNCTIONS = {"contains": lambda row, one: one in row, "fromJSON": json.loads}
+
+
+def holds(condition, known):
+    """Whether the `if:` of a job holds, for what is `known`; it fails on what it does not know how to read."""
+
+    def word(match):
+        name = match[0]
+        if name.startswith("'") or name in ("==", "!=", *FUNCTIONS):
+            return name
+        return OPERATORS[name] if name in OPERATORS else repr(known[name])
+
+    condition = condition.strip().removeprefix("${{").removesuffix("}}")
+    return eval(re.sub(r"'[^']*'|&&|\|\||[=!]=|!cancelled\(\)|[a-z][\w.-]*", word, condition), {"__builtins__": {}, **FUNCTIONS})
+
+
+def jobs_that_run(outputs, failed=(), **woken):
+    """The jobs of the workflow that GitHub runs when the resolver ends green with these outputs. One without a status
+    check of its own runs only when all that it needs succeeded.
+    source: docs.github.com, "Evaluate expressions in workflows and actions", "Status check functions"."""
+    results, known = {}, {**WOKEN, **{f"github.event.workflow_run.{name}": said for name, said in woken.items()}}
+    for name, job in yaml.safe_load(ENGINE.read_text())["jobs"].items():
+        needs = job.get("needs", [])
+        needs = [needs] if isinstance(needs, str) else needs
+        condition = job.get("if", "")
+        due = "!cancelled()" in condition or all(results[need] == "success" for need in needs)
+        runs = due and (not condition or holds(condition, known))
+        results[name] = ("failure" if name in failed else "success") if runs else "skipped"
+        known[f"needs.{name}.result"] = results[name]
+        # A job that wrote no output, and one that did not run, has the empty string for each.
+        for output in job.get("outputs", {"proved": None}):
+            known[f"needs.{name}.outputs.{output}"] = outputs.get(output, "")
+    return [name for name, result in results.items() if result != "skipped"]
+
+
 WAITS = (
     "merge held: gate has not succeeded on this head",
     "merge held: no Claude review ran on this head",
-    "merge held: the last request for a Claude review of this head has no review yet, run it again if none starts",
+    "merge held: the last request for a Claude review of this head has no review yet. Run the request again",
     "merge held: a Claude review of this head has not ended",
     "merge held: Claude review verdict is block",
-    "merge held: the last Claude review of this head gave no verdict, run it again",
-    "merge held: the last Claude review of this head read it from another base, run it again",
+    "merge held: the last Claude review of this head gave no verdict. Run it again",
+    "merge held: the last Claude review of this head read it from another base. Run it again",
     "merge held: a Claude review of another head of this pull request was made since the last one ",
-    "merge held: this head and main conflict, merge main into the branch",
     "merge held: the PR changes what judges pull requests, and the owner merges it by hand: ",
     "PR head advanced after testing",
 )
@@ -80,15 +124,80 @@ class HeldMergeTests(unittest.TestCase):
                 self.assertEqual((err, outputs), ("", ""))
 
     def test_every_waiting_reason_of_the_resolver_is_covered(self):
-        source = ENGINE.read_text()
+        ns = resolver()
+        says = given(why="why", other_base="another base", old_rules=["a.py", "b"])
+        it = SimpleNamespace(given=says, settling=lambda: "1 open review thread(s): a:1")
+        for it.reviews in (SimpleNamespace(hold=hold) for hold in ns["claude_verdict"].HOLDS):
+            self.assertTrue(ns["HOLDS"]["unapproved"](it).startswith("merge held: "))
+        says = {outcome: say(it) for outcome, say in ns["HOLDS"].items()}
+        self.assertEqual(
+            {outcome for outcome, said in says.items() if said.startswith(ns["WAITING"])},
+            {"by_hand", "unapproved", "open_thread", "other_base", "other_judges", "stale"},
+        )
+        # Beside what the table says, two things that GitHub says hold a merge.
+        source = ns.source()
+        table = source[source.index("HOLDS = {") : source.index("\n}\n", source.index("HOLDS = {"))]
+        self.assertEqual(
+            set(re.findall(r'"(merge held: [^"{]*)', source.replace(table, ""))),
+            {
+                "merge held: gate has not succeeded on this head",
+                "merge held: GitHub refused the merge (",
+            },
+        )
         for reason in WAITS:
-            self.assertIn(f'"{reason}"', source)
-        held = set(__import__("re").findall(r'"(merge held: [^"]+)"', source))
-        # The refused PUT is held with GitHub's own words after it, and the open
-        # threads with their count and their places (f-strings).
-        self.assertEqual(held, {r for r in WAITS if r.startswith("merge held:")}
-                         | {"merge held: GitHub refused the merge ({exc})",
-                            "merge held: {len(settling)} open review thread(s): "})
+            self.assertIn(reason.removeprefix("merge held: ").rstrip(" "), re.sub(r'"\n\s+"', "", source))
+
+    def test_what_asks_for_a_new_head_says_all_that_it_needs(self):
+        """One who pushes and waits for the gate alone would wait for ever: the approval was of the head before."""
+        ns = resolver()
+        it = SimpleNamespace(given=given(why="why", other_base="another base"))
+        for outcome in ("stale", "other_base", "other_judges"):
+            with self.subTest(outcome):
+                said = ns["HOLDS"][outcome](it)
+                self.assertIn("erge main into the branch", said)
+                self.assertIn("The new head then needs a gate and a Claude review of its own, with its approval", said)
+                self.assertIn("a branch that has had its three reviews goes on as a new one", said)
+        guidance = (ROOT / "docs/agent-guidance.md").read_text()
+        self.assertIn("\n## CI contract for agents and routines\n", guidance)
+        self.assertIn("\n2. **Three reviews per branch.**", guidance)
+        self.assertIn("\n3. **Budget spent without an approve on the head: a new branch.**", guidance)
+
+    def test_only_the_end_of_a_run_wakes_it(self):
+        """The event of any other names no run of a gate or of a review."""
+        merged = {"tested_sha": "d" * 40, "run_tests": "true", "pr_number": "7", "reason": "why"}
+        for woken_by, code in (("workflow_run", 0), ("push", 1), ("workflow_dispatch", 1)):
+            with self.subTest(woken_by):
+                ended, _, err, outputs = run_main(merged, woken_by=woken_by)
+                self.assertEqual((ended, bool(outputs)), (code, code == 0))
+                self.assertEqual("resolver requires workflow_run" in err, code == 1)
+
+    def test_a_name_with_a_line_break_is_no_command_of_the_runner(self):
+        # A name of a file of the pull request: what follows a line break would be read as an output of the step.
+        name = "a%b\r\n::set-output name=tested_sha::" + "d" * 40
+        for reason, stream in (("merge held: ", 1), ("source ", 2)):
+            with self.subTest(reason=reason):
+                printed = run_main(reason + name)[stream]
+                self.assertIn(reason + "a%25b%0D%0A::set-output name=tested_sha::", printed)
+                self.assertFalse([line for line in printed.splitlines() if line.startswith("::set-output")])
+
+    def test_what_is_observed_of_the_receipt_is_one_line_too(self):
+        # It quotes what `gh attestation verify` printed.
+        with (
+            unittest.mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}),
+            contextlib.redirect_stdout(io.StringIO()) as printed,
+        ):
+            tested_receipt = next(one for one in resolver().modules if one.__name__ == "tested_receipt")
+            tested_receipt._report("SEC-009 receipt: invalid (a\n::add-mask::b)")
+        self.assertEqual(printed.getvalue(), "SEC-009 receipt: invalid (a%0A::add-mask::b)\n")
+
+    def test_an_error_of_git_fails_the_run_on_one_line(self):
+        """A run that waits is green, and nothing would wake this one: git said nothing of the pull request."""
+        command = "git fetch: a\n::set-output name=run_tests::true"
+        for error in ("git", ValueError(command), OSError(command)):
+            with self.subTest(error=repr(error)):
+                code, out, err, outputs = run_main(error)
+                self.assertEqual((code, outputs), (1, ""))
+                self.assertIn("post-merge: git fetch: a%0A::set-output", err)
 
     def test_any_other_refusal_still_fails(self):
         for reason in (
@@ -103,24 +212,6 @@ class HeldMergeTests(unittest.TestCase):
                 self.assertIn(f"post-merge: {reason}", err)
                 self.assertEqual(outputs, "")
 
-    def test_a_reason_is_one_line_of_the_log_whatever_it_quotes(self):
-        # A line that starts with `::` is a command of the runner, on either stream.
-        quoted = "a\n::set-output name=run_tests::true\r\n::add-mask::b%0A"
-        said = "a%0A::set-output name=run_tests::true%0D%0A::add-mask::b%250A"
-        _, out, _, _ = run_main(f"merge held: {quoted}")
-        self.assertEqual(out.splitlines()[0], f"::notice title=Merge not made::merge held: {said}")
-        _, _, err, _ = run_main(quoted)
-        self.assertEqual(err, f"post-merge: {said}\n")
-
-    def test_what_is_observed_of_the_receipt_is_one_line_too(self):
-        # It quotes what `gh attestation verify` printed.
-        with (
-            unittest.mock.patch.dict(os.environ, {"GITHUB_STEP_SUMMARY": ""}),
-            contextlib.redirect_stdout(io.StringIO()) as printed,
-        ):
-            resolver()["_report"]("SEC-009 receipt: invalid (a\n::add-mask::b)")
-        self.assertEqual(printed.getvalue(), "SEC-009 receipt: invalid (a%0A::add-mask::b)\n")
-
     def test_a_merge_still_writes_its_outputs(self):
         result = {
             "tested_sha": "c" * 40,
@@ -128,16 +219,29 @@ class HeldMergeTests(unittest.TestCase):
             "pr_number": "7",
             "reason": "x",
         }
-        code, _, _, outputs = run_main(result)
-        self.assertEqual(code, 0)
-        self.assertIn("pr_number=7\n", outputs)
+        for attempt in ("1", "2", "10"):
+            with self.subTest(attempt=attempt):
+                code, _, _, outputs = run_main(result, attempt)
+                self.assertEqual(code, 0)
+                self.assertIn("pr_number=7\n", outputs)
 
     def test_no_job_runs_after_a_waiting_resolver(self):
-        text = ENGINE.read_text()
-        closer = text.split("\n  close-issues:\n", 1)[1].split("\n    runs-on:", 1)[0]
-        self.assertIn("needs.resolve.outputs.pr_number != ''", closer)
-        contract = text.split("\n  contract:\n", 1)[1].split("\n    runs-on:", 1)[0]
-        self.assertIn("needs.resolve.outputs.run_tests == 'true'", contract)
+        """Whatever its place in the file: one that ran would find nothing to test, and end the run red."""
+        self.assertEqual(jobs_that_run({}), ["resolve"])
+        self.assertEqual(jobs_that_run({}, event="workflow_run"), ["resolve"])
+        for change in ({"event": "push"}, {"conclusion": "failure"}):
+            self.assertEqual(jobs_that_run({}, **change), [])
+        merged = {"pr_number": "7", "run_tests": "false"}
+        self.assertEqual(jobs_that_run(merged), ["resolve", "close-issues"])
+        every = list(yaml.safe_load(ENGINE.read_text())["jobs"])
+        self.assertEqual(jobs_that_run({**merged, "run_tests": "true"}), [it for it in every if it != "proof-record"])
+
+    def test_a_proof_that_failed_is_said_and_tags_nothing(self):
+        ran = jobs_that_run({"pr_number": "7", "run_tests": "true"}, failed=("proofs",))
+        self.assertIn("proof-stands", ran)
+        # That job ends red: it is given the result of the proof (test_ci_rattle_workflows.py).
+        ran = jobs_that_run({"pr_number": "7", "run_tests": "true"}, failed=("proofs", "proof-stands"))
+        self.assertNotIn("tag", ran)
 
 
 if __name__ == "__main__":

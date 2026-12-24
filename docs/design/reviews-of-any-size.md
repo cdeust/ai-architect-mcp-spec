@@ -4,9 +4,9 @@
 - **Decided by:** cdeust. A limit set by hand is a cause of failure at scale: "if the solution
   works for one user and not for 1,000, the code is bad".
 - **Applies to:** `claude-review-request.yml`, `claude-review.yml`,
-  `claude-security-review.yml`, the resolver in `pipeline-post-merge.yml`;
-  `scripts/ci_review_*.py`; `.github/claude/answer.py`; `.github/claude-review/`;
-  `.github/claude-security-review/`.
+  `claude-security-review.yml`; `scripts/ci_review_*.py`; `.github/claude/answer.py`;
+  `.github/claude-review/`, with the resolver of the merges; `.github/claude-security-review/`;
+  the programs `rattle/pull_review` and `rattle/review_hold`.
 - **Comes from:** architect-os, `docs/design/journal/429.md`, by way of
   ai-architect-mcp-codebase, whose ADR-0065 is this decision there. The review files of the
   two repositories differ only in the names they cite and in what "What differs" lists.
@@ -73,20 +73,22 @@
    run lost its result and what to do. The review after it starts from there. A review that
    could not be published has told nobody, and the next one says it.
 10. **The owner merges by hand what changes the judge.** A pull request cannot change its own
-   verdict, but the resolver held only `claude-review.yml`: it could have merged a change of the
-   scripts that every later verdict comes from. It now holds a pull request that changes one of
-   these, and names it:
+   verdict, but of the review the resolver held `claude-review.yml` alone: it could have merged a
+   change of the scripts that every later verdict comes from. It now holds a pull request that
+   changes one of these, and names it:
    - both reviews: their workflows, programs, prompts, shapes and settings;
    - what Claude Code reads by itself, in any folder, new files too: `CLAUDE.md`,
      `CLAUDE.local.md`, `AGENTS.md`, `.claude/`;
    - what the sessions are told to read, and the documents those texts name: `REVIEW.md`,
      `CONTRIBUTING.md`, `SECURITY.md`, `docs/ASSURANCE-CASE.md`, `docs/agent-guidance.md`,
      `docs/design/proved-ci-decisions.md` and this file;
-   - the merge: its two workflows, its table, what reads it, and `low_risk_files` in `ci.json`,
-     which says what merges without a review.
+   - the merge: its two workflows, the resolver, its tables, what reads them, and
+     `low_risk_files` in `ci.json`, which says what merges without a review.
 
-   The list is in `.github/claude-review/merge_hold.py`. It gives the third fact of the question
-   `file` of the proved table, `review_workflow`, whose rule does not change. A test finds the
+   The list is in `.github/claude-review/merge_hold.py`. It gives one fact of the question `file`
+   of the proved table, `judges_later`, which took the place of the name of that one workflow.
+   What the gate runs of the pull request itself, what runs the proofs and what Python runs
+   compiled were held before ([the others](proved-ci-decisions.md)). A test finds the
    files again, from the workflows, from what their programs load and from the documents their
    texts name, and fails when one is not held. `README.md` is left out: `REVIEW.md` names its
    generated blocks as what not to report, and takes no rule from it. `pipeline.yml` and the
@@ -95,8 +97,10 @@
 11. **What a merge changes is read from the merge.** The resolver fetches `main` and the head
    without the content of their files, makes the merge with `git merge-tree`, and compares its
    tree with `main` as it is now. Nothing is checked out. The number of files changes nothing.
-   Nothing asks the branch to follow `main`: a late pull request merges, as the owner ruled on
-   29 October 2026. `git merge-tree` gives the tree that GitHub committed for each of the 367
+   Being behind `main` holds nothing, as the owner ruled on 29 October 2026. One case waits: `main`
+   and the pull request both changed what decides since its gate, so nobody proved the two
+   together ([a merge is judged on its result](proved-ci-decisions.md)). `git merge-tree` gives the
+   tree that GitHub committed for each of the 367
    squash merges of this repository, and for each of the 370 of ai-architect-mcp-codebase (23
    December 2026).
 12. **A text of a pull request is one line of a log.** The runner takes a line that starts with
@@ -128,13 +132,20 @@
     can leave one, so the title, the event, the branch and the file still say what is a review. An
     attempt never takes the place of an artifact that one before it left: GitHub deletes the first
     before it writes the second.
+15. **What can change before a merge is read twice.** GitHub binds a merge to the head and to
+    nothing else. A label, a thread, a new title or another base can come while the reviews are read
+    and git makes the merge. So right before the request the resolver reads these once more, with
+    `main` as it is then, and asks the tables again. What the reviews say of the head is kept: it is
+    what takes the time.
 
-### Decisions, each a function of named facts
+### Decisions, each proved
 
-`scripts/ci_review_decisions.py` holds all but the last two and asks nothing of anybody. Those
-two are in the resolver. The facts are booleans, so each function is
-a finite table that a proved program can print, as in
-[the status of the verification policy](proved-policy-status.md).
+The facts are booleans, so each decision is a finite table. Two programs proved with Rattle print
+them, by the method of [the decisions of the CI](proved-ci-decisions.md): `rattle/pull_review` those
+that the scripts read through `scripts/ci_review_decisions.py`, and `rattle/review_hold` the last
+four, which the resolver reads through `.github/claude-review/claude_verdict.py`. No script holds a
+second rule: whether some part, some file or some review counts is asked of the same tables, row by
+row.
 
 | Decision | Facts | Says |
 |---|---|---|
@@ -150,10 +161,14 @@ a finite table that a proved program can print, as in
 | `loss_carried` | `results_known`, `loss_said` | whether the next review is told which results are lost |
 | `leaves`, for a name | `looked_for`, `left_before` | whether the run leaves an artifact of this name |
 | `standing`, for an earlier review | `taken_up`, `readable`, `loss_told` | `taken` (another review answers for it), `open` or `lost` |
-| `_passed_over`, for an attempt of a run | `budget_skipped`, `budget_ended_well`, `input_skipped` | whether it made no review on purpose |
-| `_review_hold` | `awaited`, `running`, `made`, `answered`, `same_base`, `approves`, `others_approve` | empty, or why the merge waits |
+| `passed_over`, for an attempt of a run | `budget_skipped`, `budget_ended_well`, `input_skipped` | whether it made no review on purpose |
+| `still_runs`, for a run | `of_head`, `ended` | whether the merge waits for its end |
+| `review`, for the last review of a run | `last_of_head`, `given_later`, `of_head`, `approves`, `blocks`, `same_base` | what it says of the merge, or `silent` |
+| `hold` | `asked`, `taken_up`, `running`, `made`, and whether some review says `unanswered`, `moved`, `blocked` or `others` | `free`, or why the merge waits |
 
-What follows from them:
+What follows from them. The theorems of `proofs/Reviews.antt` and `proofs/Holds.antt` say it for any
+number of parts, files, results, runs and reviews, where it follows from the decisions alone. The
+tests named below say the rest, on real histories:
 
 - An input that is not whole gives `block`, whatever the sessions answer. So does an earlier
   review whose result cannot be read, until one published review has said so.
@@ -177,8 +192,8 @@ What follows from them:
   others. Any other attempt after an approval takes its place, with a verdict or without one.
 - The next review is given every Blocker found by a result that can be read, but those that a
   review that was given them settled. The order in which the runs answer changes nothing.
-- A Blocker that a session found, and that it does not see when it is started again, still blocks, and
-  is given to the next review: the second attempt was not told of it. This may give a session a
+- A Blocker that a session found, and that it does not see when it is started again, still blocks,
+  and is given to the next review: the second attempt was not told of it. This may give a session a
   Blocker already dealt with. It never hides one.
 - A head whose last request got no run waits, whatever an older review said. A run leaves a name
   once, whatever its attempts.
@@ -229,9 +244,17 @@ From ai-architect-mcp-codebase:
   its working directory. The copy of the pull request is under `review-input/`, as data.
 - **A failed session says why.** One fixed word (`RATE_LIMIT`, `AUTH`, …) reaches the public log,
   never the trace, which can hold prompts. It was here before, and stays.
-- **The hold of a changed judge is a question of a proved table.** It was here for
-  `claude-review.yml` and now covers every file of the judge. In ai-architect-mcp-codebase it is a
-  function of the resolver.
+- **More of the resolver is in a table.** What one review says of the merge (`review`) and whether
+  a run of a review goes on (`still_runs`) are rows here, so the theorem of `hold` is about the runs
+  and the reviews themselves. In ai-architect-mcp-codebase the resolver works these facts out.
+- **The theorems go through the list of the earlier results, and the approval both ways.** A review
+  starts from the last one only when nothing is wrong with any of them, and it approves as soon as
+  every part does.
+- **The resolver loads `scripts/ci_review_runs.py`**, which says what a run of a review is, where
+  ai-architect-mcp-codebase has a second copy of it.
+- **Each program is started from its own path and loads the ones beside it by theirs.** No folder is
+  a place where Python looks for a module. ai-architect-mcp-codebase starts its programs by one
+  more, `ci_start.py`, for the same end.
 - **Only `claude[bot]` may trigger the action**, as before.
 
 ### What was removed
@@ -269,9 +292,9 @@ From ai-architect-mcp-codebase:
   only show the gap, both in `test_ci_review_judges.py`: `main` takes the branch's change of a judge
   from another pull request, then takes it back; or `main` moves a file the branch changes to a
   place that judges. In both, the old merge changes no judge and the one of today does.
-- *To hold a pull request when a judge moved on `main` since that merge.* It closes the gap, but each
-  such move makes every open pull request late. The owner's rule forbids it, and the merge itself
-  gives the answer.
+- *To hold a pull request when a judge moved on `main` since that merge.* It closes the gap, but
+  each such move makes every open pull request late. The owner's rule forbids it, and the merge
+  itself gives the answer.
 - *`low_risk_files` in a file of its own.* The contract of `ci.json` requires the key there, in this
   repository and in zetetic-team-subagents. The value is held where it is.
 - *An extension to recognise an image.* The author chooses the name. The first bytes must agree
@@ -283,7 +306,7 @@ From ai-architect-mcp-codebase:
 
 An automated security review read each version, in ai-architect-mcp-codebase, on 23 December
 2026. Each finding was reproduced on real commits, or on the runs GitHub would give, before
-its fix. The fixes and their tests are the same here.
+its fix. The fixes are the same here, and the tests that show them.
 
 | Finding | The scenario that failed | Root cause, and what holds now |
 |---|---|---|
@@ -296,7 +319,7 @@ its fix. The fixes and their tests are the same here.
 | A loss nobody was told of | Run 1 loses its result; the answers of run 2 are refused; run 3 finds the result of run 2 and approves | The result of run 2 did not say what was lost. It names those runs now, and run 3 blocks, or takes their result when they give one again |
 | An image made a script | The last review saw `x.png` as an image, by its name. A push makes it a program, or changes one line and with it its type. What was pushed shows that one line, so the others count as read | What was pushed was asked whether it shows its lines, the review before it was not. `reading` has the fact `before_shown` too |
 | A file that counts as shown because it would be today | The scripts learn to show a kind of file between two reviews. The diff of the last review, made again, shows it, so what no session was given counts as read | The fact was worked out again instead of recorded. The result holds it now, for each file, with the versions compared |
-| A change of the judge merged by the resolver | `publish.py` loads `scripts/ci_review_decisions.py`. A pull request changes that table, the review approves, and the resolver merges it: every later verdict comes from the new table | The list named one workflow. `JUDGES` has every file, and a test finds them in the workflows |
+| A change of the judge merged by the resolver | `publish.py` loads `scripts/ci_review_decisions.py`. A pull request changes that table, the review approves, and the resolver merges it: every later verdict comes from the new table | The list named one workflow of the review. `JUDGES` has every file, and a test finds them in the workflows |
 | The list of what merges without a review, widened | `ci.json` was not a judge. A pull request adds `main.ts` to `low_risk_files`, and the resolver merges it | The list the resolver reads is held by value |
 | Instructions in a folder | A new `packages/CLAUDE.md` says to approve. Claude Code reads it when it reads that folder | `CLAUDE.md`, `CLAUDE.local.md`, `AGENTS.md` and `.claude/` are held in every folder |
 | A rule the judge is sent to | `REVIEW.md` and the prompts send a session to `CONTRIBUTING.md` or `docs/ASSURANCE-CASE.md`, which nothing held | The test follows the documents the texts name |
@@ -304,7 +327,7 @@ its fix. The fixes and their tests are the same here.
 | An older approval, again | The first form of point 14 found only the runs that had filed themselves. Run 1 approves; run 2, asked with the label, gets no machine, or its budget fails: no artifact names it, and run 1 decided | The request of the head is what is waited for. A run that failed after it answered gives no verdict, and holds |
 | A verdict on another diff | The pull request goes to a branch that holds most of it after its budget was counted, is reviewed on what is left, then goes back to `main` | The writer of the input refuses another base, before and after. The verdict names the start of its diff |
 | A command in the name of a file | `.github/claude/a⏎::set-output …` is held, and its name is printed as two lines | Names are written as JSON, and no line end is left in a line |
-| A judge changed behind an old merge | The two histories above: the merge GitHub made shows no judge, the one it would make does | The merge is made at the tip of `main`, right before it is asked for. This repository read the list of files, which shows neither |
+| A judge changed behind an old merge | The two histories above: the merge GitHub made shows no judge, the one it would make does | The merge is made at the tip of `main`, right before it is asked for |
 | A block passed over | Run 1 approves; run 2, asked with the label, blocks; the label is taken off and run 2 is started again: its budget finds a head already reviewed, and the resolver, which kept the last attempt of each job, passed over the whole run and fell back to run 1 | Each attempt is read. The one before still stands |
 | A review ordered by the birth of its run | Runs 1 and 2 approve a head; run 1 is started again and finds a Blocker; the next review started from run 2, the last created, and never heard of it | Ordered by when the model ran, then by no order at all: see the next one |
 | A Blocker hidden by a session run again | Run 1 approves; run 2, asked with the label, blocks; one session of run 1 is run again and approves. Run 1 answered last, so the next review started from it, and was not given the Blocker of run 2 | An order of time does not say which review knew of which. Each result names the reviews it answers for, and `standing` keeps every other one open. Playing every history found one more: an attempt whose input was refused wrote a result in the place of the review before it |
@@ -348,12 +371,13 @@ The tests run on real git repositories, without a model and without the network:
   810 KB, in characters of two to four bytes, is there whole, in lines of 25,000 bytes at most.
 - `test_ci_review_later.py`: a merge of `main` in both ways, a base that moved, a rename, a change
   of mode, a script pushed over an image, an image made a script, 2,000 files left to read, 200
-  reviews without a result, a record that says something else than the scripts of today would show, and
-  results that name each other in every way.
+  reviews without a result, a record that says something else than the scripts of today would show,
+  and results that name each other in every way.
 - `test_ci_review_history.py`: every history of three attempts of any runs, 3,515 of them, and 60 of
   fifteen drawn at random, with six ends for a review, a last job run again and an input that is
   refused. What the next review is given is held to an account kept apart, which reads no result,
-  and so is the verdict of each attempt. The history of the last finding is played with the budget, git and the input.
+  and so is the verdict of each attempt. The history of the last finding is played with the budget,
+  git and the input.
 - `test_ci_review_every_line.py`: 576 files at two reviews, one for each combination of six kinds in
   the pull request (absent, two images, an image that is a program, a script with a NUL byte, a
   script) and four of them on the base. Every line the second diff adds or takes away was given to a
@@ -364,18 +388,23 @@ The tests run on real git repositories, without a model and without the network:
   all posted, each comment within GitHub's limit.
 - `test_ci_review_chain.py`: several reviews of one pull request, from the input to the verdict,
   with only the answers of the model made up.
-- `test_ci_review_decisions.py`: every row of the eleven tables of the scripts.
-  `test_ci_review_dictates_merge.py`: every row of the resolver's two, forged runs, 40 runs after an
-  approval, 40 attempts passed over after a block, every history of four attempts of a head and of three
-  attempts of two heads, and the same requests with no review of others and with 2,500.
-- `test_ci_review_judges.py`: on real git repositories, thirteen ways to change a judge, nine files
-  Claude Code reads by itself, one judge among 3,001 other files, a `main` that moves its judges three
-  times, the two histories an old merge hides, and attributes of the pull request that would choose how
-  git merges. `test_ci_merge_rule.py`: the resolver holds a pull request that touches one, and names it.
-- `test_ci_review_judge_list.py`: the search for the files that judge, and what it misses when a name is
-  taken out of the list.
-- `test_ci_review_log_lines.py`, `test_ci_held_merge_is_not_a_failure.py`: line ends in the answer of the
-  registry, in the reasons of the resolver and in what it observes of a receipt.
+- `rattle/pull_review` and `rattle/review_hold`: the theorems of the table above, proved in the job
+  `gate-linux-proofs`, and each section made wrong twice, once in its rule and once in its meaning.
+  Rattle has to refuse each ([how](proved-ci-decisions.md)).
+- `test_ci_review_decisions.py`: every row of the twelve tables of the scripts, against the rule
+  written a second way. `test_ci_review_dictates_merge.py`: forged runs, 40 runs after an
+  approval, 40 attempts passed over after a block, every history of four attempts of a head and of
+  three attempts of two heads, and the same requests with no review of others and with 2,500.
+- `test_ci_review_judges.py`: on real git repositories, from the event to the request that merges:
+  thirteen ways to change a judge, nine files Claude Code reads by itself, a `main` that moves its
+  judges three times, the two histories an old merge hides, a branch that takes back what `main`
+  changed, and attributes of the pull request that would choose how git merges.
+  `test_ci_merge_result.py`: one judge among 3,001 other files. `test_ci_review_wakes_resolver.py`:
+  what changes between the two readings of a pull request.
+- `test_ci_review_judge_list.py`: the search for the files that judge, and what it misses when a
+  name is taken out of the list.
+- `test_ci_review_log_lines.py`, `test_ci_held_merge_is_not_a_failure.py`: line ends in the answer
+  of the registry, in the reasons of the resolver and in what it observes of a receipt.
 - `test_ci_review_workflow.py`, `test_ci_review_policy.py`: permissions, secrets, checkouts and
   names of both files; the policy; the word a failed session leaves.
 
@@ -387,12 +416,11 @@ of 5,000 files and 500,000 lines (23 MB) takes 1.2 seconds, without the network,
 
 - **No such review has run on GitHub in this repository yet.** The files take effect once they are
   on `main`. The first pull request after the merge shows it.
-- The thirteen decisions are tested on every row and not proved in Rattle. That proof comes before the
-  delivery of this change.
 - **An artifact is kept 90 days, the setting of this repository.** A review older than that is no
   longer found, nor is its result. The pull request is then read again whole, as a new one, and
   its budget starts again.
-- That the facts are true is tested on scenarios, not proved: the tables take them as given.
+- That the facts are true is tested on scenarios, not proved: the tables take them as given. That a
+  review is the last of its head is one of them, and so is the time when a budget listed the others.
 - **An image is named, and its content is not read by anybody.** It is known by its name, its first
   bytes and its mode. What follows the first bytes may be anything: a chunk of a PNG or a colour
   profile carries what its author likes, so no check of the format would prove more. The line that
@@ -403,9 +431,9 @@ of 5,000 files and 500,000 lines (23 MB) takes 1.2 seconds, without the network,
   one, and the review reads the change from there. What only the other shows is not read, except a
   change of a judge, which the resolver finds. It takes a merge commit on `main`: the resolver
   squashes, and `main` has none. Allowing squash merges only, in the settings, rules it out.
-- **`main` may move between the last read and the merge.** GitHub binds a merge to the head, not to the
-  base. The two requests follow each other, and only the owner's hand can put a change of a judge on
-  `main` in between.
+- **`main` may move between the last read and the merge.** GitHub binds a merge to the head, not to
+  the base. The two requests follow each other, and only the owner's hand can put a change of a
+  judge on `main` in between.
 - That git here and GitHub merge alike is measured on 737 merges, not proved.
 - **The documents are followed one step.** What `CONTRIBUTING.md` itself names is most of the
   documentation, and is not held.
@@ -413,12 +441,12 @@ of 5,000 files and 500,000 lines (23 MB) takes 1.2 seconds, without the network,
 
 ## Consequences
 
-- The pull request that brings this change is not reviewed by it: the file on `main` does not run on
-  the new request, and the resolver on `main` still reads comments. It also changes
-  `claude-review.yml`, which the resolver holds. The owner merges it by hand.
+- The pull request that brings this change is not reviewed by it: the review and the resolver that
+  see it are those of `main`. It also changes `claude-review.yml`, which that resolver holds. The
+  owner merges it by hand.
 - From then on, a pull request that changes a judge waits for the owner, approved or not. One in
   conflict with `main` waits for its branch: GitHub refused that merge before too.
-- A pull request open at the merge gets a review of the new kind at its next push. Reviews of the old
-  kind do not count in its budget.
+- A pull request open at the merge gets a review of the new kind at its next push. Reviews of the
+  old kind do not count in its budget.
 - **Rollback:** revert the merge commit. The old review and the old resolver come back together.
   Reverting only one of them holds every merge, since each reads a verdict the other does not write.

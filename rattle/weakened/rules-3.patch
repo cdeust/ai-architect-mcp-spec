@@ -2,12 +2,18 @@ The code of each rule is no longer what its `specs` say.
 
 gate_acceptance: rule of mutant: a mutant may end after the text.
 job_retry: rule of again: every failed job is started again beside one that failed by itself.
-merge_hold: rule of file: what says which dependencies build is a file like any other.
+merge_hold: rule of file: a compiled file is a file like any other.
+proof_record: rule of proof: the proof is left out when no record is kept.
+pull_review: rule of scope: a review starts from the last one when a result is lost.
+review_hold: rule of review: a review of the change from another base counts.
 verification_policy: rule of heard: the verdict of a rule is a judge's.
 
 Refused: gate_acceptance/src/main.rt
 Refused: job_retry/src/main.rt
 Refused: merge_hold/src/main.rt
+Refused: proof_record/src/main.rt
+Refused: pull_review/src/main.rt
+Refused: review_hold/src/main.rt
 Refused: verification_policy/src/main.rt
 
 --- a/gate_acceptance/src/main.rt
@@ -30,13 +36,41 @@ Refused: verification_policy/src/main.rt
  
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -80,5 +80,5 @@
+@@ -94,5 +94,5 @@
          return Answer::Yes;
      }
--    if it.workspace || it.npmrc || it.proof { Answer::Yes } else { Answer::No }
-+    if it.npmrc || it.proof { Answer::Yes } else { Answer::No }
+-    if it.workspace || it.npmrc || it.proof || it.compiled { Answer::Yes } else { Answer::No }
++    if it.workspace || it.npmrc || it.proof { Answer::Yes } else { Answer::No }
  }
  
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -177,5 +177,5 @@
+     ensures { result ≡ specs.proof it }
+ {
+-    if it.kept { Proof::Done } else { Proof::Needed }
++    if it.kept { Proof::Done } else { Proof::Done }
+ }
+ 
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -119,5 +119,5 @@
+     ensures { result ≡ specs.scope it }
+ {
+-    if it.result_whole && it.results_known && it.pushed_known && it.pushed_shown && it.head_moved {
++    if it.result_whole && it.pushed_known && it.pushed_shown && it.head_moved {
+         Scope::Since
+     } else {
+--- a/review_hold/src/main.rt
++++ b/review_hold/src/main.rt
+@@ -99,7 +99,4 @@
+         return Word::NoVerdict;
+     }
+-    if !it.same_base {
+-        return Word::OldBase;
+-    }
+     if it.approves { Word::Approves } else { Word::Blocks }
+ }
 --- a/verification_policy/src/main.rt
 +++ b/verification_policy/src/main.rt
 @@ -101,5 +101,5 @@

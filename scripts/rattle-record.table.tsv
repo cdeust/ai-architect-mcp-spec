@@ -1,0 +1,126 @@
+held	before	counts	held
+held	0	0	0
+held	0	1	1
+held	1	0	1
+held	1	1	1
+entry	is_file	is_program	answer
+entry	0	0	refused
+entry	0	1	counted
+entry	1	0	counted
+entry	1	1	counted
+listed	only_files	none_missing	committed	only_known	answer
+listed	0	0	0	0	refused
+listed	0	0	0	1	refused
+listed	0	0	1	0	refused
+listed	0	0	1	1	refused
+listed	0	1	0	0	refused
+listed	0	1	0	1	refused
+listed	0	1	1	0	refused
+listed	0	1	1	1	refused
+listed	1	0	0	0	refused
+listed	1	0	0	1	refused
+listed	1	0	1	0	refused
+listed	1	0	1	1	refused
+listed	1	1	0	0	refused
+listed	1	1	0	1	refused
+listed	1	1	1	0	refused
+listed	1	1	1	1	next
+built	tables_match	builds_prove	tools_pinned	answer
+built	0	0	0	refused
+built	0	0	1	refused
+built	0	1	0	refused
+built	0	1	1	refused
+built	1	0	0	refused
+built	1	0	1	refused
+built	1	1	0	refused
+built	1	1	1	next
+claimed	claims_print	weaken_sources	answer
+claimed	0	0	refused
+claimed	0	1	refused
+claimed	1	0	refused
+claimed	1	1	exported
+receipt	known_kind	known_signer	of_main	whole	same_run	same_manifest	answer
+receipt	0	0	0	0	0	0	passed_over
+receipt	0	0	0	0	0	1	passed_over
+receipt	0	0	0	0	1	0	passed_over
+receipt	0	0	0	0	1	1	passed_over
+receipt	0	0	0	1	0	0	passed_over
+receipt	0	0	0	1	0	1	passed_over
+receipt	0	0	0	1	1	0	passed_over
+receipt	0	0	0	1	1	1	passed_over
+receipt	0	0	1	0	0	0	passed_over
+receipt	0	0	1	0	0	1	passed_over
+receipt	0	0	1	0	1	0	passed_over
+receipt	0	0	1	0	1	1	passed_over
+receipt	0	0	1	1	0	0	passed_over
+receipt	0	0	1	1	0	1	passed_over
+receipt	0	0	1	1	1	0	passed_over
+receipt	0	0	1	1	1	1	passed_over
+receipt	0	1	0	0	0	0	passed_over
+receipt	0	1	0	0	0	1	passed_over
+receipt	0	1	0	0	1	0	passed_over
+receipt	0	1	0	0	1	1	passed_over
+receipt	0	1	0	1	0	0	passed_over
+receipt	0	1	0	1	0	1	passed_over
+receipt	0	1	0	1	1	0	passed_over
+receipt	0	1	0	1	1	1	passed_over
+receipt	0	1	1	0	0	0	passed_over
+receipt	0	1	1	0	0	1	passed_over
+receipt	0	1	1	0	1	0	passed_over
+receipt	0	1	1	0	1	1	passed_over
+receipt	0	1	1	1	0	0	passed_over
+receipt	0	1	1	1	0	1	passed_over
+receipt	0	1	1	1	1	0	passed_over
+receipt	0	1	1	1	1	1	passed_over
+receipt	1	0	0	0	0	0	passed_over
+receipt	1	0	0	0	0	1	passed_over
+receipt	1	0	0	0	1	0	passed_over
+receipt	1	0	0	0	1	1	passed_over
+receipt	1	0	0	1	0	0	passed_over
+receipt	1	0	0	1	0	1	passed_over
+receipt	1	0	0	1	1	0	passed_over
+receipt	1	0	0	1	1	1	passed_over
+receipt	1	0	1	0	0	0	passed_over
+receipt	1	0	1	0	0	1	passed_over
+receipt	1	0	1	0	1	0	passed_over
+receipt	1	0	1	0	1	1	passed_over
+receipt	1	0	1	1	0	0	passed_over
+receipt	1	0	1	1	0	1	passed_over
+receipt	1	0	1	1	1	0	passed_over
+receipt	1	0	1	1	1	1	passed_over
+receipt	1	1	0	0	0	0	passed_over
+receipt	1	1	0	0	0	1	passed_over
+receipt	1	1	0	0	1	0	passed_over
+receipt	1	1	0	0	1	1	passed_over
+receipt	1	1	0	1	0	0	passed_over
+receipt	1	1	0	1	0	1	passed_over
+receipt	1	1	0	1	1	0	passed_over
+receipt	1	1	0	1	1	1	passed_over
+receipt	1	1	1	0	0	0	passed_over
+receipt	1	1	1	0	0	1	passed_over
+receipt	1	1	1	0	1	0	passed_over
+receipt	1	1	1	0	1	1	passed_over
+receipt	1	1	1	1	0	0	passed_over
+receipt	1	1	1	1	0	1	passed_over
+receipt	1	1	1	1	1	0	passed_over
+receipt	1	1	1	1	1	1	kept
+proof	kept	answer
+proof	0	needed
+proof	1	done
+tested	is_green	names_tested	names_proved	same_commit	answer
+tested	0	0	0	0	not_green
+tested	0	0	0	1	not_green
+tested	0	0	1	0	not_green
+tested	0	0	1	1	not_green
+tested	0	1	0	0	not_green
+tested	0	1	0	1	not_green
+tested	0	1	1	0	not_green
+tested	0	1	1	1	not_green
+tested	1	0	0	0	none_tested
+tested	1	0	0	1	none_tested
+tested	1	0	1	0	none_tested
+tested	1	0	1	1	none_tested
+tested	1	1	0	0	none_proved
+tested	1	1	0	1	none_proved
+tested	1	1	1	0	another_commit
+tested	1	1	1	1	stands

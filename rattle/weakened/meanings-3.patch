@@ -2,12 +2,18 @@ The code and its `specs` say the same, and a theorem about them is false.
 
 gate_acceptance: meaning of mutant: a mutant may end after the text.
 job_retry: meaning of again: every failed job is started again beside one that failed by itself.
-merge_hold: meaning of file: what says which dependencies build is a file like any other.
+merge_hold: meaning of file: a compiled file is a file like any other.
+proof_record: meaning of proof: the proof is left out when no record is kept.
+pull_review: meaning of scope: a review starts from the last one when a result is lost.
+review_hold: meaning of review: a review of the change from another base counts.
 verification_policy: meaning of heard: the verdict of a rule is a judge's.
 
 Refused: gate_acceptance/proofs/Acceptance.antt
 Refused: job_retry/proofs/Requests.antt
 Refused: merge_hold/proofs/Holds.antt
+Refused: proof_record/proofs/Properties.antt
+Refused: pull_review/proofs/Reviews.antt
+Refused: review_hold/proofs/Holds.antt
 Refused: verification_policy/proofs/Judges.antt
 
 --- a/gate_acceptance/src/main.rt
@@ -48,22 +54,81 @@ Refused: verification_policy/proofs/Judges.antt
  
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -80,5 +80,5 @@
+@@ -94,5 +94,5 @@
          return Answer::Yes;
      }
--    if it.workspace || it.npmrc || it.proof { Answer::Yes } else { Answer::No }
-+    if it.npmrc || it.proof { Answer::Yes } else { Answer::No }
+-    if it.workspace || it.npmrc || it.proof || it.compiled { Answer::Yes } else { Answer::No }
++    if it.workspace || it.npmrc || it.proof { Answer::Yes } else { Answer::No }
  }
  
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -29,5 +29,5 @@
+@@ -35,5 +35,5 @@
  file it =
-     cond (or it.gate_workflow (or it.gate_script (or it.review_workflow
--      (or it.workspace (or it.npmrc it.proof))))) Yes No
-+      (or it.npmrc it.proof)))) Yes No
+     cond (or it.gate_workflow (or it.gate_script (or it.judges_later
+-      (or it.workspace (or it.npmrc (or it.proof it.compiled)))))) Yes No
++      (or it.workspace (or it.npmrc it.proof))))) Yes No
  
- abbrev pub merge : Pull → Outcome
+ -- The merge is judged on what it gives main, and not on what moved: main has what the gate of the head proved, or
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -177,5 +177,5 @@
+     ensures { result ≡ specs.proof it }
+ {
+-    if it.kept { Proof::Done } else { Proof::Needed }
++    if it.kept { Proof::Done } else { Proof::Done }
+ }
+ 
+--- a/proof_record/specs/Lib.antt
++++ b/proof_record/specs/Lib.antt
+@@ -93,5 +93,5 @@
+ 
+ abbrev pub proof : Evidence → Proof
+-proof it = cond it.kept Done Needed
++proof it = cond it.kept Done Done
+ 
+ -- ---- The proof of a run, and the commit that the same run tested
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -119,5 +119,5 @@
+     ensures { result ≡ specs.scope it }
+ {
+-    if it.result_whole && it.results_known && it.pushed_known && it.pushed_shown && it.head_moved {
++    if it.result_whole && it.pushed_known && it.pushed_shown && it.head_moved {
+         Scope::Since
+     } else {
+--- a/pull_review/specs/Lib.antt
++++ b/pull_review/specs/Lib.antt
+@@ -30,7 +30,5 @@
+ scope it =
+     cond it.result_whole
+-      (cond it.results_known
+-        (cond it.pushed_known (cond it.pushed_shown (cond it.head_moved Since Again) Again) Again)
+-        Again)
++      (cond it.pushed_known (cond it.pushed_shown (cond it.head_moved Since Again) Again) Again)
+       Again
+ 
+--- a/review_hold/src/main.rt
++++ b/review_hold/src/main.rt
+@@ -99,7 +99,4 @@
+         return Word::NoVerdict;
+     }
+-    if !it.same_base {
+-        return Word::OldBase;
+-    }
+     if it.approves { Word::Approves } else { Word::Blocks }
+ }
+--- a/review_hold/specs/Lib.antt
++++ b/review_hold/specs/Lib.antt
+@@ -26,6 +26,6 @@
+ abbrev pub of_the_change : Review → Word
+ of_the_change it =
+-    cond it.approves (cond it.blocks NoVerdict (cond it.same_base Approves OldBase))
+-      (cond it.blocks (cond it.same_base Blocks OldBase) NoVerdict)
++    cond it.approves (cond it.blocks NoVerdict Approves)
++      (cond it.blocks Blocks NoVerdict)
+ 
+ -- A review of another head that nobody was given since may have found what this head still has.
 --- a/verification_policy/src/main.rt
 +++ b/verification_policy/src/main.rt
 @@ -101,5 +101,5 @@

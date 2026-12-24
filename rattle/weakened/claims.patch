@@ -4,6 +4,9 @@ gate_acceptance: `main` no longer says that it never panics.
 job_retry: `main` no longer says that it never panics.
 lane_shares: `main` no longer says that it never panics.
 merge_hold: `main` no longer says that it never panics.
+proof_record: `main` no longer says that it never panics.
+pull_review: `main` no longer says that it never panics.
+review_hold: `main` no longer says that it never panics.
 story_points: `main` no longer says that it never panics.
 verification_policy: `main` no longer says that it never panics.
 
@@ -11,6 +14,9 @@ Refused: gate_acceptance/proofs/Guarantee.antt
 Refused: job_retry/proofs/Guarantee.antt
 Refused: lane_shares/proofs/Guarantee.antt
 Refused: merge_hold/proofs/Guarantee.antt
+Refused: proof_record/proofs/Guarantee.antt
+Refused: pull_review/proofs/Guarantee.antt
+Refused: review_hold/proofs/Guarantee.antt
 Refused: story_points/proofs/Guarantee.antt
 Refused: verification_policy/proofs/Guarantee.antt
 
@@ -40,7 +46,31 @@ Refused: verification_policy/proofs/Guarantee.antt
      always io { specs.Own (specs.Printing specs.output) io.log }
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -320,5 +320,4 @@
+@@ -306,5 +306,4 @@
+ }
+ 
+-#[never_panics]
+ fn main() -> u8
+     always io { specs.Own (specs.Printing specs.output) io.log }
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -225,5 +225,4 @@
+ }
+ 
+-#[never_panics]
+ fn main() -> u8
+     always io { specs.Own (specs.Printing specs.output) io.log }
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -365,5 +365,4 @@
+ }
+ 
+-#[never_panics]
+ fn main() -> u8
+     always io { specs.Own (specs.Printing specs.output) io.log }
+--- a/review_hold/src/main.rt
++++ b/review_hold/src/main.rt
+@@ -176,5 +176,4 @@
  }
  
 -#[never_panics]

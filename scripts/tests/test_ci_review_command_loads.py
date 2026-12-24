@@ -83,7 +83,9 @@ class ReviewCommandLoads(unittest.TestCase):
 
     def test_the_review_command_applies_review_md(self):
         # The working directory of the review is main: the pull request's copy is under review-input/head/.
-        self.assertIn("In CI, your working directory is the destination branch: read `REVIEW.md` there.", COMMAND.read_text())
+        self.assertIn(
+            "In CI, your working directory is the destination branch: read `REVIEW.md` there.", COMMAND.read_text()
+        )
         self.assertNotIn("review-input", COMMAND.read_text())
 
 

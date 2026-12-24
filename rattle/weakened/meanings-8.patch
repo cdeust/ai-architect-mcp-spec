@@ -1,0 +1,80 @@
+The code and its `specs` say the same, and a theorem about them is false.
+
+merge_hold: meaning of request: a draft is merged.
+proof_record: meaning of claimed: a program that claims less than to print its table is proved.
+pull_review: meaning of verdict: a Blocker that is open holds no approval.
+
+Refused: merge_hold/proofs/Holds.antt
+Refused: proof_record/proofs/Properties.antt
+Refused: pull_review/proofs/Reviews.antt
+
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -158,7 +158,4 @@
+         return Some(Outcome::Closed);
+     }
+-    if it.is_draft {
+-        return Some(Outcome::Draft);
+-    }
+     if it.title_holds {
+         return Some(Outcome::Title);
+--- a/merge_hold/specs/Lib.antt
++++ b/merge_hold/specs/Lib.antt
+@@ -62,10 +62,10 @@
+ abbrev pub merge : Pull → Outcome
+ merge it =
+-    cond it.is_open (cond it.is_draft Draft (cond it.title_holds Title (cond it.label_holds Label
++    cond it.is_open (cond it.title_holds Title (cond it.label_holds Label
+       (cond (or it.low_risk it.approved)
+         (cond it.open_thread OpenThread
+           (cond it.old_rules OldRules (cond it.other_base OtherBase
+             (cond it.changes_its_judge ByHand (cond it.other_judges OtherJudges
+-              (cond it.is_stale StaleResult Merged)))))) Unapproved))))
++              (cond it.is_stale StaleResult Merged)))))) Unapproved)))
+       Closed
+ 
+@@ -73,6 +73,6 @@
+ abbrev pub request : Said → Option Outcome
+ request it =
+-    cond it.is_open (cond it.is_draft (some Draft) (cond it.title_holds (some Title)
+-      (cond it.label_holds (some Label) none))) (some Closed)
++    cond it.is_open (cond it.title_holds (some Title)
++      (cond it.label_holds (some Label) none)) (some Closed)
+ 
+ abbrev pub review : Judged → Option Outcome
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -135,5 +135,5 @@
+     ensures { result ≡ specs.claimed it }
+ {
+-    if it.claims_print && it.weaken_sources { Export::Exported } else { Export::NotExported }
++    if it.weaken_sources { Export::Exported } else { Export::NotExported }
+ }
+ 
+--- a/proof_record/specs/Lib.antt
++++ b/proof_record/specs/Lib.antt
+@@ -55,5 +55,5 @@
+ 
+ abbrev pub claimed : Claimed → Export
+-claimed it = cond (and it.claims_print it.weaken_sources) Exported NotExported
++claimed it = cond it.weaken_sources Exported NotExported
+ 
+ abbrev pub its_listed : Commit → Listed
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -270,5 +270,5 @@
+         return Verdict::Silent;
+     }
+-    if it.all_approve && !it.blocker_open { Verdict::Approve } else { Verdict::Block }
++    if it.all_approve { Verdict::Approve } else { Verdict::Block }
+ }
+ 
+--- a/pull_review/specs/Lib.antt
++++ b/pull_review/specs/Lib.antt
+@@ -59,5 +59,5 @@
+       (cond it.results_known
+         (cond it.all_answered
+-          (cond it.all_approve (cond it.blocker_open Block Approve) Block)
++          (cond it.all_approve Approve Block)
+           Silent)
+         Block)

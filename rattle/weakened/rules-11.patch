@@ -1,0 +1,27 @@
+The code of each rule is no longer what its `specs` say.
+
+merge_hold: rule of landing: a gate that ran by files of the pull request counts.
+pull_review: rule of loss_carried: a loss that nobody was told of is forgotten.
+
+Refused: merge_hold/src/main.rt
+Refused: pull_review/src/main.rt
+
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -221,7 +221,4 @@
+         return Outcome::ByHand;
+     }
+-    if it.other_judges {
+-        return Outcome::OtherJudges;
+-    }
+     if it.is_stale { Outcome::StaleResult } else { Outcome::Merged }
+ }
+--- a/pull_review/src/main.rt
++++ b/pull_review/src/main.rt
+@@ -323,5 +323,5 @@
+     ensures { result ≡ specs.loss_carried it }
+ {
+-    if it.results_known || it.loss_said { Answer::No } else { Answer::Yes }
++    Answer::No
+ }
+ 

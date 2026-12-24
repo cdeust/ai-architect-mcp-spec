@@ -65,7 +65,7 @@ class Git:
     def __init__(self, directory: Path) -> None:
         self.directory = directory
         self.env = {
-            "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+            "PATH": os.environ.get("PATH", os.defpath),
             "HOME": str(directory),
             "GIT_CONFIG_NOSYSTEM": "1",
             "GIT_CONFIG_GLOBAL": os.devnull,

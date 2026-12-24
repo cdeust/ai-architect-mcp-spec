@@ -6,9 +6,13 @@ from pathlib import Path
 import importlib.util
 import json
 import re
+import sys
 import unittest
 
 import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from resolver_played import resolver
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github/workflows"
@@ -137,7 +141,7 @@ class NamesTests(ReviewCase):
         self.assertEqual(list(asks[True]), ["pull_request"])
         for _, _, workflow, *_ in self.each():
             self.assertEqual(workflow[True]["workflow_run"]["workflows"], [asks["name"]])
-        self.assertIn("/workflows/claude-review-request.yml/runs?event=pull_request&", (WORKFLOWS / "pipeline-post-merge.yml").read_text())
+        self.assertEqual(resolver(None)["REQUEST"], "claude-review-request.yml")
 
     def test_every_python_leaves_the_directory_it_runs_in_off_its_import_path(self):
         # Without -I, a json.py beside the program, or where the step runs, takes the place of the library's.
@@ -151,15 +155,16 @@ class NamesTests(ReviewCase):
 
     def test_the_verdict_is_a_step_of_the_job_the_resolver_reads(self):
         publish = yaml.safe_load((WORKFLOWS / "claude-review.yml").read_text())["jobs"]["publish"]
-        self.assertEqual(publish["name"], "Claude review verdict of the diff from ${{ needs.input.outputs.base }}")
+        base, reads = "${{ needs.input.outputs.base }}", resolver(None)
+        self.assertEqual(publish["name"], f"{reads['VERDICT_JOB']} of the diff from {base}")
+        self.assertEqual(reads["VERDICT_BASE"].fullmatch(publish["name"].replace(base, "a" * 40))[1], "a" * 40)
         for word in ("approve", "block"):
             self.assertEqual(
                 step(publish, f"Verdict {word}"),
                 {"name": f"Verdict {word}", "if": f"steps.publish.outputs.verdict == '{word}'", "run": "true"},
             )
-        resolver = (WORKFLOWS / "pipeline-post-merge.yml").read_text()
-        self.assertIn('"Claude review verdict"', resolver)
-        self.assertIn('f"Verdict {word}"', resolver)
+            succeeded = {"steps": [{"name": f"Verdict {word}", "conclusion": "success"}], "name": ""}
+            self.assertEqual(reads["said"](succeeded)[0], {word})
 
     def test_the_result_is_kept_under_the_name_the_next_review_reads(self):
         text = (ROOT / "scripts/ci_review_earlier.py").read_text()

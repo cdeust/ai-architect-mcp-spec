@@ -18,7 +18,7 @@ class TheListIsWholeTests(unittest.TestCase):
     def test_every_file_a_verdict_depends_on_is_held(self):
         rules = runpy.run_path(str(review_files.ROOT / ".github/claude-review/merge_hold.py"))
         held, found = rules["JUDGES"], review_files.judges()
-        self.assertEqual([path for path in sorted(found) if not rules["judges_the_pull_request"](path)], [])
+        self.assertEqual([path for path in sorted(found) if not rules["judges_pull_requests"](path)], [])
         # Each name of the list holds a file that is there: a renamed script leaves none behind.
         self.assertEqual([name for name in held if not any(path.startswith(name) for path in found)], [])
 

@@ -2,12 +2,15 @@
 
 Decision: docs/design/reviews-of-any-size.md.
 
-A table that a proved program prints can take the place of a function here; these tests then hold it to the same
-rows. The decision of the resolver, `_review_hold`, is in test_ci_review_dictates_merge.py.
+rattle/pull_review is proved to print the table that they are read from. These tests say what each one comes to in the
+names of its facts, and so hold the order in which a function gives them to the table. What the reviews say of a merge
+is in test_ci_review_dictates_merge.py.
 """
 
+from itertools import product
 from pathlib import Path
 import importlib.util
+import inspect
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -25,7 +28,11 @@ class DecisionTests(unittest.TestCase):
         self.ns = load()
 
     def table(self, name, count):
-        rows = list(self.ns.rows(getattr(self.ns, name)))
+        """Every combination of the facts of a decision, with what it says."""
+        decision = getattr(self.ns, name)
+        names = list(inspect.signature(decision).parameters)
+        facts = [dict(zip(names, values)) for values in product((False, True), repeat=len(names))]
+        rows = [(one, decision(**one)) for one in facts]
         self.assertEqual(len(rows), count)
         return rows
 

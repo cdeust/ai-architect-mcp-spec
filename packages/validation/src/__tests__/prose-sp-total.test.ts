@@ -11,6 +11,10 @@ import {
   checkSPArithmetic,
 } from "../hard-output-rules/rules/sp-rules.js";
 
+// A case that computes much, in this process, waits for nothing outside it: Vitest's default of 5 s cannot end it and
+// would only read how fast the host is.
+const NO_CLOCK = { timeout: 0 };
+
 const STORIES = [
   "- STORY-1: As a reader, I copy a sample. (FR-001, FR-002) — 2 SP",
   "- STORY-2: As a reader, I see the copy worked. (FR-003) — 1 SP",
@@ -212,7 +216,7 @@ describe("sp_arithmetic: prose total of a story list", () => {
     expect(messages(content)).toEqual(["SP total line shows 4 but the stories sum to 3"]);
   });
 
-  it("reads a list of more items than a spread argument list holds", () => {
+  it("reads a list of more items than a spread argument list holds", NO_CLOCK, () => {
     // Math.min(...array) throws a RangeError beyond about 120k arguments.
     const n = 200_000;
     const content = [...Array.from({ length: n }, (_, i) => `- STORY-${i + 1} — 1 SP`), `Total: ${n + 1} SP`].join("\n");

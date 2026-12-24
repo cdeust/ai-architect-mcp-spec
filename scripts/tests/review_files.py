@@ -7,9 +7,12 @@ from pathlib import Path
 import ast
 import posixpath
 import re
-import subprocess
+import sys
 
 import yaml
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from rattle_played import every_file
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ".github/workflows/"
@@ -35,11 +38,6 @@ SAY_WHY = {
     "CONTRIBUTING.md": "where a message sends a person",
     "docs/design/reviews-of-any-size.md": "where the prompt says that a rule comes from",
 }
-
-
-def tracked():
-    done = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT, capture_output=True, check=True)
-    return set(done.stdout.decode().split("\0")) - {""}
 
 
 def strings(value):
@@ -125,7 +123,7 @@ def judges(aside=ASIDE):
     """Every file a merge by the resolver, or the review it reads, depends on. The documents a session is given or told
     to read send it to others, which hold rules too: those are followed one step, since the ones they name in turn are
     all the documentation. What else a document names, a program or a page of settings, is what it speaks of."""
-    files = tracked() - set(aside)
+    files = {*every_file()} - set(aside)
     found, left = set(), {MERGES} | reviews(files) | (READ_BY_CLAUDE_CODE & files)
     while left:
         path = left.pop()

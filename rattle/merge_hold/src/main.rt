@@ -1,17 +1,27 @@
-//! Whether the resolver merges a pull request, each decision for every combination of what it reads.
+//! Whether the resolver merges a pull request, and whether that merge is tested, each decision for every combination of
+//! what it reads.
 //!
 //! `check` says what a required check of the judged head is, `thread` whether a review thread holds the merge, `file`
-//! whether the owner merges a change of that file by hand, and `merge` what becomes of the pull request. Each is proved
-//! to be its specification. `proofs/Holds.antt` says what they come to together, over any number of checks, of labels,
-//! of files and of threads: the pull request is merged exactly when every one of them allows it.
+//! whether the owner merges a change of that file by hand, and `result` whether somebody proved the decisions that the
+//! merge would give main. What becomes of the pull request is asked in three stages, `request`, `review` and `landing`:
+//! the first that holds it says why, and the last merges it. `after` says who tests the commit of the merge, and
+//! `push_run` whether a run of a push to main does. Each is proved to be its specification. `proofs/Holds.antt` says
+//! that the three together are the rule of the whole pull request, and what that comes to over any number of checks, of
+//! labels, of files and of threads: it is merged exactly when every one of them allows it, and never when nobody proved
+//! what it gives main. `proofs/After.antt` says that a merge is tested. What the Claude reviews of a pull request say
+//! together is decided by `review_hold`.
 //!
 //! `main` is proved to write `specs.output` and nothing else. `.github/claude-review/merge-hold.table.tsv` is that
 //! output, and `.github/claude-review/merge_hold.py` reads each decision from there.
 
 #![targets("x86_64-linux")]
 
-use decision_table::{Decision, print, push_table};
-use row_search::{Answer, TallyTable, answer_name};
+mod tables;
+
+use decision_table::{print, push_table};
+use row_search::{Answer, TallyTable};
+use tables::{AfterTable, CheckTable, FileTable, LandingTable, PushRunTable, RequestTable};
+use tables::{ResultTable, ReviewTable, ThreadTable};
 
 /// What a required check is.
 #[derive(Clone, Copy)]
@@ -57,29 +67,59 @@ pub fn thread(it: Thread) -> Answer
     if !it.resolved && (it.by_owner || it.by_member || it.by_collaborator) { Answer::Yes } else { Answer::No }
 }
 
-/// Whether a change of this file is a change of what judges the pull request.
+/// Whether a change of this file is a change of what judges pull requests: the one that makes it, or those after it.
 #[derive(Clone, Copy)]
 pub struct File {
     /// A workflow of the gate, which a pull request runs as it writes it.
     gate_workflow: bool,
     gate_script: bool,
-    review_workflow: bool,
+    /// The reviews and the merge run from main. So a change of what they load, or of what Claude Code reads by itself,
+    /// judges every pull request after this one.
+    judges_later: bool,
     /// It says which dependencies build.
     workspace: bool,
     /// It says how the install lays them out.
     npmrc: bool,
     /// It says how the programs of `rattle/` are proved, and with which tools.
     proof: bool,
+    /// Python can run it in place of the source beside it, and no review can read it.
+    compiled: bool,
 }
 
 #[total]
 pub fn file(it: File) -> Answer
     ensures { result ≡ specs.file it }
 {
-    if it.gate_workflow || it.gate_script || it.review_workflow {
+    if it.gate_workflow || it.gate_script || it.judges_later {
         return Answer::Yes;
     }
-    if it.workspace || it.npmrc || it.proof { Answer::Yes } else { Answer::No }
+    if it.workspace || it.npmrc || it.proof || it.compiled { Answer::Yes } else { Answer::No }
+}
+
+/// The decision surface of what the merge would give main: the mode and the object of each path that turns a fact
+/// into a decision (`rattle/surface.json`). git makes that merge, with main as it is just before the request.
+#[derive(Clone, Copy)]
+pub struct Given {
+    /// It is that of the commit that the gate of the head judged.
+    is_judged: bool,
+    /// It is the one that main has.
+    is_mains: bool,
+}
+
+#[derive(Clone, Copy)]
+pub enum Surface {
+    Proved,
+    /// Nobody proved these decisions together.
+    Stale,
+}
+
+/// What the decisions that the merge gives main are worth. Neither what moved on main nor what the pull request
+/// brings is asked: a change that main made and took back moves nothing, and is still there once merged.
+#[total]
+pub fn result(it: Given) -> Surface
+    ensures { result ≡ specs.result it }
+{
+    if it.is_judged || it.is_mains { Surface::Proved } else { Surface::Stale }
 }
 
 /// What becomes of the pull request: the first thing that holds it, or the merge.
@@ -89,221 +129,162 @@ pub enum Outcome {
     Draft,
     Title,
     Label,
-    ByHand,
     Unapproved,
     OpenThread,
+    OldRules,
+    OtherBase,
+    ByHand,
+    OtherJudges,
+    StaleResult,
     Merged,
 }
 
-/// What the resolver read of the pull request.
+/// What the pull request says of itself.
 #[derive(Clone, Copy)]
-pub struct Pull {
+pub struct Said {
     is_open: bool,
     is_draft: bool,
     title_holds: bool,
     /// Some label holds it.
     label_holds: bool,
-    /// Some file is one that the owner merges by hand.
-    changes_its_judge: bool,
+}
+
+/// Nothing if the next stage is asked.
+#[total]
+pub fn request(it: Said) -> Option<Outcome>
+    ensures { result ≡ specs.request it }
+{
+    if !it.is_open {
+        return Some(Outcome::Closed);
+    }
+    if it.is_draft {
+        return Some(Outcome::Draft);
+    }
+    if it.title_holds {
+        return Some(Outcome::Title);
+    }
+    if it.label_holds { Some(Outcome::Label) } else { None }
+}
+
+/// What its review and its threads say.
+#[derive(Clone, Copy)]
+pub struct Judged {
     /// It is a small update of the dependencies by their bot, which merges without a review.
     low_risk: bool,
-    /// The review of this very head approves it.
+    /// Its Claude reviews leave it free: `review_hold` says when.
     approved: bool,
     /// Some thread holds it.
     open_thread: bool,
 }
 
+/// Nothing if the next stage is asked.
 #[total]
-pub fn merge(it: Pull) -> Outcome
-    ensures { result ≡ specs.merge it }
+pub fn review(it: Judged) -> Option<Outcome>
+    ensures { result ≡ specs.review it }
 {
-    if !it.is_open {
-        return Outcome::Closed;
+    if !it.low_risk && !it.approved {
+        return Some(Outcome::Unapproved);
     }
-    if it.is_draft {
-        return Outcome::Draft;
+    if it.open_thread { Some(Outcome::OpenThread) } else { None }
+}
+
+/// What main says, just before the request to merge.
+#[derive(Clone, Copy)]
+pub struct Landing {
+    /// The job that asks judges by rules that main has no more. It took those that main had once its turn had come, and
+    /// a merge by hand can have changed them since.
+    old_rules: bool,
+    /// The gate that judged the head was that of a base that main never had. It says nothing for main: that gate was
+    /// written there, and so were the rules of its mutation tests, which no comparison of the result sees.
+    other_base: bool,
+    /// The merge would change a file of main that judges pull requests. The owner merges it by hand.
+    changes_its_judge: bool,
+    /// The commit that the gate judged had such a file otherwise than the main that it was made with, so the gate ran
+    /// by it: a pull request runs its own copy of what starts its proof. With `other_base` false, that main is one
+    /// that was there. Main can have the same file by now, and then the merge changes none.
+    other_judges: bool,
+    /// Nobody proved the decisions that it would give main.
+    is_stale: bool,
+}
+
+#[total]
+pub fn landing(it: Landing) -> Outcome
+    ensures { result ≡ specs.landing it }
+{
+    if it.old_rules {
+        return Outcome::OldRules;
     }
-    if it.title_holds {
-        return Outcome::Title;
-    }
-    if it.label_holds {
-        return Outcome::Label;
+    if it.other_base {
+        return Outcome::OtherBase;
     }
     if it.changes_its_judge {
         return Outcome::ByHand;
     }
-    if !it.low_risk && !it.approved {
-        return Outcome::Unapproved;
+    if it.other_judges {
+        return Outcome::OtherJudges;
     }
-    if it.open_thread { Outcome::OpenThread } else { Outcome::Merged }
+    if it.is_stale { Outcome::StaleResult } else { Outcome::Merged }
 }
 
+/// A run of a workflow.
+#[derive(Clone, Copy)]
+pub struct PushRun {
+    by_push: bool,
+    same_commit: bool,
+    of_pipeline: bool,
+    on_main: bool,
+    /// It waits or runs.
+    to_come: bool,
+    /// It ended, and says whether the commit passed. One that was cancelled does not.
+    said: bool,
+}
+
+/// Whether a run of a push to main tests the commit.
 #[total]
-fn check_name(it: Kind) -> &'static str
-    ensures { result.now ≡ specs.check_name it }
+pub fn push_run(it: PushRun) -> Answer
+    ensures { result ≡ specs.push_run it }
 {
-    match it {
-        Kind::Missing => "missing",
-        Kind::NotPassed => "not_passed",
-        Kind::Passed => "passed",
+    if it.by_push && it.same_commit && it.of_pipeline && it.on_main && (it.to_come || it.said) {
+        Answer::Yes
+    } else {
+        Answer::No
     }
 }
 
+/// What the run that asks finds, once the pull request is merged.
+#[derive(Clone, Copy)]
+pub struct Landed {
+    /// Another run merged it, or a person, or this run before it was started again.
+    merged_before: bool,
+    /// Some run of a push to main tests the commit.
+    push_covers: bool,
+    /// The end of a review or of a Pipeline of the pull request started this run, and not the end of its gate.
+    woken_by_review: bool,
+    started_again: bool,
+}
+
+/// Who tests the commit of the merge.
+#[derive(Clone, Copy)]
+pub enum Tester {
+    ThisRun,
+    ThePush,
+    /// The run that merged it.
+    TheMerge,
+}
+
+/// A run that merged and then stopped finds, when it is started again, a pull request that is merged: the commit is
+/// then its own, and nobody else tests it.
 #[total]
-fn merge_name(it: Outcome) -> &'static str
-    ensures { result.now ≡ specs.merge_name it }
+pub fn after(it: Landed) -> Tester
+    ensures { result ≡ specs.after it }
 {
-    match it {
-        Outcome::Closed => "closed",
-        Outcome::Draft => "draft",
-        Outcome::Title => "title",
-        Outcome::Label => "label",
-        Outcome::ByHand => "by_hand",
-        Outcome::Unapproved => "unapproved",
-        Outcome::OpenThread => "open_thread",
-        Outcome::Merged => "merged",
+    if !it.merged_before {
+        return Tester::ThisRun;
     }
-}
-
-struct CheckTable;
-
-impl Decision for CheckTable {
-    ghost name = { specs.check_section.name };
-    ghost title = { specs.check_section.title };
-    ghost columns = { 3 };
-    ghost answer = { specs.check_answer };
-
-    #[total]
-    fn name() -> &'static str {
-        "check\t"
+    if it.push_covers {
+        return Tester::ThePush;
     }
-
-    #[total]
-    fn title() -> &'static str {
-        "is_there_once\tcompleted\tsucceeded\tcheck"
-    }
-
-    #[total]
-    fn columns() -> usize {
-        3
-    }
-
-    #[total]
-    fn answer(cells: &[bool]) -> &'static str {
-        check_name(check(Check {
-            is_there_once: cells[0],
-            completed: cells[1],
-            succeeded: cells[2],
-        }))
-    }
-}
-
-struct ThreadTable;
-
-impl Decision for ThreadTable {
-    ghost name = { specs.thread_section.name };
-    ghost title = { specs.thread_section.title };
-    ghost columns = { 4 };
-    ghost answer = { specs.thread_answer };
-
-    #[total]
-    fn name() -> &'static str {
-        "thread\t"
-    }
-
-    #[total]
-    fn title() -> &'static str {
-        "resolved\tby_owner\tby_member\tby_collaborator\tthread"
-    }
-
-    #[total]
-    fn columns() -> usize {
-        4
-    }
-
-    #[total]
-    fn answer(cells: &[bool]) -> &'static str {
-        answer_name(thread(Thread {
-            resolved: cells[0],
-            by_owner: cells[1],
-            by_member: cells[2],
-            by_collaborator: cells[3],
-        }))
-    }
-}
-
-struct FileTable;
-
-impl Decision for FileTable {
-    ghost name = { specs.file_section.name };
-    ghost title = { specs.file_section.title };
-    ghost columns = { 6 };
-    ghost answer = { specs.file_answer };
-
-    #[total]
-    fn name() -> &'static str {
-        "file\t"
-    }
-
-    #[total]
-    fn title() -> &'static str {
-        "gate_workflow\tgate_script\treview_workflow\tworkspace\tnpmrc\tproof\tfile"
-    }
-
-    #[total]
-    fn columns() -> usize {
-        6
-    }
-
-    #[total]
-    fn answer(cells: &[bool]) -> &'static str {
-        answer_name(file(File {
-            gate_workflow: cells[0],
-            gate_script: cells[1],
-            review_workflow: cells[2],
-            workspace: cells[3],
-            npmrc: cells[4],
-            proof: cells[5],
-        }))
-    }
-}
-
-struct PullTable;
-
-impl Decision for PullTable {
-    ghost name = { specs.merge_section.name };
-    ghost title = { specs.merge_section.title };
-    ghost columns = { 8 };
-    ghost answer = { specs.merge_answer };
-
-    #[total]
-    fn name() -> &'static str {
-        "merge\t"
-    }
-
-    #[total]
-    fn title() -> &'static str {
-        "is_open\tis_draft\ttitle_holds\tlabel_holds\tchanges_its_judge\tlow_risk\tapproved\topen_thread\tmerge"
-    }
-
-    #[total]
-    fn columns() -> usize {
-        8
-    }
-
-    #[total]
-    fn answer(cells: &[bool]) -> &'static str {
-        merge_name(merge(Pull {
-            is_open: cells[0],
-            is_draft: cells[1],
-            title_holds: cells[2],
-            label_holds: cells[3],
-            changes_its_judge: cells[4],
-            low_risk: cells[5],
-            approved: cells[6],
-            open_thread: cells[7],
-        }))
-    }
+    if it.woken_by_review && !it.started_again { Tester::TheMerge } else { Tester::ThisRun }
 }
 
 #[total]
@@ -315,7 +296,12 @@ fn output() -> Vec<u8>
     push_table::<CheckTable>(&mut text);
     push_table::<ThreadTable>(&mut text);
     push_table::<FileTable>(&mut text);
-    push_table::<PullTable>(&mut text);
+    push_table::<ResultTable>(&mut text);
+    push_table::<RequestTable>(&mut text);
+    push_table::<ReviewTable>(&mut text);
+    push_table::<LandingTable>(&mut text);
+    push_table::<PushRunTable>(&mut text);
+    push_table::<AfterTable>(&mut text);
     text
 }
 

@@ -5,9 +5,12 @@ file does is in test_ci_job_retry.py.
 
 import copy
 import json
+import os
 from pathlib import Path
 import re
+import subprocess
 import sys
+import tempfile
 import unittest
 
 import yaml
@@ -46,12 +49,24 @@ def wakes(condition, event, conclusion):
     return any(values[part[1]] == part[2] for part in parts)
 
 
+def runs_whatever_became_of_one(job):
+    """True when the job runs whatever became of a job it needs: a condition with one of these functions takes
+    the place of GitHub's own, which asks for the success of each, and this one does not ask for it.
+    source: https://docs.github.com/en/actions/reference/workflows-and-actions/expressions#status-check-functions"""
+    needs = [job["needs"]] if isinstance(job.get("needs"), str) else job.get("needs", [])
+    condition = str(job.get("if", "")).removeprefix("${{").removesuffix("}}")
+    asked = {part.strip() for part in condition.split("&&")}
+    return re.search(r"\b(always|cancelled|failure)\(\)", condition) is not None and any(
+        f"needs.{one}.result == 'success'" not in asked for one in needs
+    )
+
+
 def judges(name, all_documents, within=""):
     """The jobs of that file, and of those it calls, that run whatever became of the jobs they need, by the
     name GitHub gives them: the one of a called file comes after the name of the job that calls it."""
     for identity, one in all_documents[name]["jobs"].items():
         shown = within + one.get("name", identity)
-        if "always()" in str(one.get("if")) and "needs" in one:
+        if runs_whatever_became_of_one(one):
             yield shown, one["steps"]
         called = re.search(r"\.github/workflows/([\w.-]+\.yml)", one.get("uses", ""))
         if called:
@@ -75,6 +90,9 @@ def refuses_first(steps, name):
             and not any(step.get("name") == name for step in others))
 
 
+# The job that runs whatever became of the others and fails for none of them: it signs how each one ended
+# (tested-receipt.yml), so a machine that one lacked does not make it red.
+SIGNS = ("Pipeline after merge", "receipt / sign")
 STEPS = [
     {
         "name": "Checkout trusted default branch",
@@ -135,7 +153,7 @@ class Wiring(unittest.TestCase):
 
     def test_a_job_that_waits_for_others_whatever_became_of_them_asks_for_them_first(self):
         found = aggregates(self.all)
-        self.assertEqual(set(found), set(retry.AGGREGATES))
+        self.assertEqual(set(found), {*retry.AGGREGATES, SIGNS})
         for where, name in retry.AGGREGATES.items():
             with self.subTest(where):
                 steps = found[where]
@@ -148,14 +166,36 @@ class Wiring(unittest.TestCase):
                     [first, {"name": name, "run": "npm test"}],
                 ):
                     self.assertFalse(refuses_first(copied, name))
-        # One more such job, or one with another name, is not in the table.
-        for change in (
-            lambda jobs: jobs.update(late={"needs": "gate-linux", "if": "always()", "steps": []}),
-            lambda jobs: jobs["gate-linux"].update(name="the judge"),
+        # One more such job is found, and so is one with another name.
+        named = {"gate-linux-lane": "success", "gate-linux": "success"}
+        asks = [f"needs.{one}.result == '{ended}'" for one, ended in named.items()]
+        for condition, is_found in (
+            ("always()", True),
+            ("${{ !cancelled() }}", True),
+            ("failure()", True),
+            (f"!cancelled() && {asks[0]}", True),
+            (f"!cancelled() && {asks[0]} && ({asks[1]} || github.event_name == 'push')", True),
+            (f"${{{{ !cancelled() && {' && '.join(asks)} }}}}", False),
+            ("github.event_name == 'push'", False),
         ):
-            changed = copy.deepcopy(self.all)
-            change(changed["gate.yml"]["jobs"])
-            self.assertNotEqual(set(aggregates(changed)), set(retry.AGGREGATES))
+            with self.subTest(condition):
+                changed = copy.deepcopy(self.all)
+                changed["gate.yml"]["jobs"]["late"] = {"needs": list(named), "if": condition, "steps": []}
+                self.assertEqual(set(aggregates(changed)) - set(found), {("gate", "late")} if is_found else set())
+        changed = copy.deepcopy(self.all)
+        changed["gate.yml"]["jobs"]["gate-linux"]["name"] = "the judge"
+        self.assertEqual(set(aggregates(changed)) - set(found), {("gate", "the judge")})
+
+    def test_the_job_that_signs_how_the_others_ended_fails_for_none_of_them(self):
+        write = aggregates(self.all)[SIGNS][0]
+        ends = [name for name, value in write["env"].items() if re.fullmatch(r"\$\{\{ needs\.\w+\.result \}\}", value)]
+        self.assertEqual(ends, ["PROOFS", "UNIT", "REGRESSION", "E2E"])
+        for ended in ("success", "failure", "cancelled", "skipped"):
+            with self.subTest(ended), tempfile.TemporaryDirectory() as folder:
+                env = dict.fromkeys(ends, ended) | {"TESTED_SHA": "a" * 40, "RUNNER_TEMP": folder}
+                run = {"GITHUB_REPOSITORY": "o/r", "GITHUB_RUN_ID": "1", "GITHUB_RUN_ATTEMPT": "1"}
+                done = subprocess.run(["bash", "-e", "-c", write["run"]], env={**os.environ, **env, **run})
+                self.assertEqual(done.returncode, 0)
 
     def test_a_copy_that_differs_is_rejected(self):
         events = triggers(self.document)
