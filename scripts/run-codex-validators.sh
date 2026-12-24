@@ -37,7 +37,7 @@ fetch() {
 fetch "$plugin_api" "$scratch/validate_plugin.py"
 fetch "$skill_api" "$scratch/quick_validate.py"
 
-python3 "$scratch/validate_plugin.py" "$plugin_root"
+python3 -I "$scratch/validate_plugin.py" "$plugin_root"
 for skill in "$@"; do
-  python3 "$scratch/quick_validate.py" "$skill"
+  python3 -I "$scratch/quick_validate.py" "$skill"
 done

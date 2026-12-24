@@ -1,0 +1,411 @@
+//! The sections of the table, one for each decision: its name, its columns, and the word for each answer.
+
+use crate::{Check, File, Given, Judged, Kind, Landed, Landing, Outcome, PushRun, ReviewRun, Said, Surface, Tester};
+use crate::{Thread, after, check, file, landing, push_run, request, result, review, review_run, thread};
+use decision_table::Decision;
+use row_search::answer_name;
+
+#[total]
+fn check_name(it: Kind) -> &'static str
+    ensures { result.now ≡ specs.check_name it }
+{
+    match it {
+        Kind::Missing => "missing",
+        Kind::NotPassed => "not_passed",
+        Kind::Passed => "passed",
+    }
+}
+
+#[total]
+fn merge_name(it: Outcome) -> &'static str
+    ensures { result.now ≡ specs.merge_name it }
+{
+    match it {
+        Outcome::Closed => "closed",
+        Outcome::Draft => "draft",
+        Outcome::Title => "title",
+        Outcome::Label => "label",
+        Outcome::ByHand => "by_hand",
+        Outcome::Unapproved => "unapproved",
+        Outcome::OpenThread => "open_thread",
+        Outcome::OldRules => "old_rules",
+        Outcome::OtherBase => "other_base",
+        Outcome::OtherJudges => "other_judges",
+        Outcome::StaleResult => "stale",
+        Outcome::Merged => "merged",
+    }
+}
+
+#[total]
+fn stage_name(it: Option<Outcome>) -> &'static str
+    ensures { result.now ≡ specs.stage_name specs.merge_name it }
+{
+    match it {
+        None => "next",
+        Some(held) => merge_name(held),
+    }
+}
+
+#[total]
+fn surface_name(it: Surface) -> &'static str
+    ensures { result.now ≡ specs.surface_name it }
+{
+    match it {
+        Surface::Proved => "proved",
+        Surface::Stale => "stale",
+    }
+}
+
+#[total]
+fn tester_name(it: Tester) -> &'static str
+    ensures { result.now ≡ specs.tester_name it }
+{
+    match it {
+        Tester::ThisRun => "this_run",
+        Tester::ThePush => "the_push",
+        Tester::TheMerge => "the_merge",
+    }
+}
+
+pub struct CheckTable;
+
+impl Decision for CheckTable {
+    ghost name = { specs.check_section.name };
+    ghost title = { specs.check_section.title };
+    ghost columns = { 3 };
+    ghost answer = { specs.check_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "check\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "is_there_once\tcompleted\tsucceeded\tcheck"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        3
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        check_name(check(Check {
+            is_there_once: cells[0],
+            completed: cells[1],
+            succeeded: cells[2],
+        }))
+    }
+}
+
+pub struct ThreadTable;
+
+impl Decision for ThreadTable {
+    ghost name = { specs.thread_section.name };
+    ghost title = { specs.thread_section.title };
+    ghost columns = { 4 };
+    ghost answer = { specs.thread_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "thread\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "resolved\tby_owner\tby_member\tby_collaborator\tthread"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        4
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        answer_name(thread(Thread {
+            resolved: cells[0],
+            by_owner: cells[1],
+            by_member: cells[2],
+            by_collaborator: cells[3],
+        }))
+    }
+}
+
+pub struct FileTable;
+
+impl Decision for FileTable {
+    ghost name = { specs.file_section.name };
+    ghost title = { specs.file_section.title };
+    ghost columns = { 7 };
+    ghost answer = { specs.file_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "file\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "gate_workflow\tgate_script\treview_workflow\tworkspace\tnpmrc\tproof\tcompiled\tfile"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        7
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        answer_name(file(File {
+            gate_workflow: cells[0],
+            gate_script: cells[1],
+            review_workflow: cells[2],
+            workspace: cells[3],
+            npmrc: cells[4],
+            proof: cells[5],
+            compiled: cells[6],
+        }))
+    }
+}
+
+pub struct ReviewRunTable;
+
+impl Decision for ReviewRunTable {
+    ghost name = { specs.review_run_section.name };
+    ghost title = { specs.review_run_section.title };
+    ghost columns = { 4 };
+    ghost answer = { specs.review_run_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "review_run\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "same_head\tsucceeded\tsame_base\treviewed\treview_run"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        4
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        answer_name(review_run(ReviewRun {
+            same_head: cells[0],
+            succeeded: cells[1],
+            same_base: cells[2],
+            reviewed: cells[3],
+        }))
+    }
+}
+
+pub struct ResultTable;
+
+impl Decision for ResultTable {
+    ghost name = { specs.result_section.name };
+    ghost title = { specs.result_section.title };
+    ghost columns = { 2 };
+    ghost answer = { specs.result_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "result\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "is_judged\tis_mains\tresult"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        2
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        surface_name(result(Given {
+            is_judged: cells[0],
+            is_mains: cells[1],
+        }))
+    }
+}
+
+pub struct RequestTable;
+
+impl Decision for RequestTable {
+    ghost name = { specs.request_section.name };
+    ghost title = { specs.request_section.title };
+    ghost columns = { 4 };
+    ghost answer = { specs.request_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "request\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "is_open\tis_draft\ttitle_holds\tlabel_holds\trequest"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        4
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        stage_name(request(Said {
+            is_open: cells[0],
+            is_draft: cells[1],
+            title_holds: cells[2],
+            label_holds: cells[3],
+        }))
+    }
+}
+
+pub struct ReviewTable;
+
+impl Decision for ReviewTable {
+    ghost name = { specs.review_section.name };
+    ghost title = { specs.review_section.title };
+    ghost columns = { 4 };
+    ghost answer = { specs.review_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "review\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "low_risk\treviewed\tapproved\topen_thread\treview"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        4
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        stage_name(review(Judged {
+            low_risk: cells[0],
+            reviewed: cells[1],
+            approved: cells[2],
+            open_thread: cells[3],
+        }))
+    }
+}
+
+pub struct LandingTable;
+
+impl Decision for LandingTable {
+    ghost name = { specs.landing_section.name };
+    ghost title = { specs.landing_section.title };
+    ghost columns = { 5 };
+    ghost answer = { specs.landing_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "landing\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "old_rules\tother_base\tchanges_its_judge\tother_judges\tis_stale\tlanding"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        5
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        merge_name(landing(Landing {
+            old_rules: cells[0],
+            other_base: cells[1],
+            changes_its_judge: cells[2],
+            other_judges: cells[3],
+            is_stale: cells[4],
+        }))
+    }
+}
+
+pub struct PushRunTable;
+
+impl Decision for PushRunTable {
+    ghost name = { specs.push_run_section.name };
+    ghost title = { specs.push_run_section.title };
+    ghost columns = { 6 };
+    ghost answer = { specs.push_run_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "push_run\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "by_push\tsame_commit\tof_pipeline\ton_main\tto_come\tsaid\tpush_run"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        6
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        answer_name(push_run(PushRun {
+            by_push: cells[0],
+            same_commit: cells[1],
+            of_pipeline: cells[2],
+            on_main: cells[3],
+            to_come: cells[4],
+            said: cells[5],
+        }))
+    }
+}
+
+pub struct AfterTable;
+
+impl Decision for AfterTable {
+    ghost name = { specs.after_section.name };
+    ghost title = { specs.after_section.title };
+    ghost columns = { 4 };
+    ghost answer = { specs.after_answer };
+
+    #[total]
+    fn name() -> &'static str {
+        "after\t"
+    }
+
+    #[total]
+    fn title() -> &'static str {
+        "merged_before\tpush_covers\twoken_by_review\tstarted_again\tafter"
+    }
+
+    #[total]
+    fn columns() -> usize {
+        4
+    }
+
+    #[total]
+    fn answer(cells: &[bool]) -> &'static str {
+        tester_name(after(Landed {
+            merged_before: cells[0],
+            push_covers: cells[1],
+            woken_by_review: cells[2],
+            started_again: cells[3],
+        }))
+    }
+}

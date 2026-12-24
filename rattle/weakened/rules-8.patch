@@ -1,0 +1,27 @@
+The code of each rule is no longer what its `specs` say.
+
+merge_hold: rule of request: a draft is merged.
+proof_record: rule of claimed: a program that claims less than to print its table is proved.
+
+Refused: merge_hold/src/main.rt
+Refused: proof_record/src/main.rt
+
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -176,7 +176,4 @@
+         return Some(Outcome::Closed);
+     }
+-    if it.is_draft {
+-        return Some(Outcome::Draft);
+-    }
+     if it.title_holds {
+         return Some(Outcome::Title);
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -135,5 +135,5 @@
+     ensures { result ≡ specs.claimed it }
+ {
+-    if it.claims_print && it.weaken_sources { Export::Exported } else { Export::NotExported }
++    if it.weaken_sources { Export::Exported } else { Export::NotExported }
+ }
+ 

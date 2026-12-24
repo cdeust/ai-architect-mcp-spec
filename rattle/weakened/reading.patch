@@ -6,6 +6,7 @@ gate_acceptance: touches has the name of another section.
 job_retry: job has the name of another section.
 lane_shares: misplaced has the name of another section.
 merge_hold: check has the name of another section.
+proof_record: entry has the name of another section.
 reply_pages: page has the name of another section.
 server_runs: grounding has the name of another section.
 stated_dependencies: owner has the name of another section.
@@ -21,6 +22,7 @@ Refused: gate_acceptance/proofs/Reading.antt
 Refused: job_retry/proofs/Reading.antt
 Refused: lane_shares/proofs/Reading.antt
 Refused: merge_hold/proofs/Reading.antt
+Refused: proof_record/proofs/Reading.antt
 Refused: reply_pages/proofs/Reading.antt
 Refused: server_runs/proofs/Reading.antt
 Refused: stated_dependencies/proofs/Reading.antt
@@ -120,9 +122,9 @@ Refused: work_size/proofs/Reading.antt
 +  name = ascii "held\t";
    title = ascii "listed\tplaced_before\tspan_elsewhere\tmisplaced";
    columns = 3;
---- a/merge_hold/src/main.rt
-+++ b/merge_hold/src/main.rt
-@@ -176,5 +176,5 @@
+--- a/merge_hold/src/tables.rt
++++ b/merge_hold/src/tables.rt
+@@ -78,5 +78,5 @@
      #[total]
      fn name() -> &'static str {
 -        "check\t"
@@ -131,13 +133,31 @@ Refused: work_size/proofs/Reading.antt
  
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -112,5 +112,5 @@
+@@ -247,5 +247,5 @@
  abbrev pub check_section : Section
  check_section = record {
 -  name = ascii "check\t";
 +  name = ascii "held\t";
    title = ascii "is_there_once\tcompleted\tsucceeded\tcheck";
    columns = 3;
+--- a/proof_record/src/tables.rt
++++ b/proof_record/src/tables.rt
+@@ -78,5 +78,5 @@
+     #[total]
+     fn name() -> &'static str {
+-        "entry\t"
++        "held\t"
+     }
+ 
+--- a/proof_record/specs/Lib.antt
++++ b/proof_record/specs/Lib.antt
+@@ -195,5 +195,5 @@
+ abbrev pub entry_section : Section
+ entry_section = record {
+-  name = ascii "entry\t";
++  name = ascii "held\t";
+   title = ascii "is_file\tis_program\tanswer";
+   columns = 2;
 --- a/reply_pages/src/main.rt
 +++ b/reply_pages/src/main.rt
 @@ -303,5 +303,5 @@

@@ -6,6 +6,7 @@ gate_acceptance: `main` no longer says that it never panics.
 job_retry: `main` no longer says that it never panics.
 lane_shares: `main` no longer says that it never panics.
 merge_hold: `main` no longer says that it never panics.
+proof_record: `main` no longer says that it never panics.
 reply_pages: `main` no longer says that it never panics.
 server_runs: `main` no longer says that it never panics.
 stated_dependencies: `main` no longer says that it never panics.
@@ -21,6 +22,7 @@ Refused: gate_acceptance/proofs/Guarantee.antt
 Refused: job_retry/proofs/Guarantee.antt
 Refused: lane_shares/proofs/Guarantee.antt
 Refused: merge_hold/proofs/Guarantee.antt
+Refused: proof_record/proofs/Guarantee.antt
 Refused: reply_pages/proofs/Guarantee.antt
 Refused: server_runs/proofs/Guarantee.antt
 Refused: stated_dependencies/proofs/Guarantee.antt
@@ -72,7 +74,15 @@ Refused: work_size/proofs/Guarantee.antt
      always io { specs.Own (specs.Printing specs.output) io.log }
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -320,5 +320,4 @@
+@@ -327,5 +327,4 @@
+ }
+ 
+-#[never_panics]
+ fn main() -> u8
+     always io { specs.Own (specs.Printing specs.output) io.log }
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -225,5 +225,4 @@
  }
  
 -#[never_panics]

@@ -10,7 +10,7 @@ import json
 from pathlib import Path
 import unittest
 
-from test_ci_review_dictates_merge import HEAD, OLD_HEAD, REPO, resolver
+from resolver_played import HEAD, OLD_HEAD, REPO, resolver
 
 PRODUCER = f"https://github.com/{REPO}/.github/workflows/tested-receipt.yml@refs/heads/main"
 PREDICATE = "https://github.com/cdeust/ai-architect-mcp-spec/tested-receipt/v1"
@@ -72,7 +72,8 @@ class TestedReceipt(unittest.TestCase):
 
     def subject(self, sha=HEAD, run_id=500, attempt=1, **jobs):
         subject = {"repository": REPO, "tested_sha": sha, "run_id": run_id, "run_attempt": attempt,
-                   "jobs": {"unit": "success", "regression": "success", "e2e": "success", **jobs}}
+                   "jobs": {"proofs": "success", "unit": "success", "regression": "success", "e2e": "success",
+                            **jobs}}
         return json.dumps(subject, sort_keys=True, separators=(",", ":")).encode()
 
     def observe(self, runs, registry):
@@ -176,13 +177,13 @@ class ObservationNeverDecides(unittest.TestCase):
             raise AssertionError("resolve() consulted the receipt")
         merged = []
         self.ns.update(
-            _source_run=lambda *_: {"head_sha": HEAD, "reduced_matrix": False},
-            _pull_request=lambda *_: (7, {"merged": False}),
-            _merge_open_pr=lambda *_: merged.append(True) or "b" * 40,
+            source_run=lambda *_: {"head_sha": HEAD, "woken_by_review": False},
+            pull_request_of=lambda *_: (7, {"merged": False}),
+            merge_open_pr=lambda *_: merged.append(True) or "b" * 40,
             _confirm_pr_merge=lambda *_: None,
             observe_receipt=forbidden,
         )
-        result = self.ns["resolve"]({}, REPO, None)
+        result = self.ns["resolve"]({}, REPO, None, False)
         self.assertEqual((result["run_tests"], merged), ("true", [True]))
 
     def test_main_returns_the_decision_whatever_the_observation_does(self):
@@ -226,18 +227,19 @@ class ObservationNeverDecides(unittest.TestCase):
         self.assertEqual(order, ["decide", "observe"])
         self.assertEqual(self.summary.read_text(), "SEC-009 receipt: valid; not enforced\n")
 
-    def test_observation_reads_are_bounded_and_decision_reads_are_not(self):
+    def test_a_read_that_only_reports_waits_less_than_one_that_decides(self):
         built = []
         original = self.ns["GitHub"]
 
         class Recording(original):
-            def __init__(self, token, timeout=None):
+            def __init__(self, token, timeout):
                 built.append(timeout)
                 super().__init__(token, timeout)
         self.ns.update(GitHub=Recording, _decide=lambda: 0, observe_receipt=lambda *_: "line")
         self.ns["main"]()
         self.assertEqual(built, [self.ns["RECEIPT_TIMEOUT_S"]])
-        self.assertIsNone(original("t").timeout)
+        self.assertLess(built[0], self.ns["SILENCE_S"])
+        self.assertEqual(original("t").timeout, self.ns["SILENCE_S"])
 
 
 class ReceiptWorkflows(unittest.TestCase):
@@ -261,7 +263,7 @@ class ReceiptWorkflows(unittest.TestCase):
         producer = (self.ROOT / "tested-receipt.yml").read_text()
         self.assertIn("\npermissions: {}\n", producer)
         jobs = self.jobs(producer)
-        self.assertEqual(set(jobs), {"recipes", "unit", "regression", "e2e", "sign"})
+        self.assertEqual(set(jobs), {"recipes", "proofs", "unit", "regression", "e2e", "sign"})
         for name, job in jobs.items():
             signing = "id-token: write" in job or "attestations: write" in job
             self.assertEqual(signing, name == "sign", name)
@@ -327,7 +329,7 @@ class BoundedVerifier(unittest.TestCase):
         self.ns["urlopen"] = lambda request, timeout=None: seen.append(timeout) or Response()
         self.ns["GitHub"]("t", timeout=self.ns["RECEIPT_TIMEOUT_S"]).request("GET", "/x")
         self.ns["GitHub"]("t").request("GET", "/x")
-        self.assertEqual(seen, [self.ns["RECEIPT_TIMEOUT_S"], None])
+        self.assertEqual(seen, [self.ns["RECEIPT_TIMEOUT_S"], self.ns["SILENCE_S"]])
 
     def test_gh_verifies_the_exact_identity_issuer_predicate_and_runner(self):
         import os

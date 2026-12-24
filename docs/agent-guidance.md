@@ -28,10 +28,10 @@ pull request that edits `claude-review.yml` (the action refuses to review a work
 that differs from main's, so no verdict comes), a pull request from a fork (no review job
 runs for it), a Dependabot update that is not low-risk (Dependabot's runs get no
 review secret), and a pull request that changes what judges it (the gate workflows,
-`.github/gate/`, `claude-review.yml`, `pnpm-workspace.yaml`, any `.npmrc`, or a file listing
-GitHub may have cut at 3000, held by the resolver; the
-lockfile entry of better-sqlite3, `onlyBuiltDependencies` or the hosted lanes, refused by the
-gate: CONTRIBUTING.md, "Continuous integration"). No agent merges, by hand or otherwise.
+`.github/gate/`, `claude-review.yml`, `pnpm-workspace.yaml`, any `.npmrc`, a compiled file of
+Python or what runs the proofs, held by the resolver; the lockfile entry of better-sqlite3,
+`onlyBuiltDependencies` or the hosted lanes, refused by the gate: CONTRIBUTING.md,
+"Continuous integration"). No agent merges, by hand or otherwise.
 CI is the authority: it exists to catch regressions and enforce the engineering standards.
 
 ## CI contract for agents and routines
@@ -47,7 +47,8 @@ the prompt was written before the contract, and the repository's own standards a
    checks of `main`, and `gate-linux-proofs`, which proves the decisions of the CI and of the
    policy (docs/design/proved-ci-decisions.md), succeeded on its head, and the latest verdict `claude[bot]` posted
    with the link of a `claude-review.yml` run of that same head is `Verdict: approve`. A
-   block, a missing review or a verdict of another head holds the merge, and so does a
+   block, a missing review, a verdict of another head or a review that began before the pull
+   request got its base holds the merge, and so does a
    review thread that a person with a role on the repository opened and nobody resolved; the
    advisory security review never does. Resolve a thread only when its finding is settled. See CONTRIBUTING.md, "Continuous integration".
 2. **Three reviews per branch.** A push to a pull request ready for review triggers review
@@ -65,10 +66,15 @@ the prompt was written before the contract, and the repository's own standards a
 4. **No comparison with the main branch.** Do not measure how far a branch is behind, do
    not rebase a pull request branch onto the main branch, do not use the branch-update
    button or its API, and do not write that a pull request is late: a late pull request
-   merges. The only exception is a real conflict (`mergeable_state` is `dirty`): merge the
-   main branch into the branch with a merge commit, resolve it, check that the merge did
-   not change the meaning of either side, and push normally: the hosted checks judge the
-   merge (rule 8).
+   merges. There are two exceptions, and for both merge the main branch into the branch with a
+   merge commit, check that the merge did not change the meaning of either side, and push
+   normally: the hosted checks judge the merge (rule 8). One is a real conflict
+   (`mergeable_state` is `dirty`): resolve it. The other is a notice of the resolver that says to
+   merge main into the branch: what decides would be, once merged, what nobody proved together,
+   or the gate that judged the head was the one of another branch than main
+   (docs/design/proved-ci-decisions.md, "A merge is judged on its result"). git says so of the
+   merge itself; do not measure anything beforehand. The new head needs a gate and a review of
+   its own, with its approval: on a branch that has had its three reviews, rule 3 applies.
 5. **One pull request in flight.** A pull request is in flight while a check runs on it, a
    review runs on it, or an approve waits for the merge. While one is in flight, open no
    other pull request (issue, relaunch or next slice) and push to no other branch.
@@ -92,7 +98,7 @@ the prompt was written before the contract, and the repository's own standards a
    (`pnpm gate`, one command of `ci.json`) stays a tool, to learn sooner or to diagnose a
    hosted failure its log does not explain; it is never a condition of a push, with one
    exception: rule 9's replay, because the earlier validator runs only in the Pipeline
-   after the merge and no hosted check of the pull request plays it. After a conflict merge
+   after the merge and no hosted check of the pull request plays it. After a merge of main
    under rule 4, push the merge and let the hosted checks judge it. A changelog or
    documentation entry is pushed with the change it records; documentation is pushed alone
    only to fix a blocker.

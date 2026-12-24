@@ -6,17 +6,17 @@ import http.client
 import json
 import os
 from pathlib import Path
+import sys
 import tempfile
 import textwrap
 import unittest
 from unittest import mock
 
-ROOT = Path(__file__).resolve().parents[2]
-WORKFLOWS = ROOT / ".github/workflows"
-# source: the heredoc openers of the embedded scripts in pipeline.yml and
-# pipeline-post-merge.yml.
-RESOLVER = "          python3 - <<'PY'\n"
-SELECTOR = "          python3 - \"$GITHUB_WORKSPACE\" --platforms <<'PY'\n"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from resolver_played import WORKFLOWS, resolver
+
+# source: the heredoc opener of the embedded script in pipeline.yml.
+SELECTOR = "          python3 -I - \"$GITHUB_WORKSPACE\" --platforms <<'PY'\n"
 # source: the matrix of the environment and install jobs before ADR-1133.
 ALL = ["ubuntu-latest", "macos-latest", "windows-latest"]
 LINUX = ALL[:1]
@@ -137,7 +137,7 @@ class ResolverTests(unittest.TestCase):
         # Owner decision 2026-11-30: the resolver reads the two jobs of gate.yml, which
         # run on every pull request whatever it changes. The selection of this file
         # shapes the Pipeline of pull requests only, which the resolver does not read.
-        source = embedded("pipeline-post-merge.yml", RESOLVER)
+        source = resolver().source()
         for name in ("documentation_only", "docs_paths", "reduced_matrix"):
             self.assertNotIn(name, source)
 

@@ -6,6 +6,7 @@ gate_acceptance: meaning of touches: a place that ends before a changed line tou
 job_retry: meaning of job: a job that somebody cancelled before it had a runner is stopped.
 lane_shares: meaning of misplaced: two mutants of one span may be in two lanes.
 merge_hold: meaning of check: a check that failed is one that passed.
+proof_record: meaning of entry: a path is counted whatever its mode.
 reply_pages: meaning of reply: a refusal is given by pages.
 server_runs: meaning of start: a limit that is no number is taken for one.
 stated_dependencies: meaning of line: the text after a heading stands under the item before it.
@@ -21,6 +22,7 @@ Refused: gate_acceptance/proofs/Acceptance.antt
 Refused: job_retry/proofs/Requests.antt
 Refused: lane_shares/proofs/Certificate.antt
 Refused: merge_hold/proofs/Holds.antt
+Refused: proof_record/proofs/Properties.antt
 Refused: reply_pages/proofs/Responses.antt
 Refused: server_runs/proofs/Started.antt
 Refused: stated_dependencies/proofs/Items.antt
@@ -122,7 +124,7 @@ Refused: work_size/proofs/Claims.antt
  abbrev pub shares : Evidence → Outcome
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -38,5 +38,5 @@
+@@ -48,5 +48,5 @@
          return Kind::Missing;
      }
 -    if it.completed && it.succeeded { Kind::Passed } else { Kind::NotPassed }
@@ -131,13 +133,31 @@ Refused: work_size/proofs/Claims.antt
  
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -20,5 +20,5 @@
+@@ -26,5 +26,5 @@
  abbrev pub check : Check → Kind
  check it =
 -    cond it.is_there_once (cond it.completed (cond it.succeeded Passed NotPassed) NotPassed) Missing
 +    cond it.is_there_once (cond it.completed Passed NotPassed) Missing
  
  -- Anyone can comment on a public pull request. Only a thread of the people of the repository holds it.
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -78,5 +78,5 @@
+     ensures { result ≡ specs.entry it }
+ {
+-    if it.is_file || it.is_program { Entry::Counted } else { Entry::Refused }
++    if it.is_file || it.is_program { Entry::Counted } else { Entry::Counted }
+ }
+ 
+--- a/proof_record/specs/Lib.antt
++++ b/proof_record/specs/Lib.antt
+@@ -16,5 +16,5 @@
+ -- A link, or a commit of another repository, says where the bytes are and not which they are.
+ abbrev pub entry : Mode → Entry
+-entry it = cond it.is_file Counted (cond it.is_program Counted Refused)
++entry it = cond it.is_file Counted (cond it.is_program Counted Counted)
+ 
+ abbrev pub and : Bool → Bool → Bool
 --- a/reply_pages/src/main.rt
 +++ b/reply_pages/src/main.rt
 @@ -37,7 +37,4 @@

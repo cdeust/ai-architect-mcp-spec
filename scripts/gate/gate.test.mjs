@@ -47,7 +47,7 @@ import {
   verdictRefusal,
 } from "./gate-lib.mjs";
 import { touches } from "./acceptance.mjs";
-import { listedAt, reportedOf, span } from "./testing/mutant-doubles.mjs";
+import { listedAt, span } from "./testing/mutant-doubles.mjs";
 import { Refusal } from "./refusal.mjs";
 import { CHANGES, LISTED, MATRIX_LIMIT, SHARE, inOrder, mutantKey, mutantsDigest, shareMutants, strykerRanges } from "./shares.mjs";
 

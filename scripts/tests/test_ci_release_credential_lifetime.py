@@ -32,7 +32,7 @@ class ReleaseCredentialScope(unittest.TestCase):
         native = "native_ci_release_credential_lifetime.py"
         self.assertTrue((Path(__file__).parent / native).is_file())
         self.assertTrue(any(
-            tokens[:8] == ["python3", "-B", "-m", "unittest", "discover", "-s", "scripts/tests", "-p"]
-            and len(tokens) == 9 and fnmatchcase(native, tokens[8])
+            tokens[:9] == ["python3", "-I", "-B", "-m", "unittest", "discover", "-s", "scripts/tests", "-p"]
+            and len(tokens) == 10 and fnmatchcase(native, tokens[9])
             for tokens in (split(part) for part in regression.split(" && "))
         ))

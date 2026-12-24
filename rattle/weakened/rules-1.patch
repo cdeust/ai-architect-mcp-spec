@@ -6,6 +6,7 @@ gate_acceptance: rule of touches: a place that ends before a changed line touche
 job_retry: rule of job: a job that somebody cancelled before it had a runner is stopped.
 lane_shares: rule of misplaced: two mutants of one span may be in two lanes.
 merge_hold: rule of check: a check that failed is one that passed.
+proof_record: rule of entry: a path is counted whatever its mode.
 reply_pages: rule of reply: a refusal is given by pages.
 server_runs: rule of start: a limit that is no number is taken for one.
 stated_dependencies: rule of line: the text after a heading stands under the item before it.
@@ -21,6 +22,7 @@ Refused: gate_acceptance/src/main.rt
 Refused: job_retry/src/main.rt
 Refused: lane_shares/src/main.rt
 Refused: merge_hold/src/main.rt
+Refused: proof_record/src/main.rt
 Refused: reply_pages/src/main.rt
 Refused: server_runs/src/main.rt
 Refused: stated_dependencies/src/main.rt
@@ -77,11 +79,20 @@ Refused: work_size/src/main.rt
  
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -38,5 +38,5 @@
+@@ -48,5 +48,5 @@
          return Kind::Missing;
      }
 -    if it.completed && it.succeeded { Kind::Passed } else { Kind::NotPassed }
 +    if it.completed { Kind::Passed } else { Kind::NotPassed }
+ }
+ 
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -78,5 +78,5 @@
+     ensures { result ≡ specs.entry it }
+ {
+-    if it.is_file || it.is_program { Entry::Counted } else { Entry::Refused }
++    if it.is_file || it.is_program { Entry::Counted } else { Entry::Counted }
  }
  
 --- a/reply_pages/src/main.rt

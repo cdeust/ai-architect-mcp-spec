@@ -1,0 +1,202 @@
+-- The reader gets each decision itself from the printed table.
+
+from Prim.Native.Nat use ℕ
+from Rattle.decision_table.specs use
+    Fits, is_in_line, next, or_next, read, read_on, same, stage_name
+from Rattle.decision_table.specs.Lemmas.Reading use reads_back, reads_last, reads_stage
+from Rattle.proof_record.crate.proofs.Properties use the_stages_are_the_rule
+from Rattle.proof_record.specs use
+    Commit, built, built_cells, built_of, built_section, claimed, claimed_cells, claimed_of,
+    claimed_section, entry, entry_cells, entry_name, entry_of, entry_section, export, export_name,
+    export_stages, its_built, its_claimed, its_listed, listed, listed_cells, listed_of,
+    listed_section, proof, proof_cells, proof_name, proof_of, proof_section, receipt, receipt_cells,
+    receipt_name, receipt_of, receipt_section, standing_name, table, tested, tested_cells,
+    tested_of, tested_section
+from Rattle.proof_record.types use
+    AnotherCommit, Built, Claimed, Counted, Done, Entry, Evidence, Export, Exported, Kept, Listed,
+    Mode, Needed, NoneProved, NoneTested, NotExported, NotGreen, PassedOver, Proof, Receipt, Record,
+    Refused, Standing, Stands, Tested
+from Rattle.row_search.specs use answer_name, held, held_cells, held_section
+from Rattle.row_search.specs.Lemmas.Search use held_fits
+from Rattle.row_search.types use Tally
+from std.Bool use Bool, false, true
+from std.List use List, [], ◌∷◌
+from std.Option use Option, none, some
+from std.Path use ap, refl, ◌∙◌, ◌≡◌
+
+entry_name_fits : (it : Entry) → is_in_line (entry_name it) ≡ true
+entry_name_fits Counted = refl
+entry_name_fits Refused = refl
+
+export_name_fits : (it : Export) → is_in_line (export_name it) ≡ true
+export_name_fits Exported = refl
+export_name_fits NotExported = refl
+
+receipt_name_fits : (it : Receipt) → is_in_line (receipt_name it) ≡ true
+receipt_name_fits Kept = refl
+receipt_name_fits PassedOver = refl
+
+proof_name_fits : (it : Proof) → is_in_line (proof_name it) ≡ true
+proof_name_fits Done = refl
+proof_name_fits Needed = refl
+
+standing_name_fits : (it : Standing) → is_in_line (standing_name it) ≡ true
+standing_name_fits Stands = refl
+standing_name_fits NotGreen = refl
+standing_name_fits NoneTested = refl
+standing_name_fits NoneProved = refl
+standing_name_fits AnotherCommit = refl
+
+entry_fits : Fits entry_section
+entry_fits =
+    (refl, refl, refl, λ (cells : List Bool).
+      entry_name_fits (entry (entry_of cells)))
+
+stage_name_fits : (it : Option Export) → is_in_line (stage_name export_name it) ≡ true
+stage_name_fits none = refl
+stage_name_fits (some it) = export_name_fits it
+
+listed_fits : Fits listed_section
+listed_fits =
+    (refl, refl, refl, λ (cells : List Bool).
+      stage_name_fits (listed (listed_of cells)))
+
+built_fits : Fits built_section
+built_fits =
+    (refl, refl, refl, λ (cells : List Bool).
+      stage_name_fits (built (built_of cells)))
+
+claimed_fits : Fits claimed_section
+claimed_fits =
+    (refl, refl, refl, λ (cells : List Bool).
+      export_name_fits (claimed (claimed_of cells)))
+
+receipt_fits : Fits receipt_section
+receipt_fits =
+    (refl, refl, refl, λ (cells : List Bool).
+      receipt_name_fits (receipt (receipt_of cells)))
+
+proof_fits : Fits proof_section
+proof_fits =
+    (refl, refl, refl, λ (cells : List Bool).
+      proof_name_fits (proof (proof_of cells)))
+
+tested_fits : Fits tested_section
+tested_fits =
+    (refl, refl, refl, λ (cells : List Bool).
+      standing_name_fits (tested (tested_of cells)))
+
+pub reads_held : (it : Tally)
+    → read held_section.name (held_cells it) table ≡ some (answer_name (held it))
+reads_held it =
+    reads_back
+      []
+      held_section
+      [ entry_section, listed_section, built_section, claimed_section, receipt_section,
+        proof_section, tested_section ]
+      (held_cells it)
+      tt
+      held_fits refl
+
+pub reads_entry : (it : Mode)
+    → read entry_section.name (entry_cells it) table ≡ some (entry_name (entry it))
+reads_entry it =
+    reads_back
+      [ held_section ]
+      entry_section
+      [ listed_section, built_section, claimed_section, receipt_section, proof_section,
+        tested_section ]
+      (entry_cells it)
+      ((refl, held_fits), tt)
+      entry_fits refl
+
+pub reads_listed : (it : Listed)
+    → read listed_section.name (listed_cells it) table ≡ some (stage_name export_name (listed it))
+reads_listed it =
+    reads_back
+      [ held_section, entry_section ]
+      listed_section
+      [ built_section, claimed_section, receipt_section, proof_section, tested_section ]
+      (listed_cells it)
+      ((refl, held_fits), ((refl, entry_fits), tt))
+      listed_fits refl
+
+pub reads_built : (it : Built)
+    → read built_section.name (built_cells it) table ≡ some (stage_name export_name (built it))
+reads_built it =
+    reads_back
+      [ held_section, entry_section, listed_section ]
+      built_section
+      [ claimed_section, receipt_section, proof_section, tested_section ]
+      (built_cells it)
+      ((refl, held_fits), ((refl, entry_fits), ((refl, listed_fits), tt)))
+      built_fits refl
+
+pub reads_claimed : (it : Claimed)
+    → read claimed_section.name (claimed_cells it) table ≡ some (export_name (claimed it))
+reads_claimed it =
+    reads_back
+      [ held_section, entry_section, listed_section, built_section ]
+      claimed_section
+      [ receipt_section, proof_section, tested_section ]
+      (claimed_cells it)
+      ((refl, held_fits), ((refl, entry_fits), ((refl, listed_fits), ((refl, built_fits), tt))))
+      claimed_fits refl
+
+pub reads_receipt : (it : Record)
+    → read receipt_section.name (receipt_cells it) table ≡ some (receipt_name (receipt it))
+reads_receipt it =
+    reads_back
+      [ held_section, entry_section, listed_section, built_section, claimed_section ]
+      receipt_section
+      [ proof_section, tested_section ]
+      (receipt_cells it)
+      ((refl, held_fits), ((refl, entry_fits), ((refl, listed_fits), ((refl, built_fits),
+        ((refl, claimed_fits), tt)))))
+      receipt_fits refl
+
+pub reads_proof : (it : Evidence)
+    → read proof_section.name (proof_cells it) table ≡ some (proof_name (proof it))
+reads_proof it =
+    reads_back
+      [ held_section, entry_section, listed_section, built_section, claimed_section,
+        receipt_section ]
+      proof_section
+      [ tested_section ]
+      (proof_cells it)
+      ((refl, held_fits), ((refl, entry_fits), ((refl, listed_fits), ((refl, built_fits),
+        ((refl, claimed_fits), ((refl, receipt_fits), tt))))))
+      proof_fits refl
+
+pub reads_tested : (it : Tested)
+    → read tested_section.name (tested_cells it) table ≡ some (standing_name (tested it))
+reads_tested it =
+    reads_back
+      [ held_section, entry_section, listed_section, built_section, claimed_section,
+        receipt_section, proof_section ]
+      tested_section
+      []
+      (tested_cells it)
+      ((refl, held_fits), ((refl, entry_fits), ((refl, listed_fits), ((refl, built_fits),
+        ((refl, claimed_fits), ((refl, receipt_fits), ((refl, proof_fits), tt)))))))
+      tested_fits refl
+
+-- The reader that goes on to the next stage while it is told to gets the rule of the whole commit.
+decides : (it : Export) → same (export_name it) next ≡ false
+decides Exported = refl
+decides NotExported = refl
+
+pub reads_export : (it : Commit) → read_on (export_stages it) table ≡ some (export_name (export it))
+reads_export it =
+    let files = its_listed it in
+    let parts = its_built it in
+    let claims = its_claimed it in
+    let third : List ℕ × List Bool = (claimed_section.name, claimed_cells claims) in
+    let second : List ℕ × List Bool = (built_section.name, built_cells parts) in
+    reads_stage export_name listed_section.name (listed_cells files) [ second, third ] table
+      (listed files) (or_next (built parts) (claimed claims)) decides (reads_listed files)
+      (reads_stage export_name built_section.name (built_cells parts) [ third ] table
+        (built parts) (claimed claims) decides (reads_built parts)
+        (reads_last export_name claimed_section.name (claimed_cells claims) table (claimed claims)
+          (decides (claimed claims)) (reads_claimed claims)))
+    ∙ ap (λ one. some (export_name one)) (the_stages_are_the_rule it)

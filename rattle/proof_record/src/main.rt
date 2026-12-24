@@ -1,0 +1,233 @@
+//! What the programs beside this one are proved from, and when they are not proved again: each decision for every
+//! combination of what git and GitHub say.
+//!
+//! `entry` says which paths may be an input of the proof, `receipt` what a signed record of a proof is worth, and
+//! `proof` whether there is anything left to prove. Whether a commit gives what can be proved is asked in three
+//! stages, `listed`, `built` and `claimed`: the first that finds something refuses the commit, and the last exports
+//! it. Each is proved to be its specification. `proofs/Properties.antt` says that the three together are the rule of
+//! the whole commit, and what they all come to over any number of files and of records: nothing is proved from a
+//! commit with one file at fault, and the proof is left out only when a run of main signed that it proved these very
+//! files. `tested` says whether the proof that a run made is of the commit that the same run tested: it is asked right
+//! before a gate passes or a tag is made.
+//!
+//! `main` is proved to write `specs.output` and nothing else. `scripts/rattle-record.table.tsv` is that output, and
+//! `scripts/rattle_record.py` reads each decision from there.
+
+#![targets("x86_64-linux")]
+
+mod tables;
+
+use decision_table::{print, push_table};
+use row_search::TallyTable;
+use tables::{BuiltTable, ClaimedTable, EntryTable, ListedTable, ProofTable, ReceiptTable, TestedTable};
+
+/// What becomes of a path that the proof depends on.
+#[derive(Clone, Copy)]
+pub enum Entry {
+    /// Its mode and its bytes are part of the name of the record.
+    Counted,
+    /// Nothing is proved.
+    Refused,
+}
+
+/// What becomes of a commit whose programs are to be proved.
+#[derive(Clone, Copy)]
+pub enum Export {
+    /// Its programs are proved.
+    Exported,
+    NotExported,
+}
+
+/// What a signed record of a proof is worth.
+#[derive(Clone, Copy)]
+pub enum Receipt {
+    Kept,
+    PassedOver,
+}
+
+/// Whether the programs are proved.
+#[derive(Clone, Copy)]
+pub enum Proof {
+    /// A run of main has proved these very files.
+    Done,
+    Needed,
+}
+
+/// What a proof is worth to the commit that a run is about to let through.
+#[derive(Clone, Copy)]
+pub enum Standing {
+    /// It is the proof of that commit.
+    Stands,
+    NotGreen,
+    NoneTested,
+    NoneProved,
+    AnotherCommit,
+}
+
+/// The mode of the path in the tree of git.
+#[derive(Clone, Copy)]
+pub struct Mode {
+    /// 100644.
+    is_file: bool,
+    /// 100755.
+    is_program: bool,
+}
+
+#[total]
+pub fn entry(it: Mode) -> Entry
+    ensures { result ≡ specs.entry it }
+{
+    if it.is_file || it.is_program { Entry::Counted } else { Entry::Refused }
+}
+
+/// Which files the commit gives. Each fact of a commit, here and below, holds when no file is at fault, among all
+/// that it gives and all that it lacks.
+#[derive(Clone, Copy)]
+pub struct Listed {
+    /// Each input is counted (`entry`).
+    only_files: bool,
+    /// Each path that `rattle/surface.json` names is there.
+    none_missing: bool,
+    /// The folder has nothing else than the commit.
+    committed: bool,
+    /// Bazel finds no file that it would read for itself.
+    only_known: bool,
+}
+
+/// Nothing if the next stage is asked.
+#[total]
+pub fn listed(it: Listed) -> Option<Export>
+    ensures { result ≡ specs.listed it }
+{
+    if it.only_files && it.none_missing && it.committed && it.only_known { None } else { Some(Export::NotExported) }
+}
+
+/// How the programs are built, and what holds the tables to them.
+#[derive(Clone, Copy)]
+pub struct Built {
+    /// Each program has its table, and each table its program.
+    tables_match: bool,
+    /// Each build file and the modules leave no part of a proof out.
+    builds_prove: bool,
+    /// Each part of the toolchain has its source and its digest.
+    tools_pinned: bool,
+}
+
+/// Nothing if the next stage is asked.
+#[total]
+pub fn built(it: Built) -> Option<Export>
+    ensures { result ≡ specs.built it }
+{
+    if it.tables_match && it.builds_prove && it.tools_pinned { None } else { Some(Export::NotExported) }
+}
+
+/// What is proved of the programs, and what would show that nothing is.
+#[derive(Clone, Copy)]
+pub struct Claimed {
+    /// Each program is held to print its table, and to do no more.
+    claims_print: bool,
+    /// Each weakened set changes sources alone, and says which of them the checker must refuse.
+    weaken_sources: bool,
+}
+
+#[total]
+pub fn claimed(it: Claimed) -> Export
+    ensures { result ≡ specs.claimed it }
+{
+    if it.claims_print && it.weaken_sources { Export::Exported } else { Export::NotExported }
+}
+
+/// What a record says, and the certificate that GitHub gave to the run that signed it.
+#[derive(Clone, Copy)]
+pub struct Record {
+    /// It is a record of a proof, and no other attestation.
+    known_kind: bool,
+    /// The workflow of main that signs the records signed it.
+    known_signer: bool,
+    /// In a run of main. A pull request can call that workflow too, with whatever it likes to say.
+    of_main: bool,
+    /// It says what was proved, on which commit, who judged it, and in which run, attempt and job.
+    whole: bool,
+    /// The run that signed it is the one that proved, in that attempt or a later one.
+    same_run: bool,
+    /// What it proved is what is to be proved here: the same files, judged by the same.
+    same_manifest: bool,
+}
+
+#[total]
+pub fn receipt(it: Record) -> Receipt
+    ensures { result ≡ specs.receipt it }
+{
+    if it.known_kind && it.known_signer && it.of_main && it.whole && it.same_run && it.same_manifest {
+        Receipt::Kept
+    } else {
+        Receipt::PassedOver
+    }
+}
+
+/// What the records come to.
+#[derive(Clone, Copy)]
+pub struct Evidence {
+    /// Some record is kept.
+    kept: bool,
+}
+
+#[total]
+pub fn proof(it: Evidence) -> Proof
+    ensures { result ≡ specs.proof it }
+{
+    if it.kept { Proof::Done } else { Proof::Needed }
+}
+
+/// What a run knows of its own proof, and of the commit that it tested.
+#[derive(Clone, Copy)]
+pub struct Tested {
+    /// The job that proves succeeded.
+    is_green: bool,
+    /// The run names a commit that it tested.
+    names_tested: bool,
+    /// The job names a commit whose decisions it proved.
+    names_proved: bool,
+    /// The two are one.
+    same_commit: bool,
+}
+
+#[total]
+pub fn tested(it: Tested) -> Standing
+    ensures { result ≡ specs.tested it }
+{
+    if !it.is_green {
+        return Standing::NotGreen;
+    }
+    if !it.names_tested {
+        return Standing::NoneTested;
+    }
+    if !it.names_proved {
+        return Standing::NoneProved;
+    }
+    if it.same_commit { Standing::Stands } else { Standing::AnotherCommit }
+}
+
+#[total]
+fn output() -> Vec<u8>
+    ensures { result ≡ specs.output }
+{
+    let mut text = Vec::new();
+    push_table::<TallyTable>(&mut text);
+    push_table::<EntryTable>(&mut text);
+    push_table::<ListedTable>(&mut text);
+    push_table::<BuiltTable>(&mut text);
+    push_table::<ClaimedTable>(&mut text);
+    push_table::<ReceiptTable>(&mut text);
+    push_table::<ProofTable>(&mut text);
+    push_table::<TestedTable>(&mut text);
+    text
+}
+
+#[never_panics]
+fn main() -> u8
+    always io { specs.Own (specs.Printing specs.output) io.log }
+    ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
+{
+    print(&output())
+}

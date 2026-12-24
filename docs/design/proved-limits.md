@@ -177,15 +177,21 @@ that were there pass. Four answers are new:
   The audit trail requires FR-001") no longer speaks of the item before it either. A proof holds a
   rule to its specification; that the specification is the right one is still read in its examples.
 
-**A checker that accepts anything would be seen.** The eighteen weakened sets name 147 files, 88 of
-them in these programs, and Rattle refused each where its set names it. One was not at first: "a page
+**What decides is on the list.** [`rattle/surface.json`](proved-ci-decisions.md) gets the eight tables,
+the modules that ask them and those that work out their facts, 31 files. Of the 56 commits of `main`
+since 20 November 2026, 40 changed a file of the list, where 25 had changed one before. Such a pull
+request waits only when `main` changed the list too since its gate.
+
+**A checker that accepts anything would be seen.** The 33 weakened sets name 185 files, 88 of them in
+these programs, and Rattle refused each where its set names it. One was not at first: "a page
 that holds nothing is followed by itself" passed, and a host that follows such pages never ends. No
 theorem said that the next page is further. `a_next_page_is_further` was added for it.
 
 **Changed lines have no surviving mutant,** apart from those that a comment in the source shows to be
 equivalent. Most of these are a fact that the table does not need in that case.
 
-**Time.** The eighteen refusals took 1,524 s of building, one after the other, on 23 December 2026 in a
+**Time.** Measured before the 33 sets of [the gate](proved-ci-decisions.md) came. The eighteen refusals of
+that moment took 1,524 s of building, one after the other, on 23 December 2026 in a
 Linux container whose four CPUs other work shared (load average 17 to 25). The steps that have to wait
 for each other add up to 606 s. An hour earlier, at a load of 14 to 21, the first fourteen took 782 s, with
 295 s of such steps: the machine decides more than the programs do, and a runner of its own is still to

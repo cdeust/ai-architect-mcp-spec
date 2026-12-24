@@ -47,7 +47,7 @@ class WiringTests(unittest.TestCase):
             "gate-linux-plan": "gate-linux-plan",
             "gate-linux-check": "gate-linux-check-${{ matrix.check }}",
             "gate-linux-lane": "gate-linux-lane-${{ matrix.lane }}",
-            "gate-linux-proofs": "gate-linux-proofs",
+            "gate-linux-proofs": "gate-linux-proofs of ${{ github.sha }}",
             "gate-linux": "gate-linux",
             "gate-macos": "gate-macos",
         })

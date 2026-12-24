@@ -1,0 +1,24 @@
+The code and its `specs` say the same, and a theorem about them is false.
+
+merge_hold: meaning of after: a run that merged, stopped and is started again tests nothing.
+
+Refused: merge_hold/proofs/After.antt
+
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -305,5 +305,5 @@
+         return Tester::ThePush;
+     }
+-    if it.woken_by_review && !it.started_again { Tester::TheMerge } else { Tester::ThisRun }
++    if it.woken_by_review { Tester::TheMerge } else { Tester::ThisRun }
+ }
+ 
+--- a/merge_hold/specs/Lib.antt
++++ b/merge_hold/specs/Lib.antt
+@@ -204,5 +204,5 @@
+     cond it.merged_before
+       (cond it.push_covers ThePush
+-        (cond it.woken_by_review (cond it.started_again ThisRun TheMerge) ThisRun))
++        (cond it.woken_by_review TheMerge ThisRun))
+       ThisRun
+ 

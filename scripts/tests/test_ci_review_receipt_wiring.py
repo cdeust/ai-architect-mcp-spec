@@ -2,14 +2,16 @@
 
 from pathlib import Path
 import runpy
+import sys
 import unittest
 
 import yaml
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from resolver_played import resolver
 
 ROOT = Path(__file__).resolve().parents[2]
 WORKFLOWS = ROOT / ".github/workflows"
-RECEIPT = ".github/claude-review/receipt.py"
 
 
 class WiringTests(unittest.TestCase):
@@ -35,16 +37,16 @@ class WiringTests(unittest.TestCase):
         self.assertEqual(leaf["env"]["PREVIOUS_RECEIPTS"], "${{ steps.previous_receipts.outputs.receipts }}")
         self.assertEqual(leaf["env"]["GH_TOKEN"], "${{ github.token }}")
 
-    def test_resolver_reads_only_its_immutable_workflow_policy_not_pr_code(self):
+    def test_the_resolver_reads_the_policy_of_main_and_no_code_of_the_pull_request(self):
         job = yaml.safe_load((WORKFLOWS / "pipeline-post-merge.yml").read_text())["jobs"]["resolve"]
         checkout, resolve = job["steps"][:2]
         self.assertRegex(checkout["uses"], "^actions/checkout@[a-f0-9]{40}$")
-        # The other files of the checkout are those of the merge's own table (test_ci_merge_rule.py).
-        self.assertIn(RECEIPT, checkout["with"].pop("sparse-checkout").splitlines())
-        self.assertEqual(checkout["with"], {"ref": "${{ github.workflow_sha }}",
-                         "persist-credentials": False, "sparse-checkout-cone-mode": False})
-        self.assertIn('runpy.run_path(".github/claude-review/receipt.py")["comment_verdict"]', resolve["run"])
-        self.assertNotIn('def _final_verdict(', resolve["run"])
+        self.assertEqual(checkout["with"], {"ref": "refs/heads/main", "persist-credentials": False})
+        self.assertEqual(resolve["run"], "python3 -I .github/claude-review/resolver.py")
+        # The verdict of a comment is read by the function that wrote the receipt, not by a copy.
+        reader = (ROOT / ".github/claude-review/claude_verdict.py").read_text()
+        self.assertIn("\nfrom receipt import comment_verdict\n", reader)
+        self.assertEqual(resolver().source().count("def comment_verdict("), 1)
 
     def test_failed_postcondition_does_not_spend_a_review_with_a_successful_action(self):
         budget = runpy.run_path(str(ROOT / "scripts/ci_review_budget.py"))

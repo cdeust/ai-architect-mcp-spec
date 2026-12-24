@@ -3,7 +3,8 @@ The code and its `specs` say the same, and a theorem about them is false.
 asked_again: meaning of plan_draft: a plan that the review sent back is reviewed again.
 gate_acceptance: meaning of mutant: a mutant may end after the text.
 job_retry: meaning of again: every failed job is started again beside one that failed by itself.
-merge_hold: meaning of file: what says which dependencies build is a file like any other.
+merge_hold: meaning of file: a compiled file is a file like any other.
+proof_record: meaning of proof: the proof is left out when no record is kept.
 reply_pages: meaning of next: a page that holds nothing is followed by itself.
 server_runs: meaning of memory: a run leaves the memory that no file holds.
 stated_dependencies: meaning of word: a word after `and` is said of the item before it.
@@ -16,6 +17,7 @@ Refused: asked_again/proofs/Drafts.antt
 Refused: gate_acceptance/proofs/Acceptance.antt
 Refused: job_retry/proofs/Requests.antt
 Refused: merge_hold/proofs/Holds.antt
+Refused: proof_record/proofs/Properties.antt
 Refused: reply_pages/proofs/Walk.antt
 Refused: server_runs/proofs/Kept.antt
 Refused: stated_dependencies/proofs/Sentences.antt
@@ -85,22 +87,40 @@ Refused: work_size/proofs/Questions.antt
  
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -80,5 +80,5 @@
+@@ -92,5 +92,5 @@
          return Answer::Yes;
      }
--    if it.workspace || it.npmrc || it.proof { Answer::Yes } else { Answer::No }
-+    if it.npmrc || it.proof { Answer::Yes } else { Answer::No }
+-    if it.workspace || it.npmrc || it.proof || it.compiled { Answer::Yes } else { Answer::No }
++    if it.workspace || it.npmrc || it.proof { Answer::Yes } else { Answer::No }
  }
  
 --- a/merge_hold/specs/Lib.antt
 +++ b/merge_hold/specs/Lib.antt
-@@ -29,5 +29,5 @@
+@@ -35,5 +35,5 @@
  file it =
      cond (or it.gate_workflow (or it.gate_script (or it.review_workflow
--      (or it.workspace (or it.npmrc it.proof))))) Yes No
-+      (or it.npmrc it.proof)))) Yes No
+-      (or it.workspace (or it.npmrc (or it.proof it.compiled)))))) Yes No
++      (or it.workspace (or it.npmrc it.proof))))) Yes No
  
- abbrev pub merge : Pull → Outcome
+ -- A review says something of what would be merged if it read this head, against this base, to its end.
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -177,5 +177,5 @@
+     ensures { result ≡ specs.proof it }
+ {
+-    if it.kept { Proof::Done } else { Proof::Needed }
++    if it.kept { Proof::Done } else { Proof::Done }
+ }
+ 
+--- a/proof_record/specs/Lib.antt
++++ b/proof_record/specs/Lib.antt
+@@ -93,5 +93,5 @@
+ 
+ abbrev pub proof : Evidence → Proof
+-proof it = cond it.kept Done Needed
++proof it = cond it.kept Done Done
+ 
+ -- ---- The proof of a run, and the commit that the same run tested
 --- a/reply_pages/src/main.rt
 +++ b/reply_pages/src/main.rt
 @@ -120,5 +120,5 @@

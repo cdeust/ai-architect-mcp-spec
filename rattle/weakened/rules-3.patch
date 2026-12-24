@@ -3,7 +3,8 @@ The code of each rule is no longer what its `specs` say.
 asked_again: rule of plan_draft: a plan that the review sent back is reviewed again.
 gate_acceptance: rule of mutant: a mutant may end after the text.
 job_retry: rule of again: every failed job is started again beside one that failed by itself.
-merge_hold: rule of file: what says which dependencies build is a file like any other.
+merge_hold: rule of file: a compiled file is a file like any other.
+proof_record: rule of proof: the proof is left out when no record is kept.
 reply_pages: rule of next: a page that holds nothing is followed by itself.
 server_runs: rule of memory: a run leaves the memory that no file holds.
 stated_dependencies: rule of word: a word after `and` is said of the item before it.
@@ -16,6 +17,7 @@ Refused: asked_again/src/main.rt
 Refused: gate_acceptance/src/main.rt
 Refused: job_retry/src/main.rt
 Refused: merge_hold/src/main.rt
+Refused: proof_record/src/main.rt
 Refused: reply_pages/src/main.rt
 Refused: server_runs/src/main.rt
 Refused: stated_dependencies/src/main.rt
@@ -54,11 +56,20 @@ Refused: work_size/src/main.rt
  
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -80,5 +80,5 @@
+@@ -92,5 +92,5 @@
          return Answer::Yes;
      }
--    if it.workspace || it.npmrc || it.proof { Answer::Yes } else { Answer::No }
-+    if it.npmrc || it.proof { Answer::Yes } else { Answer::No }
+-    if it.workspace || it.npmrc || it.proof || it.compiled { Answer::Yes } else { Answer::No }
++    if it.workspace || it.npmrc || it.proof { Answer::Yes } else { Answer::No }
+ }
+ 
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -177,5 +177,5 @@
+     ensures { result ≡ specs.proof it }
+ {
+-    if it.kept { Proof::Done } else { Proof::Needed }
++    if it.kept { Proof::Done } else { Proof::Done }
  }
  
 --- a/reply_pages/src/main.rt

@@ -1,9 +1,13 @@
 The code of each rule is no longer what its `specs` say.
 
 asked_again: rule of finding: a finding that cites a text is one that came back without any.
+merge_hold: rule of review: a pull request is merged that no review of its head approves.
+proof_record: rule of receipt: a record that a pull request signed is believed, as the cell that says so is not read.
 reply_pages: rule of count: a count that does not fit is taken for one that does.
 
 Refused: asked_again/src/main.rt
+Refused: merge_hold/src/main.rt
+Refused: proof_record/src/tables.rt
 Refused: reply_pages/src/main.rt
 
 --- a/asked_again/src/main.rt
@@ -22,6 +26,24 @@ Refused: reply_pages/src/main.rt
 +    if it.same_source && it.one_in_other { Likeness::CameBack } else { Likeness::Different }
  }
  
+--- a/merge_hold/src/main.rt
++++ b/merge_hold/src/main.rt
+@@ -204,5 +204,5 @@
+ {
+     if !it.low_risk && !(it.reviewed && it.approved) {
+-        return Some(Outcome::Unapproved);
++        return None;
+     }
+     if it.open_thread { Some(Outcome::OpenThread) } else { None }
+--- a/proof_record/src/tables.rt
++++ b/proof_record/src/tables.rt
+@@ -227,5 +227,5 @@
+             known_kind: cells[0],
+             known_signer: cells[1],
+-            of_main: cells[2],
++            of_main: cells[1],
+             whole: cells[3],
+             same_run: cells[4],
 --- a/reply_pages/src/main.rt
 +++ b/reply_pages/src/main.rt
 @@ -209,8 +209,5 @@

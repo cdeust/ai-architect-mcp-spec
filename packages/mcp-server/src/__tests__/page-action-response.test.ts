@@ -16,6 +16,10 @@ import { pageActionResponse, type ActionPage } from "../page-action-response.js"
 // would only read how fast the host is (docs/design/no-admitted-failure.md).
 vi.setConfig({ testTimeout: 0 });
 
+// Every case computes, in this process, and waits for nothing outside it: Vitest's default of 5 s cannot end one and
+// would only read how fast the host is.
+vi.setConfig({ testTimeout: 0 });
+
 function judgeBatch(count: number, promptChars: number) {
   return {
     kind: "spawn_subagents" as const,

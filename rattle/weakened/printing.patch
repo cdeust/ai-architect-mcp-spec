@@ -6,6 +6,7 @@ gate_acceptance: it reports success, whatever it wrote.
 job_retry: it reports success, whatever it wrote.
 lane_shares: it reports success, whatever it wrote.
 merge_hold: it reports success, whatever it wrote.
+proof_record: it reports success, whatever it wrote.
 reply_pages: it reports success, whatever it wrote.
 server_runs: it reports success, whatever it wrote.
 stated_dependencies: it reports success, whatever it wrote.
@@ -21,6 +22,7 @@ Refused: gate_acceptance/proofs/Lib.antt
 Refused: job_retry/proofs/Lib.antt
 Refused: lane_shares/proofs/Lib.antt
 Refused: merge_hold/proofs/Lib.antt
+Refused: proof_record/proofs/Lib.antt
 Refused: reply_pages/proofs/Lib.antt
 Refused: server_runs/proofs/Lib.antt
 Refused: stated_dependencies/proofs/Lib.antt
@@ -80,7 +82,17 @@ Refused: work_size/proofs/Lib.antt
  }
 --- a/merge_hold/src/main.rt
 +++ b/merge_hold/src/main.rt
-@@ -325,4 +325,5 @@
+@@ -332,4 +332,5 @@
+     ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
+ {
+-    print(&output())
+-}
++    print(&output());
++    0
++}
+--- a/proof_record/src/main.rt
++++ b/proof_record/src/main.rt
+@@ -230,4 +230,5 @@
      ensures io { specs.Exits specs.output result (specs.all_calls io.log) }
  {
 -    print(&output())

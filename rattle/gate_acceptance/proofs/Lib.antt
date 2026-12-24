@@ -1,8 +1,8 @@
 from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
-mod Acceptance
 mod Guarantee
+mod Acceptance
 mod Reading
 
 from Rattle.core.specs.Lemmas.Auto use auto
