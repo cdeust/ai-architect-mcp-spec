@@ -404,12 +404,12 @@ module in the folder of its program first, or in the working directory when it i
 `-I` it does not, and the resolver then has to find the modules beside it. The first version put
 their folder last on the path. That is still a place where Python looks, and it looks for modules
 that no Linux has: `subprocess` tries `msvcrt`, so a `msvcrt.py` in that folder, a file that nothing
-names, ran in the job that merges. The folder is on no path now. The resolver names its nine modules
+names, ran in the job that merges. The folder is on no path now. The resolver names its modules
 (`BESIDE`) and gives Python those and no other, each from its text: no folder of that name, no
 library and no compiled file. A test plants each of these beside it, and five of them ran before.
-Another starts every Python program that a workflow or a script starts, 29 of them with the texts
+Another starts every Python program that a workflow or a script starts, with the texts
 and the modules (`-c`, `-m`), with a file planted for each module of Python beside it and in the
-working directory. None is taken, and without `-I` one is, for each of the 29. The programs of the
+working directory. None is taken, and without `-I` one is, for each of them. The programs of the
 gate that judge are for Node: they take modules of Node's own (`node:`) and one another by path, and
 a test refuses a bare name, which the `node_modules` of a pull request could answer. What runs in
 the sandbox asks the tools of the checkout, as it has to, and judges nothing.
