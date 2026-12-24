@@ -128,6 +128,22 @@ class NoJobIsToldWhatToTestTests(unittest.TestCase):
                             self.assertIs(step.get("with", {}).get("persist-credentials"), False)
         self.assertGreater(found, 0)
 
+    def test_no_command_of_the_repository_is_given_a_token(self):
+        """Neither by its step, nor by its job or the whole workflow, under any name."""
+        held = re.compile(r"github\.token|secrets\.")
+        for name in ("pipeline.yml", "pipeline-post-merge.yml"):
+            flow = yaml.safe_load((WORKFLOWS / name).read_text(encoding="utf-8"))
+            commands = [
+                (job_name, job, step)
+                for job_name, job in flow["jobs"].items()
+                for step in job.get("steps", ())
+                if "CI_COMMAND" in step.get("env", {})
+            ]
+            self.assertGreater(len(commands), 3)
+            for job_name, job, step in commands:
+                with self.subTest(name, job=job_name):
+                    self.assertNotRegex(str([flow.get("env"), job.get("env"), step]), held)
+
     def test_no_job_of_the_pull_request_pipeline_names_a_commit(self):
         steps = [step for steps in self.jobs("pipeline").values() for step in steps]
         checkouts = [step for step in steps if "actions/checkout@" in step.get("uses", "")]

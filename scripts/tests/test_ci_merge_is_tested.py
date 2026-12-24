@@ -25,7 +25,7 @@ from resolver_played import (
 
 TESTS = "Test the confirmed protected merge commit"
 HAS_A_PUSH = "An exact-SHA main push Pipeline already exists"
-BY_THE_MERGE = "Already merged when the review completed"
+BY_THE_MERGE = "Already merged when this run began"
 
 
 def push(**changes):

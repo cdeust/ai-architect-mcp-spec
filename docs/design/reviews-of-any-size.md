@@ -388,8 +388,9 @@ that fails without its fix:
   again and never judged its own pull request. And one that was closed, made a draft or merged by hand in
   the last second ended the run red.
 - A fourth one found that the correction of that let a merge wait which another run had made, and which no
-  run of `main` tests. And when GitHub refused a merge, an error of the reading that followed took the place
-  of the refusal: the run stopped, and the next pull request was not judged.
+  run of `main` tests. And a pull request turned to another branch in the last second kept the next one from
+  being judged. A fifth one found that the correction of that went too far: when nothing said whether the
+  refused one had been merged, the next one merged and the run ended green. It stops there now.
 - The notice of a head without a review did not say that a pull request turned to `main` after it was
   opened has none, nor what starts one.
 - A path, or the name of a branch, a step or an artifact, with U+2028 in it ended the reading of

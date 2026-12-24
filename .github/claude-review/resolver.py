@@ -88,7 +88,7 @@ FAILURES = (PostMergeError, GitError, OSError, ValueError, LookupError, TypeErro
 TESTED_BY = {
     "this_run": ("true", "Test the confirmed protected merge commit"),
     "the_push": ("false", "An exact-SHA main push Pipeline already exists"),
-    "the_merge": ("false", "Already merged when the review completed"),
+    "the_merge": ("false", "Already merged when this run began"),
 }
 
 
@@ -246,23 +246,28 @@ def merged_meanwhile(exc, pr, repository, api):
     Without one, the refusal is a wait when a run that is to come asks for the merge again. Main requires the Pipeline's
     `merge` until the ruleset is applied, and the end of the Pipeline wakes the resolver. A branch that moved on has a
     gate of its new head, and a pull request that was closed or made a draft since it was read has a Pipeline when it is
-    back. Nothing comes after any other refusal, as when main moved while GitHub merged ("Base branch was modified"), so
-    the run is red. Whatever else the reading comes to, GitHub said that it made no merge: that stays its answer."""
+    back. Nothing comes after any other refusal, as when main moved while GitHub merged ("Base branch was modified"), or
+    of one that is of another branch than main by now, so the run is red. When nothing says whether it was merged, or by
+    which commit, the error is no refusal: the run stops, as after a request without an answer."""
     if exc.status == NOT_MERGEABLE and REQUIRED_CHECK.search(exc.why):
         raise Held(f"merge held: GitHub refused the merge, for a check that main requires has not succeeded ({exc})")
     said = f"GitHub refused the merge ({exc})"
     if exc.status in (NOT_MERGEABLE, HEAD_MOVED):
         try:
             now = api.request("GET", f"/repos/{repository}/pulls/{pr['number']}")
+        except FAILURES as fault:
+            unknown = f"{said}, and nothing says who merged it, if anyone did: {fault}. Run this job again"
+            raise PostMergeError(unknown) from fault
+        try:
             pr_identity(now, repository, pr["head"]["sha"])
-            if now.get("merged") is True:
-                return full_sha(now.get("merge_commit_sha"))
-            if now["state"] != "open" or now["draft"]:
-                raise Held(f"merge held: {NOT_READY}")
         except Held:
             raise
-        except FAILURES as fault:
-            said += f", and then: {fault}"
+        except PostMergeError as other:
+            raise Refused(f"{said}, and then: {other}", exc.status) from other
+        if now.get("merged") is True:
+            return full_sha(now.get("merge_commit_sha"))
+        if now["state"] != "open" or now["draft"]:
+            raise Held(f"merge held: {NOT_READY}")
     raise Refused(
         f"{said}. Run this job again. If it is refused again, the page of the pull request says what is missing",
         exc.status,
@@ -363,7 +368,7 @@ def resolve(event, repository: str, api: GitHub, attempt: Attempt):
             continue
         if refused:
             print(f"::notice title=Not merged::{one_line(together(refused))}")
-        # What was merged while this run looked at it was not when the review completed: nobody is known to test it.
+        # What this run finds merged after it listed the pull requests is not known to be tested by who merged it.
         by_review = not woken.by_gate and row["merged_at"] is not None
         wake = Wake(one.was_merged, lambda: pushes_of(repository, one.sha, api), by_review, attempt.number > 1)
         return confirmed(one.pr, one.sha, wake, api)

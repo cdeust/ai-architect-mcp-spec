@@ -185,7 +185,7 @@ class ObservationNeverDecides(unittest.TestCase):
             gate_of=lambda *_: "c" * 40,
             ready=lambda *_: pull,
             repository_of=lambda *_: nullcontext(),
-            merge=lambda *_: merged.append(True) or "b" * 40,
+            merge=lambda *_: merged.append(True) or (False, "b" * 40),
             _confirm_pr_merge=lambda *_: None,
             observe_receipt=forbidden,
         )

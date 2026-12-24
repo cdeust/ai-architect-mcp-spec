@@ -259,7 +259,7 @@ pub struct Landed {
     merged_before: bool,
     /// Some run of a push to main tests the commit.
     push_covers: bool,
-    /// The end of a review or of a Pipeline of it, and not of its gate, started this run, and it was merged by then.
+    /// The end of a review or of a Pipeline of it started this run, not that of its gate, and found it merged.
     woken_by_review: bool,
     started_again: bool,
 }

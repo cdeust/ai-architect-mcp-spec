@@ -500,12 +500,13 @@ own merge, said that it was "Already merged", and ended green: nobody had tested
 release tag came. Whether it tests is now a decision of the table (the sections `push_run` and
 `after`). It tests what it merges. It tests a commit that was merged before too, unless a push of
 `main` does, in a run that is to come or that said whether the commit passed: one that was cancelled
-said nothing. And it leaves the commit to the run that merged only when a review woke it, the merge was
-made by then, and it is not started again (`GITHUB_RUN_ATTEMPT`, [the
-variables](https://docs.github.com/en/actions/reference/workflows-and-actions/variables)). One that
-someone merged while the run judged it is tested by the same rule: the merge of a person has a run of
-`main`, and that of a job has none. A commit can be tested twice. None is left out because the run that
-merged it stopped.
+said nothing. And it leaves the commit to the run that merged only when a review woke it, the pull request
+was merged when it listed them, and it is not started again (`GITHUB_RUN_ATTEMPT`, [the
+variables](https://docs.github.com/en/actions/reference/workflows-and-actions/variables)). One that it
+finds merged when it reads it, before it judges it, right before the merge or after a refusal, is tested
+by the same rule. One that something else holds is not read again: the merge of a person has a run of
+`main`, and no other job of this repository merges (`test_ci_rattle_workflows.py` holds it). A commit can
+be tested twice. None is left out because the run that merged it stopped.
 
 That was not enough. A run can merge another pull request than the one that woke it, when a check of
 that one held both ([reviews of any size](reviews-of-any-size.md), point 18). Started again after it
@@ -529,11 +530,11 @@ commit of the merge, or stop.
 What GitHub refuses waits only for something that is to come: a check that `main` requires, whose end
 wakes the resolver, a branch that moved on, whose new head has its own gate, or a pull request that was
 closed or made a draft in that second, whose Pipeline runs when it is back. So the pull request is read
-again after a refusal, and one that someone merged first is found there, with the commit to test. Any other
-refusal ends the run red. Nothing that is read then takes the refusal back: GitHub made no merge, so the
-next pull request of the commit is judged. When `main` moves while GitHub merges, it answers "Base
-branch was modified": that was taken for a check that has not ended, so the run was green and
-nothing asked for the merge again.
+again after a refusal, and one that someone merged first is found there, with the commit to test. When
+nothing says whether it was merged, or by which commit, the run stops there, red: a merge may have been
+made that has to be tested. Any other refusal ends the run red too, once the other pull requests of the
+commit were judged. When `main` moves while GitHub merges, it answers "Base branch was modified": that was
+taken for a check that has not ended, so the run was green and nothing asked for the merge again.
 
 **A cause is printed on one line.** What holds a merge can name files of the pull request. A name
 can have a line break in it, and after that what the runner takes for a command: one that sets an
