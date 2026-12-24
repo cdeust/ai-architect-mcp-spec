@@ -76,7 +76,10 @@ class Failing(BaseHTTPRequestHandler):
     def serve(self):
         sent = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         fails = self.command == self.at
-        if fails and self.how in ("empty", "reset"):
+        if fails and self.how == "silent":
+            # Nothing comes until git gives up, and closes its side.
+            self.rfile.read(1)
+        if fails and self.how in ("empty", "reset", "silent"):
             return self.end()
         if fails and self.how.isdigit():
             self.send_response(int(self.how))
@@ -133,13 +136,17 @@ class WithAServer(unittest.TestCase):
 
 
 class WhatGitSays(WithAServer):
-    # The part of the answer that fails, and how. In the end the third is the status that git was given.
-    SILENT = [(at, how) for at in ("GET", "POST") for how in ("empty", "reset", "429", "502")] + [("POST", "cut")]
+    # The part of the answer that fails, and how.
+    SILENT = [(at, how) for at in ("GET", "POST") for how in ("empty", "reset", "429", "502")]
+    SILENT += [("POST", "cut"), ("GET", "silent"), ("POST", "silent")]
     REFUSED = [(at, how) for at in ("GET", "POST") for how in ("400", "403", "404")]
 
     def started(self, *command):
         """The command as a script starts it: its exit code, its output, and what it said of its errors."""
-        command = [sys.executable, "-I", "-B", str(PROGRAM), "git", *command]
+        # git gives up on a server that sends less than a byte a second for a second.
+        # source: https://git-scm.com/docs/git-config, http.lowSpeedLimit and http.lowSpeedTime
+        slow = ["-c", "http.lowSpeedLimit=1", "-c", "http.lowSpeedTime=1"]
+        command = [sys.executable, "-I", "-B", str(PROGRAM), "git", *slow, *command]
         done = subprocess.run(command, env=quiet(), capture_output=True, text=True, timeout=60)
         return done.returncode, done.stdout, done.stderr
 
