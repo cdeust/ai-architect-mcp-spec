@@ -9,6 +9,7 @@ against a fake API that records each call, and may cut it after any of its write
 
 import contextlib
 import io
+import json
 import os
 from pathlib import Path
 import re
@@ -18,6 +19,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest import mock
 from urllib.parse import parse_qs
 
 import yaml
@@ -319,11 +321,29 @@ class JobContractTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as folder:
             for path in taken:
                 shutil.copytree(ROOT / path, Path(folder) / path)
-            env = {"PATH": os.environ["PATH"], "GITHUB_REPOSITORY": REPO, "PR_NUMBER": "908", "GH_TOKEN": ""}
+            env = {"PATH": os.environ["PATH"], "GITHUB_REPOSITORY": REPO, "PR_NUMBER": "908"}
             asked = {"cwd": folder, "env": env, "capture_output": True, "text": True}
             done = subprocess.run([sys.executable, *runs["run"].split()[1:]], check=False, **asked)
         self.assertEqual((done.returncode, done.stderr), (1, "close-issues: GH_TOKEN is required\n"))
         self.assertEqual(runs["env"].keys(), {"GH_TOKEN", "PR_NUMBER"})
+
+    def test_it_asks_for_the_pull_request_of_the_job_with_the_token_of_the_job(self):
+        asked = []
+
+        def urlopen(request, timeout):
+            asked.append(request)
+            return io.BytesIO(b'{"data": {"repository": {"pullRequest": {"merged": false}}}}')
+
+        given = {"GITHUB_REPOSITORY": REPO, "PR_NUMBER": "908", "GH_TOKEN": "the token"}
+        with mock.patch("urllib.request.urlopen", urlopen), mock.patch.dict(os.environ, given, clear=True):
+            with self.assertRaisesRegex(SystemExit, "^close-issues: PR #908 is not merged$"):
+                runpy.run_path(str(ROOT / PROGRAM), run_name="__main__")
+        [request] = asked
+        self.assertEqual(request.get_header("Authorization"), "Bearer the token")
+        owner, name = REPO.split("/")
+        self.assertEqual(
+            json.loads(request.data)["variables"], {"owner": owner, "name": name, "number": 908, "after": None}
+        )
 
     def test_one_job_at_a_time_closes_the_issues_of_a_pull_request_and_none_is_cancelled(self):
         """Two that read an issue before either wrote would both close it, or close one that was opened between."""

@@ -67,7 +67,7 @@ from collections.abc import Callable, Iterator
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 
 Record = dict[str, Any]
 Gh = Callable[[list[str]], str]
@@ -187,8 +187,7 @@ def ended_badly(run: Record) -> bool:
 
 def ended_runs(gh: Gh, repo: str, of: dict[str, str], since: datetime, until: datetime) -> list[Record]:
     """Every run of that kind that ended badly, created in the period."""
-    query = "&".join(f"{name}={value}" for name, value in of.items())
-    asked = [f"repos/{repo}/actions/runs?{query}&status={end}" for end in ("failure", "cancelled")]
+    asked = [f"repos/{repo}/actions/runs?{urlencode({**of, 'status': end})}" for end in ("failure", "cancelled")]
     found = {run["id"]: run for one in asked for run in runs_of(gh, one, since, until)}
     # The branch asked for is a name: a pull request from the `main` of a fork has it too. Its
     # repository tells it apart. The others are read again: a filter the API dropped would let a
