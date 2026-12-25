@@ -55,6 +55,10 @@ FAILED = "merge held: the last gate of this pull request did not succeed on this
 UNNAMED = "merge held: no gate on this head says that it is of this pull request, and one does not say of which it is"
 # How the run ends when GitHub refuses a merge for a check that no run is to bring.
 NONE_IS_TO_COME = f"{CHECK}, and no gate and no Pipeline is to end that would bring it. {AGAIN}"
+# And what it waits for when one is.
+NONE_YET = "No run of {} is there yet for this head"
+GOES_ON = "Run {} of {} is to bring it by its end"
+ENDED_BADLY = "Run {} of {} did not bring it: start it again once its cause is settled, or push to the branch"
 
 
 def pipeline(number=PR, **changes):
@@ -195,6 +199,15 @@ class ReviewWakesResolverTests(unittest.TestCase):
                 again = [f"{path}/jobs?filter=all", path] if change.get("conclusion") else []
                 read = [asked for asked in api.asked if asked.startswith(path)]
                 self.assertEqual(read, [path, f"{path}/jobs?filter=all", path, *again])
+
+    def test_a_gate_is_of_the_pull_request_that_it_names_when_it_is_read(self):
+        """The list and the run are two answers of GitHub, and the last one is what the merge and the notice rest on."""
+        theirs = called(PROVED, "gate-lane.yml", "gate-proof.yml", ref="refs/pull/8/merge")
+        for name, calls, said in (("none", [], UNNAMED), ("another one", theirs, NO_GATE)):
+            with self.subTest(name):
+                api, path = Github([gate_run(id=5)]), f"/repos/{REPO}/actions/runs/5"
+                self.reads(api, path, [gate_run(id=5, referenced_workflows=calls)])
+                self.held(review_run(), api, said)
 
     def test_a_gate_that_was_started_again_and_ended_well_meanwhile_merges(self):
         """The jobs that count are those of its last attempt alone, which are read again; and once more before the
@@ -892,25 +905,28 @@ class ReviewWakesResolverTests(unittest.TestCase):
             "2 of 2 required status checks have not succeeded: 1 expected and 1 pending.",
         ):
             with self.subTest(why):
-                self.assertEqual(self.refused(405, why), (f"merge held: {CHECK}", True, False))
+                self.assertEqual(self.refused(405, why), self.held_or_red(NONE_YET.format("pipeline.yml")))
 
     def test_it_is_held_while_a_pipeline_of_the_commit_is_to_end_well(self):
         """Once the last one did, its end is here: the event that says so can have woken this very run, and GitHub
         still answers as before it. Green, the run would wait for what does not come again."""
         goes_on, failed = {"status": "in_progress", "conclusion": None}, {"conclusion": "failure"}
+        runs_77, runs_78 = (GOES_ON.format(run, "pipeline.yml") for run in (77, 78))
+        failed_77, failed_78 = (ENDED_BADLY.format(run, "pipeline.yml") for run in (77, 78))
         for name, runs, waits in (
-            ("it runs", [pipeline(**goes_on)], True),
-            ("it waits for a machine", [pipeline(status="queued", conclusion=None)], True),
-            ("it failed", [pipeline(**failed)], True),
-            ("it was cancelled", [pipeline(conclusion="cancelled")], True),
-            ("the last one failed", [pipeline(), pipeline(id=78, **failed)], True),
+            ("it runs", [pipeline(**goes_on)], runs_77),
+            ("it waits for a machine", [pipeline(status="queued", conclusion=None)], runs_77),
+            ("it failed", [pipeline(**failed)], failed_77),
+            ("it was cancelled", [pipeline(conclusion="cancelled")], failed_77),
+            ("the last one failed", [pipeline(), pipeline(id=78, **failed)], failed_78),
             # That of another pull request of the commit gives the check too.
-            ("an older one runs", [pipeline(8, **goes_on), pipeline(id=78)], True),
-            ("it succeeded", [pipeline()], False),
-            ("the last one succeeded", [pipeline(**failed), pipeline(8, id=78)], False),
-            ("that of another commit runs", [pipeline(), pipeline(id=78, head_sha=NOW, **goes_on)], False),
-            ("another workflow runs", [pipeline(), pipeline(id=78, path=".github/workflows/x.yml", **goes_on)], False),
-            ("a push runs", [pipeline(), pipeline(id=78, event="push", **goes_on)], False),
+            ("an older one runs", [pipeline(8, **goes_on), pipeline(id=78)], runs_77),
+            ("the last one runs", [pipeline(**failed), pipeline(id=78, **goes_on)], runs_78),
+            ("it succeeded", [pipeline()], ""),
+            ("the last one succeeded", [pipeline(**failed), pipeline(8, id=78)], ""),
+            ("that of another commit runs", [pipeline(), pipeline(id=78, head_sha=NOW, **goes_on)], ""),
+            ("another workflow runs", [pipeline(), pipeline(id=78, path=".github/workflows/x.yml", **goes_on)], ""),
+            ("a push runs", [pipeline(), pipeline(id=78, event="push", **goes_on)], ""),
         ):
             for order in (1, -1):
                 with self.subTest(name, order=order):
@@ -919,7 +935,28 @@ class ReviewWakesResolverTests(unittest.TestCase):
 
     @staticmethod
     def held_or_red(waits):
-        return (f"merge held: {CHECK}", True, False) if waits else (NONE_IS_TO_COME, False, True)
+        """What is said of a merge that waits, for what the notice says, or for nothing."""
+        return (f"merge held: {CHECK}. {waits}", True, False) if waits else (NONE_IS_TO_COME, False, True)
+
+    def test_a_run_that_github_did_not_start_brings_no_check(self):
+        """It has no job: attempt 2 of run 51175005526 of architect-os, and run 30168584039 of this repository. So the
+        check that GitHub asks for is that of the last run which began. Of a gate that did not start GitHub gives no
+        pull request, and nothing ends that would wake the resolver."""
+        unstarted = {"id": 900, "conclusion": "startup_failure", "referenced_workflows": []}
+        theirs = gate(8, 800, "failure", head_branch="x")
+        no_name = gate_run(id=800, conclusion="failure", referenced_workflows=[])
+        linux, merge = ('Required status check "gate-linux" is expected.', 'Required status check "merge" is expected.')
+        for name, check, runs, waits in (
+            ("beside a gate that succeeded", linux, [gate_run(**unstarted)], ""),
+            ("after another one's that failed", linux, [theirs, gate_run(**unstarted)],
+             ENDED_BADLY.format(800, "gate.yml")),
+            # Its base has an older gate.yml, whose jobs give the check all the same.
+            ("after one that names nobody and failed", linux, [no_name, gate_run(**unstarted)],
+             ENDED_BADLY.format(800, "gate.yml")),
+            ("alone", merge, [pipeline(**unstarted)], ENDED_BADLY.format(900, "pipeline.yml")),
+        ):  # fmt: skip
+            with self.subTest(name):
+                self.assertEqual(self.refused(405, check, runs=runs), self.held_or_red(waits))
 
     def test_each_check_is_awaited_of_the_workflow_that_gives_it(self):
         """Main can require those of the gate too. When several are missing GitHub names none of them."""
@@ -940,9 +977,11 @@ class ReviewWakesResolverTests(unittest.TestCase):
             for one, waits in [(one, True) for one in brings] + [(one, False) for one in others]:
                 with self.subTest(name, one=one["name"], ends=one["conclusion"]):
                     beside = [] if one["name"] == "Pipeline" else [ended]
-                    self.assertEqual(self.refused(405, name, runs=[*beside, one]), self.held_or_red(waits))
+                    said = (ENDED_BADLY if one["conclusion"] else GOES_ON).format(one["id"], Path(one["path"]).name)
+                    expected = self.held_or_red(said if waits else "")
+                    self.assertEqual(self.refused(405, name, runs=[*beside, one]), expected)
         said = 'Repository rule violations found\n\nRequired status check "gate-linux" is expected.\n\n'
-        self.assertEqual(self.refused(405, said, runs=[failed]), self.held_or_red(False))
+        self.assertEqual(self.refused(405, said, runs=[failed]), self.held_or_red(""))
 
     def test_each_check_that_main_requires_is_that_of_a_job_of_its_workflow(self):
         """Those of the ruleset, and `merge`, which the protection of main requires until it is applied."""

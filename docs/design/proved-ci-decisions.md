@@ -554,7 +554,9 @@ is its receipt: it has the number of the pull request, and an attempt after one 
 said and still open. The first version closed the issue, then wrote `Closed by`. An attempt that was cut
 between the two left the next one to find an end without a word, and to write it. But an issue can be resolved
 by two pull requests, whose jobs run at once: the job of the first then wrote `Closed by` its own number on the
-issue that the job of the second had just closed. One that is closed gets no word now, whoever closed it.
+issue that the job of the second had just closed. One that is closed when the job reads it gets no word now,
+whoever closed it. One that is closed between that reading and the word still gets it, and the word is true: GitHub
+has no request that both reads and writes.
 Several runs can come to one merge, so the job is alone in a group for its pull request, and none is cancelled:
 two that both read an issue as open would each say so, or close one that was opened again between. It runs the
 program that `main` has, and reads the issues and the pull request with a token that writes on issues alone.
@@ -591,7 +593,9 @@ it is back. The Pipeline gives `merge`, and the gate `gate-linux` and `gate-maco
 [ruleset](ruleset-main.json) requires. GitHub names the check that is missing, and none when several are: then a
 run of either is waited for. Once the last run of that workflow succeeded, the check that GitHub still asks for
 is there and no end of it is to come, so that refusal ends the run red like any other (`awaits_its_check` of
-`gate_run.py`). The first rule looked at the Pipeline alone, whatever check was missing. So the pull request is read
+`gate_run.py`). A run that GitHub did not start (`startup_failure`) has no job and so gives no check: those before
+it say what the commit has. The notice names the run that is waited for, and says to start it again when it ended
+without the check, for nothing else would. The first rule looked at the Pipeline alone, whatever check was missing. So the pull request is read
 again after a refusal, and one that someone merged first is found there, with the commit to test. When
 nothing says whether it was merged, or by which commit, the run stops there, red: a merge may have been
 made that has to be tested. Any other refusal ends the run red too, once the other pull requests of the
@@ -756,7 +760,7 @@ commits. The certificate says the first of these, and the signed manifest the la
 | A gate in which GitHub names no pull request merges nothing, and keeps none from the merge that its own last gate allows, however new it is and whatever became of it. It holds the merge only when no gate names this pull request, and the notice says so | Proved, any number of runs | `an_unnamed_gate_merges_nothing`, `the_last_one_decides`, `it_waits_only_for_a_gate` |
 | A run of the resolver that is started again looks at what it merged before it stopped, and at no other. When only the time says that it may have merged one, and one of its own is still open, it judges nothing and ends red. Any other run looks at its own pull request first, then at each one that is open on the commit | Proved | `what_it_merged_comes_alone`, `alone_was_merged_here`, `in_doubt_it_ends`, `unsure_is_in_doubt`, `none_that_is_open_is_left_out` |
 | However many pull requests of the commit are held or refused before it, the merge that GitHub made of a ready one is the one that is taken and tested. After a request to merge that got no answer the run judges no other, and it leaves none behind that was merged | Proved, any number of pull requests | `ready_is_taken_after_any_held`, `held_goes_on`, `refused_goes_on`, `without_an_answer_it_stops`, `none_behind_was_merged`, `a_request_behind_was_refused`, `what_it_takes_was_let_in` |
-| An issue that the merged pull request resolves is told so once, then closed, however many attempts of the job are cut and wherever. One that somebody else closed, the job of another pull request among them, gets no word of this one, and one that was opened again since the merge stays open. None is closed without the word that says for which pull request | Proved, any number of attempts | `all_attempts_write_what_one_writes`, `an_open_issue_is_answered_once`, `nothing_is_said_of_the_end_that_another_made`, `one_opened_again_stays_open`, `nothing_is_closed_without_its_word` |
+| An issue that the merged pull request resolves is told so once, then closed, however many attempts of the job are cut and wherever. One that somebody else had closed when the job read it, the job of another pull request among them, gets no word of this one, and one that was opened again since the merge stays open. None is closed without the word that says for which pull request | Proved, any number of attempts | `all_attempts_write_what_one_writes`, `an_open_issue_is_answered_once`, `nothing_is_said_of_the_end_that_another_made`, `one_opened_again_stays_open`, `nothing_is_closed_without_its_word` |
 | Nothing but a low-risk update is merged that its reviews do not leave free | Proved | `merged_on_its_reviews` |
 | What a request for a review is of is one pull request, a candidate and no draft, and the branch has no other candidate; and one that is so is found, wherever it is in the list. Only an author whom the repository trusts and its app are admitted, and the pull request of anybody else changes nothing of what is found | Proved, any number of pull requests | `what_is_found_is_alone`, `what_is_alone_is_found`, `anybody_else_is_a_stranger`, `a_stranger_changes_nothing` |
 | The reviews leave a merge free exactly when a run took up the last request for one of this head, none of them goes on, the last one approves the change as it is, and so does each one of another head that no later review was given | Proved, any number of runs and reviews | `free_only_if_all_allow`, `free_if_all_allow`, `what_was_asked_for_holds`, `an_older_review_is_silent` |

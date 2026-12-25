@@ -249,12 +249,12 @@ def _waits_for_its_check(exc, head, repository, api):
     check. Once the last one succeeded its end is no more to come, and GitHub answers as before that end."""
     said = f"GitHub refused the merge, for a check that main requires has not succeeded ({exc})"
     try:
-        is_to_come = awaits_its_check(REQUIRED_CHECK.search(exc.why)[1], head, repository, api)
+        to_come = awaits_its_check(REQUIRED_CHECK.search(exc.why)[1], head, repository, api)
     except FAILURES as fault:
         said = f"{said}, and nothing says whether it is still to come: {fault}"
     else:
-        if is_to_come:
-            return Held(f"merge held: {said}")
+        if to_come:
+            return Held(f"merge held: {said}. {to_come}")
         said = f"{said}, and no gate and no Pipeline is to end that would bring it"
     return Refused(f"{said}. {ONCE_MORE}", exc.status, exc.why)
 

@@ -140,9 +140,11 @@ def gate_of(pr, repository, api):
     run, jobs = {}, []
     if last is not None:
         run, jobs = _as_it_ended(f"/repos/{repository}/actions/runs/{last}", api)
+        # The list is an answer of GitHub, and this is a later one.
+        whose[last] = _whose(run, pr, repository)
     rests_on = PROVED.answer(
         "judged",
-        _whose(run, pr, repository) == "this",
+        whose.get(last) == "this",
         run.get("status") == "completed",
         run.get("conclusion") == "success",
         "unnamed" in whose.values(),
@@ -156,21 +158,32 @@ def gate_of(pr, repository, api):
 
 
 def awaits_its_check(name, head, repository, api):
-    """Whether the end of a run is still to bring this commit a check that main requires of it, and to wake the
-    resolver: a run of the workflow that gives it goes on, the last one did not end well, or none is there yet.
+    """What is still to bring this commit a check that main requires of it, and to wake the resolver by its end: a run
+    of the workflow that gives it goes on, the last one did not end well, or none is there yet. Nothing when none is.
 
     Without a name, for GitHub gives none when several are missing, the check is that of any of these workflows. No run
     that wakes the resolver gives one that has another name."""
     workflows = [CHECKS.get(name)] if name else dict.fromkeys(CHECKS.values())
-    return any(_is_to_end_well(runs_of(repository, one, head), repository, api) for one in workflows if one)
+    return next(filter(None, (_is_to_end_well(one, head, repository, api) for one in workflows if one)), "")
 
 
-def _is_to_end_well(asked, repository, api):
-    """Whether a run of this list is still to succeed. Each is read by its number, for the one whose end woke the
-    resolver can still be listed as it was before."""
-    numbers = sorted(run["id"] for run in api.records(asked, "workflow_runs"))
+def _is_to_end_well(workflow, head, repository, api):
+    """Which run of this workflow is still to succeed on this commit, and what a person has to do for it.
+
+    Each is read by its number, for the one whose end woke the resolver can still be listed as it was before. One that
+    GitHub did not start has no job, so it gave no check and took none away: those before it say what the commit has."""
+    numbers = sorted(run["id"] for run in api.records(runs_of(repository, workflow, head), "workflow_runs"))
     runs = [api.request("GET", f"/repos/{repository}/actions/runs/{number}") for number in numbers]
-    return not runs or any(run["status"] != "completed" for run in runs) or runs[-1]["conclusion"] != "success"
+    if not runs:
+        return f"No run of {workflow} is there yet for this head"
+    for run in runs:
+        if run["status"] != "completed":
+            return f"Run {run['id']} of {workflow} is to bring it by its end"
+    last = ([run for run in runs if run["conclusion"] != "startup_failure"] or runs)[-1]
+    if last["conclusion"] == "success":
+        return ""
+    remedy = "start it again once its cause is settled, or push to the branch"
+    return f"Run {last['id']} of {workflow} did not bring it: {remedy}"
 
 
 def judged_commit(run, repository):

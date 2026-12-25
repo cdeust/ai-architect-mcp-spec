@@ -3,9 +3,10 @@
 The job `close-issues` of .github/workflows/pipeline-post-merge.yml starts it, from main as the resolver is. Of each
 issue it says first which pull request resolves it, then closes it. That word is its own receipt: it holds the number of
 the pull request, and an attempt after one that was cut closes what is said and still open. So an issue that somebody
-else closed, or this job for another pull request, gets no word of this one, and one that was opened again since the
-merge stays open, whoever did it. The rule is proved, for any number of attempts (rattle/gate_run, section `closing`).
-When GitHub does not answer, the job ends red, and a person starts it again.
+else closed before this job read it, or this job for another pull request, gets no word of this one, and one that was
+opened again since the merge stays open, whoever did it. The rule is proved, for any number of attempts
+(rattle/gate_run, section `closing`). GitHub has no request that both reads and writes, so an issue closed in between
+still gets the word. When GitHub does not answer, the job ends red, and a person starts it again.
 
 Sources:
 https://docs.github.com/en/graphql/reference/objects#pullrequest (closingIssuesReferences; `mergedBy` may be null)

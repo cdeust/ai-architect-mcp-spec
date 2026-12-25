@@ -130,8 +130,9 @@ class NoJobIsToldWhatToTestTests(unittest.TestCase):
         self.assertGreater(found, 0)
 
     def test_no_command_of_the_repository_is_given_a_token(self):
-        """Neither by its step, nor by its job or the whole workflow, in any workflow that runs one. What they may be
-        given is listed: a token has more spellings than a list of the refused ones would know."""
+        """Neither by its step, nor by its job or the whole workflow, nor by an earlier step that writes what the later
+        ones get, in any workflow that runs one. What they may be given is listed: a token has more spellings than a
+        list of the refused ones would know."""
         running = {}
         for path in WORKFLOWS.glob("*.yml"):
             for job, refused in self.runs_a_command(yaml.safe_load(path.read_text(encoding="utf-8"))):
@@ -147,14 +148,18 @@ class NoJobIsToldWhatToTestTests(unittest.TestCase):
     @staticmethod
     def runs_a_command(flow):
         """The job of each step that has a command of ci.json, whichever environment names it, and what such a step may
-        not be given."""
+        not be given. A step that names GITHUB_ENV gives what it has to those after it."""
         contract = json.loads((ROOT / "ci.json").read_text(encoding="utf-8"))
         commands = "|".join(name for name, value in contract.items() if isinstance(value, str))
         command = re.compile(rf"needs\.(contract|recipes)\.outputs\.({commands})")
         may_be_given = re.compile(r"needs\.[\w-]+\.outputs\.[\w-]+|matrix\.[\w-]+|env\.CI_WORK")
         for name, job in flow["jobs"].items():
+            handed_on = []
             for step in job.get("steps", ()):
-                asked = re.findall(r"\$\{\{\s*(.*?)\s*\}\}", str([flow.get("env"), job.get("env"), step]))
+                given = [flow.get("env"), job.get("env"), *handed_on, step]
+                asked = re.findall(r"\$\{\{\s*(.*?)\s*\}\}", str(given))
+                if "GITHUB_ENV" in str(step):
+                    handed_on.append(step)
                 if any(map(command.search, asked)):
                     yield name, [one for one in asked if not may_be_given.fullmatch(one)]
 
@@ -164,6 +169,19 @@ class NoJobIsToldWhatToTestTests(unittest.TestCase):
             with self.subTest(flow=flow, job=job, step=step):
                 played = {"env": flow, "jobs": {"unit": {"env": job, "steps": [{"env": step, "run": "$CI_COMMAND"}]}}}
                 self.assertEqual(list(self.runs_a_command(played)), [("unit", ["github.token"])])
+
+    def test_a_token_that_an_earlier_step_hands_on_is_found(self):
+        runs = {"env": {"CI_COMMAND": "${{ needs.contract.outputs.unit }}"}, "run": "$CI_COMMAND"}
+        writes = 'echo "GH_TOKEN={}" >> "$GITHUB_ENV"'.format
+        for name, steps, refused in (
+            ("in its text", [{"run": writes("${{ github.token }}")}, runs], ["github.token"]),
+            ("of its own environment", [{"env": {"T": "${{ secrets.T }}"}, "run": writes("$T")}, runs], ["secrets.T"]),
+            ("some steps before", [{"run": writes("${{ github.token }}")}, {"run": "true"}, runs], ["github.token"]),
+            ("a step that keeps it", [{"env": {"GH_TOKEN": "${{ github.token }}"}, "run": "gh api /"}, runs], []),
+            ("a step after the command", [runs, {"run": writes("${{ github.token }}")}], []),
+        ):
+            with self.subTest(name):
+                self.assertEqual(list(self.runs_a_command({"jobs": {"unit": {"steps": steps}}})), [("unit", refused)])
 
     def test_no_job_of_the_pull_request_pipeline_names_a_commit(self):
         steps = [step for steps in self.jobs("pipeline").values() for step in steps]

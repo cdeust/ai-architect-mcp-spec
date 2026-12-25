@@ -9,6 +9,7 @@ against a fake API that records each call, and may cut it after any of its write
 
 import contextlib
 import io
+import itertools
 import json
 import os
 from pathlib import Path
@@ -215,9 +216,12 @@ class CloseIssuesTests(unittest.TestCase):
                 github = Github((801, "OPEN", {"comments": [there]}))
                 self.assertEqual(github.run(), "#801 closed by #908\n")
                 self.assertEqual(github.writes, [("POST", 801), ("PATCH", 801)])
-        for at in (MERGED, CLOSED):
-            with self.subTest("its own", at=at):
-                github = Github((801, "OPEN", {"comments": [comment(at=at)]}))
+        # Its first sentence is the receipt. What comes after it can have changed between two attempts.
+        first = said[: said.index(". ") + 1]
+        self.assertTrue(first.endswith("resolves this issue."))
+        for body, at in itertools.product((said, first, f"{first} In other words."), (MERGED, CLOSED)):
+            with self.subTest("its own", body=body, at=at):
+                github = Github((801, "OPEN", {"comments": [comment(body, at=at)]}))
                 self.assertEqual((github.run(), github.writes), ("#801 closed by #908\n", [("PATCH", 801)]))
 
     def test_an_issue_that_was_opened_again_since_the_merge_stays_open_whoever_did_it(self):
