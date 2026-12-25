@@ -220,8 +220,8 @@ CodeQL says of such a checkout in ai-architect-mcp-codebase. It does not read th
   the same way.
 
 `test_ci_merged_commit.py` plays the script on real repositories: a merge, an older commit of
-`main`, one of another branch, and names that are no commit. It plays it on a server that asks for a
-password too. It refuses a `ref` in any workflow but
+`main`, one of another branch, and names that are no commit. It plays it too on one that git reads with
+the token of the step alone. It refuses a `ref` in any workflow but
 the commit of the run, that of its workflow, `main`, and the head that the event names. One more is
 listed by name: an answer to a mention of the owner reads the head that a step of its own job has
 checked.

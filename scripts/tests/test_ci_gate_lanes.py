@@ -8,6 +8,7 @@ one lane with no file and passes; an announced plan that differs from the one th
 refused; a pull request that edits its gate is judged by the gate of its first parent.
 """
 
+import ast
 import json
 import math
 import os
@@ -175,6 +176,27 @@ class WiringTests(unittest.TestCase):
         self.assertNotIn("needs", macos)
         self.assertNotIn("strategy", macos)
         self.assertEqual(macos["steps"][-1]["run"], 'node "$GATE_JUDGE_DIR/scripts/gate/gate.mjs" checks')
+
+
+class NoNetworkTests(unittest.TestCase):
+    """The gate plays the Python tests without a network. On macOS a port of the machine itself is refused then, and on
+    Linux it is not: a test that opens one passes there, and stops the job of macOS a quarter of an hour later."""
+
+    OPENS = {"http.server", "socket", "socketserver"}
+
+    def imported(self, path):
+        for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
+            if isinstance(node, ast.Import):
+                yield from (name.name for name in node.names)
+            if isinstance(node, ast.ImportFrom):
+                yield from (node.module or "", *(f"{node.module}.{name.name}" for name in node.names))
+
+    def test_no_python_test_opens_a_port(self):
+        checks = json.loads((ROOT / "delivery-gate.json").read_text(encoding="utf-8"))["checks"]
+        self.assertEqual([one["profile"] for one in checks if "scripts/tests" in one["command"]], ["offline"])
+        # The Pipeline plays the two others by themselves, on Linux alone.
+        played = [path for path in (ROOT / "scripts/tests").glob("*.py") if not path.name.startswith("native_")]
+        self.assertEqual({path.name: names for path in played if (names := self.OPENS & {*self.imported(path)})}, {})
 
 
 def git(cwd, *args, env=None):

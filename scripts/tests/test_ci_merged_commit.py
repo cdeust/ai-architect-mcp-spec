@@ -10,7 +10,7 @@ from pathlib import Path
 
 import yaml
 
-from private_server import TOKEN, gh, private
+from private_remote import TOKEN, private, programs
 
 ROOT = Path(__file__).resolve().parents[2]
 SCRIPT = ROOT / "scripts/ci_merged_commit.sh"
@@ -65,17 +65,18 @@ class MergedCommitTests(unittest.TestCase):
         self.assertEqual((done.returncode, head), (0, self.first), done.stderr)
 
     def test_a_private_repository_gives_it_to_the_token_of_the_step(self):
-        helper = gh(self.origin.parent / "bin")
-        with private(self.origin.parent) as (address, told):
-            git(self.checkout, "remote", "set-url", "origin", f"{address}/origin/.git")
-            given = {"PATH": f"{helper}:/usr/bin:/bin", "GIT_TERMINAL_PROMPT": "0"}
-            refused, head = self.take(self.merged, **given, GH_TOKEN="another")
-            self.assertEqual((refused.returncode != 0, head), (True, self.before))
-            before = (self.checkout / ".git/config").read_text()
-            done, head = self.take(self.merged, **given, GH_TOKEN=TOKEN)
-            self.assertEqual((done.returncode, done.stdout, head), (0, "", self.merged), done.stderr)
-        # The server asks for it first. Nothing that a later step could read has it.
-        self.assertIsNone(told[0])
+        git(self.checkout, "remote", "set-url", "origin", private(self.origin))
+        # A machine can have a helper of its own, which knows another user.
+        own = "!f() { echo username=someone; echo password=theirs; }; f"
+        git(self.checkout, "config", "credential.helper", own)
+        helpers = programs(self.origin.parent / "bin")
+        given = {"PATH": f"{helpers}:/usr/bin:/bin", "GIT_TERMINAL_PROMPT": "0"}
+        before = (self.checkout / ".git/config").read_text()
+        refused, head = self.take(self.merged, **given, GH_TOKEN="another")
+        self.assertEqual((refused.returncode != 0, head), (True, self.before))
+        done, head = self.take(self.merged, **given, GH_TOKEN=TOKEN)
+        self.assertEqual((done.returncode, done.stdout, head), (0, "", self.merged), done.stderr)
+        # Nothing that a later step could read has it.
         self.assertEqual((self.checkout / ".git/config").read_text(), before)
 
     def test_a_commit_of_another_branch_is_not(self):
