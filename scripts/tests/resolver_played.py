@@ -73,16 +73,20 @@ class Played:
 
 
 class PlayedGit:
-    """What git says, without a repository. `says` is of a merge, or a function that gives it."""
+    """What git says, without a repository. `says` is of a merge, `starts` where the change of the head starts, and each
+    can be a function that gives it."""
 
     def __init__(self, says=given(), start=START):
-        self.says, self.start = says, start
+        self.says, self.starts = says, start
 
     def files(self):
         return self.merge().files
 
     def merge(self):
         return self.says() if callable(self.says) else self.says
+
+    def start(self):
+        return self.starts() if callable(self.starts) else self.starts
 
 
 def resolver(says=given()):

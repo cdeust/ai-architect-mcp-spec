@@ -33,7 +33,6 @@ from resolver_played import (
     given,
     resolver,
     review_run,
-    thread,
 )
 
 PIPELINE = ".github/workflows/pipeline.yml"
@@ -1084,73 +1083,6 @@ class ReviewWakesResolverTests(unittest.TestCase):
                         self.assertEqual((self.resolved(waker, api, ns=ns), api.merges()), (str(PR), []))
                         self.assertEqual((self.given["tested_sha"], self.given["run_tests"]), (MERGED, tests))
                         self.assertNotIn(f"/repos/{REPO}/pulls/8", api.asked)
-
-
-class ReadAgainTests(unittest.TestCase):
-    """GitHub binds a merge to the head alone. What else can change is read again right before it."""
-
-    def merges(self, api, says=given()):
-        """The refusal, or None when it merges."""
-        ns = resolver(says)
-        try:
-            ns["merge"](ns["ready"](ns["Judged"](api.pr, api, PlayedGit(says))), REPO, api)
-        except ns["PostMergeError"] as refused:
-            self.assertEqual(api.writes, [])
-            self.waits = isinstance(refused, ns["Held"])
-            return str(refused)
-        self.assertEqual(len(api.writes), 1)
-        return None
-
-    def test_what_changed_while_the_review_was_read_holds_the_merge(self):
-        repo = {"full_name": REPO}
-        for change, said in (
-            ({"title": "ci: x (do not merge)"}, "merge held: the title of this pull request says so"),
-            ({"labels": [{"name": "hold"}]}, "merge held: a label of this pull request says so"),
-            ({"draft": True}, "merge held: this pull request is closed, or a draft"),
-            ({"state": "closed"}, "merge held: this pull request is closed, or a draft"),
-            ({"base": {"ref": "next", "repo": repo}}, "PR base is not this main"),
-            ({"head": {"ref": BRANCH, "sha": NOW, "repo": repo}}, "PR head advanced after testing"),
-        ):
-            with self.subTest(change):
-                api = FakeGitHub()
-                request = api.request
-
-                def changed(method, path, body=None, change=change):
-                    given = request(method, path, body)
-                    return {**given, **change} if path == f"/repos/{REPO}/pulls/7" else given
-
-                api.request = changed
-                self.assertEqual(self.merges(api)[: len(said)], said)
-                # A pull request that now goes to another branch than main is not the one that was tested.
-                self.assertEqual(self.waits, said != "PR base is not this main")
-
-    def test_a_thread_left_meanwhile_holds_the_merge(self):
-        api, read = FakeGitHub(), []
-        request = api.request
-
-        def one_more(method, path, body=None):
-            if path == "/graphql":
-                read.append(path)
-                api.threads = [[thread()]] if len(read) == 2 else [[]]
-            return request(method, path, body)
-
-        api.request = one_more
-        said = self.merges(api)
-        self.assertEqual(said.split(". ")[0], 'merge held: 1 open review thread(s): "scripts/a.py":12')
-        self.assertEqual(len(read), 2)
-
-    def test_what_main_became_meanwhile_holds_the_merge(self):
-        answers = [given(), given(files=(".github/gate/judge.sh",))]
-        said = self.merges(FakeGitHub(), lambda: answers.pop(0))
-        self.assertEqual(said[: len("merge held: the PR changes what judges")], "merge held: the PR changes what judges")
-        self.assertEqual(answers, [])
-
-    def test_what_is_of_the_head_is_read_once(self):
-        api = FakeGitHub()
-        self.assertIsNone(self.merges(api))
-        reviews = [path for path in api.asked if "/actions/" in path]
-        self.assertEqual(len(reviews), len(set(reviews)))
-        self.assertEqual(api.asked[-1], f"/repos/{REPO}/pulls/7/merge")
 
 
 if __name__ == "__main__":

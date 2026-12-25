@@ -4,7 +4,7 @@ pipeline-post-merge.yml starts this file and decides nothing of the merge. Its j
 time, and only then takes the commit that main has: what decides, this file included, is what main has when the merge
 is asked, not what it had when the run began (docs/design/proved-ci-decisions.md, "One merge at a time"). The merge is
 asked once, right after the last answer that it rests on, with no polling and no bypass of a rule. What can change
-while a review is read is read again before it.
+while the rest is read, the reviews themselves among it, is read again before it.
 
 Sources:
 https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#workflow_run
@@ -104,9 +104,8 @@ class Git:
         """What the head changes, whatever main does meanwhile."""
         return files_of(self.repository, self.head)
 
-    @cached_property
     def start(self):
-        """Where the change of the head starts."""
+        """Where the change of the head starts, with main as it is now."""
         return start_of(self.repository, self.head)
 
     def merge(self):
@@ -121,16 +120,16 @@ class Judged:
     def __init__(self, pr, api, git):
         self.pr, self.api, self.git = pr, api, git
         self.repository = pr["base"]["repo"]["full_name"]
-        self.reviews = claude_verdict.Reviews(pr, api, lambda: git.start)
+        self.reviews = claude_verdict.Reviews(pr, api, lambda: self.start)
 
     def again(self):
-        """The same, with all that can change before the merge asked again: the pull request, its threads, and what git
-        says of main as it is then. What is kept takes time to read and is of the head: whether it is a small update,
-        and what its reviews say of it."""
+        """The same, with all that can change before the merge asked again: the pull request, what its reviews say, its
+        threads, and what git says of main as it is then. A review can be asked for, start or end on the same head at any
+        moment. Whether the head is a small update is kept: that is of its one commit."""
         pr = self.api.request("GET", f"/repos/{self.repository}/pulls/{self.pr['number']}")
         pr_identity(pr, self.repository, self.pr["head"]["sha"])
         later = Judged(pr, self.api, self.git)
-        later.is_low_risk, later.reviews = self.is_low_risk, self.reviews
+        later.is_low_risk = self.is_low_risk
         return later
 
     @cached_property
@@ -139,6 +138,10 @@ class Judged:
         if low:
             print("post-merge: low-risk dependency update, no review required")
         return low
+
+    @cached_property
+    def start(self):
+        return self.git.start()
 
     @cached_property
     def threads(self):
@@ -223,7 +226,8 @@ def ready(judged: Judged):
     """The pull request as it was read last, once nothing holds its merge.
 
     GitHub binds a merge to the head alone. So the rest is read again after what takes time: the base of the pull
-    request, its title and its labels, its threads, and what the merge would change in main as it is then."""
+    request, its title and its labels, what its reviews say, its threads, and what the merge would change in main as it
+    is then. A review that was asked for, that began or that blocked meanwhile holds the merge."""
     let_in(judged)
     last = judged.again()
     # One that someone merged meanwhile has nothing left to be asked, and its commit is there to be tested.
@@ -334,7 +338,7 @@ def judge(number, head, repository, api):
     """The pull request, once everything lets it in. One that is merged already is asked nothing: a gate that runs again
     would leave the commit of its merge without a test.
 
-    A gate can be started again, and a pull request opened again, while the review is read. So the last gate is read
+    A gate can be started again, and a pull request opened again, while the reviews are read. So the last gate is read
     once more, right before the merge is asked. One that still runs wakes the resolver by its end. One that ended and
     judged another merge may have done so already, so everything is asked again of that merge."""
     pr = api.request("GET", f"/repos/{repository}/pulls/{number}")

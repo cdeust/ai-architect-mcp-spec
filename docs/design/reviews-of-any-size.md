@@ -153,12 +153,16 @@
     before it writes the second.
 15. **What can change before a merge is read twice.** GitHub binds a merge to the head and to
     nothing else. A label, a thread, a new title or another base can come while the reviews are read
-    and git makes the merge. So right before the request the resolver reads these once more, with
-    `main` as it is then, and asks the tables again. What the reviews say of the head is kept: it is
-    what takes the time. The last gate is read once more too, after all the rest: it can have been
-    started again meanwhile, and a pull request that was closed and opened again has a new one. The
-    merge waits when that gate has not ended well. One that judged another merge than the first
-    reading is judged anew: all of this is read again for it.
+    and git makes the merge. On the same head a review can be asked for, one can start, and one that
+    ran can end with a Blocker. So right before the request the resolver reads all of these once
+    more, with `main` as it is then, and asks the tables again. A first verdict that no longer
+    stands lets nothing in, and the notice says why: the last request has no review yet, a review
+    has not ended, or one blocks. This asks more of GitHub and nothing of a model. What is kept is
+    whether the head is a small update, which its one commit says. The last gate is read once more
+    too, after all the rest: it can have been started again meanwhile, and a pull request that was
+    closed and opened again has a new one. The merge waits when that gate has not ended well. One
+    that judged another merge than the first reading is judged anew: all of this is read again for
+    it.
 16. **Every review that is asked for has its run.** One runs at a time for a branch, and the others
     wait, up to 100 (`queue: max`). GitHub would otherwise keep the last one that came alone. That one
     can be of an older head, whose request ended later, and the newer head would then have no review.
@@ -470,6 +474,7 @@ What they teach:
 | **S** The gate of another pull request passes for that of this one | GitHub names the pull request in the gate, by its number, and `rattle/gate_run` proves that no other gate counts |
 | **D** A newer gate that names no pull request hides the one that lets this one in | It merges nothing and hides none (`the_last_one_decides`), and it holds the merge only when no gate names this pull request (`an_unnamed_gate_merges_nothing`) |
 | **T** An older gate that succeeded hides one that failed since | The last one of the pull request decides, whatever became of those before (`after_a_failure_nothing_merges`) |
+| **T** Another review of the head is asked for, starts or blocks once the resolver has read them | What they say is read again right before the merge, by new requests, and the first verdict alone lets nothing in |
 | **T** The last gate is started again while the resolver reads it, or while it reads the reviews | The run is read before its jobs and after them, and the last gate once more right before the merge: it holds the merge unless it ended well by then, and one of another merge is judged anew |
 | **I** A test of a merge gets the token with which its history was read | Only the step that fetches has it. git asks `gh` for it when the server does, and keeps it nowhere |
 | **D** A pull request uses up the subscription | Only the owner's collaborators start a review, once for a head, three times for a branch |

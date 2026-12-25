@@ -448,9 +448,9 @@ of `cdeust/architect-os` (its `gate.yml`, `pipeline-after-merge.yml`,
   (`rattle/gate_run`, `rattle/merge_hold` and `rattle/review_hold`), checked out
   from `main` with their readers (`.github/claude-review/gate_run.py`,
   `merge_hold.py` and `claude_verdict.py`) at the turn of the job. What can change while the
-  reviews are read is read once more right before the merge is asked for: the
-  state of the pull request, its title, its labels, its base, its threads and
-  what git says of `main`.
+  rest is read is read once more right before the merge is asked for: the
+  state of the pull request, its title, its labels, its base, what its reviews
+  say, its threads and what git says of `main`.
   The Pipeline of pull requests wakes it too. A merge that GitHub refuses for a
   required check of `main` (the Pipeline's `merge`, while the branch protection
   requires it) is held, not failed: the Pipeline's completion wakes the resolver
