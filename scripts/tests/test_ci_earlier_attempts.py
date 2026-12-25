@@ -366,6 +366,14 @@ class WhatAJobMergedMeanwhile(Played):
                 self.assertEqual((asked, api.merges()), (cut, [] if cut else [PR]))
                 self.assertEqual(isinstance(error, self.ns["PostMergeError"]), cut)
 
+    def test_and_for_one_that_wrote_as_many_lines_as_github_keeps(self):
+        for count, asks in ((9, False), (10, True), (11, True)):
+            with self.subTest(count):
+                api = self.cut(late_merge(), ends="failure")
+                api.notes = {1: [("Merge refused", "#8")] * count}
+                self.ends(review_run(), api, number=2)
+                self.assertEqual(f"/repos/{REPO}/commits?sha=main&since={SPAN[0]}" in api.asked, asks)
+
     def test_a_commit_of_another_time_costs_no_request(self):
         """`since` has no end, so main gives every commit until now, and each has its pull requests to ask for."""
         later = late_merge(number=4, merge_commit_sha="d" * 40, merged_at="2026-12-24T02:09:00Z")
